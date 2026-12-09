@@ -1193,6 +1193,73 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
       (rootsIn r (List.mem_toFinset.mp rIn))).trans (List.toFinset_card_le _)).trans ?_
     rw [List.length_map]
     omega
+  -- The committees of each group fit the bits of an attestation.
+  --
+  -- Its members are singles of voters, so each names a committee of a slot of the gap.
+  --
+  -- The current epoch bounds that committee, and its index is below the count of the slot.
+  have committeesFit : ∀ (data : AttestationData) (members : List SingleAttestationPq),
+      (∀ m ∈ members, m ∈ singles.take cap ++ singles.drop cap ∧ m.data = data ∧
+        ∃ key, collectCheck config .bls state m = .ok (some key)) →
+      ∀ committees, List.Forall₂ (fun i c => getBeaconCommittee state data.slot i = .ok c)
+        (sortedSet (members.map (·.committeeIndex))) committees →
+      (committees.map Array.size).sum ≤ maxAttesters preset .pq := by
+    intro data members inMembers committees reads
+    -- Each index of the group is that of a voter, at the slot of the data.
+    have indexOfMember : ∀ i ∈ sortedSet (members.map (·.committeeIndex)), ∃ v ∈
+        gapVoters honest gap state, i = indexOf v ∧ data.slot = slotOf v := by
+      intro i iIn
+      obtain ⟨m, mIn, rfl⟩ := List.mem_map.mp (mem_sortedSet.mp iIn)
+      obtain ⟨mSingle, mData, -⟩ := inMembers m mIn
+      rw [List.take_append_drop] at mSingle
+      obtain ⟨v, voter, rfl⟩ := singleOf m mSingle
+      rw [singleEq] at mData ⊢
+      refine ⟨v, voter, rfl, ?_⟩
+      rw [← mData, voteDataEq]
+    -- Each committee read has at most the largest size of a committee.
+    have back : ∀ {l : List CommitteeIndex} {cs : List (Array ValidatorIndex)},
+        List.Forall₂ (fun i c => getBeaconCommittee state data.slot i = .ok c) l cs →
+        ∀ c ∈ cs, ∃ i ∈ l, getBeaconCommittee state data.slot i = .ok c := by
+      intro l cs rel
+      induction rel with
+      | nil => intro c cIn; cases cIn
+      | cons read _ ih =>
+        intro c cIn
+        rcases List.mem_cons.mp cIn with rfl | cIn
+        · exact ⟨_, List.mem_cons_self, read⟩
+        · obtain ⟨i, iIn, r⟩ := ih c cIn
+          exact ⟨i, List.mem_cons_of_mem _ iIn, r⟩
+    have sized : ∀ c ∈ committees, c.size ≤ preset.MAX_VALIDATORS_PER_COMMITTEE.toNat := by
+      intro c cIn
+      obtain ⟨i, iIn, read⟩ := back reads c cIn
+      obtain ⟨v, voter, rfl, slotEq⟩ := indexOfMember i iIn
+      obtain ⟨member, below, -, -⟩ := seatOf v voter
+      rw [slotEq] at read
+      exact conditions.committeeSizes (slotOf v) (indexOf v) c ((windowMem _).mp member).1
+        below read
+    -- The indices are distinct and below the count of committees, so at most that many.
+    have fewIndices : (sortedSet (members.map (·.committeeIndex))).length ≤
+        preset.MAX_COMMITTEES_PER_SLOT.toNat := by
+      have count := toNat_getCommitteeCountPerSlot_le state (getCurrentEpoch state)
+        committeesPositive
+      have nodup := (sortedSet_sorted (members.map (·.committeeIndex))).imp
+        (fun lt => UInt64.ne_of_lt lt)
+      have inRange : ∀ i ∈ (sortedSet (members.map (·.committeeIndex))).map UInt64.toNat,
+          i ∈ Finset.range (getCommitteeCountPerSlot state (getCurrentEpoch state)).toNat := by
+        intro i iIn
+        obtain ⟨j, jIn, rfl⟩ := List.mem_map.mp iIn
+        obtain ⟨v, voter, rfl, -⟩ := indexOfMember j jIn
+        exact Finset.mem_range.mpr (UInt64.lt_iff_toNat_lt.mp (seatOf v voter).2.1)
+      have injective : ((sortedSet (members.map (·.committeeIndex))).map UInt64.toNat).Nodup :=
+        (List.nodup_map_iff_inj_on nodup).mpr fun _ _ _ _ same => UInt64.toNat_inj.mp same
+      rw [← List.length_map (f := UInt64.toNat), ← List.toFinset_card_of_nodup injective]
+      exact (Finset.card_le_card fun i iIn => inRange i (List.mem_toFinset.mp iIn)).trans
+        ((Finset.card_range _).le.trans count)
+    have total := Base.sum_map_le (xs := committees) (f := Array.size)
+      (high := preset.MAX_VALIDATORS_PER_COMMITTEE.toNat) sized
+    rw [← reads.length_eq] at total
+    simp only [maxAttesters, show Fork.pectra ≤ Fork.pq by decide, ↓reduceIte]
+    exact total.trans (Nat.mul_comm _ _ ▸ Nat.mul_le_mul_left _ fewIndices)
   rw [split] at sameData
   obtain ⟨groups, collected, covered⟩ := computeBlockAttestations_covers
     (Classical.choose_spec (computeBlockAttestations_ok (config := config) (checks := .bls)
@@ -1201,7 +1268,10 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
         rw [← split] at sIn
         obtain ⟨v, voter, rfl⟩ := singleOf s sIn
         exact ⟨_, eligible v voter⟩)
-      sameData signatureBudget))
+      sameData signatureBudget fun _ looped _ data members gIn =>
+        committeesFit data members fun m mIn =>
+          let facts := collected_group_members looped sameData gIn m mIn
+          ⟨facts.1, facts.2.1, _, facts.2.2⟩))
     conditions.holds.within unique committeeRoom signaturesFit groupsFit sameData
   set out := Classical.choose (computeBlockAttestations_ok (config := config) (checks := .bls)
       (state := state) (singles := singles.take cap ++ singles.drop cap)
@@ -1209,7 +1279,10 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
         rw [← split] at sIn
         obtain ⟨v, voter, rfl⟩ := singleOf s sIn
         exact ⟨_, eligible v voter⟩)
-      sameData signatureBudget) with outEq
+      sameData signatureBudget fun _ looped _ data members gIn =>
+        committeesFit data members fun m mIn =>
+          let facts := collected_group_members looped sameData gIn m mIn
+          ⟨facts.1, facts.2.1, _, facts.2.2⟩) with outEq
   -- Each group holds the data of a slot of the gap.
   have groupSlot : ∀ g ∈ groups, ∃ slot ∈ window, g.1 = voteData slot := by
     intro g gIn

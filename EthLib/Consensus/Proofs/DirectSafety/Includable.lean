@@ -43,8 +43,8 @@ def singleAttesterSlashing (index : ValidatorIndex) (first second : AttestationD
   -- So an aggregate of one run may not verify against the registry of the other.
   --
   -- So a signature by the key alone on each data is the simplest case that suffices.
-  let indices : ForkList .glamsterdam fork ValidatorIndex (maxAttesters preset fork) :=
-    ⟨#[index], fun _ => attesters⟩
+  let indices : LimitedForkList .glamsterdam fork ValidatorIndex (maxAttesters preset fork) :=
+    ⟨#[index], attesters⟩
   -- Before PQ an attestation carries one BLS signature.
   ⟨⟨indices, first, .ofBls before firstSignature⟩, ⟨indices, second, .ofBls before secondSignature⟩⟩
 
@@ -166,8 +166,8 @@ Each attestation names the validator alone. -/
 def singleAttesterSlashingOfPq (index : ValidatorIndex) (first second : AttestationData)
     (firstSignature secondSignature : XMSSSignature) (attesters : 1 ≤ maxAttesters preset fork)
     (pq : .pq ≤ fork) : AttesterSlashing preset fork :=
-  let indices : ForkList .glamsterdam fork ValidatorIndex (maxAttesters preset fork) :=
-    ⟨#[index], fun _ => attesters⟩
+  let indices : LimitedForkList .glamsterdam fork ValidatorIndex (maxAttesters preset fork) :=
+    ⟨#[index], attesters⟩
   -- From PQ an attestation carries one XMSS signature for each attester, so one here.
   ⟨⟨indices, first, singleXmssSignature firstSignature attesters pq⟩,
     ⟨indices, second, singleXmssSignature secondSignature attesters pq⟩⟩

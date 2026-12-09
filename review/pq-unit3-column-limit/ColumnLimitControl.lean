@@ -17,6 +17,8 @@ The preset `small` is the minimal preset with a limit of one commitment per bloc
 
 - `two_rows_fail`: at Gloas, two full rows fail.
 - `one_row_builds`: at Gloas, one full row builds, so the limit alone separates the two.
+- `zero_columns_build`: with no column, two empty rows build no sidecar and succeed.
+  So the premise `within` is guarded by a nonzero count of columns.
 
 The rows are inputs, not the cells of real blobs, and neither case is a run from genesis.
 
@@ -59,5 +61,19 @@ theorem one_row_builds : fails (build [row]) = false := by
   decide +kernel
 
 #print axioms one_row_builds
+
+/-- The preset `small` with cells wider than an extended blob, so it has no column. -/
+def noColumns : Preset :=
+  { small with FIELD_ELEMENTS_PER_CELL := 2 * small.FIELD_ELEMENTS_PER_BLOB + 1 }
+
+/-- With no column, the builder returns no sidecar for two empty rows, past the limit of one. -/
+theorem zero_columns_build :
+    fails (getDataColumnSidecars noColumns (fork := .glamsterdam)
+      (fun before => absurd before (by decide)) (fun before => absurd before (by decide))
+      (fun before => absurd before (by decide)) (fun _ => default) (fun _ => 0)
+      [(#[], #[]), (#[], #[])]) = false := by
+  decide +kernel
+
+#print axioms zero_columns_build
 
 end EthLib.Consensus.ColumnLimitControl

@@ -2132,6 +2132,67 @@ private theorem edge {k : EpochStage} (beforePq : fork < .pq)
   all_goals exact of_data (congrArg (·.data) (edge.validators_eq
     ⟨nofun, nofun, nofun, fun pq => absurd beforePq (Nat.not_lt_of_le pq)⟩))
 
+/-- Queueing a validator that is not yet active keeps its activation and exit epochs. -/
+private theorem queuePreActivation {electra : .pectra ≤ fork} {index : ValidatorIndex}
+    (computed : Consensus.queuePreActivation state electra index = .ok after) :
+    UnassignedKept state after := by
+  simp only [Consensus.queuePreActivation, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
+    Except.ok.injEq] at computed
+  obtain ⟨validator, found, _, -, _, -, _, set₁, _, set₂, rfl⟩ := computed
+  obtain ⟨_, rfl⟩ := setBalance_ok set₁
+  exact trans (of_data rfl) ((setValidator (old := validator) (by exact found) set₂ id).trans
+    of_data)
+
+/-- An upgrade to a fork before PQ keeps the unassigned suffixes.
+
+The upgrade to Electra rewrites validators that are not yet active.
+
+It writes neither their activation nor their exit epochs.
+
+The upgrade to PQ exits each validator that is neither registered nor active. -/
+theorem upgradeNext {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (computed : Consensus.upgradeNext config checks pre = .ok post)
+    (beforePq : post.val.fork < .pq) :
+    UnassignedKept pre.state post.val.state := by
+  obtain ⟨fork, state⟩ := pre
+  cases fork <;>
+    simp only [Consensus.upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
+      throwThe, MonadExceptOf.throw, reduceCtorEq] at computed
+  · obtain ⟨_, upgraded, rfl⟩ := computed
+    exact of_data (upgradeToAltair_spec upgraded).1
+  · subst computed
+    exact of_data rfl
+  · subst computed
+    exact of_data rfl
+  · subst computed
+    exact of_data rfl
+  · obtain ⟨_, upgraded, rfl⟩ := computed
+    simp only [upgradeToElectra, bind_ok_iff] at upgraded
+    obtain ⟨_, -, _, -, _, -, _, -, _, queued, compounded⟩ := upgraded
+    have compoundedKept := foldlM_ok_invariant (UnassignedKept _)
+      (fun _ _ _ before ok => before.trans (by
+        unfold queueCompoundingExcess at ok
+        split at ok
+        · split at ok
+          · exact queueExcessActiveBalance (liftAccessor_ok.mp ok)
+          · cases ok
+            exact refl _
+        · cases ok
+          exact refl _)) (refl _) compounded
+    have queuedKept := foldlM_ok_invariant (UnassignedKept _)
+      (fun _ _ _ before ok => before.trans (queuePreActivation ok)) (refl _) queued
+    exact trans (of_data rfl) (queuedKept.trans compoundedKept)
+  · obtain ⟨_, upgraded, rfl⟩ := computed
+    exact of_data (upgradeToFulu_spec upgraded).1
+  · obtain ⟨_, upgraded, rfl⟩ := computed
+    exact of_data (upgradeToGloas_spec upgraded).1
+  · obtain ⟨_, upgraded, rfl⟩ := computed
+    obtain rfl := upgradeToHeze_ok_iff.mp upgraded
+    exact of_data (upgradeHezeFields_lists _).1
+  · obtain ⟨_, _, rfl⟩ := computed
+    exact (Nat.lt_irrefl _ beforePq).elim
+
 end UnassignedKept
 
 /-- Block operations append validators with no assigned epoch.
@@ -2281,6 +2342,39 @@ theorem Step.new_validators_unassigned {m n : ForkedBeaconState preset}
   | block engine signed due ok =>
     obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
     exact newUnassigned_processBlock early run.processedOk
+
+/-- Before PQ, a slot step leaves the validators it appends with no assigned epoch.
+
+It appends them in the pending deposits of its epoch step, after the registry updates.
+
+The later stages of the epoch step and the upgrades keep them unassigned.
+
+From PQ the pending deposits exit a new validator that is not registered.
+
+The upgrade to PQ exits a validator that is neither registered nor active. -/
+theorem advanceSlotAcross_new_validators_unassigned {m n : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks m = .ok n) (early : n.fork < .pq) :
+    ∀ (i : Nat) (w : Validator), m.state.validators.data.size ≤ i →
+      n.state.validators.data[i]? = some w →
+      w.activationEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch = FAR_FUTURE_EPOCH := by
+  have mBefore := Nat.lt_of_le_of_lt (Step.slot (config := config) (checks := checks) ok
+    ).chainStep.fork_le early
+  obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
+  exact (processUpgrades_induction (forked := ⟨m.fork, advanced⟩)
+    (property := fun post => post.fork < .pq →
+      UnassignedFrom m.state.validators.data.size post.state)
+    (fun {pre post} held next late =>
+      UnassignedKept.upgradeNext next late _ (held (Nat.lt_trans post.2 late)))
+    (fun _ => newUnassigned_advanceSlot mBefore slotOk) upgrades) early
+
+/-- Before Gloas, a block appends validators with no assigned epoch, in its operations only. -/
+theorem processBlock_new_validators_unassigned {block : BeaconBlock preset fork}
+    (early : fork < .glamsterdam)
+    (computed : processBlock config checks engine state block = .ok after) :
+    ∀ (i : Nat) (w : Validator), state.validators.data.size ≤ i →
+      after.validators.data[i]? = some w →
+      w.activationEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch = FAR_FUTURE_EPOCH :=
+  newUnassigned_processBlock early computed
 
 /-- Once the exit of a validator is set, its withdrawable epoch only rises.
 
