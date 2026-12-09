@@ -378,10 +378,17 @@ private theorem kept_block {fork : Fork} {a t : BeaconState preset fork}
     {ok : applySignedBlock config checks engine a signed true = .ok t}
     (matched : BalancesMatch a) :
     RegistryKept a t := by
+  -- Before PQ and from PQ alike, the block keeps the lifecycle.
+  have life : RegistryLifecycle a t := by
+    by_cases beforePq : fork < .pq
+    · obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+      exact registryLifecycle_processBlock beforePq blockRun.processedOk
+    · exact RegistryLifecycle.chainStep_of_pq (Step.block engine signed due ok).chainStep
+        (Nat.le_of_not_lt beforePq)
   obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
   have processed := blockRun.processedOk
   have frame := frame_processBlock processed
-  refine ⟨registryLifecycle_processBlock_atFork processed, .of_frame frame, ?_⟩
+  refine ⟨life, .of_frame frame, ?_⟩
   exact Run.withdrawableKept_of_same_epoch (Run.nil.snoc (Step.block engine signed due ok))
     (by simp only [getCurrentEpoch, frame.slot]) matched
 
