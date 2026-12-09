@@ -215,26 +215,30 @@ private theorem slashedEffectiveSum_block {fork : Fork} {a b : BeaconState prese
 /-- From PQ, within the epoch of its first state, a run raises a balance in its blocks by at
 most `c` for each block that the position proposes, plus the whistleblower share at the last
 state. -/
-theorem Run.blockGain_le_of_blockBound (c : Nat) {e : ForkedBeaconState preset}
-    -- `c` bounds the proposer credit of each block that the run applies within the epoch.
+theorem Run.blockGain_le_of_blockBound (c : Nat) {e s : ForkedBeaconState preset}
+    (run : Run config checks e s)
+    -- `c` bounds the proposer credit of each block step of the run.
     (bound : ∀ {fork : Fork} {a b : BeaconState preset fork} {engine : ExecutionEngine preset fork}
-      {block : BeaconBlock preset fork}, Run config checks e ⟨fork, a⟩ →
-      getCurrentEpoch a = getCurrentEpoch e.state →
-      processBlock config checks engine a block = .ok b → ∀ i, actualBalanceAt ⟨fork, b⟩ i ≤
+      {signed : SignedBeaconBlock preset fork} {due : upgradeDue config ⟨fork, a⟩ = false}
+      {ok : applySignedBlock config checks engine a signed true = .ok b},
+      run.Contains (Step.block engine signed due ok) → ∀ i, actualBalanceAt ⟨fork, b⟩ i ≤
         actualBalanceAt ⟨fork, a⟩ i +
-          if i = block.proposerIndex.toNat then c + newlySlashedShare a b else 0)
-    (pq : .pq ≤ e.fork) (i : Nat) :
-    ∀ {s : ForkedBeaconState preset} (run : Run config checks e s),
-      getCurrentEpoch s.state = getCurrentEpoch e.state →
-      run.blockGain i ≤ run.proposedCount i * c + whistleblowerShare s.state := by
+          if i = signed.message.proposerIndex.toNat then c + newlySlashedShare a b else 0)
+    (pq : .pq ≤ e.fork) (within : getCurrentEpoch s.state = getCurrentEpoch e.state) (i : Nat) :
+    run.blockGain i ≤ run.proposedCount i * c + whistleblowerShare s.state := by
   -- The whistleblower shares of the blocks sum to at most the share of their numerators.
   suffices strong : ∀ {s : ForkedBeaconState preset} (run : Run config checks e s),
+      (∀ {fork : Fork} {a b : BeaconState preset fork} {engine : ExecutionEngine preset fork}
+        {signed : SignedBeaconBlock preset fork} {due : upgradeDue config ⟨fork, a⟩ = false}
+        {ok : applySignedBlock config checks engine a signed true = .ok b},
+        run.Contains (Step.block engine signed due ok) → ∀ i, actualBalanceAt ⟨fork, b⟩ i ≤
+          actualBalanceAt ⟨fork, a⟩ i +
+            if i = signed.message.proposerIndex.toNat then c + newlySlashedShare a b else 0) →
       getCurrentEpoch s.state = getCurrentEpoch e.state →
       ∃ fl numer : Nat, run.blockGain i ≤ run.proposedCount i * c + fl ∧
         fl ≤ numer / (parameters preset s.fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat ∧
         slashedEffectiveSum e.state + numer ≤ slashedEffectiveSum s.state ∧ s.fork = e.fork by
-    intro s run within
-    obtain ⟨fl, numer, gain, share, total, -⟩ := strong run within
+    obtain ⟨fl, numer, gain, share, total, -⟩ := strong run bound within
     have := Nat.div_le_div_right
       (c := (parameters preset s.fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat)
       (show numer ≤ slashedEffectiveSum s.state by omega)
@@ -242,15 +246,16 @@ theorem Run.blockGain_le_of_blockBound (c : Nat) {e : ForkedBeaconState preset}
     omega
   intro s run
   induction run with
-  | nil => exact fun _ => ⟨0, 0, by simp [Run.blockGain, Run.proposedCount], Nat.zero_le _,
+  | nil => exact fun _ _ => ⟨0, 0, by simp [Run.blockGain, Run.proposedCount], Nat.zero_le _,
       by omega, rfl⟩
   | @snoc middle last prior step ih =>
-    intro within
+    intro bound within
     have before := currentEpoch_le_of_chainSteps prior.chainSteps
     have after := step.chainStep.currentEpoch_le
     have mid : getCurrentEpoch middle.state = getCurrentEpoch e.state :=
       UInt64.le_antisymm (within ▸ after) before
-    obtain ⟨fl, numer, gain, share, total, forkMid⟩ := ih mid
+    obtain ⟨fl, numer, gain, share, total, forkMid⟩ :=
+      ih (fun member => bound (.earlier member step)) mid
     have pqMid : .pq ≤ middle.fork := forkMid ▸ pq
     cases step with
     | slot ok =>
@@ -265,8 +270,9 @@ theorem Run.blockGain_le_of_blockBound (c : Nat) {e : ForkedBeaconState preset}
       · simpa only [Run.blockGain, Step.blockGain, Run.proposedCount, Nat.add_zero] using gain
       · rw [forkEq]; exact share
     | @block fork prev _ engine signed due ok =>
+      have rise := bound (.last prior _) i
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-      have rise := bound prior mid blockRun.processedOk i
+      simp only [ApplySignedBlockRun.result] at rise
       have frame := frame_processBlock blockRun.processedOk
       have grew := slashedEffectiveSum_block
         (effectiveKept_processBlock blockRun.processedOk) (.of_frame frame)
@@ -299,29 +305,34 @@ theorem Run.blockGain_le_creditBound {g e : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (pre : Run config checks g e) (pq : .pq ≤ e.fork)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (positive : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat) {budget leavers : Nat}
-    -- Before each block of the run within the epoch, the base reward total `T'` reads and lies
-    -- between one increment and `budget`. The validators whose flags the block changes hold at
-    -- most `2 T' + leavers`, in increments.
+    {s : ForkedBeaconState preset} (run : Run config checks e s)
+    -- Before each block step of the run, the base reward total `T'` reads and lies between one
+    -- increment and `budget`. The validators whose flags the block changes hold at most
+    -- `2 T' + leavers` times the increment, counted once per epoch whose flags change.
     (guards : ∀ {fork : Fork} {a b : BeaconState preset fork}
-      {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
-      (head : Run config checks e ⟨fork, a⟩), getCurrentEpoch a = getCurrentEpoch e.state →
-      processBlock config checks engine a block = .ok b →
+      {engine : ExecutionEngine preset fork} {signed : SignedBeaconBlock preset fork}
+      {due : upgradeDue config ⟨fork, a⟩ = false}
+      {ok : applySignedBlock config checks engine a signed true = .ok b},
+      run.Contains (Step.block engine signed due ok) → ∀ altair : .altair ≤ fork,
       ∃ total perIncrement : Gwei, getBaseRewardTotal config a = .ok total ∧
         getBaseRewardPerIncrement preset total = .ok perIncrement ∧
         preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ total.toNat ∧ total.toNat ≤ budget ∧
-        setterIncrements (Nat.le_trans (by decide) (Nat.le_trans pq
-            (fork_le_of_chainSteps head.chainSteps))) a b *
-          preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ 2 * total.toNat + leavers)
-    {s : ForkedBeaconState preset} (run : Run config checks e s)
+        setterIncrements altair a b * preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤
+          2 * total.toNat + leavers)
     (within : getCurrentEpoch s.state = getCurrentEpoch e.state) (i : Nat) :
     run.blockGain i ≤
       run.proposedCount i * preset.creditBound budget leavers + whistleblowerShare s.state := by
-  refine Run.blockGain_le_of_blockBound _ (fun head same ok => ?_) pq i run within
-  obtain ⟨_, _, totalOk, perOk, floor, funded, covered⟩ := guards head same ok
-  exact processBlock_balance_le_creditBound
-    (Nat.le_trans pq (fork_le_of_chainSteps head.chainSteps)) apart
-    (reachable_balancesMatch (pre.append head) genesis) ok positive totalOk perOk floor funded
-    covered
+  refine run.blockGain_le_of_blockBound _ (fun {fork a b engine signed due ok} member => ?_)
+    pq within i
+  -- The run before the block reaches its state from `e`.
+  obtain ⟨head, -, -⟩ := run.contains_split _ member
+  have pqFork : .pq ≤ fork := Nat.le_trans pq (fork_le_of_chainSteps head.chainSteps)
+  obtain ⟨_, _, totalOk, perOk, floor, funded, covered⟩ :=
+    guards member (Nat.le_trans (by decide) pqFork)
+  obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+  exact processBlock_balance_le_creditBound pqFork apart
+    (reachable_balancesMatch (pre.append head) genesis) blockRun.processedOk positive totalOk
+    perOk floor funded covered
 
 /-- From PQ, within the epoch of its first state, a balance stays within the upward band of its
 effective balance, plus the credit bound for each block that the position proposes, plus the
@@ -330,20 +341,20 @@ theorem Run.balance_le_band_creditBound {g e : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (pre : Run config checks g e) (pq : .pq ≤ e.fork)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (positive : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat) {budget leavers : Nat}
-    -- Before each block of the run within the epoch, the base reward total `T'` reads and lies
-    -- between one increment and `budget`. The validators whose flags the block changes hold at
-    -- most `2 T' + leavers`, in increments.
+    {s : ForkedBeaconState preset} (run : Run config checks e s)
+    -- Before each block step of the run, the base reward total `T'` reads and lies between one
+    -- increment and `budget`. The validators whose flags the block changes hold at most
+    -- `2 T' + leavers` times the increment, counted once per epoch whose flags change.
     (guards : ∀ {fork : Fork} {a b : BeaconState preset fork}
-      {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
-      (head : Run config checks e ⟨fork, a⟩), getCurrentEpoch a = getCurrentEpoch e.state →
-      processBlock config checks engine a block = .ok b →
+      {engine : ExecutionEngine preset fork} {signed : SignedBeaconBlock preset fork}
+      {due : upgradeDue config ⟨fork, a⟩ = false}
+      {ok : applySignedBlock config checks engine a signed true = .ok b},
+      run.Contains (Step.block engine signed due ok) → ∀ altair : .altair ≤ fork,
       ∃ total perIncrement : Gwei, getBaseRewardTotal config a = .ok total ∧
         getBaseRewardPerIncrement preset total = .ok perIncrement ∧
         preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ total.toNat ∧ total.toNat ≤ budget ∧
-        setterIncrements (Nat.le_trans (by decide) (Nat.le_trans pq
-            (fork_le_of_chainSteps head.chainSteps))) a b *
-          preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ 2 * total.toNat + leavers)
-    {s : ForkedBeaconState preset} (run : Run config checks e s)
+        setterIncrements altair a b * preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤
+          2 * total.toNat + leavers)
     (within : getCurrentEpoch s.state = getCurrentEpoch e.state)
     {i : Nat} {v w : Validator} {b : Gwei} (band : UpdateHysteresisAt e.state i)
     (atStart : e.state.validators.data[i]? = some v)
@@ -354,7 +365,7 @@ theorem Run.balance_le_band_creditBound {g e : ForkedBeaconState preset}
         run.proposedCount i * preset.creditBound budget leavers + whistleblowerShare s.state := by
   obtain ⟨same, held⟩ :=
     run.balance_le_band_of_epochStart pq within band atStart below found read
-  have gain := Run.blockGain_le_creditBound genesis pre pq apart positive guards run within i
+  have gain := Run.blockGain_le_creditBound genesis pre pq apart positive run guards within i
   exact ⟨same, by omega⟩
 
 end EthLib.Consensus
