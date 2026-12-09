@@ -131,8 +131,8 @@ theorem effectiveAt_le_capMax {g m : ForkedBeaconState preset}
   cases found : m.state.validators.data[v]? with
   | none => simp [effectiveAt, found]
   | some w =>
-    exact (DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax run genesis caps
-      found).trans (UInt64.le_iff_toNat_le.mp (withdrawalMaxEffectiveBalance_le_capMaxAt caps _ w))
+    exact (DirectSafety.Apriori.Internal.effectiveAt_le_capBoundAt run genesis caps
+      found).trans (UInt64.le_iff_toNat_le.mp (capBoundAt_le_capMaxAt caps _ w))
 
 /-- The replay of a block from Altair ends with its one sync pass, after events of other sources.
 

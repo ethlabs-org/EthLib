@@ -335,7 +335,6 @@ Their callers in `Apriori/Penalties` already have it.
 `Step.balanceEvents_sites`, `Apriori.Internal.slashing_step_count_le` and `Apriori.Internal.slashing_credits_le` take `caps : CapOrder preset` in place of `compounding` too, with conclusions unchanged (r611).
 They read `processConsolidationRequest_validatorCap_mono`, which needs the whole order, and before Gloas the bound is the cap.
 Their callers pass `caps` instead of `caps.compounding`.
-The pre-PQ cut of `Apriori.Internal.effectiveAt_le_withdrawalMax` belongs to its split into `effectiveAt_le_capBoundAt` and `effectiveAt_le_withdrawalMax_of_lt_pq` (r626).
 
 ### The epoch limit before Altair reads the 8192 ETH cap
 
@@ -1596,6 +1595,13 @@ Before PQ it needs no reserve charge; the old exit-cursor bound does not bound t
 Three `Invariants` theorems generic in a relation `R` take `pql : .pq ≤ fork → PqDepositLaws R`.
 The bundle asks `R` to hold across the two PQ deposit writes, the churn booking and the registration of a new deposit's XMSS key, in the pattern of `EpochFrameLaws`.
 It is proved for the mutator and block frames, so callers prove it for their relation rather than assume it on a run ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507819907)).
+
+### PotentialPqDeposits retires with `applyPendingDepositPq`
+
+The module `Totality.PotentialPqDeposits` and its two public theorems, `applyPendingDepositPq_potential` and `supplyPotential_processPendingDepositsPq`, are retired with `applyPendingDepositPq` (r642, r652).
+From b002504af the deposit pass applies the one `applyPendingDeposit` at every fork.
+The replacement is the fork-generic `sharedPotential_processPendingDeposits` in `Totality.PotentialEpochSteps`, which its only reader, `sharedPotential_edge`, now reads at every fork.
+The `.seats` arm of `sharedPotential_edge` is proof-only: bookings write records and activation epochs, and unseated entrants exit from no exit.
 
 ### Sync committee readers at PQ
 
