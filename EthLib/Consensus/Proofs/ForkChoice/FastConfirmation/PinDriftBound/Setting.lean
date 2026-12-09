@@ -789,6 +789,10 @@ private theorem epochReplayAction_slashing_credit {fork : Fork} (k : EpochStage)
       · obtain rfl := List.mem_singleton.mp new
         exact absurd source (by simp)
     · exact unchanged ok
+  -- The seat pass records no event.
+  case seats =>
+    simp only [epochReplayAction] at ok
+    exact carried ok
   all_goals
     simp only [epochReplayAction] at ok
     exact unchanged ok
@@ -1739,7 +1743,8 @@ private theorem processDeposit_one_key {f : Fork} {before : f < .hegota}
   rcases applyDeposit_cases applied with rfl | ⟨electra, -⟩ | ⟨-, pending⟩
   · exact ⟨0, fun i _ => le_of_eq (same i)⟩
   · exact absurd (Nat.lt_of_lt_of_le early electra) (Nat.lt_irrefl _)
-  · rcases applyPendingDeposit_cases pending with rfl | ⟨index, raised⟩ | ⟨-, added⟩
+  · rcases applyPendingDeposit_cases_of_lt_pq (Nat.lt_trans early (by decide)) pending with
+      rfl | ⟨index, raised⟩ | ⟨-, added⟩
     · exact ⟨0, fun i _ => le_of_eq (same i)⟩
     · refine ⟨index.toNat, fun i ne => ?_⟩
       rw [actualBalanceAt_increaseBalance raised i, same i,
