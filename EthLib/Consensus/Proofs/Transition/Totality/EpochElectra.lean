@@ -99,6 +99,12 @@ private theorem withdrawalMaxEffectiveBalance_le_drawCap (order : CapOrder prese
   rw [drawCap_eq_capMaxAt]
   exact UInt64.le_iff_toNat_le.mp (withdrawalMaxEffectiveBalance_le_capMaxAt order fork validator)
 
+/-- The cap law of a validator is at most the cap of the draws. -/
+private theorem capBoundAt_le_drawCap (order : CapOrder preset) (validator : Validator) :
+    (capBoundAt preset fork validator).toNat ≤ drawCap preset fork := by
+  rw [drawCap_eq_capMaxAt]
+  exact UInt64.le_iff_toNat_le.mp (capBoundAt_le_capMaxAt order fork validator)
+
 /-- From Electra, the pending deposit stage succeeds, at PQ with the PQ applicator.
 
 At PQ it takes a reserve of the consolidation cursor. -/
@@ -643,10 +649,14 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
         kept4.exists_of_mem (Nat.le_of_eq load4.1) member
       rw [validators3] at oldMember
       have := capped old oldMember
-      unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance
-        hasCompoundingWithdrawalCredential at this ⊢
-      rw [same, credentials]
-      exact this)
+      -- The registry keeps the credentials, so it keeps the cap law.
+      rw [same, capBoundAt_congr (v := old)
+        (by
+          unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance
+            hasCompoundingWithdrawalCredential
+          rw [credentials])
+        (by unfold hasCompoundingWithdrawalCredential; rw [credentials])]
+      exact UInt64.le_trans this (withdrawalMaxEffectiveBalance_le_capBoundAt old))
     (by omega) (by rw [sum6]; exact tripled)
     (by
       rw [frame6, frame5]
@@ -682,12 +692,12 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
       omega)
     (by rw [epoch7, currentEpoch6]; exact epochNext)
     (fun pq validator member => by
-      -- From PQ each cap is at most the PQ one, below `2^63`.
+      -- From PQ each cap law is at most the PQ cap, below `2^63` (`raiseRoom`).
       refine ⟨capped7 validator member, ?_⟩
-      have maxLe : (withdrawalMaxEffectiveBalance preset fork validator).toNat ≤
+      have maxLe : (capBoundAt preset fork validator).toNat ≤
           (capMaxAt preset .pq).toNat := by
         have := UInt64.le_iff_toNat_le.mp
-          (withdrawalMaxEffectiveBalance_le_capMaxAt order fork validator)
+          (capBoundAt_le_capMaxAt order fork validator)
         have self : Fork.pq ≤ Fork.pq := by decide
         simpa only [capMaxAt, pq, self, ↓reduceIte] using this
       have := raiseRoom pq
@@ -775,9 +785,13 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
           kept.exists_of_mem (Nat.le_of_eq sizes.1) member
         obtain ⟨-, effective, credentials, -⟩ := same
         have := capped8 old oldMember
-        unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance
-          hasCompoundingWithdrawalCredential at this ⊢
-        rw [effective, credentials]
+        -- The seat pass keeps the credentials, so it keeps the cap law.
+        rw [effective, capBoundAt_congr (v := old)
+          (by
+            unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance
+              hasCompoundingWithdrawalCredential
+            rw [credentials])
+          (by unfold hasCompoundingWithdrawalCredential; rw [credentials])]
         exact this
     · refine ⟨consolidated, action_cases.mpr (by simp only [Edge, pq, ↓reduceDIte]),
         frame8.balancesMatch matched7, rfl, rfl, capped8, rfl, rfl, fun _ => rfl⟩
@@ -846,7 +860,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
       by_cases pq : Fork.pq ≤ fork
       · -- From PQ each effective balance is within the largest one, below `2^63`.
         have := Nat.le_trans (UInt64.le_iff_toNat_le.mp (cappedS validator member))
-          (withdrawalMaxEffectiveBalance_le_drawCap order validator)
+          (capBoundAt_le_drawCap order validator)
         have room := raiseRoom pq
         have self : Fork.pq ≤ Fork.pq := by decide
         simp only [drawCap_eq_capMaxAt, capMaxAt, pq, self, ↓reduceIte] at this room ⊢
@@ -871,7 +885,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     have old := Nat.le_trans (UInt64.le_iff_toNat_le.mp (cappedS paid.validators.data[i] (by
         rw [← validators9]
         exact Array.getElem_mem insidePaid)))
-      (withdrawalMaxEffectiveBalance_le_drawCap order paid.validators.data[i])
+      (capBoundAt_le_drawCap order paid.validators.data[i])
     rcases updatedEffectiveBalance_eq_or_le computed with same | ⟨-, le⟩
     · rw [same]
       exact old

@@ -1295,7 +1295,7 @@ An unslashed key that could withdraw by the cutoff had exited by then, so the bl
 private theorem retained_block_sources {fork : Fork} {s t : BeaconState preset fork}
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     (x : ForkedBeaconState preset) (cutoff : Epoch)
-    (order : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+    (caps : CapOrder preset)
     (delay : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (ok : processBlock config checks engine s block = .ok t)
     (ordered : ExitsOrdered s)
@@ -1316,7 +1316,7 @@ private theorem retained_block_sources {fork : Fork} {s t : BeaconState preset f
     | none => simp [old] at cohort
     | some _ => exact Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp old).1 oldSize
   have found : s.validators.data[i]? = some s.validators.data[i] := by simp [inside]
-  obtain ⟨w, read, -⟩ := processBlock_validatorCap_mono order ok i _ found
+  obtain ⟨w, read, -⟩ := processBlock_validatorCap_mono caps ok i _ found
   simp only [read, Option.any_some, decide_eq_true_eq] at later
   have before : cutoff < s.validators.data[i].withdrawableEpoch := by
     by_cases slashed : s.validators.data[i].slashed = true
@@ -1326,7 +1326,7 @@ private theorem retained_block_sources {fork : Fork} {s t : BeaconState preset f
       intro withdrawn
       have reached := UInt64.le_trans withdrawn cutoffLe
       have exited := UInt64.le_trans (ordered _ (Array.getElem_mem inside)) reached
-      have kept := processBlock_retired_validator order delay ok i _ w found read exited
+      have kept := processBlock_retired_validator caps delay ok i _ w found read exited
         (Bool.eq_false_iff.mpr slashed) reached
       rw [kept.2.2] at later
       exact absurd later (UInt64.not_lt.mpr withdrawn)
@@ -1341,7 +1341,7 @@ Every virtual source after the block was one before it, and the block keeps fixe
 private theorem retained_block {fork : Fork} {s t : BeaconState preset fork}
     (x : ForkedBeaconState preset) (cutoff : Epoch) (early : fork < .glamsterdam)
     (matched : BalancesMatch s)
-    (order : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+    (caps : CapOrder preset)
     (engine : ExecutionEngine preset fork) (block : BeaconBlock preset fork)
     (ok : processBlock config checks engine s block = .ok t)
     (events : List (BalanceEvent preset))
@@ -1359,7 +1359,7 @@ private theorem retained_block {fork : Fork} {s t : BeaconState preset fork}
     BeaconState.RegistryWithinLimit.indexable (s.validators.bound early)
   have tIndexable : t.RegistryIndexable :=
     BeaconState.RegistryWithinLimit.indexable (t.validators.bound early)
-  have sources := retained_block_sources x cutoff order
+  have sources := retained_block_sources x cutoff caps
     (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))) ok ordered oldSize
     cutoffLe slashedBound
   have bound := funding_block_extra (extra := retainedSources x s cutoff) early matched engine
@@ -1421,7 +1421,7 @@ private theorem retained_block_reachable {g x : ForkedBeaconState preset} {high 
     retainedFundingPotential x t (fundingSources t) cutoff ≤
       retainedFundingPotential x s (fundingSources s) cutoff + (events.map fundingCredit).sum := by
   have holds := (run_justified_separated (shared.append pre) genesis).1
-  exact retained_block x cutoff early holds.balancesMatch caps.compounding engine block ok events
+  exact retained_block x cutoff early holds.balancesMatch caps engine block ok events
     replayed holds.exitsOrdered (registryGrows_of_chainSteps pre.chainSteps) cutoffLe
     (retained_slashed_bound pre caps guard cutoff
       ((UInt64.le_iff_toNat_le.mp cutoffLe).trans endEpoch)
@@ -2360,8 +2360,8 @@ private theorem floorProducer_pre {g x y : ForkedBeaconState preset}
     simp only
         [minSlashingPenaltyQuotient, positive, ↓reduceIte, EthLib.Consensus.parameters, mBefore]
     split_ifs <;> omega
-  · have cap := shared.effectiveBalance_capped genesis caps v
-      (Array.mem_of_getElem? initial)
+  · have cap := shared.effectiveBalance_capped_of_lt_pq genesis caps
+      (Nat.lt_trans before (by decide)) v (Array.mem_of_getElem? initial)
     have notAfter : ¬ .pectra ≤ x.fork := Nat.not_le_of_gt before
     have notPq : ¬ Fork.pq ≤ x.fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
     simp only [withdrawalMaxEffectiveBalance, notAfter, notPq, decide_false, Bool.false_and,
@@ -2742,7 +2742,8 @@ private theorem pre_validator_cap (shared : Run config checks g x)
     (early : y.fork < .pectra) (v : Validator) (member : v ∈ y.state.validators.data) :
     v.effectiveBalance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE.toNat := by
   have caps := supported.2.2.1
-  have bound := (shared.append tail).effectiveBalance_capped supported.1 caps v member
+  have bound := (shared.append tail).effectiveBalance_capped_of_lt_pq supported.1 caps
+    (Nat.lt_trans early (by decide)) v member
   have notElectra : ¬ Fork.pectra ≤ y.fork := Nat.not_le_of_lt early
   have notPq : ¬ Fork.pq ≤ y.fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
   simpa [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, notElectra, notPq] using

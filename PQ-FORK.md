@@ -319,6 +319,34 @@ For that validator the law is `EB ≤ 2048 ETH`, the case of controls (b) and (c
 The cap floor (671d9d0e1) would close it, since stored caps would then never be below 2048 ETH.
 `withdrawalMaxEffectiveBalance_le_capBoundAt` and `capBoundAt_of_lt_pq` relate the two bounds.
 
+`processPendingDeposits_total`, `processPendingBalances_total` and the `room` of `processPendingConsolidations_total` read the run cap law `capBoundAt` (r577, r579).
+They are unchanged before PQ (`capBoundAt_of_lt_pq`).
+At PQ a compounding effective balance up to 2048 ETH can exceed the stored cap (`CapCrossingControl`), so the old form had no premise to give.
+The new overflow term `capBoundAt + balanceSum < 2^64` comes from `capBoundAt_le_capMaxAt`, `raiseRoom` and the supply bound below `2^63`.
+
+**Block-level cap readers (`RetiredValidator`, `ShapeBlock`) take `CapOrder` in place of the single order field; conclusions unchanged (r566, r580, r585).**
+ShapeBlock's `processBlock_shaped` does so since r580.
+`processBlock_retired_validator`'s premise was `MIN_ACTIVATION_BALANCE ≤ MAX_EFFECTIVE_BALANCE_ELECTRA`; it is now `caps : CapOrder preset`, and the conclusion is unchanged.
+It reads the retired fact from `CapStep.block`, which needs the whole order since r527.
+The switch proof uses `pqStored` and `pq` to read back the PQ maximum and prove the cap does not fall.
+The retired fact itself holds on every preset, since the switch writes only credentials; this is a stronger premise, not a counterexample.
+`processBlock_validatorCap_mono` takes `CapOrder` for the same reason (r553).
+Their callers in `Apriori/Penalties` already have it.
+
+### The epoch limit before Altair reads the 8192 ETH cap
+
+`Preset.epochLimitBeforeAltair` divides by `largestEffectiveBalance`, which now includes `MAX_EFFECTIVE_BALANCE_PQ` (8192 ETH).
+So `epochLimitBeforeAltair_mainnet` states `2 * 10^6 ≤` instead of `9 * 10^6 ≤` (r599).
+`epochLimitBeforeAltairAt` reads `largestEffectiveBalanceAt`: before PQ use master's maximum over all pre-PQ forks; from PQ use the current all-fork maximum.
+It is not the cap of the fork itself: Phase 0 reads 2048 ETH, though its cap is 32 ETH (`capMaxAt`).
+From PQ it is the old limit (`epochLimitBeforeAltairAt_of_pq`).
+Before PQ `epochLimitBeforeAltairAt_mainnet_of_lt_pq` keeps the old statement, `9 * 10^6 ≤`.
+The run readers (RunStep, Run, ChainRun, ChainHolds) still read the fork-free limit.
+For a mainnet run starting before Altair, even one ending before PQ, the reader uses the exact limit of 2,251,799 epochs; the rounded guarantee drops from nine million to two million.
+Their penalty bound goes through `RewardsFitBeforeAltair` and the Rewards lemmas that bound each effective balance by `largestEffectiveBalance`, about 15 sites in other files.
+Reading the step's fork there would give the 32 ETH cap at every pre-Altair step.
+That port is the follow-up row (r602, owner T-6de4662d, after the gate): runs ending before PQ then get `9 * 10^6` back.
+
 ### Registry totality for generic configurations
 
 `processRegistryUpdates_total_of_electra` gains `fork < .pq` after its Electra lower bound; its success and post-state conclusions stay unchanged.
