@@ -236,7 +236,7 @@ private theorem append {s t : BeaconState preset f} {v : Validator}
 private theorem deposit {d : PendingDeposit} {s t : BeaconState preset f}
     (ok : applyPendingDeposit config checks s d = .ok t) : DepositKept s t := by
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
-    ⟨-, _, added, rfl | ⟨_, _, -, rfl⟩⟩
+    ⟨-, _, added, rfl | ⟨_, _, -, rfl⟩ | ⟨_, _, _, -, position, read, -, written⟩⟩
   · exact refl _
   · exact increase raised
   · exact append (addValidatorToRegistry_validators_eq_push added)
@@ -244,6 +244,10 @@ private theorem deposit {d : PendingDeposit} {s t : BeaconState preset f}
   -- From PQ the new validator may register its PQ data, which writes only the registrations.
   · exact (append (addValidatorToRegistry_validators_eq_push added)
       (QueueKept.addValidator added).queue).trans (of_eq rfl rfl)
+  -- From PQ a new validator that may not enter exits at once, which writes only that validator.
+  · obtain ⟨pushed, -⟩ := exitAtOnce_spec added position read written
+    obtain ⟨_, rfl⟩ := setValidator_ok written
+    exact append pushed (QueueKept.addValidator added).queue
 
 /-- The pending deposits keep the queue and the withdrawals of the old validators, at every fork. -/
 private theorem atFork {electra : .pectra ≤ f} {s t : BeaconState preset f}
@@ -260,12 +264,6 @@ theorem EpochStage.Edge.samePendingQueue {f : Fork} {stage : EpochStage}
     (other : stage ≠ .pendingConsolidations) : SamePendingQueue s t := by
   cases stage
   case rewards => exact (QueueKept.rewards edge).queue
-  case reserveRewards =>
-    simp only [EpochStage.Edge] at edge
-    split at edge
-    · exact processReserveRewards_rel SamePendingQueue (fun _ => rfl) (fun one two => two.trans one)
-        (fun ok => (QueueKept.increase ok).queue) edge
-    · exact edge ▸ rfl
   case slashings => exact (QueueKept.slashings edge).queue
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
@@ -277,14 +275,7 @@ theorem EpochStage.Edge.samePendingQueue {f : Fork} {stage : EpochStage}
   case effectiveBalances =>
     show t.pendingConsolidations = s.pendingConsolidations
     rw [processEffectiveBalanceUpdates_frame edge]
-  -- From PQ the seat pass keeps the pending consolidations.
-  case seats =>
-    simp only [EpochStage.Edge] at edge
-    split at edge
-    · obtain ⟨_, _, pruned, seated, exited⟩ := edge
-      exact (seatPass_kept pruned seated exited).2.2
-    · exact edge ▸ rfl
-  all_goals exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.1
+  all_goals exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.1
 
 variable {fork : Fork} {state after : BeaconState preset fork}
   {engine : ExecutionEngine preset fork}
@@ -922,9 +913,7 @@ private theorem registry_unassigned (electra : .pectra ≤ fork)
         ∃ w : Validator, after.validators.data[i]? = some w ∧
           (w.withdrawableEpoch = v.withdrawableEpoch ∨
             (getCurrentEpoch state).toNat + preset.MAX_SEED_LOOKAHEAD.toNat +
-              config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < w.withdrawableEpoch.toNat ∨
-            (.pq ≤ fork ∧ v.activationEpoch = FAR_FUTURE_EPOCH ∧
-              w.activationEpoch = FAR_FUTURE_EPOCH)) := by
+              config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < w.withdrawableEpoch.toNat) := by
   let P (s : BeaconState preset fork) : Prop :=
     WithdrawalKept state s ∧ WithdrawalExact state s ∧ RegistryLifecycle state s ∧
       WithdrawalUnassigned ((getCurrentEpoch state).toNat + preset.MAX_SEED_LOOKAHEAD.toNat +
@@ -949,8 +938,7 @@ private theorem registry_unassigned (electra : .pectra ≤ fork)
         split at ok
         · rename_i eligible
           exact .setValidatorAt found (liftAccessor_ok.mp ok)
-            ⟨fun h => False.elim (h (activationEpoch_of_isEligibleForActivation
-              (Bool.and_eq_true_iff.mp eligible).2)),
+            ⟨fun h => False.elim (h (activationEpoch_of_isEligibleForActivation eligible)),
               fun _ => rfl⟩
         · cases ok; exact .refl _
       have step : WithdrawalKept a b ∧ WithdrawalExact a b ∧
@@ -979,17 +967,13 @@ private theorem registry_unassigned (electra : .pectra ≤ fork)
         prior.2.2.1.trans life,
         unassigned_trans prior.2.2.2.1 step.2.1 (by rw [← epoch]; exact step.2.2),
         slot.trans prior.2.2.2.2⟩
-  by_cases pq : .pq ≤ fork
-  · -- From PQ the registry stage is the pass alone; the seats have their own stage.
-    have mid := foldlM_ok_invariant P (step 0) init (processRegistryUpdates_ok_of_pq pq ok)
-    exact ⟨mid.1, mid.2.1, fun i v read _ =>
-      PqRegistryWithdrawable.withdrawableEpoch_of_unassigned_late_pq pq ok i v read⟩
-  · have all := processRegistryUpdates_invariant_of_electra electra P
-      (fun activationEpoch _ => step activationEpoch) init ok
-    refine ⟨all.1, all.2.1, fun i v read far => ?_⟩
-    obtain ⟨w, last, kept | late⟩ := all.2.2.2.1 i v read far
-    · exact ⟨w, last, .inl kept⟩
-    · exact ⟨w, last, .inr (.inl late)⟩
+  -- From Electra, PQ included, the registry stage is the pass over the entries.
+  have all := processRegistryUpdates_invariant_of_electra electra P
+    (fun activationEpoch _ => step activationEpoch) init ok
+  refine ⟨all.1, all.2.1, fun i v read far => ?_⟩
+  obtain ⟨w, last, kept | late⟩ := all.2.2.2.1 i v read far
+  · exact ⟨w, last, .inl kept⟩
+  · exact ⟨w, last, .inr late⟩
 
 /-- From Electra, registry updates write eligibility, activation and new exits only.
 
@@ -1016,12 +1000,14 @@ private theorem deposit {deposit : PendingDeposit}
     (ok : applyPendingDeposit config checks state deposit = .ok after) :
     WithdrawalKept state after := by
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
-    ⟨-, _, added, rfl | ⟨_, _, -, rfl⟩⟩
+    ⟨-, _, added, rfl | ⟨_, _, -, rfl⟩ | ⟨_, _, _, -, position, read, -, written⟩⟩
   · exact of_data
   · exact increase raised
   · exact append (addValidatorToRegistry_validators_eq_push added)
   -- From PQ the new validator may register its PQ data, which writes only the registrations.
   · exact append (addValidatorToRegistry_validators_eq_push added :)
+  -- From PQ a new validator that may not enter exits at once, at the end of the registry.
+  · exact append (exitAtOnce_spec added position read written).1
 
 /-- Pending deposits raise balances or append validators. -/
 private theorem pendingDeposits {electra : .pectra ≤ fork}
@@ -1154,49 +1140,6 @@ private theorem registry_exact_early (before : fork < .pectra)
   obtain ⟨z, final, same'⟩ := second i w middle
   exact ⟨z, final, same'.trans same⟩
 
-/-- From PQ, the seat pass keeps each validator that has an exit.
-
-The pruning writes only the records, and the seats write activations only.
-
-An unseated entrant exits only when it has no exit. -/
-private theorem seatPass {pq : .pq ≤ fork} {pruned seated : BeaconState preset fork}
-    (prunedOk : pruneAttesterRecords state pq = .ok pruned)
-    (seatedOk : processSeatUpdates config pruned pq = .ok seated)
-    (exited : exitUnseatedEntrants config seated pq = .ok after) : WithdrawalKept state after := by
-  let Untouched (s t : BeaconState preset fork) : Prop :=
-    ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
-      v.exitEpoch ≠ FAR_FUTURE_EPOCH → ∃ w, t.validators.data[i]? = some w ∧
-        w.withdrawableEpoch = v.withdrawableEpoch ∧ w.slashed = v.slashed ∧
-        w.exitEpoch = v.exitEpoch
-  have untouchedTrans : ∀ {s m t}, Untouched s m → Untouched m t → Untouched s t :=
-    fun one two i v read assigned => by
-      obtain ⟨w, middle, wd, flag, exit⟩ := one i v read assigned
-      obtain ⟨z, last, wd', flag', exit'⟩ := two i w middle (by rw [exit]; exact assigned)
-      exact ⟨z, last, wd'.trans wd, flag'.trans flag, exit'.trans exit⟩
-  have prune : Untouched state pruned := by
-    obtain ⟨_, rfl⟩ := pruneAttesterRecords_eq prunedOk
-    exact fun _ v read _ => ⟨v, read, rfl, rfl, rfl⟩
-  have seats : Untouched pruned seated := fun i v read _ => by
-    obtain ⟨-, -, booked⟩ := processSeatUpdates_seatBooked seatedOk
-    obtain ⟨w, atSeated, same, -⟩ := booked i v read
-    exact ⟨w, atSeated, by rw [← same], by rw [← same], by rw [← same]⟩
-  have exits : Untouched seated after := exitUnseatedEntrants_of Untouched
-    (fun _ _ v read _ => ⟨v, read, rfl, rfl, rfl⟩) untouchedTrans
-    (fun {_ _} {position} {old} {_} found far _ _ set j v read assigned => by
-      obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
-      have at_ := getValidatorAt_eq_ok_iff.mp found
-      have other : position ≠ j := fun same => by
-        subst same
-        rw [at_, Option.some.injEq] at read
-        exact assigned (read ▸ far)
-      exact ⟨v, by simpa [BeaconState.putValidator,
-        Serialization.Ssz.RootedForkList.data_set, Array.getElem?_set, other] using read,
-        rfl, rfl, rfl⟩) exited
-  intro i v read assigned
-  obtain ⟨w, last, wd, flag, -⟩ :=
-    (untouchedTrans prune (untouchedTrans seats exits)) i v read assigned
-  exact ⟨w, last, wd ▸ UInt64.le_refl _, fun unslashed => ⟨flag ▸ unslashed, wd⟩⟩
-
 end WithdrawalKept
 
 /-- A queued consolidation assigns its source an exit epoch and pushes one entry on the queue.
@@ -1265,10 +1208,9 @@ private theorem earliestLaws : EpochFrameLaws (preset := preset) (fork := fork)
     · exact UInt64.le_trans (by assumption) placed
     · exact placed
   registerDepositIdentity _ _ _ _ _ _ _ _ := UInt64.le_refl _
-  -- From PQ the attester record writes touch only the attester records.
-  recordsPush _ _ _ _ := UInt64.le_refl _
-  recordsPrune _ _ _ _ _ := UInt64.le_refl _
-  recordsSet _ _ _ _ _ := UInt64.le_refl _
+  -- From PQ the attesting set update writes only the core entry balance and the sets.
+  coreEntryBalance _ _ _ := UInt64.le_refl _
+  attestingSets _ _ _ := UInt64.le_refl _
   eth1DataVotes _ _ _ := UInt64.le_refl _
   inactivityScores _ _ _ := UInt64.le_refl _
   slashings _ _ _ := UInt64.le_refl _
@@ -1338,12 +1280,6 @@ private theorem EpochStage.Edge.withdrawalFrame {stage : EpochStage}
     exact (WithdrawalKept.of_depositKept (bound := 0) (DepositKept.atFork edge)).1
   case pendingConsolidations => exact absurd rfl other
   case effectiveBalances => exact WithdrawalKept.effectiveUpdates edge
-  case seats =>
-    simp only [EpochStage.Edge] at edge
-    split at edge
-    · obtain ⟨_, _, pruned, seated, exited⟩ := edge
-      exact WithdrawalKept.seatPass pruned seated exited
-    · exact edge ▸ WithdrawalKept.of_data
   all_goals exact .of_data (congrArg (·.data)
     (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩))
 
@@ -2964,33 +2900,30 @@ theorem processRegistryUpdates_withdrawableEpoch_of_unassigned_late
         -- From PQ an unseated entrant exits at once; it was never activated.
         (.pq ≤ fork ∧ v.activationEpoch = FAR_FUTURE_EPOCH ∧
           w.activationEpoch = FAR_FUTURE_EPOCH)) :=
-  (WithdrawalKept.registry_unassigned electra ok).2.2 i v found unassigned
+  let ⟨w, read, moved⟩ := (WithdrawalKept.registry_unassigned electra ok).2.2 i v found unassigned
+  ⟨w, read, moved.imp_right .inl⟩
 
 /-- From Electra, registry updates keep the withdrawable epoch of an unassigned exit.
 
-Otherwise they give it one after the current epoch.
-
-From PQ an unseated entrant exits with the withdrawability delay, which must be positive. -/
+Otherwise they give it one after the current epoch. -/
 theorem processRegistryUpdates_withdrawableEpoch_of_unassigned
     {preset : Preset} {fork : Fork} {config : Config}
     {state after : BeaconState preset fork}
     (electra : .pectra ≤ fork)
-    (delay : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY)
+    (_delay : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY)
     (ok : processRegistryUpdates config state = .ok after)
     (i : Nat) (v : Validator) (found : state.validators.data[i]? = some v)
     (unassigned : v.exitEpoch = FAR_FUTURE_EPOCH) :
     ∃ w : Validator, after.validators.data[i]? = some w ∧
       (w.withdrawableEpoch = v.withdrawableEpoch ∨
         getCurrentEpoch state < w.withdrawableEpoch) := by
-  by_cases pq : .pq ≤ fork
-  · exact PqRegistryWithdrawable.withdrawableEpoch_of_unassigned_pq pq (delay pq) ok i v found
+  -- From Electra, PQ included, the pass sets an exit only through the exit queue.
   obtain ⟨w, found', moved⟩ :=
-    processRegistryUpdates_withdrawableEpoch_of_unassigned_late electra ok i v found unassigned
+    (WithdrawalKept.registry_unassigned electra ok).2.2 i v found unassigned
   refine ⟨w, found', ?_⟩
-  rcases moved with same | late | ⟨atPq, -⟩
+  rcases moved with same | late
   · exact .inl same
   · exact .inr (UInt64.lt_iff_toNat_lt.mpr (by omega))
-  · exact absurd atPq pq
 
 /-! ## The pending consolidations inside one epoch -/
 

@@ -219,6 +219,14 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   `eligibleKept_seatPass` retires with the seat pass. `processEpoch_of_stages_finalized` offers the finalized premise to `.registry` in place of `.seats`.
   `eligibleKept_upgradeToPq` keeps its `finalized` premise unused, since the ring's upgrade activates no one.
 
+- `Transition.Totality.PqDepositQueue` (r692): `PqDeposits.consolidationChurn_total` takes `inRange` and `held` from the current attesting set (r643 class b), since the PQ consolidation churn reads the total active balance.
+  It is a PQ-only statement (`pq : .pq ≤ fork`), so an `_of_lt` corollary would be vacuous and none is added.
+  `moveToAttestingSet_total` and `replaceAttestingValidator_total` are retired with the seat refill. On the ring the attesting-set update (`processAttestingSetUpdate`, core entry by `getCoreEntryChurnLimit`) admits validators and books no consolidation churn.
+  No totality lemma for `processAttestingSetUpdate` exists on pq-ring 165eb0c8f; that totality is open.
+- `Transition.RegistryLifecycle` follows the ring epoch: the reserve and seat stages retire, so `EpochStage.Edge.records`, `EpochStage.records_other_of_mem` and `EpochTrace.records` exclude six stages (no `reserveRewards`), `EpochStage.Edge.records` and `EpochStage.Edge.validators_eq` drop their `seats` premise, and `registryLifecycle_seatPass` retires; the attesting set update keeps the five fields.
+  The PQ upgrade reads the ring's `upgradePqValidator`, which takes no finalized epoch and keeps every activation: `upgradePqValidator_lowers_exit` and `upgradePqValidator_lifecycleTo` drop `finalized` (and `lowers_exit` its now-unneeded `assigned`), and `upgradePqValidator_lowers_activation` retires, since no activation is lowered.
+  Through the merge, `registryLifecycleTo_upgradeToPq`, `RegistryLifecycleTo.chainStep` and `Run.registryLifecycleTo` take L2's `registered : RegisteredValidatorsEligible` premise (main-line dee774720, ported), with `ChainStep.registeredEligible` and `Run.registryLifecycleTo_of_genesis`.
+
 ## The upgrade band through the consolidation merge needs three conditions
 
 - **Declaration:** `Hysteresis.upgrade` (`Proofs/Transition/Upgrade`). Its conclusion `HysteresisUnraised after.state` is unchanged.
