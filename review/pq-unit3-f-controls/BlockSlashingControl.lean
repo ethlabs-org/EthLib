@@ -1,34 +1,40 @@
-module
-
-public import EthLib.Consensus.Proofs.Transition.PendingConsolidations
-public import EthLib.Consensus.Proofs.Transition.RegisteredEligible
-public import EthLib.Consensus.Proofs.Containers.Block
-public import EthLib.Consensus.Proofs.Containers.Requests
-public import EthLib.Serialization.Proofs.Ssz.Typed.Root
+import EthLib.Consensus.Proofs.Transition.RegisteredEligible
+import EthLib.Consensus.Proofs.Transition.Block
+import EthLib.Consensus.Proofs.Signing
+import EthLib.Consensus.Proofs.Containers.Block
+import EthLib.Consensus.Proofs.Containers.Requests
+import EthLib.Serialization.Proofs.Ssz.Typed.Root
 
 /-!
-# A whole-block control at PQ, by the symbolic route
+# From PQ a block slashing exits a registered validator and keeps its registration
 
-The controls are constructed-state: one closed PQ state `s0` at epoch 10 and one block `block0`
-at slot 80, on the minimal preset.
-None of them builds a run from genesis, and none assumes that `processBlock` succeeds.
+Constructed-state control for `processBlock_registeredEligible`, which holds before PQ.
+The file has no `module` header, so the kernel reads the bodies of the definitions it evaluates.
+The state `s0` is a closed PQ state at epoch 10 and `block0` a block at slot 80, on the minimal
+preset, under `SignatureChecks.acceptAll`. It is not a run from genesis, and nothing assumes that
+`processBlock` succeeds.
 
 Every root that the block checks enters the state or the block as the term `rootOf x`.
 `hashTreeRoot_total` shows that the root of `x` exists, so `hashTreeRoot x = .ok (rootOf x)`.
-No SHA-256 or Keccak-256 value is evaluated, and the VRF root is the climb of the reveal itself.
+No SHA-256 or Keccak-256 value is evaluated. The route is that of the earlier whole-block
+control of the ordered queue.
 
-The parent payload carries two full withdrawal requests.
-The first exits the reserve validator 0 through `initiateReserveExit`, from 14/14 to 11/11.
-The second exits the registered validator 1 through `initiateValidatorExit`, at epoch 15.
-`blockControl_not_registryLifecycle` and `blockControl_not_registeredEligible` read the two.
+Validator 0 is registered, active, compounding and not exiting. Validator 1, also registered,
+proposes slot 80. The block carries one proposer slashing of validator 0: two headers of slot 72
+that differ in their body root. `slashValidator` calls `initiateValidatorExit`, which gives
+validator 0 a finite exit, and from PQ `removeValidatorPqRegistration` keeps the list
+(Mutators.lean:163–169). PQ blocks have no voluntary exits, so a slashing is the block path.
+
+`blockSlashing_not_registeredEligible` states the result: the registrations of `s0` are
+eligible, the block succeeds, the registrations stay the same, validator 0 has a finite exit,
+and the registrations of the result are not eligible.
 -/
 
-namespace EthLib.Consensus.PqBlockControl
+namespace EthLib.Consensus.PqBlockSlashingControl
 
 open Base Uint64 Serialization.Ssz
 
 /-! ## 1. The roots, read from successful primitive steps -/
-
 /-- The root of a value, or 32 zero bytes when its root fails. -/
 def rootOf {α : Type} [SszType α] (a : α) : Root :=
   match SszType.hashTreeRoot a with
@@ -41,35 +47,35 @@ theorem rootOf_eq {α : Type} [SszType α] {a : α} {r : Root}
   unfold rootOf
   rw [rooted]
 
-/-! ## 2. The configuration, the validators and the requests -/
 
-/-- The minimal configuration, with PQ from epoch 9 and no wait before an exit request. -/
+/-! ## 2. The configuration and the validators -/
+
+/-- The minimal configuration, with PQ from epoch 9. -/
 def blockConfig : Config :=
-  { Config.minimal with PQ_FORK_EPOCH := 9, SHARD_COMMITTEE_PERIOD := 0 }
+  { Config.minimal with PQ_FORK_EPOCH := 9 }
 
-/-- The reviewer's reserve validator: compounding, unscheduled, not replaced, exit and withdrawal
-14. -/
-def reserveRecord : Validator :=
-  ⟨⟨Vector.replicate 48 7⟩, Vector.replicate 32 2, 32000000000, false, 5, FAR_FUTURE_EPOCH, 14,
-    14⟩
+/-- A registered, active, compounding validator with no exit: the one the block slashes. -/
+def target : Validator :=
+  ⟨⟨Vector.replicate 48 7⟩, Vector.replicate 32 2, 32000000000, false, 0, 0, FAR_FUTURE_EPOCH,
+    FAR_FUTURE_EPOCH⟩
 
 /-- An active compounding validator with no exit: the registered proposer. -/
 def signer : Validator :=
   ⟨⟨Vector.replicate 48 9⟩, Vector.replicate 32 2, 32000000000, false, 0, 0, FAR_FUTURE_EPOCH,
     FAR_FUTURE_EPOCH⟩
 
-/-- The full withdrawal request of the reserve validator, from the address in its credentials. -/
-def reserveRequest : WithdrawalRequest :=
-  ⟨Vector.replicate 20 2, ⟨Vector.replicate 48 7⟩, 0⟩
-
-/-- The full withdrawal request of the signer, from the address in its credentials. -/
-def signerRequest : WithdrawalRequest :=
-  ⟨Vector.replicate 20 2, ⟨Vector.replicate 48 9⟩, 0⟩
-
-/-- The requests of the parent payload: the two full withdrawal requests. -/
+/-- The requests of the parent payload: none. -/
 def parentRequests : ExecutionRequests Preset.minimal .pq :=
-  { ExecutionRequests.empty Preset.minimal .pq with
-    withdrawals := ⟨#[reserveRequest, signerRequest], fun h => absurd h (by decide)⟩ }
+  ExecutionRequests.empty Preset.minimal .pq
+
+/-- A header of validator 0 at slot 72, with the given body root. -/
+def slashedHeader (bodyRoot : Root) : SignedBeaconBlockHeader .pq :=
+  ⟨⟨72, 0, Vector.replicate 32 6, Vector.replicate 32 0, bodyRoot⟩, fun h => absurd h (by decide),
+    fun _ => Vector.replicate _ 0⟩
+
+/-- Two headers of validator 0 at one slot that differ. -/
+def slashing : ProposerSlashing .pq :=
+  ⟨slashedHeader (Vector.replicate 32 1), slashedHeader (Vector.replicate 32 2)⟩
 
 /-! ## 3. The block -/
 
@@ -99,13 +105,13 @@ def vrfRoot : Root :=
   (Cryptography.Merkle.climb (m := Id) (fun _ left right => hashVrfChildren left right)
     ⟨0, (80 : UInt64).toNat⟩ (computeVrfLeaf vrfProof[0] 80) (vrfProof.toList.drop 1)).run
 
-/-- The body: the VRF reveal, the bid and the parent requests; every list of operations empty. -/
+/-- The body: the VRF reveal, the bid, no parent requests, and one proposer slashing. -/
 def blockBody : BeaconBlockBody Preset.minimal .pq where
   randaoReveal := fun h => absurd h (by decide)
   vrfReveal := fun _ => vrfProof
   eth1Data := fun h => absurd h (by decide)
   graffiti := Vector.replicate 32 0
-  proposerSlashings := ⟨#[], fun h => absurd h (by decide)⟩
+  proposerSlashings := ⟨#[slashing], fun h => absurd h (by decide)⟩
   attesterSlashings := ⟨#[], fun h => absurd h (by decide)⟩
   attestations := ⟨#[], fun h => absurd h (by decide)⟩
   deposits := fun h => absurd h (by decide)
@@ -141,7 +147,7 @@ def parentBid (requestsRoot : Root) : ExecutionPayloadBid Preset.minimal .pq :=
 /-- PQ data whose second half is the given VRF root. -/
 def pqData (vrf : Root) : Vector UInt8 64 := Vector.replicate 32 (0 : UInt8) ++ vrf
 
-/-- A closed PQ state at epoch 10: validator 0 is the reserve validator, validator 1 the
+/-- A closed PQ state at epoch 10: validator 0 is the registered target, validator 1 the
 registered signer, who proposes slot 80. Its parent bid commits to `requestsRoot`. -/
 def blockState (requestsRoot vrf : Root) : BeaconState Preset.minimal .pq where
   genesisTime := 0
@@ -155,7 +161,7 @@ def blockState (requestsRoot vrf : Root) : BeaconState Preset.minimal .pq where
   eth1Data := fun h => absurd h (by decide)
   eth1DataVotes := fun h => absurd h (by decide)
   eth1DepositIndex := fun h => absurd h (by decide)
-  validators := .ofData #[reserveRecord, signer] (fun h => absurd h (by decide))
+  validators := .ofData #[target, signer] (fun h => absurd h (by decide))
   balances := ⟨#[32000000000, 32000000000], fun h => absurd h (by decide)⟩
   randaoMixes := .ofVector (Vector.replicate _ (Vector.replicate 32 5))
   slashings := .ofVector (Vector.replicate _ 0)
@@ -193,9 +199,10 @@ def blockState (requestsRoot vrf : Root) : BeaconState Preset.minimal .pq where
   latestExecutionPayloadBid := fun _ => parentBid requestsRoot
   payloadExpectedWithdrawals := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
   ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
-  validatorPqRegistrations := fun _ => ⟨#[⟨1, pqData vrf⟩]⟩
+  validatorPqRegistrations := fun _ => ⟨#[⟨1, pqData vrf⟩, ⟨0, pqData vrf⟩]⟩
   builderPqRegistrations := fun _ => ⟨#[]⟩
   validatorPreregistrations := fun _ => ⟨#[]⟩
+  attesterRecords := fun _ => ⟨#[]⟩
 
 /-- The control state: its parent bid commits to the root of the parent requests, and the
 registration of validator 1 carries the VRF root that the reveal opens. -/
@@ -313,97 +320,18 @@ theorem vrfRoot_valid : isValidVrfProof vrfRoot 80 vrfProof = true := by
   unfold isValidVrfProof vrfRoot
   exact beq_self_eq_true _
 
-/-! ## 6. Primitive steps -/
-
-section Steps
-
-variable {preset : Preset} {fork : Fork} {config : Config}
-
-/-- The first position with a key, read through the predicate instead of the recursion. -/
-theorem located_at {s : BeaconState preset fork} {pubkey : Cryptography.Bls.BLSPubkey} (i : Nat)
-    (inside : i < s.validators.data.size) (hit : (s.validators.data[i].pubkey == pubkey) = true)
-    (earlier : ∀ j (lt : j < i),
-      ((s.validators.data[j]'(Nat.lt_trans lt inside)).pubkey == pubkey) = false) :
-    findValidatorByPubkey s pubkey = some ⟨i, inside⟩ :=
-  Array.findFinIdx?_eq_some_iff.mpr ⟨hit, fun j lt held =>
-    Bool.false_ne_true ((earlier j.val lt).symm.trans held)⟩
-
-/-- Arbitrary-state (copy of the control in `Controls.lean`): from PQ, a full withdrawal request
-from the credentials' address of a reserve validator returns the state of its reserve exit. -/
-theorem processWithdrawalRequest_of_reserveExit {electra : .pectra ≤ fork} (pq : .pq ≤ fork)
-    {s t : BeaconState preset fork} {request : WithdrawalRequest}
-    (full : request.amount = FULL_EXIT_REQUEST_AMOUNT)
-    {position : Fin s.validators.data.size}
-    (located : findValidatorByPubkey s request.validatorPubkey = some position)
-    {index : ValidatorIndex} (checked : ofNatChecked position.val = .ok index)
-    (credentials : (hasExecutionWithdrawalCredential s.validators.data[position] &&
-      credentialAddress s.validators.data[position].withdrawalCredentials ==
-        request.sourceAddress) = true)
-    (exited : PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH s index = .ok (t, true)) :
-    processWithdrawalRequest config s electra request = .ok t := by
-  have lifted : liftAccessor (liftArith (ofNatChecked position.val)) =
-      (.ok index : Except TransitionError ValidatorIndex) := by
-    simp [liftAccessor, liftArith, checked, Except.mapError]
-  have reserve : liftAccessor (PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH s index) =
-      (.ok (t, true) : Except TransitionError _) := by
-    simp [liftAccessor, exited, Except.mapError]
-  unfold processWithdrawalRequest
-  simp only [full, beq_self_eq_true, Bool.not_true, Bool.and_false, Bool.false_eq_true,
-    ↓reduceIte, located, bind, Except.bind, lifted, credentials, Bool.not_true, pq,
-    decide_true, Bool.true_and, reserve, pure, Except.pure]
-
-/-- Arbitrary-state: from PQ, a full withdrawal request of a validator outside the reserve, from
-its credentials' address, that may request and owes no partial withdrawal, returns the state of
-`initiateValidatorExit`. -/
-theorem processWithdrawalRequest_of_exit {electra : .pectra ≤ fork} (pq : .pq ≤ fork)
-    {s t : BeaconState preset fork} {request : WithdrawalRequest}
-    (full : request.amount = FULL_EXIT_REQUEST_AMOUNT)
-    {position : Fin s.validators.data.size}
-    (located : findValidatorByPubkey s request.validatorPubkey = some position)
-    {index : ValidatorIndex} (checked : ofNatChecked position.val = .ok index)
-    (credentials : (hasExecutionWithdrawalCredential s.validators.data[position] &&
-      credentialAddress s.validators.data[position].withdrawalCredentials ==
-        request.sourceAddress) = true)
-    (kept : PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH s index = .ok (s, false))
-    (allowed : canRequest config s s.validators.data[position] = .ok true)
-    (owed : getPendingBalanceToWithdraw s electra index = .ok 0)
-    (exited : initiateValidatorExit config s index = .ok t) :
-    processWithdrawalRequest config s electra request = .ok t := by
-  have lifted : liftAccessor (liftArith (ofNatChecked position.val)) =
-      (.ok index : Except TransitionError ValidatorIndex) := by
-    simp [liftAccessor, liftArith, checked, Except.mapError]
-  have reserve : liftAccessor (PqDeposits.initiateReserveExit config.PQ_FORK_EPOCH s index) =
-      (.ok (s, false) : Except TransitionError _) := by
-    simp [liftAccessor, kept, Except.mapError]
-  have pending : liftAccessor (getPendingBalanceToWithdraw s electra index) =
-      (.ok 0 : Except TransitionError Gwei) := by
-    simp [liftAccessor, owed, Except.mapError]
-  have exit : liftAccessor (initiateValidatorExit config s index) =
-      (.ok t : Except TransitionError _) := by
-    simp [liftAccessor, exited, Except.mapError]
-  unfold processWithdrawalRequest
-  simp only [full, beq_self_eq_true, Bool.not_true, Bool.and_false, Bool.false_eq_true,
-    ↓reduceIte, located, bind, Except.bind, lifted, credentials, pq, decide_true, Bool.true_and,
-    reserve, allowed, pending, exit]
-
-/-- A fold of two elements in `Except`, as two binds. -/
-theorem foldlM_pair {ε α β : Type} (f : β → α → Except ε β) (init : β) (a b : α) :
-    #[a, b].foldlM f init = (f init a >>= fun x => f x b >>= fun y => pure y) :=
-  rfl
-
-end Steps
 
 /-- Heze is at or before PQ. -/
 theorem hezePq : Fork.hegota ≤ Fork.pq := by decide
 
 /-- The VRF root of validator 1 is the second half of its registration. -/
 theorem vrfRoot_of {st : BeaconState Preset.minimal .pq} {vr : Root}
-    (regs : (st.validatorPqRegistrations hezePq).data = #[⟨1, pqData vr⟩]) :
+    (regs : (st.validatorPqRegistrations hezePq).data = #[⟨1, pqData vr⟩, ⟨0, pqData vr⟩]) :
     getValidatorVrfRoot st hezePq 1 = vr := by
   unfold getValidatorVrfRoot
   rw [regs]
-  have found : #[(⟨1, pqData vr⟩ : ValidatorPQRegistration)].find? (·.validatorIndex == 1) =
-      some ⟨1, pqData vr⟩ := rfl
+  have found : #[(⟨1, pqData vr⟩ : ValidatorPQRegistration), ⟨0, pqData vr⟩].find?
+      (·.validatorIndex == 1) = some ⟨1, pqData vr⟩ := rfl
   rw [found]
   ext i hi
   simp only [Vector.getElem_ofFn, pqData]
@@ -414,7 +342,7 @@ theorem vrfRoot_of {st : BeaconState Preset.minimal .pq} {vr : Root}
 registration. -/
 theorem randaoValid {checks : SignatureChecks} {st : BeaconState Preset.minimal .pq}
     {body : BeaconBlockBody Preset.minimal .pq} {proposer : Validator} {vr : Root}
-    (regs : (st.validatorPqRegistrations hezePq).data = #[⟨1, pqData vr⟩])
+    (regs : (st.validatorPqRegistrations hezePq).data = #[⟨1, pqData vr⟩, ⟨0, pqData vr⟩])
     (slot : st.slot = 80) (reveal : body.vrfReveal (Nat.le_refl _) = vrfProof)
     (opened : isValidVrfProof vr 80 vrfProof = true) :
     randaoRevealValid blockConfig checks st body 1 proposer = .ok true := by
@@ -440,136 +368,9 @@ theorem hashTreeRoot_rootOf {α : Type} [SszType α] [LawfulSszType α] {a : α}
   rw [rootOf_eq rooted]
   exact rooted
 
-/-- The reserve validator after its reserve exit, with exit and withdrawal 11. -/
-def reserveExited : Validator := { reserveRecord with exitEpoch := 11, withdrawableEpoch := 11 }
-
-/-- The state after the reserve exit of validator 0. -/
-def sA : BeaconState Preset.minimal .pq := s0.putValidator 0 (by decide) reserveExited
-
-/-- Constructed-state: the reserve exit of validator 0 succeeds and writes 11/11. -/
-theorem reserveExitA :
-    PqDeposits.initiateReserveExit blockConfig.PQ_FORK_EPOCH s0 0 = .ok (sA, true) := by
-  have read : getValidator s0 0 = .ok reserveRecord := rfl
-  have epoch : getCurrentEpoch s0 = 10 := rfl
-  unfold PqDeposits.initiateReserveExit
-  rw [read, epoch]
-  rfl
-
-/-- Constructed-state: the request of validator 0 runs its reserve exit. -/
-theorem stepA : processWithdrawalRequest blockConfig s0 (by decide) reserveRequest = .ok sA :=
-  processWithdrawalRequest_of_reserveExit (by decide) rfl
-    (located_at 0 (by decide) (by decide) fun _ lt => absurd lt (Nat.not_lt_zero _)) rfl
-    (by decide) reserveExitA
-
-/-- The state after the exit of validator 1: exit 15, withdrawal `15 + 256`, half the churn
-of epoch 15 spent. -/
-def sB : BeaconState Preset.minimal .pq :=
-  ({ sA with exitBalanceToConsume := fun _ => 32000000000, earliestExitEpoch := fun _ => 15 } :
-    BeaconState Preset.minimal .pq).putValidator 1 (by decide)
-    { signer with exitEpoch := 15, withdrawableEpoch := 271 }
-
-/-- Constructed-state: validator 1 is not in the reserve, so its reserve exit does nothing. -/
-theorem reserveExitB :
-    PqDeposits.initiateReserveExit blockConfig.PQ_FORK_EPOCH sA 1 = .ok (sA, false) := by
-  have read : getValidator sA 1 = .ok signer := rfl
-  have epoch : getCurrentEpoch sA = 10 := rfl
-  unfold PqDeposits.initiateReserveExit
-  rw [read, epoch]
-  rfl
-
-/-- Constructed-state: validator 1 may request an exit. -/
-theorem canRequestB : canRequest blockConfig sA signer = .ok true := by
-  have epoch : getCurrentEpoch sA = 10 := rfl
-  unfold canRequest
-  rw [epoch]
-  rfl
-
-/-- Constructed-state: validator 1 owes no partial withdrawal. -/
-theorem owedB : getPendingBalanceToWithdraw sA (by decide) 1 = .ok 0 := by
-  rfl
-
-/-- Two arrays of two entries zip entry by entry. -/
-theorem zip_pair {α β : Type} (a b : α) (c d : β) : #[a, b].zip #[c, d] = #[(a, c), (b, d)] := by
-  apply Array.toList_inj.mp
-  simp
-
-/-- With only the second validator marked, the sum is its effective balance. -/
-theorem sumMarked_pair (v w : Validator) :
-    sumMarked #[v, w] #[false, true] = w.effectiveBalance.toNat := by
-  unfold sumMarked
-  rw [zip_pair]
-  simp
-
-/-- Constructed-state: before the exit of validator 1, only it is active, with 32 ETH. -/
-theorem activeBalanceB :
-    getTotalActiveBalance (removeValidatorPqRegistration sA 1) = .ok 32000000000 := by
-  have epoch : getCurrentEpoch (removeValidatorPqRegistration sA 1) = 10 := rfl
-  have active : getActiveValidatorIndicesChecked (removeValidatorPqRegistration sA 1) 10 =
-      .ok [1] := rfl
-  have data : (removeValidatorPqRegistration sA 1).validators.data =
-      #[reserveExited, signer] := rfl
-  unfold getTotalActiveBalance getTotalBalance
-  rw [epoch, active]
-  simp only [bind, Except.bind]
-  rw [data, show markIndices (Array.size #[reserveExited, signer]) [1] = #[false, true] from rfl,
-    sumMarked_pair]
-  rfl
-
-/-- Constructed-state: the exit churn of epoch 10 is the minimum, 64 ETH. -/
-theorem exitChurnB :
-    exitChurnLimit blockConfig (removeValidatorPqRegistration sA 1) = .ok 64000000000 := by
-  unfold exitChurnLimit getExitChurnLimit
-  rw [ite_eq_left (by decide), activeBalanceB]
-  rfl
-
-/-- The first exit epoch from epoch 10 is `10 + 1 + 4`. -/
-theorem exitEpochB : liftArith (computeActivationExitEpoch Preset.minimal 10) = .ok 15 := rfl
-
-/-- The epoch of the state before the exit of validator 1. -/
-theorem epochR : getCurrentEpoch (removeValidatorPqRegistration sA 1) = 10 := rfl
-
-/-- Constructed-state: the exit of validator 1 takes epoch 15 and half its churn. -/
-theorem exitQueueB : computeExitEpochAndUpdateChurn blockConfig (removeValidatorPqRegistration sA 1)
-    (by decide) signer.effectiveBalance = .ok ({ removeValidatorPqRegistration sA 1 with
-      exitBalanceToConsume := fun _ => 32000000000, earliestExitEpoch := fun _ => 15 }, 15) := by
-  unfold computeExitEpochAndUpdateChurn
-  rw [epochR, exitEpochB, exitChurnB]
-  rfl
-
-/-- Constructed-state: the exit of validator 1 succeeds, at epoch 15. -/
-theorem exitB : initiateValidatorExit blockConfig sA 1 = .ok sB := by
-  have read : getValidator sA 1 = .ok signer := rfl
-  unfold initiateValidatorExit
-  rw [read]
-  simp only [bind, Except.bind]
-  rw [ite_eq_right (by decide)]
-  unfold exitQueue
-  rw [dite_eq_left (show Fork.pectra ≤ Fork.pq by decide), exitQueueB]
-  rfl
-
-/-- Constructed-state: the request of validator 1 runs its exit. -/
-theorem stepB : processWithdrawalRequest blockConfig sA (by decide) signerRequest = .ok sB :=
-  processWithdrawalRequest_of_exit (by decide) rfl
-    (located_at 1 (by decide) (by decide) fun j lt => by
-      obtain rfl : j = 0 := by omega
-      revert lt
-      decide)
-    rfl (by decide) reserveExitB canRequestB owedB exitB
-
-/-- Constructed-state: the requests of the parent payload run the two withdrawal requests. -/
-theorem requestsStep :
-    processParentRequests blockConfig SignatureChecks.acceptAll s0 (by decide) parentRequests =
-      .ok sB := by
-  unfold processParentRequests
-  refine bind_ok_of (a := s0) rfl ?_
-  refine bind_ok_of (a := sB) ?_ ?_
-  · exact (foldlM_pair _ _ reserveRequest signerRequest).trans
-      (bind_ok_of stepA (bind_ok_of stepB rfl))
-  rfl
-
 /-- The state after the parent payload. -/
 def s1 : BeaconState Preset.minimal .pq :=
-  { sB with
+  { s0 with
     executionPayloadAvailability := fun _ => ⟨(Vector.replicate _ false).set 6 true (by decide)⟩
     latestBlockHash := fun _ => parentHash }
 
@@ -655,8 +456,8 @@ theorem parentStep
   · rfl
   apply step_ok (s0)
   · exact rfl
-  apply step_ok (sB)
-  · exact requestsStep
+  apply step_ok (s0)
+  · rfl
   apply bind_ok_of
   · rfl
   rfl
@@ -723,103 +524,155 @@ theorem bidStep :
   apply step_ok () checked
   rfl
 
+
+/-- The state after the RANDAO reveal, before the operations. -/
+def s5 : BeaconState Preset.minimal .pq :=
+  match writeCircularRooted s4.randaoMixes 10 (blockBody.mixReveal (Vector.replicate 32 5)) with
+  | .ok randaoMixes => { s4 with randaoMixes }
+  | .error _ => s4
+
+/-- Under `acceptAll`, a PQ header signature passes on every state: the domain and the signing
+root exist, and the leanXMSS check accepts. -/
+theorem headerChecked (st : BeaconState Preset.minimal .pq) (pubkey : Cryptography.Bls.BLSPubkey)
+    (signed : SignedBeaconBlockHeader .pq) :
+    checkHeaderSignature blockConfig SignatureChecks.acceptAll st pubkey signed = .ok () := by
+  obtain ⟨domain, computed⟩ := computeDomain_total blockConfig DOMAIN_BEACON_PROPOSER
+    (st.forkVersions.versionAt (computeEpochAtSlot Preset.minimal signed.message.slot))
+    st.genesisValidatorsRoot
+  have domainOk : getDomain blockConfig st DOMAIN_BEACON_PROPOSER
+      (some (computeEpochAtSlot Preset.minimal signed.message.slot)) = .ok domain := by
+    simp [getDomain, computed, Except.mapError]
+  obtain ⟨root, rooted⟩ :=
+    computeSigningRoot_total signed.message (SszType.AlwaysSized.sized _) domain
+  unfold checkHeaderSignature
+  simp only [liftAccessor, domainOk, Except.mapError, liftSsz, rooted, bind, Except.bind]
+  rfl
+
+/-- What the control reads of the state after the slashing: validator 0 has a finite exit, and
+the registrations are those of `s0`. -/
+def slashedAndKept (t : BeaconState Preset.minimal .pq) : Bool :=
+  (t.validators.data[0]?.any (·.exitEpoch != FAR_FUTURE_EPOCH)) &&
+    (t.validatorPqRegistrations hezePq).data == (s0.validatorPqRegistrations hezePq).data
+
+/-- Constructed-state: the slashing of validator 0 on `s5` succeeds, gives it a finite exit, and
+keeps the registrations. -/
+theorem slashed : ∃ t, slashValidator blockConfig s5 0 = .ok t ∧ slashedAndKept t = true := by
+  have key : (match slashValidator blockConfig s5 0 with
+      | .ok t => slashedAndKept t
+      | .error _ => false) = true := by
+    decide +kernel
+  revert key
+  cases slashValidator blockConfig s5 0 with
+  | ok t => exact fun key => ⟨t, rfl, key⟩
+  | error e => exact fun key => absurd key (by simp)
+
+/-- Constructed-state: the proposer slashing of the block slashes validator 0 on `s5`. -/
+theorem slashingStep {t : BeaconState Preset.minimal .pq}
+    (ok : slashValidator blockConfig s5 0 = .ok t) :
+    processProposerSlashing blockConfig SignatureChecks.acceptAll s5 slashing = .ok t := by
+  unfold processProposerSlashing
+  apply step_ok (())
+  · rfl
+  apply step_ok (())
+  · rfl
+  apply step_ok (())
+  · exact ensure_ok_iff.mpr (by decide)
+  apply step_ok target
+  · rfl
+  apply step_ok (())
+  · rfl
+  apply step_ok (()) (headerChecked _ _ _)
+  apply step_ok (()) (headerChecked _ _ _)
+  change liftAccessor (slashValidator blockConfig s5 0) = _
+  simp [liftAccessor, ok, Except.mapError]
+
 /-! ## 7. The block runs -/
 
-/-- Constructed-state: the block succeeds on the state. Validator 0 leaves the reserve with exit
-and withdrawal 11, validator 1 gets exit 15, and the registration of validator 1 stays. -/
-theorem blockRun (engine : ExecutionEngine Preset.minimal .pq) :
-    ∃ t, processBlock blockConfig SignatureChecks.acceptAll engine s0 block0 = .ok t ∧
-      t.validators.data[0]? = some reserveExited ∧
-      t.validators.data[1]?.map (·.exitEpoch) = some 15 ∧
-      (t.validatorPqRegistrations hezePq).data = #[⟨1, pqData vrfRoot⟩] := by
+/-- Constructed-state: the block succeeds on the state, with the state that the slashing gives. -/
+theorem blockRun (engine : ExecutionEngine Preset.minimal .pq) {t : BeaconState Preset.minimal .pq}
+    (ok : slashValidator blockConfig s5 0 = .ok t) :
+    processBlock blockConfig SignatureChecks.acceptAll engine s0 block0 = .ok t := by
   have headerRooted := hashTreeRoot_rootOf (SszType.AlwaysSized.sized parentHeader)
   have requestsRooted := hashTreeRoot_rootOf parentRequests_sized
   have bodyRooted := hashTreeRoot_rootOf blockBody_sized
-  apply Exists.intro
-  refine ⟨?_, ?_, ?_, ?_⟩
-  · -- The block runs.
-    unfold processBlock
-    rw [dite_eq_left (show Fork.altair ≤ Fork.pq by decide)]
-    unfold processBlockAltair stateBeforeOperations
-    apply bind_ok_of
-    · -- The steps before the operations.
+  unfold processBlock
+  rw [dite_eq_left (show Fork.altair ≤ Fork.pq by decide)]
+  unfold processBlockAltair stateBeforeOperations
+  apply bind_ok_of (a := s5)
+  · -- The steps before the operations.
+    rw [dite_eq_left (show Fork.glamsterdam ≤ Fork.pq by decide)]
+    apply step_ok s1 (parentStep requestsRooted)
+    apply step_ok s2 (headerStep headerRooted bodyRooted)
+    rw [dite_eq_left (show Fork.bellatrix ≤ Fork.pq by decide)]
+    apply step_ok s4
+    · unfold processBlockExecution
       rw [dite_eq_left (show Fork.glamsterdam ≤ Fork.pq by decide)]
-      apply step_ok s1 (parentStep requestsRooted)
-      apply step_ok s2 (headerStep headerRooted bodyRooted)
-      rw [dite_eq_left (show Fork.bellatrix ≤ Fork.pq by decide)]
-      apply step_ok s4
-      · unfold processBlockExecution
-        rw [dite_eq_left (show Fork.glamsterdam ≤ Fork.pq by decide)]
-        exact step_ok s3 (withdrawalsStep _) bidStep
+      exact step_ok s3 (withdrawalsStep _) bidStep
+    apply bind_ok_of (a := s5)
+    · -- The RANDAO reveal.
+      unfold processRandao
+      apply step_ok (1)
+      · rfl
       apply bind_ok_of
-      · -- The RANDAO reveal.
-        unfold processRandao
-        apply step_ok (1)
-        · rfl
-        apply bind_ok_of
-        · rfl
-        apply step_ok (true)
-        · exact randaoValid rfl rfl rfl vrfRoot_valid
-        apply step_ok (())
-        · rfl
-        apply step_ok (Vector.replicate 32 5)
-        · rfl
-        apply bind_ok_of
-        · rfl
-        rfl
-      -- Heze drops the vote on the deposit contract.
+      · rfl
+      apply step_ok (true)
+      · exact randaoValid rfl rfl rfl vrfRoot_valid
+      apply step_ok (())
+      · rfl
+      apply step_ok (Vector.replicate 32 5)
+      · rfl
+      apply bind_ok_of
+      · rfl
       rfl
-    -- The operations, then no sync aggregate at PQ.
-    apply bind_ok_of
-    · unfold processOperations
-      rw [dite_eq_left (show Fork.glamsterdam ≤ Fork.pq by decide)]
-      rfl
+    -- Heze drops the vote on the deposit contract.
     rfl
-  · rfl
-  · rfl
-  · rfl
+  -- The operations: the one proposer slashing, then no other operation and no sync aggregate.
+  apply bind_ok_of (a := t)
+  · unfold processOperations
+    rw [dite_eq_left (show Fork.glamsterdam ≤ Fork.pq by decide)]
+    unfold processOperationsGloas
+    apply step_ok (())
+    · rfl
+    apply step_ok (())
+    · rfl
+    apply step_ok (())
+    · rfl
+    apply step_ok (())
+    · rfl
+    apply step_ok (())
+    · rfl
+    apply step_ok t
+    · exact step_ok t (slashingStep ok) rfl
+    rfl
+  rfl
 
-/-! ## 8. The two controls -/
+/-! ## 8. The control -/
 
-/-- Constructed-state (A): the whole block succeeds on the constructed PQ state at epoch 10, and
-the run breaks `RegistryLifecycle`. The parent payload carries the full withdrawal request of
-the reserve validator (activation `FAR_FUTURE_EPOCH`, not replaced, no seat, exit and withdrawal
-14), whose reserve exit rewrites its assigned exit epoch 14 to 11. -/
-theorem blockControl_not_registryLifecycle (engine : ExecutionEngine Preset.minimal .pq) :
-    ∃ t, processBlock blockConfig SignatureChecks.acceptAll engine s0 block0 = .ok t ∧
-      t.validators.data[0]? =
-        some { reserveRecord with exitEpoch := 11, withdrawableEpoch := 11 } ∧
-      ¬ RegistryLifecycle s0 t := by
-  obtain ⟨t, run, zero, -, -⟩ := blockRun engine
-  refine ⟨t, run, zero, fun life => ?_⟩
-  obtain ⟨later, found, step⟩ := life.validators 0 reserveRecord rfl
-  rw [zero] at found
-  obtain rfl := Option.some.inj found
-  have kept := step.exitEpoch (by decide)
-  exact absurd kept (by decide)
-
-/-- Constructed-state (B): the same block succeeds on a state whose registered validators are
-eligible, and leaves them not eligible. The parent payload carries the full withdrawal request of
-the registered validator 1, which exits at epoch 15 while its registration stays. -/
-theorem blockControl_not_registeredEligible (engine : ExecutionEngine Preset.minimal .pq) :
+/-- Constructed-state: the registrations of `s0` are eligible; the block succeeds; the
+registrations stay the same, validator 0 has a finite exit, and the registrations of the result
+are not eligible. -/
+theorem blockSlashing_not_registeredEligible (engine : ExecutionEngine Preset.minimal .pq) :
     RegisteredValidatorsEligible s0 hezePq ∧
       ∃ t, processBlock blockConfig SignatureChecks.acceptAll engine s0 block0 = .ok t ∧
+        (t.validatorPqRegistrations hezePq).data = (s0.validatorPqRegistrations hezePq).data ∧
+        t.validators.data[0]?.any (·.exitEpoch != FAR_FUTURE_EPOCH) = true ∧
         ¬ RegisteredValidatorsEligible t hezePq := by
   refine ⟨fun r member => ?_, ?_⟩
-  · obtain rfl : r = ⟨1, pqData vrfRoot⟩ := Array.mem_singleton.mp member
-    exact ⟨signer, rfl, rfl, by decide⟩
-  obtain ⟨t, run, -, one, regs⟩ := blockRun engine
-  refine ⟨t, run, fun held => ?_⟩
-  obtain ⟨v, read, far, -⟩ :=
-    held ⟨1, pqData vrfRoot⟩ (by rw [regs]; exact Array.mem_singleton.mpr rfl)
-  change t.validators.data[1]? = some v at read
-  rw [read] at one
-  have exit : v.exitEpoch = 15 := Option.some.inj one
-  rw [far] at exit
-  exact absurd exit (by decide)
+  · simp only [s0, blockState, Array.mem_def, List.mem_cons, List.mem_nil_iff, or_false]
+      at member
+    rcases member with rfl | rfl
+    · exact ⟨signer, rfl, rfl, by decide⟩
+    · exact ⟨target, rfl, rfl, by decide⟩
+  obtain ⟨t, ok, read⟩ := slashed
+  simp only [slashedAndKept, Bool.and_eq_true, beq_iff_eq] at read
+  obtain ⟨exited, regs⟩ := read
+  refine ⟨t, blockRun engine ok, regs, exited, fun held => ?_⟩
+  obtain ⟨v, found, far, -⟩ :=
+    held ⟨0, pqData vrfRoot⟩ (by rw [regs]; simp [s0, blockState])
+  change t.validators.data[0]? = some v at found
+  rw [found] at exited
+  simp [far] at exited
 
-#print axioms blockRun
-#print axioms blockControl_not_registryLifecycle
-#print axioms blockControl_not_registeredEligible
+#print axioms blockSlashing_not_registeredEligible
 
-end EthLib.Consensus.PqBlockControl
+end EthLib.Consensus.PqBlockSlashingControl
