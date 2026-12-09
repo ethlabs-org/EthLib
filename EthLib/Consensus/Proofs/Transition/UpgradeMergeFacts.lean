@@ -1,0 +1,283 @@
+module
+
+public import EthLib.Consensus.Proofs.Transition.UpgradePq
+
+/-!
+# What the consolidation merge keeps
+
+The upgrade to PQ first merges each consolidation entry, at spec fa80959a1 (fork.md :145–206).
+
+It writes the validators and the balances, and replaces the registrations and two queues.
+
+The queues are the pending consolidations and the pending partial withdrawals.
+
+At each position it keeps the public key, the slashed flag and the activation epochs.
+
+It also keeps the eligibility epoch and the first byte of the withdrawal credentials.
+
+A source exits at the current epoch and is withdrawable then, with no effective balance.
+
+A target's effective balance is its balance in whole increments, up to `MAX_EFFECTIVE_BALANCE_PQ`.
+-/
+
+@[expose] public section
+
+namespace EthLib.Consensus
+
+open Base
+
+variable {preset : Preset}
+
+/-- A merge target's effective balance: a balance in whole increments, up to the PQ cap. -/
+abbrev mergedEffective (preset : Preset) (b : Gwei) : Gwei :=
+  min (b - b % preset.EFFECTIVE_BALANCE_INCREMENT) preset.MAX_EFFECTIVE_BALANCE_PQ
+
+/-- What the merge keeps of one validator, at the current epoch `e`.
+
+The exit and withdrawable epochs are kept, or both become `e`.
+
+The effective balance is kept, becomes zero, or is a balance in whole increments up to the PQ cap.
+-/
+def MergeKeep (e : Epoch) (v w : Validator) : Prop :=
+  w.pubkey = v.pubkey ∧ w.slashed = v.slashed ∧ w.activationEpoch = v.activationEpoch ∧
+    w.activationEligibilityEpoch = v.activationEligibilityEpoch ∧
+    w.withdrawalCredentials[0] = v.withdrawalCredentials[0] ∧
+    ((w.exitEpoch = v.exitEpoch ∧ w.withdrawableEpoch = v.withdrawableEpoch) ∨
+      (w.exitEpoch = e ∧ w.withdrawableEpoch = e)) ∧
+    (w.effectiveBalance = v.effectiveBalance ∨ w.effectiveBalance = 0 ∨
+      ∃ b : Gwei, w.effectiveBalance = mergedEffective preset b)
+
+theorem MergeKeep.refl (e : Epoch) (v : Validator) : MergeKeep (preset := preset) e v v :=
+  ⟨rfl, rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl⟩, .inl rfl⟩
+
+theorem MergeKeep.trans {e : Epoch} {u v w : Validator} (one : MergeKeep (preset := preset) e u v)
+    (two : MergeKeep (preset := preset) e v w) : MergeKeep (preset := preset) e u w := by
+  obtain ⟨k1, s1, a1, l1, c1, x1, b1⟩ := one
+  obtain ⟨k2, s2, a2, l2, c2, x2, b2⟩ := two
+  refine ⟨k2.trans k1, s2.trans s1, a2.trans a1, l2.trans l1, c2.trans c1, ?_, ?_⟩
+  · rcases x2 with ⟨xe, we⟩ | late
+    · rcases x1 with ⟨xe', we'⟩ | late'
+      · exact .inl ⟨xe.trans xe', we.trans we'⟩
+      · exact .inr ⟨xe.trans late'.1, we.trans late'.2⟩
+    · exact .inr late
+  · rcases b2 with same | zero | raised
+    · rcases b1 with same' | zero' | raised'
+      · exact .inl (same.trans same')
+      · exact .inr (.inl (same.trans zero'))
+      · obtain ⟨b, eq⟩ := raised'
+        exact .inr (.inr ⟨b, same.trans eq⟩)
+    · exact .inr (.inl zero)
+    · exact .inr (.inr raised)
+
+/-- The merge keeps the sizes of the registry and the balances, and relates each validator. -/
+def MergePositions (e : Epoch) (s t : BeaconState preset .hegota) : Prop :=
+  t.validators.data.size = s.validators.data.size ∧
+    t.balances.data.size = s.balances.data.size ∧
+    ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
+      ∃ w, t.validators.data[i]? = some w ∧ MergeKeep (preset := preset) e v w
+
+theorem MergePositions.refl (e : Epoch) (s : BeaconState preset .hegota) : MergePositions e s s :=
+  ⟨rfl, rfl, fun _ v found => ⟨v, found, .refl e v⟩⟩
+
+theorem MergePositions.trans {e : Epoch} {a b c : BeaconState preset .hegota}
+    (one : MergePositions e a b) (two : MergePositions e b c) : MergePositions e a c := by
+  refine ⟨two.1.trans one.1, two.2.1.trans one.2.1, fun i v found => ?_⟩
+  obtain ⟨w, wFound, keep⟩ := one.2.2 i v found
+  obtain ⟨x, xFound, keep'⟩ := two.2.2 i w wFound
+  exact ⟨x, xFound, keep.trans keep'⟩
+
+/-- A write of balances keeps the registry. -/
+private theorem MergePositions.of_validators {e : Epoch} {s t : BeaconState preset .hegota}
+    (validators : t.validators = s.validators)
+    (balances : t.balances.data.size = s.balances.data.size) : MergePositions e s t :=
+  ⟨by rw [validators], balances, fun _ v found => ⟨v, by rw [validators]; exact found, .refl e v⟩⟩
+
+private theorem MergePositions.increaseBalance {e : Epoch} {s t : BeaconState preset .hegota}
+    {i : ValidatorIndex} {d : Gwei} (computed : increaseBalance s i d = .ok t) :
+    MergePositions e s t := by
+  obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp computed
+  exact .of_validators rfl (by simp [BeaconState.putBalance])
+
+private theorem MergePositions.setBalance {e : Epoch} {s t : BeaconState preset .hegota}
+    {i : ValidatorIndex} {b : Gwei} (set : s.setBalance i b = .ok t) : MergePositions e s t := by
+  obtain ⟨_, rfl⟩ := setBalance_ok set
+  exact .of_validators rfl (by simp [BeaconState.putBalance])
+
+/-- A write of one validator that `MergeKeep` relates to the one it replaces. -/
+private theorem MergePositions.setValidator {e : Epoch} {s t : BeaconState preset .hegota}
+    {i : ValidatorIndex} {v w : Validator} (found : s.validators.data[i.toNat]? = some v)
+    (keep : MergeKeep (preset := preset) e v w) (set : s.setValidator i w = .ok t) :
+    MergePositions e s t := by
+  obtain ⟨inside, rfl⟩ := setValidator_ok set
+  refine ⟨by simp [BeaconState.putValidator], rfl, fun j u read => ?_⟩
+  by_cases same : i.toNat = j
+  · subst same
+    obtain rfl := Option.some.inj (read.symm.trans found)
+    exact ⟨w, by simp [BeaconState.putValidator], keep⟩
+  · exact ⟨u, by simpa [BeaconState.putValidator, Array.getElem?_set, same] using read,
+      .refl e u⟩
+
+/-- A source exits at the epoch with no effective balance. -/
+private theorem MergeKeep.source (e : Epoch) (v : Validator) :
+    MergeKeep (preset := preset) e v
+      { v with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e } :=
+  ⟨rfl, rfl, rfl, rfl, rfl, .inr ⟨rfl, rfl⟩, .inr (.inl rfl)⟩
+
+/-- A target takes its balance in whole increments, up to the PQ cap. -/
+private theorem MergeKeep.target (e : Epoch) (v : Validator) (b : Gwei) :
+    MergeKeep (preset := preset) e v { v with effectiveBalance := mergedEffective preset b } :=
+  ⟨rfl, rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl⟩, .inr (.inr ⟨b, rfl⟩)⟩
+
+/-- Storing the PQ cap writes only bytes 1 and 2 of the credentials. -/
+private theorem MergeKeep.target_stored (e : Epoch) (v : Validator) (b : Gwei) :
+    MergeKeep (preset := preset) e v (setMaxEffectiveBalance preset
+      { v with effectiveBalance := mergedEffective preset b } preset.MAX_EFFECTIVE_BALANCE_PQ) :=
+  ⟨rfl, rfl, rfl, rfl, by simp [setMaxEffectiveBalance], .inl ⟨rfl, rfl⟩,
+    .inr (.inr ⟨b, rfl⟩)⟩
+
+/-- A merge of one source: the target takes its balance, then the source exits with nothing. -/
+private theorem MergePositions.source_step {e : Epoch} {b b1 b2 b3 : BeaconState preset .hegota}
+    {target source : ValidatorIndex} {d : Gwei} {sv : Validator}
+    (found : getValidator b source = .ok sv)
+    (inc : Consensus.increaseBalance b target d = .ok b1)
+    (zero : b1.setBalance source 0 = .ok b2)
+    (set : b2.setValidator source
+      { sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e } = .ok b3) :
+    MergePositions e b b3 := by
+  have one := MergePositions.increaseBalance (e := e) inc
+  have two := MergePositions.setBalance (e := e) zero
+  have read : b2.validators.data[source.toNat]? = some sv := by
+    obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+    obtain ⟨_, rfl⟩ := setBalance_ok zero
+    exact getValidator_eq_ok_iff.mp found
+  exact (one.trans two).trans (.setValidator read (.source e sv) set)
+
+/-- The merge writes each position as `MergeKeep` states, at the current epoch. -/
+theorem mergeConsolidationRegistrations_positions {pre merged : BeaconState preset .hegota}
+    (ok : mergeConsolidationRegistrations pre = .ok merged) :
+    MergePositions (getCurrentEpoch pre) pre merged := by
+  have epochOf := mergeConsolidationRegistrations_epoch ok
+  unfold mergeConsolidationRegistrations at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨epoch, epochOk, ok⟩ := ok
+  have epochEq : epoch = getCurrentEpoch pre := by
+    simp only [liftArith, mapError_ok_iff, Uint64.divChecked] at epochOk
+    split at epochOk
+    · cases epochOk
+    · cases epochOk
+      rfl
+  subst epochEq
+  obtain ⟨⟨first, targetOf⟩, firstFold, ok⟩ := ok
+  obtain ⟨second, secondFold, ok⟩ := ok
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
+  subst ok
+  have one : MergePositions (getCurrentEpoch pre) pre first := by
+    refine foldlM_ok_invariant
+      (fun (bt : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) =>
+        MergePositions (getCurrentEpoch pre) pre bt.1) ?_ (b := (pre, []))
+      (.refl _ pre) firstFold
+    intro ⟨b, t⟩ registration ⟨b', t'⟩ held step
+    dsimp only at held step ⊢
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals try
+      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at step
+      obtain ⟨rfl, -⟩ := step
+    all_goals first
+      | exact held
+      | exact held.trans (.source_step (by assumption) (by assumption) (by assumption)
+          (by assumption))
+  have two : MergePositions (getCurrentEpoch pre) first second := by
+    refine foldlM_ok_invariant (fun b => MergePositions (getCurrentEpoch pre) first b) ?_
+      (.refl _ first) secondFold
+    intro b target b' held step
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals first
+      | exact held.trans (.setValidator (getValidator_eq_ok_iff.mp (by assumption))
+          (.target_stored _ _ _) (by assumption))
+      | exact held.trans (.setValidator (getValidator_eq_ok_iff.mp (by assumption))
+          (.target _ _ _) (by assumption))
+      | (simp [throw, throwThe, MonadExceptOf.throw] at step; done)
+  exact (one.trans two).trans (.of_validators rfl rfl)
+
+/-- Two states that differ at most in the validators and the balances. -/
+private def MergeShape (s t : BeaconState preset .hegota) : Prop :=
+  ∃ vs bs, t = { s with validators := vs, balances := bs }
+
+private theorem MergeShape.refl (s : BeaconState preset .hegota) : MergeShape s s :=
+  ⟨s.validators, s.balances, rfl⟩
+
+private theorem MergeShape.trans {a b c : BeaconState preset .hegota} (one : MergeShape a b)
+    (two : MergeShape b c) : MergeShape a c := by
+  obtain ⟨vs, bs, rfl⟩ := one
+  obtain ⟨vs', bs', rfl⟩ := two
+  exact ⟨vs', bs', rfl⟩
+
+private theorem MergeShape.putBalance (s : BeaconState preset .hegota) (i : Nat)
+    (inside : i < s.balances.data.size) (b : Gwei) : MergeShape s (s.putBalance i inside b) :=
+  ⟨_, _, rfl⟩
+
+private theorem MergeShape.putValidator (s : BeaconState preset .hegota) (i : Nat)
+    (inside : i < s.validators.data.size) (v : Validator) :
+    MergeShape s (s.putValidator i inside v) :=
+  ⟨_, _, rfl⟩
+
+private theorem MergeShape.source_step {b b1 b2 b3 : BeaconState preset .hegota}
+    {target source : ValidatorIndex} {d : Gwei} {v : Validator}
+    (inc : Consensus.increaseBalance b target d = .ok b1)
+    (zero : b1.setBalance source 0 = .ok b2) (set : b2.setValidator source v = .ok b3) :
+    MergeShape b b3 := by
+  obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+  obtain ⟨_, rfl⟩ := setBalance_ok zero
+  obtain ⟨_, rfl⟩ := setValidator_ok set
+  exact ((MergeShape.putBalance _ _ _ _).trans (.putBalance _ _ _ _)).trans (.putValidator _ _ _ _)
+
+/-- The merge writes the validators, the balances, the registrations and two queues only. -/
+theorem mergeConsolidationRegistrations_shape {pre merged : BeaconState preset .hegota}
+    (ok : mergeConsolidationRegistrations pre = .ok merged) :
+    ∃ vs bs registrations consolidations withdrawals, merged = { pre with
+      validators := vs, balances := bs, validatorPqRegistrations := registrations,
+      pendingConsolidations := consolidations, pendingPartialWithdrawals := withdrawals } := by
+  unfold mergeConsolidationRegistrations at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨epoch, -, ok⟩ := ok
+  obtain ⟨⟨first, targetOf⟩, firstFold, ok⟩ := ok
+  obtain ⟨second, secondFold, ok⟩ := ok
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
+  subst ok
+  have one : MergeShape pre first := by
+    refine foldlM_ok_invariant
+      (fun (bt : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) =>
+        MergeShape pre bt.1) ?_ (b := (pre, [])) (.refl pre) firstFold
+    intro ⟨b, t⟩ registration ⟨b', t'⟩ held step
+    dsimp only at held step ⊢
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals try
+      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at step
+      obtain ⟨rfl, -⟩ := step
+    all_goals first
+      | exact held
+      | exact held.trans (.source_step (by assumption) (by assumption) (by assumption))
+  have two : MergeShape first second := by
+    refine foldlM_ok_invariant (fun b => MergeShape first b) ?_ (.refl first) secondFold
+    intro b target b' held step
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals first
+      | (obtain ⟨_, rfl⟩ := setValidator_ok step
+         exact held.trans (.putValidator _ _ _ _))
+      | (simp [throw, throwThe, MonadExceptOf.throw] at step; done)
+  obtain ⟨vs, bs, rfl⟩ := one.trans two
+  exact ⟨vs, bs, _, _, _, rfl⟩
+
+end EthLib.Consensus
