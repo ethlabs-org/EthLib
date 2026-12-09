@@ -61,24 +61,8 @@ private theorem passPendingConsolidations_balance_le {nextEpoch : Epoch}
           mapError_ok_iff] at computed
         obtain ⟨sourceBalance, sourceBalanceOk, lowered, loweredOk, raised, raisedOk,
           computed⟩ := computed
-        -- From PQ the frozen raise runs before the rest of the pass.
-        obtain ⟨frozen, frozenOk, ⟨state', read''⟩, passed, rfl, -⟩ :
-            ∃ frozen, (if pq : .pq ≤ fork then (increaseFrozenEffectiveBalance raised pq
-              consolidation.targetIndex (min sourceBalance source.effectiveBalance)).mapError
-                TransitionError.accessor else pure raised) = .ok frozen ∧
-              ∃ pair, passPendingConsolidations nextEpoch frozen rest = .ok pair ∧
-                after = pair.1 ∧ read = pair.2 + 1 := by
-          split at computed
-          · rename_i pq
-            simp only [pq, ↓reduceDIte, bind_ok_iff, pure, Except.pure, Except.ok.injEq,
-              Prod.mk.injEq] at computed ⊢
-            obtain ⟨frozen, frozenOk, pair, passed, rfl, rfl⟩ := computed
-            exact ⟨frozen, frozenOk, pair, passed, rfl, rfl⟩
-          · rename_i pq
-            simp only [pq, ↓reduceDIte, bind_ok_iff, pure, Except.pure, Except.ok.injEq,
-              Prod.mk.injEq, exists_eq_left'] at computed ⊢
-            obtain ⟨pair, passed, rfl, rfl⟩ := computed
-            exact ⟨pair, passed, rfl, rfl⟩
+        simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+        obtain ⟨⟨state', read''⟩, passed, rfl, -⟩ := computed
         have different : consolidation.sourceIndex.toNat ≠ index.toNat := by
           intro same
           have atIndex := getValidator_eq_ok_iff.mp read'
@@ -94,27 +78,8 @@ private theorem passPendingConsolidations_balance_le {nextEpoch : Epoch}
           (decreaseBalance_validators loweredOk)
         have raisedRead : getValidator raised index = .ok validator :=
           (getValidator_of_validators_eq sameValidators index).trans read'
-        -- From PQ the frozen raise writes at most the effective balance of the target.
-        have frozenFacts : frozen.balances = raised.balances ∧ ∃ w,
-            getValidator frozen index = .ok w ∧
-              w.withdrawableEpoch = validator.withdrawableEpoch := by
-          split at frozenOk
-          · rcases increaseFrozenEffectiveBalance_cases (mapError_ok_iff.mp frozenOk) with
-              rfl | ⟨v, effective, _, set⟩
-            · exact ⟨rfl, validator, raisedRead, rfl⟩
-            · refine ⟨by obtain ⟨_, rfl⟩ := setValidator_ok set; rfl, ?_⟩
-              by_cases same : index = consolidation.targetIndex
-              · subst same
-                have old := getValidator_eq_ok_iff.mp raisedRead
-                rw [‹raised.validators.data[_]? = some v›] at old
-                cases old
-                exact ⟨_, getValidator_setValidator_self set, rfl⟩
-              · exact ⟨validator, (getValidator_setValidator_of_ne set same).trans raisedRead, rfl⟩
-          · cases frozenOk
-            exact ⟨rfl, validator, raisedRead, rfl⟩
-        obtain ⟨frozenBalances, w, frozenRead, wWindow⟩ := frozenFacts
-        obtain ⟨later, laterOk, le⟩ := ih passed frozenRead
-          (getBalance_eq_ok_iff.mpr (by rw [frozenBalances]; exact upFound)) (wWindow ▸ window)
+        obtain ⟨later, laterOk, le⟩ := ih passed raisedRead
+          (getBalance_eq_ok_iff.mpr upFound) window
         refine ⟨later, laterOk, UInt64.le_trans ?_ le⟩
         rw [UInt64.le_iff_toNat_le]
         have : balance.toNat ≤ up.toNat := by
