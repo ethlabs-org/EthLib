@@ -259,7 +259,8 @@ private theorem reserveStep_decreaseBalance {index : ValidatorIndex} {delta : Gw
 private theorem reserveStep_applyPendingDeposit (early : ¬ .pq ≤ fork) {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     ReserveStep state after := by
-  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  rcases applyPendingDeposit_cases_of_lt_pq (Nat.lt_of_not_le early) computed with
+    rfl | ⟨_, raised⟩ | ⟨_, added⟩
   · exact ReserveStep.refl _
   · exact reserveStep_increaseBalance raised
   · exact reserveStep_addValidatorToRegistry early added

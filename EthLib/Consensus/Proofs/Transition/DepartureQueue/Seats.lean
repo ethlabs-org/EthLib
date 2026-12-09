@@ -75,9 +75,7 @@ private theorem run_seats_of_steps {x y : ForkedBeaconState preset}
           handover.amount ≤ called.call.amount.toNat ∧
           ∃ (u w : ForkedBeaconState preset) (step : Step config checks u w), tail.Contains step ∧
             ∃ j : ValidatorIndex, called.call.amount.toNat ≤
-              max (effectiveAtIndex u.state j).toNat
-                (max preset.MIN_ACTIVATION_BALANCE.toNat
-                  preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)) ∧
+              max (effectiveAtIndex u.state j).toNat (capMaxAt preset u.fork).toNat) ∧
       DepartureQueueTrace (x.state.earliestExitEpoch electra)
         (x.state.exitBalanceToConsume electra) (exits.map (·.call))
         (y.state.earliestExitEpoch (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)))
@@ -478,9 +476,7 @@ private theorem run_seats_of_epochSeats {x y : ForkedBeaconState preset}
           handover.amount ≤ called.call.amount.toNat ∧
           ∃ (u w : ForkedBeaconState preset) (step : Step config checks u w), tail.Contains step ∧
             ∃ j : ValidatorIndex, called.call.amount.toNat ≤
-              max (effectiveAtIndex u.state j).toNat
-                (max preset.MIN_ACTIVATION_BALANCE.toNat
-                  preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)) ∧
+              max (effectiveAtIndex u.state j).toNat (capMaxAt preset u.fork).toNat) ∧
       (∃ epoch left, DepartureQueueTrace (x.state.earliestExitEpoch electra)
         (x.state.exitBalanceToConsume electra) (exits.map (·.call)) epoch left) ∧
       (∃ epoch left, DepartureQueueTrace (x.state.earliestConsolidationEpoch electra)
@@ -505,13 +501,14 @@ From PQ the upgrade, the unseated entrants and the created-exited deposits write
 
 A handover is matched to its replacer's booking, which is at least the holder's effective balance.
 
-The booking is at most the larger of the entrant's effective balance at a step input and its cap.
+The booking is at most the entrant's effective balance at a step input or that fork's top cap.
 
 The exit calls trace the exit queue of `x`, and the other calls trace its consolidation queue.
 
 Each step from PQ starts with well-formed attester records. -/
 theorem Run.departureCallTraces_seats {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (cap exitCap : Nat)
+    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (caps : CapOrder preset)
+    (cap exitCap : Nat)
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
@@ -532,9 +529,7 @@ theorem Run.departureCallTraces_seats {x y : ForkedBeaconState preset}
           handover.amount ≤ called.call.amount.toNat ∧
           ∃ (u w : ForkedBeaconState preset) (step : Step config checks u w), tail.Contains step ∧
             ∃ j : ValidatorIndex, called.call.amount.toNat ≤
-              max (effectiveAtIndex u.state j).toNat
-                (max preset.MIN_ACTIVATION_BALANCE.toNat
-                  preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)) ∧
+              max (effectiveAtIndex u.state j).toNat (capMaxAt preset u.fork).toNat) ∧
       (∃ epoch left, DepartureQueueTrace (x.state.earliestExitEpoch electra)
         (x.state.exitBalanceToConsume electra) (exits.map (·.call)) epoch left) ∧
       (∃ epoch left, DepartureQueueTrace (x.state.earliestConsolidationEpoch electra)
@@ -543,7 +538,7 @@ theorem Run.departureCallTraces_seats {x y : ForkedBeaconState preset}
       (∀ called ∈ exits, called.call.rate.toNat ≤ exitCap) ∧
       (∀ called ∈ consolidations, called.call.rate.toNat ≤ cap) :=
   run_seats_of_epochSeats tail electra cap exitCap
-    (fun _ pq _ _ indexable wellFormed ok => epoch_seats_pq pq indexable wellFormed ok)
+    (fun _ pq _ _ indexable wellFormed ok => epoch_seats_pq pq caps indexable wellFormed ok)
     indexable records exitRates rates
 
 end EthLib.Consensus.DirectSafety

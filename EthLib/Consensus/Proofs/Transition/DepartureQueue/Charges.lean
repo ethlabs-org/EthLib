@@ -345,16 +345,6 @@ private theorem FarWrites.setValidator {f : Fork} {s t : BeaconState preset f}
     FarWrites s t :=
   .setValidatorAt (by rwa [← setValidator_eq_setValidatorAt]) keep
 
-/-- A write at an index past the registry of `s` keeps every record of `s`. -/
-private theorem FarWrites.put_fresh {f : Fork} {s m : BeaconState preset f} {j : Nat}
-    {inside : j < m.validators.data.size} {r : Validator} (one : FarWrites s m)
-    (fresh : s.validators.data.size ≤ j) : FarWrites s (m.putValidator j inside r) := by
-  refine ⟨by simpa [BeaconState.putValidator] using one.size_le, fun i v found => ?_⟩
-  obtain ⟨w, read, rest⟩ := one.validators i v found
-  have lt := (Array.getElem?_eq_some_iff.mp found).1
-  have other : j ≠ i := by omega
-  exact ⟨w, by simpa [BeaconState.putValidator, other] using read, rest⟩
-
 /-- A move to the attesting set writes at most the activation of its validator, which has no exit.
 -/
 private theorem farWrites_moveToAttestingSet {f : Fork} {s t : BeaconState preset f}
@@ -389,71 +379,24 @@ private theorem farWrites_replaceAttestingValidator {f : Fork} {s t : BeaconStat
     · cases rest
   · cases rest
 
-private theorem farWrites_replaceSmallestAttestingValidator {f : Fork}
-    {s t : BeaconState preset f} {pq : .pq ≤ f} {index : ValidatorIndex} {balance : Gwei}
-    {won : Bool}
-    (far : ∀ v, s.validators.data[index.toNat]? = some v → v.exitEpoch = FAR_FUTURE_EPOCH)
-    (run : replaceSmallestAttestingValidator config s pq index balance = .ok (t, won)) :
-    FarWrites s t := by
-  rcases replaceSmallestAttestingValidator_cases run with ⟨-, rfl⟩ | ⟨-, _, replaced⟩
-  · exact .refl _
-  · exact farWrites_replaceAttestingValidator far replaced
-
-/-- A top-up credits a balance, and a refill candidate, which has no exit, may take a seat. -/
-private theorem farWrites_applyTopUp {f : Fork} {s t : BeaconState preset f} {pq : .pq ≤ f}
-    {index : ValidatorIndex} {amount : Gwei}
-    (ok : applyTopUp config s pq index amount = .ok t) : FarWrites s t := by
-  unfold applyTopUp at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨credited, credit, rest⟩ := ok
-  have first : FarWrites s credited :=
-    .of_data (congrArg (·.data) (increaseBalance_validators credit))
-  split at rest
-  · rename_i candidate
-    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
-    obtain ⟨_, _, ⟨_, _⟩, replaceOk, rfl⟩ := rest
-    refine first.trans (farWrites_replaceSmallestAttestingValidator (fun v found => ?_) replaceOk)
-    simp only [isRefillCandidate, found, Bool.and_eq_true, beq_iff_eq] at candidate
-    exact candidate.1.1.1.1
-  · simp only [pure, Except.pure, Except.ok.injEq] at rest
-    exact rest ▸ first
-
-private theorem farWrites_applyPendingDepositPq {f : Fork} {s t : BeaconState preset f}
-    {pq : .pq ≤ f} {d : PendingDeposit}
-    (run : applyPendingDepositPq config checks s pq d = .ok t) : FarWrites s t := by
-  unfold applyPendingDepositPq at run
-  dsimp only at run
-  split at run
-  · simp only [bind_ok_iff, liftAccessor_ok] at run
-    obtain ⟨_, _, top⟩ := run
-    exact farWrites_applyTopUp top
-  obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
-  cases creates
-  · cases rest
-    exact .refl _
-  simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-  obtain ⟨index, indexOk, added, add, v, _, branch⟩ := rest
-  have fresh := (getIndexForNewValidator_ok_iff.mp indexOk).2
+/-- A new validator is pushed past the registry, so every old record stays. -/
+private theorem farWrites_addValidatorToRegistry {f : Fork} {s t : BeaconState preset f}
+    {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
+    (add : addValidatorToRegistry s pubkey credentials amount = .ok t) : FarWrites s t := by
   have pushed := addValidatorToRegistry_validators_eq_push add
-  have one : FarWrites s added := by
-    refine ⟨by rw [pushed]; simp, fun i old found => ⟨old, ?_, rfl, rfl, fun _ => rfl⟩⟩
-    have lt := (Array.getElem?_eq_some_iff.mp found).1
-    rw [pushed, Array.getElem?_push_lt lt, ← found, Array.getElem?_eq_getElem lt]
-  have refund {u : BeaconState preset f} (fast : (do
-      let w ← liftAccessor (liftArith (Uint64.addChecked (getCurrentEpoch s)
-        config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
-      liftAccessor (added.setValidator index
-        { v with exitEpoch := getCurrentEpoch s, withdrawableEpoch := w })) = .ok u) :
-      FarWrites s u := by
-    simp only [bind_ok_iff, liftAccessor_ok] at fast
-    obtain ⟨_, _, set⟩ := fast
-    obtain ⟨inside, rfl⟩ := setValidator_ok set
-    exact one.put_fresh (by omega)
-  split at branch
-  -- A registered key only records its registration.
-  · cases branch
-    exact one.trans (.of_data rfl)
-  · exact refund branch
+  refine ⟨by rw [pushed]; simp, fun i old found => ⟨old, ?_, rfl, rfl, fun _ => rfl⟩⟩
+  have lt := (Array.getElem?_eq_some_iff.mp found).1
+  rw [pushed, Array.getElem?_push_lt lt, ← found, Array.getElem?_eq_getElem lt]
+
+/-- A pending deposit credits a balance, adds a validator, or adds one and records its key. -/
+private theorem farWrites_applyPendingDeposit {f : Fork} {s t : BeaconState preset f}
+    {d : PendingDeposit} (run : applyPendingDeposit config checks s d = .ok t) :
+    FarWrites s t :=
+  applyPendingDeposit_of FarWrites FarWrites.refl (fun one two => one.trans two)
+    (fun raised => .of_data (congrArg (·.data) (increaseBalance_validators raised)))
+    (fun added => farWrites_addValidatorToRegistry added)
+    -- The registration of the key writes only the list of registrations.
+    (fun _ _ _ _ => .of_data rfl) run
 
 /-- The seat updates move top seat candidates, which have no exit, into the attesting set. -/
 private theorem farWrites_processSeatUpdates {f : Fork} {s t : BeaconState preset f}
@@ -543,11 +486,9 @@ private theorem pqKeep_epochStage {f : Fork} {k : EpochStage} {s t : BeaconState
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · simp only [processPendingDepositsAtFork, pq, ↓reduceDIte] at edge
-      exact (processPendingDeposits_of
-        (applyOne := fun s => applyPendingDepositPq config checks s pq) FarWrites
-        FarWrites.refl (fun one two => one.trans two)
-        (fun step => farWrites_applyPendingDepositPq step) (fun _ _ _ => .of_data rfl)
+    · simp only [processPendingDepositsAtFork] at edge
+      exact (processPendingDeposits_of FarWrites FarWrites.refl (fun one two => one.trans two)
+        (fun step => farWrites_applyPendingDeposit step) (fun _ _ _ => .of_data rfl)
         edge).pqKeep
     · exact edge ▸ .refl _
   case effectiveBalances =>

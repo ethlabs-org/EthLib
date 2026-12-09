@@ -2961,7 +2961,8 @@ theorem slash_floor_across (h : Setting config checks g split fin pulled anc cou
           (parameters preset fork).MIN_SLASHING_PENALTY_QUOTIENT.toNat := by
       simp [Internal.slashW, rb, Internal.slashPenalty_eq, PinTerms.slashPenaltyAt, electra]
     rw [hW]
-    exact Nat.div_le_div_right (Internal.capAt_le_capMax h.caps electra v.toNat)
+    exact Nat.div_le_div_right ((Internal.capAt_le_capMax (z := ⟨fork, pulled⟩) h.caps electra
+      v.toNat).trans (Internal.capMaxAt_le_electra h.caps h.beforePq))
   -- the floor of a slashed key from a state to R
   have slashedTail : ∀ {a : BeaconState preset fork}
       (runA : Run config checks ⟨fork, c⟩ ⟨fork, a⟩)
