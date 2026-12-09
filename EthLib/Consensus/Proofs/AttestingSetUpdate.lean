@@ -108,7 +108,7 @@ def candidateStep (state : BeaconState preset fork) (epoch : Epoch)
     (registration : ValidatorPQRegistration) : Except AccessorError (Option ValidatorIndex) := do
   let index := registration.validatorIndex
   let some validator := state.validators.data[index.toNat]? | throw (.indexOutOfRange index)
-  return if isAttestingCandidate state validator epoch then some index else none
+  return if isAttestingCandidate validator epoch then some index else none
 
 /-- The attesting candidates of an epoch are registered indices, in the order of registration.
 
