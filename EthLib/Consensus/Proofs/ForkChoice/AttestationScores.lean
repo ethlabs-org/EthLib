@@ -429,19 +429,21 @@ private theorem held_of_getForkChoiceIndices {state : BeaconState preset fork} (
     (computed : store.getForkChoiceIndices config state pq = .ok indices) :
     AttestingSetHeld state (getCurrentEpoch state) := by
   intro pq'
+  -- The successor epoch is checked first, then the store epoch is read.
+  cases next : Uint64.addChecked (getCurrentEpoch state) 1 with
+  | error e => simp [getForkChoiceIndices, next, Except.mapError, bind, Except.bind] at computed
+  | ok nextEpoch =>
   cases storeEpoch : store.getCurrentStoreEpoch config with
-  | error e => simp [getForkChoiceIndices, storeEpoch, bind, Except.bind] at computed
+  | error e =>
+    simp [getForkChoiceIndices, next, storeEpoch, Except.mapError, bind, Except.bind] at computed
   | ok current =>
-  simp only [getForkChoiceIndices, storeEpoch, bind, Except.bind] at computed
+  simp only [getForkChoiceIndices, next, storeEpoch, Except.mapError, bind, Except.bind]
+    at computed
   split at computed
   · cases read : getAttestingSet state pq (getCurrentEpoch state) with
-    | error e => simp [read, Except.mapError] at computed
+    | error e => simp [read] at computed
     | ok attestingSet => exact ⟨attestingSet, rfl⟩
-  · cases next : Uint64.addChecked (getCurrentEpoch state) 1 with
-    | error e => simp [next, Except.mapError] at computed
-    | ok nextEpoch =>
-    simp only [next, Except.mapError] at computed
-    cases checked : getActiveValidatorIndicesChecked state (getCurrentEpoch state) with
+  · cases checked : getActiveValidatorIndicesChecked state (getCurrentEpoch state) with
     | error e => simp [checked] at computed
     | ok listed =>
     rw [getActiveValidatorIndicesChecked_ok checked] at checked
