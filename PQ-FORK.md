@@ -648,9 +648,10 @@ The exact run build stopped in `Stake` and `Committees`; the combined dependency
 `Run.exitReserveWithin_le` bounds the near exit reserve of a state from Electra at every fork, including PQ.
 This widens its coverage: it took `early : fork < .pq` before, and so did its `RunBounded` corollary.
 From PQ a seat holder that a handover replaces leaves at the epoch its replacer books in the consolidation queue.
-Its effective balance is at most that booking (`processSeatUpdates_of_booked`, `applyTopUp_booked`), so the consolidation churn of `exitReserveBoundWithin` covers it.
+Its effective balance is at most that booking (`processSeatUpdates_of_booked`), so the consolidation churn of `exitReserveBoundWithin` covers it.
 The exits that PQ writes without the queue are at most the current epoch, so they are never in the window.
-These are the upgrade's lowered exits, the unseated entrants and the created-exited deposits.
+These are the upgrade's lowered exits and the unseated entrants.
+A pending deposit appends a validator with no exit, since spec b002504af removes the PQ deposit path (`applyPendingDeposit_exits`).
 
 The theorem takes `separated : ForkEpochsSeparated` in place of `early : fork < .pq`.
 Its `order` premise is still `ExitChurnOrder`.
@@ -661,7 +662,9 @@ On the minimal configuration Electra never starts, so the theorem is already sil
 It also takes `booked`: from PQ, the end of the consolidation queue of each state of the run is below `FAR`.
 `Run.exitReserveWithin_le_of_runBounded` discharges it from the exit ceiling of `RunBounded`.
 Both theorems also take `risesHandover`, a new assumption.
-It says that a replaced seat holder's effective balance at the source is at most its effective balance at the handover plus `R`.
+It reads only a replaced seat holder that is active at the source and whose first record ends after the source's current epoch (r504, r510).
+Every holder that the window charges is both, by `mem_exitWindow`.
+It says that such a holder's effective balance at the source is at most its effective balance at the handover plus `R`.
 It extends `rises` from departure charges to handover charges and is open, like `rises`.
 
 From PQ the overshoot of each queue is `capMaxAt preset fork`, read at the source's fork.
@@ -677,8 +680,12 @@ A consolidation target that has booked its exit at 32 ETH can receive 2016 ETH b
 The effective balance update then raises the target to 2048 ETH while it is still active.
 The kernel control is `review/pq-unit3-receiver/TargetExitControl.lean` (`target_books_32`, `source_settles_before_exit`, `target_active_at_2048`), on a Heze state with the Electra rules.
 From PQ `increaseFrozenEffectiveBalance` also raises a reserve consolidation target without a seat, up to its maximum.
-`review/pq-unit3-receiver/HandoverRaiseControl.lean` (`holder_reserve_seatless`, `handover_raised_to_8192`) raises a handed-over holder from 32 ETH to 8192 ETH in one pass, so `risesHandover` as stated needs `R ≥ 8160 ETH` for it.
-That holder's first record ended at the current epoch, so it is not in the window.
+`review/pq-unit3-receiver/HandoverRaiseControl.lean` (`holder_reserve_seatless`, `handover_raised_to_8192`) raises a handed-over holder from 32 ETH to 8192 ETH in one pass.
+That holder's first record ended at the current epoch, so it is not in the window, and the record guard of `risesHandover` leaves it out.
+Without the guard the premise would need `R ≥ 8160 ETH` for it.
+The activity guard is needed too: `withdrawn_holder_rises` in the same file has a handed-over holder that exited and is withdrawn before its record ends.
+A deposit to it is credited outside the churn, and the update raises it from 0 ETH to 2048 ETH, since an inactive validator's update cap is its maximum.
+That control checks the last epoch only; the run before it, with a consolidation backlog of more than 261 epochs at the handover, is reasoned from the rules.
 
 A validator of the window is active at the source.
 `mem_exitWindow` gives two ways for it to leave within the window.
