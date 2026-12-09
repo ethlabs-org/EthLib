@@ -545,7 +545,7 @@ theorem processRegistryUpdates_ok_of_lt_electra {config : Config} (before : fork
         .ok after := by
   have notElectra : ¬Fork.pectra ≤ fork := Nat.not_le_of_lt before
   have notPq : ¬Fork.pq ≤ fork := fun pq => notElectra (Nat.le_trans (by decide) pq)
-  simp only [processRegistryUpdates, notPq, notElectra, ↓reduceDIte, ↓reduceIte, bind_ok_iff,
+  simp only [processRegistryUpdates, notPq, notElectra, ↓reduceIte, bind_ok_iff,
     liftAccessor_ok]
     at computed
   obtain ⟨updated, first, limit, limitOk, last⟩ := computed
@@ -689,20 +689,14 @@ theorem sameSizes_updateRegistryEntryElectra {config : Config} {activationEpoch 
   · simp only [pure, Except.pure, Except.ok.injEq] at computed
     exact computed ▸ SameSizes.refl _
 
-/-- From PQ, the registry updates prune the attester records, then run the pass over the
-validators with the activation epoch 0, then the seat updates, then the exits of the unseated
-entrants. -/
+/-- From PQ, the registry updates are the pass over the validators with the activation epoch 0.
+
+The seat pass is its own epoch stage, `.seats`, after the pending consolidations. -/
 theorem processRegistryUpdates_ok_of_pq {config : Config} (pq : .pq ≤ fork)
     (computed : processRegistryUpdates config state = .ok after) :
-    ∃ pruned updated seated,
-      pruneAttesterRecords state pq = .ok pruned ∧
-      (List.range pruned.validators.data.size).foldlM (updateRegistryEntryElectra config 0)
-        pruned = .ok updated ∧
-      processSeatUpdates config updated pq = .ok seated ∧
-      exitUnseatedEntrants config seated = .ok after := by
-  simp only [processRegistryUpdates, pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨pruned, prunedOk, updated, pass, seated, seatedOk, exited⟩ := computed
-  exact ⟨pruned, updated, seated, prunedOk, pass, seatedOk, exited⟩
+    (List.range state.validators.data.size).foldlM (updateRegistryEntryElectra config 0)
+      state = .ok after := by
+  simpa only [processRegistryUpdates, pq, ↓reduceIte] using computed
 
 /-- From PQ, a move to the attesting set keeps the sizes. -/
 private theorem sameSizes_moveToAttestingSet {config : Config} {pq : .pq ≤ fork}
@@ -764,16 +758,31 @@ private theorem sameSizes_processSeatUpdates {config : Config} {pq : .pq ≤ for
   exact moves.trans replaces
 
 /-- From PQ, the exits of the unseated entrants keep the sizes. -/
-private theorem sameSizes_exitUnseatedEntrants {config : Config}
-    (computed : exitUnseatedEntrants config state = .ok after) : SameSizes state after := by
+private theorem sameSizes_exitUnseatedEntrants {config : Config} {pq : .pq ≤ fork}
+    (computed : exitUnseatedEntrants config state pq = .ok after) : SameSizes state after := by
   unfold exitUnseatedEntrants at computed
   refine foldlM_ok_rel SameSizes SameSizes.refl SameSizes.trans (fun _ _ _ step => ?_) computed
   obtain ⟨_, _, step⟩ := bind_ok_iff.mp step
-  split at step
-  · obtain ⟨_, _, set⟩ := bind_ok_iff.mp step
-    exact sameSizes_setValidatorAt set
-  · cases step
-    exact .refl _
+  simp only [bind, Except.bind, pure, Except.pure] at step
+  -- A validator already exiting is kept; otherwise the step writes one validator or none.
+  repeat' split at step
+  all_goals first
+    | (cases step; exact .refl _)
+    | (cases step; done)
+    | exact sameSizes_setValidatorAt step
+
+/-- From PQ, the seat pass keeps the sizes: the prune, the seat updates and the exits. -/
+theorem sameSizes_seatPass {config : Config} {pq : .pq ≤ fork}
+    {pruned seated : BeaconState preset fork}
+    (prunedOk : pruneAttesterRecords state pq = .ok pruned)
+    (seatedOk : processSeatUpdates config pruned pq = .ok seated)
+    (exitedOk : exitUnseatedEntrants config seated pq = .ok after) : SameSizes state after := by
+  unfold pruneAttesterRecords at prunedOk
+  obtain ⟨_, _, prunedOk⟩ := bind_ok_iff.mp prunedOk
+  simp only [pure, Except.pure, Except.ok.injEq] at prunedOk
+  subst prunedOk
+  exact (SameSizes.trans ⟨rfl, rfl⟩ (sameSizes_processSeatUpdates seatedOk)).trans
+    (sameSizes_exitUnseatedEntrants exitedOk)
 
 /-- From Electra until PQ, the registry updates are a pass over the validators.
 
@@ -789,7 +798,7 @@ theorem processRegistryUpdates_ok_of_electra {config : Config} (electra : .pectr
       (List.range state.validators.data.size).foldlM
         (updateRegistryEntryElectra config activationEpoch) state = .ok after := by
   have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt beforePq
-  simp only [processRegistryUpdates, notPq, ↓reduceDIte, electra, ↓reduceIte,
+  simp only [processRegistryUpdates, notPq, electra, ↓reduceIte,
     bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff] at computed
   exact computed
 
@@ -811,17 +820,10 @@ theorem processRegistryUpdates_invariant_of_electra {config : Config} (electra :
 theorem sameSizes_processRegistryUpdates {config : Config}
     (computed : processRegistryUpdates config state = .ok after) : SameSizes state after := by
   by_cases pq : .pq ≤ fork
-  · -- From PQ the records are pruned, then the pass runs, then the seats and the exits.
-    simp only [processRegistryUpdates, pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok] at computed
-    obtain ⟨_, pruned, _, pass, _, seated, exited⟩ := computed
-    unfold pruneAttesterRecords at pruned
-    obtain ⟨_, _, pruned⟩ := bind_ok_iff.mp pruned
-    simp only [pure, Except.pure, Except.ok.injEq] at pruned
-    subst pruned
-    have first := foldlM_ok_rel SameSizes SameSizes.refl SameSizes.trans
-      (fun _ _ _ step => sameSizes_updateRegistryEntryElectra step) pass
-    exact ((SameSizes.trans ⟨rfl, rfl⟩ first).trans (sameSizes_processSeatUpdates seated)).trans
-      (sameSizes_exitUnseatedEntrants exited)
+  · -- From PQ the registry updates are the pass; the seat pass is the `.seats` stage.
+    exact foldlM_ok_rel SameSizes SameSizes.refl SameSizes.trans
+      (fun _ _ _ step => sameSizes_updateRegistryEntryElectra step)
+      (processRegistryUpdates_ok_of_pq pq computed)
   by_cases electra : .pectra ≤ fork
   · exact processRegistryUpdates_invariant_of_electra electra (Nat.lt_of_not_le pq)
       (SameSizes state)

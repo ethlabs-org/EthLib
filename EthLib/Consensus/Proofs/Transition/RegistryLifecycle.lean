@@ -781,7 +781,9 @@ theorem registryLifecycle_switchToCompoundingValidator {electra : .pectra ≤ fo
     {index : ValidatorIndex}
     (computed : switchToCompoundingValidator state electra index = .ok after) :
     RegistryLifecycle state after := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps computed
+  rcases switchToCompoundingValidator_run_or_credentials computed with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr => exact RegistryLifecycle.setValidator rRead rWrite ⟨fun _ => rfl, fun _ => rfl⟩
   exact (RegistryLifecycle.setValidator run.validatorOk run.switchedOk
     ⟨fun _ => rfl, fun _ => rfl⟩).trans (registryLifecycle_queueExcessActiveBalance run.queuedOk)
 
@@ -2019,7 +2021,9 @@ private theorem queueExcessActiveBalance {electra : .pectra ≤ fork} {index : V
 private theorem switchToCompoundingValidator {electra : .pectra ≤ fork} {index : ValidatorIndex}
     (ok : Consensus.switchToCompoundingValidator state electra index = .ok after) :
     UnassignedKept state after := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps ok
+  rcases switchToCompoundingValidator_run_or_credentials ok with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr => exact setValidator rRead rWrite (fun h => h)
   exact (setValidator run.validatorOk run.switchedOk (fun h => h)).trans
     (queueExcessActiveBalance run.queuedOk)
 

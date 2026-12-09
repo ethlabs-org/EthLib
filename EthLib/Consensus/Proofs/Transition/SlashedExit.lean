@@ -128,7 +128,11 @@ private theorem switchToCompoundingValidator_slashed_exit_assigned {f : Fork}
     {s t : BeaconState preset f} {electra : .pectra ≤ f} {i : ValidatorIndex}
     (ok : switchToCompoundingValidator s electra i = .ok t)
     (held : SlashedExitAssigned s) : SlashedExitAssigned t := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps ok
+  rcases switchToCompoundingValidator_run_or_credentials ok with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr =>
+    exact held.of_setValidator rWrite rfl
+      (fun flag => held _ rv (getValidator_eq_ok_iff.mp rRead) flag)
   have found := getValidator_eq_ok_iff.mp run.validatorOk
   exact (held.of_setValidator run.switchedOk rfl
     (fun flag => held _ run.validator found flag)).of_validators_eq

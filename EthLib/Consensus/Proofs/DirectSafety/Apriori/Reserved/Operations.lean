@@ -2965,7 +2965,12 @@ theorem switchToCompoundingValidator_consolidationQueues {fork : Fork}
     t.pendingConsolidations electra = s.pendingConsolidations electra ∧
       t.earliestConsolidationEpoch electra = s.earliestConsolidationEpoch electra ∧
       t.consolidationBalanceToConsume electra = s.consolidationBalanceToConsume electra := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps ok
+  rcases switchToCompoundingValidator_run_or_credentials ok with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr =>
+    obtain ⟨_, switched⟩ := setValidator_ok rWrite
+    rw [switched]
+    exact ⟨rfl, rfl, rfl⟩
   obtain ⟨_, switched⟩ := setValidator_ok run.switchedOk
   obtain ⟨_, queued⟩ := queueExcessActiveBalance_writes run.queuedOk
   -- The excess balance moves to the pending deposits only.

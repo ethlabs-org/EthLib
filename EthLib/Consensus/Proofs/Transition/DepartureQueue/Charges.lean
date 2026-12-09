@@ -622,7 +622,13 @@ private theorem pqKeep_processConsolidationRequest {f : Fork} {s t : BeaconState
   rcases consolidationRequest_cases computed with rfl | ⟨_, _, _, switched⟩ |
     ⟨_, source, _, _, accepted, queued⟩
   · exact .refl _
-  · obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps switched
+  · rcases switchToCompoundingValidator_run_or_credentials switched with
+        ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+    case inr =>
+      have read := getValidator_eq_ok_iff.mp rRead
+      exact PqKeep.setValidator rWrite fun v found assigned => by
+        obtain rfl := Option.some.inj (found.symm.trans read)
+        exact ⟨assigned, .inl ⟨rfl, fun far => ⟨far, rfl⟩⟩⟩
     have read := getValidator_eq_ok_iff.mp run.validatorOk
     refine (PqKeep.setValidator run.switchedOk fun v found assigned => ?_).trans ?_
     · obtain rfl := Option.some.inj (found.symm.trans read)

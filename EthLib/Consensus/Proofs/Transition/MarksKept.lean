@@ -402,10 +402,13 @@ theorem marksKept_processDeposit {before : fork < .hegota} {deposit : Deposit}
         exact MarksKept.refl _
     · obtain ⟨_, rfl⟩ := addPendingDeposit_eq (liftAccessor_ok.mp applied)
       exact MarksKept.of_data
-  · rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  · rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ |
+      ⟨-, _, added, rfl | ⟨_, _, -, rfl⟩⟩
     · exact MarksKept.refl _
     · exact marksKept_increaseBalance raised
     · exact marksKept_addValidatorToRegistry added
+    -- From PQ the new validator may then register its PQ data, which no mark reads.
+    · exact (marksKept_addValidatorToRegistry added).trans MarksKept.of_data
 
 /-- The execution requests of a block keep the marks. -/
 theorem marksKept_processExecutionRequests {body : BeaconBlockBody preset fork}
