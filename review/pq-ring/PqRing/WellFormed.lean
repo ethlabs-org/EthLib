@@ -291,7 +291,7 @@ the epoch check of `getAttestingSet`; the theorem does not say which.
 
 Between transitions (`c` the current epoch), with `MIN_SEED_LOOKAHEAD = 1` and
 `current + 4 < 2^64`, the bounds do not overflow and the assert admits `current + 2`. So that
-read fails with `staleAttestingSet` itself (by the same proof; this file states no theorem for it). -/
+read fails with `staleAttestingSet` itself (this file states no theorem for that exact error). -/
 theorem getActiveValidatorIndices_of_not_inWindow {s : RingState preset} {c : Nat} {e : Epoch}
     (hold : RingHolds s c) (fork : s.beacon.forkVersions.epoch ≤ e) (outside : ¬ inWindow c e) :
     ∃ error, getActiveValidatorIndices s e = .error error := by
