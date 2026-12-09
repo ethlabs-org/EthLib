@@ -23,8 +23,11 @@ open Base Uint64
 
 variable {preset : Preset} {fork : Base.Fork} {state : BeaconState preset fork}
 
-/-- For a registry within its limit, the eligible validators are listed without an error. -/
-theorem getEligibleValidatorIndices_exists_ok (within : state.RegistryWithinLimit) :
+/-- For a registry within its limit, the eligible validators are listed without an error.
+
+From PQ the attesting set of the previous epoch must be held. -/
+theorem getEligibleValidatorIndices_exists_ok (within : state.RegistryWithinLimit)
+    (heldPrevious : AttestingSetHeld state (getPreviousEpoch state)) :
     ∃ eligible, getEligibleValidatorIndices state = .ok eligible := by
   have bound : state.validators.data.size ≤ _ := within
   have limit := preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt
@@ -45,9 +48,15 @@ theorem getEligibleValidatorIndices_exists_ok (within : state.RegistryWithinLimi
       have previous := getPreviousEpoch_toNat state
       have current := (getCurrentEpoch state).toNat_lt
       rw [liftAccessor_ok, liftArith, mapError_ok_iff, addChecked_of_lt (by simp; omega)]
+    -- The attesting set of the previous epoch is held, so its read succeeds.
+    have activeOk : liftAccessor (getActiveValidatorIndicesChecked state (getPreviousEpoch state)) =
+        .ok (getActiveValidatorIndices state (getPreviousEpoch state)) := by
+      rw [getActiveValidatorIndicesChecked_of_within within heldPrevious]
+      rfl
     dsimp only
+    simp only [activeOk, bind, Except.bind]
     refine filterMapM_ok_of_forall fun ⟨validator, position⟩ member => ?_
-    simp only [bind, Except.bind, pure, Except.pure, next, converted member]
+    simp only [pure, Except.pure, next, converted member]
     split <;> split <;> (try split) <;> exact ⟨_, rfl⟩
   · refine filterMapM_ok_of_forall fun ⟨validator, position⟩ member => ?_
     obtain ⟨decided, ok⟩ : ∃ decided, isEligibleValidator fork (getPreviousEpoch state) validator =
@@ -57,6 +66,12 @@ theorem getEligibleValidatorIndices_exists_ok (within : state.RegistryWithinLimi
     · exact ⟨none, _, rfl, rfl⟩
     · refine ⟨some position.toUInt64, true, rfl, ?_⟩
       simp [converted member, pure, Except.pure, bind, Except.bind]
+
+/-- Before PQ, for a registry within its limit, the eligible validators are listed. -/
+theorem getEligibleValidatorIndices_exists_ok_of_lt (before : fork < .pq)
+    (within : state.RegistryWithinLimit) :
+    ∃ eligible, getEligibleValidatorIndices state = .ok eligible :=
+  getEligibleValidatorIndices_exists_ok within (AttestingSetHeld.of_lt before state _)
 
 /-- A score below the room left by the bias gets a next score. -/
 private theorem nextInactivityScore_exists_ok (config : Config) (hit leaking : Bool)
@@ -200,35 +215,41 @@ The finalized epoch must be at most the previous epoch.
 
 The lists of scores and of flags must have one entry for each validator.
 
-Each score plus the score bias must be below 2^64. -/
+Each score plus the score bias must be below 2^64.
+
+From PQ the attesting sets must name positions of the registry.
+
+From PQ the attesting set of the previous epoch must be held. -/
 theorem processInactivityUpdates_total (config : Config) (altair : .altair ≤ fork)
     (within : state.RegistryWithinLimit) (finalized : FinalizedSettled state)
     (scored : InactivityScoresMatch state) (sized : ParticipationMatches state)
     (fits : ∀ score ∈ (state.inactivityScores altair).data,
-      score.toNat + config.INACTIVITY_SCORE_BIAS.toNat < 2 ^ 64) :
+      score.toNat + config.INACTIVITY_SCORE_BIAS.toNat < 2 ^ 64)
+    (inRange : AttestingSetsInRange state)
+    (heldPrevious : AttestingSetHeld state (getPreviousEpoch state)) :
     ∃ after, processInactivityUpdates config state altair = .ok after := by
   by_cases genesis : getCurrentEpoch state = GENESIS_EPOCH
   · exact ⟨state, processInactivityUpdates_genesis altair genesis⟩
   -- The step lists the eligible validators.
   --
   -- The registry within its limit makes each position a validator index.
-  obtain ⟨eligible, eligibleOk⟩ := getEligibleValidatorIndices_exists_ok within
+  obtain ⟨eligible, eligibleOk⟩ := getEligibleValidatorIndices_exists_ok within heldPrevious
   -- It lists those that hit the target of the previous epoch.
   obtain ⟨hits, hitsOk, _⟩ := getUnslashedParticipatingIndices_exists_ok within altair
-    TIMELY_TARGET_FLAG_INDEX (Or.inl rfl) sized
+    TIMELY_TARGET_FLAG_INDEX (Or.inl rfl) sized inRange heldPrevious
   -- It tests for a leak, which subtracts the finalized epoch from the previous epoch.
   --
   -- The finalized epoch at most the previous epoch makes that subtraction succeed.
   have leakOk := isInInactivityLeak_eq_ok finalized
   have distinct := (getEligibleValidatorIndices_ok eligibleOk).1
-  have inRange := getEligibleValidatorIndices_lt within eligibleOk
+  have below := getEligibleValidatorIndices_lt within eligibleOk
   -- Each eligible validator that missed the target gains the score bias, with a checked sum.
   --
   -- A score grows only then, so the bound on each score plus the bias is enough.
   obtain ⟨scores, folded⟩ := foldlM_updateInactivityScore_exists_ok config
     (hit := markIndices state.validators.data.size hits) (leaking := _) eligible
     (state.inactivityScores altair) distinct fun index member =>
-      ⟨by rw [scored altair]; exact inRange index member,
+      ⟨by rw [scored altair]; exact below index member,
         fits _ (Array.getElem_mem _)⟩
   refine ⟨{ state with inactivityScores := fun _ => scores }, ?_⟩
   unfold processInactivityUpdates
@@ -282,5 +303,18 @@ theorem processInactivityUpdates_scoreBound {config : Config} {altair : .altair 
     processInactivityUpdates_score_le computed (Array.getElem?_eq_some_iff.mpr ⟨hi, rfl⟩)
   have := scored old (Array.mem_iff_getElem?.mpr ⟨i, olds⟩)
   omega
+
+/-- Before PQ, the update of the inactivity scores succeeds without the attesting-set premises.
+
+The other premises are those of `processInactivityUpdates_total`. -/
+theorem processInactivityUpdates_total_of_lt (before : fork < .pq) (config : Config)
+    (altair : .altair ≤ fork) (within : state.RegistryWithinLimit)
+    (finalized : FinalizedSettled state) (scored : InactivityScoresMatch state)
+    (sized : ParticipationMatches state)
+    (fits : ∀ score ∈ (state.inactivityScores altair).data,
+      score.toNat + config.INACTIVITY_SCORE_BIAS.toNat < 2 ^ 64) :
+    ∃ after, processInactivityUpdates config state altair = .ok after :=
+  processInactivityUpdates_total config altair within finalized scored sized fits
+    (AttestingSetsInRange.of_lt before state) (AttestingSetHeld.of_lt before state _)
 
 end EthLib.Consensus

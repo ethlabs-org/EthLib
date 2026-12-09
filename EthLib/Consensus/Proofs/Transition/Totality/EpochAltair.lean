@@ -186,7 +186,8 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
   have finalized1 :=
     processJustificationAndFinalization_finalizedSettled ordered settled justifiedOk
   -- The update of the scores changes only the scores, each by at most the bias.
-  obtain ⟨inactive, inactiveOk⟩ := processInactivityUpdates_total config altair within1
+  obtain ⟨inactive, inactiveOk⟩ := processInactivityUpdates_total_of_lt
+    (Nat.lt_trans before (by decide)) config altair within1
     finalized1 scoresMatch1 sized1 (fun score member => by
       rw [scores1] at member
       have := scored score member
