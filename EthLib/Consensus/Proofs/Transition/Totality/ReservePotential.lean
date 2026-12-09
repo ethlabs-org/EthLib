@@ -188,9 +188,6 @@ def Preset.blockIssuance (preset : Preset) : Nat :=
       (Nat.sqrt (2 * preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
         preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) + 1) / 448 + 1
 
-/-- A bound on the base rewards of one epoch at a curve of at most the budget. -/
-def Preset.epochBaseRewards (preset : Preset) (budget : Nat) : Nat :=
-  preset.BASE_REWARD_FACTOR.toNat * (Nat.sqrt budget + 2)
 
 /-- A credit, with the share of a slashing that it adds to the charge. -/
 def Preset.withSlashShare (preset : Preset) (credit : Nat) : Nat :=
@@ -206,13 +203,13 @@ Each credit also adds its share of a slashing.
 
 A consolidation booking adds at most the upward band of hysteresis to the lift of its source.
 
-It also adds the rewards its source gained in the epoch, at most the base rewards of one epoch.
+It also adds the rewards its source gained in the epoch's blocks, at most one block's for each slot.
 
 The whistleblower gains of a source are paid by its slashing share instead, counted twice. -/
 def Preset.reserveAllowance (preset : Preset) (budget : Nat) : ReserveAllowance where
   block := preset.withSlashShare (2 * preset.blockIssuance) +
     preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat *
-      (preset.upwardBand + preset.epochBaseRewards budget)
+      (preset.upwardBand + preset.SLOTS_PER_EPOCH.toNat * preset.blockIssuance)
   epoch := preset.withSlashShare (2 * preset.epochIssuance budget)
   steady := preset.epochIssuance budget + preset.rateCeiling + 2
 
