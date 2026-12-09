@@ -38,7 +38,8 @@ private theorem getBeaconCommittee_of_shuffle {state : BeaconState preset fork} 
       beaconCommitteeOf preset slot index (getCommitteeCountPerSlot state epoch) active
         shuffled := by
   subst slotEpoch
-  simp only [getBeaconCommittee, shuffleOk, bind, Except.bind]
+  simp only [getBeaconCommittee, shuffleOk,
+    getCommitteeCountPerSlotChecked_of_attesterShuffle shuffleOk, bind, Except.bind]
 
 /-- The positions of the rows of a grid, row after row, are the positions below its size. -/
 private theorem flatMap_range_rows (rows width : Nat) :
@@ -65,7 +66,8 @@ theorem epochCommittees_mem {state : BeaconState preset fork} {epoch : Epoch}
       (∀ named ∈ index, named = committee.index) ∧ (∀ named ∈ slot, named = committee.slot) ∧
       getBeaconCommittee state committee.slot committee.index = .ok committee.validators := by
   simp only [epochCommittees, bind_ok_iff, liftArith, mapError_ok_iff] at computed
-  obtain ⟨slots, slotsOk, ⟨active, shuffled⟩, shuffleOk, mapped⟩ := computed
+  obtain ⟨slots, slotsOk, perSlot, perSlotOk, ⟨active, shuffled⟩, shuffleOk, mapped⟩ := computed
+  obtain rfl := getCommitteeCountPerSlotChecked_ok perSlotOk
   constructor
   · intro mem
     obtain ⟨⟨s, i⟩, posMem, made⟩ := mapM_ok_mem mapped committee mem
@@ -123,7 +125,8 @@ theorem epochCommittees_partition {state : BeaconState preset fork} {epoch : Epo
     -- The members of the committees, put end to end, are a permutation of the active validators.
     (committees.flatMap (·.validators.toList)).Perm (getActiveValidatorIndices state epoch) := by
   simp only [epochCommittees, bind_ok_iff, liftArith, mapError_ok_iff] at computed
-  obtain ⟨slots, slotsOk, ⟨active, shuffled⟩, shuffleOk, mapped⟩ := computed
+  obtain ⟨slots, slotsOk, perSlot, perSlotOk, ⟨active, shuffled⟩, shuffleOk, mapped⟩ := computed
+  obtain rfl := getCommitteeCountPerSlotChecked_ok perSlotOk
   have keepAll : ∀ {α : Type} (list : List α), list.filter (fun _ => true) = list :=
     fun _ => List.filter_eq_self.mpr fun _ _ => rfl
   simp only [Option.all_none, keepAll] at mapped

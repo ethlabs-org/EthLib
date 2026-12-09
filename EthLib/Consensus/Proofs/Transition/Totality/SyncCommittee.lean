@@ -358,7 +358,8 @@ theorem SyncDrawEnds.of_atCap {state : BeaconState preset fork} {epoch : Epoch}
     (seed := seed) (size := preset.SYNC_COMMITTEE_SIZE) (shuffleIndices := true) fits
     (fun index member => by
       obtain ⟨validator, read, _⟩ :=
-        (mem_iff_of_getActiveValidatorIndicesChecked_ok inRange checked).mp (List.mem_toArray.mp member)
+        (mem_iff_of_getActiveValidatorIndicesChecked_ok inRange checked).mp
+          (List.mem_toArray.mp member)
       exact ⟨validator, by unfold getValidator; rw [read],
         capped validator (Array.mem_of_getElem? read)⟩)
     (by
@@ -530,7 +531,8 @@ theorem processSyncCommitteeUpdates_ok (altair : .altair ≤ fork ∧ fork < .pq
     -- The committee is drawn from a state that differs only in its current committee.
     obtain ⟨committee, drawn⟩ := getNextSyncCommittee_ok
       (state := { state with currentSyncCommittee := fun _ => state.nextSyncCommittee altair })
-      epochRoom lookahead keys few (ends.of_eq rfl rfl Iff.rfl Iff.rfl fun _ _ => ⟨rfl, rfl⟩) members
+      epochRoom lookahead keys few (ends.of_eq rfl rfl Iff.rfl Iff.rfl fun _ _ => ⟨rfl, rfl⟩)
+      members
       (AttestingSetHeld.of_lt altair.2 _ _) (AttestingSetsInRange.of_lt altair.2 _)
     simp only [drawn]
     exact ⟨_, rfl⟩

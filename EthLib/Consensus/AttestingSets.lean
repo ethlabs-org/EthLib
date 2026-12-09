@@ -177,7 +177,8 @@ theorem attestingSetFits_minimal : AttestingSetFits Preset.minimal Config.minima
 `ATTESTING_SET_LIMIT`, where SSZ raises. -/
 def toAttestingSetIndices (indices : List ValidatorIndex) :
     Except AccessorError (AttestingSetIndices preset) :=
-  if bound : indices.toArray.size ≤ preset.ATTESTING_SET_LIMIT.toNat then .ok ⟨indices.toArray, bound⟩
+  if bound : indices.toArray.size ≤ preset.ATTESTING_SET_LIMIT.toNat then
+    .ok ⟨indices.toArray, bound⟩
   else .error (.listFull preset.ATTESTING_SET_LIMIT.toNat)
 
 /-- PQ `compute_attesting_set`, at spec e181c0d1e (WIP mirror of pq-fast/gloas-min-ring
