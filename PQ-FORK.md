@@ -369,6 +369,12 @@ The independent reviewer reproduced the four-module build on tree `b973d03b4` an
   The original-index exit claim is retained, but a checked refill or top-up step is not a full deposit-batch or whole-stage proof.
   Successful re-entry can also change the consolidation queue; it refutes the unchanged-queue frame, not exit coverage.
 
+### Fork choice across the upgrade is not stated
+
+`Store preset fork` types its blocks, states and messages by one fork, so `on_block` for the first PQ block on a Heze parent cannot be stated.
+Upstream has the same limit (ethereum/consensus-specs#5566) and plans a store that spans every fork as a separate project.
+The fork does not build its own; the fork-choice row across the upgrade waits for that store, and the reuse covers both the fork and the ring when it reaches upstream `pq`.
+
 ### Fork-aware draw contracts
 
 The [sync witnesses](https://ampcode.com/artifacts/pq-synccommittee-totality-unconditional-counterexamples-lean-968c9f13-26e1-44de-bda0-f2359105e8eb) and [proposer and PTC witnesses](https://ampcode.com/artifacts/pq-lookahead-ptc-totality-decision-record-lean-witnesses-16a02612-9329-4584-b4d6-aa3ebf435a4d) distinguish empty candidates from arithmetic room.
@@ -1216,6 +1222,12 @@ Both changes need operation-level controls before they land.
 `PinDrift.Internal.charge_activated` takes `y.fork < .pq`, because a reserve exit assigns an exit to a validator with activation `FAR`; its readers end before Gloas.
 `cappedNotLowered_processBlock` and `voterSteps_kept` read the cap `min W effectiveBalance`, because the PQ sweep may cap at the effective balance; their `_of_lt_pq` forms keep the old text.
 `ChainReaches` is unchanged; the chain theorems take one premise over every reached state for the PQ epoch inputs ([rulings](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507939159), [deposits](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507948904)).
+
+At the b002504af pin, EthLib still applies the Heze registration rule at PQ.
+The spec's PQ late registration (beacon-chain.md:2658–2713) sets `activation_eligibility_epoch` to the next epoch, and that write is not yet translated.
+Without it, the ring's snapshot rule ("a candidate's key is finalized") fails on EthLib's runs.
+`applyParentExecutionPayload_ok_of_pq` will gain the late-registration fold, and blocks at PQ can then change one validator's eligibility epoch.
+The port is pending; it lands after the b002504af gate is green ([ruling](https://github.com/ethlabs-org/workbench/issues/13)).
 
 ### Signers within the active balance at PQ
 
