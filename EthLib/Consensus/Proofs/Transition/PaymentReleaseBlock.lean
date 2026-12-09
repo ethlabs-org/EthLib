@@ -132,13 +132,15 @@ private theorem parentPayload_release {gloas : .glamsterdam ≤ fork}
     obtain ⟨slot, payments, withdrawals, bid⟩ := builderRequests_paymentFields buildersOk exitsOk
     exact tail settled settledOk (((PaymentFields.of_frame frame).trans
       ⟨slot, payments, withdrawals, bid⟩).trans (by rw [parentedEq]; exact ⟨rfl, rfl, rfl, rfl⟩))
-  · obtain ⟨settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk,
-      consolidationsOk, buildersOk, exitsOk, preregisteredOk, requestedOk, -, parentedEq⟩ :=
-      applyParentExecutionPayload_ok_of_pq pq applied
+  · obtain ⟨settled, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, exitsOk, registeredOk, preregisteredOk, requestedOk, -,
+      parentedEq⟩ := applyParentExecutionPayload_ok_of_pq pq applied
     have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
     obtain ⟨slot, payments, withdrawals, bid⟩ := builderRequests_paymentFields buildersOk exitsOk
     -- From PQ the preregistrations and the voluntary exits keep the fields of the payments.
     have pqFrame := (BuilderFrame.foldlM
+      (fun _ _ _ ok => builderFrame_processValidatorPqRegistrationRequestPq ok)
+      registeredOk).trans <| (BuilderFrame.foldlM
       (fun _ _ _ ok => builderFrame_processValidatorPreregistrationRequest ok)
       preregisteredOk).trans
       (BuilderFrame.foldlM (fun _ _ _ ok => builderFrame_processVoluntaryExitRequest ok)
