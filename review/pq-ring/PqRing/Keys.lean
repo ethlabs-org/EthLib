@@ -22,14 +22,16 @@ The statements, over `KChain r s`, a PQ segment of stamped steps from the upgrad
   is registered. The invariant is `Exited F`: an unregistered validator has exited by the current
   epoch, and either was never activated, activates only after its exit, or exited by `F`.
 - **K2** `addValidatorPq_new` and `KChain.depositKey_kept`: a validator created at PQ either holds
-  the key its deposit registered, named by no other registration, or is unregistered and exited;
-  later steps keep both. It needs `InRange`, that registrations name only existing validators,
+  the key its deposit registered, in the one registration that names its index, or is
+  unregistered and exited; later steps keep both. That the key bytes are unique across indices is
+  not claimed: a `KStep` may append the same bytes for a fresh index. It needs `InRange`, that registrations name only existing validators,
   which every step keeps (`KStep.inRange`); without it a deposit's new index can already be named
   by an older registration, whose key it then takes (r667).
 - **K1** for the upgrade cohort is in `PqRing.Upgrade`, with the base of `Exited` and `InRange`
   and the headlines from the upgrade (`upgrade_registered_of_active`, `upgrade_depositKey`).
 
-`KStep` is an abstract stamped step: the fields are the laws a PQ step keeps. Its instances are
+`KStep` is an abstract stamped step: the fields are the laws a PQ step keeps. `KChain` is a
+sequence of them, not a lift over EthLib's `Run`, which has no ring steps. Its instances are
 the deposit (`KStep.of_addValidatorPq`), the ring's `processRegistryUpdates`
 (`KStep.of_processRegistryUpdates`), and any step that changes no registration, keeps the size of
 the registry, and changes epochs only as an exit or an activation does (`KStep.of_frame`). That
@@ -144,7 +146,7 @@ structure KStep (before after : BeaconState preset .pq) : Prop where
     ∀ r ∈ rest, before.validators.data.size ≤ r.validatorIndex.toNat
   grows : before.validators.data.size ≤ after.validators.data.size
   inRange : InRange before → InRange after
-  exited : ∀ F, InRange before → Exited F before → Exited F after
+  exited : ∀ F, Exited F before → Exited F after
 
 /-- The state itself. -/
 theorem KStep.refl (s : BeaconState preset .pq) : KStep s s where
@@ -155,7 +157,7 @@ theorem KStep.refl (s : BeaconState preset .pq) : KStep s s where
     subst this; cases member
   grows := Nat.le_refl _
   inRange := id
-  exited _ _ := id
+  exited _ := id
 
 /-- Stamped steps compose. -/
 theorem KStep.trans {a b c : BeaconState preset .pq} (ab : KStep a b) (bc : KStep b c) :
@@ -173,7 +175,7 @@ theorem KStep.trans {a b c : BeaconState preset .pq} (ab : KStep a b) (bc : KSte
     · exact Nat.le_trans ab.grows (bc.fresh two (by rw [← second]) r inTwo)
   grows := Nat.le_trans ab.grows bc.grows
   inRange := bc.inRange ∘ ab.inRange
-  exited F range ex := bc.exited F (ab.inRange range) (ab.exited F range ex)
+  exited F ex := bc.exited F (ab.exited F ex)
 
 /-- The PQ segment of a branch: a sequence of stamped steps. -/
 inductive KChain : BeaconState preset .pq → BeaconState preset .pq → Prop
@@ -196,13 +198,13 @@ theorem KChain.registrationsKept {x s : BeaconState preset .pq} {i : ValidatorIn
     (segment : KChain x s) (registered : (keyOf x i).isSome) : keyOf s i = keyOf x i :=
   keyOf_of_prefix segment.keeps.kept registered
 
-/-- **K0.** On a PQ segment from `r` with `InRange r` and `Exited F r`, every validator active at
+/-- **K0.** On a PQ segment from `r` with `Exited F r`, every validator active at
 an epoch `e ≥ F` is registered. -/
 theorem KChain.registered_of_active {F e : Epoch} {r s : BeaconState preset .pq}
-    (segment : KChain r s) (range : InRange r) (exited : Exited F r) {i : ValidatorIndex}
+    (segment : KChain r s) (exited : Exited F r) {i : ValidatorIndex}
     {v : Validator} (found : s.validators.data[i.toNat]? = some v)
     (active : isActiveValidator v e = true) (late : F.toNat ≤ e.toNat) : (keyOf s i).isSome :=
-  Ring.registered_of_active (segment.keeps.exited F range exited) found active late
+  Ring.registered_of_active (segment.keeps.exited F exited) found active late
 
 /-- **K2, after creation.** A validator named by exactly one registration keeps that registration,
 and stays named by it alone, along a segment. -/
@@ -292,7 +294,7 @@ theorem KStep.of_frame (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     rw [regs] at member
     rw [size]
     exact range r member
-  exited F _ ex i w found absent := by
+  exited F ex i w found absent := by
     have absentBefore : keyOf before i = none := by
       unfold keyOf at absent ⊢; rw [regs] at absent; exact absent
     obtain ⟨v, foundBefore, ⟨act, exit⟩⟩ := moved _ w found
@@ -645,7 +647,7 @@ theorem KStep.of_addValidatorPq {config : Config} {s t : BeaconState preset .pq}
       · have := range r old'; omega
       · simp only [List.mem_singleton] at new
         subst new; simp only; omega
-  · intro F _ ex i v read absent
+  · intro F ex i v read absent
     have absentBefore := keyOf_none_of_prefix kept absent
     by_cases below : i.toNat < s.validators.data.size
     · rw [old _ below] at read
@@ -665,9 +667,9 @@ theorem KStep.of_addValidatorPq {config : Config} {s t : BeaconState preset .pq}
         exact ⟨Nat.le_refl _, .inl never⟩
 
 /-- **K2 at creation.** On a state whose registrations name only existing validators, the new
-validator of a deposit at index `n`, the old size, either holds the key its deposit registered,
-named by no other registration, or is unregistered, not activated and exited at the current
-epoch. -/
+validator of a deposit at index `n`, the old size, either holds the key its deposit registered, in
+the one registration that names `n`, or is unregistered, not activated and exited at the current
+epoch. Uniqueness of the key bytes across indices is not claimed. -/
 theorem addValidatorPq_new {config : Config} {s t : BeaconState preset .pq}
     {deposit : PendingDeposit} (range : InRange s) (ok : addValidatorPq config s deposit = .ok t) :
     ∃ index : ValidatorIndex, index.toNat = s.validators.data.size ∧

@@ -28,8 +28,11 @@ The statements, on `upgradeToPqRing config rc pre = .ok r`:
 - U4.6 `upgradeToPqRing_distinct`: from Heze's `PqRegistrationsDistinct`, every registration after
   the upgrade holds a key, and the keys and the owners are distinct (PQ-FORK.md:1664).
 - The base of K0: `upgradeToPqRing_exited`, `Exited F r.beacon` at the upgrade epoch `F`.
-- The base of K2: `upgradeToPqRing_inRange`, `InRange r.beacon` from `HezeInRange pre`, which the
-  Heze registration rule keeps (`HezeInRange.processValidatorPqRegistrationRequest`).
+- The base of K2: `upgradeToPqRing_inRange_of_ok`, `InRange r.beacon` from the upgrade's success,
+  since `compute_attester_records` reads the validator of every registration
+  (`upgradeToPqMerged_inRange`), as the spec does (ff6b25d3e beacon-chain.md:1041ff, 1205ff). The
+  portable form `upgradeToPqRing_inRange` takes `HezeInRange pre` instead, which the Heze writers
+  keep (`HezeInRange.processValidatorPqRegistrationRequest`, `.removeValidatorPqRegistration`).
 - K1 `cohortKey_kept`: on a PQ segment from `r`, a validator registered at the upgrade keeps its
   Heze key.
 - The K0 and K2 headlines from the upgrade: `upgrade_registered_of_active` and
@@ -384,6 +387,87 @@ theorem upgradeToPqRing_exited {config : Config} {rc : RingConfig}
     rw [UInt64.toNat_min]; exact Nat.min_le_right _ _
   exact ⟨le, .inr (.inr le)⟩
 
+/-- A guarded `forIn` that succeeds passed its guard at every element. -/
+theorem forIn_guard_ok {ε : Type} {bound : Nat} {err : Nat → ε} :
+    ∀ {l : List Nat} {u : PUnit},
+      (forIn l PUnit.unit fun index (_ : PUnit) =>
+        if index < bound then (pure (ForInStep.yield PUnit.unit) : Except ε _)
+        else do throw (err index); pure (ForInStep.yield PUnit.unit)) = .ok u →
+      ∀ x ∈ l, x < bound
+  | [], _, _, x, member => by cases member
+  | a :: l, u, ok, x, member => by
+    rw [List.forIn_cons] at ok
+    by_cases below : a < bound
+    · simp only [below, ↓reduceIte, pure, Except.pure, bind, Except.bind] at ok
+      rcases List.mem_cons.mp member with rfl | rest
+      · exact below
+      · exact forIn_guard_ok ok x rest
+    · simp [below, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at ok
+
+/-- A key already in the set stays through further inserts. -/
+theorem mem_foldl_insert_of_mem {α : Type} (key : α → Nat) :
+    ∀ (items : List α) (start : Std.TreeSet Nat compare) (k : Nat), k ∈ start →
+      k ∈ items.foldl (fun (s : Std.TreeSet Nat compare) y => s.insert (key y)) start
+  | [], _, _, member => member
+  | _ :: items, _, k, member => by
+    simp only [List.foldl_cons]
+    exact mem_foldl_insert_of_mem key items _ k (Std.TreeSet.mem_insert.mpr (.inr member))
+
+/-- The key of each item is in the set the inserts build. -/
+theorem mem_foldl_insert {α : Type} (key : α → Nat) :
+    ∀ (items : List α) (start : Std.TreeSet Nat compare) (x : α), x ∈ items →
+      key x ∈ items.foldl (fun (s : Std.TreeSet Nat compare) y => s.insert (key y)) start
+  | [], _, _, member => by cases member
+  | a :: items, start, x, member => by
+    simp only [List.foldl_cons]
+    rcases List.mem_cons.mp member with rfl | rest
+    · exact mem_foldl_insert_of_mem key items _ _ Std.TreeSet.mem_insert_self
+    · exact mem_foldl_insert key items _ x rest
+
+/-- **A successful merged upgrade names only existing validators.** `compute_attester_records`
+reads the validator of every registration and fails past the registry
+(`UpgradePq.lean:83–91`), as the spec does at ff6b25d3e (beacon-chain.md:1041ff, 1205ff). -/
+theorem upgradeToPqMerged_inRange {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
+    HezeInRange pre := by
+  have records := upgradeToPqMerged_attesterRecords ok
+  unfold computeAttesterRecords at records
+  obtain ⟨u, loop, -⟩ := EthLib.Base.bind_ok_iff.mp records
+  rw [Std.TreeSet.forIn_eq_forIn_toList] at loop
+  have every := forIn_guard_ok loop
+  intro r member
+  apply every
+  rw [Std.TreeSet.mem_toList]
+  unfold pqRegisteredIndices
+  rw [← Array.foldl_toList]
+  exact mem_foldl_insert (fun r : ValidatorPQRegistration => r.validatorIndex.toNat) _ ∅ r
+    (Array.mem_toList_iff.mpr member)
+
+set_option linter.unusedTactic false in
+/-- **The base of K2, from success.** A successful upgrade names only existing validators: the
+merged state is `HezeInRange` by `upgradeToPqMerged_inRange`, and the upgrade keeps the size. -/
+theorem upgradeToPqRing_inRange_of_ok {config : Config} {rc : RingConfig}
+    {pre : BeaconState preset .hegota} {r : RingState preset}
+    (ok : upgradeToPqRing config rc pre = .ok r) : InRange r.beacon := by
+  have base : ∃ merged post, mergeConsolidationRegistrations pre = .ok merged ∧
+      upgradeToPqMerged config merged = .ok post := by
+    unfold upgradeToPqRing at ok
+    simp only [bind, Except.bind, pure, Except.pure] at ok
+    repeat' split at ok
+    all_goals (first | (cases ok; done) | skip)
+    exact ⟨_, _, mapError_ok_iff.mp ‹accessor (mergeConsolidationRegistrations pre) = Except.ok _›,
+      mapError_ok_iff.mp ‹transition (upgradeToPqMerged config _) = Except.ok _›⟩
+  obtain ⟨merged', post, mergedOk', postOk⟩ := base
+  obtain ⟨merged, mergedOk, validators, regs, -, -⟩ := upgradeToPqRing_cases ok
+  rw [mergedOk] at mergedOk'
+  cases mergedOk'
+  have range := upgradeToPqMerged_inRange postOk
+  obtain ⟨size, -⟩ := computeValidators_ring_spec validators
+  intro reg member
+  rw [regs] at member
+  rw [size]
+  exact range reg (Array.mem_toList_iff.mp member)
+
 /-- **The base of K2.** If the Heze registrations name only existing validators, so do the
 upgrade's. -/
 theorem upgradeToPqRing_inRange {config : Config} {rc : RingConfig}
@@ -452,21 +536,20 @@ theorem cohortKey_kept {config : Config} {rc : RingConfig} {pre : BeaconState pr
 after the upgrade epoch is registered. -/
 theorem upgrade_registered_of_active {config : Config} {rc : RingConfig}
     {pre : BeaconState preset .hegota} {r : RingState preset} {s : BeaconState preset .pq}
-    (ok : upgradeToPqRing config rc pre = .ok r) (range : HezeInRange pre)
-    (segment : KChain r.beacon s) {i : ValidatorIndex} {v : Validator} {e : Epoch}
-    (found : s.validators.data[i.toNat]? = some v) (active : isActiveValidator v e = true)
-    (late : (getCurrentEpoch pre).toNat ≤ e.toNat) : (keyOf s i).isSome :=
-  segment.registered_of_active (upgradeToPqRing_inRange ok range) (upgradeToPqRing_exited ok) found
-    active late
+    (ok : upgradeToPqRing config rc pre = .ok r) (segment : KChain r.beacon s) {i : ValidatorIndex}
+    {v : Validator} {e : Epoch} (found : s.validators.data[i.toNat]? = some v)
+    (active : isActiveValidator v e = true) (late : (getCurrentEpoch pre).toNat ≤ e.toNat) :
+    (keyOf s i).isSome :=
+  segment.registered_of_active (upgradeToPqRing_exited ok) found active late
 
 /-- **K2 from the upgrade.** On a PQ segment from the upgrade, a validator created by a deposit
-at the old size of the registry either holds the key its deposit registered, named by no other
-registration, for the rest of the segment, or stays unregistered, having exited at its
-creation. -/
+at the old size of the registry either holds the key its deposit registered, in the one
+registration that names its index, for the rest of the segment, or stays unregistered, having
+exited at its creation. Uniqueness of the key bytes across indices is not claimed. -/
 theorem upgrade_depositKey {config : Config} {rc : RingConfig}
     {pre : BeaconState preset .hegota} {r : RingState preset}
     {s₀ t s : BeaconState preset .pq} {deposit : PendingDeposit}
-    (ok : upgradeToPqRing config rc pre = .ok r) (range : HezeInRange pre)
+    (ok : upgradeToPqRing config rc pre = .ok r)
     (before : KChain r.beacon s₀) (created : addValidatorPq config s₀ deposit = .ok t)
     (after : KChain t s) :
     ∃ index : ValidatorIndex, index.toNat = s₀.validators.data.size ∧
@@ -474,7 +557,7 @@ theorem upgrade_depositKey {config : Config} {rc : RingConfig}
           (regsOf s).filter (·.validatorIndex == index) = [⟨index, depositPqData deposit⟩]) ∨
         (keyOf s index = none ∧ ∃ w, t.validators.data[index.toNat]? = some w ∧
           w.activationEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch = getCurrentEpoch s₀)) := by
-  have rangeBefore := before.keeps.inRange (upgradeToPqRing_inRange ok range)
+  have rangeBefore := before.keeps.inRange (upgradeToPqRing_inRange_of_ok ok)
   obtain ⟨index, indexAt, outcome⟩ := addValidatorPq_new rangeBefore created
   have inside : index.toNat < t.validators.data.size := by
     have := (KStep.of_addValidatorPq created).grows
@@ -509,6 +592,8 @@ theorem upgradeToPq_carries {config : Config} {pre : BeaconState preset .hegota}
 #print axioms upgradeToPqRing_distinct
 #print axioms upgradeToPqRing_exited
 #print axioms upgradeToPqRing_inRange
+#print axioms upgradeToPqMerged_inRange
+#print axioms upgradeToPqRing_inRange_of_ok
 #print axioms HezeInRange.processValidatorPqRegistrationRequest
 #print axioms HezeInRange.removeValidatorPqRegistration
 #print axioms cohortKey_kept
