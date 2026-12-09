@@ -843,6 +843,16 @@ This is an assumption, not a proof, like the honest XMSS votes above.
 - **Scope:** `exists_honestBlock_gathersVotes` keeps `beforePq` and its statement.
   The PQ form, which gathers only what the caps allow, is the row of [#13 r404](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544255577), with its form in [7544482616](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544482616).
 
+### A long gap is covered only in its source-timely slots
+
+- **The guide's order** ([validator.md:348–361](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#attestations)) ranks singles by class: the previous slot, then those still timely for the source flag (inclusion delay at most `integer_squareroot(SLOTS_PER_EPOCH)`), then the rest.
+  It orders no slots within one class, so an honest proposer may break those ties any way.
+- **What it fixes:** `computeBlockAttestations_covers_timely` in `Proofs/HonestBlockAttestationOrder` covers a prefix of the timely singles up to the signature cap, for any input.
+  Under `GuideOrdered`, `mem_timelySingles_of_guideOrdered` puts every timely single in that prefix.
+  The timely slots are at most `integer_squareroot(SLOTS_PER_EPOCH)`, 5 on mainnet and 2 on minimal, so they fit `MAX_ATTESTATIONS_ELECTRA`.
+- **The unordered remainder:** the other `MAX_ATTESTATIONS_ELECTRA − integer_squareroot(SLOTS_PER_EPOCH)` groups go to slots of the later classes in an order the guide leaves open.
+  So no bound that holds for every guide-respecting input covers them, and a gap longer than the timely window is only partly covered ([#13 r409](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7545550127)).
+
 ### Canonical PQ body wire and signature coverage
 
 The [independent wire review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7497376996) compares `e0a80393e` with pyspec `01c5c8943`.
