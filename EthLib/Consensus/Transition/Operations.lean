@@ -472,11 +472,14 @@ def applyPendingDeposit (config : Config) (checks : SignatureChecks)
         deposit.amount
       -- A new XMSS validator is registered whatever its balance, and the registry updates queue
       -- it.
-      if PqDepositIdentity.mayEnter added heze deposit then
-        return PqDepositIdentity.registerDepositIdentity added heze index deposit
-      -- Every other new validator has no key, so it exits at once and the sweep refunds it, as
+      let added := if PqDepositIdentity.mayEnter added heze deposit then
+          PqDepositIdentity.registerDepositIdentity added heze index deposit
+        else added
+      -- `if not is_registered_validator(state, index)`: a new validator that no registration
+      -- names has no key, so it exits at once and the sweep refunds it, as
       -- `apply_pending_deposit` at spec ff6b25d3e says (WIP mirror of pq-fast/gloas-min-ring
-      -- ff6b25d3e). The index is new, so no earlier registration names it.
+      -- ff6b25d3e). A registration may already name the new index.
+      if isRegisteredValidator added pq index then return added
       let epoch := getCurrentEpoch added
       let withdrawableEpoch ←
         liftAccessor (liftArith (addChecked epoch config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))

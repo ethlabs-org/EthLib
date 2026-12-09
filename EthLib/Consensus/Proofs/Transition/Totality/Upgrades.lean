@@ -340,7 +340,7 @@ theorem upgradeToAltair_exists_ok {pre : BeaconState preset .phase0}
       intro listed participation sized
       obtain ⟨⟨flags, flagsOk⟩, attesters, attestersOk⟩ :=
         translated first (listed first List.mem_cons_self)
-      have inside := getPendingAttestingIndices_lt attestersOk
+      have inside := getPendingAttestingIndices_lt (by decide) attestersOk
       obtain ⟨after, stepped⟩ := translateAttestation_exists_ok
         (state := { carried with previousEpochParticipation := fun _ => participation })
         flagsOk attestersOk (fun index member => sized ▸ inside index member)
