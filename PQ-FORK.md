@@ -1165,7 +1165,20 @@ The private epoch stage and trace proofs carry `finalized ≤ epoch`; they have 
 A winning fresh PQ admission can schedule a newly appended validator.
 The replacement for the FAR-activation suffix is recorded under "Fast confirmation registry transport is bounded at PQ".
 
-### The PQ deposit port of b002504af
+### The epoch schedule gains the seat pass as its own stage
+
+- From PQ the seat pass runs after the pending consolidations and before the builder payments ([b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#L1772-L1782), pq/beacon-chain.md:1772–1782), as `processEpochAltair` does since 83681aae8.
+- `EpochStage` (`Proofs/Transition/EpochDecomposition`) gains `.seats` between `.pendingConsolidations` and `.payments`, and `prefixStages` ends with it. Its action and `Edge` are the prune, `processSeatUpdates` and `exitUnseatedEntrants` from PQ, and the identity before PQ (`startsAt` is PQ).
+- `epochBeforePayments` runs the seat pass after `processPendingBalances`, so it is still the run of `prefixStages`, now ten stages.
+- Statement changes:
+  - `EpochPrefix.epochBeforePayments` takes `seatsOk : Edge … .seats consolidated seated` and ends at `seated`;
+  - `EpochTrace.through_effectiveBalances` names `seated` with `action … .seats consolidated = .ok seated`, and the payments read `seated`;
+  - `EpochPaymentsRun` gains the fields `seated` and `seatedOk`, and `paidOk` reads `seated`;
+  - `processEpoch_registryCut` lists `.seats` after `.pendingConsolidations`.
+- `processEpoch_trace`, `processEpoch_cut`, `processEpoch_eq_run` and `action_cases` keep their statements.
+- Ruled at r475 ([#13/7551487155](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7551487155)), in the form [#13/7551433038](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7551433038).
+
+## The PQ deposit port of b002504af
 
 - **Spec:** `apply_pending_deposit` (beacon-chain.md:2001–2039), `exit_unseated_entrants` (:1971–1984) and the order of `process_epoch` (:1766–1783), at ethlabs consensus-specs b002504af.
 - **Deposits:** one `applyPendingDeposit` serves every fork. From PQ a new key needs no signature when it is an XMSS deposit, and its validator registers when `mayEnter` holds. A known key is credited at every fork.
