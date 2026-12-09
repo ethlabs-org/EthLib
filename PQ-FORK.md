@@ -115,7 +115,9 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   `processEffectiveBalanceUpdates_effectiveBalance_eq` and `processEffectiveBalanceUpdates_effectiveBalance` drop `fork < .pq` and hold at every fork, `updateEffectiveBalance_transplant` and `processEffectiveBalanceUpdates_congr` drop their slot-and-records premise, and `effectiveBalanceUpdateCap_congr` drops its `CapReads` premise and takes the two states explicitly.
 - `Transition.Totality.RegistryPq` follows the registry pass of ff6b25d3e (r681): `processRegistryUpdates_total_of_pq` is the Electra pass with the computed activation epoch, and `seatPass_total_of_pq` is retired with the seat pass.
   `processRegistryUpdates_total_of_pq` drops its conjunct that attester records follow activation, since the ring has no records.
-  On the ring that role belongs to `AttestingSetsActive`: every attesting-set member is active at its epoch. `AttestingSetsActive.of_processAttestingSetUpdate` keeps it across the attesting-set update; that the registry pass keeps it is open.
+  On the ring that role belongs to `AttestingSetsActive`: every attesting-set member is active at its epoch.
+  `AttestingSetsActive.of_processAttestingSetUpdate` keeps it across the attesting-set update, and `AttestingSetsActive.of_processRegistryUpdates` across the registry pass.
+  The latter assumes each held non-empty set is tagged before the current epoch plus one plus `MAX_SEED_LOOKAHEAD`: the pass starts no exit earlier, and it activates only validators that were active at no epoch.
 
 ## Summary for the gloas-min landing
 
