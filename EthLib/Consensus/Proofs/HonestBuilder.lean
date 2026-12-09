@@ -221,6 +221,7 @@ theorem verifyExecutionPayloadBidSignature_of_sign {config : Config}
       .ok (signed.signature before)) :
     verifyExecutionPayloadBidSignature config .bls state gloas signed = .ok true := by
   unfold getExecutionPayloadBidSignature at signedBy
+  simp only [show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt before, ↓reduceIte] at signedBy
   obtain ⟨root, rooted, verifies⟩ := verify_of_signed signedBy
   -- The bid is signed under the scheduled version, and checked under the version of the state.
   have checked := builderSigningRoot_bid chain scheduled (liftSsz_ok.mp rooted)
@@ -266,6 +267,7 @@ theorem verifyExecutionPayloadEnvelopeSignature_of_sign {config : Config}
     verifyExecutionPayloadEnvelopeSignature config .bls state gloas signed = .ok true := by
   -- An envelope is signed and checked under the domain of the current epoch.
   unfold getExecutionPayloadEnvelopeSignature at signedBy
+  simp only [show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt before, ↓reduceIte] at signedBy
   obtain ⟨root, rooted, verifies⟩ := verify_of_signed signedBy
   unfold verifyExecutionPayloadEnvelopeSignature
   have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before

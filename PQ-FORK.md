@@ -860,7 +860,7 @@ This is an assumption, not a proof, like the honest XMSS votes above.
 
 ### Spec functions not yet translated at PQ
 
-Every PQ spec function that takes `privkey` or calls `xmss_sign` is missing at PQ, or errors there.
+Every PQ spec function that takes `privkey` or calls `xmss_sign` is missing at PQ, or errors there until it is translated.
 The specification layer models no key derivation from `privkey: Bytes32`, and has no `xmss_sign`.
 The proofs-side model `Xmss.HonestSigner.sign` signs with an already-derived key and a 32-bit leaf, so it is not a translation.
 
@@ -879,24 +879,25 @@ The list, from the pinned specs:
   Today: `getSignedProposerPreferences` in `HonestValidator.lean` throws `.noXmssSigner` at PQ.
   Before PQ it signs with BLS through `getProposerPreferencesSignature`.
 - **`get_block_signature`** ([validator.md:515–527](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#signature)).
-  Today: no PQ form.
-  `getBlockSignature` takes a BLS `SecretKey` and returns a `BLSSignature` at every fork, so at PQ it returns a signature that no PQ block carries.
+  Today: errors at PQ.
+  `getBlockSignature` signs with a BLS `SecretKey` before PQ, and throws `.noXmssSigner` from PQ, since no PQ block carries a BLS signature.
   The proofs-side `honestSignerBlockSignature` models it for a derived key; see the section above.
 - **`get_attestation_signature`** ([validator.md:541–553](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#signature-1)).
-  Today: no PQ form.
-  `getAttestationSignature` returns a `BLSSignature` at every fork; a PQ `SingleAttestationPq` carries an `XMSSSignature`.
+  Today: errors at PQ.
+  `getAttestationSignature` signs with BLS before PQ, and throws `.noXmssSigner` from PQ; a PQ `SingleAttestationPq` carries an `XMSSSignature`.
 - **`get_payload_attestation_message_signature`** ([validator.md:575–587](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#constructing-the-payloadattestationmessage)).
-  Today: no PQ form.
-  `getPayloadAttestationMessageSignature` returns a `BLSSignature` from Gloas on, PQ included.
+  Today: errors at PQ.
+  `getPayloadAttestationMessageSignature` signs with BLS from Gloas to PQ, and throws `.noXmssSigner` from PQ.
 - **`get_execution_payload_bid_signature`** ([builder.md:32–48](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/builder.md#constructing-the-signedexecutionpayloadbid)).
-  Today: no PQ form.
-  `getExecutionPayloadBidSignature` in `HonestBuilder.lean` signs with BLS; its doc comment says so.
+  Today: errors at PQ.
+  `getExecutionPayloadBidSignature` in `HonestBuilder.lean` signs with BLS before PQ, and throws `BuilderSigningError.noXmssSigner` for a PQ bid.
 - **`get_execution_payload_envelope_signature`** ([builder.md:55–67](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/builder.md#constructing-the-signedexecutionpayloadenvelope)).
-  Today: no PQ form.
-  `getExecutionPayloadEnvelopeSignature` in `HonestBuilder.lean` signs with BLS; its doc comment says so.
+  Today: errors at PQ.
+  `getExecutionPayloadEnvelopeSignature` in `HonestBuilder.lean` signs with BLS before PQ, and throws `BuilderSigningError.noXmssSigner` from PQ.
 
-The export `getValidatorSignatureOf` reaches the BLS forms of the block, attestation and payload attestation duties at a PQ fork too.
-Its PQ results are BLS signatures, not the spec's.
+The export `getValidatorSignatureOf` does not reach PQ: `forkOf` accepts forks only up to Heze (`forkUpTo .hegota`), so it rejects `pq` as not yet specified.
+Once the export accepts `pq`, these duties return the library's `.noXmssSigner` error there.
+The three generic request-root equalities and the private attestation signing equality require `fork < .pq`.
 
 ### Canonical PQ body wire and signature coverage
 

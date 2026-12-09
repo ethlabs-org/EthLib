@@ -95,6 +95,8 @@ inductive BuilderSigningError where
   | root (error : TransitionError)
   /-- The BLS signature fails. -/
   | bls (error : BlsError)
+  /-- From PQ the message needs a leanXMSS signature, which a BLS key does not make. -/
+  | noXmssSigner
 
 /-- The root that a builder signs for its bid, on the chain of a state of any fork. -/
 def executionPayloadBidSigningRoot {stateFork : Base.Fork} (config : Config)
@@ -109,10 +111,14 @@ def executionPayloadBidSigningRoot {stateFork : Base.Fork} (config : Config)
 
 /-- Before PQ: the signature of a bid by a builder with a BLS secret key, on the chain of a state.
 
-From PQ the bid carries a leanXMSS signature, which a BLS key does not make. -/
+From PQ the bid carries a leanXMSS signature, which a BLS key does not make: `noXmssSigner`.
+
+`verifyExecutionPayloadBidSignature` checks that signature. -/
 def getExecutionPayloadBidSignature {stateFork : Base.Fork} (config : Config)
     (state : BeaconState preset stateFork) (bid : ExecutionPayloadBid preset fork)
-    (key : Signatures.SecretKey) : Except BuilderSigningError BLSSignature := do
+    (key : Signatures.SecretKey) : Except BuilderSigningError BLSSignature :=
+  -- From PQ a BLS key cannot sign the bid.
+  if .pq ≤ fork then throw .noXmssSigner else do
   -- The signing root of the bid.
   let root ← (liftSsz (executionPayloadBidSigningRoot config state bid)).mapError .root
   -- The BLS signature of that root with the key.
@@ -120,10 +126,14 @@ def getExecutionPayloadBidSignature {stateFork : Base.Fork} (config : Config)
 
 /-- Before PQ: the signature of an envelope by a builder with a BLS secret key.
 
-From PQ the envelope carries a leanXMSS signature, which a BLS key does not make. -/
+From PQ the envelope carries a leanXMSS signature, which a BLS key does not make.
+
+So from PQ it fails with `noXmssSigner`; `verifyExecutionPayloadEnvelopeSignature` checks it. -/
 def getExecutionPayloadEnvelopeSignature (config : Config) (state : BeaconState preset fork)
     (envelope : ExecutionPayloadEnvelope preset fork) (key : Signatures.SecretKey) :
-    Except BuilderSigningError BLSSignature := do
+    Except BuilderSigningError BLSSignature :=
+  -- From PQ a BLS key cannot sign the envelope.
+  if .pq ≤ fork then throw .noXmssSigner else do
   -- The signing root under `DOMAIN_BEACON_BUILDER`, at the current epoch of the state.
   let root ← (builderSigningRoot config state envelope).mapError .root
   -- The BLS signature of that root with the key.
