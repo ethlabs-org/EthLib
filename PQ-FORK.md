@@ -95,6 +95,8 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   `applyPendingDeposit_new_valid` states that the validator pushed is the deposit's validator, or from PQ that validator with exit epoch `getCurrentEpoch state` and the withdrawable epoch that `addChecked` gives for the delay.
   `applyPendingDeposit_of` takes an `exitAtOnce` premise for that write only: it holds from PQ, at the position the deposit appends, with the validator read there and the checked delay.
   `_new_cases_of_lt_pq` and `_cases_of_lt_pq` keep their statements. The new `exitAtOnce_spec` gives the registry and balances after the write.
+- `AttestingSetsWellFormed` gains `tagged : AttestingSetsTagged` (r687, form [#13/7563877739](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7563877739)): every held set with a member has an epoch at most `MIN_SEED_LOOKAHEAD + 1` after the current one.
+  The update (`AttestingSetsTagged.of_processAttestingSetUpdate`) and the upgrade writes establish it, and `AttestingSetsTagged.of_kept` carries it across every step that writes no set and does not lower the current epoch. `AttestingSetsWellFormed.of_writeCircular` takes the window of the written epoch as a premise.
 - `Transition.WithdrawalAmounts` and `Transition.BalanceCappedWithdrawals` follow the sweep of e181c0d1e (r650, r652): the sweep reads `sweepMaxEffectiveBalance` at every fork, with no freeze cap.
   `SweepCap` is that cap at every fork, with its signature unchanged.
   `getValidatorsSweepWithdrawals_loop_capped`, `getExpectedWithdrawals_capped` and `processWithdrawals_capped` drop their `frozen` premise on active validators without a seat, so each statement is stronger; `below : cap ≤ sweepMaxEffectiveBalance` suffices.

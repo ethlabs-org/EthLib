@@ -68,11 +68,37 @@ def AttestingSetsActive (state : BeaconState preset fork) : Prop :=
         state.validators.data[index.toNat]? = some validator →
           isActiveValidator validator epoch = true
 
+/-- From PQ, every set with a member that `getAttestingSet` returns is of a nearby epoch.
+
+Its epoch is at most `MIN_SEED_LOOKAHEAD + 1` after the current one. -/
+def AttestingSetsTagged (state : BeaconState preset fork) : Prop :=
+  ∀ (pq : .pq ≤ fork) (epoch : Epoch) (attestingSet : AttestingSet preset),
+    getAttestingSet state pq epoch = .ok attestingSet → attestingSet.members ≠ [] →
+      attestingSet.epoch.toNat ≤
+        (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1
+
+/-- A state keeps the window of the set epochs, given three facts.
+
+It has the same fork epoch and ring of sets, and its current epoch is no earlier. -/
+theorem AttestingSetsTagged.of_kept {state after : BeaconState preset fork}
+    (versions : after.forkVersions.epoch = state.forkVersions.epoch)
+    (ring : after.attestingSets = state.attestingSets)
+    (later : (getCurrentEpoch state).toNat ≤ (getCurrentEpoch after).toNat)
+    (tagged : AttestingSetsTagged state) : AttestingSetsTagged after := by
+  intro pq epoch attestingSet readOk nonempty
+  have same : getAttestingSet after pq epoch = getAttestingSet state pq epoch := by
+    unfold getAttestingSet
+    rw [versions, ring]
+  have := tagged pq epoch attestingSet (same ▸ readOk) nonempty
+  omega
+
 /-- The attesting sets of a state are well formed: the bundle that a run proves.
 
 Every set that `getAttestingSet` returns has no repeated member.
 
-Each member names a validator of the registry that is active at the epoch of the read. -/
+Each member names a validator of the registry that is active at the epoch of the read.
+
+Each set with a member is of an epoch at most `MIN_SEED_LOOKAHEAD + 1` after the current one. -/
 structure AttestingSetsWellFormed (state : BeaconState preset fork) : Prop where
   /-- No set repeats a member. -/
   nodup : AttestingSetsNodup state
@@ -80,12 +106,14 @@ structure AttestingSetsWellFormed (state : BeaconState preset fork) : Prop where
   inRange : AttestingSetsInRange state
   /-- Each member is active at the epoch of its set. -/
   active : AttestingSetsActive state
+  /-- Each set with a member is of an epoch near the current one. -/
+  tagged : AttestingSetsTagged state
 
 /-- Before PQ the attesting sets are well formed, since no set is read. -/
 theorem AttestingSetsWellFormed.of_lt (before : fork < .pq) (state : BeaconState preset fork) :
     AttestingSetsWellFormed state :=
   ⟨fun pq => absurd pq (Nat.not_le_of_lt before), fun pq => absurd pq (Nat.not_le_of_lt before),
-    fun pq => absurd pq (Nat.not_le_of_lt before)⟩
+    fun pq => absurd pq (Nat.not_le_of_lt before), fun pq => absurd pq (Nat.not_le_of_lt before)⟩
 
 /-- Before PQ no member of an attesting set is read, so none is outside the registry. -/
 theorem AttestingSetsInRange.of_lt (before : fork < .pq) (state : BeaconState preset fork) :

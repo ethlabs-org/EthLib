@@ -69,7 +69,9 @@ theorem getAttestingSet_of_writeCircular {state : BeaconState preset fork} {late
 
 /-- Writing one set keeps the sets well formed.
 
-The set must be of its epoch, repeat no member, and hold validators active at that epoch. -/
+The set must be of its epoch, repeat no member, and hold validators active at that epoch.
+
+Its epoch must be at most `MIN_SEED_LOOKAHEAD + 1` after the current one. -/
 theorem AttestingSetsWellFormed.of_writeCircular {state : BeaconState preset fork}
     {late : .pq ≤ fork} {epoch : Epoch} {written : AttestingSet preset}
     {ring : Vector (AttestingSet preset) preset.ATTESTING_SET_EPOCHS.toNat}
@@ -78,10 +80,11 @@ theorem AttestingSetsWellFormed.of_writeCircular {state : BeaconState preset for
     (writtenActive : ∀ index ∈ written.members, ∃ validator,
       state.validators.data[index.toNat]? = some validator ∧
         isActiveValidator validator epoch = true)
+    (window : epoch.toNat ≤ (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1)
     (wellFormed : AttestingSetsWellFormed state) :
     AttestingSetsWellFormed { state with attestingSets := fun _ => ring } := by
   refine ⟨fun pq read attestingSet readOk => ?_, fun pq read attestingSet readOk => ?_,
-    fun pq read attestingSet readOk => ?_⟩
+    fun pq read attestingSet readOk => ?_, fun pq read attestingSet readOk nonempty => ?_⟩
   · rcases getAttestingSet_of_writeCircular computed writtenEpoch readOk with ⟨-, rfl⟩ | old
     · exact writtenNodup
     · exact wellFormed.nodup pq read attestingSet old
@@ -96,6 +99,11 @@ theorem AttestingSetsWellFormed.of_writeCircular {state : BeaconState preset for
       rw [found, Option.some.injEq] at read'
       exact read' ▸ isActive
     · exact wellFormed.active pq read attestingSet old index member validator found
+  · -- The write keeps the slot, so the current epoch.
+    rcases getAttestingSet_of_writeCircular computed writtenEpoch readOk with ⟨-, rfl⟩ | old
+    · rw [writtenEpoch]
+      exact window
+    · exact wellFormed.tagged pq read attestingSet old nonempty
 
 /-- A ring of empty sets is well formed: every set read from it has no member. -/
 theorem AttestingSetsWellFormed.of_replicate {state : BeaconState preset fork}
@@ -122,9 +130,41 @@ theorem AttestingSetsWellFormed.of_replicate {state : BeaconState preset fork}
       simp [AttestingSet.members, AttestingSet.empty]
     · simp [throw, throwThe, MonadExceptOf.throw] at readOk
   refine ⟨fun late read attestingSet readOk => ?_, fun late read attestingSet readOk => ?_,
-    fun late read attestingSet readOk => ?_⟩
+    fun late read attestingSet readOk => ?_, fun late read attestingSet readOk => ?_⟩
   all_goals rw [members late read attestingSet readOk]
   all_goals simp
+
+/-! ## The window of the set epochs -/
+
+/-- The update keeps every set with a member near the current epoch.
+
+It writes the set of `MIN_SEED_LOOKAHEAD + 1` epochs ahead, and keeps the slot. -/
+theorem AttestingSetsTagged.of_processAttestingSetUpdate {state after : BeaconState preset fork}
+    {pq : .pq ≤ fork} (computed : processAttestingSetUpdate config state pq = .ok after)
+    (tagged : AttestingSetsTagged state) : AttestingSetsTagged after := by
+  unfold processAttestingSetUpdate at computed
+  obtain ⟨epoch, epochOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨candidates, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨⟨middle, core⟩, coreOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨written, writtenOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨ring, ringOk, computed⟩ := bind_ok_iff.mp computed
+  simp only [pure, Except.pure, Except.ok.injEq] at computed
+  subst computed
+  obtain ⟨⟨kept, rfl⟩, -, coreInside⟩ := updateCore_spec coreOk
+  obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk coreInside
+  -- The epoch written is the current one plus `MIN_SEED_LOOKAHEAD + 1`.
+  obtain ⟨sum, sumOk, oneOk⟩ := bind_ok_iff.mp (mapError_ok_iff.mp epochOk)
+  have sumEq := (addChecked_ok_iff.mp sumOk).2
+  have epochEq := (addChecked_ok_iff.mp oneOk).2
+  intro late read attestingSet readOk nonempty
+  rcases getAttestingSet_of_writeCircular
+    (state := { state with coreEntryBalance := fun _ => kept }) ringOk writtenEpoch readOk with
+    ⟨-, rfl⟩ | old
+  · rw [writtenEpoch]
+    show epoch.toNat ≤ (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1
+    simp only [UInt64.toNat_one] at epochEq
+    omega
+  · exact tagged late read attestingSet old nonempty
 
 /-! ## The sets of the upgrade -/
 
@@ -201,20 +241,31 @@ theorem upgradeAttestingSets_attestingSetsWellFormed {p q : BeaconState preset .
       ((p.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)).Nodup) :
     AttestingSetsWellFormed q := by
   unfold upgradeAttestingSets at ok
-  obtain ⟨_, -, folded⟩ := bind_ok_iff.mp ok
-  -- Each write keeps the sets well formed and the registrations.
+  obtain ⟨next, nextOk, folded⟩ := bind_ok_iff.mp ok
+  -- The two epochs written are the current one and the next, inside the window.
+  have nextEq := (addChecked_ok_iff.mp (mapError_ok_iff.mp nextOk)).2
+  have inside : ∀ epoch ∈ [getCurrentEpoch p, next],
+      epoch.toNat ≤ (getCurrentEpoch p).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 := by
+    intro epoch member
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl <;> simp only [UInt64.toNat_one] at nextEq <;> omega
+  -- Each write keeps the sets well formed, the registrations and the slot.
   have held : AttestingSetsWellFormed q ∧
-      ((q.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)).Nodup := by
-    refine foldlM_ok_invariant (fun s : BeaconState preset .pq => AttestingSetsWellFormed s ∧
-        ((s.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)).Nodup)
-      ?_ (⟨AttestingSetsWellFormed.of_replicate empty, registered⟩ : _ ∧ _) folded
-    intro s nextEpoch t ⟨wellFormed, distinct⟩ step
+      ((q.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)).Nodup ∧
+      getCurrentEpoch q = getCurrentEpoch p := by
+    refine foldlM_ok_invariant_of_mem (fun s : BeaconState preset .pq =>
+        AttestingSetsWellFormed s ∧
+          ((s.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)).Nodup ∧
+          getCurrentEpoch s = getCurrentEpoch p)
+      ?_ (⟨AttestingSetsWellFormed.of_replicate empty, registered, rfl⟩ : _ ∧ _ ∧ _) folded
+    intro s nextEpoch t member ⟨wellFormed, distinct, current⟩ step
     obtain ⟨attestingSet, setOk, step⟩ := bind_ok_iff.mp step
     obtain ⟨ring, ringOk, step⟩ := bind_ok_iff.mp step
     simp only [pure, Except.pure, Except.ok.injEq] at step
     subst step
     obtain ⟨setEpoch, setActive, setNodup⟩ := computeUpgradeAttestingSet_spec setOk
-    exact ⟨wellFormed.of_writeCircular ringOk setEpoch (setNodup distinct) setActive, distinct⟩
+    exact ⟨wellFormed.of_writeCircular ringOk setEpoch (setNodup distinct) setActive
+      (current ▸ inside nextEpoch member), distinct, current⟩
   exact held.1
 
 /-- The upgrade of a merged Heze state gives well formed attesting sets.
@@ -243,7 +294,7 @@ theorem upgradeToPqMerged_attestingSetsWellFormed {pre : BeaconState preset .heg
   rw [liftAccessor, mapError_ok_iff] at setsOk
   -- The lookahead writes no read of a set.
   have held := upgradeAttestingSets_attestingSetsWellFormed setsOk (fun _ => rfl) registered
-  exact ⟨held.nodup, held.inRange, held.active⟩
+  exact ⟨held.nodup, held.inRange, held.active, held.tagged⟩
 
 /-- The merge of consolidation entries keeps the registered indices without repeats.
 
@@ -277,6 +328,6 @@ theorem upgradeToPq_attestingSetsWellFormed {pre : BeaconState preset .hegota}
   unfold restartDepartureQueues at restarted
   simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at restarted
   obtain ⟨_, -, _, -, _, -, rfl⟩ := restarted
-  exact ⟨held.nodup, held.inRange, held.active⟩
+  exact ⟨held.nodup, held.inRange, held.active, held.tagged⟩
 
 end EthLib.Consensus
