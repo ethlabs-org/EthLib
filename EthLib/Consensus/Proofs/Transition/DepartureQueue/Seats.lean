@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.DepartureQueue.SeatCover
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.SeatCover
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Frames
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Sites
+import all EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 
 /-!
 # The PQ trace of the departure queues
@@ -67,7 +68,12 @@ private theorem run_seats_of_steps {x y : ForkedBeaconState preset}
         charge.epoch ≤ (getCurrentEpoch y.state).toNat) ∧
       (∀ handover ∈ tail.handoverCharges, ∃ called ∈ consolidations,
         called.index = some handover.index ∧ called.call.epoch.toNat = handover.epoch ∧
-          handover.amount ≤ called.call.amount.toNat) ∧
+          handover.amount ≤ called.call.amount.toNat ∧
+          ∃ (u w : ForkedBeaconState preset) (step : Step config checks u w), tail.Contains step ∧
+            ∃ j : ValidatorIndex, called.call.amount.toNat ≤
+              max (effectiveAtIndex u.state j).toNat
+                (max preset.MIN_ACTIVATION_BALANCE.toNat
+                  preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)) ∧
       DepartureQueueTrace (x.state.earliestExitEpoch electra)
         (x.state.exitBalanceToConsume electra) (exits.map (·.call))
         (y.state.earliestExitEpoch (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)))
@@ -112,10 +118,13 @@ private theorem run_seats_of_steps {x y : ForkedBeaconState preset}
         · exact .inr low
     · intro handover member
       rcases List.mem_append.mp member with earlier | latest
-      · obtain ⟨called, present, paired⟩ := firstHandovers handover earlier
-        exact ⟨called, List.mem_append_left _ present, paired⟩
-      · obtain ⟨called, present, paired⟩ := lastHandovers handover latest
-        exact ⟨called, List.mem_append_right _ present, paired⟩
+      · obtain ⟨called, present, index, epoch, amount, u, w, found, contained, entrant⟩ :=
+          firstHandovers handover earlier
+        exact ⟨called, List.mem_append_left _ present, index, epoch, amount, u, w, found,
+          .earlier contained step, entrant⟩
+      · obtain ⟨called, present, index, epoch, amount, entrant⟩ := lastHandovers handover latest
+        exact ⟨called, List.mem_append_right _ present, index, epoch, amount, _, _, step,
+          .last pre step, entrant⟩
     · simpa only [List.map_append] using firstExitTrace.append lastExitTrace
     · simpa only [List.map_append] using firstConsolidationTrace.append lastConsolidationTrace
     · intro called member
@@ -246,5 +255,72 @@ private theorem upgrades_crossing {s t : ForkedBeaconState preset}
   | case2 s notDue =>
     cases ok
     exact ⟨electra, rfl, rfl, rfl, rfl, ExitsLowered.of_data _ rfl⟩
+
+/-- A slot from before PQ gives its PQ form, also when its upgrades reach PQ.
+
+The slot's exits have their calls, and the upgrade to PQ only lowers exits to the current epoch.
+-/
+private theorem seatStep_slot_lt {x y : ForkedBeaconState preset}
+    {advanced : BeaconState preset x.fork} (electra : .pectra ≤ x.fork) (early : x.fork < .pq)
+    (advancedOk : advanceSlot config checks x.state = .ok advanced)
+    (upgraded : processUpgrades config checks ⟨x.fork, advanced⟩ = .ok y)
+    (step : Step config checks x y) (targetElectra : .pectra ≤ y.fork) (cap exitCap : Nat)
+    (indexable : x.state.RegistryIndexable)
+    (exitRates : ∀ rate : Gwei, exitChurnLimit config x.state = .ok rate → rate.toNat ≤ exitCap) :
+    SeatStep (config := config) exitCap cap step electra targetElectra := by
+  obtain ⟨calls, -, trace, covered, rates, -⟩ :=
+    slot_indexedTrace electra early indexable exitCap exitRates advancedOk
+  have consolidationFrame := slot_consolidationFrame electra early advancedOk
+  obtain ⟨yElectra, e₁, b₁, e₂, b₂, lowered⟩ :=
+    upgrades_crossing (s := ⟨x.fork, advanced⟩) electra upgraded
+  have epoch : getCurrentEpoch y.state = getCurrentEpoch advanced := by
+    simp only [getCurrentEpoch, processUpgrades_slot upgraded]
+  have grows := (registryLifecycle_advanceSlot_atFork advancedOk).size_le
+  refine ⟨calls, [], ?_, ?_, ?_, ?_, rates, by simp⟩
+  · intro charge member
+    obtain ⟨⟨old, i⟩, before, produced⟩ := List.mem_filterMap.mp member
+    have found : x.state.validators.data[i]? = some old := by
+      simpa only [List.mem_zipIdx_iff_getElem?, Array.getElem?_toList] using before
+    dsimp only at produced
+    split at produced
+    · cases produced
+    · rename_i next after
+      split at produced
+      · rename_i assigned
+        have conditions : old.exitEpoch = FAR_FUTURE_EPOCH ∧
+            next.exitEpoch ≠ FAR_FUTURE_EPOCH := by simpa using assigned
+        cases Option.some.inj produced
+        have inside : i < advanced.validators.data.size :=
+          Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp found).1 grows
+        have middleFound : advanced.validators.data[i]? = some advanced.validators.data[i] := by
+          simp [inside]
+        obtain ⟨w, last, kept⟩ := lowered.validators i _ middleFound
+        obtain rfl : w = next := Option.some.inj (last.symm.trans after)
+        rcases kept with same | low
+        · have pending : advanced.validators.data[i].exitEpoch ≠ FAR_FUTURE_EPOCH :=
+            same ▸ conditions.2
+          obtain ⟨called, present, index, callEpoch, amount⟩ :=
+            covered i old _ found middleFound conditions.1 pending
+          exact .inl ⟨called, by simpa using present, index,
+            by rw [callEpoch, ← same], congrArg UInt64.toNat amount⟩
+        · exact .inr (by rw [epoch]; exact low)
+      · cases produced
+  · rw [handoverCharges_of_lt step early]
+    intro _ member
+    cases member
+  · rw [e₁, b₁]
+    exact trace
+  · have both := consolidationFrame
+    have epochField := congrArg Prod.fst both
+    have balanceField := congrArg (fun q => q.2.1) both
+    change advanced.earliestConsolidationEpoch electra =
+      x.state.earliestConsolidationEpoch electra at epochField
+    change advanced.consolidationBalanceToConsume electra =
+      x.state.consolidationBalanceToConsume electra at balanceField
+    rw [e₂, b₂]
+    change DepartureQueueTrace _ _ [] (advanced.earliestConsolidationEpoch electra)
+      (advanced.consolidationBalanceToConsume electra)
+    rw [epochField, balanceField]
+    exact .nil _ _
 
 end EthLib.Consensus.DirectSafety

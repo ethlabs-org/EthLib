@@ -79,7 +79,9 @@ private def SeatStep (exitCap cap : Nat) {x y : ForkedBeaconState preset}
       charge.epoch ≤ (getCurrentEpoch y.state).toNat) ∧
     (∀ handover ∈ step.handoverCharges, ∃ called ∈ consolidations,
       called.index = some handover.index ∧ called.call.epoch.toNat = handover.epoch ∧
-        handover.amount ≤ called.call.amount.toNat) ∧
+        handover.amount ≤ called.call.amount.toNat ∧
+        ∃ j : ValidatorIndex, called.call.amount.toNat ≤ max (effectiveAtIndex x.state j).toNat
+          (max preset.MIN_ACTIVATION_BALANCE.toNat preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)) ∧
     DepartureQueueTrace (x.state.earliestExitEpoch electra)
       (x.state.exitBalanceToConsume electra) (exits.map (·.call))
       (y.state.earliestExitEpoch targetElectra) (y.state.exitBalanceToConsume targetElectra) ∧
@@ -153,7 +155,10 @@ private def HandoverCover {f h : Fork} (effective : ValidatorIndex → Gwei)
     getAttesterRecord? t tPq v = some next → next.attesterExitEpoch ≠ FAR_FUTURE_EPOCH →
     (getAttesterRecord? s sPq v).map (·.attesterExitEpoch) ≠ some next.attesterExitEpoch →
     ∃ called ∈ calls, called.index = some v.toNat ∧
-      called.call.epoch = next.attesterExitEpoch ∧ effective v ≤ called.call.amount
+      called.call.epoch = next.attesterExitEpoch ∧ effective v ≤ called.call.amount ∧
+      -- The booking is the entrant's seat balance, at most its effective balance or its cap.
+      ∃ j : ValidatorIndex, called.call.amount.toNat ≤ max (effective j).toNat
+        (max preset.MIN_ACTIVATION_BALANCE.toNat preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
 
 private theorem HandoverCover.of_records {f h : Fork} {s : BeaconState preset f}
     {t : BeaconState preset h} (effective : ValidatorIndex → Gwei)
@@ -167,11 +172,12 @@ private theorem HandoverCover.of_records {f h : Fork} {s : BeaconState preset f}
 private theorem HandoverCover.mono {f h : Fork} {s : BeaconState preset f}
     {t : BeaconState preset h} {effective other : ValidatorIndex → Gwei}
     {calls more : List (IndexedDepartureCall preset config)}
-    (covered : HandoverCover effective s t calls) (le : ∀ v, other v ≤ effective v)
+    (covered : HandoverCover effective s t calls) (same : ∀ v, other v = effective v)
     (sub : calls ⊆ more) : HandoverCover other s t more := by
   intro sPq tPq v next found finite different
-  obtain ⟨called, member, index, epoch, amount⟩ := covered sPq tPq v next found finite different
-  exact ⟨called, sub member, index, epoch, UInt64.le_trans (le v) amount⟩
+  obtain ⟨called, member, index, epoch, amount, j, entrant⟩ :=
+    covered sPq tPq v next found finite different
+  exact ⟨called, sub member, index, epoch, (same v) ▸ amount, j, (same j) ▸ entrant⟩
 
 /-- Covers compose at one fork from PQ: the middle record tells which of the two writes it. -/
 private theorem HandoverCover.append {f : Fork} {s t u : BeaconState preset f}
@@ -182,11 +188,11 @@ private theorem HandoverCover.append {f : Fork} {s t u : BeaconState preset f}
   by_cases middle : (getAttesterRecord? t sPq v).map (·.attesterExitEpoch) =
     some next.attesterExitEpoch
   · obtain ⟨record, recordFound, recordExit⟩ := Option.map_eq_some_iff.mp middle
-    obtain ⟨called, member, index, epoch, amount⟩ :=
+    obtain ⟨called, member, index, epoch, rest⟩ :=
       one sPq sPq v record recordFound (recordExit ▸ finite) (recordExit ▸ different)
-    exact ⟨called, List.mem_append_left _ member, index, epoch.trans recordExit, amount⟩
-  · obtain ⟨called, member, index, epoch, amount⟩ := two sPq tPq v next found finite middle
-    exact ⟨called, List.mem_append_right _ member, index, epoch, amount⟩
+    exact ⟨called, List.mem_append_left _ member, index, epoch.trans recordExit, rest⟩
+  · obtain ⟨called, member, index, epoch, rest⟩ := two sPq tPq v next found finite middle
+    exact ⟨called, List.mem_append_right _ member, index, epoch, rest⟩
 
 /-- A step from PQ gives its PQ form from its two covers, its traces and its rates. -/
 private theorem seatStep_of_covers {x y : ForkedBeaconState preset}
@@ -240,11 +246,11 @@ private theorem seatStep_of_covers {x y : ForkedBeaconState preset}
           · rename_i changed
             simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at changed
             cases Option.some.inj produced
-            obtain ⟨called, present, index, epoch, amount⟩ :=
+            obtain ⟨called, present, index, epoch, amount, entrant⟩ :=
               handed xPq yPq v next nextFound changed.2
                 (by rw [oldFound]; simp only [Option.map_some]; intro same
                     exact changed.2 (Option.some.inj same ▸ changed.1))
-            refine ⟨called, present, index, congrArg UInt64.toNat epoch, ?_⟩
+            refine ⟨called, present, index, congrArg UInt64.toNat epoch, ?_, entrant⟩
             have read : ((x.state.validators.data[v.toNat]?).map
                 (·.effectiveBalance.toNat)).getD 0 = (effectiveAtIndex x.state v).toNat := by
               unfold effectiveAtIndex
