@@ -11,7 +11,8 @@ import Mathlib.Tactic.Ring
 `C = orbitCandidateCount` and floor-divides by `K = len(orbit)`, with checked `uint64` arithmetic.
 Forms: #13/7557060474, ruled at r574 (#13/7557136901).
 
-- `scaleOrbitDeltas_ok`: with an orbit without duplicates, every orbit index inside both lists,
+- `scaleOrbitDeltas_ok`: the pass reads the previous epoch's set itself (spec fa80959a1). With
+  that read, an orbit without duplicates, every orbit index inside both lists,
   `K ≤ C`, and `d * C < 2^64` for each orbit delta `d`, the pass succeeds. Each orbit entry
   becomes `d * C / K`, and every other entry stays.
 - `fit_of_lt`: `C < 2^26` and `d < 2^38` give `d * C < 2^64`.
@@ -26,7 +27,8 @@ Forms: #13/7557060474, ruled at r574 (#13/7557136901).
 The ring model has no flag-delta function yet, so the delta bounds are stated on the spec's
 formulas: `⌊b · w / 64⌋` for a penalty and `⌊b · w · P / (N · 64)⌋` for a reward, with
 `b = ⌊eb / INC⌋ · ⌊INC · BASE_REWARD_FACTOR / isqrt total⌋` (EthLib's `addFlagDelta` and
-`getBaseReward`).
+`getBaseReward`). From fa80959a1 `total` is `getTotalActiveStake`, every active validator's
+effective balance; the bounds read only `total ≥ INC`, which `getTotalBalance`'s floor gives.
 -/
 
 namespace EthLib.Consensus.Ring
@@ -95,17 +97,21 @@ The orbit has no duplicates (L8, M5). Each orbit index is inside both lists (lan
 fits 64 bits.
 
 Each orbit entry becomes `d * C / K`, and every other entry stays. -/
-theorem scaleOrbitDeltas_ok (set : AttestingSet) (rewards penalties : List Gwei)
+theorem scaleOrbitDeltas_ok (s : RingState preset) (set : AttestingSet)
+    (rewards penalties : List Gwei)
+    (read : getAttestingSet s (getPreviousEpoch s.beacon) = .ok set)
     (nodup : set.orbit.Nodup)
     (inside : ∀ i ∈ set.orbit, i.toNat < rewards.length ∧ i.toNat < penalties.length)
     (size : set.orbit.length ≤ set.orbitCandidateCount.toNat)
     (fits : ∀ i ∈ set.orbit,
       (rewards[i.toNat]!).toNat * set.orbitCandidateCount.toNat < 2 ^ 64 ∧
         (penalties[i.toNat]!).toNat * set.orbitCandidateCount.toNat < 2 ^ 64) :
-    scaleOrbitDeltas set rewards penalties =
+    scaleOrbitDeltas s rewards penalties =
       .ok (scaledAt set rewards, scaledAt set penalties) := by
+  -- The pass reads the previous epoch's set itself (D5, spec fa80959a1).
+  simp only [scaleOrbitDeltas, read, bind, Except.bind]
   by_cases empty : set.orbit = []
-  · simp only [scaleOrbitDeltas, scaledAt, empty, List.foldlM, List.map_nil, List.not_mem_nil,
+  · simp only [scaledAt, empty, List.foldlM, List.map_nil, List.not_mem_nil,
       ↓reduceIte]
     congr 1
     congr 1 <;> apply List.ext_getElem (by simp) <;> intro j _ _ <;> simp
@@ -118,7 +124,7 @@ theorem scaleOrbitDeltas_ok (set : AttestingSet) (rewards penalties : List Gwei)
     simp only [Nat.toUInt64_eq, UInt64.toNat_ofNat', UInt64.toNat_zero] at this
     rw [Nat.mod_eq_of_lt (by omega)] at this
     omega
-  unfold scaleOrbitDeltas scaledAt
+  unfold scaledAt
   refine foldlM_rewrite _ set.scaled
     (fun d => d.toNat * set.orbitCandidateCount.toNat < 2 ^ 64) ?_ set.orbit rewards penalties
     nodup fun i member => ⟨(inside i member).1, (inside i member).2, (fits i member).1,
@@ -127,8 +133,8 @@ theorem scaleOrbitDeltas_ok (set : AttestingSet) (rewards penalties : List Gwei)
   simp only [getElem!_def, List.getElem?_eq_getElem inR, List.getElem?_eq_getElem inP]
     at fitR fitP ⊢
   rw [show (2 : Nat) ^ 64 = 18446744073709551616 from rfl] at fitR fitP
-  simp [arith, mulChecked, divChecked, fitR, fitP, positive, AttestingSet.scaled, bind,
-    Except.bind, pure, Except.pure, Except.mapError]
+  simp [arith, mulChecked, divChecked, fitR, fitP, positive, AttestingSet.scaled, pure,
+    Except.pure, Except.mapError]
 
 /-! ## The fit at run level (#13 r574) -/
 
