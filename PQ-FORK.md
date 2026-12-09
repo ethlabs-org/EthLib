@@ -298,6 +298,55 @@ All four `EffectiveKept` callers quantify over arbitrary forks.
 For `balanceDrift_reference_update` and `balanceDrift_escape_update`, the reference bound against the withdrawal cap does not imply the same bound against the reserve cap.
 This is a proof gap, not a counterexample to either caller.
 
+### The cap law reads `capBoundAt` from PQ
+
+From PQ a compounding validator's cap is the maximum stored in its credentials ([b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#modified-get_max_effective_balance)).
+A stored cap can be below the 2048 ETH that the same validator had before PQ, so the upgrade can leave an effective balance above its cap.
+So the steps keep `capBoundAt` instead of the cap (r530, #13/7553842171; r547).
+Before PQ, `capBoundAt` is the cap (`capBoundAt_of_lt_pq`).
+From PQ, for compounding credentials, it is the larger of the cap and `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+For other credentials it stays the cap (`capBoundAt_of_not_compounding`).
+`CapStep.capped`, `CapStep.monotone`, `CapStep.upgrade_capped` and `EffectiveBalancesCapped` read it.
+r446's form bounded the balance by the effective balance at the first PQ state, which no step relation can carry.
+
+The bound does not fall at any step, so `CapStep.monotone` holds across the upgrade with no exception (`capBoundAt_fork_mono`).
+A validator without compounding credentials has the cap `MIN_ACTIVATION_BALANCE` on both sides of the upgrade.
+A consolidation target is compounding, and a switch to compounding only raises the cap.
+`capBoundAt_le_capMaxAt` bounds it by the largest cap of the fork under `CapOrder`.
+
+**Coverage.** At PQ the per-validator law is `EB ≤ cap` except for one case: a compounding validator whose stored cap fell below 2048 ETH.
+For that validator the law is `EB ≤ 2048 ETH`, the case of controls (b) and (c).
+The cap floor (671d9d0e1) would close it, since stored caps would then never be below 2048 ETH.
+`withdrawalMaxEffectiveBalance_le_capBoundAt` and `capBoundAt_of_lt_pq` relate the two bounds.
+
+`processPendingDeposits_total`, `processPendingBalances_total` and the `room` of `processPendingConsolidations_total` read the run cap law `capBoundAt` (r577, r579).
+They are unchanged before PQ (`capBoundAt_of_lt_pq`).
+At PQ a compounding effective balance up to 2048 ETH can exceed the stored cap (`CapCrossingControl`), so the old form had no premise to give.
+The new overflow term `capBoundAt + balanceSum < 2^64` comes from `capBoundAt_le_capMaxAt`, `raiseRoom` and the supply bound below `2^63`.
+
+**Block-level cap readers (`RetiredValidator`, `ShapeBlock`) take `CapOrder` in place of the single order field; conclusions unchanged (r566, r580, r585).**
+ShapeBlock's `processBlock_shaped` does so since r580.
+`processBlock_retired_validator`'s premise was `MIN_ACTIVATION_BALANCE ≤ MAX_EFFECTIVE_BALANCE_ELECTRA`; it is now `caps : CapOrder preset`, and the conclusion is unchanged.
+It reads the retired fact from `CapStep.block`, which needs the whole order since r527.
+The switch proof uses `pqStored` and `pq` to read back the PQ maximum and prove the cap does not fall.
+The retired fact itself holds on every preset, since the switch writes only credentials; this is a stronger premise, not a counterexample.
+`processBlock_validatorCap_mono` takes `CapOrder` for the same reason (r553).
+Their callers in `Apriori/Penalties` already have it.
+
+### The epoch limit before Altair reads the 8192 ETH cap
+
+`Preset.epochLimitBeforeAltair` divides by `largestEffectiveBalance`, which now includes `MAX_EFFECTIVE_BALANCE_PQ` (8192 ETH).
+So `epochLimitBeforeAltair_mainnet` states `2 * 10^6 ≤` instead of `9 * 10^6 ≤` (r599).
+`epochLimitBeforeAltairAt` reads `largestEffectiveBalanceAt`: before PQ use master's maximum over all pre-PQ forks; from PQ use the current all-fork maximum.
+It is not the cap of the fork itself: Phase 0 reads 2048 ETH, though its cap is 32 ETH (`capMaxAt`).
+From PQ it is the old limit (`epochLimitBeforeAltairAt_of_pq`).
+Before PQ `epochLimitBeforeAltairAt_mainnet_of_lt_pq` keeps the old statement, `9 * 10^6 ≤`.
+The run readers (RunStep, Run, ChainRun, ChainHolds) still read the fork-free limit.
+For a mainnet run starting before Altair, even one ending before PQ, the reader uses the exact limit of 2,251,799 epochs; the rounded guarantee drops from nine million to two million.
+Their penalty bound goes through `RewardsFitBeforeAltair` and the Rewards lemmas that bound each effective balance by `largestEffectiveBalance`, about 15 sites in other files.
+Reading the step's fork there would give the 32 ETH cap at every pre-Altair step.
+That port is the follow-up row (r602, owner T-6de4662d, after the gate): runs ending before PQ then get `9 * 10^6` back.
+
 ### Registry totality for generic configurations
 
 `processRegistryUpdates_total_of_electra` gains `fork < .pq` after its Electra lower bound; its success and post-state conclusions stay unchanged.
@@ -1262,6 +1311,7 @@ The replacement for the FAR-activation suffix is recorded under "Fast confirmati
 - **Older entries:** where this file names the losing admission or a top-up booking, it describes the code before b002504af. The statements those entries cut keep their binders until their owners revisit them.
 - **Retired with their functions (r475):** `replaceSmallest_follow` and `applyTopUp_follow` in `Proofs/Transition/AttesterRecords` read `replaceSmallestAttestingValidator` and `applyTopUp`, so they are removed with them (b002504af :1840; #13/7552280074, r497).
   In the same file `ActivityStep.of_exitUnseatedEntrants` takes `pq`, and `processRegistryUpdates_follow` reads the registry pass alone, its index and epoch premises now unused (`_indexable`, `_live`; :1852).
+- **Removed pre-PQ wrappers (r546, r550):** `activeKept_advanceSlot` and `activeKept_processEpoch` hold at every fork (0a45fc50f), so `activeKept_advanceSlot_of_beforePq` and `activeKept_processEpoch_of_beforePq`, whose `fork < .pq` premises were unused, are removed. `RunKept` and `EffectiveRise` read the all-fork lemmas.
 - **Who attests across the epoch (`Proofs/Transition/AttestingKept`, r542, forms [#13/7555178457](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7555178457)):** `processEpoch_attesting` and `processEpoch_attesting_of` keep their statements.
   - `registry_recordAt` splits in two, since the registry stage no longer prunes: `registry_marks` (the pass keeps the records, the slot and each activation epoch) and `seatPass_recordAt` (from the prune state, the seat pass keeps each first record up to the fixed epoch).
   - `processEpoch_recordAt` names the seat pass input `m`. It drops `m.validators = state.validators`, which fails once a deposit appends or the registry pass ejects. In its place, a validator that exits after the epoch is still at its index in `m`, with its activation epoch, and still exits after the epoch. That clause is proved: before `.seats` an exit is assigned only through the exit queue, after the current epoch plus `MAX_SEED_LOOKAHEAD`.
@@ -1312,16 +1362,20 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
 - `Kept.eligible` and `Run.eligibility_le_finalized` become `eligibility ≤ finalized ∨ (.pq ≤ fork ∧ PqScheduled v)`.
   `PqScheduled` holds for a replaced signer, whose eligibility marks the handover, and for an entrant scheduled through churn, whose activation is at least its eligibility plus `MAX_SEED_LOOKAHEAD`.
   Control: `eligible_obstruction`: a winning admission at epoch 10 with finalized 0 writes eligibility 11 and activation 15, and the replaced signer gets eligibility 15.
-- `CapStep.frozen`: `old exit = new exit ∨ (.pq ≤ f ∧ PqUnqueuedExit config new)`.
-  Both arms of `CapStep.withdrawal` take only the activation part of the exception: `.pq ≤ h ∧ w.activationEpoch = FAR`.
-  The first concludes `w.withdrawableEpoch = v.withdrawableEpoch ∨ …` for a slashed validator with an assigned exit.
-  The second concludes the slashings-vector bound `∨ …` for a newly slashed one.
-  `CapStep.unqueued` gains a third conjunct, which `trans` reads: from PQ, a validator with an assigned exit and activation `FAR` keeps activation `FAR`.
+- `CapStep.frozen`: `old exit = new exit ∨ (.pq ≤ h ∧ new exit = PQ_FORK_EPOCH)`, where `h` is the destination fork, for the exit that the upgrade lowers.
+  Control: `upgrade_lowers_assigned_exit` (`8fd8e28e0`).
+  `CapStep.withdrawal` has no PQ exception (workbench#13 r409).
+  A slashed validator with an assigned exit keeps its withdrawable epoch, and a newly slashed one gets the slashings-vector bound, at every fork.
+  Both arms once excused an activation of `FAR`, for the reserve exit that unit 3 removed; no PQ step builds that case.
+  `CapStep.unqueued` keeps its conjuncts on `PqUnqueuedExit` and on an activation of `FAR`.
+  The `withdrawal` and `frozen` proofs no longer need them to propagate an exception; `trans` still composes them to prove `unqueued` itself.
   `CapStep.run` and `Run.validatorCap_mono` keep their statements.
-  Control: `reserveExit_breaks_capStep` (`44e608fbb`): a slashed reserve validator goes from 14/14 to 11/11.
 - `SlashedActivated state` states that every slashed validator has an exit and an activation other than `FAR`.
-  `Run.newly_slashed_withdrawableEpoch`, `Run.slashed_withdrawableEpoch_mono_epoch` and `Run.slashed_withdrawable_eq` take `start : SlashedActivated x.state ∧ ∀ heze, x.fork < .pq → RegisteredValidatorsEligible x.state heze` and exclude the exception with it.
-  The latter two drop their premise that the queried validator has an assigned exit, since `start` supplies it.
+  `Run.newly_slashed_withdrawableEpoch`, `Run.slashed_withdrawableEpoch_mono_epoch` and `Run.slashed_withdrawable_eq` take `start : SlashedActivated x.state ∧ ∀ heze, x.fork < .pq → RegisteredValidatorsEligible x.state heze`.
+  Since `CapStep.withdrawal` has no PQ exception, each has a primary form without `start`, on a run from any state (workbench#13 r413).
+  They are `Run.newly_slashed_withdrawableEpoch_of_caps`, `Run.slashed_withdrawableEpoch_mono_epoch_of_assigned` and `Run.slashed_withdrawable_eq_of_assigned`.
+  The latter two take the premise that the queried validator has an assigned exit.
+  The forms with `start` stay as corollaries, so their callers keep their arguments; `start` supplies the exit there.
   `Run.slashedActivated_of` carries `start` along a run, and `Run.slashedActivated` proves `SlashedActivated` from genesis.
   Both need `CapOrder` and a positive `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, because a slashing assigns an exit only then.
   `upgradeNext_pq_assigned` states that the PQ upgrade keeps the activation of a validator with an assigned exit when the Heze registrations are eligible.
@@ -1334,8 +1388,11 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
   The last case states that the validator before the reserve exit was never activated; proving the exception about the validator after the block needs a frame over the later block steps, which is open.
 - The `CapStep` companions `AssignedPartials`, `UnassignedEligibleBalance` and `ScheduledFree` take `f < .pq`; every reader is before Gloas.
   The pre-key charge conjunct of `CapStep.registry` takes `f < .pq`.
-  Control: `booking_raises_preKeyCharge`: at a `FAR` booking the charge of a replaced signer rises from 32 to 64 ETH.
-  Controls: `booking_unassigns_partial`, `booking_unassigns_underfunded` (both with a `FAR` consolidation cursor) and `booking_schedules_underfunded` (an ordinary cursor).
+  `UnassignedEligibleBalance` is forced, by `registry_exits_unseated` and `refund_breaks_unassignedEligibleBalance` (`review/pq-validator-caps/UnseatedRefundControl.lean`).
+  There the registry stage exits an unseated entrant with no activation, and at its withdrawable epoch the sweep withdraws its whole balance.
+  The old controls of the other three cuts ran `moveToActiveValidator`, which unit 3 removed.
+  `moveToAttestingSet` writes an activation only when it is `FAR`.
+  So the pre-key charge conjunct, `AssignedPartials` and `ScheduledFree` are not known to be forced on the current mechanism (workbench#13/7545323330, reasoned and not kernel-checked).
 - `processUpgrades_validators_of_electra` and `processUpgrades_retained_data` take `post.fork < .pq`, as `upgradeNext_validators_of_electra` does.
 - `advanceSlotAcross_consolidationQueue`, `departure_charges_le_window_electra_cap` and `queueCarry_le_of_tail` take `fork < .pq`.
   At PQ, admissions book consolidation churn, and the losing admission, the unseated entrants and the upgrade lowering assign exits without spending exit churn.
@@ -1474,7 +1531,7 @@ It is an addition: `Run.departureCallTraces_ofStepRates` keeps `y.fork < .pq` an
 
 `processEpoch_total_of_electra` takes `fork < .pq`; at PQ its premises leave no room for the deposit cursor.
 `processEpoch_total_of_pq` covers PQ with the same success conclusion.
-Its remaining PQ premises are `holds` (the attester records are unique and follow activation), `ptcUnique` (unique records in the state the payload committees read), `raiseRoom` (the frozen raise of a target fits below `2^63`), `reserveQuotient` (the reserve rewards divide by a positive quotient) and `headroom` (room on the consolidation cursor for the seat refill and the deposit bookings of the epoch).
+Its remaining PQ premises are `holds` (the attester records are unique and follow activation), `ptcUnique` (unique records in the state the payload committees read), `raiseRoom` (the frozen raise of a target fits below `2^63`), `reserveQuotient` (the reserve rewards divide by a positive quotient) and `seatsReady` (`SeatsReady`: at the state after the pending consolidations, the effective balances fit and the consolidation cursor has room for the seat bookings; the deposits book no consolidation churn).
 Before PQ it needs no reserve charge; the old exit-cursor bound does not bound the consolidation cursor that PQ books.
 9762 notes that `ptcUnique` can be derived from `holds` along the successful epoch prefix ([#13/7544117183](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544117183)); that is a recorded follow-up, not yet compiled.
 `processPendingDepositsPq_total` reads actual bids: its `room` premise becomes `rates`, and `funded` becomes `< 2^63`, with the conclusion unchanged ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508714652)).
@@ -1688,6 +1745,17 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 - The pq-cl author chose this; it is not a defect ([r507](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7552821343)).
 - The funding proofs charge it with `capRiseExcess` (r479), and the Apriori reserved replay is cut for the PQ switch (r485).
 - Control: `SwitchRaiseControl.lean` (a9c92b69b).
+
+## The consolidation charges book up to the PQ stored cap
+
+- From PQ a compounding validator's cap reaches `MAX_EFFECTIVE_BALANCE_PQ` (8192 ETH), so a seat, deposit or request booking can be up to it ([b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#modified-get_max_effective_balance), spec commit 8a8cf639f).
+- `processEpoch_consolidationCursor_envelope` and `consolidationEnvelope_le_epochConsolidationCharge` (`Totality/EpochExits`) charge each booking at `bidCapAt preset fork`, in place of `bidCap preset`; before PQ the two agree.
+- `epochConsolidationChargeAt`, `epochConsolidationChargeCapped` and `requestChargeCapped` (`ConsolidationMono`) have no fork, so they charge at `bidCapAt preset .pq`, the largest bid at any fork.
+- On mainnet a booking then charges 256 epochs, not 64.
+  `blockChargeCapped_mainnet` is 512, not 128, and `epochConsolidationChargeCapped_mainnet` is 4,198,400, not 1,049,600.
+  `epochConsolidationChargeAt` at a budget of 2^57 Gwei is 8,701,999, still below `exitStep` 148,309,493, so `consolidationFits_mainnet` keeps its statement.
+- Control (a) on `work/caspar/pq-b002-cap-controls` at 81f8fc855 ([#13/7550501933](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7550501933)) raises a seated validator to 8192 ETH, which refutes the old 2048 ETH bound at PQ.
+- Ruled at r444 ([#13/7549927172](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7549927172)).
 
 ## Honest aggregates fit the attestation bits at every fork
 
@@ -2157,6 +2225,19 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   Deposits made during a run add 1,713 ETH per 1M ETH, with the shares they bring when they land.
 - **Callers:** none yet; the run wiring of group 1 replaces `reserveFree` with the potential.
 
+## The epoch funding replay reads the seat pass
+
+- **Declarations:** `epochReplayAction` and `funding_epoch_site` (`Proofs/DirectSafety/IntervalFunding`), `funding_before_of` and `funding_epoch_of` (`Proofs/DirectSafety/FundingEpoch`).
+- **New:** `funding_epoch_site_seats`, `EpochStage.Edge.seats_sameSizes` and `EpochStage.Edge.seats_balances`.
+- **Before:** the replay of the stages before the payments skipped `.seats`, and `funding_epoch_site` ended with the pending consolidations at the state before the payments.
+- **After:** `epochReplayAction` carries `.seats` through `EpochStage.action` and records no event.
+  `funding_epoch_site_seats` gives the seat edge between the consolidations and the state before the payments, at every fork.
+  `funding_epoch_site` keeps its statement under `early : fork < .pq`; its readers have `fork < .glamsterdam`.
+  `funding_before_of` and `funding_epoch_of` exclude `.seats` from `ordinary`, and `funding_before_of` takes a `seats` bound on the potential with the carry (class (a)).
+- **Reason:** spec [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md) runs the seat pass after the pending consolidations (r539).
+  It writes activations and exits only from the far future, and keeps every balance and the deposit carry, so the funding does not rise there (`funding_seats`).
+  The forms are on workbench#13 (7555202896, 7555487379; r543, r549).
+
 ## The upgrade-slot band skips a validator whose cap rises at PQ
 
 - **Declarations:** `Hysteresis.upgrade` (`Proofs/Transition/Upgrade`), `hysteresis_of_run_slot` and `updateHysteresisAt_of_run_slot` (`Proofs/Transition/EffectiveKept`).
@@ -2490,3 +2571,13 @@ A flag reward reads the participating balance `P` on the previous epoch's set an
 - Under it a flag reward is below `2^36` on mainnet (`reward_lt_mainnet`), within the `2^38` that `C < 2^26` leaves.
 - PQ's run-level rewards totality stays cut (r488), so no headline gains it.
 - Ruled at r574 (#13/7557136901) and r589 (#13/7557832608).
+
+## The consolidation bounds of an epoch read the seat pass at `.seats`
+
+From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md) the seat pass runs as its own stage, after the pending deposits and consolidations. A pending deposit books no consolidation churn.
+- `EpochStage.Edge.earliestConsolidationEpoch_eq` and `EpochStage.Edge.consolidationBalanceToConsume_eq` (`Totality/EpochExits`) take the auto-param `seats : .pq ≤ fork → stage ≠ .seats`, because the seat bookings write both fields. Every concrete stage discharges it by `decide`.
+- `replaceSmallestAttestingValidator_consolidationCursor`, `applyPendingDepositPq_consolidationCursor` and `processPendingDepositsPq_consolidationCursor` are retired with their functions.
+- `processEpoch_consolidationCursor_le` keeps its statement. The seat bookings fill both lists:
+  - `refill` holds the first `min MAX_ACTIVE_VALIDATORS size` bookings;
+  - `deposits` holds the rest, at most `MAX_PENDING_DEPOSITS_PER_EPOCH` of them, since the seat input has at most that many new validators.
+- Form: #13/7556148946, accepted at r557.

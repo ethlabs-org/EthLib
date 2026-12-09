@@ -297,7 +297,7 @@ private theorem activatedEligible_stage_prePq (before : fork < .pq) {k : EpochSt
   case slashingsReset => obtain ⟨_, _, _, _, rfl⟩ := processSlashingsReset_eq edge; exact h
   case randaoReset =>
     obtain ⟨_, _, _, _, _, _, rfl⟩ := processRandaoMixesReset_eq edge; exact h
-  case reserveRewards | preregistrationExpiry => subst edge; exact h
+  case reserveRewards | seats | preregistrationExpiry => subst edge; exact h
   case inactivity =>
     split at edge
     · rw [processInactivityUpdates_frame edge]; exact h
@@ -308,7 +308,7 @@ private theorem activatedEligible_stage_prePq (before : fork < .pq) {k : EpochSt
     · subst edge; exact h
   case pendingDeposits =>
     split at edge
-    · simp only [processPendingDepositsAtFork, notPq, ↓reduceDIte] at edge
+    · simp only [processPendingDepositsAtFork] at edge
       exact processPendingDeposits_of (fun a b => ActivatedEligible a → ActivatedEligible b)
         (fun _ => id) (fun one two => two ∘ one)
         (fun step => activatedEligible_applyPendingDeposit step) (fun _ _ _ => qOfData rfl)
@@ -530,11 +530,10 @@ private theorem activatedEligible_upgradeToElectra {pre : BeaconState preset .de
     · cases step; exact prior
   · cases step; exact prior
 
-/-- Under the invariant the finalized epoch is at most the previous epoch, so below FAR. -/
-private theorem finalized_ne_far {state : BeaconState preset fork} (holds : Invariant state) :
-    state.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH := by
+/-- An epoch at most the previous epoch is below FAR. -/
+private theorem ne_far_of_le_previous {state : BeaconState preset fork} {epoch : Epoch}
+    (le : epoch ≤ getPreviousEpoch state) : epoch ≠ FAR_FUTURE_EPOCH := by
   intro far
-  have le := UInt64.le_trans (UInt64.le_trans holds.ordered.1 holds.ordered.2) holds.settled
   rw [far, UInt64.le_iff_toNat_le] at le
   have value : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
   have current := (getCurrentEpoch state).toNat_lt
@@ -542,6 +541,21 @@ private theorem finalized_ne_far {state : BeaconState preset fork} (holds : Inva
   rw [toNat_saturatingSub, value] at le
   have one : (1 : UInt64).toNat = 1 := rfl
   omega
+
+/-- Under the invariant the finalized epoch is at most the previous epoch, so below FAR. -/
+private theorem finalized_ne_far {state : BeaconState preset fork} (holds : Invariant state) :
+    state.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH :=
+  ne_far_of_le_previous
+    (UInt64.le_trans (UInt64.le_trans holds.ordered.1 holds.ordered.2) holds.settled)
+
+/-- Under the invariant all three checkpoint epochs are at most the previous epoch, so below
+FAR. -/
+private theorem checkpoints_ne_far {state : BeaconState preset fork} (holds : Invariant state) :
+    state.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
+      state.currentJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
+      state.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH :=
+  ⟨ne_far_of_le_previous (UInt64.le_trans holds.ordered.2 holds.settled),
+    ne_far_of_le_previous holds.settled, finalized_ne_far holds⟩
 
 /-- Under the invariant, every upgrade keeps Q, including the upgrade to PQ.
 
@@ -667,17 +681,18 @@ theorem Run.activatedEligible_firstPq {g x y : ForkedBeaconState preset}
   step.activatedEligible_of_prePq before (run.invariant_activatedEligible genesis).1
     (run.activatedEligible_prePq genesis before)
 
-/-- From PQ, a step keeps Q, with no premise.
+/-- From PQ, a step from a state with the invariant keeps Q.
 
-No upgrade is due from PQ, so a slot step is one slot. -/
+No upgrade is due from PQ, so a slot step is one slot. The invariant keeps the three checkpoint
+epochs below FAR, which the seat pass of an epoch needs. -/
 theorem Step.activatedEligible_of_pq {x y : ForkedBeaconState preset}
-    (step : Step config checks x y) (pq : .pq ≤ x.fork) (held : ActivatedEligible x.state) :
-    ActivatedEligible y.state := by
+    (step : Step config checks x y) (pq : .pq ≤ x.fork) (holds : Invariant x.state)
+    (held : ActivatedEligible x.state) : ActivatedEligible y.state := by
   cases step with
   | slot ok =>
     obtain ⟨advanced, slot, upgrades⟩ := bind_ok_iff.mp ok
     obtain rfl := processUpgrades_eq_of_pq (forked := ⟨_, advanced⟩) pq upgrades
-    exact activatedEligible_advanceSlot_pq pq slot held
+    exact activatedEligible_advanceSlot_pq pq (checkpoints_ne_far holds) slot held
   | block _ _ _ applied =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps applied
     exact activatedEligible_processBlock pq blockRun.processedOk held
@@ -699,7 +714,8 @@ theorem Run.activatedEligible {g x : ForkedBeaconState preset}
   | @snoc middle _ pre step ih =>
     by_cases before : middle.fork < .pq
     · exact pre.activatedEligible_firstPq genesis before step
-    · exact step.activatedEligible_of_pq (Nat.le_of_not_lt before) ih
+    · exact step.activatedEligible_of_pq (Nat.le_of_not_lt before)
+        (pre.invariant_activatedEligible genesis).1 ih
 
 /-! ## Control -/
 
