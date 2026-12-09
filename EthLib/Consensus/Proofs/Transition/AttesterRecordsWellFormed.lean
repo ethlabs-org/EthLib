@@ -114,7 +114,7 @@ theorem RecordsCountedAt.calm {config : Config} {c : Nat} {pq : .pq ≤ fork}
 
 /-- A step that keeps the records, the slot, the end of the consolidation queue, and the
 activation and exit epochs of each validator, and grows the registry. -/
-structure QuietStep (s t : BeaconState preset fork) : Prop where
+structure RecordsQuietStep (s t : BeaconState preset fork) : Prop where
   records : t.attesterRecords = s.attesterRecords
   slot : t.slot = s.slot
   earliest : t.earliestConsolidationEpoch = s.earliestConsolidationEpoch
@@ -123,13 +123,14 @@ structure QuietStep (s t : BeaconState preset fork) : Prop where
     t.validators.data[i]? = some w ∧ w.activationEpoch = v.activationEpoch ∧
       w.exitEpoch = v.exitEpoch
 
-namespace QuietStep
+namespace RecordsQuietStep
 
-theorem refl (s : BeaconState preset fork) : QuietStep s s :=
+theorem refl (s : BeaconState preset fork) : RecordsQuietStep s s :=
   ⟨rfl, rfl, rfl, Nat.le_refl _, fun _ v found => ⟨v, found, rfl, rfl⟩⟩
 
-theorem trans {s m t : BeaconState preset fork} (one : QuietStep s m) (two : QuietStep m t) :
-    QuietStep s t := by
+theorem trans {s m t : BeaconState preset fork} (one : RecordsQuietStep s m)
+    (two : RecordsQuietStep m t) :
+    RecordsQuietStep s t := by
   refine ⟨two.records.trans one.records, two.slot.trans one.slot,
     two.earliest.trans one.earliest, Nat.le_trans one.grows two.grows, fun i v found => ?_⟩
   obtain ⟨u, mid, a, e⟩ := one.validators i v found
@@ -139,7 +140,7 @@ theorem trans {s m t : BeaconState preset fork} (one : QuietStep s m) (two : Qui
 theorem of_data {s t : BeaconState preset fork} (records : t.attesterRecords = s.attesterRecords)
     (slot : t.slot = s.slot)
     (earliest : t.earliestConsolidationEpoch = s.earliestConsolidationEpoch)
-    (same : t.validators.data = s.validators.data) : QuietStep s t :=
+    (same : t.validators.data = s.validators.data) : RecordsQuietStep s t :=
   ⟨records, slot, earliest, Nat.le_of_eq (by rw [same]),
     fun _ v found => ⟨v, by rw [same]; exact found, rfl, rfl⟩⟩
 
@@ -148,7 +149,7 @@ theorem of_setValidatorAt {s t : BeaconState preset fork} {position : Nat}
     {old new : Validator} (read : s.validators.data[position]? = some old)
     (activation : new.activationEpoch = old.activationEpoch)
     (exit : new.exitEpoch = old.exitEpoch)
-    (set : s.setValidatorAt position new = .ok t) : QuietStep s t := by
+    (set : s.setValidatorAt position new = .ok t) : RecordsQuietStep s t := by
   obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
   refine ⟨rfl, rfl, rfl, by simp [BeaconState.putValidator], fun i v found => ?_⟩
   by_cases at_ : i = position
@@ -161,23 +162,24 @@ theorem of_setValidator {s t : BeaconState preset fork} {index : ValidatorIndex}
     {old new : Validator} (read : s.validators.data[index.toNat]? = some old)
     (activation : new.activationEpoch = old.activationEpoch)
     (exit : new.exitEpoch = old.exitEpoch)
-    (set : s.setValidator index new = .ok t) : QuietStep s t :=
+    (set : s.setValidator index new = .ok t) : RecordsQuietStep s t :=
   .of_setValidatorAt read activation exit (by rwa [← setValidator_eq_setValidatorAt])
 
 /-- A quiet step is calm at every epoch. -/
-theorem calm {s t : BeaconState preset fork} {c : Nat} {pq : .pq ≤ fork} (step : QuietStep s t) :
+theorem calm {s t : BeaconState preset fork} {c : Nat} {pq : .pq ≤ fork}
+    (step : RecordsQuietStep s t) :
     CalmStep c pq s t :=
   ⟨step.records, by rw [step.earliest]; exact UInt64.le_refl _, step.grows,
     fun i v found act => by
       obtain ⟨w, read, a, e⟩ := step.validators i v found
       exact ⟨w, read, a ▸ act, .inl e⟩⟩
 
-end QuietStep
+end RecordsQuietStep
 
 /-- A quiet step keeps the records counted at any `c`. -/
 theorem RecordsCountedAt.quiet {config : Config} {c : Nat} {pq : .pq ≤ fork}
     {s t : BeaconState preset fork} (holds : RecordsCountedAt config c s pq)
-    (step : QuietStep s t) (below : c < FAR_FUTURE_EPOCH.toNat) :
+    (step : RecordsQuietStep s t) (below : c < FAR_FUTURE_EPOCH.toNat) :
     RecordsCountedAt config c t pq := by
   have same : records t pq = records s pq := by simp [records, step.records]
   refine ⟨fun pq' => ?_, fun r member => ?_, fun r member => ?_, ?_⟩
@@ -194,20 +196,21 @@ theorem RecordsCountedAt.quiet {config : Config} {c : Nat} {pq : .pq ≤ fork}
 
 /-! ## The quiet stages of an epoch -/
 
-theorem QuietStep.of_increaseBalance {s t : BeaconState preset fork} {index : ValidatorIndex}
-    {delta : Gwei} (computed : increaseBalance s index delta = .ok t) : QuietStep s t := by
+theorem RecordsQuietStep.of_increaseBalance {s t : BeaconState preset fork} {index : ValidatorIndex}
+    {delta : Gwei} (computed : increaseBalance s index delta = .ok t) : RecordsQuietStep s t := by
   obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp computed
   exact .of_data rfl rfl rfl rfl
 
-theorem QuietStep.of_decreaseBalance {s t : BeaconState preset fork} {index : ValidatorIndex}
-    {delta : Gwei} (computed : decreaseBalance s index delta = .ok t) : QuietStep s t := by
+theorem RecordsQuietStep.of_decreaseBalance {s t : BeaconState preset fork} {index : ValidatorIndex}
+    {delta : Gwei} (computed : decreaseBalance s index delta = .ok t) : RecordsQuietStep s t := by
   obtain ⟨_, set⟩ := decreaseBalance_ok computed
   obtain ⟨_, rfl⟩ := setBalance_ok set
   exact .of_data rfl rfl rfl rfl
 
-theorem QuietStep.of_increaseFrozenEffectiveBalance {s t : BeaconState preset fork}
+theorem RecordsQuietStep.of_increaseFrozenEffectiveBalance {s t : BeaconState preset fork}
     {pq : .pq ≤ fork} {index : ValidatorIndex} {amount : Gwei}
-    (computed : increaseFrozenEffectiveBalance s pq index amount = .ok t) : QuietStep s t := by
+    (computed : increaseFrozenEffectiveBalance s pq index amount = .ok t) :
+    RecordsQuietStep s t := by
   unfold increaseFrozenEffectiveBalance at computed
   obtain ⟨v, found, computed⟩ := bind_ok_iff.mp computed
   split at computed
@@ -219,10 +222,10 @@ theorem QuietStep.of_increaseFrozenEffectiveBalance {s t : BeaconState preset fo
   obtain ⟨_, -, set⟩ := bind_ok_iff.mp computed
   exact .of_setValidator (getValidator_eq_ok_iff.mp found) (by rfl) (by rfl) set
 
-theorem QuietStep.of_passPendingConsolidations {nextEpoch : Epoch} :
+theorem RecordsQuietStep.of_passPendingConsolidations {nextEpoch : Epoch} :
     ∀ (consolidations : List PendingConsolidation) (s : BeaconState preset fork) result,
       passPendingConsolidations nextEpoch s consolidations = .ok result →
-      QuietStep s result.1
+      RecordsQuietStep s result.1
   | [], s, result, computed => by
     simp only [passPendingConsolidations, pure, Except.pure, Except.ok.injEq] at computed
     subst computed; exact .refl _
@@ -233,46 +236,46 @@ theorem QuietStep.of_passPendingConsolidations {nextEpoch : Epoch} :
     · obtain ⟨⟨u, read⟩, passed, last⟩ := bind_ok_iff.mp computed
       simp only [pure, Except.pure, Except.ok.injEq] at last
       subst last
-      exact QuietStep.of_passPendingConsolidations rest s (u, read) passed
+      exact RecordsQuietStep.of_passPendingConsolidations rest s (u, read) passed
     split at computed
     · simp only [pure, Except.pure, Except.ok.injEq] at computed
       subst computed; exact .refl _
     obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
     obtain ⟨lowered, loweredOk, computed⟩ := bind_ok_iff.mp computed
     obtain ⟨raised, raisedOk, computed⟩ := bind_ok_iff.mp computed
-    have head := (QuietStep.of_decreaseBalance (liftAccessor_ok.mp loweredOk)).trans
-      (QuietStep.of_increaseBalance (liftAccessor_ok.mp raisedOk))
+    have head := (RecordsQuietStep.of_decreaseBalance (liftAccessor_ok.mp loweredOk)).trans
+      (RecordsQuietStep.of_increaseBalance (liftAccessor_ok.mp raisedOk))
     split at computed
     · obtain ⟨frozen, frozenOk, computed⟩ := bind_ok_iff.mp computed
       obtain ⟨⟨u, read⟩, passed, last⟩ := bind_ok_iff.mp computed
       simp only [pure, Except.pure, Except.ok.injEq] at last
       subst last
-      exact head.trans ((QuietStep.of_increaseFrozenEffectiveBalance
+      exact head.trans ((RecordsQuietStep.of_increaseFrozenEffectiveBalance
         (liftAccessor_ok.mp frozenOk)).trans
-        (QuietStep.of_passPendingConsolidations rest frozen (u, read) passed))
+        (RecordsQuietStep.of_passPendingConsolidations rest frozen (u, read) passed))
     · obtain ⟨m, mOk, computed⟩ := bind_ok_iff.mp computed
       simp only [pure, Except.pure, Except.ok.injEq] at mOk
       subst mOk
       obtain ⟨⟨u, read⟩, passed, last⟩ := bind_ok_iff.mp computed
       simp only [pure, Except.pure, Except.ok.injEq] at last
       subst last
-      exact head.trans (QuietStep.of_passPendingConsolidations rest raised (u, read) passed)
+      exact head.trans (RecordsQuietStep.of_passPendingConsolidations rest raised (u, read) passed)
 
 /-- Every epoch stage but the registry updates and the pending deposits is quiet. -/
 theorem EpochStage.Edge.quietStep {config : Config} {checks : SignatureChecks}
     {stage : EpochStage} {s t : BeaconState preset fork}
     (edge : EpochStage.Edge config checks stage s t)
-    (other : stage ≠ .registry ∧ stage ≠ .pendingDeposits) : QuietStep s t := by
+    (other : stage ≠ .registry ∧ stage ≠ .pendingDeposits) : RecordsQuietStep s t := by
   by_cases balances : stage = .effectiveBalances
   · subst balances
     simp only [EpochStage.Edge] at edge
-    exact processEffectiveBalanceUpdates_induction (QuietStep s)
+    exact processEffectiveBalanceUpdates_induction (RecordsQuietStep s)
       (fun current index next held step => by
         unfold updateEffectiveBalance at step
         obtain ⟨v, found, step⟩ := bind_ok_iff.mp step
         obtain ⟨_, -, step⟩ := bind_ok_iff.mp step
         obtain ⟨_, -, set⟩ := bind_ok_iff.mp step
-        exact held.trans (QuietStep.of_setValidatorAt
+        exact held.trans (RecordsQuietStep.of_setValidatorAt
           (getValidatorAt_eq_ok_iff.mp (liftAccessor_ok.mp found)) (by rfl) (by rfl)
           (liftAccessor_ok.mp set)))
       (.refl s) edge
@@ -284,7 +287,7 @@ theorem EpochStage.Edge.quietStep {config : Config} {checks : SignatureChecks}
       obtain ⟨_, -, ⟨u, read⟩, passed, last⟩ := edge
       simp only [pure, Except.pure, Except.ok.injEq] at last
       subst last
-      have step := QuietStep.of_passPendingConsolidations _ s _ passed
+      have step := RecordsQuietStep.of_passPendingConsolidations _ s _ passed
       exact step.trans (.of_data rfl rfl rfl rfl)
     · exact edge ▸ .refl _
   obtain ⟨records, validators, slot, earliest⟩ :=
@@ -329,7 +332,7 @@ theorem trans {s m t : BeaconState preset fork} (one : CountStep config c pq s m
   have same : getCurrentEpoch m = getCurrentEpoch s := by simp only [getCurrentEpoch, one.1]
   exact two.2.2 (same ▸ epoch) (one.2.2 epoch holds (ne_far_of_le two.2.1 far)) far
 
-theorem of_quiet {s t : BeaconState preset fork} (step : QuietStep s t)
+theorem of_quiet {s t : BeaconState preset fork} (step : RecordsQuietStep s t)
     (below : c < FAR_FUTURE_EPOCH.toNat) : CountStep config c pq s t :=
   ⟨step.slot, by rw [step.earliest]; exact UInt64.le_refl _,
     fun _ holds _ => holds.quiet step below⟩
@@ -603,10 +606,10 @@ theorem applyTopUp_countStep {config : Config} {c : Nat} {s t : BeaconState pres
 
 /-- A new validator keeps the records, the slot, the end of the consolidation queue and every
 validator of the registry. -/
-theorem QuietStep.of_addValidatorToRegistry {s t : BeaconState preset fork}
+theorem RecordsQuietStep.of_addValidatorToRegistry {s t : BeaconState preset fork}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (computed : addValidatorToRegistry s pubkey credentials amount = .ok t) :
-    QuietStep s t := by
+    RecordsQuietStep s t := by
   have pushed := addValidatorToRegistry_validators_eq_push computed
   have rest : t.attesterRecords = s.attesterRecords ∧ t.slot = s.slot ∧
       t.earliestConsolidationEpoch = s.earliestConsolidationEpoch := by
@@ -645,7 +648,7 @@ theorem applyPendingDepositPq_countStep {config : Config} {checks : SignatureChe
     exact .refl _
   simp only [bind_ok_iff, liftAccessor_ok] at computed
   obtain ⟨index, indexOk, added, addedOk, v, -, computed⟩ := computed
-  have step := QuietStep.of_addValidatorToRegistry addedOk
+  have step := RecordsQuietStep.of_addValidatorToRegistry addedOk
   have outside := (getIndexForNewValidator_ok_iff.mp indexOk).2
   refine .of_quiet ?_ below
   split at computed
@@ -755,7 +758,7 @@ theorem CalmStep.of_updateRegistryEntryElectra {config : Config} {c : Nat} (pq :
   have read := getValidatorAt_eq_ok_iff.mp found
   split at computed
   · obtain ⟨_, -, set⟩ := bind_ok_iff.mp computed
-    exact (QuietStep.of_setValidatorAt read (by rfl) (by rfl) (liftAccessor_ok.mp set)).calm
+    exact (RecordsQuietStep.of_setValidatorAt read (by rfl) (by rfl) (liftAccessor_ok.mp set)).calm
   split at computed
   · obtain ⟨_, -, exited⟩ := bind_ok_iff.mp computed
     exact .of_initiateValidatorExit pq (liftAccessor_ok.mp exited) current
@@ -1225,8 +1228,8 @@ theorem processEpoch_counted {config : Config} {checks : SignatureChecks}
   obtain ⟨before, next, head, step, tail⟩ := processEpoch_cut .registry computed
   have stagesBefore : EpochStage.stagesBefore .registry =
       [.justification, .inactivity, .rewards, .reserveRewards] := rfl
-  have headStep : QuietStep s before ∧ before.validators = s.validators := by
-    refine head.transport (fun a b => QuietStep a b ∧ b.validators = a.validators)
+  have headStep : RecordsQuietStep s before ∧ before.validators = s.validators := by
+    refine head.transport (fun a b => RecordsQuietStep a b ∧ b.validators = a.validators)
       (fun a => ⟨.refl a, rfl⟩) (fun one two => ⟨one.1.trans two.1, two.2.trans one.2⟩)
       (fun k member a b ok => ?_)
     rw [stagesBefore] at member
