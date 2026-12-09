@@ -97,9 +97,8 @@ theorem loadKeptLaws : EpochStepLaws (@LoadKept preset fork) where
   -- From PQ the churn booking writes only the consolidation churn.
   bookConsolidation _ _ _ _ _ _ _ _ _ := ⟨rfl, rfl⟩
   -- From PQ, the attester record writes touch only the attester records.
-  recordsPush _ _ _ := ⟨rfl, rfl⟩
-  recordsPrune _ _ _ _ := ⟨rfl, rfl⟩
-  recordsSet _ _ _ _ := ⟨rfl, rfl⟩
+  coreEntryBalance _ _ := ⟨rfl, rfl⟩
+  attestingSets _ _ := ⟨rfl, rfl⟩
   eth1DataVotes _ _ := ⟨rfl, rfl⟩
   inactivityScores _ _ := ⟨rfl, rfl⟩
   slashings _ _ := ⟨rfl, rfl⟩
