@@ -29,7 +29,8 @@ Ring lanes state their properties against these names in their own files under
   `isRefillCandidate` does. Every index they read is a registered candidate.
 - PROVISIONAL (#13 r555): `AttestingSet.epoch` and `getAttestingSet` follow fix (a) as the
   integrator relayed it, ahead of the spec branch head. `computeCore` still reads the previous
-  core straight from the ring slot, as the sketch does.
+  core straight from the ring slot, as the sketch does. In reachable states the two reads agree
+  (R3, r571). At the retranslation from the spec branch, route it through `getAttestingSet`.
 - uint64 overflow, which raises in Python, is `RingError.arith`; a failed `assert` is
   `RingError.epochOutsideRing`; `min` of an empty core is `RingError.emptyCore`.
 
