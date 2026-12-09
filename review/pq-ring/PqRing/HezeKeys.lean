@@ -11,8 +11,6 @@ Ring lane R2 (#13, the Heze-run lift). Two Heze-side facts that the ring's upgra
   `HezeInRange`, a sufficient premise of K2 (`upgrade_depositKey_of_hezeInRange`).
   `hezeInRange_of_run` composes it through `Run.registeredEligible`, and `upgrade_depositKey_of_run`
   is K2 on a run from genesis. K0 does not need it.
-  Composing it with `Run.registeredEligible` waits for EthLib's `AttesterRecords`, which
-  `ActiveKept` imports.
 - The port of upstream ethereum/EthLib #5852 (registration payload provenance) to our Heze rule,
   stated on the entries that name one validator: a registration request that does not name
   validator `i` leaves the registrations of `i` as they are
