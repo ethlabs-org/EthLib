@@ -2,7 +2,7 @@ module
 
 public import EthLib.Consensus.Credentials
 public import EthLib.Consensus.Transition.EpochRewards
-public import EthLib.Consensus.Transition.PqDeposits
+public import EthLib.Consensus.AttestingSets
 
 /-!
 # `Consensus.Transition.EpochUpdates`
@@ -13,7 +13,7 @@ The registry queues new validators for activation, and activates some.
 
 From Electra every queued validator whose place is finalized is activated, with no churn limit.
 
-From PQ the seats of the attesting set go each epoch to the top seat candidates instead.
+From PQ the attesting set of the epoch after next is fixed at the end of each epoch.
 
 It ejects the validators whose balance fell too low.
 
@@ -106,94 +106,9 @@ def updateRegistryEntryElectra (config : Config) (activationEpoch : Epoch)
     let validatorIndex ← liftAccessor (liftArith (ofNatChecked index))
     liftAccessor (initiateValidatorExit config state validatorIndex)
   -- Otherwise a validator eligible for activation is activated at the given epoch.
-  else if fork < .pq && isEligibleForActivation state validator then
+  else if isEligibleForActivation state validator then
     liftAccessor (state.setValidatorAt index { validator with activationEpoch })
   else return state
-
-/-! ## PQ seat updates
-
-Each epoch the seats of the attesting set go to the top seat candidates, as PQ spec [488ade24c]
-specifies.
-
-[488ade24c]: https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/beacon-chain.md#new-process_seat_updates
--/
-
-/-- PQ `prune_attester_records`, at spec d4173f7d2: the state without the records that no longer
-attest at the previous epoch or later.
-
-The remaining records keep their order. -/
-def pruneAttesterRecords (state : BeaconState preset fork) (pq : .pq ≤ fork) :
-    Except AccessorError (BeaconState preset fork) := do
-  -- From spec d4173f7d2 the records are kept until they stop attesting at the previous epoch.
-  let epoch := getPreviousEpoch state
-  -- An expired record goes without a read of its validator, as the spec's `and` short-circuits.
-  let kept ← (state.attesterRecords pq).data.filterM fun record => do
-    if record.attesterExitEpoch ≤ epoch then return false
-    let validator ← getValidator state record.validatorIndex
-    return epoch < validator.exitEpoch
-  return { state with attesterRecords := fun _ => ⟨kept⟩ }
-
-/-- PQ `process_seat_updates`, at spec 488ade24c: the seats go to the top seat candidates.
-
-Newcomers take the free seats first, in rank order.
-
-Each remaining newcomer replaces the next attesting, non-exiting holder outside the top set,
-smallest first and then highest index first.
-
-No validator enters while consolidations stop. -/
-def processSeatUpdates (config : Config) (state : BeaconState preset fork) (pq : .pq ≤ fork) :
-    Except AccessorError (BeaconState preset fork) := do
-  if (← getConsolidationChurnLimit config state) ≤ preset.MIN_ACTIVATION_BALANCE then
-    return state
-  let epoch := getCurrentEpoch state
-  let holders := getSeatHolders state pq
-  let top := getTopSeatCandidates config state pq
-  let newcomers := top.filter (!holders.contains ·)
-  let freeSeats :=
-    config.MAX_ACTIVE_VALIDATORS.toNat - min holders.length config.MAX_ACTIVE_VALIDATORS.toNat
-  -- Attesting, non-exiting holders outside the top set, smallest first.
-  let outside ← (holders.filter (!top.contains ·)).filterMapM fun index => do
-    let validator ← getValidator state index
-    if validator.exitEpoch == FAR_FUTURE_EPOCH && isAttestingValidator state pq index epoch then
-      return some (validator.effectiveBalance, index)
-    else return none
-  let displaced := (outside.mergeSort fun (b, i) (c, j) => b < c || (b == c && j ≤ i)).map (·.2)
-  -- Newcomers take the free seats first, in rank order.
-  let state ← (newcomers.take freeSeats).foldlM (init := state) fun state index => do
-    -- From spec d4173f7d2 the churn books the effective balance it has once it takes the seat.
-    let seatBalance ← getSeatEffectiveBalance state index
-    return (← moveToAttestingSet config state pq index seatBalance).1
-  -- Each remaining newcomer replaces the next displaced holder.
-  ((newcomers.drop freeSeats).zip displaced).foldlM (init := state) fun state (index, replaced) => do
-    let seatBalance ← getSeatEffectiveBalance state index
-    replaceAttestingValidator config state pq replaced index seatBalance
-
-/-- PQ `exit_unseated_entrants`, at spec b002504af (:1971-1984): unseated entrants exit.
-
-They exit without exit churn.
-
-These are the validators eligible for activation that won no seat, and the sweep refunds them.
-
-So does a validator that entered by deposit and did not register, which can never take a seat. -/
-def exitUnseatedEntrants (config : Config) (state : BeaconState preset fork) (pq : .pq ≤ fork) :
-    Except AccessorError (BeaconState preset fork) := do
-  let epoch := getCurrentEpoch state
-  (List.range state.validators.data.size).foldlM (init := state) fun state position => do
-    let validator ← getValidatorAt state position
-    -- A validator already exiting stays as it is (spec :1977-1978).
-    if validator.exitEpoch != FAR_FUTURE_EPOCH then return state
-    -- An entrant that never activated and holds no registration (spec :1979-1981).
-    --
-    -- Only that branch reads the index, which must fit in 64 bits.
-    let unregistered ← if validator.activationEpoch == FAR_FUTURE_EPOCH then do
-        let index ← liftArith (ofNatChecked position)
-        pure !(isRegisteredValidator state pq index)
-      else pure false
-    if unregistered || isEligibleForActivation state validator then
-      let withdrawableEpoch ←
-        liftArith (addChecked epoch config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY)
-      state.setValidatorAt position { validator with exitEpoch := epoch, withdrawableEpoch }
-    else return state
 
 /-- The state after the registry updates.
 
@@ -211,12 +126,10 @@ def processRegistryUpdates (config : Config) (state : BeaconState preset fork) :
   -- From Electra one pass over the validators also activates the eligible ones, with no limit.
   --
   -- That pass is the rule of EIP-7251.
-  if .pq ≤ fork then
-    -- From PQ the pass sets eligibility and ejects, with no activations (spec b002504af :1852).
-    --
-    -- The seat pass that replaces them runs after the pending consolidations.
-    (List.range state.validators.data.size).foldlM (updateRegistryEntryElectra config 0) state
-  else if .pectra ≤ fork then do
+  --
+  -- From PQ it is that pass again, since spec ff6b25d3e (WIP mirror of pq-fast/gloas-min-ring
+  -- ff6b25d3e) drops the PQ modification of `process_registry_updates`.
+  if .pectra ≤ fork then do
     -- They are activated at the first epoch an activation may take.
     let activationEpoch ←
       liftAccessor (liftArith (computeActivationExitEpoch preset (getCurrentEpoch state)))
@@ -232,6 +145,27 @@ def processRegistryUpdates (config : Config) (state : BeaconState preset fork) :
       else getValidatorChurnLimit config state)
     let activated := (activationQueue state).take limit.toNat
     activated.foldlM activateValidator state
+
+/-! ## PQ attesting set update -/
+
+/-- PQ `process_attesting_set_update`, at spec [ff6b25d3e] (WIP mirror of pq-fast/gloas-min-ring
+ff6b25d3e): the state with the attesting set of the epoch after next fixed.
+
+Its candidates, core and orbit are read from the state at the end of the current epoch, when the
+seed of that epoch is fixed. `update_core` also writes `core_entry_balance`.
+
+[ff6b25d3e]: https://github.com/ethlabs-org/consensus-specs/blob/ff6b25d3e/specs/_features/pq/beacon-chain.md#new-process_attesting_set_update
+-/
+def processAttestingSetUpdate (config : Config) (state : BeaconState preset fork)
+    (pq : .pq ≤ fork) : Except AccessorError (BeaconState preset fork) := do
+  let epoch ← liftArith do
+    addChecked (← addChecked (getCurrentEpoch state) preset.MIN_SEED_LOOKAHEAD) 1
+  let candidates ← getAttestingCandidates state pq epoch
+  let (state, core) ← updateCore config state pq epoch candidates
+  let attestingSet ← computeAttestingSet config state epoch core candidates
+  let attestingSets ← writeCircular (n := preset.ATTESTING_SET_EPOCHS) (state.attestingSets pq)
+    epoch attestingSet
+  return { state with attestingSets := fun _ => attestingSets }
 
 /-! ## Slashings -/
 
@@ -372,21 +306,15 @@ def updateEffectiveBalance (state : BeaconState preset fork) (index : Nat) :
   let balance ← liftAccessor (getBalanceAt state index)
   -- The largest effective balance is that of the fork and, from Electra, of the credentials.
   --
-  -- From PQ it is the cap of spec 03c95d358, which an active validator without a seat cannot pass.
-  --
-  -- The active test and the maximum read the validator read above.
-  --
-  -- `hasSeat` still reads the registry at `index.toUInt64` for the exit test.
-  let cap := if pq : .pq ≤ fork then effectiveBalanceCapOf state pq index.toUInt64 validator
-    else withdrawalMaxEffectiveBalance preset fork validator
+  -- From PQ it is `get_max_effective_balance` again: spec ff6b25d3e drops the cap of a validator
+  -- outside the attesting set (WIP mirror of pq-fast/gloas-min-ring ff6b25d3e).
+  let cap := withdrawalMaxEffectiveBalance preset fork validator
   let effectiveBalance ← updatedEffectiveBalance preset cap balance validator.effectiveBalance
   liftAccessor (state.setValidatorAt index { validator with effectiveBalance })
 
 /-- The state after the update of the effective balances.
 
 From Electra the largest effective balance depends on the credentials, as [EIP-7251] specifies.
-
-From PQ the effective balance of an active validator without a seat does not rise.
 
 [EIP-7251]: https://eips.ethereum.org/EIPS/eip-7251#consensus-layer-1
 -/

@@ -85,11 +85,11 @@ theorem VotesHaveOrigins.slot_mem_range_of_mem_supportersOf (holds : store.Votes
 /-- The tally indices are the registry positions of the active, unslashed validators. -/
 private theorem tally_indices {state : BeaconState preset fork}
     (within : state.RegistryWithinLimit) :
-    ((unslashedActiveBalances state).map (·.1)).toFinset.image UInt64.toNat =
+    ((unslashedActiveList state).map (·.1)).toFinset.image UInt64.toNat =
       voters state := by
   ext i
   simp only [Finset.mem_image, List.mem_toFinset, List.mem_map,
-    unslashedActiveBalances, List.mem_filterMap, Option.ite_none_right_eq_some,
+    unslashedActiveList, List.mem_filterMap, Option.ite_none_right_eq_some,
     Option.some.injEq, Prod.mk.injEq, Prod.exists, voters, Finset.mem_filter,
     Finset.mem_range]
   constructor
@@ -114,12 +114,12 @@ private theorem tally_stake {state : BeaconState preset fork}
     (within : state.RegistryWithinLimit) (P : ValidatorIndex → Prop) [DecidablePred P] :
     Models.stake (balanceAt state) {i ∈ voters state | P i.toUInt64} =
       Models.stake (fun v => balanceAt state v.toNat)
-        {v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset | P v} := by
+        {v ∈ ((unslashedActiveList state).map (·.1)).toFinset | P v} := by
   rw [← tally_indices within]
   have selected :
-      {i ∈ ((unslashedActiveBalances state).map (·.1)).toFinset.image UInt64.toNat |
+      {i ∈ ((unslashedActiveList state).map (·.1)).toFinset.image UInt64.toNat |
         P i.toUInt64} =
-      ({v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset | P v}).image
+      ({v ∈ ((unslashedActiveList state).map (·.1)).toFinset | P v}).image
         UInt64.toNat := by
     ext i
     simp only [Finset.mem_filter, Finset.mem_image]
@@ -171,10 +171,10 @@ private theorem stake_le_weight_of_gloas (lower : store.ParentsBelow) (gloas : .
     {nodes : List ForkChoiceNode} {target : ForkChoiceNode} {block : BeaconBlock preset fork}
     (found : store.blocks[target.root]? = some block)
     (P : ValidatorIndex → Prop) [DecidablePred P]
-    (supported : ∀ v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset, P v →
+    (supported : ∀ v ∈ ((unslashedActiveList state).map (·.1)).toFinset, P v →
       v ∈ store.supportersOf state target) :
     Models.stake (fun v => balanceAt state v.toNat)
-        {v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset | P v} ≤
+        {v ∈ ((unslashedActiveList state).map (·.1)).toFinset | P v} ≤
       Models.ForkChoice.weight (voters state) (balanceAt state) (nodeView lower nodes)
         target.toModel := by
   classical
@@ -217,12 +217,12 @@ theorem isAncestor_getHead_of_duty_support
       ∃ current, store.getCurrentSlot config = .ok current ∧ block.slot < current)
     (parentKnown : store.blocks[block.parentRoot]? = some parent)
     (parentAbove : store.isAncestor head ⟨block.parentRoot, .pending⟩ = .ok true)
-    (supported : ∀ v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset,
+    (supported : ∀ v ∈ ((unslashedActiveList state).map (·.1)).toFinset,
       v ∈ J → duty v → v ∈ store.supportersOf state ⟨root, .pending⟩)
     (majority : Models.stake (fun v => balanceAt state v.toNat)
-        ((unslashedActiveBalances state).map (·.1)).toFinset + store.boostScore config <
+        ((unslashedActiveList state).map (·.1)).toFinset + store.boostScore config <
       2 * Models.stake (fun v => balanceAt state v.toNat)
-        {v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset | v ∈ J ∧ duty v})
+        {v ∈ ((unslashedActiveList state).map (·.1)).toFinset | v ∈ J ∧ duty v})
     (headOk : store.getHead config = .ok head) :
     store.isAncestor head ⟨root, .pending⟩ = .ok true := by
   classical
@@ -292,7 +292,7 @@ theorem isAncestor_getHead_of_duty_support
   obtain ⟨score, scoreOk⟩ := getAttestationScore_ok_of_getHead before known parentKnown
     justifiedKnown below stateOk tree viable parentAbove headOk
   have counted : Models.stake (fun v => balanceAt state v.toNat)
-      {v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset | v ∈ J ∧ duty v} ≤
+      {v ∈ ((unslashedActiveList state).map (·.1)).toFinset | v ∈ J ∧ duty v} ≤
       score.toNat := by
     rw [← stake_supportersOf within scoreOk]
     apply Models.stake_mono

@@ -220,6 +220,11 @@ def DOMAIN_PROPOSER_PREFERENCES : DomainType := #v[0x0D, 0x00, 0x00, 0x00]
 /-- From Gloas: the domain type of a builder deposit. -/
 def DOMAIN_BUILDER_DEPOSIT : DomainType := #v[0x0E, 0x00, 0x00, 0x00]
 
+/-- From PQ: the domain type of the seed that draws the orbit of an attesting set.
+
+WIP mirror of pq-fast/gloas-min-ring ff6b25d3e (pq/beacon-chain.md, Domain types). -/
+def DOMAIN_ORBIT : DomainType := #v[0x12, 0x00, 0x00, 0x00]
+
 /-- From Gloas: the builder index of a payload that the proposer built itself, `2^64 - 1`.
 
 [EIP-7732](https://eips.ethereum.org/EIPS/eip-7732#misc) defines it. -/

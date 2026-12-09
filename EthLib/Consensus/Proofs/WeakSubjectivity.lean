@@ -127,9 +127,36 @@ theorem computeWeakSubjectivityPeriodElectra_eq_ok_iff {config : Config}
   simp only [bind_ok_iff, mapError_ok_iff]
   exact ⟨fun ⟨a, ha, b, hb, hc⟩ => ⟨a, b, ha, hb, hc⟩, fun ⟨a, b, ha, hb, hc⟩ => ⟨a, ha, b, hb, hc⟩⟩
 
-/-- From Gloas: the weighted churn succeeds when its three churns do and nothing overflows.
+/-- From PQ, the core entry churn that the weighted churn adds: half the consolidation churn, as
+`get_core_entry_churn_limit` at spec 0ea9ee01d says; 0 before PQ. -/
+def coreEntryTerm (fork : Base.Fork) (consolidation : Gwei) : Nat :=
+  if .pq ≤ fork then consolidation.toNat / 2 else 0
 
-It equals two thirds of the exit churn, one third of the activation churn, plus consolidations. -/
+/-- The tail of the weighted churn: from PQ it adds the core entry churn, before PQ nothing. -/
+private theorem coreEntryTail_eq_ok_iff {config : Config} {state : BeaconState preset fork}
+    {consolidation sum churn : Gwei}
+    (hco : getConsolidationChurnLimit config state = .ok consolidation) :
+    (if .pq ≤ fork then do
+        let coreEntry ←
+          (getCoreEntryChurnLimit config state).mapError WeakSubjectivityError.accessor
+        (addChecked sum coreEntry).mapError WeakSubjectivityError.arith
+      else (pure sum : Except WeakSubjectivityError Gwei)) = .ok churn ↔
+      sum.toNat + coreEntryTerm fork consolidation < 2 ^ 64 ∧
+        churn.toNat = sum.toNat + coreEntryTerm fork consolidation := by
+  have h2 : (2 : UInt64).toNat = 2 := rfl
+  by_cases pq : Fork.pq ≤ fork
+  · simp only [pq, ↓reduceIte, coreEntryTerm, getCoreEntryChurnLimit, hco, pure, Except.pure,
+      bind, Except.bind]
+    show (addChecked sum (consolidation / 2)).mapError WeakSubjectivityError.arith = .ok churn ↔ _
+    rw [mapError_ok_iff, addChecked_ok_iff, UInt64.toNat_div, h2]
+  · simp only [pq, ↓reduceIte, coreEntryTerm, Nat.add_zero, pure, Except.pure, Except.ok.injEq]
+    exact ⟨fun same => ⟨same ▸ sum.toNat_lt, by rw [same]⟩,
+      fun ⟨_, same⟩ => (UInt64.toNat_inj.mp same).symm⟩
+
+/-- From Gloas: the weighted churn succeeds when its churns do and nothing overflows.
+
+It equals two thirds of the exit churn, one third of the activation churn, plus consolidations;
+from PQ it adds the core entry churn, half the consolidation churn (`coreEntryTerm`). -/
 theorem gloasWeightedChurn_eq_ok_iff {config : Config} {state : BeaconState preset fork}
     {churn : Gwei} :
     gloasWeightedChurn config state = .ok churn ↔
@@ -139,24 +166,30 @@ theorem gloasWeightedChurn_eq_ok_iff {config : Config} {state : BeaconState pres
         getConsolidationChurnLimit config state = .ok consolidation ∧
         2 * exit.toNat < 2 ^ 64 ∧
         (2 * exit.toNat) / 3 + activation.toNat / 3 + consolidation.toNat < 2 ^ 64 ∧
-        churn.toNat = (2 * exit.toNat) / 3 + activation.toNat / 3 + consolidation.toNat := by
+        (2 * exit.toNat) / 3 + activation.toNat / 3 + consolidation.toNat +
+          coreEntryTerm fork consolidation < 2 ^ 64 ∧
+        churn.toNat = (2 * exit.toNat) / 3 + activation.toNat / 3 + consolidation.toNat +
+          coreEntryTerm fork consolidation := by
   unfold gloasWeightedChurn
   have h2 : (2 : UInt64).toNat = 2 := rfl
   have h3 : (3 : UInt64).toNat = 3 := rfl
   simp only [bind_ok_iff, mapError_ok_iff, mulChecked_ok_iff, addChecked_ok_iff, UInt64.toNat_div,
     h2, h3]
   constructor
-  · rintro ⟨exit, hex, act, hac, cons, hco, twoExit, ⟨h₂, hte⟩, sum, ⟨hsum, hs⟩, hfin, hch⟩
+  · rintro ⟨exit, hex, act, hac, cons, hco, twoExit, ⟨h₂, hte⟩, sum, ⟨hsum, hs⟩, total,
+      ⟨hfin, htotal⟩, tail⟩
+    obtain ⟨hcore, hch⟩ := (coreEntryTail_eq_ok_iff hco).mp tail
     rw [hte] at hs hsum
-    rw [hs] at hfin hch
-    exact ⟨exit, act, cons, hex, hac, hco, h₂, hfin, hch⟩
-  · rintro ⟨exit, act, cons, hex, hac, hco, h₂, hfin, hch⟩
+    rw [hs] at hfin htotal
+    rw [htotal] at hcore hch
+    exact ⟨exit, act, cons, hex, hac, hco, h₂, hfin, hcore, hch⟩
+  · rintro ⟨exit, act, cons, hex, hac, hco, h₂, hfin, hcore, hch⟩
     obtain ⟨twoExit, hte⟩ := exists_toNat_eq h₂
     obtain ⟨sum, hs⟩ := exists_toNat_eq (n := (2 * exit.toNat) / 3 + act.toNat / 3) (by omega)
+    obtain ⟨total, htotal⟩ := exists_toNat_eq hfin
     refine ⟨exit, hex, act, hac, cons, hco, twoExit, ⟨h₂, hte⟩, sum, ⟨by omega, ?_⟩,
-      by omega, ?_⟩
-    · rw [hs, hte]
-    · rw [hch, hs]
+      total, ⟨by omega, by omega⟩, (coreEntryTail_eq_ok_iff hco).mpr ⟨by omega, by omega⟩⟩
+    rw [hs, hte]
 
 /-- From Gloas: the period is the closed form, for the total active balance and the weighted churn.
 
@@ -307,14 +340,40 @@ theorem phase0PeriodEpochs_le {N t T delta Delta epochs : UInt64}
         _ ≤ n * (230 * (T' - t')) := Nat.mul_le_mul_left n hbal
         _ = 230 * n * (T' - t') := by ac_rfl
 
+/-- Phase 0: the steps of a period that succeeds.
+
+The count `N` of active validators comes from the checked read, and is the length of the active
+indices, which fits 64 bits. -/
+theorem computeWeakSubjectivityPeriodPhase0_steps {config : Config}
+    {state : BeaconState preset fork} {period : Epoch}
+    (h : computeWeakSubjectivityPeriodPhase0 config state = .ok period) :
+    ∃ N total average delta Delta epochs,
+      N.toNat = (getActiveValidatorIndices state (getCurrentEpoch state)).length ∧
+      (getActiveValidatorIndices state (getCurrentEpoch state)).length.toUInt64 = N ∧
+      getTotalActiveBalance state = .ok total ∧ divChecked total N = .ok average ∧
+      getValidatorChurnLimit config state = .ok delta ∧
+      mulChecked preset.MAX_DEPOSITS preset.SLOTS_PER_EPOCH = .ok Delta ∧
+      phase0PeriodEpochs N (average / ETH_TO_GWEI) (preset.MAX_EFFECTIVE_BALANCE / ETH_TO_GWEI)
+        delta Delta = .ok epochs ∧
+      addChecked config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY epochs = .ok period := by
+  unfold computeWeakSubjectivityPeriodPhase0 at h
+  simp only [bind_ok_iff, mapError_ok_iff] at h
+  obtain ⟨indices, indicesOk, N, NOk, total, totalOk, average, averageOk, delta, deltaOk, Delta,
+    DeltaOk, epochs, epochsOk, periodOk⟩ := h
+  obtain rfl := getActiveValidatorIndicesChecked_ok indicesOk
+  obtain ⟨fits, value⟩ := ofNatChecked_ok_iff.mp NOk
+  refine ⟨N, total, average, delta, Delta, epochs, value, ?_, totalOk, averageOk, deltaOk,
+    DeltaOk, epochsOk, periodOk⟩
+  apply UInt64.toNat_inj.mp
+  rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' fits, value]
+
 /-- Phase 0: a period that succeeds reads a churn limit of validators that succeeds. -/
 theorem getValidatorChurnLimit_of_computeWeakSubjectivityPeriodPhase0 {config : Config}
     {state : BeaconState preset fork} {period : Epoch}
     (h : computeWeakSubjectivityPeriodPhase0 config state = .ok period) :
     ∃ delta, getValidatorChurnLimit config state = .ok delta := by
-  unfold computeWeakSubjectivityPeriodPhase0 at h
-  simp only [bind_ok_iff, mapError_ok_iff] at h
-  obtain ⟨_, _, _, _, delta, deltaOk, -⟩ := h
+  obtain ⟨_, _, _, delta, _, _, -, -, -, -, deltaOk, -⟩ :=
+    computeWeakSubjectivityPeriodPhase0_steps h
   exact ⟨delta, deltaOk⟩
 
 /-- Phase 0: the period is at most the withdrawal delay plus the longer of two bounds.
@@ -335,9 +394,10 @@ theorem computeWeakSubjectivityPeriodPhase0_le {config : Config}
           (600 * delta.toNat))
         (230 * (getActiveValidatorIndices state (getCurrentEpoch state)).length.toUInt64.toNat /
           (600 * (preset.MAX_DEPOSITS.toNat * preset.SLOTS_PER_EPOCH.toNat))) := by
-  unfold computeWeakSubjectivityPeriodPhase0 at h
-  simp only [bind_ok_iff, mapError_ok_iff, deltaOk, Except.ok.injEq, exists_eq_left'] at h
-  obtain ⟨_, _, _, _, Delta, hDelta, epochs, hepochs, hadd⟩ := h
+  obtain ⟨N, _, _, delta', Delta, epochs, -, hN, -, -, deltaOk', hDelta, hepochs, hadd⟩ :=
+    computeWeakSubjectivityPeriodPhase0_steps h
+  rw [deltaOk, Except.ok.injEq] at deltaOk'
+  subst deltaOk' hN
   have hsum := (addChecked_ok_iff.mp hadd).2
   have hbound := phase0PeriodEpochs_le hepochs
   rw [hsum, (mulChecked_ok_iff.mp hDelta).2] at *
@@ -419,19 +479,16 @@ theorem churn_le_of_computeWeakSubjectivityPeriod_lt_electra {config : Config}
     Nat.not_le_of_lt (Nat.lt_trans before (by decide))
   have within : state.RegistryWithinLimit :=
     state.validators.bound (Nat.lt_trans before (by decide))
-  simp only [computeWeakSubjectivityPeriod, notGloas, notElectra, ↓reduceIte,
-    computeWeakSubjectivityPeriodPhase0, bind_ok_iff, mapError_ok_iff, deltaOk,
-    Except.ok.injEq, exists_eq_left'] at periodOk
-  obtain ⟨total', totalOk', average, averageOk, _, _, epochs, epochsOk, periodOk⟩ :=
-    periodOk
+  simp only [computeWeakSubjectivityPeriod, notGloas, notElectra, ↓reduceIte] at periodOk
+  obtain ⟨count, total', average, delta', _, epochs, countNat, -, totalOk', averageOk, deltaOk',
+    -, epochsOk, periodOk⟩ := computeWeakSubjectivityPeriodPhase0_steps periodOk
   rw [totalOk, Except.ok.injEq] at totalOk'
-  subst totalOk'
+  rw [deltaOk, Except.ok.injEq] at deltaOk'
+  subst totalOk' deltaOk'
   -- The arguments of the rule, read as natural numbers.
   generalize countEq : (getActiveValidatorIndices state (getCurrentEpoch state)).length = N
-    at totalLe largeBalances
-  have hNat : (getActiveValidatorIndices state (getCurrentEpoch state)).length.toUInt64.toNat =
-      N := countEq ▸ toNat_length_getActiveValidatorIndices within
-        (state.attesterRecordsUnique_of_lt (Nat.lt_trans before (by decide))) _
+    at totalLe largeBalances countNat
+  have hNat : count.toNat = N := countNat
   obtain ⟨-, hAverage⟩ := divChecked_ok_iff.mp averageOk
   have ht : (average / ETH_TO_GWEI).toNat = total.toNat / N / ETH_TO_GWEI.toNat := by
     rw [UInt64.toNat_div, hAverage, hNat]
@@ -481,9 +538,8 @@ theorem min_le_computeWeakSubjectivityPeriod {config : Config}
   · obtain ⟨_, _, -, -, hperiod⟩ := computeWeakSubjectivityPeriodElectra_eq_ok_iff.mp h
     exact le_of_balanceChurnPeriod_eq_ok hperiod
   -- Phase 0 adds its epochs to the delay last.
-  unfold computeWeakSubjectivityPeriodPhase0 at h
-  simp only [bind_ok_iff, mapError_ok_iff] at h
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, hadd⟩ := h
+  obtain ⟨_, _, _, _, _, _, -, -, -, -, -, -, -, hadd⟩ :=
+    computeWeakSubjectivityPeriodPhase0_steps h
   have hsum := (addChecked_ok_iff.mp hadd).2
   exact UInt64.le_iff_toNat_le.mpr (hsum ▸ Nat.le_add_right _ _)
 
@@ -585,7 +641,9 @@ Let `Qe` and `Qc` be the quotients, `m` the minimum, `M` the cap and `i` the inc
 
 When `m` is a multiple of `i`, the exit churn `e` is at least `m` and activations take `min M e`.
 
-Rounding loses less than `i` in each share, so `(2 Qc + 3 Qe) t < Qe Qc (2 e + 3 c + 5 i)`. -/
+Rounding loses less than `i` in each share, so `(2 Qc + 3 Qe) t < Qe Qc (2 e + 3 c + 5 i)`.
+
+The churn is at least the three shares; from PQ it also counts the core entry churn. -/
 private theorem gloasWeightedChurn_bounds {config : Config} {state : BeaconState preset fork}
     {total churn : Gwei} (gloas : .glamsterdam ≤ fork)
     (hincrement : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
@@ -604,9 +662,13 @@ private theorem gloasWeightedChurn_bounds {config : Config} {state : BeaconState
         config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat *
           config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat *
           (2 * e + 3 * c + 5 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat) ∧
-      churn.toNat = (2 * e) / 3 +
-        min config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat e / 3 + c := by
-  obtain ⟨exit, act, cons, hex, hac, hco, -, -, hch⟩ := gloasWeightedChurn_eq_ok_iff.mp hchurn
+      (2 * e) / 3 + min config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat e / 3 + c ≤
+        churn.toNat := by
+  obtain ⟨exit, act, cons, hex, hac, hco, -, -, -, hch⟩ := gloasWeightedChurn_eq_ok_iff.mp hchurn
+  -- From PQ the core entry churn only adds to the churn.
+  replace hch : (2 * exit.toNat) / 3 + act.toNat / 3 + cons.toNat ≤ churn.toNat := by
+    rw [hch]
+    exact Nat.le_add_right _ _
   simp only [getActivationChurnLimit, hex, bind, Except.bind, pure, Except.pure,
     Except.ok.injEq] at hac
   obtain ⟨_, htotalExit, -, hex⟩ := getExitChurnLimit_ok_iff.mp hex

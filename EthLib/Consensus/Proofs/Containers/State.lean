@@ -46,7 +46,8 @@ theorem BeaconState.names_nodup : (BeaconState.names fork).Nodup := by
       "builders", "next_withdrawal_builder_index", "execution_payload_availability",
       "builder_pending_payments", "builder_pending_withdrawals", "latest_execution_payload_bid",
       "payload_expected_withdrawals", "ptc_window", "validator_pq_registrations",
-      "builder_pq_registrations", "validator_preregistrations", "attester_records"] :
+      "builder_pq_registrations", "validator_preregistrations", "attesting_sets",
+      "core_entry_balance"] :
       List String).Nodup := by decide
   refine all.sublist ?_
   unfold BeaconState.names
@@ -182,6 +183,7 @@ instance : NeZero (2 * Preset.mainnet.SLOTS_PER_EPOCH.toNat) := ⟨by decide⟩
 instance : NeZero
     ((Preset.mainnet.MIN_SEED_LOOKAHEAD.toNat + 2) * Preset.mainnet.SLOTS_PER_EPOCH.toNat) :=
   ⟨by decide⟩
+instance : NeZero Preset.mainnet.ATTESTING_SET_EPOCHS.toNat := ⟨by decide⟩
 
 -- They are positive in the minimal preset too.
 
@@ -200,6 +202,7 @@ instance : NeZero (2 * Preset.minimal.SLOTS_PER_EPOCH.toNat) := ⟨by decide⟩
 instance : NeZero
     ((Preset.minimal.MIN_SEED_LOOKAHEAD.toNat + 2) * Preset.minimal.SLOTS_PER_EPOCH.toNat) :=
   ⟨by decide⟩
+instance : NeZero Preset.minimal.ATTESTING_SET_EPOCHS.toNat := ⟨by decide⟩
 
 /-- The committee size of a fork is positive when the sizes before and from PQ both are. -/
 instance {preset : Preset} {fork : Fork} [NeZero preset.PTC_SIZE.toNat]
@@ -239,8 +242,9 @@ variable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat] [NeZero preset.SYNC_COMMITTE
   [NeZero ((preset.MIN_SEED_LOOKAHEAD.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat)]
   [NeZero (ptcSize preset fork).toNat] [NeZero (2 * preset.SLOTS_PER_EPOCH.toNat)]
   [NeZero ((preset.MIN_SEED_LOOKAHEAD.toNat + 2) * preset.SLOTS_PER_EPOCH.toNat)]
+  [NeZero preset.ATTESTING_SET_EPOCHS.toNat]
 
--- The fields of every fork make a tuple of fifty, beyond the default size of the search.
+-- The fields of every fork make a tuple of fifty-one, beyond the default size of the search.
 set_option synthInstance.maxSize 512 in
 instance : LawfulSszType (BeaconState preset fork) :=
   .forkContainer

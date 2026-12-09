@@ -101,7 +101,7 @@ private theorem latestBlockHeader_upgradeNext {pre : ForkedBeaconState preset}
       obtain ⟨_, -, _, -, _, -, rfl⟩ := upgraded
       rfl
     · revert upgraded
-      cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS before <;>
+      cases computeAttesterRecords config.CORE_SIZE before <;>
         simp [liftSsz, Except.mapError, bind, Except.bind]
 
 /-- The upgrades due at a slot keep the latest block header. -/

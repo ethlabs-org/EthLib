@@ -8,7 +8,6 @@ public import EthLib.Consensus.Proofs.Transition.DepositCarry
 public import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 public import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
 public import EthLib.Consensus.Proofs.Transition.ActivationReserve
-public import EthLib.Consensus.Proofs.Transition.Totality.ReserveCredits
 public import EthLib.Consensus.Proofs.Transition.Totality.Signers
 import EthLib.Consensus.Proofs.Transition.Totality.EffectiveBalances
 import EthLib.Consensus.Proofs.Transition.Totality.PendingDeposits

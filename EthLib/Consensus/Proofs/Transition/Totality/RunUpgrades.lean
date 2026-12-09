@@ -75,7 +75,7 @@ private theorem upgradeToPq_carried {config : Config} {pre : BeaconState preset 
     obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   · revert ok
-    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
+    cases computeAttesterRecords config.CORE_SIZE pre <;>
       simp [liftSsz, Except.mapError, bind, Except.bind]
 
 /-- Replacing a validator changes the sum of the effective balances by the difference. -/

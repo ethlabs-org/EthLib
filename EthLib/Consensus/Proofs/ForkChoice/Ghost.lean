@@ -61,12 +61,14 @@ The registry must stay within its limit, and an epoch must have a slot. -/
 theorem computeProposerScore_exists {config : Config} {cap : ℕ}
     (fits : config.ProposerScoreFits preset cap) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     {state : BeaconState preset fork} (within : state.RegistryWithinLimit)
+    (inRange : AttestingSetsInRange state) (held : AttestingSetHeld state (getCurrentEpoch state))
     (bounded : stake (fun v => balanceAt state v.toNat)
       (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ≤ cap) :
     ∃ score, computeProposerScore config state = .ok score := by
-  obtain ⟨active, activeOk⟩ := getTotalActiveBalance_exists within (by have := fits.total; omega)
+  obtain ⟨active, activeOk⟩ :=
+    getTotalActiveBalance_exists within inRange held (by have := fits.total; omega)
   -- Each unslashed active index is an active index of the registry.
-  have subset : ∀ v ∈ (unslashedActiveBalances state).map (·.1),
+  have subset : ∀ v ∈ (unslashedActiveList state).map (·.1),
       v ∈ getActiveValidatorIndices state (getCurrentEpoch state) := by
     intro v member
     obtain ⟨validator, found, isActive, -⟩ := (mem_unslashedActiveBalances_iff within).mp member
@@ -75,7 +77,7 @@ theorem computeProposerScore_exists {config : Config} {cap : ℕ}
     getTotalBalance_exists_of_subset (getTotalActiveBalance_ok activeOk) subset
   obtain ⟨-, -, totalEq⟩ := getTotalBalance_ok_iff_stake.mp totalOk
   have stakeLe : stake (fun v => balanceAt state v.toNat)
-      ((unslashedActiveBalances state).map (·.1)).toFinset ≤ cap :=
+      ((unslashedActiveList state).map (·.1)).toFinset ≤ cap :=
     le_trans (stake_mono (w := fun v => balanceAt state v.toNat) fun v member =>
       List.mem_toFinset.mpr (subset v (List.mem_toFinset.mp member))) bounded
   have slotsNe : preset.SLOTS_PER_EPOCH ≠ 0 := by
@@ -470,14 +472,14 @@ theorem getAttestationScore_eq_weight_of_reads {state : BeaconState preset fork}
     if ∃ m, vote entry.1 = some m ∧ T.Ancestor target m then entry.2.toNat else 0
   have total := store.getAttestationScore_toNat_eq_sum computed
   have checked := store.getAttestationScore_checked computed
-  have terms : ((unslashedActiveBalances state).map fun entry =>
+  have terms : ((unslashedActiveList state).map fun entry =>
       if store.voteCountsFor node entry.1 then entry.2.toNat else 0) =
-        (unslashedActiveBalances state).map term :=
+        (unslashedActiveList state).map term :=
     List.map_congr_left fun entry mem => by
       simp only [term, voteCountsFor_iff reads (checked entry mem)]
   rw [total, terms]
   -- Both sides sum over the positions of the registry.
-  simp only [weight, Models.stake, supporters, voters, Finset.sum_filter, unslashedActiveBalances,
+  simp only [weight, Models.stake, supporters, voters, Finset.sum_filter, unslashedActiveList,
     List.map_filterMap, sum_filterMap_zipIdx, Array.length_toList]
   refine Finset.sum_congr rfl fun i mem => ?_
   rw [Array.getElem?_toList]

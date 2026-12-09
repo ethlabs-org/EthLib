@@ -61,7 +61,7 @@ def isValidGenesisStateOf (args : String × String × ByteArray × Option PyValu
   let (preset, fork) ← transitionPresetAndFork name.toUTF8 fork.toUTF8
   let config ← configWithValue name replacements
   let state ← decodeInput (BeaconState preset fork) state
-  return isValidGenesisState config state
+  toResult none (liftAccessor (isValidGenesisState config state))
 
 /-- Whether a candidate genesis state launches the chain.
 

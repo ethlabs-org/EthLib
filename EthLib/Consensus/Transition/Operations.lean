@@ -2,7 +2,7 @@ module
 
 public import EthLib.Consensus.Participation
 public import EthLib.Consensus.PayloadTimeliness
-public import EthLib.Consensus.Reserve
+public import EthLib.Consensus.AttestingSets
 public import EthLib.Consensus.Transition.Block
 public import EthLib.Consensus.Transition.BuilderRequests
 public import EthLib.Consensus.Transition.PqDepositIdentity
@@ -175,8 +175,8 @@ def attestationCommitteesSize (state : BeaconState preset fork) (data : Attestat
     let epoch := computeEpochAtSlot preset data.slot
     let (active, shuffled) ← liftAccessor (attesterShuffle state epoch)
     -- The walk checks the first index again, and that check never fails.
-    attestationCommitteesSizeOf preset data.slot bits count (getCommitteeCountPerSlot state epoch)
-      active shuffled (index :: rest) offset
+    attestationCommitteesSizeOf preset data.slot bits count
+      (← liftAccessor (getCommitteeCountPerSlotChecked state epoch)) active shuffled (index :: rest) offset
 
 /-- The check that an attestation has one bit for each member of its committees.
 
@@ -299,7 +299,7 @@ def processAttestationAltair (config : Config) (checks : SignatureChecks)
       else state.previousEpochParticipation altair
     -- Each attester gets the flags it earned, and the numerator `n` sums the rewards of new flags.
     --
-    -- From PQ the base rewards read the active and reserve balances together.
+    -- From PQ the base rewards read all active stake, `get_total_active_stake`.
     let total ← liftAccessor (getBaseRewardTotal config state)
     let attesters ← liftAccessor (getAttestingIndices state attestation)
     let (updated, numerator) ←
@@ -470,12 +470,21 @@ def applyPendingDeposit (config : Config) (checks : SignatureChecks)
       let index ← liftAccessor (getIndexForNewValidator state)
       let added ← addValidatorToRegistry state deposit.pubkey deposit.withdrawalCredentials
         deposit.amount
-      let v ← liftAccessor (getValidator added index)
-      -- A new XMSS validator is registered, and the registry updates queue it.
-      if PqDepositIdentity.mayEnter added heze deposit v.effectiveBalance then
-        return PqDepositIdentity.registerDepositIdentity added heze index deposit
-      -- Every other new validator stays unregistered; the next seat pass exits it.
-      return added
+      -- A new XMSS validator is registered whatever its balance, and the registry updates queue
+      -- it.
+      let added := if PqDepositIdentity.mayEnter added heze deposit then
+          PqDepositIdentity.registerDepositIdentity added heze index deposit
+        else added
+      -- `if not is_registered_validator(state, index)`: a new validator that no registration
+      -- names has no key, so it exits at once and the sweep refunds it, as
+      -- `apply_pending_deposit` at spec ff6b25d3e says (WIP mirror of pq-fast/gloas-min-ring
+      -- ff6b25d3e). A registration may already name the new index.
+      if isRegisteredValidator added pq index then return added
+      let epoch := getCurrentEpoch added
+      let withdrawableEpoch ←
+        liftAccessor (liftArith (addChecked epoch config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
+      let validator ← liftAccessor (getValidator added index)
+      liftAccessor (added.setValidator index { validator with exitEpoch := epoch, withdrawableEpoch })
     else do
       -- A new key gets a new validator if the deposit carries its signature.
       --

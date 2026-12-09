@@ -3,7 +3,6 @@ module
 public import EthLib.Consensus.Proofs.Transition.EffectiveKept
 public import EthLib.Consensus.Proofs.Transition.FfgStake
 public import Mathlib.Algebra.Order.BigOperators.Group.Finset
-public import EthLib.Consensus.Proofs.Transition.Totality.ReservePotentialSteps
 import EthLib.Consensus.Proofs.Transition.Chain
 import EthLib.Consensus.Proofs.Transition.ChainRoots
 import EthLib.Consensus.Proofs.Transition.SlashedPersistence

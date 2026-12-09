@@ -212,8 +212,12 @@ structure BeaconState (preset : Preset) (fork : Fork) where
   builderPqRegistrations : Since .hegota fork BuilderPQRegistrations
   /-- From PQ: bindings waiting for a matching validator deposit. -/
   validatorPreregistrations : Since .pq fork (ProgressiveList ValidatorPreregistration)
-  /-- From PQ: the attester record of each validator that holds a seat or is handing one over. -/
-  attesterRecords : Since .pq fork (ProgressiveList AttesterRecord)
+  /-- From PQ: the attesting sets of the epochs from two before the current one to the next, at
+  the position of the epoch modulo `ATTESTING_SET_EPOCHS` (WIP mirror of pq-fast/gloas-min-ring
+  ff6b25d3e). -/
+  attestingSets : Since .pq fork (Vector (AttestingSet preset) preset.ATTESTING_SET_EPOCHS.toNat)
+  /-- From PQ: the effective balance that waiting core entrants have accumulated. -/
+  coreEntryBalance : Since .pq fork Gwei
 
 namespace BeaconState
 
@@ -244,18 +248,19 @@ def names (fork : Fork) : List String :=
       "builder_pending_payments", "builder_pending_withdrawals", "latest_execution_payload_bid",
       "payload_expected_withdrawals", "ptc_window"] ++
   sinceNames .hegota fork ["validator_pq_registrations", "builder_pq_registrations"] ++
-  sinceNames .pq fork ["validator_preregistrations", "attester_records"]
+  sinceNames .pq fork ["validator_preregistrations", "attesting_sets", "core_entry_balance"]
 
 /-- From Gloas: the layout of a state, forty-six places in their order.
 
 From Heze the places of the four removed fields stay empty, and two places for PQ data follow.
 
-From PQ the places of the two sync committees stay empty, and two more places follow: fifty in all.
+From PQ the places of the two sync committees stay empty, and three more places follow: fifty-one in
+all.
 -/
 def activeFields (fork : Fork) : List Bool :=
   if .pq ≤ fork then
     List.replicate 8 true ++ List.replicate 3 false ++ List.replicate 11 true ++ [false, false] ++
-      List.replicate 4 true ++ [false] ++ List.replicate 21 true
+      List.replicate 4 true ++ [false] ++ List.replicate 22 true
   else if .hegota ≤ fork then
     List.replicate 8 true ++ List.replicate 3 false ++ List.replicate 17 true ++ [false] ++
       List.replicate 19 true
@@ -279,7 +284,7 @@ instance {preset : Preset} {fork : Fork} : SszType (BeaconState preset fork) :=
       s.executionPayloadAvailability, s.builderPendingPayments, s.builderPendingWithdrawals,
       s.latestExecutionPayloadBid, s.payloadExpectedWithdrawals, s.ptcWindow,
       s.validatorPqRegistrations, s.builderPqRegistrations, s.validatorPreregistrations,
-      s.attesterRecords))
+      s.attestingSets, s.coreEntryBalance))
     (fun (genesisTime, genesisValidatorsRoot, slot, forkVersions, latestBlockHeader, blockRoots,
         stateRoots, historicalRoots, eth1Data, eth1DataVotes, eth1DepositIndex, validators,
         balances, randaoMixes, slashings, previousEpochAttestations, currentEpochAttestations,
@@ -293,7 +298,7 @@ instance {preset : Preset} {fork : Fork} : SszType (BeaconState preset fork) :=
         builders, nextWithdrawalBuilderIndex, executionPayloadAvailability, builderPendingPayments,
         builderPendingWithdrawals, latestExecutionPayloadBid, payloadExpectedWithdrawals,
         ptcWindow, validatorPqRegistrations, builderPqRegistrations, validatorPreregistrations,
-        attesterRecords) =>
+        attestingSets, coreEntryBalance) =>
       ⟨genesisTime, genesisValidatorsRoot, slot, forkVersions, latestBlockHeader, blockRoots,
         stateRoots, historicalRoots, eth1Data, eth1DataVotes, eth1DepositIndex, validators,
         balances, randaoMixes, slashings, previousEpochAttestations, currentEpochAttestations,
@@ -307,7 +312,7 @@ instance {preset : Preset} {fork : Fork} : SszType (BeaconState preset fork) :=
         builders, nextWithdrawalBuilderIndex, executionPayloadAvailability, builderPendingPayments,
         builderPendingWithdrawals, latestExecutionPayloadBid, payloadExpectedWithdrawals,
         ptcWindow, validatorPqRegistrations, builderPqRegistrations, validatorPreregistrations,
-        attesterRecords⟩)
+        attestingSets, coreEntryBalance⟩)
 
 /-- The registry holds at most the number of validators that the preset allows.
 

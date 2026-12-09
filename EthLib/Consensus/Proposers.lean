@@ -77,23 +77,21 @@ def proposerCandidates (state : BeaconState preset fork) (active : Array Validat
 
 /-- From PQ: the candidates to propose in an epoch, in registry order.
 
-A candidate is active, registered and unslashed, so it is in the attesting set or the reserve.
+A candidate is active and unslashed, in the attesting set or not. From spec ff6b25d3e every
+validator left active is registered, so the list reads no registration (WIP mirror of
+pq-fast/gloas-min-ring ff6b25d3e).
 
-This is the candidate list of PQ `get_beacon_proposer_indices` at spec [488ade24c].
+This is the candidate list of PQ `get_beacon_proposer_indices` at spec [ff6b25d3e].
 
 A candidate position of `2^64` or more is an overflow.
 
-[488ade24c]: https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/beacon-chain.md#modified-get_beacon_proposer_indices
+[ff6b25d3e]: https://github.com/ethlabs-org/consensus-specs/blob/ff6b25d3e/specs/_features/pq/beacon-chain.md#modified-get_beacon_proposer_indices
 -/
-def pqProposerCandidates (state : BeaconState preset fork) (pq : .pq ≤ fork) (epoch : Epoch) :
+def pqProposerCandidates (state : BeaconState preset fork) (_pq : .pq ≤ fork) (epoch : Epoch) :
     Except AccessorError (Array ValidatorIndex) := do
-  -- The indices that a validator PQ registration names.
-  let registered := (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.foldl
-    (fun (indices : Std.TreeSet Nat) r => indices.insert r.validatorIndex.toNat) {}
   let candidates := state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
-    -- Active at the epoch, with a registered key, and not slashed.
-    if isActiveValidator validator epoch && registered.contains index && !validator.slashed
-    then some index else none
+    -- Active at the epoch and not slashed.
+    if isActiveValidator validator epoch && !validator.slashed then some index else none
   return (← liftArith (candidates.mapM ofNatChecked)).toArray
 
 /-- The proposers of the slots of an epoch.

@@ -71,7 +71,7 @@ theorem upgradeToFulu_ok {pre : BeaconState preset .pectra}
     (fun offset le => by
       rw [epoch]
       exact ProposersDrawable.of_eq (state := pre) rfl rfl (by decide) (by decide) (by decide)
-        (fun late _ => absurd late (by decide)) (drawable offset le))
+        (drawable offset le))
   refine ⟨{ carryFields config .fusaka pre (by decide) (by decide) with
     proposerLookahead := fun _ => proposers }, ?_⟩
   simp only [upgradeToFulu, liftAccessor, drawn, Except.mapError, bind, Except.bind, pure,
@@ -340,7 +340,7 @@ theorem upgradeToAltair_exists_ok {pre : BeaconState preset .phase0}
       intro listed participation sized
       obtain ⟨⟨flags, flagsOk⟩, attesters, attestersOk⟩ :=
         translated first (listed first List.mem_cons_self)
-      have inside := getPendingAttestingIndices_lt attestersOk
+      have inside := getPendingAttestingIndices_lt (by decide) attestersOk
       obtain ⟨after, stepped⟩ := translateAttestation_exists_ok
         (state := { carried with previousEpochParticipation := fun _ => participation })
         flagsOk attestersOk (fun index member => sized ▸ inside index member)
