@@ -3029,28 +3029,79 @@ theorem marksKept_processBlockExecution {body : BeaconBlockBody preset fork}
         (fun _ validators => MarksKept.of_data (congrArg (·.data) validators)) applied) withdrawn)
     (fun _ _ => MarksKept.of_data) computed
 
-/-- A block keeps the marks. -/
-theorem marksKept_processBlock {block : BeaconBlock preset fork}
+/-- A step that keeps the slot and the marks, except at the epoch of its first state for a late
+registration. -/
+private def SlotMarks (a b : BeaconState preset fork) : Prop :=
+  b.slot = a.slot ∧ MarksKeptExcept (getCurrentEpoch a) a b
+
+private theorem SlotMarks.refl (a : BeaconState preset fork) : SlotMarks a a :=
+  ⟨rfl, .refl _ _⟩
+
+private theorem SlotMarks.trans {a b c : BeaconState preset fork} (one : SlotMarks a b)
+    (two : SlotMarks b c) : SlotMarks a c := by
+  have epoch : getCurrentEpoch b = getCurrentEpoch a := by simp only [getCurrentEpoch, one.1]
+  exact ⟨two.1.trans one.1, one.2.trans (epoch ▸ two.2)⟩
+
+private theorem SlotMarks.of_marksKept {a b : BeaconState preset fork} (slot : b.slot = a.slot)
+    (kept : MarksKept a b) : SlotMarks a b :=
+  ⟨slot, kept.toExcept⟩
+
+/-- The parent execution payload keeps the marks, except that from PQ each validator a late
+registration registers, which is active, gets the eligibility epoch after the current one. -/
+theorem marksKeptExcept_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
+    {body : BeaconBlockBody preset fork}
+    (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
+    MarksKeptExcept (getCurrentEpoch state) state after :=
+  (processParentExecutionPayload_step_of SlotMarks SlotMarks.refl
+    (fun one two => one.trans two)
+    (fun frame same => .of_marksKept frame.slot (MarksKept.of_data (congrArg (·.data) same)))
+    (fun ok => .of_marksKept (frame_processWithdrawalRequest ok).slot
+      (marksKept_processWithdrawalRequest ok))
+    (fun ok => .of_marksKept (frame_processConsolidationRequest ok).slot
+      (marksKept_processConsolidationRequest ok))
+    (fun ok => .of_marksKept (frame_processVoluntaryExitRequest ok).slot
+      (marksKept_processVoluntaryExitRequest ok))
+    (fun ok => (marksKeptExcept_processValidatorPqRegistrationRequestPq ok).symm)
+    computed).2
+
+/-- A block keeps the marks, except that from PQ each validator a late registration registers,
+which is active, gets the eligibility epoch after the current one. -/
+theorem marksKeptExcept_processBlock {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
-    MarksKept state after := by
+    MarksKeptExcept (getCurrentEpoch state) state after := by
   obtain ⟨_, last, started, operatedOk, -, synced⟩ := processBlock_operationsInput computed
-  have head := started.step_of MarksKept MarksKept.refl (fun one two => one.trans two)
-    (fun _ ok => marksKept_processParentExecutionPayload ok)
-    (fun ok => marksKept_processBlockHeader ok) (fun _ ok => marksKept_processBlockExecution ok)
-    (fun ok => marksKept_processRandao ok) (fun _ ok => marksKept_processEth1Data ok)
-  have tail : MarksKept last after := by
+  have head := started.step_of SlotMarks SlotMarks.refl (fun one two => one.trans two)
+    (fun _ ok => ⟨(frame_processParentExecutionPayload ok).slot,
+      marksKeptExcept_processParentExecutionPayload ok⟩)
+    (fun ok => .of_marksKept (frame_processBlockHeader ok).slot (marksKept_processBlockHeader ok))
+    (fun _ ok => .of_marksKept (frame_processBlockExecution ok).slot
+      (marksKept_processBlockExecution ok))
+    (fun ok => .of_marksKept (frame_processRandao ok).slot (marksKept_processRandao ok))
+    (fun _ ok => .of_marksKept (frame_processEth1Data ok).slot (marksKept_processEth1Data ok))
+  have operations : SlotMarks _ last := .of_marksKept (frame_processOperations operatedOk).slot
+    (marksKept_processOperations operatedOk)
+  have tail : SlotMarks last after := by
     split at synced
-    · obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
-      exact MarksKept.of_data
+    · exact .of_marksKept (frame_processSyncAggregate synced).slot
+        (by obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced; exact MarksKept.of_data)
     · cases synced
-      exact MarksKept.refl _
-  exact head.trans <| (marksKept_processOperations operatedOk).trans tail
+      exact .refl _
+  exact (head.trans (operations.trans tail)).2
+
+/-- Before PQ, a block keeps the marks. -/
+theorem marksKept_processBlock_of_lt_pq (before : fork < .pq) {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after) :
+    MarksKept state after := fun i v found => by
+  obtain ⟨w, read, a, e⟩ := marksKeptExcept_processBlock computed i v found
+  rcases e with e | ⟨pq, -, -⟩
+  · exact ⟨w, read, a, e⟩
+  · exact absurd pq (Nat.not_le_of_lt before)
 
 /-- A block leaves no activated validator unactivated. -/
 theorem activationKept_processBlock {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
     ActivationKept state after := fun i v found =>
-  let ⟨w, read, same, _⟩ := marksKept_processBlock computed i v found
+  let ⟨w, read, same, _⟩ := marksKeptExcept_processBlock computed i v found
   ⟨w, read, fun far => same ▸ far⟩
 
 /-- From PQ, a block keeps the records unique and following activation. -/
