@@ -95,19 +95,20 @@ private theorem pendingDeposits_validators {f : Fork} {s t : BeaconState preset 
 private theorem pendingDeposits_pass {f : Fork} {s t : BeaconState preset f}
     {electra : .pectra ≤ f} (ok : processPendingDeposits config checks s electra = .ok t) :
     ∃ (churn available : Gwei) (stop : PendingDeposit → Bool)
-      (pass : PendingDepositsPass preset f) (read applied moved : List PendingDeposit),
+      (pass : PendingDepositsPass preset f) (read applied moved : List PendingDeposit)
+      (statuses : List (Bool × Bool)),
       depositChurnLimit config s = .ok churn ∧
       available.toNat = (s.depositBalanceToConsume electra).toNat + churn.toNat ∧
       PassPendingDepositsFacts config checks stop (getCurrentEpoch s + 1) available s 0 0 #[]
-        (s.pendingDeposits electra).data.toList pass read applied moved ∧
+        (s.pendingDeposits electra).data.toList pass read applied moved statuses ∧
       pass.processed ≤ available ∧ t.balances = pass.state.balances := by
   obtain ⟨_, _, _, _, _, added, churned, avail, -, passed, -, balances, -⟩ :=
     processPendingDeposits_pass ok
   rw [liftArith, mapError_ok_iff, addChecked_ok_iff] at added avail
   -- The next epoch that the pass reads is the current epoch plus one, with no overflow.
   obtain rfl := UInt64.toNat_inj.mp (added.2.trans (toNat_add_of_lt added.1).symm)
-  obtain ⟨read, applied, moved, facts⟩ := passPendingDeposits_applied passed
-  exact ⟨_, _, _, _, read, applied, moved, churned, avail.2, facts,
+  obtain ⟨read, applied, moved, statuses, facts⟩ := passPendingDeposits_applied passed
+  exact ⟨_, _, _, _, read, applied, moved, statuses, churned, avail.2, facts,
     passPendingDeposits_processed_le passed UInt64.zero_le, balances⟩
 
 /-- The status that the pending deposits read of a key is that of its first validator. -/
@@ -214,7 +215,8 @@ private theorem pendingAmount_filter_le (l : List PendingDeposit) {p q : Pending
 
 They credit the validators that do not withdraw at most the churn available. -/
 private theorem rise_pendingDeposits {f : Fork} {s t : BeaconState preset f}
-    {electra : .pectra ≤ f} (ok : processPendingDeposits config checks s electra = .ok t)
+    {electra : .pectra ≤ f} (before : f < .pq)
+    (ok : processPendingDeposits config checks s electra = .ok t)
     (matched : BalancesMatch s) :
     ∃ (credit : ℕ → ℕ) (keys : Finset ℕ),
       keys.card ≤ preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat ∧ (∀ i ∉ keys, credit i = 0) ∧
@@ -224,8 +226,10 @@ private theorem rise_pendingDeposits {f : Fork} {s t : BeaconState preset f}
         (∀ i ∈ U, ∃ v, s.validators.data[i]? = some v ∧
           ¬ v.withdrawableEpoch < getCurrentEpoch s + 1) →
         ∑ i ∈ U, credit i ≤ (s.depositBalanceToConsume electra).toNat + churn.toNat := by
-  obtain ⟨churn, available, stop, pass, read, applied, moved, churned, avail, facts, within,
-    balances⟩ := pendingDeposits_pass ok
+  obtain ⟨churn, available, stop, pass, read, applied, moved, statuses, churned, avail, facts,
+    within, balances⟩ := pendingDeposits_pass ok
+  -- Before PQ the pass selects by the statuses at its start.
+  obtain ⟨usedStart, appliedStart, -⟩ := facts.filters_of_lt_pq before
   let tgt (d : PendingDeposit) := s.validators.data.findIdx? (·.pubkey == d.pubkey)
   refine ⟨fun i => pendingAmount (applied.filter fun d => tgt d == some i),
     (applied.filterMap tgt).toFinset, ?_, ?_, ?_, ?_⟩
@@ -282,7 +286,7 @@ private theorem rise_pendingDeposits {f : Fork} {s t : BeaconState preset f}
           · simp [member, pendingAmount]
           · simp [member]
     show ∑ i ∈ U, pendingAmount (applied.filter fun d => tgt d == some i) ≤ _
-    rw [split, facts.appliedFilter, List.filter_filter]
+    rw [split, appliedStart, List.filter_filter]
     have le := pendingAmount_filter_le read (q := fun deposit =>
         (depositTargetStatus s (getCurrentEpoch s + 1) deposit.pubkey).toOption ==
           some (false, false))
@@ -307,7 +311,7 @@ private theorem rise_pendingDeposits {f : Fork} {s t : BeaconState preset f}
           · rfl
           · rw [h] at applies
             exact absurd rfl applies)
-    have used := facts.used
+    have used := usedStart
     have availLe := UInt64.le_iff_toNat_le.mp within
     simp only [UInt64.toNat_zero, Nat.zero_add] at used
     omega
@@ -1325,7 +1329,7 @@ theorem effectiveRise_le
     rw [processPendingDepositsAtFork_of_before _ _ _ electra earlyF] at depositedOk
     have matchedReset := resetMatch invZ.balancesMatch
     obtain ⟨pd, pdKeys, pdCard, pdOff, pdBound, pdSumFn⟩ :=
-      rise_pendingDeposits depositedOk matchedReset
+      rise_pendingDeposits earlyF depositedOk matchedReset
     obtain ⟨result, passed, balances, -⟩ := processPendingConsolidations_pass consolidatedOk
     obtain ⟨-, csBound⟩ := passConsolidations_gain earlyF passed
     have depositedSlot : deposited.slot = reset.slot :=

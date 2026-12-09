@@ -787,20 +787,21 @@ private theorem applyPendingDeposit_frame {s s' : BeaconState preset fork}
     · exact ⟨[getValidatorFromDeposit preset fork deposit.pubkey deposit.withdrawalCredentials
         deposit.amount], by rw [addValidatorToRegistry_validators_eq_push added, Array.toList_push]⟩
 
-/-- From Electra, the pending deposits of an epoch leave a key's balance alone.
+/-- From Electra and before PQ, the pending deposits of an epoch leave a key's balance alone.
 
-This holds while the key exits and is not yet withdrawable.
+This holds while the key exits and is not yet withdrawable. From PQ a new validator may exit at
+once, so a later deposit to its key in the same pass reads a changed status.
 
 The deposit queue postpones deposits to such a key. -/
 theorem processPendingDeposits_exited_balance {state after : BeaconState preset fork}
-    {electra : .pectra ≤ fork}
+    {electra : .pectra ≤ fork} (before : fork < .pq)
     (computed : processPendingDeposits config checks state electra = .ok after)
     {i : ℕ} {v : Validator} (found : state.validators.data[i]? = some v)
     (exited : v.exitEpoch.toNat < 2 ^ 64 - 1)
     (held : (getCurrentEpoch state).toNat < v.withdrawableEpoch.toNat) :
     after.balances.data[i]? = state.balances.data[i]? := by
   obtain ⟨read, rest, next, pending, carried, -, -, -, folded, rfl⟩ :=
-    processPendingDeposits_postponed_epochs computed
+    processPendingDeposits_postponed_epochs before computed
   have inside : i < state.validators.data.size := (Array.getElem?_eq_some_iff.mp found).1
   have vAt : state.validators.data[i] = v := (Array.getElem?_eq_some_iff.mp found).2
   let P : BeaconState preset fork → Prop := fun s =>
