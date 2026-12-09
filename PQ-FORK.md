@@ -2621,4 +2621,4 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
   - `eligibleKept_processBlock` (EligibilityAssigned) and `activatedEligible_processBlock_any` (EligibilityPrePq) take `room : .pq ≤ fork → current.toNat + 1 ≠ FAR.toNat`, required only from PQ.
   - `activatedEligible_processBlock` (EligibilityAppended, PQ only) takes `room : current.toNat + 1 ≠ FAR.toNat`. `activatedEligible_processBlock_of_lt_pq` keeps the old, premise-free statement before PQ.
   - `Step.activatedEligible_of_pq` and `Run.activatedEligible` take `slots : preset.SLOTS_PER_EPOCH ≠ 1`, which holds at mainnet (32) and minimal (8).
-  - L8's `nearExitKept_processBlock` takes the same `room`.
+  - L8's `nearExitKept_processBlock` (NearExitHandover) takes the same `room`, required only from PQ. `nearExitKept_stateTransition`, `nearExitKept_processBlock_pq` and `nearExitKept_stateTransition_pq` take `slots : preset.SLOTS_PER_EPOCH ≠ 1` and discharge it with `room_of_slotsPerEpoch`. Their conclusions are unchanged.
