@@ -401,6 +401,21 @@ theorem slashValidator_departureQueues {fork : Fork} {s t : BeaconState preset f
   rw [marked]
   rfl
 
+/-- From PQ, raising the effective balance of a target without a seat keeps both departure
+queues. -/
+theorem departureQueues_frozen {fork : Fork} {s t : BeaconState preset fork}
+    (electra : .pectra ≤ fork) {pq : .pq ≤ fork} {index : ValidatorIndex} {amount : Gwei}
+    (ok : increaseFrozenEffectiveBalance s pq index amount = .ok t) :
+    departureQueues electra t = departureQueues electra s := by
+  unfold increaseFrozenEffectiveBalance at ok
+  obtain ⟨_, _, ok⟩ := bind_ok_iff.mp ok
+  split at ok
+  · cases ok; rfl
+  split at ok
+  · cases ok; rfl
+  obtain ⟨_, _, set⟩ := bind_ok_iff.mp ok
+  exact departureQueues_setValidator electra set
+
 /-- A pass over pending consolidations keeps both departure queues. -/
 theorem passPendingConsolidations_departureQueues {fork : Fork}
     (electra : .pectra ≤ fork) {epoch : Epoch} :
@@ -429,13 +444,24 @@ theorem passPendingConsolidations_departureQueues {fork : Fork}
     split at ok
     · cases ok
     rename_i raised raisedOk
+    have credited := (departureQueues_increase electra (liftAccessor_ok.mp raisedOk)).trans
+      (departureQueues_decrease electra (liftAccessor_ok.mp loweredOk))
+    -- From PQ a target without a seat also gains effective balance, which keeps the queues.
     split at ok
-    · cases ok
-    rename_i recur
-    cases ok
-    exact (passPendingConsolidations_departureQueues electra recur).trans
-      ((departureQueues_increase electra (liftAccessor_ok.mp raisedOk)).trans
-        (departureQueues_decrease electra (liftAccessor_ok.mp loweredOk)))
+    · split at ok
+      · cases ok
+      rename_i frozen frozenOk
+      split at ok
+      · cases ok
+      rename_i recur
+      cases ok
+      exact (passPendingConsolidations_departureQueues electra recur).trans
+        ((departureQueues_frozen electra (liftAccessor_ok.mp frozenOk)).trans credited)
+    · split at ok
+      · cases ok
+      rename_i recur
+      cases ok
+      exact (passPendingConsolidations_departureQueues electra recur).trans credited
 
 /-- Queueing the excess balance keeps both departure queues. -/
 theorem queueExcess_departureQueues {fork : Fork} {s t : BeaconState preset fork}

@@ -157,7 +157,7 @@ private theorem cohorts_slash {i : ValidatorIndex}
     (CohortsKept.setValidator run.validatorOk run.markedOk rfl).trans (CohortsKept.trans ?_ tail)
   exact .of_data rfl
 
-private theorem cohorts_proposerSlashing {slashing : ProposerSlashing}
+private theorem cohorts_proposerSlashing {slashing : ProposerSlashing fork}
     (ok : processProposerSlashing config checks state slashing = .ok after) :
     CohortsKept state after := by
   have slashed := slashValidator_of_processProposerSlashing ok
@@ -396,7 +396,7 @@ private theorem activationCohort_processRegistryUpdates (early : fork < .pectra)
   have sizes := foldlM_ok_rel SameSizes SameSizes.refl SameSizes.trans
     (fun _ _ _ step => sameSizes_updateRegistryEntry step) pass
   exact validatorChurnLimit_le_cohortCap (config := config) updated limitOk _
-    (Nat.le_of_eq sizes.1)
+    (Nat.le_of_eq sizes.1) fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))
 
 /-- The activation pass fills an empty future cohort; its count cap needs no positivity. -/
 private theorem activationCohortBound_registry_count (early : fork < .pectra)
@@ -480,6 +480,12 @@ private theorem cohorts_epoch (early : fork < .pectra)
     case rewards =>
       exact ⟨edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩,
         (frame_processRewardsAndPenalties edge).slot⟩
+    -- Reserve rewards start at PQ, so before it they are the identity.
+    case reserveRewards =>
+      have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
+      simp only [EpochStage.Edge, notPq, ↓reduceDIte] at edge
+      subst edge
+      exact ⟨rfl, rfl⟩
     all_goals simp at member
   have last : CohortsKept registered after ∧
       registered.validators.data.size ≤ after.validators.data.size := by
@@ -502,7 +508,8 @@ private theorem cohorts_epoch (early : fork < .pectra)
       exact ⟨cohorts_effective edge,
         (registryLifecycle_processEffectiveBalanceUpdates edge).size_le⟩
     all_goals
-      have same := edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩
+      have same := edge.validators_eq ⟨nofun, nofun, nofun,
+        fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))⟩
       exact ⟨.of_data (congrArg (·.data) same), Nat.le_of_eq (congrArg (·.data.size) same).symm⟩
   exact ⟨before, registered, .of_data (congrArg (·.data) first.1),
     registeredOk, last.1, first.2, congrArg (·.data.size) first.1,
@@ -650,6 +657,8 @@ private theorem upgradeNext_validators {s : ForkedBeaconState preset}
     exact False.elim ((by decide : ¬Fork.glamsterdam < Fork.pectra) early)
   · obtain ⟨_, _, rfl⟩ := ok
     exact False.elim ((by decide : ¬Fork.hegota < Fork.pectra) early)
+  · obtain ⟨_, _, rfl⟩ := ok
+    exact False.elim ((by decide : ¬Fork.pq < Fork.pectra) early)
 
 /-- The upgrades before Electra keep the registry. -/
 theorem upgrades_validators {s t : ForkedBeaconState preset}
@@ -807,7 +816,7 @@ private theorem assigned_processRegistryUpdates (early : fork < .pectra)
   exact Nat.add_le_add_left once _
 
 /-- The first pass over the registry entries keeps the count churn. -/
-private theorem churn_updateEntries {updated : BeaconState preset fork}
+private theorem churn_updateEntries {updated : BeaconState preset fork} (beforePq : fork < .pq)
     (pass : (List.range state.validators.data.size).foldlM (updateRegistryEntry config) state =
       .ok updated) :
     getValidatorChurnLimit config updated = getValidatorChurnLimit config state := by
@@ -816,7 +825,8 @@ private theorem churn_updateEntries {updated : BeaconState preset fork}
   have epoch : getCurrentEpoch updated = getCurrentEpoch state := by
     simp only [getCurrentEpoch, step.1]
   simp only [getValidatorChurnLimit, epoch,
-    step.2.getActiveValidatorIndices_eq (getCurrentEpoch_le_activityFixedEpoch state)]
+    step.2.getActiveValidatorIndices_eq (getCurrentEpoch_le_activityFixedEpoch state) beforePq
+      beforePq]
 
 /-- Before Electra, a slot step either keeps the registry or enters a new epoch.
 
@@ -836,10 +846,12 @@ private theorem assigned_advanceSlot (early : fork < .pectra)
       cohorts_epoch early epochedOk
     have registry := assigned_processRegistryUpdates early registeredOk cap
       fun updated limit pass limitOk => by
-        rw [churn_updateEntries pass] at limitOk
+        rw [churn_updateEntries (Nat.lt_trans early (by decide)) pass] at limitOk
         have same : getValidatorChurnLimit config before = getValidatorChurnLimit config state := by
-          unfold getValidatorChurnLimit getActiveValidatorIndices getCurrentEpoch
-          rw [beforeSlot, beforeValidators]
+          have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
+          simp only [getValidatorChurnLimit, getActiveValidatorIndices, getCurrentEpoch, notPq,
+            ↓reduceDIte, beforeSlot, beforeValidators]
+          rfl
         rw [same] at limitOk
         exact churn limit limitOk
     have epochs := nextSlot_epoch_of_boundary run.next_toNat boundary
@@ -897,30 +909,34 @@ private theorem windowCount_add_exited {x : ForkedBeaconState preset} {s : Beaco
         simp [far, kept.activationEpoch far, inside, insideLater]
 
 /-- The active validators are counted over the positions of the registry. -/
-private theorem activeCount_eq_card (s : BeaconState preset fork) :
+private theorem activeCount_eq_card (beforePq : fork < .pq) (s : BeaconState preset fork) :
     activeCount s = ((Finset.range s.validators.data.size).filter fun i =>
       (s.validators.data[i]?).any (isActiveValidator · (getCurrentEpoch s))).card := by
-  rw [activeCount, getActiveValidatorIndices, List.length_filterMap_eq_countP]
+  simp only [activeCount, getActiveValidatorIndices,
+    show ¬Fork.pq ≤ fork from Nat.not_le_of_lt beforePq, ↓reduceDIte, isActiveValidatorAtFork]
+  rw [List.length_filterMap_eq_countP]
   have mapped := List.countP_map (l := s.validators.data.toList.zipIdx) (f := Prod.fst)
     (p := fun v => isActiveValidator v (getCurrentEpoch s))
   simp only [List.zipIdx_map_fst, Function.comp_def] at mapped
-  have same : (s.validators.data.toList.zipIdx.countP fun (v, i) =>
-      ((if isActiveValidator v (getCurrentEpoch s) then some i.toUInt64 else none).isSome)) =
+  have same : (s.validators.data.toList.zipIdx.countP fun entry =>
+      ((if isActiveValidator entry.1 (getCurrentEpoch s) then some entry.2.toUInt64
+        else none).isSome)) =
       s.validators.data.toList.zipIdx.countP fun entry =>
         isActiveValidator entry.1 (getCurrentEpoch s) := by
     congr 1
     funext entry
     obtain ⟨v, i⟩ := entry
     by_cases activeAt : isActiveValidator v (getCurrentEpoch s) = true <;> simp [activeAt]
-  rw [same, ← mapped, countP_eq_card_range, Array.length_toList]
+  erw [same]
+  rw [← mapped, countP_eq_card_range, Array.length_toList]
   simp only [Array.getElem?_toList]
 
 /-- At `x`, the window count is at most the active and the scheduled validators. -/
-private theorem windowCount_start (x : ForkedBeaconState preset) :
+private theorem windowCount_start (x : ForkedBeaconState preset) (beforePq : x.fork < .pq) :
     windowCount x x.state ≤ activeCount x.state + x.state.validators.data.toList.countP fun v =>
       decide (getCurrentEpoch x.state < v.activationEpoch) &&
         v.activationEpoch != FAR_FUTURE_EPOCH := by
-  rw [windowCount, activeCount_eq_card, countP_eq_card_range, Array.length_toList]
+  rw [windowCount, activeCount_eq_card beforePq, countP_eq_card_range, Array.length_toList]
   refine (Finset.card_le_card fun i member => ?_).trans (Finset.card_union_le _ _)
   simp only [Finset.mem_filter, Finset.mem_union, Finset.mem_range, Array.getElem?_toList,
     Bool.and_eq_true] at member ⊢
@@ -936,9 +952,14 @@ private theorem windowCount_start (x : ForkedBeaconState preset) :
       (Nat.lt_of_not_le fun below => reached (UInt64.le_iff_toNat_le.mpr below))
     exact .inr ⟨inside, by simp [later, assigned]⟩
 
-/-- Window assignments are initially active or scheduled, or newly assigned in the run. -/
+/-- Window assignments are initially active or scheduled, or newly assigned in the run.
+
+The run starts before PQ. From PQ the active count reads the attesting set, which leaves out the
+reserves. On the empty run at the first PQ state, a reserve key is a window assignment that none
+of the three terms counts. Coverage from a PQ start needs the active count replaced by the count
+of active registry positions. -/
 theorem _root_.EthLib.Consensus.Run.windowAssignments_le_initial_add_new
-    {x u : ForkedBeaconState preset} (run : Run config checks x u) :
+    {x u : ForkedBeaconState preset} (_run : Run config checks x u) (beforePq : x.fork < .pq) :
     ((Finset.range u.state.validators.data.size).filter fun i =>
       (u.state.validators.data[i]?).any (·.activationEpoch != FAR_FUTURE_EPOCH) &&
         (x.state.validators.data[i]?).all fun w => w.activationEpoch == FAR_FUTURE_EPOCH ||
@@ -957,7 +978,7 @@ theorem _root_.EthLib.Consensus.Run.windowAssignments_le_initial_add_new
       (x.state.validators.data[i]?.map (·.activationEpoch)).getD FAR_FUTURE_EPOCH =
           FAR_FUTURE_EPOCH ∧
         (u.state.validators.data[i]?.map (·.activationEpoch)).getD FAR_FUTURE_EPOCH ≠
-          FAR_FUTURE_EPOCH).card) ?_ (Nat.add_le_add_right (windowCount_start x) _)
+          FAR_FUTURE_EPOCH).card) ?_ (Nat.add_le_add_right (windowCount_start x beforePq) _)
   apply (Finset.card_le_card (t :=
     ((Finset.range x.state.validators.data.size).filter fun i =>
       (x.state.validators.data[i]?).any (·.activationEpoch != FAR_FUTURE_EPOCH) &&
@@ -983,19 +1004,19 @@ theorem _root_.EthLib.Consensus.Run.windowAssignments_le_initial_add_new
     · apply Finset.mem_union_left
       exact Finset.mem_filter.mpr ⟨Finset.mem_range.mpr
         (Array.getElem?_eq_some_iff.mp old).1, by
-          obtain ⟨w, found, kept⟩ := run.registryLifecycle.validators i v old
-          simpa [old, found, pending, kept.activationEpoch pending] using chosen⟩
+          simp only [Bool.and_eq_true] at chosen
+          simpa [old, pending] using chosen.2⟩
 
 /-- The count churn is at most the churn of the window count, at a later state of the window. -/
 private theorem churn_le_windowCount {x : ForkedBeaconState preset} {s : BeaconState preset fork}
-    (life : RegistryLifecycle x.state s)
+    (beforePq : fork < .pq) (life : RegistryLifecycle x.state s)
     (ordered : (getCurrentEpoch x.state).toNat ≤ (getCurrentEpoch s).toNat) :
     ∀ limit, getValidatorChurnLimit config s = .ok limit →
       limit.toNat ≤ cohortCap config (windowCount x s) := by
   have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
   -- Each active position is assigned, and was not exited at `x`.
   have active : activeCount s ≤ windowCount x s := by
-    rw [activeCount_eq_card]
+    rw [activeCount_eq_card beforePq]
     refine Finset.card_le_card fun i member => ?_
     simp only [Finset.mem_filter, Finset.mem_range, Bool.and_eq_true] at member ⊢
     obtain ⟨inside, activeAt⟩ := member
@@ -1034,12 +1055,13 @@ private theorem windowCount_step {x u w : ForkedBeaconState preset}
       ((getCurrentEpoch u.state).toNat < (getCurrentEpoch w.state).toNat ∧
         windowCount x w.state ≤ windowCount x u.state +
           cohortCap config (windowCount x u.state)) := by
-  have life := pre.registryLifecycle
-  have counts := windowCount_add_exited life
-  have countsAfter := windowCount_add_exited (pre.snoc step).registryLifecycle
-  have churn := churn_le_windowCount (config := config) life
-    (UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps))
   have uEarly := Nat.lt_of_le_of_lt step.chainStep.fork_le early
+  have life := pre.registryLifecycle (Nat.lt_trans uEarly (by decide))
+  have counts := windowCount_add_exited life
+  have countsAfter :=
+    windowCount_add_exited ((pre.snoc step).registryLifecycle (Nat.lt_trans early (by decide)))
+  have churn := churn_le_windowCount (config := config) (Nat.lt_trans uEarly (by decide)) life
+    (UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps))
   cases step with
   | block engine signed due ok =>
     left
@@ -1091,7 +1113,7 @@ theorem windowActivations_le {x z : ForkedBeaconState preset}
     (Nat.le_add_right _ _).trans (grows t)
   change windowCount x z.state ≤ _
   induction tail with
-  | nil => simpa using (windowCount_start x).trans start
+  | nil => simpa using (windowCount_start x (Nat.lt_trans early (by decide))).trans start
   | @snoc u w pre step ih =>
     have prior := ih (Nat.lt_of_le_of_lt step.chainStep.fork_le early)
     have ordered := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
@@ -1187,7 +1209,8 @@ private theorem new_recent_key_activation {x y : ForkedBeaconState preset}
       (selected : e = getCurrentEpoch x.state ∨ e = getPreviousEpoch x.state) :
       ¬ isActiveValidator v e = true := by
     intro h
-    have kept := activeKept_of_chainSteps tail.chainSteps e
+    have kept := activeKept_of_chainSteps_of_beforePq tail.chainSteps
+      (Nat.lt_trans early (by decide)) e
       (UInt64.le_trans le (getCurrentEpoch_le_activityFixedEpoch _)) i
     have oldActive : isActiveAt x.state e i = true := by
       rw [← kept]
@@ -1232,7 +1255,8 @@ theorem recent_inactive_same_epoch {g x y : ForkedBeaconState preset}
       ((validatorKeys_prefix_and_distinct_of_genesis_chainSteps initialized
       shared.chainSteps).2) key).mp
       (Finset.mem_sdiff.mpr ⟨(Finset.mem_inter.mp both).2, absent⟩)
-  obtain ⟨v, current, kept⟩ := tail.registryLifecycle.validators i old found
+  obtain ⟨v, current, kept⟩ :=
+    (tail.registryLifecycle (Nat.lt_trans early (by decide))).validators i old found
   have assigned : old.exitEpoch ≠ FAR_FUTURE_EPOCH := by
     intro h
     exact getCurrentEpoch_ne_farFuture twoSlots x.state

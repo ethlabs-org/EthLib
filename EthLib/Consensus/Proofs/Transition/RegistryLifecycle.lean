@@ -753,7 +753,7 @@ private theorem registryLifecycle_requestPartialWithdrawal {electra : .pectra �
     exact .refl _
 
 /-- A withdrawal request keeps the lifecycle, at every fork. -/
-private theorem registryLifecycle_processWithdrawalRequest_atFork
+theorem registryLifecycle_processWithdrawalRequest_atFork
     {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config state electra request = .ok after) :
     RegistryLifecycle state after := by
@@ -1348,7 +1348,8 @@ private theorem registryLifecycle_processSeatUpdates {pq : .pq ≤ fork}
     exact replaceAttestingValidator_of (fun a b => RegistryLifecycle a b) (fun a b => a.trans b)
       (fun h => registryLifecycle_moveToAttestingSet h) (fun _ _ => .of_data rfl) ok
 
-private theorem registryLifecycle_processRegistryUpdates_of_pq (pq : .pq ≤ fork)
+/-- From PQ, the registry updates keep the assigned epochs of every existing registry entry. -/
+theorem registryLifecycle_processRegistryUpdates_of_pq (pq : .pq ≤ fork)
     (computed : processRegistryUpdates config state = .ok after) :
     RegistryLifecycle state after := by
   unfold processRegistryUpdates at computed
@@ -1405,7 +1406,7 @@ private theorem registryLifecycle_applyPendingDepositPq {pq : .pq ≤ fork} {d :
 From PQ the seat pass and the admissions write activations only from the far future, and the
 unseated entrants get exits only from the far future. The pending consolidations keep every
 epoch. -/
-private theorem EpochStage.Edge.registryLifecycle_atFork {k : EpochStage}
+theorem EpochStage.Edge.registryLifecycle_atFork {k : EpochStage}
     (edge : EpochStage.Edge config checks k state after) : RegistryLifecycle state after := by
   by_cases beforePq : fork < .pq
   · exact edge.registryLifecycle beforePq
@@ -1436,6 +1437,13 @@ private theorem EpochStage.Edge.registryLifecycle_atFork {k : EpochStage}
 theorem EpochStage.Edge.finiteExitLifecycle {k : EpochStage}
     (edge : EpochStage.Edge config checks k state after) : FiniteExitLifecycle state after :=
   edge.registryLifecycle_atFork.finiteExit
+
+/-- The epoch step keeps the lifecycle at every fork, stage by stage of the epoch schedule. -/
+theorem registryLifecycle_processEpoch_atFork
+    (computed : processEpoch config checks state = .ok after) : RegistryLifecycle state after := by
+  apply (processEpoch_trace computed).transport RegistryLifecycle .refl (fun a b => a.trans b)
+  intro k _ a b ok
+  exact (EpochStage.action_cases.mp ok).registryLifecycle_atFork
 
 /-- Before PQ, the epoch step keeps the lifecycle, stage by stage of the epoch schedule. -/
 theorem registryLifecycle_processEpoch (beforePq : fork < .pq)
@@ -1822,7 +1830,10 @@ theorem RegistryLifecycleTo.chainStep {first last : ForkedBeaconState preset}
 
 /-- Across any run, each assigned epoch is kept, or lowered to the PQ fork epoch from after it.
 
-So an assigned epoch at or below the PQ fork epoch is kept exactly. -/
+So an assigned epoch at or below the PQ fork epoch is kept exactly.
+
+If `config.PQ_FORK_EPOCH = FAR_FUTURE_EPOCH`, every assigned activation and exit epoch is kept
+exactly. -/
 theorem Run.registryLifecycleTo {first last : ForkedBeaconState preset}
     (run : Run config checks first last) :
     RegistryLifecycleTo config.PQ_FORK_EPOCH first.state last.state := by
