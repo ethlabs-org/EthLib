@@ -155,7 +155,7 @@ private theorem credit_add {d : PendingDeposit} (altair : .altair ≤ fork)
   · intro v mem; rw [vs] at mem
     rcases Array.mem_push.mp mem with old | rfl
     · exact c v old
-    · exact Std.min_le_right
+    · exact UInt64.le_trans Std.min_le_right (withdrawalMaxEffectiveBalance_le_capBoundAt _)
   · simp only [effectiveBalanceSum, vs, Array.toList_push, List.map_append, List.sum_append,
       List.map_singleton, List.sum_singleton]
     exact Nat.add_le_add_left (UInt64.le_iff_toNat_le.mp small) _
