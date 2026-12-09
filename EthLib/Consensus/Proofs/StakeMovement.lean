@@ -86,7 +86,10 @@ private theorem slashed_effective_le_cap {g x w : ForkedBeaconState preset}
   obtain ⟨u, read, credentials⟩ := tail.compounding_of_exit_assigned caps i vx fx assigned
   rw [fw] at read
   cases read
-  have cap := (shared.append tail).effectiveBalance_capped genesis caps vw
+  have wEarly : w.fork < .pq := Nat.lt_trans early (by decide)
+  have wNotPq : ¬ Fork.pq ≤ w.fork := Nat.not_le_of_gt wEarly
+  have xNotPq : ¬ Fork.pq ≤ x.fork := Nat.not_le_of_gt (Nat.lt_trans xEarly (by decide))
+  have cap := (shared.append tail).effectiveBalance_capped_of_lt_pq genesis caps wEarly vw
       (Array.mem_of_getElem? fw)
   -- The cap at `w` is at most the cap at `x`, on either side of Electra.
   have kept : withdrawalMaxEffectiveBalance preset w.fork vw ≤
@@ -94,8 +97,8 @@ private theorem slashed_effective_le_cap {g x w : ForkedBeaconState preset}
     rcases regime with electra | before
     · have later : Fork.pectra ≤ w.fork :=
         Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)
-      simp only [withdrawalMaxEffectiveBalance, later, electra, ↓reduceIte,
-        getMaxEffectiveBalance]
+      simp only [withdrawalMaxEffectiveBalance, wNotPq, xNotPq, decide_false, Bool.false_and,
+        Bool.false_eq_true, later, electra, ↓reduceIte, getMaxEffectiveBalance]
       by_cases compound : hasCompoundingWithdrawalCredential vw = true
       · simp only [compound, credentials compound, ↓reduceIte]
         exact UInt64.le_refl _
@@ -106,7 +109,8 @@ private theorem slashed_effective_le_cap {g x w : ForkedBeaconState preset}
     · have xBefore := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) before
       have wNot : ¬ Fork.pectra ≤ w.fork := Nat.not_le_of_gt before
       have xNot : ¬ Fork.pectra ≤ x.fork := Nat.not_le_of_gt xBefore
-      simp only [withdrawalMaxEffectiveBalance, wNot, xNot, ↓reduceIte]
+      simp only [withdrawalMaxEffectiveBalance, wNotPq, xNotPq, decide_false, Bool.false_and,
+        Bool.false_eq_true, wNot, xNot, ↓reduceIte]
       exact UInt64.le_refl _
   exact (UInt64.le_iff_toNat_le.mp cap).trans (UInt64.le_iff_toNat_le.mp kept)
 
