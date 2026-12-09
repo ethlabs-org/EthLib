@@ -9,17 +9,22 @@ public import Mathlib.Data.List.TakeWhile
 /-!
 # Proofs: the guide's priority order covers the source-timely singles
 
-From PQ an honest proposer passes its single attestations to `computeBlockAttestations` in the
-guide's priority order (pq `validator.md`:348–361 at 71f90794f): the previous slot first, then the
-singles still timely for the source flag, then the rest.
+From PQ an honest proposer passes its singles to `computeBlockAttestations` in the guide's order.
 
-The guide does not order slots within one class, so a bound that holds for every such order covers
-only what the order fixes: the singles still timely for the source flag.
+That order is in pq `validator.md`:348–361 at 71f90794f.
+
+It puts the previous slot first, then the singles still timely for the source flag, then the rest.
+
+The guide does not order slots within one class.
+
+So a bound that holds for every such order covers only what the order fixes.
+
+That is the singles still timely for the source flag.
 
 * `GuideOrdered`: the classes of the singles never decrease along the list.
 * `mem_timelySingles_of_guideOrdered`: under that order every timely single is in the timely prefix.
-* `computeBlockAttestations_covers_timely`: the block covers a prefix of the timely singles that
-  holds as many eligible pairs as the signature cap allows, up to all of them.
+* `computeBlockAttestations_covers_timely`: the block covers a prefix of the timely singles.
+  The prefix holds as many eligible pairs as the signature cap allows, up to all of them.
 * `computeBlockAttestations_covers_timely_or_collision`: the same cover, or a data root collision.
 * `processBlock_honestBlock_gathersTimely`: the covered timely prefix is flagged, or a collision.
 -/
@@ -40,8 +45,11 @@ def timelyAt (state : BeaconState preset .pq) (single : SingleAttestationPq) : B
 
 /-- The guide's priority class of a single at the slot of a state (pq `validator.md`:355–358).
 
-Class 0 is the previous slot, class 1 the other singles still timely for the source flag, class 2
-the rest with a target in the previous epoch, and class 3 the rest. -/
+Class 0 is the previous slot.
+
+Class 1 is the other singles still timely for the source flag.
+
+Class 2 is the rest with a target in the previous epoch, and class 3 is the rest. -/
 def guideClass (state : BeaconState preset .pq) (single : SingleAttestationPq) : ℕ :=
   if state.slot.toNat = single.data.slot.toNat + 1 then 0
   else if timelyAt state single then 1
@@ -252,12 +260,15 @@ private theorem slots_le_sqrt (state : BeaconState preset .pq) (l : List SingleA
 
 The input is any list; under `GuideOrdered` its timely prefix holds every timely single.
 
-A prefix of the timely singles holds as many eligible pairs as the cap allows, up to all of them,
-and the block covers each eligible single of that prefix.
+A prefix of the timely singles holds as many eligible pairs as the cap allows, up to all of them.
 
-The timely slots are at most `integer_squareroot(SLOTS_PER_EPOCH)`, which must fit the attestation
-cap. Each single must be for a slot before the state's, and singles of one slot must share data,
-as the votes of honest attesters do. -/
+The block covers each eligible single of that prefix.
+
+The timely slots are at most `integer_squareroot(SLOTS_PER_EPOCH)`, which must fit the cap.
+
+Each single must be for a slot before the state's.
+
+Singles of one slot must share data, as the votes of honest attesters do. -/
 theorem computeBlockAttestations_covers_timely {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
     {out : Array (Attestation preset .pq)}
