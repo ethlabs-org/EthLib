@@ -465,7 +465,8 @@ private theorem guardedReplay_attestations {guard : Ownership → Prop}
 /-- The sync aggregate records one sync event. -/
 private theorem operationReplay_sync {x : ForkedBeaconState preset} {high : Nat}
     {rounding : Nat → Nat} {fork : Fork} (electra : .pectra ≤ fork)
-    {s t : BeaconState preset fork} {altair : .altair ≤ fork} {aggregate : SyncAggregate preset}
+    {s t : BeaconState preset fork} {altair : .altair ≤ fork ∧ fork < .pq}
+    {aggregate : SyncAggregate preset}
     {credit debit : Nat} (ok : processSyncAggregate config checks s altair aggregate = .ok t)
     (bounded : (⟨.sync, ⟨fork, s⟩, ⟨fork, t⟩, credit, debit⟩ : BalanceEvent preset).credits ≤
       credit) :
@@ -611,10 +612,13 @@ theorem blockReplay_proved :
   have capella : Fork.shapella ≤ fork := Nat.le_trans (by decide) electra
   have before : fork < .hegota := Nat.lt_trans early (by decide)
   have notGloas : ¬ Fork.glamsterdam ≤ fork := Nat.not_le_of_lt early
+  -- Before PQ the block carries credential changes and a sync aggregate.
+  have beforePq : fork < .pq := Nat.lt_trans early (by decide)
   have whole := Step.balanceEvents_block (config := config) (checks := checks) early replayed
   have replay := whole
-  simp only [blockBalanceReplay, altair, bellatrix, electra, capella, ↓reduceDIte, bind_ok_iff,
-    carryBalance, pure, Except.pure, ensure_ok_iff, Except.ok.injEq] at replay
+  simp only [blockBalanceReplay, altair, bellatrix, electra, capella, beforePq, and_self,
+    ↓reduceDIte, bind_ok_iff, carryBalance, pure, Except.pure, ensure_ok_iff,
+    Except.ok.injEq] at replay
   obtain ⟨_, ⟨headed, headerOk, rfl⟩, ⟨executed, execEvents⟩, executionRec, _,
     ⟨revealed, randaoOk, rfl⟩, _, ⟨voted, eth1Ok, rfl⟩, expected, expectedOk, _, countOk,
     ⟨proposed, propEvents⟩, proposedRec, ⟨slashedS, slashEvents⟩, slashedRec,
@@ -659,12 +663,13 @@ theorem blockReplay_proved :
     have k9 := keptFold (fun _ _ _ one => ⟨registryLifecycle_processVoluntaryExit one,
       effectiveKept_voluntaryExit one⟩) (by simpa only [← Array.foldlM_toList] using exitedOk)
     have k10 : RegistryLifecycle exited changed ∧ EffectiveKept exited changed := by
-      simp only [processBlsToExecutionChanges, capella, ↓reduceDIte] at changedOk
+      simp only [processBlsToExecutionChanges, capella, beforePq, and_self, ↓reduceDIte]
+        at changedOk
       exact keptFold (fun _ _ _ one => ⟨registryLifecycle_processBlsToExecutionChange one,
         effectiveKept_blsChange one⟩) (by simpa only [← Array.foldlM_toList] using changedOk)
     have k11 := keptFold (fun _ _ _ one => ⟨registryLifecycle_processDepositRequest one,
       effectiveKept_depositRequest one⟩) (by simpa only [← Array.foldlM_toList] using requestedOk)
-    have k12 := keptFold (fun _ _ _ one => ⟨registryLifecycle_processWithdrawalRequest one,
+    have k12 := keptFold (fun _ _ _ one => ⟨registryLifecycle_processWithdrawalRequest_atFork one,
       effectiveKept_withdrawalRequest one⟩)
       (by simpa only [← Array.foldlM_toList] using withdrawnOk)
     exact keptTrans k1 <| keptTrans k2 <| keptTrans k3 <| keptTrans k4 <| keptTrans k5 <|
@@ -771,7 +776,7 @@ theorem blockReplay_proved :
     (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
       (List.mem_append_left _ (List.mem_append_right _ (List.mem_singleton_self _))))))))).1
   have syncBound := (bounded _ (List.mem_append_right _ (List.mem_singleton_self _))).1
-  have exitsList : signed.message.body.voluntaryExits.data.toList.foldlM
+  have exitsList : (signed.message.body.voluntaryExits beforePq).data.toList.foldlM
       (processVoluntaryExit config checks) deposited = .ok exited := by
     simpa only [Array.foldlM_toList] using exitedOk
   have requestsList :
@@ -854,7 +859,8 @@ private theorem deposit_churn_le_exits {g x a : ForkedBeaconState preset}
     (validators : cached.validators = a.state.validators) (slot : cached.slot = a.state.slot)
     -- Those stages keep activity and effective balances.
     (trace : EpochTrace (EpochStage.action config checks)
-      [.justification, .inactivity, .rewards, .registry, .slashings, .eth1Reset] cached reset)
+      [.justification, .inactivity, .rewards, .reserveRewards, .registry, .slashings, .eth1Reset]
+      cached reset)
     -- So that churn reads the total active balance at `a`, which the ceiling bounds.
     (churnOk : depositChurnLimit config reset = .ok churn) :
     -- From Electra the flow of an epoch is the activation and exit churn of the ceiling.
@@ -890,6 +896,7 @@ private theorem depositExits_proved {g x y : ForkedBeaconState preset}
             (exitFlowAt (config := config) x high)).sum := by
   obtain ⟨genesis, parameters, caps, aligned, early, endEpoch, guard⟩ := id supported
   have bound := funding_deposit_run_rate shared tail genesis high endEpoch events replayed
+    (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide))))
     (fun e => exitFlowAt (config := config) x high (e - (getCurrentEpoch x.state).toNat))
     (fun pre _ _ aFork aEpoch cached reset churn validators slot trace churnOk =>
       deposit_churn_le_exits shared pre high
