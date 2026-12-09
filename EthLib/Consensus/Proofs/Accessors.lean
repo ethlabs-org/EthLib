@@ -1354,6 +1354,17 @@ theorem getCommitteeCountPerSlotChecked_ok {state : BeaconState preset fork} {ep
   obtain ⟨-, value⟩ := ofNatChecked_ok_iff.mp convertedOk
   rw [getCommitteeCountPerSlot, ← value, Nat.toUInt64_eq, UInt64.ofNat_toNat]
 
+/-- A beacon committee that has a value read the checked count of the epoch of its slot, which
+agrees with the pure count. -/
+theorem getCommitteeCountPerSlotChecked_of_getBeaconCommittee {state : BeaconState preset fork}
+    {slot : Slot} {index : CommitteeIndex} {committee : Array ValidatorIndex}
+    (computed : getBeaconCommittee state slot index = .ok committee) :
+    getCommitteeCountPerSlotChecked state (computeEpochAtSlot preset slot) =
+      .ok (getCommitteeCountPerSlot state (computeEpochAtSlot preset slot)) := by
+  simp only [getBeaconCommittee, bind_ok_iff] at computed
+  obtain ⟨_, shuffledOk, -⟩ := computed
+  exact getCommitteeCountPerSlotChecked_of_attesterShuffle shuffledOk
+
 /-- A beacon committee that has a value is one committee cut from the active indices.
 
 Its position counts the committees of the earlier slots of the epoch, then its index.

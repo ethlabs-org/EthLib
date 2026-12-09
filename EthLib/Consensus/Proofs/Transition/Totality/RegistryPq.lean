@@ -236,4 +236,37 @@ theorem AttestingSetsActive.of_processRegistryUpdates {config : Config}
   rw [located, Option.some.injEq] at read''
   exact read'' ▸ still
 
+/-- The seed lookaheads of a preset are ordered: the least is below the largest.
+
+A set that the epoch update writes `MIN_SEED_LOOKAHEAD + 1` epochs ahead is then tagged before
+the first epoch an exit may take. -/
+abbrev Preset.SeedLookaheadsOrdered (preset : Preset) : Prop :=
+  preset.MIN_SEED_LOOKAHEAD.toNat < preset.MAX_SEED_LOOKAHEAD.toNat
+
+/-- The mainnet preset orders its seed lookaheads, 1 below 4. -/
+theorem Preset.seedLookaheadsOrdered_mainnet : Preset.mainnet.SeedLookaheadsOrdered := by
+  decide
+
+/-- The minimal preset orders its seed lookaheads, 1 below 4. -/
+theorem Preset.seedLookaheadsOrdered_minimal : Preset.minimal.SeedLookaheadsOrdered := by
+  decide
+
+/-- From PQ, the registry pass keeps every attesting-set member active at its epoch.
+
+Each held non-empty set is tagged at most `MIN_SEED_LOOKAHEAD + 1` epochs after the current one,
+the window of the epoch update, and the preset orders its seed lookaheads. -/
+theorem AttestingSetsActive.of_processRegistryUpdates_of_window {config : Config}
+    {state after : BeaconState preset fork} (pq : .pq ≤ fork)
+    (computed : processRegistryUpdates config state = .ok after)
+    (active : AttestingSetsActive state) (lookaheads : preset.SeedLookaheadsOrdered)
+    (window : ∀ (pq : .pq ≤ fork) (epoch : Epoch) (attestingSet : AttestingSet preset),
+      getAttestingSet state pq epoch = .ok attestingSet → attestingSet.members ≠ [] →
+        epoch.toNat ≤ (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) :
+    AttestingSetsActive after :=
+  AttestingSetsActive.of_processRegistryUpdates pq computed active fun epoch attestingSet read
+      nonempty => by
+    have := window pq epoch attestingSet read nonempty
+    unfold Preset.SeedLookaheadsOrdered at lookaheads
+    omega
+
 end EthLib.Consensus
