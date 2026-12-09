@@ -510,6 +510,7 @@ private theorem cohorts_epoch (early : fork < .pectra)
     all_goals
       have same := edge.validators_eq ⟨nofun, nofun, nofun,
         fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))⟩
+        fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))
       exact ⟨.of_data (congrArg (·.data) same), Nat.le_of_eq (congrArg (·.data.size) same).symm⟩
   exact ⟨before, registered, .of_data (congrArg (·.data) first.1),
     registeredOk, last.1, first.2, congrArg (·.data.size) first.1,
@@ -1164,7 +1165,8 @@ theorem effectiveWeight_le_cap {g x : ForkedBeaconState preset}
     have member := List.mem_of_find?_eq_some found
     have bound := capped v (by simpa using member)
     have noElectra : ¬ Fork.pectra ≤ x.fork := Nat.not_le_of_lt early
-    simpa [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, noElectra] using
+    have noPq : ¬ Fork.pq ≤ x.fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
+    simpa [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, noElectra, noPq] using
       (UInt64.le_iff_toNat_le.mp bound)
 
 private theorem count_epoch_window (vs : List Validator) (field : Validator → Epoch)
