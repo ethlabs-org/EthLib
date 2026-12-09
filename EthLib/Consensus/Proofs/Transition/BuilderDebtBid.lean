@@ -494,8 +494,9 @@ theorem BuilderDebtCovered.processParentExecutionPayload {gloas : .glamsterdam �
       (fun _ _ _ before ok => before.processBuilderExitRequest ok) deposited exitsOk
     exact BuilderDebtSettled.of_eq (state := requested) rfl rfl rfl rfl exited
   -- From PQ the preregistrations and the voluntary exits follow; they keep the builder fields.
-  obtain ⟨settled, _, _, _, _, exitedState, _, requested, _, settledOk, depositsOk,
-    withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk, requestedOk, -, rfl⟩ :=
+  obtain ⟨settled, _, _, _, _, exitedState, _, _, requested, _, settledOk, depositsOk,
+    withdrawalsOk, consolidationsOk, buildersOk, exitsOk, registeredOk, preregisteredOk,
+    requestedOk, -, rfl⟩ :=
     applyParentExecutionPayload_ok_of_pq pq applied
   have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
   have paid := holds.settleParentPayment newer settledOk
@@ -505,7 +506,13 @@ theorem BuilderDebtCovered.processParentExecutionPayload {gloas : .glamsterdam �
     (fun _ _ _ before ok => before.processBuilderDepositRequest ok) validators buildersOk
   have exited := foldlM_ok_invariant (fun s => BuilderDebtSettled s gloas)
     (fun _ _ _ before ok => before.processBuilderExitRequest ok) deposited exitsOk
+  -- A late registration writes one eligibility epoch and the registrations only.
+  have registeredFrame := BuilderFrame.foldlM (fun _ _ _ ok => by
+      rcases processValidatorPqRegistrationRequestPq_eq ok with rfl | ⟨_, _, _, _, -, -, -, rfl⟩
+      · exact .refl _
+      · constructor <;> rfl) registeredOk
   have pqFrame : BuilderFrame exitedState requested :=
+    registeredFrame.trans <|
     (BuilderFrame.foldlM (fun _ _ _ ok => builderFrame_processValidatorPreregistrationRequest ok)
       preregisteredOk).trans
     (BuilderFrame.foldlM (fun _ _ _ ok => builderFrame_processVoluntaryExitRequest ok)
