@@ -95,8 +95,19 @@ theorem upgradeAttestingSets_frame {config : Config} {p q : BeaconState preset .
     (ok : upgradeAttestingSets config p = .ok q) :
     q = { p with attestingSets := q.attestingSets } := by
   unfold upgradeAttestingSets at ok
+  obtain ⟨middle, middleOk, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨_, -, folded⟩ := bind_ok_iff.mp ok
-  exact foldlM_writeUpgradeAttestingSet_frame folded
+  -- The empty set of the epoch before the upgrade (spec 48c8fb1c7) writes only the ring.
+  have first : middle = { p with attestingSets := middle.attestingSets } := by
+    unfold writeUpgradePreviousSet at middleOk
+    dsimp only at middleOk
+    split at middleOk
+    · obtain ⟨_, -, middleOk⟩ := bind_ok_iff.mp middleOk
+      cases middleOk
+      rfl
+    · cases middleOk
+      rfl
+  rw [foldlM_writeUpgradeAttestingSet_frame folded, first]
 
 /-- A successful upgrade of a merged Heze state: the validators of `computeValidators`, the
 balances, the slot and header, the builders of `computeBuilders` with the payments and

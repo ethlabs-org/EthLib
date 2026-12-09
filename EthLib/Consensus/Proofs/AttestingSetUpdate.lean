@@ -750,10 +750,6 @@ theorem processAttestingSetUpdate_spec {state after : BeaconState preset fork} {
   intro late read attestingSet readOk
   unfold getAttestingSet at readOk ⊢
   dsimp only at readOk ⊢
-  by_cases early : read < state.forkVersions.epoch
-  · simp only [early, ↓reduceIte] at readOk ⊢
-    exact .inr readOk
-  simp only [early, ↓reduceIte] at readOk ⊢
   by_cases same : epoch % preset.ATTESTING_SET_EPOCHS = read % preset.ATTESTING_SET_EPOCHS
   · -- The slot of the update epoch holds the written set, whose epoch must be the read.
     rw [show readCircular ring read = .ok written by
