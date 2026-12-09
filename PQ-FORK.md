@@ -958,6 +958,23 @@ The list, from the pinned specs:
   `getExecutionPayloadEnvelopeSignature` in `HonestBuilder.lean` signs with BLS before PQ, and throws `BuilderSigningError.noXmssSigner` from PQ.
 
 The export `getValidatorSignatureOf` does not reach PQ: `forkOf` accepts forks only up to Heze (`forkUpTo .hegota`), so it rejects `pq` as not yet specified.
+
+#### Fork-choice rules across the upgrade
+
+The approved `pq-fast/gloas-min-epoch-deposits` specification adds two fork-choice rules at the upgrade ([fork-choice.md:34–45](https://github.com/ethlabs-org/consensus-specs/blob/27afa04f6ce824a9912ade1f87978df22a9a19b8/specs/_features/pq/fork-choice.md#L34-L45), workbench#13 r433).
+They are not translated, because the store is single-fork.
+
+- **Owner:** lane D (T-01a253c0-14af, Caspar side).
+- **End state:** a store over either fork, translated with the port of that specification.
+- **Upgrade on read.** Every state from before the upgrade that fork choice or fast confirmation reads is replaced by `upgrade_to_pq` of a copy of it.
+  A checkpoint state of an epoch before the upgrade is upgraded in its own epoch.
+  Any other state is first processed by Heze up to the upgrade epoch.
+  Today: `Store preset fork` holds its blocks, block states and checkpoint states at one fork, and `computeCheckpointState` advances a block state with no upgrade.
+- **Pre-PQ attestations ignored.** An attestation whose target epoch is before `PQ_FORK_EPOCH` is ignored.
+  Today: `validateOnAttestation` has no such check, and a single-fork PQ store holds no Heze state.
+- **Scope of the store theorems.** They hold for a single-fork store: its anchor and every block are of one fork, so none of them crosses the upgrade.
+- **Fast confirmation across the upgrade.** The specification itself says fast confirmation should not confirm a block across the upgrade until the justified checkpoint is at or after the upgrade epoch ([fork.md:66–71](https://github.com/ethlabs-org/consensus-specs/blob/27afa04f6ce824a9912ade1f87978df22a9a19b8/specs/_features/pq/fork.md#L66-L71)).
+  The fast-confirmation theorems state nothing across the upgrade either, so this cut matches the specification.
 Once the export accepts `pq`, these duties return the library's `.noXmssSigner` error there.
 The three generic request-root equalities and the private attestation signing equality require `fork < .pq`.
 
