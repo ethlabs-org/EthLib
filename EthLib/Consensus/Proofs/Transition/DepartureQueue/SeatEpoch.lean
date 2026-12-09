@@ -302,7 +302,7 @@ private theorem replace_step {f : Fork} {electra : .pectra ≤ f} {pq : .pq ≤ 
         getCurrentEpoch u < (records u pq)[k].attesterExitEpoch)
     (bound : ref replaced ≤ balance)
     (entrant : balance.toNat ≤ max (ref index).toNat
-      (max preset.MIN_ACTIVATION_BALANCE.toNat preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat))
+      (capMaxAt preset f).toNat)
     (replace : replaceAttestingValidator config u pq replaced index balance = .ok t) :
     ∃ called : IndexedDepartureCall preset config,
       called.index = some replaced.toNat ∧ SeatRun ref electra pq u t [called] := by
@@ -355,21 +355,18 @@ private theorem replace_step {f : Fork} {electra : .pectra ≤ f} {pq : .pq ≤ 
       subst last
       exact absurd rfl finite
 
-/-- A seat balance is at most the effective balance or the larger cap. -/
+/-- A seat balance is at most the effective balance or the largest cap of its fork. -/
 private theorem seat_le {f : Fork} {u : BeaconState preset f} {index : ValidatorIndex}
-    {seat : Gwei} (computed : getSeatEffectiveBalance u index = .ok seat) :
-    seat.toNat ≤ max (effectiveAtIndex u index).toNat
-      (max preset.MIN_ACTIVATION_BALANCE.toNat preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) := by
+    (caps : CapOrder preset) {seat : Gwei}
+    (computed : getSeatEffectiveBalance u index = .ok seat) :
+    seat.toNat ≤ max (effectiveAtIndex u index).toNat (capMaxAt preset f).toNat := by
   simp only [getSeatEffectiveBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq]
     at computed
   obtain ⟨v, found, _, _, rfl⟩ := computed
   have read := getValidator_eq_ok_iff.mp found
   have effective : effectiveAtIndex u index = v.effectiveBalance := by
     simp [effectiveAtIndex, read]
-  have cap : (getMaxEffectiveBalance preset v).toNat ≤
-      max preset.MIN_ACTIVATION_BALANCE.toNat preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
-    unfold getMaxEffectiveBalance
-    split <;> omega
+  have cap := UInt64.le_iff_toNat_le.mp (withdrawalMaxEffectiveBalance_le_capMaxAt caps f v)
   rw [effective, UInt64.toNat_max, UInt64.toNat_min]
   omega
 
@@ -424,7 +421,7 @@ private theorem replaces_run {f : Fork} {electra : .pectra ≤ f} {pq : .pq ≤ 
       (∀ p ∈ ps, ∀ (x : BeaconState preset f) (seat : Gwei), Keep w x →
         getSeatEffectiveBalance x p.1 = .ok seat → ref p.2 ≤ seat ∧
           seat.toNat ≤ max (ref p.1).toNat
-            (max preset.MIN_ACTIVATION_BALANCE.toNat preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)) →
+            (capMaxAt preset f).toNat) →
       ps.foldlM (init := u) (fun state (index, replaced) => do
           let seatBalance ← getSeatEffectiveBalance state index
           replaceAttestingValidator config state pq replaced index seatBalance) = .ok t →
@@ -501,7 +498,7 @@ private theorem holder_le_top {f : Fork} {pq : .pq ≤ f} {w : BeaconState prese
 
 A newcomer has no record, since every record names an activated validator. -/
 private theorem seats_run {f : Fork} {electra : .pectra ≤ f} {pq : .pq ≤ f}
-    {w t : BeaconState preset f}
+    {w t : BeaconState preset f} (caps : CapOrder preset)
     (activated : ∀ r ∈ records w pq, ∃ v, w.validators.data[r.validatorIndex.toNat]? = some v ∧
       v.activationEpoch ≠ FAR_FUTURE_EPOCH)
     (indexable : w.validators.data.size ≤ 2 ^ 64)
@@ -597,7 +594,7 @@ private theorem seats_run {f : Fork} {electra : .pectra ≤ f} {pq : .pq ≤ f}
         · exact ⟨_, ‹_›⟩
       have same := keep.effectiveAtIndex uFound
       refine ⟨UInt64.le_trans (holder_le_top top notTop ((holderIff _).mp heldIn).2 found far)
-        ?_, same ▸ seat_le seatOk⟩
+        ?_, same ▸ seat_le caps seatOk⟩
       obtain ⟨wv, wOk, wLe⟩ := effectiveBalance_le_getSeatEffectiveBalance seatOk
       have atW : effectiveAtIndex x p.1 = wv.effectiveBalance := by
         simp [effectiveAtIndex, getValidator_eq_ok_iff.mp wOk]
@@ -656,7 +653,7 @@ private theorem ActiveRef.of_run {f : Fork} {ref other : ValidatorIndex → Gwei
 /-- A top-up books one call when its validator replaces a holder, and else nothing. -/
 private theorem topUp_run {f : Fork} {electra : .pectra ≤ f} {pq : .pq ≤ f}
     {ref : ValidatorIndex → Gwei} {a b : BeaconState preset f} {index : ValidatorIndex}
-    {amount : Gwei} (held : ActiveRef ref a)
+    {amount : Gwei} (caps : CapOrder preset) (held : ActiveRef ref a)
     (computed : applyTopUp config a pq index amount = .ok b) :
     ∃ calls : List (IndexedDepartureCall preset config), SeatRun ref electra pq a b calls := by
   unfold applyTopUp at computed
@@ -711,13 +708,14 @@ private theorem topUp_run {f : Fork} {electra : .pectra ≤ f} {pq : .pq ≤ f}
       rw [position] at position'
       cases position'
       exact late)
-    (effective ▸ UInt64.le_of_lt lt) (heldC index entrantActive ▸ seat_le seatOk) replaceOk
+    (effective ▸ UInt64.le_of_lt lt) (heldC index entrantActive ▸ seat_le caps seatOk) replaceOk
   exact ⟨[] ++ [called], first.trans replaceRun⟩
 
 /-- From PQ, a pending deposit books a call only for a top-up that replaces a holder. -/
 private theorem deposit_run {f : Fork} {electra : .pectra ≤ f} {pq : .pq ≤ f}
     {ref : ValidatorIndex → Gwei} {a b : BeaconState preset f} {d : PendingDeposit}
-    (held : ActiveRef ref a) (computed : applyPendingDepositPq config checks a pq d = .ok b) :
+    (caps : CapOrder preset) (held : ActiveRef ref a)
+    (computed : applyPendingDepositPq config checks a pq d = .ok b) :
     ∃ calls : List (IndexedDepartureCall preset config), SeatRun ref electra pq a b calls := by
   have slot := (applyPendingDepositPq_forkActiveAt computed).1
   have active := (stepKeeps_applyPendingDepositPq computed).2.2 (getCurrentEpoch a)
@@ -728,7 +726,7 @@ private theorem deposit_run {f : Fork} {electra : .pectra ≤ f} {pq : .pq ≤ f
   split at computed
   · simp only [bind_ok_iff, liftAccessor_ok] at computed
     obtain ⟨_, _, top⟩ := computed
-    exact topUp_run held top
+    exact topUp_run caps held top
   obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp computed
   cases creates
   · cases rest
@@ -749,7 +747,7 @@ private theorem deposit_run {f : Fork} {electra : .pectra ≤ f} {pq : .pq ≤ f
 
 /-- From PQ, the pending deposits book one call for each holder that a top-up replaces. -/
 private theorem deposits_run {f : Fork} {electra : .pectra ≤ f} (pq : .pq ≤ f)
-    {w t : BeaconState preset f}
+    {w t : BeaconState preset f} (caps : CapOrder preset)
     (computed : processPendingDepositsAtFork config checks w electra = .ok t) :
     ∃ calls : List (IndexedDepartureCall preset config),
       SeatRun (effectiveAtIndex w) electra pq w t calls := by
@@ -765,7 +763,7 @@ private theorem deposits_run {f : Fork} {electra : .pectra ≤ f} (pq : .pq ≤ 
   · obtain ⟨middle, first, firstRun⟩ := one held
     obtain ⟨last, second, secondRun⟩ := two middle
     exact ⟨last, _, firstRun.trans secondRun⟩
-  · obtain ⟨calls, run⟩ := deposit_run held step
+  · obtain ⟨calls, run⟩ := deposit_run caps held step
     exact ⟨held.of_run run, calls, run⟩
 
 /-! ## The other stages of the epoch -/
@@ -1155,7 +1153,8 @@ Seat updates and top-ups book the consolidation queue, and cover each handover.
 
 Every other exit is at the current epoch. -/
 private theorem epoch_seats_pq {fork : Fork} {s t : BeaconState preset fork} (pq : .pq ≤ fork)
-    (indexable : s.RegistryIndexable) (wellFormed : RecordsWellFormed config s pq)
+    (caps : CapOrder preset) (indexable : s.RegistryIndexable)
+    (wellFormed : RecordsWellFormed config s pq)
     (ok : processEpoch config checks s = .ok t) :
     ∃ exits consolidations : List (IndexedDepartureCall preset config),
       PqCoverage (getCurrentEpoch s).toNat s t (exits ++ consolidations) ∧
@@ -1236,14 +1235,14 @@ private theorem epoch_seats_pq {fork : Fork} {s t : BeaconState preset fork} (pq
     obtain ⟨v, read, notFar⟩ := wellFormed.activated r member
     obtain ⟨x, read', same⟩ := eject.marks.2.2 _ v (by rw [prunedData]; exact read)
     exact ⟨x, read', same ▸ notFar⟩
-  obtain ⟨seats, seatRun⟩ := seats_run (electra := electra) activated
+  obtain ⟨seats, seatRun⟩ := seats_run (electra := electra) caps activated
     (by rw [sizeEq]; exact indexable) seatOk
   obtain ⟨uRecords, uSlot, uQueues, uEffective, uExit⟩ := unseated_frame electra exitOk
   -- The pending deposits.
   have depositsOk : processPendingDepositsAtFork config checks reset electra = .ok deposited := by
     simpa only [EpochStage.Edge, electra, ↓reduceDIte] using
       EpochStage.action_cases.mp depositedOk
-  obtain ⟨tops, depositRun⟩ := deposits_run pq depositsOk
+  obtain ⟨tops, depositRun⟩ := deposits_run pq caps depositsOk
   -- The totals at the call sites are the total of the epoch's input.
   have totalPruned : getTotalActiveBalance pruned = getTotalActiveBalance s :=
     (prune_total uniqueReserved pruneOk).trans (head.total pq)
