@@ -206,7 +206,7 @@ private theorem upgradeToPq_participation {config : Config} {pre : BeaconState p
     obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
     exact ⟨rfl, rfl⟩
   · revert ok
-    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
+    cases computeAttesterRecords config.CORE_SIZE pre <;>
       simp [liftSsz, Except.mapError, bind, Except.bind]
 
 /-- Each upgrade keeps the absence of signers, and of signers in the current epoch. -/

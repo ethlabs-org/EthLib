@@ -127,8 +127,8 @@ def processRegistryUpdates (config : Config) (state : BeaconState preset fork) :
   --
   -- That pass is the rule of EIP-7251.
   --
-  -- From PQ it is that pass again, since spec fa80959a1 (WIP mirror of pq-fast/gloas-min-ring
-  -- fa80959a1) drops the PQ modification of `process_registry_updates`.
+  -- From PQ it is that pass again, since spec 0ea9ee01d (WIP mirror of pq-fast/gloas-min-ring
+  -- 0ea9ee01d) drops the PQ modification of `process_registry_updates`.
   if .pectra ≤ fork then do
     -- They are activated at the first epoch an activation may take.
     let activationEpoch ←
@@ -148,13 +148,13 @@ def processRegistryUpdates (config : Config) (state : BeaconState preset fork) :
 
 /-! ## PQ attesting set update -/
 
-/-- PQ `process_attesting_set_update`, at spec [fa80959a1] (WIP mirror of pq-fast/gloas-min-ring
-fa80959a1): the state with the attesting set of the epoch after next fixed.
+/-- PQ `process_attesting_set_update`, at spec [0ea9ee01d] (WIP mirror of pq-fast/gloas-min-ring
+0ea9ee01d): the state with the attesting set of the epoch after next fixed.
 
 Its candidates, core and orbit are read from the state at the end of the current epoch, when the
 seed of that epoch is fixed. `update_core` also writes `core_entry_balance`.
 
-[fa80959a1]: https://github.com/ethlabs-org/consensus-specs/blob/fa80959a1/specs/_features/pq/beacon-chain.md#new-process_attesting_set_update
+[0ea9ee01d]: https://github.com/ethlabs-org/consensus-specs/blob/0ea9ee01d/specs/_features/pq/beacon-chain.md#new-process_attesting_set_update
 -/
 def processAttestingSetUpdate (config : Config) (state : BeaconState preset fork)
     (pq : .pq ≤ fork) : Except AccessorError (BeaconState preset fork) := do
@@ -306,8 +306,8 @@ def updateEffectiveBalance (state : BeaconState preset fork) (index : Nat) :
   let balance ← liftAccessor (getBalanceAt state index)
   -- The largest effective balance is that of the fork and, from Electra, of the credentials.
   --
-  -- From PQ it is `get_max_effective_balance` again: spec fa80959a1 drops the cap of a validator
-  -- outside the attesting set (WIP mirror of pq-fast/gloas-min-ring fa80959a1).
+  -- From PQ it is `get_max_effective_balance` again: spec 0ea9ee01d drops the cap of a validator
+  -- outside the attesting set (WIP mirror of pq-fast/gloas-min-ring 0ea9ee01d).
   let cap := withdrawalMaxEffectiveBalance preset fork validator
   let effectiveBalance ← updatedEffectiveBalance preset cap balance validator.effectiveBalance
   liftAccessor (state.setValidatorAt index { validator with effectiveBalance })

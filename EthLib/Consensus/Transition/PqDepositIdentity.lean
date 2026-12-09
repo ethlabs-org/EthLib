@@ -61,19 +61,18 @@ def createsValidator (config : Config) (checks : SignatureChecks) (deposit : Pen
   isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
     deposit.amount deposit.signature
 
-/-- Whether the new validator of a deposit, with the effective balance, is registered.
+/-- Whether the new validator of a deposit is registered: it names an XMSS public key that no
+registration holds, whatever its balance, as PQ `apply_pending_deposit` at spec 0ea9ee01d says
+(WIP mirror of pq-fast/gloas-min-ring 0ea9ee01d, as EIP-8530).
 
-A registered validator competes for a seat once its eligibility epoch is finalized.
-
-Any other new validator stays unregistered, and the next seat pass exits it. -/
-def mayEnter (state : BeaconState preset fork) (heze : .hegota ≤ fork) (deposit : PendingDeposit)
-    (effectiveBalance : Gwei) : Bool :=
+A registered validator is activated as before the upgrade and becomes a candidate of the attesting
+set. Any other new validator stays unregistered and is activated as idle stake. -/
+def mayEnter (state : BeaconState preset fork) (heze : .hegota ≤ fork) (deposit : PendingDeposit) :
+    Bool :=
   -- The deposit names an XMSS public key.
   isXmssDeposit deposit &&
     -- No registration holds that key.
-    !isRegisteredXmssPubkey state heze (xmssPubkeyOf deposit.pubkey) &&
-    -- The effective balance is at least the activation balance.
-    preset.MIN_ACTIVATION_BALANCE ≤ effectiveBalance
+    !isRegisteredXmssPubkey state heze (xmssPubkeyOf deposit.pubkey)
 
 /-- The state with a registration of the PQ data of the deposit for the validator at the index.
 

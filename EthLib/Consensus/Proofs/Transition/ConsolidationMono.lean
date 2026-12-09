@@ -833,7 +833,7 @@ theorem upgradeToPq_earliestConsolidationEpoch {pre : BeaconState preset .hegota
     obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
     exact ⟨rfl, rfl⟩
   · revert ok
-    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
+    cases computeAttesterRecords config.CORE_SIZE pre <;>
       simp [liftSsz, Except.mapError, bind, Except.bind]
 
 /-- The slot that crosses from Heze to PQ: the run bound starts at the first PQ state.
