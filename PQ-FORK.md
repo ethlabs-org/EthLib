@@ -567,6 +567,32 @@ The `effectiveBalance_le_of_leakRun` and `twoThirds_of_leakRun` drafts change on
 The voter caller mirrors `capped` at `b0d891d6c`.
 The exact run build stopped in `Stake` and `Committees`; the combined dependency build stopped in `ActiveKept`, before reaching the run theorem.
 
+### The near exit reserve bound holds from Electra, with one fork-schedule cut
+
+`Run.exitReserveWithin_le` bounds the near exit reserve of a state from Electra at every fork, including PQ.
+This widens its coverage: it took `early : fork < .pq` before, and so did its `RunBounded` corollary.
+From PQ a seat holder that a handover replaces leaves at the epoch its replacer books in the consolidation queue.
+Its effective balance is at most that booking (`processSeatUpdates_of_booked`, `applyTopUp_booked`), so the consolidation churn of `exitReserveBoundWithin` covers it.
+The exits that PQ writes without the queue are at most the current epoch, so they are never in the window.
+These are the upgrade's lowered exits, the unseated entrants and the created-exited deposits.
+
+The theorem takes `separated : ForkEpochsSeparated` in place of `early : fork < .pq`.
+Its `order` premise is still `ExitChurnOrder`.
+`separated` cuts a slot that upgrades a state both to Electra and to PQ.
+`ForkEpochsOrdered` allows that slot when the two fork epochs are equal.
+No planned network crosses both in one slot.
+On the minimal configuration Electra never starts, so the theorem is already silent there.
+It also takes `booked`: from PQ, the end of the consolidation queue of each state of the run is below `FAR`.
+`Run.exitReserveWithin_le_of_runBounded` discharges it from the exit ceiling of `RunBounded`.
+Both theorems also take `risesHandover`, a new assumption.
+It says that a replaced seat holder's effective balance at the source is at most its effective balance at the handover plus `R`.
+It extends `rises` from departure charges to handover charges and is open, like `rises`.
+
+A validator of the window is active at the source.
+`mem_exitWindow` gives two ways for it to leave within the window.
+Either its own exit epoch is in the window, or, from PQ, its first attester record ends in the window.
+The first is a departure charge and the second a handover charge, so each window validator has one call.
+
 ### Fast confirmation uses activity at the balance source's fork
 
 `ForkChoice/FastConfirmation.lean` uses `isActiveValidatorAtFork fork` at the balance source's current epoch for partial committee weight (line 187), support (227) and equivocation (247).
