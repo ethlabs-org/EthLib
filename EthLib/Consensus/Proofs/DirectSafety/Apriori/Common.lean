@@ -152,7 +152,9 @@ private theorem cached_active_member {fork : Fork} {s : BeaconState preset fork}
   obtain ⟨i, active, found⟩ := member
   rw [← getActiveValidatorIndicesChecked_ok checked] at active
   obtain ⟨v, read, active⟩ := (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mp active
-  exact ⟨i.toNat, v, read, by simpa [read] using found, active⟩
+  -- An attesting key is active.
+  exact ⟨i.toNat, v, read, by simpa [read] using found,
+    isActiveValidator_of_isAttestingAtFork read active⟩
 
 /-- Assigned exits before the selected cutoff cannot reappear in a call's recent support. -/
 private theorem selected_call_absence {g x y : ForkedBeaconState preset}
@@ -211,7 +213,10 @@ private theorem selected_call_absence {g x y : ForkedBeaconState preset}
     have farNat : (UInt64.ofNat (2 ^ 64 - 1)).toNat = 2 ^ 64 - 1 := by decide
     rw [farNat] at exited
     omega
-  obtain ⟨v, read, life⟩ := pre.registryLifecycle.validators i old found
+  -- Across the run an assigned exit is kept or lowered, at every fork.
+  --
+  -- An earlier exit only sharpens the clash with recent activity.
+  obtain ⟨v, read, life⟩ := pre.registryLifecycleTo.validators i old found
   obtain ⟨w, wRead, keySame⟩ := validators_getElem?_of_validatorKeys_prefix
     (validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps).1 found
   have equal : w = v := Option.some.inj (wRead.symm.trans read)
@@ -222,7 +227,7 @@ private theorem selected_call_absence {g x y : ForkedBeaconState preset}
     exact List.inj_on_of_nodup_map unique
       (by simpa using Array.mem_of_getElem? readZ)
       (by simpa using Array.mem_of_getElem? cachedRead) (keyZ.trans keyV.symm)
-  have exitSame := congrArg UInt64.toNat (life.exitEpoch assigned)
+  have exitLe := UInt64.le_iff_toNat_le.mp (life.exit_le assigned)
   have previous := getPreviousEpoch_toNat call.cached
   obtain ⟨recent, _⟩ := Finset.mem_filter.mp recent
   rcases Finset.mem_union.mp recent with active | active
@@ -639,7 +644,9 @@ theorem penaltyProducer_pre {g x y : ForkedBeaconState preset}
     (guarded_fork_regime (shared.append tail) genesis high endEpoch guard).2.resolve_left
       notElectra
   refine (List.sum_le_sum fun e _ => producer_le_cohort x
-    (run_justified_separated shared genesis).1.registryIndexable (floorPenaltyDebit · e)).trans ?_
+    (run_justified_separated shared genesis).1.registryIndexable
+    (x.state.attesterRecordsUnique_of_lt (Nat.lt_trans before (by decide)))
+    (floorPenaltyDebit · e)).trans ?_
   refine pre_run_penalties_upto shared tail high supported early ?_ (ix x y + 1) ?_ replayed
   · intro u head _ prior total read
     have within : (getCurrentEpoch u.state).toNat ≤ high + 1 := by omega
@@ -1748,13 +1755,18 @@ No initial tag is fresh, so the assignment cut holds for any rounding.
 The initial ownership covers the endpoint and the future effective balances at `x`. -/
 theorem reservedFrame_initial {g x : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (high : Nat) (electraX : .pectra ≤ x.fork) (rounding : Nat → Nat) :
+    (high : Nat) (electraX : .pectra ≤ x.fork) (rounding : Nat → Nat)
+    -- From PQ each key active at `x` in the current or previous epoch attests then.
+    (atPq : .pq ≤ x.fork → ∀ (i : Nat) (v : Validator), x.state.validators.data[i]? = some v →
+      ∀ epoch, (epoch = getCurrentEpoch x.state ∨ epoch = getPreviousEpoch x.state) →
+      isActiveValidator v epoch = true →
+      isAttestingAtFork x.state (UInt64.ofNat i) v epoch = true) :
     ∃ owned : Ownership, OwnedInitial x high owned ∧
       ReservedFrame (config := config) (checks := checks) x high rounding x x
         (getCurrentEpoch x.state) (getCurrentEpoch x.state)
         (initialTags (x.state.pendingConsolidations electraX).data.toList) owned owned ∧
       EndpointCoverAll x x owned ∧ FutureEffectiveCover x x owned := by
-  obtain ⟨_, rfl, initial, reserve⟩ := initialOwnership_exists shared genesis high
+  obtain ⟨_, rfl, initial, reserve⟩ := initialOwnership_exists shared genesis high atPq
   have queueEq : pendingQueue x = (x.state.pendingConsolidations electraX).data.toList := by
     simp only [pendingQueue, electraX, ↓reduceDIte]
   have erasure : QueueErasure (initialTags (x.state.pendingConsolidations electraX).data.toList)
@@ -1769,7 +1781,8 @@ theorem reservedFrame_initial {g x : ForkedBeaconState preset}
     obtain ⟨_, _, rfl⟩ := member
     cases fresh
   refine ⟨_, initial, reservedFrame_refl ?_ assignment erasure,
-    initialOwnership_endpointCover shared genesis high, initialOwnership_futureCover x high⟩
+    initialOwnership_endpointCover shared genesis high
+      (fun pq i v found => atPq pq i v found _ (.inl rfl)), initialOwnership_futureCover x high⟩
   rw [initialTags_entries, ← queueEq]
   exact reserve
 

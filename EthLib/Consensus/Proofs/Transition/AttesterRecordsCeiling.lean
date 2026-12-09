@@ -30,10 +30,13 @@ theorem Run.recordsWellFormed_of_pqRunCeiling {g y : ForkedBeaconState preset}
   -- A block keeps the fork, so the step into PQ is a slot.
   have crossing : RunCharged epochCharge 0 x p := by
     cases step with
-    | slot ok => exact runCharged_advanceSlotAcross_into law ok pqp
+    | slot ok =>
+      exact runCharged_advanceSlotAcross_into law (fun pq => absurd pq (Nat.not_le_of_lt before))
+        ok pqp
     | block _ _ _ _ => exact absurd pqp (Nat.not_le_of_lt before)
   have charged : RunCharged epochCharge suffix.blocks x y := by
-    simpa using crossing.trans (Run.runCharged law pqp suffix)
+    simpa using crossing.trans
+      (Run.runCharged law pqp (Run.invariant holds (pre.snoc step)) suffix)
   refine Run.recordsWellFormed holds (.inl early) run pq fun far => ?_
   have upper := charged.upper
   have last : queueEnd y = (y.state.earliestConsolidationEpoch
