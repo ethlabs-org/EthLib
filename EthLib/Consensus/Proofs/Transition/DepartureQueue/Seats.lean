@@ -5,6 +5,7 @@ import all EthLib.Consensus.Proofs.Transition.DepartureQueue.SeatCover
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Frames
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Sites
 import all EthLib.Consensus.Proofs.Transition.RegistryLifecycle
+import all EthLib.Consensus.Proofs.Transition.DepartureQueue.SeatBlock
 
 /-!
 # The PQ trace of the departure queues
@@ -322,5 +323,176 @@ private theorem seatStep_slot_lt {x y : ForkedBeaconState preset}
       (advanced.consolidationBalanceToConsume electra)
     rw [epochField, balanceField]
     exact .nil _ _
+
+/-- The PQ epoch case, as `SeatEpoch` proves it. -/
+private def EpochSeats (config : Config) (checks : SignatureChecks) (fork : Fork)
+    (pq : .pq ≤ fork) : Prop :=
+  ∀ {s t : BeaconState preset fork}, s.RegistryIndexable → RecordsWellFormed config s pq →
+    processEpoch config checks s = .ok t →
+    ∃ exits consolidations : List (IndexedDepartureCall preset config),
+      PqCoverage (getCurrentEpoch s).toNat s t (exits ++ consolidations) ∧
+      HandoverCover (effectiveAtIndex s) s t consolidations ∧
+      DepartureQueueTrace (s.earliestExitEpoch (Nat.le_trans (by decide) pq))
+        (s.exitBalanceToConsume (Nat.le_trans (by decide) pq)) (exits.map (·.call))
+        (t.earliestExitEpoch (Nat.le_trans (by decide) pq))
+        (t.exitBalanceToConsume (Nat.le_trans (by decide) pq)) ∧
+      DepartureQueueTrace (s.earliestConsolidationEpoch (Nat.le_trans (by decide) pq))
+        (s.consolidationBalanceToConsume (Nat.le_trans (by decide) pq))
+        (consolidations.map (·.call))
+        (t.earliestConsolidationEpoch (Nat.le_trans (by decide) pq))
+        (t.consolidationBalanceToConsume (Nat.le_trans (by decide) pq)) ∧
+      (∀ called ∈ exits, exitChurnLimit config s = .ok called.call.rate) ∧
+      (∀ called ∈ consolidations, getConsolidationChurnLimit config s = .ok called.call.rate)
+
+/-- A slot at PQ gives its PQ form from the PQ epoch case.
+
+The caching of the slot and the slot increment keep the registry, the records and both queues. -/
+private theorem seatStep_slot_pq {x y : ForkedBeaconState preset}
+    {advanced : BeaconState preset x.fork} (pq : .pq ≤ x.fork)
+    (epochCase : EpochSeats (preset := preset) config checks x.fork pq)
+    (advancedOk : advanceSlot config checks x.state = .ok advanced)
+    (upgraded : processUpgrades config checks ⟨x.fork, advanced⟩ = .ok y)
+    (step : Step config checks x y) (electra : .pectra ≤ x.fork)
+    (targetElectra : .pectra ≤ y.fork) (cap exitCap : Nat)
+    (indexable : x.state.RegistryIndexable) (wellFormed : RecordsWellFormed config x.state pq)
+    (exitRates : ∀ rate : Gwei, exitChurnLimit config x.state = .ok rate → rate.toNat ≤ exitCap)
+    (rates : ∀ rate : Gwei,
+      getConsolidationChurnLimit config x.state = .ok rate → rate.toNat ≤ cap) :
+    SeatStep (config := config) exitCap cap step electra targetElectra := by
+  obtain rfl := processUpgrades_eq_of_pq (forked := ⟨x.fork, advanced⟩) pq upgraded
+  obtain ⟨run, rfl⟩ := advanceSlot_steps advancedOk
+  obtain ⟨writes, cachedEq⟩ := processSlot_ok run.cachedOk
+  have epochs : (getCurrentEpoch x.state).toNat ≤
+      (getCurrentEpoch (run.result (config := config) (checks := checks))).toNat :=
+    UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps)
+  obtain ⟨_, epoched⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+  · rw [cachedEq] at epoched
+    have cachedIndexable : (writes.apply x.state).RegistryIndexable := indexable
+    have cachedFormed : RecordsWellFormed config (writes.apply x.state) pq :=
+      ⟨wellFormed.unique, wellFormed.inRegistry, wellFormed.activated, wellFormed.counted⟩
+    obtain ⟨exits, consolidations, covered, handed, exitTrace, consolidationTrace,
+      exitCalls, consolidationCalls⟩ := epochCase cachedIndexable cachedFormed epoched
+    apply seatStep_of_covers step electra targetElectra cap exitCap (exits := exits)
+      (consolidations := consolidations)
+    · exact covered.mono epochs (fun _ member => member)
+    · exact handed
+    · exact exitTrace
+    · exact consolidationTrace
+    · intro called member
+      exact exitRates _ (exitCalls called member)
+    · intro called member
+      exact rates _ (consolidationCalls called member)
+  · have kept : run.epoched = writes.apply x.state := same.trans cachedEq
+    apply seatStep_of_covers step electra targetElectra cap exitCap (exits := [])
+      (consolidations := [])
+    · intro i old next before after _ assigned
+      change (({ run.epoched with slot := run.next } : BeaconState preset x.fork)).validators.data[i]?
+        = some next at after
+      simp only [kept] at after
+      rw [before] at after
+      cases after
+      contradiction
+    · apply HandoverCover.of_records
+      intro sPq tPq v
+      simp only [kept, getAttesterRecord?]
+    · simp only [kept]
+      exact .nil _ _
+    · simp only [kept]
+      exact .nil _ _
+    · simp
+    · simp
+
+/-- A block at PQ gives its PQ form: its exits have their calls, and it keeps the records. -/
+private theorem seatStep_block_pq {fork : Fork} {before after : BeaconState preset fork}
+    (pq : .pq ≤ fork) (engine : ExecutionEngine preset fork)
+    (signed : SignedBeaconBlock preset fork) (due : upgradeDue config ⟨fork, before⟩ = false)
+    (ok : applySignedBlock config checks engine before signed true = .ok after)
+    (electra : .pectra ≤ fork) (cap exitCap : Nat)
+    (indexable : before.RegistryIndexable)
+    (exitRates : ∀ rate : Gwei, exitChurnLimit config before = .ok rate → rate.toNat ≤ exitCap)
+    (rates : ∀ rate : Gwei,
+      getConsolidationChurnLimit config before = .ok rate → rate.toNat ≤ cap) :
+    SeatStep (config := config) (x := ⟨fork, before⟩) (y := ⟨fork, after⟩) exitCap cap
+      (.block engine signed due ok) electra electra := by
+  obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
+  obtain ⟨exits, consolidations, covered, handed, exitTrace, consolidationTrace,
+    exitCalls, consolidationCalls⟩ := block_seats_pq pq indexable run.processedOk
+  exact seatStep_of_covers _ electra electra cap exitCap
+    (PqCoverage.of_coverage covered _) handed exitTrace consolidationTrace
+    (fun called member => exitRates _ (exitCalls called member))
+    (fun called member => rates _ (consolidationCalls called member))
+
+/-- Every step from Electra gives its PQ form, given the PQ epoch case. -/
+private theorem seatStep_of_epochSeats {x y : ForkedBeaconState preset}
+    (step : Step config checks x y) (electra : .pectra ≤ x.fork)
+    (targetElectra : .pectra ≤ y.fork) (cap exitCap : Nat)
+    (epochCase : ∀ pq : .pq ≤ x.fork, EpochSeats (preset := preset) config checks x.fork pq)
+    (indexable : x.state.RegistryIndexable)
+    (wellFormed : ∀ pq : .pq ≤ x.fork, RecordsWellFormed config x.state pq)
+    (exitRates : ∀ rate : Gwei, exitChurnLimit config x.state = .ok rate → rate.toNat ≤ exitCap)
+    (rates : ∀ rate : Gwei,
+      getConsolidationChurnLimit config x.state = .ok rate → rate.toNat ≤ cap) :
+    SeatStep (config := config) exitCap cap step electra targetElectra := by
+  by_cases pq : .pq ≤ x.fork
+  · cases step with
+    | slot ok =>
+      obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
+      exact seatStep_slot_pq pq (epochCase pq) advancedOk upgraded _ electra targetElectra
+        cap exitCap indexable (wellFormed pq) exitRates rates
+    | block engine signed due ok =>
+      exact seatStep_block_pq pq engine signed due ok electra cap exitCap indexable exitRates
+        rates
+  · have early := Nat.lt_of_not_le pq
+    cases step with
+    | slot ok =>
+      obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
+      exact seatStep_slot_lt electra early advancedOk upgraded _ targetElectra cap exitCap
+        indexable exitRates
+    | block engine signed due ok =>
+      exact seatStep_of_lt _ electra targetElectra early cap exitCap indexable exitRates rates
+
+/-- The PQ trace of a run from Electra, given the PQ epoch case. -/
+private theorem run_seats_of_epochSeats {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (cap exitCap : Nat)
+    (epochCase : ∀ (fork : Fork) (pq : .pq ≤ fork),
+      EpochSeats (preset := preset) config checks fork pq)
+    (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
+      tail.Contains step → u.state.RegistryIndexable)
+    (records : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
+      tail.Contains step → ∀ pq : .pq ≤ u.fork, RecordsWellFormed config u.state pq)
+    (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
+      tail.Contains step → ∀ rate : Gwei,
+        exitChurnLimit config u.state = .ok rate → rate.toNat ≤ exitCap)
+    (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
+      tail.Contains step → .pectra ≤ u.fork → ∀ rate : Gwei,
+        getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap) :
+    ∃ exits consolidations : List (IndexedDepartureCall preset config),
+      (∀ charge ∈ tail.departureCharges,
+        (∃ called ∈ exits ++ consolidations, called.index = some charge.index ∧
+          called.call.epoch.toNat = charge.epoch ∧ called.call.amount.toNat = charge.amount) ∨
+        charge.epoch ≤ (getCurrentEpoch y.state).toNat) ∧
+      (∀ handover ∈ tail.handoverCharges, ∃ called ∈ consolidations,
+        called.index = some handover.index ∧ called.call.epoch.toNat = handover.epoch ∧
+          handover.amount ≤ called.call.amount.toNat ∧
+          ∃ (u w : ForkedBeaconState preset) (step : Step config checks u w), tail.Contains step ∧
+            ∃ j : ValidatorIndex, called.call.amount.toNat ≤
+              max (effectiveAtIndex u.state j).toNat
+                (max preset.MIN_ACTIVATION_BALANCE.toNat
+                  preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)) ∧
+      (∃ epoch left, DepartureQueueTrace (x.state.earliestExitEpoch electra)
+        (x.state.exitBalanceToConsume electra) (exits.map (·.call)) epoch left) ∧
+      (∃ epoch left, DepartureQueueTrace (x.state.earliestConsolidationEpoch electra)
+        (x.state.consolidationBalanceToConsume electra) (consolidations.map (·.call)) epoch
+          left) ∧
+      (∀ called ∈ exits, called.call.rate.toNat ≤ exitCap) ∧
+      (∀ called ∈ consolidations, called.call.rate.toNat ≤ cap) := by
+  obtain ⟨exits, consolidations, matched, handed, exitTrace, consolidationTrace, exitBelow,
+    consolidationBelow⟩ :=
+    run_seats_of_steps tail electra cap exitCap fun step contained uElectra wElectra =>
+      seatStep_of_epochSeats step uElectra wElectra cap exitCap (epochCase _)
+        (indexable step contained) (records step contained) (exitRates step contained)
+        (rates step contained uElectra)
+  exact ⟨exits, consolidations, matched, handed, ⟨_, _, exitTrace⟩,
+    ⟨_, _, consolidationTrace⟩, exitBelow, consolidationBelow⟩
 
 end EthLib.Consensus.DirectSafety
