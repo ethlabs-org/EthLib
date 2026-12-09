@@ -738,11 +738,10 @@ theorem mem_getEligibleValidatorIndices_of_attesting {eligible : List ValidatorI
 
 It earns nothing for the flag in a leak.
 
-That needs each position of the registry to fit 64 bits, and from PQ each member of an attesting
-set to be in the registry. -/
+That needs each position of the registry to fit 64 bits. -/
 theorem getFlagIndexDeltas_reward {altair : .altair ≤ fork}
     {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length} {rewards penalties : Array Gwei}
-    (indexable : state.RegistryIndexable) (inRange : AttestingSetsInRange state)
+    (indexable : state.RegistryIndexable)
     (computed : getFlagIndexDeltas config state altair flagIndex = .ok (rewards, penalties))
     {participating : List ValidatorIndex}
     (flagged : getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
@@ -770,8 +769,16 @@ theorem getFlagIndexDeltas_reward {altair : .altair ≤ fork}
   obtain rfl : sum = total := Except.ok.inj (summed.symm.trans active)
   -- The validator is active in the previous epoch, so the fold reaches it once.
   obtain ⟨activeBefore, -, -⟩ := mem_getUnslashedParticipatingIndices flagged index present
-  obtain ⟨validator, read, isActive⟩ :=
-    (mem_getActiveValidatorIndices_of_indexable indexable inRange).mp activeBefore
+  -- The participant's balance was summed, so it names a validator of the registry.
+  have named := (getTotalBalance_ok_iff.mp weighed).1 index present
+  obtain ⟨validator, read, isActive⟩ :
+      ∃ validator, state.validators.data[index.toNat]? = some validator ∧
+        isAttestingAtFork state index validator (getPreviousEpoch state) = true := by
+    by_cases pq : Fork.pq ≤ fork
+    · exact ⟨_, Array.getElem?_eq_getElem named,
+        by simpa [isAttestingAtFork, pq] using activeBefore⟩
+    · exact (mem_getActiveValidatorIndices_of_indexable indexable
+        (.of_lt (Nat.lt_of_not_le pq) state)).mp activeBefore
   have inside : index.toNat < state.validators.data.size := (Array.getElem?_eq_some_iff.mp read).1
   have sorted := getEligibleValidatorIndices_sorted listed
   obtain ⟨first, last, rfl⟩ :=
@@ -1367,11 +1374,10 @@ theorem getBaseRewardPerIncrement_le_of_le {small large perIncrement : Gwei}
 In all they are at most the weight of the flag in the base reward per increment.
 
 That needs each position of the registry to fit 64 bits, and from PQ each member of an attesting
-set to be in the registry and active at its epoch. -/
+set to be active at its epoch. -/
 theorem getFlagIndexDeltas_rewards_le {altair : .altair ≤ fork}
     {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length} {rewards penalties : Array Gwei}
-    (indexable : state.RegistryIndexable) (inRange : AttestingSetsInRange state)
-    (activeSets : AttestingSetsActive state)
+    (indexable : state.RegistryIndexable) (activeSets : AttestingSetsActive state)
     (computed : getFlagIndexDeltas config state altair flagIndex = .ok (rewards, penalties))
     {participating : List ValidatorIndex}
     (flagged : getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
@@ -1405,7 +1411,7 @@ theorem getFlagIndexDeltas_rewards_le {altair : .altair ≤ fork}
     by_cases present : ∃ participant ∈ participating, participant.toNat = j
     · obtain ⟨participant, member, rfl⟩ := present
       obtain ⟨baseTotal, base, leak, baseTotalOk, based, -, reward⟩ :=
-        getFlagIndexDeltas_reward indexable inRange computed flagged weighed active member
+        getFlagIndexDeltas_reward indexable computed flagged weighed active member
       -- The base reward reads a total at least the active one, so its rate is at most `per`.
       obtain ⟨perBase, perBaseOk, perLe⟩ :=
         getBaseRewardPerIncrement_le_of_le (le_getBaseRewardTotal activeSets active baseTotalOk)
@@ -1577,8 +1583,8 @@ theorem processRewardsAndPenalties_measure_le {config : Config}
     refine sum_map_le_sum_map_of_mapM_ok ?_ flagged
     rintro flagIndex ⟨rewards, penalties⟩ step
     obtain ⟨indices, listed, weighs⟩ := weighed flagIndex
-    exact getFlagIndexDeltas_rewards_le indexable (.of_lt before state)
-      (fun pq => absurd pq (Nat.not_le_of_lt before)) step listed weighs active per
+    exact getFlagIndexDeltas_rewards_le indexable (fun pq => absurd pq (Nat.not_le_of_lt before))
+      step listed weighs active per
   have scaled := Nat.mul_le_mul_right
     (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * WEIGHT_DENOMINATOR.toNat) raised
   rw [Nat.add_mul, ← sum_map_mul_right _ _ flagDeltas] at scaled
