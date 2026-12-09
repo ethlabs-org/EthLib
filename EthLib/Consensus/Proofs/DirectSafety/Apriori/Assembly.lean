@@ -241,8 +241,8 @@ private theorem NewCohortCuts.loss_boundary_pre {g x y : ForkedBeaconState prese
       obtain ⟨_, v, w, initial, final, active, _, _, inactive⟩ :=
         cohort.charged_cohort unique early member
       exact ⟨c, chosen, amount, ((ledger.stops i).inactive_charge_cutoff chosen
-        ⟨v, initial, active⟩ (by simpa only [final, Option.any_some] using inactive)).trans
-          endpoint⟩) _ partials
+        ⟨v, initial, active⟩ (by simpa only [final, Option.any_some] using inactive)
+          (.inl (Nat.lt_trans early (by decide)))).trans endpoint⟩) _ partials
   have debits := cohort.debit_budget_of_penaltyProducer (penaltyProducer_pre before) shared tail
     supported ledger twoSlots replayed parts reads
   have boundarySubset : cohort.boundary ⊆ cohort.cohort := by
@@ -783,7 +783,7 @@ private theorem stateDrift_scheduledReserve_le {x y : ForkedBeaconState preset}
   have xEarly : x.fork < .glamsterdam :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
   have kept := (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps).1
-  have life := tail.registryLifecycle
+  have life := tail.registryLifecycle (Nat.lt_trans early (by decide))
   let U := unslashedKeys x.state
   let I := unslashedIndices x.state
   let Y := (getCurrentEpoch y.state).toNat
@@ -1294,7 +1294,7 @@ The cap of every validator is the Electra cap on both sides. -/
 private theorem upgrades_reserved_facts {x u v : ForkedBeaconState preset} {high : Nat}
     {queue : List TaggedEntry} {owned : Ownership}
     (electra : .pectra ≤ u.fork)
-    (ok : processUpgrades config checks u = .ok v)
+    (ok : processUpgrades config checks u = .ok v) (beforePq : v.fork < .pq)
     (reserve : ReserveCut x high u (getCurrentEpoch u.state) (queue.map (·.entry)) owned)
     (erasure : QueueErasure queue (pendingQueue u))
     (retired : RetiredActivated u.state owned.retired)
@@ -1304,7 +1304,7 @@ private theorem upgrades_reserved_facts {x u v : ForkedBeaconState preset} {high
       QueueErasure queue (pendingQueue v) ∧ RetiredActivated v.state owned.retired ∧
       EndpointCoverAll x v owned ∧ FutureEffectiveCover x v owned := by
   have target : .pectra ≤ v.fork := Nat.le_trans electra (processUpgrades_fork_le ok)
-  obtain ⟨registry, balances, pending⟩ := processUpgrades_retained_data electra ok target
+  obtain ⟨registry, balances, pending⟩ := processUpgrades_retained_data electra ok target beforePq
   have slot := processUpgrades_slot ok
   obtain ⟨f, s⟩ := u
   obtain ⟨g, t⟩ := v
@@ -1331,6 +1331,8 @@ theorem reservedReplay_upgrades {x u v : ForkedBeaconState preset} {high : Nat}
     {eventPosition paymentPosition callPosition : Nat}
     (ok : processUpgrades config checks u = .ok v)
     (electra : .pectra ≤ u.fork)
+    -- The upgrade to PQ rewrites the registry, so the upgrades end before PQ.
+    (beforePq : v.fork < .pq)
     (replayed : upgradeBalanceReplay (config := config) (checks := checks) u = .ok crossings)
     (frame : ReservedFrame (config := config) (checks := checks) x high rounding
       u u (getCurrentEpoch u.state) (getCurrentEpoch u.state) queue owned owned)
@@ -1349,7 +1351,7 @@ theorem reservedReplay_upgrades {x u v : ForkedBeaconState preset} {high : Nat}
   obtain rfl := upgradeBalanceReplay_electra_nil electra replayed
   obtain ⟨_, _, _, assignment, _, erasure, _, reserve, _⟩ := frame
   obtain ⟨epoch, reserveV, erasureV, retiredV, coverV, futureV⟩ :=
-    upgrades_reserved_facts electra ok reserve erasure retired cover future
+    upgrades_reserved_facts electra ok beforePq reserve erasure retired cover future
   have identity : OwnedFrame owned owned :=
     ⟨reserve.1, reserve.1, rfl, fun _ => Or.inl rfl, Finset.Subset.refl _, rfl,
       fun _ => Nat.le_refl _⟩
@@ -1434,6 +1436,8 @@ theorem ReservedReplay.fresh_not_initial {g x y : ForkedBeaconState preset} {hig
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
     (electra : .pectra ≤ x.fork)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- From PQ the withdrawability delays fit the upgrade.
+    (delays : .pq ≤ x.fork → config.UpgradeDelayFits)
     (history : ReservedReplay (config := config) (checks := checks) x high rounding
       x (getCurrentEpoch x.state) y (getCurrentEpoch y.state) 0 0 0
       events (initialTags (x.state.pendingConsolidations electra).data.toList) final
@@ -1442,7 +1446,7 @@ theorem ReservedReplay.fresh_not_initial {g x y : ForkedBeaconState preset} {hig
     ∀ pair ∈ allPayments, ((∃ n, pair.1.tag = .fresh n) ↔
       (x.state.pendingConsolidations electra).data.toList.any
         (fun c => c.sourceIndex.toNat == pair.2.source) = false) := by
-  have invariant := shared.pendingConsolidation_invariant genesis electra delay
+  have invariant := shared.pendingConsolidation_invariant genesis electra delay delays
   have initialKnown :
       TagsKnown x (initialTags (x.state.pendingConsolidations electra).data.toList) := by
     intro tag member
@@ -1645,7 +1649,7 @@ def ProposerSlashingReplay : Prop :=
   ∀ (x : ForkedBeaconState preset) (high : Nat) (rounding : Nat → Nat) {fork : Fork}
     (electra : .pectra ≤ fork)
     (_delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    {s t : BeaconState preset fork} (slashing : ProposerSlashing) {credit debit : Nat},
+    {s t : BeaconState preset fork} (slashing : ProposerSlashing fork) {credit debit : Nat},
     slashingLimits [slashing.signedHeader1.message.proposerIndex] s = .ok (credit, debit) →
     processProposerSlashing config checks s slashing = .ok t →
     OperationReplay (config := config) (checks := checks) x high rounding electra s t
