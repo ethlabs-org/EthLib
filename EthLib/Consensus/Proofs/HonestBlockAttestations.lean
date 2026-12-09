@@ -58,7 +58,8 @@ It fails when a read on the branch of the single fails. -/
 def collectCheck (config : Config) (checks : SignatureChecks) (state : BeaconState preset .pq)
     (s : SingleAttestationPq) : Except ProposerError (Option Root) := do
   let epoch := computeEpochAtSlot preset s.data.slot
-  if s.committeeIndex ≥ getCommitteeCountPerSlot state epoch then return none
+  if s.committeeIndex ≥ (← (getCommitteeCountPerSlotChecked state epoch).mapError .accessor) then
+    return none
   let committee ← (getBeaconCommittee state s.data.slot s.committeeIndex).mapError .accessor
   if !committee.contains s.attesterIndex then return none
   let domain ← (getDomain config state DOMAIN_BEACON_ATTESTER (some s.data.target.epoch)).mapError
@@ -136,7 +137,10 @@ def collectBody (config : Config) (checks : SignatureChecks) (state : BeaconStat
   if count == preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat then pure (.done (groups, count))
   else
     let epoch := computeEpochAtSlot preset s.data.slot
-    if s.committeeIndex ≥ getCommitteeCountPerSlot state epoch then pure (.yield (groups, count))
+    do
+    let perSlot ← Except.mapError ProposerError.accessor
+      (getCommitteeCountPerSlotChecked state epoch)
+    if s.committeeIndex ≥ perSlot then pure (.yield (groups, count))
     else do
       let committee ← Except.mapError ProposerError.accessor
         (getBeaconCommittee state s.data.slot s.committeeIndex)
@@ -198,15 +202,19 @@ theorem collectBody_ok {config : Config} {checks : SignatureChecks}
     simpa using full
   simp only [notFull, Bool.false_eq_true, ↓reduceIte] at stepped
   unfold collectCheck
-  by_cases outside : s.committeeIndex ≥ getCommitteeCountPerSlot state
-      (computeEpochAtSlot preset s.data.slot)
+  cases perSlotOk : getCommitteeCountPerSlotChecked state
+      (computeEpochAtSlot preset s.data.slot) with
+  | error e => simp [perSlotOk, Except.mapError, bind, Except.bind] at stepped
+  | ok perSlot =>
+  simp only [perSlotOk, Except.mapError, bind, Except.bind] at stepped ⊢
+  by_cases outside : s.committeeIndex ≥ perSlot
   · simp only [outside, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at stepped ⊢
     exact .inl ⟨full, trivial, stepped.symm⟩
   simp only [outside, ↓reduceIte] at stepped ⊢
   cases committeeOk : getBeaconCommittee state s.data.slot s.committeeIndex with
-  | error e => simp [committeeOk, bind, Except.bind, Except.mapError] at stepped
+  | error e => simp [committeeOk] at stepped
   | ok committee =>
-  simp only [committeeOk, Except.mapError, bind, Except.bind] at stepped ⊢
+  simp only [committeeOk] at stepped ⊢
   by_cases absent : (!committee.contains s.attesterIndex) = true
   · simp only [absent, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at stepped ⊢
     exact .inl ⟨full, trivial, stepped.symm⟩
@@ -749,7 +757,7 @@ Its index must be below the count of its slot, and the registry must stay within
 The bounds of its epoch must fit in 64 bits. -/
 private theorem committee_nodup {state : BeaconState preset .pq}
     (within : state.RegistryWithinLimit)
-    (unique : state.AttesterRecordsUnique) {slot : Slot} {index : CommitteeIndex}
+    (nodup : AttestingSetsNodup state) {slot : Slot} {index : CommitteeIndex}
     (below : index < getCommitteeCountPerSlot state (computeEpochAtSlot preset slot))
     (fits : (getActiveValidatorIndices state (computeEpochAtSlot preset slot)).length *
       ((getCommitteeCountPerSlot state (computeEpochAtSlot preset slot)).toNat *
@@ -761,7 +769,7 @@ private theorem committee_nodup {state : BeaconState preset .pq}
     getBeaconCommittee_ok computed
   have nodup : (getActiveValidatorIndices state
       (computeEpochAtSlot preset slot)).toArray.toList.Nodup := by
-    simpa [List.Nodup] using (getActiveValidatorIndices_sorted within unique _).imp UInt64.ne_of_lt
+    simpa [List.Nodup] using (getActiveValidatorIndices_sorted within nodup _).imp UInt64.ne_of_lt
   have countFits : (getActiveValidatorIndices state (computeEpochAtSlot preset slot)).toArray.size *
       count.toNat < 2 ^ 64 := by
     rw [countEq]
@@ -811,7 +819,7 @@ private theorem exists_of_mem_forall₂ {α β : Type} {R : α → β → Prop} 
 
 /-- Committees of one slot at distinct indices below its count hold distinct seats. -/
 theorem groupSeats_nodup {state : BeaconState preset .pq} (within : state.RegistryWithinLimit)
-    (unique : state.AttesterRecordsUnique)
+    (nodup : AttestingSetsNodup state) (inRange : AttestingSetsInRange state)
     (room : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     {slot : Slot} {indices : List CommitteeIndex} (distinct : indices.Nodup)
@@ -820,20 +828,20 @@ theorem groupSeats_nodup {state : BeaconState preset .pq} (within : state.Regist
     (reads : List.Forall₂ (fun i c => getBeaconCommittee state slot i = .ok c) indices
       committees) :
     (groupSeats committees).Nodup := by
-  have fits := (committeeCount_fits (computeEpochAtSlot preset slot) unique room).2
+  have fits := (committeeCount_fits (computeEpochAtSlot preset slot) nodup inRange room).2
   induction reads with
   | nil => exact List.nodup_nil
   | @cons i c is cs read rest ih =>
     have tailDistinct := (List.nodup_cons.mp distinct)
     rw [groupSeats, List.flatMap_cons, List.nodup_append]
-    refine ⟨committee_nodup within unique (below i (List.mem_cons_self ..)) fits read,
+    refine ⟨committee_nodup within nodup (below i (List.mem_cons_self ..)) fits read,
       ih tailDistinct.2 (fun j mem => below j (List.mem_cons_of_mem _ mem)), ?_⟩
     intro v vIn w wIn same
     subst same
     obtain ⟨c', cIn, vIn'⟩ := List.mem_flatMap.mp wIn
     -- The committee that holds `v` again is read at an index of the tail.
     obtain ⟨j, jIn, read'⟩ := exists_of_mem_forall₂ rest cIn
-    have same := (eq_of_mem_getBeaconCommittee within unique rfl (below i (List.mem_cons_self ..))
+    have same := (eq_of_mem_getBeaconCommittee within nodup rfl (below i (List.mem_cons_self ..))
       (below j (List.mem_cons_of_mem _ jIn)) fits read read' (Array.mem_toList_iff.mp vIn)
       (Array.mem_toList_iff.mp vIn')).2
     exact tailDistinct.1 (same ▸ jIn)
@@ -868,15 +876,21 @@ theorem collectCheck_some {config : Config} {checks : SignatureChecks}
         s.signature = true) ∧
     SszType.hashTreeRoot s.data = .ok r := by
   unfold collectCheck at eligible
+  cases perSlotOk : getCommitteeCountPerSlotChecked state
+      (computeEpochAtSlot preset s.data.slot) with
+  | error e => simp [perSlotOk, Except.mapError, bind, Except.bind] at eligible
+  | ok perSlot =>
+  obtain rfl := getCommitteeCountPerSlotChecked_ok perSlotOk
+  simp only [perSlotOk, Except.mapError, bind, Except.bind] at eligible
   by_cases outside : s.committeeIndex ≥ getCommitteeCountPerSlot state
       (computeEpochAtSlot preset s.data.slot)
   · simp [outside, pure, Except.pure] at eligible
   simp only [outside, ↓reduceIte] at eligible
   refine ⟨UInt64.not_le.mp outside, ?_⟩
   cases committeeOk : getBeaconCommittee state s.data.slot s.committeeIndex with
-  | error e => simp [committeeOk, bind, Except.bind, Except.mapError] at eligible
+  | error e => simp [committeeOk] at eligible
   | ok committee =>
-  simp only [committeeOk, Except.mapError, bind, Except.bind] at eligible
+  simp only [committeeOk] at eligible
   by_cases absent : (!committee.contains s.attesterIndex) = true
   · simp only [absent, ↓reduceIte, pure, Except.pure] at eligible
     cases eligible
@@ -915,14 +929,18 @@ theorem collectBody_exists_ok {config : Config} {checks : SignatureChecks}
   by_cases full : (count == preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat) = true
   · exact ⟨_, by simp only [full, ↓reduceIte]; rfl⟩
   simp only [full, Bool.false_eq_true, ↓reduceIte]
-  by_cases outside : s.committeeIndex ≥ getCommitteeCountPerSlot state
-      (computeEpochAtSlot preset s.data.slot)
+  cases perSlotOk : getCommitteeCountPerSlotChecked state
+      (computeEpochAtSlot preset s.data.slot) with
+  | error e => simp [perSlotOk, Except.mapError, bind, Except.bind] at checked
+  | ok perSlot =>
+  simp only [perSlotOk, Except.mapError, bind, Except.bind] at checked ⊢
+  by_cases outside : s.committeeIndex ≥ perSlot
   · exact ⟨_, by simp only [outside, ↓reduceIte]; rfl⟩
   simp only [outside, ↓reduceIte] at checked ⊢
   cases committeeOk : getBeaconCommittee state s.data.slot s.committeeIndex with
-  | error e => simp [committeeOk, bind, Except.bind, Except.mapError] at checked
+  | error e => simp [committeeOk] at checked
   | ok committee =>
-  simp only [committeeOk, Except.mapError, bind, Except.bind] at checked ⊢
+  simp only [committeeOk] at checked ⊢
   by_cases absent : (!committee.contains s.attesterIndex) = true
   · exact ⟨_, by simp only [absent, ↓reduceIte]; rfl⟩
   simp only [absent, Bool.false_eq_true, ↓reduceIte] at checked ⊢
@@ -1009,7 +1027,7 @@ private theorem collectedGroup_of_inv {config : Config} {checks : SignatureCheck
     {state : BeaconState preset .pq} {singles read : List SingleAttestationPq}
     {groups : Array CollectorGroup} {count : Nat}
     (within : state.RegistryWithinLimit)
-    (unique : state.AttesterRecordsUnique)
+    (nodup : AttestingSetsNodup state) (inRange : AttestingSetsInRange state)
     (room : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     (sameData : SameDataAtRoot config checks state singles) (readIn : read ⊆ singles)
@@ -1039,7 +1057,7 @@ private theorem collectedGroup_of_inv {config : Config} {checks : SignatureCheck
   refine ⟨sameData', nonempty, attestersNodup,
     fun m mIn => ⟨readIn (eligible m mIn).1, memberData m mIn, key, (eligible m mIn).2⟩,
     committees, reads, ?_, ?_, bits, committeeBits, signature⟩
-  · refine groupSeats_nodup within unique room
+  · refine groupSeats_nodup within nodup inRange room
       ((sortedSet_sorted _).imp fun lt => UInt64.ne_of_lt lt) (fun i mem => ?_) reads
     obtain ⟨m, mIn, rfl⟩ := indexOf i mem
     have below := (collectCheck_some (eligible m mIn).2).1
@@ -1069,7 +1087,7 @@ theorem computeBlockAttestations_covers {config : Config} {checks : SignatureChe
     {out : Array (Attestation preset .pq)}
     (computed : computeBlockAttestations config checks state (pre ++ suf) = .ok out)
     (within : state.RegistryWithinLimit)
-    (unique : state.AttesterRecordsUnique)
+    (nodup : AttestingSetsNodup state) (inRange : AttestingSetsInRange state)
     (room : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     -- The eligible pairs of the prefix, with earlier competition, fit both caps.
@@ -1093,7 +1111,7 @@ theorem computeBlockAttestations_covers {config : Config} {checks : SignatureChe
     simpa [admittedPairs, List.length_flatMap, Function.comp_def] using capped
   · rw [List.forall₂_map_left_iff]
     exact forall₂_imp_mem emits fun g gIn a emitted =>
-      collectedGroup_of_inv within unique room sameData readPrefix.subset inv gIn emitted
+      collectedGroup_of_inv within nodup inRange room sameData readPrefix.subset inv gIn emitted
   · intro v vIn r eligible
     have held := cov v vIn r eligible
     simp only [admittedPairs, List.mem_flatMap, List.mem_map, Prod.mk.injEq] at held
@@ -1110,13 +1128,13 @@ theorem computeBlockAttestations_groups {config : Config} {checks : SignatureChe
     {out : Array (Attestation preset .pq)}
     (computed : computeBlockAttestations config checks state singles = .ok out)
     (within : state.RegistryWithinLimit)
-    (unique : state.AttesterRecordsUnique)
+    (nodup : AttestingSetsNodup state) (inRange : AttestingSetsInRange state)
     (room : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     (sameData : SameDataAtRoot config checks state singles) :
     ∃ groups, CollectedGroups config checks state singles groups out := by
   obtain ⟨groups, collected, -⟩ := computeBlockAttestations_covers (pre := []) (suf := singles)
-    computed within unique room (by simp [demandPairs]) (by simp [demandPairs]) sameData
+    computed within nodup inRange room (by simp [demandPairs]) (by simp [demandPairs]) sameData
   exact ⟨groups, collected⟩
 
 /-- A group of a successful collector loop holds eligible singles of the input with its data. -/
@@ -1692,6 +1710,9 @@ structure PqSignedDuty (config : Config) (checks : SignatureChecks)
   /-- The committee position is below the count of the slot. -/
   inRange : s.committeeIndex < getCommitteeCountPerSlot state
     (computeEpochAtSlot preset s.data.slot)
+  /-- The checked count of the slot succeeds, at that count. -/
+  counted : getCommitteeCountPerSlotChecked state (computeEpochAtSlot preset s.data.slot) =
+    .ok (getCommitteeCountPerSlot state (computeEpochAtSlot preset s.data.slot))
   /-- The committee at that position holds the attester. -/
   seated : ∃ committee, getBeaconCommittee state s.data.slot s.committeeIndex = .ok committee ∧
     s.attesterIndex ∈ committee
@@ -1712,8 +1733,8 @@ theorem collectCheck_of_pqSignedDuty {config : Config} {checks : SignatureChecks
     (duty : PqSignedDuty config checks state s) :
     ∃ r, SszType.hashTreeRoot s.data = .ok r ∧
       collectCheck config checks state s = .ok (some r) := by
-  obtain ⟨below, ⟨committee, committeeOk, seat⟩, ⟨registration, found, domain, root, domainOk,
-    rootOk, verified⟩, r, rootedOk⟩ := duty
+  obtain ⟨below, counted, ⟨committee, committeeOk, seat⟩, ⟨registration, found, domain, root,
+    domainOk, rootOk, verified⟩, r, rootedOk⟩ := duty
   refine ⟨r, rootedOk, ?_⟩
   have key : getValidatorXmssPubkey state (by decide) s.attesterIndex =
       pqKey registration.pqData := by
@@ -1727,8 +1748,8 @@ theorem collectCheck_of_pqSignedDuty {config : Config} {checks : SignatureChecks
     rw [key, verified]
     rfl
   unfold collectCheck
-  simp only [notAbove, ↓reduceIte, committeeOk, Except.mapError, bind, Except.bind, contains,
-    Bool.false_eq_true, domainOk, rootOk, passes, rootedOk, pure, Except.pure]
+  simp only [counted, notAbove, ↓reduceIte, committeeOk, Except.mapError, bind, Except.bind,
+    contains, Bool.false_eq_true, domainOk, rootOk, passes, rootedOk, pure, Except.pure]
 
 /-- The reads of the collector at one epoch of attestation data, kept from one state to another.
 
@@ -1740,8 +1761,8 @@ structure AttesterReadsKept (config : Config) (epoch : Epoch) (s t : BeaconState
   /-- The committees of the slots of the epoch. -/
   committees : ∀ slot index, computeEpochAtSlot preset slot = epoch →
     getBeaconCommittee t slot index = getBeaconCommittee s slot index
-  /-- The count of committees of a slot of the epoch. -/
-  count : getCommitteeCountPerSlot t epoch = getCommitteeCountPerSlot s epoch
+  /-- The checked count of committees of a slot of the epoch. -/
+  count : getCommitteeCountPerSlotChecked t epoch = getCommitteeCountPerSlotChecked s epoch
   /-- The attester domain at each target epoch. -/
   domain : ∀ target, getDomain config t DOMAIN_BEACON_ATTESTER (some target) =
     getDomain config s DOMAIN_BEACON_ATTESTER (some target)
