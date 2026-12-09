@@ -1865,6 +1865,12 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
     For example, 32 ETH effective with a 31.9 ETH balance, a 1 ETH penalty and then 1 ETH moved in would give a 33 ETH raise and an update to 31 ETH.
     A control needs those stages, which read totals over a nonempty active list, and such totals do not reduce in the kernel.
 - **Lower bounds kept:** `Run.effectiveAt_ge_of_balanceFloor` and `effective_loss_from_floor` keep their statements, since `min old cap ≤ new`.
+- **Cap of the raise (r545):** `ReserveRaised` reads the cap as `withdrawalMaxEffectiveBalance preset f w`, not `getMaxEffectiveBalance preset w`.
+  The frozen raise ends at `get_max_effective_balance(validator)` ([b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504af/specs/_features/pq/beacon-chain.md), `_features/pq/beacon-chain.md`:1715–1718), which from PQ reads the stored maximum of a compounding validator (:960–972).
+  That maximum can be below 2048 ETH, so a target above it is lowered to it, and the bound at the Electra cap fails.
+  From Electra to PQ the two caps are equal.
+- **Seat pass (r540):** `balanceDrift_epoch_cut` is public, and also gives the traces to the input of the update and from its output.
+  Between the pending consolidations and the update it reads the seat pass, which keeps each effective balance, each credential and the balances.
 - **Callers:** not ported, and no reader is claimed green.
   FirstDrop, Whistleblower, Baseline and BalanceBounds are to move to `_of_lt`, and Keys:381 and Keys:472 to the new forms.
   Ceiling and IntervalBounds go to b306.

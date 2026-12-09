@@ -626,6 +626,10 @@ private theorem processEpoch_size_beforeElectra {f : Fork} {s t : BeaconState pr
     have noElectra : ¬ Fork.pectra ≤ f := Nat.not_le_of_lt early
     simp only [EpochStage.Edge, noElectra, ↓reduceDIte] at edge
     rw [edge]
+  -- Before PQ the seat pass keeps the state.
+  case seats =>
+    simp only [EpochStage.Edge, notPq, ↓reduceDIte] at edge
+    rw [edge]
   all_goals
     exact congrArg (·.data.size) (edge.validators_eq ⟨nofun, nofun, nofun,
       fun pq => absurd pq notPq⟩)
@@ -843,8 +847,9 @@ private theorem processEpoch_exits_pq {f : Fork} {s t : BeaconState preset f}
   have keeps {k : EpochStage} {a b : BeaconState preset f}
       (other : k ≠ .registry ∧ k ≠ .pendingDeposits ∧ k ≠ .effectiveBalances ∧
         (.pq ≤ f → k ≠ .pendingConsolidations))
-      (computed : EpochStage.action config checks k a = .ok b) : b.validators = a.validators :=
-    (EpochStage.action_cases.mp computed).validators_eq other
+      (computed : EpochStage.action config checks k a = .ok b) (seats : k ≠ .seats := by decide) :
+      b.validators = a.validators :=
+    (EpochStage.action_cases.mp computed).validators_eq other fun _ => seats
   have none4 : ∀ k : EpochStage, k ≠ .registry → k ≠ .pendingDeposits →
       k ≠ .effectiveBalances → k ≠ .pendingConsolidations →
       (k ≠ .registry ∧ k ≠ .pendingDeposits ∧ k ≠ .effectiveBalances ∧
