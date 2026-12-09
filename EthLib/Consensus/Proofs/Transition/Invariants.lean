@@ -848,8 +848,10 @@ They leave out justification, the builder payments and the rotation of the flags
 
 They also leave out a write of the RANDAO mixes or of the lookahead of proposers.
 
-They leave out new validators and the queue of pending deposits, which the frame base laws add. -/
-structure EpochBaseLaws (R : BeaconState preset fork → BeaconState preset fork → Prop) : Prop where
+They leave out new validators and the queue of pending deposits, which the frame base laws add.
+
+They leave out the writes of the attesting set update, which the base laws add. -/
+structure EpochCoreLaws (R : BeaconState preset fork → BeaconState preset fork → Prop) : Prop where
   refl : ∀ state, R state state
   trans : ∀ {first second third}, R first second → R second third → R first third
   -- A validator write at a plain position must relate its states when it meets four conditions.
@@ -882,9 +884,6 @@ structure EpochBaseLaws (R : BeaconState preset fork → BeaconState preset fork
         .ok (epoch, left) →
     R state { state with earliestConsolidationEpoch := fun _ => epoch,
                          consolidationBalanceToConsume := fun _ => left }
-  -- From PQ the attesting set update writes the core entry balance and the attesting sets.
-  coreEntryBalance : ∀ state balance, R state { state with coreEntryBalance := balance }
-  attestingSets : ∀ state sets, R state { state with attestingSets := sets }
   eth1DataVotes : ∀ state votes, R state { state with eth1DataVotes := votes }
   inactivityScores : ∀ state scores, R state { state with inactivityScores := scores }
   slashings : ∀ state slashings, R state { state with slashings }
@@ -899,6 +898,14 @@ structure EpochBaseLaws (R : BeaconState preset fork → BeaconState preset fork
     R state { state with currentSyncCommittee := current, nextSyncCommittee := next }
   ptcWindow : ∀ state window, R state { state with ptcWindow := window }
 
+/-- The core laws, with the writes of the attesting set update.
+
+From PQ the update writes the core entry balance and the attesting sets. -/
+structure EpochBaseLaws (R : BeaconState preset fork → BeaconState preset fork → Prop) : Prop
+    extends EpochCoreLaws R where
+  coreEntryBalance : ∀ state balance, R state { state with coreEntryBalance := balance }
+  attestingSets : ∀ state sets, R state { state with attestingSets := sets }
+
 /-- The base laws, plus a write of the RANDAO mixes and a write of the lookahead of proposers. -/
 structure EpochStepLaws (R : BeaconState preset fork → BeaconState preset fork → Prop) : Prop
     extends EpochBaseLaws R where
@@ -912,8 +919,8 @@ structure EpochStepLaws (R : BeaconState preset fork → BeaconState preset fork
 A new validator with a key that no validator has must relate its states.
 
 So must a write of the queue of pending deposits and of the deposit balance to consume. -/
-structure EpochFrameBaseLaws (R : BeaconState preset fork → BeaconState preset fork → Prop) : Prop
-    extends EpochBaseLaws R where
+structure EpochFrameCoreLaws (R : BeaconState preset fork → BeaconState preset fork → Prop) : Prop
+    extends EpochCoreLaws R where
   addValidatorToRegistry : ∀ {state after pubkey withdrawalCredentials amount},
     addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after →
     pubkey ∉ validatorKeys state → R state after
@@ -927,6 +934,10 @@ structure EpochFrameBaseLaws (R : BeaconState preset fork → BeaconState preset
       (PqDepositIdentity.registerDepositIdentity s (Nat.le_trans (by decide) pq) index deposit)
   pendingDeposits : ∀ state deposits carried, R state
     { state with pendingDeposits := deposits, depositBalanceToConsume := carried }
+
+/-- The frame core laws, with the writes of the attesting set update. -/
+structure EpochFrameBaseLaws (R : BeaconState preset fork → BeaconState preset fork → Prop) : Prop
+    extends EpochBaseLaws R, EpochFrameCoreLaws R
 
 /-- The laws that carry a reflexive, transitive relation through most steps of an epoch.
 
@@ -1042,10 +1053,10 @@ theorem EpochStepLaws.and {R S : BeaconState preset fork → BeaconState preset 
   bookConsolidation s pq _ _ _ _ _ first booked :=
     ⟨one.bookConsolidation s pq first booked, two.bookConsolidation s pq first booked⟩
 
-namespace EpochBaseLaws
+namespace EpochCoreLaws
 
 variable {R : BeaconState preset fork → BeaconState preset fork → Prop}
-  (laws : EpochBaseLaws R)
+  (laws : EpochCoreLaws R)
 
 include laws
 
@@ -1134,12 +1145,12 @@ theorem processSyncAggregate {during : .altair ≤ fork ∧ fork < .pq}
   rw [← Array.foldlM_toList] at folded
   exact laws.foldlM (fun _ _ _ ok => laws.applySyncReward ok) folded
 
-end EpochBaseLaws
+end EpochCoreLaws
 
-namespace EpochFrameBaseLaws
+namespace EpochFrameCoreLaws
 
 variable {R : BeaconState preset fork → BeaconState preset fork → Prop}
-  (laws : EpochFrameBaseLaws R)
+  (laws : EpochFrameCoreLaws R)
 
 include laws
 
@@ -1205,7 +1216,7 @@ theorem applyPendingDeposit {deposit : PendingDeposit}
     · exact laws.increaseBalance raised
     · exact laws.addValidatorToRegistry added fresh
 
-end EpochFrameBaseLaws
+end EpochFrameCoreLaws
 
 namespace EpochFrameLaws
 
@@ -2590,10 +2601,10 @@ private theorem queueForActivation_pubkey {validator queued : Validator}
     queued.pubkey = validator.pubkey := by
   rcases queueForActivation_cases computed with rfl | ⟨_, rfl⟩ <;> rfl
 
-namespace EpochBaseLaws
+namespace EpochCoreLaws
 
 variable {R : BeaconState preset fork → BeaconState preset fork → Prop}
-  (laws : EpochBaseLaws R)
+  (laws : EpochCoreLaws R)
 
 include laws
 
@@ -2852,6 +2863,22 @@ theorem processSyncCommitteeUpdates {during : .altair ≤ fork ∧ fork < .pq}
     | exact laws.refl _
     | exact (laws.syncCommittees _ _ _)
 
+theorem processPtcWindow {gloas : .glamsterdam ≤ fork}
+    (computed : Consensus.processPtcWindow state gloas = .ok after) : R state after := by
+  simp only [Consensus.processPtcWindow, bind_ok_iff, pure, Except.pure,
+    Except.ok.injEq] at computed
+  obtain ⟨_, _, _, _, rfl⟩ := computed
+  exact (laws.ptcWindow _ _)
+
+end EpochCoreLaws
+
+namespace EpochBaseLaws
+
+variable {R : BeaconState preset fork → BeaconState preset fork → Prop}
+  (laws : EpochBaseLaws R)
+
+include laws
+
 /-- From PQ, the attesting set update writes the core entry balance, then the attesting sets. -/
 theorem processAttestingSetUpdate {pq : .pq ≤ fork}
     (computed : Consensus.processAttestingSetUpdate config state pq = .ok after) :
@@ -3005,10 +3032,10 @@ theorem processEpoch_split_of_lt_altair (before : fork < .altair)
 
 end EpochStepLaws
 
-namespace EpochFrameBaseLaws
+namespace EpochFrameCoreLaws
 
 variable {R : BeaconState preset fork → BeaconState preset fork → Prop}
-  (laws : EpochFrameBaseLaws R)
+  (laws : EpochFrameCoreLaws R)
 
 include laws
 
@@ -3031,7 +3058,7 @@ theorem processPendingDepositsAtFork {electra : .pectra ≤ fork}
     R state after :=
   laws.processPendingDeposits computed
 
-end EpochFrameBaseLaws
+end EpochFrameCoreLaws
 
 namespace EpochFrameLaws
 
