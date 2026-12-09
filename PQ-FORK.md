@@ -43,6 +43,9 @@ Five modules fail in elaboration, each at its first error:
   The new `unslashedActiveBalances_ok_of_getAttestationScore` gives `balancesOk` from a computed score, so a reader with a score carries no open premise.
 - `Consensus.Proofs.Gossip.Message` :92, the gossip committee count is now the checked form, one more bind.
   Ported in the same branch, proof-only; `record_of_accept` keeps its statement.
+- `Consensus.Proofs.Transition.FfgStake` :132, `getTotalActiveBalance_exists` gains `inRange : AttestingSetsInRange state` and `held : AttestingSetHeld state (getCurrentEpoch state)` (#13 r637).
+  From PQ the active indices are the attesting set's members, and `getTotalBalance` raises at a member outside the registry, so the existence claim needs both; `AttestingSetHeld` alone says only that the set is returned.
+  `getTotalActiveBalance_exists_of_lt` keeps the old statement before PQ. Its reader `Ghost.computeProposerScore_exists` takes the same two premises; L7's run corollary from `Run.attestingSetsWellFormed` discharges them on runs.
 - `Consensus.Proofs.Transition.UpgradePq` :26, `pqSignerIndices` is gone.
 
 Six import a removed library module:
