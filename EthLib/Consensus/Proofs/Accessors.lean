@@ -247,11 +247,14 @@ def EffectiveBalancesAligned (state : BeaconState preset fork) : Prop :=
 
 /-- Each largest effective balance of the preset is a whole number of increments.
 
-These are the largest before Electra, the activation balance and the largest from Electra. -/
+These are the largest before Electra, the activation balance and the largest from Electra.
+
+From PQ the largest stored cap is one too, since a merge target's effective balance can be it. -/
 def MaxEffectiveBalancesAligned (preset : Preset) : Prop :=
   preset.MAX_EFFECTIVE_BALANCE % preset.EFFECTIVE_BALANCE_INCREMENT = 0 ∧
     preset.MIN_ACTIVATION_BALANCE % preset.EFFECTIVE_BALANCE_INCREMENT = 0 ∧
-    preset.MAX_EFFECTIVE_BALANCE_ELECTRA % preset.EFFECTIVE_BALANCE_INCREMENT = 0
+    preset.MAX_EFFECTIVE_BALANCE_ELECTRA % preset.EFFECTIVE_BALANCE_INCREMENT = 0 ∧
+    preset.MAX_EFFECTIVE_BALANCE_PQ % preset.EFFECTIVE_BALANCE_INCREMENT = 0
 
 /-- The mainnet preset has aligned largest values. -/
 theorem maxEffectiveBalancesAligned_mainnet : MaxEffectiveBalancesAligned Preset.mainnet := by
@@ -279,10 +282,10 @@ theorem withdrawalMaxEffectiveBalance_aligned (maxAligned : MaxEffectiveBalances
       simp only [UInt64.toNat_mod, UInt64.toNat_ofNat', Nat.toUInt64_eq, UInt64.toNat_zero]
       rw [Nat.mod_eq_of_lt fits]
       exact Nat.mul_mod_left _ _
-    · exact maxAligned.2.2
+    · exact maxAligned.2.2.1
   · split
     · split
-      · exact maxAligned.2.2
+      · exact maxAligned.2.2.1
       · exact maxAligned.2.1
     · exact maxAligned.1
 
