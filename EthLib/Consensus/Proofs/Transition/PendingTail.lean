@@ -853,7 +853,8 @@ private theorem pendingTail_processBlock {config : Config} {checks : SignatureCh
         (fun _ same tail => pendingTail_of_validators (congrArg (·.data) same) tail)
         (fun ok tail => pendingTail_processWithdrawalRequest ok tail)
         (fun ok tail => pendingTail_processConsolidationRequest ok tail)
-        (fun ok tail => pendingTail_processVoluntaryExitRequest ok tail) ok)
+        (fun ok tail => pendingTail_processVoluntaryExitRequest ok tail)
+        (fun ok tail => pendingTail_processValidatorPqRegistrationRequestPq ok tail) ok)
       (fun headed tail => by
         obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed
         exact tail)

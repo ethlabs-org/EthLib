@@ -472,7 +472,8 @@ private theorem processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     Kept state after :=
   processParentExecutionPayload_step_of Kept refl (fun one two => one.trans two)
     (fun frame same => of_data (congrArg (·.data) same) frame.slot)
-    processWithdrawalRequest processConsolidationRequest processVoluntaryExitRequest ok
+    processWithdrawalRequest processConsolidationRequest processVoluntaryExitRequest
+    lateRegistration ok
 
 /-- A block keeps the slot, the marks and each never activated validator, up to a reserve exit.
 -/
