@@ -194,7 +194,7 @@ theorem depositTargetStatus_of_ok {state : BeaconState preset fork} {nextEpoch :
       | error _ => simp [liftArith, converted, Except.mapError, bind, Except.bind] at ok
       | ok _ => exact small (ofNatChecked_ok_iff.mp converted).1
 
-private theorem processPendingDeposits_pass_writes {electra : .pectra ≤ fork} {applyOne}
+theorem processPendingDeposits_pass_writes {electra : .pectra ≤ fork} {applyOne}
     (computed : processPendingDeposits config checks state electra applyOne = .ok after) :
     ∃ nextEpoch churn available finalizedSlot pass pending carried,
       -- The pass reads the next epoch and the churn available.
