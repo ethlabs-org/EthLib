@@ -870,6 +870,12 @@ theorem keyLoss_le_append (x : ForkedBeaconState preset) (i : Nat)
   dsimp only
   split <;> split <;> (try split) <;> (try split) <;> omega
 
+/-- Equal registries keep each assigned epoch, so up to any bound. -/
+private theorem lifecycleTo_of_data {f g : Fork} {bound : Epoch} {s : BeaconState preset f}
+    {t : BeaconState preset g} (same : t.validators.data = s.validators.data) :
+    RegistryLifecycleTo bound s t :=
+  (RegistryLifecycle.of_data same).lifecycleTo bound
+
 private structure intervalLoss_SiteStep (a b : ForkedBeaconState preset) : Prop where
   grows : a.state.validators.data.size ≤ b.state.validators.data.size
   -- Before PQ every validator also keeps its lifecycle.
@@ -881,32 +887,39 @@ private structure intervalLoss_SiteStep (a b : ForkedBeaconState preset) : Prop 
   ordered : ExitsOrdered a.state → ExitsOrdered b.state
   fork_le : a.fork ≤ b.fork
   slashed : SlashedPersistence a.state b.state
+  -- At every fork each assigned epoch is kept, or lowered to the PQ fork epoch from after it.
+  lifecycleTo : RegistryLifecycleTo config.PQ_FORK_EPOCH a.state b.state
 
 private theorem intervalLoss_SiteStep.refl (a : ForkedBeaconState preset) :
-    intervalLoss_SiteStep a a :=
-  ⟨Nat.le_refl _, fun _ => .refl _, rfl, id, id, Nat.le_refl _, .refl _⟩
+    intervalLoss_SiteStep (config := config) a a :=
+  ⟨Nat.le_refl _, fun _ => .refl _, rfl, id, id, Nat.le_refl _, .refl _,
+    (RegistryLifecycle.refl _).lifecycleTo _⟩
 
 private theorem intervalLoss_SiteStep.trans {a b c : ForkedBeaconState preset}
-    (ab : intervalLoss_SiteStep a b) (bc : intervalLoss_SiteStep b c) :
-    intervalLoss_SiteStep a c :=
+    (ab : intervalLoss_SiteStep (config := config) a b)
+    (bc : intervalLoss_SiteStep (config := config) b c) :
+    intervalLoss_SiteStep (config := config) a c :=
   ⟨Nat.le_trans ab.grows bc.grows,
     fun early => (ab.lifecycle (Nat.lt_of_le_of_lt bc.fork_le early)).trans (bc.lifecycle early),
     ab.epoch.trans bc.epoch,
     bc.matched ∘ ab.matched, bc.ordered ∘ ab.ordered, Nat.le_trans ab.fork_le bc.fork_le,
-    ab.slashed.trans bc.slashed⟩
+    ab.slashed.trans bc.slashed, ab.lifecycleTo.trans bc.lifecycleTo⟩
 
-/-- A framed step whose lifecycle holds before PQ. -/
+/-- A framed step whose exact lifecycle holds before PQ.
+
+Its lifecycle up to the PQ fork epoch holds at every fork. -/
 private theorem intervalLoss_SiteStep.of_frame_pre {fork : Fork}
     {a b : BeaconState preset fork} (life : fork < .pq → RegistryLifecycle a b)
-    (frame : Frame a b) : intervalLoss_SiteStep ⟨fork, a⟩ ⟨fork, b⟩ := by
+    (lifeTo : RegistryLifecycleTo config.PQ_FORK_EPOCH a b)
+    (frame : Frame a b) : intervalLoss_SiteStep (config := config) ⟨fork, a⟩ ⟨fork, b⟩ := by
   refine ⟨frame.registryGrows, life, ?_, frame.balancesMatch, frame.exitsOrdered, Nat.le_refl _,
-    .of_frame frame⟩
+    .of_frame frame, lifeTo⟩
   simp [getCurrentEpoch, frame.slot]
 
 private theorem intervalLoss_SiteStep.of_frame {fork : Fork}
     {a b : BeaconState preset fork} (life : RegistryLifecycle a b) (frame : Frame a b) :
-    intervalLoss_SiteStep ⟨fork, a⟩ ⟨fork, b⟩ :=
-  .of_frame_pre (fun _ => life) frame
+    intervalLoss_SiteStep (config := config) ⟨fork, a⟩ ⟨fork, b⟩ :=
+  .of_frame_pre (fun _ => life) (life.lifecycleTo _) frame
 
 private inductive intervalLoss_SlashingSite (config : Config) (checks : SignatureChecks) :
     ForkedBeaconState preset → ForkedBeaconState preset → Nat → Prop where
@@ -925,9 +938,10 @@ private inductive intervalLoss_SlashingSite (config : Config) (checks : Signatur
 private def intervalLoss_ReplaySites {config : Config} {checks : SignatureChecks}
     (start : ForkedBeaconState preset)
     {fork : Fork} (pre : BalanceReplay preset fork) : Prop :=
-  intervalLoss_SiteStep start ⟨fork, pre.1⟩ ∧
-    (∀ e ∈ pre.2, intervalLoss_SiteStep start e.before ∧
-      intervalLoss_SiteStep e.before e.after ∧ intervalLoss_SiteStep e.after ⟨fork, pre.1⟩ ∧
+  intervalLoss_SiteStep (config := config) start ⟨fork, pre.1⟩ ∧
+    (∀ e ∈ pre.2, intervalLoss_SiteStep (config := config) start e.before ∧
+      intervalLoss_SiteStep (config := config) e.before e.after ∧
+      intervalLoss_SiteStep (config := config) e.after ⟨fork, pre.1⟩ ∧
       (e.source = .slashings →
         intervalLoss_SlashingSite config checks e.before e.after e.creditLimit)) ∧
     ∀ i : Nat, (pre.2.countP fun e =>
@@ -1134,7 +1148,8 @@ private theorem intervalLoss_sites_record {fork : Fork}
     {start : ForkedBeaconState preset} {source : BalanceSource}
     {limits : BeaconState preset fork → Except TransitionError (Nat × Nat)}
     {action : BeaconState preset fork → Except TransitionError (BeaconState preset fork)}
-    (preserves : ∀ s t, action s = .ok t → intervalLoss_SiteStep ⟨fork, s⟩ ⟨fork, t⟩)
+    (preserves : ∀ s t, action s = .ok t →
+      intervalLoss_SiteStep (config := config) ⟨fork, s⟩ ⟨fork, t⟩)
     {pre post : BalanceReplay preset fork}
     (prior : intervalLoss_ReplaySites (config := config) (checks := checks) start pre)
     (classified : ∀ s t credit debit, limits s = .ok (credit, debit) →
@@ -1158,7 +1173,8 @@ private theorem intervalLoss_sites_record {fork : Fork}
 private theorem intervalLoss_sites_carry {fork : Fork}
     {start : ForkedBeaconState preset}
     {action : BeaconState preset fork → Except TransitionError (BeaconState preset fork)}
-    (preserves : ∀ s t, action s = .ok t → intervalLoss_SiteStep ⟨fork, s⟩ ⟨fork, t⟩)
+    (preserves : ∀ s t, action s = .ok t →
+      intervalLoss_SiteStep (config := config) ⟨fork, s⟩ ⟨fork, t⟩)
     {pre post : BalanceReplay preset fork}
     (prior : intervalLoss_ReplaySites (config := config) (checks := checks) start pre)
     (ok : carryBalance action pre = .ok post) :
@@ -1174,18 +1190,19 @@ private theorem intervalLoss_sites_carry {fork : Fork}
 private theorem intervalLoss_sites_fold {fork : Fork} {α : Type}
     (action : BeaconState preset fork → α → Except TransitionError (BeaconState preset fork))
     (preserves : ∀ s item t, action s item = .ok t →
-      intervalLoss_SiteStep ⟨fork, s⟩ ⟨fork, t⟩ ∧ intervalLoss_KeepStep s t)
+      intervalLoss_SiteStep (config := config) ⟨fork, s⟩ ⟨fork, t⟩ ∧ intervalLoss_KeepStep s t)
     (items : List α) {s t : BeaconState preset fork}
     (ok : items.foldlM action s = .ok t) :
-    intervalLoss_SiteStep ⟨fork, s⟩ ⟨fork, t⟩ ∧ intervalLoss_KeepStep s t :=
-  foldlM_ok_rel (fun a b => intervalLoss_SiteStep ⟨fork, a⟩ ⟨fork, b⟩ ∧ intervalLoss_KeepStep a b)
+    intervalLoss_SiteStep (config := config) ⟨fork, s⟩ ⟨fork, t⟩ ∧ intervalLoss_KeepStep s t :=
+  foldlM_ok_rel (fun a b =>
+      intervalLoss_SiteStep (config := config) ⟨fork, a⟩ ⟨fork, b⟩ ∧ intervalLoss_KeepStep a b)
     (fun _ => ⟨.refl _, .of_data rfl⟩)
     (fun one two => ⟨one.1.trans two.1, one.2.trans two.2 one.1.grows⟩) preserves ok
 
 private theorem intervalLoss_block_carry {fork : Fork} {start : BeaconState preset fork}
     {action : BeaconState preset fork → Except TransitionError (BeaconState preset fork)}
     (preserves : ∀ s t, action s = .ok t →
-      intervalLoss_SiteStep ⟨fork, s⟩ ⟨fork, t⟩ ∧ intervalLoss_KeepStep s t)
+      intervalLoss_SiteStep (config := config) ⟨fork, s⟩ ⟨fork, t⟩ ∧ intervalLoss_KeepStep s t)
     {pre post : BalanceReplay preset fork}
     (prior : intervalLoss_BlockSites (config := config) (checks := checks) start pre)
     (ok : carryBalance action pre = .ok post) :
@@ -1200,7 +1217,8 @@ private theorem intervalLoss_block_record {fork : Fork} {start : BeaconState pre
     {source : BalanceSource}
     {limits : BeaconState preset fork → Except TransitionError (Nat × Nat)}
     {action : BeaconState preset fork → Except TransitionError (BeaconState preset fork)}
-    (preserves : ∀ s t, action s = .ok t → intervalLoss_SiteStep ⟨fork, s⟩ ⟨fork, t⟩)
+    (preserves : ∀ s t, action s = .ok t →
+      intervalLoss_SiteStep (config := config) ⟨fork, s⟩ ⟨fork, t⟩)
     (keeps : ∀ s t, action s = .ok t → intervalLoss_KeepStep s t)
     (classified : ∀ s t credit debit, limits s = .ok (credit, debit) →
       action s = .ok t → source = .slashings →
@@ -1279,12 +1297,13 @@ private theorem intervalLoss_sites_rewards {fork : Fork}
 private theorem intervalLoss_sites_justification {fork : Fork}
     {s t : BeaconState preset fork}
     (ok : processJustificationAndFinalization s = .ok t) :
-    intervalLoss_SiteStep ⟨fork, s⟩ ⟨fork, t⟩ := by
+    intervalLoss_SiteStep (config := config) ⟨fork, s⟩ ⟨fork, t⟩ := by
   obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok ok
   · exact .refl _
   · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
     rw [← rest]
-    exact ⟨Nat.le_refl _, fun _ => .of_data rfl, rfl, id, id, Nat.le_refl _, .of_data rfl⟩
+    exact ⟨Nat.le_refl _, fun _ => .of_data rfl, rfl, id, id, Nat.le_refl _, .of_data rfl,
+      lifecycleTo_of_data rfl⟩
 
 /-- A later state keeps each withdrawable epoch, or sets it after `bound`.
 
@@ -1394,8 +1413,9 @@ private theorem intervalLoss_late_deposits {bound : Nat} {fork : Fork}
 /-- From PQ the reserve rewards only credit balances, which keeps the sites. -/
 private theorem intervalLoss_sites_reserve {fork : Fork} {pq : .pq ≤ fork}
     {s t : BeaconState preset fork} (ok : processReserveRewards config s pq = .ok t) :
-    intervalLoss_SiteStep ⟨fork, s⟩ ⟨fork, t⟩ :=
-  processReserveRewards_rel (fun a b => intervalLoss_SiteStep ⟨fork, a⟩ ⟨fork, b⟩)
+    intervalLoss_SiteStep (config := config) ⟨fork, s⟩ ⟨fork, t⟩ :=
+  processReserveRewards_rel
+    (fun a b => intervalLoss_SiteStep (config := config) ⟨fork, a⟩ ⟨fork, b⟩)
     (fun _ => .refl _) (fun one two => one.trans two)
     (fun raised => .of_frame (.of_data (congrArg (·.data) (increaseBalance_validators raised)))
       (frame_increaseBalance raised).toFrame) ok
@@ -1445,7 +1465,8 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
         ∀ e ∈ pre.2, intervalLoss_EpochEvent e := ⟨heldSites, heldEvents⟩
     have carried {action : BeaconState preset fork →
           Except TransitionError (BeaconState preset fork)}
-        (preserves : ∀ s t, action s = .ok t → intervalLoss_SiteStep ⟨fork, s⟩ ⟨fork, t⟩)
+        (preserves : ∀ s t, action s = .ok t →
+          intervalLoss_SiteStep (config := config) ⟨fork, s⟩ ⟨fork, t⟩)
         (ok : carryBalance action pre = .ok after) :=
       And.intro (intervalLoss_sites_carry preserves held.1 ok)
         (intervalLoss_carry_event _ held.2 ok)
@@ -1454,14 +1475,15 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
         (edge : EpochStage.Edge config checks k a b)
         (other : k ≠ .registry ∧ k ≠ .pendingDeposits ∧ k ≠ .effectiveBalances ∧
           (.pq ≤ fork → k ≠ .pendingConsolidations))
-        (frame : Frame a b) : intervalLoss_SiteStep ⟨fork, a⟩ ⟨fork, b⟩ :=
+        (frame : Frame a b) : intervalLoss_SiteStep (config := config) ⟨fork, a⟩ ⟨fork, b⟩ :=
       .of_frame (.of_data (congrArg (·.data) (edge.validators_eq other))) frame
     -- A pending stage appends one event between its input and its output.
     have appended {a b : BeaconState preset fork} {events : List (BalanceEvent preset)}
         (prior : intervalLoss_ReplaySites (config := config) (checks := checks) ⟨fork, s⟩
           (a, events))
         (epochs : ∀ e ∈ events, intervalLoss_EpochEvent e)
-        (stepped : intervalLoss_SiteStep ⟨fork, a⟩ ⟨fork, b⟩) (event : BalanceEvent preset)
+        (stepped : intervalLoss_SiteStep (config := config) ⟨fork, a⟩ ⟨fork, b⟩)
+        (event : BalanceEvent preset)
         (before : event.before = ⟨fork, a⟩) (endpoint : event.after = ⟨fork, b⟩)
         (source : event.source ≠ .slashings) (plain : intervalLoss_EpochEvent event) :
         intervalLoss_ReplaySites (config := config) (checks := checks) ⟨fork, s⟩
@@ -1507,6 +1529,8 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
     case registry =>
       exact carried (fun _ _ ok => .of_frame_pre
         (fun early => registryLifecycle_processRegistryUpdates early ok)
+        ((EpochStage.Edge.registryLifecycle_atFork (checks := checks) (k := .registry) ok
+          ).lifecycleTo _)
         (frame_processRegistryUpdates ok).toFrame)
         step
     case slashings =>
@@ -1536,6 +1560,9 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
         exact appended held.1 held.2 (.of_frame_pre (fun early =>
             registryLifecycle_processPendingDeposits
               (by rwa [processPendingDepositsAtFork_of_before _ _ _ _ early] at depositOk))
+          ((EpochStage.Edge.registryLifecycle_atFork (checks := checks) (k := .pendingDeposits)
+            (by simp only [EpochStage.Edge]; rw [dite_eq_left (by assumption)]; exact depositOk)
+            ).lifecycleTo _)
           (mutatorEpochFrameLaws.processPendingDepositsAtFork depositOk).toFrame) _ rfl rfl nofun
           ⟨nofun, nofun, nofun,
           ⟨nofun, fun _ _ inside => intervalLoss_balance_le
@@ -1550,6 +1577,10 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
         exact appended held.1 held.2 (.of_frame_pre
           (fun early => RegistryLifecycle.of_data (by
             rw [(processPendingConsolidations_kept consolidationOk).1.1 early]))
+          ((EpochStage.Edge.registryLifecycle_atFork (checks := checks)
+            (config := config) (k := .pendingConsolidations)
+            (by simp only [EpochStage.Edge]; rw [dite_eq_left electra]; exact consolidationOk)
+            ).lifecycleTo _)
           (frame_processPendingConsolidations consolidationOk).toFrame) _ rfl rfl nofun
           ⟨nofun, nofun, nofun,
             ⟨nofun, nofun, fun _ => ⟨_, _, _, electra, rfl, rfl, consolidationOk⟩, nofun⟩,
@@ -1775,6 +1806,7 @@ private theorem intervalLoss_sites_block {fork : Fork} {s : BeaconState preset f
       have withdrawalsSites := intervalLoss_block_carry (fun _ _ ok =>
         intervalLoss_sites_fold _ (fun _ _ _ ok => ⟨.of_frame_pre
           (fun early => registryLifecycle_processWithdrawalRequest early ok)
+          ((registryLifecycle_processWithdrawalRequest_atFork ok).lifecycleTo _)
           (frame_processWithdrawalRequest ok).toFrame,
           effectiveKept_withdrawalRequest ok,
           fun _ => processWithdrawalRequest_validatorCap_mono ok⟩)
@@ -1811,8 +1843,12 @@ private theorem intervalLoss_sites_block {fork : Fork} {s : BeaconState preset f
 private theorem intervalLoss_exitRequest_step {fork : Fork} {s t : BeaconState preset fork}
     {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
     (ok : processVoluntaryExitRequest config s pq request = .ok t) :
-    intervalLoss_SiteStep ⟨fork, s⟩ ⟨fork, t⟩ ∧ intervalLoss_KeepStep s t :=
+    intervalLoss_SiteStep (config := config) ⟨fork, s⟩ ⟨fork, t⟩ ∧ intervalLoss_KeepStep s t :=
   ⟨.of_frame_pre (fun early => absurd pq (Nat.not_le_of_lt early))
+    (by
+      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
+      · exact lifecycleTo_of_data rfl
+      · exact (registryLifecycle_initiateValidatorExit exited).lifecycleTo _)
     (frame_processVoluntaryExitRequest ok).toFrame, (effectiveKept_voluntaryExitRequest ok).1,
     fun _ i v found => by
       rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
@@ -1823,10 +1859,10 @@ private theorem intervalLoss_exitRequest_step {fork : Fork} {s t : BeaconState p
 private theorem intervalLoss_parent_step {fork : Fork} {s t : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks s gloas body = .ok t) :
-    (intervalLoss_SiteStep ⟨fork, s⟩ ⟨fork, t⟩ ∧ intervalLoss_KeepStep s t) ∧
+    (intervalLoss_SiteStep (config := config) ⟨fork, s⟩ ⟨fork, t⟩ ∧ intervalLoss_KeepStep s t) ∧
       t.validators.data.size = s.validators.data.size :=
   processParentExecutionPayload_step_of (fun a b =>
-      (intervalLoss_SiteStep ⟨fork, a⟩ ⟨fork, b⟩ ∧ intervalLoss_KeepStep a b) ∧
+      (intervalLoss_SiteStep (config := config) ⟨fork, a⟩ ⟨fork, b⟩ ∧ intervalLoss_KeepStep a b) ∧
         b.validators.data.size = a.validators.data.size)
     (fun _ => ⟨⟨.refl _, .of_data rfl⟩, rfl⟩)
     (fun one two => ⟨⟨one.1.1.trans two.1.1, one.1.2.trans two.1.2 one.1.1.grows⟩,
@@ -1834,6 +1870,7 @@ private theorem intervalLoss_parent_step {fork : Fork} {s t : BeaconState preset
     (fun frame same => ⟨⟨.of_frame (.of_data (congrArg (·.data) same)) frame.toFrame,
       .of_data (congrArg (·.data) same)⟩, congrArg (·.data.size) same⟩)
     (fun ok => ⟨⟨.of_frame_pre (fun early => registryLifecycle_processWithdrawalRequest early ok)
+      ((registryLifecycle_processWithdrawalRequest_atFork ok).lifecycleTo _)
       (frame_processWithdrawalRequest ok).toFrame, effectiveKept_withdrawalRequest ok,
       fun _ => processWithdrawalRequest_validatorCap_mono ok⟩,
       (sameSizes_processWithdrawalRequest ok).1⟩)
@@ -1857,7 +1894,7 @@ private theorem intervalLoss_sites_parent {fork : Fork} {start : BeaconState pre
   -- A step that keeps the registry and forms a block frame keeps the sites.
   have keep {a b : BeaconState preset fork} (frame : BlockFrame a b)
       (same : b.validators = a.validators) :
-      intervalLoss_SiteStep ⟨fork, a⟩ ⟨fork, b⟩ ∧ intervalLoss_KeepStep a b :=
+      intervalLoss_SiteStep (config := config) ⟨fork, a⟩ ⟨fork, b⟩ ∧ intervalLoss_KeepStep a b :=
     ⟨.of_frame (.of_data (congrArg (·.data) same)) frame.toFrame,
       .of_data (congrArg (·.data) same)⟩
   unfold parentBalanceReplay at ok
@@ -1880,8 +1917,9 @@ private theorem intervalLoss_sites_parent {fork : Fork} {start : BeaconState pre
       have two := intervalLoss_sites_fold _ (fun _ _ _ ok =>
         keep (frame_processDepositRequest ok) (processDepositRequest_registry_balances ok).1) _
         depositsOk
-      have three := intervalLoss_sites_fold _ (fun _ _ _ ok => ⟨.of_frame_pre
+      have three := intervalLoss_sites_fold (config := config) _ (fun _ _ _ ok => ⟨.of_frame_pre
           (fun early => registryLifecycle_processWithdrawalRequest early ok)
+          ((registryLifecycle_processWithdrawalRequest_atFork ok).lifecycleTo _)
           (frame_processWithdrawalRequest ok).toFrame,
           effectiveKept_withdrawalRequest ok,
           fun _ => processWithdrawalRequest_validatorCap_mono ok⟩) _ withdrawalsOk
@@ -1915,7 +1953,7 @@ private theorem intervalLoss_sites_parent {fork : Fork} {start : BeaconState pre
     (by obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok; rfl)) _ exitsOk
   -- From PQ the preregistrations and the exit requests run; before PQ the registrations.
   obtain ⟨registered, mid, step⟩ : ∃ registered,
-      (intervalLoss_SiteStep ⟨fork, exited⟩ ⟨fork, registered⟩ ∧
+      (intervalLoss_SiteStep (config := config) ⟨fork, exited⟩ ⟨fork, registered⟩ ∧
         intervalLoss_KeepStep exited registered) ∧
       ∃ bits hash, b = { registered with
         executionPayloadAvailability := fun _ => ⟨bits⟩
@@ -2093,18 +2131,29 @@ private theorem intervalLoss_sites_block_gloas {fork : Fork} {s : BeaconState pr
 
 private theorem intervalLoss_sites_upgradeNext {s : ForkedBeaconState preset}
     {t : { t : ForkedBeaconState preset // s.fork < t.fork }}
-    (ok : upgradeNext config checks s = .ok t) : intervalLoss_SiteStep s t.val := by
+    (due : upgradeDue config s = true) (ok : upgradeNext config checks s = .ok t) :
+    intervalLoss_SiteStep (config := config) s t.val := by
   have frame := upgradeFrame_upgradeNext ok
+  -- Only the upgrade to PQ lowers an assigned epoch, and it is due at the PQ fork epoch.
+  have lifeTo : RegistryLifecycleTo config.PQ_FORK_EPOCH s.state t.val.state := by
+    by_cases late : .pq ≤ t.val.fork
+    · obtain ⟨heze, upgraded, rfl, reached, upgradeOk⟩ := upgradeNext_toPq ok late
+      have epoch := upgradeDue_pq_epoch due
+      rw [reached]
+      exact epoch ▸ registryLifecycleTo_upgradeToPq upgradeOk
+    · exact (registryLifecycle_upgradeNext ok (Nat.lt_of_not_le late)).lifecycleTo _
   refine ⟨Nat.le_of_eq (upgradeNext_validators_size_eq ok).symm,
     registryLifecycle_upgradeNext ok, ?_, frame.balancesMatch, frame.exitsOrdered,
-    Nat.le_of_lt t.property, .of_upgradeFrame frame⟩
+    Nat.le_of_lt t.property, .of_upgradeFrame frame, lifeTo⟩
   simp [getCurrentEpoch, frame.slot]
 
 private theorem intervalLoss_sites_upgrades {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t) :
     ∃ events, upgradeBalanceReplay (config := config) (checks := checks) s = .ok events ∧
-      intervalLoss_SiteStep s t ∧ (∀ e ∈ events, intervalLoss_SiteStep s e.before ∧
-        intervalLoss_SiteStep e.before e.after ∧ intervalLoss_SiteStep e.after t ∧
+      intervalLoss_SiteStep (config := config) s t ∧
+      (∀ e ∈ events, intervalLoss_SiteStep (config := config) s e.before ∧
+        intervalLoss_SiteStep (config := config) e.before e.after ∧
+        intervalLoss_SiteStep (config := config) e.after t ∧
         e.source = .crossing ∧ e.before.fork = .dencun ∧ .pectra ≤ e.after.fork ∧
           e.creditLimit = 0) ∧
       (∀ i : Nat, (events.countP fun e =>
@@ -2116,7 +2165,7 @@ private theorem intervalLoss_sites_upgrades {s t : ForkedBeaconState preset}
   | case1 s due ih =>
     obtain ⟨next, nextOk, restOk⟩ := bind_ok_iff.mp ok
     obtain ⟨events, replay, last, sites, counts, flags⟩ := ih next restOk
-    have first := intervalLoss_sites_upgradeNext nextOk
+    have first := intervalLoss_sites_upgradeNext due nextOk
     have finalFlags : ∀ i : Nat, t.state.validators.data[i]?.map (·.slashed) =
         s.state.validators.data[i]?.map (·.slashed) :=
       fun i => (flags i).trans ((upgradeFrame_upgradeNext nextOk).slashed i)
@@ -2152,6 +2201,24 @@ private theorem intervalLoss_sites_upgrades {s t : ForkedBeaconState preset}
     rw [upgradeBalanceReplay]
     simp [due, pure, Except.pure]
 
+/-- A slot keeps the lifecycle at every fork, stage by stage of its epoch. -/
+private theorem intervalLoss_advanceSlot_lifecycle {fork : Fork} {s t : BeaconState preset fork}
+    (computed : advanceSlot config checks s = .ok t) : RegistryLifecycle s t := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps computed
+  have cachedKept : RegistryLifecycle s run.cached := by
+    obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
+    rw [cachedEq]
+    exact .of_data rfl
+  have epochedKept : RegistryLifecycle run.cached run.epoched := by
+    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    · apply (processEpoch_trace epochedOk).transport RegistryLifecycle .refl
+        (fun a b => a.trans b)
+      intro k _ a b ok
+      exact (EpochStage.action_cases.mp ok).registryLifecycle_atFork
+    · rw [same]
+      exact .refl _
+  exact cachedKept.trans (epochedKept.trans (.of_data rfl))
+
 private def intervalLoss_EventBetween {config : Config} {checks : SignatureChecks}
     (x y : ForkedBeaconState preset)
     (e : BalanceEvent preset) : Prop :=
@@ -2178,12 +2245,16 @@ private def intervalLoss_EventBetween {config : Config} {checks : SignatureCheck
     x.fork ≤ e.before.fork ∧
     (e.source = .consolidations →
       intervalLoss_Late ((getCurrentEpoch e.before.state).toNat + preset.MAX_SEED_LOOKAHEAD.toNat +
-        config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) x.state e.before.state)
+        config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) x.state e.before.state) ∧
+    -- At every fork each assigned epoch is kept, or lowered to the PQ fork epoch from after it.
+    RegistryLifecycleTo config.PQ_FORK_EPOCH x.state e.before.state ∧
+    RegistryLifecycleTo config.PQ_FORK_EPOCH e.before.state e.after.state ∧
+    RegistryLifecycleTo config.PQ_FORK_EPOCH e.after.state y.state
 
 private theorem intervalLoss_sites_between {x y : ForkedBeaconState preset}
-    {e : BalanceEvent preset} (first : intervalLoss_SiteStep x e.before)
-    (middle : intervalLoss_SiteStep e.before e.after)
-    (last : intervalLoss_SiteStep e.after y) (matched : BalancesMatch x.state)
+    {e : BalanceEvent preset} (first : intervalLoss_SiteStep (config := config) x e.before)
+    (middle : intervalLoss_SiteStep (config := config) e.before e.after)
+    (last : intervalLoss_SiteStep (config := config) e.after y) (matched : BalancesMatch x.state)
     (ordered : ExitsOrdered x.state)
     (source : e.source = .slashings →
       intervalLoss_SlashingSite config checks e.before e.after e.creditLimit)
@@ -2195,7 +2266,8 @@ private theorem intervalLoss_sites_between {x y : ForkedBeaconState preset}
     fun early => middle.lifecycle (Nat.lt_of_le_of_lt last.fork_le early), last.lifecycle,
     first.ordered ordered, middle.matched (first.matched matched), ?_, ?_, middle.slashed,
     last.slashed, source, Nat.le_trans middle.fork_le last.fork_le, .inr (.inl kind),
-    first.slashed, ?_, ?_, first.fork_le, ?_⟩
+    first.slashed, ?_, ?_, first.fork_le, ?_, first.lifecycleTo, middle.lifecycleTo,
+    last.lifecycleTo⟩
   · rw [first.epoch]
   · rw [middle.epoch, last.epoch]
   · obtain ⟨_, _, _, _, _, _, _, _, _, notPending, _⟩ := kind
@@ -2204,6 +2276,16 @@ private theorem intervalLoss_sites_between {x y : ForkedBeaconState preset}
     exact fun crossing => False.elim (plain.2.2.2 crossing)
   · obtain ⟨_, _, _, _, _, _, _, _, _, notPending, _⟩ := kind
     exact fun pending => False.elim (notPending pending)
+
+/-- The lifecycle up to the PQ fork epoch around an event, at every fork. -/
+private theorem intervalLoss_EventBetween.lifecycleTo {x y : ForkedBeaconState preset}
+    {e : BalanceEvent preset}
+    (between : intervalLoss_EventBetween (config := config) (checks := checks) x y e) :
+    RegistryLifecycleTo config.PQ_FORK_EPOCH x.state e.before.state ∧
+      RegistryLifecycleTo config.PQ_FORK_EPOCH e.before.state e.after.state ∧
+      RegistryLifecycleTo config.PQ_FORK_EPOCH e.after.state y.state := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, -, first, during, final⟩ := between
+  exact ⟨first, during, final⟩
 
 private theorem intervalLoss_step_sites {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (holds : Invariant x.state)
@@ -2248,9 +2330,10 @@ private theorem intervalLoss_step_sites {x y : ForkedBeaconState preset}
       intervalLoss_sites_upgrades upgrades
     obtain rfl : crossings = sited := Except.ok.inj (crossingOk.symm.trans sitedOk)
     obtain ⟨_, cachedEq⟩ := processSlot_ok cachedOk
-    have cachedStep : intervalLoss_SiteStep x ⟨x.fork, cached⟩ := by
+    have cachedStep : intervalLoss_SiteStep (config := config) x ⟨x.fork, cached⟩ := by
       rw [cachedEq]
-      exact ⟨Nat.le_refl _, fun _ => .of_data rfl, rfl, id, id, Nat.le_refl _, .of_data rfl⟩
+      exact ⟨Nat.le_refl _, fun _ => .of_data rfl, rfl, id, id, Nat.le_refl _, .of_data rfl,
+        lifecycleTo_of_data rfl⟩
     have advanceLife := fun early => registryLifecycle_advanceSlot early advanceOk
     have advanceEpoch := UInt64.le_iff_toNat_le.mp (Step.slot ok).chainStep.currentEpoch_le
     have advancedHolds := (advanceSlot_invariant holds advanceOk).1
@@ -2274,7 +2357,9 @@ private theorem intervalLoss_step_sites {x y : ForkedBeaconState preset}
         Nat.le_trans middle.fork_le last.fork_le, .inl source,
         advancedSlashed.trans first.slashed,
         (fun pending => by rw [source.1] at pending; cases pending), ?_, first.fork_le,
-        (fun h => by rw [source.1] at h; cases h)⟩
+        (fun h => by rw [source.1] at h; cases h),
+        ((intervalLoss_advanceSlot_lifecycle advanceOk).lifecycleTo _).trans first.lifecycleTo,
+        middle.lifecycleTo, last.lifecycleTo⟩
       · exact first.ordered advancedHolds.exitsOrdered
       · exact middle.matched (first.matched advancedHolds.balancesMatch)
       · rw [middle.epoch, last.epoch]
@@ -2316,7 +2401,9 @@ private theorem intervalLoss_step_sites {x y : ForkedBeaconState preset}
         initial.ordered ordered, during.matched (initial.matched matched), ?_, ?_,
         during.slashed, (last.slashed.trans finishSlashed).trans crossingStep.slashed, source,
         Nat.le_trans (Nat.le_trans during.fork_le last.fork_le) crossingStep.fork_le,
-        .inr (.inr (sites.2.1 e member)), initial.slashed, ?_, ?_, initial.fork_le, ?_⟩
+        .inr (.inr (sites.2.1 e member)), initial.slashed, ?_, ?_, initial.fork_le, ?_,
+        initial.lifecycleTo, during.lifecycleTo,
+        (last.lifecycleTo.trans (finishLife.lifecycleTo _)).trans crossingStep.lifecycleTo⟩
       · rw [initial.epoch]
       · rw [← initial.epoch]; exact advanceEpoch
       · intro _
@@ -2343,7 +2430,10 @@ Before PQ it also inherits the registry lifecycle.
 
 The lifecycle does not hold across the upgrade to PQ.
 
-There `compute_validators` can lower an exit already assigned after the fork epoch to it. -/
+There `compute_validators` can lower an exit already assigned after the fork epoch to it.
+
+So at every fork the event inherits the lifecycle up to the PQ fork epoch: each assigned epoch is
+kept, or lowered to that epoch from after it. -/
 theorem replay_event_provenance_any_fork {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y)
     (genesis : Genesis (config := config) (checks := checks) g) (high : Nat)
@@ -2356,7 +2446,10 @@ theorem replay_event_provenance_any_fork {g x y : ForkedBeaconState preset}
       ExitsOrdered event.before.state ∧
       BalancesMatch event.after.state ∧
       (getCurrentEpoch x.state).toNat ≤ (getCurrentEpoch event.before.state).toNat ∧
-      (getCurrentEpoch event.before.state).toNat ≤ (getCurrentEpoch y.state).toNat := by
+      (getCurrentEpoch event.before.state).toNat ≤ (getCurrentEpoch y.state).toNat ∧
+      RegistryLifecycleTo config.PQ_FORK_EPOCH x.state event.before.state ∧
+      RegistryLifecycleTo config.PQ_FORK_EPOCH event.before.state event.after.state ∧
+      RegistryLifecycleTo config.PQ_FORK_EPOCH event.after.state y.state := by
   have runEpoch {a b : ForkedBeaconState preset} (run : Run config checks a b) :
       (getCurrentEpoch a.state).toNat ≤ (getCurrentEpoch b.state).toNat :=
     UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps run.chainSteps)
@@ -2369,18 +2462,21 @@ theorem replay_event_provenance_any_fork {g x y : ForkedBeaconState preset}
     simp only [selected, ↓reduceIte, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
     obtain ⟨added, addedOk, rfl⟩ := rest
     rcases List.mem_append.mp member with old | added
-    · obtain ⟨first, during, final, ordered, matched, lo, hi⟩ :=
+    · obtain ⟨first, during, final, ordered, matched, lo, hi, firstTo, duringTo, finalTo⟩ :=
         ih selected prior priorOk old
       have mid (early : last.fork < .pq) := Nat.lt_of_le_of_lt step.chainStep.fork_le early
       exact ⟨fun early => first (mid early), fun early => during (mid early),
         fun early => (final (mid early)).trans (RegistryLifecycle.chainStep step.chainStep early),
-        ordered, matched, lo, hi.trans (UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le)⟩
-    · obtain ⟨first, during, final, ordered, matched, lo, hi, _⟩ :=
-        (intervalLoss_step_sites step (run_justified_separated (shared.append pre) genesis).1
-          addedOk).1 event added
+        ordered, matched, lo, hi.trans (UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le),
+        firstTo, duringTo, finalTo.trans (RegistryLifecycleTo.chainStep step.chainStep)⟩
+    · have between := (intervalLoss_step_sites step
+        (run_justified_separated (shared.append pre) genesis).1 addedOk).1 event added
+      obtain ⟨firstTo, duringTo, finalTo⟩ := between.lifecycleTo
+      obtain ⟨first, during, final, ordered, matched, lo, hi, _⟩ := between
       have mid (early : last.fork < .pq) := Nat.lt_of_le_of_lt step.chainStep.fork_le early
       exact ⟨fun early => (pre.registryLifecycle (mid early)).trans (first early), during, final,
-        ordered, matched, (runEpoch pre).trans lo, hi⟩
+        ordered, matched, (runEpoch pre).trans lo, hi, pre.registryLifecycleTo.trans firstTo,
+        duringTo, finalTo⟩
 
 /-- Before Heze, a replay event inherits registry, exit-order, balance and epoch bounds. -/
 theorem replay_event_provenance_of_lt_hegota {g x y : ForkedBeaconState preset}
@@ -2397,9 +2493,9 @@ theorem replay_event_provenance_of_lt_hegota {g x y : ForkedBeaconState preset}
       (getCurrentEpoch x.state).toNat ≤ (getCurrentEpoch event.before.state).toNat ∧
       (getCurrentEpoch event.before.state).toNat ≤ (getCurrentEpoch y.state).toNat := by
   have beforePq : y.fork < .pq := Nat.lt_trans early (by decide)
-  obtain ⟨first, during, final, rest⟩ :=
+  obtain ⟨first, during, final, ordered, matched, lo, hi, -⟩ :=
     replay_event_provenance_any_fork shared tail genesis high endEpoch events replayed event member
-  exact ⟨first beforePq, during beforePq, final beforePq, rest⟩
+  exact ⟨first beforePq, during beforePq, final beforePq, ordered, matched, lo, hi⟩
 
 /-- Before Gloas, a replay event inherits registry, exit-order, balance and epoch bounds. -/
 theorem replay_event_provenance {g x y : ForkedBeaconState preset}
@@ -2416,9 +2512,9 @@ theorem replay_event_provenance {g x y : ForkedBeaconState preset}
       (getCurrentEpoch x.state).toNat ≤ (getCurrentEpoch event.before.state).toNat ∧
       (getCurrentEpoch event.before.state).toNat ≤ (getCurrentEpoch y.state).toNat := by
   have beforePq : y.fork < .pq := Nat.lt_trans early (by decide)
-  obtain ⟨first, during, final, rest⟩ :=
+  obtain ⟨first, during, final, ordered, matched, lo, hi, -⟩ :=
     replay_event_provenance_any_fork shared tail genesis high endEpoch events replayed event member
-  exact ⟨first beforePq, during beforePq, final beforePq, rest⟩
+  exact ⟨first beforePq, during beforePq, final beforePq, ordered, matched, lo, hi⟩
 
 private theorem intervalLoss_event_slashed {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y)
@@ -3662,7 +3758,7 @@ theorem _root_.EthLib.Consensus.Step.consolidation_withdrawable {x y : ForkedBea
     ∃ u : Validator, e.before.state.validators.data[i]? = some u ∧
       (u.withdrawableEpoch = v.withdrawableEpoch ∨
         (getCurrentEpoch e.before.state).toNat + 1 < u.withdrawableEpoch.toNat) := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, forkLe, _, _, _, _, _, late⟩ :=
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, forkLe, _, _, _, _, _, late, -⟩ :=
     (intervalLoss_step_sites step holds replayed).1 e member
   obtain ⟨u, read, same | after | pq⟩ := late source i v found
   · exact ⟨u, read, .inl same⟩
