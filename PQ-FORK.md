@@ -1388,9 +1388,16 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
 - **Discharge from a run:** `Run.activeNotWithdrawable` (IntervalFunding) proves the premise at every state of a run from genesis at PQ.
   It uses `Run.exit_withdrawable_delay`, `Run.withdrawable_far_of_exit_far` and the new `Run.pqForkEpoch_le` (ActivationExitOrder).
   An exit outside the queue is of a validator never activated, or is the upgrade exit at the PQ fork epoch, which the run has reached.
-- **Why the configuration premises:** with a delay of 0, an ejected validator exits at `e + 1` and withdraws at `e + 1`, so it is active at `e` and can withdraw in the next epoch.
-  With one slot an epoch the epoch `2^64 - 2` is reachable, and the next epoch is then the far future epoch, which a validator with no exit can withdraw at.
-  The callers before PQ discharge both premises at once.
+- **The configuration premises:** `pqConfig` bundles the three facts that the discharge uses, for reuse; it is not claimed to be minimal.
+  The mainnet and minimal configurations satisfy it, with a delay of 256 epochs and 32 and 8 slots an epoch.
+  - A positive delay: with a delay of 0, a validator whose assigned exit is at `e + 1` can withdraw at `e + 1`.
+    At `e`, its last active epoch, it can then withdraw in the next epoch.
+  - Two slots an epoch: with one slot an epoch, a slot value has the current epoch `2^64 - 2`, and the next epoch is then the far future epoch.
+    A validator with no exit can withdraw at that epoch.
+    No successful run that reaches such a slot is shown.
+  - `UpgradeDelayFits` is a sufficient existing law that `Run.exit_withdrawable_delay` uses, not a fact with its own counterexample.
+    The shortened exit of the upgrade is at or before the upgrade epoch, so that validator is not active afterwards.
+  The callers before PQ discharge the bundle at once.
 - **Callers not in this row:** `IntervalBounds.funding_step_of_run` and `Apriori/Branch` pass the new argument of `funding_slot` and `funding_epoch`; they are on b306's IntervalBounds row.
 
 ## The scheduled state of a new key on one side of PQ
