@@ -147,7 +147,7 @@ def processEpochAltair (config : Config) (checks : SignatureChecks)
   let state ← (if fulu : .fusaka ≤ fork then liftAccessor (processProposerLookahead state fulu)
     else pure state)
   -- From PQ, the attesting set of the epoch after next is fixed, before the window of payload
-  -- committees reads it (WIP mirror of pq-fast/gloas-min-ring 1dd41bfa6).
+  -- committees reads it (WIP mirror of pq-fast/gloas-min-ring 7d9ddc33e).
   let state ← if pq : .pq ≤ fork then liftAccessor (processAttestingSetUpdate config state pq)
     else pure state
   -- From Gloas, the window of payload committees moves on, as EIP-7732 specifies.

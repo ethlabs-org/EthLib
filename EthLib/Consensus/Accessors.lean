@@ -97,7 +97,7 @@ inductive AccessorError where
   It holds the epoch read and the epoch of the stored set. -/
   | attestingSetNotHeld (epoch stored : Epoch)
   /-- From PQ: the lowest-balance validator of an empty core, where Python's `min` in
-  `get_lowest_balance_core_validator` raises (spec 1dd41bfa6, pq/beacon-chain.md:1296). -/
+  `get_lowest_balance_core_validator` raises (spec 7d9ddc33e, pq/beacon-chain.md:1296). -/
   | emptyCore
   deriving DecidableEq, Repr
 
@@ -138,15 +138,15 @@ def readCircular {α : Type} {n : UInt64} (buffer : Vector α n.toNat) (i : UInt
 
 /-! ## PQ attesting sets
 
-WIP mirror of pq-fast/gloas-min-ring [1dd41bfa6]. The state holds the attesting sets of the
+WIP mirror of pq-fast/gloas-min-ring [7d9ddc33e]. The state holds the attesting sets of the
 previous, current and next epochs, at the position of the epoch modulo `ATTESTING_SET_EPOCHS`.
 The attesting set of an epoch is its core and its orbit.
 
-[1dd41bfa6]: https://github.com/ethlabs-org/consensus-specs/blob/1dd41bfa6/specs/_features/pq/beacon-chain.md#new-get_attesting_set
+[7d9ddc33e]: https://github.com/ethlabs-org/consensus-specs/blob/7d9ddc33e/specs/_features/pq/beacon-chain.md#new-get_attesting_set
 -/
 
-/-- PQ `get_attesting_set`, at spec 1dd41bfa6 (WIP mirror of pq-fast/gloas-min-ring
-1dd41bfa6): the attesting set of an epoch.
+/-- PQ `get_attesting_set`, at spec 7d9ddc33e (WIP mirror of pq-fast/gloas-min-ring
+7d9ddc33e): the attesting set of an epoch.
 
 Before the upgrade no validator attests, so the set is empty.
 
@@ -180,8 +180,8 @@ proofs state their properties with. **Not the spec function from PQ:** it return
 `get_attesting_set` raises. The executable spec reads `getActiveValidatorIndicesChecked`.
 
 From PQ they are the attesting set of the epoch, its core and its orbit, sorted, as PQ
-`get_active_validator_indices` at spec 1dd41bfa6 reads them (WIP mirror of
-pq-fast/gloas-min-ring 1dd41bfa6).
+`get_active_validator_indices` at spec 7d9ddc33e reads them (WIP mirror of
+pq-fast/gloas-min-ring 7d9ddc33e).
 
 Before PQ, an active position of `2^64` or more wraps modulo `2^64`, where the specification fails.
 -/
@@ -210,8 +210,8 @@ def isAttestingAtFork (state : BeaconState preset fork) (index : ValidatorIndex)
 def liftArith {α : Type} (result : Except ArithError α) : Except AccessorError α :=
   result.mapError .arith
 
-/-- PQ `get_attesting_candidates`, at spec 1dd41bfa6 (WIP mirror of pq-fast/gloas-min-ring
-1dd41bfa6): the validators that can be in the attesting set at an epoch, the active validators
+/-- PQ `get_attesting_candidates`, at spec 7d9ddc33e (WIP mirror of pq-fast/gloas-min-ring
+7d9ddc33e): the validators that can be in the attesting set at an epoch, the active validators
 that are not slashed, in index order.
 
 Every active validator is registered: the upgrade exits those that did not register, and a deposit
@@ -235,8 +235,8 @@ def getActiveValidatorIndicesChecked (state : BeaconState preset fork) (epoch : 
   liftArith ((state.validators.data.toList.zipIdx.filterMap fun (validator, position) =>
     if isActiveValidatorAtFork fork validator epoch then some position else none).mapM ofNatChecked)
 
-/-- PQ `is_attesting_validator`, at spec 1dd41bfa6 (WIP mirror of pq-fast/gloas-min-ring
-1dd41bfa6): whether a validator is in the attesting set of an epoch,
+/-- PQ `is_attesting_validator`, at spec 7d9ddc33e (WIP mirror of pq-fast/gloas-min-ring
+7d9ddc33e): whether a validator is in the attesting set of an epoch,
 `index in get_active_validator_indices(state, epoch)`. -/
 def isAttestingValidator (state : BeaconState preset fork) (index : ValidatorIndex)
     (epoch : Epoch) : Except AccessorError Bool := do

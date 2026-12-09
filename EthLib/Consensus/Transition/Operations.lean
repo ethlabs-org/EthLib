@@ -81,13 +81,13 @@ def recordPendingAttestation (state : BeaconState preset fork) (before : fork < 
   else .error (.tooManyPendingAttestations list.data.size
     (preset.MAX_ATTESTATIONS.toNat * preset.SLOTS_PER_EPOCH.toNat))
 
-/-- PQ `get_attester_base_reward`, at spec [1dd41bfa6] (WIP mirror of pq-fast/gloas-min-ring
-1dd41bfa6): the base reward of a validator for attesting at an epoch, multiplied for a validator of
+/-- PQ `get_attester_base_reward`, at spec [7d9ddc33e] (WIP mirror of pq-fast/gloas-min-ring
+7d9ddc33e): the base reward of a validator for attesting at an epoch, multiplied for a validator of
 the orbit as its flag rewards are, `base_reward * orbit_candidate_count // len(orbit)`.
 
 A 64-bit overflow of the product is an error.
 
-[1dd41bfa6]: https://github.com/ethlabs-org/consensus-specs/blob/1dd41bfa6/specs/_features/pq/beacon-chain.md#new-get_attester_base_reward
+[7d9ddc33e]: https://github.com/ethlabs-org/consensus-specs/blob/7d9ddc33e/specs/_features/pq/beacon-chain.md#new-get_attester_base_reward
 -/
 def getAttesterBaseReward (state : BeaconState preset fork) (pq : .pq ≤ fork) (total : Gwei)
     (index : ValidatorIndex) (epoch : Epoch) : Except AccessorError Gwei := do
@@ -101,7 +101,7 @@ def getAttesterBaseReward (state : BeaconState preset fork) (pq : .pq ≤ fork) 
 /-- From Altair: one flag of one attester, set if the attestation earns it and it is not yet set.
 
 A newly set flag adds the attester's base reward times the flag's weight to the numerator. From PQ
-the base reward is `get_attester_base_reward` at the target epoch (spec 1dd41bfa6). -/
+the base reward is `get_attester_base_reward` at the target epoch (spec 7d9ddc33e). -/
 def addFlagReward (state : BeaconState preset fork) (total : Gwei) (earned : List UInt64)
     (target : Epoch) (index : ValidatorIndex) (step : ParticipationFlags × Gwei)
     (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) :
@@ -498,8 +498,8 @@ def applyPendingDeposit (config : Config) (checks : SignatureChecks)
         else added
       -- `if not is_registered_validator(state, index)`: a new validator that no registration
       -- names has no key, so it exits at once and the sweep refunds it, as
-      -- `apply_pending_deposit` at spec 1dd41bfa6 says (WIP mirror of pq-fast/gloas-min-ring
-      -- 1dd41bfa6). A registration may already name the new index.
+      -- `apply_pending_deposit` at spec 7d9ddc33e says (WIP mirror of pq-fast/gloas-min-ring
+      -- 7d9ddc33e). A registration may already name the new index.
       if isRegisteredValidator added pq index then return added
       let epoch := getCurrentEpoch added
       let withdrawableEpoch ←
