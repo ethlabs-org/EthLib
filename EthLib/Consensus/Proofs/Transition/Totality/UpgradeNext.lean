@@ -185,8 +185,8 @@ The restart needs room for the first exit epoch after the upgrade epoch, nonzero
 and a total active balance (`restartDepartureQueues_exists_ok`). With every effective balance of
 `pre` at most `MAX_EFFECTIVE_BALANCE_PQ`, the merge keeps that bound
 (`mergeConsolidationRegistrations_keeps`) and the upgrade keeps each effective balance, so the total
-is at most `MAX_ACTIVE_VALIDATORS` records of that bound. On mainnet that product is
-`2^14 · 2^43` Gwei, below `2^64`. -/
+is at most `MAX_ACTIVE_VALIDATORS` records of that bound. On mainnet that product is `2^14`
+records of 8,192 ETH, or 8,192 · 10^9 Gwei each: 134,217,728,000,000,000 Gwei, below `2^57`. -/
 theorem upgradeToPq_exists_ok_of_capped {pre : BeaconState preset .hegota}
     (slots : preset.SLOTS_PER_EPOCH ≠ 0)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
@@ -211,7 +211,6 @@ theorem upgradeToPq_exists_ok_of_capped {pre : BeaconState preset .hegota}
             (m.validatorPqRegistrations (by decide)).data →
           ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
             ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64))
-    (within : pre.RegistryWithinLimit)
     (capped : ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
     (totalRoom : config.MAX_ACTIVE_VALIDATORS.toNat * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat <
       2 ^ 64)
@@ -221,7 +220,7 @@ theorem upgradeToPq_exists_ok_of_capped {pre : BeaconState preset .hegota}
     ∃ post, upgradeToPq config pre = .ok post := by
   refine upgradeToPq_exists_ok slots increment stored matched room inRegistry supply delayRoom ptc
     seedRoom lookahead slotRoom drawable fun m mid mergeOk upgraded => ?_
-  obtain ⟨size, -, keepsCap⟩ := mergeConsolidationRegistrations_keeps mergeOk
+  obtain ⟨-, -, keepsCap⟩ := mergeConsolidationRegistrations_keeps mergeOk
   have epoch : getCurrentEpoch mid = getCurrentEpoch pre := by
     simp only [getCurrentEpoch, (upgradeToPqMerged_builderFields upgraded).1,
       (mergeConsolidationRegistrations_frame mergeOk).1]
@@ -229,9 +228,6 @@ theorem upgradeToPq_exists_ok_of_capped {pre : BeaconState preset .hegota}
   apply restartDepartureQueues_exists_ok (by rw [epoch]; exact exitRoom) exitQuotient
     consolidationQuotient
   apply getTotalActiveBalance_exists_of_records (cap := preset.MAX_EFFECTIVE_BALANCE_PQ.toNat)
-  · show mid.validators.data.size ≤ _
-    rw [midSize, size]
-    exact within
   -- Each validator after the upgrade keeps the effective balance of the merged one.
   · intro w member
     obtain ⟨i, inside, rfl⟩ := Array.getElem_of_mem member
