@@ -46,32 +46,33 @@ theorem getAttestingSet_of_lt_fork (s : RingState preset) {epoch : Epoch}
 theorem getActiveValidatorIndices_of_lt_fork (s : RingState preset) {epoch : Epoch}
     (before : epoch < s.beacon.forkVersions.epoch) :
     getActiveValidatorIndices s epoch = .ok [] := by
-  simp [getActiveValidatorIndices, before]; rfl
-
-/-- Writing the set of one epoch at the upgrade keeps the beacon state. -/
-private theorem upgradeAttestingSet_beacon {config : Config} {rc : RingConfig}
-    {s t : RingState preset} {epoch : Epoch}
-    (written : upgradeAttestingSet config rc s epoch = .ok t) : t.beacon = s.beacon := by
-  simp only [upgradeAttestingSet, bind, Except.bind] at written
-  split at written
-  · cases written
-  · split at written
-    · cases written
-    · cases written
-      rfl
+  simp [getActiveValidatorIndices, getAttestingSet_of_lt_fork s before, AttestingSet.empty]
 
 /-- The upgrade's ring wraps the upgraded beacon state unchanged. -/
 theorem upgradeAttestingSets_beacon {config : Config} {rc : RingConfig}
     {post : BeaconState preset .pq} {s : RingState preset}
     (upgraded : upgradeAttestingSets config rc post = .ok s) : s.beacon = post := by
-  simp only [upgradeAttestingSets, bind, Except.bind] at upgraded
-  split at upgraded
-  · cases upgraded
-  · rename_i first firstOk
-    split at upgraded
-    · cases upgraded
-    · rw [upgradeAttestingSet_beacon upgraded, upgradeAttestingSet_beacon firstOk]
+  -- Each epoch's set is written into the ring, which keeps the beacon state.
+  have kept : ∀ (epochs : List Epoch) (start t : RingState preset),
+      epochs.foldlM (fun s nextEpoch => do
+        return s.withSet nextEpoch (← computeUpgradeAttestingSet config rc s nextEpoch)) start =
+        .ok t → t.beacon = start.beacon := by
+    intro epochs
+    induction epochs with
+    | nil =>
+      intro start t folded
+      simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at folded
+      rw [folded]
+    | cons epoch rest ih =>
+      intro start t folded
+      simp only [List.foldlM_cons, bind_ok_iff, pure, Except.pure] at folded
+      obtain ⟨_, ⟨_, -, written⟩, folded⟩ := folded
+      rw [Except.ok.injEq] at written
+      rw [ih _ _ folded, ← written]
       rfl
+  simp only [upgradeAttestingSets, bind_ok_iff] at upgraded
+  obtain ⟨_, -, folded⟩ := upgraded
+  exact kept _ _ _ folded
 
 /-- After the upgrade no validator attests at an epoch before the fork. -/
 theorem upgradeAttestingSets_before_fork {config : Config} {rc : RingConfig}
