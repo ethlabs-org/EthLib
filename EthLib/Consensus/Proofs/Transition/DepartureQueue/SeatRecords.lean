@@ -433,11 +433,11 @@ private theorem processEpoch_traced {pq : .pq ≤ fork} {s t : BeaconState prese
         intro a b c one two
         exact ⟨two.1.trans one.1, two.2.trans one.2⟩)
       (fun k member a b ok => ?_)
-    have other : k ≠ .registry ∧ k ≠ .pendingDeposits := by
+    have other : (k ≠ .registry ∧ k ≠ .pendingDeposits) ∧ k ≠ .seats := by
       rw [stagesBefore] at member
       simp only [List.mem_cons, List.not_mem_nil, or_false] at member
       rcases member with rfl | rfl | rfl | rfl <;> decide
-    have quiet := (EpochStage.action_cases.mp ok).quietStep other
+    have quiet := (EpochStage.action_cases.mp ok).quietStep other.1 other.2
     exact ⟨quiet.records, quiet.slot⟩
   have bRecords : records before pq = records s pq := by simp [records, headEq.1]
   have bEpoch : getCurrentEpoch before = getCurrentEpoch s := by
