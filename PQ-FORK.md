@@ -1866,6 +1866,18 @@ Three `Invariants` theorems generic in a relation `R` take `pql : .pq ≤ fork �
 The bundle asks `R` to hold across the two PQ deposit writes, the churn booking and the registration of a new deposit's XMSS key, in the pattern of `EpochFrameLaws`.
 It is proved for the mutator and block frames, so callers prove it for their relation rather than assume it on a run ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507819907)).
 
+### Pending deposit totality at PQ
+
+At PQ the pending deposits read one attesting set and may exit a new validator at once, so their totality takes three public premises (r720).
+- `active : ∀ i ∈ getActiveValidatorIndices state (getCurrentEpoch state), i.toNat < state.validators.data.size` and `held : AttestingSetHeld state (getCurrentEpoch state)`, on `depositChurnLimit_exists_ok` and `processPendingDeposits_total` (`Totality/PendingDeposits`).
+  The deposit churn reads `getTotalActiveBalance` once, at the input, and that read uses only the current set: it must exist, and its members must be registry positions.
+  A held set can still contain an invalid index, and positions alone do not make the set exist, so both are needed.
+  A malformed set at another epoch does not affect this read, so the whole-ring `AttestingSetsInRange` is not a premise; `processPendingDeposits_total_of_inRange` keeps it as a sufficient corollary.
+- `exitRoom : .pq ≤ fork → (getCurrentEpoch state).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64`, on `applyPendingDeposit_exists_ok` and `processPendingDeposits_total`.
+  A new validator that the deposit does not register exits at once, even when a registration already names its index (838e0dff4); that exit computes its withdrawable epoch with a checked add.
+  Fitting `epoch + 1` does not bound the epoch plus an arbitrary configured delay.
+- Before PQ every caller discharges all three: `active` and `held` from `AttestingSetsInRange.of_lt` and `AttestingSetHeld.of_lt`, `exitRoom` by `absurd`.
+
 ### Sync committee readers at PQ
 
 The PQ state has no sync committees, so these readers take `fork < .pq`: `isAssignedToSyncCommittee`, `Exports.altairOf`, `syncRewardSeats`, `syncCommitteeRewards`, `LightClientError.specifiedFork` and `lightClientGindices_eq_of_glamsterdam_le`.
