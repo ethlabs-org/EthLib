@@ -11,8 +11,7 @@ import EthLib.Consensus.Proofs.Transition.EpochUpdates
 import EthLib.Consensus.Proofs.Transition.BuilderPayments
 import EthLib.Consensus.Proofs.Transition.Genesis
 import EthLib.Consensus.Proofs.Transition.Withdrawals
--- The epoch proof reads `eligibleKept_stage` and `EligibleKept.push`, private theorems of
--- this module.
+-- The epoch proof reads `eligibleKept_stage` and `EligibleKept.push`, private theorems there.
 import all EthLib.Consensus.Proofs.Transition.EligibilityAssigned
 -- The deposit stage reads `EpochFrameBaseLaws.applyPendingDepositPq`, a private theorem there.
 import all EthLib.Consensus.Proofs.Transition.Invariants
@@ -23,8 +22,11 @@ import Batteries.Data.UInt
 
 `EligibleKept` carries Q at old indices only, and says nothing of appended ones or genesis.
 
-This module checks Q at each appended index, composes it into Q for a PQ epoch, slot and
-block, and gives Q at genesis. At PQ only a pending deposit appends, and needs no premise there.
+This module checks Q at each appended index and gives Q at genesis.
+
+It composes Q for a PQ epoch, slot and block.
+
+At PQ only a pending deposit appends, and needs no premise there.
 -/
 
 @[expose] public section
@@ -346,8 +348,7 @@ theorem activatedEligible_processRegistryUpdates_pq (pq : .pq ≤ fork)
 
 /-! ### Forms with the FAR premises, kept for compatibility -/
 
-/-- The end of the queue moves on, and Q holds at every old and appended index, when the end of
-the queue after the step is below `FAR_FUTURE_EPOCH`.
+/-- The end of the queue moves on, and Q holds at old and appended indices if it ends below FAR.
 
 Kept for compatibility; from PQ the second part holds with no premise. -/
 def BookedEligible (electra : .pectra ≤ fork) (s t : BeaconState preset fork) : Prop :=
