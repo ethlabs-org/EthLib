@@ -313,6 +313,8 @@ The bound does not fall at any step, so `CapStep.monotone` holds across the upgr
 A validator without compounding credentials has the cap `MIN_ACTIVATION_BALANCE` on both sides of the upgrade.
 A consolidation target is compounding, and a switch to compounding only raises the cap.
 `capBoundAt_le_capMaxAt` bounds it by the largest cap of the fork under `CapOrder`.
+Block-level cap readers take `CapOrder` in place of the single order field; conclusions unchanged.
+ShapeBlock's `processBlock_shaped` does (r580); RetiredValidator's half is L6's.
 
 **Coverage.** At PQ the per-validator law is `EB ≤ cap` except for one case: a compounding validator whose stored cap fell below 2048 ETH.
 For that validator the law is `EB ≤ 2048 ETH`, the case of controls (b) and (c).
