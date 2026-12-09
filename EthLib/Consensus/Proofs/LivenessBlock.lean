@@ -260,9 +260,17 @@ private theorem exists_signed_of_processBlock [LawfulSszType (BeaconState preset
     (honestBlock : HonestBlock config state (key block.proposerIndex) block)
     (owned : fork < .pq → ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
       validator.pubkey = Signatures.skToPk (key block.proposerIndex))
-    -- From PQ the proposer's leanXMSS signature of its block, with any state root, verifies.
-    (xmssSigns : ∀ pq : .pq ≤ fork, ∀ root, ∃ signature,
-      HonestXmssBlockSignature config state pq { block with stateRoot := root } signature)
+    -- From PQ the proposer holds the key that the state registers for it, at an unreserved leaf.
+    --
+    -- Its leanXMSS signature of the block, with any state root, is found.
+    (xmssSigns : ∀ pq : .pq ≤ fork, ∃ (xmssKey : Cryptography.Xmss.SecretKey)
+      (leaf : Cryptography.Xmss.LeafIndex),
+      packBytes (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq)
+        block.proposerIndex) =
+          Cryptography.Xmss.encodePublicKey (Cryptography.Xmss.keyGen xmssKey) ∧
+      XMSS_RESERVED_LEAVES.toNat ≤ leaf.toNat ∧
+      ∀ root, ∃ signature, getXmssBlockSignature config state { block with stateRoot := root }
+        xmssKey leaf = .ok signature)
     (notDue : upgradeDue config ⟨fork, state⟩ = false)
     (processed : processBlock config .bls engine state block = .ok after)
     (sized : .glamsterdam ≤ fork → Sized after)
@@ -281,9 +289,14 @@ private theorem exists_signed_of_processBlock [LawfulSszType (BeaconState preset
     constructor <;> assumption
   by_cases pq : .pq ≤ fork
   · -- From PQ the state after the block is sized, since PQ is past Gloas.
+    -- The honest signer's signature verifies, at the epoch of the state's slot.
+    obtain ⟨xmssKey, leaf, registered, unreserved, found⟩ := xmssSigns pq
     obtain ⟨root, signature, -, -, applied⟩ :=
       applySignedBlock_of_processBlock_pq pq processed (sized (Nat.le_trans (by decide) pq))
-        (fun root _ => xmssSigns pq root)
+        fun root _ => by
+          obtain ⟨signature, signed⟩ := found root
+          exact ⟨signature, honestXmssBlockSignature_of_getXmssBlockSignature pq registered
+            unreserved (by rw [honestBlock.slot]; rfl) signed⟩
     exact ⟨after, engine, _, notDue, applied, ⟨honestProposer, signedHonest root, votes⟩,
       gathers⟩
   · have beforePq : fork < .pq := Nat.lt_of_not_le pq

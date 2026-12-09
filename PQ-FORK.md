@@ -766,7 +766,9 @@ This is an assumption, not a proof, like the honest XMSS votes above.
   The proposer domain of the current epoch and the signing root of the block exist.
   `leanXmssVerify` accepts the signature under `getValidatorXmssPubkey state _ block.proposerIndex` on that root.
 - **Use:** `verifyBlockSignature_of_honestXmss` turns it into the PQ check of `verifyBlockSignature`.
-  `applySignedBlock_of_processBlock_pq` and the PQ arm of `exists_signed_of_processBlock` take it, guarded by `.pq ≤ fork`.
+  `applySignedBlock_of_processBlock_pq` takes it, guarded by `.pq ≤ fork`.
+  The PQ arm of `exists_signed_of_processBlock` instead takes the conditions of `getXmssBlockSignature` ([form](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544153488)): the registered key is the encoding of the signer's key, the leaf is unreserved, and the signer finds a signature.
+  It derives the premise from them with `honestXmssBlockSignature_of_getXmssBlockSignature`.
   Before PQ nothing changes: the BLS signer still signs.
 - **Against the spec:** `get_block_signature` ([validator.md:515–527](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#signature)) computes `get_domain(state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(block.slot))`, then `compute_signing_root(block, domain)`, then `xmss_sign(privkey, leaf_index, signing_root)`.
   Each clause of the premise follows from that, as below.
