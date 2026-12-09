@@ -1476,6 +1476,13 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
 
 - `upgradeToPq_builderFields` (`Proofs/Transition/UpgradePq`) now states the commitments as `(pre.latestExecutionPayloadBid _).blobKzgCommitments.cast .pq`, not `carryList`, since [43baf66f3](https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/beacon-chain.md#executionpayloadbid) (upstream #5642) gives them a limit at every fork; same elements, form [#13/7549309424](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7549309424).
 
+## Honest aggregates fit the attestation bits at every fork
+
+- `exists_constructAggregateOfSingleAttestations_eq_error_iff` and `aggregateAttestation_internal_iff_faults_of_electra` name the fault `maxAttesters preset fork < committee.size` at every fork; before, only `fork < .glamsterdam`.
+- `honestAttestation_exists_ok` and `honestSlotAggregate_exists_ok` take `fits` at every fork, without the `fork < .glamsterdam →` guard.
+- Reason: [43baf66f3](https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/beacon-chain.md#attestation) (upstream #5642) gives `aggregation_bits` its limit at every fork, so the constructors check the fit from Gloas too; form [#13/7549768393](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7549768393), accepted at r442.
+- Readers: `LivenessBlock` passes the fit it already proves without the guard.
+
 ## The base reward of a block reads the curve
 
 - **Declarations:** `blockPerIncrement`, `blockRewardCap` and the theorems of `Proofs/Transition/Totality/SupplyBlock` that read them; `FlagsWithinActive` and its theorems in `Totality/FlagWeight` and `Totality/FlagsActive`; `processBlock_supplyPotential_le` and `processBlock_exits`.

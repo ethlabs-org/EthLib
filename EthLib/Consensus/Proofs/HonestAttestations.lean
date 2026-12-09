@@ -183,7 +183,7 @@ It is built only before PQ, where the signatures are BLS.
 
 Before Electra the data names the committee.
 
-The committee has a value, and before Gloas it fits the bits of an attestation.
+The committee has a value, and it fits the bits of an attestation.
 
 From Electra its index is below the largest number of committees of a slot.
 
@@ -194,7 +194,7 @@ theorem honestAttestation_exists_ok {honest : Finset ValidatorIndex}
     (beforePq : fork < .pq)
     (indexed : ¬.pectra ≤ fork → data.index = committeeIndex)
     (committeeOk : getBeaconCommittee state data.slot committeeIndex = .ok committee)
-    (fits : fork < .glamsterdam → committee.size ≤ maxAttesters preset fork)
+    (fits : committee.size ≤ maxAttesters preset fork)
     (below : .pectra ≤ fork → committeeIndex < preset.MAX_COMMITTEES_PER_SLOT)
     (someSigner : honestSigners honest committee ≠ [])
     (apart : ∀ domain root,
@@ -244,13 +244,13 @@ theorem honestAttestation_exists_ok {honest : Finset ValidatorIndex}
         rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
         exact made.imp fun index single made => mapError_ok_iff.mp
           ((signs _).symm.trans (constructSingleAttestation_spec made).2.2.2)
-      rcases fault with ⟨single, member, outside⟩ | ⟨earlier, above⟩ | ⟨error, failedAggregate⟩ |
+      rcases fault with ⟨single, member, outside⟩ | above | ⟨error, failedAggregate⟩ |
         infinity
       · -- The attester of a single attestation is an honest member of the committee.
         obtain ⟨index, signer, made⟩ := exists_mem_of_forall₂ made.flip member
         obtain ⟨attester, -⟩ := constructSingleAttestation_spec made
         exact outside (attester ▸ (mem_honestSigners.mp signer).1)
-      · exact Nat.not_le_of_lt above (fits earlier)
+      · exact Nat.not_le_of_lt above fits
       · -- So they aggregate.
         obtain ⟨signature, aggregated⟩ := Signatures.aggregate_sign_exists_ok keysSigned nonempty
         rw [aggregated] at failedAggregate
@@ -265,12 +265,10 @@ theorem honestAttestation_exists_ok {honest : Finset ValidatorIndex}
     -- Before Electra the data names the committee, and the committee fits the bits.
     have committeeOk' : getBeaconCommittee state data.slot data.index = .ok committee :=
       indexed electra ▸ committeeOk
-    have fitted : committee.size ≤ maxAttesters preset fork :=
-      fits (Nat.lt_trans before (by decide))
     obtain ⟨attestations, mapped⟩ := mapM_exists_ok (xs := honestSigners honest committee)
       (f := fun index => constructAttestation config state before data index (key index))
       fun index signer => constructAttestation_exists_ok committeeOk'
-        (mem_honestSigners.mp signer).1 fitted (signed index).choose_spec
+        (mem_honestSigners.mp signer).1 fits (signed index).choose_spec
     have made := List.mapM_eq_ok_iff_forall₂.mp mapped
     have kept := filter_attestations_eq made
     have aggregated : ∃ aggregate,

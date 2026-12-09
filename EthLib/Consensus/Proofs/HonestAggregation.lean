@@ -800,7 +800,7 @@ The committee has no value.
 
 A single attestation of the committee with the data has an attester outside the committee.
 
-Before Gloas, the committee has more members than the limit of an attestation.
+The committee has more members than the limit of an attestation.
 
 Aggregating the signatures of those single attestations fails, or gives the point at infinity.
 
@@ -816,7 +816,7 @@ theorem exists_constructAggregateOfSingleAttestations_eq_error_iff
           ((∃ single ∈ singles.filter (fun single =>
               single.data = data ∧ single.committeeIndex = committeeIndex),
               single.attesterIndex ∉ committee) ∨
-            (fork < .glamsterdam ∧ maxAttesters preset fork < committee.size) ∨
+            maxAttesters preset fork < committee.size ∨
             (∃ error, Signatures.aggregate ((singles.filter (fun single =>
               single.data = data ∧ single.committeeIndex = committeeIndex)).map
                 (·.signature)).toArray = .error error) ∨
@@ -855,8 +855,8 @@ theorem exists_constructAggregateOfSingleAttestations_eq_error_iff
         simp only [seated, false_or]
         split
         · rename_i bound
-          have fits : ¬ (fork < .glamsterdam ∧ maxAttesters preset fork < committee.size) :=
-            fun ⟨earlier, above⟩ => Nat.not_le_of_lt above (by simpa using bound earlier)
+          have fits : ¬ maxAttesters preset fork < committee.size :=
+            fun above => Nat.not_le_of_lt above (by simpa using bound)
           simp only [fits, false_or]
           unfold blsAggregateSignatures
           cases Signatures.aggregate (same.map (·.signature)).toArray with
@@ -866,11 +866,9 @@ theorem exists_constructAggregateOfSingleAttestations_eq_error_iff
               simp [bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw,
                 infinity]
         · rename_i unbounded
-          have earlier : fork < .glamsterdam := Classical.byContradiction fun later =>
-            unbounded fun earlier => absurd earlier later
           have above : maxAttesters preset fork < committee.size :=
-            Nat.lt_of_not_le fun within => unbounded fun _ => by simpa using within
-          exact iff_of_true ⟨_, rfl⟩ (.inl ⟨earlier, above⟩)
+            Nat.lt_of_not_le fun within => unbounded (by simpa using within)
+          exact iff_of_true ⟨_, rfl⟩ (.inl above)
 
 /-! ## Sync committee contributions -/
 

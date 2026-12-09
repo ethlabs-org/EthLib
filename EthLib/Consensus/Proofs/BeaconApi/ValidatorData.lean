@@ -882,8 +882,8 @@ theorem aggregateAttestation_internal_iff_faults_of_electra {state : BeaconState
             ((∃ single ∈ singles.filter (fun single =>
                 single.data = first.data ∧ single.committeeIndex = committeeIndex),
                 single.attesterIndex ∉ committee) ∨
-              -- Before Gloas, the committee has more members than the limit of an attestation.
-              (fork < .glamsterdam ∧ maxAttesters preset fork < committee.size) ∨
+              -- The committee has more members than the limit of an attestation.
+              maxAttesters preset fork < committee.size ∨
               -- The signature of such a single attestation does not decode.
               (∃ single ∈ singles.filter (fun single =>
                 single.data = first.data ∧ single.committeeIndex = committeeIndex),

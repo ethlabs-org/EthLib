@@ -564,7 +564,7 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
             committeeOk, mem_honestSigners.mpr ⟨seated, honestIndex⟩⟩)
       refine honestSlotAggregate_exists_ok electra beforePq committeesPositive
         (committees := committees)
-        (by rw [voteDataEq]; dsimp only; rw [sameEpoch]; exact listedOk) (fun _ => ?_)
+        (by rw [voteDataEq]; dsimp only; rw [sameEpoch]; exact listedOk) ?_
         ⟨members, mem_of_mapM_getBeaconCommittee listedOk (UInt64.lt_iff_toNat_lt.mp below)
           committeeOk, List.ne_nil_of_mem (mem_honestSigners.mpr ⟨seated, honestIndex⟩)⟩
         (fun committee committeeListed signer domain root domained rooted => ?_)
@@ -748,7 +748,7 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
       obtain ⟨sameEpoch, before, within⟩ := (windowMem slot).mp member
       refine honestAttestation_exists_ok (committee := members) beforePq
         (fun _ => by rw [voteDataEq]; simp [electra]) (by rw [voteDataEq]; exact committeeOk)
-        (fun _ => ?_) (fun electra' => absurd electra' electra) someSigner
+        ?_ (fun electra' => absurd electra' electra) someSigner
         (fun domain root domained rooted =>
           conditions.committeeKeys slot committeeIndex members sameEpoch before within below
             committeeOk someSigner root
