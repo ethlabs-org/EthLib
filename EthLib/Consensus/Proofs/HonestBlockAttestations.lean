@@ -1316,12 +1316,28 @@ theorem committeeAttesters_of_split {f : ValidatorIndex → Bool}
     obtain ⟨seat, inside, rfl⟩ := Array.mem_iff_getElem.mp member
     exact ⟨seat, inside, rfl, by rw [read seat inside]; exact set⟩
 
+/-- A shuffle of an epoch that has a value read the checked active list and its length.
+
+So the checked count of committees per slot is the pure count. -/
+private theorem getCommitteeCountPerSlotChecked_of_shuffle {fork : Fork}
+    {state : BeaconState preset fork} {epoch : Epoch} {active : Array ValidatorIndex}
+    {shuffled : Array UInt64} (shuffleOk : attesterShuffle state epoch = .ok (active, shuffled)) :
+    getCommitteeCountPerSlotChecked state epoch = .ok (getCommitteeCountPerSlot state epoch) := by
+  simp only [attesterShuffle, bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure]
+    at shuffleOk
+  obtain ⟨_, _, list, checked, count, countOk, _⟩ := shuffleOk
+  have read :
+      getCommitteeCountPerSlotChecked state epoch = .ok (committeeCountOf preset count) := by
+    simp only [getCommitteeCountPerSlotChecked, checked, liftArith, bind, Except.bind]
+    simp only [List.size_toArray] at countOk
+    simp [Except.mapError, countOk, pure, Except.pure]
+  rw [read, ← getCommitteeCountPerSlotChecked_ok read]
+
 /-- From Electra, committees of a slot with bits for their members pass the size check.
 
 Each committee must have a marked member. -/
 theorem attestationCommitteesSize_of_split {fork : Fork} {state : BeaconState preset fork}
-    (within : state.RegistryWithinLimit)
-    (unique : state.AttesterRecordsUnique) {data : AttestationData}
+    {data : AttestationData}
     (slotEpoch : data.target.epoch = computeEpochAtSlot preset data.slot)
     {f : ValidatorIndex → Bool} {bits : Array Bool} {indices : List CommitteeIndex}
     {committees : List (Array ValidatorIndex)}
@@ -1345,8 +1361,10 @@ theorem attestationCommitteesSize_of_split {fork : Fork} {state : BeaconState pr
       List.ne_nil_of_mem ((members v).mpr ⟨vIn, marked⟩)
     have rest : attestationCommitteesSize state data bits is (before.length + c.size) =
         .ok bits.size := by simpa using ih split
-    rw [attestationCommitteesSize_cons, getCommitteeCountPerSlotChecked_of_within within unique,
-      slotEpoch, committeeOk]
+    -- The committee read the shuffle of its epoch, which read the checked count.
+    obtain ⟨active, shuffled, shuffleOk⟩ := attesterShuffle_ok_of_getBeaconCommittee committeeOk
+    rw [attestationCommitteesSize_cons, slotEpoch,
+      getCommitteeCountPerSlotChecked_of_shuffle shuffleOk, committeeOk]
     simp only [liftAccessor, mapError_ok_bind, ensure, below, ↓reduceIte, ok_bind, attestersOk,
       ne_eq, someAttester, not_false_eq_true, rest]
 
@@ -1446,8 +1464,7 @@ theorem CollectedGroup.reads {config : Config} {checks : SignatureChecks}
     {data : AttestationData} {members : List SingleAttestationPq}
     {a : Attestation preset .pq}
     (group : CollectedGroup config checks state singles data members a)
-    (within : state.RegistryWithinLimit)
-    (unique : state.AttesterRecordsUnique)
+    (_within : state.RegistryWithinLimit)
     (positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat)
     (budget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
       preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
@@ -1520,7 +1537,7 @@ theorem CollectedGroup.reads {config : Config} {checks : SignatureChecks}
     exact List.ne_nil_of_mem (mem_sortedSet.mpr (List.mem_map_of_mem mIn))
   -- The committee check.
   have committeesOk : checkAttestationCommittees state a = .ok () := by
-    have size := attestationCommitteesSize_of_split within unique (sameData ▸ slotEpoch) (f := f)
+    have size := attestationCommitteesSize_of_split (sameData ▸ slotEpoch) (f := f)
       (bits := a.aggregationBits.bits) (sameData ▸ named ▸ reads') split
     unfold checkAttestationCommittees
     simp only [show Fork.pectra ≤ Fork.pq by decide, show Fork.glamsterdam ≤ Fork.pq by decide,

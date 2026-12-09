@@ -75,8 +75,6 @@ theorem processAttestation_collectedGroup {budget scoreBound : Nat} {config : Co
     {members : List SingleAttestationPq} {a : Attestation preset .pq} (parentSlot : Slot)
     (group : CollectedGroup config checks s singles data members a)
     (kept : AttesterReadsKept config (computeEpochAtSlot preset data.slot) s t)
-    -- From PQ the attester records of `t` are unique.
-    (unique : t.AttesterRecordsUnique)
     (positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat)
     (signatureBudget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
       preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
@@ -111,7 +109,7 @@ theorem processAttestation_collectedGroup {budget scoreBound : Nat} {config : Co
           (data.target.epoch == getCurrentEpoch t)) m.attesterIndex.toNat) := by
   have sameData := group.1
   obtain ⟨committeesOk, indicesOk, valid⟩ :=
-    (group.transport kept).reads holds.within unique positions signatureBudget few slotEpoch
+    (group.transport kept).reads holds.within positions signatureBudget few slotEpoch
       payload
   obtain ⟨after, processed, flags⟩ := processAttestation_exists_ok (by decide) parentSlot roots
     (fun _ => gloasRoots) slotRoom increment scaled holds participation room (fun _ => pqRoom)
