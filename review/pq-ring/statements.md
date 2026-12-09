@@ -12,7 +12,7 @@ The model is a sketch until the consensus-specs ring branch lands. `AttestingSet
 - **The spec:** at b002504af (pq/beacon-chain.md:2685–2713), a PQ late registration skips consolidation entries, checks the key against registrations, preregistrations and deposits, and sets `activation_eligibility_epoch = current_epoch + 1`. `has_finalized_registration` (:128–135) relies on that write: "a late registration sets the eligibility epoch to the epoch after it".
 - **The model:** EthLib applies the Heze rule `processValidatorPqRegistrationRequest` at PQ (ParentPayload.lean:152), and it writes no eligibility epoch.
 - **The consequence:** a validator active since long before the fork can late-register on one branch and be a candidate in the same epoch, with an unfinalized key. That is the orbit-v2 gap (:23) that the snapshot rule exists to close.
-- **What to do:** port the PQ late-registration rule before R2 states finality. It is already pending as the late-registration disjunct of `RegistrationsAppend` (pin-b002504 properties, r446/r450).
+- **Routing (r556):** R2 translates the spec's PQ late registration line for line in `PqRing.Registration` (pq-ring-finality 50eacdfd1) and states the snapshot law over it. L8 ports it into EthLib proper (ParentPayload.lean:152), queued; it is the pending late-registration disjunct of `RegistrationsAppend` (r446/r450).
 
 ## Removed from the current pin
 
@@ -81,7 +81,7 @@ This section is read only and checks two questions. Sources: ethereum/EthLib `Co
 - upstream `getActiveValidatorIndices` is every active validator at every fork, and its PQ state has preregistrations and an aggregation-committee window;
 - ours has Heze `validatorPqRegistrations`, and attester records at PQ, which become the ring.
 
-**The port is roughly:** `withoutPq` plus IndexDrift, QuorumIndices, IndexSafety, EvidenceAt, DriftBridge and IndexApriori, reused as they are. UpgradeDrift and the second half of CrossingApriori would then be rewritten for the ring's upgrade and PQ drift.
+**On hold (r556)** until R3/R4's ring drift bound exists, which it plugs into. **The port is roughly:** `withoutPq` plus IndexDrift, QuorumIndices, IndexSafety, EvidenceAt, DriftBridge and IndexApriori, reused as they are. UpgradeDrift and the second half of CrossingApriori would then be rewritten for the ring's upgrade and PQ drift.
 
 **The model difference that blocks plain reuse:** the counted set at PQ is a selection, not the active set.
 
@@ -90,10 +90,10 @@ This section is read only and checks two questions. Sources: ethereum/EthLib `Co
 ### 2. Discharging the tail assumptions: neither follows from the snapshot rule
 
 **`RegistrationsKept`: no.** It concerns Heze states between x and the upgrade slot. Our Heze removes a registration when an exit or a consolidation starts (`removeValidatorPqRegistration`, Mutators.lean:164, called from `initiateValidatorExit` and Requests.lean:155). So "registered at x and still active at the upgrade, hence still registered" fails in our fork as it does upstream. The snapshot rule is a PQ-side rule and says nothing about Heze removals.
-- **A possible discharge (a hypothesis, not checked):** bound the stake that loses its registration in the window by the exit and consolidation churn booked in it, through our near exit reserve bound `Run.exitReserveWithin_le`. That turns the assumption into a churn term.
+- **An unchecked candidate, on hold (r556):** bound the stake that loses its registration in the window by the exit and consolidation churn booked in it, through our near exit reserve bound `Run.exitReserveWithin_le`. That turns the assumption into a churn term.
 
 **`PqEntryDriftWithin`: no, and in the ring it is replaced rather than discharged.** Its `forkDrift t high ≤ bound` is the wrong drift for the ring (point 1). The ring's PQ drift bound comes from the entry budget (R4) and the core/orbit well-formedness and orbit size (R3), not from finality. Its `forkGuardAt t high` half stays a run condition.
 
 **The role of R2's finality lemma** is the key question, not the drift: it makes a counted index carry one key on both branches. The upstream port could then count by key again for PQ quorums, which `DriftBridge` already relates to the by-index count while keys are kept.
 
-**Coordination:** I could not find R2's thread, so the integrator forwards this section to R2.
+**Coordination:** the integrator forwarded this section, the late-registration prerequisite and the removal at exit start to R2 (r556).
