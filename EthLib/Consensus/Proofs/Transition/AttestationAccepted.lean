@@ -1173,8 +1173,6 @@ theorem processAttestation_exists_ok_of_pq {budget scoreBound : Nat}
       getAttestingIndices state attestation = .ok attesters →
       (∃ attester ∈ attesters, attestingSet.orbit.data.contains attester = true) →
       preset.baseRewardCeiling * attestingSet.orbitCandidateCount.toNat < 2 ^ 64)
-    -- The budget fits in 64 bits (an attestation with no attester reads no set).
-    (budgetFits : budget < 2 ^ 64)
     -- The budget plus 64 times `max B (B * C / K)` for each actual attester fits in 64 bits.
     (room : ∀ attestingSet attesters,
       getAttestingSet state pq attestation.data.target.epoch = .ok attestingSet →
@@ -1221,43 +1219,36 @@ theorem processAttestation_exists_ok_of_pq {budget scoreBound : Nat}
           (attestation.data.target.epoch == getCurrentEpoch state)) attester.toNat := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
   obtain ⟨indexed, indexedOk, validOk⟩ := valid
-  obtain ⟨attesters, attestersOk, -⟩ := getAttestingIndices_of_getIndexedAttestation indexedOk
+  obtain ⟨attesters, attestersOk, indices⟩ := getAttestingIndices_of_getIndexedAttestation indexedOk
   have inside : ∀ attester ∈ attesters, attester.toNat < state.validators.data.size :=
     fun _ member => lt_size_of_mem_getActiveValidatorIndices inRange
       (mem_getActiveValidatorIndices_of_getAttestingIndices attestersOk member)
+  -- A valid indexed attestation names an attester, so the target's set is held.
+  have nonempty : attesters ≠ [] := by
+    rintro rfl
+    unfold isValidIndexedAttestation at validOk
+    simp [indices, pure, Except.pure] at validOk
+  obtain ⟨first, firstMember⟩ := List.exists_mem_of_ne_nil _ nonempty
+  obtain ⟨set, held⟩ := getAttestingSet_of_getAttestingIndices pq attestersOk firstMember
+  rw [← slotEpoch] at held
+  have roomAt := room set attesters held attestersOk
+  -- Dropping the nonnegative charge, the budget fits.
+  have budgetFits : budget < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_add_right _ _) roomAt
+  have positive : 0 < attesters.length := List.length_pos_of_mem firstMember
   -- Base rewards are at most the ceiling, as the total is at least one increment.
   have baseOk : ∀ total, getBaseRewardTotal config state = .ok total → ∀ attester ∈ attesters,
       ∃ base, getBaseReward state total attester = .ok base ∧
         base.toNat ≤ preset.baseRewardCeiling := by
     intro total totalOk attester member
-    have positive : 0 < attesters.length := List.length_pos_of_mem member
     have summed := Nat.lt_of_le_of_lt holds.effectiveBalanceSum_le budgetFits
     obtain ⟨total', ok, low⟩ := (getBaseRewardTotal_ok_iff_room pq holds.within summed).mpr pqRoom
     rw [ok, Except.ok.injEq] at totalOk
     subst totalOk
-    obtain ⟨set, held⟩ := getAttestingSet_of_getAttestingIndices pq attestersOk member
-    rw [← slotEpoch] at held
     have one : 64 * preset.baseRewardCeiling ≤ attesters.length * (64 * max preset.baseRewardCeiling
         (preset.baseRewardCeiling * set.orbitCandidateCount.toNat / set.orbit.data.size)) :=
       Nat.le_trans (Nat.mul_le_mul_left 64 (Nat.le_max_left _ _)) (Nat.le_mul_of_pos_left _ positive)
-    have := room set attesters held attestersOk
     exact getBaseReward_exists_le altair holds increment scaled (by omega) low attester
       (inside attester member)
-  -- An empty list of attesters reads no reward; otherwise the target's set is held.
-  by_cases empty : attesters = []
-  · refine processAttestation_exists_ok altair parentSlot roots gloasRoots slotRoom holds inRange
-      participation 0 (fun total named totalOk namedOk attester member => ?_)
-      (fun named namedOk => ?_) (fun _ => pqRoom) recent slotEpoch past early deadline committees
-      source payloadIndex paid ⟨indexed, indexedOk, validOk⟩ proposer
-    · rw [attestersOk, Except.ok.injEq] at namedOk
-      subst namedOk
-      simp [empty] at member
-    · rw [attestersOk, Except.ok.injEq] at namedOk
-      subst namedOk
-      simpa [empty] using budgetFits
-  obtain ⟨first, firstMember⟩ := List.exists_mem_of_ne_nil _ empty
-  obtain ⟨set, held⟩ := getAttestingSet_of_getAttestingIndices pq attestersOk firstMember
-  rw [← slotEpoch] at held
   refine processAttestation_exists_ok altair parentSlot roots gloasRoots slotRoom holds inRange
     participation (max preset.baseRewardCeiling
       (preset.baseRewardCeiling * set.orbitCandidateCount.toNat / set.orbit.data.size))
@@ -1271,6 +1262,6 @@ theorem processAttestation_exists_ok_of_pq {budget scoreBound : Nat}
       (fun orbit => fits set attesters held attestersOk ⟨attester, member, orbit⟩)
   · rw [attestersOk, Except.ok.injEq] at namedOk
     subst namedOk
-    exact room set attesters held attestersOk
+    exact roomAt
 
 end EthLib.Consensus
