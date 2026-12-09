@@ -203,7 +203,8 @@ theorem applyTopUp_total_of_active {config : Config} {state : BeaconState preset
     (allowance :
       let v := state.validators.data[index.toNat]
       (max v.effectiveBalance (min (roundToIncrement preset
-        (state.balances.data[index.toNat] + amount)) (getMaxEffectiveBalance preset v))).toNat /
+        (state.balances.data[index.toNat] + amount))
+          (withdrawalMaxEffectiveBalance preset fork v))).toNat /
         (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1 ≤ k)
     (room : (max (state.earliestConsolidationEpoch electra) first).toNat + (n + 1) * k < 2 ^ 64)
     (book :
@@ -212,7 +213,8 @@ theorem applyTopUp_total_of_active {config : Config} {state : BeaconState preset
         ∀ churn, getConsolidationChurnLimit config state = .ok churn →
           isRefillCandidate state pq index = true → preset.MIN_ACTIVATION_BALANCE < churn →
           (max v.effectiveBalance (min (roundToIncrement preset
-            (state.balances.data[index.toNat] + amount)) (getMaxEffectiveBalance preset v))).toNat +
+            (state.balances.data[index.toNat] + amount))
+              (withdrawalMaxEffectiveBalance preset fork v))).toNat +
             churn.toNat ≤ 2 ^ 64) :
     ∃ after, applyTopUp config state pq index amount = .ok after ∧
       (max (after.earliestConsolidationEpoch electra) first).toNat + n * k < 2 ^ 64 := by
@@ -221,7 +223,7 @@ theorem applyTopUp_total_of_active {config : Config} {state : BeaconState preset
   let balance := state.balances.data[index.toNat] + amount
   let credited := state.putBalance index.toNat bal balance
   let seat := max v.effectiveBalance (min (roundToIncrement preset balance)
-    (getMaxEffectiveBalance preset v))
+    (withdrawalMaxEffectiveBalance preset fork v))
   have credit : increaseBalance state index amount = .ok credited :=
     increaseBalance_eq_ok_iff.mpr ⟨bal, funded, rfl⟩
   have seatOk : getSeatEffectiveBalance credited index = .ok seat := by
