@@ -135,8 +135,8 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
 
   The upgrade to PQ exits each unregistered validator outside the reserve with that delay. -/
   pqDelayRoom : lastEpoch + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64
-  /-- The cap of a compounding validator fits in 63 bits. -/
-  electraCap : preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 63
+  /-- The largest cap from PQ fits in 63 bits. -/
+  capRoom : (capMaxAt preset .pq).toNat < 2 ^ 63
   /-- From PQ, the exit ceiling at the last epoch, one more step, and the bookings of `2^63` Gwei
   at the least balance to activate fit in 64 bits. -/
   headroomRoom : start.ceilingAt preset budget epochs + start.exitStep preset budget +
@@ -533,7 +533,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
             Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ loadLe))
               loadRoom.2.2⟩)
           draws.proposers draws.ptc (invariant.records pq)
-          conditions.electraCap quotients.reserve headroom
+          conditions.capRoom quotients.reserve headroom
       have beforePq : fork < .pq := Nat.lt_of_not_le pq
       exact processEpoch_total_of_electra electra beforePq conditions.positive
         conditions.configPositive
@@ -933,7 +933,7 @@ theorem runConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40)
         decide
       rw [delay]
       omega
-    electraCap := by decide
+    capRoom := by decide
     headroomRoom := by
       have step : (RunStart.mainnet startEpoch).exitStep Preset.mainnet (2 ^ 57) = 148309493 :=
         by dsimp only [RunStart.exitStep, RunStart.mainnet]; decide
