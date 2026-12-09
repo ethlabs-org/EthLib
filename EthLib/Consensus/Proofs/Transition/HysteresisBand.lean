@@ -214,11 +214,9 @@ private theorem slashedEffectiveSum_block {fork : Fork} {a b : BeaconState prese
 
 /-- From PQ, within the epoch of its first state, a run raises a balance in its blocks by at
 most `c` for each block that the position proposes, plus the whistleblower share at the last
-state.
-
-`c` bounds the proposer credit of one block, as `bound` states for each block that the run
-applies within the epoch. -/
+state. -/
 theorem Run.blockGain_le_of_blockBound (c : Nat) {e : ForkedBeaconState preset}
+    -- `c` bounds the proposer credit of each block that the run applies within the epoch.
     (bound : ∀ {fork : Fork} {a b : BeaconState preset fork} {engine : ExecutionEngine preset fork}
       {block : BeaconBlock preset fork}, Run config checks e ⟨fork, a⟩ →
       getCurrentEpoch a = getCurrentEpoch e.state →
@@ -296,15 +294,14 @@ theorem Run.blockGain_le_of_blockBound (c : Nat) {e : ForkedBeaconState preset}
 
 /-- From PQ, within the epoch of its first state, a run from genesis raises a balance in its
 blocks by at most the credit bound for each block that the position proposes, plus the
-whistleblower share at the last state.
-
-`guards` holds at the state before each block that the run applies within the epoch: the base
-reward total `T'` reads, lies between one increment and `budget`, and the validators whose flags
-the block changes hold at most `2 T'` plus `leavers`, in increments. -/
+whistleblower share at the last state. -/
 theorem Run.blockGain_le_creditBound {g e : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (pre : Run config checks g e) (pq : .pq ≤ e.fork)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (positive : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat) {budget leavers : Nat}
+    -- Before each block of the run within the epoch, the base reward total `T'` reads and lies
+    -- between one increment and `budget`. The validators whose flags the block changes hold at
+    -- most `2 T' + leavers`, in increments.
     (guards : ∀ {fork : Fork} {a b : BeaconState preset fork}
       {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
       (head : Run config checks e ⟨fork, a⟩), getCurrentEpoch a = getCurrentEpoch e.state →
@@ -328,14 +325,14 @@ theorem Run.blockGain_le_creditBound {g e : ForkedBeaconState preset}
 
 /-- From PQ, within the epoch of its first state, a balance stays within the upward band of its
 effective balance, plus the credit bound for each block that the position proposes, plus the
-whistleblower share at the last state.
-
-The premises are those of `Run.balance_le_band_of_epochStart` and
-`Run.blockGain_le_creditBound`. -/
+whistleblower share at the last state. -/
 theorem Run.balance_le_band_creditBound {g e : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (pre : Run config checks g e) (pq : .pq ≤ e.fork)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (positive : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat) {budget leavers : Nat}
+    -- Before each block of the run within the epoch, the base reward total `T'` reads and lies
+    -- between one increment and `budget`. The validators whose flags the block changes hold at
+    -- most `2 T' + leavers`, in increments.
     (guards : ∀ {fork : Fork} {a b : BeaconState preset fork}
       {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
       (head : Run config checks e ⟨fork, a⟩), getCurrentEpoch a = getCurrentEpoch e.state →
