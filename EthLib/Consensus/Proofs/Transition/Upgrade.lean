@@ -209,7 +209,7 @@ theorem UpgradeFrame.trans_blockFrame {fork post : Fork} {pre : BeaconState pres
 /-- An upgrade frame carries the invariant from the state before to the state after. -/
 theorem UpgradeFrame.invariant {fork post : Fork} {pre : BeaconState preset fork}
     {after : BeaconState preset post} (frame : UpgradeFrame config pre after)
-    (holds : Invariant pre) (records : ∀ pq, RecordsKept after pq) : Invariant after where
+    (holds : Invariant pre) : Invariant after where
   balancesMatch := frame.balancesMatch holds.balancesMatch
   exitsOrdered := frame.exitsOrdered holds.exitsOrdered
   ordered := by
@@ -227,7 +227,6 @@ theorem UpgradeFrame.invariant {fork post : Fork} {pre : BeaconState preset fork
   builderSweepStartInside := frame.builderSweepStartInside holds.builderSweepStartInside
   partialWithdrawalsInside := frame.partialWithdrawalsInside holds.partialWithdrawalsInside
   registryIndexable := frame.registryIndexable holds.registryIndexable
-  records := records
 
 /-! ## The upgrades -/
 
@@ -959,7 +958,7 @@ theorem carryFields_invariant {fork post : Fork} {pre : BeaconState preset fork}
     Invariant (carryFields config post pre upgrade before) ∧
       (carryFields config post pre upgrade before).finalizedCheckpoint = pre.finalizedCheckpoint :=
   have frame := upgradeFrame_carryFields (config := config) pre upgrade before
-  ⟨frame.invariant holds (RecordsKept.of_lt (Nat.lt_trans before (by decide))), frame.finalized⟩
+  ⟨frame.invariant holds, frame.finalized⟩
 
 /-- The upgrade to Altair keeps the invariant and the finalized checkpoint. -/
 theorem upgradeToAltair_invariant {pre : BeaconState preset .phase0}
@@ -967,7 +966,7 @@ theorem upgradeToAltair_invariant {pre : BeaconState preset .phase0}
     (computed : upgradeToAltair config pre = .ok after) :
     Invariant after ∧ after.finalizedCheckpoint = pre.finalizedCheckpoint := by
   have frame := upgradeFrame_upgradeToAltair computed
-  exact ⟨frame.invariant holds (RecordsKept.of_lt (by decide)), frame.finalized⟩
+  exact ⟨frame.invariant holds, frame.finalized⟩
 
 /-- The upgrade to Electra keeps the invariant and the finalized checkpoint.
 
@@ -977,7 +976,7 @@ theorem upgradeToElectra_invariant {pre : BeaconState preset .dencun}
     (computed : upgradeToElectra config pre = .ok after) :
     Invariant after ∧ after.finalizedCheckpoint = pre.finalizedCheckpoint := by
   have frame := upgradeFrame_upgradeToElectra computed
-  exact ⟨frame.invariant holds (RecordsKept.of_lt (by decide)), frame.finalized⟩
+  exact ⟨frame.invariant holds, frame.finalized⟩
 
 /-- The upgrade to Fulu keeps the invariant and the finalized checkpoint. -/
 theorem upgradeToFulu_invariant {pre : BeaconState preset .pectra}
@@ -985,7 +984,7 @@ theorem upgradeToFulu_invariant {pre : BeaconState preset .pectra}
     (computed : upgradeToFulu config pre = .ok after) :
     Invariant after ∧ after.finalizedCheckpoint = pre.finalizedCheckpoint := by
   have frame := upgradeFrame_upgradeToFulu computed
-  exact ⟨frame.invariant holds (RecordsKept.of_lt (by decide)), frame.finalized⟩
+  exact ⟨frame.invariant holds, frame.finalized⟩
 
 /-- The upgrade to Gloas keeps the invariant and the finalized checkpoint.
 
@@ -995,7 +994,7 @@ theorem upgradeToGloas_invariant {pre : BeaconState preset .fusaka}
     (computed : upgradeToGloas config checks pre = .ok after) :
     Invariant after ∧ after.finalizedCheckpoint = pre.finalizedCheckpoint := by
   have frame := upgradeFrame_upgradeToGloas computed
-  exact ⟨frame.invariant holds (RecordsKept.of_lt (by decide)), frame.finalized⟩
+  exact ⟨frame.invariant holds, frame.finalized⟩
 
 /-- The upgrade to Heze keeps the invariant and the finalized checkpoint. -/
 theorem upgradeToHeze_invariant {pre : BeaconState preset .glamsterdam}
@@ -1003,7 +1002,7 @@ theorem upgradeToHeze_invariant {pre : BeaconState preset .glamsterdam}
     (computed : upgradeToHeze config pre = .ok after) :
     Invariant after ∧ after.finalizedCheckpoint = pre.finalizedCheckpoint := by
   have frame := upgradeFrame_upgradeToHeze computed
-  exact ⟨frame.invariant holds (RecordsKept.of_lt (by decide)), frame.finalized⟩
+  exact ⟨frame.invariant holds, frame.finalized⟩
 
 /-! ## Hysteresis across an upgrade -/
 
