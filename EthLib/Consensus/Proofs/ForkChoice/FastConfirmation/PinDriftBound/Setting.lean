@@ -747,7 +747,7 @@ private theorem epochReplayAction_slashing_credit {fork : Fork} (k : EpochStage)
       · obtain rfl := List.mem_singleton.mp new
         have same : src = .slashings := source
         rcases pen with h | h <;> rw [h] at same <;> cases same
-  case registry =>
+  case registry | seats =>
     simp only [epochReplayAction] at ok
     exact carried ok
   case slashings =>
@@ -1739,16 +1739,20 @@ private theorem processDeposit_one_key {f : Fork} {before : f < .hegota}
   rcases applyDeposit_cases applied with rfl | ⟨electra, -⟩ | ⟨-, pending⟩
   · exact ⟨0, fun i _ => le_of_eq (same i)⟩
   · exact absurd (Nat.lt_of_lt_of_le early electra) (Nat.lt_irrefl _)
-  · rcases applyPendingDeposit_cases pending with rfl | ⟨index, raised⟩ | ⟨-, added⟩
+  · rcases applyPendingDeposit_cases pending with rfl | ⟨index, raised⟩ |
+      ⟨-, pushed, added, written⟩
     · exact ⟨0, fun i _ => le_of_eq (same i)⟩
     · refine ⟨index.toNat, fun i ne => ?_⟩
       rw [actualBalanceAt_increaseBalance raised i, same i,
         ite_eq_right_of_eq_false _ _ (eq_false (Ne.symm ne))]
       omega
-    · obtain ⟨k, kept⟩ := addValidatorToRegistry_one_key added
+    · -- From PQ the deposit may also record its key, which keeps the balances.
+      have balances : t.balances = pushed.balances := by
+        rcases written with rfl | ⟨_, _, _, rfl⟩ <;> rfl
+      obtain ⟨k, kept⟩ := addValidatorToRegistry_one_key added
       refine ⟨k, fun i ne => le_of_eq ?_⟩
       rw [← same i]
-      simp only [actualBalanceAt, kept i ne]
+      simp only [actualBalanceAt, balances, kept i ne]
 
 /-- Before Electra, each deposit of a fold adds at most one credited key. -/
 private theorem depositFold_keys {f : Fork} {before : f < .hegota} (early : f < .pectra)
