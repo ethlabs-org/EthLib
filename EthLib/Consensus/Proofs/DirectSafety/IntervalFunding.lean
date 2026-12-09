@@ -1347,9 +1347,8 @@ theorem gloasBlockBalanceReplay_result {fork : Fork} (s t : BeaconState preset f
     simp only [during] at syncOk
     simp only [notPq, before, ↓reduceIte, ↓reduceDIte, bind_ok_iff, ← Array.foldlM_toList]
       at operationsOk
-    obtain ⟨_, -, _, -, _, -, _, -, _, -, _, -, _, -, proposed, proposedOk, attestedSlashes,
-      attestedSlashesOk, attested, attestedOk, exited, exitedOk, changed, changedOk,
-      payloadOk⟩ := operationsOk
+    obtain ⟨proposed, proposedOk, attestedSlashes, attestedSlashesOk, attested, attestedOk, exited,
+      exitedOk, changed, changedOk, payloadOk⟩ := operationsOk
     obtain ⟨proposedEvents, proposedReplay⟩ := replay_fold_result
       (processProposerSlashing config checks)
       (fun pre sl => recordBalance .slashings
@@ -1400,8 +1399,8 @@ theorem gloasBlockBalanceReplay_result {fork : Fork} (s t : BeaconState preset f
     subst syncOk
     simp only [pq, before, ↓reduceIte, ↓reduceDIte, bind_ok_iff, ← Array.foldlM_toList, pure,
       Except.pure] at operationsOk
-    obtain ⟨_, -, _, -, _, -, _, -, _, -, proposed, proposedOk, attestedSlashes,
-      attestedSlashesOk, attested, attestedOk, done⟩ := operationsOk
+    obtain ⟨_, -, proposed, proposedOk, attestedSlashes, attestedSlashesOk, attested, attestedOk,
+      done⟩ := operationsOk
     cases done
     obtain ⟨proposedEvents, proposedReplay⟩ := replay_fold_result
       (processProposerSlashing config checks)

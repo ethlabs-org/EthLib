@@ -566,7 +566,7 @@ theorem exists_votes_execution {anchorState : BeaconState preset fork}
   let attestation : Attestation preset fork :=
     { aggregationBits :=
         ⟨Array.ofFn fun seat : Fin committee.size => decide (seat.val = 0),
-          fun _ => by simpa using small⟩
+          by simpa using small⟩
       data, signature := .ofBls (Nat.lt_trans before (by decide)) default
       committeeBits := fun electra => absurd electra (Nat.not_le_of_lt before) }
   obtain ⟨indexed, reads, single⟩ : ∃ indexed,

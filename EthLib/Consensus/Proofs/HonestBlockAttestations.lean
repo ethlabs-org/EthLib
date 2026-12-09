@@ -627,11 +627,14 @@ def emitGroup (state : BeaconState preset .pq) :
       bits := bits ++ committee.map (fun v => members.any (fun m => m.attesterIndex == v))
     let ordered := members.mergeSort fun a b => a.attesterIndex ≤ b.attesterIndex
     let bytes := ordered.foldl (fun acc s => acc ++ s.signature.toArray) #[]
-    if h : bytes.size ≤ preset.MAX_VALIDATORS_PER_COMMITTEE.toNat *
-        preset.MAX_COMMITTEES_PER_SLOT.toNat * XMSS_SIGNATURE_SIZE.toNat then
-      return ⟨⟨bits, nofun⟩, data, (⟨bytes, h⟩ : XMSSSignatures preset),
-        fun _ => ⟨Vector.ofFn fun i => committees.contains i.val.toUInt64⟩⟩
-    else throw (.tooManyBits members.length (maxAttesters preset .pq))
+    -- The bits fit the limit of an attestation, and the signatures fit theirs.
+    if fits : bits.size ≤ maxAttesters preset .pq then
+      if h : bytes.size ≤ preset.MAX_VALIDATORS_PER_COMMITTEE.toNat *
+          preset.MAX_COMMITTEES_PER_SLOT.toNat * XMSS_SIGNATURE_SIZE.toNat then
+        return ⟨⟨bits, fits⟩, data, (⟨bytes, h⟩ : XMSSSignatures preset),
+          fun _ => ⟨Vector.ofFn fun i => committees.contains i.val.toUInt64⟩⟩
+      else throw (.tooManyBits members.length (maxAttesters preset .pq))
+    else throw (.tooManyBits bits.size (maxAttesters preset .pq))
 
 /-! ## The emission of a group -/
 
@@ -1571,9 +1574,9 @@ theorem CollectedGroup.reads {config : Config} {checks : SignatureChecks}
     simp only [attestersOk, bind, Except.bind, pure, Except.pure, attestersEq]
   refine ⟨committeesOk, indicesOk, ?_⟩
   -- The indexed attestation keeps the signers, the data and the signatures.
-  have fitsPq : Fork.pq < .glamsterdam →
-      (sorted.map (·.attesterIndex)).length ≤ maxAttesters preset .pq :=
-    fun h => absurd h (by decide)
+  -- The signers are at most the bits, which the type bounds.
+  have fitsPq : (sorted.map (·.attesterIndex)).length ≤ maxAttesters preset .pq :=
+    Nat.le_trans (length_getAttestingIndices_le indicesOk) a.aggregationBits.bound
   refine ⟨_, by
     simp only [getIndexedAttestation, indicesOk, bind, Except.bind, indexedAttestationOf]
     rw [dite_eq_left fitsPq]
