@@ -1113,7 +1113,7 @@ From PQ, `exitUnseatedEntrants` also exits registered entrants that win no seat,
 At PQ, a pending deposit with an XMSS key creates a validator without a BLS signature check.
 So `DepositsWitnessed.keys` concludes a valid BLS deposit signature or, at PQ, an XMSS key.
 `Run.depositsWitnessed_of_before` recovers the old keys clause before PQ; its `.queued` clause comes from `Run.depositsWitnessed` itself.
-The invalid-BLS successful-insertion kernel control that [#2/7507948904](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507948904) requires is outstanding; T-bdd057f0 builds it.
+The invalid-BLS successful-insertion kernel control that [#2/7507948904](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507948904) requires is being built by T-bdd057f0; this entry cites it once it lands.
 Both changes need operation-level controls before they land.
 `PinDrift.Internal.charge_activated` takes `y.fork < .pq`, because a reserve exit assigns an exit to a validator with activation `FAR`; its readers end before Gloas.
 `cappedNotLowered_processBlock` and `voterSteps_kept` read the cap `min W effectiveBalance`, because the PQ sweep may cap at the effective balance; their `_of_lt_pq` forms keep the old text.
@@ -1675,7 +1675,7 @@ The classes come from the audit table in #13/7541244242 and #13/7541244711; path
 `Transition/EligibilityPrePq`
 - `activatedEligible_processRegistryUpdates_prePq`, `activatedEligible_processEpoch_prePq`, `activatedEligible_advanceSlot_prePq`, `Step.activatedEligible_of_prePq`, `Run.activatedEligible_prePq` and `Run.activatedEligible_firstPq` were added as new pre-PQ lemmas (`b925babe6`); they narrow no all-fork theorem.
   - Registry updates: at PQ the same Q holds without finite finality, by `eligibleKept_processRegistryUpdates` with `EligibleKept.activatedEligible` and size preservation.
-  - Epoch and slot: the PQ siblings `bookedEligible_processEpoch` with `BookedEligible.activatedEligible`, and `activatedEligible_advanceSlot`, are conditional on a finite PQ fork epoch and a finite output cursor until lane D drops those two premises.
+  - Epoch and slot: on the head, the PQ siblings `bookedEligible_processEpoch` with `BookedEligible.activatedEligible`, and `activatedEligible_advanceSlot`, are conditional on a finite PQ fork epoch and a finite output cursor. Lane D's `activatedEligible_processEpoch_pq`, `activatedEligible_advanceSlot_pq`, `activatedEligible_processRegistryUpdates_pq` and `Step.activatedEligible_of_pq` drop both premises, pending 0a6b63448.
 - `updateRegistryEntryElectra_breaks_of_finalized_far`: forced, since it is a control for the forks from Electra to Heze.
 
 `Transition/EpochReads`
@@ -1718,9 +1718,9 @@ Twenty-nine of these rows had no cross-family review on record until the r384 ba
 That batch gives 18 ACCEPT and 11 ACCEPT-WITH-CHANGE, all documentation only; the changes are applied in this file.
 The five rows that carried only an integrator ruling are reviewed by 9762 ([#13/7544117183](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544117183)): 3 ACCEPT, 2 ACCEPT-WITH-CHANGE, documentation only.
 `FlagsAttesting.of_lt_pq` and `ReserveRaised.eq_of_lt` are confirmed forced rather than covered.
-`Run.activatedEligible_prePq` has no PQ sibling past the first PQ state: the audit table named a `Run.activatedEligible` that does not exist, so the row is T?.
+`Run.activatedEligible_prePq` has no PQ sibling past the first PQ state on the head, so the row is T?; lane D's `Run.activatedEligible`, at every fork with no premise, makes it C, pending 0a6b63448.
 That leaves 36 covered rows.
-The 9762 table names `activatedEligible_processRegistryUpdates_prePq` and `activatedEligible_processEpoch_prePq` in place of `Step.activatedEligible_of_prePq` and `Run.activatedEligible_prePq`; the last two compose the reviewed step lemmas, and the named all-fork `Step.activatedEligible` and `Run.activatedEligible` do not exist.
+The 9762 table names `activatedEligible_processRegistryUpdates_prePq` and `activatedEligible_processEpoch_prePq` in place of `Step.activatedEligible_of_prePq` and `Run.activatedEligible_prePq`; the last two compose the reviewed step lemmas, and the named all-fork `Step.activatedEligible` and `Run.activatedEligible` do not exist on the head.
 
 | Theorem | Covered by | Landed | Review |
 |---|---|---|---|
@@ -1741,9 +1741,9 @@ The 9762 table names `activatedEligible_processRegistryUpdates_prePq` and `activ
 | `Run.effectiveAt_ge_of_noEscape_of_lt` | `Run.effectiveAt_ge_of_noEscape` | 957301af3 | a5f9 ACCEPT, #13/7543787031 |
 | `effective_gain_from_balance_of_lt` | `effective_gain_from_balance` | 09036f696 | a5f9 ACCEPT, #13/7543787031 |
 | `Run.effective_origin_of_lt` | `Run.effective_origin`, with the `tail.ReserveOn i` disjunct | 09036f696 | a5f9 ACCEPT-WITH-CHANGE, #13/7543787031 |
-| `activatedEligible_advanceSlot_prePq` | `activatedEligible_advanceSlot`, conditional on two FAR premises | b925babe6 | 9762 ACCEPT-WITH-CHANGE, #13/7543799691 |
-| `Step.activatedEligible_of_prePq` | the PQ steps `activatedEligible_advanceSlot` and `activatedEligible_processBlock`, conditional on two FAR premises | b925babe6 | 9762, through the reviewed step lemmas, #13/7543799691 |
-| `Run.activatedEligible_prePq` | T?: `Run.activatedEligible_firstPq` covers the first PQ state only; no run-level PQ form exists | b925babe6 | 9762, through the reviewed step lemmas, #13/7543799691 |
+| `activatedEligible_advanceSlot_prePq` | `activatedEligible_advanceSlot`, conditional on two FAR premises; `activatedEligible_advanceSlot_pq` without them, pending 0a6b63448 | b925babe6 | 9762 ACCEPT-WITH-CHANGE, #13/7543799691 |
+| `Step.activatedEligible_of_prePq` | the PQ steps `activatedEligible_advanceSlot` and `activatedEligible_processBlock`, conditional on two FAR premises; `Step.activatedEligible_of_pq` without them, pending 0a6b63448 | b925babe6 | 9762, through the reviewed step lemmas, #13/7543799691 |
+| `Run.activatedEligible_prePq` | T? on the head: `Run.activatedEligible_firstPq` covers the first PQ state only; C with `Run.activatedEligible`, pending 0a6b63448 | b925babe6 | 9762, through the reviewed step lemmas, #13/7543799691 |
 | `getTotalActiveBalance_toNat_of_lt_pq` | `getTotalActiveBalance_toNat` | abb15616b | GPT ACCEPT, #2/7524427850 |
 | `eligibleAtPosition_of_lt` | the PQ branch of `eligibleAtPosition` | 4320281cb | 9762 ACCEPT, #13/7544117183; ruling #2/7519605682 |
 | `exists_exitEpoch_eq_of_mem_sdiff_active_of_beforePq` | `exists_exitEpoch_eq_of_mem_sdiff_active` | 12175143a | a5f9 ACCEPT of the all-fork form, #2/7528324899 |
