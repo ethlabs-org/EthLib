@@ -94,7 +94,9 @@ private theorem topicBound_of_maxSize {shape other : Desc}
 
 Those are the bounds of their types at Electra, which have the same largest sizes until PQ.
 
-From PQ an aggregate and an attester slashing carry XMSS signatures, so their bounds grow.
+From PQ an attester slashing carries XMSS signatures, so its bound grows.
+
+From PQ a subnet carries the XMSS single attestation.
 
 This holds for the mainnet and minimal presets. -/
 theorem topicBound_eq_pectra (named : preset = .mainnet ∨ preset = .minimal)
@@ -128,10 +130,13 @@ theorem topicBound_eq_pectra (named : preset = .mainnet ∨ preset = .minimal)
     · rcases named with rfl | rfl <;> cases fork <;>
         first | exact absurd electra (by decide) | exact absurd before (by decide) |
           decide +kernel
-    · -- From Electra, an attestation subnet carries a single attestation, with no size limit.
-      have single : ∀ fork, .pectra ≤ fork → (GossipTopic.beaconAttestation subnet).messageDesc
-          preset fork = SszType.desc SingleAttestation := fun _ later => ite_eq_left later
-      rw [single fork electra, single .pectra (by decide),
+    · -- From Electra until PQ, a subnet carries a BLS single attestation, with no size limit.
+      have single : ∀ fork, .pectra ≤ fork → fork < .pq →
+          (GossipTopic.beaconAttestation subnet).messageDesc preset fork =
+            SszType.desc SingleAttestation := fun _ later early => by
+        simp only [GossipTopic.messageDesc, show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt early,
+          later, ↓reduceIte]
+      rw [single fork electra before, single .pectra (by decide) (by decide),
         show (GossipTopic.beaconAttestation subnet).sizeLimit preset Config.mainnet fork = none
           from rfl]
       exact beq_self_eq_true _
