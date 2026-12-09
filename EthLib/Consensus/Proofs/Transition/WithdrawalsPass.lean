@@ -1131,19 +1131,20 @@ private theorem processParentExecutionPayload_fields {gloas : .glamsterdam ≤ f
     have queue := settleParentPayment_queue settledOk
     rw [settleParentPayment_eq settledOk] at queue ⊢
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, queue⟩
-  · -- From PQ the preregistrations and the voluntary exits are empty too.
-    obtain ⟨settled, _, _, _, _, _, _, _, _, settledOk, one, two, three, four, five, six, seven,
-      -, rfl⟩ := applyParentExecutionPayload_ok_of_pq pq applied
+  · -- From PQ the late registrations, the preregistrations and the voluntary exits are empty
+    -- too.
+    obtain ⟨settled, _, _, _, _, _, _, _, _, _, settledOk, one, two, three, four, five, late,
+      six, seven, -, rfl⟩ := applyParentExecutionPayload_ok_of_pq pq applied
     have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
     simp only [ExecutionRequests.isEmpty, ExecutionRequests.pqCount, heze, pq, ↓reduceDIte,
       Bool.and_eq_true, Array.isEmpty_iff, beq_iff_eq, Nat.add_eq_zero_iff,
       Array.size_eq_zero_iff] at empty
     obtain ⟨⟨⟨⟨⟨deposits, withdrawals⟩, consolidations⟩, builderDeposits⟩, exits⟩,
-      ⟨-, -⟩, voluntary, preregistrations⟩ := empty
-    simp only [deposits, withdrawals, consolidations, builderDeposits, exits, voluntary,
-      preregistrations, Array.toList_empty, List.foldlM_nil, pure, Except.pure,
-      Except.ok.injEq] at one two three four five six seven
-    subst one two three four five six seven
+      ⟨registrations, -⟩, voluntary, preregistrations⟩ := empty
+    simp only [deposits, withdrawals, consolidations, builderDeposits, exits, registrations,
+      voluntary, preregistrations, Array.toList_empty, List.foldlM_nil, pure, Except.pure,
+      Except.ok.injEq] at one two three four five late six seven
+    subst one two three four five late six seven
     have queue := settleParentPayment_queue settledOk
     rw [settleParentPayment_eq settledOk] at queue ⊢
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, queue⟩
