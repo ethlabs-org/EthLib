@@ -4,7 +4,6 @@ public import EthLib.Consensus.Proofs.Transition.Totality.Potential
 public import EthLib.Consensus.Proofs.Transition.Totality.PotentialSteps
 public import EthLib.Consensus.Proofs.Transition.Totality.Signers
 public import EthLib.Consensus.Proofs.Transition.PendingConsolidations
-import EthLib.Consensus.Proofs.Transition.Totality.PotentialPqDeposits
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
 import EthLib.Consensus.Proofs.Transition.EpochPending
 import EthLib.Consensus.Proofs.Transition.Requests
@@ -699,15 +698,9 @@ theorem sharedPotential_edge {current : Epoch} {epoch : Nat} {stage : EpochStage
   case pendingDeposits =>
     simp only [Edge] at edge
     split at edge
-    · by_cases beforePq : fork < .pq
-      · rw [processPendingDepositsAtFork_of_before _ _ _ _ beforePq] at edge
-        exact sharedPotential_processPendingDeposits shape.matched edge
-      -- At PQ the pass applies `applyPendingDepositPq`, which keeps the slashed balances.
-      have pq : Fork.pq ≤ fork := Nat.le_of_not_lt beforePq
-      simp only [processPendingDepositsAtFork, pq, ↓reduceDIte] at edge
-      obtain ⟨-, slashed, bound⟩ := supplyPotential_processPendingDepositsPq shape.matched edge epoch
-      rw [supplyPotential_eq_shared, supplyPotential_eq_shared, slashed] at bound
-      omega
+    · -- At every fork the pass applies the one `applyPendingDeposit`.
+      unfold processPendingDepositsAtFork at edge
+      exact sharedPotential_processPendingDeposits shape.matched edge
     · subst edge
       exact Nat.le_refl _
   case pendingConsolidations =>
