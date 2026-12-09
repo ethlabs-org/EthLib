@@ -7,11 +7,13 @@ public import EthLib.Consensus.Proofs.Transition.EpochJustification
 /-!
 # Proofs: the epoch stages other than the update keep every attesting-set read
 
-Only the attesting set update writes the attesting sets, and no epoch stage writes the fork
-versions.
+Only the attesting set update writes the attesting sets.
 
-So `SetsKept` meets the core laws of the epoch steps, with new validators and the queue of
-pending deposits.
+No epoch stage writes the fork versions.
+
+So `SetsKept` meets the core laws of the epoch steps.
+
+It also meets the laws of new validators and of the queue of pending deposits.
 
 Every stage other than the update relates its states by `SetsKept`.
 -/
@@ -57,7 +59,8 @@ theorem setsKept_initiateValidatorExit {index : ValidatorIndex}
 
 /-- A new validator keeps every attesting-set read. -/
 theorem setsKept_addValidatorToRegistry {pubkey : BLSPubkey} {credentials : Bytes32}
-    {amount : Gwei} (computed : addValidatorToRegistry state pubkey credentials amount = .ok after) :
+    {amount : Gwei}
+    (computed : addValidatorToRegistry state pubkey credentials amount = .ok after) :
     SetsKept state after := by
   unfold addValidatorToRegistry at computed
   split at computed
