@@ -4,20 +4,19 @@ import EthLib.Base.Proofs.Uint64
 import EthLib.Consensus.Proofs.ShufflePermutation
 
 /-!
-# STATEMENTS (proofs pending): the upgrade's attesting sets and the registration carry-over
+# The upgrade's attesting sets and the first update after it
 
-Ring rows U1–U6 and M5 of L8 (#13 r554, r558, r570), against `PqRing.Model`, which translates
-pq-cl `investigations/uniform-dynasties/orbit-structure.md` at a28d10b (":N" is a line of it).
-
-**This file states the rows for review (GPT a5f9, r568, r570, r585).** U1, U2, U3 and U5 are
-proved; the burst and M5 are still `sorry`.
+Ring rows U1, U2, U3, U5, the burst and M5 of L8 (#13 r554, r558, r570, r585, r595), against
+`PqRing.Model`, which translates consensus-specs `pq-fast/gloas-min-ring` at fa80959a1.
 
 - U1, U2, U5: the set that `computeUpgradeAttestingSet` returns for one epoch.
-- U3: the slots of F+2 and F+3, which hold F−2 and F−1, stay empty (:82).
+- U3: the upgrade writes the sets of F and F+1, and the slots of F+2 and F+3, which hold F−2
+  and F−1, stay empty; with the fork epoch at F, every epoch before F has no active indices.
 - Burst: the first update after the upgrade adds at most one entry budget to the core, and each
-  removal is a validator that left the candidates or was displaced (:65, r570 item 2).
-- M5: the orbit has no duplicates when the registered indices have none (r570 item 4).
-- U4 and U6 wait for R1's merged state (r558): the model's upgrade has no key merge.
+  removal is a validator that left the candidates or was displaced by an entrant with more
+  effective balance.
+- M5: the orbit has no duplicates when the registered indices have none.
+- U4 and U6 (candidate carry) are deferred: the model starts from the upgraded state (r595).
 -/
 
 namespace EthLib.Consensus.Ring.UpgradeSets
@@ -319,6 +318,128 @@ theorem upgradeAttestingSets_before_fork {config : Config} {rc : RingConfig}
 
 /-! ## The first update after the upgrade (burst, r570 item 2) -/
 
+/-! ## The entrant loop -/
+
+/-- The effective balance, in `Nat`, of the members of a core outside a base set. -/
+private def addedBalance (s : RingState preset) (base core : List ValidatorIndex) : Nat :=
+  ((core.filter (fun x => !base.contains x)).map fun x => (effectiveBalanceOf s x).toNat).sum
+
+/-- A validator is in the core, or a member outside the base has more effective balance. -/
+private def Witnessed (s : RingState preset) (base core : List ValidatorIndex)
+    (i : ValidatorIndex) : Prop :=
+  i ∈ core ∨ ∃ j ∈ core, j ∉ base ∧ effectiveBalanceOf s i < effectiveBalanceOf s j
+
+private theorem addedBalance_erase (s : RingState preset) (base core : List ValidatorIndex)
+    (m : ValidatorIndex) : addedBalance s base (core.erase m) ≤ addedBalance s base core := by
+  by_cases member : m ∈ core
+  · -- The core is the erased one with `m` in front.
+    have perm := ((List.perm_cons_erase member).filter (fun x => !base.contains x)).map
+      (fun x => (effectiveBalanceOf s x).toNat)
+    unfold addedBalance
+    rw [perm.sum_nat, List.filter_cons]
+    split <;> simp
+  · rw [List.erase_of_not_mem member]
+    exact Nat.le_refl _
+
+private theorem addedBalance_insert (s : RingState preset) (base core : List ValidatorIndex)
+    (x : ValidatorIndex) :
+    addedBalance s base (core.insert x) ≤
+      addedBalance s base core + (effectiveBalanceOf s x).toNat := by
+  unfold addedBalance List.insert
+  split
+  · omega
+  · simp only [List.filter_cons]
+    split
+    · simp only [List.map_cons, List.sum_cons]
+      omega
+    · simp
+
+/-- One entry of `admitEntrants`: the entrant takes a free place, or replaces the smallest core
+validator, which has less effective balance. -/
+private theorem enter_step {config : Config} {s : RingState preset}
+    {base core core' : List ValidatorIndex} {x : ValidatorIndex}
+    (can : canEnterCore config s core x = .ok true)
+    (ok : enterCore config s core x = .ok core') (fresh : x ∉ base) :
+    addedBalance s base core' ≤ addedBalance s base core + (effectiveBalanceOf s x).toNat ∧
+      (∀ i, Witnessed s base core i → Witnessed s base core' i) ∧ x ∈ core' := by
+  unfold enterCore at ok
+  unfold canEnterCore at can
+  by_cases full : config.MAX_ACTIVE_VALIDATORS.toNat ≤ core.length
+  · have notFree : ¬ core.length < config.MAX_ACTIVE_VALIDATORS.toNat := by omega
+    simp only [full, notFree, ↓reduceIte, bind, Except.bind, pure, Except.pure] at ok can
+    split at ok
+    · cases ok
+    rename_i m mOk
+    rw [mOk] at can
+    simp only [Except.ok.injEq, decide_eq_true_eq] at ok can
+    subst ok
+    refine ⟨Nat.le_trans (addedBalance_insert _ _ _ _)
+      (Nat.add_le_add_right (addedBalance_erase _ _ _ _) _), ?_, List.mem_insert_self⟩
+    intro i held
+    rcases held with inCore | ⟨j, inCore, outside, less⟩
+    · by_cases same : i = m
+      · subst same
+        exact .inr ⟨x, List.mem_insert_self, fresh, can⟩
+      · exact .inl (List.mem_insert_of_mem (List.mem_erase_of_ne same |>.mpr inCore))
+    · by_cases same : j = m
+      · subst same
+        exact .inr ⟨x, List.mem_insert_self, fresh, UInt64.lt_trans less can⟩
+      · exact .inr ⟨j, List.mem_insert_of_mem (List.mem_erase_of_ne same |>.mpr inCore),
+          outside, less⟩
+  · simp only [full, ↓reduceIte, bind, Except.bind, pure, Except.pure,
+      Except.ok.injEq] at ok
+    subst ok
+    refine ⟨addedBalance_insert _ _ _ _, ?_, List.mem_insert_self⟩
+    intro i held
+    rcases held with inCore | ⟨j, inCore, outside, less⟩
+    · exact .inl (List.mem_insert_of_mem inCore)
+    · exact .inr ⟨j, List.mem_insert_of_mem inCore, outside, less⟩
+
+/-- The entrant loop adds at most its budget of effective balance from outside the base, and a
+validator that was in the core stays there or is outranked by a member from outside the base. -/
+private theorem admitEntrants_spec {config : Config} {s : RingState preset}
+    {base : List ValidatorIndex} :
+    ∀ (entrants core : List ValidatorIndex) (budget : Gwei) {core' : List ValidatorIndex}
+      {waiting : Option Gwei}, (∀ x ∈ entrants, x ∉ base) →
+      admitEntrants config s core entrants budget = .ok (core', waiting) →
+      addedBalance s base core' ≤ addedBalance s base core + budget.toNat ∧
+        ∀ i, Witnessed s base core i → Witnessed s base core' i
+  | [], core, budget, core', waiting, _, ok => by
+    simp only [admitEntrants, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
+    obtain ⟨rfl, -⟩ := ok
+    exact ⟨Nat.le_add_right _ _, fun _ held => held⟩
+  | x :: rest, core, budget, core', waiting, fresh, ok => by
+    simp only [admitEntrants, bind, Except.bind] at ok
+    split at ok
+    · cases ok
+    rename_i can canOk
+    cases can
+    · simp only [Bool.not_false, ↓reduceIte, pure, Except.pure, Except.ok.injEq,
+        Prod.mk.injEq] at ok
+      obtain ⟨rfl, -⟩ := ok
+      exact ⟨Nat.le_add_right _ _, fun _ held => held⟩
+    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at ok
+    by_cases short : budget < effectiveBalanceOf s x
+    · simp only [short, ↓reduceIte, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
+      obtain ⟨rfl, -⟩ := ok
+      exact ⟨Nat.le_add_right _ _, fun _ held => held⟩
+    simp only [short, ↓reduceIte] at ok
+    split at ok
+    · cases ok
+    rename_i entered enteredOk
+    obtain ⟨added, kept, -⟩ :=
+      enter_step canOk enteredOk (fresh x (List.mem_cons_self ..))
+    obtain ⟨restAdded, restKept⟩ :=
+      admitEntrants_spec rest entered _ (fun y member => fresh y (List.mem_cons_of_mem _ member))
+        ok
+    have room : (budget - effectiveBalanceOf s x).toNat =
+        budget.toNat - (effectiveBalanceOf s x).toNat :=
+      UInt64.toNat_sub_of_le _ _ (UInt64.not_lt.mp short)
+    have le := UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp short)
+    refine ⟨?_, fun i held => restKept i (kept i held)⟩
+    rw [room] at restAdded
+    omega
+
 /-- Burst: when the first update after the upgrade fixes the set of `F + 2` from the core of
 `F + 1`, the effective balance it adds to the core is at most one entry budget, and each core
 member it removes left the candidates of `F + 2` or was displaced by an entrant with more
@@ -340,7 +461,115 @@ theorem first_update_burst {config : Config} {rc : RingConfig} {s s' : RingState
       ∀ i ∈ before.core, i ∉ after →
         isAttestingCandidate s i e = false ∨ i ∉ registeredIndices s ∨
           ∃ j ∈ after, j ∉ before.core ∧ effectiveBalanceOf s i < effectiveBalanceOf s j := by
-  sorry
+  intro e after
+  unfold processAttestingSetUpdate at ok
+  simp only [bind, Except.bind] at ok
+  split at ok
+  · cases ok
+  rename_i epoch epochOk
+  split at ok
+  · cases ok
+  rename_i pair pairOk
+  obtain ⟨s1, core⟩ := pair
+  split at ok
+  · cases ok
+  rename_i set setOk
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
+  subst ok
+  unfold updateCore at pairOk
+  simp only [bind, Except.bind] at pairOk
+  repeat' (split at pairOk; · cases pairOk)
+  rename_i _ prevEpoch prevEpochOk _ previous previousOk _ churn' churn'Ok _ budget budgetOk
+    _ result resultOk
+  obtain ⟨core', waiting⟩ := result
+  simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at pairOk
+  obtain ⟨rfl, rfl⟩ := pairOk
+  -- The update fixes `current + 2`, and reads the core of `current + 1`.
+  have epochEq : epoch = getCurrentEpoch s.beacon + 2 := by
+    have inner := Base.mapError_ok_iff.mp epochOk
+    split at inner
+    · cases inner
+    rename_i middle middleOk
+    have first := Uint64.addChecked_ok_iff.mp middleOk
+    have second := Uint64.addChecked_ok_iff.mp inner
+    rw [lookahead] at first
+    apply UInt64.toNat_inj.mp
+    rw [second.2, first.2, UInt64.toNat_add]
+    have := first.1
+    simp only [UInt64.toNat_one] at first second ⊢
+    change _ = (_ + 2) % 2 ^ 64
+    omega
+  subst epochEq
+  have prevEq : prevEpoch = getCurrentEpoch s.beacon + 1 := by
+    have sub := Base.mapError_ok_iff.mp prevEpochOk
+    unfold Uint64.subChecked at sub
+    split at sub
+    · rename_i le
+      simp only [Except.ok.injEq] at sub
+      subst sub
+      apply UInt64.toNat_inj.mp
+      have := UInt64.le_iff_toNat_le.mp le
+      have two : (2 : UInt64).toNat = 2 := rfl
+      rw [UInt64.toNat_sub_of_le _ _ le, UInt64.toNat_add, UInt64.toNat_add]
+      simp only [UInt64.toNat_one, two] at this ⊢
+      change _ - 1 = (_ + 1) % 2 ^ 64
+      have small := (getCurrentEpoch s.beacon + 2).toNat_lt
+      rw [UInt64.toNat_add] at this small
+      change 1 ≤ (_ + 2) % 2 ^ 64 at this
+      change (_ + 2) % 2 ^ 64 < 2 ^ 64 at small
+      omega
+    · cases sub
+  subst prevEq
+  rw [beforeOk, Except.ok.injEq] at previousOk
+  subst previousOk
+  rw [churnOk, Except.ok.injEq] at churn'Ok
+  subst churn'Ok
+  have budgetNat := (Uint64.addChecked_ok_iff.mp (Base.mapError_ok_iff.mp budgetOk)).2
+  obtain ⟨orbit, count, -, -, rfl⟩ := computeAttestingSet_spec setOk
+  have afterEq : after = core'.mergeSort (· ≤ ·) := by
+    show ((s.withSet _ _).setAt _).core = _
+    rw [setAt_withSet_self]
+  -- The entrants are candidates outside the kept core, so outside the core of `current + 1`.
+  let candidates := getAttestingCandidates s (getCurrentEpoch s.beacon + 2)
+  let core0 := (before.core.filter (candidates.contains ·)).dedup
+  have fresh : ∀ x ∈ getCoreEntrants s core0 candidates, x ∉ before.core := by
+    intro x member old
+    unfold getCoreEntrants at member
+    obtain ⟨candidate, outside⟩ := List.mem_filter.mp (List.mem_mergeSort.mp member)
+    have inCore0 : x ∈ core0 :=
+      List.mem_dedup.mpr (List.mem_filter.mpr ⟨old, by simpa using candidate⟩)
+    simp [inCore0] at outside
+  obtain ⟨added, kept⟩ := admitEntrants_spec (base := before.core) _ _ _ fresh resultOk
+  -- The kept core is inside the core of `current + 1`, so it adds nothing.
+  have none : addedBalance s before.core core0 = 0 := by
+    unfold addedBalance
+    rw [List.filter_eq_nil_iff.mpr]
+    · rfl
+    · intro x member
+      have := (List.mem_filter.mp (List.mem_dedup.mp member)).1
+      simpa using this
+  have perm := (((List.mergeSort_perm core' (fun a b => decide (a ≤ b))).filter
+    (fun x => !before.core.contains x)).map (fun x => (effectiveBalanceOf s x).toNat))
+  refine ⟨?_, fun i old gone => ?_⟩
+  · rw [afterEq, perm.sum_nat]
+    change addedBalance s before.core core' ≤ _
+    simp only [core0, candidates] at none
+    omega
+  · rw [afterEq] at gone
+    by_cases candidate : i ∈ candidates
+    · -- A kept member stays, or an entrant with more effective balance outranks it.
+      have inCore0 : i ∈ core0 := List.mem_dedup.mpr (List.mem_filter.mpr
+        ⟨old, by simpa using candidate⟩)
+      rcases kept i (.inl inCore0) with stays | ⟨j, inCore, outside, less⟩
+      · exact absurd (List.mem_mergeSort.mpr stays) gone
+      · exact .inr (.inr ⟨j, by rw [afterEq]; exact List.mem_mergeSort.mpr inCore, outside,
+          less⟩)
+    · -- Otherwise it is no longer a candidate.
+      unfold candidates getAttestingCandidates at candidate
+      rw [List.mem_filter, not_and] at candidate
+      by_cases registered : i ∈ registeredIndices s
+      · exact .inl (by simpa using candidate registered)
+      · exact .inr (.inl registered)
 
 /-! ## No duplicates in the orbit (M5) -/
 
