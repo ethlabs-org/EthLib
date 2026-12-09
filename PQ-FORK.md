@@ -1497,3 +1497,11 @@ So `EpochCharged` and `EpochCharged.of_bound` take `(∀ pq, RecordsKept s pq) �
 Runs from genesis supply both: `Run.runCharged` reads the records from the prefix, and ConsolidationSplit obtains the suffix invariant through `Run.invariant`.
 `transport_of_pqRun` from an arbitrary PQ anchor needs anchor `Invariant`; an arbitrary `Run` alone does not give it, and it has no in-tree caller.
 The capped variants (`EpochChargedCapped`, `Run.runChargedCapped`) are unchanged ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7535494228); GPT review 8a4e).
+
+### Attester slashings sign one attester at every fork
+
+From PQ an indexed attestation carries one XMSS signature, so `SignsAttestationAt` gains the signing `index` and takes `AttestationSignature preset fork`: the BLS key before PQ, the registered XMSS key of `index` from PQ.
+`processAttesterSlashing_eq_slashValidator_of_single` then holds at every fork, and Includable gains PQ siblings that pack one XMSS signature per singleton attestation.
+The block-turn theorem `processAttesterSlashing_single_slashed_or_accepted_at` stays BLS and pre-PQ; there is no PQ sibling of it yet, and the PQ equality does not show that the slashing succeeds.
+Collection lemmas over arbitrary states (`groupSeats_nodup`, `computeBlockAttestations_covers`, `_groups`) take `unique : AttesterRecordsUnique`; run-level callers supply it.
+`slashValidator_total_of_block` and the `ChainHolds` slot lemmas take `delays : .pq ≤ fork → config.UpgradeDelayFits`, which run theorems pass from the config law they already take and Includable discharges before PQ; no public run or headline theorem gains it ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7536956509); GPT review 8a4e).
