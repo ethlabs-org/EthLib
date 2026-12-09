@@ -67,11 +67,15 @@ theorem proposerCandidates_spec (gloas : .glamsterdam ≤ fork) {active : Array 
   rw [found] at this
   simpa using this
 
-/-- From Electra, the proposer draw of every fork is the draw on two random bytes. -/
+/-- From Electra, two forks on the same side of PQ draw the same proposers.
+
+The draw is on two random bytes, and from PQ it compares against `MAX_EFFECTIVE_BALANCE_PQ`. -/
 theorem proposerDraw_of_pectra {fork' : Base.Fork} (electra : .pectra ≤ fork)
-    (electra' : .pectra ≤ fork') (seed : Bytes32) (i : Nat) (balance : Gwei) :
+    (electra' : .pectra ≤ fork') (same : .pq ≤ fork ↔ .pq ≤ fork')
+    (seed : Bytes32) (i : Nat) (balance : Gwei) :
     proposerDraw preset fork seed i balance = proposerDraw preset fork' seed i balance := by
-  simp only [proposerDraw, drawAccepts, drawHash, drawsPerHash, electra, electra', ↓reduceIte]
+  simp only [proposerDraw, drawAccepts, drawHash, drawsPerHash, electra, electra', ↓reduceIte,
+    same]
 
 /-- A selection of one candidate that succeeds draws the proposer that the proposer search draws.
 

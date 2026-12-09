@@ -81,21 +81,12 @@ def processSlot (state : BeaconState preset fork) :
   -- From Gloas the payload of slot `s + 1` is marked as not yet available.
   processNextPayloadAvailability state
 
-/-- Run the pending deposit queue with the admission rules of the state's fork. -/
+/-- Run the pending deposit queue.
+
+From PQ the spec restates only `apply_pending_deposit`, so one applicator serves every fork. -/
 def processPendingDepositsAtFork (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (electra : .pectra ≤ fork) :=
-  if pq : .pq ≤ fork then
-    processPendingDeposits config checks state electra
-      (fun s => applyPendingDepositPq config checks s pq)
-  else processPendingDeposits config checks state electra
-
-/-- Before PQ the pending deposit stage uses the original applicator. -/
-theorem processPendingDepositsAtFork_of_before (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset fork) (electra : .pectra ≤ fork) (before : fork < .pq) :
-    processPendingDepositsAtFork config checks state electra =
-      processPendingDeposits config checks state electra := by
-  have off : ¬ .pq ≤ fork := Nat.not_le_of_lt before
-  simp only [processPendingDepositsAtFork, off, ↓reduceDIte]
+  processPendingDeposits config checks state electra
 
 /-- From Electra: the state after the pending deposits, then the pending consolidations.
 
@@ -139,6 +130,16 @@ def processEpochAltair (config : Config) (checks : SignatureChecks)
   let state ← (if before : fork < .hegota then processEth1DataReset before state else pure state)
   -- From Electra, the pending deposits and the pending consolidations.
   let state ← processPendingBalances config checks state
+  -- From PQ the seat pass follows, as spec b002504af :1776-1781 orders it.
+  --
+  -- The records that no longer attest go first, then the seats go to the top seat candidates.
+  --
+  -- Then the unseated entrants exit.
+  let state ← if pq : .pq ≤ fork then do
+      let state ← liftAccessor (pruneAttesterRecords state pq)
+      let state ← liftAccessor (processSeatUpdates config state pq)
+      liftAccessor (exitUnseatedEntrants config state pq)
+    else pure state
   -- From Gloas, the builder payments settle, as EIP-7732 specifies.
   let state ← (if gloas : .glamsterdam ≤ fork then
       liftAccessor (processBuilderPendingPayments state gloas)

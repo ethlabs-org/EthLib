@@ -106,20 +106,20 @@ structure PendingBalancesPqConstants (preset : Preset) (config : Config) : Prop 
   consolidation : 2 ≤ config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat
   /-- The first epoch an activation can take comes no later than the withdrawability delay. -/
   lookahead : preset.MAX_SEED_LOOKAHEAD.toNat + 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
-  /-- The largest effective balance is below `2^63`, so a frozen raise fits beside the balances. -/
-  raiseRoom : preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 63
-  /-- The activation balance is at most the largest effective balance. -/
-  activationCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA
+  /-- The largest PQ cap is below `2^63`, so a frozen raise fits beside the balances. -/
+  raiseRoom : (capMaxAt preset .pq).toNat < 2 ^ 63
+  /-- The caps are ordered, so from PQ every cap is at most the PQ one. -/
+  order : CapOrder preset
 
 /-- The mainnet preset and configuration have the PQ constants of the pending balances. -/
 theorem PendingBalancesPqConstants.mainnet :
     PendingBalancesPqConstants Preset.mainnet Config.mainnet :=
-  ⟨by decide, by decide, by decide, by decide⟩
+  ⟨by decide, by decide, by decide, ⟨by decide, by decide, by decide⟩⟩
 
 /-- The minimal preset and configuration have the PQ constants of the pending balances. -/
 theorem PendingBalancesPqConstants.minimal :
     PendingBalancesPqConstants Preset.minimal Config.minimal :=
-  ⟨by decide, by decide, by decide, by decide⟩
+  ⟨by decide, by decide, by decide, ⟨by decide, by decide, by decide⟩⟩
 
 /-- The bounds that the pending balances need from PQ, beside those they need before PQ.
 
@@ -143,7 +143,7 @@ structure PendingBalancesPqInputs (config : Config) (state : BeaconState preset 
     computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first →
     (max (state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat +
       preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
-        (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat /
+        ((capMaxAt preset .pq).toNat /
           (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) < 2 ^ 64
 
 /-- The PQ inputs from the state fields alone.
@@ -158,10 +158,10 @@ theorem PendingBalancesPqInputs.ofState {config : Config} {state : BeaconState p
       computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first →
       (max (state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat +
         preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
-          (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat /
+          ((capMaxAt preset .pq).toNat /
             (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) < 2 ^ 64)
     (constants : PendingBalancesPqConstants preset config :=
-      by exact ⟨by decide, by decide, by decide, by decide⟩) :
+      by exact ⟨by decide, by decide, by decide, ⟨by decide, by decide, by decide⟩⟩) :
     PendingBalancesPqInputs config state :=
   ⟨constants, funded, summed, delay, reserve⟩
 
@@ -225,7 +225,7 @@ theorem processPendingBalances_total (config : Config) (checks : SignatureChecks
         (by simpa only [gloas, ↓reduceIte] using quotient electra) loaded matched sized scored
         capped inputs.funded inputs.summed (churned electra) fits finalized
         (by have := inputs.constants.consolidation; intro zero; rw [zero] at this; contradiction)
-        inputs.delay start (inputs.reserve pq first start)
+        inputs.delay start inputs.constants.order (inputs.reserve pq first start)
         (by
           -- A quotient of at least 2 halves a 64-bit stake below `2^63`.
           have two := inputs.constants.consolidation
@@ -265,16 +265,14 @@ theorem processPendingBalances_total (config : Config) (checks : SignatureChecks
         omega)
       (by rw [epoch]; exact fits)
       (fun _ validator member => by
-        have le : validator.effectiveBalance ≤ getMaxEffectiveBalance preset validator := by
-          have := capped' validator member
-          simpa only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte] using this
-        refine ⟨le, ?_⟩
-        have maxLe : (getMaxEffectiveBalance preset validator).toNat ≤
-            preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
-          unfold getMaxEffectiveBalance
-          split
-          · exact Nat.le_refl _
-          · exact UInt64.le_iff_toNat_le.mp inputs.constants.activationCap
+        refine ⟨capped' validator member, ?_⟩
+        -- From PQ each cap is at most the PQ one, below `2^63`.
+        have maxLe : (withdrawalMaxEffectiveBalance preset fork validator).toNat ≤
+            (capMaxAt preset .pq).toNat := by
+          have := UInt64.le_iff_toNat_le.mp
+            (withdrawalMaxEffectiveBalance_le_capMaxAt inputs.constants.order fork validator)
+          have self : Fork.pq ≤ Fork.pq := by decide
+          simpa only [capMaxAt, pq, self, ↓reduceIte] using this
         have := inputs.constants.raiseRoom
         have := inputs.funded
         omega)

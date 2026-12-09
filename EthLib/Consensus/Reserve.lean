@@ -116,14 +116,6 @@ def getTopSeatCandidates (config : Config) (state : BeaconState preset fork) (pq
     else i ≤ j
   ranked.take seats
 
-/-- PQ `get_replaceable_validator_indices`: the attesting validators of the current epoch that hold
-their seat and are not exiting. -/
-def getReplaceableValidatorIndices (state : BeaconState preset fork) (pq : .pq ≤ fork) :
-    List ValidatorIndex :=
-  (getActiveValidatorIndices state (getCurrentEpoch state)).filter fun index =>
-    hasSeat state pq index &&
-      (state.validators.data[index.toNat]?.map (·.exitEpoch == FAR_FUTURE_EPOCH)).getD false
-
 /-- The body of PQ `get_effective_balance_cap`, at spec [03c95d358], for a validator already read.
 
 The caller passes the validator at `index`.
