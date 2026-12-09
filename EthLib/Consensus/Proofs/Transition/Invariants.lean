@@ -1892,31 +1892,6 @@ theorem sameSizes_processVoluntaryExitRequest {pq : .pq ≤ fork} {request : Vol
   · exact SameSizes.refl _
   · exact sameSizes_initiateValidatorExit exited
 
-/-- From PQ, a late registration is a block frame: it writes one validator's eligibility epoch
-and appends a registration. -/
-theorem frame_processValidatorPqRegistrationRequestPq {pq : .pq ≤ fork}
-    {request : ValidatorPQRegistrationRequest}
-    (computed : processValidatorPqRegistrationRequestPq state pq request = .ok after) :
-    BlockFrame state after := by
-  rcases processValidatorPqRegistrationRequestPq_eq computed with rfl |
-    ⟨position, inside, index, eligibility, -, -, -, rfl⟩
-  · exact .refl _
-  have member : state.validators.data[position] ∈ state.validators.data :=
-    Array.getElem_mem inside
-  have set : state.setValidatorAt position
-      { state.validators.data[position] with activationEligibilityEpoch := eligibility } =
-      .ok (state.putValidator position inside
-        { state.validators.data[position] with activationEligibilityEpoch := eligibility }) := by
-    simp [BeaconState.setValidatorAt, inside]
-  have found : getValidatorAt state position = .ok state.validators.data[position] :=
-    getValidatorAt_eq_ok_iff.mpr (by simp [inside])
-  -- The new validator differs from the old one only in its eligibility epoch.
-  have first := (frame_setValidatorAt_of_whole set found rfl id
-    (fun ordered => ordered state.validators.data[position] member)
-    (fun _ aligned => aligned state.validators.data[position] member)).toBlockFrame
-  -- Appending a registration writes no other field.
-  exact first.trans (BlockFrame.of_validators ⟨rfl, rfl⟩)
-
 /-- A relation holds across the payload of the parent when it holds across each validator request.
 
 The validator requests are the withdrawal requests and the consolidation requests, and from PQ
@@ -1940,9 +1915,6 @@ theorem processParentExecutionPayload_step_of
       processConsolidationRequest config state electra request = .ok after → step state after)
     (exit : ∀ {state after} {pq : .pq ≤ fork} {request : VoluntaryExitRequest},
       processVoluntaryExitRequest config state pq request = .ok after → step state after)
-    -- From PQ a late registration writes one eligibility epoch and appends a registration.
-    (late : ∀ {state after} {pq : .pq ≤ fork} {request : ValidatorPQRegistrationRequest},
-      processValidatorPqRegistrationRequestPq state pq request = .ok after → step state after)
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     step state after := by
@@ -1986,14 +1958,12 @@ theorem processParentExecutionPayload_step_of
   · exact refl _
   · exact trans (upToBuilders settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
       exitsOk) (keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl)
-  -- From PQ the late registrations, the preregistrations and the voluntary exits follow the
-  -- builder exits.
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-    buildersOk, exitsOk, registeredOk, preregisteredOk, requestedOk, -, rfl⟩ :=
+  -- From PQ the preregistrations and the voluntary exits follow the builder exits.
+  obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+    buildersOk, exitsOk, preregisteredOk, requestedOk, -, rfl⟩ :=
     applyParentExecutionPayload_ok_of_pq pq applied
   exact trans (upToBuilders settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
       exitsOk) <|
-    trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => late ok) registeredOk) <|
     -- A preregistration writes only the preregistrations.
     trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => by
       obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
@@ -2007,7 +1977,7 @@ theorem frame_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     BlockFrame state after :=
   processParentExecutionPayload_step_of BlockFrame BlockFrame.refl BlockFrame.trans
     (fun frame _ => frame) frame_processWithdrawalRequest frame_processConsolidationRequest
-    frame_processVoluntaryExitRequest frame_processValidatorPqRegistrationRequestPq computed
+    frame_processVoluntaryExitRequest computed
 
 theorem frame_processExecutionPayloadBid {gloas : .glamsterdam ≤ fork}
     {signed : SignedExecutionPayloadBid preset fork}
@@ -2437,12 +2407,7 @@ theorem OperationsInput.validators_size_eq {engine : ExecutionEngine preset fork
       (fun one two => two.trans one) (fun _ same => by rw [same])
       (fun ok => (sameSizes_processWithdrawalRequest ok).1)
       (fun ok => (sameSizes_processConsolidationRequest ok).1)
-      (fun ok => (sameSizes_processVoluntaryExitRequest ok).1)
-      (fun ok => by
-        rcases processValidatorPqRegistrationRequestPq_eq ok with rfl |
-          ⟨_, inside, _, _, -, -, -, rfl⟩
-        · rfl
-        · exact (sameSizes_putValidator _ inside _).1) paid)
+      (fun ok => (sameSizes_processVoluntaryExitRequest ok).1) paid)
     (fun ok => (sameSizes_processBlockHeader ok).1)
     (fun _ ok => processBlockExecution_step_of
       (fun a b => b.validators.data.size = a.validators.data.size) (fun _ => rfl)
