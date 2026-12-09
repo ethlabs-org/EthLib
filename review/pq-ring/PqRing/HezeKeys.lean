@@ -1,4 +1,5 @@
 import PqRing.Upgrade
+import EthLib.Consensus.Proofs.Transition.RegisteredEligible
 
 /-!
 # Heze registrations: in range, and changed only by a request naming the validator
@@ -7,9 +8,9 @@ Ring lane R2 (#13, the Heze-run lift). Two Heze-side facts that the ring's upgra
 
 - `HezeInRange.of_registeredEligible`: EthLib's `RegisteredValidatorsEligible`, which
   `Run.registeredEligible` proves on every Heze state of a run from the Phase 0 genesis, gives
-  `HezeInRange`, the premise of `upgradeToPqRing_inRange` and so of the K2 headline
-  `upgrade_depositKey`; a successful upgrade does not give it at pq-ring 8924c5249
-  (#13/7568658659). K0 does not need it.
+  `HezeInRange`, a sufficient premise of K2 (`upgrade_depositKey_of_hezeInRange`).
+  `hezeInRange_of_run` composes it through `Run.registeredEligible`, and `upgrade_depositKey_of_run`
+  is K2 on a run from genesis. K0 does not need it.
   Composing it with `Run.registeredEligible` waits for EthLib's `AttesterRecords`, which
   `ActiveKept` imports.
 - The port of upstream ethereum/EthLib #5852 (registration payload provenance) to our Heze rule,
@@ -199,6 +200,33 @@ theorem hezeKeyOf_processParentPqRegistrations {state after : BeaconState preset
   rw [hezeKeyOf_eq_regsNaming, hezeKeyOf_eq_regsNaming,
     processParentPqRegistrations_regsNaming ok none]
 
+/-- **`HezeInRange` on a run from genesis.** Every Heze state that a run from the Phase 0 genesis
+reaches names only existing validators, by EthLib's `Run.registeredEligible`. -/
+theorem hezeInRange_of_run {config : Config} {checks : SignatureChecks}
+    {g : ForkedBeaconState preset} {pre : BeaconState preset .hegota}
+    (run : Run config checks g ⟨.hegota, pre⟩) (genesis : Genesis config checks g) :
+    HezeInRange pre :=
+  HezeInRange.of_registeredEligible (run.registeredEligible genesis
+    (show Base.Fork.hegota ≤ Base.Fork.hegota by decide) (show Base.Fork.hegota < Base.Fork.pq by decide))
+
+/-- **K2 from a run from genesis.** The K2 headline with its premise discharged on a Heze state
+that a run from the Phase 0 genesis reaches. -/
+theorem upgrade_depositKey_of_run {config : Config} {checks : SignatureChecks} {rc : RingConfig}
+    {g : ForkedBeaconState preset} {pre : BeaconState preset .hegota} {r : RingState preset}
+    {s₀ t s : BeaconState preset .pq} {deposit : PendingDeposit}
+    (run : Run config checks g ⟨.hegota, pre⟩) (genesis : Genesis config checks g)
+    (ok : upgradeToPqRing config rc pre = .ok r)
+    (before : KChain r.beacon s₀) (created : addValidatorPq config s₀ deposit = .ok t)
+    (after : KChain t s) :
+    ∃ index : ValidatorIndex, index.toNat = s₀.validators.data.size ∧
+      ((keyOf s index = some (depositPqData deposit) ∧
+          (regsOf s).filter (·.validatorIndex == index) = [⟨index, depositPqData deposit⟩]) ∨
+        (keyOf s index = none ∧ ∃ w, t.validators.data[index.toNat]? = some w ∧
+          w.activationEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch = getCurrentEpoch s₀)) :=
+  upgrade_depositKey_of_hezeInRange ok (hezeInRange_of_run run genesis) before created after
+
+#print axioms hezeInRange_of_run
+#print axioms upgrade_depositKey_of_run
 #print axioms HezeInRange.of_registeredEligible
 #print axioms processValidatorPqRegistrationRequest_regsNaming
 #print axioms processParentPqRegistrations_regsNaming

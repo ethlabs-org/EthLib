@@ -23,10 +23,11 @@ The statements, over `KChain r s`, a PQ segment of stamped steps from the upgrad
   epoch, and either was never activated, activates only after its exit, or exited by `F`.
 - **K2** `addValidatorPq_new` and `KChain.depositKey_kept`: a validator created at PQ either holds
   the key its deposit registered, in the one registration that names its index, or is
-  unregistered and exited; later steps keep both. That the key bytes are unique across indices is
-  not claimed: a `KStep` may append the same bytes for a fresh index. It needs `InRange`, that registrations name only existing validators,
-  which every step keeps (`KStep.inRange`); without it a deposit's new index can already be named
-  by an older registration, whose key it then takes (r667).
+  unregistered and exited; later steps keep both. It needs only that no registration names the
+  new index (r667's separator, weakest form); otherwise an older registration naming that index
+  gives the new validator its key. `InRange`, kept by every step (`KStep.inRange`), implies it
+  (`InRange.unnamed`). That the key bytes are unique across indices is not claimed: a `KStep` may
+  append the same bytes for a fresh index.
 - **Proposers are covered by composition, not by a ring corollary proved here.** A drawn proposer
   is in the draw's candidate list (EthLib `mem_of_computeProposerIndices`, Proofs/Proposers.lean:
   36–48). The ring's `getBeaconProposerIndices` lists only validators active at the epoch and not
@@ -671,12 +672,14 @@ theorem KStep.of_addValidatorPq {config : Config} {s t : BeaconState preset .pq}
       · rw [exitNow, clock]
         exact ⟨Nat.le_refl _, .inl never⟩
 
-/-- **K2 at creation.** On a state whose registrations name only existing validators, the new
-validator of a deposit at index `n`, the old size, either holds the key its deposit registered, in
+/-- **K2 at creation.** On a state where no registration names index `n`, the old size of the
+registry, the new validator of a deposit at `n` either holds the key its deposit registered, in
 the one registration that names `n`, or is unregistered, not activated and exited at the current
 epoch. Uniqueness of the key bytes across indices is not claimed. -/
 theorem addValidatorPq_new {config : Config} {s t : BeaconState preset .pq}
-    {deposit : PendingDeposit} (range : InRange s) (ok : addValidatorPq config s deposit = .ok t) :
+    {deposit : PendingDeposit}
+    (unnamed : ∀ r ∈ regsOf s, r.validatorIndex.toNat ≠ s.validators.data.size)
+    (ok : addValidatorPq config s deposit = .ok t) :
     ∃ index : ValidatorIndex, index.toNat = s.validators.data.size ∧
       ((keyOf t index = some (depositPqData deposit) ∧
           (regsOf t).filter (·.validatorIndex == index) = [⟨index, depositPqData deposit⟩]) ∨
@@ -687,10 +690,8 @@ theorem addValidatorPq_new {config : Config} {s t : BeaconState preset .pq}
   have unnamed : (regsOf s).filter (·.validatorIndex == index) = [] := by
     rw [List.filter_eq_nil_iff]
     intro r member named
-    have := range r member
     simp only [beq_iff_eq] at named
-    rw [named, indexAt] at this
-    omega
+    exact unnamed r member (by rw [named, indexAt])
   have unnamedFind : (regsOf s).find? (·.validatorIndex == index) = none := by
     rw [List.find?_eq_none]
     intro r member named
@@ -711,6 +712,11 @@ theorem addValidatorPq_new {config : Config} {s t : BeaconState preset .pq}
       simp
     · rw [appended, List.filter_append, unnamed]
       simp
+
+/-- Registrations that name only existing validators do not name the next index. -/
+theorem InRange.unnamed {s : BeaconState preset .pq} (range : InRange s) :
+    ∀ r ∈ regsOf s, r.validatorIndex.toNat ≠ s.validators.data.size :=
+  fun r member same => absurd (range r member) (by omega)
 
 /-- **K2, an unregistered validator stays unregistered.** Later registrations name only
 validators past the registry at their step, so no later step names an existing validator. -/
