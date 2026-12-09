@@ -238,8 +238,9 @@ At slot 0 with an empty mainnet-preset PQ registry and ceiling 5, every old prem
 The PQ update cannot return a state because computing consolidation churn divides by zero.
 The [Lean witness](https://ampcode.com/artifacts/pq-registryelectra-totality-concrete-counterexample-lean-d228ccee-cff1-4358-9ea5-14bd9b00effd) also proves the same state succeeds under the unmodified mainnet configuration.
 Both standard configurations have nonzero consolidation quotients; no PQ totality theorem for them follows from this control.
-No replacement PQ refill theorem is checked.
-The callers are `Totality/EpochElectra:310` and `Totality/EpochExits:345`; the restriction does not establish that either caller must change its statement.
+At PQ, the public `processRegistryUpdates_total_of_pq` (RegistryPq) proves success under the PQ quotient, record, balance and cursor-room hypotheses: the slot, balances and effective balances stay, and consolidation-cursor room remains.
+It does not export the Electra exit-cost and carry inequalities.
+The callers are `Totality/EpochElectra:552,571` (PQ and pre-PQ) and `Totality/EpochExits:835` (pre-PQ); the restriction does not establish that either caller must change its statement.
 
 An independent OpenAI reviewer approved the Anthropic-authored pre-PQ corollary at `352c4ac1e` and reproduced a second counterexample with a positive quotient.
 A full consolidation queue with two seats fails where the one-seat control succeeds; with an open queue the successful booking advances the earliest epoch from 0 to 15.
@@ -249,11 +250,11 @@ No epoch budget or carried premise follows without a proof that the booking fold
 
 ### Active indices and fork-indexed data
 
-`isActiveValidator` checks the activation and exit epochs; the PQ index list also excludes a replaced signer from its replacement epoch onward.
-For example, at epoch 5 a validator with activation 0, eligibility 5 and exit `FAR` passes the old test but not `isActiveValidatorAtFork .pq`.
+`isActiveValidator` checks the activation and exit epochs; from PQ the index list is the attesting set, so it also needs an attester record.
+For example, at epoch 5 a validator activated at 0 with exit `FAR` and no attester record is active but absent from the PQ active-index list.
 This example explains each predicate substitution below in `Proofs.Accessors`.
 
-- `mem_getActiveValidatorIndices_of_isActiveAt`: ordinary activity implies membership only with the added `fork < .pq` premise; `mem_getActiveValidatorIndices_of_atFork` takes fork-aware activity instead.
+- `mem_getActiveValidatorIndices_of_isActiveAt`: ordinary activity implies membership only with the added `fork < .pq` premise; `mem_getActiveValidatorIndices_of_attesting` takes `isAttestingAtFork` instead, and `mem_getActiveValidatorIndices_pq` states PQ membership.
   Readers to migrate include fast-confirmation indicators, sets, receiver exits, historical transport, margin drift, balance bounds, whistleblower and exit charges; also committee agreement, head totality, sibling cap and the inactivity-leak voter.
 - `getActiveValidatorIndicesChecked_eq_ok_iff`: success with the pure list is equivalent to every fork-active position fitting in 64 bits, instead of every ordinarily active position.
 - `getActiveValidatorIndicesChecked_error`: the statement is unchanged (the only error is overflow); its proof filters by fork-aware activity.
@@ -614,6 +615,10 @@ This follows `is_reserve_validator` in consensus-specs `e50ac9695`.
 At `13a03f1ab`, `activeEffectiveSum` and `reserveEffectiveSum` give the unfloored components.
 `isReserveValidator_eq_false_of_active` and `activeSum_add_reserveSum_le` establish disjointness at PQ, not before it.
 For handover 2 and exit 4, the reviewer checked active only at 1, reserve only at 2, neither at 4; at Heze both tests can hold at 2.
+That overlap describes the model at `13a03f1ab`.
+At `12fb3f82f`, `reserveEntry` excludes marked attesting indices, and `activeSum_add_reserveSum_le` has no fork premise.
+`getBaseRewardTotal_le_of_lt_pq` uses the active-only bound `max(I, registrySum)`; at PQ use `getBaseRewardTotal_le_deficit`, which adds the active-floor deficit to the registry bound and needs that sum to fit.
+At PQ the active-only bound fails: with no attesting validator and one active reserve validator of effective balance `I`, the checked read is `I + I` against a bound of `I`.
 `sumMarked_active_eq`, `getTotalActiveBalance_toNat_of_within`, `sum_getReserveValidatorIndices` and `getTotalReserveBalance_eq` connect the sums to checked reads.
 `getReserveValidatorIndices_exists_ok`, `getTotalReserveBalance_le`, `getBaseRewardTotal_le_sum`, `getBaseRewardTotal_le`, `getBaseRewardTotal_le_deficit` and `getBaseRewardTotal_le_of_lt_pq` give sufficient room and bounds for those reads.
 The asymmetric control has active 19, reserve 7 and registry sum 31; the checked totals are `max(I,19)` and 7.
@@ -1599,7 +1604,7 @@ The classes come from the audit table in #13/7541244242 and #13/7541244711; path
 - `bootstrapFor_ok_of_reachable` and `bootstrapFor_error_iff_of_reachable`: forced, since PQ removes the light client protocol.
 
 `DirectSafety/Includable`
-- `singleAttesterSlashing`: forced, since it builds a slashing from two BLS signatures, and PQ slashings carry STARK proofs.
+- `singleAttesterSlashing`: forced, since it builds a slashing from two BLS signatures, and each PQ indexed attestation carries one XMSS signature per attesting index.
 - `processAttesterSlashing_single_eq_slashValidator` and its `_run` form: covered by `_of_pq` and `_run_of_pq`.
 
 `DirectSafety/IntervalFunding`
@@ -1627,7 +1632,7 @@ The classes come from the audit table in #13/7541244242 and #13/7541244711; path
 - `stateForkAtSlot_gindices`, `getLcExecutionRoot_rebuild`, `LightClientHeader.isValidLightClientHeader_toGloas` and `LightClientHeader.isValidLightClientHeader_upgrade`: forced, since PQ removes the light client protocol.
 
 `Transition/ActiveKept`
-- `stepKeeps_processRegistryUpdates_of_beforePq`: covered by the private `stepKeeps_processRegistryUpdates_of_pq`.
+- `stepKeeps_processRegistryUpdates_of_beforePq`: covered by `stepKeeps_processRegistryUpdates`, which holds at every fork, and by `stepKeeps_processRegistryUpdates_of_pq`.
 - `activeKept_upgradeNext`: forced, since the upgrade to PQ assigns new epochs (`upgradeNext_validators_of_pq`).
 - `ChainStep.activeKept_of_beforePq`: covered by `ChainStep.activeKept_of_pq`.
 
@@ -1649,10 +1654,12 @@ The classes come from the audit table in #13/7541244242 and #13/7541244711; path
 `Transition/EffectiveKept`
 - `ReserveRaised.eq_of_lt`, `OutsideReserve.of_lt` and `Run.outsideAll_of_lt`: forced, since there is no reserve before PQ.
 - `Run.effectiveAt_eq_of_balanceBand_of_lt`, `Run.effectiveAt_ge_of_noEscape_of_lt` and `effective_gain_from_balance_of_lt`: covered by the forms without `_of_lt`, which hold at every fork and add the reserve case.
-- `Run.effective_origin_of_lt`: covered by `Run.effective_origin`, which takes `Invariant` in place of the fork bound.
+- `Run.effective_origin_of_lt`: `Run.effective_origin` keeps `stable`, takes the initial `Invariant` instead of `early`, and concludes the old unchanged-value or funded-origin alternative, or `tail.ReserveOn i`.
 
 `Transition/EligibilityPrePq`
-- `activatedEligible_processRegistryUpdates_prePq`, `activatedEligible_processEpoch_prePq`, `activatedEligible_advanceSlot_prePq`, `Step.activatedEligible_of_prePq`, `Run.activatedEligible_prePq` and `Run.activatedEligible_firstPq`: forced, since they are the pre-PQ half of Q by design; the PQ steps are `activatedEligible_advanceSlot` and `activatedEligible_processBlock` in `EligibilityAppended`.
+- `activatedEligible_processRegistryUpdates_prePq`, `activatedEligible_processEpoch_prePq`, `activatedEligible_advanceSlot_prePq`, `Step.activatedEligible_of_prePq`, `Run.activatedEligible_prePq` and `Run.activatedEligible_firstPq` were added as new pre-PQ lemmas (`b925babe6`); they narrow no all-fork theorem.
+  - Registry updates: at PQ the same Q holds without finite finality, by `eligibleKept_processRegistryUpdates` with `EligibleKept.activatedEligible` and size preservation.
+  - Epoch and slot: the PQ siblings `bookedEligible_processEpoch` with `BookedEligible.activatedEligible`, and `activatedEligible_advanceSlot`, are conditional on a finite PQ fork epoch and a finite output cursor until lane D drops those two premises.
 - `updateRegistryEntryElectra_breaks_of_finalized_far`: forced, since it is a control for the forks from Electra to Heze.
 
 `Transition/EpochReads`
@@ -1671,10 +1678,12 @@ The classes come from the audit table in #13/7541244242 and #13/7541244711; path
 - `NearExitKept.transport_of_split`: forced, since it starts before PQ and splits at the first PQ state by design.
 
 `Transition/RegistryLifecycle`
-- `registryLifecycle_processBlock`, `registryLifecycle_processEpoch` and `registryLifecycle_advanceSlot`: covered by their `_atFork` forms.
+- `registryLifecycle_processBlock`, `registryLifecycle_processEpoch` and `registryLifecycle_advanceSlot`: covered by their public `_atFork` forms.
+- `EpochStage.Edge.registryLifecycle` takes `fork < .pq`; `EpochStage.Edge.registryLifecycle_atFork` gives the same lifecycle for every epoch stage at every fork.
 - `registryLifecycle_processRegistryUpdates` and `RegistryLifecycle.chainStep`: covered by their `_of_pq` forms.
 - `registryLifecycle_upgradeNext`: forced, since the upgrade to PQ lowers exits.
-- `Run.registryLifecycleTo_of_lt`: covered by `Run.registryLifecycleTo`, which holds across any run.
+- `Run.registryLifecycleTo_of_lt` gives exact preservation when the run ends before PQ; `Run.registryLifecycle_of_pq` gives the same when it starts at PQ.
+  Across the upgrade, `Run.registryLifecycleTo` allows an assigned activation or exit later than `PQ_FORK_EPOCH` to be lowered to that epoch.
 
 `Transition/Totality/EpochExits`
 - `processEpoch_earliestConsolidationEpoch`: forced, since from PQ refill and deposit admission book consolidation churn.
@@ -1682,3 +1691,59 @@ The classes come from the audit table in #13/7541244242 and #13/7541244711; path
 `Transition/Totality/FlagsAttesting`
 - `FlagsAttesting.of_lt_pq`: forced, since the flags attest vacuously before PQ.
 - `flagsAttesting_of_chainSteps_of_lt_pq`: covered by `flagsAttesting_of_chainSteps`, which holds at every fork.
+
+## Covered pre-PQ statements: landing and review record
+
+Each theorem below takes a `… < .pq` binder, and a public sibling covers PQ, except the two forced rows.
+The landing commit is the commit that wrote the binder line, read by `git blame` at 12fb3f82f.
+A verdict cited for an all-fork sibling covers that sibling, not the guarded corollary.
+
+Twenty-nine of these rows had no cross-family review on record until the r384 batch (#13/7543827038).
+That batch gives 18 ACCEPT and 11 ACCEPT-WITH-CHANGE, all documentation only; the changes are applied in this file.
+Five rows carry only an integrator ruling.
+`FlagsAttesting.of_lt_pq` and `ReserveRaised.eq_of_lt` are confirmed forced rather than covered, so 37 rows are covered.
+The 9762 table names `activatedEligible_processRegistryUpdates_prePq` and `activatedEligible_processEpoch_prePq` in place of `Step.activatedEligible_of_prePq` and `Run.activatedEligible_prePq`; the last two compose the reviewed step lemmas.
+
+| Theorem | Covered by | Landed | Review |
+|---|---|---|---|
+| `isAttestingAtFork_of_lt` | the PQ branch of `isAttestingAtFork` | 75c7db9d2 | aea8 ACCEPT, #13/7543806582 |
+| `BeaconState.attesterRecordsUnique_of_lt` | `RecordsWellFormed.attesterRecordsUnique` | 75c7db9d2 | integrator ruling only, #2/7519880642 |
+| `mem_getActiveValidatorIndices_of_isActiveAt` | `mem_getActiveValidatorIndices_of_attesting`, `mem_getActiveValidatorIndices_pq` | f749e444e | aea8 ACCEPT-WITH-CHANGE, #13/7543806582 |
+| `epochReplay_events_of_lt_pq` | `epochReplay_events` | 32d0ac8ac | aea8 ACCEPT, #13/7543806582 |
+| `processAttesterSlashing_single_eq_slashValidator` | `processAttesterSlashing_single_eq_slashValidator_of_pq` | 29229a911 | 9762 ACCEPT-WITH-CHANGE, #13/7543799691 |
+| `processAttesterSlashing_single_eq_slashValidator_run` | `processAttesterSlashing_single_eq_slashValidator_run_of_pq` | 29229a911 | 9762 ACCEPT-WITH-CHANGE, #13/7543799691 |
+| `forkVersion_of_lt_pq` | `forkVersion_pq` | dc4b5c9fd | 9762 ACCEPT, #13/7543799691 |
+| `backfillBlock_ok_of_lt_pq` | `backfillBlock_ok` | 21723b0c1 | 9762 ACCEPT, #13/7543799691 |
+| `stepKeeps_processRegistryUpdates_of_beforePq` | `stepKeeps_processRegistryUpdates`, `stepKeeps_processRegistryUpdates_of_pq` | 3db7afcbe | 8a4e ACCEPT, #13/7543784562 |
+| `ChainStep.activeKept_of_beforePq` | `ChainStep.activeKept_of_pq` | 20f04ebfc | aea8 ACCEPT, #13/7543806582 |
+| `activeKept_of_chainSteps_of_beforePq` | `activeKept_of_chainSteps_of_pq` | 20f04ebfc | aea8 ACCEPT, #13/7543806582 |
+| `voterSteps_kept_of_lt_pq` | `voterSteps_kept` | 14a1920fc | aea8 ACCEPT, #13/7543806582 |
+| `ReserveRaised.eq_of_lt` | forced: the outside-reserve test is vacuous before PQ | 09036f696 | a5f9 ACCEPT (F), #13/7543787031 |
+| `Run.effectiveAt_eq_of_balanceBand_of_lt` | `Run.effectiveAt_eq_of_balanceBand` | 09036f696 | integrator ruling only, #2/7528230883 |
+| `Run.effectiveAt_ge_of_noEscape_of_lt` | `Run.effectiveAt_ge_of_noEscape` | 957301af3 | a5f9 ACCEPT, #13/7543787031 |
+| `effective_gain_from_balance_of_lt` | `effective_gain_from_balance` | 09036f696 | a5f9 ACCEPT, #13/7543787031 |
+| `Run.effective_origin_of_lt` | `Run.effective_origin`, with the `tail.ReserveOn i` disjunct | 09036f696 | a5f9 ACCEPT-WITH-CHANGE, #13/7543787031 |
+| `activatedEligible_advanceSlot_prePq` | `activatedEligible_advanceSlot`, conditional on two FAR premises | b925babe6 | 9762 ACCEPT-WITH-CHANGE, #13/7543799691 |
+| `Step.activatedEligible_of_prePq` | `Step.activatedEligible` | b925babe6 | 9762, through the reviewed step lemmas, #13/7543799691 |
+| `Run.activatedEligible_prePq` | `Run.activatedEligible` | b925babe6 | 9762, through the reviewed step lemmas, #13/7543799691 |
+| `getTotalActiveBalance_toNat_of_lt_pq` | `getTotalActiveBalance_toNat` | abb15616b | GPT ACCEPT, #2/7524427850 |
+| `eligibleAtPosition_of_lt` | the PQ branch of `eligibleAtPosition` | 4320281cb | integrator ruling only, #2/7519605682 |
+| `exists_exitEpoch_eq_of_mem_sdiff_active_of_beforePq` | `exists_exitEpoch_eq_of_mem_sdiff_active` | 12175143a | a5f9 ACCEPT of the all-fork form, #2/7528324899 |
+| `getBaseRewardTotal_of_lt_pq` | the PQ branch of `getBaseRewardTotal` | d734d7051 | a5f9 ACCEPT, #2/7514459746 |
+| `Run.depositsWitnessed_of_before` | `Run.depositsWitnessed` | beee9951e | integrator ruling only, #2/7507948904 |
+| `registryLifecycle_processBlock` | `registryLifecycle_processBlock_atFork` | b72c4bbb6 | 8a4e ACCEPT, #13/7543784562 |
+| `registryLifecycle_processRegistryUpdates` | `registryLifecycle_processRegistryUpdates_of_pq` | b72c4bbb6 | 8a4e ACCEPT, #13/7543784562 |
+| `EpochStage.Edge.registryLifecycle` | `EpochStage.Edge.registryLifecycle_atFork` | b72c4bbb6 | 8a4e ACCEPT-WITH-CHANGE, #13/7543784562 |
+| `registryLifecycle_processEpoch` | `registryLifecycle_processEpoch_atFork` | b72c4bbb6 | 8a4e ACCEPT, #13/7543784562 |
+| `registryLifecycle_advanceSlot` | `registryLifecycle_advanceSlot_atFork` | b72c4bbb6 | 8a4e ACCEPT, #13/7543784562 |
+| `RegistryLifecycle.chainStep` | `RegistryLifecycle.chainStep_of_pq` | b72c4bbb6 | aea8, guard sufficient, #2/7527273781 |
+| `Run.registryLifecycle` | `Run.registryLifecycle_of_pq`; across the upgrade `Run.registryLifecycleTo` | b72c4bbb6 | aea8, guard sufficient, #2/7527273781 |
+| `Run.registryLifecycleTo_of_lt` | `Run.registryLifecycleTo`, which allows lowering to `PQ_FORK_EPOCH` | d93d1815c | 8a4e ACCEPT-WITH-CHANGE, #13/7543784562 |
+| `processEpoch_total_of_electra` | `processEpoch_total_of_pq` | 30d93af5f | integrator ruling only, #2/7508797271 |
+| `FlagsAttesting.of_lt_pq` | forced: the first quantifier needs `.pq ≤ fork` | 2be4c338c | aea8 ACCEPT (F), #13/7543806582 |
+| `flagsAttesting_of_chainSteps_of_lt_pq` | `flagsAttesting_of_chainSteps`, which keeps `Invariant` | 2be4c338c | aea8 ACCEPT, #13/7543806582 |
+| `processRegistryUpdates_total_of_electra` | `processRegistryUpdates_total_of_pq` | 352c4ac1e | 8a4e ACCEPT-WITH-CHANGE, #13/7543784562 |
+| `getBaseRewardTotal_le_of_lt_pq` | `getBaseRewardTotal_le_deficit` | 13a03f1ab | a5f9 ACCEPT-WITH-CHANGE, #13/7543787031 |
+| `reserveIssuanceAt_of_lt_pq` | `reserveIssuanceAt_eq`; the PQ arm of `RunBounded` waits for the run charge | 24125eaa2 | a5f9 ACCEPT, #13/7543787031 |
+
+The siblings `stepKeeps_processRegistryUpdates_of_pq`, `registryLifecycle_processBlock_atFork` and `registryLifecycle_advanceSlot_atFork` are public from this audit (r382).
