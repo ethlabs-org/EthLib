@@ -2940,6 +2940,27 @@ theorem attesterRecords_processExecutionRequests {body : BeaconBlockBody preset 
     after.attesterRecords = state.attesterRecords :=
   records_processExecutionRequests computed
 
+/-- A deposit request keeps the attester records. -/
+theorem attesterRecords_processDepositRequest {electra : .pectra ≤ fork}
+    {request : DepositRequest}
+    (computed : processDepositRequest state electra request = .ok after) :
+    after.attesterRecords = state.attesterRecords :=
+  records_processDepositRequest computed
+
+/-- A withdrawal request keeps the attester records. -/
+theorem attesterRecords_processWithdrawalRequest {electra : .pectra ≤ fork}
+    {request : WithdrawalRequest}
+    (computed : processWithdrawalRequest config state electra request = .ok after) :
+    after.attesterRecords = state.attesterRecords :=
+  records_processWithdrawalRequest computed
+
+/-- A consolidation request keeps the attester records. -/
+theorem attesterRecords_processConsolidationRequest {electra : .pectra ≤ fork}
+    {request : ConsolidationRequest}
+    (computed : processConsolidationRequest config state electra request = .ok after) :
+    after.attesterRecords = state.attesterRecords :=
+  records_processConsolidationRequest computed
+
 /-- The execution payload of a block keeps the marks. -/
 theorem marksKept_processBlockExecution {body : BeaconBlockBody preset fork}
     {bellatrix : .bellatrix ≤ fork}

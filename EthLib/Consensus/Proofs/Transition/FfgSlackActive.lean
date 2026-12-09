@@ -3,8 +3,10 @@ module
 public import EthLib.Consensus.Proofs.Transition.ActiveKept
 public import EthLib.Consensus.Proofs.Transition.FfgSlackChain
 public import EthLib.Consensus.Proofs.Transition.Trace
+public import EthLib.Consensus.Proofs.Transition.Schedule
 import EthLib.Consensus.Proofs.Transition.Chain
 import EthLib.Consensus.Proofs.Transition.RunKept
+import EthLib.Consensus.Proofs.Transition.Genesis
 
 /-!
 # Proofs: along a chain, the justified checkpoints are slack-justified for the active sets
@@ -463,6 +465,13 @@ private theorem Run.contains_reach {first last u v : ForkedBeaconState preset}
   obtain ⟨-, post, -⟩ := tail.contains_split step member
   exact ((Run.nil.snoc step).append post).chainSteps
 
+/-- The start of a run reaches the input of each of its steps. -/
+private theorem Run.contains_from {first last u v : ForkedBeaconState preset}
+    {tail : Run config checks first last} {step : Step config checks u v}
+    (member : tail.Contains step) : Relation.ReflTransGen (ChainStep config checks) first u := by
+  obtain ⟨pre, -, -⟩ := tail.contains_split step member
+  exact pre.chainSteps
+
 /-- The inputs of two steps of one run are ordered. -/
 private theorem Run.contains_ordered {first : ForkedBeaconState preset} :
     ∀ {last u₁ v₁ u₂ v₂ : ForkedBeaconState preset} {tail : Run config checks first last}
@@ -504,8 +513,9 @@ omit [Preorder β] in
 /-- From PQ, two justifying steps of a checkpoint, the first before the second, read one set. -/
 private theorem justifyingAtOn_agree_of_pq {block : Root → β}
     {first last : ForkedBeaconState preset} {tail : Run config checks first last}
-    (holds : Invariant first.state) (pq : .pq ≤ first.fork) {c : Models.Ffg.Checkpoint β}
+    {c : Models.Ffg.Checkpoint β}
     {one two : ForkedBeaconState preset} {current₁ current₂ : Bool}
+    (holdsOne : Invariant one.state) (pqOne : .pq ≤ one.fork)
     (atOne : JustifyingAtOn block tail c one current₁)
     (atTwo : JustifyingAtOn block tail c two current₂)
     (ordered : Relation.ReflTransGen (ChainStep config checks) one two) :
@@ -513,21 +523,18 @@ private theorem justifyingAtOn_agree_of_pq {block : Root → β}
         (if current₁ then getCurrentEpoch one.state else getPreviousEpoch one.state)).toFinset =
       (getActiveValidatorIndices two.state
         (if current₂ then getCurrentEpoch two.state else getPreviousEpoch two.state)).toFinset := by
-  obtain ⟨_, stepOne, rootOne, memberOne, -, -, -, sameOne⟩ := atOne
+  obtain ⟨_, _, rootOne, -, -, -, -, sameOne⟩ := atOne
   obtain ⟨_, _, rootTwo, -, -, -, -, sameTwo⟩ := atTwo
-  obtain ⟨pre, -, -⟩ := tail.contains_split stepOne memberOne
-  have reach := pre.chainSteps
   -- Both states are of the PQ fork, the last one.
   obtain ⟨forkOne, s⟩ := one
   obtain ⟨forkTwo, t⟩ := two
-  have pqOne : .pq ≤ forkOne := Nat.le_trans pq (fork_le_of_chainSteps reach)
   have lastFork : ∀ f : Fork, .pq ≤ f → f = .pq := by
     intro f le
     cases f <;> first | rfl | exact absurd le (by decide)
   obtain rfl := lastFork forkOne pqOne
   obtain rfl := lastFork forkTwo (Nat.le_trans pqOne (fork_le_of_chainSteps ordered))
   have run := runKept_of_chainSteps ordered
-  have held := RecordsHeld.of_invariant (invariant_of_chainSteps reach holds) (Nat.le_refl _)
+  have held := RecordsHeld.of_invariant holdsOne (Nat.le_refl _)
   -- The two steps read one epoch.
   set e₁ := if current₁ then getCurrentEpoch s else getPreviousEpoch s with e₁Eq
   set e₂ := if current₂ then getCurrentEpoch t else getPreviousEpoch t with e₂Eq
@@ -569,9 +576,128 @@ theorem JustifyingSetsAgreeOn.of_noCrossing {block : Root → β}
       atOne.justifyingAt atTwo.justifyingAt
   obtain ⟨_, _, _, memberOne, -⟩ := id atOne
   obtain ⟨_, _, _, memberTwo, -⟩ := id atTwo
+  have reachOne := Run.contains_from memberOne
+  have reachTwo := Run.contains_from memberTwo
   rcases Run.contains_ordered memberOne memberTwo with ordered | ordered
-  · exact justifyingAtOn_agree_of_pq holds pq atOne atTwo ordered
-  · exact (justifyingAtOn_agree_of_pq holds pq atTwo atOne ordered).symm
+  · exact justifyingAtOn_agree_of_pq (invariant_of_chainSteps reachOne holds)
+      (Nat.le_trans pq (fork_le_of_chainSteps reachOne)) atOne atTwo ordered
+  · exact (justifyingAtOn_agree_of_pq (invariant_of_chainSteps reachTwo holds)
+      (Nat.le_trans pq (fork_le_of_chainSteps reachTwo)) atTwo atOne ordered).symm
+
+/-- The justifying steps of one run, for the checkpoints of one epoch, read one set. -/
+def JustifyingSetsAgreeOnAt (block : Root → β) {first last : ForkedBeaconState preset}
+    (tail : Run config checks first last) (e : ℕ) : Prop :=
+  ∀ c one current₁ two current₂, c.epoch = e →
+    JustifyingAtOn block tail c one current₁ → JustifyingAtOn block tail c two current₂ →
+    (getActiveValidatorIndices one.state
+        (if current₁ then getCurrentEpoch one.state else getPreviousEpoch one.state)).toFinset =
+      (getActiveValidatorIndices two.state
+        (if current₂ then getCurrentEpoch two.state else getPreviousEpoch two.state)).toFinset
+
+omit [Preorder β] in
+/-- Agreement on a run is agreement at each epoch. -/
+theorem JustifyingSetsAgreeOn.iff_forall_at {block : Root → β}
+    {first last : ForkedBeaconState preset} {tail : Run config checks first last} :
+    JustifyingSetsAgreeOn block tail ↔ ∀ e, JustifyingSetsAgreeOnAt block tail e :=
+  ⟨fun agree _ c one current₁ two current₂ _ => agree c one current₁ two current₂,
+    fun agree c one current₁ two current₂ => agree c.epoch c one current₁ two current₂ rfl⟩
+
+omit [Preorder β] in
+/-- A justifying step of a checkpoint reads it at its current epoch or the one before. -/
+private theorem JustifyingAtOn.epoch_bounds {block : Root → β}
+    {first last : ForkedBeaconState preset} {tail : Run config checks first last}
+    {c : Models.Ffg.Checkpoint β} {forked : ForkedBeaconState preset} {current : Bool}
+    (on : JustifyingAtOn block tail c forked current) :
+    c.epoch ≤ (getCurrentEpoch forked.state).toNat ∧
+      (getCurrentEpoch forked.state).toNat ≤ c.epoch + 1 := by
+  obtain ⟨_, _, _, -, -, -, -, rfl⟩ := on
+  have previous := getPreviousEpoch_toNat forked.state
+  cases current <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega
+
+omit [Preorder β] in
+/-- Before PQ, two justifying steps of a checkpoint, the first before the second, read one set. -/
+private theorem justifyingAtOn_agree_of_beforePq {block : Root → β}
+    {first last : ForkedBeaconState preset} {tail : Run config checks first last}
+    {c : Models.Ffg.Checkpoint β} {one two : ForkedBeaconState preset} {current₁ current₂ : Bool}
+    (atOne : JustifyingAtOn block tail c one current₁)
+    (atTwo : JustifyingAtOn block tail c two current₂)
+    (ordered : Relation.ReflTransGen (ChainStep config checks) one two)
+    (early : two.fork < .pq) :
+    (getActiveValidatorIndices one.state
+        (if current₁ then getCurrentEpoch one.state else getPreviousEpoch one.state)).toFinset =
+      (getActiveValidatorIndices two.state
+        (if current₂ then getCurrentEpoch two.state else getPreviousEpoch two.state)).toFinset := by
+  have boundsOne := atOne.epoch_bounds
+  obtain ⟨_, _, _, -, -, -, -, sameOne⟩ := atOne
+  obtain ⟨_, _, _, -, -, -, -, sameTwo⟩ := atTwo
+  have sameNat := congrArg Models.Ffg.Checkpoint.epoch (sameOne.symm.trans sameTwo)
+  simp only at sameNat
+  have same := UInt64.toNat_inj.mp sameNat
+  have oneEarly : one.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps ordered) early
+  have kept := activeKept_of_chainSteps_of_beforePq ordered early
+  have previous := getPreviousEpoch_toNat one.state
+  have below : (if current₁ then getCurrentEpoch one.state else getPreviousEpoch one.state) ≤
+      activityFixedEpoch one.state := by
+    refine UInt64.le_trans (UInt64.le_iff_toNat_le.mpr ?_)
+      (getCurrentEpoch_le_activityFixedEpoch _)
+    cases current₁ <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega
+  rw [← same, kept.getActiveValidatorIndices_eq below oneEarly early]
+
+omit [Preorder β] in
+/-- On a run on the schedule, the steps justifying a checkpoint read one set.
+
+That holds at every epoch but the one before PQ.
+
+Both steps that justify a checkpoint of epoch `e` read at epoch `e` or `e + 1`.
+
+Before `e + 1` reaches the first epoch of PQ, both states are before PQ.
+
+From `e` at that epoch on, both are PQ states, and the records keep the set between them.
+
+At `e + 1 = PQ_FORK_EPOCH` one step can be Heze and the other PQ, which read different sets. -/
+theorem JustifyingSetsAgreeOnAt.of_ne_upgrade {block : Root → β}
+    {first last : ForkedBeaconState preset} (ordered : config.ForkEpochsOrdered)
+    (onSchedule : OnSchedule config first) (holds : Invariant first.state)
+    (tail : Run config checks first last) {e : ℕ}
+    (away : e + 1 ≠ config.PQ_FORK_EPOCH.toNat) : JustifyingSetsAgreeOnAt block tail e := by
+  -- The fork of a state of the run follows its epoch.
+  have forkOf : ∀ {u v} (step : Step config checks u v), tail.Contains step →
+      (u.fork = .pq ↔ config.PQ_FORK_EPOCH.toNat ≤ (getCurrentEpoch u.state).toNat) := by
+    intro u v step member
+    obtain ⟨pre, -, -⟩ := tail.contains_split step member
+    have on : u.fork = config.forkAtEpoch (getCurrentEpoch u.state) :=
+      pre.onSchedule ordered onSchedule
+    rw [← UInt64.le_iff_toNat_le, ← Config.forkAtEpoch_eq_pq_iff, ← on]
+  have below : ∀ f : Fork, f ≠ .pq → f < .pq := by
+    intro f ne
+    cases f <;> first | exact absurd rfl ne | decide
+  have key : ∀ c one current₁ two current₂, c.epoch = e →
+      JustifyingAtOn block tail c one current₁ → JustifyingAtOn block tail c two current₂ →
+      Relation.ReflTransGen (ChainStep config checks) one two →
+      (getActiveValidatorIndices one.state
+          (if current₁ then getCurrentEpoch one.state else getPreviousEpoch one.state)).toFinset =
+        (getActiveValidatorIndices two.state
+          (if current₂ then getCurrentEpoch two.state
+            else getPreviousEpoch two.state)).toFinset := by
+    intro c one current₁ two current₂ epoch atOne atTwo ordered
+    obtain ⟨lowOne, -⟩ := atOne.epoch_bounds
+    obtain ⟨-, highTwo⟩ := atTwo.epoch_bounds
+    obtain ⟨_, stepOne, _, memberOne, -⟩ := id atOne
+    obtain ⟨_, stepTwo, _, memberTwo, -⟩ := id atTwo
+    by_cases early : e + 1 < config.PQ_FORK_EPOCH.toNat
+    · refine justifyingAtOn_agree_of_beforePq atOne atTwo ordered (below _ fun pq => ?_)
+      have := (forkOf stepTwo memberTwo).mp pq
+      omega
+    · have pqOne := (forkOf stepOne memberOne).mpr (by omega)
+      exact justifyingAtOn_agree_of_pq
+        (invariant_of_chainSteps (Run.contains_from memberOne) holds) (pqOne ▸ Nat.le_refl _)
+        atOne atTwo ordered
+  intro c one current₁ two current₂ epoch atOne atTwo
+  obtain ⟨_, _, _, memberOne, -⟩ := id atOne
+  obtain ⟨_, _, _, memberTwo, -⟩ := id atTwo
+  rcases Run.contains_ordered memberOne memberTwo with ordered | ordered
+  · exact key c one current₁ two current₂ epoch atOne atTwo ordered
+  · exact (key c two current₂ one current₁ epoch atTwo atOne ordered).symm
 
 /-- The sets that the justifying steps read, the balances and the votes of a run meet the hypotheses
 of one of its steps, at every fork.
@@ -669,5 +795,170 @@ theorem slackJustifiedCheckpoints_justifyingSet_of_chainSteps
   slackJustifiedCheckpoints_of_chainSteps positive window apart computed steps
     fun forked after reach step rest =>
       .of_justifyingSet agree reach step rest (meets forked after reach step rest)
+
+/-! ## The core on one run
+
+The sets of a checkpoint are those that the justifying steps of one run read.
+
+The weights and the votes stay those of every path from the first state to the last one. -/
+
+open Classical in
+/-- The validator set of a checkpoint on one run.
+
+It holds the validators active at its epoch at a justifying step of the run. -/
+noncomputable def justifyingSetOn (block : Root → β) {first last : ForkedBeaconState preset}
+    (tail : Run config checks first last) (c : Models.Ffg.Checkpoint β) :
+    Finset ValidatorIndex :=
+  allValidatorIndices.filter fun index => ∃ forked current,
+    JustifyingAtOn block tail c forked current ∧
+      index ∈ getActiveValidatorIndices forked.state
+        (if current then getCurrentEpoch forked.state else getPreviousEpoch forked.state)
+
+open Classical in
+/-- The second set of a checkpoint on one run.
+
+It holds the validators active at the next epoch at each justifying step of the run. -/
+noncomputable def justifyingNextSetOn (block : Root → β) {first last : ForkedBeaconState preset}
+    (tail : Run config checks first last) (c : Models.Ffg.Checkpoint β) :
+    Finset ValidatorIndex :=
+  allValidatorIndices.filter fun index => ∀ forked current,
+    JustifyingAtOn block tail c forked current →
+      index ∈ getActiveValidatorIndices forked.state
+        ((if current then getCurrentEpoch forked.state else getPreviousEpoch forked.state) + 1)
+
+/-- A run whose every step meets its hypotheses is a chain of slack steps. -/
+theorem Run.slackSteps {V U : Models.Ffg.Checkpoint β → Finset ValidatorIndex}
+    {W : Models.Ffg.Checkpoint β → Set (ValidatorIndex → ℕ)}
+    {attested : Set (ValidatorIndex × AttestationData)} {block : Root → β}
+    {first last : ForkedBeaconState preset} (tail : Run config checks first last)
+    (meets : ∀ {u v : ForkedBeaconState preset} (step : Step config checks u v),
+      tail.Contains step → SlackStepHypotheses config checks V U W attested block u v) :
+    Relation.ReflTransGen (SlackStep config checks V U W attested block) first last := by
+  induction tail with
+  | nil => exact .refl
+  | snoc pre step ih =>
+    exact (ih fun next member => meets next (.earlier member step)).tail
+      ⟨step.chainStep, meets step (.last pre step)⟩
+
+/-- The sets that the justifying steps of a run read meet the hypotheses of each of its steps.
+
+So do the balances and the votes, at every fork.
+
+The justifying steps of the run must read one set at each epoch. -/
+theorem SlackStepHypotheses.of_justifyingSetOn {block : Root → β}
+    {first last forked after : ForkedBeaconState preset} {tail : Run config checks first last}
+    (agree : ∀ e, JustifyingSetsAgreeOnAt block tail e)
+    (step : Step config checks forked after) (contained : tail.Contains step)
+    (bounds : SlackStepBounds block forked after) :
+    SlackStepHypotheses config checks (justifyingSetOn block tail) (justifyingNextSetOn block tail)
+      (justifyingBalances config checks block first last) (runVotes config checks first last)
+      block forked after := by
+  obtain ⟨pre, post, -⟩ := tail.contains_split step contained
+  have reach := pre.chainSteps
+  have rest := post.chainSteps
+  refine ⟨bounds, fun vote member => ⟨forked, after, reach, rest, member⟩,
+    fun moved boundary current root rootOk => ?_⟩
+  set epoch := if current then getCurrentEpoch forked.state else getPreviousEpoch forked.state
+    with epochEq
+  have here : JustifyingAtOn block tail ⟨block root, epoch.toNat⟩ forked current :=
+    ⟨after, step, root, contained, moved, boundary, rootOk, rfl⟩
+  -- The validator set of the checkpoint is the set that this step reads.
+  have setEq : justifyingSetOn block tail ⟨block root, epoch.toNat⟩ =
+      (getActiveValidatorIndices forked.state epoch).toFinset := by
+    ext index
+    simp only [justifyingSetOn, Finset.mem_filter, mem_allValidatorIndices, true_and,
+      List.mem_toFinset]
+    constructor
+    · rintro ⟨other, current', there, member⟩
+      have same := agree epoch.toNat _ other current' forked current rfl there here
+      rw [← List.mem_toFinset, ← same, List.mem_toFinset]
+      exact member
+    · intro member
+      exact ⟨forked, current, here, member⟩
+  refine ⟨setEq, ⟨forked, after, reach, step.chainStep, moved, boundary, rest, current, root,
+    rootOk, rfl, rfl⟩, ?_⟩
+  -- For a checkpoint of the current epoch the validator set already lies in the current epoch.
+  by_cases same : epoch = getCurrentEpoch forked.state
+  · rw [setEq, ← same]
+    exact Finset.inter_subset_left
+  -- For the previous epoch, the second set holds what this step reads at the next epoch.
+  have previous := getPreviousEpoch_toNat forked.state
+  have next : epoch + 1 = getCurrentEpoch forked.state := by
+    have earlier : epoch = getPreviousEpoch forked.state := by
+      cases current
+      · rfl
+      · exact absurd rfl same
+    have ne := mt UInt64.toNat_inj.mp same
+    apply UInt64.toNat_inj.mp
+    rw [earlier, previous] at ne
+    rw [earlier, UInt64.toNat_add, UInt64.toNat_one, previous]
+    have := (getCurrentEpoch forked.state).toNat_lt
+    omega
+  intro index member
+  have second := (Finset.mem_inter.mp member).2
+  simp only [justifyingNextSetOn, Finset.mem_filter, mem_allValidatorIndices, true_and]
+    at second
+  have := second forked current here
+  rw [← epochEq, next] at this
+  exact List.mem_toFinset.mpr this
+
+omit [Preorder β] in
+/-- On a run from genesis with separated forks, the justifying steps read one set at each epoch.
+
+`boundary` gives it at the epoch before PQ. -/
+theorem JustifyingSetsAgreeOnAt.of_genesis {block : Root → β} {fork : Fork}
+    {state : BeaconState preset fork} {eth1BlockHash : Hash32} {eth1Timestamp : UInt64}
+    {deposits : Array Deposit} {phase0 : fork = .phase0}
+    (computed :
+      initializeBeaconStateFromEth1 config checks eth1BlockHash eth1Timestamp deposits phase0 =
+        .ok state)
+    (separated : config.ForkEpochsSeparated) {last : ForkedBeaconState preset}
+    (tail : Run config checks ⟨fork, state⟩ last)
+    (boundary : ∀ e, e + 1 = config.PQ_FORK_EPOCH.toNat → JustifyingSetsAgreeOnAt block tail e)
+    (e : ℕ) : JustifyingSetsAgreeOnAt block tail e := by
+  by_cases edge : e + 1 = config.PQ_FORK_EPOCH.toNat
+  · exact boundary e edge
+  have zero : state.slot = 0 := (initializeBeaconStateFromEth1_checkpoints computed).1
+  have on : OnSchedule config ⟨fork, state⟩ :=
+    (onSchedule_iff_of_phase0 separated.1 (forked := ⟨fork, state⟩) phase0 zero).mpr
+      separated.2.2
+  exact .of_ne_upgrade separated.1 on (initializeBeaconStateFromEth1_invariant computed) tail edge
+
+/-- Along one run from genesis, both justified checkpoints are slack-justified, at every fork.
+
+The validator sets are those that the justifying steps of the run read.
+
+They agree at each epoch but the one before PQ, by `JustifyingSetsAgreeOnAt.of_genesis`.
+
+`boundary` gives the agreement at that epoch.
+
+There a Heze step and a PQ step can justify one checkpoint and read different sets.
+
+The weights and the votes are those of `slackJustifiedCheckpoints_justifyingSet_of_chainSteps`. -/
+theorem slackJustifiedCheckpoints_justifyingSet_on
+    -- An epoch must have at least one slot, and the buffer of roots must cover two epochs.
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    (window : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat)
+    -- The seed lookahead must leave room in the buffer of RANDAO mixes.
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    {block : Root → β} {fork : Fork} {state : BeaconState preset fork} {eth1BlockHash : Hash32}
+    {eth1Timestamp : UInt64} {deposits : Array Deposit} {phase0 : fork = .phase0}
+    (computed :
+      initializeBeaconStateFromEth1 config checks eth1BlockHash eth1Timestamp deposits phase0 =
+        .ok state)
+    (separated : config.ForkEpochsSeparated) {last : ForkedBeaconState preset}
+    (tail : Run config checks ⟨fork, state⟩ last)
+    -- The justifying steps of a checkpoint of the epoch before PQ read one set.
+    (boundary : ∀ e, e + 1 = config.PQ_FORK_EPOCH.toNat → JustifyingSetsAgreeOnAt block tail e)
+    -- Each step of the run must meet the bounds on the stake and the blocks.
+    (meets : ∀ {u v : ForkedBeaconState preset} (step : Step config checks u v),
+      tail.Contains step → SlackStepBounds block u v) :
+    SlackJustifiedCheckpoints (justifyingSetOn block tail) (justifyingNextSetOn block tail)
+      (justifyingBalances config checks block ⟨fork, state⟩ last) (block (Vector.replicate 32 0))
+      (ffgVotes block (runVotes config checks ⟨fork, state⟩ last)) block last.state :=
+  slackJustifiedCheckpoints_of_chain positive window apart computed
+    (tail.slackSteps fun step contained =>
+      .of_justifyingSetOn (JustifyingSetsAgreeOnAt.of_genesis computed separated tail boundary)
+        step contained (meets step contained))
 
 end EthLib.Consensus

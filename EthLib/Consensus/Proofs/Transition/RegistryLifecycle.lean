@@ -809,20 +809,33 @@ theorem registryLifecycle_processConsolidationRequest {electra : .pectra ≤ for
   · exact registryLifecycle_switchToCompoundingValidator switched
   · exact registryLifecycle_queueConsolidation accepted.sourceAt accepted.sourceStays queued
 
-/-- From Gloas, successful parent payload processing preserves each existing validator's index.
+/-- From Gloas, successful parent payload processing preserves each existing validator's index,
+at every fork.
 
 It also preserves any assigned activation and exit epochs of each existing validator.
 
-Only withdrawal and consolidation requests can change validator records. -/
-theorem registryLifecycle_processParentExecutionPayload (beforePq : fork < .pq)
+Only withdrawal, consolidation and, from PQ, voluntary exit requests can change validator
+records, and an exit request only assigns an exit to a validator without one. -/
+theorem registryLifecycle_processParentExecutionPayload_atFork
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     RegistryLifecycle state after :=
   processParentExecutionPayload_step_of RegistryLifecycle .refl (fun one two => one.trans two)
     (fun _ same => .of_data (by rw [same]))
-    (fun ok => registryLifecycle_processWithdrawalRequest beforePq ok)
+    (fun ok => registryLifecycle_processWithdrawalRequest_atFork ok)
     (fun ok => registryLifecycle_processConsolidationRequest ok)
-    (fun {_ _ pq} _ => absurd pq (Nat.not_le_of_lt beforePq)) computed
+    (fun ok => by
+      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
+      · exact .refl _
+      · exact registryLifecycle_initiateValidatorExit exited) computed
+
+theorem registryLifecycle_processParentExecutionPayload (beforePq : fork < .pq)
+    {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
+    (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
+    RegistryLifecycle state after :=
+  -- The premise stays, unused, so that named arguments of old readers still apply.
+  have _ := beforePq
+  registryLifecycle_processParentExecutionPayload_atFork computed
 
 theorem registryLifecycle_processExecutionRequests {body : BeaconBlockBody preset fork}
     {electra : .pectra ≤ fork ∧ fork < .glamsterdam}
