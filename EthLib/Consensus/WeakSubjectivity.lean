@@ -189,8 +189,9 @@ def gloasWeightedChurn (config : Config) (state : BeaconState preset fork) :
   let consolidation ← (getConsolidationChurnLimit config state).mapError .accessor
   -- The churn is `floor(2 * E / 3) + floor(A / 3) + C`, as EIP-8061 specifies.
   --
-  -- From PQ the exit churn weighs 1, as PQ `compute_weak_subjectivity_period` at spec 0272625d3
-  -- says: an exit also frees a core seat, which refills at once.
+  -- From PQ the exit churn weighs 1, as PQ `compute_weak_subjectivity_period` says (b46f3d41e).
+  --
+  -- An exit also frees a core seat, which its effective balance refills.
   let exitPart ← if .pq ≤ fork then pure exit else do
     let twoExit ← (mulChecked 2 exit).mapError .arith
     pure (twoExit / 3)

@@ -139,15 +139,19 @@ theorem updateCore_state {s s' : RingState preset} {e : Epoch}
   unfold updateCore at h
   obtain ⟨_, -, h⟩ := bind_eq_ok.mp h
   obtain ⟨_, -, h⟩ := bind_eq_ok.mp h
+  obtain ⟨_, -, h⟩ := bind_eq_ok.mp h
   obtain ⟨leak, -, h⟩ := bind_eq_ok.mp h
   cases leak
   · simp only [Bool.false_eq_true, ↓reduceIte] at h
     obtain ⟨_, -, h⟩ := bind_eq_ok.mp h
     obtain ⟨_, -, h⟩ := bind_eq_ok.mp h
+    obtain ⟨_, -, h⟩ := bind_eq_ok.mp h
     obtain ⟨⟨_, _⟩, -, h⟩ := bind_eq_ok.mp h
     cases h
     exact ⟨rfl, rfl⟩
-  · simp only [↓reduceIte, pure, Except.pure, Except.ok.injEq] at h
+  · simp only [↓reduceIte] at h
+    obtain ⟨_, -, h⟩ := bind_eq_ok.mp h
+    simp only [pure, Except.pure, Except.ok.injEq] at h
     cases h
     exact ⟨rfl, rfl⟩
 
