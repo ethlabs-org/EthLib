@@ -70,6 +70,8 @@ theorem slackFinalized_activeSetAt_of_chainSteps_of_subset
 
 The validator sets are those of `slackFinalized_justifyingSet_on`, at every fork.
 
+It takes the same `boundary`, which the specification forces at the epoch before PQ.
+
 The larger sets must contain the votes and justifying balances of the run. -/
 theorem slackFinalized_justifyingSet_on_of_subset
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
