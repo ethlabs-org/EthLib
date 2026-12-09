@@ -1288,6 +1288,25 @@ The replacement for the FAR-activation suffix is recorded under "Fast confirmati
 - `processEpoch_trace`, `processEpoch_cut`, `processEpoch_eq_run` and `action_cases` keep their statements.
 - Ruled at r475 ([#13/7551487155](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7551487155)), in the form [#13/7551433038](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7551433038).
 
+## Ring: orbit issuance is bounded deterministically
+
+`PqRing.OrbitIssuance` proves, for one flag and every draw of the orbit, that the orbit's scaled rewards sum to at most `C · r`.
+Here `C` is `orbit_candidate_count` and `r` bounds each unscaled orbit reward ([fa80959a1] `scale_orbit_deltas`; #13 r591, r599).
+In the spec's terms the bound is `C · k · base_reward(b_max) · weight / WEIGHT_DENOMINATOR`, where `k` is the ratio of participating to active increments.
+
+The ratio comes from `PrevSetStakeWithin` through group 1's bridge (aa6657bd7), which gives `P ≤ 5N + 4`.
+That is `k = 9` for every `N ≥ 1`, and `k = 6` once `N ≥ 4`; there is no unconditional factor of five.
+At mainnet `N` (about 3.4·10^7 increments) the `+ 4` is negligible.
+
+At the Hegotá reference (pq-cl a28d10b; core 33.66M ETH, `C` = 303,917, `b_max` = 273 ETH) the bound is about 2.47 times the core's issuance per epoch at ratio 1, and grows linearly with `k`.
+At the scenario ratio 5 it is about 12.3 times; with the bridge's `5N + 4` that figure is an approximation, exact up to the `+ 4`.
+The expected orbit issuance is about 0.297 times the core's; the bound is about 8 times that, because a draw can concentrate on high-balance validators.
+These figures are prose only (r551, r590).
+
+This bound does not discharge the scenario premise `PrevSetStakeWithin`, the upstream delta premise, or run-level rewards totality, which stays cut at PQ (r488).
+
+[fa80959a1]: https://github.com/ethlabs-org/consensus-specs/blob/fa80959a1/specs/_features/pq/beacon-chain.md
+
 ## The PQ registry totality splits at the seat stage
 
 - Since the seat pass is its own epoch stage (`.seats`, after the pending consolidations), the PQ registry updates are the Electra pass alone ([b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#L1772-L1782), pq/beacon-chain.md:1772–1782).
