@@ -4,15 +4,16 @@ import EthLib.Consensus.Participation
 import EthLib.Consensus.WeakSubjectivity
 import EthLib.Consensus.Transition.EpochRewards
 import EthLib.Consensus.Transition.UpgradePq
+import EthLib.Consensus.Builders
 import Mathlib.Data.List.Dedup
 
 /-!
 # The PQ attesting-set ring (core + orbit), from the spec branch
 
-This file translates the ring of consensus-specs `pq-fast/gloas-min-ring` at [e181c0d1e] (WIP,
+This file translates the ring of consensus-specs `pq-fast/gloas-min-ring` at [ff6b25d3e] (WIP,
 one commit on b002504af) line for line, on the b002504af PQ state of this branch. It began as a
 sketch of pq-cl `investigations/uniform-dynasties/orbit-structure.md` at a28d10b. `beacon-chain.md`,
-`fork.md` and `weak-subjectivity.md` below are the files of `specs/_features/pq` at e181c0d1e.
+`fork.md` and `weak-subjectivity.md` below are the files of `specs/_features/pq` at ff6b25d3e.
 
 Ring lanes state their properties against these names in their own files under
 `review/pq-ring/PqRing/` (#13 r554). A rename needs a ruling on #13. The code mirror of these
@@ -47,7 +48,7 @@ functions in `EthLib.Consensus` (R5, `work/fradamt/pq-ring`) uses the same names
 `process_ptc_window`. The model does not yet place it in the epoch schedule of
 `EthLib.Consensus.Transition`.
 
-[e181c0d1e]: https://github.com/ethlabs-org/consensus-specs/tree/e181c0d1e/specs/_features/pq
+[ff6b25d3e]: https://github.com/ethlabs-org/consensus-specs/tree/ff6b25d3e/specs/_features/pq
 -/
 
 namespace EthLib.Consensus.Ring
@@ -169,7 +170,7 @@ def exitEpochOf (s : RingState preset) (index : ValidatorIndex) : Epoch :=
 
 /-- `is_attesting_candidate`: the validator is active at `epoch` and not slashed. The caller
 passes registered indices. Registration ends at the upgrade, so no finality gate is needed
-(e181c0d1e removed `has_finalized_registration`). -/
+(ff6b25d3e removed `has_finalized_registration`). -/
 def isAttestingCandidate (s : RingState preset) (index : ValidatorIndex) (epoch : Epoch) :
     Bool :=
   match s.beacon.validators.data[index.toNat]? with
@@ -474,7 +475,7 @@ def processRewardsAndPenalties (config : Config) (s : RingState preset) :
 
 /-! ## Exits and registry updates
 
-e181c0d1e drops the PQ modification of `process_registry_updates` (b002504af :1843–1870, "no
+ff6b25d3e drops the PQ modification of `process_registry_updates` (b002504af :1843–1870, "no
 activations"), so the ring runs Electra's pass. Its exit books churn of the attesting set's total
 (Gloas `compute_exit_epoch_and_update_churn` over `getExitChurnLimit`), and at PQ an exit keeps the
 registration (beacon-chain.md). `EthLib.Consensus.processRegistryUpdates` does not
@@ -503,7 +504,7 @@ def initiateValidatorExit (config : Config) (s : RingState preset) (index : Vali
   let beacon ← accessor (s.beacon.setValidator index { validator with exitEpoch, withdrawableEpoch })
   return { s with beacon }
 
-/-- `process_registry_updates` (Electra, unmodified at PQ in e181c0d1e): one pass over the
+/-- `process_registry_updates` (Electra, unmodified at PQ in ff6b25d3e): one pass over the
 registry that queues, ejects and activates. The attesting sets and `core_entry_balance` stay. -/
 def processRegistryUpdates (config : Config) (s : RingState preset) :
     Except RingError (RingState preset) := do
@@ -618,7 +619,50 @@ def computeValidators (config : Config) (pre : BeaconState preset .hegota) :
         pure (min validator.withdrawableEpoch late)
     return { validator with exitEpoch, withdrawableEpoch }
 
-/-- `upgrade_to_pq` (fork.md, e181c0d1e), line for line.
+/-- `compute_builders` [New in PQ:EIP8530] (fork.md): the builders of the merged Heze state. A
+registered one is unchanged; an unregistered one is withdrawable at the upgrade epoch, or sooner. -/
+def computeBuilders (pre : BeaconState preset .hegota) : Builders :=
+  let epoch := getCurrentEpoch pre
+  let registered := (pre.builderPqRegistrations (by decide)).data.toList.map (·.builderPubkey)
+  ⟨(pre.builders (by decide)).data.map fun builder =>
+    if registered.contains builder.pubkey then builder
+    else { builder with withdrawableEpoch := min builder.withdrawableEpoch epoch }⟩
+
+/-- The builder that pays a pending payment, `pre.builders[payment.withdrawal.builder_index]`. -/
+def paymentBuilder (pre : BeaconState preset .hegota) (payment : BuilderPendingPayment) :
+    Except RingError Builder :=
+  let index := payment.withdrawal.builderIndex
+  match (pre.builders (by decide)).data[index.toNat]? with
+  | some builder => .ok builder
+  | none => .error (.positionOutOfRange index (pre.builders (by decide)).data.size)
+
+/-- `compute_builder_pending_withdrawals` [New in PQ:EIP8530] (fork.md): the builder withdrawals,
+with the pending payments of unregistered builders that reached the quorum appended. -/
+def computeBuilderPendingWithdrawals (pre : BeaconState preset .hegota) :
+    Except RingError BuilderPendingWithdrawals := do
+  let builderPubkeys := (pre.builderPqRegistrations (by decide)).data.toList.map (·.builderPubkey)
+  let quorum ← accessor (getBuilderPaymentQuorumThreshold pre)
+  let paid ← (pre.builderPendingPayments (by decide)).elements.toList.filterMapM fun payment => do
+    if payment.withdrawal.amount == 0 then return none
+    let builder ← paymentBuilder pre payment
+    if !builderPubkeys.contains builder.pubkey && quorum ≤ payment.weight then
+      return some payment.withdrawal
+    return none
+  return ⟨(pre.builderPendingWithdrawals (by decide)).data ++ paid.toArray⟩
+
+/-- `compute_builder_pending_payments` [New in PQ:EIP8530] (fork.md): the builder pending
+payments, with those of unregistered builders cleared. -/
+def computeBuilderPendingPayments (pre : BeaconState preset .hegota) :
+    Except RingError (BuilderPendingPayments preset) := do
+  let builderPubkeys := (pre.builderPqRegistrations (by decide)).data.toList.map (·.builderPubkey)
+  let payments ← (pre.builderPendingPayments (by decide)).elements.mapM fun payment => do
+    if payment.withdrawal.amount == 0 then return payment
+    let builder ← paymentBuilder pre payment
+    if !builderPubkeys.contains builder.pubkey then return BuilderPendingPayment.empty
+    return payment
+  return .ofVector payments
+
+/-- `upgrade_to_pq` (fork.md, ff6b25d3e), line for line.
 
 It merges the consolidation entries (EthLib's `mergeConsolidationRegistrations`), builds the PQ
 state with the ring's `compute_validators`, resets the departure-queue epochs, writes the
@@ -631,6 +675,10 @@ def upgradeToPqRing (config : Config) (rc : RingConfig) (pre : BeaconState prese
   let epoch := getCurrentEpoch pre
   let pre ← accessor (mergeConsolidationRegistrations pre)
   let validators ← computeValidators config pre
+  -- The builders that did not register exit (ff6b25d3e, as in EIP-8530).
+  let builders := computeBuilders pre
+  let payments ← computeBuilderPendingPayments pre
+  let builderWithdrawals ← computeBuilderPendingWithdrawals pre
   let first ← arith (computeActivationExitEpoch preset epoch)
   let bid := pre.latestExecutionPayloadBid (by decide)
   let window := pre.ptcWindow (by decide)
@@ -681,11 +729,11 @@ def upgradeToPqRing (config : Config) (rc : RingConfig) (pre : BeaconState prese
     pendingPartialWithdrawals := fun _ => carryList (by decide) (pre.pendingPartialWithdrawals (by decide))
     pendingConsolidations := fun _ => carryList (by decide) (pre.pendingConsolidations (by decide))
     proposerLookahead := fun _ => Vector.replicate _ 0
-    builders := fun _ => pre.builders (by decide)
+    builders := fun _ => builders
     nextWithdrawalBuilderIndex := fun _ => pre.nextWithdrawalBuilderIndex (by decide)
     executionPayloadAvailability := fun _ => pre.executionPayloadAvailability (by decide)
-    builderPendingPayments := fun _ => pre.builderPendingPayments (by decide)
-    builderPendingWithdrawals := fun _ => pre.builderPendingWithdrawals (by decide)
+    builderPendingPayments := fun _ => payments
+    builderPendingWithdrawals := fun _ => builderWithdrawals
     latestExecutionPayloadBid := fun _ =>
       { bid with blobKzgCommitments := bid.blobKzgCommitments.cast .pq }
     payloadExpectedWithdrawals := fun _ => (pre.payloadExpectedWithdrawals (by decide)).cast .pq
