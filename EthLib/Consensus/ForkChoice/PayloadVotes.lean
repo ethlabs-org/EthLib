@@ -28,10 +28,24 @@ namespace EthLib.Consensus
 
 open Base Uint64
 
+/-- From Gloas: the denominator of the committee share that a timeliness vote must exceed.
+
+[43baf66f3] names it; upstream commit cf99ba994 replaced the threshold constant with it.
+
+[43baf66f3]: https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/fork-choice.md#constants -/
+abbrev PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR : Nat := 2
+
+/-- From Gloas: the denominator of the committee share that a data availability vote must exceed.
+
+[43baf66f3] names it; upstream commit cf99ba994 replaced the threshold constant with it.
+
+[43baf66f3]: https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/fork-choice.md#constants -/
+abbrev DATA_AVAILABILITY_THRESHOLD_DENOMINATOR : Nat := 2
+
 /-- The number of votes that a side must exceed to win: half of the payload committee. -/
 def ptcThreshold (preset : Preset) : Nat :=
-  -- `floor(PTC_SIZE / 2)`, as EIP-7732 specifies for both votes.
-  preset.PTC_SIZE.toNat / 2
+  -- `PTC_SIZE // PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR`, as `payload_timeliness` reads it.
+  preset.PTC_SIZE.toNat / PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR
 
 /-- Whether more than the threshold of the committee cast a given vote.
 
@@ -72,8 +86,8 @@ def payloadTimeliness (gloas : .glamsterdam ≤ fork) (root : Root) (timely : Bo
   let votes ← ptcVotes (store.payloadTimelinessVote gloas) root
   -- An unverified payload counts as late, whatever the votes.
   if !store.isPayloadVerified gloas root then return !timely
-  -- Else the asked side wins when more than `floor(PTC_SIZE / 2)` members voted it.
-  return ptcMajority (votes.size / 2) votes timely
+  -- Else the asked side wins when more than the committee size over the denominator voted it.
+  return ptcMajority (votes.size / PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR) votes timely
 
 /-- Whether the blob data of a block counts as available, or as missing when `available` is false.
 
@@ -84,8 +98,8 @@ def payloadDataAvailability (gloas : .glamsterdam ≤ fork) (root : Root) (avail
   let votes ← ptcVotes (store.payloadDataAvailabilityVote gloas) root
   -- The data of an unverified payload counts as missing, whatever the votes.
   if !store.isPayloadVerified gloas root then return !available
-  -- Else the asked side wins when more than `floor(PTC_SIZE / 2)` members voted it.
-  return ptcMajority (votes.size / 2) votes available
+  -- Else the asked side wins when more than the committee size over the denominator voted it.
+  return ptcMajority (votes.size / DATA_AVAILABILITY_THRESHOLD_DENOMINATOR) votes available
 
 /-- Whether a node is the full or the empty node of a block from the slot before the current one.
 
