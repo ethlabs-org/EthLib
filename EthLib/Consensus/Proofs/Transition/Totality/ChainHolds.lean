@@ -590,9 +590,11 @@ structure ChainHolds (config : Config) (start : RunStart) (step : BlockStep)
 
 /-- From PQ, a bounded state has room for one epoch's consolidation charge in the next ceiling.
 
-The end of its consolidation queue and its first activation epoch are each at most the current exit
-ceiling, so their later one is too. The next ceiling is one step higher, and one epoch's charge
-fits within a step. -/
+Its consolidation queue end and first activation epoch are each at most the current exit ceiling.
+
+So is the later of the two.
+
+The next ceiling is one step higher, and one epoch's charge fits within a step. -/
 private theorem consolidationRoom_of_bounded {start : RunStart} {budget elapsed : Nat} {fork : Fork}
     {state : BeaconState preset fork} (pq : .pq ≤ fork)
     (bounded : RunBounded config start budget elapsed state)
@@ -845,8 +847,9 @@ private theorem active_iff_toNat {v : Validator} {y : Nat} (lt : y < 2 ^ 64) :
 
 private theorem far_toNat : (FAR_FUTURE_EPOCH : Epoch).toNat = 2 ^ 64 - 1 := rfl
 
-/-- A step that keeps the assigned epochs of each validator with an assigned exit keeps each
-departure below the far-future epoch. -/
+/-- A step keeps each departure below the far-future epoch when it keeps the assigned exits.
+
+It must keep the assigned epochs of each validator with an assigned exit. -/
 private theorem departs_of_finiteExit {f g : Fork} {s : BeaconState preset f}
     {t : BeaconState preset g} (life : FiniteExitLifecycle s t) {y p : Nat}
     (lt : y < 2 ^ 64 - 1) (d : departs s y p = true) : departs t y p = true := by
@@ -899,8 +902,9 @@ private theorem finiteExitLifecycle_processEpoch {f : Fork} {s t : BeaconState p
   intro k _ a b ok
   exact (EpochStage.action_cases.mp ok).finiteExitLifecycle
 
-/-- At every fork, a step into the next epoch through the epoch step counts at least the
-departures so far and those at the epoch it ends. -/
+/-- At every fork, a step into the next epoch through the epoch step counts the departures.
+
+It counts at least the departures so far and those at the epoch it ends. -/
 private theorem departedSince_add_departingAt_le_of_processEpoch {f : Fork}
     {cached epoched t : BeaconState preset f}
     (computed : processEpoch config checks cached = .ok epoched)
@@ -938,8 +942,9 @@ private theorem min_toNat (a b : UInt64) : (min a b).toNat = min a.toNat b.toNat
 
 /-- The upgrade to PQ keeps each departure before its epoch.
 
-A registered validator may only be activated at the upgrade epoch, and any other one may only exit
-at it. -/
+A registered validator may only be activated at the upgrade epoch.
+
+Any other validator may only exit at it. -/
 private theorem departs_upgradePq {pre : BeaconState preset .hegota} {g : Fork}
     {post : BeaconState preset g}
     (assigned : computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre =
@@ -1021,8 +1026,9 @@ When the slot it reaches starts an epoch, a stronger bound on the supply holds t
 
 That bound counts the rewards of the past epochs, and not of the current one.
 
-From PQ it takes `ReserveFree`, which makes it vacuous at PQ whenever the reserve earns, until
-L5's reserve charge removes it. -/
+From PQ it takes `ReserveFree`, which makes it vacuous at PQ whenever the reserve earns.
+
+That lasts until L5's reserve charge removes the premise. -/
 private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
     {budget epochs lastEpoch startEpoch blocks : Nat} {fork : Fork}
     {state advanced : BeaconState preset fork}
@@ -1100,6 +1106,7 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
       have := congrArg UInt64.toNat boundary
       rwa [UInt64.toNat_mod, sum] at this
     -- The epoch keeps the bounds at the rewards of the epochs so far, one epoch further on.
+    --
     -- From PQ the reserve issuance is a premise until the run charges it.
     have reserveOpen : .pq ≤ fork → preset.reserveIssuanceAt config slotRun.cached = 0 :=
       reserveFree boundaryNat slotRun.cached slotRun.cachedOk
@@ -1280,8 +1287,9 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
   obtain ⟨supplyLe, slashedEq⟩ := processUpgrades_supply_le computed
   have supplyBefore := charge.supply
   have potentialBefore := charge.potential
-  -- The upgrades keep who left the active set: before PQ they keep activity, and the upgrade to
-  -- PQ preserves every departure before its epoch.
+  -- The upgrades keep who left the active set.
+  --
+  -- Before PQ they keep activity, and the upgrade to PQ preserves every departure before its epoch.
   have departed := processUpgrades_departedSince computed startEpoch
   have fresh : FreshCharge start step budget startEpoch blocks after.state whistled raised := by
     refine ⟨charge.quotient, slashedEq.trans_le charge.slashed, ?_, ?_⟩ <;>
@@ -1315,8 +1323,9 @@ The chain then ends by the last epoch of the conditions.
 
 At the end of an epoch, the signers hold at most the active balance.
 
-From PQ it takes `ReserveFree`, which makes it vacuous at PQ whenever the reserve earns, until
-L5's reserve charge removes it. -/
+From PQ it takes `ReserveFree`, which makes it vacuous at PQ whenever the reserve earns.
+
+That lasts until L5's reserve charge removes the premise. -/
 theorem ChainHolds.of_advanceSlotAcross {start : RunStart} {step : BlockStep}
     {budget epochs lastEpoch startEpoch blocks : Nat} {forked next : ForkedBeaconState preset}
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
@@ -1357,8 +1366,11 @@ theorem ChainHolds.of_advanceSlotAcross {start : RunStart} {step : BlockStep}
 
 /-- From PQ, at the end of each epoch that a run of slots reaches, the reserve issues nothing.
 
-It makes the theorems that take it vacuous at PQ, whenever the reserve earns, until L5's reserve
-charge removes it. Before PQ it holds and is discharged inside. -/
+It makes the theorems that take it vacuous at PQ whenever the reserve earns.
+
+That lasts until L5's reserve charge removes it.
+
+Before PQ it holds and is discharged inside. -/
 def ReserveFree (config : Config) (checks : SignatureChecks) (forked : ForkedBeaconState preset)
     (count : Nat) : Prop :=
   ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
@@ -1368,8 +1380,9 @@ def ReserveFree (config : Config) (checks : SignatureChecks) (forked : ForkedBea
 
 /-- One slot of a chain succeeds, with the upgrades due at the slot it reaches.
 
-From PQ it takes `ReserveFree`, which makes it vacuous at PQ whenever the reserve earns, until
-L5's reserve charge removes it. -/
+From PQ it takes `ReserveFree`, which makes it vacuous at PQ whenever the reserve earns.
+
+That lasts until L5's reserve charge removes the premise. -/
 theorem ChainHolds.advanceSlotAcross_exists_ok
     [∀ fork, Serialization.Ssz.LawfulSszType (BeaconState preset fork)]
     [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
