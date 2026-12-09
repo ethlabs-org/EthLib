@@ -3231,7 +3231,7 @@ theorem processRegistryUpdates
     simp only [Consensus.processRegistryUpdates, pq, ↓reduceIte] at computed
     exact laws.foldlM (fun _ _ _ ok => laws.updateRegistryEntryElectra ok) computed
   by_cases electra : .pectra ≤ fork
-  · exact processRegistryUpdates_invariant_of_electra electra (Nat.lt_of_not_le pq) (R state)
+  · exact processRegistryUpdates_invariant_of_electra electra (R state)
       (fun _ _ _ _ _ before ok => laws.trans before (laws.updateRegistryEntryElectra ok))
       (laws.refl state) computed
   obtain ⟨updated, _, updatedOk, _, activated⟩ :=
