@@ -179,8 +179,8 @@ theorem getBaseRewardTotal_le_sum {config : Config} (within : state.RegistryWith
     refine ⟨stake, by simp only [getBaseRewardTotal, pq, ↓reduceIte, stakeOk], low, ?_⟩
     omega
   · have before := Nat.lt_of_not_le pq
-    obtain ⟨active, activeOk, low, -⟩ := getTotalActiveBalance_exists_ok within (by omega)
-      (AttestingSetsInRange.of_lt before state) (AttestingSetHeld.of_lt before state _)
+    obtain ⟨active, activeOk, low, -⟩ :=
+      getTotalActiveBalance_exists_ok_of_lt before within (by omega)
     have activeLe := (getTotalActiveBalance_bounds activeOk).2
     refine ⟨active, ?_, low, by omega⟩
     simp only [getBaseRewardTotal, activeOk, pq, ↓reduceIte]
@@ -249,8 +249,7 @@ theorem getBaseRewardTotal_le_of_lt_pq {config : Config} (before : fork < .pq)
     ∃ total, getBaseRewardTotal config state = .ok total ∧
       preset.EFFECTIVE_BALANCE_INCREMENT ≤ total ∧
       total.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) := by
-  obtain ⟨active, activeOk, low, -⟩ := getTotalActiveBalance_exists_ok within summed
-    (AttestingSetsInRange.of_lt before state) (AttestingSetHeld.of_lt before state _)
+  obtain ⟨active, activeOk, low, -⟩ := getTotalActiveBalance_exists_ok_of_lt before within summed
   have pq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
   refine ⟨active, ?_, low, (getTotalActiveBalance_bounds activeOk).2⟩
   simp only [getBaseRewardTotal, activeOk, pq, ↓reduceIte]

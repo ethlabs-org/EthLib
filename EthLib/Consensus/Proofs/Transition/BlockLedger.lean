@@ -1937,9 +1937,8 @@ theorem indexKeptLaws : EpochFrameLaws (@IndexKept preset fork) where
   ptcWindow _ _ := rfl
   bookConsolidation _ _ _ _ _ _ _ _ _ := rfl
   -- From PQ, the attester record writes touch only the attester records.
-  recordsPush _ _ _ := rfl
-  recordsPrune _ _ _ _ := rfl
-  recordsSet _ _ _ _ := rfl
+  coreEntryBalance _ _ := rfl
+  attestingSets _ _ := rfl
   preregistrationExpiry _ _ := rfl
   registerDepositIdentity _ _ _ _ _ _ _ := rfl
 

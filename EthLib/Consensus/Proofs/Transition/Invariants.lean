@@ -1169,17 +1169,35 @@ theorem applyPendingDeposit {deposit : PendingDeposit}
     simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
     obtain ⟨index, indexOk, added, add, branch⟩ := rest
     refine laws.trans (laws.addValidatorToRegistry add fresh) ?_
-    split at branch
-    · rename_i may
-      simp only [pure, Except.pure, Except.ok.injEq] at branch
-      subst branch
+    -- A new validator that no registration names exits at once, with the withdrawal delay.
+    have exits : ∀ {entered : BeaconState preset fork},
+        (if isRegisteredValidator entered pq index then pure entered else do
+          let withdrawableEpoch ← liftAccessor (liftArith
+            (addChecked (getCurrentEpoch entered) config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
+          let validator ← liftAccessor (getValidator entered index)
+          liftAccessor (entered.setValidator index { validator with
+            exitEpoch := getCurrentEpoch entered, withdrawableEpoch })) = .ok after →
+        R entered after := by
+      intro entered computed
+      split at computed
+      · simp only [pure, Except.pure, Except.ok.injEq] at computed
+        subst computed
+        exact laws.refl _
+      · simp only [bind_ok_iff, liftAccessor_ok] at computed
+        obtain ⟨_, delay, v, found, set⟩ := computed
+        simp only [liftArith, mapError_ok_iff] at delay
+        exact laws.setValidator_of_sameBalance set found rfl rfl fun _ =>
+          UInt64.le_iff_toNat_le.mpr (by dsimp only; have := (addChecked_ok_iff.mp delay).2; omega)
+    -- A new XMSS validator that may enter registers first.
+    by_cases may : PqDepositIdentity.mayEnter added (Nat.le_trans (by decide) pq) deposit = true
+    · simp only [may, ↓reduceIte] at branch
+      refine laws.trans ?_ (exits branch)
       simp only [PqDepositIdentity.mayEnter, Bool.and_eq_true, Bool.not_eq_true'] at may
       exact laws.registerDepositIdentity added pq index deposit may.1 may.2
         (by rw [addValidatorToRegistry_validators_eq_push add, Array.size_push,
           (getIndexForNewValidator_ok_iff.mp indexOk).2])
-    · simp only [pure, Except.pure, Except.ok.injEq] at branch
-      subst branch
-      exact laws.refl _
+    · simp only [may, Bool.false_eq_true, ↓reduceIte] at branch
+      exact exits branch
   · -- Before PQ a new key enters with a valid signature, and is otherwise dropped.
     rcases applyPendingDeposit_cases_of_lt_pq (Nat.lt_of_not_le pq) computed with
       rfl | ⟨_, raised⟩ | ⟨-, added⟩
@@ -2662,9 +2680,10 @@ theorem updateRegistryEntryElectra {activationEpoch : Epoch} {index : Nat}
 theorem processRegistryUpdates
     (computed : Consensus.processRegistryUpdates config state = .ok after) : R state after := by
   by_cases electra : .pectra ≤ fork
-  · exact processRegistryUpdates_invariant_of_electra electra (R state)
-      (fun _ _ _ _ _ before ok => laws.trans before (laws.updateRegistryEntryElectra ok))
-      (laws.refl state) computed
+  · -- From Electra, PQ included, one pass over the registry at the first activation epoch.
+    simp only [Consensus.processRegistryUpdates, electra, ↓reduceIte, bind_ok_iff] at computed
+    obtain ⟨_, _, folded⟩ := computed
+    exact laws.foldlM (fun _ _ _ ok => laws.updateRegistryEntryElectra ok) folded
   obtain ⟨updated, _, updatedOk, _, activated⟩ :=
     processRegistryUpdates_ok_of_lt_electra (Nat.lt_of_not_le electra) computed
   exact laws.trans (laws.foldlM (fun _ _ _ ok => laws.updateRegistryEntry ok) updatedOk)
