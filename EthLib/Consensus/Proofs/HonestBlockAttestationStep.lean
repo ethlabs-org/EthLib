@@ -45,7 +45,7 @@ The inputs are the committees of the slots of the epoch and the count of committ
 They are also the fork versions, the genesis root and the PQ registrations. -/
 theorem AttesterReadsKept.of_frames {config : Config} {epoch : Epoch}
     {s t : BeaconState preset .pq} (committees : CommitteesKept epoch s t)
-    (count : getCommitteeCountPerSlot t epoch = getCommitteeCountPerSlot s epoch)
+    (count : getCommitteeCountPerSlotChecked t epoch = getCommitteeCountPerSlotChecked s epoch)
     (forkVersions : t.forkVersions = s.forkVersions)
     (genesisValidatorsRoot : t.genesisValidatorsRoot = s.genesisValidatorsRoot)
     (registrations : PqRegistrationsKept s t) : AttesterReadsKept config epoch s t where
@@ -199,7 +199,9 @@ theorem attesterReadsKept_operationsPrefix {parentSlot : Slot}
     (CommitteesKept.of_seed indices
       (active.getActiveValidatorIndicesChecked_eq le (records := fun _ _ => congrFun records _))
       seed)
-    (by simp only [getCommitteeCountPerSlot, indices]) frame.forkVersions
+    (by simp only [getCommitteeCountPerSlotChecked,
+      active.getActiveValidatorIndicesChecked_eq le (records := fun _ _ => congrFun records _)])
+    frame.forkVersions
     frame.genesisValidatorsRoot (pqRegistrationsKept_operationsPrefix proposers attesters earlier)
 
 end Prefix
