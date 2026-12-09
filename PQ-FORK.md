@@ -918,7 +918,29 @@ This is an assumption, not a proof, like the honest XMSS votes above.
 - **No state-level control:** a counterexample on a concrete `BeaconState` would need committees from `get_beacon_committee`, whose shuffle does not reduce in the kernel.
   So the evidence is the cap lemma and the arithmetic, not a state.
 - **Scope:** `exists_honestBlock_gathersVotes` keeps `beforePq` and its statement.
-  The PQ form, which gathers only what the caps allow, is the row of [#13 r404](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544255577), with its form in [7544482616](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544482616).
+- **PQ arm:** `exists_honestBlock_gathersVotesPq` in `Proofs/LivenessBlock`.
+  It concludes the honest step with `GathersVotesPq`: after the block at least `min(MAX_ATTESTATION_SIGNATURES_PER_BLOCK, |gapVoters|)` honest voters of the gap hold the timely target flag.
+  The row is [#13 r404](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544255577), with its form in [7544482616](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544482616) and the rulings in r407, r413 and r415.
+- **Or a hash collision, as a disjunct of the conclusion, not a premise.**
+  The other disjunct gives two slots of the current epoch before the state, with honest vote data (`IsVoteData`) that differ but have one `hash_tree_root`.
+  The collector groups singles by data root (validator.md:281–347), so such a collision would merge two slots under one data.
+  The library assumes no injectivity of `hash_tree_root`, so the theorem returns the collision instead of excluding it.
+- **Not covered: a gap of more than `MAX_ATTESTATIONS_ELECTRA` slots.**
+  The arm holds only when the gap is at most `MAX_ATTESTATIONS_ELECTRA` (8) slots, which `ProposalConditions.capacity` states at PQ.
+  Then every data group fits, and any order of the singles admits them up to the signature cap.
+  Over a longer gap the guide's own sentence applies, "the single attestations of several slots wait for one block and can exceed these limits" (validator.md:345–347).
+  Which votes a block keeps then depends on its priority order (validator.md:348–361), which lane E's arm encodes.
+- **Premises discharged by a named law:**
+  - `committeeRoom`: `committeeRoom_of_within`, from `RegistryWithinLimit` and `mainnet_limitRoom` or `minimal_limitRoom`.
+  - `signatureBudget`: `mainnet_signatureBudget` or `minimal_signatureBudget`.
+  - `unique`: `Run.attesterRecordsUnique`, on every state of a run from a state that meets `Invariant`.
+  - `pqRoom`: `BaseRewardRoom.of_deficit`, from a bound on the sum of the effective balances.
+- **Premises assumed:**
+  - `inTree`: the slot is below `2^VRF_TREE_DEPTH`, the bound that `processBlock_honestBlock` also takes, since the honest reveal of a later slot opens no leaf.
+  - `xmssSigns` (Model A): the proposer holds the key that the state registers for it, at an unreserved leaf.
+    The honest-signer model finds its signature of each honest block.
+    `honestXmssBlockSignature_of_honestSigner` proves that the found signature verifies.
+  - `xmssVotes`: the leanXMSS signature of each honest voter of the gap on its vote root verifies under its registered key, the attester analogue of Model B.
 
 ### Spec functions not yet translated at PQ
 
@@ -960,6 +982,28 @@ The list, from the pinned specs:
 The export `getValidatorSignatureOf` does not reach PQ: `forkOf` accepts forks only up to Heze (`forkUpTo .hegota`), so it rejects `pq` as not yet specified.
 Once the export accepts `pq`, these duties return the library's `.noXmssSigner` error there.
 The three generic request-root equalities and the private attestation signing equality require `fork < .pq`.
+
+### A long gap is covered only in its source-timely slots
+
+- **Scope of the liveness headline:** `exists_honestBlock_gathersVotesPq` covers gaps of at most `MAX_ATTESTATIONS_ELECTRA` (8) slots, the bound that `ProposalConditions.capacity` states at PQ.
+  A longer gap is covered only at block level, by `processBlock_honestBlock_gathersTimely` in `Proofs/HonestBlockAttestationOrder`, and only in its source-timely slots ([#13 r428](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7548493335)).
+- **The block-level theorem:** `processBlock_honestBlock_gathersTimely` holds for a gap of any length, and concerns `processBlock` only, not a signed liveness step.
+  Under the block-processing premises, for collector output on class-ordered singles with one data per slot and the stated epoch, delay, source and index conditions, the covered timely prefix contains at least min(signature cap, distinct collector-eligible timely (data root, attester) pairs).
+  Each eligible prefix single with a matching target root has its target flag after processing, or two input data collide.
+  The collision is an alternative to the whole success arm, and its two data need not be current-epoch votes.
+  The count is of pairs, not of distinct newly flagged validators: the collector checks membership and signature and deduplicates pairs, but checks neither prior credit nor a matching target.
+- **The guide's order** ([validator.md:348–361](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#attestations)) ranks singles by class: the previous slot, then those still timely for the source flag (inclusion delay at most `integer_squareroot(SLOTS_PER_EPOCH)`), then the rest, with a previous-epoch target first.
+  It orders no slots within one class, so an honest proposer may break those ties any way.
+  `GuideOrdered` is the guide's across-slot class order, including that previous-epoch priority among the remaining singles.
+  The guide also omits singles that earn no new flag and puts denser data first within a slot (validator.md:350–358).
+  The theorem does not check the former; the latter is vacuous under one data per slot.
+- **Timely segment and covered prefix:** under `GuideOrdered`, `mem_timelySingles_of_guideOrdered` puts every timely single in the initial timely segment, and `timelySingles_eq_filter_of_guideOrdered` makes that segment the full timely filter.
+  `computeBlockAttestations_covers_timely` covers a prefix of that segment, which may be shorter: ordering does not put every timely single in the covered prefix.
+  The timely slots are at most `integer_squareroot(SLOTS_PER_EPOCH)`, 5 on mainnet and 2 on minimal, so with one data per slot their roots fit `MAX_ATTESTATIONS_ELECTRA`.
+- **The unordered remainder:** the other `MAX_ATTESTATIONS_ELECTRA − integer_squareroot(SLOTS_PER_EPOCH)` groups go to slots of the later classes in an order the guide leaves open.
+  So no bound that holds for every guide-respecting input covers them, and a gap longer than the timely window is only partly covered ([#13 r409](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7545550127)).
+- **No hash injectivity:** the collector groups singles by data root, so `computeBlockAttestations_covers_timely_or_collision` concludes the cover or two singles of the input with different data and the same `hash_tree_root`.
+  The collision is a disjunct of the conclusion, not an assumption ([#13 r415](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7546013105)).
 
 ### Canonical PQ body wire and signature coverage
 
@@ -1231,6 +1275,23 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
 - `validatorStatus_unique_of_run` and `stateValidators_status_unique_of_run` (Beacon API) take `pqOrder : .pq ≤ fork ∧ PqUnqueuedExit config v → v.activationEpoch ≤ v.exitEpoch` for the queried validator.
   An exit outside the queue can come before the activation, and then two statuses hold; the exit to withdrawable order is the plain `Run.exitWithdrawableOrder`, so `fits` is not needed.
   Control: `validatorStatus_pqUnqueuedExit_overlap`: eligibility 9, activation `FAR`, exit 5 and withdrawable 300 are both pending queued and exited at epoch 7.
+- Master's `advanceSlotAcross_new_validators_unassigned`, `Step.new_validators_unassigned_any_fork` and `UnassignedKept.upgradeNext` ([#5780](https://github.com/ethereum/EthLib/pull/5780), after the fork's merge base) take a guard on the destination fork.
+  `advanceSlotAcross_new_validators_unassigned` takes `n.fork < .pq`, and `UnassignedKept.upgradeNext` takes `post.val.fork < .pq`.
+  `Step.new_validators_unassigned_any_fork` takes `n.fork < .pq` for a slot step only; a block step needs nothing, since from Gloas a block appends no validator.
+  The first two say that a step leaves every validator it appends with activation and exit `FAR`.
+  In the pending deposits of an epoch step, the losing admission exits a new validator that is not registered.
+  So a PQ slot can append a validator with an assigned exit.
+  At the upgrade, `upgradePqValidator` exits a validator that is neither registered nor active.
+  For the append-only theorems that matters only for a validator appended in the same slot, in the epoch step before the upgrade.
+  `UnassignedKept.upgradeNext` says more: every unassigned suffix stays unassigned, so a validator appended in an earlier step and still unassigned breaks it too.
+  Their content before PQ is master's.
+  Controls (`review/pq-unit3-new-unassigned/NewUnassignedControl.lean`) separate the local writes, not successful whole steps:
+  - `blsDeposit_exits` runs the PQ deposit applicator on a state with an empty registry and queue, and validator 0 gets exit 10;
+  - `upgrade_exits_fresh` runs the per-validator upgrade on one validator, which goes to exit 10.
+  No reachability claim follows from them.
+  The epoch-deposits pin removes the deposit break: a new unregistered validator stays unassigned until the next registry update, so `blsDeposit_exits` no longer applies there.
+  So the port tries the lift for slots that do not cross, to `n.fork < .pq ∨ .pq ≤ m.fork`.
+  The upgrade still exits such a validator and `upgrade_exits_fresh` is unaffected, so the upgrade break and the cut of the crossing slot stay.
 - All controls are constructed states.
   The reached path is the designed reserve exit of an unscheduled reserve validator.
 - [Ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507041001); independent GPT review pending.
