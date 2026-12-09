@@ -1829,3 +1829,20 @@ The siblings `stepKeeps_processRegistryUpdates_of_pq`, `registryLifecycle_proces
   The upgrade's exits outside the queue cost 32,743 ETH once.
   Deposits made during a run add 1,711 ETH per 1M ETH.
 - **Callers:** none yet; the run wiring of group 1 replaces `reserveFree` with the potential.
+
+### The proposer gain of a PQ block, and the open premise `covered`
+
+- **Declarations:** new in `Proofs/Transition/Totality/ReservePotentialSteps`: `reservePotential_processUpgrades`, `newlySlashedShare`, `processBlock_balance_rise_le`, `flagsChanged`, `setterIncrements`, `credit_le_setterIncrements`, `Preset.creditBound`, `credit_le_creditBound` and `processBlock_balance_le_creditBound`.
+- **What holds:** from PQ a block raises a balance only at its proposer.
+  The proposer gains at most the attestation credit and `newlySlashedShare`, the whistleblower part of the validators the block newly slashes.
+  The credit is at most `54 / 448` of the base rewards of the flags the block changes.
+  It is at most `Preset.creditBound budget leavers` when those validators hold, in increments, at most twice the curve `T'` plus `leavers` (`covered`).
+- **Open: `covered` is a named premise** ([ruling r412](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7545799490)).
+  Each validator that sets a flag is active at its flag's epoch.
+  So it is in `T'`, or it left the curve at the epoch boundary.
+  The departure traces bound the leavers' effective balances at booking by the churn, but not their number.
+  An exit booked at effective balance 0 spends no churn.
+  Each leaver's effective balance can then grow by hysteresis and rewards over a queue wait with no bound.
+  So the churn does not bound the leavers' stake.
+  The follow-up row bounds that growth in aggregate by the rewards the potential already charges, with a ghost of the effective balance at booking.
+- **Callers:** L8's `Run.blockGain_le_creditBound` and `Run.balance_le_band_creditBound` read `processBlock_balance_le_creditBound`, with `covered` in their `guards` premise.
