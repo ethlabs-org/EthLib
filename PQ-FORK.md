@@ -1584,6 +1584,16 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
 - `switchToCompoundingValidator_steps` and `switchToCompoundingValidator_eq_result` take the Electra path as a premise; `switchToCompoundingValidator_compounding` keeps its statement.
 - Ruled at [r457](https://github.com/ethlabs-org/workbench/issues/13), in place of a fourth disjunct.
 
+## A raised cap skips the re-queue, by design
+
+- From PQ, an EIP-7251 switch request on compounding credentials sets the stored cap to `MAX_EFFECTIVE_BALANCE_PQ` ([pq/beacon-chain.md:1678–1683](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#L1678-L1683)).
+- A cap stored in Heze takes effect at the upgrade.
+- Neither queues the balance above the old cap, unlike Electra's switch (`queue_excess_active_balance`, [electra/beacon-chain.md:899–913](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/electra/beacon-chain.md#L899-L913)).
+- That balance becomes effective through the hysteresis updates without passing the churn again.
+- The pq-cl author chose this; it is not a defect ([r507](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7552821343)).
+- The funding proofs charge it with `capRiseExcess` (r479), and the Apriori reserved replay is cut for the PQ switch (r485).
+- Control: `SwitchRaiseControl.lean` (a9c92b69b).
+
 ## Honest aggregates fit the attestation bits at every fork
 
 - **Type limit, every fork:** [43baf66f3](https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/beacon-chain.md#attestation) (upstream #5642) gives `aggregation_bits` the limit `MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT` at every fork, so the constructors check the fit from Gloas too.
