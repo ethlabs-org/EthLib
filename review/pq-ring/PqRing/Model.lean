@@ -231,7 +231,7 @@ def canEnterCore (config : Config) (s : RingState preset) (core : List Validator
 def enterCore (config : Config) (s : RingState preset) (core : List ValidatorIndex)
     (index : ValidatorIndex) : Except RingError (List ValidatorIndex) := do
   let core ← if config.MAX_ACTIVE_VALIDATORS.toNat ≤ core.length then
-      return core.erase (← getSmallestCoreValidatorIndex s core)
+      pure (core.erase (← getSmallestCoreValidatorIndex s core))
     else pure core
   return core.insert index
 
