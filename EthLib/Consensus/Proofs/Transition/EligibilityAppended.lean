@@ -13,6 +13,7 @@ import EthLib.Consensus.Proofs.Transition.Genesis
 import EthLib.Consensus.Proofs.Transition.Withdrawals
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.Invariants
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 -- The epoch proof reads `eligibleKept_stage` and `EligibleKept.push`, private theorems there.
 import all EthLib.Consensus.Proofs.Transition.EligibilityAssigned
 import Batteries.Data.UInt
@@ -119,20 +120,35 @@ private theorem activatedEligible_of_data {post : Base.Fork} {s : BeaconState pr
     (held : ActivatedEligible s) : ActivatedEligible t :=
   held.of_kept (.of_data same) (.of_size (Nat.le_of_eq (congrArg Array.size same)))
 
+/-- A pending deposit meets Q at every appended index, with no premise.
+
+It appends at most the new validator, and neither a registration nor a top-up writes an
+activation epoch. -/
+theorem appendedEligible_applyPendingDeposit {s t : BeaconState preset fork} {d : PendingDeposit}
+    (run : applyPendingDeposit config checks s d = .ok t) : AppendedEligible s t :=
+  (applyPendingDeposit_of (fun s t => EligibleKept s t ∧ AppendedEligible s t)
+    (fun _ => ⟨.refl _, .of_size (Nat.le_refl _)⟩)
+    (fun one two => ⟨one.1.trans two.1, one.2.trans two.1 two.2⟩)
+    (fun h => have same := congrArg (·.data) (increaseBalance_validators h)
+      ⟨.of_data same, .of_size (Nat.le_of_eq (congrArg Array.size same))⟩)
+    (fun h => appendedEligible_addValidatorToRegistry h)
+    (fun _ _ _ _ => ⟨.of_data rfl, .of_size (Nat.le_refl _)⟩)
+    -- The exit write appends nothing to the added state.
+    (fun {_ _ _ _ _ _ _ _ _} _ added position read _ written =>
+      ⟨.of_exitAtOnce added position read written, .of_size (by
+        rw [(exitAtOnce_spec added position read written).1,
+          addValidatorToRegistry_validators_eq_push added]
+        exact Nat.le_of_eq (by simp))⟩)
+      run).2
+
 /-- Before Electra, and in Electra and Heze outside PQ, a pending deposit keeps Q.
 
 It changes nothing, credits a balance, or appends a validator with no activation epoch. -/
 theorem activatedEligible_applyPendingDeposit {s t : BeaconState preset fork}
     {d : PendingDeposit} (computed : applyPendingDeposit config checks s d = .ok t)
-    (held : ActivatedEligible s) : ActivatedEligible t := by
-  rcases applyPendingDeposit_cases computed with
-    rfl | ⟨_, raised⟩ | ⟨-, added, addedOk, rfl | ⟨_, _, -, rfl⟩⟩
-  · exact held
-  · exact activatedEligible_of_data (congrArg (·.data) (increaseBalance_validators raised)) held
-  · exact activatedEligible_addValidatorToRegistry addedOk held
-  · -- From PQ a registration writes only the registrations.
-    exact activatedEligible_of_data (s := added) rfl
-      (activatedEligible_addValidatorToRegistry addedOk held)
+    (held : ActivatedEligible s) : ActivatedEligible t :=
+  held.of_kept (eligibleKept_applyPendingDeposit computed)
+    (appendedEligible_applyPendingDeposit computed)
 
 /-- Before Heze, a deposit of a block keeps Q at every fork. -/
 theorem activatedEligible_processDeposit {before : fork < .hegota} {s t : BeaconState preset fork}
@@ -197,9 +213,8 @@ private theorem sizeLeLaws :
   initiateValidatorExit ok := Nat.le_of_eq (sameSizes_initiateValidatorExit ok).1
   bookConsolidation _ _ _ _ _ _ _ _ _ := Nat.le_refl _
   -- From PQ, the attester record writes touch only the attester records.
-  recordsPush _ _ _ := Nat.le_refl _
-  recordsPrune _ _ _ _ := Nat.le_refl _
-  recordsSet _ _ _ _ := Nat.le_refl _
+  coreEntryBalance _ _ := Nat.le_refl _
+  attestingSets _ _ := Nat.le_refl _
   eth1DataVotes _ _ := Nat.le_refl _
   inactivityScores _ _ := Nat.le_refl _
   slashings _ _ := Nat.le_refl _
@@ -213,29 +228,11 @@ private theorem sizeLeLaws :
   proposerLookahead _ _ := Nat.le_refl _
   preregistrationExpiry _ _ := Nat.le_refl _
 
-/-- A pending deposit meets Q at every appended index, with no premise.
-
-It appends at most the new validator, and neither a registration nor a top-up writes an
-activation epoch. -/
-theorem appendedEligible_applyPendingDeposit {s t : BeaconState preset fork} {d : PendingDeposit}
-    (run : applyPendingDeposit config checks s d = .ok t) : AppendedEligible s t :=
-  (applyPendingDeposit_of (fun s t => EligibleKept s t ∧ AppendedEligible s t)
-    (fun _ => ⟨.refl _, .of_size (Nat.le_refl _)⟩)
-    (fun one two => ⟨one.1.trans two.1, one.2.trans two.1 two.2⟩)
-    (fun h => have same := congrArg (·.data) (increaseBalance_validators h)
-      ⟨.of_data same, .of_size (Nat.le_of_eq (congrArg Array.size same))⟩)
-    (fun h => appendedEligible_addValidatorToRegistry h)
-    (fun _ _ _ _ => ⟨.of_data rfl, .of_size (Nat.le_refl _)⟩)
-    -- The exit write appends nothing to the added state.
-    (fun {_ _ _ _ _ _ _ _ _} _ added position read _ written =>
-      ⟨.of_exitAtOnce added position read written, .of_size (by
-        rw [(exitAtOnce_spec added position read written).1,
-          addValidatorToRegistry_validators_eq_push added])⟩) run).2
-
 /-! ## A PQ epoch and a PQ slot keep Q, given old checkpoints below FAR
 
-Every stage keeps Q at old indices, and only the deposit stage appends. The seat pass needs a
-finalized epoch below FAR (`eligibleKept_seatPass`).
+Every stage keeps Q at old indices, and only the deposit stage appends.
+
+The registry stage needs a finalized epoch below FAR (`eligibleKept_processRegistryUpdates`).
 
 The forms with the FAR premises, such as `BookedEligible`, stay as corollaries. -/
 
@@ -268,7 +265,7 @@ theorem eligibleAppended_processPendingDeposits (pq : .pq ≤ fork) {s t : Beaco
 Only the deposit stage appends validators. -/
 private theorem eligibleAppended_stage (pq : .pq ≤ fork) {k : EpochStage}
     {s t : BeaconState preset fork}
-    (finalized : k = .seats → s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
+    (finalized : k = .registry → s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
     (action : EpochStage.action config checks k s = .ok t) :
     EligibleKept s t ∧ AppendedEligible s t := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
@@ -347,13 +344,14 @@ theorem activatedEligible_advanceSlot_pq (pq : .pq ≤ fork) {s t : BeaconState 
   held.of_kept (eligibleAppended_advanceSlot pq checkpoints computed).1
     (eligibleAppended_advanceSlot pq checkpoints computed).2
 
-/-- At PQ, the registry stage keeps Q, with no premise.
+/-- At PQ, the registry stage keeps Q, given a finalized epoch below `FAR_FUTURE_EPOCH`.
 
 It keeps Q at old indices and the size of the registry. -/
 theorem activatedEligible_processRegistryUpdates_pq (pq : .pq ≤ fork)
-    {s t : BeaconState preset fork} (computed : processRegistryUpdates config s = .ok t) :
+    {s t : BeaconState preset fork} (finalized : s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
+    (computed : processRegistryUpdates config s = .ok t) :
     ActivatedEligible s → ActivatedEligible t := fun held =>
-  held.of_kept (eligibleKept_processRegistryUpdates pq computed)
+  held.of_kept (eligibleKept_processRegistryUpdates pq finalized computed)
     (.of_size (Nat.le_of_eq (sameSizes_processRegistryUpdates computed).1))
 
 /-! ### Forms with the FAR premises, kept for compatibility -/
@@ -522,7 +520,7 @@ theorem activatedEligible_processBlock (pq : .pq ≤ fork) {engine : ExecutionEn
 theorem appendedEligible_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     AppendedEligible pre post :=
-  .of_size (Nat.le_of_eq (computeValidators_spec (upgradeToPq_validators ok)).1)
+  .of_size (Nat.le_of_eq (upgradeToPq_validators_size ok))
 
 /-- Genesis gives Q at every index, with no premise.
 

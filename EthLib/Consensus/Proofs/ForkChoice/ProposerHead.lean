@@ -141,7 +141,7 @@ theorem isParentStrong_ok_iff {root : Root} {strong : Bool} :
         calculateCommitteeFraction justified config.REORG_PARENT_WEIGHT_THRESHOLD =
           .ok threshold ∧
         store.blocks[root]? = some block ∧
-        store.getAttestationScore ⟨block.parentRoot, .pending⟩ justified = .ok votes ∧
+        store.getAttestationScore config ⟨block.parentRoot, .pending⟩ justified = .ok votes ∧
         strong = decide (threshold < votes) := by
   simp only [isParentStrong, bind_ok_iff, pure, Except.pure, Except.ok.injEq,
     checkpointState_ok_iff, block_ok_iff]
@@ -207,72 +207,89 @@ private theorem equivocatorWeight_append {equivocators : List ValidatorIndex}
       equivocatorWeight equivocators state first + equivocatorWeight equivocators state second := by
   simp [equivocatorWeight]
 
-/-- One step of the walk over a committee in the weak test. -/
+/-- One step of the walk over a committee in the weak test.
+
+From PQ it counts an equivocator only when the voters of fork choice name it. -/
 private abbrev equivocatorStep (store : Store preset fork) (state : BeaconState preset fork)
-    (validator : ValidatorIndex) (weight : Nat) : Except ForkChoiceError (ForInStep Nat) :=
-  if store.equivocatingIndices.contains validator = true then do
+    (voters : Option (List ValidatorIndex)) (validator : ValidatorIndex) (weight : Nat) :
+    Except ForkChoiceError (ForInStep Nat) :=
+  if (store.equivocatingIndices.contains validator && voters.all (·.contains validator)) = true
+  then do
     let known ← Except.mapError ForkChoiceError.accessor (getValidator state validator)
     Except.ok (ForInStep.yield (weight + known.effectiveBalance.toNat))
   else Except.ok (ForInStep.yield weight)
 
-/-- A walk over validators adds the balances of the equivocators.
+/-- A walk over validators adds the balances of the equivocators that the voters name.
 
 It succeeds exactly when the state holds each of them. -/
 private theorem forIn_equivocators_ok_iff {state : BeaconState preset fork}
-    {validators : List ValidatorIndex} {start stop : Nat} :
-    forIn validators start (equivocatorStep store state) = .ok stop ↔
-      (∀ validator ∈ validators, store.equivocatingIndices.contains validator = true →
-        state.validators.data[validator.toNat]?.isSome) ∧
-      stop = start + equivocatorWeight store.equivocatingIndices state validators := by
+    {voters : Option (List ValidatorIndex)} {validators : List ValidatorIndex} {start stop : Nat} :
+    forIn validators start (equivocatorStep store state voters) = .ok stop ↔
+      (∀ validator ∈ validators.filter (fun v => voters.all (·.contains v)),
+        store.equivocatingIndices.contains validator = true →
+          state.validators.data[validator.toNat]?.isSome) ∧
+      stop = start + equivocatorWeight store.equivocatingIndices state
+        (validators.filter (fun v => voters.all (·.contains v))) := by
   induction validators generalizing start with
   | nil =>
-    simp only [List.forIn_nil, pure, Except.pure, Except.ok.injEq, List.not_mem_nil,
-      false_imp_iff, implies_true, true_and, equivocatorWeight, List.filter_nil,
+    simp only [List.forIn_nil, pure, Except.pure, Except.ok.injEq, List.filter_nil,
+      List.not_mem_nil, false_imp_iff, implies_true, true_and, equivocatorWeight,
       List.filterMap_nil, List.map_nil, List.sum_nil, Nat.add_zero]
     exact eq_comm
   | cons validator rest ih =>
-    rw [List.forIn_cons, bind_ok_iff, List.forall_mem_cons]
-    by_cases contained : store.equivocatingIndices.contains validator = true
-    · cases found : state.validators.data[validator.toNat]? with
-      | none =>
-        simp only [equivocatorStep, contained, getValidator, found, Except.mapError, bind,
-          Except.bind, ↓reduceIte]
-        simp
-      | some known =>
-        have weight : equivocatorWeight store.equivocatingIndices state (validator :: rest) =
-            known.effectiveBalance.toNat +
-              equivocatorWeight store.equivocatingIndices state rest := by
-          simp only [equivocatorWeight, List.filter_cons, contained, ↓reduceIte,
-            List.filterMap_cons, found, List.map_cons, List.sum_cons]
-        simp only [equivocatorStep, contained, getValidator, found, Except.mapError, bind,
-          Except.bind, ↓reduceIte, Except.ok.injEq,
-          exists_eq_left', ih, weight, Option.isSome_some, forall_const, true_and, Nat.add_assoc]
-    · have weight : equivocatorWeight store.equivocatingIndices state (validator :: rest) =
-          equivocatorWeight store.equivocatingIndices state rest := by
-        simp only [equivocatorWeight, List.filter_cons, contained, Bool.false_eq_true, ↓reduceIte]
-      simp only [equivocatorStep, contained, Bool.false_eq_true, ↓reduceIte, Except.ok.injEq,
-        exists_eq_left', ih, weight, false_imp_iff, true_and]
+    rw [List.forIn_cons, bind_ok_iff]
+    by_cases counted : (voters.all fun x => x.contains validator) = true
+    · simp only [List.filter_cons, counted, ↓reduceIte, List.forall_mem_cons]
+      by_cases contained : store.equivocatingIndices.contains validator = true
+      · cases found : state.validators.data[validator.toNat]? with
+        | none =>
+          simp only [equivocatorStep, contained, counted, Bool.and_self, getValidator, found,
+            Except.mapError, bind, Except.bind, ↓reduceIte]
+          simp
+        | some known =>
+          have weight : equivocatorWeight store.equivocatingIndices state
+              (validator :: rest.filter (fun v => voters.all (·.contains v))) =
+              known.effectiveBalance.toNat + equivocatorWeight store.equivocatingIndices state
+                (rest.filter (fun v => voters.all (·.contains v))) := by
+            simp only [equivocatorWeight, List.filter_cons, contained, ↓reduceIte,
+              List.filterMap_cons, found, List.map_cons, List.sum_cons]
+          simp only [equivocatorStep, contained, counted, Bool.and_self, getValidator, found,
+            Except.mapError, bind, Except.bind, ↓reduceIte, Except.ok.injEq, exists_eq_left', ih,
+            weight, Option.isSome_some, forall_const, true_and, Nat.add_assoc]
+      · have weight : equivocatorWeight store.equivocatingIndices state
+            (validator :: rest.filter (fun v => voters.all (·.contains v))) =
+            equivocatorWeight store.equivocatingIndices state
+              (rest.filter (fun v => voters.all (·.contains v))) := by
+          simp only [equivocatorWeight, List.filter_cons, contained, Bool.false_eq_true,
+            ↓reduceIte]
+        simp only [equivocatorStep, contained, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+          Except.ok.injEq, exists_eq_left', ih, weight, false_imp_iff, true_and]
+    · simp only [List.filter_cons, counted, Bool.false_eq_true, ↓reduceIte]
+      simp only [equivocatorStep, counted, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
+        Except.ok.injEq, exists_eq_left', ih]
 
 /-- A walk over the committees of some indices adds the balances of their equivocators.
 
 It succeeds exactly when each committee is found, each equivocator is known, and the sum fits. -/
 private theorem forIn_committees_ok_iff {state justified : BeaconState preset fork} {slot : Slot}
-    {indices : List Nat} {start stop : Nat} (small : start < 2 ^ 64) :
+    {voters : Option (List ValidatorIndex)} {indices : List Nat} {start stop : Nat}
+    (small : start < 2 ^ 64) :
     forIn indices start (fun (index weight : Nat) => do
         let committee ← Except.mapError ForkChoiceError.accessor
           (getBeaconCommittee state slot index.toUInt64)
-        let next ← forIn committee weight (equivocatorStep store justified)
+        let next ← forIn committee weight (equivocatorStep store justified voters)
         if 2 ^ 64 ≤ next then do
           throw (ForkChoiceError.arith ArithError.overflow)
           Except.ok (ForInStep.yield next)
         else Except.ok (ForInStep.yield next)) = .ok stop ↔
       ∃ committees, indices.mapM (fun index => getBeaconCommittee state slot index.toUInt64) =
           .ok committees ∧
-        (∀ validator ∈ committees.flatMap Array.toList,
+        (∀ validator ∈
+            (committees.flatMap Array.toList).filter (fun v => voters.all (·.contains v)),
           store.equivocatingIndices.contains validator = true →
             justified.validators.data[validator.toNat]?.isSome) ∧
         stop = start + equivocatorWeight store.equivocatingIndices justified
-          (committees.flatMap Array.toList) ∧
+          ((committees.flatMap Array.toList).filter (fun v => voters.all (·.contains v))) ∧
         stop < 2 ^ 64 := by
   induction indices generalizing start with
   | nil =>
@@ -301,71 +318,102 @@ private theorem forIn_committees_ok_iff {state justified : BeaconState preset fo
         (ih (Nat.lt_of_not_le fits)).mp walk
       refine ⟨committee :: committees, mapM_cons_ok.mpr ⟨committee, committees, found, mapped, rfl⟩,
         ?_, ?_, smallRest⟩
-      · simp only [List.flatMap_cons, List.forall_mem_append]
+      · simp only [List.flatMap_cons, List.filter_append, List.forall_mem_append]
         exact ⟨known, knownRest⟩
-      · rw [List.flatMap_cons, equivocatorWeight_append, valueRest, value, Nat.add_assoc]
+      · rw [List.flatMap_cons, List.filter_append, equivocatorWeight_append, valueRest, value,
+          Nat.add_assoc]
     · rintro ⟨committees, mapped, known, value, fits⟩
       obtain ⟨committee, others, found, mappedRest, rfl⟩ := mapM_cons_ok.mp mapped
-      simp only [List.flatMap_cons, List.forall_mem_append] at known
-      rw [List.flatMap_cons, equivocatorWeight_append, ← Nat.add_assoc] at value
+      simp only [List.flatMap_cons, List.filter_append, List.forall_mem_append] at known
+      rw [List.flatMap_cons, List.filter_append, equivocatorWeight_append, ← Nat.add_assoc]
+        at value
       -- The sum only grows, so a sum that fits at the end fits after each committee.
-      have within : start +
-          equivocatorWeight store.equivocatingIndices justified committee.toList < 2 ^ 64 := by
+      have within : start + equivocatorWeight store.equivocatingIndices justified
+          (committee.toList.filter (fun v => voters.all (·.contains v))) < 2 ^ 64 := by
         omega
-      refine ⟨.yield
-          (start + equivocatorWeight store.equivocatingIndices justified committee.toList), ?_,
+      refine ⟨.yield (start + equivocatorWeight store.equivocatingIndices justified
+          (committee.toList.filter (fun v => voters.all (·.contains v)))), ?_,
         (ih within).mpr ⟨others, mappedRest, known.2, value, fits⟩⟩
       simp only [bind_ok_iff, mapError_ok_iff, ← Array.forIn_toList,
         forIn_equivocators_ok_iff]
       refine ⟨committee, found, _, ⟨known.1, rfl⟩, ?_⟩
       rw [ite_eq_right_iff.mpr (fun above => absurd above (Nat.not_le_of_lt within))]
 
-/-- A head is weak exactly when its votes and equivocators weigh below the threshold. -/
+/-- A head is weak exactly when its votes and equivocators weigh below the threshold.
+
+From PQ an equivocator counts only when it is a voter of fork choice in the justified state. -/
 theorem isHeadWeak_ok_iff {root : Root} {weak : Bool} :
     store.isHeadWeak config root = .ok weak ↔
-      ∃ justified threshold state block votes committees,
+      ∃ justified threshold state block votes voters committees,
         store.checkpointStates[store.justifiedCheckpoint]? = some justified ∧
         calculateCommitteeFraction justified config.REORG_HEAD_WEIGHT_THRESHOLD = .ok threshold ∧
         store.blockStates[root]? = some state ∧
         store.blocks[root]? = some block ∧
         -- Its votes and the balances of its equivocators come from the justified state.
-        store.getAttestationScore ⟨root, .pending⟩ justified = .ok votes ∧
+        store.getAttestationScore config ⟨root, .pending⟩ justified = .ok votes ∧
+        -- From PQ the voters of fork choice in the justified state; before PQ, none.
+        (if pq : .pq ≤ fork then
+          store.getForkChoiceIndices config justified pq >>= fun indices => .ok (some indices)
+          else .ok none) = .ok voters ∧
         -- Its equivocators are those of the committees of its slot, in the state of the head.
         (List.range
             (getCommitteeCountPerSlot state (computeEpochAtSlot preset block.slot)).toNat).mapM
           (fun index => getBeaconCommittee state block.slot index.toUInt64) = .ok committees ∧
         -- The justified state must hold each equivocator.
-        (∀ validator ∈ committees.flatMap Array.toList,
+        (∀ validator ∈
+            (committees.flatMap Array.toList).filter (fun v => voters.all (·.contains v)),
           store.equivocatingIndices.contains validator = true →
             justified.validators.data[validator.toNat]?.isSome) ∧
         -- The weight must fit in 64 bits.
         votes.toNat + equivocatorWeight store.equivocatingIndices justified
-          (committees.flatMap Array.toList) < 2 ^ 64 ∧
+          ((committees.flatMap Array.toList).filter (fun v => voters.all (·.contains v))) < 2 ^ 64 ∧
         weak = decide (votes.toNat + equivocatorWeight store.equivocatingIndices justified
-            (committees.flatMap Array.toList) < threshold.toNat) := by
-  simp only [isHeadWeak, bind_ok_iff, pure, Except.pure, Except.ok.injEq, checkpointState_ok_iff,
-    blockState_ok_iff, block_ok_iff]
-  constructor
-  · rintro ⟨justified, known, threshold, computed, state, stateKnown, block, blockKnown, votes,
-      score, count, counted, weight, walk, rfl⟩
-    -- The checked count of the committees is the pure count.
-    obtain rfl := getCommitteeCountPerSlotChecked_ok (mapError_ok_iff.mp counted)
-    obtain ⟨committees, mapped, each, value, fits⟩ :=
-      (forIn_committees_ok_iff votes.toNat_lt).mp walk
-    subst value
-    exact ⟨justified, threshold, state, block, votes, committees, known, computed, stateKnown,
-      blockKnown, score, mapped, each, fits, rfl⟩
-  · rintro ⟨justified, threshold, state, block, votes, committees, known, computed, stateKnown,
-      blockKnown, score, mapped, each, fits, rfl⟩
-    -- The slot has a first committee, so its shuffle has a value, and the checked count with it.
-    obtain ⟨first, firstOk⟩ := mapM_ok_of_mem mapped 0
-      (List.mem_range.mpr (UInt64.le_iff_toNat_le.mp
-        (one_le_getCommitteeCountPerSlot state (computeEpochAtSlot preset block.slot))))
-    obtain ⟨active, shuffled, shuffleOk⟩ := attesterShuffle_ok_of_getBeaconCommittee firstOk
-    have counted := getCommitteeCountPerSlotChecked_of_attesterShuffle shuffleOk
-    exact ⟨justified, known, threshold, computed, state, stateKnown, block, blockKnown, votes,
-      score, _, by rw [counted]; rfl, _, (forIn_committees_ok_iff votes.toNat_lt).mpr
-        ⟨committees, mapped, each, rfl, fits⟩, rfl⟩
+            ((committees.flatMap Array.toList).filter (fun v => voters.all (·.contains v))) <
+              threshold.toNat) := by
+  -- From PQ the walk also reads the voters, so the read splits on the fork.
+  by_cases pq : Fork.pq ≤ fork
+  all_goals simp only [isHeadWeak, pq, ↓reduceDIte, bind_ok_iff, pure, Except.pure,
+    Except.ok.injEq, checkpointState_ok_iff, blockState_ok_iff, block_ok_iff]
+  · constructor
+    · rintro ⟨justified, known, threshold, computed, state, stateKnown, block, blockKnown, votes,
+        score, indices, indicesOk, voters, rfl, count, counted, weight, walk, rfl⟩
+      -- The checked count of the committees is the pure count.
+      obtain rfl := getCommitteeCountPerSlotChecked_ok (mapError_ok_iff.mp counted)
+      obtain ⟨committees, mapped, each, value, fits⟩ :=
+        (forIn_committees_ok_iff votes.toNat_lt).mp walk
+      subst value
+      exact ⟨justified, threshold, state, block, votes, _, committees, known, computed,
+        stateKnown, blockKnown, score, ⟨indices, indicesOk, rfl⟩, mapped, each, fits, rfl⟩
+    · rintro ⟨justified, threshold, state, block, votes, voters, committees, known, computed,
+        stateKnown, blockKnown, score, ⟨indices, indicesOk, rfl⟩, mapped, each, fits, rfl⟩
+      -- The slot has a first committee, so its shuffle has a value, and the checked count too.
+      obtain ⟨first, firstOk⟩ := mapM_ok_of_mem mapped 0
+        (List.mem_range.mpr (UInt64.le_iff_toNat_le.mp
+          (one_le_getCommitteeCountPerSlot state (computeEpochAtSlot preset block.slot))))
+      obtain ⟨active, shuffled, shuffleOk⟩ := attesterShuffle_ok_of_getBeaconCommittee firstOk
+      have counted := getCommitteeCountPerSlotChecked_of_attesterShuffle shuffleOk
+      exact ⟨justified, known, threshold, computed, state, stateKnown, block, blockKnown, votes,
+        score, indices, indicesOk, _, rfl, _, by rw [counted]; rfl, _,
+        (forIn_committees_ok_iff votes.toNat_lt).mpr ⟨committees, mapped, each, rfl, fits⟩, rfl⟩
+  · constructor
+    · rintro ⟨justified, known, threshold, computed, state, stateKnown, block, blockKnown, votes,
+        score, voters, rfl, count, counted, weight, walk, rfl⟩
+      obtain rfl := getCommitteeCountPerSlotChecked_ok (mapError_ok_iff.mp counted)
+      obtain ⟨committees, mapped, each, value, fits⟩ :=
+        (forIn_committees_ok_iff votes.toNat_lt).mp walk
+      subst value
+      exact ⟨justified, threshold, state, block, votes, _, committees, known, computed,
+        stateKnown, blockKnown, score, rfl, mapped, each, fits, rfl⟩
+    · rintro ⟨justified, threshold, state, block, votes, voters, committees, known, computed,
+        stateKnown, blockKnown, score, rfl, mapped, each, fits, rfl⟩
+      obtain ⟨first, firstOk⟩ := mapM_ok_of_mem mapped 0
+        (List.mem_range.mpr (UInt64.le_iff_toNat_le.mp
+          (one_le_getCommitteeCountPerSlot state (computeEpochAtSlot preset block.slot))))
+      obtain ⟨active, shuffled, shuffleOk⟩ := attesterShuffle_ok_of_getBeaconCommittee firstOk
+      have counted := getCommitteeCountPerSlotChecked_of_attesterShuffle shuffleOk
+      exact ⟨justified, known, threshold, computed, state, stateKnown, block, blockKnown, votes,
+        score, _, rfl, _, by rw [counted]; rfl, _,
+        (forIn_committees_ok_iff votes.toNat_lt).mpr ⟨committees, mapped, each, rfl, fits⟩, rfl⟩
 
 /-- The checked sum of a slot and one answers exactly when the sum fits in 64 bits. -/
 private theorem next_slot_ok_iff {first next : Slot} :
