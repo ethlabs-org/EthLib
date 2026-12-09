@@ -41,7 +41,7 @@ The ring removes these (sketch :27–40, :322). Their rows on pin-b002504 are no
 | R2 | fradamt box, pq-ring-finality | snapshot rule, the orbit-v2 counterexample, `PqRing.Registration`, the PQ arm of `RegistrationsKept`, proposers are candidates (r588) |
 | R3 | T-01a25b72-60d8 | slot well-formedness and `staleAttestingSet` (r565) |
 | R4 | T-01a25b72-67f0 | admission bound, WS, departure bound with chains (r564, r565) |
-| lane E | Caspar | membership well-formedness (r565); `PqRing.CoreEntry` K1–K3, N1–N2 proved at 1414dba3f |
+| lane E | Caspar | membership well-formedness `PqRing.Membership` M1–M4 (r565) and `PqRing.CoreEntry` K1–K3, N1–N2, restated on R1's model 614fbb01a (ff6b25d3e) at e68725776, accepted by aea8 (r671); N1 control `PqRing.CoreEntryControl` |
 | group 1 | Caspar | rows R4 does not hold, starting with the crossing port, after EpochExits (r565) |
 | L6 | Caspar | orbit issuance, `PqRing.OrbitIssuance` (r559, r564) |
 | L8 | Caspar | upgrade sets U1–U6 (r558); the PQ late-registration port into EthLib; `KeysKept` (r564) |
