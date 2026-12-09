@@ -1518,13 +1518,19 @@ Registrations enter only through block operations, and `RunConditions` and `RunB
 
 ## The reserve potential pays the reserve issuance of a run
 
-- **Declarations:** new in `Proofs/Transition/Totality/ReservePotential`: `reserveCharge`, `ReserveAllowance`, `Preset.reserveAllowance`, `blocksLeft`, `Preset.reservePotential`, `Preset.reserveStart` and `reservePotential_le_start`; in `Totality/ReserveCredits`: `Preset.reserveWave` and `reserveIssuanceAt_le_wave`; in `Totality/Reserve`: `reserveDepartingSum`.
-- **Reason:** [ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7541231536) and its follow-ups r364, r376, r379 and r380.
+- **Declarations:** new in `Proofs/Transition/Totality/ReservePotential`: `reserveCharge`, `chainRises`, `ReserveAllowance`, `Preset.reserveAllowance`, `Preset.blockIssuance`, `Preset.upgradeExitRewards`, `blocksLeft`, `Preset.reservePotential`, `Preset.reserveStart` and `reservePotential_le_start`; in `Totality/ReserveCredits`: `Preset.reserveWave` and `reserveIssuanceAt_le_wave`; in `Totality/Reserve`: `reserveDepartingSum`.
+- **Reason:** [ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7541231536) and its follow-ups r364, r376, r379, r380, r393, r395 and r403.
   From PQ the reserve issuance of an epoch is at most the steady bound of its curve plus a wave, the issuance at the largest rate of the reserve that leaves the curve.
   The potential pays both, one state at a time, with the issuance rate κ of departing stake scaled by `1 / (1 − κ)`.
   On mainnet κ is about 0.0017077.
-- **Headline:** with the allowance from preset limits, the start bound is 4.65M ETH for one year at a budget of `2^58`, 1.6% of the budget.
-  For 12 years at `2^57` it is 26.68M ETH, 18.5%.
-  Most of it is the steady curve term.
+- **Protocol property: chained consolidations.** A validator that is the target of a pending consolidation can book its own consolidation before the first one is processed.
+  The stake that arrives later departs again with it, so chained consolidations let stake depart faster than the consolidation churn suggests.
+  The main bound (`chained = true`) charges each such booking up to the largest effective balance.
+  The corollary (`chained = false`) assumes no booking whose source has a consolidation pending into it.
+  That premise is a behaviour assumption, not a fact of the protocol.
+- **Headline (static start bound only; the run charge awaits review):** at a budget of `2^58`, one year costs 23.57M ETH (8.2% of the budget) with chains, and 5.15M ETH (1.8%) without.
+  Over 12 years at `2^57` the bound with chains is 247.6M ETH, above the budget of 144M ETH, so it is vacuous there; without chains it is 26.44M ETH (18.4%).
+  Most of the bound without chains is the steady curve term.
+  The upgrade's exits outside the queue cost 32,743 ETH once.
   Deposits made during a run add 1,711 ETH per 1M ETH.
 - **Callers:** none yet; the run wiring of group 1 replaces `reserveFree` with the potential.
