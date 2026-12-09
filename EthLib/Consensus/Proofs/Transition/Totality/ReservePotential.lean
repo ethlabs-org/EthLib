@@ -126,21 +126,23 @@ def pendingLifts (high : Nat) (state : BeaconState preset fork) : Nat :=
       pendingLiftAt high state pending.sourceIndex.toNat).sum
   else 0
 
-/-- Twice the share of a whistleblower and a proposer in the slashing of a validator.
+/-- Twice the share of a whistleblower and a proposer in the slashing of a validator, rounded up.
 
 It is the larger of its balance and its effective balance over `WHISTLEBLOWER_REWARD_QUOTIENT`.
 
-It is zero for a validator slashed or exited.
+It is zero for a validator slashed or withdrawable, which can no longer be slashed.
 
-It counts twice, since a consolidation booking can lift the gain of a whistleblower again.
+A recipient that is a pending consolidation source gains in its stake and in its lift.
 
-A slashing pays at most half of it, and an update of the effective balance does not change it. -/
+So the share counts twice, with the rounding of the recipient's own share.
+
+A slashing pays at most it, and an update of the effective balance does not change it. -/
 def slashShareAt (state : BeaconState preset fork) (position : Nat) : Nat :=
   match state.validators.data[position]?, state.balances.data[position]? with
   | some v, some b =>
-    if !v.slashed && (getCurrentEpoch state).toNat ≤ v.exitEpoch.toNat then
+    if !v.slashed && getCurrentEpoch state < v.withdrawableEpoch then
       2 * (max v.effectiveBalance.toNat b.toNat /
-        preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat)
+        preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat) + 2
     else 0
   | _, _ => 0
 
@@ -168,25 +170,32 @@ structure ReserveAllowance where
   /-- The steady bound of the curve and the rounding at each epoch boundary, in Gwei. -/
   steady : Nat
 
-/-- A bound on the rewards that one block pays its proposer, from preset limits.
+/-- A bound on the rewards that the blocks of one epoch pay their proposers, at a budget.
 
 From PQ a block has no sync aggregate.
 
-Its attestations set flags for at most `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` validators.
-
-Each of them has flags set at most twice, once for each of two epochs.
-
-The proposer earns `54 / 448` of their base rewards.
+Its proposer earns `54 / 448` of the base rewards of the flags it sets, for at most two epochs.
 
 Each base reward is the effective balance times the factor, over the square root of the curve.
 
-The curve is at least the effective balances of those validators.
+The validators that set flags in an epoch and are missing from the curve left by the exit queue.
 
-So the reward is at most `54 / 448` of the factor, times a square root of their largest sum. -/
-def Preset.blockIssuance (preset : Preset) : Nat :=
-  54 * preset.BASE_REWARD_FACTOR.toNat *
-      (Nat.sqrt (2 * preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
-        preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) + 1) / 448 + 1
+So their effective balances are at most the curve and one exit churn.
+
+That churn is at most the larger of its floor and the curve over its quotient.
+
+Over the square root of the curve, the floor is at most itself over the root of an increment.
+
+The rest is at most the square root of the budget over the quotient.
+
+The bound holds for one block, and for all the blocks of an epoch, since each flag is set once. -/
+def Preset.blockIssuance (preset : Preset) (config : Config) (budget : Nat) : Nat :=
+  54 * preset.BASE_REWARD_FACTOR.toNat * 2 *
+      (Nat.sqrt budget +
+        max config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat
+            config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat /
+          Nat.sqrt preset.EFFECTIVE_BALANCE_INCREMENT.toNat +
+        Nat.sqrt budget / config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat + 2) / 448 + 1
 
 
 /-- A credit, with the share of a slashing that it adds to the charge. -/
@@ -203,13 +212,14 @@ Each credit also adds its share of a slashing.
 
 A consolidation booking adds at most the upward band of hysteresis to the lift of its source.
 
-It also adds the rewards its source gained in the epoch's blocks, at most one block's for each slot.
+It also adds the rewards its source gained in the epoch's blocks, at most those of all the blocks.
 
-The whistleblower gains of a source are paid by its slashing share instead, counted twice. -/
-def Preset.reserveAllowance (preset : Preset) (budget : Nat) : ReserveAllowance where
-  block := preset.withSlashShare (2 * preset.blockIssuance) +
+The whistleblower gains of a source are paid by its slashing share instead. -/
+def Preset.reserveAllowance (preset : Preset) (config : Config) (budget : Nat) :
+    ReserveAllowance where
+  block := preset.withSlashShare (2 * preset.blockIssuance config budget) +
     preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat *
-      (preset.upwardBand + preset.SLOTS_PER_EPOCH.toNat * preset.blockIssuance)
+      (preset.upwardBand + preset.blockIssuance config budget)
   epoch := preset.withSlashShare (2 * preset.epochIssuance budget)
   steady := preset.epochIssuance budget + preset.rateCeiling + 2
 
@@ -249,10 +259,11 @@ def Preset.reservePotential (preset : Preset) (config : Config) (budget high : N
     (state : BeaconState preset fork) : Nat :=
   if .pq ≤ fork then
     (high + 1 - (getCurrentEpoch state).toNat) *
-        preset.reserveSteady (preset.reserveAllowance budget) +
+        preset.reserveSteady (preset.reserveAllowance config budget) +
       (reserveCharge config budget high state +
-        blocksLeft high state * (preset.reserveAllowance budget).block +
-        (high + 1 - (getCurrentEpoch state).toNat) * (preset.reserveAllowance budget).epoch) *
+        blocksLeft high state * (preset.reserveAllowance config budget).block +
+        (high + 1 - (getCurrentEpoch state).toNat) *
+          (preset.reserveAllowance config budget).epoch) *
         preset.reserveScaleNum / preset.reserveScaleDen
   else 0
 
@@ -359,26 +370,48 @@ private theorem sum_div_le (q : Nat) :
     exact (Nat.add_le_add_left ih _).trans (Nat.div_add_div_le_add_div (x := x) (y := rest.sum)
       (z := q))
 
-/-- Twice a sum is the sum of the doubled terms. -/
-private theorem sum_map_two {α : Type} (f : α → Nat) :
-    ∀ l : List α, (l.map fun a => 2 * f a).sum = 2 * (l.map f).sum
+/-- A sum of doubled terms plus two each is twice the sum plus twice the length. -/
+private theorem sum_map_affine {α : Type} (f : α → Nat) :
+    ∀ l : List α, (l.map fun a => 2 * f a + 2).sum = 2 * (l.map f).sum + 2 * l.length
   | [] => rfl
   | a :: rest => by
-    simp only [List.map_cons, List.sum_cons, sum_map_two f rest]
+    simp only [List.map_cons, List.sum_cons, List.length_cons, sum_map_affine f rest]
     omega
 
-/-- The shares of the slashings to come are at most twice the stake over the quotient. -/
+/-- The shares of the slashings to come are at most twice the stake over the quotient.
+
+They add two for each validator. -/
 theorem slashShares_le_stakeSum :
     slashShares state ≤
-      2 * (stakeSum state / preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat) := by
+      2 * (stakeSum state / preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat) +
+        2 * state.validators.data.size := by
   unfold slashShares stakeSum
   rw [sum_zipWith_eq_range, Array.length_toList]
-  refine Nat.le_trans ?_ (Nat.mul_le_mul_left 2 (sum_div_le _ _))
-  rw [List.map_map, ← sum_map_two]
+  have each := sum_div_le preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat
+    ((List.range state.validators.data.size).map fun i =>
+      match state.validators.data.toList[i]?, state.balances.data.toList[i]? with
+      | some a, some b => max a.effectiveBalance.toNat b.toNat
+      | _, _ => 0)
+  rw [List.map_map] at each
+  simp only [Function.comp_def] at each
+  have affine := sum_map_affine (fun i =>
+      (match state.validators.data.toList[i]?, state.balances.data.toList[i]? with
+      | some a, some b => max a.effectiveBalance.toNat b.toNat
+      | _, _ => 0) / preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat)
+    (List.range state.validators.data.size)
+  rw [List.length_range] at affine
+  have doubled := Nat.mul_le_mul_left 2 each
+  refine Nat.le_trans ?_ (Nat.le_trans (Nat.le_of_eq affine) ?_)
+  swap
+  · refine Nat.add_le_add_right (Nat.le_trans doubled (Nat.le_of_eq ?_)) _
+    congr 3
+    apply List.map_congr_left
+    intro i _
+    cases state.validators.data.toList[i]? <;> cases state.balances.data.toList[i]? <;> rfl
   apply List.sum_le_sum
   intro i _
   unfold slashShareAt
-  simp only [Array.getElem?_toList, Function.comp]
+  simp only [Array.getElem?_toList]
   split
   · rename_i v b hv hb
     rw [hv, hb]
@@ -388,14 +421,28 @@ theorem slashShares_le_stakeSum :
     · exact Nat.zero_le _
   · exact Nat.zero_le _
 
+/-- A bound on the flag rewards of the validators that the upgrade to PQ exits outside the queue.
+
+Blocks of the two epochs after the upgrade can set them.
+
+Each block sets them for at most `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` validators.
+
+Each has at most the largest effective balance, at a curve of at least one increment. -/
+def Preset.upgradeExitRewards (preset : Preset) : Nat :=
+  2 * preset.SLOTS_PER_EPOCH.toNat * 54 * preset.BASE_REWARD_FACTOR.toNat *
+      preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+    (448 * Nat.sqrt preset.EFFECTIVE_BALANCE_INCREMENT.toNat) + 1
+
 /-- The bound on the reserve potential of a state at epoch `cur` for a run through `high`. -/
 def Preset.reserveStart (preset : Preset) (config : Config) (budget high cur : Nat) : Nat :=
-  (high + 1 - cur) * preset.reserveSteady (preset.reserveAllowance budget) +
+  (high + 1 - cur) * preset.reserveSteady (preset.reserveAllowance config budget) +
     (3 * budget + 2 * (budget / preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat) +
+        2 * preset.VALIDATOR_REGISTRY_LIMIT.toNat + preset.upgradeExitRewards +
         (high - cur + 1) * consolidationChurnEnvelope config budget +
         ((high + 1) * preset.SLOTS_PER_EPOCH.toNat - cur * preset.SLOTS_PER_EPOCH.toNat + 1) *
-          (preset.reserveAllowance budget).block +
-        (high + 1 - cur) * (preset.reserveAllowance budget).epoch) *
+          (preset.reserveAllowance config budget).block +
+        (high + 1 - cur) * (preset.reserveAllowance config budget).epoch) *
       preset.reserveScaleNum / preset.reserveScaleDen
 
 /-- The reserve potential of a state funded by a budget is at most the start bound at its epoch.
@@ -404,6 +451,7 @@ The pending consolidations must have distinct sources.
 
 The churn left in the consolidation queue must fit in the budget. -/
 theorem reservePotential_le_start {config : Config} {budget high : Nat}
+    (within : state.RegistryWithinLimit)
     (funded : stakeSum state + pendingDepositSum state ≤ budget)
     (distinct : ∀ electra : .pectra ≤ fork,
       ((state.pendingConsolidations electra).data.toList.map (·.sourceIndex.toNat)).Nodup)
@@ -438,8 +486,10 @@ theorem reservePotential_le_start {config : Config} {budget high : Nat}
           exact Nat.add_le_add_right (Nat.mul_le_mul_right _ (by omega)) _
         omega
       · exact Nat.zero_le _
+    have sized : state.validators.data.size ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat := within
     have charge : reserveCharge config budget high state ≤ 3 * budget +
         2 * (budget / preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat) +
+        2 * preset.VALIDATOR_REGISTRY_LIMIT.toNat +
         (high - (getCurrentEpoch state).toNat + 1) * consolidationChurnEnvelope config budget := by
       unfold reserveCharge
       omega
@@ -452,7 +502,7 @@ theorem reservePotential_le_start {config : Config} {budget high : Nat}
         (getCurrentEpoch state).toNat * preset.SLOTS_PER_EPOCH.toNat + 1 := by
       unfold blocksLeft
       split <;> omega
-    have scaled := Nat.mul_le_mul_right (preset.reserveAllowance budget).block blocks
+    have scaled := Nat.mul_le_mul_right (preset.reserveAllowance config budget).block blocks
     refine Nat.add_le_add_left (Nat.div_le_div_right (Nat.mul_le_mul_right _ ?_)) _
     omega
   · exact Nat.zero_le _
