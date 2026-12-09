@@ -169,11 +169,12 @@ theorem processAttestation_checks {attestation : Attestation preset fork}
   unfold processAttestation at computed
   split at computed
   · exact absurd ‹_› (Nat.not_le_of_lt before)
-  -- Before Altair the state has no attester records, so they are unique.
+  -- Before Altair the state reads no attesting set, so every set law holds.
+  have early : fork < .pq := Nat.lt_trans before (by decide)
   have countOk := getCommitteeCountPerSlotChecked_of_within
     (state.validators.bound (Nat.lt_trans before (by decide)))
-    (state.attesterRecordsUnique_of_lt (Nat.lt_trans before (by decide)))
-    attestation.data.target.epoch
+    (AttestingSetsWellFormed.of_lt early state).nodup (AttestingSetsInRange.of_lt early state)
+    (AttestingSetHeld.of_lt early state attestation.data.target.epoch)
   dsimp only at computed
   rw [countOk] at computed
   simp only [bind_ok_iff, ensure_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff,
@@ -210,11 +211,12 @@ theorem processAttestation_records {attestation : Attestation preset fork}
   unfold processAttestation at computed
   split at computed
   · exact absurd ‹_› (Nat.not_le_of_lt before)
-  -- Before Altair the state has no attester records, so they are unique.
+  -- Before Altair the state reads no attesting set, so every set law holds.
+  have early : fork < .pq := Nat.lt_trans before (by decide)
   have countOk := getCommitteeCountPerSlotChecked_of_within
     (state.validators.bound (Nat.lt_trans before (by decide)))
-    (state.attesterRecordsUnique_of_lt (Nat.lt_trans before (by decide)))
-    attestation.data.target.epoch
+    (AttestingSetsWellFormed.of_lt early state).nodup (AttestingSetsInRange.of_lt early state)
+    (AttestingSetHeld.of_lt early state attestation.data.target.epoch)
   dsimp only at computed
   rw [countOk] at computed
   simp only [bind_ok_iff, ensure_ok_iff, liftAccessor_ok, pure, Except.pure,
@@ -281,7 +283,7 @@ theorem attestationCommitteesSize_of_attesterShuffle {data : AttestationData}
   | nil => rfl
   | cons index rest =>
     simp only [attestationCommitteesSize, attestationCommitteesSizeOf, countOk, shuffleOk,
-      liftAccessor,
+      getCommitteeCountPerSlotChecked_of_attesterShuffle shuffleOk, liftAccessor,
       Except.mapError, bind, Except.bind]
     -- The left side checks the first index twice, and a check that passed passes again.
     cases ensure (index < getCommitteeCountPerSlot state data.target.epoch)
