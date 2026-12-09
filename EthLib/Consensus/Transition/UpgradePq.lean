@@ -73,17 +73,15 @@ def computeUpgradeAttestingSet (config : Config) (post : BeaconState preset .pq)
   let core := (← getCoreEntrants post [] candidates).take config.CORE_SIZE.toNat
   computeAttestingSet config post epoch core.mergeSort candidates
 
-/-- Upgrade a Heze state at the PQ boundary, applying the validator assignments in registry order,
-after merging the consolidation entries into their targets (`mergeConsolidationRegistrations`).
+/-- Upgrade a Heze state whose consolidation entries are merged, applying the validator
+assignments in registry order.
 
 The proposers of the upgrade epoch and of the lookahead are drawn again on the upgraded state.
 
 So each of them is registered and active, and the upgrade fails when no registered validator is
 active. -/
-def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
+def upgradeToPqMerged (config : Config) (pre : BeaconState preset .hegota) :
     Except TransitionError (BeaconState preset .pq) := do
-  -- From spec fa80959a1 (fork.md :145–206) the consolidation entries merge first.
-  let pre ← liftAccessor (mergeConsolidationRegistrations pre)
   let validators ← computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre
   let bid := pre.latestExecutionPayloadBid (by decide)
   let window := pre.ptcWindow (by decide)
@@ -161,5 +159,28 @@ def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
   -- The proposers of the upgrade epoch and of the lookahead, with the seeds of the Heze state.
   let lookahead ← liftAccessor (initializeProposerLookahead post)
   return { post with proposerLookahead := fun _ => lookahead }
+
+/-- The departure queues of the PQ state start again, as at the Electra upgrade (spec b002504af,
+fork.md :341–347 and :384–385): the earliest exit and consolidation epochs become the first
+epoch an exit can take, and the balances to consume the churn limits of the PQ state. -/
+def restartDepartureQueues (config : Config) (post : BeaconState preset .pq) :
+    Except TransitionError (BeaconState preset .pq) := do
+  -- `compute_activation_exit_epoch(epoch)`, for the epoch of the upgrade.
+  let first ← liftAccessor (liftArith (computeActivationExitEpoch preset (getCurrentEpoch post)))
+  let post := { post with
+    exitBalanceToConsume := fun _ => 0, earliestExitEpoch := fun _ => first
+    consolidationBalanceToConsume := fun _ => 0, earliestConsolidationEpoch := fun _ => first }
+  -- The churn limits read the registry of the PQ state, not the queues.
+  let exit ← liftAccessor (getExitChurnLimit config post)
+  let consolidation ← liftAccessor (getConsolidationChurnLimit config post)
+  return { post with
+    exitBalanceToConsume := fun _ => exit, consolidationBalanceToConsume := fun _ => consolidation }
+
+/-- Upgrade a Heze state at the PQ boundary: merge the consolidation entries into their targets
+(spec fa80959a1, fork.md :145–206), upgrade the merged state, then restart the departure queues. -/
+def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
+    Except TransitionError (BeaconState preset .pq) := do
+  let merged ← liftAccessor (mergeConsolidationRegistrations pre)
+  restartDepartureQueues config (← upgradeToPqMerged config merged)
 
 end EthLib.Consensus
