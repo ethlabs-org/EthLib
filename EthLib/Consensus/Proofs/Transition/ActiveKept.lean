@@ -336,53 +336,6 @@ theorem replaceAttestingValidator_of {pq : .pq ≤ fork}
        subst rest
        exact records _ _)
 
-/-- A relation holds across a pending deposit when it holds across its three writes.
-
-They are a balance increase, an appended validator and, from PQ, a registration of its PQ data.
-
-Every other path of the deposit keeps the state. -/
-theorem applyPendingDeposit_of
-    (R : BeaconState preset fork → BeaconState preset fork → Prop)
-    (refl : ∀ s, R s s) (trans : ∀ {a b c}, R a b → R b c → R a c)
-    (increase : ∀ {s t : BeaconState preset fork} {index : ValidatorIndex} {amount : Gwei},
-      increaseBalance s index amount = .ok t → R s t)
-    (add : ∀ {s t : BeaconState preset fork} {pubkey : Cryptography.Bls.BLSPubkey}
-      {credentials : Bytes32} {amount : Gwei},
-      addValidatorToRegistry s pubkey credentials amount = .ok t → R s t)
-    (register : ∀ (s : BeaconState preset fork) (heze : .hegota ≤ fork) (index : ValidatorIndex)
-      (deposit : PendingDeposit),
-      R s (PqDepositIdentity.registerDepositIdentity s heze index deposit))
-    {deposit : PendingDeposit}
-    (computed : applyPendingDeposit config checks state deposit = .ok after) : R state after := by
-  unfold applyPendingDeposit at computed
-  split at computed
-  · split at computed
-    · cases computed
-      exact refl _
-    split at computed
-    · -- From PQ: the validator is created, then registered when it may enter.
-      obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp computed
-      cases creates
-      · cases rest
-        exact refl _
-      simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-      obtain ⟨_, _, added, addOk, _, _, branch⟩ := rest
-      refine trans (add addOk) ?_
-      split at branch
-      · cases branch
-        exact register _ _ _ _
-      · cases branch
-        exact refl _
-    · -- Before PQ: the validator is created when the signature is valid.
-      obtain ⟨valid, _, rest⟩ := bind_ok_iff.mp computed
-      cases valid
-      · cases rest
-        exact refl _
-      exact add rest
-  · simp only [liftAccessor_ok, bind_ok_iff] at computed
-    obtain ⟨_, _, raised⟩ := computed
-    exact increase raised
-
 /-- A pending deposit keeps the slot and activity.
 
 A new validator has no activation epoch, so it is not active. -/
