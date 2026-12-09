@@ -24,8 +24,7 @@ Its effective balance becomes min(2049, 2048.5) = 2048.5 ETH: a remainder of 0.5
 - `pre_aligned`: `EffectiveBalancesAligned pre`.
 - `merge_result`: the merged effective balances, in the kernel.
 - `upgrade_unaligned`: every PQ state that `upgradeToPq` gives from `pre` is not aligned.
-  So `UpgradeFrame.aligned` with the old premise is false.
-  That the upgrade succeeds here is not checked.
+  This is conditional on the upgrade succeeding, which is not checked here.
 - `standard_aligned`: the new premise holds for mainnet and minimal.
 -/
 
