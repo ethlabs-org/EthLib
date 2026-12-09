@@ -9,10 +9,10 @@ import Mathlib.Data.List.Dedup
 /-!
 # The PQ attesting-set ring (core + orbit), from the spec branch
 
-This file translates the ring of consensus-specs `pq-fast/gloas-min-ring` at [0ea9ee01d] (WIP,
+This file translates the ring of consensus-specs `pq-fast/gloas-min-ring` at [e181c0d1e] (WIP,
 one commit on b002504af) line for line, on the b002504af PQ state of this branch. It began as a
 sketch of pq-cl `investigations/uniform-dynasties/orbit-structure.md` at a28d10b. `beacon-chain.md`,
-`fork.md` and `weak-subjectivity.md` below are the files of `specs/_features/pq` at 0ea9ee01d.
+`fork.md` and `weak-subjectivity.md` below are the files of `specs/_features/pq` at e181c0d1e.
 
 Ring lanes state their properties against these names in their own files under
 `review/pq-ring/PqRing/` (#13 r554). A rename needs a ruling on #13. The code mirror of these
@@ -47,7 +47,7 @@ functions in `EthLib.Consensus` (R5, `work/fradamt/pq-ring`) uses the same names
 `process_ptc_window`. The model does not yet place it in the epoch schedule of
 `EthLib.Consensus.Transition`.
 
-[0ea9ee01d]: https://github.com/ethlabs-org/consensus-specs/tree/0ea9ee01d/specs/_features/pq
+[e181c0d1e]: https://github.com/ethlabs-org/consensus-specs/tree/e181c0d1e/specs/_features/pq
 -/
 
 namespace EthLib.Consensus.Ring
@@ -167,21 +167,13 @@ def exitEpochOf (s : RingState preset) (index : ValidatorIndex) : Epoch :=
 
 /-! ## Predicates (beacon-chain.md) -/
 
-/-- `has_finalized_registration`: the validator's eligibility epoch, which a late registration
-also sets, is at or before the finalized epoch. -/
-def hasFinalizedRegistration (s : RingState preset) (index : ValidatorIndex) : Bool :=
-  match s.beacon.validators.data[index.toNat]? with
-  | some validator => validator.activationEligibilityEpoch ≤ s.beacon.finalizedCheckpoint.epoch
-  | none => false
-
-/-- `is_attesting_candidate`: the validator is active at `epoch`, not slashed, and its
-registration is finalized. The caller passes registered indices. -/
+/-- `is_attesting_candidate`: the validator is active at `epoch` and not slashed. The caller
+passes registered indices. Registration ends at the upgrade, so no finality gate is needed
+(e181c0d1e removed `has_finalized_registration`). -/
 def isAttestingCandidate (s : RingState preset) (index : ValidatorIndex) (epoch : Epoch) :
     Bool :=
   match s.beacon.validators.data[index.toNat]? with
-  | some validator =>
-    if !isActiveValidator validator epoch || validator.slashed then false
-    else hasFinalizedRegistration s index
+  | some validator => isActiveValidator validator epoch && !validator.slashed
   | none => false
 
 /-! ## Accessors (beacon-chain.md) -/
@@ -482,7 +474,7 @@ def processRewardsAndPenalties (config : Config) (s : RingState preset) :
 
 /-! ## Exits and registry updates
 
-0ea9ee01d drops the PQ modification of `process_registry_updates` (b002504af :1843–1870, "no
+e181c0d1e drops the PQ modification of `process_registry_updates` (b002504af :1843–1870, "no
 activations"), so the ring runs Electra's pass. Its exit books churn of the attesting set's total
 (Gloas `compute_exit_epoch_and_update_churn` over `getExitChurnLimit`), and at PQ an exit keeps the
 registration (beacon-chain.md). `EthLib.Consensus.processRegistryUpdates` does not
@@ -511,7 +503,7 @@ def initiateValidatorExit (config : Config) (s : RingState preset) (index : Vali
   let beacon ← accessor (s.beacon.setValidator index { validator with exitEpoch, withdrawableEpoch })
   return { s with beacon }
 
-/-- `process_registry_updates` (Electra, unmodified at PQ in 0ea9ee01d): one pass over the
+/-- `process_registry_updates` (Electra, unmodified at PQ in e181c0d1e): one pass over the
 registry that queues, ejects and activates. The attesting sets and `core_entry_balance` stay. -/
 def processRegistryUpdates (config : Config) (s : RingState preset) :
     Except RingError (RingState preset) := do
@@ -587,13 +579,130 @@ def upgradeAttestingSets (rc : RingConfig) (post : BeaconState preset .pq) :
   [epoch, next].foldlM (init := s) fun s nextEpoch => do
     return s.withSet nextEpoch (← computeUpgradeAttestingSet rc s nextEpoch)
 
-/-- `upgrade_to_pq` for the ring: EthLib's `upgradeToPq`, which first runs
-`mergeConsolidationRegistrations` (fork.md :145–206, `EthLib.Consensus.Transition.UpgradeMerge`),
-then the attesting sets of the upgrade epoch and the next. The attester records that
-`upgradeToPq` still writes stay in the wrapped state, and nothing here reads them. -/
+/-! ## Proposers (beacon-chain.md, Modified `get_beacon_proposer_indices`) -/
+
+/-- `get_beacon_proposer_indices` [Modified in PQ]: proposers drawn by effective balance from the
+validators active at `epoch` and not slashed, in the attesting set or not, in registry order. -/
+def getBeaconProposerIndices (s : RingState preset) (epoch : Epoch) :
+    Except RingError (Vector ValidatorIndex preset.SLOTS_PER_EPOCH.toNat) := do
+  let indices ← arith ((s.beacon.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
+    if isActiveValidator validator epoch && !validator.slashed then some index else none).mapM
+      ofNatChecked)
+  let seed ← accessor (getSeed s.beacon epoch DOMAIN_BEACON_PROPOSER)
+  accessor (computeProposerIndices s.beacon epoch seed indices.toArray)
+
+/-- The proposer lookahead of the upgrade: the proposers of the upgrade epoch and of the next
+`MIN_SEED_LOOKAHEAD` epochs, in turn. -/
+def initializeProposerLookahead (s : RingState preset) :
+    Except RingError
+      (Vector ValidatorIndex ((preset.MIN_SEED_LOOKAHEAD.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat)) := do
+  let epochs ← (Vector.range (preset.MIN_SEED_LOOKAHEAD.toNat + 1)).mapM fun offset => do
+    getBeaconProposerIndices s (← arith (addChecked (getCurrentEpoch s.beacon) offset.toUInt64))
+  return epochs.flatten
+
+/-! ## The fork upgrade (fork.md, `compute_validators` and `upgrade_to_pq`) -/
+
+/-- `compute_validators` [New in PQ:EIP8530] (fork.md): the validators of the merged Heze state.
+A registered one is unchanged; an unregistered one exits at the upgrade epoch and, unless
+slashed, is withdrawable `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` epochs later, or sooner. -/
+def computeValidators (config : Config) (pre : BeaconState preset .hegota) :
+    Except RingError (Array Validator) := do
+  let epoch := getCurrentEpoch pre
+  let registered := (pre.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)
+  pre.validators.data.toList.zipIdx.toArray.mapM fun (validator, index) => do
+    if registered.contains index.toUInt64 then return validator
+    let exitEpoch := min validator.exitEpoch epoch
+    let withdrawableEpoch ← if validator.slashed then pure validator.withdrawableEpoch
+      else do
+        let late ← arith (addChecked epoch config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY)
+        pure (min validator.withdrawableEpoch late)
+    return { validator with exitEpoch, withdrawableEpoch }
+
+/-- `upgrade_to_pq` (fork.md, e181c0d1e), line for line.
+
+It merges the consolidation entries (EthLib's `mergeConsolidationRegistrations`), builds the PQ
+state with the ring's `compute_validators`, resets the departure-queue epochs, writes the
+attesting sets of the upgrade epoch and the next, draws the proposer lookahead, and sets the
+balances to consume from the churn limits of the attesting set. The fields it carries are those
+of EthLib's `upgradeToPqMerged`. EthLib's attester records are empty; nothing here reads them. -/
 def upgradeToPqRing (config : Config) (rc : RingConfig) (pre : BeaconState preset .hegota) :
     Except RingError (RingState preset) := do
-  let post ← transition (upgradeToPq config pre)
-  upgradeAttestingSets rc post
+  -- `epoch = heze.get_current_epoch(pre)`; the merge below fails first for `SLOTS_PER_EPOCH = 0`.
+  let epoch := getCurrentEpoch pre
+  let pre ← accessor (mergeConsolidationRegistrations pre)
+  let validators ← computeValidators config pre
+  let first ← arith (computeActivationExitEpoch preset epoch)
+  let bid := pre.latestExecutionPayloadBid (by decide)
+  let window := pre.ptcWindow (by decide)
+  let n := preset.PTC_SIZE_PQ.toNat
+  let committees ← if fits : n ≤ preset.PTC_SIZE.toNat then
+    pure (window.elements.map fun committee => (committee.take n).cast (Nat.min_eq_left fits))
+  else transition (liftSsz (.error (.count n preset.PTC_SIZE.toNat)))
+  let post : BeaconState preset .pq := {
+    genesisTime := pre.genesisTime
+    genesisValidatorsRoot := pre.genesisValidatorsRoot
+    slot := pre.slot
+    forkVersions := ⟨pre.forkVersions.currentVersion, config.PQ_FORK_VERSION, epoch⟩
+    latestBlockHeader := pre.latestBlockHeader
+    blockRoots := pre.blockRoots
+    stateRoots := pre.stateRoots
+    historicalRoots := pre.historicalRoots
+    eth1Data := fun before => absurd before (by decide)
+    eth1DataVotes := fun before => absurd before (by decide)
+    eth1DepositIndex := fun before => absurd before (by decide)
+    validators := .ofData validators fun before => absurd before (by decide)
+    balances := carryList (by decide) pre.balances
+    randaoMixes := pre.randaoMixes
+    slashings := pre.slashings
+    previousEpochAttestations := fun before => absurd before (by decide)
+    currentEpochAttestations := fun before => absurd before (by decide)
+    previousEpochParticipation := fun _ => carryList (by decide) (pre.previousEpochParticipation (by decide))
+    currentEpochParticipation := fun _ => carryList (by decide) (pre.currentEpochParticipation (by decide))
+    justificationBits := pre.justificationBits
+    previousJustifiedCheckpoint := pre.previousJustifiedCheckpoint
+    currentJustifiedCheckpoint := pre.currentJustifiedCheckpoint
+    finalizedCheckpoint := pre.finalizedCheckpoint
+    inactivityScores := fun _ => carryList (by decide) (pre.inactivityScores (by decide))
+    currentSyncCommittee := fun during => absurd during.2 (by decide)
+    nextSyncCommittee := fun during => absurd during.2 (by decide)
+    latestExecutionPayloadHeader := fun during => absurd during.2 (by decide)
+    latestBlockHash := fun _ => pre.latestBlockHash (by decide)
+    nextWithdrawalIndex := fun _ => pre.nextWithdrawalIndex (by decide)
+    nextWithdrawalValidatorIndex := fun _ => pre.nextWithdrawalValidatorIndex (by decide)
+    historicalSummaries := fun _ => pre.historicalSummaries (by decide)
+    depositRequestsStartIndex := fun during => absurd during.2 (by decide)
+    depositBalanceToConsume := fun _ => pre.depositBalanceToConsume (by decide)
+    -- The departure queues start again (fork.md, `upgrade_to_pq`).
+    exitBalanceToConsume := fun _ => 0
+    earliestExitEpoch := fun _ => first
+    consolidationBalanceToConsume := fun _ => 0
+    earliestConsolidationEpoch := fun _ => first
+    pendingDeposits := fun _ => carryList (by decide) (pre.pendingDeposits (by decide))
+    pendingPartialWithdrawals := fun _ => carryList (by decide) (pre.pendingPartialWithdrawals (by decide))
+    pendingConsolidations := fun _ => carryList (by decide) (pre.pendingConsolidations (by decide))
+    proposerLookahead := fun _ => Vector.replicate _ 0
+    builders := fun _ => pre.builders (by decide)
+    nextWithdrawalBuilderIndex := fun _ => pre.nextWithdrawalBuilderIndex (by decide)
+    executionPayloadAvailability := fun _ => pre.executionPayloadAvailability (by decide)
+    builderPendingPayments := fun _ => pre.builderPendingPayments (by decide)
+    builderPendingWithdrawals := fun _ => pre.builderPendingWithdrawals (by decide)
+    latestExecutionPayloadBid := fun _ =>
+      { bid with blobKzgCommitments := bid.blobKzgCommitments.cast .pq }
+    payloadExpectedWithdrawals := fun _ => (pre.payloadExpectedWithdrawals (by decide)).cast .pq
+    ptcWindow := fun _ => .ofVector committees
+    validatorPqRegistrations := fun _ => pre.validatorPqRegistrations (by decide)
+    builderPqRegistrations := fun _ => pre.builderPqRegistrations (by decide)
+    validatorPreregistrations := fun _ => ⟨#[]⟩
+    attesterRecords := fun _ => ⟨#[]⟩ }
+  -- The attesting sets of the upgrade epoch and the next.
+  let s ← upgradeAttestingSets rc post
+  -- The proposers of the upgrade epoch and the next.
+  let lookahead ← initializeProposerLookahead s
+  let s := { s with beacon := { s.beacon with proposerLookahead := fun _ => lookahead } }
+  -- The exit and consolidation queues start again, with the churn of the attesting set.
+  let exit ← getExitChurnLimit config s
+  let consolidation ← getConsolidationChurnLimit config s
+  return { s with beacon := { s.beacon with
+    exitBalanceToConsume := fun _ => exit, consolidationBalanceToConsume := fun _ => consolidation } }
 
 end EthLib.Consensus.Ring
