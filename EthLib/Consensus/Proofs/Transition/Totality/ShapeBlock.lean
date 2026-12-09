@@ -354,8 +354,8 @@ private theorem listed_executionRequests {body : BeaconBlockBody preset fork}
 
 Each step other than a consolidation request keeps the registry size and the lists.
 
-From PQ the late registrations, the preregistrations and the voluntary exit requests of the
-payload run last. -/
+From PQ the late registrations, the preregistrations and the voluntary exit requests run last.
+-/
 private theorem parentPayload_rel (R : BeaconState preset fork → BeaconState preset fork → Prop)
     (refl : ∀ a, R a a) (trans : ∀ {a b c}, R a b → R b c → R a c)
     (kept : ∀ {a b}, Kept a b → R a b)

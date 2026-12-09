@@ -626,8 +626,9 @@ private theorem pendingTail_processVoluntaryExit {config : Config} {checks : Sig
 
 /-- From PQ, a late registration keeps the pending suffix.
 
-It writes the eligibility epoch of an active validator, which has an activation epoch, so that
-validator is no tail entry. -/
+It writes the eligibility epoch of an active validator.
+
+That validator has an activation epoch, so it is no tail entry. -/
 private theorem pendingTail_processValidatorPqRegistrationRequestPq
     {state after : BeaconState preset fork} {pq : .pq ≤ fork}
     {request : ValidatorPQRegistrationRequest} {count : Nat} {epoch : Epoch}

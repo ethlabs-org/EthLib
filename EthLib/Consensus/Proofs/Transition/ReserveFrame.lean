@@ -102,8 +102,7 @@ private theorem ActivationsKept.trans {s m t : BeaconState preset fork}
   obtain ⟨w, last, second⟩ := two i u mid
   exact ⟨w, last, second.trans first⟩
 
-/-- A step inside a block: it keeps the slot, the activations and each never activated
-validator. -/
+/-- A step inside a block keeps the slot, the activations and each never activated validator. -/
 private def Kept (s t : BeaconState preset fork) : Prop :=
   UnactivatedKept (getCurrentEpoch s) s t ∧ t.slot = s.slot ∧ ActivationsKept s t
 
