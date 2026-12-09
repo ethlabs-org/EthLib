@@ -1,7 +1,6 @@
 module
 
-public import EthLib.Consensus.Proofs.Transition.Totality.PqDepositQueue
-import EthLib.Consensus.Proofs.Transition.Totality.RegistryElectra
+public import EthLib.Consensus.Proofs.Transition.Totality.RegistryElectra
 import Batteries.Data.UInt
 import EthLib.Base.Proofs.FilterM
 import Mathlib.Data.List.Basic
@@ -53,6 +52,9 @@ private theorem updateRegistryEntryElectra_cursor {config : Config} {activationE
 
 They are that pass, with the first epoch an activation may take, as before PQ.
 
+The exit churn reads the attesting set of the current epoch, which must be held with its members
+in the registry.
+
 They keep the slot, the balances, the effective balances and the consolidation cursor. -/
 theorem processRegistryUpdates_total_of_pq {config : Config}
     (state : BeaconState preset fork) (pq : .pq ≤ fork)
@@ -60,8 +62,6 @@ theorem processRegistryUpdates_total_of_pq {config : Config}
     (within : state.RegistryWithinLimit)
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT)
     (minimum : preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA)
-    (maximum :
-      preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT)
     (ceiling : Nat)
     (first : (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ ceiling)
     (queued : (state.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat ≤ ceiling)
@@ -71,7 +71,8 @@ theorem processRegistryUpdates_total_of_pq {config : Config}
       2 ^ 64 - 1)
     (carried : (state.exitBalanceToConsume (Nat.le_trans (by decide) pq)).toNat +
       3 * exitChurnCeiling config state < 2 ^ 64)
-    (summed : effectiveBalanceSum state < 2 ^ 64) :
+    -- The exit churn reads the attesting set of the current epoch.
+    (inRange : AttestingSetsInRange state) (held : AttestingSetHeld state (getCurrentEpoch state)) :
     ∃ after, processRegistryUpdates config state = .ok after ∧
       after.slot = state.slot ∧ after.balances = state.balances ∧
       after.validators.data.map (·.effectiveBalance) =
@@ -79,6 +80,8 @@ theorem processRegistryUpdates_total_of_pq {config : Config}
       after.earliestConsolidationEpoch = state.earliestConsolidationEpoch := by
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
   have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
+  -- The churn carried bounds the sum of the effective balances.
+  have summed : effectiveBalanceSum state < 2 ^ 64 := by unfold exitChurnCeiling at carried; omega
   let activationEpoch :=
     ((getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat).toUInt64
   have activationOk :
@@ -88,8 +91,9 @@ theorem processRegistryUpdates_total_of_pq {config : Config}
       exact Nat.mod_eq_of_lt (by omega)⟩
   obtain ⟨after, pass, -, -, -, slot, balances, effective⟩ :=
     foldlM_updateRegistryEntryElectra_total state electra activationEpoch
-      (by simp only [gloas, ↓reduceIte]; exact quotient) within summed increment minimum maximum
-      ceiling first queued exits room carried
+      (by simp only [gloas, ↓reduceIte]; exact quotient) within summed increment minimum
+      (fun early => absurd early (Nat.not_lt_of_le gloas)) ceiling first queued exits room carried
+      inRange held
   have cursor : after.earliestConsolidationEpoch = state.earliestConsolidationEpoch :=
     foldlM_ok_rel (fun a b : BeaconState preset fork =>
         b.earliestConsolidationEpoch = a.earliestConsolidationEpoch)
@@ -99,5 +103,137 @@ theorem processRegistryUpdates_total_of_pq {config : Config}
   simp only [processRegistryUpdates, electra, ↓reduceIte, liftAccessor, liftArith, activationOk,
     Except.mapError, bind, Except.bind]
   exact pass
+
+/-! ## The registry pass keeps the attesting sets active -/
+
+/-- A write of one validator keeps activity at an epoch where the old validator was active, when
+the written one has the same activation epoch and exits later than that epoch. -/
+private theorem putValidator_active {s : BeaconState preset fork} {p : Nat}
+    (inside : p < s.validators.data.size) {written : Validator} {epoch : Epoch}
+    (kept : ∀ old, s.validators.data[p]? = some old → isActiveValidator old epoch = true →
+      isActiveValidator written epoch = true)
+    (i : Nat) (w : Validator) (found : s.validators.data[i]? = some w)
+    (active : isActiveValidator w epoch = true) :
+    ∃ u, (s.putValidator p inside written).validators.data[i]? = some u ∧
+      isActiveValidator u epoch = true := by
+  by_cases same : p = i
+  · subst same
+    exact ⟨written, by simp [BeaconState.putValidator,
+      Serialization.Ssz.RootedForkList.data_set], kept w found active⟩
+  · exact ⟨w, by simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      same] using found, active⟩
+
+/-- From PQ, one entry of the registry pass keeps the attesting sets, the fork epoch and the slot.
+
+It keeps each validator active at an epoch before the first epoch an exit may take. -/
+private theorem updateRegistryEntryElectra_keepsActive {config : Config} (pq : .pq ≤ fork)
+    {activationEpoch : Epoch} {s t : BeaconState preset fork} {index : Nat}
+    (computed : updateRegistryEntryElectra config activationEpoch s index = .ok t) :
+    t.attestingSets = s.attestingSets ∧ t.forkVersions = s.forkVersions ∧ t.slot = s.slot ∧
+      ∀ (i : Nat) (w : Validator) (epoch : Epoch), s.validators.data[i]? = some w →
+        isActiveValidator w epoch = true →
+        epoch.toNat < (getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat →
+        ∃ u, t.validators.data[i]? = some u ∧ isActiveValidator u epoch = true := by
+  have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
+  simp only [updateRegistryEntryElectra, bind_ok_iff, liftAccessor_ok] at computed
+  obtain ⟨validator, found, computed⟩ := computed
+  have read := getValidatorAt_eq_ok_iff.mp found
+  split at computed
+  · -- The eligibility epoch is not read by activity.
+    simp only [bind_ok_iff, liftAccessor_ok] at computed
+    obtain ⟨_, _, set⟩ := computed
+    obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
+    refine ⟨rfl, rfl, rfl, fun i w epoch at_ active _ => putValidator_active inside
+      (fun old seen was => ?_) i w at_ active⟩
+    rw [read, Option.some.injEq] at seen
+    subst seen
+    simpa [isActiveValidator] using was
+  split at computed
+  · -- An exit lands at the first epoch an exit may take or later.
+    simp only [bind_ok_iff, liftAccessor_ok] at computed
+    obtain ⟨_, _, exited⟩ := computed
+    obtain ⟨old, oldOk, ⟨_, rfl⟩ | ⟨_, queued, exitEpoch, withdrawableEpoch, queue, _, set⟩⟩ :=
+      initiateValidatorExit_ok exited
+    · exact ⟨rfl, rfl, rfl, fun i w _ at_ active _ => ⟨w, at_, active⟩⟩
+    obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+    simp only [exitQueue, electra, ↓reduceDIte] at queue
+    have first := (computeExitEpochAndUpdateChurn_first queue).1
+    obtain ⟨inside, rfl⟩ := setValidator_ok set
+    have oldRead := getValidator_eq_ok_iff.mp oldOk
+    refine ⟨rfl, rfl, rfl, fun i w epoch at_ active before => putValidator_active inside
+      (fun prior seen was => ?_) i w at_ active⟩
+    rw [oldRead, Option.some.injEq] at seen
+    subst seen
+    simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at was ⊢
+    refine ⟨was.1, UInt64.lt_iff_toNat_lt.mpr ?_⟩
+    simp only [getCurrentEpoch] at first before
+    omega
+  split at computed
+  · -- Only a validator not yet activated is activated, and it was active at no epoch.
+    rename_i _ _ eligible
+    rw [liftAccessor_ok] at computed
+    obtain ⟨inside, rfl⟩ := setValidatorAt_ok computed
+    refine ⟨rfl, rfl, rfl, fun i w epoch at_ active _ => putValidator_active inside
+      (fun old seen was => ?_) i w at_ active⟩
+    rw [read, Option.some.injEq] at seen
+    subst seen
+    simp only [isEligibleForActivation, Bool.and_eq_true, beq_iff_eq] at eligible
+    simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, eligible.2] at was
+    have top := UInt64.le_iff_toNat_le.mp was.1
+    have below := UInt64.lt_iff_toNat_lt.mp was.2
+    have bound := validator.exitEpoch.toNat_lt
+    have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+    omega
+  · simp only [pure, Except.pure, Except.ok.injEq] at computed
+    subst computed
+    exact ⟨rfl, rfl, rfl, fun i w _ at_ active _ => ⟨w, at_, active⟩⟩
+
+/-- From PQ, the registry pass keeps every attesting-set member active at its epoch.
+
+Each held non-empty set must be tagged before the first epoch an exit may take, the current epoch
+plus one plus `MAX_SEED_LOOKAHEAD`. The pass starts no exit earlier, and it activates only
+validators active at no epoch. -/
+theorem AttestingSetsActive.of_processRegistryUpdates {config : Config}
+    {state after : BeaconState preset fork} (pq : .pq ≤ fork)
+    (computed : processRegistryUpdates config state = .ok after)
+    (active : AttestingSetsActive state)
+    (tagged : ∀ (epoch : Epoch) (attestingSet : AttestingSet preset),
+      getAttestingSet state pq epoch = .ok attestingSet → attestingSet.members ≠ [] →
+        epoch.toNat < (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) :
+    AttestingSetsActive after := by
+  obtain ⟨_, _, pass⟩ := processRegistryUpdates_ok_of_pq pq computed
+  -- Along the pass the sets, the fork epoch and the slot stay, and activity stays before the bound.
+  have kept := foldlM_ok_rel (fun a b : BeaconState preset fork =>
+      b.attestingSets = a.attestingSets ∧ b.forkVersions = a.forkVersions ∧ b.slot = a.slot ∧
+      ∀ (i : Nat) (w : Validator) (epoch : Epoch), a.validators.data[i]? = some w →
+        isActiveValidator w epoch = true →
+        epoch.toNat < (getCurrentEpoch a).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat →
+        ∃ u, b.validators.data[i]? = some u ∧ isActiveValidator u epoch = true)
+    (fun _ => ⟨rfl, rfl, rfl, fun _ w _ at_ active _ => ⟨w, at_, active⟩⟩)
+    (fun {a b _} one two => ⟨two.1.trans one.1, two.2.1.trans one.2.1, two.2.2.1.trans one.2.2.1,
+      fun i w epoch at_ active before => by
+        obtain ⟨u, read, still⟩ := one.2.2.2 i w epoch at_ active before
+        have epochs : getCurrentEpoch b = getCurrentEpoch a := by
+          simp only [getCurrentEpoch, one.2.2.1]
+        exact two.2.2.2 i u epoch read still (by rw [epochs]; exact before)⟩)
+    (fun _ _ _ ok => updateRegistryEntryElectra_keepsActive pq ok) pass
+  obtain ⟨sets, forks, slot, stays⟩ := kept
+  have same : ∀ epoch, getAttestingSet after pq epoch = getAttestingSet state pq epoch := by
+    intro epoch
+    simp only [getAttestingSet, sets, forks]
+  intro pq' epoch attestingSet read index member validator located
+  have read' : getAttestingSet state pq epoch = .ok attestingSet := by
+    rw [← same]; exact read
+  obtain ⟨w, at_, was⟩ : ∃ w, state.validators.data[index.toNat]? = some w ∧
+      isActiveValidator w epoch = true := by
+    have inside : index.toNat < state.validators.data.size := by
+      rw [← (sameSizes_processRegistryUpdates computed).1]
+      exact (Array.getElem?_eq_some_iff.mp located).1
+    exact ⟨_, Array.getElem?_eq_getElem inside,
+      active pq epoch attestingSet read' index member _ (Array.getElem?_eq_getElem inside)⟩
+  obtain ⟨u, read'', still⟩ := stays index.toNat w epoch at_ was
+    (tagged epoch attestingSet read' (List.ne_nil_of_mem member))
+  rw [located, Option.some.injEq] at read''
+  exact read'' ▸ still
 
 end EthLib.Consensus
