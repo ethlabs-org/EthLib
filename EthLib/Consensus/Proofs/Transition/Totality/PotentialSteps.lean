@@ -690,142 +690,16 @@ theorem requestPartialWithdrawal_potential {s t : BeaconState preset fork}
   · cases ok
     exact ⟨rfl, rfl⟩
 
-/-- From PQ, a reserve exit writes one validator whose exit was unset or after the epoch.
+/-- From PQ, an exit request keeps the state or starts an exit.
 
-Its new exit and withdrawable epochs are the next epoch, which is at most the old withdrawable one.
-
-Each other field and each other validator stays. -/
-private theorem initiateReserveExit_facts {forkEpoch : Epoch} {s t : BeaconState preset fork}
-    {index : ValidatorIndex}
-    (ok : PqDeposits.initiateReserveExit forkEpoch s index = .ok (t, true)) :
-    ∃ (v : Validator) (next : Epoch) (inside : index.toNat < s.validators.data.size),
-      s.validators.data[index.toNat]? = some v ∧
-      next.toNat = (getCurrentEpoch s).toNat + 1 ∧
-      (getCurrentEpoch s) < v.exitEpoch ∧ v.withdrawableEpoch = v.exitEpoch ∧
-      t = s.putValidator index.toNat inside
-        { v with exitEpoch := next, withdrawableEpoch := next } := by
-  unfold PqDeposits.initiateReserveExit at ok
-  obtain ⟨v, found, ok⟩ := bind_ok_iff.mp ok
-  dsimp only at ok
-  split at ok
-  · rename_i guard
-    simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
-      Prod.mk.injEq] at ok
-    obtain ⟨next, nextOk, _, set, rfl, -⟩ := ok
-    obtain ⟨inside, rfl⟩ := setValidator_ok set
-    simp only [Bool.and_eq_true, Bool.not_eq_true'] at guard
-    obtain ⟨⟨reserve, -⟩, unreplaced⟩ := guard
-    simp only [PqDeposits.replaced, decide_eq_false_iff_not] at unreplaced
-    -- Not replaced, the reserve test reads an exit after the epoch, equal to the withdrawable one.
-    have facts : getCurrentEpoch s < v.exitEpoch ∧ v.exitEpoch = v.withdrawableEpoch := by
-      unfold PqDeposits.reserve isReserveValidator at reserve
-      split at reserve
-      · rename_i old
-        exact absurd old (by simpa [PqDeposits.replaced] using unreplaced)
-      split at reserve
-      · simp at reserve
-      split at reserve
-      · simp at reserve
-      · simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at reserve
-        exact reserve
-    exact ⟨v, next, inside, getValidator_eq_ok_iff.mp found,
-      by simpa using (Uint64.addChecked_ok_iff.mp nextOk).2, facts.1, facts.2.symm, rfl⟩
-  · cases ok
-
-/-- A share does not rise when a set exit stays set with no later withdrawable epoch.
-
-An exit that was unset may take any value. -/
-private theorem potentialShare_le_of_withdrawable {old new : Validator}
-    (slashed : new.slashed = old.slashed) (effective : new.effectiveBalance = old.effectiveBalance)
-    (assigned : old.exitEpoch ≠ FAR_FUTURE_EPOCH → new.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
-      new.withdrawableEpoch.toNat ≤ old.withdrawableEpoch.toNat)
-    (balance epoch : Nat) :
-    potentialShare new balance epoch ≤ potentialShare old balance epoch := by
-  by_cases far : old.exitEpoch = FAR_FUTURE_EPOCH
-  · exact potentialShare_le_of_far far slashed effective balance epoch
-  obtain ⟨newSet, earlier⟩ := assigned far
-  unfold potentialShare
-  rw [slashed, effective]
-  split
-  · exact Nat.le_refl _
-  simp only [ne_eq, far, newSet, not_false_eq_true, true_and]
-  split <;> split <;> omega
-
-/-- From PQ, a reserve exit keeps the slashings, and does not raise the potential. -/
-private theorem initiateReserveExit_potential {forkEpoch : Epoch} {s t : BeaconState preset fork}
-    {index : ValidatorIndex}
-    (ok : PqDeposits.initiateReserveExit forkEpoch s index = .ok (t, true)) (epoch : Nat) :
-    t.slashings = s.slashings ∧ supplyPotential t epoch ≤ supplyPotential s epoch := by
-  obtain ⟨v, next, inside, found, nextNat, later, same, rfl⟩ := initiateReserveExit_facts ok
-  refine ⟨rfl, supplyPotential_putValidator _ inside _ epoch fun balance => ?_⟩
-  have stored : s.validators.data[index.toNat] = v := by
-    simpa [Array.getElem?_eq_getElem inside] using found
-  rw [stored]
-  refine potentialShare_le_of_withdrawable (old := v)
-    (new := { v with exitEpoch := next, withdrawableEpoch := next }) rfl rfl
-    (fun set => ⟨?_, ?_⟩) balance epoch
-  · -- The old exit is set and after the epoch, so the next epoch is below FAR.
-    intro far
-    change next = FAR_FUTURE_EPOCH at far
-    have := UInt64.lt_iff_toNat_lt.mp later
-    have bound := v.exitEpoch.toNat_lt
-    have ne : v.exitEpoch.toNat ≠ 2 ^ 64 - 1 := fun eq => set (UInt64.toNat_inj.mp eq)
-    rw [far] at nextNat
-    change 2 ^ 64 - 1 = _ at nextNat
-    omega
-  · change next.toNat ≤ v.withdrawableEpoch.toNat
-    rw [same, nextNat]
-    exact UInt64.lt_iff_toNat_lt.mp later
-
-/-- From PQ, a reserve exit keeps the facts of a block and does not raise the potential.
-
-It writes the exit and withdrawable epochs of one validator, and nothing it is capped by. -/
-private theorem potentialRise_reserveExit {epoch : Nat} {forkEpoch : Epoch}
-    {s t : BeaconState preset fork} {index : ValidatorIndex}
-    (ok : PqDeposits.initiateReserveExit forkEpoch s index = .ok (t, true)) :
-    PotentialRise epoch 0 s t := by
-  have facts := initiateReserveExit_potential ok epoch
-  refine PotentialRiseOn.of_le facts.1 fun shape => ⟨?_, by simpa using facts.2⟩
-  obtain ⟨v, next, inside, found, nextNat, later, same, rfl⟩ := initiateReserveExit_facts ok
-  have stored : s.validators.data[index.toNat] = v := by
-    simpa [Array.getElem?_eq_getElem inside] using found
-  refine ⟨?_, ?_, ?_, shape.current⟩
-  · have := shape.matched
-    unfold BalancesMatch at this ⊢
-    simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set] using this
-  · intro w member
-    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set] at member
-    rcases Array.mem_or_eq_of_mem_set member with member | rfl
-    · exact shape.capped w member
-    · exact shape.capped v (stored ▸ Array.getElem_mem inside)
-  · intro j w read slashedNow
-    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
-      Array.getElem?_set] at read
-    split at read
-    · rename_i at_index
-      cases read
-      have assigned := shape.exiting index.toNat v found slashedNow
-      intro far
-      change next = FAR_FUTURE_EPOCH at far
-      have := UInt64.lt_iff_toNat_lt.mp later
-      have bound := v.exitEpoch.toNat_lt
-      have ne : v.exitEpoch.toNat ≠ 2 ^ 64 - 1 := fun eq => assigned (UInt64.toNat_inj.mp eq)
-      rw [far] at nextNat
-      change 2 ^ 64 - 1 = _ at nextNat
-      omega
-    · exact shape.exiting j w read slashedNow
-
-/-- From PQ, an exit request keeps the state, exits a reserve validator, or starts an exit.
-
-None of these raises the potential. -/
+Neither raises the potential. -/
 theorem potentialRise_voluntaryExitRequest {epoch : Nat} {s t : BeaconState preset fork}
     {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (ok : processVoluntaryExitRequest config s pq request = .ok t) :
     PotentialRise epoch 0 s t := by
-  rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, reserve⟩ | ⟨_, exited⟩
+  rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
   · exact PotentialRiseOn.refl epoch _
-  · exact potentialRise_reserveExit reserve
   · exact potentialRise_exit delay exited
 
 /-- A withdrawal request starts an exit, queues a partial withdrawal, or does nothing. -/
@@ -833,10 +707,8 @@ theorem withdrawalRequest_potential {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) (epoch : Nat) :
     t.slashings = s.slashings ∧ supplyPotential t epoch ≤ supplyPotential s epoch := by
-  rcases withdrawalRequest_cases ok with rfl | ⟨-, _, -, reserve⟩ | ⟨_, _, _, exited⟩ |
-    ⟨_, _, _, _, withdrawn⟩
+  rcases withdrawalRequest_cases ok with rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
   · exact ⟨rfl, Nat.le_refl _⟩
-  · exact initiateReserveExit_potential reserve epoch
   · have facts := initiateValidatorExit_facts exited epoch
     exact ⟨facts.2.1, facts.2.2.2.2.2.2⟩
   · have facts := requestPartialWithdrawal_potential withdrawn epoch

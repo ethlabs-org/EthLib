@@ -73,10 +73,19 @@ theorem departureCharges_run_indices {x y : ForkedBeaconState preset}
 def activeCount {fork : Fork} (s : BeaconState preset fork) : Nat :=
   (getActiveValidatorIndices s (getCurrentEpoch s)).length
 
-/-- At most every validator of the registry is active. -/
-theorem activeCount_le_size {fork : Fork} (s : BeaconState preset fork) :
-    activeCount s ≤ s.validators.data.size :=
-  (List.length_filterMap_le _ _).trans (by simp)
+/-- At most every validator of the registry is active.
+
+From PQ the active indices come from the attester records, so the records must fit the registry.
+-/
+theorem activeCount_le_size {fork : Fork} (s : BeaconState preset fork)
+    (records : ∀ pq : .pq ≤ fork, (getAttesterIndices s pq).length ≤ s.validators.data.size) :
+    activeCount s ≤ s.validators.data.size := by
+  unfold activeCount getActiveValidatorIndices
+  split
+  · rename_i pq
+    rw [List.length_mergeSort]
+    exact (List.length_filter_le _ _).trans (records pq)
+  · exact (List.length_filterMap_le _ _).trans (by simp)
 
 /-- The validator-count churn is bounded by the churn of any bound on the active count. -/
 theorem validatorChurnLimit_le_of_active {fork : Fork} (s : BeaconState preset fork)
@@ -92,9 +101,10 @@ theorem validatorChurnLimit_le_of_active {fork : Fork} (s : BeaconState preset f
 /-- The validator-count churn is bounded by the registry size, not just active entries. -/
 theorem validatorChurnLimit_le_cohortCap {fork : Fork} (s : BeaconState preset fork)
     {limit : UInt64} (limitOk : getValidatorChurnLimit config s = .ok limit)
-    (bound : Nat) (bounded : s.validators.data.size ≤ bound) :
+    (bound : Nat) (bounded : s.validators.data.size ≤ bound)
+    (records : ∀ pq : .pq ≤ fork, (getAttesterIndices s pq).length ≤ s.validators.data.size) :
     limit.toNat ≤ cohortCap config bound :=
-  validatorChurnLimit_le_of_active s limitOk bound ((activeCount_le_size s).trans bounded)
+  validatorChurnLimit_le_of_active s limitOk bound ((activeCount_le_size s records).trans bounded)
 
 /-- A finite pre-Electra exit is assigned only while its count cohort has room. -/
 private theorem exitQueue_count_room {fork : Fork} {s queued : BeaconState preset fork}
@@ -899,5 +909,63 @@ private theorem crossing_charges_le_window {g x middle y : ForkedBeaconState pre
       early targetEarly charge latest
     exact ⟨(UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)).trans
       bounds.1, bounds.2⟩
+
+/-- A genesis state built from deposits has no assigned exit, so it starts the cohorts at zero.
+
+Each deposit and each activation at genesis is a count step from the empty registry. -/
+private theorem CountCohortStep.genesis {g : ForkedBeaconState preset} (bound : Nat)
+    (genesis : Genesis (config := config) (checks := checks) g) :
+    ExitCohortsBounded (fun _ => 0) (max 1 (cohortCap config bound)) g.state := by
+  obtain ⟨hash, time, deposits, phase0, ok⟩ := genesis
+  obtain ⟨_, _, deposited, activated, root, depositedOk, activatedOk, equal⟩ :=
+    initializeBeaconStateFromEth1_ok ok
+  have early : g.fork < .pectra := by rw [phase0]; decide
+  have one := CountCohortStep.fold (config := config) (bound := bound)
+    (fun a _ b computed => by
+      simp only [genesisDeposit, bind_ok_iff] at computed
+      obtain ⟨_, _, deposited⟩ := computed
+      exact (CountCohortStep.data bound (s := a)
+        (t := { a with eth1Data := fun _ => _ })).trans
+        (.processDeposit early bound deposited))
+    depositedOk
+  have two := CountCohortStep.fold (config := config) (bound := bound)
+    (fun _ _ _ computed => by
+      simp only [activateAtGenesis, bind_ok_iff, liftAccessor_ok] at computed
+      obtain ⟨validator, found, _, _, set⟩ := computed
+      exact .setExitUnchanged bound found set (by split <;> rfl))
+    activatedOk
+  rw [equal]
+  refine ((one.trans two).trans (CountCohortStep.data bound (s := activated)
+    (t := { activated with genesisValidatorsRoot := root }))).bounded _ ?_
+  -- The empty state before the deposits has no validator.
+  intro epoch _
+  simp [emptyGenesisState]
+
+/-- From genesis to the first Electra state, each finite exit epoch holds at most the larger of
+one and the count churn of `bound` validators.
+
+Each step starts before Electra with at most `bound` active validators.
+
+The run ends before Gloas, so its last step can cross into Electra but not into a later fork. -/
+theorem Run.exitCohorts_le_beforeElectra {g y : ForkedBeaconState preset}
+    (run : Run config checks g y) (genesis : Genesis (config := config) (checks := checks) g)
+    (bound : Nat) (early : y.fork < .glamsterdam)
+    (before : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
+      run.Contains step → u.fork < .pectra)
+    (counted : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
+      run.Contains step → activeCount u.state ≤ bound)
+    (epoch : Epoch) (finite : epoch ≠ FAR_FUTURE_EPOCH) :
+    y.state.validators.data.toList.countP (·.exitEpoch == epoch) ≤
+      max 1 (cohortCap config bound) := by
+  have kept : CountCohortStep config bound g.state y.state := by
+    induction run with
+    | nil => exact .refl _ bound
+    | snoc pre step ih =>
+      have middleEarly := before step (.last _ _)
+      exact (ih (Nat.lt_trans middleEarly (by decide))
+        (fun later member => before later (.earlier member _))
+        (fun later member => counted later (.earlier member _))).trans
+        (.crossing bound step middleEarly early (counted step (.last _ _)))
+  simpa using kept.bounded _ (CountCohortStep.genesis bound genesis) epoch finite
 
 end EthLib.Consensus.DirectSafety

@@ -94,6 +94,14 @@ These revisions are not a single passing build.
   The checked PQ replacements are `computeValidators_spec`, `upgradePqValidator_eq` and `computeValidators_kept`: length and indices survive, the four roles determine the epochs, and pubkey, credentials, effective balance and slashing flag are unchanged.
   The proposed equality premise is `post.val.fork < .pq`, on the **output** of the upgrade; it is not present at `77aec851`.
   Readers include `ActiveKept`, `LookaheadActive`, `RegistryKept`, `RegistryLifecycle` and `PinDriftBound.Keys`; the replacement proofs alone do not repair those readers.
+- `Run.registryKept` and `EpochStage.Edge.registryKept` take `beforePq` as a temporary cut.
+  A run that crosses the upgrade to PQ can fail two fields of `RegistryKept`.
+  The upgrade lowers an assigned exit after the PQ fork epoch to that epoch, which breaks `life`.
+  For an unregistered, unslashed key with an assigned exit, the upgrade also sets the withdrawable epoch to the minimum of the old one and the fork epoch plus the delay, which breaks `withdrawable` (`upgradePqValidator_eq`).
+  For example, with the fork at epoch 10 and a delay of 4, exit 20 and withdrawable 24 become exit 10 and withdrawable 14.
+  This example is about one validator; it is not a run witness.
+  The end state is the no-crossing guard `y.fork < .pq ∨ .pq ≤ x.fork`, or both `life` and `withdrawable` adapted to the upgrade.
+  The stage form waits on the public `registryLifecycle_processRegistryUpdates_of_pq` and a lemma that `applyPendingDepositPq` keeps withdrawable epochs.
 - `Run.lookaheadActive`: retain `LookaheadActive x.state` for every fork; do not introduce a PQ exception for the upgrade.
   At `01c5c8943` the specification draws the upgrade lookahead from the post-upgrade signers with the same seeds instead of copying the Heze lookahead.
   This requires a nonempty signer draw and does not change the PTC window rule.
@@ -1002,7 +1010,8 @@ Both cases need kernel controls before any statement changes; the five pre-PQ re
 - `DirectSafety.total_active_congr` is false at PQ under `ActiveKept`.
   `total_active_congr_atFork` takes `ForkActiveKept` at every fork; the old name takes `fork < .pq`.
 - The hysteresis theorems fail at PQ under a frozen cap.
-  `updateHysteresisAt_*` hold at every fork; `hysteresis_of_advanceSlot`, `_of_processSlots`, `_of_run_slot` and `_of_crossing_slot` take `fork < .pq`.
+  `hysteresis_of_advanceSlot`, `_of_processSlots`, `_of_run_slot` and `_of_crossing_slot` take `fork < .pq`.
+  `updateHysteresisAt_of_advanceSlot` and `_of_processSlots` also take `fork < .pq`, as the next section explains.
 - Branch `work/caspar/pq-effective-kept` `57500f4da`; independent GPT review pending.
 
 ### Fork-aware totals in reward and churn readers
@@ -1093,6 +1102,10 @@ Discharging `consolidationRoom` from RunCharged needs the block side capped at `
 It also needs one block per slot along a run, and a per-epoch domination condition on the `RunStart` parameters: `epochConsolidationChargeAt budget + SLOTS_PER_EPOCH · blockChargeAt ≤ exitStep`.
 That condition holds for a budget above about 22,196 ETH with load 0, and is proved for `RunStart.mainnet`.
 Until the charge switch and the discharge land, lane C's `consolidationRoom` input stays off this branch ([review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507585039)).
+From cursor-a, `processEpoch_consolidation_charged` reads `RecordsKept` at the state before the epoch, so `EpochCharged` and `EpochCharged.of_bound` take `(∀ pq, RecordsKept s pq) →` per state ([#13 r318](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7535494228)).
+`RecordsKept` holds on every reached state but not on every state, so a premise for all states would make the law vacuous.
+`Run.runCharged`, `Run.earliestConsolidationEpoch_ne_far`, `Run.horizon` and `Run.horizon_ne_far` take `Invariant` at the anchor and read the records along the run.
+`Run.split_ne_far` reads the invariant from genesis, so its statement is unchanged; `NearExitKept.transport_of_pqRun` takes `Invariant` at its PQ anchor.
 
 `RunConditions.loadRoom` bounds the committee load with `max PTC_SIZE PTC_SIZE_PQ`, so it covers the PQ committee size; mainnet and minimal are unchanged, checked by `decide` ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508087068); GPT review pending).
 
@@ -1152,6 +1165,17 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
   Kernel-checked control: with one registry and epoch, a record for the one active validator gives a total active balance of 32 ETH, and no record gives the floor of 1 ETH.
 - **Callers:** `Supply:425` passes the records of the states after justification and the inactivity updates, which keep them; `SupplyBeforeAltair:646` is before Altair, where the premise is vacuous.
 
+## The retired fact of a cap step needs a positive delay at PQ
+
+- **Declarations:** the `retired` field of `CapStep` in `Proofs/Transition/ValidatorStep`, `Run.retired_validator` and `processBlock_retired_validator` in `Proofs/Transition/RetiredValidator`, `Run.newly_slashed_initial_exited_unwithdrawable` in `Proofs/Transition/SlashedExit`, and `newly_slashed_unwithdrawable` in `Proofs/ForkChoice/FastConfirmation/PinDriftBound/ExitCharges`.
+- **Before:** an unslashed validator whose exit and withdrawable epochs have passed keeps both epochs and its slashed flag, with no premise.
+- **After:** each takes `delay : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat`, for the fork the step or run reaches.
+- **Reason:** from PQ `exitUnseatedEntrants` sets the exit of an entrant with no exit to the current epoch and its withdrawable epoch to that plus the delay, outside the exit queue.
+  At epoch `2^64 - 1` with no delay, the entrant keeps an exit of `FAR_FUTURE_EPOCH`, at most the current epoch, but its withdrawable epoch moves from 0 to `FAR_FUTURE_EPOCH`.
+  Kernel-checked control: a preset with one slot per epoch, a configuration with no delay, slot `2^64 - 1`, and one unslashed entrant with eligibility and withdrawable epoch 0; the step succeeds and writes that withdrawable epoch.
+  With the mainnet delay the same state fails, as the withdrawable epoch overflows.
+- **Callers:** the PQ seat updates in `ValidatorStep` pass the guard only at PQ; `Apriori/Penalties` passes it from its guard or before Gloas, `Apriori/Ceiling` before Gloas, and the PinDriftBound callers from `Setting.delay`.
+
 ## The capped sweep reads the PQ cap
 
 - **Declarations:** `getValidatorsSweepWithdrawals_loop_capped`, `getExpectedWithdrawals_capped` and `processWithdrawals_capped` in `Proofs/Transition/BalanceCappedWithdrawals`.
@@ -1173,3 +1197,189 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
   It stands in for the reserve charge of the run, and goes when lane B's run charge lands.
 - **Callers:** `ChainHolds:1109` passes the same `reserveFree` and `consolidationRoom` as at `:825`, and the quotients of its configuration.
 - **Checks:** `lake build --wfail` of `RunStep` passes on the unit-2 base with its real imports.
+
+## The pending consolidations raise only reserve effective balances
+
+- **Declarations:** in `Proofs/Transition/EffectiveKept`:
+  - `ReserveRaised`, `effectiveKept_epochBeforePayments`, `balanceDrift_epoch`;
+  - `balanceDrift_slot_upper`, `Run.effective_origin`, `Run.effectiveAt_eq_of_balanceBand`;
+  - `Run.effectiveAt_ge_of_noEscape`, `effective_gain_from_balance`, `joining_growth_from_admission`;
+  - `updateHysteresisAt_of_advanceSlot` and `updateHysteresisAt_of_processSlots`.
+- **Before:** an epoch kept every existing effective balance until its update.
+- **After:** it keeps them until the pending consolidations.
+  From there to the update, `ReserveRaised` gives `min old cap ≤ new` at each position, where `cap` is the largest effective balance of the validator.
+  A validator outside the reserve at the input of the pending consolidations keeps its value.
+  Each run-level theorem takes `Invariant` of its first state and gains the disjunct `Run.ReserveOn`: the validator is in the reserve at some state of the run.
+  Each has an `_of_lt` corollary with the old statement and no `Invariant`, for runs that end before PQ.
+  The two `updateHysteresisAt` theorems take `fork < .pq`.
+- **Reason:** from PQ, `increase_frozen_effective_balance` (spec dd4341ea7) raises a reserve target of a consolidation.
+- **Evidence:**
+  - Stage control `FrozenDriftControl`, kernel-checked on a constructed minimal PQ state that is not a run from genesis.
+    One pending-consolidations pass and one update take a reserve target from 32 to 33 ETH effective while its balance goes from 31.9 to 32.9 ETH.
+    The raise credits exactly the 1 ETH that the target gained.
+    It refutes the old upper bounds of a stage, not the gain bound or the joining bound of a run.
+  - Stage example for the hysteresis theorems, not a replayed slot and not kernel-checked.
+    A reserve validator with compounding credentials and exit epoch `e + 1` is frozen at 32 ETH with a 42 ETH balance at the update of epoch `e`.
+    At `e + 1` its cap is its compounding maximum, and 42 ETH exceeds 32 + 1.25 ETH.
+  - Hypothesis, with no slot, admission or penalty witness: a debit and a raise in the same epoch break the gain bound and the escape bound.
+    The rewards stage or the slashings stage would debit a reserve target before the pending consolidations raise it.
+    For example, 32 ETH effective with a 31.9 ETH balance, a 1 ETH penalty and then 1 ETH moved in would give a 33 ETH raise and an update to 31 ETH.
+    A control needs those stages, which read totals over a nonempty active list, and such totals do not reduce in the kernel.
+- **Lower bounds kept:** `Run.effectiveAt_ge_of_balanceFloor` and `effective_loss_from_floor` keep their statements, since `min old cap ≤ new`.
+- **Callers:** not ported, and no reader is claimed green.
+  FirstDrop, Whistleblower, Baseline and BalanceBounds are to move to `_of_lt`, and Keys:381 and Keys:472 to the new forms.
+  Ceiling and IntervalBounds go to b306.
+
+## The Apriori ledger reads the attesting set
+
+- **Declarations:** in `Proofs/DirectSafety/Apriori`:
+  - `initial_active_sum_le`, `initial_active_slack_le` and `initial_unslashed_debit_le` in `Contracts/Ledger`;
+  - `NewCohortCuts.slack_penalty_bounds` in `Contracts/Cohorts`;
+  - `initialOwnership_exists` and `initialOwnership_endpointCover` in `Reserved/Operations`, and `reservedFrame_initial` in `Common`;
+  - `producer_le_cohort` in `Penalties`.
+- **Before:** a carrier of keys active at `x` fits the sum over the active indices of `x`, with no premise on records.
+- **After:** each takes the guarded `atPq : .pq ≤ x.fork → …`: from PQ each carried key attests, `isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true`.
+  For `initialOwnership_exists` and `reservedFrame_initial` the guard covers every key active at `x` in the current or previous epoch: it attests at that epoch.
+  `initialOwnership_endpointCover` reads only the current epoch, so its guard covers every key active at `x` in the current epoch.
+  The initial ownership reads a supported key of the previous epoch through the previous active indices.
+  `producer_le_cohort` also takes `records : x.state.AttesterRecordsUnique`, which is vacuous before PQ.
+  The three Ledger theorems and `slack_penalty_bounds` need no `records`: a sum over the distinct active indices is at most the sum over the list.
+- **Reason:** from PQ the active indices read the attester records, so their membership is attesting and their order needs unique records.
+  A reserve validator is active by its epochs but does not attest, so it is in the carrier but not in the indices.
+  This is read from the definitions; there is no kernel-checked control.
+- **Callers:** every caller is before Gloas and passes `absurd` for `atPq`.
+  These are `Contracts/Cohorts` `source_resource_budgets`, `Penalties` `anchor_floor_core`, `Producers:430` and `:494`, and `SlotReplay:962`.
+  The callers of `producer_le_cohort` are `Common:641` and `Penalties:713`, which pass `records` before PQ by `attesterRecordsUnique_of_lt`, and `Penalties:1700`, which forwards it.
+
+## Retained funding needs a pending activation to exit later
+
+- **Declarations:** in `Proofs/DirectSafety/Apriori/Contracts/Producers`: `retainedFundingPotential`, and the `support` premises of `retainedFundingPotential_eligible_le` and `retainedFundingPotential_change`.
+- **Before:** a key counts as retained when `getCurrentEpoch s < v.activationEpoch`.
+- **After:** a pending activation counts only with a future exit, `getCurrentEpoch s < v.activationEpoch ∧ getCurrentEpoch s < v.exitEpoch`.
+  So the support premises are stronger: they must show the exit is still ahead.
+- **Reason:** from PQ the upgrade can exit a key that never activated, so a pending activation alone no longer keeps its funding.
+- **Callers:** the `Producers` funding proofs, which read the support from the registry lifecycle.
+
+## A departure charge needs a run that does not cross into PQ
+
+- **Declarations:** `Stop.charge_cutoff` and `Stop.inactive_charge_cutoff` in `Proofs/DirectSafety/Apriori/Contracts/Ledger`.
+- **Before:** the charged exit epoch of a stop is the exit epoch of its validator at the end of the run.
+- **After:** each takes `noCrossing : y.fork < .pq ∨ .pq ≤ x.fork`.
+  A run that stays before PQ keeps each assigned exit by `Run.registryLifecycle`, and a run inside PQ by `Run.registryLifecycle_of_pq`.
+- **Reason:** the upgrade to PQ lowers an assigned exit after the fork epoch to the fork epoch (`upgradePqValidator`).
+  For a charge at an exit `E` with `PQ_FORK_EPOCH < E` and cutoff `PQ_FORK_EPOCH`, the endpoint is within the cutoff but the charge is not.
+  This is read from the definitions; there is no kernel-checked control.
+- **Callers:** `Penalties:1805`, `Contracts/Cohorts:1596` and `Assembly:243` pass the left disjunct before Gloas.
+
+## The epoch prefix keeps the exit delays up to an unqueued PQ exit
+
+- **Declaration:** `deposit_prefix_facts` in `Proofs/DirectSafety/Apriori/Reserved/Operations`.
+- **Before:** the `delay` premise and the last conclusion read `exitEpoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY ≤ withdrawableEpoch` for every assigned exit.
+- **After:** both read `… ≤ withdrawableEpoch ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)`, the form `EpochStage.Edge.exit_withdrawable_delay` keeps.
+  Before PQ the disjunct is false, so the statement is the old one.
+  Its trace also reads the seven stages of the epoch prefix, `.reserveRewards` after `.rewards`, as `EpochPrefix.trace` does.
+- **Reason:** from PQ the upgrade exits a key with no queued exit at the fork epoch, and its withdrawable epoch need not be a full delay later.
+- **Callers:** `Reserved/Epoch` `reservedReplay_epochPrefixDeposits_owned`.
+
+## The registry and slashings frame reads a positive delay at PQ
+
+- **Declaration:** `reservedReplay_registrySlashings_frame` in `Proofs/DirectSafety/Apriori/Reserved/Operations`.
+- **Before:** no premise on the withdrawal delay.
+- **After:** it takes `delay : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, vacuous before PQ.
+- **Reason:** `processRegistryUpdates_withdrawableEpoch_of_unassigned` reads it from PQ.
+- **Callers:** `Reserved/Epoch` passes it from its `delayTwo`.
+
+## The Apriori branch reads the PQ attesting set and the reserve events
+
+- **Declarations:** in `Proofs/DirectSafety/Apriori/Branch`: `epochReplay_events`, `pass_kept_of_effective` and `pass_kept`.
+- **Before:** `epochReplay_events` held at every fork from Altair; `pass_kept_of_effective` and `pass_kept` returned `ActiveKept (activityFixedEpoch r.state) r.state pass`.
+- **After:** `epochReplay_events` holds at every fork from Altair, and its later events may also be reserve events from PQ: `.pq ≤ f ∧ e.source = .reserve`.
+  The new `epochReplay_events_of_lt_pq` keeps the old form before PQ.
+  `pass_kept_of_effective` and `pass_kept` return `ForkActiveKept (getCurrentEpoch r.state) r.state pass`.
+- **Reason:** from PQ the reserve stage appends one reserve event after the rewards, and none before PQ.
+  From PQ the active indices read the attester records, so a run keeps them only within one epoch, through `Run.forkActiveKept_of_same_epoch`, and up to the current epoch.
+- **Callers:** applied: `Penalties:195` reads `epochReplay_events_of_lt_pq` before Gloas, `Penalties:317` reads the new `pass_kept_of_effective`, `Ceiling:182` reads the general form and `Ceiling:375` the new `pass_kept`.
+  `ForkChoice/FastConfirmation/PinDriftBound/Keys:847` reads `epochReplay_events_of_lt_pq` before Gloas, and `Keys:864` discards the `pass_kept_of_effective` component that changed.
+
+## The reserved replay of an epoch stops before PQ
+
+- **Declarations:** in `Proofs/DirectSafety/Apriori/Reserved/Epoch`: `reservedReplay_epochPrefixDeposits_facts`, `reservedReplay_epochNext` and `epochPrefix_slashedSpan`; and `reservedReplay_epochNext_lowered` in `Baseline`.
+- **Before:** the replay facts of an epoch held at every fork; `epochPrefix_slashedSpan` read the run alone.
+- **After:** `reservedReplay_epochPrefixDeposits_facts` and `reservedReplay_epochNext` take `beforePq : fork < .pq`, and `reservedReplay_epochNext` and `reservedReplay_epochNext_lowered` take `startBeforePq : x.fork < .pq`, as temporary cuts.
+  `epochPrefix_slashedSpan` takes `start : SlashedActivated x.state ∧ ∀ heze : .hegota ≤ x.fork, x.fork < .pq → RegisteredValidatorsEligible x.state heze`, the premise of `Run.slashed_withdrawableEpoch_mono_epoch`.
+  Before PQ the cuts leave each statement as it was.
+  `start` is a new premise at every fork: it holds on a run from genesis, by `Run.slashedActivated` and `Run.registeredEligible`, but not on an arbitrary state before PQ.
+- **Reason:** three PQ stages of the epoch are not ported to the reserved replay.
+  - The pending deposits run `applyPendingDepositPq`: a top-up may move a key to the attesting set, XMSS keys register, and other new keys are created exited. The deposit frame of `Reserved/Operations` reads the pre-PQ applicator only.
+  - The pending consolidations raise the frozen effective balance of a seatless reserve target (`Requests:218–223`, `PqDeposits:113–123`). A successful raise adds at most the moved amount, rounded down to whole increments and capped at the largest effective balance. The pass facts of `Reserved/Epoch` read an unchanged registry.
+    The raise does not break the reserve cut or the covers: `review/pq-unit3-epoch/FrozenRaiseCoverControl.lean` shows that it adds at most the moved amount, and the payment gives the target that many tokens at the endpoint.
+  - The effective-balance updates cap a seatless active key at its own effective balance.
+  The reserve rewards stage writes only balances and records one reserve event, so it is a frame step; the registry, slashings and eth1 reset stages keep the lifecycle through `EpochStage.Edge.registryLifecycle_atFork`.
+  `startBeforePq` is needed because the pending-consolidation order at `x` bounds an unslashed source's withdrawable epoch only before PQ.
+- **Callers:** applied in this row: `SlotReplay` passes the cuts before Glamsterdam and `start` from the run; `Baseline:159` takes `startBeforePq` and `Baseline:247` forwards both cuts.
+
+## The reserved replay of a slot's upgrades stops before PQ
+
+- **Declarations:** in `Proofs/DirectSafety/Apriori/Assembly`: `reservedReplay_upgrades`, `ReservedReplay.fresh_not_initial` and `ProposerSlashingReplay`.
+- **Before:** `reservedReplay_upgrades` held for any upgrades from Electra; `fresh_not_initial` read the pending-consolidation invariant with no delay premise; `ProposerSlashingReplay` took a `ProposerSlashing`.
+- **After:** `reservedReplay_upgrades` takes `beforePq : v.fork < .pq`, a restriction of the upgrade step.
+  `fresh_not_initial` takes `delays : .pq ≤ x.fork → config.UpgradeDelayFits`, vacuous before PQ.
+  `ProposerSlashingReplay` takes a `ProposerSlashing fork`.
+- **Reason:** the upgrade to PQ rewrites the registry (`upgradePqValidator` lowers exits), so `processUpgrades_retained_data` keeps the registry, balances and queue only for upgrades that end before PQ.
+  `Run.pendingConsolidation_invariant` reads `delays` from PQ.
+  `ProposerSlashing` is indexed by the fork.
+- **Callers:** applied in this row: `SlotReplay:256` and `:715` pass `absurd` before Glamsterdam, and `Assembly:2270` reads the new `ProposerSlashingReplay`.
+
+## The consolidation transfer bound needs settled reserve targets
+
+- **Declaration:** `consolidation_transfer_bound` in `Proofs/DirectSafety/BalanceSources`.
+- **Before:** the pass credits and debits at most `consumedConsolidations`, the start effective balance of each consumed, unslashed source.
+- **After:** the same conclusion, with the premise `.pq ≤ fork → ActiveNotWithdrawable s`.
+  `ActiveNotWithdrawable s` says that every unslashed validator that is active in the current epoch has `getCurrentEpoch s + 1 < withdrawableEpoch`.
+- **Reason:** from PQ the pass raises the frozen effective balance of a reserve target.
+  A target raised earlier in the pass can then be read as a source, and it moves more than its start effective balance.
+- **Evidence:** a kernel-checked control on a constructed minimal PQ state, not a run from genesis.
+  The queue A→X, X→C, X→C, with X active, in the reserve and withdrawable in the next epoch, debits 22 ETH against 12 ETH consumed (#13/7530798059).
+
+### Readers of the epoch replay take the premise (ruling A′, #13/7533995620)
+
+- **Declarations:** in `Proofs/DirectSafety/IntervalFunding`, `FundingEpoch` and `FundingSlot`:
+  - `epochBalanceReplay_eventsBounded` takes `settled : .pq ≤ fork → 0 < MIN_VALIDATOR_WITHDRAWABILITY_DELAY ∧ ActiveNotWithdrawable s`;
+  - `funding_epoch` takes `settled : .pq ≤ fork → ActiveNotWithdrawable s`, and its delay of at least 2 gives the positive delay;
+  - `funding_slot` takes `settled : .pq ≤ x.fork → ActiveNotWithdrawable x.state`;
+  - `Run.balanceEvents_bounded_any_fork` takes `pqConfig : .pq ≤ y.fork → UpgradeDelayFits ∧ 0 < MIN_VALIDATOR_WITHDRAWABILITY_DELAY ∧ 2 ≤ SLOTS_PER_EPOCH`, and discharges the premise from the run.
+- **Carry inside the replay:** `activeNotWithdrawable_processRegistryUpdates` and `activeNotWithdrawable_processPendingDepositsAtFork` (BalanceSources) keep the premise from the epoch start to the pending consolidations.
+  The other stages before them keep the registry and the slot.
+  An ejected validator exits after the current epoch and withdraws a positive delay later.
+  A seat booking activates after the current epoch, and an unseated entrant or a new validator was never activated.
+- **Discharge from a run:** `Run.activeNotWithdrawable` (IntervalFunding) proves the premise at every state of a run from genesis at PQ.
+  It uses `Run.exit_withdrawable_delay`, `Run.withdrawable_far_of_exit_far` and the new `Run.pqForkEpoch_le` (ActivationExitOrder).
+  An exit outside the queue is of a validator never activated, or is the upgrade exit at the PQ fork epoch, which the run has reached.
+- **Why the configuration premises:** with a delay of 0, an ejected validator exits at `e + 1` and withdraws at `e + 1`, so it is active at `e` and can withdraw in the next epoch.
+  With one slot an epoch the epoch `2^64 - 2` is reachable, and the next epoch is then the far future epoch, which a validator with no exit can withdraw at.
+  The callers before PQ discharge both premises at once.
+- **Callers not in this row:** `IntervalBounds.funding_step_of_run` and `Apriori/Branch` pass the new argument of `funding_slot` and `funding_epoch`; they are on b306's IntervalBounds row.
+
+## The scheduled state of a new key on one side of PQ
+
+- **Declaration:** `Run.start_state` in `Proofs/ForkChoice/FastConfirmation/PinDriftBound/Keys`.
+- **Before:** at every fork, a key that a run activates is scheduled two epochs before its activation.
+- **After:** the run does not cross the upgrade to PQ, through `noCrossing : y.fork < .pq ∨ .pq ≤ x.fork`.
+- **Reason:** the proof keeps activity and assigned epochs along the run, and both laws hold on each side of the upgrade.
+  Before PQ it reads `activeKept_of_chainSteps_of_beforePq` and `Run.registryLifecycle`, and from PQ it reads `activeKept_of_chainSteps_of_pq` and `Run.registryLifecycle_of_pq`.
+  The crossing itself lowers the activation of an eligible registered validator to `min old epoch`, the upgrade epoch at the latest (`upgradePqValidator`).
+  It never sends an activation to `FAR`, but a key can then become active at the upgrade without the schedule that the statement reads.
+- **Callers:** Keys:4574 and CreditBudgets:2096 run before Gloas and pass the first disjunct.
+
+## Pin drift setting reads at PQ
+
+- **Sync availability, a change of the PQ state:** the PQ state has no sync committee, so the accessors of the specification changed and the old binders no longer type-check.
+  In `Proofs/ForkChoice/FastConfirmation/PinDriftBound/Setting`, `Internal.block_gross_keys`, `Internal.block_step_gross_keys`, `Internal.credited_piece`, `Internal.credited_pieces_seated` and `Internal.seat_union_card` take `.altair ≤ f ∧ f < .pq` where they took `.altair ≤ f`.
+  `Setting.beforePq` gives the second conjunct from `Setting.early`.
+- **No other guards:** the voter, exit, proposer and compounding readers keep their statements at every fork.
+  `Internal.active_of_activeVoters`, `Internal.activated_of_activeVoters` and `Internal.activated_of_quorum` read ordinary activity through `isActiveValidator_of_isAttestingAtFork`.
+  `Internal.inactive_from_exit`, `Internal.inactive_of_exited` and `Internal.exited_not_proposer` read `Run.registryLifecycleTo`, which never raises an assigned exit, even across PQ.
+  `Internal.step_flip_not_slot` reads the withdrawal credentials, which a slot keeps through the epoch and through the upgrades, including the one to PQ (`computeValidators_kept`).
+- **Start invariant:** `Run.newly_slashed_withdrawableEpoch` takes the start invariant of slashed and registered keys, and `Internal.slashedStart` gives it from a run from genesis.
+  So `Internal.slashed_withdrawable_of_clean` takes a run from genesis to its start state.
+- **Review:** with the Keys row.
