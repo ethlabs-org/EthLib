@@ -1351,6 +1351,8 @@ theorem processEpoch_total_of_pq_records {config : Config} {checks : SignatureCh
   all_goals assumption
 
 
+-- `ptcUnique` stays so that existing readers keep their arguments, named ones included.
+set_option linter.unusedVariables false in
 /-- From PQ, the epoch transition succeeds under bounds on the state and a reserve of the cursor.
 
 This is `processEpoch_total_of_pq_records`; its premise `ptcUnique` follows from `holds`. -/
@@ -1481,7 +1483,7 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
         (ptcSize preset fork).toNat * moved.validators.data.size < 2 ^ 64 →
         PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1))
     -- The payload committees read the attester records, one per validator there.
-    (_ptcUnique : .glamsterdam ≤ fork → ∀ moved,
+    (ptcUnique : .glamsterdam ≤ fork → ∀ moved,
       run (action config checks) (readyStages ++ [.syncCommittees, .proposerLookahead]) state =
           .ok moved → moved.AttesterRecordsUnique)
     -- The attester records are unique, and each follows the activation of its validator.
