@@ -233,7 +233,7 @@ proofs state their properties with. **Not the spec function from PQ:** it reads 
 Before PQ it is active; from PQ it is in the attesting set. -/
 def isAttestingAtFork (state : BeaconState preset fork) (index : ValidatorIndex)
     (validator : Validator) (epoch : Epoch) : Bool :=
-  if .pq ≤ fork then (getActiveValidatorIndices state epoch).contains index
+  if _pq : .pq ≤ fork then (getActiveValidatorIndices state epoch).contains index
   else isActiveValidator validator epoch
 
 /-- An error of a 64-bit operation, as an error of an accessor. -/
