@@ -82,11 +82,11 @@ private theorem exists_ok_of_not_error {ε α : Type} {result : Except ε α}
   | error error => exact absurd ⟨error, rfl⟩ never
   | ok value => exact ⟨value, rfl⟩
 
-/-- The signature of attestation data by any key signs one message, fixed by the data.
+/-- Before PQ, the signature of attestation data by any key signs one message, fixed by the data.
 
 It is the signing root of the data under the attester domain at its target epoch. -/
 private theorem getAttestationSignature_eq (config : Config) (state : BeaconState preset fork)
-    (data : AttestationData) : ∃ domain root,
+    (data : AttestationData) (before : fork < .pq) : ∃ domain root,
       getDomain config state DOMAIN_BEACON_ATTESTER (some data.target.epoch) = .ok domain ∧
       computeSigningRoot data domain = .ok root ∧
       ∀ key, getAttestationSignature config state data key =
@@ -99,7 +99,9 @@ private theorem getAttestationSignature_eq (config : Config) (state : BeaconStat
   -- The domain and the root have values, so the signature is that of their message.
   --
   -- Each costly step is replaced by its value before any step is unfolded.
-  rw [getAttestationSignature, signAtEpoch, domained, mapError_ok_bind, rooted, mapError_ok_bind]
+  simp only [getAttestationSignature, show ¬Fork.pq ≤ fork from Nat.not_le_of_lt before,
+    ↓reduceIte]
+  rw [signAtEpoch, domained, mapError_ok_bind, rooted, mapError_ok_bind]
 
 /-- The honest signers of a committee are its members in the honest set. -/
 theorem mem_honestSigners {honest : Finset ValidatorIndex}
@@ -202,6 +204,7 @@ theorem honestAttestation_exists_ok {honest : Finset ValidatorIndex}
     ∃ attestation,
       honestAttestation config state honest key data committeeIndex = .ok attestation := by
   obtain ⟨domain, root, domained, rooted, signs⟩ := getAttestationSignature_eq config state data
+    beforePq
   have apart := apart domain root domained rooted
   -- The message that every key signs.
   generalize packBytes root = message at signs apart

@@ -1282,6 +1282,7 @@ theorem applySignedBlock_of_processBlock [LawfulSszType (BeaconState preset fork
       .ok signature := by
     rw [getBlockSignature, signAtEpoch, domained, mapError_ok_bind, signingOk, mapError_ok_bind,
       made]
+    simp only [show ¬Fork.pq ≤ fork from Nat.not_le_of_lt before, ↓reduceIte]
     rfl
   -- The proposer verifies the signature, at the epoch of the state.
   have verified := verifyBlockSignature_of_getBlockSignature

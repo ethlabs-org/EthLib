@@ -93,10 +93,11 @@ theorem verifyBlockSignature_of_getBlockSignature {config : Config}
     (signedBy :
       getBlockSignature config state signed.message key = .ok (signed.signature before)) :
     verifyBlockSignature config .bls state signed = .ok true := by
+  have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
   unfold getBlockSignature at signedBy
+  simp only [notPq, ↓reduceIte] at signedBy
   rw [current] at signedBy
   obtain ⟨domain, root, domained, rooted, verifies⟩ := signAtEpoch_verifies signedBy
-  have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
   unfold verifyBlockSignature
   -- The domain of the current epoch is the default domain of the state.
   have domainDefault : getDomain config state DOMAIN_BEACON_PROPOSER = .ok domain := domained
@@ -1190,8 +1191,11 @@ theorem isValidSignatureAtSlot_getPayloadAttestationMessageSignature
     {signature : BLSSignature}
     (signed : getPayloadAttestationMessageSignature config state message key = .ok signature) :
     isValidSignatureAtSlot config .bls state DOMAIN_PTC_ATTESTER message.data.slot message.data
-      (Signatures.skToPk key) signature = .ok true :=
-  isValidSignatureAtEpoch_of_signAtEpoch signed
+      (Signatures.skToPk key) signature = .ok true := by
+  unfold getPayloadAttestationMessageSignature at signed
+  split at signed
+  · simp [throw, throwThe, MonadExceptOf.throw] at signed
+  · exact isValidSignatureAtEpoch_of_signAtEpoch signed
 
 /-- From Gloas: a signed payload attestation message passes the signature check of the fork choice.
 
@@ -1209,6 +1213,8 @@ theorem isValidIndexedPayloadAttestation_getPayloadAttestationMessageSignature
       ⟨⟨#[message.validatorIndex], by simpa using Nat.succ_le_of_lt bound⟩, message.data,
         signature⟩ = .ok true := by
   unfold getPayloadAttestationMessageSignature signAtEpoch at signed
+  split at signed
+  · simp [throw, throwThe, MonadExceptOf.throw] at signed
   -- Split the binds with lemmas, so the kernel never evaluates the signature.
   obtain ⟨domain, domained, signed⟩ := bind_ok_iff.mp signed
   obtain ⟨root, rooted, signs⟩ := bind_ok_iff.mp signed

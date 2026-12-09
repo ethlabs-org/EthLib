@@ -353,17 +353,29 @@ def getEpochSignature (config : Config) (state : BeaconState preset fork)
   -- The signature of `e` under the RANDAO domain at `e`.
   signAtEpoch config state DOMAIN_RANDAO epoch epoch key
 
-/-- The signature of a block by its proposer, in the epoch of its slot. -/
+/-- Before PQ: the signature of a block by its proposer, in the epoch of its slot.
+
+From PQ the block carries a leanXMSS signature, which a BLS key does not make: `noXmssSigner`.
+
+`verifyBlockSignature` checks that signature. -/
 def getBlockSignature (config : Config) (state : BeaconState preset fork)
     (block : BeaconBlock preset fork) (key : Signatures.SecretKey) :
     Except ValidatorDutyError BLSSignature :=
+  -- From PQ a BLS key cannot sign the block.
+  if .pq ≤ fork then throw .noXmssSigner else
   -- The signature of the block under the proposer domain at the epoch of its slot.
   signAtEpoch config state DOMAIN_BEACON_PROPOSER (computeEpochAtSlot preset block.slot) block key
 
-/-- The signature of attestation data, in its target epoch. -/
+/-- Before PQ: the signature of attestation data, in its target epoch.
+
+From PQ the attestation carries a leanXMSS signature, which a BLS key does not make.
+
+So from PQ it fails with `noXmssSigner`; `isValidIndexedAttestation` checks that signature. -/
 def getAttestationSignature (config : Config) (state : BeaconState preset fork)
     (attestationData : AttestationData) (key : Signatures.SecretKey) :
     Except ValidatorDutyError BLSSignature :=
+  -- From PQ a BLS key cannot sign the data.
+  if .pq ≤ fork then throw .noXmssSigner else
   -- The signature of the data under the attester domain at its target epoch.
   signAtEpoch config state DOMAIN_BEACON_ATTESTER attestationData.target.epoch attestationData key
 
@@ -433,10 +445,16 @@ def getContributionAndProofSignature (config : Config) (state : BeaconState pres
 slot's epoch.
 
 The message names its validator, but the signature covers only the data.
-From PQ the message carries a leanXMSS signature, which a BLS key does not make. -/
+
+From PQ the message carries a leanXMSS signature, which a BLS key does not make.
+
+So from PQ it fails with `noXmssSigner`; `isValidIndexedPayloadAttestation` checks that signature.
+-/
 def getPayloadAttestationMessageSignature (config : Config) (state : BeaconState preset fork)
     (message : PayloadAttestationMessage fork) (key : Signatures.SecretKey) :
     Except ValidatorDutyError BLSSignature :=
+  -- From PQ a BLS key cannot sign the data.
+  if .pq ≤ fork then throw .noXmssSigner else
   -- The signature of the data alone under the PTC attester domain at the epoch of its slot.
   signAtEpoch config state DOMAIN_PTC_ATTESTER (computeEpochAtSlot preset message.data.slot)
     message.data key
