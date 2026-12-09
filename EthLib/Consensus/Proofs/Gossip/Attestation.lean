@@ -446,6 +446,37 @@ theorem validateSingleAttestationPq_of_index {pq : .pq ≤ fork}
   simp [validateSingleAttestationPq, dataIndexOutcome, isValidDataIndex, gloas, fresh, notSmall,
     pure, Except.pure]
 
+/-- From PQ, a single attestation whose target is two epochs before the head state's is ignored at
+the age guard (spec 0272625d3, 20877fe42), before any committee is read.
+
+It needs only the checks before the guard to pass: no committee, subnet, signature or ancestry
+read, and no processed state, since the guard returns first. -/
+theorem validateSingleAttestationPq_of_old_target {pq : .pq ≤ fork}
+    {attestation : SingleAttestationPq} {head : BeaconState preset fork} {next : Epoch}
+    (fresh : (attestation.data.target.epoch, attestation.attesterIndex) ∉
+      seen.attestationValidatorEpochs)
+    (index : isValidDataIndex fork attestation.data.index = true)
+    (known : attestation.data.beaconBlockRoot ∈ store.blocks)
+    (validated : attestation.data.beaconBlockRoot ∈ store.blockStates)
+    (clock : voteTimeOutcome config store attestation.data.slot currentTimeMs
+      "attestation slot is from a future slot"
+      "attestation epoch is not current or previous epoch" = .ok accept)
+    (sameEpoch : attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot)
+    (headOf : gossipHeadState config store = .ok head)
+    (nextOf : addChecked attestation.data.target.epoch 1 = .ok next)
+    (old : next < getCurrentEpoch head) :
+    validateSingleAttestationPq config checks seen store statuses pq attestation currentTimeMs
+        subnetId =
+      .ok (.ignore "attestation epoch is older than the head state's previous epoch") := by
+  have voted : votedBlockOutcome store attestation.data.beaconBlockRoot = accept :=
+    votedBlockOutcome_eq_accept.mpr ⟨known, validated⟩
+  have same : (attestation.data.target.epoch ==
+      computeEpochAtSlot preset attestation.data.slot) = true := by simp [sameEpoch]
+  unfold validateSingleAttestationPq
+  simp [dataIndexOutcome, index, fresh, voted, clock, same, headOf, nextOf, old, bind,
+    Except.bind, pure, Except.pure, Except.mapError, ignoreUnless, rejectUnless,
+    ValidationResult.andThenM]
+
 section SinglePq
 
 variable {pq : .pq ≤ fork} {attestation : SingleAttestationPq}
