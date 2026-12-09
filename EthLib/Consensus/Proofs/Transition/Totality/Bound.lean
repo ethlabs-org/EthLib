@@ -145,12 +145,49 @@ structure CapOrder (preset : Preset) : Prop where
   activation : preset.MAX_EFFECTIVE_BALANCE ≤ preset.MIN_ACTIVATION_BALANCE
   /-- The least balance to activate is at most the cap of a compounding validator. -/
   compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA
+  /-- From PQ, the default cap of a compounding validator is at most the largest stored one. -/
+  pq : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_PQ
 
 /-- The mainnet preset orders its effective-balance caps. -/
-theorem CapOrder.mainnet : CapOrder Preset.mainnet := ⟨by decide, by decide⟩
+theorem CapOrder.mainnet : CapOrder Preset.mainnet := ⟨by decide, by decide, by decide⟩
 
 /-- The minimal preset orders its effective-balance caps. -/
-theorem CapOrder.minimal : CapOrder Preset.minimal := ⟨by decide, by decide⟩
+theorem CapOrder.minimal : CapOrder Preset.minimal := ⟨by decide, by decide, by decide⟩
+
+/-- The largest cap on an effective balance at a fork, for any credentials.
+
+It is `MAX_EFFECTIVE_BALANCE` before Electra, and `MAX_EFFECTIVE_BALANCE_ELECTRA` from Electra.
+
+From PQ it is `MAX_EFFECTIVE_BALANCE_PQ`, since compounding credentials store the cap. -/
+def capMaxAt (preset : Preset) (fork : Base.Fork) : Gwei :=
+  if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_PQ
+  else if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA
+  else preset.MAX_EFFECTIVE_BALANCE
+
+/-- The cap of a validator at a fork is at most the largest cap of that fork. -/
+theorem withdrawalMaxEffectiveBalance_le_capMaxAt {preset : Preset} (caps : CapOrder preset)
+    (fork : Base.Fork) (validator : Validator) :
+    withdrawalMaxEffectiveBalance preset fork validator ≤ capMaxAt preset fork := by
+  have activation := UInt64.le_iff_toNat_le.mp caps.compounding
+  have pq := UInt64.le_iff_toNat_le.mp caps.pq
+  unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance capMaxAt
+  rw [UInt64.le_iff_toNat_le]
+  by_cases after : Fork.pq ≤ fork
+  · have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) after
+    by_cases compounding : hasCompoundingWithdrawalCredential validator <;>
+      simp only [after, electra, compounding, decide_true, decide_false, Bool.true_and,
+        Bool.false_and, Bool.and_true, ↓reduceIte, Bool.false_eq_true]
+    · split
+      · rename_i within
+        have fits := Nat.lt_of_le_of_lt within.2 (UInt64.toNat_lt _)
+        simp only [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt fits]
+        exact within.2
+      · exact pq
+    · omega
+  · simp only [after, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    split
+    · split <;> omega
+    · exact Nat.le_refl _
 
 /-- A fold of checked sums succeeds when the start and the list sum below 2^64.
 

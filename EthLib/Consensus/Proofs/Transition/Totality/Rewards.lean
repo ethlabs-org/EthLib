@@ -24,10 +24,13 @@ namespace EthLib.Consensus
 
 open Base Uint64
 
-/-- The largest cap on an effective balance, at any fork and for any credentials. -/
+/-- The largest cap on an effective balance, at any fork and for any credentials.
+
+From PQ, compounding credentials can store a cap up to `MAX_EFFECTIVE_BALANCE_PQ`. -/
 def Preset.largestEffectiveBalance (preset : Preset) : Nat :=
   max preset.MAX_EFFECTIVE_BALANCE.toNat
-    (max preset.MIN_ACTIVATION_BALANCE.toNat preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+    (max preset.MIN_ACTIVATION_BALANCE.toNat
+      (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MAX_EFFECTIVE_BALANCE_PQ.toNat))
 
 /-- The cap on the effective balance of a validator is at most the largest cap. -/
 theorem withdrawalMaxEffectiveBalance_le_largestEffectiveBalance (preset : Preset)
@@ -36,8 +39,16 @@ theorem withdrawalMaxEffectiveBalance_le_largestEffectiveBalance (preset : Prese
       preset.largestEffectiveBalance := by
   unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance Preset.largestEffectiveBalance
   split
-  · split <;> omega
-  · omega
+  · dsimp only
+    split
+    · rename_i within
+      have fits := Nat.lt_of_le_of_lt within.2 (UInt64.toNat_lt _)
+      simp only [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt fits]
+      omega
+    · omega
+  · split
+    · split <;> omega
+    · omega
 
 /-- From Altair, a bound on the base reward of a validator.
 

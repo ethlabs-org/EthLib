@@ -48,6 +48,7 @@ def pq_config(name: str) -> dict[str, JsonValue]:
 def pq_preset(name: str) -> dict[str, JsonValue]:
     return {
         "PTC_SIZE_PQ": {"mainnet": "128", "minimal": "8"}[name],
+        "MAX_EFFECTIVE_BALANCE_PQ": "8192000000000",
         "MAX_ATTESTATION_SIGNATURES_PER_BLOCK": {"mainnet": "1024", "minimal": "128"}[name],
         "MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD": "16",
         "MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD": "64",

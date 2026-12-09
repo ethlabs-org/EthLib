@@ -109,7 +109,7 @@ def getTopSeatCandidates (config : Config) (state : BeaconState preset fork) (pq
   let seats := config.MAX_ACTIVE_VALIDATORS.toNat - min exiting config.MAX_ACTIVE_VALIDATORS.toNat
   let candidates := ((List.range state.validators.data.size).map (·.toUInt64)).filter
     (isSeatCandidate state pq)
-  -- The spec sorts by `MAX_EFFECTIVE_BALANCE_ELECTRA - b`, which orders by `b` from the largest.
+  -- The spec sorts by `MAX_EFFECTIVE_BALANCE_PQ - b`, which orders by `b` from the largest.
   let ranked := candidates.mergeSort fun i j =>
     if effective i != effective j then effective j < effective i
     else if holders.contains i != holders.contains j then holders.contains i
@@ -136,7 +136,7 @@ def effectiveBalanceCapOf (state : BeaconState preset fork) (pq : .pq ≤ fork)
     (index : ValidatorIndex) (validator : Validator) : Gwei :=
   if isActiveValidator validator (getCurrentEpoch state) && !hasSeat state pq index then
     validator.effectiveBalance
-  else getMaxEffectiveBalance preset validator
+  else withdrawalMaxEffectiveBalance preset fork validator
 
 /-- PQ `get_effective_balance_cap`, at spec [03c95d358]: the largest effective balance of a
 validator, above which the sweep withdraws its balance.

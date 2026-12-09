@@ -29,7 +29,8 @@ def getSeatEffectiveBalance (state : BeaconState preset fork) (index : Validator
   let validator ← getValidator state index
   let balance ← getBalance state index
   let rounded := balance - balance % preset.EFFECTIVE_BALANCE_INCREMENT
-  return max validator.effectiveBalance (min rounded (getMaxEffectiveBalance preset validator))
+  return max validator.effectiveBalance
+    (min rounded (withdrawalMaxEffectiveBalance preset fork validator))
 
 /-- PQ `move_to_attesting_set`, at spec 488ade24c: the state in which a validator joins the
 attesting set at the consolidation epoch for an effective balance, and that epoch.
@@ -119,6 +120,7 @@ def increaseFrozenEffectiveBalance (state : BeaconState preset fork) (pq : .pq �
   let sum ← liftArith (addChecked validator.effectiveBalance amount)
   let raised := sum - amount % preset.EFFECTIVE_BALANCE_INCREMENT
   state.setValidator index
-    { validator with effectiveBalance := min raised (getMaxEffectiveBalance preset validator) }
+    { validator with
+      effectiveBalance := min raised (withdrawalMaxEffectiveBalance preset fork validator) }
 
 end EthLib.Consensus

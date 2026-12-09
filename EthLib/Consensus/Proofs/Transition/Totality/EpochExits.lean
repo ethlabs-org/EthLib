@@ -1584,6 +1584,12 @@ private theorem processPendingDepositsPq_carry {config : Config} {checks : Signa
 def bidCap (preset : Preset) : Nat :=
   max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat
 
+/-- The largest bid of an admission at a fork: `bidCap` before PQ.
+
+From PQ compounding credentials can store a cap up to `MAX_EFFECTIVE_BALANCE_PQ`. -/
+def bidCapAt (preset : Preset) (fork : Base.Fork) : Nat :=
+  if .pq ≤ fork then max preset.MAX_EFFECTIVE_BALANCE_PQ.toNat (bidCap preset) else bidCap preset
+
 private theorem getMaxEffectiveBalance_le_bidCap (validator : Validator) :
     (getMaxEffectiveBalance preset validator).toNat ≤ bidCap preset := by
   unfold getMaxEffectiveBalance bidCap

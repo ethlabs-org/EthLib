@@ -60,12 +60,51 @@ def getMaxEffectiveBalance (preset : Preset) (validator : Validator) : Gwei :=
   if hasCompoundingWithdrawalCredential validator then preset.MAX_EFFECTIVE_BALANCE_ELECTRA
   else preset.MIN_ACTIVATION_BALANCE
 
+/-- PQ `bytes_to_uint16`: the integer of two bytes, little-endian. -/
+def bytesToUint16 (low high : UInt8) : UInt16 :=
+  low.toUInt16 + 256 * high.toUInt16
+
 /-- The largest effective balance of a validator at a fork.
 
-Before Electra it is the same for every validator. -/
+Before Electra it is the same for every validator.
+
+From PQ it is PQ `get_max_effective_balance`, at spec [b002504af] (commit 8a8cf639f).
+
+Bytes 1 and 2 of compounding credentials then hold it in ETH, little-endian.
+
+Zero, or a value outside `[MIN_ACTIVATION_BALANCE, MAX_EFFECTIVE_BALANCE_PQ]`, means the default.
+
+That default is `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+
+[b002504af]: https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#modified-get_max_effective_balance -/
 def withdrawalMaxEffectiveBalance (preset : Preset) (fork : Base.Fork) (validator : Validator) :
     Gwei :=
+  if .pq ≤ fork && hasCompoundingWithdrawalCredential validator then
+    -- The stored maximum, `increments * EFFECTIVE_BALANCE_INCREMENT`.
+    --
+    -- The spec multiplies in `Gwei`; a value in the range fits 64 bits, so the product is exact.
+    let credentials := validator.withdrawalCredentials
+    let increments := bytesToUint16 credentials[1] credentials[2]
+    let stored := increments.toNat * preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+    if preset.MIN_ACTIVATION_BALANCE.toNat ≤ stored ∧ stored ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
+      then stored.toUInt64
+    else preset.MAX_EFFECTIVE_BALANCE_ELECTRA
   -- From Electra by the credentials, and before it `MAX_EFFECTIVE_BALANCE` for every validator.
-  if .pectra ≤ fork then getMaxEffectiveBalance preset validator else preset.MAX_EFFECTIVE_BALANCE
+  else if .pectra ≤ fork then getMaxEffectiveBalance preset validator
+  else preset.MAX_EFFECTIVE_BALANCE
+
+/-- PQ `set_max_effective_balance`, at spec [b002504af] (commit 8a8cf639f).
+
+It stores a maximum effective balance in bytes 1 and 2 of the credentials, in ETH, little-endian.
+
+The spec calls it only with `MAX_EFFECTIVE_BALANCE_PQ`, whose count of ETH fits 16 bits.
+
+[b002504af]: https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#new-set_max_effective_balance -/
+def setMaxEffectiveBalance (preset : Preset) (validator : Validator) (maxEffectiveBalance : Gwei) :
+    Validator :=
+  let increments := (maxEffectiveBalance / preset.EFFECTIVE_BALANCE_INCREMENT).toUInt16
+  { validator with
+    withdrawalCredentials := (validator.withdrawalCredentials.set 1 increments.toUInt8).set 2
+      (increments >>> 8).toUInt8 }
 
 end EthLib.Consensus

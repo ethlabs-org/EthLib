@@ -194,6 +194,8 @@ structure Preset where
   MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD : UInt64
   /-- From PQ: the number of members of each payload timeliness committee. -/
   PTC_SIZE_PQ : UInt64
+  /-- From PQ: the largest maximum effective balance that compounding credentials can store. -/
+  MAX_EFFECTIVE_BALANCE_PQ : UInt64
   /-- From PQ: the most attestation signatures carried by one block. -/
   MAX_ATTESTATION_SIGNATURES_PER_BLOCK : UInt64
   /-- From PQ: the most voluntary exit requests in one execution payload. -/
@@ -302,6 +304,7 @@ def mainnet : Preset where
   MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD := 2 ^ 10
   MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD := 2 ^ 10
   PTC_SIZE_PQ := 2 ^ 7
+  MAX_EFFECTIVE_BALANCE_PQ := 2 ^ 13 * 10 ^ 9
   MAX_ATTESTATION_SIGNATURES_PER_BLOCK := 2 ^ 10
   MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD := 2 ^ 4
   MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD := 2 ^ 6

@@ -298,8 +298,7 @@ theorem updateEffectiveBalance_aligned {index : Nat}
     unfold effectiveBalanceCapOf
     split
     · exact old
-    · unfold getMaxEffectiveBalance
-      split <;> first | exact maxAligned.2.2 | exact maxAligned.2.1
+    · exact withdrawalMaxEffectiveBalance_aligned maxAligned validator
   · exact withdrawalMaxEffectiveBalance_aligned maxAligned validator
 
 /-- The update of the effective balances keeps them aligned.
@@ -1901,9 +1900,9 @@ private theorem updateEffectiveBalance_hysteresisAt (bands : preset.IncrementWit
         -- The write changes neither the activity nor the largest effective balance.
         have active : isActiveValidator { validator with effectiveBalance := effectiveBalance } =
             isActiveValidator validator := rfl
-        have largest : getMaxEffectiveBalance preset
+        have largest : withdrawalMaxEffectiveBalance preset fork
             { validator with effectiveBalance := effectiveBalance } =
-            getMaxEffectiveBalance preset validator := rfl
+            withdrawalMaxEffectiveBalance preset fork validator := rfl
         rw [active, largest] at below
         -- An active validator without a seat is capped at its own effective balance.
         by_cases guard : (isActiveValidator validator (getCurrentEpoch state) &&

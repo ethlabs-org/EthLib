@@ -114,14 +114,24 @@ def processWithdrawalRequest (config : Config) (state : BeaconState preset fork)
   -- Any other amount asks for a partial withdrawal.
   else requestPartialWithdrawal config state electra index validator request.amount owed
 
-/-- From Electra: whether a validator may switch to compounding credentials on a request. -/
+/-- From Electra: whether a validator may switch to compounding credentials on a request.
+
+From PQ a compounding validator may too, while its maximum is below `MAX_EFFECTIVE_BALANCE_PQ`.
+
+PQ `is_valid_switch_to_compounding_request` adds that at spec [b002504af] (commit 8a8cf639f).
+
+[b002504af]: https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#modified-is_valid_switch_to_compounding_request -/
 def isValidSwitchToCompoundingRequest (state : BeaconState preset fork)
     (request : ConsolidationRequest) (validator : Validator) : Bool :=
   -- The request comes from the address of its credentials, which have the prefix `0x01`.
   --
+  -- From PQ they may instead be compounding, with a maximum below `MAX_EFFECTIVE_BALANCE_PQ`.
+  --
   -- The validator is active, and its exit epoch is `FAR_FUTURE_EPOCH`.
   credentialAddress validator.withdrawalCredentials == request.sourceAddress &&
-    hasEth1WithdrawalCredential validator &&
+    (hasEth1WithdrawalCredential validator ||
+      .pq ≤ fork && hasCompoundingWithdrawalCredential validator &&
+        withdrawalMaxEffectiveBalance preset fork validator < preset.MAX_EFFECTIVE_BALANCE_PQ) &&
     isActiveValidatorAtFork fork validator (getCurrentEpoch state) &&
     validator.exitEpoch == FAR_FUTURE_EPOCH
 
@@ -147,7 +157,17 @@ def queueConsolidation (config : Config) (state : BeaconState preset fork)
 
 /-- From Electra: the state after a consolidation request.
 
-A known key at a position of `2^64` or more is an overflow. -/
+A known key at a position of `2^64` or more is an overflow.
+
+From PQ a switch of a compounding validator raises its stored maximum to `MAX_EFFECTIVE_BALANCE_PQ`.
+
+That is the new first branch of PQ `switch_to_compounding_validator`, at spec [b002504af].
+
+Commit 8a8cf639f adds that branch.
+
+The branch sits here, so `switchToCompoundingValidator` keeps the Electra switch.
+
+[b002504af]: https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#modified-switch_to_compounding_validator -/
 def processConsolidationRequest (config : Config) (state : BeaconState preset fork)
     (electra : .pectra ≤ fork) (request : ConsolidationRequest) :
     Except TransitionError (BeaconState preset fork) := do
@@ -159,8 +179,12 @@ def processConsolidationRequest (config : Config) (state : BeaconState preset fo
   if request.sourcePubkey == request.targetPubkey then
     let some position := findValidatorByPubkey state request.sourcePubkey | return state
     let index ← liftAccessor (liftArith (ofNatChecked position.val))
-    if isValidSwitchToCompoundingRequest state request state.validators.data[position] then
-      liftAccessor (switchToCompoundingValidator state electra index)
+    let validator := state.validators.data[position]
+    if isValidSwitchToCompoundingRequest state request validator then
+      if .pq ≤ fork && hasCompoundingWithdrawalCredential validator then
+        liftAccessor (state.setValidator index
+          (setMaxEffectiveBalance preset validator preset.MAX_EFFECTIVE_BALANCE_PQ))
+      else liftAccessor (switchToCompoundingValidator state electra index)
     else return state
   else
     -- The request is ignored while the pending consolidations are at their limit.

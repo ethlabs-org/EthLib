@@ -146,10 +146,21 @@ theorem withdrawalMaxEffectiveBalance_aligned (maxAligned : MaxEffectiveBalances
       0 := by
   unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance
   split
-  · split
+  · dsimp only
+    split
+    · -- A stored cap is a whole number of increments, and it fits 64 bits.
+      rename_i within
+      have fits := Nat.lt_of_le_of_lt within.2 (UInt64.toNat_lt _)
+      apply UInt64.toNat_inj.mp
+      simp only [UInt64.toNat_mod, UInt64.toNat_ofNat', Nat.toUInt64_eq, UInt64.toNat_zero]
+      rw [Nat.mod_eq_of_lt fits]
+      exact Nat.mul_mod_left _ _
     · exact maxAligned.2.2
-    · exact maxAligned.2.1
-  · exact maxAligned.1
+  · split
+    · split
+      · exact maxAligned.2.2
+      · exact maxAligned.2.1
+    · exact maxAligned.1
 
 /-- A registry within the limit of the preset fits 64-bit validator indices. -/
 theorem BeaconState.RegistryWithinLimit.indexable {state : BeaconState preset fork}
