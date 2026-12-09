@@ -1995,7 +1995,7 @@ theorem prefix_envelope (h : Setting config checks g split fin pulled anc counte
 
 /-- A cap at a state of the Electra forks is at most the top cap of its fork. -/
 theorem capAt_le_capMax {z : ForkedBeaconState preset} (caps : CapOrder preset)
-    (electra : .pectra ≤ z.fork) (i : ℕ) :
+    (_electra : .pectra ≤ z.fork) (i : ℕ) :
     PinTerms.capAt z i ≤ (capMaxAt preset z.fork).toNat := by
   cases found : z.state.validators.data[i]? with
   | none => simp [PinTerms.capAt, found]
@@ -2756,8 +2756,8 @@ theorem existing_low_explicit
       effectiveAt (⟨fork, fin⟩ : ForkedBeaconState preset) v.toNat := rfl
   have capped : effectiveAt (⟨fork, fin⟩ : ForkedBeaconState preset) v.toNat ≤
       (withdrawalMaxEffectiveBalance preset fork val).toNat :=
-    DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax shared h.genesis h.caps
-      initial
+    DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax_of_lt_pq shared h.genesis h.caps
+      initial h.beforePq
   have toCounted := UInt64.le_iff_toNat_le.mp h.later
   have nearC := h.near
   have arith := low_arith preset.EFFECTIVE_BALANCE_INCREMENT.toNat preset.downwardBand ρn ρd
@@ -3127,8 +3127,8 @@ theorem lowEB_slashed (h : Setting config checks g split fin pulled anc counted 
   obtain ⟨ρn, ρd, positive, leaky, above⟩ := leak_rate config pulled anc fin incPos i.toNat
   have capped : effectiveAt (⟨fork, fin⟩ : ForkedBeaconState preset) i.toNat ≤
       (withdrawalMaxEffectiveBalance preset fork val).toNat :=
-    DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax shared h.genesis h.caps
-      initial
+    DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax_of_lt_pq shared h.genesis h.caps
+      initial h.beforePq
   have finEq : balanceAt fin i.toNat =
       effectiveAt (⟨fork, fin⟩ : ForkedBeaconState preset) i.toNat := rfl
   have base0Eq := Internal.base0_of_found config pulled anc fin initial
@@ -3280,8 +3280,8 @@ private theorem floorC_stay (h : Setting config checks g split fin pulled anc co
   have inside : i.toNat < fin.validators.data.size := (Array.getElem?_eq_some_iff.mp initial).1
   have cappedFin : effectiveAt (⟨fork, fin⟩ : ForkedBeaconState preset) i.toNat ≤
       (withdrawalMaxEffectiveBalance preset fork val).toNat :=
-    DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax toFin h.genesis h.caps
-      initial
+    DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax_of_lt_pq toFin h.genesis h.caps
+      initial h.beforePq
   rw [hfin]
   refine (Internal.Run.effective_floor_pair rp (forkEnd rest) h.electra i.toNat inside 0 0 0 0 0
     0).2.1 alignedFin ?_ ?_
@@ -3354,8 +3354,8 @@ private theorem floorC_stay (h : Setting config checks g split fin pulled anc co
     have splitDebit := Internal.floorPenaltyDebit_sum i.toNat segEv
     have cappedW : effectiveAt (⟨fork, wS⟩ : ForkedBeaconState preset) i.toNat ≤
         (withdrawalMaxEffectiveBalance preset fork valW).toNat :=
-      DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax (toFin.append pre) h.genesis
-        h.caps initialW
+      DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax_of_lt_pq (toFin.append pre)
+        h.genesis h.caps initialW h.beforePq
     have preEpoch := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
     have restEpoch := UInt64.le_iff_toNat_le.mp
       (currentEpoch_le_of_chainSteps (after.append rest).chainSteps)
@@ -3384,6 +3384,11 @@ private theorem floorC_stay (h : Setting config checks g split fin pulled anc co
       exact ⟨r1, r2, whole⟩
     obtain ⟨w, found, mono⟩ := r1.validatorCap_mono h.caps
       i.toNat val initial
+    -- Before PQ the bound is the cap.
+    have pEarly : p.fork < .pq :=
+      Nat.lt_of_le_of_lt (fork_le_of_chainSteps r2.chainSteps) h.beforePq
+    rw [capBoundAt_of_lt_pq (Nat.lt_of_le_of_lt (fork_le_of_chainSteps r1.chainSteps) pEarly),
+      capBoundAt_of_lt_pq pEarly] at mono
     have := UInt64.le_iff_toNat_le.mp mono
     simp only [PinTerms.capAt, found, Option.map_some, Option.getD_some]
     exact cappedFin.trans this
