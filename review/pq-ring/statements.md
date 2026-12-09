@@ -36,15 +36,17 @@ The ring removes these (sketch :27–40, :322). Their rows on pin-b002504 are no
 
 | Lane | Thread or side | Holds |
 | --- | --- | --- |
-| R2 | fradamt box, pq-ring-finality | snapshot rule, the orbit-v2 counterexample, `PqRing.Registration` |
-| R3 | T-01a25b72-60d8 | slot and window well-formedness (r565) |
+| R2 | fradamt box, pq-ring-finality | snapshot rule, the orbit-v2 counterexample, `PqRing.Registration`, the PQ arm of `RegistrationsKept` |
+| R3 | T-01a25b72-60d8 | slot well-formedness and `staleAttestingSet` (r565) |
 | R4 | T-01a25b72-67f0 | admission bound, WS, departure bound with chains (r564, r565) |
 | lane E | Caspar | membership well-formedness (r565) |
 | group 1 | Caspar | rows R4 does not hold, starting with the crossing port, after EpochExits (r565) |
 | L6 | Caspar | orbit issuance, `PqRing.OrbitIssuance` (r559, r564) |
 | L8 | Caspar | upgrade sets U1–U6 (r558); the PQ late-registration port into EthLib; `KeysKept` (r564) |
-| lane D | Caspar | window W0–W3 and fast confirmation FC1/FC2, against fix (a) (r564, r565) |
-| L5 | Caspar | the retirement map (r556) |
+| lane D | Caspar | window W0–W3 with `epochOutsideRing`, and fast confirmation FC1/FC2, against fix (a) (r564, r565) |
+| L5 | Caspar | the retirement map (r556); the FFG boundary link at F−1 |
+| bc0d | Pari | accountable safety on the ring (r568) |
+| b306 | Pari | the Heze arm of `RegistrationsKept`, by its churn term (r568) |
 
 ## Carried over from the top-N work
 
@@ -52,11 +54,11 @@ Each family keeps its statement. The column "Ring change" says what reads differ
 
 | Family | Statement, informally | Sketch | Ring change | Owner |
 | --- | --- | --- | --- | --- |
-| Deposits | the D port: a deposit credits the balance; `applyPendingDeposit_*` at every fork | :36, :331 | the seat-replacement arms go. Activations revert to Heze's Electra pass with no limit, so the PQ branch of `processRegistryUpdates` (spec :1852, "no activations") is restored, and Q (an activation needs an eligibility epoch) holds again by the Electra rule | unclaimed; waits for the spec branch |
+| Deposits | the D port: a deposit credits the balance; `applyPendingDeposit_*` at every fork | :36, :331 | the seat-replacement arms go. Activations revert to Heze's Electra pass with no limit, so the PQ branch of `processRegistryUpdates` (spec :1852, "no activations") is restored, and Q (an activation needs an eligibility epoch) holds again by the Electra rule | waits for the spec branch |
 | Queue restart | the departure queues restart at the upgrade (`crossing_queueCarry`, possibly restorable) | none (fork.md unchanged) | none | pin row (F2); no ring work |
 | Caps and switch | EB ≤ `capBoundAt`; `capMaxAt`; the switch raises the stored cap; `capRiseExcess` | :37, :331 | the freeze goes, so the sweep, EB updates and consolidations are Heze's with key merge's `get_max_effective_balance`. The "EB above the cap is unswept" finding stays: it comes from option (g)'s stored cap (:37) | pin rows (L6); no ring work until the spec branch |
 | Records from F | the upgrade's selection is the only counted set from F | :82, :303–313 | records from F become sets from F: the upgrade writes the sets of F and F+1, and F−2, F−1 stay empty. **Law:** every index in `core ∪ orbit` of a set from F is registered and a candidate at that epoch | lane E (membership, r565) |
-| FFG boundary | F−1 is justified only by Heze's processing (r454) | :82, :120–121 | the same link: `getAttestingSet` returns the empty set before `fork.epoch`, and the sets of F−2 and F−1 are empty | unclaimed |
+| FFG boundary | F−1 is justified only by Heze's processing (r454) | :82, :120–121 | the same link: `getAttestingSet` returns the empty set before `fork.epoch`, and the sets of F−2 and F−1 are empty | L5 |
 | Rewards cut | the PQ arm of run-level rewards totality is cut (r488) | :282–300 | the reserve-issuance rework stops (r551). **New totality premise:** `scaleOrbitDeltas` multiplies, so it is total when `delta · orbitCandidateCount < 2^64` for each orbit delta (sketch :94: below about 10^14 Gwei) | L6, with orbit issuance (`C < 2^31` as a lemma hypothesis, r564) |
 | Finality laws | a candidate's eligibility epoch is finalized (`finalized ≠ FAR` premises, r483) | :128–146 | `is_refill_candidate`'s finality test becomes `has_finalized_registration`, shared by the core, the orbit and proposers. See the snapshot rule below | R2 |
 
@@ -66,8 +68,8 @@ Each family keeps its statement. The column "Ring change" says what reads differ
 | --- | --- | --- | --- |
 | **Membership.** The core ⊆ registered, attesting-eligible validators, with no duplicates and sorted; `core ∩ orbit = ∅`; `orbit ⊆ pool = candidates \ core`; `core.length ≤ MAX_ACTIVE_VALIDATORS`; `orbit.length = min(ORBIT_SIZE, orbitCandidateCount)` ≤ `ORBIT_SIZE` | :10–14, :228–243, :330 | `computeCore`, `computeOrbit`, `processAttestingSetUpdate` | lane E (r565) |
 | **Accumulator matches the admitted entrants.** `coreEntryBalance` after an update is the budget left when an entrant waits, and 0 otherwise | :202–225 | `admitEntrants`, `computeCore` | lane E (r565) |
-| **Core monotone in candidacy.** The core of e+1 is the core of e less non-candidates, plus entrants, less displaced members. A displaced member has the smallest EB, the highest index on a tie, and the entrant's EB is strictly larger. Kernel control: `PqRing.EnterCoreControl` | :173–191, :210–211 | `canEnterCore`, `enterCore`, `getSmallestCoreValidatorIndex` | unclaimed (membership; lane E by default) |
-| **No exiting entrant.** Every validator that enters the core has `exit_epoch = FAR_FUTURE_EPOCH` | :61, :149–160 | `getCoreEntrants` | unclaimed (membership; lane E by default) |
+| **Core monotone in candidacy.** The core of e+1 is the core of e less non-candidates, plus entrants, less displaced members. A displaced member has the smallest EB, the highest index on a tie, and the entrant's EB is strictly larger. Kernel control: `PqRing.EnterCoreControl` | :173–191, :210–211 | `canEnterCore`, `enterCore`, `getSmallestCoreValidatorIndex` | lane E |
+| **No exiting entrant.** Every validator that enters the core has `exit_epoch = FAR_FUTURE_EPOCH` | :61, :149–160 | `getCoreEntrants` | lane E |
 | **Slots hold their epoch.** After `initialRingState`, `upgradeAttestingSets` and each `processAttestingSetUpdate`, every slot read in the window holds that epoch's set. An in-window read succeeds, and a stale slot fails with `staleAttestingSet` | :118–125, fix (a) | `getAttestingSet`, `RingState.withSet` | R3 (r565) |
 | **Accumulator bound.** `coreEntryBalance < MAX_EFFECTIVE_BALANCE_PQ` after every update, given EB ≤ `MAX_EFFECTIVE_BALANCE_PQ` | :57–59, :202–225 | `admitEntrants`, `computeCore` | R4 |
 | **Entry budget.** Over Δe consecutive updates, the EB that enters the core is ≤ `coreEntryBalance₀ + Σ churn_e / 2 − coreEntryBalance_Δe`, so it is < `MAX_EFFECTIVE_BALANCE_PQ + Δe · max churn / 2`. In one epoch it is < `MAX_EFFECTIVE_BALANCE_PQ` + one budget (:65) | :59, :65, :194–199 | `getCoreEntryBudget`, `admitEntrants` | R4 |
@@ -79,13 +81,13 @@ Each family keeps its statement. The column "Ring change" says what reads differ
 | **PQ late registration in EthLib.** b002504af :2658–2713 ported into EthLib proper, with R2's translation as the reference; registrations become append-only until exit initiation; then `KeysKept` | :132–133 | `processValidatorPqRegistrationRequest` at PQ | L8 (r564) |
 | **Orbit issuance, deterministic.** For one flag in one epoch, the K orbit validators' scaled rewards sum to at most C · r_max, where C = `orbitCandidateCount` and r_max is the largest unscaled orbit reward. With r_max at most the reward at b_max, the largest pool EB, which is at most the core cutoff: orbit issuance per epoch ≤ C · b_max · base reward (r551 §4). C/K expectations go in prose only | :86–100, :282–300 | `scaleOrbitDeltas`, `RingState.previousSet` | L6 (r559) |
 | **Unscaled outside the orbit.** Core rewards, and inactivity penalties everywhere, are not scaled | :296–300 | `scaleOrbitDeltas` | L6 (r559) |
-| **Byzantine orbit stake is a hypothesis; accountable safety.** Safety statements take a bound on Byzantine stake in the orbit as a premise, and orbit membership is never assumed honest. ≥ ⅓ of counted stake is slashable, less the orbit weight and less one epoch's entrants (:64–67) | :64–67 | statement premise | group 1, with the crossing port, after R4's drift bound (r565) |
+| **Byzantine orbit stake is a hypothesis; accountable safety.** Safety statements take a bound on Byzantine stake in the orbit as a premise, and orbit membership is never assumed honest. ≥ ⅓ of counted stake is slashable, less the orbit weight and less one epoch's entrants (:64–67) | :64–67 | statement premise | bc0d (r568). L6 keeps orbit issuance and the unscaled row; group 1 keeps the crossing port |
 | **Upgrade sets.** `upgradeAttestingSets` writes F and F+1: the core is the top `MAX_ACTIVE_VALIDATORS` entrants with no budget, the orbit is drawn from the rest, F−2 and F−1 are empty, and `coreEntryBalance = 0` | :82, :303–313 | `upgradeAttestingSets`, `upgradeAttestingSet`, `initialRingState` | L8, U1–U6 (r558) |
 | **Upgrade burst.** The core of F+2 differs from that of F+1 by at most one budget, not the whole top N | :65, :303 | the same plus `computeCore` | L8, U1–U6 (r558) |
-| **Window.** `getActiveValidatorIndices s e` is defined for `current − 2 ≤ e ≤ current + MIN_SEED_LOOKAHEAD + 1`; a read outside fails the epoch assert (`epochOutsideRing`) | :69–78, :118–125 | `getActiveValidatorIndices` | lane D, W0–W3 (r564). Its stale-slot half is R3's row above |
+| **Window.** `getActiveValidatorIndices s e` is defined for `current − 2 ≤ e ≤ current + MIN_SEED_LOOKAHEAD + 1`; a read outside fails the epoch assert (`epochOutsideRing`) | :69–78, :118–125 | `getActiveValidatorIndices` | lane D, W0–W3 (r564); `staleAttestingSet` is R3's row above |
 | **Fast confirmation reads the pulled-up head state** (`get_slot_committee`), so it never asks a ring outside its window | :76–78 | not in the model yet; waits for the spec's fork-choice override | lane D, FC1/FC2 (r564) |
-| **Ordering.** `process_attesting_set_update` runs after the EB updates and before `process_ptc_window`, so the PTC of E+2 reads the set of E+2 | :74, :271–279 | to place in the epoch schedule when the spec lands | unclaimed |
-| **Proposers are candidates.** A proposer at PQ has a finalized registration, as the core and the orbit do | :38 | waits for the spec's proposer rule | unclaimed |
+| **Ordering.** `process_attesting_set_update` runs after the EB updates and before `process_ptc_window`, so the PTC of E+2 reads the set of E+2 | :74, :271–279 | to place in the epoch schedule when the spec lands | waits for the spec branch |
+| **Proposers are candidates.** A proposer at PQ has a finalized registration, as the core and the orbit do | :38 | waits for the spec's proposer rule | waits for the spec branch |
 
 ## Crossing safety: reusing Thomas's M6g (upstream `pq` cc6c41d9a)
 
@@ -114,11 +116,11 @@ This section is read only and checks two questions. Sources: ethereum/EthLib `Co
 
 **`RegistrationsKept`: not before PQ; the PQ arm may follow from the append-only rule.**
 - **Before PQ it stays an assumption.** As M6g states it, `RegistrationsKeptAt` reads only Heze states, from x to the state the upgrade reads. Before PQ, `removeValidatorPqRegistration` (Mutators.lean:164–170) drops a registration when an exit or a consolidation starts (`initiateValidatorExit`, Requests.lean:155). So "registered at x and still active at the upgrade, hence still registered" fails in our fork as it does upstream. The snapshot rule is a PQ-side rule and says nothing about these removals.
-- **At PQ the registration stays.** From PQ, `removeValidatorPqRegistration` keeps the list (Mutators.lean:169; spec b002504af :1546, :1575, r567). With the late-registration port, registrations are append-only up to exit initiation (r564). So a PQ-side arm, an index registered at a PQ state keeps its registration at every later state of the run, may follow from `RegistrationsAppend` alone. A ring crossing statement whose x is at or after F would then need no `RegistrationsKept` premise. **R2 is checking this (r567).**
-- **An unchecked candidate for the pre-PQ arm, on hold (r556):** bound the stake that loses its registration in the window by the exit and consolidation churn booked in it, through our near exit reserve bound `Run.exitReserveWithin_le`. That turns the assumption into a churn term.
+- **At PQ the registration stays.** From PQ, `removeValidatorPqRegistration` keeps the list (Mutators.lean:169; spec b002504af :1546, :1575, r567). With the late-registration port, registrations are append-only up to exit initiation (r564). So a PQ-side arm, an index registered at a PQ state keeps its registration at every later state of the run, may follow from `RegistrationsAppend` alone. A ring crossing statement whose x is at or after F would then need no `RegistrationsKept` premise. **R2 states this PQ arm: a registration kept through exit (r568).**
+- **The churn term for the Heze arm, b306 (r568), hold lifted:** bound the stake that loses its registration in the window by the exit and consolidation churn booked in it, through our near exit reserve bound `Run.exitReserveWithin_le`. That turns the assumption into a churn term.
 
 **`PqEntryDriftWithin`: no, and in the ring it is replaced rather than discharged.** Its `forkDrift t high ≤ bound` is the wrong drift for the ring (point 1). The ring's PQ drift bound comes from the entry budget (R4) and the core/orbit well-formedness and orbit size (R3), not from finality. Its `forkGuardAt t high` half stays a run condition.
 
 **The role of R2's finality lemma** is the key question, not the drift: it makes a counted index carry one key on both branches. The upstream port could then count by key again for PQ quorums, which `DriftBridge` already relates to the by-index count while keys are kept.
 
-**Coordination:** the integrator forwarded this section, the late-registration prerequisite and the removal at exit start to R2 (r556).
+**Coordination:** the integrator forwarded this section, the late-registration prerequisite and the Heze removal at exit start to R2 (r556).
