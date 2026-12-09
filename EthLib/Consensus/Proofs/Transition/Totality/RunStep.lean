@@ -235,7 +235,9 @@ private theorem Shaped.le_drawCap_of_lt_electra (shaped : Shaped state) (before 
   intro validator member
   have := UInt64.le_iff_toNat_le.mp (shaped.capped validator member)
   have electra : ¬ Fork.pectra ≤ fork := Nat.not_le_of_lt before
-  simpa only [withdrawalMaxEffectiveBalance, drawCap, electra, ↓reduceIte] using this
+  have pq : ¬ Fork.pq ≤ fork := fun pq => electra (Nat.le_trans (by decide) pq)
+  rw [drawCap_eq_capMaxAt]
+  simpa [withdrawalMaxEffectiveBalance, capMaxAt, electra, pq] using this
 
 /-- Before Electra, each effective balance in increments, times their sum, fits in 64 bits. -/
 private theorem RunBounded.product (holds : RunBounded config start budget elapsed state)
@@ -304,19 +306,16 @@ private theorem slot_lt_of_epoch (positive : preset.DivisorsPositive) :
   rw [getCurrentEpoch_toNat, Nat.succ_mul]
   exact Nat.lt_div_mul_add spe
 
-/-- From Electra, each effective balance of a shaped state is at most the cap of the draw.
+/-- Each effective balance of a shaped state is at most the cap of the draw.
 
-The activation balance must be at most the cap of a compounding validator. -/
-private theorem Shaped.le_drawCap_of_electra (shaped : Shaped state) (electra : .pectra ≤ fork)
-    (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA) :
+The caps of the preset must be ordered. -/
+private theorem Shaped.le_drawCap (shaped : Shaped state) (caps : CapOrder preset) :
     ∀ validator ∈ state.validators.data,
       validator.effectiveBalance.toNat ≤ drawCap preset fork := by
   intro validator member
-  have := UInt64.le_iff_toNat_le.mp (shaped.capped validator member)
-  have ordered := UInt64.le_iff_toNat_le.mp compounding
-  simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, electra, ↓reduceIte] at this
-  simp only [drawCap, electra, ↓reduceIte]
-  split at this <;> omega
+  rw [drawCap_eq_capMaxAt]
+  exact (UInt64.le_iff_toNat_le.mp (shaped.capped validator member)).trans
+    (UInt64.le_iff_toNat_le.mp (withdrawalMaxEffectiveBalance_le_capMaxAt caps fork validator))
 
 /-- The increment is positive. -/
 theorem increment_pos (positive : preset.DivisorsPositive) :
@@ -533,7 +532,12 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
             Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ loadLe))
               loadRoom.2.2⟩)
           draws.proposers draws.ptc (invariant.records pq)
-          conditions.capRoom quotients.reserve headroom
+          (by
+            have room := conditions.capRoom
+            have := UInt64.le_iff_toNat_le.mp conditions.caps.pq
+            simp only [capMaxAt, show Fork.pq ≤ Fork.pq from by decide, ↓reduceIte] at room
+            omega)
+          quotients.reserve headroom
       have beforePq : fork < .pq := Nat.lt_of_not_le pq
       exact processEpoch_total_of_electra electra beforePq conditions.positive
         conditions.configPositive
@@ -774,7 +778,7 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
   | pectra =>
     exact ⟨by omega, conditions.lookahead, by omega,
       fun offset within => ⟨sizeLe.trans load.2.2, draws offset within
-        (shaped.le_drawCap_of_electra (by decide) conditions.caps.compounding)
+        (shaped.le_drawCap conditions.caps)
         (sizeLe.trans load.2.2)⟩⟩
   | fusaka =>
     have pending : pendingDepositSum pre =
@@ -782,7 +786,7 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
       simp only [pendingDepositSum, (by decide : Fork.pectra ≤ .fusaka), ↓reduceDIte]
     refine ⟨by omega, conditions.lookahead, by omega, conditions.positive.slotsPerEpoch,
       fun offset within => ⟨draws offset within
-        (shaped.le_drawCap_of_electra (by decide) conditions.caps.compounding)
+        (shaped.le_drawCap conditions.caps)
         (sizeLe.trans load.2.2)
         (Nat.lt_of_le_of_lt (Nat.mul_le_mul (Nat.le_max_left _ _) sizeLe) loadRoom.2.1),
         -- At Fulu the state holds no attester records.
@@ -806,7 +810,7 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
       have hi : i < pre.validators.data.size := size ▸ ho
       have kept := (computeValidators_kept outOk i hi ho).2.2.1
       rw [kept]
-      have := shaped.le_drawCap_of_electra (by decide) conditions.caps.compounding
+      have := shaped.le_drawCap conditions.caps
         pre.validators.data[i] (Array.getElem_mem hi)
       have hegota : Fork.pectra ≤ Fork.hegota := by decide
       have pq : Fork.pectra ≤ Fork.pq := by decide
