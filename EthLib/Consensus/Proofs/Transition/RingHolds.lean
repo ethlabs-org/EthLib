@@ -7,13 +7,15 @@ public import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 
 The port of R3's `RingHolds` (`review/pq-ring/PqRing/WellFormed.lean`) to the library.
 
-From the fork epoch on, a read of an epoch succeeds exactly when that epoch is in the window of
-the current epoch, one before to one after.
+From the fork epoch on, a read succeeds exactly in the window of the current epoch.
+
+That window runs from one epoch before to one after.
 
 The upgrade fills the window of its epoch.
 
-The attesting set update at epoch `E` writes `E + 2` over the slot of `E - 1`, which moves the
-window to `E + 1`, and the slot that ends the epoch moves the current epoch there.
+The attesting set update at epoch `E` writes `E + 2` over the slot of `E - 1`.
+
+That moves the window to `E + 1`, and the slot that ends the epoch moves the current epoch there.
 
 Every other step keeps every read.
 
@@ -168,8 +170,9 @@ theorem RingHolds.of_processAttestingSetUpdate
 
 /-- The upgrade writes the sets of its epoch and the next over a ring of empty sets.
 
-So it fills the window of its epoch, from its fork epoch on, and keeps the fork versions and the
-slot. -/
+So it fills the window of its epoch, from its fork epoch on.
+
+It keeps the fork versions and the slot. -/
 theorem RingHolds.of_upgradeAttestingSets (three : preset.ATTESTING_SET_EPOCHS = 3)
     {p q : BeaconState preset .pq} (ok : upgradeAttestingSets config p = .ok q)
     (empty : ∀ late : Fork.pq ≤ Fork.pq, p.attestingSets late = Vector.replicate _ default)
@@ -248,10 +251,153 @@ theorem RingHolds.of_upgradeToPq (three : preset.ATTESTING_SET_EPOCHS = 3)
   simp only [Except.ok.injEq] at upgraded
   subst upgraded
   rw [liftAccessor, mapError_ok_iff] at setsOk
-  -- The upgrade sets the fork epoch to its current epoch, and the lookahead and the queues keep
-  -- the slot and every set read.
+  -- The upgrade sets the fork epoch to its current epoch.
+  --
+  -- The lookahead and the queues keep the slot and every set read.
   obtain ⟨versions, slot, hold⟩ := RingHolds.of_upgradeAttestingSets three setsOk (fun _ => rfl) rfl
   refine RingHolds.window_eq ?_ (hold.of_setsKept .of_eq)
   simp only [getCurrentEpoch, slot]
+
+/-! ## The window along a run -/
+
+/-- From PQ, an epoch moves the window on by one.
+
+The update writes the next epoch, and the other stages keep every set read. -/
+theorem RingHolds.of_processEpoch
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    (pq : .pq ≤ fork) {state after : BeaconState preset fork}
+    (computed : processEpoch config checks state = .ok after)
+    (hold : RingHolds state (getCurrentEpoch state).toNat) :
+    RingHolds after ((getCurrentEpoch state).toNat + 1) := by
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  obtain ⟨before, next, head, updated, tail⟩ := processEpoch_cut .attestingSetUpdate computed
+  have headSets : SetsKept state before :=
+    head.transport SetsKept SetsKept.refl (fun one two => one.trans two)
+      fun k member _ _ ok => setsKept_epochStage (fun same => by
+        subst same; exact absurd member (by decide)) ok
+  have slot := (stepKeeps_epochTrace altair head).2.1
+  have atUpdate : RingHolds before (getCurrentEpoch before).toNat := by
+    refine RingHolds.window_eq ?_ (hold.of_setsKept headSets)
+    simp only [getCurrentEpoch, slot]
+  have edge := EpochStage.action_cases.mp updated
+  simp only [EpochStage.Edge, pq, ↓reduceDIte] at edge
+  have written := (RingHolds.of_processAttestingSetUpdate lookahead three edge atUpdate).2
+  have tailSets : SetsKept next after :=
+    tail.transport SetsKept SetsKept.refl (fun one two => one.trans two)
+      fun k member _ _ ok => setsKept_epochStage (fun same => by
+        subst same; exact absurd member (by decide)) ok
+  refine RingHolds.window_eq ?_ (written.of_setsKept tailSets)
+  simp only [getCurrentEpoch, slot]
+
+/-- From PQ, a slot keeps the window of its current epoch. -/
+theorem RingHolds.of_advanceSlot
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    (pq : .pq ≤ fork) {state after : BeaconState preset fork}
+    (computed : advanceSlot config checks state = .ok after)
+    (hold : RingHolds state (getCurrentEpoch state).toNat) :
+    RingHolds after (getCurrentEpoch after).toNat := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps computed
+  obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
+  have cachedSlot : run.cached.slot = state.slot := by rw [cachedEq]
+  have cached : RingHolds run.cached (getCurrentEpoch state).toNat :=
+    hold.of_setsKept (by rw [cachedEq]; exact .of_eq)
+  have next := run.next_toNat
+  -- The result has the slot after; its epoch moves on exactly when the epoch ran.
+  have resultEpoch : (getCurrentEpoch run.result).toNat = run.next.toNat /
+      preset.SLOTS_PER_EPOCH.toNat := getCurrentEpoch_toNat _
+  have stateEpoch := getCurrentEpoch_toNat state
+  obtain ⟨last, epochedOk⟩ | ⟨notLast, same⟩ := epochIfLast_cases run.epochedOk
+  · have moved := RingHolds.of_processEpoch lookahead three pq epochedOk
+      (RingHolds.window_eq (by simp only [getCurrentEpoch, cachedSlot]) cached)
+    refine RingHolds.window_eq ?_ (moved.of_setsKept (after := run.result) .of_eq)
+    have divides : preset.SLOTS_PER_EPOCH.toNat ∣ run.next.toNat := by
+      have := congrArg UInt64.toNat last
+      rw [UInt64.toNat_mod] at this
+      exact Nat.dvd_of_mod_eq_zero this
+    rw [resultEpoch, next, Nat.succ_div, getCurrentEpoch_toNat, cachedSlot]
+    simp only [next ▸ divides, ↓reduceIte]
+  · refine RingHolds.window_eq ?_ (cached.of_setsKept (after := run.result)
+      (SetsKept.of_eq (by show run.epoched.forkVersions = _; rw [same])
+        (by show run.epoched.attestingSets = _; rw [same])))
+    have notDivides : ¬ preset.SLOTS_PER_EPOCH.toNat ∣ run.next.toNat := by
+      intro divides
+      apply notLast
+      apply UInt64.toNat_inj.mp
+      rw [UInt64.toNat_mod]
+      exact Nat.mod_eq_zero_of_dvd divides
+    rw [resultEpoch, next, Nat.succ_div, stateEpoch]
+    simp only [next ▸ notDivides, ↓reduceIte, Nat.add_zero]
+
+/-- One step of a run keeps the window of the current epoch.
+
+Before PQ it holds as no set is read, and the upgrade to PQ fills it. -/
+theorem Step.ringHolds
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    {x y : ForkedBeaconState preset} (step : Step config checks x y)
+    (hold : RingHolds x.state (getCurrentEpoch x.state).toNat) :
+    RingHolds y.state (getCurrentEpoch y.state).toNat := by
+  by_cases late : Fork.pq ≤ y.fork
+  case neg => exact .of_lt (Nat.lt_of_not_le late) _ _
+  by_cases early : Fork.pq ≤ x.fork
+  · cases step with
+    | slot computed =>
+      obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
+      obtain rfl := processUpgrades_eq_of_pq (forked := ⟨x.fork, advanced⟩) early upgraded
+      exact RingHolds.of_advanceSlot lookahead three early advancedOk hold
+    | block engine signed due computed =>
+      -- A block keeps the slot and every set read.
+      obtain ⟨blockRun, same⟩ := applySignedBlock_steps computed
+      have sets : SetsKept _ _ := setsKept_processBlock blockRun.processedOk
+      have frame := frame_processBlock blockRun.processedOk
+      rw [show blockRun.processed = _ from same.symm] at sets frame
+      refine RingHolds.window_eq ?_ (hold.of_setsKept sets)
+      simp only [getCurrentEpoch, frame.slot]
+  · cases step with
+    | slot computed =>
+      obtain ⟨advanced, -, upgraded⟩ := bind_ok_iff.mp computed
+      have reached := processUpgrades_induction
+        (property := fun u : ForkedBeaconState preset =>
+          u.fork < .pq ∨ RingHolds u.state (getCurrentEpoch u.state).toNat)
+        (fun {pre post} _ stepOk => by
+          by_cases crossed : Fork.pq ≤ post.val.fork
+          · obtain ⟨_, upgraded, -, reached, ok⟩ := upgradeNext_toPq stepOk crossed
+            rw [reached]
+            exact .inr (RingHolds.of_upgradeToPq three ok)
+          · exact .inl (Nat.lt_of_not_le crossed))
+        (forked := ⟨x.fork, advanced⟩) (.inl (Nat.lt_of_not_le early)) upgraded
+      rcases reached with before | held
+      · exact absurd late (Nat.not_le_of_lt before)
+      · exact held
+    | block => exact absurd late early
+
+/-- Each state of a run holds the window of its current epoch.
+
+It needs `MIN_SEED_LOOKAHEAD = 1` and `ATTESTING_SET_EPOCHS = 3`, as in both presets.
+
+A run that starts before PQ meets `start` at once. -/
+theorem Run.ringHolds
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    {first last : ForkedBeaconState preset} (run : Run config checks first last)
+    (start : RingHolds first.state (getCurrentEpoch first.state).toNat) :
+    RingHolds last.state (getCurrentEpoch last.state).toNat := by
+  induction run with
+  | nil => exact start
+  | snoc _ step hold => exact step.ringHolds lookahead three hold
+
+/-- Each state of a run holds the attesting set of its current epoch. -/
+theorem Run.attestingSetHeld_current
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    {first last : ForkedBeaconState preset} (run : Run config checks first last)
+    (start : RingHolds first.state (getCurrentEpoch first.state).toNat) :
+    AttestingSetHeld last.state (getCurrentEpoch last.state) :=
+  (run.ringHolds lookahead three start).held_current
+
+/-- Each state of a run holds the attesting set of the epoch before its current one. -/
+theorem Run.attestingSetHeld_previous
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    {first last : ForkedBeaconState preset} (run : Run config checks first last)
+    (start : RingHolds first.state (getCurrentEpoch first.state).toNat) :
+    AttestingSetHeld last.state (getPreviousEpoch last.state) :=
+  (run.ringHolds lookahead three start).held_previous
 
 end EthLib.Consensus
