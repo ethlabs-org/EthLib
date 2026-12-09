@@ -1957,6 +1957,16 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   In the same state, a cap read only at the last state does not bound the effective balance either: `cap_rises_after` raises the stored maximum to 8192 ETH after the update, and the effective balance stays at 64 ETH.
   FirstDrop and IntervalBounds read the `_of_lt_pq` forms (r604, temporary cut for the gate): `effective_loss_le_of_floor` and `effective_loss_le_of_unslashed_traces` in `Apriori/Contracts/FirstDrop` take `early : y.fork < .pq`, and their readers in FirstDrop, Cohorts and Penalties pass it from their Glamsterdam bound.
   The path-min restatement of the two FirstDrop theorems at every fork follows after the gate.
+- **Stored cap from PQ (r630):** `CapStep.stored` says that from PQ a step lowers no existing validator's cap, `withdrawalMaxEffectiveBalance`, and not only its bound `capBoundAt`.
+  Each write of one validator already keeps its cap (`CapStep.setValidatorAt`).
+  From PQ only `switch_to_compounding_validator` writes bytes 1 and 2: it stores `MAX_EFFECTIVE_BALANCE_PQ` for 0x02 credentials, and for 0x01 credentials it changes byte 0, which leaves a cap of at least `MIN_ACTIVATION_BALANCE`.
+  `Run.withdrawalMax_mono_of_pq` lifts it to a run that starts at PQ or later.
+  For such a run, `Run.capAt_balancePath_of_pq_start` and `Run.effectiveAt_ge_of_balanceFloor_of_pq_start` give back the old floor with its starting-cap premise.
+  Across the upgrade the cap can fall, so a run that crosses it keeps only the path-min form.
+  Before PQ a compounding validator's cap is 2048 ETH, whatever bytes 1 and 2 hold.
+  The upgrade keeps the credentials (`computeValidators_kept`; `_features/pq/fork.md`:188–197 rewrites only consolidation targets above 2048 ETH), and from PQ the cap reads those bytes.
+  Control: `review/pq-unit3-receiver/CrossingFloorControl.lean` on `work/fradamt/pq-unit3-target-exit-control` at 2ec65505f, where `heze_cap` gives 2048 ETH and `pq_lowers` gives 64 ETH after the upgrade.
+  Its states are constructed, not a run from genesis.
 - **Seat pass (r540):** `balanceDrift_epoch_cut` is public, and also gives the traces to the input of the update and from its output.
   Between the pending consolidations and the update it reads the seat pass, which keeps each effective balance, each credential and the balances.
 - **Callers:** not ported, and no reader is claimed green.
