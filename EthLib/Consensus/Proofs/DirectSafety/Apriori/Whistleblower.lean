@@ -318,7 +318,10 @@ private theorem slashing_credits_le_newly_slashed {config : Config} {checks : Si
       have largest : withdrawalMaxEffectiveBalance preset a.fork v ≤
           (if .pectra ≤ x.fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA
             else preset.MAX_EFFECTIVE_BALANCE) := by
+        -- Before PQ the cap does not read the stored bytes.
+        have notPq : ¬ Fork.pq ≤ a.fork := Nat.not_le_of_lt (Nat.lt_trans aEarly (by decide))
         unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance
+        simp only [notPq, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
         by_cases electra : .pectra ≤ x.fork
         · simp only [sameRegime.mpr electra, electra, ↓reduceIte]
           split
@@ -1143,7 +1146,8 @@ private theorem slot_credits_le {g u v : ForkedBeaconState preset}
   obtain ⟨reset, deposited, ⟨⟨justified, scored, rewarded, reserved, registered, slashed,
     justifiedOk, scoredOk, rewardedOk, reservedOk, registeredOk, slashedOk, resetOk⟩, recorded,
     limit, rewardReplay, rewardEvents, reserveReplay, _⟩, depositedOk, consolidatedOk,
-    shapeEq⟩ := funding_epoch_site beforeOk replay
+    shapeEq⟩ := funding_epoch_site
+      (Nat.lt_trans (Nat.lt_of_le_of_lt step.chainStep.fork_le early) (by decide)) beforeOk replay
   have stages : EpochPrefix config checks cached reset :=
     ⟨_, _, _, _, _, _, justifiedOk, scoredOk, rewardedOk, reservedOk, registeredOk, slashedOk,
       resetOk⟩

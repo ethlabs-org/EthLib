@@ -668,7 +668,7 @@ private theorem rise_epoch {f : Fork} {c t : BeaconState preset f} (altair : .al
             simpa only [EpochStage.Edge, electra, ↓reduceDIte] using cE
           rw [one, two]
       rw [← isActiveAt_eq_of_others epoch others]
-      exact activeKept_processEpoch_of_beforePq early ok epoch le i
+      exact activeKept_processEpoch ok epoch le i
     · have absent : reset.validators.data[i]? = Option.none := Array.getElem?_eq_none (by omega)
       have absent' : c.validators.data[i]? = Option.none := Array.getElem?_eq_none (by omega)
       simp only [isActiveAt, absent, absent', Option.map_none]

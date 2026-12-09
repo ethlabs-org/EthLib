@@ -66,12 +66,13 @@ private theorem moveBalance_exists_ok (state : BeaconState preset fork)
   · simp only [down, up, bind, Except.bind]
   · omega
 
-/-- From PQ each effective balance is within its largest, and that largest fits beside the
-balance sum. The frozen raise of a target then has room. -/
+/-- From PQ each effective balance is within its cap law, and that bound fits beside the sum.
+
+The frozen raise of a target then has room. -/
 private def FrozenRoom (state : BeaconState preset fork) : Prop :=
   .pq ≤ fork → ∀ v ∈ state.validators.data,
-    v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork v ∧
-      (withdrawalMaxEffectiveBalance preset fork v).toNat + balanceSum state < 2 ^ 64
+    v.effectiveBalance ≤ capBoundAt preset fork v ∧
+      (capBoundAt preset fork v).toNat + balanceSum state < 2 ^ 64
 
 /-- From PQ the frozen raise succeeds with room, and keeps the balances, the size of the registry
 and the room. -/
@@ -110,7 +111,10 @@ private theorem increaseFrozen_exists_ok (pq : .pq ≤ fork) (state : BeaconStat
   simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set] at member
   rcases Array.mem_or_eq_of_mem_set member with old | rfl
   · exact room pq u old
-  · exact ⟨Std.min_le_right, fitsMax⟩
+  · -- The raise writes only the effective balance, so the bound is that of `v`.
+    rw [capBoundAt_congr (w := { v with effectiveBalance := _ }) rfl rfl]
+    exact ⟨UInt64.le_trans Std.min_le_right (withdrawalMaxEffectiveBalance_le_capBoundAt v),
+      fitsMax⟩
 
 private theorem passPendingConsolidations_exists_ok (nextEpoch : Epoch)
     (consolidations : List PendingConsolidation) :
@@ -208,9 +212,11 @@ Both indices of every queued consolidation must be in that registry.
 
 The current epoch plus one must fit in 64 bits.
 
-From PQ the pass raises the effective balance of a target without a seat (spec 42111688b). Each
-effective balance must then be within its largest, and that largest must fit beside the balance
-sum. -/
+From PQ the pass raises the effective balance of a target without a seat (spec 42111688b).
+
+Each effective balance must then be within its cap law `capBoundAt`.
+
+That bound must fit beside the balance sum. -/
 theorem processPendingConsolidations_total (state : BeaconState preset fork)
     (electra : .pectra ≤ fork) (matched : BalancesMatch state)
     (budget : balanceSum state < 2 ^ 64)
@@ -219,8 +225,8 @@ theorem processPendingConsolidations_total (state : BeaconState preset fork)
         consolidation.targetIndex.toNat < state.validators.data.size)
     (fits : (getCurrentEpoch state).toNat + 1 < 2 ^ 64)
     (room : .pq ≤ fork → ∀ v ∈ state.validators.data,
-      v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork v ∧
-        (withdrawalMaxEffectiveBalance preset fork v).toNat + balanceSum state < 2 ^ 64) :
+      v.effectiveBalance ≤ capBoundAt preset fork v ∧
+        (capBoundAt preset fork v).toNat + balanceSum state < 2 ^ 64) :
     ∃ after, processPendingConsolidations state electra = .ok after := by
   have next : addChecked (getCurrentEpoch state) 1 = .ok (getCurrentEpoch state + 1) :=
     addChecked_of_lt (by simpa using fits)
