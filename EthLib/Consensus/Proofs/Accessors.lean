@@ -77,6 +77,32 @@ def AttestingSetsTagged (state : BeaconState preset fork) : Prop :=
       attestingSet.epoch.toNat ≤
         (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1
 
+/-- A set that `getAttestingSet` returns is of the epoch read. -/
+theorem getAttestingSet_epoch {state : BeaconState preset fork} {pq : .pq ≤ fork}
+    {epoch : Epoch} {attestingSet : AttestingSet preset}
+    (readOk : getAttestingSet state pq epoch = .ok attestingSet) : attestingSet.epoch = epoch := by
+  unfold getAttestingSet at readOk
+  split at readOk
+  · cases readOk
+    rfl
+  simp only [bind, Except.bind] at readOk
+  split at readOk
+  · cases readOk
+  split at readOk
+  · rename_i fresh
+    cases readOk
+    exact beq_iff_eq.mp fresh
+  · simp [throw, throwThe, MonadExceptOf.throw] at readOk
+
+/-- The window of the set epochs, read at the epoch of the read. -/
+theorem AttestingSetsTagged.read_le {state : BeaconState preset fork}
+    (tagged : AttestingSetsTagged state) {pq : .pq ≤ fork} {epoch : Epoch}
+    {attestingSet : AttestingSet preset}
+    (readOk : getAttestingSet state pq epoch = .ok attestingSet)
+    (nonempty : attestingSet.members ≠ []) :
+    epoch.toNat ≤ (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 :=
+  getAttestingSet_epoch readOk ▸ tagged pq epoch attestingSet readOk nonempty
+
 /-- A state keeps the window of the set epochs, given three facts.
 
 It has the same fork epoch and ring of sets, and its current epoch is no earlier. -/
