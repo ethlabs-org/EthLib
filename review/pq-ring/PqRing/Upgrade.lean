@@ -21,9 +21,9 @@ The statements, on `upgradeToPqRing` (EthLib's `upgradeToPq`, which merges first
   consolidation entries, in order, and keeps the finalized checkpoint and every eligibility epoch.
 - U4.1 `upgradeToPqRing_registrations`, U4.2 `upgradeToPqRing_keyOf`, U4.3
   `upgradeToPqRing_eligibilityOf` (no stamp), U4.4 `upgradeToPqRing_finalized`.
-- U4.5 `carried_keys_agree_ring`: for a carried key, two branches agree after their PQ segments
-  exactly when their Heze states agree; with U4.3 and `HezeKeyControl`, carried registrations
-  agree across branches only up to the last pre-fork finalized checkpoint.
+- U4.5 `carried_keys_agree_ring`: PQ preserves agreement or disagreement of carried
+  registration data at the two Heze tips. Writes after their last shared finalized checkpoint
+  can make the tips disagree; `HezeKeyControl` shows one such case.
 - U4.6 `upgradeToPqRing_distinct`: from Heze's `PqRegistrationsDistinct`, every registration after
   the upgrade holds a key, and the keys and the owners are distinct (PQ-FORK.md:1664).
 
@@ -335,10 +335,10 @@ theorem upgradeToPqRing_finalized {config : Config} {rc : RingConfig}
 
 /-- **U4.5, the tie to the Heze tail.** Two branches that take the ring's upgrade from `pre₁` and
 `pre₂` and then run PQ segments to `w₁` and `w₂` count a carried key of `i` alike exactly when the
-two Heze states hold the same key for `i`. The PQ side neither adds nor removes agreement for a
-carried key, and the upgrade stamps nothing (U4.3); so a carried key agrees only if no Heze step
-on either branch wrote it after their last shared state, and `HezeKeyControl` shows that a key
-written after the last pre-fork finalized checkpoint can differ. -/
+two Heze states hold the same key for `i`. PQ preserves agreement or disagreement of carried
+registration data at the two Heze tips, and the upgrade stamps nothing (U4.3). Writes after their
+last shared finalized checkpoint can make the tips disagree; `HezeKeyControl` shows one such
+case. -/
 theorem carried_keys_agree_ring {config : Config} {rc : RingConfig}
     {pre₁ pre₂ : BeaconState preset .hegota} {r₁ r₂ : RingState preset}
     {w₁ w₂ : BeaconState preset .pq} {i : ValidatorIndex}
