@@ -1958,6 +1958,25 @@ theorem hysteresis_of_updateHysteresisAt (early : fork < .pq)
       (within position validator balance found read).1,
     fun position validator balance found read => (within position validator balance found read).2⟩
 
+/-- At every fork, the bands of hysteresis give the band at the update cap at every position.
+
+From PQ the update cap is the effective balance, where the upward arm says nothing, or the
+largest effective balance, which `Hysteresis` reads. -/
+theorem Hysteresis.updateHysteresisAt_any (holds : Hysteresis state) :
+    ∀ i, UpdateHysteresisAt state i := by
+  intro i validator balance found read
+  refine ⟨fun below => holds.up i validator balance found read ?_,
+    holds.down i validator balance found read⟩
+  split at below
+  · next pq =>
+    -- A frozen cap is the effective balance itself, so it is not above it.
+    unfold effectiveBalanceCapOf at below
+    split at below
+    · exact absurd below (Std.lt_irrefl)
+    · have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
+      simpa only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte] using below
+  · exact below
+
 /-- Before PQ, the update establishes hysteresis with respect to the withdrawal cap. -/
 theorem processEffectiveBalanceUpdates_hysteresis (bands : preset.IncrementWithinUpwardBand)
     (beforePq : fork < .pq)
