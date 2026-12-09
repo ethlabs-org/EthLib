@@ -151,8 +151,14 @@ private theorem processBuilderPendingPayments_of_noWrap (positive : preset.Payme
     refine ⟨fun index => ?_, fun index builder found exited => ?_, step.2.1, step.2.2⟩
     · rw [balance]
       exact Nat.le_trans (step.1 index) (holds.covered index)
-    · have := holds.exitedClear index builder (by rwa [movedBuilders] at found) exited
-      have := step.1 index
+    · -- The window shifts by an epoch, so the payments left are the later half of the old ones.
+      have before := holds.exitedClear index builder (by rwa [movedBuilders] at found) exited
+      have parts := congrArg (fun list => owedBy index (list.map (·.withdrawal)))
+        (List.take_append_drop preset.SLOTS_PER_EPOCH.toNat
+          (state.builderPendingPayments gloas).elements.toList)
+      simp only [List.map_append, owedBy_append] at parts
+      unfold paymentsOwed at before ⊢
+      rw [movedPayments, owedBy_shiftPayments]
       omega
   suffices step : (∀ index, owedBy index (releasedPayments
       (state.builderPendingPayments gloas).elements.toList preset.SLOTS_PER_EPOCH.toNat quorum) +
