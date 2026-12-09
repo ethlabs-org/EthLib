@@ -51,18 +51,18 @@ def AttestingSetHeld (state : BeaconState preset fork) (epoch : Epoch) : Prop :=
 
 /-- From PQ, every attesting set that `getAttestingSet` returns has no repeated member. -/
 def AttestingSetsNodup (state : BeaconState preset fork) : Prop :=
-  ∀ (pq : .pq ≤ fork) (epoch : Epoch) (attestingSet : AttestingSet),
+  ∀ (pq : .pq ≤ fork) (epoch : Epoch) (attestingSet : AttestingSet preset),
     getAttestingSet state pq epoch = .ok attestingSet → attestingSet.members.Nodup
 
 /-- From PQ, every member of a set that `getAttestingSet` returns is a registry position. -/
 def AttestingSetsInRange (state : BeaconState preset fork) : Prop :=
-  ∀ (pq : .pq ≤ fork) (epoch : Epoch) (attestingSet : AttestingSet),
+  ∀ (pq : .pq ≤ fork) (epoch : Epoch) (attestingSet : AttestingSet preset),
     getAttestingSet state pq epoch = .ok attestingSet →
       ∀ index ∈ attestingSet.members, index.toNat < state.validators.data.size
 
 /-- From PQ, every member of a set that `getAttestingSet` returns is active at its epoch. -/
 def AttestingSetsActive (state : BeaconState preset fork) : Prop :=
-  ∀ (pq : .pq ≤ fork) (epoch : Epoch) (attestingSet : AttestingSet),
+  ∀ (pq : .pq ≤ fork) (epoch : Epoch) (attestingSet : AttestingSet preset),
     getAttestingSet state pq epoch = .ok attestingSet →
       ∀ index ∈ attestingSet.members, ∀ validator,
         state.validators.data[index.toNat]? = some validator →
