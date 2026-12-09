@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Transition.EpochRewards
 public import Mathlib.Data.List.Dedup
 public import Mathlib.Data.Nat.Sqrt
+import EthLib.Base.Proofs.List
 import Mathlib.Data.List.Nodup
 import Mathlib.Data.List.Perm.Subperm
 import Mathlib.Algebra.Order.BigOperators.Group.List
@@ -152,6 +153,56 @@ theorem scaleOrbitDeltas_ok (state : BeaconState preset fork) (pq : .pq ≤ fork
   rw [show (2 : Nat) ^ 64 = 18446744073709551616 from rfl] at fitR fitP
   simp [liftArith, mulChecked, divChecked, converted, fitR, fitP, positive, inR,
     inP, AttestingSet.scaled, Array.setIfInBounds_def, pure, Except.pure, Except.mapError]
+
+/-! ## The issuance of the orbit (r659) -/
+
+/-- An orbit entry after the scaling, in whole numbers: `d * C / K`, when `d * C` fits. -/
+theorem AttestingSet.toNat_scaled {set : AttestingSet preset} {delta : Gwei}
+    (size : set.orbit.data.size ≤ set.orbitCandidateCount.toNat)
+    (fit : delta.toNat * set.orbitCandidateCount.toNat < 2 ^ 64) :
+    (set.scaled delta).toNat =
+      delta.toNat * set.orbitCandidateCount.toNat / set.orbit.data.size := by
+  have below := set.orbitCandidateCount.toNat_lt
+  unfold AttestingSet.scaled
+  rw [UInt64.toNat_div, UInt64.toNat_mul, Nat.mod_eq_of_lt fit]
+  simp only [Nat.toUInt64_eq, UInt64.toNat_ofNat']
+  rw [Nat.mod_eq_of_lt (by omega)]
+
+/-- Ported from L6's `scaleOrbitDeltas_issuance_le` (ring model, d762ba938) to arrays.
+
+With orbit rewards at most `r` and a fitting scaling, the scaled orbit rewards total at most `C * r`.
+
+Its `K` entries are each at most `r * C / K`. -/
+theorem scaleOrbitDeltas_issuance_le {set : AttestingSet preset} {rewards : Array Gwei} {r : Nat}
+    (inside : ∀ i ∈ set.orbit.data, i.toNat < rewards.size)
+    (size : set.orbit.data.size ≤ set.orbitCandidateCount.toNat)
+    (fits : ∀ i ∈ set.orbit.data,
+      (rewards[i.toNat]!).toNat * set.orbitCandidateCount.toNat < 2 ^ 64)
+    (bounded : ∀ i ∈ set.orbit.data, (rewards[i.toNat]!).toNat ≤ r) :
+    (set.orbit.data.toList.map fun i => ((set.scaledAt rewards)[i.toNat]!).toNat).sum ≤
+      set.orbitCandidateCount.toNat * r := by
+  -- Each entry is at most `r * C / K`.
+  have each : ∀ i ∈ set.orbit.data.toList, ((set.scaledAt rewards)[i.toNat]!).toNat ≤
+      r * set.orbitCandidateCount.toNat / set.orbit.data.size := by
+    intro i member
+    have member : i ∈ set.orbit.data := Array.mem_toList_iff.mp member
+    have lt := inside i member
+    have entry : (set.scaledAt rewards)[i.toNat]! = set.scaled rewards[i.toNat] := by
+      simp only [AttestingSet.scaledAt, getElem!_def, Array.getElem?_mapIdx,
+        Array.getElem?_eq_getElem lt, Option.map_some]
+      rw [ite_eq_left (List.mem_map.mpr ⟨i, Array.mem_toList_iff.mpr member, rfl⟩)]
+    have fit := fits i member
+    have bound := bounded i member
+    simp only [getElem!_def, Array.getElem?_eq_getElem lt] at fit bound
+    rw [entry, AttestingSet.toNat_scaled size fit]
+    exact Nat.div_le_div_right (Nat.mul_le_mul_right _ bound)
+  -- So the `K` entries sum to at most `K * (r * C / K) ≤ r * C`.
+  have summed := EthLib.Base.sum_map_le each
+  rw [Array.length_toList] at summed
+  calc _ ≤ set.orbit.data.size * (r * set.orbitCandidateCount.toNat / set.orbit.data.size) :=
+        summed
+    _ ≤ r * set.orbitCandidateCount.toNat := Nat.mul_div_le _ _
+    _ = set.orbitCandidateCount.toNat * r := Nat.mul_comm _ _
 
 /-! ## The fit (#13 r574) -/
 
