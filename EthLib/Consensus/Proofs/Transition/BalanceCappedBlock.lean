@@ -562,7 +562,9 @@ private theorem still_switchToCompoundingValidator {electra : .pectra ≤ fork}
     {position : ValidatorIndex}
     (computed : switchToCompoundingValidator state electra position = .ok after) {index : Nat}
     (other : position.toNat ≠ index) : Still index state after := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps computed
+  rcases switchToCompoundingValidator_run_or_credentials computed with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr => exact still_setValidator rWrite other
   refine (still_setValidator run.switchedOk other).trans ?_
   obtain ⟨queue, queued⟩ := queueExcessActiveBalance_steps run.queuedOk
   rw [SwitchToCompoundingValidatorRun.result, queued]

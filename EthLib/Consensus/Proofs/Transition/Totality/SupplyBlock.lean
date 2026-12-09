@@ -442,7 +442,9 @@ private theorem rise_consolidationRequest {s t : BeaconState preset fork}
     (ok : processConsolidationRequest config s electra request = .ok t) : Rise 0 s t := by
   have compounding {a b : BeaconState preset fork} {index : ValidatorIndex}
       (switched : switchToCompoundingValidator a electra index = .ok b) : Rise 0 a b := by
-    obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps switched
+    rcases switchToCompoundingValidator_run_or_credentials switched with
+        ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+    case inr => exact (fixed_setValidator rWrite).rise
     exact (fixed_setValidator run.switchedOk).rise.trans (rise_queueExcess run.queuedOk)
   rcases consolidationRequest_cases ok with rfl | ⟨_, _, _, switched⟩ | ⟨_, _, _, _, _, queued⟩
   · exact Rise.refl _
@@ -721,7 +723,9 @@ private theorem flags_consolidationRequest {s t : BeaconState preset fork}
   have compounding {a b : BeaconState preset fork} {index : ValidatorIndex}
       (switched : switchToCompoundingValidator a electra index = .ok b) :
       ParticipationKept a b := by
-    obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps switched
+    rcases switchToCompoundingValidator_run_or_credentials switched with
+        ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+    case inr => exact (fixed_setValidator rWrite).flags
     exact (fixed_setValidator run.switchedOk).flags.trans (flags_queueExcess run.queuedOk)
   rcases consolidationRequest_cases ok with rfl | ⟨_, _, _, switched⟩ | ⟨_, _, _, _, _, queued⟩
   · exact ParticipationKept.refl _

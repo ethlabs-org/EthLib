@@ -304,7 +304,12 @@ theorem consolidationCharged_processConsolidationRequest {electra : .pectra ≤ 
     rfl | ⟨_, _, _, switched⟩ | ⟨_, source, _, _, accepted, queued⟩
   · exact (ConsolidationCharged.refl _ _).mono (Nat.le_refl _) (Nat.zero_le _)
   · refine (ConsolidationCharged.of_eq ?_).mono (Nat.le_refl _) (Nat.zero_le _)
-    obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps switched
+    rcases switchToCompoundingValidator_run_or_credentials switched with
+        ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+    case inr =>
+      obtain ⟨_, set⟩ := setValidator_ok rWrite
+      rw [set]
+      rfl
     obtain ⟨_, queued⟩ := queueExcessActiveBalance_writes run.queuedOk
     obtain ⟨_, set⟩ := setValidator_ok run.switchedOk
     rw [SwitchToCompoundingValidatorRun.result, queued, set]
@@ -1084,7 +1089,12 @@ theorem consolidationCharged_processConsolidationRequest_capped {electra : .pect
     rfl | ⟨_, _, _, switched⟩ | ⟨_, source, _, _, accepted, queued⟩
   · exact (ConsolidationCharged.refl _ _).mono (Nat.le_refl _) (Nat.zero_le _)
   · refine (ConsolidationCharged.of_eq ?_).mono (Nat.le_refl _) (Nat.zero_le _)
-    obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps switched
+    rcases switchToCompoundingValidator_run_or_credentials switched with
+        ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+    case inr =>
+      obtain ⟨_, set⟩ := setValidator_ok rWrite
+      rw [set]
+      rfl
     obtain ⟨_, queued⟩ := queueExcessActiveBalance_writes run.queuedOk
     obtain ⟨_, set⟩ := setValidator_ok run.switchedOk
     rw [SwitchToCompoundingValidatorRun.result, queued, set]
