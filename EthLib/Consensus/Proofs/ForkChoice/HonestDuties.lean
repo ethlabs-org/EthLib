@@ -422,9 +422,8 @@ private theorem readsAttestation_firstSeat {config : Config} {store : Store pres
     computeSigningRoot_total indexed.data (SszType.AlwaysSized.sized _) domain
   have sortedOne : sortedSet [v] = [v] := by
     simp [sortedSet, keepNew]
-  have notGloas' : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt notGloas
   have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans notGloas (by decide))
-  simp [isValidIndexedAttestation, single, sortedOne, notGloas', notPq, getValidator, found,
+  simp [isValidIndexedAttestation, single, sortedOne, notPq, getValidator, found,
     getDomain, domainOk, rootOk, liftAccessor, liftSsz, SignatureChecks.acceptAll, bind,
     Except.bind, pure, Except.pure, Except.mapError]
 

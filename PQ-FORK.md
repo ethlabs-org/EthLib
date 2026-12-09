@@ -1548,6 +1548,13 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
 - Forms: [#13/7549768393](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7549768393) (r442); `honestSlotAggregate_exists_ok` reworked per 8a4e at r453.
 - Readers: `LivenessBlock` uses the all-slot corollary, which it already proves.
 
+## The honest block collector needs each group's committees to fit
+
+- `computeBlockAttestations_ok` takes `committeesFit`: for each group of eligible singles of the input that share one data, the sizes of the committees at `sortedSet (members.map (·.committeeIndex))` sum to at most `maxAttesters preset .pq`.
+- Reason: upstream #5642 gives `aggregation_bits` its limit at every fork, so the emission of a group fails when its committees exceed it (`HonestProposer.lean:353–368`); the premise is exactly that check, over the groups the collector can form.
+- Form: 8a4e rejected an all-slot premise and asked for this group-local one (r515).
+- Readers: `LivenessBlock` discharges it from the voters' seats (`seatOf`), `ProposalConditions.committeeSizes` and the count of committees, with no new premise.
+
 ## The column builder bounds its rows from Gloas
 
 - `getDataColumnSidecars_exists_ok` and `getDataColumnSidecars_exists_ok_of_computed` take `within`: from Gloas and with `NUMBER_OF_COLUMNS ≠ 0`, at most `MAX_BLOB_COMMITMENTS_PER_BLOCK` rows (or blobs), the limit of a column ([gloas/p2p-interface.md:84–101](https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/p2p-interface.md#L84-L101)).

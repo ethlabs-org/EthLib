@@ -162,7 +162,8 @@ private theorem registry_operations_bound {fork : Fork} {s t : BeaconState prese
     split at requests
     · exact (sameSizes_processExecutionRequests requests).1
     · cases requests; rfl
-  have cap := (body.deposits (Nat.lt_trans early (by decide))).bound early
+  have cap := (body.deposits (Nat.lt_trans early (by decide))).bound
+  simp only [show ¬Fork.glamsterdam ≤ fork from Nat.not_le_of_lt early, ↓reduceIte] at cap
   simp only [Array.length_toList] at sd
   omega
 
