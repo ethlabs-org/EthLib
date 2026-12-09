@@ -133,7 +133,9 @@ def UpgradeDraws (forked : ForkedBeaconState preset) : Prop :=
   | ⟨.hegota, pre⟩ =>
     ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat, ∃ (i : Nat) (v : Validator),
       pre.validators.data[i]? = some v ∧ (pqRegisteredIndices pre).contains i = true ∧
-        v.slashed = false ∧ isActiveValidator v (getCurrentEpoch pre + offset.toUInt64) = true ∧
+        v.slashed = false ∧
+        isActiveValidator (computeRegisteredValidator pre v)
+          (getCurrentEpoch pre + offset.toUInt64) = true ∧
         v.effectiveBalance.toNat = drawCap preset .pq
   | _ => True
 
@@ -279,10 +281,11 @@ def UpgradeDrawsEnd (forked : ForkedBeaconState preset) : Prop :=
     PqUpgradeReady pre ∧
       ∀ delay out, computeValidators delay pre = .ok out →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
-          -- A registered, unslashed validator is active in the epoch.
+          -- A registered, unslashed validator is active in the epoch, as the upgrade leaves it.
           (∃ (i : Nat) (v : Validator), pre.validators.data[i]? = some v ∧
             (pqRegisteredIndices pre).contains i = true ∧ v.slashed = false ∧
-            isActiveValidator v (getCurrentEpoch pre + offset.toUInt64) = true) →
+            isActiveValidator (computeRegisteredValidator pre v)
+              (getCurrentEpoch pre + offset.toUInt64) = true) →
           -- No effective balance is above the cap of the draw.
           --
           -- The registry holds at most `2^40` validators.
@@ -414,15 +417,19 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
       exact ⟨i, v, found, registered, unslashed, active⟩
     -- The validator at the cap stays registered, unslashed, active and at the cap.
     obtain ⟨i, v, found, registered, unslashed, active, atCap⟩ := draws offset le
-    obtain ⟨w, upgraded, slashed, effective, stays⟩ :=
-      computeValidators_registered outOk found registered
+    have upgraded := computeValidators_registered outOk found registered
     obtain ⟨r, member, named⟩ := mem_pqRegisteredIndices registered
-    have read : post.validators.data[i]? = some w := by rw [validators]; exact upgraded
-    refine ProposersDrawEnd.of_atCap (fits _) (validators ▸ capped)
-      ⟨w, Array.mem_of_getElem? read, ?_, fun _ => slashed.trans unslashed,
+    have read : post.validators.data[i]? = some (computeRegisteredValidator pre v) := by
+      rw [validators]; exact upgraded
+    -- The upgrade changes at most the activation epoch.
+    have slashed : (computeRegisteredValidator pre v).slashed = v.slashed := by
+      unfold computeRegisteredValidator; split <;> rfl
+    have effective : (computeRegisteredValidator pre v).effectiveBalance = v.effectiveBalance := by
+      unfold computeRegisteredValidator; split <;> rfl
+    exact ProposersDrawEnd.of_atCap (fits _) (validators ▸ capped)
+      ⟨_, Array.mem_of_getElem? read, active, fun _ => slashed.trans unslashed,
         fun _ => ⟨r, registrations ▸ member, named ▸ read⟩, effective ▸ atCap⟩
       (validators ▸ few)
-    exact stays _ active
   | _ => trivial
 
 /-- The draws of a run end when each meets a validator at the cap of its fork.

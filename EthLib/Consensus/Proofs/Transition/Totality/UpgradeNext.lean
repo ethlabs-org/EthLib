@@ -136,32 +136,42 @@ theorem mem_pqRegisteredIndices {pre : BeaconState preset .hegota} {index : Nat}
   · simp at empty
   · exact ⟨r, Array.mem_toList_iff.mp listed, rfl⟩
 
-/-- The upgrade to PQ keeps a registered validator, except that it may activate it earlier.
+/-- The registered branch of PQ `compute_validators`, at spec 488ade24c.
 
-So a registered validator active at an epoch stays active at it. -/
+It is a registered validator as the upgrade leaves it.
+
+It is active from the upgrade if its eligibility epoch is finalized (fork.md:112-117).
+
+Otherwise it keeps its epochs.
+
+The lookahead of the upgrade draws from these validators (fork.md:248-253).
+
+`computeValidators` applies it through `upgradePqValidator`.
+
+`computeValidators_registered` shows that the two agree.
+-/
+def computeRegisteredValidator (pre : BeaconState preset .hegota) (v : Validator) : Validator :=
+  if v.activationEligibilityEpoch ≤ pre.finalizedCheckpoint.epoch then
+    { v with activationEpoch := min v.activationEpoch (getCurrentEpoch pre) }
+  else v
+
+/-- The upgrade to PQ leaves a registered validator as `computeRegisteredValidator` gives it. -/
 theorem computeValidators_registered {delay : Epoch} {pre : BeaconState preset .hegota}
     {out : Array Validator} (ok : computeValidators delay pre = .ok out) {i : Nat} {v : Validator}
     (found : pre.validators.data[i]? = some v)
     (registered : (pqRegisteredIndices pre).contains i = true) :
-    ∃ w, out[i]? = some w ∧ w.slashed = v.slashed ∧ w.effectiveBalance = v.effectiveBalance ∧
-      ∀ epoch, isActiveValidator v epoch = true → isActiveValidator w epoch = true := by
+    out[i]? = some (computeRegisteredValidator pre v) := by
   obtain ⟨size, each⟩ := computeValidators_spec ok
   obtain ⟨hi, rfl⟩ := Array.getElem?_eq_some_iff.mp found
   have ho : i < out.size := size ▸ hi
   have same := upgradePqValidator_eq (each i hi ho)
   simp only [registered, ↓reduceIte] at same
-  refine ⟨out[i], Array.getElem?_eq_getElem ho, ?_, ?_, fun epoch active => ?_⟩
-  · rw [same]; split <;> rfl
-  · rw [same]; split <;> rfl
-  · rw [same]
-    split
-    · simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active ⊢
-      exact ⟨UInt64.le_trans Std.min_le_left active.1, active.2⟩
-    · exact active
+  rw [Array.getElem?_eq_getElem ho, same]
+  rfl
 
-/-- PQ liveness at the upgrade: a registered, unslashed validator of the Heze state is active.
+/-- PQ liveness at the upgrade: a registered, unslashed validator is active after the upgrade.
 
-It is active in each epoch that the upgrade draws proposers for.
+It is active, as the upgrade leaves it, in each epoch that the upgrade draws proposers for.
 
 The upgrade draws the epochs from its own to `MIN_SEED_LOOKAHEAD` after it.
 
@@ -171,7 +181,9 @@ PQ fork.md:79 at spec 488ade24c requires it.
 def PqUpgradeReady (pre : BeaconState preset .hegota) : Prop :=
   ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat, ∃ (i : Nat) (v : Validator),
     pre.validators.data[i]? = some v ∧ (pqRegisteredIndices pre).contains i = true ∧
-      v.slashed = false ∧ isActiveValidator v (getCurrentEpoch pre + offset.toUInt64) = true
+      v.slashed = false ∧
+      isActiveValidator (computeRegisteredValidator pre v)
+        (getCurrentEpoch pre + offset.toUInt64) = true
 
 /-- The conditions under which the upgrade from the fork of a state to the next fork succeeds.
 
