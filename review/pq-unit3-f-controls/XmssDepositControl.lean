@@ -4,26 +4,31 @@ import EthLib.Consensus.Transition.EpochPending
 # From PQ a deposit with an invalid BLS signature creates a registered validator
 
 Arbitrary-state control for `depositsWitnessed_of_before` (workbench#2 7507948904).
+
 Before PQ, every key in the registry came from a deposit with a valid BLS signature.
+
 From PQ that clause needs the disjunct `.pq ≤ fork ∧ isXmssPubkey key`.
 
 The state `q0` is a PQ state at slot 80, epoch 10, on the minimal preset, with an empty registry.
+
 It is not a run from genesis.
+
 The file has no `module` header, so the kernel reads the bodies of the definitions it evaluates.
 
-The pending deposit `xmssDeposit` has a key with the XMSS deposit prefix (16 zero bytes),
-compounding credentials, 32 ETH, and a signature of 96 zero bytes.
+The pending deposit `xmssDeposit` has a key with the XMSS deposit prefix, 16 zero bytes.
 
-- `rejectAll` rejects every BLS signature, so under it no deposit signature is valid:
+It has compounding credentials, 32 ETH, and a signature of 96 zero bytes.
+
+- `rejectAll` rejects every BLS signature, so under it no deposit signature is valid.
   `xmssDeposit_signature_invalid` shows the deposit check never returns `.ok true`.
-- `createsValidator_xmss`: for every choice of checks, `createsValidator` accepts the deposit
-  without reading a signature (PqDepositIdentity, the XMSS branch after the BLS-credential test).
+- `createsValidator_xmss`: for every choice of checks, `createsValidator` accepts the deposit.
+  It reads no signature: the XMSS branch follows the BLS-credential test (PqDepositIdentity).
 - `xmssDeposit_inserted`: under `rejectAll`, `applyPendingDepositPq` succeeds.
-  The registry then holds one validator with the deposit's key, unexited, and one registration
-  of that validator.
+  The registry then holds one unexited validator with the deposit's key.
+  It also holds one registration of that validator.
 - `xmssDeposit_inserted_any`: the same result for every choice of checks.
-- `blsDeposit_rejected`: the same deposit with a key outside the XMSS prefix is not inserted
-  under `rejectAll`, so the bypass is what lets the deposit in.
+- `blsDeposit_rejected`: the same deposit without the XMSS prefix is not inserted under `rejectAll`.
+  So the bypass is what lets the deposit in.
 -/
 
 namespace EthLib.Consensus.XmssDepositControl
@@ -132,8 +137,7 @@ theorem xmssDeposit_signature_invalid :
 
 #print axioms xmssDeposit_signature_invalid
 
-/-- For every choice of checks, the XMSS deposit creates a validator without reading a
-signature. -/
+/-- For every choice of checks, the XMSS deposit creates a validator without reading a signature. -/
 theorem createsValidator_xmss (checks : SignatureChecks) :
     PqDepositIdentity.createsValidator Config.minimal checks xmssDeposit = .ok true := by
   have credentials :
@@ -144,8 +148,11 @@ theorem createsValidator_xmss (checks : SignatureChecks) :
 
 #print axioms createsValidator_xmss
 
-/-- What the control reads of a state after the deposit: one validator with the deposit's key and
-no exit, one registration of index 0, and the balance of the deposit. -/
+/-- What the control reads of a state after the deposit.
+
+It holds one validator with the deposit's key and no exit, and one registration of index 0.
+
+Its balance is that of the deposit. -/
 def inserted (result : Except TransitionError (BeaconState Preset.minimal .pq)) : Bool :=
   match result with
   | .ok after =>
@@ -175,8 +182,9 @@ theorem xmssDeposit_inserted_any (checks : SignatureChecks) :
 
 #print axioms xmssDeposit_inserted_any
 
-/-- Without the XMSS prefix the same deposit is not inserted under `rejectAll`: the registry
-stays empty. -/
+/-- Without the XMSS prefix the same deposit is not inserted under `rejectAll`.
+
+The registry stays empty. -/
 theorem blsDeposit_rejected :
     (match applyPendingDepositPq Config.minimal rejectAll q0 (by decide) (depositFor blsKey) with
       | .ok after => after.validators.data.size == 0
