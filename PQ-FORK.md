@@ -164,6 +164,11 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   - Positional readers moved from `.2.2` to `.2.2.1`: `withdrawalMaxEffectiveBalance_aligned` (Accessors) and ExitCharges `cap_values_aligned`.
 - `Transition.ForkBoundary` reads the ring's PQ upgrade through the merge (L2's main-line 167c67166 with `Transition.UpgradeMergeFacts`), proof only. On the ring `upgradePqValidator` takes no finalized epoch, so `UpgradeMergeFacts.upgradePqValidator_exit` takes none either, and the upgrade's frame reads the builders by count, since `computeBuilders` may lower a builder's withdrawable epoch.
 
+- `Transition.ActiveKept` follows the ring epoch: from Electra, PQ included, the registry pass activates after the fixed epoch, so one `BlockKeeps` law covers every stage of every fork.
+  `stepKeeps_seatPass` and `replaceAttestingValidator_of` retire with the seat pass; `stepKeeps_processAttestingSetUpdate` covers the attesting set update, and `activeKept_epochTrace` gives activity kept along any trace of epoch stages from Altair, such as the prefix up to the update.
+  `getAttestingIndices_eq_of_foldlM` takes `sets : SetsKept state first` in place of the retired attester records, from `Transition.SetsKeptBlock` (`setsKept_processBlock` and the steps before the votes).
+  `upgradeNext_validators_of_pq` states the validators through the consolidation merge (L2's r672 form, ported unchanged); `ChainStep.exit_assigned_activated` keeps its statement.
+
 ## The upgrade band through the consolidation merge needs three conditions
 
 - **Declaration:** `Hysteresis.upgrade` (`Proofs/Transition/Upgrade`). Its conclusion `HysteresisUnraised after.state` is unchanged.
