@@ -4,7 +4,7 @@ import EthLib.Base.Proofs.MapM
 import EthLib.Base.Proofs.Uint64
 
 /-!
-# Ring: deterministic orbit issuance (L6, #13 r554, r559, r564, r574, r589)
+# Ring: deterministic orbit issuance (L6, #13 r554, r559, r564, r574, r589, r591)
 
 For one flag, the orbit's scaled rewards sum to at most `C · r`, for every draw of the orbit.
 
@@ -25,6 +25,8 @@ namespace EthLib.Consensus.Ring
 
 open Base Uint64
 
+variable {preset : Preset}
+
 /-- The deltas after the orbit's positions are scaled by `count / length`; other positions stay.
 -/
 def scaledDeltas (orbit : List ValidatorIndex) (count length : Nat) (deltas : List Gwei) :
@@ -40,12 +42,30 @@ def scaleOne (set : AttestingSet) (deltas : List Gwei) (index : ValidatorIndex) 
     divChecked (← mulChecked delta set.orbitCandidateCount) set.orbit.length.toUInt64)
   return deltas.set index.toNat scaled
 
-/-- The scaling pass is a fold of `scaleOne` over the orbit, on rewards and penalties alike. -/
-theorem scaleOrbitDeltas_eq_foldlM (set : AttestingSet) (rewards penalties : List Gwei) :
-    scaleOrbitDeltas set rewards penalties =
-      set.orbit.foldlM (init := (rewards, penalties)) fun deltas index => do
-        return (← scaleOne set deltas.1 index, ← scaleOne set deltas.2 index) := by
+/-- The fold of `scaleOne` over an attesting set's orbit, on rewards and penalties alike. -/
+def scaleOrbitOf (set : AttestingSet) (rewards penalties : List Gwei) :
+    Except RingError (List Gwei × List Gwei) :=
+  set.orbit.foldlM (init := (rewards, penalties)) fun deltas index => do
+    return (← scaleOne set deltas.1 index, ← scaleOne set deltas.2 index)
+
+/-- The scaling pass reads the previous epoch's set, then folds `scaleOne` over its orbit (D5). -/
+theorem scaleOrbitDeltas_eq_bind (s : RingState preset) (rewards penalties : List Gwei) :
+    scaleOrbitDeltas s rewards penalties =
+      getAttestingSet s (getPreviousEpoch s.beacon) >>= fun set =>
+        scaleOrbitOf set rewards penalties := by
   rfl
+
+/-- A successful pass is the fold over the orbit of the previous epoch's set. -/
+theorem scaleOrbitOf_of_ok {s : RingState preset} {set : AttestingSet}
+    {rewards penalties rewards' penalties' : List Gwei}
+    (read : getAttestingSet s (getPreviousEpoch s.beacon) = .ok set)
+    (ok : scaleOrbitDeltas s rewards penalties = .ok (rewards', penalties')) :
+    scaleOrbitOf set rewards penalties = .ok (rewards', penalties') := by
+  rw [scaleOrbitDeltas_eq_bind] at ok
+  obtain ⟨read', readOk, fold⟩ := bind_ok_iff.mp ok
+  rw [read] at readOk
+  cases readOk
+  exact fold
 
 /-- A successful step reads a position inside the list and writes `d · C / K` there. -/
 theorem scaleOne_ok {set : AttestingSet} {deltas after : List Gwei} {index : ValidatorIndex}
@@ -129,14 +149,16 @@ theorem foldlM_scaleOne {set : AttestingSet} (short : set.orbit.length < 2 ^ 64)
 /-- A successful scaling pass writes `d · C / K` at each orbit position and keeps the others.
 
 The orbit has no duplicates (lane E's row) and fewer than `2^64` members. -/
-theorem scaleOrbitDeltas_eq {set : AttestingSet} {rewards penalties rewards' penalties' : List Gwei}
+theorem scaleOrbitDeltas_eq {s : RingState preset} {set : AttestingSet}
+    {rewards penalties rewards' penalties' : List Gwei}
+    (read : getAttestingSet s (getPreviousEpoch s.beacon) = .ok set)
     (nodup : set.orbit.Nodup) (short : set.orbit.length < 2 ^ 64)
-    (ok : scaleOrbitDeltas set rewards penalties = .ok (rewards', penalties')) :
+    (ok : scaleOrbitDeltas s rewards penalties = .ok (rewards', penalties')) :
     rewards' = scaledDeltas set.orbit set.orbitCandidateCount.toNat set.orbit.length rewards ∧
       penalties' =
         scaledDeltas set.orbit set.orbitCandidateCount.toNat set.orbit.length penalties := by
-  rw [scaleOrbitDeltas_eq_foldlM] at ok
-  exact foldlM_scaleOne short set.orbit rewards penalties rewards' penalties' nodup ok
+  exact foldlM_scaleOne short set.orbit rewards penalties rewards' penalties' nodup
+    (scaleOrbitOf_of_ok read ok)
 
 /-- A position outside the orbit, such as a core validator's, keeps its delta. -/
 theorem scaledDeltas_of_not_mem {orbit : List ValidatorIndex} {j : Nat}
@@ -192,70 +214,99 @@ theorem orbitIssuance_le {orbit : List ValidatorIndex} {count r : Nat} {deltas :
 /-- **Orbit issuance after a successful pass.** For one flag it is at most `C · r`.
 
 Here `r` bounds each unscaled orbit reward. -/
-theorem scaleOrbitDeltas_issuance_le {set : AttestingSet}
+theorem scaleOrbitDeltas_issuance_le {s : RingState preset} {set : AttestingSet}
     {rewards penalties rewards' penalties' : List Gwei} {r : Nat}
+    (read : getAttestingSet s (getPreviousEpoch s.beacon) = .ok set)
     (nodup : set.orbit.Nodup) (short : set.orbit.length < 2 ^ 64)
-    (ok : scaleOrbitDeltas set rewards penalties = .ok (rewards', penalties'))
+    (ok : scaleOrbitDeltas s rewards penalties = .ok (rewards', penalties'))
     (bounded : ∀ index ∈ set.orbit, (rewards[index.toNat]?.getD 0).toNat ≤ r) :
     (set.orbit.map fun index => (rewards'[index.toNat]?.getD 0).toNat).sum ≤
       set.orbitCandidateCount.toNat * r := by
-  rw [(scaleOrbitDeltas_eq nodup short ok).1]
+  rw [(scaleOrbitDeltas_eq read nodup short ok).1]
   exact orbitIssuance_le bounded
 
-/-- After a successful pass, a position outside the orbit keeps its reward and its penalty. -/
-theorem scaleOrbitDeltas_of_not_mem {set : AttestingSet}
+/-- After a successful pass, a position outside the orbit keeps its reward and its penalty.
+
+A core validator is such a position: the core and the orbit are disjoint (lane E's M2). -/
+theorem scaleOrbitDeltas_of_not_mem {s : RingState preset} {set : AttestingSet}
     {rewards penalties rewards' penalties' : List Gwei} {j : Nat}
+    (read : getAttestingSet s (getPreviousEpoch s.beacon) = .ok set)
     (nodup : set.orbit.Nodup) (short : set.orbit.length < 2 ^ 64)
-    (ok : scaleOrbitDeltas set rewards penalties = .ok (rewards', penalties'))
+    (ok : scaleOrbitDeltas s rewards penalties = .ok (rewards', penalties'))
     (outside : ∀ index ∈ set.orbit, index.toNat ≠ j) :
     rewards'[j]? = rewards[j]? ∧ penalties'[j]? = penalties[j]? := by
-  obtain ⟨rfl, rfl⟩ := scaleOrbitDeltas_eq nodup short ok
+  obtain ⟨rfl, rfl⟩ := scaleOrbitDeltas_eq read nodup short ok
   exact ⟨scaledDeltas_of_not_mem outside _ _ _, scaledDeltas_of_not_mem outside _ _ _⟩
 
-/-! ## The bound in the spec's terms -/
-
-/-- Under `PrevSetStakeWithin`, the flag reward of `addFlagDelta` is at most `5 · b · w / D`.
-
-The reward is `b · w · participating / (active · D)`, counting increments.
-
-`PrevSetStakeWithin` (r574, r589): at most five times as many participating increments as active.
+/-- An orbit member of the previous epoch's set is eligible, so its flag deltas are computed (D12).
 -/
-theorem flagReward_le {base weight participating active denominator : Nat}
-    (ratio : participating ≤ 5 * active) :
-    base * weight * participating / (active * denominator) ≤ 5 * base * weight / denominator := by
+theorem orbit_mem_eligible {s : RingState preset} {set : AttestingSet}
+    {eligible : List ValidatorIndex} {index : ValidatorIndex}
+    (read : getAttestingSet s (getPreviousEpoch s.beacon) = .ok set)
+    (computed : getEligibleValidatorIndices s = .ok eligible)
+    (member : index ∈ set.orbit) (inside : index.toNat < s.beacon.validators.data.size) :
+    index ∈ eligible := by
+  unfold getEligibleValidatorIndices at computed
+  obtain ⟨attesting, attestingOk, rest⟩ := bind_ok_iff.mp computed
+  obtain ⟨next, -, done⟩ := bind_ok_iff.mp rest
+  cases done
+  unfold getActiveValidatorIndices at attestingOk
+  rw [read] at attestingOk
+  cases attestingOk
+  refine List.mem_filterMap.mpr ⟨(s.beacon.validators.data[index.toNat], index.toNat), ?_, ?_⟩
+  · exact List.mem_zipIdx_iff_getElem?.mpr (by simp [inside])
+  · simp only [UInt64.ofNat_toNat]
+    simp [member]
+
+/-- With `k` participating increments per active one at most, a flag reward is `≤ k · b · w / D`.
+
+The reward is `b · w · participating / (active · D)`, counting increments. -/
+theorem flagReward_le {base weight participating active denominator k : Nat}
+    (ratio : participating ≤ k * active) :
+    base * weight * participating / (active * denominator) ≤ k * base * weight / denominator := by
   rcases Nat.eq_zero_or_pos active with zero | positive
   · simp [zero]
   calc base * weight * participating / (active * denominator)
-      ≤ base * weight * (5 * active) / (active * denominator) :=
+      ≤ base * weight * (k * active) / (active * denominator) :=
         Nat.div_le_div_right (Nat.mul_le_mul_left _ ratio)
-    _ = 5 * base * weight / denominator := by
-        rw [show base * weight * (5 * active) = active * (5 * base * weight) by
-            simp only [Nat.mul_comm, Nat.mul_left_comm, Nat.mul_assoc],
+    _ = k * base * weight / denominator := by
+        rw [show base * weight * (k * active) = active * (k * base * weight) by
+            simp only [Nat.mul_comm, Nat.mul_left_comm],
           Nat.mul_div_mul_left _ _ positive]
 
-/-- **Orbit issuance in the spec's terms:** `C · 5 · base_reward(bMax) · weight / D` for one flag.
+/-- **Orbit issuance in the spec's terms:** `C · k · base_reward(bMax) · weight / D` for one flag.
 
-Each orbit reward is the flag reward of `addFlagDelta`, with base reward `EB / INC · per_increment`.
+Each orbit reward is at most the flag reward of `addFlagDelta`, which is 0 on a miss or a leak.
 
-Each orbit effective balance is at most `bMax`, and `PrevSetStakeWithin`'s ratio holds. -/
-theorem orbitIssuance_le_baseReward {set : AttestingSet}
+The base reward per increment is the model's `getBaseRewardPerIncrement`, on all active stake (D6).
+
+Each orbit effective balance is at most `bMax`.
+
+The ratio `participating ≤ k · active` is an arithmetic premise; the factor of the bound is `k`.
+
+Its bridge from `PrevSetStakeWithin` (r589) is group 1's (aa6657bd7), which gives `P ≤ 5N + 4`.
+-/
+theorem orbitIssuance_le_baseReward {s : RingState preset} {set : AttestingSet}
     {rewards penalties rewards' penalties' : List Gwei}
-    {effective : ValidatorIndex → Nat}
-    {bMax increment perIncrement weight participating active : Nat}
+    {effective : ValidatorIndex → Nat} {bMax increment weight participating active k : Nat}
+    (read : getAttestingSet s (getPreviousEpoch s.beacon) = .ok set)
     (nodup : set.orbit.Nodup) (short : set.orbit.length < 2 ^ 64)
-    (ok : scaleOrbitDeltas set rewards penalties = .ok (rewards', penalties'))
-    (reward : ∀ index ∈ set.orbit, (rewards[index.toNat]?.getD 0).toNat =
-      effective index / increment * perIncrement * weight * participating /
-        (active * WEIGHT_DENOMINATOR.toNat))
+    (ok : scaleOrbitDeltas s rewards penalties = .ok (rewards', penalties'))
+    {perIncrement : Gwei} (rate : getBaseRewardPerIncrement s = .ok perIncrement)
+    (reward : ∀ index ∈ set.orbit, ∀ per : Gwei, getBaseRewardPerIncrement s = .ok per →
+      (rewards[index.toNat]?.getD 0).toNat ≤
+        effective index / increment * per.toNat * weight * participating /
+          (active * WEIGHT_DENOMINATOR.toNat))
     (largest : ∀ index ∈ set.orbit, effective index ≤ bMax)
-    (ratio : participating ≤ 5 * active) :
+    (ratio : participating ≤ k * active) :
     (set.orbit.map fun index => (rewards'[index.toNat]?.getD 0).toNat).sum ≤
       set.orbitCandidateCount.toNat *
-        (5 * (bMax / increment * perIncrement) * weight / WEIGHT_DENOMINATOR.toNat) := by
-  refine scaleOrbitDeltas_issuance_le nodup short ok fun index member => ?_
-  rw [reward index member]
+        (k * (bMax / increment * perIncrement.toNat) * weight / WEIGHT_DENOMINATOR.toNat) := by
+  refine scaleOrbitDeltas_issuance_le read nodup short ok fun index member => ?_
+  refine Nat.le_trans (reward index member perIncrement rate) ?_
   refine Nat.le_trans (flagReward_le ratio) (Nat.div_le_div_right ?_)
-  have base : effective index / increment * perIncrement ≤ bMax / increment * perIncrement :=
+  have base : effective index / increment * perIncrement.toNat ≤
+      bMax / increment * perIncrement.toNat :=
     Nat.mul_le_mul_right _ (Nat.div_le_div_right (largest index member))
   exact Nat.mul_le_mul_right _ (Nat.mul_le_mul_left _ base)
 
