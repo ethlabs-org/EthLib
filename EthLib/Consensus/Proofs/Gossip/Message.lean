@@ -89,7 +89,9 @@ theorem GossipMessage.record_of_accept
     have h1 := next_of_andThenM validated
     obtain ⟨time, -, hA⟩ := bind_ok_iff.mp h1
     obtain ⟨state, head, h2⟩ := bind_ok_iff.mp (next_of_andThenM (next_of_andThenM hA))
-    obtain ⟨subnet, -, h3⟩ := bind_ok_iff.mp (next_of_andThenM h2)
+    -- The count of committees of the target epoch is read, checked, before the subnet.
+    obtain ⟨committees, -, h2c⟩ := bind_ok_iff.mp h2
+    obtain ⟨subnet, -, h3⟩ := bind_ok_iff.mp (next_of_andThenM h2c)
     obtain ⟨committee, committeeOf, h5⟩ :=
       bind_ok_iff.mp (next_of_andThenM (next_of_andThenM h3))
     have h6 := next_of_andThenM h5

@@ -495,7 +495,7 @@ private theorem upgradeToPq_lists {pre : BeaconState preset .hegota}
     obtain ⟨_, -, _, -, _, -, rfl⟩ := computed
     exact ⟨size, rfl, rfl, rfl, rfl⟩
   · revert computed
-    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
+    cases computeAttesterRecords config.CORE_SIZE pre <;>
       simp [liftSsz, Except.mapError, bind, Except.bind]
 
 /-- The upgrade to the next fork keeps the shape of the state.

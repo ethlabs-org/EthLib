@@ -57,7 +57,7 @@ theorem computeBlockAttestations_caps {config : Config} {checks : SignatureCheck
     {out : Array (Attestation preset .pq)}
     (computed : computeBlockAttestations config checks state singles = .ok out)
     (within : state.RegistryWithinLimit)
-    (unique : state.AttesterRecordsUnique)
+    (nodup : AttestingSetsNodup state) (inRange : AttestingSetsInRange state)
     (room : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     (sameData : SameDataAtRoot config checks state singles) :
@@ -65,7 +65,7 @@ theorem computeBlockAttestations_caps {config : Config} {checks : SignatureCheck
       (out.toList.map (·.aggregationBits.bits.count true)).sum ≤
         preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat := by
   obtain ⟨groups, collected⟩ :=
-    computeBlockAttestations_groups computed within unique room sameData
+    computeBlockAttestations_groups computed within nodup inRange room sameData
   have lengths := collected.2.2.length_eq
   exact ⟨by rw [← Array.length_toList, ← lengths]; exact collected.1, collected.signers_le⟩
 

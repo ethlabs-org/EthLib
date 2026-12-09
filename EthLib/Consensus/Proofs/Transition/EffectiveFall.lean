@@ -7,7 +7,6 @@ public import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 public import EthLib.Consensus.Proofs.Transition.FfgStake
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
-import EthLib.Consensus.Proofs.Transition.PqDeposits
 import EthLib.Consensus.Proofs.Transition.BalanceCappedWithdrawals
 import EthLib.Consensus.Proofs.Transition.BuilderPayments
 import EthLib.Consensus.Proofs.Transition.EpochDecomposition
@@ -15,7 +14,6 @@ import EthLib.Consensus.Proofs.Transition.EpochJustification
 import EthLib.Consensus.Proofs.Transition.InactivityLeakTrace
 import EthLib.Consensus.Proofs.Transition.InactivityLeakVoter
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
-import EthLib.Consensus.Proofs.Transition.ReserveKept
 import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.Totality.EffectiveBalances
 import EthLib.Consensus.Proofs.Transition.WithdrawalAmounts
@@ -3117,8 +3115,7 @@ theorem effectiveFall_le
       -- The justified state reads the registry and the epoch of `z`.
       have totalJ : getBaseRewardTotal config justified = getBaseRewardTotal config state := by
         have same : getBaseRewardTotal config justified = getBaseRewardTotal config z.state :=
-          getBaseRewardTotal_congr Jvalidators
-            (fun pq => by rw [justifiedSame.2.2.2.2, cachedEq]) (JEpoch.trans zEpochR.symm)
+          getBaseRewardTotal_congr Jvalidators (JEpoch.trans zEpochR.symm)
         rw [same, baseTotalAt (boundary.append toZ) zEpochR,
           ← baseTotalAt (boundary.append tailP) callEpoch]
       have baseRead : ∀ t reward, getBaseRewardTotal config justified = .ok t →

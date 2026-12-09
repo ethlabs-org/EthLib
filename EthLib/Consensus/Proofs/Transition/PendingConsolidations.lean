@@ -4,7 +4,6 @@ public import EthLib.Consensus.Proofs.Transition.Trace
 public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 public import EthLib.Consensus.Proofs.Transition.Genesis
 public import EthLib.Consensus.Proofs.Transition.PqUnqueuedExit
-import EthLib.Consensus.Proofs.Transition.PqRegistryWithdrawable
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
 import EthLib.Consensus.Proofs.Transition.Committees
 import EthLib.Consensus.Proofs.Transition.EpochPending
@@ -985,7 +984,7 @@ private theorem registry_unassigned (electra : .pectra ≤ fork)
     have mid := foldlM_ok_invariant P (step 0) init (processRegistryUpdates_ok_of_pq pq ok)
     exact ⟨mid.1, mid.2.1, fun i v read _ =>
       PqRegistryWithdrawable.withdrawableEpoch_of_unassigned_late_pq pq ok i v read⟩
-  · have all := processRegistryUpdates_invariant_of_electra electra (Nat.lt_of_not_le pq) P
+  · have all := processRegistryUpdates_invariant_of_electra electra P
       (fun activationEpoch _ => step activationEpoch) init ok
     refine ⟨all.1, all.2.1, fun i v read far => ?_⟩
     obtain ⟨w, last, kept | late⟩ := all.2.2.2.1 i v read far
@@ -1742,7 +1741,7 @@ private theorem upgradeToPq_pendingConsolidations {pre : BeaconState preset .heg
     obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
     rfl
   · revert ok
-    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
+    cases computeAttesterRecords config.CORE_SIZE pre <;>
       simp [liftSsz, Except.mapError, bind, Except.bind]
 
 /-- The PQ upgrade copies the slot and the earliest consolidation epoch. -/
@@ -1759,7 +1758,7 @@ private theorem upgradeToPq_copied {pre : BeaconState preset .hegota}
     obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
     exact ⟨rfl, rfl⟩
   · revert ok
-    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
+    cases computeAttesterRecords config.CORE_SIZE pre <;>
       simp [liftSsz, Except.mapError, bind, Except.bind]
 
 /-- A fold of insertions contains only the keys of its start and the inserted keys. -/

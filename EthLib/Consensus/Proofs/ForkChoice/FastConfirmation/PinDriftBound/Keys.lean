@@ -327,7 +327,7 @@ private theorem effective_update_at {f : Fork} {s t : BeaconState preset f}
   obtain ⟨v, found⟩ := found
   obtain ⟨balance, owned⟩ := processEffectiveBalanceUpdates_owned ok found
   obtain ⟨new, read, updated⟩ :=
-    processEffectiveBalanceUpdates_effectiveBalance_eq early ok found owned
+    processEffectiveBalanceUpdates_effectiveBalance_eq ok found owned
   exact ⟨v, balance, new, found, owned, read, updated⟩
 
 /-- The update of the effective balances keeps a lower bound on the effective balance of a key.

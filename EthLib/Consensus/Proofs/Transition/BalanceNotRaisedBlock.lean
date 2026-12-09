@@ -547,15 +547,10 @@ private theorem fixed_applyDeposit {pubkey : Cryptography.Bls.BLSPubkey}
   · exact FixedZ.refl _
   · exact FixedZ.of_eq
   · exact (fixed_addValidatorToRegistry added).trans FixedZ.of_eq
-  · rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
-      ⟨_, added, addedOk, same | ⟨_, _, -, same⟩⟩
+  · rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨_, added⟩
     · exact FixedZ.refl _
     · exact fixed_increaseBalance raised
-    · rw [same]
-      exact fixed_addValidatorToRegistry addedOk
-    -- A registration of the key writes only the registrations.
-    · rw [same]
-      exact (fixed_addValidatorToRegistry addedOk).trans FixedZ.of_eq
+    · exact fixed_addValidatorToRegistry added
 
 /-- A deposit of a block keeps the fields. -/
 private theorem fixed_processDeposit {before : fork < .hegota} {deposit : Deposit}
@@ -807,14 +802,9 @@ private theorem down_applyPendingDeposit {index : Nat} {validator : Validator}
   have inside := (Array.getElem?_eq_some_iff.mp found).1
   cases located : state.validators.data.findIdx? (·.pubkey == deposit.pubkey) with
   | none =>
-    rcases applyPendingDeposit_new_cases located computed with rfl |
-      ⟨-, added, addedOk, same | ⟨_, _, -, same⟩⟩
+    rcases applyPendingDeposit_new_cases located computed with rfl | ⟨-, added⟩
     · exact BalanceDown.refl index _
-    · rw [same]
-      exact down_addValidatorToRegistry addedOk inside
-    -- A registration of the key writes only the registrations.
-    · rw [same]
-      exact (down_addValidatorToRegistry addedOk inside).trans (BalanceDown.of_balances rfl)
+    · exact down_addValidatorToRegistry added inside
   | some position =>
     obtain ⟨target, positioned, raised⟩ := applyPendingDeposit_known_increase located computed
     obtain ⟨there, keyed⟩ := Array.findIdx?_eq_some_iff_getElem.mp located

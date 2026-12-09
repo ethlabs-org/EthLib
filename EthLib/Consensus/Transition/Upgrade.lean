@@ -202,7 +202,9 @@ def carryFields (config : Config) (post : Fork) {fork : Fork} (pre : BeaconState
       absurd (Nat.le_trans (by decide) heze) (Nat.not_le_of_lt before)
     validatorPreregistrations := fun pq =>
       absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt before)
-    attesterRecords := fun pq =>
+    attestingSets := fun pq =>
+      absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt before)
+    coreEntryBalance := fun pq =>
       absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt before) }
 
 /-- From Altair: the state with the flags that one pending attestation of Phase 0 earned.
@@ -501,7 +503,8 @@ def upgradeFields (config : Config) (pre : BeaconState preset .fusaka) (requests
     validatorPqRegistrations := fun heze => absurd heze (by decide)
     builderPqRegistrations := fun heze => absurd heze (by decide)
     validatorPreregistrations := fun pq => absurd pq (by decide)
-    attesterRecords := fun pq => absurd pq (by decide) }
+    attestingSets := fun pq => absurd pq (by decide)
+    coreEntryBalance := fun pq => absurd pq (by decide) }
 
 /-- The Gloas state of a Fulu state, at the first slot of the fork epoch. -/
 def upgradeToGloas (config : Config) (checks : SignatureChecks) (pre : BeaconState preset .fusaka) :
@@ -596,7 +599,8 @@ def upgradeHezeFields (config : Config) (pre : BeaconState preset .glamsterdam) 
     validatorPqRegistrations := fun _ => ⟨#[]⟩
     builderPqRegistrations := fun _ => ⟨#[]⟩
     validatorPreregistrations := fun pq => absurd pq (by decide)
-    attesterRecords := fun pq => absurd pq (by decide) }
+    attestingSets := fun pq => absurd pq (by decide)
+    coreEntryBalance := fun pq => absurd pq (by decide) }
 
 /-- The Heze state of a Gloas state, at the first slot of the fork epoch, which never fails. -/
 def upgradeToHeze (config : Config) (pre : BeaconState preset .glamsterdam) :

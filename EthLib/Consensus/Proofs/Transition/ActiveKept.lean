@@ -5,7 +5,6 @@ public import EthLib.Consensus.Proofs.Transition.Committees
 public import EthLib.Consensus.Proofs.Transition.PayloadInputs
 public import EthLib.Consensus.Proofs.Transition.UpgradePq
 public import EthLib.Consensus.Proofs.Transition.PqUnqueuedExit
-public import EthLib.Consensus.Proofs.Transition.PqSeatWrites
 
 /-!
 # Proofs: activity up to the current epoch plus `MAX_SEED_LOOKAHEAD` stays fixed along a chain
@@ -1005,7 +1004,7 @@ private theorem blockKeeps_processRegistryUpdates (beforePq : fork < .pq)
   have grows := (frame_processRegistryUpdates computed).registryGrows
   by_cases electra : Fork.pectra ≤ fork
   · -- Each step keeps the slot, so the activation epoch stays after the fixed epoch.
-    refine (processRegistryUpdates_invariant_of_electra electra beforePq
+    refine (processRegistryUpdates_invariant_of_electra electra
       (fun middle => BlockKeeps state middle ∧ middle.slot = state.slot)
       (fun _ activationOk middle _ next before ok => ⟨before.1.trans
         (blockKeeps_updateRegistryEntryElectra (fun _ => ?_) ok),

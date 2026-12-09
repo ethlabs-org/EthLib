@@ -3,7 +3,6 @@ module
 public import EthLib.Consensus.Proofs.Transition.BuilderDebtSlots
 public import EthLib.Consensus.Proofs.Transition.BuilderRequests
 public import EthLib.Consensus.Proofs.Transition.PayloadInputs
-import EthLib.Consensus.Proofs.Transition.PqReserveExit
 import EthLib.Consensus.Proofs.Transition.PqRegistrations
 
 /-!

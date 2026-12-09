@@ -311,6 +311,9 @@ theorem mem_committeePositions {state : BeaconState preset fork} {epoch : Epoch}
   unfold committeePositions at h
   obtain ⟨slots, sloted, h⟩ := bind_ok_iff.mp h
   rw [mapError_ok_iff] at sloted
+  obtain ⟨perSlot, perSlotOk, h⟩ := bind_ok_iff.mp h
+  rw [mapError_ok_iff] at perSlotOk
+  obtain rfl := getCommitteeCountPerSlotChecked_ok perSlotOk
   simp only [pure, Except.pure, Except.ok.injEq] at h
   subst h
   simp only [List.mem_flatMap, List.mem_range, List.mem_map, Prod.mk.injEq] at mem
@@ -390,6 +393,7 @@ theorem getCommitteeAssignment_eq (state : BeaconState preset fork) (epoch : Epo
             rfl
           | ok pair =>
             obtain ⟨active, shuffled⟩ := pair
+            simp only [getCommitteeCountPerSlotChecked_of_attesterShuffle shuffleOk]
             exact findCommitteeOf_eq shuffleOk validatorIndex inEpoch
     · simp only [within, ↓reduceIte]
 
@@ -428,9 +432,9 @@ The registry must stay within its limit.
 
 The number of active validators times the number of committees of the epoch must fit in 64 bits.
 
-From PQ the attester records must be unique, so that no validator attests twice in the epoch. -/
+From PQ the attesting sets must hold no repeat, so that no validator attests twice in the epoch. -/
 theorem getCommitteeAssignment_unique {state : BeaconState preset fork} {epoch : Epoch}
-    (within : state.RegistryWithinLimit) (unique : state.AttesterRecordsUnique)
+    (within : state.RegistryWithinLimit) (nodup : AttestingSetsNodup state)
     (fits : (getActiveValidatorIndices state epoch).length *
       ((getCommitteeCountPerSlot state epoch).toNat * preset.SLOTS_PER_EPOCH.toNat) < 2 ^ 64)
     {validatorIndex : ValidatorIndex} {committee : Array ValidatorIndex} {index : CommitteeIndex}
@@ -445,7 +449,7 @@ theorem getCommitteeAssignment_unique {state : BeaconState preset fork} {epoch :
     otherSlot = slot ∧ otherIndex = index := by
   obtain ⟨slotEpoch, indexLt, computed, member⟩ := getCommitteeAssignment_sound assigned
   subst otherEpoch
-  exact eq_of_mem_getBeaconCommittee within unique (slotEpoch.symm) otherLt
+  exact eq_of_mem_getBeaconCommittee within nodup (slotEpoch.symm) otherLt
     (slotEpoch ▸ indexLt) fits otherComputed computed otherMem member
 
 /-- Each slot of an epoch, with an index below the committees of a slot, is a position of it.
@@ -460,6 +464,9 @@ theorem mem_committeePositions_of_epoch {state : BeaconState preset fork} {epoch
   unfold committeePositions at h
   obtain ⟨slots, sloted, h⟩ := bind_ok_iff.mp h
   rw [mapError_ok_iff] at sloted
+  obtain ⟨perSlot, perSlotOk, h⟩ := bind_ok_iff.mp h
+  rw [mapError_ok_iff] at perSlotOk
+  obtain rfl := getCommitteeCountPerSlotChecked_ok perSlotOk
   simp only [pure, Except.pure, Except.ok.injEq] at h
   subst h
   simp only [List.mem_flatMap, List.mem_range, List.mem_map, Prod.mk.injEq]
@@ -473,6 +480,9 @@ theorem committeePositions_ne_nil {state : BeaconState preset fork} {epoch : Epo
   unfold committeePositions at computed
   obtain ⟨slots, sloted, computed⟩ := bind_ok_iff.mp computed
   rw [mapError_ok_iff] at sloted
+  obtain ⟨perSlot, perSlotOk, computed⟩ := bind_ok_iff.mp computed
+  rw [mapError_ok_iff] at perSlotOk
+  obtain rfl := getCommitteeCountPerSlotChecked_ok perSlotOk
   obtain ⟨_, rfl⟩ := epochSlots_eq_ok_iff.mp sloted
   simp only [pure, Except.pure, Except.ok.injEq] at computed
   subst positions
@@ -593,10 +603,16 @@ theorem getCommitteeAssignment_error {state : BeaconState preset fork} {epoch : 
       rcases bind_eq_error refused with refused | ⟨_, -, refused⟩
       · obtain ⟨error, -, rfl⟩ := mapError_eq_error refused
         exact .inl ⟨error, rfl⟩
+      rcases bind_eq_error refused with refused | ⟨_, -, refused⟩
+      · obtain ⟨error, -, rfl⟩ := mapError_eq_error refused
+        exact .inr (.inl ⟨error, rfl⟩)
       · cases refused
     split at failed
     · cases failed
     rcases bind_eq_error failed with refused | ⟨⟨active, shuffled⟩, -, failed⟩
+    · obtain ⟨error, -, rfl⟩ := mapError_eq_error refused
+      exact .inr (.inl ⟨error, rfl⟩)
+    rcases bind_eq_error failed with refused | ⟨_, -, failed⟩
     · obtain ⟨error, -, rfl⟩ := mapError_eq_error refused
       exact .inr (.inl ⟨error, rfl⟩)
     · exact .inr (.inl (findCommitteeOf_error failed))
@@ -631,8 +647,9 @@ theorem getCommitteeAssignment_exists {state : BeaconState preset fork} {epoch :
     (few : state.validators.data.size ≤ 2 ^ 40)
     (committeeRoom : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
-    -- From PQ the attester records must be unique.
-    (unique : state.AttesterRecordsUnique) :
+    -- From PQ the attesting sets must be well formed, and the set of the epoch held.
+    (nodup : AttestingSetsNodup state) (inRange : AttestingSetsInRange state)
+    (held : AttestingSetHeld state epoch) :
     ∃ assignment, getCommitteeAssignment state epoch validatorIndex = .ok assignment := by
   have nextFits : (getCurrentEpoch state).toNat + (1 : UInt64).toNat < 2 ^ 64 := by
     simpa using next
@@ -645,24 +662,26 @@ theorem getCommitteeAssignment_exists {state : BeaconState preset fork} {epoch :
     exact slotsFit
   have slotsOk := epochSlots_eq_ok_iff.mpr ⟨slotsEnd, rfl⟩
   obtain ⟨shuffled, shuffleOk⟩ := attesterShuffle_ok_of_le (state := state) (epoch := epoch)
-    seedRoom lookahead few unique
-  obtain ⟨countFits, activeFits⟩ := committeeCount_fits (state := state) epoch unique committeeRoom
+    seedRoom lookahead few nodup inRange held
+  obtain ⟨countFits, activeFits⟩ :=
+    committeeCount_fits (state := state) epoch nodup inRange committeeRoom
   cases positioned : committeePositions state epoch with
   | error fault =>
-    simp [committeePositions, slotsOk, Except.mapError, bind, Except.bind, pure,
-      Except.pure] at positioned
+    simp [committeePositions, slotsOk, getCommitteeCountPerSlotChecked_of_attesterShuffle shuffleOk,
+      Except.mapError, bind, Except.bind, pure, Except.pure] at positioned
   | ok positions =>
     unfold getCommitteeAssignment
     rcases positions with _ | ⟨first, rest⟩ <;>
       simp only [addChecked_of_lt nextFits, positioned, shuffleOk, within, Except.mapError, bind,
-        Except.bind, ↓reduceIte]
+        Except.bind, ↓reduceIte, getCommitteeCountPerSlotChecked_of_attesterShuffle shuffleOk]
     · exact ⟨none, rfl⟩
     -- A listed position has a slot, so an epoch has at least one.
     have positive : 0 < preset.SLOTS_PER_EPOCH.toNat := by
       refine Nat.pos_of_ne_zero fun zero => ?_
       have empty : committeePositions state epoch = .ok [] := by
-        simp [committeePositions, slotsOk, zero, Except.mapError, bind, Except.bind, pure,
-          Except.pure]
+        simp [committeePositions, slotsOk, zero,
+          getCommitteeCountPerSlotChecked_of_attesterShuffle shuffleOk, Except.mapError, bind,
+          Except.bind, pure, Except.pure]
       rw [positioned] at empty
       cases empty
     refine findCommitteeOf_exists fun slot index mem => ?_

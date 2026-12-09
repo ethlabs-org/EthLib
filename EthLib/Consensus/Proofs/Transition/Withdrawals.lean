@@ -319,10 +319,6 @@ theorem getValidatorsSweepWithdrawals_loop_run {state : BeaconState preset fork}
     · rename_i room
       simp only [bind_ok_iff] at computed
       obtain ⟨_, _, _, _, computed⟩ := computed
-      -- From PQ the cap is read before the withdrawal, and before PQ it is the largest one.
-      split at computed
-      all_goals simp only [bind_ok_iff, pure_bind] at computed
-      all_goals try obtain ⟨_, _, computed⟩ := computed
       all_goals
         split at computed
         · simp only [bind_ok_iff, liftAccessor_ok] at computed
@@ -334,8 +330,8 @@ theorem getValidatorsSweepWithdrawals_loop_run {state : BeaconState preset fork}
             obtain ⟨⟨appended, following⟩, appendedOk, _, _, rest⟩ := computed
             exact getValidatorsSweepWithdrawals_loop_run visits _ _ _ _
               (appendWithdrawal_run run room appendedOk) rest
-          · simp only [bind_ok_iff] at computed
-            obtain ⟨_, _, rest⟩ := computed
+          · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+            obtain ⟨_, rfl, _, _, rest⟩ := computed
             exact getValidatorsSweepWithdrawals_loop_run visits _ _ _ _ run rest
 
 /-- The limit of a loop that leaves one place in the payload. -/
@@ -953,10 +949,6 @@ theorem getValidatorsSweepWithdrawals_loop_withdrawnFrom {state : BeaconState pr
     · simp only [bind_ok_iff] at computed
       obtain ⟨_, _, left, leftOk, computed⟩ := computed
       have leftOk := liftAccessor_ok.mp leftOk
-      -- From PQ the cap is read before the withdrawal, and before PQ it is the largest one.
-      split at computed
-      all_goals simp only [bind_ok_iff, pure_bind] at computed
-      all_goals try obtain ⟨_, _, computed⟩ := computed
       all_goals
         split at computed
         · simp only [bind_ok_iff, liftAccessor_ok] at computed
@@ -971,8 +963,8 @@ theorem getValidatorsSweepWithdrawals_loop_withdrawnFrom {state : BeaconState pr
             exact getValidatorsSweepWithdrawals_loop_withdrawnFrom found visits _ _ _ _
               (appendWithdrawal_withdrawnFrom found bounded leftOk
                 (toNat_sub_le_self (UInt64.le_of_lt excess.2)) appendedOk) rest
-          · simp only [bind_ok_iff] at computed
-            obtain ⟨_, _, rest⟩ := computed
+          · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+            obtain ⟨_, rfl, _, _, rest⟩ := computed
             exact getValidatorsSweepWithdrawals_loop_withdrawnFrom found visits _ _ _ _ bounded
               rest
 

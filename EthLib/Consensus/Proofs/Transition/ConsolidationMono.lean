@@ -20,7 +20,6 @@ public import EthLib.Consensus.Proofs.Transition.Totality.Bound
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 import EthLib.Consensus.Proofs.Transition.ValidatorStep
 import EthLib.Consensus.Proofs.Transition.ChainRoots
-import EthLib.Consensus.Proofs.Transition.AttesterRecordsEpoch
 
 /-!
 # Proofs: a block keeps the end of the consolidation queue from moving back
@@ -834,7 +833,7 @@ theorem upgradeToPq_earliestConsolidationEpoch {pre : BeaconState preset .hegota
     obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
     exact ⟨rfl, rfl⟩
   · revert ok
-    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
+    cases computeAttesterRecords config.CORE_SIZE pre <;>
       simp [liftSsz, Except.mapError, bind, Except.bind]
 
 /-- The slot that crosses from Heze to PQ: the run bound starts at the first PQ state.
