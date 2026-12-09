@@ -32,6 +32,22 @@ variable {preset : Preset}
 abbrev mergedEffective (preset : Preset) (b : Gwei) : Gwei :=
   min (b - b % preset.EFFECTIVE_BALANCE_INCREMENT) preset.MAX_EFFECTIVE_BALANCE_PQ
 
+/-- With the PQ cap a whole number of increments, so is a merge target's effective balance. -/
+theorem mergedEffective_aligned {b : Gwei}
+    (pq : preset.MAX_EFFECTIVE_BALANCE_PQ % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
+    mergedEffective preset b % preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
+  unfold mergedEffective
+  rw [UInt64.min_def]
+  split
+  · -- The remainder is at most the balance, so the subtraction does not wrap.
+    have le : b % preset.EFFECTIVE_BALANCE_INCREMENT ≤ b := by
+      rw [UInt64.le_iff_toNat_le, UInt64.toNat_mod]
+      exact Nat.mod_le _ _
+    apply UInt64.toNat_inj.mp
+    rw [UInt64.toNat_mod, UInt64.toNat_sub_of_le _ _ le, UInt64.toNat_mod]
+    simp [Nat.sub_mod_eq_zero_of_mod_eq]
+  · exact pq
+
 /-- What the merge keeps of one validator, at the current epoch `e`.
 
 The exit and withdrawable epochs are kept, or both become `e`.
@@ -279,5 +295,90 @@ theorem mergeConsolidationRegistrations_shape {pre merged : BeaconState preset .
       | (simp [throw, throwThe, MonadExceptOf.throw] at step; done)
   obtain ⟨vs, bs, rfl⟩ := one.trans two
   exact ⟨vs, bs, _, _, _, rfl⟩
+
+/-- The first fold of the merge writes the validators and the balances only, keeps the size of the
+registry, and pairs each source with a target inside it. -/
+private def TargetsInside (start : BeaconState preset .hegota) (bt : BeaconState preset .hegota ×
+    List (ValidatorIndex × ValidatorIndex)) : Prop :=
+  MergeShape start bt.1 ∧ bt.1.validators.data.size = start.validators.data.size ∧
+    ∀ p ∈ bt.2, p.2.toNat < start.validators.data.size
+
+/-- The merge moves each pending partial withdrawal and each pending consolidation inside the
+registry, or keeps it.
+
+A moved entry names the target of its source, and each target is a validator of the registry. -/
+theorem mergeConsolidationRegistrations_queues {pre merged : BeaconState preset .hegota}
+    (ok : mergeConsolidationRegistrations pre = .ok merged) :
+    (∀ entry ∈ (merged.pendingPartialWithdrawals (by decide)).data,
+      entry ∈ (pre.pendingPartialWithdrawals (by decide)).data ∨
+        entry.validatorIndex.toNat < pre.validators.data.size) ∧
+    ∀ entry ∈ (merged.pendingConsolidations (by decide)).data,
+      entry ∈ (pre.pendingConsolidations (by decide)).data ∨
+        entry.targetIndex.toNat < pre.validators.data.size := by
+  unfold mergeConsolidationRegistrations at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨epoch, -, ok⟩ := ok
+  obtain ⟨⟨first, targetOf⟩, firstFold, ok⟩ := ok
+  obtain ⟨second, secondFold, ok⟩ := ok
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
+  subst ok
+  have one : TargetsInside pre (first, targetOf) := by
+    refine foldlM_ok_invariant (TargetsInside pre) ?_ (b := (pre, []))
+      ⟨.refl pre, rfl, by simp⟩ firstFold
+    intro ⟨b, t⟩ registration ⟨b', t'⟩ held step
+    dsimp only [TargetsInside] at held step ⊢
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals try
+      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at step
+      obtain ⟨rfl, rfl⟩ := step
+    all_goals first
+      | exact held
+      | (simp [throw, throwThe, MonadExceptOf.throw] at step; done)
+      | skip
+    all_goals
+      rename_i _ _ position _ target targetOk _ _ _ _ sv sourceOk _ _ _ _ inc _ zero set
+      have size := (MergePositions.source_step (e := epoch) sourceOk inc zero set).1
+      have value := (Uint64.ofNatChecked_ok_iff.mp (mapError_ok_iff.mp targetOk)).2
+      refine ⟨held.1.trans (.source_step inc zero set), size.trans held.2.1, fun p member => ?_⟩
+      rcases List.mem_append.mp member with kept | added
+      · exact held.2.2 p (List.mem_filter.mp kept).1
+      · obtain rfl := List.mem_singleton.mp added
+        dsimp only
+        rw [value, ← held.2.1]
+        exact position.isLt
+  -- The second fold writes the validators only.
+  have two : MergeShape first second := by
+    refine foldlM_ok_invariant (fun b => MergeShape first b) ?_ (.refl first) secondFold
+    intro b target b' held step
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals first
+      | (obtain ⟨_, rfl⟩ := setValidator_ok step
+         exact held.trans (.putValidator _ _ _ _))
+      | (simp [throw, throwThe, MonadExceptOf.throw] at step; done)
+  -- A moved entry names a target of `targetOf`.
+  have found : ∀ index target,
+      (targetOf.find? (·.1 == index)).map (·.2) = some target →
+        target.toNat < pre.validators.data.size := by
+    intro index target lookup
+    obtain ⟨p, hit, rfl⟩ := Option.map_eq_some_iff.mp lookup
+    exact one.2.2 p (List.mem_of_find?_eq_some hit)
+  obtain ⟨vs, bs, rfl⟩ := one.1.trans two
+  refine ⟨fun entry member => ?_, fun entry member => ?_⟩
+  · dsimp only at member
+    obtain ⟨w, inPre, rfl⟩ := Array.mem_map.mp member
+    split
+    · exact .inr (found _ _ (by assumption))
+    · exact .inl inPre
+  · dsimp only at member
+    obtain ⟨c, inPre, rfl⟩ := Array.mem_map.mp member
+    split
+    · exact .inr (found _ _ (by assumption))
+    · exact .inl inPre
 
 end EthLib.Consensus
