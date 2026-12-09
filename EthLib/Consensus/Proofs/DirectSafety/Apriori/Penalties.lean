@@ -1053,10 +1053,11 @@ private theorem retained_stage {fork : Fork} {k : EpochStage} {s t : BeaconState
     (x : ForkedBeaconState preset) (cutoff : Epoch)
     (edge : EpochStage.Edge config checks k s t)
     (other : k ≠ .rewards ∧ k ≠ .reserveRewards ∧ k ≠ .registry ∧ k ≠ .slashings ∧
-      k ≠ .pendingDeposits ∧ k ≠ .pendingConsolidations ∧ k ≠ .effectiveBalances) :
+      k ≠ .pendingDeposits ∧ k ≠ .pendingConsolidations ∧ k ≠ .effectiveBalances)
+    (seats : k ≠ .seats) :
     retainedFundingPotential x t (fundingSources t) cutoff =
       retainedFundingPotential x s (fundingSources s) cutoff := by
-  obtain ⟨registry, balances, queue, _, slot⟩ := edge.records other
+  obtain ⟨registry, balances, queue, _, slot⟩ := edge.records other seats
   simp only [retainedFundingPotential, fundingSources, registry, balances,
     effectiveAt, actualBalanceAt, getCurrentEpoch, slot, queue]
   rfl
@@ -1112,7 +1113,14 @@ private theorem retained_before {fork : Fork} {s t : BeaconState preset fork}
   have indexable : s.RegistryIndexable :=
     BeaconState.RegistryWithinLimit.indexable (s.validators.bound early)
   apply funding_before_of (fun a => retainedFundingPotential x a (fundingSources a) next)
-    (retained_stage x next) (fun {a b events} ok replayed => ?_)
+    (retained_stage x next)
+    -- Before PQ the seat pass keeps the state.
+    (fun {a b} seated => by
+      have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt beforePq
+      simp only [EpochStage.Edge, notPq, ↓reduceDIte] at seated
+      subst seated
+      exact Nat.le_refl _)
+    (fun {a b events} ok replayed => ?_)
     (fun {a b issuance} edge credits => ?_)
     (fun {a b} slot ok => ?_) (fun {a b} _ ok => ?_)
     (fun electra slot size matched ordered pending ok => ?_)
@@ -2355,7 +2363,9 @@ private theorem floorProducer_pre {g x y : ForkedBeaconState preset}
   · have cap := shared.effectiveBalance_capped genesis caps v
       (Array.mem_of_getElem? initial)
     have notAfter : ¬ .pectra ≤ x.fork := Nat.not_le_of_gt before
-    simp only [withdrawalMaxEffectiveBalance, notAfter, ↓reduceIte] at cap
+    have notPq : ¬ Fork.pq ≤ x.fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
+    simp only [withdrawalMaxEffectiveBalance, notAfter, notPq, decide_false, Bool.false_and,
+      Bool.false_eq_true, ↓reduceIte] at cap
     have numeric := UInt64.le_iff_toNat_le.mp cap
     have atStart : effectiveAt x i = v.effectiveBalance.toNat := by simp [effectiveAt, initial]
     simp only [base, before, ↓reduceIte]
@@ -2734,7 +2744,8 @@ private theorem pre_validator_cap (shared : Run config checks g x)
   have caps := supported.2.2.1
   have bound := (shared.append tail).effectiveBalance_capped supported.1 caps v member
   have notElectra : ¬ Fork.pectra ≤ y.fork := Nat.not_le_of_lt early
-  simpa [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, notElectra] using
+  have notPq : ¬ Fork.pq ≤ y.fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
+  simpa [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, notElectra, notPq] using
     UInt64.le_iff_toNat_le.mp bound
 
 /-- The current active stake is bounded independently of the endpoint floor. -/

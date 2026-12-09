@@ -145,6 +145,40 @@ private theorem funding_registry {fork : Fork} {s t : BeaconState preset fork}
         exact Nat.le_refl _)
   simpa using bound
 
+/-- The seat pass does not raise the funding, and keeps the deposit carry.
+
+From PQ it writes activations and exits only from the far future.
+
+It keeps the effective balances, the balances and the pending consolidations. -/
+private theorem funding_seats {fork : Fork} {s t : BeaconState preset fork}
+    (edge : EpochStage.Edge config checks .seats s t) :
+    fundedStake ⟨fork, t⟩ + fundingCarry ⟨fork, t⟩ ≤
+      fundedStake ⟨fork, s⟩ + fundingCarry ⟨fork, s⟩ := by
+  have seated := edge
+  simp only [EpochStage.Edge] at seated
+  split at seated
+  · obtain ⟨_, _, prunedOk, seatedOk, exitedOk⟩ := seated
+    obtain ⟨kept, balances, queue⟩ := seatPass_kept prunedOk seatedOk exitedOk
+    have carry := edge.depositCarry nofun
+    have bound := funding_kept_prefix 0 edge.seats_sameSizes.1 edge.finiteExitLifecycle
+      edge.slot_eq queue
+      (fun i _ => by
+        cases found : s.validators.data[i]? with
+        | none =>
+          have outside : t.validators.data[i]? = none := Array.getElem?_eq_none (by
+            rw [edge.seats_sameSizes.1]
+            exact (Array.getElem?_eq_none_iff.mp found))
+          simp [effectiveAt, found, outside]
+        | some old =>
+          obtain ⟨new, newFound, same⟩ := kept i old found
+          simp [effectiveAt, found, newFound, same.2.1])
+      (by simp only [actualBalanceAt, balances, Nat.sub_self, Finset.sum_const_zero]
+          exact Nat.le_refl _)
+    simp only [fundingCarry, carry]
+    omega
+  · subst seated
+    exact Nat.le_refl _
+
 private theorem funding_slashings {fork : Fork} {s t : BeaconState preset fork}
     (indexable : s.RegistryIndexable)
     (ok : processSlashings s = .ok t) : fundedStake ⟨fork, t⟩ ≤ fundedStake ⟨fork, s⟩ := by
@@ -207,9 +241,10 @@ private theorem funding_reserve {fork : Fork} {a b : BeaconState preset fork}
 private theorem funding_stage {fork : Fork} {k : EpochStage} {s t : BeaconState preset fork}
     (edge : EpochStage.Edge config checks k s t)
     (other : k ≠ .rewards ∧ k ≠ .reserveRewards ∧ k ≠ .registry ∧ k ≠ .slashings ∧
-      k ≠ .pendingDeposits ∧ k ≠ .pendingConsolidations ∧ k ≠ .effectiveBalances) :
+      k ≠ .pendingDeposits ∧ k ≠ .pendingConsolidations ∧ k ≠ .effectiveBalances)
+    (seats : k ≠ .seats) :
     fundedStake ⟨fork, t⟩ = fundedStake ⟨fork, s⟩ :=
-  have kept := edge.records other
+  have kept := edge.records other seats
   funding_same kept.1 kept.2.1 kept.2.2.2.2 kept.2.2.1
 
 /-- The stages before the payments.
@@ -224,13 +259,17 @@ From PQ the reserve rewards record their issuance.
 
 That issuance bounds their credits when the events stay within their limits.
 
-From Electra the pending deposits and consolidations then change it by at most a cap. -/
+From Electra the pending deposits and consolidations then change it by at most a cap.
+
+From PQ the seat pass follows them, and must not raise the potential with the carry. -/
 theorem funding_before_of {fork : Fork} {s t : BeaconState preset fork}
     (potential : BeaconState preset fork → Nat) {cap : Nat}
     (ordinary : ∀ {k a b}, EpochStage.Edge config checks k a b →
       k ≠ .rewards ∧ k ≠ .reserveRewards ∧ k ≠ .registry ∧ k ≠ .slashings ∧
         k ≠ .pendingDeposits ∧ k ≠ .pendingConsolidations ∧ k ≠ .effectiveBalances →
-        potential b = potential a)
+        k ≠ .seats → potential b = potential a)
+    (seats : ∀ {a b}, EpochStage.Edge config checks .seats a b →
+      potential b + fundingCarry ⟨fork, b⟩ ≤ potential a + fundingCarry ⟨fork, a⟩)
     (rewards : ∀ {a b events}, processRewardsAndPenalties config a = .ok b →
       replayRewards (config := config) (a, []) = .ok (b, events) →
       potential b ≤ potential a + (events.map fundingCredit).sum)
@@ -257,17 +296,23 @@ theorem funding_before_of {fork : Fork} {s t : BeaconState preset fork}
     (bounded : EventsBounded events) :
     potential t + fundingCarry ⟨fork, t⟩ ≤
       potential s + fundingCarry ⟨fork, s⟩ + cap + (events.map fundingCredit).sum := by
-  obtain ⟨reset, deposited, ⟨⟨justified, scored, rewarded, reserved, registered, slashed,
-    justifiedOk, scoredOk, rewardedOk, reservedOk, registeredOk, slashedOk, resetOk⟩, rewardEvents,
-    limit, rewardReplay, reserveEvents, reserveReplay, _⟩, depositedOk, consolidatedOk, equal⟩ :=
-    funding_epoch_site ok replayed
+  obtain ⟨reset, deposited, consolidated, ⟨⟨justified, scored, rewarded, reserved, registered,
+    slashed, justifiedOk, scoredOk, rewardedOk, reservedOk, registeredOk, slashedOk, resetOk⟩,
+    rewardEvents, limit, rewardReplay, reserveEvents, reserveReplay, _⟩, depositedOk,
+    consolidatedOk, seatedOk, equal⟩ :=
+    funding_epoch_site_seats ok replayed
+  -- The seat pass follows the pending consolidations.
+  have seatsFunding := seats seatedOk
+  suffices bound : potential consolidated + fundingCarry ⟨fork, consolidated⟩ ≤
+      potential s + fundingCarry ⟨fork, s⟩ + cap + (events.map fundingCredit).sum by omega
   have stages : EpochPrefix config checks s reset :=
     ⟨_, _, _, _, _, _, justifiedOk, scoredOk, rewardedOk, reservedOk, registeredOk, slashedOk,
       resetOk⟩
   have trace := stages.trace
   -- Justification, inactivity and the eth1 reset keep the funding, as epoch stages.
-  have justifiedFunding := ordinary justifiedOk ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
-  have scoredFunding := ordinary scoredOk ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
+  have justifiedFunding :=
+    ordinary justifiedOk ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩ nofun
+  have scoredFunding := ordinary scoredOk ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩ nofun
   have rewardFunding := rewards rewardedOk rewardReplay
   -- From PQ the reserve rewards add one event, whose limit bounds their credits.
   obtain ⟨added, reserveEq, reserveFunding⟩ : ∃ added, reserveEvents = rewardEvents ++ added ∧
@@ -301,7 +346,7 @@ theorem funding_before_of {fork : Fork} {s t : BeaconState preset fork}
       (scoredOk.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩).1,
       (sameSizes_processJustificationAndFinalization justifiedOk).1]
   have slashFunding := slashings registeredSize slashedOk
-  have resetFunding := ordinary resetOk ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
+  have resetFunding := ordinary resetOk ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩ nofun
   dsimp only at equal
   rw [reserveEq] at equal
   rw [equal]
@@ -322,7 +367,7 @@ theorem funding_before_of {fork : Fork} {s t : BeaconState preset fork}
     have resetOrder : ExitsOrdered reset := frame.exitsOrdered <| by
       simpa only [ExitsOrdered, (processJustificationAndFinalization_keeps
         justifiedOk).2.2.2.2.2.1] using ordered
-    have pendingOk : processPendingBalances config checks reset = .ok t := by
+    have pendingOk : processPendingBalances config checks reset = .ok consolidated := by
       simp only [processPendingBalances, electra, ↓reduceDIte, bind_ok_iff]
       exact ⟨deposited, depositedOk, consolidatedOk⟩
     have justifiedSize : s.validators.data.size ≤ justified.validators.data.size := by
@@ -360,7 +405,7 @@ private theorem funding_before {fork : Fork} {s t : BeaconState preset fork}
     fundedStake ⟨fork, t⟩ + fundingCarry ⟨fork, t⟩ ≤
       fundedStake ⟨fork, s⟩ + fundingCarry ⟨fork, s⟩ + Apriori.depositCapFor config gloas +
         (events.map fundingCredit).sum :=
-  funding_before_of (fun a => fundedStake ⟨fork, a⟩) funding_stage
+  funding_before_of (fun a => fundedStake ⟨fork, a⟩) funding_stage funding_seats
     (fun ok replayed => funding_rewards ok replayed)
     (fun edge credits => funding_reserve edge credits)
     (fun _ ok => funding_registry ok)
@@ -380,7 +425,7 @@ private theorem funding_late_of {fork : Fork} {s t : BeaconState preset fork}
     (ordinary : ∀ {k a b}, EpochStage.Edge config checks k a b →
       k ≠ .rewards ∧ k ≠ .reserveRewards ∧ k ≠ .registry ∧ k ≠ .slashings ∧
         k ≠ .pendingDeposits ∧ k ≠ .pendingConsolidations ∧ k ≠ .effectiveBalances →
-        potential b = potential a)
+        k ≠ .seats → potential b = potential a)
     (trace : EpochTrace (EpochStage.action config checks)
       (EpochStage.stagesAfter .effectiveBalances) s t) :
     potential t + fundingCarry ⟨fork, t⟩ =
@@ -394,7 +439,11 @@ private theorem funding_late_of {fork : Fork} {s t : BeaconState preset fork}
     intro k member a b computed
     have edge := EpochStage.action_cases.mp computed
     have other := EpochStage.records_other_of_mem (by decide) member
-    exact ⟨ordinary edge other, (edge.records other).2.2.2.1⟩
+    have seats : k ≠ .seats := by
+      rintro rfl
+      revert member
+      decide
+    exact ⟨ordinary edge other seats, (edge.records other seats).2.2.2.1⟩
   simp only [fundingCarry, same.1, same.2]
 
 /-- Stage bounds on a potential give an epoch bound including carry and recorded credits. -/
@@ -403,7 +452,7 @@ theorem funding_epoch_of {fork : Fork} {s t middle : BeaconState preset fork}
     (ordinary : ∀ {k a b}, EpochStage.Edge config checks k a b →
       k ≠ .rewards ∧ k ≠ .reserveRewards ∧ k ≠ .registry ∧ k ≠ .slashings ∧
         k ≠ .pendingDeposits ∧ k ≠ .pendingConsolidations ∧ k ≠ .effectiveBalances →
-        potential b = potential a)
+        k ≠ .seats → potential b = potential a)
     (beforeBound : ∀ {b} events, epochBeforePayments config checks s = .ok b →
       epochBalanceReplay (config := config) (checks := checks) s = .ok (b, events) →
       potential b + fundingCarry ⟨fork, b⟩ ≤ potential s + fundingCarry ⟨fork, s⟩ +
@@ -430,7 +479,7 @@ theorem funding_epoch_of {fork : Fork} {s t middle : BeaconState preset fork}
   have updatedEdge := EpochStage.action_cases.mp updatedOk
   -- The payments write only the queues of builders, so they keep the potential and the carry.
   have paidPotential : potential paid = potential before :=
-    ordinary paidEdge ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
+    ordinary paidEdge ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩ nofun
   have paidCarry := paidEdge.depositCarry nofun
   have paidRecords := paidEdge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
   have beforeOk : epochBeforePayments config checks s = .ok before :=
