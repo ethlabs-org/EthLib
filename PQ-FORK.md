@@ -37,7 +37,11 @@ Five modules fail in elaboration, each at its first error:
 - `Consensus.Proofs.Accessors` :50, the attester record lemmas (`getAttesterRecord?` is gone).
 - `Consensus.Proofs.Containers.Misc` :41, the `LawfulSszType AttesterRecord` instance.
 - `Consensus.Proofs.ForkChoice.AttestationScores` :296, `unslashedActiveBalances` now raises (`Except`).
+  Ported in `work/caspar/pq-ring-port-fc-gossip` (#13 r616). `getAttestationScore_eq_fold` binds the read first, and a failed read is the score's `.accessor` error, as `tallyVotes` gives.
+  `getAttestationScore_checked`, `_eq_of_checked` and `_toNat_eq_sum` take `balancesOk : unslashedActiveBalances state = .ok balances` and state the old body over `balances`.
+  The new `unslashedActiveBalances_ok_of_getAttestationScore` gives `balancesOk` from a computed score, so a reader with a score carries no open premise.
 - `Consensus.Proofs.Gossip.Message` :92, the gossip committee count is now the checked form, one more bind.
+  Ported in the same branch, proof-only; `record_of_accept` keeps its statement.
 - `Consensus.Proofs.Transition.UpgradePq` :26, `pqSignerIndices` is gone.
 
 Six import a removed library module:
