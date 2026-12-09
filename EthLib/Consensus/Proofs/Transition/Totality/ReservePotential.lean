@@ -194,15 +194,24 @@ def chainRises (high : Nat) (state : BeaconState preset fork) : Nat :=
       chainRiseAt high state pending.sourceIndex.toNat).sum
   else 0
 
+/-- The pending deposits with the slash shares they bring when they land.
+
+From Gloas their count has no bound, so the rounding of each share is paid when it lands. -/
+def pendingDepositCharge (state : BeaconState preset fork) : Nat :=
+  pendingDepositSum state +
+    4 * (pendingDepositSum state / preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat)
+
 /-- The charge of a state for the window through `high`.
 
 It is the stake that can still leave the curve and the shares of the slashings to come.
+
+It counts the pending deposits with the shares they bring when they land.
 
 It adds the rises that chained consolidations can still give the pending lifts.
 
 It adds the room of the consolidation queue. -/
 def reserveCharge (config : Config) (budget high : Nat) (state : BeaconState preset fork) : Nat :=
-  liveStake state + pendingDepositSum state + pendingLifts high state + chainRises high state +
+  liveStake state + pendingDepositCharge state + pendingLifts high state + chainRises high state +
     slashShares state +
     consolidationRoom config budget high state
 
@@ -229,8 +238,10 @@ Each churn is at most the larger of its floor and the budget over its quotients.
 
 An exit assigned before Electra adds a cohort of validators at the activation balance.
 
-Its churn reads the active count at booking, so any upper bound `active` on that count works. -/
-def Preset.leaverBound (preset : Preset) (config : Config) (budget active : Nat) : Nat :=
+Its churn reads the active count at booking, which is at most the size of the registry then.
+
+So any bound `registry` on the size of the registry along the run serves. -/
+def Preset.leaverBound (preset : Preset) (config : Config) (budget registry : Nat) : Nat :=
   max config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat
       config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat +
     config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat +
@@ -238,7 +249,7 @@ def Preset.leaverBound (preset : Preset) (config : Config) (budget active : Nat)
     budget / config.CHURN_LIMIT_QUOTIENT.toNat +
     budget / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat +
     max 1 (max config.MIN_PER_EPOCH_CHURN_LIMIT.toNat
-        (active / config.CHURN_LIMIT_QUOTIENT.toNat)) * preset.MIN_ACTIVATION_BALANCE.toNat
+        (registry / config.CHURN_LIMIT_QUOTIENT.toNat)) * preset.MIN_ACTIVATION_BALANCE.toNat
 
 /-- A bound on the rewards that the blocks of one epoch pay their proposers, at a budget.
 
@@ -253,42 +264,56 @@ The flag setters have at most twice the curve, and the leavers of `Preset.leaver
 The square root of the curve is at least that of one increment, and at most that of the budget.
 
 The bound holds for one block, and for all the blocks of an epoch, since each flag is set once. -/
-def Preset.blockIssuance (preset : Preset) (config : Config) (budget active : Nat) : Nat :=
+def Preset.blockIssuance (preset : Preset) (config : Config) (budget registry : Nat) : Nat :=
   54 * preset.BASE_REWARD_FACTOR.toNat *
       (2 * Nat.sqrt budget +
-        preset.leaverBound config budget active /
+        preset.leaverBound config budget registry /
           Nat.sqrt preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 8) / 448 + 1
-
-/-- A credit, with the share of a slashing that it adds to the charge. -/
-def Preset.withSlashShare (preset : Preset) (credit : Nat) : Nat :=
-  credit + credit / preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat + 1
 
 /-- The allowance of a run with a budget, from preset limits.
 
-The flag rewards of an epoch are at most the issuance bound of the curve.
+A credit `R` to a validator adds `R` to its stake, and at most `R + 2⌊R/Q⌋ + 2` to its lift.
 
-A pending source counts its rewards in its own stake and in its lift, so each counts twice.
+It adds at most `4⌊R/Q⌋ + 4` to its share, so the flag rewards count `2R + 6⌊R/Q⌋ + 6`.
 
-Each credit also adds its share of a slashing.
+The rewards of an epoch round once for each validator, at most `registry`.
+
+They round in the lift once for each pending consolidation.
+
+Each deposit that lands in an epoch rounds the share of its validator once.
 
 A consolidation booking adds at most the upward band of hysteresis to the lift of its source.
 
 It also adds the rewards its source gained in the epoch's blocks, at most those of all the blocks.
 
-The whistleblower gains of a source are paid by its slashing share instead.
+The lift enters with its share and rounding.
+
+A switch to compounding moves an excess from a balance to a pending deposit, and adds at most 4.
+
+The whistleblower gains of a source are paid by the share of the slashed validator instead.
+
+Each deposit request adds the rounding of its share.
 
 A booking whose source has consolidations pending into it adds the rise its lift can still take.
 
-That rise is at most the largest effective balance.
+That rise is at most the largest effective balance, with its share.
 
 `chained = false` drops that term, for runs with no such booking. -/
-def Preset.reserveAllowance (preset : Preset) (config : Config) (budget active : Nat)
+def Preset.reserveAllowance (preset : Preset) (config : Config) (budget registry : Nat)
     (chained : Bool) : ReserveAllowance where
-  block := preset.withSlashShare (2 * preset.blockIssuance config budget active) +
+  block := 2 * preset.blockIssuance config budget registry +
+      6 * (preset.blockIssuance config budget registry /
+        preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat) + 6 +
     preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat *
-      (preset.upwardBand + preset.blockIssuance config budget active +
-        if chained then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat else 0)
-  epoch := preset.withSlashShare (2 * preset.epochIssuance budget)
+      (preset.upwardBand + preset.blockIssuance config budget registry +
+        2 * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+          preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat) + 8 +
+        if chained then preset.withShare preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat else 0) +
+    4 * preset.MAX_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat
+  epoch := 2 * preset.epochIssuance budget +
+      6 * (preset.epochIssuance budget / preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat) + 6 +
+    4 * registry + 2 * preset.PENDING_CONSOLIDATIONS_LIMIT.toNat +
+    4 * preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat
   steady := preset.epochIssuance budget + preset.rateCeiling + 2
 
 /-- The numerator of the scale of the potential: the largest rate times the flag weights. -/
@@ -323,15 +348,15 @@ def blocksLeft (high : Nat) (state : BeaconState preset fork) : Nat :=
 It is the steady allowance of each epoch left, and the scaled charge with the credits left.
 
 Before PQ there is no reserve, and it is zero. -/
-def Preset.reservePotential (preset : Preset) (config : Config) (budget active high : Nat)
+def Preset.reservePotential (preset : Preset) (config : Config) (budget registry high : Nat)
     (chained : Bool) (state : BeaconState preset fork) : Nat :=
   if .pq ≤ fork then
     (high + 1 - (getCurrentEpoch state).toNat) *
-        preset.reserveSteady (preset.reserveAllowance config budget active chained) +
+        preset.reserveSteady (preset.reserveAllowance config budget registry chained) +
       (reserveCharge config budget high state +
-        blocksLeft high state * (preset.reserveAllowance config budget active chained).block +
+        blocksLeft high state * (preset.reserveAllowance config budget registry chained).block +
         (high + 1 - (getCurrentEpoch state).toNat) *
-          (preset.reserveAllowance config budget active chained).epoch) *
+          (preset.reserveAllowance config budget registry chained).epoch) *
         preset.reserveScaleNum / preset.reserveScaleDen
   else 0
 
@@ -586,9 +611,9 @@ def Preset.upgradeExitRewards (preset : Preset) : Nat :=
     (448 * Nat.sqrt preset.EFFECTIVE_BALANCE_INCREMENT.toNat) + 1
 
 /-- The bound on the reserve potential of a state at epoch `cur` for a run through `high`. -/
-def Preset.reserveStart (preset : Preset) (config : Config) (budget active high : Nat)
+def Preset.reserveStart (preset : Preset) (config : Config) (budget registry high : Nat)
     (chained : Bool) (cur : Nat) : Nat :=
-  (high + 1 - cur) * preset.reserveSteady (preset.reserveAllowance config budget active chained) +
+  (high + 1 - cur) * preset.reserveSteady (preset.reserveAllowance config budget registry chained) +
     (5 * budget + 6 * (2 * budget / preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat) +
         4 * preset.VALIDATOR_REGISTRY_LIMIT.toNat +
         preset.PENDING_CONSOLIDATIONS_LIMIT.toNat *
@@ -596,8 +621,8 @@ def Preset.reserveStart (preset : Preset) (config : Config) (budget active high 
         preset.upgradeExitRewards +
         (high - cur + 1) * consolidationChurnEnvelope config budget +
         ((high + 1) * preset.SLOTS_PER_EPOCH.toNat - cur * preset.SLOTS_PER_EPOCH.toNat + 1) *
-          (preset.reserveAllowance config budget active chained).block +
-        (high + 1 - cur) * (preset.reserveAllowance config budget active chained).epoch) *
+          (preset.reserveAllowance config budget registry chained).block +
+        (high + 1 - cur) * (preset.reserveAllowance config budget registry chained).epoch) *
       preset.reserveScaleNum / preset.reserveScaleDen
 
 /-- The reserve potential of a state funded by twice a budget is at most the start bound.
@@ -606,8 +631,10 @@ The start bound is read at the state's epoch.
 
 The pending consolidations must have distinct sources.
 
+`registry` may be any number, since only the allowances read it.
+
 The churn left in the consolidation queue must fit in the budget. -/
-theorem reservePotential_le_start {config : Config} {budget active high : Nat} {chained : Bool}
+theorem reservePotential_le_start {config : Config} {budget registry high : Nat} {chained : Bool}
     (within : state.RegistryWithinLimit)
     (funded : stakeSum state + pendingDepositSum state ≤ 2 * budget)
     (distinct : ∀ electra : .pectra ≤ fork,
@@ -616,8 +643,8 @@ theorem reservePotential_le_start {config : Config} {budget active high : Nat} {
       (state.consolidationBalanceToConsume electra).toNat ≤ budget)
     (queued : ∀ electra : .pectra ≤ fork,
       (state.pendingConsolidations electra).data.size ≤ preset.PENDING_CONSOLIDATIONS_LIMIT.toNat) :
-    preset.reservePotential config budget active high chained state ≤
-      preset.reserveStart config budget active high chained (getCurrentEpoch state).toNat := by
+    preset.reservePotential config budget registry high chained state ≤
+      preset.reserveStart config budget registry high chained (getCurrentEpoch state).toNat := by
   unfold Preset.reservePotential Preset.reserveStart
   split
   · have live := liveStake_le_stakeSum (state := state)
@@ -650,13 +677,17 @@ theorem reservePotential_le_start {config : Config} {budget active high : Nat} {
       · exact Nat.zero_le _
     have sized : state.validators.data.size ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat := within
     have chain := chainRises_le (high := high) queued
+    have splitDiv := Nat.div_add_div_le_add_div (x := stakeSum state) (y := pendingDepositSum state)
+      (z := preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat)
+    have fundedDiv := Nat.div_le_div_right
+      (c := preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat) funded
     have charge : reserveCharge config budget high state ≤ 5 * budget +
         6 * (2 * budget / preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat) +
         4 * preset.VALIDATOR_REGISTRY_LIMIT.toNat +
         preset.PENDING_CONSOLIDATIONS_LIMIT.toNat *
           (4 + preset.withShare preset.largestEffectiveBalance) +
         (high - (getCurrentEpoch state).toNat + 1) * consolidationChurnEnvelope config budget := by
-      unfold reserveCharge
+      unfold reserveCharge pendingDepositCharge
       rw [Nat.mul_add]
       omega
     -- The slot is at least the first slot of its epoch.
@@ -669,7 +700,7 @@ theorem reservePotential_le_start {config : Config} {budget active high : Nat} {
       unfold blocksLeft
       split <;> omega
     have scaled :=
-      Nat.mul_le_mul_right (preset.reserveAllowance config budget active chained).block blocks
+      Nat.mul_le_mul_right (preset.reserveAllowance config budget registry chained).block blocks
     refine Nat.add_le_add_left (Nat.div_le_div_right (Nat.mul_le_mul_right _ ?_)) _
     omega
   · exact Nat.zero_le _
