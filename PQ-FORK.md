@@ -2724,7 +2724,19 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
   - `activatedEligible_processBlock` (EligibilityAppended, PQ only) takes `room : current.toNat + 1 ≠ FAR.toNat`. `activatedEligible_processBlock_of_lt_pq` keeps the old, premise-free statement before PQ.
   - `Step.activatedEligible_of_pq` and `Run.activatedEligible` take `slots : preset.SLOTS_PER_EPOCH ≠ 1`, which holds at mainnet (32) and minimal (8).
   - L8's `nearExitKept_processBlock` (NearExitHandover) takes the same `room`, required only from PQ. `nearExitKept_stateTransition`, `nearExitKept_processBlock_pq` and `nearExitKept_stateTransition_pq` take `slots : preset.SLOTS_PER_EPOCH ≠ 1` and discharge it with `room_of_slotsPerEpoch`. Their conclusions are unchanged.
+
+
+  - L8's `nearExitKept_processBlock` takes the same `room`.
+
 - **`Run.eligibility_le_finalized` (ActivationExitOrder, r623):** a late registrant is activated, and its eligibility epoch, current + 1, lies above the finalized epoch until finality passes it.
   It now concludes `eligibility ≤ finalized ∨ (.pq ≤ last.fork ∧ activation < eligibility)`. `Run.eligibility_le_finalized_of_lt_pq` keeps the old statement, which PinDriftBound's BalanceBounds and ExitCharges read before PQ.
   Internally `Elig` also records that the activation is at most the current epoch, so a later activation-queue write keeps the eligibility past the activation.
 
+## Fork-choice vote statements: the anchor's attesters must be registered
+
+`Execution.exists_sent_of_votesBelow` (`ForkChoice/JustifiedVotes`) takes a new premise, `registered : AttestersRegistered anchorState`: from PQ, every attester record of the anchor state names a registered validator (r632, option (a2)).
+- **Why:** with the PQ late registration of b002504af (:2658–2713), a validator that had no registration can register late and change its XMSS key from zero. `RegistrationsAppend` keeps a key only for an index already registered. The proof reads a signature checked in a block back in the vote's target state, so every signer must be registered there.
+- **How it reaches the target:** every signer attests at the target state, so it holds a record there. A private store induction (`Store.Reachable.blockState_induction` over L8's `attestersRegistered_processBlock` and `_advanceSlot`) carries the premise from the anchor to each held state and through the lookahead's slots. The private `KeysKept` now carries `RegistrationsAppend` in place of "every key is kept".
+- **Coverage kept:** `Execution.exists_sent_of_votesBelow_of_run` discharges the premise for an anchor reached by a `Run` from a `Genesis`, through L8's `Run.attestersRegistered`, so the genesis-anchored result has no new hypothesis. Its one reader, `Execution.justifiedSigned_at` (`FastConfirmation/HistoricalSigners`), already has such a run and keeps its statement.
+- **Open:** a checkpoint (weak-subjectivity) anchor with no run from genesis must supply `AttestersRegistered` itself. No law yet derives it from a checkpoint state alone.
+- Ruled at r632 (#13/7560779524); aea8 reviews.
