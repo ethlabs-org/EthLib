@@ -362,9 +362,11 @@ theorem getExpectedWithdrawals_bounds {capella : .shapella ≤ fork}
 
 /-! ## What the sweep pays each validator -/
 
+-- The state and the index stay as named arguments for callers, though the cap reads neither.
+set_option linter.unusedVariables false in
 /-- The cap that the sweep reads for a validator at an index: its largest effective balance of the
 fork, at every fork. -/
-def SweepCap (_state : BeaconState preset fork) (_index : ValidatorIndex) (validator : Validator)
+def SweepCap (state : BeaconState preset fork) (index : ValidatorIndex) (validator : Validator)
     (cap : Gwei) : Prop :=
   cap = sweepMaxEffectiveBalance preset fork validator
 
