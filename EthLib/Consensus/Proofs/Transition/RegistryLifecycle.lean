@@ -809,13 +809,15 @@ theorem registryLifecycle_processConsolidationRequest {electra : .pectra ≤ for
   · exact registryLifecycle_switchToCompoundingValidator switched
   · exact registryLifecycle_queueConsolidation accepted.sourceAt accepted.sourceStays queued
 
-/-- From Gloas, successful parent payload processing preserves each existing validator's index,
-at every fork.
+/-- From Gloas, successful parent payload processing preserves each existing validator's index.
+
+This holds at every fork.
 
 It also preserves any assigned activation and exit epochs of each existing validator.
 
-Only withdrawal, consolidation and, from PQ, voluntary exit requests can change validator
-records, and an exit request only assigns an exit to a validator without one. -/
+Only withdrawal, consolidation and, from PQ, voluntary exit requests can change validator records.
+
+An exit request only assigns an exit to a validator without one. -/
 theorem registryLifecycle_processParentExecutionPayload_atFork
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
