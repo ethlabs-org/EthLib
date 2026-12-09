@@ -65,11 +65,11 @@ private theorem fall_at_le {source state : BeaconState preset fork}
     simp only [unslashedActiveBalanceAt, member, ↓reduceIte]
   refine ⟨a, found, Finset.mem_filter.mpr ⟨Finset.mem_filter.mpr ⟨?_, ?_⟩, ?_⟩, ?_⟩
   · exact (DirectSafety.mem_keysAt_epoch_of_indexable within.indexable _ _).mpr
-      ⟨v.toNat, a, found, rfl, active⟩
+      ⟨v.toNat, a, found, rfl, by simpa using active⟩
   · exact DirectSafety.not_slashedAt sourceKeys memberA unslashed
   · exact key ▸ DirectSafety.not_slashedAt stateKeys memberW cleanW
   rw [before]
-  cases activeW : isActiveValidator w (getCurrentEpoch state) with
+  cases activeW : isAttestingAtFork state v w (getCurrentEpoch state) with
   | true =>
     -- Still active: the loss of the key already counts the fall.
     have after : unslashedActiveBalanceAt state v = balanceAt state v.toNat := by
@@ -85,9 +85,10 @@ private theorem fall_at_le {source state : BeaconState preset fork}
       obtain ⟨i, u, foundU, keyU, activeU⟩ :=
         (DirectSafety.mem_keysAt_epoch_of_indexable withinState.indexable _ _).mp present
       have same := stateKeys.index_eq foundU foundW (keyU.trans key.symm)
-      rw [same, foundW] at foundU
+      subst same
+      rw [foundW] at foundU
       cases foundU
-      rw [activeW] at activeU
+      rw [show (UInt64.toNat v).toUInt64 = v by simp, activeW] at activeU
       cases activeU
     rw [weightA]
     unfold supported
