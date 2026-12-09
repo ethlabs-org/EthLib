@@ -204,6 +204,12 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   `stepKeeps_seatPass` and `replaceAttestingValidator_of` retire with the seat pass; `stepKeeps_processAttestingSetUpdate` covers the attesting set update, and `activeKept_epochTrace` gives activity kept along any trace of epoch stages from Altair, such as the prefix up to the update.
   `getAttestingIndices_eq_of_foldlM` takes `sets : SetsKept state first` in place of the retired attester records, from `Transition.SetsKeptBlock` (`setsKept_processBlock` and the steps before the votes).
   `upgradeNext_validators_of_pq` states the validators through the consolidation merge (L2's r672 form, ported unchanged); `ChainStep.exit_assigned_activated` keeps its statement.
+- `Transition.EligibilityAssigned` and `Transition.EligibilityAppended` follow the registry pass of 0272625d3, which is the Electra pass at PQ and so activates.
+  Q at PQ's registry stage now needs a finalized epoch below FAR, as before PQ. The arbitrary-state control is `review/pq-ring-registry-q/RegistryQControl.lean`: a 16 ETH validator with no eligibility epoch is activated when the finalized epoch is FAR (`entry_breaks_q`, `registry_breaks_q`), and the same stage keeps Q with the finalized epoch 8 (`registry_keeps_q_of_finalized`). On a run the old checkpoints stay below FAR, so no run-level statement changes.
+  `eligibleKept_processRegistryUpdates` and `activatedEligible_processRegistryUpdates_pq` take `finalized : s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH`.
+  `eligibleKept_updateRegistryEntryElectra` (PQ, no premise) retires; `eligibleKept_updateRegistryEntryElectra_of_finalized` covers every fork.
+  `eligibleKept_seatPass` retires with the seat pass. `processEpoch_of_stages_finalized` offers the finalized premise to `.registry` in place of `.seats`.
+  `eligibleKept_upgradeToPq` keeps its `finalized` premise unused, since the ring's upgrade activates no one.
 
 ## The upgrade band through the consolidation merge needs three conditions
 
@@ -2664,7 +2670,7 @@ The classes come from the audit table in #13/7541244242 and #13/7541244711; path
 
 `Transition/EligibilityPrePq`
 - `activatedEligible_processRegistryUpdates_prePq`, `activatedEligible_processEpoch_prePq`, `activatedEligible_advanceSlot_prePq`, `Step.activatedEligible_of_prePq`, `Run.activatedEligible_prePq` and `Run.activatedEligible_firstPq` were added as new pre-PQ lemmas (`b925babe6`); they narrow no all-fork theorem.
-  - Registry updates: at PQ the same Q holds without finite finality, by `eligibleKept_processRegistryUpdates` with `EligibleKept.activatedEligible` and size preservation.
+  - Registry updates: at PQ the same Q holds given a finalized epoch below FAR, by `eligibleKept_processRegistryUpdates` with `EligibleKept.activatedEligible` and size preservation.
   - Epoch and slot: on the head, the PQ siblings `bookedEligible_processEpoch` with `BookedEligible.activatedEligible`, and `activatedEligible_advanceSlot`, are conditional on a finite PQ fork epoch and a finite output cursor. Lane D's `activatedEligible_processEpoch_pq`, `activatedEligible_advanceSlot_pq`, `activatedEligible_processRegistryUpdates_pq` and `Step.activatedEligible_of_pq` drop both premises, pending 0a6b63448.
 - `updateRegistryEntryElectra_breaks_of_finalized_far`: forced, since it is a control for the forks from Electra to Heze.
 
