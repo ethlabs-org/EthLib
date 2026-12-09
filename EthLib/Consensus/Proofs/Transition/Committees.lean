@@ -222,7 +222,7 @@ theorem ActiveKept.toForkActiveKept {post : Base.Fork} {bound : Epoch}
 
 /-- Before PQ, the active indices of an epoch, read over the first `n` positions of the registry.
 
-From PQ they come from the attester records instead. -/
+From PQ they come from the attesting set instead. -/
 private theorem getActiveValidatorIndices_eq_range {post : Base.Fork}
     (other : BeaconState preset post) (early : ¬Fork.pq ≤ post) (epoch : Epoch) {n : Nat}
     (le : other.validators.data.size ≤ n) :
@@ -232,50 +232,29 @@ private theorem getActiveValidatorIndices_eq_range {post : Base.Fork}
   rw [filterMap_zipIdx_eq_range (isActiveValidatorAtFork post · epoch) _ (by simpa using le)]
   simp [isActiveAtFork]
 
-/-- From PQ, the attesting test reads the record of a validator and its activity at its position.
+/-- Two states with the same fork epoch and the same ring of attesting sets read the same set.
 -/
-private theorem isAttestingValidator_eq {post : Base.Fork} (other : BeaconState preset post)
-    (pq : .pq ≤ post) (index : ValidatorIndex) (epoch : Epoch) :
-    isAttestingValidator other pq index epoch =
-      match getAttesterRecord? other pq index with
-      | some record => isActiveAtFork other epoch index.toNat &&
-          (record.attesterActivationEpoch ≤ epoch && epoch < record.attesterExitEpoch)
-      | none => false := by
-  unfold isAttestingValidator isActiveAtFork
-  cases getAttesterRecord? other pq index <;>
-    cases other.validators.data[index.toNat]? <;> simp [isActiveValidatorAtFork, Bool.and_assoc]
-
-/-- From PQ, equal attester records and equal activity in an epoch give equal active indices.
--/
-private theorem getActiveValidatorIndices_eq_of_records {post : Base.Fork} {epoch : Epoch}
-    {other : BeaconState preset post} (same : ForkActiveAt epoch state other)
-    (pq : .pq ≤ fork) (pq' : .pq ≤ post)
-    (records : other.attesterRecords pq' = state.attesterRecords pq) :
-    getActiveValidatorIndices other epoch = getActiveValidatorIndices state epoch := by
-  simp only [getActiveValidatorIndices, pq, pq', ↓reduceDIte]
-  have list : getAttesterIndices other pq' = getAttesterIndices state pq := by
-    unfold getAttesterIndices
-    rw [records]
-  have found : ∀ index, getAttesterRecord? other pq' index = getAttesterRecord? state pq index :=
-    fun index => by unfold getAttesterRecord?; rw [records]
-  rw [list]
-  congr 1
-  apply List.filter_congr
-  intro index _
-  rw [isAttestingValidator_eq, isAttestingValidator_eq, found, same index.toNat]
+theorem getAttestingSet_eq_of_ring {post : Base.Fork} {other : BeaconState preset post}
+    {pq : .pq ≤ fork} {pq' : .pq ≤ post}
+    (versions : other.forkVersions.epoch = state.forkVersions.epoch)
+    (ring : other.attestingSets pq' = state.attestingSets pq) (epoch : Epoch) :
+    getAttestingSet other pq' epoch = getAttestingSet state pq epoch := by
+  unfold getAttestingSet
+  rw [versions, ring]
 
 /-- Two states with the same membership in an epoch have the same active indices in it.
 
-Their forks are on the same side of PQ, and from PQ they have the same attester records. -/
+Their forks are on the same side of PQ, and from PQ they read the same attesting set. -/
 theorem ForkActiveAt.getActiveValidatorIndices_eq {post : Base.Fork} {epoch : Epoch}
     {other : BeaconState preset post} (same : ForkActiveAt epoch state other)
     (sameTest : Fork.pq ≤ post ↔ Fork.pq ≤ fork := by first | exact Iff.rfl | decide)
-    (records : ∀ (pq : .pq ≤ fork) (pq' : .pq ≤ post),
-      other.attesterRecords pq' = state.attesterRecords pq) :
+    (sets : ∀ (pq : .pq ≤ fork) (pq' : .pq ≤ post),
+      getAttestingSet other pq' epoch = getAttestingSet state pq epoch) :
     getActiveValidatorIndices other epoch = getActiveValidatorIndices state epoch := by
   by_cases pq : Fork.pq ≤ fork
-  · have pq' := sameTest.mpr pq
-    exact getActiveValidatorIndices_eq_of_records same pq pq' (records pq pq')
+  · -- From PQ the active indices are the members of the attesting set.
+    have pq' := sameTest.mpr pq
+    simp only [getActiveValidatorIndices, pq, pq', ↓reduceDIte, sets pq pq']
   have early : ¬Fork.pq ≤ post := fun pq' => pq (sameTest.mp pq')
   rw [getActiveValidatorIndices_eq_range other early epoch
       (Nat.le_max_left _ state.validators.data.size),
@@ -285,15 +264,15 @@ theorem ForkActiveAt.getActiveValidatorIndices_eq {post : Base.Fork} {epoch : Ep
 
 /-- Two states with the same membership at each epoch up to a bound have the same active indices.
 
-Their forks are on the same side of PQ, and from PQ they have the same attester records. -/
+Their forks are on the same side of PQ, and from PQ they read the same attesting set. -/
 theorem ForkActiveKept.getActiveValidatorIndices_eq {post : Base.Fork} {bound epoch : Epoch}
     {other : BeaconState preset post} (kept : ForkActiveKept bound state other)
     (le : epoch ≤ bound)
     (sameTest : Fork.pq ≤ post ↔ Fork.pq ≤ fork := by first | exact Iff.rfl | decide)
-    (records : ∀ (pq : .pq ≤ fork) (pq' : .pq ≤ post),
-      other.attesterRecords pq' = state.attesterRecords pq) :
+    (sets : ∀ (pq : .pq ≤ fork) (pq' : .pq ≤ post),
+      getAttestingSet other pq' epoch = getAttestingSet state pq epoch) :
     getActiveValidatorIndices other epoch = getActiveValidatorIndices state epoch :=
-  (kept epoch le).getActiveValidatorIndices_eq sameTest records
+  (kept epoch le).getActiveValidatorIndices_eq sameTest sets
 
 /-- Before PQ, two states with the same activity in an epoch have the same active indices in it.
 
@@ -331,19 +310,18 @@ private theorem activePositionsFit_iff {post : Base.Fork} (state : BeaconState p
 
 /-- Two states with the same membership have the same checked active indices, errors included.
 
-Their forks are on the same side of PQ, and from PQ they have the same attester records. -/
+Their forks are on the same side of PQ, and from PQ they read the same attesting set. -/
 theorem ForkActiveAt.getActiveValidatorIndicesChecked_eq {post : Base.Fork} {epoch : Epoch}
     {other : BeaconState preset post} (kept : ForkActiveAt epoch state other)
     (sameTest : Fork.pq ≤ post ↔ Fork.pq ≤ fork := by first | exact Iff.rfl | decide)
-    (records : ∀ (pq : .pq ≤ fork) (pq' : .pq ≤ post),
-      other.attesterRecords pq' = state.attesterRecords pq) :
+    (sets : ∀ (pq : .pq ≤ fork) (pq' : .pq ≤ post),
+      getAttestingSet other pq' epoch = getAttestingSet state pq epoch) :
     getActiveValidatorIndicesChecked other epoch =
       getActiveValidatorIndicesChecked state epoch := by
-  -- From PQ the checked indices are the active indices, which no conversion can fail.
+  -- From PQ the checked indices read the attesting set, errors included.
   by_cases pq : Fork.pq ≤ fork
-  · rw [getActiveValidatorIndicesChecked_eq_ok_iff.mpr (.inl (sameTest.mpr pq)),
-      getActiveValidatorIndicesChecked_eq_ok_iff.mpr (.inl pq),
-      kept.getActiveValidatorIndices_eq sameTest records]
+  · have pq' := sameTest.mpr pq
+    simp only [getActiveValidatorIndicesChecked, pq, pq', ↓reduceDIte, sets pq pq']
   have early : ¬Fork.pq ≤ post := fun pq' => pq (sameTest.mp pq')
   have same : (∀ position, isActiveAtFork other epoch position = true → position < 2 ^ 64) ↔
       ∀ position, isActiveAtFork state epoch position = true → position < 2 ^ 64 := by
@@ -352,10 +330,10 @@ theorem ForkActiveAt.getActiveValidatorIndicesChecked_eq {post : Base.Fork} {epo
     simp only [pointwise]
   by_cases small : ∀ position, isActiveAtFork state epoch position = true → position < 2 ^ 64
   · rw [getActiveValidatorIndicesChecked_eq_ok_iff.mpr
-        (.inr ((activePositionsFit_iff _ _).mpr small)),
+        (.inr ⟨pq, (activePositionsFit_iff _ _).mpr small⟩),
       getActiveValidatorIndicesChecked_eq_ok_iff.mpr
-        (.inr ((activePositionsFit_iff _ _).mpr (same.mpr small))),
-      kept.getActiveValidatorIndices_eq sameTest records]
+        (.inr ⟨early, (activePositionsFit_iff _ _).mpr (same.mpr small)⟩),
+      kept.getActiveValidatorIndices_eq sameTest sets]
   · rw [getActiveValidatorIndicesChecked_eq_error (Nat.lt_of_not_le pq)
         (mt (activePositionsFit_iff _ _).mp small),
       getActiveValidatorIndicesChecked_eq_error (Nat.lt_of_not_le early)
@@ -365,11 +343,11 @@ theorem ForkActiveKept.getActiveValidatorIndicesChecked_eq {post : Base.Fork}
     {bound epoch : Epoch} {other : BeaconState preset post}
     (kept : ForkActiveKept bound state other) (le : epoch ≤ bound)
     (sameTest : Fork.pq ≤ post ↔ Fork.pq ≤ fork := by first | exact Iff.rfl | decide)
-    (records : ∀ (pq : .pq ≤ fork) (pq' : .pq ≤ post),
-      other.attesterRecords pq' = state.attesterRecords pq) :
+    (sets : ∀ (pq : .pq ≤ fork) (pq' : .pq ≤ post),
+      getAttestingSet other pq' epoch = getAttestingSet state pq epoch) :
     getActiveValidatorIndicesChecked other epoch =
       getActiveValidatorIndicesChecked state epoch :=
-  (kept epoch le).getActiveValidatorIndicesChecked_eq sameTest records
+  (kept epoch le).getActiveValidatorIndicesChecked_eq sameTest sets
 
 /-- Before PQ, two states with the same activity have the same checked active indices.
 
@@ -407,35 +385,34 @@ theorem CommitteesKept.trans {middle last : Base.Fork} {epoch : Epoch}
     (two : CommitteesKept epoch second third) : CommitteesKept epoch first third :=
   fun slot index inside => (two slot index inside).trans (one slot index inside)
 
-/-- Two states with the same active indices and attester seed of an epoch agree on its committees.
--/
+/-- Two states with the same checked active indices and attester seed agree on the committees.
+
+Both are those of one epoch. -/
 theorem CommitteesKept.of_seed {post : Base.Fork} {other : BeaconState preset post}
     {epoch : Epoch}
-    (active : getActiveValidatorIndices other epoch = getActiveValidatorIndices state epoch)
     (checked : getActiveValidatorIndicesChecked other epoch =
       getActiveValidatorIndicesChecked state epoch)
     (seed :
       getSeed other epoch DOMAIN_BEACON_ATTESTER = getSeed state epoch DOMAIN_BEACON_ATTESTER) :
     CommitteesKept epoch state other := by
   intro slot index inside
-  unfold getBeaconCommittee attesterShuffle getCommitteeCountPerSlot
+  unfold getBeaconCommittee attesterShuffle getCommitteeCountPerSlotChecked
   subst inside
-  simp only [active, checked, seed]
+  simp only [checked, seed]
 
-/-- Two states with the same registry, RANDAO mixes and attester records have the same committees.
+/-- Two states with the same registry and RANDAO mixes have the same committees of an epoch.
 
-Their forks are on the same side of PQ, where the committees read the attesting validators. -/
+Their forks are on the same side of PQ, and from PQ they read the same attesting set. -/
 theorem CommitteesKept.of_eq {post : Base.Fork} {other : BeaconState preset post}
     (validators : other.validators.data = state.validators.data)
     (mixes : other.randaoMixes.elements = state.randaoMixes.elements) (epoch : Epoch)
     (sameTest : Fork.pq ≤ post ↔ Fork.pq ≤ fork := by first | exact Iff.rfl | decide)
-    (records : ∀ (pq : .pq ≤ fork) (pq' : .pq ≤ post),
-      other.attesterRecords pq' = state.attesterRecords pq) :
+    (sets : ∀ (pq : .pq ≤ fork) (pq' : .pq ≤ post),
+      getAttestingSet other pq' epoch = getAttestingSet state pq epoch) :
     CommitteesKept epoch state other :=
   have same : ForkActiveAt epoch state other := fun _ => by
     simp only [isActiveAtFork, isActiveValidatorAtFork, validators]
-  CommitteesKept.of_seed (same.getActiveValidatorIndices_eq sameTest records)
-    (same.getActiveValidatorIndicesChecked_eq sameTest records)
+  CommitteesKept.of_seed (same.getActiveValidatorIndicesChecked_eq sameTest sets)
     (by unfold getSeed getRandaoMix; rw [mixes])
 
 /-- The seed of an epoch is the same in two states with the same mix at the position it reads.
@@ -504,11 +481,10 @@ theorem CommitteesKept.of_forkActiveAt {post : Base.Fork} {other : BeaconState p
     (active : ForkActiveAt epoch state other) (mixes : MixesKeptBut written state other)
     (low : epoch ≤ written) (high : written.toNat ≤ epoch.toNat + 1)
     (sameTest : Fork.pq ≤ post ↔ Fork.pq ≤ fork := by first | exact Iff.rfl | decide)
-    (records : ∀ (pq : .pq ≤ fork) (pq' : .pq ≤ post),
-      other.attesterRecords pq' = state.attesterRecords pq) :
+    (sets : ∀ (pq : .pq ≤ fork) (pq' : .pq ≤ post),
+      getAttestingSet other pq' epoch = getAttestingSet state pq epoch) :
     CommitteesKept epoch state other :=
-  CommitteesKept.of_seed (active.getActiveValidatorIndices_eq sameTest records)
-    (active.getActiveValidatorIndicesChecked_eq sameTest records)
+  CommitteesKept.of_seed (active.getActiveValidatorIndicesChecked_eq sameTest sets)
     (getSeed_eq_of_mixesKeptBut apart mixes low high _)
 
 /-- Two states agree on the committees of an epoch, when two facts hold.
@@ -525,17 +501,15 @@ theorem CommitteesKept.of_activeKept {post : Base.Fork} {other : BeaconState pre
     (low : epoch ≤ written) (high : written.toNat ≤ epoch.toNat + 1)
     (early : fork < .pq := by decide) (postEarly : post < .pq := by decide) :
     CommitteesKept epoch state other :=
-  CommitteesKept.of_seed (active.getActiveValidatorIndices_eq (UInt64.le_refl _) early postEarly)
+  CommitteesKept.of_seed
     (active.getActiveValidatorIndicesChecked_eq (UInt64.le_refl _) early postEarly)
     (getSeed_eq_of_mixesKeptBut apart mixes low high _)
 
-/-- Two states agree on the attesters of an attestation, given the same active indices and seed.
+/-- Two states agree on the attesters of an attestation, given the same checked indices and seed.
 
 Both are those of the epoch of its slot. -/
 theorem getAttestingIndices_eq_of_seed {other : BeaconState preset fork}
     {attestation : Attestation preset fork}
-    (active : getActiveValidatorIndices other (computeEpochAtSlot preset attestation.data.slot) =
-      getActiveValidatorIndices state (computeEpochAtSlot preset attestation.data.slot))
     (checked : getActiveValidatorIndicesChecked other
         (computeEpochAtSlot preset attestation.data.slot) =
       getActiveValidatorIndicesChecked state (computeEpochAtSlot preset attestation.data.slot))
@@ -543,22 +517,23 @@ theorem getAttestingIndices_eq_of_seed {other : BeaconState preset fork}
         DOMAIN_BEACON_ATTESTER =
       getSeed state (computeEpochAtSlot preset attestation.data.slot) DOMAIN_BEACON_ATTESTER) :
     getAttestingIndices other attestation = getAttestingIndices state attestation := by
-  unfold getAttestingIndices attesterShuffle getCommitteeCountPerSlot
-  simp only [active, checked, seed]
+  unfold getAttestingIndices attesterShuffle getCommitteeCountPerSlotChecked
+  simp only [checked, seed]
 
-/-- Equal registries, RANDAO mixes and attester records give the same attesters of an attestation.
--/
+/-- Equal registries and RANDAO mixes give the same attesters of an attestation.
+
+From PQ the two states also read the same attesting set of the epoch of its slot. -/
 theorem getAttestingIndices_eq_of_eq {other : BeaconState preset fork}
     (validators : other.validators.data = state.validators.data)
     (mixes : other.randaoMixes.elements = state.randaoMixes.elements)
     (attestation : Attestation preset fork)
-    (records : ∀ pq, other.attesterRecords pq = state.attesterRecords pq) :
+    (sets : ∀ pq, getAttestingSet other pq (computeEpochAtSlot preset attestation.data.slot) =
+      getAttestingSet state pq (computeEpochAtSlot preset attestation.data.slot)) :
     getAttestingIndices other attestation = getAttestingIndices state attestation :=
   have same : ForkActiveAt (computeEpochAtSlot preset attestation.data.slot) state other :=
     fun _ => by simp only [isActiveAtFork, validators]
-  getAttestingIndices_eq_of_seed (same.getActiveValidatorIndices_eq Iff.rfl
-      fun _ pq' => records pq')
-    (same.getActiveValidatorIndicesChecked_eq Iff.rfl fun _ pq' => records pq')
+  getAttestingIndices_eq_of_seed
+    (same.getActiveValidatorIndicesChecked_eq Iff.rfl fun _ pq' => sets pq')
     (by unfold getSeed getRandaoMix; rw [mixes])
 
 /-- At every fork, two states agree on the attesters of an attestation, when three facts hold.
@@ -567,7 +542,7 @@ They agree on membership in the active indices of the epoch of its slot.
 
 Their RANDAO mixes differ at most at one position, of that epoch or of the next one.
 
-From PQ they have the same attester records.
+From PQ they read the same attesting set of that epoch.
 
 There must be more than `MIN_SEED_LOOKAHEAD + 2` epochs of mixes. -/
 theorem getAttestingIndices_eq_of_forkActiveAt {other : BeaconState preset fork}
@@ -577,11 +552,11 @@ theorem getAttestingIndices_eq_of_forkActiveAt {other : BeaconState preset fork}
     (mixes : MixesKeptBut written state other)
     (low : computeEpochAtSlot preset attestation.data.slot ≤ written)
     (high : written.toNat ≤ (computeEpochAtSlot preset attestation.data.slot).toNat + 1)
-    (records : ∀ pq, other.attesterRecords pq = state.attesterRecords pq) :
+    (sets : ∀ pq, getAttestingSet other pq (computeEpochAtSlot preset attestation.data.slot) =
+      getAttestingSet state pq (computeEpochAtSlot preset attestation.data.slot)) :
     getAttestingIndices other attestation = getAttestingIndices state attestation :=
   getAttestingIndices_eq_of_seed
-    (active.getActiveValidatorIndices_eq Iff.rfl fun _ pq' => records pq')
-    (active.getActiveValidatorIndicesChecked_eq Iff.rfl fun _ pq' => records pq')
+    (active.getActiveValidatorIndicesChecked_eq Iff.rfl fun _ pq' => sets pq')
     (getSeed_eq_of_mixesKeptBut apart mixes low high _)
 
 /-- Two states agree on the attesters of an attestation, when two facts hold.
@@ -601,7 +576,6 @@ theorem getAttestingIndices_eq_of_activeKept {other : BeaconState preset fork}
     (early : fork < .pq := by decide) :
     getAttestingIndices other attestation = getAttestingIndices state attestation :=
   getAttestingIndices_eq_of_seed
-    (active.getActiveValidatorIndices_eq (UInt64.le_refl _) early early)
     (active.getActiveValidatorIndicesChecked_eq (UInt64.le_refl _) early early)
     (getSeed_eq_of_mixesKeptBut apart mixes low high _)
 
@@ -1004,11 +978,12 @@ theorem pendingFrame_processDeposit (before : fork < .altair) {deposit : Deposit
     exact Keeps.of_eq rfl rfl rfl rfl rfl
   have parts : Keeps middle after := by
     rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ |
-      ⟨-, _, added, rfl | ⟨_, _, pq, -⟩⟩
+      ⟨-, _, added, rfl | ⟨_, _, pq, -⟩ | ⟨_, _, _, pq, -⟩⟩
     · exact Keeps.refl _
     · exact keeps_increaseBalance raised
     · exact keeps_addValidatorToRegistry before added
-    -- A PQ registration cannot happen before Altair.
+    -- A PQ registration or exit cannot happen before Altair.
+    · exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide)))
     · exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide)))
   exact PendingFrame.of_keeps frame (kept.trans parts)
 
@@ -1117,9 +1092,14 @@ private theorem keeps_processRewardsAndPenalties
   · simp only [pure, Except.pure, Except.ok.injEq] at computed
     exact computed ▸ Keeps.refl _
   split at computed
-  · simp only [bind_ok_iff] at computed
-    obtain ⟨_, _, _, _, applied⟩ := computed
-    exact Keeps.foldlM (fun _ _ _ ok => deltas ok) applied
+  · -- From PQ the flag deltas are scaled first, which writes nothing.
+    obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
+    dsimp only at computed
+    split at computed
+    all_goals
+      simp only [bind_ok_iff, pure, Except.pure] at computed
+      obtain ⟨_, _, _, _, applied⟩ := computed
+      exact Keeps.foldlM (fun _ _ _ ok => deltas ok) applied
   · simp only [bind_ok_iff] at computed
     obtain ⟨_, _, applied⟩ := computed
     exact deltas applied
