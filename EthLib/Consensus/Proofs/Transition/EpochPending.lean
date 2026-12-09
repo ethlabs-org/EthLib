@@ -852,9 +852,15 @@ theorem processPendingDeposits_getElem? {fork : Fork} {s t : BeaconState preset 
   -- A top-up keeps the registry, and a new validator goes after every existing index.
   intro _ _ _ step previous
   rcases applyPendingDeposit_cases step with rfl | ⟨_, raised⟩ |
-    ⟨_, _, added, same | ⟨_, _, -, same⟩⟩
+    ⟨_, _, added, same | ⟨_, _, -, same⟩ | ⟨_, _, _, -, position, read, -, written⟩⟩
   · exact previous
   · rw [increaseBalance_validators raised]
+    exact previous
+  rotate_left 2
+  · -- A validator that exits at once is written at the new end, after every existing index.
+    have inside := (Array.getElem?_eq_some_iff.mp previous).1
+    rw [(exitAtOnce_spec added position read written).1, Array.getElem?_push]
+    simp only [Nat.ne_of_lt inside, ↓reduceIte]
     exact previous
   all_goals
     subst same
@@ -886,10 +892,15 @@ theorem applyPendingDeposit_pendingConsolidations {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     after.pendingConsolidations = state.pendingConsolidations := by
   rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
-    ⟨_, _, added, same | ⟨_, _, -, same⟩⟩
+    ⟨_, _, added, same | ⟨_, _, -, same⟩ | ⟨_, _, _, -, -, -, -, written⟩⟩
   · rfl
   · obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
     rfl
+  rotate_left 2
+  · -- The exit write sets one validator only.
+    obtain ⟨_, rfl⟩ := setValidator_ok written
+    have kept := addValidatorToRegistry_pendingConsolidations added
+    exact kept
   all_goals
     subst same
     have kept := addValidatorToRegistry_pendingConsolidations added
@@ -928,10 +939,15 @@ theorem applyPendingDeposit_history {deposit : PendingDeposit}
     after.slashings = state.slashings ∧ after.historicalRoots = state.historicalRoots ∧
       after.historicalSummaries = state.historicalSummaries := by
   rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
-    ⟨_, _, added, same | ⟨_, _, -, same⟩⟩
+    ⟨_, _, added, same | ⟨_, _, -, same⟩ | ⟨_, _, _, -, -, -, -, written⟩⟩
   · exact ⟨rfl, rfl, rfl⟩
   · obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
     exact ⟨rfl, rfl, rfl⟩
+  rotate_left 2
+  · -- The exit write sets one validator only.
+    obtain ⟨_, rfl⟩ := setValidator_ok written
+    have kept := addValidatorToRegistry_history added
+    exact kept
   all_goals
     subst same
     have kept := addValidatorToRegistry_history added
