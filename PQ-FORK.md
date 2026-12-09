@@ -2717,31 +2717,6 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
   A validator whose switch stores the PQ maximum has cap 8192 ETH (`reswitched_cap`, `grown_capped`), so one queued partial pays it 8160 ETH, above the Electra band of 2016 ETH (`owed_exceeds`).
   The sweep bound is 16128 ETH before PQ and 65280 ETH from PQ (`old_maskCap`, `new_maskCap`, `capMaxAt_hegota`).
 
-## A late registration writes an eligibility epoch in a block
-
-- **Spec:** b002504af pq/beacon-chain.md:2658–2713. From PQ, a validator PQ registration request is a late registration. It sets `activation_eligibility_epoch = current_epoch + 1` on an active, unexited, unregistered validator.
-- **Why statements change (r582, forms r592):** a block, through its parent payload, no longer keeps every eligibility epoch. Activation epochs are kept, and so is activity: the pin's active-index test reads no eligibility epoch.
-- **Control:** `review/pq-late-registration/MarksControl.lean` is a one-request control, kernel-checked, on the minimal-preset state of `PqRing.EnterCoreControl` at epoch 10. One late registration of validator 2 moves its (eligibility, activation) epochs from (0, 0) to (11, 0). It is not a whole-block or reachable-run counterexample.
-- **The exception, named:** `MarksKeptExcept epoch` (MarksKept.lean) keeps activation epochs, and eligibility epochs except that, from PQ, an active validator's may become `epoch + 1`.
-  `marksKeptExcept_processValidatorPqRegistrationRequestPq` and `marksKeptExcept_lateRegistrations` read the late registrations.
-- **`marksKept_processParentExecutionPayload` (MarksKept.lean):** before PQ it is `marksKept_processParentExecutionPayload_of_lt_pq`, with the old statement. At every fork, `marksKeptExcept_processParentExecutionPayload` (Invariants) gives `MarksKeptExcept (getCurrentEpoch state) state after`.
-- **`marksKept_processBlock` (Invariants):** at every fork, `marksKeptExcept_processBlock` gives `MarksKeptExcept (getCurrentEpoch state) state after`. Before PQ, `marksKept_processBlock_of_lt_pq` keeps the old statement.
-- **Statements kept:** `activationKept_processBlock` and ActiveKept's `forkActiveKept_processBlock`. The new `forkActiveKept_of_activeKept` reads activity alone, since the active-index test is the ordinary activity test (aea8).
-- **Q across a block (r592, in aea8's form), shared with L8's NearExitHandover:**
-  - **The counterexample:** with one slot per epoch, the current epoch can be `2^64 − 2`. A late registration there sets the eligibility epoch of an activated validator to `2^64 − 1 = FAR`, which breaks Q.
-  - **The premise:** `room_of_slotsPerEpoch (slots : SLOTS_PER_EPOCH ≠ 1)` gives `current.toNat + 1 ≠ FAR.toNat`. With no slots per epoch, `UInt64` division gives epoch 0.
-  - `eligibleKept_processBlock` (EligibilityAssigned) and `activatedEligible_processBlock_any` (EligibilityPrePq) take `room : .pq ≤ fork → current.toNat + 1 ≠ FAR.toNat`, required only from PQ.
-  - `activatedEligible_processBlock` (EligibilityAppended, PQ only) takes `room : current.toNat + 1 ≠ FAR.toNat`. `activatedEligible_processBlock_of_lt_pq` keeps the old, premise-free statement before PQ.
-  - `Step.activatedEligible_of_pq` and `Run.activatedEligible` take `slots : preset.SLOTS_PER_EPOCH ≠ 1`, which holds at mainnet (32) and minimal (8).
-  - L8's `nearExitKept_processBlock` (NearExitHandover) takes the same `room`, required only from PQ. `nearExitKept_stateTransition`, `nearExitKept_processBlock_pq` and `nearExitKept_stateTransition_pq` take `slots : preset.SLOTS_PER_EPOCH ≠ 1` and discharge it with `room_of_slotsPerEpoch`. Their conclusions are unchanged.
-
-
-  - L8's `nearExitKept_processBlock` takes the same `room`.
-
-- **`Run.eligibility_le_finalized` (ActivationExitOrder, r623):** a late registrant is activated, and its eligibility epoch, current + 1, lies above the finalized epoch until finality passes it.
-  It now concludes `eligibility ≤ finalized ∨ (.pq ≤ last.fork ∧ activation < eligibility)`. `Run.eligibility_le_finalized_of_lt_pq` keeps the old statement, which PinDriftBound's BalanceBounds and ExitCharges read before PQ.
-  Internally `Elig` also records that the activation is at most the current epoch, so a later activation-queue write keeps the eligibility past the activation.
-
 ## Fork-choice vote statements: the anchor's attesters must be registered
 
 `Execution.exists_sent_of_votesBelow` (`ForkChoice/JustifiedVotes`) takes a new premise, `registered : AttestersRegistered anchorState`: from PQ, every attester record of the anchor state names a registered validator (r632, option (a2)).
