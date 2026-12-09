@@ -471,7 +471,8 @@ private theorem exit_kept {g x y : ForkedBeaconState preset}
     current.exitEpoch = old.exitEpoch := by
   by_cases pq : Fork.pq ≤ y.fork
   · have reached := UInt64.le_iff_toNat_le.mp ((pre.append tail).pqForkEpoch_le genesis pq)
-    obtain ⟨later, read, life⟩ := tail.registryLifecycleTo.validators i old before
+    obtain ⟨later, read, life⟩ :=
+      (tail.registryLifecycleTo_of_genesis pre genesis).validators i old before
     obtain rfl := Option.some.inj (read.symm.trans after)
     rcases life.exitEpoch assigned with same | ⟨-, lowered⟩
     · exact same
