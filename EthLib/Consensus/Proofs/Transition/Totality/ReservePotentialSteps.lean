@@ -5,6 +5,7 @@ public import EthLib.Consensus.Transition.ForkBoundary
 public import EthLib.Consensus.Proofs.Transition.BlockCredits
 public import EthLib.Consensus.Proofs.Transition.BalanceNotRaisedBlock
 public import EthLib.Consensus.Proofs.Transition.EligibilityAppended
+import Mathlib.Tactic.Ring
 
 /-!
 # Proofs: the reserve potential across upgrades and blocks
@@ -158,5 +159,135 @@ theorem processBlock_balance_rise_le {fork : Fork} (pq : .pq ≤ fork)
         unfold BalancesMatch at matchedT
         omega
       simp [actualBalanceAt, absent]
+
+
+/-! ## The attestation credit of a block -/
+
+/-- The flags of one epoch at a position, before and after a step, differ. -/
+def flagsChanged {fork : Fork} (p q : EpochParticipation preset fork) (j : Nat) : Nat :=
+  if q.data[j]? = p.data[j]? then 0 else 1
+
+/-- The increments of effective balance of the validators whose flags a step changes.
+
+A validator whose flags change in both recent epochs counts twice. -/
+def setterIncrements {fork : Fork} (altair : .altair ≤ fork) (s t : BeaconState preset fork) :
+    Nat :=
+  ∑ j ∈ Finset.range s.validators.data.size,
+    (flagsChanged (s.previousEpochParticipation altair) (t.previousEpochParticipation altair) j +
+      flagsChanged (s.currentEpochParticipation altair) (t.currentEpochParticipation altair) j) *
+      (effectiveAt ⟨fork, s⟩ j / preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+
+/-- The flags of one epoch weigh more after a step only at the positions that changed. -/
+private theorem flagSumOf_le_changed {fork : Fork} (base : Nat → Nat) (count : Nat)
+    (p q : EpochParticipation preset fork) :
+    flagSumOf base count q ≤
+      flagSumOf base count p + ∑ j ∈ Finset.range count, flagsChanged p q j * (base j * 54) := by
+  unfold flagSumOf
+  induction count with
+  | zero => simp
+  | succ n ih =>
+    rw [List.range_succ, List.map_append, List.map_append, List.sum_append, List.sum_append,
+      Finset.sum_range_succ]
+    have step : ((q.data[n]?).map (flagValue · (base n))).getD 0 ≤
+        ((p.data[n]?).map (flagValue · (base n))).getD 0 + flagsChanged p q n * (base n * 54) := by
+      unfold flagsChanged
+      split
+      · rename_i same
+        rw [same]
+        omega
+      · cases found : q.data[n]? with
+        | none => simp
+        | some flags =>
+          have := flagValue_le flags (base n)
+          simp only [Option.map_some, Option.getD_some]
+          omega
+    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+    omega
+
+/-- The base reward of each position, read at a state with a base reward per increment. -/
+private def baseRead {fork : Fork} (s : BeaconState preset fork) (perIncrement : Nat) (j : Nat) :
+    Nat :=
+  effectiveAt ⟨fork, s⟩ j / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * perIncrement
+
+/-- From Altair, a block's attestation credit is at most `54 / 448` of the changed flags' rewards.
+
+The base reward per increment is the one the state reads. -/
+theorem credit_le_setterIncrements {fork : Fork} (altair : .altair ≤ fork)
+    {s t : BeaconState preset fork} {config : Config} {total perIncrement : Gwei}
+    (totalOk : getBaseRewardTotal config s = .ok total)
+    (perOk : getBaseRewardPerIncrement preset total = .ok perIncrement) {credit : Nat}
+    (flagged : ∀ (base : Nat → Nat) (count : Nat), 2 ^ 64 ≤ count →
+      BlockCredits.Reads s base → (∀ i, s.validators.data.size ≤ i → base i = 0) →
+      credit * BlockCredits.proposerDenominator + recentFlagSum s altair base count ≤
+        recentFlagSum t altair base count) :
+    credit * 448 ≤ 54 * perIncrement.toNat * setterIncrements altair s t := by
+  let base := baseRead s perIncrement.toNat
+  let count := 2 ^ 64 + s.validators.data.size
+  have reads : BlockCredits.Reads s base := by
+    intro index total' reward _ totalOk' rewardOk
+    obtain ⟨config', totalOk'⟩ := totalOk'
+    -- The total does not read the configuration.
+    have sameTotal : total' = total := by
+      have same : getBaseRewardTotal config' s = getBaseRewardTotal config s := rfl
+      rw [same, totalOk] at totalOk'
+      exact (Except.ok.inj totalOk').symm
+    subst sameTotal
+    obtain ⟨validator, found, value⟩ := getBaseReward_eq_mul_of_altair altair perOk rewardOk
+    simp [base, baseRead, effectiveAt, found, value]
+  have outside : ∀ i, s.validators.data.size ≤ i → base i = 0 := by
+    intro i far
+    simp [base, baseRead, effectiveAt, Array.getElem?_eq_none_iff.mpr far]
+  have rose := flagged base count (by omega) reads outside
+  have previous := flagSumOf_le_changed base count (s.previousEpochParticipation altair)
+    (t.previousEpochParticipation altair)
+  have current := flagSumOf_le_changed base count (s.currentEpochParticipation altair)
+    (t.currentEpochParticipation altair)
+  unfold recentFlagSum at rose
+  have denominator : BlockCredits.proposerDenominator = 448 := by decide
+  rw [denominator] at rose
+  -- Past the registry every base reward is zero.
+  have trim (p q : EpochParticipation preset fork) :
+      ∑ j ∈ Finset.range count, flagsChanged p q j * (base j * 54) =
+        ∑ j ∈ Finset.range s.validators.data.size, flagsChanged p q j * (base j * 54) := by
+    rw [show count = s.validators.data.size + 2 ^ 64 by omega, Finset.sum_range_add]
+    have zero : ∑ j ∈ Finset.range (2 ^ 64),
+        flagsChanged p q (s.validators.data.size + j) *
+          (base (s.validators.data.size + j) * 54) = 0 :=
+      Finset.sum_eq_zero fun j _ => by rw [outside _ (Nat.le_add_right _ _)]; simp
+    rw [zero, Nat.add_zero]
+  rw [trim] at previous current
+  have total_le : (∑ j ∈ Finset.range s.validators.data.size,
+        flagsChanged (s.previousEpochParticipation altair) (t.previousEpochParticipation altair) j *
+          (base j * 54)) +
+      (∑ j ∈ Finset.range s.validators.data.size,
+        flagsChanged (s.currentEpochParticipation altair) (t.currentEpochParticipation altair) j *
+          (base j * 54)) =
+      54 * perIncrement.toNat * setterIncrements altair s t := by
+    rw [← Finset.sum_add_distrib, setterIncrements, Finset.mul_sum]
+    refine Finset.sum_congr rfl fun j _ => ?_
+    simp only [base, baseRead]
+    generalize flagsChanged (s.previousEpochParticipation altair)
+      (t.previousEpochParticipation altair) j = a
+    generalize flagsChanged (s.currentEpochParticipation altair)
+      (t.currentEpochParticipation altair) j = b
+    generalize effectiveAt ⟨fork, s⟩ j / preset.EFFECTIVE_BALANCE_INCREMENT.toNat = e
+    generalize perIncrement.toNat = r
+    ring
+  generalize flagSumOf base count (s.previousEpochParticipation altair) = sp at rose previous
+  generalize flagSumOf base count (s.currentEpochParticipation altair) = sc at rose current
+  generalize flagSumOf base count (t.previousEpochParticipation altair) = tp at rose previous
+  generalize flagSumOf base count (t.currentEpochParticipation altair) = tc at rose current
+  generalize (∑ j ∈ Finset.range s.validators.data.size,
+    flagsChanged (s.previousEpochParticipation altair) (t.previousEpochParticipation altair) j *
+      (base j * 54)) = A at previous total_le
+  generalize (∑ j ∈ Finset.range s.validators.data.size,
+    flagsChanged (s.currentEpochParticipation altair) (t.currentEpochParticipation altair) j *
+      (base j * 54)) = B at current total_le
+  rw [← total_le]
+  have sum := Nat.add_le_add previous current
+  have : credit * 448 + (sp + sc) ≤ (sp + sc) + (A + B) := by
+    refine rose.trans (sum.trans (Nat.le_of_eq ?_))
+    rw [Nat.add_add_add_comm]
+  exact Nat.le_of_add_le_add_right (by rwa [Nat.add_comm (sp + sc)] at this)
 
 end EthLib.Consensus
