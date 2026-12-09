@@ -1093,6 +1093,8 @@ private theorem slashingTurn_exitRoom {start : RunStart} {step : BlockStep}
     (withdrawals : (blockWithdrawalRequests block.body).length ≤ limits.withdrawals)
     -- The sum of the balances at `advanced` is within the budget.
     (capped : balanceSum advanced ≤ budget)
+    -- From PQ the exit churn reads the attesting set of the current epoch at the turn.
+    (inRange : AttestingSetsInRange turn) (held : AttestingSetHeld turn (getCurrentEpoch turn))
     {index : ValidatorIndex} (inside : index.toNat < turn.validators.data.size) :
     ∃ exited, initiateValidatorExit config turn index = .ok exited := by
   have baseRun := conditions.at (elapsed := (getCurrentEpoch advanced).toNat - startEpoch)
@@ -1163,7 +1165,7 @@ private theorem slashingTurn_exitRoom {start : RunStart} {step : BlockStep}
       registryLe (by omega)
       increment
       baseRun.minimum baseRun.maximum inside firstReached (queuesReached electra).1
-      exitsReached carried (by omega)
+      exitsReached carried inRange held (by omega)
   · obtain ⟨exited, ok, -⟩ := initiateValidatorExit_total_of_lt_electra (config := config)
       (Nat.lt_of_not_le electra) baseRun.configPositive.churn inside firstReached exitsReached
       (by omega)
@@ -1209,6 +1211,8 @@ theorem slashValidator_total_of_block [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
     (atJ : block.body.attesterSlashings.data.toList[j]? = some slashing)
     -- That attester slashing counts at least one name, and supplies the budget of one name.
     (named : 1 ≤ slashing.attestation1.attestingIndices.data.size)
+    -- From PQ the exit churn reads the attesting set of the current epoch at the turn.
+    (inRange : AttestingSetsInRange turn) (held : AttestingSetHeld turn (getCurrentEpoch turn))
     {index : ValidatorIndex} (inside : index.toNat < turn.validators.data.size) :
     ∃ after, slashValidator config turn index = .ok after := by
   -- The slots keep the facts of the chain, and one more block fits its count.
@@ -1247,7 +1251,8 @@ theorem slashValidator_total_of_block [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
     covers advancedHolds raised le turned bounded.slashings
     bounded.deposits atJ named read
   have exitTurn := slashingTurn_exitRoom conditions fits covers.ceiling withdrawable
-    activationIncrement advancedHolds raised le turned bounded.withdrawals capped inside
+    activationIncrement advancedHolds raised le turned bounded.withdrawals capped inRange held
+    inside
   refine slashValidator_total_of_room found ⟨exitTurn, ?_, Uint64.ne_zero_of_neZero_toNat,
     slashedRoom, rewardRoom, ⟨block.proposerIndex, _, turnProposer,
       getBalance_eq_ok_iff.mpr (Array.getElem?_eq_getElem proposerInside),
