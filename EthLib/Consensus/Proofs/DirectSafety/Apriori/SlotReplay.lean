@@ -585,12 +585,21 @@ private theorem reservedReplay_slot_last {g x : ForkedBeaconState preset} {fork 
     intro pair member n tagged
     obtain ⟨inQueue, sourceEq, _, _, w, beforeEq, sameRegistry⟩ := shape.2.2.2.2.1 pair member
     obtain ⟨v, found, epochEq, assigned⟩ := freshDeposited pair.1 inQueue n tagged
-    refine ⟨v, ?_, ?_⟩
-    · rw [beforeEq, sourceEq]
-      change w.validators.data[_]? = some v
-      rw [sameRegistry]; exact found
-    · have := depositedDelay _ v found assigned
-      omega
+    -- The payment's state keeps each validator up to its effective balance.
+    have erased := sameRegistry pair.1.entry.sourceIndex.toNat
+    rw [found] at erased
+    cases located : w.validators.data[pair.1.entry.sourceIndex.toNat]? with
+    | none => simp [located] at erased
+    | some v' =>
+      simp only [located, Option.map_some, Option.some.injEq] at erased
+      have withdrawable : v'.withdrawableEpoch = v.withdrawableEpoch :=
+        congrArg (·.withdrawableEpoch) erased
+      refine ⟨v', ?_, ?_⟩
+      · rw [beforeEq, sourceEq]
+        exact located
+      · have := depositedDelay _ v found assigned
+        rw [withdrawable]
+        omega
   -- Only the last recorded event moves pending consolidations, from the pass input.
   have orderedDeposited : PendingConsolidationsOrdered config
       (getCurrentEpoch deposited).toNat deposited :=
