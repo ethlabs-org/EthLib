@@ -446,6 +446,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.SyncCommittee
 public import EthLib.Consensus.Proofs.Transition.Totality.UpgradeNext
 public import EthLib.Consensus.Proofs.Transition.Totality.Upgrades
 public import EthLib.Consensus.Proofs.Transition.Upgrade
+public import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 public import EthLib.Consensus.Proofs.Transition.UpgradeMergeTotal
 public import EthLib.Consensus.Proofs.Transition.UpgradePq
 public import EthLib.Consensus.Proofs.Transition.UpgradePqTotality

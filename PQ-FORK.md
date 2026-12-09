@@ -156,6 +156,14 @@ Retired or changed by the port of the base reward total and the handover (r614, 
 - `Transition.BalanceNotRaised` follows the ring epoch (r628, r629): `seatPass_kept` and `seatPass_fields` retire with the seat pass, and `processAttestingSetUpdate_kept` and `processAttestingSetUpdate_fields` give the same conclusions for the attesting set update.
   `balanceNotRaised_processEpochAltair` loses the reserve state and its edge, which retire with the reserve rewards; its balance bound starts at the rewards.
 
+- **`MaxEffectiveBalancesAligned` gains a fourth conjunct** (`Proofs/Accessors`, r663, accepted by 8a4e; ported to the ring unchanged): `MAX_EFFECTIVE_BALANCE_PQ % EFFECTIVE_BALANCE_INCREMENT = 0`.
+  - Why: the merge sets a target's effective balance to `min(b − b % inc, MAX_EFFECTIVE_BALANCE_PQ)`, so with the PQ cap off the increment grid `UpgradeFrame.aligned` (`EffectiveBalancesAligned` kept across an upgrade) is false.
+  - Control (kernel-checked on main line, `review/pq-upgrade-readers/AlignedCapControl.lean` at 389128f01, 8a4e's example; not copied to the ring): the minimal preset with a 2048.5 ETH PQ cap and its 1 ETH increment; a 2040 ETH compounding target takes a 9 ETH source, so its balance is 2049 ETH and its effective balance 2048.5 ETH, a remainder of 0.5 ETH. The three old conjuncts, `CapOrder.pq` and the two-byte bound hold, and every successful upgrade of that state fails `EffectiveBalancesAligned`.
+  - **Narrowing, generic presets only:** every statement that takes `MaxEffectiveBalancesAligned` now also requires the PQ cap to be a whole number of increments. This includes the consumers that never reach PQ (pre-PQ fork choice, direct safety, totality and invariant statements), which do not use the conjunct. Mainnet and minimal satisfy it (`maxEffectiveBalancesAligned_mainnet`, `_minimal`, still `by decide`).
+  - Where `CapOrder` is in scope, the conjunct is `CapOrder.pqStored.2` (Totality/Bound), not a new assumption.
+  - Positional readers moved from `.2.2` to `.2.2.1`: `withdrawalMaxEffectiveBalance_aligned` (Accessors) and ExitCharges `cap_values_aligned`.
+- `Transition.ForkBoundary` reads the ring's PQ upgrade through the merge (L2's main-line 167c67166 with `Transition.UpgradeMergeFacts`), proof only. On the ring `upgradePqValidator` takes no finalized epoch, so `UpgradeMergeFacts.upgradePqValidator_exit` takes none either, and the upgrade's frame reads the builders by count, since `computeBuilders` may lower a builder's withdrawable epoch.
+
 ## The upgrade band through the consolidation merge needs three conditions
 
 - **Declaration:** `Hysteresis.upgrade` (`Proofs/Transition/Upgrade`). Its conclusion `HysteresisUnraised after.state` is unchanged.
