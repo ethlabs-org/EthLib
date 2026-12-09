@@ -15,7 +15,7 @@ The PQ step at the end of F weighs F − 1 by a total balance of the empty set, 
 
 So, when the total of F exceeds one and a half increments, it adds no justification of F − 1.
 
-Bit 1 after it is bit 0 before it, which the upgrade carried from Heze's step at the end of F − 1.
+Bit 1 after it is bit 0 before it, carried from bit 0 of the Heze state before the upgrade.
 
 EthLib's justification still reads the record-based active set, not the ring.
 
@@ -193,9 +193,13 @@ theorem upgradeToPq_justificationBits {config : Config} {pre : BeaconState prese
     simp [upgradeNext, upgraded]
   exact (upgradeFrame_upgradeNext next).justificationBits
 
-/-- The bit of F − 1 after the PQ step at the end of F is the one carried from Heze.
+/-- After the PQ step at the end of F, the bit of F − 1 is bit 0 of the Heze state.
 
-The upgrade copies Heze's bits, and `carried` asks that bit 0 is the same at the step.
+That is the state before the upgrade; this does not show that Heze's step set the bit.
+
+The upgrade copies Heze's bits.
+
+`carried`, an unchained premise, asks that bit 0 at the step is bit 0 after the upgrade.
 
 It is not chained over the slots of F here.
 
