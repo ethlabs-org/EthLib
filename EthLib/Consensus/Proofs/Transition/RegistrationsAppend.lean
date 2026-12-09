@@ -372,9 +372,8 @@ private theorem stepLaws : EpochStepLaws (@RegistrationsAppend preset fork) wher
   initiateValidatorExit ok :=
     .of_eq (frame_initiateValidatorExit ok).registryGrows fun pq => regs_initiateValidatorExit pq ok
   bookConsolidation := by intros; exact .of_write
-  recordsPush _ _ _ := .of_write
-  recordsPrune _ _ _ _ := .of_write
-  recordsSet _ _ _ _ := .of_write
+  coreEntryBalance _ _ := .of_write
+  attestingSets _ _ := .of_write
   eth1DataVotes _ _ := .of_write
   inactivityScores _ _ := .of_write
   slashings _ _ := .of_write
@@ -411,7 +410,7 @@ private theorem registrationsAppend_applyPendingDeposit (pq : .pq ≤ fork)
   · cases rest
     exact .refl _
   simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-  obtain ⟨index, indexOk, added, add, v, -, branch⟩ := rest
+  obtain ⟨index, indexOk, added, add, branch⟩ := rest
   have indexNat := (getIndexForNewValidator_ok_iff.mp indexOk).2
   have pushed := addValidatorToRegistry_validators_eq_push add
   -- Adding the validator writes no registration.
@@ -424,10 +423,28 @@ private theorem registrationsAppend_applyPendingDeposit (pq : .pq ≤ fork)
   have grows : s.validators.data.size ≤ added.validators.data.size := by
     rw [pushed, Array.size_push]
     omega
-  split at branch
-  · -- The registration of the new validator joins the end of the list.
-    simp only [pure, Except.pure, Except.ok.injEq] at branch
-    subst branch
+  -- A new validator that no registration names exits at once: one validator write.
+  have exits : ∀ {entered : BeaconState preset fork},
+      (if isRegisteredValidator entered pq index then pure entered else do
+        let withdrawableEpoch ← liftAccessor (liftArith
+          (Uint64.addChecked (getCurrentEpoch entered) config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
+        let validator ← liftAccessor (getValidator entered index)
+        liftAccessor (entered.setValidator index { validator with
+          exitEpoch := getCurrentEpoch entered, withdrawableEpoch })) = .ok t →
+      RegistrationsAppend entered t := by
+    intro entered computed
+    split at computed
+    · simp only [pure, Except.pure, Except.ok.injEq] at computed
+      subst computed
+      exact .refl _
+    · simp only [bind_ok_iff, liftAccessor_ok] at computed
+      obtain ⟨_, -, _, -, set⟩ := computed
+      obtain ⟨inside, rfl⟩ := setValidator_ok set
+      exact .of_eq (Nat.le_of_eq (sameSizes_putValidator _ inside _).1.symm) fun _ => rfl
+  by_cases may : PqDepositIdentity.mayEnter added (Nat.le_trans (by decide) pq) d = true
+  · simp only [may, ↓reduceIte] at branch
+    refine RegistrationsAppend.trans ?_ (exits branch)
+    -- The registration of the new validator joins the end of the list.
     refine ⟨grows, fun pq' => ⟨[⟨index, PqDepositIdentity.depositPqData d⟩], ?_, ?_⟩⟩
     · simp only [PqDepositIdentity.registerDepositIdentity, Array.toList_push, addedRegs]
     · intro r mem
@@ -435,9 +452,8 @@ private theorem registrationsAppend_applyPendingDeposit (pq : .pq ≤ fork)
       subst mem
       exact Nat.le_of_eq indexNat.symm
   · -- Any other new validator stays unregistered.
-    simp only [pure, Except.pure, Except.ok.injEq] at branch
-    subst branch
-    exact .of_eq grows fun _ => addedRegs
+    simp only [may, Bool.false_eq_true, ↓reduceIte] at branch
+    exact (RegistrationsAppend.of_eq grows fun _ => addedRegs).trans (exits branch)
 
 /-- From PQ, each stage of an epoch is in the relation. -/
 private theorem registrationsAppend_stage (pq : .pq ≤ fork) {k : EpochStage}
