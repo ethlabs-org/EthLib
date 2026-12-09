@@ -113,10 +113,10 @@ private theorem pendingDepositsStage_total {config : Config} {checks : Signature
     (fits : (getCurrentEpoch s).toNat + 1 < 2 ^ 64)
     (finalized : s.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     -- The first activation epoch plus the withdrawability delay is below `2^64 - 1`.
-    (exitRoom : (getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat +
+    (_exitRoom : (getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat +
       config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 - 1)
     -- From PQ, the consolidation cursor leaves one booking of the larger cap per deposit read.
-    (reserve : ∀ pq : .pq ≤ fork, ∀ first,
+    (_reserve : ∀ pq : .pq ≤ fork, ∀ first,
       computeActivationExitEpoch preset (getCurrentEpoch s) = .ok first →
       (max (s.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat +
         preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
@@ -137,24 +137,10 @@ private theorem pendingDepositsStage_total {config : Config} {checks : Signature
         effectiveBalanceSum s + pendingDepositSum s := by
   by_cases pq : .pq ≤ fork
   · have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
-    obtain ⟨first, start⟩ : ∃ first,
-        computeActivationExitEpoch preset (getCurrentEpoch s) = .ok first :=
-      ⟨((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat).toUInt64,
-        computeActivationExitEpoch_ok_iff.mpr ⟨by omega, by
-          change (_ % 2 ^ 64) = _
-          exact Nat.mod_eq_of_lt (by omega)⟩⟩
+    -- From b002504af a deposit books no consolidation churn, so the cursor needs no room.
     obtain ⟨deposited, ok, loaded', matched', sized', scored', capped', frame, consolidations⟩ :=
       processPendingDepositsPq_total config checks s pq configPositive.churnGloas loaded matched
         sized scored capped (by omega) (by omega) churned fits finalized
-        configPositive.consolidationChurn (by omega) start (reserve pq first start)
-        (by
-          -- The churn of the active stake is at most the increment plus the effective balances.
-          have quotient := Nat.div_le_self (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-            (effectiveBalanceSum s)) config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat
-          have larger := max_le (Nat.le_add_right preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-            (effectiveBalanceSum s)) (Nat.le_add_left (effectiveBalanceSum s)
-            preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
-          omega)
     exact ⟨deposited, action_cases.mpr (by simp only [Edge, electra, ↓reduceDIte]; exact ok),
       loaded', matched', sized', scored', capped', frame, congrFun consolidations electra,
       fun old => processPendingDepositsPq_effectiveBalance_lt pq ok old (by omega),
@@ -201,7 +187,7 @@ private theorem sweepMaxEffectiveBalance_le_drawCap (electra : .pectra ≤ fork)
 
 It is the common proof of the theorems before and from PQ. -/
 private theorem processEpoch_total_core {config : Config} {checks : SignatureChecks}
-    {budget scoreBound ceiling : Nat}
+    {cap budget scoreBound ceiling : Nat}
     [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat]
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]
     (electra : .pectra ≤ fork)
@@ -221,9 +207,12 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     -- The block roots reach the previous epoch, and the hysteresis bands fit.
     (roots : preset.RootsReachPreviousEpoch) (bands : preset.HysteresisBandsBelow)
     -- The rewards fit for the budget and an inactivity bound plus the bias.
-    (fit : RewardsFit preset config budget (scoreBound + config.INACTIVITY_SCORE_BIAS.toNat))
+    (fit : RewardsFit preset config cap budget
+      (scoreBound + config.INACTIVITY_SCORE_BIAS.toNat))
     -- The ceiling on the balances after the rewards is below `2^63`.
-    (half : preset.rewardsCeiling budget < 2 ^ 63)
+    (half : preset.rewardsCeiling budget cap < 2 ^ 63)
+    -- The cap bounds the largest effective balance of each validator.
+    (capFits : ∀ validator, (withdrawalMaxEffectiveBalance preset fork validator).toNat ≤ cap)
     -- The seed lookahead is shorter than the history of mixes, and a sync committee is not empty.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (members : fork < .pq → preset.SYNC_COMMITTEE_SIZE ≠ 0)
@@ -384,9 +373,8 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
   have effectiveSupply : effectiveBalanceSum state + pendingDepositSum state < 2 ^ 64 := by
     omega
   have largest : ∀ validator ∈ state.validators.data,
-      validator.effectiveBalance.toNat ≤ preset.largestEffectiveBalance := fun validator member =>
-    Nat.le_trans (UInt64.le_iff_toNat_le.mp (capped validator member))
-      (withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork validator)
+      validator.effectiveBalance.toNat ≤ cap := fun validator member =>
+    Nat.le_trans (UInt64.le_iff_toNat_le.mp (capped validator member)) (capFits validator)
   -- Justification and finalization change only the checkpoints and their bits.
   obtain ⟨justified, justifiedOk⟩ := processJustificationAndFinalization_total roots last room
     within ordered settled tripled sized (fun early => absurd altair (Nat.not_le_of_lt early))
@@ -1015,7 +1003,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
 
 The vectors of slashed balances and of mixes are not empty. -/
 theorem processEpoch_total_of_electra {config : Config} {checks : SignatureChecks}
-    {budget scoreBound ceiling : Nat}
+    {cap budget scoreBound ceiling : Nat}
     [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat]
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]
     (electra : .pectra ≤ fork) (beforePq : fork < .pq)
@@ -1024,9 +1012,12 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
     -- The block roots reach the previous epoch, and the hysteresis bands fit.
     (roots : preset.RootsReachPreviousEpoch) (bands : preset.HysteresisBandsBelow)
     -- The rewards fit for the budget and an inactivity bound plus the bias.
-    (fit : RewardsFit preset config budget (scoreBound + config.INACTIVITY_SCORE_BIAS.toNat))
+    (fit : RewardsFit preset config cap budget
+      (scoreBound + config.INACTIVITY_SCORE_BIAS.toNat))
     -- The ceiling on the balances after the rewards is below `2^63`.
-    (half : preset.rewardsCeiling budget < 2 ^ 63)
+    (half : preset.rewardsCeiling budget cap < 2 ^ 63)
+    -- The cap bounds the largest effective balance of each validator.
+    (capFits : ∀ validator, (withdrawalMaxEffectiveBalance preset fork validator).toNat ≤ cap)
     -- The seed lookahead is shorter than the history of mixes, and a sync committee is not empty.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (members : preset.SYNC_COMMITTEE_SIZE ≠ 0)
@@ -1193,7 +1184,8 @@ theorem processEpoch_total_of_pq_records {config : Config} {checks : SignatureCh
     -- The block roots reach the previous epoch, and the hysteresis bands fit.
     (roots : preset.RootsReachPreviousEpoch) (bands : preset.HysteresisBandsBelow)
     -- The rewards fit for the budget and an inactivity bound plus the bias.
-    (fit : RewardsFit preset config budget (scoreBound + config.INACTIVITY_SCORE_BIAS.toNat))
+    (fit : RewardsFit preset config preset.largestEffectiveBalance budget
+      (scoreBound + config.INACTIVITY_SCORE_BIAS.toNat))
     -- The ceiling on the balances after the rewards is below `2^63`.
     (half : preset.rewardsCeiling budget < 2 ^ 63)
     -- The seed lookahead is shorter than the history of mixes.
@@ -1331,6 +1323,7 @@ theorem processEpoch_total_of_pq_records {config : Config} {checks : SignatureCh
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
   apply processEpoch_total_core electra
     (fun _ => ⟨reserveQuotient, headroom⟩) (active := active)
+    (capFits := withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork)
     (weighed := weighed) (supply := supply)
     (keys := fun before => absurd pq (Nat.not_le_of_lt before))
     (syncEnds := fun before => absurd pq (Nat.not_le_of_lt before))
@@ -1366,7 +1359,8 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
     -- The block roots reach the previous epoch, and the hysteresis bands fit.
     (roots : preset.RootsReachPreviousEpoch) (bands : preset.HysteresisBandsBelow)
     -- The rewards fit for the budget and an inactivity bound plus the bias.
-    (fit : RewardsFit preset config budget (scoreBound + config.INACTIVITY_SCORE_BIAS.toNat))
+    (fit : RewardsFit preset config preset.largestEffectiveBalance budget
+      (scoreBound + config.INACTIVITY_SCORE_BIAS.toNat))
     -- The ceiling on the balances after the rewards is below `2^63`.
     (half : preset.rewardsCeiling budget < 2 ^ 63)
     -- The seed lookahead is shorter than the history of mixes.

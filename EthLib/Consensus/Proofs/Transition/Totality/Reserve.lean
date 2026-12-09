@@ -436,4 +436,37 @@ theorem getBaseRewardTotal_le_of_lt_pq {config : Config} (before : fork < .pq)
   refine ⟨active, ?_, low, (getTotalActiveBalance_bounds activeOk).2⟩
   simp only [getBaseRewardTotal, activeOk, pq, ↓reduceIte, bind, Except.bind, pure, Except.pure]
 
+/-- The stake that stops being active at the current epoch, as a plain sum of effective balances.
+
+It counts the validators active at the previous epoch and not at the current one.
+
+These are the validators whose exit epoch is the current epoch. -/
+def exitingStake (state : BeaconState preset fork) : Nat :=
+  ((state.validators.data.toList.zipIdx.filter fun entry =>
+    isActiveValidator entry.1 (getPreviousEpoch state) &&
+      !isActiveValidator entry.1 (getCurrentEpoch state)).map (·.1.effectiveBalance.toNat)).sum
+
+/-- A marked sum of validators active at the previous epoch is bounded by the epoch now.
+
+It is at most the active set and the reserve now, plus the stake that stops being active.
+
+Each such validator is active now, in the active set or in the reserve, or else it leaves. -/
+theorem sumMarked_le_of_previous (marks : Array Bool)
+    (active : ∀ j (inside : j < state.validators.data.size), (marks[j]?).getD false = true →
+      isActiveValidator state.validators.data[j] (getPreviousEpoch state) = true) :
+    sumMarked state.validators.data marks ≤
+      activeEffectiveSum state (getCurrentEpoch state) +
+        reserveEffectiveSum state (getCurrentEpoch state) + exitingStake state := by
+  rw [sumMarked_eq_sum, activeEffectiveSum, sumMarked_eq_sum, reserveEffectiveSum, exitingStake,
+    sum_filter_eq_sum_ite, sum_filter_eq_sum_ite, sum_zipIdx_eq_sum_range,
+    sum_zipIdx_eq_sum_range, ← List.sum_map_add, ← List.sum_map_add]
+  refine sum_map_le_sum_map fun j member => ?_
+  have lt := List.mem_range.mp member
+  have before := active j lt
+  have read : state.validators.data[j]? = some state.validators.data[j] :=
+    Array.getElem?_eq_getElem lt
+  simp only [read, Option.map_some, Option.getD_some, reserveEntry,
+    Array.getD_eq_getD_getElem?] at before ⊢
+  split <;> split <;> split <;> split <;> simp_all
+
 end EthLib.Consensus
