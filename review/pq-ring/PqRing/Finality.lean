@@ -158,33 +158,23 @@ theorem admitEntrants_mem {config : Config} {s : RingState preset} :
               · exact .inr List.mem_cons_self
             · exact .inr (List.mem_cons_of_mem _ inRest)
 
-/-- `computeCore` keeps the beacon state and the ring, and returns candidates only. -/
-theorem computeCore_spec {config : Config} {s s' : RingState preset} {epoch : Epoch}
+/-- `updateCore` keeps the beacon state and the ring, and returns candidates only. -/
+theorem updateCore_spec {config : Config} {s s' : RingState preset} {epoch : Epoch}
     {candidates core : List ValidatorIndex}
-    (ok : computeCore config s epoch candidates = .ok (s', core)) :
+    (ok : updateCore config s epoch candidates = .ok (s', core)) :
     s'.beacon = s.beacon ∧ s'.attestingSets = s.attestingSets ∧ ∀ x ∈ core, x ∈ candidates := by
-  unfold computeCore at ok
-  cases previous : arith (subChecked epoch 1) with
-  | error e => simp [previous, bind, Except.bind] at ok
-  | ok p =>
-    simp only [previous, bind, Except.bind] at ok
-    cases budget : getCoreEntryBudget config s with
-    | error e => simp [budget] at ok
-    | ok b =>
-      simp only [budget] at ok
-      split at ok
-      · simp at ok
-      · next result admitted =>
-        simp [pure, Except.pure] at ok
-        obtain ⟨rfl, rfl⟩ := ok
-        refine ⟨rfl, rfl, fun x member => ?_⟩
-        rw [List.mem_mergeSort] at member
-        rcases admitEntrants_mem admitted x member with old | entrant
-        · have := List.mem_dedup.mp old
-          exact (List.contains_iff_mem.mp (List.mem_filter.mp this).2)
-        · unfold getCoreEntrants at entrant
-          rw [List.mem_mergeSort] at entrant
-          exact (List.mem_filter.mp entrant).1
+  unfold updateCore at ok
+  simp only [bind, Except.bind, pure, Except.pure] at ok
+  repeat' split at ok
+  all_goals rcases ok with ⟨⟩
+  refine ⟨rfl, rfl, fun x member => ?_⟩
+  rw [List.mem_mergeSort] at member
+  rcases admitEntrants_mem ‹admitEntrants _ _ _ _ _ = .ok _› x member with old | entrant
+  · have := List.mem_dedup.mp old
+    exact List.contains_iff_mem.mp (List.mem_filter.mp this).2
+  · unfold getCoreEntrants at entrant
+    rw [List.mem_mergeSort] at entrant
+    exact (List.mem_filter.mp entrant).1
 
 /-- Each element of a successful `mapM` satisfies what each successful call returns. -/
 theorem mem_of_mapM_ok {α β ε : Type} {f : α → Except ε β} {P : β → Prop}
@@ -213,7 +203,7 @@ theorem computeOrbit_mem {rc : RingConfig} {s : RingState preset} {epoch : Epoch
     {pool orbit : List ValidatorIndex} (ok : computeOrbit rc s epoch pool = .ok orbit) :
     ∀ x ∈ orbit, x ∈ pool := by
   unfold computeOrbit at ok
-  cases seed : accessor (getSeed s.beacon epoch rc.DOMAIN_ORBIT) with
+  cases seed : accessor (getSeed s.beacon epoch DOMAIN_ORBIT) with
   | error e => simp [seed, bind, Except.bind] at ok
   | ok seed' =>
     simp only [seed, bind, Except.bind] at ok
@@ -242,6 +232,56 @@ theorem computeOrbit_mem {rc : RingConfig} {s : RingState preset} {epoch : Epoch
             exact List.mem_of_getElem? found
           · simp [throw, throwThe, MonadExceptOf.throw] at fk
 
+/-- `computeAttestingSet` writes `epoch`, the given core, and an orbit of candidates outside it. -/
+theorem computeAttestingSet_spec {rc : RingConfig} {s : RingState preset} {epoch : Epoch}
+    {core candidates : List ValidatorIndex} {set : AttestingSet}
+    (ok : computeAttestingSet rc s epoch core candidates = .ok set) :
+    set.epoch = epoch ∧ set.core = core ∧ ∀ x ∈ set.orbit, x ∈ candidates := by
+  unfold computeAttestingSet at ok
+  simp only [bind, Except.bind, pure, Except.pure] at ok
+  split at ok
+  · simp at ok
+  next orbit orbitOk =>
+  split at ok
+  · simp at ok
+  simp only [Except.ok.injEq] at ok
+  subst ok
+  exact ⟨rfl, rfl, fun x member => (List.mem_filter.mp (computeOrbit_mem orbitOk x member)).1⟩
+
+/-- The update writes one slot, at `epoch`, with a set of candidates at `epoch`, and keeps the
+beacon state and every other slot. -/
+theorem processAttestingSetUpdate_cases {config : Config} {rc : RingConfig}
+    {s s' : RingState preset} (ok : processAttestingSetUpdate config rc s = .ok s') :
+    ∃ epoch set, arith (do addChecked (← addChecked (getCurrentEpoch s.beacon)
+        preset.MIN_SEED_LOOKAHEAD) 1) = .ok epoch ∧
+      s'.beacon = s.beacon ∧
+      s'.attestingSets = s.attestingSets.set (ringPosition epoch).val set (ringPosition epoch).isLt ∧
+      set.epoch = epoch ∧
+      ∀ x ∈ set.core ++ set.orbit, x ∈ registeredIndices s ∧ isAttestingCandidate s x epoch := by
+  unfold processAttestingSetUpdate at ok
+  simp only [bind, Except.bind, pure, Except.pure] at ok
+  split at ok
+  · simp at ok
+  next epoch epochOk =>
+  split at ok
+  · simp at ok
+  next result coreOk =>
+  obtain ⟨s₁, core⟩ := result
+  obtain ⟨beacon, ring, coreMem⟩ := updateCore_spec coreOk
+  split at ok
+  · simp at ok
+  next set setOk =>
+  simp only [Except.ok.injEq] at ok
+  subst ok
+  obtain ⟨setEpoch, setCore, orbitMem⟩ := computeAttestingSet_spec setOk
+  refine ⟨epoch, set, epochOk, beacon, by simp [RingState.withSet, ring], setEpoch,
+    fun x member => ?_⟩
+  · have candidate : x ∈ getAttestingCandidates s epoch := by
+      rcases List.mem_append.mp member with inCore | inOrbit
+      · exact coreMem x (by rw [setCore] at inCore; exact inCore)
+      · exact orbitMem x inOrbit
+    exact ⟨(List.mem_filter.mp candidate).1, (List.mem_filter.mp candidate).2⟩
+
 /-- **The snapshot law of the epoch step.** After `processAttestingSetUpdate`, the beacon state is
 unchanged, and each ring slot is unchanged or holds a set whose members are all registered and
 candidates at that set's epoch, read in the state before the step. -/
@@ -251,40 +291,18 @@ theorem processAttestingSetUpdate_snapshot {config : Config} {rc : RingConfig}
       s'.attestingSets[p] = s.attestingSets[p] ∨
         ∀ x ∈ s'.attestingSets[p].core ++ s'.attestingSets[p].orbit,
           x ∈ registeredIndices s ∧ isAttestingCandidate s x s'.attestingSets[p].epoch := by
-  unfold processAttestingSetUpdate at ok
-  simp only [bind, Except.bind, pure, Except.pure] at ok
-  split at ok
-  · simp at ok
-  next epoch _ =>
-  split at ok
-  · simp at ok
-  next result coreOk =>
-  obtain ⟨s₁, core⟩ := result
-  obtain ⟨beacon, ring, coreMem⟩ := computeCore_spec coreOk
-  split at ok
-  · simp at ok
-  next orbit orbitOk =>
-  split at ok
-  · simp at ok
-  next c _ =>
-  simp only [Except.ok.injEq] at ok
-  subst ok
+  obtain ⟨epoch, set, -, beacon, sets, setEpoch, members⟩ := processAttestingSetUpdate_cases ok
+  rw [sets]
   refine ⟨beacon, fun p => ?_⟩
-  unfold RingState.withSet
   by_cases same : p.val = (ringPosition epoch).val
   · right
-    have written : (s₁.attestingSets.set (ringPosition epoch).val
-        ⟨core, orbit, c, epoch⟩ (ringPosition epoch).isLt)[p] = ⟨core, orbit, c, epoch⟩ := by
+    have written : (s.attestingSets.set (ringPosition epoch).val set
+        (ringPosition epoch).isLt)[p] = set := by
       simp [same]
-    simp only [written]
-    intro x member
-    have candidate : x ∈ (registeredIndices s).filter (isAttestingCandidate s · epoch) := by
-      rcases List.mem_append.mp member with inCore | inOrbit
-      · exact coreMem x inCore
-      · exact (List.mem_filter.mp (computeOrbit_mem orbitOk x inOrbit)).1
-    exact ⟨(List.mem_filter.mp candidate).1, (List.mem_filter.mp candidate).2⟩
+    simp only [written, setEpoch]
+    exact members
   · left
-    simp [Ne.symm same, ring]
+    simp [Ne.symm same]
 
 /-- The epoch the update writes is `current + MIN_SEED_LOOKAHEAD + 1`. -/
 theorem writtenEpoch_eq {a b c : UInt64}
@@ -317,34 +335,13 @@ theorem processAttestingSetUpdate_written {config : Config} {rc : RingConfig}
           (s'.setAt (getCurrentEpoch s.beacon + preset.MIN_SEED_LOOKAHEAD + 1)).orbit,
         x ∈ registeredIndices s ∧
           isAttestingCandidate s x (getCurrentEpoch s.beacon + preset.MIN_SEED_LOOKAHEAD + 1) := by
-  unfold processAttestingSetUpdate at ok
-  simp only [bind, Except.bind, pure, Except.pure] at ok
-  split at ok
-  · simp at ok
-  next epoch epochOk =>
+  obtain ⟨epoch, set, epochOk, beacon, sets, setEpoch, members⟩ :=
+    processAttestingSetUpdate_cases ok
   rw [← writtenEpoch_eq epochOk]
-  split at ok
-  · simp at ok
-  next result coreOk =>
-  obtain ⟨s₁, core⟩ := result
-  obtain ⟨beacon, -, coreMem⟩ := computeCore_spec coreOk
-  split at ok
-  · simp at ok
-  next orbit orbitOk =>
-  split at ok
-  · simp at ok
-  next c _ =>
-  simp only [Except.ok.injEq] at ok
-  subst ok
-  have written : (s₁.withSet epoch ⟨core, orbit, c, epoch⟩).setAt epoch = ⟨core, orbit, c, epoch⟩ := by
-    simp [RingState.setAt, RingState.withSet]
-  refine ⟨beacon, by rw [written], fun x member => ?_⟩
-  rw [written] at member
-  have candidate : x ∈ (registeredIndices s).filter (isAttestingCandidate s · epoch) := by
-    rcases List.mem_append.mp member with inCore | inOrbit
-    · exact coreMem x inCore
-    · exact (List.mem_filter.mp (computeOrbit_mem orbitOk x inOrbit)).1
-  exact ⟨(List.mem_filter.mp candidate).1, (List.mem_filter.mp candidate).2⟩
+  have written : s'.setAt epoch = set := by
+    simp [RingState.setAt, sets]
+  rw [written]
+  exact ⟨beacon, setEpoch, members⟩
 
 /-! ## 2. Stamped registration steps -/
 

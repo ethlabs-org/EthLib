@@ -172,7 +172,7 @@ def branchB : Except TransitionError (BeaconState Preset.minimal .pq) :=
   processValidatorPqRegistrationRequestPq common (requestOf keyB)
 
 /-- What the control reads of a branch at validator 1: its key, its eligibility epoch, the finalized
-epoch, whether it is an orbit candidate of epoch 14, and whether the snapshot rule of a28d10b would
+epoch, whether it is an orbit candidate of epoch 14, and whether the ring's `has_finalized_registration` would
 accept it, `eligibility ≤ finalized`. -/
 def reads (result : Except TransitionError (BeaconState Preset.minimal .pq)) :
     Option (Option (Vector UInt8 64) × Epoch × Checkpoint × Bool × Bool) :=

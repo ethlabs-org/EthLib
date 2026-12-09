@@ -6,28 +6,28 @@ import EthLib.Consensus.Transition.Operations
 /-!
 # SKETCH: the PQ writers of the validator registrations and eligibility epochs
 
-Ring lane R2 (#13 r551). The ring's snapshot rule (`hasFinalizedRegistration`, sketch :128–135)
-relies on the PQ late registration setting `activation_eligibility_epoch = current_epoch + 1`.
-EthLib at pin-b002504 applies the Heze rule at PQ (`ParentPayload.lean:152`), which writes no
-eligibility epoch and lets a registered validator rewrite its key. So this file translates, line for
-line, the PQ writers of the two fields that the rule reads.
+Ring lane R2 (#13 r551). The ring's `has_finalized_registration` relies on the PQ late
+registration setting `activation_eligibility_epoch = current_epoch + 1`. EthLib at pin-b002504
+applies the Heze rule at PQ (`ParentPayload.lean:152`), which writes no eligibility epoch and lets
+a registered validator rewrite its key. So this file translates, line for line, the PQ writers of
+the two fields the rule reads.
 
-Spec: ethlabs-org/consensus-specs `pq-fast/gloas-min-orbit-v2` at f5eee2265,
-`specs/_features/pq/beacon-chain.md`. These functions are byte-identical at b002504af
-(:2658–2713 there), and the ring sketch a28d10b does not change them.
+Spec: ethlabs-org/consensus-specs `pq-fast/gloas-min-ring` at fa80959a1. The first two functions
+are the same at orbit-v2 f5eee2265 and at b002504af (:2658–2713 there), but for one comment.
 
 - `processValidatorPqRegistrationRequestPq`: `process_validator_pq_registration_request` at PQ
-  (:2757–2812).
-- `addValidatorPq`: the new-validator branch of `apply_pending_deposit` at PQ (:2121–2138), from
+  (pq/beacon-chain.md:2292–2347).
+- `addValidatorPq`: the new-validator branch of `apply_pending_deposit` at PQ (:1765–1803), from
   `get_index_for_new_validator` on, after the checks that precede it.
-- `markActivationEligibility`: the eligibility branch of `process_registry_updates` (:1955–1957).
-  Its other branch, the ejection, writes exit and withdrawable epochs and the exit churn only.
+- `markActivationEligibility`: the eligibility branch of `process_registry_updates`, which PQ no
+  longer modifies, so Electra's applies (electra/beacon-chain.md:1087–1088). Its other branches,
+  ejection and activation, write exit, withdrawable and activation epochs and the exit churn only.
 
 At PQ these are the only writers of `validator_pq_registrations` and of
-`activation_eligibility_epoch`: the spec writes the registrations at :2136 and :2804, the
-eligibility at :1957 and :2812, and a new validator gets `FAR_FUTURE_EPOCH` from
+`activation_eligibility_epoch`: the spec writes the registrations at :1801 and :2339, and the
+eligibility at :2347 and in the Electra loop. A new validator gets `FAR_FUTURE_EPOCH` from
 `get_validator_from_deposit`. PQ drops `remove_validator_pq_registration` from
-`initiate_validator_exit` (:1654) and `initiate_validator_consolidation` (:1683), so no PQ step
+`initiate_validator_exit` (:1422) and `initiate_validator_consolidation` (:1451), so no PQ step
 removes a registration; EthLib's `removeValidatorPqRegistration` is already the identity at PQ
 (`Mutators.lean:168`). This census is read from the spec, not checked.
 
@@ -47,7 +47,7 @@ def regsOf (state : BeaconState preset .pq) : List ValidatorPQRegistration :=
   (state.validatorPqRegistrations (by decide)).data.toList
 
 /-- The registered PQ data of a validator: the first registration that names it, as
-`get_validator_pq_pubkey` (:1204–1206) and `get_validator_vrf_root` (:1222–1224) read it. -/
+`get_validator_pq_pubkey` and `get_validator_vrf_root` read it. -/
 def keyOf (state : BeaconState preset .pq) (index : ValidatorIndex) : Option (Vector UInt8 64) :=
   ((regsOf state).find? (·.validatorIndex == index)).map (·.pqData)
 
@@ -55,19 +55,19 @@ def keyOf (state : BeaconState preset .pq) (index : ValidatorIndex) : Option (Ve
 def eligibilityOf (state : BeaconState preset .pq) (index : ValidatorIndex) : Epoch :=
   (state.validators.data[index.toNat]?.map (·.activationEligibilityEpoch)).getD FAR_FUTURE_EPOCH
 
-/-- `is_registered_validator` (:1100–1111). -/
+/-- `is_registered_validator`. -/
 def isRegisteredValidator (state : BeaconState preset .pq) (index : ValidatorIndex) : Bool :=
   -- `index in [registration.validator_index for registration in ...]`
   ((regsOf state).map (·.validatorIndex)).contains index
 
-/-- `get_validator_preregistration` (:1614–1623): the first preregistration of the key. -/
+/-- `get_validator_preregistration`: the first preregistration of the key. -/
 def getValidatorPreregistration (state : BeaconState preset .pq) (pubkey : Bytes32) :
     Option ValidatorPreregistration :=
   (state.validatorPreregistrations (by decide)).data.find? (·.pubkey == pubkey)
 
 /-! ## Writers -/
 
-/-- The two writes of a late registration (:2804–2812): the registration joins the end, and the
+/-- The two writes of a late registration (:2339–2347): the registration joins the end, and the
 validator at `position` gets the eligibility epoch. -/
 def writeLateRegistration (state : BeaconState preset .pq)
     (position : Fin state.validators.data.size) (eligibility : Epoch)
@@ -78,7 +78,7 @@ def writeLateRegistration (state : BeaconState preset .pq)
   -- `state.validator_pq_registrations.append(...)`
   { state with validatorPqRegistrations := fun _ => ⟨registrations.push registration⟩ }
 
-/-- `process_validator_pq_registration_request` at PQ (:2757–2812).
+/-- `process_validator_pq_registration_request` at PQ (:2292–2347).
 
 The checked addition is the uint64 overflow of `current_epoch + 1`, which Python raises after the
 append; either way the request fails. -/
@@ -114,7 +114,7 @@ def processValidatorPqRegistrationRequestPq (state : BeaconState preset .pq)
   let eligibility ← liftAccessor (liftArith (addChecked currentEpoch 1))
   return writeLateRegistration state position eligibility ⟨validatorIndex, request.pqData⟩
 
-/-- The new-validator branch of `apply_pending_deposit` at PQ (:2121–2138), from
+/-- The new-validator branch of `apply_pending_deposit` at PQ (:1765–1803), from
 `index = get_index_for_new_validator(state)` on. An XMSS deposit registers its key for the new
 validator unless the key is registered or the effective balance is below
 `MIN_ACTIVATION_BALANCE`. -/
@@ -138,7 +138,7 @@ def addValidatorPq (state : BeaconState preset .pq) (deposit : PendingDeposit) :
         ⟨registrations.push ⟨index, pqData⟩⟩ }
   return state
 
-/-- The eligibility branch of `process_registry_updates` (:1955–1957; b002504af :1855–1858):
+/-- The eligibility branch of `process_registry_updates` (electra/beacon-chain.md:1087–1088):
 every validator eligible for the activation queue gets `current_epoch + 1`. -/
 def markActivationEligibility (state : BeaconState preset .pq) :
     Except TransitionError (BeaconState preset .pq) := do
