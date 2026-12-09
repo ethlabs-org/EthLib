@@ -3127,7 +3127,10 @@ private theorem Appends.grows {f : Fork} {s t : BeaconState preset f} (appends :
 A block keeps the assigned epochs of activated validators at every fork, so they compose at PQ.
 -/
 private def AppendsActive {f : Fork} (s t : BeaconState preset f) : Prop :=
-  ∀ electra : .pectra ≤ f, ∃ added : List PendingConsolidation,
+  ∀ electra : .pectra ≤ f,
+    ((s.pendingConsolidations electra).data.size ≤ preset.PENDING_CONSOLIDATIONS_LIMIT.toNat →
+      (t.pendingConsolidations electra).data.size ≤ preset.PENDING_CONSOLIDATIONS_LIMIT.toNat) ∧
+    ∃ added : List PendingConsolidation,
     (t.pendingConsolidations electra).data.toList =
       (s.pendingConsolidations electra).data.toList ++ added ∧
     ∀ c ∈ added, ∃ w, t.validators.data[c.sourceIndex.toNat]? = some w ∧
@@ -3137,7 +3140,7 @@ private def AppendsActive {f : Fork} (s t : BeaconState preset f) : Prop :=
 private theorem AppendsActive.appends {f : Fork} {s t : BeaconState preset f}
     (active : AppendsActive s t) : Appends s t := by
   intro electra
-  obtain ⟨added, queue, new⟩ := active electra
+  obtain ⟨-, added, queue, new⟩ := active electra
   exact ⟨added, queue, fun c member =>
     let ⟨w, read, later, assigned, _⟩ := new c member
     ⟨w, read, later, assigned⟩⟩
@@ -3145,19 +3148,21 @@ private theorem AppendsActive.appends {f : Fork} {s t : BeaconState preset f}
 private theorem AppendsActive.of_same {f : Fork} {s t : BeaconState preset f}
     (queue : .pectra ≤ f → SamePendingQueue s t) : AppendsActive s t := by
   intro electra
-  refine ⟨[], ?_, fun _ member => by simp at member⟩
-  rw [show t.pendingConsolidations electra = s.pendingConsolidations electra from
-    congrFun (queue electra) electra, List.append_nil]
+  have same : t.pendingConsolidations electra = s.pendingConsolidations electra :=
+    congrFun (queue electra) electra
+  refine ⟨fun le => by rw [same]; exact le, [], ?_, fun _ member => by simp at member⟩
+  rw [same, List.append_nil]
 
 /-- These appends compose: a block keeps both epochs of an activated validator. -/
 private theorem AppendsActive.trans {f : Fork} {s u t : BeaconState preset f}
     (one : AppendsActive s u) (two : AppendsActive u t) (life : ActivatedLifecycle u t)
     (slot : u.slot = s.slot) : AppendsActive s t := by
   intro electra
-  obtain ⟨added, queue, new⟩ := one electra
-  obtain ⟨added', queue', new'⟩ := two electra
+  obtain ⟨size, added, queue, new⟩ := one electra
+  obtain ⟨size', added', queue', new'⟩ := two electra
   have epoch : getCurrentEpoch u = getCurrentEpoch s := by simp only [getCurrentEpoch, slot]
-  refine ⟨added ++ added', by rw [queue', queue, List.append_assoc], fun c member => ?_⟩
+  refine ⟨size' ∘ size, added ++ added', by rw [queue', queue, List.append_assoc],
+    fun c member => ?_⟩
   rcases List.mem_append.mp member with old | fresh
   · obtain ⟨w, read, later, assigned, active⟩ := new c old
     obtain ⟨w', read', kept⟩ := life.validators _ w read
@@ -3288,12 +3293,20 @@ private theorem appends_queueConsolidation {electra : .pectra ≤ f}
     {sourceIndex targetIndex : ValidatorIndex} {source : Validator}
     (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (active : source.activationEpoch ≠ FAR_FUTURE_EPOCH)
+    (room : (s.pendingConsolidations electra).data.size ≠
+      preset.PENDING_CONSOLIDATIONS_LIMIT.toNat)
     (ok : queueConsolidation config s electra sourceIndex source targetIndex = .ok t) :
     AppendsActive s t := by
   obtain ⟨churned, written, epoch, withdrawal, -, assigned, later, -, set, validators, pushed⟩ :=
     queueConsolidation_queued delay ok
   intro electra'
-  refine ⟨[⟨sourceIndex, targetIndex⟩], pushed, fun c member => ?_⟩
+  refine ⟨fun le => ?_, [⟨sourceIndex, targetIndex⟩], pushed, fun c member => ?_⟩
+  · -- The request is accepted only below the limit, so the push stays within it.
+    have sizes := congrArg List.length pushed
+    simp only [Array.length_toList, List.length_append, List.length_singleton] at sizes
+    have room' : (s.pendingConsolidations electra').data.size ≠
+        preset.PENDING_CONSOLIDATIONS_LIMIT.toNat := room
+    omega
   rw [List.mem_singleton] at member
   subst member
   rw [validators]
@@ -3325,7 +3338,7 @@ private theorem appendStep_processConsolidationRequest {electra : .pectra ≤ f}
   · exact AppendsActive.of_same fun _ => rfl
   · exact AppendsActive.of_same fun _ => SamePendingQueue.compounding switched
   · exact appends_queueConsolidation delay (activationEpoch_ne_of_active accepted.sourceActive)
-      queued
+      accepted.room queued
 
 /-- The requests of the execution layer keep the frame, the lifecycle and the queue. -/
 private theorem appendStep_processExecutionRequests {body : BeaconBlockBody preset f}
@@ -3360,16 +3373,11 @@ private theorem appendStep_processOperations {body : BeaconBlockBody preset f} {
     (AppendStep.fold (fun _ _ _ ok => appendStep_processAttesterSlashing ok) attesters).trans <|
     (AppendStep.fold (fun _ _ _ ok => appendStep_processAttestation ok) attested).trans rest
 
-/-- A block keeps the frame and each activated validator, at every fork.
-
-It appends to the queue of pending consolidations.
-
-Each new source has an assigned exit after the current epoch. -/
-theorem appends_processBlock {engine : ExecutionEngine preset f}
+/-- A block is one append step, at every fork. -/
+private theorem appendStep_wholeBlock {engine : ExecutionEngine preset f}
     {block : BeaconBlock preset f}
     (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (ok : processBlock config checks engine s block = .ok t) :
-    Frame s t ∧ ActivatedLifecycle s t ∧ Appends s t := by
+    (ok : processBlock config checks engine s block = .ok t) : AppendStep s t := by
   obtain ⟨input, operated, started, operatedOk, -, synced⟩ := processBlock_operationsInput ok
   have head : AppendStep s input :=
     started.step_of AppendStep AppendStep.refl (fun one two => one.trans two)
@@ -3403,9 +3411,32 @@ theorem appends_processBlock {engine : ExecutionEngine preset f}
       exact AppendStep.of_data frame rfl fun _ => rfl
     · cases synced
       exact AppendStep.refl _
-  obtain ⟨frame, life, appends⟩ :=
-    head.trans <| (appendStep_processOperations delay operatedOk).trans sync
+  exact head.trans <| (appendStep_processOperations delay operatedOk).trans sync
+
+/-- A block keeps the frame and each activated validator, at every fork.
+
+It appends to the queue of pending consolidations.
+
+Each new source has an assigned exit after the current epoch. -/
+theorem appends_processBlock {engine : ExecutionEngine preset f}
+    {block : BeaconBlock preset f}
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (ok : processBlock config checks engine s block = .ok t) :
+    Frame s t ∧ ActivatedLifecycle s t ∧ Appends s t := by
+  obtain ⟨frame, life, appends⟩ := appendStep_wholeBlock delay ok
   exact ⟨frame, life, appends.appends⟩
+
+/-- From Electra, a block keeps the pending consolidations within their limit.
+
+A request is accepted only while the queue is below the limit, at every fork. -/
+theorem pendingConsolidations_size_processBlock {engine : ExecutionEngine preset f}
+    {block : BeaconBlock preset f}
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (ok : processBlock config checks engine s block = .ok t) (electra : .pectra ≤ f)
+    (within : (s.pendingConsolidations electra).data.size ≤
+      preset.PENDING_CONSOLIDATIONS_LIMIT.toNat) :
+    (t.pendingConsolidations electra).data.size ≤ preset.PENDING_CONSOLIDATIONS_LIMIT.toNat :=
+  ((appendStep_wholeBlock delay ok).2.2 electra).1 within
 
 /-- A block keeps the frame and each activated validator, and its queue only grows. -/
 theorem grows_processBlock {engine : ExecutionEngine preset f}
@@ -3438,5 +3469,90 @@ theorem riseStep_processBlock {engine : ExecutionEngine preset f}
 end RiseBlock
 
 end ConsolidationQueueRise
+
+/-- From Electra, the pending consolidations number at most their limit. -/
+def QueueCapped {f : Fork} (s : BeaconState preset f) : Prop :=
+  ∀ electra : .pectra ≤ f,
+    (s.pendingConsolidations electra).data.size ≤ preset.PENDING_CONSOLIDATIONS_LIMIT.toNat
+
+namespace QueueCapped
+
+/-- Before Gloas the limit is part of the type of the list. -/
+theorem of_lt_gloas {f : Fork} (s : BeaconState preset f) (early : f < .glamsterdam) :
+    QueueCapped s :=
+  fun electra => (s.pendingConsolidations electra).bound early
+
+/-- A step that keeps the queue keeps it within the limit. -/
+theorem of_same {f : Fork} {s t : BeaconState preset f} (queue : SamePendingQueue s t)
+    (holds : QueueCapped s) : QueueCapped t := by
+  intro electra
+  have same : t.pendingConsolidations = s.pendingConsolidations := queue
+  rw [same]
+  exact holds electra
+
+/-- A block keeps the queue within the limit, since a request is accepted only below it. -/
+theorem processBlock {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+    (holds : QueueCapped state)
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (ok : processBlock config checks engine state block = .ok after) : QueueCapped after :=
+  fun electra =>
+    ConsolidationQueueRise.pendingConsolidations_size_processBlock delay ok electra (holds electra)
+
+/-- An epoch keeps the queue within the limit: its pass drops a prefix, and no other stage writes
+the queue. -/
+theorem processEpoch (holds : QueueCapped state)
+    (ok : processEpoch config checks state = .ok after) : QueueCapped after := by
+  by_cases electra : .pectra ≤ fork
+  case neg => exact fun witness => absurd witness electra
+  refine (processEpoch_trace ok).transport (fun a b => QueueCapped a → QueueCapped b)
+    (fun _ => id) (fun one two => two ∘ one) ?_ holds
+  intro k _ a b computed
+  have edge := EpochStage.action_cases.mp computed
+  by_cases pass : k = .pendingConsolidations
+  · subst pass
+    simp only [EpochStage.Edge, electra, ↓reduceDIte] at edge
+    intro h witness
+    obtain ⟨_, -, -, queue⟩ := processPendingConsolidations_pass edge
+    have list := congrArg List.length queue
+    simp only [List.length_drop, Array.length_toList] at list
+    have := h witness
+    omega
+  · exact of_same (edge.withdrawalFrame electra pass).1.1
+
+/-- A slot keeps the queue within the limit. -/
+theorem advanceSlot (holds : QueueCapped state)
+    (ok : advanceSlot config checks state = .ok after) : QueueCapped after := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps ok
+  obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
+  have first : QueueCapped run.cached := by rw [cachedEq]; exact holds
+  obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+  · exact of_same (s := run.epoched) rfl (first.processEpoch epochedOk)
+  · exact of_same (s := run.epoched) rfl (by rw [same]; exact first)
+
+/-- Every upgrade keeps the queue within the limit: Electra starts it empty, and later upgrades
+carry it. -/
+theorem upgradeNext {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (holds : QueueCapped pre.state) (ok : upgradeNext config checks pre = .ok post) :
+    QueueCapped post.val.state :=
+  upgradeNext_pending (P := fun s => QueueCapped s)
+    (fun _ before => fun electra => absurd electra (Nat.not_le_of_lt before))
+    (fun t empty => by
+      intro electra
+      rw [← Array.length_toList, empty electra]
+      exact Nat.zero_le _)
+    (fun {_ _ s t} electra later _ _ _ queue _ holds => by
+      intro _
+      rw [← Array.length_toList, queue, Array.length_toList]
+      exact holds electra)
+    holds ok (.inl fun s t upgraded holds => by
+      have queue := upgradeToPq_pendingConsolidations upgraded
+      intro _
+      have := holds (by decide)
+      simp only [Array.size] at this ⊢
+      rw [← congrArg Array.toList queue] at this
+      exact this)
+
+end QueueCapped
 
 end EthLib.Consensus
