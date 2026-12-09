@@ -655,23 +655,15 @@ Each entry contains `pubkey: XMSSPubkey`, `withdrawal_credentials: Bytes32`, `vr
 The 43-versus-42 field mismatch from the older comparison does not justify removing the field on this pin.
 Test the complete state in both decoding directions, including a nonempty entry, and compare the SSZ bytes and hash-tree root.
 
-### A parent request can shorten an assigned reserve exit
+### No parent request lowers an assigned exit
 
-`lives_processParentExecutionPayload` claims `Lives s t` after every successful parent payload from Gloas onward.
-In Pari's `6e768fdbb`, it also requires `fork < .pq`.
-Independent OpenAI review rejected this restriction: one index can violate monotonicity without invalidating the ordinary guarantee for the others.
-
-The kernel witness runs `processParentExecutionPayload` with the mainnet preset, at PQ epoch 5 with the fork configured at epoch 0.
-A matching parent bid and registered XMSS key authorize a request for validator 0; the payload succeeds through settlement and the final availability update.
-Its assigned exit and withdrawable epochs both change from 10 to 6.
-A full withdrawal request with matching credentials and address makes the same write.
-Both controls use only standard axioms; neither establishes genesis reachability, a successful whole block or an invariant of every reserve validator.
-
-The replacement must keep the ordinary per-index `Later` and fresh cases at every fork and identify the exceptional index by the successful authorized request and its two checked next-epoch writes.
-It must compose across requests; before PQ only the ordinary cases apply.
-`BlockCredits.block_balances` passes `Lives` and `RegistryLifecycle` to `BranchLedger`; `DirectSafety/Includable` uses `Ages` to reason about slashability of assigned active validators.
-Neither caller supplies a global invariant about assigned reserve exits.
-The exact `BlockLedger` build stopped in `Invariants`, `EpochParticipation` and `Totality.SyncCommittee` before elaborating this theorem; no replacement proof or caller build is approved yet.
+`lives_processParentExecutionPayload` (`BlockLedger`) states `Lives s t` after every successful parent payload from Gloas onward, at every fork.
+`livesLifecycle_processParentExecutionPayload` also gives `RegistryLifecycle s t`.
+Unit 3 removes `PqDeposits.initiateReserveExit` (`86d9cd5fd`), so from PQ the exit and withdrawal requests of a parent payload start ordinary exits.
+An ordinary exit sets an exit only from `FAR_FUTURE_EPOCH`, so no request lowers an assigned exit or withdrawable epoch.
+`8329d35e8` removed the `fork < .pq` premise that Pari's `6e768fdbb` had added; the other premises and the conclusion are unchanged.
+The earlier kernel witness, in which a request lowered validator 0's exit and withdrawable epochs from 10 to 6, ran the reserve-exit path that unit 3 removed, so it is no counterexample at this head.
+`BlockCredits.block_balances` and `DirectSafety/Includable` read the theorem at every fork, with no premise on assigned reserve exits.
 
 ### The honest proposer opens a leaf of its registered VRF tree
 
@@ -869,6 +861,15 @@ It does not discharge the PQ cases of `ReceiverExits` or justify restricting its
 `RootViability` and `CommitteeAgreement` read historical activity outside the guaranteed PQ window.
 `HistoricalTransport`, `SourceWindowMargin` and `TargetCount` also read `CommitteeAgreement` through `committeesKept_of_voteOrigin`.
 The named `RunKept` build passed on `eb76dc26f`; the bridge and these caller migrations are not covered by that check.
+
+### Activity along a run is lifted to PQ
+
+`active_of_run` (`PlausibleLivenessSteps`) now holds at PQ too, as landed at `d25bbc320` (F1's `ca0067c15`, r369).
+- **Before:** it took `early : w.fork < .pq`.
+- **After:** it takes `noCrossing : w.fork < .pq ∨ .pq ≤ x.fork` and `records : ∀ pq : .pq ≤ x.fork, RecordsHeld x.state pq`, and its conclusion is unchanged.
+  Before PQ it keeps the old proof; from PQ the run stays on its fork, and `RunKept` keeps who attests at the next two epochs.
+- **Records are a premise:** honest membership at `x` does not imply them, because stale entrant records can shorten the window of an unrelated holder (GPT aea8, #13/7541475745).
+- **Callers:** `exists_counted_quorum` passes the pre-PQ arm only, so its own statement still stops before PQ.
 
 ### Honest BLS aggregates before PQ
 
@@ -1575,3 +1576,101 @@ Registrations enter only through block operations, and `RunConditions` and `RunB
   So `e = PQ_FORK_EPOCH - 1` is the one epoch where the crossing still costs coverage: there one justifying step can be Heze and the other PQ.
   The path-based theorems keep their statements, for readers with an `agree` of their own.
 - **Callers:** none yet.
+
+## Pre-PQ statements with no other entry, by file
+
+Each public theorem below takes `early`, `beforePq` or `before` of a `… < .pq` type and had no entry.
+Forced means the statement is false or meaningless at PQ, or states a fact that holds only before PQ by design.
+Covered means a PQ, at-fork or all-fork form exists at this head, or the theorem unfolds the pre-PQ branch of a definition that branches on PQ.
+The classes come from the audit table in #13/7541244242 and #13/7541244711; paths are under `Proofs/`.
+
+`BeaconApi/Duties`
+- `dutiesResponse_sync_unknown`: forced, since PQ removes the sync committees.
+
+`BeaconApi/LightClientBootstrapReachable`
+- `bootstrapFor_ok_of_reachable` and `bootstrapFor_error_iff_of_reachable`: forced, since PQ removes the light client protocol.
+
+`DirectSafety/Includable`
+- `singleAttesterSlashing`: forced, since it builds a slashing from two BLS signatures, and PQ slashings carry STARK proofs.
+- `processAttesterSlashing_single_eq_slashValidator` and its `_run` form: covered by `_of_pq` and `_run_of_pq`.
+
+`DirectSafety/IntervalFunding`
+- `Step.balanceEvents_no_reserve`: forced, since reserve events start at PQ.
+
+`DirectSafety/Signatures`
+- `xmssVoteCalls_before` and `xmssHeaderCalls_before`: forced, since no XMSS call happens before PQ.
+
+`ForkChoice/Handlers`
+- `onPayloadAttestationMessage_from_block` and `notifyPtcMessages_of_zero`: forced, since PQ blocks carry no payload attestation.
+
+`ForkSchedule`
+- `forkVersion_of_lt_pq`: covered by `forkVersion_pq`.
+
+`Gossip/SyncCommittee`
+- `syncCommitteeAtSlot_of_period`: forced, since PQ removes the sync committees.
+
+`HonestAggregateIndex`, `HonestAggregateSignatures` and `HonestAggregation`
+- `lt_of_mem_getCommitteeIndices_constructAggregateOfSingleAttestations`, `isValidIndexedAttestation_of_fastAggregateVerify`, `isValidIndexedAttestation_constructAggregateOfSingleAttestations`, `validateAggregateInCommittee_constructAggregateOfSingleAttestations_eq_accept`, `AttestationSignature.bls_ofBls`, `mapM_sign_eq_of_forall₂`, `fastAggregateVerify_getAggregateSignature` and `constructAggregateOfSingleAttestations_spec`: forced, since they read BLS signatures or BLS aggregates, which PQ replaces.
+
+`HonestBuilder` and `HonestValidator`
+- `verifyExecutionPayloadBidSignature_of_sign`, `verifyExecutionPayloadEnvelopeSignature_of_sign`, `verifyBlockSignature_of_getBlockSignature`, `processRandao_ne_invalidRandaoReveal`, `validatePtcMessage_getPayloadAttestationMessageSignature`, `isValidProposerPreferencesSignature_of_sign` and `getSignedProposerPreferences_ok`: forced, since each reads a BLS signature, and from PQ the object carries a leanXMSS signature.
+
+`LightClient/Authenticate`, `LightClient/Execution` and `LightClient/Upgrade`
+- `stateForkAtSlot_gindices`, `getLcExecutionRoot_rebuild`, `LightClientHeader.isValidLightClientHeader_toGloas` and `LightClientHeader.isValidLightClientHeader_upgrade`: forced, since PQ removes the light client protocol.
+
+`Transition/ActiveKept`
+- `stepKeeps_processRegistryUpdates_of_beforePq`: covered by the private `stepKeeps_processRegistryUpdates_of_pq`.
+- `activeKept_upgradeNext`: forced, since the upgrade to PQ assigns new epochs (`upgradeNext_validators_of_pq`).
+- `ChainStep.activeKept_of_beforePq`: covered by `ChainStep.activeKept_of_pq`.
+
+`Transition/AttestationAccepted`
+- `isValidIndexedAttestation_lt_size`: forced, since it reads the BLS indexed check.
+
+`Transition/AttesterRecords`
+- `RecordsKept.of_lt`: forced, since a state has no attester records before PQ.
+
+`Transition/BalanceCappedBlock`
+- `voterSteps_kept_of_lt_pq`: covered by `voterSteps_kept`, which holds at every fork with the effective balance in the minimum.
+
+`Transition/Block`
+- `randaoRevealValid_of_lt_pq`: forced, since it unfolds the BLS branch of `randaoRevealValid`.
+
+`Transition/ConsolidationSplit`
+- `Run.split_firstPq`: forced, since it splits a run at its first PQ state by design.
+
+`Transition/EffectiveKept`
+- `ReserveRaised.eq_of_lt`, `OutsideReserve.of_lt` and `Run.outsideAll_of_lt`: forced, since there is no reserve before PQ.
+- `Run.effectiveAt_eq_of_balanceBand_of_lt`, `Run.effectiveAt_ge_of_noEscape_of_lt` and `effective_gain_from_balance_of_lt`: covered by the forms without `_of_lt`, which hold at every fork and add the reserve case.
+- `Run.effective_origin_of_lt`: covered by `Run.effective_origin`, which takes `Invariant` in place of the fork bound.
+
+`Transition/EligibilityPrePq`
+- `activatedEligible_processRegistryUpdates_prePq`, `activatedEligible_processEpoch_prePq`, `activatedEligible_advanceSlot_prePq`, `Step.activatedEligible_of_prePq`, `Run.activatedEligible_prePq` and `Run.activatedEligible_firstPq`: forced, since they are the pre-PQ half of Q by design; the PQ steps are `activatedEligible_advanceSlot` and `activatedEligible_processBlock` in `EligibilityAppended`.
+- `updateRegistryEntryElectra_breaks_of_finalized_far`: forced, since it is a control for the forks from Electra to Heze.
+
+`Transition/EpochReads`
+- `getTotalActiveBalance_toNat_of_lt_pq`: covered by `getTotalActiveBalance_toNat`, which holds at every fork.
+
+`Transition/EpochRewards`
+- `eligibleAtPosition_of_lt`: covered, since it unfolds the pre-PQ branch of `eligibleAtPosition`.
+
+`Transition/EpochUpdates`
+- `hysteresis_of_updateHysteresisAt`: forced, since from PQ the update cap differs from the withdrawal cap that `Hysteresis` reads.
+
+`Transition/FfgJustification`
+- `exists_exitEpoch_eq_of_mem_sdiff_active_of_beforePq`: covered by `exists_exitEpoch_eq_of_mem_sdiff_active`, which adds the PQ record case.
+
+`Transition/NearExitRun`
+- `NearExitKept.transport_of_split`: forced, since it starts before PQ and splits at the first PQ state by design.
+
+`Transition/RegistryLifecycle`
+- `registryLifecycle_processBlock`, `registryLifecycle_processEpoch` and `registryLifecycle_advanceSlot`: covered by their `_atFork` forms.
+- `registryLifecycle_processRegistryUpdates` and `RegistryLifecycle.chainStep`: covered by their `_of_pq` forms.
+- `registryLifecycle_upgradeNext`: forced, since the upgrade to PQ lowers exits.
+- `Run.registryLifecycleTo_of_lt`: covered by `Run.registryLifecycleTo`, which holds across any run.
+
+`Transition/Totality/EpochExits`
+- `processEpoch_earliestConsolidationEpoch`: forced, since from PQ refill and deposit admission book consolidation churn.
+
+`Transition/Totality/FlagsAttesting`
+- `FlagsAttesting.of_lt_pq`: forced, since the flags attest vacuously before PQ.
+- `flagsAttesting_of_chainSteps_of_lt_pq`: covered by `flagsAttesting_of_chainSteps`, which holds at every fork.
