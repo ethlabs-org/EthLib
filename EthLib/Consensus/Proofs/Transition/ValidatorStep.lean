@@ -3452,9 +3452,9 @@ private theorem CapStepR.setExecutionCredentials {f : Fork} {s t : BeaconState p
 
 /-- From PQ a late registration is a cap step.
 
-It writes one validator's eligibility epoch and appends a registration, through
-`processValidatorPqRegistrationRequestPq_eq`. No cap, exit, withdrawal or slashed flag changes.
--/
+It writes one eligibility epoch and appends a registration, by the frame law of the request.
+
+No cap, exit, withdrawal or slashed flag changes. -/
 private theorem CapStepR.lateRegistration {f : Fork} {s t : BeaconState preset f}
     {pq : .pq ≤ f} {request : ValidatorPQRegistrationRequest}
     (ok : processValidatorPqRegistrationRequestPq s pq request = .ok t) : CapStepR config s t := by
