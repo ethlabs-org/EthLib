@@ -1497,6 +1497,33 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
 - `switchToCompoundingValidator_steps` and `switchToCompoundingValidator_eq_result` take the Electra path as a premise; `switchToCompoundingValidator_compounding` keeps its statement.
 - Ruled at [r457](https://github.com/ethlabs-org/workbench/issues/13), in place of a fourth disjunct.
 
+## CUT: run totality covers the epoch rewards only before PQ
+
+**What is cut.** The run and chain totality theorems no longer show that an epoch transition at PQ succeeds.
+- `processEpoch_exists_ok_of_run` (`Totality/RunStep`) takes `early : fork < .pq`, and its PQ arm is gone.
+- `ChainHolds.advanceSlotAcross_exists_ok` and `RunHolds.advanceSlotAcross_exists_ok` take `early : … → forked.fork < .pq` at an epoch boundary.
+- The theorems of `Totality/Run` and `Totality/ChainRun` that take `ReserveFree` also take `EpochsBeforePq` (`Totality/ChainHolds`): each epoch the advance ends is before PQ.
+- `RunConditions.fit`, `horizon` and `half` hold for each fork `f < .pq`, at `capMaxAt preset f`.
+- So `runConditions_mainnet` closes at the same figures as before the pin (2^57 Gwei, scores up to 2^23, 2.25 · 10^6 epochs), but only for runs whose epochs end before PQ.
+- `processEpoch_total_of_pq` and `processEpoch_total_of_pq_records` (`Totality/EpochElectra`) keep their statements; no run theorem reads them now.
+
+**Why.** From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#modified-get_max_effective_balance) the largest effective balance is 8192 ETH.
+At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 unless the participating stake is near the total.
+- `sumMarked_participating_le` and `participating_le_baseTotal_add_exitingStake` prove participating ≤ total + `exitingStake`, exactly and with no premise.
+- That closes the fit only with `exitingStake ≤ 2 · 10^16` Gwei (about 21M ETH), and no proved law gives it (#13/7551883696):
+  - by seat count alone, the bound is 2^14 attesters × 8192 ETH, 6.4 times too large;
+  - the model has no floor on the curve total;
+  - the exit queue bounds the effective balance booked per exit epoch, but not the effective balance at the exit.
+- F2's counterexample (#13/7551773665): a consolidation into a validator that is already exiting raises its effective balance after its exit is booked, from 32 ETH to 2048 ETH, and to 8192 ETH at PQ.
+  9762 confirmed it on mainline (r489), and F2's kernel control checks it on the standard axioms: `review/pq-unit3-receiver/TargetExitControl.lean` on `work/fradamt/pq-unit3-target-exit-control` at 1bd753116.
+  Rewards also accrue over the exit-queue delay, which no constant bounds.
+
+**What closes it.** A proved bound `exitingStake ≤ 2 · 10^16` Gwei at each PQ epoch boundary of a run.
+- `flagNumerator_mainnet_pq` (`Totality/Rewards`) is ready: from that bound it shows the numerator fits at 8192 ETH and 2^57 Gwei.
+- The bound needs F2's open law `R` (the rise of an exiting validator's effective balance after its exit is booked), a floor on the effective balance an exit is booked at, or a floor on the curve total.
+- With it, the fit at PQ becomes a decided preset fact, `RunConditions.fit` covers every fork, and `early` and `EpochsBeforePq` drop.
+- Until then `R` is an open law, not a premise. Ruled at r486 and r488.
+
 ## The rewards fit reads the largest cap of the step's fork
 
 - **Declarations:** in `Proofs/Transition/Totality/Rewards`, `Preset.baseRewardCeiling` and `Preset.rewardsCeiling` take a cap, by default `largestEffectiveBalance`; `RewardsFit` takes the cap as a parameter, with `RewardsFit.mono` down to any smaller cap.
@@ -1512,11 +1539,11 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
   That is not yet a run law in the model: a validator that exits at the current epoch is a participant of the previous one and not in the current total.
   The follow-up (A) proves `participating ≤ total + exiting stake` from the exit-queue laws; with it the PQ fit at 2^57 Gwei becomes a decided preset fact, and no headline takes a premise.
   A 2^55 budget, about 36.0M ETH, is near-vacuous next to today's 35.2M ETH staked, so it stays a lemma.
-  Until (A) lands, the PQ arm of the run headlines is as on exec: `RunConditions.fit` reads `largestEffectiveBalance`, and the mainnet instance of the run conditions does not close at 2^57.
+  (A) does not close without a bound on the exiting stake, so the run cuts PQ: see "CUT: run totality covers the epoch rewards only before PQ".
 - **Spec limit, for the pin report:** at PQ the inactivity penalty multiplies an effective balance of up to 8192 ETH by the score.
   That product passes 2^64 once a score exceeds 2,251,799, which a validator leaking from score 0 reaches after 562,949 epochs, about 6.9 years.
   So `Preset.horizon_mainnet_pq` is the spec's own limit, not a loose bound.
-- **Readers:** `EpochAltair`, `EpochElectra`, `ReserveCredits` and `RunStep` pass `largestEffectiveBalance` as the cap and keep their statements.
+- **Readers:** `processEpoch_total_of_altair_of_lt_electra`, `processEpoch_total_of_electra` and `processReserveRewards_total` take the cap, with `capFits`; `Preset.reserveCreditCeiling` takes it too. The PQ theorems of `EpochElectra` pass `largestEffectiveBalance`.
 
 ## Honest aggregates fit the attestation bits at every fork
 

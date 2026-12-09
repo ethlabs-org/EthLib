@@ -1379,6 +1379,17 @@ def ReserveFree (config : Config) (checks : SignatureChecks) (forked : ForkedBea
     ∀ cached, processSlot reached.state = .ok cached → .pq ≤ reached.fork →
       preset.reserveIssuanceAt config cached = 0
 
+/-- Each epoch that a run of slots ends before PQ.
+
+It makes the theorems that take it cover only runs that end before PQ.
+
+From PQ no proved bound keeps the rewards within 64 bits at the budget, so PQ-FORK records the cut.
+-/
+def EpochsBeforePq (config : Config) (checks : SignatureChecks)
+    (forked : ForkedBeaconState preset) (count : Nat) : Prop :=
+  ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
+    (reached.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 → reached.fork < .pq
+
 /-- One slot of a chain succeeds, with the upgrades due at the slot it reaches.
 
 From PQ it takes `ReserveFree`, which makes it vacuous at PQ whenever the reserve earns.
@@ -1410,6 +1421,8 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
     (reserveFree : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot forked.state = .ok cached → .pq ≤ forked.fork →
         preset.reserveIssuanceAt config cached = 0)
+    -- An epoch it ends is before PQ: the cut of PQ-FORK.
+    (early : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 → forked.fork < .pq)
     -- The quotients that PQ reads fit.
     (quotients : config.PqQuotientsFit)
     -- At the end of an epoch, the draws of the epoch transition end.
@@ -1462,7 +1475,7 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
         (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
         (signers boundary cached cachedOk)
         (draws boundary cached cachedOk) (fun before => cachedEpoch ▸ limit before)
-        (reserveFree boundary cached cachedOk) quotients
+        (reserveFree boundary cached cachedOk) (early boundary) quotients
         (fun pq => consolidationRoom_of_bounded pq cachedBounded
           (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
           (conditions.consolidationFits_at blocks _))
