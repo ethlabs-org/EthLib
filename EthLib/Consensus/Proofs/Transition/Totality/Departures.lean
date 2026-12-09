@@ -244,8 +244,17 @@ theorem activeBalanceAt_previous_le {state : BeaconState preset fork}
   rw [departingAt_eq_length]
   unfold activeBalanceAt
   refine sum_filter_le _ _ _ _ fun v member => ?_
-  exact (UInt64.le_iff_toNat_le.mp (capped v (Array.mem_toList_iff.mp member))).trans
-    (withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork v)
+  refine (UInt64.le_iff_toNat_le.mp (capped v (Array.mem_toList_iff.mp member))).trans ?_
+  -- The bound is the cap, or from PQ at most the larger of it and the Electra cap.
+  unfold capBoundAt
+  have cap := withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork v
+  split
+  · rw [UInt64.max_def]
+    split
+    · unfold Preset.largestEffectiveBalance
+      omega
+    · exact cap
+  · exact cap
 
 /-- The weight of the flags for one validator that leaves the active set.
 
