@@ -1,0 +1,233 @@
+module
+
+public import EthLib.Consensus.Proofs.Transition.UpgradePq
+public import EthLib.Consensus.Proofs.Accessors
+import EthLib.Base.Proofs.MapM
+import EthLib.Consensus.Proofs.Shuffle
+import EthLib.Consensus.Proofs.ShufflePermutation
+
+/-!
+# Proofs: the attesting sets of the PQ upgrade are computed
+
+`upgradeAttestingSets` writes the attesting sets of the upgrade epoch and the next. Each set is
+computed when four conditions hold:
+
+* the seeds of both epochs exist, which needs room for the epoch after the upgrade plus the
+  history of mixes;
+* the registry has at most `2^40` validators, the bound of the shuffle;
+* a full core and a full orbit fit `ATTESTING_SET_LIMIT` (`AttestingSetFits`);
+* the ring of attesting sets has a positive length.
+
+None of them reads the builders, the payments or the balances.
+-/
+
+@[expose] public section
+
+namespace EthLib.Consensus
+
+open Base
+
+variable {preset : Preset} {config : Config}
+
+/-- A list of at most `ATTESTING_SET_LIMIT` indices is stored. -/
+theorem toAttestingSetIndices_exists_ok {indices : List ValidatorIndex}
+    (fits : indices.length ≤ preset.ATTESTING_SET_LIMIT.toNat) :
+    ∃ stored, toAttestingSetIndices (preset := preset) indices = .ok stored := by
+  unfold toAttestingSetIndices
+  split
+  · exact ⟨_, rfl⟩
+  · rename_i over
+    exact absurd (by simpa using fits) over
+
+/-- The orbit is drawn when the seed exists and the pool fits the shuffle.
+
+It has at most `ORBIT_SIZE` validators. -/
+theorem computeOrbit_exists_ok {state : BeaconState preset .pq} {epoch : Epoch}
+    {pool : List ValidatorIndex}
+    (epochRoom : epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (small : pool.length ≤ 2 ^ 40) :
+    ∃ orbit, computeOrbit config state epoch pool = .ok orbit ∧
+      orbit.length ≤ config.ORBIT_SIZE.toNat := by
+  obtain ⟨seed, seedOk⟩ := getSeed_ok (state := state) DOMAIN_ORBIT epochRoom lookahead
+  have lengthFits : pool.length < 2 ^ 64 := Nat.lt_of_le_of_lt small (by decide)
+  have count := Uint64.toNat_toUInt64 lengthFits
+  unfold computeOrbit
+  simp only [seedOk, liftArith, Uint64.ofNatChecked_of_lt lengthFits, Except.mapError, bind,
+    Except.bind]
+  split
+  · -- No draw fails: each reads a position of the pool.
+    rename_i e failed
+    obtain ⟨i, member, bad⟩ := exists_mem_of_mapM_error failed
+    have below : i < pool.length :=
+      Nat.lt_of_lt_of_le (List.mem_range.mp member) (Nat.min_le_right _ _)
+    have iFits : i < 2 ^ 64 := Nat.lt_trans below lengthFits
+    have lt : i.toUInt64 < pool.length.toUInt64 := by
+      rw [UInt64.lt_iff_toNat_lt, Uint64.toNat_toUInt64 iFits, count]
+      exact below
+    have position : Shuffle.shuffledIndex preset.SHUFFLE_ROUND_COUNT.toNat seed
+        pool.length.toUInt64.toNat i.toUInt64.toNat < pool.length := by
+      have := Shuffle.shuffledIndex_lt (rounds := preset.SHUFFLE_ROUND_COUNT.toNat)
+        (seed := seed) (UInt64.lt_iff_toNat_lt.mp lt)
+      rw [count] at this ⊢
+      exact this
+    have read : (UInt64.ofNat (Shuffle.shuffledIndex preset.SHUFFLE_ROUND_COUNT.toNat seed
+        pool.length.toUInt64.toNat i.toUInt64.toNat)).toNat < pool.length := by
+      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (Nat.lt_trans position lengthFits)]
+      exact position
+    rw [computeShuffledIndex_eq lt (by rw [count]; exact small)] at bad
+    dsimp only at bad
+    rw [List.getElem?_eq_getElem read] at bad
+    cases bad
+  · rename_i drawn drawnOk
+    refine ⟨drawn.mergeSort, rfl, ?_⟩
+    rw [List.length_mergeSort, mapM_ok_length drawnOk, List.length_range]
+    exact Nat.min_le_left _ _
+
+/-- A bind in `Except` succeeds when its first step does and every continuation does. -/
+private theorem exists_ok_bind' {α β ε : Type} {x : Except ε α} {g : α → Except ε β}
+    (first : ∃ a, x = .ok a) (rest : ∀ a, ∃ b, g a = .ok b) : ∃ b, (x >>= g) = .ok b := by
+  obtain ⟨a, rfl⟩ := first
+  exact rest a
+
+/-- The attesting set of a core is computed when the core and a full orbit fit, the candidates fit
+the shuffle, and the seed exists. -/
+theorem computeAttestingSet_exists_ok {state : BeaconState preset .pq} {epoch : Epoch}
+    {core candidates : List ValidatorIndex}
+    (epochRoom : epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (small : candidates.length ≤ 2 ^ 40)
+    (coreFits : core.length ≤ preset.ATTESTING_SET_LIMIT.toNat)
+    (orbitFits : config.ORBIT_SIZE.toNat ≤ preset.ATTESTING_SET_LIMIT.toNat) :
+    ∃ attestingSet, computeAttestingSet config state epoch core candidates = .ok attestingSet := by
+  have poolSmall : (candidates.filter (!core.contains ·)).length ≤ 2 ^ 40 :=
+    Nat.le_trans (List.length_filter_le _ _) small
+  obtain ⟨orbit, orbitOk, orbitLength⟩ :=
+    computeOrbit_exists_ok (config := config) (state := state) epochRoom lookahead poolSmall
+  obtain ⟨storedCore, coreOk⟩ := toAttestingSetIndices_exists_ok (preset := preset) coreFits
+  obtain ⟨storedOrbit, storedOrbitOk⟩ :=
+    toAttestingSetIndices_exists_ok (preset := preset) (Nat.le_trans orbitLength orbitFits)
+  have countFits : (candidates.filter (!core.contains ·)).length < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt poolSmall (by decide)
+  unfold computeAttestingSet
+  simp only [orbitOk, coreOk, storedOrbitOk, liftArith, Uint64.ofNatChecked_of_lt countFits,
+    Except.mapError, bind, Except.bind, pure, Except.pure]
+  exact ⟨_, rfl⟩
+
+/-- The candidates of an epoch are positions of the registry, as many as validators at most. -/
+theorem getAttestingCandidates_exists_ok {state : BeaconState preset .pq} {epoch : Epoch}
+    (room : state.validators.data.size ≤ 2 ^ 64) :
+    ∃ candidates, getAttestingCandidates state epoch = .ok candidates ∧
+      candidates.length ≤ state.validators.data.size ∧
+      ∀ index ∈ candidates, index.toNat < state.validators.data.size := by
+  let positions := state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
+    if isActiveValidator validator epoch && !validator.slashed then some index else none
+  have inside : ∀ p ∈ positions, p < state.validators.data.size := by
+    intro p member
+    obtain ⟨⟨v, q⟩, listed, chosen⟩ := List.mem_filterMap.mp member
+    dsimp only at chosen
+    split at chosen
+    · cases chosen
+      have := List.mem_zipIdx listed
+      simp at this
+      exact this.1
+    · cases chosen
+  have converted : positions.mapM Uint64.ofNatChecked = .ok (positions.map Nat.toUInt64) :=
+    mapM_eq_ok_map fun p member =>
+      Uint64.ofNatChecked_of_lt (Nat.lt_of_lt_of_le (inside p member) room)
+  refine ⟨positions.map Nat.toUInt64, ?_, ?_, ?_⟩
+  · simp only [getAttestingCandidates, liftArith]
+    show (positions.mapM Uint64.ofNatChecked).mapError _ = _
+    rw [converted]
+    rfl
+  · rw [List.length_map]
+    exact Nat.le_trans (List.length_filterMap_le _ _) (by simp)
+  · intro index member
+    obtain ⟨p, listed, rfl⟩ := List.mem_map.mp member
+    rw [Uint64.toNat_toUInt64 (Nat.lt_of_lt_of_le (inside p listed) room)]
+    exact inside p listed
+
+/-- The entrants of a core are computed when every candidate names a validator. -/
+theorem getCoreEntrants_exists_ok {state : BeaconState preset .pq}
+    {core candidates : List ValidatorIndex}
+    (inside : ∀ index ∈ candidates, index.toNat < state.validators.data.size) :
+    ∃ entrants, getCoreEntrants state core candidates = .ok entrants := by
+  unfold getCoreEntrants
+  obtain ⟨found, foundOk⟩ := filterMapM_ok_of_forall (l := candidates)
+    (f := fun index : ValidatorIndex => (do
+      if core.contains index then return none
+      let validator ← getValidator state index
+      return if validator.exitEpoch == FAR_FUTURE_EPOCH then
+        some (validator.effectiveBalance, index) else none :
+        Except AccessorError (Option (Gwei × ValidatorIndex)))) fun index member => by
+    by_cases held : index ∈ core
+    · simp [held, pure, Except.pure]
+    · simp [held, getValidator, Array.getElem?_eq_getElem (inside index member), bind,
+        Except.bind, pure, Except.pure]
+  exact ⟨_, by rw [foundOk]; rfl⟩
+
+/-- The upgrade's attesting set of an epoch is computed when the seed exists, the registry fits the
+shuffle and a full core and orbit fit their lists. -/
+theorem computeUpgradeAttestingSet_exists_ok {post : BeaconState preset .pq} {epoch : Epoch}
+    (epochRoom : epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (few : post.validators.data.size ≤ 2 ^ 40) (fits : AttestingSetFits preset config) :
+    ∃ attestingSet, computeUpgradeAttestingSet config post epoch = .ok attestingSet := by
+  obtain ⟨candidates, candidatesOk, length, inside⟩ :=
+    getAttestingCandidates_exists_ok (state := post) (epoch := epoch)
+      (Nat.le_trans few (by decide))
+  obtain ⟨entrants, entrantsOk⟩ := getCoreEntrants_exists_ok (core := []) inside
+  have coreFits : (entrants.take config.CORE_SIZE.toNat).mergeSort.length ≤
+      preset.ATTESTING_SET_LIMIT.toNat := by
+    rw [List.length_mergeSort, List.length_take]
+    unfold AttestingSetFits at fits
+    omega
+  obtain ⟨attestingSet, setOk⟩ := computeAttestingSet_exists_ok (config := config) (state := post)
+    (epoch := epoch) (candidates := candidates) epochRoom lookahead (Nat.le_trans length few)
+    coreFits (by unfold AttestingSetFits at fits; omega)
+  refine ⟨attestingSet, ?_⟩
+  unfold computeUpgradeAttestingSet
+  simp only [candidatesOk, entrantsOk, bind, Except.bind]
+  exact setOk
+
+/-- The upgrade writes the attesting set of an epoch when it is computed and the ring has a
+positive length. -/
+theorem writeUpgradeAttestingSet_exists_ok {post : BeaconState preset .pq} {epoch : Epoch}
+    (epochRoom : epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (few : post.validators.data.size ≤ 2 ^ 40) (fits : AttestingSetFits preset config)
+    (ring : preset.ATTESTING_SET_EPOCHS ≠ 0) :
+    ∃ written, writeUpgradeAttestingSet config post epoch = .ok written := by
+  obtain ⟨attestingSet, setOk⟩ :=
+    computeUpgradeAttestingSet_exists_ok (config := config) epochRoom lookahead few fits
+  unfold writeUpgradeAttestingSet
+  simp only [setOk, writeCircular, ring, ↓reduceDIte, bind, Except.bind, pure, Except.pure]
+  exact ⟨_, rfl⟩
+
+/-- The upgrade writes the attesting sets of its epoch and the next.
+
+The seed of the next epoch needs room for that epoch plus the history of mixes. -/
+theorem upgradeAttestingSets_exists_ok {post : BeaconState preset .pq}
+    (nextRoom : (getCurrentEpoch post).toNat + 1 + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat <
+      2 ^ 64)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (few : post.validators.data.size ≤ 2 ^ 40) (fits : AttestingSetFits preset config)
+    (ring : preset.ATTESTING_SET_EPOCHS ≠ 0) :
+    ∃ written, upgradeAttestingSets config post = .ok written := by
+  have nextFits : (getCurrentEpoch post).toNat + (1 : UInt64).toNat < 2 ^ 64 := by
+    simp only [UInt64.toNat_one]; omega
+  obtain ⟨first, firstOk⟩ := writeUpgradeAttestingSet_exists_ok (config := config)
+    (post := post) (epoch := getCurrentEpoch post) (by omega) lookahead few fits ring
+  have frame := writeUpgradeAttestingSet_frame firstOk
+  have next : (getCurrentEpoch post + 1).toNat = (getCurrentEpoch post).toNat + 1 := by
+    have := Uint64.toNat_add_of_lt nextFits
+    simpa using this
+  obtain ⟨second, secondOk⟩ := writeUpgradeAttestingSet_exists_ok (config := config)
+    (post := first) (epoch := getCurrentEpoch post + 1) (by rw [next]; exact nextRoom) lookahead
+    (by rw [frame]; exact few) fits ring
+  refine ⟨second, ?_⟩
+  unfold upgradeAttestingSets
+  simp only [liftArith, Uint64.addChecked_of_lt nextFits, Except.mapError, bind, Except.bind,
+    List.foldlM_cons, firstOk, secondOk, List.foldlM_nil, pure, Except.pure]
+
+end EthLib.Consensus
