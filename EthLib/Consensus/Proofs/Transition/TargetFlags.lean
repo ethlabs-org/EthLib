@@ -84,10 +84,12 @@ theorem getAttestationParticipationFlagIndices_targetRoot {data : AttestationDat
 
 /-- One flag of one attester sets the target flag only if it was set or the step earns it. -/
 private theorem addFlagReward_target {total : Gwei} {earned : List UInt64}
+    {target : Epoch}
     {index : ValidatorIndex} {flags flags' : ParticipationFlags} {numerator numerator' : Gwei}
     {flag : Fin PARTICIPATION_FLAG_WEIGHTS.length}
     (computed :
-      addFlagReward state total earned index (flags, numerator) flag = .ok (flags', numerator'))
+      addFlagReward state total earned target index (flags, numerator) flag =
+        .ok (flags', numerator'))
     (set : hasFlag flags' TIMELY_TARGET_FLAG_INDEX = true) :
     hasFlag flags TIMELY_TARGET_FLAG_INDEX = true ∨ TIMELY_TARGET_FLAG_INDEX ∈ earned := by
   unfold addFlagReward at computed
@@ -105,10 +107,11 @@ private theorem addFlagReward_target {total : Gwei} {earned : List UInt64}
 
 /-- One attester keeps the size, and sets the target flag only at its own position if earned. -/
 private theorem addAttesterFlags_target {total : Gwei} {earned : List UInt64}
+    {target : Epoch}
     {index : ValidatorIndex} {participation updated : EpochParticipation preset fork}
     {numerator numerator' : Gwei}
     (computed :
-      addAttesterFlags state total earned (participation, numerator) index =
+      addAttesterFlags state total earned target (participation, numerator) index =
         .ok (updated, numerator')) :
     updated.data.size = participation.data.size ∧
       ∀ position, TargetFlagAt updated position →
@@ -196,10 +199,10 @@ A position gains the timely target flag only if the earned flags hold it.
 
 That position is then the position of one of the attesters. -/
 theorem foldlM_addAttesterFlags_target {total : Gwei} {earned : List UInt64}
-    {attesters : List ValidatorIndex} {participation updated : EpochParticipation preset fork}
-    {numerator numerator' : Gwei}
-    (computed : attesters.foldlM (addAttesterFlags state total earned) (participation, numerator) =
-      .ok (updated, numerator')) :
+    {target : Epoch} {attesters : List ValidatorIndex}
+    {participation updated : EpochParticipation preset fork} {numerator numerator' : Gwei}
+    (computed : attesters.foldlM (addAttesterFlags state total earned target)
+      (participation, numerator) = .ok (updated, numerator')) :
     updated.data.size = participation.data.size ∧
       ∀ position, TargetFlagAt updated position →
         TargetFlagAt participation position ∨

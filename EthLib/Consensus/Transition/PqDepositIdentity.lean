@@ -62,11 +62,11 @@ def createsValidator (config : Config) (checks : SignatureChecks) (deposit : Pen
     deposit.amount deposit.signature
 
 /-- Whether the new validator of a deposit is registered: it names an XMSS public key that no
-registration holds, whatever its balance, as PQ `apply_pending_deposit` at spec ff6b25d3e says
-(WIP mirror of pq-fast/gloas-min-ring ff6b25d3e, as EIP-8530).
+registration holds, whatever its balance, as PQ `apply_pending_deposit` at spec 1dd41bfa6 says
+(WIP mirror of pq-fast/gloas-min-ring 1dd41bfa6, as EIP-8530).
 
 A registered validator is activated as before the upgrade and becomes a candidate of the attesting
-set. Any other new validator stays unregistered, and from spec ff6b25d3e exits at once. -/
+set. Any other new validator stays unregistered, and from spec 1dd41bfa6 exits at once. -/
 def mayEnter (state : BeaconState preset fork) (heze : .hegota ≤ fork) (deposit : PendingDeposit) :
     Bool :=
   -- The deposit names an XMSS public key.
