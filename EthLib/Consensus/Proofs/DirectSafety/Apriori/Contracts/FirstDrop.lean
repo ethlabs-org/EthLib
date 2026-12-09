@@ -345,15 +345,25 @@ private theorem Stop.selected_local_replay
   · intro m rest v found
     exact stop.selected_prefix_exit_gt chosen rest v found
       (getCurrentEpoch_succ_lt_farFuture twoSlots stop.state.state)
-/-- The effective balance of a key reached from genesis is at most its largest. -/
-theorem effectiveAt_le_withdrawalMax (shared : Run config checks g x)
+/-- The effective balance of a key reached from genesis is at most its bound, at every fork.
+
+From PQ the bound of a compounding key is its cap or `MAX_EFFECTIVE_BALANCE_ELECTRA`, if larger. -/
+theorem effectiveAt_le_capBoundAt (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
     {i : Nat} {v : Validator}
     (initial : x.state.validators.data[i]? = some v) :
-    effectiveAt x i ≤ (withdrawalMaxEffectiveBalance preset x.fork v).toNat := by
-  have cap := shared.effectiveBalance_capped genesis caps v
+    effectiveAt x i ≤ (capBoundAt preset x.fork v).toNat := by
+  have cap := shared.effectiveBalance_le_capBoundAt genesis caps v
     (Array.mem_of_getElem? initial)
   simpa [effectiveAt, initial] using UInt64.le_iff_toNat_le.mp cap
+
+/-- Before PQ, the effective balance of a key reached from genesis is at most its largest. -/
+theorem effectiveAt_le_withdrawalMax_of_lt_pq (shared : Run config checks g x)
+    (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    {i : Nat} {v : Validator}
+    (initial : x.state.validators.data[i]? = some v) (early : x.fork < .pq) :
+    effectiveAt x i ≤ (withdrawalMaxEffectiveBalance preset x.fork v).toNat :=
+  capBoundAt_of_lt_pq early v ▸ effectiveAt_le_capBoundAt shared genesis caps initial
 
 /-- A step that crosses no epoch keeps the closed form and the bound on the effective balance. -/
 private theorem potential_stay (ρn ρd k d e u g cap EB Pm Pn : ℕ) (gcap : g ≤ cap)
