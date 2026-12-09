@@ -2558,9 +2558,11 @@ theorem consolidationSite_epoch_total {x y : ForkedBeaconState preset}
               (Nat.lt_trans middleEarly (by decide))
             exact second.trans first
 
-/-- A consolidation site reads the consolidation churn of the input state of a step of the run. -/
-theorem consolidationSite_rate {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (early : y.fork < .glamsterdam)
+/-- A consolidation site reads the consolidation churn of the input state of a step of the run.
+
+It holds up to PQ: from Gloas the churn still reads only the total active balance. -/
+theorem consolidationSite_rate_beforePq {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (early : y.fork < .pq)
     (site : ForkedBeaconState preset) (member : site ∈ tail.consolidationSites) :
     ∃ (u w : ForkedBeaconState preset) (step : Step config checks u w), tail.Contains step ∧
       (.pectra ≤ site.fork → .pectra ≤ u.fork) ∧
@@ -2586,14 +2588,23 @@ theorem consolidationSite_rate {x y : ForkedBeaconState preset}
             simp only [getCurrentEpoch, kept.active.1]
           have total := total_active_congr
             (kept.active.2.mono (getCurrentEpoch_le_activityFixedEpoch before)) epoch
-            kept.effective (Nat.lt_trans middleEarly (by decide))
-            (Nat.lt_trans middleEarly (by decide))
+            kept.effective middleEarly middleEarly
           refine ⟨_, _, _, .last pre (.block engine signed due applied), id, ?_⟩
           intro rate computed
-          have notGloas : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt middleEarly
+          -- The churn reads only the fork and the total active balance, at Gloas too.
           rw [← computed]
-          simp only [getConsolidationChurnLimit, notGloas, ↓reduceIte,
-            getActivationExitChurnLimit, getBalanceChurnLimit, total]
+          simp only [getConsolidationChurnLimit, getActivationExitChurnLimit,
+            getBalanceChurnLimit, total]
+
+/-- A consolidation site reads the consolidation churn of the input state of a step of the run. -/
+theorem consolidationSite_rate {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (early : y.fork < .glamsterdam)
+    (site : ForkedBeaconState preset) (member : site ∈ tail.consolidationSites) :
+    ∃ (u w : ForkedBeaconState preset) (step : Step config checks u w), tail.Contains step ∧
+      (.pectra ≤ site.fork → .pectra ≤ u.fork) ∧
+      ∀ rate : Gwei, getConsolidationChurnLimit config site.state = .ok rate →
+        getConsolidationChurnLimit config u.state = .ok rate :=
+  consolidationSite_rate_beforePq tail (Nat.lt_trans early (by decide)) site member
 
 private theorem exit_site_total_eq {fork : Fork} {s site : BeaconState preset fork}
     (early : fork < .pq) (kept : SitePrefix s site) :
