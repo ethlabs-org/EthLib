@@ -483,14 +483,12 @@ theorem getValidatorFromDeposit_effectiveBalance_le (pubkey : Cryptography.Bls.B
   have mod : amount % preset.EFFECTIVE_BALANCE_INCREMENT ≤ amount := Base.Uint64.mod_le _ _
   exact UInt64.le_trans Std.min_le_left (UInt64.sub_le mod)
 
-/-- A pending deposit keeps each effective balance at most the largest one of its validator. -/
+/-- A pending deposit keeps each effective balance within the cap law of its validator. -/
 private theorem applyPendingDeposit_capped {config : Config} {checks : SignatureChecks}
     {state after : BeaconState preset fork} {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after)
-    (capped : ∀ validator ∈ state.validators.data,
-      validator.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork validator) :
-    ∀ validator ∈ after.validators.data,
-      validator.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork validator := by
+    (capped : EffectiveBalancesCapped state) : EffectiveBalancesCapped after := by
+  unfold EffectiveBalancesCapped at capped ⊢
   rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
     ⟨_, added, addedOk, same | ⟨_, _, -, same⟩⟩
   · exact capped
@@ -505,7 +503,8 @@ private theorem applyPendingDeposit_capped {config : Config} {checks : Signature
     rw [pushed] at inAdded
     rcases Array.mem_push.mp inAdded with old | rfl
     · exact capped validator old
-    · exact getValidatorFromDeposit_capped _ _ _
+    · exact UInt64.le_trans (getValidatorFromDeposit_capped _ _ _)
+        (withdrawalMaxEffectiveBalance_le_capBoundAt _)
 
 /-- From Electra, the pending deposits succeed under bounds on the registry and the amounts.
 
@@ -526,9 +525,8 @@ theorem processPendingDeposits_total (config : Config) (checks : SignatureChecks
     -- From Altair, each list of scores and of participation flags has one entry for each validator.
     (sized : ParticipationMatches state)
     (scored : InactivityScoresMatch state)
-    -- Each effective balance is within its cap.
-    (capped : ∀ validator ∈ state.validators.data,
-      validator.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork validator)
+    -- Each effective balance is within the cap law of its validator.
+    (capped : EffectiveBalancesCapped state)
     -- The sum of the balances plus the amounts in the queue must be below `2^64`.
     (funded : balanceSum state + pendingDepositSum state < 2 ^ 64)
     -- So must the sum of the effective balances, which the churn reads.
@@ -552,9 +550,8 @@ theorem processPendingDeposits_total (config : Config) (checks : SignatureChecks
       -- The churn carried to the next epoch is at most the churn carried before plus the cap.
       (after.depositBalanceToConsume electra).toNat ≤
         (state.depositBalanceToConsume electra).toNat + depositChurnCap config fork ∧
-      -- Each effective balance stays at most the largest one of its validator.
-      ∀ validator ∈ after.validators.data,
-        validator.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork validator := by
+      -- Each effective balance stays within the cap law of its validator.
+      EffectiveBalancesCapped after := by
   have limit := preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt
   have load := loaded
   unfold registryLoad at load
@@ -644,9 +641,7 @@ theorem processPendingDeposits_total (config : Config) (checks : SignatureChecks
   obtain ⟨run, rest⟩ := processPendingDeposits_applied computed
   have flags := processPendingDeposits_matches computed sized scored
   -- Each effective balance is within its cap before, and each deposit keeps it so.
-  have bounded := foldlM_ok_invariant
-    (fun s : BeaconState preset fork => ∀ validator ∈ s.validators.data,
-      validator.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork validator)
+  have bounded := foldlM_ok_invariant (EffectiveBalancesCapped (preset := preset) (fork := fork))
     (fun _ _ _ before step => applyPendingDeposit_capped step before) capped run.applies
   refine ⟨after, computed, (processPendingDeposits_registryLoad_le computed).trans loaded,
     balancesMatch_processPendingDeposits computed matched, ?_, frame.registryGrows, ?_, ?_,
@@ -711,7 +706,9 @@ theorem processPendingBalances_total_of_beforePq (config : Config) (checks : Sig
     obtain ⟨deposited, depositedOk, loaded', matched', sums, grown, consolidations, epoch,
       sized', scored', carried, bounded⟩ :=
       processPendingDeposits_total config checks state electra (quotient electra) loaded matched
-        sized scored capped funded summed (churned electra) fits finalized
+        sized scored (fun validator member => by
+          rw [capBoundAt_of_lt_pq beforePq]
+          exact capped validator member) funded summed (churned electra) fits finalized
     obtain ⟨after, afterOk⟩ := processPendingConsolidations_total deposited electra matched'
       (by omega) (by
         rw [consolidations]
@@ -742,7 +739,9 @@ theorem processPendingBalances_total_of_beforePq (config : Config) (checks : Sig
       rw [churn]
       exact carried
     · rw [validators]
-      exact bounded
+      intro validator member
+      rw [← capBoundAt_of_lt_pq beforePq]
+      exact bounded validator member
   · rename_i before
     exact ⟨state, rfl, loaded, matched, sized, scored, Nat.le_refl _,
       fun electra => absurd electra before, capped⟩
