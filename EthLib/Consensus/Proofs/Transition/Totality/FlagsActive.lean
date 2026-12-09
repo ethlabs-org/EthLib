@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.FlagWeight
 public import EthLib.Consensus.Proofs.Transition.Totality.PendingBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.Quiet
 public import EthLib.Consensus.Proofs.Transition.AttestingKept
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 
 /-!
 # Proofs: participation flags are set only at active validators, along a chain
@@ -702,17 +703,19 @@ private theorem upgradeToPq_participation {pre : BeaconState preset .hegota}
         (pre.previousEpochParticipation (by decide)).data ∧
       (post.currentEpochParticipation (by decide)).data =
         (pre.currentEpochParticipation (by decide)).data := by
-  unfold upgradeToPq at ok
-  rw [bind_ok_iff] at ok
-  obtain ⟨validators, -, ok⟩ := ok
-  rw [bind_ok_iff] at ok
-  obtain ⟨records, -, ok⟩ := ok
-  dsimp only at ok
-  split at ok
-  · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨_, -, _, -, rfl⟩ := ok
+  -- The merge and the restart of the queues do not write the flags.
+  obtain ⟨merged, mid, mergedOk, midOk, restarted⟩ := upgradeToPq_merged ok
+  obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape mergedOk
+  unfold upgradeToPqMerged at midOk
+  simp only [bind_ok_iff] at midOk
+  obtain ⟨_, _, _, _, _, _, midOk⟩ := midOk
+  split at midOk
+  · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at midOk
+    obtain ⟨_, -, written, writtenOk, _, -, rfl⟩ := midOk
+    rw [upgradeAttestingSets_frame (mapError_ok_iff.mp writtenOk)]
     exact ⟨rfl, rfl⟩
-  · simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+  · simp [liftSsz, Except.mapError, bind, Except.bind] at midOk
 
 /-! ## The upgrade to PQ -/
 
