@@ -819,7 +819,6 @@ theorem sameSizes_processConsolidationRequest {electra : .pectra ≤ fork}
     | (cases computed; exact SameSizes.refl _)
     | exact (switchToCompoundingValidator_compounding (liftAccessor_ok.mp computed)).1
     | exact sameSizes_queueConsolidation computed
-    | exact sameSizes_setValidator (liftAccessor_ok.mp computed)
 
 /-! ## The consolidation request -/
 
