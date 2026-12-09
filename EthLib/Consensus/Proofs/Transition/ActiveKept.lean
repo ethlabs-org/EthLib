@@ -346,8 +346,9 @@ theorem applyPendingDeposit_of
     (refl : ∀ s, R s s) (trans : ∀ {a b c}, R a b → R b c → R a c)
     (increase : ∀ {s t : BeaconState preset fork} {index : ValidatorIndex} {amount : Gwei},
       increaseBalance s index amount = .ok t → R s t)
-    (add : ∀ {s t : BeaconState preset fork} {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32}
-      {amount : Gwei}, addValidatorToRegistry s pubkey credentials amount = .ok t → R s t)
+    (add : ∀ {s t : BeaconState preset fork} {pubkey : Cryptography.Bls.BLSPubkey}
+      {credentials : Bytes32} {amount : Gwei},
+      addValidatorToRegistry s pubkey credentials amount = .ok t → R s t)
     (register : ∀ (s : BeaconState preset fork) (heze : .hegota ≤ fork) (index : ValidatorIndex)
       (deposit : PendingDeposit),
       R s (PqDepositIdentity.registerDepositIdentity s heze index deposit))
