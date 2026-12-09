@@ -107,7 +107,12 @@ Before PQ it is read from the registry, and counts when it is active.
 
 From PQ it counts when it is in the attesting set of the epoch, as PQ `is_attesting_validator` at
 spec 1dd41bfa6 says, and the registry is not read (WIP mirror of pq-fast/gloas-min-ring
-1dd41bfa6). A source that does not hold the attesting set of the epoch is an error. -/
+1dd41bfa6). A source that does not hold the attesting set of the epoch is an error.
+
+No PQ path of the executable spec reaches the PQ branch since 7f27e3d9f: fast confirmation filters
+by `getForkChoiceIndices` from PQ. The branch stays while five fast-confirmation proof modules
+(Basic, Indicators, MarginDrift, SourceWindowMargin, HistoricalTransport) still state their PQ
+lemmas through it; it goes when lane D ports them to the fork-choice voter set. -/
 def attestsIn (balanceSource : BeaconState preset fork) (index : ValidatorIndex) (epoch : Epoch) :
     Except ForkChoiceError Bool :=
   if .pq ≤ fork then (isAttestingValidator balanceSource index epoch).mapError .accessor
@@ -116,8 +121,9 @@ def attestsIn (balanceSource : BeaconState preset fork) (index : ValidatorIndex)
 /-- The weight of a set of committee members in a source of balances.
 
 A member counts when it is active in the current epoch of the source. From PQ
-`computeCommitteeWeightAndMembers` filters by `get_fork_choice_indices` instead, so this reads only
-states before PQ.
+`computeCommitteeWeightAndMembers` filters by `get_fork_choice_indices` instead, so the executable
+spec calls this only before PQ; its PQ case stays for the proofs that read it, as `attestsIn`'s
+does.
 
 The total is at least `EFFECTIVE_BALANCE_INCREMENT`. -/
 def committeeWeightOf (balanceSource : BeaconState preset fork)
