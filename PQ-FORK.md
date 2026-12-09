@@ -1,5 +1,52 @@
 # Minimal PQ fork
 
+**Spec pin:** WIP mirror of pq-fast/gloas-min-ring [fa80959a1](https://github.com/ethlabs-org/consensus-specs/tree/fa80959a1/specs/_features/pq), one commit on pq-fast/gloas-min `b002504af`.
+The executable library follows fa80959a1; entries below that name attester records, seats, the reserve, the freeze or the handover describe `b002504af`, and the [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists what changed and which proofs it breaks.
+
+## WIP mirror of the core and orbit ring
+
+fa80959a1 replaces the top-N attester records with an attesting set per epoch: a core of `MAX_ACTIVE_VALIDATORS = 6144` and an orbit of `ORBIT_SIZE = 2048`, drawn uniformly from the other candidates.
+The library mirrors it line for line; the proofs are not yet ported.
+
+### What the library mirrors
+
+- State: `attestingSets`, a vector of `ATTESTING_SET_EPOCHS = 4` (a preset value) `AttestingSet`s indexed by epoch, each with its `epoch`, and `coreEntryBalance`. The PQ state has 51 places.
+- `getAttestingSet` raises `attestingSetNotHeld` where the spec's assertion fails. The executable spec reads the active indices, committee counts and churn limits through the checked forms, which raise there. The total `getActiveValidatorIndices`, `getCommitteeCountPerSlot` and `isAttestingAtFork` stay for proofs; each is documented as not the spec function, and no library code calls them.
+- `AttestingSets.lean`: `getTotalActiveStake`, `getCoreEntryChurnLimit`, `getCoreEntrants`, `getSmallestCoreValidatorIndex`, `canEnterCore`, `enterCore`, `updateCore`, `computeOrbit` and `computeAttestingSet`. `getBaseRewardTotal` is `getTotalActiveStake` at PQ.
+- Epoch: `processAttestingSetUpdate` runs after the proposer lookahead and before the PTC window. `scaleOrbitDeltas` scales the flag deltas of the previous epoch's orbit; the inactivity penalties are not scaled. Reserve rewards, pruning, seat updates and `exit_unseated_entrants` are gone. Registry updates activate as Electra does. The effective balance updates and the sweep use the plain maximum effective balance. Consolidations no longer raise a frozen effective balance.
+- Proposers need `has_finalized_registration`. Late registrations (L8, `e2684c6b3`) are merged in.
+- Upgrade: `mergeConsolidationRegistrations` (R1, `023306374`) runs first, and `computeUpgradeAttestingSet` writes the sets of the upgrade epoch and the next.
+- Fork choice: `getSlotCommittee` reads a slot's committees from the head's ancestor at the slot, processed to the start of the slot's epoch.
+- Weak subjectivity: the weighted churn adds `getCoreEntryChurnLimit` at weight 1.
+
+### Choices and spec questions
+
+- The walk to the ancestor starts at `⟨head, .pending⟩`, which gives the same root as `get_ancestor(store, get_head(store), slot)`.
+- `processSlots` in `getSlotCommittee` uses `SignatureChecks.bls`, the real verifiers, as `getPulledUpHeadState` does.
+- `min` of an empty core (`MAX_ACTIVE_VALIDATORS = 0`) is `AccessorError.emptyCore`.
+- A registration that names no validator raises in `getAttestingCandidates`, as the spec's `state.validators[index]` does.
+
+### Proofs that the ring breaks
+
+`lake build Proofs` at the head of this mirror stops in 368 proof modules. Eleven fail on their own; the other 357 import one of them and are not checked. Of the 368, 119 name a removed object, such as `AttesterRecord`, `hasSeat` or `processSeatUpdates`.
+
+Five modules fail in elaboration, each at its first error:
+
+- `Consensus.Proofs.Accessors` :50, the attester record lemmas (`getAttesterRecord?` is gone).
+- `Consensus.Proofs.Containers.Misc` :41, the `LawfulSszType AttesterRecord` instance.
+- `Consensus.Proofs.ForkChoice.AttestationScores` :296, `unslashedActiveBalances` now raises (`Except`).
+- `Consensus.Proofs.Gossip.Message` :92, the gossip committee count is now the checked form, one more bind.
+- `Consensus.Proofs.Transition.UpgradePq` :26, `pqSignerIndices` is gone.
+
+Six import a removed library module:
+
+- `Consensus.Proofs.Reserve` imports the removed `Consensus.Reserve`
+- `Consensus.Proofs.Transition.AttesterRecords` imports the removed `Consensus.Transition.PqDeposits`
+- `Consensus.Proofs.Transition.PqDeposits` imports the removed `Consensus.Transition.PqDeposits`
+- `Consensus.Proofs.Transition.PqReserveExit` imports the removed `Consensus.Transition.PqDeposits`
+- `Consensus.Proofs.Transition.PqSeatWrites` imports the removed `Consensus.Transition.PqDeposits`
+- `Consensus.Proofs.Transition.Totality.Reserve` imports the removed `Consensus.Reserve`
+
 ## Summary for the gloas-min landing
 
 This summary repeats, in short, what the entries below record; each item links to its entry.
