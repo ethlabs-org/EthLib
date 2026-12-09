@@ -23,8 +23,8 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 /-- Every epoch moves the end of the consolidation queue on by at most the epoch charge. -/
 theorem epochCharged_epochConsolidationCharge :
     EpochCharged preset config checks (epochConsolidationCharge preset config) :=
-  EpochCharged.of_bound fun electra _ _ computed =>
-    processEpoch_consolidation_charged electra computed
+  EpochCharged.of_bound fun electra _ _ kept computed =>
+    processEpoch_consolidation_charged electra kept computed
 
 /-- A2 under Q at the end of a run from genesis, split at its first PQ state.
 
@@ -46,11 +46,13 @@ theorem NearExitKept.transport_of_split {g x p : ForkedBeaconState preset} {fork
   kept.transport (Run.split_ne_far epochCharged_epochConsolidationCharge pre genesis before step
     pqp pq suffix below).2.2 read held le guard active
 
-/-- A2 under Q at the end of a run from a PQ anchor, whose run ceiling is below FAR. -/
+/-- A2 under Q at the end of a run from a PQ anchor, whose run ceiling is below FAR.
+
+The anchor keeps the invariant, so every state of the run keeps its attester records. -/
 theorem NearExitKept.transport_of_pqRun {x : ForkedBeaconState preset} {fork : Base.Fork}
     {a b : BeaconState preset fork} (pq : .pq ≤ fork)
     (kept : NearExitKept (Nat.le_trans (by decide) pq) a b) (pqx : .pq ≤ x.fork)
-    (run : Run config checks x ⟨fork, b⟩)
+    (holds : Invariant x.state) (run : Run config checks x ⟨fork, b⟩)
     (below : runCeiling (epochConsolidationCharge preset config) run.blocks x ⟨fork, b⟩ <
       FAR_FUTURE_EPOCH.toNat)
     {i : Nat} {v : Validator} (read : a.validators.data[i]? = some v)
@@ -58,6 +60,6 @@ theorem NearExitKept.transport_of_pqRun {x : ForkedBeaconState preset} {fork : B
     (guard : (getCurrentEpoch b).toNat ≤ (activityFixedEpoch a).toNat + 1)
     (active : isActiveAtFork a e i = true) : isActiveAtFork b e i = true :=
   kept.transport (Run.earliestConsolidationEpoch_ne_far epochCharged_epochConsolidationCharge
-    pqx pq run below).2 read held le guard active
+    pqx holds pq run below).2 read held le guard active
 
 end EthLib.Consensus
