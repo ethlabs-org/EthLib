@@ -66,7 +66,8 @@ registration holds, whatever its balance, as PQ `apply_pending_deposit` at spec 
 (WIP mirror of pq-fast/gloas-min-ring 0272625d3, as EIP-8530).
 
 A registered validator is activated as before the upgrade and becomes a candidate of the attesting
-set. Any other new validator stays unregistered, and from spec 0272625d3 exits at once. -/
+set. For any other new validator the deposit appends no registration, and from spec 0272625d3 it
+exits at once. -/
 def mayEnter (state : BeaconState preset fork) (heze : .hegota ≤ fork) (deposit : PendingDeposit) :
     Bool :=
   -- The deposit names an XMSS public key.

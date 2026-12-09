@@ -348,7 +348,8 @@ private theorem getAttestationComponentDeltas_exists_le {budget ceiling : Nat}
   have incrementsLe : (attestingBalance / preset.EFFECTIVE_BALANCE_INCREMENT).toNat ≤
       preset.budgetIncrements budget :=
     toNat_div_le_budgetIncrements (le_trans balanceLe (max_le_max (le_refl _) summed))
-  obtain ⟨eligible, eligibleOk⟩ := getEligibleValidatorIndices_exists_ok within
+  obtain ⟨eligible, eligibleOk⟩ := getEligibleValidatorIndices_exists_ok_of_lt
+    (Nat.lt_trans before (by decide)) within
   have distinct := (getEligibleValidatorIndices_ok eligibleOk).1
   have eligibleLt := getEligibleValidatorIndices_lt within eligibleOk
   have leakOk := isInInactivityLeak_eq_ok finalized
@@ -723,7 +724,8 @@ private theorem getInactivityPenaltyDeltas_exists_le {config : Config} {ceiling 
     unfold getInactivityPenaltyDeltas
     simp only [notAltair, ↓reduceDIte, leakOk, bind, Except.bind]
     split
-    · obtain ⟨eligible, eligibleOk⟩ := getEligibleValidatorIndices_exists_ok within
+    · obtain ⟨eligible, eligibleOk⟩ := getEligibleValidatorIndices_exists_ok_of_lt
+        (Nat.lt_trans before (by decide)) within
       have distinct := (getEligibleValidatorIndices_ok eligibleOk).1
       have eligibleLt := getEligibleValidatorIndices_lt within eligibleOk
       simp only [targetOk, liftAccessor, attestersOk, totalOk, delayOk, eligibleOk,
