@@ -2464,3 +2464,25 @@ The review column links the verdict for each row.
 | `processEpoch_earliestConsolidationEpoch` | broken: a newcomer taking a free seat books consolidation churn (`Transition/EpochUpdates.lean:144–169`, `Transition/PqDeposits.lean:40–51`), and the rest of the epoch cannot undo it; no kernel control yet | `9084ac0a5` | a5f9 ACCEPT-WITH-CHANGE, #13/7545641340 |
 | `topicBound_eq_pectra` | broken: without the removed size cap, a PQ attester slashing has a larger type, 632291608 bytes on mainnet against 2097616 at Electra, and a PQ subnet attestation is the XMSS `SingleAttestationPq` ([entry](#gossip-count-checks-and-size-caps-removed-5642)); evaluated, no kernel control yet | `work/caspar/pq-pin-gossip` | GPT pending |
 | `FlagsAttesting.of_lt_pq` | by design: vacuous before PQ | `2be4c338c` | aea8 ACCEPT (F), #13/7543806582 |
+
+## Orbit scaling: the orbit candidate count is bounded by registry growth
+
+The ring's `scaleOrbitDeltas` (`review/pq-ring/PqRing/OrbitScale`) is total when each orbit delta `d` satisfies `d · C < 2^64`, where `C = orbitCandidateCount`.
+- **Orbit candidate count bounded by registry growth, ≤ 16 per epoch; r559's RegistryLoad route is withdrawn** (r574). The RegistryLoad law bounds the count by blocks, not by stake. The CL model creates a validator from a pending deposit of any amount.
+- From PQ, validators come only from `process_pending_deposits`, at most `MAX_PENDING_DEPOSITS_PER_EPOCH` per epoch:
+  - a PQ block keeps the registry size (`processBlock_validators_size`);
+  - the upgrades carry the registry;
+  - builders are a separate registry.
+- With distinct registered indices (L8, M5), `C` is at most the registry size (`length_le_of_nodup`, `index_lt_of_isAttestingCandidate`).
+- Over the run horizon (2.25 · 10^6 epochs) from about 2.2 · 10^6 validators, `C ≤ 2.2 · 10^6 + 16 · 2.25 · 10^6 ≈ 3.8 · 10^7 < 2^26`. Then `d < 2^38` is enough (`fit_of_lt`).
+- A flag penalty is below `2^33` on mainnet with no hypothesis (`penalty_lt_mainnet`).
+
+## Orbit scaling: the named ring hypothesis `PrevSetStakeWithin`
+
+A flag reward reads the participating balance `P` on the previous epoch's set and the total `N` on the current one, and the orbit is redrawn every epoch. So `P > N` can happen, and no state-only law bounds the reward.
+- `PrevSetStakeWithin s`: the previous set's stake is at most twice the current set's.
+- Under it a flag reward is below `2^35` on mainnet (`reward_lt_mainnet`), within the `2^38` that `C < 2^26` leaves.
+- The honest mainnet ratio is about 1.0001: the orbit is about 0.2% of counted stake at Hegotá, and departures are about 1.8k ETH per epoch against 33.7M ETH.
+- It is a named hypothesis until a ring lemma discharges it from R4's departure bound and the orbit size.
+- PQ's run-level rewards totality stays cut (r488), so no headline gains it.
+- Ruled at r574 (#13/7557136901).

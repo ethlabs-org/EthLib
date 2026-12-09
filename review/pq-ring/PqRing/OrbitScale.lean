@@ -1,0 +1,225 @@
+import PqRing.Model
+import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Ring
+
+/-!
+# When the orbit scaling of a flag's deltas is total
+
+`scaleOrbitDeltas` (sketch :282–300) multiplies each orbit validator's reward and penalty by
+`C = orbitCandidateCount` and floor-divides by `K = len(orbit)`, with checked `uint64` arithmetic.
+Forms: #13/7557060474, ruled at r574 (#13/7557136901).
+
+- `scaleOrbitDeltas_ok`: with an orbit without duplicates, every orbit index inside both lists,
+  `K ≤ C`, and `d * C < 2^64` for each orbit delta `d`, the pass succeeds. Each orbit entry
+  becomes `d * C / K`, and every other entry stays.
+- `fit_of_lt`: `C < 2^26` and `d < 2^38` give `d * C < 2^64`.
+- `length_le_of_nodup` and `index_lt_of_isAttestingCandidate`: with distinct registered indices,
+  `C` is at most the registry size. The registry grows only through `process_pending_deposits`,
+  at most `MAX_PENDING_DEPOSITS_PER_EPOCH` per epoch (r574 gap A).
+- `penalty_lt_mainnet`: a flag penalty is below `2^33` on mainnet, with no hypothesis.
+- `PrevSetStakeWithin`, the named ring hypothesis of r574 gap B, and `reward_lt_mainnet`: under it
+  a flag reward is below `2^35`.
+
+The ring model has no flag-delta function yet, so the delta bounds are stated on the spec's
+formulas: `⌊b · w / 64⌋` for a penalty and `⌊b · w · P / (N · 64)⌋` for a reward, with
+`b = ⌊eb / INC⌋ · ⌊INC · BASE_REWARD_FACTOR / isqrt total⌋` (EthLib's `addFlagDelta` and
+`getBaseReward`).
+-/
+
+namespace EthLib.Consensus.Ring
+
+open Base Uint64
+
+/-- The entry an orbit validator's delta becomes: `d * C / K`, in `uint64` arithmetic. -/
+def AttestingSet.scaled (set : AttestingSet) (delta : Gwei) : Gwei :=
+  delta * set.orbitCandidateCount / set.orbit.length.toUInt64
+
+/-- A delta list after the scaling: the entry at each orbit index is scaled once. -/
+def scaledAt (set : AttestingSet) (deltas : List Gwei) : List Gwei :=
+  deltas.mapIdx fun j d =>
+    if j ∈ set.orbit.map (·.toNat) then set.scaled d else d
+
+/-- A fold that rewrites one entry of each of two lists per index, given each step's result.
+
+Each index of `l` is visited once, so the result is the start with those entries rewritten. A
+step needs its two entries to satisfy `fit`; the entries it reads are those of the start. -/
+private theorem foldlM_rewrite {ε : Type}
+    (g : List Gwei × List Gwei → ValidatorIndex → Except ε (List Gwei × List Gwei))
+    (f : Gwei → Gwei) (fit : Gwei → Prop)
+    (step : ∀ (r p : List Gwei) (i : ValidatorIndex), i.toNat < r.length →
+      i.toNat < p.length → fit r[i.toNat]! → fit p[i.toNat]! →
+        g (r, p) i = .ok (r.set i.toNat (f r[i.toNat]!), p.set i.toNat (f p[i.toNat]!))) :
+    ∀ (l : List ValidatorIndex) (r p : List Gwei), l.Nodup →
+      (∀ i ∈ l, i.toNat < r.length ∧ i.toNat < p.length ∧ fit r[i.toNat]! ∧
+        fit p[i.toNat]!) →
+      l.foldlM g (r, p) = .ok (r.mapIdx fun j d => if j ∈ l.map (·.toNat) then f d else d,
+        p.mapIdx fun j d => if j ∈ l.map (·.toNat) then f d else d)
+  | [], r, p, _, _ => by
+    simp only [List.foldlM, List.map_nil, List.not_mem_nil, ↓reduceIte]
+    congr 1
+    congr 1 <;> apply List.ext_getElem (by simp) <;> intro j _ _ <;> simp
+  | i :: rest, r, p, nodup, inside => by
+    obtain ⟨notRest, restNodup⟩ := List.nodup_cons.mp nodup
+    obtain ⟨inR, inP, fitR, fitP⟩ := inside i List.mem_cons_self
+    -- `rest` holds no index equal to `i`, so it reads the start's entries.
+    have other : i.toNat ∉ rest.map (·.toNat) := by
+      simp only [List.mem_map, not_exists, not_and]
+      intro i' member same
+      exact notRest (UInt64.toNat_inj.mp same ▸ member)
+    have apart : ∀ i' ∈ rest, i.toNat ≠ i'.toNat := fun i' member same =>
+      other (List.mem_map.mpr ⟨i', member, same.symm⟩)
+    simp only [List.foldlM_cons, step r p i inR inP fitR fitP, bind, Except.bind]
+    rw [foldlM_rewrite g f fit step rest _ _ restNodup fun i' member => by
+      obtain ⟨inR', inP', fitR', fitP'⟩ := inside i' (List.mem_cons_of_mem _ member)
+      have ne := apart i' member
+      simp only [List.length_set, getElem!_def, List.getElem?_set, ne, ↓reduceIte]
+      exact ⟨inR', inP', by simpa [getElem!_def] using fitR', by simpa [getElem!_def] using fitP'⟩]
+    congr 1
+    congr 1 <;> apply List.ext_getElem (by simp) <;> intro j inside₁ inside₂ <;>
+      by_cases same : i.toNat = j
+    all_goals first
+      | (subst same
+         simp [getElem!_def, List.getElem?_eq_getElem inR, List.getElem?_eq_getElem inP]
+         intro x member equal
+         exact absurd equal.symm (apart x member))
+      | simp [same, Ne.symm same]
+
+/-- From the premises of #13/7557060474 form 1, the orbit scaling of a flag succeeds.
+
+The orbit has no duplicates (L8, M5). Each orbit index is inside both lists (lane E's
+`orbit ⊆ registered`, with lists the size of the registry). `K ≤ C` (lane E's
+`orbit.length = min(ORBIT_SIZE, pool.length)` and `C = pool.length`). Each orbit delta times `C`
+fits 64 bits.
+
+Each orbit entry becomes `d * C / K`, and every other entry stays. -/
+theorem scaleOrbitDeltas_ok (set : AttestingSet) (rewards penalties : List Gwei)
+    (nodup : set.orbit.Nodup)
+    (inside : ∀ i ∈ set.orbit, i.toNat < rewards.length ∧ i.toNat < penalties.length)
+    (size : set.orbit.length ≤ set.orbitCandidateCount.toNat)
+    (fits : ∀ i ∈ set.orbit,
+      (rewards[i.toNat]!).toNat * set.orbitCandidateCount.toNat < 2 ^ 64 ∧
+        (penalties[i.toNat]!).toNat * set.orbitCandidateCount.toNat < 2 ^ 64) :
+    scaleOrbitDeltas set rewards penalties =
+      .ok (scaledAt set rewards, scaledAt set penalties) := by
+  by_cases empty : set.orbit = []
+  · simp only [scaleOrbitDeltas, scaledAt, empty, List.foldlM, List.map_nil, List.not_mem_nil,
+      ↓reduceIte]
+    congr 1
+    congr 1 <;> apply List.ext_getElem (by simp) <;> intro j _ _ <;> simp
+  -- A nonempty orbit has `0 < K ≤ C < 2^64`, so the division never fails.
+  have positive : set.orbit.length.toUInt64 ≠ 0 := by
+    have nonzero : 0 < set.orbit.length := List.length_pos_iff.mpr empty
+    have below := set.orbitCandidateCount.toNat_lt
+    intro zero
+    have := congrArg UInt64.toNat zero
+    simp only [Nat.toUInt64_eq, UInt64.toNat_ofNat', UInt64.toNat_zero] at this
+    rw [Nat.mod_eq_of_lt (by omega)] at this
+    omega
+  unfold scaleOrbitDeltas scaledAt
+  refine foldlM_rewrite _ set.scaled
+    (fun d => d.toNat * set.orbitCandidateCount.toNat < 2 ^ 64) ?_ set.orbit rewards penalties
+    nodup fun i member => ⟨(inside i member).1, (inside i member).2, (fits i member).1,
+      (fits i member).2⟩
+  intro r p i inR inP fitR fitP
+  simp only [getElem!_def, List.getElem?_eq_getElem inR, List.getElem?_eq_getElem inP]
+    at fitR fitP ⊢
+  rw [show (2 : Nat) ^ 64 = 18446744073709551616 from rfl] at fitR fitP
+  simp [arith, mulChecked, divChecked, fitR, fitP, positive, AttestingSet.scaled, bind,
+    Except.bind, pure, Except.pure, Except.mapError]
+
+/-! ## The fit at run level (#13 r574) -/
+
+/-- `C < 2^26` and `d < 2^38` give `d * C < 2^64`, the fit of form 1 (r574). -/
+theorem fit_of_lt {d c : Nat} (small : d < 2 ^ 38) (count : c < 2 ^ 26) : d * c < 2 ^ 64 :=
+  calc d * c < 2 ^ 38 * 2 ^ 26 := Nat.mul_lt_mul_of_lt_of_lt small count
+    _ = 2 ^ 64 := by decide
+
+/-- A list of distinct indices, each inside a registry of `n` validators, has at most `n` entries.
+
+With the registered indices distinct (L8, M5), the pool of an update, and so `C`, is at most the
+registry size: `isAttestingCandidate` holds only inside the registry
+(`index_lt_of_isAttestingCandidate`). -/
+theorem length_le_of_nodup {l : List ValidatorIndex} {n : Nat} (nodup : l.Nodup)
+    (inside : ∀ i ∈ l, i.toNat < n) : l.length ≤ n := by
+  have injective : (l.map (·.toNat)).Nodup :=
+    nodup.map (fun _ _ same => UInt64.toNat_inj.mp same)
+  have sub : l.map (·.toNat) ⊆ List.range n := fun j member => by
+    obtain ⟨i, inL, rfl⟩ := List.mem_map.mp member
+    exact List.mem_range.mpr (inside i inL)
+  simpa using (injective.subperm sub).length_le
+
+/-- A candidate is a validator of the registry. -/
+theorem index_lt_of_isAttestingCandidate {s : RingState preset} {index : ValidatorIndex}
+    {epoch : Epoch} (candidate : isAttestingCandidate s index epoch = true) :
+    index.toNat < s.beacon.validators.data.size := by
+  unfold isAttestingCandidate at candidate
+  cases read : s.beacon.validators.data[index.toNat]? with
+  | none => simp [read] at candidate
+  | some _ => exact (Array.getElem?_eq_some_iff.mp read).1
+
+/-! ## The largest orbit delta (#13 r574) -/
+
+/-- On mainnet, a flag penalty `⌊b · w / 64⌋` is below `2^33`.
+
+The base reward is `b = ⌊eb / INC⌋ · ⌊INC · BASE_REWARD_FACTOR / isqrt total⌋`, with the effective
+balance at most `MAX_EFFECTIVE_BALANCE_PQ` (8192 ETH), a total of at least one increment, and a
+flag weight at most `TIMELY_TARGET_WEIGHT` (26). That is at most about `6.7 · 10^9`. -/
+theorem penalty_lt_mainnet {eb total w : Nat} (cap : eb ≤ 8192 * 10 ^ 9)
+    (floor : 10 ^ 9 ≤ total) (weight : w ≤ 26) :
+    eb / 10 ^ 9 * (10 ^ 9 * 64 / total.sqrt) * w / 64 < 2 ^ 33 := by
+  have root : 31622 ≤ total.sqrt := Nat.le_sqrt.mpr (by omega)
+  have increments : eb / 10 ^ 9 ≤ 8192 := by omega
+  have perIncrement : 10 ^ 9 * 64 / total.sqrt ≤ 10 ^ 9 * 64 / 31622 :=
+    Nat.div_le_div_left root (by norm_num)
+  have product : eb / 10 ^ 9 * (10 ^ 9 * 64 / total.sqrt) * w ≤
+      8192 * (10 ^ 9 * 64 / 31622) * 26 :=
+    Nat.mul_le_mul (Nat.mul_le_mul increments perIncrement) weight
+  calc eb / 10 ^ 9 * (10 ^ 9 * 64 / total.sqrt) * w / 64
+      ≤ 8192 * (10 ^ 9 * 64 / 31622) * 26 / 64 := Nat.div_le_div_right product
+    _ < 2 ^ 33 := by norm_num
+
+/-- A flag reward `⌊b · w · P / (N · 64)⌋` with `P ≤ 2 · N + 1` and `N ≥ 1` is at most
+`3 · b · w / 64`. -/
+theorem reward_le_of_ratio {bw p n : Nat} (positive : 0 < n) (ratio : p ≤ 2 * n + 1) :
+    bw * p / (n * 64) ≤ 3 * bw / 64 := by
+  rw [Nat.div_le_iff_le_mul_add_pred (by positivity)]
+  have lower : 3 * bw ≤ 3 * bw / 64 * 64 + 63 := by omega
+  generalize 3 * bw / 64 = q at lower ⊢
+  have scaled : bw * p ≤ 3 * bw * n := by
+    calc bw * p ≤ bw * (2 * n + 1) := Nat.mul_le_mul_left _ ratio
+      _ ≤ bw * (3 * n) := Nat.mul_le_mul_left _ (by omega)
+      _ = 3 * bw * n := by ring
+  have widened : 3 * bw * n ≤ (q * 64 + 63) * n := Nat.mul_le_mul_right _ lower
+  have tail : 63 * n ≤ n * 64 - 1 := by omega
+  nlinarith
+
+/-- The stake of an attesting set: the effective balances of its core and its orbit. -/
+def AttestingSet.stake (s : RingState preset) (set : AttestingSet) : Nat :=
+  ((set.core ++ set.orbit).map fun i => (effectiveBalanceOf s i).toNat).sum
+
+/-- **Named ring hypothesis (r574).** The previous epoch's set holds at most twice the stake of the
+current epoch's.
+
+The rewards of an epoch read the participating balance `P` on the previous set and the total `N`
+on the current one, so this bounds `P ≤ 2 · N`, in increments up to one. On mainnet the honest
+ratio is about 1.0001 (orbit about 0.2% of counted stake, departures about 1.8k ETH per epoch
+against 33.7M). R4's departure bound, with the orbit size, is to discharge it. -/
+def PrevSetStakeWithin (s : RingState preset) : Prop :=
+  ∀ previous current : AttestingSet,
+    getAttestingSet s (getPreviousEpoch s.beacon) = .ok previous →
+    getAttestingSet s (getCurrentEpoch s.beacon) = .ok current →
+    previous.stake s ≤ 2 * current.stake s
+
+/-- On mainnet, under `PrevSetStakeWithin` in increments (`P ≤ 2 · N + 1`), a flag reward is
+below `2^35`, and a penalty below `2^33`. Both are below the `2^38` that `C < 2^26` leaves. -/
+theorem reward_lt_mainnet {eb total w p n : Nat} (cap : eb ≤ 8192 * 10 ^ 9)
+    (floor : 10 ^ 9 ≤ total) (weight : w ≤ 26) (positive : 0 < n) (ratio : p ≤ 2 * n + 1) :
+    eb / 10 ^ 9 * (10 ^ 9 * 64 / total.sqrt) * w * p / (n * 64) < 2 ^ 35 := by
+  have single := penalty_lt_mainnet cap floor weight
+  have three := reward_le_of_ratio
+    (bw := eb / 10 ^ 9 * (10 ^ 9 * 64 / total.sqrt) * w) positive ratio
+  omega
+
+end EthLib.Consensus.Ring
