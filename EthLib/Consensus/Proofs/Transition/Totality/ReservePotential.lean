@@ -115,7 +115,7 @@ def pendingLiftAt (high : Nat) (state : BeaconState preset fork) (position : Nat
   match state.validators.data[position]?, state.balances.data[position]? with
   | some v, some b =>
     if v.exitEpoch.toNat ≤ high then
-      min (max v.effectiveBalance.toNat b.toNat) (getMaxEffectiveBalance preset v).toNat
+      min (max v.effectiveBalance.toNat b.toNat) (withdrawalMaxEffectiveBalance preset fork v).toNat
     else 0
   | _, _ => 0
 
@@ -183,7 +183,8 @@ def chainRiseAt (high : Nat) (state : BeaconState preset fork) (position : Nat) 
   match state.validators.data[position]? with
   | some v =>
     if v.exitEpoch.toNat ≤ high && hasIncoming state position then
-      preset.withShare ((getMaxEffectiveBalance preset v).toNat - pendingLiftAt high state position)
+      preset.withShare
+        ((withdrawalMaxEffectiveBalance preset fork v).toNat - pendingLiftAt high state position)
     else 0
   | none => 0
 
@@ -296,7 +297,7 @@ Each deposit request adds the rounding of its share.
 
 A booking whose source has consolidations pending into it adds the rise its lift can still take.
 
-That rise is at most the largest effective balance, with its share.
+That rise is at most the largest cap from PQ, with its share.
 
 `chained = false` drops that term, for runs with no such booking. -/
 def Preset.reserveAllowance (preset : Preset) (config : Config) (budget registry : Nat)
@@ -306,9 +307,9 @@ def Preset.reserveAllowance (preset : Preset) (config : Config) (budget registry
         preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat) + 6 +
     preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat *
       (preset.upwardBand + preset.blockIssuance config budget registry +
-        2 * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+        2 * ((capMaxAt preset .pq).toNat /
           preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat) + 8 +
-        if chained then preset.withShare preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat else 0) +
+        if chained then preset.withShare (capMaxAt preset .pq).toNat else 0) +
     4 * preset.MAX_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat
   epoch := 2 * preset.epochIssuance budget +
       6 * (preset.epochIssuance budget / preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat) + 6 +
@@ -495,12 +496,6 @@ private theorem sum_map_le_const {α : Type} (f : α → Nat) (c : Nat) :
     simp only [List.map_cons, List.sum_cons, List.length_cons, Nat.succ_mul]
     omega
 
-/-- The cap of a validator is at most the largest cap. -/
-private theorem getMaxEffectiveBalance_le_largest (v : Validator) :
-    (getMaxEffectiveBalance preset v).toNat ≤ preset.largestEffectiveBalance := by
-  unfold getMaxEffectiveBalance Preset.largestEffectiveBalance
-  split <;> omega
-
 /-- The rises of chained consolidations are at most the largest cap with its share.
 
 That bound counts once for each pending consolidation. -/
@@ -522,10 +517,10 @@ theorem chainRises_le {high : Nat}
       · rename_i v _
         split
         · unfold Preset.withShare
-          have cap := getMaxEffectiveBalance_le_largest (preset := preset) v
+          have cap := withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork v
           have := Nat.div_le_div_right
             (c := preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat)
-            (show (getMaxEffectiveBalance preset v).toNat -
+            (show (withdrawalMaxEffectiveBalance preset fork v).toNat -
               pendingLiftAt high state pending.sourceIndex.toNat ≤
                 preset.largestEffectiveBalance by omega)
           omega
@@ -597,19 +592,6 @@ theorem slashShares_le_stakeSum :
     · exact Nat.zero_le _
   · exact Nat.zero_le _
 
-/-- A bound on the flag rewards of the validators that the upgrade to PQ exits outside the queue.
-
-Blocks of the two epochs after the upgrade can set them.
-
-Each block sets them for at most `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` validators.
-
-Each has at most the largest effective balance, at a curve of at least one increment. -/
-def Preset.upgradeExitRewards (preset : Preset) : Nat :=
-  2 * preset.SLOTS_PER_EPOCH.toNat * 54 * preset.BASE_REWARD_FACTOR.toNat *
-      preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
-    (448 * Nat.sqrt preset.EFFECTIVE_BALANCE_INCREMENT.toNat) + 1
-
 /-- The bound on the reserve potential of a state at epoch `cur` for a run through `high`. -/
 def Preset.reserveStart (preset : Preset) (config : Config) (budget registry high : Nat)
     (chained : Bool) (cur : Nat) : Nat :=
@@ -618,7 +600,6 @@ def Preset.reserveStart (preset : Preset) (config : Config) (budget registry hig
         4 * preset.VALIDATOR_REGISTRY_LIMIT.toNat +
         preset.PENDING_CONSOLIDATIONS_LIMIT.toNat *
           (4 + preset.withShare preset.largestEffectiveBalance) +
-        preset.upgradeExitRewards +
         (high - cur + 1) * consolidationChurnEnvelope config budget +
         ((high + 1) * preset.SLOTS_PER_EPOCH.toNat - cur * preset.SLOTS_PER_EPOCH.toNat + 1) *
           (preset.reserveAllowance config budget registry chained).block +

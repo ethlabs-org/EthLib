@@ -11,10 +11,10 @@ import EthLib.Consensus.Proofs.Transition.EpochPending
 import EthLib.Consensus.Proofs.Transition.EpochDecomposition
 import EthLib.Consensus.Proofs.Transition.BuilderPayments
 import EthLib.Consensus.Proofs.Transition.PqSeatWrites
+import EthLib.Consensus.Proofs.Transition.Operations
 -- The block proof reads `marksKept_processBlock`, a private theorem of this module.
 import all EthLib.Consensus.Proofs.Transition.ActiveKept
--- The deposit stage reads `EpochFrameBaseLaws.applyPendingDepositPq`, a private theorem there.
-import all EthLib.Consensus.Proofs.Transition.Invariants
+import EthLib.Consensus.Proofs.Transition.Invariants
 import Batteries.Data.UInt
 
 /-!
@@ -320,59 +320,6 @@ private theorem updateRegistryEntryElectra_at (pq : .pq ≤ fork)
   · cases step
     exact ⟨w, read, rfl, .inl ⟨rfl, unqueued⟩⟩
 
-/-- From PQ, after the registry pass no funded validator lacks an eligibility epoch, unless the
-next epoch is `FAR_FUTURE_EPOCH`. -/
-private theorem pass_queued (pq : .pq ≤ fork) {s t : BeaconState preset fork}
-    (pass : (List.range s.validators.data.size).foldlM (updateRegistryEntryElectra config 0) s =
-      .ok t) :
-    ∀ (i : Nat) (u : Validator), t.validators.data[i]? = some u →
-      u.activationEligibilityEpoch = FAR_FUTURE_EPOCH →
-      preset.MIN_ACTIVATION_BALANCE ≤ u.effectiveBalance →
-      (getCurrentEpoch s).toNat + 1 = FAR_FUTURE_EPOCH.toNat := by
-  intro i u found far funded
-  -- A visit of another position keeps the slot and this position.
-  have keep : ∀ {xs : List Nat} {a b : BeaconState preset fork}, i ∉ xs →
-      xs.foldlM (updateRegistryEntryElectra config 0) a = .ok b →
-      b.slot = a.slot ∧ b.validators.data[i]? = a.validators.data[i]? := by
-    intro xs a b notIn folded
-    refine foldlM_ok_invariant_of_visits
-      (fun c => c.slot = a.slot ∧ c.validators.data[i]? = a.validators.data[i]?) ?_
-      ⟨rfl, rfl⟩ folded
-    intro c x c' visit held step
-    obtain ⟨_, _, order, _⟩ := visit
-    have member : x ∈ xs := by simp [order]
-    have other := updateRegistryEntryElectra_other pq step
-      fun (same : i = x) => notIn (same ▸ member)
-    exact ⟨other.1.trans held.1, other.2.trans held.2⟩
-  by_cases inside : i < s.validators.data.size
-  · obtain ⟨pre, post, split⟩ := List.append_of_mem (List.mem_range.mpr inside)
-    have distinct := List.nodup_range (n := s.validators.data.size)
-    rw [split, List.nodup_append] at distinct
-    have notPost : i ∉ post := (List.nodup_cons.mp distinct.2.1).1
-    have notPre : i ∉ pre := fun member => distinct.2.2 i member i List.mem_cons_self rfl
-    rw [split, List.foldlM_append, bind_ok_iff] at pass
-    obtain ⟨before, preOk, rest⟩ := pass
-    rw [List.foldlM_cons, bind_ok_iff] at rest
-    obtain ⟨mid, visited, postOk⟩ := rest
-    have first := keep notPre preOk
-    obtain ⟨v, read⟩ : ∃ v, before.validators.data[i]? = some v := by
-      rw [first.2]
-      exact ⟨_, Array.getElem?_eq_getElem inside⟩
-    obtain ⟨w, written, sameBalance, change⟩ := updateRegistryEntryElectra_at pq visited read
-    have last := keep notPost postOk
-    rw [last.2, written] at found
-    obtain rfl := Option.some.inj found
-    have epoch : getCurrentEpoch before = getCurrentEpoch s := by
-      simp only [getCurrentEpoch, first.1]
-    rcases change with ⟨same, unqueued⟩ | next
-    · have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
-      simp [isEligibleForActivationQueue, electra, ← same, far, ← sameBalance, funded]
-        at unqueued
-    · rw [← epoch, ← next, far]
-  · have outside := keep (fun member => inside (List.mem_range.mp member)) pass
-    rw [outside.2, Array.getElem?_eq_none (Nat.le_of_not_lt inside)] at found
-    cases found
-
 /-- Each validator of a seat step is the one before it, or a seat candidate of `u` whose
 activation epoch moved from `FAR_FUTURE_EPOCH` to a booking past the seed lookahead. -/
 private def SeatWritten (pq : .pq ≤ fork) (u s t : BeaconState preset fork) : Prop :=
@@ -380,7 +327,8 @@ private def SeatWritten (pq : .pq ≤ fork) (u s t : BeaconState preset fork) : 
     ∃ w, t.validators.data[i]? = some w ∧ { w with activationEpoch := v.activationEpoch } = v ∧
       (w.activationEpoch = v.activationEpoch ∨
         v.activationEpoch = FAR_FUTURE_EPOCH ∧
-          (∃ index, index.toNat = i ∧ isSeatCandidate u pq index = true) ∧
+          (∃ index, index.toNat = i ∧ isSeatCandidate u pq index = true ∧
+            (getSeatHolders u pq).contains index = false) ∧
           (getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
             w.activationEpoch.toNat)
 
@@ -449,10 +397,11 @@ private theorem moveToAttestingSet_written {pq : .pq ≤ fork} {s t : BeaconStat
     obtain ⟨rfl, rfl⟩ := rest
     exact ⟨x, read, rfl, .inl rfl⟩
 
-/-- A move of a seat candidate of `u` to the attesting set is a seat step of `u`. -/
+/-- A move of a seat candidate of `u` that holds no seat to the attesting set is a seat step. -/
 private theorem seatWritten_moveToAttestingSet {pq : .pq ≤ fork} {u s t : BeaconState preset fork}
     {index : ValidatorIndex} {effectiveBalance : Gwei} {epoch : Epoch}
     (candidate : isSeatCandidate u pq index = true)
+    (newcomer : (getSeatHolders u pq).contains index = false)
     (computed : moveToAttestingSet config s pq index effectiveBalance = .ok (t, epoch)) :
     SeatWritten pq u s t := by
   obtain ⟨slot, each⟩ := moveToAttestingSet_written computed
@@ -461,23 +410,7 @@ private theorem seatWritten_moveToAttestingSet {pq : .pq ≤ fork} {u s t : Beac
   refine ⟨w, later, wv, ?_⟩
   rcases change with same | ⟨far, rfl, booked⟩
   · exact .inl same
-  · exact .inr ⟨far, ⟨index, rfl, candidate⟩, booked⟩
-
-/-- A move to the attesting set keeps Q when its index has an activation epoch, or an
-eligibility epoch. -/
-private theorem eligibleKept_moveToAttestingSet {pq : .pq ≤ fork} {s t : BeaconState preset fork}
-    {index : ValidatorIndex} {effectiveBalance : Gwei} {epoch : Epoch}
-    (ready : ∀ v, s.validators.data[index.toNat]? = some v →
-      v.activationEpoch = FAR_FUTURE_EPOCH → v.activationEligibilityEpoch ≠ FAR_FUTURE_EPOCH)
-    (computed : moveToAttestingSet config s pq index effectiveBalance = .ok (t, epoch)) :
-    EligibleKept s t := by
-  intro i v read held
-  obtain ⟨w, later, wv, change⟩ := (moveToAttestingSet_written computed).2 i v read
-  have elig : w.activationEligibilityEpoch = v.activationEligibilityEpoch := by rw [← wv]
-  refine ⟨w, later, fun assigned => ?_⟩
-  rcases change with same | ⟨far, rfl, _⟩
-  · exact elig ▸ held (same ▸ assigned)
-  · exact elig ▸ ready v read far
+  · exact .inr ⟨far, ⟨index, rfl, candidate, newcomer⟩, booked⟩
 
 /-- A top seat candidate of `u` is a seat candidate of `u`. -/
 private theorem candidate_of_top {pq : .pq ≤ fork} {u : BeaconState preset fork}
@@ -503,26 +436,30 @@ private theorem seatWritten_processSeatUpdates {pq : .pq ≤ fork} {u t : Beacon
     refine foldlM_ok_invariant_of_visits (SeatWritten pq u u) ?_ (.refl _ _ _) seatedOk
     intro a index b visit held step
     obtain ⟨pre, post, order, _⟩ := visit
-    have member : index ∈ getTopSeatCandidates config u pq := by
+    have member : index ∈ getTopSeatCandidates config u pq ∧
+        (getSeatHolders u pq).contains index = false := by
       have inTake : index ∈ _ := order ▸ (by simp : index ∈ pre ++ index :: post)
-      exact (List.mem_filter.mp (List.mem_of_mem_take inTake)).1
+      have filtered := List.mem_filter.mp (List.mem_of_mem_take inTake)
+      exact ⟨filtered.1, by simpa using filtered.2⟩
     obtain ⟨_, _, step⟩ := bind_ok_iff.mp step
     obtain ⟨⟨b', _⟩, moved, done⟩ := bind_ok_iff.mp step
     simp only [pure, Except.pure, Except.ok.injEq] at done
     subst done
-    exact held.trans (seatWritten_moveToAttestingSet (candidate_of_top member) moved)
+    exact held.trans (seatWritten_moveToAttestingSet (candidate_of_top member.1) member.2 moved)
   refine foldlM_ok_invariant_of_visits (SeatWritten pq u u) ?_ moves replacedOk
   intro a pair b visit held step
   obtain ⟨pre, post, order, _⟩ := visit
   obtain ⟨index, replaced⟩ := pair
-  have member : index ∈ getTopSeatCandidates config u pq := by
+  have member : index ∈ getTopSeatCandidates config u pq ∧
+      (getSeatHolders u pq).contains index = false := by
     have inZip : (index, replaced) ∈ _ := order ▸ (by simp : (index, replaced) ∈ pre ++
       (index, replaced) :: post)
-    exact (List.mem_filter.mp (List.mem_of_mem_drop (List.of_mem_zip inZip).1)).1
+    have filtered := List.mem_filter.mp (List.mem_of_mem_drop (List.of_mem_zip inZip).1)
+    exact ⟨filtered.1, by simpa using filtered.2⟩
   obtain ⟨_, _, step⟩ := bind_ok_iff.mp step
   unfold replaceAttestingValidator at step
   obtain ⟨⟨moved, _⟩, movedOk, rest⟩ := bind_ok_iff.mp step
-  have first := seatWritten_moveToAttestingSet (candidate_of_top member) movedOk
+  have first := seatWritten_moveToAttestingSet (candidate_of_top member.1) member.2 movedOk
   dsimp only at rest
   split at rest
   · split at rest
@@ -534,52 +471,82 @@ private theorem seatWritten_processSeatUpdates {pq : .pq ≤ fork} {u t : Beacon
 
 /-- At PQ, the registry stage keeps Q, with no premise.
 
-The pass queues every funded validator with no eligibility epoch.
-
-A seat goes only to a funded candidate, so its eligibility epoch is set before its activation. -/
+From PQ it sets eligibility epochs and ejects, and writes no activation epoch. -/
 theorem eligibleKept_processRegistryUpdates (pq : .pq ≤ fork) {s t : BeaconState preset fork}
     (computed : processRegistryUpdates config s = .ok t) : EligibleKept s t := by
-  obtain ⟨pruned, updated, seated, prunedOk, pass, seatedOk, exited⟩ :=
-    processRegistryUpdates_ok_of_pq pq computed
+  simp only [processRegistryUpdates, pq, ↓reduceIte] at computed
+  exact foldlM_ok_invariant (EligibleKept s)
+    (fun _ _ _ held step => held.trans (eligibleKept_updateRegistryEntryElectra pq step))
+    (.refl _) computed
+
+/-- A seat candidate that holds no seat has an eligibility epoch at most the finalized epoch.
+
+It is a refill candidate or a registered entrant eligible for activation. -/
+private theorem eligibility_le_finalized {pq : .pq ≤ fork} {u : BeaconState preset fork}
+    {index : ValidatorIndex} {v : Validator} (read : u.validators.data[index.toNat]? = some v)
+    (candidate : isSeatCandidate u pq index = true)
+    (newcomer : (getSeatHolders u pq).contains index = false) :
+    v.activationEligibilityEpoch ≤ u.finalizedCheckpoint.epoch := by
+  unfold isSeatCandidate at candidate
+  rw [read] at candidate
+  simp only [Bool.and_eq_true, Bool.or_eq_true] at candidate
+  rcases candidate.2 with (seat | refill) | ⟨-, eligible⟩
+  · -- A holder of a seat is among the seat holders.
+    exfalso
+    have held : index ∈ getSeatHolders u pq := by
+      unfold getSeatHolders
+      refine List.mem_filter.mpr ⟨?_, seat⟩
+      unfold hasSeat at seat
+      split at seat
+      · rename_i record _ found _
+        exact mem_getAttesterIndices_of_getAttesterRecord? found
+      · cases seat
+    simp [held] at newcomer
+  · unfold isRefillCandidate at refill
+    rw [read] at refill
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at refill
+    exact refill.1.2
+  · simp only [isEligibleForActivation, Bool.and_eq_true, decide_eq_true_eq] at eligible
+    exact eligible.1
+
+/-- From PQ, the seat pass keeps Q, given a finalized epoch below `FAR_FUTURE_EPOCH`.
+
+A seat goes to a holder or to a candidate whose eligibility epoch is at most the finalized epoch.
+
+With the finalized epoch `FAR_FUTURE_EPOCH`, `review/pq-b002504-seats-q` seats a validator with
+no eligibility epoch. -/
+theorem eligibleKept_seatPass (pq : .pq ≤ fork) {s pruned seated t : BeaconState preset fork}
+    (finalized : s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
+    (prunedOk : pruneAttesterRecords s pq = .ok pruned)
+    (seatedOk : processSeatUpdates config pruned pq = .ok seated)
+    (exited : exitUnseatedEntrants config seated pq = .ok t) : EligibleKept s t := by
   -- The prune writes only the attester records.
-  have pruneSame : pruned.validators = s.validators ∧ pruned.slot = s.slot := by
+  have pruneSame : pruned.validators = s.validators ∧
+      pruned.finalizedCheckpoint = s.finalizedCheckpoint := by
     unfold pruneAttesterRecords at prunedOk
     obtain ⟨_, _, done⟩ := bind_ok_iff.mp prunedOk
     simp only [pure, Except.pure, Except.ok.injEq] at done
     subst done
     exact ⟨rfl, rfl⟩
-  have zero : EligibleKept s pruned := fun i v read held =>
-    ⟨v, by rw [pruneSame.1]; exact read, held⟩
-  have first : EligibleKept pruned updated :=
-    foldlM_ok_invariant (EligibleKept pruned)
-      (fun _ _ _ held step => held.trans (eligibleKept_updateRegistryEntryElectra pq step))
-      (.refl _) pass
-  have passSlot : updated.slot = pruned.slot :=
-    foldlM_ok_invariant (fun b => b.slot = pruned.slot)
-      (fun _ x _ held step =>
-        (updateRegistryEntryElectra_other pq step (Nat.succ_ne_self x)).1.trans held) rfl pass
-  have queued := pass_queued pq pass
-  -- The seat updates give an activation epoch only to a funded candidate.
+  have zero : EligibleKept s pruned := .of_data (congrArg (·.data) pruneSame.1)
+  -- The seat updates give an activation epoch only to a newcomer with an eligibility epoch.
   have written := seatWritten_processSeatUpdates seatedOk
-  have second : EligibleKept updated seated := by
+  have second : EligibleKept pruned seated := by
     intro i v read held
     obtain ⟨w, later, wv, change⟩ := written.2 i v read
     refine ⟨w, later, fun assigned => ?_⟩
     have elig : w.activationEligibilityEpoch = v.activationEligibilityEpoch := by
       rw [← wv]
-    rcases change with same | ⟨_, ⟨index, named, candidate⟩, booked⟩
+    rcases change with same | ⟨_, ⟨index, named, candidate, newcomer⟩, _⟩
     · exact elig ▸ held (same ▸ assigned)
     · intro farElig
-      unfold isSeatCandidate at candidate
-      rw [named, read] at candidate
-      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at candidate
-      have edge := queued i v read (elig ▸ farElig) candidate.1.2
-      have epochs : getCurrentEpoch updated = getCurrentEpoch pruned := by
-        simp only [getCurrentEpoch, passSlot]
-      rw [epochs, edge] at booked
-      have top := w.activationEpoch.toNat_lt
+      rw [← named] at read
+      have low := eligibility_le_finalized read candidate newcomer
+      rw [← elig, farElig, pruneSame.2] at low
+      have := s.finalizedCheckpoint.epoch.toNat_lt
       have value : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-      exact assigned (UInt64.toNat_inj.mp (by rw [value] at booked ⊢; omega))
+      rw [UInt64.le_iff_toNat_le, value] at low
+      exact finalized (UInt64.toNat_inj.mp (by rw [value]; omega))
   -- The exits of unseated entrants change no activation or eligibility epoch.
   have third : EligibleKept seated t := by
     intro i v read held
@@ -590,100 +557,11 @@ theorem eligibleKept_processRegistryUpdates (pq : .pq ≤ fork) {s t : BeaconSta
     · intro assigned
       rw [wEq] at assigned ⊢
       exact held assigned
-  exact zero.trans (first.trans (second.trans third))
+  exact zero.trans (second.trans third)
 
-/-! ## A PQ deposit keeps Q
+/-! ## A pending deposit keeps Q
 
-A top-up books only a refill candidate, which is active, so it writes no activation epoch.
-
-A new validator is registered or exits at once, and neither writes an activation epoch. -/
-
-/-- From PQ, a replacement keeps Q when its entering index has an activation epoch, or an
-eligibility epoch. -/
-private theorem eligibleKept_replaceAttestingValidator {pq : .pq ≤ fork}
-    {s t : BeaconState preset fork} {replaced index : ValidatorIndex} {effectiveBalance : Gwei}
-    (ready : ∀ v, s.validators.data[index.toNat]? = some v →
-      v.activationEpoch = FAR_FUTURE_EPOCH → v.activationEligibilityEpoch ≠ FAR_FUTURE_EPOCH)
-    (computed : replaceAttestingValidator config s pq replaced index effectiveBalance = .ok t) :
-    EligibleKept s t := by
-  unfold replaceAttestingValidator at computed
-  obtain ⟨⟨moved, _⟩, movedOk, rest⟩ := bind_ok_iff.mp computed
-  have first := eligibleKept_moveToAttestingSet ready movedOk
-  dsimp only at rest
-  split at rest
-  · split at rest
-    · simp only [pure, Except.pure, Except.ok.injEq] at rest
-      subst rest
-      exact first.trans (.of_data rfl)
-    · cases rest
-  · cases rest
-
-/-- From PQ, a replacement of the smallest holder keeps Q under the same condition. -/
-private theorem eligibleKept_replaceSmallestAttestingValidator {pq : .pq ≤ fork}
-    {s t : BeaconState preset fork} {index : ValidatorIndex} {effectiveBalance : Gwei}
-    {won : Bool}
-    (ready : ∀ v, s.validators.data[index.toNat]? = some v →
-      v.activationEpoch = FAR_FUTURE_EPOCH → v.activationEligibilityEpoch ≠ FAR_FUTURE_EPOCH)
-    (computed : replaceSmallestAttestingValidator config s pq index effectiveBalance =
-      .ok (t, won)) : EligibleKept s t := by
-  unfold replaceSmallestAttestingValidator at computed
-  obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
-  -- Each early return keeps the state; otherwise a replacement runs.
-  have early : ∀ {u : BeaconState preset fork} {b : Bool},
-      (pure (s, false) : Except AccessorError _) = .ok (u, b) → EligibleKept s u := by
-    intro u b same
-    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at same
-    rw [← same.1]
-    exact .refl _
-  split at computed
-  · exact early computed
-  obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
-  split at computed
-  all_goals first
-    | exact early computed
-    | (split at computed
-       all_goals first
-         | exact early computed
-         | (obtain ⟨_, replacedOk, done⟩ := bind_ok_iff.mp computed
-            simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at done
-            rw [← done.1]
-            exact eligibleKept_replaceAttestingValidator ready replacedOk))
-
-/-- From PQ, a top-up keeps Q at every old index, with no premise.
-
-It books only a refill candidate, which is active, so it has an activation epoch. -/
-theorem eligibleKept_applyTopUp {pq : .pq ≤ fork} {s t : BeaconState preset fork}
-    {index : ValidatorIndex} {amount : Gwei}
-    (ok : applyTopUp config s pq index amount = .ok t) : EligibleKept s t := by
-  unfold applyTopUp at ok
-  obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp ok
-  have first : EligibleKept s credited :=
-    .of_data (congrArg (·.data) (increaseBalance_validators credit))
-  split at rest
-  rotate_left
-  · simp only [pure, Except.pure, Except.ok.injEq] at rest
-    subst rest
-    exact first
-  rename_i candidate
-  obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
-  obtain ⟨⟨replaced, won⟩, replacedOk, done⟩ := bind_ok_iff.mp rest
-  simp only [pure, Except.pure, Except.ok.injEq] at done
-  subst done
-  refine first.trans (eligibleKept_replaceSmallestAttestingValidator (fun v read far => ?_)
-    replacedOk)
-  -- A refill candidate is active, so its activation epoch is below `FAR_FUTURE_EPOCH`.
-  exfalso
-  unfold isRefillCandidate at candidate
-  rw [read] at candidate
-  simp only [Bool.and_eq_true, isActiveValidator, decide_eq_true_eq] at candidate
-  have act := candidate.2.1
-  have exit := candidate.2.2
-  rw [far] at act
-  have := v.exitEpoch.toNat_lt
-  have value : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-  rw [UInt64.le_iff_toNat_le, value] at act
-  rw [UInt64.lt_iff_toNat_lt] at exit
-  omega
+A top-up writes only a balance, and a new validator joins at a new index. -/
 
 /-- An appended validator leaves Q at every old index. -/
 private theorem EligibleKept.push {s t : BeaconState preset fork} {x : Validator}
@@ -694,38 +572,13 @@ private theorem EligibleKept.push {s t : BeaconState preset fork} {x : Validator
   have inside := (Array.getElem?_eq_some_iff.mp read).1
   simp [Nat.ne_of_lt inside, read]
 
-/-- A PQ pending deposit keeps Q at every old index, with no premise. -/
-theorem eligibleKept_applyPendingDepositPq {pq : .pq ≤ fork} {s t : BeaconState preset fork}
-    {d : PendingDeposit} (run : applyPendingDepositPq config checks s pq d = .ok t) :
-    EligibleKept s t := by
-  unfold applyPendingDepositPq at run
-  dsimp only at run
-  split at run
-  · simp only [bind_ok_iff, liftAccessor_ok] at run
-    obtain ⟨_, _, top⟩ := run
-    exact eligibleKept_applyTopUp top
-  obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
-  cases creates
-  · cases rest; exact .refl _
-  simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-  obtain ⟨index, _, added, add, v, found, branch⟩ := rest
-  have first : EligibleKept s added := .push (addValidatorToRegistry_validators_eq_push add)
-  -- The exit of the new validator writes only its exit and withdrawable epochs.
-  have exitKept {u : BeaconState preset fork} (exit : (do
-      let w ← liftAccessor (liftArith (addChecked (getCurrentEpoch s)
-        config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
-      liftAccessor (added.setValidator index
-        { v with exitEpoch := getCurrentEpoch s, withdrawableEpoch := w })) = .ok u) :
-      EligibleKept s u := by
-    simp only [bind_ok_iff, liftAccessor_ok] at exit
-    obtain ⟨_, _, set⟩ := exit
-    exact first.trans (.setValidator found set (assignedEligible_of_marks rfl rfl))
-  split at branch
-  · -- A registered entrant only gains a registration.
-    simp only [pure, Except.pure, Except.ok.injEq] at branch
-    subst branch
-    exact first.trans (.of_data rfl)
-  · exact exitKept branch
+/-- A pending deposit keeps Q at every old index, with no premise. -/
+theorem eligibleKept_applyPendingDeposit {s t : BeaconState preset fork} {d : PendingDeposit}
+    (run : applyPendingDeposit config checks s d = .ok t) : EligibleKept s t :=
+  applyPendingDeposit_of EligibleKept EligibleKept.refl (fun one two => one.trans two)
+    (fun h => .of_data (congrArg (·.data) (increaseBalance_validators h)))
+    (fun h => .push (addValidatorToRegistry_validators_eq_push h)) (fun _ _ _ _ => .of_data rfl)
+    run
 
 /-- The end of the consolidation queue moves on, and Q holds at every old index below FAR.
 
@@ -764,10 +617,10 @@ theorem bookedKept_processPendingDeposits_of_pq (pq : .pq ≤ fork)
     {s t : BeaconState preset fork}
     (computed : processPendingDepositsAtFork config checks s (Nat.le_trans (by decide) pq) =
       .ok t) : BookedKept (Nat.le_trans (by decide) pq) s t := by
-  simp only [processPendingDepositsAtFork, pq, ↓reduceDIte] at computed
+  simp only [processPendingDepositsAtFork] at computed
   exact processPendingDeposits_of (BookedKept _) BookedKept.refl (fun one two => one.trans two)
-    (fun ok => ⟨(earliestLeLaws _).applyPendingDepositPq ok,
-      fun _ => eligibleKept_applyPendingDepositPq ok⟩)
+    (fun ok => ⟨(earliestLeLaws _).applyPendingDeposit ok,
+      fun _ => eligibleKept_applyPendingDeposit ok⟩)
     (fun _ _ _ => .of_kept (UInt64.le_refl _) (.of_data rfl)) computed
 
 /-- From PQ, the deposit stage is in the relation, given a PQ fork epoch below `FAR_FUTURE_EPOCH`.
@@ -783,11 +636,12 @@ theorem bookedKept_processPendingDeposits (pq : .pq ≤ fork)
 
 /-- From PQ, each stage of an epoch other than the deposit stage keeps Q at old indices.
 
-Only the registry stage writes epochs of a validator.
+The seat pass needs a finalized epoch below `FAR_FUTURE_EPOCH`.
 
 The effective balance stage writes only effective balances. -/
 private theorem eligibleKept_stage (pq : .pq ≤ fork) {k : EpochStage}
     (deposits : k ≠ .pendingDeposits) {s t : BeaconState preset fork}
+    (finalized : k = .seats → s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
     (action : EpochStage.action config checks k s = .ok t) : EligibleKept s t := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
@@ -811,6 +665,9 @@ private theorem eligibleKept_stage (pq : .pq ≤ fork) {k : EpochStage}
   case registry => exact eligibleKept_processRegistryUpdates pq edge
   case slashings => rw [processSlashings_frame edge]; exact .of_data rfl
   case pendingDeposits => exact absurd rfl deposits
+  case seats =>
+    obtain ⟨_, _, prunedOk, seatedOk, exited⟩ := edge
+    exact eligibleKept_seatPass pq (finalized rfl) prunedOk seatedOk exited
   case pendingConsolidations =>
     -- The pass writes only effective balances.
     intro i v read held
@@ -852,11 +709,13 @@ private theorem eligibleKept_stage (pq : .pq ≤ fork) {k : EpochStage}
 
 /-- From PQ, each stage of an epoch is in the relation.
 
-Only the registry and deposit stages write epochs of a validator.
+The seat pass needs a finalized epoch below `FAR_FUTURE_EPOCH`.
 
 The effective balance stage writes only effective balances. -/
 private theorem bookedKept_stage (pq : .pq ≤ fork) {k : EpochStage}
-    {s t : BeaconState preset fork} (action : EpochStage.action config checks k s = .ok t) :
+    {s t : BeaconState preset fork}
+    (finalized : k = .seats → s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
+    (action : EpochStage.action config checks k s = .ok t) :
     BookedKept (Nat.le_trans (by decide) pq) s t := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
@@ -882,16 +741,92 @@ private theorem bookedKept_stage (pq : .pq ≤ fork) {k : EpochStage}
     case payments => exact earliestLe_eq (by rw [processBuilderPendingPayments_eq edge])
     case participation => exact earliestLe_eq (by rw [← edge]; rfl)
     all_goals exact absurd ⟨nofun, nofun, nofun⟩ ordinary
-  exact .of_kept earliest (eligibleKept_stage pq deposits action)
+  exact .of_kept earliest (eligibleKept_stage pq deposits finalized action)
 
-/-- From PQ, an epoch is in the relation.
+/-- A stage other than justification keeps the finalized checkpoint. -/
+private theorem finalized_stage {k : EpochStage} (other : k ≠ .justification)
+    {s t : BeaconState preset fork} (action : EpochStage.action config checks k s = .ok t) :
+    t.finalizedCheckpoint = s.finalizedCheckpoint := by
+  by_cases ordinary : k ≠ .payments ∧ k ≠ .participation ∧ k ≠ .pendingDeposits
+  · exact (mutatorEpochFrameLaws.toEpochStepLaws.epochEdge
+      ⟨other, ordinary.1, ordinary.2.1, ordinary.2.2⟩ action).finalized
+  have edge := EpochStage.action_cases.mp action
+  cases k <;> simp only [EpochStage.Edge] at edge
+  case payments =>
+    split at edge
+    · rw [processBuilderPendingPayments_eq edge]
+    · rw [edge]
+  case participation =>
+    split at edge
+    · subst edge
+      rfl
+    · simp only [processParticipationRecordUpdates, pure, Except.pure, Except.ok.injEq] at edge
+      subst edge
+      rfl
+  case pendingDeposits =>
+    split at edge
+    · exact (frame_processPendingDeposits edge).finalized
+    · rw [edge]
+  all_goals exact absurd ⟨nofun, nofun, nofun⟩ ordinary
 
-The end of the queue never moves back within the epoch. -/
+/-- A relation holds across an epoch when it holds across each stage, given old checkpoints below
+`FAR_FUTURE_EPOCH`.
+
+Each stage may assume, for the seat pass, a finalized epoch below FAR: justification finalizes
+only an old checkpoint, and no later stage writes the finalized checkpoint. -/
+theorem processEpoch_of_stages_finalized
+    (R : BeaconState preset fork → BeaconState preset fork → Prop)
+    (refl : ∀ s, R s s) (trans : ∀ {a b c}, R a b → R b c → R a c)
+    (stage : ∀ (k : EpochStage) (a b : BeaconState preset fork),
+      EpochStage.action config checks k a = .ok b →
+      (k = .seats → a.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH) → R a b)
+    {s t : BeaconState preset fork}
+    (checkpoints : s.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
+      s.currentJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
+      s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
+    (computed : processEpoch config checks s = .ok t) : R s t := by
+  obtain ⟨before, next, pre, justified, post⟩ := processEpoch_cut .justification computed
+  have none : EpochStage.stagesBefore .justification = [] := rfl
+  have start : before = s :=
+    pre.eq_of_forall_ok_self fun k member => by rw [none] at member; cases member
+  subst start
+  -- Justification finalizes the old finalized checkpoint or an old justified one.
+  have nextFinal : next.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH := by
+    have edge := EpochStage.action_cases.mp justified
+    simp only [EpochStage.Edge] at edge
+    rcases processJustificationAndFinalization_ok edge with rfl | ⟨_, _, _, weighed⟩
+    · exact checkpoints.2.2
+    · obtain ⟨-, -, final, -⟩ := weighJustificationAndFinalization_checkpoints weighed
+      rcases final with same | same | same <;> rw [same]
+      exacts [checkpoints.2.2, checkpoints.1, checkpoints.2.1]
+  have first := stage _ _ _ justified (fun seats => absurd seats (by decide))
+  have rest := post.transport
+    (fun a b => a.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH →
+      R a b ∧ b.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
+    (fun _ far => ⟨refl _, far⟩)
+    (by
+      intro a b c one two far
+      exact ⟨trans (one far).1 (two (one far).2).1, (two (one far).2).2⟩)
+    (fun k member a b action far =>
+      have other : k ≠ .justification := by
+        rintro rfl
+        exact absurd member (by decide)
+      ⟨stage k a b action (fun _ => far), (finalized_stage other action) ▸ far⟩)
+  exact trans first (rest nextFinal).1
+
+/-- From PQ, an epoch is in the relation, given old checkpoints below `FAR_FUTURE_EPOCH`.
+
+The end of the queue never moves back within the epoch.
+
+On a run from a state that meets `Invariant`, the premise holds. -/
 theorem bookedKept_processEpoch_of_pq (pq : .pq ≤ fork) {s t : BeaconState preset fork}
+    (checkpoints : s.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
+      s.currentJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
+      s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
     (computed : processEpoch config checks s = .ok t) :
     BookedKept (Nat.le_trans (by decide) pq) s t :=
-  (processEpoch_trace computed).transport (BookedKept _) BookedKept.refl
-    (fun one two => one.trans two) fun _ _ _ _ action => bookedKept_stage pq action
+  processEpoch_of_stages_finalized (BookedKept _) BookedKept.refl (fun one two => one.trans two)
+    (fun _ _ _ action finalized => bookedKept_stage pq finalized action) checkpoints computed
 
 -- `live` keeps its name so that existing readers keep their arguments, named ones included.
 set_option linter.unusedVariables false in
@@ -900,12 +835,77 @@ set_option linter.unusedVariables false in
 The premise is unused; `bookedKept_processEpoch_of_pq` drops it. -/
 theorem bookedKept_processEpoch (pq : .pq ≤ fork)
     (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+    (checkpoints : s.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
+      s.currentJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
+      s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
     (computed : processEpoch config checks s = .ok t) :
     BookedKept (Nat.le_trans (by decide) pq) s t :=
-  bookedKept_processEpoch_of_pq pq computed
+  bookedKept_processEpoch_of_pq pq checkpoints computed
 
-/-- From PQ, a slot is in the relation. -/
+/-- A slot keeps the old checkpoints below `FAR_FUTURE_EPOCH`.
+
+The slot has a successor, so its epoch and the one before are below FAR; justification moves the
+checkpoints only among the old ones and these two epochs. -/
+theorem checkpoints_advanceSlot {s t : BeaconState preset fork}
+    (checkpoints : s.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
+      s.currentJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
+      s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
+    (computed : advanceSlot config checks s = .ok t) :
+    t.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
+      t.currentJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
+      t.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps computed
+  obtain ⟨_, cached⟩ := processSlot_ok run.cachedOk
+  have cachedSame : run.cached.previousJustifiedCheckpoint = s.previousJustifiedCheckpoint ∧
+      run.cached.currentJustifiedCheckpoint = s.currentJustifiedCheckpoint ∧
+      run.cached.finalizedCheckpoint = s.finalizedCheckpoint ∧ run.cached.slot = s.slot := by
+    rw [cached]
+    exact ⟨rfl, rfl, rfl, rfl⟩
+  show run.epoched.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
+    run.epoched.currentJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
+    run.epoched.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH
+  obtain ⟨_, crossed⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+  · obtain ⟨justified, justifiedOk, frame⟩ := processEpoch_frame crossed
+    rw [frame.toFrame.previousJustified, frame.toFrame.currentJustified,
+      frame.toFrame.finalized]
+    -- The epoch of the slot, and the one before it, are below FAR.
+    have value : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+    have next := run.next_toNat
+    have nextLt := run.next.toNat_lt
+    have current : getCurrentEpoch run.cached ≠ FAR_FUTURE_EPOCH := by
+      intro far
+      have := congrArg UInt64.toNat far
+      rw [getCurrentEpoch_toNat, value, cachedSame.2.2.2] at this
+      have := Nat.div_le_self s.slot.toNat preset.SLOTS_PER_EPOCH.toNat
+      omega
+    have previous : getPreviousEpoch run.cached ≠ FAR_FUTURE_EPOCH := by
+      intro far
+      have := congrArg UInt64.toNat far
+      rw [getPreviousEpoch_toNat, value] at this
+      have := (getCurrentEpoch run.cached).toNat_lt
+      exact current (UInt64.toNat_inj.mp (by rw [value]; omega))
+    rcases processJustificationAndFinalization_ok justifiedOk with rfl | ⟨_, _, _, weighed⟩
+    · rw [cachedSame.1, cachedSame.2.1, cachedSame.2.2.1]
+      exact checkpoints
+    obtain ⟨prev, cur, final, -⟩ := weighJustificationAndFinalization_checkpoints weighed
+    rw [cachedSame.2.1] at prev
+    refine ⟨by rw [prev]; exact checkpoints.2.1, ?_, ?_⟩
+    · rcases cur with same | same | same
+      · rw [same, cachedSame.2.1]; exact checkpoints.2.1
+      · rw [same]; exact previous
+      · rw [same]; exact current
+    · rcases final with same | same | same <;> rw [same]
+      · rw [cachedSame.2.2.1]; exact checkpoints.2.2
+      · rw [cachedSame.1]; exact checkpoints.1
+      · rw [cachedSame.2.1]; exact checkpoints.2.1
+  · rw [same, cachedSame.1, cachedSame.2.1, cachedSame.2.2.1]
+    exact checkpoints
+
+/-- From PQ, a slot is in the relation, given old checkpoints below `FAR_FUTURE_EPOCH`. -/
 theorem bookedKept_advanceSlot_of_pq (pq : .pq ≤ fork) {s t : BeaconState preset fork}
+    (checkpoints : s.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
+      s.currentJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
+      s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
     (computed : advanceSlot config checks s = .ok t) :
     BookedKept (Nat.le_trans (by decide) pq) s t := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
@@ -914,7 +914,7 @@ theorem bookedKept_advanceSlot_of_pq (pq : .pq ≤ fork) {s t : BeaconState pres
     .of_kept (earliestLe_eq (by rw [cached])) (.of_data (by rw [cached]))
   have second : BookedKept (Nat.le_trans (by decide) pq) run.cached run.epoched := by
     obtain ⟨_, crossed⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
-    · exact bookedKept_processEpoch_of_pq pq crossed
+    · exact bookedKept_processEpoch_of_pq pq (by rw [cached]; exact checkpoints) crossed
     · rw [same]
       exact .refl _
   exact first.trans (second.trans (.of_kept (earliestLe_eq rfl) (.of_data rfl)))
@@ -926,9 +926,12 @@ set_option linter.unusedVariables false in
 The premise is unused; `bookedKept_advanceSlot_of_pq` drops it. -/
 theorem bookedKept_advanceSlot (pq : .pq ≤ fork)
     (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+    (checkpoints : s.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
+      s.currentJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
+      s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
     (computed : advanceSlot config checks s = .ok t) :
     BookedKept (Nat.le_trans (by decide) pq) s t :=
-  bookedKept_advanceSlot_of_pq pq computed
+  bookedKept_advanceSlot_of_pq pq checkpoints computed
 
 /-! ## A block and the PQ upgrade keep Q, with no premise -/
 
@@ -1002,7 +1005,8 @@ theorem activatedEligible_upgradeToPq {pre : BeaconState preset .hegota}
 
 It activates only a validator whose eligibility epoch is at most the finalized epoch.
 
-From PQ that write never runs, so the PQ stages need no premise on the finalized epoch. -/
+From PQ that write never runs; the seat pass needs the same premise (`eligibleKept_seatPass`).
+-/
 theorem eligibleKept_updateRegistryEntryElectra_of_finalized {activation : Epoch}
     {s t : BeaconState preset fork} {position : Nat}
     (finalized : s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)

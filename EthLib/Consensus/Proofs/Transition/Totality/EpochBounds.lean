@@ -611,6 +611,12 @@ private theorem processEpoch_validators_size_le {fork : Base.Fork} {s t : Beacon
       split at edge
       · exact (processPendingConsolidations_kept edge).1.size_eq
       · exact edge ▸ rfl
+    case seats =>
+      simp only [EpochStage.Edge] at edge
+      split at edge
+      · obtain ⟨_, _, prunedOk, seatedOk, exitedOk⟩ := edge
+        exact (sameSizes_seatPass prunedOk seatedOk exitedOk).1
+      · exact edge ▸ rfl
     all_goals
       exact congrArg (·.data.size) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩)
   have before := same head (by decide)
