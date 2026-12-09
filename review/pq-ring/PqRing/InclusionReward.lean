@@ -2,6 +2,11 @@ import PqRing.Model
 import EthLib.Base.Except
 import EthLib.Base.Proofs.MapM
 import EthLib.Base.Proofs.Uint64
+import EthLib.Consensus.Proofs.Participation
+import EthLib.Consensus.Proofs.Transition.BlockRewards
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Data.Fintype.Fin
+import Mathlib.Algebra.Order.BigOperators.Group.Finset
 
 /-!
 # Ring: the proposer's inclusion reward (L6, #13 r683)
@@ -143,5 +148,54 @@ theorem attestationProposerReward_le {s : RingState preset} {targetEpoch : Epoch
   simp only [UInt64.toNat_zero, Nat.zero_add] at sum
   rw [UInt64.toNat_div, denominator]
   exact Nat.le_trans (Nat.div_mul_le_self _ _) sum
+
+/-! ## The flag potential
+
+Each set flag of position `j` holds `R j · w_f`, a bound on the numerator its setting adds.
+
+A call adds its numerator to the potential, so over an epoch the numerators sum to at most the
+potential of all flags. -/
+
+/-- The potential of one position's flags: `Σ_f [f set] · R j · w_f`. -/
+def flagPotential (R : Nat → Nat) (j : Nat) (flags : ParticipationFlags) : Nat :=
+  ∑ f : Fin PARTICIPATION_FLAG_WEIGHTS.length,
+    if hasFlag flags f.val.toUInt64 then R j * PARTICIPATION_FLAG_WEIGHTS[f].toNat else 0
+
+/-- The potential of a participation array: the sum over its positions. -/
+def participationPotential (R : Nat → Nat) (participation : Array ParticipationFlags) : Nat :=
+  ∑ j ∈ Finset.range participation.size, (participation[j]?.map (flagPotential R j)).getD 0
+
+/-- The flag weights sum to 54. -/
+theorem sum_flagWeights :
+    ∑ f : Fin PARTICIPATION_FLAG_WEIGHTS.length, PARTICIPATION_FLAG_WEIGHTS[f].toNat = 54 := by
+  decide
+
+/-- A position's potential is at most `R j · 54`, the potential of all three flags. -/
+theorem flagPotential_le (R : Nat → Nat) (j : Nat) (flags : ParticipationFlags) :
+    flagPotential R j flags ≤ R j * 54 := by
+  unfold flagPotential
+  rw [← sum_flagWeights, Finset.mul_sum]
+  refine Finset.sum_le_sum fun f _ => ?_
+  split
+  · exact Nat.le_refl _
+  · exact Nat.zero_le _
+
+/-- Setting a flag that was not set raises the potential by `R j · w_f`. -/
+theorem flagPotential_addFlag (R : Nat → Nat) (j : Nat) (flags : ParticipationFlags)
+    (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length)
+    (unset : hasFlag flags flag.val.toUInt64 = false) :
+    flagPotential R j (addFlag flags flag.val.toUInt64) =
+      flagPotential R j flags + R j * PARTICIPATION_FLAG_WEIGHTS[flag].toNat := by
+  unfold flagPotential
+  rw [show R j * PARTICIPATION_FLAG_WEIGHTS[flag].toNat =
+      ∑ f : Fin PARTICIPATION_FLAG_WEIGHTS.length,
+        if f = flag then R j * PARTICIPATION_FLAG_WEIGHTS[f].toNat else 0 by simp,
+    ← Finset.sum_add_distrib]
+  refine Finset.sum_congr rfl fun other _ => ?_
+  by_cases same : other = flag
+  · subst same
+    simp [hasFlag_addFlag, unset]
+  · rw [hasFlag_addFlag_of_ne flags same]
+    simp [same]
 
 end EthLib.Consensus.Ring
