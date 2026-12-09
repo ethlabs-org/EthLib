@@ -270,11 +270,13 @@ theorem withdrawalMaxEffectiveBalance_le_capMaxAt {preset : Preset} (caps : CapO
 
 Before PQ it is the cap of the validator.
 
-From PQ it is the larger of that cap and `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+With compounding credentials from PQ, it is the cap or `MAX_EFFECTIVE_BALANCE_ELECTRA`, if larger.
 
-That term is the largest cap before PQ, so the bound does not fall at the upgrade. -/
+That term is their cap before PQ, so the bound does not fall at the upgrade (r547).
+
+Other credentials keep their cap, `MIN_ACTIVATION_BALANCE`, across the upgrade. -/
 def capBoundAt (preset : Preset) (fork : Base.Fork) (validator : Validator) : Gwei :=
-  if .pq ≤ fork then
+  if .pq ≤ fork ∧ hasCompoundingWithdrawalCredential validator = true then
     max (withdrawalMaxEffectiveBalance preset fork validator) preset.MAX_EFFECTIVE_BALANCE_ELECTRA
   else withdrawalMaxEffectiveBalance preset fork validator
 
@@ -283,15 +285,22 @@ theorem capBoundAt_of_lt_pq {preset : Preset} {fork : Base.Fork} (early : fork <
     (validator : Validator) :
     capBoundAt preset fork validator = withdrawalMaxEffectiveBalance preset fork validator := by
   have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt early
-  simp only [capBoundAt, notPq, ↓reduceIte]
+  simp only [capBoundAt, notPq, false_and, ↓reduceIte]
 
-/-- From PQ the bound is the larger of the cap and `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
-theorem capBoundAt_of_pq {preset : Preset} {fork : Base.Fork} (pq : .pq ≤ fork)
-    (validator : Validator) :
+/-- Without compounding credentials the bound is the cap. -/
+theorem capBoundAt_of_not_compounding {preset : Preset} {fork : Base.Fork} {validator : Validator}
+    (other : hasCompoundingWithdrawalCredential validator = false) :
+    capBoundAt preset fork validator = withdrawalMaxEffectiveBalance preset fork validator := by
+  simp only [capBoundAt, other, Bool.false_eq_true, and_false, ↓reduceIte]
+
+/-- From PQ, with compounding credentials, the bound is the cap or `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+-/
+theorem capBoundAt_of_pq {preset : Preset} {fork : Base.Fork} {validator : Validator}
+    (pq : .pq ≤ fork) (compounding : hasCompoundingWithdrawalCredential validator = true) :
     capBoundAt preset fork validator =
       max (withdrawalMaxEffectiveBalance preset fork validator)
         preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
-  simp only [capBoundAt, pq, ↓reduceIte]
+  simp only [capBoundAt, pq, compounding, and_self, ↓reduceIte]
 
 /-- The cap of a validator is at most its bound. -/
 theorem withdrawalMaxEffectiveBalance_le_capBoundAt {preset : Preset} {fork : Base.Fork}
@@ -302,18 +311,35 @@ theorem withdrawalMaxEffectiveBalance_le_capBoundAt {preset : Preset} {fork : Ba
   · exact Std.left_le_max
   · exact UInt64.le_refl _
 
-/-- A cap that does not fall within a fork gives a bound that does not fall. -/
+/-- A cap that does not fall, with compounding credentials kept, gives a bound that does not fall.
+-/
 theorem capBoundAt_mono {preset : Preset} {fork : Base.Fork} {v w : Validator}
     (rises : withdrawalMaxEffectiveBalance preset fork v ≤
-      withdrawalMaxEffectiveBalance preset fork w) :
+      withdrawalMaxEffectiveBalance preset fork w)
+    (kept : hasCompoundingWithdrawalCredential v = true →
+      hasCompoundingWithdrawalCredential w = true) :
     capBoundAt preset fork v ≤ capBoundAt preset fork w := by
   unfold capBoundAt
-  split
-  · simp only [max]
-    split <;> split
-    all_goals simp only [UInt64.le_iff_toNat_le, Nat.not_le] at *
-    all_goals omega
-  · exact rises
+  by_cases pq : Fork.pq ≤ fork
+  · by_cases compounding : hasCompoundingWithdrawalCredential v = true
+    · simp only [pq, compounding, kept compounding, and_self, ↓reduceIte, max]
+      split <;> split
+      all_goals simp only [UInt64.le_iff_toNat_le, Nat.not_le] at *
+      all_goals omega
+    · simp only [pq, compounding, true_and, Bool.false_eq_true, ↓reduceIte]
+      split
+      · exact UInt64.le_trans rises Std.left_le_max
+      · exact rises
+  · simp only [pq, false_and, ↓reduceIte]
+    exact rises
+
+/-- Two validators with one cap and the same compounding test have one bound. -/
+theorem capBoundAt_congr {preset : Preset} {fork : Base.Fork} {v w : Validator}
+    (cap : withdrawalMaxEffectiveBalance preset fork w =
+      withdrawalMaxEffectiveBalance preset fork v)
+    (compounding : hasCompoundingWithdrawalCredential w = hasCompoundingWithdrawalCredential v) :
+    capBoundAt preset fork w = capBoundAt preset fork v := by
+  simp only [capBoundAt, cap, compounding]
 
 /-- The bound of a validator at a fork is at most the largest cap of that fork. -/
 theorem capBoundAt_le_capMaxAt {preset : Preset} (caps : CapOrder preset) (fork : Base.Fork)
@@ -323,7 +349,7 @@ theorem capBoundAt_le_capMaxAt {preset : Preset} (caps : CapOrder preset) (fork 
   split
   · rename_i pq
     have top : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ capMaxAt preset fork := by
-      simpa only [capMaxAt, pq, ↓reduceIte] using caps.pq
+      simpa only [capMaxAt, pq.1, ↓reduceIte] using caps.pq
     simp only [max]
     split <;> assumption
   · exact cap
@@ -455,7 +481,7 @@ def InactivityScoresMatch (state : BeaconState preset fork) : Prop :=
 
 /-- Each effective balance is at most the bound of its validator, at the fork of the state.
 
-Before PQ the bound is the cap. From PQ it is at least `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
+Before PQ the bound is the cap; `capBoundAt` says how it differs from PQ. -/
 def EffectiveBalancesCapped (state : BeaconState preset fork) : Prop :=
   ∀ validator ∈ state.validators.data,
     validator.effectiveBalance ≤ capBoundAt preset fork validator

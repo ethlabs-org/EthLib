@@ -9,7 +9,7 @@ Each validator's effective balance is at most its bound, `capBoundAt`.
 
 Before PQ the bound is the cap of its withdrawal credentials.
 
-From PQ it is the larger of that cap and `MAX_EFFECTIVE_BALANCE_ELECTRA` (r530).
+From PQ, with compounding credentials, it is the cap or `MAX_EFFECTIVE_BALANCE_ELECTRA`, if larger.
 
 Genesis gives it, and every step keeps it.
 -/
