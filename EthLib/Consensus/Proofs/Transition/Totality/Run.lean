@@ -65,7 +65,7 @@ theorem RunHolds.toChainHolds {start : RunStart} {budget startEpoch : Nat} {fork
     ChainHolds config start BlockStep.zero budget startEpoch 0 state := by
   refine ⟨holds.started, holds.invariant, holds.shaped, holds.wellFormed, holds.resolved,
     holds.early, holds.voted, Nat.zero_le _, ?_, ⟨0, 0, ?_⟩, holds.exiting, holds.queued,
-    holds.flagged, holds.registrations⟩
+    holds.flagged, holds.registrations, fun low => absurd low (by decide)⟩
   · rw [RunStart.afterChain_zero]
     exact holds.bounded
   · -- Before any block, the chain has charged nothing.
@@ -229,7 +229,7 @@ theorem RunHolds.of_advanceSlotAcross {start : RunStart}
   obtain ⟨quietCurrent, quiet⟩ := holds.quiet_of_advanceSlotAcross computed
   exact RunHolds.of_chainHolds (ChainHolds.of_advanceSlotAcross (conditions.toChain consolidation)
     fits (holds.toChainHolds (holds.budgeted conditions within)) within (holds.signers signers)
-    reserveFree (fun _ => delays) computed)
+    reserveFree (fun _ => delays) (fun low => absurd low (by decide)) computed)
     quietCurrent quiet
 
 /-- A run of slots succeeds and keeps a fact when each of its slot advances does. -/

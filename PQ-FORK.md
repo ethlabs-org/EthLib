@@ -350,6 +350,31 @@ Their penalty bound goes through `RewardsFitBeforeAltair` and the Rewards lemmas
 Reading the step's fork there would give the 32 ETH cap at every pre-Altair step.
 That port is the follow-up row (r602, owner T-6de4662d, after the gate): runs ending before PQ then get `9 * 10^6` back.
 
+### The mainnet chain run covers only chains that stay before PQ
+
+**The mainnet chain-run instance covers only chains that stay pre-PQ, not PQ anchors or crossings.**
+`BlockStep.mainnet` sets `top := .hegota`, so its bounds read the largest effective balance before PQ, 2048 ETH.
+`ChainHolds` gains `regime : step.top < .pq → fork < .pq`, so a chain with this step starts before PQ and stays there.
+On `Config.mainnet` the PQ fork epoch is `FAR_FUTURE_EPOCH`, so a chain that ends by epoch `2^40 + 6500` never reaches it (`pqForkEpoch_mainnet`).
+The mainnet theorems keep their premises, but their `ChainHolds` anchor must now be before PQ; the Altair witness discharges it by `decide`.
+
+- **Declarations:** `BlockStep` gains `top : Fork := .pq`, and `ChainHolds` gains `regime` (`Proofs/Transition/Totality/ChainHolds`).
+  `BlockStep.Covers` reads `largestEffectiveBalanceAt step.top` in `whistle`, `slashed` and `ceiling`, and `departureRewardAt step.top` in `departures` (`ChainBlock`).
+  `Preset.departureWeight` and `Preset.departureReward` become `departureWeightAt` and `departureRewardAt`, which read `largestEffectiveBalanceAt` of a fork; at `.pq` they are the old values.
+  `activeBalanceAt_previous_le` and `flagRewardWeight_le_departing` (`Departures`), and `processBlock_slashedBalanceSum_le_count` and `slashingTurn_slashed_le` (`SlashedBlock`), read the figure of the state's fork; that is stronger, since it is at most the old figure.
+  `Preset.largestEffectiveBalanceAt` moves from `RunHypotheses` to `Rewards`, with `capBoundAt_le_largestEffectiveBalanceAt` and `largestEffectiveBalanceAt_le_of_regime`.
+- **Where the regime enters:** a slot run takes `step.top < .pq → next.fork < .pq` for the fork it ends at, beside its `delays` premise.
+  A block takes it for its own fork (`ChainHolds.of_stateTransitionAcross`, `slashValidator_total_of_block`); Includable discharges it from its `x.fork < .pq`.
+  Only the theorems whose end state is not given take an epoch condition, `topped : step.top < .pq → lastEpoch < config.PQ_FORK_EPOCH.toNat` (`ChainHolds.of_chainReaches`, `ChainHolds.processSlotsAcross_exists_ok`, `processSlotsAcross_exists_ok_of_chain`).
+  `advanceSlotsAcross_fork_lt_pq` derives the regime there, since an upgrade to PQ is due only at the PQ fork epoch.
+  `RunHolds.toChainHolds_step` takes the regime of its state.
+  A step with the default `top := .pq` needs neither.
+- **Reason:** `largestEffectiveBalance` includes `MAX_EFFECTIVE_BALANCE_PQ`, 8192 ETH, so ChainRun's `Preset.mainnet.largestEffectiveBalance = 2048 * 10 ^ 9` is false (r677).
+  At the mainnet top load of 37,781,504 validators, the departure bound needs 18,876,240,124,313,600 Gwei at 2048 ETH and 75,504,960,421,691,392 Gwei at 8192 ETH, against `departures` = 19,000,000,000,000,000.
+  Raising `departures` raises the top of the potential by about 5.7·10^16 Gwei, so `whistle` and `slashed` would then fail too.
+  The form is workbench#13 7562715744, accepted with changes in r679.
+- **Open:** a mainnet step for chains that reach PQ, `BlockStep.mainnetPq` with `top := .pq` and constants recomputed at 8192 ETH, is the next row.
+
 ### Registry totality for generic configurations
 
 `processRegistryUpdates_total_of_electra` gains `fork < .pq` after its Electra lower bound; its success and post-state conclusions stay unchanged.

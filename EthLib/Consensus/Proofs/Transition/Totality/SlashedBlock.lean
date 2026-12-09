@@ -631,9 +631,9 @@ def blockSlashingCount (body : BeaconBlockBody preset fork) : Nat :=
 
 section Counted
 
-/-- Each effective balance is at most the largest cap. -/
+/-- Each effective balance is at most the largest one read at the fork. -/
 private def Bounded (state : BeaconState preset fork) : Prop :=
-  ∀ j, effectiveAt ⟨fork, state⟩ j ≤ preset.largestEffectiveBalance
+  ∀ j, effectiveAt ⟨fork, state⟩ j ≤ preset.largestEffectiveBalanceAt fork
 
 private theorem Bounded.of_capped {state : BeaconState preset fork}
     (capped : EffectiveBalancesCapped state) : Bounded state := by
@@ -644,17 +644,8 @@ private theorem Bounded.of_capped {state : BeaconState preset fork}
   | some validator =>
     simp only [Option.map_some, Option.getD_some]
     have within := capped validator (Array.mem_of_getElem? read)
-    refine (UInt64.le_iff_toNat_le.mp within).trans ?_
-    -- The bound is the cap, or from PQ at most the larger of it and the Electra cap.
-    unfold capBoundAt
-    have cap := withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork validator
-    split
-    · rw [UInt64.max_def]
-      split
-      · unfold Preset.largestEffectiveBalance
-        omega
-      · exact cap
-    · exact cap
+    exact (UInt64.le_iff_toNat_le.mp within).trans
+      (capBoundAt_le_largestEffectiveBalanceAt preset fork validator)
 
 /-- A step that keeps the earlier effective balances and adds no validator keeps the bound. -/
 private theorem Bounded.of_kept {a b : BeaconState preset fork} (bounded : Bounded a)
@@ -686,7 +677,8 @@ private theorem foldlM_counted {α β ε : Type} {step : β → α → Except ε
 private theorem Bounded.slash {a b : BeaconState preset fork} {i : ValidatorIndex}
     {whistleblower : Option ValidatorIndex} (ok : slashValidator config a i whistleblower = .ok b)
     (bounded : Bounded a) :
-    Bounded b ∧ slashedBalanceSum b ≤ slashedBalanceSum a + 1 * preset.largestEffectiveBalance :=
+    Bounded b ∧
+      slashedBalanceSum b ≤ slashedBalanceSum a + 1 * preset.largestEffectiveBalanceAt fork :=
   ⟨bounded.of_kept (effectiveKept_slash ok) (Nat.le_of_eq (sameSizes_slashValidator ok).1),
     (slashedBalanceSum_slash ok).trans
       (Nat.add_le_add_left ((bounded _).trans (Nat.le_of_eq (Nat.one_mul _).symm)) _)⟩
@@ -694,11 +686,12 @@ private theorem Bounded.slash {a b : BeaconState preset fork} {i : ValidatorInde
 private theorem Bounded.proposerSlashing {a b : BeaconState preset fork}
     {slashing : ProposerSlashing fork}
     (ok : processProposerSlashing config checks a slashing = .ok b) (bounded : Bounded a) :
-    Bounded b ∧ slashedBalanceSum b ≤ slashedBalanceSum a + 1 * preset.largestEffectiveBalance := by
+    Bounded b ∧
+      slashedBalanceSum b ≤ slashedBalanceSum a + 1 * preset.largestEffectiveBalanceAt fork := by
   have slashed := slashValidator_of_processProposerSlashing ok
   exact Bounded.slash slashed bounded
 
-/-- An attester slashing raises the slashed balances by at most the largest cap per signer.
+/-- An attester slashing raises the slashed balances by at most the fork's largest cap per signer.
 
 The signers are those of its first attestation.
 
@@ -707,10 +700,10 @@ private theorem Bounded.attesterSlashing {a b : BeaconState preset fork}
     {slashing : AttesterSlashing preset fork}
     (ok : processAttesterSlashing config checks a slashing = .ok b) (bounded : Bounded a) :
     Bounded b ∧ slashedBalanceSum b ≤ slashedBalanceSum a +
-      slashing.attestation1.attestingIndices.data.size * preset.largestEffectiveBalance := by
+      slashing.attestation1.attestingIndices.data.size * preset.largestEffectiveBalanceAt fork := by
   have folded := foldlM_slashIfSlashable_of_processAttesterSlashing ok
   have counted := foldlM_counted (fun step : BeaconState preset fork × Bool => Bounded step.1)
-    (fun step => slashedBalanceSum step.1) (fun _ => 1) preset.largestEffectiveBalance
+    (fun step => slashedBalanceSum step.1) (fun _ => 1) (preset.largestEffectiveBalanceAt fork)
     (fun step _ _ ok before => by
       obtain ⟨middle, slashedAny⟩ := step
       obtain ⟨run, rfl⟩ := slashIfSlashable_steps ok
@@ -724,7 +717,7 @@ private theorem Bounded.attesterSlashing {a b : BeaconState preset fork}
 
 /-- The proposer slashings of a body, then a list of attester slashings, keep the bound.
 
-They raise the slashed balances by at most the largest cap for each name that they count. -/
+They raise the slashed balances by at most the fork's largest cap for each name that they count. -/
 private theorem counted_slashings {body : BeaconBlockBody preset fork}
     {attesters : List (AttesterSlashing preset fork)} {a proposed b : BeaconState preset fork}
     (proposersOk : body.proposerSlashings.data.toList.foldlM
@@ -734,13 +727,13 @@ private theorem counted_slashings {body : BeaconBlockBody preset fork}
     Bounded b ∧ slashedBalanceSum b ≤ slashedBalanceSum a +
       (body.proposerSlashings.data.size + (attesters.map fun slashing =>
         slashing.attestation1.attestingIndices.data.size).sum) *
-        preset.largestEffectiveBalance := by
+        preset.largestEffectiveBalanceAt fork := by
   obtain ⟨boundedProposed, proposed⟩ := foldlM_counted Bounded slashedBalanceSum
-    (fun _ => 1) preset.largestEffectiveBalance
+    (fun _ => 1) (preset.largestEffectiveBalanceAt fork)
     (fun _ _ _ ok => Bounded.proposerSlashing ok) proposersOk bounded
   obtain ⟨boundedAttested, attested⟩ := foldlM_counted Bounded slashedBalanceSum
     (fun slashing => slashing.attestation1.attestingIndices.data.size)
-    preset.largestEffectiveBalance
+    (preset.largestEffectiveBalanceAt fork)
     (fun _ _ _ ok => Bounded.attesterSlashing ok) attestersOk boundedProposed
   simp only [List.map_const', List.sum_replicate, Nat.nsmul_eq_mul, Nat.mul_one,
     Array.length_toList] at proposed
@@ -750,7 +743,7 @@ private theorem counted_slashings {body : BeaconBlockBody preset fork}
 
 end Counted
 
-/-- A block raises the slashed balances by at most the largest cap per validator its slashings name.
+/-- A block raises the slashed balances by at most the fork's largest cap per name it slashes.
 
 The effective balances before it must be within their caps. -/
 theorem processBlock_slashedBalanceSum_le_count {engine : ExecutionEngine preset fork}
@@ -758,7 +751,8 @@ theorem processBlock_slashedBalanceSum_le_count {engine : ExecutionEngine preset
     (capped : EffectiveBalancesCapped state)
     (computed : processBlock config checks engine state block = .ok after) :
     slashedBalanceSum after ≤
-      slashedBalanceSum state + blockSlashingCount block.body * preset.largestEffectiveBalance := by
+      slashedBalanceSum state +
+        blockSlashingCount block.body * preset.largestEffectiveBalanceAt fork := by
   obtain ⟨_, _, _, head, sized, proposersOk, slashingsOk, later⟩ := processBlock_slashings computed
   have bounded := (Bounded.of_capped capped).of_kept head.2.1 (Nat.le_of_eq sized)
   have attested := (counted_slashings proposersOk slashingsOk bounded).2
@@ -781,7 +775,7 @@ theorem slashingTurn_slashed_le {engine : ExecutionEngine preset fork}
     --
     -- Each effective balance from before the block is kept.
     turn.validators.data.size = state.validators.data.size ∧ EffectiveKept state turn ∧
-      -- The slashed balances are at most those before the block plus one largest cap per name.
+      -- The slashed balances are at most those before the block plus one fork cap per name.
       --
       -- The names are those of the slashings before the turn.
       slashedBalanceSum turn ≤ slashedBalanceSum state +
@@ -790,7 +784,7 @@ theorem slashingTurn_slashed_le {engine : ExecutionEngine preset fork}
           -- An attester slashing counts each index of its first attestation, with repeats.
           ((block.body.attesterSlashings.data.toList.take j).map fun slashing =>
             slashing.attestation1.attestingIndices.data.size).sum) *
-          preset.largestEffectiveBalance := by
+          preset.largestEffectiveBalanceAt fork := by
   obtain ⟨input, proposed, started, proposersOk, attestersOk⟩ := turned
   rw [← Array.foldlM_toList] at proposersOk
   obtain ⟨head, sized⟩ := Kept.operationsInput started
