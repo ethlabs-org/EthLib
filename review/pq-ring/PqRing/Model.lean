@@ -383,33 +383,40 @@ def updateCore (config : Config) (rc : RingConfig) (s : RingState preset) (epoch
 
 /-- During an inactivity leak, `update_core` admits no entrant.
 
-The core is the previous core less the validators that are no longer candidates, sorted.
+It reads the previous epoch and the set stored for it.
+
+The core is that set's core less the validators that are no longer candidates, sorted.
 
 The entry budget is not reset: `core_entry_balance` gains the departed balance (b46f3d41e). -/
 theorem updateCore_of_leak {config : Config} {rc : RingConfig} {s : RingState preset}
     {epoch : Epoch} {candidates : List ValidatorIndex}
     (leak : isInInactivityLeak s.beacon = .ok true) {result}
     (ok : updateCore config rc s epoch candidates = .ok result) :
-    ∃ (previous : List ValidatorIndex) (departed kept : Gwei),
-      departedBalance s previous ((previous.filter (candidates.contains ·)).dedup) = .ok departed ∧
+    ∃ (previousEpoch : Epoch) (previousSet : AttestingSet) (departed kept : Gwei),
+      arith (subChecked epoch 1) = .ok previousEpoch ∧
+      getAttestingSet s previousEpoch = .ok previousSet ∧
+      departedBalance s previousSet.core
+        ((previousSet.core.filter (candidates.contains ·)).dedup) = .ok departed ∧
       addChecked s.coreEntryBalance departed = .ok kept ∧
       result = ({ s with coreEntryBalance := kept },
-        ((previous.filter (candidates.contains ·)).dedup).mergeSort (· ≤ ·)) := by
+        ((previousSet.core.filter (candidates.contains ·)).dedup).mergeSort (· ≤ ·)) := by
   unfold updateCore at ok
   simp only [transition, leak, Except.mapError, bind, Except.bind, pure, Except.pure,
     ite_true] at ok
   split at ok
   · cases ok
-  · split at ok
+  · rename_i previousEpoch previousEpochOk
+    split at ok
     · cases ok
-    · rename_i previous _
+    · rename_i previousSet previousSetOk
       split at ok
       · cases ok
       · rename_i departed departedOk
         split at ok
         · cases ok
         · rename_i kept keptOk
-          refine ⟨_, departed, kept, departedOk, ?_, (Except.ok.inj ok).symm⟩
+          refine ⟨previousEpoch, previousSet, departed, kept, previousEpochOk, previousSetOk,
+            departedOk, ?_, (Except.ok.inj ok).symm⟩
           unfold arith Except.mapError at keptOk
           split at keptOk
           · cases keptOk
