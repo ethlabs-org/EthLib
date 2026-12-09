@@ -108,7 +108,7 @@ theorem ForkChoiceVotersAttest.of_lt {config : Config} (before : fork < .pq)
 
 /-- A read of the voters is the unslashed list of the state, by activity before PQ and by the
 indices of `getForkChoiceIndices` from PQ. -/
-private theorem forkChoiceBalances_cases {config : Config} {state : BeaconState preset fork}
+theorem forkChoiceBalances_ok_cases {config : Config} {state : BeaconState preset fork}
     {balances : List (ValidatorIndex × Gwei)}
     (read : store.forkChoiceBalances config state = .ok balances) :
     (¬ Fork.pq ≤ fork ∧ balances = unslashedBalancesOf state none) ∨
@@ -176,7 +176,7 @@ theorem stake_supportersOf_eq_sum {config : Config} {node : ForkChoiceNode}
       (balances.map fun entry =>
         if store.voteCountsFor node entry.1 then entry.2.toNat else 0).sum := by
   obtain ⟨voters, rfl⟩ : ∃ voters, balances = unslashedBalancesOf state voters := by
-    rcases forkChoiceBalances_cases read with ⟨-, rfl⟩ | ⟨-, indices, -, rfl⟩
+    rcases forkChoiceBalances_ok_cases read with ⟨-, rfl⟩ | ⟨-, indices, -, rfl⟩
     · exact ⟨none, rfl⟩
     · exact ⟨some indices, rfl⟩
   set entries := unslashedBalancesOf state voters
@@ -274,7 +274,7 @@ theorem attesting_of_mem_supportersOf {config : Config} {state : BeaconState pre
     ∃ validator, state.validators.data[v.toNat]? = some validator ∧
       isAttestingAtFork state v validator (getCurrentEpoch state) = true := by
   obtain ⟨balances, read, listed, -⟩ := mem_supportersOf member
-  rcases forkChoiceBalances_cases read with ⟨notPq, rfl⟩ | ⟨pq, indices, indicesOk, rfl⟩
+  rcases forkChoiceBalances_ok_cases read with ⟨notPq, rfl⟩ | ⟨pq, indices, indicesOk, rfl⟩
   · obtain ⟨validator, found, -, active⟩ := mem_unslashedBalancesOf within listed
     exact ⟨validator, found, by simpa [isAttestingAtFork, notPq] using active⟩
   · obtain ⟨validator, found, -, voter⟩ := mem_unslashedBalancesOf within listed
