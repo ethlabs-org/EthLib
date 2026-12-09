@@ -1252,6 +1252,8 @@ The replacement for the FAR-activation suffix is recorded under "Fast confirmati
   `applyPendingDepositPq_prefix_fields`, `_effectiveBalance_lt` and `_effectiveBalance_at` become `applyPendingDeposit_prefix_fields` (from Altair), `applyPendingDeposit_effectiveBalance_lt` and `applyPendingDeposit_effectiveBalance_at`; `applyPendingDepositPq_history` goes for `applyPendingDeposit_history`.
   `processPendingDepositsPq_total` drops `consolidation`, `delay`, `start`, `order`, `reserve` and `rates` (r433): a deposit books no consolidation churn, so the pass is the Electra pass. Removed with the refill: `replaceSmallestAttestingValidator_total`, `applyTopUp_total_of_active`, `applyPendingDepositPq_total_of_bids`, `passPendingDepositsPq_total_of_bids` and their `_of_two` forms.
 - **Older entries:** where this file names the losing admission or a top-up booking, it describes the code before b002504af. The statements those entries cut keep their binders until their owners revisit them.
+- **Retired with their functions (r475):** `replaceSmallest_follow` and `applyTopUp_follow` in `Proofs/Transition/AttesterRecords` read `replaceSmallestAttestingValidator` and `applyTopUp`, so they are removed with them (b002504af :1840; #13/7552280074, r497).
+  In the same file `ActivityStep.of_exitUnseatedEntrants` takes `pq`, and `processRegistryUpdates_follow` reads the registry pass alone, its index and epoch premises now unused (`_indexable`, `_live`; :1852).
 
 ### Reserve and upgrade exits outside the queue
 
@@ -1584,6 +1586,16 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
 - `switchToCompoundingValidator_cases` is new: either the Electra path (a `0x01` validator, or any before PQ: the prefix becomes `0x02` and the excess balance is queued), or from PQ a compounding validator whose credentials change only in bytes 1 and 2 ([:1678–1687](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#L1678-L1687)).
 - `switchToCompoundingValidator_steps` and `switchToCompoundingValidator_eq_result` take the Electra path as a premise; `switchToCompoundingValidator_compounding` keeps its statement.
 - Ruled at [r457](https://github.com/ethlabs-org/workbench/issues/13), in place of a fourth disjunct.
+
+## A raised cap skips the re-queue, by design
+
+- From PQ, an EIP-7251 switch request on compounding credentials sets the stored cap to `MAX_EFFECTIVE_BALANCE_PQ` ([pq/beacon-chain.md:1678–1683](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#L1678-L1683)).
+- A cap stored in Heze takes effect at the upgrade.
+- Neither queues the balance above the old cap, unlike Electra's switch (`queue_excess_active_balance`, [electra/beacon-chain.md:899–913](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/electra/beacon-chain.md#L899-L913)).
+- That balance becomes effective through the hysteresis updates without passing the churn again.
+- The pq-cl author chose this; it is not a defect ([r507](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7552821343)).
+- The funding proofs charge it with `capRiseExcess` (r479), and the Apriori reserved replay is cut for the PQ switch (r485).
+- Control: `SwitchRaiseControl.lean` (a9c92b69b).
 
 ## Honest aggregates fit the attestation bits at every fork
 
