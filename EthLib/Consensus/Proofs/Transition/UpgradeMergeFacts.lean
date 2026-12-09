@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.UpgradePq
+public import EthLib.Consensus.Proofs.Transition.PqRegistrations
 
 /-!
 # What the consolidation merge keeps
@@ -411,7 +412,7 @@ private theorem min_far (e : Epoch) : min FAR_FUTURE_EPOCH e = e := by
   · rfl
 
 /-- The upgrade of one validator keeps its exit, or lowers it to the upgrade epoch. -/
-private theorem upgradePqValidator_exit {v w : Validator} {epoch finalized delay : Epoch}
+theorem upgradePqValidator_exit {v w : Validator} {epoch finalized delay : Epoch}
     {registered : Bool} (ok : upgradePqValidator epoch finalized delay registered v = .ok w) :
     w.exitEpoch = v.exitEpoch ∨ w.exitEpoch = min v.exitEpoch epoch := by
   rw [upgradePqValidator_eq ok]
@@ -442,5 +443,157 @@ theorem upgradeToPq_exit_of_far {config : Config} {pre : BeaconState preset .heg
     exact exit
   · rw [source, Std.min_self] at exit
     exact .inr (exit.elim id id)
+
+/-- Each registration after the merge was a registration before it.
+
+The merge drops the consolidation entries and keeps the others. -/
+theorem mergeConsolidationRegistrations_registrations {pre merged : BeaconState preset .hegota}
+    (ok : mergeConsolidationRegistrations pre = .ok merged) :
+    ∀ r ∈ (merged.validatorPqRegistrations (by decide)).data,
+      r ∈ (pre.validatorPqRegistrations (by decide)).data := by
+  unfold mergeConsolidationRegistrations at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨epoch, -, ok⟩ := ok
+  obtain ⟨⟨first, targetOf⟩, firstFold, ok⟩ := ok
+  obtain ⟨second, secondFold, ok⟩ := ok
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
+  subst ok
+  have one : MergeShape pre first := by
+    refine foldlM_ok_invariant
+      (fun (bt : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) =>
+        MergeShape pre bt.1) ?_ (b := (pre, [])) (.refl pre) firstFold
+    intro ⟨b, t⟩ registration ⟨b', t'⟩ held step
+    unfold mergeConsolidationEntry at step
+    dsimp only at held step ⊢
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals try
+      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at step
+      obtain ⟨rfl, -⟩ := step
+    all_goals first
+      | exact held
+      | exact held.trans (.source_step (by assumption) (by assumption) (by assumption))
+  have two : MergeShape first second := by
+    refine foldlM_ok_invariant (fun b => MergeShape first b) ?_ (.refl first) secondFold
+    intro b target b' held step
+    unfold setTargetEffectiveBalance at step
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals first
+      | (obtain ⟨_, rfl⟩ := setValidator_ok step
+         exact held.trans (.putValidator _ _ _ _))
+      | (simp [throw, throwThe, MonadExceptOf.throw] at step; done)
+  obtain ⟨vs, bs, rfl⟩ := one.trans two
+  intro r member
+  exact (Array.mem_filter.mp member).1
+
+/-- The exit and withdrawable epochs at a position: kept, or set to `e` from no exit. -/
+def ExitsFromFar (e : Epoch) (v w : Validator) : Prop :=
+  (w.exitEpoch = v.exitEpoch ∧ w.withdrawableEpoch = v.withdrawableEpoch) ∨
+    (v.exitEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch = e ∧ w.withdrawableEpoch = e)
+
+/-- Each position of `pre` relates by `ExitsFromFar` to the same position of `b`. -/
+private def ExitsAt (e : Epoch) (pre b : BeaconState preset .hegota) : Prop :=
+  ∀ (i : Nat) (v : Validator), pre.validators.data[i]? = some v →
+    ∃ w, b.validators.data[i]? = some w ∧ ExitsFromFar e v w
+
+/-- A write of balances keeps the exits. -/
+private theorem ExitsAt.of_validators {e : Epoch} {pre b c : BeaconState preset .hegota}
+    (held : ExitsAt e pre b) (same : c.validators = b.validators) : ExitsAt e pre c := by
+  intro i v read
+  obtain ⟨w, found, rel⟩ := held i v read
+  exact ⟨w, by rw [same]; exact found, rel⟩
+
+/-- With registered validators unexited, the merge changes an exit only from the far future.
+
+It then sets the exit and the withdrawable epoch to the current epoch.
+
+A consolidation source holds a registration, so it had no exit. -/
+theorem mergeConsolidationRegistrations_exits {pre merged : BeaconState preset .hegota}
+    (ok : mergeConsolidationRegistrations pre = .ok merged)
+    (registered : RegisteredValidatorsEligible pre (by decide)) :
+    ∀ (i : Nat) (v : Validator), pre.validators.data[i]? = some v →
+      ∃ w, merged.validators.data[i]? = some w ∧ ExitsFromFar (getCurrentEpoch pre) v w := by
+  unfold mergeConsolidationRegistrations at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨epoch, epochOk, ok⟩ := ok
+  have epochEq : epoch = getCurrentEpoch pre := by
+    simp only [liftArith, mapError_ok_iff, Uint64.divChecked] at epochOk
+    split at epochOk
+    · cases epochOk
+    · cases epochOk
+      rfl
+  subst epochEq
+  obtain ⟨⟨first, targetOf⟩, firstFold, ok⟩ := ok
+  obtain ⟨second, secondFold, ok⟩ := ok
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
+  subst ok
+  have refl : ExitsAt (getCurrentEpoch pre) pre pre :=
+    fun _ v found => ⟨v, found, .inl ⟨rfl, rfl⟩⟩
+  have one : ExitsAt (getCurrentEpoch pre) pre first := by
+    refine foldlM_ok_invariant_of_mem
+      (fun (bt : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) =>
+        ExitsAt (getCurrentEpoch pre) pre bt.1) ?_ (b := (pre, [])) refl firstFold
+    intro ⟨b, t⟩ registration ⟨b', t'⟩ member held step
+    unfold mergeConsolidationEntry at step
+    dsimp only at held step ⊢
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals try
+      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at step
+      obtain ⟨rfl, -⟩ := step
+    all_goals first
+      | exact held
+      | skip
+    all_goals
+      rename_i sv _ _ _ _ _ inc _ zero set
+      -- The source holds a registration, so it had no exit.
+      obtain ⟨u, uFound, far, -⟩ := registered registration (Array.mem_toList_iff.mp member)
+      obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+      obtain ⟨_, rfl⟩ := setBalance_ok zero
+      obtain ⟨inside, rfl⟩ := setValidator_ok set
+      intro i v read
+      obtain ⟨w, wFound, rel⟩ := held i v read
+      by_cases same : registration.validatorIndex.toNat = i
+      · subst same
+        obtain rfl := Option.some.inj (read.symm.trans uFound)
+        refine ⟨_, Array.getElem?_eq_getElem (by simpa [BeaconState.putValidator] using inside), ?_⟩
+        simp [BeaconState.putValidator, ExitsFromFar, far]
+      · exact ⟨w, by simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set,
+          same] using wFound, rel⟩
+  have two : ExitsAt (getCurrentEpoch pre) pre second := by
+    refine foldlM_ok_invariant (fun b => ExitsAt (getCurrentEpoch pre) pre b) ?_ one secondFold
+    intro b target b' held step
+    unfold setTargetEffectiveBalance at step
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals first
+      | (simp [throw, throwThe, MonadExceptOf.throw] at step; done)
+      | skip
+    all_goals
+      obtain ⟨inside, rfl⟩ := setValidator_ok step
+      have tFound := getValidator_eq_ok_iff.mp ‹getValidator b target = .ok _›
+      intro i v read
+      obtain ⟨w, wFound, rel⟩ := held i v read
+      by_cases same : target.toNat = i
+      · subst same
+        obtain rfl := Option.some.inj (wFound.symm.trans tFound)
+        refine ⟨_, Array.getElem?_eq_getElem (by simpa [BeaconState.putValidator] using inside), ?_⟩
+        -- The target keeps its exit and withdrawable epochs.
+        rcases rel with ⟨e1, w1⟩ | ⟨far, e1, w1⟩
+        · exact .inl ⟨by simp [BeaconState.putValidator, setMaxEffectiveBalance, e1],
+            by simp [BeaconState.putValidator, setMaxEffectiveBalance, w1]⟩
+        · exact .inr ⟨far, by simp [BeaconState.putValidator, setMaxEffectiveBalance, e1],
+            by simp [BeaconState.putValidator, setMaxEffectiveBalance, w1]⟩
+      · exact ⟨w, by simpa [BeaconState.putValidator, Array.getElem?_set, same] using wFound, rel⟩
+  exact two.of_validators rfl
 
 end EthLib.Consensus

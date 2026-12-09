@@ -12,6 +12,7 @@ import Batteries.Data.UInt
 import EthLib.Consensus.Proofs.Transition.ValidatorStep
 import EthLib.Consensus.Proofs.Transition.PqSeatWrites
 import EthLib.Consensus.Proofs.Transition.Totality.Rewards
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 
 /-!
 # A numeric bound on the near exit reserve
@@ -470,7 +471,8 @@ private theorem exit_kept {g x y : ForkedBeaconState preset}
     current.exitEpoch = old.exitEpoch := by
   by_cases pq : Fork.pq ≤ y.fork
   · have reached := UInt64.le_iff_toNat_le.mp ((pre.append tail).pqForkEpoch_le genesis pq)
-    obtain ⟨later, read, life⟩ := tail.registryLifecycleTo.validators i old before
+    obtain ⟨later, read, life⟩ :=
+      (tail.registryLifecycleTo_of_genesis pre genesis).validators i old before
     obtain rfl := Option.some.inj (read.symm.trans after)
     rcases life.exitEpoch assigned with same | ⟨-, lowered⟩
     · exact same
@@ -1021,27 +1023,37 @@ private theorem Step.appended_exits {m n : ForkedBeaconState preset}
             fun late => ?_, fun reached => ?_⟩
           · exact fun i v large found => preFar (Nat.lt_trans post.property late) i v large
               (by rw [← upgradeNext_validators_of_electra preElectra next late]; exact found)
-          · obtain ⟨state, rfl, computed⟩ := upgradeNext_validators_of_pq next reached
+          · obtain ⟨state, merged, rfl, merge, computed⟩ :=
+              upgradeNext_validators_of_pq next reached
             have stateFar := preFar (show Fork.hegota < .pq by decide)
             obtain ⟨sizeEq, each⟩ := computeValidators_spec computed
+            have positions := mergeConsolidationRegistrations_positions merge
+            have mergedSize := positions.1
             have epochEq : getCurrentEpoch post.val.state = getCurrentEpoch state := by
               simp only [getCurrentEpoch, slot']
             rw [epochEq]
             intro i w large found
             have inside := (Array.getElem?_eq_some_iff.mp found).1
+            have insideMerged : i < merged.validators.data.size := by omega
             have insidePre : i < state.validators.data.size := by omega
             have old := stateFar i _ large (Array.getElem?_eq_getElem insidePre)
-            have written := upgradePqValidator_eq (each i insidePre inside)
+            -- The merge keeps the exit, or sets it to the upgrade epoch.
+            obtain ⟨x, xFound, keep⟩ := positions.2.2 i _ (Array.getElem?_eq_getElem insidePre)
+            obtain ⟨_, rfl⟩ := Array.getElem?_eq_some_iff.mp xFound
+            have role := each i insideMerged inside
+            rw [mergeConsolidationRegistrations_epoch merge] at role
             obtain ⟨_, rfl⟩ := Array.getElem?_eq_some_iff.mp found
-            rw [written]
-            split
-            · split <;> exact .inl old
-            · split
-              · exact .inl old
-              · right
-                simp only [old]
-                rw [UInt64.toNat_min]
-                exact Nat.min_le_right _ _)
+            -- The upgrade of the validator keeps that exit, or lowers it to the upgrade epoch.
+            rcases keep.2.2.2.2.2.1 with ⟨kept, -⟩ | ⟨source, -⟩ <;>
+              rcases upgradePqValidator_exit role with same | lowered
+            · exact .inl (same.trans (kept.trans old))
+            · right
+              rw [lowered, UInt64.toNat_min]
+              exact Nat.min_le_right _ _
+            · exact .inr (by rw [same, source]; exact Nat.le_refl _)
+            · right
+              rw [lowered, UInt64.toNat_min]
+              exact Nat.min_le_right _ _)
         ⟨rfl, electra, fun _ => far, fun reached => absurd reached mPq⟩ upgrades
       exact held.2.2.2 nPq
 
