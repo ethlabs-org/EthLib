@@ -14,18 +14,15 @@ It ends the record of a seat holder at the epoch that the move books in the cons
 
 The move books the seat balance of the entering validator.
 
-In both replacing paths, the replaced holder's effective balance is at most the booked seat balance.
+The seat updates of an epoch are the only path that replaces a holder.
 
-That balance is read in the state that runs the replacement.
+There the replaced holder's effective balance is at most the booked seat balance, read in the state
+that runs the replacement.
 
-- In the seat updates of an epoch, the replaced holder is outside the top seat candidates.
-  The entering one is inside them.
-  The ranking orders by effective balance from the largest.
-  A holder that is not a candidate is below `MIN_ACTIVATION_BALANCE`, which every candidate reaches.
-  The seat balance is at least the effective balance.
-- In a top-up, `replaceSmallestAttestingValidator` replaces only a holder below the seat balance.
-  Its `smallestBalance` is that holder's effective balance after the top-up is credited.
-  That equals the effective balance before the credit.
+The replaced holder is outside the top seat candidates, and the entering one is inside them.
+The ranking orders by effective balance from the largest.
+A holder that is not a candidate is below `MIN_ACTIVATION_BALANCE`, which every candidate reaches.
+The seat balance is at least the effective balance.
 -/
 
 @[expose] public section
@@ -231,44 +228,5 @@ theorem processSeatUpdates_of_booked
       rw [atX]
       exact UInt64.le_of_lt (UInt64.lt_of_lt_of_le low high)
   · cases image
-
-/-! ## The handover of a top-up -/
-
-/-- A top-up keeps the credited state, or replaces a holder below the booked seat balance.
-
-The bound reads the replaced holder's effective balance in the credited state.
-
-`replaceSmallestAttestingValidator` compares it as `smallestBalance`.
-
-The credit leaves the effective balances of the state before it. -/
-theorem applyTopUp_booked {pq : .pq ≤ fork} {state after : BeaconState preset fork}
-    {index : ValidatorIndex} {amount : Gwei}
-    (computed : applyTopUp config state pq index amount = .ok after) :
-    ∃ credited, increaseBalance state index amount = .ok credited ∧
-      effectiveAtIndex credited = effectiveAtIndex state ∧
-      (after = credited ∨ ∃ replaced seat,
-        effectiveAtIndex credited replaced < seat ∧
-        replaceAttestingValidator config credited pq replaced index seat = .ok after) := by
-  unfold applyTopUp at computed
-  obtain ⟨credited, creditOk, computed⟩ := bind_ok_iff.mp computed
-  have same : effectiveAtIndex credited = effectiveAtIndex state := by
-    funext i
-    simp [effectiveAtIndex, increaseBalance_validators creditOk]
-  refine ⟨credited, creditOk, same, ?_⟩
-  split at computed
-  · obtain ⟨seat, _, computed⟩ := bind_ok_iff.mp computed
-    obtain ⟨⟨t, won⟩, replaceOk, done⟩ := bind_ok_iff.mp computed
-    simp only [pure, Except.pure, Except.ok.injEq] at done
-    subst done
-    cases won
-    · rcases replaceSmallestAttestingValidator_cases replaceOk with ⟨-, rfl⟩ | ⟨h, -⟩
-      · exact .inl rfl
-      · cases h
-    · obtain ⟨-, replaced, v, -, -, -, vOk, lt, -, replacedOk⟩ :=
-        replaceSmallestAttestingValidator_best replaceOk
-      refine .inr ⟨replaced, seat, ?_, replacedOk⟩
-      simpa [effectiveAtIndex, getValidator_eq_ok_iff.mp vOk] using lt
-  · simp only [pure, Except.pure, Except.ok.injEq] at computed
-    exact .inl computed.symm
 
 end EthLib.Consensus
