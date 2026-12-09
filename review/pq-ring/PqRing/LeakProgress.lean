@@ -108,9 +108,10 @@ private theorem balance_floor {s : RingState preset} {indices : List ValidatorIn
   change (max _ (rawStake s indices).toUInt64).toNat = _
   simp [UInt64.toNat_max, Nat.mod_eq_of_lt fits]
 
-/-- For a successful weighing step past the genesis skip, two thirds of raw current-set stake
-with timely, unslashed target flags justifies the current checkpoint, including at equality.
-This applies during a leak. Being online alone does not set a participation flag. -/
+/-- In one successful inner weighing with a supplied previous balance, two thirds of raw
+current-set stake with timely, unslashed target flags suffices to justify the current checkpoint.
+A genuine quorum also needs positive raw set stake. The converse fails for floored balances.
+This step runs no outer genesis skip and the theorem gives no finalization guarantee. -/
 theorem current_justified_of_target_quorum {s : RingState preset} {after : BeaconState preset .pq}
     {previous : Gwei} {active voters : List ValidatorIndex}
     (setRead : getActiveValidatorIndices s (getCurrentEpoch s.beacon) = .ok active)

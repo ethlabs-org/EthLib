@@ -4,6 +4,8 @@
 
 This summary repeats, in short, what the entries below record; each item links to its entry.
 
+The ring inherits mainnet's one-increment floor on both FFG balance reads. A newly drawn PQ set is empty exactly when the drawing state has no active, unslashed candidate for its target epoch; weighing that empty current set can justify without votes. The pre-fork epoch F−1 is empty by a different rule: its 1 ETH previous target passes against F's total only if that total is at most 1.5 ETH. A member above 1.5 ETH suffices to rule this out; nonemptiness alone does not. [Proofs and boundary controls](review/pq-ring/PqRing/EmptySet.lean).
+
 ### What unit 3 proves at PQ
 
 - The FFG chain theorems on the justifying sets hold through the upgrade, on a run from the Phase 0 genesis: `slackJustifiedCheckpoints_justifyingSet_on`, `slackFinalized_justifyingSet_on` and `slackFinalized_justifyingSet_on_of_subset` ([entry](#the-ffg-chain-theorems-read-the-justifying-sets)).
