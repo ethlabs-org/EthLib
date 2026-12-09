@@ -488,11 +488,13 @@ private theorem effective_atCap (before : fork < .pectra)
     (high : preset.MAX_EFFECTIVE_BALANCE.toNat ≤ balance.toNat) :
     t.validators.data[i]? = some validator := by
   have notElectra : ¬ Fork.pectra ≤ fork := Nat.not_le_of_lt before
+  have notPq : ¬ Fork.pq ≤ fork := fun pq => notElectra (Nat.le_trans (by decide) pq)
   obtain ⟨effectiveBalance, updated, scalar⟩ :=
     processEffectiveBalanceUpdates_effectiveBalance_eq (Nat.lt_trans before (by decide)) computed
       found held
-  simp only [withdrawalMaxEffectiveBalance, notElectra, ↓reduceIte, updatedEffectiveBalance,
-    bind_ok_iff, pure, Except.pure, Except.ok.injEq] at scalar
+  simp only [withdrawalMaxEffectiveBalance, notElectra, notPq, decide_false, Bool.false_and,
+    Bool.false_eq_true, ↓reduceIte, updatedEffectiveBalance, bind_ok_iff, pure, Except.pure,
+    Except.ok.injEq] at scalar
   obtain ⟨_, _, _, _, leaves, _, rfl⟩ := scalar
   rw [updated]
   -- A balance at least the cap rounds down to at least the cap, since the cap is aligned.
@@ -546,7 +548,7 @@ theorem run_readyStages_atCap (altair : .altair ≤ fork) (before : fork < .pect
   have notGloas : ¬ Fork.glamsterdam ≤ fork := fun h => notElectra (Nat.le_trans (by decide) h)
   have trace := run_ok_iff.mp computed
   change EpochTrace _ [.justification, .inactivity, .rewards, .reserveRewards, .registry,
-    .slashings, .eth1Reset, .pendingDeposits, .pendingConsolidations, .payments,
+    .slashings, .eth1Reset, .pendingDeposits, .pendingConsolidations, .seats, .payments,
     .effectiveBalances, .slashingsReset, .randaoReset, .history, .participation] _ _ at trace
   cases trace; rename_i s1 e1 trace
   cases trace; rename_i s2 e2 trace
@@ -563,6 +565,13 @@ theorem run_readyStages_atCap (altair : .altair ≤ fork) (before : fork < .pect
   cases trace; rename_i s6 e6 trace
   cases trace; rename_i s7 e7 trace
   cases trace; rename_i s8 e8 trace
+  -- Before PQ the seat pass keeps the state.
+  cases trace; rename_i sS eS trace
+  have seats := action_cases.mp eS
+  simp only [Edge] at seats
+  split at seats
+  · exact absurd (Nat.le_trans (by decide) ‹Fork.pq ≤ fork›) notElectra
+  subst seats
   cases trace; rename_i s9 e9 trace
   cases trace; rename_i s10 e10 trace
   cases trace; rename_i s11 e11 trace
