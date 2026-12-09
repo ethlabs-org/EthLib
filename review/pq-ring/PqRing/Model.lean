@@ -27,6 +27,9 @@ Ring lanes state their properties against these names in their own files under
 - A validator read at an index outside the registry raises in Python. The predicates below return
   `false` there, and the balance and exit readers return 0 and `FAR_FUTURE_EPOCH`, as
   `isRefillCandidate` does. Every index they read is a registered candidate.
+- PROVISIONAL (#13 r555): `AttestingSet.epoch` and `getAttestingSet` follow fix (a) as the
+  integrator relayed it, ahead of the spec branch head. `computeCore` still reads the previous
+  core straight from the ring slot, as the sketch does.
 - uint64 overflow, which raises in Python, is `RingError.arith`; a failed `assert` is
   `RingError.epochOutsideRing`; `min` of an empty core is `RingError.emptyCore`.
 
@@ -56,16 +59,20 @@ structure RingConfig where
   /-- `DOMAIN_ORBIT`: the seed domain of the orbit draw. -/
   DOMAIN_ORBIT : DomainType
 
-/-- `AttestingSet`: the core and the orbit of one epoch, and how many validators the orbit was
-drawn from. -/
+/-- `AttestingSet`: the core and the orbit of one epoch, how many validators the orbit was
+drawn from, and the epoch the set belongs to.
+
+PROVISIONAL: `epoch` is fix (a) of the orbit thread (#13 r555), on the unpushed
+pq-fast/gloas-min-ring. Its place among the fields follows the spec branch once it lands. -/
 structure AttestingSet where
   core : List ValidatorIndex
   orbit : List ValidatorIndex
   orbitCandidateCount : UInt64
+  epoch : Epoch
   deriving DecidableEq, Repr
 
-/-- The SSZ default of `AttestingSet`: both lists empty. -/
-def AttestingSet.empty : AttestingSet := ⟨[], [], 0⟩
+/-- `AttestingSet(epoch=epoch)`: both lists empty, for `epoch`. The SSZ default is `empty 0`. -/
+def AttestingSet.empty (epoch : Epoch) : AttestingSet := ⟨[], [], 0, epoch⟩
 
 /-- The PQ beacon state with the ring's two new fields. -/
 structure RingState (preset : Preset) where
@@ -83,6 +90,8 @@ inductive RingError where
   | epochOutsideRing (epoch current : Epoch)
   /-- `min` over an empty core. -/
   | emptyCore
+  /-- PROVISIONAL, fix (a): the ring slot of `epoch` holds the set of another epoch. -/
+  | staleAttestingSet (epoch stored : Epoch)
   /-- A list read at a position past its end. -/
   | positionOutOfRange (position : UInt64) (length : Nat)
   deriving Repr
@@ -126,6 +135,15 @@ def exitEpochOf (s : RingState preset) (index : ValidatorIndex) : Epoch :=
 
 /-! ## Active indices (sketch :118–125, :256–257) -/
 
+/-- PROVISIONAL, fix (a): `get_attesting_set`, the set of `epoch`. Before the fork it is
+`AttestingSet(epoch=epoch)`; otherwise the ring slot must hold the set of `epoch`.
+`getActiveValidatorIndices` and the orbit scaling read the ring only through it. -/
+def getAttestingSet (s : RingState preset) (epoch : Epoch) : Except RingError AttestingSet := do
+  if epoch < s.beacon.forkVersions.epoch then return .empty epoch
+  let set := s.setAt epoch
+  unless set.epoch == epoch do throw (.staleAttestingSet epoch set.epoch)
+  return set
+
 /-- `get_active_validator_indices` [Modified in PQ]: the attesting set of `epoch`, core and
 orbit together, sorted. Before the fork it is empty, and the epoch must be in the ring. -/
 def getActiveValidatorIndices (s : RingState preset) (epoch : Epoch) :
@@ -137,7 +155,7 @@ def getActiveValidatorIndices (s : RingState preset) (epoch : Epoch) :
   unless current ≤ (← arith (addChecked epoch 2)) do throw (.epochOutsideRing epoch current)
   let upper ← arith (do addChecked (← addChecked current preset.MIN_SEED_LOOKAHEAD) 1)
   unless epoch ≤ upper do throw (.epochOutsideRing epoch current)
-  let set := s.setAt epoch
+  let set ← getAttestingSet s epoch
   return (set.core ++ set.orbit).mergeSort (· ≤ ·)
 
 /-- `is_attesting_validator`: the validator is in the attesting set of `epoch`. -/
@@ -279,13 +297,14 @@ def processAttestingSetUpdate (config : Config) (rc : RingConfig) (s : RingState
   let pool := candidates.filter (!core.contains ·)
   let orbit ← computeOrbit rc s epoch pool
   let count ← arith (ofNatChecked pool.length)
-  return s.withSet epoch ⟨core, orbit, count⟩
+  return s.withSet epoch ⟨core, orbit, count, epoch⟩
 
 /-! ## Orbit reward scaling (sketch :282–300) -/
 
-/-- The set whose orbit `process_rewards_and_penalties` scales: that of the previous epoch. -/
-def RingState.previousSet (s : RingState preset) : AttestingSet :=
-  s.setAt (getPreviousEpoch s.beacon)
+/-- The set whose orbit `process_rewards_and_penalties` scales: that of the previous epoch,
+read through `getAttestingSet` (PROVISIONAL, fix (a)). -/
+def RingState.previousSet (s : RingState preset) : Except RingError AttestingSet :=
+  getAttestingSet s (getPreviousEpoch s.beacon)
 
 /-- The scaling loop of `process_rewards_and_penalties` for one flag: each orbit validator's
 reward and penalty times `orbit_candidate_count`, floor-divided by `len(orbit)`.
@@ -304,7 +323,7 @@ def scaleOrbitDeltas (set : AttestingSet) (rewards penalties : List Gwei) :
 
 /-- The ring at the end of `upgrade_to_pq` before its sets: every set empty, no budget. -/
 def initialRingState (post : BeaconState preset .pq) : RingState preset :=
-  ⟨post, Vector.replicate ATTESTING_SET_EPOCHS .empty, 0⟩
+  ⟨post, Vector.replicate ATTESTING_SET_EPOCHS (.empty 0), 0⟩
 
 /-- The attesting set the upgrade writes for one epoch: the top `MAX_ACTIVE_VALIDATORS` entrants
 with no entry budget, and their orbit. -/
@@ -316,7 +335,7 @@ def upgradeAttestingSet (config : Config) (rc : RingConfig) (s : RingState prese
   let pool := candidates.filter (!core.contains ·)
   let orbit ← computeOrbit rc s epoch pool
   let count ← arith (ofNatChecked pool.length)
-  return s.withSet epoch ⟨core, orbit, count⟩
+  return s.withSet epoch ⟨core, orbit, count, epoch⟩
 
 /-- The ring's part of `upgrade_to_pq`: the sets of the upgrade epoch and the next. Those of the
 two epochs before stay empty (left to Heze). -/
