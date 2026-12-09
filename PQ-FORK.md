@@ -1837,7 +1837,7 @@ The siblings `stepKeeps_processRegistryUpdates_of_pq`, `registryLifecycle_proces
 
 ### The proposer gain of a PQ block, and the open premise `covered`
 
-- **Declarations:** new in `Proofs/Transition/Totality/ReservePotentialSteps`: `reservePotential_processUpgrades`, `newlySlashedShare`, `processBlock_balance_rise_le`, `flagsChanged`, `setterIncrements`, `credit_le_setterIncrements`, `Preset.creditBound`, `credit_le_creditBound` and `processBlock_balance_le_creditBound`.
+- **Declarations:** new in `Proofs/Transition/Totality/ReservePotentialSteps`: `reservePotential_processUpgrades`, `creditBound_leaverBound`, `blocksLeft_processBlock`, `liveStake_le_of_gains`, `newlySlashedShare`, `processBlock_balance_rise_le`, `flagsChanged`, `setterIncrements`, `credit_le_setterIncrements`, `Preset.creditBound`, `credit_le_creditBound` and `processBlock_balance_le_creditBound`.
 - **What holds:** from PQ a block raises a balance only at its proposer.
   The proposer gains at most the attestation credit and `newlySlashedShare`, the whistleblower part of the validators the block newly slashes.
   The credit is at most `54 / 448` of the base rewards of the flags the block changes.
@@ -1851,3 +1851,8 @@ The siblings `stepKeeps_processRegistryUpdates_of_pq`, `registryLifecycle_proces
   So the churn does not bound the leavers' stake.
   The follow-up row bounds that growth in aggregate by the rewards the potential already charges, with a ghost of the effective balance at booking.
 - **Callers:** L8's `Run.blockGain_le_creditBound` and `Run.balance_le_band_creditBound` read `processBlock_balance_le_creditBound`, with `covered` in their `guards` premise.
+- **Discharge, ruled (a1)** ([r414](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7545949678)): `Run.leaverStake_le` bounds the leavers' stake by `Preset.leaverBound` plus `leaverGains`, their balance gains since booking.
+  It reads each effective balance at booking from `Step.departureCharges`.
+  `a.block` stays constant, and the extra credit `leaverGains · 54 · BRF / (448 · √inc)` is a separate run sum, at most the run's issuance times that ratio.
+  On mainnet the ratio is about `2.44 · 10^-4`.
+  One year of steady issuance at `2^58` is about 2.38M ETH, so the credit is at most about 581 ETH, and about 1 ETH after the scale `κ / (1 − κ)`.
