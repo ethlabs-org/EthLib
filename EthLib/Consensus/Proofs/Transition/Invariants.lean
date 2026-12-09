@@ -2864,11 +2864,19 @@ theorem processAttestingSetUpdate {pq : .pq ≤ fork}
   obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
   simp only [pure, Except.pure, Except.ok.injEq] at rest
   subst rest
-  -- `update_core` writes only the core entry balance.
+  -- `update_core` writes only the core entry balance, in a leak and out of one.
   unfold updateCore at cored
-  simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at cored
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, ⟨_, _⟩, _, rfl, _⟩ := cored
-  exact laws.trans (laws.coreEntryBalance _ _) (laws.attestingSets _ _)
+  obtain ⟨_, _, cored⟩ := bind_ok_iff.mp cored
+  obtain ⟨_, _, cored⟩ := bind_ok_iff.mp cored
+  obtain ⟨leak, _, cored⟩ := bind_ok_iff.mp cored
+  cases leak
+  · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok_iff, pure, Except.pure,
+      Except.ok.injEq, Prod.mk.injEq] at cored
+    obtain ⟨_, _, _, _, _, _, ⟨_, _⟩, _, rfl, _⟩ := cored
+    exact laws.trans (laws.coreEntryBalance _ _) (laws.attestingSets _ _)
+  · simp only [↓reduceIte, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at cored
+    obtain ⟨rfl, _⟩ := cored
+    exact laws.trans (laws.coreEntryBalance _ _) (laws.attestingSets _ _)
 
 theorem processPtcWindow {gloas : .glamsterdam ≤ fork}
     (computed : Consensus.processPtcWindow state gloas = .ok after) : R state after := by
