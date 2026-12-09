@@ -1515,3 +1515,16 @@ Registrations enter only through block operations, and `RunConditions` and `RunB
   So `e = PQ_FORK_EPOCH - 1` is the one epoch where the crossing still costs coverage: there one justifying step can be Heze and the other PQ.
   The path-based theorems keep their statements, for readers with an `agree` of their own.
 - **Callers:** none yet.
+
+## The reserve potential pays the reserve issuance of a run
+
+- **Declarations:** new in `Proofs/Transition/Totality/ReservePotential`: `reserveCharge`, `ReserveAllowance`, `Preset.reserveAllowance`, `blocksLeft`, `Preset.reservePotential`, `Preset.reserveStart` and `reservePotential_le_start`; in `Totality/ReserveCredits`: `Preset.reserveWave` and `reserveIssuanceAt_le_wave`; in `Totality/Reserve`: `reserveDepartingSum`.
+- **Reason:** [ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7541231536) and its follow-ups r364, r376, r379 and r380.
+  From PQ the reserve issuance of an epoch is at most the steady bound of its curve plus a wave, the issuance at the largest rate of the reserve that leaves the curve.
+  The potential pays both, one state at a time, with the issuance rate κ of departing stake scaled by `1 / (1 − κ)`.
+  On mainnet κ is about 0.0017077.
+- **Headline:** with the allowance from preset limits, the start bound is 4.65M ETH for one year at a budget of `2^58`, 1.6% of the budget.
+  For 12 years at `2^57` it is 26.68M ETH, 18.5%.
+  Most of it is the steady curve term.
+  Deposits made during a run add 1,711 ETH per 1M ETH.
+- **Callers:** none yet; the run wiring of group 1 replaces `reserveFree` with the potential.
