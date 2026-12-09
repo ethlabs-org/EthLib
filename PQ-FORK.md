@@ -1489,3 +1489,11 @@ The uniform `epochConsolidationCharge` is about 9.45e12 cursor epochs per epoch,
 New, alongside it and changing no existing statement: `epochConsolidationChargeCapped`, the bidCap envelope, 1,049,600 per epoch on mainnet, and the capped block charge, 128 per block, with `EpochChargedCapped`, `Run.runChargedCapped` and `Run.earliestConsolidationEpoch_ne_far_capped`.
 Runs from genesis supply the caps through `Run.effectiveBalance_capped` and the records through `Run.invariant`.
 The charges add 1,053,696 per epoch at 32 blocks, so from a low anchor the capped ceiling stays below `FAR_FUTURE_EPOCH` for about 1.75e13 epochs, about 213 million years; there is no uniform horizon from an arbitrary reached anchor ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7534069186); GPT review a5f9).
+
+### Epoch charges read the records of each charged state
+
+From PQ, the epoch consolidation charge needs the attester records of the state it charges (`processEpoch_consolidation_charged` takes `kept`).
+So `EpochCharged` and `EpochCharged.of_bound` take `(∀ pq, RecordsKept s pq) →` for each charged state, and the ConsolidationMono run lemmas take `Invariant` at their anchor.
+Runs from genesis supply both: `Run.runCharged` reads the records from the prefix, and ConsolidationSplit obtains the suffix invariant through `Run.invariant`.
+`transport_of_pqRun` from an arbitrary PQ anchor needs anchor `Invariant`; an arbitrary `Run` alone does not give it, and it has no in-tree caller.
+The capped variants (`EpochChargedCapped`, `Run.runChargedCapped`) are unchanged ([ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7535494228); GPT review 8a4e).
