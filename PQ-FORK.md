@@ -1242,6 +1242,30 @@ Registrations enter only through block operations, and `RunConditions` and `RunB
 - **Callers:** `ChainHolds:1109` passes the same `reserveFree` and `consolidationRoom` as at `:825`, and the quotients of its configuration.
 - **Checks:** `lake build --wfail` of `RunStep` passes on the unit-2 base with its real imports.
 
+## The upward band of hysteresis fails at PQ, and a per-validator band replaces it
+
+- **Declarations:** in `Proofs/Transition/EffectiveKept`:
+  - new `updateHysteresisAt_of_advanceSlot_of_exit`, `updateHysteresisAt_of_processSlots_of_exit` and `updateHysteresisAt_of_advanceSlotAcross_of_pq`;
+  - new `Hysteresis.updateHysteresisAt`, the bridge from the old premise before PQ;
+  - `updateHysteresisAt_of_advanceSlot` and `updateHysteresisAt_of_processSlots` keep their statements and follow from the `_of_exit` forms.
+- **Before:** the boundary state of an epoch satisfied `Hysteresis`, whose `up` arm reads the largest effective balance as the cap.
+- **After:** from PQ the boundary state satisfies `UpdateHysteresisAt` at every validator whose exit epoch is not the new epoch.
+  That band reads the cap of the effective-balance update, which freezes an active validator without a seat at its effective balance.
+- **Reason:** the `up` arm of `Hysteresis` is false at PQ.
+  The update freezes a reserve validator's effective balance while its balance can grow, by a top-up or by reserve rewards.
+- **Evidence:** control `review/pq-unit3-quorum-drift/HysteresisControl.lean` at `f6d3b5549`, kernel-checked on one constructed minimal PQ state that is not a run from genesis.
+  - `hysteresis_up_fails`: a compounding reserve validator with a 32 ETH effective balance and a 132 ETH balance breaks the `up` arm.
+  - `updateHysteresisAt_holds`: the band at the update cap holds there, because the cap is frozen.
+  - `updateHysteresisAt_fails_at_exit`: with exit epoch at the current epoch the validator is inactive, its cap is the largest, and the band at the update cap fails.
+    So the boundary lemmas leave out a validator that exits at the new epoch.
+- **Why the split is by exit epoch:** between the update and the next slot the records and `hasSeat`'s record test do not change.
+  So a frozen cap unfreezes only through an exit at exactly the new epoch.
+  `OutsideReserve` at either end does not exclude that validator.
+  At the new epoch it is inactive, and a replaced attester exiting at the new epoch is not in the reserve at the old one.
+  Such a validator is active at no later epoch, so `effectiveRise_le` never reads its band.
+- **Scope:** these lemmas cover slot steps that start and end at PQ.
+  Until the upgrade slot (`middle.fork < .pq ≤ last.fork`) has its own form, the QuorumDrift PQ forms start at the first PQ epoch boundary.
+
 ## The pending consolidations raise only reserve effective balances
 
 - **Declarations:** in `Proofs/Transition/EffectiveKept`:
