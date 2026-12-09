@@ -62,7 +62,24 @@ theorem opening_headroom : (match updatedEffectiveBalance Preset.mainnet 2048000
     | .ok x, .ok y => x == 32000000000 && y == 33000000000
     | _, _ => false) = true := by decide +kernel
 
+/-- Validator 0 books an exit, then proposes while still active. Slashing validator 1 pays
+the proposer the default whistleblower's full 32 ETH / 4096 outside epoch reward processing. -/
+private def blockCredit : Except AccessorError (List Nat) := do
+  let booked ← initiateValidatorExit config initial 0
+  let proposer ← getBeaconProposerIndex booked
+  let record ← getValidator booked proposer
+  let opening ← getBalance booked proposer
+  let paid ← slashValidator config booked 1
+  let closing ← getBalance paid proposer
+  return [proposer.toNat, if getCurrentEpoch booked < record.exitEpoch &&
+    record.exitEpoch < FAR_FUTURE_EPOCH then 1 else 0, opening.toNat, closing.toNat]
+
+theorem booked_proposer_block_credit : (match blockCredit with
+    | .ok xs => xs == [0, 1, 64000000000, 64007812500]
+    | .error _ => false) = true := by decide +kernel
+
 #print axioms chained_transfers
 #print axioms opening_headroom
+#print axioms booked_proposer_block_credit
 
 end EthLib.Consensus.Ring.DepartureControl

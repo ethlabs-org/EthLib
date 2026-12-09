@@ -82,19 +82,18 @@ theorem admission_accounting {core entrants final : List ValidatorIndex} {budget
                 omega
 
 /-- The successful budget read adds exactly half the ring's consolidation churn. -/
-theorem entry_budget_eq {budget : Gwei} (ok : getCoreEntryBudget config s = .ok budget) :
+theorem entry_budget_eq {fresh budget : Gwei} (read : getCoreEntryChurnLimit config s = .ok fresh)
+    (ok : arith (addChecked s.coreEntryBalance fresh) = .ok budget) :
     ∃ rate, getConsolidationChurnLimit config s = .ok rate ∧
       budget.toNat = s.coreEntryBalance.toNat + rate.toNat / 2 := by
   cases h : getConsolidationChurnLimit config s with
-  | error e => simp [getCoreEntryBudget, h, bind, Except.bind] at ok
+  | error e => simp [getCoreEntryChurnLimit, h, bind, Except.bind] at read
   | ok rate =>
     refine ⟨rate, rfl, ?_⟩
-    simp only [getCoreEntryBudget, h, bind, Except.bind, arith, addChecked] at ok
-    split at ok <;> rename_i fits
-    · cases ok
-      rw [UInt64.toNat_add, Nat.mod_eq_of_lt fits, UInt64.toNat_div]
-      rfl
-    · cases ok
+    cases (show rate / 2 = fresh by
+      simpa [getCoreEntryChurnLimit, h, bind, Except.bind, pure, Except.pure] using read)
+    rw [(addChecked_ok_iff.mp (mapError_ok_iff.mp ok)).2, UInt64.toNat_div]
+    rfl
 
 private theorem weight_mono {l r : List ValidatorIndex} (nd : l.Nodup) (sub : l ⊆ r) :
     coreWeight s l ≤ coreWeight s r := by
@@ -114,31 +113,34 @@ private theorem weight_mono {l r : List ValidatorIndex} (nd : l.Nodup) (sub : l 
 /-- Stake in the first list absent from the second. Repeated indices count once. -/
 def missing (xs ys : List ValidatorIndex) := xs.dedup.filter (!ys.contains ·)
 
-/-- One successful `computeCore` charges new membership and displacement separately.
+/-- One successful `updateCore` charges new membership and displacement separately.
 Only eligible incumbents enter the displacement term. -/
-theorem computeCore_turnover {epoch prev : Epoch} {c final : List ValidatorIndex}
+theorem updateCore_turnover {epoch prev : Epoch} {set : AttestingSet} {c final : List ValidatorIndex}
     {out : RingState preset} (pred : arith (subChecked epoch 1) = .ok prev)
-    (ok : computeCore config s epoch c = .ok (out, final)) :
+    (read : getAttestingSet s prev = .ok set) (ok : updateCore config s epoch c = .ok (out, final)) :
     ∃ rate, getConsolidationChurnLimit config s = .ok rate ∧
-      let old := (s.setAt prev).core
+      let old := set.core
       let retained := old.filter (c.contains ·)
       let limit := s.coreEntryBalance.toNat + rate.toNat / 2
       coreWeight s (missing final old) + out.coreEntryBalance.toNat ≤ limit ∧
         coreWeight s (missing retained final) + out.coreEntryBalance.toNat ≤ limit := by
-  let retained := ((s.setAt prev).core.filter (c.contains ·)).dedup
-  cases b : getCoreEntryBudget config s with
-  | error e => simp [computeCore, pred, b, bind, Except.bind] at ok
-  | ok budget =>
-    obtain ⟨rate, hr, hb⟩ := entry_budget_eq b
+  let retained := (set.core.filter (c.contains ·)).dedup
+  cases f : getCoreEntryChurnLimit config s with
+  | error e => simp [updateCore, pred, read, f, bind, Except.bind] at ok
+  | ok fresh =>
+   cases b : arith (addChecked s.coreEntryBalance fresh) with
+   | error e => simp [updateCore, pred, read, f, b, bind, Except.bind] at ok
+   | ok budget =>
+    obtain ⟨rate, hr, hb⟩ := entry_budget_eq f b
     cases a : admitEntrants config s retained (getCoreEntrants s retained c) budget with
     | error e =>
       dsimp [retained] at a
-      simp only [computeCore, pred, b, bind, Except.bind, a] at ok
+      simp only [updateCore, pred, read, f, b, bind, Except.bind, a] at ok
       cases ok
     | ok pair =>
       obtain ⟨last, saved⟩ := pair
       dsimp [retained] at a
-      simp only [computeCore, pred, b, bind, Except.bind, a,
+      simp only [updateCore, pred, read, f, b, bind, Except.bind, a,
         pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
       obtain ⟨rfl, rfl⟩ := ok
       obtain ⟨added, removed, ha, hrm, hw, hlim⟩ := admission_accounting a
@@ -168,9 +170,9 @@ structure CoreWindow (preset : Preset) (config : Config) (k : Nat) where
   epoch : Nat → Epoch
   prev : Nat → Epoch
   pred : ∀ t < k, arith (subChecked (epoch t) 1) = .ok (prev t)
-  previous : ∀ t < k, ((state t).setAt (prev t)).core = core t
+  previous : ∀ t < k, ∃ set, getAttestingSet (state t) (prev t) = .ok set ∧ set.core = core t
   computed : ∀ t < k, ∃ out,
-    computeCore config (state t) (epoch t)
+    updateCore config (state t) (epoch t)
       ((registeredIndices (state t)).filter (isAttestingCandidate (state t) · (epoch t))) =
         .ok (out, core (t + 1)) ∧ out.coreEntryBalance = (state (t + 1)).coreEntryBalance
 
@@ -181,17 +183,20 @@ theorem update_core {rc : RingConfig} {out : RingState preset}
     ∃ epoch mid,
       arith (do addChecked (← addChecked (getCurrentEpoch s.beacon) preset.MIN_SEED_LOOKAHEAD) 1) =
         .ok epoch ∧
-      computeCore config s epoch ((registeredIndices s).filter (isAttestingCandidate s · epoch)) =
+      updateCore config s epoch (getAttestingCandidates s epoch) =
         .ok (mid, (out.setAt epoch).core) ∧ mid.coreEntryBalance = out.coreEntryBalance := by
   unfold processAttestingSetUpdate at ok
-  simp only [bind, Except.bind] at ok
+  simp only [computeAttestingSet, bind, Except.bind] at ok
   split at ok <;> try contradiction
   rename_i epoch he
   split at ok <;> try contradiction
   rename_i pair hp
   obtain ⟨mid, keys⟩ := pair
   split at ok <;> try contradiction
-  split at ok <;> try contradiction
+  rename_i chosen hchosen
+  split at hchosen <;> try contradiction
+  split at hchosen <;> try contradiction
+  cases hchosen
   cases ok
   exact ⟨epoch, mid, he, by simpa [RingState.setAt, RingState.withSet] using hp, rfl⟩
 
@@ -236,9 +241,29 @@ theorem of_updates {k : Nat} {rc : RingConfig} (states outputs : Nat → RingSta
     rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
     exact ⟨rfl, rfl⟩
   let cores := fun t => ((states t).setAt (prev t)).core
+  have reach (t : Nat) (ht : t ≤ k) : Reachable config rc (states t) := by
+    induction t with
+    | zero => exact initial
+    | succ t ih =>
+      have h : t < k := by omega
+      exact .epoch (ih (by omega)) (updates t h) (sets t h) (fork t h) (advance t h)
+  have tag (t : Nat) (ht : t < k) := by
+    obtain ⟨hf, hold⟩ := (reach t (Nat.le_of_lt ht)).ringHolds look
+    have b := (bounds t ht).1
+    have afterFork : (states t).beacon.forkVersions.epoch ≤ prev t := by
+      apply UInt64.le_iff_toNat_le.mpr
+      have := UInt64.le_iff_toNat_le.mp hf; omega
+    exact ((hold (prev t) afterFork).mpr (by unfold inWindow; omega))
   let w : CoreWindow preset config k := {
     state := states, prev := prev, epoch := epoch, core := cores
-    previous := fun _ _ => rfl
+    previous := by
+      intro t ht
+      refine ⟨_, ?_, rfl⟩
+      have hf := ((reach t (Nat.le_of_lt ht)).ringHolds look).1
+      have b := (bounds t ht).1
+      have h : ¬ prev t < (states t).beacon.forkVersions.epoch := by
+        rw [UInt64.lt_iff_toNat_lt]; have := UInt64.le_iff_toNat_le.mp hf; omega
+      simp [getAttestingSet, h, tag t ht, pure, Except.pure]
     pred := by
       intro t ht
       apply mapError_ok_iff.mpr
@@ -265,20 +290,8 @@ theorem of_updates {k : Nat} {rc : RingConfig} (states outputs : Nat → RingSta
       have written := previous_write (sets t ht) (written := epoch t) (by
         rw [advance t ht]; have b := bounds t ht; omega)
       refine ⟨mid, ?_, saved.trans (carry t ht).symm⟩
-      simpa only [cores, prev, written] using computed }
-  refine ⟨w, rfl, rfl, ?_⟩
-  have reach (t : Nat) (ht : t ≤ k) : Reachable config rc (states t) := by
-    induction t with
-    | zero => exact initial
-    | succ t ih =>
-      have h : t < k := by omega
-      exact .epoch (ih (by omega)) (updates t h) (sets t h) (fork t h) (advance t h)
-  intro t ht
-  obtain ⟨hf, hold⟩ := (reach t (Nat.le_of_lt ht)).ringHolds look
-  have b := (bounds t ht).1
-  apply (hold (prev t) (UInt64.le_iff_toNat_le.mpr (by
-    have := UInt64.le_iff_toNat_le.mp hf; omega))).mpr
-  unfold inWindow; omega
+      simpa only [getAttestingCandidates, cores, prev, written] using computed }
+  exact ⟨w, rfl, rfl, tag⟩
 
 variable {k : Nat} (w : CoreWindow preset config k)
 
@@ -308,10 +321,11 @@ theorem turnover (rate : Nat → Gwei)
   | succ n ih =>
     have hn : n < k := by omega
     obtain ⟨out, ok, carry⟩ := w.computed n hn
-    obtain ⟨r, hr, h⟩ := computeCore_turnover (w.pred n hn) ok
+    obtain ⟨set, read, old⟩ := w.previous n hn
+    obtain ⟨r, hr, h⟩ := updateCore_turnover (w.pred n hn) read ok
     rw [reads n hn] at hr
     cases hr
-    simp only [w.previous n hn, carry] at h
+    simp only [old, carry] at h
     obtain ⟨ha, hd⟩ := ih (by omega)
     obtain ⟨sa, sd⟩ := h
     dsimp only [windowSum] at *
@@ -469,9 +483,9 @@ validator count does not enter these rates. The budget reads core plus orbit; ta
 total equal to core stake is the numerical approximation here.
 
 The table in [orbit-structure.md][design] uses core stake T (33.7M, not the population's 43.8M ETH).
-In the [Gloas formula][gloas],
-δ = ⅔ exit + ⅓ activation + consolidation. The design adds one entry budget to δ:
-⅓ entrant + at most ⅔ displaced. With SAFETY_DECAY = 10 the period is 256 epochs of
+The [PQ formula][wsp], `computeWeakSubjectivityPeriod`, reads the attesting set's total.
+It uses δ = ⌊⅔ exit⌋ + ⌊⅓ activation⌋ + consolidation + entry, with floors in Gwei.
+With SAFETY_DECAY = 10 the period is 256 epochs of
 withdrawability delay plus floor(T / (20 δ)), with 225 epochs/day. The continuous approximation
 gives 6.97 days without the swap term and 6.00 with it. With 33,700,000 ETH and integer Gwei
 the latter gives 1,348 epochs; 2 × 1,092 × δ costs about 3,367,000 ETH against 3,370,000 allowed.
@@ -482,9 +496,9 @@ cores still share; no ring safety argument requires that overlap.
 
 One branch's membership-turnover illustration is 1,350 × (1,028 + 514 + 257)
 = 2,428,650 ETH. Two branches cost 4,857,300 ETH (14.41%); 936 epochs (4.16 days) fit 10%
-before other debits. This illustration assumes that departures track their booking rates. It
-has no theorem that establishes a 936-epoch period: the model does not yet link settlement
-and reward credits to the state transitions. Add opening admission and queue credit, scheduled
+before other debits. This illustration assumes that departures track their booking rates.
+`departing_le_classified` accounts for the executed settlement and reward changes, but does
+not bound them by the bookings. Add opening admission and queue credit, scheduled
 departures, pending settlements, post-booking rewards and initial raw-balance headroom,
 plus drift and the Byzantine allowance. The ring inherits the gap between booked and settled
 stake from Electra: a pending consolidation can credit a source after it books its own
@@ -499,15 +513,31 @@ booked churn as departing stake. Even the existing queue window lemma stops befo
 The bound on headroom needs the upward band at booking (or a fixed saturated cap); the
 post-PQ sketch does not establish that invariant. No cap on a rejection is a premise here.
 
-[config]: https://github.com/ethlabs-org/consensus-specs/blob/b002504af/configs/mainnet.yaml
+[config]: https://github.com/ethlabs-org/consensus-specs/blob/fa80959a1/configs/mainnet.yaml
 [design]: https://github.com/ethlabs-org/pq-cl/tree/a28d10b/investigations/uniform-dynasties
-[gloas]:
-  https://github.com/ethlabs-org/consensus-specs/blob/b002504af/specs/gloas/weak-subjectivity.md
+[wsp]:
+  https://github.com/ethlabs-org/consensus-specs/blob/fa80959a1/specs/_features/pq/weak-subjectivity.md
 -/
 
+/-- Mainnet constants at 33.7M ETH of attesting stake, regardless of the validator count. -/
+theorem mainnet_period {state : RingState Preset.mainnet}
+    (total : getTotalActiveBalance state = .ok 33700000000000000) :
+    computeWeakSubjectivityPeriod Config.mainnet state = .ok 1348 := by
+  have ex : getExitChurnLimit Config.mainnet state = .ok 1028000000000 := by
+    rw [getExitChurnLimit, total]; rfl
+  have ac : getActivationChurnLimit Config.mainnet state = .ok 256000000000 := by
+    rw [getActivationChurnLimit, ex]; rfl
+  have co : getConsolidationChurnLimit Config.mainnet state = .ok 514000000000 := by
+    rw [getConsolidationChurnLimit, total]; rfl
+  have en : getCoreEntryChurnLimit Config.mainnet state = .ok 257000000000 := by
+    rw [getCoreEntryChurnLimit, co]; rfl
+  rw [computeWeakSubjectivityPeriod, total, ex, ac, co, en]
+  rfl
+
+#print axioms mainnet_period
 #print axioms admission_accounting
 #print axioms entry_budget_eq
-#print axioms computeCore_turnover
+#print axioms updateCore_turnover
 #print axioms update_core
 #print axioms CoreWindow.of_updates
 #print axioms CoreWindow.candidate_iff
