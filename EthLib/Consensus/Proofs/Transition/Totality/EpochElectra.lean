@@ -153,6 +153,10 @@ private theorem pendingDepositsStage_total {config : Config} {checks : Signature
       capped'⟩ := processPendingDeposits_total config checks s electra
         (by split <;> first | exact configPositive.churnGloas | exact configPositive.churn)
         loaded matched sized scored capped (by omega) (by omega) churned fits finalized
+        (fun _ member => lt_size_of_mem_getActiveValidatorIndices
+          (AttestingSetsInRange.of_lt before s) member)
+        (AttestingSetHeld.of_lt before s _)
+        (fun pq => absurd pq (Nat.not_le_of_lt before))
     refine ⟨deposited, action_cases.mpr (by
         simp only [Edge, electra, ↓reduceDIte,
           processPendingDepositsAtFork_of_before _ _ _ _ before]

@@ -198,6 +198,7 @@ theorem processDeposit_exists_ok (before : fork < .hegota) {state : BeaconState 
       (state := { state with eth1DepositIndex := fun _ => next })
       ⟨deposit.data.pubkey, deposit.data.withdrawalCredentials, deposit.data.amount,
         deposit.data.signature, GENESIS_SLOT⟩ matched sized scored registryRoom (funded early)
+      (fun pq => absurd (Nat.lt_of_lt_of_le early (Nat.le_trans (by decide) pq)) (Nat.lt_irrefl _))
     obtain ⟨sizedA, scoredA⟩ := applyPendingDeposit_matches appliedOk sized scored
     refine ⟨after, ?_, (applyPendingDeposit_validators_size_le_and_mem appliedOk).1,
       fun electra' => absurd electra' electra,
