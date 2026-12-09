@@ -33,8 +33,10 @@ variable {preset : Preset} {fork : Fork}
 
 /-- The index and effective balance of each unslashed validator active in the epoch of a state.
 
-**Not the spec function from PQ:** it reads the total `getActiveValidatorIndices`, so it is
-defined where `unslashedActiveBalances` raises. Where that read succeeds, the two agree. -/
+**Not the spec function from PQ:** it reads the total `getActiveValidatorIndices`.
+
+So it is defined where `unslashedActiveBalances` raises; where that read succeeds, the two agree.
+-/
 def unslashedActiveList (state : BeaconState preset fork) : List (ValidatorIndex × Gwei) :=
   let epoch := getCurrentEpoch state
   -- From PQ, the marks of the total active indices of the current epoch.
@@ -65,7 +67,8 @@ theorem unslashedActiveBalances_ok {state : BeaconState preset fork}
 /-- A successful read of the unslashed active validators is the total list. -/
 theorem unslashedActiveBalances_eq_list {state : BeaconState preset fork}
     {balances : List (ValidatorIndex × Gwei)}
-    (read : unslashedActiveBalances state = .ok balances) : balances = unslashedActiveList state := by
+    (read : unslashedActiveBalances state = .ok balances) :
+    balances = unslashedActiveList state := by
   -- A successful read held the attesting set, from PQ.
   have held : AttestingSetHeld state (getCurrentEpoch state) := by
     intro pq
