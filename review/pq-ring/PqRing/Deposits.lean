@@ -37,6 +37,14 @@ follow Electra's `process_registry_updates` again (`PqRing.Model.processRegistry
   when it is active and not slashed, given that the finalized epoch did not fall and that no late
   registration rewrote its eligibility epoch since.
 
+- **Key ownership (documented property, upstream EIP-8530 behaviour).** The first depositor to
+  an XMSS-derived key holds it, unless a preregistration binding exists (EIP-8205): a deposit to a
+  name that exists is credited whatever its credentials. Since spec 0ea9ee01d that costs one
+  minimum deposit. `processDepositRequest_drops_unbound` proves the binding case: with a binding
+  for the key in state, a request with other credentials or another VRF root is dropped. The
+  binding protects only a key whose binding is stored before any deposit names it; see pq-cl
+  investigations/reviews/deposit-path-recheck.md for the front-running and griefing cases.
+
 ## Premises, named
 
 - `finalized < FAR_FUTURE_EPOCH` for Q, as in r483. On a run it is `checkpoints_ne_far` of the
@@ -537,6 +545,25 @@ theorem candidate_iff_of_activated {t : RingState preset} {i : ValidatorIndex} {
     refine ⟨registered, w, at_i, active, slashed, ?_⟩
     rw [noLateRegistration]
     exact UInt64.le_trans eligibleAtActivation finalizedMonotone
+
+/-! ## Preregistration bindings (EIP-8205) -/
+
+/-- A deposit request to an XMSS key that has a preregistration binding in state, with other
+withdrawal credentials or another VRF root than the binding's, is dropped: the state is unchanged,
+so nothing is queued and the binding stays. Its ETH stays in the deposit contract. This is the
+check of `process_deposit_request` (fa80959a1 :2194–2214). Without a binding nothing is checked,
+so the first depositor to an XMSS-derived key holds it (EIP-8530). -/
+theorem processDepositRequest_drops_unbound {b b' : BeaconState preset .pq}
+    {request : DepositRequest} {entry : ValidatorPreregistration}
+    (xmss : isXmssPubkey request.pubkey = true)
+    (bound : (b.validatorPreregistrations (by decide)).data.find?
+      (·.pubkey == xmssPubkeyOf request.pubkey) = some entry)
+    (mismatch : preregistrationMatches entry request = false)
+    (h : processDepositRequest b (by decide) request = .ok b') : b' = b := by
+  unfold processDepositRequest at h
+  simp only [show Fork.pq ≤ Fork.pq from Nat.le_refl _, ↓reduceDIte, xmss, ↓reduceIte, bound,
+    mismatch] at h
+  simpa [pure, Except.pure, bind, Except.bind] using h.symm
 
 /-! ## Control: Q needs a finalized epoch below `FAR_FUTURE_EPOCH` -/
 
