@@ -24,8 +24,9 @@ and a candidate is any validator active at the epoch and not slashed, in index o
   older registration names `i`, and otherwise that validator with exit epoch `current` and
   withdrawable epoch `current + MIN_VALIDATOR_WITHDRAWABILITY_DELAY`.
   `applyPendingDeposit_knownKey` (D2): a deposit to a known key changes no validator and no
-  registration. `applyPendingDeposit_newKey_not_candidate` (D3): the new index is no candidate
-  at any epoch; its activation epoch is `FAR_FUTURE_EPOCH` in every arm.
+  registration. `applyPendingDeposit_newKey_not_candidate` (D3): in the state after the
+  deposit, the new index is no candidate at any queried epoch; its activation epoch is
+  `FAR_FUTURE_EPOCH` in every arm.
   `applyPendingDeposit_registered_nodup` (D1′): registration indices stay without duplicates.
 - **Registry pass.** `processRegistryUpdates_validator`: each validator ends the pass in one of
   four outcomes (`RegistryOutcome`): queued, with eligibility `current + 1`; ejected (the pass
@@ -41,8 +42,12 @@ and a candidate is any validator active at the epoch and not slashed, in index o
 - **Candidacy.** `mem_getAttestingCandidates_iff` (D7): for an indexable registry, `i` is a
   candidate at `e` exactly when its validator is active at `e` and not slashed. Registration and
   finalized eligibility are no longer read. `not_candidate_of_exit_le_activation`: a validator
-  whose exit epoch is at or before its activation epoch is never a candidate, so a validator
-  exited at deposit stays out even if the registry pass later queues and activates it.
+  whose exit epoch is at or before its activation epoch is a candidate at no epoch of that
+  state. For later states of a validator exited at deposit, this lemma applies once exit ≤
+  activation still holds there: the registry pass keeps a finite exit epoch and activates only at
+  `current + 1 + MAX_SEED_LOOKAHEAD` (D5, `processRegistryUpdates_activation`), and the clock only
+  moves forward, so an activation set later lands after the exit. That run argument is not a
+  theorem here.
 - **Key ownership (documented property, upstream EIP-8530 behaviour).** The first depositor to
   an XMSS-derived key holds it, unless a preregistration binding exists (EIP-8205): a deposit to a
   name that exists is credited whatever its credentials. Since spec 0ea9ee01d that costs one
@@ -241,8 +246,10 @@ theorem not_candidate_of_exit_le_activation {s : RingState preset} {i : Validato
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
   exact absurd (UInt64.lt_of_le_of_lt (UInt64.le_trans never active.1) active.2) (UInt64.lt_irrefl _)
 
-/-- D3. After a deposit to a new key, the new index (the old registry size) is no candidate at any
-epoch: no validator was added, or the added one has activation epoch `FAR_FUTURE_EPOCH`. -/
+/-- D3. In the state right after a deposit to a new key, the new index (the old registry size)
+is no candidate at any queried epoch: no validator was added, or the added one has activation
+epoch `FAR_FUTURE_EPOCH`. This is a statement about that one state, not about later states of a
+run. -/
 theorem applyPendingDeposit_newKey_not_candidate {checks : SignatureChecks} {s : RingState preset}
     {b' : BeaconState preset .pq} {d : PendingDeposit}
     (new : s.beacon.validators.data.findIdx? (·.pubkey == d.pubkey) = none)
