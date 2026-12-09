@@ -193,6 +193,7 @@ theorem mergeConsolidationRegistrations_positions {pre merged : BeaconState pres
         MergePositions (getCurrentEpoch pre) pre bt.1) ?_ (b := (pre, []))
       (.refl _ pre) firstFold
     intro ⟨b, t⟩ registration ⟨b', t'⟩ held step
+    unfold mergeConsolidationEntry at step
     dsimp only at held step ⊢
     repeat' first
       | (simp only [bind_ok_iff] at step)
@@ -209,6 +210,7 @@ theorem mergeConsolidationRegistrations_positions {pre merged : BeaconState pres
     refine foldlM_ok_invariant (fun b => MergePositions (getCurrentEpoch pre) first b) ?_
       (.refl _ first) secondFold
     intro b target b' held step
+    unfold setTargetEffectiveBalance at step
     repeat' first
       | (simp only [bind_ok_iff] at step)
       | (split at step)
@@ -271,6 +273,7 @@ theorem mergeConsolidationRegistrations_shape {pre merged : BeaconState preset .
       (fun (bt : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) =>
         MergeShape pre bt.1) ?_ (b := (pre, [])) (.refl pre) firstFold
     intro ⟨b, t⟩ registration ⟨b', t'⟩ held step
+    unfold mergeConsolidationEntry at step
     dsimp only at held step ⊢
     repeat' first
       | (simp only [bind_ok_iff] at step)
@@ -285,6 +288,7 @@ theorem mergeConsolidationRegistrations_shape {pre merged : BeaconState preset .
   have two : MergeShape first second := by
     refine foldlM_ok_invariant (fun b => MergeShape first b) ?_ (.refl first) secondFold
     intro b target b' held step
+    unfold setTargetEffectiveBalance at step
     repeat' first
       | (simp only [bind_ok_iff] at step)
       | (split at step)
@@ -328,6 +332,7 @@ theorem mergeConsolidationRegistrations_queues {pre merged : BeaconState preset 
     refine foldlM_ok_invariant (TargetsInside pre) ?_ (b := (pre, []))
       ⟨.refl pre, rfl, by simp⟩ firstFold
     intro ⟨b, t⟩ registration ⟨b', t'⟩ held step
+    unfold mergeConsolidationEntry at step
     dsimp only [TargetsInside] at held step ⊢
     repeat' first
       | (simp only [bind_ok_iff] at step)
@@ -355,6 +360,7 @@ theorem mergeConsolidationRegistrations_queues {pre merged : BeaconState preset 
   have two : MergeShape first second := by
     refine foldlM_ok_invariant (fun b => MergeShape first b) ?_ (.refl first) secondFold
     intro b target b' held step
+    unfold setTargetEffectiveBalance at step
     repeat' first
       | (simp only [bind_ok_iff] at step)
       | (split at step)
