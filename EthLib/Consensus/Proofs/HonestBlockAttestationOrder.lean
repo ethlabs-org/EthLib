@@ -18,13 +18,14 @@ only what the order fixes: the singles still timely for the source flag.
 * `mem_timelySingles_of_guideOrdered`: under that order every timely single is in the timely prefix.
 * `computeBlockAttestations_covers_timely`: the block covers a prefix of the timely singles that
   holds as many eligible pairs as the signature cap allows, up to all of them.
+* `computeBlockAttestations_covers_timely_or_collision`: the same cover, or a data root collision.
 -/
 
 @[expose] public section
 
 namespace EthLib.Consensus
 
-open Base Uint64
+open Base Uint64 Serialization.Ssz
 
 variable {preset : Preset}
 
@@ -272,5 +273,49 @@ theorem computeBlockAttestations_covers_timely {config : Config} {checks : Signa
     sameData
   rw [← split] at collected
   exact ⟨groups, timely.take k, collected, List.take_prefix k timely, count.symm.le, covered⟩
+
+/-- The eligible singles of a list with one data root have one data, or two singles collide.
+
+Two singles of the list then have different data with the same `hash_tree_root`. -/
+theorem sameDataAtRoot_or_collision (config : Config) (checks : SignatureChecks)
+    (state : BeaconState preset .pq) (singles : List SingleAttestationPq) :
+    SameDataAtRoot config checks state singles ∨
+      ∃ a ∈ singles, ∃ b ∈ singles, a.data ≠ b.data ∧
+        ∃ r : Root, SszType.hashTreeRoot a.data = .ok r ∧ SszType.hashTreeRoot b.data = .ok r := by
+  by_cases same : SameDataAtRoot config checks state singles
+  · exact .inl same
+  · right
+    simp only [SameDataAtRoot, not_forall] at same
+    obtain ⟨a, aIn, b, bIn, r, aOk, bOk, differ⟩ := same
+    exact ⟨a, aIn, b, bIn, differ, r, (collectCheck_some aOk).2.2.2, (collectCheck_some bOk).2.2.2⟩
+
+/-- The cover of `computeBlockAttestations_covers_timely`, or a data root collision.
+
+A collision is two singles of the input with different data and the same `hash_tree_root`.
+
+The collector groups singles by data root, so a collision is returned instead of assumed away. -/
+theorem computeBlockAttestations_covers_timely_or_collision {config : Config}
+    {checks : SignatureChecks} {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
+    {out : Array (Attestation preset .pq)}
+    (computed : computeBlockAttestations config checks state singles = .ok out)
+    (within : state.RegistryWithinLimit)
+    (unique : state.AttesterRecordsUnique)
+    (room : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
+      preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
+    (timelyFit : preset.SLOTS_PER_EPOCH.toNat.sqrt ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat)
+    (past : ∀ v ∈ singles, v.data.slot < state.slot)
+    (oneData : ∀ a ∈ singles, ∀ b ∈ singles, a.data.slot = b.data.slot → a.data = b.data) :
+    (∃ groups pre, CollectedGroups config checks state singles groups out ∧
+      pre <+: timelySingles state singles ∧
+      min preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+          (demandPairs config checks state (timelySingles state singles)).length ≤
+        (demandPairs config checks state pre).length ∧
+      ∀ v ∈ pre, ∀ r, collectCheck config checks state v = .ok (some r) →
+        ∃ g ∈ groups, g.1 = v.data ∧ ∃ m ∈ g.2, m.attesterIndex = v.attesterIndex) ∨
+      ∃ a ∈ singles, ∃ b ∈ singles, a.data ≠ b.data ∧
+        ∃ r : Root, SszType.hashTreeRoot a.data = .ok r ∧ SszType.hashTreeRoot b.data = .ok r :=
+  (sameDataAtRoot_or_collision config checks state singles).imp
+    (fun sameData => computeBlockAttestations_covers_timely computed within unique room sameData
+      timelyFit past oneData) id
 
 end EthLib.Consensus
