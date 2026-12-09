@@ -385,8 +385,10 @@ private theorem consolidationCharged_applyParentExecutionPayload {gloas : .glams
       s t := by
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) gloas
   unfold applyParentExecutionPayload at ok
-  simp only [bind_ok_iff, checkCount, ensure_ok_iff] at ok
-  obtain ⟨_, _, _, counted, _, _, _, _, _, _, settled, paid, requested, ran, bits, _, rest⟩ := ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨settled, paid, requested, ran, bits, _, rest⟩ := ok
+  -- The type of the consolidation requests bounds their count.
+  have counted := requests.consolidations.bound
   simp only [pure, Except.pure, Except.ok.injEq] at rest
   subst rest
   have settledKept : CursorKept electra s settled := by
@@ -640,7 +642,7 @@ theorem consolidationCharged_processBlock (electra : .pectra ≤ fork)
             (fun _ _ _ ok => (frame_processWithdrawalRequest ok).toFrame) withdrawalsOk)).slot]
       have booked := consolidationCharged_foldlM (config := config) consolidationsOk
       rw [frontEpoch, headEpoch] at booked
-      have counted := ((block.body.executionRequests ⟨during, early⟩).consolidations.bound early)
+      have counted := (block.body.executionRequests ⟨during, early⟩).consolidations.bound
       refine ((ConsolidationCharged.of_kept front).trans booked).mono (Nat.le_refl _) ?_
       rw [Array.length_toList]
       unfold blockCharge
@@ -1184,8 +1186,10 @@ private theorem consolidationCharged_applyParentExecutionPayload_capped
       s t := by
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) gloas
   unfold applyParentExecutionPayload at ok
-  simp only [bind_ok_iff, checkCount, ensure_ok_iff] at ok
-  obtain ⟨_, _, _, counted, _, _, _, _, _, _, settled, paid, requested, ran, bits, _, rest⟩ := ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨settled, paid, requested, ran, bits, _, rest⟩ := ok
+  -- The type of the consolidation requests bounds their count.
+  have counted := requests.consolidations.bound
   simp only [pure, Except.pure, Except.ok.injEq] at rest
   subst rest
   have settledKept : CursorKept electra s settled := by
