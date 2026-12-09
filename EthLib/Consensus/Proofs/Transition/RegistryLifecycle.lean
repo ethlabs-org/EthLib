@@ -1584,7 +1584,7 @@ private theorem registryLifecycle_processVoluntaryExitRequest {pq : .pq ≤ fork
   · exact registryLifecycle_initiateValidatorExit exited
 
 /-- A block keeps the lifecycle, at every fork. -/
-private theorem registryLifecycle_processBlock_atFork {block : BeaconBlock preset fork}
+theorem registryLifecycle_processBlock_atFork {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
     RegistryLifecycle state after :=
   registryLifecycleBlockLaws.processBlock
@@ -1606,7 +1606,7 @@ private theorem registryLifecycle_processBlock_atFork {block : BeaconBlock prese
       exact .of_data rfl) computed
 
 /-- A slot keeps the lifecycle, at every fork. -/
-private theorem registryLifecycle_advanceSlot_atFork
+theorem registryLifecycle_advanceSlot_atFork
     (computed : advanceSlot config checks state = .ok after) :
     RegistryLifecycle state after := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
