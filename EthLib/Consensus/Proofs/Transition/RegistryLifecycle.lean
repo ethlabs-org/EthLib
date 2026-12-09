@@ -1830,7 +1830,10 @@ theorem RegistryLifecycleTo.chainStep {first last : ForkedBeaconState preset}
 
 /-- Across any run, each assigned epoch is kept, or lowered to the PQ fork epoch from after it.
 
-So an assigned epoch at or below the PQ fork epoch is kept exactly. -/
+So an assigned epoch at or below the PQ fork epoch is kept exactly.
+
+If `config.PQ_FORK_EPOCH = FAR_FUTURE_EPOCH`, every assigned activation and exit epoch is kept
+exactly. -/
 theorem Run.registryLifecycleTo {first last : ForkedBeaconState preset}
     (run : Run config checks first last) :
     RegistryLifecycleTo config.PQ_FORK_EPOCH first.state last.state := by
