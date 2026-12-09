@@ -435,8 +435,9 @@ theorem getTotalActiveBalance_exists_ok {state : BeaconState preset fork}
     exact sumMarked_le_effectiveBalanceSum _
   · exact .inl rfl
 
-/-- Before PQ, the total active balance succeeds when the sum of the effective balances is below
-2^64, with no attesting set to read. -/
+/-- Before PQ, the total active balance succeeds when the effective balances sum below 2^64.
+
+No attesting set is read. -/
 theorem getTotalActiveBalance_exists_ok_of_lt {state : BeaconState preset fork}
     (before : fork < .pq) (within : state.RegistryWithinLimit)
     (summed : effectiveBalanceSum state < 2 ^ 64) :

@@ -668,8 +668,9 @@ theorem sumMarked_participating_le (indexable : state.RegistryIndexable)
   rw [same]
   exact isActiveValidator_of_isAttestingAtFork wellFormed.active found attesting
 
-/-- Before PQ, a flag's participating balance at the previous epoch is bounded by the epoch now,
-with no attesting set to read. -/
+/-- Before PQ, a flag's participating balance at the previous epoch is bounded by the epoch now.
+
+No attesting set is read. -/
 theorem sumMarked_participating_le_of_lt (before : fork < .pq)
     (indexable : state.RegistryIndexable) (altair : .altair ≤ fork) {flagIndex : UInt64}
     {indices : List ValidatorIndex}
