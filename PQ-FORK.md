@@ -2108,6 +2108,13 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   The main bound (`chained = true`) charges each such booking up to the largest effective balance.
   The proposed corollary (`chained = false`) assumes no booking whose source has a consolidation pending into it.
   That premise is a behaviour assumption, not a fact of the protocol.
+- **With chains the 12-year bound is vacuous at the 8192 ETH cap, and the protocol allows it** ([#13/7554202856](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7554202856)).
+  A booking spends consolidation churn for the source's effective balance at booking, but the stake that arrives later leaves with it, up to its cap.
+  So the churn does not bound a chained hop, and the bound charges each booking at `capMaxAt preset .pq` instead.
+  The same stake can leave again only once per `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, 256 epochs, which allows about 563k ETH an epoch at `2^57`.
+  The request limit of 64 bookings an epoch allows about 524k ETH, so neither limit tightens the other.
+  An adversary with nearly all the stake can relay it at that rate, so over 12 years at `2^57` no bound with chains stays below the budget (sketch, not checked in Lean).
+  The no-chain corollary, 3.3% for one year at `2^58` and 21.8% for 12 years at `2^57`, is the bound that stays useful.
 - **Headline (static start bound only; the per-step payment is unproved until the slot, block and upgrade steps exist):** at a budget of `2^58`, one year costs 83.19M ETH (28.9% of the budget) with chains, and 9.45M ETH (3.3%) under the proposed no-chain corollary.
   Over 12 years at `2^57` the bound with chains is 916M ETH, above the budget of 144M ETH, so it is vacuous there; under the proposed corollary it is 31.37M ETH (21.8%).
   Most of the bound without chains is the steady curve term.
