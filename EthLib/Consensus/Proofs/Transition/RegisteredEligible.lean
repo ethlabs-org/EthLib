@@ -247,7 +247,7 @@ theorem processBlock_registeredEligible {engine : ExecutionEngine preset fork} (
 theorem processRegistryUpdates_registeredEligible (before : fork < .pq)
     (ok : processRegistryUpdates config state = .ok after)
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
-  refine processRegistryUpdates_invariant_of_electra (Nat.le_trans (by decide) heze) before
+  refine processRegistryUpdates_invariant_of_electra (Nat.le_trans (by decide) heze)
     (RegisteredValidatorsEligible · heze) ?_ held ok
   intro epoch _ current i next prior step
   simp only [updateRegistryEntryElectra, bind_ok_iff, liftAccessor_ok] at step

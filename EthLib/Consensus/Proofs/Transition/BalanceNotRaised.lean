@@ -330,7 +330,7 @@ private theorem kept_processRegistryUpdates {config : Config}
   -- From PQ only the pass runs; the seat pass is its own stage.
   · exact Kept.foldlM (fun _ _ _ ok => entry ok) (processRegistryUpdates_ok_of_pq pq computed)
   by_cases electra : .pectra ≤ fork
-  · exact processRegistryUpdates_invariant_of_electra electra (Nat.lt_of_not_le pq) (Kept state)
+  · exact processRegistryUpdates_invariant_of_electra electra (Kept state)
       (fun _ _ _ _ _ before ok => before.trans (entry ok)) (Kept.refl state) computed
   obtain ⟨_, _, updatedOk, _, activated⟩ :=
     processRegistryUpdates_ok_of_lt_electra (Nat.lt_of_not_le electra) computed
