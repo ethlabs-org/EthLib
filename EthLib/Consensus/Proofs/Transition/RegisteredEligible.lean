@@ -173,6 +173,7 @@ private theorem eligible_consolidationRequest {electra : .pectra ≤ fork} (befo
   rcases consolidationRequest_cases ok with rfl | ⟨_, _, _, switch⟩ | ⟨_, _, _, _, _, queue⟩
   · exact held
   · obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps switch
+      fun _ _ path => absurd path.1 (Nat.not_le_of_lt before)
     obtain ⟨_, written⟩ := queueExcessActiveBalance_writes run.queuedOk
     change RegisteredValidatorsEligible run.queued heze
     rw [written]

@@ -38,15 +38,9 @@ private theorem historyKept_increaseBalance {s t : BeaconState preset fork} {i :
 private theorem processPendingDepositsAtFork_history {electra : .pectra ≤ fork}
     {s t : BeaconState preset fork}
     (computed : processPendingDepositsAtFork config checks s electra = .ok t) :
-    HistoryKept s t := by
-  unfold processPendingDepositsAtFork at computed
-  split at computed
-  · rename_i pq
-    exact processPendingDeposits_of (applyOne := fun s => applyPendingDepositPq config checks s pq)
-      HistoryKept (fun _ => ⟨rfl, rfl, rfl⟩) (fun one two => one.trans two)
-      (fun step => applyPendingDepositPq_history step) (fun _ _ _ => ⟨rfl, rfl, rfl⟩)
-      computed
-  · exact processPendingDeposits_history computed
+    HistoryKept s t :=
+  -- From PQ the stage applies the same `applyPendingDeposit` as before it.
+  processPendingDeposits_history computed
 
 /-- An epoch stage keeps three fields, unless it is the slashings reset or the history update.
 

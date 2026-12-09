@@ -266,13 +266,77 @@ private theorem balanceSum_processSlashings_le (computed : processSlashings stat
     rw [atState]
     exact low
 
+/-- The balances and the pending deposits of two states, unchanged. -/
+private def SupplyKept (a b : BeaconState preset fork) : Prop :=
+  balanceSum b = balanceSum a ∧ pendingDepositSum b = pendingDepositSum a
+
+/-- From PQ, a move to the attesting set books churn and writes records and one validator.
+
+So it keeps the balances and the pending deposits. -/
+private theorem supplyKept_moveToAttestingSet {config : Config} {s t : BeaconState preset fork}
+    {pq : .pq ≤ fork} {index : ValidatorIndex} {effectiveBalance : Gwei} {epoch : Epoch}
+    (run : moveToAttestingSet config s pq index effectiveBalance = .ok (t, epoch)) :
+    SupplyKept s t := by
+  have pending := (moveToAttestingSet_writes run).1.2.2
+  refine ⟨?_, by unfold pendingDepositSum; rw [pending]⟩
+  unfold moveToAttestingSet at run
+  obtain ⟨⟨mid, _⟩, booked, run⟩ := bind_ok_iff.mp run
+  have first : balanceSum mid = balanceSum s := by
+    unfold balanceSum
+    rw [(computeConsolidationEpochAndUpdateChurn_earliest booked).2.2]
+  dsimp only at run
+  obtain ⟨_, _, run⟩ := bind_ok_iff.mp run
+  split at run
+  · obtain ⟨_, set, run⟩ := bind_ok_iff.mp run
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
+    obtain ⟨rfl, _⟩ := run
+    obtain ⟨_, rfl⟩ := setValidator_ok set
+    exact first
+  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
+    obtain ⟨rfl, _⟩ := run
+    exact first
+
+/-- From PQ, the seat pass keeps the balances and the pending deposits. -/
+private theorem supplyKept_seats {config : Config} {s t : BeaconState preset fork}
+    {pq : .pq ≤ fork} {pruned seated : BeaconState preset fork}
+    (prunedOk : pruneAttesterRecords s pq = .ok pruned)
+    (seatedOk : processSeatUpdates config pruned pq = .ok seated)
+    (exitedOk : exitUnseatedEntrants config seated pq = .ok t) : SupplyKept s t := by
+  have refl : ∀ a : BeaconState preset fork, SupplyKept a a := fun _ => ⟨rfl, rfl⟩
+  have trans : ∀ {a m b : BeaconState preset fork}, SupplyKept a m → SupplyKept m b →
+      SupplyKept a b := fun one two => ⟨two.1.trans one.1, two.2.trans one.2⟩
+  have pruning : SupplyKept s pruned := by
+    obtain ⟨_, rfl⟩ := pruneAttesterRecords_eq prunedOk
+    exact refl _
+  have seating : SupplyKept pruned seated :=
+    processSeatUpdates_of SupplyKept refl trans
+      (fun run => supplyKept_moveToAttestingSet run)
+      (fun replace => by
+        unfold replaceAttestingValidator at replace
+        obtain ⟨⟨moved, _⟩, moveOk, replace⟩ := bind_ok_iff.mp replace
+        have first := supplyKept_moveToAttestingSet moveOk
+        dsimp only at replace
+        repeat' split at replace
+        all_goals first
+          | (cases replace; done)
+          | (simp only [pure, Except.pure, Except.ok.injEq] at replace
+             subst replace
+             exact first))
+      seatedOk
+  have exiting : SupplyKept seated t :=
+    exitUnseatedEntrants_of SupplyKept refl trans
+      (fun _ _ _ _ set => by
+        obtain ⟨_, rfl⟩ := setValidatorAt_ok set
+        exact refl _) exitedOk
+  exact trans pruning (trans seating exiting)
+
 /-- A step from the registry updates to the effective balances raises no supply.
 
 The supply is the sum of the balances and of the amounts of the pending deposits. -/
 theorem supply_le_of_action {config : Config} {checks : SignatureChecks}
     {stage : EpochStage}
     (member : stage ∈ [.registry, .slashings, .eth1Reset, .pendingDeposits,
-      .pendingConsolidations, .payments, .effectiveBalances])
+      .pendingConsolidations, .seats, .payments, .effectiveBalances])
     (computed : action config checks stage state = .ok after) :
     balanceSum after + pendingDepositSum after ≤ balanceSum state + pendingDepositSum state := by
   have edge := action_cases.mp computed
@@ -283,9 +347,14 @@ theorem supply_le_of_action {config : Config} {checks : SignatureChecks}
       unfold pendingDepositSum
       simp only [electra, ↓reduceDIte]
       unfold processPendingDepositsAtFork at edge
-      split at edge
-      · exact processPendingDeposits_total_le_of balanceSum_applyPendingDepositPq_le edge
-      · exact processPendingDeposits_total_le edge
+      exact processPendingDeposits_total_le edge
+    · subst edge
+      exact Nat.le_refl _
+  case seats =>
+    split at edge
+    · obtain ⟨_, _, prunedOk, seatedOk, exitedOk⟩ := edge
+      have kept := supplyKept_seats prunedOk seatedOk exitedOk
+      exact Nat.le_of_eq (by rw [kept.1, kept.2])
     · subst edge
       exact Nat.le_refl _
   case payments =>
@@ -511,12 +580,17 @@ theorem effectiveBalanceSum_applyPendingDeposit_le {config : Config}
     {checks : SignatureChecks} {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     effectiveBalanceSum after ≤ effectiveBalanceSum state + deposit.amount.toNat := by
-  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
+    ⟨_, added, addedOk, same | ⟨_, _, -, same⟩⟩
   · exact Nat.le_add_right _ _
   · unfold effectiveBalanceSum
     rw [increaseBalance_validators raised]
     exact Nat.le_add_right _ _
-  · exact effectiveBalanceSum_addValidatorToRegistry_le added
+  -- A registration writes only the registrations, so it keeps the validators added.
+  all_goals
+    rw [same]
+    have le := effectiveBalanceSum_addValidatorToRegistry_le addedOk
+    exact le
 
 /-- From Electra, the pending deposits do not raise the effective balances plus the pending amounts.
 

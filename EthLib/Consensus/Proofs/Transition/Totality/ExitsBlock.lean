@@ -570,7 +570,9 @@ private theorem Plain.excess {a b : BeaconState preset fork} {electra : .pectra 
 private theorem Plain.compounding {a b : BeaconState preset fork} {electra : .pectra ≤ fork}
     {index : ValidatorIndex} (ok : switchToCompoundingValidator a electra index = .ok b) :
     Plain a b := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps ok
+  rcases switchToCompoundingValidator_run_or_credentials ok with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr => exact Plain.of_setValidator rRead rWrite rfl rfl
   exact (Plain.of_setValidator run.validatorOk run.switchedOk rfl rfl).trans
     (Plain.excess run.queuedOk)
 

@@ -131,7 +131,9 @@ private theorem QueueKept.slashings {f : Fork} {s t : BeaconState preset f}
 private theorem QueueKept.compounding {f : Fork} {s t : BeaconState preset f}
     {electra : .pectra ≤ f} {index : ValidatorIndex}
     (ok : switchToCompoundingValidator s electra index = .ok t) : QueueKept s t := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps ok
+  rcases switchToCompoundingValidator_run_or_credentials ok with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr => exact setValidator rWrite
   apply (setValidator run.switchedOk).trans
   obtain ⟨_, queued⟩ := queueExcessActiveBalance_writes run.queuedOk
   rw [SwitchToCompoundingValidatorRun.result, queued]
@@ -912,7 +914,9 @@ private theorem effectiveUpdates
 private theorem compounding {electra : .pectra ≤ fork} {index : ValidatorIndex}
     (ok : switchToCompoundingValidator state electra index = .ok after) :
     WithdrawalKept state after := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps ok
+  rcases switchToCompoundingValidator_run_or_credentials ok with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr => exact set rRead rWrite (kept_of_same rfl rfl)
   exact (set run.validatorOk run.switchedOk (kept_of_same rfl rfl)).trans
     (of_data (congrArg (·.data) (queueExcessActiveBalance_validators run.queuedOk)))
     (.setValidator run.validatorOk run.switchedOk ⟨fun _ => rfl, fun _ => rfl⟩)

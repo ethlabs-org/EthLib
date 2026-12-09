@@ -695,7 +695,15 @@ private theorem pendingTail_switchToCompoundingValidator
     {index : ValidatorIndex} {count : Nat} {epoch : Epoch}
     (run : switchToCompoundingValidator state electra index = .ok after)
     (tail : PendingTail count epoch state) : PendingTail count epoch after := by
-  obtain ⟨switch, rfl⟩ := switchToCompoundingValidator_steps run
+  rcases switchToCompoundingValidator_run_or_credentials run with
+      ⟨switch, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr =>
+    have set := rWrite
+    rw [setValidator_eq_setValidatorAt] at set
+    have read : getValidatorAt state index.toNat = .ok rv := by
+      rw [← getValidator_eq_getValidatorAt]
+      exact rRead
+    exact pendingTail_setValidatorAt read set rfl rfl tail
   have set := switch.switchedOk
   rw [setValidator_eq_setValidatorAt] at set
   have read : getValidatorAt state index.toNat = .ok switch.validator := by

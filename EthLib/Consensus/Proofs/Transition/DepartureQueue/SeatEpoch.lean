@@ -628,7 +628,7 @@ private theorem keep_of_deposit {f : Fork} {pq : .pq ≤ f} {a b : BeaconState p
     {d : PendingDeposit} (run : applyPendingDepositPq config checks a pq d = .ok b) :
     Keep a b := fun p v found => by
   obtain ⟨w, read, exit, -, -⟩ := (farWrites_applyPendingDepositPq run).validators p v found
-  obtain ⟨w', read', effective⟩ := applyPendingDepositPq_effectiveBalance_at run p v found
+  obtain ⟨w', read', effective⟩ := applyPendingDeposit_effectiveBalance_at run p v found
   obtain rfl := Option.some.inj (read.symm.trans read')
   exact ⟨w, read, exit, effective⟩
 

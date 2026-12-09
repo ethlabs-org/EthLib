@@ -183,7 +183,9 @@ private theorem down_switchToCompoundingValidator {electra : .pectra ≤ fork}
     {position : ValidatorIndex}
     (computed : switchToCompoundingValidator state electra position = .ok after) (index : Nat) :
     BalanceDown index state after := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps computed
+  rcases switchToCompoundingValidator_run_or_credentials computed with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr => exact down_setValidator rWrite index
   refine (down_setValidator run.switchedOk index).trans ?_
   obtain ⟨queue, queued⟩ := queueExcessActiveBalance_steps run.queuedOk
   rw [SwitchToCompoundingValidatorRun.result, queued]
@@ -448,7 +450,9 @@ private theorem fixed_switchToCompoundingValidator {electra : .pectra ≤ fork}
     {index : ValidatorIndex}
     (computed : switchToCompoundingValidator state electra index = .ok after) :
     FixedZ state after := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps computed
+  rcases switchToCompoundingValidator_run_or_credentials computed with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr => exact fixed_setValidator rWrite
   refine (fixed_setValidator run.switchedOk).trans ?_
   obtain ⟨_, queued⟩ := queueExcessActiveBalance_writes run.queuedOk
   rw [SwitchToCompoundingValidatorRun.result, queued]

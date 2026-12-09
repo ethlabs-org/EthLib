@@ -769,7 +769,7 @@ theorem processRegistryUpdates_total_of_electra {config : Config}
   refine ⟨after, ?_, by omega, fun validator member finite => ?_, left, slot, balances,
     effective⟩
   · have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt beforePq
-    simp only [processRegistryUpdates, notPq, ↓reduceDIte, electra, ↓reduceIte, liftAccessor,
+    simp only [processRegistryUpdates, notPq, electra, ↓reduceIte, liftAccessor,
       liftArith, activationOk, Except.mapError, bind, Except.bind]
     exact folded
   · have := afterExits validator member finite

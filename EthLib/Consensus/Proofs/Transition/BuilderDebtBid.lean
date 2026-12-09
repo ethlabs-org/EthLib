@@ -229,7 +229,9 @@ private theorem builderFrame_switchToCompoundingValidator {electra : .pectra ≤
     {index : ValidatorIndex}
     (computed : switchToCompoundingValidator state electra index = .ok after) :
     BuilderFrame state after := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps computed
+  rcases switchToCompoundingValidator_run_or_credentials computed with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr => exact builderFrame_setValidator rWrite
   refine (builderFrame_setValidator run.switchedOk).trans ?_
   obtain ⟨_, queued⟩ := queueExcessActiveBalance_writes run.queuedOk
   rw [SwitchToCompoundingValidatorRun.result, queued]
