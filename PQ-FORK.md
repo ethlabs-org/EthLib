@@ -8,6 +8,10 @@ The executable library follows 1dd41bfa6; entries below that name attester recor
 fa80959a1 replaces the top-N attester records with an attesting set per epoch: a core of `CORE_SIZE = 6144` and an orbit of `ORBIT_SIZE = 2048`, drawn uniformly from the other candidates.
 The library mirrors it line for line; the proofs are not yet ported.
 
+### The free-refill weak-subjectivity bound remains open
+
+At 33.7M ETH of core-plus-orbit stake, the review model computes **1,150 epochs (5.11 days)** with exit churn weighted at 1, compared with 1,348 epochs (5.99 days) at the previous weight of 2/3. [The checked calculation](review/pq-ring/PqRing/Displacement.lean) establishes the formula's output. Using it as a safety bound assumes that stake admitted into freed seats does not exceed the stake that departed. The free-refill rule at `ee145c6a8` checks only for a vacancy, so it allows a heavier entrant. The 1,150-epoch safety bound remains conditional pending a spec fix and fradamt's ruling.
+
 ### What the library mirrors
 
 - State: `attestingSets`, a vector of `ATTESTING_SET_EPOCHS = 3` (a preset value; 4 before 512002a6f) `AttestingSet`s indexed by epoch, each with its `epoch`, and `coreEntryBalance`. The PQ state has 51 places.
