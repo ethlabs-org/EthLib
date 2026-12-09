@@ -1497,6 +1497,27 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
 - `switchToCompoundingValidator_steps` and `switchToCompoundingValidator_eq_result` take the Electra path as a premise; `switchToCompoundingValidator_compounding` keeps its statement.
 - Ruled at [r457](https://github.com/ethlabs-org/workbench/issues/13), in place of a fourth disjunct.
 
+## The rewards fit reads the largest cap of the step's fork
+
+- **Declarations:** in `Proofs/Transition/Totality/Rewards`, `Preset.baseRewardCeiling` and `Preset.rewardsCeiling` take a cap, by default `largestEffectiveBalance`; `RewardsFit` takes the cap as a parameter, with `RewardsFit.mono` down to any smaller cap.
+  New: `capMaxAt_ge`, `capMaxAt_le_electra` and `capMaxAt_le_pq`.
+  In `Totality/Horizon`, `Preset.horizon` takes the cap, with `Preset.horizon_anti`.
+- **Before:** `rewardsFit_mainnet`, `rewardsFit_minimal`, `rewardsCeiling_mainnet`, `rewardsCeiling_minimal`, `horizon_mainnet` and `horizon_minimal` read `largestEffectiveBalance`, 2048 ETH before the pin.
+- **After:** each reads `capMaxAt` of a fork `fork < .pq`, with the same figures: a budget of 2^57 Gwei, scores up to 2^23 and a horizon of 2.25 · 10^6 epochs.
+  New `_pq` forms hold at every fork, PQ included, with weaker figures: a budget of 2^55 Gwei (about 3.6 · 10^7 ETH), scores up to 2^21 and a horizon of 562,949 epochs.
+- **Reason:** spec [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#modified-get_max_effective_balance) (since d296c473b) lets a compounding validator store a cap up to `MAX_EFFECTIVE_BALANCE_PQ`, 8192 ETH, so `largestEffectiveBalance` is 8192 ETH.
+  At that cap and 2^57 Gwei, the bound on a flag's numerator, `baseRewardCeiling · weight · budgetIncrements`, is 6.2 · 10^19 for weight 26, above 2^64.
+  The bound reads the base reward at a total of one increment, since the step proof knows only that the total is at least one increment.
+- **Why a run law and not a premise (r463, r468):** the spec's arithmetic fits because the participating balance is at most the active total, which gives about 5.2 · 10^15.
+  That is not yet a run law in the model: a validator that exits at the current epoch is a participant of the previous one and not in the current total.
+  The follow-up (A) proves `participating ≤ total + exiting stake` from the exit-queue laws; with it the PQ fit at 2^57 Gwei becomes a decided preset fact, and no headline takes a premise.
+  A 2^55 budget, about 36.0M ETH, is near-vacuous next to today's 35.2M ETH staked, so it stays a lemma.
+  Until (A) lands, the PQ arm of the run headlines is as on exec: `RunConditions.fit` reads `largestEffectiveBalance`, and the mainnet instance of the run conditions does not close at 2^57.
+- **Spec limit, for the pin report:** at PQ the inactivity penalty multiplies an effective balance of up to 8192 ETH by the score.
+  That product passes 2^64 once a score exceeds 2,251,799, which a validator leaking from score 0 reaches after 562,949 epochs, about 6.9 years.
+  So `Preset.horizon_mainnet_pq` is the spec's own limit, not a loose bound.
+- **Readers:** `EpochAltair`, `EpochElectra`, `ReserveCredits` and `RunStep` pass `largestEffectiveBalance` as the cap and keep their statements.
+
 ## Honest aggregates fit the attestation bits at every fork
 
 - `exists_constructAggregateOfSingleAttestations_eq_error_iff` and `aggregateAttestation_internal_iff_faults_of_electra` name the fault `maxAttesters preset fork < committee.size` at every fork; before, only `fork < .glamsterdam`.

@@ -83,7 +83,7 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
   product :
     preset.MAX_EFFECTIVE_BALANCE.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * budget < 2 ^ 64
   /-- From Altair, the rewards fit for the budget, at the bound on the scores at the start. -/
-  fit : RewardsFit preset config budget start.scores
+  fit : RewardsFit preset config preset.largestEffectiveBalance budget start.scores
   /-- The run crosses at most as many epochs as the horizon of its scores. -/
   horizon : epochs ≤ preset.horizon config start.scores
   /-- From Altair, the ceiling on the balances after the rewards is below `2^63`. -/

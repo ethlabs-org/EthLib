@@ -792,7 +792,8 @@ plus that credit. -/
 theorem processReserveRewards_total {config : Config} {pq : .pq ≤ fork}
     {budget scoreBound ceiling : Nat}
     -- The divisors must be positive, and the bounds of the rewards must fit.
-    (positive : preset.DivisorsPositive) (fit : RewardsFit preset config budget scoreBound)
+    (positive : preset.DivisorsPositive)
+    (fit : RewardsFit preset config preset.largestEffectiveBalance budget scoreBound)
     (quotient : config.RESERVE_REWARD_QUOTIENT ≠ 0)
     -- The registry must stay within its limit, with one balance for each validator.
     (within : state.RegistryWithinLimit) (matched : BalancesMatch state)
