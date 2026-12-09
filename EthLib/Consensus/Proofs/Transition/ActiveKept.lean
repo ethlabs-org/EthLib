@@ -583,7 +583,11 @@ private theorem blockKeeps_switchToCompoundingValidator {electra : .pectra ≤ f
     {index : ValidatorIndex}
     (computed : switchToCompoundingValidator state electra index = .ok after) :
     BlockKeeps state after := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps computed
+  rcases switchToCompoundingValidator_run_or_credentials computed with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr =>
+    exact blockKeeps_setValidator rRead rWrite (fun _ _ => by rfl)
+      (fun far assigned => absurd far assigned)
   exact (blockKeeps_setValidator run.validatorOk run.switchedOk (fun _ _ => by rfl)
     (fun far assigned => absurd far assigned)).trans
     (blockKeeps_queueExcessActiveBalance run.queuedOk)
