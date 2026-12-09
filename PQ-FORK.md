@@ -1490,3 +1490,28 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
   The private `processPendingConsolidations_reserved` and `reservedEvent_consolidations` no longer take `beforePq`.
   The step writes only the remaining queue after its pass (`Requests:229–241`), so its registry equals the pass's at every fork, raises included; the proof reads this from the step's definition, as `PotentialEpochSteps:583–605` does.
 - **Callers:** applied in this row: `TaggedPass.unique` (Common) and `ReservedPayments.paired_rounds` and `paired_releases` (Ownership) take the new field; `SlotReplay` reads the payment's withdrawal epoch through the `withoutEffective` view; Epoch's erasure reads only the `dropWhile` part of `suffix_drop`.
+
+## The FFG chain theorems read the justifying sets
+
+- **Declarations:** `JustifyingAt`, `justifyingSet`, `justifyingNextSet`, `JustifyingSetsAgree`, `JustifyingSetsAgree.of_beforePq`, `SlackStepHypotheses.of_justifyingSet` and `slackJustifiedCheckpoints_justifyingSet_of_chainSteps` in `Proofs/Transition/FfgSlackActive`, and `slackFinalized_justifyingSet_of_chainSteps` in `FfgFinalityChain`.
+- **Before:** the chain theorems took the validator set of a checkpoint from the last state of the run (`activeSetAt`), and held only before PQ.
+- **After:** the set of a checkpoint is the set its justifying steps read (`justifyingSet`), and the theorems hold at every fork.
+  They are additive; the six theorems on the last state's sets keep their statements and their `beforePq` cut.
+- **Reason:** from PQ the active indices of an epoch are its attesting records, and the epoch transition prunes them.
+  So the last state of a run no longer shows the attesting set of an old epoch.
+- **First root-binding assumption: `agree : JustifyingSetsAgree`.** The justifying steps of one checkpoint read one set.
+  Before PQ it holds by `JustifyingSetsAgree.of_beforePq`.
+  From PQ it is a premise, and it is the first premise of the FFG theorems that binds a checkpoint root to a validator set.
+  The multi-branch theorems retain `agree`; chain runs carry no Store collision evidence (workbench#13/7529897782).
+- **Crossing excluded: one chain across the upgrade breaks `agree`** (workbench#13/7530077835).
+  The step at the end of the last Heze epoch reads every validator active then.
+  The first PQ step reads the same epoch as its previous epoch, through the attester records, which `computeAttesterRecords` makes only for the selected registered validators.
+  So the two reads differ when a validator active at that epoch is not selected.
+  This was reasoned from the definitions and is not kernel-checked.
+  So the single-chain corollary excludes the crossing (workbench#13/7541380097).
+- **Single-chain corollary: `JustifyingSetsAgreeOn.of_noCrossing`.** `JustifyingSetsAgreeOn block tail` is `agree` restricted to the justifying steps of one run `tail`, through `JustifyingAtOn`.
+  It holds from `Invariant first.state` on a run that does not cross the upgrade: `sides : last.fork < .pq ∨ .pq ≤ first.fork`.
+  Before PQ it is `JustifyingSetsAgree.of_beforePq`.
+  From a PQ start the two justifying steps are ordered on the run, and `RunKept.activeIndices` keeps the set of the checkpoint's epoch between them.
+  A path-based form is not a corollary: one run orders its own steps; the model supplies no ordering or root-binding evidence across different paths.
+- **Callers:** none yet.
