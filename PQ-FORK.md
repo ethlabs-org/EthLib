@@ -1051,6 +1051,10 @@ The list, from the pinned specs:
   Today: errors at PQ.
   `getExecutionPayloadEnvelopeSignature` in `HonestBuilder.lean` signs with BLS before PQ, and throws `BuilderSigningError.noXmssSigner` from PQ.
 
+`merge_consolidation_registrations` (fork.md:145–206, since d296c473b) is not translated: `upgradeToPq` copies the Heze registrations verbatim, consolidation entries included (UpgradePq.lean:161).
+Owner: R1 (T-01a25b67-b759), as the first row after the b002504af gate; the ring model and R5's mirror reuse it.
+Until then the line at :1694 ("that lemma lands with the merge") is open.
+
 The export `getValidatorSignatureOf` does not reach PQ: `forkOf` accepts forks only up to Heze (`forkUpTo .hegota`), so it rejects `pq` as not yet specified.
 Once the export accepts `pq`, these duties return the library's `.noXmssSigner` error there.
 The three generic request-root equalities and the private attestation signing equality require `fork < .pq`.
