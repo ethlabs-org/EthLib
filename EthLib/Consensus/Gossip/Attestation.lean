@@ -288,12 +288,12 @@ def validateSingleAttestation (config : Config) (checks : SignatureChecks) (seen
   voteOutcome store statuses data
 
 /-- PQ: the state that the attestation gossip checks read committees from, as
-`validate_beacon_attestation_gossip` at spec [1dd41bfa6] (afb73c398) reads it: the head state,
+`validate_beacon_attestation_gossip` at spec [7d9ddc33e] (afb73c398) reads it: the head state,
 processed to the start of the target epoch when it is earlier.
 
 The pending deposits of an epoch check the signatures of new keys with the given checks.
 
-[1dd41bfa6]: https://github.com/ethlabs-org/consensus-specs/blob/1dd41bfa6/specs/_features/pq/p2p-interface.md#modified-beacon_attestation_subnet_id
+[7d9ddc33e]: https://github.com/ethlabs-org/consensus-specs/blob/7d9ddc33e/specs/_features/pq/p2p-interface.md#modified-beacon_attestation_subnet_id
 -/
 def gossipHeadStateAtEpoch (config : Config) (checks : SignatureChecks) (store : Store preset fork)
     (target : Epoch) : Except ForkChoiceError (BeaconState preset fork) := do
@@ -304,8 +304,8 @@ def gossipHeadStateAtEpoch (config : Config) (checks : SignatureChecks) (store :
   else return state
 
 /-- PQ: the checks of an XMSS single attestation on a subnet, at a time in milliseconds, as
-`validate_beacon_attestation_gossip` at spec 1dd41bfa6 (WIP mirror of pq-fast/gloas-min-ring
-1dd41bfa6).
+`validate_beacon_attestation_gossip` at spec 7d9ddc33e (WIP mirror of pq-fast/gloas-min-ring
+7d9ddc33e).
 
 The epoch checks come before any committee is read (afb73c398), and the committees are read from
 the head state processed to the target epoch, not from the voted block's state as before PQ. The
