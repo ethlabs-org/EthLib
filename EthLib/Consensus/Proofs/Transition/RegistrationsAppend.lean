@@ -525,7 +525,7 @@ private theorem registrationsAppend_applyPendingDeposit (pq : .pq ≤ fork)
     exact .of_eq grows fun _ => addedRegs
 
 /-- From PQ, each stage of an epoch is in the relation. -/
-private theorem registrationsAppend_stage (pq : .pq ≤ fork) {k : EpochStage}
+theorem registrationsAppend_stage (pq : .pq ≤ fork) {k : EpochStage}
     {s t : BeaconState preset fork} (action : EpochStage.action config checks k s = .ok t) :
     RegistrationsAppend s t := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq

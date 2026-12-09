@@ -1724,6 +1724,19 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
 - **Reachability, argued and not checked:** each of the three validators is an ordinary deposit with execution credentials, and `target` registers a key by an ordinary request; nothing on a run stops two validators from sharing a withdrawal address.
 - From PQ the upgrade's merge removes every consolidation entry, so every key is distinct again; that lemma lands with the merge.
 
+## Every attester is registered, by index only
+
+- **Declarations:** new, in `Proofs/Transition/AttestersRegistered`.
+  - `AttestersRegistered s`: from PQ, `isRegisteredValidator s pq r.validatorIndex` holds for every attester record `r`.
+  - `Run.attestersRegistered`: every state of a run from genesis has it, with no premise.
+  - Step laws for the upgrade, an epoch, a slot and a block, and `processSeatUpdates_registered`.
+  - `registrationsAppend_stage` becomes public. No existing statement changes.
+- **Index membership, not a usable key:** `isRegisteredValidator` says only that some validator registration names the index. It does not say that the registration holds an XMSS key.
+  - Until the upgrade runs `merge_consolidation_registrations` (the r607 translation gap), a validator whose only registration is a consolidation entry counts as registered. The upgrade can seat it, and its "key" is the consolidation data.
+  - A reader that needs a key reads it through `RegistrationsAppend.xmssPubkey_eq`, which keeps whatever entry the index had; that entry need not be a key.
+- **Reader:** group 1's `Execution.exists_sent_of_votesBelow` takes it as a premise (r632, option (a2)).
+- **Review:** aea8 accepted it at 16d69b785 (r630).
+
 ## A validator's registration request keeps distinct keys only with distinct owners
 
 - **Declaration:** `processValidatorPqRegistrationRequest_keys_nodup` in `Proofs/Transition/PqRegistrations`.
