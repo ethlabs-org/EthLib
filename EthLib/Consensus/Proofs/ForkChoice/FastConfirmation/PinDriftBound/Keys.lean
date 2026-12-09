@@ -2853,7 +2853,7 @@ private theorem ExitFarFrom.of_updates {n : ℕ} {f : Fork}
 So before PQ a validator that the epoch creates has no exit epoch.
 
 From PQ a new validator that loses admission exits at once, so `before` is needed. -/
-private theorem ExitFarFrom.of_epoch {n : ℕ} {f : Fork} {s t : BeaconState preset f}
+theorem ExitFarFrom.of_epoch {n : ℕ} {f : Fork} {s t : BeaconState preset f}
     (electra : .pectra ≤ f) (before : f < .pq)
     (ok : Consensus.processEpoch config checks s = .ok t)
     (small : s.validators.data.size ≤ n) : ExitFarFrom n t := by
