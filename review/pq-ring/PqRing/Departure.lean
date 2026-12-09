@@ -19,21 +19,22 @@ variable {preset : Preset} {n : Nat} (d : DepartureTrace preset n)
 
 open Base Uint64
 
-/-- The balance-writing segment of the PQ epoch in fa80959a1. `deltas` are the arrays
-actually applied (the scaled flags followed by inactivity). This interface does not
-compute the arrays or certify block execution before `start`. -/
+/-- A measured ledger in the epoch order of fa80959a1. The registry pass uses the ring.
+The slashing and pending-deposit passes are b002504af stand-ins: their active total reads
+attester records, so penalty and churn amounts need not match the ring. `deltas` records
+the arrays applied; nothing here generates the flags, orbit scaling or inactivity deltas. -/
 structure EpochCredits (preset : Preset) (config : Config) (checks : SignatureChecks) where
   start : BeaconState preset .pq
-  rewarded : BeaconState preset .pq
-  registered : BeaconState preset .pq
+  rewarded : RingState preset
+  registered : RingState preset
   penalized : BeaconState preset .pq
   deposited : BeaconState preset .pq
   settled : BeaconState preset .pq
   paid : BeaconState preset .pq
   deltas : List (Array Gwei × Array Gwei)
-  rewardsOk : deltas.foldlM applyAllDeltas start = .ok rewarded
-  registryOk : processRegistryUpdates config rewarded = .ok registered
-  slashingsOk : processSlashings registered = .ok penalized
+  rewardsOk : deltas.foldlM applyAllDeltas start = .ok rewarded.beacon
+  registryOk : Ring.processRegistryUpdates config rewarded = .ok registered
+  slashingsOk : processSlashings registered.beacon = .ok penalized
   depositsOk : processPendingDeposits config checks penalized (by decide) = .ok deposited
   consolidationsOk : processPendingConsolidations deposited (by decide) = .ok settled
   paymentsOk : processBuilderPendingPayments settled (by decide) = .ok paid
@@ -45,8 +46,8 @@ variable {config : Config} {checks : SignatureChecks} (e : EpochCredits preset c
 private def rawAt (s : BeaconState preset .pq) (i : Nat) : Int :=
   ((s.balances.data[i]?.getD 0).toNat : Int)
 
-/-- Net change from the previous effective-balance sample to the start of the reward fold.
-It includes intervening blocks and is measured, not bounded by the epoch deltas. -/
+/-- Measured block-processing residual. No block run links the opening sample to `start`,
+so this term absorbs their entire balance difference, whatever its cause. -/
 def blockChange (i : Nat) (opening : Gwei) := rawAt e.start i - (opening.toNat : Int)
 
 /-- Replay the executed reward and penalty arrays for this validator. Each subtraction
@@ -56,12 +57,53 @@ def rewardChange (i : Nat) (opening : Gwei) : Int :=
     saturatingSub (b + delta.1.getD i 0) (delta.2.getD i 0)) opening
   (last.toNat : Int) - opening.toNat
 
-def slashingChange (i : Nat) := rawAt e.penalized i - rawAt e.registered i
+def slashingChange (i : Nat) := rawAt e.penalized i - rawAt e.registered.beacon i
 def depositChange (i : Nat) := rawAt e.deposited i - rawAt e.penalized i
 def settlementChange (i : Nat) := rawAt e.settled i - rawAt e.deposited i
 
-/-- Positive gain between samples equals the positive part of the signed ledger. The
-settlement term reads the actual consolidation pass, not its queue's booked amounts. -/
+private theorem exit_balances {u v : RingState preset} {idx : ValidatorIndex}
+    (h : Ring.initiateValidatorExit config u idx = .ok v) : v.beacon.balances = u.beacon.balances := by
+  unfold Ring.initiateValidatorExit at h
+  obtain ⟨_, _, h⟩ := bind_ok_iff.mp h
+  split at h
+  · cases h; rfl
+  obtain ⟨⟨mid, _⟩, churn, h⟩ := bind_ok_iff.mp h
+  obtain ⟨_, _, h⟩ := bind_ok_iff.mp h
+  obtain ⟨_, set, h⟩ := bind_ok_iff.mp h
+  cases h
+  have set' := mapError_ok_iff.mp set
+  rw [setValidator_eq_setValidatorAt] at set'
+  obtain ⟨_, rfl⟩ := setValidatorAt_ok set'
+  unfold computeExitEpochAndUpdateChurn at churn
+  simp only [bind_ok_iff] at churn
+  obtain ⟨_, _, _, _, ⟨_, _⟩, _, h⟩ := churn
+  cases h; rfl
+
+private theorem registry_balances {u v : RingState preset}
+    (h : Ring.processRegistryUpdates config u = .ok v) : v.beacon.balances = u.beacon.balances := by
+  unfold Ring.processRegistryUpdates at h
+  obtain ⟨_, _, fold⟩ := bind_ok_iff.mp h
+  refine foldlM_ok_invariant (fun s : RingState preset => s.beacon.balances = u.beacon.balances)
+    (fun s _ out prev step => ?_) rfl fold
+  obtain ⟨_, _, step⟩ := bind_ok_iff.mp step
+  split at step
+  · obtain ⟨_, _, step⟩ := bind_ok_iff.mp step
+    obtain ⟨_, set, step⟩ := bind_ok_iff.mp step
+    cases step
+    obtain ⟨_, rfl⟩ := setValidatorAt_ok (mapError_ok_iff.mp set)
+    exact prev
+  split at step
+  · obtain ⟨_, _, exit⟩ := bind_ok_iff.mp step
+    exact (exit_balances exit).trans prev
+  split at step
+  · obtain ⟨_, set, step⟩ := bind_ok_iff.mp step
+    cases step
+    obtain ⟨_, rfl⟩ := setValidatorAt_ok (mapError_ok_iff.mp set)
+    exact prev
+  cases step; exact prev
+
+/-- Telescoping identity for the measured ledger. It records settlement rather than booking
+and replays the supplied reward arrays; it gives no independent bound on either or on blocks. -/
 theorem classified (i : Nat) (opening before : Gwei) (inside : i < e.start.validators.data.size)
     (read : e.start.balances.data[i]? = some before) :
     (rawAt e.paid i - (opening.toNat : Int)).toNat =
@@ -69,7 +111,7 @@ theorem classified (i : Nat) (opening before : Gwei) (inside : i < e.start.valid
         e.depositChange i + e.settlementChange i).toNat := by
   have rewards := (foldlM_applyAllDeltas_balances e.rewardsOk i).1 inside
   rw [read] at rewards
-  have registry := processRegistryUpdates_balances e.registryOk
+  have registry := registry_balances e.registryOk
   have payments := e.paymentsOk
   simp only [processBuilderPendingPayments, bind_ok_iff, pure, Except.pure, Except.ok.injEq]
     at payments
@@ -104,7 +146,7 @@ theorem departing_le_plain (m : Nat) (within : m ≤ n) :
 
 #print axioms departing_le_plain
 
-/-- Substitute the executed ledger for every raw gain through departure. `closing` links
+/-- Substitute the measured ledger for every raw gain through departure. `closing` links
 the consolidation and builder-payment output to the balance used by the effective update. -/
 theorem departing_le_classified {config : Config} {checks : SignatureChecks} (m : Nat)
     (within : m ≤ n) (i : Nat) (epochs : Nat → EpochCredits preset config checks)

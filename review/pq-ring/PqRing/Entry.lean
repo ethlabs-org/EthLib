@@ -497,8 +497,10 @@ cores still share; no ring safety argument requires that overlap.
 One branch's membership-turnover illustration is 1,350 × (1,028 + 514 + 257)
 = 2,428,650 ETH. Two branches cost 4,857,300 ETH (14.41%); 936 epochs (4.16 days) fit 10%
 before other debits. This illustration assumes that departures track their booking rates.
-`departing_le_classified` accounts for the executed settlement and reward changes, but does
-not bound them by the bookings. Add opening admission and queue credit, scheduled
+`departing_le_classified` telescopes measured changes. Its block term absorbs the entire
+difference up to the start of the reward fold. It checks application of the supplied reward
+arrays, not their generation, and uses b002504af stand-ins for slashings and pending deposits.
+It does not bound these changes by the bookings. Add opening admission and queue credit, scheduled
 departures, pending settlements, post-booking rewards and initial raw-balance headroom,
 plus drift and the Byzantine allowance. The ring inherits the gap between booked and settled
 stake from Electra: a pending consolidation can credit a source after it books its own

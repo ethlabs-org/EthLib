@@ -32,7 +32,7 @@ private def chain : Except TransitionError (List Nat) := do
   let a ← liftAccessor (getValidator first 1)
   let second ← queueConsolidation config first (by decide) 1 a 2
   let b ← liftAccessor (getValidator second 2)
-  let booked ← liftAccessor (initiateValidatorExit config second 2)
+  let booked ← liftAccessor (EthLib.Consensus.initiateValidatorExit config second 2)
   let cDue := (← liftAccessor (getValidator booked 0)).withdrawableEpoch
   let aDue := (← liftAccessor (getValidator booked 1)).withdrawableEpoch
   let atFirst := { booked with slot := (cDue - 1) * Preset.minimal.SLOTS_PER_EPOCH }
@@ -65,7 +65,7 @@ theorem opening_headroom : (match updatedEffectiveBalance Preset.mainnet 2048000
 /-- Validator 0 books an exit, then proposes while still active. Slashing validator 1 pays
 the proposer the default whistleblower's full 32 ETH / 4096 outside epoch reward processing. -/
 private def blockCredit : Except AccessorError (List Nat) := do
-  let booked ← initiateValidatorExit config initial 0
+  let booked ← EthLib.Consensus.initiateValidatorExit config initial 0
   let proposer ← getBeaconProposerIndex booked
   let record ← getValidator booked proposer
   let opening ← getBalance booked proposer
