@@ -239,7 +239,7 @@ theorem RunBounded.raise {fork : Fork} {state : BeaconState preset fork}
     (supplyLe : start.supply ≤ supply) (slashedLe : start.slashed ≤ slashed) :
     RunBounded config { start with supply := supply, slashed := slashed } budget elapsed state := by
   refine ⟨?_, ?_, holds.load, holds.scores, holds.exits, holds.queue, holds.consolidations,
-    holds.roots, holds.summaries, holds.depositChurn, holds.exitChurn,
+    holds.roots, holds.summaries, holds.depositChurn, holds.exitChurn, holds.consolidationChurn,
     holds.slashed.trans slashedLe⟩
   · have := holds.supply
     dsimp only

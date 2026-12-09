@@ -45,6 +45,8 @@ structure RunStart where
   depositChurn : Nat
   /-- A bound on the exit churn carried to the next epoch. -/
   exitChurn : Nat
+  /-- A bound on the consolidation churn carried to the next booking. -/
+  consolidationChurn : Nat
   /-- A bound on the sum of the slashed balances. -/
   slashed : Nat
 
@@ -129,8 +131,27 @@ structure RunBounded (config : Config) (start : RunStart) (budget elapsed : Nat)
   exitChurn : ∀ electra : .pectra ≤ fork,
     (state.exitBalanceToConsume electra).toNat ≤
       max start.exitChurn (exitChurnBound preset config budget)
+  /-- From Electra, the carried consolidation churn is at most the larger of its start and one
+  churn. -/
+  consolidationChurn : ∀ electra : .pectra ≤ fork,
+    (state.consolidationBalanceToConsume electra).toNat ≤
+      max start.consolidationChurn (consolidationChurnBound preset config budget)
   /-- The sum of the slashed balances does not grow. -/
   slashed : slashedBalanceSum state ≤ start.slashed
+
+/-- The consolidation churn a run carries fits the budget, when its start and the least churn do.
+
+It is the weaker reading of the bound by the larger of its start and one consolidation churn. -/
+theorem RunBounded.consolidationChurn_le_budget {config : Config} {start : RunStart}
+    {budget elapsed : Nat} (holds : RunBounded config start budget elapsed state)
+    (startLe : start.consolidationChurn ≤ budget)
+    (least : config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat ≤ budget)
+    (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ budget) (electra : .pectra ≤ fork) :
+    (state.consolidationBalanceToConsume electra).toNat ≤ budget := by
+  refine (holds.consolidationChurn electra).trans (max_le startLe ?_)
+  unfold consolidationChurnBound
+  rw [Nat.max_eq_right increment]
+  exact max_le (max_le least (Nat.div_le_self _ _)) (Nat.div_le_self _ _)
 
 /-- The caching of a slot keeps the bounds of a run, with no more epochs. -/
 theorem RunBounded.of_processSlot {config : Config} {start : RunStart} {budget elapsed : Nat}
@@ -140,7 +161,7 @@ theorem RunBounded.of_processSlot {config : Config} {start : RunStart} {budget e
   obtain ⟨_, rfl⟩ := processSlot_ok computed
   exact ⟨holds.supply, holds.effective, holds.load, holds.scores, holds.exits, holds.queue,
     holds.consolidations, holds.roots, holds.summaries, holds.depositChurn, holds.exitChurn,
-    holds.slashed⟩
+    holds.consolidationChurn, holds.slashed⟩
 
 /-- A new slot number keeps the bounds of a run, since none of them reads the slot. -/
 theorem RunBounded.withSlot {config : Config} {start : RunStart} {budget elapsed : Nat}
@@ -148,7 +169,7 @@ theorem RunBounded.withSlot {config : Config} {start : RunStart} {budget elapsed
     RunBounded config start budget elapsed { state with slot := slot } := by
   exact ⟨holds.supply, holds.effective, holds.load, holds.scores, holds.exits, holds.queue,
     holds.consolidations, holds.roots, holds.summaries, holds.depositChurn, holds.exitChurn,
-    holds.slashed⟩
+    holds.consolidationChurn, holds.slashed⟩
 
 /-- One epoch keeps the bounds of a run, one epoch further on.
 
@@ -268,7 +289,11 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
       exact ⟨fun electra' => absurd electra' electra, fun validator member set =>
         (widened validator member set).trans (by omega)⟩
   refine ⟨?_, ?_, ?_, ?_, exits.2, fun electra => (exits.1 electra).1.1, fun electra => ?_, ?_,
-    ?_, ?_, fun electra => (exits.1 electra).2, slashedLe.trans holds.slashed⟩
+    ?_, ?_, fun electra => (exits.1 electra).2,
+    fun electra => (processEpoch_consolidationBalanceToConsume_le electra invariant.records
+      computed).trans (max_le (holds.consolidationChurn electra)
+        ((consolidationChurnCeiling_le_bound budgetLe).trans (le_max_right _ _))),
+    slashedLe.trans holds.slashed⟩
   · exact supplyAfter
   · -- The effective balances follow the balances, which the bound on the supply covers.
     exact .inr (effectiveLe.trans (Nat.mul_le_mul_right _
