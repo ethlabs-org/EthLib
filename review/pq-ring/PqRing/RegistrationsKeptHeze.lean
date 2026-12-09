@@ -4,6 +4,7 @@ import EthLib.Consensus.Proofs.Transition.RegisteredEligible
 import EthLib.Consensus.Proofs.Transition.FfgStake
 import EthLib.Consensus.Proofs.Transition.ChainRoots
 import EthLib.Consensus.Proofs.Transition.DepartureQueue.Charges
+import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ExitReserveBound
 
 /-!
 # RegistrationsKept, the Heze arm: a lost registration is an exit
@@ -25,6 +26,8 @@ This file states the exits that break it.
 - **H1** (`Run.lostRegistration_exit`): on a run from Heze before PQ, a lost index had no exit.
 - At `y` the lost index has an exit after the current epoch.
 - `Run.lostRegistration_charged`: the run charges that exit (`Run.departureCharges`).
+- **H2** (`Run.lostStake_le`): the lost stake is within the exit reserve at `y`.
+- `Run.exitReserveWithin_le` bounds that reserve by its churn and an explicit excess `R`.
 - **H3** (`registration_crossing`): across the upgrade, with R2's PQ arm, three cases remain.
 - A registration at `x` is kept, lost before the upgrade, or its index is inactive there.
 
@@ -611,6 +614,110 @@ theorem _root_.EthLib.Consensus.Run.lostRegistration_charged {g x y : ForkedBeac
   -- Before PQ no exit is outside the queue.
   exact ⟨w, found, assigned, later, c, member, index,
     epoch.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt before)⟩
+
+/-! ## H2: the lost stake is within the exit reserve -/
+
+/-- The stake of the lost registrations, weighed by the effective balance at `y`. -/
+noncomputable def lostStake {f g : Fork} (x : BeaconState preset f) (y : BeaconState preset g) :
+    ℕ :=
+  Models.stake (fun i => balanceAt y i.toNat) (lostRegistrations x y)
+
+/-- How far past the current epoch of `y` the lost indices exit; `0` if none are lost. -/
+noncomputable def lostHorizon {f g : Fork} (x : BeaconState preset f) (y : BeaconState preset g) :
+    ℕ :=
+  (lostRegistrations x y).sup fun i =>
+    ((y.validators.data[i.toNat]?).map (·.exitEpoch.toNat)).getD 0 - (getCurrentEpoch y).toNat
+
+/-- Before PQ a run records no handover: the seats start at PQ. -/
+private theorem handoverCharges_of_lt_pq {a b : ForkedBeaconState preset}
+    (run : Run config checks a b) (before : b.fork < .pq) : run.handoverCharges = [] := by
+  induction run with
+  | nil => rfl
+  | @snoc m n pre step ih =>
+    have middle := Nat.lt_of_le_of_lt step.chainStep.fork_le before
+    have notPq : ¬ Fork.pq ≤ m.fork := Nat.not_le_of_lt middle
+    simp only [Run.handoverCharges, ih middle, Step.handoverCharges, notPq, ↓reduceDIte,
+      List.append_nil]
+
+open Classical in
+/-- On a run from Heze that stays before PQ, the lost indices are in the exit window of `y`.
+
+The window is `lostHorizon` epochs long. -/
+theorem _root_.EthLib.Consensus.Run.lostRegistrations_subset_exitWindow
+    {g x y : ForkedBeaconState preset}
+    (shared : Run config checks g x) (genesis : Genesis config checks g)
+    (tail : Run config checks x y) (heze : .hegota ≤ x.fork) (before : y.fork < .pq)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
+    lostRegistrations x.state y.state ⊆
+      Models.Network.exitWindow y.state (lostHorizon x.state y.state) := by
+  intro i lost
+  obtain ⟨-, w, found, -, later⟩ :=
+    Run.lostRegistration_exit shared genesis tail heze before delay lost
+  -- The lost index exits within the horizon, which is the latest such exit.
+  have within : w.exitEpoch.toNat ≤
+      (getCurrentEpoch y.state).toNat + lostHorizon x.state y.state := by
+    have top := Finset.le_sup (f := fun i : ValidatorIndex =>
+      ((y.state.validators.data[i.toNat]?).map (·.exitEpoch.toNat)).getD 0 -
+        (getCurrentEpoch y.state).toNat) lost
+    simp only [found, Option.map_some, Option.getD_some] at top
+    unfold lostHorizon
+    omega
+  simp only [Models.Network.exitWindow, Finset.mem_filter]
+  refine ⟨(Finset.mem_filter.mp lost).1, ?_⟩
+  rw [Bool.or_eq_true]
+  left
+  simpa [found] using within
+
+open Classical in
+/-- **H2.** On a run from Heze that stays before PQ, the lost stake fits the exit reserve bound.
+
+The lost indices are in the exit window of `y` (`Run.lostRegistrations_subset_exitWindow`).
+
+So `Run.exitReserveWithin_le` bounds their stake, over `lostHorizon` epochs.
+
+`R` is the explicit excess of each charge (r489): the rise of an effective balance since its charge.
+
+Before PQ the run records no handover and queues no consolidation at PQ.
+
+So the premises `booked` and `risesHandover` of `Run.exitReserveWithin_le` hold, and are dropped. -/
+theorem _root_.EthLib.Consensus.Run.lostStake_le {g x : ForkedBeaconState preset} {fork : Fork}
+    {source : BeaconState preset fork}
+    (genesis : Genesis config checks g) (shared : Run config checks g x)
+    (tail : Run config checks x ⟨fork, source⟩) (heze : .hegota ≤ x.fork) (before : fork < .pq)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (separated : config.ForkEpochsSeparated) (caps : CapOrder preset)
+    (order : Models.Network.ExitChurnOrder config)
+    -- `T` bounds the total of every state of the run from Electra on.
+    {T : Gwei}
+    (totals : ∀ {z : ForkedBeaconState preset} (pre : Run config checks g z)
+      (post : Run config checks z ⟨fork, source⟩), pre.append post = shared.append tail →
+        .pectra ≤ z.fork →
+        ∀ total, Consensus.getTotalActiveBalance z.state = .ok total → total.toNat ≤ T.toNat)
+    -- A validator's effective balance at `source` is at most its charge plus `R`.
+    (R : ℕ)
+    (rises : ∀ charge ∈ (shared.append tail).departureCharges,
+      balanceAt source charge.index ≤ charge.amount + R)
+    -- The window ends before the far future epoch.
+    (finite : (getCurrentEpoch source).toNat + lostHorizon x.state source <
+      FAR_FUTURE_EPOCH.toNat) :
+    lostStake x.state source ≤
+      Models.Network.exitReserveBoundWithin config preset fork T (lostHorizon x.state source) +
+        lostHorizon x.state source *
+          max 1 (DirectSafety.cohortCap config source.validators.data.size) *
+          preset.MAX_EFFECTIVE_BALANCE.toNat +
+        R * Models.Network.exitCountWithin source (lostHorizon x.state source) := by
+  have electra : Fork.pectra ≤ fork :=
+    Nat.le_trans (by decide) (Nat.le_trans heze (fork_le_of_chainSteps tail.chainSteps))
+  have noHandover := handoverCharges_of_lt_pq (shared.append tail) before
+  have reserve := Models.Network.Run.exitReserveWithin_le genesis (shared.append tail) electra
+    separated caps order totals
+    (fun pre post _ pq => absurd (Nat.le_trans pq (fork_le_of_chainSteps post.chainSteps))
+      (Nat.not_le_of_lt before))
+    R rises (by simp [noHandover]) (lostHorizon x.state source) finite
+  refine le_trans ?_ reserve
+  rw [Models.Network.exitReserveWithin_eq]
+  exact Models.stake_mono
+    (Run.lostRegistrations_subset_exitWindow shared genesis tail heze before delay)
 
 /-! ## The PQ arm and the upgrade -/
 
