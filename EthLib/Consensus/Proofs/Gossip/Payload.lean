@@ -114,7 +114,6 @@ theorem validateExecutionPayloadEnvelope_eq
     signature, bind, Except.bind, pure, Except.pure, Except.mapError, ignoreUnless_andThenM,
     ignoreUnless_andThen, rejectUnless_andThenM, rejectUnless_andThen,
     apply_ite (Except.ok (ε := ForkChoiceError))]
-  simp [andThenM, andThen, pure, Except.pure, apply_ite (Except.ok (ε := ForkChoiceError))]
 
 /-- Once its inputs are computed, an envelope is ignored exactly in two cases.
 

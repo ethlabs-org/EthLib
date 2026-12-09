@@ -372,7 +372,15 @@ theorem validateGloasBeaconBlock_eq_accept
           bid.parentBlockHash = advanced.latestBlockHash gloas) := by
   rw [validateGloasBeaconBlock_eq clock start known parentKnown head found signature checkpoint
     slots proposerOf bidOf]
-  simp only [Except.ok.injEq, andThen_eq_accept, ignoreUnless_eq_accept, rejectUnless_eq_accept]
+  -- The signature check passes before PQ, and from PQ when the count is within the cap.
+  have cap : (fork < .pq ∨ getAttestationSignatureCount signed.message.body ≤
+      preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat) ↔ (.pq ≤ fork →
+        getAttestationSignatureCount signed.message.body ≤
+          preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat) :=
+    ⟨fun passed pq => passed.resolve_left (Nat.not_lt_of_le pq),
+      fun within => (Nat.lt_or_ge fork.ctorIdx Fork.pq.ctorIdx).imp_right within⟩
+  simp only [Except.ok.injEq, andThen_eq_accept, ignoreUnless_eq_accept, rejectUnless_eq_accept,
+    decide_eq_true_eq, cap]
   simp
   grind
 
@@ -389,8 +397,7 @@ theorem isPayloadVerified_of_validateGloasBeaconBlock
   · unfold validateGloasBeaconBlock at accepted
     simp only [known, full, verified, beq_self_eq_true, Bool.not_true, Bool.false_or,
       ignoreUnless_andThenM, rejectUnless_andThenM, bind, Except.bind] at accepted
-    revert accepted
-    repeat' (first | split | intro)
+    repeat' split at accepted
     all_goals simp_all [pure, Except.pure, Except.mapError]
   · rfl
 
