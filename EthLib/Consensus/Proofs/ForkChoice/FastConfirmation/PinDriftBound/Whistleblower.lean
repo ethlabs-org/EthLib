@@ -375,11 +375,11 @@ theorem created_ceiling (h : Setting config checks g split fin pulled anc counte
     exact this
   have capCeil : ∀ p ∈ post.balancePath, PinTerms.capAt p v.toNat ≤
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := fun p member => by
-    obtain ⟨r1, -, -⟩ := Internal.balancePath_endpoint post
+    obtain ⟨r1, r2, -⟩ := Internal.balancePath_endpoint post
       (Run.nil : Run config checks ⟨fork, counted⟩ ⟨fork, counted⟩) backZ member
-    exact Internal.capAt_le_capMax h.caps (Nat.le_trans electraZ (fork_le_of_chainSteps
-      r1.chainSteps))
-      v.toNat
+    exact (Internal.capAt_le_capMax h.caps (Nat.le_trans electraZ (fork_le_of_chainSteps
+      r1.chainSteps)) v.toNat).trans (Internal.capMaxAt_le_electra h.caps
+        (Nat.lt_of_le_of_lt (fork_le_of_chainSteps r2.chainSteps) h.beforePq))
   have splitZ := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
   have near := h.near
   have finalized := UInt64.le_iff_toNat_le.mp h.finalized
@@ -406,7 +406,9 @@ theorem created_ceiling (h : Setting config checks g split fin pulled anc counte
     exact ((shared.append pre).invariant h.genesis.invariant).effective_aligned h.aligned v.toNat
   have core := Internal.c_ceiling_abstract post h.early electraZ v.toNat inside highC P
     preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat alignedMax
-    (Internal.effectiveAt_le_capMax (shared.append pre) h.genesis h.caps v.toNat)
+    ((Internal.effectiveAt_le_capMax (shared.append pre) h.genesis h.caps v.toNat).trans
+      (Internal.capMaxAt_le_electra h.caps
+        (Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) h.beforePq)))
     capCeil
     (fun {p _} _ src => .inr (rate p (inRun p (Run.source_mem_balancePath src))))
     endEpochC D Cr Cr e0 C S W (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum q rfl hq
@@ -465,7 +467,9 @@ theorem created_ceiling (h : Setting config checks g split fin pulled anc counte
       P * (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum / WEIGHT_DENOMINATOR.toNat) +
         (D * q + D)))
     preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat alignedMax
-    (Internal.effectiveAt_le_capMax (shared.append pre) h.genesis h.caps v.toNat)
+    ((Internal.effectiveAt_le_capMax (shared.append pre) h.genesis h.caps v.toNat).trans
+      (Internal.capMaxAt_le_electra h.caps
+        (Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) h.beforePq)))
     (fun z' mem => bound z' (prefixPath z' mem)) (fun z' mem => capCeil z' (prefixPath z' mem))
   obtain ⟨-, third⟩ := ceiling
   have ordered := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps r1.chainSteps)
@@ -557,8 +561,8 @@ private theorem created_active (h : Setting config checks g split fin pulled anc
     DirectSafety.Apriori.Internal.Run.contains_step_facts member h.early
   by_cases high : (pinTerms config pulled anc fin).gainHigh = true
   · simp only [createdCeil, high, ↓reduceIte]
-    exact Internal.effectiveAt_le_capMax ((shared.append fromFin).append pre') h.genesis h.caps
-      i
+    exact (Internal.effectiveAt_le_capMax ((shared.append fromFin).append pre') h.genesis
+      h.caps i).trans (Internal.capMaxAt_le_electra h.caps (Nat.lt_trans aEarly (by decide)))
   have lowGain : (pinTerms config pulled anc fin).gainHigh = false := by simpa using high
   -- the key as a validator index
   obtain ⟨w, found, -⟩ := isActiveAt_eq_true_iff.mp active
@@ -710,9 +714,9 @@ private theorem whistle_core (h : Setting config checks g split fin pulled anc c
     rw [hE i]
     obtain ⟨pre, -, -, aEarly, -⟩ :=
       DirectSafety.Apriori.Internal.Run.contains_step_facts member h.early
-    have capped := Internal.effectiveAt_le_capMax ((shared.append fromFin).append pre)
-      h.genesis
-      h.caps i
+    have capped := (Internal.effectiveAt_le_capMax ((shared.append fromFin).append pre)
+      h.genesis h.caps i).trans
+        (Internal.capMaxAt_le_electra h.caps (Nat.lt_trans aEarly (by decide)))
     by_cases unslashed : (split.validators.data[i]?.map (·.slashed)).getD false = false
     · simp only [unslashed]
       refine le_min ?_ capped
@@ -734,9 +738,9 @@ private theorem whistle_core (h : Setting config checks g split fin pulled anc c
     rw [hcr i]
     obtain ⟨pre, -, -, aEarly, -⟩ :=
       DirectSafety.Apriori.Internal.Run.contains_step_facts member h.early
-    have capped := Internal.effectiveAt_le_capMax ((shared.append fromFin).append pre)
-      h.genesis
-      h.caps i
+    have capped := (Internal.effectiveAt_le_capMax ((shared.append fromFin).append pre)
+      h.genesis h.caps i).trans
+        (Internal.capMaxAt_le_electra h.caps (Nat.lt_trans aEarly (by decide)))
     by_cases act : isActiveAt counted (getCurrentEpoch counted) i = true
     · simp only [act]
       exact Nat.div_le_div_right (le_min (created_active h tailC highC endEpochC replayedC step

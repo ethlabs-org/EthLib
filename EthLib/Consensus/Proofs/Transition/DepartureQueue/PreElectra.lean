@@ -682,8 +682,8 @@ private theorem pre_electra_charge_step_bounds {g x y : ForkedBeaconState preset
     · rename_i assigned
       cases Option.some.inj added
       have lower := departureCharges_epoch_ge_beforeElectra step early targetEarly _ member
-      have capped := shared.effectiveBalance_capped genesis caps
-        old (Array.mem_of_getElem? found)
+      have capped := shared.effectiveBalance_capped_of_lt_pq genesis caps
+        (Nat.lt_trans early (by decide)) old (Array.mem_of_getElem? found)
       have notElectra : ¬ .pectra ≤ x.fork := Nat.not_le_of_lt early
       have notPq : ¬ .pq ≤ x.fork := fun pq => notElectra (Nat.le_trans (by decide) pq)
       simp only [withdrawalMaxEffectiveBalance, notPq, decide_false, Bool.false_and,
