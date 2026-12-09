@@ -136,7 +136,7 @@ private theorem replay_stage {f : Fork} {k : EpochStage} (beforePq : f < .pq)
     congrArg Array.size (congrArg (·.data) (e.validators_eq other))
   have ofEdge (edge : EpochStage.Edge config checks k p.1 q.1) (same : q.2 = p.2)
       (size : q.1.validators.data.size = p.1.validators.data.size) : Grew p q :=
-    ⟨edge.registryKept beforePq, edge.slot_eq, size, fun e member => .inl (same ▸ member)⟩
+    ⟨edge.registryKept, edge.slot_eq, size, fun e member => .inl (same ▸ member)⟩
   simp only [List.mem_cons, List.not_mem_nil, or_false] at member
   rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · simp only [epochReplayAction] at ok
@@ -167,7 +167,7 @@ private theorem replay_stage {f : Fork} {k : EpochStage} (beforePq : f < .pq)
   · simp only [epochReplayAction] at ok
     obtain ⟨_, _, _, action, events⟩ := recordBalance_single ok
     have edge : EpochStage.Edge config checks .slashings p.1 q.1 := action
-    exact ⟨edge.registryKept beforePq, edge.slot_eq,
+    exact ⟨edge.registryKept, edge.slot_eq,
       sizeOf edge ⟨nofun, nofun, nofun, fun _ => nofun⟩,
       fun e member => by
         rcases PinDrift.Internal.mem_or_source_of_append events rfl member with old | new
@@ -325,8 +325,8 @@ theorem Run.events_kept {x y : ForkedBeaconState preset} (holds : Invariant x.st
   have electraU : .pectra ≤ u.fork := Nat.le_trans electra (fork_le_of_chainSteps pre.chainSteps)
   -- The steps of the run before the slot keep the registry.
   have run : RegistryKept x.state u.state :=
-    Run.registryKept holds pre
-      (Nat.lt_trans (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early) (by decide))
+    Run.registryKept holds pre (.inl (Nat.lt_of_le_of_lt (ChainStep.slot ok).fork_le
+      (Nat.lt_trans early (by decide))))
   -- A slot step records a deposit event only for the pending deposits of its epoch pass.
   --
   -- So the event starts at the input of that pass.

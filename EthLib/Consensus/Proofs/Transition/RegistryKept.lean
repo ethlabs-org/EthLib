@@ -17,7 +17,8 @@ import EthLib.Consensus.Proofs.Transition.Totality.EffectiveBalances
 /-!
 # Proofs: what a run keeps of the registry
 
-A run keeps each assigned exit epoch and each slash at its registry index.
+A run that ends before PQ or starts from PQ keeps each assigned exit epoch and each slash at its
+registry index. The upgrade to PQ can lower an assigned exit.
 
 The withdrawable epoch of a key with an assigned exit only rises, and only for a slashed key.
 -/
@@ -106,34 +107,129 @@ private theorem effectiveUpdates_withdrawable {fork : Fork} {s t : BeaconState p
     (found : s.validators.data[i]? = some v) :
     ∃ w, t.validators.data[i]? = some w ∧ w.withdrawableEpoch = v.withdrawableEpoch := by
   obtain ⟨_, owned⟩ := processEffectiveBalanceUpdates_owned ok found
-  obtain ⟨_, _, -, -, read, -⟩ :=
-    processEffectiveBalanceUpdates_effectiveBalance_eq_cap ok found owned
+  obtain ⟨_, read, -⟩ := processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap ok found owned
   exact ⟨_, read, rfl⟩
 
-/-- Before PQ, each epoch stage preserves the registry facts.
+/-- Each position keeps its withdrawable epoch. -/
+private def WithdrawableSame {fork : Fork} (s t : BeaconState preset fork) : Prop :=
+  ∀ (i : ℕ) (v : Validator), s.validators.data[i]? = some v →
+    ∃ w, t.validators.data[i]? = some w ∧ w.withdrawableEpoch = v.withdrawableEpoch
 
-The guard `beforePq` is a temporary cut, not a falsity. Its end state is the PQ arm, built from
-`EpochStage.Edge.registryLifecycle_atFork` once it is public and from a lemma that
-`applyPendingDepositPq` keeps withdrawable epochs. -/
+private theorem WithdrawableSame.refl {fork : Fork} (s : BeaconState preset fork) :
+    WithdrawableSame s s :=
+  fun _ v found => ⟨v, found, rfl⟩
+
+private theorem WithdrawableSame.trans {fork : Fork} {s m t : BeaconState preset fork}
+    (one : WithdrawableSame s m) (two : WithdrawableSame m t) : WithdrawableSame s t :=
+  fun i v found => by
+    obtain ⟨u, middle, first⟩ := one i v found
+    obtain ⟨w, last, second⟩ := two i u middle
+    exact ⟨w, last, second.trans first⟩
+
+private theorem WithdrawableSame.of_data {fork : Fork} {s t : BeaconState preset fork}
+    (same : t.validators.data = s.validators.data) : WithdrawableSame s t :=
+  fun _ v found => ⟨v, by rw [same]; exact found, rfl⟩
+
+/-- A move to the attesting set writes at most an activation epoch. -/
+private theorem withdrawableSame_moveToAttestingSet {fork : Fork} {pq : .pq ≤ fork}
+    {s t : BeaconState preset fork} {index : ValidatorIndex} {balance : Gwei} {epoch : Epoch}
+    (moved : moveToAttestingSet config s pq index balance = .ok (t, epoch)) :
+    WithdrawableSame s t := by
+  obtain ⟨v, read, each⟩ := moveToAttestingSet_validators moved
+  intro i u found
+  rw [each i]
+  split
+  · rename_i same
+    subst same
+    obtain rfl : u = v := Option.some.inj (found.symm.trans read)
+    refine ⟨_, rfl, ?_⟩
+    split <;> rfl
+  · exact ⟨u, found, rfl⟩
+
+/-- From PQ a pending deposit keeps the withdrawable epoch at each existing position. -/
+private theorem withdrawableSame_applyPendingDepositPq {fork : Fork} {pq : .pq ≤ fork}
+    {s t : BeaconState preset fork} {d : PendingDeposit}
+    (ok : applyPendingDepositPq config checks s pq d = .ok t) : WithdrawableSame s t := by
+  have replace {a b : BeaconState preset fork} {replaced index : ValidatorIndex}
+      {balance : Gwei}
+      (done : replaceAttestingValidator config a pq replaced index balance = .ok b) :
+      WithdrawableSame a b :=
+    replaceAttestingValidator_of WithdrawableSame (fun one two => one.trans two)
+      (fun moved => withdrawableSame_moveToAttestingSet moved)
+      (fun _ _ => .of_data rfl) done
+  unfold applyPendingDepositPq at ok
+  dsimp only at ok
+  split at ok
+  · simp only [bind_ok_iff, liftAccessor_ok] at ok
+    obtain ⟨_, _, top⟩ := ok
+    unfold applyTopUp at top
+    simp only [bind_ok_iff] at top
+    obtain ⟨credited, credit, rest⟩ := top
+    have first : WithdrawableSame s credited :=
+      .of_data (congrArg (·.data) (increaseBalance_validators credit))
+    split at rest
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+      obtain ⟨_, _, ⟨_, _⟩, replaceOk, rfl⟩ := rest
+      rcases replaceSmallestAttestingValidator_cases replaceOk with ⟨-, rfl⟩ | ⟨-, _, done⟩
+      · exact first
+      · exact first.trans (replace done)
+    · simp only [pure, Except.pure, Except.ok.injEq] at rest
+      exact rest ▸ first
+  obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp ok
+  cases creates
+  · cases rest
+    exact .refl _
+  simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
+  obtain ⟨index, indexOk, added, add, v, _, branch⟩ := rest
+  have fresh := (getIndexForNewValidator_ok_iff.mp indexOk).2
+  have pushed := addValidatorToRegistry_validators_eq_push add
+  have one : WithdrawableSame s added := fun i old found => by
+    have lt := (Array.getElem?_eq_some_iff.mp found).1
+    refine ⟨old, ?_, rfl⟩
+    rw [pushed, Array.getElem?_push_lt lt, ← found, Array.getElem?_eq_getElem lt]
+  split at branch
+  -- A registered key only records its registration.
+  · cases branch
+    exact one.trans (.of_data rfl)
+  -- Any other new key exits at once; the write is past the old registry.
+  · simp only [bind_ok_iff, liftAccessor_ok] at branch
+    obtain ⟨_, _, set⟩ := branch
+    obtain ⟨inside, rfl⟩ := setValidator_ok set
+    intro i old found
+    obtain ⟨w, read, same⟩ := one i old found
+    have lt := (Array.getElem?_eq_some_iff.mp found).1
+    have other : index.toNat ≠ i := by omega
+    exact ⟨w, by simpa [BeaconState.putValidator, other] using read, same⟩
+
+/-- Each epoch stage preserves the registry facts. -/
 theorem EpochStage.Edge.registryKept {fork : Fork} {k : EpochStage} {s t : BeaconState preset fork}
-    (beforePq : fork < .pq) (edge : EpochStage.Edge config checks k s t) : RegistryKept s t := by
+    (edge : EpochStage.Edge config checks k s t) : RegistryKept s t := by
+  have life := edge.registryLifecycle_atFork
   cases k
   case registry =>
     simp only [EpochStage.Edge] at edge
-    exact ⟨registryLifecycle_processRegistryUpdates beforePq edge,
+    exact ⟨life,
       .of_frame (frame_processRegistryUpdates edge).toFrame,
       withdrawableKept_processRegistryUpdates edge⟩
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · rw [processPendingDepositsAtFork_of_before _ _ _ _ beforePq] at edge
-      exact RegistryKept.of_withdrawable (registryLifecycle_processPendingDeposits edge)
-        (.of_frame (frame_processPendingDeposits edge).toFrame)
-        fun i v found => ⟨v, processPendingDeposits_getElem? edge i v found, rfl⟩
+    · rename_i electra
+      have frame := (mutatorEpochFrameLaws.processPendingDepositsAtFork edge).toFrame
+      refine RegistryKept.of_withdrawable life (.of_frame frame) ?_
+      unfold processPendingDepositsAtFork at edge
+      split at edge
+      · rename_i pq
+        exact processPendingDeposits_of
+          (applyOne := fun s => applyPendingDepositPq config checks s pq) WithdrawableSame
+          WithdrawableSame.refl (fun one two => one.trans two)
+          (fun step => withdrawableSame_applyPendingDepositPq step)
+          (fun _ _ _ => .of_data rfl) edge
+      · exact fun i v found => ⟨v, processPendingDeposits_getElem? edge i v found, rfl⟩
     · exact edge ▸ RegistryKept.of_data rfl
   case effectiveBalances =>
     simp only [EpochStage.Edge] at edge
-    exact RegistryKept.of_withdrawable (registryLifecycle_processEffectiveBalanceUpdates edge)
+    exact RegistryKept.of_withdrawable life
       (.of_frame (frame_processEffectiveBalanceUpdates edge).toFrame)
       (effectiveUpdates_withdrawable edge)
   case pendingConsolidations =>
@@ -144,13 +240,13 @@ theorem EpochStage.Edge.registryKept {fork : Fork} {k : EpochStage} {s t : Beaco
   all_goals exact RegistryKept.of_data (congrArg (·.data) (edge.validators_eq ⟨nofun,
     nofun, nofun, fun _ => nofun⟩))
 
-/-- Before PQ, a whole epoch transition keeps the registry. -/
+/-- A whole epoch transition keeps the registry. -/
 private theorem kept_processEpoch {fork : Fork} {s t : BeaconState preset fork}
-    (beforePq : fork < .pq) (ok : processEpoch config checks s = .ok t) : RegistryKept s t :=
+    (ok : processEpoch config checks s = .ok t) : RegistryKept s t :=
   (processEpoch_trace ok).transport (fun a b => RegistryKept a b)
     (fun _ => RegistryKept.of_data rfl)
     (fun one two => one.trans two)
-    (fun _ _ _ _ computed => (EpochStage.action_cases.mp computed).registryKept beforePq)
+    (fun _ _ _ _ computed => (EpochStage.action_cases.mp computed).registryKept)
 
 /-- A write that keeps the withdrawable epoch keeps it at every position. -/
 private theorem withdrawable_setValidatorAt {fork : Fork} {s t : BeaconState preset fork}
@@ -238,11 +334,10 @@ private theorem kept_upgradeNext {pre : ForkedBeaconState preset}
       first compounded
   all_goals exact absurd (by dsimp only; decide) electra
 
-/-- A slot of a run that ends before PQ keeps the registry. -/
+/-- A slot that ends before PQ or starts from PQ keeps the registry. -/
 private theorem kept_slot {u w : ForkedBeaconState preset}
-    (ok : advanceSlotAcross config checks u = .ok w) (beforePq : w.fork < .pq) :
+    (ok : advanceSlotAcross config checks u = .ok w) (sides : w.fork < .pq ∨ .pq ≤ u.fork) :
     RegistryKept u.state w.state := by
-  have uBefore : u.fork < .pq := Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le beforePq
   obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
   obtain ⟨run, afterEq⟩ := advanceSlot_steps slotOk
   have cachedKept : RegistryKept u.state run.cached := by
@@ -251,18 +346,22 @@ private theorem kept_slot {u w : ForkedBeaconState preset}
     exact RegistryKept.of_data rfl
   have epochKept : RegistryKept run.cached run.epoched := by
     obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
-    · exact kept_processEpoch uBefore epochedOk
+    · exact kept_processEpoch epochedOk
     · rw [same]
       exact RegistryKept.of_data rfl
   have advancedKept : RegistryKept u.state advanced := by
     rw [afterEq]
     exact cachedKept.trans (epochKept.trans (RegistryKept.of_data rfl))
-  -- Every upgrade of the slot is to a fork at most the last one, so before PQ.
-  exact processUpgrades_induction (forked := ⟨u.fork, advanced⟩)
-    (property := fun z => z.fork < .pq → RegistryKept u.state z.state)
-    (fun {_ post} held more late =>
-      (held (Nat.lt_trans post.property late)).trans (kept_upgradeNext more late))
-    (fun _ => advancedKept) upgrades beforePq
+  rcases sides with early | pq
+  -- Before PQ every upgrade on the way ends before PQ.
+  · exact processUpgrades_induction (forked := ⟨u.fork, advanced⟩)
+      (property := fun z => z.fork < .pq → RegistryKept u.state z.state)
+      (fun {_ post} held more before =>
+        (held (Nat.lt_trans post.2 before)).trans (kept_upgradeNext more before))
+      (fun _ => advancedKept) upgrades early
+  -- From PQ no upgrade is due.
+  · obtain rfl := processUpgrades_eq_of_pq (forked := ⟨u.fork, advanced⟩) pq upgrades
+    exact advancedKept
 
 /-- A block keeps an assigned exit at its epoch and keeps a slashed key slashed.
 
@@ -275,43 +374,52 @@ private theorem kept_block {fork : Fork} {a t : BeaconState preset fork}
     {engine : ExecutionEngine preset fork} {signed : SignedBeaconBlock preset fork}
     {due : upgradeDue config ⟨fork, a⟩ = false}
     {ok : applySignedBlock config checks engine a signed true = .ok t}
-    (beforePq : fork < .pq) (matched : BalancesMatch a) :
+    (matched : BalancesMatch a) :
     RegistryKept a t := by
+  -- Before PQ and from PQ alike, the block keeps the lifecycle.
+  have life : RegistryLifecycle a t := by
+    by_cases beforePq : fork < .pq
+    · obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+      exact registryLifecycle_processBlock beforePq blockRun.processedOk
+    · exact RegistryLifecycle.chainStep_of_pq (Step.block engine signed due ok).chainStep
+        (Nat.le_of_not_lt beforePq)
   obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
   have processed := blockRun.processedOk
   have frame := frame_processBlock processed
-  refine ⟨registryLifecycle_processBlock beforePq processed, .of_frame frame, ?_⟩
+  refine ⟨life, .of_frame frame, ?_⟩
   exact Run.withdrawableKept_of_same_epoch (Run.nil.snoc (Step.block engine signed due ok))
     (by simp only [getCurrentEpoch, frame.slot]) matched
 
-/-- A run that ends before PQ keeps an assigned exit at its epoch and a slashed key slashed.
+/-- A run that does not cross the upgrade to PQ keeps an assigned exit at its epoch and a slashed
+key slashed.
 
 The withdrawable epoch of a key with an assigned exit can only rise, and only for a slashed key.
 
-The state invariant holds at the start.
+The state invariant holds at the start. The run ends before PQ or starts from PQ.
 
-The guard `beforePq` is a temporary cut. A run that crosses the upgrade to PQ can fail two fields.
-The upgrade lowers an assigned exit after the PQ fork epoch to that epoch
-(`upgradePqValidator_lowers_exit`), which breaks `life`. For an unregistered, unslashed key with
-an assigned exit, it also sets the withdrawable epoch to the minimum of the old one and the fork
-epoch plus the delay (`upgradePqValidator_eq`), which breaks `withdrawable`. For example, with the
-fork at epoch 10 and a delay of 4, exit 20 and withdrawable 24 become exit 10 and withdrawable 14.
-Its end state is the no-crossing guard `y.fork < .pq ∨ .pq ≤ x.fork`, or both `life` and
-`withdrawable` adapted to the upgrade. -/
+A run that crosses the upgrade to PQ can fail two fields. The upgrade lowers an assigned exit after
+the PQ fork epoch to that epoch (`upgradePqValidator_lowers_exit`), which breaks `life`. For an
+unregistered, unslashed key with an assigned exit, it also sets the withdrawable epoch to the
+minimum of the old one and the fork epoch plus the delay (`upgradePqValidator_eq`), which breaks
+`withdrawable`. For example, with the fork at epoch 10 and a delay of 4, exit 20 and withdrawable
+24 become exit 10 and withdrawable 14. -/
 theorem Run.registryKept {x y : ForkedBeaconState preset}
-    (holds : Invariant x.state) (tail : Run config checks x y) (beforePq : y.fork < .pq) :
+    (holds : Invariant x.state) (tail : Run config checks x y)
+    (sides : y.fork < .pq ∨ .pq ≤ x.fork) :
     RegistryKept x.state y.state := by
   induction tail with
   | nil => exact RegistryKept.of_data rfl
   | @snoc middle last pre step ih =>
-    have middleBefore : middle.fork < .pq :=
-      Nat.lt_of_le_of_lt step.chainStep.fork_le beforePq
-    refine (ih middleBefore).trans ?_
+    have before : middle.fork < .pq ∨ .pq ≤ x.fork :=
+      sides.imp_left (Nat.lt_of_le_of_lt step.chainStep.fork_le)
+    refine (ih before).trans ?_
     cases step with
-    | slot ok => exact kept_slot ok beforePq
+    | slot ok =>
+      exact kept_slot ok (sides.imp_right fun pq =>
+        Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps))
     | block engine signed due ok =>
       -- The invariant at the block's input gives matching validator and balance arrays.
       exact kept_block (engine := engine) (signed := signed) (due := due) (ok := ok)
-        middleBefore (pre.invariant holds).balancesMatch
+        (pre.invariant holds).balancesMatch
 
 end EthLib.Consensus

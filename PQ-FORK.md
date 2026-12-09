@@ -94,14 +94,13 @@ These revisions are not a single passing build.
   The checked PQ replacements are `computeValidators_spec`, `upgradePqValidator_eq` and `computeValidators_kept`: length and indices survive, the four roles determine the epochs, and pubkey, credentials, effective balance and slashing flag are unchanged.
   The proposed equality premise is `post.val.fork < .pq`, on the **output** of the upgrade; it is not present at `77aec851`.
   Readers include `ActiveKept`, `LookaheadActive`, `RegistryKept`, `RegistryLifecycle` and `PinDriftBound.Keys`; the replacement proofs alone do not repair those readers.
-- `Run.registryKept` and `EpochStage.Edge.registryKept` take `beforePq` as a temporary cut.
+- `Run.registryKept` takes the no-crossing guard `y.fork < .pq ∨ .pq ≤ x.fork`; `EpochStage.Edge.registryKept` holds at every fork.
   A run that crosses the upgrade to PQ can fail two fields of `RegistryKept`.
   The upgrade lowers an assigned exit after the PQ fork epoch to that epoch, which breaks `life`.
   For an unregistered, unslashed key with an assigned exit, the upgrade also sets the withdrawable epoch to the minimum of the old one and the fork epoch plus the delay, which breaks `withdrawable` (`upgradePqValidator_eq`).
   For example, with the fork at epoch 10 and a delay of 4, exit 20 and withdrawable 24 become exit 10 and withdrawable 14.
   This example is about one validator; it is not a run witness.
-  The end state is the no-crossing guard `y.fork < .pq ∨ .pq ≤ x.fork`, or both `life` and `withdrawable` adapted to the upgrade.
-  The stage form waits on the public `registryLifecycle_processRegistryUpdates_of_pq` and a lemma that `applyPendingDepositPq` keeps withdrawable epochs.
+  From PQ the stage form reads the at-fork stage lifecycle and the fact that `applyPendingDepositPq` keeps the withdrawable epoch at each existing position.
 - `Run.lookaheadActive`: retain `LookaheadActive x.state` for every fork; do not introduce a PQ exception for the upgrade.
   At `01c5c8943` the specification draws the upgrade lookahead from the post-upgrade signers with the same seeds instead of copying the Heze lookahead.
   This requires a nonempty signer draw and does not change the PTC window rule.
