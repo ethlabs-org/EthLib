@@ -91,9 +91,8 @@ def computeAttesterRecords (maxActive : UInt64) (pre : BeaconState preset .hegot
   return ((pqSignerIndices maxActive pre registered).toList.map fun index =>
     (⟨index.toUInt64, GENESIS_EPOCH, FAR_FUTURE_EPOCH⟩ : AttesterRecord)).toArray
 
-/-- Upgrade a Heze state at the PQ boundary, applying the validator assignments in registry order.
-
-It first merges the consolidation entries into their targets (`mergeConsolidationRegistrations`).
+/-- Upgrade a Heze state at the PQ boundary, applying the validator assignments in registry order,
+after merging the consolidation entries into their targets (`mergeConsolidationRegistrations`).
 
 The proposers of the upgrade epoch and of the lookahead are drawn again on the upgraded state.
 
