@@ -9,7 +9,6 @@ public import EthLib.Cryptography.Xmss.Encoding
 public import EthLib.Cryptography.Xmss.Ots
 public import EthLib.Cryptography.Xmss.Tree
 public import EthLib.Cryptography.Xmss.Verify
-public import EthLib.Cryptography.Xmss.Sign
 public import EthLib.Cryptography.Xmss.Serialization
 
 /-!

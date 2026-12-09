@@ -1,13 +1,14 @@
 module
 
-public import EthLib.Cryptography.Xmss.Sign
+public import EthLib.Cryptography.Proofs.Models.XmssHonestSigner
 public import EthLib.Cryptography.Proofs.Merkle.Completeness
 public import EthLib.Cryptography.Proofs.Xmss.Ots
 
 /-!
 # Proofs: an honest leanXMSS signature verifies
 
-Correctness of leanXMSS: a signature that `signWith` makes verifies under the key of `keyGenWith`.
+Correctness of leanXMSS: a signature that the honest-signer model's `signWith` makes verifies under
+the key of its `keyGenWith`.
 
 The statements hold for every hash `H`, in the identity monad, so also for Keccak-256.
 
@@ -16,9 +17,9 @@ The randomizer searches may fail, and then the signer returns nothing.
 
 @[expose] public section
 
-namespace EthLib.Cryptography.Xmss
+namespace EthLib.Cryptography.Xmss.HonestSigner
 
-open EthLib.Cryptography.Xmss.Constants
+open EthLib.Cryptography.Xmss EthLib.Cryptography.Xmss.Constants
 
 variable (H : Array UInt64 → Id Lanes4)
 
@@ -119,4 +120,4 @@ theorem verify_sign (sk : SecretKey) (idx : LeafIndex) (msg : Message) {signatur
     verify (keyGen sk) msg signature = true :=
   verifyWith_signWith hashId sk idx msg signed
 
-end EthLib.Cryptography.Xmss
+end EthLib.Cryptography.Xmss.HonestSigner
