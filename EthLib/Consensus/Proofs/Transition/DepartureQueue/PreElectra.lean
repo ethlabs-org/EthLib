@@ -566,11 +566,14 @@ private theorem CountCohortStep.excess {f : Fork} {s t : BeaconState preset f}
 
 private theorem CountCohortStep.upgrade {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}} (bound : Nat)
-    (ok : upgradeNext config checks s = .ok t) (early : t.val.fork < .glamsterdam) :
+    (ok : upgradeNext config checks s = .ok t) (early : t.val.fork < .pq) :
     CountCohortStep config bound s.state t.val.state := by
   have epochs : (getCurrentEpoch s.state).toNat ≤ (getCurrentEpoch t.val.state).toNat := by
     simp only [getCurrentEpoch, (upgradeFrame_upgradeNext ok).slot]
     exact Nat.le_refl _
+  -- From Electra to before PQ, the upgrades keep the registry.
+  by_cases electra : .pectra ≤ s.fork
+  · exact .data bound (upgradeNext_validators_of_electra electra ok early) epochs
   obtain ⟨fork, state⟩ := s
   cases fork <;>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
@@ -589,17 +592,10 @@ private theorem CountCohortStep.upgrade {s : ForkedBeaconState preset}
       (fun _ _ _ computed => CountCohortStep.excess bound computed) compounded
     exact (CountCohortStep.data bound (h := .pectra) (s := state) (t := _) rfl).trans
       (one.trans two)
-  · obtain ⟨_, upgraded, rfl⟩ := ok
-    exact .data bound (upgradeToFulu_spec upgraded).1 epochs
-  · obtain ⟨_, _, rfl⟩ := ok
-    exact False.elim (Nat.lt_irrefl _ early)
-  · obtain ⟨_, _, rfl⟩ := ok
-    exact False.elim ((by decide : ¬ Fork.hegota < Fork.glamsterdam) early)
-  · obtain ⟨_, _, rfl⟩ := ok
-    exact False.elim ((by decide : ¬ Fork.pq < Fork.glamsterdam) early)
+  all_goals exact (electra (by dsimp only; decide)).elim
 
 private theorem CountCohortStep.upgrades {s t : ForkedBeaconState preset} (bound : Nat)
-    (ok : processUpgrades config checks s = .ok t) (early : t.fork < .glamsterdam) :
+    (ok : processUpgrades config checks s = .ok t) (early : t.fork < .pq) :
     CountCohortStep config bound s.state t.state := by
   fun_induction processUpgrades config checks s generalizing t with
   | case1 s due ih =>
@@ -610,7 +606,7 @@ private theorem CountCohortStep.upgrades {s t : ForkedBeaconState preset} (bound
 
 private theorem CountCohortStep.crossing {s t : ForkedBeaconState preset} (bound : Nat)
     (step : Step config checks s t) (early : s.fork < .pectra)
-    (targetEarly : t.fork < .glamsterdam) (counted : activeCount s.state ≤ bound) :
+    (targetEarly : t.fork < .pq) (counted : activeCount s.state ≤ bound) :
     CountCohortStep config bound s.state t.state := by
   cases step with
   | block engine signed due ok =>
@@ -658,7 +654,8 @@ private theorem departureCharges_epoch_ge_beforeElectra {x y : ForkedBeaconState
       cases Option.some.inj added
       simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at assigned
       rcases (CountCohortStep.crossing (activeCount x.state) step early
-        targetEarly (Nat.le_refl _)).future i old next found after with same | lower
+        (Nat.lt_trans targetEarly (by decide)) (Nat.le_refl _)).future i old next found after
+        with same | lower
       · exact False.elim (assigned.2 (same.trans assigned.1))
       · exact lower
     · cases added
@@ -895,8 +892,8 @@ private theorem crossing_charges_le_window {g x middle y : ForkedBeaconState pre
     (((pre.snoc step).departureCharges.filter fun c => c.epoch ≤ high).map (·.amount)).sum ≤
       (high + 1 - (getCurrentEpoch x.state).toNat) *
         (max 1 (cohortCap config bound) * preset.MAX_EFFECTIVE_BALANCE.toNat) := by
-  have kept := CountCohortStep.crossing bound step early targetEarly
-    (counted step (.last _ _) early)
+  have kept := CountCohortStep.crossing bound step early
+    (Nat.lt_trans targetEarly (by decide)) (counted step (.last _ _) early)
   have before := CountCohortStep.run bound pre early
     fun later member => counted later (.earlier member _)
   apply charges_le_window_of_cohorts (pre.snoc step) (Nat.lt_trans targetEarly (by decide)) _
@@ -946,10 +943,11 @@ one and the count churn of `bound` validators.
 
 Each step starts before Electra with at most `bound` active validators.
 
-The run ends before Gloas, so its last step can cross into Electra but not into a later fork. -/
+The run ends before PQ, so its last step may chain the upgrades through Heze, which keep the
+registry from Electra on. The PQ upgrade lowers exits, so it is excluded. -/
 theorem Run.exitCohorts_le_beforeElectra {g y : ForkedBeaconState preset}
     (run : Run config checks g y) (genesis : Genesis (config := config) (checks := checks) g)
-    (bound : Nat) (early : y.fork < .glamsterdam)
+    (bound : Nat) (early : y.fork < .pq)
     (before : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       run.Contains step → u.fork < .pectra)
     (counted : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
