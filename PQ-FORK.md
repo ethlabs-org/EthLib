@@ -792,6 +792,7 @@ This is an assumption, not a proof, like the honest XMSS votes above.
     The derivation of the parameter from the spec's key is not modelled.
     So the duty matches validator.md:515–527 only for a key that the spec's derivation would produce, and `honestXmssBlockSignature_of_getXmssBlockSignature` says nothing about key derivation.
   - The leaf index is the 32-bit `Xmss.LeafIndex`, in place of the spec's `leaf_index : Uint64`.
+    An adapter from the spec's `Uint64` must reject a leaf index at or above `2^32`, not wrap it, since a wrapped index would sign at another leaf.
   - The spec's `xmss_sign` has no error; `ValidatorDutyError.noCodeword` (code 16), for a failed randomizer search, is EthLib's own.
 - **Not claimed:** leaf reuse.
   The guide forbids it, but consensus never checks it, so verification does not depend on it.

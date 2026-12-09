@@ -377,6 +377,8 @@ the spec only for a key that the derivation would produce, and nothing is claime
 
 Spec deviation: the spec's `leaf_index : Uint64` is a 32-bit `Xmss.LeafIndex`, the leaves a key has.
 
+An adapter from the spec's `Uint64` must reject an index at or above `2^32`, not wrap it.
+
 Spec deviation: the spec's `xmss_sign` has no error; the failed randomizer search is EthLib's
 `noCodeword`.
 
