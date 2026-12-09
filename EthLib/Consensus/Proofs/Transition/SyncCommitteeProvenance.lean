@@ -427,34 +427,30 @@ private theorem processSeatUpdates {pq : .pq ≤ fork}
       (fun h => moveToAttestingSet h) (fun _ _ => ⟨rfl, rfl, rfl⟩) ok
 
 /-- From PQ, the unseated entrants exit, which writes only the registry. -/
-private theorem exitUnseatedEntrants
-    (ok : Consensus.exitUnseatedEntrants config state = .ok after) :
+private theorem exitUnseatedEntrants {pq : .pq ≤ fork}
+    (ok : Consensus.exitUnseatedEntrants config state pq = .ok after) :
+    SameSyncCommittees state after :=
+  exitUnseatedEntrants_of SameSyncCommittees .refl (fun one two => one.trans two)
+    (fun _ _ _ _ set => of_writes (writesRegistry_setValidatorAt set)) ok
+
+/-- From PQ, the seat pass prunes the records, seats newcomers and exits the unseated entrants. -/
+private theorem seatPass {pq : .pq ≤ fork} {pruned seated : BeaconState preset fork}
+    (prunedOk : pruneAttesterRecords state pq = .ok pruned)
+    (seatedOk : Consensus.processSeatUpdates config pruned pq = .ok seated)
+    (exited : Consensus.exitUnseatedEntrants config seated pq = .ok after) :
     SameSyncCommittees state after := by
-  unfold Consensus.exitUnseatedEntrants at ok
-  refine foldlM (fun s position t step => ?_) ok
-  obtain ⟨_, _, step⟩ := bind_ok_iff.mp step
-  split at step
-  · obtain ⟨_, _, set⟩ := bind_ok_iff.mp step
-    exact of_writes (writesRegistry_setValidatorAt set)
-  · cases step
-    exact .refl _
+  obtain ⟨records, rfl⟩ := pruneAttesterRecords_eq prunedOk
+  have prune : SameSyncCommittees state { state with attesterRecords := records } :=
+    ⟨rfl, rfl, rfl⟩
+  exact prune.trans ((processSeatUpdates seatedOk).trans (exitUnseatedEntrants exited))
 
 private theorem processRegistryUpdates
     (ok : Consensus.processRegistryUpdates config state = .ok after) :
     SameSyncCommittees state after := by
   by_cases pq : .pq ≤ fork
-  · -- From PQ the records are pruned, then the entries pass, the seats and the unseated exits.
-    unfold Consensus.processRegistryUpdates at ok
-    simp only [pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok] at ok
-    obtain ⟨pruned, pruneOk, updated, passOk, seated, seatOk, exitOk⟩ := ok
-    have prune : SameSyncCommittees state pruned := by
-      unfold Consensus.pruneAttesterRecords at pruneOk
-      obtain ⟨_, _, done⟩ := bind_ok_iff.mp pruneOk
-      simp only [pure, Except.pure, Except.ok.injEq] at done
-      subst done
-      exact ⟨rfl, rfl, rfl⟩
-    exact prune.trans <| (foldlM (fun _ _ _ ok => updateRegistryEntryElectra ok) passOk).trans <|
-      (processSeatUpdates seatOk).trans (exitUnseatedEntrants exitOk)
+  · -- From PQ the entries pass once, with no activation.
+    exact foldlM (fun _ _ _ ok => updateRegistryEntryElectra ok)
+      (processRegistryUpdates_ok_of_pq pq ok)
   by_cases electra : .pectra ≤ fork
   · exact processRegistryUpdates_invariant_of_electra electra (Nat.lt_of_not_le pq)
       (SameSyncCommittees state)
@@ -571,41 +567,10 @@ private theorem processPendingDeposits {electra : .pectra ≤ fork}
     (fun _ _ _ prior step => prior.trans (of_writes (writesRegistry_applyPendingDeposit step)))
     (.refl _) run.applies :)
 
-/-- A PQ pending deposit writes the registry, books churn and may register its identity. -/
-private theorem applyPendingDepositPq {pq : .pq ≤ fork} {d : PendingDeposit}
-    (run : Consensus.applyPendingDepositPq config checks state pq d = .ok after) :
-    SameSyncCommittees state after := by
-  unfold Consensus.applyPendingDepositPq at run
-  dsimp only at run
-  split at run
-  · simp only [bind_ok_iff, liftAccessor_ok] at run
-    obtain ⟨_, _, top⟩ := run
-    exact applyTopUp_of SameSyncCommittees .refl (fun a b => a.trans b)
-      (fun h => of_writes (writesRegistry_increaseBalance h)) (fun h => moveToAttestingSet h)
-      (fun _ _ => ⟨rfl, rfl, rfl⟩) top
-  obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
-  cases creates
-  · cases rest
-    exact .refl _
-  simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-  obtain ⟨index, _, added, add, v, _, branch⟩ := rest
-  refine (of_writes (writesRegistry_addValidatorToRegistry add)).trans ?_
-  split at branch
-  · simp only [pure, Except.pure, Except.ok.injEq] at branch
-    subst branch
-    exact ⟨rfl, rfl, rfl⟩
-  · simp only [bind_ok_iff, liftAccessor_ok] at branch
-    obtain ⟨_, _, set⟩ := branch
-    exact of_writes (writesRegistry_setValidator set)
-
 private theorem processPendingDepositsAtFork {electra : .pectra ≤ fork}
     (ok : Consensus.processPendingDepositsAtFork config checks state electra = .ok after) :
     SameSyncCommittees state after := by
-  unfold Consensus.processPendingDepositsAtFork at ok
-  split at ok
-  · exact processPendingDeposits_of SameSyncCommittees .refl (fun one two => one.trans two)
-      (fun step => applyPendingDepositPq step) (fun _ _ _ => ⟨rfl, rfl, rfl⟩) ok
-  · exact processPendingDeposits ok
+  exact processPendingDeposits ok
 
 private theorem processPendingConsolidations {electra : .pectra ≤ fork}
     (ok : Consensus.processPendingConsolidations state electra = .ok after) :
@@ -818,6 +783,12 @@ private theorem stage_same (altair : .altair ≤ fork) {k : EpochStage}
   case inactivity => exact (SameSyncCommittees.processInactivityUpdates edge)
   case rewards => exact (SameSyncCommittees.processRewardsAndPenalties edge)
   case registry => exact (SameSyncCommittees.processRegistryUpdates edge)
+  case seats =>
+    split at edge
+    · obtain ⟨_, _, prunedOk, seatedOk, exited⟩ := edge
+      exact SameSyncCommittees.seatPass prunedOk seatedOk exited
+    · subst edge
+      exact ⟨rfl, rfl, rfl⟩
   case slashings => exact (SameSyncCommittees.processSlashings edge)
   case eth1Reset =>
     split at edge
@@ -984,6 +955,12 @@ private theorem processEpochStep
       rw [processBuilderPendingPayments_eq edge] at kept ⊢
       exact ⟨fun held => held.transfer ⟨rfl, rfl⟩ (List.prefix_refl _) (.of_data rfl), rfl,
         fun _ => kept⟩
+    · subst edge
+      exact CommitteeStep.refl _
+  case seats =>
+    -- Before PQ there is no seat pass.
+    split at edge
+    · exact absurd ‹_› (Nat.not_le_of_lt before)
     · subst edge
       exact CommitteeStep.refl _
   case effectiveBalances =>

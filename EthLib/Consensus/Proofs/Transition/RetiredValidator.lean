@@ -33,13 +33,13 @@ theorem Run.retired_validator {x y : ForkedBeaconState preset}
 /-- A block keeps the exit and withdrawal epochs of an unslashed retired validator. -/
 theorem processBlock_retired_validator {f : Fork} {s t : BeaconState preset f}
     {engine : ExecutionEngine preset f} {block : BeaconBlock preset f}
-    (order : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+    (caps : CapOrder preset)
     (delay : .pq ≤ f → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (ok : processBlock config checks engine s block = .ok t)
     (i : Nat) (v w : Validator) (before : s.validators.data[i]? = some v)
     (after : t.validators.data[i]? = some w) (exited : v.exitEpoch ≤ getCurrentEpoch s)
     (clean : v.slashed = false) (withdrawn : v.withdrawableEpoch ≤ getCurrentEpoch s) :
     w.slashed = false ∧ w.exitEpoch = v.exitEpoch ∧ w.withdrawableEpoch = v.withdrawableEpoch :=
-  (CapStep.block order ok).1.retired delay i v w before after exited clean withdrawn
+  (CapStep.block caps ok).1.retired delay i v w before after exited clean withdrawn
 
 end EthLib.Consensus

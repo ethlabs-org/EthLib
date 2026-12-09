@@ -1,81 +1,94 @@
 import EthLib.Consensus.Churn
 import EthLib.Consensus.Shuffle
+import EthLib.Consensus.Participation
+import EthLib.Consensus.WeakSubjectivity
 import Mathlib.Data.List.Dedup
 
 /-!
-# SKETCH: the PQ attesting-set ring (core + orbit), before the spec branch
+# The PQ attesting-set ring (core + orbit), from the spec branch
 
-**This file is a sketch.** It translates the proposed code of pq-cl
-`investigations/uniform-dynasties/orbit-structure.md` at [a28d10b] line for line, on the
-b002504af PQ state of this branch. The consensus-specs ring branch is not pushed yet. Once it
-lands, the definitions move into `EthLib.Consensus` against that branch, and this file goes.
+This file translates the ring of consensus-specs `pq-fast/gloas-min-ring` at [fa80959a1] (WIP,
+one commit on b002504af) line for line, on the b002504af PQ state of this branch. It began as a
+sketch of pq-cl `investigations/uniform-dynasties/orbit-structure.md` at a28d10b. `beacon-chain.md`,
+`fork.md` and `weak-subjectivity.md` below are the files of `specs/_features/pq` at fa80959a1.
 
 Ring lanes state their properties against these names in their own files under
-`review/pq-ring/` (#13 r554). **The names are stable**: a rename needs a ruling on #13.
+`review/pq-ring/PqRing/` (#13 r554). A rename needs a ruling on #13. The code mirror of these
+functions in `EthLib.Consensus` (R5, `work/fradamt/pq-ring`) uses the same names.
 
-## How the sketch sits on the b002504af model
+## How the model sits on the b002504af model
 
-- `RingState` wraps `BeaconState preset .pq` with the two new fields of the sketch
+- `RingState` wraps `BeaconState preset .pq` with the two new fields of the spec
   (`attesting_sets`, `core_entry_balance`). The b002504af attester records stay in the wrapped
   state, and nothing here reads them.
-- The ring's `get_active_validator_indices` is `getActiveValidatorIndices` below. The consolidation
-  churn and the total active balance are re-read through it (`getTotalActiveBalance`,
-  `getConsolidationChurnLimit`), with the Gloas rule of `EthLib.Consensus.getConsolidationChurnLimit`.
-- `ORBIT_SIZE` and `DOMAIN_ORBIT` have no value in the sketch, so they are fields of `RingConfig`.
+- `getActiveValidatorIndices` is the spec's modified `get_active_validator_indices`. Every churn
+  limit and the weak subjectivity period read the attesting set's total through it, as the
+  spec's note to that function says; so the model has its own churn readers
+  (`getExitChurnLimit`, `getActivationChurnLimit`, `getConsolidationChurnLimit`), with the Gloas
+  formulas of `EthLib.Consensus.Churn` over that total. Only the base reward reads all active
+  stake (`getTotalActiveStake`).
+- `ORBIT_SIZE` is a configuration value of the spec that `EthLib.Consensus.Config` lacks, so it is
+  a field of `RingConfig`. `MAX_ACTIVE_VALIDATORS` is 6144 in the spec and still `2^14` in
+  `Config.mainnet` and `Config.minimal`; `ringMainnetConfig` and `ringMinimalConfig` carry 6144.
 - Python sets are lists without duplicates: `set(a) & set(b)` is `(a.filter (b.contains ·)).dedup`,
   `set.add` is `List.insert`, `set.remove` is `List.erase`.
 - A validator read at an index outside the registry raises in Python. The predicates below return
   `false` there, and the balance and exit readers return 0 and `FAR_FUTURE_EPOCH`, as
   `isRefillCandidate` does. Every index they read is a registered candidate.
-- PROVISIONAL (#13 r555): `AttestingSet.epoch` and `getAttestingSet` follow fix (a) as the
-  integrator relayed it, ahead of the spec branch head. `computeCore` still reads the previous
-  core straight from the ring slot, as the sketch does. In reachable states the two reads agree
-  (R3, r571). At the retranslation from the spec branch, route it through `getAttestingSet`, and
-  add the fast-confirmation override as `getSlotCommittee`: a slot's committees read from the
-  head's ancestor at that slot, processed to the start of the slot's epoch.
-- uint64 overflow, which raises in Python, is `RingError.arith`; a failed `assert` is
-  `RingError.epochOutsideRing`; `min` of an empty core is `RingError.emptyCore`.
+- uint64 overflow, which raises in Python, is `RingError.arith`; the `assert` of
+  `get_attesting_set` is `RingError.staleAttestingSet`; `min` of an empty core is
+  `RingError.emptyCore`.
 
-## Schedule (sketch :271–279)
+## Schedule (beacon-chain.md, Modified `process_epoch`)
 
-`processAttestingSetUpdate` runs in `process_epoch` after `process_effective_balance_updates` and
-`process_proposer_lookahead`, and before `process_ptc_window`. The sketch does not yet place it in
-the epoch schedule of `EthLib.Consensus.Transition`.
+`processAttestingSetUpdate` runs after `process_proposer_lookahead` and before
+`process_ptc_window`. The model does not yet place it in the epoch schedule of
+`EthLib.Consensus.Transition`.
 
-[a28d10b]: https://github.com/ethlabs-org/pq-cl/blob/a28d10b/investigations/uniform-dynasties/orbit-structure.md
+[fa80959a1]: https://github.com/ethlabs-org/consensus-specs/tree/fa80959a1/specs/_features/pq
 -/
 
 namespace EthLib.Consensus.Ring
 
 open Base Uint64
 
-/-! ## Parameters and containers (sketch :105–115, :253) -/
+/-! ## Parameters and containers (beacon-chain.md: Types, Constants, Presets, Configs) -/
 
 /-- `ATTESTING_SET_EPOCHS`: the ring holds epochs `current - 2` (fast confirmation) to
 `current + 1` (duties). -/
 def ATTESTING_SET_EPOCHS : Nat := 4
 
-/-- The ring's parameters that the sketch leaves without a value. -/
+/-- `DOMAIN_ORBIT`: the seed domain of the orbit draw, `0x12000000`. -/
+def DOMAIN_ORBIT : DomainType := #v[0x12, 0x00, 0x00, 0x00]
+
+/-- The ring's configuration value that `Config` lacks. -/
 structure RingConfig where
   /-- `ORBIT_SIZE`: the most validators drawn into the orbit of an epoch. -/
   ORBIT_SIZE : UInt64
-  /-- `DOMAIN_ORBIT`: the seed domain of the orbit draw. -/
-  DOMAIN_ORBIT : DomainType
 
-/-- `AttestingSet`: the core and the orbit of one epoch, how many validators the orbit was
-drawn from, and the epoch the set belongs to.
+/-- The mainnet ring configuration: `ORBIT_SIZE = 2^11`. -/
+def RingConfig.mainnet : RingConfig := ⟨2 ^ 11⟩
 
-PROVISIONAL: `epoch` is fix (a) of the orbit thread (#13 r555), on the unpushed
-pq-fast/gloas-min-ring. Its place among the fields follows the spec branch once it lands. -/
+/-- The minimal ring configuration: `ORBIT_SIZE = 2^11`, as on mainnet. -/
+def RingConfig.minimal : RingConfig := ⟨2 ^ 11⟩
+
+/-- The mainnet configuration with the ring's core of 6144 (configs/mainnet.yaml). -/
+def ringMainnetConfig : Config := { Config.mainnet with MAX_ACTIVE_VALIDATORS := 6144 }
+
+/-- The minimal configuration with the ring's core of 6144 (configs/minimal.yaml). -/
+def ringMinimalConfig : Config := { Config.minimal with MAX_ACTIVE_VALIDATORS := 6144 }
+
+/-- `AttestingSet`: the epoch, the core and the orbit of that epoch, and how many validators the
+orbit was drawn from. -/
 structure AttestingSet where
+  epoch : Epoch
   core : List ValidatorIndex
   orbit : List ValidatorIndex
   orbitCandidateCount : UInt64
-  epoch : Epoch
   deriving DecidableEq, Repr
 
 /-- `AttestingSet(epoch=epoch)`: both lists empty, for `epoch`. The SSZ default is `empty 0`. -/
-def AttestingSet.empty (epoch : Epoch) : AttestingSet := ⟨[], [], 0, epoch⟩
+def AttestingSet.empty (epoch : Epoch) : AttestingSet := ⟨epoch, [], [], 0⟩
 
 /-- The PQ beacon state with the ring's two new fields. -/
 structure RingState (preset : Preset) where
@@ -89,12 +102,10 @@ structure RingState (preset : Preset) where
 inductive RingError where
   | accessor (error : AccessorError)
   | arith (error : ArithError)
-  /-- The `assert` of `get_active_validator_indices`: the epoch is outside the ring. -/
-  | epochOutsideRing (epoch current : Epoch)
+  /-- The `assert` of `get_attesting_set`: the ring slot of `epoch` holds the set of `stored`. -/
+  | staleAttestingSet (epoch stored : Epoch)
   /-- `min` over an empty core. -/
   | emptyCore
-  /-- PROVISIONAL, fix (a): the ring slot of `epoch` holds the set of another epoch. -/
-  | staleAttestingSet (epoch stored : Epoch)
   /-- A list read at a position past its end. -/
   | positionOutOfRange (position : UInt64) (length : Nat)
   deriving Repr
@@ -113,7 +124,7 @@ def arith {α : Type} (result : Except ArithError α) : Except RingError α :=
 def ringPosition (epoch : Epoch) : Fin ATTESTING_SET_EPOCHS :=
   ⟨epoch.toNat % ATTESTING_SET_EPOCHS, Nat.mod_lt _ (by decide)⟩
 
-/-- `state.attesting_sets[epoch % ATTESTING_SET_EPOCHS]`. -/
+/-- `state.attesting_sets[epoch % ATTESTING_SET_EPOCHS]`, read with no check. -/
 def RingState.setAt (s : RingState preset) (epoch : Epoch) : AttestingSet :=
   s.attestingSets[ringPosition epoch]
 
@@ -136,48 +147,7 @@ def effectiveBalanceOf (s : RingState preset) (index : ValidatorIndex) : Gwei :=
 def exitEpochOf (s : RingState preset) (index : ValidatorIndex) : Epoch :=
   (s.beacon.validators.data[index.toNat]?.map (·.exitEpoch)).getD FAR_FUTURE_EPOCH
 
-/-! ## Active indices (sketch :118–125, :256–257) -/
-
-/-- PROVISIONAL, fix (a): `get_attesting_set`, the set of `epoch`. Before the fork it is
-`AttestingSet(epoch=epoch)`; otherwise the ring slot must hold the set of `epoch`.
-`getActiveValidatorIndices` and the orbit scaling read the ring only through it. -/
-def getAttestingSet (s : RingState preset) (epoch : Epoch) : Except RingError AttestingSet := do
-  if epoch < s.beacon.forkVersions.epoch then return .empty epoch
-  let set := s.setAt epoch
-  unless set.epoch == epoch do throw (.staleAttestingSet epoch set.epoch)
-  return set
-
-/-- `get_active_validator_indices` [Modified in PQ]: the attesting set of `epoch`, core and
-orbit together, sorted. Before the fork it is empty, and the epoch must be in the ring. -/
-def getActiveValidatorIndices (s : RingState preset) (epoch : Epoch) :
-    Except RingError (List ValidatorIndex) := do
-  if epoch < s.beacon.forkVersions.epoch then return []
-  let current := getCurrentEpoch s.beacon
-  -- `assert current_epoch <= epoch + 2 and epoch <= current_epoch + MIN_SEED_LOOKAHEAD + 1`,
-  -- with Python's short circuit: the second sum is read only when the first test holds.
-  unless current ≤ (← arith (addChecked epoch 2)) do throw (.epochOutsideRing epoch current)
-  let upper ← arith (do addChecked (← addChecked current preset.MIN_SEED_LOOKAHEAD) 1)
-  unless epoch ≤ upper do throw (.epochOutsideRing epoch current)
-  let set ← getAttestingSet s epoch
-  return (set.core ++ set.orbit).mergeSort (· ≤ ·)
-
-/-- `is_attesting_validator`: the validator is in the attesting set of `epoch`. -/
-def isAttestingValidator (s : RingState preset) (index : ValidatorIndex) (epoch : Epoch) :
-    Except RingError Bool := do
-  return (← getActiveValidatorIndices s epoch).contains index
-
-/-- `get_total_active_balance`, read through the ring's active indices. -/
-def getTotalActiveBalance (s : RingState preset) : Except RingError Gwei := do
-  let active ← getActiveValidatorIndices s (getCurrentEpoch s.beacon)
-  accessor (getTotalBalance s.beacon active)
-
-/-- `get_consolidation_churn_limit`, the Gloas rule, on the ring's total active balance. -/
-def getConsolidationChurnLimit (config : Config) (s : RingState preset) :
-    Except RingError Gwei := do
-  let total ← getTotalActiveBalance s
-  return roundToIncrement preset (← arith (divChecked total config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT))
-
-/-! ## Candidates (sketch :128–146) -/
+/-! ## Predicates (beacon-chain.md :1014–1058) -/
 
 /-- `has_finalized_registration`: the validator's eligibility epoch, which a late registration
 also sets, is at or before the finalized epoch. -/
@@ -196,7 +166,99 @@ def isAttestingCandidate (s : RingState preset) (index : ValidatorIndex) (epoch 
     else hasFinalizedRegistration s index
   | none => false
 
-/-! ## The core (sketch :149–225) -/
+/-! ## Accessors (beacon-chain.md :1131–1240) -/
+
+/-- `get_attesting_set`: the set of `epoch`. Before the fork it is `AttestingSet(epoch=epoch)`;
+otherwise the ring slot must hold the set of `epoch`. -/
+def getAttestingSet (s : RingState preset) (epoch : Epoch) : Except RingError AttestingSet := do
+  if epoch < s.beacon.forkVersions.epoch then return .empty epoch
+  let set := s.setAt epoch
+  unless set.epoch == epoch do throw (.staleAttestingSet epoch set.epoch)
+  return set
+
+/-- `get_active_validator_indices` [Modified in PQ]: the attesting set of `epoch`, core and
+orbit together, sorted. -/
+def getActiveValidatorIndices (s : RingState preset) (epoch : Epoch) :
+    Except RingError (List ValidatorIndex) := do
+  let set ← getAttestingSet s epoch
+  return (set.core ++ set.orbit).mergeSort (· ≤ ·)
+
+/-- `is_attesting_validator`: the validator is in the attesting set of `epoch`. -/
+def isAttestingValidator (s : RingState preset) (index : ValidatorIndex) (epoch : Epoch) :
+    Except RingError Bool := do
+  return (← getActiveValidatorIndices s epoch).contains index
+
+/-- `get_eligible_validator_indices` [Modified in PQ]: the previous epoch's attesting set, and
+the slashed validators not yet withdrawable, in registry order. -/
+def getEligibleValidatorIndices (s : RingState preset) :
+    Except RingError (List ValidatorIndex) := do
+  let previousEpoch := getPreviousEpoch s.beacon
+  let attestingIndices ← getActiveValidatorIndices s previousEpoch
+  let next ← arith (addChecked previousEpoch 1)
+  return s.beacon.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
+    if attestingIndices.contains index.toUInt64 ||
+        (validator.slashed && next < validator.withdrawableEpoch) then some index.toUInt64
+    else none
+
+/-- `get_attesting_candidates`: the registered validators that can be in the attesting set of
+`epoch`, in registration order. -/
+def getAttestingCandidates (s : RingState preset) (epoch : Epoch) : List ValidatorIndex :=
+  (registeredIndices s).filter (isAttestingCandidate s · epoch)
+
+/-- `get_total_active_balance`: the attesting set's total, as every churn limit reads it. -/
+def getTotalActiveBalance (s : RingState preset) : Except RingError Gwei := do
+  let active ← getActiveValidatorIndices s (getCurrentEpoch s.beacon)
+  accessor (getTotalBalance s.beacon active)
+
+/-- `get_total_active_stake`: the effective balance of every active validator, in the attesting
+set or not. A position of `2^64` or more wraps, where the spec fails. -/
+def getTotalActiveStake (s : RingState preset) : Except RingError Gwei :=
+  let epoch := getCurrentEpoch s.beacon
+  accessor (getTotalBalance s.beacon
+    (s.beacon.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
+      if isActiveValidator validator epoch then some index.toUInt64 else none))
+
+/-- `get_base_reward_per_increment` [Modified in PQ]: over all active stake. -/
+def getBaseRewardPerIncrement (s : RingState preset) : Except RingError Gwei := do
+  accessor (Consensus.getBaseRewardPerIncrement preset (← getTotalActiveStake s))
+
+/-! ## Churn limits over the attesting set -/
+
+/-- `get_exit_churn_limit` (Gloas, EIP-8061), over the attesting set's total. -/
+def getExitChurnLimit (config : Config) (s : RingState preset) : Except RingError Gwei := do
+  let total ← getTotalActiveBalance s
+  return roundToIncrement preset
+    (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
+      (← arith (divChecked total config.CHURN_LIMIT_QUOTIENT_GLOAS)))
+
+/-- `get_activation_churn_limit` (Gloas, EIP-8061), over the attesting set's total. -/
+def getActivationChurnLimit (config : Config) (s : RingState preset) : Except RingError Gwei := do
+  return min config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS (← getExitChurnLimit config s)
+
+/-- `get_consolidation_churn_limit` (Gloas, EIP-8061), over the attesting set's total. -/
+def getConsolidationChurnLimit (config : Config) (s : RingState preset) :
+    Except RingError Gwei := do
+  let total ← getTotalActiveBalance s
+  return roundToIncrement preset (← arith (divChecked total config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT))
+
+/-- `get_core_entry_churn_limit`: the effective balance that may enter the core per epoch, half
+the consolidation churn. -/
+def getCoreEntryChurnLimit (config : Config) (s : RingState preset) : Except RingError Gwei := do
+  return (← getConsolidationChurnLimit config s) / 2
+
+/-- `compute_weak_subjectivity_period` [Modified in PQ] (weak-subjectivity.md): exit churn at
+2/3, activation churn at 1/3, consolidation churn and core entry churn at 1, over the attesting
+set's total. -/
+def computeWeakSubjectivityPeriod (config : Config) (s : RingState preset) :
+    Except RingError Epoch := do
+  let t ← getTotalActiveBalance s
+  let exitPart := (← arith (mulChecked 2 (← getExitChurnLimit config s))) / 3
+  let delta ← arith (addChecked exitPart ((← getActivationChurnLimit config s) / 3))
+  let delta ← arith (addChecked delta (← getConsolidationChurnLimit config s))
+  let delta ← arith (addChecked delta (← getCoreEntryChurnLimit config s))
+  arith (balanceChurnPeriod config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY t delta)
+
+/-! ## The core (beacon-chain.md :1286–1336, :1473–1527) -/
 
 /-- `get_core_entrants`: the candidates outside `core` that are not exiting, by effective
 balance from the largest, then by index. The sort is stable, as Python's `sorted`. -/
@@ -222,7 +284,7 @@ def getSmallestCoreValidatorIndex (s : RingState preset) (core : List ValidatorI
   | [] => throw .emptyCore
   | first :: rest => return rest.foldl (fun best i => if ranksBelow s i best then i else best) first
 
-/-- `can_enter_core`: a free seat, or more effective balance than the smallest core validator.
+/-- `can_enter_core`: a free place, or more effective balance than the smallest core validator.
 The core validator wins a tie. -/
 def canEnterCore (config : Config) (s : RingState preset) (core : List ValidatorIndex)
     (index : ValidatorIndex) : Except RingError Bool := do
@@ -238,12 +300,7 @@ def enterCore (config : Config) (s : RingState preset) (core : List ValidatorInd
     else pure core
   return core.insert index
 
-/-- `get_core_entry_budget`: the accumulated budget plus half the consolidation churn. -/
-def getCoreEntryBudget (config : Config) (s : RingState preset) : Except RingError Gwei := do
-  let churn ← getConsolidationChurnLimit config s
-  arith (addChecked s.coreEntryBalance (churn / 2))
-
-/-- The loop of `compute_core` over the entrants, from a core and a budget.
+/-- The loop of `update_core` over the entrants, from a core and a budget.
 
 It returns the core and, when an entrant waits for budget (`balance > budget`), the budget kept
 for it. It returns `none` when the entrants run out or one cannot outrank the core (`break`). -/
@@ -254,66 +311,65 @@ def admitEntrants (config : Config) (s : RingState preset) :
   | core, index :: rest, budget => do
     if !(← canEnterCore config s core index) then return (core, none)
     let balance := effectiveBalanceOf s index
-    -- Keep the budget for the entrant that waits, and stop.
+    -- Keep the budget for the entrant that waits.
     if budget < balance then return (core, some budget)
     let core ← enterCore config s core index
     -- `balance ≤ budget`, so the subtraction does not wrap.
     admitEntrants config s core rest (budget - balance)
 
-/-- `compute_core`: the previous core less those no longer candidates, with entrants that
-outrank its smallest validators, as the entry budget allows. It writes `core_entry_balance`:
-the kept budget when an entrant waits, 0 otherwise. The core is sorted. -/
-def computeCore (config : Config) (s : RingState preset) (epoch : Epoch)
+/-- `update_core`: the core of the epoch before, less those no longer candidates, with entrants
+that outrank its smallest validators, as the entry budget allows. It writes
+`core_entry_balance`: the kept budget when an entrant waits, 0 otherwise. The core is sorted. -/
+def updateCore (config : Config) (s : RingState preset) (epoch : Epoch)
     (candidates : List ValidatorIndex) :
     Except RingError (RingState preset × List ValidatorIndex) := do
-  let previous := (s.setAt (← arith (subChecked epoch 1))).core
+  let previous := (← getAttestingSet s (← arith (subChecked epoch 1))).core
   let core := (previous.filter (candidates.contains ·)).dedup
-  let budget ← getCoreEntryBudget config s
+  let budget ← arith (addChecked s.coreEntryBalance (← getCoreEntryChurnLimit config s))
   let (core, waiting) ← admitEntrants config s core (getCoreEntrants s core candidates) budget
-  -- No entrant waits, so nothing accumulates.
   return ({ s with coreEntryBalance := waiting.getD 0 }, core.mergeSort (· ≤ ·))
 
-/-! ## The orbit (sketch :260–268) -/
+/-! ## The orbit and the set (beacon-chain.md :1528–1570) -/
 
 /-- `compute_orbit`: `ORBIT_SIZE` validators of `pool`, drawn uniformly without replacement,
-sorted. Draw `k` is `pool[compute_shuffled_index(k, len(pool), seed)]`. -/
+sorted. Draw `i` is `pool[compute_shuffled_index(i, len(pool), seed)]`. -/
 def computeOrbit (rc : RingConfig) (s : RingState preset) (epoch : Epoch)
     (pool : List ValidatorIndex) : Except RingError (List ValidatorIndex) := do
-  let seed ← accessor (getSeed s.beacon epoch rc.DOMAIN_ORBIT)
+  let seed ← accessor (getSeed s.beacon epoch DOMAIN_ORBIT)
   let size := min rc.ORBIT_SIZE.toNat pool.length
   let count ← arith (ofNatChecked pool.length)
-  let drawn ← (List.range size).mapM fun k => do
-    let position ← accessor ((computeShuffledIndex preset k.toUInt64 count seed).mapError .shuffle)
+  let drawn ← (List.range size).mapM fun i => do
+    let position ← accessor ((computeShuffledIndex preset i.toUInt64 count seed).mapError .shuffle)
     match pool[position.toNat]? with
     | some index => pure index
     | none => throw (.positionOutOfRange position pool.length)
   return drawn.mergeSort (· ≤ ·)
 
-/-! ## The epoch step (sketch :228–243, :316) -/
+/-- `compute_attesting_set`: the set of `epoch` with `core`, and an orbit drawn from the other
+candidates. -/
+def computeAttestingSet (rc : RingConfig) (s : RingState preset) (epoch : Epoch)
+    (core candidates : List ValidatorIndex) : Except RingError AttestingSet := do
+  let pool := candidates.filter (!core.contains ·)
+  let orbit ← computeOrbit rc s epoch pool
+  let count ← arith (ofNatChecked pool.length)
+  return ⟨epoch, core, orbit, count⟩
+
+/-! ## The epoch steps (beacon-chain.md :1682–1752) -/
 
 /-- `process_attesting_set_update`: fix the attesting set of the epoch after next. -/
 def processAttestingSetUpdate (config : Config) (rc : RingConfig) (s : RingState preset) :
     Except RingError (RingState preset) := do
   let epoch ← arith (do addChecked (← addChecked (getCurrentEpoch s.beacon) preset.MIN_SEED_LOOKAHEAD) 1)
-  let candidates := (registeredIndices s).filter (isAttestingCandidate s · epoch)
-  let (s, core) ← computeCore config s epoch candidates
-  let pool := candidates.filter (!core.contains ·)
-  let orbit ← computeOrbit rc s epoch pool
-  let count ← arith (ofNatChecked pool.length)
-  return s.withSet epoch ⟨core, orbit, count, epoch⟩
+  let candidates := getAttestingCandidates s epoch
+  let (s, core) ← updateCore config s epoch candidates
+  return s.withSet epoch (← computeAttestingSet rc s epoch core candidates)
 
-/-! ## Orbit reward scaling (sketch :282–300) -/
-
-/-- The set whose orbit `process_rewards_and_penalties` scales: that of the previous epoch,
-read through `getAttestingSet` (PROVISIONAL, fix (a)). -/
-def RingState.previousSet (s : RingState preset) : Except RingError AttestingSet :=
-  getAttestingSet s (getPreviousEpoch s.beacon)
-
-/-- The scaling loop of `process_rewards_and_penalties` for one flag: each orbit validator's
-reward and penalty times `orbit_candidate_count`, floor-divided by `len(orbit)`.
-Inactivity penalties are not scaled. -/
-def scaleOrbitDeltas (set : AttestingSet) (rewards penalties : List Gwei) :
-    Except RingError (List Gwei × List Gwei) :=
+/-- `scale_orbit_deltas`: the deltas with those of the previous epoch's orbit times
+`orbit_candidate_count`, floor-divided by `len(orbit)`. `process_rewards_and_penalties` applies
+it to each flag's deltas, and not to the inactivity penalties. -/
+def scaleOrbitDeltas (s : RingState preset) (rewards penalties : List Gwei) :
+    Except RingError (List Gwei × List Gwei) := do
+  let set ← getAttestingSet s (getPreviousEpoch s.beacon)
   let scale (deltas : List Gwei) (index : ValidatorIndex) : Except RingError (List Gwei) := do
     let some delta := deltas[index.toNat]? | throw (.positionOutOfRange index deltas.length)
     let scaled ← arith (do
@@ -322,31 +378,111 @@ def scaleOrbitDeltas (set : AttestingSet) (rewards penalties : List Gwei) :
   set.orbit.foldlM (init := (rewards, penalties)) fun (rewards, penalties) index => do
     return (← scale rewards index, ← scale penalties index)
 
-/-! ## The fork upgrade (sketch :303–313) -/
+/-! ## Exits and registry updates
 
-/-- The ring at the end of `upgrade_to_pq` before its sets: every set empty, no budget. -/
+fa80959a1 drops the PQ modification of `process_registry_updates` (b002504af :1843–1870, "no
+activations"), so the ring runs Electra's pass. Its exit books churn of the attesting set's total
+(Gloas `compute_exit_epoch_and_update_churn` over `getExitChurnLimit`), and at PQ an exit keeps the
+registration (beacon-chain.md :1396–1423). `EthLib.Consensus.processRegistryUpdates` does not
+serve: at `.pq` it takes the b002504af branch with no activations, and its exits read the
+record-based total. -/
+
+/-- `compute_exit_epoch_and_update_churn` (Gloas, EIP-8061), with the churn of exits over the
+attesting set's total. -/
+def computeExitEpochAndUpdateChurn (config : Config) (s : RingState preset) (exitBalance : Gwei) :
+    Except RingError (RingState preset × Epoch) := do
+  let firstEpoch ← arith (computeActivationExitEpoch preset (getCurrentEpoch s.beacon))
+  let perEpochChurn ← getExitChurnLimit config s
+  let (epoch, left) ← arith (churnQueue (s.beacon.earliestExitEpoch (by decide)) firstEpoch
+    perEpochChurn (s.beacon.exitBalanceToConsume (by decide)) exitBalance)
+  return ({ s with beacon := { s.beacon with
+    exitBalanceToConsume := fun _ => left, earliestExitEpoch := fun _ => epoch } }, epoch)
+
+/-- `initiate_validator_exit` [Modified in PQ]: the exit, if not started, at the epoch of the exit
+queue; the registration stays. -/
+def initiateValidatorExit (config : Config) (s : RingState preset) (index : ValidatorIndex) :
+    Except RingError (RingState preset) := do
+  let validator ← accessor (getValidator s.beacon index)
+  if validator.exitEpoch != FAR_FUTURE_EPOCH then return s
+  let (s, exitEpoch) ← computeExitEpochAndUpdateChurn config s validator.effectiveBalance
+  let withdrawableEpoch ← arith (addChecked exitEpoch config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY)
+  let beacon ← accessor (s.beacon.setValidator index { validator with exitEpoch, withdrawableEpoch })
+  return { s with beacon }
+
+/-- `process_registry_updates` (Electra, unmodified at PQ in fa80959a1): one pass over the
+registry that queues, ejects and activates. The attesting sets and `core_entry_balance` stay. -/
+def processRegistryUpdates (config : Config) (s : RingState preset) :
+    Except RingError (RingState preset) := do
+  let currentEpoch := getCurrentEpoch s.beacon
+  let activationEpoch ← arith (computeActivationExitEpoch preset currentEpoch)
+  (List.range s.beacon.validators.data.size).foldlM (init := s) fun s position => do
+    let validator ← accessor (getValidatorAt s.beacon position)
+    if isEligibleForActivationQueue preset .pq validator then
+      let activationEligibilityEpoch ← arith (addChecked currentEpoch 1)
+      let beacon ← accessor (s.beacon.setValidatorAt position
+        { validator with activationEligibilityEpoch })
+      return { s with beacon }
+    else if isActiveValidator validator currentEpoch &&
+        validator.effectiveBalance ≤ config.EJECTION_BALANCE then
+      initiateValidatorExit config s (← arith (ofNatChecked position))
+    else if isEligibleForActivation s.beacon validator then
+      let beacon ← accessor (s.beacon.setValidatorAt position { validator with activationEpoch })
+      return { s with beacon }
+    else return s
+
+/-! ## Committees and fast confirmation (fork-choice.md, Modified `get_slot_committee`) -/
+
+/-- `get_committee_count_per_slot`, over the attesting set of `epoch`. -/
+def getCommitteeCountPerSlot (s : RingState preset) (epoch : Epoch) : Except RingError UInt64 := do
+  return committeeCountOf preset (← arith (ofNatChecked (← getActiveValidatorIndices s epoch).length))
+
+/-- `get_beacon_committee`, cut from the attesting set of the slot's epoch. -/
+def getBeaconCommittee (s : RingState preset) (slot : Slot) (index : CommitteeIndex) :
+    Except RingError (Array ValidatorIndex) := do
+  let epoch := computeEpochAtSlot preset slot
+  let perSlot ← getCommitteeCountPerSlot s epoch
+  let active ← getActiveValidatorIndices s epoch
+  let seed ← accessor (getSeed s.beacon epoch DOMAIN_BEACON_ATTESTER)
+  let position ← arith (do addChecked (← mulChecked (slot % preset.SLOTS_PER_EPOCH) perSlot) index)
+  let count ← arith (mulChecked perSlot preset.SLOTS_PER_EPOCH)
+  accessor ((computeCommittee preset active.toArray seed position count).mapError .shuffle)
+
+/-- The committee part of `get_slot_committee` [Modified in PQ]: the members of every committee
+of `slot`, read from the shuffling source `source`.
+
+The spec takes as source the state of the head's ancestor at `slot`, processed to the start of
+the slot's epoch if it is from an earlier one. The model has no ring store, so lanes take that
+choice of source as a named hypothesis (#13 r588), which the code mirror (R5) discharges. -/
+def getSlotCommitteeOf (source : RingState preset) (slot : Slot) :
+    Except RingError (Std.TreeSet ValidatorIndex) := do
+  let count ← getCommitteeCountPerSlot source (computeEpochAtSlot preset slot)
+  (List.range count.toNat).foldlM (init := ∅) fun participants i => do
+    let committee ← getBeaconCommittee source slot i.toUInt64
+    return committee.foldl (·.insert ·) participants
+
+/-! ## The fork upgrade (fork.md, `compute_upgrade_attesting_set` and `upgrade_to_pq`) -/
+
+/-- The ring at the end of `upgrade_to_pq` before its sets: every set the SSZ default, no budget. -/
 def initialRingState (post : BeaconState preset .pq) : RingState preset :=
   ⟨post, Vector.replicate ATTESTING_SET_EPOCHS (.empty 0), 0⟩
 
-/-- The attesting set the upgrade writes for one epoch: the top `MAX_ACTIVE_VALIDATORS` entrants
-with no entry budget, and their orbit. -/
-def upgradeAttestingSet (config : Config) (rc : RingConfig) (s : RingState preset)
-    (epoch : Epoch) : Except RingError (RingState preset) := do
-  let candidates := (registeredIndices s).filter (isAttestingCandidate s · epoch)
-  let core := ((getCoreEntrants s [] candidates).take config.MAX_ACTIVE_VALIDATORS.toNat).mergeSort
-    (· ≤ ·)
-  let pool := candidates.filter (!core.contains ·)
-  let orbit ← computeOrbit rc s epoch pool
-  let count ← arith (ofNatChecked pool.length)
-  return s.withSet epoch ⟨core, orbit, count, epoch⟩
+/-- `compute_upgrade_attesting_set`: the set of `epoch` at the upgrade, the largest
+`MAX_ACTIVE_VALIDATORS` candidates as the core, with no entry budget, and an orbit drawn from the
+others. -/
+def computeUpgradeAttestingSet (config : Config) (rc : RingConfig) (post : RingState preset)
+    (epoch : Epoch) : Except RingError AttestingSet := do
+  let candidates := getAttestingCandidates post epoch
+  let core := (getCoreEntrants post [] candidates).take config.MAX_ACTIVE_VALIDATORS.toNat
+  computeAttestingSet rc post epoch (core.mergeSort (· ≤ ·)) candidates
 
 /-- The ring's part of `upgrade_to_pq`: the sets of the upgrade epoch and the next. Those of the
-two epochs before stay empty (left to Heze). -/
+two epochs before stay the SSZ default, so those epochs are left to Heze. -/
 def upgradeAttestingSets (config : Config) (rc : RingConfig) (post : BeaconState preset .pq) :
     Except RingError (RingState preset) := do
   let s := initialRingState post
   let epoch := getCurrentEpoch post
-  let s ← upgradeAttestingSet config rc s epoch
-  upgradeAttestingSet config rc s (← arith (addChecked epoch 1))
+  let next ← arith (addChecked epoch 1)
+  [epoch, next].foldlM (init := s) fun s nextEpoch => do
+    return s.withSet nextEpoch (← computeUpgradeAttestingSet config rc s nextEpoch)
 
 end EthLib.Consensus.Ring
