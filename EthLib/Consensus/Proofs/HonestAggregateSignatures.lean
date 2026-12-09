@@ -329,6 +329,8 @@ theorem validateAggregateInCommittee_constructAggregate_eq_accept {config : Conf
     (rootOf : SszType.hashTreeRoot signed.message.aggregate.data = .ok root)
     (head : store.blockStateAtEpoch config .bls signed.message.aggregate.data.beaconBlockRoot
       signed.message.aggregate.data.target.epoch = .ok state)
+    (countOk : getCommitteeCountPerSlotChecked state signed.message.aggregate.data.target.epoch =
+      .ok (getCommitteeCountPerSlot state signed.message.aggregate.data.target.epoch))
     (clock : voteTimeOutcome config store signed.message.aggregate.data.slot currentTimeMs
       "aggregate slot is from a future slot"
       "aggregate epoch is not current or previous epoch" = .ok time)
@@ -361,7 +363,7 @@ theorem validateAggregateInCommittee_constructAggregate_eq_accept {config : Conf
         ancestry = accept := by
   obtain ⟨indexed, indexedOf, signature⟩ :=
     isValidIndexedAttestation_constructAggregate honest distinct registered sum built
-  simpa using validateAggregateInCommittee_eq_accept rootOf head clock committeeOf
+  simpa using validateAggregateInCommittee_eq_accept rootOf head countOk clock committeeOf
     participantsOf found selectedOf signedOf indexedOf signature ancestryOf
 
 /-- The topic's committee check accepts an honest aggregate exactly when its other checks pass.
@@ -396,6 +398,8 @@ theorem validateAggregateInCommittee_constructAggregateOfSingleAttestations_eq_a
     (rootOf : SszType.hashTreeRoot signed.message.aggregate.data = .ok root)
     (head : store.blockStateAtEpoch config .bls signed.message.aggregate.data.beaconBlockRoot
       signed.message.aggregate.data.target.epoch = .ok state)
+    (countOk : getCommitteeCountPerSlotChecked state signed.message.aggregate.data.target.epoch =
+      .ok (getCommitteeCountPerSlot state signed.message.aggregate.data.target.epoch))
     (clock : voteTimeOutcome config store signed.message.aggregate.data.slot currentTimeMs
       "aggregate slot is from a future slot"
       "aggregate epoch is not current or previous epoch" = .ok time)
@@ -429,7 +433,7 @@ theorem validateAggregateInCommittee_constructAggregateOfSingleAttestations_eq_a
   obtain ⟨indexed, indexedOf, signature⟩ :=
     isValidIndexedAttestation_constructAggregateOfSingleAttestations electra honest distinct
       registered sum bounded built
-  simpa using validateAggregateInCommittee_eq_accept rootOf head clock committeeOf
+  simpa using validateAggregateInCommittee_eq_accept rootOf head countOk clock committeeOf
     participantsOf found selectedOf signedOf indexedOf signature ancestryOf
 
 end EthLib.Consensus
