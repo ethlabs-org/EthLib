@@ -73,6 +73,13 @@ theorem EpochStage.Edge.slashingsHistory {stage : EpochStage} {s t : BeaconState
   case registry =>
     obtain ⟨slashings, -, -, -, roots, summaries, -⟩ := processRegistryUpdates_fields edge
     exact ⟨slashings, roots, summaries⟩
+  case seats =>
+    split at edge
+    · obtain ⟨_, _, prunedOk, seatedOk, exited⟩ := edge
+      obtain ⟨slashings, -, -, -, roots, summaries, -⟩ := seatPass_fields prunedOk seatedOk exited
+      exact ⟨slashings, roots, summaries⟩
+    · subst edge
+      exact ⟨rfl, rfl, rfl⟩
   case slashings =>
     rw [processSlashings_frame edge]
     exact ⟨rfl, rfl, rfl⟩
