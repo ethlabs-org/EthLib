@@ -655,7 +655,7 @@ theorem processAttestationAltair_eq_ok_iff {attestation : Attestation preset for
         -- Each attester gets the flags it earned in the epoch of the target.
         --
         -- The numerator sums the rewards of the new flags.
-        attesters.foldlM (addAttesterFlags state total earned)
+        attesters.foldlM (addAttesterFlags state total earned attestation.data.target.epoch)
           ((if attestation.data.target.epoch == getCurrentEpoch state then
             state.currentEpochParticipation altair
           else state.previousEpochParticipation altair), 0) = .ok (updated, numerator) ∧
@@ -745,7 +745,7 @@ theorem processAttestationAltair_reads {attestation : Attestation preset fork}
       isValidIndexedAttestation config checks state indexed = .ok true ∧
       getBaseRewardTotal config state = .ok total ∧
       getAttestingIndices state attestation = .ok attesters ∧
-      attesters.foldlM (addAttesterFlags state total earned)
+      attesters.foldlM (addAttesterFlags state total earned attestation.data.target.epoch)
         ((if attestation.data.target.epoch == getCurrentEpoch state then
           state.currentEpochParticipation altair
         else state.previousEpochParticipation altair), 0) = .ok (updated, numerator) ∧
@@ -806,7 +806,7 @@ theorem processAttestationAltair_reads_of_lt_gloas {attestation : Attestation pr
       isValidIndexedAttestation config checks state indexed = .ok true ∧
       getTotalActiveBalance state = .ok total ∧
       getAttestingIndices state attestation = .ok attesters ∧
-      attesters.foldlM (addAttesterFlags state total earned)
+      attesters.foldlM (addAttesterFlags state total earned attestation.data.target.epoch)
         ((if attestation.data.target.epoch == getCurrentEpoch state then
           state.currentEpochParticipation altair
         else state.previousEpochParticipation altair), 0) = .ok (updated, numerator) ∧
