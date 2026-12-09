@@ -85,6 +85,16 @@ theorem trans {s m t : BeaconState preset fork} (one : CalmStep c pq s m)
   · exact .inr ⟨far, same' ▸ late⟩
   · exact .inr ⟨far, late'⟩
 
+/-- A step calm at an epoch is calm at every earlier one. -/
+theorem mono {c' : Nat} {s t : BeaconState preset fork} (step : CalmStep c pq s t)
+    (le : c' ≤ c) : CalmStep c' pq s t := by
+  refine ⟨step.records, step.earliest, step.grows, fun i v found act => ?_⟩
+  obtain ⟨w, read, wAct, change⟩ := step.validators i v found act
+  refine ⟨w, read, wAct, ?_⟩
+  rcases change with same | ⟨far, late⟩
+  · exact .inl same
+  · exact .inr ⟨far, by omega⟩
+
 end CalmStep
 
 /-- A calm step keeps the records counted at `c`. -/
@@ -261,11 +271,12 @@ theorem RecordsQuietStep.of_passPendingConsolidations {nextEpoch : Epoch} :
       subst last
       exact head.trans (RecordsQuietStep.of_passPendingConsolidations rest raised (u, read) passed)
 
-/-- Every epoch stage but the registry updates and the pending deposits is quiet. -/
+/-- Every epoch stage but the registry updates, the pending deposits and the seat pass is quiet. -/
 theorem EpochStage.Edge.quietStep {config : Config} {checks : SignatureChecks}
     {stage : EpochStage} {s t : BeaconState preset fork}
     (edge : EpochStage.Edge config checks stage s t)
-    (other : stage ≠ .registry ∧ stage ≠ .pendingDeposits) : RecordsQuietStep s t := by
+    (other : stage ≠ .registry ∧ stage ≠ .pendingDeposits) (seats : stage ≠ .seats := by decide) :
+    RecordsQuietStep s t := by
   by_cases balances : stage = .effectiveBalances
   · subst balances
     simp only [EpochStage.Edge] at edge
@@ -291,7 +302,7 @@ theorem EpochStage.Edge.quietStep {config : Config} {checks : SignatureChecks}
       exact step.trans (.of_data rfl rfl rfl rfl)
     · exact edge ▸ .refl _
   obtain ⟨records, validators, slot, earliest⟩ :=
-    edge.attesterRecords ⟨other.1, other.2, consolidations, balances⟩
+    edge.attesterRecords ⟨other.1, other.2, consolidations, balances⟩ seats
   exact .of_data records slot earliest (congrArg (·.data) validators)
 
 /-! ## Steps of an epoch processing -/
@@ -521,89 +532,6 @@ theorem exitOf_far {s : BeaconState preset fork} {d : ValidatorIndex}
   · simp only [read, Option.map_some, Option.getD_some, beq_iff_eq] at far
     rw [exitOf_of_getElem? read, far]
 
-/-- A replacement of the smallest replaceable holder by a validator with no record that stays
-after the current epoch is a step of the epoch processing. -/
-theorem replaceSmallest_countStep {config : Config} {c : Nat} {s t : BeaconState preset fork}
-    {pq : .pq ≤ fork} {index : ValidatorIndex} {balance : Gwei} {won : Bool}
-    (fresh : index ∉ (records s pq).map (·.validatorIndex)) (stays : c < exitOf s index)
-    (below : c < FAR_FUTURE_EPOCH.toNat)
-    (ok : replaceSmallestAttestingValidator config s pq index balance = .ok (t, won)) :
-    CountStep config c pq s t := by
-  unfold replaceSmallestAttestingValidator at ok
-  obtain ⟨churn, -, ok⟩ := bind_ok_iff.mp ok
-  split at ok
-  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
-    obtain ⟨rfl, -⟩ := ok
-    exact .refl _
-  obtain ⟨replaceable, mapped, ok⟩ := bind_ok_iff.mp ok
-  split at ok
-  rotate_left
-  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
-    obtain ⟨rfl, -⟩ := ok
-    exact .refl _
-  rename_i smallest smallestBalance best
-  split at ok
-  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
-    obtain ⟨rfl, -⟩ := ok
-    exact .refl _
-  obtain ⟨t', replace, last⟩ := bind_ok_iff.mp ok
-  simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at last
-  obtain ⟨rfl, -⟩ := last
-  have inList : (smallest, smallestBalance) ∈ replaceable :=
-    (foldl_keep_or_take _ (fun b x => by
-      split
-      · exact .inl rfl
-      · split <;> simp) replaceable none _ best).resolve_left (by simp)
-  obtain ⟨holder, member, made⟩ := mapM_ok_mem mapped _ inList
-  obtain ⟨_, -, made⟩ := bind_ok_iff.mp made
-  simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at made
-  obtain ⟨rfl, -⟩ := made
-  unfold getReplaceableValidatorIndices at member
-  obtain ⟨active, cond⟩ := List.mem_filter.mp member
-  simp only [Bool.and_eq_true] at cond
-  obtain ⟨r, inS, named, seated, act⟩ :=
-    displaceable_facts ((mem_getActiveValidatorIndices_pq pq).mp active) cond.1
-  have held : holder ∈ (records s pq).map (·.validatorIndex) :=
-    List.mem_map.mpr ⟨r, inS, named⟩
-  obtain ⟨b, k, hk, -, -, earliest, booked, -, slot⟩ :=
-    replaceAttestingValidator_records fresh held replace
-  refine ⟨slot, earliest ▸ booked, fun epoch holds far => ?_⟩
-  exact holds.replace epoch fresh stays inS named seated
-    (epoch ▸ UInt64.le_iff_toNat_le.mp act) (exitOf_far cond.2) below replace far
-
-/-- A top-up, with its refill, is a step of the epoch processing. -/
-theorem applyTopUp_countStep {config : Config} {c : Nat} {s t : BeaconState preset fork}
-    {pq : .pq ≤ fork} {index : ValidatorIndex} {amount : Gwei}
-    (below : c < FAR_FUTURE_EPOCH.toNat) (ok : applyTopUp config s pq index amount = .ok t) :
-    CountStep config c pq s t := by
-  unfold applyTopUp at ok
-  obtain ⟨raised, raisedOk, ok⟩ := bind_ok_iff.mp ok
-  have head : CountStep config c pq s raised := .of_quiet (.of_increaseBalance raisedOk) below
-  split at ok
-  rotate_left
-  · simp only [pure, Except.pure, Except.ok.injEq] at ok
-    subst ok
-    exact head
-  rename_i refill
-  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨⟨t', won⟩, replaced, last⟩ := bind_ok_iff.mp ok
-  simp only [pure, Except.pure, Except.ok.injEq] at last
-  subst last
-  unfold isRefillCandidate at refill
-  split at refill
-  · exact absurd refill (by simp)
-  rename_i v read
-  simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at refill
-  have fresh : index ∉ (records raised pq).map (·.validatorIndex) := fun inIdx => by
-    have contained : (getAttesterIndices raised pq).contains index = true :=
-      List.elem_eq_true_of_mem inIdx
-    rw [contained] at refill
-    exact absurd refill.1.1.2 (by simp)
-  have stays : c < exitOf raised index := by
-    rw [exitOf_of_getElem? read, refill.1.1.1.1]
-    exact below
-  exact head.trans (replaceSmallest_countStep fresh stays below replaced)
-
 /-- A new validator keeps the records, the slot, the end of the consolidation queue and every
 validator of the registry. -/
 theorem RecordsQuietStep.of_addValidatorToRegistry {s t : BeaconState preset fork}
@@ -628,52 +556,31 @@ theorem RecordsQuietStep.of_addValidatorToRegistry {s t : BeaconState preset for
   have inside := (Array.getElem?_eq_some_iff.mp found).1
   simp [Nat.ne_of_lt inside, found]
 
-/-- From PQ, a pending deposit is a step of the epoch processing: a top-up may replace a holder,
-and a new validator is outside the registry before it. -/
-theorem applyPendingDepositPq_countStep {config : Config} {checks : SignatureChecks} {c : Nat}
-    {s t : BeaconState preset fork} {pq : .pq ≤ fork} {deposit : PendingDeposit}
-    (below : c < FAR_FUTURE_EPOCH.toNat)
-    (computed : applyPendingDepositPq config checks s pq deposit = .ok t) :
-    CountStep config c pq s t := by
-  unfold applyPendingDepositPq at computed
-  split at computed
-  · simp only [bind_ok_iff, liftAccessor_ok] at computed
-    obtain ⟨_, -, topUp⟩ := computed
-    exact applyTopUp_countStep below topUp
-  obtain ⟨creates, -, computed⟩ := bind_ok_iff.mp computed
-  split at computed
-  rotate_left
-  · simp only [pure, Except.pure, Except.ok.injEq] at computed
-    subst computed
-    exact .refl _
-  simp only [bind_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨index, indexOk, added, addedOk, v, -, computed⟩ := computed
-  have step := RecordsQuietStep.of_addValidatorToRegistry addedOk
-  have outside := (getIndexForNewValidator_ok_iff.mp indexOk).2
-  refine .of_quiet ?_ below
-  split at computed
-  · simp only [pure, Except.pure, Except.ok.injEq] at computed
-    subst computed
-    exact step.trans (.of_data rfl rfl rfl rfl)
-  · obtain ⟨_, -, set⟩ := bind_ok_iff.mp computed
-    obtain ⟨inside, rfl⟩ := setValidator_ok (liftAccessor_ok.mp set)
-    refine ⟨step.records, step.slot, step.earliest,
-      by simpa [BeaconState.putValidator] using step.grows,
-      fun i u found => ?_⟩
-    obtain ⟨w, read, a, e⟩ := step.validators i u found
-    have below' := (Array.getElem?_eq_some_iff.mp found).1
-    exact ⟨w, by simpa [BeaconState.putValidator, show index.toNat ≠ i by omega] using read, a, e⟩
+/-- A pending deposit is quiet: it writes a balance, appends a validator or appends a
+registration. -/
+theorem RecordsQuietStep.of_applyPendingDeposit {config : Config} {checks : SignatureChecks}
+    {s t : BeaconState preset fork} {deposit : PendingDeposit}
+    (computed : applyPendingDeposit config checks s deposit = .ok t) : RecordsQuietStep s t :=
+  applyPendingDeposit_of RecordsQuietStep RecordsQuietStep.refl (fun one two => one.trans two)
+    (fun raised => .of_increaseBalance raised) (fun added => .of_addValidatorToRegistry added)
+    (fun _ _ _ _ => .of_data rfl rfl rfl rfl) computed
+
+/-- From PQ, the pending deposits of an epoch are quiet. -/
+theorem EpochStage.Edge.quiet_pendingDeposits {config : Config} {checks : SignatureChecks}
+    {s t : BeaconState preset fork} (pq : .pq ≤ fork)
+    (edge : EpochStage.Edge config checks .pendingDeposits s t) : RecordsQuietStep s t := by
+  have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
+  simp only [EpochStage.Edge, electra, processPendingDepositsAtFork, ↓reduceDIte] at edge
+  exact processPendingDeposits_of RecordsQuietStep RecordsQuietStep.refl
+    (fun one two => one.trans two) (fun applied => .of_applyPendingDeposit applied)
+    (fun _ _ _ => .of_data rfl rfl rfl rfl) edge
 
 /-- From PQ, the pending deposits of an epoch are a step of its processing. -/
 theorem EpochStage.Edge.countStep_pendingDeposits {config : Config} {checks : SignatureChecks}
     {c : Nat} {s t : BeaconState preset fork} (pq : .pq ≤ fork)
     (edge : EpochStage.Edge config checks .pendingDeposits s t)
-    (below : c < FAR_FUTURE_EPOCH.toNat) : CountStep config c pq s t := by
-  have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
-  simp only [EpochStage.Edge, electra, processPendingDepositsAtFork, pq, ↓reduceDIte] at edge
-  exact processPendingDeposits_of (CountStep config c pq) CountStep.refl
-    (fun one two => one.trans two) (fun applied => applyPendingDepositPq_countStep below applied)
-    (fun _ _ _ => .of_quiet (.of_data rfl rfl rfl rfl) below) edge
+    (below : c < FAR_FUTURE_EPOCH.toNat) : CountStep config c pq s t :=
+  .of_quiet (edge.quiet_pendingDeposits pq) below
 
 /-! ## The registry updates -/
 
@@ -772,30 +679,30 @@ theorem CalmStep.of_updateRegistryEntryElectra {config : Config} {c : Nat} (pq :
 
 /-- The exits of unseated entrants are calm: they touch only validators not activated. -/
 theorem CalmStep.of_exitUnseatedEntrants {config : Config} {c : Nat} {pq : .pq ≤ fork}
-    {s t : BeaconState preset fork} (computed : exitUnseatedEntrants config s = .ok t) :
+    {s t : BeaconState preset fork} (computed : exitUnseatedEntrants config s pq = .ok t) :
     CalmStep c pq s t ∧ t.slot = s.slot := by
-  unfold exitUnseatedEntrants at computed
-  refine foldlM_ok_rel (fun a b => CalmStep c pq a b ∧ b.slot = a.slot) (fun _ => ⟨.refl _, rfl⟩)
-    (fun one two => ⟨one.1.trans two.1, two.2.trans one.2⟩) (fun w position w' step => ?_) computed
-  obtain ⟨v, found, step⟩ := bind_ok_iff.mp step
-  have read := getValidatorAt_eq_ok_iff.mp found
-  split at step
-  · rename_i cond
-    obtain ⟨_, -, set⟩ := bind_ok_iff.mp step
-    obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
-    have far : v.activationEpoch = FAR_FUTURE_EPOCH := by
-      simp only [Bool.and_eq_true, isEligibleForActivation, beq_iff_eq] at cond
-      exact cond.2.2
-    refine ⟨⟨rfl, UInt64.le_refl _, by simp [BeaconState.putValidator], fun i u found' act => ?_⟩,
-      rfl⟩
-    by_cases at_ : i = position
-    · subst at_
-      obtain rfl := Option.some.inj (read.symm.trans found')
-      exact absurd far act
-    · exact ⟨u, by simpa [BeaconState.putValidator, Ne.symm at_] using found', act, .inl rfl⟩
-  · simp only [pure, Except.pure, Except.ok.injEq] at step
-    subst step
-    exact ⟨.refl _, rfl⟩
+  have unactivated := exitUnseatedEntrants_unactivated computed
+  have activity := ActivityStep.of_exitUnseatedEntrants computed
+  -- Each position is kept or has its exit written, which leaves the queue end alone.
+  have earliest : t.earliestConsolidationEpoch = s.earliestConsolidationEpoch := by
+    unfold exitUnseatedEntrants at computed
+    refine foldlM_ok_rel
+      (fun a b : BeaconState preset fork =>
+        b.earliestConsolidationEpoch = a.earliestConsolidationEpoch)
+      (fun _ => rfl) (fun one two => two.trans one) (fun w position w' step => ?_) computed
+    obtain ⟨v, -, step⟩ := bind_ok_iff.mp step
+    simp only [bind, Except.bind, pure, Except.pure] at step
+    repeat' split at step
+    all_goals first
+      | (cases step; rfl)
+      | cases step
+      | (obtain ⟨_, rfl⟩ := setValidatorAt_ok step; rfl)
+  refine ⟨⟨activity.records, by rw [earliest]; exact UInt64.le_refl _,
+    Nat.le_of_eq unactivated.1.symm, fun i v found act => ?_⟩, activity.slot⟩
+  obtain ⟨w, read, -, change⟩ := unactivated.2 i v found
+  rcases change with rfl | ⟨far, -⟩
+  · exact ⟨w, read, act, .inl rfl⟩
+  · exact absurd far act
 
 /-! ## The seat updates -/
 
@@ -1169,52 +1076,139 @@ theorem processSeatUpdates_countStep {config : Config} {c : Nat} {u t : BeaconSt
 
 /-! ## An epoch -/
 
-/-- From PQ, the registry updates move the counting invariant from the previous epoch to the
-current one. They keep the slot and never lower the end of the consolidation queue. -/
+/-- From PQ, the registry updates keep the counting invariant of the previous epoch.
+
+They keep the slot and never lower the end of the consolidation queue. From b002504af they only set
+eligibility epochs and eject; the prune that moves the invariant runs in the seat pass. -/
 theorem processRegistryUpdates_counted {config : Config} {s t : BeaconState preset fork}
-    (pq : .pq ≤ fork) (indexable : s.validators.data.size ≤ 2 ^ 64)
-    (live : getCurrentEpoch s < FAR_FUTURE_EPOCH)
+    (pq : .pq ≤ fork) (live : getCurrentEpoch s < FAR_FUTURE_EPOCH)
     (computed : processRegistryUpdates config s = .ok t) :
     t.slot = s.slot ∧ s.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≤
       t.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ∧
     (RecordsCountedAt config ((getCurrentEpoch s).toNat - 1) s pq →
-      t.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠ FAR_FUTURE_EPOCH →
-      RecordsCountedAt config (getCurrentEpoch s).toNat t pq) := by
-  simp only [processRegistryUpdates, pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨pruned, prunedOk, updated, pass, seated, seatedOk, exited⟩ := computed
-  obtain ⟨-, -, pEarliest, pSlot, pValidators⟩ := pruneAttesterRecords_records prunedOk
+      RecordsCountedAt config ((getCurrentEpoch s).toNat - 1) t pq) := by
+  simp only [processRegistryUpdates, pq, ↓reduceIte] at computed
   have below : (getCurrentEpoch s).toNat < FAR_FUTURE_EPOCH.toNat := UInt64.lt_iff_toNat_lt.mp live
-  have pEpoch : getCurrentEpoch pruned = getCurrentEpoch s := by
-    simp only [getCurrentEpoch, pSlot]
-  have passStep : (getCurrentEpoch pruned).toNat = (getCurrentEpoch s).toNat →
-      CountStep config (getCurrentEpoch s).toNat pq pruned updated :=
-    foldlM_ok_rel (fun a b => (getCurrentEpoch a).toNat = (getCurrentEpoch s).toNat →
-        CountStep config (getCurrentEpoch s).toNat pq a b)
-      (fun _ _ => .refl _)
+  -- Each entry update is calm at the current epoch, so at the one before it too.
+  have pass : CalmStep ((getCurrentEpoch s).toNat - 1) pq s t ∧ t.slot = s.slot :=
+    foldlM_ok_rel (fun a b => getCurrentEpoch a = getCurrentEpoch s →
+        CalmStep ((getCurrentEpoch s).toNat - 1) pq a b ∧ b.slot = a.slot)
+      (fun _ _ => ⟨.refl _, rfl⟩)
       (fun {a m _} one two current => by
         have first := one current
-        have same : getCurrentEpoch m = getCurrentEpoch a := by
-          simp only [getCurrentEpoch, first.1]
-        exact first.trans (two (same ▸ current)))
-      (fun _ _ _ ok current =>
-        let ⟨calm, slot⟩ := CalmStep.of_updateRegistryEntryElectra pq ok current
-        .of_calm calm slot below) pass
-  have passSize : updated.validators.data.size = pruned.validators.data.size :=
-    foldlM_ok_rel (fun a b : BeaconState preset fork =>
-        b.validators.data.size = a.validators.data.size)
-      (fun _ => rfl) (fun one two => two.trans one)
-      (fun _ _ _ ok => size_updateRegistryEntryElectra ok) pass
-  have seatStep : CountStep config (getCurrentEpoch s).toNat pq updated seated :=
-    processSeatUpdates_countStep (by rw [passSize, pValidators]; exact indexable) below seatedOk
-  have exitStep : CountStep config (getCurrentEpoch s).toNat pq seated t :=
-    let ⟨calm, slot⟩ := CalmStep.of_exitUnseatedEntrants (pq := pq) exited
-    .of_calm calm slot below
-  have all := (passStep (by rw [pEpoch])).trans (seatStep.trans exitStep)
-  refine ⟨all.1.trans pSlot, by rw [← pEarliest]; exact all.2.1, fun holds far => ?_⟩
-  exact all.2.2 (by rw [pEpoch]) (holds.prune prunedOk) far
+        have same : getCurrentEpoch m = getCurrentEpoch s := by
+          rw [← current]; simp only [getCurrentEpoch, first.2]
+        have second := two same
+        exact ⟨first.1.trans second.1, second.2.trans first.2⟩)
+      (fun a _ _ ok current =>
+        let ⟨calm, slot⟩ := CalmStep.of_updateRegistryEntryElectra pq ok (by rw [current])
+        ⟨calm.mono (Nat.sub_le _ 1), slot⟩) computed rfl
+  exact ⟨pass.2, pass.1.earliest, fun holds => holds.calm pass.1 (by omega)⟩
+
+/-- From PQ, a stage other than the seat pass keeps the slot, never lowers the end of the
+consolidation queue, keeps the registry indexable, and keeps the invariant of the previous epoch. -/
+private theorem stage_counted_previous {config : Config} {checks : SignatureChecks}
+    {k : EpochStage} {a b : BeaconState preset fork} (pq : .pq ≤ fork) (seats : k ≠ .seats)
+    (ok : EpochStage.action config checks k a = .ok b) :
+    b.slot = a.slot ∧ a.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≤
+      b.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ∧
+    (a.validators.data.size ≤ 2 ^ 64 → b.validators.data.size ≤ 2 ^ 64) ∧
+    (getCurrentEpoch a < FAR_FUTURE_EPOCH →
+      RecordsCountedAt config ((getCurrentEpoch a).toNat - 1) a pq →
+      RecordsCountedAt config ((getCurrentEpoch a).toNat - 1) b pq) := by
+  have edge := EpochStage.action_cases.mp ok
+  by_cases registry : k = .registry
+  · subst registry
+    simp only [EpochStage.Edge] at edge
+    have size : b.validators.data.size = a.validators.data.size := by
+      have pass := edge
+      simp only [processRegistryUpdates, pq, ↓reduceIte] at pass
+      exact foldlM_ok_rel
+        (fun a b : BeaconState preset fork => b.validators.data.size = a.validators.data.size)
+        (fun _ => rfl) (fun one two => two.trans one)
+        (fun _ _ _ step => size_updateRegistryEntryElectra step) pass
+    refine ⟨?_, ?_, fun small => size ▸ small, fun live holds =>
+      (processRegistryUpdates_counted pq live edge).2.2 holds⟩
+    · -- The pass writes only validators.
+      have pass := edge
+      simp only [processRegistryUpdates, pq, ↓reduceIte] at pass
+      exact foldlM_ok_rel (fun a b : BeaconState preset fork => b.slot = a.slot)
+        (fun _ => rfl) (fun one two => two.trans one)
+        (fun _ _ _ step => (ActivityStep.of_updateRegistryEntryElectra pq step).slot) pass
+    · have pass := edge
+      simp only [processRegistryUpdates, pq, ↓reduceIte] at pass
+      exact (foldlM_ok_rel (fun a b : BeaconState preset fork =>
+          (getCurrentEpoch a).toNat = (getCurrentEpoch a).toNat →
+          CalmStep 0 pq a b)
+        (fun _ _ => .refl _) (fun one two h => (one h).trans (two rfl))
+        (fun a' _ _ step _ => (CalmStep.of_updateRegistryEntryElectra pq step rfl).1.mono
+          (Nat.zero_le _)) pass rfl).earliest
+  have quiet : RecordsQuietStep a b := by
+    by_cases deposits : k = .pendingDeposits
+    · subst deposits
+      exact edge.quiet_pendingDeposits pq
+    · exact edge.quietStep ⟨registry, deposits⟩ seats
+  refine ⟨quiet.slot, by rw [quiet.earliest]; exact UInt64.le_refl _, ?_,
+    fun live holds => holds.quiet quiet (by
+      have := UInt64.lt_iff_toNat_lt.mp live
+      omega)⟩
+  -- The registry grows only by the deposits, each of which joins a registry below `2^64`.
+  by_cases deposits : k = .pendingDeposits
+  · subst deposits
+    have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
+    simp only [EpochStage.Edge, electra, processPendingDepositsAtFork, ↓reduceDIte] at edge
+    exact processPendingDeposits_of
+      (fun a b : BeaconState preset fork =>
+        a.validators.data.size ≤ 2 ^ 64 → b.validators.data.size ≤ 2 ^ 64)
+      (fun _ => id) (fun one two => two ∘ one)
+      (fun applied => applyPendingDeposit_of
+        (fun a b : BeaconState preset fork =>
+          a.validators.data.size ≤ 2 ^ 64 → b.validators.data.size ≤ 2 ^ 64)
+        (fun _ => id) (fun one two => two ∘ one)
+        (fun raised => by rw [increaseBalance_validators raised]; exact id)
+        (fun added _ => by
+          have lt := addValidatorToRegistry_size_lt added
+          rw [addValidatorToRegistry_validators_eq_push added, Array.size_push]
+          omega)
+        (fun _ _ _ _ => id) applied)
+      (fun _ _ _ => id) edge
+  by_cases consolidations : k = .pendingConsolidations
+  · subst consolidations
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    · intro small
+      have each := (processPendingConsolidations_kept edge).1.2.2 (2 ^ 64)
+      refine Nat.le_of_not_lt fun inside => ?_
+      have outside : a.validators.data[2 ^ 64]? = none := Array.getElem?_eq_none (by omega)
+      rw [outside, Array.getElem?_eq_getElem inside] at each
+      simp at each
+    · subst edge
+      exact id
+  by_cases balances : k = .effectiveBalances
+  · subst balances
+    simp only [EpochStage.Edge] at edge
+    have same := processEffectiveBalanceUpdates_induction
+      (fun u : BeaconState preset fork => u.validators.data.size = a.validators.data.size)
+      (fun current index next held update => by
+        unfold updateEffectiveBalance at update
+        obtain ⟨v, found, update⟩ := bind_ok_iff.mp update
+        obtain ⟨_, -, update⟩ := bind_ok_iff.mp update
+        obtain ⟨_, -, set⟩ := bind_ok_iff.mp update
+        rw [(sameSizes_setValidatorAt (liftAccessor_ok.mp set)).1]
+        exact held)
+      rfl edge
+    rw [same]
+    exact id
+  obtain ⟨-, validators, -, -⟩ :=
+    edge.attesterRecords ⟨registry, deposits, consolidations, balances⟩ seats
+  rw [validators]
+  exact id
 
 /-- From PQ, an epoch moves the counting invariant from the previous epoch to the current one. It
-keeps the slot and never lowers the end of the consolidation queue. -/
+keeps the slot and never lowers the end of the consolidation queue.
+
+The stages up to the seat pass keep the invariant of the previous epoch, the prune of the seat
+pass moves it, and the stages after keep it at the current epoch. -/
 theorem processEpoch_counted {config : Config} {checks : SignatureChecks}
     {s t : BeaconState preset fork} (pq : .pq ≤ fork) (indexable : s.RegistryIndexable)
     (live : getCurrentEpoch s < FAR_FUTURE_EPOCH)
@@ -1225,45 +1219,68 @@ theorem processEpoch_counted {config : Config} {checks : SignatureChecks}
       t.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠ FAR_FUTURE_EPOCH →
       RecordsCountedAt config (getCurrentEpoch s).toNat t pq) := by
   have below : (getCurrentEpoch s).toNat < FAR_FUTURE_EPOCH.toNat := UInt64.lt_iff_toNat_lt.mp live
-  obtain ⟨before, next, head, step, tail⟩ := processEpoch_cut .registry computed
-  have stagesBefore : EpochStage.stagesBefore .registry =
-      [.justification, .inactivity, .rewards, .reserveRewards] := rfl
-  have headStep : RecordsQuietStep s before ∧ before.validators = s.validators := by
-    refine head.transport (fun a b => RecordsQuietStep a b ∧ b.validators = a.validators)
-      (fun a => ⟨.refl a, rfl⟩) (fun one two => ⟨one.1.trans two.1, two.2.trans one.2⟩)
-      (fun k member a b ok => ?_)
-    rw [stagesBefore] at member
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-    obtain ⟨records, validators, slot, earliest⟩ :=
-      (EpochStage.action_cases.mp ok).attesterRecords
-        (by rcases member with rfl | rfl | rfl | rfl <;> decide)
-    exact ⟨.of_data records slot earliest (congrArg (·.data) validators), validators⟩
+  obtain ⟨before, next, head, seatsStep, tail⟩ := processEpoch_cut .seats computed
+  have headStep := head.transport (fun a b => b.slot = a.slot ∧
+      a.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≤
+        b.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ∧
+      (a.validators.data.size ≤ 2 ^ 64 → b.validators.data.size ≤ 2 ^ 64) ∧
+      (getCurrentEpoch a < FAR_FUTURE_EPOCH →
+        RecordsCountedAt config ((getCurrentEpoch a).toNat - 1) a pq →
+        RecordsCountedAt config ((getCurrentEpoch a).toNat - 1) b pq))
+    (fun _ => ⟨rfl, UInt64.le_refl _, id, fun _ holds => holds⟩)
+    (fun {a m b} one two => by
+      have same : getCurrentEpoch m = getCurrentEpoch a := by
+        simp only [getCurrentEpoch, one.1]
+      refine ⟨two.1.trans one.1, UInt64.le_trans one.2.1 two.2.1, two.2.2.1 ∘ one.2.2.1,
+        fun live holds => ?_⟩
+      have mid := one.2.2.2 live holds
+      rw [← same] at mid ⊢
+      exact two.2.2.2 (same ▸ live) mid)
+    (fun k member a b ok =>
+      stage_counted_previous pq (by rintro rfl; exact absurd member (by decide)) ok)
   have bEpoch : getCurrentEpoch before = getCurrentEpoch s := by
-    simp only [getCurrentEpoch, headStep.1.slot]
-  obtain ⟨nSlot, nEarliest, nCounted⟩ := processRegistryUpdates_counted pq
-    (by unfold BeaconState.RegistryIndexable at indexable; rw [headStep.2]; exact indexable)
-    (bEpoch ▸ live) (EpochStage.action_cases.mp step)
-  have tailStep : CountStep config (getCurrentEpoch s).toNat pq next t := by
-    refine tail.transport (CountStep config (getCurrentEpoch s).toNat pq) CountStep.refl
-      (fun one two => one.trans two) (fun k member a b ok => ?_)
-    have edge := EpochStage.action_cases.mp ok
-    by_cases deposits : k = .pendingDeposits
-    · subst deposits
-      exact edge.countStep_pendingDeposits pq below
-    · have registry : k ≠ .registry := by
-        rintro rfl
-        exact absurd member (by decide)
-      exact .of_quiet (edge.quietStep ⟨registry, deposits⟩) below
+    simp only [getCurrentEpoch, headStep.1]
+  -- The seat pass: the prune moves the invariant, the seat updates and the exits keep it.
+  have seatStep : next.slot = before.slot ∧
+      before.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≤
+        next.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ∧
+      (RecordsCountedAt config ((getCurrentEpoch s).toNat - 1) before pq →
+        next.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠ FAR_FUTURE_EPOCH →
+        RecordsCountedAt config (getCurrentEpoch s).toNat next pq) := by
+    have edge := EpochStage.action_cases.mp seatsStep
+    simp only [EpochStage.Edge, pq, ↓reduceDIte] at edge
+    obtain ⟨pruned, seated, prunedOk, seatedOk, exited⟩ := edge
+    obtain ⟨-, -, pEarliest, pSlot, pValidators⟩ := pruneAttesterRecords_records prunedOk
+    have pEpoch : getCurrentEpoch pruned = getCurrentEpoch s := by
+      rw [← bEpoch]; simp only [getCurrentEpoch, pSlot]
+    have seatCount : CountStep config (getCurrentEpoch s).toNat pq pruned seated :=
+      processSeatUpdates_countStep
+        (by rw [pValidators]; exact headStep.2.2.1 indexable) below seatedOk
+    have exitCount : CountStep config (getCurrentEpoch s).toNat pq seated next :=
+      let ⟨calm, slot⟩ := CalmStep.of_exitUnseatedEntrants (pq := pq) exited
+      .of_calm calm slot below
+    have after := seatCount.trans exitCount
+    refine ⟨after.1.trans pSlot, by rw [← pEarliest]; exact after.2.1, fun holds far => ?_⟩
+    have moved := (bEpoch ▸ holds : RecordsCountedAt config
+      ((getCurrentEpoch before).toNat - 1) before pq).prune prunedOk
+    rw [bEpoch] at moved
+    exact after.2.2 (by rw [pEpoch]) moved far
+  -- After the seat pass every stage is quiet.
+  have tailStep : CountStep config (getCurrentEpoch s).toNat pq next t :=
+    tail.transport (CountStep config (getCurrentEpoch s).toNat pq) CountStep.refl
+      (fun one two => one.trans two) fun k member a b ok =>
+        .of_quiet ((EpochStage.action_cases.mp ok).quietStep
+          ⟨by rintro rfl; exact absurd member (by decide),
+            by rintro rfl; exact absurd member (by decide)⟩
+          (by rintro rfl; exact absurd member (by decide))) below
   have nEpoch : getCurrentEpoch next = getCurrentEpoch s := by
-    simp only [getCurrentEpoch, nSlot, headStep.1.slot]
-  refine ⟨tailStep.1.trans (nSlot.trans headStep.1.slot),
-    by rw [← headStep.1.earliest]; exact UInt64.le_trans nEarliest tailStep.2.1,
+    rw [← bEpoch]; simp only [getCurrentEpoch, seatStep.1]
+  refine ⟨tailStep.1.trans (seatStep.1.trans headStep.1),
+    UInt64.le_trans headStep.2.1 (UInt64.le_trans seatStep.2.1 tailStep.2.1),
     fun holds far => ?_⟩
-  have bHolds := holds.quiet headStep.1 (by omega)
-  rw [← bEpoch] at bHolds
-  have nHolds := nCounted bHolds (ne_far_of_le tailStep.2.1 far)
-  rw [bEpoch] at nHolds
-  exact tailStep.2.2 (by rw [nEpoch]) nHolds far
+  have atSeats := headStep.2.2.2 live holds
+  have atNext := seatStep.2.2 atSeats (ne_far_of_le tailStep.2.1 far)
+  exact tailStep.2.2 (by rw [nEpoch]) atNext far
 
 /-! ## A slot -/
 
