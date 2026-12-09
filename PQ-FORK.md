@@ -122,11 +122,17 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   `applyPendingDeposit_new_valid` states that the validator pushed is the deposit's validator, or from PQ that validator with exit epoch `getCurrentEpoch state` and the withdrawable epoch that `addChecked` gives for the delay.
   `applyPendingDeposit_of` takes an `exitAtOnce` premise for that write only: it holds from PQ, at the position the deposit appends, with the validator read there and the checked delay.
   `_new_cases_of_lt_pq` and `_cases_of_lt_pq` keep their statements. The new `exitAtOnce_spec` gives the registry and balances after the write.
+- `AttestingSetUpdate` and `UpgradeAttestingSets` follow the candidates of 1dd41bfa6 (form [#13/7564150372](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7564150372)): the candidates are the active, unslashed positions of the registry, so they repeat none. `getAttestingCandidates_spec` gives `candidates.Nodup` and `slashed = false` in place of the sublist of the registrations. `processAttestingSetUpdate_spec` and `computeUpgradeAttestingSet_spec` give `written.members.Nodup` unconditionally. `AttestingSetsNodup.of_processAttestingSetUpdate` and the three upgrade theorems drop their `registered` premise. `mergeConsolidationRegistrations_registered_nodup` retires. `updateCore_spec` covers the new leak arm with its statement unchanged.
+- `AttestingSetsWellFormed` gains `tagged : AttestingSetsTagged` (r687, form [#13/7563877739](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7563877739)): every held set with a member has an epoch at most `MIN_SEED_LOOKAHEAD + 1` after the current one.
+  The update (`AttestingSetsTagged.of_processAttestingSetUpdate`) and the upgrade writes establish it, and `AttestingSetsTagged.of_kept` carries it across every step that writes no set and does not lower the current epoch. `AttestingSetsWellFormed.of_writeCircular` takes the window of the written epoch as a premise.
 - `Transition.EpochPending` reads the exit-at-once arm (r681, form [#13/7563153721](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7563153721); control [#13/7562736440](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7562736440)).
   From PQ, a new validator that exits at once has an exit epoch below the far future, so its key's `depositTargetStatus` turns from `(false, false)` to `(true, w < nextEpoch)`. The pass reads each status where it reaches the deposit, so a later deposit to that key in the same pass reads the new status.
   `depositTargetStatus_applyPendingDeposit` keeps every key, or from PQ changes only the deposit's own key when no validator had it. `_of_lt_pq` keeps the old equation.
   `PassPendingDepositsFacts` takes `statuses`, the tests where the pass reads each deposit (`statusesAt`), with `statusStart` relating them to the start. `used`, `appliedFilter` and `movedFilter` select by `statuses` (`selectByStatus`). `statusOk` is unchanged. `filters_of_lt_pq` gives the old start-of-pass filters.
   `processPendingDeposits_postponed` selects by `statuses`. `processPendingDeposits_postponed_of_lt_pq` keeps the old statement, and `processPendingDeposits_postponed_epochs` takes `fork < .pq`.
+- `Transition.Committees` reads the attesting set in place of the attester records (form [#13/7563573950](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7563573950)).
+  From PQ, `getActiveValidatorIndices` and `getActiveValidatorIndicesChecked` read `getAttestingSet` of the epoch. So `ForkActiveAt`/`ForkActiveKept.getActiveValidatorIndices_eq` and `…Checked_eq`, `CommitteesKept.of_eq`, `CommitteesKept.of_forkActiveAt`, `getAttestingIndices_eq_of_eq` and `getAttestingIndices_eq_of_forkActiveAt` take `sets`, equal reads of that set, in place of `records`. The new `getAttestingSet_eq_of_ring` discharges it from equal fork epochs and rings.
+  `CommitteesKept.of_seed` and `getAttestingIndices_eq_of_seed` drop their `active` premise, which the committees no longer read: they read only the checked indices and the seed.
 - `Transition.WithdrawalAmounts` and `Transition.BalanceCappedWithdrawals` follow the sweep of e181c0d1e (r650, r652): the sweep reads `sweepMaxEffectiveBalance` at every fork, with no freeze cap.
   `SweepCap` is that cap at every fork, with its signature unchanged.
   `getValidatorsSweepWithdrawals_loop_capped`, `getExpectedWithdrawals_capped` and `processWithdrawals_capped` drop their `frozen` premise on active validators without a seat, so each statement is stronger; `below : cap ≤ sweepMaxEffectiveBalance` suffices.
@@ -165,6 +171,46 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   It is a PQ-only statement (`pq : .pq ≤ fork`), so an `_of_lt` corollary would be vacuous and none is added.
   `moveToAttestingSet_total` and `replaceAttestingValidator_total` are retired with the seat refill. On the ring the attesting-set update (`processAttestingSetUpdate`, core entry by `getCoreEntryChurnLimit`) admits validators and books no consolidation churn.
   No totality lemma for `processAttestingSetUpdate` exists on pq-ring 165eb0c8f; that totality is open.
+- `Transition.Genesis` follows the checked genesis test of the ring: `isValidGenesisState` returns `Except AccessorError Bool`, since it reads the checked active indices (form [#13/7563598942](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7563598942)).
+  `isValidGenesisState_iff` states `= .ok true` and takes `within : state.RegistryWithinLimit` and `held : AttestingSetHeld state GENESIS_EPOCH`; its right side is unchanged.
+- `Transition.Upgrade` `UpgradeFrame.invariant` drops its `records` premise with the retired `RecordsKept`; the upgrade invariants keep their statements.
+- `Transition.BalanceNotRaised` follows the ring epoch (r628, r629): `seatPass_kept` and `seatPass_fields` retire with the seat pass, and `processAttestingSetUpdate_kept` and `processAttestingSetUpdate_fields` give the same conclusions for the attesting set update.
+  `balanceNotRaised_processEpochAltair` loses the reserve state and its edge, which retire with the reserve rewards; its balance bound starts at the rewards.
+
+- **`MaxEffectiveBalancesAligned` gains a fourth conjunct** (`Proofs/Accessors`, r663, accepted by 8a4e; ported to the ring unchanged): `MAX_EFFECTIVE_BALANCE_PQ % EFFECTIVE_BALANCE_INCREMENT = 0`.
+  - Why: the merge sets a target's effective balance to `min(b − b % inc, MAX_EFFECTIVE_BALANCE_PQ)`, so with the PQ cap off the increment grid `UpgradeFrame.aligned` (`EffectiveBalancesAligned` kept across an upgrade) is false.
+  - Control (kernel-checked on main line, `review/pq-upgrade-readers/AlignedCapControl.lean` at 389128f01, 8a4e's example; not copied to the ring): the minimal preset with a 2048.5 ETH PQ cap and its 1 ETH increment; a 2040 ETH compounding target takes a 9 ETH source, so its balance is 2049 ETH and its effective balance 2048.5 ETH, a remainder of 0.5 ETH. The three old conjuncts, `CapOrder.pq` and the two-byte bound hold, and every successful upgrade of that state fails `EffectiveBalancesAligned`.
+  - **Narrowing, generic presets only:** every statement that takes `MaxEffectiveBalancesAligned` now also requires the PQ cap to be a whole number of increments. This includes the consumers that never reach PQ (pre-PQ fork choice, direct safety, totality and invariant statements), which do not use the conjunct. Mainnet and minimal satisfy it (`maxEffectiveBalancesAligned_mainnet`, `_minimal`, still `by decide`).
+  - Where `CapOrder` is in scope, the conjunct is `CapOrder.pqStored.2` (Totality/Bound), not a new assumption.
+  - Positional readers moved from `.2.2` to `.2.2.1`: `withdrawalMaxEffectiveBalance_aligned` (Accessors) and ExitCharges `cap_values_aligned`.
+- `Transition.ForkBoundary` reads the ring's PQ upgrade through the merge (L2's main-line 167c67166 with `Transition.UpgradeMergeFacts`), proof only. On the ring `upgradePqValidator` takes no finalized epoch, so `UpgradeMergeFacts.upgradePqValidator_exit` takes none either, and the upgrade's frame reads the builders by count, since `computeBuilders` may lower a builder's withdrawable epoch.
+
+- `Transition.ActiveKept` follows the ring epoch: from Electra, PQ included, the registry pass activates after the fixed epoch, so one `BlockKeeps` law covers every stage of every fork.
+  `stepKeeps_seatPass` and `replaceAttestingValidator_of` retire with the seat pass; `stepKeeps_processAttestingSetUpdate` covers the attesting set update, and `activeKept_epochTrace` gives activity kept along any trace of epoch stages from Altair, such as the prefix up to the update.
+  `getAttestingIndices_eq_of_foldlM` takes `sets : SetsKept state first` in place of the retired attester records, from `Transition.SetsKeptBlock` (`setsKept_processBlock` and the steps before the votes).
+  `upgradeNext_validators_of_pq` states the validators through the consolidation merge (L2's r672 form, ported unchanged); `ChainStep.exit_assigned_activated` keeps its statement.
+
+## The upgrade band through the consolidation merge needs three conditions
+
+- **Declaration:** `Hysteresis.upgrade` (`Proofs/Transition/Upgrade`). Its conclusion `HysteresisUnraised after.state` is unchanged.
+- **New:** `OwnersDistinct` and `Run.validatorPqOwnersDistinct` (`Proofs/Transition/RegistrationOwners`): from Heze until PQ, each validator of a run from genesis holds at most one registration, with no premise.
+- **Before:** it took `holds`, `electraFloor`, `electraCap` and `capped`.
+- **After:** it also takes three conditions, and its reader (`hysteresisUnraised_of_run_slot`, EffectiveKept) has each:
+  - `pqCap : MAX_EFFECTIVE_BALANCE_ELECTRA ≤ MAX_EFFECTIVE_BALANCE_PQ`, which is `CapOrder.pq` of the reader's `caps`;
+  - `bands : preset.IncrementWithinUpwardBand`, which the reader already carries;
+  - `owners`: at a Heze start state, the owners of the validator registrations are distinct. `Run.validatorPqOwnersDistinct` gives it on runs.
+- **Reason:** spec [fa80959a1](https://github.com/ethlabs-org/consensus-specs/blob/fa80959a1/specs/_features/pq/fork.md#new-merge_consolidation_registrations) (fork.md :145–206) runs `merge_consolidation_registrations` before `compute_validators`.
+  The merge gives each target the sources' balances and recounts the target's effective balance once, as `min(b − b % inc, MAX_EFFECTIVE_BALANCE_PQ)`, and stores the PQ cap only when that is above the Electra cap.
+  Every other position keeps its validator and balance, or ends with neither (a source).
+  - Without `pqCap` the PQ cap clips a target below the Electra cap, so its cap does not rise and the band reads the Electra cap.
+  - Without `bands` the recounted effective balance can be up to `inc − 1` below the balance, above the upward band.
+  - Without `owners` a source with two consolidation entries moves its balance to the first target and then replaces that pair in `target_of` (the spec's dict overwrite), so the first target is never recounted. Heze keeps the owners distinct (`processParentPqRegistrations_distinct`), so this is not a spec defect.
+  The proof does not read `set_max_effective_balance` back: above the Electra cap, the up band does not apply whatever the stored cap.
+  The forms are on workbench#13 (r645, r651); ported to the ring unchanged.
+- **Evidence:** arbitrary-state controls under `review/pq-upgrade-readers-l8/` on main-line ec70d82fd (`work/caspar/pq-upgrade-readers-l8`), not copied to the ring, kernel-checked on constructed Heze states at slot 80 that are not runs from genesis. Each shows `Hysteresis pre` and that every `upgradeToPq` result from `pre` fails `HysteresisUnraised`; that the upgrade succeeds is not checked there.
+  - `ClippedCapControl`: minimal with `MAX_EFFECTIVE_BALANCE_PQ = 64 ETH` (GPT reviewer 9762's case). A 64 ETH target and a 32 ETH source end at 96 ETH of balance on 64 ETH of effective balance under a 2048 ETH cap.
+  - `IncrementBandControl`: minimal with upward multiplier 1. A 1000 ETH target and a 32.999999999 ETH source end at 1032.999999999 ETH on 1032 ETH.
+  - `MergeBandControl`: minimal. A 32 ETH source with entries naming two 1000 ETH targets leaves the first at 1032 ETH of balance on 1000 ETH.
 
 ## Summary for the gloas-min landing
 

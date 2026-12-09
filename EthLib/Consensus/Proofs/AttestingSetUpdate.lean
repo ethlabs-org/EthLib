@@ -14,7 +14,7 @@ import Mathlib.Data.List.Nodup
 
 Each member of that set is an attesting candidate of its epoch, so active then.
 
-The set repeats no member when the registered indices do not repeat.
+The candidates are distinct positions of the registry, so the set repeats no member.
 
 The core drops repeats.
 
@@ -101,61 +101,52 @@ theorem filterMap_sublist_map {α β : Type} {g : α → Option β} {h : α → 
 
 /-! ## Candidates -/
 
-/-- One step of `getAttestingCandidates`: the index of a registration of a candidate, or nothing.
+/-- The attesting candidates of an epoch repeat no index.
 
-A registration that names no validator is an error. -/
-def candidateStep (state : BeaconState preset fork) (epoch : Epoch)
-    (registration : ValidatorPQRegistration) : Except AccessorError (Option ValidatorIndex) := do
-  let index := registration.validatorIndex
-  let some validator := state.validators.data[index.toNat]? | throw (.indexOutOfRange index)
-  return if isAttestingCandidate validator epoch then some index else none
-
-/-- The attesting candidates of an epoch are registered indices, in the order of registration.
-
-Each names a validator of the registry that is active at the epoch. -/
-theorem getAttestingCandidates_spec {state : BeaconState preset fork} {pq : .pq ≤ fork}
-    {epoch : Epoch} {candidates : List ValidatorIndex}
-    (computed : getAttestingCandidates state pq epoch = .ok candidates) :
-    candidates.Sublist
-        ((state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.toList.map
-          (·.validatorIndex)) ∧
+Each names a validator of the registry that is active at the epoch and not slashed. -/
+theorem getAttestingCandidates_spec {state : BeaconState preset fork} {epoch : Epoch}
+    {candidates : List ValidatorIndex}
+    (computed : getAttestingCandidates state epoch = .ok candidates) :
+    candidates.Nodup ∧
       ∀ index ∈ candidates, ∃ validator, state.validators.data[index.toNat]? = some validator ∧
-        isActiveValidator validator epoch = true := by
-  have same : getAttestingCandidates state pq epoch =
-      (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.toList.filterMapM
-        (candidateStep state epoch) := rfl
-  rw [same] at computed
-  obtain ⟨each, rfl⟩ := filterMapM_except_ok computed
-  -- Each step returns the index of its registration or nothing.
-  have step : ∀ registration ∈ (state.validatorPqRegistrations
-      (Nat.le_trans (by decide) pq)).data.toList, ∀ index,
-      exceptValue (candidateStep state epoch) registration = some index →
-        index = registration.validatorIndex ∧ ∃ validator,
-          state.validators.data[index.toNat]? = some validator ∧
-            isActiveValidator validator epoch = true := by
-    intro registration member index value
-    have ok := each registration member
-    rw [value] at ok
-    unfold candidateStep at ok
-    cases found : state.validators.data[registration.validatorIndex.toNat]? with
-    | none => simp [found, throw, throwThe, MonadExceptOf.throw] at ok
-    | some validator =>
-      simp only [found, pure, Except.pure, Except.ok.injEq] at ok
-      split at ok
-      · rename_i candidate
-        cases ok
-        refine ⟨rfl, validator, found, ?_⟩
-        unfold isAttestingCandidate at candidate
-        cases active : isActiveValidator validator epoch
-        · simp [active] at candidate
-        · rfl
-      · cases ok
-  refine ⟨filterMap_sublist_map fun registration member => ?_, fun index member => ?_⟩
-  · cases value : exceptValue (candidateStep state epoch) registration with
-    | none => exact .inl rfl
-    | some index => exact .inr (by rw [(step registration member index value).1])
-  · obtain ⟨registration, member, value⟩ := List.mem_filterMap.mp member
-    exact (step registration member index value).2
+        isActiveValidator validator epoch = true ∧ validator.slashed = false := by
+  unfold getAttestingCandidates at computed
+  obtain ⟨fits, rfl⟩ := mapM_ofNatChecked_eq_ok_iff.mp (mapError_ok_iff.mp computed)
+  -- The positions of the candidates, each read from the registry once.
+  have found : ∀ position ∈ (state.validators.data.toList.zipIdx.filterMap
+      fun (validator, index) =>
+        if isActiveValidator validator epoch && !validator.slashed then some index else none),
+      ∃ validator, state.validators.data[position]? = some validator ∧
+        isActiveValidator validator epoch = true ∧ validator.slashed = false := by
+    intro position member
+    obtain ⟨⟨validator, index⟩, inside, hit⟩ := List.mem_filterMap.mp member
+    have read : state.validators.data[index]? = some validator := by
+      simpa using List.mem_zipIdx_iff_getElem?.mp inside
+    dsimp only at hit
+    split at hit
+    · rename_i both
+      cases hit
+      simp only [Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at both
+      exact ⟨validator, read, both.1, both.2⟩
+    · cases hit
+  refine ⟨?_, fun index member => ?_⟩
+  · refine List.Nodup.map_on (fun x member y member' same => ?_) ?_
+    · have := fits x member
+      have := fits y member'
+      have := congrArg UInt64.toNat same
+      simp only [Nat.toUInt64_eq, UInt64.toNat_ofNat'] at this
+      rwa [Nat.mod_eq_of_lt ‹x < 2 ^ 64›, Nat.mod_eq_of_lt ‹y < 2 ^ 64›] at this
+    · -- The positions are a sublist of all positions, which repeat none.
+      refine List.Nodup.sublist (filterMap_sublist_map (h := Prod.snd) fun x _ => ?_) ?_
+      · dsimp only
+        split <;> simp
+      · rw [List.zipIdx_map_snd]
+        exact List.nodup_range' ..
+  · obtain ⟨position, inside, rfl⟩ := List.mem_map.mp member
+    have small := fits position inside
+    rw [show (position.toUInt64).toNat = position by
+      simp [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt small]]
+    exact found position inside
 
 /-! ## The core -/
 
@@ -195,7 +186,7 @@ theorem enterCore_eq {state : BeaconState preset fork} {core core' : List Valida
   unfold enterCore at computed
   by_cases full : config.CORE_SIZE.toNat ≤ core.length
   · simp only [full, ↓reduceIte, bind, Except.bind] at computed
-    cases smallestOk : getSmallestCoreValidatorIndex state core with
+    cases smallestOk : getLowestBalanceCoreValidator state core with
     | error e => simp [smallestOk] at computed
     | ok smallest =>
       simp only [smallestOk, pure, Except.pure, Except.ok.injEq] at computed
@@ -251,18 +242,31 @@ theorem updateCore_spec {state after : BeaconState preset fork} {pq : .pq ≤ fo
     (∃ kept, after = { state with coreEntryBalance := fun _ => kept }) ∧ core.Nodup ∧
       ∀ index ∈ core, index ∈ candidates := by
   unfold updateCore at computed
-  simp only [bind, Except.bind] at computed
-  repeat' (split at computed; · cases computed)
-  rename_i entrants entrantsOk _ pair pairOk
-  obtain ⟨admitted, kept⟩ := pair
-  simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
-  obtain ⟨rfl, rfl⟩ := computed
-  obtain ⟨nodup, inside⟩ := admitEntrants_core (nodup_eraseDups _)
-    (fun index member => by
-      simpa using (List.mem_filter.mp (List.mem_eraseDups.mp member)).2)
-    (mem_of_getCoreEntrants entrantsOk) pairOk
-  exact ⟨⟨kept, rfl⟩, (List.mergeSort_perm _ _).nodup_iff.mpr nodup,
-    fun index member => inside index ((List.mergeSort_perm _ _).mem_iff.mp member)⟩
+  obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨previous, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨leak, -, computed⟩ := bind_ok_iff.mp computed
+  -- The previous core, cut to the candidates, without repeats.
+  have kept : ∀ index ∈ (previous.core.data.toList.filter (candidates.contains ·)).eraseDups,
+      index ∈ candidates := fun index member => by
+    simpa using (List.mem_filter.mp (List.mem_eraseDups.mp member)).2
+  cases leak
+  · -- Out of a leak the entrants enter within the budget.
+    simp only [Bool.false_eq_true, ↓reduceIte] at computed
+    obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨entrants, entrantsOk, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨⟨admitted, kept'⟩, pairOk, computed⟩ := bind_ok_iff.mp computed
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+    obtain ⟨rfl, rfl⟩ := computed
+    obtain ⟨nodup, inside⟩ := admitEntrants_core (nodup_eraseDups _) kept
+      (mem_of_getCoreEntrants entrantsOk) pairOk
+    exact ⟨⟨kept', rfl⟩, (List.mergeSort_perm _ _).nodup_iff.mpr nodup,
+      fun index member => inside index ((List.mergeSort_perm _ _).mem_iff.mp member)⟩
+  · -- During a leak no validator enters, and the budget resets.
+    simp only [↓reduceIte, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+    obtain ⟨rfl, rfl⟩ := computed
+    exact ⟨⟨0, rfl⟩, (List.mergeSort_perm _ _).nodup_iff.mpr (nodup_eraseDups _),
+      fun index member => kept index ((List.mergeSort_perm _ _).mem_iff.mp member)⟩
 
 /-! ## The orbit -/
 
@@ -419,7 +423,7 @@ It writes one attesting set, of its update epoch.
 
 Each member is in the registry and active at that epoch.
 
-The set repeats no member when the registered indices repeat none.
+The set repeats no member.
 
 Every other read of the ring returns what it returned before. -/
 theorem processAttestingSetUpdate_spec {state after : BeaconState preset fork} {pq : .pq ≤ fork}
@@ -429,8 +433,7 @@ theorem processAttestingSetUpdate_spec {state after : BeaconState preset fork} {
         (∀ index ∈ written.members, ∃ validator,
           state.validators.data[index.toNat]? = some validator ∧
             isActiveValidator validator epoch = true) ∧
-        (((state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.toList.map
-            (·.validatorIndex)).Nodup → written.members.Nodup) ∧
+        written.members.Nodup ∧
         ∀ (late : .pq ≤ fork) (read : Epoch) (attestingSet : AttestingSet preset),
           getAttestingSet after late read = .ok attestingSet →
             (read = epoch ∧ attestingSet = written) ∨
@@ -444,11 +447,13 @@ theorem processAttestingSetUpdate_spec {state after : BeaconState preset fork} {
   simp only [pure, Except.pure, Except.ok.injEq] at computed
   subst computed
   obtain ⟨⟨kept, rfl⟩, coreNodup, coreInside⟩ := updateCore_spec coreOk
-  obtain ⟨sublist, active⟩ := getAttestingCandidates_spec candidatesOk
+  obtain ⟨candidatesNodup, active⟩ := getAttestingCandidates_spec candidatesOk
   obtain ⟨writtenEpoch, writtenInside, writtenNodup⟩ :=
     computeAttestingSet_spec writtenOk coreInside
-  refine ⟨rfl, rfl, epoch, written, fun index member => active index (writtenInside index member),
-    fun registered => writtenNodup coreNodup (registered.sublist sublist), ?_⟩
+  refine ⟨rfl, rfl, epoch, written, fun index member => ?_,
+    writtenNodup coreNodup candidatesNodup, ?_⟩
+  · obtain ⟨validator, found, isActive, -⟩ := active index (writtenInside index member)
+    exact ⟨validator, found, isActive⟩
   intro late read attestingSet readOk
   unfold getAttestingSet at readOk ⊢
   dsimp only at readOk ⊢
@@ -477,17 +482,14 @@ theorem processAttestingSetUpdate_spec {state after : BeaconState preset fork} {
   · rw [readCircular_writeCircular_of_ne ringOk same] at readOk
     exact .inr readOk
 
-/-- The update keeps the attesting sets without repeats, when the registered indices repeat none.
--/
+/-- The update keeps the attesting sets without repeats. -/
 theorem AttestingSetsNodup.of_processAttestingSetUpdate {state after : BeaconState preset fork}
     {pq : .pq ≤ fork} (computed : processAttestingSetUpdate config state pq = .ok after)
-    (registered : ((state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.toList.map
-      (·.validatorIndex)).Nodup)
     (nodup : AttestingSetsNodup state) : AttestingSetsNodup after := by
   obtain ⟨-, -, epoch, written, -, writtenNodup, reads⟩ := processAttestingSetUpdate_spec computed
   intro late read attestingSet readOk
   rcases reads late read attestingSet readOk with ⟨-, rfl⟩ | old
-  · exact writtenNodup registered
+  · exact writtenNodup
   · exact nodup late read attestingSet old
 
 /-- The update keeps every member of an attesting set in the registry. -/
