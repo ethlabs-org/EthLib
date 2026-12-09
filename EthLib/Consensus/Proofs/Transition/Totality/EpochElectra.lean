@@ -50,13 +50,19 @@ private theorem foldlM_applyPendingDeposit_effectiveBalance_lt {config : Config}
   fun computed old amounts => foldlM_ok_invariant_of_mem
     (fun s : BeaconState preset fork => ∀ v ∈ s.validators.data, v.effectiveBalance.toNat < bound)
     (fun _ deposit _ member held applied => by
-      rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+      rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ |
+        ⟨_, added, addedOk, same | ⟨_, _, -, same⟩⟩
       · exact held
       · rw [increaseBalance_validators raised]
         exact held
-      · rw [addValidatorToRegistry_validators_eq_push added]
+      -- A registration writes only the registrations, so it keeps the validators added.
+      all_goals
+        rw [same]
+        have pushed := addValidatorToRegistry_validators_eq_push addedOk
         intro validator member'
-        rcases Array.mem_push.mp member' with member' | rfl
+        have inAdded : validator ∈ added.validators.data := member'
+        rw [pushed] at inAdded
+        rcases Array.mem_push.mp inAdded with member' | rfl
         · exact held validator member'
         · exact Nat.lt_of_le_of_lt
             (UInt64.le_iff_toNat_le.mp (getValidatorFromDeposit_effectiveBalance_le _ _ _))
@@ -84,17 +90,14 @@ private theorem processPendingDeposits_effectiveBalance_lt {config : Config}
     exact List.le_sum_of_mem (List.mem_map_of_mem inQueue)
   omega
 
-/-- From Electra, the largest effective balance of a validator is at most the cap of the draws.
+/-- The largest effective balance of a validator is at most the cap of the draws.
 
-The least balance to activate must be at most the cap of a compounding validator. -/
-private theorem withdrawalMaxEffectiveBalance_le_drawCap (electra : .pectra ≤ fork)
-    (activationCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+The caps of the preset must be ordered. -/
+private theorem withdrawalMaxEffectiveBalance_le_drawCap (order : CapOrder preset)
     (validator : Validator) :
     (withdrawalMaxEffectiveBalance preset fork validator).toNat ≤ drawCap preset fork := by
-  simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, drawCap, electra, ↓reduceIte]
-  split
-  · exact Nat.le_refl _
-  · exact UInt64.le_iff_toNat_le.mp activationCap
+  rw [drawCap_eq_capMaxAt]
+  exact UInt64.le_iff_toNat_le.mp (withdrawalMaxEffectiveBalance_le_capMaxAt order fork validator)
 
 /-- From Electra, the pending deposit stage succeeds, at PQ with the PQ applicator.
 
@@ -114,14 +117,7 @@ private theorem pendingDepositsStage_total {config : Config} {checks : Signature
     (finalized : s.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     -- The first activation epoch plus the withdrawability delay is below `2^64 - 1`.
     (_exitRoom : (getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat +
-      config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 - 1)
-    -- From PQ, the consolidation cursor leaves one booking of the larger cap per deposit read.
-    (_reserve : ∀ pq : .pq ≤ fork, ∀ first,
-      computeActivationExitEpoch preset (getCurrentEpoch s) = .ok first →
-      (max (s.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat +
-        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
-          (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat /
-            (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) < 2 ^ 64) :
+      config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 - 1) :
     ∃ deposited, action config checks .pendingDeposits s = .ok deposited ∧
       registryLoad deposited ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat ∧
       BalancesMatch deposited ∧ ParticipationMatches deposited ∧
@@ -175,13 +171,29 @@ private theorem processReserveRewards_balancesOnly {config : Config} {pq : .pq �
 /-- From Electra, the cap of the sweep is at most the cap of the draws.
 
 From PQ the cap can be the effective balance itself, which must then be within the cap. -/
-private theorem sweepMaxEffectiveBalance_le_drawCap (electra : .pectra ≤ fork)
-    (activationCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+private theorem sweepMaxEffectiveBalance_le_drawCap (order : CapOrder preset)
     (validator : Validator) (_own : validator.effectiveBalance.toNat ≤ drawCap preset fork) :
     (sweepMaxEffectiveBalance preset fork validator).toNat ≤ drawCap preset fork := by
   -- The cap of the sweep is the largest effective balance of the fork, at every fork.
   unfold sweepMaxEffectiveBalance
-  exact withdrawalMaxEffectiveBalance_le_drawCap electra activationCap validator
+  exact withdrawalMaxEffectiveBalance_le_drawCap order validator
+
+/-- From PQ, the bounds of the seat pass, read at the state after the pending consolidations.
+
+The seat pass books each seat in the consolidation churn.
+
+So the cursor must leave room for the bids.
+
+The effective balances, raised by the deposits and the frozen raises, must also fit. -/
+def SeatsReady (config : Config) (checks : SignatureChecks) (state : BeaconState preset fork)
+    (pq : .pq ≤ fork) : Prop :=
+  ∀ consolidated, run (action config checks) (stagesBefore .seats) state = .ok consolidated →
+    3 * (preset.EFFECTIVE_BALANCE_INCREMENT.toNat + effectiveBalanceSum consolidated) < 2 ^ 64 ∧
+    ∀ first, computeActivationExitEpoch preset (getCurrentEpoch consolidated) = .ok first →
+      (max (consolidated.earliestConsolidationEpoch (Nat.le_trans (by decide) pq))
+        first).toNat + (effectiveBalanceSum consolidated + balanceSum consolidated) /
+          (preset.MIN_ACTIVATION_BALANCE.toNat + 1) +
+        min config.MAX_ACTIVE_VALIDATORS.toNat consolidated.validators.data.size < 2 ^ 64
 
 /-- From Electra, the epoch transition succeeds under bounds on the state and, from PQ, a reserve.
 
@@ -192,16 +204,9 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]
     (electra : .pectra ≤ fork)
     -- From PQ the reserve rewards divide by a positive quotient.
-    --
-    -- The consolidation cursor leaves room for the bookings of the refill and the deposits.
-    (pqInputs : ∀ pq : .pq ≤ fork, config.RESERVE_REWARD_QUOTIENT ≠ 0 ∧ ∀ first,
-      computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first →
-      (max (state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat +
-        (effectiveBalanceSum state + 2 ^ 63) / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) +
-        min config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size +
-        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
-          (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat /
-          (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) < 2 ^ 64)
+    (pqInputs : ∀ _ : .pq ≤ fork, config.RESERVE_REWARD_QUOTIENT ≠ 0)
+    -- From PQ the seat pass has room after the pending consolidations.
+    (seatsReady : ∀ pq : .pq ≤ fork, SeatsReady config checks state pq)
     -- The divisors of the preset and the configuration are positive.
     (positive : preset.DivisorsPositive) (configPositive : config.DivisorsPositive)
     -- The block roots reach the previous epoch, and the hysteresis bands fit.
@@ -298,8 +303,8 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
       preset.HISTORICAL_ROOTS_LIMIT.toNat)
     -- From Gloas an epoch has at least six slots.
     (slots : .glamsterdam ≤ fork → 6 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    -- The least balance to activate is at most the cap of a compounding validator.
-    (activationCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+    -- The caps of the preset are ordered.
+    (order : CapOrder preset)
     -- The validators plus the pending deposits number at most `2^40`.
     (few : registryLoad state ≤ 2 ^ 40)
     -- That number times the size of a sync committee fits in 64 bits.
@@ -352,7 +357,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     -- From PQ the attester records are unique, and each follows the activation of its validator.
     (holds : ∀ pq : .pq ≤ fork, RecordsKept state pq)
     -- From PQ the frozen raise writes at most the largest effective balance, below `2^63`.
-    (raiseRoom : .pq ≤ fork → preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 63)
+    (raiseRoom : .pq ≤ fork → (capMaxAt preset .pq).toNat < 2 ^ 63)
  :
     ∃ after, processEpoch config checks state = .ok after := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) electra
@@ -429,7 +434,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
         reserved.balances.data.size = rewarded.balances.data.size := by
     by_cases pq : .pq ≤ fork
     · obtain ⟨reserved, ok, -⟩ := processReserveRewards_total (pq := pq) positive fit
-        (pqInputs pq).1
+        (pqInputs pq)
         (by unfold BeaconState.RegistryWithinLimit; rw [validatorsRewarded]; exact within)
         matched3 (by rw [validatorsRewarded]; exact largest)
         (by unfold effectiveBalanceSum; rw [validatorsRewarded]; exact summed) ceiled
@@ -504,64 +509,26 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     exact exitCarried
   have cursorReserved : reserved.earliestConsolidationEpoch = state.earliestConsolidationEpoch := by
     rw [frame3R, frame2, frame1]
-  obtain ⟨registered, registeredOk, slot4, balances4, effective4, residual4⟩ : ∃ registered,
+  obtain ⟨registered, registeredOk, slot4, balances4, effective4⟩ : ∃ registered,
       processRegistryUpdates config reserved = .ok registered ∧
         registered.slot = reserved.slot ∧ registered.balances = reserved.balances ∧
         registered.validators.data.map (·.effectiveBalance) =
-          reserved.validators.data.map (·.effectiveBalance) ∧
-        ∀ pq : .pq ≤ fork, ∀ firstEpoch,
-          computeActivationExitEpoch preset (getCurrentEpoch state) = .ok firstEpoch →
-          (max (registered.earliestConsolidationEpoch (Nat.le_trans (by decide) pq))
-            firstEpoch).toNat + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
-              (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat /
-              (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) < 2 ^ 64 := by
+          reserved.validators.data.map (·.effectiveBalance) := by
     by_cases pq : .pq ≤ fork
-    · obtain ⟨firstEpoch, start⟩ : ∃ firstEpoch,
-          computeActivationExitEpoch preset (getCurrentEpoch state) = .ok firstEpoch :=
-        ⟨((getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat).toUInt64,
-          computeActivationExitEpoch_ok_iff.mpr ⟨by omega, by
-            change (_ % 2 ^ 64) = _
-            exact Nat.mod_eq_of_lt (by omega)⟩⟩
-      have headroom := (pqInputs pq).2 firstEpoch start
-      -- The steps before the registry write neither the records nor the registry.
-      have heldReserved : RecordsFollowActivation reserved pq := by
-        have recordsEq : reserved.attesterRecords = state.attesterRecords := by
-          rw [frame3R, frame2, frame1]
-        unfold RecordsFollowActivation records
-        rw [recordsEq, validators3]
-        exact (holds pq).2
-      -- The rewards and the reserve credits keep the balances below the supply bound.
-      have fundedReserved : balanceSum reserved < 2 ^ 63 := by omega
-      have balancedLe : (effectiveBalanceSum state + balanceSum reserved) /
-          (preset.MIN_ACTIVATION_BALANCE.toNat + 1) ≤
-            (effectiveBalanceSum state + 2 ^ 63) / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) :=
-        Nat.div_le_div_right (by omega)
-      obtain ⟨registered, ok, slot, balances, effective, residual⟩ :=
-        processRegistryUpdates_total_of_pq reserved pq configPositive.churnGloas
-          configPositive.consolidationChurn withinReserved
+    · -- From PQ the registry updates are the Electra pass alone; the seats follow later.
+      obtain ⟨registered, ok, slot, balances, effective, -⟩ :=
+        processRegistryUpdates_total_of_pq reserved pq configPositive.churnGloas withinReserved
           (UInt64.pos_iff_ne_zero.mpr positive.increment) minimum maximum ceiling firstReserved
           queuedReserved exitsReserved roomReserved carriedReserved
-          (by rw [effectiveSum3]; exact tripled) heldReserved matchedR fundedReserved
-          (by rw [currentEpoch3]; exact start)
-          (remaining := preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
-            (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat /
-              (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1))
-          (by
-            rw [cursorReserved, effectiveSum3]
-            have size : reserved.validators.data.size = state.validators.data.size := by
-              rw [validators3]
-            rw [size]
-            omega)
-      refine ⟨registered, ok, slot, balances, effective, fun _ other otherStart => ?_⟩
-      cases start.symm.trans otherStart
-      exact residual
+          (by rw [effectiveSum3]; exact summedBelow)
+      exact ⟨registered, ok, slot, balances, effective⟩
     · obtain ⟨registered, ok, -, -, -, slot, balances, effective⟩ :=
         processRegistryUpdates_total_of_electra (config := config) reserved electra
           (Nat.lt_of_not_le pq) configPositive.exitQuotient withinReserved
           (by rw [effectiveSum3]; exact summedBelow)
           (UInt64.pos_iff_ne_zero.mpr positive.increment) minimum maximum ceiling firstReserved
           queuedReserved exitsReserved roomReserved carriedReserved
-      exact ⟨registered, ok, slot, balances, effective, fun inPq => absurd inPq pq⟩
+      exact ⟨registered, ok, slot, balances, effective⟩
   have registeredAction : action config checks .registry reserved = .ok registered :=
     action_cases.mpr registeredOk
   have fields4 := processRegistryUpdates_fields registeredOk
@@ -693,9 +660,6 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
       rw [frame4.finalized, frame3R, frame2]
       exact finalizedRoom)
     (by rw [currentEpoch6]; omega)
-    (fun pq firstEpoch start => by
-      rw [cursor6]
-      exact residual4 pq firstEpoch (by rw [currentEpoch6] at start; exact start))
   have effective7 := effective7 (by rw [validators6]; exact below4)
   have supply7 := supply_le_of_action (by simp) depositedAction
   have size7 := frame7.registryGrows
@@ -718,17 +682,14 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
       omega)
     (by rw [epoch7, currentEpoch6]; exact epochNext)
     (fun pq validator member => by
-      -- From Electra the largest effective balance of the fork is that of the credentials.
-      have le : validator.effectiveBalance ≤ getMaxEffectiveBalance preset validator := by
-        have := capped7 validator member
-        simpa only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte] using this
-      refine ⟨le, ?_⟩
-      have maxLe : (getMaxEffectiveBalance preset validator).toNat ≤
-          preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
-        unfold getMaxEffectiveBalance
-        split
-        · exact Nat.le_refl _
-        · exact UInt64.le_iff_toNat_le.mp activationCap
+      -- From PQ each cap is at most the PQ one, below `2^63`.
+      refine ⟨capped7 validator member, ?_⟩
+      have maxLe : (withdrawalMaxEffectiveBalance preset fork validator).toNat ≤
+          (capMaxAt preset .pq).toNat := by
+        have := UInt64.le_iff_toNat_le.mp
+          (withdrawalMaxEffectiveBalance_le_capMaxAt order fork validator)
+        have self : Fork.pq ≤ Fork.pq := by decide
+        simpa only [capMaxAt, pq, self, ↓reduceIte] using this
       have := raiseRoom pq
       omega)
   have consolidatedAction :
@@ -751,39 +712,109 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     · exact eq
     · have := same deposited.validators.data.size
       simp [Array.getElem?_eq_getElem gt] at this
+  -- From PQ the seat pass follows: the prune, the seat updates and the exits of unseated entrants.
+  --
+  -- It keeps the balances, each validator's key, effective balance and credentials, and the size.
+  obtain ⟨seated, seatedAction, matchedS, balancesS, sizeS, cappedS, slotS, summariesS, earlyS⟩ :
+      ∃ seated, action config checks .seats consolidated = .ok seated ∧ BalancesMatch seated ∧
+        seated.balances = consolidated.balances ∧
+        seated.validators.data.size = consolidated.validators.data.size ∧
+        EffectiveBalancesCapped seated ∧ seated.slot = consolidated.slot ∧
+        seated.historicalSummaries = consolidated.historicalSummaries ∧
+        (fork < .pq → seated = consolidated) := by
+    by_cases pq : Fork.pq ≤ fork
+    · have trace : EpochTrace (action config checks) (stagesBefore .seats) state consolidated :=
+        .cons (action_cases.mpr justifiedOk)
+          (.cons (action_cases.mpr (by simp only [Edge, altair, ↓reduceDIte]; exact inactiveOk))
+          (.cons (action_cases.mpr rewardedOk) (.cons reservedOk
+          (.cons registeredAction (.cons slashedAction
+          (.cons resetOk (.cons depositedAction (.cons consolidatedAction .nil))))))))
+      have ran := run_ok_iff.mpr trace
+      obtain ⟨ready, room⟩ := seatsReady pq consolidated ran
+      have live : getCurrentEpoch state < FAR_FUTURE_EPOCH := by
+        rw [UInt64.lt_iff_toNat_lt]
+        change _ < 18446744073709551615
+        omega
+      have held := (RecordsKept.of_prefix pq (holds pq) within.indexable live (by decide) ran).2
+      have epochC : getCurrentEpoch consolidated = getCurrentEpoch state := by
+        unfold getCurrentEpoch
+        rw [frame8.slot, frame7.slot, frame6, frame5, slot4, slot3]
+      obtain ⟨firstEpoch, start⟩ : ∃ firstEpoch,
+          computeActivationExitEpoch preset (getCurrentEpoch consolidated) = .ok firstEpoch :=
+        ⟨((getCurrentEpoch consolidated).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat).toUInt64,
+          computeActivationExitEpoch_ok_iff.mpr ⟨by rw [epochC]; omega, by
+            change (_ % 2 ^ 64) = _
+            rw [epochC]
+            exact Nat.mod_eq_of_lt (by omega)⟩⟩
+      have withinC : consolidated.RegistryWithinLimit := by
+        unfold registryLoad at loaded7
+        unfold BeaconState.RegistryWithinLimit
+        rw [size8]
+        omega
+      have matched8 := frame8.balancesMatch matched7
+      have fundedC : balanceSum consolidated < 2 ^ 63 := by
+        have := kept8.2
+        omega
+      obtain ⟨pruned, between, after, prunedOk, betweenOk, afterOk, slot, -, -, -⟩ :=
+        seatPass_total_of_pq consolidated pq configPositive.consolidationChurn withinC ready
+          (by rw [epochC]; omega) (by rw [epochC]; exact live) held matched8 fundedC start
+          (remaining := 0) (by have := room firstEpoch start; omega)
+      obtain ⟨kept, balances, -⟩ := seatPass_kept prunedOk betweenOk afterOk
+      have sizes := sameSizes_seatPass prunedOk betweenOk afterOk
+      have summaries := (seatPass_fields prunedOk betweenOk afterOk).2.2.2.2.2.1
+      refine ⟨after, action_cases.mpr (by
+          simp only [Edge, pq, ↓reduceDIte]
+          exact ⟨pruned, between, prunedOk, betweenOk, afterOk⟩),
+        ?_, balances, sizes.1, ?_, slot, summaries,
+        fun early => absurd pq (Nat.not_le_of_lt early)⟩
+      · unfold BalancesMatch at matched8 ⊢
+        rw [balances, sizes.1]
+        exact matched8
+      · intro validator member
+        obtain ⟨old, oldMember, same⟩ :=
+          kept.exists_of_mem (Nat.le_of_eq sizes.1) member
+        obtain ⟨-, effective, credentials, -⟩ := same
+        have := capped8 old oldMember
+        unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance
+          hasCompoundingWithdrawalCredential at this ⊢
+        rw [effective, credentials]
+        exact this
+    · refine ⟨consolidated, action_cases.mpr (by simp only [Edge, pq, ↓reduceDIte]),
+        frame8.balancesMatch matched7, rfl, rfl, capped8, rfl, rfl, fun _ => rfl⟩
   -- From Gloas the payments to builders change only their own queues.
   obtain ⟨paid, paidAction, validators9, balances9, slot9, summaries9⟩ : ∃ paid,
-      action config checks .payments consolidated = .ok paid ∧
-        paid.validators = consolidated.validators ∧ paid.balances = consolidated.balances ∧
-        paid.slot = consolidated.slot ∧
-        paid.historicalSummaries = consolidated.historicalSummaries := by
+      action config checks .payments seated = .ok paid ∧
+        paid.validators = seated.validators ∧ paid.balances = seated.balances ∧
+        paid.slot = seated.slot ∧
+        paid.historicalSummaries = seated.historicalSummaries := by
     by_cases gloas : Fork.glamsterdam ≤ fork
     · -- The quorum reads the total active balance of the state the pass reaches.
       obtain ⟨paidTotal, paidTotalOk⟩ : ∃ paidTotal,
-          getTotalActiveBalance consolidated = .ok paidTotal := by
+          getTotalActiveBalance seated = .ok paidTotal := by
         by_cases pq : Fork.pq ≤ fork
         · -- From PQ the steps before the payments keep the total active balance.
-          have trace : EpochTrace (action config checks) prefixStages state consolidated :=
+          have trace : EpochTrace (action config checks) prefixStages state seated :=
             .cons (action_cases.mpr justifiedOk)
               (.cons (action_cases.mpr (by simp only [Edge, altair, ↓reduceDIte]; exact inactiveOk))
               (.cons (action_cases.mpr rewardedOk) (.cons reservedOk
               (.cons registeredAction (.cons slashedAction
-              (.cons resetOk (.cons depositedAction (.cons consolidatedAction .nil))))))))
+              (.cons resetOk (.cons depositedAction (.cons consolidatedAction
+              (.cons seatedAction .nil)))))))))
           exact ⟨total, (EpochTrace.totalActive_eq_of_pq (holds pq) within.indexable (by decide)
             trace).trans active⟩
         · -- Before PQ the pass keeps the sum of the effective balances.
-          have summed : effectiveBalanceSum consolidated < 2 ^ 64 := by
-            rw [effectiveSupply8.1.1 (Nat.lt_of_not_le pq)]
+          have summed : effectiveBalanceSum seated < 2 ^ 64 := by
+            rw [earlyS (Nat.lt_of_not_le pq), effectiveSupply8.1.1 (Nat.lt_of_not_le pq)]
             omega
           obtain ⟨paidTotal, paidTotalOk, -, -⟩ := getTotalActiveBalance_exists_ok
             (by
               unfold registryLoad at loaded7
               unfold BeaconState.RegistryWithinLimit
-              rw [size8]
+              rw [sizeS, size8]
               omega)
             summed
           exact ⟨paidTotal, paidTotalOk⟩
-      obtain ⟨paid, ok⟩ : ∃ paid, processBuilderPendingPayments consolidated gloas = .ok paid := by
+      obtain ⟨paid, ok⟩ : ∃ paid, processBuilderPendingPayments seated gloas = .ok paid := by
         -- At least six slots per epoch make the quorum multiplication fit in 64 bits.
         have quorum := getBuilderPaymentQuorumThreshold_of_total paidTotalOk (slots gloas)
         simp only [processBuilderPendingPayments, quorum, bind, Except.bind, pure, Except.pure]
@@ -791,31 +822,36 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
       have same := processBuilderPendingPayments_eq ok
       refine ⟨paid, action_cases.mpr (by simp only [Edge, gloas, ↓reduceDIte]; exact ok),
         ?_, ?_, ?_, ?_⟩ <;> rw [same]
-    · exact ⟨consolidated, action_cases.mpr (by simp only [Edge, gloas, ↓reduceDIte]),
+    · exact ⟨seated, action_cases.mpr (by simp only [Edge, gloas, ↓reduceDIte]),
         rfl, rfl, rfl, rfl⟩
   -- The effective balances move toward the balances, which stay below the supply.
   have matched9 : BalancesMatch paid := by
     unfold BalancesMatch
     rw [balances9, validators9]
-    exact frame8.balancesMatch matched7
+    exact matchedS
   obtain ⟨updated, updatedOk⟩ := processEffectiveBalanceUpdates_total bands matched9
     (by
       rw [balances9]
       intro balance member
       obtain ⟨i, inside, rfl⟩ := Array.getElem_of_mem member
-      have := balance_le_balanceSum consolidated inside
+      have := balance_le_balanceSum seated inside
+      have := kept8.2
+      have : balanceSum seated = balanceSum consolidated := by
+        unfold balanceSum
+        rw [balancesS]
       omega)
     (by
       rw [validators9]
       intro validator member
       by_cases pq : Fork.pq ≤ fork
       · -- From PQ each effective balance is within the largest one, below `2^63`.
-        have := Nat.le_trans (UInt64.le_iff_toNat_le.mp (capped8 validator member))
-          (withdrawalMaxEffectiveBalance_le_drawCap electra activationCap validator)
-        simp only [drawCap, electra, ↓reduceIte] at this
-        have := raiseRoom pq
+        have := Nat.le_trans (UInt64.le_iff_toNat_le.mp (cappedS validator member))
+          (withdrawalMaxEffectiveBalance_le_drawCap order validator)
+        have room := raiseRoom pq
+        have self : Fork.pq ≤ Fork.pq := by decide
+        simp only [drawCap_eq_capMaxAt, capMaxAt, pq, self, ↓reduceIte] at this room ⊢
         omega
-      · rw [fields8.1.1 (Nat.lt_of_not_le pq)] at member
+      · rw [earlyS (Nat.lt_of_not_le pq), fields8.1.1 (Nat.lt_of_not_le pq)] at member
         exact effective7 validator member)
   have frame10 := processEffectiveBalanceUpdates_frame updatedOk
   -- Each effective balance stays or moves to at most its largest one, so to the cap of the draws.
@@ -832,10 +868,10 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
         (Array.getElem?_eq_getElem (by rw [matched9]; exact insidePaid))
     rw [Array.getElem?_eq_getElem inside, Option.some.injEq] at read
     rw [read]
-    have old := Nat.le_trans (UInt64.le_iff_toNat_le.mp (capped8 paid.validators.data[i] (by
+    have old := Nat.le_trans (UInt64.le_iff_toNat_le.mp (cappedS paid.validators.data[i] (by
         rw [← validators9]
         exact Array.getElem_mem insidePaid)))
-      (withdrawalMaxEffectiveBalance_le_drawCap electra activationCap paid.validators.data[i])
+      (withdrawalMaxEffectiveBalance_le_drawCap order paid.validators.data[i])
     rcases updatedEffectiveBalance_eq_or_le computed with same | ⟨-, le⟩
     · rw [same]
       exact old
@@ -845,14 +881,14 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
         exact Nat.le_trans (UInt64.le_iff_toNat_le.mp le) old
       · rw [largest] at le
         exact Nat.le_trans (UInt64.le_iff_toNat_le.mp le)
-          (withdrawalMaxEffectiveBalance_le_drawCap electra activationCap _)
+          (withdrawalMaxEffectiveBalance_le_drawCap order _)
   have size10 : updated.validators.data.size ≤ registryLoad state := by
-    rw [(sameSizes_processEffectiveBalanceUpdates updatedOk).1, validators9, size8]
+    rw [(sameSizes_processEffectiveBalanceUpdates updatedOk).1, validators9, sizeS, size8]
     exact size7Load
   have slot10 : updated.slot = state.slot := by
-    rw [frame10, slot9, frame8.slot, frame7.slot, frame6, frame5, slot4, slot3]
+    rw [frame10, slot9, slotS, frame8.slot, frame7.slot, frame6, frame5, slot4, slot3]
   have summaries10 : updated.historicalSummaries = state.historicalSummaries := by
-    rw [frame10, summaries9, summaries8, summaries7, frame6, frame5]
+    rw [frame10, summaries9, summariesS, summaries8, summaries7, frame6, frame5]
     show registered.historicalSummaries = _
     rw [fields4.2.2.2.2.2.1, frame3R, frame2, frame1]
   -- The resets and the update of the summaries need only a next slot.
@@ -885,12 +921,13 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
       (.cons (action_cases.mpr (by simp only [Edge, altair, ↓reduceDIte]; exact inactiveOk))
       (.cons (action_cases.mpr rewardedOk) (.cons reservedOk
       (.cons registeredAction (.cons slashedAction
-      (.cons resetOk (.cons depositedAction (.cons consolidatedAction (.cons paidAction
+      (.cons resetOk (.cons depositedAction (.cons consolidatedAction
+      (.cons seatedAction (.cons paidAction
       (.cons (action_cases.mpr updatedOk) (.cons (action_cases.mpr clearedOk)
       (.cons (action_cases.mpr mixedOk)
       (.cons (action_cases.mpr (by simp only [Edge, capella, ↓reduceDIte]; exact rootedOk))
       (.cons (action_cases.mpr (by simp only [Edge, altair, ↓reduceDIte, flagged]))
-        .nil))))))))))))))
+        .nil)))))))))))))))
   -- The sync committee is drawn at the end of a period, from the state the steps reach.
   have validatorsFlagged : flagged.validators = updated.validators := validators13
   -- Before PQ the sync committee is drawn at the end of a period; from PQ the step is skipped.
@@ -1103,8 +1140,8 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
       preset.HISTORICAL_ROOTS_LIMIT.toNat)
     -- From Gloas an epoch has at least six slots.
     (slots : .glamsterdam ≤ fork → 6 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    -- The least balance to activate is at most the cap of a compounding validator.
-    (activationCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+    -- The caps of the preset are ordered.
+    (order : CapOrder preset)
     -- The validators plus the pending deposits number at most `2^40`.
     (few : registryLoad state ≤ 2 ^ 40)
     -- That number times the size of a sync committee fits in 64 bits.
@@ -1155,6 +1192,7 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
         PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)) :
     ∃ after, processEpoch config checks state = .ok after := by
   apply processEpoch_total_core electra (fun pq => absurd pq (Nat.not_le_of_lt beforePq))
+    (seatsReady := fun pq => absurd pq (Nat.not_le_of_lt beforePq))
     (supply := by
       have := reserveIssuanceAt_of_lt_pq (preset := preset) (config := config) (state := state)
         beforePq
@@ -1167,11 +1205,11 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
     (raiseRoom := fun pq => absurd pq (Nat.not_le_of_lt beforePq))
   all_goals assumption
 
-/-- From PQ, the epoch transition succeeds under bounds on the state and a reserve of the cursor.
+/-- From PQ, the epoch transition succeeds under bounds on the state and the room of the seat pass.
 
 The bounds are those of `processEpoch_total_of_electra`, without the draws of the sync committee.
 
-The supply bound adds the reserve issuance, and the cursor must leave room for this epoch.
+The supply bound adds the reserve issuance, and `SeatsReady` gives the seat pass its room.
 
 The payload committees read unique attester records, which `RecordsKept.of_prefix` gives. -/
 theorem processEpoch_total_of_pq_records {config : Config} {checks : SignatureChecks}
@@ -1276,8 +1314,8 @@ theorem processEpoch_total_of_pq_records {config : Config} {checks : SignatureCh
       preset.HISTORICAL_ROOTS_LIMIT.toNat)
     -- From Gloas an epoch has at least six slots.
     (slots : .glamsterdam ≤ fork → 6 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    -- The least balance to activate is at most the cap of a compounding validator.
-    (activationCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+    -- The caps of the preset are ordered.
+    (order : CapOrder preset)
     -- The validators plus the pending deposits number at most `2^40`.
     (few : registryLoad state ≤ 2 ^ 40)
     -- From Gloas, so does that number times the size of a payload committee.
@@ -1304,25 +1342,17 @@ theorem processEpoch_total_of_pq_records {config : Config} {checks : SignatureCh
     -- The attester records are unique, and each follows the activation of its validator.
     (holds : RecordsKept state pq)
     -- The largest effective balance, which the frozen raise of a target can write, is below `2^63`.
-    (raiseRoom : preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 63)
+    (raiseRoom : (capMaxAt preset .pq).toNat < 2 ^ 63)
     -- The reserve rewards divide by a positive quotient.
     (reserveQuotient : config.RESERVE_REWARD_QUOTIENT ≠ 0)
-    -- The consolidation cursor leaves room for the bookings of this epoch.
+    -- After the pending consolidations, the seat pass has room for its bookings.
     --
-    -- They are the refill of the open seats and one booking of the larger cap per deposit read.
-    --
-    -- The caller checks this reserve before the epoch, from the run before it.
-    (headroom : ∀ first, computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first →
-      (max (state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat +
-        (effectiveBalanceSum state + 2 ^ 63) / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) +
-        min config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size +
-        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
-          (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat /
-          (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) < 2 ^ 64) :
+    -- The caller checks this on the run; the deposits book no consolidation churn.
+    (seatsReady : SeatsReady config checks state pq) :
     ∃ after, processEpoch config checks state = .ok after := by
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
   apply processEpoch_total_core electra
-    (fun _ => ⟨reserveQuotient, headroom⟩) (active := active)
+    (fun _ => reserveQuotient) (seatsReady := fun _ => seatsReady) (active := active)
     (capFits := withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork)
     (weighed := weighed) (supply := supply)
     (keys := fun before => absurd pq (Nat.not_le_of_lt before))
@@ -1346,7 +1376,7 @@ theorem processEpoch_total_of_pq_records {config : Config} {checks : SignatureCh
 
 -- `ptcUnique` stays so that existing readers keep their arguments, named ones included.
 set_option linter.unusedVariables false in
-/-- From PQ, the epoch transition succeeds under bounds on the state and a reserve of the cursor.
+/-- From PQ, the epoch transition succeeds under bounds on the state and the room of the seat pass.
 
 This is `processEpoch_total_of_pq_records`; its premise `ptcUnique` follows from `holds`. -/
 theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
@@ -1451,8 +1481,8 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
       preset.HISTORICAL_ROOTS_LIMIT.toNat)
     -- From Gloas an epoch has at least six slots.
     (slots : .glamsterdam ≤ fork → 6 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    -- The least balance to activate is at most the cap of a compounding validator.
-    (activationCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+    -- The caps of the preset are ordered.
+    (order : CapOrder preset)
     -- The validators plus the pending deposits number at most `2^40`.
     (few : registryLoad state ≤ 2 ^ 40)
     -- From Gloas, so does that number times the size of a payload committee.
@@ -1483,21 +1513,13 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
     -- The attester records are unique, and each follows the activation of its validator.
     (holds : RecordsKept state pq)
     -- The largest effective balance, which the frozen raise of a target can write, is below `2^63`.
-    (raiseRoom : preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 63)
+    (raiseRoom : (capMaxAt preset .pq).toNat < 2 ^ 63)
     -- The reserve rewards divide by a positive quotient.
     (reserveQuotient : config.RESERVE_REWARD_QUOTIENT ≠ 0)
-    -- The consolidation cursor leaves room for the bookings of this epoch.
+    -- After the pending consolidations, the seat pass has room for its bookings.
     --
-    -- They are the refill of the open seats and one booking of the larger cap per deposit read.
-    --
-    -- The caller checks this reserve before the epoch, from the run before it.
-    (headroom : ∀ first, computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first →
-      (max (state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat +
-        (effectiveBalanceSum state + 2 ^ 63) / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) +
-        min config.MAX_ACTIVE_VALIDATORS.toNat state.validators.data.size +
-        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
-          (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat /
-          (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1) < 2 ^ 64) :
+    -- The caller checks this on the run; the deposits book no consolidation churn.
+    (seatsReady : SeatsReady config checks state pq) :
     ∃ after, processEpoch config checks state = .ok after := by
   apply processEpoch_total_of_pq_records pq
   all_goals assumption

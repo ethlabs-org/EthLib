@@ -1349,7 +1349,19 @@ private theorem EffectiveBelow.of_capped {s : BeaconState preset fork} (electra 
     (capped : EffectiveBalancesCapped s) : EffectiveBelow s := by
   intro v member
   have cap := UInt64.le_iff_toNat_le.mp (capped v member)
-  exact Nat.le_trans cap (withdrawalMaxEffectiveBalance_le_bidCapAt electra v)
+  have within := withdrawalMaxEffectiveBalance_le_bidCapAt (preset := preset) electra v
+  refine Nat.le_trans cap ?_
+  unfold capBoundAt
+  split
+  · rename_i pq
+    -- From PQ a compounding bound also covers `MAX_EFFECTIVE_BALANCE_ELECTRA`, within `bidCap`.
+    have electraCap : preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ bidCapAt preset fork := by
+      unfold bidCapAt bidCap
+      simp only [pq.1, ↓reduceIte]
+      omega
+    simp only [max]
+    split <;> assumption
+  · exact within
 
 /-- A state with the same effective balances keeps them at most `bidCapAt`. -/
 private theorem EffectiveBelow.of_effective {s t : BeaconState preset fork}
