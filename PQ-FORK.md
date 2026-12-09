@@ -1511,3 +1511,11 @@ Collection lemmas over arbitrary states (`groupSeats_nodup`, `computeBlockAttest
 At `work/fradamt/pq-unit3-exec` 8a211f887 the full `lake build --wfail` passes from a fresh tree with no stubs (12297 jobs, 0 errors, 0 warnings), `lake exe check-decls` reports 150539 declarations with 0 findings, and `scripts/soundness_facts.py --check` passes ([gate](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7537750965)).
 The attester-record structure `QuietStep` in `AttesterRecordsWellFormed` is renamed `RecordsQuietStep`, so it no longer clashes with the upstream inductive `QuietStep` in `InactivityLeakBetween`.
 The temporary cuts recorded above remain open; each names the row that removes it.
+
+### Exits arriving at a receiver within a window, before PQ
+
+`Run.exitReserveWithin_le` bounds the stake whose exit lands in a window of `epochs` epochs after the source by `exitReserveBoundWithin T epochs`, plus `epochs * max 1 (cohortCap registryBound) * MAX_EFFECTIVE_BALANCE` for exits queued before Electra, plus `R * exitCountWithin source epochs`.
+Its inputs are `totals` (each state from Electra on has total at most T), `rises` (each exiting validator's balance at the source is at most its charge plus R), the named config law `ExitChurnOrder` (proved for mainnet and minimal) and `finite` (the window stays below FAR).
+`Run.exitReserveWithin_le_of_runBounded` takes T as `runTotalBound`, the larger side of RunBounded's `effective` bound with the increment floor, and the count from the registry bound.
+On mainnet the base over three epochs is 8929 ETH at a total of 35.2M ETH and 23887 ETH at a 2^57 Gwei budget; the pre-Electra term is about 1440 ETH at 983040 to 1048575 validators; the R term is loose, since it charges every exiting validator in the window.
+**Temporary cut.** It takes `early : fork < .pq`: from PQ the upgrade's unqueued exits at `PQ_FORK_EPOCH` and the exits written to unseated entrants have no term yet; F2 owns that PQ form ([rulings](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7529612981); GPT review aea8).
