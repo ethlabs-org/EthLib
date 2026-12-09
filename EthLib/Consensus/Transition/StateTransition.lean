@@ -81,21 +81,19 @@ def processSlot (state : BeaconState preset fork) :
   -- From Gloas the payload of slot `s + 1` is marked as not yet available.
   processNextPayloadAvailability state
 
-/-- Run the pending deposit queue with the admission rules of the state's fork. -/
+/-- Run the pending deposit queue.
+
+From PQ the spec restates only `apply_pending_deposit`, so one applicator serves every fork. -/
 def processPendingDepositsAtFork (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (electra : .pectra ≤ fork) :=
-  if pq : .pq ≤ fork then
-    processPendingDeposits config checks state electra
-      (fun s => applyPendingDepositPq config checks s pq)
-  else processPendingDeposits config checks state electra
+  processPendingDeposits config checks state electra
 
-/-- Before PQ the pending deposit stage uses the original applicator. -/
+/-- Before PQ the pending deposit stage is the pass over the queue. -/
 theorem processPendingDepositsAtFork_of_before (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset fork) (electra : .pectra ≤ fork) (before : fork < .pq) :
+    (state : BeaconState preset fork) (electra : .pectra ≤ fork) (_before : fork < .pq) :
     processPendingDepositsAtFork config checks state electra =
-      processPendingDeposits config checks state electra := by
-  have off : ¬ .pq ≤ fork := Nat.not_le_of_lt before
-  simp only [processPendingDepositsAtFork, off, ↓reduceDIte]
+      processPendingDeposits config checks state electra :=
+  rfl
 
 /-- From Electra: the state after the pending deposits, then the pending consolidations.
 

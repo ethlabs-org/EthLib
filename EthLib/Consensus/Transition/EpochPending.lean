@@ -38,33 +38,6 @@ open Base Uint64 Cryptography.Bls
 
 variable {preset : Preset} {fork : Base.Fork}
 
-/-- PQ `apply_pending_deposit`, at spec [b002504af]: credit a key, or add a validator.
-
-The new validator is registered if it may enter.
-
-A new validator that is not registered stays until `exitUnseatedEntrants` exits it.
-
-[b002504af]: https://github.com/ethlabs-org/consensus-specs/blob/b002504af/specs/_features/pq/beacon-chain.md#modified-apply_pending_deposit
--/
-def applyPendingDepositPq (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset fork) (pq : .pq ≤ fork) (deposit : PendingDeposit) :
-    Except TransitionError (BeaconState preset fork) := do
-  have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
-  if let some position := state.validators.data.findIdx? (·.pubkey == deposit.pubkey) then
-    return ← liftAccessor do
-      let index ← liftArith (ofNatChecked position)
-      applyTopUp config state pq index deposit.amount
-  unless ← PqDepositIdentity.createsValidator config checks deposit do return state
-  let index ← liftAccessor (getIndexForNewValidator state)
-  let added ← addValidatorToRegistry state deposit.pubkey deposit.withdrawalCredentials
-    deposit.amount
-  let v ← liftAccessor (getValidator added index)
-  -- A new XMSS validator is registered, and the registry updates queue it as before the upgrade.
-  if PqDepositIdentity.mayEnter added heze deposit v.effectiveBalance then
-    return PqDepositIdentity.registerDepositIdentity added heze index deposit
-  -- Every other new validator stays unregistered; the next seat pass exits it.
-  return added
-
 /-- From Electra: where a pass over the pending deposits stopped. -/
 structure PendingDepositsPass (preset : Preset) (fork : Base.Fork) where
   /-- The state with the deposits credited so far. -/

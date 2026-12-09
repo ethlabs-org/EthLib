@@ -70,36 +70,6 @@ def replaceAttestingValidator (config : Config) (state : BeaconState preset fork
     { record with attesterExitEpoch := entering.attesterActivationEpoch }
   return { state with attesterRecords := fun _ => ⟨records⟩ }
 
-/-- PQ `replace_smallest_attesting_validator`, at spec 488ade24c: the state in which a validator
-replaces the smallest replaceable attesting validator, if its effective balance is larger, and
-whether it did.
-
-Of the smallest, the one with the highest index is replaced, and none while consolidations stop. -/
-def replaceSmallestAttestingValidator (config : Config) (state : BeaconState preset fork)
-    (pq : .pq ≤ fork) (index : ValidatorIndex) (effectiveBalance : Gwei) :
-    Except AccessorError (BeaconState preset fork × Bool) := do
-  if (← getConsolidationChurnLimit config state) ≤ preset.MIN_ACTIVATION_BALANCE then
-    return (state, false)
-  let replaceable ← (getReplaceableValidatorIndices state pq).mapM fun holder => do
-    return (holder, (← getValidator state holder).effectiveBalance)
-  -- The smallest effective balance, and on a tie the highest index.
-  let some (smallest, smallestBalance) := replaceable.foldl (init := none) fun best entry =>
-      match best with
-      | none => some entry
-      | some old =>
-        if entry.2 < old.2 || (entry.2 == old.2 && old.1 < entry.1) then some entry else best
-    | return (state, false)
-  if effectiveBalance ≤ smallestBalance then return (state, false)
-  return (← replaceAttestingValidator config state pq smallest index effectiveBalance, true)
-
-/-- PQ `apply_pending_deposit` for a known key, at spec b002504af: the top-up is credited.
-
-A top-up to a validator of the reserve counts in the next seat update, which ranks by seat balance.
--/
-def applyTopUp (_config : Config) (state : BeaconState preset fork) (_pq : .pq ≤ fork)
-    (index : ValidatorIndex) (amount : Gwei) : Except AccessorError (BeaconState preset fork) :=
-  increaseBalance state index amount
-
 /-- PQ `increase_frozen_effective_balance`, at spec [dd4341ea7]: the state in which the effective
 balance of a reserve validator without a seat rises by an amount, in whole increments, up to its
 maximum, since it cannot rise otherwise.
