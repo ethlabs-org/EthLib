@@ -1,7 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.AttestingSetUpdate
-public import EthLib.Consensus.Proofs.Transition.UpgradeMergeTotal
+public import EthLib.Base.Proofs.MapM
 public import EthLib.Consensus.Transition.UpgradePq
 
 /-!
@@ -13,9 +13,9 @@ It then writes the sets of the upgrade epoch and the next, each from the candida
 
 Each written member is a candidate, so a validator of the registry active at the set's epoch.
 
-The core and the orbit repeat no member when the registered indices repeat none.
+The candidates are distinct positions, so the core and the orbit repeat no member.
 
-So the upgrade gives `AttestingSetsWellFormed` when the registered indices repeat none.
+So the upgrade gives `AttestingSetsWellFormed`.
 
 The rest of the upgrade, the proposer lookahead and the departure queues, writes no read of a set.
 -/
@@ -204,7 +204,7 @@ theorem getCoreEntrants_nodup {state : BeaconState preset fork}
 
 Each is a validator of the registry active at the epoch.
 
-The set repeats no member when the registered indices repeat none. -/
+The set repeats no member. -/
 theorem computeUpgradeAttestingSet_spec {post : BeaconState preset .pq} {epoch : Epoch}
     {attestingSet : AttestingSet preset}
     (computed : computeUpgradeAttestingSet config post epoch = .ok attestingSet) :
@@ -212,33 +212,29 @@ theorem computeUpgradeAttestingSet_spec {post : BeaconState preset .pq} {epoch :
       (∀ index ∈ attestingSet.members, ∃ validator,
         post.validators.data[index.toNat]? = some validator ∧
           isActiveValidator validator epoch = true) ∧
-      (((post.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)).Nodup →
-        attestingSet.members.Nodup) := by
+      attestingSet.members.Nodup := by
   unfold computeUpgradeAttestingSet at computed
   obtain ⟨candidates, candidatesOk, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨entrants, entrantsOk, computed⟩ := bind_ok_iff.mp computed
-  obtain ⟨sublist, active⟩ := getAttestingCandidates_spec candidatesOk
+  obtain ⟨candidatesNodup, active⟩ := getAttestingCandidates_spec candidatesOk
   have perm := List.mergeSort_perm (entrants.take config.CORE_SIZE.toNat)
     (fun a b => decide (a ≤ b))
   have inside : ∀ index ∈ (entrants.take config.CORE_SIZE.toNat).mergeSort, index ∈ candidates :=
     fun index member =>
       mem_of_getCoreEntrants entrantsOk index (List.mem_of_mem_take (perm.mem_iff.mp member))
   obtain ⟨writtenEpoch, writtenInside, writtenNodup⟩ := computeAttestingSet_spec computed inside
-  refine ⟨writtenEpoch, fun index member => active index (writtenInside index member),
-    fun registered => writtenNodup ?_ ?_⟩
-  · have candidatesNodup := registered.sublist sublist
-    exact perm.nodup_iff.mpr
+  refine ⟨writtenEpoch, fun index member => ?_, writtenNodup ?_ candidatesNodup⟩
+  · obtain ⟨validator, found, isActive, -⟩ := active index (writtenInside index member)
+    exact ⟨validator, found, isActive⟩
+  · exact perm.nodup_iff.mpr
       ((getCoreEntrants_nodup entrantsOk candidatesNodup).sublist (List.take_sublist _ _))
-  · exact registered.sublist sublist
 
 /-- The upgrade's writes of the attesting sets give well formed sets.
 
-They start from a ring of empty sets, and need registered indices without repeats. -/
+They start from a ring of empty sets. -/
 theorem upgradeAttestingSets_attestingSetsWellFormed {p q : BeaconState preset .pq}
     (ok : upgradeAttestingSets config p = .ok q)
-    (empty : ∀ late : Fork.pq ≤ Fork.pq, p.attestingSets late = Vector.replicate _ default)
-    (registered :
-      ((p.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)).Nodup) :
+    (empty : ∀ late : Fork.pq ≤ Fork.pq, p.attestingSets late = Vector.replicate _ default) :
     AttestingSetsWellFormed q := by
   unfold upgradeAttestingSets at ok
   obtain ⟨next, nextOk, folded⟩ := bind_ok_iff.mp ok
@@ -249,32 +245,24 @@ theorem upgradeAttestingSets_attestingSetsWellFormed {p q : BeaconState preset .
     intro epoch member
     simp only [List.mem_cons, List.not_mem_nil, or_false] at member
     rcases member with rfl | rfl <;> simp only [UInt64.toNat_one] at nextEq <;> omega
-  -- Each write keeps the sets well formed, the registrations and the slot.
-  have held : AttestingSetsWellFormed q ∧
-      ((q.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)).Nodup ∧
-      getCurrentEpoch q = getCurrentEpoch p := by
+  -- Each write keeps the sets well formed and the slot.
+  have held : AttestingSetsWellFormed q ∧ getCurrentEpoch q = getCurrentEpoch p := by
     refine foldlM_ok_invariant_of_mem (fun s : BeaconState preset .pq =>
-        AttestingSetsWellFormed s ∧
-          ((s.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)).Nodup ∧
-          getCurrentEpoch s = getCurrentEpoch p)
-      ?_ (⟨AttestingSetsWellFormed.of_replicate empty, registered, rfl⟩ : _ ∧ _ ∧ _) folded
-    intro s nextEpoch t member ⟨wellFormed, distinct, current⟩ step
+        AttestingSetsWellFormed s ∧ getCurrentEpoch s = getCurrentEpoch p)
+      ?_ (⟨AttestingSetsWellFormed.of_replicate empty, rfl⟩ : _ ∧ _) folded
+    intro s nextEpoch t member ⟨wellFormed, current⟩ step
     obtain ⟨attestingSet, setOk, step⟩ := bind_ok_iff.mp step
     obtain ⟨ring, ringOk, step⟩ := bind_ok_iff.mp step
     simp only [pure, Except.pure, Except.ok.injEq] at step
     subst step
     obtain ⟨setEpoch, setActive, setNodup⟩ := computeUpgradeAttestingSet_spec setOk
-    exact ⟨wellFormed.of_writeCircular ringOk setEpoch (setNodup distinct) setActive
-      (current ▸ inside nextEpoch member), distinct, current⟩
+    exact ⟨wellFormed.of_writeCircular ringOk setEpoch setNodup setActive
+      (current ▸ inside nextEpoch member), current⟩
   exact held.1
 
-/-- The upgrade of a merged Heze state gives well formed attesting sets.
-
-It needs registered indices without repeats. -/
+/-- The upgrade of a merged Heze state gives well formed attesting sets. -/
 theorem upgradeToPqMerged_attestingSetsWellFormed {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post)
-    (registered :
-      ((pre.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)).Nodup) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
     AttestingSetsWellFormed post := by
   unfold upgradeToPqMerged at ok
   obtain ⟨validators, -, ok⟩ := bind_ok_iff.mp ok
@@ -293,38 +281,19 @@ theorem upgradeToPqMerged_attestingSetsWellFormed {pre : BeaconState preset .heg
   subst ok
   rw [liftAccessor, mapError_ok_iff] at setsOk
   -- The lookahead writes no read of a set.
-  have held := upgradeAttestingSets_attestingSetsWellFormed setsOk (fun _ => rfl) registered
+  have held := upgradeAttestingSets_attestingSetsWellFormed setsOk (fun _ => rfl)
   exact ⟨held.nodup, held.inRange, held.active, held.tagged⟩
 
-/-- The merge of consolidation entries keeps the registered indices without repeats.
-
-It only drops the consolidation entries. -/
-theorem mergeConsolidationRegistrations_registered_nodup
-    {pre merged : BeaconState preset .hegota}
-    (ok : mergeConsolidationRegistrations pre = .ok merged)
-    (registered :
-      ((pre.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)).Nodup) :
-    ((merged.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)).Nodup := by
-  rw [(mergeConsolidationRegistrations_keeps ok).2.1]
-  refine registered.sublist ?_
-  simp only [Array.toList_filter]
-  exact List.filter_sublist.map _
-
-/-- The upgrade to PQ gives well formed attesting sets, when the registered indices repeat none.
-
-The merge keeps the registered indices without repeats.
+/-- The upgrade to PQ gives well formed attesting sets.
 
 The restart of the departure queues writes no read of a set. -/
 theorem upgradeToPq_attestingSetsWellFormed {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (registered :
-      ((pre.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)).Nodup) :
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     AttestingSetsWellFormed post := by
   unfold upgradeToPq at ok
   simp only [bind_ok_iff] at ok
-  obtain ⟨merged, computed, mid, upgraded, restarted⟩ := ok
+  obtain ⟨merged, -, mid, upgraded, restarted⟩ := ok
   have held := upgradeToPqMerged_attestingSetsWellFormed upgraded
-    (mergeConsolidationRegistrations_registered_nodup (mapError_ok_iff.mp computed) registered)
   unfold restartDepartureQueues at restarted
   simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at restarted
   obtain ⟨_, -, _, -, _, -, rfl⟩ := restarted
