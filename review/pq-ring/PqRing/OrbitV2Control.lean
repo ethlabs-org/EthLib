@@ -1,122 +1,44 @@
-import EthLib.Consensus.Transition.PqRegistrations
-import EthLib.Consensus.Transition.PqDepositIdentity
-import EthLib.Consensus.Churn
+import PqRing.Registration
 
 /-!
-# Orbit finality: the orbit-v2 control and the snapshot theorem
+# Control: orbit-v2 admits a validator into the orbit candidates under two keys
 
-Ring lane R2, workbench#13 r551. EthLib does not model the orbit designs, so this file
-translates the functions that it needs, each next to the spec line it follows.
-
-## Part 1: orbit-v2 admits an unfinalized key (control)
+Ring lane R2 (#13 r551), the orbit-v2 row of `statements.md`. **This is a control against orbit-v2,
+not the ring:** the ring's `isAttestingCandidate` requires `hasFinalizedRegistration`, which
+refuses both branches here (the fifth field of `reads`).
 
 Spec: ethlabs-org/consensus-specs `pq-fast/gloas-min-orbit-v2` at f5eee2265,
-`specs/_features/pq/beacon-chain.md`.
+`specs/_features/pq/beacon-chain.md`. Its orbit candidates check only
+`activation_eligibility_epoch < epoch` (:1354).
 
-- `processValidatorPqRegistrationRequestPq` is `process_validator_pq_registration_request`
-  (:2757–2812). EthLib at pin-b002504 applies the Heze form at PQ, which lets a registered validator
-  rewrite its key, so the PQ form is translated here.
-- `getOrbitCandidateIndices` is `get_orbit_candidate_indices` (:1334–1356). Its only finality-like
-  guard is `activation_eligibility_epoch < epoch` (:1354).
+- `getOrbitCandidateIndices` translates `get_orbit_candidate_indices` (:1334–1356) line for line.
+- The registration is `Ring.processValidatorPqRegistrationRequestPq` (`PqRing.Registration`), the
+  spec's PQ form (:2757–2812). It forbids a rewrite; validator 1 is unregistered in `common`, so
+  each branch makes a first registration.
 
-The control `common` is a constructed minimal PQ state at slot 96, epoch `r = 12`, with finalized
-epoch 10. It is not a run from genesis. Validator 1 is active from epoch 0, does not exit, has
-`0x01` credentials and no registration. Validator 0 holds a core record.
+The state `common` is a constructed minimal PQ state at slot 96, epoch `r = 12`, PQ from epoch 10,
+finalized epoch 10. It is not a run from genesis. Validator 1 is active from epoch 0, does not
+exit, has `0x01` credentials and no registration; validator 0 holds a core record.
 
-On one branch validator 1 late-registers key A, and on the other key B, from the same state
-(`late_keys_split`). Both requests succeed and set its eligibility to `r + 1 = 13`. On both branches
-it is an orbit candidate of epoch `r + 2 = 14`, with different keys, while neither registration is
-finalized (`not_finalized_A`, `not_finalized_B`).
+On one branch validator 1 late-registers key A, on the other key B (`late_keys_split`). Both
+requests succeed and set its eligibility epoch to `r + 1 = 13`. On both branches it is an orbit
+candidate of epoch `r + 2 = 14`, under different keys, while the finalized epoch stays 10. Its
+activation needed a finalized eligibility epoch long before; the late registration rewrites the
+epoch afterwards, so `is_active_validator` does not imply a finalized key.
 
-The candidate read is evaluated on the states right after the request. Every state from the end of
-epoch 12 computes the shuffling of epoch 14; the rest of epoch 12 changes neither the
-registrations, nor the activity, eligibility and core record of validator 1 (orbit-v2 writes
-eligibility only at :1957, for `FAR_FUTURE_EPOCH`, and at :2812). That link is argued from the
-spec, not checked here.
+The candidate read is evaluated right after the request. That the rest of epoch 12 changes
+neither the registrations nor validator 1's activity, eligibility and records is argued from the
+spec (orbit-v2 writes eligibility only at :1957, from `FAR_FUTURE_EPOCH`, and at :2812), not
+checked here.
 
-## Part 2: the snapshot rule (theorem, on a sketch translation)
-
-Design: ethlabs-org/pq-cl `investigations/uniform-dynasties/orbit-structure.md` at a28d10b.
-`hasFinalizedRegistration`, `isAttestingCandidate`, `computeCore`, `computeOrbit` and
-`processAttestingSetUpdate` translate its "Proposed code". The sets of the upgrade epoch are L8's
-U5 (#13 r558) and are not translated here.
-
-The theorem has three parts.
-
-1. `mem_processAttestingSetUpdate`: a member of the core or the orbit written for epoch
-   `e = current + 2` is registered in the writing state, active at `e`, not slashed, and its
-   eligibility epoch is at most that state's finalized epoch.
-2. `RegChain.key_eq_of_eligibility_le`: along a chain of PQ steps from a state `X` where each step
-   satisfies `StepKeeps`, a validator registered at the end whose eligibility is at most the epoch
-   of `X` was registered in `X` with the same data. `StepKeeps` holds for the late registration
-   (`stepKeeps_processValidatorPqRegistrationRequestPq`), for an append of a fresh validator with
-   eligibility `FAR_FUTURE_EPOCH` (`StepKeeps.of_freshAppend`, the XMSS deposit of :2122–2138), for
-   the queue marking (`StepKeeps.of_marking`, :1957), and for any step that keeps the registrations
-   and the eligibility epochs (`StepKeeps.of_same`).
-3. `attesting_keys_agree`: two branches that both run from one PQ state `X`, each computing the set
-   of some epoch at a state whose finalized epoch is at most `X`'s epoch, give each common member of
-   those sets the key it had in `X`.
-
-What "agree on the finalized checkpoint" needs is the hypothesis of part 3: both branches pass
-through the checkpoint state `X` of `C = (F, root)`, the state of `root` advanced to the first slot
-of `F`, so `epoch X = F`, and `X` is a PQ state, so `PQ_FORK_EPOCH ≤ F`.
+The file has no `module` header, so the kernel reads the bodies of the definitions it evaluates.
 -/
 
-namespace EthLib.Consensus.OrbitFinality
+namespace EthLib.Consensus.OrbitV2Control
 
-open Base Uint64
+open Base Uint64 Ring
 
 variable {preset : Preset}
-
-/-! ## Translations of orbit-v2 at f5eee2265 -/
-
-/-- `is_registered_validator` (beacon-chain.md:1100–1111). -/
-def isRegisteredValidator (state : BeaconState preset .pq) (index : ValidatorIndex) : Bool :=
-  -- `index in [registration.validator_index for registration in ...]`
-  ((state.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)).contains index
-
-/-- `get_validator_preregistration` (:1614–1623): the first preregistration of the key. -/
-def getValidatorPreregistration (state : BeaconState preset .pq) (pubkey : Bytes32) :
-    Option ValidatorPreregistration :=
-  (state.validatorPreregistrations (by decide)).data.find? (·.pubkey == pubkey)
-
-/-- `process_validator_pq_registration_request` at PQ (:2757–2812).
-
-The checked addition of the last line is the uint64 overflow of `current_epoch + 1`. -/
-def processValidatorPqRegistrationRequestPq (state : BeaconState preset .pq)
-    (request : ValidatorPQRegistrationRequest) :
-    Except TransitionError (BeaconState preset .pq) := do
-  let currentEpoch := getCurrentEpoch state
-  -- `if request.validator_pubkey not in validator_pubkeys: return`
-  let some position := findValidatorByPubkey state request.validatorPubkey | return state
-  let validatorIndex ← liftAccessor (liftArith (ofNatChecked position.val))
-  let validator := state.validators.data[position]
-  -- Verify the validator is active, not exiting and not registered
-  unless isActiveValidator validator currentEpoch do return state
-  unless validator.exitEpoch == FAR_FUTURE_EPOCH do return state
-  if isRegisteredValidator state validatorIndex then return state
-  -- Verify the validator has execution withdrawal credentials
-  unless hasExecutionWithdrawalCredential validator do return state
-  -- Verify the request comes from the validator's withdrawal address
-  unless credentialAddress validator.withdrawalCredentials == request.sourceAddress do
-    return state
-  -- Consolidation entries are processed only at the upgrade
-  if isPqConsolidation request.pqData then return state
-  -- Verify no validator, preregistration or pending deposit holds the key
-  let pubkey := pqKey request.pqData
-  let registrations := (state.validatorPqRegistrations (by decide)).data
-  if registrations.any (pqKey ·.pqData == pubkey) then return state
-  if (getValidatorPreregistration state pubkey).isSome then return state
-  let depositPubkey : Cryptography.Bls.BLSPubkey := ⟨PqDepositIdentity.XMSS_DEPOSIT_PREFIX ++ pubkey⟩
-  if state.validators.data.any (·.pubkey == depositPubkey) then return state
-  if (state.pendingDeposits (by decide)).data.any (·.pubkey == depositPubkey) then return state
-  -- `validator.activation_eligibility_epoch = current_epoch + 1`
-  let eligibility ← liftAccessor (liftArith (addChecked currentEpoch 1))
-  let state := state.putValidator position.val position.isLt
-    { validator with activationEligibilityEpoch := eligibility }
-  -- `state.validator_pq_registrations.append(...)`
-  return { state with validatorPqRegistrations := fun _ =>
-    ⟨registrations.push ⟨validatorIndex, request.pqData⟩⟩ }
 
 /-- `get_orbit_candidate_indices` (:1334–1356).
 
@@ -140,21 +62,6 @@ def getOrbitCandidateIndices (state : BeaconState preset .pq) (epoch : Epoch) :
         && !core.contains index
     | none => false
 
-/-! ## Common definitions: keys and eligibility -/
-
-/-- The registered PQ data of a validator: the first registration that names it, as
-`get_validator_pq_pubkey` reads it (:1204–1206). -/
-def keyOf (state : BeaconState preset .pq) (index : ValidatorIndex) : Option (Vector UInt8 64) :=
-  ((state.validatorPqRegistrations (by decide)).data.find? (·.validatorIndex == index)).map
-    (·.pqData)
-
-/-- The activation eligibility epoch of a validator, `FAR_FUTURE_EPOCH` past the registry. -/
-def eligibilityOf (state : BeaconState preset .pq) (index : ValidatorIndex) : Epoch :=
-  (state.validators.data[index.toNat]?.map (·.activationEligibilityEpoch)).getD FAR_FUTURE_EPOCH
-
-/-! ## Part 1: the control on orbit-v2 -/
-
-namespace Control
 
 /-- Credentials with prefix `0x01` that name the address `10…10`. -/
 def credentials : Bytes32 :=
@@ -317,6 +224,4 @@ theorem late_keys_split : ∃ a b,
 #print axioms branchB_reads
 #print axioms late_keys_split
 
-end Control
-
-end EthLib.Consensus.OrbitFinality
+end EthLib.Consensus.OrbitV2Control
