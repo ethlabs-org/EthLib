@@ -1446,7 +1446,7 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
   The proofs read the lifecycle of the registry only before PQ; from PQ the guard has no proof.
 - **Review:** 9762 ACCEPT of all ten guards, since PQ removes the fields (beacon-chain.md:220–222 at `71f90794f`); ACCEPT-WITH-CHANGE of the wording, applied here ([#13/7546585822](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7546585822)).
 
-## A registered validator has execution credentials, not compounding ones
+## Registration requires execution credentials; compounding is optional
 
 - **Declarations:** in `Proofs/Transition/PqRegistrations`, `RegisteredValidatorsEligible`; in `Proofs/Transition/RegisteredValidators`, `Run.registeredValidator` and `Run.registeredValidator_afterSlot`; in `Proofs/Transition/PqRanking`, `Run.pqSigner_afterSlot`.
 - **Before:** each registration names an unexited validator with compounding credentials, and the three theorems conclude `hasCompoundingWithdrawalCredential v = true`.

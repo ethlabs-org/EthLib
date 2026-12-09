@@ -12,7 +12,7 @@ import EthLib.Consensus.Proofs.Transition.Withdrawals
 /-!
 # Registered validators are eligible, from Heze until PQ
 
-From genesis through Heze, every registered validator has compounding credentials and no exit.
+From genesis through Heze, every registered validator has execution credentials and no exit.
 
 PQ keeps a registration when its validator exits, so the property stops at PQ.
 -/
@@ -394,7 +394,7 @@ theorem upgradeNext_registeredEligible {checks : SignatureChecks} {x : ForkedBea
     | exact absurd late (by dsimp; decide)
     | exact absurd before (by dsimp; decide)
 
-/-- A Heze registration names a validator with compounding credentials and no assigned exit.
+/-- A Heze registration names a validator with execution credentials and no assigned exit.
 
 From PQ an exit keeps the registration, so the run must end before PQ. -/
 theorem Run.registeredEligible {g x : ForkedBeaconState preset} {checks : SignatureChecks}
