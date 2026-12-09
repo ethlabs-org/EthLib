@@ -102,33 +102,46 @@ theorem UnactivatedExits.trans {s m t : BeaconState preset fork} (one : Unactiva
 /-- The unseated entrants exit, and each has no activation epoch.
 
 So the step changes no validator that has an activation epoch. -/
-theorem exitUnseatedEntrants_unactivated {s t : BeaconState preset fork}
-    (computed : exitUnseatedEntrants config s = .ok t) : UnactivatedExits s t := by
+theorem exitUnseatedEntrants_unactivated {s t : BeaconState preset fork} {pq : .pq ≤ fork}
+    (computed : exitUnseatedEntrants config s pq = .ok t) : UnactivatedExits s t := by
   unfold exitUnseatedEntrants at computed
-  refine foldlM_ok_invariant (UnactivatedExits s) (fun _ position next held step => ?_)
+  refine foldlM_ok_invariant (UnactivatedExits s) (fun acc position next held step => ?_)
     (.refl _) computed
   refine held.trans ?_
   obtain ⟨v, found, step⟩ := bind_ok_iff.mp step
   have at_ := getValidatorAt_eq_ok_iff.mp found
-  split at step
-  · rename_i chosen
-    simp only [Bool.and_eq_true, beq_iff_eq, isEligibleForActivation, decide_eq_true_eq] at chosen
-    obtain ⟨withdrawable, _, set⟩ := bind_ok_iff.mp step
+  -- The exit of one position: the validator there, with its activation still `FAR`.
+  have exit : ∀ (never : v.activationEpoch = FAR_FUTURE_EPOCH) (w : Epoch)
+      (u : BeaconState preset fork),
+      acc.setValidatorAt position
+          { v with exitEpoch := getCurrentEpoch s, withdrawableEpoch := w } = .ok u →
+        UnactivatedExits acc u := by
+    intro never w u set
     obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
     refine ⟨by simp [BeaconState.putValidator], fun i x read => ?_⟩
     by_cases same : i = position
     · subst same
       rw [at_] at read
       cases read
-      refine ⟨{ v with exitEpoch := getCurrentEpoch s, withdrawableEpoch := withdrawable },
+      exact ⟨{ v with exitEpoch := getCurrentEpoch s, withdrawableEpoch := w },
         by simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set, inside], rfl,
-        .inr ⟨chosen.2.2, rfl⟩⟩
+        .inr ⟨never, rfl⟩⟩
     · refine ⟨x, ?_, rfl, .inl rfl⟩
       simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
         Array.getElem?_set, Ne.symm same, ↓reduceIte]
       exact read
-  · cases step
-    exact .refl _
+  simp only [bind, Except.bind, pure, Except.pure] at step
+  -- A validator already exiting is kept; an entrant exits only with its activation `FAR`.
+  repeat' split at step
+  all_goals first
+    | (cases step; exact .refl _)
+    | (cases step; done)
+    | skip
+  · exact exit (beq_iff_eq.mp ‹(v.activationEpoch == FAR_FUTURE_EPOCH) = true›) _ _ step
+  · have chosen := ‹(false || isEligibleForActivation acc v) = true›
+    simp only [Bool.false_or, isEligibleForActivation, Bool.and_eq_true, beq_iff_eq,
+      decide_eq_true_eq] at chosen
+    exact absurd (beq_iff_eq.mpr chosen.2) ‹¬(v.activationEpoch == FAR_FUTURE_EPOCH) = true›
 
 /-! ## The seat updates of an epoch -/
 
