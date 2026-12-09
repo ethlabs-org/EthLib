@@ -820,6 +820,20 @@ This is an assumption, not a proof, like the honest XMSS votes above.
 - **Scope:** only the block-signature cuts move.
   `exists_honestBlock_gathersVotes` keeps `beforePq`, because from PQ no honest XMSS attestation or aggregate is modelled.
 
+### An honest PQ block cannot gather every vote of a long gap
+
+- **Obstruction:** `GathersVotes` says that after one honest block every honest member of every committee of the gap holds the timely target flag.
+  From PQ each vote is a single XMSS signature, and a block carries at most `MAX_ATTESTATIONS_ELECTRA` attestations, one per data, and `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signatures.
+  The PQ validator guide says so ([validator.md:345–347](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#attestations)): "After missed slots, the single attestations of several slots wait for one block and can exceed these limits."
+- **Evidence (kernel-checked):** `computeBlockAttestations_caps` in `Proofs/HonestBlockAttestationCap`.
+  The attestations that `computeBlockAttestations` builds are at most `MAX_ATTESTATIONS_ELECTRA`, and their signers sum to at most `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`.
+  With `MAX_ACTIVE_VALIDATORS = 2^14` and 32 slots, a mainnet slot's committees hold up to 512 attesters, so a gap of 3 slots holds up to 1536 > 1024 = `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` honest votes.
+  Honest votes of one slot share one data, so a gap of more than 8 slots also exceeds `MAX_ATTESTATIONS_ELECTRA`.
+- **No state-level control:** a counterexample on a concrete `BeaconState` would need committees from `get_beacon_committee`, whose shuffle does not reduce in the kernel.
+  So the evidence is the cap lemma and the arithmetic, not a state.
+- **Scope:** `exists_honestBlock_gathersVotes` keeps `beforePq` and its statement.
+  The PQ form, which gathers only what the caps allow, is the row of [#13 r404](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544255577), with its form in [7544482616](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544482616).
+
 ### Canonical PQ body wire and signature coverage
 
 The [independent wire review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7497376996) compares `e0a80393e` with pyspec `01c5c8943`.
