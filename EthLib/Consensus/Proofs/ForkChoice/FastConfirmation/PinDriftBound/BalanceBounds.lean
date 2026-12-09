@@ -1094,9 +1094,11 @@ theorem effective_le_max_pre {g z : ForkedBeaconState preset}
     effectiveAt z i ≤ preset.MAX_EFFECTIVE_BALANCE.toNat := by
   have capped := Internal.effective_le_cap_at shared genesis caps i
   have notElectra : ¬ Fork.pectra ≤ z.fork := Nat.not_le_of_lt before
+  have notPq : ¬ Fork.pq ≤ z.fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
   cases found : z.state.validators.data[i]? with
   | none => simp [effectiveAt, found]
-  | some w => simpa [PinTerms.capAt, found, withdrawalMaxEffectiveBalance, notElectra] using capped
+  | some w =>
+    simpa [PinTerms.capAt, found, withdrawalMaxEffectiveBalance, notElectra, notPq] using capped
 
 /-- Before Electra, a bound on an effective balance holds with its deposits cut to the cap.
 
@@ -1170,7 +1172,8 @@ theorem capAt_kind (h : Setting config checks g split fin pulled anc counted V)
     ⟨_, Array.getElem?_eq_getElem within⟩
   obtain ⟨aMin, aMax⟩ := Internal.cap_values_aligned h.aligned
   refine ⟨?_, aMin, aMax⟩
-  rw [Internal.capAt_of_found (z := (⟨fork, z⟩ : ForkedBeaconState preset)) electra found]
+  rw [Internal.capAt_of_found (z := (⟨fork, z⟩ : ForkedBeaconState preset)) electra h.beforePq
+    found]
   split
   · exact .inr rfl
   · exact .inl rfl
@@ -1617,7 +1620,8 @@ theorem c_ceiling (h : Setting config checks g split fin pulled anc counted V)
       Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps pre.chainSteps)
     obtain ⟨preMem, postMem⟩ := flip_path_mem pre step post cut
     have notSlot := Internal.step_flip_not_slot step
-      (Nat.le_trans h.electra (fork_le_of_chainSteps pre.chainSteps)) i insideM
+      (Nat.le_trans h.electra (fork_le_of_chainSteps pre.chainSteps))
+      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) h.beforePq) i insideM
       (Nat.not_lt.mpr flatM) largeN
     have capMin : PinTerms.capAt (⟨fork, split⟩ : ForkedBeaconState preset) i =
         preset.MIN_ACTIVATION_BALANCE.toNat := by omega
@@ -1989,16 +1993,15 @@ theorem prefix_envelope (h : Setting config checks g split fin pulled anc counte
   rw [← hB] at floorRound
   omega
 
-/-- A cap at a state of the Electra forks is at most the largest cap. -/
+/-- A cap at a state of the Electra forks is at most the top cap of its fork. -/
 theorem capAt_le_capMax {z : ForkedBeaconState preset} (caps : CapOrder preset)
     (electra : .pectra ≤ z.fork) (i : ℕ) :
-    PinTerms.capAt z i ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+    PinTerms.capAt z i ≤ (capMaxAt preset z.fork).toNat := by
   cases found : z.state.validators.data[i]? with
   | none => simp [PinTerms.capAt, found]
   | some w =>
-    have compounding := UInt64.le_iff_toNat_le.mp caps.compounding
-    rw [Internal.capAt_of_found electra found]
-    split <;> omega
+    simpa [PinTerms.capAt, found] using
+      UInt64.le_iff_toNat_le.mp (withdrawalMaxEffectiveBalance_le_capMaxAt caps z.fork w)
 
 /-- A key with an assigned exit epoch is inactive at every epoch from the exit on, along a run.
 
@@ -2040,13 +2043,15 @@ theorem exited_ceiling (h : Setting config checks g split fin pulled anc counted
   have inside : i < fin.validators.data.size := (Array.getElem?_eq_some_iff.mp found).1
   obtain ⟨shared⟩ := h.toFin
   have alignedMax := (Internal.cap_values_aligned h.aligned).2
-  have startCap := Internal.effectiveAt_le_capMax shared h.genesis h.caps i
+  have startCap := (Internal.effectiveAt_le_capMax shared h.genesis h.caps i).trans
+    (Internal.capMaxAt_le_electra h.caps h.beforePq)
   have capCeil : ∀ z ∈ run.balancePath,
       PinTerms.capAt z i ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := fun z member => by
-    obtain ⟨r1, -, -⟩ := Internal.balancePath_endpoint run
+    obtain ⟨r1, r2, -⟩ := Internal.balancePath_endpoint run
       (Run.nil : Run config checks ⟨fork, a⟩ ⟨fork, a⟩) (Nat.le_refl _) member
-    exact Internal.capAt_le_capMax h.caps (Nat.le_trans h.electra
-      (fork_le_of_chainSteps r1.chainSteps)) i
+    exact (Internal.capAt_le_capMax h.caps (Nat.le_trans h.electra
+      (fork_le_of_chainSteps r1.chainSteps)) i).trans (Internal.capMaxAt_le_electra h.caps
+        (Nat.lt_of_le_of_lt (fork_le_of_chainSteps r2.chainSteps) h.beforePq))
   have notFar : w.exitEpoch ≠ FAR_FUTURE_EPOCH := fun far => by
     have := getCurrentEpoch_succ_lt_farFuture h.twoSlots fin
     have := congrArg UInt64.toNat far
@@ -2207,8 +2212,8 @@ theorem riseQ_le (h : Setting config checks g split fin pulled anc counted V)
         Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) h.early
       exact Internal.epochRewards_le step altair nEarly v (Or.inl inside)
         preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat P
-        (.inr (Internal.effectiveAt_le_capMax (shared.append (fromFin.append pre)) h.genesis
-          h.caps v))
+        (.inr ((Internal.effectiveAt_le_capMax (shared.append (fromFin.append pre)) h.genesis
+          h.caps v).trans (Internal.capMaxAt_le_electra h.caps h.beforePq)))
         (.inr (rateAll (fromFin.append pre) (by simp only at mEpoch ⊢; omega))))
   have depthEq : (pinTerms config pulled anc fin).depth =
       (getCurrentEpoch pulled).toNat + 2 - anc.finalizedCheckpoint.epoch.toNat := rfl

@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalStatements
 public import EthLib.Consensus.Proofs.Transition.Committees
+public import EthLib.Consensus.Proofs.Transition.Totality.Bound
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.SourceWindowMargin
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalTransport
 import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
@@ -47,28 +48,40 @@ def exitReserveWithin (source : BeaconState preset fork) (epochs : ℕ) : ℕ :=
       else false}
 
 /-- The base value of a bound on the reserve over `epochs` epochs, at a total active balance,
-from Gloas.
+from Gloas, for a source at `fork`.
 
-It holds the churn of the window and one overshoot per queue.
+It holds the churn of the window and one overshoot per queue. An overshoot is one departure, of at
+most the largest effective balance at the fork, `capMaxAt`: `MAX_EFFECTIVE_BALANCE_ELECTRA`
+before PQ, and `MAX_EFFECTIVE_BALANCE_PQ` from PQ.
 From Electra, `Run.exitReserveWithin_le` bounds the reserve by it plus two further terms: the
 exits assigned before Electra, and a rise `R` per validator of the window. From PQ the handovers
 fall in the consolidation churn. -/
-def exitReserveBoundWithin (config : Config) (p : Preset) (total : Gwei) (epochs : ℕ) : ℕ :=
+def exitReserveBoundWithin (config : Config) (p : Preset) (fork : Fork) (total : Gwei)
+    (epochs : ℕ) : ℕ :=
   -- Each epoch adds the exit churn and the consolidation churn of that balance.
   --
   -- Two largest effective balances cover the exit and the consolidation that overshoot their churn.
   epochs * ((roundToIncrement p (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
       (total / config.CHURN_LIMIT_QUOTIENT_GLOAS))).toNat +
     (roundToIncrement p (total / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)).toNat) +
-  2 * p.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+  2 * (capMaxAt p fork).toNat
 
-/-- On mainnet, with 16384 seats of 2048 ETH, the base value over three epochs is 8704 ETH.
+/-- On mainnet before PQ, with 16384 seats of 2048 ETH, the base value over three epochs is
+8704 ETH.
 
 That is three epochs of 1024 ETH of exit churn and 512 ETH of consolidation churn, then 4096 ETH.
 It is a known answer for the formula, not a proved cap on the reserve. -/
 theorem exitReserveBoundWithin_mainnet :
-    exitReserveBoundWithin Config.mainnet Preset.mainnet (16384 * 2048 * 10 ^ 9) 3 =
+    exitReserveBoundWithin Config.mainnet Preset.mainnet .glamsterdam (16384 * 2048 * 10 ^ 9) 3 =
       8704 * 10 ^ 9 := by
+  decide
+
+/-- On mainnet from PQ, at the same total, the base value over three epochs is 20992 ETH.
+
+The churn is the same; the two overshoots are 8192 ETH each. -/
+theorem exitReserveBoundWithin_mainnet_pq :
+    exitReserveBoundWithin Config.mainnet Preset.mainnet .pq (16384 * 2048 * 10 ^ 9) 3 =
+      20992 * 10 ^ 9 := by
   decide
 
 /-- Active stake of the source state already scheduled to leave within three epochs. -/

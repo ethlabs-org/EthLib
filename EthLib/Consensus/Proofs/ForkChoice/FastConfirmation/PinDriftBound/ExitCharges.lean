@@ -1428,17 +1428,19 @@ private theorem compounding_of_cap {z : ForkedBeaconState preset} {i : ℕ}
     have plain : hasCompoundingWithdrawalCredential v = false := by simpa using not
     simp [found, withdrawalMaxEffectiveBalance, electra, getMaxEffectiveBalance, plain] at large
 
-/-- The cap of a validator is the largest effective balance if it compounds.
+/-- Before PQ, the cap of a validator is the largest effective balance if it compounds.
 
 Otherwise it is the activation balance. -/
 theorem capAt_of_found {z : ForkedBeaconState preset} {i : ℕ} {v : Validator}
-    (electra : .pectra ≤ z.fork) (found : z.state.validators.data[i]? = some v) :
+    (electra : .pectra ≤ z.fork) (early : z.fork < .pq)
+    (found : z.state.validators.data[i]? = some v) :
     PinTerms.capAt z i = if hasCompoundingWithdrawalCredential v = true then
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat else preset.MIN_ACTIVATION_BALANCE.toNat := by
   unfold PinTerms.capAt
   rw [found]
+  have after : ¬ Fork.pq ≤ z.fork := Nat.not_le_of_lt early
   by_cases compounds : hasCompoundingWithdrawalCredential v = true <;>
-    simp [withdrawalMaxEffectiveBalance, electra, getMaxEffectiveBalance, compounds]
+    simp [withdrawalMaxEffectiveBalance, electra, after, getMaxEffectiveBalance, compounds]
 
 /-- The activation balance and the largest balance are whole numbers of increments. -/
 theorem cap_values_aligned (aligned : MaxEffectiveBalancesAligned preset) :
@@ -1452,9 +1454,26 @@ theorem capAt_aligned (aligned : MaxEffectiveBalancesAligned preset)
     {z : ForkedBeaconState preset} (electra : .pectra ≤ z.fork) {i : ℕ} {w : Validator}
     (found : z.state.validators.data[i]? = some w) :
     PinTerms.capAt z i % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 := by
-  rw [Internal.capAt_of_found electra found]
   have values := Internal.cap_values_aligned aligned
-  split <;> first | exact values.1 | exact values.2
+  by_cases early : z.fork < .pq
+  · rw [Internal.capAt_of_found electra early found]
+    split <;> first | exact values.1 | exact values.2
+  -- From PQ a compounding cap is a stored number of increments, or the Electra cap.
+  have pq : Fork.pq ≤ z.fork := Nat.le_of_not_lt early
+  unfold PinTerms.capAt
+  rw [found]
+  simp only [Option.map_some, Option.getD_some, withdrawalMaxEffectiveBalance]
+  by_cases compounds : hasCompoundingWithdrawalCredential w = true
+  · simp only [pq, decide_true, compounds, Bool.and_self, ↓reduceIte]
+    split
+    · rename_i range
+      have small := (preset.MAX_EFFECTIVE_BALANCE_PQ).toNat_lt
+      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (show _ < 2 ^ 64 by omega)]
+      exact Nat.mul_mod_left _ _
+    · exact values.2
+  · simp only [pq, decide_true, compounds, Bool.and_false, Bool.false_eq_true, ↓reduceIte, electra,
+      getMaxEffectiveBalance]
+    exact values.1
 
 /-- From Electra, the upgrades of a slot keep the withdrawal credentials at each position.
 
@@ -1687,7 +1706,7 @@ A slot step keeps whether each validator of its first state compounds.
 
 The step starts at or after Electra. -/
 theorem step_flip_not_slot {m n : ForkedBeaconState preset} (step : Step config checks m n)
-    (electra : .pectra ≤ m.fork)
+    (electra : .pectra ≤ m.fork) (early : n.fork < .pq)
     (i : ℕ) (inside : i < m.state.validators.data.size)
     (flat : ¬preset.MIN_ACTIVATION_BALANCE.toNat < PinTerms.capAt m i)
     (large : preset.MIN_ACTIVATION_BALANCE.toNat < PinTerms.capAt n i) :
@@ -1702,12 +1721,13 @@ theorem step_flip_not_slot {m n : ForkedBeaconState preset} (step : Step config 
   have strict : preset.MIN_ACTIVATION_BALANCE.toNat <
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
     have large' := large
-    rw [Internal.capAt_of_found electraN foundN, switched] at large'
+    rw [Internal.capAt_of_found electraN early foundN, switched] at large'
     simpa using large'
   have plain : hasCompoundingWithdrawalCredential v = false := by
     by_contra compounds
     have yes : hasCompoundingWithdrawalCredential v = true := by simpa using compounds
-    rw [Internal.capAt_of_found electraM found, yes] at flat
+    rw [Internal.capAt_of_found electraM
+      (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early) found, yes] at flat
     simp at flat
     omega
   obtain ⟨w', found', same⟩ := slot_compounding_kept ok electra found
@@ -1744,19 +1764,20 @@ private theorem step_flip_balance {m n : ForkedBeaconState preset} (step : Step 
     cases step with
     | slot ok =>
       have inside := (Array.getElem?_eq_some_iff.mp found).1
-      exact absurd rfl (Internal.step_flip_not_slot (Step.slot ok) electra i inside flat large
-        ok)
+      exact absurd rfl (Internal.step_flip_not_slot (Step.slot ok) electra
+        (Nat.lt_trans early (by decide)) i inside flat large ok)
     | @block f s t engine signed due ok =>
       have electraF : .pectra ≤ f := electra
       obtain ⟨w, foundN, switched⟩ := compounding_of_cap electraF large
       have strict : preset.MIN_ACTIVATION_BALANCE.toNat <
           preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
-        rw [Internal.capAt_of_found electraF foundN, switched] at large
+        rw [Internal.capAt_of_found (z := ⟨f, t⟩) electraF (Nat.lt_trans early (by decide))
+          foundN, switched] at large
         simpa using large
       have plain : hasCompoundingWithdrawalCredential v = false := by
         by_contra compounds
         have yes : hasCompoundingWithdrawalCredential v = true := by simpa using compounds
-        rw [Internal.capAt_of_found electra found, yes] at flat
+        rw [Internal.capAt_of_found electra (Nat.lt_trans early (by decide)) found, yes] at flat
         simp at flat
         omega
       have replay := Step.balanceEvents_block (fork := f) early replayed
@@ -1804,7 +1825,8 @@ theorem step_flip_epoch {m n : ForkedBeaconState preset} (step : Step config che
   cases step with
   | slot ok =>
     exact absurd rfl
-      (Internal.step_flip_not_slot (Step.slot ok) electra i inside flat large ok)
+      (Internal.step_flip_not_slot (Step.slot ok) electra (Nat.lt_trans early (by decide)) i
+        inside flat large ok)
   | @block f s t engine signed due ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
     have processed := blockRun.processedOk
