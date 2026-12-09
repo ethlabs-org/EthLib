@@ -70,7 +70,7 @@ def unslashedBalancesOf (state : BeaconState preset fork) (voters : Option (List
 A slashed validator is left out, and the indices increase.
 
 From PQ the active validators are the attesting set, as `get_active_validator_indices` at spec
-7d9ddc33e says, and a state that does not hold the set of its epoch is an error. -/
+0272625d3 says, and a state that does not hold the set of its epoch is an error. -/
 def unslashedActiveBalances (state : BeaconState preset fork) :
     Except AccessorError (List (ValidatorIndex × Gwei)) := do
   -- From PQ, the attesting set of the current epoch.
@@ -83,11 +83,11 @@ def unslashedActiveBalances (state : BeaconState preset fork) :
 
 A committee weighs the total balance of the unslashed active validators, over the epoch's slots.
 
-From PQ, as `calculate_committee_fraction` at spec [7d9ddc33e] (WIP mirror of
-pq-fast/gloas-min-ring 7d9ddc33e), they are those of the attesting set of the epoch after that of
+From PQ, as `calculate_committee_fraction` at spec [0272625d3] (WIP mirror of
+pq-fast/gloas-min-ring 0272625d3), they are those of the attesting set of the epoch after that of
 the state, whose overflow is an error.
 
-[7d9ddc33e]: https://github.com/ethlabs-org/consensus-specs/blob/7d9ddc33e/specs/_features/pq/fork-choice.md#modified-calculate_committee_fraction
+[0272625d3]: https://github.com/ethlabs-org/consensus-specs/blob/0272625d3/specs/_features/pq/fork-choice.md#modified-calculate_committee_fraction
 -/
 def calculateCommitteeFraction (state : BeaconState preset fork) (committeePercent : UInt64) :
     Except ForkChoiceError Gwei := do
@@ -210,15 +210,15 @@ def groupVotes : List (ValidatorIndex × Gwei) → List ForkChoiceNode →
           groupVotes rest (if sums.contains node then nodes else node :: nodes)
             (sums.insert node (sums.getD node 0 + balance.toNat))
 
-/-- PQ `get_fork_choice_indices`, at spec [7d9ddc33e] (WIP mirror of pq-fast/gloas-min-ring
-7d9ddc33e): the validators whose latest messages fork choice counts, by the attesting sets that a
+/-- PQ `get_fork_choice_indices`, at spec [0272625d3] (WIP mirror of pq-fast/gloas-min-ring
+0272625d3): the validators whose latest messages fork choice counts, by the attesting sets that a
 state holds.
 
 When the state is at most one epoch behind the store they are the attesting sets of the state's
 epoch and of the next, in increasing order; further behind, the core of the state's epoch only.
 The next epoch is computed first, and its overflow is an error.
 
-[7d9ddc33e]: https://github.com/ethlabs-org/consensus-specs/blob/7d9ddc33e/specs/_features/pq/fork-choice.md#new-get_fork_choice_indices
+[0272625d3]: https://github.com/ethlabs-org/consensus-specs/blob/0272625d3/specs/_features/pq/fork-choice.md#new-get_fork_choice_indices
 -/
 def getForkChoiceIndices (state : BeaconState preset fork) (pq : .pq ≤ fork) :
     Except ForkChoiceError (List ValidatorIndex) := do
@@ -234,7 +234,7 @@ def getForkChoiceIndices (state : BeaconState preset fork) (pq : .pq ≤ fork) :
 
 /-- The index and effective balance of each validator whose vote counts in a state: before PQ the
 unslashed active validators; from PQ the unslashed validators of `get_fork_choice_indices`, as
-`get_attestation_score` at spec 7d9ddc33e reads them. -/
+`get_attestation_score` at spec 0272625d3 reads them. -/
 def forkChoiceBalances (state : BeaconState preset fork) :
     Except ForkChoiceError (List (ValidatorIndex × Gwei)) :=
   if pq : .pq ≤ fork then
@@ -276,7 +276,7 @@ def scoreFromTally (tally : VoteTally) (node : ForkChoiceNode) : Except ForkChoi
 
 Only the validators active and not slashed in the given state count, and no equivocator does; from
 PQ, the unslashed validators of `get_fork_choice_indices`, as `get_attestation_score` at spec
-7d9ddc33e. -/
+0272625d3. -/
 def getAttestationScore (node : ForkChoiceNode) (state : BeaconState preset fork) :
     Except ForkChoiceError Gwei :=
   -- The tally of the state, read for the node.
@@ -297,7 +297,7 @@ def getProposerScore : Except ForkChoiceError Gwei := do
 /-- Whether a head holds less weight than a share of a committee.
 
 Its weight counts its votes in the justified state, and every equivocator of its committees; from
-PQ, every such equivocator whose votes fork choice counts, as `is_head_weak` at spec 7d9ddc33e. -/
+PQ, every such equivocator whose votes fork choice counts, as `is_head_weak` at spec 0272625d3. -/
 def isHeadWeak (headRoot : Root) : Except ForkChoiceError Bool := do
   -- The threshold is `REORG_HEAD_WEIGHT_THRESHOLD` percent of a committee, in the justified state.
   let justifiedState ← store.checkpointState store.justifiedCheckpoint
@@ -308,7 +308,7 @@ def isHeadWeak (headRoot : Root) : Except ForkChoiceError Bool := do
   -- The weight of the head starts at the votes for its pending node in the justified state.
   let votes ← store.getAttestationScore config ⟨headRoot, .pending⟩ justifiedState
   let mut headWeight : Nat := votes.toNat
-  -- From PQ only the equivocators whose votes fork choice counts (spec 7d9ddc33e).
+  -- From PQ only the equivocators whose votes fork choice counts (spec 0272625d3).
   let voters ← if pq : .pq ≤ fork then
       pure (some (← store.getForkChoiceIndices config justifiedState pq))
     else pure none
