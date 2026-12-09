@@ -194,10 +194,14 @@ theorem shareSum_applyPendingDeposit {s t : BeaconState preset fork} {deposit : 
     shareSum t epoch ≤ shareSum s epoch + deposit.amount.toNat := by
   have moved : t.slashings = s.slashings ∧ t.pendingDeposits = s.pendingDeposits ∧
       supplyPotential t epoch ≤ supplyPotential s epoch + deposit.amount.toNat := by
-    rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨-, added⟩
+    rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
+      ⟨-, _, added, same | ⟨_, _, -, same⟩⟩
     · exact ⟨rfl, rfl, Nat.le_add_right _ _⟩
     · exact (increaseBalance_potential raised epoch).2
-    · exact addValidatorToRegistry_potential matched added epoch
+    -- From PQ a registration of the key writes only the registrations.
+    all_goals
+      rw [same]
+      exact addValidatorToRegistry_potential matched added epoch
   obtain ⟨slashings, pending, bound⟩ := moved
   rw [supplyPotential_eq_shared, supplyPotential_eq_shared] at bound
   -- The slashed balances stay, and so does the queue.
@@ -430,13 +434,14 @@ private theorem shareSum_creditRaise {lowered raised frozen : BeaconState preset
   simp only [BeaconState.putBalance] at read
   -- The raised effective balance is at most the old one plus the amount.
   have raisedLe : (min (sum - amount % preset.EFFECTIVE_BALANCE_INCREMENT)
-      (getMaxEffectiveBalance preset v)).toNat ≤ v.effectiveBalance.toNat + amount.toNat := by
+      (withdrawalMaxEffectiveBalance preset fork v)).toNat ≤
+        v.effectiveBalance.toNat + amount.toNat := by
     have small : (amount % preset.EFFECTIVE_BALANCE_INCREMENT).toNat ≤ sum.toNat := by
       rw [UInt64.toNat_mod, summed.2]
       exact Nat.le_trans (Nat.mod_le _ _) (Nat.le_add_left _ _)
     have below := UInt64.le_iff_toNat_le.mp
       (Std.min_le_left (a := sum - amount % preset.EFFECTIVE_BALANCE_INCREMENT)
-        (b := getMaxEffectiveBalance preset v))
+        (b := withdrawalMaxEffectiveBalance preset fork v))
     rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr small), summed.2] at below
     omega
   unfold shareSum
@@ -684,6 +689,85 @@ theorem sharedPotential_reserveRewards {a b : BeaconState preset fork} {epoch : 
   · subst edge
     exact Nat.le_refl _
 
+/-- From PQ, a step of the seat pass does not raise the supply potential.
+
+It keeps the slashings and the queue of pending deposits. -/
+private def SeatLow (epoch : Nat) (s t : BeaconState preset fork) : Prop :=
+  supplyPotential t epoch ≤ supplyPotential s epoch ∧ t.slashings = s.slashings ∧
+    t.pendingDeposits = s.pendingDeposits
+
+/-- A seat booking writes the churn, the records and at most an activation epoch. -/
+private theorem seatLow_moveToAttestingSet {epoch : Nat} {s t : BeaconState preset fork}
+    {pq : .pq ≤ fork} {index : ValidatorIndex} {amount : Gwei} {booked : Epoch}
+    (moved : moveToAttestingSet config s pq index amount = .ok (t, booked)) :
+    SeatLow epoch s t := by
+  unfold moveToAttestingSet at moved
+  obtain ⟨⟨churned, _⟩, churnOk, rest⟩ := bind_ok_iff.mp moved
+  obtain ⟨run, same⟩ := computeConsolidationEpochAndUpdateChurn_steps churnOk
+  simp only [ConsolidationChurnRun.result, Prod.mk.injEq] at same
+  obtain ⟨rfl, rfl⟩ := same
+  obtain ⟨v, found, rest⟩ := bind_ok_iff.mp rest
+  split at rest
+  · obtain ⟨u, set, done⟩ := bind_ok_iff.mp rest
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at done
+    obtain ⟨rfl, rfl⟩ := done
+    rw [setValidator_eq_setValidatorAt] at set
+    obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
+    have stored := getValidator_eq_ok_iff.mp found
+    rw [Array.getElem?_eq_getElem inside, Option.some.injEq] at stored
+    refine ⟨supplyPotential_putValidator _ inside _ epoch fun balance => ?_, rfl, rfl⟩
+    rw [stored]
+    exact Nat.le_of_eq (potentialShare_congr rfl rfl rfl rfl balance epoch)
+  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at rest
+    obtain ⟨rfl, rfl⟩ := rest
+    exact ⟨Nat.le_refl _, rfl, rfl⟩
+
+/-- From PQ, the seat pass does not raise the rest of the supply potential.
+
+Its bookings write records and activation epochs, and its exits start from no exit. -/
+private theorem sharedPotential_seatPass {epoch : Nat} {s pruned seated t : BeaconState preset fork}
+    {pq : .pq ≤ fork} (prunedOk : pruneAttesterRecords s pq = .ok pruned)
+    (seatedOk : processSeatUpdates config pruned pq = .ok seated)
+    (exitedOk : exitUnseatedEntrants config seated pq = .ok t) :
+    sharedPotential t epoch ≤ sharedPotential s epoch := by
+  have refl : ∀ a : BeaconState preset fork, SeatLow epoch a a :=
+    fun _ => ⟨Nat.le_refl _, rfl, rfl⟩
+  have trans : ∀ {a m b : BeaconState preset fork}, SeatLow epoch a m → SeatLow epoch m b →
+      SeatLow epoch a b :=
+    fun one two => ⟨two.1.trans one.1, two.2.1.trans one.2.1, two.2.2.trans one.2.2⟩
+  have pruning : SeatLow epoch s pruned := by
+    obtain ⟨_, rfl⟩ := pruneAttesterRecords_eq prunedOk
+    exact refl _
+  have seating : SeatLow epoch pruned seated :=
+    processSeatUpdates_of (SeatLow epoch) refl trans
+      (fun moved => seatLow_moveToAttestingSet moved)
+      (fun replace => by
+        unfold replaceAttestingValidator at replace
+        obtain ⟨⟨moved, _⟩, moveOk, replace⟩ := bind_ok_iff.mp replace
+        have first := seatLow_moveToAttestingSet (epoch := epoch) moveOk
+        dsimp only at replace
+        repeat' split at replace
+        all_goals first
+          | (cases replace; done)
+          | (simp only [pure, Except.pure, Except.ok.injEq] at replace
+             subst replace
+             exact first))
+      seatedOk
+  -- An unseated entrant starts to exit from no exit, which lowers its share.
+  have exiting : SeatLow epoch seated t :=
+    exitUnseatedEntrants_of (SeatLow epoch) refl trans
+      (fun found far _ _ set => by
+        obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
+        have stored := getValidatorAt_eq_ok_iff.mp found
+        rw [Array.getElem?_eq_getElem inside, Option.some.injEq] at stored
+        refine ⟨supplyPotential_putValidator _ inside _ epoch fun balance => ?_, rfl, rfl⟩
+        rw [stored]
+        apply potentialShare_le_of_far far <;> rfl) exitedOk
+  obtain ⟨bound, slashings, -⟩ := trans pruning (trans seating exiting)
+  rw [supplyPotential_eq_shared, supplyPotential_eq_shared,
+    slashedBalanceSum_eq_of_slashings slashings] at bound
+  omega
+
 /-- A stage after the reserve rewards does not raise the rest of the supply potential.
 
 The epoch must be at least the next one. -/
@@ -711,6 +795,13 @@ theorem sharedPotential_edge {current : Epoch} {epoch : Nat} {stage : EpochStage
     · subst edge
       exact Nat.le_refl _
   case effectiveBalances => exact sharedPotential_processEffectiveBalanceUpdates edge
+  case seats =>
+    simp only [Edge] at edge
+    split at edge
+    · obtain ⟨_, _, prunedOk, seatedOk, exitedOk⟩ := edge
+      exact sharedPotential_seatPass prunedOk seatedOk exitedOk
+    · subst edge
+      exact Nat.le_refl _
   -- The other stages keep the registry, the balances and the queue.
   case payments =>
     have records := edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
