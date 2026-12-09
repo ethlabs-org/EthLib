@@ -377,7 +377,9 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
         exact drawCapped first firstMember
       · rw [cap]
         have := UInt64.le_iff_toNat_le.mp le
-        simpa only [withdrawalMaxEffectiveBalance, notElectra, ↓reduceIte] using this
+        have notPq : ¬ Fork.pq ≤ fork := fun pq => notElectra (Nat.le_trans (by decide) pq)
+        simpa only [withdrawalMaxEffectiveBalance, notElectra, notPq, decide_false,
+          Bool.false_and, Bool.false_eq_true, ↓reduceIte] using this
     have fewFlagged : flagged.validators.data.size ≤ 2 ^ 40 := by
       rw [size]
       exact few boundary

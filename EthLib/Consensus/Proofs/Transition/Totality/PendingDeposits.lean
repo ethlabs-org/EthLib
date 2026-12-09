@@ -663,7 +663,7 @@ theorem applyPendingDepositPq_total_of_bids {config : Config} (checks : Signatur
     (delay : (getCurrentEpoch state).toNat +
       config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64)
     {first : Epoch} (start : computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first)
-    {cap n k : Nat} (caps : ∀ v, (getMaxEffectiveBalance preset v).toNat ≤ cap)
+    {cap n k : Nat} (caps : ∀ v, (withdrawalMaxEffectiveBalance preset fork v).toNat ≤ cap)
     -- Each effective balance is at most its cap.
     (capped : EffectiveBalancesCapped state)
     (cost : cap / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1 ≤ k)
@@ -698,7 +698,6 @@ theorem applyPendingDepositPq_total_of_bids {config : Config} (checks : Signatur
     -- The seat balance is at most the cap, or at most the credited balance.
     have frozen : v.effectiveBalance.toNat ≤ cap := by
       have own := capped v (Array.getElem_mem idx)
-      simp only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte] at own
       exact (UInt64.le_iff_toNat_le.mp own).trans (caps v)
     have rounded := toNat_roundToIncrement preset
       (state.balances.data[i.toUInt64.toNat] + d.amount)
@@ -707,10 +706,11 @@ theorem applyPendingDepositPq_total_of_bids {config : Config} (checks : Signatur
       rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
     have seatCap := UInt64.le_iff_toNat_le.mp (show min
       (roundToIncrement preset (state.balances.data[i.toUInt64.toNat] + d.amount))
-      (getMaxEffectiveBalance preset v) ≤ getMaxEffectiveBalance preset v from Std.min_le_right ..)
+      (withdrawalMaxEffectiveBalance preset fork v) ≤ withdrawalMaxEffectiveBalance preset fork v
+      from Std.min_le_right ..)
     have seatBalance := UInt64.le_iff_toNat_le.mp (show min
       (roundToIncrement preset (state.balances.data[i.toUInt64.toNat] + d.amount))
-      (getMaxEffectiveBalance preset v) ≤
+      (withdrawalMaxEffectiveBalance preset fork v) ≤
         roundToIncrement preset (state.balances.data[i.toUInt64.toNat] + d.amount)
       from Std.min_le_left ..)
     have maxCap := caps v
@@ -720,7 +720,7 @@ theorem applyPendingDepositPq_total_of_bids {config : Config} (checks : Signatur
         isRefillCandidate state pq i.toUInt64 = true → preset.MIN_ACTIVATION_BALANCE < churn →
         (max v.effectiveBalance (min (roundToIncrement preset
           (state.balances.data[i.toUInt64.toNat] + d.amount))
-          (getMaxEffectiveBalance preset v))).toNat + churn.toNat ≤ 2 ^ 64 := by
+          (withdrawalMaxEffectiveBalance preset fork v))).toNat + churn.toNat ≤ 2 ^ 64 := by
       intro churn churnOk candidate enabled
       obtain ⟨beside, own⟩ := churn_room pq quotient (Nat.le_of_lt room) (by omega)
         (Array.getElem?_eq_getElem idx) candidate dominated rates churnOk enabled
@@ -749,7 +749,7 @@ theorem applyPendingDepositPq_total_of_bids_of_two {config : Config} (checks : S
     (delay : (getCurrentEpoch state).toNat +
       config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64)
     {first : Epoch} (start : computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first)
-    {cap n k : Nat} (caps : ∀ v, (getMaxEffectiveBalance preset v).toNat ≤ cap)
+    {cap n k : Nat} (caps : ∀ v, (withdrawalMaxEffectiveBalance preset fork v).toNat ≤ cap)
     (capped : EffectiveBalancesCapped state)
     (cost : cap / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1 ≤ k)
     (reserve : (max (state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat +
@@ -788,7 +788,7 @@ theorem passPendingDepositsPq_total_of_bids {config : Config} (checks : Signatur
     (delay : (getCurrentEpoch state).toNat +
       config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64)
     {first : Epoch} (start : computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first)
-    {cap k : Nat} (caps : ∀ v, (getMaxEffectiveBalance preset v).toNat ≤ cap)
+    {cap k : Nat} (caps : ∀ v, (withdrawalMaxEffectiveBalance preset fork v).toNat ≤ cap)
     (cost : cap / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1 ≤ k)
     (reserve : (max (state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat +
       min ds.length preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat * k < 2 ^ 64)
@@ -855,7 +855,7 @@ theorem passPendingDepositsPq_total_of_bids_of_two {config : Config} (checks : S
     (delay : (getCurrentEpoch state).toNat +
       config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64)
     {first : Epoch} (start : computeActivationExitEpoch preset (getCurrentEpoch state) = .ok first)
-    {cap k : Nat} (caps : ∀ v, (getMaxEffectiveBalance preset v).toNat ≤ cap)
+    {cap k : Nat} (caps : ∀ v, (withdrawalMaxEffectiveBalance preset fork v).toNat ≤ cap)
     (cost : cap / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1 ≤ k)
     (reserve : (max (state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)) first).toNat +
       min ds.length preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat * k < 2 ^ 64) :
