@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.HonestAttestationList
+public import EthLib.Consensus.Proofs.HonestBlockAttestationCap
 public import EthLib.Consensus.Proofs.HonestBlockInput
 import EthLib.Consensus.Proofs.Containers.Block
 import EthLib.Consensus.Proofs.Containers.State
@@ -16,6 +17,8 @@ import EthLib.Consensus.Proofs.Transition.SyncAggregate
 From Altair, the block passes, with its signature and its state root checked.
 
 It carries honest attestations of some committees, or from Electra honest aggregates of slots.
+
+From PQ it carries the groups that the honest collector emits.
 
 On mainnet a block holds at most 128 attestations before Electra, and 8 from Electra.
 
@@ -1226,6 +1229,184 @@ theorem processBlock_honestBlock_honestSlotAggregate [LawfulSszType (BeaconBlock
     inside honestIndex => carried _ _
       (marked data member rooted committeeIndex committee below committeeOk index inside
         honestIndex)⟩
+
+/-- From PQ, the steps of an honest block that carries the collector's groups pass.
+
+The collector reads the state at the slot, before the block.
+
+The data of each group is that of a recent slot before the block, with the source of its epoch.
+
+Its index, the payload vote, is below 2, and 0 on a block of its own slot.
+
+The base reward curve has room, and the preset has a committee position per slot.
+
+Its signature cap is within the attesters of one slot.
+
+The other conditions are those of `processBlock_honestBlock_honestSlotAggregate` that bind at PQ.
+
+Each member of each group then holds the timely target flag of its target epoch.
+
+That needs the state to hold the target root for the first slot of the target epoch. -/
+theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody preset .pq)]
+    [NeZero preset.SYNC_COMMITTEE_SIZE.toNat] {budget scoreBound : Nat}
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    {state : BeaconState preset .pq} {proposerKey : Signatures.SecretKey}
+    {block : BeaconBlock preset .pq} {engine : ExecutionEngine preset .pq}
+    (honestBlock : HonestBlock config state proposerKey block)
+    (owned : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
+      validator.pubkey = Signatures.skToPk proposerKey ∧ validator.slashed = false)
+    (fresh : state.latestBlockHeader.slot < state.slot)
+    (inTree : state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
+    (periodFits :
+      preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
+    (scores : InactivityScoresMatch state)
+    (sized : SszType.Sized block.body)
+    (withdraws : ∀ parented headed : BeaconState preset .pq,
+      processParentExecutionPayload config .bls state (by decide) block.body = .ok parented →
+      processBlockHeader parented block = .ok headed → ∃ withdrawn,
+        processWithdrawals headed (by decide) (fun before => absurd before (by decide)) =
+          .ok withdrawn)
+    (roots : preset.RootsReachPreviousEpoch)
+    (gloasRoots : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat)
+    (slotRoom : state.slot.toNat + preset.SLOTS_PER_HISTORICAL_ROOT.toNat < 2 ^ 64)
+    (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
+    (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    (incrementLe : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ preset.largestEffectiveBalance)
+    (holds : WithinBudget budget scoreBound state)
+    (participation : ParticipationMatches state)
+    (paymentRoom : ∀ payment ∈ (state.builderPendingPayments (by decide)).elements.toList,
+      payment.weight.toNat + budget < 2 ^ 64)
+    (pqRoom : BaseRewardRoom state)
+    (positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat)
+    (signatureBudget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
+      preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
+    {singles : List SingleAttestationPq}
+    {groups : List (AttestationData × List SingleAttestationPq)}
+    (collected : CollectedGroups config .bls state singles groups block.body.attestations.data)
+    (room : budget + groups.length * (state.validators.data.size *
+      (64 * preset.baseRewardCeiling) / 448) +
+        state.validators.data.size * (64 * preset.baseRewardCeiling) < 2 ^ 64)
+    (recent : ∀ g ∈ groups, g.1.target.epoch = getPreviousEpoch state ∨
+      g.1.target.epoch = getCurrentEpoch state)
+    (slotEpoch : ∀ g ∈ groups, g.1.target.epoch = computeEpochAtSlot preset g.1.slot)
+    (past : ∀ g ∈ groups, g.1.slot.toNat < state.slot.toNat)
+    (early : ∀ g ∈ groups,
+      g.1.slot.toNat + preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat ≤ state.slot.toNat)
+    (source : ∀ g ∈ groups, g.1.source =
+      if g.1.target.epoch = getCurrentEpoch state then state.currentJustifiedCheckpoint
+      else state.previousJustifiedCheckpoint)
+    (indexed : ∀ g ∈ groups,
+      g.1.index < 2 ∧ (isAttestationSameSlot state g.1 = .ok true → g.1.index = 0)) :
+    ∃ after, processBlock config .bls engine state block = .ok after ∧
+      ∀ g ∈ groups, getBlockRoot state g.1.target.epoch = .ok g.1.target.root →
+        ∀ m ∈ g.2, TargetFlagAt (recentParticipation after (by decide)
+          (g.1.target.epoch == getCurrentEpoch state)) m.attesterIndex.toNat := by
+  obtain ⟨proposer, found, pubkey, unslashed⟩ := owned
+  have lengths : block.body.attestations.data.toList.length = groups.length :=
+    collected.2.2.length_eq.symm
+  -- The block carries no attester slashing, so it counts only the bits of the groups.
+  have signedPq : getAttestationSignatureCount block.body ≤
+      preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat := by
+    have folded : ∀ (l : List (Attestation preset .pq)) n,
+        l.foldl (fun n a => n + a.aggregationBits.bits.count true) n =
+          n + (l.map (·.aggregationBits.bits.count true)).sum := by
+      intro l
+      induction l with
+      | nil => simp
+      | cons a l ih => intro n; simp [ih, Nat.add_assoc]
+    unfold getAttestationSignatureCount
+    rw [honestBlock.attesterSlashings, ← Array.foldl_toList, folded]
+    simpa using CollectedGroups.signers_le collected
+  obtain ⟨after, attested, marked, processed, carried⟩ := processBlock_honestBlock_of_attested
+    (by decide) apart honestBlock ⟨proposer, found, pubkey, unslashed⟩ fresh (fun _ => inTree)
+    (fun before => absurd before (by decide)) periodFits
+    (fun before => absurd before (by decide)) (fun before => absurd before (by decide))
+    (fun _ before => absurd before (by decide)) scores (fun _ => sized)
+    (fun before => absurd before (by decide)) (fun _ => withdraws) (fun during => absurd during.2
+      (by decide)) roots slotRoom increment scaled incrementLe holds participation
+    (by rw [lengths]; exact room) (fun before => absurd before (by decide))
+    (fun _ => by
+      rw [← Array.length_toList, lengths]
+      exact collected.1)
+    (fun _ => signedPq)
+    (fun attested => ∀ g ∈ groups, getBlockRoot state g.1.target.epoch = .ok g.1.target.root →
+      ∀ m ∈ g.2, TargetFlagAt (recentParticipation attested (by decide)
+        (g.1.target.epoch == getCurrentEpoch state)) m.attesterIndex.toNat)
+    fun input kept proposerI => by
+      have holdsI := kept.budget _ _ holds
+      have slotI := kept.slot
+      have validatorsI := kept.validators
+      have currentI : getCurrentEpoch input = getCurrentEpoch state := by
+        unfold getCurrentEpoch
+        rw [slotI]
+      have previousI : getPreviousEpoch input = getPreviousEpoch state := by
+        unfold getPreviousEpoch
+        rw [currentI]
+      have proposerInside : block.proposerIndex.toNat < state.validators.data.size := by
+        unfold getValidator at found
+        split at found
+        · rename_i located
+          exact (Array.getElem?_eq_some_iff.mp located).1
+        · cases found
+      -- From PQ the active indices read the registry and the attester records, both kept.
+      have activeI : ∀ epoch,
+          getActiveValidatorIndices input epoch = getActiveValidatorIndices state epoch := by
+        intro epoch
+        simp only [getActiveValidatorIndices, getAttesterIndices, isAttestingValidator,
+          getAttesterRecord?, validatorsI, kept.records]
+      -- The data of each group is of the previous or the current epoch.
+      have bounds : ∀ g ∈ groups,
+          getPreviousEpoch state ≤ computeEpochAtSlot preset g.1.slot ∧
+            computeEpochAtSlot preset g.1.slot ≤ getCurrentEpoch state := by
+        intro g member
+        rw [← slotEpoch g member]
+        have := getPreviousEpoch_le state
+        rcases recent g member with same | same <;> rw [same]
+        · exact ⟨UInt64.le_refl _, this⟩
+        · exact ⟨this, UInt64.le_refl _⟩
+      -- So the collector reads the same values on the input state.
+      have readsI : ∀ g ∈ groups,
+          AttesterReadsKept config (computeEpochAtSlot preset g.1.slot) state input :=
+        fun g member =>
+          { committees := fun slot index same =>
+              kept.committees _ (bounds g member).1 (bounds g member).2 slot index same
+            count := by unfold getCommitteeCountPerSlot; rw [activeI]
+            domain := fun _ => by
+              simp only [getDomain, kept.forkVersions, kept.genesisValidatorsRoot, Option.getD_some]
+            registrations := kept.registrations }
+      have collectedI : CollectedGroups config .bls input singles groups
+          block.body.attestations.data :=
+        ⟨collected.1, collected.2.1, forall₂_imp_of_mem collected.2.2
+          fun g _ member group => group.transport (readsI g member)⟩
+      have pqRoomI : BaseRewardRoom input := by
+        unfold BaseRewardRoom activeEffectiveSum reserveEffectiveSum reserveEntry
+        rw [currentI, activeI, validatorsI]
+        exact pqRoom
+      have participationI : ParticipationMatches input := fun altair => by
+        rw [kept.previousParticipation, kept.currentParticipation, validatorsI]
+        exact participation altair
+      obtain ⟨attested, attestedOk, flagged⟩ := foldlM_processAttestation_collected
+        (state := input) state.latestBlockHeader.slot roots gloasRoots
+        (by rw [slotI]; exact slotRoom) increment scaled positions signatureBudget holdsI
+        participationI (paymentRoom_of_kept kept (fun _ => paymentRoom) (by decide)) pqRoomI
+        collectedI (by rw [validatorsI]; exact room)
+        (fun g member => by rw [previousI, currentI]; exact recent g member) slotEpoch
+        (fun g member => by rw [slotI]; exact past g member)
+        (fun g member => by rw [slotI]; exact early g member)
+        (fun g member => by
+          rw [currentI, kept.currentJustified, kept.previousJustified]
+          exact source g member)
+        (fun g member => by
+          rw [isAttestationSameSlot_congr kept.slot kept.blockRoots]
+          exact indexed g member)
+        ⟨block.proposerIndex, proposerI, by rw [validatorsI]; exact proposerInside⟩
+      refine ⟨attested, attestedOk, fun g member rooted m mIn => ?_⟩
+      have flag := flagged g member
+        (by simp only [getBlockRoot, getBlockRootAtSlot_congr slotI kept.blockRoots]; exact rooted)
+        m mIn
+      rw [currentI] at flag
+      exact flag
+  exact ⟨after, processed, fun g member rooted m mIn => carried _ _ (marked g member rooted m mIn)⟩
 
 /-- Before PQ, a block at the slot of a state that passes its steps passes them with both checks.
 
