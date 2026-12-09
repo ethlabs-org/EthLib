@@ -1113,7 +1113,9 @@ private theorem epoch_delayed_slashing_nondebit {x m n : ForkedBeaconState prese
   obtain ⟨reset, deposited, ⟨⟨justified, scored, rewarded, reserved, registered, after,
     justifiedOk, scoredOk, rewardedOk, reservedOk, registeredOk, slashOk, _⟩, rewards, limit,
     rewardReplay, reserveEvents, reserveReplay, _⟩, _, _, shape⟩ :=
-    funding_epoch_site processed epochReplay
+    funding_epoch_site
+      (Nat.lt_trans (Nat.lt_of_le_of_lt step.chainStep.fork_le early) (by decide)) processed
+      epochReplay
   obtain ⟨reserveAdded, reserveSplit, reserveSource⟩ := reserveReplay_events reserveReplay
   have quiet := replayRewards_induction
     (fun pre => ∀ e ∈ pre.2, e.source ≠ .slashings)
