@@ -4,6 +4,7 @@ public import EthLib.Base.Proofs.List
 public import EthLib.Base.Proofs.Uint64
 public import EthLib.Consensus.Config
 public import EthLib.Consensus.Proofs.Accessors
+public import EthLib.Consensus.Proofs.Accessors.DrawBounds
 public import EthLib.Consensus.Proofs.Transition.Operations
 public import Mathlib.Algebra.Order.BigOperators.Group.List
 public import Mathlib.Algebra.Order.Group.Nat
@@ -163,6 +164,16 @@ def capMaxAt (preset : Preset) (fork : Base.Fork) : Gwei :=
   if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_PQ
   else if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA
   else preset.MAX_EFFECTIVE_BALANCE
+
+/-- The cap of the draw of a fork is the largest cap of that fork. -/
+theorem drawCap_eq_capMaxAt (preset : Preset) (fork : Base.Fork) :
+    drawCap preset fork = (capMaxAt preset fork).toNat := by
+  unfold drawCap drawMax capMaxAt
+  by_cases pq : Fork.pq ≤ fork
+  · have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
+    rw [if_pos electra, if_pos pq, if_pos pq]
+  · rw [if_neg pq, if_neg pq]
+    split <;> rfl
 
 /-- The cap of a validator at a fork is at most the largest cap of that fork. -/
 theorem withdrawalMaxEffectiveBalance_le_capMaxAt {preset : Preset} (caps : CapOrder preset)
