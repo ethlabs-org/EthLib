@@ -1325,7 +1325,9 @@ From Heze it also changes nothing for BLS withdrawal credentials.
 
 Otherwise it adds a validator.
 
-From PQ it registers, stays as added if already registered, or exits at once (spec ff6b25d3e). -/
+From PQ it registers, stays as added if its index is already registered, or exits at once.
+
+The arms follow spec ff6b25d3e. -/
 theorem applyPendingDeposit_new_arms {deposit : PendingDeposit}
     (new : state.validators.data.findIdx? (·.pubkey == deposit.pubkey) = none)
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
@@ -1639,7 +1641,9 @@ It adds one at the end of the registry only when the deposit has a valid signatu
 
 From PQ an XMSS deposit needs no signature.
 
-From PQ it registers, stays as added if already registered, or exits at once (spec ff6b25d3e). -/
+From PQ it registers, stays as added if its index is already registered, or exits at once.
+
+The arms follow spec ff6b25d3e. -/
 theorem applyPendingDeposit_new_cases {deposit : PendingDeposit}
     (new : state.validators.data.findIdx? (·.pubkey == deposit.pubkey) = none)
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
@@ -1701,7 +1705,7 @@ theorem applyPendingDeposit_cases {deposit : PendingDeposit}
     --
     -- From PQ an XMSS deposit needs no signature.
     --
-    -- From PQ it registers, stays as added if already registered, or exits at once.
+    -- From PQ it registers, stays as added if its index is already registered, or exits at once.
     ((deposit.pubkey ∉ validatorKeys state ∧
         (isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
             deposit.amount deposit.signature = .ok true ∨
