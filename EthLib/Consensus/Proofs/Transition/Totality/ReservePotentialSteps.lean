@@ -503,4 +503,28 @@ theorem creditBound_leaverBound (config : Config) (budget registry : Nat) :
     preset.creditBound budget (Preset.leaverBound preset config budget registry) =
       preset.blockIssuance config budget registry := rfl
 
+/-- The form of the block step: a block pays its charge from the allowance of its slot.
+
+The block uses up that allowance, so the credit form takes no further `block` term.
+
+Only the deposits of the block are credited on top. -/
+theorem reserveInner_processBlock_of_charge {fork : Fork}
+    {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+    {s t : BeaconState preset fork} {budget registry high credit deposits : Nat}
+    {chained : Bool} (ok : processBlock config checks engine s block = .ok t)
+    (charge : reserveCharge config budget high t ≤
+      reserveCharge config budget high s +
+        (preset.reserveAllowance config budget registry chained).block +
+        preset.depositCredit deposits) :
+    preset.reserveInner config budget registry high chained credit t ≤
+      preset.reserveInner config budget registry high chained credit s +
+        preset.depositCredit deposits := by
+  have left := blocksLeft_processBlock (config := config) (checks := checks) high ok
+  have epoch : getCurrentEpoch t = getCurrentEpoch s := by
+    unfold getCurrentEpoch
+    rw [(frame_processBlock ok).slot]
+  unfold Preset.reserveInner
+  rw [epoch, ← left, Nat.add_mul, Nat.one_mul]
+  omega
+
 end EthLib.Consensus
