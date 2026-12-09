@@ -1468,8 +1468,8 @@ private theorem key_close (h : Setting config checks g split fin pulled anc coun
     ((toFin.append (fromFin.append tailC)).invariant h.genesis.invariant).effective_aligned
         h.aligned v.toNat
   have atMax : balanceAt ending v.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
-    Internal.effectiveAt_le_capMax (toFin.append (fromFin.append tailC)) h.genesis h.caps
-      v.toNat
+    (Internal.effectiveAt_le_capMax (toFin.append (fromFin.append tailC)) h.genesis h.caps
+      v.toNat).trans (Internal.capMaxAt_le_electra h.caps h.beforePq)
   -- the cap that `capFor` reads is the largest one off the low rate, and otherwise `cappedY`'s
   have capped : ∀ S U : ℕ, ((preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ U + 1 ∧ Cr + Fl ≤ S ∧
         gc + (D * q + D) ≤ Fl + Df * ((11 * q + 9) / 10 + 3)) ∨
@@ -1961,8 +1961,9 @@ private theorem key_core_frozen_from (h : Setting config checks g split fin pull
       tailC)))
       h.genesis h.caps v.toNat)
       (Nat.le_trans le
-        (Internal.capAt_le_capFor config pulled anc fin v.toNat (Internal.capAt_le_capMax h.caps
-          electra v.toNat)))
+        (Internal.capAt_le_capFor config pulled anc fin v.toNat
+          ((Internal.capAt_le_capMax (z := ⟨fork, pulled⟩) h.caps electra v.toNat).trans
+            (Internal.capMaxAt_le_electra h.caps h.beforePq))))
   have maxLe : M ≤ (pinTerms config pulled anc fin).ebUp v.toNat +
       preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
         ((Internal.syncD eventsF v.toNat + Internal.syncD events v.toNat +
@@ -2227,7 +2228,8 @@ theorem registry_frozen (h : Setting config checks g split fin pulled anc counte
           v.toNat
         have capsLater := Internal.cap_le_cap_of_run h.caps (fromC.append tail) v.toNat
         have forOf := Internal.capAt_le_capFor config pulled anc fin v.toNat
-          (Internal.capAt_le_capMax h.caps h.electra v.toNat)
+          ((Internal.capAt_le_capMax (z := ⟨fork, pulled⟩) h.caps h.electra v.toNat).trans
+            (Internal.capMaxAt_le_electra h.caps h.beforePq))
         exact ⟨by omega, Internal.short_start_floor h.bands.1
           (((toFin.append toC).invariant h.genesis.invariant).effective_aligned h.aligned v.toNat)
               capped
@@ -2268,8 +2270,8 @@ theorem registry_headroom (h : Setting config checks g split fin pulled anc coun
   obtain ⟨fromFin⟩ := h.fromFin
   obtain ⟨pre, -, -, aEarly, -⟩ :=
     DirectSafety.Apriori.Internal.Run.contains_step_facts member h.early
-  have capped := Internal.effectiveAt_le_capMax ((shared.append fromFin).append pre) h.genesis
-    h.caps i
+  have capped := (Internal.effectiveAt_le_capMax ((shared.append fromFin).append pre) h.genesis
+    h.caps i).trans (Internal.capMaxAt_le_electra h.caps (Nat.lt_trans aEarly (by decide)))
   have headroom := Internal.rise_of_notKept h i notKept
   unfold Internal.whistleEnv
   split_ifs <;> omega
@@ -2289,8 +2291,8 @@ private theorem key_core_headroom (h : Setting config checks g split fin pulled 
     (notKept : ¬ (pinTerms config pulled anc fin).keptArm v.toNat = true) :
     Internal.keyCeiling anc (fromFin.append tail) tailC highC eventsC events eventsF v.toNat := by
   obtain ⟨shared⟩ := h.toFin
-  have capped := Internal.effectiveAt_le_capMax (shared.append (fromFin.append tailC))
-    h.genesis h.caps v.toNat
+  have capped := (Internal.effectiveAt_le_capMax (shared.append (fromFin.append tailC))
+    h.genesis h.caps v.toNat).trans (Internal.capMaxAt_le_electra h.caps h.beforePq)
   have headroom := Internal.rise_of_notKept h v.toNat notKept
   have countedLe : balanceAt counted v.toNat ≤
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := capped

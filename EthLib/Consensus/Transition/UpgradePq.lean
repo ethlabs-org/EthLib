@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Transition.Upgrade
+public import EthLib.Consensus.Transition.UpgradeMerge
 import Std.Data.TreeSet
 
 /-!
@@ -90,7 +91,8 @@ def computeAttesterRecords (maxActive : UInt64) (pre : BeaconState preset .hegot
   return ((pqSignerIndices maxActive pre registered).toList.map fun index =>
     (⟨index.toUInt64, GENESIS_EPOCH, FAR_FUTURE_EPOCH⟩ : AttesterRecord)).toArray
 
-/-- Upgrade a Heze state at the PQ boundary, applying the validator assignments in registry order.
+/-- Upgrade a Heze state at the PQ boundary, applying the validator assignments in registry order,
+after merging the consolidation entries into their targets (`mergeConsolidationRegistrations`).
 
 The proposers of the upgrade epoch and of the lookahead are drawn again on the upgraded state.
 
@@ -98,6 +100,8 @@ So each of them is registered and active, and the upgrade fails when no register
 active. -/
 def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     Except TransitionError (BeaconState preset .pq) := do
+  -- From spec fa80959a1 (fork.md :145–206) the consolidation entries merge first.
+  let pre ← liftAccessor (mergeConsolidationRegistrations pre)
   let validators ← computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre
   let records ← computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre
   let bid := pre.latestExecutionPayloadBid (by decide)

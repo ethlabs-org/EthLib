@@ -256,7 +256,8 @@ private theorem effective_loss_le_of_routed_floor
     (v : Validator) (found : x.state.validators.data[i]? = some v)
     (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH) (debt : Nat)
     (floor : ∀ p ∈ tail.balancePath,
-      min (effectiveAt x i) (actualBalanceAt x i) ≤ actualBalanceAt p i + debt) :
+      min (effectiveAt x i) (actualBalanceAt x i) ≤ actualBalanceAt p i + debt)
+    (early : y.fork < .pq) :
     effectiveAt x i ≤ effectiveAt y i + (effectiveAt x i - actualBalanceAt x i) + debt +
       (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1) := by
   let amount := min (effectiveAt x i) (actualBalanceAt x i) - debt
@@ -272,9 +273,10 @@ private theorem effective_loss_le_of_routed_floor
   have value : reference.toNat = rounded := by
     dsimp [reference]
     rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' small]
-  have capped := shared.effectiveBalance_capped genesis caps v
+  have xEarly : x.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
+  have capped := shared.effectiveBalance_capped_of_lt_pq genesis caps xEarly v
     (Array.mem_of_getElem? found)
-  have bound := tail.effectiveAt_ge_of_balanceFloor caps i v found activated reference
+  have bound := tail.effectiveAt_ge_of_balanceFloor_of_lt_pq caps i v found activated reference
     (by
       rw [value]
       dsimp [rounded]
@@ -292,7 +294,7 @@ private theorem effective_loss_le_of_routed_floor
     (UInt64.le_iff_toNat_le.mpr (by
       have cap := UInt64.le_iff_toNat_le.mp capped
       rw [value]
-      omega))
+      omega)) early
   have remainder := Nat.mod_lt amount increment
   rw [value] at bound
   dsimp [rounded, amount] at *
@@ -1956,12 +1958,13 @@ theorem effective_loss_le_of_floor
     (v : Validator) (found : x.state.validators.data[i]? = some v)
     (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH) (debt : Nat)
     (floor : ∀ p ∈ tail.balancePath,
-      min (effectiveAt x i) (actualBalanceAt x i) ≤ actualBalanceAt p i + debt) :
+      min (effectiveAt x i) (actualBalanceAt x i) ≤ actualBalanceAt p i + debt)
+    (early : y.fork < .pq) :
     effectiveAt x i ≤ effectiveAt y i + (effectiveAt x i - actualBalanceAt x i) + debt +
       (if FirstDown tail i then preset.EFFECTIVE_BALANCE_INCREMENT.toNat else 0) := by
   by_cases drop : FirstDown tail i
   · have bound := effective_loss_le_of_routed_floor shared tail genesis caps increment
-      v found activated debt floor
+      v found activated debt floor early
     simp only [drop, ↓reduceIte]
     omega
   · have bound := effectiveAt_le_of_not_firstDown tail drop
@@ -1976,15 +1979,16 @@ theorem effective_loss_le_of_unslashed_traces
     (traces : ∀ p ∈ tail.balancePath, ∃ c,
       FloorTrace (min (effectiveAt x i) (actualBalanceAt x i)) base quotient
         ⟨actualBalanceAt x i, 0, effectiveAt x i, none⟩ c ∧
-      c.balance = actualBalanceAt p i ∧ c.debt ≤ debt ∧ c.slashedHigh = none) :
+      c.balance = actualBalanceAt p i ∧ c.debt ≤ debt ∧ c.slashedHigh = none)
+    (early : y.fork < .pq) :
     effectiveAt x i ≤ effectiveAt y i + (effectiveAt x i - actualBalanceAt x i) + debt +
       (if FirstDown tail i then preset.EFFECTIVE_BALANCE_INCREMENT.toNat else 0) :=
   effective_loss_le_of_floor shared tail genesis caps increment v found activated debt
-    fun p member => by
+    (fun p member => by
       obtain ⟨c, trace, balance, used, clean⟩ := traces p member
       have lower := FloorTrace.unslashed_balance_floor trace (by dsimp only; omega) clean
       rw [balance] at lower
-      omega
+      omega) early
 private theorem Stop.selected_effective_loss
     {tail : Run config checks x y} (stop : Stop tail i.toNat)
     (chosen : stop.charge = some c) (shared : Run config checks g x)
@@ -2039,7 +2043,7 @@ private theorem Stop.selected_effective_loss
     i v initial unslashed activated (min (effectiveAt x i.toNat) (actualBalanceAt x i.toNat))
     base quotient (Nat.min_le_left _ _) positive localGuards localReplay
   apply effective_loss_le_of_unslashed_traces shared stop.pre genesis caps increment
-    v initial activated _ base quotient
+    v initial activated _ base quotient _ (Nat.lt_trans early (by decide))
   simpa only [debt] using path
 theorem Stop.clean_read_of_endpoint
     {tail : Run config checks x y} (stop : Stop tail i)
