@@ -214,20 +214,26 @@ The spec's `process_epoch` runs the update after `process_proposer_lookahead`.
 It runs it before `process_ptc_window`; the model has no epoch schedule yet. -/
 theorem ptcEpoch_reads_after_update {s t : RingState preset} {target : Epoch}
     (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
-    (hold : RingHolds s (getCurrentEpoch s.beacon).toNat)
     (ok : processAttestingSetUpdate config rc s = .ok t)
     (targetAt : target.toNat = (getCurrentEpoch s.beacon).toNat + 2)
     (fork : s.beacon.forkVersions.epoch ≤ target) :
     getActiveValidatorIndices t target = .ok (sortedMembers (t.setAt target)) ∧
       (t.setAt target).epoch = target := by
-  obtain ⟨beacon, holdAfter⟩ := ringHolds_processAttestingSetUpdate lookahead hold ok
-  have window : inWindow ((getCurrentEpoch s.beacon).toNat + 1) target := by
-    unfold inWindow
-    omega
-  have forkAfter : t.beacon.forkVersions.epoch ≤ target := by rw [beacon]; exact fork
-  refine ⟨?_, (holdAfter target forkAfter).mpr window⟩
-  rw [getActiveValidatorIndices_of_inWindow holdAfter window]
-  simp [UInt64.not_lt.mpr forkAfter, sortedMembers]
+  -- The update writes one set, tagged with its epoch `current + 2`, into that epoch's slot.
+  obtain ⟨e, set, s₁, eAt, tag, beacon, -, rfl⟩ := processAttestingSetUpdate_eq ok
+  rw [lookahead, UInt64.toNat_one] at eAt
+  obtain rfl : e = target := UInt64.toNat_inj.mp (by omega)
+  have written : (s₁.withSet e set).setAt e = set := by
+    rw [setAt_withSet]
+    simp
+  have forkAfter : (s₁.withSet e set).beacon.forkVersions.epoch ≤ e := by
+    simp only [RingState.withSet, beacon]
+    exact fork
+  refine ⟨?_, by rw [written]; exact tag⟩
+  rw [getActiveValidatorIndices_ok_iff]
+  refine ⟨set, ?_, by rw [written]⟩
+  rw [getAttestingSet_eq forkAfter, written]
+  simp [tag]
 
 /-- Ordering: before `processAttestingSetUpdate`, the read of `current + 2` is stale. -/
 theorem ptcEpoch_stale_before_update {s : RingState preset} {target : Epoch}
