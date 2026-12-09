@@ -68,11 +68,87 @@ def AttestingSetsActive (state : BeaconState preset fork) : Prop :=
         state.validators.data[index.toNat]? = some validator →
           isActiveValidator validator epoch = true
 
+/-- From PQ, every set with a member that `getAttestingSet` returns is of a nearby epoch.
+
+Its epoch is at most `MIN_SEED_LOOKAHEAD + 1` after the current one. -/
+def AttestingSetsTagged (state : BeaconState preset fork) : Prop :=
+  ∀ (pq : .pq ≤ fork) (epoch : Epoch) (attestingSet : AttestingSet preset),
+    getAttestingSet state pq epoch = .ok attestingSet → attestingSet.members ≠ [] →
+      attestingSet.epoch.toNat ≤
+        (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1
+
+/-- A set that `getAttestingSet` returns is of the epoch read. -/
+theorem getAttestingSet_epoch {state : BeaconState preset fork} {pq : .pq ≤ fork}
+    {epoch : Epoch} {attestingSet : AttestingSet preset}
+    (readOk : getAttestingSet state pq epoch = .ok attestingSet) : attestingSet.epoch = epoch := by
+  unfold getAttestingSet at readOk
+  split at readOk
+  · cases readOk
+    rfl
+  simp only [bind, Except.bind] at readOk
+  split at readOk
+  · cases readOk
+  split at readOk
+  · rename_i fresh
+    cases readOk
+    exact beq_iff_eq.mp fresh
+  · simp [throw, throwThe, MonadExceptOf.throw] at readOk
+
+/-- The window of the set epochs, read at the epoch of the read. -/
+theorem AttestingSetsTagged.read_le {state : BeaconState preset fork}
+    (tagged : AttestingSetsTagged state) {pq : .pq ≤ fork} {epoch : Epoch}
+    {attestingSet : AttestingSet preset}
+    (readOk : getAttestingSet state pq epoch = .ok attestingSet)
+    (nonempty : attestingSet.members ≠ []) :
+    epoch.toNat ≤ (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 :=
+  getAttestingSet_epoch readOk ▸ tagged pq epoch attestingSet readOk nonempty
+
+/-- A state keeps the window of the set epochs, given three facts.
+
+It has the same fork epoch and ring of sets, and its current epoch is no earlier. -/
+theorem AttestingSetsTagged.of_kept {state after : BeaconState preset fork}
+    (versions : after.forkVersions.epoch = state.forkVersions.epoch)
+    (ring : after.attestingSets = state.attestingSets)
+    (later : (getCurrentEpoch state).toNat ≤ (getCurrentEpoch after).toNat)
+    (tagged : AttestingSetsTagged state) : AttestingSetsTagged after := by
+  intro pq epoch attestingSet readOk nonempty
+  have same : getAttestingSet after pq epoch = getAttestingSet state pq epoch := by
+    unfold getAttestingSet
+    rw [versions, ring]
+  have := tagged pq epoch attestingSet (same ▸ readOk) nonempty
+  omega
+
+/-- A step keeps every read of an attesting set: the fork epoch and the ring are the same. -/
+def SetsKept (state after : BeaconState preset fork) : Prop :=
+  after.forkVersions.epoch = state.forkVersions.epoch ∧ after.attestingSets = state.attestingSets
+
+theorem SetsKept.refl (state : BeaconState preset fork) : SetsKept state state :=
+  ⟨rfl, rfl⟩
+
+theorem SetsKept.trans {first second third : BeaconState preset fork}
+    (one : SetsKept first second) (two : SetsKept second third) : SetsKept first third :=
+  ⟨two.1.trans one.1, two.2.trans one.2⟩
+
+/-- A step that writes neither the fork versions nor the ring keeps them. -/
+theorem SetsKept.of_eq {state after : BeaconState preset fork}
+    (versions : after.forkVersions = state.forkVersions := by rfl)
+    (ring : after.attestingSets = state.attestingSets := by rfl) : SetsKept state after :=
+  ⟨congrArg (·.epoch) versions, ring⟩
+
+/-- A step that keeps the sets keeps each read of them. -/
+theorem SetsKept.getAttestingSet_eq {state after : BeaconState preset fork}
+    (kept : SetsKept state after) (pq : .pq ≤ fork) (epoch : Epoch) :
+    getAttestingSet after pq epoch = getAttestingSet state pq epoch := by
+  unfold getAttestingSet
+  rw [kept.1, kept.2]
+
 /-- The attesting sets of a state are well formed: the bundle that a run proves.
 
 Every set that `getAttestingSet` returns has no repeated member.
 
-Each member names a validator of the registry that is active at the epoch of the read. -/
+Each member names a validator of the registry that is active at the epoch of the read.
+
+Each set with a member is of an epoch at most `MIN_SEED_LOOKAHEAD + 1` after the current one. -/
 structure AttestingSetsWellFormed (state : BeaconState preset fork) : Prop where
   /-- No set repeats a member. -/
   nodup : AttestingSetsNodup state
@@ -80,12 +156,14 @@ structure AttestingSetsWellFormed (state : BeaconState preset fork) : Prop where
   inRange : AttestingSetsInRange state
   /-- Each member is active at the epoch of its set. -/
   active : AttestingSetsActive state
+  /-- Each set with a member is of an epoch near the current one. -/
+  tagged : AttestingSetsTagged state
 
 /-- Before PQ the attesting sets are well formed, since no set is read. -/
 theorem AttestingSetsWellFormed.of_lt (before : fork < .pq) (state : BeaconState preset fork) :
     AttestingSetsWellFormed state :=
   ⟨fun pq => absurd pq (Nat.not_le_of_lt before), fun pq => absurd pq (Nat.not_le_of_lt before),
-    fun pq => absurd pq (Nat.not_le_of_lt before)⟩
+    fun pq => absurd pq (Nat.not_le_of_lt before), fun pq => absurd pq (Nat.not_le_of_lt before)⟩
 
 /-- Before PQ no member of an attesting set is read, so none is outside the registry. -/
 theorem AttestingSetsInRange.of_lt (before : fork < .pq) (state : BeaconState preset fork) :
@@ -169,11 +247,14 @@ def EffectiveBalancesAligned (state : BeaconState preset fork) : Prop :=
 
 /-- Each largest effective balance of the preset is a whole number of increments.
 
-These are the largest before Electra, the activation balance and the largest from Electra. -/
+These are the largest before Electra, the activation balance and the largest from Electra.
+
+From PQ the largest stored cap is one too, since a merge target's effective balance can be it. -/
 def MaxEffectiveBalancesAligned (preset : Preset) : Prop :=
   preset.MAX_EFFECTIVE_BALANCE % preset.EFFECTIVE_BALANCE_INCREMENT = 0 ∧
     preset.MIN_ACTIVATION_BALANCE % preset.EFFECTIVE_BALANCE_INCREMENT = 0 ∧
-    preset.MAX_EFFECTIVE_BALANCE_ELECTRA % preset.EFFECTIVE_BALANCE_INCREMENT = 0
+    preset.MAX_EFFECTIVE_BALANCE_ELECTRA % preset.EFFECTIVE_BALANCE_INCREMENT = 0 ∧
+    preset.MAX_EFFECTIVE_BALANCE_PQ % preset.EFFECTIVE_BALANCE_INCREMENT = 0
 
 /-- The mainnet preset has aligned largest values. -/
 theorem maxEffectiveBalancesAligned_mainnet : MaxEffectiveBalancesAligned Preset.mainnet := by
@@ -201,10 +282,10 @@ theorem withdrawalMaxEffectiveBalance_aligned (maxAligned : MaxEffectiveBalances
       simp only [UInt64.toNat_mod, UInt64.toNat_ofNat', Nat.toUInt64_eq, UInt64.toNat_zero]
       rw [Nat.mod_eq_of_lt fits]
       exact Nat.mul_mod_left _ _
-    · exact maxAligned.2.2
+    · exact maxAligned.2.2.1
   · split
     · split
-      · exact maxAligned.2.2
+      · exact maxAligned.2.2.1
       · exact maxAligned.2.1
     · exact maxAligned.1
 
@@ -1275,6 +1356,17 @@ theorem getCommitteeCountPerSlotChecked_ok {state : BeaconState preset fork} {ep
   obtain rfl := getActiveValidatorIndicesChecked_ok checked
   obtain ⟨-, value⟩ := ofNatChecked_ok_iff.mp convertedOk
   rw [getCommitteeCountPerSlot, ← value, Nat.toUInt64_eq, UInt64.ofNat_toNat]
+
+/-- A beacon committee that has a value read the checked count of the epoch of its slot, which
+agrees with the pure count. -/
+theorem getCommitteeCountPerSlotChecked_of_getBeaconCommittee {state : BeaconState preset fork}
+    {slot : Slot} {index : CommitteeIndex} {committee : Array ValidatorIndex}
+    (computed : getBeaconCommittee state slot index = .ok committee) :
+    getCommitteeCountPerSlotChecked state (computeEpochAtSlot preset slot) =
+      .ok (getCommitteeCountPerSlot state (computeEpochAtSlot preset slot)) := by
+  simp only [getBeaconCommittee, bind_ok_iff] at computed
+  obtain ⟨_, shuffledOk, -⟩ := computed
+  exact getCommitteeCountPerSlotChecked_of_attesterShuffle shuffledOk
 
 /-- A beacon committee that has a value is one committee cut from the active indices.
 

@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.Invariants
 public import EthLib.Consensus.Proofs.Transition.Upgrade
 public import EthLib.Consensus.Proofs.Transition.ForkBoundary
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 
 /-!
 # Preservation of the deposit carry
@@ -109,7 +110,7 @@ theorem EpochStage.Edge.depositCarry {stage : EpochStage}
   -- The laws leave out justification, the payments and the rotation of the flags.
   cases stage
   case justification | payments | participation =>
-    exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.1
+    exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.1
   case pendingDeposits => exact absurd rfl other
   all_goals exact absurd ⟨nofun, nofun, nofun, nofun⟩ ordinary
 
@@ -168,16 +169,30 @@ private theorem kept_upgradeNext {s : ForkedBeaconState preset}
   · obtain ⟨_, upgraded, rfl⟩ := ok
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     rfl
-  -- PQ copies the carry of the Heze state into its first state.
+  -- PQ copies the carry of the Heze state into its first state: the merge, the attesting sets and
+  -- the restart of the departure queues leave it alone.
   · obtain ⟨_, upgraded, rfl⟩ := ok
-    simp only [upgradeToPq, bind_ok_iff] at upgraded
-    obtain ⟨_, _, _, _, upgraded⟩ := upgraded
+    obtain ⟨merged, mid, merge, upgraded, restarted⟩ := upgradeToPq_merged upgraded
+    obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+    obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
+    unfold upgradeToPqMerged at upgraded
+    obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
+    obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
+    obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
+    dsimp only at upgraded
     split at upgraded
-    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, exists_eq_left'] at upgraded
-      -- A lookahead drawn after the copy, as from 8bcc4c8f3, writes only the lookahead.
-      obtain ⟨_, _, rfl⟩ := upgraded
-      rfl
+    case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at upgraded
+    simp only [pure, Except.pure, bind, Except.bind] at upgraded
+    split at upgraded
     · cases upgraded
+    rename_i sets setsOk
+    split at upgraded
+    · cases upgraded
+    simp only [Except.ok.injEq] at upgraded
+    subst upgraded
+    rw [liftAccessor, mapError_ok_iff] at setsOk
+    rw [upgradeAttestingSets_frame setsOk]
+    rfl
 
 /-- The upgrades of a slot keep the deposit carry, at every fork. -/
 theorem depositCarry_processUpgrades {s t : ForkedBeaconState preset}

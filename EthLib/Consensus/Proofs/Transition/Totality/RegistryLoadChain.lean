@@ -167,10 +167,12 @@ theorem processInactivityUpdates_total_of_registryLoad {fork : Fork}
     (finalized : FinalizedSettled state) (scored : InactivityScoresMatch state)
     (sized : ParticipationMatches state)
     (fits : ∀ score ∈ (state.inactivityScores altair).data,
-      score.toNat + config.INACTIVITY_SCORE_BIAS.toNat < 2 ^ 64) :
+      score.toNat + config.INACTIVITY_SCORE_BIAS.toNat < 2 ^ 64)
+    (inRange : AttestingSetsInRange state)
+    (heldPrevious : AttestingSetHeld state (getPreviousEpoch state)) :
     ∃ after, processInactivityUpdates config state altair = .ok after := by
   have size : state.validators.data.size ≤ registryLoad state := Nat.le_add_right _ _
   exact processInactivityUpdates_total config altair (Nat.le_trans size loaded) finalized scored
-    sized fits
+    sized fits inRange heldPrevious
 
 end EthLib.Consensus
