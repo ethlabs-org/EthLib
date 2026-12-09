@@ -349,11 +349,12 @@ private theorem processParentExecutionPayload_honest (gloas : .glamsterdam ≤ f
   -- A full parent checks the root of its requests, which are empty, then settles its payment.
   · unfold processParentExecutionPayload applyParentExecutionPayload processParentRequests
     by_cases pq : .pq ≤ fork
-    · -- From PQ the preregistrations and the exits run, both on empty lists.
+    · -- From PQ the late registrations, the preregistrations and the exits run, on empty lists.
       have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
-      obtain ⟨-, -, later⟩ := pqEmpty heze
+      obtain ⟨registrations, -, later⟩ := pqEmpty heze
       obtain ⟨exitRequests, preregistrations⟩ := later pq
       simp [full, honest.parentRequestsRoot gloas full, pq, exitRequests, preregistrations,
+        registrations,
         ensure, deposits, withdrawals, consolidations, builderDeposits, exits, settledOk,
         liftAccessor, writeCircular, sphr, ↓reduceDIte, Except.mapError, bind, Except.bind, pure,
         Except.pure]

@@ -715,6 +715,32 @@ private theorem Moved.setValidator {index : Nat} {validator : Validator} {epoch 
   · exact ⟨now, by simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
       Array.getElem?_set, same, ↓reduceIte]; exact atNow, nowLike⟩
 
+/-- From PQ a late registration keeps what a voter keeps, and the epoch.
+
+It writes only one eligibility epoch and the registrations. -/
+private theorem moved_lateRegistration {pq : .pq ≤ fork}
+    {request : ValidatorPQRegistrationRequest} {index : Nat} {validator : Validator}
+    {epoch : Epoch} {first second third : BeaconState preset fork}
+    (held : Moved index validator epoch first second)
+    (computed : processValidatorPqRegistrationRequestPq second pq request = .ok third) :
+    Moved index validator epoch first third ∧ getCurrentEpoch third = getCurrentEpoch second := by
+  rcases processValidatorPqRegistrationRequestPq_eq computed with rfl |
+    ⟨position, inside, _, eligibility, -, -, -, rfl⟩
+  · exact ⟨held, rfl⟩
+  obtain ⟨balance, pending, now, atNow, like⟩ := held
+  refine ⟨⟨balance, pending, ?_⟩, rfl⟩
+  by_cases same : position = index
+  · subst same
+    rw [Array.getElem?_eq_getElem inside, Option.some.injEq] at atNow
+    subst atNow
+    exact ⟨{ second.validators.data[position] with activationEligibilityEpoch := eligibility },
+      by simp [writeLateRegistration, BeaconState.putValidator,
+        Serialization.Ssz.RootedForkList.data_set, inside], like⟩
+  · refine ⟨now, ?_, like⟩
+    simp only [writeLateRegistration, BeaconState.putValidator,
+      Serialization.Ssz.RootedForkList.data_set, Array.getElem?_set, same, ↓reduceIte]
+    exact atNow
+
 /-- From PQ an exit request by a PQ key keeps what a voter keeps, and the slot.
 
 When it exits the voter, the voter still may not withdraw in the epoch. -/
@@ -804,7 +830,16 @@ private theorem moved_processParentExecutionPayload {gloas : .glamsterdam ≤ fo
         (fun _ _ _ ok => frame_processBuilderExitRequest ok) exitsOk)
     have epoch : getCurrentEpoch exited = getCurrentEpoch state := by
       simp only [getCurrentEpoch, frame.slot]
-    obtain ⟨_, pre, exits⟩ := bind_ok_iff.mp last
+    obtain ⟨_, registered, rest⟩ := bind_ok_iff.mp last
+    obtain ⟨_, pre, exits⟩ := bind_ok_iff.mp rest
+    -- From PQ the late registrations run first.
+    have lateHeld := foldlM_ok_invariant_of_mem
+      (fun u => Moved index validator (getCurrentEpoch state) state u ∧
+        getCurrentEpoch u = getCurrentEpoch state)
+      (fun u _ v _ held ok => by
+        obtain ⟨next, same⟩ := moved_lateRegistration held.1 ok
+        exact ⟨next, same.trans held.2⟩)
+      ⟨moved, epoch⟩ registered
     have preHeld := foldlM_ok_invariant_of_mem
       (fun u => Moved index validator (getCurrentEpoch state) state u ∧
         getCurrentEpoch u = getCurrentEpoch state)
@@ -817,7 +852,7 @@ private theorem moved_processParentExecutionPayload {gloas : .glamsterdam ≤ fo
           | obtain ⟨_, _, eq⟩ := bind_ok_iff.mp ok
             cases eq
             exact ⟨held.1.still (Still.of_eq rfl rfl rfl index), held.2⟩)
-      ⟨moved, epoch⟩ pre
+      lateHeld pre
     exact (foldlM_ok_invariant_of_mem
       (fun u => Moved index validator (getCurrentEpoch state) state u ∧
         getCurrentEpoch u = getCurrentEpoch state)

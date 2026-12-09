@@ -1989,7 +1989,8 @@ private theorem parent_queueAppend_requests {fork : Fork}
 /-- From Gloas, the payload of the parent appends to the queue only entries not yet withdrawable.
 
 Its withdrawal requests append them, and its other steps keep the queue. From PQ these include
-the preregistrations and the exit requests, which exit a validator or keep the state. -/
+the late registrations, which write only an eligibility epoch, the preregistrations and the exit
+requests, which exit a validator or keep the state. -/
 private theorem parent_queueAppend {fork : Fork} {s t : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks s gloas body = .ok t) :
@@ -2001,13 +2002,19 @@ private theorem parent_queueAppend {fork : Fork} {s t : BeaconState preset fork}
   · exact .of_same (PartialsSame.refl _)
   · exact (parent_queueAppend_requests settledOk depositsOk withdrawalsOk consolidationsOk
       buildersOk exitsOk).trans_same fun _ => rfl
-  · obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, preregistered,
-      requested, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk,
-      exitsOk, preregisteredOk, requestedOk, -, rfl⟩ := applyParentExecutionPayload_ok_of_pq pq
-      applied
+  · obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, registered,
+      preregistered, requested, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, registeredOk, preregisteredOk, requestedOk, -, rfl⟩ :=
+      applyParentExecutionPayload_ok_of_pq pq applied
+    have late : PartialsSame exited registered :=
+      PartialsSame.foldlM (fun _ _ _ called => by
+        rcases processValidatorPqRegistrationRequestPq_eq called with rfl |
+          ⟨_, _, _, _, _, _, _, rfl⟩
+        · exact PartialsSame.refl _
+        · exact fun _ => rfl) registeredOk
     exact (parent_queueAppend_requests settledOk depositsOk withdrawalsOk consolidationsOk
       buildersOk exitsOk).trans_same
-      ((partialsSame_parentPq preregisteredOk requestedOk).trans fun _ => rfl)
+      ((late.trans (partialsSame_parentPq preregisteredOk requestedOk)).trans fun _ => rfl)
 
 /-- From Electra, the queue of a block over the state that its withdrawals start from.
 

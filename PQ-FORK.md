@@ -1396,7 +1396,7 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
   The bundle `Config.UpgradeDelayFits` states `MIN_VALIDATOR_WITHDRAWABILITY_DELAY ≤ UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` and `0 < UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`, proved for mainnet and minimal (2^8 ≤ 2^14).
   The statements that read `delay` and the chain theorems that cross the upgrade take it as a parameter hypothesis, as `Config.CommitteeWindowsFit` is taken.
   Control: `upgrade_delay_escape` with `E = 9`, `UD = 1`, `D = 5`: exit 8 keeps, withdrawable goes from 13 to 10.
-- `Kept.eligible` and `Run.eligibility_le_finalized` become `eligibility ≤ finalized ∨ (.pq ≤ fork ∧ PqScheduled v)`.
+- Historical, replaced by r623 (see [A late registration writes an eligibility epoch in a block](#a-late-registration-writes-an-eligibility-epoch-in-a-block)): `Kept.eligible` and `Run.eligibility_le_finalized` became `eligibility ≤ finalized ∨ (.pq ≤ fork ∧ PqScheduled v)`.
   `PqScheduled` holds for a replaced signer, whose eligibility marks the handover, and for an entrant scheduled through churn, whose activation is at least its eligibility plus `MAX_SEED_LOOKAHEAD`.
   Control: `eligible_obstruction`: a winning admission at epoch 10 with finalized 0 writes eligibility 11 and activation 15, and the replaced signer gets eligibility 15.
 - `CapStep.frozen`: `old exit = new exit ∨ (.pq ≤ h ∧ new exit = PQ_FORK_EPOCH)`, where `h` is the destination fork, for the exit that the upgrade lowers.
@@ -2649,6 +2649,29 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
   - `deposits` holds the rest, at most `MAX_PENDING_DEPOSITS_PER_EPOCH` of them, since the seat input has at most that many new validators.
 - Form: #13/7556148946, accepted at r557.
 
+## A late registration writes an eligibility epoch in a block
+
+- **Spec:** b002504af pq/beacon-chain.md:2658–2713. From PQ, a validator PQ registration request is a late registration. It sets `activation_eligibility_epoch = current_epoch + 1` on an active, unexited, unregistered validator.
+- **Why statements change (r582, forms r592):** a block, through its parent payload, no longer keeps every eligibility epoch. Activation epochs are kept, and so is activity: the pin's active-index test reads no eligibility epoch.
+- **Control:** `review/pq-late-registration/MarksControl.lean` is a one-request control, kernel-checked, on the minimal-preset state of `PqRing.EnterCoreControl` at epoch 10. One late registration of validator 2 moves its (eligibility, activation) epochs from (0, 0) to (11, 0). It is not a whole-block or reachable-run counterexample.
+- **The exception, named:** `MarksKeptExcept epoch` (MarksKept.lean) keeps activation epochs, and eligibility epochs except that, from PQ, an active validator's may become `epoch + 1`.
+  `marksKeptExcept_processValidatorPqRegistrationRequestPq` and `marksKeptExcept_lateRegistrations` read the late registrations.
+- **`marksKept_processParentExecutionPayload` (MarksKept.lean):** before PQ it is `marksKept_processParentExecutionPayload_of_lt_pq`, with the old statement. At every fork, `marksKeptExcept_processParentExecutionPayload` (Invariants) gives `MarksKeptExcept (getCurrentEpoch state) state after`.
+- **`marksKept_processBlock` (Invariants):** at every fork, `marksKeptExcept_processBlock` gives `MarksKeptExcept (getCurrentEpoch state) state after`. Before PQ, `marksKept_processBlock_of_lt_pq` keeps the old statement.
+- **Statements kept:** `activationKept_processBlock` and ActiveKept's `forkActiveKept_processBlock`. The new `forkActiveKept_of_activeKept` reads activity alone, since the active-index test is the ordinary activity test (aea8).
+- **Q across a block (r592, in aea8's form), shared with L8's NearExitHandover:**
+  - **The counterexample:** with one slot per epoch, the current epoch can be `2^64 − 2`. A late registration there sets the eligibility epoch of an activated validator to `2^64 − 1 = FAR`, which breaks Q.
+  - **The premise:** `room_of_slotsPerEpoch (slots : SLOTS_PER_EPOCH ≠ 1)` gives `current.toNat + 1 ≠ FAR.toNat`. With no slots per epoch, `UInt64` division gives epoch 0.
+  - `eligibleKept_processBlock` (EligibilityAssigned) and `activatedEligible_processBlock_any` (EligibilityPrePq) take `room : .pq ≤ fork → current.toNat + 1 ≠ FAR.toNat`, required only from PQ.
+  - `activatedEligible_processBlock` (EligibilityAppended, PQ only) takes `room : current.toNat + 1 ≠ FAR.toNat`. `activatedEligible_processBlock_of_lt_pq` keeps the old, premise-free statement before PQ.
+  - `Step.activatedEligible_of_pq` and `Run.activatedEligible` take `slots : preset.SLOTS_PER_EPOCH ≠ 1`, which holds at mainnet (32) and minimal (8).
+  - L8's `nearExitKept_processBlock` (NearExitHandover) takes the same `room`, required only from PQ. `nearExitKept_stateTransition`, `nearExitKept_processBlock_pq` and `nearExitKept_stateTransition_pq` take `slots : preset.SLOTS_PER_EPOCH ≠ 1` and discharge it with `room_of_slotsPerEpoch`. Their conclusions are unchanged.
+- **`Run.eligibility_le_finalized` (ActivationExitOrder, r623):** a late registration writes eligibility epoch current + 1 on an activated validator, which lies above the finalized epoch until finality reaches it.
+  It now concludes `eligibility ≤ finalized ∨ (.pq ≤ last.fork ∧ activation < eligibility)`.
+  The strict inequality is a consequence of a late write; it does not identify a validator as late-registered, nor trace one registration. `Run.eligibility_le_finalized_of_lt_pq` keeps the old statement, which PinDriftBound's BalanceBounds and ExitCharges read before PQ.
+  Internally `Elig` also records that the activation is at most the current epoch, so a later activation-queue write keeps the eligibility past the activation.
+  Control: open. No run-level counterexample is proved; the one-request control above is the only kernel check.
+
 ## The reserved switch lemmas take the Electra path
 
 - **Declarations:** `switchToCompoundingValidator_lookup` and `endpointCover_switch` in `Proofs/DirectSafety/Apriori/Reserved/Operations`, `reservedReplay_switchToCompounding` and the private `reserveCut_switch` in `SlotReplay`, `endpointCover_processConsolidationRequest` (Operations) and `reservedReplay_consolidationRequest` (`Common`).
@@ -2704,3 +2727,4 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
 - **`Run.eligibility_le_finalized` (ActivationExitOrder, r623):** a late registrant is activated, and its eligibility epoch, current + 1, lies above the finalized epoch until finality passes it.
   It now concludes `eligibility ≤ finalized ∨ (.pq ≤ last.fork ∧ activation < eligibility)`. `Run.eligibility_le_finalized_of_lt_pq` keeps the old statement, which PinDriftBound's BalanceBounds and ExitCharges read before PQ.
   Internally `Elig` also records that the activation is at most the current epoch, so a later activation-queue write keeps the eligibility past the activation.
+

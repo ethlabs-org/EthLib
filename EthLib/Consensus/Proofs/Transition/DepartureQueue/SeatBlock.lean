@@ -6,6 +6,8 @@ import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Frames
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Sites
 -- The proofs use the private lemmas that each step keeps the attester records.
 import all EthLib.Consensus.Proofs.Transition.Invariants
+-- The proofs use the private lemma that a late registration keeps the lifecycle.
+import all EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.BlockStep
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.BuilderRequests
@@ -257,6 +259,45 @@ private theorem IndexedPqExitSites.withdrawalRequest {fork : Fork} (electra : .p
     fun called member => (read called member).1⟩,
     (sameSizes_processWithdrawalRequest ok).1.trans_le indexable⟩
 
+/-- From PQ a late registration writes one eligibility epoch and a registration.
+
+Activity, effective balances, exits and the queues stay. -/
+private theorem IndexedPqExitSites.lateRegistration {fork : Fork} {pq : .pq ≤ fork}
+    (electra : .pectra ≤ fork) {s t : BeaconState preset fork}
+    {request : ValidatorPQRegistrationRequest}
+    (ok : processValidatorPqRegistrationRequestPq s pq request = .ok t) :
+    IndexedPqExitSites config electra s t := by
+  have grows := (frame_processValidatorPqRegistrationRequestPq ok).registryGrows
+  have life := registryLifecycle_lateRegistration ok
+  rcases processValidatorPqRegistrationRequestPq_eq ok with rfl |
+    ⟨position, inside, index, eligibility, -, -, -, rfl⟩
+  · exact .refl _
+  -- Each position reads the same validator, up to its eligibility epoch.
+  have read : ∀ i, (writeLateRegistration s pq position inside index eligibility
+      request.pqData).validators.data[i]? = (s.validators.data[i]?).map fun v =>
+        if i = position then { v with activationEligibilityEpoch := eligibility } else v := by
+    intro i
+    simp only [writeLateRegistration, BeaconState.putValidator,
+      Serialization.Ssz.RootedForkList.data_set, Array.getElem?_set]
+    by_cases same : position = i
+    · subst same
+      simp [inside]
+    · simp [same, Ne.symm same]
+  refine .of_sites (.of_queues life ⟨grows, ⟨rfl, fun epoch _ i => ?_⟩, fun i _ => ?_⟩ rfl
+    (fun i old next found found' far notFar => ?_) rfl) fun indexable => ?_
+  · simp only [isActiveAt, read]
+    cases s.validators.data[i]? <;> simp only [Option.map_none, Option.map_some]
+    split <;> rfl
+  · simp only [effectiveAt, read]
+    cases s.validators.data[i]? <;> simp only [Option.map_none, Option.map_some]
+    split <;> rfl
+  · rw [read, found] at found'
+    simp only [Option.map_some, Option.some.injEq] at found'
+    subst found'
+    split at notFar <;> exact absurd far notFar
+  · unfold BeaconState.RegistryIndexable at indexable ⊢
+    simpa [writeLateRegistration, BeaconState.putValidator] using indexable
+
 /-- A voluntary exit request of a parent payload keeps the state or initiates an exit. -/
 private theorem IndexedPqExitSites.exitRequest {fork : Fork} (pq : .pq ≤ fork)
     (electra : .pectra ≤ fork) {s t : BeaconState preset fork} {request : VoluntaryExitRequest}
@@ -333,9 +374,10 @@ private theorem parentPayload_calls_pq {fork : Fork} (pq : .pq ≤ fork)
   · exact ⟨[], [], .refl _, .of_data rfl, .nil _ _, .nil _ _, by simp, by simp⟩
   -- The arm before PQ does not occur.
   · exact absurd pq (Nat.not_le_of_lt early)
-  obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, preregistered,
-    requested, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk,
-    preregisteredOk, requestedOk, -, rfl⟩ := applyParentExecutionPayload_ok_of_pq pq applied
+  obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, registered,
+    preregistered, requested, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+    buildersOk, exitsOk, registeredOk, preregisteredOk, requestedOk, -, rfl⟩ :=
+    applyParentExecutionPayload_ok_of_pq pq applied
   -- The payment, the deposit requests and the withdrawal requests.
   have settledSites : IndexedPqExitSites config electra s settled := by
     obtain ⟨kept, validators, queues⟩ := settle_sitePrefix electra settledOk
@@ -373,7 +415,8 @@ private theorem parentPayload_calls_pq {fork : Fork} (pq : .pq ≤ fork)
     foldlM_ok_invariant BeaconState.RegistryIndexable
       (fun _ _ _ bound step => (sameSizes_processConsolidationRequest step).1.trans_le bound)
       withdrawnIndexable consolidationsOk
-  -- The builder requests, the preregistrations, the exit requests and the payload record.
+  -- The builder requests, the late registrations, the preregistrations, the exit requests and
+  -- the payload record.
   have builderSites : IndexedPqExitSites config electra consolidated builderDeposited :=
     .fold (fun _ _ _ step => by
       obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders step
@@ -382,7 +425,9 @@ private theorem parentPayload_calls_pq {fork : Fork} (pq : .pq ≤ fork)
     .fold (fun _ _ _ step => by
       obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders step
       exact .of_same electra rfl rfl rfl rfl) exitsOk
-  have preregisteredSites : IndexedPqExitSites config electra exited preregistered :=
+  have registeredSites : IndexedPqExitSites config electra exited registered :=
+    .fold (fun _ _ _ step => .lateRegistration electra step) registeredOk
+  have preregisteredSites : IndexedPqExitSites config electra registered preregistered :=
     .fold (fun _ _ _ step => by
       obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq step
       exact .of_same electra rfl rfl rfl rfl) preregisteredOk
@@ -392,8 +437,8 @@ private theorem parentPayload_calls_pq {fork : Fork} (pq : .pq ≤ fork)
       executionPayloadAvailability := fun _ => ⟨bits⟩
       latestBlockHash := fun _ => (s.latestExecutionPayloadBid gloas).blockHash } :=
     .of_same electra rfl rfl rfl rfl
-  obtain ⟨second, -⟩ := (builderSites.trans (builderExitSites.trans (preregisteredSites.trans
-    (requestedSites.trans recordedSites)))) consIndexable
+  obtain ⟨second, -⟩ := (builderSites.trans (builderExitSites.trans (registeredSites.trans
+    (preregisteredSites.trans (requestedSites.trans recordedSites))))) consIndexable
   obtain ⟨early, earlyTrace, earlyCoverage, earlyRates⟩ := first.calls
   obtain ⟨late, lateTrace, lateCoverage, lateRates⟩ := second.calls
   have toConsolidated := first.kept.trans consPrefix

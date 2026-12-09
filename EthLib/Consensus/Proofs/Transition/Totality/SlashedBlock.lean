@@ -221,16 +221,20 @@ private theorem same_parentPayload {s t : BeaconState preset fork}
   · rfl
   · have same := common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
     exact same
-  · obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, preregisteredOk, requestedOk, -, rfl⟩ :=
+  · obtain ⟨_, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, exitsOk, registeredOk, preregisteredOk, requestedOk, -, rfl⟩ :=
       applyParentExecutionPayload_ok_of_pq pq applied
-    -- From PQ the preregistrations write their own list, then the exit requests run.
+    -- From PQ a late registration writes one eligibility epoch and the registrations.
+    have registered := same_foldlM (fun _ _ _ ok => by
+      rcases processValidatorPqRegistrationRequestPq_eq ok with rfl | ⟨_, _, _, _, -, -, -, rfl⟩
+      <;> rfl) registeredOk
+    -- Then the preregistrations write their own list, and the exit requests run.
     have preregistered := same_foldlM (fun _ _ _ ok => by
       obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
       rfl) preregisteredOk
     have same := common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
     have requested := same_foldlM (fun _ _ _ => same_voluntaryExitRequest) requestedOk
-    exact requested.trans (preregistered.trans same)
+    exact requested.trans (preregistered.trans (registered.trans same))
 
 private theorem same_add {s t : BeaconState preset fork} {key : Cryptography.Bls.BLSPubkey}
     {credentials : Bytes32} {amount : Gwei}
