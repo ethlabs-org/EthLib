@@ -242,6 +242,22 @@ private theorem partialExitCost_le {fork : Fork} (cap : Nat) (body : BeaconBlock
   exact Base.sum_map_le fun request _ =>
     Nat.add_le_add_right (Nat.div_le_div_right (min_le_right _ _)) 1
 
+/-- The bound on the effective balance of a validator is at most the largest cap.
+
+From PQ a compounding validator's bound is the larger of its cap and
+`MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
+private theorem capBoundAt_le_largestEffectiveBalance (fork : Fork) (validator : Validator) :
+    (capBoundAt preset fork validator).toNat ≤ preset.largestEffectiveBalance := by
+  have cap := withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork validator
+  have electra : preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ preset.largestEffectiveBalance := by
+    unfold Preset.largestEffectiveBalance
+    omega
+  unfold capBoundAt
+  split
+  · simp only [max]
+    split <;> assumption
+  · exact cap
+
 /-- Within their caps, the validators from a position on cost at most the largest cap each.
 
 The cost counts the largest cap in increments, plus one. -/
@@ -258,7 +274,7 @@ private theorem exitCostFrom_le {fork : Fork} {state : BeaconState preset fork}
       have registered := Array.mem_toList_iff.mp (List.mem_of_mem_drop inside)
       exact Nat.add_le_add_right (Nat.div_le_div_right
         ((UInt64.le_iff_toNat_le.mp (capped validator registered)).trans
-          (withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork validator))) 1
+          (capBoundAt_le_largestEffectiveBalance fork validator))) 1
   simpa only [List.length_drop, Array.length_toList] using bound
 
 /-- A bound that a block or a prefix of it reaches, plus a cost, is at most the next exit ceiling.
@@ -958,7 +974,7 @@ private theorem slashingTurn_balanceRoom {start : RunStart} {step : BlockStep}
   have capLe : validator.effectiveBalance.toNat ≤ preset.largestEffectiveBalance :=
     effectiveSame.trans_le ((UInt64.le_iff_toNat_le.mp (advancedHolds.shaped.capped _
       (Array.getElem_mem insideAdvanced))).trans
-        (withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork _))
+        (capBoundAt_le_largestEffectiveBalance fork _))
   have sumTurn : effectiveBalanceSum turn = effectiveBalanceSum advanced :=
     effectiveBalanceSum_eq_of_effectiveKept sizeTurn effectiveTurn
   have effectiveLe := runBounded.effective_le baseRun le
