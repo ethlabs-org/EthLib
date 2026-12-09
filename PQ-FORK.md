@@ -1149,9 +1149,9 @@ Neither a whole successful epoch nor a reached-run counterexample was checked.
 
 ### Deposit dispatch and exit bounds
 
-The legacy applicator preserves `ExitFarFrom`; the PQ dispatcher need not.
-A fresh losing applicant exits at the current epoch.
-`Run.charge_of_exit` takes `y.fork < .pq`, for two writes from PQ.
+Historical, before b002504af, which removed the PQ dispatcher and the losing applicant's exit: the legacy applicator preserves `ExitFarFrom`; the PQ dispatcher need not.
+Historical, before b002504af: a fresh losing applicant exits at the current epoch.
+Historical, before b002504af: `Run.charge_of_exit` takes `y.fork < .pq`, for two writes from PQ.
 Before b002504af the losing admission created a validator already exited, which no departure charge records; from b002504af the upgrade lowering alone breaks it.
 The upgrade lowering rewrites an existing finite exit to a different finite epoch, and records no new charge at the new epoch (`upgrade_lowers_assigned_exit`, `review/pq-departure-queue/Controls.lean:35`); this needs a run that begins before the first assignment, as `unset` asks.
 The unseated entrants do not break it: their move from `FAR` to a finite exit on an existing validator is a departure charge, even without queue churn; its readers end before Gloas.
@@ -1162,7 +1162,7 @@ In `PendingTail`, `epochPrefix_kept` covers justification, inactivity, ordinary 
 Reserve credits change balances only, so the prefix still preserves validators and the slot.
 `pendingTail_processEpoch` reads this prefix through `processEpoch_registryCut`.
 The private epoch stage and trace proofs carry `finalized ≤ epoch`; they have no external callers.
-A winning fresh PQ admission can schedule a newly appended validator.
+Historical, before b002504af, which removed the admission by top-up: a winning fresh PQ admission can schedule a newly appended validator.
 The replacement for the FAR-activation suffix is recorded under "Fast confirmation registry transport is bounded at PQ".
 
 ### The PQ deposit port of b002504af
