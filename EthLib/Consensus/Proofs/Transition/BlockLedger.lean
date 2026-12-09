@@ -521,11 +521,16 @@ theorem lives_processDeposit {before : fork < .hegota} {deposit : Deposit}
     simpa [addValidatorToRegistry_validators_eq_push added, Array.getElem?_push,
       Nat.ne_of_lt inside] using found
   · -- Before Electra the deposit raises a balance or adds a validator at the end.
-    rcases applyPendingDeposit_cases pending with rfl | ⟨_, raised⟩ | ⟨-, added⟩
+    rcases applyPendingDeposit_cases pending with rfl | ⟨_, raised⟩ |
+      ⟨-, grown, added, same | ⟨_, _, -, same⟩⟩
     · exact found
     · rw [increaseBalance_validators raised]
       exact found
-    · have inside := (Array.getElem?_eq_some_iff.mp found).1
+    -- A registration of the key writes only the registrations.
+    all_goals
+      rw [same]
+      change grown.validators.data[index]? = some old
+      have inside := (Array.getElem?_eq_some_iff.mp found).1
       simpa [addValidatorToRegistry_validators_eq_push added, Array.getElem?_push,
         Nat.ne_of_lt inside] using found
 
@@ -1310,7 +1315,10 @@ theorem ledger_processDeposit {before : fork < .hegota} {deposit : Deposit}
     exact ⟨by simp [zero], by omega⟩
   · -- Before Electra the deposit applies at once.
     have notElectra : ¬.pectra ≤ fork := Nat.not_le_of_lt early
-    rcases applyPendingDeposit_cases pending with same | ⟨index, raised⟩ | ⟨-, added⟩
+    rcases applyPendingDeposit_cases pending with same | ⟨index, raised⟩ |
+      ⟨-, _, added, same | ⟨_, _, pq, -⟩⟩
+    rotate_left 3
+    · exact absurd (Nat.le_trans (by decide) pq) notElectra
     · exact nothing (unchanged same)
     · -- A known key: its balance rises by the amount.
       refine ⟨index, deposit.data.amount.toNat, Ledger.of_append
@@ -1326,6 +1334,7 @@ theorem ledger_processDeposit {before : fork < .hegota} {deposit : Deposit}
       · simp only [equal, ↓reduceIte, mt iff.mp equal] at raise ⊢
         constructor <;> omega
     · -- A new key: the amount is the balance of a new validator at the end.
+      subst same
       obtain ⟨validatorsPushed, balancesPushed⟩ := addValidatorToRegistry_push added matched'
       refine ⟨UInt64.ofNat s.balances.data.size, deposit.data.amount.toNat, Ledger.of_append
         (.inr ⟨_, by rw [← validators']; exact validatorsPushed⟩) fun v => ?_,
@@ -1492,19 +1501,30 @@ theorem ledger_processConsolidationRequest {electra : .pectra ≤ fork}
     {request : ConsolidationRequest}
     (computed : processConsolidationRequest config s electra request = .ok t) :
     ∃ conv : Finset ValidatorIndex, Ledger s t ∅ conv 0 0 0 ∧ conv.card ≤ 1 := by
-  -- A validator valid for a switch has the execution address prefix, so it does not compound.
-  have fresh : ∀ validator, isValidSwitchToCompoundingRequest s request validator = true →
-      hasCompoundingWithdrawalCredential validator = false := by
-    intro validator valid
-    simp only [isValidSwitchToCompoundingRequest, hasEth1WithdrawalCredential, Bool.and_eq_true,
-      beq_iff_eq] at valid
-    simp [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, valid.1.1.2,
-      ETH1_ADDRESS_WITHDRAWAL_PREFIX, COMPOUNDING_WITHDRAWAL_PREFIX]
-  rcases consolidationRequest_cases computed with rfl | ⟨_, _, switch, switched⟩ |
+  rcases consolidationRequest_cases computed with rfl | ⟨_, validator, switch, switched⟩ |
     ⟨_, _, _, _, accepted, queued⟩
   · exact ⟨∅, Ledger.refl _, by simp⟩
-  · exact ⟨_, Ledger.switch switch.found (fresh _ switch.valid) switched,
-      (Finset.card_singleton _).le⟩
+  · cases compounding : hasCompoundingWithdrawalCredential validator
+    · -- A validator that does not compound converts.
+      exact ⟨_, Ledger.switch switch.found compounding switched, (Finset.card_singleton _).le⟩
+    · -- From PQ a compounding validator only stores a larger maximum, so it still compounds.
+      rcases switchToCompoundingValidator_cases switched with ⟨run, -, early⟩ |
+        ⟨-, stored, found, -, written⟩
+      · have read := run.validatorOk
+        rw [getValidator_eq_ok_iff, switch.found, Option.some.injEq] at read
+        subst read
+        refine absurd ⟨?_, compounding⟩ early
+        have valid := switch.valid
+        simp only [isValidSwitchToCompoundingRequest, hasEth1WithdrawalCredential,
+          Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at valid
+        rcases valid.1.1.2 with eth1 | ⟨⟨pq, -⟩, -⟩
+        · simp [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, eth1,
+            ETH1_ADDRESS_WITHDRAWAL_PREFIX, COMPOUNDING_WITHDRAWAL_PREFIX] at compounding
+        · exact pq
+      · refine ⟨∅, Ledger.setValidator found ?_ written, by simp⟩
+        simp only [setMaxEffectiveBalance, hasCompoundingWithdrawalCredential,
+          isCompoundingWithdrawalCredential]
+        rw [Vector.getElem_set_ne _ _ (by decide), Vector.getElem_set_ne _ _ (by decide)]
   · exact ⟨∅, Ledger.consolidate accepted.sourceAt queued, by simp⟩
 
 /-- The deposit requests and then the withdrawal requests of a payload move no balance.
