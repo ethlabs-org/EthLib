@@ -1418,6 +1418,16 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
   So `Internal.slashed_withdrawable_of_clean` takes a run from genesis to its start state.
 - **Review:** with the Keys row.
 
+## The reserved epoch replay admits an unqueued PQ exit in the activation order
+
+- **Declarations:** `reservedReplay_epochPrefixDeposits_facts` and `reservedReplay_epochNext` in `Proofs/DirectSafety/Apriori/Reserved/Epoch`, and `reservedReplay_epochNext_lowered` in `Baseline`.
+- **Before:** the order conclusion of `reservedReplay_epochPrefixDeposits_facts` and the `activationOrder` premise of the other two read `v.activationEpoch ≤ v.exitEpoch` for every validator.
+- **After:** each reads `v.activationEpoch ≤ v.exitEpoch ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)`, the form `EpochStage.Edge.activationExitOrder` keeps.
+  Before PQ the disjunct is false, so the statement is the old one; the replay still takes its `beforePq` cut.
+- **Reason:** from PQ a pending deposit with a new key that may not enter creates a validator exited at the current epoch, with activation `FAR_FUTURE_EPOCH` (`EpochPending:56–67`).
+  The spec does this by design (beacon-chain.md:1928–1931 at 71f90794f).
+- **Callers:** applied in this row: `SlotReplay` passes the run's order as the left disjunct and discards the conclusion; `Baseline:254` forwards the premise.
+
 ## The future cover asks that the exit is still ahead
 
 - **Declarations:** `FutureEffectiveCover` and the `lookup` premise of `futureCover_mono` in `Proofs/DirectSafety/Apriori/Reserved/Operations`.

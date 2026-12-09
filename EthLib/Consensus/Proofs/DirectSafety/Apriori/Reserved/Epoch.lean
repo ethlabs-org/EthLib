@@ -1432,16 +1432,24 @@ theorem reservedReplay_epochPrefixDeposits_facts {fork : Fork}
         v.exitEpoch ≠ FAR_FUTURE_EPOCH →
           v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
             v.withdrawableEpoch.toNat) ∧
-      ((∀ v ∈ s.validators.data, v.activationEpoch ≤ v.exitEpoch) →
-        ∀ v ∈ t.validators.data, v.activationEpoch ≤ v.exitEpoch) := by
+      -- From PQ a pending deposit may create a key exited before it activates.
+      ((∀ v ∈ s.validators.data,
+          v.activationEpoch ≤ v.exitEpoch ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)) →
+        ∀ v ∈ t.validators.data,
+          v.activationEpoch ≤ v.exitEpoch ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)) := by
   obtain ⟨after, history, frame, erasureT, counters, matchedT, retiredT, cover, future, slotT,
       lifeT, exitsT, delayT, activationT, _⟩ :=
     reservedReplay_epochPrefixDeposits_owned beforePq (callPosition := callPosition) electra
       indexable
       matched epoch deposits reserve
       assignment erasure prior retired startLife startFinite ordered exits finite delayed delayTwo
+  -- Before PQ no key is an unqueued PQ exit.
+  have plain (order : ∀ v ∈ s.validators.data,
+      v.activationEpoch ≤ v.exitEpoch ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)) :
+      ∀ v ∈ s.validators.data, v.activationEpoch ≤ v.exitEpoch := fun v member =>
+    (order v member).resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt beforePq)
   exact ⟨after, history, frame, erasureT, counters, matchedT, retiredT, cover, future, slotT, lifeT,
-    exitsT, delayT, activationT⟩
+    exitsT, delayT, fun order v member => .inl (activationT (plain order) v member)⟩
 
 /-- The pending consolidations and the silent suffix of the epoch, as one reserved replay.
 
@@ -2072,7 +2080,9 @@ theorem reservedReplay_epochNext {fork : Fork}
         v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
           v.withdrawableEpoch.toNat)
     (delayTwo : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (activationOrder : ∀ v ∈ s.validators.data, v.activationEpoch ≤ v.exitEpoch)
+    -- From PQ a pending deposit may create a key exited before it activates.
+    (activationOrder : ∀ v ∈ s.validators.data,
+      v.activationEpoch ≤ v.exitEpoch ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v))
     (nextOk : Uint64.addChecked (getCurrentEpoch s) 1 = .ok next)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (caps : ∀ v ∈ s.validators.data,
@@ -2132,7 +2142,9 @@ theorem reservedReplay_epochNext {fork : Fork}
       epoch
       depositsOk consolidationsOk
         trace reserve assignment erasure prior retired startCover startFuture startLife startFinite
-        startCurrent ordered exits finite delayed delayTwo activationOrder nextOk twoSlots caps
+        startCurrent ordered exits finite delayed delayTwo
+        (fun v member => (activationOrder v member).resolve_right
+          fun pq => absurd pq.1 (Nat.not_le_of_lt beforePq)) nextOk twoSlots caps
         unique apart sources initialZero slashedSpan
   -- The consolidation input is in the epoch of `s`.
   have epochD : getCurrentEpoch deposited = getCurrentEpoch s := by
