@@ -3758,8 +3758,8 @@ private theorem V_left (h : Setting config checks g split fin pulled anc counted
     have farAct : w.activationEpoch ≠ FAR_FUTURE_EPOCH := fun far => by
       rw [far] at activeW
       omega
-    have eligible := Run.eligibility_le_finalized ((toFin.append fromFin).append toPulled)
-      h.genesis v.toNat w foundW farAct
+    have eligible := Run.eligibility_le_finalized_of_lt_pq
+      ((toFin.append fromFin).append toPulled) h.genesis h.beforePq v.toNat w foundW farAct
     have finCur := UInt64.le_iff_toNat_le.mp (Internal.finalized_le_current h)
     have late := (Internal.lateB_iff config pulled anc fin v.toNat).mpr ⟨w, foundW, by
       have := UInt64.le_iff_toNat_le.mp eligible
