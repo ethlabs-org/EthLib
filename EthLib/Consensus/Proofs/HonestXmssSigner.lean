@@ -7,16 +7,19 @@ public import EthLib.Cryptography.Proofs.Xmss.Serialization
 /-!
 # A model of the honest proposer's leanXMSS block signature
 
-From PQ the proposer signs its block with leanXMSS, as `get_block_signature` of the PQ validator
-guide ([validator.md:515–527][guide]) states.
+From PQ the proposer signs its block with leanXMSS.
 
-That function takes the spec's `privkey : Bytes32` and `leaf_index : Uint64`, and EthLib does not
-model how a leanXMSS key is derived from such a `privkey`.
+The PQ validator guide states this in `get_block_signature` ([validator.md:515–527][guide]).
+
+That function takes the spec's `privkey : Bytes32` and `leaf_index : Uint64`.
+
+EthLib does not model how a leanXMSS key is derived from such a `privkey`.
 
 So the specification layer has no PQ `get_block_signature`, and this module models it instead.
 
-The model takes an already-derived key of the honest-signer model, the public parameter and the
-seed, and a 32-bit leaf index.
+The model takes an already-derived key of the honest-signer model and a 32-bit leaf index.
+
+That key is the public parameter and the seed.
 
 It matches the guide only for a key that the spec's derivation would produce.
 
@@ -33,8 +36,7 @@ variable {preset : Preset} {fork : Fork}
 
 /-- The honest-signer model of `get_block_signature` from PQ, given an already-derived key.
 
-It signs the signing root of the block under the proposer domain at the epoch of its slot, at a
-leaf.
+It signs at a leaf the block's signing root, under the proposer domain at the epoch of its slot.
 
 It gives nothing when no randomizer of the signer's search gives a codeword, or when a read fails.
 -/
@@ -88,7 +90,8 @@ theorem honestXmssBlockSignature_of_honestSigner {config : Config}
     rw [current] at domained
     exact domained
   -- The signer leaves the leaf index in its signature.
-  have leafIs : sig.leafIndex = leaf := Cryptography.Xmss.HonestSigner.sign_leafIndex key leaf _ signs
+  have leafIs : sig.leafIndex = leaf :=
+    Cryptography.Xmss.HonestSigner.sign_leafIndex key leaf _ signs
   -- The key and the signature decode to what the signer made, at a leaf that is not reserved.
   unfold leanXmssVerify
   rw [registered, Cryptography.Xmss.decodePublicKey_encodePublicKey, Base.packBytes_mk_data,

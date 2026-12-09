@@ -7,8 +7,9 @@ public import EthLib.Cryptography.Proofs.Xmss.Ots
 /-!
 # Proofs: an honest leanXMSS signature verifies
 
-Correctness of leanXMSS: a signature that the honest-signer model's `signWith` makes verifies under
-the key of its `keyGenWith`.
+Correctness of leanXMSS: a signature made by the honest-signer model's `signWith` verifies.
+
+It verifies under the key of the model's `keyGenWith`.
 
 The statements hold for every hash `H`, in the identity monad, so also for Keccak-256.
 

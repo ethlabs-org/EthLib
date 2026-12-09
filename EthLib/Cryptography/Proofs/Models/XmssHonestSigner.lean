@@ -10,8 +10,9 @@ public import EthLib.Cryptography.Xmss.Verify
 
 It is a model, so it lives in the proof library and no specification imports it.
 
-Its key form is the model's own: a secret key is the public parameter and the scheme's seed, from
-which the signer derives every chain start and every randomizer base.
+Its key form is the model's own: a secret key is the public parameter and the scheme's seed.
+
+From them the signer derives every chain start and every randomizer base.
 
 How the public parameter is derived from the seed, and the spec's `Bytes32` key, are not modelled.
 

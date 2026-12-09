@@ -5,8 +5,9 @@ public import EthLib.Cryptography.Xmss.Ots
 /-!
 # Proofs: an honest one-time signature leads to its key's leaf
 
-The WOTS+C one-time signature of leanXMSS is correct: when `otsSign` signs a message, `otsLeaf`
-recovers the leaf of the one-time key from that signature.
+The WOTS+C one-time signature of leanXMSS is correct.
+
+When `otsSign` signs a message, `otsLeaf` recovers the one-time key's leaf from that signature.
 
 The statements hold for every hash `H` and every source of derivations, in the identity monad.
 -/
