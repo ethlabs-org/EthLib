@@ -1230,7 +1230,9 @@ theorem exitAtOnce_spec {added : BeaconState preset fork} {pubkey : BLSPubkey}
 
 It adds one only when `PqDepositIdentity.createsValidator` accepts the deposit.
 
-The validator added registers when it may enter (spec e181c0d1e, `apply_pending_deposit`).
+The validator added registers when it may enter (spec ff6b25d3e, `apply_pending_deposit`).
+
+Otherwise it stays as added when a registration already names its index.
 
 Otherwise it exits at once, at the current epoch, and becomes withdrawable after the delay. -/
 theorem applyPendingDeposit_new_pq {deposit : PendingDeposit} (pq : .pq ≤ fork)
@@ -1246,6 +1248,9 @@ theorem applyPendingDeposit_new_pq {deposit : PendingDeposit} (pq : .pq ≤ fork
             ((PqDepositIdentity.mayEnter added heze deposit = true ∧
                 after = PqDepositIdentity.registerDepositIdentity added heze index deposit) ∨
               (PqDepositIdentity.mayEnter added heze deposit = false ∧
+                isRegisteredValidator added pq index = true ∧ after = added) ∨
+              (PqDepositIdentity.mayEnter added heze deposit = false ∧
+                isRegisteredValidator added pq index = false ∧
                 ∃ validator withdrawable, getValidator added index = .ok validator ∧
                   addChecked (getCurrentEpoch added) config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY =
                     .ok withdrawable ∧
@@ -1260,16 +1265,26 @@ theorem applyPendingDeposit_new_pq {deposit : PendingDeposit} (pq : .pq ≤ fork
     exact .inl ⟨(Except.ok.inj computed).symm, accepted⟩
   simp only [↓reduceIte, pure, Except.pure, bind_ok_iff] at computed
   obtain ⟨index, indexOk, added, addedOk, computed⟩ := computed
-  refine .inr ⟨accepted, added, addedOk, Nat.le_trans (by decide) pq, index,
-    liftAccessor_ok.mp indexOk, ?_⟩
-  split at computed
-  · rename_i enters
-    exact .inl ⟨enters, (Except.ok.inj computed).symm⟩
-  · rename_i stays
-    simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff] at computed
-    obtain ⟨withdrawable, withdrawableOk, validator, validatorOk, written⟩ := computed
-    exact .inr ⟨by simpa using stays, validator, withdrawable, validatorOk, withdrawableOk,
-      written⟩
+  have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
+  refine .inr ⟨accepted, added, addedOk, heze, index, liftAccessor_ok.mp indexOk, ?_⟩
+  cases enters : PqDepositIdentity.mayEnter added heze deposit
+  · -- A validator that may not enter keeps the added state, then exits unless registered.
+    simp only [enters, Bool.false_eq_true, ↓reduceIte] at computed
+    split at computed
+    · rename_i registered
+      exact .inr (.inl ⟨rfl, registered, (Except.ok.inj computed).symm⟩)
+    · rename_i unregistered
+      simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff] at computed
+      obtain ⟨withdrawable, withdrawableOk, validator, validatorOk, written⟩ := computed
+      exact .inr (.inr ⟨rfl, by simpa using unregistered, validator, withdrawable, validatorOk,
+        withdrawableOk, written⟩)
+  · -- The registration names the index, so the validator stays registered.
+    simp only [enters, ↓reduceIte] at computed
+    have registered : isRegisteredValidator
+        (PqDepositIdentity.registerDepositIdentity added heze index deposit) pq index = true := by
+      simp [isRegisteredValidator, PqDepositIdentity.registerDepositIdentity]
+    simp only [registered, ↓reduceIte] at computed
+    exact .inl ⟨rfl, (Except.ok.inj computed).symm⟩
 
 /-- A deposit that `createsValidator` accepts has a valid signature, or is an XMSS deposit. -/
 theorem createsValidator_true {deposit : PendingDeposit}
@@ -1353,9 +1368,11 @@ theorem applyPendingDeposit_new_arms {deposit : PendingDeposit}
       · exact .inl valid
       · exact .inr ⟨pq, xmss⟩
     refine .inr ⟨bls, checked, added, addedOk, ?_⟩
-    obtain ⟨heze, index, indexOk, ⟨-, same⟩ | ⟨-, validator, withdrawable, read, sum, written⟩⟩ :=
-      outcome
+    obtain ⟨heze, index, indexOk, ⟨-, same⟩ | ⟨-, -, same⟩ |
+      ⟨-, -, validator, withdrawable, read, sum, written⟩⟩ := outcome
     · exact .inr (.inl ⟨heze, index, pq, same⟩)
+    · -- A registration already names the index, so the validator stays as added.
+      exact .inl same
     · exact .inr (.inr ⟨index, validator, withdrawable, pq,
         (getIndexForNewValidator_ok_iff.mp indexOk).2, read, sum, written⟩)
   simp only [applyPendingDeposit, new, bls, pq, ↓reduceIte, ↓reduceDIte] at computed
@@ -1572,7 +1589,9 @@ theorem balanceSum_applyPendingDeposit_le {deposit : PendingDeposit}
 
 The validator is that of the deposit.
 
-From PQ a validator that may not enter exits at once with new exit epochs (spec e181c0d1e).
+From PQ a validator that may not enter and that no registration names exits at once.
+
+Its exit epoch is then the current epoch, and its withdrawable epoch is the checked delay later.
 
 From Heze that needs withdrawal credentials other than BLS.
 
@@ -1588,12 +1607,15 @@ theorem applyPendingDeposit_new_valid {deposit : PendingDeposit}
       after.balances.data = state.balances.data.push deposit.amount ∧
       (validator = getValidatorFromDeposit preset fork deposit.pubkey
           deposit.withdrawalCredentials deposit.amount ∨
-        .pq ≤ fork ∧ ∃ exit withdrawable, validator =
-          { getValidatorFromDeposit preset fork deposit.pubkey deposit.withdrawalCredentials
-              deposit.amount with exitEpoch := exit, withdrawableEpoch := withdrawable }) := by
+        .pq ≤ fork ∧ ∃ withdrawable,
+          addChecked (getCurrentEpoch state) config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY =
+            .ok withdrawable ∧
+          validator = { getValidatorFromDeposit preset fork deposit.pubkey
+            deposit.withdrawalCredentials deposit.amount with
+              exitEpoch := getCurrentEpoch state, withdrawableEpoch := withdrawable }) := by
   rcases applyPendingDeposit_new_arms new computed with ⟨rfl, ⟨invalid, -⟩ | bls⟩ |
     ⟨-, -, added, addedOk, same | ⟨_, _, -, same⟩ |
-      ⟨index, validator, withdrawable, pq, position, read, -, written⟩⟩
+      ⟨index, validator, withdrawable, pq, position, read, delay, written⟩⟩
   · rw [valid] at invalid
     cases invalid
   · exact absurd bls notBls
@@ -1605,7 +1627,11 @@ theorem applyPendingDeposit_new_valid {deposit : PendingDeposit}
     exact ⟨_, pushed.1, pushed.2, .inl rfl⟩
   · have pushed := addValidatorToRegistry_push addedOk holds
     obtain ⟨validators, balances, -⟩ := exitAtOnce_spec addedOk position read written
-    exact ⟨_, validators, by rw [balances, pushed.2], .inr ⟨pq, _, _, rfl⟩⟩
+    -- The deposit keeps the slot, so the current epoch.
+    have epoch : getCurrentEpoch added = getCurrentEpoch state := by
+      simp only [getCurrentEpoch, addValidatorToRegistry_slot addedOk]
+    rw [epoch] at validators delay
+    exact ⟨_, validators, by rw [balances, pushed.2], .inr ⟨pq, withdrawable, delay, rfl⟩⟩
 
 /-- A successful deposit to a key that no validator has changes nothing, or adds a validator.
 
@@ -1727,7 +1753,11 @@ theorem applyPendingDeposit_cases_of_lt_pq {deposit : PendingDeposit} (before : 
 
 /-- A pending deposit keeps the state, raises a balance, or adds a validator.
 
-From PQ the validator added may then register, or exit at once (spec e181c0d1e).
+From PQ the validator added may then register, or exit at once (spec ff6b25d3e).
+
+The exit premise covers only that write, from PQ, at the position the deposit appends.
+
+It also gets the validator read there and the checked delay.
 
 A relation that holds across each of these holds across the deposit. -/
 theorem applyPendingDeposit_of (R : BeaconState preset fork → BeaconState preset fork → Prop)
@@ -1739,20 +1769,25 @@ theorem applyPendingDeposit_of (R : BeaconState preset fork → BeaconState pres
     (register : ∀ (s : BeaconState preset fork) (heze : .hegota ≤ fork) (index : ValidatorIndex)
       (deposit : PendingDeposit),
       R s (PqDepositIdentity.registerDepositIdentity s heze index deposit))
-    (exitAtOnce : ∀ {s t : BeaconState preset fork} {index : ValidatorIndex}
-      {validator : Validator} {withdrawable : Epoch},
-      s.setValidator index { validator with
-        exitEpoch := getCurrentEpoch s, withdrawableEpoch := withdrawable } = .ok t → R s t)
+    (exitAtOnce : ∀ {s a t : BeaconState preset fork} {pubkey : BLSPubkey}
+      {credentials : Bytes32} {amount : Gwei} {index : ValidatorIndex} {validator : Validator}
+      {withdrawable : Epoch}, .pq ≤ fork →
+      addValidatorToRegistry s pubkey credentials amount = .ok a →
+      index.toNat = s.validators.data.size → getValidator a index = .ok validator →
+      addChecked (getCurrentEpoch a) config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY =
+        .ok withdrawable →
+      a.setValidator index { validator with
+        exitEpoch := getCurrentEpoch a, withdrawableEpoch := withdrawable } = .ok t → R a t)
     {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after) : R state after := by
   rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
     ⟨-, added, addedOk, rfl | ⟨heze, index, -, rfl⟩ |
-      ⟨_, _, _, -, -, -, -, written⟩⟩
+      ⟨_, _, _, pq, position, read, delay, written⟩⟩
   · exact refl _
   · exact increase raised
   · exact add addedOk
   · exact trans (add addedOk) (register _ heze index deposit)
-  · exact trans (add addedOk) (exitAtOnce written)
+  · exact trans (add addedOk) (exitAtOnce pq addedOk position read delay written)
 
 /-- A block deposit changes nothing, queues a pending deposit, or applies at once.
 
