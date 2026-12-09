@@ -384,15 +384,10 @@ private theorem rise_applyDeposit {pubkey : Cryptography.Bls.BLSPubkey}
   · exact Rise.refl _ _
   · exact Rise.of_eq rfl rfl index
   · exact (rise_addValidatorToRegistry added inside).trans (Rise.of_eq rfl rfl index)
-  · rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
-      ⟨_, added, addedOk, same | ⟨_, _, -, same⟩⟩
+  · rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨_, added⟩
     · exact Rise.refl _ _
     · exact rise_increaseBalance raised index
-    · rw [same]
-      exact rise_addValidatorToRegistry addedOk inside
-    -- A registration of the key writes only the registrations.
-    · rw [same]
-      exact (rise_addValidatorToRegistry addedOk inside).trans (Rise.of_eq rfl rfl index)
+    · exact rise_addValidatorToRegistry added inside
 
 /-- A deposit of a block keeps a balance of the registry from falling. -/
 private theorem rise_processDeposit {before : fork < .hegota} {deposit : Deposit}
@@ -429,8 +424,7 @@ private theorem rise_processBlsToExecutionChange {signed : SignedBLSToExecutionC
   refine ⟨rfl, ?_⟩
   simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance,
     hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential,
-    executionCredentials_prefix, bls, bls_ne_compounding, eth1_ne_compounding, Bool.and_false,
-    Bool.false_eq_true, ↓reduceIte]
+    executionCredentials_prefix, bls, bls_ne_compounding, eth1_ne_compounding]
 
 /-! ## Steps that keep the validator and its balance -/
 
