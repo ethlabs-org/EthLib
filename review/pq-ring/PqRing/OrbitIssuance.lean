@@ -20,6 +20,9 @@ The scaling is `scaleOrbitDeltas`, the spec's `scale_orbit_deltas` at [fa80959a1
 -- Inactivity penalties are not an input of `scaleOrbitDeltas`, so they are not scaled.
 --
 -- The totality of the scaling pass is group 1's row (r571, r574).
+--
+-- These bounds discharge neither `PrevSetStakeWithin`, nor the upstream delta premise, nor
+-- run-level rewards totality (r599).
 
 namespace EthLib.Consensus.Ring
 
