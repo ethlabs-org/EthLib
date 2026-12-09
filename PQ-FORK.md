@@ -90,7 +90,7 @@ These revisions are not a single passing build.
 ### Upgrade, lookahead and registration
 
 - `upgradeNext_validators_of_electra`: full validator-array equality after every successful upgrade starting at Electra or later is valid only outside Heze to PQ.
-  A registered validator with activation epoch 0 outside the signer cut becomes a reserve with activation epoch `FAR`.
+  For example, the upgrade at epoch 10 lowers the assigned exit 14 of an unregistered validator to 10 (control `upgrade_lowers_assigned_exit`, `review/pq-departure-queue/Controls.lean:35`).
   The checked PQ replacements are `computeValidators_spec`, `upgradePqValidator_eq` and `computeValidators_kept`: length and indices survive, the four roles determine the epochs, and pubkey, credentials, effective balance and slashing flag are unchanged.
   The proposed equality premise is `post.val.fork < .pq`, on the **output** of the upgrade; it is not present at `77aec851`.
   Readers include `ActiveKept`, `LookaheadActive`, `RegistryKept`, `RegistryLifecycle` and `PinDriftBound.Keys`; the replacement proofs alone do not repair those readers.
@@ -1033,7 +1033,10 @@ Neither a whole successful epoch nor a reached-run counterexample was checked.
 
 The legacy applicator preserves `ExitFarFrom`; the PQ dispatcher need not.
 A fresh losing applicant exits at the current epoch.
-`Run.charge_of_exit` takes `y.fork < .pq`: from PQ an exit can come without a departure charge, through the losing admission (`EpochPending.lean:63–69`), the unseated entrants (`EpochUpdates.lean:173–182`) or the upgrade lowering (`UpgradePq.lean:52–64`); its readers end before Gloas.
+`Run.charge_of_exit` takes `y.fork < .pq`, for two writes from PQ.
+The losing admission (`EpochPending.lean:63–69`) creates a validator already exited, which no departure charge records.
+The upgrade lowering rewrites an existing finite exit to a different finite epoch, and records no new charge at the new epoch (`upgrade_lowers_assigned_exit`, `review/pq-departure-queue/Controls.lean:35`); this needs a run that begins before the first assignment, as `unset` asks.
+The unseated entrants do not break it: their move from `FAR` to a finite exit on an existing validator is a departure charge, even without queue churn; its readers end before Gloas.
 For generic invariant transport, prove preservation for the selected applicator on successful calls.
 The PQ case must cover booking, insertion, refund and identity registration; it cannot assume arbitrary writes preserve the relation.
 
@@ -1165,7 +1168,9 @@ So `DepositsWitnessed.keys` concludes a valid BLS deposit signature or, at PQ, a
 `Run.depositsWitnessed_of_before` recovers the old keys clause before PQ; its `.queued` clause comes from `Run.depositsWitnessed` itself.
 The invalid-BLS successful-insertion kernel control that [#2/7507948904](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507948904) requires is `review/pq-unit3-f-controls/XmssDepositControl.lean` on `work/caspar/pq-unit3-f-controls` at `d5e3e857a`, by T-bdd057f0 ([#13/7544242085](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544242085)); 9762 accepted it ([#13/7544275844](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544275844)).
 Both changes need operation-level controls before they land.
-`PinDrift.Internal.charge_activated` takes `y.fork < .pq`, because from PQ a losing admission (`EpochPending.lean:63–69`) or an unseated entrant (`EpochUpdates.lean:173–182`) gets an exit with activation `FAR`; its readers end before Gloas.
+`PinDrift.Internal.charge_activated` takes `y.fork < .pq`, because from PQ `exitUnseatedEntrants` (`EpochUpdates.lean:173–182`) moves an existing validator from exit `FAR` to a finite exit while its activation is still `FAR`.
+An unregistered pending validator can likewise get a finite exit at the upgrade.
+A validator created already exited by the losing admission does not break it, since it has no input lookup for `site`; its readers end before Gloas.
 `cappedNotLowered_processBlock` and `voterSteps_kept` read the cap `min W effectiveBalance`, because the PQ sweep may cap at the effective balance; their `_of_lt_pq` forms keep the old text.
 `ChainReaches` is unchanged; the chain theorems take one premise over every reached state for the PQ epoch inputs ([rulings](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507939159), [deposits](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507948904)).
 
@@ -1501,6 +1506,8 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
 - **Declarations:** in `Proofs/DirectSafety/Apriori/Assembly`: `reservedReplay_upgrades`, `ReservedReplay.fresh_not_initial` and `ProposerSlashingReplay`.
 - **Before:** `reservedReplay_upgrades` held for any upgrades from Electra; `fresh_not_initial` read the pending-consolidation invariant with no delay premise; `ProposerSlashingReplay` took a `ProposerSlashing`.
 - **After:** `reservedReplay_upgrades` takes `beforePq : v.fork < .pq`, a restriction of the upgrade step.
+  This cut is broader than forced and is being widened (r410 item 1; aea8 REJECT as forced, #13/7545588985): `upgrade_lowers_assigned_exit` breaks a registry equality the proof reads, not the replay conclusion, and a PQ to PQ `processUpgrades` is the identity.
+  Only a run that crosses the upgrade may stay cut, with a real counterexample or a crossing proof.
   `fresh_not_initial` takes `delays : .pq ≤ x.fork → config.UpgradeDelayFits`, vacuous before PQ.
   `ProposerSlashingReplay` takes a `ProposerSlashing fork`.
 - **Reason:** the upgrade to PQ rewrites the registry (`upgradePqValidator` lowers exits), so `processUpgrades_retained_data` keeps the registry, balances and queue only for upgrades that end before PQ.
@@ -1709,7 +1716,11 @@ The classes come from the audit table in #13/7541244242 and #13/7541244711; path
 - `lt_of_mem_getCommitteeIndices_constructAggregateOfSingleAttestations`, `isValidIndexedAttestation_of_fastAggregateVerify`, `isValidIndexedAttestation_constructAggregateOfSingleAttestations`, `validateAggregateInCommittee_constructAggregateOfSingleAttestations_eq_accept`, `AttestationSignature.bls_ofBls`, `mapM_sign_eq_of_forall₂`, `fastAggregateVerify_getAggregateSignature` and `constructAggregateOfSingleAttestations_spec`: forced, since they read BLS signatures or BLS aggregates, which PQ replaces.
 
 `HonestBuilder` and `HonestValidator`
-- `verifyExecutionPayloadBidSignature_of_sign`, `verifyExecutionPayloadEnvelopeSignature_of_sign`, `verifyBlockSignature_of_getBlockSignature`, `processRandao_ne_invalidRandaoReveal`, `validatePtcMessage_getPayloadAttestationMessageSignature`, `isValidProposerPreferencesSignature_of_sign` and `getSignedProposerPreferences_ok`: forced, since each reads a BLS signature, and from PQ the object carries a leanXMSS signature.
+- `verifyExecutionPayloadBidSignature_of_sign`, `verifyExecutionPayloadEnvelopeSignature_of_sign`, `verifyBlockSignature_of_getBlockSignature`, `validatePtcMessage_getPayloadAttestationMessageSignature` and `isValidProposerPreferencesSignature_of_sign`: forced, since each reads a BLS signature, and from PQ the object carries a leanXMSS signature.
+- `processRandao_ne_invalidRandaoReveal`: forced, since the PQ RANDAO reveal is a VRF proof verified for the proposer and slot, not a BLS signature of the epoch (beacon-chain.md:520, 2052–2060 at `71f90794f`).
+- `getSignedProposerPreferences_ok`: not translated at PQ, rather than forced.
+  The PQ duty exists (validator.md:221–251 at `71f90794f`) and signs with `xmss_sign(privkey, leaf_index, signing_root)`, but key derivation from `privkey: Bytes32` is not modelled, so the spec-layer function throws `.noXmssSigner` at PQ (`HonestValidator.lean:468`).
+  Its `before` premise is implied by `made`, so it costs no coverage.
 
 `LightClient/Authenticate`, `LightClient/Execution` and `LightClient/Upgrade`
 - `stateForkAtSlot_gindices`, `getLcExecutionRoot_rebuild`, `LightClientHeader.isValidLightClientHeader_toGloas` and `LightClientHeader.isValidLightClientHeader_upgrade`: forced, since PQ removes the light client protocol.
@@ -1720,7 +1731,7 @@ The classes come from the audit table in #13/7541244242 and #13/7541244711; path
 - `ChainStep.activeKept_of_beforePq`: covered by `ChainStep.activeKept_of_pq`.
 
 `Transition/AttestationAccepted`
-- `isValidIndexedAttestation_lt_size`: forced, since it reads the BLS indexed check.
+- `isValidIndexedAttestation_lt_size`: forced, since from PQ the indexed check reads the registrations with a zero-key fallback and never indexes `state.validators` (beacon-chain.md:878–904, 1042–1049 at `71f90794f`), so success does not bound the indices by the registry.
 
 `Transition/AttesterRecords`
 - `RecordsKept.of_lt`: forced, since a state has no attester records before PQ.
@@ -1843,58 +1854,58 @@ The review column records what is on file; the r402 batch assigns the rest.
 
 | Theorem | Evidence | Landed | Review |
 |---|---|---|---|
-| `getActiveValidatorIndicesChecked_eq_error` | broken: from PQ the checked read returns the record indices unconverted (`Accessors.lean:213–214`), so it never overflows; control `eq_error_fails` (`3bbb83988`) | `75c7db9d2` | pending |
-| `lt_of_getActiveValidatorIndicesChecked_ok` | broken: as the row above; success bounds no position; control `lt_ok_fails` (`3bbb83988`) | `75c7db9d2` | pending |
-| `dutiesResponse_sync_unknown` | removed: no sync committees (beacon-chain.md:220) | `d47bd19c4` | pending |
-| `bootstrapFor_ok_of_reachable` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | pending |
-| `bootstrapFor_error_iff_of_reachable` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | pending |
-| `reservedReplay_upgrades` | broken: the upgrade lowers exits (`UpgradePq.lean:52–64`); control `upgrade_lowers_assigned_exit` (`8fd8e28e0`) | `1905b7c8c` | pending |
-| `singleAttesterSlashing` | removed: PQ indexed attestations carry `XMSSSignatures` (beacon-chain.md:495) | `29229a911` | pending |
-| `Step.balanceEvents_no_reserve` | by design: reserve events start at PQ | `8af1dc0ca` | pending |
-| `xmssVoteCalls_before` | by design: no XMSS call before PQ | `0785096f4` | pending |
-| `xmssHeaderCalls_before` | by design: no XMSS call before PQ | `2fe5b7e35` | pending |
-| `charge_activated` | broken: a validator gets an exit with activation `FAR` through the losing admission (`EpochPending.lean:63–69`), the unseated entrants (`EpochUpdates.lean:173–182`) or the upgrade lowering (`UpgradePq.lean:52–64`); no kernel control yet | `33b496ab5` | pending |
-| `Run.charge_of_exit` | broken: an exit can come without a departure charge, through the losing admission (`EpochPending.lean:63–69`), the unseated entrants (`EpochUpdates.lean:173–182`) or the upgrade lowering (`UpgradePq.lean:52–64`); no kernel control yet | `88c373f90` | pending |
-| `onPayloadAttestationMessage_from_block` | removed: blocks carry no payload attestations (beacon-chain.md:222–225) | `909674fcb` | pending |
-| `notifyPtcMessages_of_zero` | removed: blocks carry no payload attestations (beacon-chain.md:222–225) | `5d37b687b` | pending |
-| `syncCommitteeAtSlot_of_period` | removed: no sync committees (beacon-chain.md:220) | `646cf9943` | pending |
-| `lt_of_mem_getCommitteeIndices_constructAggregateOfSingleAttestations` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | pending |
-| `isValidIndexedAttestation_of_fastAggregateVerify` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | pending |
-| `isValidIndexedAttestation_constructAggregateOfSingleAttestations` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | pending |
-| `validateAggregateInCommittee_constructAggregateOfSingleAttestations_eq_accept` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | pending |
-| `AttestationSignature.bls_ofBls` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `249995bfa` | pending |
-| `mapM_sign_eq_of_forall₂` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `249995bfa` | pending |
-| `fastAggregateVerify_getAggregateSignature` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `249995bfa` | pending |
-| `constructAggregateOfSingleAttestations_spec` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `249995bfa` | pending |
-| `honestAttestation_exists_ok` | removed: the BLS aggregate (beacon-chain.md:133–134); the helper refuses at PQ before committee lookup | `6818efcf9` | pending |
-| `verifyExecutionPayloadBidSignature_of_sign` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `59163810e` | pending |
-| `verifyExecutionPayloadEnvelopeSignature_of_sign` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `57e7b6f59` | pending |
+| `getActiveValidatorIndicesChecked_eq_error` | broken: from PQ the checked read returns the record indices unconverted (`Accessors.lean:213–214`), so it never overflows; control `eq_error_fails` (`3bbb83988`) | `75c7db9d2` | aea8 ACCEPT, #13/7545588985 |
+| `lt_of_getActiveValidatorIndicesChecked_ok` | broken: as the row above; success bounds no position; control `lt_ok_fails` (`3bbb83988`) | `75c7db9d2` | aea8 ACCEPT, #13/7545588985 |
+| `dutiesResponse_sync_unknown` | removed: no sync committees (beacon-chain.md:220) | `d47bd19c4` | aea8 ACCEPT, #13/7545588985 |
+| `bootstrapFor_ok_of_reachable` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | aea8 ACCEPT, #13/7545588985 |
+| `bootstrapFor_error_iff_of_reachable` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | aea8 ACCEPT, #13/7545588985 |
+| `reservedReplay_upgrades` | cut broader than forced, being widened (r410 item 1): `upgrade_lowers_assigned_exit` breaks a registry equality the proof reads, not the replay conclusion, and a PQ to PQ `processUpgrades` is the identity | `1905b7c8c` | aea8 REJECT as forced, #13/7545588985 |
+| `singleAttesterSlashing` | removed: PQ indexed attestations carry `XMSSSignatures` (beacon-chain.md:495) | `29229a911` | aea8 ACCEPT, #13/7545588985 |
+| `Step.balanceEvents_no_reserve` | by design: reserve events start at PQ | `8af1dc0ca` | aea8 ACCEPT, #13/7545588985 |
+| `xmssVoteCalls_before` | by design: no XMSS call before PQ | `0785096f4` | aea8 ACCEPT, #13/7545588985 |
+| `xmssHeaderCalls_before` | by design: no XMSS call before PQ | `2fe5b7e35` | aea8 ACCEPT, #13/7545588985 |
+| `charge_activated` | broken: `exitUnseatedEntrants` gives an existing validator a finite exit while its activation is `FAR` (`EpochUpdates.lean:173–182`), and an unregistered pending validator can likewise get one at the upgrade; a validator created already exited has no input lookup for `site`; no kernel control yet | `33b496ab5` | aea8 ACCEPT-WITH-CHANGE, #13/7545588985 |
+| `Run.charge_of_exit` | broken: the losing admission creates a validator already exited with no charge (`EpochPending.lean:63–69`), and the upgrade rewrites a finite exit with no new charge at the new epoch (control `upgrade_lowers_assigned_exit`) | `88c373f90` | aea8 ACCEPT-WITH-CHANGE, #13/7545588985 |
+| `onPayloadAttestationMessage_from_block` | removed: blocks carry no payload attestations (beacon-chain.md:222–225) | `909674fcb` | aea8 ACCEPT, #13/7545588985 |
+| `notifyPtcMessages_of_zero` | removed: blocks carry no payload attestations (beacon-chain.md:222–225) | `5d37b687b` | aea8 ACCEPT, #13/7545588985 |
+| `syncCommitteeAtSlot_of_period` | removed: no sync committees (beacon-chain.md:220) | `646cf9943` | aea8 ACCEPT, #13/7545588985 |
+| `lt_of_mem_getCommitteeIndices_constructAggregateOfSingleAttestations` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | aea8 ACCEPT, #13/7545588985 |
+| `isValidIndexedAttestation_of_fastAggregateVerify` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | aea8 ACCEPT, #13/7545588985 |
+| `isValidIndexedAttestation_constructAggregateOfSingleAttestations` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | aea8 ACCEPT, #13/7545588985 |
+| `validateAggregateInCommittee_constructAggregateOfSingleAttestations_eq_accept` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | 8a4e ACCEPT, #13/7545595870 |
+| `AttestationSignature.bls_ofBls` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `249995bfa` | 8a4e ACCEPT, #13/7545595870 |
+| `mapM_sign_eq_of_forall₂` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `249995bfa` | 8a4e ACCEPT, #13/7545595870 |
+| `fastAggregateVerify_getAggregateSignature` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `249995bfa` | 8a4e ACCEPT, #13/7545595870 |
+| `constructAggregateOfSingleAttestations_spec` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `249995bfa` | 8a4e ACCEPT, #13/7545595870 |
+| `honestAttestation_exists_ok` | removed: the BLS aggregate (beacon-chain.md:133–134); the helper refuses at PQ before committee lookup | `6818efcf9` | 8a4e ACCEPT, #13/7545595870 |
+| `verifyExecutionPayloadBidSignature_of_sign` | removed: the bid is checked with the builder's registered XMSS key, not its BLS key (beacon-chain.md:679–682, 2332–2340) | `59163810e` | 8a4e ACCEPT-WITH-CHANGE, #13/7545595870 |
+| `verifyExecutionPayloadEnvelopeSignature_of_sign` | removed: the envelope uses the proposer's XMSS key for a self-build and the builder's XMSS key otherwise (beacon-chain.md:690–693, 2307–2322) | `57e7b6f59` | 8a4e ACCEPT-WITH-CHANGE, #13/7545595870 |
 | `honestSlotAggregate_exists_ok` | removed: the BLS aggregate (beacon-chain.md:133–134); the helper refuses at PQ before committee lookup | `aecb18f09` | GPT ACCEPT, `aecb18f09` |
-| `verifyBlockSignature_of_getBlockSignature` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | pending |
-| `processRandao_ne_invalidRandaoReveal` | removed: the RANDAO reveal is a VRF proof (beacon-chain.md:520) | `bca743201` | pending |
-| `validatePtcMessage_getPayloadAttestationMessageSignature` | removed: PTC votes stay but carry leanXMSS signatures (beacon-chain.md:133–134, 222–225) | `909674fcb` | pending |
-| `isValidProposerPreferencesSignature_of_sign` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `8d49521ae` | pending |
-| `getSignedProposerPreferences_ok` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `8d49521ae` | pending |
-| `stateForkAtSlot_gindices` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | pending |
+| `verifyBlockSignature_of_getBlockSignature` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | 8a4e ACCEPT, #13/7545595870 |
+| `processRandao_ne_invalidRandaoReveal` | removed: the RANDAO reveal is a VRF proof (beacon-chain.md:520) | `bca743201` | 8a4e ACCEPT-WITH-CHANGE, #13/7545595870 |
+| `validatePtcMessage_getPayloadAttestationMessageSignature` | removed: PTC votes stay but carry leanXMSS signatures (beacon-chain.md:133–134, 222–225) | `909674fcb` | 8a4e ACCEPT, #13/7545595870 |
+| `isValidProposerPreferencesSignature_of_sign` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `8d49521ae` | 8a4e ACCEPT, #13/7545595870 |
+| `getSignedProposerPreferences_ok` | not translated at PQ: the duty exists (validator.md:221–251), key derivation is not modelled, the function throws `.noXmssSigner` | `8d49521ae` | 9762 REJECT as forced, #13/7545580389 |
+| `stateForkAtSlot_gindices` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | 9762 ACCEPT, #13/7545580389 |
 | `lightClientGindices_eq_of_glamsterdam_le` | removed: no sync committees (beacon-chain.md:220) | `fcd9b4289` | Claude only; GPT owed |
-| `getLcExecutionRoot_rebuild` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | pending |
-| `LightClientHeader.isValidLightClientHeader_toGloas` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | pending |
-| `LightClientHeader.isValidLightClientHeader_upgrade` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | pending |
-| `activeKept_upgradeNext` | broken: the upgrade reassigns epochs; see `upgradeNext_validators_of_electra` and control `upgrade_lowers_assigned_exit` (`8fd8e28e0`) | `20f04ebfc` | pending |
-| `upgradeNext_validators_of_electra` | broken: a registered validator with activation 0 outside the signer cut becomes a reserve with activation `FAR` (`UpgradePq.lean:52–64`); no kernel control yet | `5039fb50a` | pending |
-| `isValidIndexedAttestation_lt_size` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `343763a6a` | pending |
-| `RecordsKept.of_lt` | by design: no attester records before PQ | `96b18c81c` | pending |
-| `randaoRevealValid_of_lt_pq` | removed: the RANDAO reveal is a VRF proof (beacon-chain.md:520) | `eb2e09a34` | pending |
-| `Run.split_firstPq` | by design: the split at the first PQ state | `d3b694f82` | pending |
-| `Run.split_ne_far` | by design: the pre-PQ half of the split | `d3b694f82` | pending |
+| `getLcExecutionRoot_rebuild` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | 9762 ACCEPT, #13/7545580389 |
+| `LightClientHeader.isValidLightClientHeader_toGloas` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | 9762 ACCEPT, #13/7545580389 |
+| `LightClientHeader.isValidLightClientHeader_upgrade` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | 9762 ACCEPT, #13/7545580389 |
+| `activeKept_upgradeNext` | broken: the upgrade reassigns epochs; see `upgradeNext_validators_of_electra` and control `upgrade_lowers_assigned_exit` (`8fd8e28e0`) | `20f04ebfc` | 9762 ACCEPT, #13/7545580389 |
+| `upgradeNext_validators_of_electra` | broken: the upgrade lowers the assigned exit 14 to 10 (control `upgrade_lowers_assigned_exit`) | `5039fb50a` | 9762 ACCEPT-WITH-CHANGE, #13/7545580389 |
+| `isValidIndexedAttestation_lt_size` | broken, not removed: the PQ check reads the registrations with a zero-key fallback and never indexes `state.validators` (beacon-chain.md:878–904, 1042–1049; `Transition/Block.lean:181–206`, `Xmss.lean:20–25`), so success does not bound the indices by the registry; no kernel control yet | `343763a6a` | 9762 ACCEPT-WITH-CHANGE, #13/7545580389 |
+| `RecordsKept.of_lt` | by design: no attester records before PQ | `96b18c81c` | 9762 ACCEPT, #13/7545580389 |
+| `randaoRevealValid_of_lt_pq` | removed: the RANDAO reveal is a VRF proof (beacon-chain.md:520) | `eb2e09a34` | 9762 ACCEPT, #13/7545580389 |
+| `Run.split_firstPq` | by design: the split at the first PQ state | `d3b694f82` | 9762 ACCEPT, #13/7545580389 |
+| `Run.split_ne_far` | by design: the crossing-to-endpoint corollary of the first-PQ split; it consumes the crossing and the PQ suffix and bounds the PQ endpoint cursor | `d3b694f82` | 9762 ACCEPT-WITH-CHANGE, #13/7545580389 |
 | `processUpgrades_validators_of_electra` | broken: controls `upgrade_lowers_assigned_exit`, `upgrade_assigns_exit_without_churn` (`8fd8e28e0`) | `07f6a344a` | GPT pending |
 | `processUpgrades_retained_data` | broken: as the row above | `07f6a344a` | GPT pending |
 | `advanceSlotAcross_consolidationQueue` | broken: control `admission_moves_consolidation_queue` (`8fd8e28e0`) | `07f6a344a` | GPT pending |
 | `departure_charges_le_window_electra_cap` | broken: controls `upgrade_assigns_exit_without_churn`, `admission_moves_consolidation_queue` (`8fd8e28e0`) | `07f6a344a` | GPT pending |
 | `queueCarry_le_of_tail` | broken: as the row above | `07f6a344a` | GPT pending |
 | `ReserveRaised.eq_of_lt` | by design: no reserve before PQ | `09036f696` | pending |
-| `OutsideReserve.of_lt` | by design: no reserve before PQ | `09036f696` | pending |
-| `Run.outsideAll_of_lt` | by design: no reserve before PQ | `09036f696` | pending |
+| `OutsideReserve.of_lt` | by design: no reserve before PQ | `09036f696` | 9762 ACCEPT, #13/7545580389 |
+| `Run.outsideAll_of_lt` | by design: no reserve before PQ | `09036f696` | 9762 ACCEPT, #13/7545580389 |
 | `activatedEligible_processRegistryUpdates_prePq` | by design: the pre-PQ half of Q | `b925babe6` | pending |
 | `activatedEligible_processEpoch_prePq` | by design: the pre-PQ half of Q | `b925babe6` | pending |
 | `Run.activatedEligible_firstPq` | by design: the step into PQ | `b925babe6` | pending |
