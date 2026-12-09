@@ -1,22 +1,17 @@
 module
 
-public import EthLib.Consensus.Proofs.Transition.DepartureQueue.Window
+public import EthLib.Consensus.Proofs.Transition.DepartureQueue.SeatCover
+import all EthLib.Consensus.Proofs.Transition.DepartureQueue.SeatCover
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Frames
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Sites
 
 /-!
-# Seat bookings in the consolidation queue
+# The PQ trace of the departure queues
 
-From PQ a validator joins the attesting set through `moveToAttestingSet`, which books its seat
-balance in the consolidation queue.
+From PQ the consolidation queue also books the seats of the attesting set.
 
-In a handover, `replaceAttestingValidator` also ends the first attester record of the replaced
-holder at the epoch of that booking.
-
-It is the only writer of an attester record's exit epoch.
-
-So a handover shows in the states as a first record whose exit epoch goes from the far future to
-a finite epoch, as a departure shows in the registry.
+A run's departures and handovers are each matched to a call of the queues, and both queues are
+traced from the start of the run to its end.
 -/
 
 @[expose] public section
@@ -26,69 +21,6 @@ namespace EthLib.Consensus.DirectSafety
 open Base
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
-
-/-- A handover: a seat holder whose first attester record gains an exit epoch. -/
-structure HandoverCharge where
-  /-- The position of the replaced holder in the registry. -/
-  index : Nat
-  /-- The exit epoch that its first record gains. -/
-  epoch : Nat
-  /-- Its effective balance before the step, in Gwei. -/
-  amount : Nat
-
-/-- The handover charges of one step: one per validator whose first attester record has exit
-epoch `FAR_FUTURE_EPOCH` before the step and a finite one after it.
-
-Both states are at PQ, or the step charges no handover.
-
-A charge reads the effective balance before the step. -/
-def _root_.EthLib.Consensus.Step.handoverCharges {x y : ForkedBeaconState preset}
-    (_step : Step config checks x y) : List HandoverCharge :=
-  if before : .pq ≤ x.fork then
-    if after : .pq ≤ y.fork then
-      (getAttesterIndices x.state before).filterMap fun index =>
-        match getAttesterRecord? x.state before index, getAttesterRecord? y.state after index with
-        | some old, some next =>
-          if old.attesterExitEpoch == FAR_FUTURE_EPOCH &&
-              next.attesterExitEpoch != FAR_FUTURE_EPOCH then
-            some ⟨index.toNat, next.attesterExitEpoch.toNat,
-              ((x.state.validators.data[index.toNat]?).map (·.effectiveBalance.toNat)).getD 0⟩
-          else none
-        | _, _ => none
-    else []
-  else []
-
-/-- The handover charges of a run, step by step in order. -/
-def _root_.EthLib.Consensus.Run.handoverCharges {x : ForkedBeaconState preset} :
-    {y : ForkedBeaconState preset} → Run config checks x y → List HandoverCharge
-  | _, .nil => []
-  | _, .snoc pre step => pre.handoverCharges ++ step.handoverCharges
-
-/-- The departure calls of one step, in the PQ form.
-
-A departure is matched to its call, or its exit is at most the current epoch of the output.
-A handover is matched to its replacer's booking in the consolidation queue.
-Both queues are traced from the input to the output. -/
-private def SeatStep (exitCap cap : Nat) {x y : ForkedBeaconState preset}
-    (step : Step config checks x y) (electra : .pectra ≤ x.fork)
-    (targetElectra : .pectra ≤ y.fork) : Prop :=
-  ∃ exits consolidations : List (IndexedDepartureCall preset config),
-    (∀ charge ∈ step.departureCharges,
-      (∃ called ∈ exits ++ consolidations, called.index = some charge.index ∧
-        called.call.epoch.toNat = charge.epoch ∧ called.call.amount.toNat = charge.amount) ∨
-      charge.epoch ≤ (getCurrentEpoch y.state).toNat) ∧
-    (∀ handover ∈ step.handoverCharges, ∃ called ∈ consolidations,
-      called.index = some handover.index ∧ called.call.epoch.toNat = handover.epoch ∧
-        handover.amount ≤ called.call.amount.toNat) ∧
-    DepartureQueueTrace (x.state.earliestExitEpoch electra)
-      (x.state.exitBalanceToConsume electra) (exits.map (·.call))
-      (y.state.earliestExitEpoch targetElectra) (y.state.exitBalanceToConsume targetElectra) ∧
-    DepartureQueueTrace (x.state.earliestConsolidationEpoch electra)
-      (x.state.consolidationBalanceToConsume electra) (consolidations.map (·.call))
-      (y.state.earliestConsolidationEpoch targetElectra)
-      (y.state.consolidationBalanceToConsume targetElectra) ∧
-    (∀ called ∈ exits, called.call.rate.toNat ≤ exitCap) ∧
-    (∀ called ∈ consolidations, called.call.rate.toNat ≤ cap)
 
 /-- A step that starts before PQ charges no handover. -/
 private theorem handoverCharges_of_lt {x y : ForkedBeaconState preset}
