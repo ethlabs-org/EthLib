@@ -8,8 +8,9 @@ import EthLib.Consensus.Proofs.Transition.UpgradePq
 # Control: a Heze key registered after the last pre-fork finalized checkpoint is a ring candidate
 on two branches under two keys
 
-Ring lane R2 (#13 r586). It shows why the agreement theorem of `PqRing.Finality` needs the shared
-finalized checkpoint at or after `PQ_FORK_EPOCH`.
+Ring lane R2 (#13 r586). It witnesses the Heze tail of U4.5 (`carried_keys_agree_ring` in
+`PqRing.Upgrade`): two branches that share a finalized checkpoint before `PQ_FORK_EPOCH` can carry
+different keys for one validator into PQ.
 
 The common state `heze` is a constructed minimal Heze state at slot 80, the first slot of epoch 10,
 with `PQ_FORK_EPOCH = 10` and finalized epoch 5 (the FFG boundary control's state, finalized
@@ -23,11 +24,14 @@ eligibility epoch (`branch_eq`). The upgrade to PQ succeeds on both (`upgrade_ok
 registrations and the finalized checkpoint, and keeps the eligibility epoch 0.
 
 So after the upgrade, on both branches, validator 1 is registered and `isAttestingCandidate` at
-the upgrade epoch and the next, passing `hasFinalizedRegistration` with `0 ≤ 5`, under key A on one
-branch and key B on the other, while both share the finalized checkpoint at epoch 5
-(`heze_keys_split`). The registrations happen after epoch 5, so no checkpoint they share at or
-after the eligibility epoch fixes the key: only a finalized checkpoint at or after
-`PQ_FORK_EPOCH` does.
+the upgrade epoch and the next, under key A on one branch and key B on the other, while both share
+the finalized checkpoint at epoch 5 (`heze_keys_split`). At ff6b25d3e the candidate check reads
+only activity and slashing; at fa80959a1 it also read `has_finalized_registration`, which
+eligibility 0 passes.
+
+The upgrade here is EthLib's `upgradeToPq`, the main line's. U4.2 (`upgradeToPqRing_keyOf`) gives
+the same carried keys for any successful `upgradeToPqRing`; that the ring's upgrade succeeds on
+this state is not checked.
 
 **The caveat this control supports (option (a), #13 r586).** Key agreement holds from the first
 PQ-era finalized checkpoint on. The exposed tail is the Heze registrations written or rewritten
@@ -39,8 +43,10 @@ rule refuses a registered validator. The clean fix is to activate the upgrade on
 epoch, a fork-scheduling choice.
 
 Registering at slot 80 stands for a Heze block of epoch 6 to 9; the Heze rule reads no epoch, so
-the slot does not change its result. The ring's upgrade sets (L8's U5) read the same candidate
-predicate.
+the slot does not change its result.
+
+It builds once EthLib's `Proofs/Transition/AttesterRecords` is ported to the merging upgrade (L8,
+r640); `Totality/UpgradeNext`, which this control reads, imports it.
 
 The file has no `module` header, so the kernel reads the bodies of the definitions it evaluates.
 -/
