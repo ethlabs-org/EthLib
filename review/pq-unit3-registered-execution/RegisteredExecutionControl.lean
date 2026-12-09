@@ -5,16 +5,18 @@ import EthLib.Consensus.Proofs.Transition.PqRegistrations
 
 Arbitrary-state control for the #5975 change to `RegisteredValidatorsEligible` (workbench#13 r425).
 
-The state `heze` is a constructed Heze state at slot 80 on the minimal preset, not a run from
-genesis.
+The state `heze` is a constructed Heze state at slot 80 on the minimal preset.
 
-Its one validator is active from epoch 0, does not exit, and has `0x01` credentials with
-address `0x0a…0a`. It has no registration.
+It is not a run from genesis.
 
-- `register_ok`: the request from that address registers validator 0
-  (heze/beacon-chain.md:622–624 at 43baf66f3 checks only execution credentials).
-- `compoundingForm_fails`: the request succeeds, and the old form with compounding credentials
-  fails after it.
+Its one validator is active from epoch 0 and does not exit.
+
+It has `0x01` credentials with address `0x0a…0a`, and no registration.
+
+- `register_ok`: the request from that address registers validator 0.
+  heze/beacon-chain.md:622–624 at 43baf66f3 checks only execution credentials.
+- `compoundingForm_fails`: the request succeeds.
+  After it, the old form with compounding credentials fails.
 - `registered_eligible`: after any success, the form with execution credentials holds.
 
 The file has no `module` header, so the kernel reads the bodies of the definitions it evaluates.
@@ -109,8 +111,7 @@ def heze : BeaconState Preset.minimal .hegota where
 def request : ValidatorPQRegistrationRequest := ⟨address, ⟨Vector.replicate 48 9⟩,
   Vector.replicate 64 3⟩
 
-/-- The form before #5975: each registration names an unexited validator with compounding
-credentials. -/
+/-- The form before #5975: each registration names an unexited compounding validator. -/
 def CompoundingForm (state : BeaconState Preset.minimal .hegota) : Prop :=
   ∀ r ∈ (state.validatorPqRegistrations (by decide)).data, ∃ v,
     state.validators.data[r.validatorIndex.toNat]? = some v ∧
@@ -124,8 +125,11 @@ theorem eth1_credentials :
 
 #print axioms eth1_credentials
 
-/-- What the control reads of the result: the request succeeds, the registry is unchanged, and
-the one registration is of validator 0 with the request's data. -/
+/-- What the control reads of the result.
+
+The request succeeds and the registry is unchanged.
+
+The one registration is of validator 0, with the request's data. -/
 def registers (result : Except TransitionError (BeaconState Preset.minimal .hegota)) : Bool :=
   match result with
   | .ok after =>

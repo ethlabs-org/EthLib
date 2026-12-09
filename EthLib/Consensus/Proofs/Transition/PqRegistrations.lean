@@ -149,8 +149,9 @@ private theorem nodup_map_push {α β : Type} [BEq β] [LawfulBEq β] {keys : α
   simp only [List.map_cons, List.map_nil, List.mem_singleton] at named
   exact fun equal => key_not_mem fresh (named ▸ equal ▸ mem)
 
-/-- Writing an entry over the entry of its owner keeps the keys distinct, when no entry of
-another owner has its key. -/
+/-- Writing an entry over the entry of its owner keeps the keys distinct.
+
+This needs that no entry of another owner has its key. -/
 private theorem nodup_map_set_others {α β γ : Type} [BEq β] [LawfulBEq β] [BEq γ] [LawfulBEq γ]
     {keys : α → β} {owner : α → γ} {list : Array α} {found : Fin list.size} {item : α}
     (distinct : (list.toList.map keys).Nodup) (owners : (list.toList.map owner).Nodup)
@@ -178,8 +179,9 @@ private theorem nodup_map_set_others {α β γ : Type} [BEq β] [LawfulBEq β] [
   · exact (other i hi (by omega) same).elim
   · exact distinct.eq_of_getElem_eq (by simpa using hi) (by simpa using hj) (by simpa using same)
 
-/-- Appending an entry whose owner has no entry keeps the keys distinct, when no entry of
-another owner has its key. -/
+/-- Appending an entry whose owner has no entry keeps the keys distinct.
+
+This needs that no entry of another owner has its key. -/
 private theorem nodup_map_push_others {α β γ : Type} [BEq β] [LawfulBEq β] [BEq γ]
     [LawfulBEq γ] {keys : α → β} {owner : α → γ} {list : Array α} {item : α}
     (distinct : (list.toList.map keys).Nodup)

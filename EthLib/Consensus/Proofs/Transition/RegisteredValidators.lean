@@ -72,8 +72,9 @@ theorem Run.registeredValidator_afterSlot {g : ForkedBeaconState preset}
     (run.registeredEligible genesis (Nat.le_refl _) (show Fork.hegota < .pq by decide)) r mem
   have kept := (Internal.CapStep.run run caps).1.trans (Internal.CapStep.slot slot).1
   have bound := kept.capped genesis.effectiveBalance_capped v (Array.mem_of_getElem? found)
-  -- The cap is `MAX_EFFECTIVE_BALANCE_ELECTRA` with compounding credentials, and
-  -- `MIN_ACTIVATION_BALANCE`, which is at most it, with `0x01` credentials.
+  -- With compounding credentials the cap is `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+  --
+  -- With `0x01` credentials it is `MIN_ACTIVATION_BALANCE`, which is at most that.
   have exact : v.effectiveBalance ≤ getMaxEffectiveBalance preset v := by
     simpa [withdrawalMaxEffectiveBalance, show Fork.pectra ≤ .hegota by decide] using bound
   refine ⟨v, found, stays, ?_, compound, exact, ?_⟩
