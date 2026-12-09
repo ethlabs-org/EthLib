@@ -1575,7 +1575,15 @@ Registrations enter only through block operations, and `RunConditions` and `RunB
   If `e + 1 < PQ_FORK_EPOCH`, both justifying states are before PQ; from `PQ_FORK_EPOCH` on both are PQ states, by the schedule.
   So `e = PQ_FORK_EPOCH - 1` is the one epoch where the crossing still costs coverage: there one justifying step can be Heze and the other PQ.
   The path-based theorems keep their statements, for readers with an `agree` of their own.
-- **Callers:** none yet.
+- **Headline FFG theorems at PQ** (workbench#13 r377).
+  Three theorems now hold on a run from the Phase 0 genesis through the upgrade, with `separated` and `boundary` as the only fork premises.
+  They are `slackJustifiedCheckpoints_justifyingSet_on`, `slackFinalized_justifyingSet_on`, and `slackFinalized_justifyingSet_on_of_subset` (`FfgFinalityMonotonicity.lean`), which puts the finalized checkpoint in larger vote and weight sets.
+  The path-based `slackFinalized_activeSetAt_of_chainSteps_of_subset` keeps `beforePq`.
+- **Callers:** `slackFinalized_justifyingSet_on_of_subset` is the only reader of the cores.
+  It was also the only Lean reader of the path-based slack theorems outside their own modules.
+  Fast confirmation and direct safety do not read the slack theorems, so this row does not change their PQ status.
+  Their PQ guards come from `activeKept_of_chainSteps_of_beforePq` and the registry lemmas.
+  The accountable-safety model takes `SlackFinalized` as a hypothesis; no Lean theorem feeds it a chain.
 
 ## Pre-PQ statements with no other entry, by file
 
