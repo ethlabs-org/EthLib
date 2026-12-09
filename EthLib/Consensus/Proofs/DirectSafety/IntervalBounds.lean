@@ -2494,14 +2494,16 @@ theorem replay_event_provenance_any_fork {g x y : ForkedBeaconState preset}
       exact ⟨fun early => first (mid early), fun early => during (mid early),
         fun early => (final (mid early)).trans (RegistryLifecycle.chainStep step.chainStep early),
         ordered, matched, lo, hi.trans (UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le),
-        firstTo, duringTo, finalTo.trans (RegistryLifecycleTo.chainStep step.chainStep)⟩
+        firstTo, duringTo, finalTo.trans (RegistryLifecycleTo.chainStep step.chainStep
+          ((shared.append pre).registeredEligible genesis))⟩
     · have between := (intervalLoss_step_sites step
         (run_justified_separated (shared.append pre) genesis).1 addedOk).1 event added
       obtain ⟨firstTo, duringTo, finalTo⟩ := between.lifecycleTo
       obtain ⟨first, during, final, ordered, matched, lo, hi, _⟩ := between
       have mid (early : last.fork < .pq) := Nat.lt_of_le_of_lt step.chainStep.fork_le early
       exact ⟨fun early => (pre.registryLifecycle (mid early)).trans (first early), during, final,
-        ordered, matched, (runEpoch pre).trans lo, hi, pre.registryLifecycleTo.trans firstTo,
+        ordered, matched, (runEpoch pre).trans lo, hi,
+        (pre.registryLifecycleTo_of_genesis shared genesis).trans firstTo,
         duringTo, finalTo⟩
 
 /-- Before Heze, a replay event inherits registry, exit-order, balance and epoch bounds. -/
