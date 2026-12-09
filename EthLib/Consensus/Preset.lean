@@ -188,16 +188,6 @@ structure Preset where
   MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD : UInt64
   /-- From Gloas: the most builders that one sweep for withdrawals reads. -/
   MAX_BUILDERS_PER_WITHDRAWALS_SWEEP : UInt64
-  /-- From Gloas: the most bytes of a signed aggregate with its proof, before compression.
-
-  A list without a limit does not bound the size of the message, so a constant does.
-
-  [EIP-7688](https://eips.ethereum.org/EIPS/eip-7688#network-message-size-bounds) asks for it. -/
-  MAX_SIGNED_AGGREGATE_AND_PROOF_SIZE : UInt64
-  /-- From Gloas: the most bytes of an attester slashing, before compression. -/
-  MAX_ATTESTER_SLASHING_SIZE : UInt64
-  /-- From Gloas: the most bytes of a signed execution payload bid, before compression. -/
-  MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE : UInt64
   /-- From Heze: the most validator PQ registration requests in one execution payload. -/
   MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD : UInt64
   /-- From Heze: the most builder PQ registration requests in one execution payload. -/
@@ -214,8 +204,6 @@ structure Preset where
   VALIDATOR_PREREGISTRATIONS_LIMIT : UInt64
   /-- The lifetime assigned to a new validator preregistration, in epochs. -/
   PREREGISTRATION_EXPIRY_EPOCHS : UInt64
-  /-- From PQ: the most bytes of a signed execution payload bid, before compression. -/
-  MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE_PQ : UInt64
   deriving DecidableEq, Repr
 
 namespace Preset
@@ -311,9 +299,6 @@ def mainnet : Preset where
   MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD := 2 ^ 6
   MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD := 2 ^ 4
   MAX_BUILDERS_PER_WITHDRAWALS_SWEEP := 2 ^ 14
-  MAX_SIGNED_AGGREGATE_AND_PROOF_SIZE := 16829
-  MAX_ATTESTER_SLASHING_SIZE := 2097616
-  MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE := 196932
   MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD := 2 ^ 10
   MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD := 2 ^ 10
   PTC_SIZE_PQ := 2 ^ 7
@@ -322,7 +307,6 @@ def mainnet : Preset where
   MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD := 2 ^ 6
   VALIDATOR_PREREGISTRATIONS_LIMIT := 2 ^ 19
   PREREGISTRATION_EXPIRY_EPOCHS := 2 ^ 13
-  MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE_PQ := 199240
 
 /-- The minimal preset, which shrinks the mainnet preset for tests. -/
 def minimal : Preset :=
@@ -350,9 +334,7 @@ def minimal : Preset :=
     VALIDATOR_PREREGISTRATIONS_LIMIT := 2 ^ 6
     PREREGISTRATION_EXPIRY_EPOCHS := 2 ^ 3
     MAX_ATTESTATION_SIGNATURES_PER_BLOCK := 2 ^ 7
-    MAX_BUILDERS_PER_WITHDRAWALS_SWEEP := 2 ^ 4
-    MAX_SIGNED_AGGREGATE_AND_PROOF_SIZE := 1462
-    MAX_ATTESTER_SLASHING_SIZE := 131536 }
+    MAX_BUILDERS_PER_WITHDRAWALS_SWEEP := 2 ^ 4 }
 
 end Preset
 

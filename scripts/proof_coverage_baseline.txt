@@ -8578,8 +8578,6 @@ characterized glamsterdam EthLib.Consensus.checkAttestationSigning
 characterized hegota EthLib.Consensus.checkAttestationSigning
 touched glamsterdam EthLib.Consensus.checkBidBuilder
 touched hegota EthLib.Consensus.checkBidBuilder
-touched glamsterdam EthLib.Consensus.checkBlockBodyLimits
-touched hegota EthLib.Consensus.checkBlockBodyLimits
 characterized phase0 EthLib.Consensus.checkBlockSigning
 characterized altair EthLib.Consensus.checkBlockSigning
 characterized bellatrix EthLib.Consensus.checkBlockSigning
@@ -8600,8 +8598,6 @@ characterized glamsterdam EthLib.Consensus.checkBlockSlot
 characterized hegota EthLib.Consensus.checkBlockSlot
 touched glamsterdam EthLib.Consensus.checkExecutionPayloadBid
 touched hegota EthLib.Consensus.checkExecutionPayloadBid
-touched glamsterdam EthLib.Consensus.checkExecutionRequestsLimits
-touched hegota EthLib.Consensus.checkExecutionRequestsLimits
 touched phase0 EthLib.Consensus.checkHeaderSignature
 touched altair EthLib.Consensus.checkHeaderSignature
 touched bellatrix EthLib.Consensus.checkHeaderSignature

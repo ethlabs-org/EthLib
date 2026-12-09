@@ -53,7 +53,6 @@ def pq_preset(name: str) -> dict[str, JsonValue]:
         "MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD": "64",
         "VALIDATOR_PREREGISTRATIONS_LIMIT": {"mainnet": "524288", "minimal": "64"}[name],
         "PREREGISTRATION_EXPIRY_EPOCHS": {"mainnet": "8192", "minimal": "8"}[name],
-        "MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE_PQ": "199240",
     }
 
 

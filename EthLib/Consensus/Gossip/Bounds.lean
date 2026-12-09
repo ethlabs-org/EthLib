@@ -26,13 +26,11 @@ A topic that the configuration does not list at the fork has no type.
 
 A gossip payload has no smallest length, so only a largest length bounds it.
 
-From Gloas, the networking specification sets a size limit on the messages of some topics.
+From Gloas, the networking specification sets a size limit on the data column sidecar topics.
 
-[EIP-7688](https://eips.ethereum.org/EIPS/eip-7688#network-message-size-bounds) asks for them.
+It follows from the largest blob limit, which caps a column far below the limits of its types.
 
-The limits are preset values, but that of a data column sidecar follows from the largest blob limit.
-
-Aggregates, attester slashings, data column sidecars and bids have one from Gloas.
+The types of the other topics bound their messages, since every list of a message has a limit.
 
 The bound is the largest size of the type, or the size limit of the topic if that is lower.
 -/
@@ -72,19 +70,16 @@ def topicDesc (preset : Preset) (config : Config) (fork : Fork) (topic : GossipT
 
 /-- The size limit that the networking specification sets on the message of a topic at a fork.
 
-Aggregates, attester slashings, data column sidecars and bids have one from Gloas.
+Only data column sidecars have one, from Gloas, as spec [43baf66f3] keeps.
 
-The limit of a data column sidecar follows from the largest blob limit of the configuration. -/
+The limit follows from the largest blob limit of the configuration.
+
+[43baf66f3]: https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/p2p-interface.md#new-compute_max_data_column_sidecar_size
+-/
 def GossipTopic.sizeLimit (preset : Preset) (config : Config) (fork : Fork) :
     GossipTopic → Option UInt64
-  | .beaconAggregateAndProof =>
-    if .glamsterdam ≤ fork then some preset.MAX_SIGNED_AGGREGATE_AND_PROOF_SIZE else none
-  | .attesterSlashing =>
-    if .glamsterdam ≤ fork then some preset.MAX_ATTESTER_SLASHING_SIZE else none
   | .dataColumnSidecar _ =>
     if .glamsterdam ≤ fork then some (computeMaxDataColumnSidecarSize preset config) else none
-  | .executionPayloadBid =>
-    if .glamsterdam ≤ fork then some preset.MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE else none
   | _ => none
 
 /-- The bound on the payload length of a topic at a fork, if the fork lists the topic.
