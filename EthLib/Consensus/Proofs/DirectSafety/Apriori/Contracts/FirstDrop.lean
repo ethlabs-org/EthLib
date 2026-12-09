@@ -157,7 +157,7 @@ private theorem floor_slot_before_update {g x m y : ForkedBeaconState preset}
   subst second
   simp only [List.append_nil] at split
   subst first
-  have sites := step.balanceEvents_sites early holds caps.compounding replayed
+  have sites := step.balanceEvents_sites early holds caps replayed
   have slash := slot_delayed_slashing_nondebit pre ok caps early holds delay replayed
     i v u initial middle (shared.slashedActivated genesis caps delay) unslashed short
   obtain ⟨before, folded, nil, finish, debt, kept, used⟩ := FloorTrace.step_events step caps early
@@ -345,13 +345,15 @@ private theorem Stop.selected_local_replay
   · intro m rest v found
     exact stop.selected_prefix_exit_gt chosen rest v found
       (getCurrentEpoch_succ_lt_farFuture twoSlots stop.state.state)
-/-- The effective balance of a key reached from genesis is at most its largest. -/
+/-- Before PQ, the effective balance of a key reached from genesis is at most its largest.
+
+From PQ a compounding key may keep `MAX_EFFECTIVE_BALANCE_ELECTRA` above its stored cap (r547). -/
 theorem effectiveAt_le_withdrawalMax (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
     {i : Nat} {v : Validator}
-    (initial : x.state.validators.data[i]? = some v) :
+    (initial : x.state.validators.data[i]? = some v) (early : x.fork < .pq) :
     effectiveAt x i ≤ (withdrawalMaxEffectiveBalance preset x.fork v).toNat := by
-  have cap := shared.effectiveBalance_capped genesis caps v
+  have cap := shared.effectiveBalance_capped_of_lt_pq genesis caps early v
     (Array.mem_of_getElem? initial)
   simpa [effectiveAt, initial] using UInt64.le_iff_toNat_le.mp cap
 
@@ -765,8 +767,8 @@ private theorem FloorTrace.run_of_le_cap_with_potential
   | nil =>
     have empty : events = [] := Except.ok.inj replayed.symm
     subst events
-    have cap := shared.effectiveBalance_capped genesis caps
-      v (Array.mem_of_getElem? initial)
+    have cap := shared.effectiveBalance_capped_of_lt_pq genesis caps
+      (Nat.lt_trans early (by decide)) v (Array.mem_of_getElem? initial)
     have capped : max low (effectiveAt x i.toNat) ≤
         (withdrawalMaxEffectiveBalance preset x.fork v).toNat := by
       have atStart : effectiveAt x i.toNat = v.effectiveBalance.toNat := by
@@ -890,11 +892,16 @@ private theorem FloorTrace.run_of_le_cap_with_potential
         (Array.getElem?_eq_some_iff.mp middle).1
       have ebCap : effectiveAt m i.toNat ≤ (withdrawalMaxEffectiveBalance preset m.fork u).toNat :=
         effectiveAt_le_withdrawalMax (shared.append pre) genesis caps middle
+          (Nat.lt_trans middleEarly (by decide))
       have capMono : (withdrawalMaxEffectiveBalance preset x.fork v).toNat ≤
           (withdrawalMaxEffectiveBalance preset m.fork u).toNat := by
         obtain ⟨z, located', mono⟩ := pre.validatorCap_mono caps
           i.toNat v initial
         obtain rfl := Option.some.inj (located'.symm.trans middle)
+        -- Before PQ the bound is the cap.
+        have mEarly : m.fork < .pq := Nat.lt_trans middleEarly (by decide)
+        rw [capBoundAt_of_lt_pq (Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre.chainSteps) mEarly),
+          capBoundAt_of_lt_pq mEarly] at mono
         exact UInt64.le_iff_toNat_le.mp mono
       let fresh : FloorAccount := ⟨actualBalanceAt m i.toNat, 0, effectiveAt m i.toNat, none⟩
       obtain ⟨last2, done2, balance2, debt2, -, -, used2, -, -, marks2, none2⟩ :=
@@ -1430,7 +1437,8 @@ theorem FloorTrace.run
           (if c.slashedHigh.isSome then 1 else 0) ≤ (if w.slashed then 1 else 0) :=
   FloorTrace.run_of_le_cap shared tail genesis caps delay early high endEpoch i v initial unslashed
     activated low base quotient (low_le.trans (effectiveAt_le_withdrawalMax shared genesis caps
-      initial)) positive
+      initial (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
+        (by decide)))) positive
     guards replayed
 
 theorem unslashed_floor_run
@@ -1753,6 +1761,7 @@ private theorem capped_epoch_replay_middle
     (ok : processEpoch config checks s = .ok t)
     (replayed : epochBalanceReplay (config := config) (checks := checks) s =
       .ok (middle, events))
+    (early : fork < .pq)
     (capped : ∀ v ∈ s.validators.data,
       v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork v) :
     ∀ v ∈ middle.validators.data,
@@ -1762,7 +1771,10 @@ private theorem capped_epoch_replay_middle
   have same := Except.ok.inj (replay.symm.trans replayed)
   have stateEq : actual = middle := congrArg Prod.fst same
   subst actual
-  exact capped_epochBeforePayments processed capped
+  -- Before PQ the bound is the cap.
+  have bounded := capped_epochBeforePayments processed fun v member =>
+    (capBoundAt_of_lt_pq early v).symm ▸ capped v member
+  exact fun v member => capBoundAt_of_lt_pq early v ▸ bounded v member
 private theorem slot_replay_middle_effective
     {fork : Fork} {s cached epoched middle : BeaconState preset fork}
     (cachedOk : processSlot s = .ok cached)
@@ -1793,8 +1805,8 @@ private theorem reachable_replay_middle_bounds
   have same : cached.validators = outer.state.validators := by
     obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
     rfl
-  have originalCaps := shared.effectiveBalance_capped genesis caps
-  have middleCaps := capped_epoch_replay_middle epochOk replayed
+  have originalCaps := shared.effectiveBalance_capped_of_lt_pq genesis caps early
+  have middleCaps := capped_epoch_replay_middle epochOk replayed early
     (by simpa only [same] using originalCaps)
   refine ⟨?_, middleCaps v (Array.mem_of_getElem? found)⟩
   have kept := slot_replay_middle_effective cachedOk epochOk replayed early i inside
