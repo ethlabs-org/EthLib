@@ -174,7 +174,8 @@ private theorem ElectraStep.trans {fork : Fork} {first second third : BeaconStat
   refine ⟨two.supply.trans one.supply, fun validator member => ?_, two.scores.trans one.scores,
     two.roots.trans one.roots, two.summaries.trans one.summaries,
     two.depositChurn.trans one.depositChurn, two.exitChurn.trans one.exitChurn,
-    two.consolidationChurn.trans one.consolidationChurn, two.queue.trans one.queue, two.consolidations.trans one.consolidations,
+    two.consolidationChurn.trans one.consolidationChurn, two.queue.trans one.queue,
+    two.consolidations.trans one.consolidations,
     two.slashings.trans one.slashings⟩
   obtain ⟨middle, middleMember, same⟩ := two.exits validator member
   obtain ⟨old, oldMember, same'⟩ := one.exits middle middleMember
