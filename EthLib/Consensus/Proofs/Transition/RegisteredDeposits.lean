@@ -213,6 +213,29 @@ private theorem Kept.push {state after : BeaconState preset fork} {deposit : Pen
     · exact held.queued early queued old
     · exact source
 
+/-- From PQ, a late registration writes one eligibility epoch and the registrations.
+
+So it keeps every key and the queue. -/
+private theorem Kept.lateRegistration {pq : .pq ≤ fork} {state after : BeaconState preset fork}
+    {request : ValidatorPQRegistrationRequest}
+    (computed : processValidatorPqRegistrationRequestPq state pq request = .ok after) :
+    Kept config checks inputs state after := by
+  rcases processValidatorPqRegistrationRequestPq_eq computed with rfl |
+    ⟨position, inside, _, _, -, -, -, rfl⟩
+  · exact .refl _
+  refine .of_same ?_ rfl
+  unfold validatorKeys
+  simp only [writeLateRegistration, BeaconState.putValidator,
+    Serialization.Ssz.RootedForkList.data_set, Array.toList_set, List.map_set]
+  -- The new record keeps the key of the old one.
+  have within : position < (state.validators.data.toList.map (·.pubkey)).length := by
+    simpa using inside
+  have key : state.validators.data[position].pubkey =
+      (state.validators.data.toList.map (·.pubkey))[position] := by
+    simp
+  rw [key]
+  exact List.set_getElem_self within
+
 /-! ## Deposits -/
 
 /-- A pending deposit among the inputs, or for a key of the registry. -/
@@ -221,11 +244,16 @@ private theorem Kept.applyPendingDeposit {state after : BeaconState preset fork}
     (computed : Consensus.applyPendingDeposit config checks state deposit = .ok after)
     (source : inputs deposit.depositData ∨ deposit.pubkey ∈ validatorKeys state) :
     Kept config checks inputs state after := by
-  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨⟨fresh, accepted⟩, added⟩
+  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
+    ⟨⟨fresh, accepted⟩, _, added, same | ⟨_, _, -, same⟩⟩
   · exact .refl _
   · exact .of_validators (increaseBalance_validators raised) (loadKeptLaws.increaseBalance raised).2
-  · rcases source with input | registered
-    · exact .addValidator added ⟨deposit.depositData, input, rfl, .inl accepted⟩
+  -- A registration of the key writes only the registrations.
+  all_goals
+    rw [same]
+    rcases source with input | registered
+    · exact (Kept.addValidator added ⟨deposit.depositData, input, rfl, accepted⟩).trans
+        .of_validators
     · exact absurd registered fresh
 
 /-- A deposit among the inputs. -/
@@ -414,7 +442,9 @@ private theorem Kept.processParentExecutionPayload {gloas : .glamsterdam ≤ for
   have six : Kept config checks inputs exited requested := by
     split at rest
     · simp only [bind_ok_iff] at rest
-      obtain ⟨_, preregisteredOk, exitedOk⟩ := rest
+      obtain ⟨_, registeredOk, _, preregisteredOk, exitedOk⟩ := rest
+      refine (Kept.foldlM (fun _ _ _ _ ok => .lateRegistration ok)
+        (by simpa only [← Array.foldlM_toList] using registeredOk)).trans ?_
       exact (Kept.foldlM (fun _ _ _ _ ok => .processValidatorPreregistrationRequest ok)
         (by simpa only [← Array.foldlM_toList] using preregisteredOk)).trans
         (Kept.foldlM (fun _ _ _ _ ok => .processVoluntaryExitRequest ok)
@@ -491,88 +521,14 @@ private theorem applyPendingDeposit_pendingDeposits {state after : BeaconState p
     {deposit : PendingDeposit}
     (computed : Consensus.applyPendingDeposit config checks state deposit = .ok after) :
     after.pendingDeposits = state.pendingDeposits := by
-  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
+    ⟨_, _, added, same | ⟨_, _, -, same⟩⟩
   · rfl
   · exact (loadKeptLaws.increaseBalance raised).2
-  · exact addValidatorToRegistry_pendingDeposits added
-
-/-- From PQ, a pending deposit keeps the queue.
-
-With its data among the inputs or its key in the registry, it also keeps the relation.
-
-A deposit to a new key adds a validator only with a valid deposit signature or an XMSS key. -/
-private theorem Kept.applyPendingDepositPq {pq : .pq ≤ fork}
-    {state after : BeaconState preset fork} {deposit : PendingDeposit}
-    (computed : Consensus.applyPendingDepositPq config checks state pq deposit = .ok after) :
-    after.pendingDeposits = state.pendingDeposits ∧
-      (inputs deposit.depositData ∨ deposit.pubkey ∈ validatorKeys state →
-        Kept config checks inputs state after) := by
-  -- A step that the laws of the epoch steps cover keeps the keys and the queue.
-  have ofLaws {s t : BeaconState preset fork} (kept : BlockFrame s t ∧ LoadKept s t) :
-      t.pendingDeposits = s.pendingDeposits ∧ Kept config checks inputs s t :=
-    ⟨kept.2.2, .of_frame ⟨kept.1.toFrame, kept.2⟩⟩
-  have compose {s m t : BeaconState preset fork}
-      (one : m.pendingDeposits = s.pendingDeposits ∧ Kept config checks inputs s m)
-      (two : t.pendingDeposits = m.pendingDeposits ∧ Kept config checks inputs m t) :
-      t.pendingDeposits = s.pendingDeposits ∧ Kept config checks inputs s t :=
-    ⟨two.1.trans one.1, one.2.trans two.2⟩
-  unfold Consensus.applyPendingDepositPq at computed
-  dsimp only at computed
-  split at computed
-  · -- A known key: the balance rises, then a replacement may book its validator.
-    simp only [bind_ok_iff, liftAccessor_ok] at computed
-    obtain ⟨_, _, top⟩ := computed
-    -- The top-up credits the balance and may then book a replacement, as the laws cover.
-    have raised := ofLaws (keptLaws.toEpochBaseLaws.applyTopUp top)
-    exact ⟨raised.1, fun _ => raised.2⟩
-  · -- No validator has the key, so the source of the deposit is its data among the inputs.
-    rename_i absent
-    have fresh : deposit.pubkey ∉ validatorKeys state := by
-      have none : state.validators.data.findIdx? (·.pubkey == deposit.pubkey) = none := by
-        cases h : state.validators.data.findIdx? (·.pubkey == deposit.pubkey) <;> grind
-      simp only [Array.findIdx?_eq_none_iff, beq_eq_false_iff_ne] at none
-      simpa [validatorKeys, List.mem_map] using none
-    obtain ⟨creates, created, rest⟩ := bind_ok_iff.mp computed
-    cases creates
-    · cases rest
-      exact ⟨rfl, fun _ => .refl _⟩
-    simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-    obtain ⟨index, -, added, add, v, found, branch⟩ := rest
-    -- A new validator needs a valid deposit signature, unless its key is an XMSS key.
-    have admitted : isValidDepositSignature config checks deposit.pubkey
-        deposit.withdrawalCredentials deposit.amount deposit.signature = .ok true ∨
-        (.pq ≤ fork ∧ PqDepositIdentity.isXmssPubkey deposit.pubkey = true) := by
-      unfold PqDepositIdentity.createsValidator PqDepositIdentity.isXmssDeposit at created
-      split at created
-      · simp [pure, Except.pure] at created
-      split at created
-      · rename_i xmss
-        exact .inr ⟨pq, xmss⟩
-      · exact .inl created
-    -- A new validator that takes no seat starts to exit at once, which keeps its key.
-    have fastExit {t} (exit : (do
-        let w ← liftAccessor (liftArith (Uint64.addChecked (getCurrentEpoch state)
-          config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
-        liftAccessor (added.setValidator index
-          { v with exitEpoch := getCurrentEpoch state, withdrawableEpoch := w })) = .ok t) :
-        t.pendingDeposits = added.pendingDeposits ∧ Kept config checks inputs added t := by
-      simp only [bind_ok_iff, liftAccessor_ok] at exit
-      obtain ⟨_, _, set⟩ := exit
-      have keys := validatorKeys_setValidator set found rfl
-      obtain ⟨_, rfl⟩ := setValidator_ok set
-      exact ⟨rfl, .of_same keys rfl⟩
-    -- After the new validator: the registration of its XMSS key, or a fast exit.
-    have tail : after.pendingDeposits = added.pendingDeposits ∧
-        Kept config checks inputs added after := by
-      split at branch
-      · -- The registration writes only the registrations.
-        simp only [pure, Except.pure, Except.ok.injEq] at branch
-        subst branch
-        exact ⟨rfl, .of_validators⟩
-      · exact fastExit branch
-    exact ⟨tail.1.trans (addValidatorToRegistry_pendingDeposits add), fun source =>
-      (Kept.addValidator add ⟨deposit.depositData, source.resolve_right fresh, rfl,
-        admitted⟩).trans tail.2⟩
+  -- A registration of the key writes only the registrations.
+  all_goals
+    rw [same]
+    exact (addValidatorToRegistry_pendingDeposits added :)
 
 /-- The pending deposits of an epoch apply deposits of the queue, and keep the others queued.
 
@@ -608,7 +564,7 @@ private theorem Kept.processPendingDeposits {electra : .pectra ≤ fork}
   refine ⟨next.keys, fun early deposit member => ?_⟩
   exact (held.queued electra deposit (inside deposit member)).imp_right (grows _)
 
-/-- The pending deposits of an epoch keep the relation, with the applicator of their fork. -/
+/-- The pending deposits of an epoch keep the relation, at every fork. -/
 private theorem Kept.processPendingDepositsAtFork {electra : .pectra ≤ fork}
     {state after : BeaconState preset fork}
     (computed : processPendingDepositsAtFork config checks state electra = .ok after) :
@@ -618,11 +574,9 @@ private theorem Kept.processPendingDepositsAtFork {electra : .pectra ≤ fork}
     (mutatorEpochFrameLaws.toEpochFrameBaseLaws.processPendingDepositsAtFork
       computed).pubkeysPrefix.subset member
   unfold Consensus.processPendingDepositsAtFork at computed
-  split at computed
-  · exact .processPendingDeposits (fun ok => Kept.applyPendingDepositPq ok) grows computed
-  · exact .processPendingDeposits
-      (fun ok => ⟨applyPendingDeposit_pendingDeposits ok, Kept.applyPendingDeposit ok⟩)
-      grows computed
+  exact .processPendingDeposits
+    (fun ok => ⟨applyPendingDeposit_pendingDeposits ok, Kept.applyPendingDeposit ok⟩)
+    grows computed
 
 /-- An epoch keeps the relation. -/
 private theorem Kept.processEpoch {state after : BeaconState preset fork}

@@ -102,6 +102,16 @@ private theorem voluntaryExitRequest_reached {pq : .pq ≤ fork} {request : Volu
   · exact ⟨(frame_initiateValidatorExit exited).slot,
       .of_lifecycle (registryLifecycle_initiateValidatorExit exited)⟩
 
+/-- From PQ, a late registration keeps the slot and each reached exit epoch. -/
+private theorem lateRegistration_reached {pq : .pq ≤ fork}
+    {request : ValidatorPQRegistrationRequest}
+    (ok : processValidatorPqRegistrationRequestPq state pq request = .ok after) :
+    SlotReached state after := by
+  have slot : after.slot = state.slot := by
+    rcases processValidatorPqRegistrationRequestPq_eq ok with rfl | ⟨-, -, -, -, -, -, -, rfl⟩ <;>
+      rfl
+  exact ⟨slot, .of_lifecycle (registryLifecycle_lateRegistration ok)⟩
+
 /-- The requests of a parent payload keep the slot and each reached exit epoch. -/
 private theorem parentPayload_reached {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
@@ -113,7 +123,8 @@ private theorem parentPayload_reached {gloas : .glamsterdam ≤ fork}
     (fun ok => withdrawalRequest_reached ok)
     (fun ok => .of_frame (frame_processConsolidationRequest ok)
       (registryLifecycle_processConsolidationRequest ok))
-    (fun ok => voluntaryExitRequest_reached ok) computed
+    (fun ok => voluntaryExitRequest_reached ok)
+    (fun ok => lateRegistration_reached ok) computed
 
 /-- At every fork, a block keeps each exit epoch that the current epoch has reached. -/
 theorem processBlock_reachedExitsKept {block : BeaconBlock preset fork}

@@ -461,12 +461,19 @@ private theorem processParentExecutionPayload_registryLoad_le {gloas : .glamster
     have same := common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
     have eight := six.registryLoad_eq
     omega
-  · obtain ⟨_, _, _, _, _, exited, _, _, _, settledOk, depositsOk, withdrawalsOk,
-      consolidationsOk, buildersOk, exitsOk, preregisteredOk, requestedOk, -, final⟩ :=
-      applyParentExecutionPayload_ok_of_pq pq applied
+  · obtain ⟨_, _, _, _, _, exited, _, _, _, _, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, exitsOk, registeredOk, preregisteredOk, requestedOk, -,
+      final⟩ := applyParentExecutionPayload_ok_of_pq pq applied
     have same := common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
-    -- From PQ the preregistrations write their own list, then the exit requests run.
-    have six := (LoadKept.foldlM (fun _ _ _ ok => by
+    -- From PQ a late registration writes one eligibility epoch and the registrations.
+    have late := LoadKept.foldlM (fun _ _ _ ok => by
+      rcases processValidatorPqRegistrationRequestPq_eq ok with rfl |
+        ⟨_, _, _, _, -, -, -, rfl⟩
+      · exact LoadKept.refl _
+      · exact ⟨by simp [writeLateRegistration, BeaconState.putValidator,
+          Serialization.Ssz.RootedForkList.data_set], rfl⟩) registeredOk
+    -- The preregistrations write their own list, then the exit requests run.
+    have six := late.trans <| (LoadKept.foldlM (fun _ _ _ ok => by
       obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
       exact LoadKept.of_validators) preregisteredOk).trans
       ((LoadKept.foldlM (fun _ _ _ ok => loadKept_processVoluntaryExitRequest ok)

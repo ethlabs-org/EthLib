@@ -771,10 +771,12 @@ theorem Execution.exists_sent_of_votesBelow {anchor : Store preset fork}
     exact lt_size_of_mem_getActiveValidatorIndices
       (mem_getActiveValidatorIndices_of_getAttestingIndices (attesters.symm.trans indicesOk)
         (by simpa using inside))
-  -- From PQ the block's steps up to the check keep the registrations.
-  have registrations : RegistrationsAppend advanced checked :=
-    .of_eq frame.registryGrows fun pq =>
-      (site.validatorPqRegistrations pq).trans (validatorPqRegistrations_operationsInput pq started)
+  -- From PQ the block's steps up to the check keep the registrations, then append late ones.
+  have registrations : RegistrationsAppend advanced checked := by
+    refine ⟨frame.registryGrows, fun pq => ?_⟩
+    obtain ⟨extra, appended, fresh⟩ := validatorPqRegistrations_operationsInput pq started
+    exact ⟨extra, by rw [site.validatorPqRegistrations pq, appended],
+      fun r member => .inr (fresh r member)⟩
   have boundaryValid : isValidIndexedAttestation config checks boundary indexed' = .ok true :=
     isValidIndexedAttestation_of_keys valid (List.prefix_refl _)
       (keys.1.trans frame.pubkeysPrefix) (keys.2.1.symm.trans frame.forkVersions.symm)

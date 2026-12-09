@@ -259,7 +259,8 @@ private theorem reserveStep_decreaseBalance {index : ValidatorIndex} {delta : Gw
 private theorem reserveStep_applyPendingDeposit (early : ¬ .pq ≤ fork) {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     ReserveStep state after := by
-  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  rcases applyPendingDeposit_cases_of_lt_pq (Nat.lt_of_not_le early) computed with
+    rfl | ⟨_, raised⟩ | ⟨_, added⟩
   · exact ReserveStep.refl _
   · exact reserveStep_increaseBalance raised
   · exact reserveStep_addValidatorToRegistry early added
@@ -367,6 +368,27 @@ private theorem reserveStep_processVoluntaryExit {signed : SignedVoluntaryExit}
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, exited⟩ := computed
   exact reserveStep_initiateValidatorExit exited
 
+/-- From PQ, a late registration writes one eligibility epoch in place and appends a registration.
+
+It keeps the slot, the registry size and every exit shape. -/
+private theorem reserveStep_lateRegistration {pq : .pq ≤ fork}
+    {request : ValidatorPQRegistrationRequest}
+    (computed : processValidatorPqRegistrationRequestPq state pq request = .ok after) :
+    ReserveStep state after := by
+  rcases processValidatorPqRegistrationRequestPq_eq computed with rfl |
+    ⟨position, inside, index, eligibility, -, -, -, rfl⟩
+  · exact .refl _
+  refine ⟨rfl, by simp [writeLateRegistration, BeaconState.putValidator],
+    fun _ => by simp [writeLateRegistration, BeaconState.putValidator], fun i v found => ?_⟩
+  by_cases same : i = position
+  · subst same
+    rw [Array.getElem?_eq_getElem inside, Option.some.injEq] at found
+    subst found
+    exact ⟨{ state.validators.data[i] with activationEligibilityEpoch := eligibility },
+      by simp [writeLateRegistration, BeaconState.putValidator], rfl, fun _ => Iff.rfl⟩
+  · exact ⟨v, by simpa [writeLateRegistration, BeaconState.putValidator, Ne.symm same] using found,
+      ExitShape.refl _ v⟩
+
 /-- The steps of a block before its operations keep the slot and the exit shape of each validator.
 -/
 private theorem reserveStep_operationsInput {engine : ExecutionEngine preset fork}
@@ -379,7 +401,8 @@ private theorem reserveStep_operationsInput {engine : ExecutionEngine preset for
   exact OperationsInput.step_of ReserveStep ReserveStep.refl (fun one two => one.trans two)
       (fun _ paid => processParentExecutionPayload_step_of ReserveStep ReserveStep.refl
         (fun one two => one.trans two) keep reserveStep_processWithdrawalRequest
-        reserveStep_processConsolidationRequest reserveStep_processVoluntaryExitRequest paid)
+        reserveStep_processConsolidationRequest reserveStep_processVoluntaryExitRequest
+        reserveStep_lateRegistration paid)
       (fun headed => by
         obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed
         exact ReserveStep.of_data rfl rfl)

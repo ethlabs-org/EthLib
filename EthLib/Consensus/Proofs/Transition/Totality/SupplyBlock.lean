@@ -657,10 +657,14 @@ private theorem rise_deposit {s t : BeaconState preset fork} {before : fork < .h
       unfold pendingDepositSum
       simp [early]
     have slashings : t.slashings = u.slashings := by
-      rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+      rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ |
+        ⟨_, _, added, same | ⟨_, _, -, same⟩⟩
       · rfl
       · exact (increase_facts raised).1
-      · exact (add_facts added).1
+      -- A registration of the key writes only the registrations.
+      all_goals
+        rw [same]
+        exact (add_facts added).1
     refine Rise.of_le slashings ?_
     unfold supply
     simp only at balances
@@ -820,12 +824,19 @@ private theorem parentPayload_split {s t : BeaconState preset fork}
   have exits := foldlM_ok_rel Calm Calm.refl Calm.trans (fun _ _ _ ok => by
     obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
     exact Fixed.calm ⟨rfl, rfl, rfl, rfl, rfl⟩) exitsOk
-  -- From PQ the preregistrations and the voluntary exit requests run.
+  -- From PQ the late registrations, the preregistrations and the voluntary exit requests run.
   --
   -- Before PQ the registrations of PQ data run.
   have tail : Calm builderExited requested := by
     split at last
-    · obtain ⟨_, pre, exitsPq⟩ := bind_ok_iff.mp last
+    · obtain ⟨_, registered, rest⟩ := bind_ok_iff.mp last
+      obtain ⟨_, pre, exitsPq⟩ := bind_ok_iff.mp rest
+      -- From PQ a late registration writes one eligibility epoch and the registrations.
+      refine (foldlM_ok_rel Calm Calm.refl Calm.trans (fun _ _ _ ok => ?_) registered).trans ?_
+      · rcases processValidatorPqRegistrationRequestPq_eq ok with rfl |
+          ⟨_, _, _, _, -, -, -, rfl⟩
+        · exact Calm.refl _
+        · exact Fixed.calm ⟨rfl, rfl, rfl, rfl, rfl⟩
       exact (foldlM_ok_rel Calm Calm.refl Calm.trans
         (fun _ _ _ ok => (fixed_preregistration ok).calm) pre).trans
         (foldlM_ok_rel Calm Calm.refl Calm.trans
@@ -967,10 +978,15 @@ theorem flagsBelow_deposit {s t : BeaconState preset fork} {before : fork < .heg
   · exact kept (ParticipationKept.refl _) altair j inside
   · exact kept ⟨rfl, rfl⟩ altair j inside
   · exact added addedOk ⟨rfl, rfl⟩ altair j inside
-  · rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ | ⟨_, addedOk⟩
+  · rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ |
+      ⟨_, _, addedOk, same | ⟨_, _, -, same⟩⟩
     · exact kept (ParticipationKept.refl _) altair j inside
     · exact kept (flags_increase raised) altair j inside
-    · exact added addedOk (ParticipationKept.refl _) altair j inside
+    · rw [same]
+      exact added addedOk (ParticipationKept.refl _) altair j inside
+    -- A registration of the key writes only the registrations.
+    · rw [same]
+      exact added addedOk ⟨rfl, rfl⟩ altair j inside
 
 end Kept
 

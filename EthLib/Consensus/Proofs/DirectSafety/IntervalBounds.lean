@@ -3876,8 +3876,8 @@ private theorem intervalLoss_effective_loss {g x y : ForkedBeaconState preset}
     have nothing : effectiveAt x i = 0 := by simp [effectiveAt, found, first]
     rw [nothing, Nat.zero_sub]
     exact Nat.zero_le _
-  have bound := effective_loss_from_floor shared tail genesis caps increment i v found
-    activated _ covered
+  have bound := effective_loss_from_floor_of_lt_pq shared tail genesis caps increment i v found
+    activated _ covered early
   have rounded := intervalLoss_rounding (effectiveAt x i) (effectiveAt y i)
     (effectiveAt x i + referenceDrop i events - actualBalanceAt x i) _ increment
     (by simpa [effectiveAt, found] using first) (by simpa [effectiveAt, located] using last)
