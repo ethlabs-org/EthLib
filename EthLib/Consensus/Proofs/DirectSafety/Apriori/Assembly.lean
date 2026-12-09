@@ -1,6 +1,9 @@
 module
 
 public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Common
+import EthLib.Consensus.Proofs.Transition.Totality.UpgradeNext
+import EthLib.Consensus.Proofs.Transition.RegisteredEligible
+import Batteries.Data.UInt
 
 /-!
 # The final assembly
@@ -1324,15 +1327,476 @@ private theorem upgrades_reserved_facts {x u v : ForkedBeaconState preset} {high
   · simpa only [EndpointCoverAll, actualBalanceAt, registry, balances, cap, epoch] using cover
   · simpa only [FutureEffectiveCover, effectiveAt, registry, epoch] using future
 
-/-- From Electra, the upgrades of a slot record nothing and are one frame. -/
+/-! ## The upgrades of a slot across PQ -/
+/-- How the upgrade to PQ at epoch `e` can change one validator. -/
+private def UpgradedFrom (e : Epoch) (a b : Validator) : Prop :=
+  b.pubkey = a.pubkey ∧ b.withdrawalCredentials = a.withdrawalCredentials ∧
+    b.effectiveBalance = a.effectiveBalance ∧ b.slashed = a.slashed ∧
+    b.exitEpoch ≤ a.exitEpoch ∧ b.withdrawableEpoch ≤ a.withdrawableEpoch ∧
+    (b.withdrawableEpoch ≤ e → a.withdrawableEpoch ≤ e) ∧
+    b.activationEpoch ≤ a.activationEpoch ∧
+    (b.activationEpoch ≠ a.activationEpoch →
+      b.activationEpoch = e ∧ e < a.activationEpoch ∧ b.exitEpoch = a.exitEpoch ∧
+        a.exitEpoch = FAR_FUTURE_EPOCH ∧ a.withdrawableEpoch = FAR_FUTURE_EPOCH)
+
+private theorem upgradePqValidator_upgradedFrom {e finalized delay : Epoch} {registered : Bool}
+    {a b : Validator} (positive : 0 < delay.toNat)
+    (far : registered = true → a.exitEpoch = FAR_FUTURE_EPOCH ∧
+      a.withdrawableEpoch = FAR_FUTURE_EPOCH)
+    (ok : upgradePqValidator e finalized delay registered a = .ok b) : UpgradedFrom e a b := by
+  cases registered
+  · simp only [upgradePqValidator, Bool.false_eq_true, ite_false, pure, Except.pure] at ok
+    split at ok
+    · cases ok
+      exact ⟨rfl, rfl, rfl, rfl, UInt64.le_refl _, UInt64.le_refl _, id, UInt64.le_refl _,
+        fun ne => absurd rfl ne⟩
+    · have exitLe : a.exitEpoch ⊓ e ≤ a.exitEpoch := Std.min_le_left
+      split at ok
+      · rename_i slashed
+        simp only [bind, Except.bind] at ok
+        cases ok
+        exact ⟨rfl, rfl, rfl, rfl, exitLe, UInt64.le_refl _, id, UInt64.le_refl _,
+          fun ne => absurd rfl ne⟩
+      · simp only [bind, Except.bind, liftAccessor, liftArith, Except.mapError] at ok
+        split at ok
+        · simp at ok
+        rename_i late lateOk
+        cases ok
+        have sum : late.toNat = e.toNat + delay.toNat := by
+          revert lateOk
+          cases checked : Base.Uint64.addChecked e delay with
+          | error => simp
+          | ok w =>
+            intro same
+            simp only [Except.ok.injEq] at same
+            subst same
+            exact (Base.Uint64.addChecked_ok_iff.mp checked).2
+        refine ⟨rfl, rfl, rfl, rfl, exitLe, Std.min_le_right, fun low => ?_, UInt64.le_refl _,
+          fun ne => absurd rfl ne⟩
+        have := UInt64.le_iff_toNat_le.mp low
+        rw [UInt64.toNat_min] at this
+        refine UInt64.le_iff_toNat_le.mpr ?_
+        omega
+  · obtain ⟨exitFar, withdrawFar⟩ := far rfl
+    simp only [upgradePqValidator, ite_true, pure, Except.pure] at ok
+    split at ok
+    · cases ok
+      refine ⟨rfl, rfl, rfl, rfl, UInt64.le_refl _, UInt64.le_refl _, id, Std.min_le_left, ?_⟩
+      intro changed
+      have same : ¬ a.activationEpoch.toNat ≤ e.toNat := fun le =>
+        changed (UInt64.toNat_inj.mp (by simp only [UInt64.toNat_min]; omega))
+      refine ⟨UInt64.toNat_inj.mp (by simp only [UInt64.toNat_min]; omega),
+        UInt64.lt_iff_toNat_lt.mpr (by omega), rfl, exitFar, withdrawFar⟩
+    · cases ok
+      exact ⟨rfl, rfl, rfl, rfl, UInt64.le_refl _, UInt64.le_refl _, id, UInt64.le_refl _,
+        fun ne => absurd rfl ne⟩
+
+
+/-- One upgrade from Electra that ends before PQ keeps the registry and the balances.
+
+It also keeps the pending consolidations and the slot. -/
+private theorem upgradeNext_retained_early {s : ForkedBeaconState preset}
+    {next : {post : ForkedBeaconState preset // s.fork < post.fork}}
+    (electra : .pectra ≤ s.fork) (ok : upgradeNext config checks s = .ok next)
+    (early : next.val.fork < .pq) :
+    next.val.state.validators.data = s.state.validators.data ∧
+      next.val.state.balances.data = s.state.balances.data ∧
+      (next.val.state.pendingConsolidations
+          (Nat.le_trans electra (Nat.le_of_lt next.property))).data =
+        (s.state.pendingConsolidations electra).data ∧
+      next.val.state.slot = s.state.slot := by
+  have slot := (upgradeFrame_upgradeNext ok).slot
+  obtain ⟨fork, state⟩ := s
+  have notHeze : fork ≠ .hegota := by
+    rintro rfl
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+    obtain ⟨_, -, rfl⟩ := ok
+    exact absurd early (by dsimp only; decide)
+  have forkCases : fork = .pectra ∨ fork = .fusaka ∨ fork = .glamsterdam := by
+    change Fork.pectra ≤ fork at electra
+    cases fork <;> simp_all (config := { decide := true })
+    all_goals cases ok
+  rcases forkCases with rfl | rfl | rfl
+  · simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+    obtain ⟨_, upgraded, rfl⟩ := ok
+    refine ⟨(upgradeToFulu_spec upgraded).1, (upgradeToFulu_spec upgraded).2.1, ?_, slot⟩
+    simp only [upgradeToFulu, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at upgraded
+    obtain ⟨_, _, rfl⟩ := upgraded
+    rfl
+  · simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+    obtain ⟨_, upgraded, rfl⟩ := ok
+    exact ⟨(upgradeToGloas_spec upgraded).1, (upgradeToGloas_spec upgraded).2.1,
+      (upgradeToGloas_kept upgraded).2.1, slot⟩
+  · simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+    obtain ⟨_, upgraded, rfl⟩ := ok
+    obtain rfl := upgradeToHeze_ok_iff.mp upgraded
+    exact ⟨rfl, rfl, rfl, slot⟩
+
+/-- The upgrade to PQ keeps the pending consolidations. -/
+private theorem upgradeToPq_pending {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    (post.pendingConsolidations (by decide)).data =
+      (pre.pendingConsolidations (by decide)).data ∧ post.slot = pre.slot := by
+  unfold upgradeToPq at ok
+  rw [bind_ok_iff] at ok
+  obtain ⟨validators, -, ok⟩ := ok
+  dsimp only at ok
+  split at ok
+  · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+    obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
+    exact ⟨rfl, rfl⟩
+  · revert ok
+    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
+      simp [liftSsz, Except.mapError, bind, Except.bind]
+
+/-- A fork before Heze has a next fork before PQ. -/
+private theorem nextFork_early {f g : Fork} (early : f < .pq) (notHeze : ¬ f = .hegota)
+    (next : (config.nextFork f).map Prod.fst = some g) : g < .pq := by
+  cases f <;> simp [Config.nextFork] at next notHeze early <;> subst next <;> decide
+
+/-- The upgrades of a slot that cross into PQ pass through one Heze state with the start's data.
+
+The upgrade to PQ follows, and the upgrades stop there. -/
+private theorem processUpgrades_crossing {u v : ForkedBeaconState preset}
+    (ok : processUpgrades config checks u = .ok v) (electra : .pectra ≤ u.fork)
+    (early : u.fork < .pq) (late : .pq ≤ v.fork)
+    (registered : ∀ heze : .hegota ≤ u.fork, u.fork < .pq →
+      RegisteredValidatorsEligible u.state heze) :
+    ∃ (h : BeaconState preset .hegota) (post : BeaconState preset .pq),
+      h.validators.data = u.state.validators.data ∧ h.balances.data = u.state.balances.data ∧
+      (h.pendingConsolidations (by decide)).data = (u.state.pendingConsolidations electra).data ∧
+      h.slot = u.state.slot ∧ RegisteredValidatorsEligible h (by decide) ∧
+      upgradeToPq config h = .ok post ∧ v = ⟨.pq, post⟩ := by
+  fun_induction processUpgrades config checks u generalizing v with
+  | case1 s due ih =>
+    obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
+    by_cases heze : s.fork = .hegota
+    · obtain ⟨fork, st⟩ := s
+      dsimp only at heze
+      subst heze
+      simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
+      obtain ⟨post, upgraded, rfl⟩ := nextOk
+      have done : v = ⟨.pq, post⟩ := by
+        unfold processUpgrades at rest
+        simp only [upgradeDue, Config.nextFork, Option.any_none, Bool.and_false,
+          Bool.false_eq_true, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at rest
+        exact rest.symm
+      exact ⟨st, post, rfl, rfl, rfl, rfl,
+        registered (Nat.le_refl _) (show Fork.hegota < Fork.pq by decide), upgraded, done⟩
+    · have fk := upgradeNext_fork nextOk
+      have nextEarly : next.val.fork < .pq := nextFork_early early heze fk
+      have nextElectra : .pectra ≤ next.val.fork :=
+        Nat.le_trans electra (Nat.le_of_lt next.property)
+      obtain ⟨validators, balances, pending, slot⟩ :=
+        upgradeNext_retained_early electra nextOk nextEarly
+      obtain ⟨h, post, hv, hb, hp, hs, he, upgraded, done⟩ :=
+        ih next rest nextElectra nextEarly late (fun late before =>
+          upgradeNext_registeredEligible nextOk late before)
+      exact ⟨h, post, hv.trans validators, hb.trans balances, hp.trans pending, hs.trans slot, he,
+        upgraded, done⟩
+  | case2 s notDue =>
+    cases ok
+    exact absurd late (Nat.not_le_of_lt early)
+
+
+/-- The registry and balances of `v` are those of `u` after the upgrade to PQ at epoch `e`. -/
+private structure Crossed (e : Epoch) (u v : ForkedBeaconState preset) : Prop where
+  size : v.state.validators.data.size = u.state.validators.data.size
+  rel : ∀ (i : Nat) (a : Validator), u.state.validators.data[i]? = some a →
+    ∃ b, v.state.validators.data[i]? = some b ∧ UpgradedFrom e a b
+  balances : v.state.balances.data = u.state.balances.data
+  electraU : .pectra ≤ u.fork
+  electraV : .pectra ≤ v.fork
+  epochU : getCurrentEpoch u.state = e
+  epochV : getCurrentEpoch v.state = e
+
+private theorem Crossed.back {e : Epoch} {u v : ForkedBeaconState preset} (c : Crossed e u v)
+    {i : Nat} {b : Validator} (found : v.state.validators.data[i]? = some b) :
+    ∃ a, u.state.validators.data[i]? = some a ∧ UpgradedFrom e a b := by
+  have inside := (Array.getElem?_eq_some_iff.mp found).1
+  obtain ⟨a, read⟩ : ∃ a, u.state.validators.data[i]? = some a :=
+    ⟨_, Array.getElem?_eq_getElem (c.size ▸ inside)⟩
+  obtain ⟨b', read', rel⟩ := c.rel i a read
+  rw [found, Option.some.injEq] at read'
+  exact ⟨a, read, read' ▸ rel⟩
+
+private theorem Crossed.cap {e : Epoch} {u v : ForkedBeaconState preset} (c : Crossed e u v)
+    {a b : Validator} (rel : UpgradedFrom e a b) :
+    withdrawalMaxEffectiveBalance preset v.fork b =
+      withdrawalMaxEffectiveBalance preset u.fork a := by
+  simp only [withdrawalMaxEffectiveBalance, c.electraU, c.electraV, ↓reduceIte,
+    getMaxEffectiveBalance, hasCompoundingWithdrawalCredential, rel.2.1]
+  rfl
+
+private theorem Crossed.balance_eq {e : Epoch} {u v : ForkedBeaconState preset} (c : Crossed e u v)
+    (i : Nat) : actualBalanceAt v i = actualBalanceAt u i := by
+  simp only [actualBalanceAt, c.balances]
+
+private theorem Crossed.effective_eq {e : Epoch} {u v : ForkedBeaconState preset}
+    (c : Crossed e u v)
+    (i : Nat) : effectiveAt v i = effectiveAt u i := by
+  unfold effectiveAt
+  cases read : u.state.validators.data[i]? with
+  | none =>
+    have : v.state.validators.data[i]? = none := by
+      rw [Array.getElem?_eq_none_iff] at read ⊢; rw [c.size]; exact read
+    simp [this]
+  | some a =>
+    obtain ⟨b, readV, rel⟩ := c.rel i a read
+    simp [readV, rel.2.2.1]
+
+private theorem Crossed.potential_eq {e : Epoch} {u v : ForkedBeaconState preset}
+    (c : Crossed e u v)
+    (i : Nat) : potential v i = potential u i := by
+  unfold potential
+  cases read : u.state.validators.data[i]? with
+  | none =>
+    have : v.state.validators.data[i]? = none := by
+      rw [Array.getElem?_eq_none_iff] at read ⊢; rw [c.size]; exact read
+    simp [this]
+  | some a =>
+    obtain ⟨b, readV, rel⟩ := c.rel i a read
+    simp only [readV, Option.map_some, Option.getD_some, rel.2.2.1, c.cap rel,
+      c.balance_eq]
+
+/-- Activity after the upgrade is activity before it, unless the upgrade moved the activation. -/
+private theorem UpgradedFrom.active {e t : Epoch} {a b : Validator} (rel : UpgradedFrom e a b)
+    (same : b.activationEpoch = a.activationEpoch) (active : isActiveValidator b t = true) :
+    isActiveValidator a t = true := by
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active ⊢
+  exact ⟨same ▸ active.1, UInt64.lt_of_lt_of_le active.2 rel.2.2.2.2.1⟩
+
+private theorem UpgradedFrom.supported {e t : Epoch} {a b : Validator} (rel : UpgradedFrom e a b)
+    (same : b.activationEpoch = a.activationEpoch) (supported : SupportedAt t b) :
+    SupportedAt t a :=
+  ⟨rel.2.2.2.1 ▸ supported.1, supported.2.imp (rel.active same) (rel.active same)⟩
+
+/-- Funding relevance after the upgrade is funding relevance before it. -/
+private theorem Crossed.fundingRelevant {e : Epoch} {u v : ForkedBeaconState preset}
+    (c : Crossed e u v)
+    {suffix : List PendingConsolidation} {i : Nat} (relevant : FundingRelevant v e suffix i) :
+    FundingRelevant u e suffix i := by
+  obtain ⟨b, found, cases⟩ := relevant
+  obtain ⟨a, read, rel⟩ := c.back found
+  refine ⟨a, read, ?_⟩
+  rcases cases with supported | later | queued
+  · by_cases same : b.activationEpoch = a.activationEpoch
+    · exact .inl (rel.supported same supported)
+    · obtain ⟨-, after, -, -, far⟩ := rel.2.2.2.2.2.2.2.2 same
+      refine .inr (.inl ?_)
+      rw [far]
+      exact UInt64.lt_of_lt_of_le after (UInt64.le_iff_toNat_le.mpr (by
+        have := a.activationEpoch.toNat_lt
+        change _ ≤ 18446744073709551615
+        omega))
+  · exact .inr (.inl (UInt64.lt_of_lt_of_le later rel.2.2.2.2.2.1))
+  · exact .inr (.inr queued)
+
+/-- The upgrade to PQ moves an activation only below the far future. -/
+private theorem UpgradedFrom.moved {e : Epoch} {a b : Validator} (rel : UpgradedFrom e a b)
+    (moved : b.activationEpoch ≠ a.activationEpoch) :
+    b.activationEpoch = e ∧ e < a.activationEpoch ∧ b.exitEpoch = a.exitEpoch ∧
+      a.exitEpoch = FAR_FUTURE_EPOCH ∧ a.withdrawableEpoch = FAR_FUTURE_EPOCH :=
+  rel.2.2.2.2.2.2.2.2 moved
+
+/-- The reserve cut at the demand epoch survives the upgrade to PQ.
+
+A moved activation belongs to a waiting validator with no exit.
+
+The future cover bounds it, and its unset withdrawable epoch keeps it funding relevant. -/
+private theorem Crossed.reserveCut {e : Epoch} {x u v : ForkedBeaconState preset} {high : Nat}
+    {suffix : List PendingConsolidation} {o : Ownership} (c : Crossed e u v)
+    (cut : ReserveCut x high u e suffix o) (retired : RetiredActivated u.state o.retired)
+    (future : FutureEffectiveCover x u o) (lifecycle : RegistryLifecycle x.state u.state)
+    (xEarly : getCurrentEpoch x.state ≤ e) : ReserveCut x high v e suffix o := by
+  obtain ⟨valid, retiredCut, original, newRef, initial, pending, queued, fresh, initialPending,
+    supportedCut⟩ := cut
+  refine ⟨valid, ?_, original, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro i member b found
+    obtain ⟨a, read, rel⟩ := c.back found
+    obtain ⟨never, notQueued⟩ := retiredCut i member a read
+    refine ⟨fun t later supported => ?_, notQueued⟩
+    by_cases same : b.activationEpoch = a.activationEpoch
+    · exact never t later (rel.supported same supported)
+    · obtain ⟨-, after, -, exitFar, -⟩ := rel.moved same
+      obtain ⟨a', read', set⟩ := retired i member
+      rw [read, Option.some.injEq] at read'
+      subst read'
+      refine never a.activationEpoch (UInt64.le_of_lt after) ⟨rel.2.2.2.1 ▸ supported.1, .inl ?_⟩
+      simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, exitFar]
+      refine ⟨UInt64.le_refl _, UInt64.lt_iff_toNat_lt.mpr ?_⟩
+      have := a.activationEpoch.toNat_lt
+      have ne : a.activationEpoch.toNat ≠ 18446744073709551615 := fun eq =>
+        set (UInt64.toNat_inj.mp (by rw [eq]; rfl))
+      change _ < 18446744073709551615
+      omega
+  · intro i reference notRetired relevant
+    rw [c.potential_eq]
+    exact newRef i reference notRetired (c.fundingRelevant relevant)
+  · intro i first b readX active clean exits found supported
+    obtain ⟨a, read, rel⟩ := c.back found
+    -- An exiting validator at `x` keeps its exit, so it is not registered and did not move.
+    have same : b.activationEpoch = a.activationEpoch := by
+      by_contra moved
+      obtain ⟨later, readL, life⟩ := lifecycle.validators i first readX
+      rw [read, Option.some.injEq] at readL
+      subst readL
+      exact exits (life.exitEpoch exits ▸ (rel.moved moved).2.2.2.1)
+    obtain ⟨t, later, sup⟩ := supported
+    have bound := initial i first a readX active clean exits read ⟨t, later, rel.supported same sup⟩
+    rw [c.effective_eq, c.balance_eq, c.cap rel]
+    exact bound
+  · intro i initialPending notRetired relevant b found
+    obtain ⟨a, read, rel⟩ := c.back found
+    rw [c.balance_eq, c.cap rel]
+    exact pending i initialPending notRetired (c.fundingRelevant relevant) a read
+  · intro entry member b found withdrawn notRef
+    obtain ⟨a, read, rel⟩ := c.back found
+    rw [c.balance_eq, c.cap rel]
+    exact queued entry member a read (rel.2.2.2.2.2.2.1 withdrawn) notRef
+  · intro i b found notRef notPending inactive cases
+    obtain ⟨a, read, rel⟩ := c.back found
+    rw [c.effective_eq, c.balance_eq, c.cap rel]
+    refine fresh i a read notRef notPending inactive ?_
+    rcases cases with supported | ⟨act, exit⟩ | queuedCase
+    · by_cases same : b.activationEpoch = a.activationEpoch
+      · exact .inl (rel.supported same supported)
+      · obtain ⟨-, after, -, exitFar, -⟩ := rel.moved same
+        refine .inr (.inl ⟨after, ?_⟩)
+        rw [exitFar]
+        exact UInt64.lt_of_lt_of_le after (UInt64.le_iff_toNat_le.mpr (by
+          have := a.activationEpoch.toNat_lt
+          change _ ≤ 18446744073709551615
+          omega))
+    · exact .inr (.inl ⟨UInt64.lt_of_lt_of_le act rel.2.2.2.2.2.2.2.1,
+        UInt64.lt_of_lt_of_le exit rel.2.2.2.2.1⟩)
+    · exact .inr (.inr queuedCase)
+  · intro i ipend b first found readX active notRetired relevant
+    obtain ⟨a, read, rel⟩ := c.back found
+    rw [c.effective_eq, c.balance_eq, c.cap rel]
+    exact initialPending i ipend a first read readX active notRetired
+      (c.fundingRelevant relevant)
+  · intro i b found supported notPrevious
+    obtain ⟨a, read, rel⟩ := c.back found
+    rw [c.effective_eq, rel.1]
+    by_cases same : b.activationEpoch = a.activationEpoch
+    · exact supportedCut i a read (rel.supported same supported) (rel.1 ▸ notPrevious)
+    · -- A waiting validator, which the upgrade activates, has the future cover.
+      obtain ⟨-, after, -, exitFar, -⟩ := rel.moved same
+      have farBound : ∀ t : Epoch, t ≤ e → t < FAR_FUTURE_EPOCH := fun t le =>
+        UInt64.lt_of_le_of_lt le (UInt64.lt_of_lt_of_le after (UInt64.le_iff_toNat_le.mpr (by
+          have := a.activationEpoch.toNat_lt
+          change _ ≤ 18446744073709551615
+          omega)))
+      have bound := future i a read (c.epochU ▸ after)
+        (by rw [c.epochU, exitFar]; exact farBound e (UInt64.le_refl _))
+        (rel.2.2.2.1 ▸ supported.1) (by rw [exitFar]; exact farBound _ xEarly)
+      exact bound
+
+private theorem Crossed.endpointCover {e : Epoch} {x u v : ForkedBeaconState preset} {o : Ownership}
+    (c : Crossed e u v) (cover : EndpointCoverAll x u o) : EndpointCoverAll x v o := by
+  intro i b found clean notExited current
+  obtain ⟨a, read, rel⟩ := c.back found
+  rw [c.balance_eq, c.cap rel, rel.1]
+  exact cover i a read (rel.2.2.2.1 ▸ clean) (UInt64.lt_of_lt_of_le notExited rel.2.2.2.2.1)
+    (by rw [c.epochU]; rw [c.epochV] at current; exact UInt64.le_trans current rel.2.2.2.2.1)
+
+private theorem Crossed.futureCover {e : Epoch} {x u v : ForkedBeaconState preset} {o : Ownership}
+    (c : Crossed e u v) (future : FutureEffectiveCover x u o) : FutureEffectiveCover x v o := by
+  intro i b found waiting live clean notExited
+  obtain ⟨a, read, rel⟩ := c.back found
+  rw [c.effective_eq, rel.1]
+  rw [c.epochV] at waiting live
+  exact future i a read (by rw [c.epochU]; exact UInt64.lt_of_lt_of_le waiting rel.2.2.2.2.2.2.2.1)
+    (by rw [c.epochU]; exact UInt64.lt_of_lt_of_le live rel.2.2.2.2.1) (rel.2.2.2.1 ▸ clean)
+    (UInt64.lt_of_lt_of_le notExited rel.2.2.2.2.1)
+
+private theorem Crossed.retiredActivated {e : Epoch} {u v : ForkedBeaconState preset}
+    {retired : Finset Nat} (c : Crossed e u v) (prior : RetiredActivated u.state retired) :
+    RetiredActivated v.state retired := by
+  intro i member
+  obtain ⟨a, read, set⟩ := prior i member
+  obtain ⟨b, found, rel⟩ := c.rel i a read
+  refine ⟨b, found, fun far => ?_⟩
+  by_cases same : b.activationEpoch = a.activationEpoch
+  · exact set (same ▸ far)
+  · obtain ⟨moved, after, -⟩ := rel.moved same
+    rw [moved] at far
+    rw [far] at after
+    exact absurd after (UInt64.not_lt.mpr (UInt64.le_iff_toNat_le.mpr (by
+      have := a.activationEpoch.toNat_lt
+      change _ ≤ 18446744073709551615
+      omega)))
+
+/-- The upgrades of a slot that cross into PQ change each validator as `UpgradedFrom` allows.
+
+They keep the balances and the pending queue. -/
+private theorem processUpgrades_crossed {u v : ForkedBeaconState preset}
+    (ok : processUpgrades config checks u = .ok v) (electra : .pectra ≤ u.fork)
+    (early : u.fork < .pq) (late : .pq ≤ v.fork)
+    (registered : ∀ heze : .hegota ≤ u.fork, u.fork < .pq →
+      RegisteredValidatorsEligible u.state heze)
+    (unassigned : ∀ w ∈ u.state.validators.data, w.exitEpoch = FAR_FUTURE_EPOCH →
+      w.withdrawableEpoch = FAR_FUTURE_EPOCH)
+    (delays : config.UpgradeDelayFits) :
+    Crossed (getCurrentEpoch u.state) u v ∧ pendingQueue v = pendingQueue u := by
+  obtain ⟨h, post, hv, hb, hp, hs, eligible, upgraded, rfl⟩ :=
+    processUpgrades_crossing ok electra early late registered
+  have computed := upgradeToPq_validators upgraded
+  obtain ⟨size, each⟩ := computeValidators_spec computed
+  obtain ⟨pending, slot⟩ := upgradeToPq_pending upgraded
+  have epochH : getCurrentEpoch h = getCurrentEpoch u.state := by
+    simp only [getCurrentEpoch, hs]
+  have epochPost : getCurrentEpoch post = getCurrentEpoch u.state := by
+    simp only [getCurrentEpoch, slot, hs]
+  refine ⟨⟨by rw [size, hv], fun i a read => ?_, by rw [upgradeToPq_balances upgraded, hb],
+    electra, (show Fork.pectra ≤ Fork.pq by decide), rfl, epochPost⟩, ?_⟩
+  · have readH : h.validators.data[i]? = some a := by rw [hv]; exact read
+    obtain ⟨hi, rfl⟩ := Array.getElem?_eq_some_iff.mp readH
+    have ho : i < post.validators.data.size := size ▸ hi
+    refine ⟨post.validators.data[i], Array.getElem?_eq_getElem ho, ?_⟩
+    rw [← epochH]
+    refine upgradePqValidator_upgradedFrom (finalized := h.finalizedCheckpoint.epoch)
+      (registered := (pqRegisteredIndices h).contains i) (by have := delays.positive; omega)
+      (fun contains => ?_) (each i hi ho)
+    obtain ⟨r, member, named⟩ := mem_pqRegisteredIndices contains
+    obtain ⟨w, found, exitFar, -⟩ := eligible r member
+    rw [named, readH, Option.some.injEq] at found
+    subst found
+    exact ⟨exitFar, unassigned _ (hv ▸ Array.getElem_mem hi) exitFar⟩
+  · simp only [pendingQueue, electra, ↓reduceDIte, show Fork.pectra ≤ Fork.pq by decide, pending,
+      hp]
+
+/-- From Electra, the upgrades of a slot record nothing and are one frame.
+
+From PQ they do nothing.
+
+Across the upgrade to PQ the frame holds on the states that a run reaches:
+
+- `registered`: a registered validator has no exit, so the upgrade moves no retired activation.
+- `unassigned`: a validator with no exit cannot withdraw.
+  So a validator whose activation the upgrade moves stays funding relevant.
+- `delays`: the unregistered delay is positive.
+  So a withdrawable epoch that the upgrade lowers to the epoch was already there.
+- `lifecycle`: an exit assigned at `x` stays, so an exiting validator of `x` is not registered.
+  The epoch of `x` is at most that of `u`. -/
 theorem reservedReplay_upgrades {x u v : ForkedBeaconState preset} {high : Nat}
     {rounding : Nat → Nat} {crossings : List (BalanceEvent preset)}
     {queue : List TaggedEntry} {owned : Ownership}
     {eventPosition paymentPosition callPosition : Nat}
     (ok : processUpgrades config checks u = .ok v)
     (electra : .pectra ≤ u.fork)
-    -- The upgrade to PQ rewrites the registry, so the upgrades end before PQ.
-    (beforePq : v.fork < .pq)
+    -- At Heze each registration names a validator that does not exit.
+    (registered : ∀ heze : .hegota ≤ u.fork, u.fork < .pq →
+      RegisteredValidatorsEligible u.state heze)
+    -- Across the upgrade to PQ, a validator with no exit cannot withdraw.
+    (unassigned : u.fork < .pq → .pq ≤ v.fork → ∀ w ∈ u.state.validators.data,
+      w.exitEpoch = FAR_FUTURE_EPOCH → w.withdrawableEpoch = FAR_FUTURE_EPOCH)
+    -- An upgrade to PQ needs a positive unregistered delay, at least the withdrawal delay.
+    (delays : .pq ≤ v.fork → config.UpgradeDelayFits)
+    -- Across the upgrade to PQ, the registry of `x` keeps its assigned epochs up to `u`.
+    (lifecycle : u.fork < .pq → .pq ≤ v.fork →
+      RegistryLifecycle x.state u.state ∧ getCurrentEpoch x.state ≤ getCurrentEpoch u.state)
     (replayed : upgradeBalanceReplay (config := config) (checks := checks) u = .ok crossings)
     (frame : ReservedFrame (config := config) (checks := checks) x high rounding
       u u (getCurrentEpoch u.state) (getCurrentEpoch u.state) queue owned owned)
@@ -1350,8 +1814,36 @@ theorem reservedReplay_upgrades {x u v : ForkedBeaconState preset} {high : Nat}
       EndpointCoverAll x v owned' ∧ FutureEffectiveCover x v owned' := by
   obtain rfl := upgradeBalanceReplay_electra_nil electra replayed
   obtain ⟨_, _, _, assignment, _, erasure, _, reserve, _⟩ := frame
-  obtain ⟨epoch, reserveV, erasureV, retiredV, coverV, futureV⟩ :=
-    upgrades_reserved_facts electra ok beforePq reserve erasure retired cover future
+  obtain ⟨epoch, reserveV, erasureV, retiredV, coverV, futureV⟩ :
+      getCurrentEpoch v.state = getCurrentEpoch u.state ∧
+        ReserveCut x high v (getCurrentEpoch v.state) (queue.map (·.entry)) owned ∧
+        QueueErasure queue (pendingQueue v) ∧ RetiredActivated v.state owned.retired ∧
+        EndpointCoverAll x v owned ∧ FutureEffectiveCover x v owned := by
+    by_cases beforePq : v.fork < .pq
+    · exact upgrades_reserved_facts electra ok beforePq reserve erasure retired cover future
+    by_cases pqStart : .pq ≤ u.fork
+    · -- From PQ no upgrade is due, so the state stays.
+      have same : v = u := by
+        obtain ⟨fork, state⟩ := u
+        have pqFork : fork = .pq := by
+          change Fork.pq ≤ fork at pqStart
+          cases fork <;> first | rfl | exact absurd pqStart (by decide)
+        subst pqFork
+        unfold processUpgrades at ok
+        simp only [upgradeDue, Config.nextFork, Option.any_none, Bool.and_false,
+          Bool.false_eq_true, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at ok
+        exact ok.symm
+      subst same
+      exact ⟨rfl, reserve, erasure, retired, cover, future⟩
+    -- The upgrade to PQ changes only epochs, within `UpgradedFrom`.
+    have early : u.fork < .pq := Nat.lt_of_not_le pqStart
+    have late : .pq ≤ v.fork := Nat.le_of_not_lt beforePq
+    obtain ⟨crossed, queueSame⟩ := processUpgrades_crossed ok electra early late registered
+      (unassigned early late) (delays late)
+    obtain ⟨life, xEarly⟩ := lifecycle early late
+    rw [crossed.epochV]
+    exact ⟨rfl, crossed.reserveCut reserve retired future life xEarly, queueSame ▸ erasure,
+      crossed.retiredActivated retired, crossed.endpointCover cover, crossed.futureCover future⟩
   have identity : OwnedFrame owned owned :=
     ⟨reserve.1, reserve.1, rfl, fun _ => Or.inl rfl, Finset.Subset.refl _, rfl,
       fun _ => Nat.le_refl _⟩

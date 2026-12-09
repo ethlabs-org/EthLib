@@ -1496,17 +1496,35 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
   `startBeforePq` is needed because the pending-consolidation order at `x` bounds an unslashed source's withdrawable epoch only before PQ.
 - **Callers:** applied in this row: `SlotReplay` passes the cuts before Glamsterdam and `start` from the run; `Baseline:159` takes `startBeforePq` and `Baseline:247` forwards both cuts.
 
-## The reserved replay of a slot's upgrades stops before PQ
+## The reserved replay of a slot's upgrades crosses PQ on reached states
 
 - **Declarations:** in `Proofs/DirectSafety/Apriori/Assembly`: `reservedReplay_upgrades`, `ReservedReplay.fresh_not_initial` and `ProposerSlashingReplay`.
 - **Before:** `reservedReplay_upgrades` held for any upgrades from Electra; `fresh_not_initial` read the pending-consolidation invariant with no delay premise; `ProposerSlashingReplay` took a `ProposerSlashing`.
-- **After:** `reservedReplay_upgrades` takes `beforePq : v.fork < .pq`, a restriction of the upgrade step.
+- **After:** `reservedReplay_upgrades` holds before PQ, from a PQ start (where `processUpgrades` is the identity), and across the upgrade to PQ ([forms](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7545827718), [7546023778](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7546023778); rulings r412, r413, r416).
+  It takes four premises, each vacuous outside the crossing (`u.fork < .pq ≤ v.fork`) or before Heze.
   `fresh_not_initial` takes `delays : .pq ≤ x.fork → config.UpgradeDelayFits`, vacuous before PQ.
   `ProposerSlashingReplay` takes a `ProposerSlashing fork`.
-- **Reason:** the upgrade to PQ rewrites the registry (`upgradePqValidator` lowers exits), so `processUpgrades_retained_data` keeps the registry, balances and queue only for upgrades that end before PQ.
-  `Run.pendingConsolidation_invariant` reads `delays` from PQ.
-  `ProposerSlashing` is indexed by the fork.
-- **Callers:** applied in this row: `SlotReplay:256` and `:715` pass `absurd` before Glamsterdam, and `Assembly:2270` reads the new `ProposerSlashingReplay`.
+- **Crossing:** the upgrade keeps every balance, effective balance, credential, key and the pending queue, and changes only epochs (`upgradePqValidator`, UpgradePq:52-64).
+  An unregistered validator outside the reserve has its exit lowered to the upgrade epoch `e`, and its withdrawable epoch lowered to at most `e + delay` unless it is slashed.
+  A registered validator with a finalized eligibility epoch has its activation lowered to at most `e`.
+  The private `UpgradedFrom` records these changes, and `Crossed` lifts them to the registry.
+  Lowered exits only remove the cases in which a frame clause applies, so each clause after the upgrade follows from the same clause before it.
+  A moved activation turns a waiting validator into a supported one; the four premises cover what that needs:
+  - `registered : ∀ heze : .hegota ≤ u.fork, u.fork < .pq → RegisteredValidatorsEligible u.state heze` (`ChainHolds.registrations`).
+    A registered validator does not exit, so `ReserveCut`'s retired clause keeps holding: a retired index is slashed or already active, and its activation does not move.
+    Counterexample without it (arbitrary state): a retired, registered, unslashed validator whose activation is after its exit; the upgrade makes it supported.
+  - `unassigned : u.fork < .pq → .pq ≤ v.fork → ∀ w, w.exitEpoch = FAR → w.withdrawableEpoch = FAR` (`Run.unassignedExit` on the run to `u`).
+    A validator whose activation moves stays funding relevant before the upgrade, through its unset withdrawable epoch, so `ReserveCut` clauses 4, 6 and 9 carry.
+    Counterexample without it: a registered, waiting validator with finalized eligibility, `exit = FAR`, `withdrawable ≤ e` and no initial reference.
+  - `delays : .pq ≤ v.fork → config.UpgradeDelayFits` (the ChainHolds premise).
+    The unregistered delay is positive, so a withdrawable epoch that the upgrade lowers to at most `e` was already at most `e`, and clause 7 carries.
+    Counterexample without it: `delay = 0` with an unslashed suffix source whose withdrawable epoch is after `e`.
+  - `lifecycle : u.fork < .pq → .pq ≤ v.fork → RegistryLifecycle x.state u.state ∧ getCurrentEpoch x.state ≤ getCurrentEpoch u.state` (`Run.registryLifecycle` on the run from `x` to `u`, which ends before PQ, and the slot order of the run).
+    An exit assigned at `x` stays, so an exiting validator of `x` is not registered and its activation does not move; clause 5 carries.
+    The epoch order lets the future cover read a moved validator.
+    Counterexample without it: `x[i]` active and exiting at `x`, and `u[i]` registered, waiting at `activation = FAR` with finalized eligibility.
+  None of these states is reached; each premise is discharged by the law named next to it.
+- **Callers:** `SlotReplay:749` is before Gloas and discharges all four with `absurd` from its fork bound, with no new premise; `SlotReplay:256` and `:715` pass `absurd` before Glamsterdam, and `Assembly:2270` reads the new `ProposerSlashingReplay`.
 
 ## The consolidation transfer bound needs settled reserve targets
 
@@ -1848,7 +1866,7 @@ The review column records what is on file; the r402 batch assigns the rest.
 | `dutiesResponse_sync_unknown` | removed: no sync committees (beacon-chain.md:220) | `d47bd19c4` | pending |
 | `bootstrapFor_ok_of_reachable` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | pending |
 | `bootstrapFor_error_iff_of_reachable` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | pending |
-| `reservedReplay_upgrades` | broken: the upgrade lowers exits (`UpgradePq.lean:52–64`); control `upgrade_lowers_assigned_exit` (`8fd8e28e0`) | `1905b7c8c` | pending |
+| `reservedReplay_upgrades` | lifted: holds from a PQ start and across the upgrade under `registered`, `unassigned`, `delays` and `lifecycle`, each discharged on reached states (see its section) | this row | pending |
 | `singleAttesterSlashing` | removed: PQ indexed attestations carry `XMSSSignatures` (beacon-chain.md:495) | `29229a911` | pending |
 | `Step.balanceEvents_no_reserve` | by design: reserve events start at PQ | `8af1dc0ca` | pending |
 | `xmssVoteCalls_before` | by design: no XMSS call before PQ | `0785096f4` | pending |

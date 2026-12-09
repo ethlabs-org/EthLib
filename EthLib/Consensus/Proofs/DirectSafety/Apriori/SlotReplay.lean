@@ -748,7 +748,13 @@ private theorem reservedReplay_slotStep :
     obtain ⟨_, _, upgraded, upgradeReplay, _, upgradeRetired, upgradeCover, upgradeFuture⟩ :=
       reservedReplay_upgrades (eventPosition := eventPosition + events.length)
         (paymentPosition := paymentPosition + payments.length) (callPosition := callPosition)
-        upgrades electra (Nat.lt_trans early (by decide)) crossingOk epochFrame epochRetired
+        upgrades electra
+        -- Before Gloas no upgrade of this slot reaches Heze or PQ.
+        (fun heze => absurd (Nat.lt_of_le_of_lt heze startEarly) (by decide))
+        (fun _ late => absurd late (Nat.not_le_of_lt (Nat.lt_trans early (by decide))))
+        (fun late => absurd late (Nat.not_le_of_lt (Nat.lt_trans early (by decide))))
+        (fun _ late => absurd late (Nat.not_le_of_lt (Nat.lt_trans early (by decide))))
+        crossingOk epochFrame epochRetired
         epochCover
         epochFuture
     cases upgradeReplay with
