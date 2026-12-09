@@ -360,6 +360,45 @@ def Preset.reservePotential (preset : Preset) (config : Config) (budget registry
         preset.reserveScaleNum / preset.reserveScaleDen
   else 0
 
+/-- A deposit amount with the slash shares it brings when it lands, without the rounding. -/
+def Preset.depositCredit (preset : Preset) (amount : Nat) : Nat :=
+  amount + 4 * (amount / preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat)
+
+/-- Two deposit credits are at most the credit of their sum. -/
+theorem Preset.depositCredit_add_le (preset : Preset) (a b : Nat) :
+    preset.depositCredit a + preset.depositCredit b ≤ preset.depositCredit (a + b) := by
+  unfold Preset.depositCredit
+  have := Nat.div_add_div_le_add_div (x := a) (y := b)
+    (z := preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat)
+  omega
+
+/-- The unscaled sum of the potential: the charge, a credit, and the allowances left. -/
+def Preset.reserveInner (preset : Preset) (config : Config) (budget registry high : Nat)
+    (chained : Bool) (credit : Nat) (state : BeaconState preset fork) : Nat :=
+  reserveCharge config budget high state + credit +
+    blocksLeft high state * (preset.reserveAllowance config budget registry chained).block +
+    (high + 1 - (getCurrentEpoch state).toNat) *
+      (preset.reserveAllowance config budget registry chained).epoch
+
+/-- From PQ, the reserve potential with a credit counted in its scaled sum.
+
+A run counts there the deposits it may still make. -/
+def Preset.reservePotentialWith (preset : Preset) (config : Config) (budget registry high : Nat)
+    (chained : Bool) (credit : Nat) (state : BeaconState preset fork) : Nat :=
+  if .pq ≤ fork then
+    (high + 1 - (getCurrentEpoch state).toNat) *
+        preset.reserveSteady (preset.reserveAllowance config budget registry chained) +
+      preset.reserveInner config budget registry high chained credit state *
+        preset.reserveScaleNum / preset.reserveScaleDen
+  else 0
+
+/-- With no credit, the potential is the reserve potential. -/
+theorem Preset.reservePotentialWith_zero (preset : Preset) (config : Config)
+    (budget registry high : Nat) (chained : Bool) (state : BeaconState preset fork) :
+    preset.reservePotentialWith config budget registry high chained 0 state =
+      preset.reservePotential config budget registry high chained state :=
+  rfl
+
 /-! ## The start bound -/
 
 /-- A sum over the positions of a list read in step with a second list. -/
@@ -624,6 +663,21 @@ def Preset.reserveStart (preset : Preset) (config : Config) (budget registry hig
           (preset.reserveAllowance config budget registry chained).block +
         (high + 1 - cur) * (preset.reserveAllowance config budget registry chained).epoch) *
       preset.reserveScaleNum / preset.reserveScaleDen
+
+/-- The start bound falls as the epoch it is read at rises.
+
+So the bound at the start of a run also bounds the jump of the upgrade to PQ, later on it. -/
+theorem Preset.reserveStart_antitone (preset : Preset) {config : Config}
+    {budget registry high : Nat} {chained : Bool} {cur later : Nat} (le : cur ≤ later) :
+    preset.reserveStart config budget registry high chained later ≤
+      preset.reserveStart config budget registry high chained cur := by
+  unfold Preset.reserveStart
+  have slots : (high + 1) * preset.SLOTS_PER_EPOCH.toNat -
+        later * preset.SLOTS_PER_EPOCH.toNat + 1 ≤
+      (high + 1) * preset.SLOTS_PER_EPOCH.toNat - cur * preset.SLOTS_PER_EPOCH.toNat + 1 := by
+    have := Nat.mul_le_mul_right preset.SLOTS_PER_EPOCH.toNat le
+    omega
+  gcongr
 
 /-- The reserve potential of a state funded by twice a budget is at most the start bound.
 

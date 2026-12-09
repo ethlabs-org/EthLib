@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.HonestBlock
+public import EthLib.Consensus.Proofs.HonestXmssSigner
 public import EthLib.Consensus.Proofs.LivenessContinuation
 
 /-!
@@ -244,19 +245,33 @@ private theorem committees_exists_ok {state : BeaconState preset fork} {slot : S
 
 /-! ## The signed block -/
 
-/-- Before PQ, a block of an honest proposer whose steps pass is signed into an honest step of a
-run.
+/-- A block of an honest proposer whose steps pass is signed into an honest step of a run.
+
+Before PQ the proposer signs it with its BLS key.
+
+From PQ its leanXMSS signature is assumed to verify, as `HonestXmssBlockSignature` states.
 
 Each vote that it carries must be an honest vote, and it must gather the votes of the gap. -/
 private theorem exists_signed_of_processBlock [LawfulSszType (BeaconState preset fork)]
     {gap : Nat} {state after : BeaconState preset fork} {honest : Finset ValidatorIndex}
     {payloadVote : Slot → UInt64}
     {key : ValidatorIndex → Signatures.SecretKey} {block : BeaconBlock preset fork}
-    {engine : ExecutionEngine preset fork} (beforePq : fork < .pq)
+    {engine : ExecutionEngine preset fork}
     (honestProposer : block.proposerIndex ∈ honest)
     (honestBlock : HonestBlock config state (key block.proposerIndex) block)
-    (owned : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
+    (owned : fork < .pq → ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
       validator.pubkey = Signatures.skToPk (key block.proposerIndex))
+    -- From PQ the proposer holds the key that the state registers for it, at an unreserved leaf.
+    --
+    -- Its leanXMSS signature of the block, with any state root, is found.
+    (xmssSigns : ∀ pq : .pq ≤ fork, ∃ (xmssKey : Cryptography.Xmss.HonestSigner.SecretKey)
+      (leaf : Cryptography.Xmss.LeafIndex),
+      packBytes (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq)
+        block.proposerIndex) =
+          Cryptography.Xmss.encodePublicKey (Cryptography.Xmss.HonestSigner.keyGen xmssKey) ∧
+      XMSS_RESERVED_LEAVES.toNat ≤ leaf.toNat ∧
+      ∀ root, ∃ signature, honestSignerBlockSignature config state
+        { block with stateRoot := root } xmssKey leaf = some signature)
     (notDue : upgradeDue config ⟨fork, state⟩ = false)
     (processed : processBlock config .bls engine state block = .ok after)
     (sized : .glamsterdam ≤ fork → Sized after)
@@ -267,18 +282,33 @@ private theorem exists_signed_of_processBlock [LawfulSszType (BeaconState preset
       (ok : applySignedBlock config .bls engine state signed true = .ok after),
       (Step.block engine signed due ok).Honest config honest payloadVote key ∧
         GathersVotes honest gap state after := by
-  obtain ⟨root, signature, -, -, applied⟩ :=
-    applySignedBlock_of_processBlock beforePq honestBlock.slot owned processed sized
-  -- The block steps read no state root, so the signed block is honest too.
-  have signedHonest : HonestBlock config state (key block.proposerIndex)
+  -- The block steps read no state root, so the block with any state root is honest too.
+  have signedHonest : ∀ root, HonestBlock config state (key block.proposerIndex)
       { block with stateRoot := root } := by
+    intro root
     cases honestBlock
     constructor <;> assumption
-  exact ⟨after, engine, _, notDue, applied, ⟨honestProposer, signedHonest, votes⟩, gathers⟩
+  by_cases pq : .pq ≤ fork
+  · -- From PQ the state after the block is sized, since PQ is past Gloas.
+    -- The honest signer's signature verifies, at the epoch of the state's slot.
+    obtain ⟨xmssKey, leaf, registered, unreserved, found⟩ := xmssSigns pq
+    obtain ⟨root, signature, -, -, applied⟩ :=
+      applySignedBlock_of_processBlock_pq pq processed (sized (Nat.le_trans (by decide) pq))
+        fun root _ => by
+          obtain ⟨signature, signed⟩ := found root
+          exact ⟨signature, honestXmssBlockSignature_of_honestSigner pq registered
+            unreserved (by rw [honestBlock.slot]; rfl) signed⟩
+    exact ⟨after, engine, _, notDue, applied, ⟨honestProposer, signedHonest root, votes⟩,
+      gathers⟩
+  · have beforePq : fork < .pq := Nat.lt_of_not_le pq
+    obtain ⟨root, signature, -, -, applied⟩ :=
+      applySignedBlock_of_processBlock beforePq honestBlock.slot (owned beforePq) processed sized
+    exact ⟨after, engine, _, notDue, applied, ⟨honestProposer, signedHonest root, votes⟩,
+      gathers⟩
 
 /-- From Altair to before PQ, an honest proposer gathers the votes of the gap before its slot.
 
-From PQ no honest vote is aggregated, and the model has no honest leanXMSS signer for the block.
+From PQ no honest vote is aggregated, so it stays before PQ, though the block itself may be signed.
 
 The proposer of the slot of the state is honest, and the slot is after the latest block header.
 
@@ -635,9 +665,10 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
           (conditions.slotKeys electra slot committees sameEpoch before within listedOk
             someSigner root (voteRoot slot member 0 0 domain root (fun _ => rfl) domained rooted)))
       (by rw [carried]; exact made)
-    refine exists_signed_of_processBlock beforePq (by rw [proposerIs]; exact honestProposer)
+    refine exists_signed_of_processBlock (by rw [proposerIs]; exact honestProposer)
       honestBlock'
-      (registered _ (by rw [proposerIs]; exact Finset.mem_insert_self _ _)) notDue processed
+      (fun _ => registered _ (by rw [proposerIs]; exact Finset.mem_insert_self _ _))
+      (fun pq => absurd pq (Nat.not_le_of_lt beforePq)) notDue processed
       (fun gloas => afterSized gloas after processed) ?_ ?_
     · -- Each vote of the block is that of an honest member of a committee of the gap.
       rintro ⟨index, data⟩ ⟨attestation, listed, sameData, indices, indicesOk, attesting⟩
@@ -803,9 +834,10 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
             (voteRoot slot member committeeIndex committeeIndex domain root (fun _ => rfl)
               domained rooted)))
       (by rw [carried]; exact made)
-    refine exists_signed_of_processBlock beforePq (by rw [proposerIs]; exact honestProposer)
+    refine exists_signed_of_processBlock (by rw [proposerIs]; exact honestProposer)
       honestBlock'
-      (registered _ (by rw [proposerIs]; exact Finset.mem_insert_self _ _)) notDue processed
+      (fun _ => registered _ (by rw [proposerIs]; exact Finset.mem_insert_self _ _))
+      (fun pq => absurd pq (Nat.not_le_of_lt beforePq)) notDue processed
       (fun gloas => absurd gloas beforeGloas) ?_ ?_
     · -- Each vote of the block is that of an honest member of a committee of the gap.
       rintro ⟨index, data⟩ ⟨attestation, listed, sameData, indices, indicesOk, attesting⟩
