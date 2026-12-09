@@ -408,6 +408,198 @@ theorem validateSingleAttestation_ignored
 
 end Single
 
+/-! ## XMSS single attestations, from PQ -/
+
+/-- From PQ, a single attestation whose attester has a valid one for its target epoch is
+ignored. -/
+theorem validateSingleAttestationPq_of_seen {pq : .pq ≤ fork} {attestation : SingleAttestationPq}
+    (known : (attestation.data.target.epoch, attestation.attesterIndex) ∈
+      seen.attestationValidatorEpochs) :
+    validateSingleAttestationPq config checks seen store statuses pq attestation currentTimeMs
+        subnetId =
+      .ok (.ignore "already seen attestation for this epoch and validator") := by
+  simp [validateSingleAttestationPq, dataIndexOutcome, known, pure, Except.pure]
+
+/-- From PQ, a valid single attestation records its key, so the same attestation is then
+ignored. -/
+theorem validateSingleAttestationPq_recordAttestation {pq : .pq ≤ fork}
+    {attestation : SingleAttestationPq} :
+    validateSingleAttestationPq config checks
+        (seen.recordAttestation attestation.data.target.epoch attestation.attesterIndex) store
+        statuses pq attestation currentTimeMs subnetId =
+      .ok (.ignore "already seen attestation for this epoch and validator") :=
+  validateSingleAttestationPq_of_seen (by simp [Seen.recordAttestation])
+
+/-- From PQ, a single attestation whose data index is above 1 is rejected, right after the check
+of the seen keys. -/
+theorem validateSingleAttestationPq_of_index {pq : .pq ≤ fork}
+    {attestation : SingleAttestationPq}
+    (fresh : (attestation.data.target.epoch, attestation.attesterIndex) ∉
+      seen.attestationValidatorEpochs)
+    (large : 1 < attestation.data.index) :
+    validateSingleAttestationPq config checks seen store statuses pq attestation currentTimeMs
+        subnetId =
+      .ok (.reject "attestation data index must be 0 or 1") := by
+  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
+  have notSmall : ¬ attestation.data.index ≤ 1 := UInt64.not_le.mpr large
+  simp [validateSingleAttestationPq, dataIndexOutcome, isValidDataIndex, gloas, fresh, notSmall,
+    pure, Except.pure]
+
+section SinglePq
+
+variable {pq : .pq ≤ fork} {attestation : SingleAttestationPq}
+  {state : BeaconState preset fork} {subnet : SubnetID} {time ancestry : ValidationResult}
+  {committee : Array ValidatorIndex} {signingRoot : Root} {valid : Bool}
+
+/-- From PQ, the outcome of a single attestation is its chain of checks, in the order of
+`validate_beacon_attestation_gossip` (p2p-interface.md:548–604).
+
+This holds once its inputs are computed: the head state at the target epoch, the subnet, the
+clock, the committee, the signing root, the XMSS check and the ancestry checks. -/
+theorem validateSingleAttestationPq_eq
+    (head : gossipHeadStateAtEpoch config checks store attestation.data.target.epoch = .ok state)
+    (subnetOf : computeSubnetForAttestation preset config
+      (getCommitteeCountPerSlot state attestation.data.target.epoch) attestation.data.slot
+      attestation.committeeIndex = .ok subnet)
+    (clock : voteTimeOutcome config store attestation.data.slot currentTimeMs
+      "attestation slot is from a future slot"
+      "attestation epoch is not current or previous epoch" = .ok time)
+    (committeeOf : getBeaconCommittee state attestation.data.slot attestation.committeeIndex =
+      .ok committee)
+    (rootOf : signingRootAtEpoch config state DOMAIN_BEACON_ATTESTER attestation.data.target.epoch
+      attestation.data = .ok signingRoot)
+    (signature : checks.xmssVerify
+      (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) attestation.attesterIndex)
+      signingRoot attestation.signature = valid)
+    (ancestryOf : voteOutcome store statuses attestation.data = .ok ancestry) :
+    validateSingleAttestationPq config checks seen store statuses pq attestation currentTimeMs
+        subnetId =
+      .ok ((ignoreUnless (!seen.attestationValidatorEpochs.contains
+          (attestation.data.target.epoch, attestation.attesterIndex))
+          "already seen attestation for this epoch and validator").andThen fun _ =>
+        (dataIndexOutcome fork attestation.data.index "attestation data index is non-zero"
+          "attestation data index must be 0 or 1").andThen fun _ =>
+        (votedBlockOutcome store attestation.data.beaconBlockRoot).andThen fun _ =>
+        time.andThen fun _ =>
+        (rejectUnless (attestation.data.target.epoch ==
+          computeEpochAtSlot preset attestation.data.slot)
+          "attestation epoch does not match target epoch").andThen fun _ =>
+        (rejectUnless (decide (attestation.committeeIndex <
+          getCommitteeCountPerSlot state attestation.data.target.epoch))
+          "committee index out of range").andThen fun _ =>
+        (rejectUnless (subnet == subnetId) "attestation is for wrong subnet").andThen fun _ =>
+        (rejectUnless (committee.contains attestation.attesterIndex)
+          "attester is not a member of the committee").andThen fun _ =>
+        (rejectUnless valid "invalid attestation signature").andThen fun _ =>
+        ancestry) := by
+  -- The count is read only once the target epoch is the epoch of the slot, and the committee of
+  -- that slot read the same count.
+  by_cases same : attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot
+  · have countOk : getCommitteeCountPerSlotChecked state attestation.data.target.epoch =
+        .ok (getCommitteeCountPerSlot state attestation.data.target.epoch) := by
+      rw [same]; exact getCommitteeCountPerSlotChecked_of_getBeaconCommittee committeeOf
+    unfold validateSingleAttestationPq
+    simp only [dataIndexOutcome, head, countOk, subnetOf, clock, committeeOf, rootOf, signature,
+      ancestryOf, bind, Except.bind, pure, Except.pure, Except.mapError,
+      ignoreUnless_andThenM, ignoreUnless_andThen, rejectUnless_andThenM, rejectUnless_andThen,
+      apply_ite (Except.ok (ε := ForkChoiceError))]
+    cases votedBlockOutcome store attestation.data.beaconBlockRoot <;> cases time <;>
+      simp only [ValidationResult.andThenM, ValidationResult.andThen, pure, Except.pure,
+        apply_ite (Except.ok (ε := ForkChoiceError))]
+  · have differ : (attestation.data.target.epoch ==
+        computeEpochAtSlot preset attestation.data.slot) = false := by simpa using same
+    unfold validateSingleAttestationPq
+    simp only [dataIndexOutcome, clock, differ, bind, Except.bind, pure, Except.pure,
+      ignoreUnless_andThenM, ignoreUnless_andThen, rejectUnless, Bool.false_eq_true, ↓reduceIte,
+      apply_ite (Except.ok (ε := ForkChoiceError))]
+    cases votedBlockOutcome store attestation.data.beaconBlockRoot <;> cases time <;>
+      simp only [ValidationResult.andThenM, ValidationResult.andThen, pure, Except.pure]
+    -- The data index check, accepted or not, is the same on both sides.
+    all_goals split <;> (try split) <;> rfl
+
+/-- From PQ, a single attestation is valid exactly when every check of
+`validate_beacon_attestation_gossip` passes, once its inputs are computed. -/
+theorem validateSingleAttestationPq_eq_accept
+    (head : gossipHeadStateAtEpoch config checks store attestation.data.target.epoch = .ok state)
+    (subnetOf : computeSubnetForAttestation preset config
+      (getCommitteeCountPerSlot state attestation.data.target.epoch) attestation.data.slot
+      attestation.committeeIndex = .ok subnet)
+    (clock : voteTimeOutcome config store attestation.data.slot currentTimeMs
+      "attestation slot is from a future slot"
+      "attestation epoch is not current or previous epoch" = .ok time)
+    (committeeOf : getBeaconCommittee state attestation.data.slot attestation.committeeIndex =
+      .ok committee)
+    (rootOf : signingRootAtEpoch config state DOMAIN_BEACON_ATTESTER attestation.data.target.epoch
+      attestation.data = .ok signingRoot)
+    (signature : checks.xmssVerify
+      (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) attestation.attesterIndex)
+      signingRoot attestation.signature = valid)
+    (ancestryOf : voteOutcome store statuses attestation.data = .ok ancestry) :
+    validateSingleAttestationPq config checks seen store statuses pq attestation currentTimeMs
+        subnetId =
+        .ok accept ↔
+      (attestation.data.target.epoch, attestation.attesterIndex) ∉
+        seen.attestationValidatorEpochs ∧ isValidDataIndex fork attestation.data.index = true ∧
+        attestation.data.beaconBlockRoot ∈ store.blocks ∧
+        attestation.data.beaconBlockRoot ∈ store.blockStates ∧
+        attestation.committeeIndex <
+          getCommitteeCountPerSlot state attestation.data.target.epoch ∧
+        subnet = subnetId ∧ time = accept ∧
+        attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot ∧
+        attestation.attesterIndex ∈ committee ∧ valid = true ∧ ancestry = accept := by
+  rw [validateSingleAttestationPq_eq head subnetOf clock committeeOf rootOf signature ancestryOf]
+  simp only [Except.ok.injEq, andThen_eq_accept, ignoreUnless_eq_accept, rejectUnless_eq_accept,
+    votedBlockOutcome_eq_accept]
+  simp
+  grind
+
+/-- From PQ, once its inputs are computed, a single attestation is ignored in four cases.
+
+Its attester has a valid one for its target epoch, or the block it votes for is unknown.
+
+Or the clock ignores it, or the finalized checkpoint is not an ancestor of its block.
+
+Each case after the first needs the checks before it to pass. -/
+theorem validateSingleAttestationPq_ignored
+    (head : gossipHeadStateAtEpoch config checks store attestation.data.target.epoch = .ok state)
+    (subnetOf : computeSubnetForAttestation preset config
+      (getCommitteeCountPerSlot state attestation.data.target.epoch) attestation.data.slot
+      attestation.committeeIndex = .ok subnet)
+    (clock : voteTimeOutcome config store attestation.data.slot currentTimeMs
+      "attestation slot is from a future slot"
+      "attestation epoch is not current or previous epoch" = .ok time)
+    (committeeOf : getBeaconCommittee state attestation.data.slot attestation.committeeIndex =
+      .ok committee)
+    (rootOf : signingRootAtEpoch config state DOMAIN_BEACON_ATTESTER attestation.data.target.epoch
+      attestation.data = .ok signingRoot)
+    (signature : checks.xmssVerify
+      (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) attestation.attesterIndex)
+      signingRoot attestation.signature = valid)
+    (ancestryOf : voteOutcome store statuses attestation.data = .ok ancestry) :
+    (∃ reason, validateSingleAttestationPq config checks seen store statuses pq attestation
+        currentTimeMs subnetId = .ok (.ignore reason)) ↔
+      (attestation.data.target.epoch, attestation.attesterIndex) ∈
+          seen.attestationValidatorEpochs ∨
+        isValidDataIndex fork attestation.data.index = true ∧
+          (attestation.data.beaconBlockRoot ∉ store.blocks ∨
+          attestation.data.beaconBlockRoot ∈ store.blocks ∧
+          attestation.data.beaconBlockRoot ∈ store.blockStates ∧
+          ((∃ reason, time = .ignore reason) ∨ time = accept ∧
+            attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot ∧
+            attestation.committeeIndex <
+              getCommitteeCountPerSlot state attestation.data.target.epoch ∧
+            subnet = subnetId ∧
+            attestation.attesterIndex ∈ committee ∧ valid = true ∧
+            ∃ reason, ancestry = .ignore reason)) := by
+  rw [validateSingleAttestationPq_eq head subnetOf clock committeeOf rootOf signature ancestryOf]
+  simp only [Except.ok.injEq, andThen_eq_ignore, ignoreUnless_eq_ignore, rejectUnless_ne_ignore,
+    ignoreUnless_eq_accept, rejectUnless_eq_accept, votedBlockOutcome_eq_accept,
+    votedBlockOutcome_eq_ignore]
+  simp
+  grind
+
+end SinglePq
+
 /-! ## Attestations, before Electra -/
 
 section Attestations

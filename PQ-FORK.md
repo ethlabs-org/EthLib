@@ -58,11 +58,11 @@ The library mirrors it line for line; the proofs are not yet ported.
 
 ### Open mirror gaps
 
-Each gap is **open, owner R5** (r693).
+Gaps (a) and (b) are **open, owner R5** (r693).
 
 - (a) The PQ attestation has no Beacon API event: `objectEventOf` returns none for `GossipMessage.singleAttestationPq`, since `ObjectEvent.singleAttestation` carries the BLS `SingleAttestation`.
 - (b) The Beacon API submit path is still BLS at PQ: `PoolRequest.singleAttestations` decodes and publishes the BLS `SingleAttestation`. It is fixed when the API layer is in scope.
-- (c) `validateSingleAttestationPq` has no proofs. They will take the shape of the gossip lemmas before PQ: the result once its inputs are computed, accept exactly when the checks of p2p-interface.md:548–604 pass, and the reject and ignore reasons.
+- (c) Closed: `Proofs.Gossip.Attestation` proves `validateSingleAttestationPq` in the shape of the gossip lemmas before PQ. `_eq` gives the chain of checks of p2p-interface.md:548–604 once the inputs are computed (head state at the target epoch, subnet, clock, committee, signing root, XMSS check, ancestry). `_eq_accept` holds exactly when every check passes, and `_ignored` covers the four ignore cases. `_of_seen` and `_recordAttestation` cover the seen key, and `_of_index` the reject for a data index above 1. As before PQ, no lemma characterizes rejection beyond these: a result that is neither accept nor ignore is a reject.
 
 ### Proofs that the ring breaks
 
