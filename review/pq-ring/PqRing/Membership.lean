@@ -158,7 +158,7 @@ theorem computeCore_coreEntryBalance {s s' : RingState preset} {epoch : Epoch}
 /-! ## Plumbing -/
 
 /-- The slot that `withSet` writes reads back the set written. -/
-private theorem setAt_withSet (s : RingState preset) (epoch : Epoch) (set : AttestingSet) :
+theorem setAt_withSet (s : RingState preset) (epoch : Epoch) (set : AttestingSet) :
     (s.withSet epoch set).setAt epoch = set := by
   simp [RingState.setAt, RingState.withSet]
 
@@ -189,7 +189,7 @@ private theorem mapM_ok {α β ε : Type} {f : α → Except ε β} :
 
 /-- `processAttestingSetUpdate`, step by step: the update epoch, the core, the orbit drawn from
 the pool, the pool's size, and the one slot written. -/
-private theorem processAttestingSetUpdate_eq {s t : RingState preset}
+theorem processAttestingSetUpdate_eq {s t : RingState preset}
     (computed : processAttestingSetUpdate config rc s = .ok t) :
     ∃ epoch s' core orbit count, updateEpoch s epoch ∧
       computeCore config s epoch (candidatesAt s epoch) = .ok (s', core) ∧
@@ -229,7 +229,7 @@ private theorem processAttestingSetUpdate_eq {s t : RingState preset}
   rfl
 
 /-- The smallest core validator is a core validator. -/
-private theorem getSmallestCoreValidatorIndex_mem {s : RingState preset}
+theorem getSmallestCoreValidatorIndex_mem {s : RingState preset}
     {core : List ValidatorIndex} {x : ValidatorIndex}
     (computed : getSmallestCoreValidatorIndex s core = .ok x) : x ∈ core := by
   match core, computed with
