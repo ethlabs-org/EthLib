@@ -4,7 +4,7 @@ import EthLib.Base.Proofs.MapM
 import EthLib.Base.Proofs.Uint64
 
 /-!
-# Ring: deterministic orbit issuance (L6, #13 r554, r559, r564, r574)
+# Ring: deterministic orbit issuance (L6, #13 r554, r559, r564, r574, r589)
 
 For one flag, the orbit's scaled rewards sum to at most `C · r`, for every draw of the orbit.
 
@@ -214,26 +214,26 @@ theorem scaleOrbitDeltas_of_not_mem {set : AttestingSet}
 
 /-! ## The bound in the spec's terms -/
 
-/-- Under `PrevSetStakeWithin`, the flag reward of `addFlagDelta` is at most `2 · b · w / D`.
+/-- Under `PrevSetStakeWithin`, the flag reward of `addFlagDelta` is at most `5 · b · w / D`.
 
 The reward is `b · w · participating / (active · D)`, counting increments.
 
-`PrevSetStakeWithin` (r574) gives at most twice as many participating increments as active ones.
+`PrevSetStakeWithin` (r574, r589): at most five times as many participating increments as active.
 -/
 theorem flagReward_le {base weight participating active denominator : Nat}
-    (ratio : participating ≤ 2 * active) :
-    base * weight * participating / (active * denominator) ≤ 2 * base * weight / denominator := by
+    (ratio : participating ≤ 5 * active) :
+    base * weight * participating / (active * denominator) ≤ 5 * base * weight / denominator := by
   rcases Nat.eq_zero_or_pos active with zero | positive
   · simp [zero]
   calc base * weight * participating / (active * denominator)
-      ≤ base * weight * (2 * active) / (active * denominator) :=
+      ≤ base * weight * (5 * active) / (active * denominator) :=
         Nat.div_le_div_right (Nat.mul_le_mul_left _ ratio)
-    _ = 2 * base * weight / denominator := by
-        rw [show base * weight * (2 * active) = active * (2 * base * weight) by
+    _ = 5 * base * weight / denominator := by
+        rw [show base * weight * (5 * active) = active * (5 * base * weight) by
             simp only [Nat.mul_comm, Nat.mul_left_comm, Nat.mul_assoc],
           Nat.mul_div_mul_left _ _ positive]
 
-/-- **Orbit issuance in the spec's terms:** `C · 2 · base_reward(bMax) · weight / D` for one flag.
+/-- **Orbit issuance in the spec's terms:** `C · 5 · base_reward(bMax) · weight / D` for one flag.
 
 Each orbit reward is the flag reward of `addFlagDelta`, with base reward `EB / INC · per_increment`.
 
@@ -248,10 +248,10 @@ theorem orbitIssuance_le_baseReward {set : AttestingSet}
       effective index / increment * perIncrement * weight * participating /
         (active * WEIGHT_DENOMINATOR.toNat))
     (largest : ∀ index ∈ set.orbit, effective index ≤ bMax)
-    (ratio : participating ≤ 2 * active) :
+    (ratio : participating ≤ 5 * active) :
     (set.orbit.map fun index => (rewards'[index.toNat]?.getD 0).toNat).sum ≤
       set.orbitCandidateCount.toNat *
-        (2 * (bMax / increment * perIncrement) * weight / WEIGHT_DENOMINATOR.toNat) := by
+        (5 * (bMax / increment * perIncrement) * weight / WEIGHT_DENOMINATOR.toNat) := by
   refine scaleOrbitDeltas_issuance_le nodup short ok fun index member => ?_
   rw [reward index member]
   refine Nat.le_trans (flagReward_le ratio) (Nat.div_le_div_right ?_)
