@@ -202,44 +202,13 @@ private theorem processPendingDeposits_load_le
     simp only [electra, ↓reduceDIte, Array.size_append, List.size_toArray]
     omega
 
-/-- From PQ a pending deposit adds at most one validator. -/
-private theorem applyPendingDepositPq_validators_size_le {pq : .pq ≤ fork}
-    {deposit : PendingDeposit}
-    (computed : applyPendingDepositPq config checks state pq deposit = .ok after) :
-    after.validators.data.size ≤ state.validators.data.size + 1 := by
-  unfold applyPendingDepositPq at computed
-  dsimp only at computed
-  split at computed
-  -- A top-up keeps the size of the registry.
-  · simp only [bind_ok_iff, liftAccessor_ok] at computed
-    obtain ⟨_, _, topUp⟩ := computed
-    exact Nat.le_succ_of_le (Nat.le_of_eq (seatKept_applyTopUp topUp).1)
-  · obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp computed
-    cases creates
-    · cases rest; exact Nat.le_succ _
-    simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-    obtain ⟨_, _, added, add, _, _, branch⟩ := rest
-    -- A new key adds one validator, and the steps after it keep the size of the registry.
-    have pushed : added.validators.data.size = state.validators.data.size + 1 := by
-      rw [addValidatorToRegistry_validators_eq_push add, Array.size_push]
-    rw [← pushed]
-    split at branch
-    -- A registered key only records its registration.
-    · cases branch; exact Nat.le_refl _
-    -- Any other new key exits at once.
-    · simp only [bind_ok_iff, liftAccessor_ok] at branch
-      obtain ⟨_, _, set⟩ := branch
-      exact Nat.le_of_eq (sameSizes_setValidator set).1
-
 /-- The pending deposits of an epoch never raise the validators plus the pending deposits,
 at every fork from Electra. -/
 theorem processPendingDepositsAtFork_registryLoad_le {electra : .pectra ≤ fork}
     (computed : processPendingDepositsAtFork config checks state electra = .ok after) :
-    registryLoad after ≤ registryLoad state := by
-  unfold processPendingDepositsAtFork at computed
-  split at computed
-  · exact processPendingDeposits_load_le applyPendingDepositPq_validators_size_le computed
-  · exact processPendingDeposits_registryLoad_le computed
+    registryLoad after ≤ registryLoad state :=
+  -- From PQ the stage applies the same `applyPendingDeposit` as before it.
+  processPendingDeposits_registryLoad_le computed
 
 /-- Justification and finalization keep the registry size and the queue. -/
 theorem loadKept_justification
