@@ -2428,6 +2428,31 @@ private theorem CapStep.add {f : Fork} {s t : BeaconState preset f}
     intro _ _ held
     exact held.transfer (.append data) forward (fun _ _ member => queue ▸ member)
 
+/-- A validator added at the end of the registry raises no balance but its own, from zero. -/
+private theorem preKeyCharge_add_growth {f : Fork} {s t : BeaconState preset f}
+    (candidate : Nat → Bool) {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32}
+    {amount : Gwei} (matched : BalancesMatch s)
+    (added : addValidatorToRegistry s key credentials amount = .ok t) :
+    ∀ j, ((s.balances.data[j]?.map UInt64.toNat).getD 0) ≤
+        ((t.balances.data[j]?.map UInt64.toNat).getD 0) ∧
+      preKeyCharge candidate t j ≤ preKeyCharge candidate s j +
+        (((t.balances.data[j]?.map UInt64.toNat).getD 0) -
+          ((s.balances.data[j]?.map UInt64.toNat).getD 0)) := by
+  have growth := preKeyCharge_add candidate matched added
+  obtain ⟨_, balances⟩ := addValidatorToRegistry_push added matched
+  have sizes : s.balances.data.size = s.validators.data.size := matched
+  intro j
+  have bound := growth j
+  by_cases equal : j = s.validators.data.size
+  · subst j
+    simp only [balances, Array.getElem?_push, sizes, ↓reduceIte,
+      Array.getElem?_eq_none (by omega : s.balances.data.size ≤ s.validators.data.size),
+      Option.map_none, Option.getD_none, Option.map_some, Option.getD_some] at bound ⊢
+    exact ⟨Nat.zero_le _, by simpa using bound⟩
+  · simp only [balances, Array.getElem?_push, sizes, equal, ↓reduceIte,
+      Nat.add_zero] at bound ⊢
+    exact ⟨Nat.le_refl _, by simpa using bound⟩
+
 private theorem preKeyCharge_deposit_growth {f : Fork} {s t : BeaconState preset f}
     (candidate : Nat → Bool) {deposit : PendingDeposit} (matched : BalancesMatch s)
     (ok : applyPendingDeposit config checks s deposit = .ok t) :
@@ -2436,7 +2461,7 @@ private theorem preKeyCharge_deposit_growth {f : Fork} {s t : BeaconState preset
       preKeyCharge candidate t j ≤ preKeyCharge candidate s j +
         (((t.balances.data[j]?.map UInt64.toNat).getD 0) -
           ((s.balances.data[j]?.map UInt64.toNat).getD 0)) := by
-  rcases applyPendingDeposit_cases ok with rfl | ⟨index, raised⟩ | ⟨_, added⟩
+  rcases applyPendingDeposit_cases ok with rfl | ⟨index, raised⟩ | ⟨_, added', added, rest⟩
   · exact fun _ => ⟨Nat.le_refl _, by simp⟩
   · have growth := preKeyCharge_increase candidate raised
     obtain ⟨inside, fits, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
@@ -2451,21 +2476,10 @@ private theorem preKeyCharge_deposit_growth {f : Fork} {s t : BeaconState preset
     · simp only [BeaconState.putBalance, Array.getElem?_set, Ne.symm equal,
         equal, ↓reduceIte, Nat.add_zero] at bound ⊢
       exact ⟨Nat.le_refl _, by simpa using bound⟩
-  · have growth := preKeyCharge_add candidate matched added
-    obtain ⟨_, balances⟩ := addValidatorToRegistry_push added matched
-    have sizes : s.balances.data.size = s.validators.data.size := matched
-    intro j
-    have bound := growth j
-    by_cases equal : j = s.validators.data.size
-    · subst j
-      simp only [balances, Array.getElem?_push, sizes, ↓reduceIte,
-        Array.getElem?_eq_none (by omega : s.balances.data.size ≤ s.validators.data.size),
-        Option.map_none, Option.getD_none, Option.map_some, Option.getD_some] at bound ⊢
-      exact ⟨Nat.zero_le _, by simpa using bound⟩
-    · simp only [balances, Array.getElem?_push, sizes, equal, ↓reduceIte,
-        Nat.add_zero] at bound ⊢
-      exact ⟨Nat.le_refl _, by simpa using bound⟩
-
+  · -- From PQ a registration may follow; it writes only the registrations.
+    rcases rest with same | ⟨_, _, _, same⟩ <;> subst same
+    · exact preKeyCharge_add_growth candidate matched added
+    · exact (preKeyCharge_add_growth candidate matched added :)
 private theorem CapStep.deposit {f : Fork} {s t : BeaconState preset f}
     {deposit : PendingDeposit}
     (ok : applyPendingDeposit config checks s deposit = .ok t) :
@@ -2473,13 +2487,19 @@ private theorem CapStep.deposit {f : Fork} {s t : BeaconState preset f}
       (BalancesMatch s → UnassignedEligibleBalance s → UnassignedEligibleBalance t) ∧
       (∀ c, PartialsAt c s → PartialsAt c t) ∧
       (BalancesMatch s → ScheduledFree s → ScheduledFree t) := by
-  rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ | ⟨_, added', added, rest⟩
   · exact ⟨CapStepR.refl _, fun _ => id, fun _ => id, fun _ => id⟩
   · exact ⟨CapStep.increase raised, (fun _ held => held.increase raised),
       (fun _ held => held.increase raised), fun _ held => held.increase raised⟩
-  · exact ⟨(CapStep.add added).1, (CapStep.add (config := config) added).2.1,
-      (CapStep.add (config := config) added).2.2,
-      fun matched held => held.add matched added⟩
+  · -- From PQ a registration may follow; it writes only the registrations.
+    rcases rest with same | ⟨_, _, _, same⟩ <;> subst same
+    · exact ⟨(CapStep.add added).1, (CapStep.add (config := config) added).2.1,
+        (CapStep.add (config := config) added).2.2,
+        fun matched held => held.add matched added⟩
+    · exact ⟨(CapStep.add added).1.trans (CapStepR.data rfl),
+        (CapStep.add (config := config) added).2.1,
+        (CapStep.add (config := config) added).2.2,
+        fun matched held => (held.add matched added : ScheduledFree added')⟩
 
 private theorem CapStep.applyDeposit {f : Fork} {s t : BeaconState preset f}
     {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
@@ -4440,143 +4460,20 @@ private theorem preKeyCharge_epochEdge {f : Fork} {a b : BeaconState preset f} {
       (preKeyCharge_same candidate (congrArg (·.data) validators) balances i)
 
 
-/-- From PQ, one pending deposit is a cap step: it raises a balance, adds a validator, books a
-seat, or starts the exit of a new validator. -/
-private theorem CapStepR.applyPendingDepositPq {f : Fork} {s t : BeaconState preset f}
-    {pq : .pq ≤ f} {deposit : PendingDeposit}
-    (ok : Consensus.applyPendingDepositPq config checks s pq deposit = .ok t) :
-    CapStepR config s t := by
-  unfold Consensus.applyPendingDepositPq at ok
-  dsimp only at ok
-  split at ok
-  · -- A known key: the balance rises, then a refill candidate may replace the smallest holder.
-    simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff] at ok
-    obtain ⟨target, _, top⟩ := ok
-    unfold applyTopUp at top
-    obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp top
-    refine (CapStep.increase credit).trans ?_
-    simp only [bind, Except.bind, pure, Except.pure] at rest
-    split at rest
-    rotate_left
-    · cases rest
-      exact CapStepR.refl _
-    rename_i notCandidate
-    have candidate : isRefillCandidate credited pq target = true := by simpa using notCandidate
-    -- A refill candidate has no exit.
-    have unexited : ∀ w, getValidator credited target = .ok w →
-        w.exitEpoch = FAR_FUTURE_EPOCH := by
-      intro w read
-      unfold isRefillCandidate at candidate
-      rw [getValidator_eq_ok_iff.mp read] at candidate
-      simp only [Bool.and_eq_true, beq_iff_eq] at candidate
-      exact candidate.1.1.1.1
-    split at rest
-    · cases rest
-    split at rest
-    · cases rest
-    rename_i pair replaceOk
-    cases rest
-    -- The replacement keeps the state, or replaces the smallest holder by the candidate.
-    unfold replaceSmallestAttestingValidator at replaceOk
-    obtain ⟨_, _, replaceOk⟩ := bind_ok_iff.mp replaceOk
-    split at replaceOk
-    · cases replaceOk
-      exact CapStepR.refl _
-    obtain ⟨_, _, replaceOk⟩ := bind_ok_iff.mp replaceOk
-    split at replaceOk
-    · split at replaceOk
-      · cases replaceOk
-        exact CapStepR.refl _
-      · obtain ⟨_, moved, done⟩ := bind_ok_iff.mp replaceOk
-        simp only [pure, Except.pure, Except.ok.injEq] at done
-        subst done
-        exact (EpochsOnly.replaceAttestingValidator unexited moved).toCapStepR pq
-    · cases replaceOk
-      exact CapStepR.refl _
-  · -- A new key: a validator joins at the end, and may book a seat or start to exit.
-    obtain ⟨creates, -, ok⟩ := bind_ok_iff.mp ok
-    split at ok
-    rotate_left
-    · simp only [pure, Except.pure, Except.ok.injEq] at ok
-      subst ok
-      exact CapStepR.refl _
-    obtain ⟨newIndex, indexOk, ok⟩ := bind_ok_iff.mp ok
-    obtain ⟨added, addedOk, ok⟩ := bind_ok_iff.mp ok
-    obtain ⟨v, vFound, ok⟩ := bind_ok_iff.mp ok
-    refine (CapStep.add addedOk).1.trans ?_
-    rw [liftAccessor_ok] at vFound
-    -- The new validator is the one the deposit built: unslashed, with no exit.
-    have fresh : v.slashed = false ∧ v.exitEpoch = FAR_FUTURE_EPOCH ∧
-        v.withdrawableEpoch = FAR_FUTURE_EPOCH := by
-      have position := (getIndexForNewValidator_ok_iff.mp (liftAccessor_ok.mp indexOk)).2
-      have read := getValidator_eq_ok_iff.mp vFound
-      rw [addValidatorToRegistry_validators_eq_push addedOk, position,
-        Array.getElem?_push_size, Option.some.injEq] at read
-      subst v
-      exact ⟨rfl, rfl, rfl⟩
-    have exits {withdrawable : Epoch} {later : BeaconState preset f}
-        (withdrawableOk : liftAccessor (liftArith (Uint64.addChecked (getCurrentEpoch s)
-          config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY)) = .ok withdrawable)
-        (set : liftAccessor (added.setValidator newIndex
-          { v with exitEpoch := getCurrentEpoch s, withdrawableEpoch := withdrawable }) =
-            .ok later) : CapStepR config added later := by
-      rw [liftAccessor_ok] at set
-      refine CapStep.setValidator vFound (by exact UInt64.le_refl _) (by exact id) set
-        (kept := fun flag => absurd (fresh.1.symm.trans flag) Bool.false_ne_true)
-        (retired := ?_) (frozen := fun assigned => absurd fresh.2.1 assigned)
-        (unqueued := fun assigned => absurd fresh.2.1 assigned)
-      intro _ passed _ _
-      -- An exit of `FAR_FUTURE_EPOCH` by the current epoch means that epoch is the last one.
-      rw [fresh.2.1] at passed
-      have epochAdded : getCurrentEpoch added = getCurrentEpoch s := by
-        simp only [getCurrentEpoch, addValidatorToRegistry_slot addedOk]
-      rw [epochAdded] at passed
-      have last : getCurrentEpoch s = FAR_FUTURE_EPOCH :=
-        UInt64.le_antisymm (by
-          have bound := (getCurrentEpoch s).toNat_lt
-          apply UInt64.le_iff_toNat_le.mpr
-          change _ ≤ 18446744073709551615
-          omega) passed
-      have sum :=
-        Uint64.addChecked_ok_iff.mp (mapError_ok_iff.mp (liftAccessor_ok.mp withdrawableOk))
-      rw [last] at sum
-      have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-      refine ⟨fresh.1, last.trans fresh.2.1.symm, ?_⟩
-      rw [fresh.2.2]
-      apply UInt64.toNat_inj.mp
-      change withdrawable.toNat = FAR_FUTURE_EPOCH.toNat
-      omega
-    split at ok
-    · -- A new XMSS validator is registered and waits for a seat.
-      simp only [pure, Except.pure, Except.ok.injEq] at ok
-      subst ok
-      exact CapStepR.data rfl
-    · obtain ⟨_, withdrawableOk, ok⟩ := bind_ok_iff.mp ok
-      exact exits withdrawableOk ok
-
 /-- The pending deposit stage at any fork: before PQ the original applicator, from PQ the PQ
 admission. -/
 private theorem CapStep.pendingAtFork {f : Fork} {s t : BeaconState preset f}
     {electra : .pectra ≤ f} (ok : processPendingDepositsAtFork config checks s electra = .ok t) :
     CapStepR config s t ∧
-      (f < .pq → BalancesMatch s → UnassignedEligibleBalance s → UnassignedEligibleBalance t) ∧
-      (f < .pq → ∀ c, PartialsAt c s → PartialsAt c t) ∧
-      (f < .pq → BalancesMatch s → ∀ (candidate : Nat → Bool) j,
+      (BalancesMatch s → UnassignedEligibleBalance s → UnassignedEligibleBalance t) ∧
+      (∀ c, PartialsAt c s → PartialsAt c t) ∧
+      (BalancesMatch s → ∀ (candidate : Nat → Bool) j,
         preKeyCharge candidate t j ≤ preKeyCharge candidate s j +
           (((t.balances.data[j]?.map UInt64.toNat).getD 0) -
             ((s.balances.data[j]?.map UInt64.toNat).getD 0))) ∧
-      (f < .pq → BalancesMatch s → ScheduledFree s → ScheduledFree t) := by
-  by_cases pq : .pq ≤ f
-  · unfold processPendingDepositsAtFork at ok
-    simp only [pq, ↓reduceDIte] at ok
-    refine ⟨processPendingDeposits_of (CapStepR config) CapStepR.refl
-      (fun one two => one.trans two) (fun admitted => CapStepR.applyPendingDepositPq admitted)
-      (fun a _ _ => CapStepR.data rfl) ok, ?_, ?_, ?_, ?_⟩
-    -- These facts are stated only before PQ; PQ-FORK gives why, under the `CapStep` companions.
-    all_goals exact fun early => absurd pq (Nat.not_le_of_lt early)
-  rw [processPendingDepositsAtFork_of_before config checks s electra (Nat.lt_of_not_le pq)] at ok
-  obtain ⟨step, funded, partials, charge, scheduled⟩ := CapStep.pending ok
-  exact ⟨step, fun _ => funded, fun _ => partials, fun _ => charge, fun _ => scheduled⟩
+      (BalancesMatch s → ScheduledFree s → ScheduledFree t) :=
+  -- From the deposit port one applicator serves every fork, so the stage is the pass itself.
+  CapStep.pending ok
 
 /-- From PQ, the pending consolidations keep each validator within its largest effective balance.
 
@@ -4629,7 +4526,7 @@ private theorem CapStep.epochEdge {f : Fork} {a b : BeaconState preset f} {k : E
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact ⟨(CapStep.pendingAtFork edge).1, (CapStep.pendingAtFork edge).2.2.1⟩
+    · exact ⟨(CapStep.pendingAtFork edge).1, fun _ => (CapStep.pendingAtFork edge).2.2.1⟩
     · exact edge ▸ ⟨CapStepR.refl _, fun _ _ => id⟩
   case effectiveBalances =>
     exact ⟨(CapStep.effective edge).1, fun _ => (CapStep.effective (config := config) edge).2.2.1⟩
@@ -4859,7 +4756,7 @@ private theorem CapStep.epoch_of {f : Fork} {s t : BeaconState preset f}
           simp only [EpochStage.Edge] at edge
           split at edge
           · first
-            | exact (CapStep.pendingAtFork edge).2.1 (Nat.lt_trans early (by decide)) matched held
+            | exact (CapStep.pendingAtFork edge).2.1 matched held
             | exact held.consolidations (Nat.lt_trans early (by decide)) targets edge
           · cases edge; exact held
         case reserveRewards =>
@@ -4957,8 +4854,7 @@ private theorem CapStepR.epoch {f : Fork} {s t : BeaconState preset f}
           case pendingDeposits =>
             simp only [EpochStage.Edge] at edge
             split at edge
-            · exact (CapStep.pendingAtFork edge).2.2.2.2 (Nat.lt_trans early (by decide))
-                (matched valid.balancesMatch) input
+            · exact (CapStep.pendingAtFork edge).2.2.2.2 (matched valid.balancesMatch) input
             · subst b
               exact input
           case pendingConsolidations =>
