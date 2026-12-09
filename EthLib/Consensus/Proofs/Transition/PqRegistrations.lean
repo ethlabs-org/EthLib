@@ -149,79 +149,115 @@ private theorem nodup_map_push {α β : Type} [BEq β] [LawfulBEq β] {keys : α
   simp only [List.map_cons, List.map_nil, List.mem_singleton] at named
   exact fun equal => key_not_mem fresh (named ▸ equal ▸ mem)
 
-/-- Writing an entry over the entry of its owner keeps the keys distinct.
+/-- From Heze, the keys of the validator registrations that hold a key, in list order.
 
-This needs that no entry of another owner has its key. -/
-private theorem nodup_map_set_others {α β γ : Type} [BEq β] [LawfulBEq β] [BEq γ] [LawfulBEq γ]
+A consolidation entry holds no key, so it is left out. -/
+def validatorPqKeys (state : BeaconState preset fork) (heze : .hegota ≤ fork) : List Bytes32 :=
+  ((state.validatorPqRegistrations heze).data.toList.filter fun r =>
+    !isPqConsolidation r.pqData).map (pqKey ·.pqData)
+
+/-- No entry of another owner has the key of an item. -/
+private theorem others_fresh {α β γ : Type} [BEq β] [LawfulBEq β] [BEq γ] [LawfulBEq γ]
+    {keys : α → β} {owner : α → γ} {list : Array α} {item : α}
+    (fresh : ¬(list.any fun x => owner x != owner item && keys x == keys item) = true) :
+    ∀ y ∈ list, owner y ≠ owner item → keys y ≠ keys item := by
+  intro y member differ same
+  apply fresh
+  rw [Array.any_eq_true']
+  exact ⟨y, member, by simp [differ, same]⟩
+
+/-- Writing an entry over the entry of its owner keeps the kept keys distinct.
+
+This needs that, when the entry is kept, no kept entry of another owner has its key. -/
+private theorem nodup_filter_set_others {α β γ : Type} [BEq γ] [LawfulBEq γ] {p : α → Bool}
     {keys : α → β} {owner : α → γ} {list : Array α} {found : Fin list.size} {item : α}
-    (distinct : (list.toList.map keys).Nodup) (owners : (list.toList.map owner).Nodup)
+    (distinct : ((list.toList.filter p).map keys).Nodup) (owners : (list.toList.map owner).Nodup)
     (hit : owner list[found] = owner item)
-    (fresh : ¬(list.any fun x => owner x != owner item && keys x == keys item) = true) :
-    ((list.set found item found.isLt).toList.map keys).Nodup := by
-  -- An entry at another position has another owner, so its key is not the new key.
-  have other : ∀ n (inside : n < list.size), n ≠ found.val → keys list[n] ≠ keys item := by
-    intro n inside apart same
-    have differ : owner list[n] ≠ owner item := by
-      intro equal
-      apply apart
-      exact owners.eq_of_getElem_eq (by simp [inside]) (by simp)
-        (by simp [equal.trans hit.symm])
-    apply fresh
-    rw [Array.any_eq_true]
-    exact ⟨n, inside, by simp [differ, same]⟩
-  rw [Array.toList_set, List.map_set, List.nodup_iff_eq_of_getElem_eq]
-  intro i j hi hj same
-  simp only [List.length_set, List.length_map, Array.length_toList] at hi hj
-  simp only [List.getElem_set, List.getElem_map, Array.getElem_toList] at same
-  split_ifs at same with fi fj fj
+    (fresh : p item = true → ∀ y ∈ list, owner y ≠ owner item → p y = true →
+      keys y ≠ keys item) :
+    (((list.set found item found.isLt).toList.filter p).map keys).Nodup := by
+  -- An entry at another position has another owner.
+  have other : ∀ n (inside : n < list.size), n ≠ found.val → owner list[n] ≠ owner item := by
+    intro n inside apart equal
+    exact apart (owners.eq_of_getElem_eq (by simp [inside]) (by simp)
+      (by simp [equal.trans hit.symm]))
+  rw [Array.toList_set]
+  rw [List.Nodup, List.pairwise_map, List.pairwise_filter] at distinct ⊢
+  rw [List.pairwise_iff_getElem] at distinct ⊢
+  intro i j hi hj lt
+  simp only [List.length_set, Array.length_toList] at hi hj
+  simp only [List.getElem_set, Array.getElem_toList]
+  split_ifs with fi fj fj
   · omega
-  · exact (other j hj (by omega) same.symm).elim
-  · exact (other i hi (by omega) same).elim
-  · exact distinct.eq_of_getElem_eq (by simpa using hi) (by simpa using hj) (by simpa using same)
+  · intro kept keptJ same
+    exact fresh kept _ (Array.getElem_mem hj) (other j hj (by omega)) keptJ same.symm
+  · intro keptI kept same
+    exact fresh kept _ (Array.getElem_mem hi) (other i hi (by omega)) keptI same
+  · have both := distinct i j (by simpa using hi) (by simpa using hj) lt
+    simp only [Array.getElem_toList] at both
+    exact both
 
-/-- Appending an entry whose owner has no entry keeps the keys distinct.
+/-- Appending an entry whose owner has no entry keeps the kept keys distinct.
 
-This needs that no entry of another owner has its key. -/
-private theorem nodup_map_push_others {α β γ : Type} [BEq β] [LawfulBEq β] [BEq γ]
-    [LawfulBEq γ] {keys : α → β} {owner : α → γ} {list : Array α} {item : α}
-    (distinct : (list.toList.map keys).Nodup)
+This needs that, when the entry is kept, no kept entry has its key. -/
+private theorem nodup_filter_push_others {α β γ : Type} [BEq γ] [LawfulBEq γ] {p : α → Bool}
+    {keys : α → β} {owner : α → γ} {list : Array α} {item : α}
+    (distinct : ((list.toList.filter p).map keys).Nodup)
     (miss : list.findFinIdx? (fun x => owner x == owner item) = none)
-    (fresh : ¬(list.any fun x => owner x != owner item && keys x == keys item) = true) :
-    ((list.push item).toList.map keys).Nodup := by
-  refine nodup_map_push distinct fun hit => fresh ?_
+    (fresh : p item = true → ∀ y ∈ list, owner y ≠ owner item → p y = true →
+      keys y ≠ keys item) :
+    (((list.push item).toList.filter p).map keys).Nodup := by
   rw [Array.findFinIdx?_eq_none_iff] at miss
-  rw [Array.any_eq_true] at hit ⊢
-  obtain ⟨n, inside, same⟩ := hit
-  have other : ¬owner list[n] = owner item := fun equal =>
-    miss list[n] (Array.getElem_mem inside) (by simp [equal])
-  refine ⟨n, inside, ?_⟩
-  simp only [Bool.and_eq_true, bne_iff_ne, ne_eq]
-  exact ⟨other, same⟩
+  rw [Array.toList_push, List.filter_append, List.map_append, List.nodup_append]
+  refine ⟨distinct, by cases h : p item <;> simp [List.filter, h], fun a inFirst b inSecond => ?_⟩
+  obtain ⟨y, inFilter, rfl⟩ := List.mem_map.mp inFirst
+  obtain ⟨member, keptY⟩ := List.mem_filter.mp inFilter
+  obtain ⟨z, inSingle, rfl⟩ := List.mem_map.mp inSecond
+  obtain ⟨single, kept⟩ := List.mem_filter.mp inSingle
+  rw [List.mem_singleton] at single
+  subst single
+  have member := Array.mem_toList_iff.mp member
+  exact fresh kept y member (fun equal => miss y member (by simp [equal])) keptY
 
-/-- A validator PQ registration request keeps the first 32 bytes of the registered data distinct.
+/-- A validator PQ registration request keeps the keys of the registrations distinct.
 
-So, from registrations with distinct keys, no two validators come to hold the same PQ key. -/
+So, from registrations with distinct keys, no two validators come to hold the same PQ key.
+
+A consolidation entry holds no key, and many entries may name the same validator. -/
 theorem processValidatorPqRegistrationRequest_keys_nodup {heze : .hegota ≤ fork}
     {request : ValidatorPQRegistrationRequest}
     (computed : processValidatorPqRegistrationRequest state heze request = .ok after)
-    (distinct : ((state.validatorPqRegistrations heze).data.toList.map (pqKey ·.pqData)).Nodup)
+    (distinct : (validatorPqKeys state heze).Nodup)
     -- A validator may overwrite its own entry, so the owners must be distinct too.
     (indices : ((state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup) :
-    ((after.validatorPqRegistrations heze).data.toList.map (pqKey ·.pqData)).Nodup := by
+    (validatorPqKeys after heze).Nodup := by
+  unfold validatorPqKeys at distinct ⊢
   unfold processValidatorPqRegistrationRequest at computed
   simp only [bind, Except.bind, pure, Except.pure] at computed
   repeat' split at computed
   all_goals cases computed
   all_goals try dsimp only
-  all_goals first
-    | with_reducible exact distinct
-    | (rename_i fresh _ found hit
-       exact nodup_map_set_others (keys := fun r : ValidatorPQRegistration => pqKey r.pqData)
-         (owner := (·.validatorIndex)) distinct indices
-         (by simpa using (Array.findFinIdx?_eq_some_iff.mp hit).1) fresh)
-    | (rename_i fresh _ miss
-       exact nodup_map_push_others (keys := fun r : ValidatorPQRegistration => pqKey r.pqData)
-         (owner := (·.validatorIndex)) distinct miss fresh)
+  all_goals try with_reducible exact distinct
+  -- A consolidation entry is not kept, so it needs no fresh key.
+  · rename_i consolidation _ _ _ _ _ _ hit
+    exact nodup_filter_set_others (owner := (·.validatorIndex)) distinct indices
+      (by simpa using (Array.findFinIdx?_eq_some_iff.mp hit).1)
+      fun kept => absurd kept (by simp [consolidation])
+  · rename_i consolidation _ _ _ _ _ miss
+    exact nodup_filter_push_others (owner := (·.validatorIndex)) distinct miss
+      fun kept => absurd kept (by simp [consolidation])
+  -- A key entry has a key that no entry of another validator holds.
+  · rename_i index _ _ _ _ _ fresh _ _ hit
+    have others := others_fresh (keys := fun r : ValidatorPQRegistration => pqKey r.pqData)
+      (owner := (·.validatorIndex)) (item := ⟨index, request.pqData⟩) fresh
+    exact nodup_filter_set_others (owner := (·.validatorIndex)) distinct indices
+      (by simpa using (Array.findFinIdx?_eq_some_iff.mp hit).1)
+      fun _ y member differ _ => others y member differ
+  · rename_i index _ _ _ _ _ fresh _ miss
+    have others := others_fresh (keys := fun r : ValidatorPQRegistration => pqKey r.pqData)
+      (owner := (·.validatorIndex)) (item := ⟨index, request.pqData⟩) fresh
+    exact nodup_filter_push_others (owner := (·.validatorIndex)) distinct miss
+      fun _ y member differ _ => others y member differ
 
 /-- A builder PQ registration request keeps the registered data of builders distinct. -/
 theorem processBuilderPqRegistrationRequest_data_nodup {heze : .hegota ≤ fork}
@@ -336,7 +372,7 @@ theorem removeBuilderPqRegistration_nodup {heze : .hegota ≤ fork}
 
 For validators the key is the first 32 bytes of the data, and for builders it is all of it. -/
 def PqRegistrationsDistinct (state : BeaconState preset fork) (heze : .hegota ≤ fork) : Prop :=
-  ((state.validatorPqRegistrations heze).data.toList.map (pqKey ·.pqData)).Nodup ∧
+  (validatorPqKeys state heze).Nodup ∧
     ((state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup ∧
     ((state.builderPqRegistrations heze).data.toList.map (·.pqData)).Nodup ∧
     ((state.builderPqRegistrations heze).data.toList.map (·.builderPubkey)).Nodup
