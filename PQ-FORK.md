@@ -90,7 +90,7 @@ These revisions are not a single passing build.
 ### Upgrade, lookahead and registration
 
 - `upgradeNext_validators_of_electra`: full validator-array equality after every successful upgrade starting at Electra or later is valid only outside Heze to PQ.
-  A registered validator with activation epoch 0 outside the signer cut becomes a reserve with activation epoch `FAR`.
+  For example, the upgrade at epoch 10 lowers the assigned exit 14 of an unregistered validator to 10 (control `upgrade_lowers_assigned_exit`, `review/pq-departure-queue/Controls.lean:35`).
   The checked PQ replacements are `computeValidators_spec`, `upgradePqValidator_eq` and `computeValidators_kept`: length and indices survive, the four roles determine the epochs, and pubkey, credentials, effective balance and slashing flag are unchanged.
   The proposed equality premise is `post.val.fork < .pq`, on the **output** of the upgrade; it is not present at `77aec851`.
   Readers include `ActiveKept`, `LookaheadActive`, `RegistryKept`, `RegistryLifecycle` and `PinDriftBound.Keys`; the replacement proofs alone do not repair those readers.
@@ -119,6 +119,9 @@ These revisions are not a single passing build.
   The approved bound is in the return type of the draft, before `∀ heze`; it is not a checked combined proof or a concrete run witness.
 - `slashValidator_registeredEligible`: the draft adds `fork < .pq` to the unchanged preservation conclusion; slashing registered validator 0 assigned exit epoch 70 without removing its registration.
 - `processBlock_registeredEligible`: the draft adds the same bound; a successful PQ block with a self-build bid and a voluntary exit for validator 0 assigned exit epoch 70 and retained the registration.
+  That witness no longer applies: the PQ block body carries no voluntary exits (`voluntaryExits : Until .pq fork …`, `Containers/Block.lean:120`).
+  The cut is still forced through a slashing in the block: from PQ `removeValidatorPqRegistration` keeps the list (`Mutators.lean:163–169`), so `slashValidator` reaches `initiateValidatorExit`, which assigns a finite exit and keeps the registration.
+  Kernel control: `blockSlashing_not_registeredEligible` (`review/pq-unit3-f-controls/BlockSlashingControl.lean`, `work/caspar/pq-unit3-f-controls` at `3bbb83988`): a whole PQ block at slot 80 with one proposer slashing of registered validator 0 succeeds, gives it a finite exit and keeps the registrations.
   The theorem permits the witness's `acceptAll` signature checks and constant-true engine; this is not a claim about a BLS-valid block.
 - `processRegistryUpdates_registeredEligible`: the draft adds the same bound; the complete registry update ejected validator 0 at epoch 70 and retained the registration.
   Each transition was evaluated separately on the same minimal PQ input at `263eb5fe`: one active registered compounding validator, 16 ETH effective, exit initially `FAR`.
@@ -135,16 +138,19 @@ These revisions are not a single passing build.
 
 - `processRegistryUpdates_ok_of_electra`: from Electra onward, success used to imply exactly the Electra per-index fold; now that equation also requires `fork < .pq`.
   PQ first folds `updateRegistryEntryElectra config 0`, then reads consolidation churn from the resulting state and runs refill.
-  On proof candidate `35659128482`, Lean execution of the full registry stage at minimal PQ slot 80 with one active and one reserve validator of 64 ETH each and consolidation quotient 1 advanced the earliest consolidation epoch from 0 to 15 with two seats.
+  On proof candidate `35659128482`, Lean execution of the old registry stage (the earlier `refill`) at minimal PQ slot 80 with one active and one reserve validator of 64 ETH each and consolidation quotient 1 advanced the earliest consolidation epoch from 0 to 15 with two seats; it is a historical registry-stage check, not a current control.
+  At this head a simpler state separates both lemmas: an expired attester record, no validators and no seat candidates, with valid churn parameters.
+  The Electra fold is empty, but PQ prunes the record before the fold and the empty later passes do not put it back (`Transition/EpochUpdates.lean:129–136,144–181,195–213`).
+  This is a reason derived from the source, on an arbitrary state, not a new kernel run (a5f9, #13/7545641340).
   With one seat and otherwise identical inputs the stage succeeded and kept 0.
   These are executable stage checks, not kernel-certified equalities or whole-epoch witnesses.
   `processRegistryUpdates_ok_of_pq` describes the PQ branch and `sameSizes_processRegistryUpdates` retains its cross-fork conclusion.
 - `processRegistryUpdates_invariant_of_electra`: the same new bound restricts the old implication from preservation by each Electra step to `P after`.
-  For example, take `P` to say the consolidation booking fields retain their input values: the Electra fold preserves them, but a successful refill can consume available churn.
+  For example, take `P` to say the attester records equal the input records: the per-entry writes never edit records, but PQ prunes an expired one (a5f9, #13/7545641340).
   Readers of the two registry lemmas include `PartialFunding` (already pre-PQ), `ActiveKept`, `ActivationExitOrder`, `BalanceNotRaised`, `Invariants`, `PendingConsolidations`, `PendingTail`, `RegistryLifecycle`, `SyncCommitteeProvenance`, `ValidatorStep`, `DepartureQueue.Frames`, `DepartureQueue.Sites` and `RegisteredValidators`.
   The latter twelve require analysis of what each reads, not a common pre-PQ premise.
 - `processEffectiveBalanceUpdates_hysteresis`: success under `IncrementWithinUpwardBand` implies the same `Hysteresis after` only with the added `fork < .pq` premise.
-  A compounding reserve at 32 ETH effective and 40 ETH actual stays at 32 ETH; the old upper bound would require `40 <= 33.25` ETH.
+  An active, seatless compounding validator at 32 ETH effective and 40 ETH actual stays at 32 ETH, since its update cap is its effective balance; with a withdrawal maximum of 2048 ETH the old upper bound would require `40 <= 33.25` ETH (`Reserve.lean:135–140`, `Transition/EpochUpdates.lean:357–384`; a5f9, #13/7545641340).
   `processEffectiveBalanceUpdates_updateHysteresisAt` uses the actual update cap for every fork.
   `UpdateHysteresisAt.epochTail`, `.setSlot` and `.upgradeToPq` preserve those bounds given them at input.
   In `EffectiveKept`, `hysteresis_of_epochTransition` feeds `hysteresis_of_advanceSlot`, `hysteresis_of_run_slot`, `hysteresis_of_crossing_slot` and `hysteresis_of_processSlots`; the transport check does not verify these callers.
@@ -177,7 +183,7 @@ These revisions are not a single passing build.
 
 - `parentRequestsRoot_of_before`: for a parent from before Heze, the Gloas-root equation used to apply whenever `.hegota ≤ fork`; it now also requires `fork < .pq` of the child.
   The parent-epoch premise and the equation, including its error case, are unchanged.
-  At minimal PQ with parent slot 0, Heze epoch 2, PQ epoch 3 and just one XMSS exit, the old equation predicts `preForkParentPqRegistrations 1`.
+  At minimal PQ with a pre-Heze parent at slot 0 and a PQ child (Heze epoch 2, PQ epoch 3) and just one XMSS exit, the old equation predicts `preForkParentPqRegistrations 1`.
   Production checks the exit count before hashing and returns `tooManyOperations 1 0` instead.
   `parentRequestsRoot_of_pq` describes the PQ branch: a pre-PQ parent requires empty voluntary-exit and preregistration lists and uses the Heze root; a PQ parent uses the full root.
   Both theorems and the counterexample passed a prefix check at `41ec304f`; this does not establish a full `ParentPayload` build.
@@ -188,8 +194,10 @@ These revisions are not a single passing build.
 At `c86c9c342`, `ParentPayload` builds with `--wfail` on the checked `Requests` dependency `ca846275d`.
 The legacy `parentRequestsRoot_of_not_before`, `applyParentExecutionPayload_ok` and `processParentExecutionPayload_ok` gain `fork < .pq`; their conclusions stay unchanged.
 They have 0, 1 and 29 external matching lines, respectively, on that base.
-One validator preregistration on an otherwise empty request changes its count from 0 to 1 in both successful PQ parent transitions, but the old record updates preserve 0.
-With Heze at epoch 0, PQ at epoch 1 and parent slot 0, the full request hash succeeds, but `parentRequestsRoot` returns `tooManyOperations 1 0`.
+The two theorems fail for different reasons (a5f9, #13/7545641340).
+`parentRequestsRoot_of_not_before`: for a Heze parent before PQ, one preregistration makes `parentRequestsRoot` return `tooManyOperations 1 0`, where the old equation gives the full request hash (`Transition/ParentPayload.lean:231–244`).
+`applyParentExecutionPayload_ok`: a successful application with one fresh valid preregistration grows the preregistration array from 0 to 1, which the old reconstruction leaves empty (`Transition/PqRegistrations.lean:91–103`).
+A failing root check is no witness for the second, which assumes a successful application.
 `parentRequestsRoot_of_pq` describes the PQ root, `processParentExecutionPayload_cases` separates no change from successful application, and `applyParentExecutionPayload_writes` identifies the writes after settlement and requests.
 The hash and availability projections remain fork-general.
 
@@ -253,13 +261,19 @@ No epoch budget or carried premise follows without a proof that the booking fold
 `isActiveValidator` checks the activation and exit epochs; from PQ the index list is the attesting set, so it also needs an attester record.
 For example, at epoch 5 a validator activated at 0 with exit `FAR` and no attester record is active but absent from the PQ active-index list.
 This example explains each predicate substitution below in `Proofs.Accessors`.
+The PQ index list also excludes a replaced signer from its replacement epoch onward.
+`isActiveValidatorAtFork` no longer reads its fork: it is `isActiveValidator` (`Accessors.lean:105–106`), so "fork-aware activity" below is ordinary activity.
+From PQ, `getActiveValidatorIndicesChecked` returns `.ok` of the record-based indices, with no conversion to 64 bits (`Accessors.lean:213–214`).
 
 - `mem_getActiveValidatorIndices_of_isActiveAt`: ordinary activity implies membership only with the added `fork < .pq` premise; `mem_getActiveValidatorIndices_of_attesting` takes `isAttestingAtFork` instead, and `mem_getActiveValidatorIndices_pq` states PQ membership.
   Readers to migrate include fast-confirmation indicators, sets, receiver exits, historical transport, margin drift, balance bounds, whistleblower and exit charges; also committee agreement, head totality, sibling cap and the inactivity-leak voter.
 - `getActiveValidatorIndicesChecked_eq_ok_iff`: success with the pure list is equivalent to every fork-active position fitting in 64 bits, instead of every ordinarily active position.
 - `getActiveValidatorIndicesChecked_error`: the statement is unchanged (the only error is overflow); its proof filters by fork-aware activity.
-- `getActiveValidatorIndicesChecked_eq_error`: an out-of-range fork-active position now implies overflow, in place of an out-of-range ordinarily active position.
-- `lt_of_getActiveValidatorIndicesChecked_ok`: proving an active position fits the index now takes fork-aware activity.
+- `getActiveValidatorIndicesChecked_eq_error`: an out-of-range active position implies overflow only before PQ.
+  From PQ the read never fails, so the overflow conclusion is false whenever an active position reaches `2^64`.
+- `lt_of_getActiveValidatorIndicesChecked_ok`: a successful read bounds every active position by `2^64` only before PQ.
+  From PQ the read succeeds without converting any position, so success bounds none.
+  Kernel controls: `big_checked`, `eq_error_fails` and `lt_ok_fails` (`review/pq-unit3-f-controls/ActiveIndexControl.lean`, at `3bbb83988`): a PQ state with `2^64 + 1` registry entries and one record reads `.ok [0]`.
 - `mem_iff_of_getActiveValidatorIndicesChecked_ok`: membership is equivalent to an indexed validator satisfying fork-aware activity.
 - `mem_getActiveValidatorIndices_of_indexable`: the membership characterization under indexability uses fork-aware activity.
 - `mem_getActiveValidatorIndices`: the membership characterization under the registry size bound uses fork-aware activity.
@@ -797,7 +811,9 @@ This is an assumption, not a proof, like the honest XMSS votes above.
   The proposer domain of the current epoch and the signing root of the block exist.
   `leanXmssVerify` accepts the signature under `getValidatorXmssPubkey state _ block.proposerIndex` on that root.
 - **Use:** `verifyBlockSignature_of_honestXmss` turns it into the PQ check of `verifyBlockSignature`.
-  `applySignedBlock_of_processBlock_pq` and the PQ arm of `exists_signed_of_processBlock` take it, guarded by `.pq ≤ fork`.
+  `applySignedBlock_of_processBlock_pq` takes it, guarded by `.pq ≤ fork`.
+  The PQ arm of `exists_signed_of_processBlock` instead takes the conditions of the honest-signer model `honestSignerBlockSignature` ([form](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544153488)): the registered key is the encoding of the signer's key, the leaf is unreserved, and the signer finds a signature.
+  It derives the premise from them with `honestXmssBlockSignature_of_honestSigner`.
   Before PQ nothing changes: the BLS signer still signs.
 - **Against the spec:** `get_block_signature` ([validator.md:515–527](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#signature)) computes `get_domain(state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(block.slot))`, then `compute_signing_root(block, domain)`, then `xmss_sign(privkey, leaf_index, signing_root)`.
   Each clause of the premise follows from that, as below.
@@ -813,12 +829,74 @@ This is an assumption, not a proof, like the honest XMSS votes above.
   The premise requires verification under the returned key; interpreting it as an honest signature assumes the first match contains the proposer's own key.
 - **Leaf:** `leanXmssVerify` rejects leaves below `XMSS_RESERVED_LEAVES`.
   The guide's protection rules (validator.md, *Protection best practices*) require every message the beacon chain verifies to use a leaf at or above it, so the honest signer's leaf passes that test.
-- **Cryptography:** that `xmss_sign` at an unreserved leaf yields a signature that leanXMSS verifies under the matching public key is assumed here.
-  Model A, which T-f50e1680 owns as a follow-up, would prove it with a concrete signer and `getXmssBlockSignature` in `HonestValidator.lean`.
+- **Cryptography:** that `xmss_sign` at an unreserved leaf yields a signature that leanXMSS verifies under the matching public key is assumed by the premise itself.
+  Model A ([r403](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544245513)) proves it for a proofs-side model of the honest signer, `Xmss.HonestSigner.sign` in `Proofs/Models/XmssHonestSigner`, with `HonestSigner.verify_sign`.
+  `honestXmssBlockSignature_of_honestSigner` in `Proofs/HonestXmssSigner` discharges the premise for a block that `honestSignerBlockSignature` signs.
+  That theorem still takes the registered key, the unreserved leaf and the block's epoch as premises, and the model gives nothing when a randomizer search finds no codeword.
+- **Not translated: the PQ `get_block_signature`.**
+  Key derivation from `privkey: Bytes32` is not modelled, so the specification layer has no PQ `get_block_signature` ([validator.md:515–527](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#signature)).
+  The proofs-side `honestSignerBlockSignature` models it given an already-derived key, the public parameter and the seed of the honest-signer model, and a 32-bit leaf index in place of `leaf_index: Uint64`.
+  It matches the guide only for a key that the spec's derivation would produce, and nothing is claimed about key derivation.
+  An adapter from the spec's `Uint64` leaf index must reject an index at or above `2^32`, not wrap it, since a wrapped index would sign at another leaf.
+  The signer is a model for the same reason: the Xmss module's source fixes neither the key form nor the derivation, so `sign` is not in the specification layer.
 - **Not claimed:** leaf reuse.
   The guide forbids it, but consensus never checks it, so verification does not depend on it.
 - **Scope:** only the block-signature cuts move.
   `exists_honestBlock_gathersVotes` keeps `beforePq`, because from PQ no honest XMSS attestation or aggregate is modelled.
+
+### An honest PQ block cannot gather every vote of a long gap
+
+- **Obstruction:** `GathersVotes` says that after one honest block every honest member of every committee of the gap holds the timely target flag.
+  From PQ each vote is a single XMSS signature, and a block carries at most `MAX_ATTESTATIONS_ELECTRA` attestations, one per data, and `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signatures.
+  The PQ validator guide says so ([validator.md:345–347](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#attestations)): "After missed slots, the single attestations of several slots wait for one block and can exceed these limits."
+- **Evidence (kernel-checked):** `computeBlockAttestations_caps` in `Proofs/HonestBlockAttestationCap`.
+  The attestations that `computeBlockAttestations` builds are at most `MAX_ATTESTATIONS_ELECTRA`, and their signers sum to at most `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`.
+  With `MAX_ACTIVE_VALIDATORS = 2^14` and 32 slots, a mainnet slot's committees hold up to 512 attesters, so a gap of 3 slots holds up to 1536 > 1024 = `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` honest votes.
+  Honest votes of one slot share one data, so a gap of more than 8 slots also exceeds `MAX_ATTESTATIONS_ELECTRA`.
+- **No state-level control:** a counterexample on a concrete `BeaconState` would need committees from `get_beacon_committee`, whose shuffle does not reduce in the kernel.
+  So the evidence is the cap lemma and the arithmetic, not a state.
+- **Scope:** `exists_honestBlock_gathersVotes` keeps `beforePq` and its statement.
+  The PQ form, which gathers only what the caps allow, is the row of [#13 r404](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544255577), with its form in [7544482616](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544482616).
+
+### Spec functions not yet translated at PQ
+
+Every PQ spec function that takes `privkey` or calls `xmss_sign` is missing at PQ, or errors there.
+The specification layer models no key derivation from `privkey: Bytes32`, and has no `xmss_sign`.
+The proofs-side model `Xmss.HonestSigner.sign` signs with an already-derived key and a 32-bit leaf, so it is not a translation.
+
+Each entry has the same owner and the same end state.
+
+- **Owner:** Q-mono (T-f50e1680, Caspar side).
+- **End state:** translate the function with the spec's exact types, `privkey: Bytes32` and `leaf_index: Uint64`, once a signer model with key derivation exists.
+  It then returns an `XMSSSignature` from `xmss_sign(privkey, leaf_index, signing_root)`.
+
+The list, from the pinned specs:
+
+- **`xmss_sign`** ([beacon-chain.md:770–774](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/beacon-chain.md#new-xmss_sign)).
+  Today: absent.
+  `Cryptography/Xmss` verifies (`leanXmssVerify`), but signs nowhere in the specification layer.
+- **`get_signed_proposer_preferences`** ([validator.md:221–251](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#broadcasting-signedproposerpreferences)).
+  Today: `getSignedProposerPreferences` in `HonestValidator.lean` throws `.noXmssSigner` at PQ.
+  Before PQ it signs with BLS through `getProposerPreferencesSignature`.
+- **`get_block_signature`** ([validator.md:515–527](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#signature)).
+  Today: no PQ form.
+  `getBlockSignature` takes a BLS `SecretKey` and returns a `BLSSignature` at every fork, so at PQ it returns a signature that no PQ block carries.
+  The proofs-side `honestSignerBlockSignature` models it for a derived key; see the section above.
+- **`get_attestation_signature`** ([validator.md:541–553](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#signature-1)).
+  Today: no PQ form.
+  `getAttestationSignature` returns a `BLSSignature` at every fork; a PQ `SingleAttestationPq` carries an `XMSSSignature`.
+- **`get_payload_attestation_message_signature`** ([validator.md:575–587](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#constructing-the-payloadattestationmessage)).
+  Today: no PQ form.
+  `getPayloadAttestationMessageSignature` returns a `BLSSignature` from Gloas on, PQ included.
+- **`get_execution_payload_bid_signature`** ([builder.md:32–48](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/builder.md#constructing-the-signedexecutionpayloadbid)).
+  Today: no PQ form.
+  `getExecutionPayloadBidSignature` in `HonestBuilder.lean` signs with BLS; its doc comment says so.
+- **`get_execution_payload_envelope_signature`** ([builder.md:55–67](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/builder.md#constructing-the-signedexecutionpayloadenvelope)).
+  Today: no PQ form.
+  `getExecutionPayloadEnvelopeSignature` in `HonestBuilder.lean` signs with BLS; its doc comment says so.
+
+The export `getValidatorSignatureOf` reaches the BLS forms of the block, attestation and payload attestation duties at a PQ fork too.
+Its PQ results are BLS signatures, not the spec's.
 
 ### Canonical PQ body wire and signature coverage
 
@@ -1010,7 +1088,10 @@ Neither a whole successful epoch nor a reached-run counterexample was checked.
 
 The legacy applicator preserves `ExitFarFrom`; the PQ dispatcher need not.
 A fresh losing applicant exits at the current epoch.
-The public `charge_of_exit` reader already ends before Gloas and needs no new restriction.
+`Run.charge_of_exit` takes `y.fork < .pq`, for two writes from PQ.
+The losing admission (`EpochPending.lean:63–69`) creates a validator already exited, which no departure charge records.
+The upgrade lowering rewrites an existing finite exit to a different finite epoch, and records no new charge at the new epoch (`upgrade_lowers_assigned_exit`, `review/pq-departure-queue/Controls.lean:35`); this needs a run that begins before the first assignment, as `unset` asks.
+The unseated entrants do not break it: their move from `FAR` to a finite exit on an existing validator is a departure charge, even without queue churn; its readers end before Gloas.
 For generic invariant transport, prove preservation for the selected applicator on successful calls.
 The PQ case must cover booking, insertion, refund and identity registration; it cannot assume arbitrary writes preserve the relation.
 
@@ -1024,14 +1105,15 @@ The replacement for the FAR-activation suffix is recorded under "Fast confirmati
 ### Reserve and upgrade exits outside the queue
 
 Three PQ writes set an exit epoch without the exit queue.
-`initiateReserveExit` sets exit and withdrawable to `epoch + 1` on a validator with activation `FAR`.
-A losing PQ admission sets exit to the current epoch and withdrawable to the current epoch plus `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, with activation `FAR`.
-`upgradePqValidator` lowers a non-signer's exit to the fork epoch `E`, also on validators not yet activated.
+A new deposit that may not enter is exited at once: exit at the current epoch and withdrawable `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` later, with activation `FAR` (`applyPendingDepositPq`, `EpochPending.lean:63–69`).
+`exitUnseatedEntrants` exits each validator eligible for activation that won no seat in the same way, also with activation `FAR` (`EpochUpdates.lean:173–182`).
+`upgradePqValidator` lowers a non-signer's exit to the fork epoch `E`, also on validators not yet activated (`UpgradePq.lean:52–64`).
+Unit 3 removed the earlier reserve exit, `initiateReserveExit` (`86d9cd5fd`); the facts below fail through these three writes.
 They break facts that every queued exit satisfies, so one exception covers them:
 
 ```text
 PqUnqueuedExit config v :=
-  v.activationEpoch = FAR                      -- reserve exit, losing admission
+  v.activationEpoch = FAR                      -- losing admission, unseated entrant
   ∨ v.exitEpoch = config.PQ_FORK_EPOCH         -- upgrade lowering
 ```
 
@@ -1080,7 +1162,7 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
   Controls: `booking_unassigns_partial`, `booking_unassigns_underfunded` (both with a `FAR` consolidation cursor) and `booking_schedules_underfunded` (an ordinary cursor).
 - `processUpgrades_validators_of_electra` and `processUpgrades_retained_data` take `post.fork < .pq`, as `upgradeNext_validators_of_electra` does.
 - `advanceSlotAcross_consolidationQueue`, `departure_charges_le_window_electra_cap` and `queueCarry_le_of_tail` take `fork < .pq`.
-  At PQ, admissions book consolidation churn and reserve exits spend none.
+  At PQ, admissions book consolidation churn, and the losing admission, the unseated entrants and the upgrade lowering assign exits without spending exit churn.
   The PQ churn bounds are the charged cursor bound and RunCharged; every reader of these three ends before Gloas.
   Controls: `upgrade_lowers_assigned_exit`, `upgrade_assigns_exit_without_churn` and `admission_moves_consolidation_queue` (`8fd8e28e0`).
 - `validatorStatus_unique_of_run` and `stateValidators_status_unique_of_run` (Beacon API) take `pqOrder : .pq ≤ fork ∧ PqUnqueuedExit config v → v.activationEpoch ≤ v.exitEpoch` for the queried validator.
@@ -1141,7 +1223,9 @@ So `DepositsWitnessed.keys` concludes a valid BLS deposit signature or, at PQ, a
 `Run.depositsWitnessed_of_before` recovers the old keys clause before PQ; its `.queued` clause comes from `Run.depositsWitnessed` itself.
 The invalid-BLS successful-insertion kernel control that [#2/7507948904](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507948904) requires is `review/pq-unit3-f-controls/XmssDepositControl.lean` on `work/caspar/pq-unit3-f-controls` at `d5e3e857a`, by T-bdd057f0 ([#13/7544242085](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544242085)); 9762 accepted it ([#13/7544275844](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544275844)).
 Both changes need operation-level controls before they land.
-`PinDrift.Internal.charge_activated` takes `y.fork < .pq`, because a reserve exit assigns an exit to a validator with activation `FAR`; its readers end before Gloas.
+`PinDrift.Internal.charge_activated` takes `y.fork < .pq`, because from PQ `exitUnseatedEntrants` (`EpochUpdates.lean:173–182`) moves an existing validator from exit `FAR` to a finite exit while its activation is still `FAR`.
+An unregistered pending validator can likewise get a finite exit at the upgrade.
+A validator created already exited by the losing admission does not break it, since it has no input lookup for `site`; its readers end before Gloas.
 `cappedNotLowered_processBlock` and `voterSteps_kept` read the cap `min W effectiveBalance`, because the PQ sweep may cap at the effective balance; their `_of_lt_pq` forms keep the old text.
 `ChainReaches` is unchanged; the chain theorems take one premise over every reached state for the PQ epoch inputs ([rulings](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507939159), [deposits](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507948904)).
 
@@ -1477,6 +1561,8 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
 - **Declarations:** in `Proofs/DirectSafety/Apriori/Assembly`: `reservedReplay_upgrades`, `ReservedReplay.fresh_not_initial` and `ProposerSlashingReplay`.
 - **Before:** `reservedReplay_upgrades` held for any upgrades from Electra; `fresh_not_initial` read the pending-consolidation invariant with no delay premise; `ProposerSlashingReplay` took a `ProposerSlashing`.
 - **After:** `reservedReplay_upgrades` takes `beforePq : v.fork < .pq`, a restriction of the upgrade step.
+  This cut is broader than forced and is being widened (r410 item 1; aea8 REJECT as forced, #13/7545588985): `upgrade_lowers_assigned_exit` breaks a registry equality the proof reads, not the replay conclusion, and a PQ to PQ `processUpgrades` is the identity.
+  Only a run that crosses the upgrade may stay cut, with a real counterexample or a crossing proof.
   `fresh_not_initial` takes `delays : .pq ≤ x.fork → config.UpgradeDelayFits`, vacuous before PQ.
   `ProposerSlashingReplay` takes a `ProposerSlashing fork`.
 - **Reason:** the upgrade to PQ rewrites the registry (`upgradePqValidator` lowers exits), so `processUpgrades_retained_data` keeps the registry, balances and queue only for upgrades that end before PQ.
@@ -1649,6 +1735,57 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
   Their PQ guards come from `activeKept_of_chainSteps_of_beforePq` and the registry lemmas.
   The accountable-safety model takes `SlackFinalized` as a hypothesis; no Lean theorem feeds it a chain.
 
+## The reserve potential pays the reserve issuance of a run
+
+- **Declarations:** new in `Proofs/Transition/Totality/ReservePotential`: `reserveCharge`, `pendingDepositCharge`, `chainRises`, `ReserveAllowance`, `Preset.reserveAllowance`, `Preset.leaverBound`, `Preset.blockIssuance`, `Preset.upgradeExitRewards`, `blocksLeft`, `Preset.reservePotential`, `Preset.reserveStart` and `reservePotential_le_start`; in `Totality/ReserveCredits`: `Preset.reserveWave` and `reserveIssuanceAt_le_wave`; in `Totality/Reserve`: `reserveDepartingSum`.
+- **Reason:** [ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7541231536) and its follow-ups r364, r376, r379, r380, r393, r395, r403, r407, r408, r409 and r413.
+  From PQ the reserve issuance of an epoch is at most the steady bound of its curve plus a wave, the issuance at the largest rate of the reserve that leaves the curve.
+  The potential pays both, one state at a time, with the issuance rate κ of departing stake scaled by `1 / (1 − κ)`.
+  On mainnet κ is about 0.0017077.
+- **Protocol property: chained consolidations.** A validator that is the target of a pending consolidation can book its own consolidation before the first one is processed.
+  The stake that arrives later departs again with it, so chained consolidations let stake depart faster than the consolidation churn suggests.
+  The main bound (`chained = true`) charges each such booking up to the largest effective balance.
+  The proposed corollary (`chained = false`) assumes no booking whose source has a consolidation pending into it.
+  That premise is a behaviour assumption, not a fact of the protocol.
+- **Headline (static start bound only; the per-step payment is unproved until the slot, block and upgrade steps exist):** at a budget of `2^58`, one year costs 25.10M ETH (8.7% of the budget) with chains, and 6.67M ETH (2.3%) under the proposed no-chain corollary.
+  Over 12 years at `2^57` the bound with chains is 249.5M ETH, above the budget of 144M ETH, so it is vacuous there; under the proposed corollary it is 28.29M ETH (19.6%).
+  Most of the bound without chains is the steady curve term.
+  The figures take `registry = budget / 32 ETH`, a bound on the size of the registry along the run.
+  It enters the cohort term of `Preset.leaverBound` and the rounding of the epoch rewards.
+  The run supplies it from its load bound, and a larger bound raises the figures.
+  At `registry = 2^24` the corollary costs 6.68M ETH for one year at `2^58`, and 28.61M ETH (19.9%) for 12 years at `2^57`.
+  At `VALIDATOR_REGISTRY_LIMIT` the bound is vacuous.
+  The start reads the stake and pending deposits at twice the budget, from the supply law of the run.
+  That costs about 0.99M ETH once at `2^58`, and 0.49M ETH at `2^57`.
+  The leavers of a boundary read their churn at booking, from a total of at most the budget, not from the curve now.
+  So `Preset.blockIssuance` divides the budget over each churn quotient by the square root of one increment.
+  Chains already pending at the start of a run cost at most `PENDING_CONSOLIDATIONS_LIMIT` times the largest cap, about 0.92M ETH after κ.
+  The upgrade's exits outside the queue cost 32,743 ETH once.
+  Deposits made during a run add 1,713 ETH per 1M ETH, with the shares they bring when they land.
+- **Callers:** none yet; the run wiring of group 1 replaces `reserveFree` with the potential.
+
+### The proposer gain of a PQ block, and the open premise `covered`
+
+- **Declarations:** new in `Proofs/Transition/Totality/ReservePotentialSteps`: `reservePotential_processUpgrades`, `creditBound_leaverBound`, `blocksLeft_processBlock`, `liveStake_le_of_gains`, `newlySlashedShare`, `processBlock_balance_rise_le`, `flagsChanged`, `setterIncrements`, `credit_le_setterIncrements`, `Preset.creditBound`, `credit_le_creditBound` and `processBlock_balance_le_creditBound`.
+- **What holds:** from PQ a block raises a balance only at its proposer.
+  The proposer gains at most the attestation credit and `newlySlashedShare`, the whistleblower part of the validators the block newly slashes.
+  The credit is at most `54 / 448` of the base rewards of the flags the block changes.
+  It is at most `Preset.creditBound budget leavers` when those validators hold, in increments, at most twice the curve `T'` plus `leavers` (`covered`).
+- **Open: `covered` is a named premise** ([ruling r412](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7545799490)).
+  Each validator that sets a flag is active at its flag's epoch.
+  So it is in `T'`, or it left the curve at the epoch boundary.
+  The departure traces bound the leavers' effective balances at booking by the churn, but not their number.
+  An exit booked at effective balance 0 spends no churn.
+  Each leaver's effective balance can then grow by hysteresis and rewards over a queue wait with no bound.
+  So the churn does not bound the leavers' stake.
+  The follow-up row bounds that growth in aggregate by the rewards the potential already charges, with a ghost of the effective balance at booking.
+- **Callers:** L8's `Run.blockGain_le_creditBound` and `Run.balance_le_band_creditBound` read `processBlock_balance_le_creditBound`, with `covered` in their `guards` premise.
+- **Discharge, ruled (a1)** ([r414](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7545949678)): `Run.leaverStake_le` bounds the leavers' stake by `Preset.leaverBound` plus `leaverGains`, their balance gains since booking.
+  It reads each effective balance at booking from `Step.departureCharges`.
+  `a.block` stays constant, and the extra credit `leaverGains · 54 · BRF / (448 · √inc)` is a separate run sum, at most the run's issuance times that ratio.
+  On mainnet the ratio is about `2.44 · 10^-4`.
+  One year of steady issuance at `2^58` is about 2.38M ETH, so the credit is at most about 581 ETH, and about 1 ETH after the scale `κ / (1 − κ)`.
+
 ## Pre-PQ statements with no other entry, by file
 
 Each public theorem below takes `early`, `beforePq` or `before` of a `… < .pq` type and had no entry.
@@ -1663,7 +1800,7 @@ The classes come from the audit table in #13/7541244242 and #13/7541244711; path
 - `bootstrapFor_ok_of_reachable` and `bootstrapFor_error_iff_of_reachable`: forced, since PQ removes the light client protocol.
 
 `DirectSafety/Includable`
-- `singleAttesterSlashing`: forced, since it builds a slashing from two BLS signatures, and each PQ indexed attestation carries one XMSS signature per attesting index.
+- `singleAttesterSlashing`: forced, since it builds a slashing from two BLS signatures, and each PQ indexed attestation carries one XMSS signature per attesting index (beacon-chain.md:495 at `71f90794f`).
 - `processAttesterSlashing_single_eq_slashValidator` and its `_run` form: covered by `_of_pq` and `_run_of_pq`.
 
 `DirectSafety/IntervalFunding`
@@ -1685,7 +1822,12 @@ The classes come from the audit table in #13/7541244242 and #13/7541244711; path
 - `lt_of_mem_getCommitteeIndices_constructAggregateOfSingleAttestations`, `isValidIndexedAttestation_of_fastAggregateVerify`, `isValidIndexedAttestation_constructAggregateOfSingleAttestations`, `validateAggregateInCommittee_constructAggregateOfSingleAttestations_eq_accept`, `AttestationSignature.bls_ofBls`, `mapM_sign_eq_of_forall₂`, `fastAggregateVerify_getAggregateSignature` and `constructAggregateOfSingleAttestations_spec`: forced, since they read BLS signatures or BLS aggregates, which PQ replaces.
 
 `HonestBuilder` and `HonestValidator`
-- `verifyExecutionPayloadBidSignature_of_sign`, `verifyExecutionPayloadEnvelopeSignature_of_sign`, `verifyBlockSignature_of_getBlockSignature`, `processRandao_ne_invalidRandaoReveal`, `validatePtcMessage_getPayloadAttestationMessageSignature`, `isValidProposerPreferencesSignature_of_sign` and `getSignedProposerPreferences_ok`: forced, since each reads a BLS signature, and from PQ the object carries a leanXMSS signature.
+- `verifyExecutionPayloadBidSignature_of_sign`, `verifyExecutionPayloadEnvelopeSignature_of_sign`, `verifyBlockSignature_of_getBlockSignature`, `validatePtcMessage_getPayloadAttestationMessageSignature` and `isValidProposerPreferencesSignature_of_sign`: forced, since each reads a BLS signature, and from PQ the object carries a leanXMSS signature.
+- `processRandao_ne_invalidRandaoReveal`: forced, since the PQ RANDAO reveal is a VRF proof verified for the proposer and slot, not a BLS signature of the epoch (beacon-chain.md:520, 2052–2060 at `71f90794f`).
+- `getSignedProposerPreferences_ok`: not translated at PQ, rather than forced.
+  The PQ duty exists (validator.md:221–251 at `71f90794f`) and signs with `xmss_sign(privkey, leaf_index, signing_root)`, but key derivation from `privkey: Bytes32` is not modelled, so the spec-layer function throws `.noXmssSigner` at PQ (`HonestValidator.lean:468`).
+  Its `before` premise is implied by `made`, so it costs no coverage.
+  It belongs in Q-mono's list "Spec functions not yet translated at PQ".
 
 `LightClient/Authenticate`, `LightClient/Execution` and `LightClient/Upgrade`
 - `stateForkAtSlot_gindices`, `getLcExecutionRoot_rebuild`, `LightClientHeader.isValidLightClientHeader_toGloas` and `LightClientHeader.isValidLightClientHeader_upgrade`: forced, since PQ removes the light client protocol.
@@ -1696,7 +1838,7 @@ The classes come from the audit table in #13/7541244242 and #13/7541244711; path
 - `ChainStep.activeKept_of_beforePq`: covered by `ChainStep.activeKept_of_pq`.
 
 `Transition/AttestationAccepted`
-- `isValidIndexedAttestation_lt_size`: forced, since it reads the BLS indexed check.
+- `isValidIndexedAttestation_lt_size`: forced, since from PQ the indexed check reads the registrations with a zero-key fallback and never indexes `state.validators` (beacon-chain.md:878–904, 1042–1049 at `71f90794f`), so success does not bound the indices by the registry.
 
 `Transition/AttesterRecords`
 - `RecordsKept.of_lt`: forced, since a state has no attester records before PQ.
@@ -1809,53 +1951,90 @@ The 9762 table names `activatedEligible_processRegistryUpdates_prePq` and `activ
 
 The siblings `stepKeeps_processRegistryUpdates_of_pq`, `registryLifecycle_processBlock_atFork` and `registryLifecycle_advanceSlot_atFork` are public from this audit (r382).
 
-## The reserve potential pays the reserve issuance of a run
+## Forced rows: the evidence for each (r394 audit)
 
-- **Declarations:** new in `Proofs/Transition/Totality/ReservePotential`: `reserveCharge`, `pendingDepositCharge`, `chainRises`, `ReserveAllowance`, `Preset.reserveAllowance`, `Preset.leaverBound`, `Preset.blockIssuance`, `Preset.upgradeExitRewards`, `blocksLeft`, `Preset.reservePotential`, `Preset.reserveStart` and `reservePotential_le_start`; in `Totality/ReserveCredits`: `Preset.reserveWave` and `reserveIssuanceAt_le_wave`; in `Totality/Reserve`: `reserveDepartingSum`.
-- **Reason:** [ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7541231536) and its follow-ups r364, r376, r379, r380, r393, r395, r403, r407, r408, r409 and r413.
-  From PQ the reserve issuance of an epoch is at most the steady bound of its curve plus a wave, the issuance at the largest rate of the reserve that leaves the curve.
-  The potential pays both, one state at a time, with the issuance rate κ of departing stake scaled by `1 / (1 − κ)`.
-  On mainnet κ is about 0.0017077.
-- **Protocol property: chained consolidations.** A validator that is the target of a pending consolidation can book its own consolidation before the first one is processed.
-  The stake that arrives later departs again with it, so chained consolidations let stake depart faster than the consolidation churn suggests.
-  The main bound (`chained = true`) charges each such booking up to the largest effective balance.
-  The proposed corollary (`chained = false`) assumes no booking whose source has a consolidation pending into it.
-  That premise is a behaviour assumption, not a fact of the protocol.
-- **Headline (static start bound only; the per-step payment is unproved until the slot, block and upgrade steps exist):** at a budget of `2^58`, one year costs 25.10M ETH (8.7% of the budget) with chains, and 6.67M ETH (2.3%) under the proposed no-chain corollary.
-  Over 12 years at `2^57` the bound with chains is 249.5M ETH, above the budget of 144M ETH, so it is vacuous there; under the proposed corollary it is 28.29M ETH (19.6%).
-  Most of the bound without chains is the steady curve term.
-  The figures take `registry = budget / 32 ETH`, a bound on the size of the registry along the run.
-  It enters the cohort term of `Preset.leaverBound` and the rounding of the epoch rewards.
-  The run supplies it from its load bound, and a larger bound raises the figures.
-  At `registry = 2^24` the corollary costs 6.68M ETH for one year at `2^58`, and 28.61M ETH (19.9%) for 12 years at `2^57`.
-  At `VALIDATOR_REGISTRY_LIMIT` the bound is vacuous.
-  The start reads the stake and pending deposits at twice the budget, from the supply law of the run.
-  That costs about 0.99M ETH once at `2^58`, and 0.49M ETH at `2^57`.
-  The leavers of a boundary read their churn at booking, from a total of at most the budget, not from the curve now.
-  So `Preset.blockIssuance` divides the budget over each churn quotient by the square root of one increment.
-  Chains already pending at the start of a run cost at most `PENDING_CONSOLIDATIONS_LIMIT` times the largest cap, about 0.92M ETH after κ.
-  The upgrade's exits outside the queue cost 32,743 ETH once.
-  Deposits made during a run add 1,713 ETH per 1M ETH, with the shares they bring when they land.
-- **Callers:** none yet; the run wiring of group 1 replaces `reserveFree` with the potential.
+Each public theorem below takes a `… < .pq` binder because its statement is false at PQ, is about an object PQ removes, or is a pre-PQ fact by design.
+Spec lines are in `specs/_features/pq/` of ethlabs consensus-specs `pq-fast/gloas-min` at `71f90794f`.
+The landing commit is the one that added the binder.
+A row marked "no kernel control yet" rests on the cited reason only.
+The review column links the verdict for each row.
 
-### The proposer gain of a PQ block, and the open premise `covered`
-
-- **Declarations:** new in `Proofs/Transition/Totality/ReservePotentialSteps`: `reservePotential_processUpgrades`, `creditBound_leaverBound`, `blocksLeft_processBlock`, `liveStake_le_of_gains`, `newlySlashedShare`, `processBlock_balance_rise_le`, `flagsChanged`, `setterIncrements`, `credit_le_setterIncrements`, `Preset.creditBound`, `credit_le_creditBound` and `processBlock_balance_le_creditBound`.
-- **What holds:** from PQ a block raises a balance only at its proposer.
-  The proposer gains at most the attestation credit and `newlySlashedShare`, the whistleblower part of the validators the block newly slashes.
-  The credit is at most `54 / 448` of the base rewards of the flags the block changes.
-  It is at most `Preset.creditBound budget leavers` when those validators hold, in increments, at most twice the curve `T'` plus `leavers` (`covered`).
-- **Open: `covered` is a named premise** ([ruling r412](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7545799490)).
-  Each validator that sets a flag is active at its flag's epoch.
-  So it is in `T'`, or it left the curve at the epoch boundary.
-  The departure traces bound the leavers' effective balances at booking by the churn, but not their number.
-  An exit booked at effective balance 0 spends no churn.
-  Each leaver's effective balance can then grow by hysteresis and rewards over a queue wait with no bound.
-  So the churn does not bound the leavers' stake.
-  The follow-up row bounds that growth in aggregate by the rewards the potential already charges, with a ghost of the effective balance at booking.
-- **Callers:** L8's `Run.blockGain_le_creditBound` and `Run.balance_le_band_creditBound` read `processBlock_balance_le_creditBound`, with `covered` in their `guards` premise.
-- **Discharge, ruled (a1)** ([r414](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7545949678)): `Run.leaverStake_le` bounds the leavers' stake by `Preset.leaverBound` plus `leaverGains`, their balance gains since booking.
-  It reads each effective balance at booking from `Step.departureCharges`.
-  `a.block` stays constant, and the extra credit `leaverGains · 54 · BRF / (448 · √inc)` is a separate run sum, at most the run's issuance times that ratio.
-  On mainnet the ratio is about `2.44 · 10^-4`.
-  One year of steady issuance at `2^58` is about 2.38M ETH, so the credit is at most about 581 ETH, and about 1 ETH after the scale `κ / (1 − κ)`.
+| Theorem | Evidence | Landed | Review |
+|---|---|---|---|
+| `getActiveValidatorIndicesChecked_eq_error` | broken: from PQ the checked read returns the record indices unconverted (`Accessors.lean:213–214`), so it never overflows; control `eq_error_fails` (`3bbb83988`) | `75c7db9d2` | aea8 ACCEPT, #13/7545588985 |
+| `lt_of_getActiveValidatorIndicesChecked_ok` | broken: as the row above; success bounds no position; control `lt_ok_fails` (`3bbb83988`) | `75c7db9d2` | aea8 ACCEPT, #13/7545588985 |
+| `dutiesResponse_sync_unknown` | removed: no sync committees (beacon-chain.md:220) | `d47bd19c4` | aea8 ACCEPT, #13/7545588985 |
+| `bootstrapFor_ok_of_reachable` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | aea8 ACCEPT, #13/7545588985 |
+| `bootstrapFor_error_iff_of_reachable` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | aea8 ACCEPT, #13/7545588985 |
+| `reservedReplay_upgrades` | cut broader than forced, being widened (r410 item 1): `upgrade_lowers_assigned_exit` breaks a registry equality the proof reads, not the replay conclusion, and a PQ to PQ `processUpgrades` is the identity | `1905b7c8c` | aea8 REJECT as forced, #13/7545588985 |
+| `singleAttesterSlashing` | removed: PQ indexed attestations carry `XMSSSignatures` (beacon-chain.md:495) | `29229a911` | aea8 ACCEPT, #13/7545588985 |
+| `Step.balanceEvents_no_reserve` | by design: reserve events start at PQ | `8af1dc0ca` | aea8 ACCEPT, #13/7545588985 |
+| `xmssVoteCalls_before` | by design: no XMSS call before PQ | `0785096f4` | aea8 ACCEPT, #13/7545588985 |
+| `xmssHeaderCalls_before` | by design: no XMSS call before PQ | `2fe5b7e35` | aea8 ACCEPT, #13/7545588985 |
+| `charge_activated` | broken: `exitUnseatedEntrants` gives an existing validator a finite exit while its activation is `FAR` (`EpochUpdates.lean:173–182`), and an unregistered pending validator can likewise get one at the upgrade; a validator created already exited has no input lookup for `site`; no kernel control yet | `33b496ab5` | aea8 ACCEPT-WITH-CHANGE, #13/7545588985 |
+| `Run.charge_of_exit` | broken: the losing admission creates a validator already exited with no charge (`EpochPending.lean:63–69`), and the upgrade rewrites a finite exit with no new charge at the new epoch (control `upgrade_lowers_assigned_exit`) | `88c373f90` | aea8 ACCEPT-WITH-CHANGE, #13/7545588985 |
+| `onPayloadAttestationMessage_from_block` | removed: blocks carry no payload attestations (beacon-chain.md:222–225) | `909674fcb` | aea8 ACCEPT, #13/7545588985 |
+| `notifyPtcMessages_of_zero` | removed: blocks carry no payload attestations (beacon-chain.md:222–225) | `5d37b687b` | aea8 ACCEPT, #13/7545588985 |
+| `syncCommitteeAtSlot_of_period` | removed: no sync committees (beacon-chain.md:220) | `646cf9943` | aea8 ACCEPT, #13/7545588985 |
+| `lt_of_mem_getCommitteeIndices_constructAggregateOfSingleAttestations` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | aea8 ACCEPT, #13/7545588985 |
+| `isValidIndexedAttestation_of_fastAggregateVerify` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | aea8 ACCEPT, #13/7545588985 |
+| `isValidIndexedAttestation_constructAggregateOfSingleAttestations` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | aea8 ACCEPT, #13/7545588985 |
+| `validateAggregateInCommittee_constructAggregateOfSingleAttestations_eq_accept` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | 8a4e ACCEPT, #13/7545595870 |
+| `AttestationSignature.bls_ofBls` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `249995bfa` | 8a4e ACCEPT, #13/7545595870 |
+| `mapM_sign_eq_of_forall₂` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `249995bfa` | 8a4e ACCEPT, #13/7545595870 |
+| `fastAggregateVerify_getAggregateSignature` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `249995bfa` | 8a4e ACCEPT, #13/7545595870 |
+| `constructAggregateOfSingleAttestations_spec` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `249995bfa` | 8a4e ACCEPT, #13/7545595870 |
+| `honestAttestation_exists_ok` | removed: the BLS aggregate (beacon-chain.md:133–134); the helper refuses at PQ before committee lookup | `6818efcf9` | 8a4e ACCEPT, #13/7545595870 |
+| `verifyExecutionPayloadBidSignature_of_sign` | removed: the bid is checked with the builder's registered XMSS key, not its BLS key (beacon-chain.md:679–682, 2332–2340) | `59163810e` | 8a4e ACCEPT-WITH-CHANGE, #13/7545595870 |
+| `verifyExecutionPayloadEnvelopeSignature_of_sign` | removed: the envelope uses the proposer's XMSS key for a self-build and the builder's XMSS key otherwise (beacon-chain.md:690–693, 2307–2322) | `57e7b6f59` | 8a4e ACCEPT-WITH-CHANGE, #13/7545595870 |
+| `honestSlotAggregate_exists_ok` | removed: the BLS aggregate (beacon-chain.md:133–134); the helper refuses at PQ before committee lookup | `aecb18f09` | GPT ACCEPT, `aecb18f09` |
+| `verifyBlockSignature_of_getBlockSignature` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | 8a4e ACCEPT, #13/7545595870 |
+| `processRandao_ne_invalidRandaoReveal` | removed: the RANDAO reveal is a VRF proof (beacon-chain.md:520) | `bca743201` | 8a4e ACCEPT-WITH-CHANGE, #13/7545595870 |
+| `validatePtcMessage_getPayloadAttestationMessageSignature` | removed: PTC votes stay but carry leanXMSS signatures (beacon-chain.md:133–134, 222–225) | `909674fcb` | 8a4e ACCEPT, #13/7545595870 |
+| `isValidProposerPreferencesSignature_of_sign` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `8d49521ae` | 8a4e ACCEPT, #13/7545595870 |
+| `getSignedProposerPreferences_ok` | not translated at PQ: the duty exists (validator.md:221–251), key derivation is not modelled, the function throws `.noXmssSigner`; listed under "Spec functions not yet translated at PQ" | `8d49521ae` | 9762 REJECT as forced, #13/7545580389 |
+| `stateForkAtSlot_gindices` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | 9762 ACCEPT, #13/7545580389 |
+| `lightClientGindices_eq_of_glamsterdam_le` | removed: no sync committees (beacon-chain.md:220) | `fcd9b4289` | Claude only; GPT owed |
+| `getLcExecutionRoot_rebuild` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | 9762 ACCEPT, #13/7545580389 |
+| `LightClientHeader.isValidLightClientHeader_toGloas` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | 9762 ACCEPT, #13/7545580389 |
+| `LightClientHeader.isValidLightClientHeader_upgrade` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | 9762 ACCEPT, #13/7545580389 |
+| `activeKept_upgradeNext` | broken: the upgrade reassigns epochs; see `upgradeNext_validators_of_electra` and control `upgrade_lowers_assigned_exit` (`8fd8e28e0`) | `20f04ebfc` | 9762 ACCEPT, #13/7545580389 |
+| `upgradeNext_validators_of_electra` | broken: the upgrade lowers the assigned exit 14 to 10 (control `upgrade_lowers_assigned_exit`) | `5039fb50a` | 9762 ACCEPT-WITH-CHANGE, #13/7545580389 |
+| `isValidIndexedAttestation_lt_size` | broken, not removed: the PQ check reads the registrations with a zero-key fallback and never indexes `state.validators` (beacon-chain.md:878–904, 1042–1049; `Transition/Block.lean:181–206`, `Xmss.lean:20–25`), so success does not bound the indices by the registry; no kernel control yet | `343763a6a` | 9762 ACCEPT-WITH-CHANGE, #13/7545580389 |
+| `RecordsKept.of_lt` | by design: no attester records before PQ | `96b18c81c` | 9762 ACCEPT, #13/7545580389 |
+| `randaoRevealValid_of_lt_pq` | removed: the RANDAO reveal is a VRF proof (beacon-chain.md:520) | `eb2e09a34` | 9762 ACCEPT, #13/7545580389 |
+| `Run.split_firstPq` | by design: the split at the first PQ state | `d3b694f82` | 9762 ACCEPT, #13/7545580389 |
+| `Run.split_ne_far` | by design: the crossing-to-endpoint corollary of the first-PQ split; it consumes the crossing and the PQ suffix and bounds the PQ endpoint cursor | `d3b694f82` | 9762 ACCEPT-WITH-CHANGE, #13/7545580389 |
+| `processUpgrades_validators_of_electra` | broken: controls `upgrade_lowers_assigned_exit`, `upgrade_assigns_exit_without_churn` (`8fd8e28e0`) | `07f6a344a` | GPT pending |
+| `processUpgrades_retained_data` | broken: as the row above | `07f6a344a` | GPT pending |
+| `advanceSlotAcross_consolidationQueue` | broken: control `admission_moves_consolidation_queue` (`8fd8e28e0`) | `07f6a344a` | GPT pending |
+| `departure_charges_le_window_electra_cap` | broken: controls `upgrade_assigns_exit_without_churn`, `admission_moves_consolidation_queue` (`8fd8e28e0`) | `07f6a344a` | GPT pending |
+| `queueCarry_le_of_tail` | broken: as the row above | `07f6a344a` | GPT pending |
+| `ReserveRaised.eq_of_lt` | by design: no reserve before PQ | `09036f696` | a5f9 ACCEPT (F), #13/7543787031 |
+| `OutsideReserve.of_lt` | by design: no reserve before PQ | `09036f696` | 9762 ACCEPT, #13/7545580389 |
+| `Run.outsideAll_of_lt` | by design: no reserve before PQ | `09036f696` | 9762 ACCEPT, #13/7545580389 |
+| `activatedEligible_processRegistryUpdates_prePq` | by design: the pre-PQ half of Q | `b925babe6` | 9762, #13/7543799691 |
+| `activatedEligible_processEpoch_prePq` | by design: the pre-PQ half of Q | `b925babe6` | 9762, #13/7543799691 |
+| `Run.activatedEligible_firstPq` | by design: the step into PQ | `b925babe6` | 9762, through the reviewed step lemmas, #13/7543799691 |
+| `updateRegistryEntryElectra_breaks_of_finalized_far` | by design: a control for the forks from Electra to Heze | `b925babe6` | a5f9 ACCEPT, #13/7545641340 |
+| `processRegistryUpdates_ok_of_electra` | broken: an expired attester record with no validators and no seat candidates; PQ prunes it before the empty fold (`Transition/EpochUpdates.lean:129–136,144–181`); reason, no kernel control yet | `6e6936b5c` | a5f9 ACCEPT-WITH-CHANGE, #13/7545641340 |
+| `processRegistryUpdates_invariant_of_electra` | broken: P = "attester records equal the input records" holds for every per-entry write, but PQ prunes an expired record; no kernel control yet | `6e6936b5c` | a5f9 ACCEPT-WITH-CHANGE, #13/7545641340 |
+| `hysteresis_of_updateHysteresisAt` | broken: an active, seatless compounding validator at 32 ETH effective and 40 ETH actual stays at 32 ETH; no kernel control yet | `6e6936b5c` | a5f9 ACCEPT, #13/7545641340 |
+| `processEffectiveBalanceUpdates_hysteresis` | broken: the same seatless validator; `Hysteresis.up` would demand 40 ≤ 33.25 ETH; no kernel control yet | `6e6936b5c` | a5f9 ACCEPT, #13/7545641340 |
+| `NearExitKept.transport_of_split` | by design: starts before PQ and splits at the first PQ state | `3d3501c02` | a5f9 ACCEPT, #13/7545641340 |
+| `processDepositRequest_of_fusaka` | broken: a mismatching XMSS request leaves the state unchanged; no kernel control yet | `75ab0a830` | a5f9 ACCEPT, #13/7545641340 |
+| `processDepositRequest_ok` | broken: the slot-7 request, checked by Lean reduction | `57ae316d2` | a5f9 ACCEPT, #13/7545641340 |
+| `parentRequestsRoot_of_before` | broken: a pre-Heze parent with a PQ child and one voluntary exit; the PQ branch returns `tooManyOperations 1 0` (historical prefix check at `41ec304f`) | `646cf9943` | a5f9 ACCEPT-WITH-CHANGE, #13/7545641340 |
+| `parentRequestsRoot_of_not_before` | broken: for a Heze parent before PQ, one preregistration makes the root return `tooManyOperations 1 0`; no kernel control yet | `646cf9943` | a5f9 ACCEPT-WITH-CHANGE, #13/7545641340 |
+| `applyParentExecutionPayload_ok` | broken: a successful application with one fresh preregistration grows the array from 0 to 1; no kernel control yet | `0ac4f881e` | a5f9 ACCEPT-WITH-CHANGE, #13/7545641340 |
+| `initiateValidatorExit_registeredEligible` | broken: the `slashValidator` witness at `263eb5fe` runs through it | `8f8d23e78` | reviewed, family not stated |
+| `queueConsolidation_registeredEligible` | broken: the source keeps its registration with a finite exit; no kernel control yet | `b72c4bbb6` | a5f9 ACCEPT, #13/7545641340 |
+| `slashValidator_registeredEligible` | broken: executable witness at `263eb5fe` | `b72c4bbb6` | reviewed, family not stated |
+| `processBlock_registeredEligible` | broken: a block slashing; control `blockSlashing_not_registeredEligible` (`3bbb83988`) | `b72c4bbb6` | reviewed, family not stated |
+| `processRegistryUpdates_registeredEligible` | broken: executable witness at `263eb5fe` | `b72c4bbb6` | reviewed, family not stated |
+| `registryLifecycle_upgradeNext` | broken: the upgrade lowers an assigned exit 14 to 10; record-level control `upgrade_lowers_assigned_exit` (`8fd8e28e0`), not a whole `upgradeNext` run | `b72c4bbb6` | a5f9 ACCEPT-WITH-CHANGE, #13/7545641340 |
+| `writesRegistry_processDepositRequest` | broken: the slot-7 request, checked by Lean reduction | `20ca840a8` | OpenAI ACCEPT, `3dc3d9cbd` |
+| `processEffectiveBalanceUpdates_effectiveBalance_eq` | broken: owner kernel check, 35 versus 32 ETH | `db6010b0e` | OpenAI ACCEPT |
+| `processEffectiveBalanceUpdates_effectiveBalance` | broken: the same kernel check | `db6010b0e` | OpenAI ACCEPT |
+| `processEpoch_earliestConsolidationEpoch` | broken: a newcomer taking a free seat books consolidation churn (`Transition/EpochUpdates.lean:144–169`, `Transition/PqDeposits.lean:40–51`), and the rest of the epoch cannot undo it; no kernel control yet | `9084ac0a5` | a5f9 ACCEPT-WITH-CHANGE, #13/7545641340 |
+| `FlagsAttesting.of_lt_pq` | by design: vacuous before PQ | `2be4c338c` | aea8 ACCEPT (F), #13/7543806582 |
