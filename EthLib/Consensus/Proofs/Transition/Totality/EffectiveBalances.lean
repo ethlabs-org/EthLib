@@ -50,14 +50,10 @@ structure CapReads {fork : Fork} (s t : BeaconState preset fork) : Prop where
   exits : ∀ k : Nat, (t.validators.data[k]?).map (fun v : Validator => v.exitEpoch) =
     (s.validators.data[k]?).map (fun v : Validator => v.exitEpoch)
 
-/-- Two states with the same reads give every update the same cap.
-
-The cap reads neither state, so the reads are not needed. -/
-theorem effectiveBalanceUpdateCap_congr {s t : BeaconState preset fork}
-    (reads : CapReads s t) (index : Nat) (v : Validator) :
-    effectiveBalanceUpdateCap t index v = effectiveBalanceUpdateCap s index v := by
-  cases reads
-  rfl
+/-- Any two states give every update the same cap, since the cap reads neither state. -/
+theorem effectiveBalanceUpdateCap_congr (s t : BeaconState preset fork) (index : Nat)
+    (v : Validator) :
+    effectiveBalanceUpdateCap t index v = effectiveBalanceUpdateCap s index v := rfl
 
 /-- The two bands of hysteresis of a preset are each below 2^63 Gwei.
 
@@ -264,12 +260,6 @@ private theorem processEffectiveBalanceUpdates_effectiveBalance_eq_capped
     foldlM_ok_rel (fun a b : BeaconState preset fork => b.balances = a.balances)
       (fun _ => rfl) (fun one two => two.trans one)
       (fun _ _ _ step => (updateEffectiveBalance_ok step).1) prefixOk
-  -- The steps before keep what the cap reads.
-  have middleReads : CapReads state middle :=
-    foldlM_ok_rel (fun a b : BeaconState preset fork => CapReads a b)
-      (fun _ => ⟨rfl, fun _ => rfl⟩)
-      (fun one two => ⟨two.slot.trans one.slot, fun k => (two.exits k).trans (one.exits k)⟩)
-      (fun _ _ _ step => updateEffectiveBalance_capReads step) prefixOk
   have notEarlier : ∀ j ∈ (List.range state.validators.data.size).take index, j ≠ index := by
     intro j member
     simp only [List.take_range, List.mem_range] at member
@@ -291,7 +281,7 @@ private theorem processEffectiveBalanceUpdates_effectiveBalance_eq_capped
   subst original
   rw [balances, owned, Option.some.injEq] at amountAt
   subst amount
-  rw [effectiveBalanceUpdateCap_congr middleReads] at scalar
+  rw [effectiveBalanceUpdateCap_congr state middle] at scalar
   -- Distinct indices keep this result from being overwritten by a later step.
   let H : Nat → Option Validator → Option Validator := fun _ current => current.map fun old =>
     match updatedEffectiveBalance preset (effectiveBalanceUpdateCap state index old) balance
@@ -299,27 +289,24 @@ private theorem processEffectiveBalanceUpdates_effectiveBalance_eq_capped
     | .ok effectiveBalance => { old with effectiveBalance }
     | .error _ => old
   obtain ⟨-, -, changed⟩ := foldlM_ok_pointwise
-    (fun current => SameSizes state current ∧ current.balances = state.balances ∧
-      CapReads state current)
+    (fun current => SameSizes state current ∧ current.balances = state.balances)
     (fun current => current.validators.data[index]?) id index H
     (by simpa using List.nodup_range)
-    (fun _ _ _ _ ⟨sizes, kept, reads⟩ step =>
+    (fun _ _ _ _ ⟨sizes, kept⟩ step =>
       ⟨sizes.trans (sameSizes_updateEffectiveBalance step),
-        (updateEffectiveBalance_ok step).1.trans kept,
-        have two := updateEffectiveBalance_capReads step
-        ⟨two.slot.trans reads.slot, fun k => (two.exits k).trans (reads.exits k)⟩⟩)
+        (updateEffectiveBalance_ok step).1.trans kept⟩)
     (fun j member current _ ⟨sizes, _⟩ step other => by
       obtain ⟨-, _, _, _, _, _, _, view⟩ := updateEffectiveBalance_ok step
       simp only [view, show j ≠ index from other, ite_false])
-    (fun j member current _ ⟨sizes, kept, reads⟩ step same => by
+    (fun j member current _ ⟨sizes, kept⟩ step same => by
       obtain ⟨-, old, read, _, located, owner, updated, view⟩ := updateEffectiveBalance_ok step
       rw [id] at same
       subst same
       rw [kept, owned, Option.some.injEq] at owner
       subst owner
-      rw [effectiveBalanceUpdateCap_congr reads] at updated
+      rw [effectiveBalanceUpdateCap_congr state current] at updated
       simp only [view, ite_true, located, H, Option.map_some, updated])
-    ⟨SameSizes.refl state, rfl, ⟨rfl, fun _ => rfl⟩⟩ computed
+    ⟨SameSizes.refl state, rfl⟩ computed
   rw [changed index (List.mem_range.mpr inside) rfl, found]
   exact ⟨effectiveBalance, by simp only [H, Option.map_some, scalar], scalar⟩
 
