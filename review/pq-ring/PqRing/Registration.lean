@@ -138,10 +138,14 @@ def addValidatorPq (state : BeaconState preset .pq) (deposit : PendingDeposit) :
         ⟨registrations.push ⟨index, pqData⟩⟩ }
   return state
 
-/-- The eligibility branch of `process_registry_updates` (:1955–1957): every validator eligible
-for the activation queue gets `current_epoch + 1`. -/
+/-- The eligibility branch of `process_registry_updates` (:1955–1957; b002504af :1855–1858):
+every validator eligible for the activation queue gets `current_epoch + 1`. -/
 def markActivationEligibility (state : BeaconState preset .pq) :
     Except TransitionError (BeaconState preset .pq) := do
+  -- The spec adds `current_epoch + 1` only when it marks a validator, so with none to mark an
+  -- overflow cannot arise; with one, it raises at the first, before the loop writes anything
+  -- that survives the exception.
+  unless state.validators.data.any (isEligibleForActivationQueue preset .pq) do return state
   let eligibility ← liftAccessor (liftArith (addChecked (getCurrentEpoch state) 1))
   let mark (validator : Validator) : Validator :=
     if isEligibleForActivationQueue preset .pq validator then

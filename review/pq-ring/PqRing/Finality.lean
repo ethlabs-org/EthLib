@@ -33,30 +33,39 @@ with the PQ registration writers of `PqRing.Registration`.
    read at a state whose finalized epoch is at most the epoch of `X`.
 5. **Agreement.** `keys_agree`: two branches whose PQ segments both run from `X` give a validator
    that each reads as a registered candidate the same registered data, its data in `X`.
-   `written_sets_agree` states it for the members of the sets the epoch step writes.
+   `written_sets_agree` states it for the members of the set the epoch step writes at the slot of
+   `current + MIN_SEED_LOOKAHEAD + 1` (`processAttestingSetUpdate_written`), whether or not that
+   set differs from the slot's old contents.
 
 ## What "share a finalized checkpoint" needs
 
-The premise of `keys_agree` is a common state `X` on both branches with
-`finalized epoch ≤ epoch X` at each reading state. For a finalized checkpoint `C = (F, root)`,
-`X` is its checkpoint state: the state of `root` advanced to the first slot of `F`, so
-`epoch X = F`. Three things make a branch pass through it; none is composed in Lean here.
-- In one store, `Store.Reachable.getCheckpointBlock_of_blockState` (CheckpointBlocks.lean:248)
-  shows that a block state's finalized checkpoint names its checkpoint block, an ancestor at or
-  before the first slot of `F`. No block of the branch lies between that block and the first slot
-  of `F`, so the branch reaches `X` through empty slots, which are deterministic.
-- Across two stores, equal roots name one block only under root binding, the hypothesis EthLib
-  already carries (r415); `Store.Reachable.finalized_prefix_or_accountable` gives the store-level
-  alternative with hash evidence.
-- `X` must be a PQ state, so `PQ_FORK_EPOCH ≤ F`. Before PQ the Heze rule lets a validator rewrite
-  its key and stamps no eligibility epoch (heze/beacon-chain.md, `process_validator_pq_registration_request`),
-  and the upgrade carries the Heze registrations as they are (fork.md:95–102 at f5eee2265
-  accepts this). So a key registered in Heze after the last finalized checkpoint before the fork
-  is **not** covered until a checkpoint at or after `PQ_FORK_EPOCH` is finalized: such a
-  validator has an old eligibility epoch and passes `hasFinalizedRegistration` on two branches
-  with different keys (argued from the definitions; no kernel control yet). So "a finalized
-  checkpoint at or after the eligibility epoch" is not enough on its own: the statement also
-  needs the checkpoint at or after `PQ_FORK_EPOCH`.
+`RegChain x s` is an abstract stamped segment: a sequence of `StepKeeps` steps. It is not derived
+from finalized roots here. The intended `X` is the checkpoint state of a finalized checkpoint
+`C = (F, root)`: the state of `root` advanced to the first slot of `F`, so `epoch X = F`. Two
+conditions make the theorem apply.
+- **Both branches pass through `X`.** Not composed in Lean; open (#13 r586). In one store,
+  `Store.Reachable.getCheckpointBlock_of_blockState` (CheckpointBlocks.lean:248) shows that a
+  block state's finalized checkpoint names an ancestor at or before the first slot of `F`, and
+  empty slots to `F` are deterministic. Across two stores it needs root binding (r415). Deriving
+  `RegChain` from a `Run` needs L8's port of the PQ registration rule into EthLib's transition.
+- **`X` is a PQ state, so `PQ_FORK_EPOCH ≤ F` (option (a), #13 r586).** Key agreement holds for
+  registrations from the first PQ-era finalized checkpoint on. A carried Heze registration agrees
+  only as far as the pre-fork chain was finalized: the Heze rule stamps no eligibility epoch and
+  lets a validator rewrite its key, and the upgrade carries the registrations as they are
+  (fork.md:95–102 at f5eee2265). `PqRing.HezeKeyControl` kernel-checks this: finalized epoch 5,
+  fork epoch 10, one validator a ring candidate on two branches under two keys.
+
+**The exposed tail and its cost.** The tail is the Heze registrations written or rewritten after
+the last pre-fork finalized checkpoint: normally about two epochs, longer under pre-fork
+non-finality. A validator in the tail can sign under different keys on two branches whose last
+shared finalized checkpoint is before `PQ_FORK_EPOCH`, so its double votes there are not
+attributable under one key. Accountable safety must exclude the tail's stake from conflicts whose
+last shared finalized checkpoint is before `PQ_FORK_EPOCH`. The tail does not shrink later on
+its own: the PQ rule refuses a validator that is already registered, so a tail validator cannot
+re-register; its key becomes common only to branches that share a finalized checkpoint at or
+after `PQ_FORK_EPOCH`. The clean fix is to activate the upgrade on a finalized epoch, a
+fork-scheduling choice. Stamping every carried registration to `F + 1` (option (b)) would stall
+proposals, since `get_beacon_proposer_indices` also requires a finalized registration.
 
 The chain steps are the PQ writers listed in `PqRing.Registration`; that they are the only
 writers of the two fields at PQ is a census of the spec, not a Lean fact, until L8 ports the rule
@@ -276,6 +285,66 @@ theorem processAttestingSetUpdate_snapshot {config : Config} {rc : RingConfig}
     exact ⟨(List.mem_filter.mp candidate).1, (List.mem_filter.mp candidate).2⟩
   · left
     simp [Ne.symm same, ring]
+
+/-- The epoch the update writes is `current + MIN_SEED_LOOKAHEAD + 1`. -/
+theorem writtenEpoch_eq {a b c : UInt64}
+    (ok : arith (do addChecked (← addChecked a b) 1) = .ok c) : c = a + b + 1 := by
+  unfold arith at ok
+  rw [mapError_ok_iff] at ok
+  simp only [bind, Except.bind] at ok
+  cases first : addChecked a b with
+  | error e => simp [first] at ok
+  | ok ab =>
+    simp only [first] at ok
+    have one := addChecked_ok_iff.mp first
+    have two := addChecked_ok_iff.mp ok
+    have unit : (1 : UInt64).toNat = 1 := rfl
+    rw [unit] at two
+    apply UInt64.toNat_inj.mp
+    simp only [UInt64.toNat_add, unit]
+    omega
+
+/-- **The snapshot law at the written slot.** The update writes the set of
+`e = current + MIN_SEED_LOOKAHEAD + 1` at its ring position, and every member of that set is
+registered and a candidate at `e` in the state the update read. This holds whether or not the new
+set differs from the slot's old contents. -/
+theorem processAttestingSetUpdate_written {config : Config} {rc : RingConfig}
+    {s s' : RingState preset} (ok : processAttestingSetUpdate config rc s = .ok s') :
+    s'.beacon = s.beacon ∧
+      (s'.setAt (getCurrentEpoch s.beacon + preset.MIN_SEED_LOOKAHEAD + 1)).epoch =
+        getCurrentEpoch s.beacon + preset.MIN_SEED_LOOKAHEAD + 1 ∧
+      ∀ x ∈ (s'.setAt (getCurrentEpoch s.beacon + preset.MIN_SEED_LOOKAHEAD + 1)).core ++
+          (s'.setAt (getCurrentEpoch s.beacon + preset.MIN_SEED_LOOKAHEAD + 1)).orbit,
+        x ∈ registeredIndices s ∧
+          isAttestingCandidate s x (getCurrentEpoch s.beacon + preset.MIN_SEED_LOOKAHEAD + 1) := by
+  unfold processAttestingSetUpdate at ok
+  simp only [bind, Except.bind, pure, Except.pure] at ok
+  split at ok
+  · simp at ok
+  next epoch epochOk =>
+  rw [← writtenEpoch_eq epochOk]
+  split at ok
+  · simp at ok
+  next result coreOk =>
+  obtain ⟨s₁, core⟩ := result
+  obtain ⟨beacon, -, coreMem⟩ := computeCore_spec coreOk
+  split at ok
+  · simp at ok
+  next orbit orbitOk =>
+  split at ok
+  · simp at ok
+  next c _ =>
+  simp only [Except.ok.injEq] at ok
+  subst ok
+  have written : (s₁.withSet epoch ⟨core, orbit, c, epoch⟩).setAt epoch = ⟨core, orbit, c, epoch⟩ := by
+    simp [RingState.setAt, RingState.withSet]
+  refine ⟨beacon, by rw [written], fun x member => ?_⟩
+  rw [written] at member
+  have candidate : x ∈ (registeredIndices s).filter (isAttestingCandidate s · epoch) := by
+    rcases List.mem_append.mp member with inCore | inOrbit
+    · exact coreMem x inCore
+    · exact (List.mem_filter.mp (computeOrbit_mem orbitOk x inOrbit)).1
+  exact ⟨(List.mem_filter.mp candidate).1, (List.mem_filter.mp candidate).2⟩
 
 /-! ## 2. Stamped registration steps -/
 
@@ -570,6 +639,12 @@ theorem StepKeeps.of_markActivationEligibility {s t : BeaconState preset .pq}
     (ok : markActivationEligibility s = .ok t) : StepKeeps s t := by
   unfold markActivationEligibility at ok
   simp only [bind, Except.bind, pure, Except.pure] at ok
+  by_cases marks : s.validators.data.any (isEligibleForActivationQueue preset .pq) = true
+  swap
+  · simp only [marks, Bool.false_eq_true, ↓reduceIte, Except.ok.injEq] at ok
+    subst ok
+    exact .refl s
+  simp only [marks, ↓reduceIte] at ok
   cases eligibilityOk : liftAccessor (liftArith (addChecked (getCurrentEpoch s) 1)) with
   | error e => simp only [eligibilityOk, reduceCtorEq] at ok
   | ok eligibility =>
@@ -681,28 +756,31 @@ theorem keys_agree {x : BeaconState preset .pq} {s₁ s₂ : RingState preset} {
   exact ⟨one.trans two.symm, one, some⟩
 
 /-- **Agreement on the written sets.** A validator in the core or orbit that the epoch step
-writes on each branch, from states whose finalized epochs are at most the epoch of `X` on a PQ
-segment from `X`, has one registration on both branches: its data in `X`. Every later state of
-either branch keeps it (`RegChain.registrationsKept`). -/
+writes on each branch, at the slot of `current + MIN_SEED_LOOKAHEAD + 1`, from states whose
+finalized epochs are at most the epoch of `X` on a PQ segment from `X`, has one registration on
+both branches: its data in `X`. Every later state of either branch keeps it
+(`RegChain.registrationsKept`). -/
 theorem written_sets_agree {config : Config} {rc : RingConfig} {x : BeaconState preset .pq}
     {s₁ s₁' s₂ s₂' : RingState preset} {i : ValidatorIndex}
-    {p₁ p₂ : Fin ATTESTING_SET_EPOCHS}
     (branch₁ : RegChain x s₁.beacon) (branch₂ : RegChain x s₂.beacon)
     (checkpoint₁ : s₁.beacon.finalizedCheckpoint.epoch.toNat ≤ (getCurrentEpoch x).toNat)
     (checkpoint₂ : s₂.beacon.finalizedCheckpoint.epoch.toNat ≤ (getCurrentEpoch x).toNat)
     (step₁ : processAttestingSetUpdate config rc s₁ = .ok s₁')
     (step₂ : processAttestingSetUpdate config rc s₂ = .ok s₂')
-    (written₁ : s₁'.attestingSets[p₁] ≠ s₁.attestingSets[p₁])
-    (written₂ : s₂'.attestingSets[p₂] ≠ s₂.attestingSets[p₂])
-    (member₁ : i ∈ s₁'.attestingSets[p₁].core ++ s₁'.attestingSets[p₁].orbit)
-    (member₂ : i ∈ s₂'.attestingSets[p₂].core ++ s₂'.attestingSets[p₂].orbit) :
+    (member₁ : i ∈
+      (s₁'.setAt (getCurrentEpoch s₁.beacon + preset.MIN_SEED_LOOKAHEAD + 1)).core ++
+        (s₁'.setAt (getCurrentEpoch s₁.beacon + preset.MIN_SEED_LOOKAHEAD + 1)).orbit)
+    (member₂ : i ∈
+      (s₂'.setAt (getCurrentEpoch s₂.beacon + preset.MIN_SEED_LOOKAHEAD + 1)).core ++
+        (s₂'.setAt (getCurrentEpoch s₂.beacon + preset.MIN_SEED_LOOKAHEAD + 1)).orbit) :
     keyOf s₁.beacon i = keyOf s₂.beacon i ∧ keyOf s₁.beacon i = keyOf x i ∧
       (keyOf x i).isSome := by
-  have read₁ := ((processAttestingSetUpdate_snapshot step₁).2 p₁).resolve_left written₁ i member₁
-  have read₂ := ((processAttestingSetUpdate_snapshot step₂).2 p₂).resolve_left written₂ i member₂
+  have read₁ := (processAttestingSetUpdate_written step₁).2.2 i member₁
+  have read₂ := (processAttestingSetUpdate_written step₂).2.2 i member₂
   exact keys_agree branch₁ branch₂ checkpoint₁ checkpoint₂ read₁.1 read₁.2 read₂.1 read₂.2
 
 #print axioms processAttestingSetUpdate_snapshot
+#print axioms processAttestingSetUpdate_written
 #print axioms StepKeeps.of_processValidatorPqRegistrationRequestPq
 #print axioms StepKeeps.of_addValidatorPq
 #print axioms StepKeeps.of_markActivationEligibility
