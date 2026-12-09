@@ -512,7 +512,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
             split <;> omega
           rw [firstIs] at maxLe
           omega
-        exact processEpoch_total_of_pq pq conditions.positive conditions.configPositive
+        exact processEpoch_total_of_pq_records pq conditions.positive conditions.configPositive
           conditions.roots conditions.bands fitted conditions.half
           conditions.lookahead last room (by omega) (by omega)
           (loadLe.trans load.1) shaped.balancesMatch shaped.participationMatches
@@ -532,7 +532,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
             (Nat.mul_le_mul (by unfold ptcSize; split <;> omega) loadLe) loadRoom.2.1,
             Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ loadLe))
               loadRoom.2.2⟩)
-          draws.proposers draws.ptc draws.ptcUnique (invariant.records pq)
+          draws.proposers draws.ptc (invariant.records pq)
           conditions.electraCap quotients.reserve headroom
       have beforePq : fork < .pq := Nat.lt_of_not_le pq
       exact processEpoch_total_of_electra electra beforePq conditions.positive
@@ -834,8 +834,17 @@ def RunStart.mainnet (startEpoch : Nat) : RunStart :=
     --
     -- The carried deposit churn is at most 36 million ETH.
     ceiling := startEpoch + 2 ^ 20, history := 2 ^ 20, depositChurn := 36 * 10 ^ 15,
-    -- The carried exit churn and the slashed balances are each at most 36 million ETH.
-    exitChurn := 36 * 10 ^ 15, slashed := 36 * 10 ^ 15 }
+    -- The carried exit and consolidation churns and the slashed balances are each at most 36
+    -- million ETH.
+    exitChurn := 36 * 10 ^ 15, consolidationChurn := 36 * 10 ^ 15, slashed := 36 * 10 ^ 15 }
+
+/-- On mainnet, a run from the mainnet start carries at most `2^57` Gwei of consolidation churn. -/
+theorem RunBounded.consolidationChurn_le_mainnet {startEpoch elapsed : Nat}
+    {state : BeaconState Preset.mainnet fork}
+    (holds : RunBounded Config.mainnet (RunStart.mainnet startEpoch) (2 ^ 57) elapsed state)
+    (electra : .pectra ≤ fork) :
+    (state.consolidationBalanceToConsume electra).toNat ≤ 2 ^ 57 :=
+  holds.consolidationChurn_le_budget (by simp [RunStart.mainnet]) (by decide) (by decide) electra
 
 /-- On mainnet the conditions hold for a supply of 36 million ETH and a budget of `2^57` Gwei.
 

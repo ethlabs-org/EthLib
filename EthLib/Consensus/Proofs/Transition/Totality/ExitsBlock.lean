@@ -160,6 +160,9 @@ private structure Holds (config : Config) (start : BeaconState preset fork) (cei
     (s.earliestConsolidationEpoch electra).toNat ≤ r
   churn : ∀ electra : .pectra ≤ fork, (s.exitBalanceToConsume electra).toNat ≤
     max (start.exitBalanceToConsume electra).toNat (exitChurnCeiling config s)
+  consolidationChurn : ∀ electra : .pectra ≤ fork,
+    (s.consolidationBalanceToConsume electra).toNat ≤
+      max (start.consolidationBalanceToConsume electra).toNat (consolidationChurnCeiling config s)
   potential : r + exitCost preset s ≤
     ceiling + exitCost preset start + exitCostFrom preset s start.validators.data.size + u
 
@@ -175,7 +178,8 @@ private theorem Holds.initial {state : BeaconState preset fork}
       (state.earliestConsolidationEpoch electra).toNat ≤ ceiling) :
     Holds config state ceiling state ceiling 0 := by
   refine ⟨first, Nat.le_refl _, fun k member finite => ?_, fun electra => (queues electra).1,
-    fun electra => (queues electra).2, fun _ => Nat.le_max_left _ _, by omega⟩
+    fun electra => (queues electra).2, fun _ => Nat.le_max_left _ _, fun _ => Nat.le_max_left _ _,
+    by omega⟩
   obtain ⟨validator, inside, rfl⟩ := List.mem_map.mp member
   exact exits validator (Array.mem_toList_iff.mp inside) finite
 
@@ -223,9 +227,10 @@ private structure Plain (a b : BeaconState preset fork) : Prop where
   exitQueue : b.earliestExitEpoch = a.earliestExitEpoch
   consolidationQueue : b.earliestConsolidationEpoch = a.earliestConsolidationEpoch
   churn : b.exitBalanceToConsume = a.exitBalanceToConsume
+  consolidationChurn : b.consolidationBalanceToConsume = a.consolidationBalanceToConsume
 
 private theorem Plain.refl (a : BeaconState preset fork) : Plain a a :=
-  ⟨rfl, ⟨[], by simp, by simp⟩, rfl, rfl, rfl⟩
+  ⟨rfl, ⟨[], by simp, by simp⟩, rfl, rfl, rfl, rfl⟩
 
 private theorem Plain.trans {a b c : BeaconState preset fork} (one : Plain a b)
     (two : Plain b c) : Plain a c := by
@@ -233,7 +238,8 @@ private theorem Plain.trans {a b c : BeaconState preset fork} (one : Plain a b)
   obtain ⟨more, keysTwo, farTwo⟩ := two.appended
   refine ⟨two.slot.trans one.slot, ⟨extra ++ more, by rw [keysTwo, keysOne, List.append_assoc],
     fun k member => ?_⟩, two.exitQueue.trans one.exitQueue,
-    two.consolidationQueue.trans one.consolidationQueue, two.churn.trans one.churn⟩
+    two.consolidationQueue.trans one.consolidationQueue, two.churn.trans one.churn,
+    two.consolidationChurn.trans one.consolidationChurn⟩
   rcases List.mem_append.mp member with inside | inside
   · exact farOne k inside
   · exact farTwo k inside
@@ -243,8 +249,11 @@ private theorem Plain.of_validators {a b : BeaconState preset fork}
     (validators : b.validators = a.validators := by rfl) (slot : b.slot = a.slot := by rfl)
     (exitQueue : b.earliestExitEpoch = a.earliestExitEpoch := by rfl)
     (consolidationQueue : b.earliestConsolidationEpoch = a.earliestConsolidationEpoch := by rfl)
-    (churn : b.exitBalanceToConsume = a.exitBalanceToConsume := by rfl) : Plain a b :=
-  ⟨slot, ⟨[], by simp [keys, validators], by simp⟩, exitQueue, consolidationQueue, churn⟩
+    (churn : b.exitBalanceToConsume = a.exitBalanceToConsume := by rfl)
+    (consolidationChurn :
+      b.consolidationBalanceToConsume = a.consolidationBalanceToConsume := by rfl) : Plain a b :=
+  ⟨slot, ⟨[], by simp [keys, validators], by simp⟩, exitQueue, consolidationQueue, churn,
+    consolidationChurn⟩
 
 /-- A plain step keeps the bounds for free. -/
 private theorem Plain.moves {a b : BeaconState preset fork} (plain : Plain a b) :
@@ -258,7 +267,7 @@ private theorem Plain.moves {a b : BeaconState preset fork} (plain : Plain a b) 
     rw [effectiveBalanceSum_keys, effectiveBalanceSum_keys, keysEq, List.map_append,
       List.sum_append]
     omega
-  refine ⟨r, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
+  refine ⟨r, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
   · simpa [getCurrentEpoch, plain.slot] using holds.opens
   · rw [← length_keys b, keysEq, List.length_append]
     omega
@@ -278,6 +287,10 @@ private theorem Plain.moves {a b : BeaconState preset fork} (plain : Plain a b) 
     refine Nat.le_trans (holds.churn electra) (max_le_max (Nat.le_refl _) ?_)
     unfold exitChurnCeiling
     omega
+  · intro electra
+    rw [plain.consolidationChurn]
+    exact Nat.le_trans (holds.consolidationChurn electra)
+      (max_le_max (Nat.le_refl _) (consolidationChurnCeiling_mono grows))
   · have potential := holds.potential
     rw [exitCost_keys, exitCostFrom_keys] at potential ⊢
     rw [keysEq, List.map_append, List.map_append, List.sum_append, List.drop_append_of_le_length
@@ -308,7 +321,11 @@ private theorem Holds.exit {a b : BeaconState preset fork} {r u i : Nat} {e : Ep
     (consolidationQueue : ∀ electra : .pectra ≤ fork,
       (b.earliestConsolidationEpoch electra).toNat ≤ r + costK preset (FAR_FUTURE_EPOCH, w))
     (churn : ∀ electra : .pectra ≤ fork, (b.exitBalanceToConsume electra).toNat ≤
-      max (start.exitBalanceToConsume electra).toNat (exitChurnCeiling config a)) :
+      max (start.exitBalanceToConsume electra).toNat (exitChurnCeiling config a))
+    (consolidationChurn : ∀ electra : .pectra ≤ fork,
+      (b.consolidationBalanceToConsume electra).toNat ≤
+        max (start.consolidationBalanceToConsume electra).toNat
+          (consolidationChurnCeiling config a)) :
     Holds config start ceiling b (r + costK preset (FAR_FUTURE_EPOCH, w)) u := by
   have inside : i < (keys a).length := (List.getElem?_eq_some_iff.mp found).1
   have costs : (keys b).map (costK preset) = (keys a).map (costK preset) := by
@@ -324,7 +341,7 @@ private theorem Holds.exit {a b : BeaconState preset fork} {r u i : Nat} {e : Ep
   have owedSet : (keys b).map (owedK preset) = ((keys a).map (owedK preset)).set i 0 := by
     rw [set, List.map_set]
     simp [owedK, started]
-  refine ⟨?_, ?_, ?_, exitQueue, consolidationQueue, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, exitQueue, consolidationQueue, ?_, ?_, ?_⟩
   · have opens := holds.opens
     simp only [getCurrentEpoch, slot] at opens ⊢
     omega
@@ -340,6 +357,10 @@ private theorem Holds.exit {a b : BeaconState preset fork} {r u i : Nat} {e : Ep
     unfold exitChurnCeiling
     rw [sums]
     exact churn electra
+  · intro electra
+    unfold consolidationChurnCeiling
+    rw [sums]
+    exact consolidationChurn electra
   · have potential := holds.potential
     rw [exitCost_keys, exitCostFrom_keys] at potential ⊢
     rw [costs, owedSet]
@@ -353,9 +374,13 @@ private theorem Holds.shift {a b : BeaconState preset fork} {r u c : Nat}
     (consolidationQueue : ∀ electra : .pectra ≤ fork,
       (b.earliestConsolidationEpoch electra).toNat ≤ r + c)
     (churn : ∀ electra : .pectra ≤ fork, (b.exitBalanceToConsume electra).toNat ≤
-      max (start.exitBalanceToConsume electra).toNat (exitChurnCeiling config a)) :
+      max (start.exitBalanceToConsume electra).toNat (exitChurnCeiling config a))
+    (consolidationChurn : ∀ electra : .pectra ≤ fork,
+      (b.consolidationBalanceToConsume electra).toNat ≤
+        max (start.consolidationBalanceToConsume electra).toNat
+          (consolidationChurnCeiling config a)) :
     Holds config start ceiling b (r + c) (u + c) := by
-  refine ⟨?_, ?_, ?_, exitQueue, consolidationQueue, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, exitQueue, consolidationQueue, ?_, ?_, ?_⟩
   · have opens := holds.opens
     simp only [getCurrentEpoch, slot] at opens ⊢
     omega
@@ -369,6 +394,10 @@ private theorem Holds.shift {a b : BeaconState preset fork} {r u c : Nat}
     unfold exitChurnCeiling
     rw [effectiveBalanceSum_keys, same, ← effectiveBalanceSum_keys]
     exact churn electra
+  · intro electra
+    unfold consolidationChurnCeiling
+    rw [effectiveBalanceSum_keys, same, ← effectiveBalanceSum_keys]
+    exact consolidationChurn electra
   · have potential := holds.potential
     rw [exitCost_keys, exitCostFrom_keys] at potential ⊢
     rw [same]
@@ -516,7 +545,7 @@ private theorem Plain.of_setValidator {a b : BeaconState preset fork} {i : Valid
   rw [setValidator_eq_setValidatorAt] at set
   obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
   obtain ⟨_, at_⟩ := List.getElem?_eq_some_iff.mp (keys_getElem? found)
-  refine ⟨rfl, ⟨[], ?_, by simp⟩, rfl, rfl, rfl⟩
+  refine ⟨rfl, ⟨[], ?_, by simp⟩, rfl, rfl, rfl, rfl⟩
   rw [keys_putValidator, exitSame, balanceSame, List.append_nil, ← at_, List.set_getElem_self]
 
 private theorem Plain.setBalance {a b : BeaconState preset fork} {i : ValidatorIndex}
@@ -563,19 +592,20 @@ private theorem exitQueue_bound (rates : Rates preset config) {a b : BeaconState
       (∀ electra : .pectra ≤ fork, (b.earliestExitEpoch electra).toNat ≤
         r + (amount.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1)) ∧
       b.earliestConsolidationEpoch = a.earliestConsolidationEpoch ∧
-      ∀ electra : .pectra ≤ fork, (b.exitBalanceToConsume electra).toNat ≤
-        max (start.exitBalanceToConsume electra).toNat (exitChurnCeiling config a) := by
+      (∀ electra : .pectra ≤ fork, (b.exitBalanceToConsume electra).toNat ≤
+        max (start.exitBalanceToConsume electra).toNat (exitChurnCeiling config a)) ∧
+      b.consolidationBalanceToConsume = a.consolidationBalanceToConsume := by
   unfold exitQueue at computed
   split at computed
   · obtain ⟨left, rfl, epochLe, leftLe⟩ := exitChurn_bound rates holds computed
-    exact ⟨epochLe, rfl, rfl, fun _ => epochLe, rfl, fun _ => leftLe⟩
+    exact ⟨epochLe, rfl, rfl, fun _ => epochLe, rfl, fun _ => leftLe, rfl⟩
   · rename_i notElectra
     simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
     obtain ⟨queued, queueOk, rfl, rfl⟩ := computed
     have := exitQueueEpoch_bound holds queueOk
     have := Nat.zero_le (amount.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
     exact ⟨by omega, rfl, rfl, fun electra => absurd electra notElectra, rfl,
-      fun electra => absurd electra notElectra⟩
+      fun electra => absurd electra notElectra, rfl⟩
 
 /-- An exit within the bounds keeps them, and its validator pays for the move of the queue. -/
 private theorem moves_exit (rates : Rates preset config) {a b : BeaconState preset fork}
@@ -587,8 +617,8 @@ private theorem moves_exit (rates : Rates preset config) {a b : BeaconState pres
   intro r u holds
   have removed : Holds config start ceiling (removeValidatorPqRegistration a index) r u :=
     ⟨holds.opens, holds.size, holds.exits, holds.exitQueue, holds.consolidationQueue, holds.churn,
-      holds.potential⟩
-  obtain ⟨epochLe, validators, slot, exitLe, consolidation, churnLe⟩ :=
+      holds.consolidationChurn, holds.potential⟩
+  obtain ⟨epochLe, validators, slot, exitLe, consolidation, churnLe, consolidationChurn⟩ :=
     exitQueue_bound rates removed queue
   rw [getValidator_eq_getValidatorAt, getValidatorAt_eq_ok_iff] at found
   rw [setValidator_eq_setValidatorAt] at set
@@ -604,7 +634,11 @@ private theorem moves_exit (rates : Rates preset config) {a b : BeaconState pres
   have keysQueued : keys queued = keys a := by simp [keys, validators]
   refine ⟨_, Holds.exit holds slot (i := index.toNat) (w := v.effectiveBalance)
     (by rw [keys_getElem? found, far]) (by rw [keys_putValidator, keysQueued]) started epochLe
-    exitLe (fun electra => ?_) churnLe⟩
+    exitLe (fun electra => ?_) churnLe (fun electra => ?_)⟩
+  rotate_left
+  · show (queued.consolidationBalanceToConsume electra).toNat ≤ _
+    rw [consolidationChurn]
+    exact holds.consolidationChurn electra
   have := removed.consolidationQueue electra
   show (queued.earliestConsolidationEpoch electra).toNat ≤ _
   rw [consolidation]
@@ -642,7 +676,7 @@ private theorem moves_partialWithdrawal (rates : Rates preset config)
         min amount.toNat cap / preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
       Nat.div_le_div_right (by rw [UInt64.toNat_min]; omega)
     refine ⟨_, Holds.shift holds rfl (by simp [keys]) (fun _ => ?_) (fun electra => ?_)
-      (fun _ => leftLe)⟩
+      (fun _ => leftLe) holds.consolidationChurn⟩
     · show epoch.toNat ≤ _
       omega
     · have := holds.consolidationQueue electra
@@ -758,7 +792,24 @@ private theorem moves_queueConsolidation (rates : Rates preset config)
     omega
   refine ⟨_, Holds.exit holds rfl (i := sourceIndex.toNat) (w := source.effectiveBalance)
     (by rw [keys_getElem? sourceAt, stays]) (keys_putValidator _ inside _) started epochLe
-    (fun electra => ?_) (fun _ => epochLe) (fun electra => holds.churn electra)⟩
+    (fun electra => ?_) (fun _ => epochLe) (fun electra => holds.churn electra)
+    (fun electra => ?_)⟩
+  rotate_left
+  · -- The churn left is at most the one before or one churn, which its ceiling bounds.
+    show (run.churn.left).toNat ≤ _
+    have used : run.churn.perEpochChurn = churn :=
+      Except.ok.inj (run.churn.perEpochChurnOk.symm.trans churnOk)
+    have lower : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ run.churn.perEpochChurn.toNat := by
+      have := UInt64.le_iff_toNat_le.mp rates.activation
+      have := UInt64.lt_iff_toNat_lt.mp above
+      rw [used]
+      omega
+    have leftLe := (churnQueue_bound run.churn.placed (UInt64.lt_iff_toNat_lt.mp rates.increment)
+      lower (r := (a.earliestConsolidationEpoch _).toNat + run.churn.firstEpoch.toNat)
+      (by omega) (by omega)).2
+    have churnLe := getConsolidationChurnLimit_le_ceiling run.churn.perEpochChurnOk
+    have carried := holds.consolidationChurn electra
+    omega
   have := holds.exitQueue electra
   have := Nat.zero_le (source.effectiveBalance.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
   show (a.earliestExitEpoch electra).toNat ≤ _
@@ -789,19 +840,20 @@ private theorem Plain.add {a b : BeaconState preset fork} {key : Cryptography.Bl
   have pushed := addValidatorToRegistry_validators_eq_push ok
   have shape : b.slot = a.slot ∧ b.earliestExitEpoch = a.earliestExitEpoch ∧
       b.earliestConsolidationEpoch = a.earliestConsolidationEpoch ∧
-      b.exitBalanceToConsume = a.exitBalanceToConsume := by
+      b.exitBalanceToConsume = a.exitBalanceToConsume ∧
+      b.consolidationBalanceToConsume = a.consolidationBalanceToConsume := by
     unfold addValidatorToRegistry at ok
     split at ok
     · simp only [addValidatorToRegistryAltair, bind_ok_iff, liftAccessor_ok,
         pure, Except.pure, Except.ok.injEq] at ok
       obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := ok
-      exact ⟨rfl, rfl, rfl, rfl⟩
+      exact ⟨rfl, rfl, rfl, rfl, rfl⟩
     · split at ok <;> cases ok
-      exact ⟨rfl, rfl, rfl, rfl⟩
+      exact ⟨rfl, rfl, rfl, rfl, rfl⟩
   refine ⟨shape.1, ⟨[((getValidatorFromDeposit preset fork key credentials amount).exitEpoch,
     (getValidatorFromDeposit preset fork key credentials amount).effectiveBalance)],
     by simp [keys, pushed], by simp [getValidatorFromDeposit]⟩, shape.2.1, shape.2.2.1,
-    shape.2.2.2⟩
+    shape.2.2.2.1, shape.2.2.2.2⟩
 
 private theorem Plain.deposit {a b : BeaconState preset fork} {before : fork < .hegota}
     {deposit : Deposit} (ok : processDeposit config checks before a deposit = .ok b) :
@@ -1140,7 +1192,10 @@ private theorem processBlock_exits_churn {engine : ExecutionEngine preset fork}
       ∀ electra : .pectra ≤ fork, (after.earliestExitEpoch electra).toNat ≤ reached ∧
         (after.earliestConsolidationEpoch electra).toNat ≤ reached ∧
         (after.exitBalanceToConsume electra).toNat ≤
-          max (state.exitBalanceToConsume electra).toNat (exitChurnCeiling config after) := by
+          max (state.exitBalanceToConsume electra).toNat (exitChurnCeiling config after) ∧
+        (after.consolidationBalanceToConsume electra).toNat ≤
+          max (state.consolidationBalanceToConsume electra).toNat
+            (consolidationChurnCeiling config after) := by
   obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput computed
   have rates : Rates preset config := ⟨increment, minimum, maximum, activation, delay⟩
   have tail : Plain last after := by
@@ -1165,7 +1220,7 @@ private theorem processBlock_exits_churn {engine : ExecutionEngine preset fork}
   refine ⟨reached, final.potential, final.opens, fun validator member finite => final.exits _
     (List.mem_map_of_mem (Array.mem_toList_iff.mpr member)) finite,
     fun electra => ⟨final.exitQueue electra, final.consolidationQueue electra,
-      final.churn electra⟩⟩
+      final.churn electra, final.consolidationChurn electra⟩⟩
 
 
 /-- A block raises the end of each exit queue, plus the cost still owed, by a bounded amount.
@@ -1246,7 +1301,36 @@ theorem processBlock_exitBalanceToConsume_le {engine : ExecutionEngine preset fo
     (fun electra => ⟨by have := (state.earliestExitEpoch electra).toNat_lt; omega,
       by have := (state.earliestConsolidationEpoch electra).toNat_lt; omega⟩)
     (Nat.le_refl _)
-  exact (queued electra).2.2
+  exact (queued electra).2.2.1
+
+/-- From Electra, the churn carried for consolidations after a block is within a bound.
+
+That bound is the larger of the churn before the block and one churn bound after it. -/
+theorem processBlock_consolidationBalanceToConsume_le {engine : ExecutionEngine preset fork}
+    {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after)
+    -- The increment is positive.
+    (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT)
+    -- It is at most the least churn, the largest churn and the least balance to activate.
+    (minimum : preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA)
+    (maximum :
+      preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT)
+    (activation : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
+    -- The withdrawal delay is positive.
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (electra : .pectra ≤ fork) :
+    (after.consolidationBalanceToConsume electra).toNat ≤
+      max (state.consolidationBalanceToConsume electra).toNat
+        (consolidationChurnCeiling config after) := by
+  -- Any ceiling above every epoch of 64 bits meets the hypotheses on the queues.
+  obtain ⟨_, _, _, _, queued⟩ := processBlock_exits_churn computed increment minimum maximum
+    activation delay (ceiling := 2 ^ 64 + (getCurrentEpoch state).toNat + 1 +
+      preset.MAX_SEED_LOOKAHEAD.toNat) (by omega)
+    (fun validator _ _ => by have := validator.exitEpoch.toNat_lt; omega)
+    (fun electra => ⟨by have := (state.earliestExitEpoch electra).toNat_lt; omega,
+      by have := (state.earliestConsolidationEpoch electra).toNat_lt; omega⟩)
+    (Nat.le_refl _)
+  exact (queued electra).2.2.2
 
 /-- At the turn of an attester slashing of a block, a bound covers the exits.
 

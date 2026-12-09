@@ -756,6 +756,98 @@ private theorem updateHysteresisAt_of_epochTransition (bands : preset.IncrementW
   simp only [cap]
   exact one
 
+/-- The band at the update cap carries to the next epoch's state with the same registry.
+
+The validator must not exit at that epoch. -/
+private theorem updateHysteresisAt_of_nextEpoch {s t : BeaconState preset fork} {i : Nat}
+    (validators : t.validators = s.validators) (balances : t.balances = s.balances)
+    (records : t.attesterRecords = s.attesterRecords)
+    (next : (getCurrentEpoch t).toNat = (getCurrentEpoch s).toNat + 1)
+    (exit : .pq ≤ fork → ∀ v, t.validators.data[i]? = some v →
+      v.exitEpoch ≠ getCurrentEpoch t)
+    (holds : UpdateHysteresisAt s i) : UpdateHysteresisAt t i := by
+  intro v b found read
+  have foundS : s.validators.data[i]? = some v := by rw [← validators]; exact found
+  have readS : s.balances.data[i]? = some b := by rw [← balances]; exact read
+  obtain ⟨up, down⟩ := holds v b foundS readS
+  refine ⟨fun below => up ?_, down⟩
+  by_cases pq : Fork.pq ≤ fork
+  · simp only [pq, ↓reduceDIte] at below ⊢
+    have recordEq : getAttesterRecord? t pq i.toUInt64 = getAttesterRecord? s pq i.toUInt64 := by
+      simp only [getAttesterRecord?, records]
+    unfold effectiveBalanceCapOf at below ⊢
+    by_cases frozenS : (isActiveValidator v (getCurrentEpoch s) &&
+        !hasSeat s pq i.toUInt64) = true
+    · exfalso
+      -- The validator stays active and unseated at the next epoch, so its cap stays frozen.
+      have notExit := exit pq v found
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at frozenS
+      obtain ⟨activeS, seatS⟩ := frozenS
+      simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at activeS
+      have exitNat : (getCurrentEpoch t).toNat < v.exitEpoch.toNat := by
+        have lt := UInt64.lt_iff_toNat_lt.mp activeS.2
+        have ne : v.exitEpoch.toNat ≠ (getCurrentEpoch t).toNat := fun same =>
+          notExit (UInt64.toNat_inj.mp same)
+        omega
+      have activeT : isActiveValidator v (getCurrentEpoch t) = true := by
+        simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq]
+        refine ⟨UInt64.le_iff_toNat_le.mpr ?_, UInt64.lt_iff_toNat_lt.mpr exitNat⟩
+        have := UInt64.le_iff_toNat_le.mp activeS.1
+        omega
+      have seatT : hasSeat t pq i.toUInt64 = false := by
+        -- The records and registry are the same, and the epoch only moves on.
+        unfold hasSeat at seatS ⊢
+        rw [recordEq, validators]
+        cases r : getAttesterRecord? s pq i.toUInt64 with
+        | none => rfl
+        | some r =>
+          rw [r] at seatS
+          cases w : s.validators.data[i.toUInt64.toNat]? with
+          | none => rfl
+          | some w =>
+            rw [w] at seatS
+            simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not, UInt64.not_lt] at seatS ⊢
+            rcases seatS with far | early
+            · exact .inl far
+            · refine .inr (UInt64.le_iff_toNat_le.mpr ?_)
+              have := UInt64.le_iff_toNat_le.mp early
+              omega
+      simp only [activeT, seatT, Bool.not_false, Bool.and_self, ↓reduceIte] at below
+      exact UInt64.lt_irrefl _ below
+    · simp only [frozenS, Bool.false_eq_true, ↓reduceIte]
+      split at below
+      · exact absurd below (UInt64.lt_irrefl _)
+      · exact below
+  · simp only [pq, ↓reduceDIte] at below ⊢
+    exact below
+
+/-- A slot step to the first slot of an epoch ends within the bands of the update cap.
+
+From PQ a validator whose exit epoch is the new epoch is left out, since its cap unfreezes. -/
+theorem updateHysteresisAt_of_advanceSlot_of_exit (bands : preset.IncrementWithinUpwardBand)
+    (computed : advanceSlot config checks state = .ok after)
+    (boundary : after.slot % preset.SLOTS_PER_EPOCH = 0) :
+    ∀ i, (.pq ≤ fork → ∀ v, after.validators.data[i]? = some v →
+        v.exitEpoch ≠ getCurrentEpoch after) →
+      UpdateHysteresisAt after i := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps computed
+  have epochOk := run.epochedOk
+  rw [epochIfLast_of_boundary (show run.next % preset.SLOTS_PER_EPOCH = 0 from boundary)] at epochOk
+  have held := updateHysteresisAt_of_epochTransition bands epochOk
+  -- The epoch keeps the slot, so the step moves the epoch on by one.
+  have slotEq : run.epoched.slot = state.slot := by
+    have kept := EpochTrace.transport
+      (R := fun a b : BeaconState preset fork => b.slot = a.slot) (fun _ => rfl)
+      (fun one two => two.trans one)
+      (fun _ _ _ _ computed => (EpochStage.action_cases.mp computed).slot_eq)
+      (processEpoch_trace epochOk)
+    rw [kept, processSlot_slot run.cachedOk]
+  have next : (getCurrentEpoch run.result).toNat = (getCurrentEpoch run.epoched).toNat + 1 := by
+    simp only [getCurrentEpoch_toNat, AdvanceSlotRun.result, slotEq]
+    exact nextSlot_epoch_of_boundary run.next_toNat boundary
+  intro i exit
+  exact updateHysteresisAt_of_nextEpoch (s := run.epoched) rfl rfl rfl next exit (held i)
+
 /-- Before PQ, a slot step to the first slot of an epoch ends within the bands of the update cap.
 
 From PQ the cap reads the epoch, and the slot step moves to the next one.
@@ -766,15 +858,9 @@ After the step its cap is the largest, so its balance can lie above the upward b
 theorem updateHysteresisAt_of_advanceSlot (bands : preset.IncrementWithinUpwardBand)
     (computed : advanceSlot config checks state = .ok after)
     (boundary : after.slot % preset.SLOTS_PER_EPOCH = 0) (early : fork < .pq := by decide) :
-    ∀ i, UpdateHysteresisAt after i := by
-  obtain ⟨run, rfl⟩ := advanceSlot_steps computed
-  have epochOk := run.epochedOk
-  rw [epochIfLast_of_boundary (show run.next % preset.SLOTS_PER_EPOCH = 0 from boundary)] at epochOk
-  -- The result of the slot step has the validators and the balances of the epoch transition.
-  have held := updateHysteresisAt_of_epochTransition bands epochOk
-  have late : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt early
-  intro i
-  simpa only [UpdateHysteresisAt, late, ↓reduceDIte] using held i
+    ∀ i, UpdateHysteresisAt after i :=
+  fun i => updateHysteresisAt_of_advanceSlot_of_exit bands computed boundary i fun pq =>
+    absurd pq (Nat.not_le_of_lt early)
 
 /-- Before PQ, a slot step to the first slot of an epoch ends within the bands of hysteresis.
 
@@ -809,11 +895,37 @@ theorem hysteresis_of_run_slot {g middle last : ForkedBeaconState preset}
       (run.effectiveBalance_capped genesis caps))
     upgraded
 
-/-- Before PQ, slot steps to the first slot of an epoch end within the bands of the update cap. -/
-theorem updateHysteresisAt_of_processSlots (bands : preset.IncrementWithinUpwardBand)
+/-- Before PQ, the bands of hysteresis give the band at the update cap at every position. -/
+theorem Hysteresis.updateHysteresisAt {state : BeaconState preset fork} (early : fork < .pq)
+    (holds : Hysteresis state) : ∀ i, UpdateHysteresisAt state i := by
+  intro i v b found read
+  simp only [show ¬Fork.pq ≤ fork from Nat.not_le_of_lt early, ↓reduceDIte]
+  exact ⟨holds.up i v b found read, holds.down i v b found read⟩
+
+/-- From PQ, a slot step across forks to the first slot of an epoch stays at its fork.
+
+It ends within the bands of the update cap, except at a validator that exits at the new epoch. -/
+theorem updateHysteresisAt_of_advanceSlotAcross_of_pq {middle last : ForkedBeaconState preset}
+    (bands : preset.IncrementWithinUpwardBand)
+    (ok : advanceSlotAcross config checks middle = .ok last)
+    (first : last.state.slot % preset.SLOTS_PER_EPOCH = 0) (pq : .pq ≤ middle.fork) :
+    last.fork = middle.fork ∧ ∀ i, (∀ v, last.state.validators.data[i]? = some v →
+        v.exitEpoch ≠ getCurrentEpoch last.state) → UpdateHysteresisAt last.state i := by
+  obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
+  -- No upgrade follows PQ.
+  obtain rfl := processUpgrades_eq_of_pq (forked := ⟨middle.fork, advanced⟩) pq upgraded
+  exact ⟨rfl, fun i exit =>
+    updateHysteresisAt_of_advanceSlot_of_exit bands advancedOk first i fun _ => exit⟩
+
+/-- Slot steps to the first slot of an epoch end within the bands of the update cap.
+
+From PQ a validator whose exit epoch is the new epoch is left out. -/
+theorem updateHysteresisAt_of_processSlots_of_exit (bands : preset.IncrementWithinUpwardBand)
     {slot : Slot} (computed : processSlots config checks state slot = .ok after)
-    (boundary : slot % preset.SLOTS_PER_EPOCH = 0) (early : fork < .pq := by decide) :
-    ∀ i, UpdateHysteresisAt after i := by
+    (boundary : slot % preset.SLOTS_PER_EPOCH = 0) :
+    ∀ i, (.pq ≤ fork → ∀ v, after.validators.data[i]? = some v →
+        v.exitEpoch ≠ getCurrentEpoch after) →
+      UpdateHysteresisAt after i := by
   obtain ⟨later, reached⟩ := processSlots_slot computed
   simp only [Consensus.processSlots, bind_ok_iff, ensure_ok_iff] at computed
   obtain ⟨-, -, advanced⟩ := computed
@@ -827,10 +939,18 @@ theorem updateHysteresisAt_of_processSlots (bands : preset.IncrementWithinUpward
   | zero =>
     obtain ⟨_, first, rest⟩ := bind_ok_iff.mp advanced
     cases rest
-    exact updateHysteresisAt_of_advanceSlot bands first (by rw [reached]; exact boundary) early
+    exact updateHysteresisAt_of_advanceSlot_of_exit bands first (by rw [reached]; exact boundary)
   | succ count ih =>
     obtain ⟨_, first, rest⟩ := bind_ok_iff.mp advanced
     exact ih rest
+
+/-- Before PQ, slot steps to the first slot of an epoch end within the bands of the update cap. -/
+theorem updateHysteresisAt_of_processSlots (bands : preset.IncrementWithinUpwardBand)
+    {slot : Slot} (computed : processSlots config checks state slot = .ok after)
+    (boundary : slot % preset.SLOTS_PER_EPOCH = 0) (early : fork < .pq := by decide) :
+    ∀ i, UpdateHysteresisAt after i :=
+  fun i => updateHysteresisAt_of_processSlots_of_exit bands computed boundary i fun pq =>
+    absurd pq (Nat.not_le_of_lt early)
 
 /-- Before PQ, the state at the first slot of an epoch, reached by slot steps, is within the bands.
 -/
