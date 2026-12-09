@@ -437,6 +437,8 @@ private theorem parentPayload_of (step : BeaconState preset fork → BeaconState
       processConsolidationRequest config a electra request = .ok b → step a b)
     (voluntary : ∀ {a b} {pq : .pq ≤ fork} {request : VoluntaryExitRequest},
       processVoluntaryExitRequest config a pq request = .ok b → step a b)
+    (late : ∀ {a b} {pq : .pq ≤ fork} {request : ValidatorPQRegistrationRequest},
+      processValidatorPqRegistrationRequestPq a pq request = .ok b → step a b)
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks state gloas body = .ok after) :
     step state after := by
@@ -464,9 +466,12 @@ private theorem parentPayload_of (step : BeaconState preset fork → BeaconState
       obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
       exact keep rfl frame rfl) exitsOk) ?_
   split at last
-  · -- From PQ the preregistrations write their own list, then the exit requests run.
-    obtain ⟨_, pre, exits⟩ := bind_ok_iff.mp last
-    refine trans (foldlM_ok_rel step refl trans ?_ pre) (foldlM_ok_rel step refl trans
+  · -- From PQ the late registrations run, then the preregistrations write their own list, then
+    -- the exit requests run.
+    obtain ⟨_, registered, rest⟩ := bind_ok_iff.mp last
+    obtain ⟨_, pre, exits⟩ := bind_ok_iff.mp rest
+    refine trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => late ok) registered) <|
+      trans (foldlM_ok_rel step refl trans ?_ pre) (foldlM_ok_rel step refl trans
       (fun _ _ _ ok => voluntary ok) exits)
     intro a req b ok
     unfold processValidatorPreregistrationRequest at ok
@@ -1401,6 +1406,45 @@ private theorem voluntaryRequest {pq : .pq ≤ fork} {request : VoluntaryExitReq
 
 end SourcesKept
 
+/-- From PQ, a late registration writes only one eligibility epoch and the registrations.
+
+So it keeps the queue, the slot, each validator's lifecycle, withdrawable epoch and slashed flag.
+-/
+private theorem lateRegistration_kept {pq : .pq ≤ fork} {request : ValidatorPQRegistrationRequest}
+    (ok : processValidatorPqRegistrationRequestPq state pq request = .ok after) :
+    QueueKept state after ∧ RegistryLifecycle state after ∧ WithdrawalKept state after ∧
+      after.slot = state.slot := by
+  rcases processValidatorPqRegistrationRequestPq_eq ok with rfl |
+    ⟨position, inside, index, eligibility, -, -, -, rfl⟩
+  · exact ⟨rfl, .refl _, WithdrawalKept.of_data, rfl⟩
+  -- Each validator stays, with its epochs and flag; only the eligibility epoch may change.
+  have same : ∀ (i : Nat) (v : Validator), state.validators.data[i]? = some v →
+      ∃ w : Validator, (writeLateRegistration state pq position inside index eligibility
+        request.pqData).validators.data[i]? = some w ∧
+        w.activationEpoch = v.activationEpoch ∧ w.exitEpoch = v.exitEpoch ∧
+        w.withdrawableEpoch = v.withdrawableEpoch ∧ w.slashed = v.slashed := by
+    intro i v found
+    by_cases here : i = position
+    · subst here
+      rw [Array.getElem?_eq_getElem inside, Option.some.injEq] at found
+      refine ⟨{ v with activationEligibilityEpoch := eligibility }, ?_, rfl, rfl, rfl, rfl⟩
+      subst found
+      simp [writeLateRegistration, BeaconState.putValidator,
+        Serialization.Ssz.RootedForkList.data_set, inside]
+    · refine ⟨v, ?_, rfl, rfl, rfl, rfl⟩
+      simp only [writeLateRegistration, BeaconState.putValidator,
+        Serialization.Ssz.RootedForkList.data_set]
+      rw [Array.getElem?_set_ne inside (Ne.symm here)]
+      exact found
+  refine ⟨rfl, ⟨?_, fun i v found => ?_⟩, fun i v found _ => ?_, rfl⟩
+  · simp [writeLateRegistration, BeaconState.putValidator,
+      Serialization.Ssz.RootedForkList.data_set]
+  · obtain ⟨w, read, activation, exit, -, -⟩ := same i v found
+    exact ⟨w, read, ⟨fun _ => activation, fun _ => exit⟩⟩
+  · obtain ⟨w, read, -, -, withdrawable, flag⟩ := same i v found
+    exact ⟨w, read, withdrawable ▸ UInt64.le_refl _,
+      fun unslashed => ⟨flag ▸ unslashed, withdrawable⟩⟩
+
 /-- A step of a block or an epoch that keeps the pending sources.
 
 It keeps the queue, keeps or raises the earliest consolidation epoch, and keeps the slot. -/
@@ -1460,7 +1504,10 @@ private theorem block_of (Held : BeaconState preset fork → Prop)
           (frame_processWithdrawalRequest ok).slot⟩)
         (fun ok => consolidation ok)
         (fun ok => sound ⟨(QueueKept.voluntaryRequest ok).advanced,
-          (SourcesKept.voluntaryRequest ok).1, (SourcesKept.voluntaryRequest ok).2⟩) paid)
+          (SourcesKept.voluntaryRequest ok).1, (SourcesKept.voluntaryRequest ok).2⟩)
+        (fun ok => sound (SourceStep.of (lateRegistration_kept ok).1
+          (lateRegistration_kept ok).2.1.finiteExit (lateRegistration_kept ok).2.2.1
+          (lateRegistration_kept ok).2.2.2)) paid)
       (fun headed => by
         obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed
         exact sound ⟨QueueAdvanced.refl _, .of_data, rfl⟩)
@@ -3311,7 +3358,9 @@ private theorem appendStep_wholeBlock {engine : ExecutionEngine preset f}
           AppendStep.of_data frame.toFrame (congrArg (·.data) validators) fun _ => queue.queue)
         (fun ok => appendStep_processWithdrawalRequest ok)
         (fun ok => appendStep_processConsolidationRequest delay ok)
-        (fun ok => appendStep_processVoluntaryExitRequest ok) paid)
+        (fun ok => appendStep_processVoluntaryExitRequest ok)
+        (fun ok => AppendStep.of_same (frame_processValidatorPqRegistrationRequestPq ok).toFrame
+          (lateRegistration_kept ok).2.1 fun _ => (lateRegistration_kept ok).1.queue) paid)
       (fun headed => by
         have frame := (frame_processBlockHeader headed).toFrame
         obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed
