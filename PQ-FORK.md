@@ -99,6 +99,8 @@ Retired or changed by the port of the base reward total and the handover (r614, 
 - `Transition.EpochUpdates` follows the update and the registry pass of e181c0d1e (r650, r664): `UpdateHysteresisAt` reads `withdrawalMaxEffectiveBalance` at every fork, `processRegistryUpdates_ok_of_pq` gives the Electra pass with the computed activation epoch, and `sameSizes_seatPass` is retired with the seat pass.
   `hysteresis_of_updateHysteresisAt` and `processEffectiveBalanceUpdates_hysteresis` drop their premise `fork < .pq` and hold at every fork.
   `processRegistryUpdates_ok_of_electra` and `processRegistryUpdates_invariant_of_electra` drop it too and hold from Electra onward, including PQ.
+- `Transition.Requests` follows the consolidation pass of e181c0d1e, which has no freeze cap (retirement map §1, form [#13/7562321595](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7562321595)): a transfer is a debit and then a credit at every fork.
+  `increaseFrozenEffectiveBalance_cases` retires. `passPendingConsolidations_of` drops its `frozen` callback, and its conclusion is unchanged. `PassRegistry` keeps its statement.
 
 ## Summary for the gloas-min landing
 
