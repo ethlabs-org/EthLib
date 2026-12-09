@@ -9,10 +9,12 @@ The Heze state `pre` is at slot 80, epoch 10, with epoch 10 finalized, on the mi
 
 It is not a run from genesis.
 
-Its registry covers each branch of `upgradePqValidator` and the cut of `computeAttesterRecords`.
+Its registry covers the registry changes relevant to the two update caps, and the cut of
+`computeAttesterRecords`.
 - 0: registered, active, compounding; it gets the only record, so it holds a seat.
 - 1: registered, eligible at epoch 5 and not yet active; the upgrade activates it at epoch 10.
-  It is not a signer, since signers are active before the upgrade, so its cap is frozen.
+  It gets no attester record because it was not active before the upgrade, so its cap is
+  frozen.
 - 2: unregistered, active, compounding and not exiting; it stays active, in the reserve.
 - 3: unregistered with BLS credentials; the upgrade exits it at epoch 10, the current epoch.
 - 4: registered, active, compounding; the cap of one record leaves it without a seat.
