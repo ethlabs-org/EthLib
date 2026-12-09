@@ -1136,12 +1136,13 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
 - `Kept.eligible` and `Run.eligibility_le_finalized` become `eligibility ≤ finalized ∨ (.pq ≤ fork ∧ PqScheduled v)`.
   `PqScheduled` holds for a replaced signer, whose eligibility marks the handover, and for an entrant scheduled through churn, whose activation is at least its eligibility plus `MAX_SEED_LOOKAHEAD`.
   Control: `eligible_obstruction`: a winning admission at epoch 10 with finalized 0 writes eligibility 11 and activation 15, and the replaced signer gets eligibility 15.
-- `CapStep.frozen`: `old exit = new exit ∨ (.pq ≤ f ∧ new exit = PQ_FORK_EPOCH)`, for the exit that the upgrade lowers.
+- `CapStep.frozen`: `old exit = new exit ∨ (.pq ≤ h ∧ new exit = PQ_FORK_EPOCH)`, where `h` is the destination fork, for the exit that the upgrade lowers.
   Control: `upgrade_lowers_assigned_exit` (`8fd8e28e0`).
   `CapStep.withdrawal` has no PQ exception (workbench#13 r409).
   A slashed validator with an assigned exit keeps its withdrawable epoch, and a newly slashed one gets the slashings-vector bound, at every fork.
   Both arms once excused an activation of `FAR`, for the reserve exit that unit 3 removed; no PQ step builds that case.
-  `CapStep.unqueued` keeps its conjuncts on `PqUnqueuedExit` and on an activation of `FAR`, which `trans` no longer reads.
+  `CapStep.unqueued` keeps its conjuncts on `PqUnqueuedExit` and on an activation of `FAR`.
+  The `withdrawal` and `frozen` proofs no longer need them to propagate an exception; `trans` still composes them to prove `unqueued` itself.
   `CapStep.run` and `Run.validatorCap_mono` keep their statements.
 - `SlashedActivated state` states that every slashed validator has an exit and an activation other than `FAR`.
   `Run.newly_slashed_withdrawableEpoch`, `Run.slashed_withdrawableEpoch_mono_epoch` and `Run.slashed_withdrawable_eq` take `start : SlashedActivated x.state ∧ ∀ heze, x.fork < .pq → RegisteredValidatorsEligible x.state heze`.
