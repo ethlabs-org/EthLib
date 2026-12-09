@@ -1090,9 +1090,12 @@ Before PQ, `ActivationExitOrder` makes this the same value, so readers change by
 
 ### Window assignments at PQ
 
-`Run.windowAssignments_le_initial_add_new` takes `fork < .pq`.
-A replaced signer with activation 3, eligibility 5 and exit `FAR` is assigned in the window at epoch 10 but not counted by the fork-aware `activeCount`, so the bound would need 1 ≤ 0.
-A form counting fork-aware activity was tried and fails for the same reason; its only reader is `Ceiling` ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508608654); GPT review pending).
+`Run.windowAssignments_le_initial_add_new` holds at every fork.
+Its right side counts the initially active validators with the new `activePositionCount`: the registry positions whose validator is active in the current epoch.
+From PQ, `activeCount` reads only the attesting set and leaves out the reserves.
+The earlier form took `fork < .pq` on the start of the run; it was true, only narrower.
+Dropping `fork < .pq` while keeping `activeCount` would make the bound false: in the kernel-checked control `WindowPqControl` (branch `work/caspar/pq-unit3-window-assignments-control`, 401532a34, a constructed state and not a run from genesis), two reserves at epoch 10 with no attester record are window assignments on the empty run, while the old right side is 0 and the new one is 2.
+Before PQ the two counts agree by `activeCount_eq_activePositionCount`, so the only reader, `Ceiling.windowAssignments_le_budget`, keeps its statement.
 
 ### Epoch totality at PQ
 
@@ -1158,10 +1161,18 @@ The cursor input waits on `blockChargeAt`: with the uncapped block charge, the l
 The witness theorems discharge both from their runs' fork bound ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508223658)).
 The light client layout theorems take `HEZE_FORK_EPOCH ≤ PQ_FORK_EPOCH`, the last conjunct of `Config.ForkEpochsOrdered`; with PQ at epoch 0 the finalized-root gindex is 105, not 735.
 
-**Temporary cut.** On this branch `upgradeNext` from Heze still fails, because the Heze to PQ upgrade has not landed.
-So `RunConditions` takes `beforePq : lastEpoch < PQ_FORK_EPOCH`, and every run and chain theorem through it covers only runs before PQ.
+**Forced by the specification without a registration assumption.** `RunConditions` takes `beforePq : lastEpoch < PQ_FORK_EPOCH`, so every run and chain theorem through it covers only runs before PQ.
 The mainnet instance holds it while `PQ_FORK_EPOCH` is `FAR`.
-The unit that lands the upgrade removes the field and gives `UpgradeReady` its PQ arm ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507619678)).
+The Heze to PQ upgrade has landed, but it fails on a state with no validator PQ registration.
+`upgradeToPq` draws the proposers of the upgrade epoch and the lookahead on the upgraded state, and from PQ a candidate must be active, unslashed and registered.
+The specification states this requirement ([fork.md:79 at `488ade24c`](https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/fork.md#L79)): "The upgrade needs at least one registered validator, as every later epoch does."
+Registrations enter only through block operations, and `RunConditions` and `RunBounded` say nothing about them, so `UpgradeReady.of_run` cannot give a PQ arm from the run bounds.
+- **Control (arbitrary state):** `upgradeToPq_fails_unregistered` and `upgradeNext_fails_unregistered` in `review/pq-unit3-upgrade-ready/UpgradePqControl.lean`, on `work/caspar/pq-unit3-upgrade-ready-control` at `721c237ac`, are kernel-checked outside the library build.
+  For every config with a slot per epoch, a Heze state with no validator PQ registration cannot upgrade.
+  A reached run whose blocks carry no registration gives such a state; that run is not kernel-checked.
+- **Removal:** a guarded registration premise on `UpgradeReady.of_run`, threaded through ChainHolds, together with an audit of the RunStep laws at PQ, would lift the field.
+  That premise is a liveness assumption: enough validators register PQ keys before the fork.
+- [Ruling (A)](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7541262108); [obstruction](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7541224286).
 [Ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507072996).
 - **Declarations:** `processOperations_currentSyncCommittee`, `processOperations_syncCommittee_activation_assigned`, `processBlockExecution_currentSyncCommittee`, `processParentExecutionPayload_currentSyncCommittee`, `processBlock_currentSyncCommittee`, `Run.syncCommittee_activation_bounded`, `Run.syncCommittee_activation_assigned`, `Run.syncCommittee_keys`, `Run.currentSyncCommittee_eq_of_same_period` and `Run.currentSyncCommittee_eq_nextSyncCommittee_of_next_period`, in `Proofs/Transition/SyncCommitteeProvenance`.
 - **Before:** each took `.altair ≤ fork`, or `.altair ≤ x.fork` and `.altair ≤ y.fork` for a run.
@@ -1469,3 +1480,28 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
   The private `processPendingConsolidations_reserved` and `reservedEvent_consolidations` no longer take `beforePq`.
   The step writes only the remaining queue after its pass (`Requests:229–241`), so its registry equals the pass's at every fork, raises included; the proof reads this from the step's definition, as `PotentialEpochSteps:583–605` does.
 - **Callers:** applied in this row: `TaggedPass.unique` (Common) and `ReservedPayments.paired_rounds` and `paired_releases` (Ownership) take the new field; `SlotReplay` reads the payment's withdrawal epoch through the `withoutEffective` view; Epoch's erasure reads only the `dropWhile` part of `suffix_drop`.
+
+## The FFG chain theorems read the justifying sets
+
+- **Declarations:** `JustifyingAt`, `justifyingSet`, `justifyingNextSet`, `JustifyingSetsAgree`, `JustifyingSetsAgree.of_beforePq`, `SlackStepHypotheses.of_justifyingSet` and `slackJustifiedCheckpoints_justifyingSet_of_chainSteps` in `Proofs/Transition/FfgSlackActive`, and `slackFinalized_justifyingSet_of_chainSteps` in `FfgFinalityChain`.
+- **Before:** the chain theorems took the validator set of a checkpoint from the last state of the run (`activeSetAt`), and held only before PQ.
+- **After:** the set of a checkpoint is the set its justifying steps read (`justifyingSet`), and the theorems hold at every fork.
+  They are additive; the six theorems on the last state's sets keep their statements and their `beforePq` cut.
+- **Reason:** from PQ the active indices of an epoch are its attesting records, and the epoch transition prunes them.
+  So the last state of a run no longer shows the attesting set of an old epoch.
+- **First root-binding assumption: `agree : JustifyingSetsAgree`.** The justifying steps of one checkpoint read one set.
+  Before PQ it holds by `JustifyingSetsAgree.of_beforePq`.
+  From PQ it is a premise, and it is the first premise of the FFG theorems that binds a checkpoint root to a validator set.
+  The multi-branch theorems retain `agree`; chain runs carry no Store collision evidence (workbench#13/7529897782).
+- **Crossing excluded: one chain across the upgrade breaks `agree`** (workbench#13/7530077835).
+  The step at the end of the last Heze epoch reads every validator active then.
+  The first PQ step reads the same epoch as its previous epoch, through the attester records, which `computeAttesterRecords` makes only for the selected registered validators.
+  So the two reads differ when a validator active at that epoch is not selected.
+  This was reasoned from the definitions and is not kernel-checked.
+  So the single-chain corollary excludes the crossing (workbench#13/7541380097).
+- **Single-chain corollary: `JustifyingSetsAgreeOn.of_noCrossing`.** `JustifyingSetsAgreeOn block tail` is `agree` restricted to the justifying steps of one run `tail`, through `JustifyingAtOn`.
+  It holds from `Invariant first.state` on a run that does not cross the upgrade: `sides : last.fork < .pq ∨ .pq ≤ first.fork`.
+  Before PQ it is `JustifyingSetsAgree.of_beforePq`.
+  From a PQ start the two justifying steps are ordered on the run, and `RunKept.activeIndices` keeps the set of the checkpoint's epoch between them.
+  A path-based form is not a corollary: one run orders its own steps; the model supplies no ordering or root-binding evidence across different paths.
+- **Callers:** none yet.

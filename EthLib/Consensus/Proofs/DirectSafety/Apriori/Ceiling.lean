@@ -908,8 +908,11 @@ theorem windowAssignments_le_budget {g x u : ForkedBeaconState preset}
           preset.MAX_EFFECTIVE_BALANCE.toNat := by
   have xEarly : x.fork < .pq :=
     Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps head.chainSteps) early) (by decide)
-  exact (head.windowAssignments_le_initial_add_new xEarly).trans
-    (Nat.add_le_add (Nat.add_le_add_right (activeCount_le_refCount shared genesis) _)
+  -- Before PQ the active registry positions are the active validators.
+  exact head.windowAssignments_le_initial_add_new.trans
+    (Nat.add_le_add (Nat.add_le_add_right
+      ((activeCount_eq_activePositionCount xEarly x.state).symm.le.trans
+        (activeCount_le_refCount shared genesis)) _)
       (unassigned_assignment_count shared genesis head caps aligned electra early finite positive))
 
 /-- A newly slashed assigned key is a window assignment or an initially slashable exited key. -/
