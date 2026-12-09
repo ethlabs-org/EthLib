@@ -10,11 +10,11 @@ import Mathlib.Data.List.Dedup
 /-!
 # The PQ attesting-set ring (core + orbit), from the spec branch
 
-This file translates the ring of consensus-specs `pq-fast/gloas-min-ring` at [7d9ddc33e] line
+This file translates the ring of consensus-specs `pq-fast/gloas-min-ring` at [0272625d3] line
 for line, on the b002504af PQ state of this branch. It began as a sketch of pq-cl
 `investigations/uniform-dynasties/orbit-structure.md` at a28d10b. `beacon-chain.md`, `fork.md`,
 `fork-choice.md` and `weak-subjectivity.md` below are the files of `specs/_features/pq` at
-7d9ddc33e.
+0272625d3.
 
 Ring lanes state their properties against these names in their own files under
 `review/pq-ring/PqRing/` (#13 r554). A rename needs a ruling on #13. The code mirror of these
@@ -53,12 +53,17 @@ functions in `EthLib.Consensus` (R5, `work/fradamt/pq-ring`) uses the same names
 
 - The gossip check of `validate_beacon_attestation_gossip` (p2p-interface.md, afb73c398): its
   epoch checks now run before any committee is read, and the committees come from the head state
-  processed to the target epoch. The model has no gossip layer.
+  processed to the target epoch; a target two epochs before the head state's is ignored
+  (20877fe42). The model has no gossip layer.
+- The warning not to fast-confirm across the upgrade until the justified checkpoint is at or after
+  it (fork-choice.md and fork.md, 0272625d3): advice to implementations, not a rule.
+- `apply_pending_deposit` (838e0dff4: register a new key, else exit, in one branch): the ring
+  lanes read EthLib's `applyPendingDeposit` on the ring mirror.
 - The store-reading functions of fork-choice.md (`get_attestation_score`, `is_head_weak`,
   `get_node_support_between_slots`, `get_equivocation_score`): each keeps a validator only if it
   is in `getForkChoiceIndices`, which the model gives with the store's epoch as an argument.
 
-[7d9ddc33e]: https://github.com/ethlabs-org/consensus-specs/tree/7d9ddc33e/specs/_features/pq
+[0272625d3]: https://github.com/ethlabs-org/consensus-specs/tree/0272625d3/specs/_features/pq
 -/
 
 namespace EthLib.Consensus.Ring
@@ -192,11 +197,6 @@ def getActiveValidatorIndices (s : RingState preset) (epoch : Epoch) :
     Except RingError (List ValidatorIndex) := do
   let set ← getAttestingSet s epoch
   return (set.core ++ set.orbit).mergeSort (· ≤ ·)
-
-/-- `is_attesting_validator`: the validator is in the attesting set of `epoch`. -/
-def isAttestingValidator (s : RingState preset) (index : ValidatorIndex) (epoch : Epoch) :
-    Except RingError Bool := do
-  return (← getActiveValidatorIndices s epoch).contains index
 
 /-- `get_eligible_validator_indices` [Modified in PQ]: the previous epoch's attesting set, and
 the slashed validators not yet withdrawable, in registry order. -/
@@ -691,12 +691,10 @@ def upgradeAttestingSets (rc : RingConfig) (post : BeaconState preset .pq) :
 /-! ## Proposers (beacon-chain.md, Modified `get_beacon_proposer_indices`) -/
 
 /-- `get_beacon_proposer_indices` [Modified in PQ]: proposers drawn by effective balance from the
-validators active at `epoch` and not slashed, in the attesting set or not, in registry order. -/
+attesting candidates of `epoch`, in the attesting set or not (b471df7f2). -/
 def getBeaconProposerIndices (s : RingState preset) (epoch : Epoch) :
     Except RingError (Vector ValidatorIndex preset.SLOTS_PER_EPOCH.toNat) := do
-  let indices ← arith ((s.beacon.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
-    if isActiveValidator validator epoch && !validator.slashed then some index else none).mapM
-      ofNatChecked)
+  let indices := getAttestingCandidates s epoch
   let seed ← accessor (getSeed s.beacon epoch DOMAIN_BEACON_PROPOSER)
   accessor (computeProposerIndices s.beacon epoch seed indices.toArray)
 
