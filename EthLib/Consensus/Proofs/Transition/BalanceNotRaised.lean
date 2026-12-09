@@ -381,6 +381,24 @@ theorem seatPass_kept {config : Config} {pq : .pq ≤ fork}
   ⟨(kept_seatPass prunedOk seatedOk exited).1, (kept_seatPass prunedOk seatedOk exited).2.1,
     (kept_seatPass prunedOk seatedOk exited).2.2.2.1⟩
 
+/-- From PQ, the seat pass keeps the slashed balances, the flags, the scores, the historical roots
+and summaries, and the churn carried for deposits. -/
+theorem seatPass_fields {config : Config} {pq : .pq ≤ fork}
+    {pruned seated : BeaconState preset fork}
+    (prunedOk : pruneAttesterRecords state pq = .ok pruned)
+    (seatedOk : processSeatUpdates config pruned pq = .ok seated)
+    (exited : exitUnseatedEntrants config seated pq = .ok after) :
+    after.slashings = state.slashings ∧
+      after.previousEpochParticipation = state.previousEpochParticipation ∧
+      after.currentEpochParticipation = state.currentEpochParticipation ∧
+      after.inactivityScores = state.inactivityScores ∧
+      after.historicalRoots = state.historicalRoots ∧
+      after.historicalSummaries = state.historicalSummaries ∧
+      after.depositBalanceToConsume = state.depositBalanceToConsume := by
+  obtain ⟨-, -, -, -, scores, slashings, previous, current, roots, summaries, churn⟩ :=
+    kept_seatPass prunedOk seatedOk exited
+  exact ⟨slashings, previous, current, scores, roots, summaries, churn⟩
+
 /-- The registry updates keep the balances, at every fork. -/
 theorem processRegistryUpdates_balances
     (computed : processRegistryUpdates config state = .ok after) :
