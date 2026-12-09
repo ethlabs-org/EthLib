@@ -74,6 +74,18 @@ theorem Run.validatorCap_mono {x y : ForkedBeaconState preset}
       capBoundAt preset x.fork v ≤ capBoundAt preset y.fork w :=
   (CapStep.run run caps).1.monotone i v found
 
+/-- From PQ, an existing validator's cap cannot decrease along a run.
+
+The cap of a compounding validator is its stored maximum, which only rises. -/
+theorem Run.withdrawalMax_mono_of_pq {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (caps : CapOrder preset) (start : .pq ≤ x.fork)
+    (i : Nat) (v : Validator)
+    (found : x.state.validators.data[i]? = some v) :
+    ∃ w, y.state.validators.data[i]? = some w ∧
+      withdrawalMaxEffectiveBalance preset x.fork v ≤
+        withdrawalMaxEffectiveBalance preset y.fork w :=
+  (CapStep.run run caps).1.stored start i v found
+
 /-- The bound at an existing index cannot decrease during an epoch. -/
 theorem processEpoch_validatorCap_mono {f : Fork} {s t : BeaconState preset f}
     (ok : processEpoch config checks s = .ok t)
