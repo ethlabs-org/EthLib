@@ -42,10 +42,6 @@ theorem getAttestingSet_of_writeCircular {state : BeaconState preset fork} {late
     by
   unfold getAttestingSet at readOk ⊢
   dsimp only at readOk ⊢
-  by_cases early : read < state.forkVersions.epoch
-  · simp only [early, ↓reduceIte] at readOk ⊢
-    exact .inr readOk
-  simp only [early, ↓reduceIte] at readOk ⊢
   by_cases same : epoch % preset.ATTESTING_SET_EPOCHS = read % preset.ATTESTING_SET_EPOCHS
   · -- The slot of the written epoch holds the written set, whose epoch must be the read.
     rw [show readCircular ring read = .ok written by
