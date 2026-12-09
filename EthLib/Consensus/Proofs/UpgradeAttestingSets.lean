@@ -1,7 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.AttestingSetUpdate
-public import EthLib.Consensus.Proofs.Mutators
+public import EthLib.Consensus.Proofs.Transition.UpgradeMergeTotal
 public import EthLib.Consensus.Transition.UpgradePq
 
 /-!
@@ -191,6 +191,32 @@ theorem computeUpgradeAttestingSet_spec {post : BeaconState preset .pq} {epoch :
       ((getCoreEntrants_nodup entrantsOk candidatesNodup).sublist (List.take_sublist _ _))
   · exact registered.sublist sublist
 
+/-- The upgrade's writes of the attesting sets give well formed sets.
+
+They start from a ring of empty sets, and need registered indices without repeats. -/
+theorem upgradeAttestingSets_attestingSetsWellFormed {p q : BeaconState preset .pq}
+    (ok : upgradeAttestingSets config p = .ok q)
+    (empty : ∀ late : Fork.pq ≤ Fork.pq, p.attestingSets late = Vector.replicate _ default)
+    (registered :
+      ((p.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)).Nodup) :
+    AttestingSetsWellFormed q := by
+  unfold upgradeAttestingSets at ok
+  obtain ⟨_, -, folded⟩ := bind_ok_iff.mp ok
+  -- Each write keeps the sets well formed and the registrations.
+  have held : AttestingSetsWellFormed q ∧
+      ((q.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)).Nodup := by
+    refine foldlM_ok_invariant (fun s : BeaconState preset .pq => AttestingSetsWellFormed s ∧
+        ((s.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)).Nodup)
+      ?_ (⟨AttestingSetsWellFormed.of_replicate empty, registered⟩ : _ ∧ _) folded
+    intro s nextEpoch t ⟨wellFormed, distinct⟩ step
+    obtain ⟨attestingSet, setOk, step⟩ := bind_ok_iff.mp step
+    obtain ⟨ring, ringOk, step⟩ := bind_ok_iff.mp step
+    simp only [pure, Except.pure, Except.ok.injEq] at step
+    subst step
+    obtain ⟨setEpoch, setActive, setNodup⟩ := computeUpgradeAttestingSet_spec setOk
+    exact ⟨wellFormed.of_writeCircular ringOk setEpoch (setNodup distinct) setActive, distinct⟩
+  exact held.1
+
 /-- The upgrade of a merged Heze state gives well formed attesting sets.
 
 It needs registered indices without repeats. -/
@@ -201,82 +227,35 @@ theorem upgradeToPqMerged_attestingSetsWellFormed {pre : BeaconState preset .heg
     AttestingSetsWellFormed post := by
   unfold upgradeToPqMerged at ok
   obtain ⟨validators, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨payments, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨withdrawals, -, ok⟩ := bind_ok_iff.mp ok
   dsimp only at ok
   split at ok
-  · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨_, _, _, _, written, foldOk, _, _, drawn⟩ := ok
-    subst drawn
-    -- Each write keeps the sets well formed and the registrations.
-    have held : AttestingSetsWellFormed written ∧
-        ((written.validatorPqRegistrations (by decide)).data.toList.map
-          (·.validatorIndex)).Nodup := by
-      refine foldlM_ok_invariant (fun s : BeaconState preset .pq => AttestingSetsWellFormed s ∧
-          ((s.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)).Nodup)
-        ?_ (⟨AttestingSetsWellFormed.of_replicate fun _ => rfl, registered⟩ : _ ∧ _) foldOk
-      intro s nextEpoch t ⟨wellFormed, distinct⟩ step
-      obtain ⟨attestingSet, setOk, step⟩ := bind_ok_iff.mp step
-      obtain ⟨ring, ringOk, step⟩ := bind_ok_iff.mp step
-      simp only [Except.ok.injEq] at step
-      subst step
-      obtain ⟨setEpoch, setActive, setNodup⟩ := computeUpgradeAttestingSet_spec setOk
-      exact ⟨wellFormed.of_writeCircular ringOk setEpoch (setNodup distinct) setActive, distinct⟩
-    exact ⟨held.1.nodup, held.1.inRange, held.1.active⟩
-  · simp [liftSsz, bind, Except.bind, Except.mapError] at ok
+  case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+  simp only [pure, Except.pure, bind, Except.bind] at ok
+  split at ok
+  · cases ok
+  rename_i sets setsOk
+  split at ok
+  · cases ok
+  simp only [Except.ok.injEq] at ok
+  subst ok
+  rw [liftAccessor, mapError_ok_iff] at setsOk
+  -- The lookahead writes no read of a set.
+  have held := upgradeAttestingSets_attestingSetsWellFormed setsOk (fun _ => rfl) registered
+  exact ⟨held.nodup, held.inRange, held.active⟩
 
 /-- The merge of consolidation entries keeps the registered indices without repeats.
 
-Its loops write balances and validators only, and it then drops the consolidation entries. -/
+It only drops the consolidation entries. -/
 theorem mergeConsolidationRegistrations_registered_nodup
     {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged)
     (registered :
       ((pre.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)).Nodup) :
     ((merged.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)).Nodup := by
-  unfold mergeConsolidationRegistrations at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨epoch, -, ok⟩ := ok
-  obtain ⟨⟨first, targetOf⟩, firstFold, ok⟩ := ok
-  obtain ⟨second, secondFold, ok⟩ := ok
-  simp only [pure, Except.pure, Except.ok.injEq] at ok
-  subst ok
-  have one : first.validatorPqRegistrations (by decide) =
-      pre.validatorPqRegistrations (by decide) := by
-    refine foldlM_ok_invariant
-      (fun (bt : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) =>
-        bt.1.validatorPqRegistrations (by decide) = pre.validatorPqRegistrations (by decide))
-      ?_ (b := (pre, [])) rfl firstFold
-    intro ⟨b, t⟩ registration ⟨b', t'⟩ frame step
-    dsimp only at frame step ⊢
-    repeat' first
-      | (simp only [bind_ok_iff] at step)
-      | (split at step)
-      | (obtain ⟨_, _, step⟩ := step)
-    all_goals try exact frame
-    all_goals
-      try (obtain ⟨_, set⟩ := increaseBalance_ok ‹increaseBalance _ _ _ = _›
-           obtain ⟨_, rfl⟩ := setBalance_ok set
-           clear set)
-      try (obtain ⟨_, rfl⟩ := setBalance_ok ‹BeaconState.setBalance _ _ _ = _›)
-      try (obtain ⟨_, rfl⟩ := setValidator_ok ‹BeaconState.setValidator _ _ _ = _›)
-    all_goals exact frame
-  have two : second.validatorPqRegistrations (by decide) =
-      first.validatorPqRegistrations (by decide) := by
-    refine foldlM_ok_invariant (fun b : BeaconState preset .hegota =>
-        b.validatorPqRegistrations (by decide) = first.validatorPqRegistrations (by decide))
-      ?_ rfl secondFold
-    intro b target b' frame step
-    repeat' first
-      | (simp only [bind_ok_iff] at step)
-      | (split at step)
-      | (obtain ⟨_, _, step⟩ := step)
-    all_goals first
-      | exact absurd step (by simp [throw, throwThe, MonadExceptOf.throw])
-      | (obtain ⟨_, rfl⟩ := setValidator_ok step
-         exact frame)
-  -- The kept entries are a sublist of the registrations.
-  have same := two.trans one
-  refine (registered.sublist ?_)
-  rw [← same]
+  rw [(mergeConsolidationRegistrations_keeps ok).2.1]
+  refine registered.sublist ?_
   simp only [Array.toList_filter]
   exact List.filter_sublist.map _
 
