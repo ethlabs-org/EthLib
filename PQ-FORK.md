@@ -2630,3 +2630,25 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
   T-bdd057f0's `review/pq-b002-switch/SwitchRaiseControl.lean` (`work/caspar/pq-b002-switch-control` a9c92b69b) is the counterexample: cap 2048 ETH, balance 2100 ETH, and `min(balance, cap)` goes from 2048 to 2100 ETH.
 - **A narrowed lemma, not a headline cut (r480, r485):** the only reader outside Reserved, `guardedReplay_consolidationRequest` (BlockFold), takes `early : fork < .glamsterdam` and gives both premises. The Apriori headlines take `y.fork < .glamsterdam`, so none narrows. No PQ funding term goes in: the PQ switch jump is cut in these lemmas, not covered.
 - **With them, `pendingRaise_kept`** (Operations) bounds the raised effective balance by `withdrawalMaxEffectiveBalance preset fork w`, the cap that `increaseFrozenEffectiveBalance` now reads, in place of `getMaxEffectiveBalance preset w` (r461).
+
+## The effective-balance fall reads the largest cap and a clip to the cap at `T`
+
+- **Declarations:** `effectiveFall_le` (`Proofs/Transition/EffectiveFall`), `processOperations_floor` (`Proofs/Transition/BlockCredits`).
+- **New:** `effectiveFall_le_of_lt_pq`, which keeps the pre-PQ statement for its reader `QuorumDriftBound`.
+- **Before:** `maskCap` was `MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP × (MAX_EFFECTIVE_BALANCE_ELECTRA − MIN_ACTIVATION_BALANCE)` from Electra.
+  The fall of a voter was bounded by `fall v + credit term`.
+  `processOperations_floor` asked every validator's effective balance to be within its cap.
+- **After:** `maskCap` reads `capMaxAt preset P.fork` in place of `MAX_EFFECTIVE_BALANCE_ELECTRA` (r644).
+  So it is 0 before Electra, 16128 ETH from Electra and 65280 ETH from PQ on mainnet.
+  The fall bound adds `clip v`, which is the effective balance at `P` minus the cap of the validator read at `T`, and 0 when `T` has no such index.
+  `processOperations_floor` asks for the cap only for a validator without compounding credentials.
+  `effectiveFall_le_of_lt_pq` takes `early : P.fork < .pq`, drops `delays`, and concludes the old bound, with no clip and with `MAX_EFFECTIVE_BALANCE_ELECTRA` in `maskCap`.
+- **Reason:** from PQ the cap of a compounding validator is stored in its credentials (b002504af pq/beacon-chain.md, `get_max_effective_balance`), and the update pass lowers an effective balance above that cap to it.
+  The cap read at `T` does not fall later in the epoch (`Run.withdrawalMax_mono_of_pq`, 7ee9c97e9), so the clip at the end of the epoch is at most `clip v`.
+  The cap read at `y` does not bound the fall: an update clips 100 ETH to 64 ETH, and a later self-switch raises the cap to 8192 ETH, so a clip at `y` reads 0.
+  Before PQ an effective balance stays within its cap from genesis, so the clip is 0 and the old statement holds.
+  Whether the clip is 0 on every run from genesis across PQ is open; a proof would make it a corollary, not a premise.
+  The forms are on workbench#13 (7561539747), accepted by the GPT reviewer.
+- **Evidence:** `review/pq-b002-effective-fall/MaskCapControl.lean`, kernel-checked on mainnet values with a setter and a record update, not a run from genesis.
+  A validator whose switch stores the PQ maximum has cap 8192 ETH (`reswitched_cap`, `grown_capped`), so one queued partial pays it 8160 ETH, above the Electra band of 2016 ETH (`owed_exceeds`).
+  The sweep bound is 16128 ETH before PQ and 65280 ETH from PQ (`old_maskCap`, `new_maskCap`, `capMaxAt_hegota`).

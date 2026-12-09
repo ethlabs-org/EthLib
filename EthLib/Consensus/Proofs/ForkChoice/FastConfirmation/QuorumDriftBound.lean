@@ -290,9 +290,9 @@ theorem quorumDrift_le_quorumReserve
            else inc + 2 * preset.downwardBand + syncP v.toNat +
              min (pc v + deposit v) (below v)) :=
     by
-      have fallLe := effectiveFall_le genesis history edge tailP tailS caps bands withdrawDelay
-        (fun pq => absurd pq (Nat.not_le_of_lt early)) hysteresis within middleEpoch callEpoch next
-        single counted (fun v => pc v + deposit v)
+      have fallLe := effectiveFall_le_of_lt_pq genesis history edge tailP tailS caps bands
+        withdrawDelay hysteresis within middleEpoch callEpoch next early single counted
+        (fun v => pc v + deposit v)
         (fun v => (lossSide v).trans (by
           -- Before PQ the ledger's seats are the sync committee's seats.
           simp only [altair, early, and_self, syncSeats, ↓reduceDIte]
