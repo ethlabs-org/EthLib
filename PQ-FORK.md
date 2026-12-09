@@ -787,7 +787,10 @@ This is an assumption, not a proof, like the honest XMSS votes above.
 - **Key:** the verifier reads the key of the proposer's first registration in `validator_pq_registrations`.
   An honest validator registers its own XMSS public key (EIP-8483, proof of possession at leaf 0).
   The PQ upgrade copies the Heze registrations unchanged (`upgradeToPq`, `validatorPqRegistrations := pre…`), so a key registered before the upgrade is the key that the state the upgrade produces reads.
-  With no registration the key reads as zero, and the premise fails; the premise therefore also assumes that the proposer's registration is its own and is found first.
+  The premise states verification under the key that this lookup returns, and nothing more.
+  It does not prove that the key belongs to the proposer: that the first-match registration is the proposer's own is assumed.
+  With no registration the lookup returns the zero key.
+  That `leanXmssVerify` rejects every signature under the zero key is not proved either, so a missing registration is excluded by assumption, not by a result.
 - **Leaf:** `leanXmssVerify` rejects leaves below `XMSS_RESERVED_LEAVES`.
   The guide's protection rules (validator.md, *Protection best practices*) require every message the beacon chain verifies to use a leaf at or above it, so the honest signer's leaf passes that test.
 - **Cryptography:** that `xmss_sign` at an unreserved leaf yields a signature that leanXMSS verifies under the matching public key is assumed here.
