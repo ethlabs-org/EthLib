@@ -1237,7 +1237,8 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
     (fresh : forked.state.slot.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∃ whistled raised, FreshCharge start step budget startEpoch blocks forked.state whistled
         raised)
-    (delays : config.UpgradeDelayFits)
+    -- An upgrade to PQ needs a positive unregistered delay, at least the withdrawal delay.
+    (delays : .pq ≤ after.fork → config.UpgradeDelayFits)
     -- At the first slot of an epoch, no validator has signed in it yet.
     (quiet : forked.state.slot.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 →
       QuietCurrent forked.state ∧ 0 < (getCurrentEpoch forked.state).toNat)
@@ -1293,7 +1294,8 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
     (Internal.CapStep.processUpgrades run.caps computed).slashed_exit_assigned run.withdrawable
       holds.exiting,
     holds.queued.processUpgrades (fun before _ heze => holds.registrations heze before)
-      (fun _ _ => ⟨delays.delay, Nat.lt_of_lt_of_le run.withdrawable delays.delay⟩) computed,
+      (fun _ pq => ⟨(delays pq).delay, Nat.lt_of_lt_of_le run.withdrawable (delays pq).delay⟩)
+      computed,
     holds.flagged.of_processUpgrades holds.wellFormed (fun _ _ => quiet first) computed,
     processUpgrades_induction
       (property := fun z => ∀ heze : .hegota ≤ z.fork, z.fork < .pq →
@@ -1330,7 +1332,7 @@ theorem ChainHolds.of_advanceSlotAcross {start : RunStart} {step : BlockStep}
       ∀ cached, processSlot forked.state = .ok cached → .pq ≤ forked.fork →
         preset.reserveIssuanceAt config cached = 0)
     -- An upgrade to PQ needs a positive unregistered delay, at least the withdrawal delay.
-    (delays : config.UpgradeDelayFits)
+    (delays : .pq ≤ next.fork → config.UpgradeDelayFits)
     (computed : advanceSlotAcross config checks forked = .ok next) :
     ChainHolds config start step budget startEpoch blocks next.state := by
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed

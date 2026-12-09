@@ -175,25 +175,30 @@ L5's reserve charge removes it. -/
 theorem ChainHolds.of_advanceSlotsAcross {start : RunStart} {step : BlockStep}
     {budget epochs lastEpoch startEpoch blocks : Nat}
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
-    (fits : startEpoch + epochs ≤ lastEpoch) (delays : config.UpgradeDelayFits) :
+    (fits : startEpoch + epochs ≤ lastEpoch) :
     ∀ (count : Nat) {forked next : ForkedBeaconState preset},
       ChainHolds config start step budget startEpoch blocks forked.state →
       (forked.state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs →
       SignersAtEnds config checks forked count → ReserveFree config checks forked count →
+      -- An upgrade to PQ on the way needs the delays to fit, so only a run that reaches PQ does.
+      (.pq ≤ next.fork → config.UpgradeDelayFits) →
       advanceSlotsAcross config checks count forked = .ok next →
       ChainHolds config start step budget startEpoch blocks next.state
-  | 0, forked, next, holds, _, _, _, computed => by
+  | 0, forked, next, holds, _, _, _, _, computed => by
     simp only [advanceSlotsAcross, pure, Except.pure, Except.ok.injEq] at computed
     subst computed
     exact holds
-  | count + 1, forked, next, holds, within, signers, reserve, computed => by
+  | count + 1, forked, next, holds, within, signers, reserve, delays, computed => by
     obtain ⟨reached, reachedOk, rest⟩ := bind_ok_iff.mp computed
+    -- The rest of the run does not move the fork back, so a slot at PQ ends the run at PQ.
+    have reachedDelays : .pq ≤ reached.fork → config.UpgradeDelayFits := fun pq =>
+      delays (Nat.le_trans pq (fork_le_of_chainSteps (advanceSlotsAcross_chainSteps rest)))
     have stepWithin : (forked.state.slot.toNat + 1) / preset.SLOTS_PER_EPOCH.toNat ≤
         startEpoch + epochs :=
       (Nat.div_le_div_right (by omega)).trans within
     have reachedHolds := ChainHolds.of_advanceSlotAcross conditions fits holds stepWithin
-      (signers 0 (Nat.succ_pos _) forked rfl) (reserve 0 (Nat.succ_pos _) forked rfl) delays
-      reachedOk
+      (signers 0 (Nat.succ_pos _) forked rfl) (reserve 0 (Nat.succ_pos _) forked rfl)
+      reachedDelays reachedOk
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp reachedOk
     have reachedSlot : reached.state.slot.toNat = forked.state.slot.toNat + 1 := by
       rw [processUpgrades_slot upgraded]
@@ -203,11 +208,11 @@ theorem ChainHolds.of_advanceSlotsAcross {start : RunStart} {step : BlockStep}
         advanceSlotsAcross config checks (steps + 1) forked = .ok after := fun afterOk => by
       simp only [advanceSlotsAcross, reachedOk, bind, Except.bind]
       exact afterOk
-    exact ChainHolds.of_advanceSlotsAcross conditions fits delays count reachedHolds
+    exact ChainHolds.of_advanceSlotsAcross conditions fits count reachedHolds
       (by rwa [reachedSlot, Nat.add_right_comm, Nat.add_assoc])
       (fun steps below after afterOk => signers (steps + 1) (by omega) after (shifted afterOk))
       (fun steps below after afterOk => reserve (steps + 1) (by omega) after (shifted afterOk))
-      rest
+      delays rest
 
 /-! ## The bounds across one block -/
 
@@ -725,8 +730,8 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
   have laterNat := later
   -- The slots before the block keep the facts, with the same count of blocks.
   have advancedHolds : ChainHolds config start step budget startEpoch blocks advanced :=
-    ChainHolds.of_advanceSlotsAcross conditions fits delays _ holds
-      (by rwa [Nat.add_sub_cancel' laterNat.le]) signers reserve advancedOk
+    ChainHolds.of_advanceSlotsAcross conditions fits _ holds
+      (by rwa [Nat.add_sub_cancel' laterNat.le]) signers reserve (fun _ => delays) advancedOk
   -- The block keeps the slot, so the epoch too.
   have afterSlot : after.slot = advanced.slot := (frame_processBlock blockOk).slot
   have epochEq : getCurrentEpoch after = getCurrentEpoch advanced := by
@@ -1175,12 +1180,12 @@ theorem slashValidator_total_of_block [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
     -- The withdrawal delay is positive, and an increment is at most the least balance to activate.
     (withdrawable : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
-    -- An upgrade to PQ needs a positive unregistered delay, at least the withdrawal delay.
-    (delays : config.UpgradeDelayFits)
     -- The facts of a chain hold before the slots that lead to the block.
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
     {fork : Fork} {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} {advanced turn : BeaconState preset fork} {j : Nat}
+    -- Only for a block at PQ, the upgrade on its slots needs the delays to fit.
+    (delays : .pq ≤ fork → config.UpgradeDelayFits)
     (advancedOk : advanceSlotsAcross config checks
       (block.slot.toNat - forked.state.slot.toNat) forked = .ok ⟨fork, advanced⟩)
     (later : forked.state.slot.toNat < block.slot.toNat)
@@ -1200,8 +1205,8 @@ theorem slashValidator_total_of_block [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
     ∃ after, slashValidator config turn index = .ok after := by
   -- The slots keep the facts of the chain, and one more block fits its count.
   have advancedHolds : ChainHolds config start step budget startEpoch blocks advanced :=
-    ChainHolds.of_advanceSlotsAcross conditions fits delays _ holds
-      (by rwa [Nat.add_sub_cancel' later.le]) signers reserve advancedOk
+    ChainHolds.of_advanceSlotsAcross conditions fits _ holds
+      (by rwa [Nat.add_sub_cancel' later.le]) signers reserve delays advancedOk
   have advancedSlot : advanced.slot.toNat = block.slot.toNat := by
     have := advanceSlotsAcross_slot _ advancedOk
     dsimp only at this

@@ -166,7 +166,7 @@ private theorem advanceSlotsAcross_chain
         stepSized stepWithin stepSigners stepReserve quotients stepDraws stepUpgradeDraws
         stepLimit
       exact ⟨next, nextOk, ChainHolds.of_advanceSlotAcross conditions fits holds stepWithin
-        stepSigners stepReserve delays nextOk⟩)
+        stepSigners stepReserve (fun _ => delays) nextOk⟩)
     count holds within (fun steps below reached reachedOk =>
       ⟨signers steps below reached reachedOk, (draws steps below reached reachedOk).1,
         (draws steps below reached reachedOk).2, sized steps below reached reachedOk,
