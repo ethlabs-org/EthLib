@@ -47,7 +47,8 @@ theorem reservePotential_processUpgrades {budget active high : Nat} {chained : B
     preset.reservePotential config budget active high chained y.state ≤
       preset.reservePotential config budget active high chained x.state +
         preset.reserveStart config budget active high chained (getCurrentEpoch y.state).toNat :=
-  (reservePotential_le_start within funded distinct carried queued).trans (Nat.le_add_left _ _)
+  (reservePotential_le_start within (Nat.le_trans funded (by omega)) distinct carried queued).trans
+    (Nat.le_add_left _ _)
 
 
 /-! ## The balances of a PQ block -/
