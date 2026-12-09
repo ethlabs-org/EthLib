@@ -2558,11 +2558,64 @@ theorem consolidationSite_epoch_total {x y : ForkedBeaconState preset}
               (Nat.lt_trans middleEarly (by decide))
             exact second.trans first
 
+/-- Each consolidation site of a list of requests keeps the attester records of its input. -/
+private theorem consolidationRequestsSites_records {fork : Fork}
+    {electra : .pectra ≤ fork} {s t : BeaconState preset fork}
+    {sites : List (ForkedBeaconState preset)} {requests : List ConsolidationRequest}
+    (ok : consolidationRequestsSites config electra s requests = .ok (t, sites))
+    (site : ForkedBeaconState preset) (member : site ∈ sites) :
+    ∃ u : BeaconState preset fork, site = ⟨fork, u⟩ ∧ u.attesterRecords = s.attesterRecords := by
+  induction requests generalizing s sites with
+  | nil => cases ok; simp at member
+  | cons request rest ih =>
+    simp only [consolidationRequestsSites, bind_ok_iff, pure, Except.pure,
+      Except.ok.injEq, Prod.mk.injEq] at ok
+    obtain ⟨next, stepped, ⟨last, later⟩, replayed, rfl, rfl⟩ := ok
+    rcases List.mem_append.mp member with first | tail
+    · exact ⟨s, consolidationRequestSites_input site first, rfl⟩
+    · obtain ⟨u, same, kept⟩ := ih replayed tail
+      exact ⟨u, same, kept.trans (attesterRecords_processConsolidationRequest stepped)⟩
+
+/-- From Gloas each consolidation site of a block keeps the attester records of the block's input:
+the sites lie in the parent payload, whose requests write no record. -/
+private theorem blockConsolidationSites_records {fork : Fork}
+    {engine : ExecutionEngine preset fork} {s : BeaconState preset fork}
+    {block : BeaconBlock preset fork} {sites : List (ForkedBeaconState preset)}
+    (gloas : .glamsterdam ≤ fork)
+    (ok : blockConsolidationSites config checks engine s block = .ok sites)
+    (site : ForkedBeaconState preset) (member : site ∈ sites) :
+    ∃ u : BeaconState preset fork, site = ⟨fork, u⟩ ∧ u.attesterRecords = s.attesterRecords := by
+  unfold blockConsolidationSites at ok
+  split at ok
+  · rename_i electra
+    exact absurd gloas (Nat.not_le_of_lt electra.2)
+  have electra : .pectra ≤ fork := Nat.le_trans (by decide) gloas
+  unfold parentConsolidationSites at ok
+  split at ok
+  · cases ok
+    simp at member
+  simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+  obtain ⟨settled, settledOk, deposited, depositedOk, withdrawn, withdrawnOk, ⟨last, recorded⟩,
+    replayed, rfl⟩ := ok
+  have one : settled.attesterRecords = s.attesterRecords := by
+    rw [settleParentPayment_eq settledOk]
+  have two : deposited.attesterRecords = settled.attesterRecords :=
+    foldlM_ok_rel (fun a b : BeaconState preset fork => b.attesterRecords = a.attesterRecords)
+      (fun _ => rfl) (fun one two => two.trans one)
+      (fun _ _ _ h => attesterRecords_processDepositRequest h) depositedOk
+  have three : withdrawn.attesterRecords = deposited.attesterRecords :=
+    foldlM_ok_rel (fun a b : BeaconState preset fork => b.attesterRecords = a.attesterRecords)
+      (fun _ => rfl) (fun one two => two.trans one)
+      (fun _ _ _ h => attesterRecords_processWithdrawalRequest h) withdrawnOk
+  obtain ⟨u, same, kept⟩ := consolidationRequestsSites_records replayed site member
+  exact ⟨u, same, kept.trans (three.trans (two.trans one))⟩
+
 /-- A consolidation site reads the consolidation churn of the input state of a step of the run.
 
-It holds up to PQ: from Gloas the churn still reads only the total active balance. -/
+It holds at every fork: from Gloas the churn still reads only the total active balance, and from
+PQ the active indices read the attester records, which the requests before a site keep. -/
 theorem consolidationSite_rate_beforePq {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (early : y.fork < .pq)
+    (tail : Run config checks x y)
     (site : ForkedBeaconState preset) (member : site ∈ tail.consolidationSites) :
     ∃ (u w : ForkedBeaconState preset) (step : Step config checks u w), tail.Contains step ∧
       (.pectra ≤ site.fork → .pectra ≤ u.fork) ∧
@@ -2571,9 +2624,8 @@ theorem consolidationSite_rate_beforePq {x y : ForkedBeaconState preset}
   induction tail with
   | nil => simp [Run.consolidationSites] at member
   | @snoc middle last pre step ih =>
-    have middleEarly := Nat.lt_of_le_of_lt step.chainStep.fork_le early
     rcases List.mem_append.mp member with previous | current
-    · obtain ⟨u, w, found, contained, forks, rate⟩ := ih middleEarly previous
+    · obtain ⟨u, w, found, contained, forks, rate⟩ := ih previous
       exact ⟨u, w, found, .earlier contained step, forks, rate⟩
     · cases step with
       | slot ok => simp [Step.consolidationSites] at current
@@ -2586,9 +2638,22 @@ theorem consolidationSite_rate_beforePq {x y : ForkedBeaconState preset}
           obtain ⟨u, rfl, kept⟩ := blockConsolidationSites_prefix replay site current
           have epoch : getCurrentEpoch u = getCurrentEpoch before := by
             simp only [getCurrentEpoch, kept.active.1]
-          have total := total_active_congr
-            (kept.active.2.mono (getCurrentEpoch_le_activityFixedEpoch before)) epoch
-            kept.effective middleEarly middleEarly
+          -- From PQ the sites keep the attester records of the block's input.
+          have records : ∀ (pq : .pq ≤ fork) (pq' : .pq ≤ fork),
+              u.attesterRecords pq' = before.attesterRecords pq := by
+            intro pq _
+            obtain ⟨v, same, keptRecords⟩ :=
+              blockConsolidationSites_records (Nat.le_trans (by decide) pq) replay _ current
+            obtain rfl : v = u := by cases same; rfl
+            rw [keptRecords]
+          -- The active-index test is ordinary activity at every fork.
+          have forkActive : ForkActiveKept (getCurrentEpoch before) before u := by
+            intro e le position
+            have same := kept.active.2.mono (getCurrentEpoch_le_activityFixedEpoch before) e le
+              position
+            simp only [isActiveAt] at same
+            simpa only [isActiveAtFork, isActiveValidatorAtFork] using same
+          have total := total_active_congr_atFork forkActive epoch kept.effective records
           refine ⟨_, _, _, .last pre (.block engine signed due applied), id, ?_⟩
           intro rate computed
           -- The churn reads only the fork and the total active balance, at Gloas too.
@@ -2598,13 +2663,13 @@ theorem consolidationSite_rate_beforePq {x y : ForkedBeaconState preset}
 
 /-- A consolidation site reads the consolidation churn of the input state of a step of the run. -/
 theorem consolidationSite_rate {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (early : y.fork < .glamsterdam)
+    (tail : Run config checks x y) (_early : y.fork < .glamsterdam)
     (site : ForkedBeaconState preset) (member : site ∈ tail.consolidationSites) :
     ∃ (u w : ForkedBeaconState preset) (step : Step config checks u w), tail.Contains step ∧
       (.pectra ≤ site.fork → .pectra ≤ u.fork) ∧
       ∀ rate : Gwei, getConsolidationChurnLimit config site.state = .ok rate →
         getConsolidationChurnLimit config u.state = .ok rate :=
-  consolidationSite_rate_beforePq tail (Nat.lt_trans early (by decide)) site member
+  consolidationSite_rate_beforePq tail site member
 
 private theorem exit_site_total_eq {fork : Fork} {s site : BeaconState preset fork}
     (early : fork < .pq) (kept : SitePrefix s site) :
