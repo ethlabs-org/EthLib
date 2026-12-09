@@ -499,8 +499,9 @@ private theorem passPendingConsolidations_carry {nextEpoch : Epoch} :
 
 /-- Every epoch stage keeps the slot and the consolidation churn carried, at every fork.
 
-The registry updates and the pending deposits are the exceptions, since from PQ they book
-consolidation churn. -/
+The registry updates and the pending deposits are the exceptions.
+
+From PQ they book consolidation churn. -/
 theorem EpochStage.Edge.consolidationBalanceToConsume_eq {config : Config}
     {checks : SignatureChecks} {stage : EpochStage} {s t : BeaconState preset fork}
     (edge : Edge config checks stage s t)
@@ -1225,8 +1226,9 @@ private theorem churnQueue_left_le {earliest first churn carried amount epoch le
     omega
   · omega
 
-/-- From PQ, a seat booking leaves at most the larger of the carried consolidation churn and the
-churn of the state it books on.
+/-- From PQ, a seat booking leaves the carried consolidation churn within a bound.
+
+The bound is the larger of the carried churn and the churn of the state it books on.
 
 It needs a live epoch, since the booked epoch lies after the seed lookahead. -/
 private theorem moveToAttestingSet_carry {config : Config} {pq : .pq ≤ fork}
@@ -1380,8 +1382,9 @@ theorem replaceSmallestAttestingValidator_consolidationCursor {config : Config}
        cases written
        exact replaceAttestingValidator_consolidationCursor replacedOk limitOk above)
 
-/-- From PQ, the replacement of the smallest attesting validator leaves at most the larger of the
-carried consolidation churn and the churn of the state it starts from. -/
+/-- From PQ, replacing the smallest attesting validator leaves the carried churn within a bound.
+
+The bound is the larger of the carried consolidation churn and the churn of its start state. -/
 private theorem replaceSmallestAttestingValidator_carry {config : Config}
     {pq : .pq ≤ fork} {state after : BeaconState preset fork} {electra : .pectra ≤ fork}
     {index : ValidatorIndex} {amount : Gwei} {won : Bool}
@@ -1441,8 +1444,9 @@ private theorem not_attesting_far' {pq : .pq ≤ fork} {s : BeaconState preset f
   change _ ≤ 18446744073709551615
   omega
 
-/-- From PQ, a pending deposit keeps the attesting set at the current epoch, and the effective
-balance of each attester, so it keeps the consolidation churn.
+/-- From PQ, a pending deposit keeps the consolidation churn.
+
+It keeps the attesting set at the current epoch, and the effective balance of each attester.
 
 At the far-future epoch no validator attests on either side. -/
 private theorem churn_applyPendingDepositPq {config : Config} {checks : SignatureChecks}
@@ -1480,8 +1484,9 @@ private theorem churn_applyPendingDepositPq {config : Config} {checks : Signatur
   have total := getTotalActiveBalance_eq_of_attesting pq slot attesting effective
   simp only [getConsolidationChurnLimit, getBalanceChurnLimit, getActivationExitChurnLimit, total]
 
-/-- From PQ, a pending deposit leaves at most the larger of the carried consolidation churn and the
-churn of the state it starts from.
+/-- From PQ, a pending deposit leaves the carried consolidation churn within a bound.
+
+The bound is the larger of the carried churn and the churn of the state it starts from.
 
 Only a top-up that wins a seat books, and it books at that churn. -/
 private theorem applyPendingDepositPq_carry {config : Config} {checks : SignatureChecks}
@@ -1543,8 +1548,9 @@ private theorem applyPendingDepositPq_carry {config : Config} {checks : Signatur
     obtain ⟨_, rfl⟩ := setValidator_ok set
     exact congrFun kept electra
 
-/-- From PQ, the pending deposits keep the consolidation churn, and leave the carried churn as it
-was or at most the larger of it and that churn. -/
+/-- From PQ, the pending deposits keep the consolidation churn.
+
+They leave the carried churn as it was, or at most the larger of it and that churn. -/
 private theorem processPendingDepositsPq_carry {config : Config} {checks : SignatureChecks}
     {state after : BeaconState preset fork} {pq : .pq ≤ fork} {electra : .pectra ≤ fork}
     (computed : processPendingDeposits config checks state electra
@@ -1773,8 +1779,11 @@ private theorem effective_of_seatBooked {bound : Nat} {s t : BeaconState preset 
   rw [Array.getElem_map, Array.getElem_map, read]
   conv => rhs; rw [← wv]
 
-/-- The seat updates, with the carried consolidation churn: each booking is at the churn of `s`, so
-the carried churn after them is at most the larger of the one before and that churn. -/
+/-- The seat updates, with the carried consolidation churn.
+
+Each booking is at the churn of `s`.
+
+So the carried churn after them is at most the larger of the one before and that churn. -/
 private theorem processSeatUpdates_cursorCarry {config : Config} {pq : .pq ≤ fork}
     {s t : BeaconState preset fork} {electra : .pectra ≤ fork}
     (follow : RecordsFollowActivation s pq)
@@ -2771,8 +2780,9 @@ theorem processEpoch_consolidation_chargedCapped {config : Config} {checks : Sig
 
 /-! ## The consolidation churn carried through an epoch -/
 
-/-- From PQ, the unseated entrants exit without churn, so the carried consolidation churn and each
-effective balance stay. -/
+/-- From PQ, the unseated entrants exit without churn.
+
+So the carried consolidation churn and each effective balance stay. -/
 private theorem exitUnseatedEntrants_carry {config : Config} {s t : BeaconState preset fork}
     (computed : exitUnseatedEntrants config s = .ok t) :
     t.consolidationBalanceToConsume = s.consolidationBalanceToConsume ∧
@@ -2804,14 +2814,27 @@ private theorem effectiveBalanceSum_of_map {f g : Base.Fork} {a : BeaconState pr
   have := congrArg (fun data => (data.toList.map UInt64.toNat).sum) same
   simpa [List.map_map, Function.comp_def] using this
 
-/-- From Electra, one epoch leaves the consolidation churn it carries within the larger of the
-churn it started with and one consolidation churn bound, read on the state it starts from.
+/-- From Electra, one epoch leaves the consolidation churn it carries within a bound.
 
-From PQ the seat refill and the deposit admissions book consolidation churn, each at the churn of
-the stage it runs in. Those stages keep the effective balances, and the pending deposits keep the
-attesting set and the effective balance of each attester, so each churn is at most the bound of the
-input. The frozen raise of the consolidation pass runs after the last booking, and it raises only
-a reserve validator without a seat, which does not attest. Before PQ no stage writes the field.
+The bound is the larger of the churn it started with and one consolidation churn bound.
+
+That bound is read on the state it starts from.
+
+From PQ the seat refill and the deposit admissions book consolidation churn.
+
+Each books at the churn of the stage it runs in.
+
+Those stages keep the effective balances.
+
+The pending deposits keep the attesting set and the effective balance of each attester.
+
+So each churn is at most the bound of the input.
+
+The frozen raise of the consolidation pass runs after the last booking.
+
+It raises only a reserve validator without a seat, which does not attest.
+
+Before PQ no stage writes the field.
 
 The records must be kept, as on every reached state. -/
 theorem processEpoch_consolidationBalanceToConsume_le {config : Config}
@@ -2874,8 +2897,9 @@ theorem processEpoch_consolidationBalanceToConsume_le {config : Config}
       (fun _ _ _ ok => .of_updateRegistryEntryElectra pq ok) pass
   obtain ⟨-, uHeld⟩ := passStep.follow pUnique pHeld
   obtain ⟨-, -, passEffective, passCarry⟩ := registryPassKept_foldlM pass
-  -- The seat updates book at the churn of the pass's result, whose effective balances are those of
-  -- the input.
+  -- The seat updates book at the churn of the pass's result.
+  --
+  -- Its effective balances are those of the input.
   have updatedSum : effectiveBalanceSum updated = effectiveBalanceSum state := by
     rw [effectiveBalanceSum_of_map passEffective, effectiveBalanceSum_of_map
       (congrArg (·.data.map (·.effectiveBalance)) (prunedValidators.trans

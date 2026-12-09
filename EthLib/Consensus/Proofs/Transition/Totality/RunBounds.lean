@@ -132,8 +132,9 @@ structure RunBounded (config : Config) (start : RunStart) (budget elapsed : Nat)
   exitChurn : ∀ electra : .pectra ≤ fork,
     (state.exitBalanceToConsume electra).toNat ≤
       max start.exitChurn (exitChurnBound preset config budget)
-  /-- From Electra, the carried consolidation churn is at most the larger of its start and one
-  churn. -/
+  /-- From Electra, the carried consolidation churn is at most its start or one churn.
+
+  It is at most whichever of the two is larger. -/
   consolidationChurn : ∀ electra : .pectra ≤ fork,
     (state.consolidationBalanceToConsume electra).toNat ≤
       max start.consolidationChurn (consolidationChurnBound preset config budget)

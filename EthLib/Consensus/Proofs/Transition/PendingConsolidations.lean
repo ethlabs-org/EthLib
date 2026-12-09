@@ -3498,8 +3498,9 @@ theorem processBlock {engine : ExecutionEngine preset fork} {block : BeaconBlock
   fun electra =>
     ConsolidationQueueRise.pendingConsolidations_size_processBlock delay ok electra (holds electra)
 
-/-- An epoch keeps the queue within the limit: its pass drops a prefix, and no other stage writes
-the queue. -/
+/-- An epoch keeps the queue within the limit.
+
+Its pass drops a prefix, and no other stage writes the queue. -/
 theorem processEpoch (holds : QueueCapped state)
     (ok : processEpoch config checks state = .ok after) : QueueCapped after := by
   by_cases electra : .pectra ≤ fork
@@ -3529,8 +3530,9 @@ theorem advanceSlot (holds : QueueCapped state)
   · exact of_same (s := run.epoched) rfl (first.processEpoch epochedOk)
   · exact of_same (s := run.epoched) rfl (by rw [same]; exact first)
 
-/-- Every upgrade keeps the queue within the limit: Electra starts it empty, and later upgrades
-carry it. -/
+/-- Every upgrade keeps the queue within the limit.
+
+Electra starts it empty, and later upgrades carry it. -/
 theorem upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (holds : QueueCapped pre.state) (ok : upgradeNext config checks pre = .ok post) :

@@ -834,8 +834,9 @@ def RunStart.mainnet (startEpoch : Nat) : RunStart :=
     --
     -- The carried deposit churn is at most 36 million ETH.
     ceiling := startEpoch + 2 ^ 20, history := 2 ^ 20, depositChurn := 36 * 10 ^ 15,
-    -- The carried exit and consolidation churns and the slashed balances are each at most 36
-    -- million ETH.
+    -- The carried exit and consolidation churns and the slashed balances are each bounded.
+    --
+    -- Each is at most 36 million ETH.
     exitChurn := 36 * 10 ^ 15, consolidationChurn := 36 * 10 ^ 15, slashed := 36 * 10 ^ 15 }
 
 /-- On mainnet, a run from the mainnet start carries at most `2^57` Gwei of consolidation churn. -/

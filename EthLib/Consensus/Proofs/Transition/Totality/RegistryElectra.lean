@@ -46,8 +46,9 @@ def exitChurnCeiling (config : Config) (state : BeaconState preset fork) : Nat :
 
 /-- From Electra, a bound on one consolidation churn of a state, read from its effective balances.
 
-It bounds the churn at every fork, since the total active balance is at most the larger of one
-increment and the sum of the effective balances. -/
+It bounds the churn at every fork.
+
+The total active balance is at most the larger of one increment and the effective balance sum. -/
 def consolidationChurnCeiling (config : Config) (state : BeaconState preset fork) : Nat :=
   max (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
       (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) /
