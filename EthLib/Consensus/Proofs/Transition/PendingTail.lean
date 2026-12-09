@@ -464,7 +464,7 @@ private theorem pendingTail_processRegistryUpdatesElectra {config : Config}
     PendingTail count epoch after := by
   by_cases pq : .pq ≤ fork
   · exact pendingTail_processRegistryUpdatesPq pq run boundary finalized tail
-  have result := processRegistryUpdates_invariant_of_electra electra (Nat.lt_of_not_le pq)
+  have result := processRegistryUpdates_invariant_of_electra electra
     (fun s => PendingTail count epoch s ∧ s.slot = state.slot ∧
       s.finalizedCheckpoint = state.finalizedCheckpoint)
     (fun _ _ s i t before ok => by
