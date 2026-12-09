@@ -14,7 +14,7 @@ Its registry covers the registry changes relevant to the two update caps, and th
 - 0: registered, active, compounding; it gets the only record, so it holds a seat.
 - 1: registered, eligible at epoch 5 and not yet active; the upgrade activates it at epoch 10.
   It gets no attester record because it was not active before the upgrade, so its cap is
-  frozen.
+  frozen. It is registered and active, so it can still be drawn as a proposer.
 - 2: unregistered, active, compounding and not exiting; it stays active, in the reserve.
 - 3: unregistered with BLS credentials; the upgrade exits it at epoch 10, the current epoch.
 - 4: registered, active, compounding; the cap of one record leaves it without a seat.
