@@ -78,8 +78,8 @@ def ExecutionRequests.count (requests : ExecutionRequests preset fork)
 def ExecutionRequests.toGloas (requests : ExecutionRequests preset fork)
     (gloas : .glamsterdam ≤ fork) : ExecutionRequests preset .glamsterdam where
   deposits := ⟨requests.deposits.data, fun before => absurd before (by decide)⟩
-  withdrawals := ⟨requests.withdrawals.data, fun before => absurd before (by decide)⟩
-  consolidations := ⟨requests.consolidations.data, fun before => absurd before (by decide)⟩
+  withdrawals := requests.withdrawals.cast .glamsterdam
+  consolidations := requests.consolidations.cast .glamsterdam
   builderDeposits := fun _ => requests.builderDeposits gloas
   builderExits := fun _ => requests.builderExits gloas
   validatorPqRegistrations := fun heze => absurd heze (by decide)
@@ -91,8 +91,8 @@ def ExecutionRequests.toGloas (requests : ExecutionRequests preset fork)
 def ExecutionRequests.toHeze (requests : ExecutionRequests preset fork)
     (heze : .hegota ≤ fork) : ExecutionRequests preset .hegota where
   deposits := ⟨requests.deposits.data, fun before => absurd before (by decide)⟩
-  withdrawals := ⟨requests.withdrawals.data, fun before => absurd before (by decide)⟩
-  consolidations := ⟨requests.consolidations.data, fun before => absurd before (by decide)⟩
+  withdrawals := requests.withdrawals.cast .hegota
+  consolidations := requests.consolidations.cast .hegota
   builderDeposits := fun _ => requests.builderDeposits (Nat.le_trans (by decide) heze)
   builderExits := fun _ => requests.builderExits (Nat.le_trans (by decide) heze)
   validatorPqRegistrations := fun _ => requests.validatorPqRegistrations heze
@@ -179,38 +179,21 @@ def processParentRequests (config : Config) (checks : SignatureChecks)
     return ← (requests.voluntaryExits pq).data.foldlM (processVoluntaryExitRequest config · pq ·) state
   processParentPqRegistrations state requests
 
-/-- From Heze: the checks of the counts of the PQ registration requests, each against its limit.
-
-Before Heze there is nothing to check. -/
-def ExecutionRequests.checkPqCounts (requests : ExecutionRequests preset fork) :
-    Except TransitionError Unit :=
-  if heze : .hegota ≤ fork then do
-    checkCount (requests.validatorPqRegistrations heze).data.size
-      preset.MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD
-    checkCount (requests.builderPqRegistrations heze).data.size
-      preset.MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD
-    if pq : .pq ≤ fork then
-      checkCount (requests.voluntaryExits pq).data.size preset.MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD
-      checkCount (requests.validatorPreregistrations pq).data.size
-        preset.MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD
-  else pure ()
-
 /-- From Gloas: the state after the payload of a full parent, given its requests.
 
-A builder whose payment is still pending cannot exit by a request of the same payload. -/
+A builder whose payment is still pending cannot exit by a request of the same payload.
+
+The types of the request lists bound their counts, so no count is checked here.
+
+Upstream commit 2465d6cdb moves those limits into the types; [43baf66f3] carries it.
+
+[43baf66f3]: https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/_features/pq/beacon-chain.md#modified-apply_parent_execution_payload -/
 def applyParentExecutionPayload (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
     (requests : ExecutionRequests preset fork) :
     Except TransitionError (BeaconState preset fork) := do
   let parentBid := state.latestExecutionPayloadBid gloas
   let parentSlot := state.latestBlockHeader.slot
-  -- Each list of requests other than deposits holds at most its limit per payload.
-  checkCount requests.withdrawals.data.size preset.MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD
-  checkCount requests.consolidations.data.size preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD
-  checkCount (requests.builderDeposits gloas).data.size
-    preset.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD
-  checkCount (requests.builderExits gloas).data.size preset.MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD
-  requests.checkPqCounts
   -- The payment of the builder is settled before the requests run.
   let state ← settleParentPayment state gloas
   -- Then the requests of the payload run.

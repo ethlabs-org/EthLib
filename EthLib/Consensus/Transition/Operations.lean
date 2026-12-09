@@ -56,7 +56,7 @@ variable {preset : Preset} {fork : Base.Fork}
 theorem aggregationBits_size_le (attestation : Attestation preset fork)
     (before : fork < .pectra) :
     attestation.aggregationBits.bits.size ≤ preset.MAX_VALIDATORS_PER_COMMITTEE.toNat := by
-  have bound := attestation.aggregationBits.bound (Nat.lt_trans before (by decide))
+  have bound := attestation.aggregationBits.bound
   have notElectra : ¬Fork.pectra ≤ fork := fun le =>
     Nat.lt_irrefl _ (Nat.lt_of_lt_of_le before le)
   simpa [maxAttesters, notElectra] using bound
@@ -703,22 +703,12 @@ def processOperationsGloas (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (body : BeaconBlockBody preset fork)
     (gloas : .glamsterdam ≤ fork) (parentSlot : Slot) :
     Except TransitionError (BeaconState preset fork) := do
-  -- Before Heze the block holds no deposit.
-  (if before : fork < .hegota then
-      ensure ((body.deposits before).data.size = 0)
-        (.wrongDepositCount (body.deposits before).data.size 0)
-    else pure ())
   have capella : .shapella ≤ fork := Nat.le_trans (by decide) gloas
-  -- Each list holds at most its limit per block, a check that EIP-7688 asks of a progressive list.
-  checkCount body.proposerSlashings.data.size preset.MAX_PROPOSER_SLASHINGS
-  checkCount body.attesterSlashings.data.size preset.MAX_ATTESTER_SLASHINGS_ELECTRA
-  checkCount body.attestations.data.size preset.MAX_ATTESTATIONS_ELECTRA
+  -- The types of the operation lists bound their counts, as upstream commit 2465d6cdb restores.
+  --
+  -- From PQ the signatures of the attestations and the attester slashings have a cap per block.
   if .pq ≤ fork then
     checkCount (getAttestationSignatureCount body) preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK
-  if before : fork < .pq then
-    checkCount (body.voluntaryExits before).data.size preset.MAX_VOLUNTARY_EXITS
-    checkCount (body.blsToExecutionChanges ⟨capella, before⟩).data.size preset.MAX_BLS_TO_EXECUTION_CHANGES
-    checkCount (body.payloadAttestations ⟨gloas, before⟩).data.size preset.MAX_PAYLOAD_ATTESTATIONS
   -- The proposer slashings, the attester slashings, then the attestations.
   let state ← body.proposerSlashings.data.foldlM (processProposerSlashing config checks) state
   let state ← body.attesterSlashings.data.foldlM (processAttesterSlashing config checks) state

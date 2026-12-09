@@ -115,7 +115,8 @@ instance {preset : Preset} : SszType (PayloadAttestation preset) :=
     (fun (aggregationBits, data, signature) => ⟨aggregationBits, data, signature⟩)
 
 /-- The aggregated votes that a beacon block includes. -/
-abbrev PayloadAttestations (preset : Preset) := ProgressiveList (PayloadAttestation preset)
+abbrev PayloadAttestations (preset : Preset) :=
+  LimitedProgressiveList (PayloadAttestation preset) preset.MAX_PAYLOAD_ATTESTATIONS.toNat
 
 /-- An aggregated vote with the indices of the members that signed, in place of their bits. -/
 structure IndexedPayloadAttestation (preset : Preset) where

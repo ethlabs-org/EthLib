@@ -172,11 +172,8 @@ def isValidIndexedAttestation (config : Config) (checks : SignatureChecks)
   let indices := attestation.attestingIndices.data.toList
   -- The indices are nonempty and strictly increasing: sorted, with each index once.
   --
-  -- From Gloas they number at most `MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT`.
-  --
-  -- EIP-7688 asks for that check, since it makes the list of indices progressive.
-  if indices = [] ∨ indices ≠ sortedSet indices ∨
-      (.glamsterdam ≤ fork ∧ maxAttesters preset fork < indices.length) then
+  -- Their type bounds their count, as upstream commit 2465d6cdb restores.
+  if indices = [] ∨ indices ≠ sortedSet indices then
     return false
   else if pq : .pq ≤ fork then
     -- From PQ: one XMSS signature of `XMSS_SIGNATURE_SIZE` bytes for each index, and nothing else.

@@ -28,9 +28,9 @@ open Base Cryptography.Bls Cryptography.Kzg Serialization.Ssz
 
 /-- From Deneb: the commitments to the blobs of a block.
 
-From Gloas the list has no limit in its type, as EIP-7688 specifies. -/
+From Gloas the list is progressive, as EIP-7688 specifies, and keeps its limit. -/
 abbrev BlobKZGCommitments (preset : Preset) (fork : Fork) :=
-  ForkList .glamsterdam fork KZGCommitment preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat
+  LimitedForkList .glamsterdam fork KZGCommitment preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat
 
 /-- The offer of a builder to give the payload of a slot for a value. -/
 structure ExecutionPayloadBid (preset : Preset) (fork : Fork) where

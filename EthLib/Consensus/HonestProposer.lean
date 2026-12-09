@@ -303,8 +303,8 @@ def computeOnChainAggregate (electra : .pectra ≤ fork ∧ fork < .pq)
   let some first := aggregates.head? | throw .noAggregates
   -- The aggregation bits are those of each aggregate in turn.
   let bits := (aggregates.map (·.2.aggregationBits.bits)).foldl (· ++ ·) #[]
-  -- Before Gloas they fit in the limit of an attestation.
-  if bound : fork < .glamsterdam → bits.size ≤ maxAttesters preset fork then
+  -- They fit in the limit of an attestation.
+  if bound : bits.size ≤ maxAttesters preset fork then
     -- The signature is the aggregate of their signatures.
     --
     -- At the point at infinity there is no attestation.
@@ -358,11 +358,14 @@ def computeBlockAttestations (config : Config) (checks : SignatureChecks)
       bits := bits ++ committee.map (fun v => members.any (fun m => m.attesterIndex == v))
     let ordered := members.mergeSort fun a b => a.attesterIndex ≤ b.attesterIndex
     let bytes := ordered.foldl (fun acc s => acc ++ s.signature.toArray) #[]
-    if h : bytes.size ≤ preset.MAX_VALIDATORS_PER_COMMITTEE.toNat *
-        preset.MAX_COMMITTEES_PER_SLOT.toNat * XMSS_SIGNATURE_SIZE.toNat then
-      return ⟨⟨bits, nofun⟩, data, (⟨bytes, h⟩ : XMSSSignatures preset),
-        fun _ => ⟨Vector.ofFn fun i => committees.contains i.val.toUInt64⟩⟩
-    else throw (.tooManyBits members.length (maxAttesters preset .pq))
+    -- The bits fit the limit of an attestation, and the signatures fit theirs.
+    if fits : bits.size ≤ maxAttesters preset .pq then
+      if h : bytes.size ≤ preset.MAX_VALIDATORS_PER_COMMITTEE.toNat *
+          preset.MAX_COMMITTEES_PER_SLOT.toNat * XMSS_SIGNATURE_SIZE.toNat then
+        return ⟨⟨bits, fits⟩, data, (⟨bytes, h⟩ : XMSSSignatures preset),
+          fun _ => ⟨Vector.ofFn fun i => committees.contains i.val.toUInt64⟩⟩
+      else throw (.tooManyBits members.length (maxAttesters preset .pq))
+    else throw (.tooManyBits bits.size (maxAttesters preset .pq))
 
 /-! ## The sync aggregate -/
 

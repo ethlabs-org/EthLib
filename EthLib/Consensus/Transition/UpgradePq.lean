@@ -154,8 +154,9 @@ def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     executionPayloadAvailability := fun _ => pre.executionPayloadAvailability (by decide)
     builderPendingPayments := fun _ => pre.builderPendingPayments (by decide)
     builderPendingWithdrawals := fun _ => pre.builderPendingWithdrawals (by decide)
-    latestExecutionPayloadBid := fun _ => { bid with blobKzgCommitments := carryList (by decide) bid.blobKzgCommitments }
-    payloadExpectedWithdrawals := fun _ => carryList (by decide) (pre.payloadExpectedWithdrawals (by decide))
+    latestExecutionPayloadBid := fun _ =>
+      { bid with blobKzgCommitments := bid.blobKzgCommitments.cast .pq }
+    payloadExpectedWithdrawals := fun _ => (pre.payloadExpectedWithdrawals (by decide)).cast .pq
     ptcWindow := fun _ => .ofVector committees
     validatorPqRegistrations := fun _ => pre.validatorPqRegistrations (by decide)
     builderPqRegistrations := fun _ => pre.builderPqRegistrations (by decide)

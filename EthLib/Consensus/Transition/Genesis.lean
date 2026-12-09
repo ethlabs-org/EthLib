@@ -51,11 +51,11 @@ def emptyBody (before : fork < .altair) : BeaconBlockBody preset fork where
   vrfReveal := fun since => (not_since_of_before_altair before (by decide) since).elim
   eth1Data := fun _ => ⟨Vector.replicate 32 0, 0, Vector.replicate 32 0⟩
   graffiti := Vector.replicate 32 0
-  proposerSlashings := ⟨#[], fun _ => by simp⟩
-  attesterSlashings := ⟨#[], fun _ => by simp⟩
-  attestations := ⟨#[], fun _ => by simp⟩
-  deposits := fun _ => ⟨#[], fun _ => by simp⟩
-  voluntaryExits := fun _ => ⟨#[], fun _ => by simp⟩
+  proposerSlashings := ⟨#[], Nat.zero_le _⟩
+  attesterSlashings := ⟨#[], Nat.zero_le _⟩
+  attestations := ⟨#[], Nat.zero_le _⟩
+  deposits := fun _ => ⟨#[], Nat.zero_le _⟩
+  voluntaryExits := fun _ => ⟨#[], Nat.zero_le _⟩
   syncAggregate := fun during => (not_since_of_before_altair before (by decide) during.1).elim
   executionPayload := fun during =>
     (not_since_of_before_altair before (by decide) during.1).elim

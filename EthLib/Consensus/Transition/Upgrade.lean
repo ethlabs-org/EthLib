@@ -427,7 +427,7 @@ def upgradeBid (pre : BeaconState preset .fusaka) (requestsRoot : Root) :
     slot := pre.latestBlockHeader.slot
     value := 0
     executionPayment := 0
-    blobKzgCommitments := ⟨#[], fun before => absurd before (by decide)⟩
+    blobKzgCommitments := ⟨#[], Nat.zero_le _⟩
     executionRequestsRoot := requestsRoot }
 
 /-- The Gloas state of a Fulu state, with its fields carried over and the new fields added.
@@ -496,7 +496,7 @@ def upgradeFields (config : Config) (pre : BeaconState preset .fusaka) (requests
     builderPendingPayments := fun _ => payments
     builderPendingWithdrawals := fun _ => ⟨#[]⟩
     latestExecutionPayloadBid := fun _ => upgradeBid pre requestsRoot
-    payloadExpectedWithdrawals := fun _ => ⟨#[], fun before => absurd before (by decide)⟩
+    payloadExpectedWithdrawals := fun _ => ⟨#[], Nat.zero_le _⟩
     ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
     validatorPqRegistrations := fun heze => absurd heze (by decide)
     builderPqRegistrations := fun heze => absurd heze (by decide)
@@ -532,7 +532,7 @@ def upgradeBidToHeze (bid : ExecutionPayloadBid preset .glamsterdam) :
     slot := bid.slot
     value := bid.value
     executionPayment := bid.executionPayment
-    blobKzgCommitments := toHezeList bid.blobKzgCommitments
+    blobKzgCommitments := bid.blobKzgCommitments.cast .hegota
     executionRequestsRoot := bid.executionRequestsRoot }
 
 /-- The Heze state of a Gloas state, with the fields of the deposit contract removed.
@@ -591,7 +591,7 @@ def upgradeHezeFields (config : Config) (pre : BeaconState preset .glamsterdam) 
     builderPendingWithdrawals := fun _ => pre.builderPendingWithdrawals (by decide)
     latestExecutionPayloadBid := fun _ =>
       upgradeBidToHeze (pre.latestExecutionPayloadBid (by decide))
-    payloadExpectedWithdrawals := fun _ => toHezeList (pre.payloadExpectedWithdrawals (by decide))
+    payloadExpectedWithdrawals := fun _ => (pre.payloadExpectedWithdrawals (by decide)).cast .hegota
     ptcWindow := fun _ => pre.ptcWindow (by decide)
     validatorPqRegistrations := fun _ => ⟨#[]⟩
     builderPqRegistrations := fun _ => ⟨#[]⟩

@@ -123,6 +123,81 @@ instance {switch fork : Fork} {limit : Nat} : SszType (ForkBitlist switch fork l
       else .error (.overLimit limit data.size)
     | _ => .error .typeMismatch
 
+/-- A list with a limit at every fork: a list before the switch fork, a progressive list from it.
+
+From the switch, the progressive list declares the same limit, so the count stays within it.
+
+Upstream commit 2465d6cdb gives each such progressive list a `LIMIT`; [43baf66f3] carries it.
+
+[43baf66f3]: https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/beacon-chain.md#modified-attestations -/
+structure LimitedForkList (switch fork : Fork) (α : Type) (limit : Nat) where
+  /-- The elements, in order. -/
+  data : Array α
+  /-- The count stays within the limit. -/
+  bound : data.size ≤ limit
+
+/-- A bitlist with a limit at every fork: a bitlist before the switch, a progressive one from it.
+
+From the switch, the progressive bitlist declares the same limit. -/
+structure LimitedForkBitlist (switch fork : Fork) (limit : Nat) where
+  /-- The bits, in order. -/
+  bits : Array Bool
+  /-- The count stays within the limit. -/
+  bound : bits.size ≤ limit
+
+/-- The limited fork-chosen list with the elements of a list with the same limit. -/
+def LimitedForkList.ofSszList {switch fork : Fork} {α : Type} {limit : Nat}
+    (l : SszList α limit) : LimitedForkList switch fork α limit :=
+  ⟨l.data, l.bound⟩
+
+/-- The same elements in the limited list of another fork, whose limit is the same. -/
+def LimitedForkList.cast {switch fork : Fork} {α : Type} {limit : Nat} (other : Fork)
+    (l : LimitedForkList switch fork α limit) : LimitedForkList switch other α limit :=
+  ⟨l.data, l.bound⟩
+
+instance {switch fork : Fork} {α : Type} [DecidableEq α] {limit : Nat} :
+    DecidableEq (LimitedForkList switch fork α limit) := fun a b =>
+  if same : a.data = b.data then .isTrue (by cases a; cases b; simp_all)
+  else .isFalse (fun eq => same (by rw [eq]))
+
+instance {switch fork : Fork} {limit : Nat} : DecidableEq (LimitedForkBitlist switch fork limit) :=
+  fun a b =>
+    if same : a.bits = b.bits then .isTrue (by cases a; cases b; simp_all)
+    else .isFalse (fun eq => same (by rw [eq]))
+
+instance {switch fork : Fork} {α : Type} [SszType α] {limit : Nat} :
+    SszType (LimitedForkList switch fork α limit) where
+  -- From the switch, ProgressiveList[type] with the limit; before, List[type, N].
+  desc := if switch ≤ fork then .progressiveList (desc α) (some limit) else .list (desc α) limit
+  toValue l := .seq (l.data.toList.map toValue)
+  ofValue
+    | .seq elements => do
+      let items ← ofElements elements
+      -- At most `N` elements, at every fork.
+      if within : items.size ≤ limit then return ⟨items, within⟩
+      else throw (.overLimit limit items.size)
+    | _ => .error .typeMismatch
+  -- Fixed-size elements need no offset table, so their bytes follow one another.
+  --
+  -- Otherwise the untyped encoder writes the list of the fork, offsets then bodies.
+  encode l :=
+    if (desc α).isFixed then encodeFixedElements l.data
+    else
+      let shape :=
+        if switch ≤ fork then .progressiveList (desc α) (some limit) else .list (desc α) limit
+      Ssz.serialize shape (.seq (l.data.toList.map toValue))
+
+instance {switch fork : Fork} {limit : Nat} : SszType (LimitedForkBitlist switch fork limit) where
+  -- From the switch, ProgressiveBitlist with the limit; before, Bitlist[N].
+  desc := if switch ≤ fork then .progressiveBitList (some limit) else .bitList limit
+  toValue b := .bits b.bits
+  ofValue
+    -- At most `N` bits, at every fork.
+    | .bits data =>
+      if within : data.size ≤ limit then .ok ⟨data, within⟩
+      else .error (.overLimit limit data.size)
+    | _ => .error .typeMismatch
+
 /--
 A container before the switch fork, and a progressive container from it on.
 

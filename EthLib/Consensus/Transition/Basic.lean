@@ -455,9 +455,9 @@ def SignatureChecks.acceptAll : SignatureChecks where
   fastAggregateVerify _ _ _ := true
   xmssVerify _ _ _ := true
 
-/-- From Gloas: the check that a list holds no more entries than the most allowed.
+/-- The check that a count is no more than the most allowed.
 
-From Gloas the lists of blocks and payloads have no type bound, so each step checks its own. -/
+From PQ it caps the attestation signatures of a block, which no list type bounds. -/
 def checkCount (count : Nat) (limit : UInt64) : Except TransitionError Unit :=
   ensure (count ≤ limit.toNat) (.tooManyOperations count limit.toNat)
 

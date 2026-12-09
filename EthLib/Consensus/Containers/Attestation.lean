@@ -80,7 +80,7 @@ def AttestationSignature.ofBls {preset : Preset} {fork : Fork} (before : fork < 
 /-- An aggregate vote of validators, with one bit for each validator that signed. -/
 structure Attestation (preset : Preset) (fork : Fork) where
   /-- One bit for each member of the committees, in committee order, set when it signed. -/
-  aggregationBits : ForkBitlist .glamsterdam fork (maxAttesters preset fork)
+  aggregationBits : LimitedForkBitlist .glamsterdam fork (maxAttesters preset fork)
   /-- What the validators vote for. -/
   data : AttestationData
   /-- The signature of the validators whose bit is set.
@@ -110,7 +110,7 @@ end Attestation
 /-- An attestation with the indices of the validators that signed, in place of their bits. -/
 structure IndexedAttestation (preset : Preset) (fork : Fork) where
   /-- The indices of the validators that signed. -/
-  attestingIndices : ForkList .glamsterdam fork ValidatorIndex (maxAttesters preset fork)
+  attestingIndices : LimitedForkList .glamsterdam fork ValidatorIndex (maxAttesters preset fork)
   /-- What the validators vote for. -/
   data : AttestationData
   /-- The signature of those validators: before PQ their aggregate, from PQ one each in order. -/
@@ -165,7 +165,8 @@ instance {preset : Preset} {fork : Fork} : SszType (SignedAggregateAndProof pres
 /-- From Gloas: an attestation of Fulu in its Gloas form, with the same bits and fields. -/
 def Attestation.upgradeToGloas {preset : Preset} (pre : Attestation preset .fusaka) :
     Attestation preset .glamsterdam where
-  aggregationBits := ⟨pre.aggregationBits.bits, fun before => absurd before (by decide)⟩
+  -- The limit is the same at both forks, since both are from Electra.
+  aggregationBits := ⟨pre.aggregationBits.bits, pre.aggregationBits.bound⟩
   data := pre.data
   signature := pre.signature
   committeeBits := fun _ => pre.committeeBits (by decide)
@@ -173,7 +174,8 @@ def Attestation.upgradeToGloas {preset : Preset} (pre : Attestation preset .fusa
 /-- From Gloas: an indexed attestation of Fulu in its Gloas form, with the same indices. -/
 def IndexedAttestation.upgradeToGloas {preset : Preset} (pre : IndexedAttestation preset .fusaka) :
     IndexedAttestation preset .glamsterdam where
-  attestingIndices := ⟨pre.attestingIndices.data, fun before => absurd before (by decide)⟩
+  -- The limit is the same at both forks, since both are from Electra.
+  attestingIndices := ⟨pre.attestingIndices.data, pre.attestingIndices.bound⟩
   data := pre.data
   signature := pre.signature
 

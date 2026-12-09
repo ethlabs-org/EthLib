@@ -41,29 +41,34 @@ open Base Cryptography.Bls Cryptography.Kzg Serialization.Ssz
 
 /-- The proposer slashings of a block. -/
 abbrev ProposerSlashings (preset : Preset) (fork : Fork) :=
-  ForkList .glamsterdam fork (ProposerSlashing fork) preset.MAX_PROPOSER_SLASHINGS.toNat
+  LimitedForkList .glamsterdam fork (ProposerSlashing fork) preset.MAX_PROPOSER_SLASHINGS.toNat
 
 /-- The attester slashings of a block. -/
 abbrev AttesterSlashings (preset : Preset) (fork : Fork) :=
-  ForkList .glamsterdam fork (AttesterSlashing preset fork)
+  LimitedForkList .glamsterdam fork (AttesterSlashing preset fork)
     (parameters preset fork).MAX_ATTESTER_SLASHINGS.toNat
 
 /-- The attestations of a block. -/
 abbrev Attestations (preset : Preset) (fork : Fork) :=
-  ForkList .glamsterdam fork (Attestation preset fork)
+  LimitedForkList .glamsterdam fork (Attestation preset fork)
     (parameters preset fork).MAX_ATTESTATIONS.toNat
 
-/-- The deposits of a block. -/
+/-- The deposits of a block.
+
+From Gloas its limit is 0, so a block holds none; upstream commit 2465d6cdb sets it.
+
+[43baf66f3]: https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/beacon-chain.md#modified-deposits -/
 abbrev Deposits (preset : Preset) (fork : Fork) :=
-  ForkList .glamsterdam fork Deposit preset.MAX_DEPOSITS.toNat
+  LimitedForkList .glamsterdam fork Deposit
+    (if .glamsterdam ≤ fork then 0 else preset.MAX_DEPOSITS.toNat)
 
 /-- The voluntary exits of a block. -/
 abbrev VoluntaryExits (preset : Preset) (fork : Fork) :=
-  ForkList .glamsterdam fork SignedVoluntaryExit preset.MAX_VOLUNTARY_EXITS.toNat
+  LimitedForkList .glamsterdam fork SignedVoluntaryExit preset.MAX_VOLUNTARY_EXITS.toNat
 
 /-- From Capella: the changes of withdrawal credentials of a block. -/
 abbrev BLSToExecutionChanges (preset : Preset) (fork : Fork) :=
-  ForkList .glamsterdam fork SignedBLSToExecutionChange
+  LimitedForkList .glamsterdam fork SignedBLSToExecutionChange
     preset.MAX_BLS_TO_EXECUTION_CHANGES.toNat
 
 /-- The body of a beacon block: the operations and data that the proposer includes.

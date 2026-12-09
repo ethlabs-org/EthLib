@@ -155,7 +155,7 @@ def constructAttestation (config : Config) (state : BeaconState preset fork)
     -- The signature of the data at its target epoch.
     let signature ← getAttestationSignature config state data key
     return {
-      aggregationBits := ⟨bits, fun _ => bound⟩, data
+      aggregationBits := ⟨bits, bound⟩, data
       signature := .ofBls (Nat.lt_trans before (by decide)) signature
       committeeBits := fun electra => absurd electra (Nat.not_le_of_lt before) }
   -- More bits than the limit are an error.
@@ -205,7 +205,7 @@ def constructAggregate (state : BeaconState preset fork) (before : fork < .pectr
         have sized := List.find?_eq_none.mp found first List.mem_cons_self
         simp only [ne_eq, decide_eq_true_eq, Decidable.not_not] at sized
         simpa [bits, ← sized] using
-          first.aggregationBits.bound (Nat.lt_of_lt_of_le before (by decide))
+          first.aggregationBits.bound
       -- The signature is the aggregate of the signatures of `A`, in order.
       --
       -- At the point at infinity there is no aggregate.
@@ -213,7 +213,7 @@ def constructAggregate (state : BeaconState preset fork) (before : fork < .pectr
       let some signature ← (getAggregateSignature beforePq (first :: rest)).mapError .bls
         | throw .aggregateAtInfinity
       return {
-        aggregationBits := ⟨bits, fun _ => bound⟩, data, signature := .ofBls beforePq signature
+        aggregationBits := ⟨bits, bound⟩, data, signature := .ofBls beforePq signature
         committeeBits := fun electra => absurd electra (Nat.not_le_of_lt before) }
 
 /-- From Electra: the aggregate of the single attestations of a committee that vote for some data.
@@ -228,7 +228,7 @@ It also fails when the committee has no value, and when a signature does not dec
 
 It fails when an attester holds no seat in the committee.
 
-Before Gloas it fails when the committee exceeds the limit of an attestation.
+It fails when the committee exceeds the limit of an attestation.
 
 It fails when the aggregate signature is the point at infinity.
 
@@ -253,8 +253,8 @@ def constructAggregateOfSingleAttestations (state : BeaconState preset fork) (be
         -- Bit `j` is set when the member at seat `j` of `C` is the attester of some element of `S`.
         let bits := Array.ofFn fun seat : Fin committee.size =>
           same.any (·.attesterIndex = committee[seat])
-        -- Before Gloas, the bits fit the limit of an attestation.
-        if bound : fork < .glamsterdam → bits.size ≤ maxAttesters preset fork then
+        -- The bits fit the limit of an attestation.
+        if bound : bits.size ≤ maxAttesters preset fork then
           -- The signature is the aggregate of the signatures of `S`, in order.
           --
           -- At the point at infinity there is no aggregate.
