@@ -79,90 +79,82 @@ private theorem getLowestBalanceCoreValidator_least {s : RingState preset}
       rcases List.mem_singleton.mp member with rfl
       exact irrefl y)
 
-/-- **K1, one admission.** An admitted entrant takes a free seat, or, when the core is full,
-displaces the core member that ranks lowest, whose effective balance is strictly smaller. -/
+/-- **K1, one displacement.** On a full core (7d9ddc33e), an entrant that passes `canEnterCore`
+displaces the core member that ranks lowest, whose effective balance is strictly smaller. A free
+seat is the separate arm of `admitEntrants`, which takes the entrant at no charge
+(`admitEntrants_free`). -/
 theorem enterCore_displaces {s : RingState preset} {core core' : List ValidatorIndex}
     {index : ValidatorIndex}
-    (admitted : canEnterCore rc s core index = .ok true)
-    (computed : enterCore rc s core index = .ok core') :
-    (core.length < rc.CORE_SIZE.toNat ∧ core' = core.insert index) ∨
-      (rc.CORE_SIZE.toNat ≤ core.length ∧
-        ∃ x ∈ core, core' = (core.erase x).insert index ∧
-          effectiveBalanceOf s x < effectiveBalanceOf s index ∧
-          ∀ y ∈ core, ranksBelow s y x = false) := by
+    (admitted : canEnterCore s core index = .ok true)
+    (computed : enterCore s core index = .ok core') :
+    ∃ x ∈ core, core' = (core.erase x).insert index ∧
+      effectiveBalanceOf s x < effectiveBalanceOf s index ∧
+      ∀ y ∈ core, ranksBelow s y x = false := by
   simp only [enterCore, bind, Except.bind] at computed
   split at computed
-  · rename_i full
-    split at computed
-    · cases computed
-    rename_i x xOk
-    simp only [pure, Except.pure, Except.ok.injEq] at computed
-    -- With the core full, `canEnterCore` compared the entrant with this same smallest member.
-    have notFree : ¬ core.length < rc.CORE_SIZE.toNat := Nat.not_lt.mpr full
-    simp only [canEnterCore, notFree, ↓reduceIte, bind, Except.bind, xOk, pure, Except.pure,
-      Except.ok.injEq, decide_eq_true_eq] at admitted
-    exact .inr ⟨full, x, getLowestBalanceCoreValidator_mem xOk, computed.symm, admitted,
-      getLowestBalanceCoreValidator_least xOk⟩
-  · rename_i free
-    simp only [pure, Except.pure, Except.ok.injEq] at computed
-    exact .inl ⟨Nat.lt_of_not_le free, computed.symm⟩
+  · cases computed
+  rename_i x xOk
+  simp only [pure, Except.pure, Except.ok.injEq] at computed
+  -- `canEnterCore` compared the entrant with this same lowest-ranked member.
+  simp only [canEnterCore, bind, Except.bind, xOk, pure, Except.pure, Except.ok.injEq,
+    decide_eq_true_eq] at admitted
+  exact ⟨x, getLowestBalanceCoreValidator_mem xOk, computed.symm, admitted,
+    getLowestBalanceCoreValidator_least xOk⟩
 
 /-- Along the admissions of the loop, each member of the final core was in the starting core or
-was admitted, and a starting member that leaves was displaced by an admitted entrant with strictly
-more effective balance. -/
+was admitted, and a starting member that leaves was displaced by a paid entrant with strictly more
+effective balance. A free seat removes no member. -/
 theorem AdmitChain.members {s : RingState preset}
-    {core entered core' : List ValidatorIndex}
-    (chain : AdmitChain rc s core entered core') :
+    {core entered paid core' : List ValidatorIndex}
+    (chain : AdmitChain rc s core entered paid core') :
     (∀ i ∈ core', i ∈ core ∨ i ∈ entered) ∧
-      ∀ i ∈ core, i ∉ core' → ∃ j ∈ entered, effectiveBalanceOf s i < effectiveBalanceOf s j := by
+      ∀ i ∈ core, i ∉ core' → ∃ j ∈ paid, effectiveBalanceOf s i < effectiveBalanceOf s j := by
   induction chain with
   | nil => exact ⟨fun i member => .inl member, fun i member out => absurd member out⟩
-  | @cons core next core' index entered admitted added rest ih =>
+  | @free core core' index entered paid fits rest ih =>
     obtain ⟨from_, displaced⟩ := ih
-    -- The step: a free seat, or the lowest-ranked member swapped out.
-    have step : (∀ i ∈ next, i ∈ core ∨ i = index) ∧
-        ∀ i ∈ core, i ∉ next → effectiveBalanceOf s i < effectiveBalanceOf s index := by
-      rcases enterCore_displaces admitted added with ⟨-, rfl⟩ | ⟨-, x, -, rfl, lower, -⟩
-      · refine ⟨fun i member => ?_, fun i member out => absurd (List.mem_insert_of_mem member) out⟩
-        rcases List.mem_insert_iff.mp member with rfl | old
-        · exact .inr rfl
-        · exact .inl old
-      · refine ⟨fun i member => ?_, fun i member out => ?_⟩
-        · rcases List.mem_insert_iff.mp member with rfl | old
-          · exact .inr rfl
-          · exact .inl (List.mem_of_mem_erase old)
-        · by_cases same : i = x
-          · subst same
-            exact lower
-          · exact absurd (List.mem_insert_of_mem ((List.mem_erase_of_ne same).mpr member)) out
+    refine ⟨fun i member => ?_, fun i member out =>
+      displaced i (List.mem_insert_of_mem member) out⟩
+    rcases from_ i member with mid | later
+    · rcases List.mem_insert_iff.mp mid with rfl | old
+      · exact .inr (List.mem_cons_self ..)
+      · exact .inl old
+    · exact .inr (List.mem_cons_of_mem _ later)
+  | @cons core next core' index entered paid full admitted added rest ih =>
+    obtain ⟨from_, displaced⟩ := ih
+    -- The swap: the lowest-ranked member out, the entrant in.
+    obtain ⟨x, -, rfl, lower, -⟩ := enterCore_displaces admitted added
     refine ⟨fun i member => ?_, fun i member out => ?_⟩
     · rcases from_ i member with mid | later
-      · rcases step.1 i mid with old | rfl
-        · exact .inl old
+      · rcases List.mem_insert_iff.mp mid with rfl | old
         · exact .inr (List.mem_cons_self ..)
+        · exact .inl (List.mem_of_mem_erase old)
       · exact .inr (List.mem_cons_of_mem _ later)
-    · by_cases mid : i ∈ next
-      · obtain ⟨j, jMem, lt⟩ := displaced i mid out
+    · by_cases same : i = x
+      · subst same
+        exact ⟨index, List.mem_cons_self .., lower⟩
+      · have mid : i ∈ (core.erase x).insert index :=
+          List.mem_insert_of_mem ((List.mem_erase_of_ne same).mpr member)
+        obtain ⟨j, jMem, lt⟩ := displaced i mid out
         exact ⟨j, List.mem_cons_of_mem _ jMem, lt⟩
-      · exact ⟨index, List.mem_cons_self .., step.2 i member mid⟩
 
 /-- **K2, the entry loop.** Each member of the returned core was in the core or is an entrant,
-and a core member that leaves was outranked: some entrant has strictly more effective
-balance. -/
+and a core member that leaves was outranked: some entrant that displaced a member, paid from the
+budget, has strictly more effective balance. -/
 theorem admitEntrants_members {s : RingState preset}
     {core entrants core' : List ValidatorIndex} {budget : Gwei} {waiting : Option Gwei}
     (computed : admitEntrants rc s core entrants budget = .ok (core', waiting)) :
     (∀ i ∈ core', i ∈ core ∨ i ∈ entrants) ∧
       ∀ i ∈ core, i ∉ core' →
         ∃ j ∈ entrants, effectiveBalanceOf s i < effectiveBalanceOf s j := by
-  obtain ⟨entered, rest, rfl, chain, -⟩ := admitEntrants_spent computed
+  obtain ⟨entered, paid, rest, rfl, chain, sub, -⟩ := admitEntrants_spent computed
   obtain ⟨from_, displaced⟩ := chain.members
   refine ⟨fun i member => ?_, fun i member out => ?_⟩
   · rcases from_ i member with old | new
     · exact .inl old
     · exact .inr (List.mem_append_left _ new)
   · obtain ⟨j, jMem, lt⟩ := displaced i member out
-    exact ⟨j, List.mem_append_left _ jMem, lt⟩
+    exact ⟨j, List.mem_append_left _ (sub.subset jMem), lt⟩
 
 /-- **K3, core monotone in candidacy.** The new core holds the previous core's members that are
 still candidates, less those displaced, plus entrants. A previous member that is still a candidate
