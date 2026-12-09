@@ -1454,27 +1454,24 @@ structure CapStep (config : Config) {f h : Fork} (s : BeaconState preset f)
     t.validators.data[i]? = some w → v.exitEpoch ≤ getCurrentEpoch s →
     v.slashed = false → v.withdrawableEpoch ≤ getCurrentEpoch s →
     w.slashed = false ∧ w.exitEpoch = v.exitEpoch ∧ w.withdrawableEpoch = v.withdrawableEpoch
-  -- A slashed validator with an assigned exit keeps its withdrawable epoch, unless from PQ it
-  -- leaves outside the exit queue.
+  -- A slashed validator with an assigned exit keeps its withdrawable epoch, at every fork.
   withdrawal : ∀ (i : Nat) (v w : Validator), s.validators.data[i]? = some v →
     t.validators.data[i]? = some w →
     (v.slashed = true → v.exitEpoch ≠ FAR_FUTURE_EPOCH →
       w.slashed = true ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
-        (w.withdrawableEpoch = v.withdrawableEpoch ∨
-          (.pq ≤ h ∧ w.activationEpoch = FAR_FUTURE_EPOCH))) ∧
+        w.withdrawableEpoch = v.withdrawableEpoch) ∧
     (0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat →
       v.slashed = false → w.slashed = true →
       w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
         ((getCurrentEpoch s).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat ≤
-          w.withdrawableEpoch.toNat ∨ (.pq ≤ h ∧ w.activationEpoch = FAR_FUTURE_EPOCH)))
+          w.withdrawableEpoch.toNat))
   appended : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat →
     ∀ j w, s.validators.data.size ≤ j → t.validators.data[j]? = some w →
       w.slashed = true → w.exitEpoch ≠ FAR_FUTURE_EPOCH
-  -- An assigned exit stays, unless from PQ the validator leaves outside the exit queue: by a
-  -- reserve exit or by the lowering at the upgrade.
+  -- An assigned exit stays, unless the upgrade to PQ lowers it to the PQ fork epoch.
   frozen : ∀ (i : Nat) (v w : Validator), s.validators.data[i]? = some v →
     t.validators.data[i]? = some w → v.exitEpoch ≠ FAR_FUTURE_EPOCH →
-    (w.exitEpoch = v.exitEpoch ∨ (.pq ≤ h ∧ PqUnqueuedExit config w)) ∧
+    (w.exitEpoch = v.exitEpoch ∨ (.pq ≤ h ∧ w.exitEpoch = config.PQ_FORK_EPOCH)) ∧
       (hasCompoundingWithdrawalCredential w = true →
         hasCompoundingWithdrawalCredential v = true)
   -- An assigned exit stays assigned. From PQ an exit outside the queue stays one, and a validator
@@ -1495,7 +1492,7 @@ theorem CapStep.refl {f : Fork} (s : BeaconState preset f) : CapStep config s s 
   · intro i v w before after
     have eq := Option.some.inj (before.symm.trans after)
     subst w
-    exact ⟨fun slashed assigned => ⟨slashed, assigned, .inl rfl⟩,
+    exact ⟨fun slashed assigned => ⟨slashed, assigned, rfl⟩,
       fun _ unslashed slashed => by simp [unslashed] at slashed⟩
   · intro _ j w outside found _
     have inside := (Array.getElem?_eq_some_iff.mp found).1
@@ -1536,32 +1533,17 @@ theorem CapStep.trans {f h k : Fork} {s : BeaconState preset f}
     · intro slashed assigned
       obtain ⟨flag, assigned', bound⟩ := kept slashed assigned
       obtain ⟨flag', assigned'', bound'⟩ := kept' flag assigned'
-      refine ⟨flag', assigned'', ?_⟩
-      rcases bound' with same' | escaped'
-      · rcases bound with same | ⟨pq, escaped⟩
-        · exact .inl (same'.trans same)
-        · exact .inr ⟨Nat.le_trans pq two.forks,
-            (two.unqueued i w z middle after assigned').2.2 pq escaped⟩
-      · exact .inr escaped'
+      exact ⟨flag', assigned'', bound'.trans bound⟩
     · intro delay unslashed slashed
       cases flag : w.slashed with
       | false =>
         obtain ⟨assigned, bound⟩ := newly' delay flag slashed
         have forward := UInt64.le_iff_toNat_le.mp one.forward
-        refine ⟨assigned, ?_⟩
-        rcases bound with bound | escaped
-        · exact .inl (by omega)
-        · exact .inr escaped
+        exact ⟨assigned, by omega⟩
       | true =>
         obtain ⟨assigned, bound⟩ := newly delay unslashed flag
         obtain ⟨_, assigned', bound'⟩ := kept' flag assigned
-        refine ⟨assigned', ?_⟩
-        rcases bound' with same | escaped'
-        · rcases bound with bound | ⟨pq, escaped⟩
-          · exact .inl (by rw [same]; exact bound)
-          · exact .inr ⟨Nat.le_trans pq two.forks,
-              (two.unqueued i w z middle after assigned).2.2 pq escaped⟩
-        · exact .inr escaped'
+        exact ⟨assigned', by rw [bound']; exact bound⟩
   appended delay j z outside after slashed := by
     by_cases inside : j < t.validators.data.size
     · have middle : t.validators.data[j]? = some t.validators.data[j] :=
@@ -1583,9 +1565,10 @@ theorem CapStep.trans {f h k : Fork} {s : BeaconState preset f}
     · rcases exit' with same' | escaped'
       · exact .inl (same'.trans same)
       · exact .inr escaped'
-    · -- An exit outside the queue stays one, at a later fork too.
-      exact .inr ⟨Nat.le_trans pq two.forks,
-        (two.unqueued i w z middle after assigned').2.1 pq escaped⟩
+    · -- An exit that the upgrade lowered stays at the PQ fork epoch.
+      rcases exit' with same' | ⟨_, escaped'⟩
+      · exact .inr ⟨Nat.le_trans pq two.forks, same'.trans escaped⟩
+      · exact .inr ⟨Nat.le_trans pq two.forks, escaped'⟩
   unqueued i v z before after assigned := by
     obtain ⟨w, middle, _⟩ := one.monotone i v before
     obtain ⟨assigned', kept, far⟩ := one.unqueued i v w before middle assigned
@@ -1620,7 +1603,7 @@ theorem CapStep.data {f : Fork} {s t : BeaconState preset f}
   · intro i v w before after
     rw [same, before, Option.some.injEq] at after
     subst w
-    exact ⟨fun slashed assigned => ⟨slashed, assigned, .inl rfl⟩,
+    exact ⟨fun slashed assigned => ⟨slashed, assigned, rfl⟩,
       fun _ unslashed slashed => by simp [unslashed] at slashed⟩
   · intro _ j w outside found _
     rw [same] at found
@@ -1675,14 +1658,13 @@ private theorem CapStep.setValidatorAt {f : Fork} {s t : BeaconState preset f}
     (ok : s.setValidatorAt i w = .ok t)
     (kept : v.slashed = true → v.exitEpoch ≠ FAR_FUTURE_EPOCH →
       w.slashed = true ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
-        (w.withdrawableEpoch = v.withdrawableEpoch ∨
-          (.pq ≤ f ∧ w.activationEpoch = FAR_FUTURE_EPOCH)) := by
-      intros; exact ⟨by assumption, by assumption, .inl rfl⟩)
+        w.withdrawableEpoch = v.withdrawableEpoch := by
+      intros; exact ⟨by assumption, by assumption, rfl⟩)
     (newly : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat →
       v.slashed = false → w.slashed = true →
       w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
         ((getCurrentEpoch s).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat ≤
-          w.withdrawableEpoch.toNat ∨ (.pq ≤ f ∧ w.activationEpoch = FAR_FUTURE_EPOCH)) := by
+          w.withdrawableEpoch.toNat) := by
       intro _ unslashed slashed
       exact Bool.noConfusion (unslashed.symm.trans slashed))
     (assigned : f < .glamsterdam → v.activationEpoch ≠ FAR_FUTURE_EPOCH →
@@ -1694,7 +1676,7 @@ private theorem CapStep.setValidatorAt {f : Fork} {s t : BeaconState preset f}
         w.withdrawableEpoch = v.withdrawableEpoch := by
       intros; exact ⟨by assumption, rfl, rfl⟩)
     (frozen : v.exitEpoch ≠ FAR_FUTURE_EPOCH →
-      (w.exitEpoch = v.exitEpoch ∨ (.pq ≤ f ∧ PqUnqueuedExit config w)) ∧
+      (w.exitEpoch = v.exitEpoch ∨ (.pq ≤ f ∧ w.exitEpoch = config.PQ_FORK_EPOCH)) ∧
       (hasCompoundingWithdrawalCredential w = true →
         hasCompoundingWithdrawalCredential v = true) := by
       intro _; exact ⟨.inl rfl, id⟩)
@@ -1771,7 +1753,7 @@ private theorem CapStep.setValidatorAt {f : Fork} {s t : BeaconState preset f}
       exact ⟨kept, newly⟩
     · have eq := Option.some.inj (before.symm.trans after)
       subst final
-      exact ⟨fun flag assigned => ⟨flag, assigned, .inl rfl⟩,
+      exact ⟨fun flag assigned => ⟨flag, assigned, rfl⟩,
         fun _ unslashed slashed => by simp [unslashed] at slashed⟩
 
   · intro _ j final outside after _
@@ -1828,14 +1810,13 @@ private theorem CapStep.setValidator {f : Fork} {s t : BeaconState preset f}
     (ok : s.setValidator i w = .ok t)
     (kept : v.slashed = true → v.exitEpoch ≠ FAR_FUTURE_EPOCH →
       w.slashed = true ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
-        (w.withdrawableEpoch = v.withdrawableEpoch ∨
-          (.pq ≤ f ∧ w.activationEpoch = FAR_FUTURE_EPOCH)) := by
-      intros; exact ⟨by assumption, by assumption, .inl rfl⟩)
+        w.withdrawableEpoch = v.withdrawableEpoch := by
+      intros; exact ⟨by assumption, by assumption, rfl⟩)
     (newly : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat →
       v.slashed = false → w.slashed = true →
       w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
         ((getCurrentEpoch s).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat ≤
-          w.withdrawableEpoch.toNat ∨ (.pq ≤ f ∧ w.activationEpoch = FAR_FUTURE_EPOCH)) := by
+          w.withdrawableEpoch.toNat) := by
       intro _ unslashed slashed
       exact Bool.noConfusion (unslashed.symm.trans slashed))
     (assigned : f < .glamsterdam → v.activationEpoch ≠ FAR_FUTURE_EPOCH →
@@ -1847,7 +1828,7 @@ private theorem CapStep.setValidator {f : Fork} {s t : BeaconState preset f}
         w.withdrawableEpoch = v.withdrawableEpoch := by
       intros; exact ⟨by assumption, rfl, rfl⟩)
     (frozen : v.exitEpoch ≠ FAR_FUTURE_EPOCH →
-      (w.exitEpoch = v.exitEpoch ∨ (.pq ≤ f ∧ PqUnqueuedExit config w)) ∧
+      (w.exitEpoch = v.exitEpoch ∨ (.pq ≤ f ∧ w.exitEpoch = config.PQ_FORK_EPOCH)) ∧
       (hasCompoundingWithdrawalCredential w = true →
         hasCompoundingWithdrawalCredential v = true) := by
       intro _; exact ⟨.inl rfl, id⟩)
@@ -2210,7 +2191,7 @@ private theorem CapStep.slash {f : Fork} {s t : BeaconState preset f}
         exact held.imp (fun far => absurd far activated) id,
         fun _ far => absurd far activated⟩)
       (fun slashed _ => Bool.noConfusion (slashed.symm.trans unslashed))
-      (fun delay _ _ => ⟨assigned delay, .inl <| by
+      (fun delay _ _ => ⟨assigned delay, by
         have sum := Base.Uint64.addChecked_ok_iff.mp summed
         have epoch : getCurrentEpoch exitedState = getCurrentEpoch s := by
           rw [getCurrentEpoch, getCurrentEpoch, (frame_initiateValidatorExit exited).slot]
@@ -2411,7 +2392,7 @@ private theorem CapStep.add {f : Fork} {s t : BeaconState preset f}
       simpa [data, Array.getElem?_push, Nat.ne_of_lt inside] using before
     have eq := Option.some.inj (read.symm.trans after)
     subst w
-    exact ⟨fun flag assigned => ⟨flag, assigned, .inl rfl⟩,
+    exact ⟨fun flag assigned => ⟨flag, assigned, rfl⟩,
       fun _ unslashed slashed => by simp [unslashed] at slashed⟩
 
   · intro _ j w outside after slashed
@@ -2577,7 +2558,7 @@ private theorem CapStep.registryEntry {f : Fork} {s t : BeaconState preset f}
   have first := CapStep.setValidatorAt (config := config) found
     (by rw [cap]; exact UInt64.le_refl _) (by simp only [same.1, cap]; exact id) set
     (by simp only [records.1, records.2.1, records.2.2];
-        exact fun flag assigned => ⟨flag, assigned, .inl trivial⟩)
+        exact fun flag assigned => ⟨flag, assigned, trivial⟩)
     (by intro _ unslashed slashed
         exact Bool.noConfusion (unslashed.symm.trans (records.1.symm.trans slashed)))
     (by intro _ _; exact epoch)
@@ -2834,7 +2815,7 @@ private theorem toCapStepR {f : Fork} {s t : BeaconState preset f} (pq : .pq ≤
   · intro i v w before after
     obtain ⟨u, read, _, _, _, slashed, exit, withdrawable, _⟩ := each i v before
     obtain rfl := Option.some.inj (read.symm.trans after)
-    refine ⟨fun flag assigned => ⟨slashed.trans flag, exit ▸ assigned, .inl withdrawable⟩, ?_⟩
+    refine ⟨fun flag assigned => ⟨slashed.trans flag, exit ▸ assigned, withdrawable⟩, ?_⟩
     intro _ unslashed flag
     exact Bool.noConfusion (unslashed.symm.trans (slashed.symm.trans flag))
   · intro _ j w outside after _
@@ -3932,7 +3913,7 @@ private theorem CapStepR.block {f : Fork} {s t : BeaconState preset f}
     intro i v w before after
     rw [data, before, Option.some.injEq] at after
     subst w
-    exact ⟨fun flag assigned => ⟨flag, assigned, .inl rfl⟩,
+    exact ⟨fun flag assigned => ⟨flag, assigned, rfl⟩,
       fun _ unslashed slashed => by simp [unslashed] at slashed⟩
   let R := fun (a b : BeaconState preset f) => CapStepR config a b ∧
     (f < .glamsterdam → b.validators.data = a.validators.data ∧ b.slot = a.slot ∧
@@ -5101,7 +5082,7 @@ private theorem CapStep.carry {f h : Fork} {s : BeaconState preset f}
   withdrawal i v w before after := by
     rw [same, before, Option.some.injEq] at after
     subst w
-    exact ⟨fun flag assigned => ⟨flag, assigned, .inl rfl⟩,
+    exact ⟨fun flag assigned => ⟨flag, assigned, rfl⟩,
       fun _ unslashed slashed => by simp [unslashed] at slashed⟩
 
   appended _ j w outside found _ := by
@@ -5414,7 +5395,7 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
     obtain ⟨w', read, _, _, stepped⟩ := each i v before
     obtain rfl := Option.some.inj (read.symm.trans after)
     obtain ⟨slashed, _, _, _, lower, kept, _⟩ := upgradePqValidator_epochs stepped
-    refine ⟨fun flag assigned => ⟨slashed.trans flag, ?_, .inl (kept flag)⟩, ?_⟩
+    refine ⟨fun flag assigned => ⟨slashed.trans flag, ?_, kept flag⟩, ?_⟩
     · intro far
       rw [far] at lower
       exact assigned (UInt64.le_antisymm (by
@@ -5434,7 +5415,7 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
     refine ⟨?_, fun compound => ?_⟩
     · rcases exit with same | lowered
       · exact .inl same
-      · exact .inr ⟨Nat.le_refl _, .inr (lowered.trans due)⟩
+      · exact .inr ⟨Nat.le_refl _, lowered.trans due⟩
     · simpa only [hasCompoundingWithdrawalCredential, credentials] using compound
   · intro i v w before after assigned
     obtain ⟨w', read, _, _, stepped⟩ := each i v before
