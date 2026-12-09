@@ -1909,6 +1909,15 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   The frozen raise ends at `get_max_effective_balance(validator)` ([b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504af/specs/_features/pq/beacon-chain.md), `_features/pq/beacon-chain.md`:1715–1718), which from PQ reads the stored maximum of a compounding validator (:960–972).
   That maximum can be below 2048 ETH, so a target above it is lowered to it, and the bound at the Electra cap fails.
   From Electra to PQ the two caps are equal.
+- **Floor against the smallest cap (r581):** `Run.effectiveAt_ge_of_balanceFloor` no longer takes a cap premise and concludes `reference ≤ effectiveAt y i ∨ ∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i`.
+  That is, the effective balance stays at least the smaller of the reference and the smallest cap on the balance path; `Run.effectiveAt_ge_min_capAt` states it as that minimum.
+  `effective_loss_from_floor` gains the same disjunct and drops its genesis run.
+  `Run.effectiveAt_ge_of_noEscape` drops its cap premise and gains the disjunct `∃ p ∈ tail.balancePath, capAt p i < effectiveAt x i`, a cap on the path below the value at `x`.
+  The old statements stay as `Run.effectiveAt_ge_of_balanceFloor_of_lt_pq`, `effective_loss_from_floor_of_lt_pq` and `Run.effectiveAt_ge_of_noEscape_of_lt`, for runs that end before PQ, where no cap on the path falls below the cap at the start (`Run.capAt_balancePath_of_lt_pq`).
+  The old floor fails from PQ: the upgrade sets a compounding validator's cap to its stored maximum, which can be below the reference, and a seated update lowers the effective balance to it.
+  Kernel control: `review/pq-unit3-receiver/FloorCapControl.lean` on `work/fradamt/pq-unit3-target-exit-control` at d7bc16192 (`floor_breaks`: 64 ETH against a 100 ETH reference with a 102 ETH balance).
+  A cap read only at the last state does not hold either: `cap_rises_after` raises the stored maximum to 8192 ETH after the fall, and the effective balance stays at 64 ETH.
+  Readers to move: FirstDrop:277 and IntervalBounds:3879, to the `_of_lt_pq` forms.
 - **Seat pass (r540):** `balanceDrift_epoch_cut` is public, and also gives the traces to the input of the update and from its output.
   Between the pending consolidations and the update it reads the seat pass, which keeps each effective balance, each credential and the balances.
 - **Callers:** not ported, and no reader is claimed green.
