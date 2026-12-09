@@ -43,64 +43,93 @@ variable {preset : Preset} {fork : Base.Fork}
   unfold isAttestingAtFork
   rw [dite_eq_right (show ¬Fork.pq ≤ fork from Nat.not_le_of_lt before)]
 
-/-- From PQ, a validator attests at an epoch exactly when it has a record whose window holds the
-epoch, and it is active then. -/
-theorem isAttestingValidator_eq_true_iff {state : BeaconState preset fork} (pq : .pq ≤ fork)
-    {index : ValidatorIndex} {epoch : Epoch} :
-    isAttestingValidator state pq index epoch = true ↔
-      ∃ record validator, getAttesterRecord? state pq index = some record ∧
-        state.validators.data[index.toNat]? = some validator ∧
-        isActiveValidator validator epoch = true ∧
-        record.attesterActivationEpoch ≤ epoch ∧ epoch < record.attesterExitEpoch := by
-  unfold isAttestingValidator
-  cases foundRecord : getAttesterRecord? state pq index <;>
-    cases foundValidator : state.validators.data[index.toNat]? <;>
-    simp [Bool.and_eq_true, and_assoc]
+/-- The attesting set of an epoch is held: from PQ, `getAttestingSet` returns it.
 
-/-- A validator with an attester record is named among the attester indices. -/
-theorem mem_getAttesterIndices_of_getAttesterRecord? {state : BeaconState preset fork}
-    {pq : .pq ≤ fork} {index : ValidatorIndex} {record : AttesterRecord}
-    (found : getAttesterRecord? state pq index = some record) :
-    index ∈ getAttesterIndices state pq := by
-  unfold getAttesterRecord? at found
-  have named : record.validatorIndex = index := by simpa using Array.find?_some found
-  simp only [getAttesterIndices, List.mem_map]
-  exact ⟨record, by simpa using Array.mem_of_find?_eq_some found, named⟩
+Before PQ it holds trivially. -/
+def AttestingSetHeld (state : BeaconState preset fork) (epoch : Epoch) : Prop :=
+  ∀ pq : .pq ≤ fork, ∃ attestingSet, getAttestingSet state pq epoch = .ok attestingSet
 
-/-- From PQ, the active indices of an epoch are the validators that attest at it. -/
+/-- From PQ, every attesting set that `getAttestingSet` returns has no repeated member. -/
+def AttestingSetsNodup (state : BeaconState preset fork) : Prop :=
+  ∀ (pq : .pq ≤ fork) (epoch : Epoch) (attestingSet : AttestingSet),
+    getAttestingSet state pq epoch = .ok attestingSet → attestingSet.members.Nodup
+
+/-- From PQ, every member of a set that `getAttestingSet` returns is a registry position. -/
+def AttestingSetsInRange (state : BeaconState preset fork) : Prop :=
+  ∀ (pq : .pq ≤ fork) (epoch : Epoch) (attestingSet : AttestingSet),
+    getAttestingSet state pq epoch = .ok attestingSet →
+      ∀ index ∈ attestingSet.members, index.toNat < state.validators.data.size
+
+/-- From PQ, every member of a set that `getAttestingSet` returns is active at its epoch. -/
+def AttestingSetsActive (state : BeaconState preset fork) : Prop :=
+  ∀ (pq : .pq ≤ fork) (epoch : Epoch) (attestingSet : AttestingSet),
+    getAttestingSet state pq epoch = .ok attestingSet →
+      ∀ index ∈ attestingSet.members, ∀ validator,
+        state.validators.data[index.toNat]? = some validator →
+          isActiveValidator validator epoch = true
+
+/-- The attesting sets of a state are well formed: the bundle that a run proves.
+
+Every set that `getAttestingSet` returns has no repeated member.
+
+Each member names a validator of the registry that is active at the epoch of the read. -/
+structure AttestingSetsWellFormed (state : BeaconState preset fork) : Prop where
+  /-- No set repeats a member. -/
+  nodup : AttestingSetsNodup state
+  /-- Each member is a position of the registry. -/
+  inRange : AttestingSetsInRange state
+  /-- Each member is active at the epoch of its set. -/
+  active : AttestingSetsActive state
+
+/-- Before PQ the attesting sets are well formed, since no set is read. -/
+theorem AttestingSetsWellFormed.of_lt (before : fork < .pq) (state : BeaconState preset fork) :
+    AttestingSetsWellFormed state :=
+  ⟨fun pq => absurd pq (Nat.not_le_of_lt before), fun pq => absurd pq (Nat.not_le_of_lt before),
+    fun pq => absurd pq (Nat.not_le_of_lt before)⟩
+
+/-- Before PQ no member of an attesting set is read, so none is outside the registry. -/
+theorem AttestingSetsInRange.of_lt (before : fork < .pq) (state : BeaconState preset fork) :
+    AttestingSetsInRange state :=
+  fun pq => absurd pq (Nat.not_le_of_lt before)
+
+/-- Before PQ the attesting set of every epoch is held, since none is read. -/
+theorem AttestingSetHeld.of_lt (before : fork < .pq) (state : BeaconState preset fork)
+    (epoch : Epoch) : AttestingSetHeld state epoch :=
+  fun pq => absurd pq (Nat.not_le_of_lt before)
+
+/-- From PQ, the active indices of an epoch are the members of its attesting set, when it is held.
+-/
 theorem mem_getActiveValidatorIndices_pq (pq : .pq ≤ fork) {state : BeaconState preset fork}
     {epoch : Epoch} {index : ValidatorIndex} :
     index ∈ getActiveValidatorIndices state epoch ↔
-      isAttestingValidator state pq index epoch = true := by
-  rw [getActiveValidatorIndices, dite_eq_left pq, List.mem_mergeSort, List.mem_filter]
-  refine ⟨fun member => member.2, fun attesting => ⟨?_, attesting⟩⟩
-  obtain ⟨_, _, found, -⟩ := (isAttestingValidator_eq_true_iff pq).mp attesting
-  exact mem_getAttesterIndices_of_getAttesterRecord? found
+      ∃ attestingSet, getAttestingSet state pq epoch = .ok attestingSet ∧
+        index ∈ attestingSet.members := by
+  rw [getActiveValidatorIndices, dite_eq_left pq]
+  cases getAttestingSet state pq epoch <;> simp
 
-/-- A validator that counts in the active stake is active, at every fork. -/
+/-- From PQ, a member of the active indices is a position of the registry. -/
+private theorem lt_size_of_mem_pq (pq : .pq ≤ fork) {state : BeaconState preset fork}
+    (inRange : AttestingSetsInRange state) {epoch : Epoch} {index : ValidatorIndex}
+    (member : index ∈ getActiveValidatorIndices state epoch) :
+    index.toNat < state.validators.data.size := by
+  obtain ⟨attestingSet, read, listed⟩ := (mem_getActiveValidatorIndices_pq pq).mp member
+  exact inRange pq epoch attestingSet read index listed
+
+/-- A validator that counts in the active stake is active, at every fork.
+
+From PQ each member of an attesting set must be active at its epoch. -/
 theorem isActiveValidator_of_isAttestingAtFork {state : BeaconState preset fork}
-    {index : ValidatorIndex} {v : Validator} {epoch : Epoch}
-    (found : state.validators.data[index.toNat]? = some v)
+    (active : AttestingSetsActive state) {index : ValidatorIndex} {v : Validator}
+    {epoch : Epoch} (found : state.validators.data[index.toNat]? = some v)
     (attesting : isAttestingAtFork state index v epoch = true) :
     isActiveValidator v epoch = true := by
   unfold isAttestingAtFork at attesting
   split at attesting
   · rename_i pq
-    obtain ⟨_, w, -, read, active, -⟩ := (isAttestingValidator_eq_true_iff pq).mp attesting
-    rw [found, Option.some.injEq] at read
-    exact read ▸ active
+    obtain ⟨attestingSet, read, listed⟩ :=
+      (mem_getActiveValidatorIndices_pq pq).mp (by simpa using attesting)
+    exact active pq epoch attestingSet read index listed v found
   · exact attesting
-
-/-- From PQ, no two attester records name the same validator, as a note of the PQ beacon chain says.
-
-The spec does not check it. Before PQ it holds, since a state has no records. -/
-def BeaconState.AttesterRecordsUnique (state : BeaconState preset fork) : Prop :=
-  ∀ pq : .pq ≤ fork, (getAttesterIndices state pq).Nodup
-
-/-- Before PQ the attester records are unique, since there are none. -/
-theorem BeaconState.attesterRecordsUnique_of_lt (before : fork < .pq)
-    (state : BeaconState preset fork) : state.AttesterRecordsUnique :=
-  fun pq => absurd pq (Nat.not_le_of_lt before)
 
 /-- Whether the validator at a position of the registry is active in an epoch.
 
@@ -208,8 +237,7 @@ theorem mem_getActiveValidatorIndices_of_attesting {state : BeaconState preset f
     (attesting : isAttestingAtFork state index validator epoch = true) :
     index ∈ getActiveValidatorIndices state epoch := by
   by_cases pq : Fork.pq ≤ fork
-  · rw [mem_getActiveValidatorIndices_pq pq]
-    simpa [isAttestingAtFork, pq] using attesting
+  · simpa [isAttestingAtFork, pq] using attesting
   · rw [isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)] at attesting
     simp only [getActiveValidatorIndices, dite_eq_right pq, List.mem_filterMap,
       Option.ite_none_right_eq_some, Option.some.injEq, List.mem_zipIdx_iff_getElem?, Prod.exists]
@@ -254,8 +282,13 @@ private theorem mem_activePositions {state : BeaconState preset fork} {epoch : E
   · rintro ⟨inside, active⟩
     exact ⟨_, position, by simp [inside], active, rfl⟩
 
-/-- The checked read gives the active indices exactly from PQ, where it reads the records, or when
-each active position is below `2^64`.
+/-- The checked read gives the active indices exactly when its read succeeds.
+
+From PQ that is when the attesting set of the epoch is held.
+
+Before PQ that is when each active position is below `2^64`.
+
+From PQ an attesting set that is not held makes the read fail, where the pure list is empty.
 
 Before PQ the specification builds each active index with that check, so it fails otherwise.
 
@@ -263,14 +296,25 @@ Otherwise the pure list wraps some active position modulo `2^64`. -/
 theorem getActiveValidatorIndicesChecked_eq_ok_iff {state : BeaconState preset fork}
     {epoch : Epoch} :
     getActiveValidatorIndicesChecked state epoch = .ok (getActiveValidatorIndices state epoch) ↔
-    (Fork.pq ≤ fork ∨ ∀ position (inside : position < state.validators.data.size),
-      isActiveValidatorAtFork fork state.validators.data[position] epoch = true →
-        position < 2 ^ 64) := by
+    ((Fork.pq ≤ fork ∧ AttestingSetHeld state epoch) ∨
+      (¬ Fork.pq ≤ fork ∧ ∀ position (inside : position < state.validators.data.size),
+        isActiveValidatorAtFork fork state.validators.data[position] epoch = true →
+          position < 2 ^ 64)) := by
   by_cases pq : Fork.pq ≤ fork
-  · simp [getActiveValidatorIndicesChecked, pq]
-  rw [getActiveValidatorIndicesChecked, ite_eq_right pq, liftArith, mapError_ok_iff,
+  · simp only [pq, true_and, not_true_eq_false, false_and, or_false]
+    rw [getActiveValidatorIndicesChecked, dite_eq_left pq, getActiveValidatorIndices,
+      dite_eq_left pq]
+    constructor
+    · intro computed late
+      cases read : getAttestingSet state late epoch with
+      | error e => simp [read, bind, Except.bind] at computed
+      | ok attestingSet => exact ⟨attestingSet, rfl⟩
+    · intro held
+      obtain ⟨attestingSet, read⟩ := held pq
+      simp [read, bind, Except.bind, pure, Except.pure]
+  rw [getActiveValidatorIndicesChecked, dite_eq_right pq, liftArith, mapError_ok_iff,
     mapM_ofNatChecked_eq_ok_iff, map_activePositions pq]
-  simp only [and_true, pq, false_or]
+  simp only [and_true, pq, false_and, false_or, not_false_eq_true, true_and]
   constructor
   · intro below position inside active
     exact below position (mem_activePositions.mpr ⟨inside, active⟩)
@@ -285,25 +329,31 @@ theorem getActiveValidatorIndicesChecked_ok {state : BeaconState preset fork} {e
     indices = getActiveValidatorIndices state epoch := by
   by_cases pq : Fork.pq ≤ fork
   · -- From PQ the checked read returns the members of the set that `getAttestingSet` returns.
-    rw [getActiveValidatorIndicesChecked, dif_pos pq] at computed
-    rw [getActiveValidatorIndices, dif_pos pq]
+    rw [getActiveValidatorIndicesChecked, dite_eq_left pq] at computed
+    rw [getActiveValidatorIndices, dite_eq_left pq]
     cases read : getAttestingSet state pq epoch with
     | error e => simp [read, bind, Except.bind] at computed
     | ok attestingSet =>
       simp only [read, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at computed
       exact computed.symm
-  rw [getActiveValidatorIndicesChecked, dif_neg pq, liftArith, mapError_ok_iff,
+  rw [getActiveValidatorIndicesChecked, dite_eq_right pq, liftArith, mapError_ok_iff,
     mapM_ofNatChecked_eq_ok_iff, map_activePositions pq] at computed
   exact computed.2
 
-/-- The checked read fails only by an overflow. -/
+/-- The checked read fails only by an overflow, or from PQ with the error of `getAttestingSet`. -/
 theorem getActiveValidatorIndicesChecked_error {state : BeaconState preset fork} {epoch : Epoch}
     {error : AccessorError}
     (computed : getActiveValidatorIndicesChecked state epoch = .error error) :
-    error = .arith .overflow := by
+    error = .arith .overflow ∨
+      ∃ pq : .pq ≤ fork, getAttestingSet state pq epoch = .error error := by
   by_cases pq : Fork.pq ≤ fork
-  · simp [getActiveValidatorIndicesChecked, pq] at computed
-  rw [getActiveValidatorIndicesChecked, ite_eq_right pq, liftArith] at computed
+  · refine .inr ⟨pq, ?_⟩
+    rw [getActiveValidatorIndicesChecked, dite_eq_left pq] at computed
+    cases read : getAttestingSet state pq epoch with
+    | error e => simpa [read, bind, Except.bind] using computed
+    | ok attestingSet => simp [read, bind, Except.bind, pure, Except.pure] at computed
+  refine .inl ?_
+  rw [getActiveValidatorIndicesChecked, dite_eq_right pq, liftArith] at computed
   cases converted : (state.validators.data.toList.zipIdx.filterMap fun x =>
       if isActiveValidatorAtFork fork x.fst epoch = true then some x.snd else none).mapM
       ofNatChecked with
@@ -324,8 +374,11 @@ theorem getActiveValidatorIndicesChecked_eq_error {state : BeaconState preset fo
   | ok indices =>
     rw [getActiveValidatorIndicesChecked_ok computed] at computed
     exact absurd ((getActiveValidatorIndicesChecked_eq_ok_iff.mp computed).resolve_left
-      (Nat.not_le_of_lt before)) large
-  | error error => rw [getActiveValidatorIndicesChecked_error computed]
+      (fun late => Nat.not_le_of_lt before late.1)).2 large
+  | error error =>
+    rcases getActiveValidatorIndicesChecked_error computed with rfl | ⟨late, -⟩
+    · rfl
+    · exact absurd late (Nat.not_le_of_lt before)
 
 /-- Before PQ, a successful checked read leaves every active position below `2^64`. -/
 theorem lt_of_getActiveValidatorIndicesChecked_ok {state : BeaconState preset fork}
@@ -336,27 +389,36 @@ theorem lt_of_getActiveValidatorIndicesChecked_ok {state : BeaconState preset fo
     (active : isActiveValidatorAtFork fork validator epoch = true) : position < 2 ^ 64 := by
   obtain ⟨inside, rfl⟩ := Array.getElem?_eq_some_iff.mp found
   rw [getActiveValidatorIndicesChecked_ok computed] at computed
-  exact (getActiveValidatorIndicesChecked_eq_ok_iff.mp computed).resolve_left
-    (Nat.not_le_of_lt before) position inside active
+  exact ((getActiveValidatorIndicesChecked_eq_ok_iff.mp computed).resolve_left
+    (fun late => Nat.not_le_of_lt before late.1)).2 position inside active
 
-/-- The checked read succeeds when every position of the registry fits in 64 bits. -/
+/-- The checked read succeeds when every position of the registry fits in 64 bits.
+
+From PQ the attesting set of the epoch must be held. -/
 theorem getActiveValidatorIndicesChecked_of_size_le {state : BeaconState preset fork}
-    (small : state.validators.data.size ≤ 2 ^ 64) (epoch : Epoch) :
-    getActiveValidatorIndicesChecked state epoch = .ok (getActiveValidatorIndices state epoch) :=
-  getActiveValidatorIndicesChecked_eq_ok_iff.mpr
-    (.inr fun _ inside _ => Nat.lt_of_lt_of_le inside small)
+    (small : state.validators.data.size ≤ 2 ^ 64) {epoch : Epoch}
+    (held : AttestingSetHeld state epoch) :
+    getActiveValidatorIndicesChecked state epoch = .ok (getActiveValidatorIndices state epoch) := by
+  by_cases pq : Fork.pq ≤ fork
+  · exact getActiveValidatorIndicesChecked_eq_ok_iff.mpr (.inl ⟨pq, held⟩)
+  exact getActiveValidatorIndicesChecked_eq_ok_iff.mpr
+    (.inr ⟨pq, fun _ inside _ => Nat.lt_of_lt_of_le inside small⟩)
 
-/-- A registry within its preset limit has the same checked and pure active indices. -/
+/-- A registry within its preset limit has the same checked and pure active indices.
+
+From PQ the attesting set of the epoch must be held. -/
 theorem getActiveValidatorIndicesChecked_of_within {state : BeaconState preset fork}
-    (within : state.RegistryWithinLimit) (epoch : Epoch) :
+    (within : state.RegistryWithinLimit) {epoch : Epoch} (held : AttestingSetHeld state epoch) :
     getActiveValidatorIndicesChecked state epoch = .ok (getActiveValidatorIndices state epoch) :=
   getActiveValidatorIndicesChecked_of_size_le
-    (Nat.le_trans within (Nat.le_of_lt preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt)) epoch
+    (Nat.le_trans within (Nat.le_of_lt preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt)) held
 
 /-- A successful checked read lists exactly the indices that name a validator counting in the
-active stake: before PQ an active one, from PQ one that attests. -/
+active stake: before PQ an active one, from PQ one that attests.
+
+From PQ each member of an attesting set must be a position of the registry. -/
 theorem mem_iff_of_getActiveValidatorIndicesChecked_ok {state : BeaconState preset fork}
-    {epoch : Epoch} {indices : List ValidatorIndex}
+    (inRange : AttestingSetsInRange state) {epoch : Epoch} {indices : List ValidatorIndex}
     (computed : getActiveValidatorIndicesChecked state epoch = .ok indices)
     {index : ValidatorIndex} :
     index ∈ indices ↔
@@ -366,10 +428,9 @@ theorem mem_iff_of_getActiveValidatorIndicesChecked_ok {state : BeaconState pres
   refine ⟨fun member => ?_, fun ⟨_, found, active⟩ =>
     mem_getActiveValidatorIndices_of_attesting found active⟩
   by_cases pq : Fork.pq ≤ fork
-  · have attesting := (mem_getActiveValidatorIndices_pq pq).mp member
-    obtain ⟨_, validator, -, read, -⟩ := (isAttestingValidator_eq_true_iff pq).mp attesting
-    exact ⟨validator, read, by simpa [isAttestingAtFork, pq] using attesting⟩
-  rw [getActiveValidatorIndicesChecked, ite_eq_right pq, liftArith, mapError_ok_iff,
+  · have inside := lt_size_of_mem_pq pq inRange member
+    exact ⟨_, Array.getElem?_eq_getElem inside, by simpa [isAttestingAtFork, pq] using member⟩
+  rw [getActiveValidatorIndicesChecked, dite_eq_right pq, liftArith, mapError_ok_iff,
     mapM_ofNatChecked_eq_ok_iff] at computed
   obtain ⟨small, same⟩ := computed
   rw [← map_activePositions pq, List.mem_map] at member
@@ -384,34 +445,48 @@ theorem mem_iff_of_getActiveValidatorIndicesChecked_ok {state : BeaconState pres
 
 /-- An index is active exactly when it names a validator that counts in the active stake.
 
-Each position of the registry must fit 64 bits. -/
-theorem mem_getActiveValidatorIndices_of_indexable {state : BeaconState preset fork}
-    (indexable : state.RegistryIndexable) {epoch : Epoch} {index : ValidatorIndex} :
-    index ∈ getActiveValidatorIndices state epoch ↔
-      ∃ validator, state.validators.data[index.toNat]? = some validator ∧
-        isAttestingAtFork state index validator epoch = true :=
-  mem_iff_of_getActiveValidatorIndicesChecked_ok
-    (getActiveValidatorIndicesChecked_of_size_le indexable epoch)
+Each position of the registry must fit 64 bits.
 
-/-- An index is active exactly when it names a validator that counts in the active stake. -/
+From PQ each member of an attesting set must be a position of the registry.
+
+A set that is not held gives no index on either side. -/
+theorem mem_getActiveValidatorIndices_of_indexable {state : BeaconState preset fork}
+    (indexable : state.RegistryIndexable) (inRange : AttestingSetsInRange state)
+    {epoch : Epoch} {index : ValidatorIndex} :
+    index ∈ getActiveValidatorIndices state epoch ↔
+      ∃ validator, state.validators.data[index.toNat]? = some validator ∧
+        isAttestingAtFork state index validator epoch = true := by
+  by_cases pq : Fork.pq ≤ fork
+  · refine ⟨fun member => ?_, fun ⟨_, found, active⟩ =>
+      mem_getActiveValidatorIndices_of_attesting found active⟩
+    have inside := lt_size_of_mem_pq pq inRange member
+    exact ⟨_, Array.getElem?_eq_getElem inside, by simpa [isAttestingAtFork, pq] using member⟩
+  exact mem_iff_of_getActiveValidatorIndicesChecked_ok inRange
+    (getActiveValidatorIndicesChecked_of_size_le indexable
+      (AttestingSetHeld.of_lt (Nat.lt_of_not_le pq) state epoch))
+
+/-- An index is active exactly when it names a validator that counts in the active stake.
+
+From PQ each member of an attesting set must be a position of the registry. -/
 theorem mem_getActiveValidatorIndices {state : BeaconState preset fork}
-    (within : state.RegistryWithinLimit) {epoch : Epoch} {index : ValidatorIndex} :
+    (within : state.RegistryWithinLimit) (inRange : AttestingSetsInRange state)
+    {epoch : Epoch} {index : ValidatorIndex} :
     index ∈ getActiveValidatorIndices state epoch ↔
       ∃ validator, state.validators.data[index.toNat]? = some validator ∧
         isAttestingAtFork state index validator epoch = true :=
-  mem_getActiveValidatorIndices_of_indexable within.indexable
+  mem_getActiveValidatorIndices_of_indexable within.indexable inRange
 
 /-- Each active index names a position of the registry.
 
-It needs no bound on the registry: a position that wraps to 64 bits only gets smaller. -/
+It needs no bound on the registry: a position that wraps to 64 bits only gets smaller.
+
+From PQ each member of an attesting set must be a position of the registry. -/
 theorem lt_size_of_mem_getActiveValidatorIndices {state : BeaconState preset fork}
-    {epoch : Epoch} {index : ValidatorIndex}
+    (inRange : AttestingSetsInRange state) {epoch : Epoch} {index : ValidatorIndex}
     (member : index ∈ getActiveValidatorIndices state epoch) :
     index.toNat < state.validators.data.size := by
   by_cases pq : Fork.pq ≤ fork
-  · obtain ⟨_, _, -, read, -⟩ :=
-      (isAttestingValidator_eq_true_iff pq).mp ((mem_getActiveValidatorIndices_pq pq).mp member)
-    exact (Array.getElem?_eq_some_iff.mp read).1
+  · exact lt_size_of_mem_pq pq inRange member
   simp only [getActiveValidatorIndices, dite_eq_right pq, List.mem_filterMap,
     Option.ite_none_right_eq_some, Option.some.injEq, List.mem_zipIdx_iff_getElem?,
     Prod.exists] at member
@@ -421,18 +496,21 @@ theorem lt_size_of_mem_getActiveValidatorIndices {state : BeaconState preset for
   simp only [Nat.toUInt64_eq, UInt64.toNat_ofNat']
   exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) inside
 
-/-- From PQ, with unique records, the active indices increase strictly. -/
+/-- From PQ, with well-formed attesting sets, the active indices increase strictly. -/
 theorem getActiveValidatorIndices_sorted_pq (pq : .pq ≤ fork) {state : BeaconState preset fork}
-    (unique : state.AttesterRecordsUnique) (epoch : Epoch) :
+    (nodup : AttestingSetsNodup state) (epoch : Epoch) :
     (getActiveValidatorIndices state epoch).Pairwise (· < ·) := by
   rw [getActiveValidatorIndices, dite_eq_left pq]
+  cases read : getAttestingSet state pq epoch with
+  | error e => exact List.Pairwise.nil
+  | ok attestingSet =>
+  dsimp only
   have sorted := List.pairwise_mergeSort (le := fun a b : UInt64 => decide (a ≤ b))
     (fun a b c ab bc => by simp only [decide_eq_true_eq, UInt64.le_iff_toNat_le] at *; omega)
     (fun a b => by simp only [Bool.or_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le]; omega)
-    ((getAttesterIndices state pq).filter (isAttestingValidator state pq · epoch))
-  have nodup := (List.mergeSort_perm ((getAttesterIndices state pq).filter
-    (isAttestingValidator state pq · epoch)) (fun a b : UInt64 => decide (a ≤ b))).nodup_iff.mpr
-    ((unique pq).filter _)
+    (attestingSet.core.data.toList ++ attestingSet.orbit.data.toList)
+  have nodup := nodup pq epoch attestingSet read
+  unfold AttestingSet.members at nodup ⊢
   refine (sorted.and nodup).imp fun {a b} both => ?_
   obtain ⟨le, ne⟩ := both
   simp only [decide_eq_true_eq] at le
@@ -479,15 +557,16 @@ theorem validatorPositions_sorted {state : BeaconState preset fork}
 
 /-- After a successful checked read, the active indices increase strictly.
 
-From PQ that needs the attester records to be unique. -/
+From PQ that needs the attesting sets to be well formed. -/
 theorem sorted_of_getActiveValidatorIndicesChecked_ok {state : BeaconState preset fork}
-    {epoch : Epoch} {indices : List ValidatorIndex} (unique : state.AttesterRecordsUnique)
+    {epoch : Epoch} {indices : List ValidatorIndex} (nodup : AttestingSetsNodup state)
     (computed : getActiveValidatorIndicesChecked state epoch = .ok indices) :
     indices.Pairwise (· < ·) := by
   obtain rfl := getActiveValidatorIndicesChecked_ok computed
   by_cases pq : Fork.pq ≤ fork
-  · exact getActiveValidatorIndices_sorted_pq pq unique epoch
-  have fits := (getActiveValidatorIndicesChecked_eq_ok_iff.mp computed).resolve_left pq
+  · exact getActiveValidatorIndices_sorted_pq pq nodup epoch
+  have fits := ((getActiveValidatorIndicesChecked_eq_ok_iff.mp computed).resolve_left
+    fun late => pq late.1).2
   rw [getActiveValidatorIndices, dite_eq_right pq]
   refine validatorPositions_sorted_of_fits (isActiveValidatorAtFork fork · epoch) ?_
   intro entry member active
@@ -497,20 +576,23 @@ theorem sorted_of_getActiveValidatorIndicesChecked_ok {state : BeaconState prese
 
 /-- The active indices increase strictly, when each position of the registry fits 64 bits.
 
-From PQ that needs the attester records to be unique. -/
+From PQ that needs the attesting sets to be well formed. -/
 theorem getActiveValidatorIndices_sorted_of_indexable {state : BeaconState preset fork}
-    (indexable : state.RegistryIndexable) (unique : state.AttesterRecordsUnique) (epoch : Epoch) :
-    (getActiveValidatorIndices state epoch).Pairwise (· < ·) :=
-  sorted_of_getActiveValidatorIndicesChecked_ok unique
-    (getActiveValidatorIndicesChecked_of_size_le indexable epoch)
+    (indexable : state.RegistryIndexable) (nodup : AttestingSetsNodup state) (epoch : Epoch) :
+    (getActiveValidatorIndices state epoch).Pairwise (· < ·) := by
+  by_cases pq : Fork.pq ≤ fork
+  · exact getActiveValidatorIndices_sorted_pq pq nodup epoch
+  exact sorted_of_getActiveValidatorIndicesChecked_ok nodup
+    (getActiveValidatorIndicesChecked_of_size_le indexable
+      (AttestingSetHeld.of_lt (Nat.lt_of_not_le pq) state epoch))
 
 /-- The active indices increase strictly.
 
-From PQ that needs the attester records to be unique. -/
+From PQ that needs the attesting sets to be well formed. -/
 theorem getActiveValidatorIndices_sorted {state : BeaconState preset fork}
-    (within : state.RegistryWithinLimit) (unique : state.AttesterRecordsUnique) (epoch : Epoch) :
+    (within : state.RegistryWithinLimit) (nodup : AttestingSetsNodup state) (epoch : Epoch) :
     (getActiveValidatorIndices state epoch).Pairwise (· < ·) :=
-  getActiveValidatorIndices_sorted_of_indexable within.indexable unique epoch
+  getActiveValidatorIndices_sorted_of_indexable within.indexable nodup epoch
 
 /-- Marking indices one after the other sets exactly the entries that some index names. -/
 theorem getElem?_foldl_mark (indices : List ValidatorIndex) (init : Array Bool) (j : Nat) :
@@ -661,20 +743,33 @@ theorem getTotalActiveBalance_ok {state : BeaconState preset fork} {total : Gwei
   rw [getActiveValidatorIndicesChecked_ok checked] at computed
   exact computed
 
-/-- The total active balance never fails on an index: every active index names a validator. -/
+/-- The total active balance never fails on an index: every active index names a validator.
+
+From PQ the attesting sets must be well formed. -/
 theorem getTotalActiveBalance_ne_indexOutOfRange {state : BeaconState preset fork}
-    (index : ValidatorIndex) :
+    (inRange : AttestingSetsInRange state) (index : ValidatorIndex) :
     getTotalActiveBalance state ≠ .error (.indexOutOfRange index) := by
   unfold getTotalActiveBalance
   cases checked : getActiveValidatorIndicesChecked state (getCurrentEpoch state) with
   | error error =>
-    rw [getActiveValidatorIndicesChecked_error checked]
-    simp [bind, Except.bind]
+    simp only [bind, Except.bind, ne_eq, Except.error.injEq]
+    rintro rfl
+    rcases getActiveValidatorIndicesChecked_error checked with same | ⟨pq, read⟩
+    · cases same
+    · -- `getAttestingSet` fails only on a stale set or an empty buffer.
+      unfold getAttestingSet readCircular at read
+      by_cases early : getCurrentEpoch state < state.forkVersions.epoch
+      · simp [early, pure, Except.pure] at read
+      by_cases zero : preset.ATTESTING_SET_EPOCHS = 0
+      · simp [early, zero, bind, Except.bind] at read
+      simp only [early, zero, ↓reduceIte, ↓reduceDIte, bind, Except.bind] at read
+      split at read <;> simp_all [pure, Except.pure, throw, throwThe, MonadExceptOf.throw]
   | ok indices =>
     have none : indices.find? (state.validators.data.size ≤ ·.toNat) = none := by
       rw [List.find?_eq_none]
       intro i member
-      obtain ⟨_, found, -⟩ := (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mp member
+      obtain ⟨_, found, -⟩ :=
+        (mem_iff_of_getActiveValidatorIndicesChecked_ok inRange checked).mp member
       have := (Array.getElem?_eq_some_iff.mp found).1
       simp
       omega
@@ -767,10 +862,38 @@ theorem getPendingBalanceToWithdraw_eq_ok_zero_iff {state : BeaconState preset f
     rw [List.sum_eq_zero_iff_forall_eq_nat.mpr (by simpa using each)]
     omega
 
+/-- The checked read of the current epoch's active indices agrees with the pure list.
+
+From PQ the attesting set of the epoch must be held.
+
+Before PQ each active position must fit 64 bits. -/
+private theorem churnIndices_ok {state : BeaconState preset fork}
+    (held : AttestingSetHeld state (getCurrentEpoch state))
+    (positions : fork < .pq → ∀ position (inside : position < state.validators.data.size),
+      isActiveValidatorAtFork fork state.validators.data[position] (getCurrentEpoch state) =
+        true → position < 2 ^ 64) :
+    getActiveValidatorIndicesChecked state (getCurrentEpoch state) =
+      .ok (getActiveValidatorIndices state (getCurrentEpoch state)) := by
+  by_cases pq : Fork.pq ≤ fork
+  · exact getActiveValidatorIndicesChecked_eq_ok_iff.mpr (.inl ⟨pq, held⟩)
+  · exact getActiveValidatorIndicesChecked_eq_ok_iff.mpr
+      (.inr ⟨pq, positions (Nat.lt_of_not_le pq)⟩)
+
 /-- The validator churn limit succeeds exactly when the churn quotient is not 0.
 
-It is then the larger of the least churn and the active validators over the quotient. -/
+It is then the larger of the least churn and the active validators over the quotient.
+
+From PQ the attesting set of the current epoch must be held.
+
+Before PQ each active position must fit 64 bits.
+
+The number of active validators must fit 64 bits. -/
 theorem getValidatorChurnLimit_ok_iff {config : Config} {state : BeaconState preset fork}
+    (held : AttestingSetHeld state (getCurrentEpoch state))
+    (fits : (getActiveValidatorIndices state (getCurrentEpoch state)).length < 2 ^ 64)
+    (positions : fork < .pq → ∀ position (inside : position < state.validators.data.size),
+      isActiveValidatorAtFork fork state.validators.data[position] (getCurrentEpoch state) =
+        true → position < 2 ^ 64)
     {limit : UInt64} :
     getValidatorChurnLimit config state = .ok limit ↔ config.CHURN_LIMIT_QUOTIENT ≠ 0 ∧
       limit = max config.MIN_PER_EPOCH_CHURN_LIMIT
@@ -778,16 +901,24 @@ theorem getValidatorChurnLimit_ok_iff {config : Config} {state : BeaconState pre
           config.CHURN_LIMIT_QUOTIENT) := by
   unfold getValidatorChurnLimit liftArith divChecked
   by_cases zero : config.CHURN_LIMIT_QUOTIENT = 0 <;>
-    simp [zero, bind, Except.bind, Except.mapError, pure, Except.pure, eq_comm]
+    simp [churnIndices_ok held positions, ofNatChecked_of_lt fits, zero, bind, Except.bind,
+      Except.mapError, pure, Except.pure, eq_comm]
 
-/-- The validator churn limit fails with a division by zero exactly when its quotient is 0. -/
-theorem getValidatorChurnLimit_eq_error_iff {config : Config} {state : BeaconState preset fork} :
+/-- The validator churn limit fails with a division by zero exactly when its quotient is 0.
+
+It reads the same active indices as `getValidatorChurnLimit_ok_iff`, under the same premises. -/
+theorem getValidatorChurnLimit_eq_error_iff {config : Config} {state : BeaconState preset fork}
+    (held : AttestingSetHeld state (getCurrentEpoch state))
+    (fits : (getActiveValidatorIndices state (getCurrentEpoch state)).length < 2 ^ 64)
+    (positions : fork < .pq → ∀ position (inside : position < state.validators.data.size),
+      isActiveValidatorAtFork fork state.validators.data[position] (getCurrentEpoch state) =
+        true → position < 2 ^ 64) :
     getValidatorChurnLimit config state = .error (.arith .divisionByZero) ↔
       config.CHURN_LIMIT_QUOTIENT = 0 := by
   unfold getValidatorChurnLimit liftArith divChecked
   by_cases zero : config.CHURN_LIMIT_QUOTIENT = 0 <;>
-    simp [zero, bind, Except.bind, Except.mapError, pure, Except.pure]
-
+    simp [churnIndices_ok held positions, ofNatChecked_of_lt fits, zero, bind, Except.bind,
+      Except.mapError, pure, Except.pure]
 
 /--
 The previous epoch on natural numbers is the current epoch less one, and zero in the genesis epoch.
@@ -913,20 +1044,20 @@ theorem getPreviousEpoch_add_one {state : BeaconState preset fork}
 
 /-- No more validators are active in an epoch than the registry holds.
 
-From PQ that needs the attester records to be unique. -/
+From PQ that needs the attesting sets to be well formed. -/
 theorem length_getActiveValidatorIndices_le (state : BeaconState preset fork)
-    (unique : state.AttesterRecordsUnique) (epoch : Epoch) :
+    (nodup : AttestingSetsNodup state) (inRange : AttestingSetsInRange state) (epoch : Epoch) :
     (getActiveValidatorIndices state epoch).length ≤ state.validators.data.size := by
   by_cases pq : Fork.pq ≤ fork
   · -- Distinct indices, each below the size of the registry.
     have nodup : (getActiveValidatorIndices state epoch).Nodup :=
-      (getActiveValidatorIndices_sorted_pq pq unique epoch).imp UInt64.ne_of_lt
+      (getActiveValidatorIndices_sorted_pq pq nodup epoch).imp UInt64.ne_of_lt
     have mapped : ((getActiveValidatorIndices state epoch).map UInt64.toNat).Nodup :=
       List.pairwise_map.mpr (nodup.imp fun ne same => ne (UInt64.toNat_inj.mp same))
     have inside : (getActiveValidatorIndices state epoch).map UInt64.toNat ⊆
         List.range state.validators.data.size := fun n member => by
       obtain ⟨index, listed, rfl⟩ := List.mem_map.mp member
-      exact List.mem_range.mpr (lt_size_of_mem_getActiveValidatorIndices listed)
+      exact List.mem_range.mpr (lt_size_of_mem_getActiveValidatorIndices inRange listed)
     simpa using mapped.length_le_of_subset inside
   rw [getActiveValidatorIndices, dite_eq_right pq]
   refine Nat.le_trans (List.length_filterMap_le _ _) ?_
@@ -934,20 +1065,22 @@ theorem length_getActiveValidatorIndices_le (state : BeaconState preset fork)
 
 /-- The number of active validators fits in 64 bits, when the registry stays within its limit. -/
 theorem length_getActiveValidatorIndices_lt {state : BeaconState preset fork}
-    (within : state.RegistryWithinLimit) (unique : state.AttesterRecordsUnique) (epoch : Epoch) :
+    (within : state.RegistryWithinLimit) (nodup : AttestingSetsNodup state)
+    (inRange : AttestingSetsInRange state) (epoch : Epoch) :
     (getActiveValidatorIndices state epoch).length < 2 ^ 64 := by
-  have lengthLe := length_getActiveValidatorIndices_le state unique epoch
+  have lengthLe := length_getActiveValidatorIndices_le state nodup inRange epoch
   have bound : state.validators.data.size ≤ _ := within
   have limit := preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt
   omega
 
 /-- The number of active validators, as a 64-bit integer, keeps its value. -/
 theorem toNat_length_getActiveValidatorIndices {state : BeaconState preset fork}
-    (within : state.RegistryWithinLimit) (unique : state.AttesterRecordsUnique) (epoch : Epoch) :
+    (within : state.RegistryWithinLimit) (nodup : AttestingSetsNodup state)
+    (inRange : AttestingSetsInRange state) (epoch : Epoch) :
     (getActiveValidatorIndices state epoch).length.toUInt64.toNat =
       (getActiveValidatorIndices state epoch).length := by
   rw [Nat.toUInt64_eq, UInt64.toNat_ofNat',
-    Nat.mod_eq_of_lt (length_getActiveValidatorIndices_lt within unique epoch)]
+    Nat.mod_eq_of_lt (length_getActiveValidatorIndices_lt within nodup inRange epoch)]
 
 /-- Each slot has at least one committee. -/
 theorem one_le_getCommitteeCountPerSlot (state : BeaconState preset fork) (epoch : Epoch) :
@@ -970,14 +1103,14 @@ It needs the number of validators times a bound on the committees of an epoch to
 
 The bound is one more than the most committees of a slot, times the slots of an epoch. -/
 theorem committeeCount_fits {state : BeaconState preset fork} (epoch : Epoch)
-    (unique : state.AttesterRecordsUnique)
+    (nodup : AttestingSetsNodup state) (inRange : AttestingSetsInRange state)
     (committeeRoom : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64) :
     (getCommitteeCountPerSlot state epoch).toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64 ∧
       (getActiveValidatorIndices state epoch).length *
         ((getCommitteeCountPerSlot state epoch).toNat * preset.SLOTS_PER_EPOCH.toNat) < 2 ^ 64 := by
   have perSlotMax := UInt64.le_iff_toNat_le.mp (getCommitteeCountPerSlot_le state epoch)
-  have lengthLe := length_getActiveValidatorIndices_le state unique epoch
+  have lengthLe := length_getActiveValidatorIndices_le state nodup inRange epoch
   simp only [UInt64.toNat_max] at perSlotMax
   have one : (1 : UInt64).toNat = 1 := rfl
   -- With no validator, a slot has one committee.
@@ -1069,7 +1202,7 @@ theorem getCommitteeCountPerSlotChecked_of_attesterShuffle {state : BeaconState 
     getCommitteeCountPerSlotChecked state epoch = .ok (getCommitteeCountPerSlot state epoch) := by
   simp only [attesterShuffle, bind_ok_iff] at computed
   obtain ⟨_, _, indices, indicesOk, rest⟩ := computed
-  simp only [liftArith, mapError_ok_iff, bind_ok_iff] at rest
+  simp only [liftArith, mapError_ok_iff] at rest
   obtain ⟨count, countOk, -⟩ := rest
   have same := getActiveValidatorIndicesChecked_ok indicesOk
   subst same
@@ -1097,13 +1230,14 @@ It needs a seed lookahead shorter than that history. -/
 theorem attesterShuffle_ok_of_le {state : BeaconState preset fork} {epoch : Epoch}
     (seedRoom : epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (few : state.validators.data.size ≤ 2 ^ 40) (unique : state.AttesterRecordsUnique) :
+    (few : state.validators.data.size ≤ 2 ^ 40) (nodup : AttestingSetsNodup state)
+    (inRange : AttestingSetsInRange state) (held : AttestingSetHeld state epoch) :
     ∃ shuffled, attesterShuffle state epoch =
       .ok ((getActiveValidatorIndices state epoch).toArray, shuffled) := by
   obtain ⟨seed, seedOk⟩ := getSeed_ok (state := state) (epoch := epoch) DOMAIN_BEACON_ATTESTER
     seedRoom lookahead
-  have checked := getActiveValidatorIndicesChecked_of_size_le (state := state) (by omega) epoch
-  have lengthLe := length_getActiveValidatorIndices_le state unique epoch
+  have checked := getActiveValidatorIndicesChecked_of_size_le (state := state) (by omega) held
+  have lengthLe := length_getActiveValidatorIndices_le state nodup inRange epoch
   have lt : (getActiveValidatorIndices state epoch).toArray.size < 2 ^ 64 := by
     simp only [List.size_toArray]
     omega
@@ -1116,13 +1250,19 @@ theorem attesterShuffle_ok_of_le {state : BeaconState preset fork} {epoch : Epoc
   simp only [attesterShuffle, seedOk, checked, liftArith, bind, Except.bind, Except.mapError,
     Base.Uint64.ofNatChecked_of_lt lt, Nat.toUInt64_eq, permuted, pure, Except.pure]
 
-/-- A registry within its preset limit has the same checked and pure committee count. -/
+/-- A registry within its preset limit has the same checked and pure committee count.
+
+From PQ the attesting sets must hold no repeat and no position outside the registry.
+
+From PQ the set of the epoch must also be held. -/
 theorem getCommitteeCountPerSlotChecked_of_within {state : BeaconState preset fork}
-    (within : state.RegistryWithinLimit) (unique : state.AttesterRecordsUnique) (epoch : Epoch) :
+    (within : state.RegistryWithinLimit) (nodup : AttestingSetsNodup state)
+    (inRange : AttestingSetsInRange state) {epoch : Epoch} (held : AttestingSetHeld state epoch) :
     getCommitteeCountPerSlotChecked state epoch = .ok (getCommitteeCountPerSlot state epoch) := by
   simp [getCommitteeCountPerSlotChecked, getCommitteeCountPerSlot,
-    getActiveValidatorIndicesChecked_of_within within, liftArith,
-    ofNatChecked_of_lt (length_getActiveValidatorIndices_lt within unique epoch), Except.mapError,
+    getActiveValidatorIndicesChecked_of_within within held, liftArith,
+    ofNatChecked_of_lt (length_getActiveValidatorIndices_lt within nodup inRange epoch),
+    Except.mapError,
     bind, Except.bind, pure, Except.pure]
 
 /-- A successful checked count agrees with the pure committee count. -/
@@ -1236,16 +1376,22 @@ theorem getBeaconCommittee_exists {state : BeaconState preset fork} {slot : Slot
     (committeeRoom : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
-    (unique : state.AttesterRecordsUnique)
+    (held : AttestingSetHeld state (computeEpochAtSlot preset slot))
+    (nodup : AttestingSetsNodup state) (inRange : AttestingSetsInRange state)
     (below : index < getCommitteeCountPerSlot state (computeEpochAtSlot preset slot)) :
     ∃ committee, getBeaconCommittee state slot index = .ok committee := by
   obtain ⟨countFits, activeFits⟩ := committeeCount_fits (state := state)
-    (computeEpochAtSlot preset slot) unique committeeRoom
+    (computeEpochAtSlot preset slot) nodup inRange committeeRoom
   obtain ⟨shuffled, shuffleOk⟩ := attesterShuffle_ok_of_le (state := state)
-    (epoch := computeEpochAtSlot preset slot) seedRoom lookahead few unique
-  simp only [getBeaconCommittee, shuffleOk, bind, Except.bind]
+    (epoch := computeEpochAtSlot preset slot) seedRoom lookahead few nodup inRange held
+  have fitsArray : (getActiveValidatorIndices state (computeEpochAtSlot preset slot)).toArray.size *
+      ((getCommitteeCountPerSlot state (computeEpochAtSlot preset slot)).toNat *
+        preset.SLOTS_PER_EPOCH.toNat) < 2 ^ 64 := by
+    simpa only [List.size_toArray] using activeFits
+  simp only [getBeaconCommittee, shuffleOk,
+    getCommitteeCountPerSlotChecked_of_attesterShuffle shuffleOk, bind, Except.bind]
   exact beaconCommitteeOf_ok_of_lt positive countFits
-    (by simpa only [List.size_toArray] using activeFits) below
+    fitsArray below
 
 /-- Each member of a committee is active in the epoch of its slot. -/
 theorem mem_getActiveValidatorIndices_of_getBeaconCommittee {state : BeaconState preset fork}
@@ -1263,8 +1409,8 @@ Two committees of slots of one epoch that hold one validator have equal slots an
 theorem eq_of_mem_getBeaconCommittee {state : BeaconState preset fork}
     -- The registry must stay within its limit.
     (within : state.RegistryWithinLimit)
-    -- From PQ the attester records must be unique.
-    (unique : state.AttesterRecordsUnique) {firstSlot secondSlot : Slot}
+    -- From PQ the attesting sets must be well formed.
+    (nodup : AttestingSetsNodup state) {firstSlot secondSlot : Slot}
     {firstIndex secondIndex : CommitteeIndex}
     -- The two slots are in one epoch.
     (sameEpoch : computeEpochAtSlot preset firstSlot = computeEpochAtSlot preset secondSlot)
@@ -1320,7 +1466,7 @@ theorem eq_of_mem_getBeaconCommittee {state : BeaconState preset fork}
       _ = perSlot * length := Nat.mul_comm _ _
   have nodup : (getActiveValidatorIndices state
       (computeEpochAtSlot preset firstSlot)).toArray.toList.Nodup := by
-    simpa [List.Nodup] using (getActiveValidatorIndices_sorted within unique _).imp UInt64.ne_of_lt
+    simpa [List.Nodup] using (getActiveValidatorIndices_sorted within nodup _).imp UInt64.ne_of_lt
   have samePosition := eq_of_mem_computeCommittee (count := firstCount) nodup
     (by simpa [firstCountEq] using fits)
     (first := firstPosition.toNat) (second := secondPosition.toNat)
@@ -1353,11 +1499,11 @@ theorem eq_of_mem_getBeaconCommittee {state : BeaconState preset fork}
 
 Its index must be below the count of its slot, and the registry must stay within its limit.
 
-From PQ the attester records must be unique.
+From PQ the attesting sets must be well formed.
 
 The bounds of its epoch must fit in 64 bits. -/
 private theorem getBeaconCommittee_nodup {state : BeaconState preset fork}
-    (within : state.RegistryWithinLimit) (unique : state.AttesterRecordsUnique) {slot : Slot}
+    (within : state.RegistryWithinLimit) (nodup : AttestingSetsNodup state) {slot : Slot}
     {index : CommitteeIndex}
     (below : index < getCommitteeCountPerSlot state (computeEpochAtSlot preset slot))
     (fits : (getActiveValidatorIndices state (computeEpochAtSlot preset slot)).length *
@@ -1370,7 +1516,7 @@ private theorem getBeaconCommittee_nodup {state : BeaconState preset fork}
     getBeaconCommittee_ok computed
   have nodup : (getActiveValidatorIndices state
       (computeEpochAtSlot preset slot)).toArray.toList.Nodup := by
-    simpa [List.Nodup] using (getActiveValidatorIndices_sorted within unique _).imp UInt64.ne_of_lt
+    simpa [List.Nodup] using (getActiveValidatorIndices_sorted within nodup _).imp UInt64.ne_of_lt
   have countFits : (getActiveValidatorIndices state (computeEpochAtSlot preset slot)).toArray.size *
       count.toNat < 2 ^ 64 := by
     rw [countEq]
@@ -1409,11 +1555,11 @@ private theorem getBeaconCommittee_nodup {state : BeaconState preset fork}
 
 /-- The committees of one slot together have no repeated member.
 
-The registry must stay within its limit, and from PQ the attester records must be unique.
+The registry must stay within its limit, and from PQ the attesting sets must be well formed.
 
 The bounds of the epoch of the slot must fit in 64 bits. -/
 theorem getBeaconCommittees_nodup {state : BeaconState preset fork}
-    (within : state.RegistryWithinLimit) (unique : state.AttesterRecordsUnique) {slot : Slot}
+    (within : state.RegistryWithinLimit) (nodup : AttestingSetsNodup state) {slot : Slot}
     (fits : (getActiveValidatorIndices state (computeEpochAtSlot preset slot)).length *
       ((getCommitteeCountPerSlot state (computeEpochAtSlot preset slot)).toNat *
         preset.SLOTS_PER_EPOCH.toNat) < 2 ^ 64)
@@ -1441,14 +1587,14 @@ theorem getBeaconCommittees_nodup {state : BeaconState preset fork}
   refine ⟨fun c mem => ?_, ?_⟩
   · obtain ⟨i, lt, rfl⟩ := List.getElem_of_mem mem
     obtain ⟨ok, iLt⟩ := read i lt
-    exact getBeaconCommittee_nodup within unique (below i iLt) fits ok
+    exact getBeaconCommittee_nodup within nodup (below i iLt) fits ok
   · -- Two committees of one slot that share a member have the same index.
     rw [List.pairwise_iff_getElem]
     intro i j iLt jLt lt v vIn v' vIn' equal
     subst equal
     obtain ⟨iOk, iBelow⟩ := read i iLt
     obtain ⟨jOk, jBelow⟩ := read j jLt
-    have same := (eq_of_mem_getBeaconCommittee within unique rfl (below i iBelow) (below j jBelow)
+    have same := (eq_of_mem_getBeaconCommittee within nodup rfl (below i iBelow) (below j jBelow)
       fits iOk jOk (Array.mem_toList_iff.mp vIn) (Array.mem_toList_iff.mp vIn')).2
     have := congrArg UInt64.toNat same
     rw [Nat.toUInt64_eq, Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt'
@@ -2553,7 +2699,9 @@ theorem getBeaconProposerIndex_congr_of_seed {fork : Fork} {s w : BeaconState pr
         have inside : ∀ index ∈ indices.toArray, index.toNat < s.validators.data.size := by
           intro index member
           obtain ⟨v, found, _⟩ :=
-            (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mp (by simpa using member)
+            (mem_iff_of_getActiveValidatorIndicesChecked_ok
+              (AttestingSetsInRange.of_lt (Nat.lt_trans early (by decide)) s) checked).mp
+              (by simpa using member)
           exact (Array.getElem?_eq_some_iff.mp found).1
         have positive : 0 < s.validators.data.size := by
           obtain ⟨index, member⟩ := List.exists_mem_of_ne_nil indices
