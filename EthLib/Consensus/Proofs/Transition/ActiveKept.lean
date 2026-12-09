@@ -740,8 +740,10 @@ private theorem lateRegistration_setValidatorAt {pq : .pq ≤ fork}
   rcases processValidatorPqRegistrationRequestPq_eq computed with rfl |
     ⟨position, inside, -, eligibility, -, -, -, rfl⟩
   · exact .inl rfl
-  refine .inr ⟨position, state.validators.data[position], _, eligibility,
-    getValidatorAt_eq_ok_iff.mpr (by simp [inside]),
+  refine .inr ⟨position, state.validators.data[position],
+    state.putValidator position inside
+      { state.validators.data[position] with activationEligibilityEpoch := eligibility },
+    eligibility, getValidatorAt_eq_ok_iff.mpr (by simp [inside]),
     by simp [BeaconState.setValidatorAt, inside], rfl, rfl⟩
 
 /-- From PQ, a late registration keeps activity: the active-index test reads no eligibility
@@ -752,7 +754,7 @@ private theorem stepKeeps_lateRegistration {pq : .pq ≤ fork}
     StepKeeps state after := by
   rcases lateRegistration_setValidatorAt computed with rfl | ⟨_, _, _, _, found, set, same, slot⟩
   · exact StepKeeps.refl _
-  · exact (stepKeeps_setValidatorAt found (fun _ _ => rfl) set).trans
+  · exact (stepKeeps_setValidatorAt found (by intros; rfl) set).trans
       (StepKeeps.of_validators (congrArg (·.data) same) slot)
 
 /-- From PQ, a late registration keeps activity and starts no exit. -/
@@ -762,7 +764,7 @@ private theorem blockKeeps_lateRegistration {pq : .pq ≤ fork}
     BlockKeeps state after := by
   rcases lateRegistration_setValidatorAt computed with rfl | ⟨_, _, _, _, found, set, same, slot⟩
   · exact BlockKeeps.refl _
-  · exact (blockKeeps_setValidatorAt found set (fun _ _ => rfl)
+  · exact (blockKeeps_setValidatorAt found set (by intros; rfl)
       (fun far notFar => absurd far notFar)).trans
       (BlockKeeps.of_validators (congrArg (·.data) same) slot)
 
