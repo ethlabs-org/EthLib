@@ -341,6 +341,7 @@ So `epochLimitBeforeAltair_mainnet` states `2 * 10^6 ≤` instead of `9 * 10^6 �
 From PQ it is the old limit (`epochLimitBeforeAltairAt_of_pq`).
 Before PQ `epochLimitBeforeAltairAt_mainnet_of_lt_pq` keeps the old statement, `9 * 10^6 ≤`.
 The run readers (RunStep, Run, ChainRun, ChainHolds) still read the fork-free limit.
+So at run level a run that ends before PQ also gets only `2 * 10^6` epochs, not the `9 * 10^6` of master.
 Their penalty bound goes through `RewardsFitBeforeAltair` and the Rewards lemmas that bound each effective balance by `largestEffectiveBalance`, about 15 sites in other files.
 Reading the step's fork there would give the 32 ETH cap at every pre-Altair step.
 That port is the follow-up row (r602, owner T-6de4662d, after the gate): runs ending before PQ then get `9 * 10^6` back.
