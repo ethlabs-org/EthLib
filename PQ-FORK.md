@@ -1102,6 +1102,10 @@ Discharging `consolidationRoom` from RunCharged needs the block side capped at `
 It also needs one block per slot along a run, and a per-epoch domination condition on the `RunStart` parameters: `epochConsolidationChargeAt budget + SLOTS_PER_EPOCH · blockChargeAt ≤ exitStep`.
 That condition holds for a budget above about 22,196 ETH with load 0, and is proved for `RunStart.mainnet`.
 Until the charge switch and the discharge land, lane C's `consolidationRoom` input stays off this branch ([review](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507585039)).
+From cursor-a, `processEpoch_consolidation_charged` reads `RecordsKept` at the state before the epoch, so `EpochCharged` and `EpochCharged.of_bound` take `(∀ pq, RecordsKept s pq) →` per state ([#13 r318](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7535494228)).
+`RecordsKept` holds on every reached state but not on every state, so a premise for all states would make the law vacuous.
+`Run.runCharged`, `Run.earliestConsolidationEpoch_ne_far`, `Run.horizon` and `Run.horizon_ne_far` take `Invariant` at the anchor and read the records along the run.
+`Run.split_ne_far` reads the invariant from genesis, so its statement is unchanged; `NearExitKept.transport_of_pqRun` takes `Invariant` at its PQ anchor.
 
 `RunConditions.loadRoom` bounds the committee load with `max PTC_SIZE PTC_SIZE_PQ`, so it covers the PQ committee size; mainnet and minimal are unchanged, checked by `decide` ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7508087068); GPT review pending).
 
