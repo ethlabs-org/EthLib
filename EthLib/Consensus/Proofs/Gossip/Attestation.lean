@@ -420,8 +420,9 @@ theorem validateSingleAttestationPq_of_seen {pq : .pq ≤ fork} {attestation : S
       .ok (.ignore "already seen attestation for this epoch and validator") := by
   simp [validateSingleAttestationPq, dataIndexOutcome, known, pure, Except.pure]
 
-/-- From PQ, a valid single attestation records its key, so the same attestation is then
-ignored. -/
+/-- From PQ, once the key of an attestation (its target epoch and attester) is in the seen keys,
+the same attestation is ignored. This is about validation after the key is inserted; recording it
+is the caller's step (`GossipMessage.record`), not part of the validation. -/
 theorem validateSingleAttestationPq_recordAttestation {pq : .pq ≤ fork}
     {attestation : SingleAttestationPq} :
     validateSingleAttestationPq config checks
@@ -557,7 +558,10 @@ theorem validateSingleAttestationPq_eq_accept
 
 Its attester has a valid one for its target epoch, or the block it votes for is unknown.
 
-Or the clock ignores it, or the finalized checkpoint is not an ancestor of its block.
+Or the clock ignores it, or the ancestry and payload checks of `voteOutcome` ignore it. The last
+covers any ignore there: the finalized checkpoint not an ancestor of its block, and from Gloas a
+vote that sees the payload of a block whose envelope is not verified or whose payload is
+optimistic (pinned p2p-interface.md:617–619).
 
 Each case after the first needs the checks before it to pass. -/
 theorem validateSingleAttestationPq_ignored
