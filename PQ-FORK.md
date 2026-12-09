@@ -1579,6 +1579,13 @@ Three `Invariants` theorems generic in a relation `R` take `pql : .pq â‰¤ fork â
 The bundle asks `R` to hold across the two PQ deposit writes, the churn booking and the registration of a new deposit's XMSS key, in the pattern of `EpochFrameLaws`.
 It is proved for the mutator and block frames, so callers prove it for their relation rather than assume it on a run ([ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507819907)).
 
+### PotentialPqDeposits retires with `applyPendingDepositPq`
+
+The module `Totality.PotentialPqDeposits` and its two public theorems, `applyPendingDepositPq_potential` and `supplyPotential_processPendingDepositsPq`, are retired with `applyPendingDepositPq` (r642, r652).
+From b002504af the deposit pass applies the one `applyPendingDeposit` at every fork.
+The replacement is the fork-generic `sharedPotential_processPendingDeposits` in `Totality.PotentialEpochSteps`, which its only reader, `sharedPotential_edge`, now reads at every fork.
+The `.seats` arm of `sharedPotential_edge` is proof-only: bookings write records and activation epochs, and unseated entrants exit from no exit.
+
 ### Sync committee readers at PQ
 
 The PQ state has no sync committees, so these readers take `fork < .pq`: `isAssignedToSyncCommittee`, `Exports.altairOf`, `syncRewardSeats`, `syncCommitteeRewards`, `LightClientError.specifiedFork` and `lightClientGindices_eq_of_glamsterdam_le`.
