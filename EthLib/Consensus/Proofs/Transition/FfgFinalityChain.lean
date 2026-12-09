@@ -304,7 +304,9 @@ There the Heze step reads every validator active at the epoch.
 
 The PQ step reads the attester records, which the upgrade gives only to its signers (UpgradePq:82).
 
-An active validator that did not register stays in the reserve with no record (fork.md:42-43).
+An unregistered active validator with execution credentials stays in the reserve (fork.md:42-44).
+
+It does not exit, and it has no record.
 
 So on a run with such a validator the two sets differ (workbench#13/7529897782).
 
