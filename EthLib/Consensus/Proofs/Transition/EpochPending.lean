@@ -1222,6 +1222,12 @@ theorem processPendingDeposits_postponed {electra : .pectra ≤ fork}
         (∀ p ∈ read.zip statuses,
           depositTargetStatus state (getCurrentEpoch state + 1) p.1.pubkey = .ok p.2 ∨
             (.pq ≤ fork ∧ p.1.pubkey ∉ validatorKeys state)) ∧
+        -- Each test is read on the state after the deposits applied before it.
+        (∀ (i : Nat) (h : i < read.length) (hs : i < statuses.length), ∃ mid,
+          (selectByStatus (· != (true, false)) (read.take i) (statuses.take i)).foldlM
+              (applyPendingDeposit config checks) state = .ok mid ∧
+            depositTargetStatus mid (getCurrentEpoch state + 1) read[i].pubkey =
+              .ok statuses[i]) ∧
         -- They apply the others in order.
         (selectByStatus (· != (true, false)) read statuses).foldlM
           (applyPendingDeposit config checks) state = .ok next ∧
@@ -1239,7 +1245,8 @@ theorem processPendingDeposits_postponed {electra : .pectra ≤ fork}
   have applies := facts.applies
   rw [facts.appliedFilter] at applies
   refine ⟨read, pass.1.rest, pass.1.state, pending, carried, statuses, facts.split, ?_,
-    by simpa using facts.bounded, facts.statusesLength, facts.statusStart, applies, result⟩
+    by simpa using facts.bounded, facts.statusesLength, facts.statusStart, facts.statusesAt,
+    applies, result⟩
   rw [queue, ← facts.movedFilter]
   simp [facts.pushed]
 
