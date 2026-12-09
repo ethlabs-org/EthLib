@@ -345,15 +345,13 @@ private theorem Stop.selected_local_replay
   · intro m rest v found
     exact stop.selected_prefix_exit_gt chosen rest v found
       (getCurrentEpoch_succ_lt_farFuture twoSlots stop.state.state)
-/-- Before PQ, the effective balance of a key reached from genesis is at most its largest.
-
-From PQ a compounding key may keep `MAX_EFFECTIVE_BALANCE_ELECTRA` above its stored cap (r547). -/
+/-- The effective balance of a key reached from genesis is at most its largest. -/
 theorem effectiveAt_le_withdrawalMax (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
     {i : Nat} {v : Validator}
-    (initial : x.state.validators.data[i]? = some v) (early : x.fork < .pq) :
+    (initial : x.state.validators.data[i]? = some v) :
     effectiveAt x i ≤ (withdrawalMaxEffectiveBalance preset x.fork v).toNat := by
-  have cap := shared.effectiveBalance_capped_of_lt_pq genesis caps early v
+  have cap := shared.effectiveBalance_capped genesis caps v
     (Array.mem_of_getElem? initial)
   simpa [effectiveAt, initial] using UInt64.le_iff_toNat_le.mp cap
 
@@ -892,7 +890,6 @@ private theorem FloorTrace.run_of_le_cap_with_potential
         (Array.getElem?_eq_some_iff.mp middle).1
       have ebCap : effectiveAt m i.toNat ≤ (withdrawalMaxEffectiveBalance preset m.fork u).toNat :=
         effectiveAt_le_withdrawalMax (shared.append pre) genesis caps middle
-          (Nat.lt_trans middleEarly (by decide))
       have capMono : (withdrawalMaxEffectiveBalance preset x.fork v).toNat ≤
           (withdrawalMaxEffectiveBalance preset m.fork u).toNat := by
         obtain ⟨z, located', mono⟩ := pre.validatorCap_mono caps
@@ -1437,8 +1434,7 @@ theorem FloorTrace.run
           (if c.slashedHigh.isSome then 1 else 0) ≤ (if w.slashed then 1 else 0) :=
   FloorTrace.run_of_le_cap shared tail genesis caps delay early high endEpoch i v initial unslashed
     activated low base quotient (low_le.trans (effectiveAt_le_withdrawalMax shared genesis caps
-      initial (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
-        (by decide)))) positive
+      initial)) positive
     guards replayed
 
 theorem unslashed_floor_run
