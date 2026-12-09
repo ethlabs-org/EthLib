@@ -893,11 +893,13 @@ theorem bookedKept_processEpoch_of_pq (pq : .pq ≤ fork) {s t : BeaconState pre
   (processEpoch_trace computed).transport (BookedKept _) BookedKept.refl
     (fun one two => one.trans two) fun _ _ _ _ action => bookedKept_stage pq action
 
+-- `live` keeps its name so that existing readers keep their arguments, named ones included.
+set_option linter.unusedVariables false in
 /-- From PQ, an epoch is in the relation, given a PQ fork epoch below `FAR_FUTURE_EPOCH`.
 
 The premise is unused; `bookedKept_processEpoch_of_pq` drops it. -/
 theorem bookedKept_processEpoch (pq : .pq ≤ fork)
-    (_live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
     (computed : processEpoch config checks s = .ok t) :
     BookedKept (Nat.le_trans (by decide) pq) s t :=
   bookedKept_processEpoch_of_pq pq computed
@@ -917,11 +919,13 @@ theorem bookedKept_advanceSlot_of_pq (pq : .pq ≤ fork) {s t : BeaconState pres
       exact .refl _
   exact first.trans (second.trans (.of_kept (earliestLe_eq rfl) (.of_data rfl)))
 
+-- `live` keeps its name so that existing readers keep their arguments, named ones included.
+set_option linter.unusedVariables false in
 /-- From PQ, a slot is in the relation, given a PQ fork epoch below `FAR_FUTURE_EPOCH`.
 
 The premise is unused; `bookedKept_advanceSlot_of_pq` drops it. -/
 theorem bookedKept_advanceSlot (pq : .pq ≤ fork)
-    (_live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
     (computed : advanceSlot config checks s = .ok t) :
     BookedKept (Nat.le_trans (by decide) pq) s t :=
   bookedKept_advanceSlot_of_pq pq computed
