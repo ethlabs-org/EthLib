@@ -298,7 +298,17 @@ The validator sets are those that the justifying steps of the run read.
 
 They agree at each epoch but the one before PQ, by `JustifyingSetsAgreeOnAt.of_genesis`.
 
-`boundary` gives the agreement at that epoch.
+`boundary` gives the agreement at that epoch, and the specification forces it to be a premise.
+
+There the Heze step reads every validator active at the epoch.
+
+The PQ step reads the attester records, which the upgrade gives only to its signers (UpgradePq:82).
+
+An active validator that did not register stays in the reserve with no record (fork.md:42-43).
+
+So on a run with such a validator the two sets differ (workbench#13/7529897782).
+
+The control `boundary_sets_differ` checks that split on a constructed state.
 
 The weights and the votes are those of `slackFinalized_activeSetAt_of_chainSteps`. -/
 theorem slackFinalized_justifyingSet_on
