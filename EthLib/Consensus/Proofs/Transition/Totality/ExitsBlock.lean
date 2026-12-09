@@ -346,48 +346,6 @@ private theorem Holds.exit {a b : BeaconState preset fork} {r u i : Nat} {e : Ep
     rw [owedAt] at owed
     omega
 
-/-- A step that moves a set exit to another set epoch keeps the bounds and the budget.
-
-The new exit epoch must be within the bound, and nothing else of the registry changes. -/
-private theorem Holds.reexit {a b : BeaconState preset fork} {r u i : Nat} {old e : Epoch}
-    {w : Gwei} (holds : Holds config start ceiling a r u) (slot : b.slot = a.slot)
-    (found : (keys a)[i]? = some (old, w)) (assigned : old ≠ FAR_FUTURE_EPOCH)
-    (set : keys b = (keys a).set i (e, w)) (started : e ≠ FAR_FUTURE_EPOCH) (epoch : e.toNat ≤ r)
-    (exitQueue : ∀ electra : .pectra ≤ fork, (b.earliestExitEpoch electra).toNat ≤ r)
-    (consolidationQueue : ∀ electra : .pectra ≤ fork,
-      (b.earliestConsolidationEpoch electra).toNat ≤ r)
-    (churn : ∀ electra : .pectra ≤ fork, (b.exitBalanceToConsume electra).toNat ≤
-      max (start.exitBalanceToConsume electra).toNat (exitChurnCeiling config a)) :
-    Holds config start ceiling b r u := by
-  have costs : (keys b).map (costK preset) = (keys a).map (costK preset) := by
-    rw [set]
-    exact map_set_of_eq found rfl
-  have owed : (keys b).map (owedK preset) = (keys a).map (owedK preset) := by
-    rw [set]
-    exact map_set_of_eq found (by simp [owedK, started, assigned])
-  have sums : effectiveBalanceSum b = effectiveBalanceSum a := by
-    rw [effectiveBalanceSum_keys, effectiveBalanceSum_keys, set,
-      map_set_of_eq (x := (e, w)) found rfl]
-  refine ⟨?_, ?_, ?_, exitQueue, consolidationQueue, ?_, ?_⟩
-  · have opens := holds.opens
-    simp only [getCurrentEpoch, slot] at opens ⊢
-    exact opens
-  · rw [← length_keys b, set, List.length_set, length_keys]
-    exact holds.size
-  · intro k member finite
-    rw [set] at member
-    rcases List.mem_or_eq_of_mem_set member with prior | rfl
-    · exact holds.exits k prior finite
-    · exact epoch
-  · intro electra
-    unfold exitChurnCeiling
-    rw [sums]
-    exact churn electra
-  · have potential := holds.potential
-    rw [exitCost_keys, exitCostFrom_keys] at potential ⊢
-    rw [owed, costs]
-    exact potential
-
 /-- A step that keeps each validator may move both queues, and spends the move from the budget. -/
 private theorem Holds.shift {a b : BeaconState preset fork} {r u c : Nat}
     (holds : Holds config start ceiling a r u) (slot : b.slot = a.slot) (same : keys b = keys a)
@@ -694,98 +652,13 @@ private theorem moves_partialWithdrawal (rates : Rates preset config)
   · cases computed
     exact (Moves.refl a).mono (Nat.zero_le _)
 
-/-- From PQ, a reserve exit moves one exit to the next epoch, which the bound already covers.
-
-The reserve test reads that the old exit is unset, or set after the current epoch. -/
-private theorem moves_reserveExit {forkEpoch : Epoch} {a b : BeaconState preset fork}
-    {index : ValidatorIndex}
-    (ok : PqDeposits.initiateReserveExit forkEpoch a index = .ok (b, true)) :
-    Moves config start ceiling 0 a b := by
-  unfold PqDeposits.initiateReserveExit at ok
-  obtain ⟨v, found, ok⟩ := bind_ok_iff.mp ok
-  dsimp only at ok
-  split at ok
-  case isFalse => cases ok
-  rename_i guard
-  simp only [bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
-    Prod.mk.injEq] at ok
-  obtain ⟨next, nextOk, _, set, rfl, -⟩ := ok
-  have nextNat : next.toNat = (getCurrentEpoch a).toNat + 1 := by
-    simpa using (Uint64.addChecked_ok_iff.mp nextOk).2
-  -- The reserve test of a validator that was not replaced reads its exit after the epoch.
-  rw [Bool.and_eq_true, Bool.and_eq_true] at guard
-  obtain ⟨⟨reserve, -⟩, unreplaced⟩ := guard
-  simp only [PqDeposits.replaced, Bool.not_eq_true', decide_eq_false_iff_not] at unreplaced
-  have later : getCurrentEpoch a < v.exitEpoch := by
-    unfold PqDeposits.reserve isReserveValidator at reserve
-    split at reserve
-    · rename_i old
-      exact absurd old unreplaced
-    split at reserve
-    · simp at reserve
-    split at reserve
-    · simp at reserve
-    · simp only [Bool.and_eq_true, decide_eq_true_eq] at reserve
-      exact reserve.1
-  rw [getValidator_eq_getValidatorAt, getValidatorAt_eq_ok_iff] at found
-  rw [setValidator_eq_setValidatorAt] at set
-  obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
-  intro r u holds
-  have opens := holds.opens
-  have keysSet := keys_putValidator a inside
-    { v with exitEpoch := next, withdrawableEpoch := next }
-  have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-  have bound := v.exitEpoch.toNat_lt
-  have laterNat := UInt64.lt_iff_toNat_lt.mp later
-  by_cases assigned : v.exitEpoch = FAR_FUTURE_EPOCH
-  · by_cases farNext : next = FAR_FUTURE_EPOCH
-    · -- The exit stays unset, so the registry keys stay.
-      refine ⟨r, Holds.shift (c := 0) holds rfl ?_ (fun electra => holds.exitQueue electra)
-        (fun electra => holds.consolidationQueue electra) (fun electra => ?_)⟩
-      · rw [keysSet]
-        have same := map_set_of_eq (f := id) (x := (next, v.effectiveBalance))
-          (keys_getElem? found) (by simp [assigned, farNext])
-        simpa using same
-      · exact Nat.le_trans (holds.churn electra) (Nat.le_refl _)
-    · -- A new exit at the next epoch, which the bound covers.
-      refine ⟨_, Holds.exit holds rfl (i := index.toNat) (w := v.effectiveBalance)
-        (by rw [keys_getElem? found, assigned]) keysSet farNext ?_
-        (fun electra => by
-          have := holds.exitQueue electra
-          show (a.earliestExitEpoch electra).toNat ≤ _
-          omega)
-        (fun electra => by
-          have := holds.consolidationQueue electra
-          show (a.earliestConsolidationEpoch electra).toNat ≤ _
-          omega)
-        (fun electra => holds.churn electra)⟩
-      simp only [getCurrentEpoch] at opens
-      change (computeEpochAtSlot preset a.slot).toNat + 1 + _ ≤ r at opens
-      change next.toNat ≤ _
-      rw [nextNat]
-      simp only [getCurrentEpoch] at nextNat ⊢
-      omega
-  · -- A set exit after the epoch moves back to the next epoch, still below FAR.
-    have farNext : next ≠ FAR_FUTURE_EPOCH := by
-      intro far
-      have ne : v.exitEpoch.toNat ≠ 2 ^ 64 - 1 := fun eq =>
-        assigned (UInt64.toNat_inj.mp (by rw [eq]; rfl))
-      rw [far, farNat] at nextNat
-      omega
-    refine ⟨r, Holds.reexit holds rfl (keys_getElem? found) assigned keysSet farNext ?_
-      (fun electra => holds.exitQueue electra) (fun electra => holds.consolidationQueue electra)
-      (fun electra => holds.churn electra)⟩
-    rw [nextNat]
-    omega
-
-/-- From PQ, an exit request keeps the state, exits a reserve validator, or starts an exit. -/
+/-- From PQ, an exit request keeps the state or starts an exit. -/
 private theorem moves_voluntaryExitRequest (rates : Rates preset config)
     {a b : BeaconState preset fork} {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
     (computed : processVoluntaryExitRequest config a pq request = .ok b) :
     Moves config start ceiling 0 a b := by
-  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, reserve⟩ | ⟨_, exited⟩
+  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
   · exact Moves.refl _
-  · exact moves_reserveExit reserve
   · exact moves_exit rates exited
 
 /-- A withdrawal request spends at most its amount in increments, plus one.
@@ -797,10 +670,8 @@ private theorem moves_withdrawalRequest (rates : Rates preset config)
     (computed : processWithdrawalRequest config a electra request = .ok b) :
     Moves config start ceiling
       (min request.amount.toNat cap / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) a b := by
-  rcases withdrawalRequest_cases computed with rfl | ⟨-, _, -, reserve⟩ | ⟨_, _, _, exited⟩ |
-    ⟨_, _, _, _, withdrawn⟩
+  rcases withdrawalRequest_cases computed with rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
   · exact (Moves.refl _).mono (Nat.zero_le _)
-  · exact (moves_reserveExit reserve).mono (Nat.zero_le _)
   · exact (moves_exit rates exited).mono (Nat.zero_le _)
   · exact moves_partialWithdrawal rates capped withdrawn
 
