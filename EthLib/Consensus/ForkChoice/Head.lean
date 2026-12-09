@@ -216,16 +216,17 @@ state holds.
 
 When the state is at most one epoch behind the store they are the attesting sets of the state's
 epoch and of the next, in increasing order; further behind, the core of the state's epoch only.
-An overflow of the next epoch is an error.
+The next epoch is computed first, and its overflow is an error.
 
 [1dd41bfa6]: https://github.com/ethlabs-org/consensus-specs/blob/1dd41bfa6/specs/_features/pq/fork-choice.md#new-get_fork_choice_indices
 -/
 def getForkChoiceIndices (state : BeaconState preset fork) (pq : .pq ≤ fork) :
     Except ForkChoiceError (List ValidatorIndex) := do
   let epoch := getCurrentEpoch state
-  if epoch.toNat + 1 < (← store.getCurrentStoreEpoch config).toNat then
-    return (← (getAttestingSet state pq epoch).mapError .accessor).core.data.toList
+  -- `Epoch(epoch + 1)` is a `uint64`, so the successor is checked once, before the comparison.
   let nextEpoch ← (addChecked epoch 1).mapError .arith
+  if nextEpoch < (← store.getCurrentStoreEpoch config) then
+    return (← (getAttestingSet state pq epoch).mapError .accessor).core.data.toList
   let current ← (getActiveValidatorIndicesChecked state epoch).mapError .accessor
   let next ← (getActiveValidatorIndicesChecked state nextEpoch).mapError .accessor
   -- `set(...) | set(...)`, as a list without repeats.
