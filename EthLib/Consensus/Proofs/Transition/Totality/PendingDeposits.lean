@@ -155,24 +155,12 @@ theorem applyPendingDeposit_exists_ok (config : Config) (checks : SignatureCheck
             deposit.amount) := by
         rw [getValidator_eq_ok_iff, addValidatorToRegistry_validators_eq_push addedOk]
         simp [modSize]
-      -- A registration writes only the registrations, so the validator and the slot stay.
-      have slotReg : ∀ heze i d,
-          (PqDepositIdentity.registerDepositIdentity added heze i d).slot = added.slot :=
-        fun _ _ _ => rfl
-      have foundReg : ∀ heze i d, getValidator
-          (PqDepositIdentity.registerDepositIdentity added heze i d)
-            (UInt64.ofNat state.validators.data.size) =
-          .ok (getValidatorFromDeposit preset fork deposit.pubkey deposit.withdrawalCredentials
-            deposit.amount) := fun _ _ _ => foundNew
-      have insideReg : ∀ heze i d, state.validators.data.size <
-          (PqDepositIdentity.registerDepositIdentity added heze i d).validators.data.size :=
-        fun _ _ _ => inside
+      -- A validator that may enter registers; any other exits at once.
       simp only [↓reduceIte, index, addedOk]
-      split <;> split <;> first
-        | exact ⟨_, rfl⟩
-        | simp [getCurrentEpoch, slotReg, withdrawableOk, liftArith, liftAccessor,
-            Except.mapError, foundNew, foundReg, BeaconState.setValidator, modSize, inside,
-            insideReg]
+      split
+      · exact ⟨_, rfl⟩
+      · simp [getCurrentEpoch, withdrawableOk, liftArith, liftAccessor, Except.mapError, foundNew,
+          BeaconState.setValidator, modSize, inside]
     obtain ⟨valid, validOk⟩ := isValidDepositSignature_exists_ok config checks deposit.pubkey
       deposit.withdrawalCredentials deposit.amount deposit.signature
     simp only [validOk, bind, Except.bind]
