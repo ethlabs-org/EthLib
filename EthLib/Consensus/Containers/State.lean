@@ -212,9 +212,8 @@ structure BeaconState (preset : Preset) (fork : Fork) where
   builderPqRegistrations : Since .hegota fork BuilderPQRegistrations
   /-- From PQ: bindings waiting for a matching validator deposit. -/
   validatorPreregistrations : Since .pq fork (ProgressiveList ValidatorPreregistration)
-  /-- From PQ: the attesting sets of the epochs from two before the current one to the next, at
-  the position of the epoch modulo `ATTESTING_SET_EPOCHS` (WIP mirror of pq-fast/gloas-min-ring
-  ff6b25d3e). -/
+  /-- From PQ: the attesting sets of the previous, current and next epochs, at the position of
+  the epoch modulo `ATTESTING_SET_EPOCHS` (WIP mirror of pq-fast/gloas-min-ring 1dd41bfa6). -/
   attestingSets : Since .pq fork (Vector (AttestingSet preset) preset.ATTESTING_SET_EPOCHS.toNat)
   /-- From PQ: the effective balance that waiting core entrants have accumulated. -/
   coreEntryBalance : Since .pq fork Gwei

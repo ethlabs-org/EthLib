@@ -72,9 +72,26 @@ private theorem foldl_maxExitEpoch_le {validators : List Validator} {start : Epo
   intro latest held validator member
   simpa only [UInt64.toNat_max] using Nat.max_le.mpr ⟨held, exits validator member⟩
 
+/-- Before Electra the validator churn limit succeeds when its quotient is not 0.
+
+The registry is then bounded by its type, and no attesting set is read. -/
+private theorem getValidatorChurnLimit_exists_ok {config : Config}
+    {state : BeaconState preset fork} (before : fork < .pectra)
+    (quotient : config.CHURN_LIMIT_QUOTIENT ≠ 0) :
+    ∃ limit, getValidatorChurnLimit config state = .ok limit := by
+  have prePq : fork < .pq := Nat.lt_trans before (by decide)
+  have within := BeaconState.registryWithinLimit_of_lt (Nat.lt_trans before (by decide)) state
+  unfold BeaconState.RegistryWithinLimit at within
+  have limit := preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt
+  have counted := length_getActiveValidatorIndices_le state
+    (fun pq => absurd pq (Nat.not_le_of_lt prePq)) (AttestingSetsInRange.of_lt prePq state)
+    (getCurrentEpoch state)
+  exact ⟨_, (getValidatorChurnLimit_ok_iff (AttestingSetHeld.of_lt prePq state _)
+    (by omega) (fun _ _ inside _ => by omega)).mpr ⟨quotient, rfl⟩⟩
+
 /-- A pre-Electra exit queue adds at most one to the ceiling of its existing exit epochs. -/
 private theorem exitQueueEpoch_exists_ok {config : Config} {state : BeaconState preset fork}
-    {ceiling : Nat} (quotient : config.CHURN_LIMIT_QUOTIENT ≠ 0)
+    {ceiling : Nat} (before : fork < .pectra) (quotient : config.CHURN_LIMIT_QUOTIENT ≠ 0)
     (first : (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ ceiling)
     (exits : ExitsBelow state ceiling) (room : ceiling + 1 < 2 ^ 64) :
     ∃ epoch, exitQueueEpoch config state = .ok epoch ∧ epoch.toNat ≤ ceiling + 1 := by
@@ -89,8 +106,7 @@ private theorem exitQueueEpoch_exists_ok {config : Config} {state : BeaconState 
     obtain ⟨member, finite⟩ := List.mem_filter.mp member
     exact exits validator (by simpa [validators] using member) (by simpa using finite)
   -- The churn limit succeeds, since its quotient is not 0.
-  obtain ⟨limit, limitOk⟩ : ∃ limit, getValidatorChurnLimit config state = .ok limit :=
-    ⟨_, getValidatorChurnLimit_ok_iff.mpr ⟨quotient, rfl⟩⟩
+  obtain ⟨limit, limitOk⟩ := getValidatorChurnLimit_exists_ok (state := state) before quotient
   have form : exitQueueEpoch config state =
       (if limit.toNat ≤ (validators.filter (·.exitEpoch == latest)).length then
         liftArith (addChecked latest 1) else .ok latest) := by
@@ -135,7 +151,7 @@ theorem initiateValidatorExit_total_of_lt_electra {config : Config}
       pure, Except.pure], rfl, rfl,
       exits.mono (by omega)⟩
   · obtain ⟨epoch, epochOk, epochLe⟩ :=
-      exitQueueEpoch_exists_ok quotient first exits (by omega)
+      exitQueueEpoch_exists_ok before quotient first exits (by omega)
     have delayFits : epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 :=
       by omega
     let changed : Validator :=
@@ -313,8 +329,8 @@ theorem processRegistryUpdates_total_of_lt_electra {config : Config}
     | error error => simp [read, Except.map] at queued
     | ok validator => exact (Array.getElem?_eq_some_iff.mp (getValidator_eq_ok_iff.mp read)).1
   -- The limit of activations succeeds, since the churn quotient is not 0.
-  have churnOk : getValidatorChurnLimit config registered = .ok _ :=
-    getValidatorChurnLimit_ok_iff.mpr ⟨quotient, rfl⟩
+  obtain ⟨churn, churnOk⟩ :=
+    getValidatorChurnLimit_exists_ok (state := registered) before quotient
   obtain ⟨limit, limitOk⟩ : ∃ limit, (if .dencun ≤ fork then
       getValidatorActivationChurnLimit config registered
     else getValidatorChurnLimit config registered) = .ok limit := by
@@ -333,9 +349,8 @@ theorem processRegistryUpdates_total_of_lt_electra {config : Config}
     (by simpa using bounds) (by omega)
   refine ⟨after, ?_, lastBounds⟩
   have notElectra : ¬Fork.pectra ≤ fork := Nat.not_le_of_lt before
-  have notPq : ¬Fork.pq ≤ fork := fun pq => notElectra (Nat.le_trans (by decide) pq)
-  simp only [processRegistryUpdates, notPq, notElectra, ↓reduceIte, registeredOk, liftAccessor, limitOk,
-    Except.mapError, bind, Except.bind]
+  simp only [processRegistryUpdates, notElectra, ↓reduceIte, registeredOk, liftAccessor,
+    limitOk, Except.mapError, bind, Except.bind]
   exact activated
 
 end EthLib.Consensus
