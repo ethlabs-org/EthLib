@@ -88,13 +88,6 @@ def processPendingDepositsAtFork (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (electra : .pectra ≤ fork) :=
   processPendingDeposits config checks state electra
 
-/-- Before PQ the pending deposit stage is the pass over the queue. -/
-theorem processPendingDepositsAtFork_of_before (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset fork) (electra : .pectra ≤ fork) (_before : fork < .pq) :
-    processPendingDepositsAtFork config checks state electra =
-      processPendingDeposits config checks state electra :=
-  rfl
-
 /-- From Electra: the state after the pending deposits, then the pending consolidations.
 
 The two queues are those of [EIP-7251].

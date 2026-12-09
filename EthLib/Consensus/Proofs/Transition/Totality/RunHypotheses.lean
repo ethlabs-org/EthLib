@@ -49,7 +49,10 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 
 /-- The draws of an epoch transition stop at a validator at the cap, at the states they read.
 
-Each draw reads the state that the stages before it reach. -/
+Each draw reads the state that the stages before it reach.
+
+From PQ the cap is `MAX_EFFECTIVE_BALANCE_PQ`, so the draws of proposers and payload committees
+take their end as the premise. -/
 structure EpochDraws (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) : Prop where
   /-- From Altair, at a sync committee period, every key that the draw reads is valid. -/
@@ -67,8 +70,8 @@ structure EpochDraws (config : Config) (checks : SignatureChecks)
       ∃ validator ∈ ready.validators.data,
         isActiveValidatorAtFork fork validator (getCurrentEpoch state + 1) ∧
           validator.effectiveBalance.toNat = drawCap preset fork
-  /-- From Fulu, a validator at the cap is active one epoch past the seed lookahead. -/
-  proposers : .fusaka ≤ fork → ∀ synced,
+  /-- From Fulu before PQ, a validator at the cap is active one epoch past the seed lookahead. -/
+  proposers : .fusaka ≤ fork ∧ fork < .pq → ∀ synced,
     -- The proposers of the epoch one past the seed lookahead are drawn from this state.
     run (action config checks) (readyStages ++ [.syncCommittees]) state = .ok synced →
       ∃ validator ∈ synced.validators.data,
@@ -76,13 +79,17 @@ structure EpochDraws (config : Config) (checks : SignatureChecks)
           (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1) ∧
           -- From Gloas, that validator must also be unslashed.
           (.glamsterdam ≤ fork → validator.slashed = false) ∧
-          -- From PQ, a registration must name its position.
-          (∀ pq : .pq ≤ fork,
-            ∃ r ∈ (synced.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data,
-              synced.validators.data[r.validatorIndex.toNat]? = some validator) ∧
           validator.effectiveBalance.toNat = drawCap preset fork
-  /-- From Gloas, in each slot of that epoch, a member of the beacon committees is at the cap. -/
-  ptc : .glamsterdam ≤ fork → ∀ moved,
+  /-- From PQ, the draws of the proposers one epoch past the seed lookahead end.
+
+  The cap of the draw is `MAX_EFFECTIVE_BALANCE_PQ`, which no validator need reach.
+
+  So the end of the draws is the premise, as for a draw without a validator at the cap. -/
+  proposersPq : .pq ≤ fork → ∀ synced,
+    run (action config checks) (readyStages ++ [.syncCommittees]) state = .ok synced →
+      ProposersDrawEnd synced (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)
+  /-- From Gloas before PQ, in each slot of that epoch, a committee member is at the cap. -/
+  ptc : .glamsterdam ≤ fork ∧ fork < .pq → ∀ moved,
     run (action config checks) (readyStages ++ [.syncCommittees, .proposerLookahead]) state =
         .ok moved →
       -- The payload committees of the slots of that epoch are drawn.
@@ -91,6 +98,11 @@ structure EpochDraws (config : Config) (checks : SignatureChecks)
         ∀ members, slotCommitteeMembers moved slot = .ok members →
           ∃ index ∈ members, ∃ validator, getValidator moved index = .ok validator ∧
             validator.effectiveBalance.toNat = drawCap preset fork
+  /-- From PQ, the draws of the payload committees of that epoch end, a premise as above. -/
+  ptcPq : .pq ≤ fork → ∀ moved,
+    run (action config checks) (readyStages ++ [.syncCommittees, .proposerLookahead]) state =
+        .ok moved →
+      PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)
   /-- From Gloas, the state that the payload committees read holds unique attester records.
 
   Before PQ it holds none; from PQ, L1's `RecordsWellFormed.unique` gives it. -/
@@ -98,7 +110,9 @@ structure EpochDraws (config : Config) (checks : SignatureChecks)
     run (action config checks) (readyStages ++ [.syncCommittees, .proposerLookahead]) state =
         .ok moved → moved.AttesterRecordsUnique
 
-/-- The draws of the upgrade from the fork of a state stop at a validator at the cap. -/
+/-- The draws of the upgrade from the fork of a state stop at a validator at the cap.
+
+The upgrade to PQ takes the end of its draws as the premise, since its cap is the PQ maximum. -/
 def UpgradeDraws (forked : ForkedBeaconState preset) : Prop :=
   match forked with
   -- The upgrade to Altair draws a sync committee.
@@ -129,14 +143,20 @@ def UpgradeDraws (forked : ForkedBeaconState preset) : Prop :=
           validator.effectiveBalance.toNat = drawCap preset .fusaka
   -- The upgrade to PQ draws the proposers of its epoch and the lookahead on the upgraded state.
   --
-  -- In each such epoch a registered, unslashed validator at the cap must be active.
+  -- It needs a registered validator in each of these epochs, as fork.md:79 states.
+  --
+  -- The cap of the draw is `MAX_EFFECTIVE_BALANCE_PQ`, above any Heze balance.
+  --
+  -- So the end of the draws on the upgraded registry is the premise.
   | ⟨.hegota, pre⟩ =>
-    ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat, ∃ (i : Nat) (v : Validator),
-      pre.validators.data[i]? = some v ∧ (pqRegisteredIndices pre).contains i = true ∧
-        v.slashed = false ∧
-        isActiveValidator (computeRegisteredValidator pre v)
-          (getCurrentEpoch pre + offset.toUInt64) = true ∧
-        v.effectiveBalance.toNat = drawCap preset .pq
+    PqUpgradeReady pre ∧
+      ∀ delay out, computeValidators delay pre = .ok out →
+        ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
+          ∀ post : BeaconState preset .pq, post.validators.data = out →
+            post.randaoMixes.elements = pre.randaoMixes.elements →
+            (post.validatorPqRegistrations (by decide)).data =
+              (pre.validatorPqRegistrations (by decide)).data →
+            ProposersDrawEnd post (getCurrentEpoch pre + offset.toUInt64)
   | _ => True
 
 /-- The states that the upgrades due at a slot pass through, from a given state.
@@ -371,14 +391,23 @@ theorem EpochDraws.drawsEnd {state : BeaconState preset fork} (fits : DrawFits p
   sync during boundary ready ran capped few room :=
     SyncDrawEnds.of_atCap fits capped (BeaconState.attesterRecordsUnique_of_lt during.2 ready)
       (attestingWitness_of_lt during.2 few (draws.sync during boundary ready ran)) few room
-  proposers fulu synced ran capped few :=
-    ProposersDrawEnd.of_atCap fits capped (draws.proposers fulu synced ran) few
-  ptc gloas moved ran capped few room :=
-    PtcDrawsEnd.of_atCap fits capped (draws.ptc gloas moved ran) few room
-      (draws.ptcUnique gloas moved ran)
+  proposers fulu synced ran capped few := by
+    by_cases pq : .pq ≤ fork
+    · exact draws.proposersPq pq synced ran
+    obtain ⟨validator, member, active, unslashed, atCap⟩ :=
+      draws.proposers ⟨fulu, Nat.lt_of_not_le pq⟩ synced ran
+    exact ProposersDrawEnd.of_atCap fits capped
+      ⟨validator, member, active, unslashed, fun late => absurd late pq, atCap⟩ few
+  ptc gloas moved ran capped few room := by
+    by_cases pq : .pq ≤ fork
+    · exact draws.ptcPq pq moved ran
+    exact PtcDrawsEnd.of_atCap fits capped (draws.ptc ⟨gloas, Nat.lt_of_not_le pq⟩ moved ran)
+      few room (draws.ptcUnique gloas moved ran)
   ptcUnique := draws.ptcUnique
 
 /-- The draws of an upgrade end when each meets a validator at the cap of its fork.
+
+The upgrade to PQ takes their end as given.
 
 The products of each draw fit in 64 bits. -/
 theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
@@ -411,25 +440,8 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
         (BeaconState.attesterRecordsUnique_of_lt (by decide) pre)
   | glamsterdam => exact draws
   | hegota =>
-    refine ⟨fun offset le => ?_, fun delay out outOk offset le _ capped few post validators mixes
-      registrations => ?_⟩
-    · obtain ⟨i, v, found, registered, unslashed, active, -⟩ := draws offset le
-      exact ⟨i, v, found, registered, unslashed, active⟩
-    -- The validator at the cap stays registered, unslashed, active and at the cap.
-    obtain ⟨i, v, found, registered, unslashed, active, atCap⟩ := draws offset le
-    have upgraded := computeValidators_registered outOk found registered
-    obtain ⟨r, member, named⟩ := mem_pqRegisteredIndices registered
-    have read : post.validators.data[i]? = some (computeRegisteredValidator pre v) := by
-      rw [validators]; exact upgraded
-    -- The upgrade changes at most the activation epoch.
-    have slashed : (computeRegisteredValidator pre v).slashed = v.slashed := by
-      unfold computeRegisteredValidator; split <;> rfl
-    have effective : (computeRegisteredValidator pre v).effectiveBalance = v.effectiveBalance := by
-      unfold computeRegisteredValidator; split <;> rfl
-    exact ProposersDrawEnd.of_atCap (fits _) (validators ▸ capped)
-      ⟨_, Array.mem_of_getElem? read, active, fun _ => slashed.trans unslashed,
-        fun _ => ⟨r, registrations ▸ member, named ▸ read⟩, effective ▸ atCap⟩
-      (validators ▸ few)
+    exact ⟨draws.1, fun delay out outOk offset le _ _ _ post validators mixes registrations =>
+      draws.2 delay out outOk offset le post validators mixes registrations⟩
   | _ => trivial
 
 /-- The draws of a run end when each meets a validator at the cap of its fork.
