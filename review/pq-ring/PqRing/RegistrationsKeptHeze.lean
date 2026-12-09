@@ -1463,7 +1463,7 @@ private theorem EjectControl.found {i : Nat} (inside : i < EjectControl.keys) :
 open EjectControl in
 /-- **The control, a registry pass.** It is a closed mainnet Heze state at slot 0.
 
-It holds 357 distinct registered active keys at `EJECTION_BALANCE`, with no exit.
+It holds 357 distinct registered active validator indices at `EJECTION_BALANCE`, with no exit.
 
 No key is lost at it.
 

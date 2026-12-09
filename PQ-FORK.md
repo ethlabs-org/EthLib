@@ -757,12 +757,13 @@ The first is a departure charge and the second a handover charge, so each window
 At the last Heze run state `s`, `Run.lostStake_le` reads `Run.exitReserveWithin_le` with r489's excess `R`.
 At the state `pre` the upgrade reads, `Run.lostStake_pre_le` adds three exact terms weighed at `pre`.
 They are the rise of the keys lost at `s`, the keys deleted on the last Heze slot, and the keys that became active on it.
-r595's one-epoch form, one exit churn plus `R`, does not hold.
+One exit churn does not bound registration loss in a constructed Heze registry pass.
 The registry ejects every active key at or below `EJECTION_BALANCE` in one epoch, with no limit.
 `ejectedControl` is a registry-pass witness on a constructed mainnet Heze state, not an `advanceSlot` or a run from genesis (r696).
-The state holds 357 distinct registered active keys at `EJECTION_BALANCE`, with no exit and no key lost at it, so `E = 0`; `R = 0`.
+The state holds 357 distinct registered active validator indices at `EJECTION_BALANCE`, with no exit and no key lost at it, so `E = 0`; `R = 0`.
 `processRegistryUpdates` succeeds on it, and each key ends active, unregistered and at 16 ETH: it is in `ejected` and in `lostRegistrations`.
-Their stake, 5712 ETH, exceeds `exitReserveBoundWithin` over one epoch at `T` = 35.2M ETH, 5707 ETH, which bounds the old form; `T` bounds the state's total of 5712 ETH.
+Their stake, 5712 ETH, exceeds `exitReserveBoundWithin` over one epoch at `T` = 35.2M ETH, 5707 ETH; `T` bounds the state's total of 5712 ETH.
+The 5707 ETH includes the consolidation churn, so it is an upper bound on r595's one-exit-churn right-hand side, not its exact value.
 `ejectedArithmetic` checks the same comparison on its own.
 `Run.ejectedStake_le` bounds the deleted keys by `EJECTION_BALANCE + R` each, with `R` the rise from the tested effective balance.
 
