@@ -1487,5 +1487,10 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
   The first PQ step reads the same epoch as its previous epoch, through the attester records, which `computeAttesterRecords` makes only for the selected registered validators.
   So the two reads differ when a validator active at that epoch is not selected.
   This was reasoned from the definitions and is not kernel-checked.
-  A single-chain corollary that discharges `agree` therefore needs a boundary premise or a change of the model; that ruling is pending.
-- **Callers:** none yet; the reader-facing forms are the follow-up.
+  So the single-chain corollary excludes the crossing (workbench#13/7541380097).
+- **Single-chain corollary: `JustifyingSetsAgreeOn.of_noCrossing`.** `JustifyingSetsAgreeOn block tail` is `agree` restricted to the justifying steps of one run `tail`, through `JustifyingAtOn`.
+  It holds from `Invariant first.state` on a run that does not cross the upgrade: `sides : last.fork < .pq ∨ .pq ≤ first.fork`.
+  Before PQ it is `JustifyingSetsAgree.of_beforePq`.
+  From a PQ start the two justifying steps are ordered on the run, and `RunKept.activeIndices` keeps the set of the checkpoint's epoch between them.
+  A path-based form is not a corollary: two paths of chain steps to one last state differ only through a root collision, which chain runs do not exclude.
+- **Callers:** none yet.
