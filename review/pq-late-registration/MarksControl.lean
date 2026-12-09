@@ -2,17 +2,18 @@ import PqRing.EnterCoreControl
 import EthLib.Consensus.Transition.ParentPayload
 
 /-!
-# Control: a PQ late registration writes an eligibility epoch (r582, r592)
+# Control: one PQ late registration writes an eligibility epoch (r582, r592)
 
-Kernel-checked counterexample to "a block keeps every eligibility epoch" from PQ, the old
-`marksKept_processBlock`. It is why the readers state `MarksKeptExcept` (spec b002504af,
-pq/beacon-chain.md:2658–2713: `validator.activation_eligibility_epoch = current_epoch + 1`).
+A one-request control, kernel-checked: a single late registration request moves a validator's
+(eligibility, activation) epochs from (0, 0) to (11, 0). It is not a whole-block run and not a
+state reached from genesis. It shows the write that the old "a block keeps every eligibility
+epoch" (`marksKept_processBlock`) misses, and the exception `MarksKeptExcept` names (spec
+b002504af, pq/beacon-chain.md:2658–2713: `validator.activation_eligibility_epoch =
+current_epoch + 1`).
 
-One constructed PQ state on the minimal preset, not a run from genesis: the state of
-`PqRing.EnterCoreControl` at slot 80 (epoch 10), with validator 2 (active since epoch 0, no exit,
-execution credentials) left unregistered. A late registration of validator 2 with a fresh key
-moves its eligibility epoch from 0 to 11, the epoch after the current one, and keeps its
-activation epoch 0. That is the exception `MarksKeptExcept 10` names.
+The state is that of `PqRing.EnterCoreControl` on the minimal preset at slot 80 (epoch 10), with
+validator 2 (active since epoch 0, no exit, execution credentials) left unregistered. The request
+registers validator 2, from its withdrawal address, with a fresh key.
 -/
 
 namespace EthLib.Consensus.LateRegistrationMarksControl
