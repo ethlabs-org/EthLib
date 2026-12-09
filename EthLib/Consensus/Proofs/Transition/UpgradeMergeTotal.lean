@@ -218,4 +218,100 @@ theorem mergeConsolidationRegistrations_exists_ok {pre : BeaconState preset .heg
   simp only [set, pure, Except.pure]
   exact ⟨_, rfl⟩
 
+/-! ## What the merge keeps -/
+
+private theorem uint64_min_le_right (a b : UInt64) : min a b ≤ b := by
+  rw [UInt64.min_def]
+  split
+  · assumption
+  · exact UInt64.le_iff_toNat_le.mpr (Nat.le_refl _)
+
+/-- Two Heze states with registries of one size and the same registrations, whose effective
+balances, in the second, keep a bound when the first does. -/
+def MergeKeeps (cap : Gwei) (a b : BeaconState preset .hegota) : Prop :=
+  a.validators.data.size = b.validators.data.size ∧
+    a.validatorPqRegistrations = b.validatorPqRegistrations ∧
+    ((∀ v ∈ b.validators.data, v.effectiveBalance ≤ cap) →
+      ∀ v ∈ a.validators.data, v.effectiveBalance ≤ cap)
+
+private theorem mergeKeeps_trans {cap : Gwei} {a b c : BeaconState preset .hegota}
+    (first : MergeKeeps cap a b) (second : MergeKeeps cap b c) : MergeKeeps cap a c :=
+  ⟨first.1.trans second.1, first.2.1.trans second.2.1, fun capped => first.2.2 (second.2.2 capped)⟩
+
+private theorem mergeKeeps_setBalance {cap : Gwei} {s t : BeaconState preset .hegota}
+    {i : ValidatorIndex} {x : Gwei} (set : s.setBalance i x = .ok t) : MergeKeeps cap t s := by
+  obtain ⟨_, rfl⟩ := setBalance_ok set
+  exact ⟨rfl, rfl, id⟩
+
+private theorem mergeKeeps_increaseBalance {cap : Gwei} {s t : BeaconState preset .hegota}
+    {i : ValidatorIndex} {x : Gwei} (computed : increaseBalance s i x = .ok t) :
+    MergeKeeps cap t s := by
+  obtain ⟨_, set⟩ := increaseBalance_ok computed
+  exact mergeKeeps_setBalance set
+
+/-- Writing a validator whose effective balance is within the bound keeps `MergeKeeps`. -/
+private theorem mergeKeeps_setValidator {cap : Gwei} {s t : BeaconState preset .hegota}
+    {i : ValidatorIndex} {w : Validator} (set : s.setValidator i w = .ok t)
+    (within : w.effectiveBalance ≤ cap) : MergeKeeps cap t s := by
+  obtain ⟨_, rfl⟩ := setValidator_ok set
+  refine ⟨by simp [BeaconState.putValidator], rfl, fun capped v member => ?_⟩
+  simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set] at member
+  rcases Array.mem_or_eq_of_mem_set member with old | rfl
+  · exact capped v old
+  · exact within
+
+/-- The merge keeps the size of the registry, and the registrations until its last step, which
+drops the consolidation entries. With every effective balance of `pre` at most
+`MAX_EFFECTIVE_BALANCE_PQ`, every one of the merged state is too: a source's falls to 0, and a
+target's is its balance in whole increments up to `MAX_EFFECTIVE_BALANCE_PQ`. -/
+theorem mergeConsolidationRegistrations_keeps {pre merged : BeaconState preset .hegota}
+    (ok : mergeConsolidationRegistrations pre = .ok merged) :
+    merged.validators.data.size = pre.validators.data.size ∧
+      (merged.validatorPqRegistrations (by decide)).data =
+        (pre.validatorPqRegistrations (by decide)).data.filter (!isPqConsolidation ·.pqData) ∧
+      ((∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) →
+        ∀ v ∈ merged.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) := by
+  unfold mergeConsolidationRegistrations at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨epoch, -, ok⟩ := ok
+  obtain ⟨⟨first, targetOf⟩, firstFold, ok⟩ := ok
+  obtain ⟨second, secondFold, ok⟩ := ok
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
+  subst ok
+  have one : MergeKeeps preset.MAX_EFFECTIVE_BALANCE_PQ first pre := by
+    refine foldlM_ok_invariant
+      (fun (bt : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) =>
+        MergeKeeps preset.MAX_EFFECTIVE_BALANCE_PQ bt.1 pre) ?_ (b := (pre, [])) ⟨rfl, rfl, id⟩
+      firstFold
+    intro ⟨b, t⟩ registration ⟨b', t'⟩ kept step
+    unfold mergeConsolidationEntry at step
+    dsimp only at kept step ⊢
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals first
+      | exact kept
+      | exact mergeKeeps_trans (mergeKeeps_setValidator (by assumption)
+            (UInt64.le_iff_toNat_le.mpr (Nat.zero_le _)))
+          (mergeKeeps_trans (mergeKeeps_setBalance (by assumption))
+            (mergeKeeps_trans (mergeKeeps_increaseBalance (by assumption)) kept))
+  have two : MergeKeeps preset.MAX_EFFECTIVE_BALANCE_PQ second first := by
+    refine foldlM_ok_invariant (fun b => MergeKeeps preset.MAX_EFFECTIVE_BALANCE_PQ b first) ?_
+      (⟨rfl, rfl, id⟩ : MergeKeeps _ first first) secondFold
+    intro b target b' kept step
+    unfold setTargetEffectiveBalance at step
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals first
+      | exact absurd step (by simp [throw, throwThe, MonadExceptOf.throw])
+      | exact mergeKeeps_trans (mergeKeeps_setValidator step
+          (by simpa [setMaxEffectiveBalance] using uint64_min_le_right _ _)) kept
+      | exact mergeKeeps_trans (mergeKeeps_setValidator step (uint64_min_le_right _ _)) kept
+  obtain ⟨size, regs, capped⟩ := mergeKeeps_trans two one
+  refine ⟨size, ?_, capped⟩
+  simp only [regs]
+
 end EthLib.Consensus
