@@ -11,8 +11,8 @@ import EthLib.Consensus.Proofs.Time
 
 A run keeps the committees of each epoch up to its start plus `MIN_SEED_LOOKAHEAD`.
 
-From PQ it keeps the attesting set of the epoch instead, while no epoch transition of the run
-writes the ring slot of that epoch (`RingApart`).
+From PQ it keeps the attesting set of the epoch instead, while the epoch is before the fork epoch
+or no epoch transition of the run writes its ring slot (`RingKeeps`).
 
 The run must end within the ring of mixes.
 
@@ -63,6 +63,37 @@ theorem RingApart.right {middle : BeaconState preset fork} {epoch : Epoch}
     (earlier : getCurrentEpoch state ≤ getCurrentEpoch middle)
     (apart : RingApart state after epoch) : RingApart middle after epoch :=
   fun c low high => apart c (UInt64.le_trans earlier low) high
+
+/-- A run keeps the read of an epoch when the epoch is before the fork epoch of its start, which
+bypasses the ring, or when no epoch transition of the run writes its slot. -/
+def RingKeeps (state after : BeaconState preset fork) (epoch : Epoch) : Prop :=
+  epoch < state.forkVersions.epoch ∨ RingApart state after epoch
+
+/-- An epoch before the fork epoch reads the empty set in two states with the same fork epoch. -/
+theorem getAttestingSet_of_lt_forkEpoch {other : BeaconState preset fork} (pq : .pq ≤ fork)
+    {epoch : Epoch} (forkEpoch : other.forkVersions.epoch = state.forkVersions.epoch)
+    (early : epoch < state.forkVersions.epoch) :
+    getAttestingSet other pq epoch = getAttestingSet state pq epoch := by
+  unfold getAttestingSet
+  simp only [forkEpoch, early, ↓reduceIte]
+
+/-- The epoch transition keeps the fork epoch. -/
+theorem processEpoch_forkEpoch (computed : processEpoch config checks state = .ok after) :
+    after.forkVersions.epoch = state.forkVersions.epoch := by
+  obtain ⟨justified, justifiedOk, frame⟩ := processEpoch_frame computed
+  rw [frame.forkVersions]
+  exact (setsKept_processJustificationAndFinalization justifiedOk).1
+
+/-- A slot keeps the fork epoch. -/
+theorem advanceSlot_forkEpoch (computed : advanceSlot config checks state = .ok after) :
+    after.forkVersions.epoch = state.forkVersions.epoch := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps computed
+  obtain ⟨w, cached⟩ := processSlot_ok run.cachedOk
+  have cachedEpoch : run.cached.forkVersions.epoch = state.forkVersions.epoch := by rw [cached]
+  change run.epoched.forkVersions.epoch = _
+  obtain ⟨_, crossed⟩ | ⟨_, unchanged⟩ := epochIfLast_cases run.epochedOk
+  · rw [processEpoch_forkEpoch crossed, cachedEpoch]
+  · rw [unchanged, cachedEpoch]
 
 /-- From PQ, two states with the same read of the attesting set at an epoch have the same active
 indices at it, by plain and by checked read. -/
@@ -117,8 +148,9 @@ Each RANDAO mix is kept at a position that no epoch between the two current epoc
 
 Before PQ it keeps activity up to the fixed epoch.
 
-From PQ it keeps the read of the attesting set of each epoch whose ring slot no epoch transition
-of the run writes (`RingApart`). -/
+It keeps the fork epoch. From PQ it keeps the read of the attesting set of each epoch before the
+fork epoch, and of each epoch whose ring slot no epoch transition of the run writes (`RingKeeps`).
+-/
 structure RunKept (state after : BeaconState preset fork) : Prop where
   later : getCurrentEpoch state ≤ getCurrentEpoch after
   grows : state.validators.data.size ≤ after.validators.data.size
@@ -128,13 +160,14 @@ structure RunKept (state after : BeaconState preset fork) : Prop where
           epoch % preset.EPOCHS_PER_HISTORICAL_VECTOR) →
     readCircular after.randaoMixes.elements epoch = readCircular state.randaoMixes.elements epoch
   active : fork < .pq → ∀ epoch ≤ activityFixedEpoch state, ForkActiveAt epoch state after
-  attesting : ∀ (pq : .pq ≤ fork) (epoch : Epoch), RingApart state after epoch →
+  forkEpoch : after.forkVersions.epoch = state.forkVersions.epoch
+  attesting : ∀ (pq : .pq ≤ fork) (epoch : Epoch), RingKeeps state after epoch →
     getAttestingSet after pq epoch = getAttestingSet state pq epoch
   sameEpoch : getCurrentEpoch after = getCurrentEpoch state →
     SetsKept state after ∧ ForkActiveKept (activityFixedEpoch state) state after
 
 theorem RunKept.refl (state : BeaconState preset fork) : RunKept state state :=
-  ⟨UInt64.le_refl _, Nat.le_refl _, fun _ _ => rfl, fun _ _ _ _ => rfl, fun _ _ _ => rfl,
+  ⟨UInt64.le_refl _, Nat.le_refl _, fun _ _ => rfl, fun _ _ _ _ => rfl, rfl, fun _ _ _ => rfl,
     fun _ => ⟨SetsKept.refl _, ForkActiveKept.refl _ _⟩⟩
 
 theorem RunKept.trans {first second third : BeaconState preset fork}
@@ -149,9 +182,13 @@ theorem RunKept.trans {first second third : BeaconState preset fork}
   active early epoch fixed i :=
     (two.active early epoch (UInt64.le_trans fixed (activityFixedEpoch_mono one.later)) i).trans
       (one.active early epoch fixed i)
-  attesting pq epoch apart :=
-    (two.attesting pq epoch (apart.right one.later)).trans
-      (one.attesting pq epoch (apart.left two.later))
+  forkEpoch := two.forkEpoch.trans one.forkEpoch
+  attesting pq epoch keeps := by
+    rcases keeps with early | apart
+    · exact (two.attesting pq epoch (.inl (one.forkEpoch ▸ early))).trans
+        (one.attesting pq epoch (.inl early))
+    · exact (two.attesting pq epoch (.inr (apart.right one.later))).trans
+        (one.attesting pq epoch (.inr (apart.left two.later)))
   sameEpoch same := by
     -- The middle state is in the same epoch, between the two ends.
     have middle : getCurrentEpoch second = getCurrentEpoch first :=
@@ -176,7 +213,10 @@ theorem runKept_advanceSlot (computed : advanceSlot config checks state = .ok af
     fun epoch apart => mixesKeptBut_advanceSlot computed epoch fun same =>
       apart _ later (UInt64.le_refl _) same.symm,
     fun early => (activeKept_advanceSlot computed).toForkActiveKept early early,
-    fun pq _ apart => getAttestingSet_advanceSlot pq computed apart,
+    advanceSlot_forkEpoch computed,
+    fun pq _ keeps => keeps.elim
+      (getAttestingSet_of_lt_forkEpoch pq (advanceSlot_forkEpoch computed))
+      (getAttestingSet_advanceSlot pq computed),
     fun same => by
       obtain ⟨run, rfl⟩ := advanceSlot_steps computed
       obtain ⟨w, cached⟩ := processSlot_ok run.cachedOk
@@ -208,7 +248,7 @@ theorem runKept_processBlock {block : BeaconBlock preset fork}
   exact ⟨same ▸ UInt64.le_refl _, frame.registryGrows,
     fun epoch apart => mixesKeptBut_processBlock computed epoch fun eq =>
       apart _ (UInt64.le_refl _) (same ▸ UInt64.le_refl _) eq.symm,
-    fun _ => forkActiveKept_processBlock computed,
+    fun _ => forkActiveKept_processBlock computed, (setsKept_processBlock computed).1,
     fun pq epoch _ => getAttestingSet_processBlock pq computed epoch,
     fun _ => ⟨setsKept_processBlock computed, forkActiveKept_processBlock computed⟩⟩
 
@@ -315,10 +355,11 @@ theorem runKept_of_processSlots_of_stateTransition {middle : Slot}
 /-- A run keeps the active indices of each epoch up to the fixed epoch of its start, by plain and by
 checked read.
 
-From PQ no epoch transition of the run may write the ring slot of the epoch. -/
+From PQ the epoch must be before the fork epoch, or no epoch transition of the run may write its
+ring slot. -/
 theorem RunKept.activeIndices (run : RunKept state after) {epoch : Epoch}
     (fixed : epoch ≤ activityFixedEpoch state)
-    (recent : (.pq ≤ fork → RingApart state after epoch)) :
+    (recent : (.pq ≤ fork → RingKeeps state after epoch)) :
     getActiveValidatorIndices after epoch = getActiveValidatorIndices state epoch ∧
       getActiveValidatorIndicesChecked after epoch =
         getActiveValidatorIndicesChecked state epoch := by
@@ -392,7 +433,7 @@ theorem RunKept.committeesKept (run : RunKept state after)
     (fixed : epoch ≤ activityFixedEpoch state)
     (inRing : (getCurrentEpoch after).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
       epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) :
-    (.pq ≤ fork → RingApart state after epoch) →
+    (.pq ≤ fork → RingKeeps state after epoch) →
     CommitteesKept epoch state after := fun recent =>
   let ⟨_, checked, seed⟩ := run.seedKept final (run.activeIndices fixed recent) inRing
   CommitteesKept.of_seed checked seed
@@ -409,7 +450,7 @@ theorem RunKept.getAttestingIndices_eq (run : RunKept state after)
       (computeEpochAtSlot preset attestation.data.slot).toNat +
         preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) :
     (.pq ≤ fork →
-      RingApart state after (computeEpochAtSlot preset attestation.data.slot)) →
+      RingKeeps state after (computeEpochAtSlot preset attestation.data.slot)) →
     getAttestingIndices after attestation = getAttestingIndices state attestation := fun recent =>
   let ⟨_, checked, seed⟩ := run.seedKept final (run.activeIndices fixed recent) inRing
   getAttestingIndices_eq_of_seed checked seed
@@ -418,7 +459,8 @@ theorem RunKept.getAttestingIndices_eq (run : RunKept state after)
 
 The attestation's epoch is at most the start's, and the run ends at most one epoch after it.
 
-From PQ no epoch transition of the run may write the ring slot of the attestation's epoch. -/
+From PQ the attestation's epoch must be before the fork epoch, or no epoch transition of the run
+may write its ring slot. -/
 theorem RunKept.getPendingAttestingIndices_eq (run : RunKept state after)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     {pending : PendingAttestation preset}
@@ -426,7 +468,7 @@ theorem RunKept.getPendingAttestingIndices_eq (run : RunKept state after)
     (ends : (getCurrentEpoch after).toNat ≤
       (computeEpochAtSlot preset pending.data.slot).toNat + 1)
     (apart : .pq ≤ fork →
-      RingApart state after (computeEpochAtSlot preset pending.data.slot)) :
+      RingKeeps state after (computeEpochAtSlot preset pending.data.slot)) :
     getPendingAttestingIndices after pending = getPendingAttestingIndices state pending := by
   have startsNat := UInt64.le_iff_toNat_le.mp starts
   have committees : CommitteesKept (computeEpochAtSlot preset pending.data.slot) state after :=
@@ -444,7 +486,7 @@ theorem RunKept.committees_count (run : RunKept state after) {epoch : Epoch}
     (fixed : epoch ≤ activityFixedEpoch state)
     (inRing : (getCurrentEpoch after).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
       epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) :
-    (.pq ≤ fork → RingApart state after epoch) →
+    (.pq ≤ fork → RingKeeps state after epoch) →
     CommitteesKept epoch state after ∧
       getCommitteeCountPerSlot after epoch = getCommitteeCountPerSlot state epoch := by
   intro recent
@@ -485,7 +527,7 @@ theorem RunKept.committees_agree {common other : BeaconState preset fork}
       epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (otherInRing : (getCurrentEpoch other).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
       epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) :
-    (.pq ≤ fork → RingApart common state epoch ∧ RingApart common other epoch) →
+    (.pq ≤ fork → RingKeeps common state epoch ∧ RingKeeps common other epoch) →
     CommitteesKept epoch state other ∧
       getCommitteeCountPerSlot other epoch = getCommitteeCountPerSlot state epoch := by
   intro recent
