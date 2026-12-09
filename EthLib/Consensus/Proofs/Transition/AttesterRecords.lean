@@ -1192,6 +1192,38 @@ theorem processRegistryUpdates_follow {config : Config} {s t : BeaconState prese
   obtain ⟨tUnique, tHeld⟩ := passStep.follow unique held
   exact ⟨tUnique, tHeld, passStep.kept, passStep.slot⟩
 
+/-- From PQ, the seat pass keeps the records unique and following activation, with no ceiling.
+
+The seat pass is the `.seats` stage of the epoch: the prune, the seat updates, then the exits.
+
+From b002504af it runs after the pending consolidations.
+
+The prune keeps a sublist, and the seat updates move only validators with no record.
+
+The exits of unseated entrants write no record and no activation. -/
+theorem seatPass_follow {config : Config} {s pruned seated t : BeaconState preset fork}
+    (pq : .pq ≤ fork) (unique : Unique (records s pq)) (held : RecordsFollowActivation s pq)
+    (indexable : s.validators.data.size ≤ 2 ^ 64) (live : getCurrentEpoch s < FAR_FUTURE_EPOCH)
+    (prunedOk : pruneAttesterRecords s pq = .ok pruned)
+    (seatedOk : processSeatUpdates config pruned pq = .ok seated)
+    (exited : exitUnseatedEntrants config seated pq = .ok t) :
+    Unique (records t pq) ∧ RecordsFollowActivation t pq ∧ ActivationKept s t ∧
+      t.slot = s.slot := by
+  obtain ⟨sub, -, -, prunedSlot, prunedValidators⟩ := pruneAttesterRecords_records prunedOk
+  have pUnique : Unique (records pruned pq) := unique.sublist sub
+  have pHeld : RecordsFollowActivation pruned pq :=
+    held.of_kept (.of_data (congrArg (·.data) prunedValidators)) fun r member => sub.subset member
+  have pEpoch : getCurrentEpoch pruned = getCurrentEpoch s := by
+    simp only [getCurrentEpoch, prunedSlot]
+  obtain ⟨sUnique, sHeld, sKept, -, seatSlot⟩ := processSeatUpdates_follow pUnique pHeld
+    (by rw [prunedValidators]; exact indexable) (pEpoch ▸ live) seatedOk
+  have exitStep := ActivityStep.of_exitUnseatedEntrants exited
+  obtain ⟨tUnique, tHeld⟩ := exitStep.follow sUnique sHeld
+  refine ⟨tUnique, tHeld, ?_, ?_⟩
+  · exact (ActivationKept.of_data (congrArg (·.data) prunedValidators)).trans
+      (sKept.trans exitStep.kept)
+  · rw [exitStep.slot, seatSlot, prunedSlot]
+
 /-- An attesting validator has a record, and its activation epoch has come. -/
 theorem attesting_facts {s : BeaconState preset fork} {pq : .pq ≤ fork} {i : ValidatorIndex}
     {e : Epoch} (attesting : isAttestingValidator s pq i e = true) :
