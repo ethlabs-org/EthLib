@@ -1,6 +1,8 @@
 module
 
+public import EthLib.Consensus.Proofs.HonestBlock
 public import EthLib.Consensus.Proofs.HonestBlockAttestations
+import EthLib.Base.Proofs.Forall2
 public import EthLib.Base.Proofs.Uint64
 public import Mathlib.Data.List.TakeWhile
 
@@ -19,13 +21,14 @@ only what the order fixes: the singles still timely for the source flag.
 * `computeBlockAttestations_covers_timely`: the block covers a prefix of the timely singles that
   holds as many eligible pairs as the signature cap allows, up to all of them.
 * `computeBlockAttestations_covers_timely_or_collision`: the same cover, or a data root collision.
+* `processBlock_honestBlock_gathersTimely`: a block flags the timely attesters, up to the cap.
 -/
 
 @[expose] public section
 
 namespace EthLib.Consensus
 
-open Base Uint64 Serialization.Ssz
+open Base Uint64 Serialization.Ssz Cryptography.Bls
 
 variable {preset : Preset}
 
@@ -98,6 +101,29 @@ theorem mem_timelySingles_of_guideOrdered (positive : 0 < preset.SLOTS_PER_EPOCH
       rcases List.mem_cons.mp member with rfl | inTail
       · exact headTimely timely
       · exact high (Nat.le_trans (ordered.1 single inTail) low)
+
+/-- Under the guide's order, the timely prefix is the list of all timely singles. -/
+theorem timelySingles_eq_filter_of_guideOrdered (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
+    (ordered : GuideOrdered state singles) :
+    timelySingles state singles = singles.filter (timelyAt state) := by
+  induction singles with
+  | nil => rfl
+  | cons head tail more =>
+    unfold GuideOrdered at ordered
+    rw [List.pairwise_cons] at ordered
+    unfold timelySingles at more ⊢
+    by_cases headTimely : timelyAt state head = true
+    · rw [List.takeWhile_cons_of_pos headTimely, List.filter_cons_of_pos headTimely,
+        more ordered.2]
+    · -- No timely single follows one that is not timely.
+      rw [List.takeWhile_cons_of_neg headTimely, List.filter_cons_of_neg headTimely, eq_comm,
+        List.filter_eq_nil_iff]
+      intro single member timely
+      have high : ¬ guideClass state head ≤ 1 :=
+        fun le => headTimely ((timelyAt_iff_guideClass_le positive state head).mpr le)
+      exact high (Nat.le_trans (ordered.1 single member)
+        ((timelyAt_iff_guideClass_le positive state single).mp timely))
 
 /-- The eligible pairs of a longer prefix are at most one more. -/
 private theorem demandPairs_take_succ_le (config : Config) (checks : SignatureChecks)
@@ -317,5 +343,117 @@ theorem computeBlockAttestations_covers_timely_or_collision {config : Config}
   (sameDataAtRoot_or_collision config checks state singles).imp
     (fun sameData => computeBlockAttestations_covers_timely computed within unique room sameData
       timelyFit past oneData) id
+
+/-- From PQ, a block of guide-ordered singles flags their timely attesters up to the cap.
+
+Or two singles of the input have different data with the same `hash_tree_root`.
+
+The gap before the block may be of any length; only the source-timely singles are covered.
+
+The other premises are those of `processBlock_honestBlock_collected`, read on the singles. -/
+theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody preset .pq)]
+    [NeZero preset.SYNC_COMMITTEE_SIZE.toNat] {config : Config} {budget scoreBound : Nat}
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    {state : BeaconState preset .pq} {proposerKey : Signatures.SecretKey}
+    {block : BeaconBlock preset .pq} {engine : ExecutionEngine preset .pq}
+    (honestBlock : HonestBlock config state proposerKey block)
+    (owned : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
+      validator.pubkey = Signatures.skToPk proposerKey ∧ validator.slashed = false)
+    (fresh : state.latestBlockHeader.slot < state.slot)
+    (inTree : state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
+    (periodFits :
+      preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
+    (scores : InactivityScoresMatch state)
+    (sized : SszType.Sized block.body)
+    (withdraws : ∀ parented headed : BeaconState preset .pq,
+      processParentExecutionPayload config .bls state (by decide) block.body = .ok parented →
+      processBlockHeader parented block = .ok headed → ∃ withdrawn,
+        processWithdrawals headed (by decide) (fun before => absurd before (by decide)) =
+          .ok withdrawn)
+    (roots : preset.RootsReachPreviousEpoch)
+    (gloasRoots : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat)
+    (slotRoom : state.slot.toNat + preset.SLOTS_PER_HISTORICAL_ROOT.toNat < 2 ^ 64)
+    (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
+    (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    (incrementLe : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ preset.largestEffectiveBalance)
+    (holds : WithinBudget budget scoreBound state)
+    (participation : ParticipationMatches state)
+    (paymentRoom : ∀ payment ∈ (state.builderPendingPayments (by decide)).elements.toList,
+      payment.weight.toNat + budget < 2 ^ 64)
+    (pqRoom : BaseRewardRoom state)
+    (positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat)
+    (signatureBudget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
+      preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
+    (unique : state.AttesterRecordsUnique)
+    (committeeRoom : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
+      preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
+    (timelyFit : preset.SLOTS_PER_EPOCH.toNat.sqrt ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat)
+    (room : budget + preset.MAX_ATTESTATIONS_ELECTRA.toNat * (state.validators.data.size *
+      (64 * preset.baseRewardCeiling) / 448) +
+        state.validators.data.size * (64 * preset.baseRewardCeiling) < 2 ^ 64)
+    {singles : List SingleAttestationPq}
+    -- The block carries the collector's attestations of the singles, given in the guide's order.
+    (carried :
+      computeBlockAttestations config .bls state singles = .ok block.body.attestations.data)
+    (ordered : GuideOrdered state singles)
+    (oneData : ∀ a ∈ singles, ∀ b ∈ singles, a.data.slot = b.data.slot → a.data = b.data)
+    (recent : ∀ v ∈ singles, v.data.target.epoch = getPreviousEpoch state ∨
+      v.data.target.epoch = getCurrentEpoch state)
+    (slotEpoch : ∀ v ∈ singles, v.data.target.epoch = computeEpochAtSlot preset v.data.slot)
+    (past : ∀ v ∈ singles, v.data.slot < state.slot)
+    (early : ∀ v ∈ singles,
+      v.data.slot.toNat + preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat ≤ state.slot.toNat)
+    (source : ∀ v ∈ singles, v.data.source =
+      if v.data.target.epoch = getCurrentEpoch state then state.currentJustifiedCheckpoint
+      else state.previousJustifiedCheckpoint)
+    (indexed : ∀ v ∈ singles, v.data.index < 2 ∧
+      (isAttestationSameSlot state v.data = .ok true → v.data.index = 0)) :
+    (∃ after, processBlock config .bls engine state block = .ok after ∧
+      ∃ pre, pre <+: singles.filter (timelyAt state) ∧
+        min preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+            (demandPairs config .bls state (singles.filter (timelyAt state))).length ≤
+          (demandPairs config .bls state pre).length ∧
+        ∀ v ∈ pre, ∀ r, collectCheck config .bls state v = .ok (some r) →
+          getBlockRoot state v.data.target.epoch = .ok v.data.target.root →
+          TargetFlagAt (recentParticipation after (by decide)
+            (v.data.target.epoch == getCurrentEpoch state)) v.attesterIndex.toNat) ∨
+      ∃ a ∈ singles, ∃ b ∈ singles, a.data ≠ b.data ∧
+        ∃ r : Root, SszType.hashTreeRoot a.data = .ok r ∧ SszType.hashTreeRoot b.data = .ok r := by
+  have positive : 0 < preset.SLOTS_PER_EPOCH.toNat := by
+    have := roots.twoSlots
+    omega
+  rw [← timelySingles_eq_filter_of_guideOrdered positive ordered]
+  refine (computeBlockAttestations_covers_timely_or_collision carried holds.within unique
+    committeeRoom timelyFit past oneData).imp ?_ id
+  rintro ⟨groups, pre, collected, isPrefix, count, covered⟩
+  -- Each group holds the data of a single of the input.
+  have groupData : ∀ g ∈ groups, ∃ m ∈ singles, m.data = g.1 := by
+    intro g gIn
+    obtain ⟨a, -, group⟩ := exists_mem_of_forall₂ collected.2.2 gIn
+    obtain ⟨-, nonempty, -, members, -⟩ := group
+    obtain ⟨m, mIn⟩ := List.exists_mem_of_ne_nil _ nonempty
+    obtain ⟨mInput, mData, -⟩ := members m mIn
+    exact ⟨m, mInput, mData⟩
+  have share := Nat.mul_le_mul_right
+    (state.validators.data.size * (64 * preset.baseRewardCeiling) / 448) collected.1
+  obtain ⟨after, processed, flagged⟩ := processBlock_honestBlock_collected apart honestBlock
+    owned fresh inTree periodFits scores sized withdraws roots gloasRoots slotRoom increment
+    scaled incrementLe holds participation paymentRoom pqRoom positions signatureBudget collected
+    (by omega)
+    (fun g gIn => by obtain ⟨m, mIn, eq⟩ := groupData g gIn; rw [← eq]; exact recent m mIn)
+    (fun g gIn => by obtain ⟨m, mIn, eq⟩ := groupData g gIn; rw [← eq]; exact slotEpoch m mIn)
+    (fun g gIn => by
+      obtain ⟨m, mIn, eq⟩ := groupData g gIn
+      rw [← eq]
+      exact UInt64.lt_iff_toNat_lt.mp (past m mIn))
+    (fun g gIn => by obtain ⟨m, mIn, eq⟩ := groupData g gIn; rw [← eq]; exact early m mIn)
+    (fun g gIn => by obtain ⟨m, mIn, eq⟩ := groupData g gIn; rw [← eq]; exact source m mIn)
+    (fun g gIn => by obtain ⟨m, mIn, eq⟩ := groupData g gIn; rw [← eq]; exact indexed m mIn)
+  refine ⟨after, processed, pre, isPrefix, count, fun v vIn r eligible target => ?_⟩
+  -- The group that covers the single holds a member with its attester and its data.
+  obtain ⟨g, gIn, gData, m, mIn, mIndex⟩ := covered v vIn r eligible
+  have flag := flagged g gIn (by rw [gData]; exact target) m mIn
+  rw [mIndex, gData] at flag
+  exact flag
 
 end EthLib.Consensus

@@ -922,6 +922,13 @@ Its PQ results are BLS signatures, not the spec's.
 
 ### A long gap is covered only in its source-timely slots
 
+- **Scope of the liveness headline:** `exists_honestBlock_gathersVotesPq` covers gaps of at most `MAX_ATTESTATIONS_ELECTRA` (8) slots, the bound that `ProposalConditions.capacity` states at PQ.
+  A longer gap is covered only at block level, by `processBlock_honestBlock_gathersTimely` in `Proofs/HonestBlockAttestationOrder`, and only in its source-timely slots ([#13 r428](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7548493335)).
+- **The block-level theorem:** for any honest PQ block whose attestations are the collector's output on guide-ordered singles, of a gap of any length, `processBlock` succeeds.
+  After it, the attesters of a prefix of the timely singles hold the target flag.
+  That prefix holds at least `min(MAX_ATTESTATION_SIGNATURES_PER_BLOCK, eligible timely pairs)` eligible pairs.
+  The flag needs the target root of the single to match the state's root of that epoch, as in `processBlock_honestBlock_collected`.
+  The other disjunct is a data root collision, as below.
 - **The guide's order** ([validator.md:348–361](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#attestations)) ranks singles by class: the previous slot, then those still timely for the source flag (inclusion delay at most `integer_squareroot(SLOTS_PER_EPOCH)`), then the rest.
   It orders no slots within one class, so an honest proposer may break those ties any way.
 - **What it fixes:** `computeBlockAttestations_covers_timely` in `Proofs/HonestBlockAttestationOrder` covers a prefix of the timely singles up to the signature cap, for any input.
