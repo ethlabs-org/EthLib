@@ -6,6 +6,7 @@ public import EthLib.Consensus.Proofs.Transition.BlockCredits
 public import EthLib.Consensus.Proofs.Transition.BalanceNotRaisedBlock
 public import EthLib.Consensus.Proofs.Transition.EligibilityAppended
 import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Linarith
 
 /-!
 # Proofs: the reserve potential across upgrades and blocks
@@ -289,5 +290,136 @@ theorem credit_le_setterIncrements {fork : Fork} (altair : .altair ≤ fork)
     refine rose.trans (sum.trans (Nat.le_of_eq ?_))
     rw [Nat.add_add_add_comm]
   exact Nat.le_of_add_le_add_right (by rwa [Nat.add_comm (sp + sc)] at this)
+
+
+/-! ## The credit of a block, from the stake that set flags -/
+
+/-- A bound on the credit of one block, at a budget, for leavers of stake at most `leavers`.
+
+The flags of a block are set by validators in the curve, or by validators that left it.
+
+Those left at the last epoch boundary, with stake at most `leavers`. -/
+def Preset.creditBound (preset : Preset) (budget leavers : Nat) : Nat :=
+  54 * preset.BASE_REWARD_FACTOR.toNat *
+      (2 * Nat.sqrt budget + leavers / Nat.sqrt preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 8) /
+    448 + 1
+
+/-- From the stake that set flags, the attestation credit of a block is at most its bound.
+
+The curve `T'` is the base reward total of the state, between one increment and the budget.
+
+The validators whose flags the block changes hold at most `2 T'` plus the leavers' stake.
+
+Each counts once per epoch in which its flags change. -/
+theorem credit_le_creditBound {total perIncrement : Gwei} {credit setters budget leavers : Nat}
+    (positive : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    (floor : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ total.toNat)
+    (funded : total.toNat ≤ budget)
+    (perOk : getBaseRewardPerIncrement preset total = .ok perIncrement)
+    (weighed : credit * 448 ≤ 54 * perIncrement.toNat * setters)
+    (covered : setters * preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ 2 * total.toNat + leavers) :
+    credit ≤ preset.creditBound budget leavers := by
+  unfold Preset.creditBound
+  -- The base reward per increment is `inc · BRF / √T'`.
+  simp only [getBaseRewardPerIncrement, liftArith, Except.mapError, bind, Except.bind] at perOk
+  split at perOk
+  · cases perOk
+  rename_i quotient quotientOk
+  simp only [Except.ok.injEq] at perOk
+  subst perOk
+  split at quotientOk
+  · cases quotientOk
+  rename_i product productOk
+  obtain ⟨-, productValue⟩ := Uint64.mulChecked_ok_iff.mp productOk
+  obtain ⟨-, quotientValue⟩ := Uint64.divChecked_ok_iff.mp quotientOk
+  rw [Uint64.toNat_integerSquareroot] at quotientValue
+  set inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+  set factor := preset.BASE_REWARD_FACTOR.toNat
+  set T := total.toNat
+  set r := Nat.sqrt T
+  have rootInc : Nat.sqrt inc ≤ r := Nat.sqrt_le_sqrt floor
+  have rootPos : 0 < Nat.sqrt inc := Nat.sqrt_pos.mpr positive
+  have rPos : 0 < r := Nat.lt_of_lt_of_le rootPos rootInc
+  have rootBudget : r ≤ Nat.sqrt budget := Nat.sqrt_le_sqrt funded
+  -- `T < (r + 1)^2`, so `T / r ≤ r + 2`.
+  have below : T < (r + 1) * (r + 1) := Nat.lt_succ_sqrt T
+  have ratio : T / r ≤ r + 2 := by
+    apply Nat.le_of_lt_succ
+    apply (Nat.div_lt_iff_lt_mul rPos).mpr
+    nlinarith
+  -- The credit times 448 is at most `54 · BRF · (2 T' + L) / √T'` and its rounding.
+  have per : quotient.toNat * setters ≤ factor * (2 * T + leavers) / r + factor := by
+    rw [quotientValue, productValue]
+    have step : inc * factor / r * setters ≤ inc * factor * setters / r := by
+      apply (Nat.le_div_iff_mul_le rPos).mpr
+      calc inc * factor / r * setters * r = inc * factor / r * r * setters := by ring
+        _ ≤ inc * factor * setters := Nat.mul_le_mul_right _ (Nat.div_mul_le_self _ _)
+    have scaled : inc * factor * setters ≤ factor * (2 * T + leavers) := by
+      rw [show inc * factor * setters = factor * (setters * inc) by ring]
+      exact Nat.mul_le_mul_left _ covered
+    have := Nat.div_le_div_right (c := r) scaled
+    omega
+  have split : factor * (2 * T + leavers) / r ≤
+      factor * (2 * (T / r) + leavers / r + 3) := by
+    have whole : factor * (2 * T + leavers) / r ≤ factor * ((2 * T + leavers) / r + 1) := by
+      apply Nat.le_of_lt_succ
+      apply (Nat.div_lt_iff_lt_mul rPos).mpr
+      have below := Nat.lt_div_mul_add (a := 2 * T + leavers) rPos
+      rcases Nat.eq_zero_or_pos factor with zero | factorPos
+      · rw [zero]; simp; exact rPos
+      · nlinarith
+    have parts : (2 * T + leavers) / r ≤ 2 * (T / r) + leavers / r + 2 := by
+      apply Nat.le_of_lt_succ
+      apply (Nat.div_lt_iff_lt_mul rPos).mpr
+      have a := Nat.lt_div_mul_add (a := T) rPos
+      have b := Nat.lt_div_mul_add (a := leavers) rPos
+      nlinarith
+    exact whole.trans (Nat.mul_le_mul_left _ (by omega))
+  have leaversLe : leavers / r ≤ leavers / Nat.sqrt inc := Nat.div_le_div_left rootInc rootPos
+  have total' : quotient.toNat * setters ≤
+      factor * (2 * Nat.sqrt budget + leavers / Nat.sqrt inc + 8) := by
+    have : factor * (2 * (T / r) + leavers / r + 3) + factor ≤
+        factor * (2 * Nat.sqrt budget + leavers / Nat.sqrt inc + 8) := by
+      rw [← Nat.mul_succ]
+      exact Nat.mul_le_mul_left _ (by omega)
+    omega
+  have bound : credit * 448 ≤ 54 * factor * (2 * Nat.sqrt budget + leavers / Nat.sqrt inc + 8) := by
+    calc credit * 448 ≤ 54 * quotient.toNat * setters := weighed
+      _ = 54 * (quotient.toNat * setters) := by ring
+      _ ≤ 54 * (factor * (2 * Nat.sqrt budget + leavers / Nat.sqrt inc + 8)) :=
+        Nat.mul_le_mul_left _ total'
+      _ = _ := by ring
+  have := (Nat.le_div_iff_mul_le (by decide : 0 < 448)).mpr bound
+  omega
+
+
+/-- From PQ, a block raises a balance only at its proposer.
+
+It raises it by at most the credit bound and the newly slashed share.
+
+The curve `T'` that the state reads is between one increment and the budget.
+
+The validators whose flags the block changes hold at most `2 T'` plus the leavers' stake. -/
+theorem processBlock_balance_le_creditBound {fork : Fork} (pq : .pq ≤ fork)
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+    {s t : BeaconState preset fork} {total perIncrement : Gwei} {budget leavers : Nat}
+    (matched : BalancesMatch s) (ok : processBlock config checks engine s block = .ok t)
+    (positive : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    (totalOk : getBaseRewardTotal config s = .ok total)
+    (perOk : getBaseRewardPerIncrement preset total = .ok perIncrement)
+    (floor : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ total.toNat)
+    (funded : total.toNat ≤ budget)
+    (covered : setterIncrements (Nat.le_trans (by decide) pq) s t *
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ 2 * total.toNat + leavers) (i : Nat) :
+    actualBalanceAt ⟨fork, t⟩ i ≤ actualBalanceAt ⟨fork, s⟩ i +
+      if i = block.proposerIndex.toNat then
+        preset.creditBound budget leavers + newlySlashedShare s t else 0 := by
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  obtain ⟨credit, flagged, rise⟩ := processBlock_balance_rise_le pq apart matched ok
+  have weighed := credit_le_setterIncrements altair totalOk perOk (flagged altair)
+  have bounded := credit_le_creditBound positive floor funded perOk weighed covered
+  have at_ := rise i
+  split at at_ <;> split <;> omega
 
 end EthLib.Consensus
