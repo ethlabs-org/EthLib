@@ -95,7 +95,9 @@ inductive ValidatorDutyError where
   | aggregateAtInfinity
   /-- From PQ the message needs a leanXMSS signature, which a BLS key does not make. -/
   | noXmssSigner
-  /-- From PQ, no randomizer of a leanXMSS signature search gives a codeword. -/
+  /-- From PQ, no randomizer of a leanXMSS signature search gives a codeword.
+
+  EthLib's own error: the spec's `xmss_sign` has none. -/
   | noCodeword
 
 /-- The code of an error at the C boundary, one for each constructor. -/
@@ -367,7 +369,16 @@ def getBlockSignature (config : Config) (state : BeaconState preset fork)
 /-- From PQ, `get_block_signature` at spec [71f90794f]: the leanXMSS signature of a block at a
 leaf, under the proposer domain at the epoch of its slot.
 
-The key holds the public parameter and the seed; the spec derives the parameter from its seed.
+Spec deviation: the spec's `privkey : Bytes32` is replaced by `Xmss.SecretKey`, the public parameter
+and the seed.
+
+The spec derives the parameter from its key; that derivation is not modelled, so this duty matches
+the spec only for a key that the derivation would produce, and nothing is claimed about it.
+
+Spec deviation: the spec's `leaf_index : Uint64` is a 32-bit `Xmss.LeafIndex`, the leaves a key has.
+
+Spec deviation: the spec's `xmss_sign` has no error; the failed randomizer search is EthLib's
+`noCodeword`.
 
 The caller must sign each message at a new leaf, at or above `XMSS_RESERVED_LEAVES`.
 

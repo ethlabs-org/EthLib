@@ -785,6 +785,12 @@ This is an assumption, not a proof, like the honest XMSS votes above.
 - **Cryptography:** that `xmss_sign` at an unreserved leaf yields a signature that leanXMSS verifies under the matching public key is assumed by the premise itself.
   Model A proves it for the signer `Cryptography.Xmss.sign` (`verify_sign`), and `honestXmssBlockSignature_of_getXmssBlockSignature` discharges the premise for a block that `getXmssBlockSignature` signs.
   That theorem still takes the registered key, the unreserved leaf and the block's epoch as premises, and the signer fails when a randomizer search finds no codeword.
+- **Spec deviations of `getXmssBlockSignature` (Model A, [accepted](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544046916)):**
+  - The key is `Xmss.SecretKey`, the public parameter and the seed, in place of the spec's `privkey : Bytes32`.
+    The derivation of the parameter from the spec's key is not modelled.
+    So the duty matches validator.md:515–527 only for a key that the spec's derivation would produce, and `honestXmssBlockSignature_of_getXmssBlockSignature` says nothing about key derivation.
+  - The leaf index is the 32-bit `Xmss.LeafIndex`, in place of the spec's `leaf_index : Uint64`.
+  - The spec's `xmss_sign` has no error; `ValidatorDutyError.noCodeword` (code 16), for a failed randomizer search, is EthLib's own.
 - **Not claimed:** leaf reuse.
   The guide forbids it, but consensus never checks it, so verification does not depend on it.
 - **Scope:** only the block-signature cuts move.
