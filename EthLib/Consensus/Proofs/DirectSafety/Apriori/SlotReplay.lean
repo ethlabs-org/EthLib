@@ -59,7 +59,8 @@ private theorem QuietStep.blsChange {fork : Fork} {electra : .pectra ≤ fork}
         { run.validator with withdrawalCredentials := credentials } =
       withdrawalMaxEffectiveBalance preset fork run.validator := by
     simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance,
-      hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, old, new]
+      hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, old, new,
+      Bool.and_false, Bool.false_eq_true, ↓reduceIte]
   have registry := RegistryStep.set read set rfl rfl cap id ⟨fun _ => rfl, fun _ => rfl⟩
     (.inl rfl) (fun _ _ => rfl) (ordered run.validator (Array.mem_of_getElem? read)) ordered
   obtain ⟨_, rfl⟩ := setValidator_ok set
@@ -307,7 +308,7 @@ private theorem epochInput_facts {g x u : ForkedBeaconState preset}
     run.exit_withdrawable_delay_of_lt_pq genesis beforePq,
     fun v member => (run.activationExitOrder genesis v member).resolve_right
       fun pq => absurd pq.1 (Nat.not_le_of_lt beforePq),
-    run.effectiveBalance_capped genesis caps,
+    run.effectiveBalance_capped_of_lt_pq genesis caps beforePq,
     run.pendingConsolidations_apart genesis delay,
     (pre.registryLifecycle beforePq).trans (.of_data rfl), start,
     UInt64.lt_iff_toNat_lt.mpr (by
@@ -829,9 +830,13 @@ private theorem reserveCut_switch {x : ForkedBeaconState preset} {high : Nat} {f
     {suffix : List PendingConsolidation} {o : Ownership}
     (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     (ok : switchToCompoundingValidator u electra index = .ok v)
+    -- From PQ a switch of a compounding validator raises its stored cap and queues no excess.
+    (electraPath : ∀ w, getValidator u index = .ok w →
+      ¬(.pq ≤ fork ∧ hasCompoundingWithdrawalCredential w = true))
     (reserve : ReserveCut x high ⟨fork, u⟩ (getCurrentEpoch u) suffix o) :
     ReserveCut x high ⟨fork, v⟩ (getCurrentEpoch v) suffix o := by
-  obtain ⟨epoch, effective, lookup⟩ := switchToCompoundingValidator_lookup compounding ok
+  obtain ⟨epoch, effective, lookup⟩ :=
+    switchToCompoundingValidator_lookup compounding ok electraPath
   obtain ⟨valid, retiredCut, original, newReference, endpoint, pending, queued, fresh, initial,
     supported⟩ := reserve
   -- A relevant index after was relevant before.
@@ -885,6 +890,9 @@ The frame, the retired set and both covers carry to the state after the switch. 
 theorem reservedReplay_switchToCompounding {fork : Fork} {s t : BeaconState preset fork}
     {index : ValidatorIndex} (electra : .pectra ≤ fork)
     (ok : switchToCompoundingValidator s electra index = .ok t)
+    -- From PQ a switch of a compounding validator raises its stored cap and queues no excess.
+    (electraPath : ∀ w, getValidator s index = .ok w →
+      ¬(.pq ≤ fork ∧ hasCompoundingWithdrawalCredential w = true))
     (frame : ReservedFrame (config := config) (checks := checks) x high rounding
       ⟨fork, s⟩ ⟨fork, s⟩ (getCurrentEpoch s) (getCurrentEpoch s) queue owned owned)
     (retired : RetiredActivated s owned.retired)
@@ -900,9 +908,10 @@ theorem reservedReplay_switchToCompounding {fork : Fork} {s t : BeaconState pres
         ⟨fork, t⟩ ⟨fork, t⟩ (getCurrentEpoch t) (getCurrentEpoch t) queue owned owned ∧
       RetiredActivated t owned.retired ∧
       EndpointCoverAll x ⟨fork, t⟩ owned ∧ FutureEffectiveCover x ⟨fork, t⟩ owned := by
-  obtain ⟨epoch, effective, lookup⟩ := switchToCompoundingValidator_lookup compounding ok
+  obtain ⟨epoch, effective, lookup⟩ :=
+    switchToCompoundingValidator_lookup compounding ok electraPath
   obtain ⟨_, _, owning, assignment, _, erasure, _, reserve, _⟩ := id frame
-  have reserveT := reserveCut_switch compounding ok reserve
+  have reserveT := reserveCut_switch compounding ok electraPath reserve
   -- The pending consolidations, and so the tagged queue, are unchanged.
   have sameQueue :
       pendingQueue (⟨fork, t⟩ : ForkedBeaconState preset) = pendingQueue ⟨fork, s⟩ := by
@@ -923,7 +932,7 @@ theorem reservedReplay_switchToCompounding {fork : Fork} {s t : BeaconState pres
     · rw [← epoch]
       exact current
   refine ⟨?_, frameT, retired.lifecycle (registryLifecycle_switchToCompoundingValidator ok),
-    endpointCover_switch compounding ok cover, futureT⟩
+    endpointCover_switch compounding ok electraPath cover, futureT⟩
   obtain ⟨source, eventBefore, eventAfter, credit, debit⟩ := e
   dsimp only at before after notTransfer
   subst before after
