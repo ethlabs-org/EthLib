@@ -624,7 +624,9 @@ The largest number of committees of a slot is positive.
 
 Some committee of the slot has an honest member.
 
-The committees of the slot together fit the bits of an attestation.
+The committees of the slot with an honest member together fit the bits of an attestation.
+
+Only those committees contribute bits to the aggregate, as gloas/beacon-chain.md:193–199 builds it.
 
 The honest signatures of the data in each committee do not aggregate to the point at infinity.
 
@@ -636,7 +638,8 @@ theorem honestSlotAggregate_exists_ok (electra : .pectra ≤ fork) (beforePq : f
     (committeesOk : (List.range
         (getCommitteeCountPerSlot state (computeEpochAtSlot preset data.slot)).toNat).mapM
       (fun position => getBeaconCommittee state data.slot position.toUInt64) = .ok committees)
-    (fits : (committees.map Array.size).sum ≤ maxAttesters preset fork)
+    (fits : ((committees.filter fun committee => honestSigners honest committee ≠ []).map
+      Array.size).sum ≤ maxAttesters preset fork)
     (someHonest : ∃ committee ∈ committees, honestSigners honest committee ≠ [])
     (committeesApart : ∀ committee ∈ committees, honestSigners honest committee ≠ [] →
       ∀ domain root,
@@ -655,11 +658,22 @@ theorem honestSlotAggregate_exists_ok (electra : .pectra ≤ fork) (beforePq : f
     (computeEpochAtSlot preset data.slot) positive
   obtain ⟨selected, covered, good, -, ordered, flat, sub⟩ :=
     selected_exists (honest := honest) committeesOk
-  -- A selected committee is one of the slot, so it fits the bits of an attestation.
+  -- A selected committee is one of the slot with an honest member.
   have within : ∀ pair ∈ selected, pair.2 ∈ committees := fun pair member =>
     sub.subset (List.mem_map_of_mem member)
-  have sized : ∀ pair ∈ selected, pair.2.size ≤ (committees.map Array.size).sum :=
-    fun pair member => List.le_sum_of_mem (List.mem_map_of_mem (within pair member))
+  have honestSub : (selected.map (·.2)).Sublist
+      (committees.filter fun committee => honestSigners honest committee ≠ []) := by
+    have filtered := sub.filter (fun committee => decide (honestSigners honest committee ≠ []))
+    rwa [List.filter_eq_self.mpr] at filtered
+    intro committee member
+    obtain ⟨pair, kept, rfl⟩ := List.mem_map.mp member
+    simpa using (good pair kept).2.2
+  -- So it fits the bits of an attestation.
+  have sized : ∀ pair ∈ selected, pair.2.size ≤
+      ((committees.filter fun committee => honestSigners honest committee ≠ []).map
+        Array.size).sum :=
+    fun pair member => List.le_sum_of_mem
+      (List.mem_map_of_mem (honestSub.subset (List.mem_map_of_mem member)))
   -- Each selected committee has an honest attestation.
   obtain ⟨aggregates, aggregatesOk⟩ := mapM_exists_ok
     (f := honestAttestation config state honest key data) (xs := selected.map (·.1.toUInt64))
@@ -694,8 +708,10 @@ theorem honestSlotAggregate_exists_ok (electra : .pectra ≤ fork) (beforePq : f
   have bitsFit :
       ((aggregates.map (·.aggregationBits.bits)).foldl (· ++ ·) #[]).size ≤
         maxAttesters preset fork := by
-    have total : ((selected.map (·.2)).map Array.size).sum ≤ (committees.map Array.size).sum :=
-      (sub.map Array.size).sum_le_sum fun _ _ => Nat.zero_le _
+    have total : ((selected.map (·.2)).map Array.size).sum ≤
+        ((committees.filter fun committee => honestSigners honest committee ≠ []).map
+          Array.size).sum :=
+      (honestSub.map Array.size).sum_le_sum fun _ _ => Nat.zero_le _
     rw [← Array.length_toList, bitsEq, foldl_append_toList]
     simp only [List.nil_append, List.length_flatMap, Array.toList_ofFn,
       List.length_ofFn]
@@ -717,6 +733,35 @@ theorem honestSlotAggregate_exists_ok (electra : .pectra ≤ fork) (beforePq : f
   rw [dite_eq_right (show ¬Fork.pq ≤ fork from Nat.not_le_of_lt beforePq), covered,
     mapError_ok_bind, aggregatesOk, mapError_ok_bind, joinedOk]
   rfl
+
+/-- From Electra to Heze, the honest aggregate of a slot exists when all its committees fit.
+
+The committees with an honest member are some of them, so they fit too. -/
+theorem honestSlotAggregate_exists_ok_of_slot_fits (electra : .pectra ≤ fork)
+    (beforePq : fork < .pq) (positive : 0 < preset.MAX_COMMITTEES_PER_SLOT)
+    {honest : Finset ValidatorIndex} {key : ValidatorIndex → Signatures.SecretKey}
+    {data : AttestationData} {committees : List (Array ValidatorIndex)}
+    (committeesOk : (List.range
+        (getCommitteeCountPerSlot state (computeEpochAtSlot preset data.slot)).toNat).mapM
+      (fun position => getBeaconCommittee state data.slot position.toUInt64) = .ok committees)
+    (fits : (committees.map Array.size).sum ≤ maxAttesters preset fork)
+    (someHonest : ∃ committee ∈ committees, honestSigners honest committee ≠ [])
+    (committeesApart : ∀ committee ∈ committees, honestSigners honest committee ≠ [] →
+      ∀ domain root,
+        getDomain config state DOMAIN_BEACON_ATTESTER (some data.target.epoch) = .ok domain →
+        computeSigningRoot data domain = .ok root →
+          Signatures.Apart ((honestSigners honest committee).map key) (Base.packBytes root))
+    (slotApart : ∀ domain root,
+      getDomain config state DOMAIN_BEACON_ATTESTER (some data.target.epoch) = .ok domain →
+      computeSigningRoot data domain = .ok root →
+        Signatures.Apart ((committees.flatMap (honestSigners honest)).map key)
+          (Base.packBytes root)) :
+    ∃ attestation,
+      honestSlotAggregate electra config state honest key data = .ok attestation :=
+  honestSlotAggregate_exists_ok electra beforePq positive committeesOk
+    ((((List.filter_sublist (l := committees)).map Array.size).sum_le_sum
+      fun _ _ => Nat.zero_le _).trans fits)
+    someHonest committeesApart slotApart
 
 /-- From Electra, a built honest aggregate is described by the committees of the slot it covers.
 
