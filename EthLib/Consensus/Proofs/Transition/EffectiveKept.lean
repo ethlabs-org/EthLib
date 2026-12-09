@@ -2358,9 +2358,9 @@ theorem _root_.EthLib.Consensus.Run.capAt_balancePath_of_lt_pq {x y : ForkedBeac
 on the way, at every fork.
 
 So it stays at least the smaller of the reference and the smallest cap on the balance path.
-From PQ the cap of a compounding validator is its stored maximum, which the upgrade can set below
-the reference, and the update then lowers the effective balance to it
-(`review/pq-unit3-receiver/FloorCapControl.lean`).
+From PQ the cap of a compounding validator is its stored maximum. In a constructed state below the
+reference, the update lowers the effective balance to it
+(`review/pq-unit3-receiver/FloorCapControl.lean`); whether a reachable run does is open.
 
 The balance path holds every state where an update of the effective balances reads the balance. -/
 theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_balanceFloor
@@ -2894,9 +2894,9 @@ From PQ the validator may instead be in the reserve at some state of the run.
 
 There the pending consolidations can raise it, and a later update can round it below its value.
 
-From PQ a cap on the path may also be below its value: the upgrade can set a compounding
-validator's cap to its stored maximum, and the update lowers it to that cap
-(`review/pq-unit3-receiver/FloorCapControl.lean`). -/
+From PQ a cap on the path may also be below its value. In a constructed state, the update lowers
+the effective balance to a stored maximum below it
+(`review/pq-unit3-receiver/FloorCapControl.lean`); whether a reachable run does is open. -/
 theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_noEscape
     {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (holds : Invariant x.state)
