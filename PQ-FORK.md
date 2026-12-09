@@ -1,7 +1,7 @@
 # Minimal PQ fork
 
-**Spec pin:** WIP mirror of pq-fast/gloas-min-ring [ff6b25d3e](https://github.com/ethlabs-org/consensus-specs/tree/ff6b25d3e/specs/_features/pq), eight commits on fa80959a1, which is one commit on pq-fast/gloas-min `b002504af`.
-The executable library follows ff6b25d3e; entries below that name attester records, seats, the reserve, the freeze or the handover describe `b002504af`, and the [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists what changed and which proofs it breaks.
+**Spec pin:** WIP mirror of pq-fast/gloas-min-ring [1dd41bfa6](https://github.com/ethlabs-org/consensus-specs/tree/1dd41bfa6/specs/_features/pq), sixteen commits on fa80959a1, which is one commit on pq-fast/gloas-min `b002504af`.
+The executable library follows 1dd41bfa6; entries below that name attester records, seats, the reserve, the freeze or the handover describe `b002504af`, and the [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists what changed and which proofs it breaks.
 
 ## WIP mirror of the core and orbit ring
 
@@ -10,10 +10,18 @@ The library mirrors it line for line; the proofs are not yet ported.
 
 ### What the library mirrors
 
-- State: `attestingSets`, a vector of `ATTESTING_SET_EPOCHS = 4` (a preset value) `AttestingSet`s indexed by epoch, each with its `epoch`, and `coreEntryBalance`. The PQ state has 51 places.
+- State: `attestingSets`, a vector of `ATTESTING_SET_EPOCHS = 3` (a preset value; 4 before 512002a6f) `AttestingSet`s indexed by epoch, each with its `epoch`, and `coreEntryBalance`. The PQ state has 51 places.
 - 0ea9ee01d: `MAX_ACTIVE_VALIDATORS` is `CORE_SIZE`; the core and the orbit are `AttestingSetIndices`, bounded by the preset's `ATTESTING_SET_LIMIT = 2^14`, which `computeAttestingSet` checks as the SSZ container does (`listFull`); that is where the spec checks `CORE_SIZE + ORBIT_SIZE ≤ ATTESTING_SET_LIMIT`. A deposit registers a new XMSS key whatever its balance.
 - e181c0d1e: registration by request ends at the upgrade, so **late registration does not exist** at this pin (a new-key deposit still appends a registration, pq/beacon-chain.md:1787): L8's port (`processValidatorPqRegistrationRequestPq`, `e2684c6b3`) and its proofs in `Proofs.Transition.ParentPayload`, `RegistrationsAppend` and `Invariants` (`f34128b9c`) are retired, back to their pre-L8 form. `has_finalized_registration` and the late registration handler are gone: no registration request is processed from PQ. `is_attesting_candidate` is active and not slashed, and proposers are every active, unslashed validator. `compute_validators` exits every unregistered validator (exit at the upgrade epoch at the latest, withdrawable `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` later unless slashed), and nothing activates at the upgrade. A new validator that no registration names after the deposit (`is_registered_validator` on its index, read after the optional registration) exits at once, withdrawable `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` later; a registration that already names the new index keeps it. The upgrade's departure queues restart (R1's `restartDepartureQueues`).
 - ff6b25d3e: the upgrade exits each builder that did not register, as EIP-8530 does: `computeBuilders` makes it withdrawable at the upgrade epoch at the latest. `computeBuilderPendingPayments` clears its nonzero pending payments, and `computeBuilderPendingWithdrawals` appends, in payment order, the withdrawal of each that reached the quorum of the Heze state. A nonzero payment that names a builder outside the registry is an error, where the spec fails.
+- 1dd41bfa6 (r684), eight commits on ff6b25d3e:
+  - 512002a6f: the state holds the sets of the previous, current and next epochs, `ATTESTING_SET_EPOCHS = 3`.
+  - 53bf6bfad: `getAttestingCandidates` takes every active, unslashed validator in index order; it no longer reads the registrations, and `isAttestingCandidate` is gone. An index of `2^64` or more is an overflow, as in `getTotalActiveStake`.
+  - 189ef1a58: `getSmallestCoreValidatorIndex` is renamed `getLowestBalanceCoreValidator`.
+  - 9bc9e0553: `updateCore` returns the kept core, sorted, with `core_entry_balance` set to 0, during an inactivity leak.
+  - 1dd41bfa6: `getAttesterBaseReward` gives an orbit attester `floor(base * C / K)` for its base reward, as `scale_orbit_deltas` does, and from PQ `process_attestation` builds the proposer's numerator from it at the target epoch (`addFlagReward` and `addAttesterFlags` take the target epoch).
+  - 7f27e3d9f (fork choice): `getForkChoiceIndices` is the attesting sets of the state's epoch and the next when the state is at most one epoch behind the store, else the core of its epoch. `get_attestation_score` (the vote tally, `forkChoiceBalances`), `is_head_weak`, and fast confirmation's `get_node_support_between_slots`, `compute_committee_weight_between_slots` (whose whole-epoch shortcut is gone from PQ) and `get_equivocation_score` read it. `calculate_committee_fraction` reads the attesting set of the epoch after the state's. `tallyVotes`, `getAttestationScore`, `justifiedTally` and `getEquivocationScoreOf` now take the config, to read the store epoch.
+  - afb73c398 (gossip): the epoch checks before any committee read were already EthLib's order (#5294), so no code changes.
 - PTC window proofs read the attesting sets: `PtcDrawable` holds `nodup`, `inRange` and the `held` set of its epoch in place of `AttesterRecordsUnique` (a stale tag makes the draw fail, so `held` stays a premise). Only `computePtc_ok` takes `held`; `size_slotCommitteeMembers_le` and `PtcDrawsEnd.of_atCap` take `nodup` and `inRange`; `PtcDrawable.full_of_active_atCap` takes `AttestingSetsInRange` and `AttestingSetsActive`. The transports `slotCommitteeMembers_eq_of_eq`, `PtcDrawsEnd.of_eq` and `PtcDrawable.of_eq` ask that the fork epoch and the attesting sets agree, in place of the attester records.
 - Duty answers: `dutiesResponse_attester_error` and `dutiesResponse_attester_error_code` take `AttestingSetsNodup`, `AttestingSetsInRange` and `AttestingSetHeld state epoch` in place of `AttesterRecordsUnique`; `getCommitteeAssignment_unique` takes `AttestingSetsNodup` and `getCommitteeAssignment_exists` takes the three.
 - Upgrade proofs (`Proofs.Transition.UpgradePq`, on R1's merge/split/frame/restart structure at `27bf35a12`):
@@ -41,7 +49,10 @@ The library mirrors it line for line; the proofs are not yet ported.
 - The walk to the ancestor starts at `⟨head, .pending⟩`, which gives the same root as `get_ancestor(store, get_head(store), slot)`.
 - `processSlots` in `getSlotCommittee` uses `SignatureChecks.bls`, the real verifiers, as `getPulledUpHeadState` does.
 - `min` of an empty core (`CORE_SIZE = 0`) is `AccessorError.emptyCore`.
-- A registration that names no validator raises in `getAttestingCandidates`, as the spec's `state.validators[index]` does.
+- Gossip (afb73c398): the spec reads committees from the head state processed to the target epoch. EthLib keeps its own choice from #5294: the voted block's state processed to the target epoch, after the clock checks, which `validateSingleAttestation` shares with every fork. The two differ only when the voted block is not on the head's chain.
+- `update_core` reads `is_in_inactivity_leak`, whose EthLib form (`isInInactivityLeak`) is in a module that imports the attesting sets. `inInactivityLeak` in `AttestingSets` is the same test with an accessor error, read at the same point.
+- `get_fork_choice_indices` compares `epoch + 1 < store epoch` over the naturals, and the next epoch is a checked addition. A set member outside the registry is left out of the tally, as before, where the spec's `state.validators[index]` would raise.
+- `attestsIn` and `committeeWeightOf` keep their PQ branches, though no PQ path reaches them now.
 
 ### Proofs that the ring breaks
 
