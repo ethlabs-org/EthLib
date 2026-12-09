@@ -287,6 +287,21 @@ private theorem advanceSlotAcross {pre post : ForkedBeaconState preset}
     (fun before ok => before.trans (upgradeNext ok)) (refl advanced) upgrades
   exact (advanceSlot slotOk).trans rest
 
+/-- From PQ, a late registration writes only the eligibility epoch of one validator, so it keeps
+every key and slashed flag. -/
+private theorem lateRegistration {pq : .pq ≤ fork} {request : ValidatorPQRegistrationRequest}
+    (ok : processValidatorPqRegistrationRequestPq state pq request = .ok after) :
+    SlashedKept state after := by
+  rcases processValidatorPqRegistrationRequestPq_eq ok with rfl |
+    ⟨position, inside, -, eligibility, -, -, -, rfl⟩
+  · exact refl _
+  intro evidence backed current member slashed
+  simp only [writeLateRegistration, BeaconState.putValidator,
+    Serialization.Ssz.RootedForkList.data_set, Array.toList_set] at member
+  rcases List.mem_or_eq_of_mem_set member with member | rfl
+  · exact backed current member slashed
+  · exact backed state.validators.data[position] (Array.getElem_mem_toList inside) slashed
+
 end SlashedKept
 
 /-- The steps of a block before its operations keep the slashed flags and the size of the registry.
@@ -302,7 +317,8 @@ private theorem slashedKept_operationsInput {fork : Fork}
     (fun _ ok => processParentExecutionPayload_step_of SlashedKept .refl (·.trans ·)
       SlashedKept.keep (laws.processWithdrawalRequest SlashedKept.keep)
       (laws.processConsolidationRequest SlashedKept.keep)
-      (fun ok => SlashedKept.voluntaryExitRequest ok) ok)
+      (fun ok => SlashedKept.voluntaryExitRequest ok)
+      (fun ok => SlashedKept.lateRegistration ok) ok)
     (fun ok => ?_)
     (fun _ ok => processBlockExecution_step_of SlashedKept .refl (·.trans ·) SlashedKept.keep
       (laws.processWithdrawals SlashedKept.keep) ok)

@@ -416,6 +416,36 @@ private theorem flagsFrame_processVoluntaryExitRequest {pq : .pq ≤ fork}
   · exact .refl _
   · exact .of_sizes (frame_initiateValidatorExit exit).flags (sameSizes_initiateValidatorExit exit)
 
+/-- From PQ a late registration is a frame of the flags: it writes only the eligibility epoch of
+one validator. -/
+private theorem flagsFrame_lateRegistration {pq : .pq ≤ fork}
+    {request : ValidatorPQRegistrationRequest}
+    (computed : processValidatorPqRegistrationRequestPq state pq request = .ok after) :
+    FlagsFrame state after := by
+  rcases processValidatorPqRegistrationRequestPq_eq computed with rfl |
+    ⟨position, inside, -, eligibility, -, -, -, rfl⟩
+  · exact .refl _
+  intro _ j _ _ lt
+  have lt' : j < state.validators.data.size := by
+    simpa [writeLateRegistration, BeaconState.putValidator] using lt
+  exact ⟨fun found => ⟨by simpa [writeLateRegistration, BeaconState.putValidator] using found, lt'⟩,
+    fun found => ⟨by simpa [writeLateRegistration, BeaconState.putValidator] using found, lt'⟩⟩
+
+/-- From PQ a late registration keeps the slot and activity: it writes only the eligibility epoch
+of one validator. -/
+private theorem activeStep_lateRegistration {pq : .pq ≤ fork}
+    {request : ValidatorPQRegistrationRequest}
+    (computed : processValidatorPqRegistrationRequestPq state pq request = .ok after) :
+    ActiveStep state after := by
+  rcases processValidatorPqRegistrationRequestPq_eq computed with rfl |
+    ⟨position, inside, -, eligibility, -, -, -, rfl⟩
+  · exact .refl _
+  refine ⟨rfl, fun epoch _ j => ?_⟩
+  by_cases at_ : j = position
+  · subst at_
+    simp [isActiveAt, isActiveValidator, writeLateRegistration, BeaconState.putValidator, inside]
+  · simp [isActiveAt, writeLateRegistration, BeaconState.putValidator, Ne.symm at_]
+
 /-- A block frame that keeps the registry keeps the slot and activity. -/
 private theorem activeStep_keep {state after : BeaconState preset fork}
     (frame : BlockFrame state after) (validators : after.validators = state.validators) :
@@ -431,7 +461,7 @@ private theorem flagsFrame_operationsInput {block : BeaconBlock preset fork}
     (fun _ ok => processParentExecutionPayload_step_of FlagsFrame FlagsFrame.refl
       FlagsFrame.trans FlagsFrame.keep (flagsFrameLaws.processWithdrawalRequest FlagsFrame.keep)
       (flagsFrameLaws.processConsolidationRequest FlagsFrame.keep)
-      flagsFrame_processVoluntaryExitRequest ok)
+      flagsFrame_processVoluntaryExitRequest flagsFrame_lateRegistration ok)
     (fun ok => .of_sizes (frame_processBlockHeader ok).flags (sameSizes_processBlockHeader ok))
     (fun _ ok => processBlockExecution_step_of FlagsFrame FlagsFrame.refl FlagsFrame.trans
       FlagsFrame.keep (flagsFrameLaws.processWithdrawals FlagsFrame.keep) ok)
@@ -446,7 +476,8 @@ theorem activeStep_operationsInput {block : BeaconBlock preset fork}
   started.step_of ActiveStep ActiveStep.refl ActiveStep.trans
     (fun _ ok => processParentExecutionPayload_step_of ActiveStep ActiveStep.refl
       ActiveStep.trans activeStep_keep activeStep_processWithdrawalRequest
-      activeStep_processConsolidationRequest activeStep_processVoluntaryExitRequest ok)
+      activeStep_processConsolidationRequest activeStep_processVoluntaryExitRequest
+      activeStep_lateRegistration ok)
     activeStep_processBlockHeader (fun _ ok => activeStep_processBlockExecution ok)
     activeStep_processRandao (fun _ ok => activeStep_processEth1Data ok)
 
