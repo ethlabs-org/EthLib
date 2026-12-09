@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.Transition.ActiveKept
 public import EthLib.Consensus.Proofs.Transition.RecentActivity
 import EthLib.Consensus.Proofs.Frames
+import EthLib.Consensus.Proofs.Transition.SetsKeptBlock
 
 /-!
 # Proofs: a block and a slot write at most one RANDAO mix, at every fork

@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.Transition.ActiveKept
 public import EthLib.Consensus.Proofs.Transition.Invariants
 public import EthLib.Consensus.Proofs.Transition.TargetFlags
+import EthLib.Consensus.Proofs.Transition.SetsKeptBlock
 
 /-!
 # Proofs: the target flags of a block come from the votes of its attestations
