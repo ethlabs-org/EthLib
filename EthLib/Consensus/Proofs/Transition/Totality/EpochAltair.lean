@@ -340,6 +340,9 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
   have rotated : action config checks .participation rooted = .ok flagged :=
     action_cases.mpr (by simp only [Edge, altair, ↓reduceDIte, flagged])
   have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
+  -- Before PQ the seat pass keeps the state.
+  have seats : action config checks .seats reset = .ok reset :=
+    action_cases.mpr (by simp only [Edge, notPq, ↓reduceDIte])
   have readyTrace : EpochTrace (action config checks)
       (prefixStages ++ middleStages ++ [.participation]) state flagged :=
     .cons (action_cases.mpr justifiedOk)
@@ -350,9 +353,9 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
       (.cons (action_cases.mpr registeredOk)
       (.cons (action_cases.mpr slashedOk)
       (.cons (action_cases.mpr (by simp only [Edge, hegota, ↓reduceDIte]; exact resetOk))
-      (.cons deposits (.cons consolidations (.cons payments
+      (.cons deposits (.cons consolidations (.cons seats (.cons payments
       (.cons (action_cases.mpr updatedOk) (.cons (action_cases.mpr clearedOk)
-      (.cons (action_cases.mpr mixedOk) (.cons rootedOk (.cons rotated .nil))))))))))))))
+      (.cons (action_cases.mpr mixedOk) (.cons rootedOk (.cons rotated .nil)))))))))))))))
   -- Before Electra the steps keep the registry size and keys.
   --
   -- No effective balance passes the cap.

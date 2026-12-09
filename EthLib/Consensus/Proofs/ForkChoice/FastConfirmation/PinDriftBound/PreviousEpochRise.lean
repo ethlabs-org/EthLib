@@ -1032,6 +1032,7 @@ private theorem split_epoch_start_data (h : Setting config checks g split fin pu
       · exact nextSlot_boundary_of_crossing (advanceSlotAcross_cases ok).1
           (by simpa only [getCurrentEpoch_toNat] using crossing)
       · exact Nat.lt_of_le_of_lt last.chainStep.fork_le h.beforePq
+      · exact fun pq => absurd pq (Nat.not_le_of_lt h.beforePq)
   have below : getCurrentEpoch p.state < FAR_FUTURE_EPOCH := UInt64.lt_iff_toNat_lt.mpr (by
     have := getCurrentEpoch_succ_lt_farFuture h.twoSlots p.state; omega)
   have qEarly : q.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps rest.chainSteps)
