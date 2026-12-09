@@ -225,7 +225,12 @@ theorem appendedEligible_applyPendingDeposit {s t : BeaconState preset fork} {d 
     (fun h => have same := congrArg (·.data) (increaseBalance_validators h)
       ⟨.of_data same, .of_size (Nat.le_of_eq (congrArg Array.size same))⟩)
     (fun h => appendedEligible_addValidatorToRegistry h)
-    (fun _ _ _ _ => ⟨.of_data rfl, .of_size (Nat.le_refl _)⟩) run).2
+    (fun _ _ _ _ => ⟨.of_data rfl, .of_size (Nat.le_refl _)⟩)
+    -- The exit write appends nothing to the added state.
+    (fun {_ _ _ _ _ _ _ _ _} _ added position read _ written =>
+      ⟨.of_exitAtOnce added position read written, .of_size (by
+        rw [(exitAtOnce_spec added position read written).1,
+          addValidatorToRegistry_validators_eq_push added])⟩) run).2
 
 /-! ## A PQ epoch and a PQ slot keep Q, given old checkpoints below FAR
 

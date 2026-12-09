@@ -571,11 +571,37 @@ private theorem EligibleKept.push {s t : BeaconState preset fork} {x : Validator
   simp [Nat.ne_of_lt inside, read]
 
 /-- A pending deposit keeps Q at every old index, with no premise. -/
+/-- From PQ, a new validator that exits at once keeps Q at every index of the added state.
+
+The exit write changes only its exit and withdrawable epochs. -/
+theorem EligibleKept.of_exitAtOnce {s a t : BeaconState preset fork}
+    {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
+    {index : ValidatorIndex} {validator : Validator} {exit withdrawable : Epoch}
+    (added : addValidatorToRegistry s pubkey credentials amount = .ok a)
+    (position : index.toNat = s.validators.data.size)
+    (read : getValidator a index = .ok validator)
+    (written : a.setValidator index
+      { validator with exitEpoch := exit, withdrawableEpoch := withdrawable } = .ok t) :
+    EligibleKept a t := by
+  have before := addValidatorToRegistry_validators_eq_push added
+  have after := (exitAtOnce_spec added position read written).1
+  intro i v found held
+  rw [before, Array.getElem?_push] at found
+  rw [after, Array.getElem?_push]
+  split at found
+  · cases found
+    rename_i atEnd
+    exact ⟨_, by simp only [atEnd, ↓reduceIte], held⟩
+  · rename_i notEnd
+    exact ⟨v, by simp only [notEnd, ↓reduceIte, found], held⟩
+
 theorem eligibleKept_applyPendingDeposit {s t : BeaconState preset fork} {d : PendingDeposit}
     (run : applyPendingDeposit config checks s d = .ok t) : EligibleKept s t :=
   applyPendingDeposit_of EligibleKept EligibleKept.refl (fun one two => one.trans two)
     (fun h => .of_data (congrArg (·.data) (increaseBalance_validators h)))
     (fun h => .push (addValidatorToRegistry_validators_eq_push h)) (fun _ _ _ _ => .of_data rfl)
+    (fun {_ _ _ _ _ _ _ _ _} _ added position read _ written =>
+      .of_exitAtOnce added position read written)
     run
 
 /-- The end of the consolidation queue moves on, and Q holds at every old index below FAR.
