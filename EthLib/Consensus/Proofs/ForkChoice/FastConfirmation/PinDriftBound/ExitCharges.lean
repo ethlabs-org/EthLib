@@ -40,8 +40,8 @@ theorem activity_shared {g : ForkedBeaconState preset}
     rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
     have := e.toNat_lt
     omega
-  exact (activeKept_of_chainSteps rp.chainSteps e inside i).trans
-    (activeKept_of_chainSteps rc.chainSteps e inside i).symm
+  exact (activeKept_of_chainSteps_of_beforePq rp.chainSteps h.beforePq e inside i).trans
+    (activeKept_of_chainSteps_of_beforePq rc.chainSteps h.beforePq e inside i).symm
 
 /-- A key active at C's epoch is activated by then at R, when that epoch is within the lookahead.
 
@@ -1456,6 +1456,35 @@ theorem capAt_aligned (aligned : MaxEffectiveBalancesAligned preset)
   have values := Internal.cap_values_aligned aligned
   split <;> first | exact values.1 | exact values.2
 
+/-- From Electra, the upgrades of a slot keep the withdrawal credentials at each position.
+
+Before PQ they keep the registry, and the upgrade to PQ keeps the credentials at every old index. -/
+private theorem processUpgrades_credentials {forked after : ForkedBeaconState preset}
+    (electra : .pectra ≤ forked.fork) (computed : processUpgrades config checks forked = .ok after)
+    {i : ℕ} {v : Validator} (found : forked.state.validators.data[i]? = some v) :
+    ∃ w, after.state.validators.data[i]? = some w ∧
+      w.withdrawalCredentials = v.withdrawalCredentials := by
+  refine (processUpgrades_induction (property := fun u => .pectra ≤ u.fork ∧
+      ∃ w, u.state.validators.data[i]? = some w ∧
+        w.withdrawalCredentials = v.withdrawalCredentials)
+    (fun {pre post} ⟨preElectra, w, read, same⟩ stepOk => ?_) ⟨electra, v, found, rfl⟩
+    computed).2
+  refine ⟨Nat.le_trans preElectra (Nat.le_of_lt post.2), ?_⟩
+  by_cases pq : .pq ≤ post.val.fork
+  · -- The upgrade to PQ keeps the credentials at every index of the Heze registry.
+    have size := upgradeNext_validators_size_eq stepOk
+    obtain ⟨state, rfl, upgradedOk⟩ := upgradeNext_validators_of_pq stepOk pq
+    have hi : i < state.validators.data.size := (Array.getElem?_eq_some_iff.mp read).1
+    have ho : i < post.val.state.validators.data.size := by
+      simp only at size
+      omega
+    obtain ⟨-, credentials, -⟩ := computeValidators_kept upgradedOk i hi ho
+    have old : state.validators.data[i] = w :=
+      Option.some.inj ((Array.getElem?_eq_getElem hi).symm.trans read)
+    exact ⟨_, Array.getElem?_eq_getElem ho, credentials.trans (old ▸ same)⟩
+  · rw [upgradeNext_validators_of_electra preElectra stepOk (Nat.lt_of_not_le pq)]
+    exact ⟨w, read, same⟩
+
 /-- From Electra, a slot keeps whether each validator of its first state compounds.
 
 It keeps the position of each such validator. -/
@@ -1466,17 +1495,22 @@ private theorem slot_compounding_kept {m n : ForkedBeaconState preset}
     ∃ w, n.state.validators.data[i]? = some w ∧
       hasCompoundingWithdrawalCredential w = hasCompoundingWithdrawalCredential v := by
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
-  rw [processUpgrades_validators_of_electra (s := ⟨m.fork, advanced⟩) electra upgraded]
-  obtain ⟨run, rfl⟩ := advanceSlot_steps advancedOk
-  obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
-  rcases epochIfLast_cases run.epochedOk with ⟨_, epochOk⟩ | ⟨_, same⟩
-  · have altair : .altair ≤ m.fork := Nat.le_trans (by decide) electra
-    rw [cachedEq] at epochOk
-    rw [processEpoch_of_altair altair] at epochOk
-    obtain ⟨later, laterFound, same⟩ := processEpochAltair_credentials epochOk found
-    exact ⟨later, laterFound, by unfold hasCompoundingWithdrawalCredential; rw [same]⟩
-  · rw [AdvanceSlotRun.result, same, cachedEq]
-    exact ⟨v, found, rfl⟩
+  -- The slot keeps the credentials, and so do the upgrades after it.
+  have slotKept : ∃ w, advanced.validators.data[i]? = some w ∧
+      w.withdrawalCredentials = v.withdrawalCredentials := by
+    obtain ⟨run, rfl⟩ := advanceSlot_steps advancedOk
+    obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
+    rcases epochIfLast_cases run.epochedOk with ⟨_, epochOk⟩ | ⟨_, same⟩
+    · have altair : .altair ≤ m.fork := Nat.le_trans (by decide) electra
+      rw [cachedEq] at epochOk
+      rw [processEpoch_of_altair altair] at epochOk
+      exact processEpochAltair_credentials epochOk found
+    · rw [AdvanceSlotRun.result, same, cachedEq]
+      exact ⟨v, found, rfl⟩
+  obtain ⟨w, read, sameW⟩ := slotKept
+  obtain ⟨u, readU, sameU⟩ :=
+    processUpgrades_credentials (forked := ⟨m.fork, advanced⟩) electra upgraded read
+  exact ⟨u, readU, by unfold hasCompoundingWithdrawalCredential; rw [sameU, sameW]⟩
 
 /-- A consolidation request keeps whether a validator compounds.
 
@@ -1608,7 +1642,7 @@ private theorem block_flip_balance {engine : ExecutionEngine preset fork}
   obtain ⟨⟨u11, E11⟩, h11, replayed⟩ := bind_ok_iff.mp replayed
   obtain ⟨⟨u12, E12⟩, h12, replayed⟩ := bind_ok_iff.mp replayed
   obtain ⟨⟨rN, E13⟩, hfold, replayed⟩ := bind_ok_iff.mp replayed
-  rw [dite_eq_left_of_eq_true (eq_true altair)] at replayed
+  rw [dite_eq_left_of_eq_true (eq_true ⟨altair, Nat.lt_trans early (by decide)⟩)] at replayed
   -- The states before the consolidation requests.
   obtain ⟨hu1, -⟩ := Internal.carryBalance_cases h1
   obtain ⟨_, _, -, hu2, -⟩ := DirectSafety.Apriori.Internal.recordBalance_single h2
@@ -2004,6 +2038,7 @@ private theorem joinedKeys_exit_late {g : ForkedBeaconState preset}
   obtain ⟨rs⟩ := h.fromFin
   obtain ⟨rp⟩ := h.toPulled
   have gap := Run.exit_activation_gap ((rf.append rs).append rp) h.genesis v.toNat w found far
+    |>.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforePq)
   have called := UInt64.le_iff_toNat_le.mp (Internal.Setting.called h)
   have later := UInt64.le_iff_toNat_le.mp h.later
   have shareA := Internal.activity_shared h (e := w.activationEpoch) (by omega) v.toNat
@@ -2053,6 +2088,7 @@ theorem no_charge_of_settled {g : ForkedBeaconState preset}
       omega
     obtain ⟨c, member, -, epoch⟩ := rp.departure_charge_of_assigned i _ w oldFound found unset
       wAssigned
+    replace epoch := epoch.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforePq)
     have late : (getCurrentEpoch split).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ c.epoch :=
       DirectSafety.Run.departureCharges_epoch_ge_start rp h.electra
         h.early c member
@@ -2138,7 +2174,7 @@ theorem joinedKeys_class {g : ForkedBeaconState preset}
     intro both
     apply notAR
     simpa [pulledActiveVoters, activeVoters] using
-      mem_getActiveValidatorIndices_of_isActiveAt ((rActive _).mpr both)
+      mem_getActiveValidatorIndices_of_isActiveAt h.beforePq ((rActive _).mpr both)
   -- The key joins at R's next epoch.
   have joins : w.activationEpoch.toNat = (getCurrentEpoch pulled).toNat + 1 →
       (w.exitEpoch = FAR_FUTURE_EPOCH ∨
@@ -2167,14 +2203,16 @@ theorem joinedKeys_class {g : ForkedBeaconState preset}
       refine joins (by omega) ?_
       by_cases far : w.exitEpoch = FAR_FUTURE_EPOCH
       · exact .inl far
-      · exact .inr (Run.exit_activation_gap chain h.genesis v.toNat w found far)
+      · exact .inr (Run.exit_activation_gap chain h.genesis v.toNat w found far
+          |>.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforePq))
     · -- Beyond the shared window, the finalized epoch is before R's epoch.
       by_cases first : w.activationEpoch.toNat = (getCurrentEpoch pulled).toNat + 1
       · left
         refine joins first ?_
         by_cases farExit : w.exitEpoch = FAR_FUTURE_EPOCH
         · exact .inl farExit
-        · exact .inr (Run.exit_activation_gap chain h.genesis v.toNat w found farExit)
+        · exact .inr (Run.exit_activation_gap chain h.genesis v.toNat w found farExit
+            |>.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforePq))
       · rcases Internal.late_or_pending h found (by omega) (by omega) with late | pending
         · exact .inr (.inl late)
         · exact .inr (.inr (.inr (.inr pending)))
@@ -2185,6 +2223,7 @@ theorem joinedKeys_class {g : ForkedBeaconState preset}
       rw [far, farNat] at exited
       omega
     have gap := Run.exit_activation_gap chain h.genesis v.toNat w found exitNear
+      |>.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforePq)
     have afterFin : anc.finalizedCheckpoint.epoch.toNat + 1 +
         preset.MAX_SEED_LOOKAHEAD.toNat ≤ w.exitEpoch.toNat := by
       rcases joinedKeys_exit_late h found rActive cActive uExit notActive with far | late
@@ -2363,10 +2402,12 @@ theorem exit_charged (h : Setting config checks g split fin pulled anc counted V
       old.exitEpoch ≠ FAR_FUTURE_EPOCH
   · exfalso
     obtain ⟨old, oldFound, oldAssigned⟩ := inherited
-    obtain ⟨uC, foundUC, keptC⟩ := tailC.registryLifecycle.validators v.toNat old oldFound
+    obtain ⟨uC, foundUC, keptC⟩ :=
+      (tailC.registryLifecycle h.beforePq).validators v.toNat old oldFound
     have sameU : uC = u := Option.some.inj (foundUC.symm.trans foundU)
     rw [sameU] at keptC
-    obtain ⟨w, foundW, keptP⟩ := toPulled.registryLifecycle.validators v.toNat old oldFound
+    obtain ⟨w, foundW, keptP⟩ :=
+      (toPulled.registryLifecycle h.beforePq).validators v.toNat old oldFound
     have exitU : u.exitEpoch = old.exitEpoch := keptC.exitEpoch oldAssigned
     have exitW : w.exitEpoch = old.exitEpoch := keptP.exitEpoch oldAssigned
     have exitWU : w.exitEpoch = u.exitEpoch := exitW.trans exitU.symm
@@ -2392,7 +2433,8 @@ theorem exit_charged (h : Setting config checks g split fin pulled anc counted V
           (show w.exitEpoch.toNat ≤ (getCurrentEpoch pulled).toNat + 1 by omega)
     rw [flag] at marked
     exact Bool.false_ne_true marked
-  · obtain ⟨c, member, index, -⟩ := Internal.Run.charge_of_exit tailC electra h.early v.toNat
+  · obtain ⟨c, member, index, -⟩ := Internal.Run.charge_of_exit tailC electra
+      (Nat.lt_trans h.early (by decide)) v.toNat
       (fun w hw => by
         by_contra far
         exact inherited ⟨w, hw, far⟩) u foundU assignedC
@@ -2426,10 +2468,11 @@ theorem previousOnlyKeys_previous_only (h : Setting config checks g split fin pu
   rcases listed with now | before
   · exact absurd now notCurrent
   obtain ⟨u, foundU, activeBefore⟩ := (mem_getActiveValidatorIndices within).mp before
-  refine ⟨u, foundU, activeBefore, ?_⟩
+  refine ⟨u, foundU, by simpa [h.beforePq] using activeBefore, ?_⟩
   cases now : isActiveValidator u (getCurrentEpoch counted)
   · rfl
-  · exact absurd ((mem_getActiveValidatorIndices within).mpr ⟨u, foundU, now⟩) notCurrent
+  · exact absurd ((mem_getActiveValidatorIndices within).mpr
+      ⟨u, foundU, by simpa [h.beforePq] using now⟩) notCurrent
 
 /-- A previous-only key that R does not read as exiting has a departure charge on C's run.
 -/
@@ -2452,6 +2495,7 @@ theorem previousOnlyKeys_charged (h : Setting config checks g split fin pulled a
     (fun w foundW sameExit => ?_) flag
   have gap := ((shared.append fromFin).append toPulled).exit_activation_gap h.genesis v.toNat w
     foundW (sameExit ▸ assignedC)
+    |>.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforePq)
   have exitW : w.exitEpoch.toNat = (getCurrentEpoch counted).toNat := by
     rw [sameExit]
     exact exitC.2
@@ -2751,7 +2795,7 @@ private theorem charges_le_queueWindow (h : Setting config checks g split fin pu
         max (fin.consolidationBalanceToConsume electra).toNat
           (Apriori.consolidationChurn preset config (PinTerms.wide pulled)) :=
     queueCarry_le_of_run shared h.genesis fromFin electra h.early electra _ consFin
-  have window := departure_charges_le_window_electra_cap tailC electra
+  have window := departure_charges_le_window_electra_cap tailC electra h.beforePq
     ((getCurrentEpoch counted).toNat - 1)
     (Apriori.consolidationChurn preset config (PinTerms.wide pulled))
     (Apriori.activationExitChurn preset config (PinTerms.wide pulled))
@@ -3116,6 +3160,7 @@ private theorem slashed_deposit_held (h : Setting config checks g split fin pull
       obtain ⟨charge, member, -, charged⟩ := Run.departure_charge_of_assigned
         ((Run.nil.snoc (Step.slot ok)).append post) i au later foundU readC unset
         (by rw [lifeL.exitEpoch assigned]; exact assigned)
+      replace charged := charged.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforePq)
       have late := DirectSafety.Run.departureCharges_epoch_ge_start
         ((Run.nil.snoc (Step.slot ok)).append post) electraU h.early charge
         member
@@ -3246,7 +3291,8 @@ theorem slashing_charge (h : Setting config checks g split fin pulled anc counte
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at flag
   obtain ⟨unslashedA, slashedB⟩ := flag
   have insideCounted : i < counted.validators.data.size :=
-    Nat.lt_of_lt_of_le (Finset.mem_range.mp inside) post.registryLifecycle.size_le
+    Nat.lt_of_lt_of_le (Finset.mem_range.mp inside)
+      (post.registryLifecycle h.beforePq).size_le
   have unslashedSplit : (split.validators.data[i]?.map (·.slashed)).getD false = false := by
     cases found : split.validators.data[i]? with
     | none => rfl
@@ -3478,6 +3524,7 @@ theorem charge_epoch_le_of_previousOnlyKeys
       c.epoch ≤ (getCurrentEpoch counted).toNat := by
   intro c charged same
   obtain ⟨w, found, assigned, epoch⟩ := Run.departure_charge_exit tail c charged
+  replace epoch := epoch.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforePq)
   obtain ⟨u, foundU, activeBefore, notNow⟩ := previousOnlyKeys_previous_only h member
   rw [same] at found
   have equal : u = w := Option.some.inj (foundU.symm.trans found)

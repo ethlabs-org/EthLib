@@ -1299,7 +1299,7 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
 - **Reason:** from PQ the reserve stage appends one reserve event after the rewards, and none before PQ.
   From PQ the active indices read the attester records, so a run keeps them only within one epoch, through `Run.forkActiveKept_of_same_epoch`, and up to the current epoch.
 - **Callers:** applied: `Penalties:195` reads `epochReplay_events_of_lt_pq` before Gloas, `Penalties:317` reads the new `pass_kept_of_effective`, `Ceiling:182` reads the general form and `Ceiling:375` the new `pass_kept`.
-  Planned, by F1: `ForkChoice/FastConfirmation/PinDriftBound/Keys:839` and `:856` still read the old forms.
+  `ForkChoice/FastConfirmation/PinDriftBound/Keys:847` reads `epochReplay_events_of_lt_pq` before Gloas, and `Keys:864` discards the `pass_kept_of_effective` component that changed.
 
 ## The reserved replay of an epoch stops before PQ
 
@@ -1359,3 +1359,27 @@ The unit that lands the upgrade removes the field and gives `UpgradeReady` its P
   With one slot an epoch the epoch `2^64 - 2` is reachable, and the next epoch is then the far future epoch, which a validator with no exit can withdraw at.
   The callers before PQ discharge both premises at once.
 - **Callers not in this row:** `IntervalBounds.funding_step_of_run` and `Apriori/Branch` pass the new argument of `funding_slot` and `funding_epoch`; they are on b306's IntervalBounds row.
+
+## The scheduled state of a new key on one side of PQ
+
+- **Declaration:** `Run.start_state` in `Proofs/ForkChoice/FastConfirmation/PinDriftBound/Keys`.
+- **Before:** at every fork, a key that a run activates is scheduled two epochs before its activation.
+- **After:** the run does not cross the upgrade to PQ, through `noCrossing : y.fork < .pq ∨ .pq ≤ x.fork`.
+- **Reason:** the proof keeps activity and assigned epochs along the run, and both laws hold on each side of the upgrade.
+  Before PQ it reads `activeKept_of_chainSteps_of_beforePq` and `Run.registryLifecycle`, and from PQ it reads `activeKept_of_chainSteps_of_pq` and `Run.registryLifecycle_of_pq`.
+  The crossing itself lowers the activation of an eligible registered validator to `min old epoch`, the upgrade epoch at the latest (`upgradePqValidator`).
+  It never sends an activation to `FAR`, but a key can then become active at the upgrade without the schedule that the statement reads.
+- **Callers:** Keys:4574 and CreditBudgets:2096 run before Gloas and pass the first disjunct.
+
+## Pin drift setting reads at PQ
+
+- **Sync availability, a change of the PQ state:** the PQ state has no sync committee, so the accessors of the specification changed and the old binders no longer type-check.
+  In `Proofs/ForkChoice/FastConfirmation/PinDriftBound/Setting`, `Internal.block_gross_keys`, `Internal.block_step_gross_keys`, `Internal.credited_piece`, `Internal.credited_pieces_seated` and `Internal.seat_union_card` take `.altair ≤ f ∧ f < .pq` where they took `.altair ≤ f`.
+  `Setting.beforePq` gives the second conjunct from `Setting.early`.
+- **No other guards:** the voter, exit, proposer and compounding readers keep their statements at every fork.
+  `Internal.active_of_activeVoters`, `Internal.activated_of_activeVoters` and `Internal.activated_of_quorum` read ordinary activity through `isActiveValidator_of_isAttestingAtFork`.
+  `Internal.inactive_from_exit`, `Internal.inactive_of_exited` and `Internal.exited_not_proposer` read `Run.registryLifecycleTo`, which never raises an assigned exit, even across PQ.
+  `Internal.step_flip_not_slot` reads the withdrawal credentials, which a slot keeps through the epoch and through the upgrades, including the one to PQ (`computeValidators_kept`).
+- **Start invariant:** `Run.newly_slashed_withdrawableEpoch` takes the start invariant of slashed and registered keys, and `Internal.slashedStart` gives it from a run from genesis.
+  So `Internal.slashed_withdrawable_of_clean` takes a run from genesis to its start state.
+- **Review:** with the Keys row.
