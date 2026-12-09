@@ -234,16 +234,24 @@ private theorem passPendingConsolidations_earliestConsolidationEpoch {nextEpoch 
 
 /-- Every epoch stage keeps the slot and the end of the consolidation queue, at every fork.
 
-The registry updates and the pending deposits are the exceptions, since from PQ they book
-consolidation churn. -/
+The registry updates, the pending deposits and, from PQ, the seat pass are the exceptions.
+
+From PQ the seat pass books consolidation churn. -/
 theorem EpochStage.Edge.earliestConsolidationEpoch_eq {config : Config}
     {checks : SignatureChecks} {stage : EpochStage} {s t : BeaconState preset fork}
     (edge : Edge config checks stage s t)
-    (other : stage ≠ .registry ∧ stage ≠ .pendingDeposits) :
+    (other : stage ≠ .registry ∧ stage ≠ .pendingDeposits)
+    (seats : .pq ≤ fork → stage ≠ .seats := by intro _; decide) :
     t.slot = s.slot ∧ t.earliestConsolidationEpoch = s.earliestConsolidationEpoch := by
   refine ⟨edge.slot_eq, ?_⟩
   cases stage <;> simp only [Edge] at edge
   case registry | pendingDeposits => simp at other
+  -- From PQ the seat pass books consolidation churn; before PQ it is the identity.
+  case seats =>
+    split at edge
+    · exact absurd rfl (seats ‹_›)
+    · subst edge
+      rfl
   case justification =>
     obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok edge
     · rfl
@@ -499,17 +507,24 @@ private theorem passPendingConsolidations_carry {nextEpoch : Epoch} :
 
 /-- Every epoch stage keeps the slot and the consolidation churn carried, at every fork.
 
-The registry updates and the pending deposits are the exceptions.
+The registry updates, the pending deposits and, from PQ, the seat pass are the exceptions.
 
-From PQ they book consolidation churn. -/
+From PQ the seat pass books consolidation churn. -/
 theorem EpochStage.Edge.consolidationBalanceToConsume_eq {config : Config}
     {checks : SignatureChecks} {stage : EpochStage} {s t : BeaconState preset fork}
     (edge : Edge config checks stage s t)
-    (other : stage ≠ .registry ∧ stage ≠ .pendingDeposits) :
+    (other : stage ≠ .registry ∧ stage ≠ .pendingDeposits)
+    (seats : .pq ≤ fork → stage ≠ .seats := by intro _; decide) :
     t.slot = s.slot ∧ t.consolidationBalanceToConsume = s.consolidationBalanceToConsume := by
   refine ⟨edge.slot_eq, ?_⟩
   cases stage <;> simp only [Edge] at edge
   case registry | pendingDeposits => simp at other
+  -- From PQ the seat pass books consolidation churn; before PQ it is the identity.
+  case seats =>
+    split at edge
+    · exact absurd rfl (seats ‹_›)
+    · subst edge
+      rfl
   case justification =>
     obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok edge
     · rfl
@@ -674,15 +689,21 @@ private theorem ExitEpochsKept.of_applyPendingDeposit {config : Config}
     {checks : SignatureChecks} {deposit : PendingDeposit} {epoch : Nat}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     ExitEpochsKept epoch state after := by
-  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨-, added, add, same⟩
   · exact .refl _ _
   · obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
     exact .refl _ _
-  · intro validator member set
-    rw [addValidatorToRegistry_validators_eq_push added, Array.mem_push] at member
+  -- The new validator has no exit epoch.
+  have pushed : ExitEpochsKept epoch state added := by
+    intro validator member set
+    rw [addValidatorToRegistry_validators_eq_push add, Array.mem_push] at member
     rcases member with old | rfl
     · exact .inl ⟨validator, old, rfl⟩
     · exact absurd rfl set
+  -- A registration writes no validator.
+  rcases same with rfl | ⟨_, _, _, rfl⟩
+  · exact pushed
+  · exact pushed
 
 /-- From PQ, a seat booking keeps the exit queue. -/
 private theorem queueKept_moveToAttestingSet {config : Config} {pq : .pq ≤ fork}
@@ -759,106 +780,30 @@ private theorem ExitEpochsKept.of_seatBooked {bound epoch : Nat} {s t : BeaconSt
     obtain ⟨w, later, rest, -⟩ := booked.2.2 i old found
     exact ⟨w, later, (congrArg Validator.exitEpoch rest :)⟩
 
-/-- From PQ, a replacement of the smallest attesting validator sets no exit, and keeps the queue.
--/
-private theorem replaceSmallestAttestingValidator_exits {config : Config} {pq : .pq ≤ fork}
-    {s t : BeaconState preset fork} {index : ValidatorIndex} {balance : Gwei} {won : Bool}
-    {epoch : Nat}
-    (computed : replaceSmallestAttestingValidator config s pq index balance = .ok (t, won)) :
-    t.earliestExitEpoch = s.earliestExitEpoch ∧
-      t.exitBalanceToConsume = s.exitBalanceToConsume ∧ ExitEpochsKept epoch s t := by
-  rcases replaceSmallestAttestingValidator_cases computed with ⟨-, rfl⟩ | ⟨-, _, replaced⟩
-  · exact ⟨rfl, rfl, .refl _ _⟩
-  · obtain ⟨queue, left⟩ := queueKept_replaceAttestingValidator replaced
-    refine ⟨queue, left, ?_⟩
-    -- The replacement books the entering validator and writes only the attester records.
-    unfold replaceAttestingValidator at replaced
-    obtain ⟨⟨moved, _⟩, movedOk, rest⟩ := bind_ok_iff.mp replaced
-    obtain ⟨-, -, size, each⟩ := moveToAttestingSet_activation movedOk
-    have first : ExitEpochsKept epoch s moved := .of_frame size fun i old found => by
-      obtain ⟨w, later, rest, -⟩ := each i old found
-      exact ⟨w, later, (congrArg Validator.exitEpoch rest :)⟩
-    dsimp only at rest
-    split at rest
-    · split at rest
-      · simp only [pure, Except.pure, Except.ok.injEq] at rest
-        subst rest
-        exact first
-      · cases rest
-    · cases rest
-
 /-- The unseated entrants exit at the current epoch, without exit churn.
 
 So the step keeps the slot and the exit queue, and each exit it sets is at the current epoch. -/
-private theorem exitUnseatedEntrants_kept {config : Config} {s t : BeaconState preset fork}
-    (computed : exitUnseatedEntrants config s = .ok t) : ExitsKept s t := by
-  unfold exitUnseatedEntrants at computed
-  refine foldlM_ok_invariant (ExitsKept s) (fun _ position next held step => ?_)
-    (.refl _) computed
-  obtain ⟨v, found, step⟩ := bind_ok_iff.mp step
-  split at step
-  · obtain ⟨withdrawable, _, set⟩ := bind_ok_iff.mp step
-    obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
-    refine ⟨held.1, held.2.1, held.2.2.1, fun validator member exited => ?_⟩
-    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set] at member
-    rcases Array.mem_or_eq_of_mem_set member with old | rfl
-    · exact held.2.2.2 validator old exited
-    · exact .inr (Nat.le_refl _)
-  · cases step
-    exact held
-
-/-- A PQ pending deposit sets no exit epoch, except the one of a new validator that wins no seat.
-
-That validator exits at the current epoch. -/
-private theorem ExitEpochsKept.of_applyPendingDepositPq {config : Config}
-    {checks : SignatureChecks} {pq : .pq ≤ fork} {deposit : PendingDeposit}
-    (run : applyPendingDepositPq config checks state pq deposit = .ok after) :
-    ExitEpochsKept (getCurrentEpoch state).toNat state after := by
-  unfold applyPendingDepositPq at run
-  dsimp only at run
-  split at run
-  · -- A top-up credits a known validator and may book its seat, which keeps every exit.
-    simp only [bind_ok_iff, liftAccessor_ok] at run
-    obtain ⟨_, _, top⟩ := run
-    unfold applyTopUp at top
-    obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp top
-    have first : ExitEpochsKept (getCurrentEpoch state).toNat state credited := by
-      obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp credit
-      exact .refl _ _
-    simp only [pure, Except.pure] at rest
-    split at rest
-    · obtain ⟨_, -, ⟨_, _⟩, replacedOk, rest⟩ := bind_ok_iff.mp rest |>.imp fun _ h =>
-        h.imp_right bind_ok_iff.mp
-      cases rest
-      exact first.trans (replaceSmallestAttestingValidator_exits replacedOk).2.2
-    · cases rest
-      exact first
-  obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
-  cases creates
-  · cases rest
-    exact .refl _ _
-  simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-  obtain ⟨index, _, added, add, v, _, branch⟩ := rest
-  -- The new validator has no exit epoch.
-  have one : ExitEpochsKept (getCurrentEpoch state).toNat state added := by
-    intro validator member set
-    rw [addValidatorToRegistry_validators_eq_push add, Array.mem_push] at member
-    rcases member with old | rfl
-    · exact .inl ⟨validator, old, rfl⟩
-    · exact absurd rfl set
-  split at branch
-  · -- A new XMSS validator is registered, which writes only the registrations.
-    cases branch
-    exact one
-  · -- Every other new validator exits at once, at the current epoch.
-    simp only [bind_ok_iff, liftAccessor_ok] at branch
-    obtain ⟨_, _, set⟩ := branch
-    obtain ⟨_, rfl⟩ := setValidator_ok set
-    intro validator member exited
-    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set] at member
-    rcases Array.mem_or_eq_of_mem_set member with old | rfl
-    · exact one validator old exited
-    · exact .inr (Nat.le_refl _)
+private theorem exitUnseatedEntrants_kept {config : Config} {pq : .pq ≤ fork}
+    {s t : BeaconState preset fork} (computed : exitUnseatedEntrants config s pq = .ok t) :
+    ExitsKept s t := by
+  -- Each exit writes one validator, with the exit epoch at the current epoch of `s`.
+  obtain ⟨slot, queue, left, exits⟩ := exitUnseatedEntrants_of
+    (fun a b : BeaconState preset fork => b.slot = a.slot ∧
+      b.earliestExitEpoch = a.earliestExitEpoch ∧
+      b.exitBalanceToConsume = a.exitBalanceToConsume ∧
+      ExitEpochsKept (getCurrentEpoch s).toNat a b)
+    (fun a => ⟨rfl, rfl, rfl, .refl _ a⟩)
+    (fun one two => ⟨two.1.trans one.1, two.2.1.trans one.2.1, two.2.2.1.trans one.2.2.1,
+      one.2.2.2.trans two.2.2.2⟩)
+    (fun _ _ _ _ set => by
+      obtain ⟨_, rfl⟩ := setValidatorAt_ok set
+      refine ⟨rfl, rfl, rfl, fun validator member _ => ?_⟩
+      simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set] at member
+      rcases Array.mem_or_eq_of_mem_set member with old | rfl
+      · exact .inl ⟨validator, old, rfl⟩
+      · exact .inr (Nat.le_refl _))
+    computed
+  exact ⟨slot, queue, left, exits⟩
 
 /-- An update of one effective balance keeps every exit epoch. -/
 private theorem ExitEpochsKept.of_updateEffectiveBalance {index : Nat} {epoch : Nat}
@@ -881,11 +826,9 @@ private theorem depositChurnLimit_of_atFork {config : Config} {checks : Signatur
     (computed : processPendingDepositsAtFork config checks state electra = .ok after) :
     ∃ churn, depositChurnLimit config state = .ok churn := by
   unfold processPendingDepositsAtFork at computed
-  split at computed
-  all_goals
-    simp only [processPendingDeposits, bind_ok_iff, liftAccessor_ok] at computed
-    obtain ⟨_, _, churn, churnOk, -⟩ := computed
-    exact ⟨churn, churnOk⟩
+  simp only [processPendingDeposits, bind_ok_iff, liftAccessor_ok] at computed
+  obtain ⟨_, _, churn, churnOk, -⟩ := computed
+  exact ⟨churn, churnOk⟩
 
 /-- Every epoch stage other than the registry updates keeps the slot and the exit queue.
 
@@ -896,10 +839,29 @@ private theorem ExitsKept.of_edge {config : Config} {checks : SignatureChecks}
   obtain ⟨epoch, carry⟩ := edge.exitQueue other
   refine ⟨edge.slot_eq, epoch, carry, ?_⟩
   by_cases plain : stage ≠ .pendingDeposits ∧ stage ≠ .effectiveBalances ∧
-      (.pq ≤ fork → stage ≠ .pendingConsolidations)
-  · rw [ExitEpochsKept, edge.validators_eq ⟨other, plain⟩]
+      (.pq ≤ fork → stage ≠ .pendingConsolidations) ∧ (.pq ≤ fork → stage ≠ .seats)
+  · rw [ExitEpochsKept, edge.validators_eq ⟨other, plain.1, plain.2.1, plain.2.2.1⟩
+      plain.2.2.2]
     exact ExitEpochsKept.refl _ s
   cases stage
+  case seats =>
+    -- From PQ the prune writes no validator, the seat updates book only activations, and the
+    -- unseated entrants exit at the current epoch.
+    simp only [Edge] at edge
+    split at edge
+    · obtain ⟨pruned, seated, prunedOk, seatedOk, exitedOk⟩ := edge
+      obtain ⟨-, -, -, prunedSlot, prunedValidators⟩ := pruneAttesterRecords_records prunedOk
+      have booked := processSeatUpdates_seatBooked seatedOk
+      have entrants := exitUnseatedEntrants_kept exitedOk
+      have epoch : getCurrentEpoch seated = getCurrentEpoch s := by
+        simp only [getCurrentEpoch, booked.1, prunedSlot]
+      have last := entrants.2.2.2
+      rw [epoch] at last
+      have first : ExitEpochsKept (getCurrentEpoch s).toNat s pruned :=
+        fun validator member _ => .inl ⟨validator, prunedValidators ▸ member, rfl⟩
+      exact (first.trans (.of_seatBooked booked)).trans last
+    · subst edge
+      exact .refl _ _
   case pendingConsolidations =>
     -- From PQ the pass may raise an effective balance, but it keeps every other field.
     simp only [Edge] at edge
@@ -921,30 +883,19 @@ private theorem ExitsKept.of_edge {config : Config} {checks : SignatureChecks}
     simp only [Edge] at edge
     split at edge
     · unfold processPendingDepositsAtFork at edge
-      split at edge
-      · rename_i pq
-        -- Each PQ deposit keeps the slot, so each refund exits at the current epoch of `s`.
-        have kept := processPendingDeposits_of
-          (applyOne := fun s => applyPendingDepositPq config checks s pq)
-          (fun a b => b.slot = a.slot ∧ ExitEpochsKept (getCurrentEpoch a).toNat a b)
-          (fun a => ⟨rfl, .refl _ a⟩)
-          (fun one two => ⟨two.1.trans one.1, .trans_of_slot one.1 one.2 two.2⟩)
-          (fun step => ⟨(applyPendingDepositPq_forkActiveAt step).1,
-            .of_applyPendingDepositPq step⟩)
-          (fun a _ _ => ⟨rfl, fun validator member _ => .inl ⟨validator, member, rfl⟩⟩) edge
-        exact kept.2
-      · obtain ⟨run, rfl⟩ := processPendingDeposits_applied edge
-        have kept := foldlM_ok_rel (g := applyPendingDeposit config checks)
-          (ExitEpochsKept (getCurrentEpoch s).toNat) (ExitEpochsKept.refl _) ExitEpochsKept.trans
-          (fun _ _ _ step => .of_applyPendingDeposit step) run.applies
-        exact kept
+      obtain ⟨run, rfl⟩ := processPendingDeposits_applied edge
+      -- The final write sets only the queue and the churn, so it keeps every validator.
+      have kept := foldlM_ok_rel (g := applyPendingDeposit config checks)
+        (ExitEpochsKept (getCurrentEpoch s).toNat) (ExitEpochsKept.refl _) ExitEpochsKept.trans
+        (fun _ _ _ step => .of_applyPendingDeposit step) run.applies
+      exact kept
     · subst edge
       exact .refl _ _
   case effectiveBalances =>
     simp only [Edge] at edge
     exact processEffectiveBalanceUpdates_induction (ExitEpochsKept _ s)
       (fun _ _ _ prior step => prior.trans (.of_updateEffectiveBalance step)) (.refl _ s) edge
-  all_goals exact absurd ⟨nofun, nofun, fun _ => nofun⟩ plain
+  all_goals exact absurd ⟨nofun, nofun, fun _ => nofun, fun _ => nofun⟩ plain
 
 /-- From Electra, one epoch keeps a ceiling on the exit queue, raised by the cost owed.
 
@@ -1032,9 +983,9 @@ theorem processEpoch_exits_of_electra {config : Config} {checks : SignatureCheck
   --
   -- The registry updates move the exit queue by at most the cost owed.
   --
-  -- At PQ they run the same pass with no activation, then refill the seats.
+  -- From PQ they run the same pass with no activation.
   --
-  -- The refill books activations and consolidation churn, so it moves no exit.
+  -- The seat pass runs later, at `.seats`, and exits only at the current epoch.
   have withinBefore : before.RegistryWithinLimit := by
     unfold BeaconState.RegistryWithinLimit; rw [validators]; exact within
   have summedBefore : effectiveBalanceSum before < 2 ^ 64 := by rw [sumSame]; exact summed
@@ -1055,51 +1006,15 @@ theorem processEpoch_exits_of_electra {config : Config} {checks : SignatureCheck
       (next.exitBalanceToConsume electra).toNat ≤
         max (state.exitBalanceToConsume electra).toNat (exitChurnCeiling config state) := by
     by_cases pq : .pq ≤ fork
-    · obtain ⟨pruned, updated, seated, prunedOk, pass, seatedOk, exitedOk⟩ :=
-        processRegistryUpdates_ok_of_pq pq registryOk
-      -- The pruning writes only the attester records.
-      obtain ⟨records, rfl⟩ : ∃ records, pruned = { before with attesterRecords := records } := by
-        unfold pruneAttesterRecords at prunedOk
-        obtain ⟨_, _, done⟩ := bind_ok_iff.mp prunedOk
-        cases done
-        exact ⟨_, rfl⟩
+    · -- From PQ the registry updates are the pass alone, with no activation.
       obtain ⟨queued, exits, carried'⟩ := foldlM_updateRegistryEntryElectra_exits
-        (state := { before with attesterRecords := records }) electra
-        quotient withinBefore summedBefore increment minimum maximum ceiling firstBefore
-        queuedBefore exitsBefore roomBefore carriedBefore pass
-      -- The seat updates book activations and consolidation churn only.
-      have seatExits : ExitEpochsKept 0 updated seated :=
-        .of_seatBooked (processSeatUpdates_seatBooked seatedOk)
-      have seatQueue := processSeatUpdates_queueKept seatedOk
-      -- The unseated entrants exit at the current epoch, which is below the ceiling.
-      have entrants := exitUnseatedEntrants_kept exitedOk
-      have registrySlot :=
-        (show Edge config checks .registry before next from registryOk).slot_eq
-      have nowEpoch : getCurrentEpoch seated = getCurrentEpoch state := by
-        unfold getCurrentEpoch
-        rw [← entrants.1, registrySlot, slot]
-      have costPruned : exitCost preset { before with attesterRecords := records } =
-          exitCost preset state := costSame
-      have carriedPruned :
-          ((({ before with attesterRecords := records } : BeaconState preset fork)
-            ).exitBalanceToConsume electra).toNat = (state.exitBalanceToConsume electra).toNat := by
-        rw [← carry]
-      have churnPruned : exitChurnCeiling config { before with attesterRecords := records } =
-          exitChurnCeiling config state := churnSame
-      rw [costPruned] at queued exits
-      rw [churnPruned, carriedPruned] at carried'
-      refine ⟨⟨by rw [entrants.2.1, seatQueue.1]; omega, fun validator member set => ?_⟩, by
-        rw [entrants.2.2.1, seatQueue.2]; exact carried'⟩
-      rcases entrants.2.2.2 validator member set with ⟨mid, midMember, same⟩ | low
-      · rcases seatExits mid midMember (by rw [same]; exact set) with
-          ⟨old, oldMember, same'⟩ | low'
-        · have := exits old oldMember (by rw [same', same]; exact set)
-          rw [← same, ← same']
-          omega
-        · rw [← same]
-          omega
-      · rw [nowEpoch] at low
-        omega
+        (state := before) electra quotient withinBefore summedBefore increment minimum maximum
+        ceiling firstBefore queuedBefore exitsBefore roomBefore carriedBefore
+        (processRegistryUpdates_ok_of_pq pq registryOk)
+      rw [costSame] at queued exits
+      rw [churnSame, carry] at carried'
+      exact ⟨⟨by omega, fun validator member set => by have := exits validator member set; omega⟩,
+        carried'⟩
     · obtain ⟨registered, registeredOk, queued, exits, carried', -⟩ :=
         processRegistryUpdates_total_of_electra (config := config) before electra
           (Nat.lt_of_not_le pq) quotient withinBefore summedBefore increment minimum maximum
@@ -1114,7 +1029,7 @@ theorem processEpoch_exits_of_electra {config : Config} {checks : SignatureCheck
   --
   -- A deposit adds a validator with no exit epoch, so it raises only the cost owed.
   --
-  -- At PQ a new validator that wins no seat exits at once, at the current epoch.
+  -- From PQ the seat pass exits the unseated entrants at once, at the current epoch.
   --
   -- The registry updates keep the slot, so that epoch is below the ceiling.
   have kept := tail.transport ExitsKept ExitsKept.refl (fun one two => one.trans two)
@@ -1355,71 +1270,6 @@ private theorem replaceAttestingValidator_consolidationCursor {config : Config}
     · cases rest
   · cases rest
 
-/-- From PQ, the replacement of the smallest attesting validator books at most one amount.
-
-The churn of the booking is above the least activation balance. It keeps the slot. -/
-theorem replaceSmallestAttestingValidator_consolidationCursor {config : Config}
-    {pq : .pq ≤ fork} {state after : BeaconState preset fork} {electra : .pectra ≤ fork}
-    {index : ValidatorIndex} {amount : Gwei} {won : Bool}
-    (run : replaceSmallestAttestingValidator config state pq index amount = .ok (after, won)) :
-    after.slot = state.slot ∧ ∃ bookings : List (Nat × Nat), bookings.length ≤ 1 ∧
-      (∀ booking ∈ bookings, preset.MIN_ACTIVATION_BALANCE.toNat < booking.2 ∧
-        booking.1 = amount.toNat) ∧
-      consolidationCursor electra after ≤ consolidationCursor electra state + bookingCost bookings
-    := by
-  unfold replaceSmallestAttestingValidator at run
-  obtain ⟨limit, limitOk, run⟩ := bind_ok_iff.mp run
-  split at run
-  · cases run
-    exact ⟨rfl, [], by simp, by simp, by simp [bookingCost]⟩
-  rename_i enabled
-  have above : preset.MIN_ACTIVATION_BALANCE.toNat < limit.toNat :=
-    UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp enabled)
-  obtain ⟨_, -, run⟩ := bind_ok_iff.mp run
-  -- Each way out but the replacement keeps the state.
-  repeat' split at run
-  all_goals first
-    | (cases run; exact ⟨rfl, [], by simp, by simp, by simp [bookingCost]⟩)
-    | (obtain ⟨_, replacedOk, written⟩ := bind_ok_iff.mp run
-       cases written
-       exact replaceAttestingValidator_consolidationCursor replacedOk limitOk above)
-
-/-- From PQ, replacing the smallest attesting validator leaves the carried churn within a bound.
-
-The bound is the larger of the carried consolidation churn and the churn of its start state. -/
-private theorem replaceSmallestAttestingValidator_carry {config : Config}
-    {pq : .pq ≤ fork} {state after : BeaconState preset fork} {electra : .pectra ≤ fork}
-    {index : ValidatorIndex} {amount : Gwei} {won : Bool}
-    (run : replaceSmallestAttestingValidator config state pq index amount = .ok (after, won)) :
-    ∃ churn, getConsolidationChurnLimit config state = .ok churn ∧
-      (after.consolidationBalanceToConsume electra).toNat ≤
-        max (state.consolidationBalanceToConsume electra).toNat churn.toNat := by
-  unfold replaceSmallestAttestingValidator at run
-  obtain ⟨churn, churnOk, run⟩ := bind_ok_iff.mp run
-  refine ⟨churn, churnOk, ?_⟩
-  split at run
-  · cases run
-    exact le_max_left _ _
-  obtain ⟨_, -, run⟩ := bind_ok_iff.mp run
-  -- Each way out but the replacement keeps the state.
-  repeat' split at run
-  all_goals first
-    | (cases run; exact le_max_left _ _)
-    | (obtain ⟨_, replacedOk, written⟩ := bind_ok_iff.mp run
-       cases written
-       unfold replaceAttestingValidator at replacedOk
-       obtain ⟨⟨moved, _⟩, movedOk, rest⟩ := bind_ok_iff.mp replacedOk
-       have carry := (moveToAttestingSet_carry (electra := electra) movedOk churnOk).1
-       -- Dating the leaving record writes only the attester records.
-       dsimp only at rest
-       split at rest
-       · split at rest
-         · simp only [pure, Except.pure, Except.ok.injEq] at rest
-           subst rest
-           exact carry
-         · cases rest
-       · cases rest)
-
 /-- From PQ, a write of a balance keeps the consolidation churn, which reads effective balances. -/
 private theorem churn_putBalance {config : Config} {state : BeaconState preset fork}
     (pq : .pq ≤ fork) (index : Nat) (inside : index < state.balances.data.size) (balance : Gwei) :
@@ -1445,142 +1295,6 @@ private theorem not_attesting_far' {pq : .pq ≤ fork} {s : BeaconState preset f
   have := v.exitEpoch.toNat_lt
   change _ ≤ 18446744073709551615
   omega
-
-/-- From PQ, a pending deposit keeps the consolidation churn.
-
-It keeps the attesting set at the current epoch, and the effective balance of each attester.
-
-At the far-future epoch no validator attests on either side. -/
-private theorem churn_applyPendingDepositPq {config : Config} {checks : SignatureChecks}
-    {state after : BeaconState preset fork} {pq : .pq ≤ fork} {deposit : PendingDeposit}
-    (run : applyPendingDepositPq config checks state pq deposit = .ok after) :
-    getConsolidationChurnLimit config after = getConsolidationChurnLimit config state := by
-  obtain ⟨slot, forkActive⟩ := applyPendingDepositPq_forkActiveAt run
-  by_cases live : getCurrentEpoch state < FAR_FUTURE_EPOCH
-  swap
-  · have total := getTotalActiveBalance_eq_of_attesting pq slot
-      (fun i => by rw [not_attesting_far' live, not_attesting_far' live])
-      (fun i attesting => absurd attesting (by rw [not_attesting_far' live]; decide))
-    simp only [getConsolidationChurnLimit, getBalanceChurnLimit, getActivationExitChurnLimit,
-      total]
-  have active : ∀ p, isActiveAt after (getCurrentEpoch state) p =
-      isActiveAt state (getCurrentEpoch state) p := by
-    intro p
-    have := forkActive p
-    simpa only [isActiveAtFork, isActiveAt, isActiveValidatorAtFork] using this
-  have agree := (AttestingKept.pendingStep_applyPendingDepositPq live run).2
-    (Nat.le_add_right _ _)
-  have attesting : ∀ i, isAttestingValidator after pq i (getCurrentEpoch state) =
-      isAttestingValidator state pq i (getCurrentEpoch state) := by
-    intro i
-    apply Bool.eq_iff_iff.mpr
-    rw [AttestingKept.isAttestingValidator_iff, AttestingKept.isAttestingValidator_iff,
-      active, AttestingKept.RecordAt, AttestingKept.RecordAt, agree.covers_iff i]
-  have effective : ∀ i, isAttestingValidator state pq i (getCurrentEpoch state) = true →
-      balanceAt after i.toNat = balanceAt state i.toNat := by
-    intro i attestingI
-    obtain ⟨-, active'⟩ := AttestingKept.isAttestingValidator_iff.mp attestingI
-    obtain ⟨w, read, -⟩ := isActiveAt_eq_true_iff.mp active'
-    obtain ⟨v, read', same⟩ := applyPendingDeposit_effectiveBalance_at run i.toNat w read
-    simp [balanceAt, read, read', same]
-  have total := getTotalActiveBalance_eq_of_attesting pq slot attesting effective
-  simp only [getConsolidationChurnLimit, getBalanceChurnLimit, getActivationExitChurnLimit, total]
-
-/-- From PQ, a pending deposit leaves the carried consolidation churn within a bound.
-
-The bound is the larger of the carried churn and the churn of the state it starts from.
-
-Only a top-up that wins a seat books, and it books at that churn. -/
-private theorem applyPendingDepositPq_carry {config : Config} {checks : SignatureChecks}
-    {state after : BeaconState preset fork} {pq : .pq ≤ fork} {deposit : PendingDeposit}
-    {electra : .pectra ≤ fork}
-    (run : applyPendingDepositPq config checks state pq deposit = .ok after) :
-    after.consolidationBalanceToConsume electra = state.consolidationBalanceToConsume electra ∨
-      ∃ churn, getConsolidationChurnLimit config state = .ok churn ∧
-        (after.consolidationBalanceToConsume electra).toNat ≤
-          max (state.consolidationBalanceToConsume electra).toNat churn.toNat := by
-  unfold applyPendingDepositPq at run
-  dsimp only at run
-  split at run
-  · -- A top-up credits a known validator, then may bid for a seat.
-    simp only [bind_ok_iff, liftAccessor_ok] at run
-    obtain ⟨_, _, top⟩ := run
-    unfold applyTopUp at top
-    obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp top
-    -- The credit writes only a balance, which the churn does not read.
-    have creditedChurn : getConsolidationChurnLimit config credited =
-        getConsolidationChurnLimit config state := by
-      obtain ⟨inside, _, rfl⟩ := increaseBalance_eq_ok_iff.mp credit
-      exact churn_putBalance pq _ inside _
-    have creditedCarry : credited.consolidationBalanceToConsume =
-        state.consolidationBalanceToConsume := by
-      obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp credit
-      rfl
-    simp only [pure, Except.pure] at rest
-    split at rest
-    · obtain ⟨seat, seatOk, ⟨_, _⟩, replacedOk, rest⟩ := bind_ok_iff.mp rest |>.imp fun _ h =>
-        h.imp_right bind_ok_iff.mp
-      cases rest
-      obtain ⟨churn, churnOk, carry⟩ := replaceSmallestAttestingValidator_carry replacedOk
-      rw [creditedCarry] at carry
-      exact .inr ⟨churn, creditedChurn ▸ churnOk, carry⟩
-    · cases rest
-      exact .inl (congrFun creditedCarry electra)
-  refine .inl ?_
-  obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
-  cases creates
-  · cases rest
-    rfl
-  simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-  obtain ⟨index, indexOk, added, add, v, found, branch⟩ := rest
-  have kept : added.consolidationBalanceToConsume = state.consolidationBalanceToConsume := by
-    unfold addValidatorToRegistry at add
-    split at add
-    · simp only [addValidatorToRegistryAltair, bind_ok_iff, liftAccessor_ok,
-        pure, Except.pure, Except.ok.injEq] at add
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := add
-      rfl
-    · split at add <;> cases add
-      rfl
-  split at branch
-  · cases branch
-    exact congrFun kept electra
-  · simp only [bind_ok_iff, liftAccessor_ok] at branch
-    obtain ⟨_, _, set⟩ := branch
-    obtain ⟨_, rfl⟩ := setValidator_ok set
-    exact congrFun kept electra
-
-/-- From PQ, the pending deposits keep the consolidation churn.
-
-They leave the carried churn as it was, or at most the larger of it and that churn. -/
-private theorem processPendingDepositsPq_carry {config : Config} {checks : SignatureChecks}
-    {state after : BeaconState preset fork} {pq : .pq ≤ fork} {electra : .pectra ≤ fork}
-    (computed : processPendingDeposits config checks state electra
-      (fun s => applyPendingDepositPq config checks s pq) = .ok after) :
-    after.consolidationBalanceToConsume electra = state.consolidationBalanceToConsume electra ∨
-      ∃ churn, getConsolidationChurnLimit config state = .ok churn ∧
-        (after.consolidationBalanceToConsume electra).toNat ≤
-          max (state.consolidationBalanceToConsume electra).toNat churn.toNat := by
-  let Carry (a b : BeaconState preset fork) : Prop :=
-    b.consolidationBalanceToConsume electra = a.consolidationBalanceToConsume electra ∨
-      ∃ churn, getConsolidationChurnLimit config a = .ok churn ∧
-        (b.consolidationBalanceToConsume electra).toNat ≤
-          max (a.consolidationBalanceToConsume electra).toNat churn.toNat
-  obtain ⟨mid, -, -, ⟨-, carried⟩, -, rfl⟩ := processPendingDeposits_of_mem
-    (fun a b : BeaconState preset fork =>
-      getConsolidationChurnLimit config b = getConsolidationChurnLimit config a ∧ Carry a b)
-    (fun _ => ⟨rfl, .inl rfl⟩)
-    (fun {a m b} one two => by
-      refine ⟨two.1.trans one.1, ?_⟩
-      rcases one.2 with same | ⟨c, cOk, le⟩ <;> rcases two.2 with same' | ⟨c', cOk', le'⟩
-      · exact .inl (same'.trans same)
-      · exact .inr ⟨c', one.1 ▸ cOk', by rw [same] at le'; exact le'⟩
-      · exact .inr ⟨c, cOk, by rw [same']; exact le⟩
-      · rw [one.1, cOk] at cOk'
-        obtain rfl := Except.ok.inj cOk'
-        exact .inr ⟨c, cOk, by omega⟩)
-    (fun _ step => ⟨churn_applyPendingDepositPq step, applyPendingDepositPq_carry step⟩) computed
-  exact carried
 
 /-- The largest bid of a PQ admission: the larger of the two largest effective balances. -/
 def bidCap (preset : Preset) : Nat :=
@@ -2101,241 +1815,6 @@ private theorem EffectiveBelow.of_moveToAttestingSet {config : Config} {pq : .pq
   obtain ⟨w, later, rest, change⟩ := each i v read
   exact ⟨w, later, rest, change.imp_right fun ⟨isFar, _⟩ => ⟨isFar, Nat.zero_le _⟩⟩
 
-/-- From PQ, a replacement of the smallest attesting validator keeps the bound. -/
-private theorem EffectiveBelow.of_replaceSmallest {config : Config} {pq : .pq ≤ fork}
-    {s t : BeaconState preset fork} {index : ValidatorIndex} {amount : Gwei} {won : Bool}
-    (below : EffectiveBelow s)
-    (run : replaceSmallestAttestingValidator config s pq index amount = .ok (t, won)) :
-    EffectiveBelow t := by
-  rcases replaceSmallestAttestingValidator_cases run with ⟨-, rfl⟩ | ⟨-, _, replaced⟩
-  · exact below
-  unfold replaceAttestingValidator at replaced
-  obtain ⟨⟨moved, _⟩, movedOk, rest⟩ := bind_ok_iff.mp replaced
-  have first := below.of_moveToAttestingSet movedOk
-  dsimp only at rest
-  split at rest
-  · split at rest
-    · simp only [pure, Except.pure, Except.ok.injEq] at rest
-      subst rest
-      exact first
-    · cases rest
-  · cases rest
-
-/-- From PQ, a pending deposit keeps every effective balance at most `bidCap`.
-
-A new validator's effective balance is within its credential cap. -/
-private theorem EffectiveBelow.of_applyPendingDepositPq {config : Config} {checks : SignatureChecks}
-    {s t : BeaconState preset fork} {pq : .pq ≤ fork} {deposit : PendingDeposit}
-    (below : EffectiveBelow s) (run : applyPendingDepositPq config checks s pq deposit = .ok t) :
-    EffectiveBelow t := by
-  have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
-  unfold applyPendingDepositPq at run
-  dsimp only at run
-  split at run
-  · simp only [bind_ok_iff, liftAccessor_ok] at run
-    obtain ⟨_, _, top⟩ := run
-    unfold applyTopUp at top
-    obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp top
-    have creditedBelow : EffectiveBelow credited := by
-      obtain ⟨_, _, eq⟩ := increaseBalance_eq_ok_iff.mp credit
-      intro w member
-      rw [eq] at member
-      exact below w member
-    simp only [pure, Except.pure] at rest
-    split at rest
-    · obtain ⟨_, -, ⟨_, _⟩, replacedOk, rest⟩ := bind_ok_iff.mp rest |>.imp fun _ h =>
-        h.imp_right bind_ok_iff.mp
-      cases rest
-      exact EffectiveBelow.of_replaceSmallest creditedBelow replacedOk
-    · cases rest
-      exact creditedBelow
-  obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
-  cases creates
-  · cases rest
-    exact below
-  simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-  obtain ⟨index, _, added, add, v, found, branch⟩ := rest
-  have addedBelow : EffectiveBelow added := by
-    intro w member
-    rw [addValidatorToRegistry_validators_eq_push add] at member
-    rcases Array.mem_push.mp member with old | rfl
-    · exact below w old
-    · simp only [getValidatorFromDeposit, withdrawalMaxEffectiveBalance, electra, ↓reduceIte,
-        UInt64.toNat_min]
-      exact Nat.le_trans (Nat.min_le_right _ _) (getMaxEffectiveBalance_le_bidCap _)
-  split at branch
-  · cases branch
-    exact addedBelow
-  · simp only [bind_ok_iff, liftAccessor_ok] at branch
-    obtain ⟨_, _, set⟩ := branch
-    obtain ⟨_, rfl⟩ := setValidator_ok set
-    exact addedBelow.of_putValidator
-      (addedBelow v (Array.mem_of_getElem? (getValidator_eq_ok_iff.mp found)))
-
-/-- A PQ pending deposit books at most one amount, at a churn above the least activation balance.
-
-A top-up of a refill candidate bids its seat balance. A new validator books nothing: it is
-registered, or it exits at once.
-
-The bid is at most `bidCap` when every effective balance is. -/
-theorem applyPendingDepositPq_consolidationCursor {config : Config} {checks : SignatureChecks}
-    {state after : BeaconState preset fork} {pq : .pq ≤ fork} {deposit : PendingDeposit}
-    (run : applyPendingDepositPq config checks state pq deposit = .ok after) :
-    ∃ bookings : List (Nat × Nat), bookings.length ≤ 1 ∧
-      (∀ booking ∈ bookings, preset.MIN_ACTIVATION_BALANCE.toNat < booking.2 ∧
-        booking.1 < 2 ^ 64 ∧
-        ((∀ v ∈ state.validators.data, v.effectiveBalance.toNat ≤ bidCap preset) →
-          booking.1 ≤ bidCap preset)) ∧
-      consolidationCursor (Nat.le_trans (by decide) pq) after ≤
-        consolidationCursor (Nat.le_trans (by decide) pq) state + bookingCost bookings := by
-  unfold applyPendingDepositPq at run
-  dsimp only at run
-  split at run
-  · -- A top-up credits a known validator, then may bid for a seat.
-    simp only [bind_ok_iff, liftAccessor_ok] at run
-    obtain ⟨_, _, top⟩ := run
-    unfold applyTopUp at top
-    obtain ⟨credited, credit, rest⟩ := bind_ok_iff.mp top
-    have creditedBelow : EffectiveBelow state → EffectiveBelow credited := by
-      obtain ⟨_, _, eq⟩ := increaseBalance_eq_ok_iff.mp credit
-      intro below w member
-      rw [eq] at member
-      exact below w member
-    obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp credit
-    simp only [pure, Except.pure] at rest
-    split at rest
-    · obtain ⟨seat, seatOk, ⟨_, _⟩, replacedOk, rest⟩ := bind_ok_iff.mp rest |>.imp fun _ h =>
-        h.imp_right bind_ok_iff.mp
-      cases rest
-      obtain ⟨-, bookings, length, each, cursor⟩ :=
-        replaceSmallestAttestingValidator_consolidationCursor replacedOk
-      refine ⟨bookings, length, fun booking member => ?_, cursor⟩
-      obtain ⟨above, amount⟩ := each booking member
-      exact ⟨above, amount ▸ seat.toNat_lt, fun below =>
-        amount ▸ getSeatEffectiveBalance_le_bidCap (creditedBelow below) seatOk⟩
-    · cases rest
-      exact ⟨[], by simp, by simp, by simp [bookingCost]; rfl⟩
-  obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
-  cases creates
-  · cases rest
-    exact ⟨[], by simp, by simp, by simp [bookingCost]⟩
-  simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-  obtain ⟨index, indexOk, added, add, v, found, branch⟩ := rest
-  obtain ⟨-, same⟩ := consolidationCursor_addValidator (electra := Nat.le_trans (by decide) pq) add
-  split at branch
-  · -- A new XMSS validator is registered, which writes only the registrations.
-    cases branch
-    exact ⟨[], by simp, by simp, by simp [bookingCost]; exact Nat.le_of_eq same⟩
-  · -- Every other new validator exits at once and books nothing.
-    simp only [bind_ok_iff, liftAccessor_ok] at branch
-    obtain ⟨_, _, set⟩ := branch
-    obtain ⟨_, rfl⟩ := setValidator_ok set
-    refine ⟨[], by simp, by simp, ?_⟩
-    show consolidationCursor _ added ≤ _ + bookingCost []
-    simp only [bookingCost, List.map_nil, List.sum_nil]
-    omega
-
-/-- A relation indexed by a count of applied deposits carries through a pass.
-
-The pass applies a deposit only while it has read fewer than `MAX_PENDING_DEPOSITS_PER_EPOCH`, so
-the count is at most that bound less the deposits it has already read. -/
-private theorem passPendingDeposits_counted {config : Config} {checks : SignatureChecks}
-    (R : Nat → BeaconState preset fork → BeaconState preset fork → Prop)
-    (refl : ∀ s, R 0 s s)
-    (trans : ∀ {a b s m t}, R a s m → R b m t → R (a + b) s t)
-    (mono : ∀ {a b s t}, a ≤ b → R a s t → R b s t)
-    {applyOne : BeaconState preset fork → PendingDeposit →
-      Except TransitionError (BeaconState preset fork)}
-    (admit : ∀ {s t} {d : PendingDeposit}, applyOne s d = .ok t → R 1 s t)
-    {stop : PendingDeposit → Bool} {nextEpoch : Epoch} {available : Gwei} :
-    ∀ {deposits : List PendingDeposit} {state : BeaconState preset fork} {processed : Gwei}
-      {count : Nat} {postponed : Array PendingDeposit} {pass},
-      passPendingDeposits config checks stop nextEpoch available state processed count
-        postponed deposits applyOne = .ok pass →
-      R (preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat - count) state pass.1.state
-  | [], _, _, _, _, _, computed => by
-    cases computed
-    exact mono (Nat.zero_le _) (refl _)
-  | deposit :: rest, state, processed, count, postponed, pass, computed => by
-    unfold passPendingDeposits at computed
-    simp only [bind, Except.bind, pure, Except.pure] at computed
-    split at computed
-    · cases computed
-      exact mono (Nat.zero_le _) (refl _)
-    rename_i reading
-    simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at reading
-    have below : count < preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat := by omega
-    repeat' (split at computed <;> try cases computed)
-    all_goals try exact mono (Nat.zero_le _) (refl _)
-    -- A deposit to a withdrawn validator is applied, then the pass reads on.
-    · dsimp only
-      refine mono ?_ (trans (admit ‹applyOne state deposit = .ok _›)
-        (passPendingDeposits_counted R refl trans mono admit
-          ‹passPendingDeposits config checks stop nextEpoch available _ _ _ _ rest applyOne = .ok _›))
-      omega
-    -- A deposit to an exiting validator is postponed.
-    · dsimp only
-      refine mono ?_ (passPendingDeposits_counted R refl trans mono admit
-        ‹passPendingDeposits config checks stop nextEpoch available _ _ _ _ rest applyOne = .ok _›)
-      omega
-    -- A deposit within the churn is applied.
-    · dsimp only
-      refine mono ?_ (trans (admit ‹applyOne state deposit = .ok _›)
-        (passPendingDeposits_counted R refl trans mono admit
-          ‹passPendingDeposits config checks stop nextEpoch available _ _ _ _ rest applyOne = .ok _›))
-      omega
-
-/-- From PQ, the pending deposits book at most `MAX_PENDING_DEPOSITS_PER_EPOCH` bids.
-
-Each bid is below 2^64, at a churn above the least activation balance.
-
-It is at most `bidCap` when every effective balance is. -/
-theorem processPendingDepositsPq_consolidationCursor {config : Config}
-    {checks : SignatureChecks} {state after : BeaconState preset fork} {pq : .pq ≤ fork}
-    {electra : .pectra ≤ fork}
-    (computed : processPendingDeposits config checks state electra
-      (fun s => applyPendingDepositPq config checks s pq) = .ok after) :
-    ∃ bookings : List (Nat × Nat),
-      bookings.length ≤ preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat ∧
-      (∀ booking ∈ bookings, preset.MIN_ACTIVATION_BALANCE.toNat < booking.2 ∧
-        booking.1 < 2 ^ 64 ∧
-        ((∀ v ∈ state.validators.data, v.effectiveBalance.toNat ≤ bidCap preset) →
-          booking.1 ≤ bidCap preset)) ∧
-      consolidationCursor electra after ≤ consolidationCursor electra state + bookingCost bookings
-    := by
-  simp only [processPendingDeposits, bind_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨_, _, _, _, _, _, _, _, pass, passOk, rest⟩ := computed
-  -- The final write sets only the queue and the carried churn.
-  have final : consolidationCursor electra after = consolidationCursor electra pass.1.state := by
-    split at rest
-    · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at rest
-      obtain ⟨_, _, rfl⟩ := rest
-      rfl
-    · simp only [bind, Except.bind, pure, Except.pure, Except.ok.injEq] at rest
-      subst rest
-      rfl
-  have counted := passPendingDeposits_counted (count := 0)
-    (fun count (a b : BeaconState preset fork) => (EffectiveBelow a → EffectiveBelow b) ∧
-      ∃ bookings : List (Nat × Nat), bookings.length ≤ count ∧
-      (∀ booking ∈ bookings, SeatQ a booking) ∧
-      consolidationCursor electra b ≤ consolidationCursor electra a + bookingCost bookings)
-    (fun _ => ⟨id, [], by simp, by simp, by simp [bookingCost]⟩)
-    (fun ⟨oneBelow, one, oneLength, oneEach, oneCursor⟩
-        ⟨twoBelow, two, twoLength, twoEach, twoCursor⟩ =>
-      ⟨twoBelow ∘ oneBelow, one ++ two, by simp; omega, fun booking member => by
-        rcases List.mem_append.mp member with inOne | inTwo
-        · exact oneEach booking inOne
-        · obtain ⟨above, small, capped⟩ := twoEach booking inTwo
-          exact ⟨above, small, capped ∘ oneBelow⟩, by rw [bookingCost_append]; omega⟩)
-    (fun le ⟨below, bookings, length, each, cursor⟩ => ⟨below, bookings, by omega, each, cursor⟩)
-    (fun step => by
-      obtain ⟨bookings, length, each, cursor⟩ := applyPendingDepositPq_consolidationCursor step
-      exact ⟨fun below => EffectiveBelow.of_applyPendingDepositPq below step, bookings, length,
-        each, cursor⟩)
-    passOk
-  obtain ⟨-, bookings, length, each, cursor⟩ := counted
-  exact ⟨bookings, by simpa using length, each, final ▸ cursor⟩
-
 /-- Every write that an epoch step makes keeps or raises the end of the consolidation queue.
 
 A PQ booking places its amount no earlier than that end. -/
@@ -2398,14 +1877,20 @@ theorem processEpoch_earliestConsolidationEpoch_le {config : Config} {checks : S
   · subst registry
     exact consolidationRaisedLaws.toEpochStepLaws.epochEdge (stage := .registry)
       ⟨nofun, nofun, nofun, nofun⟩ ok
+  by_cases seats : stage = .seats
+  · subst seats
+    exact consolidationRaisedLaws.toEpochStepLaws.epochEdge (stage := .seats)
+      ⟨nofun, nofun, nofun, nofun⟩ ok
   intro electra
   exact UInt64.le_of_eq
-    (congrFun (edge.earliestConsolidationEpoch_eq ⟨registry, deposits⟩).2 electra).symm
+    (congrFun (edge.earliestConsolidationEpoch_eq ⟨registry, deposits⟩ fun _ => seats).2
+      electra).symm
 
-/-- Stages that are neither the registry updates nor the pending deposits keep the cursor. -/
+/-- Stages other than the registry updates, the pending deposits and the seat pass keep the
+cursor. -/
 private theorem EpochTrace.consolidationCursor_eq {config : Config} {checks : SignatureChecks}
     {stages : List EpochStage} {s t : BeaconState preset fork} (electra : .pectra ≤ fork)
-    (other : ∀ stage ∈ stages, stage ≠ .registry ∧ stage ≠ .pendingDeposits)
+    (other : ∀ stage ∈ stages, stage ≠ .registry ∧ stage ≠ .pendingDeposits ∧ stage ≠ .seats)
     (trace : EpochTrace (action config checks) stages s t) :
     consolidationCursor electra t = consolidationCursor electra s := by
   obtain ⟨slot, cursor⟩ := trace.transport
@@ -2413,7 +1898,8 @@ private theorem EpochTrace.consolidationCursor_eq {config : Config} {checks : Si
       b.slot = a.slot ∧ b.earliestConsolidationEpoch = a.earliestConsolidationEpoch)
     (fun _ => ⟨rfl, rfl⟩) (fun one two => ⟨two.1.trans one.1, two.2.trans one.2⟩)
     fun stage member _ _ ok =>
-      (action_cases.mp ok).earliestConsolidationEpoch_eq (other stage member)
+      (action_cases.mp ok).earliestConsolidationEpoch_eq ⟨(other stage member).1,
+        (other stage member).2.1⟩ fun _ => (other stage member).2.2
   simp only [consolidationCursor, getCurrentEpoch, slot, cursor]
 
 /-- A state with the same validators keeps every effective balance at most `bidCap`. -/
@@ -2424,35 +1910,29 @@ private theorem EffectiveBelow.of_validators {s t : BeaconState preset fork}
   exact below w member
 
 /-- The exits of the unseated entrants keep every effective balance at most `bidCap`. -/
-private theorem EffectiveBelow.of_exitUnseatedEntrants {config : Config}
+private theorem EffectiveBelow.of_exitUnseatedEntrants {config : Config} {pq : .pq ≤ fork}
     {s t : BeaconState preset fork} (below : EffectiveBelow s)
-    (computed : exitUnseatedEntrants config s = .ok t) : EffectiveBelow t := by
-  unfold exitUnseatedEntrants at computed
-  refine foldlM_ok_invariant EffectiveBelow (fun _ _ _ held step => ?_) below computed
-  obtain ⟨v, found, step⟩ := bind_ok_iff.mp step
-  split at step
-  · obtain ⟨_, _, set⟩ := bind_ok_iff.mp step
-    obtain ⟨_, rfl⟩ := setValidatorAt_ok set
-    exact held.of_putValidator (held v (Array.mem_of_getElem? (getValidatorAt_eq_ok_iff.mp found)))
-  · cases step
-    exact held
+    (computed : exitUnseatedEntrants config s pq = .ok t) : EffectiveBelow t :=
+  exitUnseatedEntrants_of (fun a b : BeaconState preset fork => EffectiveBelow a → EffectiveBelow b)
+    (fun _ => id) (fun one two => two ∘ one)
+    (fun {_ _ _ v _} found _ _ _ set held => by
+      obtain ⟨_, rfl⟩ := setValidatorAt_ok set
+      exact held.of_putValidator (held v (Array.mem_of_getElem? (getValidatorAt_eq_ok_iff.mp found))))
+    computed below
 
 /-- From PQ, the unseated entrants exit without exit churn, so the consolidation queue stays. -/
 private theorem exitUnseatedEntrants_cursor {config : Config} {electra : .pectra ≤ fork}
-    {s t : BeaconState preset fork} (computed : exitUnseatedEntrants config s = .ok t) :
+    {pq : .pq ≤ fork} {s t : BeaconState preset fork}
+    (computed : exitUnseatedEntrants config s pq = .ok t) :
     consolidationCursor electra t = consolidationCursor electra s := by
-  unfold exitUnseatedEntrants at computed
-  have kept : t.slot = s.slot ∧ t.earliestConsolidationEpoch = s.earliestConsolidationEpoch := by
-    refine foldlM_ok_invariant (fun u : BeaconState preset fork =>
-        u.slot = s.slot ∧ u.earliestConsolidationEpoch = s.earliestConsolidationEpoch)
-      (fun _ _ _ held step => ?_) ⟨rfl, rfl⟩ computed
-    obtain ⟨_, _, step⟩ := bind_ok_iff.mp step
-    split at step
-    · obtain ⟨_, _, set⟩ := bind_ok_iff.mp step
-      obtain ⟨_, rfl⟩ := setValidatorAt_ok set
-      exact held
-    · cases step
-      exact held
+  have kept : t.slot = s.slot ∧ t.earliestConsolidationEpoch = s.earliestConsolidationEpoch :=
+    exitUnseatedEntrants_of (fun a b : BeaconState preset fork =>
+        b.slot = a.slot ∧ b.earliestConsolidationEpoch = a.earliestConsolidationEpoch)
+      (fun _ => ⟨rfl, rfl⟩) (fun one two => ⟨two.1.trans one.1, two.2.trans one.2⟩)
+      (fun _ _ _ _ set => by
+        obtain ⟨_, rfl⟩ := setValidatorAt_ok set
+        exact ⟨rfl, rfl⟩)
+      computed
   simp only [consolidationCursor, getCurrentEpoch, kept.1, kept.2]
 
 /-- From Electra, one epoch moves the consolidation cursor by at most the charges of its bookings.
@@ -2791,26 +2271,21 @@ theorem processEpoch_consolidation_chargedCapped {config : Config} {checks : Sig
 /-- From PQ, the unseated entrants exit without churn.
 
 So the carried consolidation churn and each effective balance stay. -/
-private theorem exitUnseatedEntrants_carry {config : Config} {s t : BeaconState preset fork}
-    (computed : exitUnseatedEntrants config s = .ok t) :
+private theorem exitUnseatedEntrants_carry {config : Config} {pq : .pq ≤ fork}
+    {s t : BeaconState preset fork} (computed : exitUnseatedEntrants config s pq = .ok t) :
     t.consolidationBalanceToConsume = s.consolidationBalanceToConsume ∧
       t.validators.data.map (·.effectiveBalance) =
-        s.validators.data.map (·.effectiveBalance) := by
-  unfold exitUnseatedEntrants at computed
-  refine foldlM_ok_invariant (fun u : BeaconState preset fork =>
-      u.consolidationBalanceToConsume = s.consolidationBalanceToConsume ∧
-        u.validators.data.map (·.effectiveBalance) =
-          s.validators.data.map (·.effectiveBalance))
-    (fun u position _ held step => ?_) ⟨rfl, rfl⟩ computed
-  obtain ⟨v, found, step⟩ := bind_ok_iff.mp step
-  split at step
-  · obtain ⟨_, _, set⟩ := bind_ok_iff.mp step
-    obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
-    have read : u.validators.data[position] = v := by
-      simpa [getValidatorAt, inside] using found
-    exact ⟨held.1, (effectiveBalances_putValidator inside (by rw [read])).trans held.2⟩
-  · cases step
-    exact held
+        s.validators.data.map (·.effectiveBalance) :=
+  exitUnseatedEntrants_of (fun a b : BeaconState preset fork =>
+      b.consolidationBalanceToConsume = a.consolidationBalanceToConsume ∧
+        b.validators.data.map (·.effectiveBalance) = a.validators.data.map (·.effectiveBalance))
+    (fun _ => ⟨rfl, rfl⟩) (fun one two => ⟨two.1.trans one.1, two.2.trans one.2⟩)
+    (fun {u _ position v _} found _ _ _ set => by
+      obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
+      have read : u.validators.data[position] = v := by
+        simpa [getValidatorAt, inside] using found
+      exact ⟨rfl, effectiveBalances_putValidator inside (by rw [read])⟩)
+    computed
 
 /-- Two states with the same effective balances have the same sum of them. -/
 private theorem effectiveBalanceSum_of_map {f g : Base.Fork} {a : BeaconState preset f}
