@@ -1231,6 +1231,14 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
 - `validatorStatus_unique_of_run` and `stateValidators_status_unique_of_run` (Beacon API) take `pqOrder : .pq ≤ fork ∧ PqUnqueuedExit config v → v.activationEpoch ≤ v.exitEpoch` for the queried validator.
   An exit outside the queue can come before the activation, and then two statuses hold; the exit to withdrawable order is the plain `Run.exitWithdrawableOrder`, so `fits` is not needed.
   Control: `validatorStatus_pqUnqueuedExit_overlap`: eligibility 9, activation `FAR`, exit 5 and withdrawable 300 are both pending queued and exited at epoch 7.
+- Master's `advanceSlotAcross_new_validators_unassigned`, `Step.new_validators_unassigned_any_fork` and `UnassignedKept.upgradeNext` ([#5780](https://github.com/ethereum/EthLib/pull/5780), after the fork's merge base) take `n.fork < .pq` (`post.val.fork < .pq` for the upgrade).
+  They say that a step leaves every validator it appends with activation and exit `FAR`.
+  Two of the writes above break that in the step that appends the validator.
+  In the pending deposits of an epoch step, the losing admission exits a new validator that is not registered.
+  The upgrade lowering exits a validator appended in the last epoch before PQ, which is neither registered nor active.
+  So both a PQ slot and the slot that crosses into PQ break them; their content before PQ is master's.
+  Controls: `blsDeposit_exits` and `upgrade_exits_fresh` (`review/pq-unit3-new-unassigned/NewUnassignedControl.lean`): validator 0 is created with exit 10 at epoch 10, and a fresh validator goes to exit 10 at the upgrade at epoch 10.
+  At the epoch-deposits pin a new unregistered validator stays unassigned until the next registry update, so the PQ slot case may lift; the upgrade still exits it, so the crossing slot stays cut.
 - All controls are constructed states.
   The reached path is the designed reserve exit of an unscheduled reserve validator.
 - [Ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507041001); independent GPT review pending.
