@@ -75,6 +75,7 @@ public import EthLib.Cryptography.Proofs.MillerReciprocity
 public import EthLib.Cryptography.Proofs.MillerUnique
 public import EthLib.Cryptography.Proofs.MillerAte
 public import EthLib.Cryptography.Proofs.ScaledCurve
+public import EthLib.Cryptography.Proofs.Xmss.Ots
 
 /-!
 # `EthLib.Cryptography.Proofs`
