@@ -4,16 +4,12 @@ public import EthLib.Consensus.Proofs.Transition.EpochDecomposition
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryElectra
 import Batteries.Data.UInt
 import EthLib.Consensus.Proofs.Transition.PendingDepositActivity
-import EthLib.Consensus.Proofs.Transition.PqDeposits
-import EthLib.Consensus.Proofs.Transition.PqSeatWrites
 import EthLib.Consensus.Proofs.Churn
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.ActiveTotal
 import EthLib.Consensus.Proofs.Transition.AttestingKept
-import EthLib.Consensus.Proofs.Transition.AttesterRecordsEpoch
 import EthLib.Consensus.Proofs.Transition.Totality.Bound
 import EthLib.Consensus.Proofs.Transition.Totality.PqDepositCreditFrame
-public import EthLib.Consensus.Proofs.Transition.AttesterRecords
 
 /-!
 # Proofs: the exit queue after one epoch

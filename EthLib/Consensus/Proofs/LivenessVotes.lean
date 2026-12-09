@@ -6,7 +6,6 @@ public import EthLib.Consensus.Proofs.Transition.EpochJustification
 public import EthLib.Consensus.Proofs.Transition.FfgFreshVotes
 import EthLib.Consensus.Proofs.ForkChoice.RealizedJustification
 import EthLib.Consensus.Proofs.Transition.SlashedFlags
-import EthLib.Consensus.Proofs.Transition.AttesterRecordsRun
 
 /-!
 # Proofs: the votes of an honest continuation count for the target and add no slashable pair

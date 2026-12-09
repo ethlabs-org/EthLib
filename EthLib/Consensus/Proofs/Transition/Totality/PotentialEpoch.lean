@@ -2,7 +2,6 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.Totality.Potential
 public import EthLib.Consensus.Proofs.Transition.Totality.PotentialEpochSteps
-public import EthLib.Consensus.Proofs.Transition.Totality.ReserveCredits
 public import EthLib.Consensus.Proofs.Transition.Totality.Signers
 import EthLib.Consensus.Proofs.Transition.Totality.EpochBounds
 

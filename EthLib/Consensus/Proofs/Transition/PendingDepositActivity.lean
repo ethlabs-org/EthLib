@@ -7,7 +7,6 @@ import EthLib.Consensus.Proofs.Churn
 import EthLib.Consensus.Proofs.Mutators
 import EthLib.Consensus.Proofs.Time
 import EthLib.Consensus.Proofs.Transition.Operations
-import EthLib.Consensus.Proofs.Transition.PqSeatWrites
 
 /-!
 # Proofs: a PQ pending deposit keeps the active indices of the current epoch

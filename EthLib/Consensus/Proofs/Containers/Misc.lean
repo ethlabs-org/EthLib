@@ -38,7 +38,7 @@ instance : LawfulSszType Checkpoint := .container (by decide) (fun _ => rfl) (fu
 
 instance : LawfulSszType Validator := .container (by decide) (fun _ => rfl) (fun _ => rfl)
 
-instance : LawfulSszType AttesterRecord := .container (by decide) (fun _ => rfl) (fun _ => rfl)
+instance : LawfulSszType AttestingSet := .container (by decide) (fun _ => rfl) (fun _ => rfl)
 
 instance : LawfulSszType AttestationData := .container (by decide) (fun _ => rfl) (fun _ => rfl)
 

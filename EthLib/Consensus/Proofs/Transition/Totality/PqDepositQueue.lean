@@ -1,7 +1,6 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryElectra
-public import EthLib.Consensus.Proofs.Transition.PqDeposits
 import Batteries.Data.UInt
 
 /-!

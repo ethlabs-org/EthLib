@@ -10,7 +10,6 @@ public import EthLib.Consensus.Proofs.Transition.Totality.EffectiveBalances
 public import EthLib.Consensus.Proofs.Transition.Totality.PendingDeposits
 public import EthLib.Consensus.Proofs.Transition.Totality.Rewards
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoad
-public import EthLib.Consensus.Proofs.Transition.Totality.ReserveCredits
 import EthLib.Consensus.Proofs.Transition.Totality.SyncCommittee
 
 /-!

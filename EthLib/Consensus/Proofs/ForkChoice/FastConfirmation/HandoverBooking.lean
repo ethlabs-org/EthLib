@@ -1,8 +1,5 @@
 module
 
-public import EthLib.Consensus.Proofs.Transition.PqDeposits
-public import EthLib.Consensus.Proofs.Transition.AttesterRecordsWellFormed
-import EthLib.Consensus.Proofs.Transition.AttesterRecords
 import EthLib.Base.Proofs.MapM
 
 /-!

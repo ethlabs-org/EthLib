@@ -20,7 +20,6 @@ public import EthLib.Consensus.Proofs.Transition.Totality.Bound
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 import EthLib.Consensus.Proofs.Transition.ValidatorStep
 import EthLib.Consensus.Proofs.Transition.ChainRoots
-import EthLib.Consensus.Proofs.Transition.AttesterRecordsEpoch
 
 /-!
 # Proofs: a block keeps the end of the consolidation queue from moving back

@@ -2,7 +2,6 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoad
 import EthLib.Consensus.Proofs.Transition.EffectiveKept
-import EthLib.Consensus.Proofs.Transition.PqDeposits
 import EthLib.Consensus.Proofs.Transition.PqRegistrations
 
 /-!
