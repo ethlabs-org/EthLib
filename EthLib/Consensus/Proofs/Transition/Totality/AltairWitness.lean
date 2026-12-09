@@ -320,6 +320,25 @@ theorem processSlotsAcross_exists_ok_altairWitnessState {checks : SignatureCheck
       simp only [computeEpochAtSlot, UInt64.toNat_div] at far
       change 2 ^ 64 - 1 ≤ reached.state.slot.toNat / 32 at far
       omega)
+    (fun _ _ reached reachedOk _ => Nat.lt_of_not_le fun pq => by
+      -- On mainnet PQ never starts, so a run on the schedule never reaches it.
+      have on := advanceSlotsAcross_onSchedule (checks := checks)
+        Config.forkEpochsOrdered_mainnet (forked := ⟨.altair, altairWitnessState⟩)
+        (by unfold OnSchedule; rw [witness_slot]; decide) reachedOk
+      unfold OnSchedule at on
+      have isPq : Config.mainnet.forkAtEpoch
+          (computeEpochAtSlot Preset.mainnet reached.state.slot) = .pq := by
+        rw [← on]
+        revert pq
+        generalize reached.fork = f
+        intro pq
+        cases f <;> first | rfl | exact absurd pq (by decide)
+      rw [Config.forkAtEpoch_eq_pq_iff] at isPq
+      have far := UInt64.le_iff_toNat_le.mp isPq
+      have bound := UInt64.toNat_lt reached.state.slot
+      simp only [computeEpochAtSlot, UInt64.toNat_div] at far
+      change 2 ^ 64 - 1 ≤ reached.state.slot.toNat / 32 at far
+      omega)
   rw [witness_epoch] at holds
   exact ⟨after, computed, holds⟩
 
