@@ -579,13 +579,14 @@ private theorem advanceSlotsAcross_prefix {config : Config} {checks : SignatureC
     exact advanceSlotsAcross_prefix (Nat.le_of_succ_le_succ le) rest rest'
   | _ + 1, 0, _, _, _, le, _, _ => absurd le (Nat.not_succ_le_zero _)
 
-/-- Before PQ the reserve issues nothing at the epoch ends of the slots before a block.
+/-- Before PQ the PQ supply assumption holds at the epoch ends of the slots before a block.
 
-Those epoch ends are before PQ too. -/
-private theorem reserveFree_of_lt_pq {config : Config} {checks : SignatureChecks}
-    {x : ForkedBeaconState preset} {count : Nat} {advanced : BeaconState preset x.fork}
+Those epoch ends are before PQ too, so it asks nothing. -/
+private theorem pqEpochSupplyOpen_of_lt_pq {config : Config} {checks : SignatureChecks}
+    {budget : Nat} {x : ForkedBeaconState preset} {count : Nat}
+    {advanced : BeaconState preset x.fork}
     (advancedOk : advanceSlotsAcross config checks count x = .ok ⟨x.fork, advanced⟩)
-    (before : x.fork < .pq) : ReserveFree config checks x count := by
+    (before : x.fork < .pq) : PqEpochSupplyOpen config checks budget x count := by
   intro steps below reached reachedOk _ _ _ pq
   have rest := advanceSlotsAcross_prefix (Nat.le_of_lt below) reachedOk advancedOk
   exact absurd (Nat.le_trans pq (fork_le_of_chainSteps rest)) (Nat.not_le_of_lt before)
@@ -789,7 +790,7 @@ private theorem attesterSlashing_accepted_of_lifetime {config : Config} {checks 
       exact (Array.getElem?_eq_some_iff.mp currentFound).1
     obtain ⟨after, slashed⟩ := slashValidator_total_of_block conditions fits covers withdrawable
       activationIncrement holds (fun pq => absurd pq (Nat.not_le_of_lt before)) advancedOk later
-      turned bounded blockWithin signers (reserveFree_of_lt_pq advancedOk before) atJ (by rfl)
+      turned bounded blockWithin signers (pqEpochSupplyOpen_of_lt_pq advancedOk before) atJ (by rfl)
       insideTurn
     refine ⟨after, ?_⟩
     rw [accepted, slashed]

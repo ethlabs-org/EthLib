@@ -325,14 +325,15 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
       intro v member
       rcases shape with same | ⟨_, ok⟩
       · exact same ▸ active P Ps stored aboveSeed epochP v member
-      · -- From PQ the run keeps who attests while `W` is at most two epochs after the target.
-        --
-        -- `W` is in the seed's epoch, which is the target epoch or the one after it.
+      · -- `Ps` and `W` are both in the seed's epoch, so no epoch transition lies between them,
+        -- and from PQ the run writes no attesting set.
         rw [((runKept_processSlots ok).activeIndices
           (UInt64.le_trans (by rw [epochP, seedEpochEq]; exact seedLower)
-            (getCurrentEpoch_le_activityFixedEpoch Ps)) fun pq =>
-          ⟨reachable.recordsHeld_of_blockState sound stored pq,
-            by rw [epochSeed]; omega⟩).1]
+            (getCurrentEpoch_le_activityFixedEpoch Ps)) fun _ => by
+          intro c low high
+          have between := UInt64.lt_iff_toNat_lt.mp (UInt64.lt_of_le_of_lt low high)
+          rw [epochP, epochW] at between
+          omega).1]
         exact active P Ps stored aboveSeed epochP v member
     have epochWNat : (getCurrentEpoch W).toNat ≤ target.epoch.toNat + 1 := by
       rw [epochSeed]

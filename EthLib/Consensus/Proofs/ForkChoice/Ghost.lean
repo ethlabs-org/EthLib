@@ -130,32 +130,30 @@ private theorem mem_unslashedBalancesOf_some {state : BeaconState preset fork}
     rw [← wEq, Nat.toUInt64_eq, UInt64.ofNat_toNat]
   exact this ▸ wMember
 
-/-- From PQ the proposer score of a state succeeds when the stake of the next epoch's attesting set
-is at most a cap that fits.
+/-- From PQ the proposer score of a state succeeds when the stake of the unslashed members of the
+next epoch's attesting set is at most a cap that fits.
 
 As in `calculate_committee_fraction`, the epoch after the state's must not overflow and its
 attesting set must be held. The registry must stay within its limit, and an epoch must have a
 slot. -/
-theorem computeProposerScore_exists_of_pq {config : Config} {cap : ℕ} (pq : .pq ≤ fork)
+theorem computeProposerScore_exists_of_pq_unslashed {config : Config} {cap : ℕ} (pq : .pq ≤ fork)
     (fits : config.ProposerScoreFits preset cap) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     {state : BeaconState preset fork} (within : state.RegistryWithinLimit) {next : Epoch}
     (nextOk : addChecked (getCurrentEpoch state) 1 = .ok next)
     (held : AttestingSetHeld state next)
     (bounded : stake (fun v => balanceAt state v.toNat)
-      (getActiveValidatorIndices state next).toFinset ≤ cap) :
+      ((unslashedBalancesOf state (some (getActiveValidatorIndices state next))).map
+        (·.1)).toFinset ≤ cap) :
     ∃ score, computeProposerScore config state = .ok score := by
   obtain ⟨attestingSet, setOk⟩ := held pq
   have members : getActiveValidatorIndices state next = attestingSet.members := by
     simp [getActiveValidatorIndices, pq, setOk]
   have membersOk : getActiveValidatorIndicesChecked state next = .ok attestingSet.members := by
     simp [getActiveValidatorIndicesChecked, pq, setOk, bind, Except.bind, pure, Except.pure]
-  -- The unslashed members in the registry weigh at most the whole next set.
   let indices := (unslashedBalancesOf state (some attestingSet.members)).map (·.1)
-  have stakeLe : stake (fun v => balanceAt state v.toNat) indices.toFinset ≤ cap :=
-    le_trans (stake_mono fun v member => by
-      rw [members]
-      exact List.mem_toFinset.mpr
-        (mem_unslashedBalancesOf_some within (List.mem_toFinset.mp member)).2) bounded
+  have stakeLe : stake (fun v => balanceAt state v.toNat) indices.toFinset ≤ cap := by
+    rw [members] at bounded
+    exact bounded
   have small : stake (fun v => balanceAt state v.toNat) indices.toFinset < 2 ^ 64 := by
     have := fits.total
     omega
@@ -190,6 +188,25 @@ theorem computeProposerScore_exists_of_pq {config : Config} {cap : ℕ} (pq : .p
   simp only [computeProposerScore, calculateCommitteeFraction, pq, ↓reduceIte, nextOk,
     membersOk, read, quotientOk, mulChecked_of_lt productFits,
     Except.mapError, bind, Except.bind, pure, Except.pure]
+
+/-- From PQ the proposer score of a state succeeds when the stake of the next epoch's attesting set
+is at most a cap that fits.
+
+As in `calculate_committee_fraction`, the epoch after the state's must not overflow and its
+attesting set must be held. The registry must stay within its limit, and an epoch must have a
+slot. The unslashed members weigh at most the whole set, so this follows from
+`computeProposerScore_exists_of_pq_unslashed`. -/
+theorem computeProposerScore_exists_of_pq {config : Config} {cap : ℕ} (pq : .pq ≤ fork)
+    (fits : config.ProposerScoreFits preset cap) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    {state : BeaconState preset fork} (within : state.RegistryWithinLimit) {next : Epoch}
+    (nextOk : addChecked (getCurrentEpoch state) 1 = .ok next)
+    (held : AttestingSetHeld state next)
+    (bounded : stake (fun v => balanceAt state v.toNat)
+      (getActiveValidatorIndices state next).toFinset ≤ cap) :
+    ∃ score, computeProposerScore config state = .ok score :=
+  computeProposerScore_exists_of_pq_unslashed pq fits positive within nextOk held
+    (le_trans (stake_mono fun _ member => List.mem_toFinset.mpr
+      (mem_unslashedBalancesOf_some within (List.mem_toFinset.mp member)).2) bounded)
 
 end ProposerScore
 

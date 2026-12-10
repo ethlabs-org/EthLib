@@ -250,7 +250,9 @@ theorem justifiedPinned_of_setting [DecidablePred (· ∈ J)] {anchor : Store pr
     Store.Reachable.finalizedState_of_blockState reachedA.reachable sound anchorSlot parameters
       nonzeroA ancOk
   have signed := Execution.justifiedSigned_at (epoch := getCurrentEpoch anchorState) anchored
-    start anchorSlot anchorHeader anchorZero slots parameters delay genesis pre roots absent
+    start anchorSlot anchorHeader anchorZero slots parameters
+    (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans preGloas (by decide)))) delay genesis
+    pre roots absent
     heldEarly bounded enough terminal (UInt64.le_refl _) receiver high slotOk later
     (· ∈ voters)
     fun root base state totalC held shape rootRead _ justifiedLe' near inside totalOkC => by
