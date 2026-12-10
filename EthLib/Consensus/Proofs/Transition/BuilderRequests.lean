@@ -19,8 +19,7 @@ Before PQ a new key needs a valid signature.
 
 From PQ a binding with different credentials rejects the deposit.
 
-A new PQ builder stays active if its XMSS key is already registered to it or can be registered.
-Otherwise the deposit starts its exit.
+A new PQ builder starts its exit unless it holds or can register its XMSS key.
 
 An exit request either changes nothing, or starts the exit of one builder.
 
@@ -414,8 +413,8 @@ theorem processBuilderDepositRequest_error_of_le {request : BuilderDepositReques
     processBuilderDepositRequest config checks state gloas request =
       .error (.accessor (.arith .overflow)) := by
   have prePq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
-  simp [processBuilderDepositRequest, consumeBuilderDepositBinding, applyBuilderDepositRequest, prePq,
-    credential, found, liftAccessor, liftArith, ofNatChecked, ofNat?, Nat.not_lt.mpr large,
+  simp [processBuilderDepositRequest, consumeBuilderDepositBinding, applyBuilderDepositRequest,
+    prePq, credential, found, liftAccessor, liftArith, ofNatChecked, ofNat?, Nat.not_lt.mpr large,
     Except.mapError, bind, Except.bind]
 
 /-- A builder exit rejects a matching position of `2^64` or more before testing its activity. -/

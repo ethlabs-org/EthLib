@@ -1893,8 +1893,9 @@ private theorem QueueAppend.trans_same {fork : Fork} {s t u : BeaconState preset
   ⟨added, by rw [two electra]; exact appended, late⟩
 
 /-- From PQ, the preregistrations and the exit requests of a parent keep the queue. -/
-private theorem partialsSame_parentPq {fork : Fork} {exited preregistered builderPreregistered requested :
-    BeaconState preset fork} {pq : .pq ≤ fork} {requests : ExecutionRequests preset fork}
+private theorem partialsSame_parentPq {fork : Fork}
+    {exited preregistered builderPreregistered requested : BeaconState preset fork}
+    {pq : .pq ≤ fork} {requests : ExecutionRequests preset fork}
     (preregisteredOk : (requests.validatorPreregistrations pq).data.toList.foldlM
       (processValidatorPreregistrationRequest · pq ·) exited = .ok preregistered)
     (builderPreregisteredOk : (requests.builderPreregistrations pq).data.toList.foldlM
@@ -1983,7 +1984,8 @@ private theorem parent_queueAppend {fork : Fork} {s t : BeaconState preset fork}
       applyParentExecutionPayload_ok_of_pq pq applied
     exact (parent_queueAppend_requests settledOk depositsOk withdrawalsOk consolidationsOk
       buildersOk exitsOk).trans_same
-      ((partialsSame_parentPq preregisteredOk builderPreregisteredOk requestedOk).trans fun _ => rfl)
+      ((partialsSame_parentPq preregisteredOk builderPreregisteredOk requestedOk).trans
+        fun _ => rfl)
 
 /-- From Electra, the queue of a block over the state that its withdrawals start from.
 
