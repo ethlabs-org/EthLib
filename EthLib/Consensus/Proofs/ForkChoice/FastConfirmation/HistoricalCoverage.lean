@@ -513,27 +513,50 @@ public theorem Execution.rootViableAt_of_checked_or_evidence [DecidablePred (· 
   · exact .inr (.inl collision)
   · exact .inr (.inr (.inl historical))
 
-/-- From PQ each honest receiver's committee windows read, up to time `time`.
+/-- From PQ an up-to-date honest receiver near a parent reads its committee window after it.
 
-A window runs from a slot after the anchor block up to a slot before the receiver's current slot.
+The receiver's head covers the parent, and its store epoch is at most two after the parent's. The
+window runs from the slot after the parent to the slot before the receiver's current slot, at times
+from the call to `time`.
 
 From PQ the committees of a slot come from a shuffling source: the head's ancestor at the slot, with
-its slots processed to the start of the slot's epoch. `RingStore` holds the set of that epoch.
-
-No theorem shows that the processing succeeds, so this is an assumption on the run. -/
-public def ReceiverCommitteeWindowsRead (time : ℕ) : Prop :=
-  ∀ w ∈ J, ∀ k (head : ForkChoiceNode) (first high current : Slot), (e.world k).time ≤ time →
+its slots processed to the start of the slot's epoch. `RingStore` holds the set of that epoch, but
+no theorem shows that the processing succeeds, so this is an open assumption on the run (PQ-FORK).
+-/
+public def ReceiverCommitteeWindowsRead (parentRoot : Root) (parent : BeaconBlock preset fork)
+    (call time : ℕ) : Prop :=
+  ∀ w ∈ J, ∀ k (head : ForkChoiceNode) (current first last : Slot) (epoch : Epoch),
+    (e.world call).time ≤ (e.world k).time → (e.world k).time ≤ time →
+    UpToDate config checks sources (e.world k).time ((e.world k).view w) ((e.world k).state w) →
     ((e.world k).state w).getHead config = .ok head →
+    ((e.world k).state w).isAncestor head ⟨parentRoot, .pending⟩ = .ok true →
     ((e.world k).state w).getCurrentSlot config = .ok current →
-    anchorBlock.slot < first → high < current → .pq ≤ fork →
+    ((e.world k).state w).getCurrentStoreEpoch config = .ok epoch →
+    epoch.toNat ≤ (computeEpochAtSlot preset parent.slot).toNat + 2 →
+    addChecked parent.slot 1 = .ok first → subChecked current 1 = .ok last → .pq ≤ fork →
     ∃ participants,
-      ((e.world k).state w).getCommitteesBetweenSlots config head.root first high = .ok participants
+      ((e.world k).state w).getCommitteesBetweenSlots config head.root first last = .ok participants
 
 /-- The windows read up to a time also read up to an earlier one. -/
-public theorem ReceiverCommitteeWindowsRead.mono {time earlier : ℕ}
-    (read : ReceiverCommitteeWindowsRead (e := e) time) (le : earlier ≤ time) :
-    ReceiverCommitteeWindowsRead (e := e) earlier :=
-  fun w hw k head first high current low => read w hw k head first high current (low.trans le)
+public theorem ReceiverCommitteeWindowsRead.mono {parentRoot : Root}
+    {parent : BeaconBlock preset fork} {call time earlier : ℕ}
+    (read : ReceiverCommitteeWindowsRead (e := e) parentRoot parent call time)
+    (le : earlier ≤ time) : ReceiverCommitteeWindowsRead (e := e) parentRoot parent call earlier :=
+  fun w hw k head current first last epoch low high =>
+    read w hw k head current first last epoch low (high.trans le)
+
+/-- From PQ each honest justified state up to `time` names the epoch after its own, and the unslashed
+members of that epoch's attesting set weigh at most `2 * 10^17` Gwei.
+
+The proposer score reads exactly these. `CheckpointForkChoiceReads` gives it
+(`checkpointNextReads_of_reads`). -/
+public def CheckpointNextReads (time : ℕ) : Prop :=
+  ∀ w ∈ J, ∀ k (state : BeaconState preset fork), (e.world k).time ≤ time →
+    ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state →
+    .pq ≤ fork → ∃ next, addChecked (getCurrentEpoch state) 1 = .ok next ∧
+      stake (fun v => balanceAt state v.toNat)
+        ((unslashedBalancesOf state (some (getActiveValidatorIndices state next))).map
+          (·.1)).toFinset ≤ 2 * 10 ^ 17
 
 /-- The reads of fork choice up to a time also hold up to an earlier one. -/
 public theorem CheckpointForkChoiceReads.mono {time earlier : ℕ}
@@ -553,6 +576,14 @@ private theorem nextEpoch_of_forkChoiceBalances {store : Store preset fork}
   | error _ =>
     simp [Store.getForkChoiceIndices, nextOk, Except.mapError, bind, Except.bind] at indicesOk
   | ok next => exact ⟨next, rfl⟩
+
+/-- The reads of fork choice give the proposer score's reads of the next epoch. -/
+public theorem checkpointNextReads_of_reads {time : ℕ}
+    (reads : CheckpointForkChoiceReads (e := e) time) : CheckpointNextReads (e := e) time := by
+  intro w hw k state low stateOk pq
+  obtain ⟨⟨balances, balancesOk⟩, -, nextStake⟩ := reads w hw k state low stateOk pq
+  obtain ⟨next, nextOk⟩ := nextEpoch_of_forkChoiceBalances pq balancesOk
+  exact ⟨next, nextOk, nextStake next nextOk⟩
 
 /-- The root is on every up-to-date honest head chain from the call up to the time.
 
@@ -657,12 +688,11 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
     (room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon)
     -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
     (ringWindow : .pq ≤ fork → RingWindow preset)
-    -- From PQ the reads of fork choice succeed in honest justified states.
-    --
-    -- It is an assumption on the run.
-    (forkChoiceReads : .glamsterdam ≤ fork → CheckpointForkChoiceReads (e := e) time)
-    -- From PQ the receivers' committee windows read, an assumption on the run.
-    (windowsRead : .glamsterdam ≤ fork → ReceiverCommitteeWindowsRead (e := e) time) :
+    -- From PQ honest justified states name the next epoch and bound its unslashed stake.
+    (nextReads : .glamsterdam ≤ fork → CheckpointNextReads (e := e) time)
+    -- From PQ the near receivers' committee windows read, an open assumption on the run.
+    (windowsRead : .glamsterdam ≤ fork →
+      ReceiverCommitteeWindowsRead (e := e) block.parentRoot parent n time) :
     HonestHeadsCover (e := e) root (e.world n).time (time + 1) ∨
       HonestCollision (e := e) time ∨
       HistoricalDirectSafetyEvidence (e := e) pre time := by
@@ -692,13 +722,6 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
   have anchorRing : .pq ≤ fork → RingHolds anchorState (getCurrentEpoch anchorState).toNat :=
     fun pq => pre.ringHolds (ringWindow pq).1 (ringWindow pq).2
       (.of_lt (by rw [genesis.phase0]; decide) _ _)
-  -- The block's parent is held, so the window after it starts after the anchor block.
-  have firstAfterAnchor : anchorBlock.slot < first := by
-    have parentLe := ((e.reachable (fun a ha => (start a ha) ▸ Store.Reachable.anchor anchored)
-      n u caller).anchorSlot_le (UInt64.le_of_eq anchorSlot) (Store.block_ok_iff.mp parentOk))
-    have sum := (addChecked_ok_iff.mp firstOk)
-    simp only [UInt64.toNat_one] at sum
-    exact UInt64.lt_iff_toNat_lt.mpr (by have := UInt64.le_iff_toNat_le.mp parentLe; omega)
   -- The caller's margin puts the block before the caller's slot: some supporter's vote counts.
   have callerForward := e.forwardReachable
     (fun a ha => (start a ha) ▸ Store.ForwardReachable.anchor anchored) n u caller
@@ -786,34 +809,6 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
       obtain ⟨headState, headStateFound, -, -⟩ :=
         (e.reachable (fun a ha => (start a ha) ▸ Store.Reachable.anchor anchored) k w
           receiver).blockStatesFromParents headFound
-      have windowsOk : ∀ current high, ((e.world k).state w).getCurrentSlot config = .ok current →
-          high < current → ∃ participants,
-            ((e.world k).state w).getCommitteesBetweenSlots receiverHead.root first high =
-              .ok participants :=
-        fun current high currentOk before => by
-          by_cases pq : Fork.pq ≤ fork
-          · exact windowsRead (Nat.le_trans (by decide) pq) w receiver k receiverHead first high
-              current highK receiverHeadOk currentOk firstAfterAnchor before pq
-          · exact Store.getCommitteesBetweenSlots_exists fit
-              (Store.blockState_ok_iff.mpr headStateFound)
-              ((registries w receiver k highK).1 _ headState headStateFound)
-              (Nat.lt_of_not_le pq) currentOk before
-      -- The receiver's proposer score: before PQ from the ceiling and the parameter bound.
-      --
-      -- From PQ from the next attesting set, which the justified state holds, and its stake.
-      obtain ⟨score, scoreOk⟩ : ∃ score, computeProposerScore config state = .ok score := by
-        by_cases pq : Fork.pq ≤ fork
-        · obtain ⟨⟨balances, balancesOk⟩, -, nextStake⟩ :=
-            forkChoiceReads (Nat.le_trans (by decide) pq) w receiver k state highK stateOk pq
-          obtain ⟨next, nextOk⟩ := nextEpoch_of_forkChoiceBalances pq balancesOk
-          have held := (e.reachable (fun a ha => (start a ha) ▸ Store.Reachable.anchor anchored)
-            k w receiver).attestingSetHeld_next_of_checkpointState (ringWindow pq)
-              (anchorRing pq) stateOk nextOk
-          exact computeProposerScore_exists_of_pq_unslashed pq scoreFits positive
-            ((registries w receiver k highK).2 state stateOk) nextOk held (nextStake next nextOk)
-        · exact computeProposerScore_exists (Nat.lt_of_not_le pq) scoreFits positive
-            ((registries w receiver k highK).2 state stateOk)
-            (ceiling w receiver k _ state highK stateOk)
       have receiverParent : ((e.world k).state w).isAncestor receiverHead
           ⟨block.parentRoot, .pending⟩ = .ok true :=
         parentCovers T low (by omega) w receiver k receiverHead atTime upToDate receiverHeadOk
@@ -840,9 +835,52 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
           have := UInt64.le_iff_toNat_le.mp blockLe
           simp only [UInt64.toNat_one] at h1
           exact UInt64.lt_iff_toNat_lt.mpr (by omega)
-        obtain ⟨window, windowOk⟩ := windowsOk current receiverLast currentOk lastLt
-        obtain ⟨participants, participantsOk⟩ :=
-          windowsOk current beforeBlock currentOk beforeLt
+        -- The receiver's window after the parent reads: before PQ from its held head state, from PQ
+        -- by the open premise.
+        obtain ⟨window, windowOk⟩ : ∃ window, ((e.world k).state w).getCommitteesBetweenSlots
+            config receiverHead.root first receiverLast = .ok window := by
+          by_cases pq : Fork.pq ≤ fork
+          · exact windowsRead (Nat.le_trans (by decide) pq) w receiver k receiverHead current
+              first receiverLast receiverEpoch lowK highK upToDate receiverHeadOk receiverParent
+              currentOk receiverEpochOk nearParent firstOk receiverLastOk pq
+          · exact Store.getCommitteesBetweenSlots_exists fit
+              (Store.blockState_ok_iff.mpr headStateFound)
+              ((registries w receiver k highK).1 _ headState headStateFound)
+              (Nat.lt_of_not_le pq) currentOk lastLt
+        -- The window up to the slot before the block is a prefix: each of its slots reads.
+        obtain ⟨participants, participantsOk⟩ : ∃ participants,
+            ((e.world k).state w).getCommitteesBetweenSlots config receiverHead.root first
+              beforeBlock = .ok participants := by
+          have beforeLe : beforeBlock ≤ receiverLast := by
+            have h1 := (subChecked_ok_iff.mp beforeOk).2
+            have h2 := (subChecked_ok_iff.mp receiverLastOk).2
+            have := UInt64.le_iff_toNat_le.mp blockLe
+            simp only [UInt64.toNat_one] at h1 h2
+            exact UInt64.le_iff_toNat_le.mpr (by omega)
+          refine Store.getCommitteesBetweenSlots_ok_of_slots
+            (Uint64.addChecked_of_lt (by
+              have := UInt64.lt_iff_toNat_lt.mp beforeLt
+              have := current.toNat_lt
+              simp only [UInt64.toNat_one]
+              omega)) fun slot low high => ?_
+          exact Store.getSlotCommittee_ok_of_getCommitteesBetweenSlots windowOk low
+            (UInt64.le_iff_toNat_le.mpr ((UInt64.le_iff_toNat_le.mp high).trans
+              (UInt64.le_iff_toNat_le.mp beforeLe)))
+        -- The receiver's proposer score: before PQ from the ceiling and the parameter bound.
+        --
+        -- From PQ from the next attesting set, which the justified state holds, and its stake.
+        obtain ⟨score, scoreOk⟩ : ∃ score, computeProposerScore config state = .ok score := by
+          by_cases pq : Fork.pq ≤ fork
+          · obtain ⟨next, nextOk, nextStake⟩ :=
+              nextReads (Nat.le_trans (by decide) pq) w receiver k state highK stateOk pq
+            have held := (e.reachable (fun a ha => (start a ha) ▸ Store.Reachable.anchor anchored)
+              k w receiver).attestingSetHeld_next_of_checkpointState (ringWindow pq)
+                (anchorRing pq) stateOk nextOk
+            exact computeProposerScore_exists_of_pq_unslashed pq scoreFits positive
+              ((registries w receiver k highK).2 state stateOk) nextOk held nextStake
+          · exact computeProposerScore_exists (Nat.lt_of_not_le pq) scoreFits positive
+              ((registries w receiver k highK).2 state stateOk)
+              (ceiling w receiver k _ state highK stateOk)
         have lastLe : receiverLast ≤ finish :=
           e.previousSlot_le_of_time_le start receiver reference (highK.trans referenceTime)
             referenceUpToDate currentOk referenceSlotOk receiverLastOk finishOk
