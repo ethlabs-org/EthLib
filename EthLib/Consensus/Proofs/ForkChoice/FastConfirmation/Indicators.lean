@@ -1137,7 +1137,7 @@ private theorem exists_getCurrentTarget_of_support {head : Root} {support : Gwei
 
 The balance increment is assumed nonzero.
 
-The total active balance is at least one increment, so it is nonzero too.
+The balance used by the indicator is at least one increment, so it is nonzero too.
 
 Two thirds of a nonzero balance is above a third of it.
 -/

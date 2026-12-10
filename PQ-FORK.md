@@ -50,9 +50,11 @@ A nonempty orbit can separate this from the balance of the whole current attesti
 
 When the justified epoch `J` precedes the fork epoch `F`, [`get_fork_choice_indices`](https://github.com/ethlabs-org/consensus-specs/blob/77470ef41/specs/_features/pq/fork-choice.md#new-get_fork_choice_indices) returns only the current core, even for an on-time state.
 An orbit-only committee member with 32 ETH adds 32 ETH to the active committee stake and zero to its fork-choice weight in that window.
-The target-count proof assumes `F <= J` at PQ and leaves `J < F` open (r1010c).
-The Byzantine-share bound over the core and orbit does not transfer to core-only weight.
-To cover `J < F`, the Byzantine-share bound would need to count only the core in that window.
+PQ fast confirmation assumes a Byzantine fraction of core stake among past participants, whether or not justification has reached the fork (r1014).
+A bound on the full set does not suffice: 32 ETH of Byzantine core and 96 ETH of honest orbit give a 25% Byzantine share of the full set and a 100% share of the core.
+This example separates the premises; it is not a counterexample to fast confirmation.
+The core-share form closes the `J < F` gap in the assumptions of TargetCount and ConfirmedCalls.
+Only full fork-choice coverage requires justification to have caught up.
 
 At `613c2731b`, r999 and r1008 give the following readings of the FFG theorems.
 The two-thirds and one-third indicators compare support to current core balance at PQ and total active balance before PQ (r1011c).
