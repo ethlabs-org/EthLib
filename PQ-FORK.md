@@ -17,7 +17,8 @@ Spec `6a1619b43` divides previous-epoch flag participation by the total stake of
 A lighter current orbit cannot raise the previous epoch's reward share above one.
 This changes the flag share, not the all-active-stake input to the base reward.
 The Beacon API uses the same denominator for ideal flag rewards.
-The PQ wrapper bounds and retirement of the signers scenario are separate R4c2 work.
+The 1,894-epoch mainnet wrapper derives the flag numerator from the cached floor and registry budget.
+At PQ it uses the previous flag allowance for issuance only.
 
 [Ruling r1024](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7593611080)
 sets the public proof forms for the port of executable mirror `e30a7c017`.
@@ -667,7 +668,7 @@ Retired or changed by the port of the base reward total and the handover (r614, 
     In the [executed reward-step fixture](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7593859676), 4,350 previous core signers of 8,192 ETH exit and a 32 ETH signer remains.
     With no orbit and all flags set, the balances rise by 11,155,596,014,387 Gwei, exceeding the proposed ordinary and orbit allowances together by 246,300,010,291 Gwei.
     This is a reward step on constructed inputs, not a run from genesis.
-    The conditional mainnet arithmetic gives 1,894 epochs (60,640 blocks); the end-to-end wrapper is not yet proved on this mirror.
+    The conditional mainnet wrapper proves slot advancement through 1,894 epochs (60,640 block slots).
     At `2^57` Gwei, PQ block flag weight including the orbit is 34,060,912,696,096,832; division by 448 gives 76,028,822,982,359 Gwei, 177,017,641 below the 76,029 ETH cap.
     The cached epoch-end floor and participation allowance add no block charge.
 
@@ -682,7 +683,7 @@ Retired or changed by the port of the base reward total and the handover (r614, 
     A PQ epoch charges 6,074,254,013 Gwei for ordinary rewards: its weight of 2,721,265,797,544 divided by 448, rounded up.
     At the maximum registry load of 21,004,288, the PQ departure allowance is 43,530,982,925,533,184 Gwei for the chain, not for each epoch.
     With both PQ charges and one transient block reserve, the mixed-run calculation leaves 26,285,928,305,142,194 Gwei under the supply-ratio ceiling at 6,500 epochs.
-    These figures check the arithmetic; the mixed-run wrapper still needs its Lean proof.
+    `blockStep_covers_mainnet` selects the envelope by the last fork of the block history.
 
     The three public reward totality forms take `PqFlagNumeratorFits` only from PQ; `of_mainnet_floor` derives it from the cap, registry budget and 13 ETH floor.
     `processRewardsAndPenalties_total_of_root` needs `ParticipatingWithin` only before PQ; the 19,456 ETH allowance at PQ bounds issuance, not reward execution.
@@ -693,6 +694,11 @@ Retired or changed by the port of the base reward total and the handover (r614, 
     At the 13 ETH floor the extra ordinary issuance is at most 9,555,894,656 Gwei, compared with 5,907,328 Gwei at 34 million ETH.
     The ordinary charge of 30,814,898,240 Gwei exceeds the existing charge by 6,518,894,144 Gwei per epoch.
     Including that excess alongside the orbit allowance leaves 13,466,601,837,056 Gwei at 1,894 epochs; 1,895 misses by 597,213,061,184 Gwei.
+    `processSlotsAcross_exists_ok_of_chain_pqMainnet` derives `PqEpochsOpen` at each cached boundary, both in the block history and in the final slot advance.
+    `ScenarioEnds` keeps the legacy signer condition only before PQ.
+    From PQ it requires the candidate stake floor, the absolute 13 ETH floor and `PreviousActiveWithin` at 19,456 ETH.
+    Only the candidate floor also applies before and after each PQ block.
+    Supply and shared potential use the same extra epoch allowance: 10,884,609,863,680 Gwei for the orbit plus 6,518,894,144 Gwei for the ordinary excess.
     The scaled-orbit root also counts the excess before scaling: the per-scale ceiling is 30,814,898,240 Gwei.
     The absolute 13 ETH floor at cached PQ epoch ends bounds the checked numerator; active stake on mainnet is about 34 million ETH.
     A positive orbit candidate count already implies at least 16 ETH under the candidate floor, so only a zero count needs the absolute term.

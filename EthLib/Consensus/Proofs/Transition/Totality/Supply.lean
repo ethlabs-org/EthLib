@@ -1307,7 +1307,9 @@ private theorem pricedSlack {config : Config} (altair : .altair ≤ fork)
 The previous signers may outweigh the reward curve by `slack` (`ParticipatingWithin`).
 
 The bound reads the curve of the state before the epoch. -/
-theorem supply_le_of_head_slack {config : Config} {checks : SignatureChecks}
+theorem measure_le_of_head_slack {config : Config} {checks : SignatureChecks}
+    {measure : BeaconState preset fork → Nat} (raise : DeltasRaise measure)
+    (reads : ReadsSupply measure)
     -- The registry must be within its limit.
     (altair : .altair ≤ fork) (pq : .pq ≤ fork) (within : state.RegistryWithinLimit)
     -- The increment must be positive.
@@ -1330,10 +1332,9 @@ theorem supply_le_of_head_slack {config : Config} {checks : SignatureChecks}
       state scored → OrbitHeadFit config scored pq count bound)
     (trace : EpochTrace (action config checks) [.justification, .inactivity, .rewards]
       state after) :
-    balanceSum after + pendingDepositSum after ≤
-      balanceSum state + pendingDepositSum state + preset.pqSlackIssuance curve.toNat slack +
+    measure after ≤ measure state + preset.pqSlackIssuance curve.toNat slack +
         orbitIssuance count bound :=
-  measure_le_of_head_pq deltasRaise_supply readsSupply_supply altair pq within increment
+  measure_le_of_head_pq raise reads altair pq within increment
     perIncrement active weighed
     (fun curveOk rated current _ => by
       cases Except.ok.inj (based.symm.trans curveOk)
@@ -1345,7 +1346,9 @@ theorem supply_le_of_head_slack {config : Config} {checks : SignatureChecks}
 The previous signers may outweigh the reward curve by `slack` (`ParticipatingWithin`).
 
 The bound reads the curve of the state before the epoch. -/
-theorem supply_le_of_head_root_slack {config : Config} {checks : SignatureChecks}
+theorem measure_le_of_head_root_slack {config : Config} {checks : SignatureChecks}
+    {measure : BeaconState preset fork → Nat} (raise : DeltasRaise measure)
+    (reads : ReadsSupply measure)
     -- The registry must be within its limit.
     (altair : .altair ≤ fork) (pq : .pq ≤ fork) (within : state.RegistryWithinLimit)
     -- The increment must be positive.
@@ -1368,10 +1371,9 @@ theorem supply_le_of_head_root_slack {config : Config} {checks : SignatureChecks
       state scored → OrbitHeadFitRoot scored pq scale budget)
     (trace : EpochTrace (action config checks) [.justification, .inactivity, .rewards]
       state after) :
-    balanceSum after + pendingDepositSum after ≤
-      balanceSum state + pendingDepositSum state + preset.pqSlackIssuance curve.toNat slack +
+    measure after ≤ measure state + preset.pqSlackIssuance curve.toNat slack +
         orbitIssuanceRootSlack preset scale budget slack curve.toNat :=
-  measure_le_of_head_pq_root deltasRaise_supply readsSupply_supply altair pq within increment
+  measure_le_of_head_pq_root raise reads altair pq within increment
     perIncrement active weighed
     (fun curveOk rated current _ => by
       cases Except.ok.inj (based.symm.trans curveOk)
@@ -1387,6 +1389,16 @@ theorem supply_le_of_head_root_slack {config : Config} {checks : SignatureChecks
       exact Nat.add_le_add_right (Nat.mul_le_mul_left _
         (Nat.add_le_add_right (Nat.sqrt_le_sqrt upper) _)) _)
     orbit trace
+
+/-- Specialize the slack measure to balances and pending deposits. -/
+abbrev supply_le_of_head_slack {config : Config} {checks : SignatureChecks} :=
+  measure_le_of_head_slack (state := state) (after := after) (config := config) (checks := checks)
+    deltasRaise_supply readsSupply_supply
+
+/-- Specialize the slack measure with the orbit root to balances and pending deposits. -/
+abbrev supply_le_of_head_root_slack {config : Config} {checks : SignatureChecks} :=
+  measure_le_of_head_root_slack (state := state) (after := after) (config := config)
+    (checks := checks) deltasRaise_supply readsSupply_supply
 
 /-- From Altair, an epoch raises the supply by at most the issuance bound.
 

@@ -707,7 +707,7 @@ private theorem PendingResolved.of_processSlot {fork : Fork}
   exact ok
 
 /-- The caching of a slot keeps the facts of a chain. -/
-private theorem ChainHolds.of_processSlot {start : RunStart} {step : BlockStep}
+theorem ChainHolds.of_processSlot {start : RunStart} {step : BlockStep}
     {budget startEpoch blocks : Nat} {fork : Fork} {state cached : BeaconState preset fork}
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (holds : ChainHolds config start step budget startEpoch blocks state)
@@ -1124,11 +1124,19 @@ private theorem processUpgrades_departedSince {forked after : ForkedBeaconState 
               (show Fork.hegota < Fork.pq by decide)) first))
     ⟨rfl, rfl, registered⟩ computed).1
 
+/-- From PQ the extra epoch allowance pays both the ordinary excess and the orbit once (r1046). -/
+def PqIssuanceFits (config : Config) (state : BeaconState preset fork) (pq : .pq ≤ fork)
+    (budget extra scale count bound : Nat) : Prop :=
+  ∃ slack, ParticipatingWithin config state (Nat.le_trans (by decide) pq) slack ∧
+    ∀ curve, getBaseRewardTotal config state = .ok curve →
+      preset.pqSlackIssuance curve.toNat slack + min (orbitIssuance count bound)
+        (orbitIssuanceRootSlack preset scale budget slack curve.toNat) ≤
+          preset.epochIssuanceBeforeAltair budget + extra
+
 /-- From PQ, the first three steps of an epoch raise a measure by at most the issuance of the budget
 plus the smaller of the orbit's two issuance bounds: the count form (r659) and the root form (r955).
 
-The orbit's facts at the state after the scores are those that `PqEpochSupplyInputs.head` gives. The
-signers of the previous epoch hold at most the active balance, as before PQ. -/
+The scored state supplies the orbit facts, and the cached state bounds the previous signers. -/
 theorem measure_le_of_head_pq {config : Config} {checks : SignatureChecks} {fork : Fork}
     {state after : BeaconState preset fork} {budget scale count bound : Nat}
     {measure : BeaconState preset fork → Nat} (raise : DeltasRaise measure)
@@ -1145,7 +1153,7 @@ theorem measure_le_of_head_pq {config : Config} {checks : SignatureChecks} {fork
     -- The participation lists match the registry, and the ring holds the sets of the window.
     (sized : ParticipationMatches state) (inRange : AttestingSetsInRange state)
     (ring : RingHolds state (getCurrentEpoch state).toNat)
-    (signers : SignersWithinActive state)
+    {extra : Nat} (fits : PqIssuanceFits config state pq budget extra scale count bound)
     -- At the state after the scores, the orbit fits its count form and `C ≤ scale · K` holds for
     -- the previous set.
     (head : ∀ scored, EpochTrace (EpochStage.action config checks) [.justification, .inactivity]
@@ -1155,14 +1163,14 @@ theorem measure_le_of_head_pq {config : Config} {checks : SignatureChecks} {fork
           set.orbitCandidateCount.toNat ≤ scale * set.orbit.data.size)
     (trace : EpochTrace (EpochStage.action config checks) [.justification, .inactivity, .rewards]
       state after) :
-    measure after ≤ measure state + preset.epochIssuanceBeforeAltair budget +
-      min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) := by
+    measure after ≤ measure state + preset.epochIssuanceBeforeAltair budget + extra := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
-  obtain ⟨total, active, _, totalLe⟩ :=
+  obtain ⟨total, active, _, _⟩ :=
     getTotalActiveBalance_exists_ok within summed inRange ring.held_current
-  have totalBudget : total.toNat ≤ budget := by
-    rcases totalLe with rfl | le <;> omega
-  obtain ⟨-, altairSigned⟩ := signers total active
+  obtain ⟨slack, participating, fits⟩ := fits
+  obtain ⟨curve, read, _, _⟩ := getTotalActiveStake_exists_ok within summed
+  have based : getBaseRewardTotal config state = .ok curve := by
+    simpa only [getBaseRewardTotal, pq, ↓reduceIte] using read
   choose indices listed inside using fun flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length =>
     getUnslashedParticipatingIndices_exists_ok within altair flagIndex.val.toUInt64 (Or.inl rfl)
       sized inRange ring.held_previous
@@ -1173,8 +1181,6 @@ theorem measure_le_of_head_pq {config : Config} {checks : SignatureChecks} {fork
           (getPreviousEpoch state) = .ok indices ∧
         getTotalBalance state indices = .ok (participatingBalance flagIndex) :=
     fun flagIndex => ⟨indices flagIndex, listed flagIndex, weighed flagIndex⟩
-  have kept : ∀ flagIndex, participatingBalance flagIndex ≤ total := fun flagIndex =>
-    altairSigned altair flagIndex _ _ (listed flagIndex) (weighed flagIndex)
   -- The checkpoints and the scores keep the registry, so the sum of the effective balances.
   have summedScored : ∀ scored, EpochTrace (EpochStage.action config checks)
       [.justification, .inactivity] state scored →
@@ -1191,18 +1197,13 @@ theorem measure_le_of_head_pq {config : Config} {checks : SignatureChecks} {fork
         unfold effectiveBalanceSum
         rw [processInactivityUpdates_frame scoredOk,
           processJustificationAndFinalization_eq justified]
-  have byCount := measure_le_of_head raise reads altair within increment perIncrement active
-    weighs kept count bound (fun _ scored trace => (head scored trace).1) trace
-  have byRoot := measure_le_of_head_root raise reads altair within increment perIncrement active
-    weighs kept scale budget (fun _ scored trace =>
+  have byCount := measure_le_of_head_slack raise reads altair pq within increment perIncrement
+    active weighs participating based count bound (fun scored trace => (head scored trace).1) trace
+  have byRoot := measure_le_of_head_root_slack raise reads altair pq within increment perIncrement
+    active weighs participating based scale budget (fun scored trace =>
       ⟨(head scored trace).1.wellFormed, (head scored trace).2,
         (summedScored scored trace).le.trans ((le_max_right _ _).trans budgeted)⟩) trace
-  have ordinary : preset.pqEpochIssuance total.toNat ≤
-      preset.epochIssuanceBeforeAltair total.toNat := by
-    unfold Preset.pqEpochIssuance Preset.epochIssuanceBeforeAltair
-    omega
-  have issued := ordinary.trans (preset.epochIssuanceBeforeAltair_mono totalBudget)
-  simp only [pq, ↓reduceIte] at byCount byRoot
+  have issued := fits curve based
   omega
 
 /-- From PQ, an epoch raises the supply by at most the issuance of the budget plus the smaller of
@@ -1217,7 +1218,7 @@ theorem processEpoch_supply_le_pq {config : Config} {checks : SignatureChecks} {
     (budgeted : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) ≤ budget)
     (sized : ParticipationMatches state) (inRange : AttestingSetsInRange state)
     (ring : RingHolds state (getCurrentEpoch state).toNat)
-    (signers : SignersWithinActive state)
+    {extra : Nat} (fits : PqIssuanceFits config state pq budget extra scale count bound)
     (head : ∀ scored, EpochTrace (EpochStage.action config checks) [.justification, .inactivity]
         state scored →
       OrbitHeadFit config scored pq count bound ∧
@@ -1226,10 +1227,10 @@ theorem processEpoch_supply_le_pq {config : Config} {checks : SignatureChecks} {
     (computed : processEpoch config checks state = .ok after) :
     balanceSum after + pendingDepositSum after ≤
       balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget +
-        min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) := by
+        extra := by
   obtain ⟨scored, rewarded, before, rewardedOk, tail⟩ := processEpoch_cut .rewards computed
   have raised := measure_le_of_head_pq deltasRaise_supply readsSupply_supply pq within increment
-    perIncrement summed budgeted sized inRange ring signers head
+    perIncrement summed budgeted sized inRange ring fits head
     (EpochTrace.append_iff.mpr ⟨scored, before, .cons rewardedOk .nil⟩)
   have lowered := supply_le_of_tail (Nat.le_trans (by decide) pq) tail
   omega
@@ -1247,7 +1248,7 @@ theorem sharedPotential_le_of_head_pq {config : Config} {checks : SignatureCheck
     (budgeted : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) ≤ budget)
     (sized : ParticipationMatches state) (inRange : AttestingSetsInRange state)
     (ring : RingHolds state (getCurrentEpoch state).toNat)
-    (signers : SignersWithinActive state)
+    {extra : Nat} (fits : PqIssuanceFits config state pq budget extra scale count bound)
     (head : ∀ scored, EpochTrace (EpochStage.action config checks) [.justification, .inactivity]
         state scored →
       OrbitHeadFit config scored pq count bound ∧
@@ -1257,10 +1258,9 @@ theorem sharedPotential_le_of_head_pq {config : Config} {checks : SignatureCheck
       state rewarded) :
     sharedPotential rewarded ((getCurrentEpoch state).toNat + 1) ≤
       sharedPotential state ((getCurrentEpoch state).toNat + 1) +
-        preset.epochIssuanceBeforeAltair budget +
-          min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) :=
+        preset.epochIssuanceBeforeAltair budget + extra :=
   measure_le_of_head_pq (deltasRaise_shared _) (readsSupply_shared _) pq within increment
-    perIncrement summed budgeted sized inRange ring signers head trace
+    perIncrement summed budgeted sized inRange ring fits head trace
 
 /-- From PQ, the inputs of `processEpoch_supply_le_pq` at the state that ends an epoch that a chain
 does not prove, for an orbit scale, candidate count and base-reward bound.
@@ -1269,8 +1269,6 @@ The smaller of the orbit's two issuance bounds must fit `extra`, the epoch orbit
 structure PqEpochSupplyInputs (config : Config) (checks : SignatureChecks) (budget extra : Nat)
     {fork : Fork} (state : BeaconState preset fork) (pq : .pq ≤ fork) (scale count bound : Nat) :
     Prop where
-  /-- The signers of the previous epoch hold at most the active balance. -/
-  signers : SignersWithinActive state
   /-- At the state after the scores, the orbit fits its count form, and the previous set has at
   most `scale` candidates per orbit seat. -/
   head : ∀ scored, EpochTrace (EpochStage.action config checks) [.justification, .inactivity]
@@ -1279,7 +1277,7 @@ structure PqEpochSupplyInputs (config : Config) (checks : SignatureChecks) (budg
       ∀ set, getAttestingSet scored pq (getPreviousEpoch scored) = .ok set →
         set.orbitCandidateCount.toNat ≤ scale * set.orbit.data.size
   /-- The epoch orbit term covers the orbit's issuance in one epoch. -/
-  fits : min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) ≤ extra
+  fits : PqIssuanceFits config state pq budget extra scale count bound
 
 /-- From PQ, the epoch that a state ends meets `PqEpochSupplyInputs` at `extra`, the epoch orbit
 term of the chain, for some orbit scale, candidate count and base-reward bound.
@@ -1434,9 +1432,8 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
         obtain ⟨scale, count, bound, inputs⟩ := opened pq pq
         have raised := processEpoch_supply_le_pq pq within (increment_pos run.positive)
           perIncrement (by omega) budgeted cachedHolds.shaped.participationMatches
-          (cachedHolds.sets.inRange) cachedHolds.ring inputs.signers inputs.head epochedOk
-        have := inputs.fits
-        omega
+          (cachedHolds.sets.inRange) cachedHolds.ring inputs.fits inputs.head epochedOk
+        exact raised
       · have early := Nat.lt_of_not_le pq
         exact (processEpoch_supply_le_of_signers within early (increment_pos run.positive)
           perIncrement (by omega) budgeted cachedHolds.shaped.participationMatches
@@ -1454,9 +1451,8 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
         obtain ⟨scale, count, bound, inputs⟩ := opened pq pq
         have raised := sharedPotential_le_of_head_pq pq within (increment_pos run.positive)
           perIncrement (by omega) budgeted cachedHolds.shaped.participationMatches
-          cachedHolds.sets.inRange cachedHolds.ring inputs.signers inputs.head trace
-        have := inputs.fits
-        omega) epochedOk
+          cachedHolds.sets.inRange cachedHolds.ring inputs.fits inputs.head trace
+        exact raised) epochedOk
     have slashedLe := processEpoch_slashedBalanceSum_le epochedOk
     rw [supplyPotential_eq_shared, supplyPotential_eq_shared, cachedEpoch] at potential
     -- Before the epoch, the capped weight is at most the rewards of one epoch.
@@ -1768,7 +1764,9 @@ theorem PqEpochSupplyOpen.mono {config : Config} {checks : SignatureChecks}
     fun pq' => by
       obtain ⟨scale, count, bound, inputs⟩ :=
         opened steps below reached reachedOk boundary cached cachedOk pq pq'
-      exact ⟨scale, count, bound, { inputs with fits := inputs.fits.trans le }⟩
+      obtain ⟨slack, part, fits⟩ := inputs.fits
+      exact ⟨scale, count, bound, { inputs with fits := ⟨slack, part, fun curve ok =>
+        (fits curve ok).trans (Nat.add_le_add_left le _)⟩ }⟩
 
 /-- From PQ, the inputs of the epoch of a chain that no proof covers yet, at the state that ends
 the epoch, for some orbit scale, candidate count and base-reward bound.
@@ -1778,8 +1776,6 @@ each open field with its route. -/
 structure PqEpochOpen (config : Config) (checks : SignatureChecks) (start : RunStart)
     (step : BlockStep) (budget epochs : Nat) {fork : Fork} (state : BeaconState preset fork)
     (pq : .pq ≤ fork) (scale count bound : Nat) : Prop where
-  /-- The signers of the previous epoch hold at most the active balance. -/
-  signers : SignersWithinActive state
   /-- The flag numerators fit at the PQ cap using the root of the base reward total. -/
   fit : RewardsFitRoot preset config (capMaxAt preset fork).toNat budget start.scores 0
   /-- The chain's epochs are within the horizon at the PQ cap. -/
@@ -1788,15 +1784,15 @@ structure PqEpochOpen (config : Config) (checks : SignatureChecks) (start : RunS
   half : preset.rewardsCeiling budget (capMaxAt preset fork).toNat < 2 ^ 63
   /-- The supply at the top of the chain, with one epoch and the orbit's issuance, fits 63 bits. -/
   orbitRoom : (start.chainTop preset step epochs).supply +
-    epochs * preset.epochIssuanceBeforeAltair budget + preset.pqEpochIssuance budget +
-    min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) < 2 ^ 63
+    epochs * preset.epochIssuanceBeforeAltair budget + preset.epochIssuanceBeforeAltair budget +
+    step.epochOrbit < 2 ^ 63
   /-- At the state after the scores, the orbit fits its issuance bound and its scaling. -/
   head : ∀ scored, EpochTrace (EpochStage.action config checks) [.justification, .inactivity]
       state scored →
     OrbitHeadFit config scored pq count bound ∧ OrbitScaleFit scored pq scale ∧
       BaseRewardRoom scored
   /-- The epoch orbit term of the step covers the orbit's issuance in one epoch. -/
-  fits : min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) ≤ step.epochOrbit
+  fits : PqIssuanceFits config state pq budget step.epochOrbit scale count bound
   /-- The cached flag numerators fit before justification and the score updates. -/
   numerator : PqFlagNumeratorFits config state (capMaxAt preset fork).toNat
   /-- The scaled rewards fit at the PQ cap. -/
@@ -1822,7 +1818,7 @@ theorem PqEpochOpen.supplyInputs {config : Config} {checks : SignatureChecks} {s
     {pq : .pq ≤ fork} {scale count bound : Nat}
     (opened : PqEpochOpen config checks start step budget epochs state pq scale count bound) :
     PqEpochSupplyInputs config checks budget step.epochOrbit state pq scale count bound :=
-  ⟨opened.signers, fun scored trace =>
+  ⟨fun scored trace =>
     ⟨(opened.head scored trace).1, fun set read => ((opened.head scored trace).2.1 set read).2.2⟩,
     opened.fits⟩
 
@@ -1871,7 +1867,11 @@ theorem PqRunInputs.of_chain {start : RunStart} {step : BlockStep}
     { fit := opened.fit
       horizon := opened.horizon
       half := opened.half
-      orbitRoom := by omega
+      orbitRoom := by
+        obtain ⟨slack, part, fits⟩ := opened.fits
+        refine ⟨slack, part, fun curve ok => ?_⟩
+        have := fits curve ok
+        omega
       inRange := holds.sets.inRange
       nodup := holds.sets.nodup
       ring := holds.ring
@@ -2071,7 +2071,8 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
           cachedHolds.shaped cachedHolds.wellFormed cachedHolds.resolved
           (by omega) (by omega) (by rwa [processSlot_slot cachedOk])
           (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
-          opened.signers (draws boundary cached cachedOk) (fun before => cachedEpoch ▸ limit before)
+          (signers boundary cached cachedOk) (draws boundary cached cachedOk)
+          (fun before => cachedEpoch ▸ limit before)
           scale count bound
           (fun _ => by
             rw [← cachedEpoch]
@@ -2080,7 +2081,7 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
           cachedHolds.shaped cachedHolds.wellFormed cachedHolds.resolved
           (by omega) (by omega) (by rwa [processSlot_slot cachedOk])
           (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
-          (signers boundary cached cachedOk (Nat.lt_of_not_le pq))
+          (signers boundary cached cachedOk)
           (draws boundary cached cachedOk) (fun before => cachedEpoch ▸ limit before) 0 0 0
           (fun pq' => absurd pq' pq)
   obtain ⟨advancedHolds, fresh⟩ := ChainHolds.of_advanceSlot conditions fits holds within signers
