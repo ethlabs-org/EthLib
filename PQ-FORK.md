@@ -50,9 +50,13 @@ A nonempty orbit can separate this from the balance of the whole current attesti
 
 When the justified epoch `J` precedes the fork epoch `F`, [`get_fork_choice_indices`](https://github.com/ethlabs-org/consensus-specs/blob/77470ef41/specs/_features/pq/fork-choice.md#new-get_fork_choice_indices) returns only the current core, even for an on-time state.
 An orbit-only committee member with 32 ETH adds 32 ETH to the active committee stake and zero to its fork-choice weight in that window.
-The target-count bound over the full active committee therefore requires `F <= J` at PQ.
+The target-count proof assumes `F <= J` at PQ and leaves `J < F` open (r1010c).
+The Byzantine-share bound over the core and orbit does not transfer to core-only weight.
+To cover `J < F`, the Byzantine-share bound would need to count only the core in that window.
 
-At that same spec revision, r999 and r1008 give the following readings of the FFG theorems.
+At `613c2731b`, r999 and r1008 give the following readings of the FFG theorems.
+The two-thirds and one-third indicators compare support to current core balance at PQ and total active balance before PQ (r1011c).
+The one-third indicator still accepts an unrealized justified target without a balance read.
 Accountable safety at PQ concerns one third of the core stake less churn.
 Orbit votes cannot justify a checkpoint.
 Before PQ, each of these sets is still the active set.

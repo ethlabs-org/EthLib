@@ -409,8 +409,8 @@ theorem exists_attesting_of_attestsIn {balanceSource : BeaconState preset fork}
 
 /-- From PQ every validator that attests in the epoch of a state is a voter of fork choice there.
 
-On time the voters are the attesting sets of the state's epoch and the next, so this holds; when
-the state is delayed only the core of its epoch votes, and an orbit member is not counted. Readers
+Once justification reaches the fork, an on-time store counts the current and next attesting sets.
+Before that, or when the state is delayed, only its current core votes. Readers
 take it as a premise (r684). Before PQ it holds by `ForkChoiceVotersCover.of_lt`. -/
 def ForkChoiceVotersCover (config : Config) (store : Store preset fork)
     (state : BeaconState preset fork) : Prop :=
@@ -1066,13 +1066,13 @@ It stands for the current target becoming justified, and asks for two thirds of 
 
 Both products must fit in 64 bits.
 
-The balance is the total active balance of the state of the head, pulled up to the current epoch.
+The pulled-up head supplies current core balance at PQ and total active balance before PQ.
 -/
 theorem willCurrentTargetBeJustified_eq_ok_true_iff {head : Root} :
     store.willCurrentTargetBeJustified config head = .ok true ↔
       ∃ state total support twice thrice,
         store.getPulledUpHeadState config head = .ok state ∧
-        getTotalActiveBalance state = .ok total ∧
+        (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total ∧
         store.computeHonestFfgSupportForCurrentTarget config head = .ok support ∧
         mulChecked 2 total = .ok twice ∧ mulChecked 3 support = .ok thrice ∧
         twice ≤ thrice := by
@@ -1082,7 +1082,7 @@ theorem willCurrentTargetBeJustified_eq_ok_true_iff {head : Root} :
 theorem two_mul_le_three_mul_of_willCurrentTargetBeJustified {head : Root}
     {state : BeaconState preset fork} {total support : Gwei}
     (stateOk : store.getPulledUpHeadState config head = .ok state)
-    (totalOk : getTotalActiveBalance state = .ok total)
+    (totalOk : (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total)
     (supportOk : store.computeHonestFfgSupportForCurrentTarget config head = .ok support)
     (justified : store.willCurrentTargetBeJustified config head = .ok true) :
     2 * total.toNat ≤ 3 * support.toNat := by
@@ -1115,7 +1115,7 @@ theorem willNoConflictingCheckpointBeJustified_eq_ok_true_iff {head : Root} {tar
       target = store.unrealizedJustifiedCheckpoint ∨
         ∃ state total support thrice,
           store.getPulledUpHeadState config head = .ok state ∧
-          getTotalActiveBalance state = .ok total ∧
+          (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total ∧
           store.computeHonestFfgSupportForCurrentTarget config head = .ok support ∧
           mulChecked 3 support = .ok thrice ∧ total < thrice := by
   by_cases unrealized : target = store.unrealizedJustifiedCheckpoint
@@ -1155,7 +1155,13 @@ theorem willNoConflictingCheckpointBeJustified_of_willCurrentTargetBeJustified {
   -- So reaching two thirds implies the weaker test, for a nonzero balance increment.
   have above := two_mul_le_three_mul_of_willCurrentTargetBeJustified stateOk totalOk supportOk
     justified
-  have least := UInt64.le_iff_toNat_le.mp (le_getTotalBalance (getTotalActiveBalance_ok totalOk))
+  have least : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ total.toNat := by
+    by_cases pq : .pq ≤ fork
+    · simp only [pq, ↓reduceDIte, getTotalCoreBalance, bind_ok_iff] at totalOk
+      obtain ⟨_, _, read⟩ := totalOk
+      exact UInt64.le_iff_toNat_le.mp (le_getTotalBalance read)
+    · simp only [pq, ↓reduceDIte] at totalOk
+      exact UInt64.le_iff_toNat_le.mp (le_getTotalBalance (getTotalActiveBalance_ok totalOk))
   have nonzero : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
     Nat.pos_of_ne_zero fun h => positive (UInt64.toNat_inj.mp (by simpa using h))
   obtain ⟨-, thriceVal⟩ := mulChecked_ok_iff.mp thriceOk
