@@ -1158,7 +1158,11 @@ Neither can the two unit tests of `test/pq/unittests/test_fork_choice_upgrade.py
   The epoch-aligned `mem_supportersOf_of_duty_epoch` and `mem_supportersOf_of_duty_epoch_or_accountable` (`FastConfirmation.DutySupport`) keep the condition on the first slot of the epoch and derive the witness by monotonicity.
   The `margin` hypothesis of `isAncestor_getHead_of_duty_epoch` and its variants gains the same conjunct for its interval.
   `VoteAt.accepted_at_next_slot`, before Gloas, keeps its statement.
-- **Proofs that break (census at this head).** `lake build Proofs` stops in `FastConfirmation.SourceWindowMargin`: its private `latest_rank_of_signed` reads `Execution.latest_rank_of_voteAt` and needs the slot premise, and so do its three callers in that module.
+- **The anchor epoch comes from genesis reachability (r840).** A store holds no block below its anchor, so the votes it reads are from the anchor's epoch on.
+  A bare `Store` does not check the fork schedule, so the anchor's epoch comes from the run: `Run.pqForkEpoch_le` (`Transition.ActivationExitOrder`) gives `PQ_FORK_EPOCH ≤ getCurrentEpoch anchorState` from PQ, for an anchor state reached from genesis.
+  `source_surplus_or_historical_evidence_with` (`SourceWindowMargin`), the private `justifiedState_or_evidence` (`HonestHeads`) and `honestHeadsCover_of_viableAt` (`HistoricalCoverage`) derive it from their `genesis` and `pre` premises, then derive each duty-slot fact from it; no public statement changes.
+  The store is untranslated across the upgrade (r763), so a PQ store's anchor is at or after the fork; a cross-fork store would revisit this derivation.
+- **Proofs that break (census at this head).** None: `lake build --wfail EthLib Proofs Exports known-answers` passes.
 - **Upstream's cross-fork vote rule (L3b) agrees with this pin at Heze → PQ (r799).** L3b keys a vote by epoch, strictly, across Gloas, and by fork rank on one side of it.
   At the PQ upgrade both rules give the same result: `latest_messages` survive the upgrade under the Gloas slot rule, and after the tick of the upgrade epoch no target before it is accepted.
 - **Two mismatches with upstream L3b b3, ethereum/EthLib `pq` 6e24e3ca9 (r806).** Both stay open upstream until its b4 and b5.
