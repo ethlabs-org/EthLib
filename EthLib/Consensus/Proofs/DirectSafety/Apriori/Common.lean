@@ -97,8 +97,10 @@ theorem composition_conditional_of_call_ledger
       have reference : refKeys x.state = unslashedKeys x.state :=
         refKeys_of_lt x.state (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps)
           (Nat.lt_trans earlyA (by decide)))
-      have recentOne := recentRefKeys_of_lt one.state.state (EitherCall.fork_lt_pq earlyA earlyB one)
-      have recentTwo := recentRefKeys_of_lt two.state.state (EitherCall.fork_lt_pq earlyA earlyB two)
+      have recentOne :=
+        recentRefKeys_of_lt one.state.state (EitherCall.fork_lt_pq earlyA earlyB one)
+      have recentTwo :=
+        recentRefKeys_of_lt two.state.state (EitherCall.fork_lt_pq earlyA earlyB two)
       rw [reference] at bound
       let cutoff := min one.targetEpoch two.targetEpoch
       let c := exitedBefore x cutoff
