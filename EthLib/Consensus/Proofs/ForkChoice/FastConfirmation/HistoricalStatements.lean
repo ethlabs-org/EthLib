@@ -166,7 +166,7 @@ def VotersInHeadWindow (parentRoot : Root) (first last : Nat) : Prop :=
 
 /-- The voters activated at the target of a vote two epochs after the parent are in the window.
 
-From PQ, so are the voters whose attester record starts at the target.
+From PQ, so are the voters that joined the attesting set at the target.
 
 Every other voter below the parent lies in the window by a proof. -/
 def NewlyActiveVotersInHeadWindow (parentRoot : Root) (first last : Nat) : Prop :=
@@ -178,10 +178,11 @@ def NewlyActiveVotersInHeadWindow (parentRoot : Root) (first last : Nat) : Prop 
     -- The voter is activated at the target in the target state.
     ((∃ voter : Validator, targetState.validators.data[v.toNat]? = some voter ∧
         voter.activationEpoch = attestation.data.target.epoch) ∨
-      -- Or, from PQ, its attester record there starts at the target.
-      ∃ (pq : .pq ≤ fork) (record : AttesterRecord),
-        getAttesterRecord? targetState pq v = some record ∧
-          record.attesterActivationEpoch = attestation.data.target.epoch) →
+      -- Or, from PQ, it joined the attesting set at the target in the target state.
+      ∃ (_ : .pq ≤ fork) (previous : Epoch),
+        previous.toNat + 1 = attestation.data.target.epoch.toNat ∧
+          v ∈ getActiveValidatorIndices targetState attestation.data.target.epoch ∧
+          v ∉ getActiveValidatorIndices targetState previous) →
     v ∈ members
 
 /-- Honest stores do not hold the parent of the anchor before the deadline. -/
