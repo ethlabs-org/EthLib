@@ -287,7 +287,10 @@ theorem syncProposerReward_of_participant {fork : Fork} {a : BeaconState preset 
   · have zero : reward = 0 := by
       simpa [syncParticipantReward, pq] using computed.symm
     subst reward
-    exact ⟨0, by decide, by decide⟩
+    refine ⟨0, ?_, by decide⟩
+    simp only [syncProposerReward, bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff]
+    exact ⟨0, mulChecked_ok_iff.mpr ⟨by decide, by decide⟩,
+      divChecked_ok_iff.mpr ⟨by decide, by decide⟩⟩
   simp only [syncParticipantReward, ite_eq_right pq, bind_ok_iff, liftAccessor_ok, liftArith,
     mapError_ok_iff] at computed
   obtain ⟨_, _, _, _, computed⟩ := computed
