@@ -83,6 +83,8 @@ def syncAggregateVerify (checks : SignatureChecks) (pubkeys : Array BLSPubkey)
 
 /-- From Altair: the reward of each member of the sync committee that signs, for one slot. -/
 def syncParticipantReward (state : BeaconState preset fork) : Except TransitionError Gwei := do
+  -- PQ removed sync committees and their reward weight (`cf229747e`).
+  if .pq ≤ fork then return 0
   let total ← liftAccessor (getTotalActiveBalance state)
   let perIncrement ← liftAccessor (getBaseRewardPerIncrement preset total)
   liftAccessor (liftArith do

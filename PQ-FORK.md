@@ -1,10 +1,32 @@
 # Minimal PQ fork
 
-**Spec pin:** `pq-orbit` at [f57f74a1f](https://github.com/ethlabs-org/consensus-specs/tree/f57f74a1fe06eaa2586e715bb144ba053f877788/specs/_features/pq).
-The protocol rules are unchanged from `0067c1d0b`.
+**Spec pin:** `pq-orbit` at [6a1619b43](https://github.com/ethlabs-org/consensus-specs/tree/6a1619b433320f25002455f1b5e4faad15f01ecb/specs/_features/pq).
 The [store crossing](#fork-choice-rules-across-the-upgrade) is separate from the specification of a store of one fork.
 Entries about seats, the reserve, the freeze or the handover describe `b002504af`.
 The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
+
+## PQ flag rewards use the previous attesting set
+
+Spec `cf229747e` moves the two sync reward units to the source and target flags at PQ.
+Source, target and head weigh 15, 27 and 14 out of 64.
+The proposer still weighs 8, and sync rewards weigh 0.
+Earlier forks keep the Altair weights.
+The proposer inclusion denominator stays 448.
+
+Spec `6a1619b43` divides previous-epoch flag participation by the total stake of that epoch's core and orbit.
+A lighter current orbit cannot raise the previous epoch's reward share above one.
+This changes the flag share, not the all-active-stake input to the base reward.
+The Beacon API uses the same denominator for ideal flag rewards.
+The PQ wrapper bounds and retirement of the signers scenario are separate R4c2 work.
+
+[Ruling r1024](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7593611080)
+sets the public proof forms for the port that follows this executable mirror.
+
+- `newFlagsNumerator` takes the fork so it prices flags as the transition does.
+- `syncParticipantReward_ok` requires a pre-PQ fork for the old exact formula.
+  The uniform bound stays below `2^58` because the PQ reward is zero.
+- `reward_weights_sum_eq_WEIGHT_DENOMINATOR` keeps the Altair identity.
+  A separate theorem will cover the fork-aware identity.
 
 ## Fork choice counts the current core at PQ
 

@@ -306,7 +306,7 @@ def addFlagDelta (state : BeaconState preset fork)
     Except TransitionError (Array Gwei × Array Gwei) := do
   let (rewards, penalties) := deltas
   -- The weight `w` of the flag and the base reward `b` of the validator.
-  let weight := PARTICIPATION_FLAG_WEIGHTS[flagIndex]
+  let weight := participationFlagWeight fork flagIndex
   let base ← liftAccessor (getBaseReward state totalActiveBalance index)
   if participated.getD index.toNat false then
     -- A validator that set the flag earns nothing in a leak.
@@ -327,6 +327,16 @@ def addFlagDelta (state : BeaconState preset fork)
     let scaled ← liftAccessor (liftArith (mulChecked base weight))
     return (rewards, ← addDelta penalties index (scaled / WEIGHT_DENOMINATOR))
 
+/-- The denominator balance of a flag reward.
+
+PQ `get_flag_index_deltas` at `6a1619b43` uses the full set that could set the flag last epoch.
+
+Before PQ, the denominator still uses the active balance of the current epoch. -/
+def flagRewardBalance (state : BeaconState preset fork) : Except AccessorError Gwei := do
+  if .pq ≤ fork then
+    getTotalBalance state (← getActiveValidatorIndicesChecked state (getPreviousEpoch state))
+  else getTotalActiveBalance state
+
 /-- From Altair: the rewards and penalties of each validator for one participation flag.
 
 The flag is the one that the votes of the previous epoch set. -/
@@ -338,10 +348,8 @@ def getFlagIndexDeltas (config : Config) (state : BeaconState preset fork) (alta
   let participating ← liftAccessor (getUnslashedParticipatingIndices state altair
     flagIndex.val.toUInt64 (getPreviousEpoch state))
   let participatingBalance ← liftAccessor (getTotalBalance state participating)
-  let total ← liftAccessor (getTotalActiveBalance state)
-  -- From PQ the base reward reads all active stake, `get_total_active_stake`.
-  --
-  -- The share that set the flag stays over the stake of the attesting set.
+  let total ← liftAccessor (flagRewardBalance state)
+  -- The base reward still reads all active stake at PQ.
   let baseTotal ← liftAccessor (getBaseRewardTotal config state)
   let increment := preset.EFFECTIVE_BALANCE_INCREMENT
   let zeros : Array Gwei := Array.replicate size 0
