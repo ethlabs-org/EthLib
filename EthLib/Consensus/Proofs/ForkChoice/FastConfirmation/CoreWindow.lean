@@ -73,4 +73,26 @@ theorem stake_source_le_add_fall {config : Config} {checks : SignatureChecks}
     exact Finset.sum_congr rfl fun v _ => effectiveBalanceNat_eq_balanceAt source v
   omega
 
+/-- The turnover at `c + 1`: the stake of the source voters that the next epoch's indices, as the
+source holds them, omit (r832 (b)).
+
+From PQ the attesting set of `c + 1` was fixed at the end of `c - 1`, so the source holds it and
+this is the exact difference of the two sets, as `MarginDrift` reads the gap-one case. It
+includes the voters whose exit falls at `c + 1`. -/
+def turnoverNext (source : BeaconState preset fork) : ℕ :=
+  stake (fun v => balanceAt source v.toNat)
+    {v ∈ sourceVoters source |
+      v ∉ getActiveValidatorIndices source (getCurrentEpoch source + 1)}
+
+/-- A later state that holds the source's indices of `c + 1` omits there at most the turnover. -/
+theorem omitted_le_turnoverNext {source later : BeaconState preset fork}
+    (same : getActiveValidatorIndices later (getCurrentEpoch source + 1) =
+      getActiveValidatorIndices source (getCurrentEpoch source + 1)) :
+    stake (fun v => balanceAt source v.toNat)
+        {v ∈ sourceVoters source |
+          v ∉ getActiveValidatorIndices later (getCurrentEpoch source + 1)} ≤
+      turnoverNext source := by
+  rw [same]
+  exact Nat.le_refl _
+
 end EthLib.Consensus.Models.Network
