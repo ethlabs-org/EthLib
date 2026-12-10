@@ -40,7 +40,8 @@ Each case holds the PQ `BeaconState` of the minimal preset in `pre.ssz`, the sig
 
 - `execution_payload_envelope` pins `verify_execution_payload_envelope_signature`.
   A self-build is signed with the XMSS key of the proposer of the latest block, and `builder` with the XMSS key of builder 0.
-  The cases signed at the reserved leaf 0, or with the key of another validator, give `false`.
+  The cases signed at reserved leaf 32,767 or with the key of another validator give `false`.
+  The envelope cases use spec `5e16bff5669d2a7f5118782ff291d9a867cdb801`, whose request container reserves position 8.
 
 - `payload_attestation_message` pins the leanXMSS check of a PTC message in `on_payload_attestation_message`.
   The message of validator 0 is signed over its data under `DOMAIN_PTC_ATTESTER`, with the XMSS key of the validator.
@@ -82,6 +83,11 @@ The withdrawal cases follow `test_builder_withdrawable_with_queue_longer_than_a_
 - Commit: `a8195ff421d1863dfcca8119d5cde6001b366ace`
 - leanXMSS: `py-lean-pq` `0.23.0b3`, a beta that uses pruned keys in these tests.
 
+Fixtures that the request layout did not change keep their original source pins.
+The original ring pin is `bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590`.
+The deposit reference tests use `06c2a06766dfbeb8e28bc5bbcb201c2906a32e56`.
+The rank reference tests use `a8b0e5ed63eca81e03eada2e77130bee3a79f6e1`.
+
 In a checkout of that commit, link the generator in as a test package, build the specification and run the tests.
 Below, `$ETHLIB` is the root of an EthLib checkout and `$OUT` an empty directory.
 
@@ -96,7 +102,6 @@ PQ_VECTORS_OUT="$OUT" PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovide
 Then copy the `general` and `minimal` directories of `$OUT` here; two runs give the same bytes.
 
 The reference tests use the command below, with `make build` done at their recorded commit.
-All cases use the commit above.
 The builder and pending deposit cases are in the Gloas test directory and run with `--fork=pq`.
 
 ```bash
