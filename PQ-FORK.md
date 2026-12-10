@@ -2458,6 +2458,13 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   9762 confirmed it on mainline (r489), and F2's kernel control checks it on the standard axioms: `review/pq-unit3-receiver/TargetExitControl.lean` on `work/fradamt/pq-unit3-target-exit-control` at 1bd753116.
   Rewards also accrue over the exit-queue delay, which no constant bounds.
 
+**Root form of the fit (r944; cross-family review pending).** `processRewardsAndPenalties_total_of_root` (`Totality/Rewards`) replaces `RewardsFit` by `RewardsFitRoot … slack`, whose numerator reads the square root of the total instead of the budget increments.
+- It takes `ParticipatingWithin config state altair slack`: each flag's participating balance is at most the base reward total plus `slack`.
+- `ParticipatingWithin.of_exitingStake` gives it from PQ under `exitingStake ≤ slack`. At the upgrade epoch the merge exits the unregistered validators, so `exitingStake` is large there while the previous attesting set is empty; `ParticipatingWithin` still holds with the slack of the other epochs.
+- `rewardsFitRoot_mainnet` proves the fit at every fork's cap for `slack ≤ 4 · 10^16` Gwei, at a budget of 2^57 Gwei and scores up to 2^21. The largest slack that fits is about 4.278 · 10^16 Gwei.
+- `processRewardsAndPenalties_total` keeps its statement; both are wrappers of one core over `RewardsFitBase`.
+- The slack is still open, for the reason below.
+
 **What closes it.** A proved bound `exitingStake ≤ 2 · 10^16` Gwei at each PQ epoch boundary of a run.
 - `flagNumerator_mainnet_pq` (`Totality/Rewards`) is ready: from that bound it shows the numerator fits at 8192 ETH and 2^57 Gwei.
 - The bound needs F2's open law `R` (the rise of an exiting validator's effective balance after its exit is booked), a floor on the effective balance an exit is booked at, or a floor on the curve total.
