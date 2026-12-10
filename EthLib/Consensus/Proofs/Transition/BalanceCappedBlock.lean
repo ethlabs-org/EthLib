@@ -380,11 +380,12 @@ private theorem rise_applyDeposit {pubkey : Cryptography.Bls.BLSPubkey}
     (computed : applyDeposit config checks state pubkey withdrawalCredentials amount signature =
       .ok after)
     {index : Nat} (inside : index < state.validators.data.size) : Rise index state after := by
-  rcases applyDeposit_cases computed with rfl | ⟨_, _, _, rfl | ⟨-, added⟩, -, rfl⟩ | ⟨_, computed⟩
+  rcases applyDeposit_cases computed with rfl | ⟨_, _, _, rfl | ⟨-, added⟩, -, rfl⟩ | ⟨early, computed⟩
   · exact Rise.refl _ _
   · exact Rise.of_eq rfl rfl index
   · exact (rise_addValidatorToRegistry added inside).trans (Rise.of_eq rfl rfl index)
-  · rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  · rcases applyPendingDeposit_cases_of_lt_pq (Nat.lt_trans early (by decide)) computed with
+      rfl | ⟨_, raised⟩ | ⟨_, added⟩
     · exact Rise.refl _ _
     · exact rise_increaseBalance raised index
     · exact rise_addValidatorToRegistry added inside
@@ -424,7 +425,8 @@ private theorem rise_processBlsToExecutionChange {signed : SignedBLSToExecutionC
   refine ⟨rfl, ?_⟩
   simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance,
     hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential,
-    executionCredentials_prefix, bls, bls_ne_compounding, eth1_ne_compounding]
+    executionCredentials_prefix, bls, bls_ne_compounding, eth1_ne_compounding, Bool.and_false,
+    Bool.false_eq_true, ↓reduceIte]
 
 /-! ## Steps that keep the validator and its balance -/
 
