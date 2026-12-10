@@ -407,7 +407,9 @@ private theorem seats_of_upgradeNext {pre : ForkedBeaconState preset}
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
     intro r member
-    obtain ⟨-, -, each⟩ := computeAttesterRecords_spec (upgradeToPq_attesterRecords upgraded)
+    obtain ⟨_, -, mergeOk, -, -⟩ := upgradeToPq_merged upgraded
+    obtain ⟨-, -, each⟩ :=
+      computeAttesterRecords_spec (upgradeToPq_attesterRecords upgraded mergeOk)
     exact (each r (by simpa [records] using member)).2.1
   case pq =>
     simp only [upgradeNext] at computed
