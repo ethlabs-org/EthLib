@@ -54,7 +54,8 @@ inductive Handles (config : Config) (checks : SignatureChecks) (sources : BlockS
     -- A tick sets the store to the time, which must fit in 64 bits.
     --
     -- That time must not lie before the clock of the store.
-    store.timeMs.toNat ≤ time → time < 2 ^ 64 → store.onTick config time.toUInt64 = .ok after →
+    store.timeMs.toNat ≤ time → time < 2 ^ 64 →
+      store.onTick config time.toUInt64 checks = .ok after →
       Handles config checks sources time view store after
   /-- The store after admitting a block of the view. -/
   | block {after : Store preset fork} {signed : SignedBeaconBlock preset fork} :
@@ -151,8 +152,8 @@ theorem Handles.checkpointStates_of_found {checks : SignatureChecks}
     (found : store.checkpointStates[checkpoint]? = some state) :
     after.checkpointStates[checkpoint]? = some state := by
   cases handles with
-  | tick _ _ step => exact (Store.onTick_checkpointStates_latestMessages step).1 ▸ found
-  | block _ step => exact (Store.onBlock_checkpointStates_latestMessages step).1 ▸ found
+  | tick _ _ step => exact (Store.onTick_checkpointStates_latestMessages step).1.1 found
+  | block _ step => exact (Store.onBlock_checkpointStates_latestMessages step).1.1 found
   | blockAttestation _ _ _ _ step => exact Store.onAttestation_checkpointStates_of_found step found
   | blockAttesterSlashing _ _ _ _ step =>
     exact (Store.onAttesterSlashing_checkpointStates_latestMessages step).1 ▸ found
@@ -552,25 +553,26 @@ theorem exists_getForkchoiceStore (config : Config) {state : BeaconState .mainne
   exact ⟨_, rfl⟩
 
 /-- A store ticks to a time in its current slot by setting its clock to that time alone. -/
-theorem onTick_sameSlot {store : Store preset fork} {slot : Slot} {timeMs : UInt64}
+theorem onTick_sameSlot {checks : SignatureChecks}
+    {store : Store preset fork} {slot : Slot} {timeMs : UInt64}
     (current : store.getCurrentSlot config = .ok slot)
     (slotted : computeSlotAtTimeMs config store.genesisTimeMs timeMs = .ok slot) :
-    store.onTick config timeMs = .ok { store with timeMs } := by
-  have caught : Store.catchUp config store slot = .ok store := by
+    store.onTick config timeMs checks = .ok { store with timeMs } := by
+  have caught : Store.catchUp config store slot checks = .ok store := by
     rw [Store.catchUp]
     simp [current, bind, Except.bind, pure, Except.pure]
   have later : ({ store with timeMs } : Store preset fork).getCurrentSlot config = .ok slot := by
     simp [Store.getCurrentSlot, slotted, Except.mapError]
-  have ticked : store.onTickPerSlot config timeMs = .ok { store with timeMs } := by
+  have ticked : store.onTickPerSlot config timeMs checks = .ok { store with timeMs } := by
     simp [Store.onTickPerSlot, current, later, computeSlotsSinceEpochStart,
       computeStartSlotAtEpoch_computeEpochAtSlot, bind, Except.bind, pure, Except.pure,
       Except.mapError]
   simp [Store.onTick, slotted, caught, ticked, Except.mapError, bind, Except.bind]
 
 /-- A store whose clock has a slot ticks to its own time and stays as it is. -/
-theorem onTick_timeMs {store : Store preset fork} {slot : Slot}
+theorem onTick_timeMs {checks : SignatureChecks} {store : Store preset fork} {slot : Slot}
     (current : store.getCurrentSlot config = .ok slot) :
-    store.onTick config store.timeMs = .ok store := by
+    store.onTick config store.timeMs checks = .ok store := by
   have slotted : computeSlotAtTimeMs config store.genesisTimeMs store.timeMs = .ok slot := by
     unfold Store.getCurrentSlot at current
     cases computed : computeSlotAtTimeMs config store.genesisTimeMs store.timeMs with

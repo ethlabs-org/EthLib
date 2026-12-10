@@ -533,7 +533,7 @@ theorem exists_votes_execution {anchorState : BeaconState preset fork}
     rw [Store.getCurrentSlot, show ticked.timeMs = deadline.toUInt64 from rfl,
       show ticked.genesisTimeMs = store.genesisTimeMs from rfl, slotted]
     rfl
-  have onTicked : store.onTick config deadline.toUInt64 = .ok ticked :=
+  have onTicked : store.onTick config deadline.toUInt64 .acceptAll = .ok ticked :=
     onTick_sameSlot startSlot slotted
   have tickedTime : ticked.timeMs.toNat = deadline := by
     simp only [ticked, Nat.toUInt64_eq, UInt64.toNat_ofNat']
