@@ -1209,8 +1209,9 @@ theorem blockBalanceReplay_result {fork : Fork} (s t : BeaconState preset fork)
       bind, Except.bind, pure, Except.pure]
     repeat' (split at requestsReplay <;> simp_all)
 
-/-- The balances that the upgrade to PQ may move: those of the sources of the consolidation
-entries of a Heze state, read before the merge. -/
+/-- The balances that the upgrade to PQ may move.
+
+They are the balances of the sources of a Heze state's consolidation entries, before the merge. -/
 def mergeLimit (s : ForkedBeaconState preset) : Nat :=
   if heze : .hegota ≤ s.fork then
     (((s.state.validatorPqRegistrations heze).data.toList.filter
@@ -2474,8 +2475,9 @@ private def mergeSources (pre : BeaconState preset .hegota) : Finset Nat :=
   (((pre.validatorPqRegistrations (by decide)).data.toList.filter
     (isPqConsolidation ·.pqData)).map (·.validatorIndex.toNat)).toFinset
 
-/-- What the merge keeps against the Heze state: the registry size, a fall only at a source, and
-no larger total. -/
+/-- What the merge keeps against the Heze state.
+
+It keeps the registry size, lowers a balance only at a source, and raises no total. -/
 private def MergeDrop (pre b : BeaconState preset .hegota) : Prop :=
   b.balances.data.size = pre.balances.data.size ∧
     (∀ i, actualBalanceAt ⟨.hegota, b⟩ i < actualBalanceAt ⟨.hegota, pre⟩ i →
@@ -2531,7 +2533,8 @@ private theorem MergeDrop.source_step {pre b b1 b2 b3 : BeaconState preset .hego
     intro j
     by_cases at_ : j = target.toNat
     · subst j
-      simp only [actualBalanceAt, BeaconState.putBalance, Array.getElem?_set_self insideT, Array.getElem?_eq_getElem insideT, Option.map_some,
+      simp only [actualBalanceAt, BeaconState.putBalance, Array.getElem?_set_self insideT,
+        Array.getElem?_eq_getElem insideT, Option.map_some,
         Option.getD_some, ↓reduceIte]
       rw [UInt64.toNat_add, Nat.mod_eq_of_lt fits]
     · simp [actualBalanceAt, BeaconState.putBalance, Ne.symm at_, at_]
@@ -3902,9 +3905,7 @@ theorem funding_sum_zipIdx (vs : List Validator) (f : Validator → Nat → Nat)
 
 /-- The active stake of a state is at most its funded stake.
 
-The keys of the registry must be distinct, so each active key weighs its own validator.
-
-From PQ the members of the attesting sets must be active positions of the registry.
+The keys of the registry must be distinct, and from PQ each attesting set member an active position.
 
 Each position of the registry must fit 64 bits.
 
@@ -5324,10 +5325,7 @@ Deposits to such a key are applied, not postponed, and stay within the churn.
 
 The withdrawn credit is still that of the sources of the state's own queue.
 
-The churn is at most the deposit cap, whose flag must be set from Gloas on.
-
-From PQ the withdrawal delay must be positive, or an entrant that exits at once could withdraw
-within the pass. -/
+The churn is at most the deposit cap, whose flag must be set from Gloas on. -/
 theorem funding_pending_funded_extra {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork) (gloas : Bool) (flag : gloas = false → fork < .glamsterdam)
     (matched : BalancesMatch s) (ordered : ExitsOrdered s)
@@ -5341,6 +5339,7 @@ theorem funding_pending_funded_extra {fork : Fork} {s t : BeaconState preset for
         Apriori.depositCapFor config gloas +
         withdrawnConsolidationCredit ⟨.deposits, ⟨fork, s⟩, ⟨fork, t⟩, 0, 0⟩ :=
   funding_pending_funded_with electra gloas flag matched ordered extra later
+    -- From PQ the delay must be positive, or an entrant that exits at once withdraws in the pass.
     (fun e _ _ _ computed => fundingStep_applyPendingDeposit positive e computed) ok
 
 private theorem funding_pending_funded {fork : Fork} {s t : BeaconState preset fork}
