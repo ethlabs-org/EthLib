@@ -467,9 +467,7 @@ private theorem setup_evalDistEq (g₁ : G₁) (g₂ : G₂) (i : Fin n) (b : Fi
     simp only [simulateQ_HasQuery_query]
     change ((fun z => (z.1, (Security.MultiState.init, z.2))) <$>
       viewHash g₂ (a • g₁) ((fun _ => none, 0) : (G₁ → Option F) × ℕ)) >>= _ = _
-    simp only [viewHash, Functor.map_map]
-    rw [bind_map_left]
-    rfl
+    simp only [viewHash, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind]
   rw [← h1]
   -- Split the keys at `i`; every other key proves in the guess as it does in the game.
   obtain ⟨pre, post, hL⟩ := List.append_of_mem (List.mem_finRange i)
@@ -490,14 +488,16 @@ private theorem setup_evalDistEq (g₁ : G₁) (g₂ : G₂) (i : Fin n) (b : Fi
       have hj := hl j (by simp)
       simp only [List.mapM_cons, hj, ↓reduceIte, Function.update_of_ne hj,
         ih fun j' h' => hl j' (by simp [h'])]
-  simp only [guessProofs, honestProofs, hL, List.mapM_append, List.mapM_cons, eq_self_iff_true,
+      rw [Function.update_of_ne hj]
+  simp only [guessProofs, honestProofs, hL, List.mapM_append, List.mapM_cons,
     ↓reduceIte, Function.update_self, hstep pre hpre, hstep post hpost, bind_map_left, map_bind,
     bind_assoc, pure_bind]
+  rw [Function.update_self]
   -- The hash of `a • g1` moves past the keys before `i`.
   exact (run_viewImpl_mapM_query_comm g₂ (Function.update b i a) (a • g₁)
     (Function.update b i a) (fun j => Function.update b i a j • g₁) pre _ _).symm
 
-omit [DecidableEq M] [AddCommGroup G₁] [Module F G₁] in
+omit [DecidableEq M] [CommRing F] [SampleableType F] [AddCommGroup G₁] [Module F G₁] in
 /-- The key table with the honest key alone, read as a map. -/
 private theorem keyView_withKey (pk : G₁) (t : F) :
     keyView (⟨[(pk, t)], [], 1⟩ : Security.State F G₁) =
@@ -555,7 +555,7 @@ private theorem guessRunAt_evalDistEq (scheme : Scheme G₁ G₂)
     refine bind_congr fun b => ?_
     rw [Functor.map_map, ← keyView_withKey]
     change (viewShow i ∘ Prod.map id MultiState.view) <$> _ = _
-    rw [← Functor.map_map, map_view_run]
+    rw [comp_map, map_view_run]
     rfl
   rw [e1]
   -- Draw the guess and the other keys before the scalar.
@@ -568,7 +568,7 @@ private theorem guessRunAt_evalDistEq (scheme : Scheme G₁ G₂)
         (Security.MultiState.init, (fun _ => none, 0)) := by
     unfold multiRunAt
     change (viewShow i ∘ Prod.map id MultiState.view) <$> _ = _
-    rw [← Functor.map_map, map_view_run]
+    rw [comp_map, map_view_run]
     rfl
   have h3 := EvalDistEq.map_congr (viewShow i) (setup_evalDistEq scheme.g₁ scheme.g₂ i b a
     (multiRun adversary fun j => Function.update b i a j • scheme.g₁))
@@ -586,7 +586,7 @@ theorem multiForgeAdvantage_le (scheme : Scheme G₁ G₂) (adversary : MultiAdv
       prEvent ($ᵗ F >>= fun a => (fun z => wins scheme (a • scheme.g₁) z.2.1 z.1 = true) <$>
         guessRunAt F scheme adversary a) := by
     let : MeasurableSpace F := ⊤
-    rw [forgeAdvantage_eq_lintegral, prEvent_bind_eq_lintegral_of_discrete]
+    rw [forgeAdvantage_eq_lintegral, prEvent_bind_of_discrete]
     refine MeasureTheory.lintegral_congr fun a => ?_
     rw [guessRunAt, map_bind, prEvent_bind_eq_lintegral_of_discrete]
     refine MeasureTheory.lintegral_congr fun t => ?_
