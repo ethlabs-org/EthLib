@@ -22,6 +22,25 @@ namespace EthLib.Consensus
 
 variable {preset : Preset}
 
+/-- The inclusive window has at most `n` slots, counting a reversed window as empty. -/
+def WindowWithin (n : Nat) (first finish : Slot) : Prop :=
+  finish.toNat + 1 ≤ first.toNat + n
+
+/-- Restricting either end preserves the slot bound. -/
+theorem WindowWithin.inner {n : Nat} {first finish low high : Slot}
+    (short : WindowWithin n first finish) (left : first ≤ low) (right : high ≤ finish) :
+    WindowWithin n low high := by
+  unfold WindowWithin at *
+  have := UInt64.le_iff_toNat_le.mp left
+  have := UInt64.le_iff_toNat_le.mp right
+  omega
+
+/-- Slot numbers are 64 bits, so this bound includes every window. -/
+theorem windowWithin_top (first finish : Slot) : WindowWithin (2 ^ 64) first finish := by
+  unfold WindowWithin
+  have := finish.toNat_lt
+  omega
+
 /-- A member of `S` or `T` outside the core of `S` is in an orbit or in the core turnover. -/
 theorem mem_turnover_of_not_core {S T : AttestingSet preset} {v : ValidatorIndex}
     (voter : v ∈ S.members ∨ v ∈ T.members) (notCore : v ∉ S.core.data.toList) :

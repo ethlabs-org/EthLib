@@ -500,7 +500,11 @@ These transition laws change statement at PQ (R3, r728–r731, `work/fradamt/pq-
   - **Option 1 (r905, r925–r928): every set is the store's own counted members, with no item 4.** The caller's supporters, equivocators and adversary cover are counted members of its windows, and its maximum weighs them (`stake_le_computeCommitteeWeightBetweenSlots_of_reads`). The discount bound reads the counted members of the parent's window. `callerCounted` and `receiverCounted` are gone from both public theorems. From PQ every window weighs its counted members, with no whole-epoch shortcut.
   - **Each receiver window set is inside its caller counterpart (r928 (a)).** Near the parent both stores read the same committees: each read's shuffling source runs from the shared parent state, and `RunKept.committees_agree` with `RingApart.of_window` keeps the fixed inputs, with the replays never compared. On those same members the receiver counts no voter that the caller does not: its epoch is not before the caller's, and `getForkChoiceIndices` reads the sets of `e_s` and `e_s + 1` while on time and the core of `e_s` once delayed (`forkChoiceIndices_subset`, `countedMembers_subset_of_indices`).
   - The earlier conditional gap of r905/r913 rested on item 4. Item 4 failed only when a read window held a voter held only in the next set, and option 1 removes it. **HistoricalAnchor's funding of the charge (`surplus_of_charged`, R3) is still open until R3's absorbing head lands.**
-  - **Open:** `callerReads`, from PQ the caller reads each window near the parent that the receiver reads. The new window runs past the caller's slot, where nothing yet proves that its head state's `processSlots` succeeds. Route: PQ `processSlots`/`processEpoch` totality (r741, r818), as for `ReceiverCommitteeWindowsRead`. Owner: R1 (r905).
+  - **PQ committee-read totality (r955, form [#14/7581093783](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7581093783)):** `callerReads` is discharged. New module `FastConfirmation.WindowReads`:
+    - `Store.getSlotCommittee_exists_of_source`: a slot reads in a shuffling source that holds its epoch's set, with well formed sets, a registry within the limit, and a fitting seed. This is `getBeaconCommittee_exists`, which holds at every fork.
+    - `Store.Reachable.getCommitteesBetweenSlots_exists_of_pq`: a reachable store reads every window of a known head from the anchor's slot on. Each block state holds its ring window and well formed sets (RingStore, AttestingSetsHold), and `RingHolds.of_processSlots` and `AttestingSetsWellFormed.of_processSlots` carry both to a processed source.
+    - **Statement change (r968):** `source_surplus_or_historical_evidence_with` takes `pqWindows` (the committee windows fit) and `callerAdvances` from PQ. `RingWindow.seedRoom` supplies the lookahead bound. The run from genesis supplies the anchor's ring and well-formed sets.
+    - **Open, narrower:** `callerAdvances : ShufflingSourcesAdvance`, that each behind shuffling source processes to its epoch's start within the registry limit. Route: R1's `processEpoch_exists_ok_of_run` (8062e9aa8) through `processSlots_exists_ok`, given a store-level run bound: every held block state is a bounded run state. Of `PqRunInputs`, `fit` (R4c's √total route), `horizon`, `half`, `orbitRoom` and `PqEpochInputs` stay open. The same lemma discharges HistoricalTransport's `ReceiverCommitteeWindowsRead` and HistoricalCoverage's `windowsRead` to the receiver's `ShufflingSourcesAdvance` (R3 wires it).
   - The receiver's full maximum takes HT's open `CheckpointVoterTotalsRead` (r886).
   - **Mixed-case charge (r908, r913, r927):** the surplus carries `+ 2 · voterLossIn caller receiver config source window`. That is the stake of the voters of the source in the receiver's window that the caller counts and the receiver does not. A delayed (stale-read) store omits the members of the set of `e_s` outside its core, so these are the honest supporters, parent voters and new members that it no longer counts. It is 0 for an empty window, 0 before PQ (`voterLossIn_of_lt`), and 0 unless the caller is on time and the receiver delayed (`voterLossIn_eq_zero_of_sameDelay`).
     - Bounds: `voterLossIn_le_windowTurnover` bounds it by the stake of the window's members in the orbit of `S`, the orbit of `T`, or `core(T) \ core(S)`, where `S` and `T` are the source's sets of `e_s` and `e_s + 1`. It reads the pure containment `mem_turnover_of_not_core` (ForkChoice.VoterTurnover), which MarginDrift shares (r929, r932). `voterLossIn_le_voterLossBound` gives a receiver-uniform bound from the source alone, its two orbits plus the core turnover, whose reads succeed for a checkpoint state of a reachable store. A consumer charges `2 · B` to the caller's shift and recovers the uncharged surplus by `surplus_of_charged`.
@@ -513,7 +517,15 @@ These transition laws change statement at PQ (R3, r728–r731, `work/fradamt/pq-
       | a window straddling two epochs | 0.39% | 25% | 100% |
 
       Each row is before the doubling. The turnover adds at most `(c + TAB/2^17 + D)/A ≈ 0.025% + D/A` when the window meets `e_s + 1`. That figure prices `update_core`'s entry budget at source balances, which assumes effective balances unchanged from that transition to the source, and it is not a Lean lemma. **With 8192 ETH orbits the full-epoch charge, 2 × 50%, exceeds any margin, so this route gives no mixed-case PQ confirmation there.** No necessary margin is claimed.
-    - **Open (r939): the short-window discharge.** The caller's shift fixes one charge `B` before the windows it covers are quantified, so a short window cannot use its smaller capacity. The route is to parameterize the admissible windows by a maximum length `n`, with receiver guards, through SourceWindowMargin, sharing `n` with MarginDrift, and to keep the universal form as a corollary.
+    - **Short-window capacity (r939).** `WindowWithin n first finish` counts both endpoints; a reversed window is empty. `voterLossIn_le_capacity` bounds the lost stake by `n * c * maxBalance`. `WindowCapacity` bridges the receiver's successful slot read to `slotCommitteeMembers`; the reachable store's held states inherit `AttestingSetsSized` from the run, so `c = 256` on mainnet from PQ. `maxBalance` bounds effective balances at the source, not just orbit balances. These are capacity-only shares of `A = 2^25 ETH`, before doubling the charge:
+
+      | Slots | Seats | `maxBalance = 32 ETH` | `2048 ETH` | `8192 ETH` | Capacity at `8192 ETH` |
+      |---:|---:|---:|---:|---:|---:|
+      | 1 | 256 | 0.0244140625% | 1.5625% | 6.25% | 2,097,152 ETH |
+      | 8 | 2,048 | 0.1953125% | 12.5% | 50% | 16,777,216 ETH |
+      | 32 | 8,192 | 0.78125% | 50% | 200% | 67,108,864 ETH |
+
+      At 32 slots and 8192 ETH per seat, capacity alone gives twice the active stake: it provides no useful loss limit below `A`. This does not predict an actual loss. The separate turnover bound can be tighter. SWM remains generic in `B`; using the same `n` for every admissible receiver window and the drift reserve is the remaining caller-side obligation.
     - **Open strengthening:** `update_core` keeps the 6144 largest effective balances in the core, so with a full, settled core `E_o ≤ A/6144`, about 5461 ETH at `A = 2^25 ETH`. That gives one orbit at most `A/3`. Entry is churn-limited, so this is a run invariant still to be proved.
 - `FastConfirmation.RootViability` (L6; forms [#14/7573819511](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7573819511), r871, and [#14/7579100908](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7579100908); **cross-family review pending**, r890). R4b's flag-position (371d1ad0f, r948) lets it drop the private `anchorRange` that a0f9b8766 added (r902, r949).
   - `active_eq_of_common_origin` reads activity through `RunKept.activeIndices` under `RingApart.of_window`: from PQ both states end at most one epoch after the origin's. 5a0e6ef33's two epochs would let the transition at `E + 1` overwrite E's ring slot.
@@ -549,9 +561,9 @@ These transition laws change statement at PQ (R3, r728–r731, `work/fradamt/pq-
   - **Statement change:** it takes `lookahead : MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD` and `sets : AttestingSetsWellFormed x.state`. Each vote reads an intermediate state of the run, which `Run.attestingSetsWellFormed` covers. It drops the unread `holds : Invariant x.state` (r873). No PQ coverage is lost: `sets` holds by `.of_lt` from a pre-PQ start, and `lookahead` holds on mainnet and minimal. Its reader is PlausibleLiveness.
 - `FastConfirmation.HistoricalAnchor` (lane E, [#14/7576785946](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7576785946); cross-family review pending, r890): ported to the ring.
   - The committee reads (`computeCommitteeWeightBetweenSlots`, `getCommitteesBetweenSlots`) and the vote tally (`tallyVotes`) take `config`, and `WindowExitBoundWith` takes `(config := config)`.
-  - **Statement change:** `isAncestor_getHead_of_historical_anchor_with` gains SourceWindowMargin's PQ-guarded premises and passes them unchanged; after R4a's option 1 (r955) these are `ringWindow`, `voterTotals` and `callerReads` to `source_surplus_or_historical_evidence_with`.
-  - `isAncestor_getHead_of_historical_anchor` holds only before Gloas, so it discharges all five with `fork < .pq` and keeps its statement.
-  - HistoricalCoverage (R3, r904/r906) passes the five premises: `ringWindow`, `voterTotals : CheckpointVoterTotalsRead`, and `NearWindowCounts` (the caller reads for each near up-to-date receiver, from the call to the horizon; after R4a's option 1, r955, it keeps only `callerReads`). `honest_vote_of_caller_margin` no longer takes `sound` or `callerCounted`. `StepCtx` and `callInvariant_*` carry `voterTotals` and `counts`.
+  - `isAncestor_getHead_of_historical_anchor_with` passes `ringWindow`, `voterTotals`, `pqWindows` and `callerAdvances` to `source_surplus_or_historical_evidence_with`.
+  - `isAncestor_getHead_of_historical_anchor` holds before Gloas and discharges all four with `fork < .pq`.
+  - HistoricalCoverage supplies `pqWindows` from `fit`. Its `NearWindowCounts` gives `callerAdvances` for each near up-to-date receiver from the call to the horizon. `StepCtx` and `callInvariant_*` carry `voterTotals` and `counts`.
   - r908/r913/r925/r927 (`2 · voterLoss`): **HistoricalAnchor charges it against the caller's slack, generic in a bound `B`.** `isAncestor_getHead_of_historical_anchor_with` takes `{B}`, the margin `… + (shift + 2 · B) < …`, the drift at `shift`, and `lossBound : voterLossIn callerStore receiverStore config source window ≤ B` on the receiver's window (r955). `surplus_of_charged` turns SourceWindowMargin's charged surplus into the uncharged one that `ancestor_head_of_window_margin` reads. Adding `2 · voterLoss` to the drift's right side alone would not give the surplus (HistoricalStatements:239–241). The pre-Gloas form takes `B := 0` (`voterLoss_of_lt`) and keeps its statement.
     - HistoricalCoverage is generic in `B` too: the margin carries `shift + 2 · B`, and from PQ `VoterLossWithin parentRoot parent u n source B time` bounds `voterLossIn` on each receiver's window, for a `B` fixed first, each near up-to-date receiver with successful reads (the guards of `NearWindowCounts`), from the call on. Pre-Gloas callers pass `B := 0`. `MemberObligations` (ConfirmedCalls) carries `∃ shift B` with the charged margin and the PQ-gated `VoterLossWithin`; a pre-PQ member gives `B := 0`, so the obligation is no stronger there.
     - **One possible discharge:** under its hypotheses (a reachable store's checkpoint source, its registry within the limit, the receiver's epoch at or after the caller's, the source's next epoch read), `voterLossIn_le_voterLossBound` (R4a) gives `B := voterLossBound source`, a bound that reads only the source. It is provisional (r927: it will restrict to the caller's window); only the instantiation moves.
@@ -757,6 +769,8 @@ Retired or changed by the port of the base reward total and the handover (r614, 
     A positive orbit candidate count already implies at least 16 ETH under the candidate floor, so only a zero count needs the absolute term.
     Carrying core sizing in `ChainHolds` could reduce the absolute floor to 2 ETH; a numerical law for loss of active stake could remove it.
   - **Historical before `6a1619b43`: 2,078 epochs under the old weights, candidate floor and zero-slack signer premise (r979–r981, r987).** The figures below describe that version only.
+    The r1004 wrapper `processSlotsAcross_exists_ok_of_scenario_pqMainnet` used the law R scenario premise (r1004h): for each rewarded flag, previous signer stake could not exceed the current attesting balance.
+    The 1,894-epoch wrapper above replaces that PQ premise with a bound against the active registry and allows 19,456 ETH of slack.
     - The wrapper assumed that each rewarded flag weighed at most the current attesting balance; `le_getBaseRewardTotal` bounded that balance by the active registry stake used by the base reward curve.
       `ParticipatingWithin` ranges over the three weighted flags: bit 3 can be set independently in a participation byte, but the rewards loop never reads it.
     - At the 8192 ETH cap and a budget of 2^57 Gwei, the largest flag numerator is at most `8192 * 26 * 64 * (379625062 + 2) = 5174854504415232 < 2^64`.
@@ -2408,6 +2422,50 @@ The replacement for the FAR-activation suffix is recorded under "Fast confirmati
   - `processEpoch_registryCut` lists `.seats` after `.pendingConsolidations`.
 - `processEpoch_trace`, `processEpoch_cut`, `processEpoch_eq_run` and `action_cases` keep their statements.
 - Ruled at r475 ([#13/7551487155](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7551487155)), in the form [#13/7551433038](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7551433038).
+
+## Ring: accountable safety counts the core only
+
+`PqRing.AccountableSafety` restates its vote certificate over the core of a ring epoch (r1008, r1019, r1019a; spec [613c2731b]).
+The spec now justifies with the core's target votes against the core's stake, and orbit votes no longer count.
+Cross-family review pending (a5f9).
+
+- **Certificate (`Finalization`).**
+  - Before: `counted : signers ⊆ (set.core ++ set.orbit).toFinset` and `supermajority : 2 · Σ_{core ++ orbit} w ≤ 3 · Σ_signers w`.
+  - After: `counted : signers ⊆ set.core.toFinset` and `supermajority : 2 · max (Σ_core w) EFFECTIVE_BALANCE_INCREMENT ≤ 3 · Σ_signers w`, the floor of `get_total_core_balance`.
+  - A signer is an attesting candidate at the state: active at the epoch and not slashed (`get_attesting_candidates`).
+  - Counterexample to the old form (R4c2, r1008, arithmetic): core {A} at 32 ETH, orbit {B} at 64 ETH.
+    A alone justifies under the spec (3·32 ≥ 2·32) and fails the full-set test (3·32 < 2·96).
+    B alone met the old test but the spec justifies nothing (3·1 < 2·32); the new certificate excludes B, since every signer is a core member.
+- **A3 and A4.** `accountable_safety` and `no_conflict_of_byzantine` bound the first core's weight by three times the common signers' weight, plus twice the weight only the first core holds and once the weight only the second holds.
+  So a third of the core stake is slashable, less core turnover.
+- **Keys (r1019a).** `checkpoint₁/₂`, a finalized checkpoint at most the epoch of `X`, become `inX : ∀ i ∈ common, i < |validators of X|`, and `RegChain` becomes `KChain`.
+  The certificate no longer derives "the common signers existed at `X`" from a finalized checkpoint, so the caller supplies it.
+  The ring model has no finality step, and its candidates carry no eligibility stamp, since `get_attesting_candidates` reads activity only.
+  Key equality follows from `KStep.fresh`: a registration appended after `X` names a newer index.
+  The key's existence is K0 (`KChain.registered_of_active`), from `Exited F` at `X` and `F ≤ e₁`.
+  The checkpoint form would need an eligibility stamp in `KStep` and the monotone finalized epoch; it is an optional Keys row, open and unowned.
+- **A2′ (`core_turnover`).** The core's turnover reads core-specific churn.
+  - Before: one `updateCore` adds at most `core_entry_balance + rate/2`, with `rate` the consolidation churn.
+  - After: it adds at most `core_entry_balance + get_core_entry_churn_limit + leftWeight`, and displaces at most what it adds.
+  - `leftWeight` is the weight of the old core members that are no longer candidates, exited or slashed.
+    Their seats refill outside the churn limits, funded by that weight (613c2731b `update_core`), so the old bound can fail when a member of a full core leaves.
+  - The proof is ported onto `admitEntrants` inside the module; `PqRing.Entry` is not read.
+- **`accountable_safety_next`.** The turnover across one update is `5 · leftWeight + 3 · (core_entry_balance + entry churn)`, replacing the two orbit terms, twice the non-candidates and three budgets.
+  On mainnet, at the largest attesting set (8,192 seats of 8,192 ETH, 67.1M ETH), the entry churn is 1,024 / 2 = 512 ETH and the carried entry balance is at most 8,192 ETH.
+  The budget term is then at most 3 · 8,704 = 26,112 ETH per update.
+  `leftWeight` has no per-update cap from the exit booking rate, even with no slashing, though it is at most the previous core's stake: the exit churn, 2,048 ETH per epoch there, is the rate at which the queue books exits, not a cap on what leaves at one exit epoch.
+  A single unslashed 8,192 ETH exit takes four epochs of that credit and still leaves at one exit epoch.
+  For example, with `leftWeight` = 2,048 ETH, `5 · leftWeight` is 10,240 ETH, and the slack is 36,352 ETH, under 0.08% of the largest core stake (6,144 · 8,192 ETH, 50.3M ETH).
+  A slashed member's weight is not bounded by churn either, but that validator is slashable already.
+  These figures are arithmetic, not checked bounds.
+- **Candidates repeat no index on the protocol path.** `core_turnover` and `accountable_safety_next` take `candidates.Nodup` for any list.
+  `core_turnover_of_indexable` and `accountable_safety_next_of_indexable` take `RegistryIndexable` in its place, for the `getAttestingCandidates` list that `processAttestingSetUpdate` passes, through `getAttestingCandidates_nodup` (OrbitNodup).
+  Without it a registry position wraps past `2^64` and two positions can name one index.
+- **Across the upgrade.** The first PQ core is the upgrade's core filtered by the candidates (pq-orbit 0067c1d0b); the upgrade has no entry budget, so A2′ does not read the step from the fork epoch.
+- **Unchanged.** A1 `quorum_overlap`, `double_vote`, the slashable-pair premise and the open bridge to FFG finality (r627, with 8a4e's r634 wording).
+  The file reads only the PQ ring state, so there is no pre-PQ arm.
+
+[613c2731b]: https://github.com/ethlabs-org/consensus-specs/blob/613c2731b1b628b2378683d36da1854f73db39fd/specs/_features/pq/beacon-chain.md
 
 ## The PQ registry totality splits at the seat stage
 

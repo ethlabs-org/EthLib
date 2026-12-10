@@ -4,7 +4,9 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.DutyWindows
 import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
 import EthLib.Consensus.Proofs.ForkChoice.HonestEquivocators
 import EthLib.Consensus.Proofs.ForkChoice.RingStore
-import EthLib.Consensus.Proofs.ForkChoice.VoterTurnover
+public import EthLib.Consensus.Proofs.ForkChoice.VoterTurnover
+import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.WindowCapacity
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.WindowReads
 import EthLib.Consensus.Proofs.HonestAggregation
 import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
 
@@ -333,23 +335,6 @@ private theorem committeesKept_of_parentState {caller receiver : Store preset fo
   have receiverActive := (toReceiver.activeIndices fixed fun pq => (notPq pq).elim).2
   simp only [getCommitteeCountPerSlotChecked, callerActive, receiverActive]
 
-/-- From PQ the rule reads the committees of a slot in its shuffling source. -/
-private theorem getSlotCommittee_eq_of_source {store : Store preset fork} {head : Root}
-    {slot : Slot} {shuffled : BeaconState preset fork} (pq : .pq ≤ fork)
-    (sourceOk : store.SlotShufflingSource config head slot shuffled) :
-    store.getSlotCommittee config head slot = (do
-      let count ← (getCommitteeCountPerSlotChecked shuffled
-        (computeEpochAtSlot preset slot)).mapError .accessor
-      (List.range count.toNat).foldlM (init := ∅) fun participants index => do
-        let committee ← (getBeaconCommittee shuffled slot index.toUInt64).mapError .accessor
-        return committee.foldl (·.insert ·) participants) := by
-  obtain ⟨ancestor, source, ancestorOk, stateOk, cases⟩ := sourceOk
-  rcases cases with ⟨notBehind, rfl⟩ | ⟨behind, start, startOk, processed⟩
-  · simp only [Store.getSlotCommittee, pq, ↓reduceIte, ancestorOk, stateOk, notBehind, bind,
-      Except.bind, pure, Except.pure]
-  · simp only [Store.getSlotCommittee, pq, ↓reduceIte, ancestorOk, stateOk, behind, startOk,
-      processed, Except.mapError, bind, Except.bind, pure, Except.pure]
-
 /-- From PQ the shuffling source of a slot after a parent runs from the parent's state.
 
 It ends in the slot's epoch or before. -/
@@ -436,8 +421,8 @@ private theorem getSlotCommittee_agree_of_pq (pq : .pq ≤ fork) (window : RingW
       ⟨RingApart.of_window window.1 window.2 (by omega) (by omega),
         RingApart.of_window window.1 window.2 (by omega) (by omega)⟩
   -- Both reads succeed, so their checked counts are the counts, which agree.
-  rw [getSlotCommittee_eq_of_source pq callerSource] at callerOk ⊢
-  rw [getSlotCommittee_eq_of_source pq receiverSource] at receiverOk ⊢
+  rw [Store.getSlotCommittee_eq_of_source pq callerSource] at callerOk ⊢
+  rw [Store.getSlotCommittee_eq_of_source pq receiverSource] at receiverOk ⊢
   obtain ⟨callerCount, callerCountOk, -⟩ := bind_ok_iff.mp callerOk
   obtain ⟨receiverCount, receiverCountOk, -⟩ := bind_ok_iff.mp receiverOk
   have callerCountEq := getCommitteeCountPerSlotChecked_ok (mapError_ok_iff.mp callerCountOk)
@@ -1406,6 +1391,48 @@ Both stores read the same balance list, so no validator contributes to the loss 
     {v ∈ (((Store.forkChoiceBalances source).toOption.getD []).map (·.1)).toFinset |
       v ∈ window ∧
         v ∉ (((Store.forkChoiceBalances source).toOption.getD []).map (·.1)).toFinset}
+
+/-- Each lost voter belongs to the receiver's window and contributes at most `maxBalance`. -/
+public theorem voterLossIn_le_capacity {caller receiver : Store preset fork}
+    {source : BeaconState preset fork} {head : Root} {first finish : Slot}
+    {window : Std.TreeSet ValidatorIndex} {n c maxBalance : ℕ}
+    (short : WindowWithin n first finish)
+    (perSlot : ∀ slot, first ≤ slot → slot ≤ finish → ∀ members,
+      receiver.getSlotCommittee config head slot = .ok members → members.toList.toFinset.card ≤ c)
+    (read : receiver.getCommitteesBetweenSlots config head first finish = .ok window)
+    (balances : ∀ v : ValidatorIndex, balanceAt source v.toNat ≤ maxBalance) :
+    voterLossIn caller receiver config source window ≤ n * c * maxBalance := by
+  classical
+  -- Counting the union charges a repeated seat at most once.
+  have size := Store.card_getCommitteesBetweenSlots_le perSlot read
+  have slots : finish.toNat + 1 - first.toNat ≤ n := by unfold WindowWithin at short; omega
+  have card := size.trans (Nat.mul_le_mul_left c slots)
+  rw [Nat.mul_comm c n] at card
+  -- Restrict the sum to distinct window members before applying the balance ceiling.
+  unfold voterLossIn
+  refine (stake_mono (T := window.toList.toFinset) fun v h =>
+    List.mem_toFinset.mpr (Std.TreeSet.mem_toList.mpr (Finset.mem_filter.mp h).2.1)).trans ?_
+  exact (Finset.sum_le_card_nsmul _ _ _ fun v _ => balances v).trans
+    (Nat.mul_le_mul_right maxBalance card)
+
+/-- Mainnet PQ runs supply the 256 seats per slot without a size premise on any state. -/
+public theorem voterLossIn_le_capacity_mainnet {caller receiver : Store Preset.mainnet .pq}
+    {anchor source : BeaconState Preset.mainnet .pq} {block : BeaconBlock Preset.mainnet .pq}
+    {g : ForkedBeaconState Preset.mainnet} {checks : SignatureChecks}
+    (pre : Run Config.mainnet checks g ⟨.pq, anchor⟩) (early : g.fork < .pq)
+    (reachable : Store.Reachable Config.mainnet anchor block receiver)
+    (imported : receiver.BlockStatesFromParents Config.mainnet (· = checks) anchor block)
+    {head : Root} {first finish : Slot} {window : Std.TreeSet ValidatorIndex} {n maxBalance : ℕ}
+    (short : WindowWithin n first finish)
+    (read : receiver.getCommitteesBetweenSlots Config.mainnet head first finish = .ok window)
+    (balances : ∀ v : ValidatorIndex, balanceAt source v.toNat ≤ maxBalance) :
+    voterLossIn caller receiver Config.mainnet source window ≤ n * 256 * maxBalance := by
+  refine voterLossIn_le_capacity short (fun slot _ _ members computed => ?_) read balances
+  -- The upgrade bounds the anchor's sets; later imports and slot processing preserve that bound.
+  rw [← mainnet_slotShare]
+  exact Store.card_getSlotCommittee_le_of_sized (Nat.le_refl _) (fun {_ _} held =>
+    reachable.attestingSetsSized_of_blockState_of_last imported rfl
+      (pre.attestingSetsSized_of_lt early) held) computed
 
 /-- The restricted loss is at most the whole loss. -/
 public theorem voterLossIn_le_voterLoss (caller receiver : Store preset fork)
@@ -3220,11 +3247,11 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     (ringWindow : .pq ≤ fork → RingWindow preset)
     -- From PQ the honest justified states' voters and their total read: an open premise (r886).
     (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) time)
-    -- From PQ the caller reads each window near the parent that the receiver reads: an open
-    -- premise, whose route is PQ `processSlots` totality (r741, r818).
-    (callerReads : .pq ≤ fork → ∀ low high B, first ≤ low → high ≤ receiverLast →
-      ((e.world k).state w).getCommitteesBetweenSlots config receiverHead.root low high = .ok B →
-      ∃ A, ((e.world n).state u).getCommitteesBetweenSlots config head low high = .ok A) :
+    (pqWindows : .pq ≤ fork → config.CommitteeWindowsFit preset)
+    -- From PQ each behind shuffling source of the caller's windows advances to its epoch's start:
+    -- an open premise, whose route is the run-level epoch totality (r943, r955).
+    (callerAdvances : .pq ≤ fork →
+      ((e.world n).state u).ShufflingSourcesAdvance config head first receiverLast) :
     ((e.world k).state w).isAncestor
         ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩ ⟨root, .pending⟩ = .ok true ∨
       (∃ receiverMaximum sourceMaximum sourceScore,
@@ -3377,6 +3404,24 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     exact receiverParent
   have callerDescends := Store.isAncestor_trans found parentFound headDescends
     rootParent
+  -- From PQ the caller reads each window from `first` to the receiver's last slot.
+  have callerReadExists : .pq ≤ fork → ∀ {a b : Slot}, first ≤ a → b ≤ receiverLast →
+      ∃ A, callerStore.getCommitteesBetweenSlots config callerHead.root a b = .ok A := by
+    intro pq a b aLow bHigh
+    -- The run starts before PQ and preserves the ring and its well-formed sets.
+    have early : g.fork < .pq := by rw [genesis.phase0]; decide
+    obtain ⟨headBlock, headKnown, -⟩ := Store.slot_le_of_isAncestor parentFound callerDescends
+    have anchorLe : anchorBlock.slot ≤ a := UInt64.le_trans
+      ((reached u caller n).anchorSlot_le (UInt64.le_of_eq anchorSlot) parentFound)
+      (UInt64.le_trans (UInt64.le_iff_toNat_le.mpr (by omega)) aLow)
+    exact (reached u caller n).getCommitteesBetweenSlots_exists_of_pq pq (ringWindow pq)
+      (pqWindows pq) anchorSlot
+      (pre.ringHolds (ringWindow pq).lookahead (ringWindow pq).three (.of_lt early _ _))
+      (pre.attestingSetsWellFormed (ringWindow pq).seedRoom (.of_lt early _))
+      ((reached u caller n).parentsBelow (UInt64.le_of_eq anchorSlot) callerAbsent)
+      (honestRegistries_of_gated registries u caller n callerTime).1 headKnown anchorLe currentOk
+      (UInt64.lt_of_le_of_lt bHigh finishLt) fun slot low high =>
+        callerAdvances pq slot (UInt64.le_trans aLow low) (UInt64.le_trans high bHigh)
   have agreeReads := fun {a b : Slot} (above : parent.slot ≤ a)
       (endNear : (computeEpochAtSlot preset b).toNat ≤
         (computeEpochAtSlot preset parent.slot).toNat + 1)
@@ -3385,7 +3430,7 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
       start caller receiver callerReceiver parentFound receiverParentFound callerDescends
       receiverPending slotOk currentOk (by omega)
       (by rw [receiverEpochEq]; exact receiverNear) above endNear ringWindow
-      fun pq B read => callerReads pq a b B aLow bHigh read
+      fun pq _ _ => callerReadExists pq aLow bHigh
   -- The receiver's window reads every window inside it, as the caller does near the parent.
   have firstAbove : parent.slot ≤ first := UInt64.le_iff_toNat_le.mpr (by omega)
   have inside := fun {a b : Slot} (low : first ≤ a) (high : b ≤ receiverLast) =>
@@ -3812,7 +3857,7 @@ public theorem Execution.source_surplus_or_historical_evidence [DecidablePred (�
     atTime upToDate known finality receiverHeadOk receiverParent stateOk currentOk receiverEpochOk
     receiverNear receiverLastOk windowOk participantsOk exit absent
     (fun gloas => absurd gloas (Nat.not_le_of_lt preGloas)) (fun pq => (notPq pq).elim)
-    (fun pq => (notPq pq).elim) (fun pq => (notPq pq).elim)
+    (fun pq => (notPq pq).elim) (fun pq => (notPq pq).elim) (fun pq => (notPq pq).elim)
   simp only [voters, Except.toOption, Option.getD_some, voterLossIn_of_lt before, Nat.mul_zero,
     Nat.add_zero] at result
   exact result
