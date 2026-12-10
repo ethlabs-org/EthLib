@@ -300,21 +300,21 @@ private theorem upgradeToPq_validatorPqRegistrations {pre merged : BeaconState p
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (merge : mergeConsolidationRegistrations pre = .ok merged) :
     post.validatorPqRegistrations (by decide) = merged.validatorPqRegistrations (by decide) := by
-  obtain ⟨m, mid, mok, ok, restarted⟩ := upgradeToPq_merged ok
+  obtain ⟨m, mid, mok, upgraded, restarted⟩ := upgradeToPq_merged ok
   rw [merge] at mok
   cases mok
   obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
-  unfold upgradeToPqMerged at ok
-  rw [bind_ok_iff] at ok
-  obtain ⟨validators, -, ok⟩ := ok
-  dsimp only at ok
-  split at ok
+  unfold upgradeToPqMerged at upgraded
+  rw [bind_ok_iff] at upgraded
+  obtain ⟨validators, -, upgraded⟩ := upgraded
+  dsimp only at upgraded
+  split at upgraded
   · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure,
-      Except.ok.injEq] at ok
-    obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
+      Except.ok.injEq] at upgraded
+    obtain ⟨_, -, _, -, _, -, rfl⟩ := upgraded
     rfl
-  · simp only [bind_ok_iff] at ok
-    obtain ⟨_, -, _, committees, -⟩ := ok
+  · simp only [bind_ok_iff] at upgraded
+    obtain ⟨_, -, _, committees, -⟩ := upgraded
     simp [liftSsz, Except.mapError] at committees
 
 /-- The upgrade to PQ seats only registered validators. -/

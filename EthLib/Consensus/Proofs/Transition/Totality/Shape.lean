@@ -539,9 +539,9 @@ private theorem upgradeToPq_lists {pre : BeaconState preset .hegota}
       Except.ok.injEq] at upgraded
     obtain ⟨_, -, _, -, _, -, rfl⟩ := upgraded
     refine ⟨size, rfl, rfl, rfl, fun c member => ?_⟩
-    change c ∈ cs.data at member
-    change cs.data = _ at retargeted
-    rw [retargeted, List.mem_map] at member
+    change c ∈ (cs (by decide)).data at member
+    change (cs (by decide)).data = _ at retargeted
+    rw [retargeted, Array.mem_map] at member
     obtain ⟨c', found, rfl⟩ := member
     refine ⟨c', found, rfl, ?_⟩
     rcases inside c'.targetIndex with same | ⟨within, -⟩
