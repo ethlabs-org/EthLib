@@ -95,13 +95,16 @@ private theorem isFullValidatorSetCovered_eq_false {head : Root} {state : Beacon
     {startSlot endSlot : Slot} {weight : Gwei}
     (weightOk : store.computeCommitteeWeightBetweenSlots config head state startSlot endSlot = .ok weight)
     (notEmpty : startSlot ≤ endSlot)
-    (whole : ¬ isFullValidatorSetCovered preset startSlot endSlot = .ok true) :
+    (whole : ¬ isFullValidatorSetCovered preset startSlot endSlot = .ok true)
+    (before : fork < .pq) :
     isFullValidatorSetCovered preset startSlot endSlot = .ok false := by
   have notGt : ¬startSlot > endSlot := UInt64.not_lt.mpr notEmpty
+  have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
   simp only [Store.computeCommitteeWeightBetweenSlots, bind_ok_iff, pure, Except.pure,
     Except.ok.injEq] at weightOk
   obtain ⟨⟨_, members⟩, weightOk, rfl⟩ := weightOk
-  simp only [Store.computeCommitteeWeightAndMembers, notGt, ↓reduceIte, bind_ok_iff] at weightOk
+  simp only [Store.computeCommitteeWeightAndMembers, notGt, notPq, ↓reduceIte, ↓reduceDIte,
+    bind_ok_iff] at weightOk
   obtain ⟨covered, coveredOk, -⟩ := weightOk
   cases covered
   · exact coveredOk
@@ -110,29 +113,41 @@ private theorem isFullValidatorSetCovered_eq_false {head : Root} {state : Beacon
 /-- The store's weight of the committees of a range covers the stake of a set of validators.
 
 Each member of the set must count in the active stake of the source of balances: before PQ it is
-active there, from PQ it attests.
+active there, from PQ it attests, and the voters of fork choice cover those that attest.
 
-When the range holds no whole epoch, each must be in every set of members read for the range. -/
+When the range holds no whole epoch, and always from PQ, each must be in every set of members read
+for the range. -/
 private theorem stake_le_of_active_of_reads {head : Root} {state : BeaconState preset fork}
     {startSlot endSlot : Slot} {weight : Gwei} {W : Finset ValidatorIndex}
-    (weightOk : store.computeCommitteeWeightBetweenSlots config head state startSlot endSlot = .ok weight)
+    (cover : store.ForkChoiceVotersCover config state)
+    (weightOk :
+      store.computeCommitteeWeightBetweenSlots config head state startSlot endSlot = .ok weight)
     (active : ∀ v ∈ W, ∃ validator, state.validators.data[v.toNat]? = some validator ∧
       isAttestingAtFork state v validator (getCurrentEpoch state) = true)
-    (reads : ¬ isFullValidatorSetCovered preset startSlot endSlot = .ok true → ∀ v ∈ W,
-      ∀ participants, store.getCommitteesBetweenSlots config head startSlot endSlot = .ok participants →
-        v ∈ participants) :
+    (reads : (.pq ≤ fork ∨ ¬ isFullValidatorSetCovered preset startSlot endSlot = .ok true) →
+      ∀ v ∈ W, ∀ participants,
+        store.getCommitteesBetweenSlots config head startSlot endSlot = .ok participants →
+          v ∈ participants) :
     stake (fun v => balanceAt state v.toNat) W ≤ weight.toNat := by
+  by_cases pq : Fork.pq ≤ fork
+  -- From PQ the store weighs the members of the committees that are voters of fork choice.
+  · refine Store.stake_le_computeCommitteeWeightBetweenSlots_of_reads weightOk fun v member => ?_
+    obtain ⟨validator, atIndex, attesting⟩ := active v member
+    exact ⟨reads (.inl pq) v member, validator, atIndex,
+      fun before => absurd pq (Nat.not_le_of_lt before),
+      fun pq indices indicesOk => cover pq indices indicesOk v validator atIndex attesting⟩
+  have before : fork < .pq := Nat.lt_of_not_le pq
   by_cases whole : isFullValidatorSetCovered preset startSlot endSlot = .ok true
   -- A range with a whole epoch counts every active validator.
   · refine (stake_mono fun v member => List.mem_toFinset.mpr ?_).trans
-      (Store.stake_le_computeCommitteeWeightBetweenSlots_of_covered whole weightOk)
+      (Store.stake_le_computeCommitteeWeightBetweenSlots_of_covered before whole weightOk)
     obtain ⟨validator, atIndex, attesting⟩ := active v member
     exact mem_getActiveValidatorIndices_of_attesting atIndex attesting
   -- A range without a whole epoch counts the members of its committees.
-  --
-  -- The store reads those committees in the state of the head.
-  · exact Store.stake_le_computeCommitteeWeightBetweenSlots_of_reads weightOk
-      fun v member => ⟨reads whole v member, active v member⟩
+  · refine Store.stake_le_computeCommitteeWeightBetweenSlots_of_reads weightOk fun v member => ?_
+    obtain ⟨validator, atIndex, attesting⟩ := active v member
+    exact ⟨reads (.inr whole) v member, validator, atIndex, fun _ => attesting,
+      fun pq => absurd pq (Nat.not_le_of_lt before)⟩
 
 /-- A vote in the subtree of a child of a known parent is from a slot after the parent, before now.
 
@@ -200,8 +215,8 @@ private theorem mem_committees_of_voteOrigin {checks : SignatureChecks}
     (origin : store.VoteOrigin config v attestation)
     (above : (Store.blockTree lower).Ancestor (some child)
       (some attestation.data.beaconBlockRoot))
-    -- From PQ the attester records of the anchor state must be unique and follow activation.
-    (sound : Invariant anchorState) :
+    -- Before PQ the rule reads the committees in the state of the head.
+    (before : fork < .pq) :
     v ∈ participants := by
   obtain ⟨low, high⟩ := Store.slot_mem_range_of_voteOrigin lower parentFound childFound childParent
     slotOk firstOk lastOk origin above
@@ -241,9 +256,9 @@ private theorem mem_committees_of_voteOrigin {checks : SignatureChecks}
   obtain ⟨kept, count⟩ := reached.committeesKept_of_voteOrigin anchorSlot minLookahead
     maxLookahead (by omega) parentFound descends origin
     (voted := ⟨attestation.data.beaconBlockRoot, .pending⟩) rfl voteDescends voteNear targetFound
-    headFound (by omega) (fun _ => by omega) sound
+    headFound (by omega) (fun pq => absurd pq (Nat.not_le_of_lt before))
   rw [← UInt64.le_iff_toNat_le] at low high
-  exact Store.mem_getCommitteesBetweenSlots participantsOk low high
+  exact Store.mem_getCommitteesBetweenSlots before participantsOk low high
     (Store.blockState_ok_iff.mpr headFound) (count ▸ below)
     ((kept _ _ rfl).trans committeeOk) member
 
