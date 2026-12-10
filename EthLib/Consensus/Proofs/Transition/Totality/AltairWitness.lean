@@ -303,10 +303,8 @@ theorem processSlotsAcross_exists_ok_altairWitnessState {checks : SignatureCheck
     (UInt64.lt_iff_toNat_lt.mpr (by rw [slot0]; exact later))
     (by rw [witness_epoch]; change slot.toNat / 32 ≤ 74240 + 2250000; omega)
     signers (draws.drawsEnd fun fork => (drawFits_presets fork).1) sized limit
-    -- Before Gloas there are no builders, so no debt to cover.
-    (fun gloas => absurd (show Fork.glamsterdam ≤ Fork.altair from gloas) (by decide))
     -- On mainnet the PQ fork epoch is the far future, so no upgrade to PQ is ever due.
-    (fun _ _ _ _ _ _ _ _ due pre same => by
+    (fun _ _ _ _ _ _ _ _ due pre same _ => by
       subst same
       have bound := UInt64.toNat_lt pre.slot
       simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true, beq_iff_eq]
