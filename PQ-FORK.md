@@ -2169,10 +2169,14 @@ Cross-family review pending (a5f9).
 - **`accountable_safety_next`.** The turnover across one update is `5 · leftWeight + 3 · (core_entry_balance + entry churn)`, replacing the two orbit terms, twice the non-candidates and three budgets.
   On mainnet, at the largest attesting set (8,192 seats of 8,192 ETH, 67.1M ETH), the entry churn is 1,024 / 2 = 512 ETH and the carried entry balance is at most 8,192 ETH.
   The budget term is then at most 3 · 8,704 = 26,112 ETH per update.
-  Over one update with no slashing, members leave only through exits that take the exit churn, at most 2,048 ETH there, so `5 · leftWeight` is at most 10,240 ETH.
-  Together that is about 36,000 ETH, under 0.08% of the largest core stake (6,144 · 8,192 ETH, 50.3M ETH).
-  A slashed member's weight is not bounded by churn, but that validator is slashable already.
+  `leftWeight` has no per-update cap, even with no slashing: the exit churn, 2,048 ETH per epoch there, is the rate at which the queue books exits, not a cap on what leaves at one exit epoch.
+  A single unslashed 8,192 ETH exit takes four epochs of that credit and still leaves at one exit epoch.
+  For example, with `leftWeight` = 2,048 ETH, `5 · leftWeight` is 10,240 ETH, and the slack is 36,352 ETH, under 0.08% of the largest core stake (6,144 · 8,192 ETH, 50.3M ETH).
+  A slashed member's weight is not bounded by churn either, but that validator is slashable already.
   These figures are arithmetic, not checked bounds.
+- **Candidates repeat no index on the protocol path.** `core_turnover` and `accountable_safety_next` take `candidates.Nodup` for any list.
+  `core_turnover_of_indexable` and `accountable_safety_next_of_indexable` take `RegistryIndexable` in its place, for the `getAttestingCandidates` list that `processAttestingSetUpdate` passes, through `getAttestingCandidates_nodup` (OrbitNodup).
+  Without it a registry position wraps past `2^64` and two positions can name one index.
 - **Across the upgrade.** The first PQ core is the upgrade's core filtered by the candidates (pq-orbit 0067c1d0b); the upgrade has no entry budget, so A2′ does not read the step from the fork epoch.
 - **Unchanged.** A1 `quorum_overlap`, `double_vote`, the slashable-pair premise and the open bridge to FFG finality (r627, with 8a4e's r634 wording).
   The file reads only the PQ ring state, so there is no pre-PQ arm.

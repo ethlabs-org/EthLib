@@ -1,4 +1,5 @@
 import PqRing.Keys
+import PqRing.OrbitNodup
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Mathlib.Algebra.BigOperators.Group.Finset.Piecewise
 import Mathlib.Data.Finset.Dedup
@@ -517,6 +518,25 @@ theorem core_turnover {rc : RingConfig} {s out : RingState preset} {epoch prev :
     rw [none, Finset.sum_empty, ← keptSet, Finset.sdiff_self, Finset.sum_empty]
     exact ⟨Nat.zero_le _, Nat.le_refl _⟩
 
+/-- A2′ on the protocol path, where `processAttestingSetUpdate` passes `getAttestingCandidates`.
+
+Those candidates repeat no index when every registry position fits 64 bits (`RegistryIndexable`).
+
+Without it a position wraps, two positions can name one index, and `core_turnover` does not apply.
+-/
+theorem core_turnover_of_indexable {rc : RingConfig} {s out : RingState preset}
+    {epoch prev : Epoch} {set : AttestingSet} {final : List ValidatorIndex}
+    (indexable : s.beacon.RegistryIndexable) (pred : arith (subChecked epoch 1) = .ok prev)
+    (read : getAttestingSet s prev = .ok set)
+    (ok : updateCore config rc s epoch (getAttestingCandidates s epoch) = .ok (out, final)) :
+    (∑ i ∈ final.toFinset \ set.core.toFinset, weight s i) ≤
+        s.coreEntryBalance.toNat + entryChurn config s +
+          leftWeight s set.core (getAttestingCandidates s epoch) ∧
+      (∑ i ∈ (set.core.filter ((getAttestingCandidates s epoch).contains ·)).toFinset \
+          final.toFinset, weight s i) ≤
+        (∑ i ∈ final.toFinset \ set.core.toFinset, weight s i) :=
+  core_turnover (OrbitNodup.getAttestingCandidates_nodup indexable) pred read ok
+
 /-! ## A3: common keys and quorum overlap under a slashable-pair premise -/
 
 /-- A conditional vote certificate at a ring epoch, read at a ring state.
@@ -702,6 +722,25 @@ theorem accountable_safety_next {rc : RingConfig} {x : BeaconState preset .pq}
           · exact .inl ⟨member.1, fun h => kept h.2⟩
       _ ≤ _ := sum_union_le _ _ _
   omega
+
+/-- `accountable_safety_next` on the protocol path, where `updateCore` reads the candidates.
+
+They are `getAttestingCandidates`, at a state whose registry positions fit 64 bits. -/
+theorem accountable_safety_next_of_indexable {rc : RingConfig} {x : BeaconState preset .pq}
+    {s s₂ out : RingState preset} {epoch prev F : Epoch} {final : List ValidatorIndex}
+    (f₁ : Finalization s prev (weight s)) (f₂ : Finalization s₂ epoch (weight s))
+    (indexable : s.beacon.RegistryIndexable) (pred : arith (subChecked epoch 1) = .ok prev)
+    (update : updateCore config rc s epoch (getAttestingCandidates s epoch) = .ok (out, final))
+    (written : f₂.set.core = final)
+    (branch₁ : KChain x s.beacon) (branch₂ : KChain x s₂.beacon)
+    (exited : Exited F x) (late : F.toNat ≤ prev.toNat)
+    (inX : ∀ i ∈ f₁.signers ∩ f₂.signers, i.toNat < x.validators.data.size)
+    (conflict : ∀ i ∈ f₁.signers ∩ f₂.signers, SlashablePair (f₁.vote i) (f₂.vote i)) :
+    (∑ i ∈ f₁.stake, weight s i) ≤ 3 * (∑ i ∈ f₁.signers ∩ f₂.signers, weight s i) +
+      5 * leftWeight s f₁.set.core (getAttestingCandidates s epoch) +
+      3 * (s.coreEntryBalance.toNat + entryChurn config s) :=
+  accountable_safety_next f₁ f₂ (OrbitNodup.getAttestingCandidates_nodup indexable) pred update
+    written branch₁ branch₂ exited late inX conflict
 
 /-! ## A4: Byzantine stake as a premise -/
 
