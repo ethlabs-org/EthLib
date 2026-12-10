@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Issuance
+public import EthLib.Consensus.Proofs.DirectSafety.IntervalBounds
 
 /-!
 # The inputs of a branch drift
