@@ -547,10 +547,15 @@ private theorem fixed_applyDeposit {pubkey : Cryptography.Bls.BLSPubkey}
   · exact FixedZ.refl _
   · exact FixedZ.of_eq
   · exact (fixed_addValidatorToRegistry added).trans FixedZ.of_eq
-  · rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  · rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
+      ⟨_, added, addedOk, rfl | ⟨_, _, -, rfl⟩ | ⟨_, _, _, -, -, -, -, written⟩⟩
     · exact FixedZ.refl _
     · exact fixed_increaseBalance raised
-    · exact fixed_addValidatorToRegistry added
+    · exact fixed_addValidatorToRegistry addedOk
+    -- From PQ a registration writes only the registrations.
+    · exact (fixed_addValidatorToRegistry addedOk).trans FixedZ.of_eq
+    -- From PQ a new validator may exit at once, which rewrites only its own entry.
+    · exact (fixed_addValidatorToRegistry addedOk).trans (fixed_setValidator written)
 
 /-- A deposit of a block keeps the fields. -/
 private theorem fixed_processDeposit {before : fork < .hegota} {deposit : Deposit}
@@ -802,9 +807,14 @@ private theorem down_applyPendingDeposit {index : Nat} {validator : Validator}
   have inside := (Array.getElem?_eq_some_iff.mp found).1
   cases located : state.validators.data.findIdx? (·.pubkey == deposit.pubkey) with
   | none =>
-    rcases applyPendingDeposit_new_cases located computed with rfl | ⟨-, added⟩
+    rcases applyPendingDeposit_new_cases located computed with rfl |
+      ⟨-, added, addedOk, rfl | ⟨_, _, -, rfl⟩ | ⟨_, _, _, -, -, -, -, written⟩⟩
     · exact BalanceDown.refl index _
-    · exact down_addValidatorToRegistry added inside
+    · exact down_addValidatorToRegistry addedOk inside
+    -- From PQ a registration writes only the registrations.
+    · exact (down_addValidatorToRegistry addedOk inside).trans (BalanceDown.of_balances rfl)
+    -- From PQ a new validator may exit at once, which keeps every balance.
+    · exact (down_addValidatorToRegistry addedOk inside).trans (down_setValidator written index)
   | some position =>
     obtain ⟨target, positioned, raised⟩ := applyPendingDeposit_known_increase located computed
     obtain ⟨there, keyed⟩ := Array.findIdx?_eq_some_iff_getElem.mp located
