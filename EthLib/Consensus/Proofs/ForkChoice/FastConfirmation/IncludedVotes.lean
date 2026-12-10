@@ -251,7 +251,9 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
       CountedState store config W →
       (W = Ps ∨ ∃ slot, processSlots config checks Ps slot = .ok W) →
       getCurrentEpoch W = getCurrentEpoch seedState →
-      getTotalActiveBalance W = .ok total →
+      (if pq : .pq ≤ fork then getTotalCoreBalance W pq else getTotalActiveBalance W) = .ok total →
+      (∀ pq : .pq ≤ fork, ∀ set, getAttestingSet W pq target.epoch = .ok set →
+        ∀ v ∈ voters, v ∈ set.core.data) ∧
       2 * total.toNat ≤ 3 * stake (fun v => balanceAt W v.toNat) voters ∧
         ∀ v ∈ voters, (slashedFlagAt W v.toNat).getD false = false) :
     ∀ (tip : Root) (source : Checkpoint),
@@ -304,9 +306,13 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
             (decide (computeEpochAtSlot preset seedBlock.slot = target.epoch)),
           pending ∈ recentPending W before
             (decide (computeEpochAtSlot preset seedBlock.slot = target.epoch)))) →
-      getTotalActiveBalance W = .ok total →
+      (if pq : .pq ≤ fork then getTotalCoreBalance W pq else getTotalActiveBalance W) = .ok total →
       getBlockRoot W (if decide (computeEpochAtSlot preset seedBlock.slot = target.epoch)
         then getCurrentEpoch W else getPreviousEpoch W) = .ok target.root ∧
+      (∀ pq : .pq ≤ fork, ∀ set, getAttestingSet W pq
+        (if decide (computeEpochAtSlot preset seedBlock.slot = target.epoch)
+          then getCurrentEpoch W else getPreviousEpoch W) = .ok set →
+        ∀ v ∈ voters, v ∈ set.core.data) ∧
       2 * total.toNat ≤ 3 * stake (fun v => balanceAt W v.toNat) voters ∧
       ∀ v ∈ voters,
         v ∈ getActiveValidatorIndices W
@@ -323,7 +329,7 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
     obtain ⟨run, epochW, readW, flagsW, pendingW⟩ := kept
     have epochSeed := epochW.trans seedEpochEq
     have list := listEpoch W epochSeed
-    obtain ⟨enough, clean⟩ := quorum P Ps W total stored aboveSeed counts shape epochW totalOk
+    obtain ⟨core, enough, clean⟩ := quorum P Ps W total stored aboveSeed counts shape epochW totalOk
     have activeW : ∀ v ∈ voters, v ∈ getActiveValidatorIndices W target.epoch := by
       intro v member
       rcases shape with same | ⟨_, ok⟩
@@ -341,7 +347,7 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
     have epochWNat : (getCurrentEpoch W).toNat ≤ target.epoch.toNat + 1 := by
       rw [epochSeed]
       omega
-    refine ⟨by rw [list]; exact readW, enough,
+    refine ⟨by rw [list]; exact readW, by rw [list]; exact core, enough,
       fun v member => ⟨by rw [list]; exact activeW v member, clean v member, ?_⟩⟩
     rcases seedVotes with ⟨altair, flags⟩ | ⟨before, pendings⟩
     · -- From Gloas the flag needs no position in the registry. Before it, an active index is one.
@@ -402,12 +408,12 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
     have counted : GENESIS_EPOCH + 1 < getCurrentEpoch state :=
       UInt64.lt_of_lt_of_le targetLate (by rw [epochSeed]; exact seedLower)
     obtain ⟨total, totalOk⟩ := advanceSlot_total_of_last advanced lastSlot counted
-    obtain ⟨rootOk, enough, votedW⟩ := weighAt parent parentState state total stored aboveSeed
+    obtain ⟨rootOk, core, enough, votedW⟩ := weighAt parent parentState state total stored aboveSeed
       ⟨parent, parentState, stored, shape.imp_right fun ⟨slot, le, ok⟩ =>
         ⟨checks, slot, child, childBlock, childHeld, childParent, le, ok⟩⟩
       (shape.imp_right fun ⟨slot, _, ok⟩ => ⟨slot, ok⟩) epochP kept totalOk
     have result := advanceSlot_justifies positive window advanced lastSlot counted _ rootOk
-      totalOk enough votedW
+      totalOk core enough votedW
     rwa [listEpoch state epochSeed] at result
   -- The tip keeps the seed's votes, or has justified the target.
   have voting := sourceOk
@@ -451,10 +457,10 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
       have counted : GENESIS_EPOCH + 1 < getCurrentEpoch tipState :=
         UInt64.lt_of_lt_of_le targetLate (by rw [tipEpochState]; exact seedLower)
       obtain ⟨total, totalOk⟩ := processJustificationAndFinalization_totalActiveBalance run counted
-      obtain ⟨rootOk, enough, votedW⟩ := weighAt tip tipState tipState total tipStored
+      obtain ⟨rootOk, core, enough, votedW⟩ := weighAt tip tipState tipState total tipStored
         tipAbove ⟨tip, tipState, tipStored, .inl rfl⟩ (.inl rfl) kept.2.1 kept totalOk
       have result := processJustificationAndFinalization_justifies run counted _ rootOk
-        totalOk enough votedW
+        totalOk core enough votedW
       rw [listEpoch tipState tipEpochState] at result
       rw [same]
       exact result

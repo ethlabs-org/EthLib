@@ -61,6 +61,9 @@ Before PQ, each of these sets is still the active set.
 - `counted_quorumVoter` and `processJustificationAndFinalization_exists_voter` use the unslashed voters of the two recent cores.
 - `weighJustificationAndFinalization_of_honest` and `processJustificationAndFinalization_justifiesCurrent` require two thirds of current core stake among counted votes.
 - `processJustificationAndFinalization_finalizesTwoEpochs` requires that quorum in each epoch's own core.
+- `processJustificationAndFinalization_justifies` and `advanceSlot_justifies` require each included voter to belong to the target epoch's core at PQ, even when that epoch is the previous one.
+- `EnoughStake` and the terminal floor use `justificationKeys`, the keys of the current core at PQ and the current active set before PQ.
+- `quorum_count` and `view_quorum_count` compare the counted keys against that same denominator. The order of realized justified checkpoints does not depend on which voters justify them.
 
 At PQ, [`compute_weak_subjectivity_period`](https://github.com/ethlabs-org/consensus-specs/blob/613c2731b/specs/_features/pq/weak-subjectivity.md#modified-compute_weak_subjectivity_period) uses the current core balance in the numerator (r999).
 The exit and consolidation churn limits still read the whole attesting set.

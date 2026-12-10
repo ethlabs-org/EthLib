@@ -147,7 +147,11 @@ theorem processJustificationAndFinalization_justifies
     (rootOk : getBlockRoot state
       (if recent then getCurrentEpoch state else getPreviousEpoch state) = .ok root)
     {voters : Finset ValidatorIndex} {total : Gwei}
-    (totalOk : getTotalActiveBalance state = .ok total)
+    (totalOk : (if pq : .pq ≤ fork then getTotalCoreBalance state pq else
+      getTotalActiveBalance state) = .ok total)
+    (core : ∀ pq : .pq ≤ fork, ∀ set, getAttestingSet state pq
+      (if recent then getCurrentEpoch state else getPreviousEpoch state) = .ok set →
+      ∀ v ∈ voters, v ∈ set.core.data)
     (quorum : 2 * total.toNat ≤ 3 * stake (fun v => balanceAt state v.toNat) voters)
     (voted : ∀ v ∈ voters,
       v ∈ getActiveValidatorIndices state
@@ -167,44 +171,41 @@ theorem processJustificationAndFinalization_justifies
     have value := (getTotalBalance_ok_iff_stake.mp balanceOk).2.2
     have lower := stake_mono (w := fun v => balanceAt state v.toNat) subset
     omega
-  have late : ¬getCurrentEpoch state ≤ GENESIS_EPOCH + 1 := UInt64.not_le.mpr counted
-  unfold processJustificationAndFinalization at computed
-  split at computed
-  · rename_i altair
-    simp only [processJustificationAndFinalizationAltair, late, ↓reduceIte, bind_ok_iff,
-      liftAccessor_ok, totalOk, Except.ok.injEq, exists_eq_left'] at computed
-    obtain ⟨previous, previousOk, current, currentOk, previousBalance, previousBalanceOk,
-      currentBalance, currentBalanceOk, weighed⟩ := computed
-    apply weighJustificationAndFinalization_justifies weighed recent
-    have read : getUnslashedParticipatingIndices state altair TIMELY_TARGET_FLAG_INDEX
-        (if recent then getCurrentEpoch state else getPreviousEpoch state) =
-          .ok (if recent then current else previous) := by cases recent <;> assumption
-    apply enough (if recent then current else previous) _ (by cases recent <;> assumption)
-    intro v member
+  rcases processJustificationAndFinalization_reads computed with early |
+    ⟨_, previous, current, _, _, _, previousOk, currentOk, denominator, pb, cb, weighed⟩
+  · exact absurd early.1 (UInt64.not_le.mpr counted)
+  obtain rfl := Except.ok.inj (totalOk.symm.trans denominator)
+  apply weighJustificationAndFinalization_justifies weighed recent
+  apply enough (if recent then current else previous) _ (by cases recent <;> assumption)
+  have selected : justificationTargetIndices state
+      (if recent then getCurrentEpoch state else getPreviousEpoch state) =
+      .ok (if recent then current else previous) := by cases recent <;> assumption
+  obtain ⟨raw, rawOk, filtered⟩ := bind_ok_iff.mp selected
+  intro v member
+  suffices inside : v ∈ raw by
+    by_cases pq : .pq ≤ fork
+    · simp only [pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
+        Except.ok.injEq] at filtered
+      obtain ⟨set, read, eq⟩ := filtered
+      rw [← eq]
+      exact List.mem_toFinset.mpr (List.mem_filter.mpr ⟨inside, by simpa using core pq set read v member⟩)
+    · simp only [pq, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at filtered
+      exact List.mem_toFinset.mpr (filtered ▸ inside)
+  rcases targetIndices_ok rawOk with ⟨altair, read⟩ | ⟨before, _, matching, read⟩
+  ·
     obtain ⟨active, clean, flags | ⟨before, -⟩⟩ := voted v member
     · obtain ⟨_, flags, found, set⟩ := flags
       obtain ⟨validator, validatorOk⟩ := getValidator_of_participating_read read active
       have unslashed := unslashed_validator_of_found validatorOk clean
-      exact List.mem_toFinset.mpr (mem_getUnslashedParticipatingIndices_of_recent_flag recent read
-        (previousEpoch_ne_current state counted) active validatorOk unslashed found set)
+      exact mem_getUnslashedParticipatingIndices_of_recent_flag recent read
+        (previousEpoch_ne_current state counted) active validatorOk unslashed found set
     · exact False.elim (Nat.not_lt_of_ge altair before)
-  · rename_i notAltair
-    simp only [bind_ok_iff, liftAccessor_ok, totalOk, Except.ok.injEq,
-      exists_eq_left', getAttestingBalance] at computed
-    obtain ⟨previous, previousOk, current, currentOk, previousBalance,
-      ⟨previousIndices, previousIndicesOk, previousBalanceOk⟩, currentBalance,
-      ⟨currentIndices, currentIndicesOk, currentBalanceOk⟩, weighed⟩ := computed
-    apply weighJustificationAndFinalization_justifies weighed recent
-    apply enough (if recent then currentIndices else previousIndices) _
-      (by cases recent <;> assumption)
-    intro v member
+  ·
     obtain ⟨active, clean, voted⟩ := voted v member
-    rcases voted with ⟨altair, -⟩ | ⟨before, pending, member, target, indices, read, signed⟩
-    · exact absurd altair notAltair
-    · exact List.mem_toFinset.mpr (mem_unslashedAttesting_of_pending counted before recent
-        rootOk (attestations := if recent then current else previous)
-        (by cases recent <;> assumption) (by cases recent <;> assumption)
-        active clean member target read signed)
+    rcases voted with ⟨altair, -⟩ | ⟨_, pending, member, target, indices, found, signed⟩
+    · exact absurd altair (Nat.not_le_of_lt before)
+    · exact mem_unslashedAttesting_of_pending counted before recent rootOk matching read
+        active clean member target found signed
 
 /-- At the last slot, caching preserves the quorum that the epoch transition weighs. -/
 theorem advanceSlot_justifies {config : Config} {checks : SignatureChecks}
@@ -218,7 +219,11 @@ theorem advanceSlot_justifies {config : Config} {checks : SignatureChecks}
     (rootOk : getBlockRoot state
       (if recent then getCurrentEpoch state else getPreviousEpoch state) = .ok root)
     {voters : Finset ValidatorIndex} {total : Gwei}
-    (totalOk : getTotalActiveBalance state = .ok total)
+    (totalOk : (if pq : .pq ≤ fork then getTotalCoreBalance state pq else
+      getTotalActiveBalance state) = .ok total)
+    (core : ∀ pq : .pq ≤ fork, ∀ set, getAttestingSet state pq
+      (if recent then getCurrentEpoch state else getPreviousEpoch state) = .ok set →
+      ∀ v ∈ voters, v ∈ set.core.data)
     (quorum : 2 * total.toNat ≤ 3 * stake (fun v => balanceAt state v.toNat) voters)
     (voted : ∀ v ∈ voters,
       v ∈ getActiveValidatorIndices state
@@ -248,12 +253,11 @@ theorem advanceSlot_justifies {config : Config} {checks : SignatureChecks}
     rw [current, previous, getBlockRoot_processSlot run.cachedOk
       (slot_lt_epoch_add_historical positive window (by cases recent <;> simp))]
     exact rootOk
-  have totalEq : getTotalActiveBalance run.cached = getTotalActiveBalance state := by
-    rw [cachedEq]; rfl
   have balanceEq : ∀ index, balanceAt run.cached index = balanceAt state index := by
     intro index; rw [cachedEq]; rfl
   have result := processJustificationAndFinalization_justifies (voters := voters)
-    justifiedOk (current.symm ▸ counted) recent roots (totalEq.trans totalOk) ?_ ?_
+    justifiedOk (current.symm ▸ counted) recent roots (by rw [cachedEq]; exact totalOk)
+      (by rw [cachedEq]; exact core) ?_ ?_
   · simpa [current, previous] using result
   · simpa only [balanceEq] using quorum
   · have activeEq : ∀ epoch, getActiveValidatorIndices run.cached epoch =
@@ -287,7 +291,8 @@ theorem advanceSlot_total_of_last {config : Config} {checks : SignatureChecks}
     (advanced : advanceSlot config checks state = .ok after)
     (lastSlot : (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0)
     (counted : GENESIS_EPOCH + 1 < getCurrentEpoch state) :
-    ∃ total, getTotalActiveBalance state = .ok total := by
+    ∃ total, (if pq : .pq ≤ fork then getTotalCoreBalance state pq else
+      getTotalActiveBalance state) = .ok total := by
   obtain ⟨run, -⟩ := advanceSlot_steps advanced
   have boundary : run.next % preset.SLOTS_PER_EPOCH = 0 := by
     apply UInt64.toNat_inj.mp
