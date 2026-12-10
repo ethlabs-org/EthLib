@@ -198,4 +198,99 @@ theorem Run.attestingSetsWellFormed
   | nil => exact start
   | snoc _ step held => exact step.attestingSetsWellFormed lookahead held
 
+/-! ## The range alone
+
+A run keeps every member of its attesting sets in the registry, without the lookahead bound. -/
+
+/-- A step that keeps every set read and grows the registry keeps the members in range. -/
+theorem AttestingSetsInRange.of_kept {state after : BeaconState preset fork}
+    (sets : SetsKept state after)
+    (grows : state.validators.data.size ≤ after.validators.data.size)
+    (inRange : AttestingSetsInRange state) : AttestingSetsInRange after := by
+  intro pq epoch attestingSet readOk index member
+  rw [sets.getAttestingSet_eq] at readOk
+  exact Nat.lt_of_lt_of_le (inRange pq epoch attestingSet readOk index member) grows
+
+/-- From PQ, an epoch keeps the members of the attesting sets in range. -/
+theorem AttestingSetsInRange.of_processEpoch (pq : .pq ≤ fork)
+    {state after : BeaconState preset fork}
+    (computed : processEpoch config checks state = .ok after)
+    (inRange : AttestingSetsInRange state) : AttestingSetsInRange after := by
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  obtain ⟨before, next, head, updated, tail⟩ := processEpoch_cut .attestingSetUpdate computed
+  have headSets : SetsKept state before :=
+    head.transport SetsKept SetsKept.refl (fun one two => one.trans two)
+      fun k member _ _ ok => setsKept_epochStage (fun same => by
+        subst same; exact absurd member (by decide)) ok
+  have atUpdate := inRange.of_kept headSets (stepKeeps_epochTrace altair head).1
+  have edge := EpochStage.action_cases.mp updated
+  simp only [EpochStage.Edge, pq, ↓reduceDIte] at edge
+  have tailSets : SetsKept next after :=
+    tail.transport SetsKept SetsKept.refl (fun one two => one.trans two)
+      fun k member _ _ ok => setsKept_epochStage (fun same => by
+        subst same; exact absurd member (by decide)) ok
+  exact (AttestingSetsInRange.of_processAttestingSetUpdate edge atUpdate).of_kept tailSets
+    (stepKeeps_epochTrace altair tail).1
+
+/-- From PQ, a slot keeps the members of the attesting sets in range. -/
+theorem AttestingSetsInRange.of_advanceSlot (pq : .pq ≤ fork)
+    {state after : BeaconState preset fork}
+    (computed : advanceSlot config checks state = .ok after)
+    (inRange : AttestingSetsInRange state) : AttestingSetsInRange after := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps computed
+  obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
+  have cached : AttestingSetsInRange run.cached :=
+    inRange.of_kept (by rw [cachedEq]; exact .of_eq) (by rw [cachedEq]; exact Nat.le_refl _)
+  have epoched : AttestingSetsInRange run.epoched := by
+    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    · exact cached.of_processEpoch pq epochedOk
+    · exact same ▸ cached
+  exact epoched.of_kept (state := run.epoched) (after := run.result) .of_eq (Nat.le_refl _)
+
+/-- One step of a run keeps the members of the attesting sets in range.
+
+Before PQ no set is read, and the upgrade to PQ writes well formed sets. -/
+theorem Step.attestingSetsInRange {x y : ForkedBeaconState preset}
+    (step : Step config checks x y) (inRange : AttestingSetsInRange x.state) :
+    AttestingSetsInRange y.state := by
+  by_cases late : Fork.pq ≤ y.fork
+  case neg => exact .of_lt (Nat.lt_of_not_le late) _
+  by_cases early : Fork.pq ≤ x.fork
+  · cases step with
+    | slot computed =>
+      obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
+      obtain rfl := processUpgrades_eq_of_pq (forked := ⟨x.fork, advanced⟩) early upgraded
+      exact inRange.of_advanceSlot early advancedOk
+    | block engine signed due computed =>
+      have chain := Step.chainStep (.block engine signed due computed)
+      obtain ⟨blockRun, same⟩ := applySignedBlock_steps computed
+      have sets : SetsKept _ _ := setsKept_processBlock blockRun.processedOk
+      rw [show blockRun.processed = _ from same.symm] at sets
+      exact inRange.of_kept sets chain.registryGrows
+  · cases step with
+    | slot computed =>
+      obtain ⟨advanced, -, upgraded⟩ := bind_ok_iff.mp computed
+      have reached := processUpgrades_induction
+        (property := fun u : ForkedBeaconState preset =>
+          u.fork < .pq ∨ AttestingSetsWellFormed u.state)
+        (fun {pre post} _ stepOk => by
+          by_cases crossed : Fork.pq ≤ post.val.fork
+          · obtain ⟨_, upgraded, -, reached, ok⟩ := upgradeNext_toPq stepOk crossed
+            rw [reached]
+            exact .inr (upgradeToPq_attestingSetsWellFormed ok)
+          · exact .inl (Nat.lt_of_not_le crossed))
+        (forked := ⟨x.fork, advanced⟩) (.inl (Nat.lt_of_not_le early)) upgraded
+      rcases reached with before | wellFormed
+      · exact absurd late (Nat.not_le_of_lt before)
+      · exact wellFormed.inRange
+    | block => exact absurd late early
+
+/-- A run keeps every member of its attesting sets in the registry. -/
+theorem Run.attestingSetsInRange {first last : ForkedBeaconState preset}
+    (run : Run config checks first last) (start : AttestingSetsInRange first.state) :
+    AttestingSetsInRange last.state := by
+  induction run with
+  | nil => exact start
+  | snoc _ step held => exact step.attestingSetsInRange held
+
 end EthLib.Consensus
