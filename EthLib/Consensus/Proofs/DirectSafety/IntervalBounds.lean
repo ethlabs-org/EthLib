@@ -70,9 +70,6 @@ theorem funding_step_of_run {g a b : ForkedBeaconState preset}
     exact funding_slot gloas flag holds.registryIndexable delay holds.balancesMatch
       holds.exitsOrdered
       (fun electra => reachable.pendingConsolidation_invariant genesis electra (by omega) delays)
-      signers
-      (fun pq =>
-        reachable.activeNotWithdrawable genesis (delays pq) (by omega) (roots pq).twoSlots pq)
       ok added addedOk
   | @block fork start _ engine signed due ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
