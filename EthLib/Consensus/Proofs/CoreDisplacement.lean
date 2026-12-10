@@ -129,4 +129,92 @@ theorem admitEntrants_displaced_le {state : BeaconState preset fork}
     omega
   · omega
 
+/-- A validator of the previous core that is still a candidate stays in the kept core. -/
+private theorem mem_kept {previous candidates : List ValidatorIndex} {v : ValidatorIndex}
+    (inPrevious : v ∈ previous) (candidate : v ∈ candidates) :
+    v ∈ (previous.filter (candidates.contains ·)).eraseDups :=
+  List.mem_eraseDups.mpr (List.mem_filter.mpr ⟨inPrevious, by simpa using candidate⟩)
+
+/-- One `update_core` removes from the previous core at most what left the candidates, plus its
+entry budget: the opening credit `core_entry_balance`, the core entry churn and the balance that
+left (r832).
+
+During a leak nothing enters, so only the validators that left the candidates leave the core. -/
+theorem updateCore_removed {state after : BeaconState preset fork} {pq : .pq ≤ fork}
+    {epoch previousEpoch : Epoch} {previousSet : AttestingSet preset}
+    {candidates core : List ValidatorIndex}
+    (computed : updateCore config state pq epoch candidates = .ok (after, core))
+    (previousEpochOk : liftArith (Uint64.subChecked epoch 1) = .ok previousEpoch)
+    (previousOk : getAttestingSet state pq previousEpoch = .ok previousSet)
+    (S : Finset ValidatorIndex) (inside : ∀ v ∈ S, v ∈ previousSet.core.data.toList)
+    {churn : Gwei} (churnOk : getCoreEntryChurnLimit config state = .ok churn) :
+    stake (effectiveBalanceNat state) (S.filter (· ∉ core)) ≤
+      stake (effectiveBalanceNat state) (S.filter (· ∉ candidates)) +
+        ((state.coreEntryBalance pq).toNat + churn.toNat +
+          stake (effectiveBalanceNat state)
+            (previousSet.core.data.toList.toFinset.filter (· ∉ candidates))) := by
+  obtain ⟨previousEpoch', previousSet', left, previousEpochOk', previousOk', names, valued,
+    cases⟩ := updateCore_budget computed
+  obtain rfl : previousEpoch' = previousEpoch :=
+    Except.ok.inj (previousEpochOk'.symm.trans previousEpochOk)
+  obtain rfl : previousSet' = previousSet := Except.ok.inj (previousOk'.symm.trans previousOk)
+  set kept := (previousSet'.core.data.toList.filter (candidates.contains ·)).eraseDups
+  -- A validator of `S` that leaves the core left the candidates, or the entry loop removed it.
+  have split : ∀ admitted : List ValidatorIndex, core = admitted.mergeSort →
+      S.filter (· ∉ core) ⊆ S.filter (· ∉ candidates) ∪
+        (S.filter (· ∈ kept)).filter (· ∉ admitted) := by
+    intro admitted rfl v member
+    obtain ⟨inS, gone⟩ := Finset.mem_filter.mp member
+    have gone' : v ∉ admitted := fun m => gone ((List.mergeSort_perm _ _).mem_iff.mpr m)
+    by_cases candidate : v ∈ candidates
+    · exact Finset.mem_union_right _ (Finset.mem_filter.mpr
+        ⟨Finset.mem_filter.mpr ⟨inS, mem_kept (inside v inS) candidate⟩, gone'⟩)
+    · exact Finset.mem_union_left _ (Finset.mem_filter.mpr ⟨inS, candidate⟩)
+  have union : ∀ A B : Finset ValidatorIndex, stake (effectiveBalanceNat state) (A ∪ B) ≤
+      stake (effectiveBalanceNat state) A + stake (effectiveBalanceNat state) B := by
+    intro A B
+    unfold stake
+    rw [← Finset.sum_union_inter]
+    exact Nat.le_add_right _ _
+  rcases cases with ⟨-, rfl, -⟩ | ⟨-, churn', budget, entrants, admitted, churnOk', budgetEq,
+      -, admittedOk, rfl⟩
+  · -- During a leak the core is the kept core, and only those that left the candidates go.
+    have sub : S.filter (· ∉ kept.mergeSort) ⊆ S.filter (· ∉ candidates) := by
+      intro v member
+      obtain ⟨inS, gone⟩ := Finset.mem_filter.mp member
+      refine Finset.mem_filter.mpr ⟨inS, fun candidate => gone ?_⟩
+      exact (List.mergeSort_perm _ _).mem_iff.mpr (mem_kept (inside v inS) candidate)
+    exact Nat.le_trans (Finset.sum_le_sum_of_subset sub) (Nat.le_add_right _ _)
+  · obtain rfl : churn' = churn := Except.ok.inj (churnOk'.symm.trans churnOk)
+    have displaced := admitEntrants_displaced_le admittedOk (S.filter (· ∈ kept))
+      fun v member => (Finset.mem_filter.mp member).2
+    -- The balance that left is the stake of the previous core outside the candidates.
+    have leftEq : coreBalanceSum left ≤ stake (effectiveBalanceNat state)
+        (previousSet'.core.data.toList.toFinset.filter (· ∉ candidates)) := by
+      unfold coreBalanceSum stake
+      have values : left.map (·.2.toNat) = (left.map (·.1)).map (effectiveBalanceNat state) := by
+        rw [List.map_map]
+        apply List.map_congr_left
+        intro p member
+        simp [effectiveBalanceNat, valued p member]
+      rw [values, names]
+      have nodup := nodup_eraseDups (previousSet'.core.data.toList.filter
+        (!kept.contains ·))
+      rw [← List.sum_toFinset _ nodup]
+      apply Finset.sum_le_sum_of_subset
+      intro v member
+      obtain ⟨inPrevious, notKept⟩ := List.mem_filter.mp
+        (List.mem_eraseDups.mp (List.mem_toFinset.mp member))
+      refine Finset.mem_filter.mpr ⟨List.mem_toFinset.mpr inPrevious, fun candidate => ?_⟩
+      have stays := mem_kept inPrevious candidate
+      simp only [Bool.not_eq_true'] at notKept
+      have found : kept.contains v = true := List.elem_iff.mpr stays
+      rw [found] at notKept
+      cases notKept
+    have step : stake (effectiveBalanceNat state) (S.filter (· ∉ admitted.mergeSort)) ≤
+        stake (effectiveBalanceNat state) (S.filter (· ∉ candidates)) +
+          stake (effectiveBalanceNat state) ((S.filter (· ∈ kept)).filter (· ∉ admitted)) :=
+      (Finset.sum_le_sum_of_subset (split admitted rfl)).trans (union _ _)
+    omega
+
 end EthLib.Consensus
