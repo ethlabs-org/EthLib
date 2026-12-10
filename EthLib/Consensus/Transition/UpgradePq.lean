@@ -142,6 +142,9 @@ def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     depositBalanceToConsume := fun _ => pre.depositBalanceToConsume (by decide)
     exitBalanceToConsume := fun _ => pre.exitBalanceToConsume (by decide)
     earliestExitEpoch := fun _ => pre.earliestExitEpoch (by decide)
+    -- Since spec c3bc14806 the consolidation queue is carried, as in EIP-8530.
+    --
+    -- The spec restarts the exit queue; that restart is not yet translated (PQ-FORK.md).
     consolidationBalanceToConsume := fun _ => pre.consolidationBalanceToConsume (by decide)
     earliestConsolidationEpoch := fun _ => pre.earliestConsolidationEpoch (by decide)
     pendingDeposits := fun _ => carryList (by decide) (pre.pendingDeposits (by decide))

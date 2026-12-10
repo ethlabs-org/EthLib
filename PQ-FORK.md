@@ -1,7 +1,7 @@
 # Minimal PQ fork
 
-**Spec pin:** ethlabs-org/consensus-specs pq-fast/gloas-min [11946ee99](https://github.com/ethlabs-org/consensus-specs/tree/11946ee9953806d87d43d321ea09b286bea5178e/specs/_features/pq), a 28-commit fast-forward of `b002504af`.
-The executable library follows `b002504af`, plus the fork-choice rules of 11946ee99 that a store of one fork can state ([entry](#fork-choice-rules-across-the-upgrade)); entries that name `b002504af` describe that pin.
+**Spec pin:** ethlabs-org/consensus-specs pq-fast/gloas-min [c3bc14806](https://github.com/ethlabs-org/consensus-specs/tree/c3bc148065df6c489758438de8de2c1a50321fed/specs/_features/pq), one commit on `11946ee99`, a 28-commit fast-forward of `b002504af`.
+The executable library follows `b002504af`, with the consolidation queue of c3bc14806 ([entry](#the-upgrade-carries-the-consolidation-queue)), plus the fork-choice rules of 11946ee99 that a store of one fork can state ([entry](#fork-choice-rules-across-the-upgrade)); entries that name `b002504af` describe that pin.
 
 ## Summary for the gloas-min landing
 
@@ -1169,6 +1169,16 @@ Neither can the two unit tests of `test/pq/unittests/test_fork_choice_upgrade.py
   The store upgrade of 11946ee99 replaces the Heze states of the store, but the upgraded state still holds no committees for the epochs before the upgrade, so the reason for the limit is unchanged.
   EthLib does not enforce the limit, and the fast-confirmation theorems state nothing across the upgrade, so this cut matches the specification.
 
+#### The upgrade carries the consolidation queue
+
+At [c3bc14806](https://github.com/ethlabs-org/consensus-specs/commit/c3bc148065df6c489758438de8de2c1a50321fed) (r808, r822) `upgrade_to_pq` carries `consolidation_balance_to_consume` and `earliest_consolidation_epoch` from the Heze state, as EIP-8530 does, and only the exit queue restarts.
+A reset consolidation queue would let a later consolidation's source become withdrawable before an earlier, carried one; the sweep would then withdraw its balance while it waits, and the consolidation would move nothing.
+
+- **Library:** `upgradeToPq` already copies both consolidation fields from the Heze state, so it agrees with c3bc14806 there; the known answers of c3bc14806 confirm it, differing only in the exit queue.
+  The ring mirror at v2 8044f5612 carries them the same way: the upgraded state copies them, and `restartDepartureQueues` writes the exit queue alone.
+- **Still untranslated:** the restart of the exit queue (R1's post-gate row).
+- **Withdrawn:** the planned PQ guard `fork < .pq →` on `PendingWithdrawOrdered` and the withdraw facts of `PendingConsolidationsOrdered` is not needed. With the queue carried the withdraw order holds across the upgrade, so this property leaves the broken list; `PendingWithdrawOrdered` keeps its statement at every fork.
+
 #### Reference tests of 11946ee99 that pin untranslated rules
 
 The new `pq-reftests` known-answer family runs eleven of the specification's own tests through EthLib's steps (tests/consensus/pq/README.md).
@@ -1177,7 +1187,7 @@ Three pin rules that the `b002504af` gate does not translate, so `known-answers`
 
 - `late_registration_key_in_pending_deposit`: PQ late registration (spec cde985536), which sets `activation_eligibility_epoch` to the next epoch; the registration list differs.
 - `proposers_exclude_slashed_unregistered_and_unfinalized`: from cde985536 a proposer's `activation_eligibility_epoch` must be at most the finalized epoch; `pqProposerCandidates` lacks that clause, so EthLib draws validator 3, whose eligibility is not finalized.
-- `fork_slashed_validator_not_registered_late_withdrawable`: the upgrade restarts the departure queues; EthLib copies the four queue values (R1's post-gate row).
+- `fork_slashed_validator_not_registered_late_withdrawable`, and the two fork tests of c3bc14806, `fork_restarts_exit_queue_and_carries_consolidation_queue` and `fork_post_upgrade_consolidation_not_swept_while_queued`: the upgrade restarts the exit queue; EthLib copies it (R1's post-gate row). In the two tests of c3bc14806 only `exit_balance_to_consume` and `earliest_exit_epoch` differ.
 
 ### A long gap is covered only in its source-timely slots
 
