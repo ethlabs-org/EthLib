@@ -1325,6 +1325,15 @@ structure Good (horizon : Epoch) (limit : ℕ) : Prop where
     ((e.world j).state b).blocks[r]? = some right → left = right
   quorum : QuorumDriftWithin (e := e) horizon limit
 
+/-- With the ring window, a seed lookahead of at least three epochs exceeds the shortest one. -/
+theorem _root_.EthLib.Consensus.RingWindow.seedLookahead (window : RingWindow preset)
+    (exitWindow : preset.SeedLookaheadAtLeastThree) :
+    preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := by
+  have minimum := congrArg UInt64.toNat window.1
+  simp only [UInt64.toNat_one] at minimum
+  have := exitWindow
+  omega
+
 /-- The premises of the call step that do not depend on the call.
 
 They extend the premises of the run of calls. -/
@@ -1342,6 +1351,15 @@ structure StepCtx {g : ForkedBeaconState preset}
   room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon
   weights : .glamsterdam ≤ fork → config.HeadWeightsFit preset (2 * 10 ^ 17)
   supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) limit
+  -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
+  ringWindow : .pq ≤ fork → RingWindow preset
+  -- From PQ the reads of fork choice succeed in honest justified states.
+  --
+  -- It is an assumption on the run.
+  forkChoiceReads : .glamsterdam ≤ fork → CheckpointForkChoiceReads (e := e) limit
+  -- From PQ the near receivers' committee windows read, an open assumption on the run.
+  windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n,
+    ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit
   admitted : BlocksAdmitted e 0 Δ limit
   half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100
   maxAligned : MaxEffectiveBalancesAligned preset
@@ -1436,8 +1454,8 @@ theorem walk_inputs [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset
     {i n : ℕ} {fcr after : FastConfirmationStore}
     (calls : CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) i n fcr after)
     (nBound : (e.world n).time ≤ limit)
-    -- WIP guard (r850): the honest target count is proved before PQ only, for now.
-    (early : fork < .pq)
+    -- From PQ the honest target count asks for the ring window of the preset.
+    (window : .pq ≤ fork → RingWindow preset)
     {head : ForkChoiceNode} {slot : Slot} {start : Root} {source : BeaconState preset fork}
     {chain later : List Root}
     (headOk : ((e.world n).state u).getHead config = .ok head)
@@ -1475,9 +1493,19 @@ theorem walk_inputs [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset
     have maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := by
       have : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := ctx.exitWindow
       omega
+    -- From PQ the ring window fixes the minimum lookahead at one epoch, below the maximum.
+    have lookahead : .pq ≤ fork →
+        preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := fun pq => by
+      have three : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := ctx.exitWindow
+      rw [(window pq).1, UInt64.toNat_one]
+      omega
     exact Execution.honestTargetVotes_of_byzantineStakeAtMost ctx.anchored ctx.start
       (UInt64.le_of_eq ctx.anchorSlot) ctx.sound ctx.maxAligned ctx.slots
-      early ctx.minLookahead maxLookahead (by have := ctx.ring; omega) ctx.stale ctx.increment
+      (fun pq => ⟨ctx.bls, window pq,
+        AttestingSetsWellFormed.of_run_of_lt (lookahead pq) pre
+          (by rw [ctx.genesis.phase0]; decide), lookahead pq⟩)
+      ctx.minLookahead maxLookahead (by have := ctx.ring; omega) (fun _ => ctx.stale)
+      ctx.increment
       ctx.caller
       nBound ⟨head, headOk, rfl⟩ bounds
   · -- The start's checked target is covered up to `limit + 1`, so up to the next instant.
@@ -1737,7 +1765,7 @@ theorem walk_holds [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset 
   have inside := forwardWith.supportersOf_mem_committees_of_near (balanceSource := source) anchorLe
     ctx.minLookahead (by have : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := ctx.exitWindow; omega)
     (by have := ctx.ring; omega) slotOk blockOk startLe lastOk descends (by omega)
-    participantsOk ctx.sound
+    participantsOk ctx.ringWindow
   have noEquivocator : ∀ w ∈ J, ∀ v ∈ (e.start w).equivocatingIndices, v ∉ J := by
     intro w hw v member
     rw [ctx.start w hw, Store.getForkchoiceStore_equivocatingIndices ctx.anchored] at member
@@ -2022,7 +2050,9 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
     (parent_above baseHeld walked hm blockOk) historicalBelow
   have membership := Execution.votersInHeadWindow_of_newlyActive ctx.anchored ctx.start
     (UInt64.le_of_eq ctx.anchorSlot) ctx.positive ctx.minLookahead maxLookahead ctx.ring
-    (fun w hw k low high => newlyActive w hw k low (high.trans hT)) ctx.sound
+    (fun w hw k low high => newlyActive w hw k low (high.trans hT)) ctx.ringWindow
+    (Execution.activeVotersInHeadWindow_of_bls ctx.bls ctx.anchored ctx.start
+      (UInt64.le_of_eq ctx.anchorSlot) ctx.positive maxLookahead ctx.ring ctx.ringWindow)
   -- The member is viable at each time up to `T`, since every member is covered up to it.
   have viableAt : ∀ T', (e.world n).time ≤ T' → T' ≤ T →
       HonestHeadsCover (e := e) m (e.world n).time T' →
@@ -2058,7 +2088,9 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
       receiverNear ordered (targetEpoch ▸ boundLe)).resolve_right collision
   -- The member's step at time T.
   rcases Execution.honestHeadsCover_of_viableAt
-      (room := ctx.room) ctx.sync ctx.slots
+      (room := ctx.room) (ringWindow := ctx.ringWindow)
+      (nextReads := fun gloas => checkpointNextReads_of_reads ((ctx.forkChoiceReads gloas).mono hT))
+      (windowsRead := fun gloas => (ctx.windowsRead gloas _ _ _).mono hT) ctx.sync ctx.slots
       ctx.minLookahead maxLookahead ctx.ring
       (fun v hv w hw n k le => ctx.admitted v hv w hw n k (le.trans hT)) ctx.half
       (fun v hv s c d a b early le => ctx.votes v hv s c d a b early (le.trans hT)) ctx.fits
@@ -2167,7 +2199,8 @@ theorem walkMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store 
       ctx.anchorGenesis ctx.parameters ctx.genesis ctx.heldEarly ctx.enough ctx.included
       ctx.ceiling ctx.scoreFits ctx.weights ctx.supply ctx.caller upToDate slotOk beginOk timeEq
       headOk inputs walked recent realizedHead startCovers holds T low high covers
-      ctx.room).resolve_right
+      ctx.room ctx.ringWindow (fun pq => (ctx.ringWindow pq).seedLookahead ctx.exitWindow)
+      ctx.forkChoiceReads).resolve_right
       (not_or.mpr ⟨collision, not_or.mpr ⟨historical, not_or.mpr ⟨heldEvidence, cross⟩⟩⟩)
   -- The start's recent historical root, from the call invariant at the start.
   obtain ⟨epoch, -, -, startEpoch, epochOk, -, -, startEpochOk, recentStart, -⟩ := checked

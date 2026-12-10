@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Consensus.Proofs.Transition.RingHolds
 public import EthLib.Consensus.Proofs.Transition.TargetPending
 public import EthLib.Consensus.Proofs.Transition.Totality.Horizon
 public import EthLib.Consensus.Proofs.Transition.Totality.Pending
@@ -67,6 +68,8 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
   withdrawable : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
   /-- An epoch has at least six slots, which the payload committees need from Gloas. -/
   slots : 6 ≤ preset.SLOTS_PER_EPOCH.toNat
+  /-- From PQ the ring holds the sets of a window of three epochs around the current one. -/
+  ring : RingWindow preset
   /-- The budget covers one increment and the effective balances at the start. -/
   effectiveStart :
     max preset.EFFECTIVE_BALANCE_INCREMENT.toNat start.effective ≤ budget
@@ -230,7 +233,7 @@ private theorem Shaped.le_largest (shaped : Shaped state) :
     ∀ validator ∈ state.validators.data,
       validator.effectiveBalance.toNat ≤ preset.largestEffectiveBalance := fun validator member =>
   (UInt64.le_iff_toNat_le.mp (shaped.capped validator member)).trans
-    (withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork validator)
+    (capBoundAt_le_largestEffectiveBalance preset fork validator)
 
 /-- Before Electra, each effective balance of a shaped state is at most the cap of the draw. -/
 private theorem Shaped.le_drawCap_of_lt_electra (shaped : Shaped state) (before : fork < .pectra) :
@@ -238,6 +241,7 @@ private theorem Shaped.le_drawCap_of_lt_electra (shaped : Shaped state) (before 
       validator.effectiveBalance.toNat ≤ drawCap preset fork := by
   intro validator member
   have := UInt64.le_iff_toNat_le.mp (shaped.capped validator member)
+  rw [capBoundAt_of_lt_pq (Nat.lt_trans before (by decide))] at this
   have electra : ¬ Fork.pectra ≤ fork := Nat.not_le_of_lt before
   have notPq : ¬Fork.pq ≤ fork := fun pq => electra (Nat.le_trans (by decide) pq)
   simpa only [withdrawalMaxEffectiveBalance, drawCap, notPq, decide_false, Bool.false_and,
@@ -313,13 +317,14 @@ private theorem slot_lt_of_epoch (positive : preset.DivisorsPositive) :
 /-- From Electra until PQ, each effective balance of a shaped state is at most the cap of the draw.
 
 The activation balance must be at most the cap of a compounding validator. -/
-private theorem Shaped.le_drawCap_of_electra (shaped : Shaped state) (electra : .pectra ≤ fork)
+theorem Shaped.le_drawCap_of_electra (shaped : Shaped state) (electra : .pectra ≤ fork)
     (early : fork < .pq)
     (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA) :
     ∀ validator ∈ state.validators.data,
       validator.effectiveBalance.toNat ≤ drawCap preset fork := by
   intro validator member
   have := UInt64.le_iff_toNat_le.mp (shaped.capped validator member)
+  rw [capBoundAt_of_lt_pq early] at this
   have ordered := UInt64.le_iff_toNat_le.mp compounding
   have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt early
   simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, notPq, decide_false,
@@ -366,21 +371,10 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
     (signers : SignersWithinActive state) (draws : EpochDrawsEnd config checks state)
     -- Before Altair, the epoch is within the epoch limit.
     (limit : fork < .altair → (getCurrentEpoch state).toNat ≤ preset.epochLimitBeforeAltair)
-    -- From PQ the run does not yet charge the reserve issuance, so it must be zero there.
-    --
-    -- This is a placeholder for the reserve charge of the run, false whenever the reserve earns.
-    (reserveFree : .pq ≤ fork → preset.reserveIssuanceAt config state = 0)
     -- The run covers the rewards only before PQ: the cut of PQ-FORK.
     --
     -- From PQ no proved bound keeps them within 64 bits at the budget.
-    (early : fork < .pq)
-    -- The quotients that PQ reads fit.
-    (quotients : config.PqQuotientsFit)
-    -- From PQ the consolidation cursor plus the charge of an epoch must fit the next ceiling.
-    (consolidationRoom : ∀ pq : .pq ≤ fork,
-      consolidationCursor (Nat.le_trans (by decide) pq) state +
-          epochConsolidationChargeAt preset config budget ≤
-        start.ceilingAt preset budget (elapsed + 1)) :
+    (early : fork < .pq) :
     ∃ after, processEpoch config checks state = .ok after := by
   have le := Nat.le_of_lt counted
   have summedLe := holds.effective_le conditions le
@@ -427,12 +421,13 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
       have incLe : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ budget :=
         (le_max_left _ _).trans conditions.effectiveStart
       -- The total active balance and the balance of each flag read, within the active balance.
-      obtain ⟨total, active, _, totalLe⟩ := getTotalActiveBalance_exists_ok within (by omega)
+      obtain ⟨total, active, _, totalLe⟩ :=
+        getTotalActiveBalance_exists_ok_of_lt early within (by omega)
       have totalBudget : total.toNat ≤ budget := by
         rcases totalLe with rfl | totalLe <;> omega
       choose indices listed inside using fun flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length =>
-        getUnslashedParticipatingIndices_exists_ok within altair flagIndex.val.toUInt64
-          (Or.inl rfl) shaped.participationMatches
+        getUnslashedParticipatingIndices_exists_ok_of_lt early within altair
+          flagIndex.val.toUInt64 (Or.inl rfl) shaped.participationMatches
       choose participatingBalance weighed _ using fun flagIndex =>
         getTotalBalance_exists_ok (inside flagIndex) (by omega)
       have supply : balanceSum state + pendingDepositSum state +
@@ -485,7 +480,9 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
           (withdrawalMaxEffectiveBalance_le_capMaxAt conditions.caps fork validator))
         conditions.lookahead conditions.members last room (by omega) (by omega)
         (loadLe.trans load.1) shaped.balancesMatch shaped.participationMatches
-        shaped.inactivityScoresMatch shaped.capped summedLe tripled funded (holds.scores _)
+        shaped.inactivityScoresMatch
+        (fun validator member => capBoundAt_of_lt_pq early validator ▸ shaped.capped validator member)
+        summedLe tripled funded (holds.scores _)
         scoreRoom active (fun flagIndex => ⟨indices flagIndex, listed flagIndex, weighed flagIndex⟩)
         (fun flagIndex => (signers total active).2 altair flagIndex _ _ (listed flagIndex)
           (weighed flagIndex))
@@ -495,7 +492,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
         (by omega) conditions.minimum conditions.maximum exitCarried depositCarried
         (shaped.inside electra) slashedFits slashedProduct halfway
         (by have := holds.summaries capella; omega) (fun _ => conditions.slots)
-        conditions.caps.compounding (loadLe.trans load.2.2)
+        conditions.caps (loadLe.trans load.2.2)
         (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ loadLe) loadRoom.1)
         (fun _ => ⟨Nat.lt_of_le_of_lt
           (Nat.mul_le_mul (by unfold ptcSize; split <;> omega) loadLe) loadRoom.2.1,
@@ -540,14 +537,13 @@ theorem RunBounded.of_processEpoch_of_run {start : RunStart}
     (counted : elapsed < epochs)
     (first : (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
       start.ceilingAt preset budget elapsed)
-    (signers : SignersWithinActive state)
-    -- From PQ the run does not yet charge the reserve issuance, so it must be zero there.
-    (reserveFree : .pq ≤ fork → preset.reserveIssuanceAt config state = 0)
-    -- From PQ the consolidation cursor plus the charge of an epoch must fit the next ceiling.
-    (consolidationRoom : ∀ pq : .pq ≤ fork,
-      consolidationCursor (Nat.le_trans (by decide) pq) state +
-          epochConsolidationChargeAt preset config budget ≤
-        start.ceilingAt preset budget (elapsed + 1))
+    -- Only the supply step before PQ reads the signers.
+    (signers : fork < .pq → SignersWithinActive state)
+    -- Open assumption, the PQ run supply bound (`RunBounded.of_processEpoch`).
+    (pqSupply : .pq ≤ fork → balanceSum after + pendingDepositSum after ≤
+      balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget)
+    -- From PQ the members of the attesting sets are in the registry, as on a run.
+    (inRange : AttestingSetsInRange state)
     (computed : processEpoch config checks state = .ok after) :
     RunBounded config start budget (elapsed + 1) after := by
   have summedLe := holds.effective_le conditions (Nat.le_of_lt counted)
@@ -558,10 +554,8 @@ theorem RunBounded.of_processEpoch_of_run {start : RunStart}
     (holds.size_le.trans conditions.load.1) (increment_pos conditions.positive)
     (conditions.fit .phase0 (by decide)).perIncrement (by omega)
     (max_le ((le_max_left _ _).trans conditions.effectiveStart) summedLe)
-    shaped.participationMatches resolved signers reserveFree (fun _ => shaped.capped)
-    consolidationRoom first
-    conditions.minimum
-    conditions.maximum (by omega) conditions.churnRoom computed
+    shaped.participationMatches resolved signers pqSupply first conditions.minimum
+    conditions.maximum (by omega) conditions.churnRoom inRange computed
 
 /-- Before Altair, the flags of each pending attestation of the previous epoch are computed.
 
@@ -731,8 +725,8 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
         (shaped.le_drawCap_of_electra (by decide) (by decide) conditions.caps.compounding)
         (sizeLe.trans load.2.2)
         (Nat.lt_of_le_of_lt (Nat.mul_le_mul (Nat.le_max_left _ _) sizeLe) loadRoom.2.1),
-        -- At Fulu the state holds no attester records.
-        BeaconState.attesterRecordsUnique_of_lt (by decide) pre,
+        -- At Fulu no attesting set is read.
+        fun pq => absurd pq (by decide), .of_lt (by decide) pre, .of_lt (by decide) pre _,
         sizeLe.trans load.2.2,
         Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ sizeLe))
           loadRoom.2.2⟩, by omega⟩
@@ -758,14 +752,87 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
       have rises : drawCap preset .hegota ≤ drawCap preset .pq := by
         have hegota : Fork.pectra ≤ Fork.hegota := by decide
         have pq : Fork.pectra ≤ Fork.pq := by decide
-        simp only [drawCap, hegota, pq, ↓reduceIte, drawMax, Nat.not_le_of_lt
-          (show Fork.hegota < Fork.pq by decide), (show Fork.pq ≤ Fork.pq from Nat.le_refl _)]
+        simp only [drawCap, hegota, pq, ↓reduceIte, drawMax,
+          (show Fork.pq ≤ Fork.pq from Nat.le_refl _)]
         exact UInt64.le_iff_toNat_le.mp conditions.caps.pq
       omega
     have few : out.size ≤ 2 ^ 40 := by rw [size]; exact sizeLe.trans load.2.2
     exact ⟨validators ▸ few, drawn delay out outOk offset within (live offset within) capped few
       post validators mixes registrations⟩
   | _ => simp [upgradeDue, Config.nextFork] at due
+
+/-- The obligations of the upgrade to PQ that no run fact gives, the open part of r741.
+
+On the merged state each nonzero pending payment names a builder, the payment quorum is computed,
+and the proposers of the upgrade epoch and its lookahead are drawable on the upgraded registry.
+The restart of the departure queues succeeds. -/
+def PqUpgradeObligations (config : Config) (pre : BeaconState preset .hegota) : Prop :=
+  (∀ m, mergeConsolidationRegistrations pre = .ok m →
+    (∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
+      payment.withdrawal.amount ≠ 0 →
+        payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size) ∧
+    (∃ q, getBuilderPaymentQuorumThreshold m = .ok q) ∧
+    ∀ delay out, computeValidators delay m = .ok out →
+      ∀ post : BeaconState preset .pq, post.validators.data = out →
+        post.randaoMixes.elements = m.randaoMixes.elements →
+        (post.validatorPqRegistrations (by decide)).data =
+          (m.validatorPqRegistrations (by decide)).data →
+        ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
+          ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)) ∧
+  ∀ m mid, mergeConsolidationRegistrations pre = .ok m →
+    upgradeToPqMerged config m = .ok mid → ∃ post, restartDepartureQueues config mid = .ok post
+
+/-- `PqUpgradeTotal` is a sufficient discharge: its last two parts are the obligations. -/
+theorem PqUpgradeTotal.obligations {pre : BeaconState preset .hegota}
+    (total : PqUpgradeTotal config pre) : PqUpgradeObligations config pre :=
+  ⟨total.2.2.2.2.2.2.2.2.2.1, total.2.2.2.2.2.2.2.2.2.2⟩
+
+/-- The largest effective balance from PQ, in increments, is below `2^16` on mainnet. -/
+theorem storedPq_mainnet :
+    Preset.mainnet.MAX_EFFECTIVE_BALANCE_PQ / Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT <
+      2 ^ 16 := by decide
+
+/-- The largest effective balance from PQ, in increments, is below `2^16` on minimal. -/
+theorem storedPq_minimal :
+    Preset.minimal.MAX_EFFECTIVE_BALANCE_PQ / Preset.minimal.EFFECTIVE_BALANCE_INCREMENT <
+      2 ^ 16 := by decide
+
+/-- On a run, the upgrade to PQ succeeds from a Heze state that meets its obligations.
+
+The run gives the rest: the positive slots and increment, the matched balances, the registry size,
+the balance sum below `2^63`, the room of the epochs, the payload committee bound and the ring
+window. Each registration names a validator of the registry. The stored cap and `AttestingSetFits`
+are facts of the preset, proved for mainnet and minimal. -/
+theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .hegota}
+    (conditions : RunConditions preset config start budget epochs lastEpoch)
+    (holds : RunBounded config start budget elapsed pre) (shaped : Shaped pre)
+    (counted : elapsed ≤ epochs) (ended : (getCurrentEpoch pre).toNat ≤ lastEpoch)
+    (registered : RegisteredValidatorsEligible pre (by decide))
+    (stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16)
+    (fits : AttestingSetFits preset config)
+    (obligations : PqUpgradeObligations config pre) :
+    ∃ post, upgradeToPq config pre = .ok post := by
+  have sizeLe := holds.size_le
+  have load := conditions.load
+  have supplyLe := holds.supply_le_of_le counted
+  have supplyRoom := conditions.supplyRoom
+  have epochRoomC := conditions.epochRoom
+  have slotRoomC := conditions.slotRoom
+  have delayRoom := conditions.pqDelayRoom
+  have slotMul : ((getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) *
+      preset.SLOTS_PER_EPOCH.toNat ≤
+      (lastEpoch + preset.MIN_SEED_LOOKAHEAD.toNat + 2) * preset.SLOTS_PER_EPOCH.toNat :=
+    Nat.mul_le_mul_right _ (by omega)
+  have slots : preset.SLOTS_PER_EPOCH ≠ 0 := fun zero => by
+    have := conditions.slots
+    simp [zero] at this
+  exact upgradeToPq_exists_ok_of_lookahead (by rw [conditions.ring.1]; decide) slots
+    conditions.positive.increment stored shaped.balancesMatch (by omega)
+    (fun r member => by
+      obtain ⟨v, found, -⟩ := registered r member
+      exact (Array.getElem?_eq_some_iff.mp found).1)
+    (by omega) (by omega) conditions.ptcPq (by omega) conditions.lookahead (by omega) fits
+    (by rw [conditions.ring.2]; decide) obligations.1 obligations.2
 
 /-- The bounds at the start of a run on mainnet, from a given epoch. -/
 def RunStart.mainnet (startEpoch : Nat) : RunStart :=
@@ -821,6 +888,7 @@ theorem runConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40)
     maximum := by decide
     withdrawable := by decide
     slots := by decide
+    ring := RingWindow.mainnet
     effectiveStart := by dsimp only [RunStart.mainnet]; decide
     supplyRatio := by
       simp only [Preset.epochIssuanceBeforeAltair, root, RunStart.mainnet]

@@ -79,8 +79,8 @@ theorem Store.ForwardReachableWith.supportersOf_mem_committees_of_near
       (computeEpochAtSlot preset startSlot).toNat + 1)
     -- The rule reads the committees in the state of the head.
     (participantsOk : store.getCommitteesBetweenSlots config head startSlot lastSlot = .ok participants)
-    -- Before PQ the rule reads the shuffle from the head state.
-    (before : fork < .pq) :
+    -- From PQ the ring of attesting sets holds three epochs, written one epoch ahead.
+    (window : .pq ≤ fork → RingWindow preset) :
     ∀ v ∈ store.supportersOf config balanceSource ⟨root, .pending⟩, v ∈ participants := by
   intro v supporter
   have found : store.blocks[root]? = some block := Store.block_ok_iff.mp blockOk
@@ -116,17 +116,36 @@ theorem Store.ForwardReachableWith.supportersOf_mem_committees_of_near
     rw [getCurrentEpoch_toNat]
     exact epoch_le_of_slot_le _ _ headLe
   -- The store checks each vote against the committees in the state of its target.
-  --
-  -- The target state and the head state agree on the committees of the vote.
   obtain ⟨targetState, index, committee, targetFound, below, committeeOk, member⟩ :=
     origin.exists_mem_committee
-  obtain ⟨kept, count⟩ := reached.committeesKept_of_voteOrigin anchorSlot minLookahead
-    maxLookahead (by omega) found descends origin votedRoot voteDescends (by omega) targetFound
-    headFound (by omega) (fun pq => absurd pq (Nat.not_le_of_lt before))
+  have voteBlock : (computeEpochAtSlot preset attestation.data.slot).toNat ≤
+      (computeEpochAtSlot preset block.slot).toNat + 1 := by omega
+  have headRing : (getCurrentEpoch headState).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
+      (computeEpochAtSlot preset attestation.data.slot).toNat +
+        preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat := by omega
   rw [← UInt64.le_iff_toNat_le] at low high
-  exact Store.mem_getCommitteesBetweenSlots before participantsOk low high
-    (Store.blockState_ok_iff.mpr headFound) (count ▸ below)
-    ((kept _ _ rfl).trans committeeOk) member
+  by_cases pq : .pq ≤ fork
+  -- From PQ the rule reads the slot of the vote in its shuffling source on the head's branch.
+  --
+  -- That source and the target state agree on the committees of the vote, on any branch.
+  · obtain ⟨members, membersOk⟩ :=
+      Store.getSlotCommittee_ok_of_getCommitteesBetweenSlots participantsOk low high
+    obtain ⟨shuffled, sourceOk, -⟩ := Store.exists_slotShufflingSource_of_getSlotCommittee pq membersOk
+    obtain ⟨kept, count⟩ := reached.committeesKept_of_slotShufflingSource_of_voteOrigin anchorSlot
+      (window pq) maxLookahead (by omega) found descends origin votedRoot voteDescends voteBlock
+      targetFound sourceOk
+    exact Store.mem_getCommitteesBetweenSlots_of_pq pq participantsOk low high sourceOk
+      (count ▸ below) ((kept _ _ rfl).trans committeeOk) member
+  -- Before PQ the rule reads the shuffle from the head state.
+  --
+  -- The target state and the head state agree on the committees of the vote.
+  · have before : fork < .pq := Nat.lt_of_not_le pq
+    obtain ⟨kept, count⟩ := reached.committeesKept_of_voteOrigin anchorSlot minLookahead
+      maxLookahead (by omega) found descends origin votedRoot voteDescends voteBlock targetFound
+      headFound headRing (fun pq => absurd pq (Nat.not_le_of_lt before))
+    exact Store.mem_getCommitteesBetweenSlots before participantsOk low high
+      (Store.blockState_ok_iff.mpr headFound) (count ▸ below)
+      ((kept _ _ rfl).trans committeeOk) member
 
 /-- Each supporter of a block is a member of the committees that the rule reads for a range. -/
 theorem Store.ForwardReachableWith.supportersOf_mem_committees {checks : SignatureChecks}
@@ -152,8 +171,8 @@ theorem Store.ForwardReachableWith.supportersOf_mem_committees {checks : Signatu
     (partialRange : isFullValidatorSetCovered preset startSlot lastSlot = .ok false)
     -- The rule reads the committees in the state of the head.
     (participantsOk : store.getCommitteesBetweenSlots config head startSlot lastSlot = .ok participants)
-    -- Before PQ the rule reads the shuffle from the head state.
-    (before : fork < .pq) :
+    -- From PQ the ring of attesting sets holds three epochs, written one epoch ahead.
+    (window : .pq ≤ fork → RingWindow preset) :
     ∀ v ∈ store.supportersOf config balanceSource ⟨root, .pending⟩, v ∈ participants :=
   reached.supportersOf_mem_committees_of_near anchorSlot minLookahead maxLookahead ring slotOk
     blockOk startLe lastOk descends
@@ -162,7 +181,7 @@ theorem Store.ForwardReachableWith.supportersOf_mem_committees {checks : Signatu
       obtain ⟨-, value⟩ := subChecked_ok_iff.mp lastOk
       simp only [UInt64.toNat_one] at value
       omega))
-    participantsOk before
+    participantsOk window
 
 /-- Lemmas 4 and 3 for a confirmed block whose range of the adversary holds part of an epoch.
 
@@ -223,19 +242,22 @@ theorem Store.ForwardReachableWith.lt_two_mul_honest_supportersOf_of_partialRang
     (byzantine : ByzantineStakeAtMost (fun v => balanceAt balanceSource v.toNat)
       (Store.activeMembers balanceSource participants) J
       config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat 100)
-    -- Before PQ the rule reads the shuffle from the head state.
-    (before : fork < .pq) :
+    -- From PQ the ring of attesting sets holds three epochs, written one epoch ahead.
+    (window : .pq ≤ fork → RingWindow preset)
+    -- From PQ the voters of fork choice must attest in the epoch of the source (r684).
+    (votersAttest : store.ForkChoiceVotersAttest config balanceSource)
+    -- From PQ the voters of fork choice must cover those that attest there (r684).
+    (cover : store.ForkChoiceVotersCover config balanceSource) :
     -- A validator weighs its effective balance in the source of balances, and is active there.
     --
     -- The supporters are the validators that the tally of that source counts for the block.
     maximumSupport.toNat + proposerScore.toNat <
       discount.toNat + 2 * stake (fun v => balanceAt balanceSource v.toNat)
         {v ∈ store.supportersOf config balanceSource ⟨root, .pending⟩ | v ∈ J} :=
-  Store.lt_two_mul_honest_supportersOf_of_isOneConfirmed within (Store.ForkChoiceVotersAttest.of_lt before _)
-    (Store.ForkChoiceVotersCover.of_lt before _) slotOk blockOk parentOk boostOk
+  Store.lt_two_mul_honest_supportersOf_of_isOneConfirmed within votersAttest cover slotOk blockOk parentOk boostOk
     firstOk lastOk maximumOk discountOk adversaryOk rangeOk participantsOk confirmed
     (reached.supportersOf_mem_committees anchorSlot minLookahead maxLookahead ring slotOk
-      blockOk startLe lastOk descends partialRange participantsOk before)
+      blockOk startLe lastOk descends partialRange participantsOk window)
     aligned increment dishonest byzantine
 
 end EthLib.Consensus
