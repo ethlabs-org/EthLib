@@ -34,7 +34,7 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 
 The transition at current epoch `c` writes the update epoch `c + MIN_SEED_LOOKAHEAD + 1`, into the
 slot of that epoch modulo `ATTESTING_SET_EPOCHS`. -/
-def RingApart (state after : BeaconState preset fork) (epoch : Epoch) : Prop :=
+def RingApart {endFork : Base.Fork} (state : BeaconState preset fork) (after : BeaconState preset endFork) (epoch : Epoch) : Prop :=
   ∀ c : Epoch, getCurrentEpoch state ≤ c → c < getCurrentEpoch after →
     epoch.toNat % preset.ATTESTING_SET_EPOCHS.toNat ≠
       (c.toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) % preset.ATTESTING_SET_EPOCHS.toNat
