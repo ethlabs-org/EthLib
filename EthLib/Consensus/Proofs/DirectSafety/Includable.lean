@@ -563,24 +563,6 @@ private theorem slashable_of_nextEpoch {config : Config} {checks : SignatureChec
     · exact ofLate (by omega)
 
 
-/-- A prefix of a run of slots reaches a state from which the rest of the run continues. -/
-private theorem advanceSlotsAcross_prefix {config : Config} {checks : SignatureChecks} :
-    ∀ {steps count : Nat} {forked reached advanced : ForkedBeaconState preset},
-      steps ≤ count → advanceSlotsAcross config checks steps forked = .ok reached →
-      advanceSlotsAcross config checks count forked = .ok advanced →
-      Relation.ReflTransGen (ChainStep config checks) reached advanced
-  | 0, _, forked, reached, _, _, first, whole => by
-    simp only [advanceSlotsAcross, pure, Except.pure, Except.ok.injEq] at first
-    subst first
-    exact advanceSlotsAcross_chainSteps whole
-  | steps + 1, count + 1, forked, reached, advanced, le, first, whole => by
-    simp only [advanceSlotsAcross, bind_ok_iff] at first whole
-    obtain ⟨next, nextOk, rest⟩ := first
-    obtain ⟨next', nextOk', rest'⟩ := whole
-    obtain rfl := Except.ok.inj (nextOk.symm.trans nextOk')
-    exact advanceSlotsAcross_prefix (Nat.le_of_succ_le_succ le) rest rest'
-  | _ + 1, 0, _, _, _, le, _, _ => absurd le (Nat.not_succ_le_zero _)
-
 /-- Before PQ the PQ supply assumption holds at the epoch ends of the slots before a block.
 
 Those epoch ends are before PQ too, so it asks nothing. -/

@@ -147,6 +147,34 @@ theorem Run.chainSteps {x y : ForkedBeaconState preset} (run : Run config checks
   | nil => exact .refl
   | snoc _ step ih => exact ih.tail step.chainStep
 
+/-- A step from a state at a consensus fork reaches a state at a consensus fork. -/
+theorem Step.consensus {x y : ForkedBeaconState preset} (step : Step config checks x y)
+    (holds : x.fork.consensus = x.fork) : y.fork.consensus = y.fork := by
+  cases step with
+  | slot ok =>
+    obtain ⟨advanced, -, upgraded⟩ := bind_ok_iff.mp ok
+    exact processUpgrades_induction (property := fun f => f.fork.consensus = f.fork)
+      (forked := ⟨x.fork, advanced⟩) (fun _ next => upgradeNext_consensus next) holds upgraded
+  | block => exact holds
+
+/-- A run from a state at a consensus fork reaches a state at a consensus fork. -/
+theorem Run.consensus {x : ForkedBeaconState preset} (holds : x.fork.consensus = x.fork) :
+    ∀ {y : ForkedBeaconState preset}, Run config checks x y → y.fork.consensus = y.fork
+  | _, .nil => holds
+  | _, .snoc run step => step.consensus (run.consensus holds)
+
+/-- A block step leaves the latest block header at the slot of the state it reaches. -/
+theorem headerSlot_of_applySignedBlock {fork : Fork}
+    {before after : BeaconState preset fork}
+    {engine : ExecutionEngine preset fork} {signed : SignedBeaconBlock preset fork}
+    (ok : applySignedBlock config checks engine before signed true = .ok after) :
+    after.latestBlockHeader.slot = after.slot := by
+  obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
+  have processed := run.processedOk
+  obtain ⟨atSlot, -, -⟩ := processBlock_parentRoot processed
+  obtain ⟨_, -, header⟩ := latestBlockHeader_processBlock processed
+  rw [header, (frame_processBlock processed).slot, ← atSlot]
+
 /-- Prepending the empty run leaves a run unchanged. -/
 theorem Run.nil_append {x y : ForkedBeaconState preset} (r : Run config checks x y) :
     Run.nil.append r = r := by

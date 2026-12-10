@@ -4616,6 +4616,13 @@ It asks this only of a receiver whose head descends from the parent.
 The window runs from the slot after the parent to the slot before the receiver's current slot.
 The source state's proposer score is not part of it: the confirming call computes its safety threshold, and that computation reads it on the same source state.
 A window that holds a whole epoch weighs the source's total active balance, which `CheckpointStakeCeiling` keeps within 64 bits.
+Before PQ, `CheckpointStakeCeiling.of_depositBudget` in `FastConfirmation/StakeCeiling.lean` gives the ceiling at `2 * 10 ^ 17` Gwei when each honest checkpoint state up to the time is `ReachedWithinDepositBudget` at a budget of at most `2 * 10 ^ 17` Gwei.
+Such a state ends a run before PQ, within the epochs of a chain, from a state where `ChainHolds` holds with no block yet, at a consensus fork and at the slot of its latest block header.
+The blocks of the run stay within the limits and spend at most the allowance (`Run.DepositBudget`), and the signers hold at most the active balance at each epoch end (`Run.SignersAtEnds`).
+The deposit budget is assumed, and it is false in some reachable executions: the specification does not cap the deposits that blocks bring in, so a run may bring in more than the allowance.
+No theorem bounds the active stake before PQ without it.
+The caller also supplies the run for each checkpoint state and its start: no theorem builds a run from the checkpoint state of a store, nor `ChainHolds` at a deposit genesis.
+On mainnet, `chainConditions_mainnet` gives a budget of `2^57` Gwei, at most `2 * 10 ^ 17`, for one run of at most 6500 epochs, with an allowance of `10^15` Gwei of deposits and `2^23` of load.
 A window that holds no whole epoch reads the validator record of each member in the source state.
 Such a window ends by the epoch after the parent's.
 When the source is on the parent's chain (`SourceOnParentChain`), that epoch is at most three epochs after the source.
