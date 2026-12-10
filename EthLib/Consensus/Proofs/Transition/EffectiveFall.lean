@@ -1224,7 +1224,7 @@ private theorem parent_floor {f : Fork} {s parented t : BeaconState preset f}
       simp only [Pi.zero_apply, Nat.add_zero] at lowered
       omega
   · have down := ledger.down v (Finset.notMem_empty v) converted
-    obtain ⟨wp', foundP', sameCredential⟩ := ledger.kept v val converted found
+    obtain ⟨wp', foundP', sameCredential, -⟩ := ledger.kept v val converted found
     rw [foundP, Option.some.injEq] at foundP'
     subst wp'
     refine ⟨wp, foundP, effP, laterP, ?_, ?_⟩
