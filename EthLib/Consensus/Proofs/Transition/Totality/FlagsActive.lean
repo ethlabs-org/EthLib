@@ -71,7 +71,7 @@ The two whole states are source-level counterexamples, not checked in Lean.
 
 Each also holds a registered proposer that stays active, so the upgrade has a proposer.
 
-A validator with execution credentials instead stays active, so it separates neither part.
+A registered validator instead stays active, so it separates neither part.
 -/
 
 @[expose] public section
@@ -218,8 +218,7 @@ private theorem flagsFrameLaws : EpochFrameLaws (@FlagsFrame preset fork) where
 
 /-- Each member of a committee is active at the epoch of its slot, at its own position.
 
-From PQ the committee is drawn from the attesting set of that epoch, so it needs that set's members
-active there. -/
+From PQ the committee comes from the attesting set of the epoch, whose members must be active. -/
 private theorem isActiveAt_of_getBeaconCommittee {slot : Slot} {index : CommitteeIndex}
     {committee : Array ValidatorIndex}
     (computed : getBeaconCommittee state slot index = .ok committee)
@@ -272,8 +271,9 @@ private theorem foldlM_addAttesterFlags_positions {total : Gwei} {earned : List 
     · exact holds position value present
   · cases ok
 
-/-- Each signer of an attestation is active at the epoch of its slot, given the members of the
-attesting set of that epoch active there. -/
+/-- Each signer of an attestation is active at the epoch of its slot, at its own position.
+
+It needs the members of the attesting set of that epoch active there. -/
 private theorem isActiveAt_of_getAttestingIndices_of {attestation : Attestation preset fork}
     {attesters : List ValidatorIndex}
     (computed : getAttestingIndices state attestation = .ok attesters)
@@ -289,7 +289,8 @@ private theorem isActiveAt_of_getAttestingIndices_of {attestation : Attestation 
 
 /-- Each signer of an attestation is active at the epoch of its slot, at its own position.
 
-From PQ that needs the members of the attesting sets in the registry and active at their epochs.
+From PQ the members of the attesting sets must be in the registry and active at their epochs.
+
 Before PQ both premises hold by `.of_lt`. -/
 theorem isActiveAt_of_getAttestingIndices {attestation : Attestation preset fork}
     {attesters : List ValidatorIndex}
@@ -562,8 +563,11 @@ theorem FlagsActive.of_advanceSlot (holds : FlagsActive state)
 
 Its attestations set flags only at members of a committee of the previous or the current epoch.
 
-From PQ those committees come from the attesting sets, so their members must be in the registry
-and active at their epochs. Before PQ both premises hold by `.of_lt`. -/
+From PQ those committees come from the attesting sets.
+
+So the members of the sets must be in the registry and active at their epochs.
+
+Before PQ both premises hold by `.of_lt`. -/
 theorem FlagsActive.of_processBlock {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} (holds : FlagsActive state)
     (computed : processBlock config checks engine state block = .ok after)
@@ -1104,8 +1108,7 @@ theorem FlagsActive.of_processUpgrades {forked after : ForkedBeaconState preset}
 
 The pending attestations of the state before must be well formed.
 
-From PQ, a block needs the members of the attesting sets of the state before in the registry and
-active at their epochs.
+From PQ, a block needs the set members of the state before in the registry and active.
 
 At the slot that crosses to PQ, the epoch transition has just unset the current flags.
 
