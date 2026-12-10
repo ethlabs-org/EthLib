@@ -54,6 +54,10 @@ The [forced rows](#forced-rows-the-evidence-for-each-r394-audit) list 78 public 
 
 Every PQ function that signs with `xmss_sign` is missing at PQ or errors there, and the export `getValidatorSignatureOf` still returns BLS signatures at PQ ([list](#spec-functions-not-yet-translated-at-pq)).
 
+PQ inherits Fulu's `DataColumnSidecarsByRoot` with the Gloas sidecar update.
+EthLib's Req/Resp chunk decoder still rejects scheduled PQ contexts with code 307.
+The guard runs before the decoder checks the protocol's bounds.
+
 ### Mainnet figures
 
 - Reserve start bound at L5's landing head `871121181`, without / with chained consolidations ([entry](#the-reserve-potential-pays-the-reserve-issuance-of-a-run); a5f9 ACCEPT and evaluation, #13/7546139084):

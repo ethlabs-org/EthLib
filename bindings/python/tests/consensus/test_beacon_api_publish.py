@@ -21,6 +21,7 @@ from .test_gossip_validation import (
     gossip_meta,
     read,
     runs,
+    ssz_rejection,
 )
 
 # The publish endpoint of each gossip topic whose objects a client may publish.
@@ -91,11 +92,14 @@ def test_case(preset: str, fork: str, case: Path) -> None:
         # The publish endpoints take the gossip level; the pool endpoints take no level.
         level = "gossip" if endpoint in PUBLISH.values() else None
         requests.append((time, endpoint, item, level))
-    answers = parsed(
-        consensus.api_post(
-            name=preset, fork=FORKS[fork], requests=requests, **case_store(preset, fork, case, meta)
-        )
-    )
+    args = case_store(preset, fork, case, meta)
+    if (rejection := ssz_rejection(preset, fork, case)) is not None:
+        assert len(requests) == 1 and meta["messages"][0]["expected"] == "reject"
+        with raises(consensus.ForkChoiceError, rejection) as info:
+            consensus.api_post(preset, FORKS[fork], requests=requests, **args)
+        assert info.value.code == 0
+        return
+    answers = parsed(consensus.api_post(preset, FORKS[fork], requests=requests, **args))
     for message, request, answer in zip(meta["messages"], requests, answers, strict=True):
         status, failures, events = answer
         topic, item = _topic(meta, message), request[2][0]
