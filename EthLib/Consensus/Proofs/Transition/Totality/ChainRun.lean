@@ -778,6 +778,20 @@ theorem rewardsFitRoot_pqChainMainnet (fork : Fork) (startEpoch : Nat) (spent : 
   { rewardsFitRoot_mainnet fork (slack := 0) (by decide) with
     scorePenalty := by simp [RunStart.spend, RunStart.mainnet] }
 
+/-- The 2078-epoch mainnet chain fits the zero-score horizon of at least 562949 epochs.
+Its ordinary reward ceiling at the largest cap is 2160177887746110464 Gwei. -/
+theorem horizon_half_pqChainMainnet (fork : Fork) (startEpoch : Nat) (spent : ChainSpend) :
+    2078 ≤ Preset.mainnet.horizon Config.mainnet (((RunStart.mainnet startEpoch).spend spent).scores)
+      (capMaxAt Preset.mainnet fork).toNat ∧
+    Preset.mainnet.rewardsCeiling (2 ^ 57) (capMaxAt Preset.mainnet fork).toNat < 2 ^ 63 := by
+  refine ⟨Nat.le_trans (by decide : 2078 ≤ 562949) (Preset.horizon_mainnet_pq fork), ?_⟩
+  have root : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat.sqrt = 31622 :=
+    (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+  refine Nat.lt_of_le_of_lt (Preset.mainnet.rewardsCeiling_mono _
+    (capMaxAt_le_pq CapOrder.mainnet fork)) ?_
+  simp only [Preset.rewardsCeiling, Preset.baseRewardCeiling, root]
+  decide
+
 /-- On mainnet, after a chain of blocks that may be at PQ, the advance succeeds, over 2078 epochs.
 
 The chain's blocks charge the orbit within `orbitFloorBound` at the 8192 ETH cap, which
