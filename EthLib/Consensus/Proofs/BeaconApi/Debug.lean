@@ -203,7 +203,7 @@ theorem nodeViews_preGloas_full (before : fork < .glamsterdam)
   have later : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt before
   unfold nodeViews at made
   refine ⟨?_, fun view mem => ?_⟩
-  · have rootOf : ∀ node view, nodeView config store optimistic (store.justifiedTally config) node =
+  · have rootOf : ∀ node view, nodeView config store optimistic store.justifiedTally node =
         .ok view → view.blockRoot = node.root := by
       intro node view made
       simp only [nodeView, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at made

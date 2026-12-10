@@ -102,8 +102,8 @@ private theorem flagKeeps_processAttestation {fork : Fork} {state after : Beacon
       processAttestation_keepsFlag computed altair current position kept flagged⟩
 
 /-- A missing entry weighs as the empty flags, which weigh nothing. -/
-private theorem flagTerm (flags : Option ParticipationFlags) (base : ℕ) :
-    (flags.map (flagValue · base)).getD 0 = flagValue (flags.getD 0) base := by
+private theorem flagTerm {fork : Fork} (flags : Option ParticipationFlags) (base : ℕ) :
+    (flags.map (flagValue fork · base)).getD 0 = flagValue fork (flags.getD 0) base := by
   cases flags with
   | none =>
     have empty : ∀ flag : Fin PARTICIPATION_FLAG_WEIGHTS.length,
@@ -112,10 +112,10 @@ private theorem flagTerm (flags : Option ParticipationFlags) (base : ℕ) :
   | some flags => rfl
 
 /-- More flags weigh at least as much. -/
-private theorem flagValue_mono {a b : ParticipationFlags} (base : ℕ)
+private theorem flagValue_mono {fork : Fork} {a b : ParticipationFlags} (base : ℕ)
     (more : ∀ flag : Fin PARTICIPATION_FLAG_WEIGHTS.length,
       hasFlag a flag.val.toUInt64 = true → hasFlag b flag.val.toUInt64 = true) :
-    flagValue a base ≤ flagValue b base := by
+    flagValue fork a base ≤ flagValue fork b base := by
   unfold flagValue
   apply List.sum_le_sum
   intro flag _

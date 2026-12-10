@@ -56,19 +56,20 @@ The numerator then grows by at most the base reward times the weight of the flag
 private theorem addFlagReward_exists_ok {total base : Gwei} {earned : List UInt64} {target : Epoch}
     {index : ValidatorIndex} (based : attesterRewardAt state total index target = .ok base)
     (flags : ParticipationFlags) (numerator : Gwei) (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length)
-    (fits : numerator.toNat + base.toNat * PARTICIPATION_FLAG_WEIGHTS[flag].toNat < 2 ^ 64) :
+    (fits : numerator.toNat + base.toNat * (participationFlagWeight fork flag).toNat < 2 ^ 64) :
     ∃ flags' numerator', addFlagReward state total earned target index (flags, numerator) flag =
         .ok (flags', numerator') ∧
-      numerator'.toNat ≤ numerator.toNat + base.toNat * PARTICIPATION_FLAG_WEIGHTS[flag].toNat := by
-  have weighted : base.toNat * PARTICIPATION_FLAG_WEIGHTS[flag].toNat < 2 ^ 64 := by omega
-  have product : (base * PARTICIPATION_FLAG_WEIGHTS[flag]).toNat =
-      base.toNat * PARTICIPATION_FLAG_WEIGHTS[flag].toNat := by
+      numerator'.toNat ≤
+        numerator.toNat + base.toNat * (participationFlagWeight fork flag).toNat := by
+  have weighted : base.toNat * (participationFlagWeight fork flag).toNat < 2 ^ 64 := by omega
+  have product : (base * participationFlagWeight fork flag).toNat =
+      base.toNat * (participationFlagWeight fork flag).toNat := by
     rw [UInt64.toNat_mul, Nat.mod_eq_of_lt weighted]
   unfold addFlagReward
   dsimp only
   split
   · -- A newly set flag adds the weighted base reward, which fits by assumption.
-    refine ⟨addFlag flags flag.val.toUInt64, numerator + base * PARTICIPATION_FLAG_WEIGHTS[flag],
+    refine ⟨addFlag flags flag.val.toUInt64, numerator + base * participationFlagWeight fork flag,
       ?_, ?_⟩
     · simp only [show (if pq : .pq ≤ fork then getAttesterBaseReward state pq total index target
           else getBaseReward state total index) = .ok base from based, liftAccessor, liftArith,
@@ -85,12 +86,13 @@ private theorem foldlM_addFlagReward_exists_ok {total base : Gwei} {earned : Lis
     (based : attesterRewardAt state total index target = .ok base) :
     ∀ (flagList : List (Fin PARTICIPATION_FLAG_WEIGHTS.length)) (flags : ParticipationFlags)
       (numerator : Gwei),
-      numerator.toNat + base.toNat * (flagList.map (PARTICIPATION_FLAG_WEIGHTS[·].toNat)).sum <
+      numerator.toNat + base.toNat *
+        (flagList.map fun flag => (participationFlagWeight fork flag).toNat).sum <
         2 ^ 64 →
       ∃ flags' numerator', flagList.foldlM (addFlagReward state total earned target index)
           (flags, numerator) = .ok (flags', numerator') ∧
         numerator'.toNat ≤ numerator.toNat +
-          base.toNat * (flagList.map (PARTICIPATION_FLAG_WEIGHTS[·].toNat)).sum
+          base.toNat * (flagList.map fun flag => (participationFlagWeight fork flag).toNat).sum
   | [], flags, numerator, _ => ⟨flags, numerator, rfl, by simp⟩
   | flag :: rest, flags, numerator, fits => by
     rw [List.map_cons, List.sum_cons, Nat.mul_add] at fits ⊢
@@ -102,11 +104,11 @@ private theorem foldlM_addFlagReward_exists_ok {total base : Gwei} {earned : Lis
     rw [List.foldlM_cons, stepped]
     exact folded
 
-/-- The weights of the three flags sum to 54, at most the weight denominator 64. -/
-private theorem flagWeights_sum_le :
-    ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map
-      (PARTICIPATION_FLAG_WEIGHTS[·].toNat)).sum ≤ 64 := by
-  decide
+/-- The flag weights never exceed the weight denominator. -/
+private theorem flagWeights_sum_le (fork : Base.Fork) :
+    ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map fun flag =>
+      (participationFlagWeight fork flag).toNat).sum ≤ 64 := by
+  cases fork <;> decide
 
 /-- The flags of one attester of the list succeed when its base reward is read and the sum fits.
 
@@ -121,7 +123,7 @@ private theorem addAttesterFlags_exists_ok {total base : Gwei} {earned : List UI
       addAttesterFlags state total earned target (participation, numerator) index =
         .ok (updated, numerator') ∧ updated.data.size = participation.data.size ∧
       numerator'.toNat ≤ numerator.toNat + 64 * base.toNat := by
-  have scaled := Nat.mul_le_mul_left base.toNat flagWeights_sum_le
+  have scaled := Nat.mul_le_mul_left base.toNat (flagWeights_sum_le fork)
   obtain ⟨flags, numerator', folded, bound⟩ := foldlM_addFlagReward_exists_ok (earned := earned)
     based (List.finRange PARTICIPATION_FLAG_WEIGHTS.length) participation.data[index.toNat]
     numerator (by omega)

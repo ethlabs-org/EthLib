@@ -220,6 +220,15 @@ theorem RunBounded.effective_le (holds : RunBounded config start budget elapsed 
     (le : elapsed ≤ epochs) : effectiveBalanceSum state ≤ budget :=
   conditions.effective_le_budget le holds.effective
 
+/-- The cached mainnet floor and the run's registry budget bound each flag numerator. -/
+theorem RunBounded.flagNumerator_mainnet {state : BeaconState Preset.mainnet fork}
+    (holds : RunBounded Config.mainnet start (2 ^ 57) elapsed state)
+    (conditions : RunConditions Preset.mainnet Config.mainnet start (2 ^ 57) epochs lastEpoch)
+    (le : elapsed ≤ epochs)
+    (floor : ∀ t, getBaseRewardTotal Config.mainnet state = .ok t → 13 * 10 ^ 9 ≤ t.toNat) :
+    PqFlagNumeratorFits Config.mainnet state (capMaxAt Preset.mainnet fork).toNat :=
+  .of_mainnet_floor (capMaxAt_le_pq CapOrder.mainnet fork) (holds.effective_le conditions le) floor
+
 /-- Up to the last epoch, each balance is at most the budget. -/
 private theorem RunBounded.funded (holds : RunBounded config start budget elapsed state)
     (conditions : RunConditions preset config start budget epochs lastEpoch)
@@ -347,8 +356,8 @@ end Facts
 
 /-- From PQ, what the epoch of a run reads beyond the conditions of the run.
 
-- The flag numerator uses the square root of the base reward total with zero slack.
-  The mainnet chain fit holds at the 8192 ETH cap and a budget of `2^57` Gwei (r987).
+- The mainnet flag numerator uses the registry budget to bound previous participants.
+  The cached 13 ETH floor bounds the rate at the 8192 ETH cap (`cf229747e`, r1042).
   The run also requires the score horizon and the ceiling after the rewards.
 - The supply room with the orbit's issuance bound.
 - The PQ inputs of the epoch that the run does not give. The run gives the window, the fit of
@@ -361,7 +370,7 @@ structure PqRunInputs (config : Config) (checks : SignatureChecks) (start : RunS
   horizon : epochs ≤ preset.horizon config start.scores (capMaxAt preset fork).toNat
   half : preset.rewardsCeiling budget (capMaxAt preset fork).toNat < 2 ^ 63
   orbitRoom : start.supply + epochs * preset.epochIssuanceBeforeAltair budget +
-    preset.epochIssuance budget +
+    preset.pqEpochIssuance budget +
       min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) < 2 ^ 63
   inRange : AttestingSetsInRange state
   nodup : AttestingSetsNodup state
@@ -370,7 +379,8 @@ structure PqRunInputs (config : Config) (checks : SignatureChecks) (start : RunS
       state scored →
     OrbitHeadFit config scored pq count bound ∧ OrbitScaleFit scored pq scale ∧
       BaseRewardRoom scored
-  rewardsFit : preset.baseRewardCeiling (capMaxAt preset fork).toNat * 26 < 2 ^ 38 * 64 ∧
+  numerator : PqFlagNumeratorFits config state (capMaxAt preset fork).toNat
+  rewardsFit : preset.baseRewardCeiling (capMaxAt preset fork).toNat * 27 < 2 ^ 38 * 64 ∧
     preset.rewardsCeilingPq budget scale (capMaxAt preset fork).toNat < 2 ^ 64
   movedRoom : ∀ moved,
     EpochTrace.run (EpochStage.action config checks)
@@ -393,6 +403,17 @@ theorem PqRunInputs.epochInputs {start : RunStart} {budget epochs lastEpoch elap
     fits := conditions.setFits
     coreSize := conditions.coreSize
     head := inputs.head
+    numerator := by
+      intro scored trace
+      cases trace
+      rename_i justified justOk rest
+      cases rest
+      rename_i inactive inactiveOk tail
+      cases tail
+      have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+      simp only [EpochStage.action, altair, ↓reduceDIte] at inactiveOk
+      rw [processInactivityUpdates_frame inactiveOk, processJustificationAndFinalization_eq justOk]
+      exact inputs.numerator
     rewardsFit := inputs.rewardsFit
     coreEntry := holds.coreEntry pq
     movedRoom := inputs.movedRoom
@@ -551,11 +572,13 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
           (Nat.succ_le_of_lt short)
         rw [Nat.mul_succ, ← Nat.add_assoc] at penalty
         have supplyPq : balanceSum state + pendingDepositSum state +
-            preset.epochIssuance total.toNat +
+            preset.pqEpochIssuance total.toNat +
               min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) <
             2 ^ 63 := by
           have := holds.supply_le_of_le le
-          have := preset.epochIssuance_mono totalBudget
+          have : preset.pqEpochIssuance total.toNat ≤ preset.pqEpochIssuance budget := by
+            unfold Preset.pqEpochIssuance
+            gcongr
           have := inputs.orbitRoom
           omega
         exact processEpoch_total_of_pq pq (inputs.epochInputs conditions holds draws)

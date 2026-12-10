@@ -1,0 +1,6 @@
+preset: minimal
+fork: pq
+runner: operations
+handler: attestation
+suite: pyspec_tests
+case: proposer_reward_is_eighth_of_attesters_base_reward

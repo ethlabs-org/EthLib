@@ -106,7 +106,7 @@ It is the base reward per increment times the active increments, weighted by the
 That product is divided by the weight denominator, the slots of an epoch and the committee size.
 
 Each division rounds down, and the base reward per increment rounds down too. -/
-theorem syncParticipantReward_ok {reward : Gwei}
+theorem syncParticipantReward_ok {reward : Gwei} (before : fork < .pq)
     (computed : syncParticipantReward state = .ok reward) :
     ∃ total perIncrement, getTotalActiveBalance state = .ok total ∧
       getBaseRewardPerIncrement preset total = .ok perIncrement ∧
@@ -116,8 +116,9 @@ theorem syncParticipantReward_ok {reward : Gwei}
         (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) * SYNC_REWARD_WEIGHT.toNat /
           WEIGHT_DENOMINATOR.toNat / preset.SLOTS_PER_EPOCH.toNat /
             preset.SYNC_COMMITTEE_SIZE.toNat := by
-  simp only [syncParticipantReward, bind_ok_iff, liftAccessor_ok, liftArith,
-    mapError_ok_iff] at computed
+  have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
+  simp only [syncParticipantReward, ite_eq_right notPq, bind_ok_iff, liftAccessor_ok,
+    liftArith, mapError_ok_iff] at computed
   obtain ⟨total, totalOk, perIncrement, perIncrementOk, computed⟩ := computed
   obtain ⟨increments, incrementsOk, base, baseOk, weighted, weightedOk, perEpoch, perEpochOk,
     perSlot, perSlotOk, rewardOk⟩ := computed
@@ -135,8 +136,12 @@ theorem syncParticipantReward_ok {reward : Gwei}
 theorem syncParticipantReward_mul_lt {reward : Gwei}
     (computed : syncParticipantReward state = .ok reward) :
     preset.SYNC_COMMITTEE_SIZE.toNat * reward.toNat < 2 ^ 58 := by
-  simp only [syncParticipantReward, bind_ok_iff, liftAccessor_ok, liftArith,
-    mapError_ok_iff] at computed
+  by_cases pq : Fork.pq ≤ fork
+  · have zero : reward = 0 := by
+      simpa [syncParticipantReward, pq] using computed.symm
+    simp [zero]
+  simp only [syncParticipantReward, ite_eq_right pq, bind_ok_iff, liftAccessor_ok,
+    liftArith, mapError_ok_iff] at computed
   obtain ⟨total, -, perIncrement, -, computed⟩ := computed
   obtain ⟨increments, -, base, -, weighted, -, perEpoch, perEpochOk, perSlot, perSlotOk,
     rewardOk⟩ := computed
@@ -238,10 +243,11 @@ theorem hasFlag_addFlag_of_ne (flags : ParticipationFlags)
 /-- The proposer numerator of one attester: its weighted base reward for each flag newly set.
 
 A flag is newly set when the attestation earns it and the attester's flags did not have it. -/
-def newFlagsNumerator (earned : List UInt64) (flags : ParticipationFlags) (base : Gwei) : Nat :=
+def newFlagsNumerator (fork : Fork) (earned : List UInt64)
+    (flags : ParticipationFlags) (base : Gwei) : Nat :=
   ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map fun flag =>
     if flag.val.toUInt64 ∈ earned ∧ hasFlag flags flag.val.toUInt64 = false then
-      base.toNat * PARTICIPATION_FLAG_WEIGHTS[flag].toNat else 0).sum
+      base.toNat * (participationFlagWeight fork flag).toNat else 0).sum
 
 /-- The base reward that a newly set flag of an attester reads.
 
@@ -282,7 +288,7 @@ private theorem foldlM_addFlagReward {total : Gwei} {earned : List UInt64} {targ
             attesterRewardAt state total index target = .ok base) ∧
         numerator'.toNat = numerator.toNat + (flagList.map fun flag =>
           if flag.val.toUInt64 ∈ earned ∧ hasFlag flags flag.val.toUInt64 = false then
-            base.toNat * PARTICIPATION_FLAG_WEIGHTS[flag].toNat else 0).sum
+            base.toNat * (participationFlagWeight fork flag).toNat else 0).sum
   | [], flags, flags', numerator, numerator', _, computed => by
     simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
     obtain ⟨rfl, rfl⟩ := computed
@@ -329,10 +335,10 @@ private theorem foldlM_addFlagReward {total : Gwei} {earned : List UInt64} {targ
       simp [different]
     have rest : (flagList.map fun other =>
         if other.val.toUInt64 ∈ earned ∧ hasFlag middleFlags other.val.toUInt64 = false then
-          base.toNat * PARTICIPATION_FLAG_WEIGHTS[other].toNat else 0) =
+          base.toNat * (participationFlagWeight fork other).toNat else 0) =
         flagList.map fun other =>
           if other.val.toUInt64 ∈ earned ∧ hasFlag flags other.val.toUInt64 = false then
-            base.toNat * PARTICIPATION_FLAG_WEIGHTS[other].toNat else 0 :=
+            base.toNat * (participationFlagWeight fork other).toNat else 0 :=
       List.map_congr_left fun other member => by rw [same other member]
     have full : ∀ other, hasFlag flags' other.val.toUInt64 =
         (hasFlag flags other.val.toUInt64 ||
@@ -367,10 +373,10 @@ private theorem foldlM_addFlagReward {total : Gwei} {earned : List UInt64} {targ
         simp only [newly, and_self, ↓reduceIte]
         have congr : (flagList.map fun other =>
             if other.val.toUInt64 ∈ earned ∧ hasFlag flags other.val.toUInt64 = false then
-              base.toNat * PARTICIPATION_FLAG_WEIGHTS[other].toNat else 0) =
+              base.toNat * (participationFlagWeight fork other).toNat else 0) =
             flagList.map fun other =>
               if other.val.toUInt64 ∈ earned ∧ hasFlag flags other.val.toUInt64 = false then
-                reward.toNat * PARTICIPATION_FLAG_WEIGHTS[other].toNat else 0 :=
+                reward.toNat * (participationFlagWeight fork other).toNat else 0 :=
           List.map_congr_left fun other member => by
             split
             · rename_i both
@@ -416,7 +422,7 @@ private theorem foldlM_addAttesterFlags_full {total : Gwei} {earned : List UInt6
           ∀ flag : Fin PARTICIPATION_FLAG_WEIGHTS.length, hasFlag flags' flag.val.toUInt64 =
             (hasFlag share.2.1 flag.val.toUInt64 || decide (flag.val.toUInt64 ∈ earned))) ∧
         result.2.toNat = numerator.toNat +
-          (shares.map fun share => newFlagsNumerator earned share.2.1 share.2.2).sum
+          (shares.map fun share => newFlagsNumerator fork earned share.2.1 share.2.2).sum
   | [], participation, numerator, result, _, computed => by
     simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at computed
     subst computed
@@ -488,7 +494,7 @@ theorem foldlM_addAttesterFlags {total : Gwei} {earned : List UInt64} {target : 
             hasFlag share.2.1 flag.val.toUInt64 = false →
               attesterRewardAt state total share.1 target = .ok share.2.2) ∧
         result.2.toNat = numerator.toNat +
-          (shares.map fun share => newFlagsNumerator earned share.2.1 share.2.2).sum := by
+          (shares.map fun share => newFlagsNumerator fork earned share.2.1 share.2.2).sum := by
   intro attesters participation numerator result distinct computed
   obtain ⟨kept, shares, named, facts, -, sum⟩ := foldlM_addAttesterFlags_full distinct computed
   exact ⟨kept, shares, named, facts, sum⟩
@@ -559,7 +565,7 @@ theorem processAttestationAltair_balance {config : Config} {checks : SignatureCh
         ∀ j balance, state.balances.data[j]? = some balance → ∃ final,
           after.balances.data[j]? = some final ∧
           final.toNat = balance.toNat + if proposer.toNat = j then
-            (shares.map fun share => newFlagsNumerator earned share.2.1 share.2.2).sum /
+            (shares.map fun share => newFlagsNumerator fork earned share.2.1 share.2.2).sum /
               ((WEIGHT_DENOMINATOR.toNat - PROPOSER_WEIGHT.toNat) * WEIGHT_DENOMINATOR.toNat /
                 PROPOSER_WEIGHT.toNat)
           else 0 := by

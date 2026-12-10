@@ -3337,6 +3337,161 @@ private theorem coverage_block {fork : Fork} {s : BeaconState preset fork}
       · exact balanceChain_record requestedCover rest
       · cases rest; exact requestedCover
 
+/-- From Gloas, the events of the replay of the payload of the parent run in order.
+
+An empty parent keeps the state. Of a full parent, only the consolidation requests record
+events; its other stages keep the balances. -/
+private theorem coverage_parent {fork : Fork} {start : BeaconState preset fork}
+    {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
+    {pre post : BalanceReplay preset fork} (initial : ReplayChain start pre)
+    (ok : parentBalanceReplay (config := config) (checks := checks) gloas body pre = .ok post) :
+    ReplayChain start post := by
+  unfold parentBalanceReplay at ok
+  obtain ⟨parented, parentedOk, ok⟩ := bind_ok_iff.mp ok
+  dsimp only at ok
+  split at ok
+  · -- An empty parent keeps the state.
+    rename_i empty
+    cases ok
+    have same : parented = pre.1 := by
+      unfold processParentExecutionPayload at parentedOk
+      simp only [empty, ne_eq, not_false_eq_true, ↓reduceIte, bind_ok_iff, pure, Except.pure,
+        Except.ok.injEq] at parentedOk
+      obtain ⟨_, -, rfl⟩ := parentedOk
+      rfl
+    rw [same]
+    exact initial
+  obtain ⟨carried, carriedOk, rest⟩ := bind_ok_iff.mp ok
+  obtain ⟨recorded, recordedOk, last⟩ := bind_ok_iff.mp rest
+  -- The payment of the builder and the deposit and withdrawal requests keep the balances.
+  have carriedChain : ReplayChain start carried := by
+    refine balanceChain_carry (fun a b step => ?_) initial carriedOk
+    obtain ⟨settled, settledOk, deposited, depositsOk, withdrawalsOk⟩ := by
+      simpa only [bind_ok_iff] using step
+    have settledSame : settled.balances = a.balances := by
+      rw [settleParentPayment_eq settledOk]
+    have depositsSame := coverage_fold_keeps
+      (fun _ _ _ action => (processDepositRequest_registry_balances action).2) depositsOk
+    have withdrawalsSame := coverage_fold_keeps
+      (fun _ _ _ => coverage_withdrawal_request) withdrawalsOk
+    rw [withdrawalsSame, depositsSame, settledSame]
+  -- Each consolidation request records one event.
+  have recordedChain : ReplayChain start recorded :=
+    foldlM_ok_invariant (b := carried) (b' := recorded) (fun p => ReplayChain start p)
+      (fun _ _ _ h step => balanceChain_record h step) carriedChain recordedOk
+  -- The requests of builders, the exits by registered key, the registrations and the record
+  -- of the payload keep the balances.
+  refine balanceChain_carry (fun a b step => ?_) recordedChain last
+  obtain ⟨builderDeposited, buildersOk, step⟩ := bind_ok_iff.mp step
+  obtain ⟨exited, exitsOk, step⟩ := bind_ok_iff.mp step
+  have buildersSame := coverage_fold_keeps (fun _ _ _ action => by
+    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders action
+    rfl) buildersOk
+  have exitsSame := coverage_fold_keeps (fun _ _ _ action => by
+    obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders action
+    rfl) exitsOk
+  rw [← buildersSame, ← exitsSame]
+  split at step
+  · -- From PQ the preregistrations write only their list, and the exit requests by registered
+    -- key only start exits.
+    rename_i pq
+    obtain ⟨preregistered, preregisteredOk, step⟩ := bind_ok_iff.mp step
+    obtain ⟨requested, requestsOk, step⟩ := bind_ok_iff.mp step
+    obtain ⟨bits, -, step⟩ := bind_ok_iff.mp step
+    simp only [pure, Except.pure, Except.ok.injEq] at step
+    subst step
+    have preregisteredSame := coverage_fold_keeps
+      (action := fun a x => processValidatorPreregistrationRequest a pq x)
+      (fun _ _ _ action => by
+        unfold processValidatorPreregistrationRequest at action
+        dsimp only at action
+        repeat' split at action
+        all_goals first
+          | cases action; rfl
+          | obtain ⟨_, _, eq⟩ := bind_ok_iff.mp action
+            cases eq
+            rfl)
+      (by simpa only [← Array.foldlM_toList] using preregisteredOk)
+    have requestsSame := coverage_fold_keeps
+      (action := fun (a : BeaconState preset fork) x => processVoluntaryExitRequest config a pq x)
+      (fun _ _ _ action => by
+        rcases processVoluntaryExitRequest_cases action with rfl | ⟨_, exited⟩
+        · rfl
+        · exact coverage_exit exited)
+      (by simpa only [← Array.foldlM_toList] using requestsOk)
+    exact requestsSame.trans preregisteredSame
+  · -- Before PQ the registration requests write only the registrations.
+    obtain ⟨registered, registeredOk, step⟩ := bind_ok_iff.mp step
+    obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq registeredOk
+    obtain ⟨bits, -, step⟩ := bind_ok_iff.mp step
+    simp only [pure, Except.pure, Except.ok.injEq] at step
+    subst step
+    rfl
+
+/-- From Gloas, the events of a block replay run in order, from the state before the block.
+
+From PQ the block holds no sync aggregate, so it records no sync event (r1021/r1024). -/
+private theorem coverage_block_gloas {fork : Fork} {s : BeaconState preset fork}
+    (gloas : .glamsterdam ≤ fork) (engine : ExecutionEngine preset fork)
+    (block : BeaconBlock preset fork) {post : BalanceReplay preset fork}
+    (ok : gloasBlockBalanceReplay (config := config) (checks := checks)
+      gloas engine s block = .ok post) : ReplayChain s post := by
+  unfold gloasBlockBalanceReplay at ok
+  obtain ⟨paid, paidOk, ok⟩ := bind_ok_iff.mp ok
+  have paidChain := coverage_parent (BalanceChain.refl ⟨fork, s⟩ : ReplayChain s (s, [])) paidOk
+  obtain ⟨headed, headerOk, ok⟩ := bind_ok_iff.mp ok
+  have headedChain := balanceChain_carry (fun a b action => by
+    obtain ⟨_, _, rfl⟩ := processBlockHeader_eq action
+    rfl) paidChain headerOk
+  obtain ⟨executed, executionOk, ok⟩ := bind_ok_iff.mp ok
+  have executedChain := balanceChain_record headedChain executionOk
+  obtain ⟨randao, randaoOk, ok⟩ := bind_ok_iff.mp ok
+  have randaoChain := balanceChain_carry (fun a b action => by
+    obtain ⟨_, rfl⟩ := processRandao_eq action
+    rfl) executedChain randaoOk
+  obtain ⟨voted, votedOk, ok⟩ := bind_ok_iff.mp ok
+  -- The vote on the deposit contract runs only before Heze.
+  have votedChain : ReplayChain s voted := by
+    split at votedOk
+    · exact balanceChain_carry (fun a b action => by
+        obtain ⟨_, _, eq⟩ := processEth1Data_eq action
+        rw [← eq]) randaoChain votedOk
+    · cases votedOk
+      exact randaoChain
+  obtain ⟨proposed, proposedOk, ok⟩ := bind_ok_iff.mp ok
+  have proposedChain := foldlM_ok_invariant (ReplayChain s)
+    (fun _ _ _ h ok => balanceChain_record h ok) votedChain proposedOk
+  obtain ⟨attested, attestedOk, ok⟩ := bind_ok_iff.mp ok
+  have attestedChain := foldlM_ok_invariant (ReplayChain s)
+    (fun _ _ _ h ok => balanceChain_record h ok) proposedChain attestedOk
+  obtain ⟨rewarded, rewardedOk, ok⟩ := bind_ok_iff.mp ok
+  have rewardedChain := foldlM_ok_invariant (ReplayChain s)
+    (fun _ _ _ h ok => balanceChain_record h ok) attestedChain rewardedOk
+  -- From PQ the attestations end the block.
+  split at ok
+  · obtain ⟨exited, exitOk, ok⟩ := bind_ok_iff.mp ok
+    have exitedChain := balanceChain_carry (fun _ _ ok =>
+      coverage_fold_keeps (fun _ _ _ => coverage_voluntary)
+        (by simpa only [← Array.foldlM_toList] using ok)) rewardedChain exitOk
+    obtain ⟨changed, changedOk, ok⟩ := bind_ok_iff.mp ok
+    have changedChain := balanceChain_carry (fun _ _ ok => by
+      unfold processBlsToExecutionChanges at ok
+      split at ok
+      · exact coverage_fold_keeps (fun _ _ _ => coverage_bls)
+          (by simpa only [← Array.foldlM_toList] using ok)
+      · cases ok; rfl) exitedChain changedOk
+    obtain ⟨witnessed, witnessedOk, ok⟩ := bind_ok_iff.mp ok
+    -- A payload attestation changes nothing in the state.
+    have witnessedChain := balanceChain_carry (fun a b ok => by
+      have same : b = a := foldlM_ok_rel (fun a b : BeaconState preset fork => b = a)
+        (fun _ => rfl) (fun one two => two.trans one)
+        (fun _ _ _ ok => processPayloadAttestation_eq ok)
+        (by simpa only [← Array.foldlM_toList] using ok)
+      rw [same]) changedChain witnessedOk
+    exact balanceChain_record witnessedChain ok
+  · cases ok
+    exact rewardedChain
+
 private theorem coverage_upgrade_kept {s : ForkedBeaconState preset}
     {next : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (ok : upgradeNext config checks s = .ok next)
@@ -3446,31 +3601,37 @@ theorem upgradeBalanceReplay_crossing {s : ForkedBeaconState preset}
     cases ok
     exact fun _ mem => by cases mem
 
-private theorem step_balanceChain {x y : ForkedBeaconState preset}
-    (step : Step config checks x y) (early : y.fork < .glamsterdam)
+/-- The events of a step in order, at every fork.
+
+A block runs its events from its start to its end; from Gloas the replay of its parent payload
+comes first.
+
+A slot runs its epoch events up to the state after the slot, then those of its upgrades. -/
+private theorem step_balanceChain_any {x y : ForkedBeaconState preset}
+    (step : Step config checks x y)
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
     ∃ p first second, (step.balancePath = [x, y] ∧ p = x ∨ step.balancePath = [x, p, y]) ∧
       events = first ++ second ∧ BalanceChain x p first ∧ BalanceChain p y second ∧
       (step.balancePath = [x, p, y] → ∀ e ∈ second, e.source = .crossing) := by
-  have before : x.fork < .glamsterdam := Nat.lt_of_le_of_lt step.chainStep.fork_le early
   cases step with
-  | block engine signed due ok =>
-    obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
-    obtain ⟨recorded, replay⟩ := blockBalanceReplay_result _ _ before engine signed.message
-      run.processedOk
-    simp only [Step.balanceEvents, before, ↓reduceDIte, replay, bind, Except.bind,
-      pure, Except.pure, Except.ok.injEq] at replayed
-    subst events
-    exact ⟨_, [], _, .inl ⟨rfl, rfl⟩, rfl, .refl _,
-      coverage_block before engine signed.message replay, by simp [Step.balancePath]⟩
+  | @block fork _ _ engine signed due ok =>
+    by_cases before : fork < .glamsterdam
+    · have replay := Step.balanceEvents_block before replayed
+      exact ⟨_, [], _, .inl ⟨rfl, rfl⟩, rfl, .refl _,
+        coverage_block before engine signed.message replay, by simp [Step.balancePath]⟩
+    · have replay := Step.balanceEvents_block_gloas (Nat.le_of_not_lt before) replayed
+      exact ⟨_, [], _, .inl ⟨rfl, rfl⟩, rfl, .refl _,
+        coverage_block_gloas (Nat.le_of_not_lt before) engine signed.message replay,
+        by simp [Step.balancePath]⟩
   | slot ok =>
     obtain ⟨advanced, cached, crossings, advanceOk, upgrades, cachedOk, crossingOk, split⟩ :=
-      Step.balanceEvents_slot ok early replayed
+      Step.balanceEvents_slot_any_fork ok replayed
     obtain ⟨_, cachedEq⟩ := processSlot_ok cachedOk
     have path : (Step.slot ok).balancePath = [x, ⟨x.fork, advanced⟩, y] := by
       simp [Step.balancePath, advanceOk, Except.toOption]
     have crossed := coverage_upgrades upgrades crossingOk
-    rcases split with ⟨kept, rfl⟩ | ⟨middle, -, recorded, recordOk, -, -, balances, rfl, _⟩
+    rcases split with ⟨kept, rfl⟩ |
+      ⟨middle, -, -, recorded, recordOk, -, -, -, -, -, -, balances, rfl, _⟩
     · exact ⟨_, [], _, .inr path, rfl, balanceChain_same (by rw [kept, cachedEq]),
         crossed, fun _ => upgradeBalanceReplay_crossing crossingOk⟩
     · have cachedChain : BalanceChain x ⟨x.fork, cached⟩ [] :=
@@ -3480,6 +3641,14 @@ private theorem step_balanceChain {x y : ForkedBeaconState preset}
       simpa only [List.nil_append, List.append_nil] using
         balanceChain_append (balanceChain_append cachedChain (coverage_epoch recordOk))
           (balanceChain_same balances)
+
+private theorem step_balanceChain {x y : ForkedBeaconState preset}
+    (step : Step config checks x y) (_early : y.fork < .glamsterdam)
+    {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
+    ∃ p first second, (step.balancePath = [x, y] ∧ p = x ∨ step.balancePath = [x, p, y]) ∧
+      events = first ++ second ∧ BalanceChain x p first ∧ BalanceChain p y second ∧
+      (step.balancePath = [x, p, y] → ∀ e ∈ second, e.source = .crossing) :=
+  step_balanceChain_any step replayed
 
 /-- A chain of events, in terms of its ends and of each pair of consecutive events. -/
 private theorem BalanceChain.plain :
@@ -3521,13 +3690,13 @@ theorem _root_.EthLib.Consensus.Step.balanceChain {x y : ForkedBeaconState prese
   ⟨p, first, second, path, split, one.plain.1, one.plain.2.1, one.plain.2.2.1,
     one.plain.2.2.2, two.plain.1, two.plain.2.1, two.plain.2.2.1, two.plain.2.2.2, crossings⟩
 
-/-- The events of a replay cover the balance changes from its start. -/
-private theorem coverage_step {x y : ForkedBeaconState preset} (step : Step config checks x y)
-    (early : y.fork < .glamsterdam) {events : List (BalanceEvent preset)}
+/-- The events of a step cover the balance changes along its path, at every fork. -/
+private theorem coverage_step_any {x y : ForkedBeaconState preset}
+    (step : Step config checks x y) {events : List (BalanceEvent preset)}
     (replayed : step.balanceEvents = .ok events) :
     ∀ debit i, coveragePath debit i step.balancePath ≤
       (events.map fun e => coverageDelta debit e.before e.after i).sum := by
-  obtain ⟨p, first, second, path, rfl, one, two, _⟩ := step_balanceChain step early replayed
+  obtain ⟨p, first, second, path, rfl, one, two, _⟩ := step_balanceChain_any step replayed
   intro debit i
   rw [List.map_append, List.sum_append]
   rcases path with ⟨path, rfl⟩ | path <;> rw [path]
@@ -3536,6 +3705,14 @@ private theorem coverage_step {x y : ForkedBeaconState preset} (step : Step conf
     cases debit <;> simpa [coveragePath, pathCredits, pathDebits, coverageDelta] using both
   · have both := Nat.add_le_add (one.coverage debit i) (two.coverage debit i)
     cases debit <;> simpa [coveragePath, pathCredits, pathDebits, coverageDelta] using both
+
+/-- The events of a replay cover the balance changes from its start. -/
+private theorem coverage_step {x y : ForkedBeaconState preset} (step : Step config checks x y)
+    (_early : y.fork < .glamsterdam) {events : List (BalanceEvent preset)}
+    (replayed : step.balanceEvents = .ok events) :
+    ∀ debit i, coveragePath debit i step.balancePath ≤
+      (events.map fun e => coverageDelta debit e.before e.after i).sum :=
+  coverage_step_any step replayed
 
 private theorem coverage_path_append (debit : Bool) (i : Nat)
     (a b : List (ForkedBeaconState preset)) (x : ForkedBeaconState preset) :
@@ -3569,6 +3746,46 @@ theorem coverage_run {x y : ForkedBeaconState preset} (run : Run config checks x
     obtain ⟨added, addedOk, rfl⟩ := rest
     have priorCover := ih (Nat.lt_of_le_of_lt step.chainStep.fork_le early) selected priorOk
     have addedCover := coverage_step step early addedOk
+    obtain ⟨initialPath, prefixEq⟩ := Run.balancePath_last pre
+    have stepStarts : ∃ rest, step.balancePath = middle :: rest :=
+      List.head?_eq_some_iff.mp (Step.balancePath_ends step).1
+    obtain ⟨suffix, suffixEq⟩ := stepStarts
+    intro debit i
+    have splitPath : coveragePath debit i (pre.snoc step).balancePath =
+        coveragePath debit i pre.balancePath + coveragePath debit i step.balancePath := by
+      rw [Run.balancePath, suffixEq, coverage_path_append]
+      congr 1
+      rw [prefixEq]
+      rw [List.append_assoc]
+      change coveragePath debit i (initialPath ++ middle :: [middle]) = _
+      rw [coverage_path_append]
+      cases debit <;> simp [coveragePath, pathCredits, pathDebits]
+    rw [splitPath, List.map_append, List.sum_append]
+    exact Nat.add_le_add (priorCover debit i) (addedCover debit i)
+
+/-- The events of a run cover, per validator, each credit and each debit along its path.
+
+This holds at every fork, Gloas, Heze and PQ included. From Gloas a block replays its parent
+payload first; from PQ a block records no sync event. -/
+theorem coverage_run_any_fork {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    (high : Nat)
+    (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)} (replayed : run.balanceEvents high = .ok events) :
+    ∀ debit i, coveragePath debit i run.balancePath ≤
+      (events.map fun e => coverageDelta debit e.before e.after i).sum := by
+  induction run generalizing events with
+  | nil =>
+    cases replayed
+    intro debit i
+    cases debit <;> simp [coveragePath, Run.balancePath, pathCredits, pathDebits]
+  | @snoc middle last pre step ih =>
+    have selected := (UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le).trans endEpoch
+    simp only [Run.balanceEvents, bind_ok_iff] at replayed
+    obtain ⟨prior, priorOk, rest⟩ := replayed
+    simp only [selected, ↓reduceIte, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+    obtain ⟨added, addedOk, rfl⟩ := rest
+    have priorCover := ih selected priorOk
+    have addedCover := coverage_step_any step addedOk
     obtain ⟨initialPath, prefixEq⟩ := Run.balancePath_last pre
     have stepStarts : ∃ rest, step.balancePath = middle :: rest :=
       List.head?_eq_some_iff.mp (Step.balancePath_ends step).1

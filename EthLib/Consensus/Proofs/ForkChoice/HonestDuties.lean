@@ -331,7 +331,7 @@ theorem getHead_anchor_of_epoch {config : Config} {store : Store preset fork}
   have tree : store.getFilteredNodeTree config = .ok [⟨anchorRoot, .pending⟩] := by
     rw [Store.getFilteredNodeTree, justified, Store.filterNodeTree]
     simp [children, viable, bind, Except.bind, pure, Except.pure]
-  have none : store.heaviestChild config (store.justifiedTally config) [⟨anchorRoot, .pending⟩]
+  have none : store.heaviestChild config store.justifiedTally [⟨anchorRoot, .pending⟩]
       ⟨anchorRoot, .pending⟩ = .ok none := by
     simp [Store.heaviestChild, children, chooseHeaviest, bind, Except.bind, pure, Except.pure]
   rw [Store.getHead, tree]
