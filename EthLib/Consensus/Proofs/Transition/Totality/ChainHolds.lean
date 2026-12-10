@@ -1562,8 +1562,8 @@ structure PqEpochOpen (config : Config) (checks : SignatureChecks) (start : RunS
     (pq : .pq ≤ fork) (scale count bound : Nat) : Prop where
   /-- The signers of the previous epoch hold at most the active balance. -/
   signers : SignersWithinActive state
-  /-- The rewards fit at the PQ cap. -/
-  fit : RewardsFit preset config (capMaxAt preset fork).toNat budget start.scores
+  /-- The flag numerators fit at the PQ cap using the root of the base reward total. -/
+  fit : RewardsFitRoot preset config (capMaxAt preset fork).toNat budget start.scores 0
   /-- The chain's epochs are within the horizon at the PQ cap. -/
   horizon : epochs ≤ preset.horizon config start.scores (capMaxAt preset fork).toNat
   /-- The rewards ceiling at the PQ cap fits 63 bits. -/

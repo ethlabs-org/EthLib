@@ -370,8 +370,8 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     -- The block roots reach the previous epoch, and the hysteresis bands fit.
     (roots : preset.RootsReachPreviousEpoch) (bands : preset.HysteresisBandsBelow)
     -- The rewards fit for the budget and an inactivity bound plus the bias.
-    (fit : RewardsFit preset config cap budget
-      (scoreBound + config.INACTIVITY_SCORE_BIAS.toNat))
+    (fit : RewardsFit preset config cap budget (scoreBound + config.INACTIVITY_SCORE_BIAS.toNat) ∨
+      RewardsFitRoot preset config cap budget (scoreBound + config.INACTIVITY_SCORE_BIAS.toNat) 0)
     -- The ceiling on the balances after the rewards is below `2^63`.
     (half : preset.rewardsCeiling budget cap < 2 ^ 63)
     -- The cap bounds the largest effective balance of each validator.
@@ -580,24 +580,34 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     · have early := Nat.lt_of_not_le pq
       exact ⟨.of_lt early _, .of_lt early _ _, .of_lt early _ _⟩
   -- The scores keep every read of the rewards, so no flag's measured balance exceeds the total.
-  have measured : MeasuredParticipationLeActive inactive altair := by
-    obtain ⟨activeSame, totalSame, indicesSame, previousSame⟩ := rewardReads_congr
+  obtain ⟨activeSame, totalSame, indicesSame, previousSame⟩ := rewardReads_congr
       (other := inactive) (state := state) (by rw [frame2, frame1])
       (fun _ => ⟨by rw [frame2, frame1], by rw [frame2, frame1]⟩) (by rw [frame2, frame1])
       (by rw [frame2, frame1]) (by rw [frame2, frame1])
+  have measured : MeasuredParticipationLeActive inactive altair := by
     refine .of_reads (activeSame.trans active) (fun flag => ?_) kept
     obtain ⟨indices, listed, weighs⟩ := weighed flag
     exact ⟨indices, by rw [indicesSame, previousSame]; exact listed, by rw [totalSame]; exact weighs⟩
   -- The rewards and penalties change only the balances.
-  obtain ⟨rewarded, rewardedOk, -⟩ := processRewardsAndPenalties_total altair
-    positive configPositive fit (by rw [frame2, frame1]; exact within)
-    (by rw [frame2, frame1]; exact matched) wellFormed2 held2 previousHeld2
-    (by rw [frame2, frame1]; exact largest)
-    (by unfold effectiveBalanceSum; rw [frame2, frame1]; exact summed)
-    (by rw [frame2, frame1]; exact funded) scored2 (by rw [frame2]; exact finalized1)
-    (fun altair => by rw [scoresSize2, frame2, frame1]; exact scoresMatch altair)
-    (by rw [frame2, frame1]; exact sized) (fun pq => (headFit pq).2.2) scale
-    (fun _ => ⟨measured, (headFit _).2.1⟩) (fun pq => (pqInputs pq).rewardsFit)
+  have perFits := fit.elim (fun f => f.perIncrement) (fun f => f.perIncrement)
+  obtain ⟨rewarded, rewardedOk⟩ : ∃ after, processRewardsAndPenalties config inactive = .ok after := by
+    rcases fit with plain | root
+    all_goals
+      first
+      | apply Exists.imp (fun _ => And.left) (processRewardsAndPenalties_total altair positive
+          configPositive plain _ _ wellFormed2 held2 previousHeld2 _ _ _ scored2 _ _ _
+          (fun pq => (headFit pq).2.2) scale (fun pq => ⟨measured, (headFit pq).2.1⟩)
+          (fun pq => (pqInputs pq).rewardsFit))
+      | apply Exists.imp (fun _ => And.left) (processRewardsAndPenalties_total_of_root altair
+          positive configPositive root _ _ wellFormed2 held2 previousHeld2 _ _ _ scored2 _ _ _
+          (fun pq => (headFit pq).2.2) scale (fun pq => ⟨measured, (headFit pq).2.1⟩)
+          (fun pq => (pqInputs pq).rewardsFit)
+          (.of_measured measured wellFormed2.active (activeSame.trans active)))
+    all_goals first
+      | rw [frame2, frame1]; assumption
+      | unfold effectiveBalanceSum; rw [frame2, frame1]; exact summed
+      | rw [frame2]; exact finalized1
+      | intro a; rw [scoresSize2, frame2, frame1]; exact scoresMatch a
   have frame3 := processRewardsAndPenalties_frame rewardedOk
   have sets3 := sets_of_action (config := config) (checks := checks) (stage := .rewards)
     altair (by decide) (action_cases.mpr rewardedOk) sets2.1 sets2.2
@@ -613,7 +623,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
   -- (`supply_le_of_head`, r659) and the root form (`supply_le_of_head_root`, r955, r977).
   have supplyCount := supply_le_of_head altair within
     (Nat.pos_of_ne_zero fun zero => positive.increment (UInt64.toNat_inj.mp zero))
-    fit.perIncrement active weighed kept count bound
+    perFits active weighed kept count bound
     (fun pq scored trace => ((pqInputs pq).head scored trace).1) head
   -- The state after the scores is the one `headFit` reads, so it meets the root form's fit.
   have rootFit : ∀ pq : .pq ≤ fork, ∀ scored, EpochTrace (action config checks)
@@ -637,7 +647,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
       by unfold effectiveBalanceSum; rw [frame2, frame1]; exact summed⟩
   have supplyRoot := supply_le_of_head_root altair within
     (Nat.pos_of_ne_zero fun zero => positive.increment (UInt64.toNat_inj.mp zero))
-    fit.perIncrement active weighed kept scale budget rootFit head
+    perFits active weighed kept scale budget rootFit head
   have supply3 : balanceSum rewarded + pendingDepositSum rewarded ≤
       balanceSum state + pendingDepositSum state + preset.epochIssuance total.toNat +
         (if .pq ≤ fork then min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget)
@@ -1398,6 +1408,7 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
         PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)) :
     ∃ after, processEpoch config checks state = .ok after := by
   apply processEpoch_total_core electra 0 0 0 (fun pq => absurd pq (Nat.not_le_of_lt beforePq))
+    (fit := Or.inl fit)
     (supply := by simp only [orbitIssuance, Nat.zero_mul, Nat.zero_min, ite_self, Nat.add_zero]; exact supply)
     (active := active) (weighed := weighed) (keys := fun _ => keys)
     (syncEnds := fun _ => syncEnds beforePq) (members := fun _ => members)
@@ -1423,8 +1434,8 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
     -- The block roots reach the previous epoch, and the hysteresis bands fit.
     (roots : preset.RootsReachPreviousEpoch) (bands : preset.HysteresisBandsBelow)
     -- The rewards fit for the budget and an inactivity bound plus the bias.
-    (fit : RewardsFit preset config cap budget
-      (scoreBound + config.INACTIVITY_SCORE_BIAS.toNat))
+    (fit : RewardsFitRoot preset config cap budget
+      (scoreBound + config.INACTIVITY_SCORE_BIAS.toNat) 0)
     -- The ceiling on the balances after the rewards is below `2^63`.
     (half : preset.rewardsCeiling budget cap < 2 ^ 63)
     -- The cap bounds the largest effective balance of each validator.
@@ -1533,6 +1544,7 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
     ∃ after, processEpoch config checks state = .ok after := by
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
   apply processEpoch_total_core electra scale count bound (fun _ => inputs)
+    (fit := Or.inr fit)
     (supply := by simp only [pq, ↓reduceIte]; exact supply)
     (active := active) (weighed := weighed)
     (keys := fun early => absurd pq (Nat.not_le_of_lt early))
