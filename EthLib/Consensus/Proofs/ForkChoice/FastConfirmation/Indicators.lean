@@ -62,7 +62,7 @@ theorem computeAdversarialWeight_steps {head : Root} {balanceSource : BeaconStat
       ∃ participants, store.getCommitteesBetweenSlots config head startSlot endSlot =
         .ok participants ∧
         ∃ equivocation,
-          store.getEquivocationScoreOf config balanceSource participants = .ok equivocation ∧
+          store.getEquivocationScoreOf balanceSource participants = .ok equivocation ∧
             adversary = saturatingSub share equivocation := by
     cases members with
     | none =>
