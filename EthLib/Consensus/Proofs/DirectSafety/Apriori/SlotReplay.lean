@@ -989,7 +989,9 @@ private theorem reservedReplay_run {g x y : ForkedBeaconState preset}
     exact increment
   -- The replay starts at `x` with the initial ownership and its initial reserved frame.
   obtain ⟨initialOwned, initial, frame, cover, future⟩ :=
-    reservedFrame_initial shared genesis high electraX rounding fun pq => absurd
+    reservedFrame_initial shared genesis high electraX rounding (fun pq => absurd
+      (Nat.lt_of_le_of_lt (Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps)) early)
+      (by decide)) fun pq => absurd
       (Nat.lt_of_le_of_lt (Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps)) early)
       (by decide)
   -- The sources of the queue at `x` have their exits assigned there.
