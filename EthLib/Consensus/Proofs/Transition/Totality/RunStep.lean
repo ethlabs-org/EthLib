@@ -148,10 +148,6 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
   at the least balance to activate fit in 64 bits. -/
   headroomRoom : start.ceilingAt preset budget epochs + start.exitStep preset budget +
     2 ^ 63 / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1 < 2 ^ 64
-  /-- From PQ, the core entry budget, one consolidation churn and the effective balances at the
-  budget fit in 64 bits. The attesting-set update adds the three. -/
-  pqSetRoom : preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + consolidationChurnBound preset config budget +
-    budget < 2 ^ 64
   /-- The core and the orbit fit in an attesting set. -/
   setFits : AttestingSetFits preset config
   /-- The core has a seat. -/
@@ -356,7 +352,9 @@ end Facts
   `6.21·10^19 > 2^64` at a budget of `2^57`, and it fits only up to about `42.8` million ETH of
   budget. A base reward bound that reads the square root of the total would discharge it (r937).
 - The supply room with the orbit's issuance bound.
-- The PQ inputs of the epoch (`PqEpochInputs`). -/
+- The PQ inputs of the epoch that the run does not give. The run gives the window, the fit of
+  the sets, the core size and the core entry budget, and its draws give the payload committees
+  after the update (`PqRunInputs.epochInputs`). -/
 structure PqRunInputs (config : Config) (checks : SignatureChecks) (start : RunStart)
     (budget epochs elapsed : Nat) (state : BeaconState preset fork) (pq : .pq ≤ fork)
     (scale count bound : Nat) : Prop where
@@ -365,7 +363,40 @@ structure PqRunInputs (config : Config) (checks : SignatureChecks) (start : RunS
   half : preset.rewardsCeiling budget (capMaxAt preset fork).toNat < 2 ^ 63
   orbitRoom : start.supply + epochs * preset.epochIssuanceBeforeAltair budget +
     preset.epochIssuance budget + orbitIssuance count bound < 2 ^ 63
-  epoch : PqEpochInputs config checks state pq (capMaxAt preset fork).toNat budget scale count bound
+  inRange : AttestingSetsInRange state
+  nodup : AttestingSetsNodup state
+  ring : RingHolds state (getCurrentEpoch state).toNat
+  head : ∀ scored, EpochTrace (EpochStage.action config checks) [.justification, .inactivity]
+      state scored →
+    OrbitHeadFit config scored pq count bound ∧ OrbitScaleFit scored pq scale ∧
+      BaseRewardRoom scored
+  rewardsFit : 9 * (preset.baseRewardCeiling (capMaxAt preset fork).toNat * 26) < 2 ^ 38 * 64 ∧
+    preset.rewardsCeilingPq budget scale (capMaxAt preset fork).toNat < 2 ^ 64
+  movedRoom : ∀ moved,
+    EpochTrace.run (EpochStage.action config checks)
+        (readyStages ++ [.syncCommittees, .proposerLookahead]) state = .ok moved →
+      preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + consolidationChurnCeiling config moved +
+        effectiveBalanceSum moved < 2 ^ 64
+
+/-- The PQ inputs of the epoch, from those of the run, the run conditions, the run bounds and the
+draws. -/
+theorem PqRunInputs.epochInputs {start : RunStart} {budget epochs lastEpoch elapsed : Nat}
+    {state : BeaconState preset fork} {pq : .pq ≤ fork} {scale count bound : Nat}
+    (conditions : RunConditions preset config start budget epochs lastEpoch)
+    (holds : RunBounded config start budget elapsed state) (draws : EpochDrawsEnd config checks state)
+    (inputs : PqRunInputs config checks start budget epochs elapsed state pq scale count bound) :
+    PqEpochInputs config checks state pq (capMaxAt preset fork).toNat budget scale count bound :=
+  { window := conditions.ring
+    inRange := inputs.inRange
+    nodup := inputs.nodup
+    ring := inputs.ring
+    fits := conditions.setFits
+    coreSize := conditions.coreSize
+    head := inputs.head
+    rewardsFit := inputs.rewardsFit
+    coreEntry := holds.coreEntry pq
+    movedRoom := inputs.movedRoom
+    ptcEnd := draws.ptcPq pq }
 
 /-- The epoch transition of a bounded run succeeds at every fork.
 
@@ -403,8 +434,8 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
       PqRunInputs config checks start budget epochs elapsed state pq scale count bound) :
     ∃ after, processEpoch config checks state = .ok after := by
   -- From PQ the members of the sets are in the registry, and the ring holds the window.
-  have inRange0 : AttestingSetsInRange state := fun pq => (pqRun pq).epoch.inRange pq
-  have ring0 : RingHolds state (getCurrentEpoch state).toNat := fun pq => (pqRun pq).epoch.ring pq
+  have inRange0 : AttestingSetsInRange state := fun pq => (pqRun pq).inRange pq
+  have ring0 : RingHolds state (getCurrentEpoch state).toNat := fun pq => (pqRun pq).ring pq
   -- The rewards fit at the cap of the fork, from the conditions before PQ and the inputs from PQ.
   have fitFork : RewardsFit preset config (capMaxAt preset fork).toNat budget start.scores ∧
       epochs ≤ preset.horizon config start.scores (capMaxAt preset fork).toNat ∧
@@ -523,7 +554,8 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
           have := preset.epochIssuance_mono totalBudget
           have := inputs.orbitRoom
           omega
-        exact processEpoch_total_of_pq pq inputs.epoch conditions.positive
+        exact processEpoch_total_of_pq pq (inputs.epochInputs conditions holds draws)
+          conditions.positive
           conditions.configPositive conditions.roots conditions.bands fitted fitFork.2.2
           (fun validator => UInt64.le_iff_toNat_le.mp
             (capBoundAt_le_capMaxAt conditions.caps fork validator))
@@ -958,7 +990,6 @@ theorem runConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40)
     withdrawable := by decide
     slots := by decide
     ring := RingWindow.mainnet
-    pqSetRoom := by decide
     setFits := attestingSetFits_mainnet
     coreSize := by decide
     effectiveStart := by dsimp only [RunStart.mainnet]; decide

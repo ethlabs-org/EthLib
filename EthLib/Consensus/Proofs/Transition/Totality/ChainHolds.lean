@@ -1605,18 +1605,16 @@ def PqEpochsOpen (config : Config) (checks : SignatureChecks) (start : RunStart)
       PqEpochOpenAt config checks start step budget epochs cached pq ∧
         PqEpochSupplyOpenAt config checks budget cached
 
-/-- The PQ inputs of the epoch at a state of a chain: the chain proves all but the open ones.
+/-- The PQ inputs of the run at a state of a chain: the chain proves all but the open ones.
 
-The window and the facts of the sets come from the chain, the budget from the run bounds, and the
-draws of the payload committees from `EpochDrawsEnd`. -/
+The facts of the sets come from the chain. The window, the core entry budget and the draws of the
+payload committees come from the run (`PqRunInputs.epochInputs`). -/
 theorem PqRunInputs.of_chain {start : RunStart} {step : BlockStep}
     {budget epochs lastEpoch startEpoch blocks elapsed scale count bound : Nat} {fork : Fork}
     {state : BeaconState preset fork} {pq : .pq ≤ fork}
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
     (holds : ChainHolds config start step budget startEpoch blocks state)
     (counted : blocks ≤ preset.chainBlocks epochs) (le : elapsed ≤ epochs)
-    (bounded : RunBounded config (start.afterChain step blocks elapsed) budget elapsed state)
-    (draws : EpochDrawsEnd config checks state)
     (opened : PqEpochOpen config checks start step budget epochs state pq scale count bound) :
     PqRunInputs config checks (start.afterChain step blocks elapsed) budget epochs elapsed state pq
       scale count bound := by
@@ -1634,18 +1632,12 @@ theorem PqRunInputs.of_chain {start : RunStart} {step : BlockStep}
       horizon := opened.horizon
       half := opened.half
       orbitRoom := by omega
-      epoch :=
-        { window := run.ring
-          inRange := holds.sets.inRange
-          nodup := holds.sets.nodup
-          ring := holds.ring
-          fits := run.setFits
-          coreSize := run.coreSize
-          head := opened.head
-          rewardsFit := opened.rewardsFit
-          coreEntry := bounded.coreEntry pq
-          movedRoom := opened.movedRoom
-          ptcEnd := draws.ptcPq pq } }
+      inRange := holds.sets.inRange
+      nodup := holds.sets.nodup
+      ring := holds.ring
+      head := opened.head
+      rewardsFit := opened.rewardsFit
+      movedRoom := opened.movedRoom }
 
 /-- Each epoch that a run of slots ends before PQ.
 
@@ -1843,8 +1835,7 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
           scale count bound
           (fun _ => by
             rw [← cachedEpoch]
-            exact PqRunInputs.of_chain conditions cachedHolds blocksLe (by omega)
-              (by rw [cachedEpoch]; exact cachedBounded) (draws boundary cached cachedOk) opened)
+            exact PqRunInputs.of_chain conditions cachedHolds blocksLe (by omega) opened)
       · exact processEpoch_exists_ok_of_run run cachedBounded cachedHolds.invariant
           cachedHolds.shaped cachedHolds.wellFormed cachedHolds.resolved
           (by omega) (by omega) (by rwa [processSlot_slot cachedOk])
