@@ -152,7 +152,8 @@ private theorem nodup_map_push {α β : Type} [BEq β] [LawfulBEq β] {keys : α
 /-- From Heze, the keys of the validator registrations that hold a key, in list order.
 
 A consolidation entry holds no key, so it is left out. -/
-def validatorPqKeys (state : BeaconState preset fork) (heze : .hegota ≤ fork) : List Bytes32 :=
+def validatorPqKeys (state : BeaconState preset fork) (heze : .hegota ≤ fork) :
+    List (Vector UInt8 36) :=
   ((state.validatorPqRegistrations heze).data.toList.filter fun r =>
     !isPqConsolidation r.pqData).map (pqKey ·.pqData)
 
