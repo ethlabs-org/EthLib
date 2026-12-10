@@ -1379,14 +1379,71 @@ theorem effective_ceiling_flip (h : Setting config checks g split fin pulled anc
     exact seg tail _ alignedMin (by have := capCeil _ headMem; omega) inside
       (by have := capped _ headMem; omega) all balanceCeil
 
-/-- The cap along the balance path of a run is at most the cap at its end. -/
+/-- One step from PQ lowers no key's own cap.
+
+A slot keeps the fork, since no upgrade is due from PQ, and a block keeps the fork.
+
+A key absent from the first state has cap zero. -/
+private theorem capAt_le_of_step_pq {m e : ForkedBeaconState preset} (caps : CapOrder preset)
+    (pq : .pq ≤ m.fork) (step : Step config checks m e) (i : ℕ) :
+    PinTerms.capAt m i ≤ PinTerms.capAt e i := by
+  -- The own cap does not fall from a state to a state of the same fork.
+  have same : ∀ {f : Fork} {s t : BeaconState preset f},
+      (∀ (j : Nat) (v : Validator), s.validators.data[j]? = some v →
+        ∃ w, t.validators.data[j]? = some w ∧
+          withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f w) →
+      PinTerms.capAt (⟨f, s⟩ : ForkedBeaconState preset) i ≤
+        PinTerms.capAt (⟨f, t⟩ : ForkedBeaconState preset) i := fun {f s t} rises => by
+    unfold PinTerms.capAt
+    cases found : s.validators.data[i]? with
+    | none => simp
+    | some v =>
+      obtain ⟨w, atW, le⟩ := rises i v found
+      simpa [atW] using UInt64.le_iff_toNat_le.mp le
+  cases step with
+  | slot ok =>
+    obtain ⟨m', t⟩ := m
+    simp only [advanceSlotAcross, bind_ok_iff] at ok
+    obtain ⟨state, adv, up⟩ := ok
+    -- From PQ no upgrade is due.
+    obtain rfl := processUpgrades_eq_of_pq (forked := ⟨m', state⟩) pq up
+    exact same fun j v found =>
+      EthLib.Consensus.Internal.withdrawalMaxEffectiveBalance_advanceSlot adv j v found
+  | block engine signed due ok =>
+    obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
+    exact same fun j v found =>
+      EthLib.Consensus.Internal.withdrawalMaxEffectiveBalance_processBlock caps run.processedOk j
+        v found
+
+/-- From PQ, a key's own cap does not fall along a run. -/
+private theorem capAt_le_of_run_pq {p e : ForkedBeaconState preset} (caps : CapOrder preset)
+    (run : Run config checks p e) (pq : .pq ≤ p.fork) (i : ℕ) :
+    PinTerms.capAt p i ≤ PinTerms.capAt e i := by
+  induction run with
+  | nil => exact Nat.le_refl _
+  | snoc pre step ih =>
+    exact Nat.le_trans ih
+      (capAt_le_of_step_pq caps (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)) step i)
+
+/-- The cap along the balance path of a run is at most the cap at its end.
+
+The run stays at one fork, by `back`.
+
+Before PQ the bound of the cap is the cap.
+
+From PQ no upgrade is due, so each step keeps the key's own cap. -/
 theorem capCeil_path {c e : ForkedBeaconState preset} (tail : Run config checks c e)
-    (caps : CapOrder preset) (early : e.fork < .pq) (back : e.fork ≤ c.fork) (i : ℕ) :
+    (caps : CapOrder preset) (back : e.fork ≤ c.fork) (i : ℕ) :
     ∀ z ∈ tail.balancePath, PinTerms.capAt z i ≤ PinTerms.capAt e i := by
   intro z member
-  obtain ⟨-, r2, -⟩ := Internal.balancePath_endpoint tail (Run.nil : Run config checks e e) back
+  obtain ⟨r1, r2, -⟩ := Internal.balancePath_endpoint tail (Run.nil : Run config checks e e) back
     member
-  exact Internal.cap_le_cap_of_run caps early r2 i
+  by_cases early : e.fork < .pq
+  · exact Internal.cap_le_cap_of_run caps early r2 i
+  · -- The fork of z is between those of c and e, so it is at least PQ.
+    exact capAt_le_of_run_pq caps r2
+      (Nat.le_trans (Nat.le_of_not_lt early)
+        (Nat.le_trans back (fork_le_of_chainSteps r1.chainSteps))) i
 
 /-- The effective balance of a key is at most its cap at each state of a run from a state `c`.
 
@@ -1429,7 +1486,7 @@ theorem key_stay_to (h : Setting config checks g split fin pulled anc counted V)
     inside Bc
     (PinTerms.capAt (⟨fork, e⟩ : ForkedBeaconState preset) i)
     (effective_le_cap_run h toC fromC tailC i)
-    (Internal.capCeil_path (fromC.append tailC) h.caps h.beforePq (Nat.le_refl _) i) balanceC
+    (Internal.capCeil_path (fromC.append tailC) h.caps (Nat.le_refl _) i) balanceC
   by_cases flat : (getCurrentEpoch e).toNat ≤ (getCurrentEpoch c).toNat
   · exact .inl ⟨flat, c2 flat⟩
   · exact .inr ⟨by omega, c3 (by omega), c1⟩
@@ -1593,7 +1650,7 @@ theorem c_ceiling (h : Setting config checks g split fin pulled anc counted V)
   have capSC := Internal.cap_le_cap_of_run h.caps h.beforePq tailC i
   have capSP : PinTerms.capAt (⟨fork, split⟩ : ForkedBeaconState preset) i ≤ capI :=
     hcap0 ▸ Internal.cap_le_cap_of_run h.caps h.beforePq toPulled i
-  have capCeil := Internal.capCeil_path tailC h.caps h.beforePq (Nat.le_refl _) i
+  have capCeil := Internal.capCeil_path tailC h.caps (Nat.le_refl _) i
   have effS := Internal.effective_le_cap_at (shared.append fromFin) h.genesis h.caps h.beforePq i
   have minMax := UInt64.le_iff_toNat_le.mp h.caps.compounding
   obtain ⟨kindS, aMin, -⟩ := Internal.capAt_kind h i inside
@@ -3637,7 +3694,7 @@ private theorem V_active (h : Setting config checks g split fin pulled anc count
   have laterNat := UInt64.le_iff_toNat_le.mp h.later
   have delay := (Internal.Setting.delay h)
   obtain ⟨wC, foundC, isActive⟩ :=
-    Internal.active_of_activeVoters h.countedIndexable h.beforePq (s := counted) act
+    Internal.active_of_activeVoters h.countedIndexable (.of_lt h.beforePq _) (s := counted) act
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at isActive
   have exitAfter := UInt64.lt_iff_toNat_lt.mp isActive.2
   have clean : ∀ w, counted.validators.data[v.toNat]? = some w → w.slashed = false := by
@@ -3688,7 +3745,7 @@ private theorem V_left (h : Setting config checks g split fin pulled anc counted
   obtain ⟨toPulled⟩ := h.toPulled
   -- The key's activation is at most R's epoch.
   obtain ⟨w, foundW, activeWb⟩ :=
-    Internal.active_of_activeVoters h.pulledIndexable h.beforePq (h.voting v member).1
+    Internal.active_of_activeVoters h.pulledIndexable (.of_lt h.beforePq _) (h.voting v member).1
   have activeW := activeWb
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le,
     UInt64.lt_iff_toNat_lt] at activeW
