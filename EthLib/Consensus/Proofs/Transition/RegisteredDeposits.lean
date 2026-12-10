@@ -71,7 +71,7 @@ theorem Run.deposit_append {first middle last : ForkedBeaconState preset}
 
 /-- Each key of the registry is the key of a deposit among the inputs.
 
-The deposit check accepts that deposit, or the state is at PQ and the key is an XMSS key.
+The deposit check accepts that deposit, or it has non-BLS withdrawal credentials at PQ.
 
 Each queued deposit is one of them or is for a key of the registry. -/
 structure DepositsWitnessed (config : Config) (checks : SignatureChecks)
@@ -80,10 +80,10 @@ structure DepositsWitnessed (config : Config) (checks : SignatureChecks)
   --
   -- The deposit check accepts that deposit.
   --
-  -- From PQ a deposit of an XMSS key needs no check, so its key may instead be an XMSS key.
+  -- At PQ `apply_pending_deposit` checks the credential prefix instead (spec 2f7a0fe35).
   keys : ∀ key ∈ validatorKeys state, ∃ data, inputs data ∧ data.pubkey = key ∧
     (isValidDepositSignature config checks data.pubkey data.withdrawalCredentials data.amount
-      data.signature = .ok true ∨ (.pq ≤ fork ∧ PqDepositIdentity.isXmssPubkey key = true))
+      data.signature = .ok true ∨ (.pq ≤ fork ∧ data.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0]))
   -- From Electra each queued deposit is a deposit among the inputs, or for a key of the registry.
   queued : ∀ (electra : .pectra ≤ fork), ∀ deposit ∈ (state.pendingDeposits electra).data,
     inputs deposit.depositData ∨ deposit.pubkey ∈ validatorKeys state
@@ -129,8 +129,8 @@ private theorem Kept.of_queue {f g : Fork} {state : BeaconState preset f}
     Kept config checks inputs state after := by
   refine ⟨fun key member => keys ▸ member, fun held => ⟨fun key member => ?_, ?_⟩⟩
   · obtain ⟨data, input, same, accepted⟩ := held.keys key (keys ▸ member)
-    exact ⟨data, input, same, accepted.imp_right fun ⟨pq, xmss⟩ =>
-      ⟨Nat.le_trans pq forward, xmss⟩⟩
+    exact ⟨data, input, same, accepted.imp_right fun ⟨pq, prefix⟩ =>
+      ⟨Nat.le_trans pq forward, prefix⟩⟩
   · intro electra deposit member
     rcases queue electra deposit member with ⟨early, old⟩ | registered
     · exact (held.queued early deposit old).imp_right fun inside => keys ▸ inside
@@ -174,13 +174,13 @@ private theorem keptLaws :
 
 /-- A new validator with the key of a deposit among the inputs.
 
-The deposit check accepts the deposit, or the state is at PQ and the key is an XMSS key. -/
+The deposit check accepts the deposit, or it has non-BLS withdrawal credentials at PQ. -/
 private theorem Kept.addValidator {state after : BeaconState preset fork} {pubkey : BLSPubkey}
     {credentials : Bytes32} {amount : Gwei}
     (added : addValidatorToRegistry state pubkey credentials amount = .ok after)
     (witness : ∃ data, inputs data ∧ data.pubkey = pubkey ∧
       (isValidDepositSignature config checks data.pubkey data.withdrawalCredentials data.amount
-        data.signature = .ok true ∨ (.pq ≤ fork ∧ PqDepositIdentity.isXmssPubkey pubkey = true))) :
+        data.signature = .ok true ∨ (.pq ≤ fork ∧ data.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0]))) :
     Kept config checks inputs state after := by
   have keys : validatorKeys after = validatorKeys state ++ [pubkey] := by
     simp [validatorKeys, addValidatorToRegistry_validators_eq_push added, getValidatorFromDeposit]
@@ -244,8 +244,7 @@ private theorem pendingDeposit_tail {state added after : BeaconState preset fork
 
 With its data among the inputs or its key in the registry, it also keeps the relation.
 
-A deposit to a new key adds a validator only with a valid deposit signature or, from PQ, an XMSS
-key. -/
+A deposit to a new key needs a valid signature before PQ or non-BLS credentials at PQ. -/
 private theorem Kept.applyPendingDeposit {state after : BeaconState preset fork}
     {deposit : PendingDeposit}
     (computed : Consensus.applyPendingDeposit config checks state deposit = .ok after) :
@@ -261,7 +260,7 @@ private theorem Kept.applyPendingDeposit {state after : BeaconState preset fork}
     refine ⟨tail.1.trans (addValidatorToRegistry_pendingDeposits addedOk), fun source => ?_⟩
     -- No validator has the key, so the source of the deposit is its data among the inputs.
     exact (Kept.addValidator addedOk ⟨deposit.depositData, source.resolve_right fresh, rfl,
-      accepted.imp_right fun ⟨pq, xmss⟩ => ⟨pq, xmss⟩⟩).trans tail.2
+      accepted.imp_left And.right⟩).trans tail.2
 
 /-- A deposit among the inputs. -/
 private theorem Kept.applyDeposit {state after : BeaconState preset fork} {pubkey : BLSPubkey}
@@ -818,7 +817,7 @@ private theorem depositsWitnessed_genesis {eth1BlockHash : Hash32} {eth1Timestam
 
 The deposits are those of the genesis and those that the blocks of the run carry.
 
-The deposit check accepts the deposit of each key, or from PQ the key may be an XMSS key.
+The deposit check accepts the deposit of each key, or it has non-BLS withdrawal credentials at PQ.
 
 From Electra each queued deposit is one of them, or it is for a key of the registry. -/
 theorem Run.depositsWitnessed {g last : ForkedBeaconState preset} {eth1BlockHash : Hash32}
@@ -835,7 +834,7 @@ theorem Run.depositsWitnessed {g last : ForkedBeaconState preset} {eth1BlockHash
 
 The deposit is one of the genesis or one that a block of the run carries.
 
-Only from PQ does a deposit of an XMSS key add a validator without the deposit check. -/
+Only from PQ can a deposit add a validator without the deposit check. -/
 theorem Run.depositsWitnessed_of_before {g last : ForkedBeaconState preset}
     {eth1BlockHash : Hash32} {eth1Timestamp : UInt64} {deposits : Array Consensus.Deposit}
     {phase0 : g.fork = .phase0}

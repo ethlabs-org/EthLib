@@ -115,6 +115,7 @@ Neither calculation establishes safety for arbitrary finalized views.
 
 Core ranking reads the epoch seed and subtracts each ranked validator's effective balance from `MAX_EFFECTIVE_BALANCE_PQ` with checked arithmetic (`get_core_rank`, a8b0e5ed6).
 A registry index alone guarantees neither read succeeds.
+`EntryCreditControl` retains one zero-balance member during the leak (`fb9dcbd93`): two 8192 ETH departures bank 8192 ETH, and recovery admits 8449 ETH with 257 ETH of fresh churn and no remainder.
 
 ### What the library mirrors
 
@@ -3613,6 +3614,7 @@ The [r991 form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-
 ## PQ deposits do not verify a BLS signature
 
 Ring spec `2f7a0fe35` applies a pending deposit for a fresh validator without a signature check.
+`DepositsWitnessed.keys` therefore records a non-BLS withdrawal prefix as the PQ alternative to a valid signature; it requires no XMSS key on that path.
 It still exits a new validator that does not register an XMSS key.
 A new BLS-named builder also receives the deposit without a signature check and starts its exit.
 This applies whether the builder takes a fresh slot or reuses one.
