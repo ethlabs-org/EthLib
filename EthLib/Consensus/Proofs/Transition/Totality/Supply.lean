@@ -207,19 +207,18 @@ private theorem getBaseRewardPerIncrement_eq
       divChecked, nonzero, ite_false, Except.mapError]
   exact ⟨_, computed, toNat_getBaseRewardPerIncrement computed⟩
 
-/-- Two states with the same registry, attesting sets, slot and flags read the rewards alike.
+/-- Two states with the same registry, records, slot and flags have the same reads of the rewards.
 
 These are the total active balance, the total balance of indices and the participating indices.
 
-From PQ the active set reads the attesting sets, against the epoch of the upgrade.
+From PQ the active set reads the attester records.
 
 The previous epoch is the same too.
 
 From Altair, they read the flags of both recent epochs. -/
 theorem rewardReads_congr {other : BeaconState preset fork}
     (validators : other.validators = state.validators)
-    (sets : ∀ pq : .pq ≤ fork, other.forkVersions.epoch = state.forkVersions.epoch ∧
-      other.attestingSets pq = state.attestingSets pq)
+    (records : ∀ pq : .pq ≤ fork, other.attesterRecords pq = state.attesterRecords pq)
     (slot : other.slot = state.slot)
     (previous : other.previousEpochParticipation = state.previousEpochParticipation)
     (current : other.currentEpochParticipation = state.currentEpochParticipation) :
@@ -228,18 +227,16 @@ theorem rewardReads_congr {other : BeaconState preset fork}
       (∀ altair flagIndex epoch, getUnslashedParticipatingIndices other altair flagIndex epoch =
         getUnslashedParticipatingIndices state altair flagIndex epoch) ∧
       getPreviousEpoch other = getPreviousEpoch state := by
-  -- From PQ the attesting set of every epoch is the same.
-  have sameSet : ∀ (pq : .pq ≤ fork) epoch,
-      getAttestingSet other pq epoch = getAttestingSet state pq epoch := fun pq epoch => by
-    unfold getAttestingSet
-    rw [(sets pq).2]
+  -- The active set at every epoch is the same.
+  have active := getActiveValidatorIndices_eq_of_eq (congrArg (·.data) validators) Iff.rfl
+    fun late _ => by rw [records late]
   refine ⟨?_, fun indices => ?_, fun altair flagIndex epoch => ?_, ?_⟩
   · simp only [getTotalActiveBalance, getActiveValidatorIndicesChecked, getTotalBalance,
-      getCurrentEpoch, validators, slot, sameSet]
+      getCurrentEpoch, validators, slot, active]
     rfl
   · simp only [getTotalBalance, validators]
   · simp only [getUnslashedParticipatingIndices, getActiveValidatorIndicesChecked, getValidator,
-      getPreviousEpoch, getCurrentEpoch, validators, slot, previous, current, sameSet]
+      getPreviousEpoch, getCurrentEpoch, validators, slot, previous, current, active]
     rfl
   · simp only [getPreviousEpoch, getCurrentEpoch, slot]
 
@@ -268,13 +265,77 @@ private theorem balanceSum_processSlashings_le (computed : processSlashings stat
     rw [atState]
     exact low
 
+/-- The balances and the pending deposits of two states, unchanged. -/
+private def SupplyKept (a b : BeaconState preset fork) : Prop :=
+  balanceSum b = balanceSum a ∧ pendingDepositSum b = pendingDepositSum a
+
+/-- From PQ, a move to the attesting set books churn and writes records and one validator.
+
+So it keeps the balances and the pending deposits. -/
+private theorem supplyKept_moveToAttestingSet {config : Config} {s t : BeaconState preset fork}
+    {pq : .pq ≤ fork} {index : ValidatorIndex} {effectiveBalance : Gwei} {epoch : Epoch}
+    (run : moveToAttestingSet config s pq index effectiveBalance = .ok (t, epoch)) :
+    SupplyKept s t := by
+  have pending := (moveToAttestingSet_writes run).1.2.2
+  refine ⟨?_, by unfold pendingDepositSum; rw [pending]⟩
+  unfold moveToAttestingSet at run
+  obtain ⟨⟨mid, _⟩, booked, run⟩ := bind_ok_iff.mp run
+  have first : balanceSum mid = balanceSum s := by
+    unfold balanceSum
+    rw [(computeConsolidationEpochAndUpdateChurn_earliest booked).2.2]
+  dsimp only at run
+  obtain ⟨_, _, run⟩ := bind_ok_iff.mp run
+  split at run
+  · obtain ⟨_, set, run⟩ := bind_ok_iff.mp run
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
+    obtain ⟨rfl, _⟩ := run
+    obtain ⟨_, rfl⟩ := setValidator_ok set
+    exact first
+  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
+    obtain ⟨rfl, _⟩ := run
+    exact first
+
+/-- From PQ, the seat pass keeps the balances and the pending deposits. -/
+private theorem supplyKept_seats {config : Config} {s t : BeaconState preset fork}
+    {pq : .pq ≤ fork} {pruned seated : BeaconState preset fork}
+    (prunedOk : pruneAttesterRecords s pq = .ok pruned)
+    (seatedOk : processSeatUpdates config pruned pq = .ok seated)
+    (exitedOk : exitUnseatedEntrants config seated pq = .ok t) : SupplyKept s t := by
+  have refl : ∀ a : BeaconState preset fork, SupplyKept a a := fun _ => ⟨rfl, rfl⟩
+  have trans : ∀ {a m b : BeaconState preset fork}, SupplyKept a m → SupplyKept m b →
+      SupplyKept a b := fun one two => ⟨two.1.trans one.1, two.2.trans one.2⟩
+  have pruning : SupplyKept s pruned := by
+    obtain ⟨_, rfl⟩ := pruneAttesterRecords_eq prunedOk
+    exact refl _
+  have seating : SupplyKept pruned seated :=
+    processSeatUpdates_of SupplyKept refl trans
+      (fun run => supplyKept_moveToAttestingSet run)
+      (fun replace => by
+        unfold replaceAttestingValidator at replace
+        obtain ⟨⟨moved, _⟩, moveOk, replace⟩ := bind_ok_iff.mp replace
+        have first := supplyKept_moveToAttestingSet moveOk
+        dsimp only at replace
+        repeat' split at replace
+        all_goals first
+          | (cases replace; done)
+          | (simp only [pure, Except.pure, Except.ok.injEq] at replace
+             subst replace
+             exact first))
+      seatedOk
+  have exiting : SupplyKept seated t :=
+    exitUnseatedEntrants_of SupplyKept refl trans
+      (fun _ _ _ _ set => by
+        obtain ⟨_, rfl⟩ := setValidatorAt_ok set
+        exact refl _) exitedOk
+  exact trans pruning (trans seating exiting)
+
 /-- A step from the registry updates to the effective balances raises no supply.
 
 The supply is the sum of the balances and of the amounts of the pending deposits. -/
 theorem supply_le_of_action {config : Config} {checks : SignatureChecks}
     {stage : EpochStage}
     (member : stage ∈ [.registry, .slashings, .eth1Reset, .pendingDeposits,
-      .pendingConsolidations, .payments, .effectiveBalances])
+      .pendingConsolidations, .seats, .payments, .effectiveBalances])
     (computed : action config checks stage state = .ok after) :
     balanceSum after + pendingDepositSum after ≤ balanceSum state + pendingDepositSum state := by
   have edge := action_cases.mp computed
@@ -286,6 +347,13 @@ theorem supply_le_of_action {config : Config} {checks : SignatureChecks}
       simp only [electra, ↓reduceDIte]
       unfold processPendingDepositsAtFork at edge
       exact processPendingDeposits_total_le edge
+    · subst edge
+      exact Nat.le_refl _
+  case seats =>
+    split at edge
+    · obtain ⟨_, _, prunedOk, seatedOk, exitedOk⟩ := edge
+      have kept := supplyKept_seats prunedOk seatedOk exitedOk
+      exact Nat.le_of_eq (by rw [kept.1, kept.2])
     · subst edge
       exact Nat.le_refl _
   case payments =>
@@ -315,17 +383,17 @@ theorem supply_le_of_action {config : Config} {checks : SignatureChecks}
   case effectiveBalances => exact Nat.le_of_eq (balanceSum_eq_of_balances
     (processEffectiveBalanceUpdates_balances edge))
 
-/-- A stage between the rewards and the effective balance updates raises no supply. -/
+/-- A stage between the reserve rewards and the effective balance updates raises no supply. -/
 theorem supply_le_of_mem_stagesBetween {config : Config} {checks : SignatureChecks}
-    {stage : EpochStage} (member : stage ∈ stagesBetween .rewards .effectiveBalances)
+    {stage : EpochStage} (member : stage ∈ stagesBetween .reserveRewards .effectiveBalances)
     (computed : action config checks stage state = .ok after) :
     balanceSum after + pendingDepositSum after ≤ balanceSum state + pendingDepositSum state :=
   supply_le_of_action (by revert member; cases stage <;> decide) computed
 
-/-- From Altair, the steps after the rewards raise no supply. -/
+/-- From Altair, the steps after the reserve rewards raise no supply. -/
 private theorem supply_le_of_tail {config : Config} {checks : SignatureChecks}
     (altair : .altair ≤ fork)
-    (trace : EpochTrace (action config checks) (stagesAfter .rewards) state after) :
+    (trace : EpochTrace (action config checks) (stagesAfter .reserveRewards) state after) :
     balanceSum after + pendingDepositSum after ≤ balanceSum state + pendingDepositSum state := by
   obtain ⟨ready, middle, head, updatedOk, last⟩ :=
     trace.cut_after (last := .effectiveBalances) (by decide)
@@ -385,9 +453,7 @@ theorem measure_le_of_head {config : Config} {checks : SignatureChecks}
     {measure : BeaconState preset fork → Nat} (raise : DeltasRaise measure)
     (reads : ReadsSupply measure)
     -- The registry must be within its limit.
-    --
-    -- Before PQ: the PQ arm, with the orbit scaling, is the r659 form (interim, r681).
-    (altair : .altair ≤ fork) (before : fork < .pq) (within : state.RegistryWithinLimit)
+    (altair : .altair ≤ fork) (within : state.RegistryWithinLimit)
     -- The increment must be positive.
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
     -- The base reward must fit.
@@ -431,15 +497,20 @@ theorem measure_le_of_head {config : Config} {checks : SignatureChecks}
       read scored = read justified := by
     rw [scoredFrame]
     exact same _
-  -- So the rewards read the registry, slot and flags of the state before the epoch.
+  have records1 : ∀ pq : .pq ≤ fork, justified.attesterRecords pq = state.attesterRecords pq := by
+    obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok justifiedEq
+    · exact fun _ => rfl
+    · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+      exact fun _ => by rw [← rest]
+  -- So the rewards read the registry, records, slot and flags of the state before the epoch.
   obtain ⟨activeSame, totalSame, indicesSame, previousSame⟩ := rewardReads_congr
     ((field _ fun _ => rfl).trans validators1)
-    (fun pq => absurd pq (Nat.not_le_of_lt before))
+    (fun pq => (field (·.attesterRecords pq) fun _ => rfl).trans (records1 pq))
     ((field _ fun _ => rfl).trans slot1)
     ((field _ fun _ => rfl).trans previous1) ((field _ fun _ => rfl).trans current1)
   obtain ⟨perIncrement, per, perValue⟩ := getBaseRewardPerIncrement_eq increment perIncrement
     (le_getTotalBalance (getTotalActiveBalance_ok active))
-  have rise := processRewardsAndPenalties_measure_le_of_participating_le raise altair before
+  have rise := processRewardsAndPenalties_measure_le_of_participating_le raise altair
     (by
       unfold BeaconState.RegistryIndexable
       rw [(field _ fun _ => rfl).trans validators1]
@@ -468,9 +539,7 @@ They are justification and finalization, the update of the inactivity scores, an
 The bound reads the active balance of the state before the epoch. -/
 theorem supply_le_of_head {config : Config} {checks : SignatureChecks}
     -- The registry must be within its limit.
-    --
-    -- Before PQ: the PQ arm, with the orbit scaling, is the r659 form (interim, r681).
-    (altair : .altair ≤ fork) (before : fork < .pq) (within : state.RegistryWithinLimit)
+    (altair : .altair ≤ fork) (within : state.RegistryWithinLimit)
     -- The increment must be positive.
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
     -- The base reward must fit.
@@ -488,8 +557,8 @@ theorem supply_le_of_head {config : Config} {checks : SignatureChecks}
       state after) :
     balanceSum after + pendingDepositSum after ≤
       balanceSum state + pendingDepositSum state + preset.epochIssuance total.toNat :=
-  measure_le_of_head deltasRaise_supply readsSupply_supply altair before within increment
-    perIncrement active weighed kept trace
+  measure_le_of_head deltasRaise_supply readsSupply_supply altair within increment perIncrement
+    active weighed kept trace
 
 /-- A new validator raises the sum of the effective balances by at most the amount it starts with.
 
@@ -511,25 +580,16 @@ theorem effectiveBalanceSum_applyPendingDeposit_le {config : Config}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     effectiveBalanceSum after ≤ effectiveBalanceSum state + deposit.amount.toNat := by
   rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
-    ⟨_, added, addedOk, same | ⟨_, _, -, same⟩ |
-      ⟨_, _, _, -, position, read, -, written⟩⟩
+    ⟨_, added, addedOk, same | ⟨_, _, -, same⟩⟩
   · exact Nat.le_add_right _ _
   · unfold effectiveBalanceSum
     rw [increaseBalance_validators raised]
     exact Nat.le_add_right _ _
   -- A registration writes only the registrations, so it keeps the validators added.
-  · rw [same]
-    exact effectiveBalanceSum_addValidatorToRegistry_le addedOk
-  · rw [same]
+  all_goals
+    rw [same]
     have le := effectiveBalanceSum_addValidatorToRegistry_le addedOk
     exact le
-  -- From PQ an exit at once writes only the exit of the validator added, not its balance.
-  · unfold effectiveBalanceSum
-    rw [(exitAtOnce_spec addedOk position read written).1, Array.toList_push, List.map_append,
-      List.sum_append_nat]
-    refine Nat.add_le_add_left ?_ _
-    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
-    exact UInt64.le_iff_toNat_le.mp (getValidatorFromDeposit_effectiveBalance_le _ _ _)
 
 /-- From Electra, the pending deposits do not raise the effective balances plus the pending amounts.
 
@@ -586,16 +646,14 @@ theorem processPendingConsolidations_effectiveSupply_eq {electra : .pectra ≤ f
   obtain rfl := UInt64.toNat_inj.mp (added.2.trans (toNat_add_of_lt added.1).symm)
   exact passPendingConsolidations_effectiveBalanceSum_le passed
 
-/-- From Altair, before PQ, an epoch raises the supply by at most the issuance.
+/-- From Altair, an epoch raises the supply by at most the issuance and the reserve issuance.
 
 The supply is the sum of the balances and of the amounts of the pending deposits.
 
-The bound reads the active balance of the state before the epoch. -/
+The bound reads the active balance and the reserve of the state before the epoch. -/
 theorem processEpoch_supply_le {config : Config} {checks : SignatureChecks}
     -- The registry must be within its limit.
-    --
-    -- Before PQ: the PQ arm, with the orbit scaling, is the r659 form (interim, r681).
-    (altair : .altair ≤ fork) (before : fork < .pq) (within : state.RegistryWithinLimit)
+    (altair : .altair ≤ fork) (within : state.RegistryWithinLimit)
     -- The increment must be positive.
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
     -- The base reward must fit.
@@ -611,11 +669,17 @@ theorem processEpoch_supply_le {config : Config} {checks : SignatureChecks}
     (kept : ∀ flagIndex, participatingBalance flagIndex ≤ total)
     (computed : processEpoch config checks state = .ok after) :
     balanceSum after + pendingDepositSum after ≤
-      balanceSum state + pendingDepositSum state + preset.epochIssuance total.toNat := by
-  obtain ⟨scored, rewarded, head, rewardedOk, tail⟩ := processEpoch_cut .rewards computed
+      balanceSum state + pendingDepositSum state + preset.epochIssuance total.toNat +
+        preset.reserveIssuanceAt config state := by
+  obtain ⟨rewarded, reserved, head, reservedOk, tail⟩ := processEpoch_cut .reserveRewards computed
   -- From Altair, the rewards of the three flags raise the supply by at most the issuance.
-  have raised := supply_le_of_head altair before within increment perIncrement active weighed kept
-    (append_iff.mpr ⟨scored, head, .cons rewardedOk .nil⟩)
+  have raised := supply_le_of_head altair within increment perIncrement active weighed kept head
+  -- The reserve rewards credit at most the reserve issuance, and keep the queue.
+  --
+  -- Before PQ they credit nothing, and the reserve issuance is zero.
+  obtain ⟨-, queue, credits⟩ := reserveRewards_balanceSum_le_of_head altair active
+    (signed_of_weighed altair weighed kept) increment perIncrement head (action_cases.mp reservedOk)
+  have pending := pendingDepositSum_eq_of_pendingDeposits queue
   -- The pending deposits move amounts from the queue to the balances, or drop them.
   --
   -- The other steps keep or lower the balances.

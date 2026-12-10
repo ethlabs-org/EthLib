@@ -10,19 +10,17 @@ returns the set of the epoch it asks for or fails.
 
 ## Results
 
-- **Window.** `RingHolds s c` says that the slot of `e` holds `e` exactly when `e` is in the
-  window `c - 1 .. c + 1` (three slots, by `epoch % 3`).
-  - `upgradeAttestingSets` establishes it at the upgrade epoch (`ringHolds_upgradeAttestingSets`):
-    it writes an empty set for the epoch before, when the upgrade is past genesis, then the sets
-    of the upgrade epoch and the next. At genesis the third slot keeps the default of epoch 0.
+- **Window.** `RingHolds s c` says that, from the fork epoch on, the slot of `e` holds `e`
+  exactly when `e` is in the window `c - 1 .. c + 1` (three slots, by `epoch % 3`).
+  - `upgradeAttestingSets` establishes it at the upgrade epoch (`ringHolds_upgradeAttestingSets`).
   - `processAttestingSetUpdate` at epoch `E` moves it from `E` to `E + 1`
     (`ringHolds_processAttestingSetUpdate`). Inside `process_epoch`, after the update, the slots
     hold `E .. E + 2`; after the slot step into `E + 1`, that is `c - 1 .. c + 1` again.
   - Every state of a run (`Reachable`) satisfies it at its current epoch (`Reachable.ringHolds`).
-  - `initialRingState` alone holds epoch 0 in every slot, so it answers no read of a nonzero
-    epoch (`getAttestingSet_initialRingState`).
+  - `initialRingState` alone holds epoch 0 in every slot, so from the fork on it answers no read
+    of a nonzero epoch (`getAttestingSet_initialRingState`).
 - **Reads.** Inside the window, `getAttestingSet` returns the set of that epoch
-  (`getAttestingSet_of_inWindow`). Outside the window, before the fork too, it fails with
+  (`getAttestingSet_of_inWindow`). From the fork on, outside the window, it fails with
   `staleAttestingSet` (`getAttestingSet_of_not_inWindow`): no slot answers for another epoch.
   The same holds for `getActiveValidatorIndices`, which reads only through `getAttestingSet`,
   for the previous-epoch read of `scaleOrbitDeltas` and `getEligibleValidatorIndices`, and for
@@ -37,6 +35,8 @@ returns the set of the epoch it asks for or fails.
   update: after it, the slot of `current - 1` holds `current + 2`
   (`getAttestingSet_previousEpoch_after_update`).
 - A run starts at an upgrade whose fork epoch is its current epoch, as `upgrade_to_pq` sets it.
+- Before the fork epoch, `getAttestingSet` returns an empty set for any epoch, inside the window
+  or not. "Outside the window fails" is stated from the fork epoch on.
 -/
 
 namespace EthLib.Consensus.Ring
@@ -51,11 +51,11 @@ variable {preset : Preset} {config : Config} {rc : RingConfig}
 def inWindow (c : Nat) (e : Epoch) : Prop :=
   c ≤ e.toNat + 1 ∧ e.toNat ≤ c + 1
 
-/-- The ring at window `c`: the slot of `e` holds `e` exactly when `e` is in the window. Between
-transitions `c` is the current epoch. Inside `process_epoch`, after the update, it is the current
-epoch plus one. -/
+/-- The ring at window `c`: from the fork epoch on, the slot of `e` holds `e` exactly when `e` is
+in the window. Between transitions `c` is the current epoch. Inside `process_epoch`, after the
+update, it is the current epoch plus one. -/
 def RingHolds (s : RingState preset) (c : Nat) : Prop :=
-  ∀ e : Epoch, (s.setAt e).epoch = e ↔ inWindow c e
+  ∀ e : Epoch, s.beacon.forkVersions.epoch ≤ e → ((s.setAt e).epoch = e ↔ inWindow c e)
 
 /-- The states of a run, as far as the ring sees them.
 
@@ -110,18 +110,14 @@ theorem computeAttestingSet_epoch {s : RingState preset} {e : Epoch}
   cases h
   rfl
 
-/-- `upgradeAttestingSets` writes an empty set for the epoch before the upgrade, when there is
-one, then the sets of the upgrade epoch and the next, each tagged with its epoch, over
-`initialRingState`. -/
+/-- `upgradeAttestingSets` writes the sets of the upgrade epoch and the next, each tagged with
+its epoch, over `initialRingState`. -/
 theorem upgradeAttestingSets_eq {post : BeaconState preset .pq} {s : RingState preset}
     (h : upgradeAttestingSets rc post = .ok s) :
     ∃ (next : Epoch) (set₁ set₂ : AttestingSet),
       next.toNat = (getCurrentEpoch post).toNat + 1 ∧
       set₁.epoch = getCurrentEpoch post ∧ set₂.epoch = next ∧
-      s = ((if GENESIS_EPOCH < getCurrentEpoch post then
-          (initialRingState post).withSet (getCurrentEpoch post - 1)
-            (.empty (getCurrentEpoch post - 1))
-        else initialRingState post).withSet (getCurrentEpoch post) set₁).withSet next set₂ := by
+      s = ((initialRingState post).withSet (getCurrentEpoch post) set₁).withSet next set₂ := by
   unfold upgradeAttestingSets at h
   obtain ⟨next, hnext, h⟩ := bind_eq_ok.mp h
   obtain ⟨-, hnext⟩ := addChecked_ok_iff.mp (mapError_ok_iff.mp hnext)
@@ -181,49 +177,34 @@ theorem processAttestingSetUpdate_eq {s t : RingState preset}
 
 /-! ## The window -/
 
-/-- The window of the ring slots carries to any state with the same slots. -/
+/-- A property of the ring slots and the fork epoch carries to any state with the same. -/
 theorem RingHolds.frame {s t : RingState preset} {c : Nat} (hold : RingHolds s c)
-    (sets : t.attestingSets = s.attestingSets) : RingHolds t c := by
-  intro e
+    (sets : t.attestingSets = s.attestingSets)
+    (fork : t.beacon.forkVersions.epoch = s.beacon.forkVersions.epoch) : RingHolds t c := by
+  intro e le
   have : t.setAt e = s.setAt e := by simp [RingState.setAt, sets]
   rw [this]
-  exact hold e
+  exact hold e (fork ▸ le)
 
-/-- The upgrade fills the window of its epoch: the slots of the epoch before (when there is
-one), the upgrade epoch and the next hold them. -/
+/-- The upgrade fills the window of its epoch: the slots of the upgrade epoch and the next hold
+them, and those of the two epochs before are before the fork. -/
 theorem ringHolds_upgradeAttestingSets {post : BeaconState preset .pq} {s : RingState preset}
+    (fork : getCurrentEpoch post ≤ post.forkVersions.epoch)
     (h : upgradeAttestingSets rc post = .ok s) :
     s.beacon = post ∧ s.coreEntryBalance = 0 ∧ RingHolds s (getCurrentEpoch post).toNat := by
   obtain ⟨next, set₁, set₂, hnext, epoch₁, epoch₂, rfl⟩ := upgradeAttestingSets_eq h
-  refine ⟨by split <;> rfl, by split <;> rfl, ?_⟩
-  intro e
-  rw [setAt_withSet, setAt_withSet]
+  refine ⟨rfl, rfl, ?_⟩
+  intro e le
+  have le' : (getCurrentEpoch post).toNat ≤ e.toNat :=
+    UInt64.le_iff_toNat_le.mp (UInt64.le_trans fork le)
+  rw [setAt_withSet, setAt_withSet, setAt_initialRingState]
   simp only [inWindow, ← UInt64.toNat_inj]
   by_cases second : next.toNat % 3 = e.toNat % 3
   · simp only [second, ↓reduceIte]; rw [epoch₂]; omega
-  simp only [second, ↓reduceIte]
-  by_cases first : (getCurrentEpoch post).toNat % 3 = e.toNat % 3
-  · simp only [first, ↓reduceIte]; rw [epoch₁]; omega
-  simp only [first, ↓reduceIte]
-  split
-  · -- Past genesis the three slots hold the epoch before, the upgrade epoch and the next.
-    rename_i past
-    have past : 0 < (getCurrentEpoch post).toNat := by
-      simpa [GENESIS_EPOCH, UInt64.lt_iff_toNat_lt] using past
-    have back : (getCurrentEpoch post - 1).toNat = (getCurrentEpoch post).toNat - 1 := by
-      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by simp; omega))]
-      simp
-    rw [setAt_withSet]
-    split
-    · simp only [AttestingSet.empty, back]; omega
-    · omega
-  · -- At genesis the third slot keeps the default of epoch 0, which no epoch of its slot has.
-    rename_i genesis
-    have genesis : (getCurrentEpoch post).toNat = 0 := by
-      simpa [GENESIS_EPOCH, UInt64.lt_iff_toNat_lt] using genesis
-    rw [setAt_initialRingState]
-    simp only [AttestingSet.empty, UInt64.toNat_zero]
-    omega
+  · simp only [second, ↓reduceIte]
+    by_cases first : (getCurrentEpoch post).toNat % 3 = e.toNat % 3
+    · simp only [first, ↓reduceIte]; rw [epoch₁]; omega
+    · simp only [first, ↓reduceIte]; simp only [AttestingSet.empty, UInt64.toNat_zero]; omega
 
 /-- The update at epoch `E` turns the window `E - 1 .. E + 1` into `E .. E + 2`: it
 overwrites the slot of `E - 1` with `E + 2`. -/
@@ -235,10 +216,10 @@ theorem ringHolds_processAttestingSetUpdate {s t : RingState preset}
   obtain ⟨w, set, s₁, written, epoch, beacon, sets, rfl⟩ := processAttestingSetUpdate_eq h
   rw [lookahead, UInt64.toNat_one] at written
   refine ⟨beacon, ?_⟩
-  have hold₁ := hold.frame sets
-  intro e
+  have hold₁ := hold.frame sets (by rw [beacon])
+  intro e le
   rw [setAt_withSet]
-  have old := hold₁ e
+  have old := hold₁ e le
   simp only [inWindow, ← UInt64.toNat_inj] at old ⊢
   by_cases slot : w.toNat % 3 = e.toNat % 3
   · simp only [slot, ↓reduceIte]; rw [epoch]; omega
@@ -254,12 +235,12 @@ theorem Reachable.ringHolds {s : RingState preset} (lookahead : preset.MIN_SEED_
       RingHolds s (getCurrentEpoch s.beacon).toNat := by
   induction h with
   | upgrade fork h =>
-    obtain ⟨beacon, -, hold⟩ := ringHolds_upgradeAttestingSets h
+    obtain ⟨beacon, -, hold⟩ := ringHolds_upgradeAttestingSets (UInt64.le_of_eq fork.symm) h
     subst beacon
     exact ⟨UInt64.le_of_eq fork, hold⟩
   | within _ sets fork current ih =>
     rw [current, fork]
-    exact ⟨ih.1, ih.2.frame sets⟩
+    exact ⟨ih.1, ih.2.frame sets fork⟩
   | epoch _ update sets fork current ih =>
     obtain ⟨beacon, hold⟩ := ringHolds_processAttestingSetUpdate lookahead ih.2 update
     refine ⟨?_, ?_⟩
@@ -267,84 +248,103 @@ theorem Reachable.ringHolds {s : RingState preset} (lookahead : preset.MIN_SEED_
       have := UInt64.le_iff_toNat_le.mp ih.1
       omega
     · rw [current]
-      exact hold.frame sets
+      exact hold.frame sets (by rw [fork, beacon])
 
 /-! ## Reads -/
 
-/-- Inside the window, a read returns the set of its epoch, which the slot holds. -/
+/-- Inside the window, a read returns the set of its epoch: the stored one from the fork on, the
+empty one before. -/
 theorem getAttestingSet_of_inWindow {s : RingState preset} {c : Nat} {e : Epoch}
     (hold : RingHolds s c) (window : inWindow c e) :
-    getAttestingSet s e = .ok (s.setAt e) ∧ (s.setAt e).epoch = e := by
-  have same := (hold e).mpr window
-  refine ⟨?_, same⟩
+    getAttestingSet s e =
+      .ok (if e < s.beacon.forkVersions.epoch then .empty e else s.setAt e) ∧
+      (s.beacon.forkVersions.epoch ≤ e → (s.setAt e).epoch = e) := by
+  refine ⟨?_, fun le => (hold e le).mpr window⟩
   unfold getAttestingSet
-  simp [same, pure, Except.pure]
+  by_cases before : e < s.beacon.forkVersions.epoch
+  · simp [before, pure, Except.pure]
+  · have same := (hold e (UInt64.not_lt.mp before)).mpr window
+    simp [before, same, pure, Except.pure]
 
-/-- Outside the window, a read fails: the slot holds another epoch. -/
+/-- From the fork on, outside the window, a read fails: the slot holds another epoch. -/
 theorem getAttestingSet_of_not_inWindow {s : RingState preset} {c : Nat} {e : Epoch}
-    (hold : RingHolds s c) (outside : ¬ inWindow c e) :
+    (hold : RingHolds s c) (fork : s.beacon.forkVersions.epoch ≤ e) (outside : ¬ inWindow c e) :
     getAttestingSet s e = .error (.staleAttestingSet e (s.setAt e).epoch) := by
-  have stale : (s.setAt e).epoch ≠ e := fun same => outside ((hold e).mp same)
+  have stale : (s.setAt e).epoch ≠ e := fun same => outside ((hold e fork).mp same)
   unfold getAttestingSet
-  simp [stale]
+  simp [UInt64.not_lt.mpr fork, stale]
   rfl
 
-/-- `initialRingState` alone answers no read of a nonzero epoch. -/
+/-- `initialRingState` alone answers no read of a nonzero epoch from the fork on. -/
 theorem getAttestingSet_initialRingState {post : BeaconState preset .pq} {e : Epoch}
-    (nonzero : e ≠ 0) :
+    (fork : post.forkVersions.epoch ≤ e) (nonzero : e ≠ 0) :
     getAttestingSet (initialRingState post) e = .error (.staleAttestingSet e 0) := by
   unfold getAttestingSet
-  simp [setAt_initialRingState, AttestingSet.empty, Ne.symm nonzero]
+  have : ¬ e < (initialRingState post).beacon.forkVersions.epoch := UInt64.not_lt.mpr fork
+  simp [this, setAt_initialRingState, AttestingSet.empty, Ne.symm nonzero]
   rfl
 
-/-- Inside the window, the active indices are the sorted core and orbit of that epoch. -/
+/-- Inside the window, the active indices are the sorted core and orbit of that epoch, and
+none before the fork. -/
 theorem getActiveValidatorIndices_of_inWindow {s : RingState preset} {c : Nat} {e : Epoch}
     (hold : RingHolds s c) (window : inWindow c e) :
     getActiveValidatorIndices s e =
-      .ok (((s.setAt e).core ++ (s.setAt e).orbit).mergeSort (· ≤ ·)) := by
+      .ok (if e < s.beacon.forkVersions.epoch then []
+        else ((s.setAt e).core ++ (s.setAt e).orbit).mergeSort (· ≤ ·)) := by
   obtain ⟨read, -⟩ := getAttestingSet_of_inWindow hold window
   unfold getActiveValidatorIndices
   rw [read]
-  rfl
+  by_cases before : e < s.beacon.forkVersions.epoch <;>
+    simp [before, AttestingSet.empty, bind, Except.bind, pure, Except.pure]
 
-/-- Outside the window, the active indices fail with `staleAttestingSet`:
+/-- From the fork on, outside the window, the active indices fail with `staleAttestingSet`:
 `getActiveValidatorIndices` reads only through `getAttestingSet`. -/
 theorem getActiveValidatorIndices_of_not_inWindow {s : RingState preset} {c : Nat} {e : Epoch}
-    (hold : RingHolds s c) (outside : ¬ inWindow c e) :
+    (hold : RingHolds s c) (fork : s.beacon.forkVersions.epoch ≤ e) (outside : ¬ inWindow c e) :
     getActiveValidatorIndices s e = .error (.staleAttestingSet e (s.setAt e).epoch) := by
   unfold getActiveValidatorIndices
-  rw [getAttestingSet_of_not_inWindow hold outside]
+  rw [getAttestingSet_of_not_inWindow hold fork outside]
   rfl
 
 /-- The previous epoch's set, which `scaleOrbitDeltas` and `getEligibleValidatorIndices` read,
 is in the window between transitions and inside `process_epoch` before the update. -/
 theorem getAttestingSet_previousEpoch {s : RingState preset}
     (hold : RingHolds s (getCurrentEpoch s.beacon).toNat) :
-    getAttestingSet s (getPreviousEpoch s.beacon) = .ok (s.setAt (getPreviousEpoch s.beacon)) ∧
-      (s.setAt (getPreviousEpoch s.beacon)).epoch = getPreviousEpoch s.beacon := by
+    ∃ set, getAttestingSet s (getPreviousEpoch s.beacon) = .ok set ∧
+      set.epoch = getPreviousEpoch s.beacon ∧
+      (s.beacon.forkVersions.epoch ≤ getPreviousEpoch s.beacon →
+        set = s.setAt (getPreviousEpoch s.beacon)) := by
   have previous : (getPreviousEpoch s.beacon).toNat = (getCurrentEpoch s.beacon).toNat - 1 := by
     rw [getPreviousEpoch, toNat_saturatingSub, UInt64.toNat_one]
-  exact getAttestingSet_of_inWindow hold (by unfold inWindow; omega)
+  have window : inWindow (getCurrentEpoch s.beacon).toNat (getPreviousEpoch s.beacon) := by
+    unfold inWindow; omega
+  obtain ⟨read, tagged⟩ := getAttestingSet_of_inWindow hold window
+  refine ⟨_, read, ?_, fun le => by simp [UInt64.not_lt.mpr le]⟩
+  split
+  · rfl
+  · exact tagged (UInt64.not_lt.mp ‹_›)
 
 /-- After the update, inside `process_epoch` at a current epoch past genesis, the previous
-epoch's read fails: its slot now holds `current + 2`. So the reward and eligibility reads must
-come before the update, as `process_epoch` orders them. -/
+epoch's read fails from the fork on: its slot now holds `current + 2`. So the reward and
+eligibility reads must come before the update, as `process_epoch` orders them. -/
 theorem getAttestingSet_previousEpoch_after_update {s : RingState preset}
     (hold : RingHolds s ((getCurrentEpoch s.beacon).toNat + 1))
-    (started : 1 ≤ (getCurrentEpoch s.beacon).toNat) :
+    (started : 1 ≤ (getCurrentEpoch s.beacon).toNat)
+    (fork : s.beacon.forkVersions.epoch ≤ getPreviousEpoch s.beacon) :
     getAttestingSet s (getPreviousEpoch s.beacon) =
       .error (.staleAttestingSet (getPreviousEpoch s.beacon)
         (s.setAt (getPreviousEpoch s.beacon)).epoch) := by
   have previous : (getPreviousEpoch s.beacon).toNat = (getCurrentEpoch s.beacon).toNat - 1 := by
     rw [getPreviousEpoch, toNat_saturatingSub, UInt64.toNat_one]
-  exact getAttestingSet_of_not_inWindow hold (by unfold inWindow; omega)
+  exact getAttestingSet_of_not_inWindow hold fork (by unfold inWindow; omega)
 
 /-- `updateCore`, run by the update at epoch `E`, reads the previous core through
 `getAttestingSet` at `E + 1`. That read succeeds and returns the set of `E + 1`. -/
 theorem updateCore_read {s : RingState preset} {e : Epoch}
     (hold : RingHolds s (getCurrentEpoch s.beacon).toNat)
     (next : e.toNat = (getCurrentEpoch s.beacon).toNat + 1) :
-    getAttestingSet s e = .ok (s.setAt e) :=
+    getAttestingSet s e =
+      .ok (if e < s.beacon.forkVersions.epoch then .empty e else s.setAt e) :=
   (getAttestingSet_of_inWindow hold (by unfold inWindow; omega)).1
 
 end EthLib.Consensus.Ring

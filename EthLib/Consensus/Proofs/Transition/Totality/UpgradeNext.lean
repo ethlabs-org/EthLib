@@ -218,58 +218,6 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
   unfold upgradeToPq
   simp only [mergeOk, liftAccessor, Except.mapError, bind, Except.bind, upgraded, restarted]
 
-/-- With a seed lookahead of one epoch or more, the seed room of the upgrade's lookahead gives the
-seed room of the epoch after the upgrade. -/
-theorem nextSeedRoom_of_lookahead {epoch : Epoch} (oneAhead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
-    (seedRoom : epoch.toNat + preset.MIN_SEED_LOOKAHEAD.toNat +
-      preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64) :
-    epoch.toNat + 1 + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64 := by
-  omega
-
-/-- The mainnet and minimal presets look one epoch ahead for seeds. -/
-theorem minSeedLookahead_pos_mainnet : 1 ≤ Preset.mainnet.MIN_SEED_LOOKAHEAD.toNat := by decide
-
-theorem minSeedLookahead_pos_minimal : 1 ≤ Preset.minimal.MIN_SEED_LOOKAHEAD.toNat := by decide
-
-/-- `upgradeToPq_exists_ok` without the seed room of the epoch after the upgrade, for a seed
-lookahead of one epoch or more, as on mainnet and minimal. -/
-theorem upgradeToPq_exists_ok_of_lookahead {pre : BeaconState preset .hegota}
-    (oneAhead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
-    (slots : preset.SLOTS_PER_EPOCH ≠ 0)
-    (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
-    (stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16)
-    (matched : BalancesMatch pre) (room : pre.validators.data.size ≤ 2 ^ 64)
-    (inRegistry : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
-      r.validatorIndex.toNat < pre.validators.data.size)
-    (supply : 2 * balanceSum pre < 2 ^ 64)
-    (delayRoom : (getCurrentEpoch pre).toNat +
-      config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64)
-    (ptc : preset.PTC_SIZE_PQ.toNat ≤ preset.PTC_SIZE.toNat)
-    (seedRoom : (getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat +
-      preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
-    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (slotRoom : ((getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) *
-      preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64)
-    (fits : AttestingSetFits preset config) (ring : preset.ATTESTING_SET_EPOCHS ≠ 0)
-    (merged : ∀ m, mergeConsolidationRegistrations pre = .ok m →
-      (∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
-        payment.withdrawal.amount ≠ 0 →
-          payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size) ∧
-      (∃ q, getBuilderPaymentQuorumThreshold m = .ok q) ∧
-      ∀ delay out, computeValidators delay m = .ok out →
-        ∀ post : BeaconState preset .pq, post.validators.data = out →
-          post.randaoMixes.elements = m.randaoMixes.elements →
-          (post.validatorPqRegistrations (by decide)).data =
-            (m.validatorPqRegistrations (by decide)).data →
-          ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
-            ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64))
-    (restart : ∀ m mid, mergeConsolidationRegistrations pre = .ok m →
-      upgradeToPqMerged config m = .ok mid → ∃ post, restartDepartureQueues config mid = .ok post) :
-    ∃ post, upgradeToPq config pre = .ok post :=
-  upgradeToPq_exists_ok slots increment stored matched room inRegistry supply delayRoom ptc
-    seedRoom lookahead slotRoom (nextSeedRoom_of_lookahead oneAhead seedRoom) fits ring merged
-    restart
-
 /-- The conditions of `upgradeToPq_exists_ok` on a Heze state that `UpgradeReady` does not give.
 
 `UpgradeReady` gives the registrations inside the registry, the payload committee bound and the

@@ -53,9 +53,9 @@ version = "consensus-specs v1.7.0-beta.5 (36888ee8), with the libraries of its u
 source = "tests/consensus/large_amounts/README.md"
 imports = ["eth_consensus_specs"]
 
-[generators."pq pyspec 41b45ffff, EthLib scenarios"]
+[generators."pq pyspec b46f3d41e, EthLib scenarios"]
 computes = "the PQ Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest on test functions that EthLib wrote, with XMSS in py-lean-pq"
-version = "ethlabs-org/consensus-specs pq-fast/gloas-min-ring 41b45ffff, py-lean-pq 0.19.0, with the libraries of its uv.lock"
+version = "ethlabs-org/consensus-specs pq-fast/gloas-min-ring b46f3d41e, py-lean-pq 0.19.0, with the libraries of its uv.lock"
 source = "tests/consensus/pq/README.md"
 imports = ["eth_consensus_specs"]
 
@@ -316,7 +316,7 @@ generator = "pyspec v1.7.0-beta.5, EthLib scenarios"
 
 [[directories."tests/consensus/pq"]]
 cases = ["general/**", "minimal/**"]
-generator = "pq pyspec 41b45ffff, EthLib scenarios"
+generator = "pq pyspec b46f3d41e, EthLib scenarios"
 
 [[directories."tests/consensus/light_client"]]
 cases = ["**"]

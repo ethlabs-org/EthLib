@@ -140,50 +140,6 @@ def LaterPaymentsEmpty (state : BeaconState preset fork) (gloas : .glamsterdam �
   ∀ position, (∀ parent, parentPaymentPosition state = some parent → parent.toNat < position) →
     paymentAt state gloas position = .empty
 
-/-- What a builder owes in its pending payments, the payments of its bids not yet queued. -/
-def paymentsOwed (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
-    (index : BuilderIndex) : Nat :=
-  owedBy index ((state.builderPendingPayments gloas).elements.toList.map (·.withdrawal))
-
-/-- What a builder owes in its pending payments is part of what it owes. -/
-theorem paymentsOwed_le_pendingBuilderTotal {gloas : .glamsterdam ≤ fork} (index : BuilderIndex) :
-    paymentsOwed state gloas index ≤ pendingBuilderTotal state gloas index := by
-  unfold paymentsOwed pendingBuilderTotal
-  omega
-
-/-- A list of payments that keeps or empties each payment of another owes each builder at most as
-much. -/
-theorem owedBy_map_le_of_kept {index : BuilderIndex} :
-    ∀ {xs ys : List BuilderPendingPayment}, ys.length = xs.length →
-      (∀ k (inYs : k < ys.length) (inXs : k < xs.length), ys[k] = xs[k] ∨ ys[k] = .empty) →
-      owedBy index (ys.map (·.withdrawal)) ≤ owedBy index (xs.map (·.withdrawal))
-  | [], [], _, _ => Nat.le_refl _
-  | [], _ :: _, same, _ => by simp at same
-  | _ :: _, [], same, _ => by simp at same
-  | x :: xs, y :: ys, same, each => by
-    have head := each 0 (by simp) (by simp)
-    have tail := owedBy_map_le_of_kept (index := index) (xs := xs) (ys := ys)
-      (by simpa using same) fun k inYs inXs =>
-        each (k + 1) (by simpa using inYs) (by simpa using inXs)
-    simp only [List.getElem_cons_zero] at head
-    simp only [owedBy, List.map_cons, List.sum_cons] at tail ⊢
-    rcases head with rfl | rfl
-    · omega
-    · simp only [BuilderPendingPayment.empty, UInt64.toNat_zero, ite_self, Nat.zero_add]
-      omega
-
-/-- A step that keeps or empties each pending payment lowers what each builder owes in them. -/
-theorem paymentsOwed_le_of_kept {gloas : .glamsterdam ≤ fork}
-    (kept : ∀ position, paymentAt after gloas position = paymentAt state gloas position ∨
-      paymentAt after gloas position = .empty) (index : BuilderIndex) :
-    paymentsOwed after gloas index ≤ paymentsOwed state gloas index := by
-  unfold paymentsOwed
-  refine owedBy_map_le_of_kept (by simp) fun k inYs inXs => ?_
-  have := kept k
-  simp only [Vector.length_toList] at inYs inXs
-  simp only [paymentAt, Vector.getElem?_eq_getElem inYs, Option.getD_some] at this
-  simpa only [Vector.getElem_toList] using this
-
 /-- From Gloas: the balance of each builder covers what it owes and what the late path may add.
 
 Blocks and slots keep it, but not each step inside them.
@@ -200,15 +156,12 @@ structure BuilderDebtCovered (state : BeaconState preset fork) (gloas : .glamste
   covered : ∀ index,
     pendingBuilderTotal state gloas index + lateBidValue state gloas index ≤
       builderBalance state gloas index
-  -- A builder that has started exiting owes nothing in pending payments.
+  -- A builder that has started to exit owes nothing, and the late path adds nothing for it.
   --
-  -- It may still owe queued withdrawals, and the late path may still queue its last bid. The sweep
-  -- of builders pays a withdrawable builder only the balance left after the whole queue: it runs
-  -- only once the queue fits in the payload, and reserves every queued withdrawal of the payload.
-  -- The late path queues before the withdrawals of the same block, so it adds nothing after the
-  -- sweep (spec 0272625d3, test 41b45ffff; PQ-FORK, "Builder debt at the ring upgrade").
+  -- This part covers the sweep of builders, which pays a withdrawable builder its whole balance.
   exitedClear : ∀ index builder, (state.builders gloas).data[index.toNat]? = some builder →
-    builder.withdrawableEpoch ≠ FAR_FUTURE_EPOCH → paymentsOwed state gloas index = 0
+    builder.withdrawableEpoch ≠ FAR_FUTURE_EPOCH →
+      pendingBuilderTotal state gloas index + lateBidValue state gloas index = 0
   -- While the payment of the parent is in the window, it has no weight.
   --
   -- It then pays the latest bid or has no amount.
@@ -225,13 +178,6 @@ structure BuilderDebtCovered (state : BeaconState preset fork) (gloas : .glamste
   --
   -- Such a bid records no payment, so the position of the block keeps what it held.
   laterEmpty : LaterPaymentsEmpty state gloas
-  -- Before PQ, a builder that has started exiting owes nothing at all: no queued withdrawal, no
-  -- pending payment and no late reserve. From PQ the upgrade makes builders that did not register
-  -- withdrawable while they still owe queued withdrawals, so only `exitedClear` holds there.
-  exitedClearBeforePq : fork < .pq → ∀ index builder,
-    (state.builders gloas).data[index.toNat]? = some builder →
-      builder.withdrawableEpoch ≠ FAR_FUTURE_EPOCH →
-        pendingBuilderTotal state gloas index + lateBidValue state gloas index = 0
 
 /-- A step that keeps the builders, their payments, their withdrawals and the latest bid.
 
@@ -571,17 +517,15 @@ theorem BuilderDebtCovered.of_position {gloas : .glamsterdam ≤ fork}
   have balance : ∀ index, builderBalance after gloas index = builderBalance state gloas index :=
     fun _ => by simp only [builderBalance, builders]
   refine ⟨fun index => ?_, fun index builder found exited => ?_, fun p found => ?_,
-    fun k later => ?_, fun early index builder found exited => ?_⟩
+    fun k later => ?_⟩
   · rw [total, late, balance]
     exact holds.covered index
-  · simp only [paymentsOwed, payments]
+  · rw [total, late]
     exact holds.exitedClear index builder (by rwa [builders] at found) exited
   · simp only [paymentAt, latestBidWithdrawal, payments, bid]
     exact holds.parentFresh p (position ▸ found)
   · simp only [paymentAt, payments]
     exact holds.laterEmpty k fun parent found => later parent (position ▸ found)
-  · rw [total, late]
-    exact holds.exitedClearBeforePq early index builder (by rwa [builders] at found) exited
 
 /-- A step that keeps the builder fields and the two slots of its frame keeps the invariant. -/
 theorem BuilderDebtCovered.of_frame {gloas : .glamsterdam ≤ fork}
