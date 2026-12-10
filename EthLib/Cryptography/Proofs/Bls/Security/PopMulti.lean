@@ -78,21 +78,18 @@ def multiRun (adversary : MultiAdversary n G₁ G₂ M) (pks : Fin n → G₁) (
   return (out, h, hs)
 
 /-- The proofs of the honest keys, from the key hash called on each key in order. -/
-def honestProofs (g₁ : G₁) (g₂ : G₂) (a : Fin n → F) :
-    StateT (MultiState n F G₁ M) ProbComp (Fin n → G₂) :=
+def honestProofs (g₁ : G₁) (a : Fin n → F) : OracleComp (MultiSpec n M G₁ G₂) (Fin n → G₂) :=
   -- A proof of possession of the key `a j • g1` is `a j • H'(a j • g1)`.
-  (fun hs (j : Fin n) => hs[j.val]?.getD 0) <$>
-    (List.finRange n).mapM fun j => (a j • ·) <$> multiKeyHash g₂ (a j • g₁)
+  (fun hs (j : Fin n) => hs[j.val]?.getD 0) <$> (List.finRange n).mapM fun j =>
+    (a j • ·) <$> query (spec := MultiSpec n M G₁ G₂) (.inr (.inr (a j • g₁)))
 
 /-- The run of the game under the secret keys `a`, from the empty state.
 
 It hashes the honest keys in order for their proofs, then runs the adversary and verification. -/
 def multiRunAt (scheme : Scheme G₁ G₂) (adversary : MultiAdversary n G₁ G₂ M) (a : Fin n → F) :
     ProbComp (((List (G₁ × G₂) × M × G₂) × G₂ × List G₂) × MultiState n F G₁ M) :=
-  (do
-    let proofs ← honestProofs scheme.g₁ scheme.g₂ a
-    simulateQ (multiImpl scheme.g₂ a)
-      (multiRun adversary (fun j => a j • scheme.g₁) proofs)).run MultiState.init
+  (simulateQ (multiImpl scheme.g₂ a) (honestProofs (M := M) scheme.g₁ a >>=
+    multiRun adversary fun j => a j • scheme.g₁)).run MultiState.init
 
 /-- The messages that key `j` was asked to sign. -/
 def MultiState.signedBy (st : MultiState n F G₁ M) (j : Fin n) : List M :=
@@ -266,7 +263,7 @@ private theorem viewHash_comm (g₂ : G₂) (x y : G₁) (v : (G₁ → Option F
   obtain ⟨m, c⟩ := v
   by_cases hxy : x = y
   · subst hxy
-    cases hx : m x <;> simp [viewHash, hx] <;> exact EvalDistEq.refl _
+    cases hx : m x <;> simp [viewHash, hx]
   have hyx : y ≠ x := Ne.symm hxy
   cases hx : m x <;> cases hy : m y
   · -- Two new keys draw two independent scalars, in either order.
@@ -282,6 +279,123 @@ private theorem viewHash_comm (g₂ : G₂) (x y : G₁) (v : (G₁ → Option F
           simp [viewHash, hx, hy, Function.update_of_ne hxy, Function.update_comm hxy]
   all_goals
     simp [viewHash, hx, hy, Function.update_of_ne hxy, Function.update_of_ne hyx]
-    try exact EvalDistEq.refl _
+
+/-- The state of the game, with the key hash table read as a map. -/
+private abbrev ViewState (n : ℕ) (F G₁ M : Type) :=
+  Security.MultiState n F M × ((G₁ → Option F) × ℕ)
+
+/-- The state of the game, read with the key hash table as a map. -/
+private def MultiState.view (st : MultiState n F G₁ M) : ViewState n F G₁ M :=
+  (st.msg, keyView st.key)
+
+/-- The oracles of the game under the secret keys `a`, with the key hash on the map. -/
+private def viewImpl (g₂ : G₂) (a : Fin n → F) :
+    QueryImpl (MultiSpec n M G₁ G₂) (StateT (ViewState n F G₁ M) ProbComp)
+  | .inl k => fun s => (·, s) <$> (query (spec := unifSpec) k : ProbComp (Fin (k + 1)))
+  | .inr (.inl (.inl m)) => fun s => (fun z => (z.1, (z.2, s.2))) <$> multiHash g₂ m s.1
+  | .inr (.inl (.inr request)) => fun s =>
+    (fun z => (z.1, (z.2, s.2))) <$> multiSign g₂ a request s.1
+  | .inr (.inr x) => fun s => (fun z => (z.1, (s.1, z.2))) <$> viewHash g₂ x s.2
+
+omit [DecidableEq M] [AddCommGroup G₁] [Module F G₁] [NeZero n] in
+/-- Each oracle of the game, read with the key hash table as a map, is the oracle on the map. -/
+private theorem map_view_multiImpl (g₂ : G₂) (a : Fin n → F) (q : (MultiSpec n M G₁ G₂).Domain)
+    (st : MultiState n F G₁ M) :
+    Prod.map id MultiState.view <$> (multiImpl g₂ a q).run st = (viewImpl g₂ a q).run st.view := by
+  rcases q with k | ((m | request) | x)
+  · change Prod.map id MultiState.view <$>
+        ((·, st) <$> (query (spec := unifSpec) k : ProbComp (Fin (k + 1)))) =
+      (·, st.view) <$> (query (spec := unifSpec) k : ProbComp (Fin (k + 1)))
+    rw [Functor.map_map]
+    rfl
+  · change Prod.map id MultiState.view <$>
+        ((fun z => (z.1, { st with msg := z.2 })) <$> multiHash g₂ m st.msg) =
+      (fun z => (z.1, (z.2, keyView st.key))) <$> multiHash g₂ m st.msg
+    rw [Functor.map_map]
+    rfl
+  · change Prod.map id MultiState.view <$>
+        ((fun z => (z.1, { st with msg := z.2 })) <$> multiSign g₂ a request st.msg) =
+      (fun z => (z.1, (z.2, keyView st.key))) <$> multiSign g₂ a request st.msg
+    rw [Functor.map_map]
+    rfl
+  · change Prod.map id MultiState.view <$>
+        ((fun z => (z.1, { st with key := z.2 })) <$> hash g₂ x st.key) =
+      (fun z => (z.1, (st.msg, z.2))) <$> viewHash g₂ x (keyView st.key)
+    rw [← map_keyView_hash, Functor.map_map, Functor.map_map]
+    rfl
+
+omit [DecidableEq M] [AddCommGroup G₁] [Module F G₁] [NeZero n] in
+/-- A run of the game, read with the key hash table as a map, is the run on the map. -/
+private theorem map_view_run (g₂ : G₂) (a : Fin n → F) {α : Type}
+    (oa : OracleComp (MultiSpec n M G₁ G₂) α) (st : MultiState n F G₁ M) :
+    Prod.map id MultiState.view <$> (simulateQ (multiImpl g₂ a) oa).run st =
+      (simulateQ (viewImpl g₂ a) oa).run st.view :=
+  OracleComp.map_run_simulateQ_eq_of_query_map_eq _ _ _ (map_view_multiImpl g₂ a) oa st
+
+/-- Continuations whose runs have the same law after each answer give runs with the same law. -/
+private theorem run_simulateQ_bind_evalDistEq {ι σ α β : Type} {spec : OracleSpec ι}
+    (so : QueryImpl spec (StateT σ ProbComp)) (mx : OracleComp spec α)
+    {f g : α → OracleComp spec β}
+    (h : ∀ x s, (simulateQ so (f x)).run s =ᵈ (simulateQ so (g x)).run s) (s : σ) :
+    (simulateQ so (mx >>= f)).run s =ᵈ (simulateQ so (mx >>= g)).run s := by
+  rw [simulateQ_bind, simulateQ_bind, StateT.run_bind, StateT.run_bind]
+  exact EvalDistEq.bind_right _ fun p => h p.1 p.2
+
+omit [DecidableEq M] [AddCommGroup G₁] [Module F G₁] [NeZero n] in
+/-- Two key hashes on the map, then any continuation, give the same law in either order. -/
+private theorem run_viewImpl_query_comm (g₂ : G₂) (a : Fin n → F) (x y : G₁) {β : Type}
+    (k : G₂ → G₂ → OracleComp (MultiSpec n M G₁ G₂) β) (s : ViewState n F G₁ M) :
+    (simulateQ (viewImpl g₂ a) (do
+      let p ← query (spec := MultiSpec n M G₁ G₂) (.inr (.inr x))
+      let q ← query (spec := MultiSpec n M G₁ G₂) (.inr (.inr y))
+      k p q)).run s =ᵈ
+    (simulateQ (viewImpl g₂ a) (do
+      let q ← query (spec := MultiSpec n M G₁ G₂) (.inr (.inr y))
+      let p ← query (spec := MultiSpec n M G₁ G₂) (.inr (.inr x))
+      k p q)).run s := by
+  have hq : ∀ (z : G₁) (s : ViewState n F G₁ M),
+      (simulateQ (viewImpl g₂ a) (query (spec := MultiSpec n M G₁ G₂) (.inr (.inr z)))).run s =
+        (fun w => (w.1, (s.1, w.2))) <$> viewHash g₂ z s.2 := fun z s => by
+    simp only [simulateQ_HasQuery_query]
+    rfl
+  simp only [simulateQ_bind, StateT.run_bind, hq, bind_map_left]
+  have e := EvalDistEq.bind_left (viewHash_comm g₂ x y s.2)
+    fun r => (simulateQ (viewImpl g₂ a) (k r.1.1 r.1.2)).run (s.1, r.2)
+  simpa only [bind_assoc, pure_bind] using e
+
+omit [DecidableEq M] [AddCommGroup G₁] [Module F G₁] [NeZero n] in
+/-- A key hash moves before a list of key hashes, keeping the law of the run. -/
+private theorem run_viewImpl_mapM_query_comm (g₂ : G₂) (a : Fin n → F) (x : G₁) {ι β : Type}
+    (c : ι → F) (y : ι → G₁) :
+    ∀ (pre : List ι) (k : List G₂ → G₂ → OracleComp (MultiSpec n M G₁ G₂) β)
+      (s : ViewState n F G₁ M),
+    (simulateQ (viewImpl g₂ a) (do
+      let hs ← pre.mapM fun j =>
+        (c j • ·) <$> query (spec := MultiSpec n M G₁ G₂) (.inr (.inr (y j)))
+      let h ← query (spec := MultiSpec n M G₁ G₂) (.inr (.inr x))
+      k hs h)).run s =ᵈ
+    (simulateQ (viewImpl g₂ a) (do
+      let h ← query (spec := MultiSpec n M G₁ G₂) (.inr (.inr x))
+      let hs ← pre.mapM fun j =>
+        (c j • ·) <$> query (spec := MultiSpec n M G₁ G₂) (.inr (.inr (y j)))
+      k hs h)).run s
+  | [], k, s => by
+    simp only [List.mapM_nil, pure_bind]
+    exact EvalDistEq.refl _
+  | j :: rest, k, s => by
+    simp only [List.mapM_cons, bind_assoc, pure_bind, bind_map_left]
+    -- Move the hash of `x` past the rest, then past the hash of `y j`.
+    refine EvalDistEq.trans (my := (simulateQ (viewImpl g₂ a) (do
+        let q ← query (spec := MultiSpec n M G₁ G₂) (.inr (.inr (y j)))
+        let h ← query (spec := MultiSpec n M G₁ G₂) (.inr (.inr x))
+        let bs ← rest.mapM fun j =>
+          (c j • ·) <$> query (spec := MultiSpec n M G₁ G₂) (.inr (.inr (y j)))
+        k (c j • q :: bs) h)).run s) ?_ ?_
+    · exact run_simulateQ_bind_evalDistEq _ _ (fun q s' =>
+        run_viewImpl_mapM_query_comm g₂ a x c y rest (fun bs h => k (c j • q :: bs) h) s') s
+    · exact run_viewImpl_query_comm g₂ a (y j) x (fun q h => do
+        let bs ← rest.mapM fun j =>
+          (c j • ·) <$> query (spec := MultiSpec n M G₁ G₂) (.inr (.inr (y j)))
+        k (c j • q :: bs) h) s
 
 end EthLib.Cryptography.Bls.Security.Pop
