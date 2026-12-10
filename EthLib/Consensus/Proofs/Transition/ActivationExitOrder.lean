@@ -40,6 +40,20 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 def ActivationExitOrder (s : BeaconState preset fork) : Prop :=
   ∀ v ∈ s.validators.data, v.activationEpoch ≤ v.exitEpoch
 
+/-- From PQ, the laws that a run keeps on the exits besides the order: each assigned exit has the
+gap after its activation and comes from a reached activation, up to the PQ exceptions, and an
+assigned exit before the activation is at most the current epoch and is the PQ fork epoch or an
+exit before entry. -/
+def ExitLaws (config : Config) (s : BeaconState preset fork) : Prop :=
+  (∀ v ∈ s.validators.data, v.exitEpoch ≠ FAR_FUTURE_EPOCH →
+    v.activationEpoch.toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ v.exitEpoch.toNat ∨
+      (.pq ≤ fork ∧ PqUnqueuedExit config v)) ∧
+  (∀ v ∈ s.validators.data, v.exitEpoch ≠ FAR_FUTURE_EPOCH →
+    v.activationEpoch ≤ getCurrentEpoch s ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)) ∧
+  (∀ v ∈ s.validators.data, v.exitEpoch ≠ FAR_FUTURE_EPOCH →
+    v.exitEpoch < v.activationEpoch → v.exitEpoch ≤ getCurrentEpoch s ∧
+      (v.exitEpoch = config.PQ_FORK_EPOCH ∨ ExitBeforeEntry config v))
+
 namespace ActivationExitOrder
 
 private theorem far_max (e : Epoch) : e ≤ FAR_FUTURE_EPOCH := by
@@ -1893,6 +1907,90 @@ theorem _root_.EthLib.Consensus.EpochStage.Edge.exit_withdrawable_delay {k : Epo
       (fun early pq => absurd pq (Nat.not_le_of_lt early))
       (fun pq => absurd pq (Nat.not_le_of_lt early)) before v (Array.mem_of_getElem? found)
 
+/-- The laws make the context of one step. -/
+private theorem ctx_of_laws {s : BeaconState preset fork}
+    (laws : .pq ≤ fork → ExitLaws config s) : Ctx config fork s :=
+  fun pq => ⟨fun v member => or_of_imp ((laws pq).1 v member),
+    fun v member => ⟨or_of_imp ((laws pq).2.1 v member), fun _ => (laws pq).2.2 v member⟩⟩
+
+/-- The laws of a step's result, from its context. -/
+private theorem laws_of_ctx {t : BeaconState preset fork}
+    (gap : ExitGap config t) (activated : Activated config t) (pq : .pq ≤ fork) :
+    ExitLaws config t :=
+  ⟨fun v member => imp_of_or (gap v member),
+    fun v member => imp_of_or (activated v member).1,
+    fun v member => (activated v member).2 pq⟩
+
+/-- From PQ, an epoch stage keeps the exit laws. -/
+theorem _root_.EthLib.Consensus.EpochStage.Edge.exitLaws {k : EpochStage}
+    {s t : BeaconState preset fork} (edge : EpochStage.Edge config checks k s t)
+    (laws : .pq ≤ fork → ExitLaws config s) : .pq ≤ fork → ExitLaws config t := by
+  intro pq
+  by_cases justification : k = .justification
+  · subst justification
+    have same := congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩)
+    have epoch : getCurrentEpoch t = getCurrentEpoch s := by
+      simp only [getCurrentEpoch, edge.slot_eq]
+    obtain ⟨gaps, reached, pinned⟩ := laws pq
+    refine ⟨fun v member => gaps v (same ▸ member), fun v member => ?_,
+      fun v member => ?_⟩
+    · rw [epoch]; exact reached v (same ▸ member)
+    · rw [epoch]; exact pinned v (same ▸ member)
+  · have kept := Kept.edge justification edge
+    have ctx := ctx_of_laws laws
+    exact laws_of_ctx (kept.gap (fun p => (ctx p).2) (ctx pq).1)
+      (kept.activated (ctx pq).1 (ctx pq).2) pq
+
+/-- Every epoch stage keeps the order, up to the exits that PQ assigns outside the exit queue.
+
+Before PQ it reads the order. From PQ the exit laws imply it, and the stage keeps them. -/
+theorem _root_.EthLib.Consensus.EpochStage.Edge.activationExitOrder_of_laws {k : EpochStage}
+    {s t : BeaconState preset fork} (edge : EpochStage.Edge config checks k s t)
+    (holds : fork < .pq → ∀ v ∈ s.validators.data,
+      v.activationEpoch ≤ v.exitEpoch ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v))
+    (laws : .pq ≤ fork → ExitLaws config s) :
+    ∀ v ∈ t.validators.data,
+      v.activationEpoch ≤ v.exitEpoch ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v) := by
+  by_cases pq : Fork.pq ≤ fork
+  · -- From PQ an exit before the activation is the PQ fork epoch or an exit before entry.
+    intro v member
+    by_cases ordered : v.activationEpoch ≤ v.exitEpoch
+    · exact .inl ordered
+    have before := UInt64.not_le.mp ordered
+    obtain ⟨-, fork | entry⟩ := (edge.exitLaws laws pq).2.2 v member (Kept.assigned_of_lt before) before
+    · exact .inr ⟨pq, .inr (.inl fork)⟩
+    · exact .inr ⟨pq, .inr (.inr entry)⟩
+  · exact edge.activationExitOrder (Nat.lt_of_not_le pq) (holds (Nat.lt_of_not_le pq))
+
+/-- An epoch stage preserves the withdrawal delay of every assigned exit, up to the exits that PQ
+assigns outside the exit queue.
+
+From PQ it also reads the exit laws. -/
+theorem _root_.EthLib.Consensus.EpochStage.Edge.exit_withdrawable_delay_of_laws
+    {k : EpochStage} {s t : BeaconState preset fork} (edge : EpochStage.Edge config checks k s t)
+    (holds : ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
+      v.exitEpoch ≠ FAR_FUTURE_EPOCH →
+        v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
+          v.withdrawableEpoch.toNat ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v))
+    (laws : .pq ≤ fork → ExitLaws config s) :
+    ∀ (i : Nat) (v : Validator), t.validators.data[i]? = some v →
+      v.exitEpoch ≠ FAR_FUTURE_EPOCH →
+        v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
+          v.withdrawableEpoch.toNat ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v) := by
+  have before : ExitDelay config s := by
+    intro v member
+    obtain ⟨i, inside, equal⟩ := Array.mem_iff_getElem.mp member
+    exact or_of_imp (holds i v (by simp [← equal, inside]))
+  intro i v found
+  refine imp_of_or ?_
+  by_cases justification : k = .justification
+  · subst justification
+    exact before v ((congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩)) ▸
+      Array.mem_of_getElem? found)
+  · exact (Kept.edge justification edge).delay
+      (fun early pq => absurd pq (Nat.not_le_of_lt early))
+      (ctx_of_laws laws) before v (Array.mem_of_getElem? found)
+
 /-- Before PQ, a pending deposit keeps the order.
 
 It credits a balance or adds a validator with no activation and no exit. -/
@@ -2032,6 +2130,26 @@ theorem Run.exit_activated {first last : ForkedBeaconState preset}
   intro i v found
   exact ActivationExitOrder.imp_of_or
     ((run.activationExitDelay genesis).2.2.2.2.2.1 v (Array.mem_of_getElem? found)).1
+
+/-- From genesis and PQ, an assigned exit before the activation is at most the current epoch, and
+is the PQ fork epoch or comes before the validator entered (`ExitBeforeEntry`). -/
+theorem Run.exitPinned {first last : ForkedBeaconState preset}
+    (run : Run config checks first last)
+    (genesis : Genesis (config := config) (checks := checks) first) :
+    .pq ≤ last.fork → ∀ v ∈ last.state.validators.data, v.exitEpoch ≠ FAR_FUTURE_EPOCH →
+      v.exitEpoch < v.activationEpoch → v.exitEpoch ≤ getCurrentEpoch last.state ∧
+        (v.exitEpoch = config.PQ_FORK_EPOCH ∨ ExitBeforeEntry config v) :=
+  fun pq v member => ((run.activationExitDelay genesis).2.2.2.2.2.1 v member).2 pq
+
+/-- From genesis and PQ, a run keeps the exit laws that the one-stage results read. -/
+theorem Run.exitLaws {first last : ForkedBeaconState preset}
+    (run : Run config checks first last)
+    (genesis : Genesis (config := config) (checks := checks) first) :
+    .pq ≤ last.fork → ExitLaws config last.state := fun pq =>
+  ⟨fun v member => ActivationExitOrder.imp_of_or ((run.activationExitDelay genesis).1 v member),
+    fun v member => ActivationExitOrder.imp_of_or
+      ((run.activationExitDelay genesis).2.2.2.2.2.1 v member).1,
+    run.exitPinned genesis pq⟩
 
 /-- From genesis, a validator with an assigned activation was eligible by the finalized epoch.
 

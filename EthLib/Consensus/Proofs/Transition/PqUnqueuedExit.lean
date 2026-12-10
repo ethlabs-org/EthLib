@@ -7,14 +7,10 @@ public import EthLib.Consensus.Preset
 /-!
 # Proofs: the exits that PQ assigns outside the exit queue
 
-From PQ, two steps give a validator an exit without the exit queue.
+From PQ, an exit need not come from the exit queue: a new validator that may not enter exits at
+once, and the upgrade to PQ lowers an exit to the PQ fork epoch.
 
-A new validator that may not enter exits at once, before any activation. The registry pass may
-still activate it later, after that exit.
-
-The upgrade to PQ lowers an exit to the PQ fork epoch.
-
-The facts that hold of every exit of the queue also hold of such a validator up to this exception.
+The facts that hold of every exit of the queue hold of every exit up to the exception below.
 -/
 
 @[expose] public section
@@ -27,9 +23,9 @@ eligibility.
 Unless it is slashed, its withdrawable epoch is exactly the deposit's delay after the exit. If it
 is slashed, it is at least that delay after the exit.
 
-From PQ a new validator that may not enter exits at once (spec e181c0d1e), and the registry pass
-may still queue and activate it, after that exit (#13/7569543887). This case names it until a spec
-fix makes such a validator skip the queue. -/
+The case exists while the registry pass can activate a validator after its exit
+(#13/7569543887). A spec fix that lets a validator with an assigned exit skip the queue removes it.
+-/
 def ExitBeforeEntry (config : Config) (v : Validator) : Prop :=
   v.exitEpoch < v.activationEpoch ∧ v.exitEpoch < v.activationEligibilityEpoch ∧
     (v.slashed = false → v.withdrawableEpoch.toNat =
@@ -37,14 +33,10 @@ def ExitBeforeEntry (config : Config) (v : Validator) : Prop :=
     (v.slashed = true → v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
       v.withdrawableEpoch.toNat)
 
-/-- A validator whose exit PQ assigned outside the exit queue.
+/-- The PQ exception to the laws of an exit of the queue.
 
-Either it has no activation: a new validator that may not enter exits at once.
-
-Or the upgrade to PQ lowered its exit to the PQ fork epoch.
-
-Or its exit comes before it entered (`ExitBeforeEntry`): such a validator was queued and
-activated after it exited at once. -/
+Either the validator has no activation, or its exit is the PQ fork epoch, or its exit comes before
+it entered (`ExitBeforeEntry`). -/
 def PqUnqueuedExit (config : Config) (v : Validator) : Prop :=
   v.activationEpoch = FAR_FUTURE_EPOCH ∨ v.exitEpoch = config.PQ_FORK_EPOCH ∨
     ExitBeforeEntry config v

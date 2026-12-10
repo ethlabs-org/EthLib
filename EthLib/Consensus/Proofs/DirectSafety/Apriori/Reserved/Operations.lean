@@ -2695,19 +2695,20 @@ private theorem reservedEvent_processPendingDeposits_cover {fork : Fork}
 
 /-- The epoch prefix keeps the slot, the consolidation and exit orders, and the exit delays.
 
-From PQ an unqueued exit of the upgrade may sit closer to its withdrawable epoch.
+From PQ an exit outside the queue may sit closer to its withdrawable epoch, and the prefix also
+reads and keeps the exit laws.
 
-Its schedule is the seven stages of the epoch prefix, the reserve rewards included. -/
+Its schedule is the six stages of the epoch prefix. -/
 theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork}
     (trace : EpochTrace (EpochStage.action config checks)
-      [.justification, .inactivity, .rewards, .reserveRewards, .registry, .slashings, .eth1Reset]
-      s t)
+      [.justification, .inactivity, .rewards, .registry, .slashings, .eth1Reset] s t)
     (ordered : PendingConsolidationsOrdered config (getCurrentEpoch s).toNat s)
     (exits : ExitsOrdered s)
     (delay : ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
       v.exitEpoch ≠ FAR_FUTURE_EPOCH →
         v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
-          v.withdrawableEpoch.toNat ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)) :
+          v.withdrawableEpoch.toNat ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v))
+    (laws : .pq ≤ fork → ExitLaws config s) :
     t.slot = s.slot ∧
       PendingConsolidationsOrdered config (getCurrentEpoch t).toNat t ∧ ExitsOrdered t ∧
         ∀ (i : Nat) (v : Validator), t.validators.data[i]? = some v →
@@ -2715,32 +2716,34 @@ theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork}
             v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
               v.withdrawableEpoch.toNat ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v) := by
   let schedule : List EpochStage :=
-    [.justification, .inactivity, .rewards, .reserveRewards, .registry, .slashings, .eth1Reset]
+    [.justification, .inactivity, .rewards, .registry, .slashings, .eth1Reset]
   let Q (rest : List EpochStage) (u : BeaconState preset fork) :=
     (∀ k ∈ rest, k ∈ schedule) ∧ u.slot = s.slot ∧
       PendingConsolidationsOrdered config (getCurrentEpoch u).toNat u ∧ ExitsOrdered u ∧
-        ∀ (i : Nat) (v : Validator), u.validators.data[i]? = some v →
+        (∀ (i : Nat) (v : Validator), u.validators.data[i]? = some v →
           v.exitEpoch ≠ FAR_FUTURE_EPOCH →
             v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
-              v.withdrawableEpoch.toNat ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)
-  have start : Q schedule s := ⟨fun _ member => member, rfl, ordered, exits, delay⟩
+              v.withdrawableEpoch.toNat ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)) ∧
+          (.pq ≤ fork → ExitLaws config u)
+  have start : Q schedule s := ⟨fun _ member => member, rfl, ordered, exits, delay, laws⟩
   have finish := trace.induction_on Q start (fun k rest a b ok prior => by
     have edge := EpochStage.action_cases.mp ok
     have member := prior.1 k List.mem_cons_self
     refine ⟨fun j inside => prior.1 j (List.mem_cons_of_mem k inside),
       edge.slot_eq.trans prior.2.1, edge.pendingConsolidationsOrdered prior.2.2.1,
-      ?_, edge.exit_withdrawable_delay prior.2.2.2.2⟩
+      ?_, edge.exit_withdrawable_delay_of_laws prior.2.2.2.2.1 prior.2.2.2.2.2,
+      edge.exitLaws prior.2.2.2.2.2⟩
     by_cases justification : k = .justification
     · subst k
-      have registry := (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩).1
+      have registry := (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).1
       simpa only [ExitsOrdered, registry] using prior.2.2.2.1
     · have ordinary : k ≠ .justification ∧ k ≠ .payments ∧ k ≠ .participation ∧
           k ≠ .pendingDeposits := by
         simp only [schedule, List.mem_cons, List.not_mem_nil, or_false] at member
-        rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp_all
+        rcases member with rfl | rfl | rfl | rfl | rfl | rfl <;> simp_all
       exact (mutatorEpochFrameLaws.toEpochStepLaws.epochEdge ordinary ok).toFrame.exitsOrdered
         prior.2.2.2.1)
-  exact finish.2
+  exact ⟨finish.2.1, finish.2.2.1, finish.2.2.2.1, finish.2.2.2.2.1⟩
 
 private theorem tagEvent_processPendingDeposits {fork : Fork} {s t : BeaconState preset fork}
     {queue : List TaggedEntry} (electra : .pectra ≤ fork)
