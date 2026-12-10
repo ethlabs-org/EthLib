@@ -855,9 +855,7 @@ theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq
     (pq : .pq ≤ fork)
     -- The rule reads committees with the real signature checks, which the stores must run.
     (bls : checks = .bls)
-    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) (window : RingWindow preset)
-    (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     -- The ring of mixes is longer than the minimum lookahead plus one epoch.
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 1 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     -- The anchor state holds the window of its epoch, so each checkpoint state holds its own.
@@ -871,11 +869,9 @@ theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq
     -- The bound needs a checkpoint at most two epochs before the parent.
     (onChain : SourceOnParentChain ((e.world n).state u) checkpoint block.parentRoot parent)
     (parentCovers : HonestHeadsCover (e := e) block.parentRoot (e.world n).time (time + 1))
-    -- The window's epochs fit 64 bits, which no other premise gives.
+    -- The call has at least two slots per epoch, and the checkpoint is no later than the parent.
     --
-    -- The call step's context does not hold it either.
-    --
-    -- A caller gets it from `HonestStoreEpochsBounded horizon` and `horizon.toNat + 3 < 2 ^ 64`.
+    -- Its epoch is therefore below 2^63, leaving room for the next three epochs.
     (room : checkpoint.epoch.toNat + 3 < 2 ^ 64)
     {opening churn departed fall : ℕ}
     (openings : RunCoreOpeningWithin config checks source opening)
@@ -917,8 +913,8 @@ theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq
     have next : (getCurrentEpoch source + 1).toNat = (getCurrentEpoch source).toNat + 1 := by
       rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by rw [sourceEpoch]; omega)]
     exact (sourceRing pq _).mpr ⟨by omega, by omega⟩
-  refine windowExitBoundWith_of_pq _ source head.root first finish pq lookahead three positive
-    nextHeld (by rw [sourceEpoch]; omega) openings churns departs falls ?_
+  refine windowExitBoundWith_of_pq _ source head.root first finish pq window.lookahead window.three
+    positive nextHeld (by rw [sourceEpoch]; omega) openings churns departs falls ?_
   intro epoch epochStart reference firstLe lastLe startOk referenceOk
   have firstNat := (addChecked_ok_iff.mp firstOk).2
   have finishNat := subChecked_ok_iff.mp finishOk
@@ -998,8 +994,8 @@ theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq
   -- Each slot of the epoch reads its committees in a source that agrees with the reference.
   intro slot shuffled slotEpoch shuffledOk
   obtain ⟨kept, count⟩ := forward.committeesKept_of_slotShufflingSource_of_lookahead
-    (UInt64.le_of_eq anchorSlot) window maxLookahead ring (checkpoint := ⟨epoch, ancestor.root⟩)
-    target slotEpoch ancestorFound startOk lookOk shuffledOk
+    (UInt64.le_of_eq anchorSlot) window (by have := window.seedRoom; omega) ring
+    (checkpoint := ⟨epoch, ancestor.root⟩) target slotEpoch ancestorFound startOk lookOk shuffledOk
   exact ⟨count, fun index => kept slot index slotEpoch⟩
 
 /-- Before PQ, a call's later windows read its source, which is on the parent's chain.
@@ -1141,7 +1137,6 @@ theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain_of_pq
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pre : Run config checks g ⟨fork, anchorState⟩)
     (pq : .pq ≤ fork) (window : RingWindow preset) (caps : CapOrder preset)
-    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     -- An epoch has at least two slots, so each epoch's successor fits 64 bits.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- Four full sets at the PQ cap fit 64 bits, as on mainnet and minimal.
@@ -1172,7 +1167,7 @@ theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain_of_pq
   have ring : RingHolds source (getCurrentEpoch source).toNat :=
     full.ringHolds window.1 window.2 (.of_lt genesisBefore _ _)
   have sets : AttestingSetsWellFormed source :=
-    AttestingSetsWellFormed.of_run_of_lt lookahead full genesisBefore
+    AttestingSetsWellFormed.of_run_of_lt window.seedRoom full genesisBefore
   -- Each validator of the source has at most the PQ cap.
   have capped : ∀ index, balanceAt source index ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
     intro index

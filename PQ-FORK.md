@@ -16,13 +16,21 @@ It is `turnoverNext + orbitStakeAt c + orbitStakeAt (c + 1) + 2 · (opening + ch
 `turnoverNext` and `orbitStakeAt` are read exactly at the source.
 The rest are four named run reserves, read at the update inputs (`UpdateInputWithin`): `RunCoreOpeningWithin`, `RunCoreChurnWithin`, `RunCoreDepartedWithin` and `RunUpdateFallWithin`.
 They are assumptions, not proved bounds; whether the drift `fall` may stay one is with fradamt (#14/7573800352).
-`UpdateInputWithin` reaches the update inputs by `c + 2`, so the `c .. c + 3` forms also assume their reserves at the update at the end of `c + 2`, which only the `c .. c + 4` forms read. This strengthens their premises against 081371656; no reader outside CoreWindow uses them. **Cross-family review pending (r890).**
+`UpdateInputWithin` reaches the update inputs by `c + 2`, so the `c .. c + 3` forms assume their reserves at the end of `c + 2`, although only the `c .. c + 4` forms read that update.
+`MemberObligations` in `ConfirmedCalls` supplies the four bounds to the PQ receiver-exit proof in `ReceiverExits`.
 The core displacement of one update is at most its budget (`admitEntrants_displaced_le`, `updateCore_removed_left`), and slashed core voters fall under the departed stake.
 For MarginDrift (lane E): `Run.windowOmitted_le_nonExitOmitted` bounds the voters of `c` and `c + 1` (`windowVoters`) omitted from both sets of `e` and `e + 1`; `Run.coreOmitted_le` bounds the core of `c` outside a reached core by `coreTurnoverNext` plus two budgets; the `_four` forms (`nonExitOmittedFour`, `Run.omitted_le_nonExitOmittedFour`, `Run.windowOmitted_le_nonExitOmittedFour`, `Run.coreOmitted_le_four`) reach `c + 4` with three budgets.
 MarginDrift's fall counts honest unslashed stake only, so a slashed non-honest voter needs no term (#14/7578436527).
 Readers check "the source's orbit stake ≤ x" once, at the source; the 16,777,216 ETH figure is that check at `ORBIT_SIZE × MAX_EFFECTIVE_BALANCE_PQ`.
 Whether the ring caps the orbit, adds a near-window reserve, or accepts this is with fradamt (pq-cl).
-**Open (WIP, 1eaac75ef):** the near exit bound and the window reads still take an interim `fork < .pq`. The reads lose it with the filter-path head (r832 (3)), and the near bound with `nonExitOmitted`, once a store-level lemma gives runs from the source to the window's committee states.
+From PQ the near exit bound still depends on the four named run reserves above (group 1, r928b).
+`MemberObligations` pays `nonExitOmitted source opening churn departed fall` on the PQ reference window, since that bound includes exits.
+Adding `exitReserveNear source` is conservative: when it is positive, the sum demands strictly more reserve and can exclude otherwise covered PQ windows.
+Before PQ the reference window pays only `exitReserveNear source` and needs none of the four bounds.
+**Public signatures:** `Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq` drops `lookahead`, `three` and `maxLookahead`; `Execution.sourceWindowReadsAbove_of_sourceOnParentChain_of_pq` drops `lookahead`.
+Both proofs read the laws from their `RingWindow` argument.
+The PQ source read needs no window stake ceiling: four sets at the PQ cap fit in 64 bits for mainnet and minimal (r984).
+The pre-PQ source read still takes `CheckpointStakeCeiling` from the call context.
 
 ## WIP mirror of the core and orbit ring
 
@@ -303,7 +311,7 @@ These transition laws change statement at PQ (R3, r728–r731, `work/fradamt/pq-
     - With the guard, `last + 1 = first + SLOTS_PER_EPOCH`, so the window is the whole epoch. A one-slot window occurs only when an epoch has one slot.
     - Reading needs each slot's shuffling source processed with `.bls` to the epoch start, the totality gap of R3's `ReceiverCommitteeWindowsRead`. Coverage has a route through `committeesKept_of_slotShufflingSource` and a per-epoch shuffle-coverage lemma, owner open.
     - Before PQ it is vacuous, and `duty_of_active` reads the window from the head state as before.
-  - The counted-supporter lemmas in `Sets` elaborate (r982). `ConfirmedCalls` is **unbuilt on pq-ring a0ef54f66**: at :2063 the receiver-exit lemma expects `fork < .pq` where the caller passes `ctx.positive`.
+  - The counted-supporter lemmas in `Sets` elaborate (r982). `ConfirmedCalls` elaborates with a separate receiver-exit theorem for each fork range (r984); the [focused check at c2ee9f4e3](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7583613127) found no declaration issues. That build did not reach `ConfirmedCallStep` because `PinDriftBound/Setting` failed.
 - `FastConfirmation.MarginDrift` (lane E; form [#14/7574656044](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7574656044) with addenda [#14/7574744244](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7574744244), [#14/7578077786](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7578077786) and [#14/7578136794](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7578136794); r902 §4, r913, r917, r932; cross-family review pending, r890; **unbuilt on pq-ring 2cdc89078**: it waits on RootViability (L6, f8a6ac57a, not yet in pq-ring) and then HistoricalCoverage :388 (R3, r952 option (a)), and a local stub of `Execution.justifiedRun_of_sourceOnParentChain` is no elaboration, r940): the drift is restated on fork-choice voters.
   - **Statement change:** the margin weights are `voterBalanceAt store state v`, the receiver store's `forkChoiceBalances` voters, as in `WindowMarginDriftNear`. Before PQ these are the unslashed active validators.
   - The window weight's rise is `windowRise store before after`. Before PQ it is the active balance at each position; from PQ it is that of the store's `getForkChoiceIndices` voters. `Store.computeCommitteeWeightBetweenSlots_le_add_windowRise` holds at every fork, and `windowRise_of_lt` gives the old `activeRise`.
