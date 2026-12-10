@@ -16,6 +16,8 @@ public import EthLib.Consensus.Proofs.Transition.ParticipationFrames
 import EthLib.Consensus.Proofs.Transition.Operations
 import EthLib.Consensus.Proofs.Transition.ParentPayload
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
+import EthLib.Consensus.Proofs.Transition.RunAttestingSets
+import EthLib.Consensus.Proofs.Transition.SetsKeptBlock
 import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.Totality.EpochBeforeAltair
 import EthLib.Consensus.Proofs.Transition.Totality.Supply
@@ -115,6 +117,68 @@ def flagRewardWeight (preset : Preset) (perIncrement : Nat) (state : BeaconState
       flagSumOf base state.validators.data.size (state.currentEpochParticipation altair)
   else 0
 
+/-- From PQ, what the orbit of an epoch adds to the base reward of a position.
+
+An orbit attester's flags read its base reward times `C / K`, rounded down.
+
+`C` is the candidate count of the set and `K` the size of its orbit (`get_attester_base_reward`).
+
+The orbit adds that scaled reward on top of the base reward `base j` of the position.
+
+It adds nothing before PQ, outside the orbit, and when the set cannot be read. -/
+def orbitBase (state : BeaconState preset fork) (epoch : Epoch) (base : Nat → Nat) (j : Nat) :
+    Nat :=
+  if pq : .pq ≤ fork then
+    match getAttestingSet state pq epoch with
+    | .ok attestingSet =>
+      if attestingSet.orbit.data.any (·.toNat == j) then
+        base j * attestingSet.orbitCandidateCount.toNat / attestingSet.orbit.data.size
+      else 0
+    | .error _ => 0
+  else 0
+
+/-- From PQ, the weight of the orbit's participation flags of a state, at a base reward per
+increment.
+
+Each flag set at an orbit position counts the part that the orbit adds to its base reward.
+
+The previous epoch reads the orbit of the previous epoch, and the current epoch its own.
+
+It is zero before PQ. -/
+def orbitFlagWeight (preset : Preset) (perIncrement : Nat) (state : BeaconState preset fork) :
+    Nat :=
+  if pq : .pq ≤ fork then
+    let base (j : Nat) : Nat :=
+      ((state.validators.data[j]?).map (·.effectiveBalance.toNat)).getD 0 /
+        preset.EFFECTIVE_BALANCE_INCREMENT.toNat * perIncrement
+    flagSumOf (orbitBase state (getPreviousEpoch state) base) state.validators.data.size
+        (state.previousEpochParticipation (Nat.le_trans (by decide) pq)) +
+      flagSumOf (orbitBase state (getCurrentEpoch state) base) state.validators.data.size
+        (state.currentEpochParticipation (Nat.le_trans (by decide) pq))
+  else 0
+
+/-- From PQ, a bound on the weight of the orbit's flags, at the base reward of one increment of a
+state.
+
+Each member of the orbit of each recent epoch counts its scaled base reward once per flag.
+
+The weights of the three flags add up to 54.
+
+It is zero before PQ. -/
+def orbitFlagBound (preset : Preset) (config : Config) (state : BeaconState preset fork) : Nat :=
+  if pq : .pq ≤ fork then
+    let base (j : Nat) : Nat := effectiveAt ⟨fork, state⟩ j /
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat * blockPerIncrement preset config state
+    let ofEpoch (epoch : Epoch) : Nat :=
+      match getAttestingSet state pq epoch with
+      | .ok attestingSet =>
+        (attestingSet.orbit.data.toList.map fun i =>
+          base i.toNat * attestingSet.orbitCandidateCount.toNat /
+            attestingSet.orbit.data.size).sum * 54
+      | .error _ => 0
+    ofEpoch (getPreviousEpoch state) + ofEpoch (getCurrentEpoch state)
+  else 0
+
 /-- From Altair, a bound on the rewards that a block pays for its sync aggregate.
 
 It reads the base reward of one increment at the total active balance of the state.
@@ -149,8 +213,10 @@ def blockRewardCap (preset : Preset) (config : Config) (state : BeaconState pres
   -- The weights of the three flags add up to 54.
   --
   -- The proposer share divides their sum by 448.
-  2 * (effectiveBalanceSum state / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
-      blockPerIncrement preset config state * 54 / 448 +
+  --
+  -- From PQ an orbit attester reads its base reward times `C / K`, which `orbitFlagBound` adds.
+  (2 * (effectiveBalanceSum state / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
+      blockPerIncrement preset config state * 54 + orbitFlagBound preset config state) / 448 +
     -- The sync aggregate adds its own bound.
     syncRewardCap preset state
 
@@ -656,7 +722,8 @@ private theorem rise_deposit {s t : BeaconState preset fork} {before : fork < .h
       unfold pendingDepositSum
       simp [early]
     have slashings : t.slashings = u.slashings := by
-      rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+      rcases applyPendingDeposit_cases_of_lt_pq (Nat.lt_trans before (by decide)) applied with
+        rfl | ⟨_, raised⟩ | ⟨_, added⟩
       · rfl
       · exact (increase_facts raised).1
       · exact (add_facts added).1
@@ -966,7 +1033,8 @@ theorem flagsBelow_deposit {s t : BeaconState preset fork} {before : fork < .heg
   · exact kept (ParticipationKept.refl _) altair j inside
   · exact kept ⟨rfl, rfl⟩ altair j inside
   · exact added addedOk ⟨rfl, rfl⟩ altair j inside
-  · rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ | ⟨_, addedOk⟩
+  · rcases applyPendingDeposit_cases_of_lt_pq (Nat.lt_trans before (by decide)) applied with
+      rfl | ⟨_, raised⟩ | ⟨_, addedOk⟩
     · exact kept (ParticipationKept.refl _) altair j inside
     · exact kept (flags_increase raised) altair j inside
     · exact added addedOk (ParticipationKept.refl _) altair j inside
@@ -977,15 +1045,157 @@ end Kept
 
 section Totals
 
-/-- A step that keeps the slot, the activity and the earlier effective balances keeps the total.
-
-From PQ it must also keep the attester records. -/
-private theorem total_congr {s t : BeaconState preset fork} (slot : t.slot = s.slot)
-    (active : ForkActiveKept (activityFixedEpoch s) s t) (kept : EffectiveKept s t)
-    (records : ∀ pq, t.attesterRecords pq = s.attesterRecords pq) :
+/-- Before PQ, a step that keeps the slot, the activity and the earlier effective balances keeps
+the total. -/
+private theorem total_congr_of_lt (early : fork < .pq) {s t : BeaconState preset fork}
+    (slot : t.slot = s.slot) (active : ActiveKept (activityFixedEpoch s) s t)
+    (kept : EffectiveKept s t) :
     getTotalActiveBalance t = getTotalActiveBalance s :=
-  DirectSafety.total_active_congr_atFork (active.mono (getCurrentEpoch_le_activityFixedEpoch s))
-    (by simp only [getCurrentEpoch, slot]) kept fun _ pq => records pq
+  DirectSafety.total_active_congr (active.mono (getCurrentEpoch_le_activityFixedEpoch s))
+    (by simp only [getCurrentEpoch, slot]) kept early early
+
+/-- The positions of a list whose entries pass a test, read over the positions of the list. -/
+private theorem filterMap_zipIdx_eq_range_length {α : Type} (test : α → Bool)
+    (list : List α) :
+    (list.zipIdx.filterMap fun (value, index) => if test value then some index else none) =
+      (List.range list.length).filterMap fun index =>
+        if (list[index]?.map test).getD false then some index else none := by
+  generalize size : list.length = n
+  induction n generalizing list with
+  | zero =>
+    rw [List.eq_nil_of_length_eq_zero size]
+    rfl
+  | succ n more =>
+    have nonempty : list ≠ [] := by
+      intro empty
+      simp [empty] at size
+    rw [← List.dropLast_concat_getLast nonempty] at size ⊢
+    generalize list.dropLast = init at size ⊢
+    generalize list.getLast nonempty = last
+    simp only [List.length_append, List.length_singleton, Nat.add_right_cancel_iff] at size
+    rw [List.zipIdx_append, List.filterMap_append, List.range_succ, List.filterMap_append,
+      more init size]
+    congr 1
+    · refine filterMap_congr fun index member => ?_
+      simp [List.getElem?_append_left (size ▸ List.mem_range.mp member)]
+    · subst size
+      rw [Nat.zero_add, List.zipIdx_singleton, List.filterMap_cons, List.filterMap_cons,
+        List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+      simp
+
+/-- The positions of a list whose entries pass a test, read over the first `n` positions. -/
+private theorem filterMap_zipIdx_eq_range {α : Type} (test : α → Bool) (list : List α) :
+    ∀ {n : Nat}, list.length ≤ n →
+      (list.zipIdx.filterMap fun (value, index) => if test value then some index else none) =
+        (List.range n).filterMap fun index =>
+          if (list[index]?.map test).getD false then some index else none
+  | n, le => by
+    induction n with
+    | zero =>
+      rw [filterMap_zipIdx_eq_range_length, Nat.le_zero.mp le]
+    | succ n more =>
+      rcases Nat.lt_or_ge n list.length with lt | ge
+      · rw [filterMap_zipIdx_eq_range_length, Nat.le_antisymm le lt]
+      · rw [more ge, List.range_succ, List.filterMap_append]
+        simp [List.getElem?_eq_none ge]
+
+/-- The positions of the validators active in an epoch, read over the first `n` positions. -/
+private theorem activePositions_eq_range (s : BeaconState preset fork) (epoch : Epoch) {n : Nat}
+    (le : s.validators.data.size ≤ n) :
+    (s.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
+        if isActiveValidator validator epoch then some index else none) =
+      (List.range n).filterMap fun index =>
+        if isActiveAt s epoch index then some index else none := by
+  rw [filterMap_zipIdx_eq_range (isActiveValidator · epoch) _ (by simpa using le)]
+  exact filterMap_congr fun index _ => by rw [Array.getElem?_toList]; rfl
+
+/-- A step that keeps the epoch, the activity and the earlier effective balances keeps the active
+stake, with its errors.
+
+The stake reads every validator active in the epoch, so the attesting sets play no part. -/
+private theorem getTotalActiveStake_congr {s t : BeaconState preset fork}
+    (epoch : getCurrentEpoch t = getCurrentEpoch s)
+    (active : ActiveKept (getCurrentEpoch s) s t) (kept : EffectiveKept s t) :
+    getTotalActiveStake t = getTotalActiveStake s := by
+  classical
+  have positions :
+      (t.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
+          if isActiveValidator validator (getCurrentEpoch s) then some index else none) =
+        (s.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
+          if isActiveValidator validator (getCurrentEpoch s) then some index else none) := by
+    rw [activePositions_eq_range t _ (le_max_right s.validators.data.size _),
+      activePositions_eq_range s _ (le_max_left _ t.validators.data.size)]
+    refine filterMap_congr fun index _ => ?_
+    rw [active _ (UInt64.le_refl _) index]
+  unfold getTotalActiveStake
+  simp only [epoch, positions]
+  cases listed : liftArith ((s.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
+      if isActiveValidator validator (getCurrentEpoch s) then some index else none).mapM
+        Uint64.ofNatChecked) with
+  | error e => rfl
+  | ok indices =>
+    simp only [bind, Except.bind]
+    simp only [liftArith, mapError_ok_iff, Uint64.mapM_ofNatChecked_eq_ok_iff] at listed
+    obtain ⟨-, rfl⟩ := listed
+    -- Each index is an active position, so it names a validator of both states.
+    have inside (u : BeaconState preset fork)
+        (activeAt : ∀ position, isActiveAt s (getCurrentEpoch s) position = true →
+          isActiveAt u (getCurrentEpoch s) position = true) :
+        ∀ i ∈ (s.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
+          if isActiveValidator validator (getCurrentEpoch s) then some index else none).map
+            Nat.toUInt64, i.toNat < u.validators.data.size := by
+      intro i member
+      simp only [List.mem_map, List.mem_filterMap, Option.ite_none_right_eq_some,
+        Option.some.injEq, List.mem_zipIdx_iff_getElem?, Prod.exists] at member
+      obtain ⟨x, ⟨validator, position, found, test, same⟩, rfl⟩ := member
+      subst same
+      have here : isActiveAt s (getCurrentEpoch s) position = true :=
+        isActiveAt_eq_true_iff.mpr ⟨validator, by simpa using found, test⟩
+      obtain ⟨_, there, -⟩ := isActiveAt_eq_true_iff.mp (activeAt position here)
+      have below : position < u.validators.data.size :=
+        (Array.getElem?_eq_some_iff.mp there).1
+      rw [Nat.toUInt64_eq, UInt64.toNat_ofNat']
+      exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) below
+    have source := inside s fun _ here => here
+    have target := inside t fun position here => by
+      rw [active _ (UInt64.le_refl _) position]
+      exact here
+    generalize (s.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
+      if isActiveValidator validator (getCurrentEpoch s) then some index else none).map
+        Nat.toUInt64 = indices at source target
+    have sum : Models.stake (fun i => balanceAt t i.toNat) indices.toFinset =
+        Models.stake (fun i => balanceAt s i.toNat) indices.toFinset := by
+      apply Finset.sum_congr rfl
+      intro i member
+      exact kept i.toNat (source i (List.mem_toFinset.mp member))
+    have sourceNone : indices.find? (s.validators.data.size ≤ ·.toNat) = none := by
+      apply List.find?_eq_none.mpr
+      intro i member
+      have bound := source i member
+      simp only [decide_eq_true_eq]
+      omega
+    have targetNone : indices.find? (t.validators.data.size ≤ ·.toNat) = none := by
+      apply List.find?_eq_none.mpr
+      intro i member
+      have bound := target i member
+      simp only [decide_eq_true_eq]
+      omega
+    simp only [getTotalBalance, sourceNone, targetNone, sumMarked_markIndices_eq_stake, sum]
+
+/-- A step that keeps the slot, the activity and the earlier effective balances keeps the total
+that the base reward curve reads, with its errors.
+
+From PQ that total is the active stake, which the attesting sets do not enter. -/
+private theorem baseTotal_congr {s t : BeaconState preset fork} (slot : t.slot = s.slot)
+    (active : ActiveKept (activityFixedEpoch s) s t) (kept : EffectiveKept s t) :
+    getBaseRewardTotal config t = getBaseRewardTotal config s := by
+  have epoch : getCurrentEpoch t = getCurrentEpoch s := by simp only [getCurrentEpoch, slot]
+  by_cases pq : Fork.pq ≤ fork
+  · simp only [getBaseRewardTotal, pq, ↓reduceIte]
+    exact getTotalActiveStake_congr epoch
+      (active.mono (getCurrentEpoch_le_activityFixedEpoch s)) kept
+  · simp only [getBaseRewardTotal, pq, ↓reduceIte]
+    exact total_congr_of_lt (Nat.lt_of_not_le pq) slot active kept
 
 /-- A step that keeps the effective balances and the size of the registry. -/
 private def Steady (a b : BeaconState preset fork) : Prop :=
@@ -1033,8 +1243,7 @@ theorem foldlM_processDeposit_getTotalActiveBalance {before : fork < .hegota}
     (fun _ _ _ ok => ⟨activeStep_processDeposit ok, effectiveKept_processDeposit ok,
       (stepKeeps_processDeposit ok).1⟩) computed
   have early : fork < .pq := Nat.lt_trans before (by decide)
-  exact total_congr step.1 (step.2.toForkActiveKept early early) kept
-    fun pq => absurd (Nat.lt_of_lt_of_le early pq) (Nat.lt_irrefl _)
+  exact total_congr_of_lt early step.1 step.2 kept
 
 end Totals
 
@@ -1811,22 +2020,21 @@ private theorem attestationsStart_same {engine : ExecutionEngine preset fork}
   have slashed := foldlM_ok_rel Steady Steady.refl Steady.trans (fun _ _ _ ok =>
     ⟨effectiveKept_attesterSlashing ok, (sameSizes_processAttesterSlashing ok).1⟩) slashings
   have steady := head.trans (proposed.trans slashed)
-  -- The membership in the active indices stays at every fork, so the total does too.
-  have active := forkActiveKept_attestationsStart started proposers slashings
-  -- The steps before the attestations keep the attester records.
-  have proposedRecords : proposersDone.attesterRecords = input.attesterRecords :=
-    foldlM_ok_invariant
-      (fun t : BeaconState preset fork => t.attesterRecords = input.attesterRecords)
-      (fun _ _ _ before ok => (attesterRecords_processProposerSlashing ok).trans before) rfl
-      proposers
-  have records : first.attesterRecords = state.attesterRecords :=
-    (foldlM_ok_invariant
-      (fun t : BeaconState preset fork => t.attesterRecords = input.attesterRecords)
-      (fun _ _ _ before ok => (attesterRecords_processAttesterSlashing ok).trans before)
-      proposedRecords slashings).trans (attesterRecords_operationsInput started)
-  refine ⟨steady, ?_, getBaseRewardTotal_eq_of_totals
-    (total_congr active.1 active.2 steady.1 (congrFun records))
-    fun pq => getTotalReserveBalance_attestationsStart pq started proposers slashings steady.1⟩
+  -- The steps keep the slot and the ordinary activity, so the base reward total stays.
+  have active : ActiveStep state first :=
+    ((started.step_of ActiveStep ActiveStep.refl ActiveStep.trans
+      (fun _ ok => processParentExecutionPayload_step_of ActiveStep ActiveStep.refl
+        ActiveStep.trans
+        (fun frame validators => ActiveStep.of_validators (congrArg (·.data) validators) frame.slot)
+        activeStep_processWithdrawalRequest
+        activeStep_processConsolidationRequest activeStep_processVoluntaryExitRequest ok)
+      activeStep_processBlockHeader (fun _ ok => activeStep_processBlockExecution ok)
+      activeStep_processRandao (fun _ ok => activeStep_processEth1Data ok)).trans
+      (foldlM_ok_rel ActiveStep ActiveStep.refl ActiveStep.trans
+        (fun _ _ _ ok => activeStep_processProposerSlashing ok) proposers)).trans
+      (foldlM_ok_rel ActiveStep ActiveStep.refl ActiveStep.trans
+        (fun _ _ _ ok => activeStep_processAttesterSlashing ok) slashings)
+  refine ⟨steady, ?_, baseTotal_congr active.1 active.2 steady.1⟩
   exact (flags_operationsInput started).trans <|
     (ParticipationKept.foldlM (fun _ _ _ ok => flags_proposerSlashing ok) proposers).trans
       (ParticipationKept.foldlM (fun _ _ _ ok => flags_attesterSlashing ok) slashings)
@@ -1839,9 +2047,8 @@ theorem syncStart_same {engine : ExecutionEngine preset fork}
     (synced : processSyncAggregate config checks last altair (block.body.syncAggregate altair) =
       .ok after) :
     getTotalActiveBalance last = getTotalActiveBalance state := by
-  have whole := total_congr (frame_processBlock computed).slot
-    (forkActiveKept_processBlock computed) (effectiveKept_processBlock computed)
-    (congrFun (attesterRecords_processBlock computed))
+  have whole := total_congr_of_lt altair.2 (frame_processBlock computed).slot
+    (activeKept_processBlock computed) (effectiveKept_processBlock computed)
   obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
   exact whole
 
@@ -2214,22 +2421,31 @@ theorem processBlock_flagRewardWeight_le {engine : ExecutionEngine preset fork}
 
 /-- A block keeps the total active balance, with its errors.
 
-It keeps the slot, the activity in the current epoch and the earlier effective balances. -/
+It keeps the slot, the activity in the current epoch and the earlier effective balances.
+
+From PQ the active indices are the members of the attesting set, which the block keeps.
+
+Each member must name a validator of the state before the block. -/
 theorem processBlock_getTotalActiveBalance {engine : ExecutionEngine preset fork}
     {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
+    (inRange : AttestingSetsInRange state)
     (computed : processBlock config checks engine state block = .ok after) :
     getTotalActiveBalance after = getTotalActiveBalance state :=
-  total_congr (frame_processBlock computed).slot (forkActiveKept_processBlock computed)
-    (effectiveKept_processBlock computed) (congrFun (attesterRecords_processBlock computed))
+  DirectSafety.total_active_congr_atFork
+    ((forkActiveKept_processBlock computed).mono (getCurrentEpoch_le_activityFixedEpoch state))
+    (by simp only [getCurrentEpoch, (frame_processBlock computed).slot])
+    (effectiveKept_processBlock computed)
+    (fun pq _ => (setsKept_processBlock computed).getAttestingSet_eq pq _) inRange
+    (inRange.of_kept (setsKept_processBlock computed) (stepKeeps_processBlock computed).1)
 
 /-- A block keeps the base reward of one increment. -/
 theorem processBlock_blockPerIncrement {engine : ExecutionEngine preset fork}
     {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
     blockPerIncrement preset config after = blockPerIncrement preset config state := by
-  simp only [blockPerIncrement, getBaseRewardTotal_eq_of_totals
-    (processBlock_getTotalActiveBalance computed)
-    fun pq => getTotalReserveBalance_processBlock pq computed]
+  have active := stepKeeps_processBlock computed
+  simp only [blockPerIncrement,
+    baseTotal_congr active.2.1 active.2.2 (effectiveKept_processBlock computed)]
 
 /-- A block keeps the participation flags, except through its attestations.
 
@@ -2498,14 +2714,16 @@ theorem blockPerIncrement_le (state : BeaconState preset fork) :
       cases perState : getBaseRewardPerIncrement preset read with
       | error => simp only [perState]; exact Nat.zero_le _
       | ok per =>
-        -- The total of the curve reads the total active balance, which is at least an increment.
-        obtain ⟨total, totalOk⟩ : ∃ total, getTotalActiveBalance state = .ok total := by
+        -- The total of the curve is at least an increment: before PQ the total active balance,
+        -- from PQ the active stake, each a total balance.
+        have low : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ read.toNat := by
           unfold getBaseRewardTotal at readState
-          cases active : getTotalActiveBalance state with
-          | error e => rw [active] at readState; cases readState
-          | ok total => exact ⟨total, rfl⟩
-        simpa [perState] using baseRewardPerIncrement_bound perState
-          ((getTotalActiveBalance_bounds totalOk).1.trans (le_getBaseRewardTotal totalOk readState))
+          split at readState
+          · unfold getTotalActiveStake at readState
+            obtain ⟨_, -, summed⟩ := bind_ok_iff.mp readState
+            exact le_getTotalBalance summed
+          · exact (getTotalActiveBalance_bounds readState).1
+        simpa [perState] using baseRewardPerIncrement_bound perState low
   · exact Nat.zero_le _
 
 /-- The weight of the flags is within its bound, for a sum of effective balances within the budget.
