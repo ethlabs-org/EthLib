@@ -137,39 +137,13 @@ private theorem Store.ForwardReachableWith.runs_of_voteOrigin {checks : Signatur
     exact .inr ⟨above, reached.runKept_of_checkpointState anchorSlot checkpoint headBlockFound
       startOk (UInt64.le_trans (UInt64.le_of_lt above) headAbove) targetFound headFound⟩
 
-/-- In a reachable store, each block state holds its records, when the anchor state keeps the
-invariant of the transition.
-
-That holds trivially before PQ. -/
-theorem Store.Reachable.recordsHeld_of_blockState
-    (reachable : Store.Reachable config anchorState anchorBlock store)
-    (sound : Invariant anchorState) {root : Root}
-    {state : BeaconState preset fork} (found : store.blockStates[root]? = some state) :
-    ∀ pq : .pq ≤ fork, RecordsHeld state pq :=
-  RecordsHeld.of_invariant ((reachable.ordered sound).2 found)
-
-/-- In a store reached from an anchor, each checkpoint state holds its records, when the anchor
-state keeps the invariant of the transition. -/
-theorem Store.ForwardReachableWith.recordsHeld_of_checkpointState {checks : SignatureChecks}
-    (reached : Store.ForwardReachableWith config checks anchorState anchorBlock store)
-    (sound : Invariant anchorState) {checkpoint : Checkpoint}
-    {state : BeaconState preset fork}
-    (found : store.checkpointStates[checkpoint]? = some state) :
-    ∀ pq : .pq ≤ fork, RecordsHeld state pq := by
-  obtain ⟨base, _, baseFound, _, fromBlock⟩ := reached.checkpointStatesFromBlocks found
-  have baseRecords := reached.reachable.recordsHeld_of_blockState sound baseFound
-  rcases fromBlock with ⟨_, rfl⟩ | ⟨-, _, -, slotsOk⟩
-  · exact baseRecords
-  · exact fun pq => (runKept_processSlots slotsOk).records pq (baseRecords pq)
-
 /-- The target state of a vote and the state of the head agree on the committees of its epoch.
 
 They also agree on the count of committees per slot of that epoch.
 
-From PQ the committees read the attesting set, which a state keeps from its previous epoch on: the
-prune at the start of an epoch drops only the records that no longer attest at the epoch before.
-So the head state is at most two epochs after the vote, and the records of the anchor state are
-unique and follow activation. -/
+From PQ the committees read the attesting set of the epoch, which a run keeps while no epoch
+transition of it writes the ring slot of the epoch (`RingApart`). With `MIN_SEED_LOOKAHEAD = 1`
+and three slots, that holds while the head state is at most one epoch after the vote. -/
 theorem Store.ForwardReachableWith.committeesKept_of_voteOrigin {checks : SignatureChecks}
     -- The anchor block is not after its state.
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
@@ -202,18 +176,15 @@ theorem Store.ForwardReachableWith.committeesKept_of_voteOrigin {checks : Signat
     (headInRing : (getCurrentEpoch headState).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
       (computeEpochAtSlot preset attestation.data.slot).toNat +
         preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    -- From PQ a state keeps the attester records that attest at its previous epoch or later.
-    --
-    -- So the head state is at most two epochs after the vote.
-    (headRecent : .pq ≤ fork → (getCurrentEpoch headState).toNat ≤
-      (computeEpochAtSlot preset attestation.data.slot).toNat + 2)
-    -- From PQ the attester records of the anchor state are unique and follow activation.
-    (sound : Invariant anchorState) :
+    -- From PQ the ring holds three epochs and is written `MIN_SEED_LOOKAHEAD + 1` ahead, so the
+    -- head state is at most one epoch after the vote.
+    (headRecent : .pq ≤ fork → preset.MIN_SEED_LOOKAHEAD = 1 ∧ preset.ATTESTING_SET_EPOCHS = 3 ∧
+      (getCurrentEpoch headState).toNat ≤
+        (computeEpochAtSlot preset attestation.data.slot).toNat + 1) :
     CommitteesKept (computeEpochAtSlot preset attestation.data.slot) targetState headState ∧
       getCommitteeCountPerSlot headState (computeEpochAtSlot preset attestation.data.slot) =
         getCommitteeCountPerSlot targetState (computeEpochAtSlot preset attestation.data.slot) := by
   have reachable := reached.reachable
-  have targetRecords := reached.recordsHeld_of_checkpointState sound targetFound
   -- The target state is the state of the target block, perhaps processed to the start.
   obtain ⟨base, start, baseFound, startOk, fromBlock⟩ :=
     reached.checkpointStatesFromBlocks targetFound
@@ -221,6 +192,13 @@ theorem Store.ForwardReachableWith.committeesKept_of_voteOrigin {checks : Signat
   rw [origin.targetEpoch] at startEpoch
   -- The epoch of the vote is that of its first slot, which is no later than the target state.
   have targetEpochLe := reached.epoch_le_of_checkpointState targetFound origin.targetEpoch
+  -- From PQ a run keeps the set of the vote's epoch when it starts at most one epoch before it
+  -- and ends at most one epoch after it.
+  have apart : ∀ {a b : BeaconState preset fork}, .pq ≤ fork →
+      (computeEpochAtSlot preset attestation.data.slot).toNat ≤ (getCurrentEpoch a).toNat + 1 →
+      (getCurrentEpoch b).toNat ≤ (computeEpochAtSlot preset attestation.data.slot).toNat + 1 →
+      RingApart a b (computeEpochAtSlot preset attestation.data.slot) := fun pq high ends =>
+    RingApart.of_window (headRecent pq).1 (headRecent pq).2.1 high ends
   rcases reached.runs_of_voteOrigin anchorSlot found headDescends origin votedRoot voteDescends
       targetFound headFound baseFound startOk with
     ⟨-, common, targetBlock, commonFound, targetBlockFound, targetBlockLe, toTarget, toHead,
@@ -234,13 +212,12 @@ theorem Store.ForwardReachableWith.committeesKept_of_voteOrigin {checks : Signat
         (getCurrentEpoch common).toNat + preset.MIN_SEED_LOOKAHEAD.toNat := by omega
     have fixed := le_activityFixedEpoch (state := common)
       (epoch := computeEpochAtSlot preset attestation.data.slot) maxLookahead (by omega)
-    have commonRecords := reachable.recordsHeld_of_blockState sound commonFound
     rcases fromBlock with ⟨baseLe, rfl⟩ | ⟨-, _, -, slotsOk⟩
     · by_cases anchor : targetBlock = anchorBlock
       · -- The target block is the anchor, and its state runs on to the head.
         exact (anchorRun anchor).committees_count (by omega)
           (le_activityFixedEpoch maxLookahead (by omega)) headInRing
-          fun pq => ⟨targetRecords pq, headRecent pq⟩
+          fun pq => apart pq (by omega) (headRecent pq).2.2
       · -- Otherwise the target state is at the slot of the target block, the start.
         obtain ⟨kept, keptFound, -, notAnchor⟩ := reachable.blockStatesFromParents targetBlockFound
         rw [baseFound, Option.some.injEq] at keptFound
@@ -250,23 +227,28 @@ theorem Store.ForwardReachableWith.committeesKept_of_voteOrigin {checks : Signat
           ((stateTransition_slot transition).2 ▸ message ▸ targetBlockLe) baseLe
         have targetAt := getCurrentEpoch_eq_of_start startEpoch atStart
         exact toTarget.committees_agree toHead final fixed (by omega) headInRing fun pq =>
-          ⟨commonRecords pq, by omega, headRecent pq⟩
+          have := (headRecent pq).1
+          ⟨apart pq (by rw [this] at final; omega) (by omega),
+            apart pq (by rw [this] at final; omega) (headRecent pq).2.2⟩
     · have targetAt := getCurrentEpoch_eq_of_start startEpoch (processSlots_slot slotsOk).2
       exact (toTarget.trans (runKept_processSlots slotsOk)).committees_agree toHead final fixed
-        (by omega) headInRing fun pq => ⟨commonRecords pq, by omega, headRecent pq⟩
+        (by omega) headInRing fun pq =>
+          have := (headRecent pq).1
+          ⟨apart pq (by rw [this] at final; omega) (by omega),
+            apart pq (by rw [this] at final; omega) (headRecent pq).2.2⟩
   · exact run.committees_count (by omega) (le_activityFixedEpoch maxLookahead (by omega))
-      headInRing fun pq => ⟨targetRecords pq, headRecent pq⟩
+      headInRing fun pq => apart pq (by omega) (headRecent pq).2.2
 
 /-- A voter was active in the head state in the epoch before its target, or started at the target.
 
-It started there when its validator activated at the target, or from PQ when its attester record
-starts there.
+It started there when its validator activated at the target, or from PQ when it joined the
+attesting set at the target: in the set of the target epoch and not in that of the epoch before.
+The orbit is drawn again every epoch, so from PQ that last case is common, not an edge case.
 
 The target is at most two epochs after a known block that the vote and the head descend from.
 
-From PQ the head is at most two epochs after the epoch before the target, since a state keeps the
-attester records that attest at its previous epoch or later, and the records of the anchor state are
-unique and follow activation. -/
+From PQ the head is at most one epoch after the epoch before the target, so that no epoch
+transition between the states writes the ring slot of that epoch (`RingApart`). -/
 theorem Store.ForwardReachableWith.active_or_newlyActive_of_voteOrigin {checks : SignatureChecks}
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     -- The store must run every handler with one setting of the signature checks.
@@ -290,20 +272,23 @@ theorem Store.ForwardReachableWith.active_or_newlyActive_of_voteOrigin {checks :
     (before : previous.toNat + 1 = attestation.data.target.epoch.toNat)
     (targetFound : store.checkpointStates[attestation.data.target]? = some targetState)
     (headFound : store.blockStates[head]? = some headState)
-    -- From PQ a state keeps the attester records that attest at its previous epoch or later.
-    --
-    -- So the head state is at most two epochs after the epoch before the target.
-    (headRecent : .pq ≤ fork → (getCurrentEpoch headState).toNat ≤ previous.toNat + 2)
-    -- From PQ the attester records of the anchor state are unique and follow activation.
-    (sound : Invariant anchorState) :
+    -- From PQ the ring holds three epochs and is written `MIN_SEED_LOOKAHEAD + 1` ahead, so the
+    -- head state is at most one epoch after the epoch before the target.
+    (headRecent : .pq ≤ fork → preset.MIN_SEED_LOOKAHEAD = 1 ∧ preset.ATTESTING_SET_EPOCHS = 3 ∧
+      (getCurrentEpoch headState).toNat ≤ previous.toNat + 1) :
     validator ∈ getActiveValidatorIndices headState previous ∨
       (∃ voter : Validator, targetState.validators.data[validator.toNat]? = some voter ∧
         voter.activationEpoch = attestation.data.target.epoch) ∨
-      ∃ (pq : .pq ≤ fork) (record : AttesterRecord),
-        getAttesterRecord? targetState pq validator = some record ∧
-          record.attesterActivationEpoch = attestation.data.target.epoch := by
+      ∃ _ : .pq ≤ fork,
+        validator ∈ getActiveValidatorIndices targetState attestation.data.target.epoch ∧
+          validator ∉ getActiveValidatorIndices targetState previous := by
   have reachable := reached.reachable
-  have targetRecords := reached.recordsHeld_of_checkpointState sound targetFound
+  -- From PQ a run keeps the set of the epoch before the target when it starts at most one epoch
+  -- before it and ends at most one epoch after it.
+  have apart : ∀ {a b : BeaconState preset fork}, .pq ≤ fork →
+      previous.toNat ≤ (getCurrentEpoch a).toNat + 1 →
+      (getCurrentEpoch b).toNat ≤ previous.toNat + 1 → RingApart a b previous :=
+    fun pq high ends => RingApart.of_window (headRecent pq).1 (headRecent pq).2.1 high ends
   -- The target state is the state of the target block, perhaps processed to the start.
   obtain ⟨base, start, baseFound, startOk, fromBlock⟩ :=
     reached.checkpointStatesFromBlocks targetFound
@@ -325,7 +310,6 @@ theorem Store.ForwardReachableWith.active_or_newlyActive_of_voteOrigin {checks :
         exact epoch_le_of_slot_le _ _ (UInt64.le_iff_toNat_le.mp commonLe)
       have fixed := le_activityFixedEpoch (state := common) (epoch := previous) maxLookahead
         (by omega)
-      have commonRecords := reachable.recordsHeld_of_blockState sound commonFound
       obtain ⟨-, startValue⟩ := computeStartSlotAtEpoch_ok_iff.mp startOk
       -- The target state is at the start of the target epoch, unless it is the anchor state.
       have baseToTarget : RunKept base targetState ∧ (targetState.slot.toNat ≤ start.toNat ∨
@@ -347,15 +331,15 @@ theorem Store.ForwardReachableWith.active_or_newlyActive_of_voteOrigin {checks :
       · have targetAtMost : (getCurrentEpoch targetState).toNat ≤ previous.toNat + 1 := by
           rw [getCurrentEpoch_toNat, before]
           exact Nat.div_le_of_le_mul (by rw [Nat.mul_comm, ← startValue]; exact atStart)
-        rw [(toHead.activeIndices fixed fun pq => ⟨commonRecords pq, headRecent pq⟩).1,
+        rw [(toHead.activeIndices fixed fun pq => apart pq (by omega) (headRecent pq).2.2).1,
           ((toTarget.trans baseToTarget).activeIndices fixed fun pq =>
-            ⟨commonRecords pq, by omega⟩).1]
+            apart pq (by omega) (by omega)).1]
       · -- The target block is the anchor, and the target state runs on to the head.
         exact ((anchorRun anchor).activeIndices (le_activityFixedEpoch maxLookahead (by omega))
-          fun pq => ⟨targetRecords pq, headRecent pq⟩).1
+          fun pq => apart pq (by omega) (headRecent pq).2.2).1
     · -- The target state is at or after the start of the target epoch, and runs to the head.
       exact (run.activeIndices (le_activityFixedEpoch maxLookahead (by omega)) fun pq =>
-        ⟨targetRecords pq, headRecent pq⟩).1
+        apart pq (by omega) (headRecent pq).2.2).1
   rw [same]
   -- The voter is in a committee of the target epoch, so it counts then in the target state.
   obtain ⟨stored, index, committee, storedFound, -, committeeOk, member⟩ :=
@@ -363,11 +347,20 @@ theorem Store.ForwardReachableWith.active_or_newlyActive_of_voteOrigin {checks :
   rw [targetFound, Option.some.injEq] at storedFound
   subst storedFound
   have activeAtTarget := mem_getActiveValidatorIndices_of_getBeaconCommittee committeeOk member
+  by_cases pq : .pq ≤ fork
+  · -- From PQ it is in the set of the target epoch; it was in the set before, or joined at the
+    -- target.
+    by_cases before : validator ∈ getActiveValidatorIndices targetState previous
+    · exact .inl before
+    · exact .inr (.inr ⟨pq, origin.targetEpoch ▸ activeAtTarget, before⟩)
+  have early := Nat.lt_of_not_le pq
   obtain ⟨_, _, shuffleOk⟩ := attesterShuffle_ok_of_getBeaconCommittee committeeOk
   obtain ⟨voter, voterFound, counts⟩ := (mem_iff_of_getActiveValidatorIndicesChecked_ok
+    (AttestingSetsInRange.of_lt early targetState)
     (getActiveValidatorIndicesChecked_of_attesterShuffle shuffleOk)).mp activeAtTarget
   rw [← origin.targetEpoch] at counts
-  have isActive := isActiveValidator_of_isAttestingAtFork voterFound counts
+  have isActive := isActiveValidator_of_isAttestingAtFork
+    (AttestingSetsWellFormed.of_lt early targetState).active voterFound counts
   by_cases fresh : voter.activationEpoch = attestation.data.target.epoch
   · exact .inr (.inl ⟨voter, voterFound, fresh⟩)
   have notSame : voter.activationEpoch.toNat ≠ attestation.data.target.epoch.toNat :=
@@ -377,25 +370,8 @@ theorem Store.ForwardReachableWith.active_or_newlyActive_of_voteOrigin {checks :
     simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le,
       UInt64.lt_iff_toNat_lt] at isActive ⊢
     omega
-  by_cases pq : .pq ≤ fork
-  · -- From PQ its record covers the target epoch, and starts there or before.
-    obtain ⟨record, voter', recordFound, read, -, starts, ends⟩ :=
-      (isAttestingValidator_eq_true_iff pq).mp (by simpa [isAttestingAtFork, pq] using counts)
-    rw [voterFound, Option.some.injEq] at read
-    subst read
-    by_cases begins : record.attesterActivationEpoch = attestation.data.target.epoch
-    · exact .inr (.inr ⟨pq, record, recordFound, begins⟩)
-    have notBegins : record.attesterActivationEpoch.toNat ≠ attestation.data.target.epoch.toNat :=
-      fun eq => begins (UInt64.toNat_inj.mp eq)
-    refine .inl ((mem_getActiveValidatorIndices_pq pq).mpr
-      ((isAttestingValidator_eq_true_iff pq).mpr ⟨record, voter, recordFound, voterFound,
-        activeBefore, ?_, ?_⟩))
-    · rw [UInt64.le_iff_toNat_le] at starts ⊢
-      omega
-    · rw [UInt64.lt_iff_toNat_lt] at ends ⊢
-      omega
-  · refine .inl (mem_getActiveValidatorIndices_of_attesting voterFound ?_)
-    rw [isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)]
-    exact activeBefore
+  refine .inl (mem_getActiveValidatorIndices_of_attesting voterFound ?_)
+  rw [isAttestingAtFork_of_lt early]
+  exact activeBefore
 
 end EthLib.Consensus
