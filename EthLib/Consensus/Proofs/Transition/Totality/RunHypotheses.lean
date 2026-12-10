@@ -338,9 +338,11 @@ def DrawsEnd (config : Config) (checks : SignatureChecks) (forked : ForkedBeacon
     ((reached.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot reached.state = .ok cached → EpochDrawsEnd config checks cached) ∧
     -- The upgrades due at the next slot read the states they pass through.
+    --
+    -- The upgrade to PQ reads the merged state, and the run takes its success as `PqUpgradesOk`.
     ∀ advanced, advanceSlot config checks reached.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨reached.fork, advanced⟩ upgrading →
-        upgradeDue config upgrading = true → UpgradeDrawsEnd upgrading
+        upgradeDue config upgrading = true → upgrading.fork ≠ .hegota → UpgradeDrawsEnd upgrading
 
 /-- Each state from Gloas that a run of slots reaches before its end is sized, so it has a root.
 
@@ -438,7 +440,7 @@ theorem DrawsAtCap.drawsEnd {forked : ForkedBeaconState preset} {count : Nat}
     (fits : ∀ fork, DrawFits preset fork) (draws : DrawsAtCap config checks forked count) :
     DrawsEnd config checks forked count := fun steps lt reached advanced =>
   ⟨fun last cached ok => ((draws steps lt reached advanced).1 last cached ok).drawsEnd (fits _),
-    fun next ok upgrading pass due =>
+    fun next ok upgrading pass due _ =>
       ((draws steps lt reached advanced).2 next ok upgrading pass due).drawsEnd fits⟩
 
 /-! ## The signers of the first two epochs -/
