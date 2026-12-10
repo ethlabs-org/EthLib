@@ -157,14 +157,17 @@ structure CapOrder (preset : Preset) : Prop where
   pqStored :
     preset.MAX_EFFECTIVE_BALANCE_PQ.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 16 ∧
       preset.MAX_EFFECTIVE_BALANCE_PQ % preset.EFFECTIVE_BALANCE_INCREMENT = 0
+  /-- An epoch is more than one slot, so no epoch reached by a slot is `FAR_FUTURE_EPOCH` and the
+  PQ upgrade keeps a merged source's epochs (be6c6ae4d, r668). -/
+  slots : preset.SLOTS_PER_EPOCH ≠ 1
 
 /-- The mainnet preset orders its effective-balance caps. -/
 theorem CapOrder.mainnet : CapOrder Preset.mainnet :=
-  ⟨by decide, by decide, by decide, by decide⟩
+  ⟨by decide, by decide, by decide, by decide, by decide⟩
 
 /-- The minimal preset orders its effective-balance caps. -/
 theorem CapOrder.minimal : CapOrder Preset.minimal :=
-  ⟨by decide, by decide, by decide, by decide⟩
+  ⟨by decide, by decide, by decide, by decide, by decide⟩
 
 /-- Two bytes, low first, read back the number they store. -/
 private theorem bytesToUint16_split (x : UInt16) :
