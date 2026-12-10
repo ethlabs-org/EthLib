@@ -49,6 +49,9 @@ A supporter attests in the current epoch without a separate `ForkChoiceVotersAtt
 A successful PQ voter read returns only the current core, which belongs to the current attesting set.
 The supporter activity theorem still needs `AttestingSetsActive`.
 `Store.forkVoters` reads the state alone, and the GHOST weight proofs use the same tally.
+`Store.VoteCounted` becomes the state-only `VoteCounted`, which reads the current core at PQ.
+`StaticPair` drops the store and config, and `StaticStore` and `Execution.Static` drop the config.
+The static-pair stake theorems use these relations and the state-only voter read for supporters.
 `Reachable.getHead_eq_ghost_withBoost_of_gloas` counts the state-only fork-choice voters.
 `Store.stakeAgainstNode` uses those voters without taking a config argument.
 The honest proposal head theorems use this same score without the config argument.
