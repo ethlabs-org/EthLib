@@ -27,6 +27,14 @@ FORKS = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu",
 # Heze dropped EIP-7805 after that release, so EthLib holds none of them.
 PRESET_FORKS = tuple(fork for fork in FORKS if fork != "heze")
 
+# The upstream fixture predates the removal of these Gloas preset keys.
+# PQ spec pin 51e7fd76f, presets/{mainnet,minimal}/gloas.yaml, leaves out each one.
+OBSOLETE_GLOAS_PRESET = {
+    "MAX_ATTESTER_SLASHING_SIZE",
+    "MAX_SIGNED_AGGREGATE_AND_PROOF_SIZE",
+    "MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE",
+}
+
 # The Heze preset values of EIP-8483, the same in both presets, which the pinned release lacks.
 HEZE_PRESET: dict[str, JsonValue] = {
     "MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD": "1024",
@@ -133,7 +141,10 @@ def _canonical(value):
 
 
 def _preset_files(name: str) -> dict[str, dict[str, JsonValue]]:
-    return {fork: _load(f"presets/{name}/{fork}.yaml") for fork in PRESET_FORKS}
+    files = {fork: _load(f"presets/{name}/{fork}.yaml") for fork in PRESET_FORKS}
+    for key in OBSOLETE_GLOAS_PRESET:
+        del files["gloas"][key]
+    return files
 
 
 def test_files_match_their_digests() -> None:
