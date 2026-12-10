@@ -3,12 +3,14 @@ module
 public import EthLib.Consensus.Proofs.Transition.RewardDeltas
 public import EthLib.Consensus.Proofs.Transition.EffectiveKept
 public import EthLib.Consensus.Proofs.Participation
+public import EthLib.Consensus.Proofs.Transition.Totality.OrbitRewards
 public import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.BlockRewards
 public import EthLib.Consensus.BeaconApi.Duties
 import EthLib.Consensus.Proofs.Transition.EpochParticipation
 import EthLib.Consensus.Proofs.Transition.ForkBoundary
+import EthLib.Consensus.Proofs.Transition.InactivityLeak
 import EthLib.Consensus.Proofs.Transition.Slot
 import EthLib.Consensus.Proofs.Transition.SyncCommitteeProvenance
 import Batteries.Data.UInt
@@ -100,7 +102,8 @@ theorem getTotalActiveBalance_toNat_of_lt_pq {fork : Fork} {state : BeaconState 
       rw [Bool.eq_iff_iff, List.any_eq_true, activeIff]
       constructor
       · rintro ⟨x, member, equal⟩
-        have := (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mp member
+        have := (mem_iff_of_getActiveValidatorIndicesChecked_ok
+          (AttestingSetsInRange.of_lt before state) checked).mp member
         rw [beq_iff_eq] at equal
         rw [equal] at this
         simpa only [plain] using this
@@ -108,7 +111,8 @@ theorem getTotalActiveBalance_toNat_of_lt_pq {fork : Fork} {state : BeaconState 
         have fits := lt_of_getActiveValidatorIndicesChecked_ok before checked found active
         have same : j.toUInt64.toNat = j := by
           rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' fits]
-        refine ⟨j.toUInt64, (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mpr
+        refine ⟨j.toUInt64, (mem_iff_of_getActiveValidatorIndicesChecked_ok
+          (AttestingSetsInRange.of_lt before state) checked).mpr
           ⟨validator, by rw [same]; exact found, by rw [plain]; exact active⟩, ?_⟩
         rw [beq_iff_eq, same]
     rw [getElem?_markIndices]
@@ -205,6 +209,10 @@ It is at most the effective balance of all validators active then, in whole incr
 A balance below one increment is read as one increment. -/
 private theorem getTotalBalance_increments_le {fork : Fork} {state : BeaconState preset fork}
     (within : state.RegistryWithinLimit)
+    (prevActive : ∀ pq : .pq ≤ fork, ∀ set,
+      getAttestingSet state pq (getPreviousEpoch state) = .ok set →
+        ∀ index ∈ set.members, ∀ v, state.validators.data[index.toNat]? = some v →
+          isActiveValidator v (getPreviousEpoch state) = true)
     {indices : List ValidatorIndex} {balance : Gwei}
     (weighed : getTotalBalance state indices = .ok balance)
     (active : ∀ index ∈ indices, index ∈ getActiveValidatorIndices state (getPreviousEpoch state)) :
@@ -230,10 +238,23 @@ private theorem getTotalBalance_increments_le {fork : Fork} {state : BeaconState
     split
     · rename_i listed
       obtain ⟨index, member, named⟩ := List.any_eq_true.mp listed
-      obtain ⟨validator, found, isActive⟩ :=
-        (mem_getActiveValidatorIndices within).mp (active index member)
-      have plain := isActiveValidator_of_isAttestingAtFork found isActive
       rw [beq_iff_eq] at named
+      -- The position is in the registry, so it names a validator; it is active in the
+      -- previous epoch, from the previous set from PQ and from its activity before.
+      obtain ⟨validator, found⟩ : ∃ v, state.validators.data[index.toNat]? = some v :=
+        ⟨_, by rw [named]; exact Array.getElem?_eq_getElem inside⟩
+      have plain : isActiveValidator validator (getPreviousEpoch state) = true := by
+        by_cases pq : .pq ≤ fork
+        · obtain ⟨set, read, inSet⟩ := (mem_getActiveValidatorIndices_pq pq).mp
+            (active index member)
+          exact prevActive pq set read index inSet validator found
+        · have before := Nat.lt_of_not_le pq
+          obtain ⟨v, found', isActive⟩ := (mem_getActiveValidatorIndices within
+            (AttestingSetsInRange.of_lt before state)).mp (active index member)
+          rw [found] at found'
+          cases found'
+          exact isActiveValidator_of_isAttestingAtFork
+            (AttestingSetsWellFormed.of_lt before state).active found isActive
       rw [named] at found
       have activeAt : isActiveAt state (getPreviousEpoch state) j = true :=
         isActiveAt_eq_true_iff.mpr ⟨validator, found, plain⟩
@@ -256,16 +277,64 @@ private theorem getTotalBalance_increments_le {fork : Fork} {state : BeaconState
   exact bound.trans (Nat.max_le.mpr ⟨Nat.le_max_left _ _,
     (Nat.div_le_div_right marked).trans (Nat.le_max_right _ _)⟩)
 
+/-- The orbit scaling of a flag delta at `j` is at most the delta times `s`.
+
+From PQ `s` is `max 1 scale`. A previous orbit that names `j` names it once, with `C ≤ s · K`, so
+it scales the delta once by at most `s`. Before PQ `s` is one. -/
+private theorem orbitScaleAt_le_mul {fork : Fork} {state : BeaconState preset fork}
+    {scale j : ℕ}
+    (fit : ∀ pq : .pq ≤ fork, ∀ set,
+      getAttestingSet state pq (getPreviousEpoch state) = .ok set →
+        0 < set.orbit.data.toList.countP (·.toNat == j) →
+          set.orbit.data.toList.countP (·.toNat == j) = 1 ∧
+            set.orbitCandidateCount.toNat ≤ max 1 scale * set.orbit.data.size) (x : ℕ) :
+    orbitScaleAt state j x ≤ x * if .pq ≤ fork then max 1 scale else 1 := by
+  by_cases pq : .pq ≤ fork
+  · simp only [pq, ↓reduceIte]
+    have floor : x ≤ x * max 1 scale := Nat.le_mul_of_pos_right x (by omega)
+    unfold orbitScaleAt
+    rw [dite_eq_left_of_eq_true (eq_true pq)]
+    cases read : getAttestingSet state pq (getPreviousEpoch state) with
+    | error => exact floor
+    | ok set =>
+      dsimp only
+      rcases Nat.eq_zero_or_pos (set.orbit.data.toList.countP (·.toNat == j)) with zero | hit
+      · rw [zero]
+        exact floor
+      obtain ⟨one, scaled⟩ := fit pq set read hit
+      rw [one]
+      show x * set.orbitCandidateCount.toNat / set.orbit.data.size ≤ x * max 1 scale
+      rcases Nat.eq_zero_or_pos set.orbit.data.size with empty | nonempty
+      · rw [empty, Nat.div_zero]
+        exact Nat.zero_le _
+      · refine Nat.div_le_of_le_mul ?_
+        calc x * set.orbitCandidateCount.toNat ≤ x * (max 1 scale * set.orbit.data.size) :=
+              Nat.mul_le_mul_left _ scaled
+          _ = set.orbit.data.size * (x * max 1 scale) := by ac_rfl
+  · simp only [pq, ↓reduceIte, Nat.mul_one, orbitScaleAt_of_lt (Nat.lt_of_not_le pq), le_refl]
+
 /-- From Altair, the end of an epoch moves the balance of one validator within an envelope.
 
 The base reward is any bound on each successful read of it at the validator.
 
-That needs a registry within its limit. -/
+From PQ the flag deltas of the orbit are scaled by `C / K`, and `max 1 scale` bounds that ratio
+at the validator.
+
+That needs a registry within its limit and, from PQ, a previous set of active validators. -/
 private theorem processRewardsAndPenalties_balance_le_of_altair
     {fork : Fork} {state : BeaconState preset fork}
     {after : BeaconState preset fork} (altair : .altair ≤ fork) (within : state.RegistryWithinLimit)
+    (prevActive : ∀ pq : .pq ≤ fork, ∀ set,
+      getAttestingSet state pq (getPreviousEpoch state) = .ok set →
+        ∀ index ∈ set.members, ∀ v, state.validators.data[index.toNat]? = some v →
+          isActiveValidator v (getPreviousEpoch state) = true)
     (computed : processRewardsAndPenalties config state = .ok after)
     (j : Nat) (inside : j < state.validators.data.size)
+    {scale : ℕ} (fit : ∀ pq : .pq ≤ fork, ∀ set,
+      getAttestingSet state pq (getPreviousEpoch state) = .ok set →
+        0 < set.orbit.data.toList.countP (·.toNat == j) →
+          set.orbit.data.toList.countP (·.toNat == j) = 1 ∧
+            set.orbitCandidateCount.toNat ≤ max 1 scale * set.orbit.data.size)
     {base : ℕ} (based : ∀ total reward, getBaseRewardTotal config state = .ok total →
       getBaseReward state total j.toUInt64 = .ok reward → reward.toNat ≤ base) :
     -- The envelope reads only the effective balances, the balances and the inactivity scores.
@@ -285,22 +354,28 @@ private theorem processRewardsAndPenalties_balance_le_of_altair
     -- The denominator is the total active balance, in increments and at least one.
     let den := max 1 (total / inc)
     let score := (((state.inactivityScores altair).data[j]?).map (·.toNat)).getD 0
-    -- The balance gains at most its base reward times 54/64, scaled by the ratio of two balances.
+    -- The orbit scales each flag delta by at most `max 1 scale` from PQ, and by one before.
+    let s := if .pq ≤ fork then max 1 scale else 1
+    -- The balance gains at most its base reward times `s` times 54/64.
+    --
+    -- That is scaled by the ratio of two balances.
     ((after.balances.data[j]?).map (·.toNat)).getD 0 ≤
         ((state.balances.data[j]?).map (·.toNat)).getD 0 +
-          base * (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum * num /
+          base * s * (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum * num /
             (WEIGHT_DENOMINATOR.toNat * den) ∧
-      -- It loses at most its base reward plus its inactivity penalty at its present score.
+      -- It loses at most its base reward times `s`, plus its inactivity penalty at its score.
+      --
+      -- The orbit does not scale the inactivity penalty.
       ((state.balances.data[j]?).map (·.toNat)).getD 0 ≤
-        ((after.balances.data[j]?).map (·.toNat)).getD 0 + base + effective j * score /
+        ((after.balances.data[j]?).map (·.toNat)).getD 0 + base * s + effective j * score /
           (config.INACTIVITY_SCORE_BIAS.toNat *
             (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat) := by
-  intro inc effective total num den score
+  intro inc effective total num den score s
   by_cases genesis : getCurrentEpoch state = GENESIS_EPOCH
   · rw [processRewardsAndPenalties_genesis config genesis] at computed
     cases computed
     exact ⟨Nat.le_add_right _ _, (Nat.le_add_right _ _).trans (Nat.le_add_right _ _)⟩
-  obtain ⟨flagDeltas, inactivityDeltas, flagged, penalized, balances⟩ :=
+  obtain ⟨raw, flagDeltas, inactivityDeltas, flagged, scaledOk, unscaled, penalized, balances⟩ :=
     processRewardsAndPenalties_balances_of_altair altair genesis computed
   have finRange : List.finRange PARTICIPATION_FLAG_WEIGHTS.length =
       [⟨0, by decide⟩, ⟨1, by decide⟩, ⟨2, by decide⟩] := rfl
@@ -309,6 +384,35 @@ private theorem processRewardsAndPenalties_balance_le_of_altair
     Except.ok.injEq] at flagged
   obtain ⟨⟨sourceRewards, sourcePenalties⟩, sourceOk, _, ⟨⟨targetRewards, targetPenalties⟩,
     targetOk, _, ⟨⟨headRewards, headPenalties⟩, headOk, _, rfl, rfl⟩, rfl⟩, rfl⟩ := flagged
+  -- From PQ each flag's deltas are scaled for the orbit, once per occurrence; before, they stay.
+  obtain ⟨sourceScaled, targetScaled, headScaled, rfl, sourceAt, targetAt, headAt⟩ :
+      ∃ a b c : Array Gwei × Array Gwei, flagDeltas = [a, b, c] ∧
+        (∀ j, (a.1.getD j 0).toNat = orbitScaleAt state j (sourceRewards.getD j 0).toNat ∧
+          (a.2.getD j 0).toNat = orbitScaleAt state j (sourcePenalties.getD j 0).toNat) ∧
+        (∀ j, (b.1.getD j 0).toNat = orbitScaleAt state j (targetRewards.getD j 0).toNat ∧
+          (b.2.getD j 0).toNat = orbitScaleAt state j (targetPenalties.getD j 0).toNat) ∧
+        (∀ j, (c.1.getD j 0).toNat = orbitScaleAt state j (headRewards.getD j 0).toNat ∧
+          (c.2.getD j 0).toNat = orbitScaleAt state j (headPenalties.getD j 0).toNat) := by
+    by_cases pq : .pq ≤ fork
+    · have mapped := scaledOk pq
+      simp only [List.mapM_cons, List.mapM_nil, bind_ok_iff, pure, Except.pure,
+        Except.ok.injEq] at mapped
+      obtain ⟨a, aOk, _, ⟨b, bOk, _, ⟨c, cOk, _, rfl, rfl⟩, rfl⟩, rfl⟩ := mapped
+      exact ⟨a, b, c, rfl, scaleOrbitDeltas_getD aOk, scaleOrbitDeltas_getD bOk,
+        scaleOrbitDeltas_getD cOk⟩
+    · rw [unscaled pq]
+      have same := orbitScaleAt_of_lt (state := state) (Nat.lt_of_not_le pq)
+      exact ⟨_, _, _, rfl, fun j => by simp [same], fun j => by simp [same],
+        fun j => by simp [same]⟩
+  -- Each scaled delta is at most its raw delta times `s`.
+  have orbitLe (x : ℕ) : orbitScaleAt state j x ≤ x * s :=
+    orbitScaleAt_le_mul fit x
+  have scaleBound {x y D B : ℕ} (w : ℕ) (scaled : y ≤ x * s) (raw : x * D ≤ w * B) :
+      y * D ≤ w * (B * s) :=
+    calc y * D ≤ x * s * D := Nat.mul_le_mul_right _ scaled
+      _ = x * D * s := Nat.mul_right_comm _ _ _
+      _ ≤ w * B * s := Nat.mul_le_mul_right _ raw
+      _ = w * (B * s) := Nat.mul_assoc _ _ _
   obtain ⟨inactivityRewards, inactivityPenalties⟩ := inactivityDeltas
   -- A missing balance stays missing, and both sides read zero.
   rcases found : state.balances.data[j]? with _ | balance
@@ -344,8 +448,8 @@ private theorem processRewardsAndPenalties_balance_le_of_altair
         (getPreviousEpoch state) = .ok participants)
       (weighed : getTotalBalance state participants = .ok weight) :
       weight.toNat / inc ≤ num :=
-    getTotalBalance_increments_le within weighed fun index member =>
-      (mem_getUnslashedParticipatingIndices listed index member).1
+    getTotalBalance_increments_le within prevActive weighed
+        fun index member => (mem_getUnslashedParticipatingIndices listed index member).1
   -- One flag earns at most its weight of the base reward, scaled by the two balances.
   have flagReward {flag : Fin PARTICIPATION_FLAG_WEIGHTS.length}
       {participants : List ValidatorIndex}
@@ -372,7 +476,7 @@ private theorem processRewardsAndPenalties_balance_le_of_altair
         ≤ base * PARTICIPATION_FLAG_WEIGHTS[flag].toNat * num :=
           Nat.mul_le_mul (Nat.mul_le_mul_right _ (baseBound based)) (numerator listed weighed)
       _ = PARTICIPATION_FLAG_WEIGHTS[flag].toNat * (base * num) := by ac_rfl
-  -- The reward of one flag at the validator.
+  -- The reward and the penalty of one flag at the validator.
   have flagUp {flag : Fin PARTICIPATION_FLAG_WEIGHTS.length} {rewards penalties : Array Gwei}
       {participants : List ValidatorIndex} {weight : Gwei}
       (listed : getUnslashedParticipatingIndices state altair flag.val.toUInt64
@@ -394,19 +498,31 @@ private theorem processRewardsAndPenalties_balance_le_of_altair
               else base.toNat * PARTICIPATION_FLAG_WEIGHTS[flag].toNat /
                 WEIGHT_DENOMINATOR.toNat)))) :
       (rewards.getD j 0).toNat * (WEIGHT_DENOMINATOR.toNat * den) ≤
-          PARTICIPATION_FLAG_WEIGHTS[flag].toNat * (base * num) := by
+          PARTICIPATION_FLAG_WEIGHTS[flag].toNat * (base * num) ∧
+        (penalties.getD j 0).toNat * WEIGHT_DENOMINATOR.toNat ≤
+          PARTICIPATION_FLAG_WEIGHTS[flag].toNat * base := by
     obtain ⟨eligible, -, no, yes⟩ := facts j inside
     cases eligible with
-    | false => simp [(no rfl).1]
+    | false => simp [(no rfl).1, (no rfl).2]
     | true =>
       obtain ⟨base', based, present, absent⟩ := yes rfl
       by_cases member : j.toUInt64 ∈ participants
-      · obtain ⟨leak, -, reward, -⟩ := present member
-        exact flagReward listed weighed based reward
-      · simp [(absent member).1]
-  have sourceUp := flagUp sourceOk' sourceWeighed sourceFacts
-  have targetUp := flagUp targetOk' targetWeighed targetFacts
-  have headUp := flagUp headOk' headWeighed headFacts
+      · obtain ⟨leak, -, reward, penalty⟩ := present member
+        exact ⟨flagReward listed weighed based reward, by simp [penalty]⟩
+      · refine ⟨by simp [(absent member).1], ?_⟩
+        -- A missed flag costs at most its weight of the base reward.
+        rw [(absent member).2]
+        split
+        · simp
+        · calc base'.toNat * PARTICIPATION_FLAG_WEIGHTS[flag].toNat / WEIGHT_DENOMINATOR.toNat *
+                WEIGHT_DENOMINATOR.toNat ≤ base'.toNat * PARTICIPATION_FLAG_WEIGHTS[flag].toNat :=
+              Nat.div_mul_le_self _ _
+            _ ≤ base * PARTICIPATION_FLAG_WEIGHTS[flag].toNat :=
+              Nat.mul_le_mul_right _ (baseBound based)
+            _ = PARTICIPATION_FLAG_WEIGHTS[flag].toNat * base := Nat.mul_comm _ _
+  obtain ⟨sourceUp, sourceDown⟩ := flagUp sourceOk' sourceWeighed sourceFacts
+  obtain ⟨targetUp, targetDown⟩ := flagUp targetOk' targetWeighed targetFacts
+  obtain ⟨headUp, headDown⟩ := flagUp headOk' headWeighed headFacts
   have weights : (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum = 54 := by decide
   have w0 : (PARTICIPATION_FLAG_WEIGHTS[(⟨0, by decide⟩ :
       Fin PARTICIPATION_FLAG_WEIGHTS.length)]).toNat = 14 := rfl
@@ -415,43 +531,49 @@ private theorem processRewardsAndPenalties_balance_le_of_altair
   have w2 : (PARTICIPATION_FLAG_WEIGHTS[(⟨2, by decide⟩ :
       Fin PARTICIPATION_FLAG_WEIGHTS.length)]).toNat = 14 := rfl
   have denominator : WEIGHT_DENOMINATOR.toNat = 64 := by decide
-  simp only [w0, denominator] at sourceUp
-  simp only [w1, denominator] at targetUp
-  simp only [w2, denominator] at headUp
-  -- The four penalties are at most 40/64 of a base reward and the inactivity penalty.
-  have penalties : (sourcePenalties.getD j 0).toNat + (targetPenalties.getD j 0).toNat +
-      (headPenalties.getD j 0).toNat + (inactivityPenalties.getD j 0).toNat ≤
-      base + effective j * score /
-        (config.INACTIVITY_SCORE_BIAS.toNat *
-          (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat) := by
-    rcases penaltyEntries_le (config := config) altair within.indexable baseOk sourceOk targetOk
-      headOk penalized inside with zero | ⟨base', -, based, bound⟩
-    · simp only at zero
-      have := Nat.zero_le (effective j * score / (config.INACTIVITY_SCORE_BIAS.toNat *
-        (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat))
-      omega
-    · simp only at bound
-      have weightSum : TIMELY_SOURCE_WEIGHT.toNat + TIMELY_TARGET_WEIGHT.toNat = 40 := by decide
-      rw [weightSum, denominator] at bound
+  simp only [w0, denominator] at sourceUp sourceDown
+  simp only [w1, denominator] at targetUp targetDown
+  simp only [w2, denominator] at headUp headDown
+  -- The inactivity penalty is at most the effective balance times the score, scaled down.
+  have inactivityLe : (inactivityPenalties.getD j 0).toNat ≤ effective j * score /
+      (config.INACTIVITY_SCORE_BIAS.toNat *
+        (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat) := by
+    obtain ⟨matching, -, facts⟩ :=
+      getInactivityPenaltyDeltas_getD_of_altair altair within.indexable penalized
+    obtain ⟨eligible, -, -, exempt, paid⟩ := facts j inside
+    by_cases pays : eligible = true ∧ j.toUInt64 ∉ matching
+    · obtain ⟨current, found, penalty⟩ := paid pays.1 pays.2
       have read : effective j = state.validators.data[j].effectiveBalance.toNat := by
         simp [effective, Array.getElem?_eq_getElem inside]
-      have scoreRead : (((state.inactivityScores altair).data[j]?.map UInt64.toNat).getD 0) =
-          score := rfl
-      rw [scoreRead, ← read] at bound
-      have := baseBound based
-      have : base'.toNat * 40 / 64 ≤ base := by omega
-      omega
+      have scoreRead : score = current.toNat := by
+        show (((state.inactivityScores altair).data[j]?).map (·.toNat)).getD 0 = _
+        rw [found]
+        rfl
+      rw [penalty, read, scoreRead]
+    · rw [exempt (by
+        cases eligible
+        · exact .inl rfl
+        · exact .inr (Classical.not_not.mp fun out => pays ⟨rfl, out⟩))]
+      exact Nat.zero_le _
+  -- Each scaled flag delta is at most its raw bound times `s`.
+  have sourceUp' := scaleBound 14 ((sourceAt j).1.trans_le (orbitLe _)) sourceUp
+  have targetUp' := scaleBound 26 ((targetAt j).1.trans_le (orbitLe _)) targetUp
+  have headUp' := scaleBound 14 ((headAt j).1.trans_le (orbitLe _)) headUp
+  have sourceDown' := scaleBound 14 ((sourceAt j).2.trans_le (orbitLe _)) sourceDown
+  have targetDown' := scaleBound 26 ((targetAt j).2.trans_le (orbitLe _)) targetDown
+  have headDown' := scaleBound 14 ((headAt j).2.trans_le (orbitLe _)) headDown
   rw [weights, denominator]
-  have positive : 0 < 64 * den := Nat.mul_pos (by decide) (Nat.lt_of_lt_of_le Nat.one_pos
+  have divisor : 0 < 64 * den := Nat.mul_pos (by decide) (Nat.lt_of_lt_of_le Nat.one_pos
     (Nat.le_max_left _ _))
   constructor
   · -- The three flag rewards, in units of the common divisor, add up to the weight sum.
-    have sum : ((sourceRewards.getD j 0).toNat + (targetRewards.getD j 0).toNat +
-        (headRewards.getD j 0).toNat) * (64 * den) ≤ base * 54 * num := by
-      rw [Nat.add_mul, Nat.add_mul, Nat.mul_right_comm, Nat.mul_comm (base * num)]
-      generalize base * num = scale at *
+    have sum : ((sourceScaled.1.getD j 0).toNat + (targetScaled.1.getD j 0).toNat +
+        (headScaled.1.getD j 0).toNat) * (64 * den) ≤ 54 * (base * num * s) := by
+      rw [Nat.add_mul, Nat.add_mul]
       omega
-    have := (Nat.le_div_iff_mul_le positive).mpr sum
+    have := (Nat.le_div_iff_mul_le divisor).mpr sum
+    have order : base * s * 54 * num = 54 * (base * num * s) := by ac_rfl
+    rw [order]
     omega
   · omega
 
@@ -459,14 +581,28 @@ private theorem processRewardsAndPenalties_balance_le_of_altair
 
 It moves one balance within the same envelope, read before that update.
 
-The base reward is any bound on each successful read of it at the validator, before the update. -/
+The base reward is any bound on each successful read of it at the validator, before the update.
+
+From PQ the orbit scales the flag deltas by `C / K`. A previous orbit that names `j` names it once,
+with `C ≤ max 1 scale · K`, and the previous set's validators are active in the previous epoch.
+Before PQ the flag terms are unscaled, as `_of_lt_pq` states; `_of_orbitScaleFit` reads the
+premises from well-formed attesting sets. -/
 theorem processRewardsAndPenalties_balance_le_of_inactivityUpdates
     {fork : Fork}
     {state scored after : BeaconState preset fork} (altair : .altair ≤ fork)
     (within : state.RegistryWithinLimit)
+    (prevActive : ∀ pq : .pq ≤ fork, ∀ set,
+      getAttestingSet state pq (getPreviousEpoch state) = .ok set →
+        ∀ index ∈ set.members, ∀ v, state.validators.data[index.toNat]? = some v →
+          isActiveValidator v (getPreviousEpoch state) = true)
     (updated : processInactivityUpdates config state altair = .ok scored)
     (computed : processRewardsAndPenalties config scored = .ok after)
     (j : Nat) (inside : j < state.validators.data.size)
+    {scale : ℕ} (fit : ∀ pq : .pq ≤ fork, ∀ set,
+      getAttestingSet state pq (getPreviousEpoch state) = .ok set →
+        0 < set.orbit.data.toList.countP (·.toNat == j) →
+          set.orbit.data.toList.countP (·.toNat == j) = 1 ∧
+            set.orbitCandidateCount.toNat ≤ max 1 scale * set.orbit.data.size)
     {base : ℕ} (based : ∀ total reward, getBaseRewardTotal config state = .ok total →
       getBaseReward state total j.toUInt64 = .ok reward → reward.toNat ≤ base) :
     let inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
@@ -476,13 +612,17 @@ theorem processRewardsAndPenalties_balance_le_of_inactivityUpdates
       (fun i => isActiveAt state (getPreviousEpoch state) i = true), effective i) / inc)
     let den := max 1 (total / inc)
     let score := (((state.inactivityScores altair).data[j]?).map (·.toNat)).getD 0
+    -- The orbit scales each flag delta by at most `max 1 scale` from PQ, and by one before.
+    let s := if .pq ≤ fork then max 1 scale else 1
     ((after.balances.data[j]?).map (·.toNat)).getD 0 ≤
         ((state.balances.data[j]?).map (·.toNat)).getD 0 +
-          base * (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum * num /
+          base * s * (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum * num /
             (WEIGHT_DENOMINATOR.toNat * den) ∧
       -- The inactivity penalty reads the score before the update plus the score bias.
+      --
+      -- The orbit does not scale it.
       ((state.balances.data[j]?).map (·.toNat)).getD 0 ≤
-        ((after.balances.data[j]?).map (·.toNat)).getD 0 + base +
+        ((after.balances.data[j]?).map (·.toNat)).getD 0 + base * s +
           effective j * (score + config.INACTIVITY_SCORE_BIAS.toNat) /
             (config.INACTIVITY_SCORE_BIAS.toNat *
               (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat) := by
@@ -532,14 +672,111 @@ theorem processRewardsAndPenalties_balance_le_of_inactivityUpdates
       getBaseReward scored t j.toUInt64 = getBaseReward state t j.toUInt64 := by
     unfold getBaseReward getValidator
     simp only [validators]
-  have core := processRewardsAndPenalties_balance_le_of_altair altair within' computed j
-    (by rw [validators]; exact inside) (base := base) fun t reward totalOk read =>
-      based t reward (totalSame ▸ totalOk) (baseSame t ▸ read)
+  -- The update keeps the attesting sets, the registry and the slot, so their facts stay.
+  have prevActive' : ∀ pq : .pq ≤ fork, ∀ set,
+      getAttestingSet scored pq (getPreviousEpoch scored) = .ok set →
+      ∀ index ∈ set.members, ∀ v, scored.validators.data[index.toNat]? = some v →
+        isActiveValidator v (getPreviousEpoch scored) = true := by
+    rw [frame]
+    exact prevActive
+  have fit' : ∀ pq : .pq ≤ fork, ∀ set,
+      getAttestingSet scored pq (getPreviousEpoch scored) = .ok set →
+      0 < set.orbit.data.toList.countP (·.toNat == j) →
+        set.orbit.data.toList.countP (·.toNat == j) = 1 ∧
+          set.orbitCandidateCount.toNat ≤ max 1 scale * set.orbit.data.size := by
+    rw [frame]
+    exact fit
+  have core := processRewardsAndPenalties_balance_le_of_altair altair within' prevActive'
+    computed j (by rw [validators]; exact inside) fit' (base := base)
+    fun t reward totalOk read => based t reward (totalSame ▸ totalOk) (baseSame t ▸ read)
   dsimp only at core
   simp only [active, total, previous, validators, balances] at core
   obtain ⟨up, down⟩ := core
   exact ⟨up, down.trans (Nat.add_le_add_left (Nat.div_le_div_right
     (Nat.mul_le_mul_left _ raised)) _)⟩
+
+/-- Before PQ, the rewards pass after the score update moves one balance within the unscaled
+envelope, read before that update.
+
+No attesting set is read before PQ, so the orbit scales nothing. -/
+theorem processRewardsAndPenalties_balance_le_of_inactivityUpdates_of_lt_pq
+    {fork : Fork}
+    {state scored after : BeaconState preset fork} (altair : .altair ≤ fork) (before : fork < .pq)
+    (within : state.RegistryWithinLimit)
+    (updated : processInactivityUpdates config state altair = .ok scored)
+    (computed : processRewardsAndPenalties config scored = .ok after)
+    (j : Nat) (inside : j < state.validators.data.size)
+    {base : ℕ} (based : ∀ total reward, getBaseRewardTotal config state = .ok total →
+      getBaseReward state total j.toUInt64 = .ok reward → reward.toNat ≤ base) :
+    let inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+    let effective (i : Nat) := ((state.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0
+    let total := activeBalanceTotal state
+    let num := max 1 ((∑ i ∈ (Finset.range state.validators.data.size).filter
+      (fun i => isActiveAt state (getPreviousEpoch state) i = true), effective i) / inc)
+    let den := max 1 (total / inc)
+    let score := (((state.inactivityScores altair).data[j]?).map (·.toNat)).getD 0
+    ((after.balances.data[j]?).map (·.toNat)).getD 0 ≤
+        ((state.balances.data[j]?).map (·.toNat)).getD 0 +
+          base * (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum * num /
+            (WEIGHT_DENOMINATOR.toNat * den) ∧
+      ((state.balances.data[j]?).map (·.toNat)).getD 0 ≤
+        ((after.balances.data[j]?).map (·.toNat)).getD 0 + base +
+          effective j * (score + config.INACTIVITY_SCORE_BIAS.toNat) /
+            (config.INACTIVITY_SCORE_BIAS.toNat *
+              (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat) := by
+  have bound := processRewardsAndPenalties_balance_le_of_inactivityUpdates altair within
+    (fun pq => absurd pq (Nat.not_le_of_lt before)) updated computed j inside (scale := 1)
+    (fun pq => absurd pq (Nat.not_le_of_lt before)) based
+  simpa only [Nat.max_self, ite_self, Nat.mul_one] using bound
+
+/-- From Altair, the rewards pass after the score update moves one balance within the envelope
+scaled by `max 1 scale` from PQ, for well-formed attesting sets and `OrbitScaleFit`.
+
+Well-formed sets give an orbit without repeats and active members; the fit gives `C ≤ scale · K`.
+-/
+theorem processRewardsAndPenalties_balance_le_of_inactivityUpdates_of_orbitScaleFit
+    {fork : Fork}
+    {state scored after : BeaconState preset fork} (altair : .altair ≤ fork)
+    (within : state.RegistryWithinLimit) (wellFormed : AttestingSetsWellFormed state)
+    {scale : ℕ} (fit : ∀ pq : .pq ≤ fork, OrbitScaleFit state pq scale)
+    (updated : processInactivityUpdates config state altair = .ok scored)
+    (computed : processRewardsAndPenalties config scored = .ok after)
+    (j : Nat) (inside : j < state.validators.data.size)
+    {base : ℕ} (based : ∀ total reward, getBaseRewardTotal config state = .ok total →
+      getBaseReward state total j.toUInt64 = .ok reward → reward.toNat ≤ base) :
+    let inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+    let effective (i : Nat) := ((state.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0
+    let total := activeBalanceTotal state
+    let num := max 1 ((∑ i ∈ (Finset.range state.validators.data.size).filter
+      (fun i => isActiveAt state (getPreviousEpoch state) i = true), effective i) / inc)
+    let den := max 1 (total / inc)
+    let score := (((state.inactivityScores altair).data[j]?).map (·.toNat)).getD 0
+    let s := if .pq ≤ fork then max 1 scale else 1
+    ((after.balances.data[j]?).map (·.toNat)).getD 0 ≤
+        ((state.balances.data[j]?).map (·.toNat)).getD 0 +
+          base * s * (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum * num /
+            (WEIGHT_DENOMINATOR.toNat * den) ∧
+      ((state.balances.data[j]?).map (·.toNat)).getD 0 ≤
+        ((after.balances.data[j]?).map (·.toNat)).getD 0 + base * s +
+          effective j * (score + config.INACTIVITY_SCORE_BIAS.toNat) /
+            (config.INACTIVITY_SCORE_BIAS.toNat *
+              (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat) :=
+  processRewardsAndPenalties_balance_le_of_inactivityUpdates altair within
+    (fun pq set read index member v found =>
+      wellFormed.active pq (getPreviousEpoch state) set read index member v found)
+    updated computed j inside
+    (fun pq set read hit => by
+      obtain ⟨nodup, -⟩ := wellFormed.orbit pq read
+      obtain ⟨-, -, scaled⟩ := fit pq set read
+      -- No repeats: at most one orbit entry names `j`.
+      have once : set.orbit.data.toList.countP (·.toNat == j) ≤ 1 := by
+        refine Nat.le_trans ?_ (List.nodup_iff_count_le_one.mp nodup j.toUInt64)
+        refine List.countP_mono_left fun index _ named => ?_
+        rw [beq_iff_eq] at named
+        subst named
+        simp
+      exact ⟨by omega, scaled.trans (Nat.mul_le_mul_right _ (Nat.le_max_right _ _))⟩)
+    based
 
 /-- Take a run that ends one epoch after it starts.
 
