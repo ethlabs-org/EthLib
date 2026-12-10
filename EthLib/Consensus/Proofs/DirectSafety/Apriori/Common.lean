@@ -83,7 +83,8 @@ theorem composition_conditional_of_call_ledger
       have missing : c ∩ recentKeys one.state.state = ∅ ∧
           c ∩ recentKeys two.state.state = ∅ := by
         by_cases later : (getCurrentEpoch x.state).toNat < cutoff
-        · exact absence shared left right genesis parameters one two later
+        · exact absence shared left right genesis parameters
+            (Nat.lt_trans earlyA (by decide)) (Nat.lt_trans earlyB (by decide)) one two later
         · have empty : c = ∅ := by simp [c, exitedBefore, cutoff, Nat.le_of_not_gt later]
           simp [empty]
       have ledger := callLedger shared left right parameters genesis caps aligned twoSlots
@@ -142,6 +143,7 @@ theorem selected_call_commonLedger {g x y : ForkedBeaconState preset}
 
 /-- A successful checked active-index read identifies the validator behind every selected key. -/
 private theorem cached_active_member {fork : Fork} {s : BeaconState preset fork}
+    (inRange : AttestingSetsInRange s) (sets : AttestingSetsActive s)
     {epoch : Epoch} {indices : List ValidatorIndex}
     (checked : getActiveValidatorIndicesChecked s epoch = .ok indices)
     {key : Cryptography.Bls.BLSPubkey}
@@ -151,17 +153,19 @@ private theorem cached_active_member {fork : Fork} {s : BeaconState preset fork}
   simp only [keysAt, List.mem_toFinset, List.mem_filterMap] at member
   obtain ⟨i, active, found⟩ := member
   rw [← getActiveValidatorIndicesChecked_ok checked] at active
-  obtain ⟨v, read, active⟩ := (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mp active
+  obtain ⟨v, read, active⟩ :=
+    (mem_iff_of_getActiveValidatorIndicesChecked_ok inRange checked).mp active
   -- An attesting key is active.
   exact ⟨i.toNat, v, read, by simpa [read] using found,
-    isActiveValidator_of_isAttestingAtFork read active⟩
+    isActiveValidator_of_isAttestingAtFork sets read active⟩
 
 /-- Assigned exits before the selected cutoff cannot reappear in a call's recent support. -/
 private theorem selected_call_absence {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y)
     (genesis : Genesis (config := config) (checks := checks) g)
     (parameters : Parameters preset) (call : QuorumCall (shared.append tail))
-    (cutoff : Nat) (later : (getCurrentEpoch x.state).toNat < cutoff)
+    (formed : AttestingSetsWellFormed call.before.state) (cutoff : Nat)
+    (later : (getCurrentEpoch x.state).toNat < cutoff)
     (lower : cutoff ≤ call.target.epoch.toNat) :
     exitedBefore x cutoff ∩ recentKeys call.cached = ∅ := by
   have positive : 0 < preset.SLOTS_PER_EPOCH.toNat := parameters.slots
@@ -171,6 +175,16 @@ private theorem selected_call_absence {g x y : ForkedBeaconState preset}
   obtain ⟨pre, _, _⟩ := tail.contains_split (.slot call.advanced)
     (call_after_reference shared tail parameters cutoff starts call lower)
   obtain ⟨_, _, _, _, validators, _⟩ := call.toEpochCall.selected_prefix
+  -- Caching the slot keeps the attesting sets and the registry, so they stay well formed.
+  have kept : SetsKept call.before.state call.cached := by
+    obtain ⟨_, cachedEq⟩ := processSlot_ok call.cachedOk
+    exact ⟨by rw [cachedEq], by rw [cachedEq]⟩
+  have inRange : AttestingSetsInRange call.cached :=
+    AttestingSetsInRange.of_kept kept (by rw [validators]) formed.inRange
+  have sets : AttestingSetsActive call.cached := fun pq epoch attestingSet readOk => by
+    rw [kept.getAttestingSet_eq] at readOk
+    rw [validators]
+    exact formed.active pq epoch attestingSet readOk
   have unique := call.toEpochCall.pubkeysDistinct genesis
   have epochLower : cutoff ≤ (getCurrentEpoch call.cached).toNat := by
     have target := call.targetEpoch
@@ -185,7 +199,8 @@ private theorem selected_call_absence {g x y : ForkedBeaconState preset}
           .ok indices := by
     by_cases early : call.before.fork < .altair
     · exact ⟨_, getActiveValidatorIndicesChecked_of_within
-        (call.cached.validators.bound (Nat.lt_trans early (by decide))) _⟩
+        (call.cached.validators.bound (Nat.lt_trans early (by decide)))
+        (AttestingSetHeld.of_lt (Nat.lt_trans early (by decide)) _ _)⟩
     · rcases processJustificationAndFinalization_reads call.weighedOk with small | reads
       · exact False.elim ((Nat.not_le_of_gt call.later) small.1)
       · obtain ⟨_, previous, _, _, _, _, counted, _⟩ := reads
@@ -216,7 +231,8 @@ private theorem selected_call_absence {g x y : ForkedBeaconState preset}
   -- Across the run an assigned exit is kept or lowered, at every fork.
   --
   -- An earlier exit only sharpens the clash with recent activity.
-  obtain ⟨v, read, life⟩ := pre.registryLifecycleTo.validators i old found
+  obtain ⟨v, read, life⟩ :=
+    (pre.registryLifecycleTo_of_genesis shared genesis).validators i old found
   obtain ⟨w, wRead, keySame⟩ := validators_getElem?_of_validatorKeys_prefix
     (validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps).1 found
   have equal : w = v := Option.some.inj (wRead.symm.trans read)
@@ -231,14 +247,14 @@ private theorem selected_call_absence {g x y : ForkedBeaconState preset}
   have previous := getPreviousEpoch_toNat call.cached
   obtain ⟨recent, _⟩ := Finset.mem_filter.mp recent
   rcases Finset.mem_union.mp recent with active | active
-  · obtain ⟨j, z, readZ, keyZ, active⟩ := cached_active_member currentRead active
+  · obtain ⟨j, z, readZ, keyZ, active⟩ := cached_active_member inRange sets currentRead active
     have same := identify readZ keyZ
     rw [same] at active
     simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq,
       UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt] at active
     omega
   · obtain ⟨indices, checked⟩ := previousRead
-    obtain ⟨j, z, readZ, keyZ, active⟩ := cached_active_member checked active
+    obtain ⟨j, z, readZ, keyZ, active⟩ := cached_active_member inRange sets checked active
     have same := identify readZ keyZ
     rw [same] at active
     simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq,
@@ -247,13 +263,53 @@ private theorem selected_call_absence {g x y : ForkedBeaconState preset}
 
 theorem cachedAbsence_proved :
     CachedAbsenceProducer (preset := preset) (config := config) (checks := checks) := by
-  intro g x a b shared left right genesis parameters one two later
+  intro g x a b shared left right genesis parameters earlyA earlyB one two later
+  -- Before PQ every attesting set is well formed.
   have selected (call : EitherCall (shared.append left) (shared.append right))
       (lower : min one.targetEpoch two.targetEpoch ≤ call.targetEpoch) :
       exitedBefore x (min one.targetEpoch two.targetEpoch) ∩ recentKeys call.state.state = ∅ := by
     cases call with
-    | inl call => exact selected_call_absence shared left genesis parameters call _ later lower
-    | inr call => exact selected_call_absence shared right genesis parameters call _ later lower
+    | inl call =>
+      obtain ⟨_, tail, _⟩ := call.toEpochCall.selected_prefix
+      exact selected_call_absence shared left genesis parameters call
+        (.of_lt (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) earlyA) _) _ later
+        lower
+    | inr call =>
+      obtain ⟨_, tail, _⟩ := call.toEpochCall.selected_prefix
+      exact selected_call_absence shared right genesis parameters call
+        (.of_lt (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) earlyB) _) _ later
+        lower
+  exact ⟨selected one (Nat.min_le_left _ _), selected two (Nat.min_le_right _ _)⟩
+
+/-- `cachedAbsence_proved` at every fork, when the seed lookahead fits.
+
+The run from genesis then keeps the attesting sets well formed.
+
+PQ form. -/
+theorem cachedAbsence_of_lookahead
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {g x a b : ForkedBeaconState preset}
+    (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
+    (genesis : Genesis (config := config) (checks := checks) g) (parameters : Parameters preset)
+    (one two : EitherCall (shared.append left) (shared.append right))
+    (later : (getCurrentEpoch x.state).toNat < min one.targetEpoch two.targetEpoch) :
+    exitedBefore x (min one.targetEpoch two.targetEpoch) ∩ recentKeys one.state.state = ∅ ∧
+      exitedBefore x (min one.targetEpoch two.targetEpoch) ∩ recentKeys two.state.state = ∅ := by
+  -- From genesis the run up to each call keeps its attesting sets well formed.
+  have selected (call : EitherCall (shared.append left) (shared.append right))
+      (lower : min one.targetEpoch two.targetEpoch ≤ call.targetEpoch) :
+      exitedBefore x (min one.targetEpoch two.targetEpoch) ∩ recentKeys call.state.state = ∅ := by
+    cases call with
+    | inl call =>
+      obtain ⟨pre, _⟩ := call.toEpochCall.selected_prefix
+      exact selected_call_absence shared left genesis parameters call
+        (pre.attestingSetsWellFormed lookahead (.of_lt (by rw [genesis.phase0]; decide) _)) _
+        later lower
+    | inr call =>
+      obtain ⟨pre, _⟩ := call.toEpochCall.selected_prefix
+      exact selected_call_absence shared right genesis parameters call
+        (pre.attestingSetsWellFormed lookahead (.of_lt (by rw [genesis.phase0]; decide) _)) _
+        later lower
   exact ⟨selected one (Nat.min_le_left _ _), selected two (Nat.min_le_right _ _)⟩
 
 /-- The selected conflicting quorums transfer any reduced unslashed reference through the core. -/
@@ -645,7 +701,7 @@ theorem penaltyProducer_pre {g x y : ForkedBeaconState preset}
       notElectra
   refine (List.sum_le_sum fun e _ => producer_le_cohort x
     (run_justified_separated shared genesis).1.registryIndexable
-    (x.state.attesterRecordsUnique_of_lt (Nat.lt_trans before (by decide)))
+    (AttestingSetsWellFormed.of_lt (Nat.lt_trans before (by decide)) x.state).nodup
     (floorPenaltyDebit · e)).trans ?_
   refine pre_run_penalties_upto shared tail high supported early ?_ (ix x y + 1) ?_ replayed
   · intro u head _ prior total read
@@ -680,7 +736,12 @@ private theorem scheduled_effective_le_cap {g x y : ForkedBeaconState preset}
     effectiveAt y i ≤ (withdrawalMaxEffectiveBalance preset x.fork v).toNat := by
   obtain ⟨genesis, _, caps, _, early, endEpoch, guard⟩ := supported
   obtain ⟨w, read, credentials⟩ := tail.compounding_of_exit_assigned caps i v found assigned
-  have cap := (shared.append tail).effectiveBalance_capped genesis caps w
+  -- The window ends before Gloas, so no cap reads the PQ maximum.
+  have yEarly : y.fork < .pq := Nat.lt_trans early (by decide)
+  have yNotPq : ¬ Fork.pq ≤ y.fork := Nat.not_le_of_gt yEarly
+  have xNotPq : ¬ Fork.pq ≤ x.fork := fun pq =>
+    yNotPq (Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps))
+  have cap := (shared.append tail).effectiveBalance_capped_of_lt_pq genesis caps yEarly w
       (Array.mem_of_getElem? read)
   have atEnd : effectiveAt y i = w.effectiveBalance.toNat := by simp [effectiveAt, read]
   -- Before Electra, the guard keeps the whole window before the fork.
@@ -692,8 +753,8 @@ private theorem scheduled_effective_le_cap {g x y : ForkedBeaconState preset}
     rcases regime with electra | before
     · have later : Fork.pectra ≤ y.fork :=
         Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)
-      simp only [withdrawalMaxEffectiveBalance, later, electra, ↓reduceIte,
-        getMaxEffectiveBalance]
+      simp only [withdrawalMaxEffectiveBalance, later, electra, yNotPq, xNotPq, decide_false,
+        Bool.false_and, Bool.false_eq_true, ↓reduceIte, getMaxEffectiveBalance]
       by_cases compound : hasCompoundingWithdrawalCredential w = true
       · simp only [compound, credentials compound, ↓reduceIte]
         exact UInt64.le_refl _
@@ -704,7 +765,8 @@ private theorem scheduled_effective_le_cap {g x y : ForkedBeaconState preset}
     · have xBefore := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) before
       have yNot : ¬ Fork.pectra ≤ y.fork := Nat.not_le_of_gt before
       have xNot : ¬ Fork.pectra ≤ x.fork := Nat.not_le_of_gt xBefore
-      simp only [withdrawalMaxEffectiveBalance, yNot, xNot, ↓reduceIte]
+      simp only [withdrawalMaxEffectiveBalance, yNot, xNot, yNotPq, xNotPq, decide_false,
+        Bool.false_and, Bool.false_eq_true, ↓reduceIte]
       exact UInt64.le_refl _
   rw [atEnd]
   exact (UInt64.le_iff_toNat_le.mp cap).trans (UInt64.le_iff_toNat_le.mp kept)
@@ -1578,7 +1640,7 @@ theorem TaggedPass.unique {fork : Fork} {next : Epoch} {s t t' : BeaconState pre
       cases found.symm.trans found'
       rw [slashed'] at unslashed
       cases unslashed
-    | paid found' _ due _ _ _ _ _ =>
+    | paid found' _ due _ _ _ _ =>
       cases found.symm.trans found'
       have lower := UInt64.lt_iff_toNat_lt.mp later
       have upper := UInt64.le_iff_toNat_le.mp due
@@ -1592,11 +1654,11 @@ theorem TaggedPass.unique {fork : Fork} {next : Epoch} {s t t' : BeaconState pre
     | slashed _ _ rest' =>
       obtain ⟨rfl, rfl, rfl, rfl⟩ := ih rest'
       exact ⟨rfl, rfl, rfl, rfl⟩
-    | paid found' unslashed' _ _ _ _ _ _ =>
+    | paid found' unslashed' _ _ _ _ _ =>
       cases found.symm.trans found'
       rw [slashed] at unslashed'
       cases unslashed'
-  | paid found unslashed due balance debited credited raised _ ih =>
+  | paid found unslashed due balance debited credited _ ih =>
     cases two with
     | waiting found' _ later' =>
       cases found.symm.trans found'
@@ -1607,12 +1669,11 @@ theorem TaggedPass.unique {fork : Fork} {next : Epoch} {s t t' : BeaconState pre
       cases found.symm.trans found'
       rw [slashed'] at unslashed
       cases unslashed
-    | paid found' _ _ balance' debited' credited' raised' rest' =>
+    | paid found' _ _ balance' debited' credited' rest' =>
       cases found.symm.trans found'
       cases balance.symm.trans balance'
       cases debited.symm.trans debited'
       cases credited.symm.trans credited'
-      cases raised.symm.trans raised'
       obtain ⟨rfl, rfl, rfl, rfl⟩ := ih rest'
       exact ⟨rfl, rfl, rfl, rfl⟩
 
@@ -1761,13 +1822,15 @@ theorem reservedFrame_initial {g x : ForkedBeaconState preset}
     (atPq : .pq ≤ x.fork → ∀ (i : Nat) (v : Validator), x.state.validators.data[i]? = some v →
       ∀ epoch, (epoch = getCurrentEpoch x.state ∨ epoch = getPreviousEpoch x.state) →
       isActiveValidator v epoch = true →
-      isAttestingAtFork x.state (UInt64.ofNat i) v epoch = true) :
+      isAttestingAtFork x.state (UInt64.ofNat i) v epoch = true)
+    -- From PQ each attesting key is active; `Run.attestingSetsWellFormed` gives it.
+    (sets : AttestingSetsActive x.state) :
     ∃ owned : Ownership, OwnedInitial x high owned ∧
       ReservedFrame (config := config) (checks := checks) x high rounding x x
         (getCurrentEpoch x.state) (getCurrentEpoch x.state)
         (initialTags (x.state.pendingConsolidations electraX).data.toList) owned owned ∧
       EndpointCoverAll x x owned ∧ FutureEffectiveCover x x owned := by
-  obtain ⟨_, rfl, initial, reserve⟩ := initialOwnership_exists shared genesis high atPq
+  obtain ⟨_, rfl, initial, reserve⟩ := initialOwnership_exists shared genesis high atPq sets
   have queueEq : pendingQueue x = (x.state.pendingConsolidations electraX).data.toList := by
     simp only [pendingQueue, electraX, ↓reduceDIte]
   have erasure : QueueErasure (initialTags (x.state.pendingConsolidations electraX).data.toList)
