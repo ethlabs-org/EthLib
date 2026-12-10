@@ -67,9 +67,9 @@ theorem Execution.mem_supportersOf_of_latest_signed {anchor : Store preset fork}
     (aboveAnchor : anchorBlock.slot ≤ rootBlock.slot) {state : BeaconState preset fork}
     -- The voters of fork choice in the state, which `supportersOf` counts.
     {balances : List (ValidatorIndex × Gwei)}
-    (read : ((e.world k).state w).forkChoiceBalances config state = .ok balances)
+    (read : Store.forkChoiceBalances state = .ok balances)
     (voter : v ∈ (balances.map (·.1)).toFinset) :
-    v ∈ ((e.world k).state w).supportersOf config state ⟨root, .pending⟩ ∨
+    v ∈ ((e.world k).state w).supportersOf state ⟨root, .pending⟩ ∨
     ∃ u ∈ J, ∃ v ∈ J, ∃ n m, (e.world n).time ≤ last ∧ (e.world m).time ≤ last ∧
       ∃ root collision, Store.findBlockCollision ((e.world n).state u)
         ((e.world m).state v) [root] = some collision := by
@@ -497,7 +497,7 @@ theorem Execution.mem_supportersOf_of_duty_interval_core {Δ : ℕ} (sync : e.Sy
     {state : BeaconState preset fork} {v : ValidatorIndex} (honest : v ∈ J)
     -- The voters of fork choice in the state, which `supportersOf` counts.
     {balances : List (ValidatorIndex × Gwei)}
-    (read : ((e.world k).state w).forkChoiceBalances config state = .ok balances)
+    (read : Store.forkChoiceBalances state = .ok balances)
     (voter : v ∈ (balances.map (·.1)).toFinset)
     -- From PQ the duty slot is in the upgrade epoch or later (spec 11946ee99).
     --
@@ -505,7 +505,7 @@ theorem Execution.mem_supportersOf_of_duty_interval_core {Δ : ℕ} (sync : e.Sy
     (duty : ∃ slot committeeIndex, begin ≤ slot ∧ slot < next ∧
       assignment.committee v slot = some committeeIndex ∧
       (.pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset slot)) :
-    (v ∈ ((e.world k).state w).supportersOf config state ⟨root, .pending⟩ ∨
+    (v ∈ ((e.world k).state w).supportersOf state ⟨root, .pending⟩ ∨
       ((e.world k).state w).isAncestor
         ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩
         ⟨root, .pending⟩ = .ok true) ∨
@@ -613,13 +613,13 @@ private theorem Execution.mem_supportersOf_of_duty_epoch_core {Δ : ℕ} (sync :
     {state : BeaconState preset fork} {v : ValidatorIndex} (honest : v ∈ J)
     -- The voters of fork choice in the state, which `supportersOf` counts.
     {balances : List (ValidatorIndex × Gwei)}
-    (read : ((e.world k).state w).forkChoiceBalances config state = .ok balances)
+    (read : Store.forkChoiceBalances state = .ok balances)
     (voter : v ∈ (balances.map (·.1)).toFinset)
     (duty : ∃ slot committeeIndex, begin ≤ slot ∧ slot < next ∧
       assignment.committee v slot = some committeeIndex)
     -- From PQ the interval starts in the upgrade epoch or later (spec 11946ee99).
     (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset begin) :
-    (v ∈ ((e.world k).state w).supportersOf config state ⟨root, .pending⟩ ∨
+    (v ∈ ((e.world k).state w).supportersOf state ⟨root, .pending⟩ ∨
       ((e.world k).state w).isAncestor
         ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩
         ⟨root, .pending⟩ = .ok true) ∨
@@ -788,13 +788,13 @@ theorem Execution.mem_supportersOf_of_duty_epoch {Δ : ℕ} (sync : e.Synchronou
     {state : BeaconState preset fork} {v : ValidatorIndex} (honest : v ∈ J)
     -- The voters of fork choice in the state, which `supportersOf` counts.
     {balances : List (ValidatorIndex × Gwei)}
-    (read : ((e.world k).state w).forkChoiceBalances config state = .ok balances)
+    (read : Store.forkChoiceBalances state = .ok balances)
     (voter : v ∈ (balances.map (·.1)).toFinset)
     (duty : ∃ slot committeeIndex, begin ≤ slot ∧ slot < next ∧
       assignment.committee v slot = some committeeIndex)
     -- From PQ the interval starts in the upgrade epoch or later (spec 11946ee99).
     (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset begin) :
-    (v ∈ ((e.world k).state w).supportersOf config state ⟨root, .pending⟩ ∨
+    (v ∈ ((e.world k).state w).supportersOf state ⟨root, .pending⟩ ∨
       ((e.world k).state w).isAncestor
         ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩
         ⟨root, .pending⟩ = .ok true) ∨
@@ -1070,7 +1070,7 @@ private theorem Execution.isAncestor_getHead_of_duty_epoch_core {Δ : ℕ} (sync
       -- From PQ the epoch is the upgrade epoch or later (spec 11946ee99).
       (.pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset begin) ∧
       -- The voters of fork choice in the justified state carry the majority.
-      ∃ balances, ((e.world k).state w).forkChoiceBalances config state = .ok balances ∧
+      ∃ balances, Store.forkChoiceBalances state = .ok balances ∧
       Models.stake (fun v => balanceAt state v.toNat) (balances.map (·.1)).toFinset +
           ((e.world k).state w).boostScore config <
         2 * Models.stake (fun v => balanceAt state v.toNat)
@@ -1109,7 +1109,7 @@ private theorem Execution.isAncestor_getHead_of_duty_epoch_core {Δ : ℕ} (sync
   have supported : ∀ v ∈ (balances.map (·.1)).toFinset, v ∈ J →
       (∃ slot committeeIndex, begin ≤ slot ∧ slot < next ∧
         assignment.committee v slot = some committeeIndex) →
-      v ∈ ((e.world k).state w).supportersOf config state ⟨root, .pending⟩ := by
+      v ∈ ((e.world k).state w).supportersOf state ⟨root, .pending⟩ := by
     intro v voter honest duty
     rcases e.mem_supportersOf_of_duty_epoch_core sync slots admitted fits prompt
       anchored anchorSlot anchorBoundary start started chain nonzero votes beginOk nextOk
@@ -1212,7 +1212,7 @@ theorem Execution.isAncestor_getHead_of_duty_epoch {Δ : ℕ} (sync : e.Synchron
       -- From PQ the epoch is the upgrade epoch or later (spec 11946ee99).
       (.pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset begin) ∧
       -- The voters of fork choice in the justified state carry the majority.
-      ∃ balances, ((e.world k).state w).forkChoiceBalances config state = .ok balances ∧
+      ∃ balances, Store.forkChoiceBalances state = .ok balances ∧
       Models.stake (fun v => balanceAt state v.toNat) (balances.map (·.1)).toFinset +
           ((e.world k).state w).boostScore config <
         2 * Models.stake (fun v => balanceAt state v.toNat)
@@ -1324,13 +1324,13 @@ theorem Execution.mem_supportersOf_of_duty_epoch_or_accountable {Δ : ℕ} (sync
     {state : BeaconState preset fork} {v : ValidatorIndex} (honest : v ∈ J)
     -- The voters of fork choice in the state, which `supportersOf` counts.
     {balances : List (ValidatorIndex × Gwei)}
-    (read : ((e.world k).state w).forkChoiceBalances config state = .ok balances)
+    (read : Store.forkChoiceBalances state = .ok balances)
     (voter : v ∈ (balances.map (·.1)).toFinset)
     (duty : ∃ slot committeeIndex, begin ≤ slot ∧ slot < next ∧
       assignment.committee v slot = some committeeIndex)
     -- From PQ the interval starts in the upgrade epoch or later (spec 11946ee99).
     (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset begin) :
-    ((v ∈ ((e.world k).state w).supportersOf config state ⟨root, .pending⟩ ∨
+    ((v ∈ ((e.world k).state w).supportersOf state ⟨root, .pending⟩ ∨
       ((e.world k).state w).isAncestor
         ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩
         ⟨root, .pending⟩ = .ok true) ∨
@@ -1449,7 +1449,7 @@ theorem Execution.isAncestor_getHead_of_duty_epoch_or_accountable {Δ : ℕ} (sy
       -- From PQ the epoch is the upgrade epoch or later (spec 11946ee99).
       (.pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset begin) ∧
       -- The voters of fork choice in the justified state carry the majority.
-      ∃ balances, ((e.world k).state w).forkChoiceBalances config state = .ok balances ∧
+      ∃ balances, Store.forkChoiceBalances state = .ok balances ∧
       Models.stake (fun v => balanceAt state v.toNat) (balances.map (·.1)).toFinset +
           ((e.world k).state w).boostScore config <
         2 * Models.stake (fun v => balanceAt state v.toNat)
