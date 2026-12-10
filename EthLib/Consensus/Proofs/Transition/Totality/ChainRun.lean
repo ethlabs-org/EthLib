@@ -588,7 +588,7 @@ theorem processSlotsAcross_exists_ok_of_chain_mainnet {startEpoch blocks count :
 
 /-! ## Mainnet chains at PQ -/
 
-/-- The step of a block on a mainnet chain that reaches PQ, at a budget of `2^57` Gwei.
+/-- The step of a block on a mainnet chain with PQ blocks, at a budget of `2^57` Gwei.
 
 It is the mainnet step with the orbit's charge under `TotalActiveFloor` (a scenario assumption,
 PQ-FORK r981): the block bound `orbitFloorBound` at the 8192 ETH cap, about `1.34 · 10^15` Gwei of
@@ -771,11 +771,13 @@ theorem PqBlockCharge.of_floor {fork : Fork} {forked : ForkedBeaconState preset}
       orbitFlagBound_le_floor ejection facts.1 facts.2.1 facts.2.2,
     orbitFlagBound_le_floor ejection (afterFloor pq).1 (afterFloor pq).2.1 (afterFloor pq).2.2⟩
 
-/-- On mainnet, after a chain of blocks that may reach PQ, the advance succeeds, over 2078 epochs.
+/-- On mainnet, after a chain of blocks that may be at PQ, the advance succeeds, over 2078 epochs.
 
 The chain's blocks charge the orbit within `orbitFloorBound` at the 8192 ETH cap, which
 `PqBlockCharge.of_floor` gives under the scenario assumption `TotalActiveFloor` (PQ-FORK r981).
-From PQ each epoch end meets its open inputs (`PqEpochsOpen`). -/
+
+It covers PQ blocks and advances that reach no PQ epoch end: a PQ epoch end takes `PqEpochsOpen`,
+whose rewards fit at the PQ cap does not hold on mainnet (PQ-FORK r987). -/
 theorem processSlotsAcross_exists_ok_of_chain_pqMainnet {startEpoch blocks count : Nat}
     {spent : ChainSpend}
     {forked reached : ForkedBeaconState Preset.mainnet} {slot : Slot}

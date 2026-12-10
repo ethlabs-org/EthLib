@@ -3613,9 +3613,9 @@ least the ejection balance each, against the base-reward total: `C · EJECTION_B
 
 These are the two reads of the orbit's flag charge (`orbitFlagBound`).
 
-This is a scenario assumption, not a run fact. An ejected validator stays an active, unslashed
-candidate until its exit epoch, and in a long exit queue its effective balance keeps falling below
-the ejection balance (PQ-FORK, r980/r981). -/
+This is a scenario assumption, not a run fact: nothing in the transition keeps the candidates'
+effective balances, on average, at or above the ejection balance, and an ejected validator stays an
+active, unslashed candidate until its exit epoch (PQ-FORK, r980, r981, r987). -/
 def TotalActiveFloor (config : Config) (state : BeaconState preset fork) : Prop :=
   ∀ (pq : .pq ≤ fork) (epoch : Epoch), epoch = getPreviousEpoch state ∨ epoch = getCurrentEpoch state →
     ∀ (attestingSet : AttestingSet preset) (total : Gwei),
