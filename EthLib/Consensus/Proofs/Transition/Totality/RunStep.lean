@@ -356,8 +356,8 @@ end Facts
 
 /-- From PQ, what the epoch of a run reads beyond the conditions of the run.
 
-- The flag numerator uses the square root of the base reward total with zero slack.
-  The mainnet chain fit holds at the 8192 ETH cap and a budget of `2^57` Gwei (r987).
+- The mainnet flag numerator uses the registry budget to bound previous participants.
+  The cached 13 ETH floor bounds the rate at the 8192 ETH cap (`cf229747e`, r1042).
   The run also requires the score horizon and the ceiling after the rewards.
 - The supply room with the orbit's issuance bound.
 - The PQ inputs of the epoch that the run does not give. The run gives the window, the fit of
