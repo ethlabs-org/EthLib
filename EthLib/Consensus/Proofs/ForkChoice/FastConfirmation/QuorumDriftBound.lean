@@ -291,6 +291,7 @@ theorem quorumDrift_le_quorumReserve
              min (pc v + deposit v) (below v)) :=
     by
       have fallLe := effectiveFall_le genesis history edge tailP tailS caps bands withdrawDelay
+        (fun pq => absurd pq (Nat.not_le_of_lt early))
         (fun pq => absurd pq (Nat.not_le_of_lt early)) hysteresis within middleEpoch callEpoch next
         single counted (fun v => pc v + deposit v)
         (fun v => (lossSide v).trans (by

@@ -6,6 +6,7 @@ public import EthLib.Consensus.Proofs.Transition.PartialWithdrawalQueue
 public import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 public import EthLib.Consensus.Proofs.Transition.FfgStake
 import EthLib.Consensus.Proofs.Transition.ActiveKept
+import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
 import EthLib.Consensus.Proofs.Transition.BalanceCappedWithdrawals
 import EthLib.Consensus.Proofs.Transition.BuilderPayments
@@ -2739,6 +2740,9 @@ theorem effectiveFall_le
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- From PQ, the withdrawability delays fit the upgrade to PQ.
     (delays : .pq ≤ R.fork → config.UpgradeDelayFits)
+    -- From PQ, the seed lookahead keeps each attesting-set member in the registry.
+    (lookahead : .pq ≤ R.fork →
+      preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     -- The hysteresis holds at `R`.
     --
     -- The registry at `y` is within its limit.
@@ -2861,11 +2865,17 @@ theorem effectiveFall_le
       fun i => run_activeKept_of_same_epoch run same _ (UInt64.le_refl _) i⟩
   obtain ⟨⟨-, keysP, committeeP⟩, keptP, growsP, activeP⟩ :=
     readsAt (boundary.append tailP) callEpoch
+  -- Each member of `R`'s attesting sets names one of its validators.
+  have inRangeR : AttestingSetsInRange R.state := by
+    by_cases pq : Fork.pq ≤ R.fork
+    · exact (Run.attestingSetsWellFormed (lookahead pq) history
+        (.of_lt (by rw [genesis.phase0]; decide) _)).inRange
+    · exact .of_lt (Nat.lt_of_not_le pq) _
   -- Every state of the epoch reads the total of `R`, errors included.
   have totalAt : ∀ {w : ForkedBeaconState preset} (run : Run config checks R w),
       getCurrentEpoch w.state = getCurrentEpoch R.state →
       getTotalActiveBalance w.state = getTotalActiveBalance R.state :=
-    fun run same => run.totalActive_of_same_epoch same
+    fun run same => run.totalActive_of_same_epoch same inRangeR
   have totalP : getTotalActiveBalance state = getTotalActiveBalance R.state :=
     totalAt (boundary.append tailP) callEpoch
   -- Every state of the epoch reads the base reward total of `R`, errors included.
