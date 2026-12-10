@@ -2057,8 +2057,10 @@ private theorem FloorTrace.slot_transport {g x y : ForkedBeaconState preset}
   obtain ⟨u, found, life⟩ := (registryLifecycle_advanceSlot early advanceOk).validators i v initial
   have kept : effectiveAt y i = effectiveAt ⟨x.fork, advanced⟩ i := by
     rcases route with (activated | electra) | fixed
-    · exact balanceDrift_upgrades_active upgrades i u found
+    · -- The slot ends before PQ, so no merge runs.
+      exact balanceDrift_upgrades_active upgrades i u found
         (by rwa [life.activationEpoch activated])
+        fun _ post _ reached _ => absurd (congrArg (·.fork) reached ▸ endEarly) (by decide)
     · simp only [effectiveAt, processUpgrades_validators_of_electra (s := ⟨x.fork, advanced⟩)
         electra upgrades endEarly]
     · rw [processUpgrades_eq_of_fork_le upgrades fixed]
