@@ -489,4 +489,68 @@ theorem nonExitOmitted_of_lt (before : fork < .pq) (source : BeaconState preset 
   have late : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
   simp only [nonExitOmitted, late, ↓reduceIte]
 
+/-! ## The core chain of the window -/
+
+/-- The core that the update at epoch `E` writes for `E + 2`, against the core of `E + 1` that it
+reads: what leaves, together with the balance it keeps, fits the stake that left the candidates
+and the update's budget (`updateCore_removed_left`). The update keeps the registry. -/
+theorem processAttestingSetUpdate_removed {config : Config}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) {update after : BeaconState preset fork}
+    {pq : .pq ≤ fork} (computed : processAttestingSetUpdate config update pq = .ok after)
+    {churn : ℕ} (churnLe : ∀ limit, getCoreEntryChurnLimit config update = .ok limit →
+      limit.toNat ≤ churn) :
+    ∃ (previousEpoch epoch : Epoch) (previous written : AttestingSet preset),
+      previousEpoch.toNat = (getCurrentEpoch update).toNat + 1 ∧
+      epoch.toNat = (getCurrentEpoch update).toNat + 2 ∧
+      getAttestingSet update pq previousEpoch = .ok previous ∧
+      getAttestingSet after pq epoch = .ok written ∧
+      after.validators = update.validators ∧
+      ∀ S : Finset ValidatorIndex, (∀ v ∈ S, v ∈ previous.core.data.toList) →
+        stake (effectiveBalanceNat update) (S.filter (· ∉ written.core.data.toList)) +
+            (after.coreEntryBalance pq).toNat ≤
+          stake (effectiveBalanceNat update) (S.filter (leftCandidates update epoch · = true)) +
+            ((update.coreEntryBalance pq).toNat + churn +
+              stake (effectiveBalanceNat update)
+                (previous.core.data.toList.toFinset.filter
+                  (leftCandidates update epoch · = true))) := by
+  unfold processAttestingSetUpdate at computed
+  obtain ⟨epoch, epochOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨candidates, candidatesOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨⟨middle, core⟩, coreOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨written, writtenOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨ring, ringOk, computed⟩ := bind_ok_iff.mp computed
+  simp only [pure, Except.pure, Except.ok.injEq] at computed
+  subst computed
+  obtain ⟨⟨kept, rfl⟩, -, coreInside⟩ := updateCore_spec coreOk
+  obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk coreInside
+  obtain ⟨previousEpoch, previous, -, previousEpochOk, previousOk, -⟩ := updateCore_budget coreOk
+  -- The epoch written is the current one plus two, and the one read is one before it.
+  obtain ⟨sum, sumOk, oneOk⟩ := bind_ok_iff.mp (mapError_ok_iff.mp epochOk)
+  have sumEq := (addChecked_ok_iff.mp sumOk).2
+  have epochEq := (addChecked_ok_iff.mp oneOk).2
+  rw [lookahead] at sumEq
+  simp only [UInt64.toNat_one] at sumEq epochEq
+  have previousEq := (Uint64.subChecked_ok_iff.mp (mapError_ok_iff.mp previousEpochOk)).2
+  simp only [UInt64.toNat_one] at previousEq
+  -- The written set holds the new core.
+  have coreEq : written.core.data.toList = core := by
+    unfold computeAttestingSet at writtenOk
+    obtain ⟨_, -, writtenOk⟩ := bind_ok_iff.mp writtenOk
+    obtain ⟨storedCore, storedOk, writtenOk⟩ := bind_ok_iff.mp writtenOk
+    obtain ⟨_, -, writtenOk⟩ := bind_ok_iff.mp writtenOk
+    obtain ⟨_, -, writtenOk⟩ := bind_ok_iff.mp writtenOk
+    simp only [pure, Except.pure, Except.ok.injEq] at writtenOk
+    subst writtenOk
+    exact toAttestingSetIndices_ok storedOk
+  have read : getAttestingSet { { update with coreEntryBalance := fun _ => kept } with
+      attestingSets := fun _ => ring } pq epoch = .ok written := by
+    unfold getAttestingSet
+    dsimp only
+    rw [readCircular_writeCircular ringOk]
+    simp [writtenEpoch, bind, Except.bind, pure, Except.pure]
+  refine ⟨previousEpoch, epoch, previous, written, by omega, by omega, previousOk, read, rfl,
+    fun S inside => ?_⟩
+  rw [coreEq]
+  exact updateCore_removed_left candidatesOk coreOk previousEpochOk previousOk S inside churnLe
+
 end EthLib.Consensus.Models.Network
