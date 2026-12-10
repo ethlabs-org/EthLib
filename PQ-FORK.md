@@ -288,12 +288,21 @@ Retired or changed by the port of the base reward total and the handover (r614, 
     Lane E's constructed activation refutes the second for an arbitrary one-step frame: it writes an activation to a validator with an assigned exit.
     The revised order predicate of ActivationExitOrder is not preserved on an arbitrary row either (r784): take activation `FAR`, eligibility already finalized, and an assigned exit later than the computed activation and not `PQ_FORK_EPOCH`. Activation keeps the exit assigned, but none of the predicate's three disjuncts survives. The honest exit-at-once row does preserve it.
     The stronger reachability facts stay on `Run`.
-  - `CapStep.upgrade`, `CapStep.processUpgrades` and `CapStep.run` take two premises when they reach PQ (r668, r673): `slots : SLOTS_PER_EPOCH ≠ 1`, and `registered`, the anchor's `RegisteredValidatorsEligible` when it is at Heze.
-    `CapStep.upgrade` guards both by `t.val.fork = .pq`, the other two by `.pq ≤ t.fork`.
-    `slots` rules out an epoch of one slot, where the upgrade epoch could be `FAR` and a merged source's withdrawable epoch would change. `registered` rules out a stale, already-retired source whose epochs the merge overwrites (9762's case in r668).
+  - `CapStep.upgrade`, `CapStep.processUpgrades` and `CapStep.run` take one premise when they reach PQ (r668, r673, r807): `registered`, the anchor's `RegisteredValidatorsEligible` when it is at Heze.
+    `CapStep.upgrade` guards it by `t.val.fork = .pq`, the other two by `.pq ≤ t.fork`.
+    `registered` rules out a stale, already-retired source whose epochs the merge overwrites (9762's case in r668).
+    The upgrade epoch is never `FAR`: a successful upgrade computes `computeActivationExitEpoch` of it (`upgradeToPq_departureQueues`), so `epoch + 1 + MAX_SEED_LOOKAHEAD < 2^64` (r807). No `SLOTS_PER_EPOCH` premise is needed.
     Their conclusions are unchanged.
-  - `CapStep.run_of_genesis` needs only `slots`: a genesis anchor is Phase 0, so `registered` is vacuous. `CapStep.run_of_lt_pq` needs neither, for a run that ends before PQ.
+  - `CapStep.run_of_genesis` needs no premise: a genesis anchor is Phase 0, so `registered` is vacuous. `CapStep.run_of_lt_pq` needs none either, for a run that ends before PQ.
   - Open: a run from an arbitrary checkpoint anchor at Heze needs `registered` at that anchor, which the state alone does not give.
+
+## An exit before entry is a named PQ exception
+
+- **Declarations:** `PqUnqueuedExit` and the new `ExitBeforeEntry` (`Proofs/Transition/PqUnqueuedExit`); `EpochStage.Edge.activationExitOrder` and `EpochStage.Edge.exit_withdrawable_delay` (`Proofs/Transition/ActivationExitOrder`).
+- **Why:** from PQ a new validator that may not enter exits at once on deposit (spec e181c0d1e), and the registry pass may still queue and activate it after that exit. Control: `review/pq-ring-activation-exit-order/ExitAtOnceControl.lean` (queued at epoch 10, activated at 25). Ruling r779 option 1, form #13/7570426813, accepted in r784. A spec fix that lets such a validator skip the queue (option 3, fradamt) removes the case.
+- **Change:** `PqUnqueuedExit` gains a third disjunct, `ExitBeforeEntry`: the exit comes before the activation and the eligibility; unless slashed the withdrawable epoch is exactly `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` after the exit, and at least that if slashed. The `Run.*` order, gap, delay and reached laws keep their text; their exception is wider by this case.
+- **Proof:** a private pin joins the run invariant: from PQ an assigned exit before the activation is at most the current epoch, and is the PQ fork epoch or an exit before entry. The deposit's exit-at-once arm sets it, the queue and the PQ activation keep it, slashing only raises the withdrawable epoch, and the upgrade pins a lowered exit at the fork epoch and keeps an earlier one through the pre-PQ order.
+- **Narrowing:** the two one-stage `EpochStage.Edge` lemmas take `fork < .pq`. From PQ one stage alone does not bound such an exit; only the pin of a run does. Their readers (`Apriori/Reserved/Epoch`, `ValidatorStep`) are before PQ.
 
 ## The upgrade band through the consolidation merge needs three conditions
 
