@@ -671,9 +671,15 @@ def ReducedIdentity (x y : ForkedBeaconState preset) (c : Finset BLSPubkey) : Pr
       stateDrift x y
 end RunContracts
 
+/-- Assigned exits before the earlier target cannot reappear in either call's recent support.
+
+Before PQ only: from PQ the clash reads active attesting sets, which need the seed lookahead fit.
+
+`cachedAbsence_of_lookahead` gives the PQ form, and the only reader runs before Gloas. -/
 def CachedAbsenceProducer : Prop := ∀ {g x a b : ForkedBeaconState preset}
   (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b),
   Genesis (config := config) (checks := checks) g → Parameters preset →
+  a.fork < .pq → b.fork < .pq →
   ∀ one two : EitherCall (shared.append left) (shared.append right),
   (getCurrentEpoch x.state).toNat < min one.targetEpoch two.targetEpoch →
   exitedBefore x (min one.targetEpoch two.targetEpoch) ∩ recentKeys one.state.state = ∅ ∧
