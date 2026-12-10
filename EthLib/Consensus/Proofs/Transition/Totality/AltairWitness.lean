@@ -301,16 +301,6 @@ theorem processSlotsAcross_exists_ok_altairWitnessState {checks : SignatureCheck
     (UInt64.lt_iff_toNat_lt.mpr (by rw [slot0]; exact later))
     (by rw [witness_epoch]; change slot.toNat / 32 ≤ 74240 + 2250000; omega)
     signers (draws.drawsEnd fun fork => (drawFits_presets fork).1) sized limit
-    -- On mainnet the PQ fork epoch is the far future, so no upgrade to PQ is ever due.
-    (fun _ _ _ _ _ _ _ _ due pre same _ => by
-      subst same
-      have bound := UInt64.toNat_lt pre.slot
-      simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true, beq_iff_eq]
-        at due
-      have far := congrArg UInt64.toNat due.2
-      simp only [computeEpochAtSlot, UInt64.toNat_div] at far
-      change pre.slot.toNat / 32 = 2 ^ 64 - 1 at far
-      omega)
     (fun _ _ reached reachedOk _ _ _ pq => by
       -- On mainnet PQ never starts, so a run on the schedule never reaches it.
       have on := advanceSlotsAcross_onSchedule (checks := checks)
