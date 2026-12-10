@@ -46,7 +46,8 @@ theorem BeaconState.names_nodup : (BeaconState.names fork).Nodup := by
       "builders", "next_withdrawal_builder_index", "execution_payload_availability",
       "builder_pending_payments", "builder_pending_withdrawals", "latest_execution_payload_bid",
       "payload_expected_withdrawals", "ptc_window", "validator_pq_registrations",
-      "builder_pq_registrations", "validator_preregistrations", "attesting_sets",
+      "builder_pq_registrations", "validator_preregistrations", "builder_preregistrations",
+      "attesting_sets",
       "core_entry_balance"] :
       List String).Nodup := by decide
   refine all.sublist ?_

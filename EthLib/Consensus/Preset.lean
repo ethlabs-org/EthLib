@@ -207,9 +207,11 @@ structure Preset where
   MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD : UInt64
   /-- The most validator preregistration requests in one execution payload. -/
   MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD : UInt64
-  /-- The most validator preregistrations in the beacon state. -/
+  /-- The most builder preregistration requests in one payload (PQ spec `b98ed259c`). -/
+  MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD : UInt64
+  /-- The most entries in each preregistration list in the beacon state. -/
   PREREGISTRATIONS_LIMIT : UInt64
-  /-- The lifetime assigned to a new validator preregistration, in epochs. -/
+  /-- The lifetime assigned to a new preregistration, in epochs. -/
   PREREGISTRATION_EXPIRY_EPOCHS : UInt64
   deriving DecidableEq, Repr
 
@@ -315,6 +317,7 @@ def mainnet : Preset where
   MAX_ATTESTATION_SIGNATURES_PER_BLOCK := 2 ^ 10
   MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD := 2 ^ 4
   MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD := 2 ^ 6
+  MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD := 2 ^ 2
   PREREGISTRATIONS_LIMIT := 2 ^ 19
   PREREGISTRATION_EXPIRY_EPOCHS := 2 ^ 13
 

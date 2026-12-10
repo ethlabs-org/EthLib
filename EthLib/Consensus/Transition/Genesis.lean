@@ -153,6 +153,7 @@ def emptyGenesisState (config : Config) (before : fork < .altair) (genesisTime :
     (not_since_of_before_altair before (by decide) since).elim
   builderPqRegistrations := fun since => (not_since_of_before_altair before (by decide) since).elim
   validatorPreregistrations := fun since => (not_since_of_before_altair before (by decide) since).elim
+  builderPreregistrations := fun since => (not_since_of_before_altair before (by decide) since).elim
   attestingSets := fun since => (not_since_of_before_altair before (by decide) since).elim
   coreEntryBalance := fun since => (not_since_of_before_altair before (by decide) since).elim
 

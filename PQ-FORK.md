@@ -1,9 +1,31 @@
 # Minimal PQ fork
 
-**Spec pin:** `pq-orbit` at [30c8fc45e](https://github.com/ethlabs-org/consensus-specs/tree/30c8fc45edc4c9e07ed3471fb9f2935dfa9fb8e8/specs/_features/pq).
+**Spec pin:** `pq-orbit` at [bda788d40](https://github.com/ethlabs-org/consensus-specs/tree/bda788d4083c74cf06d86acf4c46eed105f319e9/specs/_features/pq).
 The [store crossing](#fork-choice-rules-across-the-upgrade) is separate from the specification of a store of one fork.
 Entries about seats, the reserve, the freeze or the handover describe `b002504af`.
 The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
+
+## PQ builder entry binds the name to an XMSS key
+
+The contract may preregister a builder key with withdrawal credentials.
+A matching deposit consumes the binding, and a mismatch leaves the state unchanged.
+Only builder keys and names conflict with a builder binding.
+
+A returning builder keeps an actual registration of its name and key.
+An absent registration does not match the all-zero key, so a fresh deposit can register that key.
+
+PQ puts builder preregistrations at request type `0x08`, with at most four requests per payload.
+The state puts builder bindings at position 49, leaves 50 empty, and puts the ring at 51 and 52.
+
+`ExecutionRequests.typedLists_types` inserts `0x08` before voluntary exits at PQ.
+`parentRequestsRoot_of_pq` checks that all three PQ-only lists are empty for a pre-PQ parent.
+`applyParentExecutionPayload_ok_of_pq` adds the builder preregistration fold after the validator fold.
+The [statement form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7596763786) records these changes.
+
+The builder-only frame in `processBuilderDepositRequest_eq` does not hold from PQ.
+A matching deposit can consume a binding and register a key as well as updating the builder registry.
+A mismatching deposit to an XMSS-named builder can also leave the balance sum unchanged.
+The old builder-deposit proof module needs a frame that covers these cases.
 
 ## Stored PQ caps can only raise the Electra maximum
 

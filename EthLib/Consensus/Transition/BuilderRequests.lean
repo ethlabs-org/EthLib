@@ -114,9 +114,18 @@ def credentialAddress (credentials : Bytes32) : ExecutionAddress :=
   -- Byte `i` of the address is byte `i + 12` of the credentials.
   Vector.ofFn fun i => credentials[i.val + 12]
 
+/-- PQ spec `cfb86f3eb`, `is_builder_xmss_pubkey`: only a name in the registry holds a key. -/
+def isBuilderXmssPubkey (state : BeaconState preset fork) (heze : .hegota ≤ fork)
+    (key : Vector UInt8 36) : Bool :=
+  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) heze
+  (state.builderPqRegistrations heze).data.any fun r =>
+    r.pqData == key && (findBuilderByPubkey state gloas r.builderPubkey).isSome
+
 /-- The state after a builder deposit.
 
 [EIP-8282] states the registration and the top-up.
+
+PQ spec `bda788d40`, `process_builder_deposit_request`, admits builders by XMSS name.
 
 [EIP-8282]: https://eips.ethereum.org/EIPS/eip-8282#consensus-layer-processing
 -/
@@ -125,13 +134,31 @@ def processBuilderDepositRequest (config : Config) (checks : SignatureChecks)
     (request : BuilderDepositRequest) : Except TransitionError (BeaconState preset fork) := do
   -- A deposit whose credentials lack the builder prefix changes nothing, a top-up included.
   if isBuilderWithdrawalCredential request.withdrawalCredentials = false then return state
+  let xmss := (Vector.ofFn fun i : Fin 12 => request.pubkey.bytes[i.val]) == Vector.replicate 12 0
+  let key : Vector UInt8 36 := Vector.ofFn fun i => request.pubkey.bytes[i.val + 12]
+  let mut state := state
+  if pq : .pq ≤ fork then
+    if xmss then
+      let entries := (state.builderPreregistrations pq).data
+      if let some binding := entries.find? (·.pubkey == key) then
+        if binding.withdrawalCredentials != request.withdrawalCredentials then return state
+        state := { state with builderPreregistrations := fun _ =>
+          ⟨entries.filter (·.pubkey != key)⟩ }
   match findBuilderByPubkey state gloas request.pubkey with
   | none =>
-    -- Ring PQ `process_builder_deposit_request` at `06c2a0676` omits the signature check.
-    if .pq ≤ fork then do
+    if pq : .pq ≤ fork then do
+      have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
       let index ← liftAccessor (liftArith (ofNatChecked (getIndexForNewBuilder state gloas)))
       let added ← addBuilderToRegistry state gloas request.pubkey PAYLOAD_BUILDER_VERSION
         (credentialAddress request.withdrawalCredentials) request.amount state.slot
+      if xmss then
+        let regs := (added.builderPqRegistrations heze).data
+        let registration : BuilderPQRegistration := ⟨request.pubkey, key⟩
+        -- A missing registration cannot match the zero key.
+        if regs.contains registration then return added
+        if !isBuilderXmssPubkey added heze key then
+          return { added with builderPqRegistrations := fun _ =>
+            ⟨regs.push registration⟩ }
       return ← liftAccessor (initiateBuilderExit config added gloas index)
     -- A new key registers a payload builder if the signature is valid, and else changes nothing.
     --
