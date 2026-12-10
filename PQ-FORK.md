@@ -3862,7 +3862,15 @@ See [the width form](https://github.com/ethlabs-org/workbench/issues/14#issuecom
 
 At ring spec `613c2731b` a quorum counts the core of its target epoch, so direct accountable safety at PQ bounds the unslashed core stake at `x`, not the active stake.
 The Lean bound subtracts the observed drift of the two tails (`derivedDrift`), measured on those sets.
-The target conclusion of [r1015](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7590801502), a third of the core stake slashable less core churn including refills, waits for the a priori bound `AccountableDriftBoundPq`.
+The target conclusion of [r1015](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7590801502), a third of the core stake slashable less core churn including refills, is `accountable_safety_pq` ([CoreSafety](EthLib/Consensus/Proofs/DirectSafety/CoreSafety.lean)).
+It replaces the observed drift by `driftPq`, read at `x` and from the window's reserves (`CoreWindowReserves`), in the shape of the [§4c form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7603357187).
+The reserves are premises, and nothing in the library produces them.
+They bound the entry budget of each update input, the core entry churn and the departed core stake of each update, with a largest share `dmax`.
+They also cap the fall and the rise of each key, with total masses `fall` and `rise`.
+Slashings are not churn-bounded, so `departed` stays a premise.
+Take one mainnet day (225 epochs) and a full core with no departures, falls or rises.
+Then `driftPq` is 396,288 ETH plus the turnovers that `x` reads, 0.79% of the core.
+With r1025a's worst-case booking and lane D's rise rows it is about 5.28M ETH, 10.5% of the core.
 The [r1009 form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7590544782) and its [addendum](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7590713749) give the changes, and r1008 gives the FFG readers that it reads.
 
 - `refKeys` is the unslashed keys of `justificationVoters` at the current epoch, and `recentRefKeys` adds the previous epoch's. At PQ these are the current core and the current and previous cores. `refKeys_of_lt` and `recentRefKeys_of_lt` give `unslashedKeys` and `recentKeys` before PQ.
