@@ -121,6 +121,10 @@ structure BlockStep where
   departures : Nat
   /-- A bound on what one block may pay for attestations, at the budget. -/
   cap : Nat
+  /-- From PQ, a bound on the weight of the orbit's flags, which the rewards and the cap cover.
+
+  A chain reads it only at a PQ block, so a chain before PQ may set it to 0. -/
+  orbit : Nat
   /-- A bound on the whistleblower rewards of the whole chain and one more block. -/
   whistle : Nat
   /-- A bound on the rise of the slashed balances over the whole chain and one more block. -/
@@ -133,7 +137,7 @@ structure BlockStep where
 /-- The block step that raises no bound. -/
 def BlockStep.zero : BlockStep :=
   { supply := 0, effective := 0, ceiling := 0, rewards := 0, departures := 0, cap := 0,
-    whistle := 0, slashed := 0, allowance := 0, reserve := 0 }
+    orbit := 0, whistle := 0, slashed := 0, allowance := 0, reserve := 0 }
 
 /-- The block step after some blocks spent part of its allowance. -/
 def BlockStep.spend (step : BlockStep) (spent : ChainSpend) : BlockStep :=
@@ -152,7 +156,7 @@ theorem ChainSpend.sub_sub (whole first second : ChainSpend) :
 
 /-- Spending nothing leaves the step unchanged. -/
 @[simp] theorem BlockStep.spend_zero (step : BlockStep) : step.spend 0 = step := by
-  obtain ⟨_, _, _, _, _, _, _, _, ⟨_, _⟩, _⟩ := step
+  obtain ⟨_, _, _, _, _, _, _, _, _, ⟨_, _⟩, _⟩ := step
   simp only [BlockStep.spend, BlockStep.mk.injEq, and_true, true_and]
   show ChainSpend.mk _ _ = ChainSpend.mk _ _
   simp
