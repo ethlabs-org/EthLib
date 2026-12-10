@@ -66,7 +66,7 @@ store reads it as a voter of fork choice in the state, and zero otherwise or whe
 Before PQ the voters are the unslashed active validators. -/
 def voterBalanceAt (store : Store preset fork) (state : BeaconState preset fork)
     (v : ValidatorIndex) : ℕ :=
-  if v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map (·.1)).toFinset then
+  if v ∈ (((Store.forkChoiceBalances state).toOption.getD []).map (·.1)).toFinset then
     balanceAt state v.toNat
   else 0
 
@@ -131,7 +131,7 @@ Before PQ it is the balance of a validator active in the state's epoch. From PQ 
 of a voter of fork choice that the store reads in the state, and zero when that read fails. -/
 def windowBalanceAt (store : Store preset fork) (state : BeaconState preset fork) (i : ℕ) : ℕ :=
   if pq : .pq ≤ fork then
-    if ((store.getForkChoiceIndices config state pq).toOption.getD []).any (·.toNat == i) then
+    if ((getForkChoiceIndices state pq).toOption.getD []).any (·.toNat == i) then
       balanceAt state i
     else 0
   else attestingBalanceAt state i
@@ -351,7 +351,7 @@ theorem getForkChoiceIndices_ok_of_weight (pq : .pq ≤ fork) {head : Root}
     (empty : ¬ finish < first)
     (weightOk : store.computeCommitteeWeightBetweenSlots config head state first finish =
       .ok weight) :
-    ∃ indices, store.getForkChoiceIndices config state pq = .ok indices := by
+    ∃ indices, getForkChoiceIndices state pq = .ok indices := by
   have notGt : ¬first > finish := empty
   simp only [EthLib.Consensus.Store.computeCommitteeWeightBetweenSlots,
     EthLib.Consensus.Store.computeCommitteeWeightAndMembers, notGt, ↓reduceIte, pq,
@@ -454,7 +454,7 @@ each position is at most the reserve too. An empty window reads no voters and we
 needs only the first sum (r917). -/
 def RunDriftReserve (source : BeaconState preset fork) (shift : ℕ) : Prop :=
   ∀ (store : Store preset fork) (state : BeaconState preset fork) (score sourceScore : Gwei),
-    (∃ balances, store.forkChoiceBalances config state = .ok balances) →
+    (∃ balances, Store.forkChoiceBalances state = .ok balances) →
     Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩) →
     (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4 →
     (∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false) →
@@ -465,7 +465,7 @@ def RunDriftReserve (source : BeaconState preset fork) (shift : ℕ) : Prop :=
         voterBalanceAt (config := config) store state v) p +
       (score.toNat - sourceScore.toNat) ≤ shift ∧
     ∀ W, WindowSet (config := config) store W →
-    ((∀ pq : .pq ≤ fork, ∃ indices, store.getForkChoiceIndices config source pq = .ok indices) →
+    ((∀ pq : .pq ≤ fork, ∃ indices, getForkChoiceIndices source pq = .ok indices) →
       3 * stake (fun v => voterBalanceAt (config := config) store source v -
           voterBalanceAt (config := config) store state v) p +
         windowRiseOn (config := config) store source state W +
@@ -508,7 +508,7 @@ theorem Execution.windowMarginDriftNear_of_runDriftReserve {anchor : Store prese
     (voterReads : .pq ≤ fork → ∀ w ∈ J, ∀ k (state : BeaconState preset fork),
       (e.world k).time ≤ last →
       ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state →
-      ∃ balances, ((e.world k).state w).forkChoiceBalances config state = .ok balances) :
+      ∃ balances, Store.forkChoiceBalances state = .ok balances) :
     WindowMarginDriftNear (e := e) parentRoot parent n last checkpoint source shift ∨
       HonestCollision (e := e) last := by
   by_cases collision : HonestCollision (e := e) last
@@ -539,7 +539,7 @@ theorem Execution.windowMarginDriftNear_of_runDriftReserve {anchor : Store prese
     · exact baseClean
     · exact (slashedFlagAt_processSlots processed v.toNat).trans baseClean
   -- The receiver reads its justified state's voters: before PQ always, from PQ by `voterReads`.
-  have read : ∃ balances, ((e.world k).state w).forkChoiceBalances config state = .ok balances := by
+  have read : ∃ balances, Store.forkChoiceBalances state = .ok balances := by
     by_cases pq : Fork.pq ≤ fork
     · exact voterReads pq w hw k state high stateOk
     · exact Store.forkChoiceBalances_exists_of_lt (Nat.lt_of_not_le pq) state
@@ -559,7 +559,7 @@ theorem Execution.windowMarginDriftNear_of_runDriftReserve {anchor : Store prese
       omega
     -- A nonempty window reads the source's voters through its source weight (r917).
     have sourceRead : ∀ pq : .pq ≤ fork, ∃ indices,
-        ((e.world k).state w).getForkChoiceIndices config source pq = .ok indices :=
+        getForkChoiceIndices source pq = .ok indices :=
       fun pq => Store.getForkChoiceIndices_ok_of_weight pq empty sourceMaximumOk
     obtain ⟨W, windowSet, rise⟩ :=
       Store.computeCommitteeWeightBetweenSlots_le_add_windowRiseOn empty maximumOk sourceMaximumOk
@@ -589,7 +589,7 @@ Each validator's fall of its voter balance counts alone.
 A rise elsewhere does not offset it. -/
 def RunFallWithin (source : BeaconState preset fork) (fall : ℕ) : Prop :=
   ∀ (store : Store preset fork) (state : BeaconState preset fork),
-    (∃ balances, store.forkChoiceBalances config state = .ok balances) →
+    (∃ balances, Store.forkChoiceBalances state = .ok balances) →
     Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩) →
     (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4 →
     (∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false) →
@@ -608,7 +608,7 @@ def RunRiseWithin (source : BeaconState preset fork) (rise : ℕ) : Prop :=
     (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4 →
     (∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false) →
     ∀ W, WindowSet (config := config) store W →
-    (∀ pq : .pq ≤ fork, ∃ indices, store.getForkChoiceIndices config source pq = .ok indices) →
+    (∀ pq : .pq ≤ fork, ∃ indices, getForkChoiceIndices source pq = .ok indices) →
     windowRiseOn (config := config) store source state W ≤ rise
 
 /-- The rise of the proposer score that a rise of its stake allows.
@@ -847,9 +847,9 @@ theorem voterBalanceAt_of_lt (before : fork < .pq) (store : Store preset fork)
     (state : BeaconState preset fork) (v : ValidatorIndex) :
     voterBalanceAt (config := config) store state v = unslashedActiveBalanceAt state v := by
   obtain ⟨balances, read⟩ :=
-    Store.forkChoiceBalances_exists_of_lt (config := config) (store := store) before state
+    Store.forkChoiceBalances_exists_of_lt before state
   have listed : balances = unslashedActiveList state := by
-    rw [Store.forkChoiceBalances_of_lt store before, unslashedActiveBalances_ok
+    rw [Store.forkChoiceBalances_of_lt before, unslashedActiveBalances_ok
       (AttestingSetHeld.of_lt before state _)] at read
     exact (Except.ok.inj read).symm
   simp only [voterBalanceAt, unslashedActiveBalanceAt, read, Except.toOption, Option.getD_some,
@@ -1145,9 +1145,9 @@ one epoch past both states, and it is omitted from the state's core. -/
 private theorem omitted_of_dropped (pq : .pq ≤ fork) {store : Store preset fork}
     {source state : BeaconState preset fork} (kept : RunKept source state)
     {balances : List (ValidatorIndex × Gwei)}
-    (stateRead : store.forkChoiceBalances config state = .ok balances)
+    (stateRead : Store.forkChoiceBalances state = .ok balances)
     (sourceWithin : source.RegistryWithinLimit) {v : ValidatorIndex}
-    (counted : v ∈ ((store.forkChoiceBalances config source).toOption.getD []).map (·.1))
+    (counted : v ∈ ((Store.forkChoiceBalances source).toOption.getD []).map (·.1))
     (unslashed : (slashedFlagAt state v.toNat).getD false = false)
     (dropped : v ∉ balances.map (·.1)) :
     (v ∈ windowVoters source ∧ v ∉ getActiveValidatorIndices state (getCurrentEpoch state) ∧
@@ -1156,7 +1156,7 @@ private theorem omitted_of_dropped (pq : .pq ≤ fork) {store : Store preset for
         getAttestingSet state pq (getCurrentEpoch state) = .ok final ∧
         v ∈ now.core.data.toList ∧ v ∉ final.core.data.toList := by
   -- The source counts the voter, so its read succeeded and names it.
-  cases sourceRead : store.forkChoiceBalances config source with
+  cases sourceRead : Store.forkChoiceBalances source with
   | error => simp [Except.toOption, sourceRead] at counted
   | ok sourceBalances =>
   simp only [sourceRead, Except.toOption, Option.getD_some] at counted
@@ -1177,38 +1177,10 @@ private theorem omitted_of_dropped (pq : .pq ≤ fork) {store : Store preset for
     simpa [slashedFlagAt, stateFound] using unslashed
   have notIn : v ∉ stateIndices := fun member =>
     dropped (mem_unslashedBalancesOf_of_mem stateFound clean member)
-  obtain ⟨sourceNext, storeEpoch, sourceNextOk, storeEpochOk, sourceCase⟩ :=
-    getForkChoiceIndices_cases pq sourceIndicesOk
-  obtain ⟨stateNext, storeEpoch', stateNextOk, storeEpochOk', stateCase⟩ :=
-    getForkChoiceIndices_cases pq stateIndicesOk
-  obtain rfl : storeEpoch' = storeEpoch := Except.ok.inj (storeEpochOk'.symm.trans storeEpochOk)
-  -- A checked successor is the successor.
-  have successor {e next : Epoch} (ok : addChecked e 1 = .ok next) : next = e + 1 := by
-    obtain ⟨fits, value⟩ := Uint64.addChecked_ok_iff.mp ok
-    apply UInt64.toNat_inj.mp
-    rw [value, UInt64.toNat_add, Nat.mod_eq_of_lt (by simpa using fits)]
-  rcases stateCase with ⟨stateStale, final, finalOk, rfl⟩ | ⟨-, stateMember⟩
-  · -- The state is behind the store, and so is the earlier source: both read their cores.
-    rcases sourceCase with ⟨-, now, nowOk, rfl⟩ | ⟨sourceFresh, -⟩
-    · exact .inr ⟨now, final, nowOk, finalOk, sourceMember, notIn⟩
-    · refine absurd ?_ sourceFresh
-      have later := UInt64.le_iff_toNat_le.mp kept.later
-      have a := (Uint64.addChecked_ok_iff.mp sourceNextOk).2
-      have b := (Uint64.addChecked_ok_iff.mp stateNextOk).2
-      rw [UInt64.lt_iff_toNat_lt] at stateStale ⊢
-      simp only [UInt64.toNat_one] at a b
-      omega
-  · refine .inl ⟨?_, fun member => notIn ((stateMember v).mpr (.inl member)),
-      fun member => notIn ((stateMember v).mpr (.inr (successor stateNextOk ▸ member)))⟩
-    -- The source's voters lie in its sets of its epoch and the next.
-    rcases sourceCase with ⟨-, now, nowOk, rfl⟩ | ⟨-, sourceMembers⟩
-    · refine Finset.mem_union_left _ (List.mem_toFinset.mpr ?_)
-      exact (mem_getActiveValidatorIndices_pq pq).mpr ⟨now, nowOk,
-        (List.mergeSort_perm _ _).mem_iff.mpr (List.mem_append_left _ sourceMember)⟩
-    · rcases (sourceMembers v).mp sourceMember with current | next
-      · exact Finset.mem_union_left _ (List.mem_toFinset.mpr current)
-      · exact Finset.mem_union_right _
-          (List.mem_toFinset.mpr (successor sourceNextOk ▸ next))
+  -- From PQ both reads are cores of the current epoch.
+  obtain ⟨now, nowOk, rfl⟩ := getForkChoiceIndices_cases pq sourceIndicesOk
+  obtain ⟨final, finalOk, rfl⟩ := getForkChoiceIndices_cases pq stateIndicesOk
+  exact .inr ⟨now, final, nowOk, finalOk, sourceMember, notIn⟩
 
 /-- An assumption on the runs from a source: honest validators lose at most `fall` of effective
 balance, each on its own, by any state that the runs reach within four epochs. -/
@@ -1343,7 +1315,7 @@ def staleCharge (source : BeaconState preset fork) : ℕ :=
 `getForkChoiceIndices`, as the window weight reads it. -/
 def readsVoterAt (pq : .pq ≤ fork) (store : Store preset fork) (state : BeaconState preset fork)
     (i : ℕ) : Bool :=
-  ((store.getForkChoiceIndices config state pq).toOption.getD []).any (·.toNat == i)
+  ((getForkChoiceIndices state pq).toOption.getD []).any (·.toNat == i)
 
 /-- An assumption on the runs from a source: from PQ, a window's member positions that a store reads
 as voters in a reached state outside the source union weigh at most `arrive` there.
@@ -1382,7 +1354,7 @@ def RunStaleWithin (source : BeaconState preset fork) (stale : ℕ) : Prop :=
     Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩) →
     (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4 →
     (∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false) →
-    (∃ indices, store.getForkChoiceIndices config source pq = .ok indices) →
+    (∃ indices, getForkChoiceIndices source pq = .ok indices) →
     ∑ i ∈ W, (if readsVoterAt (config := config) pq store state i = true ∧
         readsVoterAt (config := config) pq store source i = false ∧
         i ∈ (windowVoters source).image (·.toNat) then balanceAt source i else 0) ≤ stale
@@ -1415,7 +1387,7 @@ the stale charge: each such position lies in the orbit of `c` or `c + 1`, or amo
 entrants of `c + 1`. So the source balances of those positions weigh at most `staleCharge`. -/
 private theorem sum_uncounted_le_staleCharge (pq : .pq ≤ fork) {store : Store preset fork}
     {source : BeaconState preset fork} {indices : List ValidatorIndex}
-    (sourceOk : store.getForkChoiceIndices config source pq = .ok indices) (S : Finset ℕ) :
+    (sourceOk : getForkChoiceIndices source pq = .ok indices) (S : Finset ℕ) :
     ∑ i ∈ S, (if readsVoterAt (config := config) pq store source i = false ∧
         i ∈ (windowVoters source).image (·.toNat) then balanceAt source i else 0) ≤
       staleCharge source := by
@@ -1432,22 +1404,8 @@ private theorem sum_uncounted_le_staleCharge (pq : .pq ≤ fork) {store : Store 
     simp only [readsVoterAt, sourceOk, Except.toOption, Option.getD_some, List.any_eq_false,
       beq_iff_eq] at unread
     exact unread v mem rfl
-  obtain ⟨next, storeEpoch, nextOk, -, sourceCase⟩ := getForkChoiceIndices_cases pq sourceOk
-  have successor : next = getCurrentEpoch source + 1 := by
-    obtain ⟨fits, value⟩ := Uint64.addChecked_ok_iff.mp nextOk
-    apply UInt64.toNat_inj.mp
-    rw [value, UInt64.toNat_add, Nat.mod_eq_of_lt (by simpa using fits)]
-  rcases sourceCase with ⟨-, now, nowOk, rfl⟩ | ⟨-, members⟩
-  swap
-  · -- A fresh source counts the whole union.
-    refine (Finset.sum_eq_zero fun i _ => ?_).le.trans (Nat.zero_le _)
-    refine ite_eq_right_iff.mpr fun ⟨unread, member⟩ => ?_
-    exfalso
-    obtain ⟨v, inUnion, -, notIn⟩ := outside i unread member
-    rcases Finset.mem_union.mp inUnion with current | later
-    · exact notIn ((members v).mpr (.inl (List.mem_toFinset.mp current)))
-    · exact notIn ((members v).mpr (.inr (successor ▸ List.mem_toFinset.mp later)))
-  -- A stale source counts its core of `c`.
+  obtain ⟨now, nowOk, rfl⟩ := getForkChoiceIndices_cases pq sourceOk
+  -- The source counts its core of `c`.
   have orbitNow := orbitStakeAt_eq pq nowOk
   cases nextRead : getAttestingSet source pq (getCurrentEpoch source + 1) with
   | error =>
