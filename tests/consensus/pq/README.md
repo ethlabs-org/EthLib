@@ -1,7 +1,7 @@
 # PQ known answers
 
-These cases pin rules of the PQ ring specification (`pq-fast/gloas-min-ring`) that its released vectors do not cover yet.
-`lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify`, `pq-attesting-set-update`, `pq-withdrawals` and the three `pq-*-signature` families.
+These cases pin rules of the PQ ring specification (`pq-fast/gloas-min-ring-v2`) that its released vectors do not cover yet.
+`lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify`, `pq-attesting-set-update`, `pq-withdrawals`, `pq-reftests` and the three `pq-*-signature` families.
 
 ## The cases
 
@@ -15,7 +15,7 @@ A leaf below `XMSS_RESERVED_LEAVES` = 2^15 = 32,768 signs only the messages of s
 Each `data.yaml` has an `input` with a 32-byte `pubkey`, a 32-byte `message` and a 2404-byte `signature`, in hex, and the boolean `output` of `xmss_verify`.
 The leaf of a signature is its first four bytes, little-endian.
 
-`minimal/pq/epoch_processing/attesting_set_update/` pins the core entry of `update_core` at 41b45ffff: a freed core seat is charged to the entry budget, which gains the effective balance of the core validators that left.
+`minimal/pq/epoch_processing/attesting_set_update/` pins the core entry of `update_core` at 8044f5612: a freed core seat is charged to the entry budget, which gains the effective balance of the core validators that left.
 During an inactivity leak it gains at most `MAX_EFFECTIVE_BALANCE_PQ` (56c37e91b).
 Each case holds the PQ `BeaconState` of the minimal preset before and after `process_attesting_set_update`, in plain SSZ, as `pre.ssz` and `post.ssz`.
 Its `config.yaml` lists the configuration values that differ from the minimal configuration: `CORE_SIZE = 48`, `ORBIT_SIZE = 0`, and `CONSOLIDATION_CHURN_LIMIT_QUOTIENT = 2^40`, so the core entry churn is 0.
@@ -48,6 +48,15 @@ Each case holds the PQ `BeaconState` of the minimal preset in `pre.ssz`, the sig
   The cases signed at the reserved leaf 0, or with the key of validator 1, give `false`.
   The fork version comes from the schedule of the tests, which puts every fork at epoch 0.
 
+`minimal/pq/<runner>/<handler>/pyspec_tests/` holds six of the specification's own reference tests at 8044f5612, in the layout and `ssz_snappy` encoding of consensus-specs, which the family `pq-reftests` runs.
+Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.ssz_snappy`; `config.yaml` gives the configuration of the test.
+
+- `operations`: `withdrawals/merged_target_swept_to_stored_cap`, `proposer_slashing/slash_proposer_outside_attesting_set` and `invalid_proposer_outside_attesting_set_unsigned_header`.
+- `epoch_processing`: `proposer_lookahead/proposers_exclude_slashed`.
+- `fork`: `fork/fork_restarts_exit_queue_carries_consolidation_queue` and `fork_post_upgrade_consolidation_not_swept_while_queued`, which pin the consolidation queue that the upgrade carries.
+
+The fork-choice tests of `fork_choice/test_upgrade.py` and the two unit tests of `unittests/test_fork_choice_upgrade.py` cross the upgrade or are unit tests, so they are not kept here.
+
 ## How the cases were produced
 
 The tests in `generator/pq_vectors/` run on the executable PQ specification and write the cases.
@@ -57,8 +66,8 @@ The first leak test gives two cases, the update during the leak and the one afte
 The withdrawal cases follow `test_builder_withdrawable_with_queue_longer_than_a_payload_is_not_overpaid` in `test/pq/unittests/test_exited_builder_withdrawals.py`, one case per call.
 
 - Repository: [`ethlabs-org/consensus-specs`](https://github.com/ethlabs-org/consensus-specs)
-- Branch: `pq-fast/gloas-min-ring`
-- Commit: `41b45ffffa9efe0e78d2e41a3bf4794c7d0dccee`
+- Branch: `pq-fast/gloas-min-ring-v2`
+- Commit: `8044f561268c099f66e5a1c2068cbc721a00da29`
 
 In a checkout of that commit, link the generator in as a test package, build the specification and run the tests.
 Below, `$ETHLIB` is the root of an EthLib checkout and `$OUT` an empty directory.
@@ -72,5 +81,15 @@ PQ_VECTORS_OUT="$OUT" PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovide
 ```
 
 Then copy the `general` and `minimal` directories of `$OUT` here; two runs give the same bytes.
+
+The reference tests come from the same checkout, with `make build` done:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal --fork=pq \
+  --reftests --reftests-output="$REF" -k "<the six case names>" \
+  tests/core/pyspec/eth_consensus_specs/test/pq
+```
+
+Copy `$REF/minimal/pq/{operations,epoch_processing,fork}` under `minimal/pq/`.
 The XMSS signatures come from the specification's own leanXMSS library, with the test key `privkeys[0]`.
 The generator does not import EthLib.

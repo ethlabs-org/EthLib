@@ -200,8 +200,9 @@ private theorem updateUnrealizedCheckpoints_boost (j f : Checkpoint) :
     (store.updateUnrealizedCheckpoints j f).proposerBoostRoot = store.proposerBoostRoot := by
   rw [updateUnrealizedCheckpoints_eq]
 
-private theorem onTickPerSlot_boost {timeMs : UInt64} {after : Store preset fork}
-    (ticked : store.onTickPerSlot config timeMs = .ok after) :
+private theorem onTickPerSlot_boost {checks : SignatureChecks}
+    {timeMs : UInt64} {after : Store preset fork}
+    (ticked : store.onTickPerSlot config timeMs checks = .ok after) :
     after.proposerBoostRoot = store.proposerBoostRoot ∨
       after.proposerBoostRoot = Vector.replicate 32 0 := by
   unfold onTickPerSlot at ticked
@@ -209,10 +210,12 @@ private theorem onTickPerSlot_boost {timeMs : UInt64} {after : Store preset fork
   obtain ⟨previous, -, current, -, ticked⟩ := ticked
   split at ticked <;>
     · obtain ⟨_, _, ticked⟩ := ticked
-      split at ticked <;>
+      split at ticked
+      · obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq ticked
+        simp [updateCheckpoints_boost]
       · simp only [pure, Except.pure, Except.ok.injEq] at ticked
         subst ticked
-        simp [updateCheckpoints_boost]
+        simp
 
 private theorem storeTargetCheckpointState_boost {checks : SignatureChecks} {target : Checkpoint}
     {after : Store preset fork}
@@ -278,14 +281,19 @@ private theorem updateProposerBoostRoot_boost {head root : Root} {after : Store 
     subst updated <;> simp
 
 /-- Pulling up the checkpoints of a block keeps the boost. -/
-theorem computePulledUpTip_boost {root : Root} {after : Store preset fork}
-    (pulled : store.computePulledUpTip config root = .ok after) :
+theorem computePulledUpTip_boost {checks : SignatureChecks}
+    {root : Root} {after : Store preset fork}
+    (pulled : store.computePulledUpTip config root checks = .ok after) :
     after.proposerBoostRoot = store.proposerBoostRoot := by
   unfold computePulledUpTip at pulled
   simp only [bind_ok_iff] at pulled
   obtain ⟨state, found, counted, countedOk, block, -, epoch, -, pulled⟩ := pulled
-  split at pulled <;> simp only [pure, Except.pure, Except.ok.injEq] at pulled <;> subst pulled <;>
+  split at pulled
+  · obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq pulled
     simp [updateCheckpoints_boost, updateUnrealizedCheckpoints_boost]
+  · simp only [pure, Except.pure, Except.ok.injEq] at pulled
+    subst pulled
+    simp [updateUnrealizedCheckpoints_boost]
 
 /-- The boosted root of a reachable store is zero, or a held block whose parent is held.
 
@@ -344,8 +352,8 @@ private theorem Reachable.boostHeld {anchorState : BeaconState preset fork}
       Bool.false_eq_true] at added
     unfold addBlock at added
     simp only [bind_ok_iff] at added
-    obtain ⟨state, -, head, -, recorded, recordedOk, timed, timedOk, boosted, boostedOk,
-      pulledOk⟩ := added
+    obtain ⟨state, -, head, -, recorded, recordedOk, timed, timedOk, boosted, boostedOk, moved,
+      movedOk, pulledOk⟩ := added
     obtain ⟨_, _, rfl⟩ := recordBlockPtcVotes_onlyPtcVotes recordedOk
     have tBoost := recordBlockTimeliness_boost timedOk
     have tBlocks := (recordBlockTimeliness_frame timedOk).2.1
@@ -353,7 +361,10 @@ private theorem Reachable.boostHeld {anchorState : BeaconState preset fork}
     have bBlocks := (updateProposerBoostRoot_frame boostedOk).2.1
     have pBoost := computePulledUpTip_boost pulledOk
     have pBlocks := (computePulledUpTip_frame pulledOk).2.1
-    rw [pBoost, pBlocks, updateCheckpoints_boost, updateCheckpoints_blocks, bBlocks, tBlocks]
+    have mBoost : moved.proposerBoostRoot = boosted.proposerBoostRoot := by
+      obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq movedOk
+      exact updateCheckpoints_boost _ _
+    rw [pBoost, pBlocks, mBoost, (updateCheckpointsPq_frame movedOk).1, bBlocks, tBlocks]
     -- Every block held before stays held, and the new block's parent is held.
     have kept : ∀ {r : Root} {b : BeaconBlock preset fork}, s.blocks[r]? = some b →
         ∃ b', (s.blocks.insert blockRoot sg.message)[r]? = some b' := by
