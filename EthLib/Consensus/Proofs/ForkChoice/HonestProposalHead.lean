@@ -412,7 +412,8 @@ theorem getHead_root_eq_of_proposal_of_gloas (gloas : .glamsterdam ≤ fork)
         .ok extend →
       extend = (Store.parentPayloadStatus signed.message parent == .full))
     -- The votes against the pending node of the block weigh less than the boost.
-    (light : ∀ lower, ((e.world k).state u).stakeAgainstNode config lower state root < score.toNat)
+    (light : ∀ lower,
+      ((e.world k).state u).stakeAgainstNode config lower state root < score.toNat)
     {head : ForkChoiceNode} (found : ((e.world k).state u).getHead config = .ok head) :
     head.root = root := by
   obtain ⟨lower, boosted, leaf⟩ := boosted_leaf_of_proposal anchored anchorSlot start honest
@@ -599,7 +600,8 @@ theorem getHead_root_eq_of_synchronous_proposal_of_gloas (gloas : .glamsterdam �
         .ok extend →
       extend = (Store.parentPayloadStatus signed.message parent == .full))
     -- The votes against the pending node of the block weigh less than the boost.
-    (light : ∀ lower, ((e.world k).state u).stakeAgainstNode config lower state root < score.toNat)
+    (light : ∀ lower,
+      ((e.world k).state u).stakeAgainstNode config lower state root < score.toNat)
     {head : ForkChoiceNode} (found : ((e.world k).state u).getHead config = .ok head) :
     -- Otherwise the receiver holds another block at the root of the block: a collision.
     head.root = root ∨ ∃ other, ((e.world k₀).state u).blocks[root]? = some other ∧
