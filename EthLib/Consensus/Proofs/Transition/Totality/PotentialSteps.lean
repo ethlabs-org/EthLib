@@ -1204,7 +1204,7 @@ theorem potentialRise_syncAggregate {epoch : Nat} {altair : .altair ≤ fork ∧
           SYNC_REWARD_WEIGHT.toNat / WEIGHT_DENOMINATOR.toNat / preset.SLOTS_PER_EPOCH.toNat /
             preset.SYNC_COMMITTEE_SIZE.toNat := by
       rw [rewardValue, Nat.mul_comm perIncrement.toNat]
-    simp only [syncRewardCap, altair.1, ↓reduceIte, totalOk, perIncrementOk]
+    simp only [syncRewardCap, ite_eq_left altair, totalOk, perIncrementOk]
     rw [proposerRewardOk.2, scaledOk.2, participant]
     rfl
   simp only [List.map_const', List.sum_replicate, cap]

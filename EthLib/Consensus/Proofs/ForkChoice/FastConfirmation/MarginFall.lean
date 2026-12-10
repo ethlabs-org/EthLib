@@ -109,7 +109,8 @@ private theorem fall_le_loss_add_boundary {source state : BeaconState preset for
     (sourceKeys : PubkeysDistinct source) (stateKeys : PubkeysDistinct state)
     (within : source.RegistryWithinLimit) (withinState : state.RegistryWithinLimit)
     (sourceRange : AttestingSetsInRange source) (stateRange : AttestingSetsInRange state)
-    {p : Finset ValidatorIndex}
+    -- From PQ the drift charges only the core, which the unslashed active fall can exceed.
+    (early : fork < .pq) {p : Finset ValidatorIndex}
     (clean : ∀ v ∈ p, (slashedFlagAt state v.toNat).getD false = false) :
     stake (fun v => unslashedActiveBalanceAt source v - unslashedActiveBalanceAt state v) p ≤
       DirectSafety.referenceLoss ⟨fork, source⟩ ⟨fork, state⟩ +
@@ -156,6 +157,8 @@ private theorem fall_le_loss_add_boundary {source state : BeaconState preset for
   have lossPart : ∑ k ∈ (p.filter (· ∈ U)).image key, loss k ≤
       DirectSafety.referenceLoss ⟨fork, source⟩ ⟨fork, state⟩ := by
     unfold DirectSafety.referenceLoss
+    -- Before PQ the reference voters are the unslashed active keys.
+    rw [DirectSafety.refKeys_of_lt source early, DirectSafety.recentRefKeys_of_lt state early]
     refine Finset.sum_le_sum_of_subset fun k reached => ?_
     obtain ⟨v, member, rfl⟩ := Finset.mem_image.mp reached
     obtain ⟨inP, inU⟩ := Finset.mem_filter.mp member
@@ -167,6 +170,7 @@ private theorem fall_le_loss_add_boundary {source state : BeaconState preset for
   have edgePart : ∑ k ∈ (p.filter (· ∈ U)).image key, edge k ≤
       DirectSafety.boundaryStake ⟨fork, state⟩ := by
     unfold DirectSafety.boundaryStake stake
+    rw [DirectSafety.boundaryKeys_of_lt state early]
     simp only [edge, supported]
     rw [Finset.sum_ite_mem]
     exact Finset.sum_le_sum_of_subset Finset.inter_subset_right
@@ -200,7 +204,7 @@ theorem runFallWithin_of_drift {g : ForkedBeaconState preset} {source : BeaconSt
     ((shared.append tail).pubkeysDistinct genesis)
     (BeaconState.registryWithinLimit_of_lt early source)
     (BeaconState.registryWithinLimit_of_lt early state) (.of_lt before _) (.of_lt before _)
-    fun v member => clean v (honest v member)
+    before fun v member => clean v (honest v member)
   unfold DirectSafety.stateDrift at bound
   omega
 

@@ -613,4 +613,36 @@ theorem processRewardsAndPenalties_measure_le_pq_scaled {config : Config} {fork 
   rw [Nat.add_mul, ← sum_map_mul_right _ _ raw] at scaledRaise
   exact Nat.le_trans scaledRaise (Nat.add_le_add_left flags _)
 
+/-- Cancel the previous-set denominator in the two PQ supply bounds (6a1619b43, `get_flag_index_deltas`).
+One copy of the participating increments is at most the denominator; the other is priced at the current rate.
+The three PQ weights total 56, so a flag base envelope of 35,217,026,560 gives 30,814,898,240 Gwei. -/
+theorem pqFlagRise_le {fork : Base.Fork} (pq : .pq ≤ fork) {before after denom per base scale orbit : Nat}
+    (positive : 0 < denom) (part extra : Fin PARTICIPATION_FLAG_WEIGHTS.length → Nat)
+    (share : ∀ i, part i ≤ denom) (priced : ∀ i, per * part i ≤ base)
+    (extras : (List.finRange PARTICIPATION_FLAG_WEIGHTS.length |>.map extra).sum ≤ orbit)
+    (rise : after * (denom * 64) ≤ before * (denom * 64) +
+      ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map fun i =>
+        (participationFlagWeight fork i).toNat * per * (part i)^2 + denom * 64 * (scale * extra i)).sum) :
+    after ≤ before + base * 56 / 64 + scale * orbit := by
+  let w := fun i => (participationFlagWeight fork i).toNat
+  have weights : ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map w).sum = 56 := by
+    simp only [w, participationFlagWeight, pq, ↓reduceIte]
+    decide
+  have flags : ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map fun i => w i * per * (part i)^2).sum ≤
+      56 * (base * denom) := by
+    rw [← weights, ← sum_map_mul_right]
+    apply sum_map_le_sum_map
+    intro i _
+    calc _ = w i * ((per * part i) * part i) := by ring
+         _ ≤ _ := Nat.mul_le_mul_left _ (Nat.mul_le_mul (priced i) (share i))
+  rw [List.sum_map_add, sum_map_mul_left, sum_map_mul_left] at rise
+  have combined : after * 64 * denom ≤ (before * 64 + base * 56 + scale * orbit * 64) * denom := by
+    calc _ = after * (denom * 64) := by ring
+         _ ≤ _ := rise
+         _ ≤ before * (denom * 64) + (56 * (base * denom) + denom * 64 * (scale * orbit)) :=
+           Nat.add_le_add_left (Nat.add_le_add flags (Nat.mul_le_mul_left _ (Nat.mul_le_mul_left _ extras))) _
+         _ = _ := by ring
+  have := Nat.le_of_mul_le_mul_right combined positive
+  omega
+
 end EthLib.Consensus

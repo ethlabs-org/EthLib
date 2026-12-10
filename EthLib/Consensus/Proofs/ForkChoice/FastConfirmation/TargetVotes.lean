@@ -162,7 +162,8 @@ theorem quorum_of_no_conflicting_checkpoint {u : ValidatorIndex} {n margin : ℕ
 
 Honest count is assumed, not established by the Boolean test.
 
-Three times the voters' stake is at least twice the total active balance plus `margin`. -/
+Three times the voters' stake is at least twice the total balance plus `margin`.
+The total counts the current core at PQ and all active validators before PQ. -/
 theorem quorum_of_current_target {u : ValidatorIndex} {n margin : ℕ}
     {head : Root} (count : HonestTargetVotes e margin u n head)
     (justified : ((e.world n).state u).willCurrentTargetBeJustified config head = .ok true) :

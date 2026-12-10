@@ -37,7 +37,7 @@ theorem penalties_monotone (x : ForkedBeaconState preset) (high : Nat) :
 def commonSlashed (x y : ForkedBeaconState preset) (c : Finset BLSPubkey) :=
   Models.stake (effectiveWeight x.state) (c.filter (SlashedAt y.state ·))
 def reducedDrift (x y : ForkedBeaconState preset) (c : Finset BLSPubkey) :=
-  stateDriftOn (unslashedKeys x.state \ c) x y
+  stateDriftOn (refKeys x.state \ c) x y
 def previousOnly (x : ForkedBeaconState preset) : Finset BLSPubkey :=
   keysAt x.state (getActiveValidatorIndices x.state (getPreviousEpoch x.state)) \ activeKeys x.state
 def gainWithoutPreviousOnly (x y : ForkedBeaconState preset) : Nat :=
