@@ -397,13 +397,15 @@ private theorem active_stake_le_window_of_prefix {g x a y : ForkedBeaconState pr
   -- With a shorter delay every registry entry counts with the largest effective balance.
   · have unique := (validatorKeys_prefix_and_distinct_of_genesis_chainSteps initialized
       (shared.append pre).chainSteps).2
-    have capped := (shared.append pre).effectiveBalance_capped genesis caps
+    have capped := (shared.append pre).effectiveBalance_capped_of_lt_pq genesis caps
+      (Nat.lt_trans earlyA (by decide))
     have prefixIndexable := ((shared.append pre).invariant genesis.invariant).registryIndexable
     have inside (i : ValidatorIndex)
         (member : i ∈ getActiveValidatorIndices a.state (getCurrentEpoch a.state)) :
         i.toNat < a.state.validators.data.size := by
       obtain ⟨v, found, _⟩ :=
-        (mem_getActiveValidatorIndices_of_indexable prefixIndexable).mp member
+        (mem_getActiveValidatorIndices_of_indexable prefixIndexable
+          (AttestingSetsInRange.of_lt (Nat.lt_trans earlyA (by decide)) _)).mp member
       exact (Array.getElem?_eq_some_iff.mp found).1
     have cap (v : Validator) (member : v ∈ a.state.validators.data) :
         v.effectiveBalance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
@@ -432,7 +434,8 @@ private theorem active_stake_le_window_of_prefix {g x a y : ForkedBeaconState pr
             exact Finset.mem_range.mpr (inside j (List.mem_toFinset.mp chosen))
           · intro i member
             obtain ⟨v, found, _⟩ :=
-              (mem_getActiveValidatorIndices_of_indexable prefixIndexable).mp
+              (mem_getActiveValidatorIndices_of_indexable prefixIndexable
+                (AttestingSetsInRange.of_lt (Nat.lt_trans earlyA (by decide)) _)).mp
                 (List.mem_toFinset.mp member)
             simpa only [found, Option.map_some, Option.getD_some] using
               cap v (Array.mem_of_getElem? found)
@@ -1009,10 +1012,9 @@ private theorem intervalLoss_count_record {a b : ForkedBeaconState preset}
 
 /-- A step keeps the effective balances, and with ordered caps it lowers no cap. -/
 private def intervalLoss_KeepStep {fork : Fork} (a b : BeaconState preset fork) : Prop :=
-  EffectiveKept a b ∧ (preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA →
+  EffectiveKept a b ∧ (CapOrder preset →
     ∀ (i : Nat) (v : Validator), a.validators.data[i]? = some v →
-      ∃ w, b.validators.data[i]? = some w ∧
-        withdrawalMaxEffectiveBalance preset fork v ≤ withdrawalMaxEffectiveBalance preset fork w)
+      ∃ w, b.validators.data[i]? = some w ∧ capBoundAt preset fork v ≤ capBoundAt preset fork w)
 
 private theorem intervalLoss_KeepStep.of_data {fork : Fork} {a b : BeaconState preset fork}
     (same : b.validators.data = a.validators.data) : intervalLoss_KeepStep a b :=
@@ -1021,9 +1023,9 @@ private theorem intervalLoss_KeepStep.of_data {fork : Fork} {a b : BeaconState p
 private theorem intervalLoss_KeepStep.trans {fork : Fork} {a b c : BeaconState preset fork}
     (one : intervalLoss_KeepStep a b) (two : intervalLoss_KeepStep b c)
     (grows : a.validators.data.size ≤ b.validators.data.size) : intervalLoss_KeepStep a c := by
-  refine ⟨EffectiveKept.trans one.1 two.1 grows, fun compounding i v found => ?_⟩
-  obtain ⟨w, read, first⟩ := one.2 compounding i v found
-  obtain ⟨z, read', second⟩ := two.2 compounding i w read
+  refine ⟨EffectiveKept.trans one.1 two.1 grows, fun caps i v found => ?_⟩
+  obtain ⟨w, read, first⟩ := one.2 caps i v found
+  obtain ⟨z, read', second⟩ := two.2 caps i w read
   exact ⟨z, read', UInt64.le_trans first second⟩
 
 /-- An event that lowers no balance of the registry at its start. -/
@@ -1414,16 +1416,6 @@ private theorem intervalLoss_late_deposits {bound : Nat} {fork : Fork}
       (mutatorEpochFrameLaws.processPendingDepositsAtFork ok).toFrame.registryGrows
     exact ⟨_, Array.getElem?_eq_getElem inside, .inr (.inr (Nat.le_of_not_lt early))⟩
 
-/-- From PQ the reserve rewards only credit balances, which keeps the sites. -/
-private theorem intervalLoss_sites_reserve {fork : Fork} {pq : .pq ≤ fork}
-    {s t : BeaconState preset fork} (ok : processReserveRewards config s pq = .ok t) :
-    intervalLoss_SiteStep (config := config) ⟨fork, s⟩ ⟨fork, t⟩ :=
-  processReserveRewards_rel
-    (fun a b => intervalLoss_SiteStep (config := config) ⟨fork, a⟩ ⟨fork, b⟩)
-    (fun _ => .refl _) (fun one two => one.trans two)
-    (fun raised => .of_frame (.of_data (congrArg (·.data) (increaseBalance_validators raised)))
-      (frame_increaseBalance raised).toFrame) ok
-
 /-- A pass over the pending consolidations keeps each withdrawable epoch.
 
 Before PQ it keeps the validators; from PQ a later state at PQ may set them otherwise. -/
@@ -1479,9 +1471,9 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
         (edge : EpochStage.Edge config checks k a b)
         (other : k ≠ .registry ∧ k ≠ .pendingDeposits ∧ k ≠ .effectiveBalances ∧
           (.pq ≤ fork → k ≠ .pendingConsolidations))
-        (frame : Frame a b) (seats : k ≠ .seats := by decide) :
+        (frame : Frame a b) :
         intervalLoss_SiteStep (config := config) ⟨fork, a⟩ ⟨fork, b⟩ :=
-      .of_frame (.of_data (congrArg (·.data) (edge.validators_eq other fun _ => seats))) frame
+      .of_frame (.of_data (congrArg (·.data) (edge.validators_eq other))) frame
     -- A pending stage appends one event between its input and its output.
     have appended {a b : BeaconState preset fork} {events : List (BalanceEvent preset)}
         (prior : intervalLoss_ReplaySites (config := config) (checks := checks) ⟨fork, s⟩
@@ -1519,18 +1511,6 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
           (frame_processInactivityUpdates ok).toFrame) step
       · cases step; exact held
     case rewards => exact intervalLoss_sites_rewards held step
-    -- From PQ the reserve rewards record one event, charged to the reserve.
-    case reserveRewards =>
-      split at step
-      · rename_i pq
-        exact ⟨intervalLoss_sites_record (source := .reserve)
-          (fun _ _ ok => intervalLoss_sites_reserve ok) held.1
-          (fun _ _ _ _ _ _ reserve => by cases reserve) step,
-          intervalLoss_record_event (source := .reserve) _ held.2
-            (fun _ _ _ _ _ => ⟨(fun h => by cases h), (fun h => by cases h),
-              (fun h => by cases h), ⟨(fun h => by cases h), (fun h => by cases h),
-                (fun h => by cases h), (fun h => by cases h)⟩, by simp, fun _ => pq⟩) step⟩
-      · cases step; exact held
     case registry =>
       exact carried (fun _ _ ok => .of_frame_pre
         (fun early => registryLifecycle_processRegistryUpdates early ok)
@@ -1591,12 +1571,6 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
             ⟨nofun, nofun, fun _ => ⟨_, _, _, electra, rfl, rfl, consolidationOk⟩, nofun⟩,
             by simp, fun h => by cases h⟩
       · cases step; exact held
-    case seats =>
-      exact carried (fun _ _ (ok : EpochStage.action config checks .seats _ = .ok _) =>
-        .of_frame_pre (fun _ => (EpochStage.action_cases.mp ok).registryLifecycle_atFork)
-        ((EpochStage.action_cases.mp ok).registryLifecycle_atFork.lifecycleTo _)
-        (mutatorEpochFrameLaws.toEpochStepLaws.epochEdge (stage := .seats)
-          ⟨nofun, nofun, nofun, nofun⟩ ok).toFrame) step
     all_goals simp [EpochStage.prefixStages] at member
   refine ⟨base.1, base.2, fun electra => ?_⟩
   have lateHeld := heldLate electra
@@ -1604,10 +1578,9 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
   have keptLate {k : EpochStage} {a b : BeaconState preset fork}
       (edge : EpochStage.Edge config checks k a b)
       (other : k ≠ .registry ∧ k ≠ .pendingDeposits ∧ k ≠ .effectiveBalances ∧
-          (.pq ≤ fork → k ≠ .pendingConsolidations)) {bound : Nat}
-      (seats : k ≠ .seats := by decide) :
+          (.pq ≤ fork → k ≠ .pendingConsolidations)) {bound : Nat} :
       intervalLoss_Late bound a b :=
-    .of_data (congrArg (·.data) (edge.validators_eq other fun _ => seats))
+    .of_data (congrArg (·.data) (edge.validators_eq other))
   cases k <;> simp only [epochReplayAction] at step
   case justification =>
     exact lateHeld.carry (fun t ok => by
@@ -1625,12 +1598,6 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
         step
     · cases step; exact lateHeld
   case rewards => exact lateHeld.rewards step
-  case reserveRewards =>
-    split at step
-    · exact lateHeld.record (fun _ ok => processReserveRewards_rel (intervalLoss_Late _)
-        (fun _ => .refl _ _) (fun one two => one.trans two)
-        (fun raised => .of_data (congrArg (·.data) (increaseBalance_validators raised))) ok) step
-    · cases step; exact lateHeld
   case registry =>
     exact lateHeld.carry (fun t ok i v found => by
       by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
@@ -1668,18 +1635,6 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
       obtain ⟨consolidated, consolidationOk, rfl⟩ := step
       exact lateHeld.appended (.of_pass (processPendingConsolidations_kept consolidationOk).1) rfl
     · exact absurd electra ‹_›
-  -- From PQ the seat pass may write exits; before PQ it keeps the state.
-  case seats =>
-    exact lateHeld.carry (fun t ok i v found => by
-      have edge := EpochStage.action_cases.mp ok
-      by_cases pq : .pq ≤ fork
-      · have inside : i < t.validators.data.size := by
-          rw [edge.seats_sameSizes.1]
-          exact (Array.getElem?_eq_some_iff.mp found).1
-        exact ⟨_, Array.getElem?_eq_getElem inside, .inr (.inr pq)⟩
-      · simp only [EpochStage.Edge, pq, ↓reduceDIte] at edge
-        subst edge
-        exact ⟨v, found, .inl rfl⟩) step
   all_goals simp [EpochStage.prefixStages] at member
 
 /-- The balance replay of an epoch records no withdrawals. -/
@@ -1842,7 +1797,7 @@ private theorem intervalLoss_sites_block {fork : Fork} {s : BeaconState preset f
           (registryLifecycle_processConsolidationRequest ok)
           (frame_processConsolidationRequest ok).toFrame)
           (fun _ _ ok => ⟨effectiveKept_consolidationRequest ok,
-            fun compounding => processConsolidationRequest_validatorCap_mono compounding ok⟩)
+            fun caps => processConsolidationRequest_validatorCap_mono caps ok⟩)
           (fun _ _ _ _ _ _ h => by cases h) h
           (fun _ ok => by exact ⟨nofun, fun _ => ⟨electra, request, ok⟩,
             fun _ _ => ⟨nofun, nofun, nofun, nofun⟩⟩) ok
@@ -1901,7 +1856,7 @@ private theorem intervalLoss_parent_step {fork : Fork} {s t : BeaconState preset
       (sameSizes_processWithdrawalRequest ok).1⟩)
     (fun ok => ⟨⟨.of_frame (registryLifecycle_processConsolidationRequest ok)
       (frame_processConsolidationRequest ok).toFrame, effectiveKept_consolidationRequest ok,
-      fun compounding => processConsolidationRequest_validatorCap_mono compounding ok⟩,
+      fun caps => processConsolidationRequest_validatorCap_mono caps ok⟩,
       (sameSizes_processConsolidationRequest ok).1⟩)
     -- From PQ an exit request keeps the state or starts an exit.
     (fun ok => ⟨intervalLoss_exitRequest_step ok,
@@ -1958,7 +1913,7 @@ private theorem intervalLoss_sites_parent {fork : Fork} {start : BeaconState pre
       (registryLifecycle_processConsolidationRequest ok)
       (frame_processConsolidationRequest ok).toFrame)
       (fun _ _ ok => ⟨effectiveKept_consolidationRequest ok,
-        fun compounding => processConsolidationRequest_validatorCap_mono compounding ok⟩)
+        fun caps => processConsolidationRequest_validatorCap_mono caps ok⟩)
       (fun _ _ _ _ _ _ h => by cases h) h
       (fun _ ok => by exact ⟨nofun, fun _ => ⟨_, request, ok⟩,
         fun _ _ => ⟨nofun, nofun, nofun, nofun⟩⟩) ok
@@ -2494,15 +2449,16 @@ theorem replay_event_provenance_any_fork {g x y : ForkedBeaconState preset}
       exact ⟨fun early => first (mid early), fun early => during (mid early),
         fun early => (final (mid early)).trans (RegistryLifecycle.chainStep step.chainStep early),
         ordered, matched, lo, hi.trans (UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le),
-        firstTo, duringTo, finalTo.trans (RegistryLifecycleTo.chainStep step.chainStep)⟩
+        firstTo, duringTo, finalTo.trans (RegistryLifecycleTo.chainStep step.chainStep
+          ((shared.append pre).registeredEligible genesis))⟩
     · have between := (intervalLoss_step_sites step
         (run_justified_separated (shared.append pre) genesis).1 addedOk).1 event added
       obtain ⟨firstTo, duringTo, finalTo⟩ := between.lifecycleTo
       obtain ⟨first, during, final, ordered, matched, lo, hi, _⟩ := between
       have mid (early : last.fork < .pq) := Nat.lt_of_le_of_lt step.chainStep.fork_le early
       exact ⟨fun early => (pre.registryLifecycle (mid early)).trans (first early), during, final,
-        ordered, matched, (runEpoch pre).trans lo, hi, pre.registryLifecycleTo.trans firstTo,
-        duringTo, finalTo⟩
+        ordered, matched, (runEpoch pre).trans lo, hi,
+        (pre.registryLifecycleTo_of_genesis shared genesis).trans firstTo, duringTo, finalTo⟩
 
 /-- Before Heze, a replay event inherits registry, exit-order, balance and epoch bounds. -/
 theorem replay_event_provenance_of_lt_hegota {g x y : ForkedBeaconState preset}
@@ -2762,7 +2718,7 @@ theorem _root_.EthLib.Consensus.Run.departure_charge_site {x y : ForkedBeaconSta
 An index whose validator is slashed at the reference or at the later state contributes nothing. -/
 private theorem intervalLoss_reference_indices {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x)
-    (genesis : Genesis (config := config) (checks := checks) g) :
+    (genesis : Genesis (config := config) (checks := checks) g) (before : x.fork < .pq) :
     referenceLoss x y =
       ((getActiveValidatorIndices x.state (getCurrentEpoch x.state)).map fun i =>
         match x.state.validators.data[i.toNat]? with
@@ -2774,17 +2730,18 @@ private theorem intervalLoss_reference_indices {g x y : ForkedBeaconState preset
   have ⟨_, _, _, _, initialized⟩ := genesis
   classical
   have indexable := (shared.invariant genesis.invariant).registryIndexable
-  have records : x.state.AttesterRecordsUnique := fun pq =>
-    ((shared.invariant genesis.invariant).records pq).1 pq
+  -- Before PQ no attesting set is read.
+  have sets := AttestingSetsWellFormed.of_lt before x.state
   have unique := (validatorKeys_prefix_and_distinct_of_genesis_chainSteps initialized
       shared.chainSteps).2
   have distinct : (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).Nodup := by
     simpa [List.Nodup] using
-      (getActiveValidatorIndices_sorted_of_indexable indexable records _).imp UInt64.ne_of_lt
+      (getActiveValidatorIndices_sorted_of_indexable indexable sets.nodup _).imp UInt64.ne_of_lt
   unfold referenceLoss unslashedKeys
   rw [Finset.filter_filter, Finset.sum_filter, activeKeys,
     keys_sum x.state _ unique (fun i member => by
-      obtain ⟨v, found, _⟩ := (mem_getActiveValidatorIndices_of_indexable indexable).mp member
+      obtain ⟨v, found, _⟩ :=
+        (mem_getActiveValidatorIndices_of_indexable indexable sets.inRange).mp member
       exact (Array.getElem?_eq_some_iff.mp found).1), List.sum_toFinset _ distinct]
   congr 1
   apply List.map_congr_left
@@ -2832,7 +2789,7 @@ private theorem intervalLoss_recent_supported (y : ForkedBeaconState preset)
 
 private theorem intervalLoss_sum_bound {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x)
-    (genesis : Genesis (config := config) (checks := checks) g)
+    (genesis : Genesis (config := config) (checks := checks) g) (before : x.fork < .pq)
     (events : List (BalanceEvent preset)) (departure : ValidatorIndex → Nat)
     (pointwise : ∀ i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state),
       ∀ v, x.state.validators.data[i.toNat]? = some v →
@@ -2845,14 +2802,15 @@ private theorem intervalLoss_sum_bound {g x y : ForkedBeaconState preset}
     referenceLoss x y ≤
       ((getActiveValidatorIndices x.state (getCurrentEpoch x.state)).map departure).sum +
         lossCorrection x events := by
-  rw [intervalLoss_reference_indices shared genesis]
+  rw [intervalLoss_reference_indices shared genesis before]
   unfold lossCorrection
   rw [← List.sum_map_add]
   apply List.sum_le_sum
   intro i member
   obtain ⟨v, found, _⟩ :=
     (mem_getActiveValidatorIndices_of_indexable
-      (shared.invariant genesis.invariant).registryIndexable).mp member
+      (shared.invariant genesis.invariant).registryIndexable
+      (AttestingSetsInRange.of_lt before _)).mp member
   simp only [found]
   split
   · exact Nat.zero_le _
@@ -2908,7 +2866,7 @@ private theorem intervalLoss_charge_sum (charges : List DepartureCharge) (indice
       omega
 
 private theorem intervalLoss_charge_active_sum (x : ForkedBeaconState preset)
-    (indexable : x.state.RegistryIndexable) (records : x.state.AttesterRecordsUnique)
+    (indexable : x.state.RegistryIndexable) (nodup : AttestingSetsNodup x.state)
     (charges : List DepartureCharge) (high : Nat) :
     ((getActiveValidatorIndices x.state (getCurrentEpoch x.state)).map fun i =>
       match charges.find? (fun c => c.index == i.toNat) with
@@ -2917,7 +2875,7 @@ private theorem intervalLoss_charge_active_sum (x : ForkedBeaconState preset)
         ((charges.filter fun c => c.epoch ≤ high + 1).map (·.amount)).sum := by
   have distinct : (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).Nodup := by
     simpa [List.Nodup] using
-      (getActiveValidatorIndices_sorted_of_indexable indexable records _).imp UInt64.ne_of_lt
+      (getActiveValidatorIndices_sorted_of_indexable indexable nodup _).imp UInt64.ne_of_lt
   have injective : Function.Injective UInt64.toNat := fun _ _ h => UInt64.toNat_inj.mp h
   have natDistinct := distinct.map injective
   have bound := intervalLoss_charge_sum charges
@@ -3001,13 +2959,13 @@ private theorem intervalLoss_sum_departures {g x y : ForkedBeaconState preset}
     | some c => if c.epoch ≤ high + 1 then c.amount else 0
     | none => 0
   have indexable := (shared.invariant genesis.invariant).registryIndexable
-  have bounded := intervalLoss_sum_bound shared genesis events
+  have bounded := intervalLoss_sum_bound shared genesis before events
     (fun i => inherited i + charged i) (fun i member v found unslashed => by
       simpa [inherited, found, charged] using pointwise i member v found unslashed)
   rw [List.sum_map_add] at bounded
   have initial := intervalLoss_scheduled_sum x indexable before high
   have added := intervalLoss_charge_active_sum x indexable
-    (fun pq => ((shared.invariant genesis.invariant).records pq).1 pq) tail.departureCharges high
+    (AttestingSetsWellFormed.of_lt before x.state).nodup tail.departureCharges high
   change _ = scheduledExitCarry x high at initial
   change ((getActiveValidatorIndices x.state (getCurrentEpoch x.state)).map charged).sum ≤ _
     at added
@@ -3586,7 +3544,7 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_withdrawals_any_fork
 /-- The balance events of a step, read per key, before Gloas. -/
 theorem _root_.EthLib.Consensus.Step.balanceEvents_sites {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (early : y.fork < .glamsterdam) (holds : Invariant x.state)
-    (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+    (caps : CapOrder preset)
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
     ∀ e ∈ events,
       -- A slashing event lowers a key unslashed at its start only if it slashes that key.
@@ -3764,9 +3722,12 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_sites {x y : ForkedBeaconStat
       rcases consolidationRequest_balance ok i with same | ⟨capped, v, found, eth1⟩
       · exact .inl same
       · refine .inr ⟨capped, fun w located => ?_⟩
-        obtain ⟨z, read, mono⟩ := keep.2 compounding i w located
+        obtain ⟨z, read, mono⟩ := keep.2 caps i w located
         rw [found, Option.some.injEq] at read
         subst z
+        -- Before PQ the bound is the cap.
+        rw [capBoundAt_of_lt_pq (Nat.lt_trans before (by decide)),
+          capBoundAt_of_lt_pq (Nat.lt_trans before (by decide))] at mono
         have plain : hasCompoundingWithdrawalCredential v = false := by
           simp only [hasEth1WithdrawalCredential, beq_iff_eq] at eth1
           simp [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, eth1,
@@ -4140,11 +4101,15 @@ private theorem intervalLoss_departure_bound {g x y : ForkedBeaconState preset}
   refine ⟨initialFlag, ?_⟩
   obtain ⟨old, oldFound, active⟩ :=
     (mem_getActiveValidatorIndices_of_indexable
-      (shared.invariant genesis.invariant).registryIndexable).mp member
+      (shared.invariant genesis.invariant).registryIndexable
+      (AttestingSetsInRange.of_lt (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps)
+        (Nat.lt_trans early (by decide))) _)).mp member
   have same := Option.some.inj (oldFound.symm.trans found)
   subst old
   refine intervalLoss_pointwise shared tail genesis caps aligned early high endEpoch
-    events replayed i v found (isActiveValidator_of_isAttestingAtFork found active) ?_ unslashed
+    events replayed i v found (isActiveValidator_of_isAttestingAtFork
+      (AttestingSetsWellFormed.of_lt (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps)
+        (Nat.lt_trans early (by decide))) _).active found active) ?_ unslashed
   intro a pre post equal prior priorOk event eventMember source
   have earlyA := Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) early
   have epochBound : (getCurrentEpoch a.state).toNat ≤ high + 1 := by
@@ -4402,7 +4367,10 @@ private theorem intervalGain_reference_at {g x y : ForkedBeaconState preset}
       intro member
       simp only [activeKeys, keysAt, List.mem_toFinset, List.mem_filterMap] at member
       obtain ⟨j, active, key⟩ := member
-      obtain ⟨v, found, _⟩ := (mem_getActiveValidatorIndices_of_indexable indexable).mp active
+      obtain ⟨v, found, _⟩ :=
+        (mem_getActiveValidatorIndices_of_indexable indexable (AttestingSetsInRange.of_lt
+          (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps)
+            (Nat.lt_trans early (by decide))) _)).mp active
       have same := sameIndex found (by simpa [found] using key)
       rw [same, before] at found
       cases found
@@ -4966,7 +4934,7 @@ private theorem consolidationPool_step_invariant {x y : ForkedBeaconState preset
       ⟨middle, -, recorded, recordOk, -, -, -, rfl, -, -, -, -, cutOk⟩
     · exact fun e member source => absurd source (crossed e member)
     obtain ⟨reset, deposited, epoch, depositedOk, -, equal⟩ :=
-      funding_epoch_site (Nat.lt_trans before (by decide)) cutOk recordOk
+      funding_epoch_site cutOk recordOk
     -- The slot processing writes only roots, so the queue and its sources are those of the step.
     have cachedHolds : PendingConsolidationInvariant config cached := by
       obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
@@ -4979,17 +4947,12 @@ private theorem consolidationPool_step_invariant {x y : ForkedBeaconState preset
         (fun _ _ _ _ computed =>
           (EpochStage.action_cases.mp computed).pendingConsolidationInvariant)
         cachedHolds
-    -- The rewards and the reserve record no consolidation.
+    -- The rewards record no consolidation.
     have fromRewards {e : BalanceEvent preset} :
-        e ∈ epoch.reserveRecorded → e.source ≠ .consolidations := by
+        e ∈ epoch.recorded → e.source ≠ .consolidations := by
       intro rewarded
-      obtain ⟨added, grown, reserve⟩ := reserveReplay_events epoch.reserveReplay
-      simp only at grown
-      rw [grown] at rewarded
-      rcases List.mem_append.mp rewarded with rewarded | reserved
-      · rcases replayRewards_sources (by simp) epoch.replay e rewarded with h | h | h <;>
-          rw [h] <;> decide
-      · rw [reserve e reserved]; decide
+      rcases replayRewards_sources (by simp) epoch.replay e rewarded with h | h | h <;>
+        rw [h] <;> decide
     -- Before Gloas the pending deposits run with the original applicator.
     have notPq : x.fork < .pq := Nat.lt_trans before (by decide)
     intro e member source
@@ -5231,7 +5194,7 @@ private theorem intervalGain_reference_partition {x y : ForkedBeaconState preset
 
 private theorem intervalGain_active_sum (x : ForkedBeaconState preset)
     (unique : PubkeysDistinct x.state) (indexable : x.state.RegistryIndexable)
-    (records : x.state.AttesterRecordsUnique)
+    (sets : AttestingSetsWellFormed x.state)
     (f : Cryptography.Bls.BLSPubkey → Nat) :
     (∑ k ∈ activeKeys x.state, f k) =
       ((getActiveValidatorIndices x.state (getCurrentEpoch x.state)).map fun i =>
@@ -5239,11 +5202,12 @@ private theorem intervalGain_active_sum (x : ForkedBeaconState preset)
   let indices := getActiveValidatorIndices x.state (getCurrentEpoch x.state)
   have nodup : indices.Nodup := by
     simpa [indices, List.Nodup] using
-      (getActiveValidatorIndices_sorted_of_indexable indexable records
+      (getActiveValidatorIndices_sorted_of_indexable indexable sets.nodup
         (getCurrentEpoch x.state)).imp
         UInt64.ne_of_lt
   rw [activeKeys, keys_sum x.state _ unique (fun i member => by
-      obtain ⟨v, found, _⟩ := (mem_getActiveValidatorIndices_of_indexable indexable).mp member
+      obtain ⟨v, found, _⟩ :=
+        (mem_getActiveValidatorIndices_of_indexable indexable sets.inRange).mp member
       exact (Array.getElem?_eq_some_iff.mp found).1),
     List.sum_toFinset _ nodup]
 
@@ -5260,20 +5224,23 @@ private theorem intervalGain_active_path {g x y : ForkedBeaconState preset}
       shared.chainSteps).2
   have uniqueY := (validatorKeys_prefix_and_distinct_of_genesis_chainSteps initialized
       (shared.append tail).chainSteps).2
-  have capped := (shared.append tail).effectiveBalance_capped genesis caps
+  have capped := (shared.append tail).effectiveBalance_capped_of_lt_pq genesis caps
+    (Nat.lt_trans early (by decide))
   have allKeys : gaining x y ≤ ∑ k ∈ activeKeys x.state,
       (effectiveWeight y.state k - effectiveWeight x.state k) := by
     apply Finset.sum_le_sum_of_subset
     exact Finset.inter_subset_left
   apply allKeys.trans
   have indexable := (shared.invariant genesis.invariant).registryIndexable
-  rw [intervalGain_active_sum x uniqueX indexable
-    (fun pq => ((shared.invariant genesis.invariant).records pq).1 pq)]
+  -- Before PQ no attesting set is read.
+  have sets := AttestingSetsWellFormed.of_lt (Nat.lt_of_le_of_lt
+    (fork_le_of_chainSteps tail.chainSteps) (Nat.lt_trans early (by decide))) x.state
+  rw [intervalGain_active_sum x uniqueX indexable sets]
   apply List.sum_le_sum
   intro i member
   obtain ⟨v, before, _⟩ :=
     (mem_getActiveValidatorIndices_of_indexable
-      (shared.invariant genesis.invariant).registryIndexable).mp member
+      (shared.invariant genesis.invariant).registryIndexable sets.inRange).mp member
   obtain ⟨w, after, key⟩ := validators_getElem?_of_validatorKeys_prefix
       (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps).1 before
   have first := effectiveWeight_at x.state uniqueX i.toNat v before
@@ -5297,7 +5264,7 @@ private theorem intervalGain_active_path {g x y : ForkedBeaconState preset}
   exact le_min (by omega) (by omega)
 
 private theorem intervalGain_active_event (x : ForkedBeaconState preset)
-    (indexable : x.state.RegistryIndexable) (records : x.state.AttesterRecordsUnique)
+    (indexable : x.state.RegistryIndexable) (nodup : AttestingSetsNodup x.state)
     (e : BalanceEvent preset)
     (bounded : e.credits ≤ e.creditLimit) :
     ((getActiveValidatorIndices x.state (getCurrentEpoch x.state)).map fun i =>
@@ -5305,7 +5272,7 @@ private theorem intervalGain_active_event (x : ForkedBeaconState preset)
   let indices := getActiveValidatorIndices x.state (getCurrentEpoch x.state)
   have nodup : indices.Nodup := by
     simpa [indices, List.Nodup] using
-      (getActiveValidatorIndices_sorted_of_indexable indexable records
+      (getActiveValidatorIndices_sorted_of_indexable indexable nodup
         (getCurrentEpoch x.state)).imp
         UInt64.ne_of_lt
   rw [← List.sum_toFinset _ nodup]
@@ -5400,7 +5367,8 @@ private theorem intervalGain_active_residual {g x y : ForkedBeaconState preset}
         exact absurd (Nat.lt_of_le_of_lt (Nat.le_trans electra atMost) early) (by decide)
       rw [intervalGain_residual_other high e ⟨source, transfer⟩]
       exact intervalGain_active_event x (shared.invariant genesis.invariant).registryIndexable
-        (fun pq => ((shared.invariant genesis.invariant).records pq).1 pq) e
+        (AttestingSetsWellFormed.of_lt (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps)
+          (Nat.lt_trans early (by decide))) x.state).nodup e
         (intervalGain_events_bounded shared tail genesis gloas high events replayed e member).1
   refine (intervalGain_active_path shared tail genesis caps early).trans ?_
   refine (List.sum_le_sum perKey).trans ?_
