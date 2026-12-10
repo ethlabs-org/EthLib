@@ -24,6 +24,33 @@ def container(fields: Sequence[tuple[str, int | None]], values: Mapping[str, byt
     return fixed + variable
 
 
+def split(fields: Sequence[tuple[str, int | None]], data: bytes) -> dict[str, bytes]:
+    """The bytes of each field of an SSZ container, which is the inverse of `container`."""
+    # The offset of the first variable field must be the size of the fixed part.
+    # So a layout with a wrong field size fails here, and reads no bytes at random.
+    fixed_size = sum(4 if size is None else size for _, size in fields)
+    if len(data) < fixed_size:
+        raise ValueError(f"expected at least {fixed_size} bytes, got {len(data)}")
+    values: dict[str, bytes] = {}
+    starts: list[tuple[str, int]] = []
+    position = 0
+    for name, size in fields:
+        if size is None:
+            starts.append((name, int.from_bytes(data[position : position + 4], "little")))
+            position += 4
+        else:
+            values[name] = data[position : position + size]
+            position += size
+    if starts and starts[0][1] != fixed_size:
+        raise ValueError(f"expected the first offset {fixed_size}, got {starts[0][1]}")
+    ends = [start for _, start in starts[1:]] + [len(data)]
+    for (name, start), end in zip(starts, ends, strict=True):
+        if not start <= end <= len(data):
+            raise ValueError(f"expected offsets in order within {len(data)} bytes")
+        values[name] = data[start:end]
+    return values
+
+
 def bitlist(bits: Sequence[bool]) -> bytes:
     """The SSZ bytes of a bitlist: the bits from the lowest, then a closing bit."""
     value = sum(1 << i for i, bit in enumerate(bits) if bit) | (1 << len(bits))

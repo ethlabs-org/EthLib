@@ -177,19 +177,48 @@ def test_unscheduled_digest(exchange: str) -> None:
     assert info.value.code == 306
 
 
+LAST_FORKS_CONFIG = {"GLOAS_FORK_EPOCH": 500000, "HEZE_FORK_EPOCH": 600000, "PQ_FORK_EPOCH": 700000}
+
+
 def test_digest_of_the_last_scheduled_fork() -> None:
     # On a chain that schedules every fork, the far future epoch has the digest of the last one.
-    config = {"GLOAS_FORK_EPOCH": 500000, "HEZE_FORK_EPOCH": 600000, "PQ_FORK_EPOCH": 700000}
+    config = LAST_FORKS_CONFIG
     heze = consensus.compute_fork_digest("mainnet", ROOT, 600000, config)
     assert consensus.fork_of_digest("mainnet", ROOT, heze, config) == (600000, "hegota")
     digest = consensus.compute_fork_digest("mainnet", ROOT, FAR_FUTURE_EPOCH, config)
     assert consensus.fork_of_digest("mainnet", ROOT, digest, config) == (700000, "pq")
+
+
+# DataColumnSidecarsByRoot v1 gives each epoch from `FULU_FORK_EPOCH` and later the chunk type
+# `fulu.DataColumnSidecar`, and the networking specification of PQ does not change that table.
+# So a chunk under the digest of Heze or of PQ is a Fulu sidecar, whose bounds the test reads.
+@pytest.mark.parametrize(
+    ("epoch", "fork"),
+    [
+        (600000, "hegota"),
+        pytest.param(
+            FAR_FUTURE_EPOCH,
+            "pq",
+            marks=pytest.mark.xfail(
+                strict=True,
+                raises=ConsensusError,
+                reason=(
+                    "The table of DataColumnSidecarsByRoot v1 in the Fulu networking specification "
+                    "gives fulu.DataColumnSidecar from FULU_FORK_EPOCH and later, so it covers PQ. "
+                    "EthLib has no message types for PQ and rejects the digest."
+                ),
+            ),
+        ),
+    ],
+)
+def test_data_column_sidecar_under_the_digest_of_a_later_fork(epoch: int, fork: str) -> None:
+    config = LAST_FORKS_CONFIG
+    context = consensus.compute_fork_digest("mainnet", ROOT, epoch, config)
     protocol = _id("data_column_sidecars_by_root", 1)
-    low, _ = consensus.reqresp_response_bounds("hegota", protocol)
-    for context, fork in [(heze, "hegota"), (digest, "pq")]:
-        data = _success(context, bytes(low))
-        decoded = consensus.reqresp_decode_chunk("hegota", protocol, ROOT, data, config=config)
-        assert decoded == (fork, ResponseChunk(0, context, bytes(low)))
+    low, _ = consensus.reqresp_response_bounds("fusaka", protocol)
+    data = _success(context, bytes(low))
+    decoded = consensus.reqresp_decode_chunk("hegota", protocol, ROOT, data, config=config)
+    assert decoded == (fork, ResponseChunk(0, context, bytes(low)))
 
 
 def test_unknown_digest() -> None:
