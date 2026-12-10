@@ -655,7 +655,7 @@ Retired or changed by the port of the base reward total and the handover (r614, 
     Under [r1036a](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7595936862), pre-PQ blocks keep the 70,315 ETH cap; a PQ block uses 76,029 ETH.
     `RunStart.afterChain` reserves the cap of one block, not the sum of all block caps.
     With the legacy step's other terms unchanged, reserving the larger cap once leaves 27,817,394,030,267,904 Gwei under the supply-ratio ceiling; the all-pre-PQ reserve leaves 27,823,108,030,267,904 Gwei.
-    If the conclusion instead accumulates the 5,714 ETH difference for each PQ block, the same room covers at most 4,869 such blocks, with 1,642,030,267,904 Gwei left; 4,870 misses by 4,071,969,732,096 Gwei.
+    [r1036b](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7596014006) keeps this single reserve: `afterBlocks` charges `step.supply` per block, while `ChainCharge.supply` charges epoch rewards, issuance, departures and whistleblower rewards without a block cap.
     These are arithmetic checks of the cap charge, not a proof of the mixed-fork wrapper.
 
     The three public reward totality forms take `PqFlagNumeratorFits` only from PQ; `of_mainnet_floor` derives it from the cap, registry budget and 13 ETH floor.
