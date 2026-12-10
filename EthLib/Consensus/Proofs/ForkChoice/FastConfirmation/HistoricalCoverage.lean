@@ -588,7 +588,7 @@ public theorem CallerEpochWindowsRead.mono {time earlier : ℕ}
 /-- Before PQ the caller windows premise says nothing. -/
 public theorem callerEpochWindowsRead_of_lt {time : ℕ} (before : fork < .pq) :
     CallerEpochWindowsRead (e := e) time :=
-  fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ pq => absurd pq (Nat.not_le_of_lt before)
+  fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ pq => absurd pq (Nat.not_le_of_lt before)
 
 /-- From PQ a bound `B` on the caller's voters of the source that a near honest receiver loses.
 
