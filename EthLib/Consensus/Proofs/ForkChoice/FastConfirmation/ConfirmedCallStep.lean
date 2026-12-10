@@ -998,8 +998,8 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
   rcases startBoth with ⟨startInv, startCovers⟩ | bad
   swap
   · exact .inr bad
-  have inputs := walk_inputs ctx calls nBound headOk slotOk selects checked sourceOk walked
-    confirmedAll obligations startInv
+  have inputs := walk_inputs ctx calls nBound (fun pq => absurd pq (Nat.not_le_of_lt early)) headOk
+    slotOk selects checked sourceOk walked confirmedAll obligations startInv
   rcases walk_holds ctx calls nBound headOk slotOk selects checked sourceOk walked
       confirmedAll obligations with holds | bad
   swap
@@ -1172,7 +1172,7 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     rw [← anchorEpochOk, anchorJustified]
     exact UInt64.le_refl _
   have signedAll := Execution.justifiedHonestlySigned anchored start anchorSlot anchorHeader
-    anchorZero slots parameters delay genesis pre roots absent heldEarly bounded enough terminal
+    anchorZero slots parameters (fun pq => absurd pq (Nat.not_le_of_lt early)) delay genesis pre roots absent heldEarly bounded enough terminal
     afterAnchor byzantine
   by_cases bad : Bad (e := e) pre limit
   · exact .inr bad
