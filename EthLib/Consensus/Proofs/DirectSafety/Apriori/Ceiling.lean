@@ -287,12 +287,12 @@ private theorem epoch_issuance_certificate {r : ForkedBeaconState preset}
 /-- An overflowing reward factor leaves every flag reward zero in a successful replay. -/
 private theorem replayRewards_unscaled_credits_zero
     {fork : Fork} {state after : BeaconState preset fork} {events : List (BalanceEvent preset)}
-    (altair : .altair ≤ fork) (indexable : state.RegistryIndexable)
+    (altair : .altair ≤ fork) (before : fork < .pq) (indexable : state.RegistryIndexable)
     (replayed : replayRewards (config := config) (state, []) = .ok (after, events))
     (unscaled : ¬ preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
       preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64) :
     (events.map (·.creditLimit)).sum = 0 := by
-  rcases replayRewards_credit_sum altair replayed with ⟨_, zero⟩ |
+  rcases replayRewards_credit_sum altair before replayed with ⟨_, zero⟩ |
     ⟨source, target, head, sourceOk, targetOk, headOk, creditSum⟩
   · exact zero
   have zero {index : Fin PARTICIPATION_FLAG_WEIGHTS.length} {deltas : Array Gwei × Array Gwei}
@@ -384,8 +384,8 @@ private theorem epoch_issuance_actual {r s w : ForkedBeaconState preset}
         (rewardEvents.map (·.creditLimit)).sum = 0) := by
     rcases reads with reads | quiet
     · exact .inl reads
-    rcases replayRewards_credit_sum altair rewarded with ⟨_, zero⟩ |
-      ⟨source, _, _, sourceOk, _⟩
+    rcases replayRewards_credit_sum altair (Nat.lt_trans sEarly (by decide)) rewarded with
+      ⟨_, zero⟩ | ⟨source, _, _, sourceOk, _⟩
     · exact .inr ⟨quiet.1, quiet.2.1, zero⟩
     by_cases scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
         preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64
@@ -399,7 +399,7 @@ private theorem epoch_issuance_actual {r s w : ForkedBeaconState preset}
       obtain ⟨perIncrement, per⟩ := perIncrement_exists positive scaled
       exact .inl ⟨total, perIncrement, totalOk, per⟩
     exact .inr ⟨quiet.1, quiet.2.1, replayRewards_unscaled_credits_zero altair
-      passIndexable rewarded scaled⟩
+      (Nat.lt_trans sEarly (by decide)) passIndexable rewarded scaled⟩
   rcases cases with ⟨total, perIncrement, totalOk, per⟩ | ⟨quietRewards, quietSync, quietPass⟩
   swap
   · have zero : sourceCredits .rewards rewardEvents = 0 := by
@@ -413,7 +413,8 @@ private theorem epoch_issuance_actual {r s w : ForkedBeaconState preset}
       exact epochs
   obtain ⟨proposers, sync, _⟩ := creditBound total perIncrement totalOk per
   have passTotal : getTotalActiveBalance pass = .ok total := totalSame.trans totalOk
-  have flags := replayRewards_credits_le altair passIndexable rewarded passTotal
+  have flags := replayRewards_credits_le altair (Nat.lt_trans sEarly (by decide))
+    passIndexable rewarded passTotal
     per ceiling fun _ _ _ flagged weighed =>
       (participating_le_previous inner same electra run.cachedOk justified scored altair
         (.of_lt (Nat.lt_trans rEarly (by decide)) _) flagged weighed).trans (max_le unit previousLe)
@@ -546,14 +547,16 @@ private theorem apriori_prefix_witness {g v y : ForkedBeaconState preset}
     intro u head
     induction head with
     | nil =>
-      intro _ _ _
+      intro vEarly _ _
       refine ⟨v, .nil, .nil, [], [], rfl, rfl, rfl, rfl, ?_, ?_, by simp [sourceCredits]⟩
       · have funded : currentStake v ≤ fundedStake v :=
-          activeEffective_le_funded v vIndexable vUnique
+          activeEffective_le_funded v (Nat.lt_trans vEarly (by decide)) vIndexable
+            vUnique
         have zero : ceiling 0 ≤ ceiling (index v) := mono (Nat.zero_le _)
         omega
       · have previous : previousStake v ≤ fundedStake v + previousOnlyStake v :=
-          previousStake_le_start v vIndexable vUnique
+          previousStake_le_start v (Nat.lt_trans vEarly (by decide)) vIndexable
+            vUnique
         have zero : ceiling 0 ≤ ceiling (index v) := mono (Nat.zero_le _)
         omega
     | @snoc u u' pre step ih =>
@@ -623,7 +626,7 @@ private theorem apriori_prefix_witness {g v y : ForkedBeaconState preset}
       simp only [depositCapFor_false] at funded uFunded
       have previousNext := previousStake_le_ceiling (shared.append (toR.append inner)) genesis
         boundary crossing uElectra lEarly delay addedOk
-      have currentNext := activeEffective_le_funded u'
+      have currentNext := activeEffective_le_funded u' (Nat.lt_trans lEarly (by decide))
         (run_justified_separated (shared.append toNext) genesis).1.registryIndexable
         ((shared.append toNext).pubkeysDistinct genesis)
       have epochNext : (getCurrentEpoch u'.state).toNat - (getCurrentEpoch v.state).toNat =
