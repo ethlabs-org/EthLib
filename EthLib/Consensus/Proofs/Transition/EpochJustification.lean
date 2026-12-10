@@ -410,6 +410,43 @@ def justificationTargetIndices (state : BeaconState preset fork) (epoch : Epoch)
     return indices.filter (attesters.core.data.contains ·)
   else return indices
 
+/-- Ring spec `613c2731b`, `process_justification_and_finalization`:
+the FFG voter set at PQ is the core of the target epoch. -/
+def justificationVoters (state : BeaconState preset fork) (epoch : Epoch) : List ValidatorIndex :=
+  if pq : .pq ≤ fork then
+    match getAttestingSet state pq epoch with
+    | .ok attesters => attesters.core.data.toList
+    | .error _ => []
+  else getActiveValidatorIndices state epoch
+
+/-- Both tests use the balance of the current epoch's voters. -/
+theorem justificationBalance_ok {total : Gwei}
+    (read : (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total) :
+    getTotalBalance state (justificationVoters state (getCurrentEpoch state)) = .ok total := by
+  by_cases pq : .pq ≤ fork
+  · simp only [pq, ↓reduceDIte, getTotalCoreBalance, bind_ok_iff] at read
+    obtain ⟨attesters, held, totalOk⟩ := read
+    simpa [justificationVoters, pq, held] using totalOk
+  · simpa [justificationVoters, pq] using getTotalActiveBalance_ok (by simpa [pq] using read)
+
+/-- A counted target keeps its participation evidence and passes the PQ core filter. -/
+theorem justificationTargetIndices_member {epoch : Epoch} {indices : List ValidatorIndex}
+    (read : justificationTargetIndices state epoch = .ok indices)
+    {index : ValidatorIndex} (member : index ∈ indices) :
+    ∃ raw, targetIndices state epoch = .ok raw ∧ index ∈ raw ∧
+      (index ∈ getActiveValidatorIndices state epoch → index ∈ justificationVoters state epoch) := by
+  obtain ⟨raw, targets, kept⟩ := bind_ok_iff.mp read
+  refine ⟨raw, targets, ?_⟩
+  by_cases pq : .pq ≤ fork
+  · simp only [pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
+      Except.ok.injEq] at kept
+    obtain ⟨attesters, held, rfl⟩ := kept
+    obtain ⟨listed, core⟩ := List.mem_filter.mp member
+    exact ⟨listed, fun _ => by simpa [justificationVoters, pq, held] using core⟩
+  · simp only [pq, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at kept
+    subst indices
+    exact ⟨member, by simp [justificationVoters, pq]⟩
+
 /-- What a successful justification and finalization read, and what it did.
 
 In the first two epochs it changed nothing.

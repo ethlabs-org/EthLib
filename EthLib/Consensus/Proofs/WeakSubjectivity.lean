@@ -684,7 +684,7 @@ theorem computeWeakSubjectivityPeriodElectra_le_mainnet
     (by decide)
 
 /-- The PQ core is a subset of the core and orbit that set the churn limits. -/
-private theorem wsBalance_le_active {state : BeaconState preset fork} {total active : Gwei}
+theorem wsBalance_le_active {state : BeaconState preset fork} {total active : Gwei}
     (read : wsBalance state = .ok total) (allOk : getTotalActiveBalance state = .ok active) :
     total.toNat ≤ active.toNat := by
   by_cases pq : .pq ≤ fork

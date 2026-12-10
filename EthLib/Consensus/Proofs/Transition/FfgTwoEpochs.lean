@@ -95,10 +95,10 @@ private theorem weighJustificationAndFinalization_of_honest
     (late : GENESIS_EPOCH + 1 < getCurrentEpoch state)
     {honest : Finset ValidatorIndex}
     -- From Altair, justification counts the unslashed validators with the timely target flag.
-    (counted : ∀ indices, targetIndices state (getCurrentEpoch state) = .ok indices →
+    (counted : ∀ indices, justificationTargetIndices state (getCurrentEpoch state) = .ok indices →
       honest ⊆ indices.toFinset)
     (quorum : 2 * stake (fun index => balanceAt state index.toNat)
-        (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ≤
+        (justificationVoters state (getCurrentEpoch state)).toFinset ≤
       3 * stake (fun index => balanceAt state index.toNat) honest) :
     ∃ total previous current : Gwei,
       weighJustificationAndFinalization state total previous current = .ok after ∧
@@ -110,7 +110,7 @@ private theorem weighJustificationAndFinalization_of_honest
   -- The honest stake bounds the target stake, and each balance is a stake raised to one increment.
   have more := stake_mono (w := fun index => balanceAt state index.toNat)
     (counted indices currentOk)
-  obtain ⟨-, -, totalEq⟩ := getTotalBalance_ok_iff_stake.mp (getTotalActiveBalance_ok totalOk)
+  obtain ⟨-, -, totalEq⟩ := getTotalBalance_ok_iff_stake.mp (justificationBalance_ok totalOk)
   obtain ⟨-, -, balanceEq⟩ := getTotalBalance_ok_iff_stake.mp balanceOk
   rw [totalEq, balanceEq]
   omega
@@ -129,10 +129,10 @@ theorem processJustificationAndFinalization_justifiesCurrent
     (late : GENESIS_EPOCH + 1 < getCurrentEpoch state)
     {honest : Finset ValidatorIndex}
     -- Every target index that justification counts for the epoch must include the honest set.
-    (counted : ∀ indices, targetIndices state (getCurrentEpoch state) = .ok indices →
+    (counted : ∀ indices, justificationTargetIndices state (getCurrentEpoch state) = .ok indices →
       honest ⊆ indices.toFinset)
     (quorum : 2 * stake (fun index => balanceAt state index.toNat)
-        (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ≤
+        (justificationVoters state (getCurrentEpoch state)).toFinset ≤
       3 * stake (fun index => balanceAt state index.toNat) honest) :
     after.justificationBits.bits[0] = true ∧
       after.currentJustifiedCheckpoint.epoch = getCurrentEpoch state := by
@@ -161,20 +161,20 @@ theorem processJustificationAndFinalization_finalizesTwoEpochs {fork' : Base.For
     (firstComputed : processJustificationAndFinalization first = .ok firstAfter)
     -- Justification must run in the first step, after the first two epochs.
     (late : GENESIS_EPOCH + 1 < getCurrentEpoch first)
-    (firstCounted : ∀ indices, targetIndices first (getCurrentEpoch first) = .ok indices →
+    (firstCounted : ∀ indices, justificationTargetIndices first (getCurrentEpoch first) = .ok indices →
       firstHonest ⊆ indices.toFinset)
     (firstQuorum : 2 * stake (fun index => balanceAt first index.toNat)
-        (getActiveValidatorIndices first (getCurrentEpoch first)).toFinset ≤
+        (justificationVoters first (getCurrentEpoch first)).toFinset ≤
       3 * stake (fun index => balanceAt first index.toNat) firstHonest)
     -- Between the steps the current justified checkpoint and the bits of justification stay.
     (justifiedKept : second.currentJustifiedCheckpoint = firstAfter.currentJustifiedCheckpoint)
     (bitsKept : second.justificationBits = firstAfter.justificationBits)
     (next : (getCurrentEpoch second).toNat = (getCurrentEpoch first).toNat + 1)
     (secondComputed : processJustificationAndFinalization second = .ok secondAfter)
-    (secondCounted : ∀ indices, targetIndices second (getCurrentEpoch second) = .ok indices →
+    (secondCounted : ∀ indices, justificationTargetIndices second (getCurrentEpoch second) = .ok indices →
       secondHonest ⊆ indices.toFinset)
     (secondQuorum : 2 * stake (fun index => balanceAt second index.toNat)
-        (getActiveValidatorIndices second (getCurrentEpoch second)).toFinset ≤
+        (justificationVoters second (getCurrentEpoch second)).toFinset ≤
       3 * stake (fun index => balanceAt second index.toNat) secondHonest) :
     secondAfter.finalizedCheckpoint = firstAfter.currentJustifiedCheckpoint ∧
       secondAfter.finalizedCheckpoint.epoch = getCurrentEpoch first ∧
