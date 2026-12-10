@@ -3108,7 +3108,8 @@ theorem processBlock_participationKept_of_gloas {engine : ExecutionEngine preset
     obtain ⟨-, kept, -⟩ :=
       attestationsStart_same started run.proposerSlashedOk run.attesterSlashedOk
     exact ⟨_, _, kept, run.attestedOk,
-      ((ParticipationKept.foldlM (fun _ _ _ ok => (fixed_voluntaryExit ok).flags) run.exitedOk).trans
+      ((ParticipationKept.foldlM (fun _ _ _ ok => (fixed_voluntaryExit ok).flags)
+          run.exitedOk).trans
         (ParticipationKept.foldlM (fun _ _ _ ok => (fixed_blsChange ok).flags)
           run.changedOk)).trans synced⟩
   · rename_i notGloas
