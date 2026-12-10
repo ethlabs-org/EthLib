@@ -238,6 +238,12 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   `processRewardsAndPenalties_total_of_room` keeps the old ceiling when `9 * scale ≤ budgetIncrements` (OrbitScaleRoom); `processRewardsAndPenalties_total_of_lt` keeps the old statement before PQ, and `Totality.EpochAltair` reads it.
   Control: `rewardsCeiling_lt_rewardsCeilingPq_mainnet` shows the old ceiling below the PQ one at a 1024 ETH budget with `C / K = 2^15`. At a budget of `2^55` Gwei the two agree for every `scale ≤ 3 728 270`.
   The orbit's distinct, in-range indices come from `AttestingSetsWellFormed` (`Totality.OrbitRewards`), with no new premise. `PrevSetStakeWithin` stays a scenario assumption; `C < 2^26` is to be discharged on runs by group 1's OrbitScaleRun.
+- `Transition.EpochReads` scales the flag terms of the per-validator rewards envelope from PQ (lane E; form [#13/7572432184](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7572432184), addendum [#13/7572501234](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7572501234); WIP until a5f9 rules).
+  **The old `processRewardsAndPenalties_balance_le_of_inactivityUpdates` is false at PQ:** `scaleOrbitDeltas` multiplies an orbit member's flag deltas by `C / K`, so a member of a `K = 1` orbit with `C = 4` gains four times the unscaled flag envelope.
+  The theorem takes `wellFormed : AttestingSetsWellFormed state`, `scale` with `positive : 0 < scale`, and `fit : ∀ pq, OrbitScaleFit state pq scale`. The flag terms read `base * s`, with `s = scale` from PQ and `1` before; the inactivity term is not scaled.
+  `wellFormed` gives the orbit no repeats, so each delta is scaled at most once, and the attesting-set facts that the numerator reads at PQ. `positive` is needed because an empty orbit with `C = 0` fits `scale = 0` while the deltas stay unscaled.
+  `processRewardsAndPenalties_balance_le_of_inactivityUpdates_of_lt_pq` keeps the old statement before PQ. Readers `EffectiveRise` :1371 and `EffectiveFall` :3255 pass `scale` and `fit` from PQ, or use `_of_lt_pq`.
+  `InactivityLeak.scaleOrbitDeltas_getD` becomes public.
 - `Totality.Supply` follows the ring (r718, form [#13/7568683022](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7568683022)).
   `rewardReads_congr` takes the attesting sets and the upgrade epoch in place of the attester records, and the seat pass's supply lemmas retire with it.
   The epoch cuts run at `.rewards`, since the reserve rewards stage is gone, and `processEpoch_supply_le` loses its reserve issuance term.
