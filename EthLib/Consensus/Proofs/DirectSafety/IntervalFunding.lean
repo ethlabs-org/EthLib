@@ -267,6 +267,8 @@ def parentBalanceReplay {fork : Fork} (gloas : .glamsterdam ≤ fork)
     let s ← if pq : .pq ≤ fork then do
         let s ← (requests.validatorPreregistrations pq).data.foldlM
           (processValidatorPreregistrationRequest · pq ·) s
+        let s ← (requests.builderPreregistrations pq).data.foldlM
+          (processBuilderPreregistrationRequest · pq ·) s
         (requests.voluntaryExits pq).data.foldlM (processVoluntaryExitRequest config · pq ·) s
       else processParentPqRegistrations s requests
     let bits ← liftAccessor
@@ -657,11 +659,13 @@ private theorem processParentExecutionPayload_full {fork : Fork} {gloas : .glams
         .ok builderDeposited ∧
       ((body.parentExecutionRequests gloas).builderExits gloas).data.toList.foldlM
         (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited ∧
-      (∀ pq : .pq ≤ fork, ∃ preregistered,
+      (∀ pq : .pq ≤ fork, ∃ preregistered builderPreregistered,
         ((body.parentExecutionRequests gloas).validatorPreregistrations pq).data.foldlM
           (processValidatorPreregistrationRequest · pq ·) exited = .ok preregistered ∧
+        ((body.parentExecutionRequests gloas).builderPreregistrations pq).data.foldlM
+          (processBuilderPreregistrationRequest · pq ·) preregistered = .ok builderPreregistered ∧
         ((body.parentExecutionRequests gloas).voluntaryExits pq).data.foldlM
-          (processVoluntaryExitRequest config · pq ·) preregistered = .ok dispatched) ∧
+          (processVoluntaryExitRequest config · pq ·) builderPreregistered = .ok dispatched) ∧
       (¬.pq ≤ fork →
         processParentPqRegistrations exited (body.parentExecutionRequests gloas) =
           .ok dispatched) ∧
@@ -686,8 +690,8 @@ private theorem processParentExecutionPayload_full {fork : Fork} {gloas : .glams
     paid, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, fun pq => ?_,
     fun before => ?_, written, rfl⟩
   · simp only [pq, ↓reduceDIte, bind_ok_iff] at tail
-    obtain ⟨preregistered, preregisteredOk, exitedOk⟩ := tail
-    exact ⟨preregistered, preregisteredOk, exitedOk⟩
+    obtain ⟨preregistered, preregisteredOk, builderPreregistered, builderPre, exitedOk⟩ := tail
+    exact ⟨preregistered, builderPreregistered, preregisteredOk, builderPre, exitedOk⟩
   · simpa only [before, ↓reduceDIte] using tail
 
 /-- From Gloas, the replay of a parent payload ends at the state after the real step. -/
@@ -716,9 +720,9 @@ theorem parentBalanceReplay_parent {fork : Fork} {gloas : .glamsterdam ≤ fork}
   rw [consolidationsOk, Except.ok.injEq] at folded
   have bitsLift := liftAccessor_ok.mpr bitsOk
   by_cases pq : .pq ≤ fork
-  · obtain ⟨preregistered, preregisteredOk, exitedOk⟩ := pqOk pq
+  · obtain ⟨_, _, preregisteredOk, builderPre, exitedOk⟩ := pqOk pq
     simp only [carryBalance, ← folded, buildersOk, exitsOk, pq, ↓reduceDIte, preregisteredOk,
-      exitedOk, bitsLift, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at last
+      builderPre, exitedOk, bitsLift, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at last
     subst last
     rfl
   · simp only [carryBalance, ← folded, buildersOk, exitsOk, pq, ↓reduceDIte, hezeOk pq, bitsLift,
@@ -765,10 +769,10 @@ theorem parentBalanceReplay_result {fork : Fork} {gloas : .glamsterdam ≤ fork}
   simp only [pure, Except.pure] at recordedOk
   have bitsLift := liftAccessor_ok.mpr bitsOk
   by_cases pq : .pq ≤ fork
-  · obtain ⟨preregistered, preregisteredOk, exitedOk⟩ := pqOk pq
+  · obtain ⟨_, _, preregisteredOk, builderPre, exitedOk⟩ := pqOk pq
     simp only [parentBalanceReplay, ok, full, ↓reduceIte, carryBalance,
       settledOk, depositsOk, withdrawalsOk, recordedOk, buildersOk, exitsOk, pq, ↓reduceDIte,
-      preregisteredOk, exitedOk, bitsLift, tEq, bind, Except.bind, pure, Except.pure]
+      preregisteredOk, builderPre, exitedOk, bitsLift, tEq, bind, Except.bind, pure, Except.pure]
   · simp only [parentBalanceReplay, ok, full, ↓reduceIte, carryBalance,
       settledOk, depositsOk, withdrawalsOk, recordedOk, buildersOk, exitsOk, pq, ↓reduceDIte,
       hezeOk pq, bitsLift, tEq, bind, Except.bind, pure, Except.pure]

@@ -131,13 +131,33 @@ def processValidatorPreregistrationRequest (state : BeaconState preset fork) (pq
   let expiry ← liftAccessor (liftArith (addChecked (getCurrentEpoch state) preset.PREREGISTRATION_EXPIRY_EPOCHS))
   return { state with validatorPreregistrations := fun _ => ⟨entries.push ⟨request, expiry⟩⟩ }
 
+/-- PQ spec `bda788d40`, `process_builder_preregistration_request`.
+
+A builder binding checks only names and held keys in the builder set. -/
+def processBuilderPreregistrationRequest (state : BeaconState preset fork) (pq : .pq ≤ fork)
+    (request : BuilderPreregistrationRequest) :
+    Except TransitionError (BeaconState preset fork) := do
+  let entries := (state.builderPreregistrations pq).data
+  if entries.size ≥ preset.PREREGISTRATIONS_LIMIT.toNat ||
+      entries.any (·.pubkey == request.pubkey) then return state
+  have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
+  if isBuilderXmssPubkey state heze request.pubkey then return state
+  let name : Cryptography.Bls.BLSPubkey := ⟨Vector.replicate 12 (0 : UInt8) ++ request.pubkey⟩
+  if (findBuilderByPubkey state (Nat.le_trans (by decide) heze) name).isSome then return state
+  let expiry ← liftAccessor (liftArith
+    (addChecked (getCurrentEpoch state) preset.PREREGISTRATION_EXPIRY_EPOCHS))
+  return { state with builderPreregistrations := fun _ => ⟨entries.push ⟨request, expiry⟩⟩ }
+
 /-- Expire bindings against the latest payload bid, which can lag behind the beacon state. -/
 def processPreregistrationExpiry (state : BeaconState preset fork) (pq : .pq ≤ fork) :
     BeaconState preset fork :=
   let bid := state.latestExecutionPayloadBid (Nat.le_trans (by decide) pq)
   let epoch := computeEpochAtSlot preset bid.slot
-  { state with validatorPreregistrations := fun _ =>
-      ⟨(state.validatorPreregistrations pq).data.filter (epoch < ·.expiryEpoch)⟩ }
+  { state with
+    validatorPreregistrations := fun _ =>
+      ⟨(state.validatorPreregistrations pq).data.filter (epoch < ·.expiryEpoch)⟩
+    builderPreregistrations := fun _ =>
+      ⟨(state.builderPreregistrations pq).data.filter (epoch < ·.expiryEpoch)⟩ }
 
 /-- From PQ: request an exit by the registered XMSS key, without changing an unknown key. -/
 def processVoluntaryExitRequest (config : Config) (state : BeaconState preset fork)

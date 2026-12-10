@@ -925,7 +925,7 @@ private theorem parentPayload_split {s t : BeaconState preset fork}
     (fun _ _ _ ok => ⟨rise_consolidationRequest ok, flags_consolidationRequest ok⟩)
     consolidationsOk
   have builders := foldlM_ok_rel Calm Calm.refl Calm.trans (fun _ _ _ ok => by
-    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq ok
+    obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
     exact Fixed.calm ⟨rfl, rfl, rfl, rfl, rfl⟩) buildersOk
   have exits := foldlM_ok_rel Calm Calm.refl Calm.trans (fun _ _ _ ok => by
     obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
@@ -935,9 +935,13 @@ private theorem parentPayload_split {s t : BeaconState preset fork}
   -- Before PQ the registrations of PQ data run.
   have tail : Calm builderExited requested := by
     split at last
-    · obtain ⟨_, pre, exitsPq⟩ := bind_ok_iff.mp last
+    · obtain ⟨_, pre, rest⟩ := bind_ok_iff.mp last
+      obtain ⟨_, builderPre, exitsPq⟩ := bind_ok_iff.mp rest
       exact (foldlM_ok_rel Calm Calm.refl Calm.trans
-        (fun _ _ _ ok => (fixed_preregistration ok).calm) pre).trans
+        (fun _ _ _ ok => (fixed_preregistration ok).calm) pre).trans <|
+        (foldlM_ok_rel Calm Calm.refl Calm.trans (fun _ _ _ ok => by
+          obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+          exact Fixed.calm ⟨rfl, rfl, rfl, rfl, rfl⟩) builderPre).trans
         (foldlM_ok_rel Calm Calm.refl Calm.trans
           (fun _ _ _ ok => (fixed_voluntaryExitRequest ok).calm) exitsPq)
     · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last

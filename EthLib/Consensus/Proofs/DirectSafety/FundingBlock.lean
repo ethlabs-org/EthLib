@@ -711,9 +711,9 @@ private theorem funding_parent_replay {fork : Fork} {s : BeaconState preset fork
   intro a b matched step
   obtain ⟨builderDeposited, buildersOk, step⟩ := bind_ok_iff.mp step
   obtain ⟨exited, exitsOk, step⟩ := bind_ok_iff.mp step
-  -- The requests of builders write only the registry of builders.
+  -- The requests of builders leave validator funding unchanged.
   have buildersBound := funding_block_fold (extra := extra) (fun a _ b h ok => by
-      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+      obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
       exact ⟨h, (fundingPotential_same rfl rfl rfl rfl).le⟩) matched buildersOk
   have exitsBound := funding_block_fold (extra := extra) (fun a _ b h ok => by
       obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
@@ -723,6 +723,7 @@ private theorem funding_parent_replay {fork : Fork} {s : BeaconState preset fork
     -- key only start exits.
     rename_i pq
     obtain ⟨preregistered, preregisteredOk, step⟩ := bind_ok_iff.mp step
+    obtain ⟨_, builderPre, step⟩ := bind_ok_iff.mp step
     obtain ⟨registered, requestsOk, step⟩ := bind_ok_iff.mp step
     obtain ⟨bits, -, step⟩ := bind_ok_iff.mp step
     simp only [pure, Except.pure, Except.ok.injEq] at step
@@ -738,12 +739,18 @@ private theorem funding_parent_replay {fork : Fork} {s : BeaconState preset fork
             cases eq
             exact ⟨h, (fundingPotential_same rfl rfl rfl rfl).le⟩) exitsBound.1
       (by simpa only [← Array.foldlM_toList] using preregisteredOk)
+    have builderPreBound := funding_block_fold (extra := extra)
+      (step := fun a x => processBuilderPreregistrationRequest a pq x) (fun _ _ _ h ok => by
+        obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+        exact ⟨h, (fundingPotential_same rfl rfl rfl rfl).le⟩) preregisteredBound.1
+      (by simpa only [← Array.foldlM_toList] using builderPre)
     have requestsBound := funding_block_fold (extra := extra)
-      (fun _ _ _ h ok => funding_exit_request h ok) preregisteredBound.1
+      (fun _ _ _ h ok => funding_exit_request h ok) builderPreBound.1
       (by simpa only [← Array.foldlM_toList] using requestsOk)
     -- The record of the payload writes only its bit and the latest block hash.
     exact ⟨requestsBound.1, (fundingPotential_same rfl rfl rfl rfl).le.trans
-      (requestsBound.2.trans (preregisteredBound.2.trans (exitsBound.2.trans buildersBound.2)))⟩
+      (requestsBound.2.trans (builderPreBound.2.trans
+        (preregisteredBound.2.trans (exitsBound.2.trans buildersBound.2))))⟩
   · -- Before PQ the registration requests touch no balance or funding queue.
     obtain ⟨registered, registeredOk, step⟩ := bind_ok_iff.mp step
     obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq registeredOk

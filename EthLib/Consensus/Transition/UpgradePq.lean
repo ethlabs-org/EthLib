@@ -231,6 +231,7 @@ def upgradeToPqMerged (config : Config) (pre : BeaconState preset .hegota) :
     validatorPqRegistrations := fun _ => pre.validatorPqRegistrations (by decide)
     builderPqRegistrations := fun _ => pre.builderPqRegistrations (by decide)
     validatorPreregistrations := fun _ => ⟨#[]⟩
+    builderPreregistrations := fun _ => ⟨#[]⟩
     -- The attesting sets are written below, on the upgraded state.
     attestingSets := fun _ => Vector.replicate _ default
     coreEntryBalance := fun _ => 0 }

@@ -448,7 +448,7 @@ private theorem parentPayload_of (step : BeaconState preset fork → BeaconState
     trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => consolidation ok) consolidationsOk) <|
     trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => by
       have frame := frame_processBuilderDepositRequest ok
-      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+      obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
       exact keep rfl frame rfl) buildersOk) <|
     trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => by
       have frame := frame_processBuilderExitRequest ok
@@ -456,9 +456,13 @@ private theorem parentPayload_of (step : BeaconState preset fork → BeaconState
       exact keep rfl frame rfl) exitsOk) ?_
   split at last
   · -- From PQ the preregistrations write their own list, then the exit requests run.
-    obtain ⟨_, pre, exits⟩ := bind_ok_iff.mp last
-    refine trans (foldlM_ok_rel step refl trans ?_ pre) (foldlM_ok_rel step refl trans
-      (fun _ _ _ ok => voluntary ok) exits)
+    obtain ⟨_, pre, rest⟩ := bind_ok_iff.mp last
+    obtain ⟨_, builderPre, exits⟩ := bind_ok_iff.mp rest
+    refine trans (foldlM_ok_rel step refl trans ?_ pre) <|
+      trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => by
+        obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+        exact keep rfl (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl) builderPre) <|
+      foldlM_ok_rel step refl trans (fun _ _ _ ok => voluntary ok) exits
     intro a req b ok
     unfold processValidatorPreregistrationRequest at ok
     dsimp only at ok

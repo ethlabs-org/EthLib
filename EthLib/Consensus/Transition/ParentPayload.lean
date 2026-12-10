@@ -54,7 +54,8 @@ def ExecutionRequests.pqCount (requests : ExecutionRequests preset fork) : Nat :
     (requests.validatorPqRegistrations heze).data.size +
       (requests.builderPqRegistrations heze).data.size +
       (if pq : .pq ≤ fork then
-        (requests.voluntaryExits pq).data.size + (requests.validatorPreregistrations pq).data.size
+        (requests.voluntaryExits pq).data.size + (requests.validatorPreregistrations pq).data.size +
+          (requests.builderPreregistrations pq).data.size
        else 0)
   else 0
 
@@ -86,6 +87,7 @@ def ExecutionRequests.toGloas (requests : ExecutionRequests preset fork)
   builderPqRegistrations := fun heze => absurd heze (by decide)
   voluntaryExits := fun pq => absurd pq (by decide)
   validatorPreregistrations := fun pq => absurd pq (by decide)
+  builderPreregistrations := fun pq => absurd pq (by decide)
 
 /-- The seven lists committed by the last full parent before PQ. -/
 def ExecutionRequests.toHeze (requests : ExecutionRequests preset fork)
@@ -99,6 +101,7 @@ def ExecutionRequests.toHeze (requests : ExecutionRequests preset fork)
   builderPqRegistrations := fun _ => requests.builderPqRegistrations heze
   voluntaryExits := fun pq => absurd pq (by decide)
   validatorPreregistrations := fun pq => absurd pq (by decide)
+  builderPreregistrations := fun pq => absurd pq (by decide)
 
 /-- From Gloas: the position of the pending payment of the block at a slot, if it has one.
 
@@ -172,11 +175,12 @@ def processParentRequests (config : Config) (checks : SignatureChecks)
     (processBuilderDepositRequest config checks · gloas ·) state
   let state ←
     (requests.builderExits gloas).data.foldlM (processBuilderExitRequest config · gloas ·) state
-  -- From PQ no registration request is processed: validators register only by deposit, and
-  -- builders no longer register (spec 0272625d3, WIP mirror of pq-fast/gloas-min-ring 0272625d3).
+  -- PQ spec `b98ed259c`: preregistrations replace the Heze registration requests.
   if pq : .pq ≤ fork then
     let state ← (requests.validatorPreregistrations pq).data.foldlM
       (processValidatorPreregistrationRequest · pq ·) state
+    let state ← (requests.builderPreregistrations pq).data.foldlM
+      (processBuilderPreregistrationRequest · pq ·) state
     return ← (requests.voluntaryExits pq).data.foldlM (processVoluntaryExitRequest config · pq ·) state
   processParentPqRegistrations state requests
 
@@ -220,6 +224,7 @@ def parentRequestsRoot (config : Config) (parentBid : ExecutionPayloadBid preset
       let count := (requests.voluntaryExits pq).data.size
       checkCount count 0
       checkCount (requests.validatorPreregistrations pq).data.size 0
+      checkCount (requests.builderPreregistrations pq).data.size 0
       liftSsz (hashTreeRoot (requests.toHeze (Nat.le_trans (by decide) pq)))
     else liftSsz (hashTreeRoot requests)
   else if .hegota ≤ fork ∧ computeEpochAtSlot preset parentBid.slot < config.HEZE_FORK_EPOCH then do

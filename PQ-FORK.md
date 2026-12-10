@@ -1,6 +1,6 @@
 # Minimal PQ fork
 
-**Spec pin:** `pq-orbit` at [6a1619b43](https://github.com/ethlabs-org/consensus-specs/tree/6a1619b433320f25002455f1b5e4faad15f01ecb/specs/_features/pq).
+**Spec pin:** `pq-orbit` at [a04235c40](https://github.com/ethlabs-org/consensus-specs/tree/a04235c400846a5032011160afabd641892332a3/specs/_features/pq).
 The [store crossing](#fork-choice-rules-across-the-upgrade) is separate from the specification of a store of one fork.
 Entries about seats, the reserve, the freeze or the handover describe `b002504af`.
 The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
@@ -43,6 +43,44 @@ The reserve for `n` epochs is `R(n) = 40,960 + 2,864,927.966634816 * n` ETH.
 At 80% and 90% participation, case A then affords 1 and 3 whole epochs respectively; case B affords 0 at either level.
 Even with zero block credits, the remaining charges are 214,358.667584768 ETH per epoch before the opening charge, above case B's 90% margin of 137,625.6 ETH.
 These scenario calculations are not a Lean mainnet corollary; `QuorumDriftWithin` remains an open caller hypothesis.
+
+## PQ builder entry binds the name to an XMSS key
+
+The contract may preregister a builder key with withdrawal credentials.
+A matching deposit consumes the binding, and a mismatch leaves the state unchanged.
+Only builder keys and names conflict with a builder binding.
+
+A returning builder keeps an actual registration of its name and key.
+An absent registration does not match the all-zero key, so a fresh deposit can register that key.
+
+PQ puts builder preregistrations at request type `0x08`, with at most four requests per payload.
+The state puts builder bindings at position 49, leaves 50 empty, and puts the ring at 51 and 52.
+
+`ExecutionRequests.typedLists_types` inserts `0x08` before voluntary exits at PQ.
+`parentRequestsRoot_of_pq` checks that all three PQ-only lists are empty for a pre-PQ parent.
+`applyParentExecutionPayload_ok_of_pq` adds the builder preregistration fold after the validator fold.
+The [statement form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7596763786) records these changes.
+
+`processBuilderDepositRequest_eq` keeps the builder-only frame before PQ.
+`processBuilderDepositRequest_builders` also permits writes to builder key registrations and preregistrations.
+`builderBalanceSum_processBuilderDepositRequest_pq` adds exactly the amount when the deposit passes the prefix and binding checks and succeeds.
+`processBuilderDepositRequest_of_binding_mismatch` leaves the entire state unchanged.
+The exact known-key and new-key balance laws before PQ retain their conclusions and take the pre-PQ bound.
+
+## Stored PQ caps can only raise the Electra maximum
+
+Spec `30c8fc45e` accepts PQ compounding caps from 2,048 through 8,192 ETH.
+Values outside that range read as 2,048 ETH, including a stored 64 ETH cap.
+This keeps a validator with 2,048 ETH at the upgrade from losing effective balance at the next update.
+The cap for non-compounding credentials does not change.
+
+`min_le_withdrawalMax_of_compounding` uses the preset's cap order to recover the activation floor.
+`withdrawalMaxEffectiveBalance_setMax_pq` uses the order between the Electra and PQ caps.
+Neither changes its statement.
+
+Spec `e9682eb09` clarifies that the next epoch's new candidates may enter its orbit at the upgrade.
+`computeUpgradeAttestingSet` already passes that epoch's own candidates to `computeAttestingSet`.
+The orbit pool removes only the retained core, which the upgrade epoch chose.
 
 ## The ring Python baseline has 26 failures
 
@@ -2337,7 +2375,9 @@ The [checkpoint 9 proof branch](https://github.com/ethlabs-org/workbench/issues/
 - **State root:** `computeNewStateRoot_eq_ok_iff` uses zero BLS and XMSS signature fields, runs the transition with `validateResult = false`, and hashes the resulting state.
 - **Signed transition:** `stateTransition_of_computeNewStateRoot` covers every fork and requires verification of the block with its updated root, using BLS before PQ and XMSS from PQ.
   The theorem does not supply a signature.
-- **Requests:** At PQ, `mem_requestTypes` adds `0x07` for preregistration and `0x09` for voluntary exit; it does not add `0x08`.
+- **Requests:** At checkpoint 9, PQ added `0x07` for validator preregistration and `0x09` for voluntary exit.
+  The `bda788d40` mirror also adds builder preregistration at `0x08`.
+  `mem_requestTypes` includes it, and the round-trip theorem covers all ten types.
 - **On-chain BLS aggregation:** The `computeOnChainAggregate` lemmas cover Pectra through the last pre-PQ fork, including committee-bit order and the BLS point-at-infinity case.
 - **Slot aggregate:** `honestSlotAggregate` refuses at PQ before committee lookup, so `lt_pq_of_honestSlotAggregate` derives the fork bound from success.
   `honestSlotAggregate_exists_ok` takes `beforePq`, while `honestSlotAggregate_spec` uses the successful build to project `.bls` without another premise.

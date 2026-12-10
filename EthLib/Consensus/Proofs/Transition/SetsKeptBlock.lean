@@ -206,7 +206,7 @@ private theorem setsSame_processParentExecutionPayload {gloas : .glamsterdam ≤
       setsSame_foldlM (fun _ _ _ ok => setsSame_processConsolidationRequest ok) consolidationsOk
     have five : SetsSame consolidated builderDeposited :=
       setsSame_foldlM (fun _ _ _ ok => by
-        obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+        obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
         rfl) buildersOk
     have six : SetsSame builderDeposited exited := setsSame_foldlM (fun _ _ _ ok => by
       obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
@@ -220,17 +220,20 @@ private theorem setsSame_processParentExecutionPayload {gloas : .glamsterdam ≤
   · have kept := upToBuilders settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
       exitsOk
     exact kept
-  obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-    buildersOk, exitsOk, preregisteredOk, requestedOk, -, rfl⟩ :=
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+    buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk, -, rfl⟩ :=
     applyParentExecutionPayload_ok_of_pq pq applied
   have builders := upToBuilders settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
     exitsOk
   have preregistered := setsSame_foldlM (fun _ _ _ ok => by
     obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
     rfl) preregisteredOk
+  have builderPreregistered := setsSame_foldlM (fun _ _ _ ok => by
+    obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+    rfl) builderPreregisteredOk
   have requested := setsSame_foldlM
     (fun _ _ _ ok => setsSame_processVoluntaryExitRequest ok) requestedOk
-  exact requested.trans (preregistered.trans builders)
+  exact requested.trans (builderPreregistered.trans (preregistered.trans builders))
 
 private theorem setsSame_processBlockExecution {body : BeaconBlockBody preset fork}
     {bellatrix : .bellatrix ≤ fork}

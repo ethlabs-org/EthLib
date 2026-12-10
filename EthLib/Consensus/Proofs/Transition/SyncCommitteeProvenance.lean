@@ -116,7 +116,7 @@ private theorem processBuilderDepositRequest {gloas : .glamsterdam ≤ fork}
     {request : BuilderDepositRequest}
     (ok : Consensus.processBuilderDepositRequest config checks state gloas request = .ok after) :
     SameSyncCommittees state after := by
-  obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq ok
+  obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
   exact ⟨rfl, rfl, rfl⟩
 
 private theorem processBuilderExitRequest {gloas : .glamsterdam ≤ fork}
@@ -159,8 +159,12 @@ private theorem processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     (foldlM (fun _ _ _ ok => processBuilderExitRequest ok) exitsOk).trans ?_
   split at last
   · -- From PQ the preregistrations and the voluntary exit requests of the payload run last.
-    obtain ⟨_, preregistered, exited⟩ := bind_ok_iff.mp last
-    refine (foldlM (fun a _ b ok => ?_) preregistered).trans
+    obtain ⟨_, preregistered, rest⟩ := bind_ok_iff.mp last
+    obtain ⟨_, builderPre, exited⟩ := bind_ok_iff.mp rest
+    refine (foldlM (fun a _ b ok => ?_) preregistered).trans <|
+      (foldlM (fun _ _ _ ok => by
+        obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+        exact ⟨rfl, rfl, rfl⟩) builderPre).trans
       (foldlM (fun a _ b ok => ?_) exited)
     · unfold processValidatorPreregistrationRequest at ok
       dsimp only at ok

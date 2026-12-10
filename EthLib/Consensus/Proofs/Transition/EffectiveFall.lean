@@ -1144,7 +1144,7 @@ private theorem le_farFuture (epoch : Epoch) : epoch ≤ FAR_FUTURE_EPOCH := by
 
 /-- From Electra, a compounding validator's own cap is at least the activation balance.
 
-From PQ a stored maximum in range is at least it.
+From PQ a stored maximum in range is at least `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 
 Any other maximum reads `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
 private theorem min_le_withdrawalMax_of_compounding {f : Fork} (caps : CapOrder preset)
@@ -1159,7 +1159,7 @@ private theorem min_le_withdrawalMax_of_compounding {f : Fork} (caps : CapOrder 
       have fits : preset.MAX_EFFECTIVE_BALANCE_PQ.toNat < 2 ^ 64 := UInt64.toNat_lt _
       refine UInt64.le_iff_toNat_le.mpr ?_
       rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' (Nat.lt_of_le_of_lt range.2 fits)]
-      exact range.1
+      exact (UInt64.le_iff_toNat_le.mp caps.compounding).trans range.1
     · exact caps.compounding
   · exact caps.compounding
 
@@ -1893,18 +1893,24 @@ private theorem QueueAppend.trans_same {fork : Fork} {s t u : BeaconState preset
   ⟨added, by rw [two electra]; exact appended, late⟩
 
 /-- From PQ, the preregistrations and the exit requests of a parent keep the queue. -/
-private theorem partialsSame_parentPq {fork : Fork} {exited preregistered requested :
-    BeaconState preset fork} {pq : .pq ≤ fork} {requests : ExecutionRequests preset fork}
+private theorem partialsSame_parentPq {fork : Fork}
+    {exited preregistered builderPreregistered requested : BeaconState preset fork}
+    {pq : .pq ≤ fork} {requests : ExecutionRequests preset fork}
     (preregisteredOk : (requests.validatorPreregistrations pq).data.toList.foldlM
       (processValidatorPreregistrationRequest · pq ·) exited = .ok preregistered)
+    (builderPreregisteredOk : (requests.builderPreregistrations pq).data.toList.foldlM
+      (processBuilderPreregistrationRequest · pq ·) preregistered = .ok builderPreregistered)
     (requestedOk : (requests.voluntaryExits pq).data.toList.foldlM
-      (processVoluntaryExitRequest config · pq ·) preregistered = .ok requested) :
+      (processVoluntaryExitRequest config · pq ·) builderPreregistered = .ok requested) :
     PartialsSame exited requested := by
   have first : PartialsSame exited preregistered :=
     PartialsSame.foldlM (fun _ _ _ called => by
       obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq called
       exact PartialsSame.refl _) preregisteredOk
-  refine first.trans (PartialsSame.foldlM (fun _ _ _ called => ?_) requestedOk)
+  have second := PartialsSame.foldlM (fun _ _ _ called => by
+    obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq called
+    exact PartialsSame.refl _) builderPreregisteredOk
+  refine first.trans (second.trans (PartialsSame.foldlM (fun _ _ _ called => ?_) requestedOk))
   rcases processVoluntaryExitRequest_cases called with rfl | ⟨_, exit⟩
   · exact PartialsSame.refl _
   · exact partialsSame_initiateValidatorExit exit
@@ -1943,7 +1949,7 @@ private theorem parent_queueAppend_requests {fork : Fork}
     (fun _ _ _ called => consolidationRequest_partialsSame called) consolidationsOk
   have builders : PartialsSame consolidated builderDeposited :=
     PartialsSame.foldlM (fun _ _ _ called => by
-      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders called
+      obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders called
       exact PartialsSame.refl _) buildersOk
   have exits : PartialsSame builderDeposited exited :=
     PartialsSame.foldlM (fun _ _ _ called => by
@@ -1973,12 +1979,13 @@ private theorem parent_queueAppend {fork : Fork} {s t : BeaconState preset fork}
   · exact (parent_queueAppend_requests settledOk depositsOk withdrawalsOk consolidationsOk
       buildersOk exitsOk).trans_same fun _ => rfl
   · obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, preregistered,
-      requested, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk,
-      exitsOk, preregisteredOk, requestedOk, -, rfl⟩ := applyParentExecutionPayload_ok_of_pq pq
-      applied
+      _, requested, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk,
+      exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk, -, rfl⟩ :=
+      applyParentExecutionPayload_ok_of_pq pq applied
     exact (parent_queueAppend_requests settledOk depositsOk withdrawalsOk consolidationsOk
       buildersOk exitsOk).trans_same
-      ((partialsSame_parentPq preregisteredOk requestedOk).trans fun _ => rfl)
+      ((partialsSame_parentPq preregisteredOk builderPreregisteredOk requestedOk).trans
+        fun _ => rfl)
 
 /-- From Electra, the queue of a block over the state that its withdrawals start from.
 

@@ -1,0 +1,6 @@
+preset: minimal
+fork: pq
+runner: operations
+handler: builder_deposit_request
+suite: pyspec_tests
+case: new_builder_gets_the_key_its_deposit_names

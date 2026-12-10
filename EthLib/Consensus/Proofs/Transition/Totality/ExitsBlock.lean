@@ -1013,7 +1013,7 @@ private theorem moves_parentPayload (rates : Rates preset config)
       rw [settleParentPayment_eq settledOk]
       exact capped
     have builders := foldlM_ok_rel Plain Plain.refl Plain.trans (fun _ _ _ ok => by
-        obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq ok
+        obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
         exact Plain.of_validators) buildersOk
     have exits := foldlM_ok_rel Plain Plain.refl Plain.trans (fun _ _ _ ok => by
         obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
@@ -1036,20 +1036,25 @@ private theorem moves_parentPayload (rates : Rates preset config)
       exact Plain.of_validators
     exact ((common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk).trans
       last.moves).mono (by omega)
-  · obtain ⟨_, _, _, _, _, exited, preregistered, requested, _, settledOk, depositsOk,
-      withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk, requestedOk, -,
-      recorded⟩ := applyParentExecutionPayload_ok_of_pq pq applied
+  · obtain ⟨_, _, _, _, _, exited, preregistered, _, requested, _, settledOk, depositsOk,
+      withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk,
+      builderPreregisteredOk, requestedOk, -, recorded⟩ :=
+      applyParentExecutionPayload_ok_of_pq pq applied
     -- From PQ a preregistration writes its own list, and an exit request spends nothing.
     have preregisteredPlain := foldlM_ok_rel Plain Plain.refl Plain.trans (fun _ _ _ ok => by
         obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
         exact Plain.of_validators) preregisteredOk
+    have builderPreregisteredPlain := foldlM_ok_rel Plain Plain.refl Plain.trans (fun _ _ _ ok => by
+        obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+        exact Plain.of_validators) builderPreregisteredOk
     have requestedMoves := Moves.foldlM (start := start) (ceiling := ceiling)
       (fun _ _ _ ok => (moves_voluntaryExitRequest rates ok)) requestedOk
     have last : Plain requested b := by
       rw [recorded]
       exact Plain.of_validators
     exact ((common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk).trans
-      (preregisteredPlain.moves.trans (requestedMoves.trans last.moves))).mono (by simp)
+      (preregisteredPlain.moves.trans (builderPreregisteredPlain.moves.trans
+        (requestedMoves.trans last.moves)))).mono (by simp)
 
 /-- The proposer slashings of a body, then attester slashings, keep the bounds and spend nothing. -/
 private theorem moves_slashings (rates : Rates preset config) {body : BeaconBlockBody preset fork}

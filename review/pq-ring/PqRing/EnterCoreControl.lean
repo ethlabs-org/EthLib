@@ -105,6 +105,7 @@ def s0 : BeaconState Preset.minimal .pq where
       ⟨2, Vector.replicate _ (3 : UInt8)⟩]⟩
   builderPqRegistrations := fun _ => ⟨#[]⟩
   validatorPreregistrations := fun _ => ⟨#[]⟩
+  builderPreregistrations := fun _ => ⟨#[]⟩
   attestingSets := fun _ => Vector.replicate _ default
   coreEntryBalance := fun _ => 0
 

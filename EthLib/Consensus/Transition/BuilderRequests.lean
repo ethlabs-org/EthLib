@@ -12,7 +12,7 @@ A deposit to a key that no builder has registers a new builder.
 
 Before PQ it checks the signature.
 
-From PQ the new builder starts its exit at once.
+From PQ a new builder starts to exit if it neither holds nor registers its XMSS key.
 
 A deposit to a known key adds to the balance of that builder, with no signature check.
 
@@ -114,25 +114,51 @@ def credentialAddress (credentials : Bytes32) : ExecutionAddress :=
   -- Byte `i` of the address is byte `i + 12` of the credentials.
   Vector.ofFn fun i => credentials[i.val + 12]
 
-/-- The state after a builder deposit.
+/-- PQ spec `cfb86f3eb`, `is_builder_xmss_pubkey`: only a name in the registry holds a key. -/
+def isBuilderXmssPubkey (state : BeaconState preset fork) (heze : .hegota ≤ fork)
+    (key : Vector UInt8 36) : Bool :=
+  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) heze
+  (state.builderPqRegistrations heze).data.any fun r =>
+    r.pqData == key && (findBuilderByPubkey state gloas r.builderPubkey).isSome
 
-[EIP-8282] states the registration and the top-up.
+/-- PQ `process_builder_deposit_request` at `bda788d40` consumes a matching XMSS binding.
 
-[EIP-8282]: https://eips.ethereum.org/EIPS/eip-8282#consensus-layer-processing
--/
-def processBuilderDepositRequest (config : Config) (checks : SignatureChecks)
+A binding with different credentials rejects the deposit. -/
+def consumeBuilderDepositBinding (state : BeaconState preset fork) (request : BuilderDepositRequest)
+    (xmss : Bool) (key : Vector UInt8 36) : Option (BeaconState preset fork) := do
+  if pq : .pq ≤ fork then
+    if xmss then
+      let entries := (state.builderPreregistrations pq).data
+      if let some binding := entries.find? (·.pubkey == key) then
+        if binding.withdrawalCredentials != request.withdrawalCredentials then none
+        else some { state with builderPreregistrations := fun _ =>
+          ⟨entries.filter (·.pubkey != key)⟩ }
+      else some state
+    else some state
+  else some state
+
+/-- Register or top up a builder once the prefix and any binding have been checked. -/
+def applyBuilderDepositRequest (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
-    (request : BuilderDepositRequest) : Except TransitionError (BeaconState preset fork) := do
-  -- A deposit whose credentials lack the builder prefix changes nothing, a top-up included.
-  if isBuilderWithdrawalCredential request.withdrawalCredentials = false then return state
+    (request : BuilderDepositRequest) (xmss : Bool) (key : Vector UInt8 36) :
+    Except TransitionError (BeaconState preset fork) := do
   match findBuilderByPubkey state gloas request.pubkey with
   | none =>
-    -- Ring PQ `process_builder_deposit_request` at `06c2a0676` omits the signature check.
-    if .pq ≤ fork then do
+    if pq : .pq ≤ fork then do
+      have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
       let index ← liftAccessor (liftArith (ofNatChecked (getIndexForNewBuilder state gloas)))
       let added ← addBuilderToRegistry state gloas request.pubkey PAYLOAD_BUILDER_VERSION
         (credentialAddress request.withdrawalCredentials) request.amount state.slot
-      return ← liftAccessor (initiateBuilderExit config added gloas index)
+      if xmss then
+        let regs := (added.builderPqRegistrations heze).data
+        let registration : BuilderPQRegistration := ⟨request.pubkey, key⟩
+        -- A missing registration cannot match the zero key.
+        if regs.contains registration then return added
+        else if !isBuilderXmssPubkey added heze key then
+          return { added with builderPqRegistrations := fun _ =>
+            ⟨regs.push registration⟩ }
+        else return ← liftAccessor (initiateBuilderExit config added gloas index)
+      else return ← liftAccessor (initiateBuilderExit config added gloas index)
     -- A new key registers a payload builder if the signature is valid, and else changes nothing.
     --
     -- The signature is under the builder deposit domain.
@@ -156,6 +182,24 @@ def processBuilderDepositRequest (config : Config) (checks : SignatureChecks)
     -- A known key adds the amount to the balance of its builder.
     let balance ← liftAccessor (liftArith (addChecked builder.balance request.amount))
     return state.putBuilder gloas index index.isLt { builder with withdrawableEpoch, balance }
+
+/-- The state after a builder deposit.
+
+[EIP-8282] states the registration and the top-up.
+
+PQ spec `bda788d40`, `process_builder_deposit_request`, admits builders by XMSS name.
+
+[EIP-8282]: https://eips.ethereum.org/EIPS/eip-8282#consensus-layer-processing
+-/
+def processBuilderDepositRequest (config : Config) (checks : SignatureChecks)
+    (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
+    (request : BuilderDepositRequest) : Except TransitionError (BeaconState preset fork) := do
+  -- The prefix and binding checks apply to top-ups as well as new builders.
+  if isBuilderWithdrawalCredential request.withdrawalCredentials = false then return state
+  let xmss := (Vector.ofFn fun i : Fin 12 => request.pubkey.bytes[i.val]) == Vector.replicate 12 0
+  let key : Vector UInt8 36 := Vector.ofFn fun i => request.pubkey.bytes[i.val + 12]
+  let some state := consumeBuilderDepositBinding state request xmss key | return state
+  applyBuilderDepositRequest config checks state gloas request xmss key
 
 /-- The state after a builder exit request, as [EIP-8282] specifies.
 

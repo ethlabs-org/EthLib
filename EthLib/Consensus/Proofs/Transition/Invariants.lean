@@ -1872,8 +1872,8 @@ theorem frame_processBuilderDepositRequest {gloas : .glamsterdam ≤ fork}
     (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
     BlockFrame state after := by
   have grows := processBuilderDepositRequest_buildersGrow computed
-  obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders computed
-  exact frame_setBuilders state _ fun _ => grows
+  obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders computed
+  exact (frame_setBuilders state _ fun _ => grows).trans (BlockFrame.of_validators ⟨rfl, rfl⟩)
 
 theorem frame_processBuilderExitRequest {gloas : .glamsterdam ≤ fork}
     {request : BuilderExitRequest}
@@ -1961,7 +1961,7 @@ theorem processParentExecutionPayload_step_of
         consolidationsOk) <|
       trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => keep
         (frame_processBuilderDepositRequest ok)
-        (by obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok; rfl)) buildersOk) <|
+        (by obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok; rfl)) buildersOk) <|
       foldlM_ok_rel step refl trans (fun _ _ _ ok => keep
         (frame_processBuilderExitRequest ok)
         (by obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok; rfl)) exitsOk
@@ -1973,8 +1973,8 @@ theorem processParentExecutionPayload_step_of
   · exact trans (upToBuilders settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
       exitsOk) (keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl)
   -- From PQ the preregistrations and the voluntary exits follow the builder exits.
-  obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-    buildersOk, exitsOk, preregisteredOk, requestedOk, -, rfl⟩ :=
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+    buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk, -, rfl⟩ :=
     applyParentExecutionPayload_ok_of_pq pq applied
   exact trans (upToBuilders settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
       exitsOk) <|
@@ -1982,6 +1982,9 @@ theorem processParentExecutionPayload_step_of
     trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => by
       obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
       exact keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl) preregisteredOk) <|
+    trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => by
+      obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+      exact keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl) builderPreregisteredOk) <|
     trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => exit ok) requestedOk)
       (keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl)
 

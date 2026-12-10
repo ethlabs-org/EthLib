@@ -79,13 +79,16 @@ theorem processParentExecutionPayload_counts {body : BeaconBlockBody preset fork
       fun heze => ⟨((body.parentExecutionRequests gloas).validatorPqRegistrations heze).bound,
         ((body.parentExecutionRequests gloas).builderPqRegistrations heze).bound⟩⟩
 
-/-- At PQ a pre-fork parent commits to Heze requests. Both PQ-only lists must be empty. -/
+/-- At PQ a pre-fork parent commits to Heze requests.
+
+All three PQ-only lists must be empty. -/
 theorem parentRequestsRoot_of_pq {parentBid : ExecutionPayloadBid preset fork}
     {requests : ExecutionRequests preset fork} (pq : .pq ≤ fork) :
     parentRequestsRoot config parentBid gloas requests =
       (if computeEpochAtSlot preset parentBid.slot < config.PQ_FORK_EPOCH then do
         checkCount (requests.voluntaryExits pq).data.size 0
         checkCount (requests.validatorPreregistrations pq).data.size 0
+        checkCount (requests.builderPreregistrations pq).data.size 0
         liftSsz (Serialization.Ssz.SszType.hashTreeRoot
           (requests.toHeze (Nat.le_trans (by decide) pq)))
       else liftSsz (Serialization.Ssz.SszType.hashTreeRoot requests)) := by
@@ -169,8 +172,8 @@ After the builder exits come the preregistrations, then the voluntary exits. -/
 theorem applyParentExecutionPayload_ok_of_pq {requests : ExecutionRequests preset fork}
     (pq : .pq ≤ fork)
     (computed : applyParentExecutionPayload config checks state gloas requests = .ok after) :
-    ∃ settled deposited withdrawn consolidated builderDeposited exited preregistered requested
-      bits,
+    ∃ settled deposited withdrawn consolidated builderDeposited exited preregistered
+      builderPreregistered requested bits,
       settleParentPayment state gloas = .ok settled ∧
       requests.deposits.data.toList.foldlM
         (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited ∧
@@ -187,8 +190,10 @@ theorem applyParentExecutionPayload_ok_of_pq {requests : ExecutionRequests prese
         (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited ∧
       (requests.validatorPreregistrations pq).data.toList.foldlM
         (processValidatorPreregistrationRequest · pq ·) exited = .ok preregistered ∧
+      (requests.builderPreregistrations pq).data.toList.foldlM
+        (processBuilderPreregistrationRequest · pq ·) preregistered = .ok builderPreregistered ∧
       (requests.voluntaryExits pq).data.toList.foldlM
-        (processVoluntaryExitRequest config · pq ·) preregistered = .ok requested ∧
+        (processVoluntaryExitRequest config · pq ·) builderPreregistered = .ok requested ∧
       writeCircular (requested.executionPayloadAvailability gloas).bits
         state.latestBlockHeader.slot true = .ok bits ∧
       after = { requested with
@@ -198,10 +203,12 @@ theorem applyParentExecutionPayload_ok_of_pq {requests : ExecutionRequests prese
     Except.ok.injEq, ← Array.foldlM_toList, pq, ↓reduceDIte] at computed
   obtain ⟨settled, settledOk, _, ⟨deposited, depositsOk,
     withdrawn, withdrawalsOk, consolidated, consolidationsOk, builderDeposited, buildersOk,
-    exited, exitsOk, preregistered, preregisteredOk, requestedOk⟩, bits, written, rfl⟩ := computed
+    exited, exitsOk, preregistered, preregisteredOk, builderPreregistered, builderPreregisteredOk,
+    requestedOk⟩, bits, written, rfl⟩ := computed
   exact ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, preregistered,
-    _, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk,
-    preregisteredOk, requestedOk, liftAccessor_ok.mp written, rfl⟩
+    builderPreregistered, _, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+    buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk,
+    liftAccessor_ok.mp written, rfl⟩
 
 /-- A parent payload step that succeeds finds the parent empty or full.
 

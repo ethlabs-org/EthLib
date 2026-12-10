@@ -225,6 +225,14 @@ theorem builderFrame_processValidatorPreregistrationRequest {pq : .pq ≤ fork}
   obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq computed
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+/-- A builder preregistration keeps the builder registry and payment fields. -/
+theorem builderFrame_processBuilderPreregistrationRequest {pq : .pq ≤ fork}
+    {request : BuilderPreregistrationRequest}
+    (computed : processBuilderPreregistrationRequest state pq request = .ok after) :
+    BuilderFrame state after := by
+  obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq computed
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 /-- From PQ, a voluntary exit request keeps the builder fields and the two slots. -/
 theorem builderFrame_processVoluntaryExitRequest {pq : .pq ≤ fork}
     {request : VoluntaryExitRequest}
@@ -314,7 +322,7 @@ theorem builderRequests_paymentFields {gloas : .glamsterdam ≤ fork}
       s.builderPendingWithdrawals = state.builderPendingWithdrawals ∧
       s.latestExecutionPayloadBid = state.latestExecutionPayloadBid)
     (fun _ _ _ before ok => by
-      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq ok
+      obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
       exact before) ⟨rfl, rfl, rfl, rfl⟩ depositsOk
   exact foldlM_ok_invariant (fun s => s.slot = state.slot ∧
       s.builderPendingPayments = state.builderPendingPayments ∧
@@ -460,14 +468,13 @@ private theorem BuilderDebtSettled.pushBuilder {gloas : .glamsterdam ≤ fork} {
 /-- A builder deposit keeps the form.
 
 It raises a balance, or registers a builder at an index that owes nothing. -/
-private theorem BuilderDebtSettled.processBuilderDepositRequest {gloas : .glamsterdam ≤ fork}
-    {request : BuilderDepositRequest} (holds : BuilderDebtSettled state gloas)
-    (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
+private theorem BuilderDebtSettled.applyBuilderDepositRequest {gloas : .glamsterdam ≤ fork}
+    {request : BuilderDepositRequest} {xmss : Bool} {key : Vector UInt8 36}
+    (holds : BuilderDebtSettled state gloas)
+    (computed : Consensus.applyBuilderDepositRequest config checks state gloas request xmss key =
+      .ok after) :
     BuilderDebtSettled after gloas := by
-  unfold Consensus.processBuilderDepositRequest at computed
-  split at computed
-  · simp only [pure, Except.pure, Except.ok.injEq] at computed
-    exact computed ▸ holds
+  unfold Consensus.applyBuilderDepositRequest at computed
   split at computed
   · have register {added} (ok : addBuilderToRegistry state gloas request.pubkey
           PAYLOAD_BUILDER_VERSION (credentialAddress request.withdrawalCredentials)
@@ -501,19 +508,28 @@ private theorem BuilderDebtSettled.processBuilderDepositRequest {gloas : .glamst
             simp only [isReusableBuilder, Bool.and_eq_true, beq_iff_eq] at reuse
             simpa [builderBalance, position, Array.getElem?_eq_getElem inside, reuse.2] using covered
           · simpa [builderBalance, position, Array.getElem?_eq_none (Nat.le_of_not_lt inside)] using covered)
-      -- Ring PQ `process_builder_deposit_request` at 06c2a0676 immediately exits that slot.
-      obtain ⟨_, _, writer⟩ := initiateBuilderExit_eq_ok_iff.mp (liftAccessor_ok.mp exited)
-      simp only [removeBuilderPqRegistration, pq, ↓reduceIte] at writer
-      subst after
-      refine BuilderDebtSettled.of_builders (state := added) rfl rfl rfl
-        (by simp [BeaconState.putBuilder]) (fun other => ?_) settled
-      by_cases same : index = other
-      · exact .inl (same ▸ zero)
-      · refine .inr fun old new before now => ?_
-        have ne : index.toNat ≠ other.toNat := fun eq => same (UInt64.toNat_inj.mp eq)
-        simp only [builders_putBuilder, ne, ↓reduceIte, before] at now
-        cases now
-        exact ⟨Nat.le_refl _, id⟩
+      have exitKeep (ok : initiateBuilderExit config added gloas index = .ok after) :
+          BuilderDebtSettled after gloas := by
+        obtain ⟨_, _, writer⟩ := initiateBuilderExit_eq_ok_iff.mp ok
+        simp only [removeBuilderPqRegistration, pq, ↓reduceIte] at writer
+        subst after
+        refine BuilderDebtSettled.of_builders (state := added) rfl rfl rfl
+          (by simp [BeaconState.putBuilder]) (fun other => ?_) settled
+        by_cases same : index = other
+        · exact .inl (same ▸ zero)
+        · refine .inr fun old new before now => ?_
+          have ne : index.toNat ≠ other.toNat := fun eq => same (UInt64.toNat_inj.mp eq)
+          simp only [builders_putBuilder, ne, ↓reduceIte, before] at now
+          cases now
+          exact ⟨Nat.le_refl _, id⟩
+      -- A registration keeps the balances and debts; an exit uses the empty slot above.
+      dsimp only at exited
+      repeat' split at exited
+      all_goals first
+        | exact exitKeep (liftAccessor_ok.mp exited)
+        | cases exited; first
+          | exact settled
+          | exact BuilderDebtSettled.of_eq (state := added) rfl rfl rfl rfl settled
     · obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
       split at computed
       · exact (register computed).1
@@ -529,6 +545,27 @@ private theorem BuilderDebtSettled.processBuilderDepositRequest {gloas : .glamst
       exact holds.putBuilder (by simp only [Fin.getElem_fin] at sum ⊢; omega) fun _ => exited.1
     · obtain ⟨_, rfl, _, ⟨_, sum⟩, rfl⟩ := computed
       exact holds.putBuilder (by simp only [Fin.getElem_fin] at sum ⊢; omega) id
+
+private theorem BuilderDebtSettled.processBuilderDepositRequest {gloas : .glamsterdam ≤ fork}
+    {request : BuilderDepositRequest} (holds : BuilderDebtSettled state gloas)
+    (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
+    BuilderDebtSettled after gloas := by
+  unfold Consensus.processBuilderDepositRequest at computed
+  split at computed
+  · cases computed
+    exact holds
+  dsimp only at computed
+  split at computed
+  · rename_i checked matched
+    refine BuilderDebtSettled.applyBuilderDepositRequest ?_ computed
+    -- Consuming a binding changes neither the builders nor their debt.
+    unfold consumeBuilderDepositBinding at matched
+    dsimp only at matched
+    repeat' split at matched
+    all_goals cases matched <;>
+      exact BuilderDebtSettled.of_eq (state := state) rfl rfl rfl rfl holds
+  · cases computed
+    exact holds
 
 /-- From Gloas, the payload of the parent turns the invariant into its form inside a block.
 
@@ -561,8 +598,9 @@ theorem BuilderDebtCovered.processParentExecutionPayload {gloas : .glamsterdam �
       (fun _ _ _ before ok => before.processBuilderExitRequest ok) deposited exitsOk
     exact BuilderDebtSettled.of_eq (state := requested) rfl rfl rfl rfl exited
   -- From PQ the preregistrations and the voluntary exits follow; they keep the builder fields.
-  obtain ⟨settled, _, _, _, _, exitedState, _, requested, _, settledOk, depositsOk,
-    withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk, requestedOk, -, rfl⟩ :=
+  obtain ⟨settled, _, _, _, _, exitedState, _, _, requested, _, settledOk, depositsOk,
+    withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk,
+    requestedOk, -, rfl⟩ :=
     applyParentExecutionPayload_ok_of_pq pq applied
   have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
   have paid := holds.settleParentPayment newer settledOk
@@ -574,7 +612,9 @@ theorem BuilderDebtCovered.processParentExecutionPayload {gloas : .glamsterdam �
     (fun _ _ _ before ok => before.processBuilderExitRequest ok) deposited exitsOk
   have pqFrame : BuilderFrame exitedState requested :=
     (BuilderFrame.foldlM (fun _ _ _ ok => builderFrame_processValidatorPreregistrationRequest ok)
-      preregisteredOk).trans
+      preregisteredOk).trans <|
+    (BuilderFrame.foldlM (fun _ _ _ ok => builderFrame_processBuilderPreregistrationRequest ok)
+      builderPreregisteredOk).trans
     (BuilderFrame.foldlM (fun _ _ _ ok => builderFrame_processVoluntaryExitRequest ok)
       requestedOk)
   have requestedHolds := BuilderDebtSettled.of_eq pqFrame.slot pqFrame.builders pqFrame.payments
