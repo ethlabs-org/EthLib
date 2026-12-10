@@ -180,7 +180,7 @@ def lateRegistrationAccepted (state : BeaconState preset fork) (pq : .pq ≤ for
 A registration of that validator is appended. -/
 def writeLateRegistration (state : BeaconState preset fork) (pq : .pq ≤ fork) (position : Nat)
     (inside : position < state.validators.data.size) (index : ValidatorIndex)
-    (eligibility : Epoch) (pqData : Vector UInt8 64) : BeaconState preset fork :=
+    (eligibility : Epoch) (pqData : Vector UInt8 72) : BeaconState preset fork :=
   have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
   let state' := state.putValidator position inside
     { state.validators.data[position] with activationEligibilityEpoch := eligibility }
