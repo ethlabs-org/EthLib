@@ -163,6 +163,8 @@ These transition laws change statement at PQ (R3, r728–r731, `work/fradamt/pq-
   Its private core runs the ring's epoch before PQ only, with the interim premise `before : fork < .pq`, and drops `pqInputs`, `seatsReady`, `holds`, `raiseRoom`, `ptcUnique` and the reserve term (r628); `SeatsReady` is retired.
   **PQ coverage gap (r794):** PQ epoch totality is unproved on the ring. `processEpoch_total_of_pq_records` and `processEpoch_total_of_pq` are retired, since no theorem read them and the PQ arm of `supply_le_of_head` does not exist yet.
   Trigger: once T-bdd057f0's Supply PQ arm (r659) lands, T-6de4662d restates both theorems on the ring epoch.
+- `Totality.RunHypotheses` (form [#13/7570300608](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7570300608), r804): `EpochDraws.ptcUnique` and `EpochDrawsEnd.ptcUnique` are retired with `AttesterRecordsUnique` (r628).
+  Their pre-PQ draws read `AttestingSetsWellFormed.of_lt` instead. The PQ proposer and payload-committee witnesses stay as premises, `EpochDraws.proposersPq` and `EpochDraws.ptcPq`.
 
 Each attestation theorem has two forms. The `_of_inside` forms read only that the actual attesters are in the registry. The forms with `AttestingSetsInRange` are wrappers over them. `HonestBlockAttestationStep.processAttestation_collectedGroup` (at PQ) changes its premises (r738–r750). It drops the registry-wide `room` and takes, from `processAttestation_exists_ok_of_pq_inside`:
 - `fits`: `B * C < 2^64` when an attester is in the orbit of the target's set;
