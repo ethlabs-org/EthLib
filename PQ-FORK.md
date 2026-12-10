@@ -127,6 +127,8 @@ At 33.7 million ETH in the attesting set, exit churn contributes 1,028 ETH at we
 
 ### Open mirror gaps
 
+Committees supporter membership at PQ: open, needs ancestor-shuffle agreement (owner R4).
+
 Gaps (a) and (b) are **open, owner R5** (r693).
 
 - (d) **Closed by b46f3d41e (r712).** At 7d9ddc33e a seat freed by an exit or a slashing admitted, at no charge, an entrant of up to `MAX_EFFECTIVE_BALANCE_PQ`, which the weak subjectivity period does not count. Since b46f3d41e every entrant is charged to the entry budget, which gains the effective balance that left; `admitEntrants_budget` and `updateCore_budget` give the per-update trace and budget; the window bound is R4's (r716). The safety theorem still assumes its window drift bound.
@@ -346,7 +348,7 @@ Retired or changed by the port of the base reward total and the handover (r614, 
 - **Retired with the ring (R3, r825, r833):** `DepartureQueue.SeatEpoch` and `DepartureQueue.SeatRecords`. Neither had a public declaration, and only `Seats` imported them. SeatEpoch traced the departure queues through the seat pass, the prune, the frozen raise and the unseated entrants, and SeatRecords traced the finite exits of first attester records; the ring has none of these. The PQ epoch's departure calls come instead from `Sites`' Electra epoch path, which now holds at every fork from Electra (`epoch_departures`): an epoch calls the exit queue only in its registry pass, each call at the exit churn of the epoch's input, and keeps the consolidation queue. The two PQ stages, the attesting set update and the preregistration expiry, write no queue and no exit, and the stages before the registry pass keep the attesting sets.
 - `DepartureQueue.Sites`: from Gloas every prefix of a block up to a consolidation site keeps the attesting sets and the registry size of the block's input, proved from the request handlers that prefix runs: a deposit request only queues a pending deposit (`processDepositRequest_registry_balances`), and the withdrawal and consolidation requests write registry entries in place (`sameSizes_*`). With one registry size an index outside the registry fails both total reads alike, so `consolidationSite_rate` keeps its statement with no range premise. The builder requests and the Heze and PQ requests of the parent payload run after the consolidation requests (ParentPayload:166–181), so no site reads them, and this frame does not cover them.
 - `DepartureQueue.PreElectra`: `activeCount_le_size` and `validatorChurnLimit_le_cohortCap` take `fits : .pq ≤ fork → activeCount s ≤ size` in place of the retired attester-record premise. Every caller is before PQ and passes the same argument. `fits` is sufficient, not necessary: a reader that needs only a bound on `activeCount` uses `validatorChurnLimit_le_of_active` directly, and a PQ caller discharges `fits` from `AttestingSetsNodup` and `AttestingSetsInRange` (`length_getActiveValidatorIndices_le`). Separator: without `Nodup`, an attesting set holding index 0 twice over a one-validator registry has `activeCount = 2 > 1`.
-- **Open PQ bound, owned by L2:** `ExitReserveBound`'s public bounds `Run.exitReserveWithin_le` and `Run.exitReserveWithin_le_of_runBounded` read `Run.departureCallTraces_seats`, whose handover clause is retired (r777). Until L2 restates them on the ring, they are not established from PQ.
+- **Open PQ bound, owned by L7:** `ExitReserveBound`'s public bounds `Run.exitReserveWithin_le` and `Run.exitReserveWithin_le_of_runBounded` read `Run.departureCallTraces_seats`, whose handover clause is retired (r777). Until L7 restates them on the ring, charging the exit restart once at the `Run.PqUpgrade` cut, they are not established from PQ.
 - `Transition.ReachedExitKept` takes the same premise through the ring's merge and restart (L2's main-line dee774720, form [#13/7563699706](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7563699706), ported unchanged): the merge raises a reached exit of an already-exited consolidation source to the upgrade epoch on an arbitrary Heze state.
   `upgradeToPq_reachedExitsKept` adds `RegisteredValidatorsEligible pre`. `upgradeNext_reachedExitsKept`, `ChainStep.reachedExitsKept` and `Run.reachedExitsKept` add the r668 guarded premise on their start, and the new `Run.reachedExitsKept_of_genesis run shared genesis` discharges it. No reader outside the file.
 - `Transition.ValidatorStep` follows the ring: the seat, freeze and reserve steps retire, the deposit's exit-at-once arm is a cap step, and the PQ upgrade reads each validator through the merge.
@@ -369,6 +371,13 @@ Retired or changed by the port of the base reward total and the handover (r614, 
 - **Change:** `PqUnqueuedExit` gains a third disjunct, `ExitBeforeEntry`: the exit comes before the activation and the eligibility; unless slashed the withdrawable epoch is exactly `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` after the exit, and at least that if slashed. The `Run.*` order, gap, delay and reached laws keep their text; their exception is wider by this case.
 - **Proof:** a private pin joins the run invariant: from PQ an assigned exit before the activation is at most the current epoch, and is the PQ fork epoch or an exit before entry. The deposit's exit-at-once arm sets it, the queue and the PQ activation keep it, slashing only raises the withdrawable epoch, and the upgrade pins a lowered exit at the fork epoch and keeps an earlier one through the pre-PQ order.
 - **Narrowing:** the two one-stage `EpochStage.Edge` lemmas take `fork < .pq`. From PQ one stage alone does not bound such an exit; only the pin of a run does. Their readers (`Apriori/Reserved/Epoch`, `ValidatorStep`) are before PQ.
+
+## The per-validator fall and rise estimates break at the crossing for a merged validator
+
+- **Declarations:** `effectiveFall_le` (`Proofs/Transition/EffectiveFall`) and `effectiveRise_le` (`Proofs/Transition/EffectiveRise`); new `Step.mergeLoss`, `Run.mergeLoss` (EffectiveFall), `Step.mergeGain`, `Run.mergeGain` (EffectiveRise), with `_append` and `_eq_zero` lemmas.
+- **Before:** each validator falls by at most its computed fall, and the upcoming validators rise by at most the sum of crossings, bands and transfers.
+- **After:** the per-voter fall adds `tailS.mergeLoss v`, and the summed rise adds `∑ tailS.mergeGain i` (r829 (ii), (iii)). Each term sums, over the slot steps of the branch whose upgrades cross into PQ, what the upgrades remove or add at that position, read from the step's actual `advanceSlot` output. It is 0 on a branch that ends before PQ (`_eq_zero`), so the one reader, `QuorumDriftBound`, keeps its statement.
+- **Reason:** the merge sets a consolidation source's effective balance to 0 and recounts a target from the combined balance. The separator is a source and a target, each with 32 ETH actual and effective balance: the source ends at 0 with a fall gap of 0, and the target ends at 64 with no upward band crossed before the merge (r829, source-level, not an executed genesis run).
 
 ## The consolidation merge can move an effective balance at the PQ upgrade
 
@@ -439,7 +448,8 @@ This summary repeats, in short, what the entries below record; each item links t
 | `covered` (block credits) | bounds the leavers of a boundary; read by the band row's `leavers` ([entry](#within-a-pq-epoch-a-balance-stays-within-the-band-plus-the-block-credits)) | open; pending row (T-6de4662d, discharge (a1) by `Run.leaverStake_le`, #13/7545925474) | pending |
 | `attestingTotal` | at most `2^14 · 2048` ETH of attesting balance; booked part at most 2,560 ETH per epoch (#13/7545583926) | discharged by `RecordsWellFormed.counted`, through `getTotalActiveBalance_le_of_wellFormed`; pending row `work/caspar/pq-unit3-seating` | comes with T-bdd057f0's `seating_le` review |
 | `chained = false` (no chained consolidations) | a behaviour premise, not a protocol fact: no booking whose source has a consolidation pending into it ([entry](#the-reserve-potential-pays-the-reserve-issuance-of-a-run)) | open by design; the main bound (`chained = true`) does without it | proposed corollary |
-| `reserveFree` | false whenever the reserve earns, so the PQ part of each chain theorem is vacuous then ([entry](#run-bounds-across-pq)) | temporary; group 1 replaces it with the reserve potential (r403) | ruling #2/7507072996 |
+| **PQ run supply bound: open** (`pqSupply`, and `PqEpochSupplyOpen` on chains) | from PQ an epoch raises the supply by at most `epochIssuanceBeforeAltair budget`; the orbit rewards can exceed that, so the assumption can be false at PQ ([entry](#the-pq-run-supply-bound-is-open)) | open; r659's run charge closes it only with an absorption proof or a budget that counts the orbit | 9762 ACCEPT-WITH-CHANGE (#13/7572755313) |
+| ~~`reserveFree`~~ | superseded by the PQ run supply bound: the ring retires the reserve and `reserveIssuanceAt` ([entry](#the-pq-run-supply-bound-is-open)) | retired | r839, r841 |
 | ghost total of `unexitedStake` rises (`RunConditions`) | about 1.74M ETH a year on mainnet, with a constant 5 read from the source ([entry](#run-bounds-across-pq)) | open until the amortisation lemma | ruling #2/7508893015 |
 | `rises` and `risesHandover` | a departing or replaced validator's effective balance rises by at most `R` ([entry](#the-near-exit-reserve-bound-holds-from-electra-with-one-fork-schedule-cut)) | open; documented as open in its entry | `risesHandover`: aea8 ACCEPT of F2's receiver bound (#13/7544104925) |
 | `PqUpgradeReady` | the spec asks for a registered validator at the upgrade (fork.md:78–79) ([entry](#run-bounds-across-pq)) | a premise; no Heze invariant gives it | form and ruling linked in the entry |
@@ -626,7 +636,7 @@ These revisions are not a single passing build.
     - the restart of the departure queues is a premise. On mainnet it cannot fail: the epoch would need to reach `2^64 − 5`, the churn quotients are `2^15` and `2^16`, and the attesting total is at most `2^14` records of 8,192 ETH, about `1.34 · 10^17` Gwei, below `2^64`.
   - `upgradeToPq_earliestConsolidationEpoch` (ConsolidationMono) no longer holds: the earliest consolidation epoch is reset, not copied. `upgradeToPq_departureQueues` states the new values.
   - `upgradeNext_supplyPotential_le` and `processUpgrades_supplyPotential_le` (Totality/PotentialUpgrades, #13 r814/r815) take `registered : RegisteredUnslashed pre`: the validator that each consolidation entry of a Heze state names as its source is unslashed. A key registration moves nothing, and a target may be slashed: its share gains at most the moved balance whatever its flag.
-    - **Without it the bound is false.** `mergeConsolidationEntry` has no slashed check. Take a slashed source S with balance `b` and a consolidation entry naming an unslashed key holder T. Before the upgrade, S's share of the supply potential is 0, since the slashings counted it. The merge moves `b` to T, whose share is at least its balance, so the potential rises by `b`. L6 checked this in the kernel on a constructed Heze state: 32 ETH before the merge, 64 ETH after (#13/7571687151). That control separates the merge only; it does not show the state `Shaped`, the full upgrade succeeding, or the state reachable from genesis.
+    - **Without it the bound is false.** `mergeConsolidationEntry` has no slashed check. Take a slashed source S with balance `b` and a consolidation entry naming an unslashed key holder T. Before the upgrade, S's share of the supply potential is 0, since the slashings counted it. The merge moves `b` to T. T's share rises by at most `b`, and by exactly `b` when T's balance is at least its effective balance, as for L6's chosen target; so the potential can rise by up to `b`. L6 checked this in the kernel on a constructed Heze state: 32 ETH before the merge, 64 ETH after (#13/7571687151). That control separates the merge only; it does not show the state `Shaped`, the full upgrade succeeding, or the state reachable from genesis.
     - With the premise, the merge only moves balance from unslashed sources: a target gains at most the source's balance, the source loses at least it, and each target's effective balance is cut to at most its balance.
     - Callers carry nothing new. `RegisteredUnslashed.of_eligible` gives it from `RegisteredValidatorsEligible` and `SlashedExitAssigned` (a registered validator has no exit, a slashed one has an exit), which ChainHolds already holds. `RegisteredUnslashed.of_run` gives it after a slot of a run, from `Run.registeredValidator_afterSlot`. `upgradeNext_registeredUnslashed` keeps it across each upgrade, since the upgrade to Heze starts with no registration.
   - Unchanged statements, new proofs: `upgradeToPq_builderFields`, `upgradeToPq_proposerLookahead` (the lookahead does not read the queues, `initializeProposerLookahead_queues`), `upgradeToPq_records_activated`.
@@ -1837,11 +1847,13 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
   Both arms once excused an activation of `FAR`, for the reserve exit that unit 3 removed; no PQ step builds that case.
   On the ring `CapStep.unqueued` keeps only that an assigned exit stays assigned (r784); see the ring's ValidatorStep entry.
   The `withdrawal` and `frozen` proofs do not need its old PQ conjuncts.
-  `Run.validatorCap_mono` keeps its statement here; `CapStep.run` takes the ring's `slots` and `registered` premises (r668, r673).
+  `Run.validatorCap_mono` keeps its statement here; `CapStep.run` takes the ring's guarded `registered` premise on its start (r673); r807 removed `slots`.
 - `SlashedActivated state` states that every slashed validator has an exit and an activation other than `FAR`.
   `Run.newly_slashed_withdrawableEpoch`, `Run.slashed_withdrawableEpoch_mono_epoch` and `Run.slashed_withdrawable_eq` take `start : SlashedActivated x.state ∧ ∀ heze, x.fork < .pq → RegisteredValidatorsEligible x.state heze`.
   Since `CapStep.withdrawal` has no PQ exception, each has a primary form without `start`, on a run from any state (workbench#13 r413).
   They are `Run.newly_slashed_withdrawableEpoch_of_caps`, `Run.slashed_withdrawableEpoch_mono_epoch_of_assigned` and `Run.slashed_withdrawable_eq_of_assigned`.
+  On the ring each primary form takes the guarded `registered : .pq ≤ y.fork → ∀ heze : .hegota ≤ x.fork, x.fork < .pq → RegisteredValidatorsEligible x.state heze` (r821): through the PQ merge a registered source with an exit would have its epochs set to the upgrade epoch.
+  The forms with `start` read it from `start`.
   The latter two take the premise that the queried validator has an assigned exit.
   The forms with `start` stay as corollaries, so their callers keep their arguments; `start` supplies the exit there.
   `Run.slashedActivated_of` carries `start` along a run, and `Run.slashedActivated` proves `SlashedActivated` from genesis.
@@ -1968,32 +1980,22 @@ The earlier form took `fork < .pq` on the start of the run; it was true, only na
 Dropping `fork < .pq` while keeping `activeCount` would make the bound false: in the kernel-checked control `WindowPqControl` (branch `work/caspar/pq-unit3-window-assignments-control`, 401532a34, a constructed state and not a run from genesis), two reserves at epoch 10 with no attester record are window assignments on the empty run, while the old right side is 0 and the new one is 2.
 Before PQ the two counts agree by `activeCount_eq_activePositionCount`, so the only reader, `Ceiling.windowAssignments_le_budget`, keeps its statement.
 
-### Departure queues with the seat bookings at PQ
+### Departure queues across the PQ upgrade
 
-`Run.departureCallTraces_seats` traces both departure queues of a run from Electra at every fork.
+`Run.departureCallTraces_seats` traces both departure queues of a run from Electra at every fork (R3, route (C), r837).
 It is an addition: `Run.departureCallTraces_ofStepRates` keeps `y.fork < .pq` and its statement.
 
-- **Seat bookings:** From PQ, `moveToAttestingSet` books each new seat in the consolidation queue.
-  A handover ends the replaced holder's first attester record at that booking's epoch.
-  `Run.handoverCharges` reads each handover from the states, as `Run.departureCharges` reads an exit.
-  Each handover is matched to its booking, which is at least the holder's effective balance.
-  The booking is at most the larger of the entrant's effective balance at a step input and its cap.
 - **Unqueued exits:** A departure is matched to a call, or its exit is at most the current epoch at the end.
-  The upgrade, the unseated entrants and the created-exited deposits write such exits.
-- **Records premise:** Each step from PQ takes `RecordsWellFormed` at its input.
-  The trace reads its `unique` and `activated` fields; `Run.handover_charge_of_finite` reads only `unique`.
-  The reasons below come from reading the code of the prune and of `replaceAttestingValidator`, not from a built state.
-  They motivate the record conditions; they do not show that each field of the bundle is needed.
-  - The prune alone cannot uncover a finite exit behind a first record with exit `FAR_FUTURE_EPOCH`.
-    It drops such a record only when the validator itself has exited, and then it drops every record of that validator.
-  - Without unique records, the prune can drop an expired finite first record and uncover a different finite exit.
-    It can also uncover an active record, which then counts toward the churn that the bookings read.
-  - A replacement reads the entrant's first record after the booking appends one.
-    Without `activated`, an entrant could already hold a record, and the replaced exit would not be the booked epoch.
-  - **Discharge:** On a run from genesis, `Run.recordsWellFormed` gives the premise at each PQ step input.
-    It also needs that input's `earliestConsolidationEpoch ≠ FAR_FUTURE_EPOCH`, a condition on the caller, not on the trace.
-- **Endpoint records:** `Run.handover_charge_of_finite` charges a handover for each finite first-record exit at a PQ endpoint of a run from before PQ.
-- **Callers:** none yet; F2's PQ receiver bound reads both.
+  The upgrade and the created-exited deposits write such exits.
+- **Exit queue, broken by the spec:** the PQ upgrade restarts the exit queue at `compute_activation_exit_epoch` of the upgrade epoch with the exit churn of the PQ state (`upgradeToPq_departureQueues`), so no single exit trace spans it.
+  The private `upgradeToPq_queues`, which carried the exit queue through the upgrade, is retired.
+  A run that stays on one side of the upgrade has one exit trace from `x` to `y`.
+  A run that crosses it names the Heze state `pre` that one of its slots upgrades to the PQ state `post` (`Run.PqUpgrade`, through the slot's `UpgradeLinks`).
+  The exit calls before the upgrade, those of the crossing slot's epoch included, trace the exit queue from `x` to `pre`; the calls after it trace the restarted queue from `post` to `y`.
+  `PqRing.ExitRestartControl` shows the cut is needed, as a conditional obstruction on states, not a run: with a backlog past the restart epoch, no trace from the Heze exit queue reaches a call at the restarted queue.
+- **Consolidation queue:** one trace from `x` to `y`. The merge keeps both queue fields (private `mergeConsolidationRegistrations_consolidationQueue`), and the upgrade carries the merged ones.
+- **Retired:** the seat bookings (`Run.handoverCharges` and the handover clause), the `RecordsWellFormed` premise, and the `caps : CapOrder` argument, which only the seat pass read. The PQ epoch case comes from `epoch_departures`, with no consolidation call.
+- **Callers:** `ExitReserveBound` (L7) reads the old form; see the open PQ bound above.
 
 ### Epoch totality at PQ
 
@@ -2099,6 +2101,7 @@ Each clause of the upgrade's conditions, against the specification at `488ade24c
 - **Payload committees:** `ptcPq` above; the upgrade keeps the first `PTC_SIZE_PQ` members of each committee ([fork.md:80-82](https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/fork.md#L80-L82)).
 - **Draws:** the draws on the upgraded registry end under `ProposersDrawEnd`, a hypothesis as at the other upgrades; `UpgradeDraws` gives it from a registered validator at the cap.
 
+**Superseded (r841):** the ring retires the reserve; see [the PQ run supply bound](#the-pq-run-supply-bound-is-open).
 `reserveFree` stays a real premise from PQ, and a run past the upgrade reads it at each PQ epoch.
 So the PQ part of each chain theorem is vacuous whenever the reserve earns.
 Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7541104321)) removes it.
@@ -2302,6 +2305,9 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   Kernel-checked control: a preset with one slot per epoch, a configuration with no delay, slot `2^64 - 1`, and one unslashed entrant with eligibility and withdrawable epoch 0; the step succeeds and writes that withdrawable epoch.
   With the mainnet delay the same state fails, as the withdrawable epoch overflows.
 - **Callers:** the PQ seat updates in `ValidatorStep` pass the guard only at PQ; `Apriori/Penalties` passes it from its guard or before Gloas, `Apriori/Ceiling` before Gloas, and the PinDriftBound callers from `Setting.delay`.
+- **On the ring, two kinds of statement (r821):**
+  - The retired-equality statements, `CapStep.retired` along `CapStep.run` and `Run.retired_validator`, keep both epochs exactly. Across the PQ merge they also take the guarded `registered` premise on their start: the merge sets a registered source's exit and withdrawable epochs to the upgrade epoch.
+  - The flag-only reader `Run.newly_slashed_initial_exited_unwithdrawable` takes no registration premise. It reads `CapStep.run_retired_unslashed`, which carries "unslashed, and both epochs at most the current epoch" along any run: the merge keeps the slashing flag, and the upgrade epoch is the current one.
 
 ## The capped sweep reads the PQ cap
 
@@ -2320,10 +2326,26 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 - **After:** before PQ it passes `beforePq` to `processEpoch_total_of_electra`.
   From PQ it reads `processEpoch_total_of_pq` and takes `quotients : config.PqQuotientsFit`, `reserveFree` and `consolidationRoom`.
   The cursor headroom follows from `consolidationRoom` and the exit room of the run.
-- **Temporary:** `reserveFree : .pq ≤ fork → preset.reserveIssuanceAt config state = 0` is false whenever the reserve earns.
+- **Temporary, superseded (r841):** `reserveFree : .pq ≤ fork → preset.reserveIssuanceAt config state = 0` is false whenever the reserve earns. The ring retires the reserve; [the PQ run supply bound](#the-pq-run-supply-bound-is-open) replaces it.
   It stands in for the reserve charge of the run, and goes when lane B's run charge lands.
 - **Callers:** `ChainHolds:1109` passes the same `reserveFree` and `consolidationRoom` as at `:825`, and the quotients of its configuration.
 - **Checks:** `lake build --wfail` of `RunStep` passes on the unit-2 base with its real imports.
+
+## The PQ run supply bound is open
+
+- **Declarations:** `RunBounded.of_processEpoch` (`Proofs/Transition/Totality/RunBounds`), and `AttestingSetHeld.of_processEpoch` (`Proofs/Transition/ActiveTotal`, new).
+- **Before:** it took `reserveFree : .pq ≤ fork → preset.reserveIssuanceAt config state = 0`, `capped`, `consolidationRoom` and `signers : SignersWithinActive state`.
+- **After:**
+  - `reserveFree` goes, since the ring retires the reserve and `reserveIssuanceAt`.
+  - **Open assumption, `pqSupply`:** from PQ, `balanceSum after + pendingDepositSum after ≤ balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget`. Before PQ, `processEpoch_supply_le_of_signers` proves it.
+  - `signers` becomes `fork < .pq → SignersWithinActive state`: only the pre-PQ supply step reads it.
+  - `inRange : AttestingSetsInRange state` is new; a run gives it from genesis (`Run.attestingSetsInRange`).
+  - The attesting set of the current epoch is held by `AttestingSetHeld.of_processEpoch`: the slashings read the total active balance, which reads it, and the stages before keep the slot and the sets. It is not a premise.
+  - `capped` and `consolidationRoom` go as proved: `processEpoch_consolidation_eq` shows that no epoch moves the consolidation queue end or balance, at every fork.
+- **Why `pqSupply` stays open:** retiring the reserve does not prove that the orbit adds nothing.
+  The PQ arm of r659's supply bound adds `orbitIssuance count bound`, so it closes this assumption only with a proof that the budget's issuance absorbs it, or with a run budget that counts the orbit.
+  No reached counterexample is claimed.
+- **Readers:** RunStep, ChainHolds, Run, ChainRun, ChainBlock and DirectSafety/Includable, where `ReserveFree` becomes `PqEpochSupplyOpen` (R1, r839).
 
 ## The upward band of hysteresis fails at PQ, and a per-validator band replaces it
 
