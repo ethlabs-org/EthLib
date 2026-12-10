@@ -205,7 +205,9 @@ theorem source_safety_of_weakSubjectivityPeriod {g x a b : ForkedBeaconState pre
     Nat.not_le_of_lt (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) earlyA)
   obtain ⟨total', totalOk', periodOk'⟩ := balanceChurnPeriod_of_computeWeakSubjectivityPeriod_eq_ok
     electra periodOk (by simp only [notGloas, ↓reduceIte]; exact churnOk)
-  rw [totalOk, Except.ok.injEq] at totalOk'
+  have notPq : ¬ Base.Fork.pq ≤ x.fork := fun pq =>
+    notGloas (Nat.le_trans (by decide : Base.Fork.glamsterdam ≤ .pq) pq)
+  simp only [wsBalance, notPq, ↓reduceDIte, totalOk, Except.ok.injEq] at totalOk'
   subst totalOk'
   -- The period spends `SAFETY_DECAY` percent of the total on its epochs of churn.
   have spent := churn_le_of_balanceChurnPeriod_eq_ok periodOk'

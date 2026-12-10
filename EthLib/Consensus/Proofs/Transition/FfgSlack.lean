@@ -45,13 +45,13 @@ def SlackJustifiedCheckpoints (V U : Models.Ffg.Checkpoint β → Finset Validat
 
 That checkpoint has the block of the root that the state records for the start of the epoch.
 
-- Its validator set is the active set of the epoch.
+- Its validator set is the target epoch's core at PQ and its active set before PQ.
 - Its set of weights holds the effective balances of the state.
-- Each of its validators in its second set is active in the current epoch.
+- Each of its validators in its second set belongs to the current voter set.
 
 For the current epoch the last part always holds.
 
-As the second set, the active set of the next epoch meets it for both recent epochs. -/
+The next epoch's voter set meets that condition for both recent epochs. -/
 def TargetSetsMatch (V U : Models.Ffg.Checkpoint β → Finset ValidatorIndex)
     (W : Models.Ffg.Checkpoint β → Set (ValidatorIndex → ℕ)) (block : Root → β)
     (state : BeaconState preset fork) (epoch : Epoch) : Prop :=
@@ -73,17 +73,17 @@ def TargetSetsMatch (V U : Models.Ffg.Checkpoint β → Finset ValidatorIndex)
   --
   -- Its validator set must still be one set in both states, which no theorem shows yet.
   ∀ root, getBlockRoot state epoch = .ok root →
-    -- Its validator set is the active set of the epoch.
-    V ⟨block root, epoch.toNat⟩ = (getActiveValidatorIndices state epoch).toFinset ∧
+    -- Its validator set matches the voters eligible for this target.
+    V ⟨block root, epoch.toNat⟩ = (justificationVoters state epoch).toFinset ∧
       -- Its set of weights holds the effective balances of the state.
       (fun index => balanceAt state index.toNat) ∈ W ⟨block root, epoch.toNat⟩ ∧
-      -- Each of its validators in its second set is active in the current epoch.
+      -- A target voter in the second set must also belong to the current voter set.
       --
       -- For the current epoch that always holds.
       --
-      -- As the second set, the active set of the next epoch meets it for both recent epochs.
+      -- For a previous target, its next epoch is the current epoch.
       V ⟨block root, epoch.toNat⟩ ∩ U ⟨block root, epoch.toNat⟩ ⊆
-        (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset
+        (justificationVoters state (getCurrentEpoch state)).toFinset
 
 /-- The bound of a link up to churn gives a slack link of the model.
 
@@ -100,13 +100,13 @@ theorem LinkWithChurn.slackLink {block : Root → β} {epoch : Epoch} {root : Ro
   obtain ⟨set, weights, later⟩ := sets root rootOk
   set t : Models.Ffg.Checkpoint β := ⟨block root, epoch.toNat⟩
   refine ⟨epochs, chain, _, weights, ?_⟩
-  -- The validators that left the active set lie outside the second set.
-  have exited : V t \ (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ⊆
+  -- A missing core voter can still be active, but cannot belong to the second set.
+  have missing : V t \ (justificationVoters state (getCurrentEpoch state)).toFinset ⊆
       V t \ U t := by
     intro index member
     simp only [Finset.mem_sdiff] at member ⊢
     exact ⟨member.1, fun inU => member.2 (later (Finset.mem_inter.mpr ⟨member.1, inU⟩))⟩
-  have slack := stake_mono (w := fun index => balanceAt state index.toNat) exited
+  have slack := stake_mono (w := fun index => balanceAt state index.toNat) missing
   unfold LinkWithChurn at link
   rw [← set] at link
   convert link.trans (Nat.add_le_add_left (Nat.mul_le_mul_left 2 slack) _)
@@ -123,7 +123,7 @@ theorem processJustificationAndFinalization_slackJustifiedCheckpoints
     (pendingVoted : PendingVoted attested state)
     (large : 3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
       2 * stake (fun index => balanceAt state index.toNat)
-        (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset)
+        (justificationVoters state (getCurrentEpoch state)).toFinset)
     (block : Root → β)
     (contains : ffgVotes block attested ⊆ votes)
     -- The current justified epoch must be at most the previous epoch.
@@ -271,7 +271,7 @@ theorem advanceSlot_slackJustifiedCheckpoints
     (large : (state.slot + 1) % preset.SLOTS_PER_EPOCH = 0 →
       3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
         2 * stake (fun index => balanceAt state index.toNat)
-          (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset)
+          (justificationVoters state (getCurrentEpoch state)).toFinset)
     (block : Root → β)
     (contains : ffgVotes block attested ⊆ votes)
     -- The previous justified epoch must be below the previous epoch once justification runs.
@@ -328,8 +328,8 @@ theorem advanceSlot_slackJustifiedCheckpoints
           Nat.mod_eq_of_lt run.next.toNat_lt]
       rw [← nextEq]
       exact boundary
-    have active : ∀ epoch, getActiveValidatorIndices run.cached epoch =
-        getActiveValidatorIndices state epoch := by
+    have active : ∀ epoch, justificationVoters run.cached epoch =
+        justificationVoters state epoch := by
       intro epoch
       -- The caching of the slot writes neither the registry nor the attester records.
       rw [cachedEq]
@@ -344,7 +344,7 @@ theorem advanceSlot_slackJustifiedCheckpoints
       pendingVoted.of_processSlot run.cachedOk
     have largeCached : 3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
         2 * stake (fun index => balanceAt run.cached index.toNat)
-          (getActiveValidatorIndices run.cached (getCurrentEpoch run.cached)).toFinset := by
+          (justificationVoters run.cached (getCurrentEpoch run.cached)).toFinset := by
       simp only [balances, active, currentEq]
       exact large last
     obtain ⟨justified, justifiedOk, frame⟩ := processEpoch_frame epochedOk
