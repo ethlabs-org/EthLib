@@ -448,9 +448,12 @@ private theorem Kept.processParentExecutionPayload {gloas : .glamsterdam ≤ for
   have six : Kept config checks inputs exited requested := by
     split at rest
     · simp only [bind_ok_iff] at rest
-      obtain ⟨_, preregisteredOk, exitedOk⟩ := rest
+      obtain ⟨_, preregisteredOk, _, builderPre, exitedOk⟩ := rest
       exact (Kept.foldlM (fun _ _ _ _ ok => .processValidatorPreregistrationRequest ok)
-        (by simpa only [← Array.foldlM_toList] using preregisteredOk)).trans
+        (by simpa only [← Array.foldlM_toList] using preregisteredOk)).trans <|
+        (Kept.foldlM (fun _ _ _ _ ok => by
+          obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+          exact .of_validators) (by simpa only [← Array.foldlM_toList] using builderPre)).trans
         (Kept.foldlM (fun _ _ _ _ ok => .processVoluntaryExitRequest ok)
           (by simpa only [← Array.foldlM_toList] using exitedOk))
     · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq rest

@@ -414,9 +414,13 @@ private theorem consolidationCharged_applyParentExecutionPayload {gloas : .glams
         (fun _ _ _ ok => cursorKept_processBuilderExitRequest ok) exitsOk).trans ?_)
     split at ran
     · simp only [bind_ok_iff] at ran
-      obtain ⟨_, registeredOk, exitedOk⟩ := ran
+      obtain ⟨_, registeredOk, _, builderPre, exitedOk⟩ := ran
       exact (CursorKept.foldlM
-        (fun _ _ _ ok => cursorKept_processValidatorPreregistrationRequest ok) registeredOk).trans
+        (fun _ _ _ ok => cursorKept_processValidatorPreregistrationRequest ok)
+        registeredOk).trans <|
+        (CursorKept.foldlM (fun _ _ _ ok => by
+          obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+          rfl) builderPre).trans
         (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processVoluntaryExitRequest ok) exitedOk)
     · unfold processParentPqRegistrations at ran
       split at ran
@@ -1229,9 +1233,13 @@ private theorem consolidationCharged_applyParentExecutionPayload_capped
         (fun _ _ _ ok => cursorKept_processBuilderExitRequest ok) exitsOk).trans ?_)
     split at ran
     · simp only [bind_ok_iff] at ran
-      obtain ⟨_, registeredOk, exitedOk⟩ := ran
+      obtain ⟨_, registeredOk, _, builderPre, exitedOk⟩ := ran
       exact (CursorKept.foldlM
-        (fun _ _ _ ok => cursorKept_processValidatorPreregistrationRequest ok) registeredOk).trans
+        (fun _ _ _ ok => cursorKept_processValidatorPreregistrationRequest ok)
+        registeredOk).trans <|
+        (CursorKept.foldlM (fun _ _ _ ok => by
+          obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+          rfl) builderPre).trans
         (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processVoluntaryExitRequest ok) exitedOk)
     · unfold processParentPqRegistrations at ran
       split at ran

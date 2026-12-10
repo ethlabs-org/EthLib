@@ -1136,9 +1136,12 @@ private theorem fixedZ_processParentExecutionPayload {gloas : .glamsterdam ≤ f
   · obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
     exact ⟨BalanceDown.of_balances rfl, FixedZ.of_eq⟩
   split at last
-  · obtain ⟨_, pre, exits⟩ := bind_ok_iff.mp last
+  · obtain ⟨_, pre, rest⟩ := bind_ok_iff.mp last
+    obtain ⟨_, builderPre, exits⟩ := bind_ok_iff.mp rest
     exact (DownZ.foldlM (fun _ _ _ ok => downZ_processValidatorPreregistrationRequest ok)
-      pre).trans
+      pre).trans <| (DownZ.foldlM (fun _ _ _ ok => by
+        obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+        exact ⟨BalanceDown.of_balances rfl, FixedZ.of_eq⟩) builderPre).trans
       (DownZ.foldlM (fun _ _ _ ok => downZ_processVoluntaryExitRequest ok) exits)
   · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
     exact ⟨BalanceDown.of_balances rfl, FixedZ.of_eq⟩

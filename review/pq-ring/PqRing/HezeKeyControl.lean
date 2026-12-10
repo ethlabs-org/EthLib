@@ -144,6 +144,7 @@ def heze : BeaconState Preset.minimal .hegota where
   validatorPqRegistrations := fun _ => ⟨#[⟨0, signerKey⟩]⟩
   builderPqRegistrations := fun _ => ⟨#[]⟩
   validatorPreregistrations := fun h => absurd h (by decide)
+  builderPreregistrations := fun h => absurd h (by decide)
   attestingSets := fun h => absurd h (by decide)
   coreEntryBalance := fun h => absurd h (by decide)
 

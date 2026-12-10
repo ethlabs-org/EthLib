@@ -331,12 +331,14 @@ private theorem processParentExecutionPayload_honest (gloas : .glamsterdam ≤ f
       ((block.body.parentExecutionRequests gloas).builderPqRegistrations heze).data = #[] ∧
       ∀ pq : .pq ≤ fork,
         ((block.body.parentExecutionRequests gloas).voluntaryExits pq).data = #[] ∧
-        ((block.body.parentExecutionRequests gloas).validatorPreregistrations pq).data = #[] := by
+        ((block.body.parentExecutionRequests gloas).validatorPreregistrations pq).data = #[] ∧
+        ((block.body.parentExecutionRequests gloas).builderPreregistrations pq).data = #[] := by
     simp only [beq_iff_eq, ExecutionRequests.pqCount, heze, ↓reduceDIte] at counted
     refine ⟨Array.eq_empty_of_size_eq_zero (by omega), Array.eq_empty_of_size_eq_zero (by omega),
       fun pq => ?_⟩
     simp only [pq, ↓reduceDIte] at counted
-    exact ⟨Array.eq_empty_of_size_eq_zero (by omega), Array.eq_empty_of_size_eq_zero (by omega)⟩
+    exact ⟨Array.eq_empty_of_size_eq_zero (by omega), Array.eq_empty_of_size_eq_zero (by omega),
+      Array.eq_empty_of_size_eq_zero (by omega)⟩
   have settledEq := settleParentPayment_eq settledOk
   have settledInputs := payloadInputs_settleParentPayment settledOk
   refine ⟨{ settled with
@@ -350,11 +352,12 @@ private theorem processParentExecutionPayload_honest (gloas : .glamsterdam ≤ f
   -- A full parent checks the root of its requests, which are empty, then settles its payment.
   · unfold processParentExecutionPayload applyParentExecutionPayload processParentRequests
     by_cases pq : .pq ≤ fork
-    · -- From PQ the preregistrations and the exits run, both on empty lists.
+    · -- From PQ the preregistrations and the exits run on empty lists.
       have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
       obtain ⟨-, -, later⟩ := pqEmpty heze
-      obtain ⟨exitRequests, preregistrations⟩ := later pq
+      obtain ⟨exitRequests, preregistrations, builderPreregistrations⟩ := later pq
       simp [full, honest.parentRequestsRoot gloas full, pq, exitRequests, preregistrations,
+        builderPreregistrations,
         ensure, deposits, withdrawals, consolidations, builderDeposits, exits, settledOk,
         liftAccessor, writeCircular, sphr, ↓reduceDIte, Except.mapError, bind, Except.bind, pure,
         Except.pure]

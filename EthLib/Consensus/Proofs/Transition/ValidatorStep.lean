@@ -3080,7 +3080,7 @@ private theorem cap_le_switched {f : Fork} (caps : CapOrder preset) (electra : .
     · rename_i within
       have fits := Nat.lt_of_le_of_lt within.2 (UInt64.toNat_lt _)
       simp only [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt fits]
-      exact within.1
+      exact order.trans within.1
     · exact order
   · have notPq : decide (Fork.pq ≤ f) = false := decide_eq_false pq
     unfold withdrawalMaxEffectiveBalance

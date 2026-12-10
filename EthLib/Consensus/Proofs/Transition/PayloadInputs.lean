@@ -316,8 +316,10 @@ theorem payloadInputs_applyParentExecutionPayload {requests : ExecutionRequests 
   have allKept : PayloadInputs state requested := by
     apply kept.trans
     split at last
-    · obtain ⟨_, pre, voluntary⟩ := bind_ok_iff.mp last
-      apply PayloadInputs.trans (PayloadInputs.foldlM ?_ pre) (PayloadInputs.foldlM ?_ voluntary)
+    · obtain ⟨_, pre, rest⟩ := bind_ok_iff.mp last
+      obtain ⟨_, builderPre, voluntary⟩ := bind_ok_iff.mp rest
+      refine (PayloadInputs.foldlM ?_ pre).trans <|
+        (PayloadInputs.foldlM ?_ builderPre).trans (PayloadInputs.foldlM ?_ voluntary)
       · intro a req b ok
         unfold processValidatorPreregistrationRequest at ok
         dsimp only at ok
@@ -325,6 +327,9 @@ theorem payloadInputs_applyParentExecutionPayload {requests : ExecutionRequests 
         all_goals first
           | cases ok; exact .refl _
           | obtain ⟨_, _, eq⟩ := bind_ok_iff.mp ok; cases eq; constructor <;> rfl
+      · intro a req b ok
+        obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+        constructor <;> rfl
       · intro a req b ok
         rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exit⟩
         · exact .refl _
