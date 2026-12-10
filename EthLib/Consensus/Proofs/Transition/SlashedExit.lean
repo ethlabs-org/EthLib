@@ -706,7 +706,8 @@ theorem Run.slashed_withdrawableEpoch_mono_epoch_of_assigned
   have cacheStep : CapStep config outer.state s := by
     obtain ⟨_, rfl⟩ := processSlot_ok cached
     exact CapStep.data
-  have span := ((CapStep.run run caps registered).1.trans cacheStep).trans (CapStep.epochTrace trace)
+  have span :=
+    ((CapStep.run run caps registered).1.trans cacheStep).trans (CapStep.epochTrace trace)
   obtain ⟨flag, exit, same⟩ := (span.withdrawal i v w before after).1 slashed assigned
   exact ⟨flag, exit, by rw [same]; exact UInt64.le_refl _⟩
 
