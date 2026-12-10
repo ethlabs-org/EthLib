@@ -1029,7 +1029,7 @@ private theorem epochOpen_of_scenario {fork : Fork} {state : BeaconState Preset.
       (BlockStep.pqMainnet.spend spent).epochOrbit state pq 10256 prev.orbitCandidateCount.toNat
       (8192 * per.toNat) := ⟨signers, fun scored trace => ⟨(head scored trace).1,
         fun set ok => ((head scored trace).2.1 set ok).2.2⟩,
-      (min_le_left _ _).trans (countFit.trans (by decide))⟩
+      (min_le_left _ _).trans (countFit.trans (by decide : 10495873797120 ≤ 10496000000000))⟩
   have room : 10256 ≤ Preset.mainnet.budgetIncrements (2 ^ 57) := by decide
   have horizon := horizon_half_pqChainMainnet fork startEpoch spent
   exact ⟨_, _, _, ⟨signers, rewardsFitRoot_pqChainMainnet fork startEpoch spent, horizon.1,
@@ -1061,17 +1061,17 @@ private theorem ScenarioEnds.epochs {f n} {startEpoch blocks : Nat} {spent : Cha
   induction i using Nat.strongRecOn with
   | _ i ih =>
     intro lt r ok boundary c rd pq
-    have prefix := (Nat.div_le_div_right (Nat.add_le_add_left lt.le f.state.slot.toNat)).trans within
+    have prefixWithin := (Nat.div_le_div_right (Nat.add_le_add_left lt.le f.state.slot.toNat)).trans within
     -- Only strictly earlier ends pay for the prefix that reaches this end.
     have prior := ChainHolds.of_advanceSlotsAcross ((chainConditions_pqMainnet early).spend spentLe)
-      (Nat.le_refl _) i holds prefix
+      (Nat.le_refl _) i holds prefixWithin
       (fun j hj => ends.signers j (hj.trans lt))
       (fun j hj s so b cached co late =>
         (ih j hj (hj.trans lt) s so b cached co late).supplyOpen)
       (fun _ => Config.upgradeDelayFits_mainnet) ok
     have cachedWithin : (getCurrentEpoch c).toNat ≤ startEpoch + 2078 := by
       rw [getCurrentEpoch_toNat, processSlot_slot rd, advanceSlotsAcross_slot i ok]
-      exact prefix
+      exact prefixWithin
     have scenario := ends i lt r ok boundary c rd
     exact epochOpen_of_scenario early spentLe (prior.of_processSlot (by decide) rd) cachedWithin pq
       scenario.1 (scenario.2 pq)
