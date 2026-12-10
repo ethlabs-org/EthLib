@@ -202,6 +202,37 @@ theorem scaleOrbitDeltas_issuance_le {set : AttestingSet preset} {rewards : Arra
     _ ≤ r * set.orbitCandidateCount.toNat := Nat.mul_div_le _ _
     _ = set.orbitCandidateCount.toNat * r := Nat.mul_comm _ _
 
+/-- With `C ≤ scale * K` and a fitting scaling, the scaled orbit rewards total at most `scale`
+times the raw orbit rewards.
+
+Each entry `d * C / K` is at most `d * scale`. -/
+theorem scaleOrbitDeltas_sum_le_scale {set : AttestingSet preset} {rewards : Array Gwei}
+    {scale : Nat} (inside : ∀ i ∈ set.orbit.data, i.toNat < rewards.size)
+    (fits : ∀ i ∈ set.orbit.data,
+      (rewards[i.toNat]!).toNat * set.orbitCandidateCount.toNat < 2 ^ 64)
+    (scaled : set.orbitCandidateCount.toNat ≤ scale * set.orbit.data.size) :
+    (set.orbit.data.toList.map fun i => ((set.scaledAt rewards)[i.toNat]!).toNat).sum ≤
+      scale * (set.orbit.data.toList.map fun i => (rewards[i.toNat]!).toNat).sum := by
+  rw [← EthLib.Base.sum_map_mul_left]
+  refine EthLib.Base.sum_map_le_sum_map fun i member => ?_
+  have member : i ∈ set.orbit.data := Array.mem_toList_iff.mp member
+  have lt := inside i member
+  have positive : 0 < set.orbit.data.size := Array.size_pos_of_mem member
+  have entry : (set.scaledAt rewards)[i.toNat]! = set.scaled rewards[i.toNat] := by
+    simp only [AttestingSet.scaledAt, getElem!_def, Array.getElem?_mapIdx,
+      Array.getElem?_eq_getElem lt, Option.map_some]
+    rw [ite_eq_left (List.mem_map.mpr ⟨i, Array.mem_toList_iff.mpr member, rfl⟩)]
+  have fit := fits i member
+  simp only [getElem!_def, Array.getElem?_eq_getElem lt] at fit
+  rw [entry, AttestingSet.toNat_scaled fit]
+  simp only [getElem!_def, Array.getElem?_eq_getElem lt]
+  -- `d * C / K ≤ d * (scale * K) / K = d * scale`.
+  calc (rewards[i.toNat]).toNat * set.orbitCandidateCount.toNat / set.orbit.data.size
+      ≤ (rewards[i.toNat]).toNat * (scale * set.orbit.data.size) / set.orbit.data.size :=
+        Nat.div_le_div_right (Nat.mul_le_mul_left _ scaled)
+    _ = scale * (rewards[i.toNat]).toNat := by
+        rw [← Nat.mul_assoc, Nat.mul_div_cancel _ positive, Nat.mul_comm]
+
 /-- A checked scaling `d * C / K` that succeeds fits and equals the scaled entry. -/
 private theorem scaled_of_checked {set : AttestingSet preset} {d prod k q : UInt64}
     (product : mulChecked d set.orbitCandidateCount = .ok prod)

@@ -3570,12 +3570,10 @@ Its credentials may be new.
 
 Its effective balance and current epoch are unchanged, and its balance does not rise.
 
-Its balance up to its cap does not rise either, except from PQ at a compounding target.
-
-There the switch stores a larger cap and keeps the balance. -/
+Its balance up to its cap does not rise either. -/
 theorem switchToCompoundingValidator_lookup {fork : Fork}
     {u v : BeaconState preset fork} {electra : .pectra ≤ fork} {index : ValidatorIndex}
-    (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+    (_compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     (ok : switchToCompoundingValidator u electra index = .ok v) :
     getCurrentEpoch v = getCurrentEpoch u ∧
       (∀ i, effectiveAt (⟨fork, v⟩ : ForkedBeaconState preset) i = effectiveAt ⟨fork, u⟩ i) ∧
@@ -3586,44 +3584,14 @@ theorem switchToCompoundingValidator_lookup {fork : Fork}
             (withdrawalMaxEffectiveBalance preset fork w).toNat ≤
           min (actualBalanceAt ⟨fork, u⟩ i)
             (withdrawalMaxEffectiveBalance preset fork w₀).toNat ∨
-          -- From PQ a switch of a compounding validator stores a larger cap and keeps the balance.
+          -- The left branch suffices; keep the right branch for readers of this statement.
           (.pq ≤ fork ∧ i = index.toNat ∧ hasCompoundingWithdrawalCredential w₀ = true ∧
             actualBalanceAt (⟨fork, v⟩ : ForkedBeaconState preset) i =
               actualBalanceAt ⟨fork, u⟩ i)) := by
-  -- The switch may raise the cap.
-  --
-  -- But in the same step, its balance above the activation balance leaves for the pending deposits.
-  --
-  -- The cap before is at least the activation balance.
+  -- The switch queues all balance above the activation balance.
   have slot := (frame_switchToCompoundingValidator ok).slot
   have epoch : getCurrentEpoch v = getCurrentEpoch u := by simp only [getCurrentEpoch, slot]
-  rcases switchToCompoundingValidator_cases ok with
-    ⟨run, after, notPq⟩ | ⟨pq, w₀, foundOk, comp, set⟩
-  swap
-  -- From PQ an already compounding validator only stores the larger cap in its credentials.
-  · obtain ⟨inside, rfl⟩ := setValidator_ok set
-    have foundU := getValidator_eq_ok_iff.mp foundOk
-    have balanceEq (i : Nat) : actualBalanceAt (⟨fork, u.putValidator index.toNat inside
-          (setMaxEffectiveBalance preset w₀ preset.MAX_EFFECTIVE_BALANCE_PQ)⟩ :
-          ForkedBeaconState preset) i = actualBalanceAt ⟨fork, u⟩ i := by
-      simp only [actualBalanceAt, BeaconState.putValidator]
-    refine ⟨epoch, fun i => ?_, fun i w foundV => ?_⟩
-    · simp only [effectiveAt, BeaconState.putValidator,
-        Serialization.Ssz.RootedForkList.data_set]
-      by_cases same : index.toNat = i
-      · subst same
-        rw [Array.getElem?_set_self, foundU]
-        rfl
-      · rw [Array.getElem?_set_ne _ same]
-    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set] at foundV
-    by_cases same : index.toNat = i
-    · subst same
-      rw [Array.getElem?_set_self] at foundV
-      cases foundV
-      exact ⟨w₀, _, foundU, rfl, (balanceEq _).le, .inr ⟨pq, rfl, comp, balanceEq _⟩⟩
-    · rw [Array.getElem?_set_ne _ same] at foundV
-      exact ⟨w, w.withdrawalCredentials, foundV, rfl, (balanceEq i).le,
-        .inl (by rw [balanceEq i])⟩
+  obtain ⟨run, after⟩ := switchToCompoundingValidator_steps ok
   obtain ⟨queue, queued⟩ := queueExcessActiveBalance_steps run.queuedOk
   obtain ⟨inside, switched⟩ := setValidator_ok run.switchedOk
   have foundU := getValidator_eq_ok_iff.mp run.validatorOk
@@ -3648,19 +3616,6 @@ theorem switchToCompoundingValidator_lookup {fork : Fork}
   have others : ∀ i, i ≠ index.toNat → v.balances.data[i]? = u.balances.data[i]? := by
     intro i apart
     simp [balances, apart]
-  -- The cap before is at least the activation balance.
-  have floor : preset.MIN_ACTIVATION_BALANCE.toNat ≤
-      (withdrawalMaxEffectiveBalance preset fork run.validator).toNat := by
-    -- This branch reads no stored PQ cap.
-    by_cases comp : hasCompoundingWithdrawalCredential run.validator = true
-    · have notPqFork : ¬ Fork.pq ≤ fork := fun pq => notPq ⟨pq, comp⟩
-      simp only [withdrawalMaxEffectiveBalance, notPqFork, decide_false, Bool.false_and,
-        Bool.false_eq_true, ↓reduceIte, electra, getMaxEffectiveBalance, comp]
-      exact UInt64.le_iff_toNat_le.mp compounding
-    · simp only [Bool.not_eq_true] at comp
-      simp only [withdrawalMaxEffectiveBalance, comp, Bool.and_false, Bool.false_eq_true,
-        ↓reduceIte, electra, getMaxEffectiveBalance]
-      exact Nat.le_refl _
   refine ⟨epoch, fun i => ?_, fun i w foundV => ?_⟩
   · simp only [effectiveAt, validators, switched, BeaconState.putValidator,
       Serialization.Ssz.RootedForkList.data_set]
@@ -3685,9 +3640,23 @@ theorem switchToCompoundingValidator_lookup {fork : Fork}
     refine ⟨run.validator, _, foundU, rfl, ?_, .inl ?_⟩
     · rw [below, was]
       omega
-    · show min _ _ ≤ min _ (withdrawalMaxEffectiveBalance preset fork run.validator).toNat
-      rw [below, was]
-      omega
+    · -- If byte 0 is already `0x02`, the credential write keeps the cap.
+      by_cases comp : hasCompoundingWithdrawalCredential run.validator = true
+      · simp only [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential,
+          beq_iff_eq] at comp
+        have sameCredentials :
+            run.validator.withdrawalCredentials.set 0 COMPOUNDING_WITHDRAWAL_PREFIX[0] =
+              run.validator.withdrawalCredentials := by
+          rw [← comp, Vector.set_getElem_self]
+        rw [sameCredentials, below, was, minimum]
+        exact Nat.le_min.mpr
+          ⟨(Nat.min_le_left _ _).trans (Nat.min_le_left _ _), Nat.min_le_right _ _⟩
+      · -- Otherwise the old cap is the activation balance.
+        simp only [Bool.not_eq_true] at comp
+        show min _ _ ≤ min _ (withdrawalMaxEffectiveBalance preset fork run.validator).toNat
+        simp only [withdrawalMaxEffectiveBalance, comp, Bool.and_false, Bool.false_eq_true,
+          ↓reduceIte, electra, getMaxEffectiveBalance, below, was]
+        omega
   · rw [Array.getElem?_set_ne _ same] at foundV
     have balanceEq : actualBalanceAt (⟨fork, v⟩ : ForkedBeaconState preset) i =
         actualBalanceAt ⟨fork, u⟩ i := by
