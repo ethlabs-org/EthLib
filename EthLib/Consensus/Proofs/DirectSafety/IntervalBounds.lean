@@ -2338,7 +2338,8 @@ private theorem intervalLoss_step_sites {x y : ForkedBeaconState preset}
       Step.balanceEvents_slot_any_fork ok replayed
     obtain ⟨sited, sitedOk, crossingStep, crossingSites, crossingCounts, upgradeFlags⟩ :=
       intervalLoss_sites_upgrades upgrades
-        (fun late before => advanceSlot_registeredEligible before advanceOk (registered late before))
+        (fun late before =>
+          advanceSlot_registeredEligible before advanceOk (registered late before))
     obtain rfl : crossings = sited := Except.ok.inj (crossingOk.symm.trans sitedOk)
     obtain ⟨_, cachedEq⟩ := processSlot_ok cachedOk
     have cachedStep : intervalLoss_SiteStep (config := config) x ⟨x.fork, cached⟩ := by
@@ -2489,7 +2490,8 @@ theorem replay_event_provenance_any_fork {g x y : ForkedBeaconState preset}
         firstTo, duringTo, finalTo.trans (RegistryLifecycleTo.chainStep step.chainStep
           ((shared.append pre).registeredEligible genesis))⟩
     · have between := (intervalLoss_step_sites step
-        (run_justified_separated (shared.append pre) genesis).1 ((shared.append pre).registeredEligible genesis) addedOk).1 event added
+        (run_justified_separated (shared.append pre) genesis).1
+        ((shared.append pre).registeredEligible genesis) addedOk).1 event added
       obtain ⟨firstTo, duringTo, finalTo⟩ := between.lifecycleTo
       obtain ⟨first, during, final, ordered, matched, lo, hi, _⟩ := between
       have mid (early : last.fork < .pq) := Nat.lt_of_le_of_lt step.chainStep.fork_le early
