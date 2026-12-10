@@ -4,6 +4,8 @@ public import EthLib.Consensus.Proofs.CoreDisplacement
 public import EthLib.Consensus.Proofs.Transition.FfgStake
 public import EthLib.Consensus.Proofs.Transition.Trace
 public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
+public import EthLib.Consensus.Proofs.Transition.RingHolds
+import EthLib.Consensus.Proofs.Transition.ActiveKept
 
 /-!
 # Proofs: the core terms of the near window, read over the runs from a source
@@ -135,5 +137,157 @@ theorem Run.activated_of_source {config : Config} {checks : SignatureChecks}
     exact notFar (UInt64.toNat_inj.mp (Nat.le_antisymm top this))
   obtain ⟨kept, found, same, -⟩ := Run.sourceValidator_kept pq run read assigned
   exact ⟨kept, found, same ▸ UInt64.le_trans early later⟩
+
+/-! ## The sets that a run keeps
+
+The update at epoch `E` writes the set of `E + 2` over one slot of the ring of three. Every set of
+another residue is read as before, so the source's set of `c + 1` holds up to epoch `c + 2`. -/
+
+/-- The update at an epoch keeps every set read whose slot it does not write. -/
+theorem getAttestingSet_processAttestingSetUpdate_of_ne {config : Config}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    {state after : BeaconState preset fork} {pq : .pq ≤ fork}
+    (computed : processAttestingSetUpdate config state pq = .ok after) {e : Epoch}
+    (other : e.toNat % 3 ≠ ((getCurrentEpoch state).toNat + 2) % 3) :
+    getAttestingSet after pq e = getAttestingSet state pq e := by
+  unfold processAttestingSetUpdate at computed
+  obtain ⟨epoch, epochOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨⟨middle, core⟩, coreOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨written, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨ring, ringOk, computed⟩ := bind_ok_iff.mp computed
+  simp only [pure, Except.pure, Except.ok.injEq] at computed
+  subst computed
+  obtain ⟨⟨kept, rfl⟩, -, -⟩ := updateCore_spec coreOk
+  -- The epoch written is the current one plus two.
+  obtain ⟨sum, sumOk, oneOk⟩ := bind_ok_iff.mp (mapError_ok_iff.mp epochOk)
+  have sumEq := (addChecked_ok_iff.mp sumOk).2
+  have epochEq := (addChecked_ok_iff.mp oneOk).2
+  rw [lookahead] at sumEq
+  simp only [UInt64.toNat_one] at sumEq epochEq
+  have residue : epoch % preset.ATTESTING_SET_EPOCHS ≠ e % preset.ATTESTING_SET_EPOCHS := by
+    rw [ne_eq, mod_eq_iff_of_three three]
+    omega
+  unfold getAttestingSet
+  dsimp only
+  rw [readCircular_writeCircular_of_ne ringOk residue]
+
+/-- From PQ, an epoch keeps every set read whose slot its update does not write. -/
+theorem getAttestingSet_processEpoch_of_ne {config : Config} {checks : SignatureChecks}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    (pq : .pq ≤ fork) {state after : BeaconState preset fork}
+    (computed : processEpoch config checks state = .ok after) {e : Epoch}
+    (other : e.toNat % 3 ≠ ((getCurrentEpoch state).toNat + 2) % 3) :
+    getAttestingSet after pq e = getAttestingSet state pq e := by
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  obtain ⟨before, next, head, updated, tail⟩ := processEpoch_cut .attestingSetUpdate computed
+  have headSets : SetsKept state before :=
+    head.transport SetsKept SetsKept.refl (fun one two => one.trans two)
+      fun k member _ _ ok => setsKept_epochStage (fun same => by
+        subst same; exact absurd member (by decide)) ok
+  have slot := (stepKeeps_epochTrace altair head).2.1
+  have edge := EpochStage.action_cases.mp updated
+  simp only [EpochStage.Edge, pq, ↓reduceDIte] at edge
+  have epochSame : getCurrentEpoch before = getCurrentEpoch state := by
+    simp only [getCurrentEpoch, slot]
+  have written := getAttestingSet_processAttestingSetUpdate_of_ne lookahead three edge
+    (e := e) (by rw [epochSame]; exact other)
+  have tailSets : SetsKept next after :=
+    tail.transport SetsKept SetsKept.refl (fun one two => one.trans two)
+      fun k member _ _ ok => setsKept_epochStage (fun same => by
+        subst same; exact absurd member (by decide)) ok
+  rw [tailSets.getAttestingSet_eq, written, headSets.getAttestingSet_eq]
+
+/-- From PQ, a slot between epochs `c` and `c + 2` keeps the set read of `c + 1`.
+
+A slot that runs an epoch ends at most at `c + 2`, so its update writes `c + 3` at most, over the
+slot of `c`. -/
+theorem getAttestingSet_advanceSlot_next {config : Config} {checks : SignatureChecks}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    (pq : .pq ≤ fork) {state after : BeaconState preset fork}
+    (computed : advanceSlot config checks state = .ok after) {c : ℕ} {e : Epoch}
+    (next : e.toNat = c + 1) (low : c ≤ (getCurrentEpoch state).toNat)
+    (high : (getCurrentEpoch after).toNat ≤ c + 2) :
+    getAttestingSet after pq e = getAttestingSet state pq e := by
+  have stateEpoch := getCurrentEpoch_toNat state
+  have afterEpoch := getCurrentEpoch_toNat after
+  obtain ⟨run, rfl⟩ := advanceSlot_steps computed
+  obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
+  have cachedSlot : run.cached.slot = state.slot := by rw [cachedEq]
+  have cached : SetsKept state run.cached := by rw [cachedEq]; exact .of_eq
+  have nextSlot := run.next_toNat
+  have resultSlot : run.result.slot = run.next := rfl
+  obtain ⟨last, epochedOk⟩ | ⟨-, same⟩ := epochIfLast_cases run.epochedOk
+  · -- The epoch ran, so the result's epoch is one more than the state's.
+    have divides : preset.SLOTS_PER_EPOCH.toNat ∣ run.next.toNat := by
+      have := congrArg UInt64.toNat last
+      rw [UInt64.toNat_mod] at this
+      exact Nat.dvd_of_mod_eq_zero this
+    have moved : (getCurrentEpoch run.result).toNat = (getCurrentEpoch state).toNat + 1 := by
+      rw [afterEpoch, resultSlot, nextSlot, Nat.succ_div, stateEpoch]
+      simp only [nextSlot ▸ divides, ↓reduceIte]
+    have other : e.toNat % 3 ≠ ((getCurrentEpoch state).toNat + 2) % 3 := by omega
+    have kept := getAttestingSet_processEpoch_of_ne lookahead three pq epochedOk (e := e)
+      (by simp only [getCurrentEpoch, cachedSlot]; exact other)
+    rw [(SetsKept.of_eq (state := run.epoched) (after := run.result)).getAttestingSet_eq, kept,
+      cached.getAttestingSet_eq]
+  · rw [(SetsKept.of_eq (state := run.cached) (after := run.result)
+      (by show run.epoched.forkVersions = _; rw [same])
+      (by show run.epoched.attestingSets = _; rw [same])).getAttestingSet_eq,
+      cached.getAttestingSet_eq]
+
+/-- From PQ, a step between epochs `c` and `c + 2` keeps the set read of `c + 1`. -/
+theorem Step.getAttestingSet_next {config : Config} {checks : SignatureChecks}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    {x y : ForkedBeaconState preset} (step : Step config checks x y) (pqx : .pq ≤ x.fork)
+    (pqy : .pq ≤ y.fork) {c : ℕ} {e : Epoch} (next : e.toNat = c + 1)
+    (low : c ≤ (getCurrentEpoch x.state).toNat) (high : (getCurrentEpoch y.state).toNat ≤ c + 2) :
+    getAttestingSet y.state pqy e = getAttestingSet x.state pqx e := by
+  cases step with
+  | slot computed =>
+    obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
+    obtain rfl := processUpgrades_eq_of_pq (forked := ⟨x.fork, advanced⟩) pqx upgraded
+    exact getAttestingSet_advanceSlot_next lookahead three pqx advancedOk next low high
+  | block engine signed due computed =>
+    -- A block keeps every set read.
+    obtain ⟨blockRun, same⟩ := applySignedBlock_steps computed
+    have sets : SetsKept _ _ := setsKept_processBlock blockRun.processedOk
+    rw [show blockRun.processed = _ from same.symm] at sets
+    exact sets.getAttestingSet_eq pqx e
+
+/-- From PQ, every state that a run reaches by epoch `c + 2` holds the set of `c + 1` that its
+first state holds, for the first state's epoch `c` (r832 (c)).
+
+The update at the end of `c + 2` writes `c + 4` over that slot, so the bound stops there. -/
+theorem Run.getAttestingSet_next {config : Config} {checks : SignatureChecks}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    {first last : ForkedBeaconState preset} (run : Run config checks first last)
+    (pqFirst : .pq ≤ first.fork) (pqLast : .pq ≤ last.fork) {e : Epoch}
+    (next : e.toNat = (getCurrentEpoch first.state).toNat + 1)
+    (high : (getCurrentEpoch last.state).toNat ≤ (getCurrentEpoch first.state).toNat + 2) :
+    getAttestingSet last.state pqLast e = getAttestingSet first.state pqFirst e := by
+  induction run with
+  | nil => rfl
+  | @snoc middle last pre step ih =>
+    have pqMiddle : .pq ≤ middle.fork := Nat.le_trans pqFirst (fork_le_of_chainSteps pre.chainSteps)
+    have low := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
+    have up := UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le
+    rw [Step.getAttestingSet_next lookahead three step pqMiddle pqLast next low high,
+      ih pqMiddle (by omega)]
+
+/-- From PQ, a state that a run from the source reaches by epoch `c + 2` has the source's
+indices of `c + 1`, so it omits there exactly the turnover. -/
+theorem Run.activeIndices_next {config : Config} {checks : SignatureChecks}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    (pq : .pq ≤ fork) {source state : BeaconState preset fork}
+    (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩)
+    (next : (getCurrentEpoch source + 1).toNat = (getCurrentEpoch source).toNat + 1)
+    (high : (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 2) :
+    getActiveValidatorIndices state (getCurrentEpoch source + 1) =
+      getActiveValidatorIndices source (getCurrentEpoch source + 1) := by
+  have same := Run.getAttestingSet_next lookahead three run pq pq next high
+  unfold getActiveValidatorIndices
+  simp only [pq, ↓reduceDIte]
+  rw [same]
 
 end EthLib.Consensus.Models.Network
