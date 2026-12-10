@@ -760,6 +760,28 @@ theorem Run.mergeGain_eq_zero {x y : ForkedBeaconState preset} (run : Run config
       exact fun crossed => absurd crossed.2 (Nat.not_le_of_lt early)
     | block engine signed due ok => simp [Run.mergeGain, Step.mergeGain, zero]
 
+/-- A run that starts at PQ crosses no merge. -/
+theorem Run.mergeGain_eq_zero_of_pq {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (late : .pq ≤ x.fork) (i : ℕ) : run.mergeGain i = 0 := by
+  induction run with
+  | nil => rfl
+  | snoc pre step ih =>
+    have zero := ih
+    have middle := Nat.le_trans late (fork_le_of_chainSteps pre.chainSteps)
+    cases step with
+    | slot ok =>
+      simp only [Run.mergeGain, Step.mergeGain, zero, Nat.zero_add]
+      rw [ite_eq_right_iff]
+      exact fun crossed => absurd middle (Nat.not_le_of_lt crossed.1)
+    | block engine signed due ok => simp [Run.mergeGain, Step.mergeGain, zero]
+
+/-- A run that keeps its fork crosses no merge. -/
+theorem Run.mergeGain_eq_zero_of_fork_eq {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (same : x.fork = y.fork) (i : ℕ) : run.mergeGain i = 0 := by
+  by_cases early : y.fork < .pq
+  · exact run.mergeGain_eq_zero early i
+  · exact run.mergeGain_eq_zero_of_pq (same ▸ Nat.le_of_not_lt early) i
+
 /-- From Altair, the slot that ends an epoch, read from its last state. -/
 private theorem rise_edge {z z' : ForkedBeaconState preset}
     (ok : advanceSlotAcross config checks z = .ok z')

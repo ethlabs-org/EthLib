@@ -739,6 +739,28 @@ theorem Run.mergeLoss_eq_zero {x y : ForkedBeaconState preset} (run : Run config
       exact fun crossed => absurd crossed.2 (Nat.not_le_of_lt early)
     | block engine signed due ok => simp [Run.mergeLoss, Step.mergeLoss, zero]
 
+/-- A run that starts at PQ crosses no merge. -/
+theorem Run.mergeLoss_eq_zero_of_pq {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (late : .pq ≤ x.fork) (i : ℕ) : run.mergeLoss i = 0 := by
+  induction run with
+  | nil => rfl
+  | snoc pre step ih =>
+    have zero := ih
+    have middle := Nat.le_trans late (fork_le_of_chainSteps pre.chainSteps)
+    cases step with
+    | slot ok =>
+      simp only [Run.mergeLoss, Step.mergeLoss, zero, Nat.zero_add]
+      rw [ite_eq_right_iff]
+      exact fun crossed => absurd middle (Nat.not_le_of_lt crossed.1)
+    | block engine signed due ok => simp [Run.mergeLoss, Step.mergeLoss, zero]
+
+/-- A run that keeps its fork crosses no merge. -/
+theorem Run.mergeLoss_eq_zero_of_fork_eq {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (same : x.fork = y.fork) (i : ℕ) : run.mergeLoss i = 0 := by
+  by_cases early : y.fork < .pq
+  · exact run.mergeLoss_eq_zero early i
+  · exact run.mergeLoss_eq_zero_of_pq (same ▸ Nat.le_of_not_lt early) i
+
 /-- Take a validator active in an epoch and not slashed, in a bounded registry.
 
 A slot that ends that epoch lowers its effective balance by at most one fall.
