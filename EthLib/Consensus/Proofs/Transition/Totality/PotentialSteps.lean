@@ -902,9 +902,10 @@ theorem consolidationRequest_potential {epoch : Nat} {s t : BeaconState preset f
           (setMaxEffectiveBalance preset validator preset.MAX_EFFECTIVE_BALANCE_PQ) = .ok t := by
         revert switched
         repeat' split
-        all_goals first
-          | (simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind]; done)
-          | (intro rest; simpa [bind, Except.bind, pure, Except.pure] using rest)
+        all_goals
+          intro rest
+          simpa [throw, throwThe, MonadExceptOf.throw, bind, Except.bind, pure, Except.pure]
+            using rest
       obtain ⟨inside, rfl⟩ := setValidator_ok written
       refine ⟨rfl, supplyPotential_putValidator _ inside _ epoch fun balance => ?_⟩
       rw [(Array.getElem?_eq_some_iff.mp accepted.found).2]
