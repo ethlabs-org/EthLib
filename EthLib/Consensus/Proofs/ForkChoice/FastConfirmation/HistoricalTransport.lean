@@ -270,13 +270,10 @@ private theorem registry_of_checkpointPrefix {config : Config} {checks : Signatu
   intro epoch position active
   exact active_registry_of_pendingTail tail receiverRun.grows active
 
-/-- From PQ the fork-choice voters of a balance source read in a store, and so does their total.
-
-From PQ the committee weight counts the window's members among those voters. -/
-public def _root_.EthLib.Consensus.Store.VoterTotalRead (store : Store preset fork) (config :
-  Config)
+/-- From PQ the balance source supplies both the fork-choice voters and their total. -/
+public def _root_.EthLib.Consensus.Store.VoterTotalRead (_store : Store preset fork) (_config : Config)
     (state : BeaconState preset fork) : Prop :=
-  ∀ pq : .pq ≤ fork, ∃ voters total, store.getForkChoiceIndices config state pq = .ok voters ∧
+  ∀ pq : .pq ≤ fork, ∃ voters total, getForkChoiceIndices state pq = .ok voters ∧
     getTotalBalance state voters = .ok total
 
 /-- From PQ a window weight reads in a balance source, given that the window's committees read:
@@ -292,7 +289,7 @@ read, so it asks nothing of one. `VoterTotalRead` gives it
     Prop :=
   ∀ pq : .pq ≤ fork, first ≤ last → ∀ participants,
     store.getCommitteesBetweenSlots config head first last = .ok participants →
-    ∃ voters total, store.getForkChoiceIndices config state pq = .ok voters ∧
+    ∃ voters total, getForkChoiceIndices state pq = .ok voters ∧
       getTotalBalance state (participants.toList.filter (voters.contains ·)) = .ok total
 
 /-- The voters' total reads the total of every window's members among them. -/
@@ -520,8 +517,8 @@ public theorem Store.ForwardReachableWith.previousBlockSlot_le_previousCurrentSl
 It is an entry of the store's read of the voters, which takes only unslashed validators. -/
 private theorem mem_forkVoters_of_supporter {store : Store preset fork}
     {state : BeaconState preset fork} {node : ForkChoiceNode} {v : ValidatorIndex}
-    (within : state.RegistryWithinLimit) (member : v ∈ store.supportersOf config state node) :
-    v.toNat ∈ store.forkVoters config state := by
+    (within : state.RegistryWithinLimit) (member : v ∈ store.supportersOf state node) :
+    v.toNat ∈ Store.forkVoters state := by
   obtain ⟨balances, read, listed, -⟩ := Store.mem_supportersOf member
   rcases Store.forkChoiceBalances_ok_cases read with ⟨notPq, rfl⟩ | ⟨pq, indices, indicesOk, rfl⟩
   · obtain ⟨validator, atIndex, clean, active⟩ := Store.mem_unslashedBalancesOf within listed
@@ -540,11 +537,11 @@ private theorem mem_forkVoters_of_supporter {store : Store preset fork}
     exact List.any_eq_true.mpr ⟨v, voter, by simp⟩
 
 /-- A voter of fork choice that is a member of some committees counts among them. -/
-private theorem mem_countedMembers_of_forkVoters {store : Store preset fork}
+private theorem mem_countedMembers_of_forkVoters
     {state : BeaconState preset fork} {members : Std.TreeSet ValidatorIndex} {i : ℕ}
-    (within : state.RegistryWithinLimit) (voter : i ∈ store.forkVoters config state)
+    (within : state.RegistryWithinLimit) (voter : i ∈ Store.forkVoters state)
     (member : i.toUInt64 ∈ members) :
-    i.toUInt64 ∈ store.countedMembers config state members := by
+    i.toUInt64 ∈ Store.countedMembers state members := by
   by_cases pq : Fork.pq ≤ fork
   · simp only [Store.forkVoters, pq, ↓reduceDIte] at voter
     split at voter
@@ -675,8 +672,8 @@ private theorem weight_add_weight_add_stake_le_of_isChild_any {β : Type} {T : B
   · exact inside hN
 
 /-- The voters of fork choice are positions of the registry. -/
-private theorem lt_size_of_mem_forkVoters {store : Store preset fork}
-    {state : BeaconState preset fork} {i : ℕ} (voter : i ∈ store.forkVoters config state) :
+private theorem lt_size_of_mem_forkVoters
+    {state : BeaconState preset fork} {i : ℕ} (voter : i ∈ Store.forkVoters state) :
     i < state.validators.data.size := by
   unfold Store.forkVoters at voter
   split at voter
@@ -694,7 +691,7 @@ private theorem not_mem_supporters_of_mem_parentVotersOf_any {store : Store pres
     {block parentBlock : BeaconBlock preset fork} {participants : Std.TreeSet ValidatorIndex}
     {v : ValidatorIndex}
     (isChild : (Store.blockTree lower).IsChild c (some block.parentRoot))
-    (member : v ∈ store.parentVotersOf config state participants block parentBlock) :
+    (member : v ∈ store.parentVotersOf state participants block parentBlock) :
     v.toNat ∉ supporters voterSet (Store.view lower nodes) c := by
   classical
   obtain ⟨-, -, honest, message, supported, latest, supportedOk, isParent⟩ :=
@@ -1414,13 +1411,13 @@ private theorem honest_supporters_le_weight [DecidablePred (· ∈ J)]
     (within : state.RegistryWithinLimit)
     (found : store.blocks[root]? = some block) (nodes : List ForkChoiceNode) :
     stake (fun v => balanceAt state v.toNat)
-        {v ∈ store.supportersOf config state ⟨root, .pending⟩ | v ∈ J} ≤
-      weight (store.forkVoters config state) (balanceAt state) (Store.view lower nodes) (some root)
+        {v ∈ store.supportersOf state ⟨root, .pending⟩ | v ∈ J} ≤
+      weight (Store.forkVoters state) (balanceAt state) (Store.view lower nodes) (some root)
         := by
   classical
-  let S := {v ∈ store.supportersOf config state ⟨root, .pending⟩ | v ∈ J}
+  let S := {v ∈ store.supportersOf state ⟨root, .pending⟩ | v ∈ J}
   have inside : S.image UInt64.toNat ⊆
-      supporters (store.forkVoters config state) (Store.view lower nodes) (some root) := by
+      supporters (Store.forkVoters state) (Store.view lower nodes) (some root) := by
     intro i member
     obtain ⟨v, inS, rfl⟩ := Finset.mem_image.mp member
     have supporter := (Finset.mem_filter.mp inS).1
@@ -1577,7 +1574,7 @@ private theorem sibling_bound_of_window_margin [DecidablePred (· ∈ J)]
     -- Every competing voter is a window member outside the honest supporters and parent voters.
     (inWindow : ∀ c, (Store.nodeTree lower).Ancestor (some block.parentRoot, none) c →
       c ≠ (some block.parentRoot, none) →
-      ∀ i ∈ supporters (store.forkVoters config state) (Store.nodeView lower nodes) c, i.toUInt64 ∈
+      ∀ i ∈ supporters (Store.forkVoters state) (Store.nodeView lower nodes) c, i.toUInt64 ∈
         members)
     (shortInside : ∀ v ∈ participants, v ∈ members)
     -- The boost is at most the score.
@@ -1585,21 +1582,21 @@ private theorem sibling_bound_of_window_margin [DecidablePred (· ∈ J)]
     -- The margin counts the window, the score, twice the honest supporters and the parent voters.
     --
     -- Those parent voters are honest too.
-    (margin : stake (fun v => balanceAt state v.toNat) (store.countedMembers config state members) +
+    (margin : stake (fun v => balanceAt state v.toNat) (Store.countedMembers state members) +
         score <
       2 * stake (fun v =>
-        if v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map (·.1)).toFinset
+        if v ∈ (((Store.forkChoiceBalances state).toOption.getD []).map (·.1)).toFinset
         then balanceAt state v.toNat else 0)
-        {v ∈ store.supportersOf config state ⟨root, .pending⟩ | v ∈ J} +
+        {v ∈ store.supportersOf state ⟨root, .pending⟩ | v ∈ J} +
       stake (fun v =>
-        if v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map (·.1)).toFinset
+        if v ∈ (((Store.forkChoiceBalances state).toOption.getD []).map (·.1)).toFinset
         then balanceAt state v.toNat else 0)
-        {v ∈ store.parentVotersOf config state participants block parent | v ∈ J}) :
+        {v ∈ store.parentVotersOf state participants block parent | v ∈ J}) :
     -- The margin also gives the block's honest supporters positive stake.
     0 < stake (fun v =>
-        if v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map (·.1)).toFinset
+        if v ∈ (((Store.forkChoiceBalances state).toOption.getD []).map (·.1)).toFinset
         then balanceAt state v.toNat else 0)
-        {v ∈ store.supportersOf config state ⟨root, .pending⟩ | v ∈ J} ∧
+        {v ∈ store.supportersOf state ⟨root, .pending⟩ | v ∈ J} ∧
     -- The path runs from the parent's pending node to the block's pending node.
     --
     -- It passes the node of the status that the block builds on.
@@ -1607,29 +1604,29 @@ private theorem sibling_bound_of_window_margin [DecidablePred (· ∈ J)]
       (Store.nodeTree lower).Ancestor (some block.parentRoot, none) p →
       (Store.nodeTree lower).IsChild c p → (Store.nodeTree lower).IsChild d p →
       (Store.nodeTree lower).Ancestor c (some root, none) → d ≠ c →
-      weight (store.forkVoters config state).insertNone
+      weight (Store.forkVoters state).insertNone
           (boostStake (balanceAt state) (store.boostScoreOfGloas config gloas))
           ((Store.nodeView lower nodes).withBoost (store.boostedNode config gloas)) d <
-        weight (store.forkVoters config state).insertNone
+        weight (Store.forkVoters state).insertNone
           (boostStake (balanceAt state) (store.boostScoreOfGloas config gloas))
           ((Store.nodeView lower nodes).withBoost (store.boostedNode config gloas)) c ∧
       -- The margin also gives the path child positive weight.
-      0 < weight (store.forkVoters config state).insertNone
+      0 < weight (Store.forkVoters state).insertNone
           (boostStake (balanceAt state) (store.boostScoreOfGloas config gloas))
           ((Store.nodeView lower nodes).withBoost (store.boostedNode config gloas)) c := by
   classical
   set G := Store.nodeView lower nodes with hG
   set boost := store.boostScoreOfGloas config gloas
-  let wb := fun x => weight (store.forkVoters config state).insertNone (boostStake (balanceAt
+  let wb := fun x => weight (Store.forkVoters state).insertNone (boostStake (balanceAt
     state) boost)
     (G.withBoost (store.boostedNode config gloas)) x
   set guard := fun v : ValidatorIndex =>
-    if v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map (·.1)).toFinset then
+    if v ∈ (((Store.forkChoiceBalances state).toOption.getD []).map (·.1)).toFinset then
       balanceAt state v.toNat else 0
     with hguard
-  set S := {v ∈ store.supportersOf config state ⟨root, .pending⟩ | v ∈ J} with hS
-  set V := {v ∈ store.parentVotersOf config state participants block parent | v ∈ J} with hV
-  set W := store.countedMembers config state members with hW
+  set S := {v ∈ store.supportersOf state ⟨root, .pending⟩ | v ∈ J} with hS
+  set V := {v ∈ store.parentVotersOf state participants block parent | v ∈ J} with hV
+  set W := Store.countedMembers state members with hW
   -- The three nodes of the path.
   set start : Option Root × Status := (some block.parentRoot, none)
   set mid : Option Root × Status :=
@@ -1671,13 +1668,13 @@ private theorem sibling_bound_of_window_margin [DecidablePred (· ∈ J)]
       rw [statusEq]
       exact .refl _
   -- So a parent voter supports only ancestors of `mid`.
-  have parentAbove : ∀ v ∈ V, ∀ x, v.toNat ∈ supporters (store.forkVoters config state) G x →
+  have parentAbove : ∀ v ∈ V, ∀ x, v.toNat ∈ supporters (Store.forkVoters state) G x →
       (Store.nodeTree lower).Ancestor x mid := by
     intro v member x supporter
     obtain ⟨message, supported, latest, clean, supportedOk, up⟩ := parentVote v member
     exact (ancestor_of_mem_nodeSupporters latest clean supportedOk supporter).trans up
   -- Each honest supporter of the block supports its pending node in the model.
-  have supportInside : ∀ v ∈ S, v.toNat ∈ supporters (store.forkVoters config state) G target := by
+  have supportInside : ∀ v ∈ S, v.toNat ∈ supporters (Store.forkVoters state) G target := by
     intro v member
     have supported := (Finset.mem_filter.mp member).1
     obtain ⟨message, node, latest, clean, supportedOk, descends⟩ :=
@@ -1685,10 +1682,10 @@ private theorem sibling_bound_of_window_margin [DecidablePred (· ∈ J)]
     exact toNat_mem_nodeSupporters (target := ⟨root, .pending⟩) lower gloas found
       (mem_forkVoters_of_supporter within supported) latest clean supportedOk descends
   -- Members of the window: competitors below the parent, and parent voters.
-  have activeOf : ∀ i ∈ store.forkVoters config state, i.toUInt64 ∈ members →
+  have activeOf : ∀ i ∈ Store.forkVoters state, i.toUInt64 ∈ members →
       i.toUInt64 ∈ W := fun i voter member => mem_countedMembers_of_forkVoters within voter member
   have strictInside : ∀ x, (Store.nodeTree lower).Ancestor start x → x ≠ start →
-      ∀ i ∈ supporters (store.forkVoters config state) G x, i.toUInt64 ∈ W :=
+      ∀ i ∈ supporters (Store.forkVoters state) G x, i.toUInt64 ∈ W :=
     fun x low ne i member => activeOf i (Finset.mem_of_mem_filter _ member)
       (inWindow x low ne i member)
   have parentInside : ∀ X ⊆ V, X ⊆ W := by
@@ -1706,13 +1703,13 @@ private theorem sibling_bound_of_window_margin [DecidablePred (· ∈ J)]
       have := child.height_lt
       rw [same] at this
       exact absurd below.height_le (by omega)⟩
-  have boostedLe : ∀ x, weight (store.forkVoters config state) (balanceAt state) G x ≤ wb x := by
+  have boostedLe : ∀ x, weight (Store.forkVoters state) (balanceAt state) G x ≤ wb x := by
     intro x
     simp only [wb, weight_withBoost]
     omega
   have totalBound := weight_add_weight_add_stake_le_of_isChild_any G
-    (voterSet := store.forkVoters config state) within
-    (fun _ member => lt_size_of_mem_forkVoters (store := store) member)
+    (voterSet := Store.forkVoters state) within
+    (fun _ member => lt_size_of_mem_forkVoters (state := state) member)
   -- The parent node is the parent's pending node or `mid`.
   have pAbove : (Store.nodeTree lower).Ancestor p target := isChild.ancestor.trans onPath
   have pNotTarget : p ≠ target := fun same => by
@@ -1732,8 +1729,8 @@ private theorem sibling_bound_of_window_margin [DecidablePred (· ∈ J)]
         · rwa [toMid] at up
       exact isChild.disjoint midChild ne cAbove (.refl _)
     subst cMid
-    set M := V.filter fun v => v.toNat ∈ supporters (store.forkVoters config state) G mid
-    set Pend := V.filter fun v => v.toNat ∉ supporters (store.forkVoters config state) G mid
+    set M := V.filter fun v => v.toNat ∈ supporters (Store.forkVoters state) G mid
+    set Pend := V.filter fun v => v.toNat ∉ supporters (Store.forkVoters state) G mid
     have split : stake guard V = stake guard M + stake guard Pend := by
       simp only [stake, M, Pend]
       exact (Finset.sum_filter_add_sum_filter_not V _ _).symm
@@ -1831,28 +1828,28 @@ private theorem sibling_weight_lt_of_window_margin [DecidablePred (· ∈ J)]
     (shortBefore : shortLast ≤ finish)
     (siblingChild : sibling ∈ children (Store.view lower nodes) (some block.parentRoot))
     (distinct : sibling ≠ some root)
-    (margin : stake (fun v => balanceAt state v.toNat) (((e.world n).state u).countedMembers config
+    (margin : stake (fun v => balanceAt state v.toNat) (Store.countedMembers
         state members) +
-      score < 2 * weight (((e.world n).state u).forkVoters config state).insertNone (boostStake
+      score < 2 * weight (Store.forkVoters state).insertNone (boostStake
         (balanceAt state) score)
         ((Store.view lower nodes).withBoost boosted) (some root) +
       stake (fun v => balanceAt state v.toNat)
-        {v ∈ ((e.world n).state u).parentVotersOf config state participants block parent | v ∈ J}) :
-    weight (((e.world n).state u).forkVoters config state).insertNone (boostStake (balanceAt state)
+        {v ∈ ((e.world n).state u).parentVotersOf state participants block parent | v ∈ J}) :
+    weight (Store.forkVoters state).insertNone (boostStake (balanceAt state)
       score)
         ((Store.view lower nodes).withBoost boosted) sibling <
-      weight (((e.world n).state u).forkVoters config state).insertNone (boostStake (balanceAt
+      weight (Store.forkVoters state).insertNone (boostStake (balanceAt
         state) score)
         ((Store.view lower nodes).withBoost boosted) (some root) := by
   classical
   have bound := weight_add_weight_add_stake_le_of_isChild_any (Store.view lower nodes)
-    (voterSet := ((e.world n).state u).forkVoters config state) within
-    (fun _ member => lt_size_of_mem_forkVoters (store := (e.world n).state u) member) boosted
+    (voterSet := Store.forkVoters state) within
+    (fun _ member => lt_size_of_mem_forkVoters (state := state) member) boosted
     score (Store.blockTree_isChild_iff.mpr ⟨block, found, rfl⟩) (mem_children.mp siblingChild).2
-    distinct (window := ((e.world n).state u).countedMembers config state members)
+    distinct (window := Store.countedMembers state members)
     (fun i member => by
       have child : ∃ c, (Store.blockTree lower).IsChild c (some block.parentRoot) ∧
-          i ∈ supporters (((e.world n).state u).forkVoters config state)
+          i ∈ supporters (Store.forkVoters state)
             (Store.view lower nodes) c := by
         rcases Finset.mem_union.mp member with first | second
         · exact ⟨_, Store.blockTree_isChild_iff.mpr ⟨block, found, rfl⟩, first⟩
@@ -1862,7 +1859,7 @@ private theorem sibling_weight_lt_of_window_margin [DecidablePred (· ∈ J)]
         lower headRead parentFound descends slotRead epochRead horizon firstOk lastOk window
         isChild supporter
       exact mem_countedMembers_of_forkVoters within (Finset.mem_of_mem_filter _ supporter) member)
-    (N := {v ∈ ((e.world n).state u).parentVotersOf config state participants block parent | v ∈ J})
+    (N := {v ∈ ((e.world n).state u).parentVotersOf state participants block parent | v ∈ J})
     (fun v member => by
       obtain ⟨inShort, ⟨entry, atIndex, -, active, voter⟩, -⟩ := Store.mem_parentVotersOf.mp
         (Finset.mem_filter.mp member).1
@@ -1900,20 +1897,20 @@ public theorem parent_read_or_collision {caller receiver : Store preset fork}
   have valid := Store.findBlockCollision_valid callerReached receiverReached searched
   exact .inr ⟨parent, receiverParent, searched, valid⟩
 
-private theorem guarded_stake_le {store : Store preset fork} {state : BeaconState preset fork}
+private theorem guarded_stake_le {state : BeaconState preset fork}
     {left right : Finset ValidatorIndex}
-    (inside : ∀ v ∈ left, v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map
+    (inside : ∀ v ∈ left, v ∈ (((Store.forkChoiceBalances state).toOption.getD []).map
         (·.1)).toFinset → v ∈ right) :
-    stake (fun v => if v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map
+    stake (fun v => if v ∈ (((Store.forkChoiceBalances state).toOption.getD []).map
       (·.1)).toFinset
       then balanceAt state v.toNat else 0) left ≤
-    stake (fun v => if v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map
+    stake (fun v => if v ∈ (((Store.forkChoiceBalances state).toOption.getD []).map
       (·.1)).toFinset
       then balanceAt state v.toNat else 0) right := by
   classical
   apply Finset.sum_le_sum_of_ne_zero
   intro v member nonzero
-  have active : v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map (·.1)).toFinset
+  have active : v ∈ (((Store.forkChoiceBalances state).toOption.getD []).map (·.1)).toFinset
     := by
     by_contra absent
     simp [absent] at nonzero
@@ -1921,14 +1918,14 @@ private theorem guarded_stake_le {store : Store preset fork} {state : BeaconStat
 
 /-- A fork-choice voter of a state that the store reads names an unslashed validator there, which
 is active before PQ and a member of the voters of fork choice from PQ. -/
-private theorem counted_of_mem_forkChoiceVoters {store : Store preset fork}
+private theorem counted_of_mem_forkChoiceVoters
     {state : BeaconState preset fork} {v : ValidatorIndex} (within : state.RegistryWithinLimit)
-    (active : v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map (·.1)).toFinset) :
+    (active : v ∈ (((Store.forkChoiceBalances state).toOption.getD []).map (·.1)).toFinset) :
     ∃ validator, state.validators.data[v.toNat]? = some validator ∧ validator.slashed = false ∧
       (fork < .pq → isAttestingAtFork state v validator (getCurrentEpoch state) = true) ∧
       ∀ pq : .pq ≤ fork, ∃ indices,
-        store.getForkChoiceIndices config state pq = .ok indices ∧ v ∈ indices := by
-  cases read : store.forkChoiceBalances config state with
+        getForkChoiceIndices state pq = .ok indices ∧ v ∈ indices := by
+  cases read : Store.forkChoiceBalances state with
   | error _ => simp [read, Except.toOption] at active
   | ok balances =>
     have listed : v ∈ balances.map (·.1) := by simpa [read, Except.toOption] using active
@@ -1943,12 +1940,12 @@ private theorem counted_of_mem_forkChoiceVoters {store : Store preset fork}
 private theorem guarded_supporters_le [DecidablePred (· ∈ J)]
     {store : Store preset fork} {state source : BeaconState preset fork}
     {node : ForkChoiceNode} :
-    stake (fun v => if v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map
+    stake (fun v => if v ∈ (((Store.forkChoiceBalances state).toOption.getD []).map
       (·.1)).toFinset
-      then balanceAt state v.toNat else 0) {v ∈ store.supportersOf config source node | v ∈ J} ≤
-    stake (fun v => if v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map
+      then balanceAt state v.toNat else 0) {v ∈ store.supportersOf source node | v ∈ J} ≤
+    stake (fun v => if v ∈ (((Store.forkChoiceBalances state).toOption.getD []).map
       (·.1)).toFinset
-      then balanceAt state v.toNat else 0) {v ∈ store.supportersOf config state node | v ∈ J} := by
+      then balanceAt state v.toNat else 0) {v ∈ store.supportersOf state node | v ∈ J} := by
   classical
   apply guarded_stake_le
   intro v member active
@@ -1956,7 +1953,7 @@ private theorem guarded_supporters_le [DecidablePred (· ∈ J)]
   have counted := Store.voteCountsFor_of_mem_supportersOf supported
   apply Finset.mem_filter.mpr
   refine ⟨?_, honest⟩
-  cases read : store.forkChoiceBalances config state with
+  cases read : Store.forkChoiceBalances state with
   | error _ => simp [read, Except.toOption] at active
   | ok balances =>
     simp only [read, Except.toOption, Option.getD_some, List.mem_toFinset, List.mem_map] at active
@@ -1968,14 +1965,14 @@ private theorem guarded_parentVoters_le [DecidablePred (· ∈ J)]
     {store : Store preset fork} {state source : BeaconState preset fork}
     {participants : Std.TreeSet ValidatorIndex} {block parent : BeaconBlock preset fork}
     (within : state.RegistryWithinLimit) :
-    stake (fun v => if v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map
+    stake (fun v => if v ∈ (((Store.forkChoiceBalances state).toOption.getD []).map
       (·.1)).toFinset
       then balanceAt state v.toNat else 0)
-      {v ∈ store.parentVotersOf config source participants block parent | v ∈ J} ≤
-    stake (fun v => if v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map
+      {v ∈ store.parentVotersOf source participants block parent | v ∈ J} ≤
+    stake (fun v => if v ∈ (((Store.forkChoiceBalances state).toOption.getD []).map
       (·.1)).toFinset
       then balanceAt state v.toNat else 0)
-      {v ∈ store.parentVotersOf config state participants block parent | v ∈ J} := by
+      {v ∈ store.parentVotersOf state participants block parent | v ∈ J} := by
   classical
   apply guarded_stake_le
   intro v member active
@@ -2051,15 +2048,15 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
       computeProposerScore config source = .ok sourceScore ∧
       sourceMaximum.toNat + sourceScore.toNat + shift <
       2 * Models.stake (fun v =>
-        if v ∈ (((((e.world n).state u).forkChoiceBalances config source).toOption.getD []).map
+        if v ∈ (((Store.forkChoiceBalances source).toOption.getD []).map
           (·.1)).toFinset
         then balanceAt source v.toNat else 0)
-        {v ∈ ((e.world n).state u).supportersOf config source ⟨root, .pending⟩ | v ∈ J} +
+        {v ∈ ((e.world n).state u).supportersOf source ⟨root, .pending⟩ | v ∈ J} +
       Models.stake (fun v =>
-        if v ∈ (((((e.world n).state u).forkChoiceBalances config source).toOption.getD []).map
+        if v ∈ (((Store.forkChoiceBalances source).toOption.getD []).map
           (·.1)).toFinset
         then balanceAt source v.toNat else 0)
-        {v ∈ ((e.world n).state u).parentVotersOf config source participants block parent | v ∈ J}))
+        {v ∈ ((e.world n).state u).parentVotersOf source participants block parent | v ∈ J}))
     (scoreOk : computeProposerScore config state = .ok (score : Gwei))
     (registries : .glamsterdam ≤ fork → ∀ w ∈ J, ∀ k, (e.world k).time ≤ last →
       ∀ state : BeaconState preset fork, ((e.world k).state w).checkpointState
@@ -2095,8 +2092,8 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
   have transported := drift u honest n head state score sourceScore current epoch first finish
     maximum sourceMaximum later time upToDate headRead parentFound descends slotRead epochRead
     horizon ordered read firstOk lastOk stateRead scoreOk sourceScoreOk maximumOk sourceMaximumOk
-    {v ∈ store.supportersOf config source ⟨root, .pending⟩ | v ∈ J}
-    {v ∈ store.parentVotersOf config source participants block parent | v ∈ J}
+    {v ∈ store.supportersOf source ⟨root, .pending⟩ | v ∈ J}
+    {v ∈ store.parentVotersOf source participants block parent | v ∈ J}
     (fun _ member => (Finset.mem_filter.mp member).2)
     (fun _ member => (Finset.mem_filter.mp member).2)
   -- The justified state's registry is within the limit: by its type before Gloas.
@@ -2104,12 +2101,12 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
     by_cases gloas : .glamsterdam ≤ fork
     · exact registries gloas u honest n time state stateRead
     · exact BeaconState.registryWithinLimit_of_lt (Nat.lt_of_not_le gloas) state
-  have supportTransport := guarded_supporters_le (config := config) (J := J) (store := store)
+  have supportTransport := guarded_supporters_le (J := J) (store := store)
     (state := state) (source := source) (node := ⟨root, .pending⟩)
-  have parentTransport := guarded_parentVoters_le (config := config) (J := J) (store := store)
+  have parentTransport := guarded_parentVoters_le (J := J) (store := store)
     (source := source) (participants := participants) (block := block) (parent := parent) within
   have windowBound := Store.stake_le_computeCommitteeWeightBetweenSlots_of_reads maximumOk
-    (W := store.countedMembers config state members) fun v member => by
+    (W := Store.countedMembers state members) fun v member => by
       obtain ⟨inside, ⟨validator, atIndex, active⟩, voter⟩ := Store.mem_countedMembers.mp member
       refine ⟨fun read readOk => ?_, validator, atIndex, active, fun pq indices indicesOk => ?_⟩
       · rw [window, Except.ok.injEq] at readOk
@@ -2118,15 +2115,15 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
         rw [indicesOk, Except.ok.injEq] at read'
         exact read' ▸ member'
   have margin : Models.stake (fun v => balanceAt state v.toNat)
-        (store.countedMembers config state members) + score.toNat <
+        (Store.countedMembers state members) + score.toNat <
       2 * Models.stake (fun v =>
-        if v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map (·.1)).toFinset
+        if v ∈ (((Store.forkChoiceBalances state).toOption.getD []).map (·.1)).toFinset
         then balanceAt state v.toNat else 0)
-        {v ∈ store.supportersOf config state ⟨root, .pending⟩ | v ∈ J} +
+        {v ∈ store.supportersOf state ⟨root, .pending⟩ | v ∈ J} +
       Models.stake (fun v =>
-        if v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map (·.1)).toFinset
+        if v ∈ (((Store.forkChoiceBalances state).toOption.getD []).map (·.1)).toFinset
         then balanceAt state v.toNat else 0)
-        {v ∈ store.parentVotersOf config state participants block parent | v ∈ J} := by
+        {v ∈ store.parentVotersOf state participants block parent | v ∈ J} := by
     dsimp only at transported
     dsimp only [store] at transported supportTransport parentTransport windowBound ⊢
     omega
@@ -2208,7 +2205,7 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
       cases nodes with
       | nil => cases viable
       | cons _ _ => rfl
-    have walk : store.getHeadFrom config (store.justifiedTally config) nodes
+    have walk : store.getHeadFrom config store.justifiedTally nodes
         ⟨store.justifiedCheckpoint.root, .pending⟩ = .ok head := by
       simpa [Store.getHead, tree, nonempty, bind, Except.bind] using headRead
     have parentBelowHead : (Store.nodeTree lower).Ancestor start head.toModel :=
@@ -2229,14 +2226,14 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
   rw [← pendingHead] at descends
   -- The visited parent makes the head known.
   obtain ⟨headBlock, headKnown, _⟩ := Store.slot_le_of_isAncestor parentFound descends
-  have supportBound := honest_supporters_le_weight (config := config) (J := J) lower within found
+  have supportBound := honest_supporters_le_weight (J := J) lower within found
     nodes
   have boostedBound := Models.ForkChoice.weight_withBoost
-    (V := store.forkVoters config state) (w := balanceAt state) (G := Store.view lower nodes)
+    (V := Store.forkVoters state) (w := balanceAt state) (G := Store.view lower nodes)
     store.boostedRoot (store.boostScore config) (some root)
   have guarded (voters : Finset ValidatorIndex) :
       Models.stake (fun v =>
-        if v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map (·.1)).toFinset
+        if v ∈ (((Store.forkChoiceBalances state).toOption.getD []).map (·.1)).toFinset
         then balanceAt state v.toNat else 0) voters ≤
       Models.stake (fun v => balanceAt state v.toNat) voters := by
     apply Finset.sum_le_sum
@@ -2245,16 +2242,16 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
     · exact Nat.le_refl _
     · exact Nat.zero_le _
   have supportGuard := guarded
-    {v ∈ store.supportersOf config state ⟨root, .pending⟩ | v ∈ J}
+    {v ∈ store.supportersOf state ⟨root, .pending⟩ | v ∈ J}
   have parentGuard := guarded
-    {v ∈ store.parentVotersOf config state participants block parent | v ∈ J}
+    {v ∈ store.parentVotersOf state participants block parent | v ∈ J}
   have modelMargin : Models.stake (fun v => balanceAt state v.toNat)
-        (store.countedMembers config state members) + store.boostScore config <
-      2 * Models.ForkChoice.weight (store.forkVoters config state).insertNone
+        (Store.countedMembers state members) + store.boostScore config <
+      2 * Models.ForkChoice.weight (Store.forkVoters state).insertNone
         (Models.ForkChoice.boostStake (balanceAt state) (store.boostScore config))
         ((Store.view lower nodes).withBoost store.boostedRoot) (some root) +
       Models.stake (fun v => balanceAt state v.toNat)
-        {v ∈ store.parentVotersOf config state participants block parent | v ∈ J} := by
+        {v ∈ store.parentVotersOf state participants block parent | v ∈ J} := by
     dsimp only [store] at margin boostBound boostedBound supportGuard parentGuard ⊢
     omega
   have ghostEq := Store.getHead_eq_ghost_withBoost lower before stateRead tree headRead
