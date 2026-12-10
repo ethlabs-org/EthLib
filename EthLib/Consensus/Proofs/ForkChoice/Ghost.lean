@@ -58,15 +58,17 @@ theorem Config.proposerScoreFits_minimal :
 /-- Before PQ the proposer score of a state succeeds when its active stake is at most a cap that
 fits.
 
-The registry must stay within its limit, and an epoch must have a slot. From PQ the committee
-fraction sums the attesting set of the next epoch, which this does not cover. -/
+The registry must stay within its limit, and an epoch must have a slot. From PQ see
+`computeProposerScore_exists_of_pq`. -/
 theorem computeProposerScore_exists {config : Config} {cap : ℕ} (before : fork < .pq)
     (fits : config.ProposerScoreFits preset cap) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     {state : BeaconState preset fork} (within : state.RegistryWithinLimit)
-    (inRange : AttestingSetsInRange state) (held : AttestingSetHeld state (getCurrentEpoch state))
     (bounded : stake (fun v => balanceAt state v.toNat)
       (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ≤ cap) :
     ∃ score, computeProposerScore config state = .ok score := by
+  -- Before PQ no attesting set is read.
+  have inRange := AttestingSetsInRange.of_lt before state
+  have held := AttestingSetHeld.of_lt before state (getCurrentEpoch state)
   obtain ⟨active, activeOk⟩ :=
     getTotalActiveBalance_exists within inRange held (by have := fits.total; omega)
   -- Each unslashed active index is an active index of the registry.
@@ -103,6 +105,90 @@ theorem computeProposerScore_exists {config : Config} {cap : ℕ} (before : fork
     unslashedActiveBalances_ok held,
     totalOk, quotientOk,
     mulChecked_of_lt productFits,
+    Except.mapError, bind, Except.bind, pure, Except.pure]
+
+/-- A validator that the unslashed balances of some voters name is in the registry, and a voter. -/
+private theorem mem_unslashedBalancesOf_some {state : BeaconState preset fork}
+    (within : state.RegistryWithinLimit) {voters : List ValidatorIndex} {v : ValidatorIndex}
+    (member : v ∈ (unslashedBalancesOf state (some voters)).map (·.1)) :
+    v.toNat < state.validators.data.size ∧ v ∈ voters := by
+  simp only [List.mem_map, unslashedBalancesOf, List.mem_filterMap,
+    Option.ite_none_right_eq_some, Option.some.injEq, Prod.exists] at member
+  obtain ⟨_, _, ⟨validator, position, inZip, flags, same⟩, rfl⟩ := member
+  cases same
+  have found := List.mem_zipIdx_iff_getElem?.mp inZip
+  have lt : position < state.validators.data.size := by
+    simpa using (List.getElem?_eq_some_iff.mp found).1
+  have back : position.toUInt64.toNat = position := toNat_toUInt64_of_lt within lt
+  refine ⟨by rw [back]; exact lt, ?_⟩
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at flags
+  have marked := flags.1
+  simp only [Option.map_some, Array.getD_eq_getD_getElem?, getElem?_markIndices, lt,
+    ↓reduceIte, Option.getD_some, List.any_eq_true, beq_iff_eq] at marked
+  obtain ⟨w, wMember, wEq⟩ := marked
+  have : w = position.toUInt64 := by
+    rw [← wEq, Nat.toUInt64_eq, UInt64.ofNat_toNat]
+  exact this ▸ wMember
+
+/-- From PQ the proposer score of a state succeeds when the stake of the next epoch's attesting set
+is at most a cap that fits.
+
+As in `calculate_committee_fraction`, the epoch after the state's must not overflow and its
+attesting set must be held. The registry must stay within its limit, and an epoch must have a
+slot. -/
+theorem computeProposerScore_exists_of_pq {config : Config} {cap : ℕ} (pq : .pq ≤ fork)
+    (fits : config.ProposerScoreFits preset cap) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    {state : BeaconState preset fork} (within : state.RegistryWithinLimit) {next : Epoch}
+    (nextOk : addChecked (getCurrentEpoch state) 1 = .ok next)
+    (held : AttestingSetHeld state next)
+    (bounded : stake (fun v => balanceAt state v.toNat)
+      (getActiveValidatorIndices state next).toFinset ≤ cap) :
+    ∃ score, computeProposerScore config state = .ok score := by
+  obtain ⟨attestingSet, setOk⟩ := held pq
+  have members : getActiveValidatorIndices state next = attestingSet.members := by
+    simp [getActiveValidatorIndices, pq, setOk]
+  have membersOk : getActiveValidatorIndicesChecked state next = .ok attestingSet.members := by
+    simp [getActiveValidatorIndicesChecked, pq, setOk, bind, Except.bind, pure, Except.pure]
+  -- The unslashed members in the registry weigh at most the whole next set.
+  let indices := (unslashedBalancesOf state (some attestingSet.members)).map (·.1)
+  have stakeLe : stake (fun v => balanceAt state v.toNat) indices.toFinset ≤ cap :=
+    le_trans (stake_mono fun v member => by
+      rw [members]
+      exact List.mem_toFinset.mpr
+        (mem_unslashedBalancesOf_some within (List.mem_toFinset.mp member)).2) bounded
+  have small : stake (fun v => balanceAt state v.toNat) indices.toFinset < 2 ^ 64 := by
+    have := fits.total
+    omega
+  have totalOk : getTotalBalance state indices = .ok (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+      (stake (fun v => balanceAt state v.toNat) indices.toFinset)).toUInt64 :=
+    getTotalBalance_ok_iff_stake.mpr
+      ⟨fun v member => (mem_unslashedBalancesOf_some within member).1, small,
+        UInt64.toNat_ofNat_of_lt' (max_lt preset.EFFECTIVE_BALANCE_INCREMENT.toNat_lt small)⟩
+  set total := (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+      (stake (fun v => balanceAt state v.toNat) indices.toFinset)).toUInt64 with totalDef
+  have totalEq : total.toNat = max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+      (stake (fun v => balanceAt state v.toNat) indices.toFinset) :=
+    UInt64.toNat_ofNat_of_lt' (max_lt preset.EFFECTIVE_BALANCE_INCREMENT.toNat_lt small)
+  have slotsNe : preset.SLOTS_PER_EPOCH ≠ 0 := by
+    intro zero
+    simp [zero] at positive
+  -- The quotient is at most the total, which is at most the larger of increment and cap.
+  have productFits : (total / preset.SLOTS_PER_EPOCH).toNat * config.PROPOSER_SCORE_BOOST.toNat <
+      2 ^ 64 := by
+    rw [UInt64.toNat_div]
+    calc (total.toNat / preset.SLOTS_PER_EPOCH.toNat) * config.PROPOSER_SCORE_BOOST.toNat
+        ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat cap * config.PROPOSER_SCORE_BOOST.toNat :=
+          Nat.mul_le_mul_right _ (le_trans (Nat.div_le_self _ _)
+            (by rw [totalEq]; exact max_le_max le_rfl stakeLe))
+      _ < 2 ^ 64 := fits.share
+  have quotientOk :
+      divChecked total preset.SLOTS_PER_EPOCH = .ok (total / preset.SLOTS_PER_EPOCH) :=
+    divChecked_ok_iff.mpr ⟨slotsNe, UInt64.toNat_div _ _⟩
+  have read : getTotalBalance state
+      ((unslashedBalancesOf state (some attestingSet.members)).map (·.1)) = .ok total := totalOk
+  refine ⟨total / preset.SLOTS_PER_EPOCH * config.PROPOSER_SCORE_BOOST / 100, ?_⟩
+  simp only [computeProposerScore, calculateCommitteeFraction, pq, ↓reduceIte, nextOk,
+    membersOk, read, quotientOk, mulChecked_of_lt productFits,
     Except.mapError, bind, Except.bind, pure, Except.pure]
 
 end ProposerScore
