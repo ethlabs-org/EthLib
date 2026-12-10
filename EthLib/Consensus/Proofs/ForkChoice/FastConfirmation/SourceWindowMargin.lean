@@ -3557,7 +3557,7 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
       ((reached u caller n).anchorSlot_le (UInt64.le_of_eq anchorSlot) parentFound)
       (UInt64.le_trans (UInt64.le_iff_toNat_le.mpr (by omega)) aLow)
     exact (reached u caller n).getCommitteesBetweenSlots_exists_of_pq pq (ringWindow pq)
-      (ringWindow pq).seedRoom (pqWindows pq) anchorSlot
+      (pqWindows pq) anchorSlot
       (pre.ringHolds (ringWindow pq).lookahead (ringWindow pq).three (.of_lt early _ _))
       (pre.attestingSetsWellFormed (ringWindow pq).seedRoom (.of_lt early _))
       ((reached u caller n).parentsBelow (UInt64.le_of_eq anchorSlot) callerAbsent)
