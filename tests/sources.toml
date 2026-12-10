@@ -71,6 +71,10 @@ directories = ["tests/consensus/pq"]
 commit = "6a1619b433320f25002455f1b5e4faad15f01ecb"
 directories = ["tests/consensus/pq"]
 
+[repositories."ethlabs-org/consensus-specs (PQ stored cap reference test)"]
+commit = "30c8fc45edc4c9e07ed3471fb9f2935dfa9fb8e8"
+directories = ["tests/consensus/pq"]
+
 [repositories."ethereum/beacon-APIs"]
 commit = "2178c8426a92d514d179a8c5ef7e00e948da3a50"
 directories = ["tests/consensus/beacon_api"]

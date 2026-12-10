@@ -5953,7 +5953,7 @@ theorem minimum_cap
   unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance
   rw [UInt64.le_iff_toNat_le]
   split
-  -- From PQ a stored cap in range is at least `MIN_ACTIVATION_BALANCE`.
+  -- From PQ a stored cap in range is at least `MAX_EFFECTIVE_BALANCE_ELECTRA`.
   · dsimp only
     split
     · rename_i within

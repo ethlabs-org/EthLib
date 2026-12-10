@@ -1,9 +1,24 @@
 # Minimal PQ fork
 
-**Spec pin:** `pq-orbit` at [6a1619b43](https://github.com/ethlabs-org/consensus-specs/tree/6a1619b433320f25002455f1b5e4faad15f01ecb/specs/_features/pq).
+**Spec pin:** `pq-orbit` at [30c8fc45e](https://github.com/ethlabs-org/consensus-specs/tree/30c8fc45edc4c9e07ed3471fb9f2935dfa9fb8e8/specs/_features/pq).
 The [store crossing](#fork-choice-rules-across-the-upgrade) is separate from the specification of a store of one fork.
 Entries about seats, the reserve, the freeze or the handover describe `b002504af`.
 The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
+
+## Stored PQ caps can only raise the Electra maximum
+
+Spec `30c8fc45e` accepts PQ compounding caps from 2,048 through 8,192 ETH.
+Values outside that range read as 2,048 ETH, including a stored 64 ETH cap.
+This keeps a validator with 2,048 ETH at the upgrade from losing effective balance at the next update.
+The cap for non-compounding credentials does not change.
+
+`min_le_withdrawalMax_of_compounding` uses the preset's cap order to recover the activation floor.
+`withdrawalMaxEffectiveBalance_setMax_pq` uses the order between the Electra and PQ caps.
+Neither changes its statement.
+
+Spec `e9682eb09` clarifies that the next epoch's new candidates may enter its orbit at the upgrade.
+`computeUpgradeAttestingSet` already passes that epoch's own candidates to `computeAttestingSet`.
+The orbit pool removes only the retained core, which the upgrade epoch chose.
 
 ## PQ flag rewards use the previous attesting set
 
