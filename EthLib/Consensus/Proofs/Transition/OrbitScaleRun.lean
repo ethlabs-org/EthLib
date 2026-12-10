@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.AttestingSetsCounted
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoadChain
+public import EthLib.Consensus.Proofs.Transition.Totality.OrbitRewards
 
 /-!
 # Proofs: the orbit's candidate count stays below `2^26` along a run
@@ -37,7 +38,11 @@ That is `AttestingSetsCounted.of_lt`.
 
 Its weighted load plus the weighted bounds of its blocks must stay within `2^26 - 1`.
 
-`Run.registryWithinLimit` asks the same for the preset's limit. -/
+`Run.registryWithinLimit` asks the same for the preset's limit.
+
+That room is cumulative: the bounds sum every deposit and request since the start, top-ups included.
+
+A run that starts late, for example at PQ, keeps it near the registry's size. -/
 theorem Run.orbitCandidateCount_lt {first last : ForkedBeaconState preset}
     (run : Run config checks first last) (start : AttestingSetsCounted first.state)
     (room : registryLoadFactor first.fork * registryLoad first.state + run.loadBound ≤
@@ -59,5 +64,23 @@ theorem Run.orbitCandidateCount_lt_of_lt {first last : ForkedBeaconState preset}
     (held : getAttestingSet last.state pq epoch = .ok attestingSet) :
     attestingSet.orbitCandidateCount.toNat < 2 ^ 26 :=
   run.orbitCandidateCount_lt (AttestingSetsCounted.of_lt early _) room pq epoch held
+
+/-- **From PQ, a run gives `OrbitScaleFitAt`'s count bound, so the fit needs only its two ratios.**
+
+At the run's last state, the orbit of every set read at the epoch must be at most its count.
+
+The count must also be at most `scale` times the orbit.
+
+`Run.orbitCandidateCount_lt` gives the middle conjunct, that the count is below `2^26`. -/
+theorem OrbitScaleFitAt.of_run {first last : ForkedBeaconState preset}
+    (run : Run config checks first last) (start : AttestingSetsCounted first.state)
+    (room : registryLoadFactor first.fork * registryLoad first.state + run.loadBound ≤
+      registryLoadFactor last.fork * (2 ^ 26 - 1))
+    (pq : .pq ≤ last.fork) (epoch : Epoch) {scale : Nat}
+    (ratios : ∀ set : AttestingSet preset, getAttestingSet last.state pq epoch = .ok set →
+      set.orbit.data.size ≤ set.orbitCandidateCount.toNat ∧
+        set.orbitCandidateCount.toNat ≤ scale * set.orbit.data.size) :
+    OrbitScaleFitAt last.state pq epoch scale := fun set held =>
+  ⟨(ratios set held).1, run.orbitCandidateCount_lt start room pq epoch held, (ratios set held).2⟩
 
 end EthLib.Consensus
