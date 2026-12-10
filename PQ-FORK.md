@@ -48,6 +48,10 @@ At PQ, [`process_justification_and_finalization`](https://github.com/ethlabs-org
 The denominator is the current core balance.
 A nonempty orbit can separate this from the balance of the whole current attesting set: one 32 ETH core member and one 32 ETH orbit member give 32 ETH and 64 ETH respectively.
 
+When the justified epoch `J` precedes the fork epoch `F`, [`get_fork_choice_indices`](https://github.com/ethlabs-org/consensus-specs/blob/77470ef41/specs/_features/pq/fork-choice.md#new-get_fork_choice_indices) returns only the current core, even for an on-time state.
+An orbit-only committee member with 32 ETH adds 32 ETH to the active committee stake and zero to its fork-choice weight in that window.
+The target-count bound over the full active committee therefore requires `F <= J` at PQ.
+
 At that same spec revision, r999 and r1008 give the following readings of the FFG theorems.
 Accountable safety at PQ concerns one third of the core stake less churn.
 Orbit votes cannot justify a checkpoint.

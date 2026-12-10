@@ -425,19 +425,31 @@ theorem ForkChoiceVotersCover.of_lt {config : Config} {store : Store preset fork
     ForkChoiceVotersCover config store state :=
   fun pq => absurd pq (Nat.not_le_of_lt before)
 
-/-- From PQ the premise holds for a state in the current epoch of the store: its voters are then the
+/-- Before justification reaches the PQ fork, even an on-time store counts only the current core.
+
+Ring spec `77470ef41`, `get_fork_choice_indices`, returns before reading the store epoch. -/
+theorem forkChoiceIndices_of_before_upgrade {config : Config} {store : Store preset fork}
+    {state : BeaconState preset fork} (pq : .pq ≤ fork)
+    (before : store.justifiedCheckpoint.epoch < config.PQ_FORK_EPOCH)
+    {set : AttestingSet preset} (read : getAttestingSet state pq (getCurrentEpoch state) = .ok set) :
+    store.getForkChoiceIndices config state pq = .ok set.core.data.toList := by
+  simp [Store.getForkChoiceIndices, before, read, Except.mapError, bind, Except.bind, pure, Except.pure]
+
+/-- Once justification reaches the fork, the premise holds for an on-time state: its voters are the
 attesting sets of its epoch and the next. The members of its sets must be positions of the registry.
 -/
 theorem ForkChoiceVotersCover.of_onTime {config : Config} {store : Store preset fork}
     {state : BeaconState preset fork} (inRange : AttestingSetsInRange state)
+    (caughtUp : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ store.justifiedCheckpoint.epoch)
     (onTime : store.getCurrentStoreEpoch config = .ok (getCurrentEpoch state)) :
     ForkChoiceVotersCover config store state := by
   intro pq indices computed v validator found attesting
+  have ready := UInt64.not_lt.mpr (caughtUp pq)
   cases next : addChecked (getCurrentEpoch state) 1 with
   | error e =>
-    simp [Store.getForkChoiceIndices, next, Except.mapError, bind, Except.bind] at computed
+    simp [Store.getForkChoiceIndices, ready, next, Except.mapError, bind, Except.bind] at computed
   | ok nextEpoch =>
-  simp only [Store.getForkChoiceIndices, next, onTime, Except.mapError, bind, Except.bind]
+  simp only [Store.getForkChoiceIndices, ready, ↓reduceIte, next, onTime, Except.mapError, bind, Except.bind]
     at computed
   -- The state is not delayed, so the voters are the sets of its epoch and the next.
   have notLate : ¬ nextEpoch < getCurrentEpoch state := by

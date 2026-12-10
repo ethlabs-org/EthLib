@@ -580,6 +580,7 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
     {limit : ℕ} (stale : fork < .pq → StaleHeadVotersInWindow (e := e) limit)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
     {margin : ℕ} {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ} (bounded : (e.world n).time ≤ limit)
+    (caughtUp : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ ((e.world n).state u).justifiedCheckpoint.epoch)
     {head : Root}
     (headOk : ∃ node, ((e.world n).state u).getHead config = .ok node ∧ node.root = head)
     -- The Byzantine validators hold at most the threshold share of the epoch's committees so far.
@@ -722,7 +723,7 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
   subst readMembers
   have cap := Store.threshold_mul_stake_le_of_computeAdversarialWeight weightOk equivocationOk
     adversaryOk (Store.stake_le_computeCommitteeWeightBetweenSlots
-      (Store.ForkChoiceVotersCover.of_onTime sets.inRange (by
+      (Store.ForkChoiceVotersCover.of_onTime sets.inRange caughtUp (by
         rw [stateEpoch]
         simp [Store.getCurrentStoreEpoch, slotOk, bind, Except.bind, pure, Except.pure]))
       participantsOk weightOk
