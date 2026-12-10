@@ -74,6 +74,7 @@ It takes the same `boundary`, which the specification forces at the epoch before
 
 The larger sets must contain the votes and justifying balances of the run. -/
 theorem slackFinalized_justifyingSet_on_of_subset
+    [Fact preset.JustifyingSlotApart]
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     (window : 3 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
