@@ -111,7 +111,7 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
         RunCoreChurnWithin config checks source churn ∧
         RunCoreDepartedWithin config checks source departed ∧
         RunUpdateFallWithin config checks source fall) ∧
-      -- Each later window pays for those omissions as well as near exits.
+      -- From PQ the omission bound already includes exits; before PQ only near exits count.
       --
       -- The reserve of each later window is an assumption on the run too.
       (∀ x ∈ J, ∀ m (referenceSlot finish : Slot), limit ≤ (e.world m).time →
@@ -121,7 +121,8 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
         subChecked referenceSlot 1 = .ok finish →
         SourceWindowReserveWith (J := J) (config := config) ((e.world n).state u) head source
           first finish
-          (exitReserveNear source + nonExitOmitted source opening churn departed fall)) ∧
+          (if .pq ≤ fork then nonExitOmitted source opening churn departed fall
+           else exitReserveNear source)) ∧
       -- The late duty majority of the parent's epoch holds from the call to the horizon.
       --
       -- An assumption on the run: the late duty majority and the newly active voters of the window.
@@ -2074,7 +2075,8 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
   have twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat := UInt64.lt_iff_toNat_lt.mp ctx.long
   have exits : ReceiverWindowExitsNearWith (e := e) (computeEpochAtSlot preset parent.slot)
       source first (e.world n).time T
-      (exitReserveNear source + nonExitOmitted source opening churn departed fall) := by
+      (if .pq ≤ fork then nonExitOmitted source opening churn departed fall
+       else exitReserveNear source) := by
     by_cases pq : .pq ≤ fork
     · have window := ctx.ringWindow pq
       have anchorRing := pre.ringHolds window.1 window.2
@@ -2087,15 +2089,13 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
         have := Nat.div_le_div_left twoSlots (by omega : 0 < 2) (a := parent.slot.toNat)
         omega
       obtain ⟨o, c, d, f⟩ := omitted pq
-      have bound := (Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq
-        ctx.anchored ctx.start ctx.anchorSlot pq ctx.bls window.1 window.2 ctx.positive window
-        maxLookahead (by have := ctx.ring; omega) anchorRing ctx.caller callerTime sourceOk
+      rw [ite_eq_left pq]
+      exact (Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq
+        ctx.anchored ctx.start ctx.anchorSlot pq ctx.bls ctx.positive window
+        (by have := ctx.ring; omega) anchorRing ctx.caller callerTime sourceOk
         parentOk firstOk onChain parentCovers room o c d f).resolve_right noCollision
-      intro w hw k head current finish epoch lo hi ready headOk curOk endOk epOk near
-      exact (bound w hw k head current finish epoch lo hi ready headOk curOk endOk epOk near).mono
-        (Nat.le_add_left _ _)
     · have before : fork < .pq := Nat.lt_of_not_le pq
-      rw [nonExitOmitted_of_lt before, Nat.add_zero]
+      rw [ite_eq_right pq]
       exact (Execution.receiverWindowExitsNear_of_sourceOnParentChain ctx.anchored ctx.start
         ctx.anchorSlot ctx.sound before ctx.positive ctx.exitWindow ctx.caller callerTime sourceOk
         within parentOk firstOk onChain parentCovers).resolve_right noCollision
@@ -2103,7 +2103,7 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
     by_cases pq : .pq ≤ fork
     · have window := ctx.ringWindow pq
       exact (Execution.sourceWindowReadsAbove_of_sourceOnParentChain_of_pq ctx.anchored ctx.start
-        ctx.genesis pre pq window ctx.caps window.seedRoom twoSlots
+        ctx.genesis pre pq window ctx.caps twoSlots
         (ctx.pqFits pq) ctx.caller sourceOk).resolve_right noCollision
     · have before : fork < .pq := Nat.lt_of_not_le pq
       exact (Execution.sourceWindowReadsAbove_of_sourceOnParentChain ctx.anchored ctx.start
