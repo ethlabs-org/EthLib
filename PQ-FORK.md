@@ -5,6 +5,45 @@ The [store crossing](#fork-choice-rules-across-the-upgrade) is separate from the
 Entries about seats, the reserve, the freeze or the handover describe `b002504af`.
 The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
+## OPEN: the PQ quorum reserve clips retained gains above 2,048 ETH
+
+`quorumReserve` caps its headroom calculation at Electra's 2,048 ETH per validator.
+A retained PQ validator can have an 8,192 ETH cap.
+At an effective balance of 2,048 ETH its calculated headroom is zero.
+On mainnet, an actual balance of 2,049.25 ETH leaves its effective balance unchanged.
+One more Gwei raises its effective balance to 2,049 ETH.
+If all 6,144 seats make this step and voter stake stays fixed, the drift inequality needs 12,288 ETH of reserve: twice the 6,144 ETH core gain.
+This is a threshold calculation, not a reachable-chain failure of the whole reserve.
+
+PQ fast confirmation still requires the caller to supply `QuorumDriftWithin`.
+It uses `quorumReserve`; no producer yet proves the hypothesis from a run.
+Raising the cap alone gives 37,748,736 ETH of raw headroom in this example, before the minimum with the credit bound.
+[Ruling r1056a](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7600369224) keeps the reserve and the caller hypothesis unchanged.
+
+**Historical illustration (r1056).**
+[Ruling r1056](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7600087424) adopts none of the [illustrative caller caps](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7600065837).
+At a budget of `2^57` Gwei they price `n` epochs at `R(n) = 40,960 + 5,080,214.667584768 * n` ETH.
+The largest charge is 32 blocks at 76,029 ETH each per epoch, using a supply-overflow allowance as an assumed credit cap.
+The table gives the largest whole `n` affordable from the vote margin `(3*p - 2) * C0`, where `p` is participation and `C0` is opening core stake.
+
+| Opening core (6,144 seats) | `C0` (ETH) | 80% | 90% |
+| --- | ---: | ---: | ---: |
+| A: 2,048 ETH per seat | 12,582,912 | 0 | 1 |
+| B: uniform 32 ETH, 34 million ETH active | 196,608 | 0 | 0 |
+| Ceiling only: all 34 million active ETH in the core | 34,000,000 | 2 | 4 |
+
+Case B holds about 0.578% of active stake.
+The entry churn limit bounds a flow, so it does not determine the opening core stake.
+The table neither proves a confirmation window nor extends the target-epoch condition.
+
+**Reward-law scenario (r1056a).**
+The [reward-law calculation](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7600352222) charges newly set participation flags and newly slashed stake once per block.
+Under the illustrative assumptions, the conditional bound is 41,415.145297657 ETH per block.
+The reserve for `n` epochs is `R(n) = 40,960 + 2,864,927.966634816 * n` ETH.
+At 80% and 90% participation, case A then affords 1 and 3 whole epochs respectively; case B affords 0 at either level.
+Even with zero block credits, the remaining charges are 214,358.667584768 ETH per epoch before the opening charge, above case B's 90% margin of 137,625.6 ETH.
+These scenario calculations are not a Lean mainnet corollary; `QuorumDriftWithin` remains an open caller hypothesis.
+
 ## The ring Python baseline has 26 failures
 
 [Ruling r1047](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7598291652)
