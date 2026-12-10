@@ -75,36 +75,41 @@ def activeCount {fork : Fork} (s : BeaconState preset fork) : Nat :=
 
 /-- At most every validator of the registry is active.
 
-From PQ the active indices come from the attester records, so the records must fit the registry.
--/
+From PQ the active indices are the members of the attesting set of the epoch, so they must fit the
+registry. -/
 theorem activeCount_le_size {fork : Fork} (s : BeaconState preset fork)
-    (records : ∀ pq : .pq ≤ fork, (getAttesterIndices s pq).length ≤ s.validators.data.size) :
+    (fits : ∀ _ : .pq ≤ fork, activeCount s ≤ s.validators.data.size) :
     activeCount s ≤ s.validators.data.size := by
+  by_cases pq : Fork.pq ≤ fork
+  · exact fits pq
   unfold activeCount getActiveValidatorIndices
-  split
-  · rename_i pq
-    rw [List.length_mergeSort]
-    exact (List.length_filter_le _ _).trans (records pq)
-  · exact (List.length_filterMap_le _ _).trans (by simp)
+  rw [dite_eq_right pq]
+  exact (List.length_filterMap_le _ _).trans (by simp)
 
 /-- The validator-count churn is bounded by the churn of any bound on the active count. -/
 theorem validatorChurnLimit_le_of_active {fork : Fork} (s : BeaconState preset fork)
     {limit : UInt64} (limitOk : getValidatorChurnLimit config s = .ok limit)
     (bound : Nat) (counted : activeCount s ≤ bound) :
     limit.toNat ≤ cohortCap config bound := by
-  have converted : (getActiveValidatorIndices s (getCurrentEpoch s)).length.toUInt64.toNat ≤
-      bound := (Nat.mod_le _ _).trans counted
-  obtain ⟨-, rfl⟩ := getValidatorChurnLimit_ok_iff.mp limitOk
-  simp only [UInt64.toNat_max, UInt64.toNat_div, cohortCap]
+  unfold getValidatorChurnLimit liftArith at limitOk
+  obtain ⟨indices, checked, rest⟩ := bind_ok_iff.mp limitOk
+  obtain ⟨n, nOk, rest⟩ := bind_ok_iff.mp rest
+  obtain ⟨q, qOk, rest⟩ := bind_ok_iff.mp rest
+  cases rest
+  rw [getActiveValidatorIndicesChecked_ok checked] at nOk
+  have nNat := (Uint64.ofNatChecked_ok_iff.mp (mapError_ok_iff.mp nOk)).2
+  have qNat := (Uint64.divChecked_ok_iff.mp (mapError_ok_iff.mp qOk)).2
+  have converted : n.toNat ≤ bound := by rw [nNat]; exact counted
+  simp only [UInt64.toNat_max, cohortCap, qNat]
   exact max_le_max_left _ (Nat.div_le_div_right converted)
 
 /-- The validator-count churn is bounded by the registry size, not just active entries. -/
 theorem validatorChurnLimit_le_cohortCap {fork : Fork} (s : BeaconState preset fork)
     {limit : UInt64} (limitOk : getValidatorChurnLimit config s = .ok limit)
     (bound : Nat) (bounded : s.validators.data.size ≤ bound)
-    (records : ∀ pq : .pq ≤ fork, (getAttesterIndices s pq).length ≤ s.validators.data.size) :
+    (fits : ∀ _ : .pq ≤ fork, activeCount s ≤ s.validators.data.size) :
     limit.toNat ≤ cohortCap config bound :=
-  validatorChurnLimit_le_of_active s limitOk bound ((activeCount_le_size s records).trans bounded)
+  validatorChurnLimit_le_of_active s limitOk bound ((activeCount_le_size s fits).trans bounded)
 
 /-- A finite pre-Electra exit is assigned only while its count cohort has room. -/
 private theorem exitQueue_count_room {fork : Fork} {s queued : BeaconState preset fork}
@@ -368,11 +373,13 @@ private theorem CountCohortStep.deposit {f : Fork} {s t : BeaconState preset f}
     (ok : applyPendingDeposit config checks s deposit = .ok t) :
     CountCohortStep config bound s t := by
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
-    ⟨-, _, added, rfl | ⟨_, _, pq, -⟩⟩
+    ⟨-, _, added, rfl | ⟨_, _, pq, -⟩ | ⟨_, _, _, pq, -⟩⟩
   · exact .refl _ bound
   · exact .increase bound raised
   · exact .add bound added
   -- A PQ registration cannot happen before Electra.
+  · exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))
+  -- Nor can a PQ exit at once.
   · exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))
 
 private theorem CountCohortStep.processDeposit {f : Fork} {s t : BeaconState preset f}
@@ -472,8 +479,7 @@ private theorem CountedStep.epoch {f : Fork} {s t : BeaconState preset f}
     exact ⟨activeStep_processEffectiveBalanceUpdates edge, fun _ => .effective bound edge⟩
   all_goals
     exact .of_validators bound (edge.validators_eq ⟨nofun, nofun, nofun,
-      fun pq => absurd (Nat.lt_trans early (by decide)) (Nat.not_lt_of_le pq)⟩
-      fun pq => absurd (Nat.lt_trans early (by decide)) (Nat.not_lt_of_le pq)) (edge.slot_eq)
+      fun pq => absurd (Nat.lt_trans early (by decide)) (Nat.not_lt_of_le pq)⟩) (edge.slot_eq)
 
 private theorem CountedStep.block {f : Fork} {s t : BeaconState preset f}
     (early : f < .pectra) (bound : Nat) {engine : ExecutionEngine preset f}
