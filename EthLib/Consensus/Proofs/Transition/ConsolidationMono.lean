@@ -813,21 +813,19 @@ theorem runCharged_advanceSlotAcross {epochCharge : Nat}
     rw [Nat.zero_mul, Nat.add_zero]
     exact high
 
--- Temporary until the r808 mirror (#13/7571254711): the upgrade will carry the queue end again.
---
--- This statement then returns to `post end = pre end`, and `runCharged_crossing` comes back.
-/-- The upgrade from Heze to PQ restarts the end of the consolidation queue and keeps the slot.
+/-- The upgrade from Heze to PQ carries the end of the consolidation queue and the slot.
 
-The restart sets the end to the first activation-exit epoch of the upgrade epoch.
+The merge writes only the registry and the queues of registrations, consolidations and partials.
 
-It does so whatever the end of the Heze state was. -/
+Since spec r808 the restart writes only the exit queue. -/
 theorem upgradeToPq_earliestConsolidationEpoch {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    ∃ first, computeActivationExitEpoch preset (getCurrentEpoch pre) = .ok first ∧
-      post.earliestConsolidationEpoch (by decide) = first ∧ post.slot = pre.slot := by
+    post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) ∧
+      post.slot = pre.slot := by
   obtain ⟨merged, mid, mergedOk, midOk, restarted⟩ := upgradeToPq_merged ok
-  have slotMid : mid.slot = pre.slot := by
-    obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape mergedOk
+  obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape mergedOk
+  have midSame : mid.earliestConsolidationEpoch (by decide) =
+      pre.earliestConsolidationEpoch (by decide) ∧ mid.slot = pre.slot := by
     unfold upgradeToPqMerged at midOk
     simp only [bind_ok_iff] at midOk
     obtain ⟨_, _, _, _, _, _, midOk⟩ := midOk
@@ -835,19 +833,50 @@ theorem upgradeToPq_earliestConsolidationEpoch {pre : BeaconState preset .hegota
     · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at midOk
       obtain ⟨_, -, written, writtenOk, _, -, rfl⟩ := midOk
       rw [upgradeAttestingSets_frame (mapError_ok_iff.mp writtenOk)]
+      exact ⟨rfl, rfl⟩
     · simp [liftSsz, Except.mapError, bind, Except.bind] at midOk
-  have epochMid : getCurrentEpoch mid = getCurrentEpoch pre := by
-    simp only [getCurrentEpoch, slotMid]
   unfold restartDepartureQueues at restarted
   simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at restarted
-  obtain ⟨first, firstOk, _, -, _, -, rfl⟩ := restarted
-  refine ⟨first, ?_, rfl, slotMid⟩
-  rw [← epochMid]
-  revert firstOk
-  cases computeActivationExitEpoch preset (getCurrentEpoch mid) <;>
-    simp [liftAccessor, liftArith, Except.mapError]
+  obtain ⟨_, -, _, -, rfl⟩ := restarted
+  exact midSame
 
--- `runCharged_crossing` is retired until the r808 mirror (#13/7571254711), with the restart above.
+/-- The slot that crosses from Heze to PQ: the run bound starts at the first PQ state.
+
+Its queue end is at most the later of the Heze queue end and the first epoch, plus a charge.
+
+The charge is that of the Heze epoch that the slot may run. -/
+theorem runCharged_crossing {epochCharge : Nat}
+    (law : EpochCharged preset config checks epochCharge) {s : BeaconState preset .hegota}
+    {y : ForkedBeaconState preset} (ok : advanceSlotAcross config checks ⟨.hegota, s⟩ = .ok y)
+    (pq : .pq ≤ y.fork) : RunCharged epochCharge 0 ⟨.hegota, s⟩ y := by
+  obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
+  dsimp only at advanced advancedOk upgraded
+  obtain ⟨epochs, low, high⟩ := advanceSlot_charged law (by decide) advancedOk
+  rw [processUpgrades] at upgraded
+  split at upgraded
+  · obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp upgraded
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
+    obtain ⟨post, postOk, rfl⟩ := nextOk
+    rw [processUpgrades_of_not_due (upgradeDue_of_pq (x := ⟨.pq, post⟩) (Nat.le_refl _))] at rest
+    cases rest
+    obtain ⟨carried, slot⟩ := upgradeToPq_earliestConsolidationEpoch postOk
+    have epoch : getCurrentEpoch post = getCurrentEpoch advanced := by
+      unfold getCurrentEpoch; rw [slot]
+    have after : queueEnd ⟨.pq, post⟩ = (post.earliestConsolidationEpoch (by decide)).toNat :=
+      queueEnd_of_pq (Nat.le_refl _) post
+    have before : queueEnd ⟨.hegota, s⟩ = (s.earliestConsolidationEpoch (by decide)).toNat :=
+      rfl
+    refine ⟨pq, ?_, ?_, ?_⟩
+    · unfold epochOf; dsimp only; rw [epoch]; exact epochs
+    · rw [after, before, carried]
+      exact low
+    · rw [after, before, carried]
+      unfold epochOf; dsimp only
+      rw [epoch, Nat.zero_mul, Nat.add_zero]
+      exact high
+  · cases upgraded
+    dsimp only at pq
+    exact absurd pq (by decide)
 
 /-- From PQ, a block step charges the end of the queue at most `blockCharge`. -/
 theorem runCharged_block {epochCharge : Nat} {fork : Base.Fork} {s t : BeaconState preset fork}
