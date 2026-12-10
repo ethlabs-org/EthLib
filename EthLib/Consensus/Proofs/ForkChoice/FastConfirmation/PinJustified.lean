@@ -295,6 +295,8 @@ theorem justifiedPinned_of_setting [DecidablePred (· ∈ J)] {anchor : Store pr
         facts, guard, finalizedS, laterS, nearPulled,
         fun v member => ⟨(votersOk v member).2,
           unslashed w receiver k state high counts v (votersOk v member).1⟩⟩
+    -- The counted state uses the active total throughout this pre-PQ setting.
+    simp only [show ¬ .pq ≤ fork from Nat.not_le_of_lt early, ↓reduceDIte] at totalOkC
     have pin := PinDrift.le_pinReserve setting totalOkC totalOk
     have splitStake := Finset.sum_filter_add_sum_filter_not (quorumVoters state) (· ∈ voters)
       (fun v => balanceAt state v.toNat)
