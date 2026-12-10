@@ -153,14 +153,15 @@ private theorem BlockStep.Covers.whistle_le {step : BlockStep} {limits : BlockLi
 
 /-! ## The signers along the slots -/
 
-/-- The signers hold at most the active balance at the end of each epoch on a run of slots.
+/-- The signers hold at most the active balance at the end of each epoch before PQ on a run of slots.
 
 The condition reads the state at the end of each epoch, with the roots cached. -/
 def SignersAtEnds (config : Config) (checks : SignatureChecks) (forked : ForkedBeaconState preset)
     (count : Nat) : Prop :=
   ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
     (reached.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
-    ∀ cached, processSlot reached.state = .ok cached → SignersWithinActive cached
+    ∀ cached, processSlot reached.state = .ok cached → reached.fork < .pq →
+      SignersWithinActive cached
 
 /-! ## The slots before a block -/
 
@@ -170,8 +171,7 @@ The epoch of its last slot is at most the first epoch of the chain plus the numb
 
 At the end of each epoch it crosses, the signers hold at most the active balance.
 
-From PQ it takes `ReserveFree`, which makes it vacuous at PQ whenever the reserve earns, until
-L5's reserve charge removes it. -/
+From PQ it takes `PqEpochSupplyOpen`, the open assumption of the PQ run supply bound. -/
 theorem ChainHolds.of_advanceSlotsAcross {start : RunStart} {step : BlockStep}
     {budget epochs lastEpoch startEpoch blocks : Nat}
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
@@ -179,7 +179,7 @@ theorem ChainHolds.of_advanceSlotsAcross {start : RunStart} {step : BlockStep}
     ∀ (count : Nat) {forked next : ForkedBeaconState preset},
       ChainHolds config start step budget startEpoch blocks forked.state →
       (forked.state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs →
-      SignersAtEnds config checks forked count → ReserveFree config checks forked count →
+      SignersAtEnds config checks forked count → PqEpochSupplyOpen config checks budget forked count →
       -- An upgrade to PQ on the way needs the delays to fit, so only a run that reaches PQ does.
       (.pq ≤ next.fork → config.UpgradeDelayFits) →
       advanceSlotsAcross config checks count forked = .ok next →
@@ -188,7 +188,7 @@ theorem ChainHolds.of_advanceSlotsAcross {start : RunStart} {step : BlockStep}
     simp only [advanceSlotsAcross, pure, Except.pure, Except.ok.injEq] at computed
     subst computed
     exact holds
-  | count + 1, forked, next, holds, within, signers, reserve, delays, computed => by
+  | count + 1, forked, next, holds, within, signers, pqOpen, delays, computed => by
     obtain ⟨reached, reachedOk, rest⟩ := bind_ok_iff.mp computed
     -- The rest of the run does not move the fork back, so a slot at PQ ends the run at PQ.
     have reachedDelays : .pq ≤ reached.fork → config.UpgradeDelayFits := fun pq =>
@@ -197,7 +197,7 @@ theorem ChainHolds.of_advanceSlotsAcross {start : RunStart} {step : BlockStep}
         startEpoch + epochs :=
       (Nat.div_le_div_right (by omega)).trans within
     have reachedHolds := ChainHolds.of_advanceSlotAcross conditions fits holds stepWithin
-      (signers 0 (Nat.succ_pos _) forked rfl) (reserve 0 (Nat.succ_pos _) forked rfl)
+      (signers 0 (Nat.succ_pos _) forked rfl) (pqOpen 0 (Nat.succ_pos _) forked rfl)
       reachedDelays reachedOk
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp reachedOk
     have reachedSlot : reached.state.slot.toNat = forked.state.slot.toNat + 1 := by
@@ -211,7 +211,7 @@ theorem ChainHolds.of_advanceSlotsAcross {start : RunStart} {step : BlockStep}
     exact ChainHolds.of_advanceSlotsAcross conditions fits count reachedHolds
       (by rwa [reachedSlot, Nat.add_right_comm, Nat.add_assoc])
       (fun steps below after afterOk => signers (steps + 1) (by omega) after (shifted afterOk))
-      (fun steps below after afterOk => reserve (steps + 1) (by omega) after (shifted afterOk))
+      (fun steps below after afterOk => pqOpen (steps + 1) (by omega) after (shifted afterOk))
       delays rest
 
 /-! ## The bounds across one block -/
@@ -258,7 +258,7 @@ private theorem exitCostFrom_le {fork : Fork} {state : BeaconState preset fork}
       have registered := Array.mem_toList_iff.mp (List.mem_of_mem_drop inside)
       exact Nat.add_le_add_right (Nat.div_le_div_right
         ((UInt64.le_iff_toNat_le.mp (capped validator registered)).trans
-          (withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork validator))) 1
+          (capBoundAt_le_largestEffectiveBalance preset fork validator))) 1
   simpa only [List.length_drop, Array.length_toList] using bound
 
 /-- A bound that a block or a prefix of it reaches, plus a cost, is at most the next exit ceiling.
@@ -701,8 +701,7 @@ What the block spends is within the allowance, and moves from the allowance into
 
 The step covers the limits, and the slot of the block is within the epochs of the chain.
 
-From PQ it takes `ReserveFree`, which makes it vacuous at PQ whenever the reserve earns, until
-L5's reserve charge removes it. -/
+From PQ it takes `PqEpochSupplyOpen`, the open assumption of the PQ run supply bound. -/
 theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEngine preset fork}
     {start : RunStart} {step : BlockStep} {limits : BlockLimits}
     {budget epochs lastEpoch startEpoch blocks : Nat}
@@ -725,9 +724,9 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
     -- At the end of each epoch before the block, the signers hold at most the active balance.
     (signers : SignersAtEnds config checks forked
       (signed.message.slot.toNat - forked.state.slot.toNat))
-    -- From PQ the reserve issues nothing at the end of each such epoch; vacuous at PQ until L5's
-    -- reserve charge removes it.
-    (reserve : ReserveFree config checks forked
+    -- Open assumption: from PQ each such epoch keeps the supply and the potential within the
+    -- issuance.
+    (pqOpen : PqEpochSupplyOpen config checks budget forked
       (signed.message.slot.toNat - forked.state.slot.toNat))
     (computed :
       stateTransitionAcross config checks engine forked signed validateResult = .ok after) :
@@ -739,7 +738,7 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
   -- The slots before the block keep the facts, with the same count of blocks.
   have advancedHolds : ChainHolds config start step budget startEpoch blocks advanced :=
     ChainHolds.of_advanceSlotsAcross conditions fits _ holds
-      (by rwa [Nat.add_sub_cancel' laterNat.le]) signers reserve (fun _ => delays) advancedOk
+      (by rwa [Nat.add_sub_cancel' laterNat.le]) signers pqOpen (fun _ => delays) advancedOk
   -- The block keeps the slot, so the epoch too.
   have afterSlot : after.slot = advanced.slot := (frame_processBlock blockOk).slot
   have epochEq : getCurrentEpoch after = getCurrentEpoch advanced := by
@@ -849,7 +848,11 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
     (Internal.CapStep.processBlock conditions.run.caps blockOk).slashed_exit_assigned withdrawable
       advancedHolds.exiting, advancedHolds.queued.processBlock withdrawable blockOk,
     flagsAfter, fun heze before =>
-      processBlock_registeredEligible before blockOk (advancedHolds.registrations heze before)⟩
+      processBlock_registeredEligible before blockOk (advancedHolds.registrations heze before),
+    AttestingSetsInRange.of_kept (setsKept_processBlock blockOk)
+      (frame_processBlock blockOk).registryGrows advancedHolds.inRange,
+    RingHolds.window_eq (by rw [epochEq])
+      (advancedHolds.ring.of_setsKept (setsKept_processBlock blockOk))⟩
   rw [epochEq]
   exact afterBounded
 
@@ -958,7 +961,7 @@ private theorem slashingTurn_balanceRoom {start : RunStart} {step : BlockStep}
   have capLe : validator.effectiveBalance.toNat ≤ preset.largestEffectiveBalance :=
     effectiveSame.trans_le ((UInt64.le_iff_toNat_le.mp (advancedHolds.shaped.capped _
       (Array.getElem_mem insideAdvanced))).trans
-        (withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork _))
+        (capBoundAt_le_largestEffectiveBalance preset fork _))
   have sumTurn : effectiveBalanceSum turn = effectiveBalanceSum advanced :=
     effectiveBalanceSum_eq_of_effectiveKept sizeTurn effectiveTurn
   have effectiveLe := runBounded.effective_le baseRun le
@@ -1058,6 +1061,29 @@ private theorem slashingTurn_balanceRoom {start : RunStart} {step : BlockStep}
     rw [Array.getElem?_eq_getElem below, Option.some.injEq] at read
     rw [read] at balanceLe
     omega
+
+/-- The steps of a block up to an attester slashing keep the slot and every attesting-set read. -/
+private theorem slashingTurn_sets {fork : Fork} {engine : ExecutionEngine preset fork}
+    {block : BeaconBlock preset fork} {state turn : BeaconState preset fork} {j : Nat}
+    (turned : SlashingTurn config checks engine state block j turn) :
+    getCurrentEpoch turn = getCurrentEpoch state ∧ SetsKept state turn := by
+  obtain ⟨input', started', frameKept, -, -⟩ := slashingTurn_kept turned
+  have slot : input'.slot = state.slot := started'.step_of (fun a b => b.slot = a.slot)
+    (fun _ => rfl) (fun one two => two.trans one)
+    (fun _ ok => (frame_processParentExecutionPayload ok).slot)
+    (fun ok => (frame_processBlockHeader ok).slot)
+    (fun _ ok => (frame_processBlockExecution ok).slot)
+    (fun ok => (frame_processRandao ok).slot) (fun _ ok => (frame_processEth1Data ok).slot)
+  obtain ⟨input, proposed, started, proposersOk, attestersOk⟩ := turned
+  rw [← Array.foldlM_toList] at proposersOk
+  refine ⟨by simp only [getCurrentEpoch, frameKept.slot, slot], ?_⟩
+  exact (setsKept_operationsInput started).trans <|
+    (foldlM_ok_invariant (SetsKept input)
+      (fun _ _ _ before ok => before.trans (setsKept_processProposerSlashing ok))
+      (SetsKept.refl _) proposersOk).trans <|
+    foldlM_ok_invariant (SetsKept proposed)
+      (fun _ _ _ before ok => before.trans (setsKept_processAttesterSlashing ok))
+      (SetsKept.refl _) attestersOk
 
 /-- Take the state a block reaches after its proposer slashings and first `j` attester slashings.
 
@@ -1159,11 +1185,20 @@ private theorem slashingTurn_exitRoom {start : RunStart} {step : BlockStep}
             (exitChurnBound preset config budget) :=
         max_le carriedBefore (ceilingChurn.trans (le_max_right _ _))
       omega
+    -- From PQ the exit churn reads the current attesting set, which the slashings keep.
+    obtain ⟨turnEpoch, turnSets⟩ := slashingTurn_sets turned
+    have heldTurn : AttestingSetHeld turn (getCurrentEpoch turn) := by
+      rw [turnEpoch]
+      intro pq
+      obtain ⟨attestingSet, read⟩ := advancedHolds.ring.held_current pq
+      exact ⟨attestingSet, by rw [turnSets.getAttestingSet_eq]; exact read⟩
     exact initiateValidatorExit_total_of_electra electra baseRun.configPositive.exitQuotient
       registryLe (by omega)
       increment
       baseRun.minimum baseRun.maximum inside firstReached (queuesReached electra).1
-      exitsReached carried (by omega)
+      exitsReached carried
+      (AttestingSetsInRange.of_kept turnSets (Nat.le_of_eq sizeTurn.symm) advancedHolds.inRange)
+      heldTurn (by omega)
   · obtain ⟨exited, ok, -⟩ := initiateValidatorExit_total_of_lt_electra (config := config)
       (Nat.lt_of_not_le electra) baseRun.configPositive.churn inside firstReached exitsReached
       (by omega)
@@ -1177,8 +1212,7 @@ This says nothing about the rest of the block.
 
 The slashings vector has a nonzero length.
 
-From PQ it takes `ReserveFree`, which makes it vacuous at PQ whenever the reserve earns, until
-L5's reserve charge removes it. -/
+From PQ it takes `PqEpochSupplyOpen`, the open assumption of the PQ run supply bound. -/
 theorem slashValidator_total_of_block [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat]
     {start : RunStart} {step : BlockStep} {limits : BlockLimits}
     {budget epochs lastEpoch startEpoch blocks : Nat} {forked : ForkedBeaconState preset}
@@ -1203,8 +1237,9 @@ theorem slashValidator_total_of_block [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
     (within : block.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
     -- The signers are within the active balance at each epoch end of the slots.
     (signers : SignersAtEnds config checks forked (block.slot.toNat - forked.state.slot.toNat))
-    -- From PQ the reserve issues nothing at those epoch ends; vacuous at PQ until L5's charge.
-    (reserve : ReserveFree config checks forked (block.slot.toNat - forked.state.slot.toNat))
+    -- Open assumption: from PQ those epochs keep the supply and the potential within the issuance.
+    (pqOpen : PqEpochSupplyOpen config checks budget forked
+      (block.slot.toNat - forked.state.slot.toNat))
     {slashing : AttesterSlashing preset fork}
     (atJ : block.body.attesterSlashings.data.toList[j]? = some slashing)
     -- That attester slashing counts at least one name, and supplies the budget of one name.
@@ -1214,7 +1249,7 @@ theorem slashValidator_total_of_block [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
   -- The slots keep the facts of the chain, and one more block fits its count.
   have advancedHolds : ChainHolds config start step budget startEpoch blocks advanced :=
     ChainHolds.of_advanceSlotsAcross conditions fits _ holds
-      (by rwa [Nat.add_sub_cancel' later.le]) signers reserve delays advancedOk
+      (by rwa [Nat.add_sub_cancel' later.le]) signers pqOpen delays advancedOk
   have advancedSlot : advanced.slot.toNat = block.slot.toNat := by
     have := advanceSlotsAcross_slot _ advancedOk
     dsimp only at this

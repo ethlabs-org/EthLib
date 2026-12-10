@@ -770,7 +770,7 @@ private theorem step_event_limits {g u v : ForkedBeaconState preset}
       (0 < e.creditLimit → e.source = .rewards ∨ e.source = .sync ∨
         e.source = .slashings ∨ e.source = .deposits ∨ e.source = .consolidations) := by
   obtain ⟨found, foundOk, bounded⟩ := Run.balanceEvents_bounded shared (Run.nil.snoc step)
-    genesis early (getCurrentEpoch v.state).toNat
+    genesis (getCurrentEpoch v.state).toNat
   rw [single_balanceEvents step replayed, Except.ok.injEq] at foundOk
   subst foundOk
   intro e member

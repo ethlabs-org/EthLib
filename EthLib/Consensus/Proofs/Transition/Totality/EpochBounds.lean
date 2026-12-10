@@ -432,6 +432,27 @@ theorem processEpoch_effectiveBalanceSum_le {config : Config} {checks : Signatur
   rw [kept.1, kept.2.1]
   exact bound
 
+/-- After one epoch, each effective balance is within the hysteresis multiple of its balance.
+
+No later stage of the epoch writes the registry or the balances. -/
+theorem EffectiveWithinBalances.of_processEpoch {config : Config} {checks : SignatureChecks}
+    -- The state must satisfy the state invariant.
+    --
+    -- The largest effective balances must be whole increments.
+    (holds : Invariant state) (maxAligned : MaxEffectiveBalancesAligned preset)
+    (computed : processEpoch config checks state = .ok after) : EffectiveWithinBalances after := by
+  obtain ⟨before, updated, head, updatedOk, tail⟩ := processEpoch_cut .effectiveBalances computed
+  have prior := head.transport BalancesAligned (fun _ => BalancesAligned.refl _)
+    (fun one two => one.trans two) fun _ member _ _ ok =>
+      .of_action (ne_of_mem_of_not_mem member (by decide)) ok
+  have kept := EpochTrace.records (by decide) tail
+  have within := EffectiveWithinBalances.of_processEffectiveBalanceUpdates
+    (prior.1 holds.balancesMatch) (prior.2 maxAligned (holds.aligned maxAligned))
+    (action_cases.mp updatedOk)
+  intro index
+  rw [kept.1, kept.2.1]
+  exact within index
+
 /-! ## The registry grows only by pending deposits at epoch starts -/
 
 section RegistryGrowth
