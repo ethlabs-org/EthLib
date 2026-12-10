@@ -274,7 +274,7 @@ theorem computeBlockAttestations_covers_timely {config : Config} {checks : Signa
     {out : Array (Attestation preset .pq)}
     (computed : computeBlockAttestations config checks state singles = .ok out)
     (within : state.RegistryWithinLimit)
-    (unique : state.AttesterRecordsUnique)
+    (nodup : AttestingSetsNodup state) (inRange : AttestingSetsInRange state)
     (room : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     (sameData : SameDataAtRoot config checks state singles)
@@ -300,8 +300,8 @@ theorem computeBlockAttestations_covers_timely {config : Config} {checks : Signa
   have inTimely : ∀ v ∈ timely.take k, v ∈ timely := fun v h => List.mem_of_mem_take h
   have inSingles : ∀ v ∈ timely, v ∈ singles := fun v h => List.takeWhile_subset _ h
   rw [split] at computed sameData
-  obtain ⟨groups, collected, covered⟩ := computeBlockAttestations_covers computed within unique
-    room (by rw [count]; exact Nat.min_le_left _ _)
+  obtain ⟨groups, collected, covered⟩ := computeBlockAttestations_covers computed within nodup
+    inRange room (by rw [count]; exact Nat.min_le_left _ _)
     ((roots_le_slots config checks state _ fun a ha b hb =>
       oneData a (inSingles a (inTimely a ha)) b (inSingles b (inTimely b hb))).trans
       ((slots_le_sqrt state _
@@ -336,7 +336,7 @@ theorem computeBlockAttestations_covers_timely_or_collision {config : Config}
     {out : Array (Attestation preset .pq)}
     (computed : computeBlockAttestations config checks state singles = .ok out)
     (within : state.RegistryWithinLimit)
-    (unique : state.AttesterRecordsUnique)
+    (nodup : AttestingSetsNodup state) (inRange : AttestingSetsInRange state)
     (room : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     (timelyFit : preset.SLOTS_PER_EPOCH.toNat.sqrt ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat)
@@ -352,7 +352,8 @@ theorem computeBlockAttestations_covers_timely_or_collision {config : Config}
       ∃ a ∈ singles, ∃ b ∈ singles, a.data ≠ b.data ∧
         ∃ r : Root, SszType.hashTreeRoot a.data = .ok r ∧ SszType.hashTreeRoot b.data = .ok r :=
   (sameDataAtRoot_or_collision config checks state singles).imp
-    (fun sameData => computeBlockAttestations_covers_timely computed within unique room sameData
+    (fun sameData => computeBlockAttestations_covers_timely computed within nodup inRange room
+      sameData
       timelyFit past oneData) id
 
 /-- From PQ, `processBlock` flags the covered timely prefix of class-ordered singles, or collides.
@@ -365,7 +366,7 @@ The gap before the block may be of any length; only the source-timely singles ar
 
 The other premises are those of `processBlock_honestBlock_collected`, read on the singles. -/
 theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody preset .pq)]
-    [NeZero preset.SYNC_COMMITTEE_SIZE.toNat] {config : Config} {budget scoreBound : Nat}
+    [NeZero preset.SYNC_COMMITTEE_SIZE.toNat] {config : Config} {budget scoreBound scale : Nat}
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     {state : BeaconState preset .pq} {proposerKey : Signatures.SecretKey}
     {block : BeaconBlock preset .pq} {engine : ExecutionEngine preset .pq}
@@ -397,13 +398,20 @@ theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody p
     (positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat)
     (signatureBudget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
       preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
-    (unique : state.AttesterRecordsUnique)
+    -- The attesting sets are well formed, the recent ones are held and meet the orbit scaling.
+    (sets : AttestingSetsWellFormed state) (held : AttestingSetHeld state (getCurrentEpoch state))
+    (previousHeld : AttestingSetHeld state (getPreviousEpoch state))
+    (fitPrevious : OrbitScaleFitAt state (by decide) (getPreviousEpoch state) scale)
+    (fitCurrent : OrbitScaleFitAt state (by decide) (getCurrentEpoch state) scale)
+    (wide : preset.baseRewardCeiling * 2 ^ 26 < 2 ^ 64)
     (committeeRoom : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     (timelyFit : preset.SLOTS_PER_EPOCH.toNat.sqrt ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat)
-    (room : budget + preset.MAX_ATTESTATIONS_ELECTRA.toNat * (state.validators.data.size *
-      (64 * preset.baseRewardCeiling) / 448) +
-        state.validators.data.size * (64 * preset.baseRewardCeiling) < 2 ^ 64)
+    -- The budget has room for the rewards of a block of the most signatures.
+    (room : budget + preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
+      (64 * (preset.baseRewardCeiling * max 1 scale)) / 448 +
+        preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
+          (64 * (preset.baseRewardCeiling * max 1 scale)) < 2 ^ 64)
     {singles : List SingleAttestationPq}
     -- The block carries the collector's attestations of the singles, given in the guide's order.
     (carried :
@@ -436,8 +444,8 @@ theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody p
     have := roots.twoSlots
     omega
   rw [← timelySingles_eq_filter_of_guideOrdered positive ordered]
-  refine (computeBlockAttestations_covers_timely_or_collision carried holds.within unique
-    committeeRoom timelyFit past oneData).imp ?_ id
+  refine (computeBlockAttestations_covers_timely_or_collision carried holds.within sets.nodup
+    sets.inRange committeeRoom timelyFit past oneData).imp ?_ id
   rintro ⟨groups, pre, collected, isPrefix, count, covered⟩
   -- Each group holds the data of a single of the input.
   have groupData : ∀ g ∈ groups, ∃ m ∈ singles, m.data = g.1 := by
@@ -447,12 +455,14 @@ theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody p
     obtain ⟨m, mIn⟩ := List.exists_mem_of_ne_nil _ nonempty
     obtain ⟨mInput, mData, -⟩ := members m mIn
     exact ⟨m, mInput, mData⟩
-  have share := Nat.mul_le_mul_right
-    (state.validators.data.size * (64 * preset.baseRewardCeiling) / 448) collected.1
+  -- The groups hold at most the signature cap of members.
+  have signers := Nat.mul_le_mul_right (64 * (preset.baseRewardCeiling * max 1 scale))
+    collected.2.1
+  have shares := Nat.div_le_div_right (c := 448) signers
   obtain ⟨after, processed, flagged⟩ := processBlock_honestBlock_collected apart honestBlock
     owned fresh inTree periodFits scores sized withdraws roots gloasRoots slotRoom increment
     scaled incrementLe holds participation paymentRoom pqRoom positions signatureBudget collected
-    (by omega)
+    sets held previousHeld fitPrevious fitCurrent wide (by omega)
     (fun g gIn => by obtain ⟨m, mIn, eq⟩ := groupData g gIn; rw [← eq]; exact recent m mIn)
     (fun g gIn => by obtain ⟨m, mIn, eq⟩ := groupData g gIn; rw [← eq]; exact slotEpoch m mIn)
     (fun g gIn => by

@@ -529,4 +529,31 @@ theorem upgradeToPq_exists_ok_of_run_draws {pre : BeaconState preset .hegota}
   upgradeToPq_exists_ok_of_run conditions holds shaped counted ended registered stored fits
     (PqUpgradeObligations.of_run conditions holds shaped counted ended ratio covered draws)
 
+/-! ## The context of a run at a due Heze state -/
+
+/-- The facts that a run has at a Heze state where the upgrade to PQ is due.
+
+Some conditions of a run hold, and the state keeps the bounds of a run within them.
+
+The state keeps its shape, each registered validator is eligible, and `MergeRatio` holds.
+
+They do not name the start of the run, so a run of any start reads the same context. -/
+def PqUpgradeContext (config : Config) (pre : BeaconState preset .hegota) : Prop :=
+  ∃ (start : RunStart) (budget epochs lastEpoch elapsed : Nat),
+    RunConditions preset config start budget epochs lastEpoch ∧
+    RunBounded config start budget elapsed pre ∧ elapsed ≤ epochs ∧
+    (getCurrentEpoch pre).toNat ≤ lastEpoch ∧ Shaped pre ∧
+    RegisteredValidatorsEligible pre (by decide) ∧
+    MergeRatio (⟨.hegota, pre⟩ : ForkedBeaconState preset)
+
+/-- In the context of a run, the upgrade to PQ succeeds when its draws end and each builder's
+debt is covered. -/
+theorem upgradeToPq_exists_ok_of_context {pre : BeaconState preset .hegota}
+    (pq : PqUpgradePreset preset config) (context : PqUpgradeContext config pre)
+    (covered : BuilderDebtCovered pre (by decide)) (draws : PqUpgradeDrawsEnd pre) :
+    ∃ post, upgradeToPq config pre = .ok post := by
+  obtain ⟨_, _, _, _, _, conditions, holds, counted, ended, shaped, registered, ratio⟩ := context
+  exact upgradeToPq_exists_ok_of_run_draws conditions holds shaped counted ended registered
+    pq.stored pq.fits ratio covered draws
+
 end EthLib.Consensus

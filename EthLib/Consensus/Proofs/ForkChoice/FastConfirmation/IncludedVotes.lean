@@ -2,7 +2,6 @@ module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalStatements
 public import EthLib.Consensus.Proofs.Transition.IncludedTargetVotes
-import EthLib.Consensus.Proofs.ForkChoice.AttestingSetsHold
 import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
 import EthLib.Consensus.Proofs.ForkChoice.RealizedJustification
 
@@ -75,7 +74,8 @@ private theorem includedVotes_carry {config : Config} {checks : SignatureChecks}
         processSlots config checks parentState slot = .ok state) →
       (RunKept seedState state ∧ getCurrentEpoch state = getCurrentEpoch seedState ∧
         getBlockRoot state epoch = .ok root ∧
-        (∀ (altair : .altair ≤ fork) (position : ℕ), position < seedState.validators.data.size →
+        (∀ (altair : .altair ≤ fork) (position : ℕ),
+          (.glamsterdam ≤ fork ∨ position < seedState.validators.data.size) →
           TargetFlagAt (recentParticipation seedState altair recent) position →
           TargetFlagAt (recentParticipation state altair recent) position) ∧
         (∀ (before : fork < .altair), ∀ pending ∈ recentPending seedState before recent,
@@ -88,7 +88,8 @@ private theorem includedVotes_carry {config : Config} {checks : SignatureChecks}
     (walk : store.getAncestor node seedSlot = .ok seed) :
     (RunKept seedState state ∧ getCurrentEpoch state = getCurrentEpoch seedState ∧
       getBlockRoot state epoch = .ok root ∧
-      (∀ (altair : .altair ≤ fork) (position : ℕ), position < seedState.validators.data.size →
+      (∀ (altair : .altair ≤ fork) (position : ℕ),
+          (.glamsterdam ≤ fork ∨ position < seedState.validators.data.size) →
         TargetFlagAt (recentParticipation seedState altair recent) position →
         TargetFlagAt (recentParticipation state altair recent) position) ∧
       (∀ (before : fork < .altair), ∀ pending ∈ recentPending seedState before recent,
@@ -149,7 +150,8 @@ private theorem includedVotes_carry {config : Config} {checks : SignatureChecks}
         ((getCurrentEpoch parentState).toNat + 1) * preset.SLOTS_PER_EPOCH.toNat ∧
       (RunKept seedState middle ∧ getCurrentEpoch middle = getCurrentEpoch seedState ∧
         getBlockRoot middle epoch = .ok root ∧
-        (∀ (altair : .altair ≤ fork) (position : ℕ), position < seedState.validators.data.size →
+        (∀ (altair : .altair ≤ fork) (position : ℕ),
+          (.glamsterdam ≤ fork ∨ position < seedState.validators.data.size) →
           TargetFlagAt (recentParticipation seedState altair recent) position →
           TargetFlagAt (recentParticipation middle altair recent) position) ∧
         (∀ (before : fork < .altair), ∀ pending ∈ recentPending seedState before recent,
@@ -211,8 +213,7 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
     {store : Store preset fork}
     (reachable : Store.Reachable config anchorState anchorBlock store)
-    (sound : Invariant anchorState) (anchorRange : AttestingSetsInRange anchorState)
-    (anchorSlot : anchorBlock.slot = anchorState.slot)
+    (sound : Invariant anchorState) (anchorSlot : anchorBlock.slot = anchorState.slot)
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     (window : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat)
     (retained : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
@@ -294,7 +295,7 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
       (RunKept seedState W ∧ getCurrentEpoch W = getCurrentEpoch seedState ∧
         getBlockRoot W target.epoch = .ok target.root ∧
         (∀ (altair : .altair ≤ fork) (position : ℕ),
-          position < seedState.validators.data.size →
+          (.glamsterdam ≤ fork ∨ position < seedState.validators.data.size) →
           TargetFlagAt (recentParticipation seedState altair
             (decide (computeEpochAtSlot preset seedBlock.slot = target.epoch))) position →
           TargetFlagAt (recentParticipation W altair
@@ -343,9 +344,15 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
     refine ⟨by rw [list]; exact readW, enough,
       fun v member => ⟨by rw [list]; exact activeW v member, clean v member, ?_⟩⟩
     rcases seedVotes with ⟨altair, flags⟩ | ⟨before, pendings⟩
-    · exact .inl ⟨altair, flagsW altair v.toNat (lt_size_of_mem_getActiveValidatorIndices
-        (reachable.attestingSetsInRange_of_blockState anchorRange seedStored)
-        (active seed seedState seedStored seedSelf rfl v member)) (flags v member)⟩
+    · -- From Gloas the flag needs no position in the registry. Before it, an active index is one.
+      have inside : .glamsterdam ≤ fork ∨ v.toNat < seedState.validators.data.size := by
+        by_cases gloas : .glamsterdam ≤ fork
+        · exact .inl gloas
+        · exact .inr (lt_size_of_mem_getActiveValidatorIndices
+            (AttestingSetsInRange.of_lt (Nat.lt_trans (Nat.lt_of_not_le gloas) (by decide))
+              seedState)
+            (active seed seedState seedStored seedSelf rfl v member))
+      exact .inl ⟨altair, flagsW altair v.toNat inside (flags v member)⟩
     · obtain ⟨pending, pendingMember, pendingTarget, indices, indicesOk, mem⟩ :=
         pendings v member
       obtain ⟨-, slotEpoch⟩ := reachable.pendingAtOwnEpoch sound seedStored before
@@ -373,7 +380,7 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
       (RunKept seedState state ∧ getCurrentEpoch state = getCurrentEpoch seedState ∧
         getBlockRoot state target.epoch = .ok target.root ∧
         (∀ (altair : .altair ≤ fork) (position : ℕ),
-          position < seedState.validators.data.size →
+          (.glamsterdam ≤ fork ∨ position < seedState.validators.data.size) →
           TargetFlagAt (recentParticipation seedState altair
             (decide (computeEpochAtSlot preset seedBlock.slot = target.epoch))) position →
           TargetFlagAt (recentParticipation state altair
@@ -399,14 +406,7 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
       ⟨parent, parentState, stored, shape.imp_right fun ⟨slot, le, ok⟩ =>
         ⟨checks, slot, child, childBlock, childHeld, childParent, le, ok⟩⟩
       (shape.imp_right fun ⟨slot, _, ok⟩ => ⟨slot, ok⟩) epochP kept totalOk
-    -- The block state of the parent has its sets in range, and so has each later slot.
-    have stateRange : AttestingSetsInRange state := by
-      have parentRange := reachable.attestingSetsInRange_of_blockState anchorRange stored
-      rcases shape with rfl | ⟨slot, -, ok⟩
-      · exact parentRange
-      · exact parentRange.of_processSlots ok
-    have result := advanceSlot_justifies positive window advanced stateRange lastSlot counted _
-      rootOk
+    have result := advanceSlot_justifies positive window advanced lastSlot counted _ rootOk
       totalOk enough votedW
     rwa [listEpoch state epochSeed] at result
   -- The tip keeps the seed's votes, or has justified the target.
@@ -453,8 +453,7 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
       obtain ⟨total, totalOk⟩ := processJustificationAndFinalization_totalActiveBalance run counted
       obtain ⟨rootOk, enough, votedW⟩ := weighAt tip tipState tipState total tipStored
         tipAbove ⟨tip, tipState, tipStored, .inl rfl⟩ (.inl rfl) kept.2.1 kept totalOk
-      have result := processJustificationAndFinalization_justifies run
-        (reachable.attestingSetsInRange_of_blockState anchorRange tipStored) counted _ rootOk
+      have result := processJustificationAndFinalization_justifies run counted _ rootOk
         totalOk enough votedW
       rw [listEpoch tipState tipEpochState] at result
       rw [same]
