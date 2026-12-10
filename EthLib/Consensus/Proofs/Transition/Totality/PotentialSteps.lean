@@ -915,7 +915,7 @@ theorem potentialRise_consolidationRequest {epoch : Nat} {s t : BeaconState pres
   obtain ⟨slashings, le⟩ := consolidationRequest_potential shape ok
   exact PotentialRiseOn.of_le (P := PotentialShape epoch) slashings
     (fun held => ⟨PotentialShape.of_capStep (frame_processConsolidationRequest ok).toFrame
-      (CapStep.consolidationRequest caps.compounding ok).1 delay held, le⟩) shape
+      (CapStep.consolidationRequest caps ok).1 delay held, le⟩) shape
 
 /-! ## The steps before the operations -/
 
@@ -1121,7 +1121,7 @@ theorem applyDeposit_potential {s t : BeaconState preset fork}
     t.slashings = s.slashings ∧
       supplyPotential t epoch ≤ supplyPotential s epoch + amount.toNat := by
   rcases applyDeposit_cases ok with rfl | ⟨electra, middle, pending, added, pushed, rfl⟩ |
-    ⟨-, applied⟩
+    ⟨early, applied⟩
   · exact ⟨rfl, Nat.le_add_right _ _⟩
   · -- From Electra a new validator starts at zero, and the amount waits in the queue.
     have first : middle.slashings = s.slashings ∧
@@ -1147,7 +1147,8 @@ theorem applyDeposit_potential {s t : BeaconState preset fork}
     have := first.2
     omega
   · -- Before Electra the amount joins a balance, or a new validator.
-    rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ | ⟨-, addedOk⟩
+    rcases applyPendingDeposit_cases_of_lt_pq (Nat.lt_trans early (by decide)) applied with
+      rfl | ⟨_, raised⟩ | ⟨-, addedOk⟩
     · exact ⟨rfl, Nat.le_add_right _ _⟩
     · obtain ⟨-, slashings, -, bound⟩ := increaseBalance_potential raised epoch
       exact ⟨slashings, bound⟩
