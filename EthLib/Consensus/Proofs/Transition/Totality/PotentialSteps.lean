@@ -763,44 +763,16 @@ theorem switchToCompounding_potential {s t : BeaconState preset fork} {electra :
     {index : ValidatorIndex} {validator : Validator}
     (found : s.validators.data[index.toNat]? = some validator)
     (unslashed : validator.slashed = false) (far : validator.exitEpoch = FAR_FUTURE_EPOCH)
-    -- From PQ a compounding validator only stores a larger maximum, so this is needed only for
-    -- the others.
-    (small : ¬(.pq ≤ fork ∧ hasCompoundingWithdrawalCredential validator = true) →
-      validator.effectiveBalance.toNat ≤ preset.MIN_ACTIVATION_BALANCE.toNat)
+    (small : validator.effectiveBalance.toNat ≤ preset.MIN_ACTIVATION_BALANCE.toNat)
     (ok : switchToCompoundingValidator s electra index = .ok t) (epoch : Nat) :
     t.slashings = s.slashings ∧ supplyPotential t epoch ≤ supplyPotential s epoch := by
-  rcases switchToCompoundingValidator_cases ok with
-      ⟨run, rfl, other⟩ | ⟨-, rv, rRead, -, rWrite⟩
-  case inr =>
-    -- Only the credentials change, and no share reads them.
-    unfold setMaxEffectiveBalance at rWrite
-    obtain ⟨rc, rWrite⟩ :
-        ∃ rc, s.setValidator index { rv with withdrawalCredentials := rc } = .ok t := ⟨_, rWrite⟩
-    obtain ⟨inside, switched⟩ := setValidator_ok rWrite
-    have read := getValidator_eq_ok_iff.mp rRead
-    subst switched
-    refine ⟨rfl, Nat.le_of_eq ?_⟩
-    have shares : potentialShareAt
-        (s.putValidator index.toNat inside { rv with withdrawalCredentials := rc }) epoch =
-          potentialShareAt s epoch := by
-      funext j
-      unfold potentialShareAt
-      by_cases same : j = index.toNat
-      · subst same
-        simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set, read,
-          potentialShare]
-      · simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
-          Array.getElem?_set_ne, Ne.symm same]
-    rw [supplyPotential_eq, supplyPotential_eq, shares]
-    simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
-      slashedBalanceSum, pendingDepositSum]
+  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps ok
   obtain ⟨inside, stored⟩ :=
     Array.getElem?_eq_some_iff.mp (getValidator_eq_ok_iff.mp run.validatorOk)
   have same : run.validator = validator := by
     rw [Array.getElem?_eq_getElem inside, stored] at found
     exact Option.some.inj found
   subst same
-  have small := small other
   obtain ⟨switchedInside, switched⟩ := setValidator_ok run.switchedOk
   obtain ⟨queue, queued⟩ := queueExcessActiveBalance_steps run.queuedOk
   -- The queueing writes only the balances and the pending deposits.
@@ -903,20 +875,12 @@ theorem consolidationRequest_potential {epoch : Nat} {s t : BeaconState preset f
       cases flag : validator.slashed
       · rfl
       · exact absurd far (shape.exiting _ validator accepted.found flag)
-    -- From Electra, credentials with an address cap the stake at the least balance to activate.
-    --
-    -- Without them, the request passes only from PQ with compounding credentials.
-    have small : ¬(.pq ≤ fork ∧ hasCompoundingWithdrawalCredential validator = true) →
-        validator.effectiveBalance.toNat ≤ preset.MIN_ACTIVATION_BALANCE.toNat := by
-      intro other
-      have address : hasEth1WithdrawalCredential validator = true := by
-        revert eth1 other
-        cases hasEth1WithdrawalCredential validator <;>
-          simp_all [Bool.and_eq_true, decide_eq_true_eq]
+    -- The request requires `0x01` credentials, which cap the stake at the activation balance.
+    have small : validator.effectiveBalance.toNat ≤ preset.MIN_ACTIVATION_BALANCE.toNat := by
       have bound := shape.capped validator member
-      rw [capBoundAt_of_not_compounding (not_compounding_of_eth1 address)] at bound
+      rw [capBoundAt_of_not_compounding (not_compounding_of_eth1 eth1)] at bound
       simp only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte, getMaxEffectiveBalance,
-        not_compounding_of_eth1 address, Bool.and_false, Bool.false_eq_true] at bound
+        not_compounding_of_eth1 eth1, Bool.and_false, Bool.false_eq_true] at bound
       exact UInt64.le_iff_toNat_le.mp bound
     exact switchToCompounding_potential accepted.found unslashed far small switched epoch
   · exact queueConsolidation_potential accepted.sourceStays accepted.sourceAt queued epoch

@@ -15,7 +15,9 @@ A leaf below `XMSS_RESERVED_LEAVES` = 2^15 = 32,768 signs only the messages of s
 Each `data.yaml` has an `input` with a 32-byte `pubkey`, a 32-byte `message` and a 2404-byte `signature`, in hex, and the boolean `output` of `xmss_verify`.
 The leaf of a signature is its first four bytes, little-endian.
 
-`minimal/pq/epoch_processing/attesting_set_update/` pins the core entry of `update_core` at 8044f5612: a freed core seat is charged to the entry budget, which gains the effective balance of the core validators that left.
+`minimal/pq/epoch_processing/attesting_set_update/` pins core entry in `update_core`.
+The entry budget gains the effective balance of the core validators that left.
+The cost of filling a freed core seat comes out of that budget.
 During an inactivity leak it gains at most `MAX_EFFECTIVE_BALANCE_PQ` (56c37e91b).
 Each case holds the PQ `BeaconState` of the minimal preset before and after `process_attesting_set_update`, in plain SSZ, as `pre.ssz` and `post.ssz`.
 Its `config.yaml` lists the configuration values that differ from the minimal configuration: `CORE_SIZE = 48`, `ORBIT_SIZE = 0`, and `CONSOLIDATION_CHURN_LIMIT_QUOTIENT = 2^40`, so the core entry churn is 0.
@@ -48,9 +50,12 @@ Each case holds the PQ `BeaconState` of the minimal preset in `pre.ssz`, the sig
   The cases signed at the reserved leaf 0, or with the key of validator 1, give `false`.
   The fork version comes from the schedule of the tests, which puts every fork at epoch 0.
 
-`minimal/pq/<runner>/<handler>/pyspec_tests/` holds six of the specification's own reference tests at 8044f5612, in the layout and `ssz_snappy` encoding of consensus-specs, which the family `pq-reftests` runs.
+`minimal/pq/<runner>/<handler>/pyspec_tests/` holds seven reference tests in `ssz_snappy` encoding.
+The family `pq-reftests` runs them.
 Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.ssz_snappy`; `config.yaml` gives the configuration of the test.
 
+- `operations`: `consolidation_request/switch_from_compounding_is_ignored`.
+  The request leaves the state unchanged when the validator already compounds.
 - `operations`: `withdrawals/merged_target_swept_to_stored_cap`, `proposer_slashing/slash_proposer_outside_attesting_set` and `invalid_proposer_outside_attesting_set_unsigned_header`.
 - `epoch_processing`: `proposer_lookahead/proposers_exclude_slashed`.
 - `fork`: `fork/fork_restarts_exit_queue_carries_consolidation_queue` and `fork_post_upgrade_consolidation_not_swept_while_queued`, which pin the consolidation queue that the upgrade carries.
@@ -67,7 +72,7 @@ The withdrawal cases follow `test_builder_withdrawable_with_queue_longer_than_a_
 
 - Repository: [`ethlabs-org/consensus-specs`](https://github.com/ethlabs-org/consensus-specs)
 - Branch: `pq-fast/gloas-min-ring-v2`
-- Commit: `8044f561268c099f66e5a1c2068cbc721a00da29`
+- Commit: `d1489dc92eec10e29cee6a36396e52656879ae1b`
 
 In a checkout of that commit, link the generator in as a test package, build the specification and run the tests.
 Below, `$ETHLIB` is the root of an EthLib checkout and `$OUT` an empty directory.
@@ -86,7 +91,7 @@ The reference tests come from the same checkout, with `make build` done:
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal --fork=pq \
-  --reftests --reftests-output="$REF" -k "<the six case names>" \
+  --reftests --reftests-output="$REF" -k "<the seven case names>" \
   tests/core/pyspec/eth_consensus_specs/test/pq
 ```
 
