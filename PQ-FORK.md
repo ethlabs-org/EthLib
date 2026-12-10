@@ -1,5 +1,8 @@
 # Minimal PQ fork
 
+**Spec pin:** ethlabs-org/consensus-specs pq-fast/gloas-min [11946ee99](https://github.com/ethlabs-org/consensus-specs/tree/11946ee9953806d87d43d321ea09b286bea5178e/specs/_features/pq), a 28-commit fast-forward of `b002504af`.
+The executable library follows `b002504af`, plus the fork-choice rules of 11946ee99 that a store of one fork can state ([entry](#fork-choice-rules-across-the-upgrade)); entries that name `b002504af` describe that pin.
+
 ## Summary for the gloas-min landing
 
 This summary repeats, in short, what the entries below record; each item links to its entry.
@@ -1100,20 +1103,55 @@ The three generic request-root equalities and the private attestation signing eq
 
 #### Fork-choice rules across the upgrade
 
-The specification pinned at `b002504af` adds two fork-choice rules at the upgrade ([fork-choice.md:34–45](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/fork-choice.md#L34-L45), workbench#13 r433).
-They are not translated, because the store is single-fork.
+Since 11946ee99 the PQ fork choice states the upgrade in spec code ([fork-choice.md](https://github.com/ethlabs-org/consensus-specs/blob/11946ee9953806d87d43d321ea09b286bea5178e/specs/_features/pq/fork-choice.md)).
+EthLib's `Store preset fork` holds its blocks, block states, checkpoint states and messages at one fork, so it mirrors the rules that a store of one fork can state, and leaves the crossing untranslated (r763).
 
-- **Owner:** lane D (T-01a253c0-14af, Caspar side).
+- **Owner of the crossing:** lane D (T-01a253c0-14af, Caspar side).
 - **End state:** a store over either fork, translated with the port of that specification.
-- **Upgrade on read.** Every state from before the upgrade that fork choice or fast confirmation reads is replaced by `upgrade_to_pq` of a copy of it.
-  A checkpoint state of an epoch before the upgrade is upgraded in its own epoch.
-  Any other state is first processed by Heze up to the upgrade epoch.
-  Today: `Store preset fork` holds its blocks, block states and checkpoint states at one fork, and `computeCheckpointState` advances a block state with no upgrade.
-- **Pre-PQ attestations ignored.** An attestation whose target epoch is before `PQ_FORK_EPOCH` is ignored.
-  Today: `validateOnAttestation` has no such check, and a single-fork PQ store holds no Heze state.
-- **Scope of the store theorems.** They hold for a single-fork store: its anchor and every block are of one fork, so none of them crosses the upgrade.
-- **Fast confirmation across the upgrade.** The specification itself says fast confirmation should not confirm a block across the upgrade until the justified checkpoint is at or after the upgrade epoch ([fork.md:71–77](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/fork.md#L71-L77)).
-  The fast-confirmation theorems state nothing across the upgrade either, so this cut matches the specification.
+
+Translated, from PQ:
+
+- `validateOnAttestation` rejects an attestation whose target epoch is before `PQ_FORK_EPOCH`, with the new error `targetBeforeUpgrade` (code 54), as PQ `validate_on_attestation` asserts.
+  The check comes first, before the epoch checks against the clock.
+- The new `updateCheckpointsPq` is PQ `update_checkpoints`: a newer justified checkpoint also stores its state through `storeTargetCheckpointState`.
+  Before PQ it is `updateCheckpoints`.
+  `onTickPerSlot`, `catchUp`, `onTick`, `addBlock` and `computePulledUpTip` call it, and take the signature checks of the slots that the stored state processes (default `.bls`).
+- `onTickPerSlot` upgrades nothing: a store of one fork holds no Heze state.
+
+Not translated: the five functions that hold or process a Heze state in a PQ store.
+With them goes the slot-F parent of PQ `on_block`, which applies a block without processing slots when the upgraded parent state is already at the block's slot; only an upgraded parent can be, so on a store of one fork the branch is never taken.
+
+- `upgrade_store_states` and the upgrade at the first tick of the upgrade epoch in `on_tick_per_slot`.
+- `upgrade_state_for_fork_choice`.
+- `Store.pre_upgrade_block_states`, and the Heze branch of `on_block` for a block before the upgrade epoch.
+- The Heze branch of `on_execution_payload_envelope` for the envelope of such a block.
+- The branch of `store_target_checkpoint_state` that upgrades the Heze state of a target before the upgrade epoch.
+
+The six fork-choice tests of 11946ee99 all cross the upgrade, so no EthLib store can run them: `test_fork_choice_across_upgrade`, `test_fork_choice_first_tick_after_upgrade`, `test_fork_choice_late_pre_upgrade_blocks`, `test_fork_choice_last_pre_upgrade_epoch_after_upgrade_tick`, `test_fork_choice_block_at_upgrade_slot` and `test_fork_choice_pre_upgrade_payload_vote_margin` (`test/pq/fork_choice/test_upgrade.py`).
+Neither can the two unit tests of `test/pq/unittests/test_fork_choice_upgrade.py`, `test_pre_upgrade_target_state_has_third_committees` and `test_head_block_state_read_through_the_upgrade`, which read upgraded store states.
+
+- **Scope of the store theorems.** They hold for a store of one fork: its anchor and every block are of one fork, so none of them crosses the upgrade.
+- **Statements that change.** `onTickPerSlot`, `catchUp`, `onTick` and `computePulledUpTip` gain an optional `checks` argument, which their old callers leave at its default `.bls`.
+  `computePulledUpTip_frame` and `onTickPerSlot_frame` (`Proofs.ForkChoice.Handlers`) now hold for any `checks`; their conclusions are unchanged, since a stored checkpoint state changes none of the fields they name.
+  New: `updateCheckpointsPq_eq` (the result is `updateCheckpoints` with the checkpoint states replaced), `updateCheckpointsPq_frame`, `updateCheckpointsPq_checkpointsAdvance`, `blockStateAtEpoch_ne_tickNotAdvancing` and `updateCheckpointsPq_ne_tickNotAdvancing`.
+  The catch-up and tick theorems keep their statements at the default `.bls`.
+  `Proofs.ForkChoice.StoreEntries` follows with no statement change.
+- **Proofs that break (census at this head).** `lake build Proofs` stops in one module, `Proofs.ForkChoice.Checkpoints`, and 74 modules that import it are not checked.
+  Two of its private statements no longer hold from PQ: `computePulledUpTip_checkpointStates_latestMessages` and `onTickPerSlot_checkpointStates_latestMessages` say the checkpoint states are unchanged, but a newer justified checkpoint now stores its state.
+  The others fail in their proofs: `onBlock_ordered_finalized`, `onBlock_checkpointStates_latestMessages`, `onTickPerSlot_realizes`, `onBlock_pulledUp` and `Store.Reachable.justified_le_of_blockState`.
+- **Fast confirmation across the upgrade: the scope limit still holds.** fork.md at 11946ee99 keeps the text of `b002504af` unchanged: fast confirmation reads the committees of up to two epochs before the current one from the head state, and those before the upgrade are empty, so it should not confirm a block across the upgrade until the justified checkpoint is at or after the upgrade epoch ([fork.md:71–77](https://github.com/ethlabs-org/consensus-specs/blob/11946ee9953806d87d43d321ea09b286bea5178e/specs/_features/pq/fork.md#L71-L77)).
+  The store upgrade of 11946ee99 replaces the Heze states of the store, but the upgraded state still holds no committees for the epochs before the upgrade, so the reason for the limit is unchanged.
+  EthLib does not enforce the limit, and the fast-confirmation theorems state nothing across the upgrade, so this cut matches the specification.
+
+#### Reference tests of 11946ee99 that pin untranslated rules
+
+The new `pq-reftests` known-answer family runs eleven of the specification's own tests through EthLib's steps (tests/consensus/pq/README.md).
+Eight agree.
+Three pin rules that the `b002504af` gate does not translate, so `known-answers` prints them outside its count:
+
+- `late_registration_key_in_pending_deposit`: PQ late registration (spec cde985536), which sets `activation_eligibility_epoch` to the next epoch; the registration list differs.
+- `proposers_exclude_slashed_unregistered_and_unfinalized`: from cde985536 a proposer's `activation_eligibility_epoch` must be at most the finalized epoch; `pqProposerCandidates` lacks that clause, so EthLib draws validator 3, whose eligibility is not finalized.
+- `fork_slashed_validator_not_registered_late_withdrawable`: the upgrade restarts the departure queues; EthLib copies the four queue values (R1's post-gate row).
 
 ### A long gap is covered only in its source-timely slots
 
