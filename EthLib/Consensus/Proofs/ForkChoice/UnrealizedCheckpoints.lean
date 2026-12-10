@@ -386,11 +386,12 @@ theorem processSlots_checkpoints_eq_of_justification
 This holds also when the block slashed validators.
 
 The store records no finalized checkpoint for each block; the previous theorem covers that one. -/
-theorem Store.computePulledUpTip_unrealizedJustification {store pulledStore : Store preset fork}
+theorem Store.computePulledUpTip_unrealizedJustification {checks : SignatureChecks}
+    {store pulledStore : Store preset fork}
     {root : Root}
     -- The block roots of the history must cover two epochs, as both presets do.
     (window : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat)
-    (pulled : store.computePulledUpTip config root = .ok pulledStore)
+    (pulled : store.computePulledUpTip config root checks = .ok pulledStore)
     (stateOk : store.blockState root = .ok state)
     (start : computeStartSlotAtEpoch preset (getCurrentEpoch state + 1) = .ok next)
     -- The state of the block must advance to the first slot of the next epoch.
@@ -403,7 +404,11 @@ theorem Store.computePulledUpTip_unrealizedJustification {store pulledStore : St
   subst foundOk
   rw [(processSlots_checkpoints_eq_of_justification window (Base.mapError_ok_iff.mp weighed)
     start advanced).1]
-  split at pulled <;> simp only [pure, Except.pure, Except.ok.injEq] at pulled <;> subst pulled <;>
+  split at pulled
+  · obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq pulled
+    simp [updateCheckpoints_eq]
+  · simp only [pure, Except.pure, Except.ok.injEq] at pulled
+    subst pulled
     simp
 
 end EthLib.Consensus
