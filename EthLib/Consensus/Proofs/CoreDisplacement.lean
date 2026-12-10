@@ -283,4 +283,63 @@ theorem updateCore_removed_left {state after : BeaconState preset fork} {pq : .p
   have := widen previousSet.core.data.toList.toFinset
   omega
 
+/-- A registered validator that was activated by the epoch and left the candidates was slashed
+or has exited by the epoch.
+
+Its exit epoch is then assigned, so an exit is charged to the exit reserve, and the rest of
+`leftCandidates` is the slashed stake. -/
+theorem leftCandidates_split {state : BeaconState preset fork} {epoch : Epoch}
+    {index : ValidatorIndex} {validator : Validator}
+    (read : state.validators.data[index.toNat]? = some validator)
+    (activated : validator.activationEpoch ≤ epoch)
+    (gone : leftCandidates state epoch index = true) :
+    validator.slashed = true ∨ validator.exitEpoch ≤ epoch := by
+  unfold leftCandidates at gone
+  rw [read] at gone
+  unfold isActiveValidator at gone
+  cases slashed : validator.slashed
+  · right
+    simp only [slashed, Bool.or_false, Bool.not_eq_true', Bool.and_eq_false_iff,
+      decide_eq_false_iff_not] at gone
+    rcases gone with early | late
+    · exact absurd activated early
+    · exact UInt64.not_lt.mp late
+  · exact Or.inl rfl
+
+/-- Whether the registry entry of an index is slashed. -/
+def slashedIn (state : BeaconState preset fork) (index : ValidatorIndex) : Bool :=
+  match state.validators.data[index.toNat]? with
+  | some validator => validator.slashed
+  | none => false
+
+/-- Whether the registry entry of an index has exited by the epoch. -/
+def exitedBy (state : BeaconState preset fork) (epoch : Epoch) (index : ValidatorIndex) : Bool :=
+  match state.validators.data[index.toNat]? with
+  | some validator => decide (validator.exitEpoch ≤ epoch)
+  | none => false
+
+/-- Among registered validators activated by the epoch, the stake that left the candidates is
+at most the slashed stake plus the stake that exited by the epoch. -/
+theorem stake_leftCandidates_le {state : BeaconState preset fork} {epoch : Epoch}
+    (S : Finset ValidatorIndex)
+    (activated : ∀ v ∈ S, ∃ validator, state.validators.data[v.toNat]? = some validator ∧
+      validator.activationEpoch ≤ epoch) :
+    stake (effectiveBalanceNat state) (S.filter (leftCandidates state epoch · = true)) ≤
+      stake (effectiveBalanceNat state) (S.filter (slashedIn state · = true)) +
+        stake (effectiveBalanceNat state) (S.filter (exitedBy state epoch · = true)) := by
+  have covered : S.filter (leftCandidates state epoch · = true) ⊆
+      S.filter (slashedIn state · = true) ∪ S.filter (exitedBy state epoch · = true) := by
+    intro v member
+    obtain ⟨inS, gone⟩ := Finset.mem_filter.mp member
+    obtain ⟨validator, read, early⟩ := activated v inS
+    rcases leftCandidates_split read early gone with slashed | exited
+    · exact Finset.mem_union_left _
+        (Finset.mem_filter.mpr ⟨inS, by simp [slashedIn, read, slashed]⟩)
+    · exact Finset.mem_union_right _
+        (Finset.mem_filter.mpr ⟨inS, by simp [exitedBy, read, exited]⟩)
+  unfold stake
+  refine (Finset.sum_le_sum_of_subset covered).trans ?_
+  rw [← Finset.sum_union_inter]
+  exact Nat.le_add_right _ _
+
 end EthLib.Consensus
