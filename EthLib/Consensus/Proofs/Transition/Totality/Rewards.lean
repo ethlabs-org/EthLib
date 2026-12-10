@@ -51,6 +51,18 @@ theorem withdrawalMaxEffectiveBalance_le_largestEffectiveBalance (preset : Prese
     · split <;> omega
     · omega
 
+/-- The bound of the cap law on an effective balance is at most the largest cap. -/
+theorem capBoundAt_le_largestEffectiveBalance (preset : Preset) (fork : Base.Fork)
+    (validator : Validator) :
+    (capBoundAt preset fork validator).toNat ≤ preset.largestEffectiveBalance := by
+  have cap := withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork validator
+  unfold capBoundAt
+  split
+  · unfold Preset.largestEffectiveBalance at cap ⊢
+    rw [UInt64.max_def]
+    split <;> omega
+  · exact cap
+
 /-- From Altair, a bound on the base reward of a validator.
 
 It counts the whole increments of the largest cap.

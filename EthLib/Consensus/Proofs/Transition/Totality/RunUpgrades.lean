@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.RunBounds
 import Batteries.Data.UInt
 import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 import EthLib.Consensus.Proofs.Transition.UpgradePq
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 
 /-!
 # Proofs: the upgrades keep the bounds of a run of slots
@@ -30,53 +31,81 @@ private theorem effectiveBalanceSum_eq_of_validators {fork post : Fork}
   unfold effectiveBalanceSum
   rw [same]
 
-/-- At the upgrade to PQ, the effective balances stay, in the order of the registry. -/
-private theorem upgradeToPq_effectiveBalanceSum {config : Config}
-    {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
-    (ok : upgradeToPq config pre = .ok post) :
-    effectiveBalanceSum post = effectiveBalanceSum pre := by
-  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators ok)
-  have same : post.validators.data.map (·.effectiveBalance.toNat) =
-      pre.validators.data.map (·.effectiveBalance.toNat) := by
-    refine Array.ext (by simp [size]) fun i ho hi => ?_
-    simp only [Array.getElem_map]
-    rw [(upgradePqValidator_bounds (each i (by simpa using hi) (by simpa using ho))).2.1]
-  unfold effectiveBalanceSum
-  have sums := congrArg (fun a : Array Nat => a.toList.sum) same
-  simpa only [Array.toList_map] using sums
+/-- At the upgrade to PQ, each effective balance and each balance is that of the merged state. -/
+private theorem upgradeToPq_reads {config : Config} {pre merged : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    (merge : mergeConsolidationRegistrations pre = .ok merged) :
+    post.validators.data.size = merged.validators.data.size ∧
+      (∀ i : Nat, ((post.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 =
+        ((merged.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0) ∧
+      post.balances.data = merged.balances.data := by
+  have computed := upgradeToPq_validators ok merge
+  have size := (computeValidators_spec computed).1
+  refine ⟨size, fun i => ?_, upgradeToPq_balances ok merge⟩
+  by_cases inside : i < merged.validators.data.size
+  · have kept := (computeValidators_kept computed i inside (size ▸ inside)).2.2.1
+    simp [Array.getElem?_eq_getElem inside,
+      Array.getElem?_eq_getElem (size ▸ inside : i < post.validators.data.size), kept]
+  · have outside : post.validators.data.size ≤ i := by omega
+    simp [Array.getElem?_eq_none outside, Array.getElem?_eq_none (Nat.le_of_not_lt inside)]
 
-/-- A successful upgrade to PQ carries every field that the bounds of a run read.
+/-- Two states whose effective balances agree at each position have the same sum. -/
+private theorem effectiveBalanceSum_eq_of_reads {fork post : Fork}
+    {state : BeaconState preset fork} {other : BeaconState preset post}
+    (size : other.validators.data.size = state.validators.data.size)
+    (reads : ∀ i : Nat, ((other.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 =
+      ((state.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0) :
+    effectiveBalanceSum other = effectiveBalanceSum state := by
+  rw [effectiveBalanceSum_eq_sum_range, effectiveBalanceSum_eq_sum_range, size]
+  exact congrArg List.sum (List.map_congr_left fun i _ => reads i)
 
-The registry is the exception: `upgradeToPq_validator_bounds` describes it. -/
+/-- A successful upgrade to PQ carries every field that the bounds of a run read, but the registry,
+the balances and the exit queue.
+
+The merge before it moves pending consolidations to new targets, one for one. -/
 private theorem upgradeToPq_carried {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    post.balances.data = pre.balances.data ∧
-      (post.pendingDeposits (by decide)).data = (pre.pendingDeposits (by decide)).data ∧
+    (post.pendingDeposits (by decide)).data = (pre.pendingDeposits (by decide)).data ∧
       (post.inactivityScores (by decide)).data = (pre.inactivityScores (by decide)).data ∧
       post.historicalRoots = pre.historicalRoots ∧
       (post.historicalSummaries (by decide)).data = (pre.historicalSummaries (by decide)).data ∧
       post.depositBalanceToConsume (by decide) = pre.depositBalanceToConsume (by decide) ∧
-      post.exitBalanceToConsume (by decide) = pre.exitBalanceToConsume (by decide) ∧
       post.consolidationBalanceToConsume (by decide) =
         pre.consolidationBalanceToConsume (by decide) ∧
-      (post.pendingConsolidations (by decide)).data =
-        (pre.pendingConsolidations (by decide)).data ∧
-      post.earliestExitEpoch (by decide) = pre.earliestExitEpoch (by decide) ∧
       post.earliestConsolidationEpoch (by decide) =
         pre.earliestConsolidationEpoch (by decide) ∧
+      (post.pendingConsolidations (by decide)).data.size =
+        (pre.pendingConsolidations (by decide)).data.size ∧
       post.slashings = pre.slashings := by
-  unfold upgradeToPq at ok
-  rw [bind_ok_iff] at ok
-  obtain ⟨validators, -, ok⟩ := ok
-  dsimp only at ok
-  split at ok
-  · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure,
-      Except.ok.injEq] at ok
-    obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
-    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  · revert ok
-    cases computeAttesterRecords config.CORE_SIZE pre <;>
-      simp [liftSsz, Except.mapError, bind, Except.bind]
+  obtain ⟨merged, mid, merge, mok, restarted⟩ := upgradeToPq_merged ok
+  obtain ⟨_, merged', -, -, -, merge', carriedChurn, carriedEpoch⟩ :=
+    upgradeToPq_departureQueues ok
+  rw [merge] at merge'
+  cases merge'
+  obtain ⟨g, retargeted, -⟩ := mergeConsolidationRegistrations_retarget merge
+  have size : (merged.pendingConsolidations (by decide)).data.size =
+      (pre.pendingConsolidations (by decide)).data.size := by
+    rw [retargeted, Array.size_map]
+  obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
+  obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  unfold upgradeToPqMerged at mok
+  obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
+  obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
+  obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
+  dsimp only at mok
+  split at mok
+  case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at mok
+  simp only [pure, Except.pure, bind, Except.bind] at mok
+  split at mok
+  · cases mok
+  rename_i sets setsOk
+  split at mok
+  · cases mok
+  simp only [Except.ok.injEq] at mok
+  subst mok
+  rw [liftAccessor, mapError_ok_iff] at setsOk
+  rw [upgradeAttestingSets_frame setsOk]
+  exact ⟨rfl, rfl, rfl, rfl, rfl, carriedChurn, carriedEpoch, size, rfl⟩
 
 /-- Replacing a validator changes the sum of the effective balances by the difference. -/
 private theorem effectiveBalanceSum_putValidator {fork : Fork} {state : BeaconState preset fork}
@@ -150,6 +179,156 @@ private theorem balanceSum_putBalance {fork : Fork} {state : BeaconState preset 
   have := sum_set_add (l := state.balances.data.toList.map (·.toNat)) (i := index)
     (by simpa using inside) balance.toNat
   simpa using this
+
+/-! ## The merge at the upgrade to PQ keeps each effective balance within its balance -/
+
+/-- A merge of one source keeps each effective balance within its balance, and does not raise the
+sum of the balances.
+
+The target gains a balance, and the source ends with no balance and no effective balance. -/
+private theorem mergeSource_within {b b1 b2 b3 : BeaconState preset .hegota} {e : Epoch}
+    {target source : ValidatorIndex} {d : Gwei} {sv : Validator}
+    (balance : getBalance b source = .ok d)
+    (inc : increaseBalance b target d = .ok b1) (zero : b1.setBalance source 0 = .ok b2)
+    (set : b2.setValidator source
+      { sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e } = .ok b3) :
+    (EffectiveWithinBalances b → EffectiveWithinBalances b3) ∧ balanceSum b3 ≤ balanceSum b := by
+  have readBalance := getBalance_eq_ok_iff.mp balance
+  obtain ⟨insideT, fits, h1⟩ := increaseBalance_eq_ok_iff.mp inc
+  obtain ⟨insideS, h2⟩ := setBalance_ok zero
+  obtain ⟨insideV, h3⟩ := setValidator_ok set
+  have sum1 := balanceSum_putBalance insideT (b.balances.data[target.toNat] + d)
+  have sum2 := balanceSum_putBalance insideS (0 : Gwei)
+  rw [← h2] at sum2
+  rw [← h1] at sum1
+  have sum3 : balanceSum b3 = balanceSum b2 := by rw [h3]; rfl
+  have v2 : b2.validators = b1.validators := by rw [h2]; rfl
+  have v1 : b1.validators = b.validators := by rw [h1]; rfl
+  have v12 : b2.validators = b.validators := v2.trans v1
+  have bal1 : b1.balances.data = b.balances.data.set target.toNat
+      (b.balances.data[target.toNat] + d) insideT := by rw [h1]; rfl
+  have bal2 : b2.balances.data = b1.balances.data.set source.toNat 0 insideS := by rw [h2]; rfl
+  have bal3 : b3.balances.data = b2.balances.data := by rw [h3]; rfl
+  have v3 : b3.validators.data = b2.validators.data.set source.toNat
+      { sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e } insideV := by
+    rw [h3]; rfl
+  have credit : (b.balances.data[target.toNat] + d).toNat =
+      b.balances.data[target.toNat].toNat + d.toNat := by
+    rw [UInt64.toNat_add, Nat.mod_eq_of_lt fits]
+  refine ⟨fun held j => ?_, ?_⟩
+  · rw [v3, bal3, bal2, Array.getElem?_set, Array.getElem?_set]
+    split
+    · simp
+    rename_i apart
+    rw [v12, bal1, Array.getElem?_set]
+    refine (held j).trans (Nat.mul_le_mul_right _ ?_)
+    split
+    · rename_i same
+      subst same
+      simp only [Array.getElem?_eq_getElem insideT, Option.map_some, Option.getD_some, credit]
+      omega
+    · exact Nat.le_refl _
+  · -- The target gains `d` and the source gives up at least `d`.
+    have gave : d.toNat ≤ b1.balances.data[source.toNat].toNat := by
+      by_cases same : target.toNat = source.toNat
+      · have key : b1.balances.data[source.toNat]? = some (b.balances.data[target.toNat] + d) := by
+          rw [bal1, ← same, Array.getElem?_set_self]
+        rw [Array.getElem?_eq_getElem insideS, Option.some.injEq] at key
+        rw [key, credit]
+        omega
+      · have key : b1.balances.data[source.toNat]? = some d := by
+          rw [bal1, Array.getElem?_set_ne insideT same]
+          exact readBalance
+        rw [Array.getElem?_eq_getElem insideS, Option.some.injEq] at key
+        rw [key]
+    simp only [UInt64.toNat_zero, credit] at sum1 sum2
+    omega
+
+/-- The merge's effective balance for a target is at most its balance. -/
+private theorem mergedEffective_le_balance (balance : Gwei) :
+    (min (balance - balance % preset.EFFECTIVE_BALANCE_INCREMENT)
+      preset.MAX_EFFECTIVE_BALANCE_PQ).toNat ≤ balance.toNat := by
+  have le : balance % preset.EFFECTIVE_BALANCE_INCREMENT ≤ balance := by
+    rw [UInt64.le_iff_toNat_le, UInt64.toNat_mod]
+    exact Nat.mod_le _ _
+  have whole := UInt64.toNat_sub_of_le _ _ le
+  rw [UInt64.min_def]
+  split
+  · omega
+  · rename_i above
+    have := UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp above)
+    omega
+
+/-- Setting a target's effective balance from its balance keeps each within its balance. -/
+private theorem setTarget_within {b b' : BeaconState preset .hegota} {target : ValidatorIndex}
+    (step : setTargetEffectiveBalance b target = .ok b') :
+    (EffectiveWithinBalances b → EffectiveWithinBalances b') ∧ b'.balances = b.balances := by
+  unfold setTargetEffectiveBalance at step
+  simp only [bind_ok_iff] at step
+  obtain ⟨balance, balanceOk, validator, -, step⟩ := step
+  have readBalance := getBalance_eq_ok_iff.mp balanceOk
+  have capped := mergedEffective_le_balance (preset := preset) balance
+  -- A write of the target whose effective balance is at most its balance.
+  have write (w : Validator) (le : w.effectiveBalance.toNat ≤ balance.toNat)
+      (set : b.setValidator target w = .ok b') :
+      (EffectiveWithinBalances b → EffectiveWithinBalances b') ∧ b'.balances = b.balances := by
+    obtain ⟨inside, rfl⟩ := setValidator_ok set
+    refine ⟨fun held j => ?_, rfl⟩
+    by_cases same : target.toNat = j
+    · subst same
+      simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+        Array.getElem?_set_self, readBalance, Option.map_some, Option.getD_some]
+      exact (Nat.mul_le_mul_right _ le).trans (Nat.mul_le_mul_left _ (Nat.sub_le _ _))
+    · simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+        Array.getElem?_set_ne _ same] using held j
+  repeat' first
+    | (simp only [bind_ok_iff] at step)
+    | (split at step)
+    | (obtain ⟨_, _, step⟩ := step)
+  all_goals exact write _ (by simpa [setMaxEffectiveBalance] using capped) step
+
+/-- The merge keeps each effective balance within its balance, and does not raise their sum. -/
+private theorem mergeConsolidationRegistrations_within {pre merged : BeaconState preset .hegota}
+    (ok : mergeConsolidationRegistrations pre = .ok merged) :
+    (EffectiveWithinBalances pre → EffectiveWithinBalances merged) ∧
+      balanceSum merged ≤ balanceSum pre := by
+  unfold mergeConsolidationRegistrations at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨_, -, ok⟩ := ok
+  obtain ⟨⟨first, targetOf⟩, firstFold, ok⟩ := ok
+  obtain ⟨second, secondFold, ok⟩ := ok
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
+  subst ok
+  have one : (EffectiveWithinBalances pre → EffectiveWithinBalances first) ∧
+      balanceSum first ≤ balanceSum pre := by
+    refine foldlM_ok_invariant
+      (fun (bt : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) =>
+        (EffectiveWithinBalances pre → EffectiveWithinBalances bt.1) ∧
+          balanceSum bt.1 ≤ balanceSum pre) ?_ (b := (pre, [])) ⟨id, Nat.le_refl _⟩ firstFold
+    intro ⟨b, t⟩ registration ⟨b', t'⟩ ⟨within, summed⟩ step
+    unfold mergeConsolidationEntry at step
+    dsimp only at within summed step ⊢
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals first
+      | exact ⟨within, summed⟩
+      | (have moved := mergeSource_within (by assumption) (by assumption) (by assumption)
+            (by assumption)
+         exact ⟨moved.1 ∘ within, moved.2.trans summed⟩)
+  have two := foldlM_ok_invariant
+    (fun b => (EffectiveWithinBalances pre → EffectiveWithinBalances b) ∧
+      balanceSum b = balanceSum first)
+    (fun _ _ _ ⟨within, summed⟩ step =>
+      let kept := setTarget_within step
+      ⟨kept.1 ∘ within, by unfold balanceSum at summed ⊢; rw [kept.2]; exact summed⟩)
+    ⟨one.1, rfl⟩ secondFold
+  exact ⟨two.1, by
+    have := two.2
+    have := one.2
+    change balanceSum second ≤ _
+    omega⟩
 
 /-- What each step of the queueing at Electra keeps, and the supply it never raises. -/
 private structure ElectraStep {fork : Fork} (state after : BeaconState preset fork) : Prop where
@@ -369,10 +548,12 @@ private theorem upgradeToElectra_bounds {pre : BeaconState preset .dencun}
     change activation.toNat = _
     exact activationEq
 
-/-- An upgrade never raises the sum of the effective balances. -/
-theorem upgradeNext_effectiveBalanceSum_le {pre : ForkedBeaconState preset}
+/-- An upgrade before the one to PQ never raises the sum of the effective balances.
+
+The merge at the upgrade to PQ can raise it. -/
+private theorem upgradeNext_effectiveBalanceSum_le {pre : ForkedBeaconState preset}
     {next : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (computed : upgradeNext config checks pre = .ok next) :
+    (notHeze : pre.fork ≠ .hegota) (computed : upgradeNext config checks pre = .ok next) :
     effectiveBalanceSum next.val.state ≤ effectiveBalanceSum pre.state := by
   obtain ⟨fork, state⟩ := pre
   cases fork
@@ -401,20 +582,8 @@ theorem upgradeNext_effectiveBalanceSum_le {pre : ForkedBeaconState preset}
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact (effectiveBalanceSum_eq_of_validators (upgradeHezeFields_lists state).1).le
-  -- The upgrade to PQ assigns epochs, and keeps every effective balance.
-  case hegota =>
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, upgraded, rfl⟩ := computed
-    exact (upgradeToPq_effectiveBalanceSum upgraded).le
+  case hegota => exact absurd rfl notHeze
   all_goals simp only [upgradeNext] at computed; cases computed
-
-/-- The upgrades due at a slot never raise the sum of the effective balances. -/
-theorem processUpgrades_effectiveBalanceSum_le {forked after : ForkedBeaconState preset}
-    (computed : processUpgrades config checks forked = .ok after) :
-    effectiveBalanceSum after.state ≤ effectiveBalanceSum forked.state :=
-  processUpgrades_induction
-    (property := fun state => effectiveBalanceSum state.state ≤ effectiveBalanceSum forked.state)
-    (fun before stepOk => (upgradeNext_effectiveBalanceSum_le stepOk).trans before) le_rfl computed
 
 /-- Two lists of balances that are the same sequence have the same sum. -/
 private theorem balanceSum_eq_of_data {fork post : Fork} {state : BeaconState preset fork}
@@ -626,6 +795,170 @@ private theorem RunBounded.of_upgradeToGloas {pre : BeaconState preset .fusaka}
     (fun _ _ => rfl) rfl (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
     (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) rfl
 
+/-- The exit churn of a state is at most its ceiling: the least churn, the effective balances and
+one increment. -/
+private theorem getExitChurnLimit_le {fork : Fork} {state : BeaconState preset fork}
+    {churn : Gwei} (computed : getExitChurnLimit config state = .ok churn) :
+    churn.toNat ≤ exitChurnCeiling config state := by
+  obtain ⟨total, totalOk, -, rfl⟩ := getExitChurnLimit_ok_iff.mp computed
+  have totalLe := (getTotalActiveBalance_bounds totalOk).2
+  have remainder : ∀ amount : Gwei, amount % preset.EFFECTIVE_BALANCE_INCREMENT ≤ amount :=
+    fun amount => Base.Uint64.mod_le _ _
+  have share : (total / config.CHURN_LIMIT_QUOTIENT_GLOAS).toNat ≤ total.toNat := by
+    rw [UInt64.toNat_div]
+    exact Nat.div_le_self _ _
+  rw [roundToIncrement, UInt64.toNat_sub_of_le _ _ (remainder _), UInt64.max_def]
+  unfold exitChurnCeiling
+  split <;> omega
+
+/-- A Heze state with a consolidation entry has each effective balance within the hysteresis
+multiple of its balance, and a balance for each validator.
+
+The merge at the upgrade to PQ moves balances to targets and sets their effective balances from
+them, so this bounds the effective balances after it. Without a consolidation entry the merge
+changes nothing.
+
+A state outside Heze satisfies it with nothing to check. -/
+def MergeRatio (forked : ForkedBeaconState preset) : Prop :=
+  ∀ pre : BeaconState preset .hegota, forked = ⟨.hegota, pre⟩ →
+    (∃ r ∈ (pre.validatorPqRegistrations (by decide)).data, isPqConsolidation r.pqData = true) →
+      EffectiveWithinBalances pre ∧ BalancesMatch pre
+
+/-- An upgrade gives a state that satisfies `MergeRatio`.
+
+Only the upgrade to Heze gives a Heze state, and it has no registration. -/
+theorem upgradeNext_mergeRatio {pre : ForkedBeaconState preset}
+    {next : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (computed : upgradeNext config checks pre = .ok next) : MergeRatio next.val := by
+  intro state same
+  obtain ⟨fork, before⟩ := pre
+  cases fork <;>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
+      throwThe, MonadExceptOf.throw, reduceCtorEq] at computed
+  case glamsterdam =>
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    obtain rfl := upgradeToHeze_ok_iff.mp upgraded
+    cases same
+    rintro ⟨r, member, -⟩
+    simp [upgradeHezeFields] at member
+  all_goals obtain ⟨_, -, rfl⟩ := computed; cases same
+
+/-- The upgrade to PQ keeps the bounds of a run.
+
+The merge raises no balance sum. With a consolidation entry each effective balance afterwards is
+within the hysteresis multiple of its balance, and without one the merge changes nothing.
+
+The exit queue starts again at the first exit epoch, within the ceiling, and its churn at the exit
+churn of the PQ state, at most one churn of the budget. -/
+private theorem RunBounded.of_upgradeToPq {start : RunStart} {budget elapsed : Nat}
+    {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
+    (holds : RunBounded config start budget elapsed pre)
+    (covered : ∀ {f : Fork} (s : BeaconState preset f),
+      (effectiveBalanceSum s ≤ start.effective ∨
+        effectiveBalanceSum s *
+            (preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat) ≤
+          (start.supply + elapsed * preset.epochIssuanceBeforeAltair budget) *
+            preset.HYSTERESIS_QUOTIENT.toNat) →
+      effectiveBalanceSum s ≤ budget)
+    (slots : preset.SLOTS_PER_EPOCH ≠ 0)
+    (first : (getCurrentEpoch pre).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
+      start.ceilingAt preset budget elapsed)
+    (load : registryLoadFactor .pq * registryLoad post ≤ start.load)
+    (ratio : MergeRatio (⟨.hegota, pre⟩ : ForkedBeaconState preset))
+    (ok : upgradeToPq config pre = .ok post) :
+    RunBounded config start budget elapsed post := by
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
+  obtain ⟨size, reads, balances⟩ := upgradeToPq_reads ok merge
+  obtain ⟨pending, scores, roots, summaries, deposit, consolidationChurn, consolidations,
+    queueSize, slashings⟩ := upgradeToPq_carried ok
+  have positions := mergeConsolidationRegistrations_positions merge
+  have pendingSum : pendingDepositSum post = pendingDepositSum pre := by
+    rw [pendingDepositSum_of_electra (fork := Fork.pq) (by decide),
+      pendingDepositSum_of_electra (fork := Fork.hegota) (by decide), pending]
+  have postBalances : balanceSum post = balanceSum merged := by
+    unfold balanceSum
+    rw [balances]
+  have supplied := holds.supply
+  -- The merge raises no balance sum, and keeps the effective balances within the bound.
+  obtain ⟨balanceLe, effective⟩ : balanceSum post ≤ balanceSum pre ∧
+      (effectiveBalanceSum post ≤ start.effective ∨
+        effectiveBalanceSum post *
+            (preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat) ≤
+          (start.supply + elapsed * preset.epochIssuanceBeforeAltair budget) *
+            preset.HYSTERESIS_QUOTIENT.toNat) := by
+    by_cases entry : ∃ r ∈ (pre.validatorPqRegistrations (by decide)).data,
+        isPqConsolidation r.pqData = true
+    · obtain ⟨within, matched⟩ := ratio pre rfl entry
+      obtain ⟨mergedWithin, mergedLe⟩ := mergeConsolidationRegistrations_within merge
+      replace mergedWithin := mergedWithin within
+      have postWithin : EffectiveWithinBalances post := fun i => by
+        rw [reads i, balances]
+        exact mergedWithin i
+      have postMatched : BalancesMatch post := by
+        unfold BalancesMatch at matched ⊢
+        rw [balances, size, positions.2.1, positions.1, matched]
+      have bound := postWithin.effectiveBalanceSum_le postMatched
+      refine ⟨postBalances ▸ mergedLe, .inr (bound.trans (Nat.mul_le_mul_right _ ?_))⟩
+      rw [postBalances]
+      omega
+    · -- Without a consolidation entry the merge changes nothing.
+      have keys : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
+          isPqConsolidation r.pqData = false := fun r member => by
+        cases flag : isPqConsolidation r.pqData
+        · rfl
+        · exact absurd ⟨r, member, flag⟩ entry
+      have same := (mergeConsolidationRegistrations_eq_self slots keys).symm.trans merge
+      cases same
+      exact ⟨Nat.le_of_eq postBalances, holds.effective_of_le
+        (Nat.le_of_eq (effectiveBalanceSum_eq_of_reads size reads))⟩
+  have budgeted := covered post effective
+  obtain ⟨firstExit, -, computedExit, earliest, exitOk, -, -, -⟩ := upgradeToPq_departureQueues ok
+  have firstExitEq := (computeActivationExitEpoch_ok_iff.mp computedExit).2
+  refine ⟨?_, effective, load, fun _ score member => ?_, ?_, fun _ => ?_, fun _ => ?_, ?_,
+    fun _ => ?_, fun _ => ?_, fun _ => ?_, fun _ => ?_, fun _ => ?_, ?_⟩
+  · rw [pendingSum]
+    omega
+  · rw [scores] at member
+    exact holds.scores (by decide) score member
+  -- An exit is its old one, the current epoch from the merge, or at most the current epoch.
+  · intro w member set
+    obtain ⟨i, found⟩ := Array.mem_iff_getElem?.mp member
+    obtain ⟨v, mergedFound, -, -, -, -, same⟩ := upgradeToPq_validator_bounds ok merge found
+    rcases same with same | low
+    · rw [same] at set ⊢
+      have inside : i < pre.validators.data.size := by
+        rw [← positions.1]
+        exact (Array.getElem?_eq_some_iff.mp mergedFound).1
+      obtain ⟨u, keep, kept⟩ := positions.2.2 i _ (Array.getElem?_eq_getElem inside)
+      rw [mergedFound, Option.some.injEq] at keep
+      subst keep
+      rcases kept.2.2.2.2.2.1 with ⟨exit, -⟩ | ⟨exit, -⟩
+      · rw [exit] at set ⊢
+        exact holds.exits _ (Array.getElem_mem inside) set
+      · rw [exit]
+        omega
+    · omega
+  · rw [earliest, firstExitEq]
+    omega
+  · have := holds.consolidations (by decide)
+    rw [consolidations]
+    exact this
+  · rw [roots]
+    exact holds.roots
+  · rw [summaries]
+    exact holds.summaries (by decide)
+  · rw [deposit]
+    exact holds.depositChurn (by decide)
+  · have churn := getExitChurnLimit_le exitOk
+    unfold exitChurnCeiling at churn
+    unfold exitChurnBound
+    exact (by omega : _ ≤ _).trans (le_max_right _ _)
+  · rw [consolidationChurn]
+    exact holds.consolidationChurn (by decide)
+  · rw [queueSize]
+    exact holds.consolidationQueue (by decide)
+  · exact (slashedBalanceSum_eq_of_slashings slashings).trans_le holds.slashed
+
 /-- An upgrade keeps the bounds of a run, with the same number of epochs.
 
 The budget must cover the sum of the effective balances.
@@ -637,12 +970,24 @@ theorem RunBounded.of_upgradeNext {start : RunStart} {budget elapsed : Nat}
     {pre : ForkedBeaconState preset}
     {next : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (holds : RunBounded config start budget elapsed pre.state)
-    (budgeted : effectiveBalanceSum pre.state ≤ budget)
+    -- The budget covers each sum of effective balances within the bound of a run.
+    (covered : ∀ {f : Fork} (s : BeaconState preset f),
+      (effectiveBalanceSum s ≤ start.effective ∨
+        effectiveBalanceSum s *
+            (preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat) ≤
+          (start.supply + elapsed * preset.epochIssuanceBeforeAltair budget) *
+            preset.HYSTERESIS_QUOTIENT.toNat) →
+      effectiveBalanceSum s ≤ budget)
+    (slots : preset.SLOTS_PER_EPOCH ≠ 0)
     (first : (getCurrentEpoch pre.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
       start.ceilingAt preset budget elapsed)
+    -- A Heze state with a consolidation entry has its effective balances within its balances.
+    (ratio : MergeRatio pre)
     (computed : upgradeNext config checks pre = .ok next) :
     RunBounded config start budget elapsed next.val.state := by
-  have effective := upgradeNext_effectiveBalanceSum_le computed
+  have budgeted := covered pre.state holds.effective
+  have effective := fun notHeze : pre.fork ≠ .hegota =>
+    upgradeNext_effectiveBalanceSum_le notHeze computed
   have load := (upgradeNext_weightedRegistryLoad_le computed).trans holds.load
   obtain ⟨fork, state⟩ := pre
   cases fork
@@ -650,7 +995,7 @@ theorem RunBounded.of_upgradeNext {start : RunStart} {budget elapsed : Nat}
   case phase0 =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    exact holds.of_upgradeToAltair effective load upgraded
+    exact holds.of_upgradeToAltair (effective (by dsimp only; decide)) load upgraded
   case altair | bellatrix | shapella =>
     simp only [upgradeNext, pure, Except.pure, Except.ok.injEq] at computed
     subst computed
@@ -667,71 +1012,60 @@ theorem RunBounded.of_upgradeNext {start : RunStart} {budget elapsed : Nat}
   case dencun =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    exact holds.of_upgradeToElectra budgeted first effective load upgraded
+    exact holds.of_upgradeToElectra budgeted first (effective (by dsimp only; decide)) load upgraded
   case pectra =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    exact holds.of_upgradeToFulu effective load upgraded
+    exact holds.of_upgradeToFulu (effective (by dsimp only; decide)) load upgraded
   -- The upgrade to Gloas can only remove pending deposits, when it funds builders from them.
   case fusaka =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    exact holds.of_upgradeToGloas effective load upgraded
+    exact holds.of_upgradeToGloas (effective (by dsimp only; decide)) load upgraded
   case glamsterdam =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
-    exact holds.of_carried (by dsimp only; decide) (Nat.le_of_eq rfl) effective load holds.exits
+    exact holds.of_carried (by dsimp only; decide) (Nat.le_of_eq rfl) (effective (by dsimp only; decide)) load holds.exits
       (fun _ _ => rfl) rfl (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
       (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) rfl
-  -- The upgrade to PQ carries the balances, the queues and the churn.
-  --
-  -- It only lowers an exit, and a new exit is at most the current epoch, below the ceiling.
+  -- The merge moves balances and sets effective balances from them, and the exit queue restarts.
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    obtain ⟨balances, pending, scores, roots, summaries, deposit, exitChurn, consolidationChurn,
-      pendingConsolidations, queue, consolidations, slashings⟩ := upgradeToPq_carried upgraded
-    dsimp only at holds first effective load ⊢
-    refine holds.of_carried (by decide) ?_ effective load ?_ (fun _ _ => scores) roots
-      (fun _ _ => summaries) (fun _ _ => deposit) (fun _ _ => exitChurn)
-      (fun _ _ => consolidationChurn) (fun _ _ => pendingConsolidations) (fun _ _ => queue)
-      (fun _ _ => consolidations) slashings
-    · rw [balanceSum_eq_of_data balances, pendingDepositSum_of_electra (fork := Fork.pq)
-        (by decide), pendingDepositSum_of_electra (fork := Fork.hegota) (by decide), pending]
-    · intro validator member unset
-      obtain ⟨i, found⟩ := Array.mem_iff_getElem?.mp member
-      obtain ⟨old, oldFound, -, -, -, lower, same⟩ := upgradeToPq_validator_bounds upgraded found
-      rcases same with same | atEpoch
-      · rw [same] at unset ⊢
-        exact holds.exits old (Array.mem_of_getElem? oldFound) unset
-      · omega
+    exact holds.of_upgradeToPq covered slots first load ratio upgraded
   all_goals simp only [upgradeNext] at computed; cases computed
 
 /-- The upgrades due at a slot keep the bounds of a run, with the same number of epochs.
 
-The conditions are those of one upgrade, on the state before the upgrades. -/
+The conditions are those of one upgrade, on the state before the upgrades. Each upgrade keeps the
+slot, and gives a state that satisfies `MergeRatio`. -/
 theorem RunBounded.of_processUpgrades {start : RunStart} {budget elapsed : Nat}
     {forked after : ForkedBeaconState preset}
     (holds : RunBounded config start budget elapsed forked.state)
-    (budgeted : effectiveBalanceSum forked.state ≤ budget)
+    (covered : ∀ {f : Fork} (s : BeaconState preset f),
+      (effectiveBalanceSum s ≤ start.effective ∨
+        effectiveBalanceSum s *
+            (preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat) ≤
+          (start.supply + elapsed * preset.epochIssuanceBeforeAltair budget) *
+            preset.HYSTERESIS_QUOTIENT.toNat) →
+      effectiveBalanceSum s ≤ budget)
+    (slots : preset.SLOTS_PER_EPOCH ≠ 0)
     (first : (getCurrentEpoch forked.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
       start.ceilingAt preset budget elapsed)
+    (ratio : MergeRatio forked)
     (computed : processUpgrades config checks forked = .ok after) :
     RunBounded config start budget elapsed after.state := by
-  -- Each upgrade keeps the slot and lowers the effective balances, so the conditions carry.
   refine (processUpgrades_induction
     (property := fun state => RunBounded config start budget elapsed state.state ∧
-      effectiveBalanceSum state.state ≤ effectiveBalanceSum forked.state ∧
-      state.state.slot = forked.state.slot)
-    (fun {pre _} ⟨bounded, lower, slot⟩ stepOk => ⟨?_,
-      (upgradeNext_effectiveBalanceSum_le stepOk).trans lower,
+      MergeRatio state ∧ state.state.slot = forked.state.slot)
+    (fun {pre _} ⟨bounded, held, slot⟩ stepOk => ⟨?_, upgradeNext_mergeRatio stepOk,
       (upgradeFrame_upgradeNext stepOk).slot.trans slot⟩)
-    ⟨holds, le_rfl, rfl⟩ computed).1
+    ⟨holds, ratio, rfl⟩ computed).1
   have epoch : getCurrentEpoch pre.state = getCurrentEpoch forked.state := by
     unfold getCurrentEpoch
     rw [slot]
-  exact bounded.of_upgradeNext (lower.trans budgeted) (by rw [epoch]; exact first) stepOk
+  exact bounded.of_upgradeNext covered slots (by rw [epoch]; exact first) held stepOk
 
 /-- An upgrade does not raise the balances plus the pending deposits, and keeps the slashings. -/
 theorem upgradeNext_supply_le {pre : ForkedBeaconState preset}
@@ -807,15 +1141,19 @@ theorem upgradeNext_supply_le {pre : ForkedBeaconState preset}
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact ⟨Nat.le_of_eq rfl, rfl⟩
-  -- The upgrade to PQ carries the balances, the pending deposits and the slashings.
+  -- The merge before the upgrade to PQ raises no balance sum, and the upgrade carries the rest.
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    obtain ⟨balances, pending, -, -, -, -, -, -, -, -, -, slashings⟩ := upgradeToPq_carried upgraded
-    refine ⟨Nat.le_of_eq ?_, slashedBalanceSum_eq_of_slashings slashings⟩
+    obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged upgraded
+    obtain ⟨-, -, balances⟩ := upgradeToPq_reads upgraded merge
+    obtain ⟨pending, -, -, -, -, -, -, -, slashings⟩ := upgradeToPq_carried upgraded
+    have lowered := (mergeConsolidationRegistrations_within merge).2
+    refine ⟨?_, slashedBalanceSum_eq_of_slashings slashings⟩
     dsimp only
     rw [balanceSum_eq_of_data balances, pendingDepositSum_of_electra (fork := Fork.pq) (by decide),
       pendingDepositSum_of_electra (fork := Fork.hegota) (by decide), pending]
+    omega
   all_goals simp only [upgradeNext] at computed; cases computed
 
 /-- The upgrades due at a slot do not raise the balances plus the pending deposits.

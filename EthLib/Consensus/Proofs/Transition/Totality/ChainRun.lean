@@ -44,24 +44,27 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 Each block stays within the limits, and the transition accepts it from the state before it.
 
-At the end of each epoch before each block, the signers hold at most the active balance. -/
+At the end of each epoch before PQ and before each block, the signers hold at most the active
+balance. From PQ each such epoch keeps the supply and the potential within the issuance of the
+budget, an open assumption (`PqEpochSupplyOpen`). -/
 inductive ChainReaches (config : Config) (checks : SignatureChecks) (limits : BlockLimits)
-    (forked : ForkedBeaconState preset) : Nat → ChainSpend → ForkedBeaconState preset → Prop where
+    (budget : Nat) (forked : ForkedBeaconState preset) :
+    Nat → ChainSpend → ForkedBeaconState preset → Prop where
   /-- A chain with no block reaches the state it starts from, and spends nothing. -/
-  | start : ChainReaches config checks limits forked 0 0 forked
+  | start : ChainReaches config checks limits budget forked 0 0 forked
   /-- A chain extends by one block that the transition accepts, and adds what it spends. -/
   | block {count : Nat} {spent : ChainSpend} {reached : ForkedBeaconState preset} {fork : Fork}
       {engine : ExecutionEngine preset fork} {signed : SignedBeaconBlock preset fork}
       {validateResult : Bool} {after : BeaconState preset fork}
-      (prior : ChainReaches config checks limits forked count spent reached)
+      (prior : ChainReaches config checks limits budget forked count spent reached)
       (bounded : BlockBounded limits signed.message.body)
       (signers : SignersAtEnds config checks reached
         (signed.message.slot.toNat - reached.state.slot.toNat))
-      (reserve : ReserveFree config checks reached
+      (pqOpen : PqEpochSupplyOpen config checks budget reached
         (signed.message.slot.toNat - reached.state.slot.toNat))
       (computed :
         stateTransitionAcross config checks engine reached signed validateResult = .ok after) :
-      ChainReaches config checks limits forked (count + 1) (spent + blockSpend signed.message.body)
+      ChainReaches config checks limits budget forked (count + 1) (spent + blockSpend signed.message.body)
         ⟨fork, after⟩
 
 /-- A chain of blocks keeps the facts of a chain, with its blocks counted.
@@ -72,10 +75,7 @@ The step covers the limits, and the last slot of the chain is within its epochs.
 
 The least inclusion delay and the withdrawal delay are positive.
 
-The increment is at most the least balance to activate.
-
-From PQ it takes `ReserveFree`, which makes it vacuous at PQ whenever the reserve earns, until
-L5's reserve charge removes it. -/
+The increment is at most the least balance to activate. -/
 theorem ChainHolds.of_chainReaches {start : RunStart} {step : BlockStep} {limits : BlockLimits}
     {budget epochs lastEpoch startEpoch blocks count : Nat} {spent : ChainSpend}
     {forked reached : ForkedBeaconState preset}
@@ -87,7 +87,7 @@ theorem ChainHolds.of_chainReaches {start : RunStart} {step : BlockStep} {limits
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
     (delays : config.UpgradeDelayFits)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
-    (reaches : ChainReaches config checks limits forked count spent reached)
+    (reaches : ChainReaches config checks limits budget forked count spent reached)
     (spentLe : spent ≤ step.allowance)
     (within : reached.state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs) :
     ChainHolds config (start.spend spent) (step.spend spent) budget startEpoch
@@ -96,7 +96,7 @@ theorem ChainHolds.of_chainReaches {start : RunStart} {step : BlockStep} {limits
   | start =>
     rw [RunStart.spend_zero, BlockStep.spend_zero]
     exact holds
-  | @block count prior reached fork engine signed validateResult after _ bounded signers reserve
+  | @block count prior reached fork engine signed validateResult after _ bounded signers pqOpen
       computed priorHolds =>
     obtain ⟨later, afterSlot⟩ := stateTransitionAcross_slot computed
     have blockWithin :
@@ -113,7 +113,7 @@ theorem ChainHolds.of_chainReaches {start : RunStart} {step : BlockStep} {limits
     have next := ChainHolds.of_stateTransitionAcross (conditions.spend priorLe) fits
       (covers.spend priorLe) inclusion withdrawable activationIncrement delays
       (priorHolds priorLe ((Nat.div_le_div_right later.le).trans blockWithin))
-      bounded blockLe blockWithin signers reserve computed
+      bounded blockLe blockWithin signers pqOpen computed
     rw [RunStart.spend_spend, BlockStep.spend_spend] at next
     rw [← Nat.add_assoc]
     exact next
@@ -124,10 +124,7 @@ theorem ChainHolds.of_chainReaches {start : RunStart} {step : BlockStep} {limits
 
 The epoch of its last slot is at most the first epoch of the chain plus the number of epochs.
 
-It takes the hypotheses on the signers, the draws, the sizes and the epoch limit.
-
-From PQ it takes `ReserveFree`, which makes it vacuous at PQ whenever the reserve earns, until
-L5's reserve charge removes it. -/
+It takes the hypotheses on the signers, the draws, the sizes and the epoch limit. -/
 private theorem advanceSlotsAcross_chain
     [∀ fork, Serialization.Ssz.LawfulSszType (BeaconState preset fork)]
     [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
@@ -135,45 +132,48 @@ private theorem advanceSlotsAcross_chain
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]
     {start : RunStart} {step : BlockStep} {budget epochs lastEpoch startEpoch blocks : Nat}
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
-    (fits : startEpoch + epochs ≤ lastEpoch) (delays : config.UpgradeDelayFits)
-    (quotients : config.PqQuotientsFit) :
+    (fits : startEpoch + epochs ≤ lastEpoch) (delays : config.UpgradeDelayFits) :
     ∀ (count : Nat) {forked : ForkedBeaconState preset},
       ChainHolds config start step budget startEpoch blocks forked.state →
       (forked.state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs →
       SignersAtEnds config checks forked count →
       DrawsEnd config checks forked count → StatesSized config checks forked count →
-      EpochLimitBeforeAltair forked count → ReserveFree config checks forked count →
+      EpochLimitBeforeAltair forked count → PqUpgradesTotal config checks forked count →
       EpochsBeforePq config checks forked count →
       ∃ after, advanceSlotsAcross config checks count forked = .ok after ∧
         ChainHolds config start step budget startEpoch blocks after.state :=
-  fun count _ holds within signers draws sized limit reserve beforePq =>
+  fun count _ holds within signers draws sized limit pqTotal beforePq =>
   advanceSlotsAcross_of_step
     (Holds := fun f => ChainHolds config start step budget startEpoch blocks f.state)
     (Ahead := fun f =>
       ((f.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
-        ∀ cached, processSlot f.state = .ok cached → SignersWithinActive cached) ∧
+        ∀ cached, processSlot f.state = .ok cached → f.fork < .pq → SignersWithinActive cached) ∧
       ((f.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
         ∀ cached, processSlot f.state = .ok cached → EpochDrawsEnd config checks cached) ∧
       (∀ advanced, advanceSlot config checks f.state = .ok advanced →
         ∀ upgrading, UpgradesPass config checks ⟨f.fork, advanced⟩ upgrading →
           upgradeDue config upgrading = true → UpgradeDrawsEnd upgrading) ∧
       (.glamsterdam ≤ f.fork → Serialization.Ssz.SszType.Sized f.state) ∧
-      ((f.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
-        ∀ cached, processSlot f.state = .ok cached → .pq ≤ f.fork →
-          preset.reserveIssuanceAt config cached = 0) ∧
+      (∀ advanced, advanceSlot config checks f.state = .ok advanced →
+        ∀ upgrading, UpgradesPass config checks ⟨f.fork, advanced⟩ upgrading →
+          upgradeDue config upgrading = true →
+          ∀ pre : BeaconState preset .hegota, upgrading = ⟨.hegota, pre⟩ →
+            ∃ post, upgradeToPq config pre = .ok post) ∧
       ((f.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 → f.fork < .pq))
     (fun {forked} holds stepWithin ahead stepLimit => by
-      obtain ⟨stepSigners, stepDraws, stepUpgradeDraws, stepSized, stepReserve, stepEarly⟩ :=
+      obtain ⟨stepSigners, stepDraws, stepUpgradeDraws, stepSized, stepTotal, stepEarly⟩ :=
         ahead
       obtain ⟨next, nextOk⟩ := ChainHolds.advanceSlotAcross_exists_ok conditions fits holds
-        stepSized stepWithin stepSigners stepReserve stepEarly quotients stepDraws stepUpgradeDraws
-        stepLimit
+        stepSized stepWithin stepSigners stepEarly stepDraws
+        (fun a ao u p d _ => stepUpgradeDraws a ao u p d) stepTotal stepLimit
+      -- Each epoch that the slot ends is before PQ, so the PQ assumption is never read.
       exact ⟨next, nextOk, ChainHolds.of_advanceSlotAcross conditions fits holds stepWithin
-        stepSigners stepReserve (fun _ => delays) nextOk⟩)
+        stepSigners (fun boundary _ _ pq => absurd pq (Nat.not_le_of_lt (stepEarly boundary)))
+        (fun _ => delays) nextOk⟩)
     count holds within (fun steps below reached reachedOk =>
       ⟨signers steps below reached reachedOk, (draws steps below reached reachedOk).1,
         (draws steps below reached reachedOk).2, sized steps below reached reachedOk,
-        reserve steps below reached reachedOk, beforePq steps below reached reachedOk⟩) limit
+        pqTotal steps below reached reachedOk, beforePq steps below reached reachedOk⟩) limit
 
 /-- Every slot advance within the epochs of a chain succeeds, from a state of the chain.
 
@@ -181,10 +181,7 @@ It keeps the facts of the chain, with the same count of blocks.
 
 At the end of each epoch on the way, the signers hold at most the active balance.
 
-The draws end, the states on the way are sized, and before Altair the advance ends in time.
-
-From PQ it takes `ReserveFree`, which makes it vacuous at PQ whenever the reserve earns, until
-L5's reserve charge removes it. -/
+The draws end, the states on the way are sized, and before Altair the advance ends in time. -/
 theorem ChainHolds.processSlotsAcross_exists_ok
     [∀ fork, Serialization.Ssz.LawfulSszType (BeaconState preset fork)]
     [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
@@ -194,7 +191,6 @@ theorem ChainHolds.processSlotsAcross_exists_ok
     {forked : ForkedBeaconState preset} {slot : Slot}
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
     (fits : startEpoch + epochs ≤ lastEpoch) (delays : config.UpgradeDelayFits)
-    (quotients : config.PqQuotientsFit)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
     (later : forked.state.slot < slot)
     (within : slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
@@ -202,14 +198,15 @@ theorem ChainHolds.processSlotsAcross_exists_ok
     (draws : DrawsEnd config checks forked (slot.toNat - forked.state.slot.toNat))
     (sized : StatesSized config checks forked (slot.toNat - forked.state.slot.toNat))
     (limit : EpochLimitBeforeAltair forked (slot.toNat - forked.state.slot.toNat))
-    (reserve : ReserveFree config checks forked (slot.toNat - forked.state.slot.toNat))
+    -- Each upgrade to PQ meets the conditions of its totality.
+    (pqTotal : PqUpgradesTotal config checks forked (slot.toNat - forked.state.slot.toNat))
     (beforePq : EpochsBeforePq config checks forked (slot.toNat - forked.state.slot.toNat)) :
     ∃ after, processSlotsAcross config checks forked slot = .ok after ∧
       ChainHolds config start step budget startEpoch blocks after.state := by
   have ahead := UInt64.lt_iff_toNat_lt.mp later
-  obtain ⟨after, afterOk, afterHolds⟩ := advanceSlotsAcross_chain conditions fits delays quotients
+  obtain ⟨after, afterOk, afterHolds⟩ := advanceSlotsAcross_chain conditions fits delays
     (slot.toNat - forked.state.slot.toNat) holds (by rwa [Nat.add_sub_cancel' ahead.le])
-    signers draws sized limit reserve beforePq
+    signers draws sized limit pqTotal beforePq
   refine ⟨after, ?_, afterHolds⟩
   have ensured : ensure (forked.state.slot < slot)
       (TransitionError.slotNotAfter slot forked.state.slot) = .ok () := ensure_ok_iff.mpr later
@@ -224,10 +221,7 @@ What its blocks spend is within the allowance.
 
 The state that the advance returns keeps the facts of the chain, with its blocks counted.
 
-What the blocks spent moves there from the allowance into the start.
-
-From PQ it takes `ReserveFree`, which makes it vacuous at PQ whenever the reserve earns, until
-L5's reserve charge removes it. -/
+What the blocks spent moves there from the allowance into the start. -/
 theorem processSlotsAcross_exists_ok_of_chain
     [∀ fork, Serialization.Ssz.LawfulSszType (BeaconState preset fork)]
     [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
@@ -246,10 +240,8 @@ theorem processSlotsAcross_exists_ok_of_chain
     -- The increment is at most the least balance to activate.
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
     (delays : config.UpgradeDelayFits)
-    -- The quotients that PQ reads fit.
-    (quotients : config.PqQuotientsFit)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
-    (reaches : ChainReaches config checks limits forked count spent reached)
+    (reaches : ChainReaches config checks limits budget forked count spent reached)
     -- The blocks of the chain spend at most the allowance.
     (spentLe : spent ≤ step.allowance)
     (later : reached.state.slot < slot)
@@ -261,7 +253,8 @@ theorem processSlotsAcross_exists_ok_of_chain
     -- The states of the advance are sized.
     (sized : StatesSized config checks reached (slot.toNat - reached.state.slot.toNat))
     (limit : EpochLimitBeforeAltair reached (slot.toNat - reached.state.slot.toNat))
-    (reserve : ReserveFree config checks reached (slot.toNat - reached.state.slot.toNat))
+    -- Each upgrade to PQ meets the conditions of its totality.
+    (pqTotal : PqUpgradesTotal config checks reached (slot.toNat - reached.state.slot.toNat))
     (beforePq : EpochsBeforePq config checks reached (slot.toNat - reached.state.slot.toNat)) :
     ∃ after, processSlotsAcross config checks reached slot = .ok after ∧
       ChainHolds config (start.spend spent) (step.spend spent) budget startEpoch
@@ -269,9 +262,9 @@ theorem processSlotsAcross_exists_ok_of_chain
   have reachedWithin :
       reached.state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs :=
     (Nat.div_le_div_right (UInt64.lt_iff_toNat_lt.mp later).le).trans within
-  exact ChainHolds.processSlotsAcross_exists_ok (conditions.spend spentLe) fits delays quotients
+  exact ChainHolds.processSlotsAcross_exists_ok (conditions.spend spentLe) fits delays
     (ChainHolds.of_chainReaches conditions fits covers inclusion withdrawable activationIncrement
-      delays holds reaches spentLe reachedWithin) later within signers draws sized limit reserve
+      delays holds reaches spentLe reachedWithin) later within signers draws sized limit pqTotal
       beforePq
 
 /-! ## Mainnet -/
@@ -539,10 +532,7 @@ The chain starts from a state that keeps the facts of a chain, with the mainnet 
 
 The budget of effective balances is `2^57` Gwei.
 
-It takes the hypotheses of the general theorem: signers, draws, sizes and the epoch limit.
-
-From PQ it takes `ReserveFree`, which makes it vacuous at PQ whenever the reserve earns, until
-L5's reserve charge removes it. -/
+It takes the hypotheses of the general theorem: signers, draws, sizes and the epoch limit. -/
 theorem processSlotsAcross_exists_ok_of_chain_mainnet {startEpoch blocks count : Nat}
     {spent : ChainSpend}
     {forked reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
@@ -550,7 +540,8 @@ theorem processSlotsAcross_exists_ok_of_chain_mainnet {startEpoch blocks count :
     (early : startEpoch ≤ 2 ^ 40)
     (holds : ChainHolds Config.mainnet (RunStart.mainnet startEpoch) BlockStep.mainnet (2 ^ 57)
       startEpoch blocks forked.state)
-    (reaches : ChainReaches Config.mainnet checks BlockLimits.mainnet forked count spent reached)
+    (reaches : ChainReaches Config.mainnet checks BlockLimits.mainnet (2 ^ 57) forked count spent
+      reached)
     -- The blocks of the chain spend at most the mainnet allowance.
     (spentLe : spent ≤ BlockStep.mainnet.allowance)
     (later : reached.state.slot < slot)
@@ -560,7 +551,9 @@ theorem processSlotsAcross_exists_ok_of_chain_mainnet {startEpoch blocks count :
     (draws : DrawsEnd Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat))
     (sized : StatesSized Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat))
     (limit : EpochLimitBeforeAltair reached (slot.toNat - reached.state.slot.toNat))
-    (reserve : ReserveFree Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat))
+    -- Each upgrade to PQ meets the conditions of its totality.
+    (pqTotal : PqUpgradesTotal Config.mainnet checks reached
+      (slot.toNat - reached.state.slot.toNat))
     (beforePq : EpochsBeforePq Config.mainnet checks reached
       (slot.toNat - reached.state.slot.toNat)) :
     ∃ after, processSlotsAcross Config.mainnet checks reached slot = .ok after ∧
@@ -569,8 +562,8 @@ theorem processSlotsAcross_exists_ok_of_chain_mainnet {startEpoch blocks count :
         (BlockStep.mainnet.spend spent) (2 ^ 57) startEpoch (blocks + count) after.state :=
   processSlotsAcross_exists_ok_of_chain (chainConditions_mainnet early) (Nat.le_refl _)
     (blockStep_covers_mainnet startEpoch) (by decide) (by decide) (by decide)
-    Config.upgradeDelayFits_mainnet Config.pqQuotientsFit_mainnet holds reaches spentLe later
-    within signers draws sized limit reserve beforePq
+    Config.upgradeDelayFits_mainnet holds reaches spentLe later
+    within signers draws sized limit pqTotal beforePq
 
 /-- A state that keeps the facts of a run keeps those of a chain with any step, before any block.
 
@@ -594,7 +587,7 @@ theorem RunHolds.toChainHolds_step {start : RunStart} {step : BlockStep} {budget
     simp [RunStart.afterChain, RunStart.afterBlocks]
   refine ⟨chain.started, chain.invariant, chain.shaped, chain.wellFormed, chain.resolved,
     chain.early, chain.voted, chain.counted, ?_, ⟨0, 0, ?_⟩, chain.exiting, chain.queued,
-    chain.flagged, chain.registrations⟩
+    chain.flagged, chain.registrations, chain.inRange, chain.ring⟩
   · rw [raised]
     exact holds.bounded.raise (by omega) (Nat.le_add_right _ _)
   · exact ChainCharge.zero holds.bounded.supply holds.bounded.slashed
@@ -606,14 +599,11 @@ The blocks of the chain spend at most the mainnet allowance.
 
 The advance ends at most 6500 epochs past the epoch of the witness.
 
-It takes the hypotheses of the general theorem: signers, draws, sizes and the epoch limit.
-
-From PQ it takes `ReserveFree`, which makes it vacuous at PQ whenever the reserve earns, until
-L5's reserve charge removes it. -/
+It takes the hypotheses of the general theorem: signers, draws, sizes and the epoch limit. -/
 theorem processSlotsAcross_exists_ok_of_chain_altairWitnessState {count : Nat}
     {spent : ChainSpend} {reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
-    (reaches : ChainReaches Config.mainnet checks BlockLimits.mainnet ⟨.altair, altairWitnessState⟩
-      count spent reached)
+    (reaches : ChainReaches Config.mainnet checks BlockLimits.mainnet (2 ^ 57)
+      ⟨.altair, altairWitnessState⟩ count spent reached)
     (spentLe : spent ≤ BlockStep.mainnet.allowance)
     (later : reached.state.slot < slot)
     (within : slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ 74240 + 6500)
@@ -621,7 +611,9 @@ theorem processSlotsAcross_exists_ok_of_chain_altairWitnessState {count : Nat}
     (draws : DrawsEnd Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat))
     (sized : StatesSized Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat))
     (limit : EpochLimitBeforeAltair reached (slot.toNat - reached.state.slot.toNat))
-    (reserve : ReserveFree Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat))
+    -- Each upgrade to PQ meets the conditions of its totality.
+    (pqTotal : PqUpgradesTotal Config.mainnet checks reached
+      (slot.toNat - reached.state.slot.toNat))
     (beforePq : EpochsBeforePq Config.mainnet checks reached
       (slot.toNat - reached.state.slot.toNat)) :
     ∃ after, processSlotsAcross Config.mainnet checks reached slot = .ok after ∧
@@ -630,7 +622,7 @@ theorem processSlotsAcross_exists_ok_of_chain_altairWitnessState {count : Nat}
   have result := processSlotsAcross_exists_ok_of_chain_mainnet (by decide)
     (runHolds_altairWitnessState.toChainHolds_step (step := BlockStep.mainnet)
       altairWitness_effective) reaches spentLe
-    later within signers draws sized limit reserve beforePq
+    later within signers draws sized limit pqTotal beforePq
   rwa [Nat.zero_add] at result
 
 end EthLib.Consensus
