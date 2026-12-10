@@ -1704,6 +1704,146 @@ theorem Run.totalActive_of_same_epoch {x y : ForkedBeaconState preset}
     (tail.effectiveKept_of_same_epoch same) (fun pq pq' => sets pq pq' _) inRange inRangeAfter
     (by rw [tail.fork_of_same_epoch same])
 
+/-- The positions of a list of validators, counted from `k`, that are active at an epoch. -/
+private theorem filterMap_zipIdx_active (e : Epoch) (l : List Validator) (k : Nat) :
+    (l.zipIdx k).filterMap (fun (v, i) => if isActiveValidator v e then some i else none) =
+      (List.range' k l.length).filter
+        (fun i => ((l[i - k]?).map (isActiveValidator · e)).getD false) := by
+  induction l generalizing k with
+  | nil => rfl
+  | cons v l ih =>
+    rw [List.zipIdx_cons, List.filterMap_cons, List.length_cons, List.range'_succ,
+      List.filter_cons, ih (k + 1)]
+    -- Past the head, a position reads the tail one place earlier.
+    have tail : (List.range' (k + 1) l.length).filter
+          (fun i => ((l[i - (k + 1)]?).map (isActiveValidator · e)).getD false) =
+        (List.range' (k + 1) l.length).filter
+          (fun i => (((v :: l)[i - k]?).map (isActiveValidator · e)).getD false) := by
+      apply List.filter_congr
+      intro i member
+      have later : k + 1 ≤ i := (List.mem_range'_1.mp member).1
+      have shift : i - k = (i - (k + 1)) + 1 := by omega
+      rw [shift, List.getElem?_cons_succ]
+    rw [tail]
+    by_cases active : isActiveValidator v e <;> simp [active]
+
+/-- The active positions of a state at an epoch, in order. -/
+private theorem activePositions_eq (st : BeaconState preset f) (e : Epoch) :
+    st.validators.data.toList.zipIdx.filterMap
+        (fun (v, i) => if isActiveValidator v e then some i else none) =
+      (List.range' 0 st.validators.data.size).filter (fun i => isActiveAt st e i) := by
+  rw [filterMap_zipIdx_active, Array.length_toList]
+  apply List.filter_congr
+  intro i _
+  simp [isActiveAt, Array.getElem?_toList]
+
+/-- Two states with the same activity at one epoch, the same effective balance at each position
+of the first, and a registry that grows, read the same total active stake, errors included. -/
+private theorem getTotalActiveStake_congr {s t : BeaconState preset f}
+    (epoch : getCurrentEpoch t = getCurrentEpoch s)
+    (active : ActiveKept (getCurrentEpoch s) s t)
+    (effective : ∀ i, i < s.validators.data.size → effectiveAt ⟨f, t⟩ i = effectiveAt ⟨f, s⟩ i)
+    (grows : s.validators.data.size ≤ t.validators.data.size) :
+    getTotalActiveStake t = getTotalActiveStake s := by
+  classical
+  -- The registry grows only by validators inactive at the epoch.
+  have positions : (List.range' 0 t.validators.data.size).filter
+        (fun i => isActiveAt t (getCurrentEpoch s) i) =
+      (List.range' 0 s.validators.data.size).filter
+        (fun i => isActiveAt s (getCurrentEpoch s) i) := by
+    obtain ⟨extra, sized⟩ : ∃ extra, t.validators.data.size = s.validators.data.size + extra :=
+      ⟨_, (Nat.add_sub_cancel' grows).symm⟩
+    rw [sized, ← List.range'_append, List.filter_append, Nat.one_mul, Nat.zero_add]
+    have none : (List.range' s.validators.data.size extra).filter
+        (fun i => isActiveAt t (getCurrentEpoch s) i) = [] := by
+      apply List.filter_eq_nil_iff.mpr
+      intro i member
+      have outside : s.validators.data.size ≤ i := by
+        have := (List.mem_range'_1.mp member).1
+        omega
+      rw [active _ (UInt64.le_refl _) i]
+      simp [isActiveAt, Array.getElem?_eq_none outside]
+    rw [none, List.append_nil]
+    exact List.filter_congr fun i _ => by rw [active _ (UInt64.le_refl _) i]
+  unfold getTotalActiveStake
+  simp only [epoch, activePositions_eq, positions]
+  cases listed : (((List.range' 0 s.validators.data.size).filter
+      (fun i => isActiveAt s (getCurrentEpoch s) i)).mapM Uint64.ofNatChecked) with
+  | error e => rfl
+  | ok indices =>
+    simp only [liftArith, Except.mapError, bind, Except.bind]
+    -- Each index is a position of the first registry.
+    have inRange : ∀ i ∈ indices, i.toNat < s.validators.data.size := by
+      intro i member
+      obtain ⟨n, inList, value⟩ := mapM_ok_mem listed i member
+      have := (List.mem_range'_1.mp (List.mem_filter.mp inList).1).2
+      rw [(Uint64.ofNatChecked_ok_iff.mp value).2]
+      omega
+    have noneT : indices.find? (t.validators.data.size ≤ ·.toNat) = none := by
+      apply List.find?_eq_none.mpr
+      intro i member
+      have := inRange i member
+      simp only [decide_eq_true_eq]
+      omega
+    have noneS : indices.find? (s.validators.data.size ≤ ·.toNat) = none := by
+      apply List.find?_eq_none.mpr
+      intro i member
+      have := inRange i member
+      simp only [decide_eq_true_eq]
+      omega
+    have sum : Models.stake (fun i => balanceAt t i.toNat) indices.toFinset =
+        Models.stake (fun i => balanceAt s i.toNat) indices.toFinset :=
+      Finset.sum_congr rfl fun i member =>
+        effective i.toNat (inRange i (List.mem_toFinset.mp member))
+    simp only [getTotalBalance, noneT, noneS, sumMarked_markIndices_eq_stake, sum]
+
+/-- Within one epoch, a run keeps the activity of every position at that epoch. -/
+private theorem Run.activeKept_of_same_epoch {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y)
+    (same : getCurrentEpoch y.state = getCurrentEpoch x.state) :
+    ActiveKept (getCurrentEpoch x.state) x.state y.state := by
+  refine Run.induction_of_same_epoch (fun z _ => getCurrentEpoch z.state = getCurrentEpoch x.state →
+      ActiveKept (getCurrentEpoch x.state) x.state z.state)
+    (fun _ => ActiveKept.refl _ _) ?_ ?_ tail same same
+  · intro _ s t _ _ _ ok _ prior epoch
+    obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
+    have slot := (frame_processBlock run.processedOk).slot
+    have before : getCurrentEpoch s = getCurrentEpoch x.state := by
+      rw [← epoch]; simp only [getCurrentEpoch, slot]
+    exact (prior before).trans ((activeKept_processBlock run.processedOk).mono
+      (before ▸ getCurrentEpoch_le_activityFixedEpoch s))
+  · intro _ _ _ _ _ _ lastEq cachedOk kept prior epoch
+    subst lastEq
+    obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
+    exact prior (kept.symm.trans epoch)
+
+/-- Within one epoch, every state reads the same base reward total, errors included.
+
+Before PQ it is the total active balance; from PQ it is the stake of every active validator. -/
+theorem Run.baseRewardTotal_of_same_epoch {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y)
+    (same : getCurrentEpoch y.state = getCurrentEpoch x.state) :
+    getBaseRewardTotal config y.state = getBaseRewardTotal config x.state := by
+  have fork := tail.fork_of_same_epoch same
+  have effective := tail.effectiveKept_of_same_epoch same
+  have active := tail.activeKept_of_same_epoch same
+  have grows := registryGrows_of_chainSteps tail.chainSteps
+  by_cases pq : Fork.pq ≤ x.fork
+  · obtain ⟨f, s⟩ := x
+    obtain ⟨h, t⟩ := y
+    dsimp only at fork same effective active grows pq ⊢
+    subst fork
+    simp only [getBaseRewardTotal, pq, ↓reduceIte]
+    exact getTotalActiveStake_congr same active effective grows
+  · have before : x.fork < .pq := Nat.lt_of_not_le pq
+    have total := tail.totalActive_of_same_epoch same (.of_lt before _)
+    obtain ⟨f, s⟩ := x
+    obtain ⟨h, t⟩ := y
+    dsimp only at fork pq total ⊢
+    subst fork
+    simp only [getBaseRewardTotal, pq, ↓reduceIte]
+    exact total
+
 /-- Within one epoch, an existing index cannot gain effective balance. -/
 theorem Run.effectiveAt_le_of_same_epoch {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
