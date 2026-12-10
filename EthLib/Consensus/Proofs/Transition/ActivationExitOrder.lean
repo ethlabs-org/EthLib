@@ -7,6 +7,7 @@ public import EthLib.Consensus.Proofs.Transition.PqUnqueuedExit
 public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.EpochPending
 import EthLib.Consensus.Proofs.Transition.PqSeatWrites
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 import EthLib.Consensus.Proofs.Churn
 import EthLib.Consensus.Proofs.Time
 import Batteries.Data.UInt
@@ -1376,32 +1377,109 @@ private theorem upgradePqOne {epoch finalized : Epoch} {registered : Bool} {v w 
       · exact old
       · rw [wdLe unslashed]; omega
 
-/-- The upgrade to PQ at its fork epoch keeps the properties, up to the exits it lowers. -/
+/-- A position the consolidation merge keeps up to its credentials and effective balance.
+
+Every property here reads only the epochs and the slashed flag, so they carry over. -/
+private theorem mergeKept_eq {e : Epoch} {v m : Validator}
+    (keep : MergeKeep (preset := preset) e v m)
+    (exits : m.exitEpoch = v.exitEpoch ∧ m.withdrawableEpoch = v.withdrawableEpoch) :
+    m = ⟨v.pubkey, m.withdrawalCredentials, m.effectiveBalance, v.slashed,
+      v.activationEligibilityEpoch, v.activationEpoch, v.exitEpoch, v.withdrawableEpoch⟩ := by
+  obtain ⟨key, slashed, activation, eligibility, -, -, -⟩ := keep
+  obtain ⟨exit, withdrawable⟩ := exits
+  cases m
+  cases v
+  simp only at key slashed activation eligibility exit withdrawable
+  subst key slashed activation eligibility exit withdrawable
+  rfl
+
+/-- The upgrade to PQ at its fork epoch keeps the properties, up to the exits it lowers.
+
+It first merges each consolidation entry.
+
+A merged position keeps its epochs, or is a source that exits and is withdrawable at once.
+
+Such a source then exits at the PQ fork epoch, an exit PQ assigned outside the queue. -/
 private theorem upgradePq {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
     (due : getCurrentEpoch pre = config.PQ_FORK_EPOCH)
     (frame : UpgradeFrame config pre post) (ok : upgradeToPq config pre = .ok post) :
     Kept config pre post := by
-  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators ok)
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
+  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators ok merge)
+  obtain ⟨mergedSize, -, positions⟩ := mergeConsolidationRegistrations_positions merge
+  have mergedEpoch := mergeConsolidationRegistrations_epoch merge
+  have mergedFinalized : merged.finalizedCheckpoint = pre.finalizedCheckpoint := by
+    obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
+    rfl
   have epochEq : getCurrentEpoch post = getCurrentEpoch pre := by
     simp only [getCurrentEpoch, frame.slot]
-  have pull : ∀ w ∈ post.validators.data, ∃ v ∈ pre.validators.data,
+  -- Each validator after the upgrade comes from one of `pre`, through the merge.
+  have pull : ∀ w ∈ post.validators.data, ∃ v ∈ pre.validators.data, ∃ m,
+      MergeKeep (preset := preset) (getCurrentEpoch pre) v m ∧
       ∃ registered, upgradePqValidator (getCurrentEpoch pre) pre.finalizedCheckpoint.epoch
-        config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY registered v = .ok w := by
+        config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY registered m = .ok w := by
     intro w member
     obtain ⟨i, inside, rfl⟩ := Array.mem_iff_getElem.mp member
-    exact ⟨_, Array.getElem_mem (size ▸ inside), _, each i (size ▸ inside) inside⟩
+    have insideMerged : i < merged.validators.data.size := size ▸ inside
+    have insidePre : i < pre.validators.data.size := mergedSize ▸ insideMerged
+    obtain ⟨m, found, keep⟩ := positions i _ (Array.getElem?_eq_getElem insidePre)
+    have read : merged.validators.data[i] = m :=
+      Option.some.inj ((Array.getElem?_eq_getElem insideMerged).symm.trans found)
+    have role := each i insideMerged inside
+    rw [mergedEpoch, mergedFinalized, read] at role
+    exact ⟨_, Array.getElem_mem insidePre, m, keep, _, role⟩
+  -- A merge source exits at the upgrade epoch, the PQ fork epoch, outside the queue.
+  have sourceUnq : ∀ {m w : Validator} {registered : Bool},
+      m.exitEpoch = getCurrentEpoch pre →
+      upgradePqValidator (getCurrentEpoch pre) pre.finalizedCheckpoint.epoch
+        config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY registered m = .ok w →
+      Unq config .pq w := by
+    intro m w registered exit one
+    refine ⟨Nat.le_refl _, .inr ?_⟩
+    rcases upgradePqValidator_exit one with same | lowered
+    · rw [same, exit, due]
+    · rw [lowered, exit, Std.min_self, due]
+  -- A merge source is withdrawable when it exits, so it meets the upper bound of Heze.
+  have sourceUpper : ∀ {m : Validator}, m.exitEpoch = getCurrentEpoch pre →
+      m.withdrawableEpoch = getCurrentEpoch pre → Upper config .hegota m := by
+    intro m exit withdrawable
+    refine ⟨fun far => by rw [withdrawable, ← exit, far], fun _ _ => .inl ?_⟩
+    rw [withdrawable, exit]
+    exact Nat.le_add_right _ _
   refine ⟨fun h w member => ?_, fun fits h w member => ?_, fun h w member => ?_,
     by rw [frame.finalized]; exact UInt64.le_refl _,
     fun _ _ => by rw [epochEq, due]; exact UInt64.le_refl _,
     fun _ h w member => ?_, fun h w member => ?_, fun g h w member => ?_⟩ <;>
-    obtain ⟨v, old, _, one⟩ := pull w member
-  · exact (upgradePqOne (preset := preset) due one).1 (h v old)
-  · exact (upgradePqOne (preset := preset) due one).2.1
+    obtain ⟨v, old, m, keep, _, one⟩ := pull w member <;>
+    rcases keep.2.2.2.2.2.1 with kept | ⟨exit, withdrawable⟩
+  · rw [mergeKept_eq keep kept] at one
+    exact (upgradePqOne (preset := preset) due one).1 (h v old)
+  · exact .inr (sourceUnq exit one)
+  · rw [mergeKept_eq keep kept] at one
+    exact (upgradePqOne (preset := preset) due one).2.1
       (fits (by decide) (Nat.le_refl _)) (h v old)
-  · exact (upgradePqOne (preset := preset) due one).2.2.1 (h v old)
-  · rw [frame.finalized, epochEq]; exact (upgradePqOne (preset := preset) due one).2.2.2.1 (h v old)
-  · exact (upgradePqOne (preset := preset) due one).2.2.2.2.1 (h v old)
-  · rw [epochEq]; exact (upgradePqOne (preset := preset) due one).2.2.2.2.2 (h v old)
+  · exact .inr (sourceUnq exit one)
+  · rw [mergeKept_eq keep kept] at one
+    exact (upgradePqOne (preset := preset) due one).2.2.1 (h v old)
+  · exact .inr (sourceUnq exit one)
+  -- The eligibility reads the activation epochs, which the merge keeps.
+  · rw [frame.finalized, epochEq]
+    refine (upgradePqOne (preset := preset) due one).2.2.2.1 ?_
+    obtain ⟨-, -, activation, eligibility, -⟩ := keep
+    have held := h v old
+    simpa only [Elig, LateElig, activation, eligibility] using held
+  · rw [frame.finalized, epochEq]
+    refine (upgradePqOne (preset := preset) due one).2.2.2.1 ?_
+    obtain ⟨-, -, activation, eligibility, -⟩ := keep
+    have held := h v old
+    simpa only [Elig, LateElig, activation, eligibility] using held
+  · rw [mergeKept_eq keep kept] at one
+    exact (upgradePqOne (preset := preset) due one).2.2.2.2.1 (h v old)
+  · exact (upgradePqOne (preset := preset) due one).2.2.2.2.1 (sourceUpper exit withdrawable)
+  · rw [epochEq]
+    rw [mergeKept_eq keep kept] at one
+    exact (upgradePqOne (preset := preset) due one).2.2.2.2.2 (h v old)
+  · exact .inr (sourceUnq exit one)
 
 private theorem upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}

@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.Invariants
 public import EthLib.Consensus.Proofs.Transition.Upgrade
 public import EthLib.Consensus.Proofs.Transition.ForkBoundary
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 
 /-!
 # Preservation of the deposit carry
@@ -169,16 +170,23 @@ private theorem kept_upgradeNext {s : ForkedBeaconState preset}
   · obtain ⟨_, upgraded, rfl⟩ := ok
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     rfl
-  -- PQ copies the carry of the Heze state into its first state.
+  -- PQ merges the consolidation entries, which writes no carry, copies the carry of the merged
+  -- Heze state into its first state, and restarts only the departure queues.
   · obtain ⟨_, upgraded, rfl⟩ := ok
-    simp only [upgradeToPq, bind_ok_iff] at upgraded
-    obtain ⟨_, _, _, _, upgraded⟩ := upgraded
-    split at upgraded
-    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, exists_eq_left'] at upgraded
+    simp only [upgradeToPq, bind_ok_iff, liftAccessor_ok] at upgraded
+    obtain ⟨merged, mergedOk, post, postOk, restarted⟩ := upgraded
+    obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape mergedOk
+    simp only [restartDepartureQueues, bind_ok_iff, pure, Except.pure, Except.ok.injEq]
+      at restarted
+    obtain ⟨_, _, _, _, _, _, rfl⟩ := restarted
+    simp only [upgradeToPqMerged, bind_ok_iff] at postOk
+    obtain ⟨_, _, _, _, postOk⟩ := postOk
+    split at postOk
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, exists_eq_left'] at postOk
       -- A lookahead drawn after the copy, as from 8bcc4c8f3, writes only the lookahead.
-      obtain ⟨_, _, rfl⟩ := upgraded
+      obtain ⟨_, _, rfl⟩ := postOk
       rfl
-    · cases upgraded
+    · cases postOk
 
 /-- The upgrades of a slot keep the deposit carry, at every fork. -/
 theorem depositCarry_processUpgrades {s t : ForkedBeaconState preset}

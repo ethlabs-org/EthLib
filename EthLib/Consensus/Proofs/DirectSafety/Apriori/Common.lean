@@ -216,7 +216,8 @@ private theorem selected_call_absence {g x y : ForkedBeaconState preset}
   -- Across the run an assigned exit is kept or lowered, at every fork.
   --
   -- An earlier exit only sharpens the clash with recent activity.
-  obtain ⟨v, read, life⟩ := pre.registryLifecycleTo.validators i old found
+  obtain ⟨v, read, life⟩ :=
+    (pre.registryLifecycleTo_of_genesis shared genesis).validators i old found
   obtain ⟨w, wRead, keySame⟩ := validators_getElem?_of_validatorKeys_prefix
     (validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps).1 found
   have equal : w = v := Option.some.inj (wRead.symm.trans read)

@@ -13,6 +13,7 @@ import EthLib.Consensus.Proofs.Transition.Genesis
 import EthLib.Consensus.Proofs.Transition.Withdrawals
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.Invariants
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 -- The epoch proof reads `eligibleKept_stage` and `EligibleKept.push`, private theorems there.
 import all EthLib.Consensus.Proofs.Transition.EligibilityAssigned
 import Batteries.Data.UInt
@@ -524,7 +525,7 @@ theorem activatedEligible_processBlock (pq : .pq ≤ fork) {engine : ExecutionEn
 theorem appendedEligible_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     AppendedEligible pre post :=
-  .of_size (Nat.le_of_eq (computeValidators_spec (upgradeToPq_validators ok)).1)
+  .of_size (Nat.le_of_eq (upgradeToPq_validators_size ok))
 
 /-- Genesis gives Q at every index, with no premise.
 

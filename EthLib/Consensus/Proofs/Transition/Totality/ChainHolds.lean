@@ -17,6 +17,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.Slot
 public import EthLib.Consensus.Proofs.Transition.Totality.SupplyBlock
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.UpgradePq
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 import Std.Data.TreeSet.Lemmas
 import EthLib.Consensus.Proofs.ForkSchedule
 
@@ -986,15 +987,55 @@ private theorem departs_upgradePq {pre : BeaconState preset .hegota} {g : Fork}
   · simp only [min_toNat]
     omega
 
-/-- The upgrade to PQ keeps the count of departures since an epoch. -/
-private theorem departedSince_upgradePq {pre : BeaconState preset .hegota} {g : Fork}
-    {post : BeaconState preset g}
-    (assigned : computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre =
+/-- With registered validators unexited, the merge keeps each departure before the current epoch.
+
+It keeps each activation epoch, and changes an exit only from the far future to the current epoch.
+-/
+private theorem departs_merge {pre merged : BeaconState preset .hegota}
+    (merge : mergeConsolidationRegistrations pre = .ok merged)
+    (registered : RegisteredValidatorsEligible pre (by decide)) {y p : Nat}
+    (early : y < (getCurrentEpoch pre).toNat) : departs merged y p = departs pre y p := by
+  have bound := UInt64.toNat_lt (getCurrentEpoch pre)
+  have positions := mergeConsolidationRegistrations_positions merge
+  have sizeEq := positions.1
+  unfold departs isActiveAt
+  rcases Nat.lt_or_ge p pre.validators.data.size with hi | hi
+  rotate_left
+  · have before : pre.validators.data[p]? = none := Array.getElem?_eq_none hi
+    have after : merged.validators.data[p]? = none := Array.getElem?_eq_none (by omega)
+    simp [before, after]
+  obtain ⟨x, found, keep⟩ := positions.2.2 p _ (Array.getElem?_eq_getElem hi)
+  obtain ⟨x', found', exits⟩ :=
+    mergeConsolidationRegistrations_exits merge registered p _ (Array.getElem?_eq_getElem hi)
+  obtain rfl := Option.some.inj (found'.symm.trans found)
+  rw [found, Array.getElem?_eq_getElem hi]
+  simp only [Option.map_some, Option.getD_some]
+  apply Bool.eq_iff_iff.mpr
+  simp only [Bool.and_eq_true, Bool.not_eq_true']
+  rw [active_iff_toNat (by omega), ← Bool.not_eq_true, active_iff_toNat (by omega),
+    active_iff_toNat (by omega), ← Bool.not_eq_true, active_iff_toNat (by omega), keep.2.2.1]
+  rcases exits with ⟨exit, -⟩ | ⟨far, exit, -⟩
+  · rw [exit]
+  · -- No exit before, and the current epoch after: active alike at every earlier epoch.
+    rw [exit, far, far_toNat]
+    omega
+
+/-- The upgrade to PQ keeps the count of departures since an epoch.
+
+With registered validators unexited, the merge keeps each earlier departure.
+
+So does the assignment of epochs on the merged state. -/
+private theorem departedSince_upgradePq {pre merged : BeaconState preset .hegota} {g : Fork}
+    {post : BeaconState preset g} (merge : mergeConsolidationRegistrations pre = .ok merged)
+    (registered : RegisteredValidatorsEligible pre (by decide))
+    (assigned : computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY merged =
       .ok post.validators.data) (slot : post.slot = pre.slot)
     (first : Nat) : departedSince post first = departedSince pre first := by
   have epoch : getCurrentEpoch post = getCurrentEpoch pre := by
     simp only [getCurrentEpoch, slot]
-  have size := (computeValidators_spec assigned).1
+  have mergedEpoch := mergeConsolidationRegistrations_epoch merge
+  have size := (computeValidators_spec assigned).1.trans
+    (mergeConsolidationRegistrations_positions merge).1
   unfold departedSince
   rw [epoch]
   congr 1
@@ -1003,20 +1044,26 @@ private theorem departedSince_upgradePq {pre : BeaconState preset .hegota} {g : 
   rw [departingAt_eq_countP, departingAt_eq_countP, size]
   congr 1
   funext p
-  exact departs_upgradePq assigned (by omega)
+  rw [departs_upgradePq assigned (by rw [mergedEpoch]; omega),
+    departs_merge merge registered (by omega)]
 
 /-- The upgrades due at a slot keep the count of departures since an epoch.
 
 Before PQ they keep activity, and the upgrade to PQ changes no activity before its epoch. -/
 private theorem processUpgrades_departedSince {forked after : ForkedBeaconState preset}
-    (computed : processUpgrades config checks forked = .ok after) (first : Nat) :
+    (computed : processUpgrades config checks forked = .ok after) (first : Nat)
+    -- At Heze, each registered validator has no exit, so a consolidation source had none.
+    (registered : ∀ heze : .hegota ≤ forked.fork, forked.fork < .pq →
+      RegisteredValidatorsEligible forked.state heze) :
     departedSince after.state first = departedSince forked.state first :=
   (processUpgrades_induction
     (property := fun z => departedSince z.state first = departedSince forked.state first ∧
-      z.state.slot = forked.state.slot)
-    (fun {pre post} ⟨count, slot⟩ stepOk => by
+      z.state.slot = forked.state.slot ∧
+      ∀ heze : .hegota ≤ z.fork, z.fork < .pq → RegisteredValidatorsEligible z.state heze)
+    (fun {pre post} ⟨count, slot, held⟩ stepOk => by
       have slotNext := (upgradeFrame_upgradeNext stepOk).slot
-      refine ⟨?_, slotNext.trans slot⟩
+      refine ⟨?_, slotNext.trans slot, fun heze early =>
+        upgradeNext_registeredEligible stepOk heze early⟩
       by_cases early : post.val.fork < .pq
       · have epoch : getCurrentEpoch post.val.state = getCurrentEpoch pre.state := by
           simp only [getCurrentEpoch, slotNext]
@@ -1024,11 +1071,12 @@ private theorem processUpgrades_departedSince {forked after : ForkedBeaconState 
         exact departedSince_of_activeKept (activeKept_upgradeNext stepOk early)
           (congrArg UInt64.toNat epoch)
           (UInt64.le_iff_toNat_le.mp (getCurrentEpoch_le_activityFixedEpoch pre.state)) first
-      · obtain ⟨state, rfl, assigned⟩ :=
+      · obtain ⟨state, merged, rfl, merge, assigned⟩ :=
           upgradeNext_validators_of_pq stepOk (Nat.le_of_not_lt early)
         rw [← count]
-        exact departedSince_upgradePq assigned slotNext first)
-    ⟨rfl, rfl⟩ computed).1
+        exact departedSince_upgradePq merge
+          (held (Nat.le_refl _) (show Fork.hegota < .pq by decide)) assigned slotNext first)
+    ⟨rfl, rfl, registered⟩ computed).1
 
 /-- One slot keeps the facts of a chain, before the upgrades of the slot it reaches.
 
@@ -1372,7 +1420,7 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
   -- The upgrades keep who left the active set.
   --
   -- Before PQ they keep activity, and the upgrade to PQ preserves every departure before its epoch.
-  have departed := processUpgrades_departedSince computed startEpoch
+  have departed := processUpgrades_departedSince computed startEpoch holds.registrations
   have fresh : FreshCharge start step budget startEpoch blocks after.state whistled raised := by
     refine ⟨charge.quotient, slashedEq.trans_le charge.slashed, ?_, ?_⟩ <;>
       rw [epochEq, departed] <;> omega

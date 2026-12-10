@@ -5,6 +5,7 @@ import EthLib.Consensus.Proofs.Transition.SlashedFlags
 import EthLib.Consensus.Proofs.Transition.LookaheadActive
 import EthLib.Consensus.Proofs.DirectSafety.Apriori.BlockFold
 import EthLib.Consensus.Proofs.Preset
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 import Mathlib.Algebra.Order.Floor.Div
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDriftBound.Setting
 
@@ -1451,7 +1452,7 @@ theorem cap_values_aligned (aligned : MaxEffectiveBalancesAligned preset) :
     preset.MIN_ACTIVATION_BALANCE.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 ∧
     preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 :=
   ⟨by simpa [UInt64.toNat_mod] using congrArg UInt64.toNat aligned.2.1,
-    by simpa [UInt64.toNat_mod] using congrArg UInt64.toNat aligned.2.2⟩
+    by simpa [UInt64.toNat_mod] using congrArg UInt64.toNat aligned.2.2.1⟩
 
 /-- A key's cap is a whole number of increments. -/
 theorem capAt_aligned (aligned : MaxEffectiveBalancesAligned preset)
@@ -1479,32 +1480,35 @@ theorem capAt_aligned (aligned : MaxEffectiveBalancesAligned preset)
       getMaxEffectiveBalance]
     exact values.1
 
-/-- From Electra, the upgrades of a slot keep the withdrawal credentials at each position.
+/-- From Electra, the upgrades of a slot keep the first credential byte at each position.
 
-Before PQ they keep the registry, and the upgrade to PQ keeps the credentials at every old index. -/
+Before PQ they keep the registry.
+
+The upgrade to PQ keeps byte 0 at every old index.
+
+The merge writes only bytes 1 and 2, of a target raised above the Electra cap.
+
+The assignment of epochs keeps the credentials. -/
 private theorem processUpgrades_credentials {forked after : ForkedBeaconState preset}
     (electra : .pectra ≤ forked.fork) (computed : processUpgrades config checks forked = .ok after)
     {i : ℕ} {v : Validator} (found : forked.state.validators.data[i]? = some v) :
     ∃ w, after.state.validators.data[i]? = some w ∧
-      w.withdrawalCredentials = v.withdrawalCredentials := by
+      w.withdrawalCredentials[0] = v.withdrawalCredentials[0] := by
   refine (processUpgrades_induction (property := fun u => .pectra ≤ u.fork ∧
       ∃ w, u.state.validators.data[i]? = some w ∧
-        w.withdrawalCredentials = v.withdrawalCredentials)
+        w.withdrawalCredentials[0] = v.withdrawalCredentials[0])
     (fun {pre post} ⟨preElectra, w, read, same⟩ stepOk => ?_) ⟨electra, v, found, rfl⟩
     computed).2
   refine ⟨Nat.le_trans preElectra (Nat.le_of_lt post.2), ?_⟩
   by_cases pq : .pq ≤ post.val.fork
-  · -- The upgrade to PQ keeps the credentials at every index of the Heze registry.
-    have size := upgradeNext_validators_size_eq stepOk
-    obtain ⟨state, rfl, upgradedOk⟩ := upgradeNext_validators_of_pq stepOk pq
-    have hi : i < state.validators.data.size := (Array.getElem?_eq_some_iff.mp read).1
-    have ho : i < post.val.state.validators.data.size := by
-      simp only at size
-      omega
+  · -- The merge keeps byte 0, and the assignment of epochs keeps the credentials.
+    obtain ⟨state, merged, rfl, merge, upgradedOk⟩ := upgradeNext_validators_of_pq stepOk pq
+    obtain ⟨x, mergedRead, keep⟩ := (mergeConsolidationRegistrations_positions merge).2.2 i w read
+    obtain ⟨hi, rfl⟩ := Array.getElem?_eq_some_iff.mp mergedRead
+    have size := (computeValidators_spec upgradedOk).1
+    have ho : i < post.val.state.validators.data.size := by omega
     obtain ⟨-, credentials, -⟩ := computeValidators_kept upgradedOk i hi ho
-    have old : state.validators.data[i] = w :=
-      Option.some.inj ((Array.getElem?_eq_getElem hi).symm.trans read)
-    exact ⟨_, Array.getElem?_eq_getElem ho, credentials.trans (old ▸ same)⟩
+    exact ⟨_, Array.getElem?_eq_getElem ho, by rw [credentials, keep.2.2.2.2.1, same]⟩
   · rw [upgradeNext_validators_of_electra preElectra stepOk (Nat.lt_of_not_le pq)]
     exact ⟨w, read, same⟩
 
@@ -1533,7 +1537,9 @@ private theorem slot_compounding_kept {m n : ForkedBeaconState preset}
   obtain ⟨w, read, sameW⟩ := slotKept
   obtain ⟨u, readU, sameU⟩ :=
     processUpgrades_credentials (forked := ⟨m.fork, advanced⟩) electra upgraded read
-  exact ⟨u, readU, by unfold hasCompoundingWithdrawalCredential; rw [sameU, sameW]⟩
+  exact ⟨u, readU, by
+    unfold hasCompoundingWithdrawalCredential isCompoundingWithdrawalCredential
+    rw [sameU, sameW]⟩
 
 /-- A consolidation request keeps whether a validator compounds.
 

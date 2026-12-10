@@ -197,6 +197,54 @@ These revisions are not a single passing build.
 - `queueConsolidation_registeredEligible`: the same preservation conclusion for successful consolidation now requires `fork < .pq`.
   PQ can retain the source registration while assigning the source a finite exit epoch; `eligible_consolidationRequest` must distinguish the forks.
 
+### The upgrade merges consolidation entries first and restarts the departure queues
+
+`upgradeToPq` is now `mergeConsolidationRegistrations`, then `upgradeToPqMerged` (the former body), then `restartDepartureQueues`.
+- **The merge** (`Transition/UpgradeMerge.lean`, consensus-specs fa80959a1 fork.md:145–206): each validator whose registration is a consolidation entry is consolidated into its target, with no churn, if the target holds a key registration, has compounding credentials and the same withdrawal address.
+  - The target takes the source's balance, its effective balance is set from that balance up to `MAX_EFFECTIVE_BALANCE_PQ`, and above `MAX_EFFECTIVE_BALANCE_ELECTRA` it stores `MAX_EFFECTIVE_BALANCE_PQ` as its maximum.
+  - The source exits at the upgrade epoch with no balance and no effective balance.
+  - Pending consolidations into a source and partial withdrawals of a source move to its target.
+  - Every consolidation entry is removed, so each registration left holds a key.
+  - It fails where the specification fails on a generic preset: `SLOTS_PER_EPOCH = 0` (the epoch, read at entry), `EFFECTIVE_BALANCE_INCREMENT = 0` (only when a target is rounded), and a maximum whose count of increments needs more than 16 bits (only when a maximum is stored). Mainnet and minimal reach none of them.
+- **The restart** (b002504af fork.md:341–347 and :384–385): both earliest epochs become `compute_activation_exit_epoch` of the upgrade epoch, and the two balances to consume become the exit and consolidation churn limits of the PQ state. Before, the Heze values were copied.
+- **Changed statements** (Proofs/Transition/UpgradePq; each now takes `merged` with `mergeConsolidationRegistrations pre = .ok merged`, which `upgradeToPq_merged` provides):
+  - `upgradeToPq_validators`: `computeValidators … pre = .ok post.validators.data` becomes `computeValidators … merged = .ok post.validators.data`.
+  - `upgradeToPq_balances`: `post.balances.data = pre.balances.data` becomes `= merged.balances.data`.
+  - `upgradeToPq_validator_bounds`: the validator before is read in `merged`, not `pre`; the epoch bound still reads `getCurrentEpoch pre`.
+  - `upgradeToPq_attesterRecords`: `computeAttesterRecords … pre` becomes `computeAttesterRecords … merged`.
+  - `upgradeToPq_exists_ok` (Totality/UpgradeNext): the old statement is now `upgradeToPqMerged_exists_ok`. The new one adds the premises of the merge and reads the drawable proposers on the merged state:
+    - sufficient conditions for the merge to succeed (`mergeConsolidationRegistrations_exists_ok`, `Proofs/Transition/UpgradeMergeTotal`): `SLOTS_PER_EPOCH ≠ 0`, a nonzero increment, `MAX_EFFECTIVE_BALANCE_PQ / EFFECTIVE_BALANCE_INCREMENT < 2^16`, balances and registry of one size of at most `2^64`, registrations inside the registry, and twice the sum of the balances below `2^64` (a move never raises the sum, so no moved balance overflows, even for a source that is its own target);
+    - the drawable proposers are read on the merged state; the epoch premises stay on `pre`, since the merge keeps the slot. The registrations stay inside the merged registry without a premise: the merge keeps the registry's size and filters the registrations (`mergeConsolidationRegistrations_keeps`);
+    - the restart of the departure queues is a premise. On mainnet, given valid capped effective balances, it cannot fail: the epoch would need to reach `2^64 − 5`, the churn quotients are `2^15` and `2^16`, and the attesting total is at most `2^14` records of 8,192 ETH, about `1.34 · 10^17` Gwei, below `2^64`.
+    - `upgradeToPq_exists_ok_of_capped` discharges that premise. It asks that every effective balance of `pre` is at most `MAX_EFFECTIVE_BALANCE_PQ`, that `MAX_ACTIVE_VALIDATORS · MAX_EFFECTIVE_BALANCE_PQ < 2^64`, room for the first exit epoch after the upgrade epoch, and two nonzero churn quotients. The merge keeps the bound (`mergeConsolidationRegistrations_keeps`), the upgrade keeps each effective balance, and a PQ total exists when the records times the bound fit 64 bits, with no registry limit, since from PQ every active index is that of a record inside the registry (`getTotalActiveBalance_exists_of_records`, `restartDepartureQueues_exists_ok`, both in `Proofs/Transition/UpgradePqRestart`).
+  - `upgradeToPq_earliestConsolidationEpoch` (ConsolidationMono) no longer holds: the earliest consolidation epoch is reset, not copied. `upgradeToPq_departureQueues` states the new values.
+  - Unchanged statements, new proofs: `upgradeToPq_builderFields`, `upgradeToPq_proposerLookahead` (the lookahead does not read the queues, `initializeProposerLookahead_queues`), `upgradeToPq_records_activated`.
+- **Readers to port:** the files that use those lemmas or unfold `upgradeToPq`; those that unfold it are marked †.
+  - DirectSafety: Apriori/Contracts/FirstDrop, Apriori/Ownership, FundingSlot †, IntervalFunding.
+  - Transition: ActivationExitOrder, ActiveKept, AttesterRecords †, BuilderDebtBlock, ConsolidationMono †, DepartureQueue/Charges, DepartureQueue/SeatRecords, DepartureQueue/Seats †, DepositCarryCore †, EffectiveKept, EligibilityAppended, EligibilityAssigned, ForkBoundary †, ForkVersions †, PaymentFactsRun, PaymentReleaseInvariants, PaymentReleaseRun, PendingConsolidations †, ProposerLookahead, ReachedExitKept, RegistryLifecycle, RootLinks †, Upgrade, ValidatorStep.
+  - Totality: FlagsActive †, FlagsAttesting †, PotentialUpgrades †, Quiet †, RegistryLoadUpgrades †, RunUpgrades †, Shape †, UpgradeNext †.
+  - The departure queues across the upgrade are read by ConsolidationMono `upgradeToPq_earliestConsolidationEpoch` (and its reader ConsolidationSplit:136), PendingConsolidations' private `upgradeToPq_copied` (:2466) and `upgradeToPq_pendingConsolidations` (:1955, :3475; the merge also moves pending consolidation targets), and DepartureQueue/Seats' private `upgradeToPq_queues`.
+- **`upgradeNext_validators_of_pq` (ActiveKept) reads the merged state** (r669, r672, accepted by 8a4e): `∃ state, pre = ⟨.hegota, state⟩ ∧ computeValidators … state = .ok post.validators` becomes `∃ state merged, pre = ⟨.hegota, state⟩ ∧ mergeConsolidationRegistrations state = .ok merged ∧ computeValidators … merged = .ok post.validators`. A successful upgrade supplies the merge witness, so callers take no new premise.
+  - **Broken property: the upgrade no longer keeps every validator's credentials.** The second loop of the merge writes credential bytes 1–2 (the count `MAX_EFFECTIVE_BALANCE_PQ / EFFECTIVE_BALANCE_INCREMENT`) for exactly the final `target_of` targets whose recomputed, capped effective balance is strictly above `MAX_EFFECTIVE_BALANCE_ELECTRA`. Their value changes only if those bytes did not already encode that count. No other index is written; byte 0 (the prefix) and the address survive at every index.
+  - `MergeKeep` (UpgradeMergeFacts) gives the size, the index, credential byte 0 and the exit alternatives; it does not give full credentials or the address.
+  - Readers: ExitCharges `processUpgrades_credentials` now keeps credential byte 0 (enough for `slot_compounding_kept`); ExitReserveBound reads the new exits through `upgradeToPq_exit_of_far`.
+- **RegistryLifecycle takes the r668 guarded anchor premise** (r683/r684, form #13/7562382718): the merge overwrites a consolidation source's exit with the upgrade epoch, so on an arbitrary Heze state a source whose exit had already passed would have it raised, and `ValidatorLifecycleTo` lets an assigned exit only stay or drop.
+  - `registryLifecycleTo_upgradeToPq` adds `(registered : RegisteredValidatorsEligible pre (by decide))`.
+  - `RegistryLifecycleTo.chainStep` and `Run.registryLifecycleTo` add `(registered : ∀ heze : .hegota ≤ first.fork, first.fork < .pq → RegisteredValidatorsEligible first.state heze)`, carried by the steps (`advanceSlot_registeredEligible`, `upgradeNext_registeredEligible`, `processBlock_registeredEligible`).
+  - New `Run.registryLifecycleTo_of_genesis run shared genesis` discharges it through `Run.registeredEligible`, so genesis-anchored readers keep their contracts.
+  - The excluded case (a registered, already-exited source) is arbitrary-state only: on runs every registered validator has no exit.
+- **Pending consolidations: the withdraw order is broken at PQ by a spec defect** (r754 §3, #13/7569545460; L2's trace #13/7563199738). The restart of the departure queues (b002504af fork.md :347) sets `earliest_consolidation_epoch = compute_activation_exit_epoch(e)` while the queue is carried, with each carried source's exit lowered to `min(exit, e)` and its withdrawable epoch to `min(withdrawable, e + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY)`.
+  - Trace (mainnet constants, the queue ahead at the fork): a carried source A with exit e + 20000 becomes withdrawable at e + 16384. A request after the fork queues B with exit about e + 5 and withdrawable about e + 261. B withdraws before A though queued behind it; `process_pending_consolidations` stops at A until e + 16384, so from about e + 262 the sweep pays out B's balance while it is still queued, and the later consolidation moves `min(balance, EB) = 0`: the requested consolidation is voided.
+  - **Recorded breakage, not a premise:** in `PendingConsolidationsOrdered` (Proofs/Transition/PendingConsolidations), "each pending source withdraws only after `bound`" and `PendingWithdrawOrdered` become `fork < .pq → …`. `PendingApart`, `PendingConsolidationInvariant`, the exit order, `exit ≤ earliestConsolidationEpoch`, `upgradeNext_pq_assigned` and the `Run.pendingConsolidations_*` facts keep their statements; the merge maps the queue in order and keeps each source (`mergeConsolidationRegistrations_consolidations`), and a moved target holds a registration, so it has no exit and is not the source.
+  - The integrator sent the trace to the spec thread; EthLib files nothing upstream.
+- **ReachedExitKept takes the same guarded anchor premise** (form #13/7563699706, ruling pending): the merge raises a reached exit of an already-exited consolidation source to the upgrade epoch on an arbitrary Heze state. `upgradeToPq_reachedExitsKept` adds `RegisteredValidatorsEligible pre`; `upgradeNext_reachedExitsKept`, `ChainStep.reachedExitsKept` and `Run.reachedExitsKept` add the r668 guarded premise on their start; `Run.reachedExitsKept_of_genesis run shared genesis` discharges it. No reader outside the file.
+- **`MaxEffectiveBalancesAligned` gains a fourth conjunct** (`Proofs/Accessors`, r663, accepted by 8a4e): `MAX_EFFECTIVE_BALANCE_PQ % EFFECTIVE_BALANCE_INCREMENT = 0`.
+  - Why: the merge sets a target's effective balance to `min(b − b % inc, MAX_EFFECTIVE_BALANCE_PQ)`, so with the PQ cap off the increment grid `UpgradeFrame.aligned` (`EffectiveBalancesAligned` kept across an upgrade) is false.
+  - Control (kernel-checked, `review/pq-upgrade-readers/AlignedCapControl.lean`, 8a4e's example): the minimal preset with a 2048.5 ETH PQ cap and its 1 ETH increment; a 2040 ETH compounding target takes a 9 ETH source, so its balance is 2049 ETH and its effective balance 2048.5 ETH, a remainder of 0.5 ETH. The three old conjuncts, `CapOrder.pq` and the two-byte bound hold, and every successful upgrade of that state fails `EffectiveBalancesAligned`.
+  - **Narrowing, generic presets only:** every statement that takes `MaxEffectiveBalancesAligned` now also requires the PQ cap to be a whole number of increments. This includes the consumers that never reach PQ (pre-PQ fork choice, direct safety, totality and invariant statements), which do not use the conjunct. Mainnet and minimal satisfy it (`maxEffectiveBalancesAligned_mainnet`, `_minimal`, still `by decide`).
+  - Where `CapOrder` is in scope, the conjunct is `CapOrder.pqStored.2` (Totality/Bound), not a new assumption.
+  - Positional readers moved from `.2.2` to `.2.2.1`: `withdrawalMaxEffectiveBalance_aligned` (Accessors) and ExitCharges `cap_values_aligned`.
+
 ### Epoch and deposit transitions
 
 - `processRegistryUpdates_ok_of_electra`: from Electra onward, success used to imply exactly the Electra per-index fold; now that equation also requires `fork < .pq`.
@@ -1867,7 +1915,8 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
 ## A PQ switch request can raise a compounding validator's stored cap
 
 - `SwitchAccepted` reads `isValidSwitchToCompoundingRequest`, which from PQ also accepts a compounding source whose maximum is below `MAX_EFFECTIVE_BALANCE_PQ` ([b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#L2608-L2618), pq/beacon-chain.md:2608–2618), so the switch disjunct of `consolidationRequest_cases` covers it unchanged.
-- `switchToCompoundingValidator_cases` is new: either the Electra path (a `0x01` validator, or any before PQ: the prefix becomes `0x02` and the excess balance is queued), or from PQ a compounding validator whose credentials change only in bytes 1 and 2 ([:1678–1687](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#L1678-L1687)).
+- `switchToCompoundingValidator_cases` is new: either the Electra path (any non-compounding validator at PQ, or any before PQ: the prefix becomes `0x02` and the excess balance is queued), or from PQ a compounding validator whose credentials change only in bytes 1 and 2 ([:1678–1687](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#L1678-L1687)).
+- The switch fails, in order: at the lookup of the validator; then, on the PQ compounding branch, with `divisionByZero` for a zero `EFFECTIVE_BALANCE_INCREMENT`, and with `overflow` when `MAX_EFFECTIVE_BALANCE_PQ / EFFECTIVE_BALANCE_INCREMENT` is 65,536 or more, where the spec's `Uint16` conversion fails. Mainnet and minimal reach neither; `switchToCompoundingValidator_cases` reads only successful switches, so its statement is unchanged.
 - `switchToCompoundingValidator_steps` and `switchToCompoundingValidator_eq_result` take the Electra path as a premise; `switchToCompoundingValidator_compounding` keeps its statement.
 - Ruled at [r457](https://github.com/ethlabs-org/workbench/issues/13), in place of a fourth disjunct.
 
@@ -2472,6 +2521,28 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 - **Evidence:** arbitrary-state control `review/pq-b002-upgrade-band/CapCrossingControl.lean`, kernel-checked on a constructed minimal Heze state at slot 80 that is not a run from genesis.
   Validator 0 stores 8192 ETH, with effective balance 2048 ETH and balance 2100 ETH; the Heze bands hold (`pre_bands`).
   After the upgrade its band fails (`raised_band_fails`, `raised_hysteresis_fails`); validator 1 stores 100 ETH, and its band holds (`fallen_band_holds`).
+
+## The upgrade band through the consolidation merge needs three conditions
+
+- **Declaration:** `Hysteresis.upgrade` (`Proofs/Transition/Upgrade`). Its conclusion `HysteresisUnraised after.state` is unchanged.
+- **New:** `OwnersDistinct` and `Run.validatorPqOwnersDistinct` (`Proofs/Transition/RegistrationOwners`): from Heze until PQ, each validator of a run from genesis holds at most one registration, with no premise.
+- **Before:** it took `holds`, `electraFloor`, `electraCap` and `capped`.
+- **After:** it also takes three conditions, and its reader (`hysteresisUnraised_of_run_slot`, EffectiveKept) has each:
+  - `pqCap : MAX_EFFECTIVE_BALANCE_ELECTRA ≤ MAX_EFFECTIVE_BALANCE_PQ`, which is `CapOrder.pq` of the reader's `caps`;
+  - `bands : preset.IncrementWithinUpwardBand`, which the reader already carries;
+  - `owners`: at a Heze start state, the owners of the validator registrations are distinct. `Run.validatorPqOwnersDistinct` gives it on runs.
+- **Reason:** spec [fa80959a1](https://github.com/ethlabs-org/consensus-specs/blob/fa80959a1/specs/_features/pq/fork.md#new-merge_consolidation_registrations) (fork.md :145–206) runs `merge_consolidation_registrations` before `compute_validators`.
+  The merge gives each target the sources' balances and recounts the target's effective balance once, as `min(b − b % inc, MAX_EFFECTIVE_BALANCE_PQ)`, and stores the PQ cap only when that is above the Electra cap.
+  Every other position keeps its validator and balance, or ends with neither (a source).
+  - Without `pqCap` the PQ cap clips a target below the Electra cap, so its cap does not rise and the band reads the Electra cap.
+  - Without `bands` the recounted effective balance can be up to `inc − 1` below the balance, above the upward band.
+  - Without `owners` a source with two consolidation entries moves its balance to the first target and then replaces that pair in `target_of` (the spec's dict overwrite), so the first target is never recounted. Heze keeps the owners distinct (`processParentPqRegistrations_distinct`), so this is not a spec defect.
+  The proof does not read `set_max_effective_balance` back: above the Electra cap, the up band does not apply whatever the stored cap.
+  The forms are on workbench#13 (r645, r651).
+- **Evidence:** arbitrary-state controls under `review/pq-upgrade-readers-l8/`, kernel-checked on constructed Heze states at slot 80 that are not runs from genesis. Each shows `Hysteresis pre` and that every `upgradeToPq` result from `pre` fails `HysteresisUnraised`; that the upgrade succeeds is not checked there.
+  - `ClippedCapControl`: minimal with `MAX_EFFECTIVE_BALANCE_PQ = 64 ETH` (GPT reviewer 9762's case). A 64 ETH target and a 32 ETH source end at 96 ETH of balance on 64 ETH of effective balance under a 2048 ETH cap.
+  - `IncrementBandControl`: minimal with upward multiplier 1. A 1000 ETH target and a 32.999999999 ETH source end at 1032.999999999 ETH on 1032 ETH.
+  - `MergeBandControl`: minimal. A 32 ETH source with entries naming two 1000 ETH targets leaves the first at 1032 ETH of balance on 1000 ETH.
 
 ## Gossip count checks and size caps removed (#5642)
 

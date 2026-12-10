@@ -295,11 +295,16 @@ theorem attestersRegistered_processBlock {engine : ExecutionEngine preset fork}
 
 /-! ## The upgrade and a run -/
 
-/-- The upgrade to PQ copies the registrations of the Heze state. -/
-private theorem upgradeToPq_validatorPqRegistrations {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    post.validatorPqRegistrations (by decide) = pre.validatorPqRegistrations (by decide) := by
-  unfold upgradeToPq at ok
+/-- The upgrade to PQ copies the registrations of the merged Heze state. -/
+private theorem upgradeToPq_validatorPqRegistrations {pre merged : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    (merge : mergeConsolidationRegistrations pre = .ok merged) :
+    post.validatorPqRegistrations (by decide) = merged.validatorPqRegistrations (by decide) := by
+  obtain ⟨m, mid, mok, ok, restarted⟩ := upgradeToPq_merged ok
+  rw [merge] at mok
+  cases mok
+  obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  unfold upgradeToPqMerged at ok
   rw [bind_ok_iff] at ok
   obtain ⟨validators, -, ok⟩ := ok
   dsimp only at ok
@@ -308,21 +313,22 @@ private theorem upgradeToPq_validatorPqRegistrations {pre : BeaconState preset .
       Except.ok.injEq] at ok
     obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
     rfl
-  · revert ok
-    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
-      simp [liftSsz, Except.mapError, bind, Except.bind]
+  · simp only [bind_ok_iff] at ok
+    obtain ⟨_, -, _, committees, -⟩ := ok
+    simp [liftSsz, Except.mapError] at committees
 
 /-- The upgrade to PQ seats only registered validators. -/
 theorem attestersRegistered_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     AttestersRegistered post := by
   intro pq r member
-  obtain ⟨-, -, each⟩ := computeAttesterRecords_spec (upgradeToPq_attesterRecords ok)
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
+  obtain ⟨-, -, each⟩ := computeAttesterRecords_spec (upgradeToPq_attesterRecords ok merge)
   obtain ⟨-, -, registered, -⟩ := each r member
   obtain ⟨q, listed, named⟩ :=
     mem_pqRegisteredIndices (Std.TreeSet.contains_iff_mem.mpr registered)
   unfold isRegisteredValidator
-  rw [upgradeToPq_validatorPqRegistrations ok, ← Array.any_toList, List.any_eq_true]
+  rw [upgradeToPq_validatorPqRegistrations ok merge, ← Array.any_toList, List.any_eq_true]
   refine ⟨q, Array.mem_toList_iff.mpr listed, ?_⟩
   rw [UInt64.toNat_inj.mp named]
   exact beq_self_eq_true _

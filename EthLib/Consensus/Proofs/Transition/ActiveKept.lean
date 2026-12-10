@@ -6,6 +6,7 @@ public import EthLib.Consensus.Proofs.Transition.PayloadInputs
 public import EthLib.Consensus.Proofs.Transition.UpgradePq
 public import EthLib.Consensus.Proofs.Transition.PqUnqueuedExit
 public import EthLib.Consensus.Proofs.Transition.PqSeatWrites
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 
 /-!
 # Proofs: activity up to the current epoch plus `MAX_SEED_LOOKAHEAD` stays fixed along a chain
@@ -1718,7 +1719,9 @@ theorem upgradeDue_pq_epoch {heze : BeaconState preset .hegota}
   simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true, beq_iff_eq] at due
   exact due.2
 
-/-- The upgrade to PQ starts from Heze, and gives each validator the epochs of its role.
+/-- The upgrade to PQ merges the consolidation entries of a Heze state, then assigns epochs.
+
+Each validator of the merged state gets the epochs of its role.
 
 At each index, `upgradePqValidator` moves the activation of a registered validator with finalized
 eligibility to the upgrade epoch at the latest, and keeps any other registered validator.
@@ -1728,13 +1731,15 @@ any other unregistered validator an exit by the upgrade epoch. -/
 theorem upgradeNext_validators_of_pq {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork) :
-    ∃ state : BeaconState preset .hegota, pre = ⟨.hegota, state⟩ ∧
-      computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY state =
+    ∃ (state merged : BeaconState preset .hegota), pre = ⟨.hegota, state⟩ ∧
+      mergeConsolidationRegistrations state = .ok merged ∧
+      computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY merged =
         .ok post.val.state.validators.data := by
   obtain ⟨state, upgraded, rfl, reached, ok⟩ := upgradeNext_pq_cases computed pq
-  refine ⟨state, rfl, ?_⟩
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
+  refine ⟨state, merged, rfl, merge, ?_⟩
   rw [reached]
-  exact upgradeToPq_validators ok
+  exact upgradeToPq_validators ok merge
 
 /-- One step of a chain never shrinks the registry, nor moves the current epoch back.
 
@@ -2358,10 +2363,11 @@ def DueUpgradePrefix (config : Config) (checks : SignatureChecks) :
 
 The validator is activated by the start epoch of the step.
 
-Or the slot advances and its due upgrades reach Heze. At the same index, the PQ upgrade assigns
-the exiting role: the validator is not registered, and it is not an active validator with
-execution credentials that is not exiting. Its exit is the earlier of the old exit and the upgrade
-epoch.
+Or the slot advances to the PQ upgrade, which exits the validator at the upgrade epoch.
+
+The merge does so for a consolidation source.
+
+The assignment does so for an unregistered validator outside the kept role.
 
 Or from PQ the validator has no activation epoch, as an unseated entrant that exits has.
 
@@ -2373,16 +2379,12 @@ private theorem ChainStep.exit_assigned_activated_cases {forked after : ForkedBe
     (set : w.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     v.activationEpoch ≤ getCurrentEpoch forked.state ∨
       (∃ (advanced : BeaconState preset forked.fork) (heze : BeaconState preset .hegota)
-          (upgraded : BeaconState preset .pq) (u : Validator),
+          (upgraded : BeaconState preset .pq),
         advanceSlot config checks forked.state = .ok advanced ∧
           DueUpgradePrefix config checks ⟨forked.fork, advanced⟩ ⟨.hegota, heze⟩ ∧
           upgradeDue config ⟨.hegota, heze⟩ = true ∧
           forked.fork < .pq ∧ after = ⟨.pq, upgraded⟩ ∧ upgradeToPq config heze = .ok upgraded ∧
-          heze.validators.data[i]? = some u ∧ u.exitEpoch = FAR_FUTURE_EPOCH ∧
-          (pqRegisteredIndices heze).contains i = false ∧
-          (isActiveValidator u (getCurrentEpoch heze) && u.exitEpoch == FAR_FUTURE_EPOCH &&
-            hasExecutionWithdrawalCredential u) = false ∧
-          w.exitEpoch = min u.exitEpoch (getCurrentEpoch heze)) ∨
+          w.exitEpoch = getCurrentEpoch heze) ∨
       (.pq ≤ forked.fork ∧ v.activationEpoch = FAR_FUTURE_EPOCH) := by
   cases step with
   | slot computed =>
@@ -2418,29 +2420,20 @@ private theorem ChainStep.exit_assigned_activated_cases {forked after : ForkedBe
       rw [validators] at later
       exact (starts i v w before later unset set).elim .inl
         fun unactivated => .inr (.inr unactivated)
-    -- The upgrade to PQ gives each index the record of its role.
-    have computedOk := upgradeToPq_validators ok
-    obtain ⟨size, roles⟩ := computeValidators_spec computedOk
-    have outside : i < post.validators.data.size := (Array.getElem?_eq_some_iff.mp later).1
-    have inside : i < heze.validators.data.size := size ▸ outside
-    have wEq : post.validators.data[i] = w := (Array.getElem?_eq_some_iff.mp later).2
-    have role := roles i inside (by simpa using outside)
+    -- The upgrade to PQ keeps the registry's size, so the index was in the Heze registry.
+    have inside : i < heze.validators.data.size := by
+      rw [← upgradeToPq_validators_size ok]
+      exact (Array.getElem?_eq_some_iff.mp later).1
     have read : advanced.validators.data[i]? = some heze.validators.data[i] := by
       rw [← validators]
       exact Array.getElem?_eq_getElem inside
     by_cases still : heze.validators.data[i].exitEpoch = FAR_FUTURE_EPOCH
-    · -- Only an unregistered validator outside the kept roles gets an exit.
-      have written := upgradePqValidator_eq role
-      rw [wEq] at written
-      refine .inr (.inl ⟨advanced, heze, post, _, advancedOk, path, due,
-        Nat.lt_of_le_of_lt early (by decide), rfl, ok, Array.getElem?_eq_getElem inside, still, ?_⟩)
-      split at written
-      · split at written <;> exact absurd (written ▸ still) set
-      split at written
-      · exact absurd (written ▸ still) set
-      rename_i registered kept
-      exact ⟨by simpa using registered, by simpa using kept,
-        congrArg Validator.exitEpoch written⟩
+    · -- With no exit before it, the upgrade exits the validator at the upgrade epoch.
+      rcases upgradeToPq_exit_of_far ok (Array.getElem?_eq_getElem inside) later still with
+        far | lowered
+      · exact absurd far set
+      exact .inr (.inl ⟨advanced, heze, post, advancedOk, path, due,
+        Nat.lt_of_le_of_lt early (by decide), rfl, ok, lowered⟩)
     · exact (starts i v _ before read unset still).elim .inl fun unactivated =>
         absurd unactivated.1 (Nat.not_le_of_lt (Nat.lt_of_le_of_lt early (by decide)))
   | block engine signed validateResult computed =>
@@ -2466,25 +2459,14 @@ theorem ChainStep.exit_assigned_activated {forked after : ForkedBeaconState pres
       (.pq ≤ after.fork ∧
         (PqUnqueuedExit config w ∨ v.activationEpoch = FAR_FUTURE_EPOCH)) := by
   rcases step.exit_assigned_activated_cases electra before later unset set with activated |
-    ⟨_, heze, _, u, -, -, due, -, rfl, -, -, far, -, -, lowered⟩ | ⟨pq, unactivated⟩
+    ⟨_, heze, _, -, -, due, -, rfl, -, lowered⟩ | ⟨pq, unactivated⟩
   · exact .inl activated
   · -- The upgrade to PQ is due at the first slot of the PQ fork epoch.
     have epoch : getCurrentEpoch heze = config.PQ_FORK_EPOCH := by
       simp only [upgradeDue, Config.nextFork, Option.any_some,
         Bool.and_eq_true, beq_iff_eq] at due
       exact due.2
-    refine .inr ⟨Nat.le_refl _, .inl (.inr ?_)⟩
-    -- The earlier of the far future and the PQ fork epoch is the PQ fork epoch.
-    rw [lowered, far, epoch, UInt64.min_def]
-    split
-    · rename_i high
-      apply UInt64.toNat_inj.mp
-      have low := config.PQ_FORK_EPOCH.toNat_lt
-      have := UInt64.le_iff_toNat_le.mp high
-      change 18446744073709551615 ≤ _ at this
-      change 18446744073709551615 = _
-      omega
-    · rfl
+    exact .inr ⟨Nat.le_refl _, .inl (.inr (lowered.trans epoch))⟩
   · exact .inr ⟨Nat.le_trans pq step.fork_le, .inr unactivated⟩
 
 /-! ## Activity through block operations -/
