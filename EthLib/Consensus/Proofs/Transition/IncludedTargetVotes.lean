@@ -49,18 +49,42 @@ private theorem previousEpoch_ne_current (state : BeaconState preset fork)
   have := congrArg UInt64.toNat same
   omega
 
-/-- An active index that is not slashed reads an unslashed validator. -/
-private theorem unslashed_validator_of_active {state : BeaconState preset fork} {epoch : Epoch}
-    (inRange : AttestingSetsInRange state)
-    {v : ValidatorIndex} (active : v ∈ getActiveValidatorIndices state epoch)
-    (clean : UnslashedAt state v) :
-    ∃ validator, getValidator state v = .ok validator ∧ validator.slashed = false := by
-  have found := Array.getElem?_eq_getElem (lt_size_of_mem_getActiveValidatorIndices inRange active)
-  exact ⟨_, getValidator_eq_ok_iff.mpr found,
-    by simpa [UnslashedAt, slashedFlagAt, found] using clean⟩
+/-- A validator that is not slashed, and that its index reads, is an unslashed validator. -/
+private theorem unslashed_validator_of_found {state : BeaconState preset fork}
+    {v : ValidatorIndex} {validator : Validator} (found : getValidator state v = .ok validator)
+    (clean : UnslashedAt state v) : validator.slashed = false := by
+  have read := getValidator_eq_ok_iff.mp found
+  simpa [UnslashedAt, slashedFlagAt, read] using clean
+
+/-- A successful read of the participating validators reads each active index of its epoch.
+
+The read looks up the validator of each index of the checked active list, so it fails otherwise.
+
+This holds from PQ too, where it needs no range of the attesting sets. -/
+private theorem getValidator_of_participating_read {state : BeaconState preset fork}
+    {altair : .altair ≤ fork} {flagIndex : UInt64} {epoch : Epoch}
+    {result : List ValidatorIndex}
+    (read : getUnslashedParticipatingIndices state altair flagIndex epoch = .ok result)
+    {v : ValidatorIndex} (active : v ∈ getActiveValidatorIndices state epoch) :
+    ∃ validator, getValidator state v = .ok validator := by
+  unfold getUnslashedParticipatingIndices at read
+  dsimp only at read
+  by_cases recent : epoch = getPreviousEpoch state ∨ epoch = getCurrentEpoch state
+  · simp only [recent, ↓reduceIte, bind_ok_iff] at read
+    obtain ⟨checked, checkedOk, listed, listedOk, -⟩ := read
+    rw [getActiveValidatorIndicesChecked_ok checkedOk] at listedOk
+    obtain ⟨y, -, found⟩ := exists_mem_of_mapM_ok listedOk active
+    cases lookup : getValidator state v with
+    | ok validator => exact ⟨validator, rfl⟩
+    | error fault =>
+      cases flagged : (if epoch = getCurrentEpoch state then
+          (state.currentEpochParticipation altair).data
+        else (state.previousEpochParticipation altair).data)[v.toNat]? <;>
+        simp_all [bind, Except.bind]
+  · simp only [recent, ↓reduceIte] at read
+    cases read
 
 private theorem mem_unslashedAttesting_of_pending {state : BeaconState preset fork}
-    (inRange : AttestingSetsInRange state)
     (counted : GENESIS_EPOCH + 1 < getCurrentEpoch state)
     (before : fork < .altair) (recent : Bool) {root : Root}
     (rootOk : getBlockRoot state
@@ -104,7 +128,13 @@ private theorem mem_unslashedAttesting_of_pending {state : BeaconState preset fo
     mem_sortedSet.mpr (List.mem_flatten.mpr ⟨signers, resultMem, signed⟩)
   have pass : (do return !(← getValidator state v).slashed) =
       (Except.ok true : Except AccessorError Bool) := by
-    obtain ⟨validator, validatorOk, unslashed⟩ := unslashed_validator_of_active inRange active clean
+    -- Before Altair the active indices are registry positions, with no attesting set.
+    have inRange : AttestingSetsInRange state :=
+      .of_lt (Nat.lt_trans before (by decide)) state
+    have found := Array.getElem?_eq_getElem
+      (lt_size_of_mem_getActiveValidatorIndices inRange active)
+    have validatorOk := getValidator_eq_ok_iff.mpr found
+    have unslashed := unslashed_validator_of_found validatorOk clean
     simp [validatorOk, unslashed, Functor.map, Except.map]
   exact mem_filterM_ok_of_test filtered inSet pass
 
@@ -112,7 +142,6 @@ private theorem mem_unslashedAttesting_of_pending {state : BeaconState preset fo
 theorem processJustificationAndFinalization_justifies
     {state after : BeaconState preset fork}
     (computed : processJustificationAndFinalization state = .ok after)
-    (inRange : AttestingSetsInRange state)
     (counted : GENESIS_EPOCH + 1 < getCurrentEpoch state)
     (recent : Bool) {root : Root}
     (rootOk : getBlockRoot state
@@ -154,8 +183,8 @@ theorem processJustificationAndFinalization_justifies
     intro v member
     obtain ⟨active, clean, flags | ⟨before, -⟩⟩ := voted v member
     · obtain ⟨_, flags, found, set⟩ := flags
-      obtain ⟨validator, validatorOk, unslashed⟩ := unslashed_validator_of_active inRange active
-        clean
+      obtain ⟨validator, validatorOk⟩ := getValidator_of_participating_read read active
+      have unslashed := unslashed_validator_of_found validatorOk clean
       exact List.mem_toFinset.mpr (mem_getUnslashedParticipatingIndices_of_recent_flag recent read
         (previousEpoch_ne_current state counted) active validatorOk unslashed found set)
     · exact False.elim (Nat.not_lt_of_ge altair before)
@@ -172,7 +201,7 @@ theorem processJustificationAndFinalization_justifies
     obtain ⟨active, clean, voted⟩ := voted v member
     rcases voted with ⟨altair, -⟩ | ⟨before, pending, member, target, indices, read, signed⟩
     · exact absurd altair notAltair
-    · exact List.mem_toFinset.mpr (mem_unslashedAttesting_of_pending inRange counted before recent
+    · exact List.mem_toFinset.mpr (mem_unslashedAttesting_of_pending counted before recent
         rootOk (attestations := if recent then current else previous)
         (by cases recent <;> assumption) (by cases recent <;> assumption)
         active clean member target read signed)
@@ -183,7 +212,6 @@ theorem advanceSlot_justifies {config : Config} {checks : SignatureChecks}
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     (window : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat)
     (advanced : advanceSlot config checks state = .ok after)
-    (inRange : AttestingSetsInRange state)
     (lastSlot : (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0)
     (counted : GENESIS_EPOCH + 1 < getCurrentEpoch state)
     (recent : Bool) {root : Root}
@@ -224,10 +252,8 @@ theorem advanceSlot_justifies {config : Config} {checks : SignatureChecks}
     rw [cachedEq]; rfl
   have balanceEq : ∀ index, balanceAt run.cached index = balanceAt state index := by
     intro index; rw [cachedEq]; rfl
-  -- Caching a slot writes no attesting set and no validator.
-  have cachedRange : AttestingSetsInRange run.cached := by rw [cachedEq]; exact inRange
   have result := processJustificationAndFinalization_justifies (voters := voters)
-    justifiedOk cachedRange (current.symm ▸ counted) recent roots (totalEq.trans totalOk) ?_ ?_
+    justifiedOk (current.symm ▸ counted) recent roots (totalEq.trans totalOk) ?_ ?_
   · simpa [current, previous] using result
   · simpa only [balanceEq] using quorum
   · have activeEq : ∀ epoch, getActiveValidatorIndices run.cached epoch =
@@ -348,7 +374,7 @@ theorem advanceSlots_keepsVotes {config : Config} {checks : SignatureChecks}
       ((getCurrentEpoch state).toNat ≤ epoch.toNat + 1 → getBlockRoot state epoch = .ok root →
         getBlockRoot after epoch = .ok root) ∧
       (∀ (altair : .altair ≤ fork) (current : Bool) (position : ℕ),
-        position < state.validators.data.size →
+        (.glamsterdam ≤ fork ∨ position < state.validators.data.size) →
         TargetFlagAt (recentParticipation state altair current) position →
         TargetFlagAt (recentParticipation after altair current) position) ∧
       (∀ (before : fork < .altair) (current : Bool), ∀ pending ∈ recentPending state before current,
@@ -393,8 +419,8 @@ theorem advanceSlots_keepsVotes {config : Config} {checks : SignatureChecks}
       rw [Nat.add_mul, Nat.one_mul] at this
       omega
     · intro altair current position within flagged
-      exact flags altair current position (Nat.lt_of_lt_of_le within step.grows)
-        (by rw [flagsEq]; exact flagged)
+      exact flags altair current position (within.imp_right fun w =>
+        Nat.lt_of_lt_of_le w step.grows) (by rw [flagsEq]; exact flagged)
     · intro before current pending member
       exact pendings before current pending (by rw [pendingEq]; exact member)
 
@@ -446,15 +472,17 @@ theorem processBlock_keepsVotes
       ((getCurrentEpoch state).toNat ≤ epoch.toNat + 1 → getBlockRoot state epoch = .ok root →
         getBlockRoot after epoch = .ok root) ∧
       (∀ (altair : .altair ≤ fork) (current : Bool) (position : ℕ),
-        position < state.validators.data.size →
+        (.glamsterdam ≤ fork ∨ position < state.validators.data.size) →
         TargetFlagAt (recentParticipation state altair current) position →
         TargetFlagAt (recentParticipation after altair current) position) ∧
       (∀ (before : fork < .altair) (current : Bool), ∀ pending ∈ recentPending state before current,
         pending ∈ recentPending after before current) := by
   have slotEq := processBlock_slot computed
   refine ⟨runKept_processBlock computed, by simp only [getCurrentEpoch, slotEq], ?_,
-    fun altair current _ inside flagged =>
-      TargetFlagAt.of_processBlock computed altair current inside flagged,
+    fun altair current _ inside flagged => by
+      rcases inside with gloas | inside
+      · exact TargetFlagAt.of_processBlock_of_gloas gloas computed altair current flagged
+      · exact TargetFlagAt.of_processBlock computed altair current inside flagged,
     fun before current _ member =>
       processBlock_keepsPending before computed current member⟩
   intro _ read
@@ -467,7 +495,8 @@ theorem keptVotes_trans {first state after : BeaconState preset fork}
     (near : (getCurrentEpoch first).toNat ≤ epoch.toNat + 1)
     (kept : RunKept first state ∧ getCurrentEpoch state = getCurrentEpoch first ∧
       getBlockRoot state epoch = .ok root ∧
-      (∀ (altair : .altair ≤ fork) (position : ℕ), position < first.validators.data.size →
+      (∀ (altair : .altair ≤ fork) (position : ℕ),
+        (.glamsterdam ≤ fork ∨ position < first.validators.data.size) →
         TargetFlagAt (recentParticipation first altair recent) position →
         TargetFlagAt (recentParticipation state altair recent) position) ∧
       (∀ (before : fork < .altair), ∀ pending ∈ recentPending first before recent,
@@ -476,14 +505,15 @@ theorem keptVotes_trans {first state after : BeaconState preset fork}
       ((getCurrentEpoch state).toNat ≤ epoch.toNat + 1 → getBlockRoot state epoch = .ok root →
         getBlockRoot after epoch = .ok root) ∧
       (∀ (altair : .altair ≤ fork) (current : Bool) (position : ℕ),
-        position < state.validators.data.size →
+        (.glamsterdam ≤ fork ∨ position < state.validators.data.size) →
         TargetFlagAt (recentParticipation state altair current) position →
         TargetFlagAt (recentParticipation after altair current) position) ∧
       (∀ (before : fork < .altair) (current : Bool), ∀ pending ∈ recentPending state before current,
         pending ∈ recentPending after before current)) :
     RunKept first after ∧ getCurrentEpoch after = getCurrentEpoch first ∧
       getBlockRoot after epoch = .ok root ∧
-      (∀ (altair : .altair ≤ fork) (position : ℕ), position < first.validators.data.size →
+      (∀ (altair : .altair ≤ fork) (position : ℕ),
+        (.glamsterdam ≤ fork ∨ position < first.validators.data.size) →
         TargetFlagAt (recentParticipation first altair recent) position →
         TargetFlagAt (recentParticipation after altair recent) position) ∧
       (∀ (before : fork < .altair), ∀ pending ∈ recentPending first before recent,
@@ -492,7 +522,8 @@ theorem keptVotes_trans {first state after : BeaconState preset fork}
   obtain ⟨run', epochEq', roots, flags', pendings'⟩ := step
   exact ⟨run.trans run', epochEq'.trans epochEq, roots (epochEq ▸ near) read,
     fun altair position inside flagged => flags' altair recent position
-      (Nat.lt_of_lt_of_le inside run.grows) (flags altair position inside flagged),
+      (inside.imp_right fun w => Nat.lt_of_lt_of_le w run.grows)
+      (flags altair position inside flagged),
     fun before pending member => pendings' before recent pending (pendings before pending member)⟩
 
 /-! ## Pending attestations after an epoch read their own epoch -/

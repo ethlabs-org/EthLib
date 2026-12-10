@@ -635,7 +635,9 @@ private theorem start_rates (h : Setting config checks g split fin pulled anc co
     change total.toNat = max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
       (∑ i ∈ (getActiveValidatorIndices m (getCurrentEpoch m)).toFinset,
         effectiveAt (⟨fork, m⟩ : ForkedBeaconState preset) i.toNat) at value
-    obtain ⟨atFin, atFinOk, atFinValue⟩ := totalActive_exists (s := fin) h.finIndexable (by
+    obtain ⟨atFin, atFinOk, atFinValue⟩ := totalActive_exists (s := fin) h.finIndexable
+      (.of_lt (Nat.lt_trans h.early (by decide)) _)
+      (.of_lt (Nat.lt_trans h.early (by decide)) _ _) (by
       rw [same, current]
       exact Nat.lt_of_le_of_lt (by rw [value]; exact le_max_right _ _) total.toNat_lt)
     simp only [same] at atFinValue

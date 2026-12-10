@@ -181,4 +181,28 @@ theorem TargetFlagAt.of_processBlock {engine : ExecutionEngine preset fork}
   refine ⟨flags, ?_, set⟩
   cases current <;> simpa [recentParticipation, same.1, same.2] using found
 
+/-- From Gloas, a block keeps each target flag, at any position.
+
+No validator joins the registry in such a block, so a flag needs no position inside the registry. -/
+theorem TargetFlagAt.of_processBlock_of_gloas {engine : ExecutionEngine preset fork}
+    {block : BeaconBlock preset fork}
+    (gloas : .glamsterdam ≤ fork)
+    (computed : processBlock config checks engine state block = .ok after)
+    (altair : .altair ≤ fork) (current : Bool) {position : Nat}
+    (flagged : TargetFlagAt (recentParticipation state altair current) position) :
+    TargetFlagAt (recentParticipation after altair current) position := by
+  obtain ⟨first, attested, kept, attestedOk, keptAfter⟩ :=
+    processBlock_participationKept_of_gloas gloas computed
+  have head : TargetFlagAt (recentParticipation first altair current) position := by
+    cases current <;> simpa [recentParticipation, kept.1, kept.2] using flagged
+  obtain ⟨flags, found, set⟩ := foldlM_ok_invariant
+    (fun (now : BeaconState preset fork) =>
+      TargetFlagAt (recentParticipation now altair current) position)
+    (fun _ _ _ held ok =>
+      targetFlagAt_iff.mpr (processAttestation_keepsFlag ok altair current position ⟨1, by decide⟩
+        (targetFlagAt_iff.mp held)))
+    head attestedOk
+  refine ⟨flags, ?_, set⟩
+  cases current <;> simpa [recentParticipation, keptAfter.1, keptAfter.2] using found
+
 end EthLib.Consensus
