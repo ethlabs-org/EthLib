@@ -207,7 +207,8 @@ private theorem cohorts_deposit (early : fork < .pectra) {before : fork < .hegot
   rcases applyDeposit_cases applied with rfl | ⟨electra, _⟩ | ⟨_, applied⟩
   · exact .refl _
   · exact absurd electra (Nat.not_le_of_lt early)
-  rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  rcases applyPendingDeposit_cases_of_lt_pq (Nat.lt_trans early (by decide)) applied with
+    rfl | ⟨_, raised⟩ | ⟨_, added⟩
   · exact .refl _
   · exact .increaseBalance raised
   · exact cohorts_admit added
@@ -480,12 +481,6 @@ private theorem cohorts_epoch (early : fork < .pectra)
     case rewards =>
       exact ⟨edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩,
         (frame_processRewardsAndPenalties edge).slot⟩
-    -- Reserve rewards start at PQ, so before it they are the identity.
-    case reserveRewards =>
-      have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
-      simp only [EpochStage.Edge, notPq, ↓reduceDIte] at edge
-      subst edge
-      exact ⟨rfl, rfl⟩
     all_goals simp at member
   have last : CohortsKept registered after ∧
       registered.validators.data.size ≤ after.validators.data.size := by
@@ -510,7 +505,6 @@ private theorem cohorts_epoch (early : fork < .pectra)
     all_goals
       have same := edge.validators_eq ⟨nofun, nofun, nofun,
         fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))⟩
-        fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))
       exact ⟨.of_data (congrArg (·.data) same), Nat.le_of_eq (congrArg (·.data.size) same).symm⟩
   exact ⟨before, registered, .of_data (congrArg (·.data) first.1),
     registeredOk, last.1, first.2, congrArg (·.data.size) first.1,
@@ -826,8 +820,8 @@ private theorem churn_updateEntries {updated : BeaconState preset fork} (beforeP
   have epoch : getCurrentEpoch updated = getCurrentEpoch state := by
     simp only [getCurrentEpoch, step.1]
   simp only [getValidatorChurnLimit, epoch,
-    step.2.getActiveValidatorIndices_eq (getCurrentEpoch_le_activityFixedEpoch state) beforePq
-      beforePq]
+    step.2.getActiveValidatorIndicesChecked_eq (getCurrentEpoch_le_activityFixedEpoch state)
+      beforePq beforePq]
 
 /-- Before Electra, a slot step either keeps the registry or enters a new epoch.
 
@@ -850,8 +844,8 @@ private theorem assigned_advanceSlot (early : fork < .pectra)
         rw [churn_updateEntries (Nat.lt_trans early (by decide)) pass] at limitOk
         have same : getValidatorChurnLimit config before = getValidatorChurnLimit config state := by
           have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
-          simp only [getValidatorChurnLimit, getActiveValidatorIndices, getCurrentEpoch, notPq,
-            ↓reduceDIte, beforeSlot, beforeValidators]
+          simp only [getValidatorChurnLimit, getActiveValidatorIndicesChecked, getCurrentEpoch,
+            notPq, ↓reduceDIte, beforeSlot, beforeValidators]
           rfl
         rw [same] at limitOk
         exact churn limit limitOk
@@ -1166,8 +1160,7 @@ theorem effectiveWeight_le_cap {g x : ForkedBeaconState preset}
     have bound := capped v (by simpa using member)
     have noElectra : ¬ Fork.pectra ≤ x.fork := Nat.not_le_of_lt early
     have noPq : ¬ Fork.pq ≤ x.fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
-    simpa [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, noElectra, noPq] using
-      (UInt64.le_iff_toNat_le.mp bound)
+    simpa [capMaxAt, noElectra, noPq] using (UInt64.le_iff_toNat_le.mp bound)
 
 private theorem count_epoch_window (vs : List Validator) (field : Validator → Epoch)
     (lo hi cap : Nat)
