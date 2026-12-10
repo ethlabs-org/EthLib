@@ -67,8 +67,8 @@ private theorem commonLedger_electra
     {g x y : ForkedBeaconState preset} (electra : .pectra ≤ x.fork) :
     CommonLedger (config := config) (checks := checks) (g := g) (x := x) (y := y) := by
   intro shared tail high supported twoSlots cutoff apart within
-  obtain ⟨genesis, _, _, _, early, _, _⟩ := id supported
-  obtain ⟨events, replayed, -⟩ := shared.balanceEvents_bounded tail genesis early high
+  obtain ⟨genesis, _, _, _, -, _, _⟩ := id supported
+  obtain ⟨events, replayed, -⟩ := shared.balanceEvents_bounded tail genesis high
   obtain ⟨calls, final, consumed, paidTags, selected, payments, fresh, tags, _, chosen, actual⟩ :=
     hSelected g x y shared tail high supported twoSlots events replayed electra
   obtain ⟨ledger, -⟩ := (LedgerCuts.ofStops tail fun i => Classical.choice

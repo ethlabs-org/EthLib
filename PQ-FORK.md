@@ -1820,7 +1820,8 @@ The replacement for the FAR-activation suffix is recorded under "Fast confirmati
   - Removed with their functions: `agree_replaceSmallestAttestingValidator`, `agree_applyTopUp` and the private `mem_of_smallest`.
 - **Balance sources (`Proofs/DirectSafety/BalanceSources`, r594, form [#13/7558065245](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7558065245)):** `applyPendingDepositPq_cases_balances` is retired with `applyPendingDepositPq`; `pending_deposit_rises` covers the PQ deposit.
   The private `settledKept_applyPendingDepositPq` and `balancesFrame_replaceSmallest` go with it. `pending_deposit_rises_atFork`, `activeNotWithdrawable_processPendingDepositsAtFork` and `activeNotWithdrawable_processRegistryUpdates` keep their statements.
-  In `Proofs/DirectSafety/IntervalFunding` the private PQ funding step (`fundingStep_applyPendingDepositPq`, with `PqKeep`, `PqTail` and `applyPendingDepositPq_steps`) is retired too; `funding_pending_funded` and `funding_pending_capacity_atFork` read the one deposit step at every fork, their PQ delay premises now unused (`_positive`, `_withdrawal`).
+  In `Proofs/DirectSafety/IntervalFunding` the private PQ funding step (`fundingStep_applyPendingDepositPq`, with `PqKeep`, `PqTail` and `applyPendingDepositPq_steps`) is retired too; `funding_pending_funded` and `funding_pending_capacity_atFork` read the one deposit step at every fork.
+  Their PQ delay premises are read again for the entrant that exits at once (see "IntervalFunding on the ring").
 
 ### Q across the seat pass needs a finalized epoch below FAR
 
@@ -2583,10 +2584,10 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 ### Readers of the epoch replay take the premise (ruling A′, #13/7533995620)
 
 - **Declarations:** in `Proofs/DirectSafety/IntervalFunding`, `FundingEpoch` and `FundingSlot`:
-  - `epochBalanceReplay_eventsBounded` takes `settled : .pq ≤ fork → 0 < MIN_VALIDATOR_WITHDRAWABILITY_DELAY ∧ ActiveNotWithdrawable s`;
+  - `epochBalanceReplay_eventsBounded` no longer takes `settled`: the ring retired the frozen raise that read it (see "IntervalFunding on the ring");
   - `funding_epoch` takes `settled : .pq ≤ fork → ActiveNotWithdrawable s`, and its delay of at least 2 gives the positive delay;
   - `funding_slot` takes `settled : .pq ≤ x.fork → ActiveNotWithdrawable x.state`;
-  - `Run.balanceEvents_bounded_any_fork` takes `pqConfig : .pq ≤ y.fork → UpgradeDelayFits ∧ 0 < MIN_VALIDATOR_WITHDRAWABILITY_DELAY ∧ 2 ≤ SLOTS_PER_EPOCH`, and discharges the premise from the run.
+  - `Run.balanceEvents_bounded` takes no configuration premise, for the same reason.
 - **Carry inside the replay:** `activeNotWithdrawable_processRegistryUpdates` and `activeNotWithdrawable_processPendingDepositsAtFork` (BalanceSources) keep the premise from the epoch start to the pending consolidations.
   The other stages before them keep the registry and the slot.
   An ejected validator exits after the current epoch and withdraws a positive delay later.
@@ -2778,18 +2779,26 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   Deposits made during a run add 1,713 ETH per 1M ETH, with the shares they bring when they land.
 - **Callers:** none yet; the run wiring of group 1 replaces `reserveFree` with the potential.
 
-## The epoch funding replay reads the seat pass
+## IntervalFunding on the ring
 
-- **Declarations:** `epochReplayAction` and `funding_epoch_site` (`Proofs/DirectSafety/IntervalFunding`), `funding_before_of` and `funding_epoch_of` (`Proofs/DirectSafety/FundingEpoch`).
-- **New:** `funding_epoch_site_seats`, `EpochStage.Edge.seats_sameSizes` and `EpochStage.Edge.seats_balances`.
-- **Before:** the replay of the stages before the payments skipped `.seats`, and `funding_epoch_site` ended with the pending consolidations at the state before the payments.
-- **After:** `epochReplayAction` carries `.seats` through `EpochStage.action` and records no event.
-  `funding_epoch_site_seats` gives the seat edge between the consolidations and the state before the payments, at every fork.
-  `funding_epoch_site` keeps its statement under `early : fork < .pq`; its readers have `fork < .glamsterdam`.
-  `funding_before_of` and `funding_epoch_of` exclude `.seats` from `ordinary`, and `funding_before_of` takes a `seats` bound on the potential with the carry (class (a)).
-- **Reason:** spec [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md) runs the seat pass after the pending consolidations (r539).
-  It writes activations and exits only from the far future, and keeps every balance and the deposit carry, so the funding does not rise there (`funding_seats`).
-  The forms are on workbench#13 (7555202896, 7555487379; r543, r549).
+- **Declarations:** `Proofs/DirectSafety/IntervalFunding`; forms #14/7573889410, rulings r873 and r875.
+- **No seat or reserve stage:** the ring retired `.seats` and `.reserveRewards`.
+  `funding_epoch_site` holds at every fork and states its events with `epoch.recorded`; `funding_epoch_site_seats`, `EpochStage.Edge.seats_sameSizes`, `EpochStage.Edge.seats_balances` and `reserveReplay_events` retire.
+  No replay records `.reserve`, so `Step.balanceEvents_no_reserve` holds at every fork; `BalanceSource.reserve` retires once its readers drop their reserve cases.
+- **No frozen raise:** the pending consolidations move balances only.
+  `epochBalanceReplay_eventsBounded` drops `signers` and `settled`, and `Run.balanceEvents_bounded` holds at every fork with no fork or configuration premise.
+- **The merge at the upgrade to PQ is a crossing:** `upgradeBalanceReplay` records one `.crossing` event at Heze → PQ, with limit `mergeLimit`.
+  `mergeLimit` sums the Heze balances of the distinct sources that consolidation entries name.
+  It is a worst-case budget on the pre-state, not the exact credit: an entry whose target is missing or ineligible moves nothing (UpgradeMerge:33–47).
+  The merge lowers only sources and raises no total, so its credits and debits are each at most that budget.
+  Duplicate registration owners only separate arbitrary Heze states; runs from genesis have distinct owners (`Run.validatorPqOwnersDistinct`).
+- **Funded stake from PQ:** `funding_active_le` reads the current active indices, which from PQ are the members of an attesting set.
+  It keeps the present members, since a missing position has no key, and takes `attesting`: each current, present member is active.
+  Before PQ the caller derives `attesting` from the registry; from PQ the attesting-set laws are sufficient discharges.
+- **Positive delay:** `funding_pending_funded_extra` takes `positive : .pq ≤ fork → 0 < MIN_VALIDATOR_WITHDRAWABILITY_DELAY`.
+  From PQ a rejected entrant exits at once and withdraws the delay later.
+  With a delay of 0, a second top-up to it in the same pass is withdrawn and outside the churn, yet `extra` counts its balance.
+  `Config.withdrawabilityDelay_pos_mainnet` and `Config.withdrawabilityDelay_pos_minimal` discharge it (256 epochs).
 
 ## The upgrade-slot band skips a validator whose cap rises at PQ
 

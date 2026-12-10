@@ -5107,11 +5107,10 @@ theorem _root_.EthLib.Consensus.Run.consolidation_credits_le_pool
 
 private theorem intervalGain_events_bounded {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y)
-    (genesis : Genesis (config := config) (checks := checks) g)
-    (early : y.fork < .glamsterdam) (high : Nat)
+    (genesis : Genesis (config := config) (checks := checks) g) (high : Nat)
     (events : List (BalanceEvent preset)) (replayed : tail.balanceEvents high = .ok events) :
     EventsBounded events := by
-  obtain ⟨actual, actualOk, bounded⟩ := shared.balanceEvents_bounded tail genesis early high
+  obtain ⟨actual, actualOk, bounded⟩ := shared.balanceEvents_bounded tail genesis high
   cases Except.ok.inj (actualOk.symm.trans replayed)
   exact bounded
 
@@ -5127,7 +5126,7 @@ private theorem intervalGain_crossing_of_interfaces {g x y : ForkedBeaconState p
     referenceGain x y ≤ activationWindow (config := config) x high events + initialExcess x +
       (events.map (residualCredit (config := config) high)).sum + consolidationCharge x events := by
   have bounded (e) (member : e ∈ events) : e.credits ≤ e.creditLimit :=
-    (intervalGain_events_bounded shared tail genesis early high events replayed e member).1
+    (intervalGain_events_bounded shared tail genesis high events replayed e member).1
   apply intervalGain_crossing_endpoint shared tail genesis delay twoSlots early high endEpoch
     events replayed crossing bounded
   -- The consolidations credit the recent keys at most their credit limits and their pool.
@@ -5401,7 +5400,7 @@ private theorem intervalGain_active_residual {g x y : ForkedBeaconState preset}
       rw [intervalGain_residual_other high e ⟨source, transfer⟩]
       exact intervalGain_active_event x (shared.invariant genesis.invariant).registryIndexable
         (fun pq => ((shared.invariant genesis.invariant).records pq).1 pq) e
-        (intervalGain_events_bounded shared tail genesis gloas high events replayed e member).1
+        (intervalGain_events_bounded shared tail genesis high events replayed e member).1
   refine (intervalGain_active_path shared tail genesis caps early).trans ?_
   refine (List.sum_le_sum perKey).trans ?_
   rw [List.sum_map_add]
@@ -5708,7 +5707,7 @@ theorem derivedDrift_le_sources {g x y : ForkedBeaconState preset}
     ∃ events, tail.balanceEvents high = .ok events ∧
       derivedDrift high tail ≤
         sourceDrift (config := config) x high (boundaryWindow high tail) events := by
-  obtain ⟨events, replayed, -⟩ := shared.balanceEvents_bounded tail genesis early high
+  obtain ⟨events, replayed, -⟩ := shared.balanceEvents_bounded tail genesis high
   refine ⟨events, replayed, ?_⟩
   have atState {y : ForkedBeaconState preset} (run : Run config checks x y)
       (early : y.fork < .glamsterdam)
@@ -5724,8 +5723,7 @@ theorem derivedDrift_le_sources {g x y : ForkedBeaconState preset}
   -- Every prefix ends before Gloas, so its replay succeeds.
   have total {u : ForkedBeaconState preset} (pre : Run config checks x u)
       (post : Run config checks u y) : ∃ found, pre.balanceEvents high = .ok found := by
-    obtain ⟨found, ok, -⟩ := shared.balanceEvents_bounded pre genesis
-      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) early) high
+    obtain ⟨found, ok, -⟩ := shared.balanceEvents_bounded pre genesis high
     exact ⟨found, ok⟩
   have read {u : ForkedBeaconState preset} (pre : Run config checks x u)
       {found : List (BalanceEvent preset)} (ok : pre.balanceEvents high = .ok found) :

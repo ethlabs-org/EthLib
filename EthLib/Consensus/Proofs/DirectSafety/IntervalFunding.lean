@@ -1209,14 +1209,20 @@ theorem blockBalanceReplay_result {fork : Fork} (s t : BeaconState preset fork)
       bind, Except.bind, pure, Except.pure]
     repeat' (split at requestsReplay <;> simp_all)
 
-/-- The balances that the upgrade to PQ may move.
-
-They are the balances of the sources of a Heze state's consolidation entries, before the merge. -/
-def mergeLimit (s : ForkedBeaconState preset) : Nat :=
+/-- The positions that the consolidation entries of a Heze state name as their sources. -/
+def mergeSources (s : ForkedBeaconState preset) : Finset Nat :=
   if heze : .hegota ≤ s.fork then
     (((s.state.validatorPqRegistrations heze).data.toList.filter
-      (isPqConsolidation ·.pqData)).map fun r => actualBalanceAt s r.validatorIndex.toNat).sum
-  else 0
+      (isPqConsolidation ·.pqData)).map (·.validatorIndex.toNat)).toFinset
+  else ∅
+
+/-- A worst-case budget, on the pre-state, for the balance that the upgrade to PQ moves.
+
+It sums the balances of the distinct sources before the merge.
+
+An entry whose target is missing or ineligible moves nothing, so the merge may move less. -/
+def mergeLimit (s : ForkedBeaconState preset) : Nat :=
+  ∑ i ∈ mergeSources s, actualBalanceAt s i
 
 /-- The upgrade to Electra queues pending deposits, and the upgrade to PQ merges consolidations.
 
@@ -2470,18 +2476,13 @@ theorem gloasBlockBalanceReplay_bounded {fork : Fork} {s : BeaconState preset fo
   · cases ok
     exact rewardedBound.2
 
-/-- The positions that a consolidation entry of a Heze state names as its source. -/
-private def mergeSources (pre : BeaconState preset .hegota) : Finset Nat :=
-  (((pre.validatorPqRegistrations (by decide)).data.toList.filter
-    (isPqConsolidation ·.pqData)).map (·.validatorIndex.toNat)).toFinset
-
 /-- What the merge keeps against the Heze state.
 
 It keeps the registry size, lowers a balance only at a source, and raises no total. -/
 private def MergeDrop (pre b : BeaconState preset .hegota) : Prop :=
   b.balances.data.size = pre.balances.data.size ∧
     (∀ i, actualBalanceAt ⟨.hegota, b⟩ i < actualBalanceAt ⟨.hegota, pre⟩ i →
-      i ∈ mergeSources pre) ∧
+      i ∈ mergeSources ⟨.hegota, pre⟩) ∧
     ∑ i ∈ Finset.range pre.balances.data.size, actualBalanceAt ⟨.hegota, b⟩ i ≤
       ∑ i ∈ Finset.range pre.balances.data.size, actualBalanceAt ⟨.hegota, pre⟩ i
 
@@ -2517,7 +2518,7 @@ private theorem merge_sum_step {n target source d : Nat} {before raised lowered 
 The target gains the balance of the source, which then falls to zero. -/
 private theorem MergeDrop.source_step {pre b b1 b2 b3 : BeaconState preset .hegota}
     {target source : ValidatorIndex} {d : Gwei} {v : Validator}
-    (held : MergeDrop pre b) (sourced : source.toNat ∈ mergeSources pre)
+    (held : MergeDrop pre b) (sourced : source.toNat ∈ mergeSources ⟨.hegota, pre⟩)
     (balance : getBalance b source = .ok d)
     (inc : increaseBalance b target d = .ok b1) (zero : b1.setBalance source 0 = .ok b2)
     (set : b2.setValidator source v = .ok b3) : MergeDrop pre b3 := by
@@ -2588,8 +2589,9 @@ private theorem mergeConsolidationRegistrations_drop {pre merged : BeaconState p
         Except.pure, Except.ok.injEq, Prod.mk.injEq] at step
       obtain ⟨rfl, -⟩ := step
       exact held
-    have sourced : registration.validatorIndex.toNat ∈ mergeSources pre := by
-      simp only [mergeSources, List.mem_toFinset, List.mem_map, List.mem_filter]
+    have sourced : registration.validatorIndex.toNat ∈ mergeSources ⟨.hegota, pre⟩ := by
+      simp only [mergeSources, show Fork.hegota ≤ Fork.hegota from Nat.le_refl _, ↓reduceDIte,
+        List.mem_toFinset, List.mem_map, List.mem_filter]
       exact ⟨registration, ⟨member, consolidation⟩, rfl⟩
     unfold mergeConsolidationEntry at step
     dsimp only at held step ⊢
@@ -2633,29 +2635,19 @@ private theorem upgradeToPq_merge_bounds {pre : BeaconState preset .hegota}
   let p := fun i => actualBalanceAt ⟨.hegota, pre⟩ i
   let q := fun i => actualBalanceAt ⟨.hegota, merged⟩ i
   -- Each debit falls at a source, by at most its balance.
-  have debits : ∑ i ∈ Finset.range n, (p i - q i) ≤ ∑ i ∈ mergeSources pre, p i := by
+  have debits : ∑ i ∈ Finset.range n, (p i - q i) ≤ ∑ i ∈ mergeSources ⟨.hegota, pre⟩, p i := by
     calc ∑ i ∈ Finset.range n, (p i - q i)
-        ≤ ∑ i ∈ Finset.range n, if i ∈ mergeSources pre then p i else 0 :=
+        ≤ ∑ i ∈ Finset.range n, if i ∈ mergeSources ⟨.hegota, pre⟩ then p i else 0 :=
           Finset.sum_le_sum fun i _ => by
-            by_cases source : i ∈ mergeSources pre
+            by_cases source : i ∈ mergeSources ⟨.hegota, pre⟩
             · simp only [source, ↓reduceIte]
               omega
             · have := mt (fell i) source
               simp only [source, ↓reduceIte, p, q]
               omega
-      _ ≤ ∑ i ∈ mergeSources pre, p i := by
+      _ ≤ ∑ i ∈ mergeSources ⟨.hegota, pre⟩, p i := by
           rw [← Finset.sum_filter]
           exact Finset.sum_le_sum_of_subset fun i member => (Finset.mem_filter.mp member).2
-  -- Each source counts at least once in the limit.
-  have sources : ∑ i ∈ mergeSources pre, p i ≤ mergeLimit ⟨.hegota, pre⟩ := by
-    simp only [mergeLimit, show Fork.hegota ≤ Fork.hegota from Nat.le_refl _, ↓reduceDIte]
-    unfold mergeSources
-    rw [show ∀ l : List ValidatorPQRegistration, l.map (fun r =>
-        actualBalanceAt ⟨.hegota, pre⟩ r.validatorIndex.toNat) =
-        (l.map (·.validatorIndex.toNat)).map p from fun l => by simp [p],
-      Finset.sum_list_map_count]
-    exact Finset.sum_le_sum fun i member =>
-      Nat.le_mul_of_pos_left _ (List.count_pos_iff.mpr (List.mem_toFinset.mp member))
   -- The total does not rise, so the credits are at most the debits.
   have pointwise : ∀ i, (q i - p i) + p i = (p i - q i) + q i := fun i => by omega
   have balanced : ∑ i ∈ Finset.range n, (q i - p i) + ∑ i ∈ Finset.range n, p i =
@@ -2665,6 +2657,7 @@ private theorem upgradeToPq_merge_bounds {pre : BeaconState preset .hegota}
   simp only [BalanceEvent.credits, BalanceEvent.debits, read, postSize]
   change ∑ i ∈ Finset.range n, (q i - p i) ≤ _ ∧ ∑ i ∈ Finset.range n, (p i - q i) ≤ _
   change ∑ i ∈ Finset.range n, q i ≤ ∑ i ∈ Finset.range n, p i at total
+  change _ ≤ ∑ i ∈ mergeSources ⟨.hegota, pre⟩, p i ∧ _ ≤ ∑ i ∈ mergeSources ⟨.hegota, pre⟩, p i
   omega
 
 /-- The fork upgrades of a slot have a replay, and its events are bounded. -/
@@ -2970,7 +2963,7 @@ theorem _root_.EthLib.Consensus.Run.activeNotWithdrawable {g x : ForkedBeaconSta
 /-- At every fork, a run from genesis has a replay, and every event stays within its own limits.
 
 No caller supplies a credit or a debit cap. -/
-theorem _root_.EthLib.Consensus.Run.balanceEvents_bounded_any_fork
+theorem _root_.EthLib.Consensus.Run.balanceEvents_bounded
     {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y)
     (genesis : Genesis (config := config) (checks := checks) g) (high : Nat) :
@@ -2987,16 +2980,6 @@ theorem _root_.EthLib.Consensus.Run.balanceEvents_bounded_any_fork
       simp [Run.balanceEvents, priorOk, selected, addedOk, pure, Except.pure, bind, Except.bind]
     · refine ⟨prior, ?_, priorBound⟩
       simp [Run.balanceEvents, priorOk, selected, pure, Except.pure, bind, Except.bind]
-
-/-- Before Gloas, a run from genesis has a replay, and every event stays within its own limits.
-
-No caller supplies a credit or a debit cap. -/
-theorem _root_.EthLib.Consensus.Run.balanceEvents_bounded {g x y : ForkedBeaconState preset}
-    (shared : Run config checks g x) (tail : Run config checks x y)
-    (genesis : Genesis (config := config) (checks := checks) g)
-    (_early : y.fork < .glamsterdam) (high : Nat) :
-    ∃ events, tail.balanceEvents high = .ok events ∧ EventsBounded events :=
-  shared.balanceEvents_bounded_any_fork tail genesis high
 
 /-- Every step has a replay of its balance events, at every fork.
 
@@ -3905,24 +3888,29 @@ theorem funding_sum_zipIdx (vs : List Validator) (f : Validator → Nat → Nat)
 
 /-- The active stake of a state is at most its funded stake.
 
-The keys of the registry must be distinct, and from PQ each attesting set member an active position.
+The keys of the registry must be distinct, and each current, present member active.
 
-Each position of the registry must fit 64 bits.
-
-That validator is active, and the funded stake counts it at its effective balance or more. -/
+The keys skip missing positions, so the stake counts present members only. -/
 theorem funding_active_le (x : ForkedBeaconState preset)
-    (indexable : x.state.RegistryIndexable) (inRange : AttestingSetsInRange x.state)
-    (attesting : AttestingSetsActive x.state) (unique : PubkeysDistinct x.state) :
+    (attesting : ∀ i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state), ∀ v,
+      x.state.validators.data[i.toNat]? = some v → isActiveValidator v (getCurrentEpoch x.state))
+    (unique : PubkeysDistinct x.state) :
     Models.stake (effectiveWeight x.state) (activeKeys x.state) ≤ fundedStake x := by
-  have foundActive {i : ValidatorIndex}
-      (member : i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state)) :=
-    (mem_getActiveValidatorIndices_of_indexable indexable inRange).mp member
-  have inside : ∀ i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state),
-      i.toNat < x.state.validators.data.size := by
-    intro i member
-    obtain ⟨v, found, _⟩ := foundActive member
-    exact (Array.getElem?_eq_some_iff.mp found).1
-  rw [activeKeys, keys_weight _ _ unique inside]
+  let present := (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).filter
+    fun i => decide (i.toNat < x.state.validators.data.size)
+  -- A missing position has no key, so the present members have the same keys.
+  have same : activeKeys x.state = keysAt x.state present := by
+    unfold activeKeys keysAt
+    congr 1
+    rw [List.filterMap_filter]
+    congr 1
+    funext i
+    by_cases inside : i.toNat < x.state.validators.data.size
+    · simp [inside]
+    · simp [inside]
+  have inside : ∀ i ∈ present, i.toNat < x.state.validators.data.size := fun i member => by
+    simpa using (List.mem_filter.mp member).2
+  rw [same, keys_weight _ _ unique inside]
   unfold fundedStake
   rw [funding_sum_zipIdx x.state.validators.data.toList (fun v i =>
     if isActiveValidator v (getCurrentEpoch x.state) ||
@@ -3939,11 +3927,15 @@ theorem funding_active_le (x : ForkedBeaconState preset)
     obtain ⟨j, chosen, rfl⟩ := Finset.mem_image.mp member
     exact Finset.mem_range.mpr (inside j (List.mem_toFinset.mp chosen))
   · intro i member
-    obtain ⟨v, found, listed⟩ := foundActive (List.mem_toFinset.mp member)
-    have active := isActiveValidator_of_isAttestingAtFork attesting found listed
+    have chosen := List.mem_toFinset.mp member
+    have found : x.state.validators.data[i.toNat]? =
+        some (x.state.validators.data[i.toNat]'(inside i chosen)) :=
+      Array.getElem?_eq_getElem (inside i chosen)
+    have active := attesting i (List.mem_filter.mp chosen).1 _ found
     simp only [found, Option.map_some, Option.getD_some, active, Bool.true_or, ↓reduceIte]
-    exact (by simp [effectiveAt, found] : v.effectiveBalance.toNat ≤
-      max (effectiveAt x i.toNat) (actualBalanceAt x i.toNat))
+    exact (by simp [effectiveAt, found] :
+      (x.state.validators.data[i.toNat]'(inside i chosen)).effectiveBalance.toNat ≤
+        max (effectiveAt x i.toNat) (actualBalanceAt x i.toNat))
   · intro _ _ _
     exact Nat.zero_le _
 
@@ -5317,6 +5309,14 @@ private theorem funding_pending_funded_with {fork : Fork} {s t : BeaconState pre
   rw [credit] at bound
   simpa only [fundingSources, electra, ↓reduceDIte, queue] using bound
 
+/-- The mainnet withdrawal delay, 256 epochs, is positive. -/
+theorem Config.withdrawabilityDelay_pos_mainnet :
+    0 < Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by decide
+
+/-- The minimal withdrawal delay, 256 epochs, is positive. -/
+theorem Config.withdrawabilityDelay_pos_minimal :
+    0 < Config.minimal.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by decide
+
 /-- The pending deposits raise the potential by at most one epoch of churn and the withdrawn credit.
 
 The potential may also count `extra` supports, each of a key that cannot withdraw yet.
@@ -6455,10 +6455,16 @@ theorem funding_window_of_steps {x y : ForkedBeaconState preset}
     (fun pre step early added ok => by simpa using stepBound pre step (early rfl) added ok)
   rw [show ∀ l : List (BalanceEvent preset), (l.map fun _ => 0).sum = 0 by simp,
     Nat.add_zero] at bound
-  have active := funding_active_le y
-    (BeaconState.RegistryWithinLimit.indexable (y.state.validators.bound early))
-    (AttestingSetsInRange.of_lt (Nat.lt_trans early (by decide)) y.state)
-    (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))) unique
+  -- Before PQ each current member is a present, active validator.
+  have before : y.fork < .pq := Nat.lt_trans early (by decide)
+  have active := funding_active_le y (fun i member v found => by
+    obtain ⟨w, read, listed⟩ := (mem_getActiveValidatorIndices_of_indexable
+      (BeaconState.RegistryWithinLimit.indexable (y.state.validators.bound early))
+      (AttestingSetsInRange.of_lt before y.state)).mp member
+    rw [read] at found
+    cases found
+    exact isActiveValidator_of_isAttestingAtFork
+      (fun pq => absurd pq (Nat.not_le_of_lt before)) read listed) unique
   have count : (getCurrentEpoch y.state).toNat - (getCurrentEpoch x.state).toNat ≤
       driftHorizon x high := by unfold driftHorizon; omega
   have larger := Nat.mul_le_mul_right
