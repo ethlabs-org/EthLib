@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.StateTransition
 public import EthLib.Consensus.Proofs.Transition.Upgrade
 public import EthLib.Consensus.Transition.ForkBoundary
 import EthLib.Consensus.Proofs.Transition.UpgradePq
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 
 /-!
 # Proofs: the state transition across a fork boundary
@@ -233,7 +234,9 @@ private theorem upgradePqValidator_exitsOrdered {epoch finalized delay : Epoch}
 
 /-- A successful upgrade to PQ keeps the fields of the state that an upgrade frame reads.
 
-The fork version moves to PQ at the current epoch. -/
+The fork version moves to PQ at the current epoch.
+
+The consolidation merge moves the partial withdrawals, so they are read apart. -/
 private theorem upgradeToPq_kept {pre : BeaconState preset .hegota}
     {after : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok after) :
     after.slot = pre.slot ∧ after.finalizedCheckpoint = pre.finalizedCheckpoint ∧
@@ -251,50 +254,95 @@ private theorem upgradeToPq_kept {pre : BeaconState preset .hegota}
         pre.nextWithdrawalValidatorIndex (by decide) ∧
       after.nextWithdrawalBuilderIndex (by decide) = pre.nextWithdrawalBuilderIndex (by decide) ∧
       (after.builders (by decide)).data = (pre.builders (by decide)).data ∧
-      (after.pendingPartialWithdrawals (by decide)).data =
-        (pre.pendingPartialWithdrawals (by decide)).data ∧
-      (after.pendingDeposits (by decide)).data = (pre.pendingDeposits (by decide)).data := by
-  unfold upgradeToPq at computed
-  rw [bind_ok_iff] at computed
-  obtain ⟨validators, -, computed⟩ := computed
-  dsimp only at computed
-  split at computed
+      (after.pendingDeposits (by decide)).data = (pre.pendingDeposits (by decide)).data ∧
+      ∃ merged, mergeConsolidationRegistrations pre = .ok merged ∧
+        (after.pendingPartialWithdrawals (by decide)).data =
+          (merged.pendingPartialWithdrawals (by decide)).data := by
+  obtain ⟨merged, mid, merge, upgraded, restarted⟩ := upgradeToPq_merged computed
+  obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  have shape := mergeConsolidationRegistrations_shape merge
+  obtain ⟨_, _, _, _, _, rfl⟩ := shape
+  unfold upgradeToPqMerged at upgraded
+  rw [bind_ok_iff] at upgraded
+  obtain ⟨validators, -, upgraded⟩ := upgraded
+  dsimp only at upgraded
+  split at upgraded
   · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure,
-      Except.ok.injEq] at computed
-    obtain ⟨_, -, _, -, _, -, rfl⟩ := computed
-    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  · simp only [bind_ok_iff] at computed
-    obtain ⟨_, -, _, committees, -⟩ := computed
+      Except.ok.injEq] at upgraded
+    obtain ⟨_, -, _, -, _, -, rfl⟩ := upgraded
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, _, merge, rfl⟩
+  · simp only [bind_ok_iff] at upgraded
+    obtain ⟨_, -, _, committees, -⟩ := upgraded
     simp [liftSsz, Except.mapError] at committees
+
+/-- The upgrade to PQ keeps the registry's size, and upgrades the validator the merge left there.
+
+The merge keeps the public key, the slashed flag and the first credential byte (`MergeKeep`).
+
+It keeps the exit and withdrawable epochs, or sets both to the current epoch.
+
+The upgrade then keeps the public key, the effective balance and the slashed flag. -/
+private theorem upgradeToPq_at {pre : BeaconState preset .hegota}
+    {after : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok after) :
+    after.validators.data.size = pre.validators.data.size ∧
+      ∀ (i : Nat) (inPre : i < pre.validators.data.size) (inAfter : i < after.validators.data.size),
+        ∃ w, MergeKeep (preset := preset) (getCurrentEpoch pre) pre.validators.data[i] w ∧
+          (∃ epoch finalized delay registered,
+            upgradePqValidator epoch finalized delay registered w = .ok after.validators.data[i]) ∧
+          after.validators.data[i].pubkey = w.pubkey ∧
+          after.validators.data[i].effectiveBalance = w.effectiveBalance ∧
+          after.validators.data[i].slashed = w.slashed := by
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged computed
+  have assigned := upgradeToPq_validators computed merge
+  obtain ⟨size, each⟩ := computeValidators_spec assigned
+  have kept := computeValidators_kept assigned
+  have positions := mergeConsolidationRegistrations_positions merge
+  refine ⟨size.trans positions.1, fun i inPre inAfter => ?_⟩
+  have inMerged : i < merged.validators.data.size := positions.1 ▸ inPre
+  obtain ⟨w, found, keep⟩ := positions.2.2 i _ (Array.getElem?_eq_getElem inPre)
+  obtain rfl := Option.some.inj ((Array.getElem?_eq_getElem inMerged).symm.trans found)
+  obtain ⟨key, -, effective, slashed⟩ := kept i inMerged inAfter
+  exact ⟨_, keep, ⟨_, _, _, _, each i inMerged inAfter⟩, key, effective, slashed⟩
+
+/-- The upgrade from Heze to PQ writes the Heze version as the previous version.
+
+It writes the PQ version as the current version, and the current epoch as its epoch. -/
+theorem upgradeToPq_forkVersions {pre : BeaconState preset .hegota}
+    {after : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok after) :
+    after.forkVersions =
+      ⟨pre.forkVersions.currentVersion, config.PQ_FORK_VERSION, getCurrentEpoch pre⟩ :=
+  (upgradeToPq_kept computed).2.2.2.2.2.2.2.1
 
 /-- The upgrade from Heze to PQ keeps the public keys at their positions and the deposit queue.
 
-It assigns epochs only, so no key enters or leaves the registry. -/
+Neither the merge nor the assignment of epochs adds, removes or moves a key. -/
 theorem upgradeToPq_validatorKeys {pre : BeaconState preset .hegota}
     {after : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok after) :
     validatorKeys after = validatorKeys pre ∧
       (after.pendingDeposits (by decide)).data = (pre.pendingDeposits (by decide)).data := by
-  have assigned := upgradeToPq_validators computed
-  obtain ⟨size, -⟩ := computeValidators_spec assigned
-  have kept := computeValidators_kept assigned
+  obtain ⟨size, each⟩ := upgradeToPq_at computed
   refine ⟨List.ext_getElem (by simp [validatorKeys, size]) fun position inNew inOld => ?_,
-    (upgradeToPq_kept computed).2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
+    (upgradeToPq_kept computed).2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩
   simp only [validatorKeys, List.getElem_map, Array.getElem_toList]
-  exact (kept position (by simpa [validatorKeys] using inOld)
-    (by simpa [validatorKeys] using inNew)).1
+  obtain ⟨w, keep, -, key, -⟩ := each position (by simpa [validatorKeys] using inOld)
+    (by simpa [validatorKeys] using inNew)
+  exact key.trans keep.1
 
 /-- The upgrade from Heze to PQ is an upgrade frame.
 
-It changes only the epochs of each validator, and carries the balances and the queues. -/
+The merge exits each source at the current epoch.
+
+It moves the source's balance and queued entries to a target inside the registry.
+
+The upgrade then changes only the epochs of each validator. -/
 private theorem upgradeFrame_upgradeToPq {pre : BeaconState preset .hegota}
     {after : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok after) :
     UpgradeFrame config pre after := by
-  have assigned := upgradeToPq_validators computed
-  obtain ⟨size, each⟩ := computeValidators_spec assigned
-  have kept := computeValidators_kept assigned
+  obtain ⟨size, each⟩ := upgradeToPq_at computed
   obtain ⟨slot, finalized, previousJustified, currentJustified, bits, blockRoots, root, versions,
-    previousFlags, currentFlags, sweep, builderSweep, builders, partials, -⟩ :=
+    previousFlags, currentFlags, sweep, builderSweep, builders, -, merged, merge, partials⟩ :=
     upgradeToPq_kept computed
+  have positions := mergeConsolidationRegistrations_positions merge
   -- The public keys stay at their positions.
   have keys := (upgradeToPq_validatorKeys computed).1
   exact {
@@ -315,16 +363,29 @@ private theorem upgradeFrame_upgradeToPq {pre : BeaconState preset .hegota}
       exact fun distinct => keys ▸ distinct
     balancesMatch := by
       unfold BalancesMatch
-      rw [upgradeToPq_balances computed, size]
+      rw [upgradeToPq_balances computed merge, size, positions.2.1]
       exact id
     exitsOrdered := fun holds validator member => by
       obtain ⟨position, inNew, rfl⟩ := Array.mem_iff_getElem.mp member
-      exact upgradePqValidator_exitsOrdered (each position (size ▸ inNew) inNew)
-        (holds _ (Array.getElem_mem _))
-    aligned := fun _ holds validator member => by
+      obtain ⟨w, keep, ⟨_, _, _, _, upgraded⟩, -⟩ := each position (size ▸ inNew) inNew
+      refine upgradePqValidator_exitsOrdered upgraded ?_
+      -- A source exits at the current epoch and is withdrawable then.
+      rcases keep.2.2.2.2.2.1 with ⟨exit, withdrawable⟩ | ⟨exit, withdrawable⟩
+      · rw [exit, withdrawable]
+        exact holds _ (Array.getElem_mem _)
+      · rw [exit, withdrawable]
+        exact UInt64.le_refl _
+    -- A target's effective balance is its balance in whole increments, up to the PQ cap.
+    aligned := fun maxAligned holds validator member => by
       obtain ⟨position, inNew, rfl⟩ := Array.mem_iff_getElem.mp member
-      rw [(kept position (size ▸ inNew) inNew).2.2.1]
-      exact holds _ (Array.getElem_mem _)
+      obtain ⟨w, keep, -, -, effective, -⟩ := each position (size ▸ inNew) inNew
+      rw [effective]
+      rcases keep.2.2.2.2.2.2 with same | zero | ⟨b, target⟩
+      · rw [same]
+        exact holds _ (Array.getElem_mem _)
+      · simp [zero]
+      · rw [target]
+        exact mergedEffective_aligned maxAligned.2.2.2
     -- Both lists of flags carry over as the same sequences.
     flags := fun _ current position flagged => by
       obtain ⟨flags, found, set⟩ := flagged
@@ -337,7 +398,8 @@ private theorem upgradeFrame_upgradeToPq {pre : BeaconState preset .hegota}
       by_cases inOld : position < pre.validators.data.size
       · have inNew : position < after.validators.data.size := size ▸ inOld
         rw [Array.getElem?_eq_getElem inNew, Array.getElem?_eq_getElem inOld]
-        simp [(kept position inOld inNew).2.2.2]
+        obtain ⟨w, keep, -, -, -, slashed⟩ := each position inOld inNew
+        simp [slashed, keep.2.1]
       · rw [Array.getElem?_eq_none (by omega), Array.getElem?_eq_none (by omega)]
     sweepStartInside := fun holds _ => by
       rw [sweep, size]
@@ -345,10 +407,13 @@ private theorem upgradeFrame_upgradeToPq {pre : BeaconState preset .hegota}
     builderSweepStartInside := fun holds _ => by
       rw [builderSweep, builders]
       exact holds (by decide)
+    -- A moved withdrawal names a target inside the registry.
     partialWithdrawalsInside := fun holds _ entry member => by
       rw [partials] at member
       rw [size]
-      exact holds (by decide) entry member
+      rcases (mergeConsolidationRegistrations_queues merge).1 entry member with kept | inside
+      · exact holds (by decide) entry kept
+      · exact inside
     registryIndexable := fun holds => by
       unfold BeaconState.RegistryIndexable at holds ⊢
       rw [size]
@@ -418,7 +483,7 @@ theorem upgradeNext_validators_size_eq {s : ForkedBeaconState preset}
     rfl
   · obtain ⟨_, upgraded, rfl⟩ := ok
     -- The PQ upgrade assigns one validator to each position of the old registry.
-    exact (computeValidators_spec (upgradeToPq_validators upgraded)).1
+    exact upgradeToPq_validators_size upgraded
 
 /-- An upgrade keeps the invariant and the finalized checkpoint. -/
 theorem upgradeNext_invariant {pre : ForkedBeaconState preset}

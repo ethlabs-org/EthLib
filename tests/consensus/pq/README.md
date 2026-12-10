@@ -1,7 +1,7 @@
 # PQ known answers
 
-These cases pin two rules of the PQ specification that its released vectors do not cover yet.
-`lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify` and `pq-pending-consolidations`.
+These cases pin rules of the PQ specification that its released vectors do not cover yet.
+`lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify`, `pq-pending-consolidations`, the three `pq-*-signature` families and `pq-reftests`.
 
 ## The cases
 
@@ -36,6 +36,20 @@ Each case holds the PQ `BeaconState` of the minimal preset in `pre.ssz`, the sig
   The cases signed at the reserved leaf 0, or with the key of validator 1, give `false`.
   The fork version comes from the schedule of the tests, which puts every fork at epoch 0.
 
+`minimal/pq/<runner>/<handler>/pyspec_tests/` holds the specification's own reference tests that 11946ee99 and c3bc14806 add and that EthLib's steps run, in the layout and `ssz_snappy` encoding of consensus-specs.
+Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.ssz_snappy`; `config.yaml` gives the configuration of the test.
+The family `pq-reftests` runs thirteen cases:
+
+- `operations`: `consolidation_request/switch_from_compounding_raises_cap`, `parent_execution_payload/parent_payload_deposit_before_preregistration`, `proposer_slashing/slash_registered_reserve_proposer` and `invalid_reserve_proposer_unsigned_header`, `validator_pq_registration_request/late_registration_key_in_pending_deposit`, `withdrawals/merged_target_swept_to_stored_cap`.
+- `epoch_processing`: `proposer_lookahead/proposers_exclude_slashed_unregistered_and_unfinalized`, `seat_updates/seat_booked_for_balance_above_stored_effective_balance` and `tied_holders_displaced_highest_index_first`.
+- `sanity`: `slots/same_epoch_top_up_to_unregistered_new_validator`.
+- `fork`: `fork/fork_slashed_validator_not_registered_late_withdrawable`, `fork_restarts_exit_queue_and_carries_consolidation_queue` and `fork_post_upgrade_consolidation_not_swept_while_queued`.
+
+All thirteen cases count toward the `known-answers` verdict.
+The fork cases check that the upgrade restarts the exit queue and carries the consolidation queue.
+
+The six fork-choice tests of `fork_choice/test_upgrade.py` cross the upgrade, so they are not kept here; PQ-FORK.md lists them.
+
 ## How the cases were produced
 
 The tests in `generator/pq_vectors/` run on the executable PQ specification and write the cases.
@@ -44,7 +58,7 @@ The consolidation case builds the state of `test_consolidation_into_handing_over
 
 - Repository: [`ethlabs-org/consensus-specs`](https://github.com/ethlabs-org/consensus-specs)
 - Branch: `pq-fast/gloas-min`
-- Commit: `43baf66f35721c603706efe226dca56092f65ce4`
+- Commit: `c3bc148065df6c489758438de8de2c1a50321fed`
 
 In a checkout of that commit, link the generator in as a test package, build the specification and run the tests.
 Below, `$ETHLIB` is the root of an EthLib checkout and `$OUT` an empty directory.
@@ -58,5 +72,15 @@ PQ_VECTORS_OUT="$OUT" PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovide
 ```
 
 Then copy the `general` and `minimal` directories of `$OUT` here; two runs give the same bytes.
+
+The reference tests come from the same checkout, with `make build` done:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal --fork=pq \
+  --reftests --reftests-output="$REF" -k "<the thirteen case names>" \
+  tests/core/pyspec/eth_consensus_specs/test/pq
+```
+
+Copy `$REF/minimal/pq/{operations,epoch_processing,sanity,fork}` under `minimal/pq/`.
 The XMSS signatures come from the specification's own leanXMSS library, with the test key `privkeys[0]`.
 The generator does not import EthLib.

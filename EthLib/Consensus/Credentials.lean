@@ -97,6 +97,10 @@ def withdrawalMaxEffectiveBalance (preset : Preset) (fork : Base.Fork) (validato
 
 It stores a maximum effective balance in bytes 1 and 2 of the credentials, in ETH, little-endian.
 
+On a generic preset it truncates the count to 16 bits, where the spec fails.
+
+Its callers check the count first, and the proofs read it in this form.
+
 The spec calls it only with `MAX_EFFECTIVE_BALANCE_PQ`, whose count of ETH fits 16 bits.
 
 [b002504af]: https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#new-set_max_effective_balance -/

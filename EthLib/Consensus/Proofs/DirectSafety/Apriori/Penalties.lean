@@ -1261,9 +1261,9 @@ private theorem retained_slot {a b : ForkedBeaconState preset}
         (getCurrentEpoch b.state))
       (fun cachedOk => by obtain ⟨_, eq⟩ := processSlot_ok cachedOk; rw [eq]; rfl)
       (fun s next later => ?_)
-      (fun {advanced} upgrades =>
-        (retained_upgrades (s := ⟨a.fork, advanced⟩) x _ electra
-          (Nat.lt_trans early (by decide)) upgrades).le)
+      (fun {advanced _} upgrades _ =>
+        ((retained_upgrades (s := ⟨a.fork, advanced⟩) x _ electra
+          (Nat.lt_trans early (by decide)) upgrades).le).trans (Nat.le_add_right _ _))
       (fun {cached epoched} cachedOk _boundary nextEq epochOk middle added replay => ?_)
       ok events replayed
     · exact retained_epoch_change x (fundingSources s) _ rfl rfl (by
@@ -1604,6 +1604,7 @@ private theorem eligible_le_retained_anchor {g x r z y : ForkedBeaconState prese
         have exited := UInt64.le_trans (exits _ (Array.mem_of_getElem? foundR)) withdrawn
         have stays := inner.retired_validator caps
           (fun _ => Nat.lt_of_lt_of_le (by decide) guard.2.2.2.2.2.2.2.2.2.1)
+          (fun _ => (shared.append pre).registeredEligible genesis)
           i v w' foundR foundZ exited (Bool.eq_false_iff.mpr slashed) withdrawn
         rw [stays.2.2] at notWithdrawable
         exact absurd (UInt64.lt_of_lt_of_le notWithdrawable withdrawn) (UInt64.lt_irrefl _)

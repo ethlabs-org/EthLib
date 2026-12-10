@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Transition.Upgrade
+public import EthLib.Consensus.Transition.UpgradeMerge
 import Std.Data.TreeSet
 
 /-!
@@ -90,13 +91,13 @@ def computeAttesterRecords (maxActive : UInt64) (pre : BeaconState preset .hegot
   return ((pqSignerIndices maxActive pre registered).toList.map fun index =>
     (⟨index.toUInt64, GENESIS_EPOCH, FAR_FUTURE_EPOCH⟩ : AttesterRecord)).toArray
 
-/-- Upgrade a Heze state at the PQ boundary, applying the validator assignments in registry order.
+/-- Upgrade a merged Heze state by applying the validator assignments in registry order.
 
 The proposers of the upgrade epoch and of the lookahead are drawn again on the upgraded state.
 
 So each of them is registered and active, and the upgrade fails when no registered validator is
 active. -/
-def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
+def upgradeToPqMerged (config : Config) (pre : BeaconState preset .hegota) :
     Except TransitionError (BeaconState preset .pq) := do
   let validators ← computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre
   let records ← computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre
@@ -142,6 +143,9 @@ def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     depositBalanceToConsume := fun _ => pre.depositBalanceToConsume (by decide)
     exitBalanceToConsume := fun _ => pre.exitBalanceToConsume (by decide)
     earliestExitEpoch := fun _ => pre.earliestExitEpoch (by decide)
+    -- Since spec c3bc14806 the consolidation queue is carried, as in EIP-8530.
+    --
+    -- `restartDepartureQueues` then restarts the exit queue.
     consolidationBalanceToConsume := fun _ => pre.consolidationBalanceToConsume (by decide)
     earliestConsolidationEpoch := fun _ => pre.earliestConsolidationEpoch (by decide)
     pendingDeposits := fun _ => carryList (by decide) (pre.pendingDeposits (by decide))
@@ -165,5 +169,31 @@ def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
   -- The proposers of the upgrade epoch and of the lookahead, with the seeds of the Heze state.
   let lookahead ← liftAccessor (initializeProposerLookahead post)
   return { post with proposerLookahead := fun _ => lookahead }
+
+/-- The exit queue of the PQ state starts again, as at the Electra upgrade.
+
+At spec c3bc14806 (fork.md, `upgrade_to_pq`) the earliest exit epoch is the first exit epoch.
+
+The exit balance to consume becomes the exit churn limit of the PQ state.
+
+The consolidation queue is carried from the Heze state, as in EIP-8530. -/
+def restartDepartureQueues (config : Config) (post : BeaconState preset .pq) :
+    Except TransitionError (BeaconState preset .pq) := do
+  -- `compute_activation_exit_epoch(epoch)`, for the epoch of the upgrade.
+  let first ← liftAccessor (liftArith (computeActivationExitEpoch preset (getCurrentEpoch post)))
+  let post := { post with exitBalanceToConsume := fun _ => 0, earliestExitEpoch := fun _ => first }
+  -- The churn limit reads the registry of the PQ state, not the queue.
+  let exit ← liftAccessor (getExitChurnLimit config post)
+  return { post with exitBalanceToConsume := fun _ => exit }
+
+/-- Merge consolidation entries into their targets at the PQ boundary.
+
+See spec fa80959a1, fork.md :145–206.
+
+Then upgrade the merged state and restart the departure queues. -/
+def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
+    Except TransitionError (BeaconState preset .pq) := do
+  let merged ← liftAccessor (mergeConsolidationRegistrations pre)
+  restartDepartureQueues config (← upgradeToPqMerged config merged)
 
 end EthLib.Consensus

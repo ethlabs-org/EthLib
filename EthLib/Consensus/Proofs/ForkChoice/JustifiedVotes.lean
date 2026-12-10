@@ -10,6 +10,7 @@ public import EthLib.Consensus.Proofs.Transition.TargetSlots
 public import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
 public import EthLib.Consensus.Proofs.ForkChoice.VoteDelivery
 public import EthLib.Consensus.Proofs.Transition.RegistrationsAppend
+public import EthLib.Consensus.Proofs.Transition.AttestersRegistered
 
 /-!
 # Proofs: the votes behind a store's justified checkpoint
@@ -448,25 +449,21 @@ theorem Store.ForwardReachableWith.counted_history {store : Store preset fork}
 
 /-- Slots keep the public keys as a prefix, the fork versions and the genesis validators root.
 
-From PQ each validator of the first state also keeps its XMSS key. -/
+From PQ they keep the registrations, then append late ones (`RegistrationsAppend`).
+
+So each validator registered in the first state keeps its XMSS key; a late one does not. -/
 private def KeysKept (state after : BeaconState preset fork) : Prop :=
   validatorKeys state <+: validatorKeys after ∧ after.forkVersions = state.forkVersions ∧
     after.genesisValidatorsRoot = state.genesisValidatorsRoot ∧
-    ∀ pq : .pq ≤ fork, ∀ index : ValidatorIndex, index.toNat < state.validators.data.size →
-      getValidatorXmssPubkey after (Nat.le_trans (by decide) pq) index =
-        getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) index
+    (.pq ≤ fork → RegistrationsAppend state after)
 
 private theorem KeysKept.refl (state : BeaconState preset fork) : KeysKept state state :=
-  ⟨List.prefix_refl _, rfl, rfl, fun _ _ _ => rfl⟩
+  ⟨List.prefix_refl _, rfl, rfl, fun _ => .refl _⟩
 
 private theorem KeysKept.trans {first second third : BeaconState preset fork}
-    (one : KeysKept first second) (two : KeysKept second third) : KeysKept first third := by
-  -- The keys of the first state are a prefix, so its registry is no larger than the second's.
-  have grows : first.validators.data.size ≤ second.validators.data.size := by
-    simpa [validatorKeys] using one.1.length_le
-  exact ⟨one.1.trans two.1, two.2.1.trans one.2.1, two.2.2.1.trans one.2.2.1,
-    fun pq index inside =>
-      (two.2.2.2 pq index (Nat.lt_of_lt_of_le inside grows)).trans (one.2.2.2 pq index inside)⟩
+    (one : KeysKept first second) (two : KeysKept second third) : KeysKept first third :=
+  ⟨one.1.trans two.1, two.2.1.trans one.2.1, two.2.2.1.trans one.2.2.1,
+    fun pq => (one.2.2.2 pq).trans (two.2.2.2 pq)⟩
 
 /-- A block keeps the keys, the fork versions and the genesis validators root.
 
@@ -477,8 +474,8 @@ private theorem keysKept_processBlock {state after : BeaconState preset fork}
     (computed : processBlock config checks' engine state block = .ok after) :
     KeysKept state after :=
   have frame := frame_processBlock computed
-  ⟨frame.pubkeysPrefix, frame.forkVersions, frame.genesisValidatorsRoot, fun pq _ inside =>
-    (registrationsAppend_processBlock computed).xmssPubkey_eq pq inside⟩
+  ⟨frame.pubkeysPrefix, frame.forkVersions, frame.genesisValidatorsRoot, fun _ =>
+    registrationsAppend_processBlock computed⟩
 
 /-- Slots keep the keys, the fork versions and the genesis validators root. -/
 private theorem keysKept_processSlots {state after : BeaconState preset fork} {slot : Slot}
@@ -500,8 +497,8 @@ private theorem keysKept_processSlots {state after : BeaconState preset fork} {s
       simp only [advanceSlots, bind_ok_iff] at ok
       obtain ⟨next, nextOk, rest⟩ := ok
       obtain ⟨forkVersions, root, -⟩ := advanceSlot_kept nextOk
-      exact KeysKept.trans ⟨(keys_advanceSlot nextOk).1, forkVersions, root, fun pq _ inside =>
-        (registrationsAppend_advanceSlot pq nextOk).xmssPubkey_eq pq inside⟩ (ih rest)
+      exact KeysKept.trans ⟨(keys_advanceSlot nextOk).1, forkVersions, root, fun pq =>
+        registrationsAppend_advanceSlot pq nextOk⟩ (ih rest)
   exact steps _ advanced
 
 /-- A block keeps the keys, the fork versions and the genesis validators root. -/
@@ -512,6 +509,44 @@ private theorem keysKept_stateTransition {state after : BeaconState preset fork}
     KeysKept state after := by
   obtain ⟨run, rfl⟩ := stateTransition_steps computed
   exact (keysKept_processSlots run.advancedOk).trans (keysKept_processBlock run.processedOk)
+
+/-- Slots keep every attester registered. -/
+private theorem attestersRegistered_processSlots {checks' : SignatureChecks}
+    {state after : BeaconState preset fork} {slot : Slot}
+    (held : AttestersRegistered state)
+    (computed : processSlots config checks' state slot = .ok after) :
+    AttestersRegistered after := by
+  by_cases pq : .pq ≤ fork
+  swap
+  · exact .of_lt (Nat.lt_of_not_le pq)
+  simp only [processSlots, bind_ok_iff, ensure_ok_iff] at computed
+  obtain ⟨_, -, advanced⟩ := computed
+  have steps : ∀ (count : Nat) {s t : BeaconState preset fork}, AttestersRegistered s →
+      advanceSlots config checks' count s = .ok t → AttestersRegistered t := by
+    intro count
+    induction count with
+    | zero =>
+      intro s t held ok
+      simp only [advanceSlots, pure, Except.pure, Except.ok.injEq] at ok
+      subst ok
+      exact held
+    | succ count ih =>
+      intro s t held ok
+      simp only [advanceSlots, bind_ok_iff] at ok
+      obtain ⟨next, nextOk, rest⟩ := ok
+      exact ih (attestersRegistered_advanceSlot pq held nextOk) rest
+  exact steps _ held advanced
+
+/-- A block's transition keeps every attester registered. -/
+private theorem attestersRegistered_stateTransition {checks' : SignatureChecks}
+    {state after : BeaconState preset fork} {engine : ExecutionEngine preset fork}
+    {signed : SignedBeaconBlock preset fork} {validateResult : Bool}
+    (held : AttestersRegistered state)
+    (computed : stateTransition config checks' engine state signed validateResult = .ok after) :
+    AttestersRegistered after := by
+  obtain ⟨run, rfl⟩ := stateTransition_steps computed
+  exact attestersRegistered_processBlock
+    (attestersRegistered_processSlots held run.advancedOk) run.processedOk
 
 /-- From PQ, the operations of a block up to an attestation check keep the registrations.
 
@@ -650,7 +685,9 @@ theorem Execution.exists_sent_of_votesBelow {anchor : Store preset fork}
       .ok vote.2.target.root)
     (slotOk : ((e.world k).state w).getCurrentSlot config = .ok slot)
     -- From PQ the attester records of the anchor state are unique and follow activation.
-    (sound : Invariant anchorState) :
+    (sound : Invariant anchorState)
+    -- From PQ every attester of the anchor state is registered, so its key is the one counted.
+    (registered : AttestersRegistered anchorState) :
     ∃ m ∈ (e.world k).sent, vote ∈ statements config checks anchorState anchorBlock m ∧
       -- The slot of the vote is before the store's current slot, by the inclusion delay.
       vote.2.slot < slot := by
@@ -748,6 +785,18 @@ theorem Execution.exists_sent_of_votesBelow {anchor : Store preset fork}
     · simp only [pure, Except.pure, Except.ok.injEq] at boundaryOk
       subst boundaryOk
       exact baseRecords
+  -- Every held state, and so the target state, keeps every attester registered.
+  have boundaryRegistered : AttestersRegistered boundary := by
+    have baseRegistered := reachable.blockState_induction reachable.blockStatesFromParents
+      (fun _ s => AttestersRegistered s) (fun _ _ => registered)
+      (fun _ _ _ _ _ _ _ _ _ _ _ _ _ transitioned previous =>
+        attestersRegistered_stateTransition previous transitioned) baseFound
+    unfold lookaheadState at boundaryOk
+    split at boundaryOk
+    · exact attestersRegistered_processSlots baseRegistered (mapError_ok_iff.mp boundaryOk)
+    · simp only [pure, Except.pure, Except.ok.injEq] at boundaryOk
+      subst boundaryOk
+      exact baseRegistered
   have attesters := run.getAttestingIndices_eq (attestation := attestation) (by omega)
     (UInt64.le_iff_toNat_le.mpr (by rw [activityFixedEpoch_toNat]; omega)) (by omega)
     (fun pq => ⟨boundaryRecords pq, by omega⟩)
@@ -771,20 +820,32 @@ theorem Execution.exists_sent_of_votesBelow {anchor : Store preset fork}
     exact lt_size_of_mem_getActiveValidatorIndices
       (mem_getActiveValidatorIndices_of_getAttestingIndices (attesters.symm.trans indicesOk)
         (by simpa using inside))
-  -- From PQ the block's steps up to the check keep the registrations.
-  have registrations : RegistrationsAppend advanced checked :=
-    .of_eq frame.registryGrows fun pq =>
-      (site.validatorPqRegistrations pq).trans (validatorPqRegistrations_operationsInput pq started)
+  -- From PQ the block's steps up to the check keep the registrations, then append late ones.
+  have registrations : RegistrationsAppend advanced checked := by
+    refine ⟨frame.registryGrows, fun pq => ?_⟩
+    obtain ⟨extra, appended, fresh⟩ := validatorPqRegistrations_operationsInput pq started
+    exact ⟨extra, by rw [site.validatorPqRegistrations pq, appended],
+      fun r member => .inr (fresh r member)⟩
   have boundaryValid : isValidIndexedAttestation config checks boundary indexed' = .ok true :=
     isValidIndexedAttestation_of_keys valid (List.prefix_refl _)
       (keys.1.trans frame.pubkeysPrefix) (keys.2.1.symm.trans frame.forkVersions.symm)
       (keys.2.2.1.symm.trans frame.genesisValidatorsRoot.symm) inBoundary
       (fun pq index inside => by
-        have bound := inBoundary index inside
-        have grows : boundary.validators.data.size ≤ advanced.validators.data.size := by
-          simpa [validatorKeys] using keys.1.length_le
-        exact ((registrations.xmssPubkey_eq pq (Nat.lt_of_lt_of_le bound grows)).trans
-          (keys.2.2.2 pq index bound)).symm)
+        -- From PQ every signer attests at the target state, so it holds a record there.
+        have registered : ∃ q ∈ (boundary.validatorPqRegistrations
+            (Nat.le_trans (by decide) pq)).data.toList, q.validatorIndex = index := by
+          rw [listed] at inside
+          have active := mem_getActiveValidatorIndices_of_getAttestingIndices
+            (attesters.symm.trans indicesOk) (by simpa using inside)
+          obtain ⟨inRecords, -⟩ := attesting_facts ((mem_getActiveValidatorIndices_pq pq).mp active)
+          obtain ⟨r, member, rfl⟩ := List.mem_map.mp inRecords
+          -- Each attester record names a registered validator.
+          have held := boundaryRegistered pq r (by simpa [records] using member)
+          unfold isRegisteredValidator at held
+          rw [← Array.any_toList, List.any_eq_true] at held
+          obtain ⟨q, inList, same⟩ := held
+          exact ⟨q, inList, by simpa using same⟩
+        exact (((keys.2.2.2 pq).trans registrations).xmssPubkey_eq pq registered).symm)
   -- The store reads the attestation in that state, with a valid signature.
   have computed : ((e.world k).state w).computeCheckpointState config checks
       attestation.data.target = .ok boundary := by
@@ -818,5 +879,29 @@ theorem Execution.exists_sent_of_votesBelow {anchor : Store preset fork}
     have := UInt64.le_iff_toNat_le.mp (blocks blockRoot block found)
     rw [dataEq]
     exact UInt64.lt_iff_toNat_lt.mpr (by rw [← blockSlot] at this; omega)
+
+/-- A vote of a held block is a statement of a sent message, for an anchor reached from genesis.
+
+A run from genesis keeps the invariant and every attester registered.
+
+`Run.invariant` and `Run.attestersRegistered` give both, so this form needs no anchor premise. -/
+theorem Execution.exists_sent_of_votesBelow_of_run {anchor : Store preset fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    (pre : Run config checks g ⟨fork, anchorState⟩)
+    (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot = anchorState.slot)
+    (slots : 0 < config.SLOT_DURATION_MS) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (delay : preset.InclusionDelayPositive) {w : ValidatorIndex} (honest : w ∈ J) {k : ℕ}
+    (absent : ((e.world k).state w).blocks[anchorBlock.parentRoot]? = none)
+    {root : Root} {vote : ValidatorIndex × AttestationData} {slot : Slot}
+    (cast : vote ∈ ((e.world k).state w).votesBelow config checks root)
+    (target : ((e.world k).state w).getCheckpointBlock root vote.2.target.epoch =
+      .ok vote.2.target.root)
+    (slotOk : ((e.world k).state w).getCurrentSlot config = .ok slot) :
+    ∃ m ∈ (e.world k).sent, vote ∈ statements config checks anchorState anchorBlock m ∧
+      vote.2.slot < slot :=
+  e.exists_sent_of_votesBelow anchored start anchorSlot slots positive apart delay honest absent
+    cast target slotOk (pre.invariant genesis.invariant) (pre.attestersRegistered genesis)
 
 end EthLib.Consensus.Models.Network

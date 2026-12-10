@@ -10,6 +10,8 @@ import EthLib.Consensus.Gossip.ProposerPreferences
 import EthLib.Consensus.Transition.Basic
 import EthLib.Consensus.Transition.Payload
 import EthLib.Consensus.Transition.Requests
+import EthLib.Consensus.Exports.Transition
+import EthLib.Networking.Snappy.Block
 
 /-!
 # Known answers through the compiled specification
@@ -232,6 +234,86 @@ def pqTestConfig : Consensus.Config :=
     DENEB_FORK_EPOCH := 0, ELECTRA_FORK_EPOCH := 0, FULU_FORK_EPOCH := 0, GLOAS_FORK_EPOCH := 0,
     HEZE_FORK_EPOCH := 0, PQ_FORK_EPOCH := 0 }
 
+/-- The bytes of an `ssz_snappy` file of a reference test, or none when it does not decompress. -/
+def snappyFile (path : System.FilePath) : IO (Option ByteArray) := do
+  if !(← path.pathExists) then return none
+  return (Networking.Snappy.decompress (← IO.FS.readBinFile path)).toOption
+
+/-- A configuration with the values that a reference test's `config.yaml` overrides.
+
+The PQ cases override the number of seats, two delays and the consolidation churn quotient. -/
+def pqReftestConfig (base : Consensus.Config) (yaml : String) : Consensus.Config :=
+  let get (key : String) (old : UInt64) : UInt64 :=
+    ((field yaml key).bind String.toNat?).map (·.toUInt64) |>.getD old
+  { base with
+    MAX_ACTIVE_VALIDATORS := get "MAX_ACTIVE_VALIDATORS" base.MAX_ACTIVE_VALIDATORS
+    MIN_VALIDATOR_WITHDRAWABILITY_DELAY :=
+      get "MIN_VALIDATOR_WITHDRAWABILITY_DELAY" base.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+    SHARD_COMMITTEE_PERIOD := get "SHARD_COMMITTEE_PERIOD" base.SHARD_COMMITTEE_PERIOD
+    CONSOLIDATION_CHURN_LIMIT_QUOTIENT :=
+      get "CONSOLIDATION_CHURN_LIMIT_QUOTIENT" base.CONSOLIDATION_CHURN_LIMIT_QUOTIENT }
+
+/-- The state after one reference test step of a handler, or none when the step fails.
+
+The runner names the kind of step: a block operation, an epoch step, slots or the upgrade. -/
+def pqReftestStep (runner handler : String) (case : System.FilePath) (yaml : String) :
+    IO (Option ByteArray) := do
+  let some pre ← snappyFile (case / "pre.ssz_snappy") | return none
+  let encode {fork : Base.Fork} (state : Consensus.BeaconState Consensus.Preset.minimal fork) :
+      Option ByteArray := (Serialization.Ssz.SszType.serialize state).toOption
+  match runner with
+  | "fork" =>
+    -- The fork tests schedule no fork, and the upgrade takes the Heze state as it is.
+    let config := pqReftestConfig Consensus.Config.minimal yaml
+    let some state := (Serialization.Ssz.SszType.deserialize
+      (Consensus.BeaconState Consensus.Preset.minimal .hegota) pre).toOption | return none
+    match Consensus.upgradeNext config .bls ⟨.hegota, state⟩ with
+    | .ok post => return if h : post.val.fork = .pq then encode (h ▸ post.val.state) else none
+    | .error _ => return none
+  | _ =>
+  let config := pqReftestConfig pqTestConfig yaml
+  let some state := pqState pre | return none
+  match runner with
+  | "operations" =>
+    -- The operation file is named after the handler, and the parent payload is a block.
+    let file := if handler = "parent_execution_payload" then "block" else handler
+    let operation := (← snappyFile (case / s!"{file}.ssz_snappy")).getD ByteArray.empty
+    return (Consensus.Exports.runOperation config .bls true handler state operation).toOption.bind
+      encode
+  | "epoch_processing" =>
+    if handler = "seat_updates" then
+      return (Consensus.processSeatUpdates config state (by decide)).toOption.bind encode
+    return (Consensus.Exports.runEpochStep config handler state).toOption.bind encode
+  | "sanity" =>
+    -- `slots.yaml` holds the count on its first line, then the end of the document.
+    let text ← IO.FS.readFile (case / "slots.yaml")
+    let some count := ((text.splitOn "\n").headD "").toNat? | return none
+    let target := state.slot + count.toUInt64
+    return (Consensus.processSlots config .bls state target).toOption.bind encode
+  | _ => return none
+
+/-- The reference tests of pq-fast/gloas-min at c3bc14806 that the existing steps run.
+
+Each case holds the state before a step, its input and, when the step succeeds, the state after.
+
+A case agrees when the step gives exactly that state, or fails where no state after is given.
+
+The fork-choice tests across the upgrade need a store over both forks, so they are not run. -/
+def pqReftests (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  let base := root / "tests/consensus/pq/minimal/pq"
+  for runner in ["operations", "epoch_processing", "sanity", "fork"] do
+    for handler in ← caseDirs (base / runner) do
+      -- EthLib's own cases of the same runner have no `pyspec_tests` directory.
+      unless ← (handler / "pyspec_tests").pathExists do continue
+      for case in ← caseDirs (handler / "pyspec_tests") do
+        let yaml ← if ← (case / "config.yaml").pathExists then IO.FS.readFile (case / "config.yaml")
+          else pure ""
+        let after ← pqReftestStep runner (handler.fileName.getD "") case yaml
+        let expected ← snappyFile (case / "post.ssz_snappy")
+        tally := tally.add case.toString (after == expected)
+  return tally
+
 /-- The leanXMSS check of the `proposer_preferences` gossip topic.
 
 The signing root reads the fork version of the proposal epoch from the schedule, so the cases run
@@ -309,4 +391,5 @@ public def main (args : List String) : IO UInt32 := do
   let g ← KnownAnswers.report "pq-ptc-message-signature" (KnownAnswers.pqPtcMessageSignature root)
   let h ← KnownAnswers.report "pq-proposer-preferences-signature"
     (KnownAnswers.pqProposerPreferencesSignature root)
-  return if a && b && c && d && e && f && g && h then 0 else 1
+  let i ← KnownAnswers.report "pq-reftests" (KnownAnswers.pqReftests root)
+  return if a && b && c && d && e && f && g && h && i then 0 else 1

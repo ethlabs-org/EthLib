@@ -142,22 +142,22 @@ def UpgradeDraws (forked : ForkedBeaconState preset) : Prop :=
       ∀ members, slotCommitteeMembers pre slot = .ok members →
         ∃ index ∈ members, ∃ validator, getValidator pre index = .ok validator ∧
           validator.effectiveBalance.toNat = drawCap preset .fusaka
-  -- The upgrade to PQ draws the proposers of its epoch and the lookahead on the upgraded state.
+  -- The upgrade to PQ draws the proposers of its epoch and the lookahead on the merged state.
   --
-  -- It needs a registered validator in each of these epochs, as fork.md:79 states.
+  -- `upgradeToPq_exists_ok` reads them there (r885).
   --
   -- The cap of the draw is `MAX_EFFECTIVE_BALANCE_PQ`, above any Heze balance.
   --
-  -- So the end of the draws on the upgraded registry is the premise.
+  -- So the end of the draws is the premise.
   | ⟨.hegota, pre⟩ =>
-    PqUpgradeReady pre ∧
-      ∀ delay out, computeValidators delay pre = .ok out →
-        ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
-          ∀ post : BeaconState preset .pq, post.validators.data = out →
-            post.randaoMixes.elements = pre.randaoMixes.elements →
-            (post.validatorPqRegistrations (by decide)).data =
-              (pre.validatorPqRegistrations (by decide)).data →
-            ProposersDrawEnd post (getCurrentEpoch pre + offset.toUInt64)
+    ∀ m, mergeConsolidationRegistrations pre = .ok m →
+      ∀ delay out, computeValidators delay m = .ok out →
+        ∀ post : BeaconState preset .pq, post.validators.data = out →
+          post.randaoMixes.elements = m.randaoMixes.elements →
+          (post.validatorPqRegistrations (by decide)).data =
+            (m.validatorPqRegistrations (by decide)).data →
+          ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
+            ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)
   | _ => True
 
 /-- The states that the upgrades due at a slot pass through, from a given state.
@@ -293,30 +293,18 @@ def UpgradeDrawsEnd (forked : ForkedBeaconState preset) : Prop :=
       pre.validators.data.size ≤ 2 ^ 40 →
       preset.PTC_SIZE.toNat * pre.validators.data.size < 2 ^ 64 →
       PtcDrawsEnd pre (getCurrentEpoch pre + offset.toUInt64)
-  -- The upgrade to PQ draws the proposers of its epoch and the lookahead on the upgraded state.
+  -- The upgrade to PQ draws the proposers of its epoch and the lookahead on the merged state.
   --
-  -- It needs a registered validator in each of these epochs, as fork.md:79 states.
-  --
-  -- Given one, the draws on the upgraded registry end.
+  -- `upgradeToPq_exists_ok` reads them there (r885).
   | ⟨.hegota, pre⟩ =>
-    PqUpgradeReady pre ∧
-      ∀ delay out, computeValidators delay pre = .ok out →
-        ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
-          -- A registered, unslashed validator is active in the epoch, as the upgrade leaves it.
-          (∃ (i : Nat) (v : Validator), pre.validators.data[i]? = some v ∧
-            (pqRegisteredIndices pre).contains i = true ∧ v.slashed = false ∧
-            isActiveValidator (computeRegisteredValidator pre v)
-              (getCurrentEpoch pre + offset.toUInt64) = true) →
-          -- No effective balance is above the cap of the draw.
-          --
-          -- The registry holds at most `2^40` validators.
-          (∀ validator ∈ out, validator.effectiveBalance.toNat ≤ drawCap preset .pq) →
-          out.size ≤ 2 ^ 40 →
-          ∀ post : BeaconState preset .pq, post.validators.data = out →
-            post.randaoMixes.elements = pre.randaoMixes.elements →
-            (post.validatorPqRegistrations (by decide)).data =
-              (pre.validatorPqRegistrations (by decide)).data →
-            ProposersDrawEnd post (getCurrentEpoch pre + offset.toUInt64)
+    ∀ m, mergeConsolidationRegistrations pre = .ok m →
+      ∀ delay out, computeValidators delay m = .ok out →
+        ∀ post : BeaconState preset .pq, post.validators.data = out →
+          post.randaoMixes.elements = m.randaoMixes.elements →
+          (post.validatorPqRegistrations (by decide)).data =
+            (m.validatorPqRegistrations (by decide)).data →
+          ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
+            ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)
   | _ => True
 
 /-- The draws of a run of slots end, at each state they read.
@@ -350,9 +338,11 @@ def DrawsEnd (config : Config) (checks : SignatureChecks) (forked : ForkedBeacon
     ((reached.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot reached.state = .ok cached → EpochDrawsEnd config checks cached) ∧
     -- The upgrades due at the next slot read the states they pass through.
+    --
+    -- The upgrade to PQ reads the merged state, and the run takes its success as `PqUpgradesOk`.
     ∀ advanced, advanceSlot config checks reached.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨reached.fork, advanced⟩ upgrading →
-        upgradeDue config upgrading = true → UpgradeDrawsEnd upgrading
+        upgradeDue config upgrading = true → upgrading.fork ≠ .hegota → UpgradeDrawsEnd upgrading
 
 /-- Each state from Gloas that a run of slots reaches before its end is sized, so it has a root.
 
@@ -440,9 +430,7 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
         simpa [ptcSize, early] using room)
         (BeaconState.attesterRecordsUnique_of_lt (by decide) pre)
   | glamsterdam => exact draws
-  | hegota =>
-    exact ⟨draws.1, fun delay out outOk offset le _ _ _ post validators mixes registrations =>
-      draws.2 delay out outOk offset le post validators mixes registrations⟩
+  | hegota => exact draws
   | _ => trivial
 
 /-- The draws of a run end when each meets a validator at the cap of its fork.
@@ -452,7 +440,7 @@ theorem DrawsAtCap.drawsEnd {forked : ForkedBeaconState preset} {count : Nat}
     (fits : ∀ fork, DrawFits preset fork) (draws : DrawsAtCap config checks forked count) :
     DrawsEnd config checks forked count := fun steps lt reached advanced =>
   ⟨fun last cached ok => ((draws steps lt reached advanced).1 last cached ok).drawsEnd (fits _),
-    fun next ok upgrading pass due =>
+    fun next ok upgrading pass due _ =>
       ((draws steps lt reached advanced).2 next ok upgrading pass due).drawsEnd fits⟩
 
 /-! ## The signers of the first two epochs -/

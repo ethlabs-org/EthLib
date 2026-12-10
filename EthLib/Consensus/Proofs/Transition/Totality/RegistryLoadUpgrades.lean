@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.ForkBoundary
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoad
 public import EthLib.Consensus.Proofs.Transition.Upgrade
 import EthLib.Consensus.Proofs.Transition.UpgradePq
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 
 /-!
 # Proofs: the upgrades raise the validators plus the pending deposits only at Electra
@@ -357,12 +358,15 @@ theorem upgradeToGloas_registryLoad_le {pre : BeaconState preset .fusaka}
 private theorem upgradeToPq_registryLoad_le {pre : BeaconState preset .hegota}
     {after : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok after) :
     registryLoad after ≤ registryLoad pre := by
-  -- The registry is the computed one, of the same size.
-  have size := (computeValidators_spec (upgradeToPq_validators computed)).1
-  -- The queue is carried over; the lookahead drawn last does not touch it.
+  -- The merge and the upgrade keep the size of the registry.
+  have size := upgradeToPq_validators_size computed
+  -- The merge does not write the queue, and the merged upgrade carries it over.
   have pending : (after.pendingDeposits (by decide)).data.size =
       (pre.pendingDeposits (by decide)).data.size := by
-    unfold upgradeToPq at computed
+    obtain ⟨merged, mid, merge, computed, restarted⟩ := upgradeToPq_merged computed
+    obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+    obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
+    unfold upgradeToPqMerged at computed
     rw [bind_ok_iff] at computed
     obtain ⟨_, -, computed⟩ := computed
     -- The attester records are computed next; they do not touch the queue either.

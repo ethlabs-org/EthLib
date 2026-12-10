@@ -2046,12 +2046,16 @@ theorem capAt_le_capMax {z : ForkedBeaconState preset} (caps : CapOrder preset)
 
 /-- A key with an assigned exit epoch is inactive at every epoch from the exit on, along a run.
 
-The run never raises an assigned exit epoch. -/
+The run never raises an assigned exit epoch.
+
+The merge at the PQ upgrade reads the Heze-window registrations from the run's start (r942). -/
 theorem inactive_from_exit {x y : ForkedBeaconState preset} (tail : Run config checks x y)
+    (registered : ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
+      RegisteredValidatorsEligible x.state heze)
     {i : ℕ} {v : Validator} (found : x.state.validators.data[i]? = some v)
     (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) {e : Epoch} (reached : v.exitEpoch ≤ e) :
     isActiveAt y.state e i = false := by
-  obtain ⟨later, foundLater, kept⟩ := tail.registryLifecycleTo.validators i v found
+  obtain ⟨later, foundLater, kept⟩ := (tail.registryLifecycleTo registered).validators i v found
   have inactive : isActiveValidator later e = false := by
     unfold isActiveValidator
     simp
@@ -2114,7 +2118,9 @@ theorem exited_ceiling (h : Setting config checks g split fin pulled anc counted
     simp only at epochs
     have zBefore : zf < .pq := Nat.lt_trans
       (Nat.lt_of_le_of_lt (fork_le_of_chainSteps r2.chainSteps) h.early) (by decide)
-    have inactive := Internal.inactive_from_exit r1 found notFar (e := getPreviousEpoch zs)
+    have inactive := Internal.inactive_from_exit r1 (shared.registeredEligible h.genesis) found
+      notFar
+      (e := getPreviousEpoch zs)
       (UInt64.le_iff_toNat_le.mpr (by omega))
     obtain ⟨v, foundV, isActive⟩ := (mem_getActiveValidatorIndices within).mp active
     simp only [isAttestingAtFork_of_lt zBefore] at isActive
@@ -3809,8 +3815,8 @@ private theorem V_left (h : Setting config checks g split fin pulled anc counted
     have farAct : w.activationEpoch ≠ FAR_FUTURE_EPOCH := fun far => by
       rw [far] at activeW
       omega
-    have eligible := Run.eligibility_le_finalized ((toFin.append fromFin).append toPulled)
-      h.genesis v.toNat w foundW farAct
+    have eligible := Run.eligibility_le_finalized_of_lt_pq
+      ((toFin.append fromFin).append toPulled) h.genesis h.beforePq v.toNat w foundW farAct
     have finCur := UInt64.le_iff_toNat_le.mp (Internal.finalized_le_current h)
     have late := (Internal.lateB_iff config pulled anc fin v.toNat).mpr ⟨w, foundW, by
       have := UInt64.le_iff_toNat_le.mp eligible

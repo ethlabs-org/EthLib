@@ -220,7 +220,7 @@ theorem pqProposerCandidates_spec (pq : .pq ≤ fork) {epoch : Epoch}
   simp only [List.mem_filterMap, List.mem_zipIdx_iff_getElem?, Prod.exists,
     Option.ite_none_right_eq_some, Option.some.injEq, Bool.and_eq_true,
     Bool.not_eq_true'] at listed
-  obtain ⟨validator, position, found, ⟨⟨active, registered⟩, unslashed⟩, rfl⟩ := listed
+  obtain ⟨validator, position, found, ⟨⟨⟨active, registered⟩, unslashed⟩, -⟩, rfl⟩ := listed
   refine ⟨validator, by simpa using found, active, unslashed, ?_⟩
   rw [← Array.foldl_toList] at registered
   obtain none | ⟨r, inside, named⟩ := (contains_foldl_insert _ _ _ _).mp registered
@@ -254,8 +254,9 @@ theorem pqProposerCandidates_ok (pq : .pq ≤ fork) (epoch : Epoch)
     exact Nat.lt_of_lt_of_le bound fits
   · cases named
 
-/-- From PQ, a position of an unslashed validator that is active in the epoch and named by a
-PQ registration is a candidate to propose. -/
+/-- From PQ, a registered, unslashed validator active in the epoch is a candidate to propose.
+
+Its eligibility epoch must be finalized. -/
 theorem mem_pqProposerCandidates (pq : .pq ≤ fork) {epoch : Epoch}
     {candidates : Array ValidatorIndex}
     (computed : pqProposerCandidates state pq epoch = .ok candidates)
@@ -263,7 +264,8 @@ theorem mem_pqProposerCandidates (pq : .pq ≤ fork) {epoch : Epoch}
     (found : state.validators.data[position]? = some validator)
     (active : isActiveValidator validator epoch = true) (unslashed : validator.slashed = false)
     (registered : ∃ r ∈ (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data,
-      r.validatorIndex.toNat = position) :
+      r.validatorIndex.toNat = position)
+    (finalized : validator.activationEligibilityEpoch ≤ state.finalizedCheckpoint.epoch) :
     position.toUInt64 ∈ candidates := by
   simp only [pqProposerCandidates, bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure,
     Except.ok.injEq] at computed
@@ -277,7 +279,7 @@ theorem mem_pqProposerCandidates (pq : .pq ≤ fork) {epoch : Epoch}
   rw [Array.foldl_toList] at contained
   refine List.mem_filterMap.mpr ⟨(validator, position), ?_, ?_⟩
   · exact List.mem_zipIdx_iff_getElem?.mpr (by simpa using found)
-  · simp [active, unslashed, contained]
+  · simp [active, unslashed, contained, finalized]
 
 /-- From Gloas, each proposer of an epoch is not slashed, and before PQ it is among the active
 indices of the epoch.

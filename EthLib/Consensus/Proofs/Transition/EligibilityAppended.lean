@@ -13,6 +13,7 @@ import EthLib.Consensus.Proofs.Transition.Genesis
 import EthLib.Consensus.Proofs.Transition.Withdrawals
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.Invariants
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 -- The epoch proof reads `eligibleKept_stage` and `EligibleKept.push`, private theorems there.
 import all EthLib.Consensus.Proofs.Transition.EligibilityAssigned
 import Batteries.Data.UInt
@@ -505,12 +506,15 @@ theorem appendedEligible_processBlock (pq : .pq ≤ fork) {engine : ExecutionEng
     (computed : processBlock config checks engine s block = .ok t) : AppendedEligible s t :=
   .of_size (Nat.le_of_eq (processBlock_validators_size pq computed))
 
-/-- From PQ, a block keeps Q, with no premise. -/
+/-- From PQ, a block keeps Q, when the epoch after the current one is not FAR.
+
+A late registration sets an eligibility epoch to the epoch after the current one. -/
 theorem activatedEligible_processBlock (pq : .pq ≤ fork) {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} {s t : BeaconState preset fork}
+    (room : (getCurrentEpoch s).toNat + 1 ≠ FAR_FUTURE_EPOCH.toNat)
     (computed : processBlock config checks engine s block = .ok t) :
     ActivatedEligible s → ActivatedEligible t :=
-  fun held => held.of_kept (eligibleKept_processBlock computed)
+  fun held => held.of_kept (eligibleKept_processBlock (fun _ => room) computed)
     (appendedEligible_processBlock pq computed)
 
 /-! ## The interfaces: the upgrade to PQ and genesis -/
@@ -521,7 +525,7 @@ theorem activatedEligible_processBlock (pq : .pq ≤ fork) {engine : ExecutionEn
 theorem appendedEligible_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     AppendedEligible pre post :=
-  .of_size (Nat.le_of_eq (computeValidators_spec (upgradeToPq_validators ok)).1)
+  .of_size (Nat.le_of_eq (upgradeToPq_validators_size ok))
 
 /-- Genesis gives Q at every index, with no premise.
 

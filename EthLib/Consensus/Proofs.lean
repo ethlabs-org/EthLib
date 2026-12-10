@@ -292,6 +292,7 @@ public import EthLib.Consensus.Proofs.Transition.ActiveTotal
 public import EthLib.Consensus.Proofs.Transition.AttestingKept
 public import EthLib.Consensus.Proofs.Transition.AttesterRecordsEpoch
 public import EthLib.Consensus.Proofs.Transition.AttesterRecordsRun
+public import EthLib.Consensus.Proofs.Transition.AttestersRegistered
 public import EthLib.Consensus.Proofs.Transition.AttesterRecordsWellFormed
 public import EthLib.Consensus.Proofs.Transition.AttesterRecordsCeiling
 public import EthLib.Consensus.Proofs.Transition.EpochJustification
@@ -363,6 +364,7 @@ public import EthLib.Consensus.Proofs.Transition.ProposerBalance
 public import EthLib.Consensus.Proofs.Transition.ProposerLookahead
 public import EthLib.Consensus.Proofs.Transition.RegisteredDeposits
 public import EthLib.Consensus.Proofs.Transition.RegisteredEligible
+public import EthLib.Consensus.Proofs.Transition.RegistrationOwners
 public import EthLib.Consensus.Proofs.Transition.RegisteredValidators
 public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 public import EthLib.Consensus.Proofs.Transition.RegistryWrites
@@ -455,7 +457,10 @@ public import EthLib.Consensus.Proofs.Transition.Totality.SyncCommittee
 public import EthLib.Consensus.Proofs.Transition.Totality.UpgradeNext
 public import EthLib.Consensus.Proofs.Transition.Totality.Upgrades
 public import EthLib.Consensus.Proofs.Transition.Upgrade
+public import EthLib.Consensus.Proofs.Transition.UpgradeMergeTotal
 public import EthLib.Consensus.Proofs.Transition.UpgradePq
+public import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
+public import EthLib.Consensus.Proofs.Transition.UpgradePqRestart
 public import EthLib.Consensus.Proofs.Transition.UpgradePqTotality
 public import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 public import EthLib.Consensus.Proofs.Transition.ValidatorKeys

@@ -15,6 +15,7 @@ import EthLib.Consensus.Proofs.Transition.Operations
 -- The block proof reads `marksKept_processBlock`, a private theorem of this module.
 import all EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.Invariants
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 import Batteries.Data.UInt
 
 /-!
@@ -941,17 +942,52 @@ theorem bookedKept_advanceSlot (pq : .pq ≤ fork)
 
 /-! ## A block and the PQ upgrade keep Q, with no premise -/
 
+/-- Unless an epoch is one slot, the epoch after the current one is not FAR.
+
+With no slots per epoch the epoch is 0, as `UInt64` division by zero gives 0.
+
+With two or more, the current epoch is at most `(2^64 - 1) / 2`. -/
+theorem room_of_slotsPerEpoch (slots : preset.SLOTS_PER_EPOCH ≠ 1)
+    (s : BeaconState preset fork) :
+    (getCurrentEpoch s).toNat + 1 ≠ FAR_FUTURE_EPOCH.toNat := by
+  have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  have slot := s.slot.toNat_lt
+  have notOne : preset.SLOTS_PER_EPOCH.toNat ≠ 1 := fun one => slots (UInt64.toNat_inj.mp one)
+  simp only [getCurrentEpoch, computeEpochAtSlot, UInt64.toNat_div, far]
+  rcases Nat.lt_or_ge preset.SLOTS_PER_EPOCH.toNat 2 with small | big
+  · have zero : preset.SLOTS_PER_EPOCH.toNat = 0 := by omega
+    rw [zero, Nat.div_zero]
+    omega
+  · have half : s.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ s.slot.toNat / 2 :=
+      Nat.div_le_div_left big (by decide)
+    omega
+
 /-- At every fork, a block keeps Q at every old index.
 
-A block keeps the activation and eligibility epochs of each validator it had. -/
+From PQ this needs the epoch after the current one to be below FAR.
+
+A block keeps the activation epoch of each validator it had, and its eligibility epoch.
+
+From PQ a late registration is the exception: it sets the epoch after the current one.
+
+Short of FAR, that is an eligibility epoch.
+
+At the last epoch, with one slot per epoch, it is FAR. -/
 theorem eligibleKept_processBlock {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} {s t : BeaconState preset fork}
+    (room : .pq ≤ fork → (getCurrentEpoch s).toNat + 1 ≠ FAR_FUTURE_EPOCH.toNat)
     (computed : processBlock config checks engine s block = .ok t) : EligibleKept s t := by
   intro i v read held
-  obtain ⟨w, later, activation, eligibility⟩ := marksKept_processBlock computed i v read
-  exact ⟨w, later, assignedEligible_of_marks activation eligibility held⟩
+  obtain ⟨w, later, activation, eligibility⟩ := marksKeptExcept_processBlock computed i v read
+  rcases eligibility with eligibility | ⟨pq, -, late⟩
+  · exact ⟨w, later, assignedEligible_of_marks activation eligibility held⟩
+  · refine ⟨w, later, fun _ far => room pq ?_⟩
+    rw [far] at late
+    omega
 
 /-- The upgrade to PQ keeps Q at every index, with no premise on either fork epoch.
+
+The merge keeps both epochs at every index.
 
 A registered validator with a finalized eligibility epoch gets an activation epoch, or keeps a
 lower one. Registration can assign or lower an activation epoch; it does not erase it.
@@ -963,23 +999,25 @@ theorem eligibleKept_upgradeToPq {pre : BeaconState preset .hegota}
     -- A registered validator with a finalized eligibility epoch is activated at the upgrade.
     (finalized : pre.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
     (ok : upgradeToPq config pre = .ok post) : EligibleKept pre post := by
-  have computed := upgradeToPq_validators ok
-  obtain ⟨size, each⟩ := computeValidators_spec computed
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
+  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators ok merge)
+  -- The merge keeps the finalized checkpoint, and each activation and eligibility epoch.
+  have finalizedEq : merged.finalizedCheckpoint = pre.finalizedCheckpoint := by
+    obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
+    rfl
   intro i v read held
-  have inside := (Array.getElem?_eq_some_iff.mp read).1
+  obtain ⟨x, found, keep⟩ := (mergeConsolidationRegistrations_positions merge).2.2 i v read
+  obtain ⟨inside, rfl⟩ := Array.getElem?_eq_some_iff.mp found
+  have held := assignedEligible_of_marks keep.2.2.1 keep.2.2.2.1 held
   have outside : i < post.validators.data.size := size ▸ inside
-  have atPre : pre.validators.data[i] = v := by
-    simpa [Array.getElem?_eq_getElem inside] using read
   refine ⟨_, Array.getElem?_eq_getElem outside, ?_⟩
-  have assigned := upgradePqValidator_eq (each i inside outside)
-  rw [atPre] at assigned
-  rw [assigned]
+  rw [upgradePqValidator_eq (each i inside outside)]
   split
   · split
     · -- Its eligibility epoch is at most the finalized epoch, so below `FAR_FUTURE_EPOCH`.
       rename_i le
       intro _ far
-      rw [far] at le
+      rw [far, finalizedEq] at le
       have := pre.finalizedCheckpoint.epoch.toNat_lt
       have value : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
       rw [UInt64.le_iff_toNat_le, value] at le
@@ -996,7 +1034,7 @@ theorem activatedEligible_upgradeToPq {pre : BeaconState preset .hegota}
     (ok : upgradeToPq config pre = .ok post)
     (held : ActivatedEligible pre) : ActivatedEligible post := by
   intro i w read
-  have size := (computeValidators_spec (upgradeToPq_validators ok)).1
+  have size := upgradeToPq_validators_size ok
   have inside : i < pre.validators.data.size :=
     size ▸ (Array.getElem?_eq_some_iff.mp read).1
   obtain ⟨w', read', good⟩ := eligibleKept_upgradeToPq finalized ok i _

@@ -824,12 +824,19 @@ private theorem parentPayload_split {s t : BeaconState preset fork}
   have exits := foldlM_ok_rel Calm Calm.refl Calm.trans (fun _ _ _ ok => by
     obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
     exact Fixed.calm ⟨rfl, rfl, rfl, rfl, rfl⟩) exitsOk
-  -- From PQ the preregistrations and the voluntary exit requests run.
+  -- From PQ the late registrations, the preregistrations and the voluntary exit requests run.
   --
   -- Before PQ the registrations of PQ data run.
   have tail : Calm builderExited requested := by
     split at last
-    · obtain ⟨_, pre, exitsPq⟩ := bind_ok_iff.mp last
+    · obtain ⟨_, registered, rest⟩ := bind_ok_iff.mp last
+      obtain ⟨_, pre, exitsPq⟩ := bind_ok_iff.mp rest
+      -- From PQ a late registration writes one eligibility epoch and the registrations.
+      refine (foldlM_ok_rel Calm Calm.refl Calm.trans (fun _ _ _ ok => ?_) registered).trans ?_
+      · rcases processValidatorPqRegistrationRequestPq_eq ok with rfl |
+          ⟨_, _, _, _, -, -, -, rfl⟩
+        · exact Calm.refl _
+        · exact Fixed.calm ⟨rfl, rfl, rfl, rfl, rfl⟩
       exact (foldlM_ok_rel Calm Calm.refl Calm.trans
         (fun _ _ _ ok => (fixed_preregistration ok).calm) pre).trans
         (foldlM_ok_rel Calm Calm.refl Calm.trans

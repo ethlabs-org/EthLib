@@ -31,7 +31,9 @@ Q holds at genesis, and each step before PQ keeps it, so every state of a run be
 
 The upgrade to PQ keeps Q, so the first PQ state has it too, with no premise on the run.
 
-Each PQ step keeps Q, so every state of a run from genesis has it (`Run.activatedEligible`).
+Each PQ step keeps Q unless an epoch is one slot.
+
+So every state of a run from genesis has it (`Run.activatedEligible`).
 -/
 
 @[expose] public section
@@ -67,14 +69,19 @@ private theorem qSetValidatorAt {s t : BeaconState preset fork} {position : Nat}
   EligibleKept.activatedEligible (.setValidatorAt found set kept)
     (Nat.le_of_eq (sameSizes_setValidatorAt set).1) held
 
-/-! ## A block keeps Q at every fork, with no premise
+/-! ## A block keeps Q
 
-A block writes no activation or eligibility epoch.
+Before PQ a block writes no activation or eligibility epoch.
 
-Before Heze its deposits append validators with no activation epoch. -/
+Before Heze its deposits append validators with no activation epoch.
 
-/-- At every fork, a block keeps Q, with no premise. -/
-theorem activatedEligible_processBlock_any {engine : ExecutionEngine preset fork}
+From PQ a late registration sets an eligibility epoch to the epoch after the current one.
+
+That is an eligibility epoch unless it is FAR. -/
+
+/-- Before PQ, a block keeps Q, with no premise. -/
+theorem activatedEligible_processBlock_of_lt_pq (before : fork < .pq)
+    {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} {s t : BeaconState preset fork}
     (computed : processBlock config checks engine s block = .ok t) :
     ActivatedEligible s → ActivatedEligible t := by
@@ -86,7 +93,7 @@ theorem activatedEligible_processBlock_any {engine : ExecutionEngine preset fork
     processBlock_parts_of Q Q Q
       (fun started => marked
         (started.step_of MarksKept MarksKept.refl (fun one two => one.trans two)
-          (fun _ ok => marksKept_processParentExecutionPayload ok)
+          (fun _ ok => marksKept_processParentExecutionPayload_of_lt_pq before ok)
           (fun ok => marksKept_processBlockHeader ok)
           (fun _ ok => marksKept_processBlockExecution ok)
           (fun ok => marksKept_processRandao ok) (fun _ ok => marksKept_processEth1Data ok))
@@ -117,6 +124,18 @@ theorem activatedEligible_processBlock_any {engine : ExecutionEngine preset fork
         exact qOfData rfl)
       computed
   exact tail ∘ middle ∘ head
+
+/-- At every fork, a block keeps Q.
+
+From PQ this needs the epoch after the current one to be below FAR. -/
+theorem activatedEligible_processBlock_any {engine : ExecutionEngine preset fork}
+    {block : BeaconBlock preset fork} {s t : BeaconState preset fork}
+    (room : .pq ≤ fork → (getCurrentEpoch s).toNat + 1 ≠ FAR_FUTURE_EPOCH.toNat)
+    (computed : processBlock config checks engine s block = .ok t) :
+    ActivatedEligible s → ActivatedEligible t := by
+  by_cases pq : .pq ≤ fork
+  · exact activatedEligible_processBlock pq (room pq) computed
+  · exact activatedEligible_processBlock_of_lt_pq (Nat.lt_of_not_le pq) computed
 
 /-! ## The registry before PQ keeps Q, given a finalized epoch below FAR
 
@@ -638,7 +657,7 @@ theorem Step.activatedEligible_of_prePq {x y : ForkedBeaconState preset}
         activatedEligible_advanceSlot_prePq before holds slot held⟩ upgrades).2
   | block _ _ _ applied =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps applied
-    exact activatedEligible_processBlock_any blockRun.processedOk held
+    exact activatedEligible_processBlock_of_lt_pq before blockRun.processedOk held
 
 /-- Every state of a run from genesis holds the invariant, and is at PQ or has Q. -/
 private theorem Run.invariant_activatedEligible {g x : ForkedBeaconState preset}
@@ -680,12 +699,17 @@ theorem Run.activatedEligible_firstPq {g x y : ForkedBeaconState preset}
   step.activatedEligible_of_prePq before (run.invariant_activatedEligible genesis).1
     (run.activatedEligible_prePq genesis before)
 
-/-- From PQ, a step from a state with the invariant keeps Q.
+/-- From PQ, a step from a state with the invariant keeps Q, unless an epoch is one slot.
 
 No upgrade is due from PQ, so a slot step is one slot.
 
-The invariant keeps the three checkpoint epochs below FAR, which the seat pass of an epoch needs. -/
-theorem Step.activatedEligible_of_pq {x y : ForkedBeaconState preset}
+The invariant keeps the three checkpoint epochs below FAR, which the seat pass of an epoch needs.
+
+A late registration in a block sets an eligibility epoch to the epoch after the current one.
+
+That epoch is not FAR unless an epoch is one slot. -/
+theorem Step.activatedEligible_of_pq (slots : preset.SLOTS_PER_EPOCH ≠ 1)
+    {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (pq : .pq ≤ x.fork) (holds : Invariant x.state)
     (held : ActivatedEligible x.state) : ActivatedEligible y.state := by
   cases step with
@@ -695,16 +719,24 @@ theorem Step.activatedEligible_of_pq {x y : ForkedBeaconState preset}
     exact activatedEligible_advanceSlot_pq pq (checkpoints_ne_far holds) slot held
   | block _ _ _ applied =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps applied
-    exact activatedEligible_processBlock pq blockRun.processedOk held
+    exact activatedEligible_processBlock pq (room_of_slotsPerEpoch slots _) blockRun.processedOk
+      held
 
-/-- Q holds in every state that a run from genesis reaches, at every fork, with no premise.
+/-- Q holds in every state that a run from genesis reaches, at every fork.
+
+The exception is an epoch of one slot; mainnet has 32 and minimal 8.
+
+With one slot per epoch, a late registration at epoch `2^64 - 2` writes FAR.
+
+It writes it as the eligibility epoch of an activated validator.
 
 Before PQ it is `Run.activatedEligible_prePq`.
 
 The step into PQ is `Run.activatedEligible_firstPq`.
 
 Each later step is `Step.activatedEligible_of_pq`. -/
-theorem Run.activatedEligible {g x : ForkedBeaconState preset}
+theorem Run.activatedEligible (slots : preset.SLOTS_PER_EPOCH ≠ 1)
+    {g x : ForkedBeaconState preset}
     (run : Run config checks g x) (genesis : Genesis config checks g) :
     ActivatedEligible x.state := by
   induction run with
@@ -714,7 +746,7 @@ theorem Run.activatedEligible {g x : ForkedBeaconState preset}
   | @snoc middle _ pre step ih =>
     by_cases before : middle.fork < .pq
     · exact pre.activatedEligible_firstPq genesis before step
-    · exact step.activatedEligible_of_pq (Nat.le_of_not_lt before)
+    · exact step.activatedEligible_of_pq slots (Nat.le_of_not_lt before)
         (pre.invariant_activatedEligible genesis).1 ih
 
 /-! ## Control -/

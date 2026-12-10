@@ -4,6 +4,8 @@ public import EthLib.Consensus.Proofs.Transition.Committees
 public import EthLib.Consensus.Proofs.Transition.ForkBoundary
 public import EthLib.Consensus.Proofs.Transition.Totality.Upgrades
 public import EthLib.Consensus.Proofs.Transition.UpgradePqTotality
+public import EthLib.Consensus.Proofs.Transition.UpgradeMergeTotal
+public import EthLib.Consensus.Proofs.Transition.UpgradePqRestart
 import Std.Data.TreeSet.Lemmas
 
 /-!
@@ -78,7 +80,7 @@ Every registration names a validator of the registry.
 The PQ payload committee is at most the one before.
 
 The proposers of the upgrade epoch and of the lookahead are drawable on the upgraded registry. -/
-theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
+theorem upgradeToPqMerged_exists_ok {pre : BeaconState preset .hegota}
     (delayRoom : (getCurrentEpoch pre).toNat +
       config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64)
     (registered : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
@@ -96,12 +98,12 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
           (pre.validatorPqRegistrations (by decide)).data →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
           ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)) :
-    ∃ post, upgradeToPq config pre = .ok post := by
+    ∃ post, upgradeToPqMerged config pre = .ok post := by
   obtain ⟨out, outOk⟩ := computeValidators_exists_ok_of_lt (delay :=
     config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY) delayRoom
   obtain ⟨records, recordsOk⟩ :=
     computeAttesterRecords_exists_ok (maxActive := config.MAX_ACTIVE_VALIDATORS) registered
-  unfold upgradeToPq
+  unfold upgradeToPqMerged
   simp only [outOk, recordsOk, bind, Except.bind, ptc, ↓reduceDIte, pure, Except.pure]
   -- The lookahead is drawn on the upgraded state.
   --
@@ -123,6 +125,162 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
     refine ⟨{ post with proposerLookahead := fun _ => l }, ?_⟩
     simp only [liftAccessor, Except.mapError, ok, bind, Except.bind, pure, Except.pure]
   exact drawn _ rfl rfl rfl rfl
+
+/-- The upgrade to PQ succeeds where the specification does.
+
+`mergeConsolidationRegistrations_exists_ok` gives success for the merge.
+
+`upgradeToPqMerged_exists_ok` reads its registry premises on the merged state.
+
+The merge keeps the slot, so the epoch premises read on `pre`.
+
+The restart is assumed to succeed, and on mainnet it cannot fail (see PQ-FORK). -/
+theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
+    (slots : preset.SLOTS_PER_EPOCH ≠ 0)
+    (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
+    (stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16)
+    (matched : BalancesMatch pre) (room : pre.validators.data.size ≤ 2 ^ 64)
+    (inRegistry : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
+      r.validatorIndex.toNat < pre.validators.data.size)
+    (supply : 2 * balanceSum pre < 2 ^ 64)
+    (delayRoom : (getCurrentEpoch pre).toNat +
+      config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64)
+    (ptc : preset.PTC_SIZE_PQ.toNat ≤ preset.PTC_SIZE.toNat)
+    (seedRoom : (getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat +
+      preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (slotRoom : ((getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) *
+      preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64)
+    (drawable : ∀ m, mergeConsolidationRegistrations pre = .ok m →
+      ∀ delay out, computeValidators delay m = .ok out →
+        ∀ post : BeaconState preset .pq, post.validators.data = out →
+          post.randaoMixes.elements = m.randaoMixes.elements →
+          (post.validatorPqRegistrations (by decide)).data =
+            (m.validatorPqRegistrations (by decide)).data →
+          ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
+            ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64))
+    (restart : ∀ m mid, mergeConsolidationRegistrations pre = .ok m →
+      upgradeToPqMerged config m = .ok mid → ∃ post, restartDepartureQueues config mid = .ok post) :
+    ∃ post, upgradeToPq config pre = .ok post := by
+  obtain ⟨m, mergeOk⟩ := mergeConsolidationRegistrations_exists_ok slots increment stored matched
+    room inRegistry supply
+  have epoch := mergeConsolidationRegistrations_epoch mergeOk
+  -- The merge keeps the registry's size and keeps a subset of the registrations.
+  obtain ⟨size, kept, -⟩ := mergeConsolidationRegistrations_keeps mergeOk
+  have registered : ∀ r ∈ (m.validatorPqRegistrations (by decide)).data,
+      r.validatorIndex.toNat < m.validators.data.size := by
+    intro r member
+    rw [kept] at member
+    rw [size]
+    exact inRegistry r (Array.mem_filter.mp member).1
+  obtain ⟨mid, upgraded⟩ := upgradeToPqMerged_exists_ok (pre := m) (by rw [epoch]; exact delayRoom)
+    registered ptc (by rw [epoch]; exact seedRoom) lookahead (by rw [epoch]; exact slotRoom)
+    (by rw [epoch]; exact drawable m mergeOk)
+  obtain ⟨post, restarted⟩ := restart m mid mergeOk upgraded
+  refine ⟨post, ?_⟩
+  unfold upgradeToPq
+  simp only [mergeOk, liftAccessor, Except.mapError, bind, Except.bind, upgraded, restarted]
+
+/-- The upgrade to PQ succeeds without a premise on the restart, for capped effective balances.
+
+The restart needs epoch room, a nonzero exit churn quotient and a total active balance.
+
+See `restartDepartureQueues_exists_ok` for the exact conditions.
+
+The merge preserves the PQ cap bound on effective balances.
+
+The upgrade keeps each effective balance, so `MAX_ACTIVE_VALIDATORS` bounds the count.
+
+On mainnet `2^14` records of at most 8,192 ETH total at most 134,217,728,000,000,000 Gwei.
+
+That is below `2^57`. -/
+theorem upgradeToPq_exists_ok_of_capped {pre : BeaconState preset .hegota}
+    (slots : preset.SLOTS_PER_EPOCH ≠ 0)
+    (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
+    (stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16)
+    (matched : BalancesMatch pre) (room : pre.validators.data.size ≤ 2 ^ 64)
+    (inRegistry : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
+      r.validatorIndex.toNat < pre.validators.data.size)
+    (supply : 2 * balanceSum pre < 2 ^ 64)
+    (delayRoom : (getCurrentEpoch pre).toNat +
+      config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64)
+    (ptc : preset.PTC_SIZE_PQ.toNat ≤ preset.PTC_SIZE.toNat)
+    (seedRoom : (getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat +
+      preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (slotRoom : ((getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) *
+      preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64)
+    (drawable : ∀ m, mergeConsolidationRegistrations pre = .ok m →
+      ∀ delay out, computeValidators delay m = .ok out →
+        ∀ post : BeaconState preset .pq, post.validators.data = out →
+          post.randaoMixes.elements = m.randaoMixes.elements →
+          (post.validatorPqRegistrations (by decide)).data =
+            (m.validatorPqRegistrations (by decide)).data →
+          ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
+            ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64))
+    (capped : ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    (totalRoom : config.MAX_ACTIVE_VALIDATORS.toNat * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat <
+      2 ^ 64)
+    (exitRoom : (getCurrentEpoch pre).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat < 2 ^ 64)
+    (exitQuotient : config.CHURN_LIMIT_QUOTIENT_GLOAS ≠ 0) :
+    ∃ post, upgradeToPq config pre = .ok post := by
+  refine upgradeToPq_exists_ok slots increment stored matched room inRegistry supply delayRoom ptc
+    seedRoom lookahead slotRoom drawable fun m mid mergeOk upgraded => ?_
+  obtain ⟨-, -, keepsCap⟩ := mergeConsolidationRegistrations_keeps mergeOk
+  have epoch : getCurrentEpoch mid = getCurrentEpoch pre := by
+    simp only [getCurrentEpoch, (upgradeToPqMerged_builderFields upgraded).1,
+      (mergeConsolidationRegistrations_frame mergeOk).1]
+  obtain ⟨midSize, each⟩ := computeValidators_spec (upgradeToPqMerged_validators upgraded)
+  apply restartDepartureQueues_exists_ok (by rw [epoch]; exact exitRoom) exitQuotient
+  apply getTotalActiveBalance_exists_of_records (cap := preset.MAX_EFFECTIVE_BALANCE_PQ.toNat)
+  -- Each validator after the upgrade keeps the effective balance of the merged one.
+  · intro w member
+    obtain ⟨i, inside, rfl⟩ := Array.getElem_of_mem member
+    have before : i < m.validators.data.size := midSize ▸ inside
+    rw [(upgradePqValidator_bounds (each i before inside)).2.1]
+    exact UInt64.le_iff_toNat_le.mp (keepsCap capped _ (Array.getElem_mem before))
+  -- There are at most `MAX_ACTIVE_VALIDATORS` records.
+  · exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _
+      (computeAttesterRecords_spec (upgradeToPqMerged_attesterRecords upgraded)).1) totalRoom
+
+/-- The conditions of `upgradeToPq_exists_ok` on a Heze state.
+
+They are a sufficient route to the success of the upgrade to PQ.
+
+`upgradeNext_exists_ok` takes that success as an open premise (r885). -/
+def PqUpgradeTotal (config : Config) (pre : BeaconState preset .hegota) : Prop :=
+  preset.SLOTS_PER_EPOCH ≠ 0 ∧ preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0 ∧
+    preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16 ∧
+    BalancesMatch pre ∧ pre.validators.data.size ≤ 2 ^ 64 ∧
+    (∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
+      r.validatorIndex.toNat < pre.validators.data.size) ∧
+    2 * balanceSum pre < 2 ^ 64 ∧
+    (getCurrentEpoch pre).toNat + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat <
+      2 ^ 64 ∧
+    preset.PTC_SIZE_PQ.toNat ≤ preset.PTC_SIZE.toNat ∧
+    (getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat +
+      preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64 ∧
+    preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat ∧
+    ((getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) *
+      preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64 ∧
+    (∀ m, mergeConsolidationRegistrations pre = .ok m →
+      ∀ delay out, computeValidators delay m = .ok out →
+        ∀ post : BeaconState preset .pq, post.validators.data = out →
+          post.randaoMixes.elements = m.randaoMixes.elements →
+          (post.validatorPqRegistrations (by decide)).data =
+            (m.validatorPqRegistrations (by decide)).data →
+          ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
+            ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)) ∧
+    ∀ m mid, mergeConsolidationRegistrations pre = .ok m →
+      upgradeToPqMerged config m = .ok mid → ∃ post, restartDepartureQueues config mid = .ok post
+
+/-- Under `PqUpgradeTotal` the upgrade to PQ succeeds. -/
+theorem PqUpgradeTotal.upgradeToPq_ok {pre : BeaconState preset .hegota}
+    (total : PqUpgradeTotal config pre) : ∃ post, upgradeToPq config pre = .ok post := by
+  obtain ⟨slots, increment, stored, matched, room, inRegistry, supply, delayRoom, ptc, seedRoom,
+    lookahead, slotRoom, drawable, restart⟩ := total
+  exact upgradeToPq_exists_ok slots increment stored matched room inRegistry supply delayRoom ptc
+    seedRoom lookahead slotRoom drawable restart
 
 /-- A registered index of a Heze state is the index of one of its registrations. -/
 theorem mem_pqRegisteredIndices {pre : BeaconState preset .hegota} {index : Nat}
@@ -226,32 +384,19 @@ def UpgradeReady (forked : ForkedBeaconState preset) : Prop :=
         PtcDrawable pre (getCurrentEpoch pre + offset.toUInt64)) ∧
       pendingAmount (pre.pendingDeposits (by decide)).data.toList < 2 ^ 64
   | ⟨.glamsterdam, _⟩ => True
-  -- The upgrade to PQ draws the proposers of its epoch and the lookahead on the upgraded state.
-  | ⟨.hegota, pre⟩ =>
-    (∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
-      r.validatorIndex.toNat < pre.validators.data.size) ∧
-      preset.PTC_SIZE_PQ.toNat ≤ preset.PTC_SIZE.toNat ∧
-      (getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat +
-        preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64 ∧
-      preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat ∧
-      ((getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) *
-        preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64 ∧
-      ∀ delay out, computeValidators delay pre = .ok out →
-        ∀ post : BeaconState preset .pq, post.validators.data = out →
-          post.randaoMixes.elements = pre.randaoMixes.elements →
-          (post.validatorPqRegistrations (by decide)).data =
-            (pre.validatorPqRegistrations (by decide)).data →
-          ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
-            ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)
+  -- The upgrade to PQ is taken as a premise of `upgradeNext_exists_ok`, open on runs (r885).
+  --
+  -- `PqUpgradeTotal` is a sufficient route to it.
+  | ⟨.hegota, _⟩ => True
   | _ => False
 
 /-- The upgrade to the next fork succeeds under the conditions of that upgrade. -/
 theorem upgradeNext_exists_ok {forked : ForkedBeaconState preset}
     -- The upgrade to Electra divides by the churn quotient.
     (quotient : forked.fork = .dencun → config.CHURN_LIMIT_QUOTIENT ≠ 0)
-    -- The upgrade to PQ adds the unregistered delay to the current epoch.
-    (delayRoom : forked.fork = .hegota → (getCurrentEpoch forked.state).toNat +
-      config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64)
+    -- The upgrade to PQ succeeds, an open premise (r885); `PqUpgradeTotal` is a sufficient route.
+    (pqOk : ∀ pre : BeaconState preset .hegota, forked = ⟨.hegota, pre⟩ →
+      ∃ post, upgradeToPq config pre = .ok post)
     (ready : UpgradeReady forked) : ∃ next, upgradeNext config checks forked = .ok next := by
   obtain ⟨fork, pre⟩ := forked
   cases fork with
@@ -286,9 +431,7 @@ theorem upgradeNext_exists_ok {forked : ForkedBeaconState preset}
     exact ⟨⟨⟨.hegota, upgradeHezeFields config pre⟩, (by decide : Fork.glamsterdam < .hegota)⟩,
       by simp [upgradeNext, ok]⟩
   | hegota =>
-    obtain ⟨registered, ptc, seedRoom, look, slotRoom, drawable⟩ := ready
-    obtain ⟨post, ok⟩ := upgradeToPq_exists_ok (config := config) (delayRoom rfl) registered ptc
-      seedRoom look slotRoom drawable
+    obtain ⟨post, ok⟩ := pqOk pre rfl
     exact ⟨⟨⟨.pq, post⟩, (by decide : Fork.hegota < .pq)⟩, by simp [upgradeNext, ok]⟩
   | _ => exact ready.elim
 

@@ -149,18 +149,7 @@ theorem upgradeNext_forkVersions {pre : ForkedBeaconState preset}
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    unfold upgradeToPq at upgraded
-    rw [bind_ok_iff] at upgraded
-    obtain ⟨_, _, upgraded⟩ := upgraded
-    dsimp only at upgraded
-    split at upgraded
-    · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure,
-        Except.ok.injEq] at upgraded
-      obtain ⟨_, _, _, _, _, _, rfl⟩ := upgraded
-      rfl
-    · revert upgraded
-      cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS state <;>
-        simp [liftSsz, Except.mapError, bind, Except.bind]
+    exact upgradeToPq_forkVersions upgraded
   all_goals
     simp only [upgradeNext] at computed
     cases computed

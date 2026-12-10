@@ -2,6 +2,8 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.Totality.Signers
 public import EthLib.Consensus.Proofs.Transition.Totality.UpgradeNext
+import EthLib.Consensus.Proofs.Transition.UpgradePq
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 
 /-!
 # Proofs: slots without blocks empty the records of signers
@@ -197,7 +199,11 @@ private theorem upgradeToPq_participation {config : Config} {pre : BeaconState p
         (pre.previousEpochParticipation (by decide)).data ∧
       (post.currentEpochParticipation (by decide)).data =
         (pre.currentEpochParticipation (by decide)).data := by
-  unfold upgradeToPq at ok
+  -- The merge writes neither list, and the restart writes only the departure queues.
+  obtain ⟨merged, mid, merge, ok, restarted⟩ := upgradeToPq_merged ok
+  obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
+  unfold upgradeToPqMerged at ok
   rw [bind_ok_iff] at ok
   obtain ⟨validators, -, ok⟩ := ok
   dsimp only at ok
@@ -205,9 +211,9 @@ private theorem upgradeToPq_participation {config : Config} {pre : BeaconState p
   · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
     obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
     exact ⟨rfl, rfl⟩
-  · revert ok
-    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
-      simp [liftSsz, Except.mapError, bind, Except.bind]
+  · simp only [bind_ok_iff] at ok
+    obtain ⟨_, -, _, committees, -⟩ := ok
+    simp [liftSsz, Except.mapError] at committees
 
 /-- Each upgrade keeps the absence of signers, and of signers in the current epoch. -/
 private theorem upgradeNext_quiet {pre : ForkedBeaconState preset}

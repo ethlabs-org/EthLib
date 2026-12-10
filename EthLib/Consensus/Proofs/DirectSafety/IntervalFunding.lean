@@ -271,6 +271,8 @@ def parentBalanceReplay {fork : Fork} (gloas : .glamsterdam ≤ fork)
     let s ← (requests.builderExits gloas).data.toList.foldlM
       (processBuilderExitRequest config · gloas ·) s
     let s ← if pq : .pq ≤ fork then do
+        let s ← (requests.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.foldlM
+          (processValidatorPqRegistrationRequestPq · pq ·) s
         let s ← (requests.validatorPreregistrations pq).data.foldlM
           (processValidatorPreregistrationRequest · pq ·) s
         (requests.voluntaryExits pq).data.foldlM (processVoluntaryExitRequest config · pq ·) s
@@ -618,7 +620,7 @@ private theorem record_fold_state {α : Type} {fork : Fork} (source : BalanceSou
 
 /-- From Gloas, a full parent settles the payment, runs its requests in order, then records it.
 
-From PQ the preregistrations and voluntary exits follow the requests of builders.
+From PQ the late registrations, preregistrations and voluntary exits follow the builder requests.
 
 Before PQ the PQ registrations follow them. -/
 private theorem processParentExecutionPayload_full {fork : Fork} {gloas : .glamsterdam ≤ fork}
@@ -641,9 +643,12 @@ private theorem processParentExecutionPayload_full {fork : Fork} {gloas : .glams
         .ok builderDeposited ∧
       ((body.parentExecutionRequests gloas).builderExits gloas).data.toList.foldlM
         (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited ∧
-      (∀ pq : .pq ≤ fork, ∃ preregistered,
+      (∀ pq : .pq ≤ fork, ∃ late preregistered,
+        ((body.parentExecutionRequests gloas).validatorPqRegistrations
+          (Nat.le_trans (by decide) pq)).data.foldlM
+          (processValidatorPqRegistrationRequestPq · pq ·) exited = .ok late ∧
         ((body.parentExecutionRequests gloas).validatorPreregistrations pq).data.foldlM
-          (processValidatorPreregistrationRequest · pq ·) exited = .ok preregistered ∧
+          (processValidatorPreregistrationRequest · pq ·) late = .ok preregistered ∧
         ((body.parentExecutionRequests gloas).voluntaryExits pq).data.foldlM
           (processVoluntaryExitRequest config · pq ·) preregistered = .ok dispatched) ∧
       (¬.pq ≤ fork →
@@ -670,8 +675,8 @@ private theorem processParentExecutionPayload_full {fork : Fork} {gloas : .glams
     paid, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, fun pq => ?_,
     fun before => ?_, written, rfl⟩
   · simp only [pq, ↓reduceDIte, bind_ok_iff] at tail
-    obtain ⟨preregistered, preregisteredOk, exitedOk⟩ := tail
-    exact ⟨preregistered, preregisteredOk, exitedOk⟩
+    obtain ⟨late, lateOk, preregistered, preregisteredOk, exitedOk⟩ := tail
+    exact ⟨late, preregistered, lateOk, preregisteredOk, exitedOk⟩
   · simpa only [before, ↓reduceDIte] using tail
 
 /-- From Gloas, the replay of a parent payload ends at the state after the real step. -/
@@ -700,9 +705,10 @@ theorem parentBalanceReplay_parent {fork : Fork} {gloas : .glamsterdam ≤ fork}
   rw [consolidationsOk, Except.ok.injEq] at folded
   have bitsLift := liftAccessor_ok.mpr bitsOk
   by_cases pq : .pq ≤ fork
-  · obtain ⟨preregistered, preregisteredOk, exitedOk⟩ := pqOk pq
-    simp only [carryBalance, ← folded, buildersOk, exitsOk, pq, ↓reduceDIte, preregisteredOk,
-      exitedOk, bitsLift, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at last
+  · obtain ⟨late, preregistered, lateOk, preregisteredOk, exitedOk⟩ := pqOk pq
+    simp only [carryBalance, ← folded, buildersOk, exitsOk, pq, ↓reduceDIte, lateOk,
+      preregisteredOk, exitedOk, bitsLift, bind, Except.bind, pure, Except.pure,
+      Except.ok.injEq] at last
     subst last
     rfl
   · simp only [carryBalance, ← folded, buildersOk, exitsOk, pq, ↓reduceDIte, hezeOk pq, bitsLift,
@@ -749,10 +755,10 @@ theorem parentBalanceReplay_result {fork : Fork} {gloas : .glamsterdam ≤ fork}
   simp only [pure, Except.pure] at recordedOk
   have bitsLift := liftAccessor_ok.mpr bitsOk
   by_cases pq : .pq ≤ fork
-  · obtain ⟨preregistered, preregisteredOk, exitedOk⟩ := pqOk pq
+  · obtain ⟨late, preregistered, lateOk, preregisteredOk, exitedOk⟩ := pqOk pq
     simp only [parentBalanceReplay, ok, full, ↓reduceIte, carryBalance,
       settledOk, depositsOk, withdrawalsOk, recordedOk, buildersOk, exitsOk, pq, ↓reduceDIte,
-      preregisteredOk, exitedOk, bitsLift, tEq, bind, Except.bind, pure, Except.pure]
+      lateOk, preregisteredOk, exitedOk, bitsLift, tEq, bind, Except.bind, pure, Except.pure]
   · simp only [parentBalanceReplay, ok, full, ↓reduceIte, carryBalance,
       settledOk, depositsOk, withdrawalsOk, recordedOk, buildersOk, exitsOk, pq, ↓reduceDIte,
       hezeOk pq, bitsLift, tEq, bind, Except.bind, pure, Except.pure]
@@ -1240,6 +1246,24 @@ theorem blockBalanceReplay_result {fork : Fork} (s t : BeaconState preset fork)
       bind, Except.bind, pure, Except.pure]
     repeat' (split at requestsReplay <;> simp_all)
 
+/-- The positions that the consolidation entries of a Heze state name as their sources. -/
+def mergeSources (s : ForkedBeaconState preset) : Finset Nat :=
+  if heze : .hegota ≤ s.fork then
+    (((s.state.validatorPqRegistrations heze).data.toList.filter
+      (isPqConsolidation ·.pqData)).map (·.validatorIndex.toNat)).toFinset
+  else ∅
+
+/-- A worst-case budget, on the pre-state, for the balance that the upgrade to PQ moves.
+
+It sums the balances of the distinct sources before the merge.
+
+An entry whose target is missing or ineligible moves nothing, so the merge may move less. -/
+def mergeLimit (s : ForkedBeaconState preset) : Nat :=
+  ∑ i ∈ mergeSources s, actualBalanceAt s i
+
+/-- The upgrade to Electra queues pending deposits, and the upgrade to PQ merges consolidations.
+
+Each records a crossing; the other upgrades keep the balances. -/
 def upgradeBalanceReplay (s : ForkedBeaconState preset) :
     Except TransitionError (List (BalanceEvent preset)) := do
   if upgradeDue config s then
@@ -1251,6 +1275,8 @@ def upgradeBalanceReplay (s : ForkedBeaconState preset) :
           fun d => d.amount.toNat).sum
         return ⟨.crossing, s, next.val, 0, queued⟩ :: rest
       else return rest
+    else if s.fork = .hegota then
+      return ⟨.crossing, s, next.val, mergeLimit s, mergeLimit s⟩ :: rest
     else return rest
   else return []
 termination_by Fork.last.ctorIdx + 1 - s.fork.ctorIdx
@@ -2755,6 +2781,190 @@ theorem gloasBlockBalanceReplay_bounded {fork : Fork} {s : BeaconState preset fo
   · cases ok
     exact rewardedBound.2
 
+/-- What the merge keeps against the Heze state.
+
+It keeps the registry size, lowers a balance only at a source, and raises no total. -/
+private def MergeDrop (pre b : BeaconState preset .hegota) : Prop :=
+  b.balances.data.size = pre.balances.data.size ∧
+    (∀ i, actualBalanceAt ⟨.hegota, b⟩ i < actualBalanceAt ⟨.hegota, pre⟩ i →
+      i ∈ mergeSources ⟨.hegota, pre⟩) ∧
+    ∑ i ∈ Finset.range pre.balances.data.size, actualBalanceAt ⟨.hegota, b⟩ i ≤
+      ∑ i ∈ Finset.range pre.balances.data.size, actualBalanceAt ⟨.hegota, pre⟩ i
+
+/-- Two functions that agree off one point of a range have sums that differ only there. -/
+private theorem sum_range_point {n k : Nat} (inside : k < n) {f g : Nat → Nat}
+    (other : ∀ j, j ≠ k → f j = g j) :
+    ∑ j ∈ Finset.range n, f j + g k = ∑ j ∈ Finset.range n, g j + f k := by
+  have withF := Finset.add_sum_erase _ f (Finset.mem_range.mpr inside)
+  have withG := Finset.add_sum_erase _ g (Finset.mem_range.mpr inside)
+  have rest : ∑ j ∈ (Finset.range n).erase k, f j = ∑ j ∈ (Finset.range n).erase k, g j :=
+    Finset.sum_congr rfl (fun j member => other j (Finset.ne_of_mem_erase member))
+  omega
+
+/-- A gain of `d` at one point, then a fall to zero at a point that held `d`, raises no sum. -/
+private theorem merge_sum_step {n target source d : Nat} {before raised lowered : Nat → Nat}
+    (targetIn : target < n) (sourceIn : source < n)
+    (gain : ∀ j, raised j = before j + if j = target then d else 0)
+    (fall : ∀ j, lowered j = if j = source then 0 else raised j) (held : before source = d) :
+    ∑ j ∈ Finset.range n, lowered j ≤ ∑ j ∈ Finset.range n, before j := by
+  have up := sum_range_point targetIn (f := raised) (g := before) fun j other => by
+    simp [gain, other]
+  have down := sum_range_point sourceIn (f := lowered) (g := raised) fun j other => by
+    simp [fall, other]
+  have targetUp : raised target = before target + d := by simpa using gain target
+  have sourceDown : lowered source = 0 := by simpa using fall source
+  have sourceUp : d ≤ raised source := by
+    rw [gain source]
+    split <;> omega
+  omega
+
+/-- One source merged into its target keeps what the merge keeps.
+
+The target gains the balance of the source, which then falls to zero. -/
+private theorem MergeDrop.source_step {pre b b1 b2 b3 : BeaconState preset .hegota}
+    {target source : ValidatorIndex} {d : Gwei} {v : Validator}
+    (held : MergeDrop pre b) (sourced : source.toNat ∈ mergeSources ⟨.hegota, pre⟩)
+    (balance : getBalance b source = .ok d)
+    (inc : increaseBalance b target d = .ok b1) (zero : b1.setBalance source 0 = .ok b2)
+    (set : b2.setValidator source v = .ok b3) : MergeDrop pre b3 := by
+  have readBalance := getBalance_eq_ok_iff.mp balance
+  obtain ⟨insideT, fits, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+  obtain ⟨insideS, rfl⟩ := setBalance_ok zero
+  obtain ⟨insideV, rfl⟩ := setValidator_ok set
+  obtain ⟨size, fell, total⟩ := held
+  -- The balance at each position after the target's gain, and after the source's fall.
+  have raised : ∀ j, actualBalanceAt ⟨.hegota, b.putBalance target.toNat insideT
+      (b.balances.data[target.toNat] + d)⟩ j = actualBalanceAt ⟨.hegota, b⟩ j +
+        if j = target.toNat then d.toNat else 0 := by
+    intro j
+    by_cases at_ : j = target.toNat
+    · subst j
+      simp only [actualBalanceAt, BeaconState.putBalance, Array.getElem?_set_self insideT,
+        Array.getElem?_eq_getElem insideT, Option.map_some,
+        Option.getD_some, ↓reduceIte]
+      rw [UInt64.toNat_add, Nat.mod_eq_of_lt fits]
+    · simp [actualBalanceAt, BeaconState.putBalance, Ne.symm at_, at_]
+  have lowered : ∀ j, actualBalanceAt ⟨.hegota, ((b.putBalance target.toNat insideT
+      (b.balances.data[target.toNat] + d)).putBalance source.toNat insideS 0).putValidator
+        source.toNat insideV v⟩ j = if j = source.toNat then 0 else
+      actualBalanceAt ⟨.hegota, b.putBalance target.toNat insideT
+        (b.balances.data[target.toNat] + d)⟩ j := by
+    intro j
+    by_cases at_ : j = source.toNat
+    · subst j
+      simp [actualBalanceAt, BeaconState.putValidator, BeaconState.putBalance,
+        Array.getElem?_set_self]
+    · simp [actualBalanceAt, BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set,
+        Ne.symm at_, at_]
+  have targetIn : target.toNat < pre.balances.data.size := size ▸ insideT
+  have sourceIn : source.toNat < pre.balances.data.size := by
+    have within := insideS
+    simp only [BeaconState.putBalance, Array.size_set] at within
+    omega
+  have sourceRead : actualBalanceAt ⟨.hegota, b⟩ source.toNat = d.toNat := by
+    simp [actualBalanceAt, readBalance]
+  refine ⟨by simp [BeaconState.putValidator, BeaconState.putBalance, size], fun j below => ?_, ?_⟩
+  · rw [lowered, raised] at below
+    by_cases at_ : j = source.toNat
+    · exact at_ ▸ sourced
+    · simp only [at_, ↓reduceIte] at below
+      exact fell j (by omega)
+  · exact (merge_sum_step targetIn sourceIn raised lowered sourceRead).trans total
+
+/-- The merge at the upgrade to PQ lowers only the balances of sources, and no total rises. -/
+private theorem mergeConsolidationRegistrations_drop {pre merged : BeaconState preset .hegota}
+    (ok : mergeConsolidationRegistrations pre = .ok merged) : MergeDrop pre merged := by
+  unfold mergeConsolidationRegistrations at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨_, -, ok⟩ := ok
+  obtain ⟨⟨first, targetOf⟩, firstFold, ok⟩ := ok
+  obtain ⟨second, secondFold, ok⟩ := ok
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
+  subst ok
+  have start : MergeDrop pre pre := ⟨rfl, fun _ less => absurd less (lt_irrefl _), le_rfl⟩
+  have one : MergeDrop pre first := by
+    refine foldlM_ok_invariant_of_mem
+      (fun (bt : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) =>
+        MergeDrop pre bt.1) ?_ (b := (pre, [])) start firstFold
+    intro ⟨b, t⟩ registration ⟨b', t'⟩ member held step
+    -- A registration that holds a key moves nothing.
+    by_cases consolidation : isPqConsolidation registration.pqData = true
+    swap
+    · simp only [mergeConsolidationEntry, consolidation, Bool.not_false, ↓reduceIte, pure,
+        Except.pure, Except.ok.injEq, Prod.mk.injEq] at step
+      obtain ⟨rfl, -⟩ := step
+      exact held
+    have sourced : registration.validatorIndex.toNat ∈ mergeSources ⟨.hegota, pre⟩ := by
+      simp only [mergeSources, show Fork.hegota ≤ Fork.hegota from Nat.le_refl _, ↓reduceDIte,
+        List.mem_toFinset, List.mem_map, List.mem_filter]
+      exact ⟨registration, ⟨member, consolidation⟩, rfl⟩
+    unfold mergeConsolidationEntry at step
+    dsimp only at held step ⊢
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals first
+      | exact held
+      | exact held.source_step sourced (by assumption) (by assumption) (by assumption)
+          (by assumption)
+  -- The effective balances of the targets write no balance.
+  have kept := foldlM_ok_invariant (fun b : BeaconState preset .hegota =>
+      b.balances = first.balances)
+    (fun _ _ _ held step => by
+      unfold setTargetEffectiveBalance at step
+      simp only [bind_ok_iff] at step
+      obtain ⟨_, -, _, -, step⟩ := step
+      repeat' split at step
+      all_goals first
+        | cases step
+        | (obtain ⟨_, rfl⟩ := setValidator_ok step; exact held)) rfl secondFold
+  simpa only [MergeDrop, actualBalanceAt, kept] using one
+
+/-- The merge at the upgrade to PQ moves at most the balances of the sources, both up and down. -/
+private theorem upgradeToPq_merge_bounds {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    let event : BalanceEvent preset :=
+      ⟨.crossing, ⟨.hegota, pre⟩, ⟨.pq, post⟩, mergeLimit ⟨.hegota, pre⟩,
+        mergeLimit ⟨.hegota, pre⟩⟩
+    event.credits ≤ event.creditLimit ∧ event.debits ≤ event.debitLimit := by
+  obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged ok
+  have same := upgradeToPq_balances ok mergeOk
+  obtain ⟨size, fell, total⟩ := mergeConsolidationRegistrations_drop mergeOk
+  have read : ∀ i, actualBalanceAt ⟨.pq, post⟩ i = actualBalanceAt ⟨.hegota, merged⟩ i := by
+    intro i
+    simp [actualBalanceAt, same]
+  have postSize : post.balances.data.size = pre.balances.data.size := by
+    rw [same, size]
+  let n := pre.balances.data.size
+  let p := fun i => actualBalanceAt ⟨.hegota, pre⟩ i
+  let q := fun i => actualBalanceAt ⟨.hegota, merged⟩ i
+  -- Each debit falls at a source, by at most its balance.
+  have debits : ∑ i ∈ Finset.range n, (p i - q i) ≤ ∑ i ∈ mergeSources ⟨.hegota, pre⟩, p i := by
+    calc ∑ i ∈ Finset.range n, (p i - q i)
+        ≤ ∑ i ∈ Finset.range n, if i ∈ mergeSources ⟨.hegota, pre⟩ then p i else 0 :=
+          Finset.sum_le_sum fun i _ => by
+            by_cases source : i ∈ mergeSources ⟨.hegota, pre⟩
+            · simp only [source, ↓reduceIte]
+              omega
+            · have := mt (fell i) source
+              simp only [source, ↓reduceIte, p, q]
+              omega
+      _ ≤ ∑ i ∈ mergeSources ⟨.hegota, pre⟩, p i := by
+          rw [← Finset.sum_filter]
+          exact Finset.sum_le_sum_of_subset fun i member => (Finset.mem_filter.mp member).2
+  -- The total does not rise, so the credits are at most the debits.
+  have pointwise : ∀ i, (q i - p i) + p i = (p i - q i) + q i := fun i => by omega
+  have balanced : ∑ i ∈ Finset.range n, (q i - p i) + ∑ i ∈ Finset.range n, p i =
+      ∑ i ∈ Finset.range n, (p i - q i) + ∑ i ∈ Finset.range n, q i := by
+    rw [← Finset.sum_add_distrib, ← Finset.sum_add_distrib]
+    exact Finset.sum_congr rfl fun i _ => pointwise i
+  simp only [BalanceEvent.credits, BalanceEvent.debits, read, postSize]
+  change ∑ i ∈ Finset.range n, (q i - p i) ≤ _ ∧ ∑ i ∈ Finset.range n, (p i - q i) ≤ _
+  change ∑ i ∈ Finset.range n, q i ≤ ∑ i ∈ Finset.range n, p i at total
+  change _ ≤ ∑ i ∈ mergeSources ⟨.hegota, pre⟩, p i ∧ _ ≤ ∑ i ∈ mergeSources ⟨.hegota, pre⟩, p i
+  omega
+
 /-- The fork upgrades of a slot have a replay, and its events are bounded. -/
 theorem upgradeBalanceReplay_bounded {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t) :
@@ -2779,7 +2989,19 @@ theorem upgradeBalanceReplay_bounded {s t : ForkedBeaconState preset}
       · have bound := electra_upgrade_debit state after upgraded
         exact ⟨bound.1.le, bound.2⟩
       · exact bounded event member
-    · simpa only [crossing, ↓reduceIte, pure, Except.pure, Except.ok.injEq,
+    by_cases merge : s.fork = .hegota
+    · obtain ⟨fork, state⟩ := s
+      dsimp only at merge
+      subst fork
+      simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
+      obtain ⟨after, upgraded, rfl⟩ := nextOk
+      simp only [reduceCtorEq, ↓reduceIte, pure, Except.pure, Except.ok.injEq,
+        exists_eq_left']
+      intro event member
+      rcases List.mem_cons.mp member with rfl | member
+      · exact upgradeToPq_merge_bounds upgraded
+      · exact bounded event member
+    · simpa only [crossing, merge, ↓reduceIte, pure, Except.pure, Except.ok.injEq,
         exists_eq_left'] using bounded
   | case2 s due =>
     refine ⟨[], ?_, by simp [EventsBounded]⟩
@@ -3502,7 +3724,7 @@ private theorem coverage_block {fork : Fork} {s : BeaconState preset fork}
 private theorem coverage_upgrade_kept {s : ForkedBeaconState preset}
     {next : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (ok : upgradeNext config checks s = .ok next)
-    (notElectra : s.fork ≠ .dencun) : BalanceChain s next.val [] := by
+    (notElectra : s.fork ≠ .dencun) (notPq : s.fork ≠ .hegota) : BalanceChain s next.val [] := by
   have same (s t : ForkedBeaconState preset) (h : t.state.balances.data = s.state.balances.data) :
       BalanceChain s t [] := by
     intro i
@@ -3524,9 +3746,7 @@ private theorem coverage_upgrade_kept {s : ForkedBeaconState preset}
   · obtain ⟨_, upgraded, rfl⟩ := ok
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact same _ _ rfl
-  · -- The upgrade to PQ copies the balances.
-    obtain ⟨_, upgraded, rfl⟩ := ok
-    exact same _ _ (upgradeToPq_balances upgraded)
+  · exact False.elim (notPq rfl)
 
 private theorem coverage_upgrades {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t)
@@ -3547,6 +3767,9 @@ private theorem coverage_upgrades {s t : ForkedBeaconState preset}
             ((next.val.state.pendingDeposits electra).data.toList.map
               fun (d : PendingDeposit) => d.amount.toNat).sum⟩ : BalanceEvent preset) :: tail)
         else pure tail
+      else if s.fork = Fork.hegota then
+        pure ((⟨.crossing, s, next.val, mergeLimit s, mergeLimit s⟩ : BalanceEvent preset) ::
+          tail)
       else pure tail) = .ok events at replayed
     simp only [bind_ok_iff] at replayed
     obtain ⟨tail, tailOk, last⟩ := replayed
@@ -3564,10 +3787,15 @@ private theorem coverage_upgrades {s t : ForkedBeaconState preset}
         ⟨.crossing, ⟨.dencun, state⟩, ⟨.pectra, after⟩, 0,
           ((after.pendingDeposits (by decide)).data.toList.map
             fun d => d.amount.toNat).sum⟩) covered
-    · simp only [crossing, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at last
+    by_cases merge : s.fork = .hegota
+    · simp only [merge, reduceCtorEq, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at last
+      subst events
+      exact balanceChain_append
+        (balanceChain_event ⟨.crossing, s, next.val, mergeLimit s, mergeLimit s⟩) covered
+    · simp only [crossing, merge, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at last
       subst events
       simpa only [List.nil_append] using balanceChain_append
-        (coverage_upgrade_kept nextOk crossing) covered
+        (coverage_upgrade_kept nextOk crossing merge) covered
   | case2 s due =>
     cases ok
     rw [upgradeBalanceReplay] at replayed

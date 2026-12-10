@@ -21,6 +21,7 @@ import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 import EthLib.Consensus.Proofs.Transition.ValidatorStep
 import EthLib.Consensus.Proofs.Transition.ChainRoots
 import EthLib.Consensus.Proofs.Transition.AttesterRecordsEpoch
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 
 /-!
 # Proofs: a block keeps the end of the consolidation queue from moving back
@@ -200,6 +201,18 @@ private theorem cursorKept_processValidatorPreregistrationRequest {electra : .pe
     (ok : processValidatorPreregistrationRequest s pq request = .ok t) :
     CursorKept electra s t := by
   unfold processValidatorPreregistrationRequest at ok
+  simp only [bind, Except.bind, pure, Except.pure] at ok
+  repeat' split at ok
+  all_goals first
+    | (cases ok; done)
+    | (cases ok; rfl)
+
+/-- From PQ a late registration writes one eligibility epoch and appends a registration. -/
+private theorem cursorKept_processValidatorPqRegistrationRequestPq {electra : .pectra ≤ fork}
+    {pq : .pq ≤ fork} {s t : BeaconState preset fork} {request : ValidatorPQRegistrationRequest}
+    (ok : processValidatorPqRegistrationRequestPq s pq request = .ok t) :
+    CursorKept electra s t := by
+  unfold processValidatorPqRegistrationRequestPq at ok
   simp only [bind, Except.bind, pure, Except.pure] at ok
   repeat' split at ok
   all_goals first
@@ -417,10 +430,12 @@ private theorem consolidationCharged_applyParentExecutionPayload {gloas : .glams
         (fun _ _ _ ok => cursorKept_processBuilderExitRequest ok) exitsOk).trans ?_)
     split at ran
     · simp only [bind_ok_iff] at ran
-      obtain ⟨_, registeredOk, exitedOk⟩ := ran
+      obtain ⟨_, lateOk, _, registeredOk, exitedOk⟩ := ran
       exact (CursorKept.foldlM
-        (fun _ _ _ ok => cursorKept_processValidatorPreregistrationRequest ok) registeredOk).trans
-        (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processVoluntaryExitRequest ok) exitedOk)
+        (fun _ _ _ ok => cursorKept_processValidatorPqRegistrationRequestPq ok) lateOk).trans
+        ((CursorKept.foldlM
+          (fun _ _ _ ok => cursorKept_processValidatorPreregistrationRequest ok) registeredOk).trans
+          (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processVoluntaryExitRequest ok) exitedOk))
     · unfold processParentPqRegistrations at ran
       split at ran
       · simp only [bind_ok_iff, ← Array.foldlM_toList] at ran
@@ -824,18 +839,10 @@ theorem upgradeToPq_earliestConsolidationEpoch {pre : BeaconState preset .hegota
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) ∧
       post.slot = pre.slot := by
-  unfold upgradeToPq at ok
-  rw [bind_ok_iff] at ok
-  obtain ⟨_, -, ok⟩ := ok
-  dsimp only at ok
-  split at ok
-  · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure, Except.ok.injEq]
-      at ok
-    obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
-    exact ⟨rfl, rfl⟩
-  · revert ok
-    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
-      simp [liftSsz, Except.mapError, bind, Except.bind]
+  -- Since c3bc14806 the upgrade carries the consolidation queue, and the merge does not write it.
+  obtain ⟨_, merged, -, -, -, merge, -, carried⟩ := upgradeToPq_departureQueues ok
+  obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
+  exact ⟨carried, (upgradeToPq_builderFields ok).1⟩
 
 /-- The slot that crosses from Heze to PQ: the run bound starts at the first PQ state.
 
@@ -1234,10 +1241,12 @@ private theorem consolidationCharged_applyParentExecutionPayload_capped
         (fun _ _ _ ok => cursorKept_processBuilderExitRequest ok) exitsOk).trans ?_)
     split at ran
     · simp only [bind_ok_iff] at ran
-      obtain ⟨_, registeredOk, exitedOk⟩ := ran
+      obtain ⟨_, lateOk, _, registeredOk, exitedOk⟩ := ran
       exact (CursorKept.foldlM
-        (fun _ _ _ ok => cursorKept_processValidatorPreregistrationRequest ok) registeredOk).trans
-        (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processVoluntaryExitRequest ok) exitedOk)
+        (fun _ _ _ ok => cursorKept_processValidatorPqRegistrationRequestPq ok) lateOk).trans
+        ((CursorKept.foldlM
+          (fun _ _ _ ok => cursorKept_processValidatorPreregistrationRequest ok) registeredOk).trans
+          (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processVoluntaryExitRequest ok) exitedOk))
     · unfold processParentPqRegistrations at ran
       split at ran
       · simp only [bind_ok_iff, ← Array.foldlM_toList] at ran

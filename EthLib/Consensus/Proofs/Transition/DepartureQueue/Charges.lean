@@ -6,6 +6,7 @@ public import EthLib.Consensus.Proofs.Transition.EffectiveKept
 public import EthLib.Consensus.Proofs.Transition.PqUnqueuedExit
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.Committees
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 import Batteries.Data.UInt
 
 /-!
@@ -82,28 +83,43 @@ private structure ExitsAssigned {f h : Fork} (s : BeaconState preset f)
     v.exitEpoch ≠ FAR_FUTURE_EPOCH →
       ∃ w, t.validators.data[i]? = some w ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH
 
-/-- The upgrade to PQ keeps every assigned exit assigned: it can only lower it to the fork epoch.
--/
+/-- The upgrade to PQ keeps every assigned exit assigned.
+
+The merge exits a source at the current epoch, and the upgrade can only lower an exit to it. -/
 private theorem exitsAssigned_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     ExitsAssigned pre post := by
-  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators ok)
-  refine ⟨Nat.le_of_eq size.symm, fun i v found assigned => ?_⟩
-  have inside := (Array.getElem?_eq_some_iff.mp found).1
-  have outside : i < post.validators.data.size := by
-    have : post.validators.data.size = pre.validators.data.size := size
-    omega
-  have atIndex : pre.validators.data[i] = v := by
-    rw [Array.getElem?_eq_getElem inside] at found
-    exact Option.some.inj found
-  refine ⟨post.validators.data[i], Array.getElem?_eq_getElem outside, ?_⟩
-  have assignedAt := upgradePqValidator_eq (each i inside outside)
-  -- An unregistered validator that does not sign takes the smaller of its exit and the fork epoch.
-  have lowered : min v.exitEpoch (getCurrentEpoch pre) ≠ FAR_FUTURE_EPOCH := by
+  obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
+  have positions := mergeConsolidationRegistrations_positions mergedOk
+  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
+  have mergedEpoch := mergeConsolidationRegistrations_epoch mergedOk
+  -- The first exit epoch after the current one fits, so the current epoch is not FAR.
+  have live : getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH := by
+    obtain ⟨_, _, first, -⟩ := upgradeToPq_departureQueues ok
+    have fits := (computeActivationExitEpoch_ok_iff.mp first).1
     intro far
-    apply assigned
+    rw [far] at fits
+    exact absurd fits (by change ¬ 18446744073709551615 + 1 + _ < _; omega)
+  refine ⟨Nat.le_of_eq (size.trans positions.1).symm, fun i v found assigned => ?_⟩
+  obtain ⟨m, read, keep⟩ := positions.2.2 i v found
+  have inMerged := (Array.getElem?_eq_some_iff.mp read).1
+  have outside : i < post.validators.data.size := size ▸ inMerged
+  have atIndex : merged.validators.data[i] = m := by
+    rw [Array.getElem?_eq_getElem inMerged] at read
+    exact Option.some.inj read
+  refine ⟨post.validators.data[i], Array.getElem?_eq_getElem outside, ?_⟩
+  -- The merge keeps the exit, or sets it to the current epoch.
+  have mAssigned : m.exitEpoch ≠ FAR_FUTURE_EPOCH := by
+    rcases keep.2.2.2.2.2.1 with ⟨same, -⟩ | ⟨atEpoch, -⟩
+    · rw [same]; exact assigned
+    · rw [atEpoch]; exact live
+  have assignedAt := upgradePqValidator_eq (each i inMerged outside)
+  -- An unregistered validator that does not sign takes the smaller of its exit and the fork epoch.
+  have lowered : min m.exitEpoch (getCurrentEpoch merged) ≠ FAR_FUTURE_EPOCH := by
+    intro far
+    apply mAssigned
     have farValue : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-    have value : (min v.exitEpoch (getCurrentEpoch pre)).toNat = FAR_FUTURE_EPOCH.toNat :=
+    have value : (min m.exitEpoch (getCurrentEpoch merged)).toNat = FAR_FUTURE_EPOCH.toNat :=
       congrArg UInt64.toNat far
     rw [UInt64.min_def] at value
     apply UInt64.toNat_inj.mp
@@ -111,10 +127,10 @@ private theorem exitsAssigned_upgradeToPq {pre : BeaconState preset .hegota}
     · exact value
     · rename_i later
       rw [UInt64.le_iff_toNat_le] at later
-      have top := v.exitEpoch.toNat_lt
+      have top := m.exitEpoch.toNat_lt
       omega
   rw [assignedAt, atIndex]
-  split_ifs <;> first | exact assigned | exact lowered
+  split_ifs <;> first | exact mAssigned | exact lowered
 
 /-! ## Exits outside the queue, from PQ
 
@@ -598,6 +614,23 @@ private theorem pqKeep_processVoluntaryExitRequest {f : Fork} {s t : BeaconState
   · exact .refl _
   · exact pqKeep_initiateValidatorExit exited
 
+/-- From PQ, a late registration writes only the eligibility epoch of one validator.
+
+So it keeps each exit and its fields. -/
+private theorem pqKeep_lateRegistration {f : Fork} {pq : .pq ≤ f} {s t : BeaconState preset f}
+    {request : ValidatorPQRegistrationRequest}
+    (computed : processValidatorPqRegistrationRequestPq s pq request = .ok t) :
+    PqKeep config s t := by
+  rcases processValidatorPqRegistrationRequestPq_eq computed with rfl |
+    ⟨position, inside, -, eligibility, -, -, -, rfl⟩
+  · exact .refl _
+  have kept := PqKeep.put (config := config) (s := s) (inside := inside)
+    (r := { s.validators.data[position] with activationEligibilityEpoch := eligibility })
+    fun v found assigned => by
+      obtain rfl : s.validators.data[position] = v := by simpa [inside] using found
+      exact ⟨assigned, .inl ⟨rfl, fun far => ⟨far, rfl⟩⟩⟩
+  exact ⟨kept.size_le, kept.validators⟩
+
 private theorem pqKeep_processParentExecutionPayload {f : Fork} {gloas : .glamsterdam ≤ f}
     {s t : BeaconState preset f} {body : BeaconBlockBody preset f}
     (computed : processParentExecutionPayload config checks s gloas body = .ok t) :
@@ -606,7 +639,8 @@ private theorem pqKeep_processParentExecutionPayload {f : Fork} {gloas : .glamst
     (fun one two => one.trans two) (fun _ same => .of_data (congrArg (·.data) same))
     (fun ok => pqKeep_processWithdrawalRequest ok)
     (fun ok => pqKeep_processConsolidationRequest ok)
-    (fun ok => pqKeep_processVoluntaryExitRequest ok) computed
+    (fun ok => pqKeep_processVoluntaryExitRequest ok)
+    (fun ok => pqKeep_lateRegistration ok) computed
 
 /-- From PQ, every block operation keeps each assigned exit. -/
 private theorem pqKeepBlockLaws {f : Fork} (pq : .pq ≤ f) :
@@ -702,25 +736,31 @@ private theorem ExitsKept.of_pqKeep {f : Fork} {s t : BeaconState preset f} (pq 
     · exact ⟨w, read, wAssigned, .inl kept.exit, fun _ held => held.of_kept kept⟩
     · exact ⟨w, read, wAssigned, .inr ⟨pq, unqueued⟩, fun _ _ => unqueued⟩⟩
 
-/-- The upgrade to PQ keeps each assigned exit, or lowers it to the fork epoch. -/
+/-- The upgrade to PQ keeps each assigned exit, or lowers it to the fork epoch.
+
+A merge source exits at the fork epoch. -/
 private theorem exitsKept_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (epoch : getCurrentEpoch pre = config.PQ_FORK_EPOCH)
     (ok : upgradeToPq config pre = .ok post) : ExitsKept config pre post := by
   have assignedAll := exitsAssigned_upgradeToPq ok
-  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators ok)
+  obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
+  have positions := mergeConsolidationRegistrations_positions mergedOk
+  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
+  have mergedEpoch := mergeConsolidationRegistrations_epoch mergedOk
   refine ⟨assignedAll.size_le, fun i v found assigned => ?_⟩
   obtain ⟨w, read, wAssigned⟩ := assignedAll.validators i v found assigned
-  have inside := (Array.getElem?_eq_some_iff.mp found).1
+  obtain ⟨m, mRead, keep⟩ := positions.2.2 i v found
+  have inMerged := (Array.getElem?_eq_some_iff.mp mRead).1
   have outside := (Array.getElem?_eq_some_iff.mp read).1
-  have atIndex : pre.validators.data[i] = v := by
-    rw [Array.getElem?_eq_getElem inside] at found
-    exact Option.some.inj found
+  have atIndex : merged.validators.data[i] = m := by
+    rw [Array.getElem?_eq_getElem inMerged] at mRead
+    exact Option.some.inj mRead
   have atPost : post.validators.data[i] = w := by
     rw [Array.getElem?_eq_getElem outside] at read
     exact Option.some.inj read
-  have assignedAt := upgradePqValidator_eq (each i inside outside)
+  have assignedAt := upgradePqValidator_eq (each i inMerged outside)
   rw [atIndex, atPost] at assignedAt
-  have exit : w.exitEpoch = v.exitEpoch ∨ w.exitEpoch = config.PQ_FORK_EPOCH := by
+  have upgraded : w.exitEpoch = m.exitEpoch ∨ w.exitEpoch = config.PQ_FORK_EPOCH := by
     rw [assignedAt]
     split_ifs <;> first
       | exact .inl rfl
@@ -728,7 +768,14 @@ private theorem exitsKept_upgradeToPq {pre : BeaconState preset .hegota}
          rw [UInt64.min_def]
          split
          · exact .inl rfl
-         · exact .inr epoch)
+         · exact .inr (mergedEpoch.trans epoch))
+  -- The merge keeps the exit, or sets it to the fork epoch.
+  have exit : w.exitEpoch = v.exitEpoch ∨ w.exitEpoch = config.PQ_FORK_EPOCH := by
+    rcases keep.2.2.2.2.2.1 with ⟨same, -⟩ | ⟨atEpoch, -⟩
+    · rw [← same]; exact upgraded
+    · rcases upgraded with kept | lowered
+      · exact .inr (kept.trans (atEpoch.trans epoch))
+      · exact .inr lowered
   refine ⟨w, read, wAssigned, ?_, fun pq => absurd pq (by decide)⟩
   rcases exit with same | lowered
   · exact .inl same

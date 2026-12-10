@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.FlagWeight
 public import EthLib.Consensus.Proofs.Transition.Totality.PendingBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.Quiet
 public import EthLib.Consensus.Proofs.Transition.AttestingKept
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 
 /-!
 # Proofs: participation flags are set only at active validators, along a chain
@@ -416,6 +417,22 @@ private theorem flagsFrame_processVoluntaryExitRequest {pq : .pq ≤ fork}
   · exact .refl _
   · exact .of_sizes (frame_initiateValidatorExit exit).flags (sameSizes_initiateValidatorExit exit)
 
+/-- From PQ a late registration is a frame of the flags.
+
+It writes only the eligibility epoch of one validator. -/
+private theorem flagsFrame_lateRegistration {pq : .pq ≤ fork}
+    {request : ValidatorPQRegistrationRequest}
+    (computed : processValidatorPqRegistrationRequestPq state pq request = .ok after) :
+    FlagsFrame state after := by
+  rcases processValidatorPqRegistrationRequestPq_eq computed with rfl |
+    ⟨position, inside, -, eligibility, -, -, -, rfl⟩
+  · exact .refl _
+  intro _ j _ _ lt
+  have lt' : j < state.validators.data.size := by
+    simpa [writeLateRegistration, BeaconState.putValidator] using lt
+  exact ⟨fun found => ⟨by simpa [writeLateRegistration, BeaconState.putValidator] using found, lt'⟩,
+    fun found => ⟨by simpa [writeLateRegistration, BeaconState.putValidator] using found, lt'⟩⟩
+
 /-- A block frame that keeps the registry keeps the slot and activity. -/
 private theorem activeStep_keep {state after : BeaconState preset fork}
     (frame : BlockFrame state after) (validators : after.validators = state.validators) :
@@ -431,7 +448,7 @@ private theorem flagsFrame_operationsInput {block : BeaconBlock preset fork}
     (fun _ ok => processParentExecutionPayload_step_of FlagsFrame FlagsFrame.refl
       FlagsFrame.trans FlagsFrame.keep (flagsFrameLaws.processWithdrawalRequest FlagsFrame.keep)
       (flagsFrameLaws.processConsolidationRequest FlagsFrame.keep)
-      flagsFrame_processVoluntaryExitRequest ok)
+      flagsFrame_processVoluntaryExitRequest flagsFrame_lateRegistration ok)
     (fun ok => .of_sizes (frame_processBlockHeader ok).flags (sameSizes_processBlockHeader ok))
     (fun _ ok => processBlockExecution_step_of FlagsFrame FlagsFrame.refl FlagsFrame.trans
       FlagsFrame.keep (flagsFrameLaws.processWithdrawals FlagsFrame.keep) ok)
@@ -446,7 +463,8 @@ theorem activeStep_operationsInput {block : BeaconBlock preset fork}
   started.step_of ActiveStep ActiveStep.refl ActiveStep.trans
     (fun _ ok => processParentExecutionPayload_step_of ActiveStep ActiveStep.refl
       ActiveStep.trans activeStep_keep activeStep_processWithdrawalRequest
-      activeStep_processConsolidationRequest activeStep_processVoluntaryExitRequest ok)
+      activeStep_processConsolidationRequest activeStep_processVoluntaryExitRequest
+      activeStep_lateRegistration ok)
     activeStep_processBlockHeader (fun _ ok => activeStep_processBlockExecution ok)
     activeStep_processRandao (fun _ ok => activeStep_processEth1Data ok)
 
@@ -703,17 +721,22 @@ private theorem upgradeToPq_participation {pre : BeaconState preset .hegota}
         (pre.previousEpochParticipation (by decide)).data ∧
       (post.currentEpochParticipation (by decide)).data =
         (pre.currentEpochParticipation (by decide)).data := by
-  unfold upgradeToPq at ok
-  rw [bind_ok_iff] at ok
-  obtain ⟨validators, -, ok⟩ := ok
-  rw [bind_ok_iff] at ok
-  obtain ⟨records, -, ok⟩ := ok
-  dsimp only at ok
-  split at ok
-  · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨_, -, _, -, rfl⟩ := ok
+  -- The merge writes neither list, and the restart writes only the departure queues.
+  obtain ⟨merged, mid, merge, upgraded, restarted⟩ := upgradeToPq_merged ok
+  obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
+  unfold upgradeToPqMerged at upgraded
+  rw [bind_ok_iff] at upgraded
+  obtain ⟨validators, -, upgraded⟩ := upgraded
+  dsimp only at upgraded
+  split at upgraded
+  · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure,
+      Except.ok.injEq] at upgraded
+    obtain ⟨_, -, _, -, _, -, rfl⟩ := upgraded
     exact ⟨rfl, rfl⟩
-  · simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+  · simp only [bind_ok_iff] at upgraded
+    obtain ⟨_, -, _, committees, -⟩ := upgraded
+    simp [liftSsz, Except.mapError] at committees
 
 /-! ## The upgrade to PQ -/
 
@@ -757,21 +780,39 @@ theorem FlagsActive.previous_of_upgradeToPq {pre : BeaconState preset .hegota}
     (found : (post.previousEpochParticipation (by decide)).data[j]? = some flags) :
     isActiveValidator validator (getPreviousEpoch post) = true := by
   have lists := upgradeToPq_participation computed
-  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators computed)
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged computed
+  have positions := mergeConsolidationRegistrations_positions merge
+  have mergedEpoch := mergeConsolidationRegistrations_epoch merge
+  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators computed merge)
   have slot := (upgradeToPq_builderFields computed).1
   have previousEq : getPreviousEpoch post = getPreviousEpoch pre := by
     simp only [getPreviousEpoch, getCurrentEpoch, slot]
+  have before : getPreviousEpoch pre < getCurrentEpoch pre := by
+    apply UInt64.lt_iff_toNat_lt.mpr
+    rw [getPreviousEpoch_toNat]
+    omega
   have insideNew := (Array.getElem?_eq_some_iff.mp present).1
-  have inside : j < pre.validators.data.size := by rw [← size]; exact insideNew
+  have inMerged : j < merged.validators.data.size := by rw [← size]; exact insideNew
+  have inside : j < pre.validators.data.size := by rw [← positions.1]; exact inMerged
   have old := Array.getElem?_eq_getElem inside
   rw [show (post.previousEpochParticipation (by decide)).data = _ from lists.1] at found
   have active := (holds (by decide) j flags _ old nonzero).1 found
+  -- The merge keeps the activation, and an exit it writes is at the current epoch.
+  obtain ⟨m, mRead, keep⟩ := positions.2.2 j _ old
+  have atMerged : merged.validators.data[j] = m := by
+    rw [Array.getElem?_eq_getElem inMerged] at mRead
+    exact Option.some.inj mRead
+  have mActive : isActiveValidator m (getPreviousEpoch pre) = true := by
+    simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active ⊢
+    refine ⟨keep.2.2.1 ▸ active.1, ?_⟩
+    rcases keep.2.2.2.2.2.1 with ⟨same, -⟩ | ⟨atEpoch, -⟩
+    · rw [same]; exact active.2
+    · rw [atEpoch]; exact before
   obtain ⟨_, rfl⟩ := Array.getElem?_eq_some_iff.mp present
   rw [previousEq]
-  refine isActiveValidator_upgradePqValidator (spec j inside insideNew) ?_ active
-  apply UInt64.lt_iff_toNat_lt.mpr
-  rw [getPreviousEpoch_toNat]
-  omega
+  have stepped := spec j inMerged insideNew
+  rw [atMerged] at stepped
+  exact isActiveValidator_upgradePqValidator stepped (mergedEpoch ▸ before) mActive
 
 /-- The upgrade to PQ keeps the flags set only at active validators.
 

@@ -23,6 +23,7 @@ public import EthLib.Consensus.Proofs.Transition.SyncCommitteeProvenance
 public import EthLib.Consensus.Proofs.Transition.WithdrawalAmounts
 public import EthLib.Consensus.Proofs.Transition.Withdrawals
 public import EthLib.Consensus.Proofs.Transition.BalanceNotRaisedBlock
+import all EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 public import EthLib.Consensus.Proofs.Participation
 
 /-!
@@ -588,6 +589,35 @@ private theorem lives_processConsolidationRequest {electra : .pectra ≤ fork}
   · exact lives_switchToCompoundingValidator switched
   · exact lives_queueConsolidation accepted.sourceAt accepted.sourceStays queued
 
+/-- From PQ, a late registration writes only the eligibility epoch of one validator. -/
+private theorem lives_lateRegistration {pq : .pq ≤ fork}
+    {request : ValidatorPQRegistrationRequest}
+    (computed : processValidatorPqRegistrationRequestPq s pq request = .ok t) : Lives s t := by
+  rcases processValidatorPqRegistrationRequestPq_eq computed with rfl |
+    ⟨position, inside, -, eligibility, -, -, -, rfl⟩
+  · exact Lives.refl _
+  refine ⟨fun other v w found read => ?_, fun other w none read => ?_⟩
+  · simp only [writeLateRegistration, BeaconState.putValidator,
+      Serialization.Ssz.RootedForkList.data_set, Array.getElem?_set] at read
+    split at read
+    · rename_i same
+      subst same
+      rw [Array.getElem?_eq_getElem inside, Option.some.injEq] at found
+      cases Option.some.inj read
+      subst found
+      exact ⟨rfl, fun _ => ⟨UInt64.le_refl _, .inr rfl⟩⟩
+    · rw [found, Option.some.injEq] at read
+      exact read ▸ .refl v
+  · simp only [writeLateRegistration, BeaconState.putValidator,
+      Serialization.Ssz.RootedForkList.data_set, Array.getElem?_set] at read
+    split at read
+    · rename_i same
+      subst same
+      rw [Array.getElem?_eq_getElem inside] at none
+      cases none
+    · rw [none] at read
+      cases read
+
 /-- Deposit, withdrawal and consolidation requests, in turn, keep each old validator later.
 
 They activate no new validator. -/
@@ -652,6 +682,8 @@ theorem livesLifecycle_processParentExecutionPayload
       · exact ⟨Lives.refl _, .refl _, .refl _⟩
       · exact ⟨lives_initiateValidatorExit exited, registryLifecycle_initiateValidatorExit exited,
           .of_frame (frame_initiateValidatorExit exited).toFrame⟩)
+    (fun ok => ⟨lives_lateRegistration ok, registryLifecycle_lateRegistration ok,
+      .of_frame (frame_processValidatorPqRegistrationRequestPq ok).toFrame⟩)
     computed
   exact ⟨held.1, held.2.1⟩
 
@@ -1657,13 +1689,29 @@ theorem ledger_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
   · obtain ⟨conv, ledger, card⟩ :=
       common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
     exact ⟨conv, ledger.zero_right (Ledger.of_eq rfl rfl), card⟩
-  -- From PQ a preregistration writes only its list, and an exit request moves no balance.
-  obtain ⟨_, _, _, _, _, exited, preregistered, requested, _, settledOk, depositsOk,
-    withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk, requestedOk, -,
-    rfl⟩ := applyParentExecutionPayload_ok_of_pq pq applied
+  -- From PQ a late registration writes one eligibility epoch.
+  --
+  -- A preregistration writes only its list, and an exit request moves no balance.
+  obtain ⟨_, _, _, _, _, exited, registered, preregistered, requested, _, settledOk, depositsOk,
+    withdrawalsOk, consolidationsOk, buildersOk, exitsOk, registeredOk, preregisteredOk,
+    requestedOk, -, rfl⟩ := applyParentExecutionPayload_ok_of_pq pq applied
   obtain ⟨conv, ledger, card⟩ :=
     common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
-  have preregisteredLedger : Ledger exited preregistered ∅ ∅ 0 0 0 :=
+  have registeredLedger : Ledger exited registered ∅ ∅ 0 0 0 :=
+    Ledger.foldlM (fun _ _ _ ok => by
+      rcases processValidatorPqRegistrationRequestPq_eq ok with rfl |
+        ⟨position, inside, -, eligibility, -, -, -, rfl⟩
+      · exact Ledger.refl _
+      refine Ledger.of_kept rfl fun v validator found => ?_
+      simp only [writeLateRegistration, BeaconState.putValidator,
+        Serialization.Ssz.RootedForkList.data_set, Array.getElem?_set]
+      split
+      · rename_i same
+        subst same
+        rw [Array.getElem?_eq_getElem inside, Option.some.injEq] at found
+        exact ⟨_, rfl, by subst found; rfl⟩
+      · exact ⟨validator, found, rfl⟩) registeredOk
+  have preregisteredLedger : Ledger registered preregistered ∅ ∅ 0 0 0 :=
     Ledger.foldlM (fun _ _ _ ok => by
       obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
       exact Ledger.of_eq rfl rfl) preregisteredOk
@@ -1672,8 +1720,8 @@ theorem ledger_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
       rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
       · exact Ledger.refl _
       · exact Ledger.exit exited) requestedOk
-  exact ⟨conv, ((ledger.zero_right preregisteredLedger).zero_right requestedLedger).zero_right
-    (Ledger.of_eq rfl rfl), card⟩
+  exact ⟨conv, (((ledger.zero_right registeredLedger).zero_right preregisteredLedger).zero_right
+    requestedLedger).zero_right (Ledger.of_eq rfl rfl), card⟩
 
 /-- The sync aggregate step keeps the registry and the current sync committee. -/
 theorem processSyncAggregate_kept {altair : .altair ≤ fork ∧ fork < .pq}

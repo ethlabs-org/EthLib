@@ -15,8 +15,10 @@ public import EthLib.Consensus.Proofs.Transition.Totality.RunStep
 public import EthLib.Consensus.Proofs.Transition.Totality.RunUpgrades
 public import EthLib.Consensus.Proofs.Transition.Totality.Slot
 public import EthLib.Consensus.Proofs.Transition.Totality.SupplyBlock
+public import EthLib.Consensus.Proofs.Transition.Totality.UpgradePqRun
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.UpgradePq
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 import Std.Data.TreeSet.Lemmas
 import EthLib.Consensus.Proofs.ForkSchedule
 
@@ -804,20 +806,22 @@ The slack is the budget before Electra, and zero from Electra.
 The supply must be within the budget, which covers what the upgrade to Electra queues. -/
 private theorem processUpgrades_sharedPotential_le {forked after : ForkedBeaconState preset}
     {budget : Nat} (caps : CapOrder preset) (shaped : Shaped forked.state)
+    (registered : RegisteredUnslashed forked)
     (budgeted : balanceSum forked.state + pendingDepositSum forked.state ≤ budget)
     (computed : processUpgrades config checks forked = .ok after) (epoch : Nat) :
     sharedPotential after.state epoch + (if after.fork < .pectra then budget else 0) ≤
       sharedPotential forked.state epoch + (if forked.fork < .pectra then budget else 0) := by
   refine (processUpgrades_induction
-    (property := fun state => Shaped state.state ∧
+    (property := fun state => Shaped state.state ∧ RegisteredUnslashed state ∧
       balanceSum state.state + pendingDepositSum state.state ≤ budget ∧
       sharedPotential state.state epoch + (if state.fork < .pectra then budget else 0) ≤
         sharedPotential forked.state epoch + (if forked.fork < .pectra then budget else 0))
-    (fun {pre post} ⟨held, supplied, bound⟩ stepOk => ?_) ⟨shaped, budgeted, Nat.le_refl _⟩
-    computed).2.2
+    (fun {pre post} ⟨held, unslashed, supplied, bound⟩ stepOk => ?_)
+    ⟨shaped, registered, budgeted, Nat.le_refl _⟩ computed).2.2.2
   obtain ⟨supplyLe, slashedEq⟩ := upgradeNext_supply_le stepOk
-  refine ⟨upgradeNext_shaped caps stepOk held, supplyLe.trans supplied, Nat.le_trans ?_ bound⟩
-  have rise := upgradeNext_supplyPotential_le caps held stepOk epoch
+  refine ⟨upgradeNext_shaped caps stepOk held, upgradeNext_registeredUnslashed stepOk,
+    supplyLe.trans supplied, Nat.le_trans ?_ bound⟩
+  have rise := upgradeNext_supplyPotential_le caps held unslashed stepOk epoch
   rw [supplyPotential_eq_shared, supplyPotential_eq_shared, slashedEq] at rise
   have forward := post.property
   by_cases dencun : pre.fork = .dencun
@@ -986,15 +990,55 @@ private theorem departs_upgradePq {pre : BeaconState preset .hegota} {g : Fork}
   · simp only [min_toNat]
     omega
 
-/-- The upgrade to PQ keeps the count of departures since an epoch. -/
-private theorem departedSince_upgradePq {pre : BeaconState preset .hegota} {g : Fork}
-    {post : BeaconState preset g}
-    (assigned : computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre =
+/-- With registered validators unexited, the merge keeps each departure before the current epoch.
+
+It keeps each activation epoch, and changes an exit only from the far future to the current epoch.
+-/
+private theorem departs_merge {pre merged : BeaconState preset .hegota}
+    (merge : mergeConsolidationRegistrations pre = .ok merged)
+    (registered : RegisteredValidatorsEligible pre (by decide)) {y p : Nat}
+    (early : y < (getCurrentEpoch pre).toNat) : departs merged y p = departs pre y p := by
+  have bound := UInt64.toNat_lt (getCurrentEpoch pre)
+  have positions := mergeConsolidationRegistrations_positions merge
+  have sizeEq := positions.1
+  unfold departs isActiveAt
+  rcases Nat.lt_or_ge p pre.validators.data.size with hi | hi
+  rotate_left
+  · have before : pre.validators.data[p]? = none := Array.getElem?_eq_none hi
+    have after : merged.validators.data[p]? = none := Array.getElem?_eq_none (by omega)
+    simp [before, after]
+  obtain ⟨x, found, keep⟩ := positions.2.2 p _ (Array.getElem?_eq_getElem hi)
+  obtain ⟨x', found', exits⟩ :=
+    mergeConsolidationRegistrations_exits merge registered p _ (Array.getElem?_eq_getElem hi)
+  obtain rfl := Option.some.inj (found'.symm.trans found)
+  rw [found, Array.getElem?_eq_getElem hi]
+  simp only [Option.map_some, Option.getD_some]
+  apply Bool.eq_iff_iff.mpr
+  simp only [Bool.and_eq_true, Bool.not_eq_true']
+  rw [active_iff_toNat (by omega), ← Bool.not_eq_true, active_iff_toNat (by omega),
+    active_iff_toNat (by omega), ← Bool.not_eq_true, active_iff_toNat (by omega), keep.2.2.1]
+  rcases exits with ⟨exit, -⟩ | ⟨far, exit, -⟩
+  · rw [exit]
+  · -- No exit before, and the current epoch after: active alike at every earlier epoch.
+    rw [exit, far, far_toNat]
+    omega
+
+/-- The upgrade to PQ keeps the count of departures since an epoch.
+
+With registered validators unexited, the merge keeps each earlier departure.
+
+So does the assignment of epochs on the merged state. -/
+private theorem departedSince_upgradePq {pre merged : BeaconState preset .hegota} {g : Fork}
+    {post : BeaconState preset g} (merge : mergeConsolidationRegistrations pre = .ok merged)
+    (registered : RegisteredValidatorsEligible pre (by decide))
+    (assigned : computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY merged =
       .ok post.validators.data) (slot : post.slot = pre.slot)
     (first : Nat) : departedSince post first = departedSince pre first := by
   have epoch : getCurrentEpoch post = getCurrentEpoch pre := by
     simp only [getCurrentEpoch, slot]
-  have size := (computeValidators_spec assigned).1
+  have mergedEpoch := mergeConsolidationRegistrations_epoch merge
+  have size := (computeValidators_spec assigned).1.trans
+    (mergeConsolidationRegistrations_positions merge).1
   unfold departedSince
   rw [epoch]
   congr 1
@@ -1003,20 +1047,26 @@ private theorem departedSince_upgradePq {pre : BeaconState preset .hegota} {g : 
   rw [departingAt_eq_countP, departingAt_eq_countP, size]
   congr 1
   funext p
-  exact departs_upgradePq assigned (by omega)
+  rw [departs_upgradePq assigned (by rw [mergedEpoch]; omega),
+    departs_merge merge registered (by omega)]
 
 /-- The upgrades due at a slot keep the count of departures since an epoch.
 
 Before PQ they keep activity, and the upgrade to PQ changes no activity before its epoch. -/
 private theorem processUpgrades_departedSince {forked after : ForkedBeaconState preset}
-    (computed : processUpgrades config checks forked = .ok after) (first : Nat) :
+    (computed : processUpgrades config checks forked = .ok after) (first : Nat)
+    -- At Heze, each registered validator has no exit, so a consolidation source had none.
+    (registered : ∀ heze : .hegota ≤ forked.fork, forked.fork < .pq →
+      RegisteredValidatorsEligible forked.state heze) :
     departedSince after.state first = departedSince forked.state first :=
   (processUpgrades_induction
     (property := fun z => departedSince z.state first = departedSince forked.state first ∧
-      z.state.slot = forked.state.slot)
-    (fun {pre post} ⟨count, slot⟩ stepOk => by
+      z.state.slot = forked.state.slot ∧
+      ∀ heze : .hegota ≤ z.fork, z.fork < .pq → RegisteredValidatorsEligible z.state heze)
+    (fun {pre post} ⟨count, slot, held⟩ stepOk => by
       have slotNext := (upgradeFrame_upgradeNext stepOk).slot
-      refine ⟨?_, slotNext.trans slot⟩
+      refine ⟨?_, slotNext.trans slot, fun heze early =>
+        upgradeNext_registeredEligible stepOk heze early⟩
       by_cases early : post.val.fork < .pq
       · have epoch : getCurrentEpoch post.val.state = getCurrentEpoch pre.state := by
           simp only [getCurrentEpoch, slotNext]
@@ -1024,11 +1074,12 @@ private theorem processUpgrades_departedSince {forked after : ForkedBeaconState 
         exact departedSince_of_activeKept (activeKept_upgradeNext stepOk early)
           (congrArg UInt64.toNat epoch)
           (UInt64.le_iff_toNat_le.mp (getCurrentEpoch_le_activityFixedEpoch pre.state)) first
-      · obtain ⟨state, rfl, assigned⟩ :=
+      · obtain ⟨state, merged, rfl, merge, assigned⟩ :=
           upgradeNext_validators_of_pq stepOk (Nat.le_of_not_lt early)
         rw [← count]
-        exact departedSince_upgradePq assigned slotNext first)
-    ⟨rfl, rfl⟩ computed).1
+        exact departedSince_upgradePq merge
+          (held (Nat.le_refl _) (show Fork.hegota < .pq by decide)) assigned slotNext first)
+    ⟨rfl, rfl, registered⟩ computed).1
 
 /-- One slot keeps the facts of a chain, before the upgrades of the slot it reaches.
 
@@ -1054,8 +1105,8 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
     (computed : advanceSlot config checks state = .ok advanced) :
     ChainHolds config start step budget startEpoch blocks advanced ∧
       (advanced.slot.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 →
-        ∃ whistled raised, FreshCharge start step budget startEpoch blocks advanced whistled
-          raised) := by
+        (∃ whistled raised, FreshCharge start step budget startEpoch blocks advanced whistled
+          raised) ∧ EffectiveWithinBalances advanced) := by
   have stateEpoch := getCurrentEpoch_toNat state
   have advancedEpoch := getCurrentEpoch_toNat advanced
   have slot := advanceSlot_slot computed
@@ -1132,6 +1183,11 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
       cachedHolds.invariant cachedHolds.shaped cachedHolds.resolved (by omega)
       (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
       (signers boundaryNat slotRun.cached slotRun.cachedOk) reserveOpen room epochedOk
+    -- After the epoch, each effective balance is within the multiple of its balance.
+    have effectiveWithin : EffectiveWithinBalances slotRun.result := by
+      have epoched : EffectiveWithinBalances slotRun.epoched :=
+        EffectiveWithinBalances.of_processEpoch cachedHolds.invariant run.aligned epochedOk
+      exact epoched
     have elapsed : (getCurrentEpoch slotRun.result).toNat - startEpoch =
         (getCurrentEpoch state).toNat - startEpoch + 1 := by
       omega
@@ -1203,7 +1259,7 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
         omega
     refine ⟨⟨started, invariant, shaped, wellFormed, resolved, early, voted, counted, ?_,
       ⟨whistled, raised, fresh.charge⟩, exiting, queued, flagged, registrations, holds.regime⟩,
-      fun _ => ⟨whistled, raised, fresh⟩⟩
+      fun _ => ⟨⟨whistled, raised, fresh⟩, effectiveWithin⟩⟩
     rw [elapsed]
     exact (epochBounded.withSlot slotRun.next).afterChain_mono (Nat.le_succ _)
   · -- Without the epoch step, the state after the slot is the cached state at the next slot.
@@ -1311,6 +1367,14 @@ theorem advanceSlotsAcross_fork_lt_pq : ∀ (count : Nat) {forked next : ForkedB
     rw [reachedSlot, Nat.add_right_comm, Nat.add_assoc]
     exact before
 
+/-- A state with each effective balance within the multiple of its balance satisfies `MergeRatio`.
+-/
+private theorem mergeRatio_of_within {f : Fork} {s : BeaconState preset f}
+    (within : EffectiveWithinBalances s) (matched : BalancesMatch s) : MergeRatio ⟨f, s⟩ := by
+  intro pre same _
+  cases same
+  exact ⟨within, matched⟩
+
 /-- The upgrades due at a slot keep the facts of a chain, while the epoch is within the chain.
 
 At the first slot of an epoch, the stronger bound on the supply must hold.
@@ -1324,8 +1388,8 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
     (counted : (getCurrentEpoch forked.state).toNat ≤ startEpoch + epochs)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
     (fresh : forked.state.slot.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 →
-      ∃ whistled raised, FreshCharge start step budget startEpoch blocks forked.state whistled
-        raised)
+      (∃ whistled raised, FreshCharge start step budget startEpoch blocks forked.state whistled
+        raised) ∧ EffectiveWithinBalances forked.state)
     -- An upgrade to PQ needs a positive unregistered delay, at least the withdrawal delay.
     (delays : .pq ≤ after.fork → config.UpgradeDelayFits)
     -- At the first slot of an epoch, no validator has signed in it yet.
@@ -1350,7 +1414,8 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
       at computed
     subst computed
     exact holds
-  obtain ⟨whistled, raised, charge⟩ := fresh first
+  obtain ⟨⟨whistled, raised, charge⟩, effectiveWithin⟩ := fresh first
+  have ratio : MergeRatio forked := mergeRatio_of_within effectiveWithin holds.shaped.balancesMatch
   have slotEq := processUpgrades_slot computed
   have epochEq : getCurrentEpoch after.state = getCurrentEpoch forked.state := by
     unfold getCurrentEpoch
@@ -1365,14 +1430,15 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
   have issuanceLe := Nat.mul_le_mul_right (preset.epochIssuanceBeforeAltair budget)
     (by omega : (getCurrentEpoch forked.state).toNat - startEpoch ≤ epochs)
   have potentialLe := processUpgrades_sharedPotential_le (budget := budget) run.caps holds.shaped
-    (by omega) computed (getCurrentEpoch forked.state).toNat
+    (.of_eligible holds.registrations holds.exiting) (by omega) computed
+    (getCurrentEpoch forked.state).toNat
   obtain ⟨supplyLe, slashedEq⟩ := processUpgrades_supply_le computed
   have supplyBefore := charge.supply
   have potentialBefore := charge.potential
   -- The upgrades keep who left the active set.
   --
   -- Before PQ they keep activity, and the upgrade to PQ preserves every departure before its epoch.
-  have departed := processUpgrades_departedSince computed startEpoch
+  have departed := processUpgrades_departedSince computed startEpoch holds.registrations
   have fresh : FreshCharge start step budget startEpoch blocks after.state whistled raised := by
     refine ⟨charge.quotient, slashedEq.trans_le charge.slashed, ?_, ?_⟩ <;>
       rw [epochEq, departed] <;> omega
@@ -1381,7 +1447,8 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
     holds.wellFormed.of_processUpgrades computed, holds.resolved.of_processUpgrades computed,
     holds.early.of_processUpgrades computed, holds.voted.of_processUpgrades computed,
     by rw [slotEq]; exact holds.counted, ?_, ⟨whistled, raised, fresh.charge⟩,
-    (Internal.CapStep.processUpgrades run.caps computed).slashed_exit_assigned run.withdrawable
+    (Internal.CapStep.processUpgrades run.caps (fun _ => holds.registrations)
+      computed).slashed_exit_assigned run.withdrawable
       holds.exiting,
     holds.queued.processUpgrades (fun before _ heze => holds.registrations heze before)
       (fun _ pq => ⟨(delays pq).delay, Nat.lt_of_lt_of_le run.withdrawable (delays pq).delay⟩)
@@ -1395,7 +1462,8 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
   · rw [epochEq]
     exact holds.started
   · rw [epochEq]
-    exact bounded.of_processUpgrades budgeted firstLe computed
+    exact bounded.of_processUpgrades (fun _ => run.effective_le_budget (by omega))
+      (fun zero => by have := run.slots; simp [zero] at this) firstLe ratio computed
 
 /-- One slot of a chain keeps its facts, with the upgrades on the way.
 
@@ -1473,6 +1541,94 @@ def EpochsBeforePq (config : Config) (checks : SignatureChecks)
   ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
     (reached.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 → reached.fork < .pq
 
+/-- The upgrade to PQ, when due at the slot after a state, succeeds in the context of a run.
+
+R1's law gives success for the upgrade itself only where the run can reach it.
+
+`PqUpgradeContext` names the facts the advance has at the due Heze state. -/
+def PqUpgradeOkAt (config : Config) (checks : SignatureChecks) (forked : ForkedBeaconState preset) :
+    Prop :=
+  ∀ advanced, advanceSlot config checks forked.state = .ok advanced →
+    ∀ upgrading, UpgradesPass config checks ⟨forked.fork, advanced⟩ upgrading →
+      upgradeDue config upgrading = true →
+      ∀ pre : BeaconState preset .hegota, upgrading = ⟨.hegota, pre⟩ →
+        PqUpgradeContext config pre → ∃ post, upgradeToPq config pre = .ok post
+
+/-- Each upgrade to PQ that a run of slots makes succeeds in the context of the run.
+
+The advances take this premise for the upgrade to PQ.
+
+`PqUpgradesTotal.toOk` reads unconditional success.
+
+`PqUpgradesOk.of_draws` reads the preset facts and `PqUpgradesDrawEnd`. -/
+def PqUpgradesOk (config : Config) (checks : SignatureChecks)
+    (forked : ForkedBeaconState preset) (count : Nat) : Prop :=
+  ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
+    PqUpgradeOkAt config checks reached
+
+/-- Each upgrade to PQ that a run of slots makes succeeds, R1's law (r885). -/
+def PqUpgradesTotal (config : Config) (checks : SignatureChecks)
+    (forked : ForkedBeaconState preset) (count : Nat) : Prop :=
+  ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
+    ∀ advanced, advanceSlot config checks reached.state = .ok advanced →
+      ∀ upgrading, UpgradesPass config checks ⟨reached.fork, advanced⟩ upgrading →
+        upgradeDue config upgrading = true →
+        ∀ pre : BeaconState preset .hegota, upgrading = ⟨.hegota, pre⟩ →
+          ∃ post, upgradeToPq config pre = .ok post
+
+/-- The unconditional success gives the success in the context of the run. -/
+theorem PqUpgradesTotal.toOk {forked : ForkedBeaconState preset} {count : Nat}
+    (total : PqUpgradesTotal config checks forked count) :
+    PqUpgradesOk config checks forked count :=
+  fun steps below reached reachedOk advanced advancedOk upgrading passes due pre same _ =>
+    total steps below reached reachedOk advanced advancedOk upgrading passes due pre same
+
+/-- On mainnet no upgrade to PQ is ever due, so each run meets `PqUpgradesOk`.
+
+Mainnet's `PQ_FORK_EPOCH` is `2^64 - 1`.
+
+Dividing any 64-bit slot by 32 gives a smaller epoch. -/
+theorem PqUpgradesOk.mainnet (checks : SignatureChecks)
+    (forked : ForkedBeaconState Preset.mainnet) (count : Nat) :
+    PqUpgradesOk Config.mainnet checks forked count := by
+  intro _ _ _ _ _ _ _ _ due pre same _
+  subst same
+  have bound := UInt64.toNat_lt pre.slot
+  simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true, beq_iff_eq] at due
+  have far := congrArg UInt64.toNat due.2
+  simp only [computeEpochAtSlot, UInt64.toNat_div] at far
+  change pre.slot.toNat / 32 = 2 ^ 64 - 1 at far
+  omega
+
+/-- Each upgrade to PQ that a run of slots makes meets `PqUpgradeDrawsEnd`.
+
+This is the one open premise of the upgrade to PQ on a run, and it states two things.
+
+The merged state must have a registered, unslashed validator active in each draw epoch.
+
+Without one the upgrade fails (`upgradeToPq_ne_ok_of_no_candidate`).
+
+Registration is voluntary, so no run fact gives one.
+
+Termination: given a candidate, the proposer draws of the upgrade end. -/
+def PqUpgradesDrawEnd (config : Config) (checks : SignatureChecks)
+    (forked : ForkedBeaconState preset) (count : Nat) : Prop :=
+  ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
+    ∀ advanced, advanceSlot config checks reached.state = .ok advanced →
+      ∀ upgrading, UpgradesPass config checks ⟨reached.fork, advanced⟩ upgrading →
+        upgradeDue config upgrading = true →
+        ∀ pre : BeaconState preset .hegota, upgrading = ⟨.hegota, pre⟩ → PqUpgradeDrawsEnd pre
+
+/-- Each due upgrade to PQ succeeds given the preset facts and the end of the draws. -/
+theorem PqUpgradesOk.of_draws {forked : ForkedBeaconState preset} {count : Nat}
+    (pq : PqUpgradePreset preset config)
+    (draws : PqUpgradesDrawEnd config checks forked count) :
+    PqUpgradesOk config checks forked count := by
+  intro steps below reached reachedOk advanced advancedOk upgrading passes due pre same context
+  subst same
+  exact upgradeToPq_exists_ok_of_context pq context
+    (draws steps below reached reachedOk advanced advancedOk _ passes due pre rfl)
+
 /-- One slot of a chain succeeds, with the upgrades due at the slot it reaches.
 
 From PQ it takes `ReserveFree`, which makes it vacuous at PQ whenever the reserve earns.
@@ -1514,7 +1670,10 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
     -- The draws of the upgrades due at the next slot end.
     (upgradeDraws : ∀ advanced, advanceSlot config checks forked.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨forked.fork, advanced⟩ upgrading →
-        upgradeDue config upgrading = true → UpgradeDrawsEnd upgrading)
+        upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
+          UpgradeDrawsEnd upgrading)
+    -- The upgrade to PQ, when due, succeeds in the context of the run.
+    (pqOk : PqUpgradeOkAt config checks forked)
     -- Before Altair, the epoch is within the limit before Altair.
     (limit : forked.fork < .altair →
       (getCurrentEpoch forked.state).toNat ≤ preset.epochLimitBeforeAltair) :
@@ -1562,8 +1721,8 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
         (fun pq => consolidationRoom_of_bounded pq cachedBounded
           (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
           (conditions.consolidationFits_at blocks _))
-  have advancedHolds :=
-    (ChainHolds.of_advanceSlot conditions fits holds within signers reserveFree advancedOk).1
+  obtain ⟨advancedHolds, fresh⟩ :=
+    ChainHolds.of_advanceSlot conditions fits holds within signers reserveFree advancedOk
   have advancedEpoch : (getCurrentEpoch advanced).toNat ≤ startEpoch + epochs := by
     rw [getCurrentEpoch_toNat, advanceSlot_slot advancedOk]
     exact within
@@ -1581,11 +1740,13 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
           ((getCurrentEpoch advanced).toNat - startEpoch) upgrading.state ∧
         Shaped upgrading.state ∧ PendingResolved upgrading.state ∧
         PendingVoted Set.univ upgrading.state ∧
-        ∀ heze : .hegota ≤ upgrading.fork, upgrading.fork < .pq →
-          RegisteredValidatorsEligible upgrading.state heze)
+        (∀ heze : .hegota ≤ upgrading.fork, upgrading.fork < .pq →
+          RegisteredValidatorsEligible upgrading.state heze) ∧
+        (advanced.slot.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 → MergeRatio upgrading))
     ⟨.refl _, rfl, advancedBounded, advancedHolds.shaped, advancedHolds.resolved,
-      advancedHolds.voted, advancedHolds.registrations⟩
-    (fun reached ⟨passes, slotEq, bounded, shaped, resolved, voted, registrations⟩ due => by
+      advancedHolds.voted, advancedHolds.registrations, fun first =>
+        mergeRatio_of_within (fresh first).2 advancedHolds.shaped.balancesMatch⟩
+    (fun reached ⟨passes, slotEq, bounded, shaped, resolved, voted, registrations, ratio⟩ due => by
       have epochEq : getCurrentEpoch reached.state = getCurrentEpoch advanced := by
         unfold getCurrentEpoch
         rw [slotEq]
@@ -1594,22 +1755,45 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
         have := congrArg UInt64.toNat (slotEq.symm.trans zero)
         simp only [UInt64.toNat_zero] at this
         omega
-      have ready := UpgradeReady.of_run advancedRun bounded shaped resolved (by omega)
-        (by rw [epochEq]; omega) (upgradeDraws advanced advancedOk reached passes due) due voted
-        (fun _ => nonzero) registrations
-      -- The upgrade to PQ exits with the unregistered delay, which fits after the last epoch.
-      have delayRoom := advancedRun.pqDelayRoom
-      obtain ⟨next, nextOk⟩ := upgradeNext_exists_ok (config := config) (checks := checks)
-        (fun _ => advancedRun.configPositive.churn) (fun _ => by rw [epochEq]; omega) ready
+      -- An upgrade is due only at the first slot of an epoch.
+      have first : advanced.slot.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 := by
+        by_contra inside
+        rw [upgradeDue_of_not_first (by
+          rw [slotEq]
+          intro zero
+          apply inside
+          rw [← UInt64.toNat_mod, zero]
+          rfl)] at due
+        exact Bool.false_ne_true due
+      -- The upgrade to PQ succeeds by `pqOk`, which uses the run context.
+      --
+      -- Every other upgrade succeeds by its draws.
+      obtain ⟨next, nextOk⟩ : ∃ next, upgradeNext config checks reached = .ok next := by
+        obtain ⟨f, pre⟩ := reached
+        by_cases heze : f = .hegota
+        · subst heze
+          obtain ⟨post, ok⟩ := pqOk advanced advancedOk _ passes due pre rfl
+            ⟨_, _, _, _, _, advancedRun, bounded, by omega, by rw [epochEq]; omega, shaped,
+              registrations (show Fork.hegota ≤ Fork.hegota by decide)
+                (show Fork.hegota < Fork.pq by decide)⟩
+          exact ⟨⟨⟨.pq, post⟩, (by decide : Fork.hegota < .pq)⟩, by simp [upgradeNext, ok]⟩
+        · have ready := UpgradeReady.of_run advancedRun bounded shaped resolved (by omega)
+            (by rw [epochEq]; omega) (upgradeDraws advanced advancedOk _ passes due heze) due
+            voted (fun _ => nonzero) registrations
+          exact upgradeNext_exists_ok (config := config) (checks := checks)
+            (fun _ => advancedRun.configPositive.churn)
+            (fun _ same => absurd (congrArg ForkedBeaconState.fork same) heze) ready
       have altair := (upgradeNext_altair nextOk).1
       refine ⟨next, nextOk, passes.snoc due nextOk,
         (upgradeFrame_upgradeNext nextOk).slot.trans slotEq,
-        bounded.of_upgradeNext (bounded.effective_le advancedRun (by omega))
+        bounded.of_upgradeNext (fun _ => advancedRun.effective_le_budget (by omega))
+          (fun zero => by have := advancedRun.slots; simp [zero] at this)
           (by rw [epochEq]; exact advancedRun.first_le_ceilingAt fits advancedHolds.started)
-          nextOk,
+          (ratio first) nextOk,
         upgradeNext_shaped advancedRun.caps nextOk shaped,
         PendingResolved.of_altair altair _, PendingVoted.of_altair altair _,
-        fun late before => upgradeNext_registeredEligible nextOk late before⟩)
+        fun late before => upgradeNext_registeredEligible nextOk late before,
+        fun _ => upgradeNext_mergeRatio nextOk⟩)
   exact ⟨after, by simp only [advanceSlotAcross, advancedOk, bind, Except.bind]; exact afterOk⟩
 
 end EthLib.Consensus

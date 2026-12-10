@@ -2021,18 +2021,21 @@ private theorem appended_credit_obligations {x : ForkedBeaconState preset}
   omega
 
 private theorem pending_source_not_withdrawn {fork : Fork} {s : BeaconState preset fork}
+    (_beforePq : fork < .pq)
     (ordered : PendingConsolidationsOrdered config (getCurrentEpoch s).toNat s)
     (electra : .pectra ≤ fork) (c : PendingConsolidation)
     (member : c ∈ (s.pendingConsolidations electra).data.toList)
     (v : Validator) (found : s.validators.data[c.sourceIndex.toNat]? = some v)
     (next : nextEpoch.toNat = (getCurrentEpoch s).toNat + 1) :
     ¬ v.withdrawableEpoch < nextEpoch := by
+  -- A pending source withdraws only after the current epoch, at every fork (r754, r950).
   have later := ((ordered.2 electra).2.1 c member v found).2.2
   rw [UInt64.lt_iff_toNat_lt]
   omega
 
 private theorem pending_source_not_bypass {fork : Fork} {s : BeaconState preset fork}
     {nextEpoch : Epoch} {deposit : PendingDeposit} {exited : Bool} {i : Nat}
+    (beforePq : fork < .pq)
     (ordered : PendingConsolidationsOrdered config (getCurrentEpoch s).toNat s)
     (electra : .pectra ≤ fork) (c : PendingConsolidation)
     (member : c ∈ (s.pendingConsolidations electra).data.toList)
@@ -2047,7 +2050,7 @@ private theorem pending_source_not_bypass {fork : Fork} {s : BeaconState preset 
   have withdrawn : v.withdrawableEpoch < nextEpoch := by simpa using status.2
   have queued : s.validators.data[c.sourceIndex.toNat]? = some v := by
     simpa only [source, indexEq] using getValidator_eq_ok_iff.mp found
-  exact pending_source_not_withdrawn ordered electra c member v queued next withdrawn
+  exact pending_source_not_withdrawn beforePq ordered electra c member v queued next withdrawn
 
 theorem epochTrace_pendingConsolidationsOrdered {fork : Fork}
     {stages : List EpochStage} {s t : BeaconState preset fork}
@@ -2111,7 +2114,7 @@ private theorem due_reserve_hidden {u : ForkedBeaconState preset} {i : Nat} {v :
 private theorem bypass_reserve_hidden {fork : Fork} {s : BeaconState preset fork}
     {nextEpoch : Epoch} {deposit : PendingDeposit} {exited : Bool} {i : Nat}
     {suffix : List PendingConsolidation}
-    (electra : .pectra ≤ fork)
+    (electra : .pectra ≤ fork) (beforePq : fork < .pq)
     (ordered : PendingConsolidationsOrdered config (getCurrentEpoch s).toNat s)
     (exits : ExitsOrdered s) (finite : getCurrentEpoch s < FAR_FUTURE_EPOCH)
     (delay : ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
@@ -2127,7 +2130,8 @@ private theorem bypass_reserve_hidden {fork : Fork} {s : BeaconState preset fork
           ¬ (getCurrentEpoch s < w.activationEpoch ∧ getCurrentEpoch s < w.exitEpoch) := by
   have noQueue : ¬ ∃ c ∈ suffix, c.sourceIndex.toNat = i := by
     rintro ⟨c, member, source⟩
-    exact pending_source_not_bypass ordered electra c (suffixIn c member) source next status known
+    exact pending_source_not_bypass beforePq ordered electra c (suffixIn c member) source next
+      status known
   simp only [depositTargetStatus, known, bind_ok_iff] at status
   obtain ⟨index, converted, v, read, status⟩ := status
   have indexEq := (Uint64.ofNatChecked_ok_iff.mp (mapError_ok_iff.mp converted)).2
@@ -2147,7 +2151,7 @@ private theorem bypass_reserve_hidden {fork : Fork} {s : BeaconState preset fork
 private theorem pass_deposit_due_hidden_of_shape {fork : Fork}
     {nextEpoch : Epoch} {s : BeaconState preset fork} {pass : PendingDepositsPass preset fork}
     {applied : List PendingDeposit} {suffix : List PendingConsolidation}
-    (electra : .pectra ≤ fork)
+    (electra : .pectra ≤ fork) (beforePq : fork < .pq)
     (shape : ∀ i, actualBalanceAt (⟨fork, s⟩ : ForkedBeaconState preset) i <
         actualBalanceAt (⟨fork, pass.state⟩ : ForkedBeaconState preset) i →
       s.validators.data.size ≤ i ∨
@@ -2177,7 +2181,8 @@ private theorem pass_deposit_due_hidden_of_shape {fork : Fork}
   · rw [eligible] at due
     cases due
   · obtain ⟨deposit, _, exited, status, known⟩ := bypass
-    exact bypass_reserve_hidden electra ordered exits finite delay suffixIn next status known w
+    exact bypass_reserve_hidden electra beforePq ordered exits finite delay suffixIn next status
+      known w
         found
 
 private theorem ownedCredit_deposit {e : BalanceEvent preset} {before : Ownership}
@@ -2594,7 +2599,7 @@ private theorem processPendingDeposits_reserve_covers {fork : Fork}
     {s t : BeaconState preset fork}
     {x : ForkedBeaconState preset} {high position : Nat} {before : Ownership}
     {suffix : List PendingConsolidation}
-    (electra : .pectra ≤ fork) (matched : BalancesMatch s)
+    (electra : .pectra ≤ fork) (beforePq : fork < .pq) (matched : BalancesMatch s)
     (ordered : PendingConsolidationsOrdered config (getCurrentEpoch s).toNat s)
     (exits : ExitsOrdered s) (finite : getCurrentEpoch s < FAR_FUTURE_EPOCH)
     (delay : ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
@@ -2645,7 +2650,7 @@ private theorem processPendingDeposits_reserve_covers {fork : Fork}
         w.withdrawableEpoch = FAR_FUTURE_EPOCH ∧
           w.effectiveBalance.toNat ≤ actualBalanceAt (⟨fork, t⟩ : ForkedBeaconState preset) j := by
     simpa only [validators, actualBalanceAt, balances] using classifiedPass
-  have hiddenPass := pass_deposit_due_hidden_of_shape electra shape.2.2.1
+  have hiddenPass := pass_deposit_due_hidden_of_shape electra beforePq shape.2.2.1
     (by simpa using next) ordered exits finite delay suffixIn
   have hidden := hiddenPass
   simp only [actualBalanceAt, ← balances] at hidden
@@ -2680,7 +2685,7 @@ private theorem reservedEvent_processPendingDeposits_cover {fork : Fork}
     {s t : BeaconState preset fork} {x : ForkedBeaconState preset}
     {high eventPosition paymentPosition : Nat} {before : Ownership}
     {rounding : Nat → Nat} {queue : List TaggedEntry}
-    (electra : .pectra ≤ fork) (matched : BalancesMatch s)
+    (electra : .pectra ≤ fork) (beforePq : fork < .pq) (matched : BalancesMatch s)
     (ordered : PendingConsolidationsOrdered config (getCurrentEpoch s).toNat s)
     (exits : ExitsOrdered s) (finite : getCurrentEpoch s < FAR_FUTURE_EPOCH)
     (delay : ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
@@ -2703,8 +2708,8 @@ private theorem reservedEvent_processPendingDeposits_cover {fork : Fork}
   let event : BalanceEvent preset :=
     ⟨.deposits, ⟨fork, s⟩, ⟨fork, t⟩, consumedDeposits s t electra, 0⟩
   have credit := ownedCredit_deposit (e := event) rfl electra reserve.1 fresh
-  have transported := processPendingDeposits_reserve_covers electra matched ordered exits finite
-    delay queueIn referenceSize ok fresh reserve
+  have transported := processPendingDeposits_reserve_covers electra beforePq matched ordered exits
+    finite delay queueIn referenceSize ok fresh reserve
   refine ⟨?_, transported.2.1, transported.2.2⟩
   refine ⟨?_, assignment, assignmentCut_credit assignment credit (List.Sublist.refl _), ?_⟩
   · simp only [OwnedEvent, reduceCtorEq, ↓reduceIte]
@@ -3484,7 +3489,7 @@ theorem reservedReplay_processPendingDeposits_frame {fork : Fork}
     {s t : BeaconState preset fork} {x start : ForkedBeaconState preset}
     {high eventPosition paymentPosition callPosition : Nat} {startEpoch : Epoch}
     {rounding : Nat → Nat} {queue : List TaggedEntry} {before eventOwned : Ownership}
-    (electra : .pectra ≤ fork) (matched : BalancesMatch s)
+    (electra : .pectra ≤ fork) (beforePq : fork < .pq) (matched : BalancesMatch s)
     (ordered : PendingConsolidationsOrdered config (getCurrentEpoch s).toNat s)
     (exits : ExitsOrdered s) (finite : getCurrentEpoch s < FAR_FUTURE_EPOCH)
     (delay : ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
@@ -3522,7 +3527,8 @@ theorem reservedReplay_processPendingDeposits_frame {fork : Fork}
   have tagged := tagEvent_processPendingDeposits (position := callPosition) electra ok erasure
   obtain ⟨owned, cover, future⟩ := reservedEvent_processPendingDeposits_cover
     (paymentPosition := paymentPosition)
-    electra matched ordered exits finite delay queueIn referenceSize ok fresh reserve assignment
+    electra beforePq matched ordered exits finite delay queueIn referenceSize ok fresh reserve
+    assignment
   have notTransfer : BalanceSource.deposits ≠ .consolidations := by decide
   -- The event's own reserve, assignment and outgoing erasure form the frame at its output.
   have reserveT := owned.2.2.2

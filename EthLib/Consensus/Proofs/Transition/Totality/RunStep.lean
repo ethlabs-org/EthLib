@@ -141,6 +141,10 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
   pqDelayRoom : lastEpoch + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64
   /-- The cap of a compounding validator fits in 63 bits. -/
   electraCap : preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 63
+  /-- The attester records at their limit, each at the largest PQ cap, fit in 64 bits.
+
+  The restart of the departure queues at the upgrade to PQ reads that total active balance. -/
+  pqTotalRoom : config.MAX_ACTIVE_VALIDATORS.toNat * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat < 2 ^ 64
   /-- From PQ, the exit ceiling at the last epoch, one more step, and the bookings of `2^63` Gwei
   at the least balance to activate fit in 64 bits. -/
   headroomRoom : start.ceilingAt preset budget epochs + start.exitStep preset budget +
@@ -325,7 +329,7 @@ private theorem slot_lt_of_epoch (positive : preset.DivisorsPositive) :
 /-- From Electra until PQ, each effective balance of a shaped state is at most the cap of the draw.
 
 The activation balance must be at most the cap of a compounding validator. -/
-private theorem Shaped.le_drawCap_of_electra (shaped : Shaped state) (electra : .pectra ≤ fork)
+theorem Shaped.le_drawCap_of_electra (shaped : Shaped state) (electra : .pectra ≤ fork)
     (early : fork < .pq)
     (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA) :
     ∀ validator ∈ state.validators.data,
@@ -757,35 +761,71 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
         Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ sizeLe))
           loadRoom.2.2⟩, by omega⟩
   | glamsterdam => exact draws
-  | hegota =>
-    -- The upgrade to PQ reads the registrations, the room and the draws on the upgraded state.
-    obtain ⟨live, drawn⟩ := draws
-    refine ⟨fun r member => ?_, conditions.ptcPq, by omega, conditions.lookahead, by omega,
-      fun delay out outOk post validators mixes registrations offset within => ?_⟩
-    · obtain ⟨v, found, -⟩ := registered (by decide) (by decide) r member
-      exact (Array.getElem?_eq_some_iff.mp found).1
-    have size := (computeValidators_spec outOk).1
-    -- The upgrade keeps each effective balance, so the cap of the draw carries.
-    have capped : ∀ validator ∈ out, validator.effectiveBalance.toNat ≤ drawCap preset .pq := by
-      intro validator member
-      obtain ⟨i, ho, rfl⟩ := Array.getElem_of_mem member
-      have hi : i < pre.validators.data.size := size ▸ ho
-      have kept := (computeValidators_kept outOk i hi ho).2.2.1
-      rw [kept]
-      have := shaped.le_drawCap_of_electra (by decide) (by decide) conditions.caps.compounding
-        pre.validators.data[i] (Array.getElem_mem hi)
-      -- The cap of the draw only rises at the upgrade.
-      have rises : drawCap preset .hegota ≤ drawCap preset .pq := by
-        have hegota : Fork.pectra ≤ Fork.hegota := by decide
-        have pq : Fork.pectra ≤ Fork.pq := by decide
-        simp only [drawCap, hegota, pq, ↓reduceIte, drawMax,
-          (show Fork.pq ≤ Fork.pq from Nat.le_refl _)]
-        exact UInt64.le_iff_toNat_le.mp conditions.caps.pq
-      omega
-    have few : out.size ≤ 2 ^ 40 := by rw [size]; exact sizeLe.trans load.2.2
-    exact ⟨validators ▸ few, drawn delay out outOk offset within (live offset within) capped few
-      post validators mixes registrations⟩
+  -- The upgrade to PQ is a premise of `upgradeNext_exists_ok`, not of `UpgradeReady`.
+  | hegota => trivial
   | _ => simp [upgradeDue, Config.nextFork] at due
+
+/-- On a run, the upgrade to PQ from a Heze state succeeds when its merged draws end.
+
+Every other condition of `upgradeToPq_exists_ok_of_capped` is a fact of the run.
+
+They are the preset, the configuration, the shape and bounds of the state, and its registrations.
+
+The merged draws are the Heze arm of `UpgradeDrawsEnd`, an open premise of the run (r885). -/
+theorem upgradeToPq_exists_ok_of_run {start : RunStart} {budget epochs lastEpoch elapsed : Nat}
+    {pre : BeaconState preset .hegota}
+    (conditions : RunConditions preset config start budget epochs lastEpoch)
+    (holds : RunBounded config start budget elapsed pre) (shaped : Shaped pre)
+    (counted : elapsed ≤ epochs) (ended : (getCurrentEpoch pre).toNat ≤ lastEpoch)
+    (draws : UpgradeDrawsEnd (⟨.hegota, pre⟩ : ForkedBeaconState preset))
+    (registered : RegisteredValidatorsEligible pre (by decide)) :
+    ∃ post, upgradeToPq config pre = .ok post := by
+  have sizeLe := holds.size_le
+  have load := conditions.load
+  have epochRoomC := conditions.epochRoom
+  have slotRoomC := conditions.slotRoom
+  have slotMul : ((getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) *
+      preset.SLOTS_PER_EPOCH.toNat ≤
+      (lastEpoch + preset.MIN_SEED_LOOKAHEAD.toNat + 2) * preset.SLOTS_PER_EPOCH.toNat :=
+    Nat.mul_le_mul_right _ (by omega)
+  -- The exit ceiling at the last epoch is past the last epoch and the longest lookahead.
+  have exitRoom : (getCurrentEpoch pre).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat < 2 ^ 64 := by
+    have first := conditions.firstStart
+    have exits := conditions.exitRoom
+    have step : 1 ≤ start.exitStep preset budget := Nat.le_add_left _ _
+    have grown : start.ceiling + epochs ≤ start.ceilingAt preset budget epochs := by
+      unfold RunStart.ceilingAt
+      have := Nat.le_mul_of_pos_right epochs step
+      omega
+    omega
+  -- The stored PQ cap counts at most `2^16` increments.
+  have stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16 := by
+    rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_div]
+    exact conditions.caps.pqStored.1
+  -- The balances are within the supply bound, below `2^63`.
+  have supply : 2 * balanceSum pre < 2 ^ 64 := by
+    have bound := holds.supply
+    have room := conditions.supplyRoom
+    have grow := Nat.mul_le_mul_right (preset.epochIssuanceBeforeAltair budget) counted
+    omega
+  -- At Heze each effective balance is within the Electra cap, below the largest PQ cap.
+  have capped :
+      ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ := by
+    intro v member
+    have notPq : ¬ Fork.pq ≤ Fork.hegota := by decide
+    have electra : Fork.pectra ≤ Fork.hegota := by decide
+    exact UInt64.le_trans (UInt64.le_trans (shaped.capped v member)
+      (capBoundAt_le_capMaxAt conditions.caps _ v))
+      (by simpa [capMaxAt, notPq, electra] using conditions.caps.pq)
+  exact upgradeToPq_exists_ok_of_capped conditions.positive.slotsPerEpoch
+    conditions.positive.increment stored shaped.balancesMatch
+    (Nat.le_trans (Nat.le_trans sizeLe load.2.2) (by decide))
+    (fun r member => by
+      obtain ⟨v, found, -⟩ := registered r member
+      exact (Array.getElem?_eq_some_iff.mp found).1)
+    supply (by have := conditions.pqDelayRoom; omega) conditions.ptcPq (by omega)
+    conditions.lookahead (by omega) draws capped conditions.pqTotalRoom exitRoom
+    conditions.configPositive.churnGloas
 
 /-- The bounds at the start of a run on mainnet, from a given epoch. -/
 def RunStart.mainnet (startEpoch : Nat) : RunStart :=
@@ -907,6 +947,7 @@ theorem runConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40)
       rw [delay]
       omega
     electraCap := by decide
+    pqTotalRoom := by decide
     headroomRoom := by
       have step : (RunStart.mainnet startEpoch).exitStep Preset.mainnet (2 ^ 57) = 148309493 :=
         by dsimp only [RunStart.exitStep, RunStart.mainnet]; decide

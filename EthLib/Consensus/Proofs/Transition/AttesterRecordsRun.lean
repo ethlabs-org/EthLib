@@ -226,6 +226,24 @@ private theorem exitsLaterBlockLaws {config : Config} {checks : SignatureChecks}
   executionRequests := fun {_ _ _ electra} _ =>
     absurd electra.2 (Nat.not_lt_of_le (Nat.le_trans (by decide) pq))
 
+/-- From PQ, a late registration keeps the slot and every exit.
+
+It writes only the eligibility epoch of one validator. -/
+private theorem exitsLater_lateRegistration {s t : BeaconState preset fork} {pq : .pq ≤ fork}
+    {request : ValidatorPQRegistrationRequest}
+    (ok : processValidatorPqRegistrationRequestPq s pq request = .ok t) : ExitsLater s t := by
+  rcases processValidatorPqRegistrationRequestPq_eq ok with rfl |
+    ⟨position, inside, -, eligibility, -, -, -, rfl⟩
+  · exact .refl _
+  refine ⟨rfl, fun j v found => ?_⟩
+  by_cases at_ : j = position
+  · subst at_
+    have read : s.validators.data[j] = v := by simpa [inside] using found
+    exact ⟨{ s.validators.data[j] with activationEligibilityEpoch := eligibility },
+      by simp [writeLateRegistration, BeaconState.putValidator, inside], .inl (by rw [read])⟩
+  · exact ⟨v, by simpa [writeLateRegistration, BeaconState.putValidator, Ne.symm at_] using found,
+      .inl rfl⟩
+
 /-- From PQ, a block keeps each exit, or sets one from `FAR_FUTURE_EPOCH` to an epoch after the
 current one. -/
 theorem exitsLater_processBlock {config : Config} {checks : SignatureChecks}
@@ -243,7 +261,8 @@ theorem exitsLater_processBlock {config : Config} {checks : SignatureChecks}
             (fun frame same => .of_frame frame.toFrame same)
             (fun ok => exitsLater_processWithdrawalRequest ok)
             (fun ok => exitsLater_processConsolidationRequest ok)
-            (fun ok => exitsLater_processVoluntaryExitRequest ok) ok
+            (fun ok => exitsLater_processVoluntaryExitRequest ok)
+            (fun ok => exitsLater_lateRegistration ok) ok
           header := fun ok => by
             obtain ⟨_, _, rfl⟩ := processBlockHeader_eq ok
             exact .of_data rfl rfl

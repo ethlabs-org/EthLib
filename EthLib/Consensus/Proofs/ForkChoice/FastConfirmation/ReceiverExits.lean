@@ -61,7 +61,13 @@ From Electra, `Run.exitReserveWithin_le` bounds the reserve by it plus two furth
 
 They are the exits assigned before Electra, and a rise `R` per validator of the window.
 
-From PQ the handovers fall in the consolidation churn. -/
+From PQ the handovers fall in the consolidation churn.
+
+From PQ it adds one more exit churn per epoch and one more overshoot.
+
+The PQ upgrade restarts the exit queue (r930).
+
+Exits queued before the upgrade and exits of the restarted queue can fall in one window. -/
 def exitReserveBoundWithin (config : Config) (p : Preset) (fork : Fork) (total : Gwei)
     (epochs : ℕ) : ℕ :=
   -- Each epoch adds the exit churn and the consolidation churn of that balance.
@@ -70,7 +76,12 @@ def exitReserveBoundWithin (config : Config) (p : Preset) (fork : Fork) (total :
   epochs * ((roundToIncrement p (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
       (total / config.CHURN_LIMIT_QUOTIENT_GLOAS))).toNat +
     (roundToIncrement p (total / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)).toNat) +
-  2 * (capMaxAt p fork).toNat
+  2 * (capMaxAt p fork).toNat +
+  -- From PQ the restarted exit queue adds its churn and its overshoot.
+  if .pq ≤ fork then
+    epochs * (roundToIncrement p (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
+      (total / config.CHURN_LIMIT_QUOTIENT_GLOAS))).toNat + (capMaxAt p fork).toNat
+  else 0
 
 /-- On mainnet before PQ with 16384 seats of 2048 ETH, the base value over three epochs is 8704 ETH.
 
@@ -81,12 +92,14 @@ theorem exitReserveBoundWithin_mainnet :
       8704 * 10 ^ 9 := by
   decide
 
-/-- On mainnet from PQ, at the same total, the base value over three epochs is 20992 ETH.
+/-- On mainnet from PQ, at the same total, the base value over three epochs is 32256 ETH.
 
-The churn is the same; the two overshoots are 8192 ETH each. -/
+The churn is the same, and the restarted exit queue adds three epochs of 1024 ETH.
+
+The three overshoots are 8192 ETH each. -/
 theorem exitReserveBoundWithin_mainnet_pq :
     exitReserveBoundWithin Config.mainnet Preset.mainnet .pq (16384 * 2048 * 10 ^ 9) 3 =
-      20992 * 10 ^ 9 := by
+      32256 * 10 ^ 9 := by
   decide
 
 /-- Active stake of the source state already scheduled to leave within three epochs. -/

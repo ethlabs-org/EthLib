@@ -341,6 +341,30 @@ private theorem funding_exit_request {fork : Fork} {a b : BeaconState preset for
       (sameSizes_initiateValidatorExit exited).1 (effectiveKept_exit exited)
       kept.2 kept.1⟩
 
+/-- From PQ a late registration writes only one eligibility epoch.
+
+So it keeps the balances and does not raise the potential. -/
+private theorem funding_late_registration {fork : Fork} {a b : BeaconState preset fork}
+    {pq : .pq ≤ fork} {request : ValidatorPQRegistrationRequest} (matched : BalancesMatch a)
+    (ok : processValidatorPqRegistrationRequestPq a pq request = .ok b) :
+    BalancesMatch b ∧ fundingPotential b (fundingSources b ++ extra) ≤
+      fundingPotential a (fundingSources a ++ extra) := by
+  have frame := frame_processValidatorPqRegistrationRequestPq ok
+  have matchedB := frame.balancesMatch matched
+  have facts : b.validators.data.size = a.validators.data.size ∧ EffectiveKept a b ∧
+      SamePendingQueue a b ∧ b.balances = a.balances := by
+    rcases processValidatorPqRegistrationRequestPq_eq ok with rfl |
+      ⟨position, inside, -, eligibility, -, -, -, rfl⟩
+    · exact ⟨rfl, fun _ _ => rfl, rfl, rfl⟩
+    refine ⟨by simp [writeLateRegistration, BeaconState.putValidator], fun i _ => ?_, rfl, rfl⟩
+    by_cases at_ : i = position
+    · subst at_
+      simp [effectiveAt, writeLateRegistration, BeaconState.putValidator, inside]
+    · simp [effectiveAt, writeLateRegistration, BeaconState.putValidator, Ne.symm at_]
+  exact ⟨matchedB, funding_block_same_support matchedB
+    (.of_life (registryLifecycle_lateRegistration ok) frame.slot) facts.1 facts.2.1 facts.2.2.1
+    facts.2.2.2⟩
+
 private def FundingReplay (extra : List PendingConsolidation) {fork : Fork}
     (s : BeaconState preset fork)
     (post : BalanceReplay preset fork) : Prop :=
@@ -728,14 +752,18 @@ private theorem funding_parent_replay {fork : Fork} {s : BeaconState preset fork
       obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
       exact ⟨h, (fundingPotential_same rfl rfl rfl rfl).le⟩) buildersBound.1 exitsOk
   split at step
-  · -- From PQ the preregistrations write only their list, and the exit requests by registered
-    -- key only start exits.
+  · -- From PQ the late registrations write only eligibility epochs, the preregistrations write
+    -- only their list, and the exit requests by registered key only start exits.
     rename_i pq
+    obtain ⟨late, lateOk, step⟩ := bind_ok_iff.mp step
     obtain ⟨preregistered, preregisteredOk, step⟩ := bind_ok_iff.mp step
     obtain ⟨registered, requestsOk, step⟩ := bind_ok_iff.mp step
     obtain ⟨bits, -, step⟩ := bind_ok_iff.mp step
     simp only [pure, Except.pure, Except.ok.injEq] at step
     subst step
+    have lateBound := funding_block_fold (extra := extra)
+      (fun _ _ _ h ok => funding_late_registration h ok) exitsBound.1
+      (by simpa only [← Array.foldlM_toList] using lateOk)
     have preregisteredBound := funding_block_fold (extra := extra)
       (step := fun a x => processValidatorPreregistrationRequest a pq x) (fun a _ b h ok => by
         unfold processValidatorPreregistrationRequest at ok
@@ -745,14 +773,15 @@ private theorem funding_parent_replay {fork : Fork} {s : BeaconState preset fork
           | cases ok; exact ⟨h, Nat.le_refl _⟩
           | obtain ⟨_, _, eq⟩ := bind_ok_iff.mp ok
             cases eq
-            exact ⟨h, (fundingPotential_same rfl rfl rfl rfl).le⟩) exitsBound.1
+            exact ⟨h, (fundingPotential_same rfl rfl rfl rfl).le⟩) lateBound.1
       (by simpa only [← Array.foldlM_toList] using preregisteredOk)
     have requestsBound := funding_block_fold (extra := extra)
       (fun _ _ _ h ok => funding_exit_request h ok) preregisteredBound.1
       (by simpa only [← Array.foldlM_toList] using requestsOk)
     -- The record of the payload writes only its bit and the latest block hash.
     exact ⟨requestsBound.1, (fundingPotential_same rfl rfl rfl rfl).le.trans
-      (requestsBound.2.trans (preregisteredBound.2.trans (exitsBound.2.trans buildersBound.2)))⟩
+      (requestsBound.2.trans (preregisteredBound.2.trans
+        (lateBound.2.trans (exitsBound.2.trans buildersBound.2))))⟩
   · -- Before PQ the registration requests touch no balance or funding queue.
     obtain ⟨registered, registeredOk, step⟩ := bind_ok_iff.mp step
     obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq registeredOk

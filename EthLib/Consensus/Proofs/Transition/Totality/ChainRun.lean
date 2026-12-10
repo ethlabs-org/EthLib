@@ -152,11 +152,11 @@ private theorem advanceSlotsAcross_chain
       (forked.state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs →
       SignersAtEnds config checks forked count →
       DrawsEnd config checks forked count → StatesSized config checks forked count →
-      EpochLimitBeforeAltair forked count → ReserveFree config checks forked count →
-      EpochsBeforePq config checks forked count →
+      EpochLimitBeforeAltair forked count → PqUpgradesOk config checks forked count →
+      ReserveFree config checks forked count → EpochsBeforePq config checks forked count →
       ∃ after, advanceSlotsAcross config checks count forked = .ok after ∧
         ChainHolds config start step budget startEpoch blocks after.state :=
-  fun count _ holds within signers draws sized limit reserve beforePq =>
+  fun count _ holds within signers draws sized limit pqOk reserve beforePq =>
   advanceSlotsAcross_of_step
     (Holds := fun f => ChainHolds config start step budget startEpoch blocks f.state)
     (Ahead := fun f =>
@@ -166,18 +166,20 @@ private theorem advanceSlotsAcross_chain
         ∀ cached, processSlot f.state = .ok cached → EpochDrawsEnd config checks cached) ∧
       (∀ advanced, advanceSlot config checks f.state = .ok advanced →
         ∀ upgrading, UpgradesPass config checks ⟨f.fork, advanced⟩ upgrading →
-          upgradeDue config upgrading = true → UpgradeDrawsEnd upgrading) ∧
+          upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
+            UpgradeDrawsEnd upgrading) ∧
+      PqUpgradeOkAt config checks f ∧
       (.glamsterdam ≤ f.fork → Serialization.Ssz.SszType.Sized f.state) ∧
       ((f.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
         ∀ cached, processSlot f.state = .ok cached → .pq ≤ f.fork →
           preset.reserveIssuanceAt config cached = 0) ∧
       ((f.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 → f.fork < .pq))
     (fun {forked} holds stepWithin ahead stepLimit => by
-      obtain ⟨stepSigners, stepDraws, stepUpgradeDraws, stepSized, stepReserve, stepEarly⟩ :=
-        ahead
+      obtain ⟨stepSigners, stepDraws, stepUpgradeDraws, stepPqOk, stepSized, stepReserve,
+        stepEarly⟩ := ahead
       obtain ⟨next, nextOk⟩ := ChainHolds.advanceSlotAcross_exists_ok conditions fits holds
-        stepSized stepWithin stepSigners stepReserve stepEarly quotients stepDraws stepUpgradeDraws
-        stepLimit
+        stepSized stepWithin stepSigners stepReserve stepEarly quotients stepDraws
+        stepUpgradeDraws stepPqOk stepLimit
       -- The slot ends by the last epoch, so before PQ when the step's last fork is.
       have nextRegime : step.top < .pq → next.fork < .pq := fun low =>
         advanceSlotAcross_fork_lt_pq nextOk (holds.regime low) (by have := topped low; omega)
@@ -185,8 +187,9 @@ private theorem advanceSlotsAcross_chain
         stepSigners stepReserve (fun _ => delays) nextRegime nextOk⟩)
     count holds within (fun steps below reached reachedOk =>
       ⟨signers steps below reached reachedOk, (draws steps below reached reachedOk).1,
-        (draws steps below reached reachedOk).2, sized steps below reached reachedOk,
-        reserve steps below reached reachedOk, beforePq steps below reached reachedOk⟩) limit
+        (draws steps below reached reachedOk).2, pqOk steps below reached reachedOk,
+        sized steps below reached reachedOk, reserve steps below reached reachedOk,
+        beforePq steps below reached reachedOk⟩) limit
 
 /-- Every slot advance within the epochs of a chain succeeds, from a state of the chain.
 
@@ -217,6 +220,8 @@ theorem ChainHolds.processSlotsAcross_exists_ok
     (draws : DrawsEnd config checks forked (slot.toNat - forked.state.slot.toNat))
     (sized : StatesSized config checks forked (slot.toNat - forked.state.slot.toNat))
     (limit : EpochLimitBeforeAltair forked (slot.toNat - forked.state.slot.toNat))
+    -- Each due upgrade to PQ succeeds in the context of the run.
+    (pqOk : PqUpgradesOk config checks forked (slot.toNat - forked.state.slot.toNat))
     (reserve : ReserveFree config checks forked (slot.toNat - forked.state.slot.toNat))
     (beforePq : EpochsBeforePq config checks forked (slot.toNat - forked.state.slot.toNat)) :
     ∃ after, processSlotsAcross config checks forked slot = .ok after ∧
@@ -225,7 +230,7 @@ theorem ChainHolds.processSlotsAcross_exists_ok
   obtain ⟨after, afterOk, afterHolds⟩ := advanceSlotsAcross_chain conditions fits topped delays
     quotients
     (slot.toNat - forked.state.slot.toNat) holds (by rwa [Nat.add_sub_cancel' ahead.le])
-    signers draws sized limit reserve beforePq
+    signers draws sized limit pqOk reserve beforePq
   refine ⟨after, ?_, afterHolds⟩
   have ensured : ensure (forked.state.slot < slot)
       (TransitionError.slotNotAfter slot forked.state.slot) = .ok () := ensure_ok_iff.mpr later
@@ -279,6 +284,8 @@ theorem processSlotsAcross_exists_ok_of_chain
     -- The states of the advance are sized.
     (sized : StatesSized config checks reached (slot.toNat - reached.state.slot.toNat))
     (limit : EpochLimitBeforeAltair reached (slot.toNat - reached.state.slot.toNat))
+    -- Each due upgrade to PQ succeeds in the context of the run.
+    (pqOk : PqUpgradesOk config checks reached (slot.toNat - reached.state.slot.toNat))
     (reserve : ReserveFree config checks reached (slot.toNat - reached.state.slot.toNat))
     (beforePq : EpochsBeforePq config checks reached (slot.toNat - reached.state.slot.toNat)) :
     ∃ after, processSlotsAcross config checks reached slot = .ok after ∧
@@ -290,7 +297,7 @@ theorem processSlotsAcross_exists_ok_of_chain
   exact ChainHolds.processSlotsAcross_exists_ok (conditions.spend spentLe) fits topped delays
     quotients (ChainHolds.of_chainReaches conditions fits topped covers inclusion withdrawable
       activationIncrement delays holds reaches spentLe reachedWithin) later within signers draws
-      sized limit reserve beforePq
+      sized limit pqOk reserve beforePq
 
 /-! ## Mainnet -/
 
@@ -556,6 +563,194 @@ theorem chainConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 4
   · simp only [RunStart.mainnet, longest]
     omega
 
+/-- The step of a block on mainnet for chains that reach PQ.
+
+Its bounds read the largest effective balance from PQ, `MAX_EFFECTIVE_BALANCE_PQ` = 8192 ETH.
+
+So a validator that leaves the active set costs four times as much as before PQ.
+
+To keep the supply in the ratio of the budget, the chain raises the load by at most `2^23`.
+
+That is half the mainnet allowance.
+
+The other bounds that read the largest effective balance are recomputed. -/
+def BlockStep.mainnetPq : BlockStep :=
+  { BlockStep.mainnet with
+    -- A validator that leaves the active set costs about 2 ETH, once.
+    --
+    -- The registry load at the top of the chain is 21,004,288, so 42 million ETH covers them all.
+    departures := 42 * 10 ^ 15,
+    -- The top of the potential over 6500 epochs is about 368 million ETH.
+    --
+    -- The whistleblower rewards of the chain are at most 736,000 ETH.
+    --
+    -- That covers the top plus the slashings of one block at 8192 ETH, over 511.
+    --
+    -- The slashed balances rise by at most 400 million ETH.
+    whistle := 736 * 10 ^ 12, slashed := 4 * 10 ^ 17,
+    -- The chain deposits at most a million ETH and raises the load by `2^23`.
+    allowance := ⟨10 ^ 15, 2 ^ 23⟩,
+    -- The bounds read the largest effective balance from PQ, 8192 ETH.
+    top := .pq }
+
+/-- On mainnet the PQ step covers the limits, at a budget of `2^57` Gwei and over 6500 epochs. -/
+theorem blockStep_covers_mainnetPq (startEpoch : Nat) :
+    BlockStep.mainnetPq.Covers Preset.mainnet BlockLimits.mainnet (RunStart.mainnet startEpoch)
+      (2 ^ 57) 6500 := by
+  have largest : Preset.mainnet.largestEffectiveBalanceAt .pq = 8192 * 10 ^ 9 := by decide
+  have increment : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat = 10 ^ 9 := by decide
+  have root : Nat.sqrt (10 ^ 9) = 31622 := (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+  have perIncrement : Preset.mainnet.largestPerIncrement = 2023907 := by
+    unfold Preset.largestPerIncrement
+    rw [increment, root]
+    decide
+  have sync : syncRewardBound Preset.mainnet (2 ^ 57) = 27115520 := by
+    have root : Nat.sqrt (2 ^ 57) = 379625062 := (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+    unfold syncRewardBound
+    rw [root]
+    decide
+  have weight : flagWeightBound Preset.mainnet (2 ^ 57) = 31500979682347728 := by
+    unfold flagWeightBound
+    rw [increment, perIncrement]
+    decide
+  have cap : Preset.mainnet.MAX_EFFECTIVE_BALANCE.toNat = 32 * 10 ^ 9 := by decide
+  have issuance : Preset.mainnet.epochIssuanceBeforeAltair (2 ^ 57) = 24296004096 := by
+    have root : Nat.sqrt (2 ^ 57) = 379625062 := (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+    unfold Preset.epochIssuanceBeforeAltair
+    rw [root]
+    decide
+  have root57 : Nat.sqrt (2 ^ 57) = 379625062 := (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+  have attestation : attestationWeightBound Preset.mainnet (2 ^ 57) = 2624077733346 := by
+    unfold attestationWeightBound
+    rw [root57, perIncrement]
+    decide
+  have departure : Preset.mainnet.departureRewardAt .pq = 1998463598 := by
+    unfold Preset.departureRewardAt Preset.departureWeightAt
+    rw [largest, increment, perIncrement]
+    decide
+  have blocks : Preset.mainnet.chainBlocks 6500 = 208032 := by decide
+  refine ⟨by decide, by decide, fun fork => by cases fork <;> decide, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    ?_⟩
+  · simp only [RunStart.potentialTop, BlockLimits.mainnet, BlockStep.mainnetPq, BlockStep.mainnet,
+      RunStart.mainnet, blocks, issuance, largest]
+    omega
+  · simp only [RunStart.potentialTop, BlockLimits.mainnet, BlockStep.mainnetPq, BlockStep.mainnet,
+      RunStart.mainnet, blocks, issuance, largest]
+    omega
+  · simp only [BlockLimits.mainnet, BlockStep.mainnetPq, BlockStep.mainnet, cap]
+    omega
+  · simp only [BlockStep.mainnetPq, BlockStep.mainnet, sync]
+    omega
+  · simp only [BlockStep.mainnetPq, BlockStep.mainnet, attestation]
+    omega
+  · simp only [BlockStep.mainnetPq, BlockStep.mainnet, RunStart.chainTop, RunStart.spend,
+      RunStart.afterChain, RunStart.afterBlocks, RunStart.mainnet, ChainSpend.add_load, departure]
+    omega
+  · simp only [BlockStep.mainnetPq, BlockStep.mainnet, weight]
+    omega
+  · simp only [BlockLimits.mainnet, BlockStep.mainnetPq, BlockStep.mainnet, RunStart.chainTop,
+      RunStart.spend, RunStart.afterChain, RunStart.afterBlocks, RunStart.mainnet,
+      ChainSpend.add_load, increment, largest]
+    omega
+
+/-- On mainnet the conditions of a chain hold for 6500 epochs with the PQ step.
+
+They hold from any epoch up to `2^40`.
+
+They read the mainnet start, the PQ step, and a budget of `2^57` Gwei. -/
+theorem chainConditions_mainnetPq {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40) :
+    ChainConditions Preset.mainnet Config.mainnet (RunStart.mainnet startEpoch) BlockStep.mainnetPq
+      (2 ^ 57) 6500 (startEpoch + 6500) := by
+  have run := runConditions_mainnet early
+  have root : Nat.sqrt (2 ^ 57) = 379625062 := (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+  have seed : Preset.mainnet.MIN_SEED_LOOKAHEAD.toNat = 1 := by decide
+  have longest : Preset.mainnet.MAX_SEED_LOOKAHEAD.toNat = 4 := by decide
+  have slots : Preset.mainnet.SLOTS_PER_EPOCH.toNat = 32 := by decide
+  have roots : Preset.mainnet.SLOTS_PER_HISTORICAL_ROOT.toNat = 8192 := by decide
+  have mixes : Preset.mainnet.EPOCHS_PER_HISTORICAL_VECTOR.toNat = 65536 := by decide
+  have slashings : Preset.mainnet.EPOCHS_PER_SLASHINGS_VECTOR.toNat = 8192 := by decide
+  have increment : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat = 10 ^ 9 := by decide
+  have delay : Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat = 256 := by decide
+  -- The top of the chain counts the most blocks, the rewards, the allowance and the reserve.
+  --
+  -- It also counts the departure bound, the cap of one block and the whistle bound in the supply.
+  --
+  -- It counts the slashed bound in the slashed balances.
+  have top :
+      RunStart.chainTop (RunStart.mainnet startEpoch) Preset.mainnet BlockStep.mainnetPq 6500 =
+      { RunStart.mainnet startEpoch with
+        supply := 36 * 10 ^ 15 + 208032 * 10 ^ 9 + (6500 + 1 + 1) * (6 * 10 ^ 9) +
+          42 * 10 ^ 15 + 70315 * 10 ^ 9 +
+          736 * 10 ^ 12 + (10 ^ 15 + 10 ^ 13)
+        effective := 36 * 10 ^ 15 + 208032 * (16 * 32 * 10 ^ 9)
+        load := 2 ^ 22 + 2 * (2 ^ 23 + 2 ^ 14)
+        ceiling := startEpoch + 2 ^ 20 + 208032 * 2 ^ 32
+        slashed := 36 * 10 ^ 15 + 4 * 10 ^ 17 } := by
+    have blocks : Preset.mainnet.chainBlocks 6500 = 208032 := by decide
+    simp only [RunStart.chainTop, RunStart.spend, RunStart.afterChain, RunStart.afterBlocks,
+      RunStart.mainnet, BlockStep.mainnetPq, BlockStep.mainnet, ChainSpend.add_deposits,
+      ChainSpend.add_load, blocks]
+  refine ⟨?_, ?_, consolidationFits_mainnet startEpoch⟩
+  · rw [top]
+    clear top
+    refine { run with
+      effectiveStart := ?_
+      supplyRatio := ?_
+      supplyRoom := ?_
+      horizon := ?_
+      firstStart := ?_
+      exitRoom := ?_
+      depositRoom := ?_
+      slashed := ?_
+      history := ?_
+      load := ?_
+      loadRoom := ?_
+      slotRoom := ?_
+      epochRoom := ?_
+      pqDelayRoom := ?_
+      headroomRoom := ?_ }
+    · simp only [increment]
+      decide
+    · simp only [Preset.epochIssuanceBeforeAltair, root]
+      decide
+    · simp only [Preset.epochIssuanceBeforeAltair, Preset.epochIssuance, root]
+      decide
+    · intro f early
+      have horizon := run.horizon f early
+      simp only [RunStart.mainnet] at horizon ⊢
+      omega
+    · simp only [longest]
+      omega
+    · simp only [RunStart.ceilingAt, RunStart.exitStep, increment, delay]
+      omega
+    · have depositRoom := run.depositRoom
+      simp only [RunStart.mainnet] at depositRoom ⊢
+      omega
+    · intro fork
+      dsimp only
+      cases fork <;> decide
+    · have history := run.history
+      simp only [RunStart.mainnet] at history ⊢
+      omega
+    · dsimp only
+      decide
+    · dsimp only
+      exact ⟨by decide, by decide, by decide⟩
+    · rw [seed, slots, roots]
+      omega
+    · rw [seed, mixes, slashings]
+      omega
+    · have delay : Config.mainnet.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat = 16384 := by
+        decide
+      rw [delay]
+      omega
+    · have reserve : 2 ^ 63 / (Preset.mainnet.MIN_ACTIVATION_BALANCE.toNat + 1) ≤ 2 ^ 29 := by
+        decide
+      simp only [RunStart.ceilingAt, RunStart.exitStep, increment]
+      omega
+  · simp only [RunStart.mainnet, longest]
+    omega
+
 /-- Mainnet schedules no PQ fork epoch, so a chain that ends by `2^40 + 6500` ends before it. -/
 private theorem pqForkEpoch_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40) :
     startEpoch + 6500 < Config.mainnet.PQ_FORK_EPOCH.toNat := by
@@ -600,7 +795,7 @@ theorem processSlotsAcross_exists_ok_of_chain_mainnet {startEpoch blocks count :
     (fun _ => pqForkEpoch_mainnet early) (blockStep_covers_mainnet startEpoch) (by decide)
     (by decide) (by decide)
     Config.upgradeDelayFits_mainnet Config.pqQuotientsFit_mainnet holds reaches spentLe later
-    within signers draws sized limit reserve beforePq
+    within signers draws sized limit (PqUpgradesOk.mainnet checks reached _) reserve beforePq
 
 /-- A state that keeps the facts of a run keeps those of a chain with any step, before any block.
 

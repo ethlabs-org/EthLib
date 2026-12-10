@@ -3,6 +3,8 @@ module
 public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Whistleblower
 import EthLib.Consensus.Proofs.Transition.ReachedExitKept
 import EthLib.Consensus.Proofs.Transition.UpgradePq
+-- The upgrade proof reads the private merge lemma `mergeCap_merge`.
+import all EthLib.Consensus.Proofs.Transition.ValidatorStep
 
 /-!
 # Ownership of the consolidation payments
@@ -1243,7 +1245,8 @@ private theorem processBlock_exitsFall {block : BeaconBlock preset fork}
             (fun _ same => .of_lifecycle (.of_data (by rw [same])))
             (fun ok => exitsFall_processWithdrawalRequest ok)
             (fun ok => .of_lifecycle (registryLifecycle_processConsolidationRequest ok))
-            (fun ok => exitsFall_processVoluntaryExitRequest ok) ok
+            (fun ok => exitsFall_processVoluntaryExitRequest ok)
+            (fun ok => .of_lifecycle (registryLifecycle_lateRegistration ok)) ok
           header := fun ok => .of_lifecycle (registryLifecycle_processBlockHeader ok)
           execution := fun ok => .of_lifecycle
             (.of_data (congrArg (·.data) (processBlockExecution_validators ok)))
@@ -1274,13 +1277,22 @@ private theorem advanceSlot_exitsFall (computed : advanceSlot config checks stat
 
 /-- An upgrade lets no assigned exit rise or become unassigned.
 
-Before PQ it keeps every assigned epoch. The upgrade to PQ moves an exit only down. -/
+Before PQ it keeps every assigned epoch.
+
+The upgrade to PQ moves an exit only down, given the registrations of the Heze state.
+
+The merge sets a source's exit to the upgrade epoch whatever it was (r942).
+
+Each registered validator has no exit, so a source's exit was unassigned. -/
 private theorem upgradeNext_exitsFall {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (registered : ∀ heze : .hegota ≤ pre.fork, pre.fork < .pq →
+      RegisteredValidatorsEligible pre.state heze)
     (computed : upgradeNext config checks pre = .ok post) :
     ExitsFall pre.state post.val.state := by
   by_cases beforePq : post.val.fork < .pq
   · exact .of_lifecycle (registryLifecycle_upgradeNext computed beforePq)
+  have sizeEq := upgradeNext_validators_size_eq computed
   -- Only the upgrade from Heze reaches PQ.
   obtain ⟨fork, state⟩ := pre
   cases fork <;>
@@ -1289,38 +1301,75 @@ private theorem upgradeNext_exitsFall {pre : ForkedBeaconState preset}
   case hegota =>
     obtain ⟨_, upgraded, rfl⟩ := computed
     intro index validator found set
-    have size := (computeValidators_spec (upgradeToPq_validators upgraded)).1
+    obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged upgraded
+    -- With the registrations, a merged source had no exit, so the merge keeps an assigned one.
+    have keeps := Internal.mergeCap_merge (Q := True)
+      (fun _ => registered (Nat.le_refl _) (show Fork.hegota < .pq by decide)) mergedOk
+    obtain ⟨m, mFound, keep⟩ := keeps.2 index validator found
+    have mExit : m.exitEpoch = validator.exitEpoch := by
+      rcases keep.2.2.1 with ⟨same, -⟩ | ⟨unset, -, -⟩
+      · exact same
+      · exact absurd (unset trivial) set
     have inside := (Array.getElem?_eq_some_iff.mp found).1
-    have outside : index < _ := size ▸ inside
+    have outside : index < _ := sizeEq ▸ inside
     obtain ⟨old, oldFound, -, -, -, le, -⟩ :=
-      upgradeToPq_validator_bounds upgraded (Array.getElem?_eq_getElem outside)
-    obtain rfl : old = validator := Option.some.inj (oldFound.symm.trans found)
+      upgradeToPq_validator_bounds upgraded mergedOk (Array.getElem?_eq_getElem outside)
+    obtain rfl : old = m := Option.some.inj (oldFound.symm.trans mFound)
+    rw [mExit] at le
     exact ⟨_, Array.getElem?_eq_getElem outside, ExitsFall.set_of_le set le, le⟩
   all_goals
     obtain ⟨_, _, rfl⟩ := computed
     exact (beforePq (by dsimp only; decide)).elim
 
-/-- A chain step lets no assigned exit rise or become unassigned, at every fork. -/
+/-- A chain step lets no assigned exit rise or become unassigned, at every fork.
+
+It reads the registrations of its input, which its upgrades carry to the Heze state. -/
 private theorem ChainStep.exitsFall {x y : ForkedBeaconState preset}
-    (step : ChainStep config checks x y) : ExitsFall x.state y.state := by
+    (step : ChainStep config checks x y)
+    (registered : ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
+      RegisteredValidatorsEligible x.state heze) : ExitsFall x.state y.state := by
   cases step with
   | slot ok =>
     obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
-    have rest := processUpgrades_induction
-      (property := fun post => ExitsFall advanced post.state)
-      (fun {_ _} before stepOk => before.trans (upgradeNext_exitsFall stepOk))
-      (.refl _) upgrades
-    exact (advanceSlot_exitsFall slotOk).trans rest
+    have rest := processUpgrades_induction (forked := ⟨x.fork, advanced⟩)
+      (property := fun post => ExitsFall advanced post.state ∧
+        ∀ heze : .hegota ≤ post.fork, post.fork < .pq →
+          RegisteredValidatorsEligible post.state heze)
+      (fun {_ _} ⟨before, held⟩ stepOk =>
+        ⟨before.trans (upgradeNext_exitsFall held stepOk),
+          fun heze early => upgradeNext_registeredEligible stepOk heze early⟩)
+      ⟨.refl _, fun heze early =>
+        advanceSlot_registeredEligible early slotOk (registered heze early)⟩ upgrades
+    exact (advanceSlot_exitsFall slotOk).trans rest.1
   | block engine signed validate ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
     exact processBlock_exitsFall blockRun.processedOk
 
-/-- A run lets no assigned exit rise or become unassigned, at every fork. -/
-theorem Run.exitsFall {x y : ForkedBeaconState preset} (run : Run config checks x y) :
-    ExitsFall x.state y.state := by
+/-- A run from a state with its registrations lets no assigned exit rise, and keeps them. -/
+private theorem Run.exitsFall_registered {x y : ForkedBeaconState preset}
+    (run : Run config checks x y)
+    (registered : ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
+      RegisteredValidatorsEligible x.state heze) :
+    ExitsFall x.state y.state ∧
+      ∀ heze : .hegota ≤ y.fork, y.fork < .pq → RegisteredValidatorsEligible y.state heze := by
   induction run with
-  | nil => exact .refl _
-  | snoc _ step ih => exact ih.trans (ChainStep.exitsFall step.chainStep)
+  | nil => exact ⟨.refl _, registered⟩
+  | snoc _ step ih =>
+    exact ⟨ih.1.trans (ChainStep.exitsFall step.chainStep ih.2),
+      ChainStep.registeredEligible step.chainStep ih.2⟩
+
+/-- A run lets no assigned exit rise or become unassigned, at every fork.
+
+A run that reaches PQ reads the registrations of its start (r942).
+
+On a run from genesis `Run.registeredEligible` gives them. -/
+theorem Run.exitsFall {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    (registered : .pq ≤ y.fork → ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
+      RegisteredValidatorsEligible x.state heze) :
+    ExitsFall x.state y.state := by
+  by_cases early : y.fork < .pq
+  · exact .of_lifecycle (run.registryLifecycle early)
+  · exact (Run.exitsFall_registered run (registered (Nat.le_of_not_lt early))).1
 
 end ExitsFall
 
@@ -1343,6 +1392,8 @@ structure Stop {x y : ForkedBeaconState preset} (tail : Run config checks x y) (
 private theorem Stop.selected_prefix_exit_unset {x y m : ForkedBeaconState preset}
     {tail : Run config checks x y} (stop : Stop tail i)
     (chosen : stop.charge = some c) (rest : Run config checks m stop.state)
+    (registered : .pq ≤ stop.state.fork → ∀ heze : .hegota ≤ m.fork, m.fork < .pq →
+      RegisteredValidatorsEligible m.state heze)
     (v : Validator) (found : m.state.validators.data[i]? = some v) :
     v.exitEpoch = FAR_FUTURE_EPOCH := by
   have actual := stop.selected
@@ -1351,20 +1402,25 @@ private theorem Stop.selected_prefix_exit_unset {x y m : ForkedBeaconState prese
     atStop, atNext, unset, assigned, epoch⟩ := actual.2.2.2
   -- An assigned exit at `m` would stay assigned at the stop, where the exit is unset.
   by_contra set
-  obtain ⟨last, located, stillSet, -⟩ := Run.exitsFall rest i v found set
+  obtain ⟨last, located, stillSet, -⟩ := Run.exitsFall rest registered i v found set
   have same := Option.some.inj (located.symm.trans atStop)
   subst last
   exact stillSet unset
 theorem Stop.selected_prefix_exit_gt {x y m : ForkedBeaconState preset}
     {tail : Run config checks x y} (stop : Stop tail i)
     (chosen : stop.charge = some c) (rest : Run config checks m stop.state)
+    (registered : .pq ≤ stop.state.fork → ∀ heze : .hegota ≤ m.fork, m.fork < .pq →
+      RegisteredValidatorsEligible m.state heze)
     (v : Validator) (found : m.state.validators.data[i]? = some v)
     (finite : cutoff < FAR_FUTURE_EPOCH.toNat) : cutoff < v.exitEpoch.toNat := by
-  rw [stop.selected_prefix_exit_unset chosen rest v found]
+  rw [stop.selected_prefix_exit_unset chosen rest registered v found]
   exact finite
 theorem prefix_exit_gt_of_endpoint
     {i cutoff : Nat}
-    (rest : Run config checks m y) (v w : Validator)
+    (rest : Run config checks m y)
+    (registered : .pq ≤ y.fork → ∀ heze : .hegota ≤ m.fork, m.fork < .pq →
+      RegisteredValidatorsEligible m.state heze)
+    (v w : Validator)
     (before : m.state.validators.data[i]? = some v)
     (after : y.state.validators.data[i]? = some w)
     (retained : cutoff < w.exitEpoch.toNat) : cutoff < v.exitEpoch.toNat := by
@@ -1374,7 +1430,7 @@ theorem prefix_exit_gt_of_endpoint
     have value : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
     rw [set, value]
     omega
-  obtain ⟨last, found, -, le⟩ := Run.exitsFall rest i v before set
+  obtain ⟨last, found, -, le⟩ := Run.exitsFall rest registered i v before set
   have same := Option.some.inj (found.symm.trans after)
   subst last
   omega

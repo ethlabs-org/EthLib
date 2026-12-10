@@ -2339,7 +2339,7 @@ private theorem slot_step_targets {g x m last : ForkedBeaconState preset}
       Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre.chainSteps) beforeFork
     have lifeXM : RegistryLifecycle x.state m.state :=
       pre.registryLifecycle (Nat.lt_trans beforeFork (by decide))
-    have capXM := (Internal.CapStep.run pre caps).1
+    have capXM := (Internal.CapStep.run_of_lt_pq pre caps (Nat.lt_trans beforeFork (by decide))).1
     have orderedM : OrderedAt config m.state :=
       (shared.append pre).pendingConsolidationsOrdered genesis delay
         fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans beforeFork (by decide)))
@@ -2949,7 +2949,13 @@ private theorem parentPayload_size {f : Fork} {s t : BeaconState preset f}
     (fun _ => rfl) (fun one two => two.trans one) (fun _ same => by rw [same])
     (fun ok => (sameSizes_processWithdrawalRequest ok).1)
     (fun ok => (sameSizes_processConsolidationRequest ok).1)
-    (fun ok => (sameSizes_processVoluntaryExitRequest ok).1) computed
+    (fun ok => (sameSizes_processVoluntaryExitRequest ok).1)
+    -- From PQ a late registration writes one validator in place.
+    (fun ok => by
+      rcases processValidatorPqRegistrationRequestPq_eq ok with rfl | ⟨_, _, -, -, -, -, -, rfl⟩
+      · rfl
+      · simp [writeLateRegistration, BeaconState.putValidator,
+          Serialization.Ssz.RootedForkList.data_set]) computed
 
 /-- The steps of a block before its operations keep the size of the registry, at every fork. -/
 private theorem OperationsInput.size_eq {f : Fork} {engine : ExecutionEngine preset f}

@@ -187,14 +187,17 @@ theorem RunHolds.advanceSlotAcross_exists_ok
     -- The draws of the upgrades due at the next slot end.
     (upgradeDraws : ∀ advanced, advanceSlot config checks forked.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨forked.fork, advanced⟩ upgrading →
-        upgradeDue config upgrading = true → UpgradeDrawsEnd upgrading)
+        upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
+          UpgradeDrawsEnd upgrading)
+    -- The upgrade to PQ, when due, succeeds in the context of the run.
+    (pqOk : PqUpgradeOkAt config checks forked)
     -- Before Altair, the epoch is within the limit before Altair.
     (limit : forked.fork < .altair →
       (getCurrentEpoch forked.state).toNat ≤ preset.epochLimitBeforeAltair) :
     ∃ next, advanceSlotAcross config checks forked = .ok next := by
   exact ChainHolds.advanceSlotAcross_exists_ok (conditions.toChain consolidation) fits
     (holds.toChainHolds (holds.budgeted conditions within)) sized within
-    (holds.signers signers) reserveFree early quotients draws upgradeDraws limit
+    (holds.signers signers) reserveFree early quotients draws upgradeDraws pqOk limit
 
 /-- One slot of a bounded run keeps the facts of the run, with the upgrades on the way.
 
@@ -315,11 +318,11 @@ private theorem advanceSlotsAcross_run
         (reached.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
         ∀ cached, processSlot reached.state = .ok cached → SignersWithinActive cached) →
       DrawsEnd config checks forked count → StatesSized config checks forked count →
-      EpochLimitBeforeAltair forked count → ReserveFree config checks forked count →
-      EpochsBeforePq config checks forked count →
+      EpochLimitBeforeAltair forked count → PqUpgradesOk config checks forked count →
+      ReserveFree config checks forked count → EpochsBeforePq config checks forked count →
       ∃ after, advanceSlotsAcross config checks count forked = .ok after ∧
         RunHolds config start budget startEpoch after.state :=
-  fun count _ holds within signers draws sized limit reserve beforePq =>
+  fun count _ holds within signers draws sized limit pqOk reserve beforePq =>
   advanceSlotsAcross_of_step
     (Holds := fun f => RunHolds config start budget startEpoch f.state)
     (Ahead := fun f =>
@@ -330,24 +333,27 @@ private theorem advanceSlotsAcross_run
         ∀ cached, processSlot f.state = .ok cached → EpochDrawsEnd config checks cached) ∧
       (∀ advanced, advanceSlot config checks f.state = .ok advanced →
         ∀ upgrading, UpgradesPass config checks ⟨f.fork, advanced⟩ upgrading →
-          upgradeDue config upgrading = true → UpgradeDrawsEnd upgrading) ∧
+          upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
+            UpgradeDrawsEnd upgrading) ∧
+      PqUpgradeOkAt config checks f ∧
       (.glamsterdam ≤ f.fork → Serialization.Ssz.SszType.Sized f.state) ∧
       ((f.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
         ∀ cached, processSlot f.state = .ok cached → .pq ≤ f.fork →
           preset.reserveIssuanceAt config cached = 0) ∧
       ((f.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 → f.fork < .pq))
     (fun {forked} holds stepWithin ahead stepLimit => by
-      obtain ⟨stepSigners, stepDraws, stepUpgradeDraws, stepSized, stepReserve, stepEarly⟩ :=
-        ahead
+      obtain ⟨stepSigners, stepDraws, stepUpgradeDraws, stepPqOk, stepSized, stepReserve,
+        stepEarly⟩ := ahead
       obtain ⟨next, nextOk⟩ := RunHolds.advanceSlotAcross_exists_ok conditions fits holds
         stepSized stepWithin stepSigners stepReserve stepEarly quotients consolidation stepDraws
-        stepUpgradeDraws stepLimit
+        stepUpgradeDraws stepPqOk stepLimit
       exact ⟨next, nextOk, RunHolds.of_advanceSlotAcross conditions fits holds stepWithin
         stepSigners stepReserve delays consolidation nextOk⟩)
     count holds within (fun steps below reached reachedOk =>
       ⟨signers steps below reached reachedOk, (draws steps below reached reachedOk).1,
-        (draws steps below reached reachedOk).2, sized steps below reached reachedOk,
-        reserve steps below reached reachedOk, beforePq steps below reached reachedOk⟩) limit
+        (draws steps below reached reachedOk).2, pqOk steps below reached reachedOk,
+        sized steps below reached reachedOk, reserve steps below reached reachedOk,
+        beforePq steps below reached reachedOk⟩) limit
 
 /-! ## The run -/
 
@@ -380,13 +386,15 @@ theorem advanceSlotsAcross_exists_ok_of_run
     (consolidation : epochConsolidationChargeAt preset config budget ≤ start.exitStep preset budget)
     (draws : DrawsEnd config checks forked count) (sized : StatesSized config checks forked count)
     (limit : EpochLimitBeforeAltair forked count)
+    -- `PqUpgradesTotal.toOk` or `PqUpgradesOk.of_draws` gives success in the run context.
+    (pqOk : PqUpgradesOk config checks forked count)
     -- From PQ the reserve issues nothing, a temporary cut.
     (reserve : ReserveFree config checks forked count)
     (beforePq : EpochsBeforePq config checks forked count) :
     ∃ after, advanceSlotsAcross config checks count forked = .ok after ∧
       RunHolds config start budget (getCurrentEpoch forked.state).toNat after.state :=
   advanceSlotsAcross_run conditions fits delays quotients consolidation count holds within signers
-    draws sized limit reserve beforePq
+    draws sized limit pqOk reserve beforePq
 
 /-- Every slot advance within the horizon succeeds from a bounded state.
 
@@ -427,6 +435,8 @@ theorem processSlotsAcross_exists_ok_of_run
     (sized : StatesSized config checks forked (slot.toNat - forked.state.slot.toNat))
     -- Before Altair, the run ends within the epoch limit.
     (limit : EpochLimitBeforeAltair forked (slot.toNat - forked.state.slot.toNat))
+    -- `PqUpgradesTotal.toOk` or `PqUpgradesOk.of_draws` gives success in the run context.
+    (pqOk : PqUpgradesOk config checks forked (slot.toNat - forked.state.slot.toNat))
     -- From PQ the reserve issues nothing, a temporary cut.
     (reserve : ReserveFree config checks forked (slot.toNat - forked.state.slot.toNat))
     (beforePq : EpochsBeforePq config checks forked (slot.toNat - forked.state.slot.toNat)) :
@@ -435,7 +445,7 @@ theorem processSlotsAcross_exists_ok_of_run
   have ahead := UInt64.lt_iff_toNat_lt.mp later
   obtain ⟨after, afterOk, afterHolds⟩ := advanceSlotsAcross_exists_ok_of_run conditions fits
     holds (by rwa [Nat.add_sub_cancel' ahead.le]) signers delays quotients consolidation draws
-    sized limit reserve beforePq
+    sized limit pqOk reserve beforePq
   refine ⟨after, ?_, afterHolds⟩
   have ensured : ensure (forked.state.slot < slot)
       (TransitionError.slotNotAfter slot forked.state.slot) = .ok () := ensure_ok_iff.mpr later
@@ -483,7 +493,8 @@ theorem processSlotsAcross_exists_ok_mainnet {forked : ForkedBeaconState Preset.
         (getCurrentEpoch forked.state).toNat after.state :=
   processSlotsAcross_exists_ok_of_run (runConditions_mainnet early) (Nat.le_refl _) holds later
     within signers Config.upgradeDelayFits_mainnet Config.pqQuotientsFit_mainnet
-    (consolidationFits_mainnet _) draws sized limit reserve beforePq
+    (consolidationFits_mainnet _) draws sized limit
+    (PqUpgradesOk.mainnet checks forked _) reserve beforePq
 
 /-! ## A start that meets the facts -/
 
@@ -543,10 +554,11 @@ private theorem advanceSlotsAcross_phase0 : ∀ (steps : Nat) {state : BeaconSta
     {reached : ForkedBeaconState preset},
     (state.slot.toNat + steps) / preset.SLOTS_PER_EPOCH.toNat < config.ALTAIR_FORK_EPOCH.toNat →
     advanceSlotsAcross config checks steps ⟨.phase0, state⟩ = .ok reached →
-    reached.fork = .phase0
+    ∃ ended : BeaconState preset .phase0, reached = ⟨.phase0, ended⟩ ∧
+      ended.slot.toNat = state.slot.toNat + steps
   | 0, state, reached, _, computed => by
     simp only [advanceSlotsAcross, pure, Except.pure, Except.ok.injEq] at computed
-    rw [← computed]
+    exact ⟨state, computed.symm, rfl⟩
   | steps + 1, state, reached, before, computed => by
     simp only [advanceSlotsAcross, bind_ok_iff] at computed
     obtain ⟨next, nextOk, rest⟩ := computed
@@ -566,7 +578,9 @@ private theorem advanceSlotsAcross_phase0 : ∀ (steps : Nat) {state : BeaconSta
       omega
     rw [processUpgrades_of_not_due notDue, Except.ok.injEq] at upgraded
     subst upgraded
-    exact advanceSlotsAcross_phase0 steps (by rwa [slot, Nat.add_right_comm, Nat.add_assoc]) rest
+    obtain ⟨ended, same, endedSlot⟩ := advanceSlotsAcross_phase0 steps
+      (by rwa [slot, Nat.add_right_comm, Nat.add_assoc]) rest
+    exact ⟨ended, same, by omega⟩
 
 /-- On mainnet, from the empty state at genesis, every slot advance before Altair succeeds.
 
@@ -600,18 +614,18 @@ theorem processSlotsAcross_exists_ok_emptyGenesisState {slot : Slot} (later : 0 
     (by rw [slot0, Nat.sub_zero]; exact sized)
     (by rw [slot0, Nat.sub_zero]; exact limit)
     (fun steps short reached reachedOk _ _ _ pq => by
-      have phase0 := advanceSlotsAcross_phase0 steps (by
+      obtain ⟨ended, rfl, -⟩ := advanceSlotsAcross_phase0 steps (by
         rw [slot0, Nat.zero_add]
         change steps / 32 < 74240
         omega) reachedOk
-      rw [phase0] at pq
+      have pq : Fork.pq ≤ Fork.phase0 := pq
       exact absurd pq (by decide))
     (fun steps short reached reachedOk _ => by
-      have phase0 := advanceSlotsAcross_phase0 steps (by
+      obtain ⟨ended, rfl, -⟩ := advanceSlotsAcross_phase0 steps (by
         rw [slot0, Nat.zero_add]
         change steps / 32 < 74240
         omega) reachedOk
-      rw [phase0]
+      show Fork.phase0 < Fork.pq
       decide)
   exact ⟨after, computed⟩
 
