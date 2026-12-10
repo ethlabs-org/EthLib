@@ -1951,6 +1951,8 @@ At PQ the pending deposits read one attesting set and may exit a new validator a
 - `processPendingDepositsPq_total` takes the same three after `finalized` and passes them straight through, with its conclusion unchanged (r739).
   It holds only from PQ, so its `exitRoom` has no `.pq ≤ fork →` guard; it needs no pre-PQ corollary, since before PQ the stage calls `processPendingDeposits_total`.
   Control, argued from the spec and not checked in Lean: if the current epoch plus `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` reaches `2^64`, a deposit of a new key that it does not register exits it at once, the checked add of the withdrawable epoch fails, and the stage errs.
+- `PendingBalancesPqInputs` carries the same three, at the input state, into `processPendingDepositsPq_total`; `processPendingBalances_total` keeps its text, since its PQ bounds come through `pqInputs`.
+  The ring retired `increaseFrozenEffectiveBalance`, so `capped_increaseFrozenEffectiveBalance` and the `raiseRoom` and `order` fields of `PendingBalancesPqConstants` are retired with it.
 
 ### Sync committee readers at PQ
 
