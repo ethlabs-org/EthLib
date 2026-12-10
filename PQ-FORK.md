@@ -660,6 +660,22 @@ Retired or changed by the port of the base reward total and the handover (r614, 
     With no orbit and all flags set, the balances rise by 11,155,596,014,387 Gwei, exceeding the proposed ordinary and orbit allowances together by 246,300,010,291 Gwei.
     This is a reward step on constructed inputs, not a run from genesis.
     The conditional mainnet arithmetic gives 1,894 epochs (60,640 blocks); the end-to-end wrapper is not yet proved on this mirror.
+    At `2^57` Gwei, PQ block flag weight including the orbit is 34,060,912,696,096,832; division by 448 gives 76,028,822,982,359 Gwei, 177,017,641 below the 76,029 ETH cap.
+    The cached epoch-end floor and participation allowance add no block charge.
+
+    The legacy 6,500-epoch wrapper admits PQ blocks with zero orbit charge: its pre-PQ cut covers only the final slot advance.
+    Under [r1036a](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7595936862), pre-PQ blocks keep the 70,315 ETH cap; a PQ block uses 76,029 ETH.
+    `RunStart.afterChain` reserves the cap of one block, not the sum of all block caps.
+    With the legacy step's other terms unchanged, reserving the larger cap once leaves 27,817,394,030,267,904 Gwei under the supply-ratio ceiling; the all-pre-PQ reserve leaves 27,823,108,030,267,904 Gwei.
+    [r1036b](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7596014006) keeps this single reserve: `afterBlocks` charges `step.supply` per block, while `ChainCharge.supply` charges epoch rewards, issuance, departures and whistleblower rewards without a block cap.
+
+    [r1036c](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7596110909) also prices ordinary attestation rewards and departures by fork, even for an empty orbit.
+    An all-pre-PQ run keeps the old conclusion: 6 ETH of rewards per epoch and a 42 million ETH departure allowance for the chain.
+    A PQ epoch charges 6,074,254,013 Gwei for ordinary rewards: its weight of 2,721,265,797,544 divided by 448, rounded up.
+    At the maximum registry load of 21,004,288, the PQ departure allowance is 43,530,982,925,533,184 Gwei for the chain, not for each epoch.
+    With both PQ charges and one transient block reserve, the mixed-run calculation leaves 26,285,928,305,142,194 Gwei under the supply-ratio ceiling at 6,500 epochs.
+    These figures check the arithmetic; the mixed-run wrapper still needs its Lean proof.
+
     The three public reward totality forms take `PqFlagNumeratorFits` only from PQ; `of_mainnet_floor` derives it from the cap, registry budget and 13 ETH floor.
     `processRewardsAndPenalties_total_of_root` needs `ParticipatingWithin` only before PQ; the 19,456 ETH allowance at PQ bounds issuance, not reward execution.
     `processRewardsAndPenalties_total_of_room` retains the 54-weight ceiling before PQ and uses the 56-weight ceiling from PQ.
