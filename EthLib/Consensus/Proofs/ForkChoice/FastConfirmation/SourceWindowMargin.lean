@@ -1321,7 +1321,7 @@ public theorem surplus_of_charged {weight credit shift loss B : ℕ} (le : loss 
   omega
 
 /-- Both stores read their voter balances from the same source state. -/
-@[expose] public def voterLoss (caller receiver : Store preset fork) (config : Config)
+@[expose] public def voterLoss (_caller _receiver : Store preset fork) (_config : Config)
     (source : BeaconState preset fork) : ℕ :=
   stake (fun v => balanceAt source v.toNat)
     {v ∈ (((Store.forkChoiceBalances source).toOption.getD []).map (·.1)).toFinset |
@@ -1337,7 +1337,7 @@ private theorem voterLoss_eq_zero {caller receiver : Store preset fork}
     Finset.sdiff_self, stake_empty]
 
 /-- Before PQ no voter is lost: both stores read the unslashed active list. -/
-public theorem voterLoss_of_lt (before : fork < .pq) (caller receiver : Store preset fork)
+public theorem voterLoss_of_lt (_before : fork < .pq) (caller receiver : Store preset fork)
     (source : BeaconState preset fork) : voterLoss caller receiver config source = 0 :=
   voterLoss_eq_zero
 
@@ -1346,25 +1346,25 @@ public theorem voterLoss_of_lt (before : fork < .pq) (caller receiver : Store pr
 The equal-delay hypotheses preserve the statement for callers that compare store epochs. -/
 public theorem voterLoss_eq_zero_of_sameDelay {caller receiver : Store preset fork}
     {source : BeaconState preset fork} {callerEpoch receiverEpoch next : Epoch}
-    (callerOk : caller.getCurrentStoreEpoch config = .ok callerEpoch)
-    (receiverOk : receiver.getCurrentStoreEpoch config = .ok receiverEpoch)
-    (nextOk : addChecked (getCurrentEpoch source) 1 = .ok next)
-    (same : next < callerEpoch ↔ next < receiverEpoch) :
+    (_callerOk : caller.getCurrentStoreEpoch config = .ok callerEpoch)
+    (_receiverOk : receiver.getCurrentStoreEpoch config = .ok receiverEpoch)
+    (_nextOk : addChecked (getCurrentEpoch source) 1 = .ok next)
+    (_same : next < callerEpoch ↔ next < receiverEpoch) :
     voterLoss caller receiver config source = 0 := by
   exact voterLoss_eq_zero
 
 /-- The orbit turnover bound holds because both stores count the same source voters. -/
 public theorem voterLoss_le (pq : .pq ≤ fork) {caller receiver : Store preset fork}
-    {source : BeaconState preset fork} (within : source.RegistryWithinLimit)
+    {source : BeaconState preset fork} (_within : source.RegistryWithinLimit)
     {callerEpoch receiverEpoch next : Epoch}
-    (callerOk : caller.getCurrentStoreEpoch config = .ok callerEpoch)
-    (receiverOk : receiver.getCurrentStoreEpoch config = .ok receiverEpoch)
+    (_callerOk : caller.getCurrentStoreEpoch config = .ok callerEpoch)
+    (_receiverOk : receiver.getCurrentStoreEpoch config = .ok receiverEpoch)
     -- The later store is not earlier than the first.
-    (later : callerEpoch ≤ receiverEpoch)
-    (nextOk : addChecked (getCurrentEpoch source) 1 = .ok next)
+    (_later : callerEpoch ≤ receiverEpoch)
+    (_nextOk : addChecked (getCurrentEpoch source) 1 = .ok next)
     {S T : AttestingSet preset}
-    (currentSet : getAttestingSet source pq (getCurrentEpoch source) = .ok S)
-    (nextSet : getAttestingSet source pq next = .ok T) :
+    (_currentSet : getAttestingSet source pq (getCurrentEpoch source) = .ok S)
+    (_nextSet : getAttestingSet source pq next = .ok T) :
     voterLoss caller receiver config source ≤ orbitTurnover source S T := by
   rw [voterLoss_eq_zero]
   exact Nat.zero_le _
@@ -1400,7 +1400,7 @@ public theorem voterLoss_le_voterLossBound (window : RingWindow preset)
 /-- Same-source voter loss restricted to the committees of a window.
 
 Both stores read the same balance list, so no validator contributes to the loss in any window. -/
-@[expose] public def voterLossIn (caller receiver : Store preset fork) (config : Config)
+@[expose] public def voterLossIn (_caller _receiver : Store preset fork) (_config : Config)
     (source : BeaconState preset fork) (window : Std.TreeSet ValidatorIndex) : ℕ :=
   stake (fun v => balanceAt source v.toNat)
     {v ∈ (((Store.forkChoiceBalances source).toOption.getD []).map (·.1)).toFinset |
@@ -1468,15 +1468,15 @@ turnover when `e` is the source's next epoch. -/
 A lost voter of the set is a voter of the earlier store, on time, so a member of `S` or `T`, and not
 of the later one, delayed, so not in the core of `S` (`mem_turnover_of_not_core`). -/
 public theorem voterLossIn_le_windowTurnover (pq : .pq ≤ fork) {caller receiver : Store preset fork}
-    {source : BeaconState preset fork} (within : source.RegistryWithinLimit)
+    {source : BeaconState preset fork} (_within : source.RegistryWithinLimit)
     {callerEpoch receiverEpoch next : Epoch}
-    (callerOk : caller.getCurrentStoreEpoch config = .ok callerEpoch)
-    (receiverOk : receiver.getCurrentStoreEpoch config = .ok receiverEpoch)
-    (later : callerEpoch ≤ receiverEpoch)
-    (nextOk : addChecked (getCurrentEpoch source) 1 = .ok next)
+    (_callerOk : caller.getCurrentStoreEpoch config = .ok callerEpoch)
+    (_receiverOk : receiver.getCurrentStoreEpoch config = .ok receiverEpoch)
+    (_later : callerEpoch ≤ receiverEpoch)
+    (_nextOk : addChecked (getCurrentEpoch source) 1 = .ok next)
     {S T : AttestingSet preset}
-    (currentSet : getAttestingSet source pq (getCurrentEpoch source) = .ok S)
-    (nextSet : getAttestingSet source pq next = .ok T) (window : Std.TreeSet ValidatorIndex) :
+    (_currentSet : getAttestingSet source pq (getCurrentEpoch source) = .ok S)
+    (_nextSet : getAttestingSet source pq next = .ok T) (window : Std.TreeSet ValidatorIndex) :
     voterLossIn caller receiver config source window ≤ windowTurnover source S T window := by
   have zero := voterLossIn_le_voterLoss (config := config) caller receiver source window
   rw [voterLoss_eq_zero] at zero
@@ -2877,7 +2877,7 @@ private theorem genesis_of_honest_latest {Δ time : ℕ}
   exact e.genesisTimeMs_eq_of_honest start honest vote.genesis receiver k
 
 /-- On voters of fork choice that a store reads in the source, the counted weight is the balance. -/
-private theorem stake_counted_eq {store : Store preset fork} {source : BeaconState preset fork}
+private theorem stake_counted_eq {source : BeaconState preset fork}
     {S : Finset ValidatorIndex}
     (inside : ∀ v ∈ S,
       v ∈ (((Store.forkChoiceBalances source).toOption.getD []).map (·.1)).toFinset) :
