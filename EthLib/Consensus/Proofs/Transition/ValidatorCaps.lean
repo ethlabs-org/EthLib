@@ -58,8 +58,8 @@ private theorem CapsRise.of_capStep {f h : Fork} {s : BeaconState preset f}
 
 /-- The upgrade to PQ keeps `CapsRise` without the registrations of the Heze state.
 
-A merged source may take the upgrade epoch as its exit, which is not `FAR` since an epoch is more
-than one slot. -/
+A merged source may take the upgrade epoch as its exit. That epoch is not `FAR`: a successful
+upgrade computes the first exit epoch after it, which fits 64 bits. -/
 private theorem CapsRise.upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (caps : CapOrder preset)
     (ok : upgradeToPq config pre = .ok post) : CapsRise pre post := by
@@ -67,7 +67,13 @@ private theorem CapsRise.upgradeToPq {pre : BeaconState preset .hegota}
   have keeps := mergeCap_merge (Q := False) (fun impossible => impossible.elim) mergedOk
   obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
   have mergedEpoch := mergeConsolidationRegistrations_epoch mergedOk
-  have live := currentEpoch_ne_far caps.slots pre
+  -- The upgrade restarts the queues at an exit epoch after the upgrade epoch, so that is not FAR.
+  have live : getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH := by
+    obtain ⟨_, first, -⟩ := upgradeToPq_departureQueues ok
+    have fits := (computeActivationExitEpoch_ok_iff.mp first).1
+    intro far
+    rw [far] at fits
+    exact absurd fits (by change ¬ 18446744073709551615 + 1 + _ < _; omega)
   intro i v found
   obtain ⟨m, read, keep⟩ := keeps.2 i v found
   obtain ⟨inMerged, readEq⟩ := Array.getElem?_eq_some_iff.mp read
@@ -103,8 +109,8 @@ private theorem CapsRise.upgradeNext {s : ForkedBeaconState preset}
     rw [reached]
     exact CapsRise.upgradeToPq caps upgradedOk
   · have notPq (same : t.val.fork = .pq) : False := pq (by rw [same]; decide)
-    exact CapsRise.of_capStep (CapStep.upgrade caps (fun same => (notPq same).elim)
-      (fun same => (notPq same).elim) ok (fun same => (notPq same).elim)).1
+    exact CapsRise.of_capStep (CapStep.upgrade caps (fun same => (notPq same).elim) ok
+      (fun same => (notPq same).elim)).1
 
 /-- Every run keeps `CapsRise`, from any start. -/
 private theorem Run.capsRise {x y : ForkedBeaconState preset} (run : Run config checks x y)
@@ -141,7 +147,7 @@ theorem Run.effectiveBalance_le_capBoundAt {g x : ForkedBeaconState preset}
     (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
     (caps : CapOrder preset) :
     ∀ v ∈ x.state.validators.data, v.effectiveBalance ≤ capBoundAt preset x.fork v :=
-  (CapStep.run_of_genesis run genesis caps (fun _ => caps.slots)).1.capped
+  (CapStep.run_of_genesis run genesis caps).1.capped
     (fun v member => UInt64.le_trans (genesis.effectiveBalance_capped v member)
       (withdrawalMaxEffectiveBalance_le_capBoundAt v))
 

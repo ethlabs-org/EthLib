@@ -53,9 +53,7 @@ theorem hasEth1WithdrawalCredential_executionCredentials (validator : Validator)
 
 /-! ## The largest effective balance of the sweep -/
 
-/-- The largest effective balance of the sweep is the largest one of the fork.
-
-From PQ the sweep reads the cap of `getEffectiveBalanceCap` instead. -/
+/-- The largest effective balance of the sweep is the largest one of the fork, at every fork. -/
 theorem sweepMaxEffectiveBalance_eq (validator : Validator) :
     sweepMaxEffectiveBalance preset fork validator =
       withdrawalMaxEffectiveBalance preset fork validator :=
