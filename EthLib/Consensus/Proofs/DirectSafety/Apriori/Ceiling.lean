@@ -2065,7 +2065,7 @@ private theorem FloorTrace.slot_transport {g x y : ForkedBeaconState preset}
     i v initial
   have equal := Option.some.inj (located.symm.trans final)
   subst z
-  have endpoint := (shared.append tail).effectiveBalance_capped genesis caps w
+  have endpoint := (shared.append tail).effectiveBalance_capped_of_lt_pq genesis caps endEarly w
       (Array.mem_of_getElem? final)
   rw [capBoundAt_of_lt_pq early, capBoundAt_of_lt_pq endEarly] at mono
   have old := capped.trans (UInt64.le_iff_toNat_le.mp mono)
