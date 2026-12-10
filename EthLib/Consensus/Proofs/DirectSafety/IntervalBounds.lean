@@ -1416,16 +1416,6 @@ private theorem intervalLoss_late_deposits {bound : Nat} {fork : Fork}
       (mutatorEpochFrameLaws.processPendingDepositsAtFork ok).toFrame.registryGrows
     exact ⟨_, Array.getElem?_eq_getElem inside, .inr (.inr (Nat.le_of_not_lt early))⟩
 
-/-- From PQ the reserve rewards only credit balances, which keeps the sites. -/
-private theorem intervalLoss_sites_reserve {fork : Fork} {pq : .pq ≤ fork}
-    {s t : BeaconState preset fork} (ok : processReserveRewards config s pq = .ok t) :
-    intervalLoss_SiteStep (config := config) ⟨fork, s⟩ ⟨fork, t⟩ :=
-  processReserveRewards_rel
-    (fun a b => intervalLoss_SiteStep (config := config) ⟨fork, a⟩ ⟨fork, b⟩)
-    (fun _ => .refl _) (fun one two => one.trans two)
-    (fun raised => .of_frame (.of_data (congrArg (·.data) (increaseBalance_validators raised)))
-      (frame_increaseBalance raised).toFrame) ok
-
 /-- A pass over the pending consolidations keeps each withdrawable epoch.
 
 Before PQ it keeps the validators; from PQ a later state at PQ may set them otherwise. -/
@@ -1481,9 +1471,9 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
         (edge : EpochStage.Edge config checks k a b)
         (other : k ≠ .registry ∧ k ≠ .pendingDeposits ∧ k ≠ .effectiveBalances ∧
           (.pq ≤ fork → k ≠ .pendingConsolidations))
-        (frame : Frame a b) (seats : k ≠ .seats := by decide) :
+        (frame : Frame a b) :
         intervalLoss_SiteStep (config := config) ⟨fork, a⟩ ⟨fork, b⟩ :=
-      .of_frame (.of_data (congrArg (·.data) (edge.validators_eq other fun _ => seats))) frame
+      .of_frame (.of_data (congrArg (·.data) (edge.validators_eq other))) frame
     -- A pending stage appends one event between its input and its output.
     have appended {a b : BeaconState preset fork} {events : List (BalanceEvent preset)}
         (prior : intervalLoss_ReplaySites (config := config) (checks := checks) ⟨fork, s⟩
@@ -1521,18 +1511,6 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
           (frame_processInactivityUpdates ok).toFrame) step
       · cases step; exact held
     case rewards => exact intervalLoss_sites_rewards held step
-    -- From PQ the reserve rewards record one event, charged to the reserve.
-    case reserveRewards =>
-      split at step
-      · rename_i pq
-        exact ⟨intervalLoss_sites_record (source := .reserve)
-          (fun _ _ ok => intervalLoss_sites_reserve ok) held.1
-          (fun _ _ _ _ _ _ reserve => by cases reserve) step,
-          intervalLoss_record_event (source := .reserve) _ held.2
-            (fun _ _ _ _ _ => ⟨(fun h => by cases h), (fun h => by cases h),
-              (fun h => by cases h), ⟨(fun h => by cases h), (fun h => by cases h),
-                (fun h => by cases h), (fun h => by cases h)⟩, by simp, fun _ => pq⟩) step⟩
-      · cases step; exact held
     case registry =>
       exact carried (fun _ _ ok => .of_frame_pre
         (fun early => registryLifecycle_processRegistryUpdates early ok)
@@ -1593,12 +1571,6 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
             ⟨nofun, nofun, fun _ => ⟨_, _, _, electra, rfl, rfl, consolidationOk⟩, nofun⟩,
             by simp, fun h => by cases h⟩
       · cases step; exact held
-    case seats =>
-      exact carried (fun _ _ (ok : EpochStage.action config checks .seats _ = .ok _) =>
-        .of_frame_pre (fun _ => (EpochStage.action_cases.mp ok).registryLifecycle_atFork)
-        ((EpochStage.action_cases.mp ok).registryLifecycle_atFork.lifecycleTo _)
-        (mutatorEpochFrameLaws.toEpochStepLaws.epochEdge (stage := .seats)
-          ⟨nofun, nofun, nofun, nofun⟩ ok).toFrame) step
     all_goals simp [EpochStage.prefixStages] at member
   refine ⟨base.1, base.2, fun electra => ?_⟩
   have lateHeld := heldLate electra
@@ -1606,10 +1578,9 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
   have keptLate {k : EpochStage} {a b : BeaconState preset fork}
       (edge : EpochStage.Edge config checks k a b)
       (other : k ≠ .registry ∧ k ≠ .pendingDeposits ∧ k ≠ .effectiveBalances ∧
-          (.pq ≤ fork → k ≠ .pendingConsolidations)) {bound : Nat}
-      (seats : k ≠ .seats := by decide) :
+          (.pq ≤ fork → k ≠ .pendingConsolidations)) {bound : Nat} :
       intervalLoss_Late bound a b :=
-    .of_data (congrArg (·.data) (edge.validators_eq other fun _ => seats))
+    .of_data (congrArg (·.data) (edge.validators_eq other))
   cases k <;> simp only [epochReplayAction] at step
   case justification =>
     exact lateHeld.carry (fun t ok => by
@@ -1627,12 +1598,6 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
         step
     · cases step; exact lateHeld
   case rewards => exact lateHeld.rewards step
-  case reserveRewards =>
-    split at step
-    · exact lateHeld.record (fun _ ok => processReserveRewards_rel (intervalLoss_Late _)
-        (fun _ => .refl _ _) (fun one two => one.trans two)
-        (fun raised => .of_data (congrArg (·.data) (increaseBalance_validators raised))) ok) step
-    · cases step; exact lateHeld
   case registry =>
     exact lateHeld.carry (fun t ok i v found => by
       by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
@@ -1670,18 +1635,6 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
       obtain ⟨consolidated, consolidationOk, rfl⟩ := step
       exact lateHeld.appended (.of_pass (processPendingConsolidations_kept consolidationOk).1) rfl
     · exact absurd electra ‹_›
-  -- From PQ the seat pass may write exits; before PQ it keeps the state.
-  case seats =>
-    exact lateHeld.carry (fun t ok i v found => by
-      have edge := EpochStage.action_cases.mp ok
-      by_cases pq : .pq ≤ fork
-      · have inside : i < t.validators.data.size := by
-          rw [edge.seats_sameSizes.1]
-          exact (Array.getElem?_eq_some_iff.mp found).1
-        exact ⟨_, Array.getElem?_eq_getElem inside, .inr (.inr pq)⟩
-      · simp only [EpochStage.Edge, pq, ↓reduceDIte] at edge
-        subst edge
-        exact ⟨v, found, .inl rfl⟩) step
   all_goals simp [EpochStage.prefixStages] at member
 
 /-- The balance replay of an epoch records no withdrawals. -/
@@ -4981,7 +4934,7 @@ private theorem consolidationPool_step_invariant {x y : ForkedBeaconState preset
       ⟨middle, -, recorded, recordOk, -, -, -, rfl, -, -, -, -, cutOk⟩
     · exact fun e member source => absurd source (crossed e member)
     obtain ⟨reset, deposited, epoch, depositedOk, -, equal⟩ :=
-      funding_epoch_site (Nat.lt_trans before (by decide)) cutOk recordOk
+      funding_epoch_site cutOk recordOk
     -- The slot processing writes only roots, so the queue and its sources are those of the step.
     have cachedHolds : PendingConsolidationInvariant config cached := by
       obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
@@ -4994,17 +4947,12 @@ private theorem consolidationPool_step_invariant {x y : ForkedBeaconState preset
         (fun _ _ _ _ computed =>
           (EpochStage.action_cases.mp computed).pendingConsolidationInvariant)
         cachedHolds
-    -- The rewards and the reserve record no consolidation.
+    -- The rewards record no consolidation.
     have fromRewards {e : BalanceEvent preset} :
-        e ∈ epoch.reserveRecorded → e.source ≠ .consolidations := by
+        e ∈ epoch.recorded → e.source ≠ .consolidations := by
       intro rewarded
-      obtain ⟨added, grown, reserve⟩ := reserveReplay_events epoch.reserveReplay
-      simp only at grown
-      rw [grown] at rewarded
-      rcases List.mem_append.mp rewarded with rewarded | reserved
-      · rcases replayRewards_sources (by simp) epoch.replay e rewarded with h | h | h <;>
-          rw [h] <;> decide
-      · rw [reserve e reserved]; decide
+      rcases replayRewards_sources (by simp) epoch.replay e rewarded with h | h | h <;>
+        rw [h] <;> decide
     -- Before Gloas the pending deposits run with the original applicator.
     have notPq : x.fork < .pq := Nat.lt_trans before (by decide)
     intro e member source
