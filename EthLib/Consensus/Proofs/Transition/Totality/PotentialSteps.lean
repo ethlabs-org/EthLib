@@ -904,8 +904,8 @@ theorem consolidationRequest_potential {epoch : Nat} {s t : BeaconState preset f
         repeat' split
         all_goals
           intro rest
-          simpa [throw, throwThe, MonadExceptOf.throw, bind, Except.bind, pure, Except.pure]
-            using rest
+          simp only [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at rest ⊢
+          first | exact rest | cases rest
       obtain ⟨inside, rfl⟩ := setValidator_ok written
       refine ⟨rfl, supplyPotential_putValidator _ inside _ epoch fun balance => ?_⟩
       rw [(Array.getElem?_eq_some_iff.mp accepted.found).2]
