@@ -49,7 +49,8 @@ private theorem counted_recent {fork : Fork} {state : BeaconState preset fork}
     (later : GENESIS_EPOCH + 1 < getCurrentEpoch state) (current : Bool) (target : Checkpoint)
     (targetEpoch : target.epoch =
       if current then getCurrentEpoch state else getPreviousEpoch state)
-    {indices : List ValidatorIndex} (counted : targetIndices state target.epoch = .ok indices) :
+    {indices : List ValidatorIndex}
+    (counted : justificationTargetIndices state target.epoch = .ok indices) :
     keysAt state indices ⊆ recentKeys state := by
   classical
   have facts : ∀ i ∈ indices, i ∈ getActiveValidatorIndices state
@@ -57,6 +58,8 @@ private theorem counted_recent {fork : Fork} {state : BeaconState preset fork}
       ∃ v, getValidator state i = .ok v ∧ v.slashed = false := by
     intro i member
     rw [targetEpoch] at counted
+    -- The count keeps some of the attesters of the target.
+    obtain ⟨raw, counted, member, -⟩ := justificationTargetIndices_member counted member
     rcases targetIndices_ok counted with ⟨_, counted⟩ | ⟨before, _, matching, counted⟩
     · exact ⟨(mem_getUnslashedParticipatingIndices counted i member).1,
         (mem_getUnslashedParticipatingIndices counted i member).2.1⟩
