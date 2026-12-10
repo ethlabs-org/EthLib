@@ -20,7 +20,11 @@ For MarginDrift (lane E): `Run.windowOmitted_le_nonExitOmitted` bounds the voter
 MarginDrift's fall counts honest unslashed stake only, so a slashed non-honest voter needs no term (#14/7578436527).
 Readers check "the source's orbit stake ≤ x" once, at the source; the 16,777,216 ETH figure is that check at `ORBIT_SIZE × MAX_EFFECTIVE_BALANCE_PQ`.
 Whether the ring caps the orbit, adds a near-window reserve, or accepts this is with fradamt (pq-cl).
-**Open (WIP, 1eaac75ef):** the near exit bound and the window reads still take an interim `fork < .pq`. The reads lose it with the filter-path head (r832 (3)), and the near bound with `nonExitOmitted`, once a store-level lemma gives runs from the source to the window's committee states.
+From PQ the near exit bound still depends on the four named run reserves above (group 1, r928b).
+`MemberObligations` pays `exitReserveNear source + nonExitOmitted source opening churn departed fall` on the reference window.
+Before PQ the second term is zero and the four bounds are not required.
+The PQ source read needs no window stake ceiling: four sets at the PQ cap fit in 64 bits for mainnet and minimal (r984).
+The pre-PQ source read still takes `CheckpointStakeCeiling` from the call context.
 
 ## WIP mirror of the core and orbit ring
 

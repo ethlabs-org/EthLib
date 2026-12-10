@@ -88,7 +88,8 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
     -- With a positive `shift`, the margin asks more than the rule's one-confirmation test.
     --
     -- It also pays twice a bound `B` on the caller's voters of the source that a receiver loses.
-    ∃ shift B, maximum.toNat + boost.toNat + 2 * adversary.toNat + (shift + 2 * B) <
+    ∃ shift B opening churn departed fall,
+      maximum.toNat + boost.toNat + 2 * adversary.toNat + (shift + 2 * B) <
         discount.toNat + 2 * support.toNat ∧
       -- From PQ the receivers lose at most `B` of those voters, an assumption on the run that
       -- `voterLoss_le_voterLossBound` discharges with `B := voterLossBound source`.
@@ -105,7 +106,12 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
       -- It buys the read of the source checkpoint that the drift bound asks for.
       (∀ target, ((e.world n).state u).getCurrentTarget config head = .ok target →
         EarlyJustifiedReadsSource (e := e) block.parentRoot parent n limit checkpoint target) ∧
-      -- Each later window keeps the near exit reserve of the source.
+      -- From PQ the source's runs bound voters omitted when a set changes without an exit.
+      (.pq ≤ fork → RunCoreOpeningWithin config checks source opening ∧
+        RunCoreChurnWithin config checks source churn ∧
+        RunCoreDepartedWithin config checks source departed ∧
+        RunUpdateFallWithin config checks source fall) ∧
+      -- Each later window pays for those omissions as well as near exits.
       --
       -- The reserve of each later window is an assumption on the run too.
       (∀ x ∈ J, ∀ m (referenceSlot finish : Slot), limit ≤ (e.world m).time →
@@ -114,7 +120,8 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
         ((e.world m).state x).getCurrentSlot config = .ok referenceSlot →
         subChecked referenceSlot 1 = .ok finish →
         SourceWindowReserveWith (J := J) (config := config) ((e.world n).state u) head source
-          first finish (exitReserveNear source)) ∧
+          first finish
+          (exitReserveNear source + nonExitOmitted source opening churn departed fall)) ∧
       -- The late duty majority of the parent's epoch holds from the call to the horizon.
       --
       -- An assumption on the run: the late duty majority and the newly active voters of the window.
@@ -1376,6 +1383,10 @@ structure StepCtx {g : ForkedBeaconState preset}
   supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) limit
   -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
   ringWindow : .pq ≤ fork → RingWindow preset
+  caps : CapOrder preset
+  -- Four attesting sets at the PQ cap fit the window weight in a Gwei value.
+  pqFits : .pq ≤ fork →
+    4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat < 2 ^ 64
   -- From PQ the reads of fork choice succeed in honest justified states.
   --
   -- It is an assumption on the run.
@@ -1752,10 +1763,10 @@ theorem walk_holds [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset 
     Store.exists_stake_parentVotersOf_of_computeEmptySlotSupportDiscount blockOk parentOk
       firstOk (voters_of_adversarialWeight adversaryOk) discountOk
   -- The source window's reserve, at the reference store.
-  obtain ⟨_, _, -, -, -, -, reserveAll, -, -⟩ := members _ rootMem block parent first last
-    beforeBlock boost maximum support discount adversary parentParticipants blockOk parentOk
-    boostOk firstOk lastOk beforeOk maximumOk parentParticipantsOk supportOk discountOk
-    adversaryOk
+  obtain ⟨_, _, _, _, _, _, -, -, -, -, -, reserveAll, -, -⟩ :=
+    members _ rootMem block parent first last beforeBlock boost maximum support discount adversary
+      parentParticipants blockOk parentOk boostOk firstOk lastOk beforeOk maximumOk
+      parentParticipantsOk supportOk discountOk adversaryOk
   obtain ⟨x, xJ, m, referenceSlot, finish, limitLe, xCurrent, referenceOk, finishOk⟩ :=
     ctx.reference
   have reserve := reserveAll x xJ m referenceSlot finish limitLe xCurrent referenceOk finishOk
@@ -2040,8 +2051,8 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
   obtain ⟨beforeBlock, participants, -, beforeOk, participantsOk, -, -⟩ :=
     Store.exists_stake_parentVotersOf_of_computeEmptySlotSupportDiscount blockOk parentOk
       firstOk (voters_of_adversarialWeight adversaryOk) discountOk
-  obtain ⟨shift, B, margin, lossBound, runReserve, earlyReads, reserveAll, late,
-    newlyActive⟩ :=
+  obtain ⟨shift, B, opening, churn, departed, fall, margin, lossBound, runReserve, earlyReads,
+    omitted, reserveAll, late, newlyActive⟩ :=
     obligations m hm block parent first last beforeBlock boost maximum support discount
       adversary participants blockOk parentOk boostOk firstOk lastOk beforeOk maximumOk
       participantsOk supportOk discountOk adversaryOk
@@ -2059,19 +2070,46 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
       (ctx.forkChoiceReads (Nat.le_trans (by decide : Fork.glamsterdam ≤ .pq) pq)
         w hw k st bound read pq).1)).resolve_right collision
   have within := source_within ctx nBound sourceOk parentOk onChain.1
-  rcases Execution.receiverWindowExitsNear_of_sourceOnParentChain ctx.anchored ctx.start
-      ctx.anchorSlot ctx.sound ctx.positive ctx.exitWindow ctx.caller callerTime sourceOk
-      within parentOk firstOk onChain parentCovers
-    with exits | collision
-  swap
-  · exact .inr (.inl (collisionAt collision))
-  -- The source reads of the member's later windows at time T, or a collision.
-  rcases Execution.sourceWindowReadsAbove_of_sourceOnParentChain ctx.anchored ctx.start
-      ctx.anchorSlot ctx.sound ctx.positive ctx.exitWindow ctx.caller callerTime sourceOk
-      within parentOk onChain (fun w hw k c s le => ctx.ceiling w hw k c s (le.trans hT))
-    with sourceReads | collision
-  swap
-  · exact .inr (.inl (collisionAt collision))
+  have noCollision := fun h => collision (collisionAt h)
+  have twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat := UInt64.lt_iff_toNat_lt.mp ctx.long
+  have exits : ReceiverWindowExitsNearWith (e := e) (computeEpochAtSlot preset parent.slot)
+      source first (e.world n).time T
+      (exitReserveNear source + nonExitOmitted source opening churn departed fall) := by
+    by_cases pq : .pq ≤ fork
+    · have window := ctx.ringWindow pq
+      have anchorRing := pre.ringHolds window.1 window.2
+        (.of_lt (by rw [ctx.genesis.phase0]; decide) _ _)
+      -- Even the greatest slot lies below epoch 2^63 when an epoch has at least two slots.
+      have room : after.currentEpochObservedJustifiedCheckpoint.epoch.toNat + 3 < 2 ^ 64 := by
+        have bound := onChain.1
+        simp only [computeEpochAtSlot, UInt64.toNat_div] at bound
+        have := parent.slot.toNat_lt
+        have := Nat.div_le_div_left twoSlots (by omega : 0 < 2) (a := parent.slot.toNat)
+        omega
+      obtain ⟨o, c, d, f⟩ := omitted pq
+      have bound := (Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq
+        ctx.anchored ctx.start ctx.anchorSlot pq ctx.bls window.1 window.2 ctx.positive window
+        maxLookahead (by have := ctx.ring; omega) anchorRing ctx.caller callerTime sourceOk
+        parentOk firstOk onChain parentCovers room o c d f).resolve_right noCollision
+      intro w hw k head current finish epoch lo hi ready headOk curOk endOk epOk near
+      exact (bound w hw k head current finish epoch lo hi ready headOk curOk endOk epOk near).mono
+        (Nat.le_add_left _ _)
+    · have before : fork < .pq := Nat.lt_of_not_le pq
+      rw [nonExitOmitted_of_lt before, Nat.add_zero]
+      exact (Execution.receiverWindowExitsNear_of_sourceOnParentChain ctx.anchored ctx.start
+        ctx.anchorSlot ctx.sound before ctx.positive ctx.exitWindow ctx.caller callerTime sourceOk
+        within parentOk firstOk onChain parentCovers).resolve_right noCollision
+  have sourceReads : SourceWindowReadsAbove (e := e) block.parentRoot parent n T source := by
+    by_cases pq : .pq ≤ fork
+    · have window := ctx.ringWindow pq
+      exact (Execution.sourceWindowReadsAbove_of_sourceOnParentChain_of_pq ctx.anchored ctx.start
+        ctx.genesis pre pq window ctx.caps window.seedRoom twoSlots
+        (ctx.pqFits pq) ctx.caller sourceOk).resolve_right noCollision
+    · have before : fork < .pq := Nat.lt_of_not_le pq
+      exact (Execution.sourceWindowReadsAbove_of_sourceOnParentChain ctx.anchored ctx.start
+        ctx.anchorSlot ctx.sound before ctx.positive ctx.exitWindow ctx.caller callerTime sourceOk
+        within parentOk onChain (fun w hw k c s le => ctx.ceiling w hw k c s (le.trans hT)))
+        |>.resolve_right noCollision
   -- The member's relations in the caller's store.
   obtain ⟨-, baseBlock, -, baseFound, -⟩ :=
     Store.slot_lt_of_mem_getAncestorRoots walked (by simp) memWalk
