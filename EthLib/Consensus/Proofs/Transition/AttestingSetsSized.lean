@@ -61,7 +61,8 @@ theorem AttestingSetsSized.of_kept {state after : BeaconState preset fork}
 
 A free seat takes the entrant, and the entrant of a full core replaces a member. -/
 theorem enterCore_length_le {state : BeaconState preset fork} {core core' : List ValidatorIndex}
-    {index : ValidatorIndex} (computed : enterCore config state core index = .ok core') :
+    {epoch : Epoch} {index : ValidatorIndex}
+    (computed : enterCore config state epoch core index = .ok core') :
     core'.length ≤ max config.CORE_SIZE.toNat core.length := by
   rcases enterCore_eq computed with ⟨free, rfl⟩ | ⟨full, lowest, lowestOk, rfl⟩
   · have insertLe : (core.insert index).length ≤ core.length + 1 := by
@@ -74,9 +75,9 @@ theorem enterCore_length_le {state : BeaconState preset fork} {core core' : List
     omega
 
 /-- The entry loop leaves the core at most `CORE_SIZE`, or as long as it was. -/
-theorem admitEntrants_length_le {state : BeaconState preset fork} :
+theorem admitEntrants_length_le {state : BeaconState preset fork} {epoch : Epoch} :
     ∀ {core entrants core' : List ValidatorIndex} {budget kept : Gwei},
-      admitEntrants config state core entrants budget = .ok (core', kept) →
+      admitEntrants config state epoch core entrants budget = .ok (core', kept) →
       core'.length ≤ max config.CORE_SIZE.toNat core.length
   | core, [], core', budget, kept, computed => by
     simp only [admitEntrants, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
@@ -124,9 +125,13 @@ theorem updateCore_length_le {state after : BeaconState preset fork} {pq : .pq �
         x ∈ previousSet.core.data.toList := fun x member =>
       (List.mem_filter.mp (List.mem_eraseDups.mp member)).1
     simpa using ((nodup_eraseDups _).subperm sub).length_le
-  cases leak
-  · simp only [Bool.false_eq_true, ↓reduceIte] at computed
-    obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+  split at computed
+  · obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+    obtain ⟨rfl, rfl⟩ := computed
+    rw [List.length_mergeSort]
+    omega
+  · obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
     obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
     obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
     obtain ⟨entrants, -, computed⟩ := bind_ok_iff.mp computed
@@ -134,12 +139,6 @@ theorem updateCore_length_le {state after : BeaconState preset fork} {pq : .pq �
     simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
     obtain ⟨rfl, rfl⟩ := computed
     have := admitEntrants_length_le pairOk
-    rw [List.length_mergeSort]
-    omega
-  · simp only [↓reduceIte] at computed
-    obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
-    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
-    obtain ⟨rfl, rfl⟩ := computed
     rw [List.length_mergeSort]
     omega
 
