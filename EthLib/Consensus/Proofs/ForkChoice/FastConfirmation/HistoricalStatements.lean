@@ -411,7 +411,7 @@ def WindowExitBoundWith (store : Store preset fork) (source : BeaconState preset
 /-- Each full epoch in the window omits at most the exit reserve of active source stake. -/
 def WindowExitBound (store : Store preset fork) (source : BeaconState preset fork)
     (head : Root) (first last : Slot) : Prop :=
-  WindowExitBoundWith store source head first last (exitReserve config source)
+  WindowExitBoundWith (config := config) store source head first last (exitReserve config source)
 
 /-- All honest stores hold only blocks with nonzero state roots through the horizon. -/
 def HeldBlockStateRootsNonzero (last : Nat) : Prop :=
@@ -598,7 +598,8 @@ def ReceiverWindowExitsNearWith (parentEpoch : Epoch) (source : BeaconState pres
     ((e.world k).state w).getCurrentSlot config = .ok current → subChecked current 1 = .ok finish →
     ((e.world k).state w).getCurrentStoreEpoch config = .ok receiverEpoch →
     receiverEpoch.toNat ≤ parentEpoch.toNat + 2 →
-    WindowExitBoundWith ((e.world k).state w) source head.root firstSlot finish reserve
+    WindowExitBoundWith (config := config) ((e.world k).state w) source head.root firstSlot finish
+      reserve
 
 /-- Each near honest head of the interval omits at most the exit reserve per full window epoch.
 
