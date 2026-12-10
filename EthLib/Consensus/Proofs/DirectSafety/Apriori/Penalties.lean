@@ -342,8 +342,7 @@ private theorem segment_penalties_core {g x m n : ForkedBeaconState preset}
     exact registryGrows_of_chainSteps (toM.append inner).chainSteps
   have passIndexable : pass.RegistryIndexable :=
     BeaconState.RegistryWithinLimit.indexable (pass.validators.bound uEarly)
-  rcases replayRewards_penalty_scalar_cases altair (Nat.lt_trans uEarly (by decide))
-    passIndexable rewardedOk
+  rcases replayRewards_penalty_scalar_cases altair passIndexable rewardedOk
       (penaltyCohort x)
       (fun j member => Nat.lt_of_lt_of_le (penaltyCohort_inside member) sizes) with
     ⟨total, perIncrement, passTotal, per⟩ | quiet
