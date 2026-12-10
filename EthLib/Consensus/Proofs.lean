@@ -164,6 +164,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.ProposerBoost
 public import EthLib.Consensus.Proofs.ForkChoice.ProposerHead
 public import EthLib.Consensus.Proofs.ForkChoice.Reachable
 public import EthLib.Consensus.Proofs.ForkChoice.RealizedJustification
+public import EthLib.Consensus.Proofs.ForkChoice.RingStore
 public import EthLib.Consensus.Proofs.ForkChoice.SharedAncestry
 public import EthLib.Consensus.Proofs.ForkChoice.SiblingCap
 public import EthLib.Consensus.Proofs.ForkChoice.StaticValidators
@@ -417,7 +418,6 @@ public import EthLib.Consensus.Proofs.Transition.Totality.Potential
 public import EthLib.Consensus.Proofs.Transition.Totality.PotentialBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.PotentialEpoch
 public import EthLib.Consensus.Proofs.Transition.Totality.PotentialEpochSteps
-public import EthLib.Consensus.Proofs.Transition.Totality.PotentialPqDeposits
 public import EthLib.Consensus.Proofs.Transition.Totality.PotentialSteps
 public import EthLib.Consensus.Proofs.Transition.Totality.PotentialUpgrades
 public import EthLib.Consensus.Proofs.Transition.Totality.PqDepositPostconditions

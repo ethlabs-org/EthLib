@@ -114,6 +114,50 @@ private theorem balanceSum_eq_sum_range (state : BeaconState preset fork) :
   · intro i first second
     simp [Array.getElem?_eq_getElem (by simpa using first)]
 
+/-- Each effective balance is at most the hysteresis multiple of its balance.
+
+The multiple is the hysteresis quotient over that quotient less the downward multiplier.
+
+A position past the registry reads zero, and so does a missing balance. -/
+def EffectiveWithinBalances (state : BeaconState preset fork) : Prop :=
+  ∀ i : Nat, ((state.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 *
+      (preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat) ≤
+    ((state.balances.data[i]?).map (·.toNat)).getD 0 * preset.HYSTERESIS_QUOTIENT.toNat
+
+/-- With each effective balance within the multiple of its balance, so is their sum.
+
+The balances and the registry must have the same size. -/
+theorem EffectiveWithinBalances.effectiveBalanceSum_le (within : EffectiveWithinBalances state)
+    (matched : BalancesMatch state) :
+    effectiveBalanceSum state *
+        (preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat) ≤
+      balanceSum state * preset.HYSTERESIS_QUOTIENT.toNat := by
+  rw [effectiveBalanceSum_eq_sum_range, balanceSum_eq_sum_range, matched,
+    ← sum_map_mul_right, ← sum_map_mul_right]
+  exact sum_map_le_sum_map fun index _ => within index
+
+/-- After the update of the effective balances, each is within the multiple of its balance.
+
+The balances and the registry must have the same size. -/
+theorem EffectiveWithinBalances.of_processEffectiveBalanceUpdates (matched : BalancesMatch state)
+    -- Each effective balance before the update must be a whole number of increments.
+    (aligned : EffectiveBalancesAligned state)
+    (computed : processEffectiveBalanceUpdates state = .ok after) :
+    EffectiveWithinBalances after := by
+  intro index
+  have sizes := sameSizes_processEffectiveBalanceUpdates computed
+  rw [processEffectiveBalanceUpdates_balances computed]
+  by_cases inside : index < state.validators.data.size
+  · have found := Array.getElem?_eq_getElem inside
+    have owned := Array.getElem?_eq_getElem (xs := state.balances.data)
+      (by rw [matched]; exact inside)
+    obtain ⟨effectiveBalance, updated, scalar⟩ :=
+      processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap computed found owned
+    rw [updated, owned]
+    exact updatedEffectiveBalance_mul_le (aligned _ (Array.getElem_mem _)) scalar
+  · have outside : after.validators.data.size ≤ index := by rw [sizes.1]; omega
+    simp [Array.getElem?_eq_none outside]
+
 /-- After the update of the effective balances, their sum is at most a multiple of the balances.
 
 The multiple is the hysteresis quotient over that quotient less the downward multiplier.
