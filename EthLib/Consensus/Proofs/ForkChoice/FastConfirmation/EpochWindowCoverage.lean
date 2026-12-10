@@ -23,66 +23,6 @@ open Base Uint64
 
 variable {preset : Preset} {fork : Fork} {config : Config}
 
-/-- Each validator active at an epoch is in a committee of the epoch, in one state.
-
-The last committee of the epoch's last slot must read in that state.
-
-That read bounds the active validators and the committees of the epoch, as the cut needs. -/
-theorem exists_mem_getBeaconCommittee_of_last {state : BeaconState preset fork} {epoch : Epoch}
-    {lastSlot : Slot} {committee : Array ValidatorIndex} {validator : ValidatorIndex}
-    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
-    (lastEpoch : computeEpochAtSlot preset lastSlot = epoch)
-    (lastPlace : (lastSlot % preset.SLOTS_PER_EPOCH).toNat = preset.SLOTS_PER_EPOCH.toNat - 1)
-    (slotsFit : (epoch.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64)
-    (committeeOk : getBeaconCommittee state lastSlot
-      ((getCommitteeCountPerSlot state epoch).toNat - 1).toUInt64 = .ok committee)
-    (active : validator ∈ getActiveValidatorIndices state epoch) :
-    ∃ slot index committee, computeEpochAtSlot preset slot = epoch ∧
-      index < getCommitteeCountPerSlot state epoch ∧
-      getBeaconCommittee state slot index = .ok committee ∧ validator ∈ committee := by
-  have perPos := UInt64.le_iff_toNat_le.mp (one_le_getCommitteeCountPerSlot state epoch)
-  -- Its checked cut gives the bound on the active validators times the committees.
-  obtain ⟨active', shuffled, shuffleOk⟩ := attesterShuffle_ok_of_getBeaconCommittee committeeOk
-  have indicesFit := getActiveValidatorIndicesChecked_of_attesterShuffle shuffleOk
-  obtain ⟨seed, position, count, seedOk, positionEq, countEq, cut⟩ :=
-    getBeaconCommittee_ok committeeOk
-  rw [lastEpoch] at indicesFit seedOk positionEq countEq cut
-  simp only [computeCommittee, bind_ok_iff] at cut
-  obtain ⟨permuted, permutedOk, sliced⟩ := cut
-  have bound := fits_of_shuffledCommittee sliced
-  simp only [List.size_toArray] at bound
-  have countLt := (getCommitteeCountPerSlot state epoch).toNat_lt
-  rw [positionEq, lastPlace, Nat.toUInt64_eq, UInt64.toNat_ofNat',
-    Nat.mod_eq_of_lt (by omega)] at bound
-  -- The last position plus one is the count of committees of the epoch.
-  have fits : (getActiveValidatorIndices state epoch).length *
-      ((getCommitteeCountPerSlot state epoch).toNat * preset.SLOTS_PER_EPOCH.toNat) <
-        2 ^ 64 := by
-    simp only [UInt64.toNat_one] at perPos
-    obtain ⟨s, hs⟩ : ∃ s, preset.SLOTS_PER_EPOCH.toNat = s + 1 :=
-      ⟨_, (Nat.succ_pred_eq_of_pos positive).symm⟩
-    obtain ⟨c, hc⟩ : ∃ c, (getCommitteeCountPerSlot state epoch).toNat = c + 1 :=
-      ⟨_, (Nat.succ_pred_eq_of_pos perPos).symm⟩
-    rw [hs, hc, Nat.add_sub_cancel, Nat.add_sub_cancel] at bound
-    rw [hs, hc]
-    have same : s * (c + 1) + c + 1 = (c + 1) * (s + 1) := by
-      rw [Nat.mul_comm s, Nat.mul_succ]
-      omega
-    rw [← same]
-    exact bound
-  -- So the active validators number below `2^64`, and the shuffle bounds them by `2^40`.
-  have lengthLt : (getActiveValidatorIndices state epoch).length < 2 ^ 64 := by
-    simp only [UInt64.toNat_one] at perPos
-    have countPos : 1 ≤ (getCommitteeCountPerSlot state epoch).toNat *
-        preset.SLOTS_PER_EPOCH.toNat := Nat.mul_pos perPos positive
-    exact Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_right _ countPos) fits
-  have small := (computeShuffledPermutation_ok permutedOk).1
-  simp only [List.size_toArray, UInt64.toNat_ofNat', Nat.mod_eq_of_lt lengthLt] at small
-  exact exists_mem_getBeaconCommittee indicesFit seedOk (by
-    intro zero
-    rw [zero] at positive
-    simp at positive) slotsFit small fits active
-
 namespace Store
 
 variable {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
@@ -103,7 +43,7 @@ theorem ForwardReachableWith.mem_getCommitteesBetweenSlots_of_active_of_pq (pq :
     (anchorRing : RingHolds anchorState (getCurrentEpoch anchorState).toNat)
     -- The store runs every handler with the real signature checks, which the rule runs.
     (reached : Store.ForwardReachableWith config .bls anchorState anchorBlock store)
-    (window : RingWindow preset) (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (window : RingWindow preset)
     -- The ring of mixes is longer than the minimum lookahead plus two epochs.
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     {head : Root} {headState : BeaconState preset fork}
@@ -127,6 +67,10 @@ theorem ForwardReachableWith.mem_getCommitteesBetweenSlots_of_active_of_pq (pq :
       omega
     · exact positive
   have minOne : preset.MIN_SEED_LOOKAHEAD.toNat = 1 := by rw [window.1]; rfl
+  -- The longest lookahead exceeds the least one, so it is at least one epoch.
+  have maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := by
+    have := window.seedRoom
+    omega
   have posU : 0 < preset.SLOTS_PER_EPOCH := UInt64.lt_iff_toNat_lt.mpr positive
   have epochOf : ∀ slot : Slot, (computeEpochAtSlot preset slot).toNat =
       slot.toNat / preset.SLOTS_PER_EPOCH.toNat := fun slot => by
