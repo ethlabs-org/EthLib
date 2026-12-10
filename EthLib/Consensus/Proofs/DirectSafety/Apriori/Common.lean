@@ -1068,7 +1068,9 @@ theorem reservedReplay_consolidationRequest {fork : Fork} {s t : BeaconState pre
         ReservedFrame (config := config) (checks := checks) x high rounding
           ⟨fork, t⟩ ⟨fork, t⟩ (getCurrentEpoch t) (getCurrentEpoch t) queue owned owned ∧
         RetiredActivated t owned.retired ∧
-        EndpointCoverAll x ⟨fork, t⟩ owned ∧ FutureEffectiveCover x ⟨fork, t⟩ owned) :
+        EndpointCoverAll x ⟨fork, t⟩ owned ∧ FutureEffectiveCover x ⟨fork, t⟩ owned)
+    -- From PQ a re-switch breaks the endpoint cover; see `endpointCover_switch`.
+    (early : fork < .pq) :
     ∃ (queue' : List TaggedEntry) (calls' : List (IndexedDepartureCall preset config))
       (owned' : Ownership),
       ReservedReplay (config := config) (checks := checks) x high rounding
@@ -1228,7 +1230,7 @@ theorem reservedReplay_consolidationRequest {fork : Fork} {s t : BeaconState pre
       omega
     refine ⟨queue ++ [tag], [called], owned, by simpa only [List.append_nil] using replay, last,
       RetiredActivated.lifecycle (registryLifecycle_processConsolidationRequest ok) retired,
-      endpointCover_processConsolidationRequest compounding ok cover,
+      endpointCover_processConsolidationRequest compounding ok cover early,
       futureCover_queueConsolidation found active queued future, trace, sites, fresh, .inr ?_⟩
     -- The queued request appends one pending consolidation.
     have grown := congrArg List.length (queueConsolidation_pendingConsolidations queued)
