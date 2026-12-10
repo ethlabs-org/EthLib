@@ -59,34 +59,15 @@ def activeRise (before after : BeaconState preset fork) : ℕ :=
   ∑ i ∈ Finset.range after.validators.data.size,
     (attestingBalanceAt after i - attestingBalanceAt before i)
 
-/-- The effective balance of a validator unslashed and active in the state's epoch. -/
-def unslashedActiveBalanceAt (state : BeaconState preset fork) (v : ValidatorIndex) : ℕ :=
-  if v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset then balanceAt state v.toNat
+/-- The balance that the margin weighs at a validator in a store: its effective balance when the
+store reads it as a voter of fork choice in the state, and zero otherwise or when the read fails.
+
+Before PQ the voters are the unslashed active validators. -/
+def voterBalanceAt (store : Store preset fork) (state : BeaconState preset fork)
+    (v : ValidatorIndex) : ℕ :=
+  if v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map (·.1)).toFinset then
+    balanceAt state v.toNat
   else 0
-
-/-- An assumption on the runs from a source: a reserve covers their drift over four epochs.
-
-It asks of every state that a run reaches from the source, with an epoch at most four later.
-
-It asks only of a state where no honest validator is slashed.
-
-A run alone could slash them: it can carry any block that the honest keys could sign.
-
-Three times the fall of any honest validators' unslashed active stake counts.
-
-So does the rise of the active stake at each position, and the rise of the proposer score.
-
-Their sum is at most the reserve. -/
-def RunDriftReserve (source : BeaconState preset fork) (shift : ℕ) : Prop :=
-  ∀ (state : BeaconState preset fork) (score sourceScore : Gwei),
-    Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩) →
-    (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4 →
-    (∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false) →
-    computeProposerScore config state = .ok score →
-    computeProposerScore config source = .ok sourceScore →
-    ∀ p : Finset ValidatorIndex, (∀ v ∈ p, v ∈ J) →
-    3 * stake (fun v => unslashedActiveBalanceAt source v - unslashedActiveBalanceAt state v) p +
-      activeRise source state + (score.toNat - sourceScore.toNat) ≤ shift
 
 /-- A stake read at the positions of some indices is the sum over their distinct positions. -/
 private theorem stake_toNat_eq_sum (g : ℕ → ℕ) (indices : List ValidatorIndex) :
@@ -143,24 +124,81 @@ private theorem sum_attestingBalanceAt_le (before after : BeaconState preset for
     by_contra out
     exact ne (sub_attestingBalanceAt_of_le before after (by omega))
 
+/-- The balance that a store's window weight counts at a position of a state.
+
+Before PQ it is the balance of a validator active in the state's epoch. From PQ it is the balance
+of a voter of fork choice that the store reads in the state, and zero when that read fails. -/
+def windowBalanceAt (store : Store preset fork) (state : BeaconState preset fork) (i : ℕ) : ℕ :=
+  if pq : .pq ≤ fork then
+    if ((store.getForkChoiceIndices config state pq).toOption.getD []).any (·.toNat == i) then
+      balanceAt state i
+    else 0
+  else attestingBalanceAt state i
+
+/-- The window stake that a later state gains over an earlier one in a store, position by position.
+
+A position counts its rise only: a fall elsewhere does not offset it. -/
+def windowRise (store : Store preset fork) (before after : BeaconState preset fork) : ℕ :=
+  ∑ i ∈ Finset.range after.validators.data.size,
+    (windowBalanceAt (config := config) store after i -
+      windowBalanceAt (config := config) store before i)
+
+/-- Before PQ the window rise is the active rise. -/
+theorem windowRise_of_lt (before : fork < .pq) (store : Store preset fork)
+    (s t : BeaconState preset fork) :
+    windowRise (config := config) store s t = activeRise s t := by
+  have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
+  simp only [windowRise, activeRise, windowBalanceAt, notPq, ↓reduceDIte]
+
+/-- The window balance is zero at a position outside the registry. -/
+private theorem windowBalanceAt_of_le (store : Store preset fork) (state : BeaconState preset fork)
+    {i : ℕ} (out : state.validators.data.size ≤ i) :
+    windowBalanceAt (config := config) store state i = 0 := by
+  unfold windowBalanceAt
+  split
+  · have none : state.validators.data[i]? = none := Array.getElem?_eq_none out
+    split <;> simp [balanceAt, none]
+  · exact attestingBalanceAt_of_le state out
+
+/-- The window stake over a set of positions is at most the earlier one plus the rise. -/
+private theorem sum_windowBalanceAt_le (store : Store preset fork)
+    (before after : BeaconState preset fork) (S : Finset ℕ) :
+    ∑ i ∈ S, windowBalanceAt (config := config) store after i ≤
+      ∑ i ∈ S, windowBalanceAt (config := config) store before i +
+        windowRise (config := config) store before after := by
+  have step : ∑ i ∈ S, windowBalanceAt (config := config) store after i ≤
+      ∑ i ∈ S, windowBalanceAt (config := config) store before i +
+        ∑ i ∈ S, (windowBalanceAt (config := config) store after i -
+          windowBalanceAt (config := config) store before i) := by
+    rw [← Finset.sum_add_distrib]
+    exact Finset.sum_le_sum fun i _ => by omega
+  refine step.trans (Nat.add_le_add_left ?_ _)
+  exact Finset.sum_le_sum_of_ne_zero fun i _ ne => by
+    simp only [Finset.mem_range]
+    by_contra out
+    exact ne (by rw [windowBalanceAt_of_le store after (by omega), Nat.zero_sub])
+
 namespace Store
 
 variable {store : Store preset fork}
 
-/-- A range with a whole epoch weighs the active stake over the registry, at least one increment. -/
-private theorem weight_of_covered {head : Root} {state : BeaconState preset fork}
-    {first finish : Slot} {weight : Gwei}
+/-- Before PQ a range with a whole epoch weighs the active stake over the registry, at least one
+increment. -/
+private theorem weight_of_covered (before : fork < .pq) {head : Root}
+    {state : BeaconState preset fork} {first finish : Slot} {weight : Gwei}
     (covered : isFullValidatorSetCovered preset first finish = .ok true)
-    (weightOk : store.computeCommitteeWeightBetweenSlots head state first finish = .ok weight) :
+    (weightOk : store.computeCommitteeWeightBetweenSlots config head state first finish =
+      .ok weight) :
     weight.toNat = max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
       (∑ i ∈ Finset.range state.validators.data.size, attestingBalanceAt state i) := by
-  rw [EthLib.Consensus.Store.computeCommitteeWeightBetweenSlots_of_covered covered,
+  rw [EthLib.Consensus.Store.computeCommitteeWeightBetweenSlots_of_covered before covered,
     mapError_ok_iff] at weightOk
   unfold getTotalActiveBalance at weightOk
   obtain ⟨indices, checked, totalOk⟩ := bind_ok_iff.mp weightOk
   obtain ⟨-, -, value⟩ := getTotalBalance_ok_iff_stake.mp totalOk
   rw [value, stake_toNat_eq_sum]
   congr 1
+  have inRange := AttestingSetsInRange.of_lt before state
   have same : (Finset.range state.validators.data.size).filter
       (fun i => (state.validators.data[i]?).any
         (attestingAtPosition state (getCurrentEpoch state) i) = true) =
@@ -173,42 +211,39 @@ private theorem weight_of_covered {head : Root} {state : BeaconState preset fork
       | none => simp [found] at attesting
       | some validator =>
         simp only [found, Option.any_some] at attesting
-        -- The position fits 64 bits: from PQ the test asks it, before PQ the checked read does.
-        have fits : i < 2 ^ 64 := by
-          by_cases pq : Fork.pq ≤ fork
-          · simp only [attestingAtPosition, pq, ↓reduceIte, Bool.and_eq_true,
-              decide_eq_true_eq] at attesting
-            exact attesting.1
-          · exact lt_of_getActiveValidatorIndicesChecked_ok (Nat.lt_of_not_le pq) checked found
-              (by simpa [attestingAtPosition, pq, isActiveValidatorAtFork] using attesting)
+        have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
+        have fits : i < 2 ^ 64 := lt_of_getActiveValidatorIndicesChecked_ok before checked found
+          (by simpa [attestingAtPosition, notPq, isActiveValidatorAtFork] using attesting)
         have fits' : i.toUInt64.toNat = i := by
           rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' fits]
-        refine ⟨i.toUInt64, (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mpr
+        refine ⟨i.toUInt64, (mem_iff_of_getActiveValidatorIndicesChecked_ok inRange checked).mpr
           ⟨validator, by rw [fits']; exact found, ?_⟩, fits'⟩
         rw [← attestingAtPosition_index, fits']
         exact attesting
     · rintro ⟨v, member, rfl⟩
       obtain ⟨validator, found, attesting⟩ :=
-        (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mp member
+        (mem_iff_of_getActiveValidatorIndicesChecked_ok inRange checked).mp member
       exact ⟨(Array.getElem?_eq_some_iff.mp found).1,
         by simp [found, attestingAtPosition_index, attesting]⟩
   rw [← same, Finset.sum_filter]
   rfl
 
-/-- A range with committees weighs the active stake over their positions, from any state. -/
-private theorem weight_of_partial {head : Root} {state : BeaconState preset fork}
-    {first finish : Slot} {weight : Gwei} (empty : ¬ finish < first)
-    (whole : ¬ isFullValidatorSetCovered preset first finish = .ok true)
-    (weightOk : store.computeCommitteeWeightBetweenSlots head state first finish = .ok weight) :
-    ∃ participants, store.getCommitteesBetweenSlots head first finish = .ok participants ∧
+/-- Before PQ a range with committees weighs the active stake over their positions. -/
+private theorem weight_of_partial (before : fork < .pq) {head : Root}
+    {state : BeaconState preset fork} {first finish : Slot} {weight : Gwei}
+    (empty : ¬ finish < first) (whole : ¬ isFullValidatorSetCovered preset first finish = .ok true)
+    (weightOk : store.computeCommitteeWeightBetweenSlots config head state first finish =
+      .ok weight) :
+    ∃ participants, store.getCommitteesBetweenSlots config head first finish = .ok participants ∧
       weight.toNat = max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
         (∑ i ∈ participants.toList.toFinset.image (·.toNat), attestingBalanceAt state i) := by
   have notGt : ¬first > finish := empty
+  have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
   simp only [EthLib.Consensus.Store.computeCommitteeWeightBetweenSlots, bind_ok_iff, pure,
     Except.pure, Except.ok.injEq] at weightOk
   obtain ⟨⟨_, members⟩, weightOk, rfl⟩ := weightOk
-  simp only [EthLib.Consensus.Store.computeCommitteeWeightAndMembers, notGt, ↓reduceIte,
-    bind_ok_iff] at weightOk
+  simp only [EthLib.Consensus.Store.computeCommitteeWeightAndMembers, notGt, ↓reduceIte, notPq,
+    ↓reduceDIte, bind_ok_iff] at weightOk
   obtain ⟨covered, coveredOk, weightOk⟩ := weightOk
   cases covered
   · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok_iff, mapError_ok_iff,
@@ -238,7 +273,7 @@ private theorem weight_of_partial {head : Root} {state : BeaconState preset fork
       · intro member
         refine ⟨mem_of_filterM_ok activeOk member, ?_⟩
         obtain ⟨validator, found', attesting⟩ :=
-          EthLib.Consensus.Store.exists_attesting_of_attestsIn
+          EthLib.Consensus.Store.exists_attesting_of_attestsIn before
             (passes_of_mem_filterM_ok activeOk member)
         simp [found', attesting]
     have inj : ∀ a b : ValidatorIndex, a.toNat = b.toNat → a = b := fun a b same =>
@@ -248,22 +283,70 @@ private theorem weight_of_partial {head : Root} {state : BeaconState preset fork
     exact Finset.sum_congr rfl fun v _ => (attestingBalanceAt_index state v).symm
   · exact absurd coveredOk whole
 
-/-- A window weighs at most its weight from another source of balances plus the active rise.
+/-- From PQ a range weighs the store's voters among its committees' members, at least one
+increment, over the positions that the members name. -/
+private theorem weight_of_pq (pq : .pq ≤ fork) {head : Root} {state : BeaconState preset fork}
+    {first finish : Slot} {weight : Gwei} (empty : ¬ finish < first)
+    (weightOk : store.computeCommitteeWeightBetweenSlots config head state first finish =
+      .ok weight) :
+    ∃ participants, store.getCommitteesBetweenSlots config head first finish = .ok participants ∧
+      weight.toNat = max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+        (∑ i ∈ participants.toList.toFinset.image (·.toNat),
+          windowBalanceAt (config := config) store state i) := by
+  have notGt : ¬first > finish := empty
+  simp only [EthLib.Consensus.Store.computeCommitteeWeightBetweenSlots,
+    EthLib.Consensus.Store.computeCommitteeWeightAndMembers, notGt, ↓reduceIte, pq,
+    ↓reduceDIte, bind_ok_iff, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at weightOk
+  obtain ⟨_, ⟨found, foundOk, indices, indicesOk, total, totalOk, rfl⟩, rfl⟩ := weightOk
+  refine ⟨found, foundOk, ?_⟩
+  obtain ⟨-, -, value⟩ := getTotalBalance_ok_iff_stake.mp totalOk
+  rw [value]
+  congr 1
+  have inj : ∀ a b : ValidatorIndex, a.toNat = b.toNat → a = b := fun a b same =>
+    UInt64.toNat_inj.mp same
+  rw [Finset.sum_image fun a _ b _ => inj a b]
+  unfold stake
+  rw [List.toFinset_filter, Finset.sum_filter]
+  refine Finset.sum_congr rfl fun v _ => ?_
+  -- A member weighs when the store counts it as a voter.
+  have voter : indices.any (·.toNat == v.toNat) = indices.contains v := by
+    rw [Bool.eq_iff_iff, List.any_eq_true, List.contains_iff_mem]
+    constructor
+    · rintro ⟨x, member, same⟩
+      rw [beq_iff_eq] at same
+      rwa [← inj x v same]
+    · exact fun member => ⟨v, member, beq_self_eq_true _⟩
+  simp only [windowBalanceAt, pq, ↓reduceDIte, indicesOk, Except.toOption, Option.getD_some,
+    voter]
 
-Both weights read the same committees, from the head's chain. -/
-theorem computeCommitteeWeightBetweenSlots_le_add_activeRise {head : Root}
+/-- A window weighs at most its weight from another source of balances plus the window rise.
+
+Both weights read the same committees, from the head's chain, and the store's voters of fork
+choice in each state. -/
+theorem computeCommitteeWeightBetweenSlots_le_add_windowRise {head : Root}
     {before after : BeaconState preset fork} {first finish : Slot} {weight beforeWeight : Gwei}
-    (afterOk : store.computeCommitteeWeightBetweenSlots head after first finish = .ok weight)
-    (beforeOk : store.computeCommitteeWeightBetweenSlots head before first finish =
+    (afterOk : store.computeCommitteeWeightBetweenSlots config head after first finish =
+      .ok weight)
+    (beforeOk : store.computeCommitteeWeightBetweenSlots config head before first finish =
       .ok beforeWeight) :
-    weight.toNat ≤ beforeWeight.toNat + activeRise before after := by
+    weight.toNat ≤ beforeWeight.toNat + windowRise (config := config) store before after := by
   by_cases empty : finish < first
   · rw [EthLib.Consensus.Store.computeCommitteeWeightBetweenSlots_of_gt empty,
       Except.ok.injEq] at afterOk
     subst afterOk
     simp
+  by_cases pq : Fork.pq ≤ fork
+  · obtain ⟨participants, found, afterEq⟩ := weight_of_pq pq empty afterOk
+    obtain ⟨participants', found', beforeEq⟩ := weight_of_pq pq empty beforeOk
+    obtain rfl : participants' = participants := Except.ok.inj (found'.symm.trans found)
+    rw [afterEq, beforeEq]
+    have rise := sum_windowBalanceAt_le (config := config) store before after
+      (Finset.image (·.toNat) participants'.toList.toFinset)
+    omega
+  have early : fork < .pq := Nat.lt_of_not_le pq
+  rw [windowRise_of_lt early]
   by_cases whole : isFullValidatorSetCovered preset first finish = .ok true
-  · rw [weight_of_covered whole afterOk, weight_of_covered whole beforeOk]
+  · rw [weight_of_covered early whole afterOk, weight_of_covered early whole beforeOk]
     have rise := sum_attestingBalanceAt_le before after (Finset.range after.validators.data.size)
     have shrink : ∑ i ∈ Finset.range after.validators.data.size, attestingBalanceAt before i ≤
         ∑ i ∈ Finset.range before.validators.data.size, attestingBalanceAt before i :=
@@ -272,8 +355,8 @@ theorem computeCommitteeWeightBetweenSlots_le_add_activeRise {head : Root}
         by_contra out
         exact ne (attestingBalanceAt_of_le before (by omega))
     omega
-  obtain ⟨participants, found, afterEq⟩ := weight_of_partial empty whole afterOk
-  obtain ⟨participants', found', beforeEq⟩ := weight_of_partial empty whole beforeOk
+  obtain ⟨participants, found, afterEq⟩ := weight_of_partial early empty whole afterOk
+  obtain ⟨participants', found', beforeEq⟩ := weight_of_partial early empty whole beforeOk
   obtain rfl : participants' = participants := Except.ok.inj (found'.symm.trans found)
   rw [afterEq, beforeEq]
   have rise := sum_attestingBalanceAt_le before after
@@ -281,6 +364,33 @@ theorem computeCommitteeWeightBetweenSlots_le_add_activeRise {head : Root}
   omega
 
 end Store
+
+/-- An assumption on the runs from a source: a reserve covers their drift over four epochs.
+
+It asks of every state that a run reaches from the source, with an epoch at most four later, and of
+every store that reads the voters of fork choice in that state.
+
+It asks only of a state where no honest validator is slashed.
+
+A run alone could slash them: it can carry any block that the honest keys could sign.
+
+Three times the fall of any honest validators' voter stake counts.
+
+So does the rise of the window stake at each position, and the rise of the proposer score.
+
+Their sum is at most the reserve. -/
+def RunDriftReserve (source : BeaconState preset fork) (shift : ℕ) : Prop :=
+  ∀ (store : Store preset fork) (state : BeaconState preset fork) (score sourceScore : Gwei),
+    (∃ balances, store.forkChoiceBalances config state = .ok balances) →
+    Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩) →
+    (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4 →
+    (∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false) →
+    computeProposerScore config state = .ok score →
+    computeProposerScore config source = .ok sourceScore →
+    ∀ p : Finset ValidatorIndex, (∀ v ∈ p, v ∈ J) →
+    3 * stake (fun v => voterBalanceAt (config := config) store source v -
+        voterBalanceAt (config := config) store state v) p +
+      windowRise (config := config) store source state + (score.toNat - sourceScore.toNat) ≤ shift
 
 /-- A set's stake falls by at most the fall over any larger set. -/
 private theorem stake_le_add_fall (before after : ValidatorIndex → ℕ)
@@ -312,7 +422,14 @@ theorem Execution.windowMarginDriftNear_of_runDriftReserve {anchor : Store prese
     (sourceOk : ((e.world n).state u).checkpointState checkpoint = .ok source)
     (onChain : SourceOnParentChain ((e.world n).state u) checkpoint parentRoot parent)
     {shift : ℕ}
-    (reserve : RunDriftReserve (config := config) (checks := checks) (J := J) source shift) :
+    (reserve : RunDriftReserve (config := config) (checks := checks) (J := J) source shift)
+    -- From PQ each honest store reads its justified state's voters of fork choice.
+    --
+    -- HistoricalTransport's open `CheckpointVoterTotalsRead` (r886) gives it.
+    (voterReads : .pq ≤ fork → ∀ w ∈ J, ∀ k (state : BeaconState preset fork),
+      (e.world k).time ≤ last →
+      ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state →
+      ∃ balances, ((e.world k).state w).forkChoiceBalances config state = .ok balances) :
     WindowMarginDriftNear (e := e) parentRoot parent n last checkpoint source shift ∨
       HonestCollision (e := e) last := by
   by_cases collision : HonestCollision (e := e) last
@@ -342,19 +459,28 @@ theorem Execution.windowMarginDriftNear_of_runDriftReserve {anchor : Store prese
     rcases kept with ⟨-, rfl⟩ | ⟨-, _, -, processed⟩
     · exact baseClean
     · exact (slashedFlagAt_processSlots processed v.toNat).trans baseClean
-  have reserved := reserve state score sourceScore run gap clean scoreOk sourceScoreOk
-    (p ∪ q) honest
-  -- The window weighs at most its source weight plus the active rise.
-  have windowLe := Store.computeCommitteeWeightBetweenSlots_le_add_activeRise maximumOk
+  -- The receiver reads its justified state's voters: before PQ always, from PQ by `voterReads`.
+  have read : ∃ balances, ((e.world k).state w).forkChoiceBalances config state = .ok balances := by
+    by_cases pq : Fork.pq ≤ fork
+    · exact voterReads pq w hw k state high stateOk
+    · exact Store.forkChoiceBalances_exists_of_lt (Nat.lt_of_not_le pq) state
+  have reserved := reserve ((e.world k).state w) state score sourceScore read run gap clean scoreOk
+    sourceScoreOk (p ∪ q) honest
+  -- The window weighs at most its source weight plus the window rise.
+  have windowLe := Store.computeCommitteeWeightBetweenSlots_le_add_windowRise maximumOk
     sourceMaximumOk
-  -- Each honest set's unslashed stake falls by at most the fall of the two sets together.
-  have fallP := stake_le_add_fall (unslashedActiveBalanceAt source)
-    (unslashedActiveBalanceAt state) (s := p) (t := p ∪ q) Finset.subset_union_left
-  have fallQ := stake_le_add_fall (unslashedActiveBalanceAt source)
-    (unslashedActiveBalanceAt state) (s := q) (t := p ∪ q) Finset.subset_union_right
-  show 2 * stake (unslashedActiveBalanceAt source) p + stake (unslashedActiveBalanceAt source) q +
+  -- Each honest set's voter stake falls by at most the fall of the two sets together.
+  have fallP := stake_le_add_fall (voterBalanceAt (config := config) ((e.world k).state w) source)
+    (voterBalanceAt (config := config) ((e.world k).state w) state) (s := p) (t := p ∪ q)
+    Finset.subset_union_left
+  have fallQ := stake_le_add_fall (voterBalanceAt (config := config) ((e.world k).state w) source)
+    (voterBalanceAt (config := config) ((e.world k).state w) state) (s := q) (t := p ∪ q)
+    Finset.subset_union_right
+  show 2 * stake (voterBalanceAt (config := config) ((e.world k).state w) source) p +
+      stake (voterBalanceAt (config := config) ((e.world k).state w) source) q +
       maximum.toNat + score.toNat ≤
-    2 * stake (unslashedActiveBalanceAt state) p + stake (unslashedActiveBalanceAt state) q +
+    2 * stake (voterBalanceAt (config := config) ((e.world k).state w) state) p +
+      stake (voterBalanceAt (config := config) ((e.world k).state w) state) q +
       sourceMaximum.toNat + sourceScore.toNat + shift
   omega
 
