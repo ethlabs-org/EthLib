@@ -757,6 +757,30 @@ theorem chainConditions_pqMainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^
   · simp only [RunStart.mainnet, longest]
     omega
 
+/-- PQ `get_base_reward_per_increment` reads all active stake, including stake outside the set.
+Under the epoch-end floor the count estimate leaves 126,202,880 Gwei in the epoch allowance. -/
+theorem epochOrbitFits_of_floor_pqMainnet {fork : Fork} {state : BeaconState Preset.mainnet fork}
+    (pq : .pq ≤ fork) (floor : TotalActiveFloor Config.mainnet state)
+    {prev : AttestingSet Preset.mainnet} {total per : Gwei}
+    (read : getAttestingSet state pq (getPreviousEpoch state) = .ok prev)
+    (rewardTotal : getBaseRewardTotal Config.mainnet state = .ok total)
+    (perOk : getBaseRewardPerIncrement Preset.mainnet total = .ok per)
+    (budgeted : total.toNat ≤ 2 ^ 57) :
+    orbitIssuance prev.orbitCandidateCount.toNat (8192 * per.toNat) ≤ 10495873797120 := by
+  have countFloor := floor pq _ (.inl rfl) _ _ read rewardTotal
+  have product := count_mul_perIncrement_le (key := 64000000000) (by decide : 0 < 16000000000) countFloor
+  have perValue := toNat_getBaseRewardPerIncrement perOk
+  change per.toNat = 64000000000 / total.toNat.sqrt at perValue
+  rw [← perValue] at product
+  have root : Nat.sqrt (2 ^ 57) = 379625062 := (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+  have rootLe := Nat.sqrt_le_sqrt budgeted
+  rw [root] at rootLe
+  have paired : prev.orbitCandidateCount.toNat * per.toNat ≤ 1518500260 := by omega
+  -- The cap in increments is divisible by 64, so the count side loses no precision here.
+  have scaled : 8192 * per.toNat * 54 / 64 = per.toNat * 6912 := by omega
+  rw [orbitIssuance, scaled, ← Nat.mul_assoc]
+  omega
+
 /-- The orbit charge of a block is within `orbitFloorBound` under `TotalActiveFloor`, at the states
 before and after the block (a scenario assumption, PQ-FORK r981).
 
