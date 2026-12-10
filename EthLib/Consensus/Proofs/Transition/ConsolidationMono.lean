@@ -813,6 +813,9 @@ theorem runCharged_advanceSlotAcross {epochCharge : Nat}
     rw [Nat.zero_mul, Nat.add_zero]
     exact high
 
+-- Temporary until the r808 mirror (#13/7571254711): the upgrade will carry the queue end again.
+--
+-- This statement then returns to `post end = pre end`, and `runCharged_crossing` comes back.
 /-- The upgrade from Heze to PQ restarts the end of the consolidation queue and keeps the slot.
 
 The restart sets the end to the first activation-exit epoch of the upgrade epoch.
@@ -843,6 +846,8 @@ theorem upgradeToPq_earliestConsolidationEpoch {pre : BeaconState preset .hegota
   revert firstOk
   cases computeActivationExitEpoch preset (getCurrentEpoch mid) <;>
     simp [liftAccessor, liftArith, Except.mapError]
+
+-- `runCharged_crossing` is retired until the r808 mirror (#13/7571254711), with the restart above.
 
 /-- From PQ, a block step charges the end of the queue at most `blockCharge`. -/
 theorem runCharged_block {epochCharge : Nat} {fork : Base.Fork} {s t : BeaconState preset fork}
