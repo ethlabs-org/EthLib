@@ -3779,3 +3779,23 @@ See the [r1006 form](https://github.com/ethlabs-org/workbench/issues/14#issuecom
 `OrbitV2Control` uses 36-byte preregistered keys and 72-byte validator registration data.
 It still shows the two different late registrations at eligibility epoch 13 with finality at epoch 10.
 See [the width form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7587430272).
+
+## Direct accountable safety bounds core stake at PQ
+
+At ring spec `613c2731b` a quorum counts the core of its target epoch, so direct accountable safety at PQ bounds the unslashed core stake at `x`, not the active stake.
+The Lean bound subtracts the observed drift of the two tails (`derivedDrift`), measured on those sets.
+The target conclusion of [r1015](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7590801502), a third of the core stake slashable less core churn including refills, waits for the a priori bound `AccountableDriftBoundPq`.
+The [r1009 form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7590544782) and its [addendum](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7590713749) give the changes, and r1008 gives the FFG readers that it reads.
+
+- `refKeys` is the unslashed keys of `justificationVoters` at the current epoch, and `recentRefKeys` adds the previous epoch's. At PQ these are the current core and the current and previous cores. `refKeys_of_lt` and `recentRefKeys_of_lt` give `unslashedKeys` and `recentKeys` before PQ.
+- `quorum_voters_recent` and `view_voters_recent` conclude `⊆ recentRefKeys`.
+- `accountableKeys`, `AccountableOrHashEvidence`, `stateDriftOn` and the reference subset of `accountable_safety_at_calls_reference` read `refKeys` and `recentRefKeys`. The weights are still effective balances.
+- `ReducedIdentity` requires `c ⊆ refKeys x` and `c ∩ recentRefKeys y = ∅`, and `reducedDrift` measures `refKeys x \ c`. Neither has a fork guard.
+- `ReducedTransferProducer` bounds the stake of `refKeys x \ c`. It has no fork guard ([r1020](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7592687718) item 2).
+- `signedConflictKeys` filters `refKeys x`, and `accountable_safety_signed` and `accountable_safety_signed_third` bound `stake (refKeys x)`. They have no fork guard. The `_of_beforePq` variants keep `unslashedKeys` through `refKeys_of_lt` (r1020 item 3).
+- `StakeMovement.stake_le_add_referenceLoss` takes its honest validators among the current FFG voters (`justificationVoters`) at `x` and at `w`, in place of the active validators. It has no fork guard ([r1020](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7592687718) item 1). From PQ an orbit-only honest validator can lose balance with the core unchanged, so a bound over the active validators fails against the core `referenceLoss` ([form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7591544194)). Its reader `quorum_of_stakeMargin` is before Gloas, where the voters are the active validators. The private `MarginFall.fall_le_loss_add_boundary` takes `fork < .pq`, which its caller has.
+
+An arithmetic counterexample, not a checked trace, shows that a bound on the active stake fails at PQ.
+Take a core {A} of 32 ETH and an orbit {B} of 2048 ETH, where A double-votes and the core is stable.
+The active-stake form of `AccountableOrHashEvidence` then states 2080 ≤ 96.
+A window that crosses the upgrade stays true, because its drift charges the keys that leave the reference set.

@@ -164,6 +164,8 @@ theorem boundaryStake_le_cohort (y : ForkedBeaconState preset)
     intro v member
     exact effectiveWeight_of_member unique (List.mem_filter.mp member).1
   unfold boundaryStake Models.stake
+  -- Before PQ the boundary voters are the recent keys that are not active.
+  rw [boundaryKeys_of_lt y.state (Nat.lt_trans early (by decide))]
   refine (Finset.sum_le_sum_of_subset_of_nonneg selected (fun _ _ _ => Nat.zero_le _)).trans ?_
   rw [List.sum_toFinset _ distinct, List.map_map]
   change (cohort.map fun v => effectiveWeight y.state v.pubkey).sum ≤ _
