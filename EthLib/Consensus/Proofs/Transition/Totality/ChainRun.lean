@@ -771,6 +771,13 @@ theorem PqBlockCharge.of_floor {fork : Fork} {forked : ForkedBeaconState preset}
       orbitFlagBound_le_floor ejection facts.1 facts.2.1 facts.2.2,
     orbitFlagBound_le_floor ejection (afterFloor pq).1 (afterFloor pq).2.1 (afterFloor pq).2.2⟩
 
+/-- The mainnet chain starts with zero scores, and block spending leaves that bound unchanged. -/
+theorem rewardsFitRoot_pqChainMainnet (fork : Fork) (startEpoch : Nat) (spent : ChainSpend) :
+    RewardsFitRoot Preset.mainnet Config.mainnet (capMaxAt Preset.mainnet fork).toNat (2 ^ 57)
+      (((RunStart.mainnet startEpoch).spend spent).scores) 0 :=
+  { rewardsFitRoot_mainnet fork (slack := 0) (by decide) with
+    scorePenalty := by simp [RunStart.spend, RunStart.mainnet] }
+
 /-- On mainnet, after a chain of blocks that may be at PQ, the advance succeeds, over 2078 epochs.
 
 The chain's blocks charge the orbit within `orbitFloorBound` at the 8192 ETH cap, which
