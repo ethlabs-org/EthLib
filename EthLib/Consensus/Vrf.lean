@@ -12,11 +12,11 @@ From PQ, each validator commits to a Merkle tree of secrets, one leaf per slot, 
 
 A proposer reveals the secret of its slot with the branch of its leaf, in place of a BLS reveal.
 
-Every hash of the tree is Keccak-256, and every index is 8 bytes, little-endian.
+Each tree hash is 36 bytes from SHAKE256, and each index is 8 bytes, little-endian.
 
-[EIP-8530][eip-8530] specifies the change, and these definitions state the tree.
+[PQ beacon chain][pq] specifies `compute_vrf_leaf` and `is_valid_vrf_proof`.
 
-[eip-8530]: https://github.com/ethereum/EIPs/blob/94433ac718cc93de3a0cc1ce674c019ccd4d1d5f/EIPS/eip-8530.md#randao-reveals
+[pq]: https://github.com/ethlabs-org/consensus-specs/blob/32f1f010f73fde5ac5cfa3e983828cf42fb2fc35/specs/_features/pq/beacon-chain.md#new-compute_vrf_leaf
 -/
 
 @[expose] public section
@@ -25,35 +25,36 @@ namespace EthLib.Consensus
 
 open Base
 
-/-- The depth of the tree of a VRF root: `2^31` leaves. -/
-def VRF_TREE_DEPTH : UInt64 := 31
+/-- The depth of the tree of a VRF root: `2^32` leaves. -/
+def VRF_TREE_DEPTH : UInt64 := 32
+
+/-- The 36-byte root of a validator's VRF tree. -/
+abbrev VRFRoot := Vector UInt8 36
 
 /-- The bytes `VRF_LEAF` in ASCII, hashed before the secret of a leaf. -/
 def VRF_LEAF_DOMAIN : ByteArray := "VRF_LEAF".toUTF8
 
 /-- A reveal: the secret of a slot, then the branch of its leaf, from the leaf up. -/
-abbrev VRFProof := Vector Bytes32 (VRF_TREE_DEPTH.toNat + 1)
+abbrev VRFProof := Vector (Vector UInt8 36) (VRF_TREE_DEPTH.toNat + 1)
 
 /-- The leaf at an index of a tree of secrets, which commits to the secret and to the index.
 
 So two leaves of one tree hash different bytes, even when their secrets are equal. -/
-def computeVrfLeaf (secret : Bytes32) (index : UInt64) : Bytes32 :=
-  -- `H("VRF_LEAF" || secret || LE_8(index))`, with `H` Keccak-256.
-  Cryptography.Hash.Keccak.keccak256
-    (VRF_LEAF_DOMAIN ++ ⟨secret.toArray⟩ ++ ⟨(ByteOrder.toLE 8 index.toNat).toArray⟩)
+def computeVrfLeaf (secret : Vector UInt8 36) (index : UInt64) : VRFRoot :=
+  Cryptography.Hash.Keccak.shake256
+    (VRF_LEAF_DOMAIN ++ packBytes secret ++ packBytes (ByteOrder.toLE 8 index.toNat)) 36
 
 /-- The node of a tree of secrets above two children: the hash of the left one, then the right. -/
-def hashVrfChildren (left right : Bytes32) : Bytes32 :=
-  -- `H(left || right)`, with `H` Keccak-256.
-  Cryptography.Hash.Keccak.keccak256 ⟨left.toArray ++ right.toArray⟩
+def hashVrfChildren (left right : VRFRoot) : VRFRoot :=
+  Cryptography.Hash.Keccak.shake256 (packBytes left ++ packBytes right) 36
 
 /-- Whether a reveal opens, under a VRF root, the leaf at the index of a slot.
 
-The leaf commits to the whole slot, and the low 31 bits of the slot choose the path. -/
-def isValidVrfProof (vrfRoot : Bytes32) (slot : UInt64) (proof : VRFProof) : Bool :=
+The leaf commits to the whole slot, and the low 32 bits of the slot choose the path. -/
+def isValidVrfProof (vrfRoot : VRFRoot) (slot : UInt64) (proof : VRFProof) : Bool :=
   -- The leaf of the secret `proof_0` at index `slot`.
   let leaf := computeVrfLeaf proof[0] slot
-  -- For each height `h < 31`, with `H` Keccak-256:
+  -- For each height `h < 32`, with `H` the 36-byte SHAKE256 hash:
   --
   -- `v = H(proof_(h+1) || v)` if bit `h` of the slot is 1, else `v = H(v || proof_(h+1))`.
   let rebuilt := (Cryptography.Merkle.climb (m := Id)

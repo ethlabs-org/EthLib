@@ -267,12 +267,12 @@ def VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE : Vector UInt8 1 := #v[0x05]
 [EIP-8483]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8483.md#consensus-layer -/
 def BUILDER_PQ_REGISTRATION_REQUEST_TYPE : Vector UInt8 1 := #v[0x06]
 
-/-- From Heze: the 16 bytes that open the PQ data of a consolidation into another validator.
+/-- From Heze: the 24 bytes that open the PQ data of a consolidation into another validator.
 
-The other 48 bytes are the BLS public key of that validator, as [b002504af] defines.
+The other 48 bytes are the BLS public key of that validator, as [the Heze spec] defines.
 
-[b002504af]: https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/heze/beacon-chain.md#misc -/
-def PQ_CONSOLIDATION_PREFIX : Vector UInt8 16 := Vector.replicate 16 0
+[the Heze spec]: https://github.com/ethlabs-org/consensus-specs/blob/32f1f010f73fde5ac5cfa3e983828cf42fb2fc35/specs/heze/beacon-chain.md#misc -/
+def PQ_CONSOLIDATION_PREFIX : Vector UInt8 24 := Vector.replicate 24 0
 
 /-- From PQ: the type byte of a validator preregistration request. -/
 def VALIDATOR_PREREGISTRATION_REQUEST_TYPE : Vector UInt8 1 := #v[0x07]

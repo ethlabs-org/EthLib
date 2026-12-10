@@ -913,8 +913,7 @@ def keccak512 (msg : ByteArray) : Vector UInt8 DIGEST_LEN_512 :=
 
 SHAKE256 appends four domain bits before `pad10*1` and uses a 136-byte rate. -/
 def shake256 (msg : ByteArray) (n : Nat) : Vector UInt8 n :=
-  -- The domain bits and first padding bit form 0x1f.
-  -- This takes the place of 0x01 in Keccak's padding, including when it shares the last byte.
+  -- Set the domain bits without disturbing either bit of Keccak's existing padding.
   let pad := padding RATE_256 msg.size
   let padded := msg ++ ⟨pad.data.modify 0 (· ||| 0x1e)⟩
   let state := (Internal.absorbBlocks (m := Id) keccakF RATE_256
@@ -939,7 +938,8 @@ where
         (lanes[i.val / 8]'(by have := i.isLt; unfold RATE_256 at this; omega) >>>
           (8 * (i.val % 8)).toUInt64).toUInt8
       let next := if k = 0 then s else keccakF s
-      (squeeze k next (out ++ block)).cast (by rw [Nat.add_assoc, Nat.add_comm RATE_256, Nat.succ_mul])
+      (squeeze k next (out ++ block)).cast (by
+        rw [Nat.add_assoc, Nat.add_comm RATE_256, Nat.succ_mul])
 
 /-! ## Incremental hashing
 
