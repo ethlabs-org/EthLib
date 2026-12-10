@@ -777,18 +777,6 @@ private theorem epochReplayAction_slashing_credit {fork : Fork} (k : EpochStage)
       · obtain rfl := List.mem_singleton.mp new
         exact absurd source (by simp)
     · exact unchanged ok
-  -- From PQ the reserve rewards record one reserve event.
-  case reserveRewards =>
-    simp only [epochReplayAction] at ok
-    split at ok
-    · simp only [recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
-      obtain ⟨_, _, _, _, rfl⟩ := ok
-      intro e member source
-      rcases List.mem_append.mp member with old | new
-      · exact held e old source
-      · obtain rfl := List.mem_singleton.mp new
-        exact absurd source (by simp)
-    · exact unchanged ok
   all_goals
     simp only [epochReplayAction] at ok
     exact unchanged ok
@@ -1745,7 +1733,15 @@ private theorem processDeposit_one_key {f : Fork} {before : f < .hegota}
       rw [actualBalanceAt_increaseBalance raised i, same i,
         ite_eq_right_of_eq_false _ _ (eq_false (Ne.symm ne))]
       omega
-    · obtain ⟨k, kept⟩ := addValidatorToRegistry_one_key added
+    · -- Before Electra the added validator is the whole result.
+      obtain ⟨added, addedOk, result⟩ := added
+      have after : t = added := by
+        have notPq : ¬ .pq ≤ f := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
+        rcases result with rfl | ⟨_, _, pq, _⟩ | ⟨_, _, _, pq, _⟩
+        · rfl
+        all_goals exact absurd pq notPq
+      subst after
+      obtain ⟨k, kept⟩ := addValidatorToRegistry_one_key addedOk
       refine ⟨k, fun i ne => le_of_eq ?_⟩
       rw [← same i]
       simp only [actualBalanceAt, kept i ne]
@@ -3020,13 +3016,16 @@ theorem validator_of_flag {state : BeaconState preset fork} {i : ℕ} {f : Valid
 
 /-- A voter active at the epoch of a state holds a validator there that is active at that epoch. -/
 theorem active_of_activeVoters {s : BeaconState preset fork} (indexable : s.RegistryIndexable)
-    {v : ValidatorIndex} (member : v ∈ activeVoters s) :
+    (early : fork < .pq) {v : ValidatorIndex} (member : v ∈ activeVoters s) :
     ∃ w, s.validators.data[v.toNat]? = some w ∧
       isActiveValidator w (getCurrentEpoch s) = true := by
   have listed : v ∈ getActiveValidatorIndices s (getCurrentEpoch s) := by
     simpa [activeVoters] using member
-  obtain ⟨w, found, attesting⟩ := (mem_getActiveValidatorIndices_of_indexable indexable).mp listed
-  exact ⟨w, found, isActiveValidator_of_isAttestingAtFork found attesting⟩
+  -- Before PQ an index is active when its validator is, so the attesting sets are not read.
+  have sets := AttestingSetsWellFormed.of_lt early s
+  obtain ⟨w, found, attesting⟩ :=
+    (mem_getActiveValidatorIndices_of_indexable indexable sets.inRange).mp listed
+  exact ⟨w, found, isActiveValidator_of_isAttestingAtFork sets.active found attesting⟩
 
 end Internal
 

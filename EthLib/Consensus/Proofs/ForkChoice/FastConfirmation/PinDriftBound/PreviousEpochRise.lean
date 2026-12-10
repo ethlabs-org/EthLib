@@ -326,7 +326,7 @@ private theorem charge_flip (h : Setting config checks g split fin pulled anc co
     Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps r.chainSteps)
   obtain ⟨kindC, -, -⟩ := Internal.capAt_kind (z := cs) h i inside
   obtain ⟨kindA, -, -⟩ := Internal.capAt_kind (z := as) h i insideA
-  have capMono := Internal.cap_le_cap_of_run h.caps r i
+  have capMono := Internal.cap_le_cap_of_run h.caps h.beforePq r i
   have minMax := UInt64.le_iff_toNat_le.mp h.caps.compounding
   have capC : PinTerms.capAt (⟨fork, cs⟩ : ForkedBeaconState preset) i =
       preset.MIN_ACTIVATION_BALANCE.toNat := by omega
@@ -554,7 +554,7 @@ private theorem charge_rise_fold (h : Setting config checks g split fin pulled a
   · rw [Run.balancePath_append] at hz
     rcases List.mem_append.mp hz with head | tail
     · simp only [Run.balancePath, List.mem_append, List.mem_singleton] at head
-      have capA := Internal.cap_le_cap_of_run h.caps (Run.nil.snoc step) i
+      have capA := Internal.cap_le_cap_of_run h.caps h.beforePq (Run.nil.snoc step) i
       rcases head with rfl | onStep
       · exact capA
       · rcases stepPath z onStep with rfl | rfl
@@ -818,7 +818,7 @@ private theorem charge_effective_bound_of
           (registryGrows_of_chainSteps (Run.nil.snoc step : Run config checks a b).chainSteps)
       obtain ⟨_, foundB⟩ : ∃ w, b.state.validators.data[v.toNat]? = some w :=
         ⟨_, Array.getElem?_eq_getElem insideB⟩
-      have capMono := Internal.cap_le_cap_of_run h.caps (Run.nil.snoc step : Run config checks a b)
+      have capMono := Internal.cap_le_cap_of_run h.caps h.beforePq (Run.nil.snoc step : Run config checks a b)
         v.toNat
       obtain ⟨capAmin, large⟩ : PinTerms.capAt a v.toNat = preset.MIN_ACTIVATION_BALANCE.toNat ∧
           preset.MIN_ACTIVATION_BALANCE.toNat < PinTerms.capAt b v.toNat := by
@@ -1790,7 +1790,7 @@ private theorem beyond_key (h : Setting config checks g split fin pulled anc cou
   have grows : split.validators.data.size ≤ pulled.validators.data.size :=
     registryGrows_of_chainSteps toPulled.chainSteps
   have activated :=
-    Internal.activated_of_activeVoters h.countedIndexable (Finset.mem_filter.mp member).1
+    Internal.activated_of_activeVoters h.countedIndexable h.beforePq (Finset.mem_filter.mp member).1
   have absent := Nat.le_trans grows created
   -- the key is beyond R's registry, so its flow gain is charged while the rate is low
   have notPosition : v.toNat ∉ (pinTerms config pulled anc fin).positions := by
@@ -1890,7 +1890,7 @@ private theorem created_slots_le (h : Setting config checks g split fin pulled a
   rcases Finset.mem_union.mp hv with inK6 | inCS
   · obtain ⟨member, beyond⟩ := Finset.mem_filter.mp inK6
     exact deposit v
-      (Internal.activated_of_activeVoters h.countedIndexable (Finset.mem_filter.mp member).1)
+      (Internal.activated_of_activeVoters h.countedIndexable h.beforePq (Finset.mem_filter.mp member).1)
       (Nat.le_trans grows beyond)
   · obtain ⟨member, active⟩ := Finset.mem_filter.mp inCS
     obtain ⟨w, found, isActive⟩ := isActiveAt_eq_true_iff.mp active

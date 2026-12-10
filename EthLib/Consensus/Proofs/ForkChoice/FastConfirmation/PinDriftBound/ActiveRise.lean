@@ -2025,7 +2025,7 @@ private theorem key_core_frozen_from (h : Setting config checks g split fin pull
     intro S ceiling
     exact start_le_round
       (((toFin.append toC).invariant h.genesis.invariant).effective_aligned h.aligned v.toNat)
-      (Internal.effective_le_cap_at (toFin.append toC) h.genesis h.caps v.toNat) (by omega)
+      (Internal.effective_le_cap_at (toFin.append toC) h.genesis h.caps h.beforePq v.toNat) (by omega)
       (start.imp_left And.right)
   -- on the headroom of C's cap, which R's cap may not reach, the cap adds to the rounded credits
   have cappedY : Df * ((11 * q + 9) / 10 + 3) < preset.EFFECTIVE_BALANCE_INCREMENT.toNat →
@@ -2056,13 +2056,13 @@ private theorem key_core_frozen_from (h : Setting config checks g split fin pull
       have aligned := Internal.capAt_aligned h.aligned (z := (⟨fork, pulled⟩ : ForkedBeaconState
         preset))
         electra foundP
-      have capSP := Internal.cap_le_cap_of_run h.caps tail v.toNat
+      have capSP := Internal.cap_le_cap_of_run h.caps h.beforePq tail v.toNat
       have stay2 := Internal.key_stay_to h toC fromC tailC v.toNat inside
         (PinTerms.capAt (⟨fork, pulled⟩ : ForkedBeaconState preset) v.toNat +
           (Cr + (gc + (D * q + D))))
         (fun z member => by
           rcases onSharedOrTail member with inR | later
-          · have := Internal.capCeil_path (fromC.append tail) h.caps (Nat.le_refl _) v.toNat
+          · have := Internal.capCeil_path (fromC.append tail) h.caps h.beforePq (Nat.le_refl _) v.toNat
               z inR
             omega
           · have := bound0 z later
@@ -2077,11 +2077,11 @@ private theorem key_core_frozen_from (h : Setting config checks g split fin pull
           (Cr + (gc + (D * q + D)))) % preset.EFFECTIVE_BALANCE_INCREMENT.toNat =
           (Cr + (gc + (D * q + D))) % preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
         rw [Nat.add_mod, aligned, Nat.zero_add, Nat.mod_mod]
-      have atC := Internal.effective_le_cap_at (toFin.append toC) h.genesis h.caps v.toNat
+      have atC := Internal.effective_le_cap_at (toFin.append toC) h.genesis h.caps h.beforePq v.toNat
       have atPulled := Internal.effective_le_cap_at (toFin.append (toC.append (fromC.append tail)))
         h.genesis
-        h.caps v.toNat
-      have capCP := Internal.cap_le_cap_of_run h.caps (fromC.append tail) v.toNat
+        h.caps h.beforePq v.toNat
+      have capCP := Internal.cap_le_cap_of_run h.caps h.beforePq (fromC.append tail) v.toNat
       rw [capFor]
       rcases stay2 with ⟨-, same⟩ | ⟨-, -, atMost⟩
       · show effectiveAt (⟨fork, ending⟩ : ForkedBeaconState preset) v.toNat ≤ _
@@ -2224,9 +2224,9 @@ theorem registry_frozen (h : Setting config checks g split fin pulled anc counte
       rcases start with ⟨within, atFin⟩ | floorC
       · exact absurd ⟨⟨lt, le⟩, within, atFin⟩ leftShort
       · obtain ⟨toFin⟩ := h.toFin
-        have capped := Internal.effective_le_cap_at (toFin.append toC) h.genesis h.caps
+        have capped := Internal.effective_le_cap_at (toFin.append toC) h.genesis h.caps h.beforePq
           v.toNat
-        have capsLater := Internal.cap_le_cap_of_run h.caps (fromC.append tail) v.toNat
+        have capsLater := Internal.cap_le_cap_of_run h.caps h.beforePq (fromC.append tail) v.toNat
         have forOf := Internal.capAt_le_capFor config pulled anc fin v.toNat
           ((Internal.capAt_le_capMax (z := ⟨fork, pulled⟩) h.caps h.electra v.toNat).trans
             (Internal.capMaxAt_le_electra h.caps h.beforePq))
@@ -2435,7 +2435,7 @@ private theorem key_core_created (h : Setting config checks g split fin pulled a
   -- The kept arm bounds the key's gain rate, which is the rate that bound reads.
   classical
   by_cases absent : split.validators.data.size ≤ v.toNat
-  · have activated := Internal.activated_of_quorum h.countedIndexable voter
+  · have activated := Internal.activated_of_quorum h.countedIndexable h.beforePq voter
     have core := Internal.created_key_ceiling (events := events) (eventsF := eventsF) h tail fromFin
         tailC
       highC endEpochC replayedC activated absent
@@ -2705,7 +2705,7 @@ theorem stayingRiseCost_le (h : Setting config checks g split fin pulled anc cou
           by
     intro v member
     have active : v ∈ pulledActiveVoters pulled := (Finset.mem_filter.mp member).2.1
-    obtain ⟨w, found, -⟩ := Internal.active_of_activeVoters h.pulledIndexable (s := pulled) active
+    obtain ⟨w, found, -⟩ := Internal.active_of_activeVoters h.pulledIndexable h.beforePq (s := pulled) active
     have core := Internal.key_core h tail high endEpoch replayed fromFin replayedF tailC highC
         endEpochC
       replayedC v.toNat (Array.getElem?_eq_some_iff.mp found).1
