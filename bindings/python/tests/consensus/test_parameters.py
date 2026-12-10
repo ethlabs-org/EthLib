@@ -53,7 +53,7 @@ def pq_config(name: str) -> dict[str, JsonValue]:
     }
 
 
-# From presets/{name}/pq.yaml of the PQ spec at 6a1619b43.
+# From presets/{name}/pq.yaml of the PQ spec at 87aab6a30.
 def pq_preset(name: str) -> dict[str, JsonValue]:
     return {
         "PTC_SIZE_PQ": {"mainnet": "128", "minimal": "8"}[name],
@@ -63,6 +63,7 @@ def pq_preset(name: str) -> dict[str, JsonValue]:
         "MAX_ATTESTATION_SIGNATURES_PER_BLOCK": {"mainnet": "1024", "minimal": "128"}[name],
         "MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD": "16",
         "MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD": "64",
+        "MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD": "4",
         "PREREGISTRATIONS_LIMIT": {"mainnet": "524288", "minimal": "64"}[name],
         "PREREGISTRATION_EXPIRY_EPOCHS": {"mainnet": "8192", "minimal": "8"}[name],
     }
