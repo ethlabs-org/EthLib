@@ -381,8 +381,10 @@ private theorem StoreBelow.updateUnrealized {a : ℕ} {s : Store preset fork} {j
   omega
 
 /-- A tick within a slot keeps the store in order. -/
-private theorem StoreBelow.onTickPerSlot {a : ℕ} {s t : Store preset fork} {time : UInt64}
-    (h : StoreBelow a s) (ticked : s.onTickPerSlot config time = .ok t) : StoreBelow a t := by
+private theorem StoreBelow.onTickPerSlot {checks : SignatureChecks}
+    {a : ℕ} {s t : Store preset fork} {time : UInt64}
+    (h : StoreBelow a s)
+    (ticked : s.onTickPerSlot config time checks = .ok t) : StoreBelow a t := by
   obtain ⟨-, -, -, -, -, moved, which, same, -⟩ := Store.onTickPerSlot_frame ticked
   apply StoreBelow.same same
   rcases which with rfl | rfl
@@ -416,8 +418,8 @@ private theorem Store.Reachable.storeBelow {store : Store preset fork}
         ↓reduceIte, Bool.false_eq_true] at added
       unfold Store.addBlock at added
       simp only [bind_ok_iff] at added
-      obtain ⟨state, valid, head, _, voted, vote, recorded, record, boosted, boost, pulled⟩ :=
-        added
+      obtain ⟨state, valid, head, _, voted, vote, recorded, record, boosted, boost, moved, move,
+        pulled⟩ := added
       obtain ⟨pre, preFound, _, _, transition⟩ := Store.validateOnBlock_ok valid
       obtain ⟨preBelow, preLinked⟩ := reached.states_finalBelow sound preFound
       have stateBelow := (stateTransition_keeps ((reached.ordered sound).2 preFound) preBelow
@@ -426,7 +428,8 @@ private theorem Store.Reachable.storeBelow {store : Store preset fork}
       have boostedBelow : StoreBelow (getCurrentEpoch anchorState).toNat boosted :=
         StoreBelow.same (Store.updateProposerBoostRoot_frame boost).2.2.2.2.1
           (StoreBelow.same (Store.recordBlockTimeliness_frame record).2.2.2.2.1 ih)
-      have updatedBelow := boostedBelow.update stateBelow
+      have updatedBelow := StoreBelow.same (Store.updateCheckpointsPq_sameCheckpoints move)
+        (boostedBelow.update stateBelow)
       obtain ⟨-, -, states, -, counted, countedState, countedFound, countedOk, moved, which,
         same, -⟩ := Store.computePulledUpTip_frame pulled
       have afterFound : after.blockStates[blockRoot]? = some counted := by

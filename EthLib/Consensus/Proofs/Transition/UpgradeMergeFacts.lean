@@ -845,7 +845,7 @@ def MergeKeepsAt (pre : BeaconState preset .hegota) (i : Nat) : Prop :=
     merged.validators.data[i]? = pre.validators.data[i]?
 
 /-- The upgrade to PQ keeps the effective balance at a position that the merge does not write. -/
-theorem upgradeToPq_effectiveBalance_of_mergeKeeps {config : Config}
+theorem upgradeToPq_effectiveBalance_of_mergeKeepsAt {config : Config}
     {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
     (ok : upgradeToPq config pre = .ok post) {i : Nat} (keeps : MergeKeepsAt pre i) :
     ((post.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 =
