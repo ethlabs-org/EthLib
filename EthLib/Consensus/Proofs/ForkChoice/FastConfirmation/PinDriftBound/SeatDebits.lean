@@ -131,8 +131,8 @@ theorem effectiveAt_le_capMax {g m : ForkedBeaconState preset}
   cases found : m.state.validators.data[v]? with
   | none => simp [effectiveAt, found]
   | some w =>
-    exact (DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax run genesis caps
-      found).trans (UInt64.le_iff_toNat_le.mp (withdrawalMaxEffectiveBalance_le_capMaxAt caps _ w))
+    simpa [effectiveAt, found] using UInt64.le_iff_toNat_le.mp
+      (run.effectiveBalance_capped genesis caps w (Array.mem_of_getElem? found))
 
 /-- The replay of a block from Altair ends with its one sync pass, after events of other sources.
 
@@ -386,7 +386,7 @@ private theorem replay_stage_noSync {fork : Fork} {k : EpochStage}
     NoSync p → NoSync q := by
   intro held
   simp only [EpochStage.prefixStages, List.mem_cons, List.not_mem_nil, or_false] at member
-  rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · simp only [epochReplayAction] at ok
     exact held.carry ok
   · simp only [epochReplayAction] at ok
@@ -397,13 +397,6 @@ private theorem replay_stage_noSync {fork : Fork} {k : EpochStage}
       exact held
   · simp only [epochReplayAction] at ok
     exact replayRewards_noSync held ok
-  -- From PQ the reserve rewards record one reserve event.
-  · simp only [epochReplayAction] at ok
-    split at ok
-    · exact held.record ok (by decide)
-    · simp only [pure, Except.pure, Except.ok.injEq] at ok
-      subst ok
-      exact held
   · simp only [epochReplayAction] at ok
     exact held.carry ok
   · simp only [epochReplayAction] at ok
