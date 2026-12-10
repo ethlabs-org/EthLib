@@ -375,4 +375,90 @@ theorem Run.coreEntered_carry_le {config : Config} {checks : SignatureChecks}
             ⟨m, slotRun, after, ⟨pre⟩, by omega, epochOk, head, updated, ⟨rest⟩, bounded⟩ v cored
           omega
 
+/-- An assumption on the runs from a source: each update by `high` opens with at most `opening`.
+
+It bounds the `core_entry_balance` at each update input up to `high`. -/
+def RunCoreOpeningUpTo (config : Config) (checks : SignatureChecks)
+    (source : BeaconState preset fork) (high opening : ℕ) : Prop :=
+  ∀ update, UpdateInputUpTo config checks source update high →
+    ∀ pq : .pq ≤ fork, (update.coreEntryBalance pq).toNat ≤ opening
+
+/-- **The boundary of a window state from PQ (r1015 §4c, step 2).**
+
+Take a state `y` that a run from the source reaches at an epoch `t` from `c + 2` to `high + 1`.
+
+The seed lookahead is one epoch, and the ring holds three sets.
+
+The members of `y`'s previous core outside its current core left at the update at `t - 2`.
+
+At `y`'s weights they weigh at most that update's opening, churn, twice its departed share and
+their rise caps. -/
+theorem Run.boundary_le {config : Config} {checks : SignatureChecks}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    (pq : .pq ≤ fork) {source y : BeaconState preset fork}
+    (run : Run config checks ⟨fork, source⟩ ⟨fork, y⟩) {high opening churn : ℕ}
+    {departed : ℕ → ℕ} {riseOf : ValidatorIndex → ℕ}
+    (openings : RunCoreOpeningUpTo config checks source high opening)
+    (churns : RunCoreChurnUpTo config checks source high churn)
+    (departs : RunCoreDepartedUpTo config checks source high departed)
+    (rises : RunKeyRiseUpTo config checks source high riseOf)
+    (late : (getCurrentEpoch source).toNat + 2 ≤ (getCurrentEpoch y).toNat)
+    (within : (getCurrentEpoch y).toNat ≤ high + 1) {current previous : AttestingSet preset}
+    (currentOk : getAttestingSet y pq (getCurrentEpoch y) = .ok current)
+    (previousOk : getAttestingSet y pq (getPreviousEpoch y) = .ok previous) :
+    stake (effectiveBalanceNat y)
+        (previous.core.data.toList.toFinset.filter (· ∉ current.core.data.toList)) ≤
+      opening + churn + 2 * departed ((getCurrentEpoch y).toNat - 2) +
+        ∑ v ∈ previous.core.data.toList.toFinset.filter (· ∉ current.core.data.toList),
+          riseOf v := by
+  obtain ⟨mid, slotRun, update, next, ⟨reach⟩, midEpoch, epochOk, head, updated, updateEpoch,
+    headSets, tailSets, resultEpoch, -, ⟨rest⟩⟩ :=
+    Run.update_of_epoch_lt pq run (E := (getCurrentEpoch y).toNat - 2) (by omega)
+      (by dsimp only; omega)
+  have input : UpdateInputUpTo config checks source update high :=
+    ⟨mid, slotRun, next, ⟨reach⟩, by omega, epochOk, head, updated⟩
+  obtain ⟨after, read, written, actionOk, readOk, writtenOk, fits, removed⟩ :=
+    input.removed_carry_update_le lookahead pq churns departs
+  obtain rfl : after = next := Except.ok.inj (actionOk.symm.trans updated)
+  have updateNat : (getCurrentEpoch update).toNat = (getCurrentEpoch y).toNat - 2 := by
+    rw [updateEpoch, midEpoch]
+  -- `y` reads the written set as its current one.
+  have currentEq : getCurrentEpoch y = getCurrentEpoch update + 2 :=
+    UInt64.toNat_inj.mp (by
+      rw [UInt64.toNat_add, show (2 : UInt64).toNat = 2 from rfl, Nat.mod_eq_of_lt (by omega)]
+      omega)
+  have keptCurrent := Run.getAttestingSet_kept lookahead three rest pq pq
+    (hi := (getCurrentEpoch y).toNat) (e := getCurrentEpoch y)
+    (fun _ low _ => by dsimp only at low; omega) le_rfl
+  dsimp only at keptCurrent
+  rw [keptCurrent, tailSets, currentEq, writtenOk] at currentOk
+  obtain rfl := Except.ok.inj currentOk
+  -- `y` reads the set that the update read as its previous one.
+  have previousNat := getPreviousEpoch_toNat y
+  have previousEq : getPreviousEpoch y = getCurrentEpoch update + 1 :=
+    UInt64.toNat_inj.mp (by
+      rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
+      omega)
+  have keptPrevious := Run.getAttestingSet_kept lookahead three rest pq pq
+    (hi := (getCurrentEpoch y).toNat) (e := getPreviousEpoch y)
+    (fun _ low _ => by dsimp only at low; omega) le_rfl
+  dsimp only at keptPrevious
+  have edge := EpochStage.action_cases.mp updated
+  simp only [EpochStage.Edge, pq, ↓reduceDIte] at edge
+  have unwritten := getAttestingSet_processAttestingSetUpdate_of_ne lookahead three edge
+    (e := getPreviousEpoch y) (by omega)
+  rw [keptPrevious, tailSets, unwritten, previousEq, readOk] at previousOk
+  obtain rfl := Except.ok.inj previousOk
+  have spent := removed read.core.data.toList.toFinset fun v member => List.mem_toFinset.mp member
+  have opened := openings update input pq
+  have risen := rises.stake_le_update (later := y)
+    ⟨mid, slotRun, after, ⟨reach⟩, by omega, epochOk, head, updated, ⟨rest⟩, within⟩
+    (S := read.core.data.toList.toFinset.filter (· ∉ written.core.data.toList))
+    fun v member => by
+      simp only [CoreKeyAt, pq, ↓reduceDIte]
+      refine .inr ⟨read, ?_, List.mem_toFinset.mp (Finset.mem_filter.mp member).1⟩
+      rw [keptPrevious, tailSets, unwritten, previousEq, readOk]
+  rw [updateNat] at spent
+  omega
+
 end EthLib.Consensus.Models.Network

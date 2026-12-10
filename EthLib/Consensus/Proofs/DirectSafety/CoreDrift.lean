@@ -73,7 +73,7 @@ def RunUpdateFallUpTo (config : Config) (checks : SignatureChecks)
 The bound keeps the entry budget it opens with and the one it leaves.
 
 Its share is that opening, its churn and twice its departed stake. -/
-private theorem UpdateInputUpTo.removed_carry_update_le {config : Config}
+theorem UpdateInputUpTo.removed_carry_update_le {config : Config}
     {checks : SignatureChecks} (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (pq : .pq ≤ fork)
     {source update : BeaconState preset fork} {high : ℕ}
     (input : UpdateInputUpTo config checks source update high)
