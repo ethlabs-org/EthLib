@@ -3424,6 +3424,7 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
 - **Reason:** at the old load, 37,781,504 departures at 2 ETH need 75.5 million ETH. Then the supply at the top of the chain is 1.14 x 10^17 Gwei, above the 0.75 x 2^57 = 1.08 x 10^17 that the hysteresis ratio allows at a budget of `2^57`. Halving the allowance load gives 80.1 x 10^15 Gwei, 74% of that room.
 - **Narrowing:** a mainnet chain may raise the load by at most `2^23` (8.4 million validators and pending deposits), where it could by `2^24`. Its deposits stay at most a million ETH, so this is eight times what the deposits can add.
 - Form: #14, 7580544515 and its amendment.
+- `ExitCarry` uses the Electra cap only before PQ in its private `charge_amount_le`: 4,096 ETH fits the 8,192 ETH PQ cap but exceeds 2,048 ETH; the sole caller already ends before Gloas, so public coverage is unchanged (r987l).
 
 ## One slot's committees hold at most the ceiling of the attesting set over the slots of an epoch
 
