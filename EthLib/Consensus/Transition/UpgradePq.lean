@@ -234,24 +234,24 @@ def upgradeToPqMerged (config : Config) (pre : BeaconState preset .hegota) :
   let lookahead ← liftAccessor (initializeProposerLookahead post)
   return { post with proposerLookahead := fun _ => lookahead }
 
-/-- The departure queues of the PQ state start again, as at the Electra upgrade (spec b002504af,
-fork.md :341–347 and :384–385): the earliest exit and consolidation epochs become the first
-epoch an exit can take, and the balances to consume the churn limits of the PQ state. -/
+/-- The exit queue of the PQ state starts again, as at the Electra upgrade.
+
+At spec 8044f5612 (fork.md, `upgrade_to_pq`) the earliest exit epoch is the first exit epoch.
+
+The exit balance to consume becomes the exit churn limit of the PQ state.
+
+The consolidation queue is carried from the Heze state, as in EIP-8530. -/
 def restartDepartureQueues (config : Config) (post : BeaconState preset .pq) :
     Except TransitionError (BeaconState preset .pq) := do
   -- `compute_activation_exit_epoch(epoch)`, for the epoch of the upgrade.
   let first ← liftAccessor (liftArith (computeActivationExitEpoch preset (getCurrentEpoch post)))
-  let post := { post with
-    exitBalanceToConsume := fun _ => 0, earliestExitEpoch := fun _ => first
-    consolidationBalanceToConsume := fun _ => 0, earliestConsolidationEpoch := fun _ => first }
-  -- The churn limits read the registry of the PQ state, not the queues.
+  let post := { post with exitBalanceToConsume := fun _ => 0, earliestExitEpoch := fun _ => first }
+  -- The churn limit reads the registry of the PQ state, not the queue.
   let exit ← liftAccessor (getExitChurnLimit config post)
-  let consolidation ← liftAccessor (getConsolidationChurnLimit config post)
-  return { post with
-    exitBalanceToConsume := fun _ => exit, consolidationBalanceToConsume := fun _ => consolidation }
+  return { post with exitBalanceToConsume := fun _ => exit }
 
 /-- Upgrade a Heze state at the PQ boundary: merge the consolidation entries into their targets
-(spec fa80959a1, fork.md :145–206), upgrade the merged state, then restart the departure queues. -/
+(spec fa80959a1, fork.md :145–206), upgrade the merged state, then restart the exit queue. -/
 def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     Except TransitionError (BeaconState preset .pq) := do
   let merged ← liftAccessor (mergeConsolidationRegistrations pre)

@@ -8,6 +8,7 @@ public import EthLib.Consensus.Proofs.Transition.FfgJustification
 public import EthLib.Consensus.Proofs.Transition.ValidatorKeys
 public import EthLib.Consensus.Proofs.Transition.TargetSlots
 public import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
+public import EthLib.Consensus.Proofs.ForkChoice.AttestingSetsHold
 public import EthLib.Consensus.Proofs.ForkChoice.VoteDelivery
 public import EthLib.Consensus.Proofs.Transition.RegistrationsAppend
 
@@ -649,8 +650,11 @@ theorem Execution.exists_sent_of_votesBelow {anchor : Store preset fork}
     (target : ((e.world k).state w).getCheckpointBlock root vote.2.target.epoch =
       .ok vote.2.target.root)
     (slotOk : ((e.world k).state w).getCurrentSlot config = .ok slot)
-    -- From PQ the attester records of the anchor state are unique and follow activation.
-    (sound : Invariant anchorState) :
+    -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
+    (window : .pq ≤ fork → RingWindow preset)
+    -- From PQ every member of an attesting set of the anchor state is in its registry, as on any
+    -- state that a run reaches from before PQ (`Run.attestingSetsInRange`).
+    (inRange : .pq ≤ fork → AttestingSetsInRange anchorState) :
     ∃ m ∈ (e.world k).sent, vote ∈ statements config checks anchorState anchorBlock m ∧
       -- The slot of the vote is before the store's current slot, by the inclusion delay.
       vote.2.slot < slot := by
@@ -738,19 +742,22 @@ theorem Execution.exists_sent_of_votesBelow {anchor : Store preset fork}
     · rw [current]
       omega
   have epochFits := (computeEpochAtSlot preset attestation.data.slot).toNat_lt
-  -- From PQ the target state's records are unique and follow activation, as the anchor's are.
-  have boundaryRecords : ∀ pq : .pq ≤ fork, RecordsHeld boundary pq := by
-    intro pq
-    have baseRecords := reachable.recordsHeld_of_blockState sound baseFound pq
-    unfold lookaheadState at boundaryOk
-    split at boundaryOk
-    · exact (runKept_processSlots (mapError_ok_iff.mp boundaryOk)).records pq baseRecords
-    · simp only [pure, Except.pure, Except.ok.injEq] at boundaryOk
-      subst boundaryOk
-      exact baseRecords
+  -- The target state's attesting sets name validators of its registry, as the anchor's do.
+  have boundarySets : AttestingSetsInRange boundary := by
+    by_cases pq : .pq ≤ fork
+    · have base := reachable.attestingSetsInRange_of_blockState (inRange pq) baseFound
+      unfold lookaheadState at boundaryOk
+      split at boundaryOk
+      · exact base.of_processSlots (mapError_ok_iff.mp boundaryOk)
+      · simp only [pure, Except.pure, Except.ok.injEq] at boundaryOk
+        subst boundaryOk
+        exact base
+    · exact AttestingSetsInRange.of_lt (Nat.lt_of_not_le pq) boundary
+  -- From PQ the run keeps the set of the vote's epoch: it starts in that epoch or after it, and
+  -- ends at most one epoch after it.
   have attesters := run.getAttestingIndices_eq (attestation := attestation) (by omega)
     (UInt64.le_iff_toNat_le.mpr (by rw [activityFixedEpoch_toNat]; omega)) (by omega)
-    (fun pq => ⟨boundaryRecords pq, by omega⟩)
+    (fun pq => RingApart.of_window (window pq).1 (window pq).2 (by omega) (by omega))
   have boundaryIndexed : getIndexedAttestation boundary attestation = .ok indexed := by
     rw [← indexedOk]
     simp only [getIndexedAttestation, ← attesters]
@@ -768,7 +775,7 @@ theorem Execution.exists_sent_of_votesBelow {anchor : Store preset fork}
   have inBoundary : ∀ index ∈ indexed'.attestingIndices.data.toList,
       index.toNat < boundary.validators.data.size := fun index inside => by
     rw [listed] at inside
-    exact lt_size_of_mem_getActiveValidatorIndices
+    exact lt_size_of_mem_getActiveValidatorIndices boundarySets
       (mem_getActiveValidatorIndices_of_getAttestingIndices (attesters.symm.trans indicesOk)
         (by simpa using inside))
   -- From PQ the block's steps up to the check keep the registrations.

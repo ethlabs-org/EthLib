@@ -176,9 +176,9 @@ private theorem EpochsOrdered.of_checkpoints (ordered : store.EpochsOrdered)
   exact ordered
 
 /-- The tip pulled up to the end of its epoch keeps the checkpoints ordered. -/
-theorem computePulledUpTip_ordered {root : Root}
+theorem computePulledUpTip_ordered {checks : SignatureChecks} {root : Root}
     (ordered : store.EpochsOrdered) (holds : store.StatesHold)
-    (pulled : store.computePulledUpTip config root = .ok after) : after.EpochsOrdered := by
+    (pulled : store.computePulledUpTip config root checks = .ok after) : after.EpochsOrdered := by
   obtain ⟨-, -, -, -, state, counted, found, countedOk, moved, which, same, -⟩ :=
     computePulledUpTip_frame pulled
   have invariant : Invariant state := holds found
@@ -191,8 +191,9 @@ theorem computePulledUpTip_ordered {root : Root}
   · exact updateCheckpoints_ordered unrealized le
 
 /-- A tick within a slot keeps the checkpoints ordered. -/
-theorem onTickPerSlot_ordered {timeMs : UInt64} (ordered : store.EpochsOrdered)
-    (ticked : store.onTickPerSlot config timeMs = .ok after) : after.EpochsOrdered := by
+theorem onTickPerSlot_ordered {checks : SignatureChecks}
+    {timeMs : UInt64} (ordered : store.EpochsOrdered)
+    (ticked : store.onTickPerSlot config timeMs checks = .ok after) : after.EpochsOrdered := by
   obtain ⟨-, -, -, -, -, moved, which, same, -⟩ := onTickPerSlot_frame ticked
   refine EpochsOrdered.of_checkpoints ?_ same
   rcases which with rfl | rfl
@@ -201,14 +202,14 @@ theorem onTickPerSlot_ordered {timeMs : UInt64} (ordered : store.EpochsOrdered)
   · exact updateCheckpoints_ordered ordered ordered.2
 
 /-- The catch-up loop keeps the checkpoints ordered. -/
-theorem catchUp_ordered {tickSlot : Slot} {start : Store preset fork}
-    (ordered : start.EpochsOrdered) (caught : catchUp config start tickSlot = .ok after) :
+theorem catchUp_ordered {checks : SignatureChecks} {tickSlot : Slot} {start : Store preset fork}
+    (ordered : start.EpochsOrdered) (caught : catchUp config start tickSlot checks = .ok after) :
     after.EpochsOrdered :=
   catchUp_preserves (fun ordered tick => onTickPerSlot_ordered ordered tick) ordered caught
 
 /-- A tick keeps the checkpoints ordered. -/
-theorem onTick_ordered {timeMs : UInt64} (ordered : store.EpochsOrdered)
-    (ticked : store.onTick config timeMs = .ok after) : after.EpochsOrdered := by
+theorem onTick_ordered {checks : SignatureChecks} {timeMs : UInt64} (ordered : store.EpochsOrdered)
+    (ticked : store.onTick config timeMs checks = .ok after) : after.EpochsOrdered := by
   obtain ⟨_, caught, -, caughtUp, ticked⟩ := onTick_ok ticked
   exact onTickPerSlot_ordered (catchUp_ordered ordered caughtUp) ticked
 
@@ -296,16 +297,23 @@ theorem onBlock_ordered_finalized {checks : SignatureChecks}
     have forward := (addBlock_ok added).1.2
     unfold addBlock at added
     simp only [bind_ok_iff] at added
-    obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost, added⟩ := added
+    obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost, moved, move,
+      added⟩ := added
     obtain ⟨_, _, rfl⟩ := recordBlockPtcVotes_onlyPtcVotes vote
     obtain ⟨pre, found, -, -, transition⟩ := validateOnBlock_ok valid
     have invariant := (stateTransition_invariant (holds found) transition).1
+    -- From PQ the update may also store a checkpoint state, which no checkpoint reads.
+    have movedStates : moved.blockStates = boosted.blockStates :=
+      (updateCheckpointsPq_frame move).2.1
+    have movedFinalized : moved.finalizedCheckpoint = (boosted.updateCheckpoints
+        state.currentJustifiedCheckpoint state.finalizedCheckpoint).finalizedCheckpoint := by
+      obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq move
+      rfl
     have recordedOrdered : recorded.EpochsOrdered :=
       ordered.of_checkpoints (recordBlockTimeliness_frame record).2.2.2.2.1
     have boostedOrdered : boosted.EpochsOrdered :=
       recordedOrdered.of_checkpoints (updateProposerBoostRoot_frame boost).2.2.2.2.1
-    have statesHold : (boosted.updateCheckpoints state.currentJustifiedCheckpoint
-        state.finalizedCheckpoint).StatesHold := by
+    have statesHold : moved.StatesHold := by
       refine StatesHold.of_eq (store := { store with
         blocks := store.blocks.insert blockRoot signed.message
         blockStates := store.blockStates.insert blockRoot state }) ?_ ?_
@@ -315,25 +323,26 @@ theorem onBlock_ordered_finalized {checks : SignatureChecks}
         · cases keptFound
           exact invariant
         · exact holds keptFound
-      · rw [updateCheckpoints_blockStates, (updateProposerBoostRoot_frame boost).2.2.1,
+      · rw [movedStates, (updateProposerBoostRoot_frame boost).2.2.1,
           (recordBlockTimeliness_frame record).2.2.1]
+    have movedOrdered : moved.EpochsOrdered := by
+      obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq move
+      exact updateCheckpoints_ordered boostedOrdered
+        (finalized_le_currentJustified invariant.ordered)
     -- A block writes the checkpoints of its state, which keeps the invariant.
     --
     -- It also writes those that it reaches at the end of its epoch.
-    refine ⟨computePulledUpTip_ordered
-      (updateCheckpoints_ordered boostedOrdered (finalized_le_currentJustified invariant.ordered))
-      statesHold added, ?_⟩
+    refine ⟨computePulledUpTip_ordered movedOrdered statesHold added, ?_⟩
     intro bounded r kept keptFound
     obtain ⟨later, _, states, _⟩ := computePulledUpTip_frame added
-    rw [states, updateCheckpoints_blockStates,
+    rw [states, movedStates,
       (updateProposerBoostRoot_frame boost).2.2.1,
       (recordBlockTimeliness_frame record).2.2.1, Std.TreeMap.getElem?_insert] at keptFound
     split at keptFound
     · cases keptFound
-      apply UInt64.le_trans (b :=
-        (boosted.updateCheckpoints state.currentJustifiedCheckpoint
-          state.finalizedCheckpoint).finalizedCheckpoint.epoch) ?_ later.2.epoch_le
-      simp only [updateCheckpoints_eq, UInt64.le_iff_toNat_le, Checkpoint.toNat_epoch_ite]
+      apply UInt64.le_trans (b := moved.finalizedCheckpoint.epoch) ?_ later.2.epoch_le
+      simp only [movedFinalized, updateCheckpoints_eq, UInt64.le_iff_toNat_le,
+        Checkpoint.toNat_epoch_ite]
       omega
     · exact UInt64.le_trans (bounded keptFound) forward.epoch_le
 
@@ -352,54 +361,173 @@ private theorem updateCheckpoints_checkpointStates_latestMessages
   rw [updateCheckpoints_eq]
   exact ⟨rfl, rfl⟩
 
-/-- The tip pulled up to the end of its epoch keeps the checkpoint states and the latest votes. -/
+/-- Two checkpoints equal in the order of checkpoints are the same checkpoint. -/
+private theorem checkpoint_eq_of_compare_eq {a b : Checkpoint}
+    (same : Checkpoint.compare a b = .eq) : a = b := by
+  unfold Checkpoint.compare at same
+  rw [Ordering.then_eq_eq, Std.LawfulEqCmp.compare_eq_iff_eq,
+    Std.LawfulEqCmp.compare_eq_iff_eq] at same
+  cases a
+  cases b
+  cases same.1
+  cases same.2
+  rfl
+
+/-- The checkpoint states that one step of the store writes.
+
+Each state of the first store is held by the second.
+
+Each other state of the second store is computed by it, with the given signature checks.
+
+From PQ a newer justified checkpoint stores its state (spec 11946ee99), so a step can add one. -/
+def CheckpointStatesStep (config : Config) (checks : SignatureChecks)
+    (before after : Store preset fork) : Prop :=
+  (∀ ⦃checkpoint : Checkpoint⦄ ⦃state : BeaconState preset fork⦄,
+      before.checkpointStates[checkpoint]? = some state →
+        after.checkpointStates[checkpoint]? = some state) ∧
+    ∀ ⦃checkpoint : Checkpoint⦄ ⦃state : BeaconState preset fork⦄,
+      after.checkpointStates[checkpoint]? = some state →
+        before.checkpointStates[checkpoint]? = some state ∨
+          after.computeCheckpointState config checks checkpoint = .ok state
+
+/-- A store with the same checkpoint states writes none. -/
+theorem CheckpointStatesStep.of_eq {checks : SignatureChecks} {before after : Store preset fork}
+    (same : after.checkpointStates = before.checkpointStates) :
+    CheckpointStatesStep config checks before after :=
+  ⟨fun _ _ found => same ▸ found, fun _ _ found => .inl (same ▸ found)⟩
+
+/-- The state of a checkpoint reads only the states of the blocks. -/
+theorem computeCheckpointState_congr {checks : SignatureChecks} {a b : Store preset fork}
+    {target : Checkpoint} (states : a.blockStates = b.blockStates) :
+    a.computeCheckpointState config checks target =
+      b.computeCheckpointState config checks target := by
+  unfold computeCheckpointState blockStateAtEpoch blockState
+  rw [states]
+
+/-- Two steps with the same block states after the first compose. -/
+theorem CheckpointStatesStep.trans {checks : SignatureChecks} {a b c : Store preset fork}
+    (ab : CheckpointStatesStep config checks a b) (bc : CheckpointStatesStep config checks b c)
+    (states : b.blockStates = c.blockStates) : CheckpointStatesStep config checks a c :=
+  ⟨fun _ _ found => bc.1 (ab.1 found), fun _ _ found =>
+    (bc.2 found).elim (fun held => (ab.2 held).imp id
+      fun computed => (computeCheckpointState_congr states).symm.trans computed) .inr⟩
+
+/-- Storing the state of a target adds at most that state, computed from the block states. -/
+theorem storeTargetCheckpointState_step {checks : SignatureChecks} {target : Checkpoint}
+    (stored : store.storeTargetCheckpointState config checks target = .ok after) :
+    CheckpointStatesStep config checks store after := by
+  unfold storeTargetCheckpointState at stored
+  split at stored
+  · simp only [pure, Except.pure, Except.ok.injEq] at stored
+    subst stored
+    exact .of_eq rfl
+  rename_i absent
+  simp only [bind_ok_iff] at stored
+  obtain ⟨state, computed, stored⟩ := stored
+  simp only [pure, Except.pure, Except.ok.injEq] at stored
+  subst stored
+  refine ⟨fun checkpoint old found => ?_, fun checkpoint new found => ?_⟩
+  · rw [Std.TreeMap.getElem?_insert]
+    split
+    · rename_i same
+      obtain rfl := checkpoint_eq_of_compare_eq same
+      simp [Std.TreeMap.contains_eq_isSome_getElem?, found] at absent
+    · exact found
+  · simp only [Std.TreeMap.getElem?_insert] at found
+    split at found
+    · rename_i same
+      cases found
+      obtain rfl := checkpoint_eq_of_compare_eq same
+      exact .inr ((computeCheckpointState_congr rfl).trans computed)
+    · exact .inl found
+
+/-- PQ `update_checkpoints` adds at most the state of the new justified checkpoint.
+
+It keeps the latest votes and the block states. -/
+theorem updateCheckpointsPq_step {checks : SignatureChecks} {justified finalized : Checkpoint}
+    (ok : store.updateCheckpointsPq config checks justified finalized = .ok after) :
+    CheckpointStatesStep config checks store after ∧
+      after.latestMessages = store.latestMessages ∧ after.blockStates = store.blockStates := by
+  have kept : (store.updateCheckpoints justified finalized).checkpointStates =
+      store.checkpointStates := by
+    rw [updateCheckpoints_eq]
+  obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq ok
+  refine ⟨?_, by simp [updateCheckpoints_eq], by simp [updateCheckpoints_eq]⟩
+  unfold updateCheckpointsPq at ok
+  split at ok
+  · exact (CheckpointStatesStep.of_eq kept).trans (storeTargetCheckpointState_step ok)
+      (storeTargetCheckpointState_frame ok).2.2.1.symm
+  · simp only [pure, Except.pure, Except.ok.injEq] at ok
+    rw [← ok]
+    exact .of_eq kept
+
+/-- The tip pulled up to the end of its epoch keeps the latest votes and the block states.
+
+From PQ it may add the state of a new justified checkpoint. -/
 private theorem computePulledUpTip_checkpointStates_latestMessages {root : Root}
-    (pulled : store.computePulledUpTip config root = .ok after) :
-    after.checkpointStates = store.checkpointStates ∧
+    {checks : SignatureChecks}
+    (pulled : store.computePulledUpTip config root checks = .ok after) :
+    CheckpointStatesStep config checks store after ∧
       after.latestMessages = store.latestMessages := by
+  have states := (computePulledUpTip_frame pulled).2.2.1
   unfold computePulledUpTip at pulled
   simp only [bind_ok_iff] at pulled
   obtain ⟨state, -, pulledState, -, block, -, epoch, -, pulled⟩ := pulled
-  split at pulled <;> simp only [pure, Except.pure, Except.ok.injEq] at pulled <;> subst pulled
-  · simp [updateCheckpoints_checkpointStates_latestMessages, updateUnrealizedCheckpoints_eq]
-  · simp [updateUnrealizedCheckpoints_eq]
+  split at pulled
+  · obtain ⟨step, latest, blocks⟩ := updateCheckpointsPq_step pulled
+    exact ⟨(CheckpointStatesStep.of_eq (by simp [updateUnrealizedCheckpoints_eq])).trans step
+      blocks.symm, by simp [latest, updateUnrealizedCheckpoints_eq]⟩
+  · simp only [pure, Except.pure, Except.ok.injEq] at pulled
+    subst pulled
+    exact ⟨.of_eq (by simp [updateUnrealizedCheckpoints_eq]),
+      by simp [updateUnrealizedCheckpoints_eq]⟩
 
-/-- A tick within a slot keeps the states of the checkpoints and the latest votes. -/
+/-- A tick within a slot keeps the latest votes, and may add the state of a justified checkpoint.
+-/
 private theorem onTickPerSlot_checkpointStates_latestMessages {timeMs : UInt64}
-    (ticked : store.onTickPerSlot config timeMs = .ok after) :
-    after.checkpointStates = store.checkpointStates ∧
+    {checks : SignatureChecks}
+    (ticked : store.onTickPerSlot config timeMs checks = .ok after) :
+    CheckpointStatesStep config checks store after ∧
       after.latestMessages = store.latestMessages := by
   unfold onTickPerSlot at ticked
   simp only [bind_ok_iff] at ticked
   obtain ⟨previous, -, current, -, ticked⟩ := ticked
   split at ticked <;>
     · obtain ⟨_, _, ticked⟩ := ticked
-      split at ticked <;> simp only [pure, Except.pure, Except.ok.injEq] at ticked <;>
+      split at ticked
+      · obtain ⟨step, latest, blocks⟩ := updateCheckpointsPq_step ticked
+        exact ⟨(CheckpointStatesStep.of_eq rfl).trans step blocks.symm, latest⟩
+      · simp only [pure, Except.pure, Except.ok.injEq] at ticked
         subst ticked
-      · exact updateCheckpoints_checkpointStates_latestMessages _ _
-      · exact ⟨rfl, rfl⟩
+        exact ⟨.of_eq rfl, rfl⟩
 
-/-- The catch-up loop keeps the states of the checkpoints and the latest votes. -/
+/-- The catch-up loop keeps the latest votes, and may add states of justified checkpoints. -/
 private theorem catchUp_checkpointStates_latestMessages {tickSlot : Slot}
-    {start : Store preset fork} (caught : catchUp config start tickSlot = .ok after) :
-    after.checkpointStates = start.checkpointStates ∧
+    {checks : SignatureChecks}
+    {start : Store preset fork} (caught : catchUp config start tickSlot checks = .ok after) :
+    CheckpointStatesStep config checks start after ∧
       after.latestMessages = start.latestMessages :=
-  catchUp_preserves (P := fun s => s.checkpointStates = start.checkpointStates ∧
-      s.latestMessages = start.latestMessages)
-    (fun same tick => by
-      have step := onTickPerSlot_checkpointStates_latestMessages tick
-      exact ⟨step.1.trans same.1, step.2.trans same.2⟩)
-    ⟨rfl, rfl⟩ caught
+  (catchUp_preserves (P := fun s => CheckpointStatesStep config checks start s ∧
+      s.latestMessages = start.latestMessages ∧ s.blockStates = start.blockStates)
+    (fun ⟨step, latest, states⟩ tick => by
+      have next := onTickPerSlot_checkpointStates_latestMessages tick
+      have blocks := (onTickPerSlot_frame tick).2.2.2.2.1
+      exact ⟨step.trans next.1 blocks.symm, next.2.trans latest, blocks.trans states⟩)
+    ⟨.of_eq rfl, rfl, rfl⟩ caught).imp id fun rest => rest.1
 
-/-- A tick keeps the states of the checkpoints and the latest votes. -/
-theorem onTick_checkpointStates_latestMessages {timeMs : UInt64}
-    (ticked : store.onTick config timeMs = .ok after) :
-    after.checkpointStates = store.checkpointStates ∧
+/-- A tick keeps the latest votes.
+
+From PQ it may add the states of justified checkpoints, each computed with its signature checks.
+-/
+theorem onTick_checkpointStates_latestMessages {timeMs : UInt64} {checks : SignatureChecks}
+    (ticked : store.onTick config timeMs checks = .ok after) :
+    CheckpointStatesStep config checks store after ∧
       after.latestMessages = store.latestMessages := by
   obtain ⟨_, caught, -, caughtUp, ticked⟩ := onTick_ok ticked
   have step := onTickPerSlot_checkpointStates_latestMessages ticked
   have rest := catchUp_checkpointStates_latestMessages caughtUp
-  exact ⟨step.1.trans rest.1, step.2.trans rest.2⟩
+  exact ⟨rest.1.trans step.1 (onTickPerSlot_frame ticked).2.2.2.2.1.symm,
+    step.2.trans rest.2⟩
 
 /-- An attester slashing keeps the states of the checkpoints and the latest votes. -/
 theorem onAttesterSlashing_checkpointStates_latestMessages {checks : SignatureChecks}
@@ -413,11 +541,14 @@ theorem onAttesterSlashing_checkpointStates_latestMessages {checks : SignatureCh
   subst slashed
   exact ⟨rfl, rfl⟩
 
-/-- A block keeps the states of the checkpoints and the latest votes. -/
+/-- A block keeps the latest votes.
+
+From PQ it may add the states of justified checkpoints, each computed with its signature checks.
+-/
 theorem onBlock_checkpointStates_latestMessages {checks : SignatureChecks}
     {sources : BlockSources preset fork} {signed : SignedBeaconBlock preset fork}
     (added : store.onBlock config checks sources signed = .ok after) :
-    after.checkpointStates = store.checkpointStates ∧
+    CheckpointStatesStep config checks store after ∧
       after.latestMessages = store.latestMessages := by
   cases root : SszType.hashTreeRoot signed.message with
   | error e =>
@@ -426,12 +557,13 @@ theorem onBlock_checkpointStates_latestMessages {checks : SignatureChecks}
     by_cases known : store.blocks.contains blockRoot
     · rw [onBlock_known root known] at added
       cases added
-      exact ⟨rfl, rfl⟩
+      exact ⟨.of_eq rfl, rfl⟩
     simp only [onBlock, root, known, bind, Except.bind, Except.mapError, ↓reduceIte,
       Bool.false_eq_true] at added
     unfold addBlock at added
     simp only [bind_ok_iff] at added
-    obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost, added⟩ := added
+    obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost, moved, move,
+      added⟩ := added
     obtain ⟨_, _, rfl⟩ := recordBlockPtcVotes_onlyPtcVotes vote
     have recordedKept : recorded.checkpointStates = store.checkpointStates ∧
         recorded.latestMessages = store.latestMessages := by
@@ -455,10 +587,12 @@ theorem onBlock_checkpointStates_latestMessages {checks : SignatureChecks}
       split at boost <;> simp only [pure, Except.pure, Except.ok.injEq] at boost <;>
         subst boost <;> exact ⟨rfl, rfl⟩
     have pulled := computePulledUpTip_checkpointStates_latestMessages added
-    have updated := updateCheckpoints_checkpointStates_latestMessages
-      (store := boosted) state.currentJustifiedCheckpoint state.finalizedCheckpoint
-    exact ⟨by rw [pulled.1, updated.1, boostedKept.1, recordedKept.1],
-      by rw [pulled.2, updated.2, boostedKept.2, recordedKept.2]⟩
+    obtain ⟨updated, updatedLatest, updatedStates⟩ := updateCheckpointsPq_step move
+    have before : CheckpointStatesStep config checks store boosted :=
+      .of_eq (by rw [boostedKept.1, recordedKept.1])
+    exact ⟨(before.trans updated updatedStates.symm).trans pulled.1
+        (computePulledUpTip_frame added).2.2.1.symm,
+      by rw [pulled.2, updatedLatest, boostedKept.2, recordedKept.2]⟩
 
 /-- The state of a checkpoint, computed from a state within the invariant, keeps the invariant. -/
 private theorem computeCheckpointState_invariant {checks : SignatureChecks} {target : Checkpoint}
@@ -507,17 +641,6 @@ private theorem onAttestation_checkpointStatesHold {checks : SignatureChecks}
     exact storedHolds found
   · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at attested
 
-/-- Two checkpoints equal in the order of checkpoints are the same checkpoint. -/
-private theorem checkpoint_eq_of_compare_eq {a b : Checkpoint}
-    (same : Checkpoint.compare a b = .eq) : a = b := by
-  unfold Checkpoint.compare at same
-  rw [Ordering.then_eq_eq, Std.LawfulEqCmp.compare_eq_iff_eq,
-    Std.LawfulEqCmp.compare_eq_iff_eq] at same
-  cases a
-  cases b
-  cases same.1
-  cases same.2
-  rfl
 
 /-- The state of a checkpoint, computed by the store, comes from the state of its block. -/
 private theorem computeCheckpointState_fromBlock {allowed : SignatureChecks → Prop}
@@ -548,6 +671,18 @@ private theorem CheckpointStatesFromBlocks.of_maps {allowed : SignatureChecks �
   rw [kept] at found
   rw [states]
   exact holds found
+
+/-- A step that adds only computed checkpoint states keeps their link, with the same blocks. -/
+private theorem CheckpointStatesFromBlocks.of_step {allowed : SignatureChecks → Prop}
+    {checks : SignatureChecks} (holds : store.CheckpointStatesFromBlocks config allowed)
+    (ok : allowed checks) (step : CheckpointStatesStep config checks store after)
+    (states : after.blockStates = store.blockStates) :
+    after.CheckpointStatesFromBlocks config allowed := by
+  intro checkpoint state found
+  rcases step.2 found with old | computed
+  · rw [states]
+    exact holds old
+  · exact computeCheckpointState_fromBlock ok computed
 
 /-- Replacing the checkpoints keeps the unrealized justified checkpoint. -/
 theorem updateCheckpoints_unrealizedJustifiedCheckpoint (justified finalized : Checkpoint) :
@@ -588,8 +723,9 @@ theorem updateCheckpoints_finalizedCheckpoint (s : Store preset fork) (j f : Che
 /-- A tick within a slot keeps the unrealized justified checkpoint.
 
 It keeps the justified checkpoint, or adopts the unrealized one. -/
-private theorem onTickPerSlot_unrealized {a b : Store preset fork} {time : UInt64}
-    (step : a.onTickPerSlot config time = .ok b) :
+private theorem onTickPerSlot_unrealized {checks : SignatureChecks}
+    {a b : Store preset fork} {time : UInt64}
+    (step : a.onTickPerSlot config time checks = .ok b) :
     b.unrealizedJustifiedCheckpoint = a.unrealizedJustifiedCheckpoint ∧
       (b.justifiedCheckpoint = a.justifiedCheckpoint ∨
         b.justifiedCheckpoint = a.unrealizedJustifiedCheckpoint) := by
@@ -605,8 +741,9 @@ private theorem onTickPerSlot_unrealized {a b : Store preset fork} {time : UInt6
 It keeps the justified checkpoint, or adopts the unrealized one.
 
 The tick need not move the clock forward. -/
-theorem onTick_unrealizedJustifiedCheckpoint {s t : Store preset fork} {time : UInt64}
-    (ticked : s.onTick config time = .ok t) :
+theorem onTick_unrealizedJustifiedCheckpoint {checks : SignatureChecks}
+    {s t : Store preset fork} {time : UInt64}
+    (ticked : s.onTick config time checks = .ok t) :
     t.unrealizedJustifiedCheckpoint = s.unrealizedJustifiedCheckpoint ∧
       (t.justifiedCheckpoint = s.justifiedCheckpoint ∨
         t.justifiedCheckpoint = s.unrealizedJustifiedCheckpoint) := by
@@ -637,18 +774,18 @@ theorem onTick_unrealizedJustifiedCheckpoint {s t : Store preset fork} {time : U
 /-- A forward tick passes a fact of a store at its slot to the store after it.
 
 Each tick within a slot must pass it on, from a slot to a slot at most one later. -/
-theorem onTick_slot_induction (P : Store preset fork → Slot → Prop)
+theorem onTick_slot_induction {checks : SignatureChecks} (P : Store preset fork → Slot → Prop)
     (step : ∀ {s t : Store preset fork} {time : UInt64} {old new : Slot},
       s.getCurrentSlot config = .ok old → t.getCurrentSlot config = .ok new → old ≤ new →
-      new.toNat ≤ old.toNat + 1 → P s old → s.onTickPerSlot config time = .ok t → P t new)
+      new.toNat ≤ old.toNat + 1 → P s old → s.onTickPerSlot config time checks = .ok t → P t new)
     {s t : Store preset fork} {time : UInt64} {old : Slot}
     (oldOk : s.getCurrentSlot config = .ok old) (forward : s.timeMs ≤ time) (holds : P s old)
-    (tick : s.onTick config time = .ok t) :
+    (tick : s.onTick config time checks = .ok t) :
     ∃ current, t.getCurrentSlot config = .ok current ∧ old ≤ current ∧ P t current := by
   -- The catch-up loop ticks once for each slot up to the target.
   have catchUp : ∀ {s t : Store preset fork} {old target : Slot},
       s.getCurrentSlot config = .ok old → old ≤ target → P s old →
-      Store.catchUp config s target = .ok t →
+      Store.catchUp config s target checks = .ok t →
       t.getCurrentSlot config = .ok target ∧ P t target := by
     intro s t old target oldOk le holds caught
     induction s using Store.catchUp.induct config target generalizing old with
@@ -696,10 +833,11 @@ theorem onTick_slot_induction (P : Store preset fork → Slot → Prop)
 It keeps the justified one, or adopts the unrealized one at a new epoch.
 
 A step of one slot that crosses an epoch adopts it. -/
-private theorem onTickPerSlot_realizes {s t : Store preset fork} {time : UInt64} {old new : Slot}
+private theorem onTickPerSlot_realizes {checks : SignatureChecks}
+    {s t : Store preset fork} {time : UInt64} {old new : Slot}
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     (oldOk : s.getCurrentSlot config = .ok old) (newOk : t.getCurrentSlot config = .ok new)
-    (tick : s.onTickPerSlot config time = .ok t) :
+    (tick : s.onTickPerSlot config time checks = .ok t) :
     t.unrealizedJustifiedCheckpoint = s.unrealizedJustifiedCheckpoint ∧
       (t.justifiedCheckpoint = s.justifiedCheckpoint ∨
         t.justifiedCheckpoint = s.unrealizedJustifiedCheckpoint ∧
@@ -734,7 +872,7 @@ private theorem onTickPerSlot_realizes {s t : Store preset fork} {time : UInt64}
     obtain ⟨lt, rfl⟩ := realize
     have cross := epoch_lt_of_offset_zero lt (mapError_ok_iff.mp offsetOk)
     split at tick <;>
-    · cases Except.ok.inj tick
+    · obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq tick
       exact ⟨updateCheckpoints_unrealizedJustifiedCheckpoint _ _,
         (updateCheckpoints_justifiedCheckpoint _ _ _).imp id fun eq => ⟨eq, cross⟩,
         fun _ _ => justified_le_updateCheckpoints _ _⟩
@@ -752,11 +890,12 @@ private theorem onTickPerSlot_realizes {s t : Store preset fork} {time : UInt64}
 It keeps the justified one, or adopts the unrealized one at a crossed epoch.
 
 It adopts it whenever it crosses an epoch. -/
-theorem onTick_justifiedCheckpoint_of_unrealized {s t : Store preset fork} {time : UInt64}
+theorem onTick_justifiedCheckpoint_of_unrealized {checks : SignatureChecks}
+    {s t : Store preset fork} {time : UInt64}
     {old : Slot}
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     (oldOk : s.getCurrentSlot config = .ok old) (forward : s.timeMs ≤ time)
-    (tick : s.onTick config time = .ok t) :
+    (tick : s.onTick config time checks = .ok t) :
     ∃ current, t.getCurrentSlot config = .ok current ∧ old ≤ current ∧
       t.unrealizedJustifiedCheckpoint = s.unrealizedJustifiedCheckpoint ∧
       (t.justifiedCheckpoint = s.justifiedCheckpoint ∨
@@ -859,8 +998,10 @@ theorem onBlock_pulledUp {before after : Store preset fork} {checks : SignatureC
   obtain ⟨blockFields, -, state', -, -, stateFields⟩ := Store.onBlock_insert hashed fresh original
   unfold Store.addBlock at added
   simp only [bind_ok_iff] at added
-  obtain ⟨state, transitioned, head, _, voted, vote, recorded, record, boosted, boost, added⟩ :=
-    added
+  obtain ⟨state, transitioned, head, _, voted, vote, recorded, record, boosted, boost, moved, move,
+    added⟩ := added
+  -- From PQ the update may store a checkpoint state; every other field is `updateCheckpoints`.
+  obtain ⟨_, rfl⟩ := Store.updateCheckpointsPq_eq move
   obtain ⟨_, _, rfl⟩ := Store.recordBlockPtcVotes_onlyPtcVotes vote
   obtain ⟨-, recordBlocks, recordStates, recordClock, recordSame, -⟩ :=
     Store.recordBlockTimeliness_frame record
@@ -906,14 +1047,18 @@ theorem onBlock_pulledUp {before after : Store preset fork} {checks : SignatureC
     { boosted.updateCheckpoints state.currentJustifiedCheckpoint state.finalizedCheckpoint with
       unrealizedJustifications := (boosted.updateCheckpoints state.currentJustifiedCheckpoint
         state.finalizedCheckpoint).unrealizedJustifications.insert blockRoot
-          pulled.currentJustifiedCheckpoint }, now, hashed, fresh, blockFields, stateFields,
+          pulled.currentJustifiedCheckpoint
+      -- The checkpoint states that the whole step stores.
+      checkpointStates := after.checkpointStates }, now, hashed, fresh, blockFields, stateFields,
     mapError_ok_iff.mp processed, clock, justified, finalized, ?_, ?_⟩
   · show (boosted.updateCheckpoints _ _).unrealizedJustifiedCheckpoint = _
     rw [updateCheckpoints_unrealizedJustifiedCheckpoint, boostSame.unrealizedJustified,
       recordSame.unrealizedJustified]
   · split at added
-    · exact .inl ⟨‹_›, (Except.ok.inj added).symm⟩
-    · exact .inr ⟨‹_›, (Except.ok.inj added).symm⟩
+    · obtain ⟨_, rfl⟩ := Store.updateCheckpointsPq_eq added
+      exact .inl ⟨‹_›, by simp [Store.updateCheckpoints_eq, Store.updateUnrealizedCheckpoints_eq]⟩
+    · cases Except.ok.inj added
+      exact .inr ⟨‹_›, by simp [Store.updateCheckpoints_eq, Store.updateUnrealizedCheckpoints_eq]⟩
 
 /-- Importing a block lowers no unrealized justified epoch.
 
@@ -1094,12 +1239,19 @@ theorem Store.Reachable.checkpointStatesHold (anchor : Invariant anchorState)
     · cases found
       exact anchor
     · simp at found
-  | tick _ ticked ih =>
+  | tick previous ticked ih =>
     intro checkpoint state found
-    exact ih (by rwa [(Store.onTick_checkpointStates_latestMessages ticked).1] at found)
-  | block _ added ih =>
+    -- From PQ a tick may store the state of a new justified checkpoint.
+    rcases (Store.onTick_checkpointStates_latestMessages ticked).1.2 found with old | computed
+    · exact ih old
+    · exact Store.computeCheckpointState_invariant
+        ((Store.Reachable.tick previous ticked).ordered anchor).2 computed
+  | block previous added ih =>
     intro checkpoint state found
-    exact ih (by rwa [(Store.onBlock_checkpointStates_latestMessages added).1] at found)
+    rcases (Store.onBlock_checkpointStates_latestMessages added).1.2 found with old | computed
+    · exact ih old
+    · exact Store.computeCheckpointState_invariant
+        ((Store.Reachable.block previous added).ordered anchor).2 computed
   | attestation previous attested ih =>
     exact Store.onAttestation_checkpointStatesHold (previous.ordered anchor).2 ih attested
   | attesterSlashing _ slashed ih =>
@@ -1161,17 +1313,21 @@ theorem Store.Reachable.justified_le_of_blockState (anchor : Invariant anchorSta
         exact ih
       · unfold Store.addBlock at added
         simp only [bind_ok_iff] at added
-        obtain ⟨state, _, head, _, voted, vote, recorded, record, boosted, boost, added⟩ := added
+        obtain ⟨state, _, head, _, voted, vote, recorded, record, boosted, boost, moved, move,
+          added⟩ := added
         obtain ⟨_, _, bs0⟩ := (Store.recordBlockPtcVotes_onlyPtcVotes vote).frame
         obtain ⟨_, _, bs1, _⟩ := Store.recordBlockTimeliness_frame record
         obtain ⟨_, _, bs2, _⟩ := Store.updateProposerBoostRoot_frame boost
+        obtain ⟨-, bsm, -, -⟩ := Store.updateCheckpointsPq_frame move
         obtain ⟨later, _, bs3, _⟩ := Store.computePulledUpTip_frame added
         intro r s found
-        rw [bs3, Store.updateCheckpoints_blockStates, bs2, bs1, bs0,
+        rw [bs3, bsm, bs2, bs1, bs0,
           Std.TreeMap.getElem?_insert] at found
         split at found
         · cases found
-          exact UInt64.le_trans (Store.justified_le_updateCheckpoints _ _) later.1.epoch_le
+          refine UInt64.le_trans ?_ later.1.epoch_le
+          obtain ⟨_, rfl⟩ := Store.updateCheckpointsPq_eq move
+          exact Store.justified_le_updateCheckpoints _ _
         · exact UInt64.le_trans (ih _ _ found) forward.1.epoch_le
     | tick _ handled ih =>
       obtain ⟨_, le, _, states⟩ := Store.onTick_frame handled
@@ -1361,7 +1517,7 @@ private theorem Store.CheckpointStatesFromBlocks.anchor {allowed : SignatureChec
 private theorem Store.CheckpointStatesFromBlocks.onBlock {allowed : SignatureChecks → Prop}
     {checks : SignatureChecks} {sources : BlockSources preset fork}
     {signed : SignedBeaconBlock preset fork} {prior after : Store preset fork}
-    (previous : Store.Reachable config anchorState anchorBlock prior)
+    (previous : Store.Reachable config anchorState anchorBlock prior) (ok : allowed checks)
     (ih : prior.CheckpointStatesFromBlocks config allowed)
     (added : prior.onBlock config checks sources signed = .ok after) :
     after.CheckpointStatesFromBlocks config allowed := by
@@ -1369,10 +1525,12 @@ private theorem Store.CheckpointStatesFromBlocks.onBlock {allowed : SignatureChe
     same | ⟨blockRoot, -, fresh, blocks, -, state, -, -, states⟩
   · subst same
     exact ih
-  have kept := (Store.onBlock_checkpointStates_latestMessages added).1
   intro checkpoint checkpointState found
-  rw [kept] at found
-  obtain ⟨base, start, baseFound, rest⟩ := ih found
+  -- From PQ a block may store the state of a new justified checkpoint.
+  rcases (Store.onBlock_checkpointStates_latestMessages added).1.2 found with old | computed
+  rotate_left
+  · exact Store.computeCheckpointState_fromBlock ok computed
+  obtain ⟨base, start, baseFound, rest⟩ := ih old
   refine ⟨base, start, ?_, rest⟩
   have other : blockRoot ≠ checkpoint.root := by
     rintro rfl
@@ -1433,9 +1591,9 @@ theorem Store.Reachable.checkpointStatesFromBlocks
   induction reachable with
   | anchor made => exact .anchor made
   | tick _ ticked ih =>
-    exact ih.of_maps (Store.onTick_frame ticked).2.2.2
-      (Store.onTick_checkpointStates_latestMessages ticked).1
-  | block previous added ih => exact .onBlock previous ih added
+    exact ih.of_step trivial (Store.onTick_checkpointStates_latestMessages ticked).1
+      (Store.onTick_frame ticked).2.2.2
+  | block previous added ih => exact .onBlock previous trivial ih added
   | attestation _ attested ih => exact .onAttestation trivial ih attested
   | attesterSlashing _ slashed ih =>
     exact ih.of_maps (Store.onAttesterSlashing_frame slashed).2.2.1
@@ -1458,9 +1616,9 @@ theorem Store.ForwardReachableWith.checkpointStatesFromBlocks {checks : Signatur
   induction reached with
   | anchor made => exact .anchor made
   | tick _ _ ticked ih =>
-    exact ih.of_maps (Store.onTick_frame ticked).2.2.2
-      (Store.onTick_checkpointStates_latestMessages ticked).1
-  | block previous added ih => exact .onBlock previous.reachable ih added
+    exact ih.of_step rfl (Store.onTick_checkpointStates_latestMessages ticked).1
+      (Store.onTick_frame ticked).2.2.2
+  | block previous added ih => exact .onBlock previous.reachable rfl ih added
   | attestation _ attested ih => exact .onAttestation rfl ih attested
   | attesterSlashing _ slashed ih =>
     exact ih.of_maps (Store.onAttesterSlashing_frame slashed).2.2.1

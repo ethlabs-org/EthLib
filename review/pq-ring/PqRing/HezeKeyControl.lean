@@ -338,9 +338,9 @@ theorem restart_ok {key : Vector UInt8 64}
     rfl
   have first : liftAccessor (liftArith (computeActivationExitEpoch Preset.minimal (10 : Epoch))) =
       (.ok 15 : Except TransitionError Epoch) := by with_unfolding_all rfl
+  -- Since spec 8044f5612 only the exit queue restarts.
   let queued : BeaconState Preset.minimal .pq := { mid with
-    exitBalanceToConsume := fun _ => 0, earliestExitEpoch := fun _ => 15
-    consolidationBalanceToConsume := fun _ => 0, earliestConsolidationEpoch := fun _ => 15 }
+    exitBalanceToConsume := fun _ => 0, earliestExitEpoch := fun _ => 15 }
   obtain ⟨total, totalOk, -⟩ := getTotalActiveBalance_exists_ok (state := queued)
     (by
       show mid.validators.data.size ≤ _
@@ -355,26 +355,18 @@ theorem restart_ok {key : Vector UInt8 64}
       show AttestingSetHeld mid (getCurrentEpoch mid)
       exact hold.held_current)
   have exitQ : ¬ config.CHURN_LIMIT_QUOTIENT_GLOAS = 0 := by decide
-  have consolidationQ : ¬ config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT = 0 := by decide
-  have gloas : Fork.glamsterdam ≤ Fork.pq := by decide
   have exitOk : ∃ x, getExitChurnLimit config queued = .ok x := by
     unfold getExitChurnLimit
     simp only [totalOk, bind, Except.bind, liftArith, divChecked, exitQ, ↓reduceIte,
       Except.mapError, pure, Except.pure]
     exact ⟨_, rfl⟩
-  have consolidationOk : ∃ x, getConsolidationChurnLimit config queued = .ok x := by
-    unfold getConsolidationChurnLimit
-    simp only [gloas, ↓reduceIte, totalOk, bind, Except.bind, liftArith, divChecked,
-      consolidationQ, Except.mapError, pure, Except.pure]
-    exact ⟨_, rfl⟩
   obtain ⟨exit, exitEq⟩ := exitOk
-  obtain ⟨consolidation, consolidationEq⟩ := consolidationOk
   unfold restartDepartureQueues
   rw [epoch]
   simp only [first, bind, Except.bind]
   simp only [liftAccessor, Except.mapError]
-  rw [show getExitChurnLimit config _ = _ from exitEq,
-    show getConsolidationChurnLimit config _ = _ from consolidationEq]
+  -- Since spec 8044f5612 the consolidation queue is carried, so only the exit churn is read.
+  rw [show getExitChurnLimit config _ = _ from exitEq]
   exact ⟨_, rfl⟩
 
 /-- The upgrade to PQ of `hezeWith key` succeeds when the merge keeps it and both validators are

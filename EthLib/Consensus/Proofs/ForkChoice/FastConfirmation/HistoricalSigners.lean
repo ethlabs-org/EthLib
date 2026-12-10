@@ -89,6 +89,8 @@ theorem Execution.justifiedSigned_at [DecidablePred (· ∈ J)] {anchor : Store 
       SszType.hashTreeRoot anchorBlock.body = .ok anchorState.latestBlockHeader.bodyRoot)
     (anchorZero : anchorState.latestBlockHeader.stateRoot = Vector.replicate 32 0)
     (slots : 0 < config.SLOT_DURATION_MS) (parameters : DirectSafety.Parameters preset)
+    -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
+    (window : .pq ≤ fork → RingWindow preset)
     (delay : preset.InclusionDelayPositive)
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
     (roots : HeldBlockStateRootsNonzero (e := e) last) (absent : AnchorParentAbsent (e := e) last)
@@ -309,7 +311,9 @@ theorem Execution.justifiedSigned_at [DecidablePred (· ∈ J)] {anchor : Store 
   --
   -- The vote is a statement of a message sent by now, of a slot before the store's slot.
   obtain ⟨m, sent, signed, before⟩ := e.exists_sent_of_votesBelow anchored start anchorSlot slots
-    positive apart delay honest (absent w honest k high) below voteWalk slotOk sound
+    positive apart delay honest (absent w honest k high) below voteWalk slotOk window
+    -- From PQ the anchor's sets are in range, as on any state of a run from the genesis.
+    fun _ => pre.attestingSetsInRange (.of_lt (by rw [genesis.phase0]; decide) _)
   exact ⟨vote.1, voter, k, le_rfl, m, sent, vote.2, signed, target, before⟩
 
 /-- Each up-to-date honest store's justified checkpoint after an epoch has an honest signer. -/
@@ -330,6 +334,8 @@ theorem Execution.justifiedHonestlySigned [DecidablePred (· ∈ J)] {anchor : S
       SszType.hashTreeRoot anchorBlock.body = .ok anchorState.latestBlockHeader.bodyRoot)
     (anchorZero : anchorState.latestBlockHeader.stateRoot = Vector.replicate 32 0)
     (slots : 0 < config.SLOT_DURATION_MS) (parameters : DirectSafety.Parameters preset)
+    -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
+    (window : .pq ≤ fork → RingWindow preset)
     (delay : preset.InclusionDelayPositive)
     -- The anchor state ends a run from a deposited genesis.
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
@@ -355,7 +361,7 @@ theorem Execution.justifiedHonestlySigned [DecidablePred (· ∈ J)] {anchor : S
   --
   -- The store reads that block's attestation with a valid signature, and the block was sent.
   exact Execution.justifiedSigned_at anchored start anchorSlot anchorHeader anchorZero slots
-    parameters delay genesis pre roots absent heldEarly bounded enough terminal afterAnchor honest
+    parameters window delay genesis pre roots absent heldEarly bounded enough terminal afterAnchor honest
     high slotOk later (· ∈ J)
     fun root base state total held shape _ epochLt _ _ _ totalOk =>
       byzantine w honest k state total low high upToDate

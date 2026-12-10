@@ -321,7 +321,9 @@ theorem Execution.latest_rank_of_voteAt {Δ : ℕ} (sync : e.Synchronous Δ)
               .ok ((e.world k').state w).finalizedCheckpoint.root) ∨
       ((e.world k).state w).isAncestor
         ⟨((e.world k').state w).finalizedCheckpoint.root, .pending⟩
-        ⟨root, .pending⟩ = .ok true) :
+        ⟨root, .pending⟩ = .ok true)
+    -- From PQ the duty slot is in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset slot) :
     -- The receiver then holds a latest vote that ranks at least as high as the vote.
     ((∃ message, ((e.world k).state w).latestMessages[v]? = some message ∧
       (LatestMessage.ofAttestation attestation).rank ≤ message.rank) ∨
@@ -429,7 +431,7 @@ theorem Execution.latest_rank_of_voteAt {Δ : ℕ} (sync : e.Synchronous Δ)
     j receiver v member honest
   rcases vote.recorded_at_next_slot (last := time) sync anchored start honest receiver committees
       dataSlot nextSlotOk currentOk (by omega) arrivalCurrent (counted arrival) arrivalLe (by omega)
-      votedKnown notFuture receiverRead with
+      votedKnown notFuture receiverRead (vote.upgraded_of_slot dataSlot upgraded) with
     ⟨latest, latestOk, rank⟩ | collision
   swap
   · exact .inr collision
@@ -491,8 +493,12 @@ theorem Execution.mem_supportersOf_of_duty_interval_core {Δ : ℕ} (sync : e.Sy
         ⟨root, .pending⟩ = .ok true)
     {state : BeaconState preset fork} {v : ValidatorIndex} (honest : v ∈ J)
     (active : v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset)
+    -- From PQ the duty slot is in the upgrade epoch or later (spec 11946ee99).
+    --
+    -- The interval itself may start before the upgrade epoch.
     (duty : ∃ slot committeeIndex, begin ≤ slot ∧ slot < next ∧
-      assignment.committee v slot = some committeeIndex) :
+      assignment.committee v slot = some committeeIndex ∧
+      (.pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset slot)) :
     (v ∈ ((e.world k).state w).supportersOf state ⟨root, .pending⟩ ∨
       ((e.world k).state w).isAncestor
         ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩
@@ -504,7 +510,7 @@ theorem Execution.mem_supportersOf_of_duty_interval_core {Δ : ℕ} (sync : e.Sy
     (fun u hu => (start u hu) ▸ Store.ForwardReachable.anchor anchored) j u hu
   have rootAbove := (forward w receiver k).reachable.anchorSlot_le
     (UInt64.le_of_eq anchorSlot) known
-  obtain ⟨slot, committee, beginLe, slotLt, assigned⟩ := duty
+  obtain ⟨slot, committee, beginLe, slotLt, assigned, upgraded⟩ := duty
   obtain ⟨followingSlot, slotTime, followingTime, deadline, n, attestation, indexed,
       nextSlotOk, slotTimeOk, followingTimeOk, deadlineOk, firstLe, beforeBoundary,
       boundaryLe, vote, committees⟩ := e.exists_voteAt_of_duty_interval votes fits
@@ -519,7 +525,8 @@ theorem Execution.mem_supportersOf_of_duty_interval_core {Δ : ℕ} (sync : e.Sy
       (fun head headOk => safe deadline firstLe (by omega) v honest n head vote.atTime
         (vote.atTime.symm ▸ vote.upToDate) headOk)
       (fun k' le after current =>
-        (rootFinal k' le (firstLe.trans after) current).imp_left .inl) with
+        (rootFinal k' le (firstLe.trans after) current).imp_left .inl)
+      upgraded with
     (⟨latest, latestOk, rank⟩ | ⟨covered, -⟩) | collision
   rotate_left
   · exact .inl (.inr covered)
@@ -600,17 +607,24 @@ private theorem Execution.mem_supportersOf_of_duty_epoch_core {Δ : ℕ} (sync :
     {state : BeaconState preset fork} {v : ValidatorIndex} (honest : v ∈ J)
     (active : v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset)
     (duty : ∃ slot committeeIndex, begin ≤ slot ∧ slot < next ∧
-      assignment.committee v slot = some committeeIndex) :
+      assignment.committee v slot = some committeeIndex)
+    -- From PQ the interval starts in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset begin) :
     (v ∈ ((e.world k).state w).supportersOf state ⟨root, .pending⟩ ∨
       ((e.world k).state w).isAncestor
         ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩
         ⟨root, .pending⟩ = .ok true) ∨
     ∃ u ∈ J, ∃ v ∈ J, ∃ n m, (e.world n).time ≤ time ∧ (e.world m).time ≤ time ∧
       ∃ root collision, Store.findBlockCollision ((e.world n).state u)
-        ((e.world m).state v) [root] = some collision :=
-  e.mem_supportersOf_of_duty_interval_core sync slots admitted fits prompt
+        ((e.world m).state v) [root] = some collision := by
+  -- The duty slot is at or after the start of the epoch, so it is in the upgrade epoch or later.
+  obtain ⟨slot, committee, beginLe, slotLt, assigned⟩ := duty
+  exact e.mem_supportersOf_of_duty_interval_core sync slots admitted fits prompt
     anchored anchorSlot anchorBoundary start started chain nonzero votes beginTimeOk endTimeOk fresh
-    complete safe receiver atTime upToDate known rootFinal honest active duty
+    complete safe receiver atTime upToDate known rootFinal honest active
+    ⟨slot, committee, beginLe, slotLt, assigned, fun pq => UInt64.le_trans (upgraded pq) (by
+      simpa only [computeEpochAtSlot, UInt64.le_iff_toNat_le, UInt64.toNat_div] using
+        Nat.div_le_div_right (UInt64.le_iff_toNat_le.mp beginLe))⟩
 
 /-- An honest store within the bound reads a current epoch, at most the horizon. -/
 private theorem current_epoch_in_horizon {anchor : Store preset fork} {time : ℕ} {horizon : Epoch}
@@ -765,7 +779,9 @@ theorem Execution.mem_supportersOf_of_duty_epoch {Δ : ℕ} (sync : e.Synchronou
     {state : BeaconState preset fork} {v : ValidatorIndex} (honest : v ∈ J)
     (active : v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset)
     (duty : ∃ slot committeeIndex, begin ≤ slot ∧ slot < next ∧
-      assignment.committee v slot = some committeeIndex) :
+      assignment.committee v slot = some committeeIndex)
+    -- From PQ the interval starts in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset begin) :
     (v ∈ ((e.world k).state w).supportersOf state ⟨root, .pending⟩ ∨
       ((e.world k).state w).isAncestor
         ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩
@@ -777,7 +793,7 @@ theorem Execution.mem_supportersOf_of_duty_epoch {Δ : ℕ} (sync : e.Synchronou
     anchored anchorSlot anchorBoundary start started
     (finalized_prefix_of_chain anchored sound start slots anchorSlot chain inHorizon)
     nonzero votes beginOk nextOk beginTimeOk endTimeOk fresh complete safe receiver atTime
-    upToDate known rootFinal honest active duty
+    upToDate known rootFinal honest active duty upgraded
 
 end EthLib.Consensus.Models.Network
 
@@ -1039,6 +1055,8 @@ private theorem Execution.isAncestor_getHead_of_duty_epoch_core {Δ : ℕ} (sync
       computeTimeAtSlotMs config genesisTimeMs next = .ok endTime ∧
       first ≤ beginTime.toNat ∧ endTime.toNat ≤ time ∧
       VotesInSlots e begin next ∧
+      -- From PQ the epoch is the upgrade epoch or later (spec 11946ee99).
+      (.pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset begin) ∧
       Models.stake (fun v => balanceAt state v.toNat)
           ((unslashedActiveBalances state).map (·.1)).toFinset +
           ((e.world k).state w).boostScore config <
@@ -1074,7 +1092,7 @@ private theorem Execution.isAncestor_getHead_of_duty_epoch_core {Δ : ℕ} (sync
   simp only [bind_ok_iff] at parentRead
   obtain ⟨parent, parentOk, _⟩ := parentRead
   obtain ⟨epoch, begin, next, beginTime, endTime, beginOk, nextOk, beginTimeOk, endTimeOk,
-    fresh, complete, votes, majority⟩ := margin
+    fresh, complete, votes, upgraded, majority⟩ := margin
   have supported : ∀ v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset, v ∈ J →
       (∃ slot committeeIndex, begin ≤ slot ∧ slot < next ∧
         assignment.committee v slot = some committeeIndex) →
@@ -1083,7 +1101,7 @@ private theorem Execution.isAncestor_getHead_of_duty_epoch_core {Δ : ℕ} (sync
     rcases e.mem_supportersOf_of_duty_epoch_core sync slots admitted fits prompt
       anchored anchorSlot anchorBoundary start started chain nonzero votes beginOk nextOk
       beginTimeOk endTimeOk fresh complete safe receiver atTime upToDate known
-      (fun j le _ _ => Or.inl (rootFinal j le)) honest active duty with support | found
+      (fun j le _ _ => Or.inl (rootFinal j le)) honest active duty upgraded with support | found
     · exact support.resolve_right covered
     · exact False.elim (collision found)
   apply Store.isAncestor_getHead_of_duty_support
@@ -1178,6 +1196,8 @@ theorem Execution.isAncestor_getHead_of_duty_epoch {Δ : ℕ} (sync : e.Synchron
       computeTimeAtSlotMs config genesisTimeMs next = .ok endTime ∧
       first ≤ beginTime.toNat ∧ endTime.toNat ≤ time ∧
       VotesInSlots e begin next ∧
+      -- From PQ the epoch is the upgrade epoch or later (spec 11946ee99).
+      (.pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset begin) ∧
       Models.stake (fun v => balanceAt state v.toNat)
           ((unslashedActiveBalances state).map (·.1)).toFinset +
           ((e.world k).state w).boostScore config <
@@ -1290,7 +1310,9 @@ theorem Execution.mem_supportersOf_of_duty_epoch_or_accountable {Δ : ℕ} (sync
     {state : BeaconState preset fork} {v : ValidatorIndex} (honest : v ∈ J)
     (active : v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset)
     (duty : ∃ slot committeeIndex, begin ≤ slot ∧ slot < next ∧
-      assignment.committee v slot = some committeeIndex) :
+      assignment.committee v slot = some committeeIndex)
+    -- From PQ the interval starts in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset begin) :
     ((v ∈ ((e.world k).state w).supportersOf state ⟨root, .pending⟩ ∨
       ((e.world k).state w).isAncestor
         ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩
@@ -1328,7 +1350,7 @@ theorem Execution.mem_supportersOf_of_duty_epoch_or_accountable {Δ : ℕ} (sync
   · exact .inl (e.mem_supportersOf_of_duty_epoch_core sync slots admitted fits prompt
       anchored anchorSlot anchorBoundary start started chain nonzero votes beginOk nextOk
       beginTimeOk endTimeOk fresh complete safe receiver atTime upToDate known rootFinal
-      honest active duty)
+      honest active duty upgraded)
   · exact .inr evidence
 
 open scoped Classical in
@@ -1407,6 +1429,8 @@ theorem Execution.isAncestor_getHead_of_duty_epoch_or_accountable {Δ : ℕ} (sy
       computeTimeAtSlotMs config genesisTimeMs next = .ok endTime ∧
       first ≤ beginTime.toNat ∧ endTime.toNat ≤ time ∧
       VotesInSlots e begin next ∧
+      -- From PQ the epoch is the upgrade epoch or later (spec 11946ee99).
+      (.pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset begin) ∧
       Models.stake (fun v => balanceAt state v.toNat)
           ((unslashedActiveBalances state).map (·.1)).toFinset +
           ((e.world k).state w).boostScore config <
