@@ -1126,9 +1126,9 @@ theorem Execution.rootInFilteredTree_of_checked_or_evidence [DecidablePred (· �
       lookahead window reads (fun _ => fit) with rollover | collision | historical
   · rcases e.rootInFilteredTree_of_checked pre sync slots admitted fits prompt votes windows fit
         window windowsRead ring anchorStore sound anchorSlot anchorBoundary anchored anchorOk
-        inHorizon room roots anchorParent pinned signed drift unslashed floor anchorGenesis params genesis upgrade
-        enough included caller upToDate atSlot headOk rollover inputs walk realized realizedHead
-        low high startCovers covers receiver atTime ready tree descends strict with
+        inHorizon room roots anchorParent pinned signed drift unslashed floor anchorGenesis params
+        genesis upgrade enough included caller upToDate atSlot headOk rollover inputs walk realized
+        realizedHead low high startCovers covers receiver atTime ready tree descends strict with
       member | collision | held | cross
     · exact .inl member
     · exact .inr (.inl collision)
