@@ -9,9 +9,8 @@ public import EthLib.Consensus.Preset
 
 From PQ, two steps give a validator an exit without the exit queue.
 
-An entrant that wins no seat exits at once, never activated.
-
-So does a new validator that may not enter.
+A new validator that may not enter exits at once, before any activation. The registry pass may
+still activate it later, after that exit.
 
 The upgrade to PQ lowers an exit to the PQ fork epoch.
 
@@ -22,15 +21,33 @@ The facts that hold of every exit of the queue also hold of such a validator up 
 
 namespace EthLib.Consensus
 
+/-- A validator whose exit comes before it entered: before its activation and before its
+eligibility.
+
+Unless it is slashed, its withdrawable epoch is exactly the deposit's delay after the exit. If it
+is slashed, it is at least that delay after the exit.
+
+From PQ a new validator that may not enter exits at once (spec e181c0d1e), and the registry pass
+may still queue and activate it, after that exit (#13/7569543887). This case names it until a spec
+fix makes such a validator skip the queue. -/
+def ExitBeforeEntry (config : Config) (v : Validator) : Prop :=
+  v.exitEpoch < v.activationEpoch ∧ v.exitEpoch < v.activationEligibilityEpoch ∧
+    (v.slashed = false → v.withdrawableEpoch.toNat =
+      v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) ∧
+    (v.slashed = true → v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
+      v.withdrawableEpoch.toNat)
+
 /-- A validator whose exit PQ assigned outside the exit queue.
 
-Either it exited at once with no activation.
+Either it has no activation: a new validator that may not enter exits at once.
 
-It is then an unseated entrant, or a new validator that may not enter.
+Or the upgrade to PQ lowered its exit to the PQ fork epoch.
 
-Or the upgrade to PQ lowered its exit to the PQ fork epoch. -/
+Or its exit comes before it entered (`ExitBeforeEntry`): such a validator was queued and
+activated after it exited at once. -/
 def PqUnqueuedExit (config : Config) (v : Validator) : Prop :=
-  v.activationEpoch = FAR_FUTURE_EPOCH ∨ v.exitEpoch = config.PQ_FORK_EPOCH
+  v.activationEpoch = FAR_FUTURE_EPOCH ∨ v.exitEpoch = config.PQ_FORK_EPOCH ∨
+    ExitBeforeEntry config v
 
 /-- The withdrawability delays of a configuration fit the upgrade to PQ.
 

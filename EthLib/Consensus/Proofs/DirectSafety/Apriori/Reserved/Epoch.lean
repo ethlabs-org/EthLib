@@ -1509,7 +1509,7 @@ private theorem reservedReplay_epochPrefixDeposits_owned {fork : Fork}
     fun initial => finalCover ?_, fun initial => finalFuture ?_,
     depositEdge.slot_eq.trans resetSlot, resetLife.trans (depositEdge.registryLifecycle beforePq),
     (frame_processPendingDeposits deposits).toFrame.exitsOrdered resetExits,
-    fun i v found assigned => (depositEdge.exit_withdrawable_delay
+    fun i v found assigned => (depositEdge.exit_withdrawable_delay beforePq
       (fun i v found assigned => .inl (resetDelayedPre i v found assigned)) i v found
         assigned).resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt beforePq),
     fun order => ?_,
@@ -1518,10 +1518,11 @@ private theorem reservedReplay_epochPrefixDeposits_owned {fork : Fork}
   rotate_left 2
   · -- Every stage of the prefix keeps the activation-exit order; before PQ no exit is unqueued.
     intro v member
-    refine (depositEdge.activationExitOrder (epoch.resetOk.activationExitOrder
-      (slashingsEdge.activationExitOrder (registryEdge.activationExitOrder
-        (rewardsEdge.activationExitOrder (epoch.scoredOk.activationExitOrder
-          (epoch.justifiedOk.activationExitOrder fun v member => .inl (order v member))))))) v
+    refine (depositEdge.activationExitOrder beforePq (epoch.resetOk.activationExitOrder beforePq
+      (slashingsEdge.activationExitOrder beforePq (registryEdge.activationExitOrder beforePq
+        (rewardsEdge.activationExitOrder beforePq (epoch.scoredOk.activationExitOrder beforePq
+          (epoch.justifiedOk.activationExitOrder beforePq
+            fun v member => .inl (order v member))))))) v
       member).resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt beforePq)
   · exact endpointCoverAll_records resetValidators resetBalances epoch.resetOk.slot_eq
       (slashedCover (rewardedCover initial))
