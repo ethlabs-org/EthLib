@@ -493,12 +493,10 @@ theorem Execution.mem_supportersOf_of_duty_interval_core {Δ : ℕ} (sync : e.Sy
         ⟨root, .pending⟩ = .ok true)
     {state : BeaconState preset fork} {v : ValidatorIndex} (honest : v ∈ J)
     (active : v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset)
-    -- From PQ the duty slot is in the upgrade epoch or later (spec 11946ee99).
-    --
-    -- The interval itself may start before the upgrade epoch.
     (duty : ∃ slot committeeIndex, begin ≤ slot ∧ slot < next ∧
-      assignment.committee v slot = some committeeIndex ∧
-      (.pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset slot)) :
+      assignment.committee v slot = some committeeIndex)
+    -- From PQ the interval starts in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset begin) :
     (v ∈ ((e.world k).state w).supportersOf state ⟨root, .pending⟩ ∨
       ((e.world k).state w).isAncestor
         ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩
@@ -510,7 +508,7 @@ theorem Execution.mem_supportersOf_of_duty_interval_core {Δ : ℕ} (sync : e.Sy
     (fun u hu => (start u hu) ▸ Store.ForwardReachable.anchor anchored) j u hu
   have rootAbove := (forward w receiver k).reachable.anchorSlot_le
     (UInt64.le_of_eq anchorSlot) known
-  obtain ⟨slot, committee, beginLe, slotLt, assigned, upgraded⟩ := duty
+  obtain ⟨slot, committee, beginLe, slotLt, assigned⟩ := duty
   obtain ⟨followingSlot, slotTime, followingTime, deadline, n, attestation, indexed,
       nextSlotOk, slotTimeOk, followingTimeOk, deadlineOk, firstLe, beforeBoundary,
       boundaryLe, vote, committees⟩ := e.exists_voteAt_of_duty_interval votes fits
@@ -526,7 +524,9 @@ theorem Execution.mem_supportersOf_of_duty_interval_core {Δ : ℕ} (sync : e.Sy
         (vote.atTime.symm ▸ vote.upToDate) headOk)
       (fun k' le after current =>
         (rootFinal k' le (firstLe.trans after) current).imp_left .inl)
-      upgraded with
+      (fun pq => UInt64.le_trans (upgraded pq) (by
+        simpa only [computeEpochAtSlot, UInt64.le_iff_toNat_le, UInt64.toNat_div] using
+          Nat.div_le_div_right (UInt64.le_iff_toNat_le.mp beginLe))) with
     (⟨latest, latestOk, rank⟩ | ⟨covered, -⟩) | collision
   rotate_left
   · exact .inl (.inr covered)
@@ -616,15 +616,10 @@ private theorem Execution.mem_supportersOf_of_duty_epoch_core {Δ : ℕ} (sync :
         ⟨root, .pending⟩ = .ok true) ∨
     ∃ u ∈ J, ∃ v ∈ J, ∃ n m, (e.world n).time ≤ time ∧ (e.world m).time ≤ time ∧
       ∃ root collision, Store.findBlockCollision ((e.world n).state u)
-        ((e.world m).state v) [root] = some collision := by
-  -- The duty slot is at or after the start of the epoch, so it is in the upgrade epoch or later.
-  obtain ⟨slot, committee, beginLe, slotLt, assigned⟩ := duty
-  exact e.mem_supportersOf_of_duty_interval_core sync slots admitted fits prompt
+        ((e.world m).state v) [root] = some collision :=
+  e.mem_supportersOf_of_duty_interval_core sync slots admitted fits prompt
     anchored anchorSlot anchorBoundary start started chain nonzero votes beginTimeOk endTimeOk fresh
-    complete safe receiver atTime upToDate known rootFinal honest active
-    ⟨slot, committee, beginLe, slotLt, assigned, fun pq => UInt64.le_trans (upgraded pq) (by
-      simpa only [computeEpochAtSlot, UInt64.le_iff_toNat_le, UInt64.toNat_div] using
-        Nat.div_le_div_right (UInt64.le_iff_toNat_le.mp beginLe))⟩
+    complete safe receiver atTime upToDate known rootFinal honest active duty upgraded
 
 /-- An honest store within the bound reads a current epoch, at most the horizon. -/
 private theorem current_epoch_in_horizon {anchor : Store preset fork} {time : ℕ} {horizon : Epoch}

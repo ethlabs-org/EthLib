@@ -251,7 +251,7 @@ def restartDepartureQueues (config : Config) (post : BeaconState preset .pq) :
   return { post with exitBalanceToConsume := fun _ => exit }
 
 /-- Upgrade a Heze state at the PQ boundary: merge the consolidation entries into their targets
-(spec fa80959a1, fork.md :145–206), upgrade the merged state, then restart the exit queue. -/
+(spec fa80959a1, fork.md :145–206), upgrade the merged state, then restart the departure queues. -/
 def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     Except TransitionError (BeaconState preset .pq) := do
   let merged ← liftAccessor (mergeConsolidationRegistrations pre)
