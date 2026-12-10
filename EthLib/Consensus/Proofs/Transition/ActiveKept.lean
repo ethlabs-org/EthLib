@@ -2086,7 +2086,7 @@ theorem ChainStep.exit_assigned_activated {forked after : ForkedBeaconState pres
       simp only [upgradeDue, Config.nextFork, Option.any_some,
         Bool.and_eq_true, beq_iff_eq] at due
       exact due.2
-    exact .inr ⟨Nat.le_refl _, .inl (.inr (lowered.trans epoch))⟩
+    exact .inr ⟨Nat.le_refl _, .inl (.inr (.inl (lowered.trans epoch)))⟩
   · exact .inr ⟨Nat.le_trans pq step.fork_le, .inr unactivated⟩
 
 /-! ## Activity through block operations -/
