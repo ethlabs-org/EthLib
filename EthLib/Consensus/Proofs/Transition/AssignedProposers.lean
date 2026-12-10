@@ -125,11 +125,12 @@ theorem AssignedProposers.selected {f : Fork} {s : BeaconState preset f}
     rename_i notFulu
     obtain ⟨seed, _, rest⟩ := bind_ok_iff.mp ok
     obtain ⟨active, checked, drawn⟩ := bind_ok_iff.mp rest
+    have before : f < .pq := Nat.lt_trans (Nat.lt_of_not_le notFulu) (by decide)
     obtain ⟨v, found, live⟩ :=
-      (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mp
+      (mem_iff_of_getActiveValidatorIndicesChecked_ok (.of_lt before s) checked).mp
         (List.mem_toArray.mp (mem_of_computeProposerIndex drawn))
     -- Before PQ the active-index test is ordinary activity.
-    rw [isAttestingAtFork_of_lt (Nat.lt_trans (Nat.lt_of_not_le notFulu) (by decide))] at live
+    rw [isAttestingAtFork_of_lt before] at live
     exact ⟨v, found, Internal.assigned_of_active live⟩
 
 end EthLib.Consensus
