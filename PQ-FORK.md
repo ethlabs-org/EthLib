@@ -2782,7 +2782,7 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 ## IntervalFunding on the ring
 
 - **Declarations:** `Proofs/DirectSafety/IntervalFunding`; forms #14/7573889410, rulings r873 and r875.
-- **Review:** cross-family review pending (r890); a5f9 accepted it with changes in r875.
+- **Review:** a5f9 accepted it with changes in r875; 9762 accepted it in cross-family review (r914).
 - **No seat or reserve stage:** the ring retired `.seats` and `.reserveRewards`.
   `funding_epoch_site` holds at every fork and states its events with `epoch.recorded`; `funding_epoch_site_seats`, `EpochStage.Edge.seats_sameSizes`, `EpochStage.Edge.seats_balances` and `reserveReplay_events` retire.
   No replay records `.reserve`, so `Step.balanceEvents_no_reserve` holds at every fork; `BalanceSource.reserve` retires once its readers drop their reserve cases.
