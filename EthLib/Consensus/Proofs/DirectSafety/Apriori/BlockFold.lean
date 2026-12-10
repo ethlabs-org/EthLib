@@ -859,7 +859,7 @@ private theorem deposit_churn_le_exits {g x a : ForkedBeaconState preset}
     (validators : cached.validators = a.state.validators) (slot : cached.slot = a.state.slot)
     -- Those stages keep activity and effective balances.
     (trace : EpochTrace (EpochStage.action config checks)
-      [.justification, .inactivity, .rewards, .reserveRewards, .registry, .slashings, .eth1Reset]
+      [.justification, .inactivity, .rewards, .registry, .slashings, .eth1Reset]
       cached reset)
     -- So that churn reads the total active balance at `a`, which the ceiling bounds.
     (churnOk : depositChurnLimit config reset = .ok churn) :
