@@ -341,9 +341,7 @@ theorem upgradeToGloas_registryLoad_le {pre : BeaconState preset .fusaka}
     {after : BeaconState preset .glamsterdam}
     (computed : upgradeToGloas config checks pre = .ok after) :
     registryLoad after ≤ registryLoad pre := by
-  unfold upgradeToGloas at computed
-  obtain ⟨root, -, rest⟩ := bind_ok_iff.mp computed
-  obtain ⟨window, -, onboarded⟩ := bind_ok_iff.mp rest
+  obtain ⟨root, window, onboarded⟩ := upgradeToGloas_onboards computed
   -- It moves the pending deposits of builders to the builders, or drops them.
   --
   -- That only removes pending deposits.

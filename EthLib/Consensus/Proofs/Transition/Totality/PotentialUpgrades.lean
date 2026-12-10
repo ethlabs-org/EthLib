@@ -435,9 +435,7 @@ theorem upgradeNext_supplyPotential_le {pre : ForkedBeaconState preset}
   case fusaka =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    unfold upgradeToGloas at upgraded
-    obtain ⟨root, -, rest⟩ := bind_ok_iff.mp upgraded
-    obtain ⟨window, -, onboarded⟩ := bind_ok_iff.mp rest
+    obtain ⟨root, window, onboarded⟩ := upgradeToGloas_onboards upgraded
     obtain ⟨⟨builders, pending, rfl⟩, funded⟩ := onboardBuildersFromPendingDeposits_spec onboarded
     have empty : builderBalanceSum { upgradeFields config state root with
         ptcWindow := fun _ => window } (by decide) = 0 := rfl

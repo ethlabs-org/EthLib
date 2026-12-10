@@ -599,9 +599,7 @@ private theorem upgrades_departureQueues {s t : ForkedBeaconState preset}
       obtain ⟨_, upgraded, rfl⟩ := nextOk
       refine ⟨?_, (upgradeToGloas_spec upgraded).1, (upgradeToGloas_spec upgraded).2.1,
         (upgradeToGloas_kept upgraded).2.1⟩
-      unfold upgradeToGloas at upgraded
-      obtain ⟨root, -, rest⟩ := bind_ok_iff.mp upgraded
-      obtain ⟨window, -, onboarded⟩ := bind_ok_iff.mp rest
+      obtain ⟨root, window, onboarded⟩ := upgradeToGloas_onboards upgraded
       obtain ⟨⟨builders, pending, rfl⟩, -⟩ := onboardBuildersFromPendingDeposits_spec onboarded
       rfl
     · simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk

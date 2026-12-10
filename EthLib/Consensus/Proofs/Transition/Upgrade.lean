@@ -712,6 +712,19 @@ theorem onboardBuildersFromPendingDeposits_spec {state after : BeaconState prese
   simp only [builderBalanceSum, pendingAmount] at bound ⊢
   simpa using bound
 
+/-- The upgrade to Gloas onboards the builders on the carried fields.
+
+The carried fields hold the root of the empty requests and the window of payload committees. -/
+theorem upgradeToGloas_onboards {pre : BeaconState preset .fusaka}
+    {after : BeaconState preset .glamsterdam}
+    (computed : upgradeToGloas config checks pre = .ok after) :
+    ∃ root window, onboardBuildersFromPendingDeposits config checks
+      { upgradeFields config pre root with ptcWindow := fun _ => window } = .ok after := by
+  unfold upgradeToGloas at computed
+  obtain ⟨root, -, rest⟩ := bind_ok_iff.mp computed
+  obtain ⟨window, -, onboarded⟩ := bind_ok_iff.mp rest
+  exact ⟨root, window, onboarded⟩
+
 private theorem upgradeToGloas_frame_spec {pre : BeaconState preset .fusaka}
     {after : BeaconState preset .glamsterdam}
     (computed : upgradeToGloas config checks pre = .ok after) :
@@ -723,9 +736,7 @@ private theorem upgradeToGloas_frame_spec {pre : BeaconState preset .fusaka}
         (pre.latestExecutionPayloadHeader (by decide)).blockHash ∧
       after.forkVersions =
         ⟨pre.forkVersions.currentVersion, config.GLOAS_FORK_VERSION, getCurrentEpoch pre⟩ := by
-  unfold upgradeToGloas at computed
-  obtain ⟨root, -, rest⟩ := bind_ok_iff.mp computed
-  obtain ⟨window, -, onboarded⟩ := bind_ok_iff.mp rest
+  obtain ⟨root, window, onboarded⟩ := upgradeToGloas_onboards computed
   obtain ⟨⟨builders, pending, rfl⟩, -⟩ := onboardBuildersFromPendingDeposits_spec onboarded
   refine ⟨?_, rfl, rfl, rfl, rfl, rfl⟩
   exact UpgradeFrame.of_carried (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
@@ -757,9 +768,7 @@ theorem upgradeToGloas_kept {pre : BeaconState preset .fusaka}
       (after.pendingConsolidations (by decide)).data =
         (pre.pendingConsolidations (by decide)).data ∧
       after.depositBalanceToConsume (by decide) = pre.depositBalanceToConsume (by decide) := by
-  unfold upgradeToGloas at computed
-  obtain ⟨root, -, rest⟩ := bind_ok_iff.mp computed
-  obtain ⟨window, -, onboarded⟩ := bind_ok_iff.mp rest
+  obtain ⟨root, window, onboarded⟩ := upgradeToGloas_onboards computed
   obtain ⟨⟨builders, pending, rfl⟩, -⟩ := onboardBuildersFromPendingDeposits_spec onboarded
   exact ⟨rfl, rfl, rfl⟩
 
@@ -768,9 +777,7 @@ theorem upgradeToGloas_proposerLookahead {pre : BeaconState preset .fusaka}
     {after : BeaconState preset .glamsterdam}
     (computed : upgradeToGloas config checks pre = .ok after) :
     after.proposerLookahead (by decide) = pre.proposerLookahead (by decide) := by
-  unfold upgradeToGloas at computed
-  obtain ⟨root, -, rest⟩ := bind_ok_iff.mp computed
-  obtain ⟨window, -, onboarded⟩ := bind_ok_iff.mp rest
+  obtain ⟨root, window, onboarded⟩ := upgradeToGloas_onboards computed
   obtain ⟨⟨builders, pending, rfl⟩, -⟩ := onboardBuildersFromPendingDeposits_spec onboarded
   rfl
 
@@ -780,9 +787,7 @@ theorem upgradeToGloas_pendingPartialWithdrawals {pre : BeaconState preset .fusa
     (computed : upgradeToGloas config checks pre = .ok after) :
     (after.pendingPartialWithdrawals (by decide)).data =
       (pre.pendingPartialWithdrawals (by decide)).data := by
-  unfold upgradeToGloas at computed
-  obtain ⟨root, -, rest⟩ := bind_ok_iff.mp computed
-  obtain ⟨window, -, onboarded⟩ := bind_ok_iff.mp rest
+  obtain ⟨root, window, onboarded⟩ := upgradeToGloas_onboards computed
   obtain ⟨⟨builders, pending, rfl⟩, -⟩ := onboardBuildersFromPendingDeposits_spec onboarded
   rfl
 
@@ -794,9 +799,7 @@ theorem upgradeToGloas_pendingDeposits_sublist {pre : BeaconState preset .fusaka
     (computed : upgradeToGloas config checks pre = .ok after) :
     List.Sublist (after.pendingDeposits (by decide)).data.toList
       (pre.pendingDeposits (by decide)).data.toList := by
-  unfold upgradeToGloas at computed
-  obtain ⟨root, -, rest⟩ := bind_ok_iff.mp computed
-  obtain ⟨window, -, onboarded⟩ := bind_ok_iff.mp rest
+  obtain ⟨root, window, onboarded⟩ := upgradeToGloas_onboards computed
   exact onboardBuildersFromPendingDeposits_sublist onboarded
 
 /-- The upgrade to Gloas starts with no pending payment and no pending withdrawal of a builder.
@@ -808,9 +811,7 @@ theorem upgradeToGloas_builderFields {pre : BeaconState preset .fusaka}
     (after.builderPendingPayments (by decide)).elements = Vector.replicate _ .empty ∧
       (after.builderPendingWithdrawals (by decide)).data = #[] ∧
       (after.latestExecutionPayloadBid (by decide)).value = 0 := by
-  unfold upgradeToGloas at computed
-  obtain ⟨root, -, rest⟩ := bind_ok_iff.mp computed
-  obtain ⟨window, -, onboarded⟩ := bind_ok_iff.mp rest
+  obtain ⟨root, window, onboarded⟩ := upgradeToGloas_onboards computed
   obtain ⟨⟨builders, pending, rfl⟩, -⟩ := onboardBuildersFromPendingDeposits_spec onboarded
   exact ⟨rfl, rfl, rfl⟩
 
@@ -823,9 +824,7 @@ theorem upgradeToGloas_executionPayloadAvailability {pre : BeaconState preset .f
     (i : Fin preset.SLOTS_PER_HISTORICAL_ROOT.toNat) :
     (after.executionPayloadAvailability (by decide)).bits[i] = true ↔
       i.val ≠ (pre.slot % preset.SLOTS_PER_HISTORICAL_ROOT).toNat := by
-  unfold upgradeToGloas at computed
-  obtain ⟨root, -, rest⟩ := bind_ok_iff.mp computed
-  obtain ⟨window, -, onboarded⟩ := bind_ok_iff.mp rest
+  obtain ⟨root, window, onboarded⟩ := upgradeToGloas_onboards computed
   obtain ⟨⟨builders, pending, rfl⟩, -⟩ := onboardBuildersFromPendingDeposits_spec onboarded
   simp [upgradeFields]
 
