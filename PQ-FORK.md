@@ -19,6 +19,11 @@ This changes the flag share, not the all-active-stake input to the base reward.
 The Beacon API uses the same denominator for ideal flag rewards.
 The PQ wrapper bounds and retirement of the signers scenario are separate R4c2 work.
 
+The two `EpochReads` balance envelopes after inactivity updates use 56 flag weight at PQ.
+Their PQ denominator is the previous attesting set balance, floored at one increment.
+The pre-PQ envelope still uses 54 flag weight and the current active balance.
+The loss bound, base-reward read, and premises stay the same.
+
 [Ruling r1024](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7593611080)
 sets the public proof forms for the port of executable mirror `e30a7c017`.
 
@@ -57,6 +62,8 @@ The static-pair stake theorems use these relations and the state-only voter read
 The honest proposal head theorems use this same score without the config argument.
 The honest-duty anchor proof reads the justified tally without a config argument.
 The Debug API preserves the same node roots when it reads the justified tally.
+`findLatestConfirmedDescendant_eq_or`, `onFastConfirmation_checked` and
+`onFastConfirmation_confirmedRoot` use the state-only tally along the same confirmed-root walk.
 `computeProposerScore_exists_of_pq` and its unslashed form assume a successful current-core read.
 They bound the core stake in place of the next epoch's attesting stake.
 
