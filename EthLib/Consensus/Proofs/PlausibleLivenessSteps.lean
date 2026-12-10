@@ -197,19 +197,20 @@ private theorem runKept_of_pq {fork : Base.Fork} {s : BeaconState preset fork}
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
     exact ⟨_, rfl, kept.trans (runKept_processBlock blockRun.processedOk)⟩
 
-/-- Along a run from `x`, the epochs up to two after that of `x` keep their activity.
-
-So an honest validator active at `x` in each such epoch is active in the epoch of a later state.
+/-- An honest validator active at `x` throughout the two-epoch window stays active at its end.
 
 That epoch must be at most two after that of `x`, and the seed lookahead must reach two epochs.
 
 The run does not cross the upgrade to PQ.
 
-From PQ the active indices read the attester records, which `x` must hold. -/
+From PQ no epoch transition in the run may overwrite the end epoch's ring slot. -/
 theorem active_of_run {x w : ForkedBeaconState preset} {honest : Finset ValidatorIndex}
     (lookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat) (run : Run config checks x w)
     (noCrossing : w.fork < .pq ∨ .pq ≤ x.fork)
-    (records : ∀ pq : .pq ≤ x.fork, RecordsHeld x.state pq)
+    (apart : .pq ≤ x.fork → ∀ c : Epoch, getCurrentEpoch x.state ≤ c →
+      c < getCurrentEpoch w.state →
+      (getCurrentEpoch w.state).toNat % preset.ATTESTING_SET_EPOCHS.toNat ≠
+        (c.toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) % preset.ATTESTING_SET_EPOCHS.toNat)
     (high : (getCurrentEpoch w.state).toNat ≤ (getCurrentEpoch x.state).toNat + 2)
     (active : ∀ i ∈ honest, ∀ epoch : Epoch,
       epoch.toNat ≤ (getCurrentEpoch x.state).toNat + 2 →
@@ -230,10 +231,10 @@ theorem active_of_run {x w : ForkedBeaconState preset} {honest : Finset Validato
     rw [(activeKept_of_chainSteps_of_beforePq run.chainSteps early).getActiveValidatorIndices_eq
       fixed xEarly early]
     exact listed
-  · -- From PQ the run stays on the fork of `x` and keeps who attests, up to two epochs on.
+  · -- From PQ the protected ring slot gives the same read at both ends.
     obtain ⟨fork, s⟩ := x
     obtain ⟨t, rfl, kept⟩ := runKept_of_pq pq run
-    rw [(kept.activeIndices fixed fun pq' => ⟨records pq', Nat.le_add_right _ _⟩).1]
+    rw [(kept.activeIndices fixed apart).1]
     exact listed
 
 /-- After an honest run, a validator active at its end and unslashed at its start is unslashed. -/
@@ -241,10 +242,12 @@ theorem unslashed_of_honestRun {x w : ForkedBeaconState preset} {honest : Finset
     {payloadVote : Slot → UInt64}
     {key : ValidatorIndex → Signatures.SecretKey} {run : Run config checks x w}
     (honestRun : run.Honest config honest payloadVote key) {i : ValidatorIndex} {epoch : Epoch}
-    (active : i ∈ getActiveValidatorIndices w.state epoch)
+    (_active : i ∈ getActiveValidatorIndices w.state epoch)
     (unslashed : (x.state.validators.data[i.toNat]?).map (·.slashed) = some false) :
     (w.state.validators.data[i.toNat]?).map (·.slashed) = some false := by
-  have inside := lt_size_of_mem_getActiveValidatorIndices active
+  obtain ⟨_, found, -⟩ := Option.map_eq_some_iff.mp unslashed
+  have inside := Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp found).1
+    (registryGrows_of_chainSteps run.chainSteps)
   rw [Array.getElem?_eq_getElem inside]
   cases flag : w.state.validators.data[i.toNat].slashed with
   | false => simp [flag]
@@ -314,7 +317,8 @@ theorem exists_counted_quorum {g x z : ForkedBeaconState preset}
     omega
   obtain ⟨fixed, activeZ⟩ := active_of_run lookahead tail
     (.inl (Nat.lt_trans beforeGloas (by decide)))
-    (fun pq => RecordsHeld.of_invariant (Run.invariant genesis.invariant shared) pq) high active
+    (fun pq => False.elim ((Nat.not_le_of_lt (Nat.lt_trans beforeGloas (by decide)))
+      (Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps)))) high active
   have unslashedZ : ∀ i ∈ honest,
       (z.state.validators.data[i.toNat]?).map (·.slashed) = some false :=
     fun i member => unslashed_of_honestRun honestTail (activeZ i member) (unslashed i member)
