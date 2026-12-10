@@ -289,10 +289,10 @@ These transition laws change statement at PQ (R3, r728–r731, `work/fradamt/pq-
 
 Each attestation theorem has two forms. The `_of_inside` forms read only that the actual attesters are in the registry. The forms with `AttestingSetsInRange` are wrappers over them. `HonestBlockAttestationStep.processAttestation_collectedGroup` (at PQ) changes its premises (r738–r750). It drops the registry-wide `room` and takes, from `processAttestation_exists_ok_of_pq_inside`:
 - `fits`: `B * C < 2^64` when an attester is in the orbit of the target's set;
-- `room`: the charge `budget + |attesters| * 64 * max B (B * C / K)`, over the actual attesters;
-- `membersInside`: `∀ m ∈ members, m.attesterIndex.toNat < size`, the range of the group's own members.
+- `room`: the charge `budget + |members| * 64 * max B (B * C / K)`, over the group's members, which are its actual attesters;
+- `inRange : AttestingSetsInRange t`, which bounds the attesters, since they are members of the target's attesting set.
 
-The range stays a premise because PQ validation reads XMSS registrations, not `getValidator`, so a valid aggregate does not bound its signers.
+PQ validation reads XMSS registrations, not `getValidator`, so a valid aggregate does not bound its signers by itself; the attesting sets do.
 
 Six import a removed library module:
 
@@ -632,6 +632,7 @@ This summary repeats, in short, what the entries below record; each item links t
 | `rises` | a departing validator's effective balance rises by at most `R` ([entry](#the-near-exit-reserve-bound-holds-from-electra-with-one-fork-schedule-cut)) | open; documented as open in its entry. `risesHandover` is retired with the handovers on the ring | aea8 ACCEPT of F2's receiver bound (#13/7544104925) |
 | **`PqUpgradeDrawsEnd`** (the advances' `pqDraws`) | without a registered, unslashed, active validator on the merged state the upgrade has no proposer candidate and fails (`upgradeToPq_ne_ok_of_no_candidate`); registration is voluntary, so no run fact gives one ([entry](#the-upgrade-to-pq-needs-a-registered-validator-a-named-premise)) | open by design; `PqUpgradeReady.of_keyOnly` gives the witness half from a key-only, active, unslashed validator of the Heze state | r745, r892; cross-family review pending |
 | `ProposersDrawEnd` at the upgrade | a hypothesis, as at the other upgrades ([entry](#run-bounds-across-pq)) | `UpgradeDraws` from a registered validator at the cap | 8a4e ACCEPT-WITH-CHANGE (#13/7543438316), re-review ACCEPT at `74b444a16` (#13/7543749440) |
+| `fitPrevious`, `fitCurrent`, `wide` (honest attestation budget) | `OrbitScaleFitAt` at both recent epochs bounds each attester's flag reward by `B * max 1 scale`, for `B = baseRewardCeiling` = 16,579,846,144 Gwei on mainnet; `wide : B * 2^26 < 2^64` holds there (`B * 2^26 ≈ 2^59.95`). `C < 2^26` does not bound the caller's `scale` from above, and an empty orbit allows `scale = 0` ([entry](#from-pq-the-honest-attestation-budget-counts-the-actual-signers)) | open; owner group 1's `OrbitScaleRun` | 9762 ACCEPT-WITH-CHANGE (#14/7579546815), changes applied; cross-family review pending |
 | `ptcPq`, `pqDelayRoom` | mainnet: 128 ≤ 512; a last epoch up to `2^40 + 2.25e6` ([entry](#run-bounds-across-pq)) | fields of `RunConditions`, which a run supplies | 8a4e ACCEPT-WITH-CHANGE on L7's (B) branch at `5e4337928` (#13/7543438316) |
 
 ### Properties that break at PQ
@@ -1544,6 +1545,22 @@ The construction still has to prove `verifyBlockSignature` and `applySignedBlock
 `exists_signed_of_processBlock` consumes the result; before PQ keep the BLS corollary, and at its pre-Gloas caller discharge the PQ condition by fork order.
 This proposal-success assumption is not evidence for signed safety or a new `Step.Honest` field.
 The caller has not yet been checked on a combined build.
+
+### From PQ the honest attestation budget counts the actual signers
+
+From PQ an attester's flag reward is `max B (B * C / K)` for the target set's orbit `(C, K)`, which can exceed `B`, so a room of one `B` per validator of the registry no longer bounds the proposer's reward (r909).
+Scaling the registry room by `scale` instead is vacuous at a realistic `scale` of about 512, so from PQ the room counts the actual signers.
+
+- `foldlM_processAttestation_collected` (`HonestAttestationList`) is the PQ counterpart of the pre-PQ list theorems.
+  It takes `AttestingSetsInRange`, the current and previous sets held, `AttestingSetsActive`, `OrbitScaleFitAt` at the previous and current epochs for `scale`, and `wide : B * 2^26 < 2^64`.
+  With `S` the members of the groups and `c = B * max 1 scale`, its room is `budget + S * 64 * c / 448 + S * 64 * c < 2^64`.
+  It also concludes that the steps keep the budget, raised by at most `S * 64 * c / 448`, and the flag sizes.
+- `foldlM_processAttestation_honestAttestation` and `_honestSlotAggregate` keep their statements: from PQ no honest attestation or aggregate exists, so their lists are empty there.
+  `foldlM_processAttestation_withinBudget` takes `early : fork < .pq`.
+- `processBlock_honestBlock_collected` takes `sets : AttestingSetsWellFormed state`, both recent sets held, the two `OrbitScaleFitAt` premises and `wide`, and the same room over `S`, in place of the registry room; it carries them to the state before the operations.
+  The private `processBlock_honestBlock_of_attested` reads its registry room only before PQ, and from PQ takes the budget from the attestation steps.
+- Mainnet: with `S` at most `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` = 2^10, the room holds at zero budget for `scale` ≤ 16,939; the `S * 64 * c / 448` term costs about 37 below 16,976.
+- `fit` stays a premise: `C < 2^26` does not bound the caller's `scale` from above. Owner: group 1's `OrbitScaleRun`.
 
 ### The signed honest block holds before PQ, a temporary cut
 
