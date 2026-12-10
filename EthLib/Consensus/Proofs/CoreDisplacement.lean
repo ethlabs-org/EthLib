@@ -2,6 +2,8 @@ module
 
 public import EthLib.Consensus.Proofs.AttestingSetUpdate
 public import EthLib.Consensus.Proofs.Models.Stake
+import EthLib.Base.Proofs.MapM
+import EthLib.Base.Proofs.Uint64
 
 /-!
 # Proofs: the core stake that the entry loop displaces
@@ -22,7 +24,7 @@ later set omits with no exit was displaced, within the entry budget, or left the
 
 namespace EthLib.Consensus
 
-open Base Models
+open Base Uint64 Models
 
 variable {preset : Preset} {fork : Fork} {config : Config}
 
@@ -216,5 +218,69 @@ theorem updateCore_removed {state after : BeaconState preset fork} {pq : .pq ≤
           stake (effectiveBalanceNat state) ((S.filter (· ∈ kept)).filter (· ∉ admitted)) :=
       (Finset.sum_le_sum_of_subset (split admitted rfl)).trans (union _ _)
     omega
+
+/-- A validator of the registry that is active at the epoch and not slashed is a candidate.
+
+So a validator that is not a candidate was slashed, is not yet active or has exited. -/
+theorem mem_getAttestingCandidates {state : BeaconState preset fork} {epoch : Epoch}
+    {candidates : List ValidatorIndex}
+    (computed : getAttestingCandidates state epoch = .ok candidates) {index : ValidatorIndex}
+    {validator : Validator} (read : state.validators.data[index.toNat]? = some validator)
+    (active : isActiveValidator validator epoch = true) (unslashed : validator.slashed = false) :
+    index ∈ candidates := by
+  unfold getAttestingCandidates at computed
+  obtain ⟨-, rfl⟩ := mapM_ofNatChecked_eq_ok_iff.mp (mapError_ok_iff.mp computed)
+  refine List.mem_map.mpr ⟨index.toNat, List.mem_filterMap.mpr
+    ⟨(validator, index.toNat), ?_, ?_⟩, by simp [Nat.toUInt64_eq]⟩
+  · exact List.mem_zipIdx_iff_getElem?.mpr (by simpa using read)
+  · simp [active, unslashed]
+
+/-- A validator that cannot be a candidate at the epoch: its registry entry is slashed or not
+active then. A missing entry counts too, and weighs nothing. -/
+def leftCandidates (state : BeaconState preset fork) (epoch : Epoch) (index : ValidatorIndex) :
+    Bool :=
+  match state.validators.data[index.toNat]? with
+  | some validator => !isActiveValidator validator epoch || validator.slashed
+  | none => true
+
+/-- What leaves the core in one `update_core` is a validator that left the candidates, or it is
+paid for by the entry budget of the update (r832). -/
+theorem updateCore_removed_left {state after : BeaconState preset fork} {pq : .pq ≤ fork}
+    {epoch previousEpoch : Epoch} {previousSet : AttestingSet preset}
+    {candidates core : List ValidatorIndex}
+    (candidatesOk : getAttestingCandidates state epoch = .ok candidates)
+    (computed : updateCore config state pq epoch candidates = .ok (after, core))
+    (previousEpochOk : liftArith (Uint64.subChecked epoch 1) = .ok previousEpoch)
+    (previousOk : getAttestingSet state pq previousEpoch = .ok previousSet)
+    (S : Finset ValidatorIndex) (inside : ∀ v ∈ S, v ∈ previousSet.core.data.toList)
+    {churn : Gwei} (churnOk : getCoreEntryChurnLimit config state = .ok churn) :
+    stake (effectiveBalanceNat state) (S.filter (· ∉ core)) ≤
+      stake (effectiveBalanceNat state) (S.filter (leftCandidates state epoch · = true)) +
+        ((state.coreEntryBalance pq).toNat + churn.toNat +
+          stake (effectiveBalanceNat state)
+            (previousSet.core.data.toList.toFinset.filter
+              (leftCandidates state epoch · = true))) := by
+  have left : ∀ v, v ∉ candidates → leftCandidates state epoch v = true := by
+    intro v outside
+    unfold leftCandidates
+    split
+    · rename_i validator read
+      cases active : isActiveValidator validator epoch <;>
+        cases slashed : validator.slashed <;> simp only [Bool.not_false, Bool.not_true,
+          Bool.true_or, Bool.false_or, Bool.or_true]
+      exact absurd (mem_getAttestingCandidates candidatesOk read active slashed) outside
+    · rfl
+  have widen : ∀ T : Finset ValidatorIndex, stake (effectiveBalanceNat state)
+      (T.filter (· ∉ candidates)) ≤
+        stake (effectiveBalanceNat state) (T.filter (leftCandidates state epoch · = true)) := by
+    intro T
+    apply Finset.sum_le_sum_of_subset
+    intro v member
+    obtain ⟨inT, outside⟩ := Finset.mem_filter.mp member
+    exact Finset.mem_filter.mpr ⟨inT, left v outside⟩
+  have removed := updateCore_removed computed previousEpochOk previousOk S inside churnOk
+  have := widen S
+  have := widen previousSet.core.data.toList.toFinset
+  omega
 
 end EthLib.Consensus
