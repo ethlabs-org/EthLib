@@ -103,12 +103,6 @@ structure EpochDraws (config : Config) (checks : SignatureChecks)
     run (action config checks) (readyStages ++ [.syncCommittees, .proposerLookahead]) state =
         .ok moved →
       PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)
-  /-- From Gloas, the state that the payload committees read holds unique attester records.
-
-  Before PQ it holds none; from PQ, L1's `RecordsWellFormed.unique` gives it. -/
-  ptcUnique : .glamsterdam ≤ fork → ∀ moved,
-    run (action config checks) (readyStages ++ [.syncCommittees, .proposerLookahead]) state =
-        .ok moved → moved.AttesterRecordsUnique
 
 /-- The draws of the upgrade from the fork of a state stop at a validator at the cap.
 
@@ -243,10 +237,6 @@ structure EpochDrawsEnd (config : Config) (checks : SignatureChecks)
       moved.validators.data.size ≤ 2 ^ 40 →
       (ptcSize preset fork).toNat * moved.validators.data.size < 2 ^ 64 →
       PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)
-  /-- From Gloas, the state that the payload committees read holds unique attester records. -/
-  ptcUnique : .glamsterdam ≤ fork → ∀ moved,
-    run (action config checks) (readyStages ++ [.syncCommittees, .proposerLookahead]) state =
-        .ok moved → moved.AttesterRecordsUnique
 
 /-- The draws of the upgrade from the fork of a state end, under the bounds that it reads.
 
@@ -389,7 +379,8 @@ theorem EpochDraws.drawsEnd {state : BeaconState preset fork} (fits : DrawFits p
     (draws : EpochDraws config checks state) : EpochDrawsEnd config checks state where
   keys := draws.keys
   sync during boundary ready ran capped few room :=
-    SyncDrawEnds.of_atCap fits capped (BeaconState.attesterRecordsUnique_of_lt during.2 ready)
+    SyncDrawEnds.of_atCap fits capped (AttestingSetsWellFormed.of_lt during.2 ready).nodup
+      (AttestingSetsWellFormed.of_lt during.2 ready).inRange
       (attestingWitness_of_lt during.2 few (draws.sync during boundary ready ran)) few room
   proposers fulu synced ran capped few := by
     by_cases pq : .pq ≤ fork
@@ -402,8 +393,8 @@ theorem EpochDraws.drawsEnd {state : BeaconState preset fork} (fits : DrawFits p
     by_cases pq : .pq ≤ fork
     · exact draws.ptcPq pq moved ran
     exact PtcDrawsEnd.of_atCap fits capped (draws.ptc ⟨gloas, Nat.lt_of_not_le pq⟩ moved ran)
-      few room (draws.ptcUnique gloas moved ran)
-  ptcUnique := draws.ptcUnique
+      few room (AttestingSetsWellFormed.of_lt (Nat.lt_of_not_le pq) moved).nodup
+      (AttestingSetsWellFormed.of_lt (Nat.lt_of_not_le pq) moved).inRange
 
 /-- The draws of an upgrade end when each meets a validator at the cap of its fork.
 
@@ -419,7 +410,8 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
     obtain ⟨keys, full⟩ := draws
     -- Before PQ, activity at the fork is plain activity.
     exact ⟨keys, fun capped few room => SyncDrawEnds.of_atCap (fits _) capped
-      (BeaconState.attesterRecordsUnique_of_lt (by decide) pre)
+      (AttestingSetsWellFormed.of_lt (by decide) pre).nodup
+      (AttestingSetsWellFormed.of_lt (by decide) pre).inRange
       (attestingWitness_of_lt (by decide) few full) few room⟩
   | pectra =>
     -- Before Gloas no candidate is dropped for being slashed.
@@ -437,7 +429,8 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
       PtcDrawsEnd.of_atCap (fits _) capped (draws offset le) few (by
         have early : ¬ Fork.pq ≤ Fork.fusaka := by decide
         simpa [ptcSize, early] using room)
-        (BeaconState.attesterRecordsUnique_of_lt (by decide) pre)
+        (AttestingSetsWellFormed.of_lt (by decide) pre).nodup
+        (AttestingSetsWellFormed.of_lt (by decide) pre).inRange
   | glamsterdam => exact draws
   | hegota =>
     exact ⟨draws.1, fun delay out outOk offset le _ _ _ post validators mixes registrations =>
