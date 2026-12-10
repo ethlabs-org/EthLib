@@ -380,8 +380,7 @@ private theorem run_viewImpl_mapM_query_comm (g₂ : G₂) (a : Fin n → F) (x 
           (fun z : G₂ => c j • z) <$> query (spec := MultiSpec n M G₁ G₂) (.inr (.inr (y j)))
         k (c j • q :: bs) h) s
 
-omit [DecidableEq M] [DecidableEq G₁] [SampleableType F] [AddCommGroup G₁] [Module F G₁]
-  [NeZero n] in
+omit [DecidableEq M] [DecidableEq G₁] [SampleableType F] [NeZero n] in
 /-- Away from key `i`, the guess's proofs are the game's under the keys with `a` at `i`. -/
 private theorem guessProofs_mapM_of_ne (g₁ : G₁) (i : Fin n) (b : Fin n → F) (a : F)
     (l : List (Fin n)) (hl : ∀ j ∈ l, j ≠ i) (proof : G₂) :
