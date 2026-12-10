@@ -725,9 +725,26 @@ theorem forkChoiceBalances_exists_of_lt (before : fork < .pq) (state : BeaconSta
     (AttestingSetHeld.of_lt before state _)]
   rfl
 
+/-- Ring PQ `get_fork_choice_indices` at b9cc5af44 needs only the current ring entry. -/
+theorem Reachable.forkChoiceBalances_of_checkpointState {anchorState : BeaconState preset fork}
+    {anchorBlock : BeaconBlock preset fork} (reachable : Reachable config anchorState anchorBlock store)
+    (window : .pq ≤ fork → RingWindow preset)
+    (anchor : .pq ≤ fork → RingHolds anchorState (getCurrentEpoch anchorState).toNat)
+    {checkpoint : Checkpoint} {state : BeaconState preset fork}
+    (stateOk : store.checkpointState checkpoint = .ok state) :
+    ∃ balances, forkChoiceBalances state = .ok balances := by
+  by_cases pq : Fork.pq ≤ fork
+  · have ring := reachable.ringHolds_of_checkpointState (window pq) (anchor pq)
+      (checkpointState_ok_iff.mp stateOk)
+    obtain ⟨current, currentOk⟩ := ring.held_current pq
+    refine ⟨unslashedBalancesOf state (some current.core.data.toList), ?_⟩
+    simp [forkChoiceBalances, getForkChoiceIndices, pq, currentOk, Except.mapError,
+      bind, Except.bind, pure, Except.pure]
+  · exact forkChoiceBalances_exists_of_lt (Nat.lt_of_not_le pq) state
+
 /-- Ring PQ `calculate_committee_fraction` at b9cc5af44 reads only the current core.
 Its stake is bounded by the stake of the whole current attesting set. -/
-private theorem proposerScore_of_active_bound {scoreConfig : Config} {cap : ℕ}
+theorem proposerScore_of_active_bound {scoreConfig : Config} {cap : ℕ}
     {state : BeaconState preset fork} {balances : List (ValidatorIndex × Gwei)}
     (pq : .pq ≤ fork) (fits : scoreConfig.ProposerScoreFits preset cap)
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) (within : state.RegistryWithinLimit)

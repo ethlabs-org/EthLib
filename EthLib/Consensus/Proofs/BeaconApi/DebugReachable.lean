@@ -112,8 +112,6 @@ theorem forkChoiceResponse_exists_ok_of_gloas (gloas : .glamsterdam ≤ fork)
     (anchor : RingHolds anchorState (getCurrentEpoch anchorState).toNat)
     (recent : .pq ≤ fork → (getCurrentEpoch anchorState).toNat ≤
       (computeEpochAtSlot preset anchorBlock.slot).toNat + 1)
-    -- Fork choice reads voter balances from the justified state.
-    (balancesOk : ∃ balances, Store.forkChoiceBalances state = .ok balances)
     -- Each set of active or known equivocating validators of that state weighs at most the cap.
     (heads : store.HeadWeightAtMost (2 * 10 ^ 17) state)
     -- An equivocator active in a held block's state has a place in the justified state.
@@ -128,7 +126,8 @@ theorem forkChoiceResponse_exists_ok_of_gloas (gloas : .glamsterdam ≤ fork)
     · exact .of_lt (Nat.lt_of_not_le pq) _ _
   refine forkChoiceResponse_exists_ok_of_nodes forward
     (fun _ _ found => Store.getWeight_exists_of_gloas gloas forward anchorSlot unknown fit fits
-      weights stateOk within held ring lookahead window anchor anchorHeld balancesOk
+      weights stateOk within held ring lookahead window anchor anchorHeld
+      (forward.reachable.forkChoiceBalances_of_checkpointState window (fun _ => anchor) stateOk)
       heads registered found) fun node mem => ?_
   obtain ⟨block, found⟩ := known_of_isTreeNode (mem_treeNodes.mp mem)
   -- The payload chain of the block is read, as the blocks are those of the store.
