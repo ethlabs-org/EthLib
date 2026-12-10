@@ -7,11 +7,13 @@ public import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 
 The port of R3's `RingHolds` (`review/pq-ring/PqRing/WellFormed.lean`) to the library.
 
-From the fork epoch on, a read succeeds exactly in the window of the current epoch.
+From PQ, a read succeeds exactly in the window of the current epoch.
 
 That window runs from one epoch before to one after.
 
 The upgrade fills the window of its epoch.
+
+Since spec 48c8fb1c7 it writes an empty set for the epoch before.
 
 The attesting set update at epoch `E` writes `E + 2` over the slot of `E - 1`.
 
@@ -36,18 +38,19 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 def inWindow (c : Nat) (e : Epoch) : Prop :=
   c ≤ e.toNat + 1 ∧ e.toNat ≤ c + 1
 
-/-- From PQ, at each epoch from the fork epoch on, a read succeeds exactly in the window of `c`.
--/
+/-- From PQ, at each epoch, a read succeeds exactly in the window of `c`.
+
+Since spec 48c8fb1c7 a read does not look at the fork epoch, so neither does the window. -/
 def RingHolds (state : BeaconState preset fork) (c : Nat) : Prop :=
-  ∀ (pq : .pq ≤ fork) (e : Epoch), state.forkVersions.epoch ≤ e →
+  ∀ (pq : .pq ≤ fork) (e : Epoch),
     ((∃ attestingSet, getAttestingSet state pq e = .ok attestingSet) ↔ inWindow c e)
 
 /-- A step that keeps every set read keeps the window. -/
 theorem RingHolds.of_setsKept {state after : BeaconState preset fork} {c : Nat}
     (hold : RingHolds state c) (kept : SetsKept state after) : RingHolds after c := by
-  intro pq e le
+  intro pq e
   rw [kept.getAttestingSet_eq]
-  exact hold pq e (kept.1 ▸ le)
+  exact hold pq e
 
 /-- A window given by an equal epoch is the same window. -/
 theorem RingHolds.window_eq {state : BeaconState preset fork} {c c' : Nat} (same : c = c')
@@ -63,9 +66,7 @@ theorem RingHolds.of_lt (before : fork < .pq) (state : BeaconState preset fork) 
 theorem RingHolds.held {state : BeaconState preset fork} {c : Nat} (hold : RingHolds state c)
     {e : Epoch} (window : inWindow c e) : AttestingSetHeld state e := by
   intro pq
-  by_cases before : e < state.forkVersions.epoch
-  · exact ⟨.empty e, by simp [getAttestingSet, before, pure, Except.pure]⟩
-  · exact (hold pq e (UInt64.not_lt.mp before)).mpr window
+  exact (hold pq e).mpr window
 
 /-- A state that holds the window of its current epoch holds the set of that epoch. -/
 theorem RingHolds.held_current {state : BeaconState preset fork}
@@ -83,14 +84,14 @@ theorem RingHolds.held_previous {state : BeaconState preset fork}
 
 /-! ## Reads of the ring -/
 
-/-- From the fork epoch on, a read succeeds exactly when the ring slot holds that epoch. -/
+/-- A read succeeds exactly when the ring slot holds that epoch. -/
 theorem exists_getAttestingSet_iff {state : BeaconState preset fork} {pq : .pq ≤ fork}
-    {e : Epoch} (le : state.forkVersions.epoch ≤ e) :
+    {e : Epoch} :
     (∃ attestingSet, getAttestingSet state pq e = .ok attestingSet) ↔
       ∃ attestingSet, readCircular (state.attestingSets pq) e = .ok attestingSet ∧
         attestingSet.epoch = e := by
   unfold getAttestingSet
-  simp only [UInt64.not_lt.mpr le, ↓reduceIte]
+  dsimp only
   cases readCircular (state.attestingSets pq) e with
   | error => simp [bind, Except.bind]
   | ok attestingSet =>
@@ -156,10 +157,10 @@ theorem RingHolds.of_processAttestingSetUpdate
   have epochEq := (addChecked_ok_iff.mp oneOk).2
   rw [lookahead] at sumEq
   simp only [UInt64.toNat_one] at sumEq epochEq
-  refine ⟨rfl, fun late e le => ?_⟩
-  have old := hold late e le
-  rw [exists_getAttestingSet_iff (state := state) le] at old
-  rw [exists_getAttestingSet_iff le]
+  refine ⟨rfl, fun late e => ?_⟩
+  have old := hold late e
+  rw [exists_getAttestingSet_iff (state := state)] at old
+  rw [exists_getAttestingSet_iff]
   change (∃ attestingSet, readCircular ring e = .ok attestingSet ∧ attestingSet.epoch = e) ↔ _
   rw [exists_readCircular_writeCircular_iff ringOk writtenEpoch]
   change _ ∨ _ ∧ (∃ attestingSet, readCircular (state.attestingSets late) e = .ok attestingSet ∧
@@ -168,20 +169,70 @@ theorem RingHolds.of_processAttestingSetUpdate
   simp only [ne_eq, mod_eq_iff_of_three three, ← UInt64.toNat_inj, inWindow]
   omega
 
-/-- The upgrade writes the sets of its epoch and the next over a ring of empty sets.
+/-- The upgrade writes the sets of `F - 1`, `F` and `F + 1` over a ring of empty sets.
 
-So it fills the window of its epoch, from its fork epoch on.
+So does `upgrade_to_pq` at spec 48c8fb1c7.
+
+At `GENESIS_EPOCH` there is no epoch before, and the empty slot holds epoch 0, which is written.
+
+So it fills the window of its epoch.
 
 It keeps the fork versions and the slot. -/
 theorem RingHolds.of_upgradeAttestingSets (three : preset.ATTESTING_SET_EPOCHS = 3)
     {p q : BeaconState preset .pq} (ok : upgradeAttestingSets config p = .ok q)
-    (empty : ∀ late : Fork.pq ≤ Fork.pq, p.attestingSets late = Vector.replicate _ default)
-    (fork : p.forkVersions.epoch = getCurrentEpoch p) :
+    (empty : ∀ late : Fork.pq ≤ Fork.pq, p.attestingSets late = Vector.replicate _ default) :
     q.forkVersions = p.forkVersions ∧ q.slot = p.slot ∧ RingHolds q (getCurrentEpoch p).toNat := by
   unfold upgradeAttestingSets at ok
+  obtain ⟨middle, middleOk, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨next, nextOk, folded⟩ := bind_ok_iff.mp ok
   have nextEq := (addChecked_ok_iff.mp (mapError_ok_iff.mp nextOk)).2
   simp only [UInt64.toNat_one] at nextEq
+  -- The ring before the writes holds the empty set of epoch 0 in every slot.
+  have initial : ∀ e : Epoch, (∃ attestingSet, readCircular (p.attestingSets (Nat.le_refl _)) e =
+      .ok attestingSet ∧ attestingSet.epoch = e) ↔ e = 0 := by
+    intro e
+    rw [empty]
+    unfold readCircular
+    have nonzero : preset.ATTESTING_SET_EPOCHS ≠ 0 := by rw [three]; decide
+    simp only [nonzero, ↓reduceDIte, Vector.getElem_replicate, Except.ok.injEq, exists_eq_left']
+    show (AttestingSet.empty 0 : AttestingSet preset).epoch = e ↔ e = 0
+    simp only [AttestingSet.empty]
+    exact eq_comm
+  -- The empty set of the epoch before the upgrade, written first.
+  have before : middle.forkVersions = p.forkVersions ∧ middle.slot = p.slot ∧
+      ∀ e : Epoch, (∃ attestingSet, readCircular (middle.attestingSets (Nat.le_refl _)) e =
+          .ok attestingSet ∧ attestingSet.epoch = e) ↔
+        (0 < (getCurrentEpoch p).toNat ∧ e.toNat + 1 = (getCurrentEpoch p).toNat) ∨
+          (e.toNat = 0 ∧ ¬ (0 < (getCurrentEpoch p).toNat ∧
+            e.toNat % 3 = ((getCurrentEpoch p).toNat - 1) % 3)) := by
+    unfold writeUpgradePreviousSet at middleOk
+    dsimp only at middleOk
+    split at middleOk
+    · rename_i positive
+      obtain ⟨ring, ringOk, middleOk⟩ := bind_ok_iff.mp middleOk
+      simp only [pure, Except.pure, Except.ok.injEq] at middleOk
+      subst middleOk
+      refine ⟨rfl, rfl, fun e => ?_⟩
+      change (∃ attestingSet, readCircular ring e = .ok attestingSet ∧ attestingSet.epoch = e) ↔ _
+      rw [exists_readCircular_writeCircular_iff ringOk rfl, initial]
+      have pos : 0 < (getCurrentEpoch p).toNat := by
+        have := UInt64.lt_iff_toNat_lt.mp positive
+        simpa [GENESIS_EPOCH] using this
+      have one : (1 : UInt64) ≤ getCurrentEpoch p :=
+        UInt64.le_iff_toNat_le.mpr (by simp only [UInt64.toNat_one]; omega)
+      simp only [ne_eq, mod_eq_iff_of_three three, ← UInt64.toNat_inj,
+        UInt64.toNat_sub_of_le _ _ one, UInt64.toNat_one, UInt64.toNat_zero]
+      omega
+    · rename_i genesis
+      cases middleOk
+      refine ⟨rfl, rfl, fun e => ?_⟩
+      rw [initial]
+      have zero : (getCurrentEpoch p).toNat = 0 := by
+        have := mt UInt64.lt_iff_toNat_lt.mpr genesis
+        simp only [GENESIS_EPOCH, UInt64.toNat_zero] at this
+        omega
+      simp only [← UInt64.toNat_inj, UInt64.toNat_zero]
+      omega
   simp only [List.foldlM_cons, List.foldlM_nil] at folded
   obtain ⟨first, firstOk, folded⟩ := bind_ok_iff.mp folded
   obtain ⟨second, secondOk, folded⟩ := bind_ok_iff.mp folded
@@ -198,30 +249,17 @@ theorem RingHolds.of_upgradeAttestingSets (three : preset.ATTESTING_SET_EPOCHS =
   subst secondOk
   have epoch₁ := (computeUpgradeAttestingSet_spec set₁Ok).1
   have epoch₂ := (computeUpgradeAttestingSet_spec set₂Ok).1
-  refine ⟨rfl, rfl, fun late e le => ?_⟩
-  rw [exists_getAttestingSet_iff le]
+  refine ⟨before.1, before.2.1, fun late e => ?_⟩
+  rw [exists_getAttestingSet_iff]
   change (∃ attestingSet, readCircular ring₂ e = .ok attestingSet ∧ attestingSet.epoch = e) ↔ _
   rw [exists_readCircular_writeCircular_iff ring₂Ok epoch₂]
   change _ ∨ _ ∧ (∃ attestingSet, readCircular ring₁ e = .ok attestingSet ∧
     attestingSet.epoch = e) ↔ _
   rw [exists_readCircular_writeCircular_iff ring₁Ok epoch₁]
-  -- The ring before the writes holds the empty set of epoch 0 in every slot.
-  have initial : (∃ attestingSet, readCircular (p.attestingSets (Nat.le_refl _)) e =
-      .ok attestingSet ∧ attestingSet.epoch = e) ↔ e = 0 := by
-    rw [empty]
-    unfold readCircular
-    have nonzero : preset.ATTESTING_SET_EPOCHS ≠ 0 := by rw [three]; decide
-    simp only [nonzero, ↓reduceDIte, Vector.getElem_replicate, Except.ok.injEq, exists_eq_left']
-    show (AttestingSet.empty 0 : AttestingSet preset).epoch = e ↔ e = 0
-    simp only [AttestingSet.empty]
-    exact eq_comm
-  change _ ∨ _ ∧ (_ ∨ _ ∧ (∃ attestingSet, readCircular (p.attestingSets (Nat.le_refl _)) e =
-    .ok attestingSet ∧ attestingSet.epoch = e)) ↔ _
-  rw [initial]
-  have le' := UInt64.le_iff_toNat_le.mp le
-  change p.forkVersions.epoch.toNat ≤ e.toNat at le'
-  rw [fork] at le'
-  simp only [ne_eq, mod_eq_iff_of_three three, ← UInt64.toNat_inj, inWindow, UInt64.toNat_zero]
+  change _ ∨ _ ∧ (_ ∨ _ ∧ (∃ attestingSet, readCircular (middle.attestingSets (Nat.le_refl _))
+    e = .ok attestingSet ∧ attestingSet.epoch = e)) ↔ _
+  rw [before.2.2]
+  simp only [ne_eq, mod_eq_iff_of_three three, ← UInt64.toNat_inj, inWindow]
   omega
 
 /-- The upgrade to PQ fills the window of its epoch. -/
@@ -251,10 +289,8 @@ theorem RingHolds.of_upgradeToPq (three : preset.ATTESTING_SET_EPOCHS = 3)
   simp only [Except.ok.injEq] at upgraded
   subst upgraded
   rw [liftAccessor, mapError_ok_iff] at setsOk
-  -- The upgrade sets the fork epoch to its current epoch.
-  --
   -- The lookahead and the queues keep the slot and every set read.
-  obtain ⟨versions, slot, hold⟩ := RingHolds.of_upgradeAttestingSets three setsOk (fun _ => rfl) rfl
+  obtain ⟨-, slot, hold⟩ := RingHolds.of_upgradeAttestingSets three setsOk (fun _ => rfl)
   refine RingHolds.window_eq ?_ (hold.of_setsKept .of_eq)
   simp only [getCurrentEpoch, slot]
 
