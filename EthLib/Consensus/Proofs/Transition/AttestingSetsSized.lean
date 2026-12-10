@@ -249,12 +249,15 @@ theorem computeUpgradeAttestingSet_sizes {post : BeaconState preset .pq} {epoch 
     attestingSet.core.data.size ≤ config.CORE_SIZE.toNat ∧
       attestingSet.orbit.data.size ≤ config.ORBIT_SIZE.toNat := by
   unfold computeUpgradeAttestingSet at computed
-  obtain ⟨candidates, -, computed⟩ := bind_ok_iff.mp computed
+  dsimp only at computed
+  obtain ⟨upgradeCandidates, -, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨entrants, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨candidates, -, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨core, orbit⟩ := computeAttestingSet_sizes computed
   refine ⟨?_, orbit⟩
-  rw [core, List.length_mergeSort, List.length_take]
-  exact Nat.min_le_left _ _
+  -- The core keeps the upgrade's entrants that are still candidates at the epoch.
+  rw [core, List.length_mergeSort]
+  exact (List.length_filter_le _ _).trans (List.length_take_le _ _)
 
 /-- The upgrade's writes of the attesting sets give sets within the sizes.
 
