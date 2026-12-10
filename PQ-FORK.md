@@ -181,6 +181,8 @@ These transition laws change statement at PQ (R3, r728–r731, `work/fradamt/pq-
     - `ForkChoiceVotersAttest` is no longer used. It remains unproved from PQ, since it asks a member of only the next epoch's set to attest now (r684). The proof only needs the counted equivocators to attest, and they are members of the committees the rule reads. Each such member attests in the pulled-up state, because the slot's shuffling source and the pulled-up state have the same active indices in the epoch (`activeIndices_of_slotShufflingSource`).
   - PQ committee agreement for the fork-choice rule (`committeesKept_of_slotShufflingSource`) is proved for stores that run the real signature checks, `checks = SignatureChecks.bls` (BLS before PQ, leanXMSS from PQ). The rule replays the shuffling source with those checks. Under other checks, such as `acceptAll`, pending-deposit processing can differ, so committee membership is not guaranteed to agree. A source-level mechanism, which is constructed and has not been checked as a run: a permissive checker admits an invalid key, and a second deposit to it changes the deposit churn. A later top-up then crosses an incumbent's effective balance, which changes the selected core index. Readers on the PQ path (TargetCount, Committees, SiblingCap) take the real signature checks on that path only; their pre-PQ statements keep generic `checks` (r863, r866).
   - Cross-branch committee agreement (`committeesKept_of_slotShufflingSource_of_voteOrigin`, r880, r882) holds for any `checks`, with no checkpoint-equality premise. The rule's shuffling source for a vote's slot, on the head's branch, keeps the vote's target state's committees of the vote's epoch e whenever the head and the voted node descend from a known block at most one epoch before e: the caps' own `near` bound. With `MIN_SEED_LOOKAHEAD = 1` the seed of e reads the mix of e − 2, and the transition out of e − 2 writes e's attesting set, so both are fixed in the common block's state. A source behind e is replayed with the real checks within the ring window, so the two replays are never compared, and the r866 narrowing does not reach Committees, SiblingCap or SourceWindowMargin through this lemma.
+  - Committees and SiblingCap no longer take the interim `before : fork < .pq` (#14/7574497153, 7574528793; cross-family review pending, r889). From PQ they read each slot's shuffling source and use the cross-branch lemma; before PQ they read the head state as before, with generic `checks`. Both take `window : .pq ≤ fork → RingWindow preset`. `lt_two_mul_honest_supportersOf_of_partialRange` and the two SiblingCap bounds take the r684 premises (`ForkChoiceVotersAttest`, `ForkChoiceVotersCover`) that the guard discharged by `.of_lt`, since from PQ the store weighs only committee members that are voters of fork choice. SiblingCap's `inside` asks, from PQ, voter membership instead of activity, the shape of `stake_le_computeCommitteeWeightBetweenSlots_of_reads`.
+  - **Narrowing:** from PQ the SiblingCap bounds hold only for a count range without a whole epoch (`partialRange : .pq ≤ fork → isFullValidatorSetCovered … = .ok false`). Before PQ a whole epoch takes the total-active-balance shortcut; from PQ the rule has none, so a sibling's supporter must be in the head branch's committees, and the cross-branch lemma reaches only votes at most one epoch after the parent.
   - New: `Store.Reachable.attestingSetsWellFormed_of_blockState` and `_of_getPulledUpHeadState` (`ForkChoice.AttestingSetsHold`) give well formed attesting sets for every block state and pulled-up head state of a reachable store, from `AttestingSetsWellFormed anchorState` and `MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD`. The anchor premise holds before PQ by `AttestingSetsWellFormed.of_lt`, and at or after the upgrade on any anchor that a run reaches from a state before PQ (`AttestingSetsWellFormed.of_run_of_lt`, through `upgradeToPq_attestingSetsWellFormed`). **It is not discharged** for an anchor at or after PQ given only as a state, such as a checkpoint-sync anchor supplied without a run witness: there it stays a premise, as `Invariant anchorState` is. `TargetCount` replaces `AttesterRecordsUnique` with the `nodup` field of this result.
 - `FastConfirmation.HistoricalStatements` (R3, r869–r878, [#14/7574002678](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7574002678)): the committee reads take `config`.
   - `NewlyActiveVotersInHeadWindow`: the PQ case "its attester record starts at the target" becomes "it joined the attesting set at the target": active at the target in the target state, and not active there at the epoch `previous` with `previous + 1 = target`, as in `active_or_newlyActive_of_voteOrigin`.
@@ -1860,7 +1862,8 @@ The replacement for the FAR-activation suffix is recorded under "Fast confirmati
   - Removed with their functions: `agree_replaceSmallestAttestingValidator`, `agree_applyTopUp` and the private `mem_of_smallest`.
 - **Balance sources (`Proofs/DirectSafety/BalanceSources`, r594, form [#13/7558065245](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7558065245)):** `applyPendingDepositPq_cases_balances` is retired with `applyPendingDepositPq`; `pending_deposit_rises` covers the PQ deposit.
   The private `settledKept_applyPendingDepositPq` and `balancesFrame_replaceSmallest` go with it. `pending_deposit_rises_atFork`, `activeNotWithdrawable_processPendingDepositsAtFork` and `activeNotWithdrawable_processRegistryUpdates` keep their statements.
-  In `Proofs/DirectSafety/IntervalFunding` the private PQ funding step (`fundingStep_applyPendingDepositPq`, with `PqKeep`, `PqTail` and `applyPendingDepositPq_steps`) is retired too; `funding_pending_funded` and `funding_pending_capacity_atFork` read the one deposit step at every fork, their PQ delay premises now unused (`_positive`, `_withdrawal`).
+  In `Proofs/DirectSafety/IntervalFunding` the private PQ funding step (`fundingStep_applyPendingDepositPq`, with `PqKeep`, `PqTail` and `applyPendingDepositPq_steps`) is retired too; `funding_pending_funded` and `funding_pending_capacity_atFork` read the one deposit step at every fork.
+  Their PQ delay premises are read again for the entrant that exits at once (see "IntervalFunding on the ring").
 
 ### Q across the seat pass needs a finalized epoch below FAR
 
@@ -2623,10 +2626,10 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 ### Readers of the epoch replay take the premise (ruling A′, #13/7533995620)
 
 - **Declarations:** in `Proofs/DirectSafety/IntervalFunding`, `FundingEpoch` and `FundingSlot`:
-  - `epochBalanceReplay_eventsBounded` takes `settled : .pq ≤ fork → 0 < MIN_VALIDATOR_WITHDRAWABILITY_DELAY ∧ ActiveNotWithdrawable s`;
+  - `epochBalanceReplay_eventsBounded` no longer takes `settled`: the ring retired the frozen raise that read it (see "IntervalFunding on the ring");
   - `funding_epoch` takes `settled : .pq ≤ fork → ActiveNotWithdrawable s`, and its delay of at least 2 gives the positive delay;
   - `funding_slot` takes `settled : .pq ≤ x.fork → ActiveNotWithdrawable x.state`;
-  - `Run.balanceEvents_bounded_any_fork` takes `pqConfig : .pq ≤ y.fork → UpgradeDelayFits ∧ 0 < MIN_VALIDATOR_WITHDRAWABILITY_DELAY ∧ 2 ≤ SLOTS_PER_EPOCH`, and discharges the premise from the run.
+  - `Run.balanceEvents_bounded` takes no configuration premise, for the same reason.
 - **Carry inside the replay:** `activeNotWithdrawable_processRegistryUpdates` and `activeNotWithdrawable_processPendingDepositsAtFork` (BalanceSources) keep the premise from the epoch start to the pending consolidations.
   The other stages before them keep the registry and the slot.
   An ejected validator exits after the current epoch and withdraws a positive delay later.
@@ -2818,18 +2821,27 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   Deposits made during a run add 1,713 ETH per 1M ETH, with the shares they bring when they land.
 - **Callers:** none yet; the run wiring of group 1 replaces `reserveFree` with the potential.
 
-## The epoch funding replay reads the seat pass
+## IntervalFunding on the ring
 
-- **Declarations:** `epochReplayAction` and `funding_epoch_site` (`Proofs/DirectSafety/IntervalFunding`), `funding_before_of` and `funding_epoch_of` (`Proofs/DirectSafety/FundingEpoch`).
-- **New:** `funding_epoch_site_seats`, `EpochStage.Edge.seats_sameSizes` and `EpochStage.Edge.seats_balances`.
-- **Before:** the replay of the stages before the payments skipped `.seats`, and `funding_epoch_site` ended with the pending consolidations at the state before the payments.
-- **After:** `epochReplayAction` carries `.seats` through `EpochStage.action` and records no event.
-  `funding_epoch_site_seats` gives the seat edge between the consolidations and the state before the payments, at every fork.
-  `funding_epoch_site` keeps its statement under `early : fork < .pq`; its readers have `fork < .glamsterdam`.
-  `funding_before_of` and `funding_epoch_of` exclude `.seats` from `ordinary`, and `funding_before_of` takes a `seats` bound on the potential with the carry (class (a)).
-- **Reason:** spec [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md) runs the seat pass after the pending consolidations (r539).
-  It writes activations and exits only from the far future, and keeps every balance and the deposit carry, so the funding does not rise there (`funding_seats`).
-  The forms are on workbench#13 (7555202896, 7555487379; r543, r549).
+- **Declarations:** `Proofs/DirectSafety/IntervalFunding`; forms #14/7573889410, rulings r873 and r875.
+- **Review:** cross-family review pending (r890); a5f9 accepted it with changes in r875.
+- **No seat or reserve stage:** the ring retired `.seats` and `.reserveRewards`.
+  `funding_epoch_site` holds at every fork and states its events with `epoch.recorded`; `funding_epoch_site_seats`, `EpochStage.Edge.seats_sameSizes`, `EpochStage.Edge.seats_balances` and `reserveReplay_events` retire.
+  No replay records `.reserve`, so `Step.balanceEvents_no_reserve` holds at every fork; `BalanceSource.reserve` retires once its readers drop their reserve cases.
+- **No frozen raise:** the pending consolidations move balances only.
+  `epochBalanceReplay_eventsBounded` drops `signers` and `settled`, and `Run.balanceEvents_bounded` holds at every fork with no fork or configuration premise.
+- **The merge at the upgrade to PQ is a crossing:** `upgradeBalanceReplay` records one `.crossing` event at Heze → PQ, with limit `mergeLimit`.
+  `mergeLimit` sums the Heze balances of the distinct sources that consolidation entries name.
+  It is a worst-case budget on the pre-state, not the exact credit: an entry whose target is missing or ineligible moves nothing (UpgradeMerge:33–47).
+  The merge lowers only sources and raises no total, so its credits and debits are each at most that budget.
+  Duplicate registration owners only separate arbitrary Heze states; runs from genesis have distinct owners (`Run.validatorPqOwnersDistinct`).
+- **Funded stake from PQ:** `funding_active_le` reads the current active indices, which from PQ are the members of an attesting set.
+  It keeps the present members, since a missing position has no key, and takes `attesting`: each current, present member is active.
+  Before PQ the caller derives `attesting` from the registry; from PQ the attesting-set laws are sufficient discharges.
+- **Positive delay:** `funding_pending_funded_extra` takes `positive : .pq ≤ fork → 0 < MIN_VALIDATOR_WITHDRAWABILITY_DELAY`.
+  From PQ a rejected entrant exits at once and withdraws the delay later.
+  With a delay of 0, a second top-up to it in the same pass is withdrawn and outside the churn, yet `extra` counts its balance.
+  `Config.withdrawabilityDelay_pos_mainnet` and `Config.withdrawabilityDelay_pos_minimal` discharge it (256 epochs).
 
 ## The upgrade-slot band skips a validator whose cap rises at PQ
 
