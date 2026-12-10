@@ -129,8 +129,8 @@ private theorem Kept.of_queue {f g : Fork} {state : BeaconState preset f}
     Kept config checks inputs state after := by
   refine ⟨fun key member => keys ▸ member, fun held => ⟨fun key member => ?_, ?_⟩⟩
   · obtain ⟨data, input, same, accepted⟩ := held.keys key (keys ▸ member)
-    exact ⟨data, input, same, accepted.imp_right fun ⟨pq, prefix⟩ =>
-      ⟨Nat.le_trans pq forward, prefix⟩⟩
+    exact ⟨data, input, same, accepted.imp_right fun ⟨pq, nonBls⟩ =>
+      ⟨Nat.le_trans pq forward, nonBls⟩⟩
   · intro electra deposit member
     rcases queue electra deposit member with ⟨early, old⟩ | registered
     · exact (held.queued early deposit old).imp_right fun inside => keys ▸ inside

@@ -35,11 +35,13 @@ private def separator : Except AccessorError (Gwei × List ValidatorIndex × Nat
   return (banked.coreEntryBalance (by decide), core, (balances.map UInt64.toNat).sum, churn.toNat, kept.length,
     out.coreEntryBalance (by decide))
 
+set_option cbv.maxSteps 2000000 in
 /-- The leak banks exactly MAX from two MAX-sized departures. The healthy update spends
 MAX plus its own churn with zero departures and no remainder, attaining the window bound. -/
 theorem capped_equality :
     separator.toOption = some (8192000000000, [2, 3, 5], 8449000000000, 257000000000, 1, 0) ∧
       cap.toNat + 257000000000 = 8449000000000 := by
-  constructor <;> with_unfolding_all rfl
+  cbv
+  exact ⟨rfl, trivial⟩
 
 end EthLib.Consensus.Ring.EntryCredit

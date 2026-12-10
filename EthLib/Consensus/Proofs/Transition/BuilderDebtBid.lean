@@ -503,7 +503,7 @@ private theorem BuilderDebtSettled.processBuilderDepositRequest {gloas : .glamst
           · simpa [builderBalance, position, Array.getElem?_eq_none (Nat.le_of_not_lt inside)] using covered)
       -- Ring PQ `process_builder_deposit_request` at 06c2a0676 immediately exits that slot.
       obtain ⟨_, _, writer⟩ := initiateBuilderExit_eq_ok_iff.mp (liftAccessor_ok.mp exited)
-      simp only [removeBuilderPqRegistration, pq, ↓reduceDIte, ↓reduceIte] at writer
+      simp only [removeBuilderPqRegistration, pq, ↓reduceIte] at writer
       subst after
       refine BuilderDebtSettled.of_builders (state := added) rfl rfl rfl
         (by simp [BeaconState.putBuilder]) (fun other => ?_) settled
