@@ -529,9 +529,8 @@ private theorem mem_window_of_near_vote {store : Store preset fork} {v : Validat
     (low : first ≤ attestation.data.slot) (high : attestation.data.slot ≤ finish)
     (near : attestation.data.target.epoch.toNat ≤
       (computeEpochAtSlot preset parent.slot).toNat + 1)
-    -- Interim: from PQ the window reads the slots' shuffling sources, and no lemma yet agrees
-    -- them with the vote's committees across two chains.
-    (before : fork < .pq) :
+    -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
+    (ringWindow : .pq ≤ fork → RingWindow preset) :
     v ∈ members := by
   have headLe := reached.forwardReachable.slot_le_of_blockState_of_getCurrentSlot
     (Store.blockState_ok_iff.mp headFound) slotRead
@@ -551,6 +550,20 @@ private theorem mem_window_of_near_vote {store : Store preset fork} {v : Validat
     exact Nat.div_le_div_right (by omega)
   obtain ⟨targetState, index, committee, stored, below, committeeOk, member⟩ :=
     origin.exists_mem_committee
+  by_cases pq : Fork.pq ≤ fork
+  · -- From PQ the window reads the vote's slot in its shuffling source on the head's branch.
+    --
+    -- That source has the committees of the vote's target state.
+    obtain ⟨slotMembers, slotOk⟩ :=
+      Store.getSlotCommittee_ok_of_getCommitteesBetweenSlots window low high
+    obtain ⟨shuffled, sourceOk, -⟩ := Store.exists_slotShufflingSource_of_getSlotCommittee pq slotOk
+    obtain ⟨kept, count⟩ := reached.committeesKept_of_slotShufflingSource_of_voteOrigin anchorSlot
+      (ringWindow pq) maxLookahead (by omega) parentFound descends origin
+      (voted := ⟨attestation.data.beaconBlockRoot, .pending⟩) rfl voteDescends
+      (origin.targetEpoch ▸ near) stored sourceOk
+    exact Store.mem_getCommitteesBetweenSlots_of_pq pq window low high sourceOk (count ▸ below)
+      ((kept _ _ rfl).trans committeeOk) member
+  have before := Nat.lt_of_not_le pq
   obtain ⟨kept, count⟩ := reached.committeesKept_of_voteOrigin anchorSlot minLookahead
     maxLookahead (by omega) parentFound descends origin
     (voted := ⟨attestation.data.beaconBlockRoot, .pending⟩) rfl voteDescends
@@ -570,6 +583,24 @@ public theorem headState_of_descends {store : Store preset fork}
   obtain ⟨headState, headStored, _, _⟩ := reached.reachable.blockStatesFromParents headKnown
   exact ⟨headState, Store.blockState_ok_iff.mpr headStored⟩
 
+/-- From PQ, each voter active in an honest head's state at the epoch before a far vote's target is
+in the head's window after the parent.
+
+The target is two epochs after the parent. It is an open assumption on the run: from PQ the window
+reads the shuffling source of each slot, which agrees with the head's checkpoint state at that epoch
+(`committeesKept_of_slotShufflingSource`), but no lemma holds that checkpoint state in the store
+with the head state's set of that epoch. -/
+public def ActiveVotersInHeadWindow (parentRoot : Root) (first last : Nat) : Prop :=
+  ∀ w ∈ J, ∀ k, first ≤ (e.world k).time → (e.world k).time ≤ last →
+    ∀ parent members v attestation (head : ForkChoiceNode) (headState : BeaconState preset fork)
+      (previous : Epoch),
+    VoteInHeadWindow config ((e.world k).state w) parentRoot parent members v attestation →
+    ((e.world k).state w).getHead config = .ok head →
+    ((e.world k).state w).blockState head.root = .ok headState →
+    (computeEpochAtSlot preset parent.slot).toNat + 2 = attestation.data.target.epoch.toNat →
+    previous.toNat + 1 = attestation.data.target.epoch.toNat →
+    v ∈ getActiveValidatorIndices headState previous → .pq ≤ fork → v ∈ members
+
 /-- Each voter below the parent is in the head's window, given the premise for newly active ones.
 
 A vote two epochs after the parent has a window that holds the whole epoch before its target. -/
@@ -583,9 +614,11 @@ public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store prese
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (newVoters : NewlyActiveVotersInHeadWindow (e := e) parentRoot first last)
-    -- Interim: from PQ the window reads the slots' shuffling sources, and no lemma yet agrees
-    -- them with the votes' committees across two chains (PQ-FORK).
-    (before : fork < .pq) :
+    -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
+    (ringWindow : .pq ≤ fork → RingWindow preset)
+    -- From PQ, voters active in the head's state at the epoch before a far target are in the
+    -- window: an open assumption on the run (PQ-FORK).
+    (activeVoters : ActiveVotersInHeadWindow (e := e) parentRoot first last) :
     VotersInHeadWindow (e := e) parentRoot first last := by
   intro w honest k after time parent members v attestation inWindow
   obtain ⟨head, current, first, finish, epoch, headRead, parentFound, descends, slotRead,
@@ -598,7 +631,7 @@ public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store prese
       (computeEpochAtSlot preset parent.slot).toNat + 1
   · exact mem_window_of_near_vote reached anchorSlot minLookahead maxLookahead ring headFound
       parentFound descends slotRead epochRead horizon firstOk window origin voteDescends low high
-      near before
+      near ringWindow
   -- The target is the current epoch, two epochs after the ancestor.
   obtain ⟨slot, slotOk, past⟩ := origin.past
   rw [slotRead, Except.ok.injEq] at slotOk
@@ -626,8 +659,8 @@ public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store prese
       UInt64.le_iff_toNat_le.mpr (by simp only [UInt64.toNat_one]; omega)
     simp only [previous, UInt64.toNat_sub_of_le _ _ one, UInt64.toNat_one]
     omega
-  -- The head is at most at the target, so at most two epochs past the previous epoch.
-  have headRecent : (getCurrentEpoch headState).toNat ≤ previous.toNat + 2 := by
+  -- The head is at most at the target, so at most one epoch past the previous epoch.
+  have headRecent : (getCurrentEpoch headState).toNat ≤ previous.toNat + 1 := by
     have headLe := reached.forwardReachable.slot_le_of_blockState_of_getCurrentSlot
       (Store.blockState_ok_iff.mp headFound) slotRead
     have headEpoch : (getCurrentEpoch headState).toNat ≤ epoch.toNat := by
@@ -636,9 +669,13 @@ public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store prese
     omega
   rcases reached.active_or_newlyActive_of_voteOrigin anchorSlot maxLookahead parentFound descends
       origin voteDescends (by omega) previousNat stored (Store.blockState_ok_iff.mp headFound)
-      (fun pq => absurd pq (Nat.not_le_of_lt before))
+      (fun pq => ⟨(ringWindow pq).1, (ringWindow pq).2, headRecent⟩)
     with active | fresh | fresh
-  · -- The window holds the whole epoch before the target.
+  · by_cases pq : Fork.pq ≤ fork
+    · exact activeVoters w honest k after time parent members v attestation head headState
+        previous inWindow headRead headFound far previousNat active pq
+    have before := Nat.lt_of_not_le pq
+    -- Before PQ the window holds the whole epoch before the target.
     have firstNat := (addChecked_ok_iff.mp firstOk).2
     have finishNat := (subChecked_ok_iff.mp lastOk)
     simp only [UInt64.toNat_one] at firstNat finishNat
@@ -657,8 +694,9 @@ public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store prese
       (by omega) (by rw [previousNat]; omega) active
   · exact newVoters w honest k after time parent members v attestation targetState inWindow
       far stored (.inl fresh)
-  · obtain ⟨pq, -⟩ := fresh
-    exact absurd pq (Nat.not_le_of_lt before)
+  · obtain ⟨pq, joined, absent⟩ := fresh
+    exact newVoters w honest k after time parent members v attestation targetState inWindow
+      far stored (.inr ⟨pq, previous, previousNat, joined, absent⟩)
 
 /-- Every child supporter lies in the actual window, through the window-membership premise. -/
 private theorem mem_window_of_mem_supporters {since last n : Nat} {u : ValidatorIndex}
