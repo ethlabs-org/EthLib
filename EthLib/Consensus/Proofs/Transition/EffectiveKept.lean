@@ -483,7 +483,7 @@ private theorem effectiveKept_deposit {f : Fork} {s t : BeaconState preset f}
       intro i inside
       rw [← kept i inside]
       simp [effectiveAt, BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
-        Array.getElem?_set, show index.toNat ≠ i by omega]
+        show index.toNat ≠ i by omega]
 
 private theorem effectiveKept_applyDeposit {f : Fork} {s t : BeaconState preset f}
     {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
@@ -849,7 +849,7 @@ theorem hysteresis_of_run_slot {g middle last : ForkedBeaconState preset}
     unraised
 
 /-- Before PQ, the bands of hysteresis give the band at the update cap at every position. -/
-theorem Hysteresis.updateHysteresisAt {state : BeaconState preset fork} (early : fork < .pq)
+theorem Hysteresis.updateHysteresisAt {state : BeaconState preset fork} (_early : fork < .pq)
     (holds : Hysteresis state) : ∀ i, UpdateHysteresisAt state i := by
   intro i v b found read
   exact ⟨holds.up i v b found read, holds.down i v b found read⟩
@@ -1223,7 +1223,7 @@ theorem OutsideReserve.of_lt {f : Fork} {s : BeaconState preset f} {i : Nat}
 From PQ the state must satisfy the invariant. -/
 theorem balanceDrift_epoch_outside {f : Fork} {s t : BeaconState preset f}
     (ok : processEpoch config checks s = .ok t) (i : Nat) (inside : i < s.validators.data.size)
-    (outside : OutsideReserve s i) :
+    (_outside : OutsideReserve s i) :
     ∃ before after, effectiveAt ⟨f, before⟩ i = effectiveAt ⟨f, s⟩ i ∧
       processEffectiveBalanceUpdates before = .ok after ∧
       t.validators = after.validators ∧ t.balances = before.balances := by
