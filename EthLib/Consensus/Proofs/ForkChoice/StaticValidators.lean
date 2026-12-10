@@ -27,13 +27,11 @@ open Base Models
 
 variable {preset : Preset} {fork : Fork}
 
-/-- A validator's vote counts in a state for the fork choice of a store: before PQ when it is
-active in the state's epoch, and from PQ when it is one of the voters of `getForkChoiceIndices`,
-which depend on the store's epoch. -/
-def Store.VoteCounted (store : Store preset fork) (config : Config)
-    (state : BeaconState preset fork) (v : ValidatorIndex) (validator : Validator) : Prop :=
+/-- A validator counts when it is active before PQ or in the state's current core from PQ. -/
+def VoteCounted (state : BeaconState preset fork) (v : ValidatorIndex)
+    (validator : Validator) : Prop :=
   if pq : .pq ≤ fork then
-    ∃ indices, store.getForkChoiceIndices config state pq = .ok indices ∧ v ∈ indices
+    ∃ indices, getForkChoiceIndices state pq = .ok indices ∧ v ∈ indices
   else isActiveValidator validator (getCurrentEpoch state) = true
 
 /-- A state agrees with a reference state on a static set of validators, with `J` the honest ones.
@@ -43,7 +41,7 @@ This relation is the static-validator assumption of the paper, kept to what the 
 It takes the validator set of the paper as the one whose votes the fork choice of the store counts.
 
 Before PQ these are the active validators, and from PQ the voters of `getForkChoiceIndices`. -/
-structure StaticPair (store : Store preset fork) (config : Config) (J : Set ValidatorIndex)
+structure StaticPair (J : Set ValidatorIndex)
     (ref state : BeaconState preset fork) : Prop where
   /-- No effective balance is above that of the reference. -/
   balance_le : ∀ i, balanceAt state i ≤ balanceAt ref i
@@ -55,24 +53,24 @@ structure StaticPair (store : Store preset fork) (config : Config) (J : Set Vali
     state.validators.data[v.toNat]? = some validator ∧
     ref.validators.data[v.toNat]? = some validator' ∧
     validator.slashed = false ∧ validator'.slashed = false ∧
-    store.VoteCounted config state v validator ∧ store.VoteCounted config ref v validator' ∧
+    VoteCounted state v validator ∧ VoteCounted ref v validator' ∧
     validator.effectiveBalance = validator'.effectiveBalance
   /-- A Byzantine validator that counts and is not slashed in the state does so in the reference. -/
   byzantine : ∀ v : ValidatorIndex, v ∉ J → ∀ validator,
     state.validators.data[v.toNat]? = some validator → validator.slashed = false →
-    store.VoteCounted config state v validator →
+    VoteCounted state v validator →
     ∃ validator', ref.validators.data[v.toNat]? = some validator' ∧
-      validator'.slashed = false ∧ store.VoteCounted config ref v validator'
+      validator'.slashed = false ∧ VoteCounted ref v validator'
 
 /-- Every state that a store holds, for a block or a checkpoint, agrees with the reference.
 
 So the assumption relates the reference state and each state that a store holds. -/
-def StaticStore (config : Config) (J : Set ValidatorIndex) (ref : BeaconState preset fork)
+def StaticStore (J : Set ValidatorIndex) (ref : BeaconState preset fork)
     (store : Store preset fork) : Prop :=
   (∀ (root : Root) state, store.blockStates[root]? = some state →
-      StaticPair store config J ref state) ∧
+      StaticPair J ref state) ∧
     ∀ (checkpoint : Checkpoint) state, store.checkpointStates[checkpoint]? = some state →
-      StaticPair store config J ref state
+      StaticPair J ref state
 
 variable {J : Set ValidatorIndex} {ref state : BeaconState preset fork} {store : Store preset fork}
   {config : Config}
@@ -81,15 +79,15 @@ variable {J : Set ValidatorIndex} {ref state : BeaconState preset fork} {store :
 theorem staticPair_self
     (honest : ∀ v ∈ J, ∃ validator, state.validators.data[v.toNat]? = some validator ∧
       validator.slashed = false ∧
-        store.VoteCounted config state v validator) :
-    StaticPair store config J state state := by
+        VoteCounted state v validator) :
+    StaticPair J state state := by
   refine ⟨fun _ => le_rfl, fun v hv => ?_, fun v _ validator found slashed active => ?_⟩
   · obtain ⟨validator, found, slashed, active⟩ := honest v hv
     exact ⟨validator, validator, found, found, slashed, slashed, active, active, rfl⟩
   · exact ⟨validator, found, slashed, active⟩
 
 /-- Honest validators weigh the same in a state that agrees with the reference. -/
-theorem stake_eq_of_staticPair (static : StaticPair store config J ref state) (S : Finset ValidatorIndex)
+theorem stake_eq_of_staticPair (static : StaticPair J ref state) (S : Finset ValidatorIndex)
     (honest : ∀ v ∈ S, v ∈ J) :
     stake (fun v => balanceAt state v.toNat) S = stake (fun v => balanceAt ref v.toNat) S := by
   refine stake_congr fun v hv => ?_
@@ -103,12 +101,12 @@ theorem staticStore_getForkchoiceStore {anchorBlock : BeaconBlock preset fork}
     (made : getForkchoiceStore config state anchorBlock = .ok store)
     (honest : ∀ v ∈ J, ∃ validator, state.validators.data[v.toNat]? = some validator ∧
       validator.slashed = false ∧
-        store.VoteCounted config state v validator) :
-    StaticStore config J state store := by
+        VoteCounted state v validator) :
+    StaticStore J state store := by
   -- A store built from an anchor holds only the anchor state, which agrees with itself.
   obtain ⟨r, -, -, states⟩ := getForkchoiceStore_maps made
   obtain ⟨r', -, cps⟩ := getForkchoiceStore_checkpointStates made
-  have self := staticPair_self (state := state) (store := store) honest
+  have self := staticPair_self (state := state) honest
   refine ⟨fun root found_state found => ?_, fun cp found_state found => ?_⟩
   · rw [states, Std.TreeMap.getElem?_insert] at found
     split at found
@@ -129,9 +127,9 @@ variable {first second : BeaconState preset fork}
 whose vote counts for the node. -/
 private theorem mem_supportersOf_iff {state : BeaconState preset fork} {node : ForkChoiceNode}
     {v : ValidatorIndex} (within : state.RegistryWithinLimit) :
-    v ∈ store.supportersOf config state node ↔
+    v ∈ store.supportersOf state node ↔
       ∃ validator, state.validators.data[v.toNat]? = some validator ∧
-      store.VoteCounted config state v validator ∧
+      VoteCounted state v validator ∧
       validator.slashed = false ∧ store.voteCountsFor node v = true := by
   constructor
   · intro member
@@ -145,7 +143,7 @@ private theorem mem_supportersOf_iff {state : BeaconState preset fork} {node : F
   · rintro ⟨validator, found, counted, slashed, counts⟩
     have inside : v.toNat < state.validators.data.size := (Array.getElem?_eq_some_iff.mp found).1
     -- The voters that `forkChoiceBalances` reads, and the read itself.
-    obtain ⟨voters, read, marked⟩ : ∃ voters, store.forkChoiceBalances config state =
+    obtain ⟨voters, read, marked⟩ : ∃ voters, forkChoiceBalances state =
         .ok (unslashedBalancesOf state voters) ∧
         (match voters with
           | some indices => v ∈ indices
@@ -179,13 +177,13 @@ private theorem mem_supportersOf_iff {state : BeaconState preset fork} {node : F
 The registries of both states must stay within the limit of the preset. -/
 theorem stake_honest_supportersOf_eq_of_staticPair [DecidablePred (· ∈ J)]
     (withinFirst : first.RegistryWithinLimit) (withinSecond : second.RegistryWithinLimit)
-    (staticFirst : StaticPair store config J ref first)
-    (staticSecond : StaticPair store config J ref second)
+    (staticFirst : StaticPair J ref first)
+    (staticSecond : StaticPair J ref second)
     (node : ForkChoiceNode) :
-    stake (fun v => balanceAt first v.toNat) {v ∈ store.supportersOf config first node | v ∈ J} =
-      stake (fun v => balanceAt second v.toNat) {v ∈ store.supportersOf config second node | v ∈ J} := by
-  have same : {v ∈ store.supportersOf config first node | v ∈ J} =
-      {v ∈ store.supportersOf config second node | v ∈ J} := by
+    stake (fun v => balanceAt first v.toNat) {v ∈ store.supportersOf first node | v ∈ J} =
+      stake (fun v => balanceAt second v.toNat) {v ∈ store.supportersOf second node | v ∈ J} := by
+  have same : {v ∈ store.supportersOf first node | v ∈ J} =
+      {v ∈ store.supportersOf second node | v ∈ J} := by
     ext v
     simp only [Finset.mem_filter, and_congr_left_iff]
     intro hv
@@ -201,11 +199,11 @@ theorem stake_honest_supportersOf_eq_of_staticPair [DecidablePred (· ∈ J)]
 
 The registries of both states must stay within the limit of the preset. -/
 theorem stake_supportersOf_le_of_staticPair (within : state.RegistryWithinLimit)
-    (withinRef : ref.RegistryWithinLimit) (static : StaticPair store config J ref state)
+    (withinRef : ref.RegistryWithinLimit) (static : StaticPair J ref state)
     (node : ForkChoiceNode) :
-    stake (fun v => balanceAt state v.toNat) (store.supportersOf config state node) ≤
-      stake (fun v => balanceAt ref v.toNat) (store.supportersOf config ref node) := by
-  have subset : store.supportersOf config state node ⊆ store.supportersOf config ref node := by
+    stake (fun v => balanceAt state v.toNat) (store.supportersOf state node) ≤
+      stake (fun v => balanceAt ref v.toNat) (store.supportersOf ref node) := by
+  have subset : store.supportersOf state node ⊆ store.supportersOf ref node := by
     intro v member
     obtain ⟨validator, found, active, slashed, counts⟩ :=
       (mem_supportersOf_iff within).mp member
@@ -230,9 +228,9 @@ At all times, each state that the store of an honest validator holds agrees with
 
 This is the part of Assumption 1 of the paper that the proofs use, taken as a hypothesis. -/
 def Execution.Static {μ κ : Type*} {P : Protocol ValidatorIndex μ (Store preset fork) κ}
-    {J : Set ValidatorIndex} (config : Config) (ref : BeaconState preset fork)
+    {J : Set ValidatorIndex} (ref : BeaconState preset fork)
     (e : Execution P J) : Prop :=
-  ∀ n, ∀ u ∈ J, StaticStore config J ref ((e.world n).state u)
+  ∀ n, ∀ u ∈ J, StaticStore J ref ((e.world n).state u)
 
 end Models.Network
 

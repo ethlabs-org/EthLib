@@ -250,7 +250,7 @@ private theorem findLatestConfirmedDescendant_walk {fcr : FastConfirmationStore}
       r = .done s ∨ r = .yield x ∧ good x := by
     simp only [bind_ok_iff] at stepped
     obtain ⟨state, stateOk, votes, votesOk, confirmed, confirmedOk, stepped⟩ := stepped
-    change source.map (store.tallyVotes) = .ok votes at votesOk
+    change source.map store.tallyVotes = .ok votes at votesOk
     rw [stateOk] at votesOk
     simp only [Except.map, Except.ok.injEq] at votesOk
     subst votes
