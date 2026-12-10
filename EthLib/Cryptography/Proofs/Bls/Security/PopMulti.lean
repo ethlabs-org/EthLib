@@ -259,7 +259,7 @@ private theorem run_impl_guess (g₁ : G₁) (g₂ : G₂) (adversary : MultiAdv
   refine bind_congr fun i => ?_
   rw [simulateQ_bind, StateT.run_bind, hcoins, bind_map_left]
   refine bind_congr fun b => ?_
-  rw [hpk, ← map_toState_run]
+  rw [hpk, map_toState_run]
   rfl
 
 /-! ## The key hash read as a map -/
@@ -442,5 +442,57 @@ private theorem run_viewImpl_mapM_query_comm (g₂ : G₂) (a : Fin n → F) (x 
         let bs ← rest.mapM fun j =>
           (fun z : G₂ => c j • z) <$> query (spec := MultiSpec n M G₁ G₂) (.inr (.inr (y j)))
         k (c j • q :: bs) h) s
+
+omit [NeZero n] in
+/-- After the game's hash of key `i`, the guess's setup has the law of the game's setup.
+
+The guess proves key `i` with the hash of its key, drawn first, and the game hashes the keys in
+order. -/
+private theorem setup_evalDistEq (g₁ : G₁) (g₂ : G₂) (i : Fin n) (b : Fin n → F) (a : F)
+    {β : Type} (K : (Fin n → G₂) → OracleComp (MultiSpec n M G₁ G₂) β) :
+    ($ᵗ F >>= fun t => (simulateQ (viewImpl g₂ (Function.update b i a))
+        (guessProofs g₁ i b (a • t • g₂) >>= K)).run
+        (Security.MultiState.init, (Function.update (fun _ => none) (a • g₁) (some t), 1))) =ᵈ
+      (simulateQ (viewImpl g₂ (Function.update b i a))
+        (honestProofs g₁ (Function.update b i a) >>= K)).run
+        (Security.MultiState.init, (fun _ => none, 0)) := by
+  -- The game's hash of `a • g1` draws the scalar `t`.
+  have h1 : (simulateQ (viewImpl g₂ (Function.update b i a))
+      (query (spec := MultiSpec n M G₁ G₂) (.inr (.inr (a • g₁))) >>= fun h =>
+        guessProofs g₁ i b (a • h) >>= K)).run (Security.MultiState.init, (fun _ => none, 0)) =
+      $ᵗ F >>= fun t => (simulateQ (viewImpl g₂ (Function.update b i a))
+        (guessProofs g₁ i b (a • t • g₂) >>= K)).run
+        (Security.MultiState.init, (Function.update (fun _ => none) (a • g₁) (some t), 1)) := by
+    rw [simulateQ_bind, StateT.run_bind]
+    simp only [simulateQ_HasQuery_query]
+    change ((fun z => (z.1, (Security.MultiState.init, z.2))) <$>
+      viewHash g₂ (a • g₁) ((fun _ => none, 0) : (G₁ → Option F) × ℕ)) >>= _ = _
+    simp only [viewHash, bind_map_left]
+    rfl
+  rw [← h1]
+  -- Split the keys at `i`; every other key proves in the guess as it does in the game.
+  obtain ⟨pre, post, hL⟩ := List.append_of_mem (List.mem_finRange i)
+  have hnd := List.nodup_finRange n
+  rw [hL, List.nodup_append, List.nodup_cons] at hnd
+  have hpre : ∀ j ∈ pre, j ≠ i := fun j hj => hnd.2.2 j hj i (by simp)
+  have hpost : ∀ j ∈ post, j ≠ i := fun j hj h => hnd.2.1.1 (h ▸ hj)
+  have hstep : ∀ l : List (Fin n), (∀ j ∈ l, j ≠ i) → ∀ proof : G₂,
+      (l.mapM fun j => if j = i then pure proof
+        else (b j • ·) <$> query (spec := MultiSpec n M G₁ G₂) (.inr (.inr (b j • g₁)))) =
+      l.mapM fun j => (Function.update b i a j • ·) <$>
+        query (spec := MultiSpec n M G₁ G₂) (.inr (.inr (Function.update b i a j • g₁))) := by
+    intro l hl proof
+    induction l with
+    | nil => rfl
+    | cons j rest ih =>
+      have hj := hl j (by simp)
+      simp only [List.mapM_cons, hj, ↓reduceIte, Function.update_of_ne hj,
+        ih fun j' h' => hl j' (by simp [h'])]
+  simp only [guessProofs, honestProofs, hL, List.mapM_append, List.mapM_cons, eq_self_iff_true,
+    ↓reduceIte, Function.update_self, hstep pre hpre, hstep post hpost, bind_map_left, map_bind,
+    bind_assoc, pure_bind]
+  -- The hash of `a • g1` moves past the keys before `i`.
+  exact (run_viewImpl_mapM_query_comm g₂ (Function.update b i a) (a • g₁)
+    (Function.update b i a) (fun j => Function.update b i a j • g₁) pre _ _).symm
 
 end EthLib.Cryptography.Bls.Security.Pop
