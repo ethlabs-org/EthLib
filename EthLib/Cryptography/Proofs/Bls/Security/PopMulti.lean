@@ -155,4 +155,68 @@ def MultiAdversary.guess (g₁ : G₁) (adversary : MultiAdversary n G₁ G₂ M
     simulateQ (guessImpl i b)
       (adversary.main (Function.update (fun j => b j • g₁) i pk) fun j => hs[j.val]?.getD 0)
 
+variable {F}
+
+omit [NeZero n] in
+/-- Each oracle against `n` keys, read for key `i`, is the guess's oracle against key `i`. -/
+private theorem map_toState_multiImpl (g₂ : G₂) (a : F) (i : Fin n) (b : Fin n → F)
+    (q : (MultiSpec n M G₁ G₂).Domain) (st : MultiState n F G₁ M) :
+    Prod.map id (MultiState.toState i) <$>
+        (multiImpl g₂ (Function.update b i a) q).run st =
+      (simulateQ (impl g₂ a) (guessImpl i b q)).run (st.toState i) := by
+  rcases q with k | ((m | ⟨j, m⟩) | x)
+  · simp only [guessImpl, simulateQ_HasQuery_query]
+    change Prod.map id (MultiState.toState i) <$>
+        ((·, st) <$> (query (spec := unifSpec) k : ProbComp (Fin (k + 1)))) =
+      (·, st.toState i) <$> (query (spec := unifSpec) k : ProbComp (Fin (k + 1)))
+    rw [Functor.map_map]
+    rfl
+  · simp only [guessImpl, simulateQ_HasQuery_query]
+    change Prod.map id (MultiState.toState i) <$>
+        ((fun z => (z.1, { st with msg := z.2 })) <$>
+          ((fun z => (z.1, { st.msg with table := z.2.table, calls := z.2.calls })) <$>
+            hash g₂ m (⟨st.msg.table, [], st.msg.calls⟩ : Security.State F M))) =
+      (fun z => (z.1, { st.toState i with msg := z.2 })) <$>
+        hash g₂ m ⟨st.msg.table, (st.msg.signed.filter (·.1 = i)).map Prod.snd, st.msg.calls⟩
+    conv_rhs => rw [Security.hash_mk]
+    simp only [Functor.map_map]
+    rfl
+  · by_cases hj : j = i
+    · subst hj
+      simp only [guessImpl, ↓reduceIte, simulateQ_HasQuery_query]
+      change Prod.map id (MultiState.toState j) <$>
+          ((fun z => (z.1, { st with msg := z.2 })) <$>
+            ((fun z => (Function.update b j a j • z.1,
+                { z.2 with signed := z.2.signed ++ [(j, m)] })) <$>
+              ((fun z => (z.1, { st.msg with table := z.2.table, calls := z.2.calls })) <$>
+                hash g₂ m (⟨st.msg.table, [], st.msg.calls⟩ : Security.State F M)))) =
+        (fun z => (z.1, { st.toState j with msg := z.2 })) <$>
+          ((fun z => (a • z.1, { z.2 with signed := z.2.signed ++ [m] })) <$>
+            hash g₂ m ⟨st.msg.table, (st.msg.signed.filter (·.1 = j)).map Prod.snd, st.msg.calls⟩)
+      conv_rhs => rw [Security.hash_mk]
+      simp only [Functor.map_map]
+      refine congrArg (· <$> _) (funext fun z => ?_)
+      simp [MultiState.toState, Security.MultiState.toState]
+    · simp only [guessImpl, hj, ↓reduceIte, simulateQ_map, simulateQ_HasQuery_query, StateT.run_map]
+      change Prod.map id (MultiState.toState i) <$>
+          ((fun z => (z.1, { st with msg := z.2 })) <$>
+            ((fun z => (Function.update b i a j • z.1,
+                { z.2 with signed := z.2.signed ++ [(j, m)] })) <$>
+              ((fun z => (z.1, { st.msg with table := z.2.table, calls := z.2.calls })) <$>
+                hash g₂ m (⟨st.msg.table, [], st.msg.calls⟩ : Security.State F M)))) =
+        (fun p => (b j • p.1, p.2)) <$>
+          ((fun z => (z.1, { st.toState i with msg := z.2 })) <$>
+            hash g₂ m ⟨st.msg.table, (st.msg.signed.filter (·.1 = i)).map Prod.snd, st.msg.calls⟩)
+      conv_rhs => rw [Security.hash_mk]
+      simp only [Functor.map_map]
+      refine congrArg (· <$> _) (funext fun z => ?_)
+      simp [MultiState.toState, Security.MultiState.toState, hj]
+  · -- The key hash runs on the key part, which the reading for key `i` keeps.
+    simp only [guessImpl, simulateQ_HasQuery_query]
+    change Prod.map id (MultiState.toState i) <$>
+        ((fun z => (z.1, { st with key := z.2 })) <$> hash g₂ x st.key) =
+      (fun z => (z.1, { st.toState i with key := z.2 })) <$> hash g₂ x st.key
+    rw [Functor.map_map]
+    rfl
+
 end EthLib.Cryptography.Bls.Security.Pop
