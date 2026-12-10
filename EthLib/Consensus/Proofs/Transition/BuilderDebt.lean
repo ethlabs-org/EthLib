@@ -200,7 +200,7 @@ structure BuilderDebtCovered (state : BeaconState preset fork) (gloas : .glamste
   covered : ∀ index,
     pendingBuilderTotal state gloas index + lateBidValue state gloas index ≤
       builderBalance state gloas index
-  -- A builder that has started to exit owes nothing in pending payments.
+  -- A builder that has started exiting owes nothing in pending payments.
   --
   -- It may still owe queued withdrawals, and the late path may still queue its last bid. The sweep
   -- of builders pays a withdrawable builder only the balance left after the whole queue: it runs
@@ -225,6 +225,13 @@ structure BuilderDebtCovered (state : BeaconState preset fork) (gloas : .glamste
   --
   -- Such a bid records no payment, so the position of the block keeps what it held.
   laterEmpty : LaterPaymentsEmpty state gloas
+  -- Before PQ, a builder that has started exiting owes nothing at all: no queued withdrawal, no
+  -- pending payment and no late reserve. From PQ the upgrade makes builders that did not register
+  -- withdrawable while they still owe queued withdrawals, so only `exitedClear` holds there.
+  exitedClearBeforePq : fork < .pq → ∀ index builder,
+    (state.builders gloas).data[index.toNat]? = some builder →
+      builder.withdrawableEpoch ≠ FAR_FUTURE_EPOCH →
+        pendingBuilderTotal state gloas index + lateBidValue state gloas index = 0
 
 /-- A step that keeps the builders, their payments, their withdrawals and the latest bid.
 
@@ -564,7 +571,7 @@ theorem BuilderDebtCovered.of_position {gloas : .glamsterdam ≤ fork}
   have balance : ∀ index, builderBalance after gloas index = builderBalance state gloas index :=
     fun _ => by simp only [builderBalance, builders]
   refine ⟨fun index => ?_, fun index builder found exited => ?_, fun p found => ?_,
-    fun k later => ?_⟩
+    fun k later => ?_, fun early index builder found exited => ?_⟩
   · rw [total, late, balance]
     exact holds.covered index
   · simp only [paymentsOwed, payments]
@@ -573,6 +580,8 @@ theorem BuilderDebtCovered.of_position {gloas : .glamsterdam ≤ fork}
     exact holds.parentFresh p (position ▸ found)
   · simp only [paymentAt, payments]
     exact holds.laterEmpty k fun parent found => later parent (position ▸ found)
+  · rw [total, late]
+    exact holds.exitedClearBeforePq early index builder (by rwa [builders] at found) exited
 
 /-- A step that keeps the builder fields and the two slots of its frame keeps the invariant. -/
 theorem BuilderDebtCovered.of_frame {gloas : .glamsterdam ≤ fork}

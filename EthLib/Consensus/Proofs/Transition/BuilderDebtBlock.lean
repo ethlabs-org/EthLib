@@ -49,7 +49,8 @@ private theorem BuilderDebtCovered.of_empty {gloas : .glamsterdam ≤ fork}
   have late : ∀ index, lateBidValue state gloas index = 0 := fun _ => by
     simp [lateBidValue, value]
   have empty : ∀ k, paymentAt state gloas k = .empty := paymentAt_of_replicate payments
-  refine ⟨fun index => ?_, fun index _ _ _ => ?_, fun position _ => ?_, fun k _ => empty k⟩
+  refine ⟨fun index => ?_, fun index _ _ _ => ?_, fun position _ => ?_, fun k _ => empty k,
+    fun _ index _ _ _ => by rw [total, late]⟩
   · rw [total, late]
     exact Nat.zero_le _
   · have := paymentsOwed_le_pendingBuilderTotal (state := state) (gloas := gloas) index
@@ -84,7 +85,10 @@ theorem BuilderDebtCovered.upgradeToHeze {pre : BeaconState preset .glamsterdam}
   have balance : ∀ index, builderBalance (upgradeHezeFields config pre) (by decide) index =
       builderBalance pre (by decide) index := fun _ => rfl
   refine ⟨fun index => ?_, fun index builder found exited => ?_, fun p found => ?_,
-    fun k later => ?_⟩
+    fun k later => ?_, fun early index builder found exited => ?_⟩
+  rotate_left 4
+  · rw [total, late]
+    exact holds.exitedClearBeforePq (by decide) index builder found exited
   · rw [total, late, balance]
     exact holds.covered index
   · exact holds.exitedClear index builder found exited
@@ -291,7 +295,7 @@ theorem BuilderDebtCovered.upgradeToPq (positive : preset.PaymentQuorumPositive)
     unfold pendingBuilderTotal
     rw [PDef]
   refine ⟨fun index => ?_, fun index builder found exited => ?_, fun p found => ?_,
-    fun k later => ?_⟩
+    fun k later => ?_, fun early => absurd early (by decide)⟩
   · -- Covered: the debt and the reserve do not grow, and no balance changes.
     rw [balance]
     refine Nat.le_trans ?_ (holds.covered index)

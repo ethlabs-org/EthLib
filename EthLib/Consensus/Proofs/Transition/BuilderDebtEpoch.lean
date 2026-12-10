@@ -148,7 +148,8 @@ private theorem processBuilderPendingPayments_of_noWrap (positive : preset.Payme
       lateBidValue moved gloas index ≤
         pendingBuilderTotal state gloas index + lateBidValue state gloas index) ∧
       ParentPaymentFresh moved gloas ∧ LaterPaymentsEmpty moved gloas by
-    refine ⟨fun index => ?_, fun index builder found exited => ?_, step.2.1, step.2.2⟩
+    refine ⟨fun index => ?_, fun index builder found exited => ?_, step.2.1, step.2.2,
+      fun early index builder found exited => ?_⟩
     · rw [balance]
       exact Nat.le_trans (step.1 index) (holds.covered index)
     · -- The window shifts by an epoch, so the payments left are the later half of the old ones.
@@ -159,6 +160,9 @@ private theorem processBuilderPendingPayments_of_noWrap (positive : preset.Payme
       simp only [List.map_append, owedBy_append] at parts
       unfold paymentsOwed at before ⊢
       rw [movedPayments, owedBy_shiftPayments]
+      omega
+    · have := holds.exitedClearBeforePq early index builder (by rwa [movedBuilders] at found) exited
+      have := step.1 index
       omega
   suffices step : (∀ index, owedBy index (releasedPayments
       (state.builderPendingPayments gloas).elements.toList preset.SLOTS_PER_EPOCH.toNat quorum) +

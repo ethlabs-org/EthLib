@@ -36,7 +36,7 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 
 /-- From Gloas, inside a block: the balance of each builder covers its debt.
 
-A builder that has started to exit owes nothing.
+A builder that has started exiting owes nothing in pending payments, and before PQ nothing at all.
 
 Each position from that of the slot of the state, in the second half of the window, is empty. -/
 structure BuilderDebtSettled (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork) :
@@ -48,6 +48,10 @@ structure BuilderDebtSettled (state : BeaconState preset fork) (gloas : .glamste
   laterEmpty : ∀ position,
     preset.SLOTS_PER_EPOCH.toNat + state.slot.toNat % preset.SLOTS_PER_EPOCH.toNat ≤ position →
       paymentAt state gloas position = .empty
+  -- Before PQ, a builder that has started exiting owes nothing at all.
+  exitedClearBeforePq : fork < .pq → ∀ index builder,
+    (state.builders gloas).data[index.toNat]? = some builder →
+      builder.withdrawableEpoch ≠ FAR_FUTURE_EPOCH → pendingBuilderTotal state gloas index = 0
 
 /-- A step that keeps the slot, the builders, their payments and their withdrawals keeps the form.
 -/
@@ -59,11 +63,14 @@ theorem BuilderDebtSettled.of_eq {gloas : .glamsterdam ≤ fork} (slot : after.s
   have total : ∀ index,
       pendingBuilderTotal after gloas index = pendingBuilderTotal state gloas index :=
     fun _ => by simp only [pendingBuilderTotal, payments, withdrawals]
-  refine ⟨fun index => ?_, fun index builder found exited => ?_, fun k later => ?_⟩
+  refine ⟨fun index => ?_, fun index builder found exited => ?_, fun k later => ?_,
+    fun early index builder found exited => ?_⟩
   · simpa only [total, builderBalance, builders] using holds.covered index
   · simp only [paymentsOwed, payments]
     exact holds.exitedClear index builder (by rwa [builders] at found) exited
   · simpa only [paymentAt, payments] using holds.laterEmpty k (by rwa [slot] at later)
+  · rw [total]
+    exact holds.exitedClearBeforePq early index builder (by rwa [builders] at found) exited
 
 /-! ## The payload of the parent -/
 
@@ -117,7 +124,12 @@ private theorem BuilderDebtCovered.toSettled {gloas : .glamsterdam ≤ fork}
     BuilderDebtSettled after gloas := by
   have balance : ∀ index, builderBalance after gloas index = builderBalance state gloas index :=
     fun _ => by simp only [builderBalance, builders]
-  refine ⟨fun index => ?_, fun index builder found exited => ?_, fun position past => ?_⟩
+  refine ⟨fun index => ?_, fun index builder found exited => ?_, fun position past => ?_,
+    fun early index builder found exited => ?_⟩
+  rotate_left 3
+  · have := holds.exitedClearBeforePq early index builder (by rwa [builders] at found) exited
+    have := total index
+    omega
   · rw [balance]
     exact Nat.le_trans (total index) (holds.covered index)
   · have := holds.exitedClear index builder (by rwa [builders] at found) exited
@@ -339,7 +351,8 @@ private theorem BuilderDebtSettled.of_builders {gloas : .glamsterdam ≤ fork}
     have := holds.covered index
     simp only [builderBalance, none] at this
     omega
-  refine ⟨fun index => ?_, fun index builder found exited => ?_, fun k later => ?_⟩
+  refine ⟨fun index => ?_, fun index builder found exited => ?_, fun k later => ?_,
+    fun early index builder found exited => ?_⟩
   · rw [total]
     rcases each index with zero | kept
     · omega
@@ -366,6 +379,13 @@ private theorem BuilderDebtSettled.of_builders {gloas : .glamsterdam ≤ fork}
     | none => have := absent index old; omega
     | some old' => exact holds.exitedClear index old' old ((kept old' builder old found).2 exited)
   · simpa only [paymentAt, payments] using holds.laterEmpty k (by rwa [slot] at later)
+  · rw [total]
+    rcases each index with zero | kept
+    · exact zero
+    cases old : (state.builders gloas).data[index.toNat]? with
+    | none => exact absent index old
+    | some old' =>
+      exact holds.exitedClearBeforePq early index old' old ((kept old' builder old found).2 exited)
 
 /-- A builder written at one position leaves the builder at each other position. -/
 private theorem builders_putBuilder {gloas : .glamsterdam ≤ fork} {k : Nat}
@@ -618,7 +638,7 @@ private theorem BuilderDebtSettled.recordBid {gloas : .glamsterdam ≤ fork}
   have balance : ∀ index, builderBalance after gloas index = builderBalance state gloas index :=
     fun _ => by simp only [builderBalance, builders]
   refine ⟨fun index => ?_, fun index other present exited => ?_, fun position kept => ?_,
-    fun k past => ?_⟩
+    fun k past => ?_, fun early index other present exited => ?_⟩
   · rw [late, total, owe, Nat.add_zero, balance]
     by_cases same : bid.builderIndex = index
     · subst same
@@ -641,6 +661,14 @@ private theorem BuilderDebtSettled.recordBid {gloas : .glamsterdam ≤ fork}
   · have := past parent found
     rw [paymentAt_set payments, ite_eq_right (by omega)]
     exact holds.laterEmpty k (by omega)
+  · rw [late, total, owe, Nat.add_zero]
+    rw [builders] at present
+    by_cases same : bid.builderIndex = index
+    · subst same
+      rw [stored, Option.some.injEq] at present
+      exact absurd (present ▸ far) exited
+    · simp only [same, ↓reduceIte, Nat.add_zero]
+      exact holds.exitedClearBeforePq early index other present exited
 
 /-- From Gloas, the bid of a block restores the builder debt invariant.
 
@@ -707,7 +735,10 @@ theorem BuilderDebtSettled.processExecutionPayloadBid (positive : preset.Payment
       { state with latestExecutionPayloadBid := fun _ => signed.message } gloas index = 0 :=
     fun _ => by simp [lateBidValue, free]
   refine ⟨fun index => ?_, fun index builder found exited => ?_, fun parent found => ?_,
-    fun k past => ?_⟩
+    fun k past => ?_, fun early index builder found exited => ?_⟩
+  rotate_left 4
+  · rw [late, Nat.add_zero]
+    exact holds.exitedClearBeforePq early index builder found exited
   · rw [late, Nat.add_zero]
     exact holds.covered index
   · exact holds.exitedClear index builder found exited

@@ -71,7 +71,7 @@ theorem AttestingSetsWellFormed.of_kept
     simp only [isActiveAt, found, oldFound, Option.map_some, Option.getD_some, oldActive] at same
     exact same
   · have later' := UInt64.le_iff_toNat_le.mp later
-    exact AttestingSetsTagged.of_kept sets.1 sets.2 later' wellFormed.tagged
+    exact AttestingSetsTagged.of_kept sets.2 later' wellFormed.tagged
 
 /-- From PQ, an epoch keeps the attesting sets well formed.
 
