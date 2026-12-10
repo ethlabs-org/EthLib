@@ -241,9 +241,9 @@ theorem ProposersDrawEnd.of_eq {fork' : Fork}
     (registrations : ∀ (late' : .pq ≤ fork') (late : .pq ≤ fork),
       (other.validatorPqRegistrations (Nat.le_trans (by decide) late')).data =
         (state.validatorPqRegistrations (Nat.le_trans (by decide) late)).data)
-    -- From PQ the two states hold the same finalized checkpoint.
+    -- From PQ the two states hold the same finalized epoch, which the candidates read.
     (finalized : ∀ (_ : .pq ≤ fork') (_ : .pq ≤ fork),
-      other.finalizedCheckpoint = state.finalizedCheckpoint)
+      other.finalizedCheckpoint.epoch = state.finalizedCheckpoint.epoch)
     (ends : ProposersDrawEnd state epoch) : ProposersDrawEnd other epoch := by
   intro seed seedOk slot inEpoch candidates candidatesOk
   rw [getSeed_eq_of_eq mixes] at seedOk
@@ -286,7 +286,7 @@ theorem ProposersDrawable.of_eq {fork' : Fork}
       (other.validatorPqRegistrations (Nat.le_trans (by decide) late')).data =
         (state.validatorPqRegistrations (Nat.le_trans (by decide) late)).data)
     (finalized : ∀ (_ : .pq ≤ fork') (_ : .pq ≤ fork),
-      other.finalizedCheckpoint = state.finalizedCheckpoint)
+      other.finalizedCheckpoint.epoch = state.finalizedCheckpoint.epoch)
     (drawable : ProposersDrawable state epoch) : ProposersDrawable other epoch :=
   ⟨validators ▸ drawable.few,
     drawable.ends.of_eq validators mixes electra gloas pq registrations finalized⟩

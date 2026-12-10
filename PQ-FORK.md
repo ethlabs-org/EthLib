@@ -2780,8 +2780,10 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
 - **A late registration proposes once it is finalized (cde985536).** `pqProposerCandidates` adds the clause `activationEligibilityEpoch ≤ finalizedCheckpoint.epoch`, as `get_beacon_proposer_indices` at c3bc14806 does.
   - `mem_pqProposerCandidates` (`Proofs.Proposers`) takes the new premise `finalized : validator.activationEligibilityEpoch ≤ state.finalizedCheckpoint.epoch`.
   - `ProposersDrawEnd.of_atCap` (`Totality.ProposerLookahead`): the PQ clause of its `full` witness also asks that the witness's eligibility epoch be finalized.
-  - `ProposersDrawEnd.of_eq` and `ProposersDrawable.of_eq` take `finalized : ∀ _ _, other.finalizedCheckpoint = state.finalizedCheckpoint` for two PQ states.
-  - Their callers are before PQ and discharge the new parts by `absurd`; `pqProposerCandidates_spec` keeps its statement.
+  - `ProposersDrawEnd.of_eq` and `ProposersDrawable.of_eq` take `finalized : ∀ _ _, other.finalizedCheckpoint.epoch = state.finalizedCheckpoint.epoch` for two PQ states, since the clause reads only the finalized epoch.
+  - The outer callers of `of_atCap` and `of_eq` (`RunHypotheses`, `Upgrades`) are before PQ and discharge the PQ parts by `absurd`.
+    Inside `of_atCap`, the call of `mem_pqProposerCandidates` consumes a real PQ proof of the finalized eligibility, and `ProposersDrawable.of_eq` forwards its `finalized` premise to `ProposersDrawEnd.of_eq`.
+  - `pqProposerCandidates_spec` keeps its statement.
 
 - **Spec:** b002504af pq/beacon-chain.md:2658–2713. From PQ, a validator PQ registration request is a late registration. It sets `activation_eligibility_epoch = current_epoch + 1` on an active, unexited, unregistered validator.
 - **Why statements change (r582, forms r592):** a block, through its parent payload, no longer keeps every eligibility epoch. Activation epochs are kept, and so is activity: the pin's active-index test reads no eligibility epoch.
