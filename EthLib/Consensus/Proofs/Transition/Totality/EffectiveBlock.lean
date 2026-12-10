@@ -92,10 +92,11 @@ private theorem getValidatorFromDeposit_effectiveBalance_le_max
   unfold getValidatorFromDeposit
   rcases early with early | rfl
   · -- Before Electra the cap of every validator is `MAX_EFFECTIVE_BALANCE`.
-    simp only [withdrawalMaxEffectiveBalance, UInt64.toNat_min]
-    split
-    · exact absurd ‹_› (Nat.not_le.mpr early)
-    · exact Nat.min_le_right _ _
+    have notPq : ¬ Fork.pq ≤ fork := fun pq => absurd (Nat.lt_of_le_of_lt pq early) (by decide)
+    have notElectra : ¬ Fork.pectra ≤ fork := Nat.not_le.mpr early
+    simp only [withdrawalMaxEffectiveBalance, notPq, notElectra, decide_false, Bool.false_and,
+      Bool.false_eq_true, ↓reduceIte, UInt64.toNat_min]
+    exact Nat.min_le_right _ _
   · -- No Gwei gives an effective balance of zero.
     simp [UInt64.toNat_min]
 
@@ -114,7 +115,8 @@ private theorem joined_processDeposit {before : fork < .hegota} {deposit : Depos
   · -- From Electra a deposit with a new key adds a validator with no Gwei.
     exact Joined.push (by simpa using addValidatorToRegistry_validators_eq_push added)
       (getValidatorFromDeposit_effectiveBalance_le_max (.inr rfl))
-  · rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  · rcases applyPendingDeposit_cases_of_lt_pq (Nat.lt_trans before (by decide)) applied with
+      rfl | ⟨_, raised⟩ | ⟨_, added⟩
     · exact Joined.of_validators rfl
     · exact Joined.of_validators (by rw [increaseBalance_validators raised])
     · exact Joined.push (by simpa using addValidatorToRegistry_validators_eq_push added)

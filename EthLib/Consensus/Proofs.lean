@@ -339,6 +339,7 @@ public import EthLib.Consensus.Proofs.Transition.NearExitRun
 public import EthLib.Consensus.Proofs.Transition.NearExitTransport
 public import EthLib.Consensus.Proofs.Transition.Operations
 public import EthLib.Consensus.Proofs.Transition.OrbitScale
+public import EthLib.Consensus.Proofs.Transition.OrbitSizes
 public import EthLib.Consensus.Proofs.Transition.ParentPayload
 public import EthLib.Consensus.Proofs.Transition.PartialWithdrawalQueue
 public import EthLib.Consensus.Proofs.Transition.ParticipationFlagsKept
