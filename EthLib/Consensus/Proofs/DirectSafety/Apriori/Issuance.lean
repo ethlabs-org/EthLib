@@ -510,13 +510,13 @@ theorem replayRewards_credit_sum (altair : .altair ≤ fork) (before : fork < .p
   simp only [List.map_nil, List.sum_nil, Nat.zero_add, Nat.add_zero]
 
 /-- Before PQ a flag reward's denominator is the active balance. -/
-private theorem flagRewardBalance_of_lt {fork : Fork} (state : BeaconState preset fork)
+theorem flagRewardBalance_of_lt {fork : Fork} (state : BeaconState preset fork)
     (before : fork < .pq) : flagRewardBalance state = getTotalActiveBalance state := by
   unfold flagRewardBalance
   simp only [show ¬Fork.pq ≤ fork from Nat.not_le_of_lt before, ↓reduceIte]
 
 /-- Before PQ the flags keep their Altair weights. -/
-private theorem participationFlagWeight_of_lt {fork : Fork} (before : fork < .pq)
+theorem participationFlagWeight_of_lt {fork : Fork} (before : fork < .pq)
     (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) :
     participationFlagWeight fork flag = PARTICIPATION_FLAG_WEIGHTS[flag] := by
   unfold participationFlagWeight

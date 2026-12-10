@@ -125,7 +125,7 @@ Each attester reward that the attestation reads at its target must be at most th
 private theorem participation_gain {f : Fork} {s : BeaconState preset f} {total : Gwei}
     {earned : List UInt64} {target : Epoch} {attesters : List ValidatorIndex}
     {participation : EpochParticipation preset f} {result : EpochParticipation preset f × Gwei}
-    (distinct : (attesters.map UInt64.toNat).Nodup)
+    (before : f < .pq) (distinct : (attesters.map UInt64.toNat).Nodup)
     (computed : attesters.foldlM (addAttesterFlags s total earned target) (participation, 0) =
       .ok result)
     (keys : Finset ValidatorIndex) (base : ValidatorIndex → Nat)
@@ -151,7 +151,9 @@ private theorem participation_gain {f : Fork} {s : BeaconState preset f} {total 
     intro share member
     obtain ⟨found, reads⟩ := facts share member
     have inside : share.1 ∈ attesters := named ▸ List.mem_map_of_mem member
-    simp only [Function.comp, gain, found, Option.getD_some, newFlagsNumerator]
+    -- Before PQ the flags keep their Altair weights.
+    simp only [Function.comp, gain, found, Option.getD_some, newFlagsNumerator,
+      participationFlagWeight_of_lt before]
     apply List.sum_le_sum
     intro flag _
     split_ifs with newly
@@ -241,7 +243,7 @@ private theorem attestation_flagPotential {f : Fork} {u u' : BeaconState preset 
     simp only [chosen, ↓reduceIte] at flagsOk
     have inKeys (a : ValidatorIndex) (member : a ∈ attesters) : a ∈ current :=
       currentActive a (target ▸ active a member)
-    have gain := participation_gain distinct flagsOk current base inKeys
+    have gain := participation_gain beforePq distinct flagsOk current base inKeys
       (reads current inKeys (fun _ member => .inr member) _)
     dsimp only at gain
     simp only [setEpochParticipation, chosen, ↓reduceIte]
@@ -252,7 +254,7 @@ private theorem attestation_flagPotential {f : Fork} {u u' : BeaconState preset 
     simp only [chosen, Bool.false_eq_true, ↓reduceIte] at flagsOk
     have inKeys (a : ValidatorIndex) (member : a ∈ attesters) : a ∈ previous :=
       previousActive a (target ▸ active a member)
-    have gain := participation_gain distinct flagsOk previous base inKeys
+    have gain := participation_gain beforePq distinct flagsOk previous base inKeys
       (reads previous inKeys (fun _ member => .inl member) _)
     dsimp only at gain
     simp only [setEpochParticipation, chosen, Bool.false_eq_true, ↓reduceIte]
@@ -470,7 +472,8 @@ private theorem block_credits_generic {f : Fork} {b t : BeaconState preset f}
   obtain ⟨balances, rfl⟩ := processSyncAggregate_eq synced
   obtain ⟨reward, rewardOk, proposer, proposerOk, rfl, rfl⟩ := limitsOk
   have reads := rewardOk
-  simp only [syncParticipantReward, bind_ok_iff, liftAccessor_ok] at reads
+  simp only [syncParticipantReward, show ¬Fork.pq ≤ f from Nat.not_le_of_lt syncPre,
+    ↓reduceIte, bind_ok_iff, liftAccessor_ok] at reads
   obtain ⟨total, totalEnd, perIncrement, per, _⟩ := reads
   refine ⟨total, perIncrement, totalEnd, per, ?_⟩
   intro previous current base inside attest
