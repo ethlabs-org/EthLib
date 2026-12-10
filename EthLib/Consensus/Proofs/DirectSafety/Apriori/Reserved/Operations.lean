@@ -3648,8 +3648,9 @@ theorem switchToCompoundingValidator_lookup {fork : Fork}
             run.validator.withdrawalCredentials.set 0 COMPOUNDING_WITHDRAWAL_PREFIX[0] =
               run.validator.withdrawalCredentials := by
           rw [← comp, Vector.set_getElem_self]
-        rw [sameCredentials, below, was]
-        omega
+        rw [sameCredentials, below, was, minimum]
+        exact Nat.le_min.mpr
+          ⟨(Nat.min_le_left _ _).trans (Nat.min_le_left _ _), Nat.min_le_right _ _⟩
       · -- Otherwise the old cap is the activation balance.
         simp only [Bool.not_eq_true] at comp
         show min _ _ ≤ min _ (withdrawalMaxEffectiveBalance preset fork run.validator).toNat
