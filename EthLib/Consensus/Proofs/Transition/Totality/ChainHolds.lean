@@ -1571,7 +1571,7 @@ structure PqEpochOpen (config : Config) (checks : SignatureChecks) (start : RunS
   /-- The supply at the top of the chain, with one epoch and the orbit's issuance, fits 63 bits. -/
   orbitRoom : (start.chainTop preset step epochs).supply +
     epochs * preset.epochIssuanceBeforeAltair budget + preset.epochIssuance budget +
-    orbitIssuance count bound < 2 ^ 63
+    min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) < 2 ^ 63
   /-- At the state after the scores, the orbit fits its issuance bound and its scaling. -/
   head : ∀ scored, EpochTrace (EpochStage.action config checks) [.justification, .inactivity]
       state scored →
