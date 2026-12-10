@@ -431,7 +431,17 @@ The mainnet theorems keep their premises, but their `ChainHolds` anchor must now
   At the mainnet top load of 37,781,504 validators, the departure bound needs 18,876,240,124,313,600 Gwei at 2048 ETH and 75,504,960,421,691,392 Gwei at 8192 ETH, against `departures` = 19,000,000,000,000,000.
   Raising `departures` raises the top of the potential by about 5.7·10^16 Gwei, so `whistle` and `slashed` would then fail too.
   The form is workbench#13 7562715744, accepted with changes in r679.
-- **Open:** a mainnet step for chains that reach PQ, `BlockStep.mainnetPq` with `top := .pq` and constants recomputed at 8192 ETH, is the next row.
+- **Chains that reach PQ:** `BlockStep.mainnetPq` has `top := .pq`, with `blockStep_covers_mainnetPq` and `chainConditions_mainnetPq` for the `2^57` Gwei budget, 6500 epochs and a start epoch up to `2^40` (`ChainRun`).
+  At 8192 ETH a departure costs `departureRewardAt .pq` = 1,998,463,598 Gwei, four times the figure at 2048 ETH.
+  With the mainnet load allowance of `2^24`, the departures need 75,504,960,421,691,392 Gwei, and the chain's supply top of 114,130,359,000,000,000 Gwei fails `supplyRatio`: 457,153,132,106,496,000 > 3 · 2^57 = 432,345,564,227,567,616.
+  So the PQ step halves the load allowance to `2^23`, and keeps the budget (r900, form workbench#14 7574968244).
+  The load top is then 2^22 + 2 · (2^23 + 2^14) = 21,004,288, so `departures` = 42 · 10^15 covers 41,976,304,969,908,224 Gwei.
+  The top of the potential is 367,635,362,474,339,840 Gwei; with one block of 2^10 slashings at 8192 ETH it is 376,023,970,474,339,840, within 511 · `whistle` = 511 · 736 · 10^12.
+  `slashed` = 4 · 10^17 covers that sum plus the whistle bound, 376,759,970,474,339,840.
+  The supply top is 80,063,359,000,000,000 Gwei, and the ratio holds at 320,885,132,106,496,000.
+  The ceiling step stays `2^32`, and the other constants are those of `BlockStep.mainnet`.
+  The trade: a chain that reaches PQ is covered for half the new registry load of a pre-PQ chain, at four times the cap per validator.
+  The choice is accepted provisionally, with cross-family review pending.
 
 ### Registry totality for generic configurations
 
