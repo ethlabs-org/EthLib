@@ -63,6 +63,25 @@ private theorem found_of_active {s : ForkedBeaconState preset} {i : ValidatorInd
     ∃ v, s.state.validators.data[i.toNat]? = some v :=
   ⟨_, Array.getElem?_eq_getElem (lt_size_of_mem_getActiveValidatorIndices inRange member)⟩
 
+/-- A current FFG voter is a validator of the registry.
+
+Before PQ it is active; at PQ it is a core member, so a member of the attesting set. -/
+private theorem found_of_voter {s : ForkedBeaconState preset} {i : ValidatorIndex}
+    (inRange : AttestingSetsInRange s.state)
+    (member : i ∈ justificationVoters s.state (getCurrentEpoch s.state)) :
+    ∃ v, s.state.validators.data[i.toNat]? = some v := by
+  unfold justificationVoters at member
+  split at member
+  · rename_i pq
+    split at member
+    · rename_i attesters read
+      have core : i ∈ attesters.members := by
+        simpa [AttestingSet.members, List.mem_mergeSort] using
+          (Or.inl member : i ∈ attesters.core.data.toList ∨ i ∈ attesters.orbit.data.toList)
+      exact ⟨_, Array.getElem?_eq_getElem (inRange pq _ attesters read i core)⟩
+    · simp at member
+  · exact found_of_active inRange member
+
 /-- The key of a validator at a listed index is among the keys at those indices. -/
 private theorem mem_keysAt {fork : Fork} {s : BeaconState preset fork}
     {indices : List ValidatorIndex} {i : ValidatorIndex} (member : i ∈ indices) {v : Validator}
@@ -278,18 +297,20 @@ private theorem unslashedKeys_le {g x : ForkedBeaconState preset}
   rw [effectiveWeight_of_member dx (Array.mem_toList_iff.mpr (Array.mem_of_getElem? found))]
   simp [balanceAt, found]
 
-/-- Honest stake falls by at most the stake that the drift says unslashed keys lose.
+/-- Honest stake falls by at most the stake that the drift says unslashed voters lose.
 
 A run from a genesis state reaches `x`, and a branch continues it to `w`.
 
-Each honest validator is active at `x`, and active and unslashed at `w`. -/
+Each honest validator is a current FFG voter at `x`, and a current voter and unslashed at `w`.
+
+Before PQ the voters are the active validators; at PQ they are the core. -/
 theorem stake_le_add_referenceLoss {g x w : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x w)
     (genesis : Genesis (config := config) (checks := checks) g)
     {honest : Finset ValidatorIndex}
-    (active : ∀ i ∈ honest, i ∈ getActiveValidatorIndices w.state (getCurrentEpoch w.state))
+    (active : ∀ i ∈ honest, i ∈ justificationVoters w.state (getCurrentEpoch w.state))
     (unslashed : ∀ i ∈ honest, (w.state.validators.data[i.toNat]?).map (·.slashed) = some false)
-    (activeBefore : ∀ i ∈ honest, i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state)) :
+    (activeBefore : ∀ i ∈ honest, i ∈ justificationVoters x.state (getCurrentEpoch x.state)) :
     stake (fun i => balanceAt x.state i.toNat) honest ≤
       stake (fun i => balanceAt w.state i.toNat) honest + referenceLoss x w := by
   classical
@@ -303,8 +324,8 @@ theorem stake_le_add_referenceLoss {g x w : ForkedBeaconState preset}
       w.state.validators.data[i.toNat]? = some vw ∧ vx.pubkey = vw.pubkey ∧
       vx.slashed = false ∧ vw.slashed = false := by
     intro i member
-    obtain ⟨vw, fw⟩ := found_of_active inRangeW (active i member)
-    obtain ⟨vx, fx⟩ := found_of_active inRangeX (activeBefore i member)
+    obtain ⟨vw, fw⟩ := found_of_voter inRangeW (active i member)
+    obtain ⟨vx, fx⟩ := found_of_voter inRangeX (activeBefore i member)
     have flag : vw.slashed = false := by simpa [fw] using unslashed i member
     refine ⟨vx, vw, fx, fw, pubkey_eq_of_run tail fx fw, ?_, flag⟩
     -- A slashed flag at `x` would stay set at `w`.
@@ -333,7 +354,7 @@ theorem stake_le_add_referenceLoss {g x w : ForkedBeaconState preset}
       have keyEq : key i = vw.pubkey := by simp [key, fw]
       rw [keyEq, Finset.mem_filter]
       refine ⟨?_, not_slashedAt dw (Array.mem_toList_iff.mpr (Array.mem_of_getElem? fw)) flagw⟩
-      unfold unslashedKeys activeKeys
+      unfold refKeys justificationKeys
       rw [Finset.mem_filter, ← same]
       exact ⟨mem_keysAt (activeBefore i member) fx,
         not_slashedAt dx (Array.mem_toList_iff.mpr (Array.mem_of_getElem? fx)) flagx⟩
@@ -341,8 +362,8 @@ theorem stake_le_add_referenceLoss {g x w : ForkedBeaconState preset}
       intro i member
       obtain ⟨vx, vw, fx, fw, same, flagx, flagw⟩ := facts i member
       have keyEq : key i = vw.pubkey := by simp [key, fw]
-      have recent : vw.pubkey ∈ recentKeys w.state := by
-        unfold recentKeys activeKeys
+      have recent : vw.pubkey ∈ recentRefKeys w.state := by
+        unfold recentRefKeys justificationKeys
         rw [Finset.mem_filter]
         exact ⟨Finset.mem_union_left _ (mem_keysAt (active i member) fw),
           not_slashedAt dw (Array.mem_toList_iff.mpr (Array.mem_of_getElem? fw)) flagw⟩
@@ -397,6 +418,10 @@ theorem activeStake_le_add_referenceGain {g x w : ForkedBeaconState preset}
     have gained : stake (effectiveWeight w.state) (recentKeys w.state) ≤
         stake (effectiveWeight x.state) (unslashedKeys x.state) + referenceGain x w := by
       unfold stake referenceGain
+      -- Before PQ the reference voters are the unslashed active keys.
+      rw [refKeys_of_lt x.state (Nat.lt_trans (Nat.lt_of_le_of_lt
+          (fork_le_of_chainSteps tail.chainSteps) early) (by decide)),
+        recentRefKeys_of_lt w.state (Nat.lt_trans early (by decide))]
       calc ∑ k ∈ recentKeys w.state, effectiveWeight w.state k
           ≤ ∑ k ∈ recentKeys w.state,
               (supported (unslashedKeys x.state) (effectiveWeight x.state) k +
@@ -497,7 +522,13 @@ theorem quorum_of_stakeMargin {g x w : ForkedBeaconState preset}
     2 * stake (fun i => balanceAt w.state i.toNat)
         (getActiveValidatorIndices w.state (getCurrentEpoch w.state)).toFinset ≤
       3 * stake (fun i => balanceAt w.state i.toNat) honest := by
-  have lost := stake_le_add_referenceLoss shared tail genesis active unslashed activeBefore
+  -- Before PQ the FFG voters are the active validators.
+  have wPq : ¬ Fork.pq ≤ w.fork := Nat.not_le.mpr (Nat.lt_trans early (by decide))
+  have xPq : ¬ Fork.pq ≤ x.fork := Nat.not_le.mpr
+    (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early) (by decide))
+  have lost := stake_le_add_referenceLoss shared tail genesis
+    (fun i member => by simpa [justificationVoters, wPq] using active i member) unslashed
+    (fun i member => by simpa [justificationVoters, xPq] using activeBefore i member)
   -- The guard keeps the whole window on one side of Electra.
   have regime := Internal.regime_of_supported shared tail
     ⟨genesis, parameters, caps, aligned, early, window, guard⟩
