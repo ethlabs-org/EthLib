@@ -230,6 +230,14 @@ private theorem map_toState_run (g₂ : G₂) (a : F) (i : Fin n) (b : Fin n →
   exact OracleComp.map_run_simulateQ_eq_of_query_map_eq _ _ _
     (map_toState_multiImpl g₂ a i b) oa st
 
+/-- Simulating the computations of a list in turn simulates each of them in turn. -/
+theorem simulateQ_mapM {ι : Type} {spec : OracleSpec ι} {r : Type → Type} [Monad r]
+    [LawfulMonad r] (so : QueryImpl spec r) {α β : Type} (f : α → OracleComp spec β)
+    (l : List α) : simulateQ so (l.mapM f) = l.mapM fun x => simulateQ so (f x) := by
+  induction l with
+  | nil => simp [simulateQ_pure]
+  | cons x rest ih => simp [List.mapM_cons, simulateQ_bind, ih]
+
 /-- Coins lifted into a game whose oracles pass coins through leave the state alone. -/
 theorem run_simulateQ_liftM_of_coins {ι σ α : Type} {spec : OracleSpec ι}
     (so : QueryImpl (unifSpec + spec) (StateT σ ProbComp))

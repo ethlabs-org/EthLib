@@ -201,7 +201,6 @@ private theorem map_toState_multiImpl (g₂ : G₂) (a : F) (i : Fin n) (b : Fin
       rw [map_toState_onMultiMsg, Security.map_toState_multiSign_of_ne _ _ hj,
         Function.update_of_ne hj]
       simp only [Functor.map_map]
-      rfl
   · -- The key hash runs on the key part, which the reading for key `i` keeps.
     simp only [guessImpl, simulateQ_HasQuery_query]
     change Prod.map id (MultiState.toState i) <$>

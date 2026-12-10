@@ -154,7 +154,8 @@ def MultiAdversary.guess (g₁ : G₁) (adversary : MultiAdversary n G₁ G₂ M
 
 variable {F}
 
-omit [AddCommGroup G₁] [Module F G₁] [NeZero n] in
+omit [DecidableEq M] [DecidableEq G₁] [DecidableEq D] [CommRing F] [SampleableType F]
+  [AddCommGroup G₁] [Module F G₁] [NeZero n] in
 /-- A message-part oracle against `n` keys, seen from key `i`, keeps the deposit part. -/
 private theorem map_toState_multiOnMsg {α : Type} (i : Fin n)
     (step : StateT (Security.MultiState n F M) ProbComp α) (st : MultiState n F G₁ D M) :
@@ -203,7 +204,6 @@ private theorem map_toState_multiImpl (g₁ : G₁) (g₂ : G₂) (a : F) (i : F
       rw [map_toState_multiOnMsg, Security.map_toState_multiSign_of_ne _ _ hj,
         Function.update_of_ne hj]
       simp only [Functor.map_map]
-      rfl
   · by_cases hj : j = i
     · subst hj
       simp only [guessImpl, ↓reduceIte, simulateQ_HasQuery_query]
@@ -237,19 +237,6 @@ private theorem map_toState_run (g₁ : G₁) (g₂ : G₂) (a : F) (i : Fin n) 
   exact OracleComp.map_run_simulateQ_eq_of_query_map_eq _ _ _
     (map_toState_multiImpl g₁ g₂ a i b) oa st
 
-omit [DecidableEq M] [DecidableEq G₁] [DecidableEq D] [SampleableType F] [NeZero n] in
-/-- Pushing the guess oracles through the verification deposit hashes keeps the same queries. -/
-private theorem simulateQ_guessImpl_mapM_dep (g₁ : G₁) (i : Fin n) (b : Fin n → F)
-    (l : List (G₁ × D × G₂)) :
-    simulateQ (guessImpl (M := M) (D := D) (G₂ := G₂) g₁ i b)
-        (l.mapM fun k =>
-          query (spec := MultiSpec n M G₁ D G₂) (.inr (.inl (.inr (k.1, k.2.1))))) =
-      l.mapM fun k => query (spec := Spec M G₁ D G₂) (.inr (.inl (.inr (k.1, k.2.1)))) := by
-  induction l with
-  | nil => simp [simulateQ_pure]
-  | cons k rest ih =>
-    simp [List.mapM_cons, simulateQ_bind, guessImpl]
-
 omit [DecidableEq M] [DecidableEq G₁] [DecidableEq D] in
 /-- The run of the guess draws `i` and `b`, then the run against `n` keys under the guess oracles.
 -/
@@ -261,7 +248,7 @@ private theorem run_guess (g₁ : G₁) (adversary : MultiAdversary n G₁ G₂ 
             (multiRun adversary (Function.update (fun j => b j • g₁) i pk)) := by
   simp only [run, MultiAdversary.guess, multiRun, bind_assoc, simulateQ_bind]
   refine bind_congr fun i => bind_congr fun b => bind_congr fun out => ?_
-  rw [simulateQ_guessImpl_mapM_dep]
+  rw [simulateQ_mapM]
   simp [guessImpl, simulateQ_pure]
 
 /-- Running the guess under secret `a` runs the `n`-key game and projects its state to `i`. -/
