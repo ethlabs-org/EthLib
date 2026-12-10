@@ -792,23 +792,27 @@ private theorem FreshCharge.charge {start : RunStart} {step : BlockStep}
 
 The slack is the budget before Electra, and zero from Electra.
 
-The supply must be within the budget, which covers what the upgrade to Electra queues. -/
+The supply must be within the budget, which covers what the upgrade to Electra queues.
+
+A Heze state must name only unslashed validators in its registrations. -/
 private theorem processUpgrades_sharedPotential_le {forked after : ForkedBeaconState preset}
     {budget : Nat} (caps : CapOrder preset) (shaped : Shaped forked.state)
+    (registered : RegisteredUnslashed forked)
     (budgeted : balanceSum forked.state + pendingDepositSum forked.state ≤ budget)
     (computed : processUpgrades config checks forked = .ok after) (epoch : Nat) :
     sharedPotential after.state epoch + (if after.fork < .pectra then budget else 0) ≤
       sharedPotential forked.state epoch + (if forked.fork < .pectra then budget else 0) := by
   refine (processUpgrades_induction
-    (property := fun state => Shaped state.state ∧
+    (property := fun state => Shaped state.state ∧ RegisteredUnslashed state ∧
       balanceSum state.state + pendingDepositSum state.state ≤ budget ∧
       sharedPotential state.state epoch + (if state.fork < .pectra then budget else 0) ≤
         sharedPotential forked.state epoch + (if forked.fork < .pectra then budget else 0))
-    (fun {pre post} ⟨held, supplied, bound⟩ stepOk => ?_) ⟨shaped, budgeted, Nat.le_refl _⟩
-    computed).2.2
+    (fun {pre post} ⟨held, unslashed, supplied, bound⟩ stepOk => ?_)
+    ⟨shaped, registered, budgeted, Nat.le_refl _⟩ computed).2.2.2
   obtain ⟨supplyLe, slashedEq⟩ := upgradeNext_supply_le stepOk
-  refine ⟨upgradeNext_shaped caps stepOk held, supplyLe.trans supplied, Nat.le_trans ?_ bound⟩
-  have rise := upgradeNext_supplyPotential_le caps held stepOk epoch
+  refine ⟨upgradeNext_shaped caps stepOk held, upgradeNext_registeredUnslashed stepOk,
+    supplyLe.trans supplied, Nat.le_trans ?_ bound⟩
+  have rise := upgradeNext_supplyPotential_le caps held unslashed stepOk epoch
   rw [supplyPotential_eq_shared, supplyPotential_eq_shared, slashedEq] at rise
   have forward := post.property
   by_cases dencun : pre.fork = .dencun
@@ -1284,8 +1288,9 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
   have supplyBounded := bounded.supply
   have issuanceLe := Nat.mul_le_mul_right (preset.epochIssuanceBeforeAltair budget)
     (by omega : (getCurrentEpoch forked.state).toNat - startEpoch ≤ epochs)
+  -- Each registered validator has no exit, and each slashed one has an exit.
   have potentialLe := processUpgrades_sharedPotential_le (budget := budget) run.caps holds.shaped
-    (by omega) computed (getCurrentEpoch forked.state).toNat
+    (.of_eligible holds.registrations holds.exiting) (by omega) computed (getCurrentEpoch forked.state).toNat
   obtain ⟨supplyLe, slashedEq⟩ := processUpgrades_supply_le computed
   have supplyBefore := charge.supply
   have potentialBefore := charge.potential
