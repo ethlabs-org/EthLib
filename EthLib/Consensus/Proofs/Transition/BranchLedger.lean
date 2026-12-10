@@ -638,12 +638,15 @@ private theorem Tally.block {a s t : BeaconState preset fork} {engine : Executio
     obtain ⟨-, shareZero, creditZero⟩ := earlyB notAltair
     omega
 
-/-- The flag potential is at most `108` times the sum of the weights it reads. -/
+/-- The flag potential is at most `112` times the sum of the weights it reads. -/
 private theorem recentFlagSum_le (s : BeaconState preset fork) (altair : .altair ≤ fork)
     (base : ℕ → ℕ) (count : ℕ) :
-    recentFlagSum s altair base count ≤ 108 * ∑ i ∈ Finset.range count, base i := by
+    recentFlagSum s altair base count ≤ 112 * ∑ i ∈ Finset.range count, base i := by
   have one := flagSumOf_le base count (s.previousEpochParticipation altair)
   have two := flagSumOf_le base count (s.currentEpochParticipation altair)
+  -- Each epoch's flags weigh at most 56 base rewards, the total from PQ, and 54 before it.
+  have most := Nat.mul_le_mul_left ((List.range count).map base).sum
+    (show flagWeightTotal fork ≤ 56 by unfold flagWeightTotal; split <;> omega)
   rw [Finset.sum_eq_multiset_sum, Finset.range_val, ← Multiset.coe_range, Multiset.map_coe,
     Multiset.sum_coe]
   unfold recentFlagSum
@@ -864,7 +867,7 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
         PROPOSER_WEIGHT.toNat / (WEIGHT_DENOMINATOR.toNat - PROPOSER_WEIGHT.toNat) := by
     intro altair positive
     obtain ⟨reward, rewardOk⟩ := (tally.within.read altair.2).mpr (tally.syncRead altair positive)
-    obtain ⟨total, -, totalOk, -, -, -⟩ := syncParticipantReward_ok rewardOk
+    obtain ⟨total, -, totalOk, -, -, -⟩ := syncParticipantReward_ok altair.2 rewardOk
     obtain ⟨share, shareOk, shareValue⟩ := syncProposerReward_of_participant rewardOk
     refine ⟨reward, total, share, rewardOk, ?_, totalOk, getTotalActiveBalance_toNat totalOk,
       shareOk, shareValue⟩
@@ -977,7 +980,7 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
     rcases Nat.eq_zero_or_pos slots with none | some
     · have : syncRewardAt a = 0 := by
         simp only [syncRewardAt, show preset.SLOTS_PER_EPOCH.toNat = 0 from none, Nat.div_zero,
-          Nat.zero_div]
+          Nat.zero_div, ite_self]
       rw [this, Nat.zero_mul, Nat.zero_div, Nat.mul_zero, Nat.mul_zero] at bound
       omega
     · calc shares ≤ blocks * _ := bound
