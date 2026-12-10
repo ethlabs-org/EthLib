@@ -1196,7 +1196,7 @@ private theorem cut_whistle (h : Setting config checks g split fin pulled anc co
         balanceAt split v.toNat / (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat := by
   classical
   obtain ⟨toPulled⟩ := h.toPulled
-  obtain ⟨events, replayed, bounded⟩ := Run.balanceEvents_bounded toB pre h.genesis h.early high
+  obtain ⟨events, replayed, bounded⟩ := Run.balanceEvents_bounded toB pre h.genesis high
   have scan := Internal.creditScan_sum_le keys id (fun s => decide (s = .slashings)) (fun _ =>
     false) high
     BalanceEvent.credits pre replayed fun e _ _ => by
