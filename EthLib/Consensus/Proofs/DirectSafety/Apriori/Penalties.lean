@@ -360,7 +360,7 @@ private theorem segment_penalties_core {g x m n : ForkedBeaconState preset}
     refine le_of_eq_of_le (Finset.sum_congr rfl fun j _ => ?_) bound
     simp only [eligibleWeight, getPreviousEpoch, getCurrentEpoch, registry.1, registry.2]
   have envelope := epoch_penalty_envelope (x := x) (high := high) (t := ix x m) altair
-    passIndexable rewardedOk passActive (penaltyCohort x)
+    (Nat.lt_trans uEarly (by decide)) passIndexable rewardedOk passActive (penaltyCohort x)
     (fun j member => Nat.lt_of_lt_of_le (penaltyCohort_inside member) sizes)
     (fun j member score found => by
       have bound := referenceScores_le (toM.append inner) altairX uEarly

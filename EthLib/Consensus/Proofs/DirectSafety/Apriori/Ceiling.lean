@@ -547,16 +547,14 @@ private theorem apriori_prefix_witness {g v y : ForkedBeaconState preset}
     intro u head
     induction head with
     | nil =>
-      intro vEarly _ _
+      intro _ _ _
       refine ⟨v, .nil, .nil, [], [], rfl, rfl, rfl, rfl, ?_, ?_, by simp [sourceCredits]⟩
       · have funded : currentStake v ≤ fundedStake v :=
-          activeEffective_le_funded v (Nat.lt_trans vEarly (by decide)) vIndexable
-            vUnique
+          activeEffective_le_funded v vIndexable vUnique
         have zero : ceiling 0 ≤ ceiling (index v) := mono (Nat.zero_le _)
         omega
       · have previous : previousStake v ≤ fundedStake v + previousOnlyStake v :=
-          previousStake_le_start v (Nat.lt_trans vEarly (by decide)) vIndexable
-            vUnique
+          previousStake_le_start v vIndexable vUnique
         have zero : ceiling 0 ≤ ceiling (index v) := mono (Nat.zero_le _)
         omega
     | @snoc u u' pre step ih =>
@@ -626,7 +624,7 @@ private theorem apriori_prefix_witness {g v y : ForkedBeaconState preset}
       simp only [depositCapFor_false] at funded uFunded
       have previousNext := previousStake_le_ceiling (shared.append (toR.append inner)) genesis
         boundary crossing uElectra lEarly delay addedOk
-      have currentNext := activeEffective_le_funded u' (Nat.lt_trans lEarly (by decide))
+      have currentNext := activeEffective_le_funded u'
         (run_justified_separated (shared.append toNext) genesis).1.registryIndexable
         ((shared.append toNext).pubkeysDistinct genesis)
       have epochNext : (getCurrentEpoch u'.state).toNat - (getCurrentEpoch v.state).toNat =

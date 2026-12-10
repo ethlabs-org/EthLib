@@ -233,7 +233,8 @@ theorem segment_passDebit_le_guarded {m n : ForkedBeaconState preset}
   have insidePass : v < pass.validators.data.size := by rw [validators]; omega
   have passIndexable : pass.RegistryIndexable :=
     BeaconState.RegistryWithinLimit.indexable (pass.validators.bound uEarly)
-  rcases replayRewards_penalty_scalar_cases altairU passIndexable rewardedOk {v}
+  rcases replayRewards_penalty_scalar_cases altairU (Nat.lt_trans uEarly (by decide))
+      passIndexable rewardedOk {v}
       (fun j member => by rw [Finset.mem_singleton.mp member]; exact insidePass) with
     ⟨total, perIncrement, passTotal, perOk⟩ | quiet
   swap
@@ -242,7 +243,8 @@ theorem segment_passDebit_le_guarded {m n : ForkedBeaconState preset}
     exact Nat.zero_le _
   set score := (if later : .altair ≤ u.fork then
       (((u.state.inactivityScores later).data[v]?).map (·.toNat)).getD 0 else 0) with scoreDef
-  have bound := passPenalties_le altairU passIndexable rewardedOk passTotal {v}
+  have bound := passPenalties_le altairU (Nat.lt_trans uEarly (by decide)) passIndexable
+    rewardedOk passTotal {v}
     (fun j member => by rw [Finset.mem_singleton.mp member]; exact insidePass)
     (maxScore := score + config.INACTIVITY_SCORE_BIAS.toNat) (fun j member found' updated => by
       rw [Finset.mem_singleton.mp member] at updated
