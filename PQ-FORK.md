@@ -135,7 +135,11 @@ Beacon API rewards at PQ (owner R4): unscaled flags stay below 2^58 in magnitude
 
 `weight_add_weight_add_stake_le_withBoost` and `weight_add_weight_le_withBoost` are WIP before PQ (owner R4). Their PQ range bound needs the vote window derived from runs; the discount needs R2's ancestor-shuffle committee lemma.
 
-`DirectSafety.Apriori.Issuance` holds before PQ only (owner lane D, cross-family review pending): `replayRewards_passes`, `replayRewards_credit_sum`, `replayRewards_credits_le`, `passPenalties_le` and `replayRewards_penalty_scalar_cases` take `before : fork < .pq`, with their conclusions unchanged, as interim pre-PQ corollaries like `processRewardsAndPenalties_measure_le`. **Open:** the PQ arm. From PQ `replayRewards` scales each flag pass by `scaleOrbitDeltas`, so the arm states the flag credits and debits with the multiplier `s := max 1 scale` under the fit `C ≤ s·K` for a one-hit read of the previous orbit, as lane E's EpochReads (r879, 59115101a) does; inactivity is unscaled. It has no consumer yet: every caller (Apriori Ceiling, Penalties, Producers, PinDriftBound Band and Keys) reads a branch that ends before Gloas.
+**OPEN PQ coverage gap (r904, owner R4c):** `DirectSafety.Apriori.Issuance`. `replayRewards_passes`, `replayRewards_credit_sum`, `replayRewards_credits_le`, `passPenalties_le` and `replayRewards_penalty_scalar_cases` take `before : fork < .pq` in lane D's head, so that the pre-Gloas Apriori callers (Ceiling, Penalties, Producers, PinDriftBound Band and Keys) keep building; this is a gap, not an accepted cut. From PQ `replayRewards` replays `scaleOrbitDeltas` of each flag's deltas, `delta * orbitCandidateCount / |orbit|`, above 1 whenever the candidates outnumber the orbit seats. The four cases:
+  - `replayRewards_passes` and `replayRewards_credit_sum` are false as stated at PQ: they equate the replay with the unscaled `getFlagIndexDeltas`. Their PQ forms state the passes over `scaleOrbitDeltas`.
+  - `replayRewards_credits_le` and `passPenalties_le` are undecided: the scaling raises the orbit's credits and debits, and whether the right-hand sides still cover them is open. Route: a PQ form with the orbit factor, as lane E's rewards bound (r879, `max 1 scale` and the one-hit fit `C ≤ s·K`).
+  - `replayRewards_penalty_scalar_cases` should hold at every fork: scaling maps a zero penalty to zero, so it is to be proved without `before`.
+  R4c writes the PQ forms on a branch off lane D's f76d29e45. Cross-family review pending (r890).
 
 Gaps (a) and (b) are **open, owner R5** (r693).
 
