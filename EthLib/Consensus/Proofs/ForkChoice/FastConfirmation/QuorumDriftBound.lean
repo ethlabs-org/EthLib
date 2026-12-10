@@ -249,8 +249,9 @@ theorem quorumDrift_le_quorumReserve
     simp only [total', totalGwei', pulledOk, Except.toOption, Option.getD_some]
   have rise : ∑ i ∈ positions with upcoming i = true, (effectiveAt ⟨fork, state⟩ i - effective i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand + debited * creditMax +
-        transfers + depositGain) :=
-    effectiveRise_le genesis history (edge.append tailP) (edge.append tailS) caps withdrawDelay
+        transfers + depositGain) := by
+    have bound := effectiveRise_le genesis history (edge.append tailP) (edge.append tailS) caps
+      withdrawDelay
       bands maxLookahead hysteresis within altair early callEpoch next
       (n := nP) debitedKeys
       (debitedCard.trans (Nat.mul_le_mul_left _ blocksLe))
@@ -261,6 +262,9 @@ theorem quorumDrift_le_quorumReserve
         simp only [altair, early, and_self, syncSeats, ↓reduceDIte] at gain ⊢
         exact gain)
       capsKept
+    -- Before PQ the branch merges nothing.
+    simpa only [(edge.append tailS).mergeGain_eq_zero early, Finset.sum_const_zero,
+      Nat.add_zero] using bound
   have split : ∑ i ∈ positions with upcoming i = true, effectiveAt ⟨fork, state⟩ i ≤
       ∑ i ∈ positions with upcoming i = true, effective i +
         ∑ i ∈ positions with upcoming i = true, (effectiveAt ⟨fork, state⟩ i - effective i) := by
@@ -291,6 +295,7 @@ theorem quorumDrift_le_quorumReserve
              min (pc v + deposit v) (below v)) :=
     by
       have fallLe := effectiveFall_le genesis history edge tailP tailS caps bands withdrawDelay
+        (fun pq => absurd pq (Nat.not_le_of_lt early))
         (fun pq => absurd pq (Nat.not_le_of_lt early)) hysteresis within middleEpoch callEpoch next
         single counted (fun v => pc v + deposit v)
         (fun v => (lossSide v).trans (by
@@ -298,7 +303,8 @@ theorem quorumDrift_le_quorumReserve
           simp only [altair, early, and_self, syncSeats, ↓reduceDIte]
           rw [Nat.add_assoc]))
       -- Before PQ the base rewards read the total active balance.
-      simp only [getBaseRewardTotal_of_lt_pq early] at fallLe
+      simp only [getBaseRewardTotal_of_lt_pq early, tailS.mergeLoss_eq_zero early,
+        Nat.add_zero] at fallLe
       exact fallLe
   -- Each voter loses at most its computed fall, and a band and its share if it was credited.
   have each : ∀ v ∈ voters, balanceAt pulled v.toNat ≤ balanceAt state v.toNat + fall v.toNat +
