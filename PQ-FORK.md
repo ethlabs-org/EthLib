@@ -45,7 +45,9 @@ Committees, rewards and the payload timeliness committee still use the full atte
 The score and head proof interfaces call the same tally without a config argument.
 `forkChoiceBalances_of_lt` and the balance reads in the score proofs no longer take a store.
 `Store.supportersOf` keeps the store for its votes and drops the config argument.
-`Store.ForkChoiceVotersAttest` still states the attesting premise and now reads voters from the state alone.
+A supporter attests in the current epoch without a separate `ForkChoiceVotersAttest` premise.
+A successful PQ voter read returns only the current core, which belongs to the current attesting set.
+The supporter activity theorem still needs `AttestingSetsActive`.
 `Store.forkVoters` reads the state alone, and the GHOST weight proofs use the same tally.
 `computeProposerScore_exists_of_pq` and its unslashed form assume a successful current-core read.
 They bound the core stake in place of the next epoch's attesting stake.

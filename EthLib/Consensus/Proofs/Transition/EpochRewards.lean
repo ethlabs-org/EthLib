@@ -1402,7 +1402,9 @@ theorem getFlagIndexDeltas_rewards_le {altair : .altair ≤ fork}
         (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * WEIGHT_DENOMINATOR.toNat) ≤
       -- The weight counts once for each increment that set the flag in the previous epoch.
       --
-      -- It is scaled by those increments over the active ones, a ratio that can exceed one.
+      -- It is scaled by those increments over the flag denominator's increments.
+      --
+      -- Before PQ this ratio can exceed one.
       (participationFlagWeight fork flagIndex).toNat * perIncrement.toNat *
         (participatingBalance.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) ^ 2 := by
   obtain ⟨named, small, balance⟩ := getTotalBalance_ok_iff.mp weighed
