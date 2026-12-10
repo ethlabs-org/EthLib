@@ -509,6 +509,19 @@ theorem replayRewards_credit_sum (altair : .altair ≤ fork) (before : fork < .p
   rw [lastSum, noReward, thirdSum, secondSum, firstSum, secondSize, firstSize]
   simp only [List.map_nil, List.sum_nil, Nat.zero_add, Nat.add_zero]
 
+/-- Before PQ a flag reward's denominator is the active balance. -/
+private theorem flagRewardBalance_of_lt {fork : Fork} (state : BeaconState preset fork)
+    (before : fork < .pq) : flagRewardBalance state = getTotalActiveBalance state := by
+  unfold flagRewardBalance
+  simp only [show ¬Fork.pq ≤ fork from Nat.not_le_of_lt before, ↓reduceIte]
+
+/-- Before PQ the flags keep their Altair weights. -/
+private theorem participationFlagWeight_of_lt {fork : Fork} (before : fork < .pq)
+    (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) :
+    participationFlagWeight fork flag = PARTICIPATION_FLAG_WEIGHTS[flag] := by
+  unfold participationFlagWeight
+  simp only [show ¬Fork.pq ≤ fork from Nat.not_le_of_lt before, ↓reduceIte]
+
 /-- The credits of the rewards pass, from Altair, are its three flag rewards.
 
 Each flag pays at most `w * perInc * p^2 / (n * 64)`.
@@ -540,11 +553,17 @@ theorem replayRewards_credits_le (altair : .altair ≤ fork) (before : fork < .p
         PARTICIPATION_FLAG_WEIGHTS[index].toNat * perIncrement.toNat *
           (P / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) ^ 2 := by
     obtain ⟨rewards, penalties⟩ := deltas
+    -- Before PQ both the share and the base reward read the active balance.
+    have flagTotal : flagRewardBalance state = .ok total := by
+      rw [flagRewardBalance_of_lt state before]; exact active
+    have baseTotal : getBaseRewardTotal config state = .ok total := by
+      rw [getBaseRewardTotal_of_lt_pq before]; exact active
     obtain ⟨flagged, balance, total', -, flaggedOk, weighed, totalOk, -, -⟩ :=
       getFlagIndexDeltas_getD indexable computed
-    obtain rfl : total' = total := Except.ok.inj (totalOk.symm.trans active)
-    have bound := getFlagIndexDeltas_rewards_le indexable
-      (fun pq => absurd pq (Nat.not_le_of_lt before)) computed flaggedOk weighed active per
+    obtain rfl : total' = total := Except.ok.inj (totalOk.symm.trans flagTotal)
+    have bound := getFlagIndexDeltas_rewards_le indexable computed flaggedOk weighed flagTotal
+      baseTotal per
+    rw [participationFlagWeight_of_lt before] at bound
     have balanceLe := participating _ _ _ flaggedOk weighed
     exact bound.trans (Nat.mul_le_mul_left _ (Nat.pow_le_pow_left
       (Nat.div_le_div_right balanceLe) 2))
@@ -909,7 +928,12 @@ theorem passPenalties_le (altair : .altair ≤ fork) (before : fork < .pq)
         · exact Nat.zero_le _
         · exact capped j member score found
       rw [heligible j position eligible]
-      rw [hweights, hdenominator, hquotient] at bound
+      -- Before PQ the source and target flags keep their Altair weights.
+      have weightsAt : (participationFlagWeight fork ⟨0, by decide⟩).toNat +
+          (participationFlagWeight fork ⟨1, by decide⟩).toNat = weights := by
+        rw [participationFlagWeight_of_lt before, participationFlagWeight_of_lt before]
+        exact hweights
+      rw [weightsAt, hdenominator, hquotient] at bound
       rw [hincrement, hfactor, hroot] at baseLe
       refine Nat.le_trans (entries j) (Nat.le_trans bound (Nat.add_le_add ?_ ?_))
       · exact Nat.div_le_div_right (Nat.mul_le_mul_right _ baseLe)
