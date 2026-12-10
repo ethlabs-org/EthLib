@@ -118,4 +118,41 @@ def MultiHashCallBound (scheme : Scheme G₁ G₂) (adversary : MultiAdversary n
   ∀ a, ∀ w ∈ support (multiRunAt (F := F) scheme adversary a),
     w.2.msg.calls ≤ q ∧ w.2.key.calls ≤ qK
 
+/-! ## The guess of the key -/
+
+variable {F}
+
+/-- The state of the game against key `i` alone: the same hashes, and the requests to `i`. -/
+def MultiState.toState (i : Fin n) (st : MultiState n F G₁ M) : State F G₁ M :=
+  ⟨st.msg.toState i, st.key⟩
+
+/-- Answer the oracles against `n` keys with those of key `i` alone and known keys `b`. -/
+def guessImpl (i : Fin n) (b : Fin n → F) :
+    QueryImpl (MultiSpec n M G₁ G₂) (OracleComp (Spec M G₁ G₂))
+  | .inl k => query (spec := Spec M G₁ G₂) (.inl k)
+  | .inr (.inl (.inl m)) => query (spec := Spec M G₁ G₂) (.inr (.inl (.inl m)))
+  | .inr (.inl (.inr (j, m))) =>
+    -- Key `i` asks the signing oracle; another key `j` signs as `b j • H(m)`, from one hash call.
+    if j = i then query (spec := Spec M G₁ G₂) (.inr (.inl (.inr m)))
+    else (b j • · : G₂ → G₂) <$> query (spec := Spec M G₁ G₂) (.inr (.inl (.inl m)))
+  | .inr (.inr x) => query (spec := Spec M G₁ G₂) (.inr (.inr x))
+
+variable (F) [NeZero n]
+
+/-- The forger against one key: it guesses the honest key that the aggregate leaves unsigned.
+
+It draws the other keys, and makes their proofs from the key hash in the order of the keys. -/
+def MultiAdversary.guess (g₁ : G₁) (adversary : MultiAdversary n G₁ G₂ M) :
+    Adversary G₁ G₂ M where
+  main pk proof := do
+    -- The guess `i` is uniform and independent of the adversary's view.
+    let i ← (liftM ($ᵗ (Fin n)) : OracleComp (Spec M G₁ G₂) (Fin n))
+    let b ← (liftM ($ᵗ (Fin n → F)) : OracleComp (Spec M G₁ G₂) (Fin n → F))
+    -- Key `i` keeps the game's proof; each other key `j` proves with `b j`, as the game would.
+    let hs ← (List.finRange n).mapM fun j =>
+      if j = i then pure proof
+      else (b j • · : G₂ → G₂) <$> query (spec := Spec M G₁ G₂) (.inr (.inr (b j • g₁)))
+    simulateQ (guessImpl i b)
+      (adversary.main (Function.update (fun j => b j • g₁) i pk) fun j => hs[j.val]?.getD 0)
+
 end EthLib.Cryptography.Bls.Security.Pop
