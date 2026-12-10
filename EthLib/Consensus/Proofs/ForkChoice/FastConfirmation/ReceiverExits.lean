@@ -477,6 +477,18 @@ theorem mem_windowVoters_of_getForkChoiceIndices {config : Config} {store : Stor
     · exact Finset.mem_union_left _ (List.mem_toFinset.mpr now)
     · exact Finset.mem_union_right _ (List.mem_toFinset.mpr later)
 
+/-- A window exit bound holds for every larger reserve. -/
+theorem WindowExitBoundWith.mono {config : Config} {store : Store preset fork}
+    {source : BeaconState preset fork} {head : Root} {first last : Slot} {reserve larger : ℕ}
+    (bound : WindowExitBoundWith (config := config) store source head first last reserve)
+    (le : reserve ≤ larger) :
+    WindowExitBoundWith (config := config) store source head first last larger :=
+  ⟨fun before epoch epochStart next epochEnd members startOk nextOk endOk firstLe lastLe read =>
+      (bound.1 before epoch epochStart next epochEnd members startOk nextOk endOk firstLe lastLe
+        read).trans le,
+    fun pq finish window members firstLe finishLe windowOk membersOk covered =>
+      (bound.2 pq finish window members firstLe finishLe windowOk membersOk covered).trans le⟩
+
 /-- **From PQ a window omits at most `nonExitOmitted` of its counted members past a whole epoch.**
 
 The reference of a whole epoch of the window is the shuffling source of its first slot.
@@ -819,7 +831,11 @@ theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq
     -- The bound needs a checkpoint at most two epochs before the parent.
     (onChain : SourceOnParentChain ((e.world n).state u) checkpoint block.parentRoot parent)
     (parentCovers : HonestHeadsCover (e := e) block.parentRoot (e.world n).time (time + 1))
-    -- The window's epochs fit 64 bits.
+    -- The window's epochs fit 64 bits, which no other premise gives.
+    --
+    -- The call step's context does not hold it either.
+    --
+    -- A caller gets it from `HonestStoreEpochsBounded horizon` and `horizon.toNat + 3 < 2 ^ 64`.
     (room : checkpoint.epoch.toNat + 3 < 2 ^ 64)
     {opening churn departed fall : ℕ}
     (openings : RunCoreOpeningWithin config checks source opening)
