@@ -3691,6 +3691,7 @@ Ring spec `2f7a0fe35` applies a pending deposit for a fresh validator without a 
 It still exits a new validator that does not register an XMSS key.
 A new BLS-named builder also receives the deposit without a signature check and starts its exit.
 This applies whether the builder takes a fresh slot or reuses one.
+`BuilderDebtSettled` covers this immediate exit (`06c2a0676`): a fresh slot had no builder, a reusable slot had zero balance, and registration preserves both pending queues.
 
 `processBuilderDepositRequest_of_invalid` takes `fork < .pq`.
 The conclusion fails from PQ because an invalid signature no longer prevents a new builder deposit.
