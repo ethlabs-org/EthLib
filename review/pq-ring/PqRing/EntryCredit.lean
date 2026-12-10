@@ -156,7 +156,7 @@ private theorem mainnet_period_eq {state : BeaconState Preset.mainnet .pq} {stak
     rw [getCoreEntryChurnLimit, co]; rfl
   unfold computeWeakSubjectivityPeriod computeWeakSubjectivityPeriodGloas
   simp only [ite_eq_left (show Base.Fork.glamsterdam ≤ .pq by decide),
-    dif_pos (by decide : Base.Fork.pq ≤ .pq), core, gloasWeightedChurn,
+    dite_eq_left (by decide : Base.Fork.pq ≤ .pq), core, gloasWeightedChurn,
     ex, ac, co, en, ite_eq_left (show Base.Fork.pq ≤ .pq by decide)]
   rfl
 
