@@ -609,8 +609,7 @@ private theorem Kept.upgradeNext {forked : ForkedBeaconState preset}
     obtain ⟨_, _, rfl⟩ := upgraded
     exact .of_carried validators fun _ => ⟨(by decide : Fork.pectra ≤ .pectra), rfl⟩
   · obtain ⟨_, upgraded, rfl⟩ := computed
-    simp only [upgradeToGloas, bind_ok_iff, liftAccessor_ok] at upgraded
-    obtain ⟨_, -, _, -, onboarded⟩ := upgraded
+    obtain ⟨_, _, onboarded⟩ := upgradeToGloas_onboards upgraded
     obtain ⟨validators, queue⟩ := onboardBuildersFromPendingDeposits_kept onboarded
     refine .of_queue (by unfold validatorKeys; rw [validators]; rfl) fun _ deposit member => ?_
     exact .inl ⟨(by decide : Fork.pectra ≤ .fusaka), queue deposit member⟩
