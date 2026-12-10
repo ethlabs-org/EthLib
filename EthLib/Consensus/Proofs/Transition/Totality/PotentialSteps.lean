@@ -897,7 +897,15 @@ theorem consolidationRequest_potential {epoch : Nat} {s t : BeaconState preset f
       simp only [Bool.and_eq_true, decide_eq_true_eq] at raise
       have read := getValidator_eq_ok_iff.mpr accepted.found
       rw [switchToCompoundingValidator, read, ok_bind, ite_eq_left raise.1] at switched
-      obtain ⟨inside, rfl⟩ := setValidator_ok switched
+      -- The checks on the increment fail only where the switch fails (9431c0dc2).
+      have written : s.setValidator index
+          (setMaxEffectiveBalance preset validator preset.MAX_EFFECTIVE_BALANCE_PQ) = .ok t := by
+        revert switched
+        repeat' split
+        all_goals first
+          | (simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind]; done)
+          | (intro rest; simpa [bind, Except.bind, pure, Except.pure] using rest)
+      obtain ⟨inside, rfl⟩ := setValidator_ok written
       refine ⟨rfl, supplyPotential_putValidator _ inside _ epoch fun balance => ?_⟩
       rw [(Array.getElem?_eq_some_iff.mp accepted.found).2]
       exact Nat.le_refl _
