@@ -919,7 +919,7 @@ theorem windowAssignments_le_budget {g x u : ForkedBeaconState preset}
   exact head.windowAssignments_le_initial_add_new.trans
     (Nat.add_le_add (Nat.add_le_add_right
       ((activeCount_eq_activePositionCount xEarly x.state).symm.le.trans
-        (activeCount_le_refCount shared genesis (AttestingSetsWellFormed.of_lt xEarly _).nodup)) _)
+        (activeCount_le_refCount shared genesis)) _)
       (unassigned_assignment_count shared genesis head caps aligned electra early finite positive))
 
 /-- A newly slashed assigned key is a window assignment or an initially slashable exited key. -/
