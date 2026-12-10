@@ -220,6 +220,15 @@ theorem RunBounded.effective_le (holds : RunBounded config start budget elapsed 
     (le : elapsed ≤ epochs) : effectiveBalanceSum state ≤ budget :=
   conditions.effective_le_budget le holds.effective
 
+/-- The cached mainnet floor and the run's registry budget bound each flag numerator. -/
+theorem RunBounded.flagNumerator_mainnet {state : BeaconState Preset.mainnet fork}
+    (holds : RunBounded Config.mainnet start (2 ^ 57) elapsed state)
+    (conditions : RunConditions Preset.mainnet Config.mainnet start (2 ^ 57) epochs lastEpoch)
+    (le : elapsed ≤ epochs)
+    (floor : ∀ t, getBaseRewardTotal Config.mainnet state = .ok t → 13 * 10 ^ 9 ≤ t.toNat) :
+    PqFlagNumeratorFits Config.mainnet state (capMaxAt Preset.mainnet fork).toNat :=
+  .of_mainnet_floor (capMaxAt_le_pq CapOrder.mainnet fork) (holds.effective_le conditions le) floor
+
 /-- Up to the last epoch, each balance is at most the budget. -/
 private theorem RunBounded.funded (holds : RunBounded config start budget elapsed state)
     (conditions : RunConditions preset config start budget epochs lastEpoch)
@@ -347,8 +356,8 @@ end Facts
 
 /-- From PQ, what the epoch of a run reads beyond the conditions of the run.
 
-- The flag numerator uses the square root of the base reward total with zero slack.
-  The mainnet chain fit holds at the 8192 ETH cap and a budget of `2^57` Gwei (r987).
+- The mainnet flag numerator uses the registry budget to bound previous participants.
+  The cached 13 ETH floor bounds the rate at the 8192 ETH cap (`cf229747e`, r1042).
   The run also requires the score horizon and the ceiling after the rewards.
 - The supply room with the orbit's issuance bound.
 - The PQ inputs of the epoch that the run does not give. The run gives the window, the fit of
@@ -360,9 +369,12 @@ structure PqRunInputs (config : Config) (checks : SignatureChecks) (start : RunS
   fit : RewardsFitRoot preset config (capMaxAt preset fork).toNat budget start.scores 0
   horizon : epochs ≤ preset.horizon config start.scores (capMaxAt preset fork).toNat
   half : preset.rewardsCeiling budget (capMaxAt preset fork).toNat < 2 ^ 63
-  orbitRoom : start.supply + epochs * preset.epochIssuanceBeforeAltair budget +
-    preset.epochIssuance budget +
-      min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) < 2 ^ 63
+  orbitRoom : ∃ slack, ParticipatingWithin config state (Nat.le_trans (by decide) pq) slack ∧
+    ∀ curve, getBaseRewardTotal config state = .ok curve →
+      start.supply + epochs * preset.epochIssuanceBeforeAltair budget +
+        preset.pqSlackIssuance curve.toNat slack +
+        min (orbitIssuance count bound) (orbitIssuanceRootSlack preset scale budget slack
+          curve.toNat) < 2 ^ 63
   inRange : AttestingSetsInRange state
   nodup : AttestingSetsNodup state
   ring : RingHolds state (getCurrentEpoch state).toNat
@@ -370,7 +382,8 @@ structure PqRunInputs (config : Config) (checks : SignatureChecks) (start : RunS
       state scored →
     OrbitHeadFit config scored pq count bound ∧ OrbitScaleFit scored pq scale ∧
       BaseRewardRoom scored
-  rewardsFit : preset.baseRewardCeiling (capMaxAt preset fork).toNat * 26 < 2 ^ 38 * 64 ∧
+  numerator : PqFlagNumeratorFits config state (capMaxAt preset fork).toNat
+  rewardsFit : preset.baseRewardCeiling (capMaxAt preset fork).toNat * 27 < 2 ^ 38 * 64 ∧
     preset.rewardsCeilingPq budget scale (capMaxAt preset fork).toNat < 2 ^ 64
   movedRoom : ∀ moved,
     EpochTrace.run (EpochStage.action config checks)
@@ -393,6 +406,17 @@ theorem PqRunInputs.epochInputs {start : RunStart} {budget epochs lastEpoch elap
     fits := conditions.setFits
     coreSize := conditions.coreSize
     head := inputs.head
+    numerator := by
+      intro scored trace
+      cases trace
+      rename_i justified justOk rest
+      cases rest
+      rename_i inactive inactiveOk tail
+      cases tail
+      have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+      simp only [EpochStage.action, altair, ↓reduceDIte] at inactiveOk
+      rw [processInactivityUpdates_frame inactiveOk, processJustificationAndFinalization_eq justOk]
+      exact inputs.numerator
     rewardsFit := inputs.rewardsFit
     coreEntry := holds.coreEntry pq
     movedRoom := inputs.movedRoom
@@ -425,7 +449,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
     -- The draws end.
     --
     -- The run assumes both.
-    (signers : SignersWithinActive state) (draws : EpochDrawsEnd config checks state)
+    (signers : fork < .pq → SignersWithinActive state) (draws : EpochDrawsEnd config checks state)
     -- Before Altair, the epoch is within the epoch limit.
     (limit : fork < .altair → (getCurrentEpoch state).toNat ≤ preset.epochLimitBeforeAltair)
     -- From PQ the epoch reads the PQ inputs, with an open rewards fit at the budget.
@@ -550,14 +574,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
         have penalty := Preset.largestEffectiveBalance_mul_lt_of_le_horizon inputs.fit.scorePenalty
           (Nat.succ_le_of_lt short)
         rw [Nat.mul_succ, ← Nat.add_assoc] at penalty
-        have supplyPq : balanceSum state + pendingDepositSum state +
-            preset.epochIssuance total.toNat +
-              min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) <
-            2 ^ 63 := by
-          have := holds.supply_le_of_le le
-          have := preset.epochIssuance_mono totalBudget
-          have := inputs.orbitRoom
-          omega
+        obtain ⟨_, participating, supplyPq⟩ := inputs.orbitRoom
         exact processEpoch_total_of_pq pq (inputs.epochInputs conditions holds draws)
           conditions.positive
           conditions.configPositive conditions.roots conditions.bands
@@ -569,9 +586,12 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
           shaped.inactivityScoresMatch shaped.capped
           summedLe tripled funded (holds.scores _)
           scoreRoom active (fun flagIndex => ⟨indices flagIndex, listed flagIndex, weighed flagIndex⟩)
-          (fun flagIndex => (signers total active).2 altair flagIndex _ _ (listed flagIndex)
-            (weighed flagIndex))
-          supplyPq invariant.ordered invariant.settled
+          participating
+          (fun curve read => by
+            have := supplyPq curve read
+            have := holds.supply_le_of_le le
+            omega)
+          invariant.ordered invariant.settled
           (ceiling := start.ceilingAt preset budget elapsed + 1) (by omega) (holds.queue electra)
           (fun validator member set => (holds.exits validator member set).trans (Nat.le_succ _))
           (by omega) conditions.minimum conditions.maximum exitCarried depositCarried
@@ -591,7 +611,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
         (fun validator member => capBoundAt_of_lt_pq early validator ▸ shaped.capped validator member)
         summedLe tripled funded (holds.scores _)
         scoreRoom active (fun flagIndex => ⟨indices flagIndex, listed flagIndex, weighed flagIndex⟩)
-        (fun flagIndex => (signers total active).2 altair flagIndex _ _ (listed flagIndex)
+        (fun flagIndex => (signers beforePq total active).2 altair flagIndex _ _ (listed flagIndex)
           (weighed flagIndex))
         supply invariant.ordered invariant.settled
         (ceiling := start.ceilingAt preset budget elapsed + 1) (by omega) (holds.queue electra)
@@ -635,7 +655,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
 
 The conditions are those under which the epoch succeeds. -/
 theorem RunBounded.of_processEpoch_of_run {start : RunStart}
-    {budget epochs lastEpoch elapsed : Nat} {state after : BeaconState preset fork}
+    {budget epochs lastEpoch elapsed extra : Nat} {state after : BeaconState preset fork}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
     (holds : RunBounded config start budget elapsed state) (invariant : Invariant state)
     (shaped : Shaped state) (resolved : PendingResolved state)
@@ -644,13 +664,15 @@ theorem RunBounded.of_processEpoch_of_run {start : RunStart}
       start.ceilingAt preset budget elapsed)
     -- Only the supply step before PQ reads the signers.
     (signers : fork < .pq → SignersWithinActive state)
-    -- Open assumption, the PQ run supply bound (`RunBounded.of_processEpoch`).
+    -- From PQ, the epoch raises the supply by at most the issuance plus `extra`
+    -- (`RunBounded.of_processEpoch`).
     (pqSupply : .pq ≤ fork → balanceSum after + pendingDepositSum after ≤
-      balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget)
+      balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget +
+        extra)
     -- From PQ the members of the attesting sets are in the registry, as on a run.
     (inRange : AttestingSetsInRange state)
     (computed : processEpoch config checks state = .ok after) :
-    RunBounded config start budget (elapsed + 1) after := by
+    RunBounded config { start with supply := start.supply + extra } budget (elapsed + 1) after := by
   have summedLe := holds.effective_le conditions (Nat.le_of_lt counted)
   have budgetLt := conditions.budget_lt
   have stepLe := start.ceilingAt_succ_le (preset := preset) (budget := budget) counted
@@ -891,7 +913,7 @@ def PqUpgradeObligations (config : Config) (pre : BeaconState preset .hegota) : 
 /-- `PqUpgradeTotal` is a sufficient discharge: its last two parts are the obligations. -/
 theorem PqUpgradeTotal.obligations {pre : BeaconState preset .hegota}
     (total : PqUpgradeTotal config pre) : PqUpgradeObligations config pre :=
-  ⟨total.2.2.2.2.2.2.2.2.2.1, total.2.2.2.2.2.2.2.2.2.2⟩
+  total.2.2.2.2.2.2.2.2.2.2
 
 /-- The largest effective balance from PQ, in increments, is below `2^16` on mainnet. -/
 theorem storedPq_mainnet :
@@ -932,7 +954,11 @@ theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .
   have slots : preset.SLOTS_PER_EPOCH ≠ 0 := fun zero => by
     have := conditions.slots
     simp [zero] at this
-  exact upgradeToPq_exists_ok_of_lookahead (by rw [conditions.ring.1]; decide) slots
+  -- The Heze cap is at most the PQ cap, so the first seeded core rank cannot underflow.
+  have cap : ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ :=
+    fun v mem => UInt64.le_trans (shaped.capped v mem) (UInt64.le_trans
+      (capBoundAt_le_capMaxAt conditions.caps .hegota v) conditions.caps.pq)
+  exact upgradeToPq_exists_ok_of_lookahead cap (by rw [conditions.ring.1]; decide) slots
     conditions.positive.increment stored shaped.balancesMatch (by omega)
     (fun r member => by
       obtain ⟨v, found, -⟩ := registered r member

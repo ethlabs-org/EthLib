@@ -379,8 +379,8 @@ It returns the first error, from finding the node of a vote or from checking tha
 
 It returns an overflow when the sum leaves 64 bits. -/
 theorem getAttestationScore_eq_fold (node : ForkChoiceNode) (state : BeaconState preset fork) :
-    store.getAttestationScore config node state = (do
-      let balances ← store.forkChoiceBalances config state
+    store.getAttestationScore node state = (do
+      let balances ← forkChoiceBalances state
       let total ← balances.foldlM (init := 0)
           fun (total : Nat) (index, balance) =>
             match store.latestMessages[index]? with
@@ -393,7 +393,7 @@ theorem getAttestationScore_eq_fold (node : ForkChoiceNode) (state : BeaconState
       if 2 ^ 64 ≤ total then throw (.arith .overflow)
       return total.toUInt64 : Except ForkChoiceError Gwei) := by
   rw [getAttestationScore, tallyVotes]
-  cases read : store.forkChoiceBalances config state with
+  cases read : forkChoiceBalances state with
   | error e =>
     -- A failed read tallies no vote, and its error is the score's.
     simp [scoreFromTally, bind, Except.bind, throw, throwThe, MonadExceptOf.throw, pure,
@@ -406,49 +406,29 @@ theorem getAttestationScore_eq_fold (node : ForkChoiceNode) (state : BeaconState
 
 /-- Before PQ the voters are the unslashed active validators. -/
 theorem forkChoiceBalances_of_lt (before : fork < .pq) (state : BeaconState preset fork) :
-    store.forkChoiceBalances config state = (unslashedActiveBalances state).mapError .accessor := by
+    forkChoiceBalances state = (unslashedActiveBalances state).mapError .accessor := by
   have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
   simp only [forkChoiceBalances, notPq, ↓reduceDIte]
 
 /-- A computed score read the voters of the state. -/
 theorem forkChoiceBalances_ok_of_getAttestationScore {node : ForkChoiceNode}
     {state : BeaconState preset fork} {score : Gwei}
-    (computed : store.getAttestationScore config node state = .ok score) :
-    ∃ balances, store.forkChoiceBalances config state = .ok balances := by
+    (computed : store.getAttestationScore node state = .ok score) :
+    ∃ balances, forkChoiceBalances state = .ok balances := by
   rw [getAttestationScore_eq_fold] at computed
-  cases read : store.forkChoiceBalances config state with
+  cases read : forkChoiceBalances state with
   | error e => simp [read, bind, Except.bind] at computed
   | ok balances => exact ⟨balances, rfl⟩
 
-/-- From PQ a computed voter set read the attesting set of the state's epoch.
-
-Both arms of `getForkChoiceIndices` read it: the delayed one its core, the timely one its members.
--/
+/-- From PQ a computed voter set read the attesting set of the state's epoch. -/
 private theorem held_of_getForkChoiceIndices {state : BeaconState preset fork} (pq : .pq ≤ fork)
     {indices : List ValidatorIndex}
-    (computed : store.getForkChoiceIndices config state pq = .ok indices) :
+    (computed : getForkChoiceIndices state pq = .ok indices) :
     AttestingSetHeld state (getCurrentEpoch state) := by
-  intro pq'
-  -- The successor epoch is checked first, then the store epoch is read.
-  cases next : Uint64.addChecked (getCurrentEpoch state) 1 with
-  | error e => simp [getForkChoiceIndices, next, Except.mapError, bind, Except.bind] at computed
-  | ok nextEpoch =>
-  cases storeEpoch : store.getCurrentStoreEpoch config with
-  | error e =>
-    simp [getForkChoiceIndices, next, storeEpoch, Except.mapError, bind, Except.bind] at computed
-  | ok current =>
-  simp only [getForkChoiceIndices, next, storeEpoch, Except.mapError, bind, Except.bind]
-    at computed
-  split at computed
-  · cases read : getAttestingSet state pq (getCurrentEpoch state) with
-    | error e => simp [read] at computed
-    | ok attestingSet => exact ⟨attestingSet, rfl⟩
-  · cases checked : getActiveValidatorIndicesChecked state (getCurrentEpoch state) with
-    | error e => simp [checked] at computed
-    | ok listed =>
-    rw [getActiveValidatorIndicesChecked_ok checked] at checked
-    exact ((getActiveValidatorIndicesChecked_eq_ok_iff.mp checked).resolve_right
-      fun early => early.1 pq).2 pq'
+  intro _
+  cases read : getAttestingSet state pq (getCurrentEpoch state) with
+  | error e => simp [getForkChoiceIndices, read, Except.mapError, bind, Except.bind] at computed
+  | ok attestingSet => exact ⟨attestingSet, rfl⟩
 
 /-- A computed score read the unslashed active validators of the state.
 
@@ -456,19 +436,19 @@ From PQ the voters it read are those of `getForkChoiceIndices`, whose read holds
 of the state's epoch. -/
 theorem unslashedActiveBalances_ok_of_getAttestationScore {node : ForkChoiceNode}
     {state : BeaconState preset fork} {score : Gwei}
-    (computed : store.getAttestationScore config node state = .ok score) :
+    (computed : store.getAttestationScore node state = .ok score) :
     ∃ balances, unslashedActiveBalances state = .ok balances := by
   rw [getAttestationScore_eq_fold] at computed
-  cases read : store.forkChoiceBalances config state with
+  cases read : forkChoiceBalances state with
   | error e => simp [read, bind, Except.bind] at computed
   | ok voters =>
   unfold forkChoiceBalances at read
   by_cases pq : Fork.pq ≤ fork
   · simp only [pq, ↓reduceDIte, bind, Except.bind] at read
-    cases indices : store.getForkChoiceIndices config state pq with
+    cases indices : getForkChoiceIndices state pq with
     | error e => simp [indices] at read
     | ok listed =>
-    exact ⟨_, unslashedActiveBalances_ok (store.held_of_getForkChoiceIndices pq indices)⟩
+    exact ⟨_, unslashedActiveBalances_ok (held_of_getForkChoiceIndices pq indices)⟩
   · simp only [pq, ↓reduceDIte] at read
     cases active : unslashedActiveBalances state with
     | error e => simp [active, Except.mapError] at read
@@ -537,8 +517,8 @@ The check that the node of each such vote descends from the node passes too.
 A validator without a message, or an equivocator, has no such vote. -/
 theorem getAttestationScore_checked {node : ForkChoiceNode} {state : BeaconState preset fork}
     {score : Gwei} {balances : List (ValidatorIndex × Gwei)}
-    (balancesOk : store.forkChoiceBalances config state = .ok balances)
-    (computed : store.getAttestationScore config node state = .ok score) :
+    (balancesOk : forkChoiceBalances state = .ok balances)
+    (computed : store.getAttestationScore node state = .ok score) :
     ∀ entry ∈ balances, ∀ message,
       store.latestMessages[entry.1]? = some message →
       store.equivocatingIndices.contains entry.1 = false →
@@ -567,12 +547,12 @@ It is the sum of the balances whose vote counts, or an overflow.
 The validators are the voters of the given state, as `forkChoiceBalances` reads them. -/
 theorem getAttestationScore_eq_of_checked {node : ForkChoiceNode}
     {state : BeaconState preset fork} {balances : List (ValidatorIndex × Gwei)}
-    (balancesOk : store.forkChoiceBalances config state = .ok balances)
+    (balancesOk : forkChoiceBalances state = .ok balances)
     (checked : ∀ entry ∈ balances, ∀ message,
       store.latestMessages[entry.1]? = some message →
       store.equivocatingIndices.contains entry.1 = false →
       ∃ descends, (store.getSupportedNode message >>= (store.isAncestor · node)) = .ok descends) :
-    store.getAttestationScore config node state =
+    store.getAttestationScore node state =
       let total := (balances.map fun entry =>
         if store.voteCountsFor node entry.1 then entry.2.toNat else 0).sum
       if 2 ^ 64 ≤ total then .error (.arith .overflow) else .ok total.toUInt64 := by
@@ -620,8 +600,8 @@ theorem getAttestationScore_eq_of_checked {node : ForkChoiceNode}
 The validators are the voters of the given state, as `forkChoiceBalances` reads them. -/
 theorem getAttestationScore_toNat_eq_sum {node : ForkChoiceNode}
     {state : BeaconState preset fork} {score : Gwei} {balances : List (ValidatorIndex × Gwei)}
-    (balancesOk : store.forkChoiceBalances config state = .ok balances)
-    (computed : store.getAttestationScore config node state = .ok score) :
+    (balancesOk : forkChoiceBalances state = .ok balances)
+    (computed : store.getAttestationScore node state = .ok score) :
     score.toNat = (balances.map fun entry =>
       if store.voteCountsFor node entry.1 then entry.2.toNat else 0).sum := by
   rw [store.getAttestationScore_eq_of_checked balancesOk

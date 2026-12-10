@@ -641,12 +641,8 @@ private theorem blockKeeps_processBuilderDepositRequest {gloas : .glamsterdam �
     {request : BuilderDepositRequest}
     (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
     BlockKeeps state after := by
-  unfold processBuilderDepositRequest addBuilderToRegistry at computed
-  simp only [bind, Except.bind, pure, Except.pure] at computed
-  repeat' split at computed
-  all_goals first
-    | (cases computed; done)
-    | (cases computed; exact BlockKeeps.of_validators)
+  obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq computed
+  exact BlockKeeps.of_validators
 
 private theorem blockKeeps_processBuilderExitRequest {gloas : .glamsterdam ≤ fork}
     {request : BuilderExitRequest}

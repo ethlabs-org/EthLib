@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Base.Fork
 public import EthLib.Base.Hash32
 public import EthLib.Base.U256
 public import EthLib.Cryptography.Kzg.VersionedHash
@@ -129,6 +130,11 @@ def WEIGHT_DENOMINATOR : UInt64 := 64
 /-- From Altair: the reward weight of each participation flag, in the order of the flag indices. -/
 def PARTICIPATION_FLAG_WEIGHTS : List UInt64 :=
   [TIMELY_SOURCE_WEIGHT, TIMELY_TARGET_WEIGHT, TIMELY_HEAD_WEIGHT]
+
+/-- PQ gives the former sync weight to the source and target flags (`cf229747e`). -/
+def participationFlagWeight (fork : Base.Fork)
+    (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) : UInt64 :=
+  if .pq ≤ fork then ([15, 27, 14] : List UInt64)[flag] else PARTICIPATION_FLAG_WEIGHTS[flag]
 
 /-- From Altair: the domain type of a sync committee signature. -/
 def DOMAIN_SYNC_COMMITTEE : DomainType := #v[0x07, 0x00, 0x00, 0x00]
@@ -272,12 +278,12 @@ def VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE : Vector UInt8 1 := #v[0x05]
 [EIP-8483]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8483.md#consensus-layer -/
 def BUILDER_PQ_REGISTRATION_REQUEST_TYPE : Vector UInt8 1 := #v[0x06]
 
-/-- From Heze: the 16 bytes that open the PQ data of a consolidation into another validator.
+/-- From Heze: the 24 bytes that open the PQ data of a consolidation into another validator.
 
-The other 48 bytes are the BLS public key of that validator, as [b002504af] defines.
+The other 48 bytes are the BLS public key of that validator, as [the Heze spec] defines.
 
-[b002504af]: https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/heze/beacon-chain.md#misc -/
-def PQ_CONSOLIDATION_PREFIX : Vector UInt8 16 := Vector.replicate 16 0
+[the Heze spec]: https://github.com/ethlabs-org/consensus-specs/blob/f90eeb4c2df145e83f3a1eba5ed2a069cece2c55/specs/heze/beacon-chain.md#misc -/
+def PQ_CONSOLIDATION_PREFIX : Vector UInt8 24 := Vector.replicate 24 0
 
 /-- From PQ: the type byte of a validator preregistration request. -/
 def VALIDATOR_PREREGISTRATION_REQUEST_TYPE : Vector UInt8 1 := #v[0x07]

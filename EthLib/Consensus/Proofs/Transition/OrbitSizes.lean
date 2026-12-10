@@ -100,10 +100,10 @@ private theorem upgrade_sizes {p q : BeaconState preset .pq}
   cases eq
   apply old.write written (computeUpgradeAttestingSet_spec drawn).1
   simp only [computeUpgradeAttestingSet, bind_ok_iff] at drawn
-  obtain ⟨_, listed, _, -, drawn⟩ := drawn
+  obtain ⟨_, _, _, _, _, listed, drawn⟩ := drawn
   exact size_of_draw listed drawn
 
-private theorem upgradeToPq_sizes {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
+theorem upgradeToPq_sizes {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
     (ok : upgradeToPq config pre = .ok post) : OrbitSizes config post := by
   simp only [upgradeToPq, bind_ok_iff] at ok
   obtain ⟨_, -, mid, upgraded, restarted⟩ := ok
@@ -129,7 +129,7 @@ private theorem upgradeToPq_sizes {pre : BeaconState preset .hegota} {post : Bea
   have held := upgrade_sizes setsOk (fun _ => rfl)
   exact fun late e set read => held late e set read
 
-private theorem OrbitSizes.kept {s t : BeaconState preset fork} (old : OrbitSizes config s)
+theorem OrbitSizes.kept {s t : BeaconState preset fork} (old : OrbitSizes config s)
     (sets : SetsKept s t) (grow : s.validators.data.size ≤ t.validators.data.size) :
     OrbitSizes config t := by
   intro pq e set read
@@ -150,7 +150,7 @@ private theorem OrbitSizes.epoch {s t : BeaconState preset fork} (old : OrbitSiz
   all_goals exact fun k mem _ _ act =>
     setsKept_epochStage (fun eq => by subst eq; exact absurd mem (by decide)) act
 
-private theorem OrbitSizes.slot {s t : BeaconState preset fork} (old : OrbitSizes config s)
+theorem OrbitSizes.slot {s t : BeaconState preset fork} (old : OrbitSizes config s)
     (pq : .pq ≤ fork) (ok : advanceSlot config checks s = .ok t) : OrbitSizes config t := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps ok
   obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk

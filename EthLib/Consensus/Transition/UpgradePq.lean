@@ -101,16 +101,21 @@ def computeBuilderPendingWithdrawals (pre : BeaconState preset .hegota) :
       some payment.withdrawal else none
   return ⟨(pre.builderPendingWithdrawals (by decide)).data ++ added.toArray⟩
 
-/-- PQ `compute_upgrade_attesting_set`, at spec [0272625d3] (WIP mirror of
-pq-fast/gloas-min-ring 0272625d3): the attesting set of an epoch at the upgrade, with the largest
-candidates as the core, with no entry budget, and an orbit drawn from the others.
+/-- PQ `compute_upgrade_attesting_set` at [5c920fa96] keeps the eligible upgrade core.
 
-[0272625d3]: https://github.com/ethlabs-org/consensus-specs/blob/0272625d3/specs/_features/pq/fork.md#new-compute_upgrade_attesting_set
+Each epoch draws its orbit from its own candidates outside that core.
+
+[5c920fa96]: https://github.com/ethlabs-org/consensus-specs/blob/5c920fa96/specs/_features/pq/fork.md#new-compute_upgrade_attesting_set
 -/
 def computeUpgradeAttestingSet (config : Config) (post : BeaconState preset .pq) (epoch : Epoch) :
     Except AccessorError (AttestingSet preset) := do
+  let upgradeEpoch := getCurrentEpoch post
+  let upgradeCandidates ← getAttestingCandidates post upgradeEpoch
+  let upgradeCore := (← getCoreEntrants post upgradeEpoch [] upgradeCandidates).take
+    config.CORE_SIZE.toNat
   let candidates ← getAttestingCandidates post epoch
-  let core := (← getCoreEntrants post [] candidates).take config.CORE_SIZE.toNat
+  -- Neither a new candidate nor a new seed can win a seat outside the entry budget.
+  let core := upgradeCore.filter (candidates.contains ·)
   computeAttestingSet config post epoch core.mergeSort candidates
 
 /-- The state with the attesting set of one epoch written by the upgrade. -/

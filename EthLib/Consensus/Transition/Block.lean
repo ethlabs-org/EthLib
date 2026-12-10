@@ -188,7 +188,8 @@ def isValidIndexedAttestation (config : Config) (checks : SignatureChecks)
       -- It verifies under the XMSS key that validator `indices[i]` registered.
       return (List.finRange indices.length).all fun i =>
         checks.xmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) indices[i])
-          signingRoot (Vector.ofFn fun j => signatures[i.val * XMSS_SIGNATURE_SIZE.toNat + j.val]'
+          (pqSigningMessage signingRoot) (Vector.ofFn fun j =>
+            signatures[i.val * XMSS_SIGNATURE_SIZE.toNat + j.val]'
             (Nat.lt_of_lt_of_eq (xmssSignatureByte_lt i.isLt j.isLt) size.symm))
     else return false
   else
@@ -214,7 +215,7 @@ def checkHeaderSignature (config : Config) (checks : SignatureChecks)
   let signingRoot ← liftSsz (computeSigningRoot signed.message domain)
   let valid := if pq : .pq ≤ fork then
     checks.xmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq)
-      signed.message.proposerIndex) signingRoot (signed.xmssSignature pq)
+      signed.message.proposerIndex) (pqSigningMessage signingRoot) (signed.xmssSignature pq)
     else checks.verify pubkey (packBytes signingRoot) (signed.signature (Nat.lt_of_not_le pq))
   ensure (valid = true)
     (.invalidHeaderSignature signed.message.proposerIndex signingRoot)
@@ -291,7 +292,7 @@ def verifyBlockSignature (config : Config) (checks : SignatureChecks)
   let signingRoot ← liftSsz (computeSigningRoot signed.message domain)
   if pq : .pq ≤ fork then
     return checks.xmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq)
-      signed.message.proposerIndex) signingRoot (signed.xmssSignature pq)
+      signed.message.proposerIndex) (pqSigningMessage signingRoot) (signed.xmssSignature pq)
   else
     let proposer ← liftAccessor (getValidator state signed.message.proposerIndex)
     return checks.verify proposer.pubkey (packBytes signingRoot) (signed.signature (Nat.lt_of_not_le pq))

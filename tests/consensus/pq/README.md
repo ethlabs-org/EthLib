@@ -1,18 +1,22 @@
 # PQ known answers
 
-These cases pin rules of the PQ ring specification (`pq-fast/gloas-min-ring-v2`) that its released vectors do not cover yet.
+These cases pin rules of the PQ orbit specification (`pq-orbit`) that its released vectors do not cover yet.
 `lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify`, `pq-attesting-set-update`, `pq-withdrawals`, `pq-reftests` and the three `pq-*-signature` families.
+
+See [PQ-FORK](../../../PQ-FORK.md) for the implementation pin.
+The fixture sources below record the commits used to generate the bytes.
 
 ## The cases
 
 `general/pq/xmss/verify/` pins the reserved leaves of `xmss_verify`.
 A leaf below `XMSS_RESERVED_LEAVES` = 2^15 = 32,768 signs only the messages of system contracts, so no signature at such a leaf is accepted.
 
-- `verify_leaf_0` and `verify_leaf_32767` hold valid signatures at reserved leaves, and the output is `false`.
+- `verify_leaf_32256` and `verify_leaf_32767` hold valid signatures at reserved leaves, and the output is `false`.
 - `verify_leaf_32768` holds a valid signature at the first leaf that is not reserved, and the output is `true`.
 - `verify_leaf_32768_wrong_message` holds the same signature over another message, and the output is `false`, so at that leaf the signature still decides.
 
-Each `data.yaml` has an `input` with a 32-byte `pubkey`, a 32-byte `message` and a 2404-byte `signature`, in hex, and the boolean `output` of `xmss_verify`.
+Each `data.yaml` holds a 36-byte `pubkey`, a 36-byte `message` and a 1894-byte `signature` in hex.
+It also holds the boolean `output` of `xmss_verify`.
 The leaf of a signature is its first four bytes, little-endian.
 
 `minimal/pq/epoch_processing/attesting_set_update/` pins core entry in `update_core`.
@@ -39,7 +43,8 @@ Each case holds the PQ `BeaconState` of the minimal preset in `pre.ssz`, the sig
 
 - `execution_payload_envelope` pins `verify_execution_payload_envelope_signature`.
   A self-build is signed with the XMSS key of the proposer of the latest block, and `builder` with the XMSS key of builder 0.
-  The cases signed at the reserved leaf 0, or with the key of another validator, give `false`.
+  The cases signed at reserved leaf 32,767 or with the key of another validator give `false`.
+  The envelope cases use spec `5e16bff5669d2a7f5118782ff291d9a867cdb801`, whose request container reserves position 8.
 
 - `payload_attestation_message` pins the leanXMSS check of a PTC message in `on_payload_attestation_message`.
   The message of validator 0 is signed over its data under `DOMAIN_PTC_ATTESTER`, with the XMSS key of the validator.
@@ -50,7 +55,7 @@ Each case holds the PQ `BeaconState` of the minimal preset in `pre.ssz`, the sig
   The cases signed at the reserved leaf 0, or with the key of validator 1, give `false`.
   The fork version comes from the schedule of the tests, which puts every fork at epoch 0.
 
-`minimal/pq/<runner>/<handler>/pyspec_tests/` holds seven reference tests in `ssz_snappy` encoding.
+`minimal/pq/<runner>/<handler>/pyspec_tests/` holds reference tests in `ssz_snappy` encoding.
 The family `pq-reftests` runs them.
 Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.ssz_snappy`; `config.yaml` gives the configuration of the test.
 
@@ -58,7 +63,18 @@ Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.s
   The request leaves the state unchanged when the validator already compounds.
 - `operations`: `withdrawals/merged_target_swept_to_stored_cap`, `proposer_slashing/slash_proposer_outside_attesting_set` and `invalid_proposer_outside_attesting_set_unsigned_header`.
 - `epoch_processing`: `proposer_lookahead/proposers_exclude_slashed`.
+- `epoch_processing`: `attesting_set_update/leak_refills_emptied_core` exercises budgeted entry when a leak leaves the core empty.
+- `epoch_processing`: `justification_and_finalization/orbit_target_votes_do_not_justify` and `core_justifies_without_orbit` distinguish core from full attesting set stake.
 - `fork`: `fork/fork_restarts_exit_queue_carries_consolidation_queue` and `fork_post_upgrade_consolidation_not_swept_while_queued`, which pin the consolidation queue that the upgrade carries.
+- `operations`: the empty-registry and reused-slot builder deposit cases pin the immediate exit.
+- `epoch_processing`: the pending deposit top-up case pins the balance of an existing validator.
+- `epoch_processing`: `tie_rotates_by_seed_within_budget` and `tie_without_budget_keeps_core` pin entry at equal balance.
+- `fork`: `fork_rank_cut_with_ties` pins both upgrade cores to the seed of the upgrade epoch.
+- `fork`: `fork_next_epoch_keeps_core_against_tied_activation` checks that an equal-balance validator activated next epoch cannot win a core seat on rank.
+- `fork`: `fork_next_epoch_keeps_core_against_larger_activation` checks the same rule with a 64 ETH entrant and a 32 ETH incumbent.
+- `operations`: `attestation/proposer_reward_is_eighth_of_attesters_base_reward` pins the proposer share for all three flags.
+- `epoch_processing`: `rewards_and_penalties/full_participation_pays_flag_share_of_base_reward` pins the new flag weights.
+- `epoch_processing`: `rewards_and_penalties/flag_rewards_weigh_previous_attesting_set` replaces a heavy orbit member with a light one and checks the previous-epoch denominator.
 
 The fork-choice tests of `fork_choice/test_upgrade.py` and the two unit tests of `unittests/test_fork_choice_upgrade.py` cross the upgrade or are unit tests, so they are not kept here.
 
@@ -71,8 +87,17 @@ The first leak test gives two cases, the update during the leak and the one afte
 The withdrawal cases follow `test_builder_withdrawable_with_queue_longer_than_a_payload_is_not_overpaid` in `test/pq/unittests/test_exited_builder_withdrawals.py`, one case per call.
 
 - Repository: [`ethlabs-org/consensus-specs`](https://github.com/ethlabs-org/consensus-specs)
-- Branch: `pq-fast/gloas-min-ring-v2`
-- Commit: `d1489dc92eec10e29cee6a36396e52656879ae1b`
+- Branch: `pq-orbit`
+- Generation commit: `0067c1d0b230c8ff7331807c8918615a0167fd30`
+- leanXMSS: `py-lean-pq` `0.23.0b3`, a beta that uses pruned keys in these tests.
+
+Unchanged fixtures keep their original source pins.
+The original ring pin is `bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590`.
+The deposit reference tests use `06c2a06766dfbeb8e28bc5bbcb201c2906a32e56`.
+The rank reference tests use `a8b0e5ed63eca81e03eada2e77130bee3a79f6e1`.
+The wire layout fixtures use `a8195ff421d1863dfcca8119d5cde6001b366ace`.
+The two `fork_next_epoch_keeps_core` cases and the payload attestation and proposer preferences pre-states use the generation commit above.
+The three reward reference cases use `6a1619b433320f25002455f1b5e4faad15f01ecb`.
 
 In a checkout of that commit, link the generator in as a test package, build the specification and run the tests.
 Below, `$ETHLIB` is the root of an EthLib checkout and `$OUT` an empty directory.
@@ -87,11 +112,12 @@ PQ_VECTORS_OUT="$OUT" PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovide
 
 Then copy the `general` and `minimal` directories of `$OUT` here; two runs give the same bytes.
 
-The reference tests come from the same checkout, with `make build` done:
+The reference tests use the command below, with `make build` done at their recorded commit.
+The builder and pending deposit cases are in the Gloas test directory and run with `--fork=pq`.
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal --fork=pq \
-  --reftests --reftests-output="$REF" -k "<the seven case names>" \
+  --reftests --reftests-output="$REF" -k "<the case names>" \
   tests/core/pyspec/eth_consensus_specs/test/pq
 ```
 

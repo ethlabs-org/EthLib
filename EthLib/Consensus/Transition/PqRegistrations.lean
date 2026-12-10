@@ -22,20 +22,20 @@ open Base Uint64
 
 variable {preset : Preset} {fork : Base.Fork}
 
-/-- The first 32 bytes of the PQ data of a validator, meant for a PQ public key. -/
-def pqKey (pqData : Vector UInt8 64) : Bytes32 :=
+/-- The first 36 bytes of the PQ data of a validator, meant for a PQ public key. -/
+def pqKey (pqData : Vector UInt8 72) : Vector UInt8 36 :=
   -- Byte `i` of the key is byte `i` of the data.
   Vector.ofFn fun i => pqData[i.val]
 
 /-- From Heze: whether PQ data asks to consolidate into another validator at the PQ fork.
 
-Its first 16 bytes are `PQ_CONSOLIDATION_PREFIX`. -/
-def isPqConsolidation (pqData : Vector UInt8 64) : Bool :=
-  (Vector.ofFn fun i : Fin 16 => pqData[i.val]) == PQ_CONSOLIDATION_PREFIX
+Its first 24 bytes are `PQ_CONSOLIDATION_PREFIX`. -/
+def isPqConsolidation (pqData : Vector UInt8 72) : Bool :=
+  (Vector.ofFn fun i : Fin 24 => pqData[i.val]) == PQ_CONSOLIDATION_PREFIX
 
 /-- From Heze: the BLS public key that consolidation PQ data names, its last 48 bytes. -/
-def pqConsolidationTarget (pqData : Vector UInt8 64) : Cryptography.Bls.BLSPubkey :=
-  ⟨Vector.ofFn fun i : Fin 48 => pqData[16 + i.val]⟩
+def pqConsolidationTarget (pqData : Vector UInt8 72) : Cryptography.Bls.BLSPubkey :=
+  ⟨Vector.ofFn fun i : Fin 48 => pqData[24 + i.val]⟩
 
 /-- From Heze: the state after a validator PQ registration request.
 
@@ -74,7 +74,7 @@ def processValidatorPqRegistrationRequest (state : BeaconState preset fork)
     let registeredPubkeys ← (registrations.filter (!isPqConsolidation ·.pqData)).mapM fun r =>
       return (← liftAccessor (getValidator state r.validatorIndex)).pubkey
     unless registeredPubkeys.contains (pqConsolidationTarget request.pqData) do return state
-  -- Otherwise no registration of another validator has the same first 32 bytes of PQ data.
+  -- Otherwise no registration of another validator has the same first 36 bytes of PQ data.
   else if registrations.any fun r =>
       r.validatorIndex != validatorIndex && pqKey r.pqData == pqKey request.pqData then
     return state
@@ -120,11 +120,11 @@ def processBuilderPqRegistrationRequest (state : BeaconState preset fork)
 def processValidatorPreregistrationRequest (state : BeaconState preset fork) (pq : .pq ≤ fork)
     (request : ValidatorPreregistrationRequest) : Except TransitionError (BeaconState preset fork) := do
   let entries := (state.validatorPreregistrations pq).data
-  if entries.size ≥ preset.VALIDATOR_PREREGISTRATIONS_LIMIT.toNat ||
+  if entries.size ≥ preset.PREREGISTRATIONS_LIMIT.toNat ||
       entries.any (·.pubkey == request.pubkey) then return state
   let regs := (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data
   if regs.any (pqKey ·.pqData == request.pubkey) then return state
-  let key : Cryptography.Bls.BLSPubkey := ⟨Vector.replicate 16 (0 : UInt8) ++ request.pubkey⟩
+  let key : Cryptography.Bls.BLSPubkey := ⟨Vector.replicate 12 (0 : UInt8) ++ request.pubkey⟩
   if state.validators.data.any (·.pubkey == key) ||
       (state.pendingDeposits (Nat.le_trans (by decide) pq)).data.any (·.pubkey == key) then
     return state

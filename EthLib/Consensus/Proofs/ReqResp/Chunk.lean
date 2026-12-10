@@ -34,7 +34,7 @@ theorem responseDesc_isSome (mem : id ∈ protocolIds fork) (chunkFork : Fork) :
   all_goals
     simp only [ReqRespProtocol.versions] at hv
     split_ifs at hv <;> simp only [List.mem_cons, List.mem_nil_iff, or_false] at hv <;>
-      rcases hv with rfl | rfl | rfl <;> rfl
+      rcases hv with rfl | rfl | rfl | rfl <;> rfl
 
 /-- A decoded chunk is one that the chunk decoder accepts at the bounds of the fork it returns.
 

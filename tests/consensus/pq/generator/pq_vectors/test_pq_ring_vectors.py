@@ -123,7 +123,7 @@ def test_seat_freed_during_leak_refills_after_it(spec, state):
     _update(spec, state, "seat_freed_during_leak_after_leak")
     assert not spec.is_in_inactivity_leak(state)
     core = get_core(spec, state, epoch + 1)
-    assert outside[0] in core
+    assert len(set(outside).intersection(core)) == 1
     assert len(core) == CAP
     assert state.core_entry_balance == 0
 
@@ -146,8 +146,7 @@ def test_seat_freed_by_exit_refills_with_equal_balance(spec, state):
     _update(spec, state, "seat_freed_by_exit_refills_with_equal_balance")
     core = get_core(spec, state, epoch)
     assert leaver not in core
-    assert outside[0] in core
-    assert outside[1] not in core
+    assert len(set(outside).intersection(core)) == 1
     assert len(core) == CAP
     assert state.core_entry_balance == 0
 
@@ -209,13 +208,12 @@ def test_leak_banks_at_most_max_effective_balance(spec, state):
     _update(spec, state, "leak_banks_at_most_max_effective_balance_after_leak")
     assert not spec.is_in_inactivity_leak(state)
     core = get_core(spec, state, epoch)
-    assert outside[0] in core
-    assert outside[1] not in core
+    (waiting,) = set(outside[:2]).difference(core)
     assert len(core) == CAP - 1
     assert state.core_entry_balance == 0
 
     # A later departure funds the other.
-    for index in (later, outside[1]):
+    for index in (later, waiting):
         _set_max_balance(spec, state, index)
     state.finalized_checkpoint.epoch = spec.get_previous_epoch(state)
     epoch = _target_epoch(spec, state)
@@ -223,7 +221,7 @@ def test_leak_banks_at_most_max_effective_balance(spec, state):
     _update(spec, state, "leak_banks_at_most_max_effective_balance_later")
     core = get_core(spec, state, epoch)
     assert later not in core
-    assert outside[1] in core
+    assert waiting in core
     assert len(core) == CAP - 1
 
 

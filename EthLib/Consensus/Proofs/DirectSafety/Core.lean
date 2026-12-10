@@ -6,6 +6,8 @@ public import EthLib.Consensus.Proofs.DirectSafety.Conflict
 # Support of the voters of a quorum call
 
 Previous-epoch voters may have exited the current active set, so the support includes them.
+
+At PQ the FFG voters are the core of the target epoch, so the support is the recent core.
 -/
 
 @[expose] public section
@@ -29,6 +31,47 @@ noncomputable def unslashedKeys {fork : Fork} (s : BeaconState preset fork) :
   classical
   exact (activeKeys s).filter (¬ SlashedAt s ·)
 
+/-- The keys of the unslashed FFG voters at the current epoch.
+
+At PQ these are the current core; before PQ, the current active set. -/
+noncomputable def refKeys {fork : Fork} (s : BeaconState preset fork) :
+    Finset BLSPubkey := by
+  classical
+  exact (justificationKeys s).filter (¬ SlashedAt s ·)
+
+/-- The keys of the unslashed FFG voters at the current or at the previous epoch.
+
+At PQ these are the current and the previous core. -/
+noncomputable def recentRefKeys {fork : Fork} (s : BeaconState preset fork) :
+    Finset BLSPubkey := by
+  classical
+  exact (justificationKeys s ∪
+    keysAt s (justificationVoters s (getPreviousEpoch s))).filter (¬ SlashedAt s ·)
+
+/-- Before PQ the FFG voters are the active validators. -/
+theorem refKeys_of_lt {fork : Fork} (s : BeaconState preset fork) (before : fork < .pq) :
+    refKeys s = unslashedKeys s := by
+  have notPq : ¬ .pq ≤ fork := Nat.not_le.mpr before
+  simp [refKeys, unslashedKeys, justificationKeys, justificationVoters, notPq, activeKeys]
+
+/-- Before PQ the recent FFG voters are the recent active validators. -/
+theorem recentRefKeys_of_lt {fork : Fork} (s : BeaconState preset fork) (before : fork < .pq) :
+    recentRefKeys s = recentKeys s := by
+  have notPq : ¬ .pq ≤ fork := Nat.not_le.mpr before
+  simp [recentRefKeys, recentKeys, justificationKeys, justificationVoters, notPq, activeKeys]
+
+/-- The current FFG voters are recent. -/
+theorem refKeys_subset_recentRefKeys {fork : Fork} (s : BeaconState preset fork) :
+    refKeys s ⊆ recentRefKeys s := by
+  classical
+  exact Finset.filter_subset_filter _ Finset.subset_union_left
+
+/-- The unslashed FFG voters are among the keys of the FFG denominator. -/
+theorem refKeys_subset_justificationKeys {fork : Fork} (s : BeaconState preset fork) :
+    refKeys s ⊆ justificationKeys s := by
+  classical
+  exact Finset.filter_subset _ _
+
 /-- With distinct keys, the key of an unslashed validator names no slashed validator. -/
 theorem not_slashedAt {fork : Fork} {state : BeaconState preset fork}
     (unique : PubkeysDistinct state) {v : Validator} (member : v ∈ state.validators.data.toList)
@@ -38,9 +81,10 @@ theorem not_slashedAt {fork : Fork} {state : BeaconState preset fork}
   rw [same, unslashed] at slashed
   cases slashed
 
-/-- The keys counted for a link are recent at the state that counts them.
+/-- The keys counted for a link are recent FFG voters at the state that counts them.
 
 Both participation flags and pending votes select unslashed validators active at the target epoch.
+The count keeps those among the FFG voters of the target epoch.
 
 Only the pending votes of the state and distinct keys are inputs. -/
 private theorem counted_recent {fork : Fork} {state : BeaconState preset fork}
@@ -49,15 +93,21 @@ private theorem counted_recent {fork : Fork} {state : BeaconState preset fork}
     (later : GENESIS_EPOCH + 1 < getCurrentEpoch state) (current : Bool) (target : Checkpoint)
     (targetEpoch : target.epoch =
       if current then getCurrentEpoch state else getPreviousEpoch state)
-    {indices : List ValidatorIndex} (counted : targetIndices state target.epoch = .ok indices) :
-    keysAt state indices ⊆ recentKeys state := by
+    {indices : List ValidatorIndex}
+    (counted : justificationTargetIndices state target.epoch = .ok indices) :
+    keysAt state indices ⊆ recentRefKeys state := by
   classical
-  have facts : ∀ i ∈ indices, i ∈ getActiveValidatorIndices state
+  have facts : ∀ i ∈ indices, i ∈ justificationVoters state
       (if current then getCurrentEpoch state else getPreviousEpoch state) ∧
       ∃ v, getValidator state i = .ok v ∧ v.slashed = false := by
     intro i member
     rw [targetEpoch] at counted
-    rcases targetIndices_ok counted with ⟨_, counted⟩ | ⟨before, _, matching, counted⟩
+    -- The count keeps the FFG voters among the attesters of the target.
+    obtain ⟨raw, rawOk, member, voter⟩ := justificationTargetIndices_member counted member
+    suffices base : i ∈ getActiveValidatorIndices state
+        (if current then getCurrentEpoch state else getPreviousEpoch state) ∧
+        ∃ v, getValidator state i = .ok v ∧ v.slashed = false from ⟨voter base.1, base.2⟩
+    rcases targetIndices_ok rawOk with ⟨_, counted⟩ | ⟨before, _, matching, counted⟩
     · exact ⟨(mem_getUnslashedParticipatingIndices counted i member).1,
         (mem_getUnslashedParticipatingIndices counted i member).2.1⟩
     · -- A count is after the two epochs where equal justified fields are required.
@@ -82,7 +132,7 @@ private theorem counted_recent {fork : Fork} {state : BeaconState preset fork}
   have at_ := getValidator_eq_ok_iff.mp validator
   rw [at_, Option.map_some, Option.some.injEq] at found
   subst found
-  have present : v.pubkey ∈ keysAt state (getActiveValidatorIndices state
+  have present : v.pubkey ∈ keysAt state (justificationVoters state
       (if current then getCurrentEpoch state else getPreviousEpoch state)) := by
     simp only [keysAt, List.mem_toFinset, List.mem_filterMap]
     exact ⟨i, active, by simp [at_]⟩
@@ -90,22 +140,22 @@ private theorem counted_recent {fork : Fork} {state : BeaconState preset fork}
     (Array.mem_toList_iff.mpr (Array.mem_of_getElem? at_)) fresh⟩
   cases current
   · exact Finset.mem_union_right _ (by simpa using present)
-  · exact Finset.mem_union_left _ (by simpa [activeKeys] using present)
+  · exact Finset.mem_union_left _ (by simpa [justificationKeys] using present)
 
 /-- The keys that a justification test of the run counts are recent at the state of the test.
 
-They are unslashed and active at its current or its previous epoch.
+They are unslashed FFG voters of its current or its previous epoch: the core at PQ.
 
 The run starts at a genesis built from deposits, and the preset meets the parameters. -/
 theorem quorum_voters_recent {g a : ForkedBeaconState preset} (run : Run config checks g a)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
     (call : QuorumCall run) :
-    call.voters ⊆ recentKeys call.cached :=
+    call.voters ⊆ recentRefKeys call.cached :=
   counted_recent (cached_participation run parameters genesis call.toEpochCall).1
     (call.toEpochCall.pubkeysDistinct genesis)
     call.later call.current call.target call.targetEpoch call.counted
 
-/-- The keys that a quorum counts are recent at the state of its test.
+/-- The keys that a quorum counts are recent FFG voters at the state of its test.
 
 The quorum is a quorum call of the run, or the test of one justification step at its last state.
 
@@ -113,7 +163,7 @@ The run starts at a genesis built from deposits, and the preset meets the parame
 theorem view_voters_recent {g a : ForkedBeaconState preset} (run : Run config checks g a)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
     {view : TerminalView a} (call : ViewQuorum run view) :
-    call.voters ⊆ recentKeys call.state.state := by
+    call.voters ⊆ recentRefKeys call.state.state := by
   cases call with
   | inl c => exact quorum_voters_recent run parameters genesis c
   | inr c =>

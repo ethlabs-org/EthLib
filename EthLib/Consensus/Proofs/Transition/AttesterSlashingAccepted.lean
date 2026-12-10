@@ -46,7 +46,8 @@ def SignsAttestationAt (config : Config) (checks : SignatureChecks)
       computeSigningRoot data domain = .ok root ∧
       if pq : .pq ≤ fork then
         ∃ size : (signature.xmss pq).data.size = XMSS_SIGNATURE_SIZE.toNat,
-          checks.xmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) index) root
+          checks.xmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) index)
+            (pqSigningMessage root)
             (Vector.ofFn fun j => (signature.xmss pq).data[j.val]'
               (Nat.lt_of_lt_of_eq j.isLt size.symm)) = true
       else

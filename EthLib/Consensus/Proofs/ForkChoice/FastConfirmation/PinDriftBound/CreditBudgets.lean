@@ -25,6 +25,21 @@ variable {g : ForkedBeaconState preset} {split fin pulled anc counted : BeaconSt
 
 namespace Internal
 
+/-- Ring spec `613c2731b`, `process_justification_and_finalization`:
+at PQ only core members vote, and the active indices contain both core and orbit. -/
+private theorem activeIndex_of_justificationVoter {s : BeaconState preset fork} {e : Epoch}
+    {v : ValidatorIndex} (member : v ∈ justificationVoters s e) :
+    v ∈ getActiveValidatorIndices s e := by
+  by_cases pq : .pq ≤ fork
+  · cases read : getAttestingSet s pq e with
+    | error _ => simp [justificationVoters, pq, read] at member
+    | ok set =>
+      refine (mem_getActiveValidatorIndices_pq pq).2 ⟨set, read, ?_⟩
+      unfold AttestingSet.members
+      rw [(List.mergeSort_perm _ _).mem_iff]
+      exact List.mem_append_left _ (by simpa [justificationVoters, pq, read] using member)
+  · simpa [justificationVoters, pq] using member
+
 /-- The low bound of an existing key is covered by its exit charge and its sync debits. -/
 private theorem existing_low_le_charge (h : Setting config checks g split fin pulled anc counted V)
     (fromFin : Run config checks ⟨fork, fin⟩ ⟨fork, split⟩)
@@ -1417,18 +1432,21 @@ theorem credited_classes_le (h : Setting config checks g split fin pulled anc co
     simp only [Finset.mem_union] at hv
     rcases hv with (h4 | h6) | h5
     · obtain ⟨w, found, -⟩ :=
-        Internal.active_of_activeVoters h.countedIndexable h.beforePq (Finset.mem_filter.mp h4).1
+        Internal.active_of_activeVoters h.countedIndexable (.of_lt h.beforePq _)
+          (Finset.mem_filter.mp h4).1
       exact (Array.getElem?_eq_some_iff.mp found).1
     · obtain ⟨w, found, -⟩ :=
-        Internal.active_of_activeVoters h.countedIndexable h.beforePq (Finset.mem_filter.mp h6).1
+        Internal.active_of_activeVoters h.countedIndexable (.of_lt h.beforePq _)
+          (Finset.mem_filter.mp h6).1
       exact (Array.getElem?_eq_some_iff.mp found).1
     · have listed := (Finset.mem_filter.mp h5).1
       simp only [countedQuorum, quorumVoters, Finset.mem_filter, List.mem_toFinset,
         List.mem_append] at listed
       rcases listed.1 with now | before
-      · exact lt_size_of_mem_getActiveValidatorIndices (AttestingSetsInRange.of_lt h.beforePq _) now
       · exact lt_size_of_mem_getActiveValidatorIndices (AttestingSetsInRange.of_lt h.beforePq _)
-          before
+          (activeIndex_of_justificationVoter now)
+      · exact lt_size_of_mem_getActiveValidatorIndices (AttestingSetsInRange.of_lt h.beforePq _)
+          (activeIndex_of_justificationVoter before)
   have flagIn : ∀ v : ValidatorIndex, slashedFlagAt counted v.toNat = some true →
       v.toNat < counted.validators.data.size := by
     intro v flag
@@ -1600,8 +1618,8 @@ private theorem deposits_union_le (h : Setting config checks g split fin pulled 
       rcases Finset.mem_union.mp member with m | m
       · exact (Finset.mem_filter.mp m).1
       · exact (Finset.mem_filter.mp m).1
-    obtain ⟨w, found, active⟩ := Internal.active_of_activeVoters h.countedIndexable h.beforePq
-        countedActive
+    obtain ⟨w, found, active⟩ := Internal.active_of_activeVoters h.countedIndexable
+      (.of_lt h.beforePq _) countedActive
     simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
     exact ⟨w, found, active.2⟩
   · have flag : slashedFlagAt counted v.toNat = some true := by
@@ -2010,27 +2028,28 @@ private theorem key_idle_walk (h : Setting config checks g split fin pulled anc 
 
 /-- A voter that is active at a state has its activation assigned and reached. -/
 theorem activated_of_activeVoters {s : BeaconState preset fork}
-    (indexable : s.RegistryIndexable) (early : fork < .pq) {v : ValidatorIndex}
-    (member : v ∈ activeVoters s) :
+    (indexable : s.RegistryIndexable) (sets : AttestingSetsWellFormed s)
+    {v : ValidatorIndex} (member : v ∈ activeVoters s) :
     ∃ w, s.validators.data[v.toNat]? = some w ∧ w.activationEpoch ≠ FAR_FUTURE_EPOCH ∧
       w.activationEpoch ≤ getCurrentEpoch s := by
-  obtain ⟨w, found, active⟩ := Internal.active_of_activeVoters indexable early member
+  obtain ⟨w, found, active⟩ := Internal.active_of_activeVoters indexable sets member
   exact ⟨w, found, Consensus.Internal.assigned_of_active active, activationLe_of_active active⟩
 
 /-- A voter of the quorum has its activation assigned and reached.
 
-The quorum holds the keys that are active at the current or the previous epoch. -/
+The quorum holds unslashed justification voters from the current or previous epoch. -/
 theorem activated_of_quorum {s : BeaconState preset fork} (indexable : s.RegistryIndexable)
-    (early : fork < .pq) {v : ValidatorIndex} (member : v ∈ countedQuorum s) :
+    (sets : AttestingSetsWellFormed s) {v : ValidatorIndex} (member : v ∈ countedQuorum s) :
     ∃ w, s.validators.data[v.toNat]? = some w ∧ w.activationEpoch ≠ FAR_FUTURE_EPOCH ∧
       w.activationEpoch ≤ getCurrentEpoch s := by
-  have sets := AttestingSetsWellFormed.of_lt early s
   have listed := (Finset.mem_filter.mp (member : v ∈ quorumVoters s)).1
   rw [List.mem_toFinset, List.mem_append] at listed
   rcases listed with now | before
-  · exact Internal.activated_of_activeVoters indexable early (by simpa [activeVoters] using now)
+  · exact Internal.activated_of_activeVoters indexable sets
+      (by simpa [activeVoters] using activeIndex_of_justificationVoter now)
   · obtain ⟨w, found, attesting⟩ :=
-      (mem_getActiveValidatorIndices_of_indexable indexable sets.inRange).mp before
+      (mem_getActiveValidatorIndices_of_indexable indexable sets.inRange).mp
+        (activeIndex_of_justificationVoter before)
     have active := isActiveValidator_of_isAttestingAtFork sets.active found attesting
     exact ⟨w, found, Consensus.Internal.assigned_of_active active,
       UInt64.le_trans (activationLe_of_active active) (getPreviousEpoch_le s)⟩
@@ -2751,10 +2770,10 @@ theorem voter_late (h : Setting config checks g split fin pulled anc counted V)
         isActiveValidator uC (getPreviousEpoch counted) = true) := by
     rcases listed with now | before
     · obtain ⟨u, foundU, act⟩ := (mem_getActiveValidatorIndices within (AttestingSetsInRange.of_lt
-        h.beforePq _)).mp now
+        h.beforePq _)).mp (activeIndex_of_justificationVoter now)
       exact ⟨u, foundU, .inl (by simpa [h.beforePq] using act)⟩
     · obtain ⟨u, foundU, act⟩ := (mem_getActiveValidatorIndices within (AttestingSetsInRange.of_lt
-        h.beforePq _)).mp before
+        h.beforePq _)).mp (activeIndex_of_justificationVoter before)
       exact ⟨u, foundU, .inr (by simpa [h.beforePq] using act)⟩
   -- the voter's exit at R is not before the finalized epoch, so it is late for the whole run
   have short := Internal.window_short h
@@ -2808,7 +2827,8 @@ theorem voter_unslashed (h : Setting config checks g split fin pulled anc counte
     (split.validators.data[v.toNat]?.map (·.slashed)).getD false = false := by
   obtain ⟨tailC⟩ := h.toCounted
   have unslashedC := (Finset.mem_filter.mp (voter : v ∈ quorumVoters counted)).2
-  obtain ⟨uC, foundC, -, -⟩ := Internal.activated_of_quorum h.countedIndexable h.beforePq voter
+  obtain ⟨uC, foundC, -, -⟩ := Internal.activated_of_quorum h.countedIndexable
+    (.of_lt h.beforePq _) voter
   have cleanC : uC.slashed = false := by simpa [foundC] using unslashedC
   cases foundS : split.validators.data[v.toNat]? with
   | none => rfl

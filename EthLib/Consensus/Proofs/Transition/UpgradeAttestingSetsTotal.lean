@@ -147,59 +147,81 @@ theorem getAttestingCandidates_exists_ok {state : BeaconState preset .pq} {epoch
     rw [Uint64.toNat_toUInt64 (Nat.lt_of_lt_of_le (inside p listed) room)]
     exact inside p listed
 
-/-- The entrants of a core are computed when every candidate names a validator. -/
+/-- Ring `get_core_entrants` at a8b0e5ed6 ranks only non-exiting candidates outside the core. -/
 theorem getCoreEntrants_exists_ok {state : BeaconState preset .pq}
-    {core candidates : List ValidatorIndex}
-    (inside : ∀ index ∈ candidates, index.toNat < state.validators.data.size) :
-    ∃ entrants, getCoreEntrants state core candidates = .ok entrants := by
+    {core candidates : List ValidatorIndex} {epoch : Epoch} {seed : Bytes32}
+    (inside : ∀ index ∈ candidates, index.toNat < state.validators.data.size)
+    (seedOk : getSeed state epoch DOMAIN_ORBIT = .ok seed)
+    (cap : ∀ i ∈ candidates, i ∉ core → ∀ v, getValidator state i = .ok v →
+      v.exitEpoch = FAR_FUTURE_EPOCH → v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) :
+    ∃ entrants, getCoreEntrants state epoch core candidates = .ok entrants := by
   unfold getCoreEntrants
   obtain ⟨found, foundOk⟩ := filterMapM_ok_of_forall (l := candidates)
     (f := fun index : ValidatorIndex => (do
       if core.contains index then return none
       let validator ← getValidator state index
-      return if validator.exitEpoch == FAR_FUTURE_EPOCH then
-        some (validator.effectiveBalance, index) else none :
-        Except AccessorError (Option (Gwei × ValidatorIndex)))) fun index member => by
+      if validator.exitEpoch != FAR_FUTURE_EPOCH then return none
+      return some (← coreRank state epoch index validator.effectiveBalance) :
+        Except AccessorError (Option (Gwei × Nat × ValidatorIndex)))) fun index member => by
     by_cases held : index ∈ core
     · simp [held, pure, Except.pure]
-    · simp [held, getValidator, Array.getElem?_eq_getElem (inside index member), bind,
-        Except.bind, pure, Except.pure]
+    · let v := state.validators.data[index.toNat]'(inside index member)
+      have read : getValidator state index = .ok v := by
+        simp [getValidator, Array.getElem?_eq_getElem (inside index member), v]
+      by_cases eligible : v.exitEpoch = FAR_FUTURE_EPOCH
+      · simp [held, read, eligible, coreRank, seedOk, liftArith, Uint64.subChecked,
+          cap index member held v read eligible, bind, Except.bind, pure, Except.pure, Except.mapError]
+      · simp [held, read, eligible, bind, Except.bind, pure, Except.pure]
   exact ⟨_, by rw [foundOk]; rfl⟩
 
 /-- The upgrade's attesting set of an epoch is computed when the seed exists, the registry fits the
 shuffle and a full core and orbit fit their lists. -/
 theorem computeUpgradeAttestingSet_exists_ok {post : BeaconState preset .pq} {epoch : Epoch}
     (epochRoom : epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
+    (rankRoom : (getCurrentEpoch post).toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
+    (cap : ∀ v ∈ post.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (few : post.validators.data.size ≤ 2 ^ 40) (fits : AttestingSetFits preset config) :
     ∃ attestingSet, computeUpgradeAttestingSet config post epoch = .ok attestingSet := by
-  obtain ⟨candidates, candidatesOk, length, inside⟩ :=
+  obtain ⟨upgradeCandidates, upgradeCandidatesOk, _, inside⟩ :=
+    getAttestingCandidates_exists_ok (state := post) (epoch := getCurrentEpoch post)
+      (Nat.le_trans few (by decide))
+  obtain ⟨candidates, candidatesOk, length, _⟩ :=
     getAttestingCandidates_exists_ok (state := post) (epoch := epoch)
       (Nat.le_trans few (by decide))
-  obtain ⟨entrants, entrantsOk⟩ := getCoreEntrants_exists_ok (core := []) inside
-  have coreFits : (entrants.take config.CORE_SIZE.toNat).mergeSort.length ≤
-      preset.ATTESTING_SET_LIMIT.toNat := by
-    rw [List.length_mergeSort, List.length_take]
+  -- Both initial cores use the upgrade epoch, including the set written for the next epoch.
+  obtain ⟨_, seedOk⟩ := getSeed_ok (state := post) DOMAIN_ORBIT rankRoom lookahead
+  obtain ⟨entrants, entrantsOk⟩ := getCoreEntrants_exists_ok (core := []) inside seedOk
+    (fun _ _ _ v read _ => cap v (Array.mem_of_getElem? (getValidator_eq_ok_iff.mp read)))
+  let core := (entrants.take config.CORE_SIZE.toNat).filter (candidates.contains ·)
+  have coreFits : core.mergeSort.length ≤ preset.ATTESTING_SET_LIMIT.toNat := by
+    rw [List.length_mergeSort]
+    have filtered := List.length_filter_le (l := entrants.take config.CORE_SIZE.toNat)
+      (p := (candidates.contains ·))
+    rw [List.length_take] at filtered
     unfold AttestingSetFits at fits
+    change core.length ≤ _ at filtered
     omega
   obtain ⟨attestingSet, setOk⟩ := computeAttestingSet_exists_ok (config := config) (state := post)
     (epoch := epoch) (candidates := candidates) epochRoom lookahead (Nat.le_trans length few)
     coreFits (by unfold AttestingSetFits at fits; omega)
   refine ⟨attestingSet, ?_⟩
   unfold computeUpgradeAttestingSet
-  simp only [candidatesOk, entrantsOk, bind, Except.bind]
+  simp only [upgradeCandidatesOk, candidatesOk, entrantsOk, bind, Except.bind]
   exact setOk
 
 /-- The upgrade writes the attesting set of an epoch when it is computed and the ring has a
 positive length. -/
 theorem writeUpgradeAttestingSet_exists_ok {post : BeaconState preset .pq} {epoch : Epoch}
     (epochRoom : epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
+    (rankRoom : (getCurrentEpoch post).toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
+    (cap : ∀ v ∈ post.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (few : post.validators.data.size ≤ 2 ^ 40) (fits : AttestingSetFits preset config)
     (ring : preset.ATTESTING_SET_EPOCHS ≠ 0) :
     ∃ written, writeUpgradeAttestingSet config post epoch = .ok written := by
   obtain ⟨attestingSet, setOk⟩ :=
-    computeUpgradeAttestingSet_exists_ok (config := config) epochRoom lookahead few fits
+    computeUpgradeAttestingSet_exists_ok (config := config) epochRoom rankRoom cap lookahead few fits
   unfold writeUpgradeAttestingSet
   simp only [setOk, writeCircular, ring, ↓reduceDIte, bind, Except.bind, pure, Except.pure]
   exact ⟨_, rfl⟩
@@ -225,20 +247,28 @@ theorem upgradeAttestingSets_exists_ok {post : BeaconState preset .pq}
       2 ^ 64)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (few : post.validators.data.size ≤ 2 ^ 40) (fits : AttestingSetFits preset config)
+    (cap : ∀ v ∈ post.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
     (ring : preset.ATTESTING_SET_EPOCHS ≠ 0) :
     ∃ written, upgradeAttestingSets config post = .ok written := by
   have nextFits : (getCurrentEpoch post).toNat + (1 : UInt64).toNat < 2 ^ 64 := by
     simp only [UInt64.toNat_one]; omega
-  obtain ⟨mid, midOk, -, midValidators⟩ := writeUpgradePreviousSet_exists_ok (post := post) ring
+  obtain ⟨mid, midOk, midSlot, midValidators⟩ := writeUpgradePreviousSet_exists_ok (post := post) ring
+  have midEpoch : getCurrentEpoch mid = getCurrentEpoch post := by simp [getCurrentEpoch, midSlot]
+  have rankRoom : (getCurrentEpoch mid).toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64 := by
+    rw [midEpoch]
+    omega
   obtain ⟨first, firstOk⟩ := writeUpgradeAttestingSet_exists_ok (config := config)
-    (post := mid) (epoch := getCurrentEpoch post) (by omega) lookahead
+    (post := mid) (epoch := getCurrentEpoch post) (by omega) rankRoom
+    (by rw [midValidators]; exact cap) lookahead
     (by rw [midValidators]; exact few) fits ring
   have frame := writeUpgradeAttestingSet_frame firstOk
   have next : (getCurrentEpoch post + 1).toNat = (getCurrentEpoch post).toNat + 1 := by
     have := Uint64.toNat_add_of_lt nextFits
     simpa using this
   obtain ⟨second, secondOk⟩ := writeUpgradeAttestingSet_exists_ok (config := config)
-    (post := first) (epoch := getCurrentEpoch post + 1) (by rw [next]; exact nextRoom) lookahead
+    (post := first) (epoch := getCurrentEpoch post + 1) (by rw [next]; exact nextRoom)
+    (by rw [frame]; exact rankRoom)
+    (by rw [frame, midValidators]; exact cap) lookahead
     (by rw [frame, midValidators]; exact few) fits ring
   refine ⟨second, ?_⟩
   unfold upgradeAttestingSets

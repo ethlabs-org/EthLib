@@ -66,7 +66,7 @@ def collectCheck (config : Config) (checks : SignatureChecks) (state : BeaconSta
     .accessor
   let root ← (computeSigningRoot s.data domain).mapError .ssz
   if !checks.xmssVerify (getValidatorXmssPubkey state (by decide) s.attesterIndex)
-      root s.signature then return none
+      (pqSigningMessage root) s.signature then return none
   let dataRoot ← (SszType.hashTreeRoot s.data).mapError .ssz
   return some dataRoot
 
@@ -150,7 +150,7 @@ def collectBody (config : Config) (checks : SignatureChecks) (state : BeaconStat
           (getDomain config state DOMAIN_BEACON_ATTESTER (some s.data.target.epoch))
         let root ← Except.mapError ProposerError.ssz (computeSigningRoot s.data domain)
         if !checks.xmssVerify (getValidatorXmssPubkey state (by decide) s.attesterIndex)
-            root s.signature then pure (.yield (groups, count))
+            (pqSigningMessage root) s.signature then pure (.yield (groups, count))
         else do
           let dataRoot ← Except.mapError ProposerError.ssz (SszType.hashTreeRoot s.data)
           let jp : Unit → Array CollectorGroup →
@@ -228,7 +228,7 @@ theorem collectBody_ok {config : Config} {checks : SignatureChecks}
   | ok root =>
   simp only [rootOk] at stepped ⊢
   by_cases bad : (!checks.xmssVerify (getValidatorXmssPubkey state (by decide) s.attesterIndex)
-      root s.signature) = true
+      (pqSigningMessage root) s.signature) = true
   · simp only [bad, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at stepped ⊢
     exact .inl ⟨full, trivial, stepped.symm⟩
   simp only [bad, Bool.false_eq_true, ↓reduceIte] at stepped ⊢
@@ -872,7 +872,8 @@ theorem collectCheck_some {config : Config} {checks : SignatureChecks}
     (∃ domain root,
       getDomain config state DOMAIN_BEACON_ATTESTER (some s.data.target.epoch) = .ok domain ∧
       computeSigningRoot s.data domain = .ok root ∧
-      checks.xmssVerify (getValidatorXmssPubkey state (by decide) s.attesterIndex) root
+      checks.xmssVerify (getValidatorXmssPubkey state (by decide) s.attesterIndex)
+        (pqSigningMessage root)
         s.signature = true) ∧
     SszType.hashTreeRoot s.data = .ok r := by
   unfold collectCheck at eligible
@@ -904,7 +905,7 @@ theorem collectCheck_some {config : Config} {checks : SignatureChecks}
   | ok root =>
   simp only [rootOk] at eligible
   by_cases bad : (!checks.xmssVerify (getValidatorXmssPubkey state (by decide) s.attesterIndex)
-      root s.signature) = true
+      (pqSigningMessage root) s.signature) = true
   · simp only [bad, ↓reduceIte, pure, Except.pure] at eligible
     cases eligible
   simp only [bad, Bool.false_eq_true, ↓reduceIte] at eligible
@@ -953,7 +954,7 @@ theorem collectBody_exists_ok {config : Config} {checks : SignatureChecks}
   | ok root =>
   simp only [rootOk] at checked ⊢
   by_cases bad : (!checks.xmssVerify (getValidatorXmssPubkey state (by decide) s.attesterIndex)
-      root s.signature) = true
+      (pqSigningMessage root) s.signature) = true
   · exact ⟨_, by simp only [bad, ↓reduceIte]; rfl⟩
   simp only [bad, Bool.false_eq_true, ↓reduceIte] at checked ⊢
   cases dataRootOk : SszType.hashTreeRoot s.data with
@@ -1723,7 +1724,7 @@ structure PqSignedDuty (config : Config) (checks : SignatureChecks)
     ∃ domain root,
       getDomain config state DOMAIN_BEACON_ATTESTER (some s.data.target.epoch) = .ok domain ∧
       computeSigningRoot s.data domain = .ok root ∧
-      checks.xmssVerify (pqKey registration.pqData) root s.signature = true
+      checks.xmssVerify (pqKey registration.pqData) (pqSigningMessage root) s.signature = true
   /-- The data has a root. -/
   rooted : ∃ r, SszType.hashTreeRoot s.data = .ok r
 
@@ -1744,7 +1745,7 @@ theorem collectCheck_of_pqSignedDuty {config : Config} {checks : SignatureChecks
       (computeEpochAtSlot preset s.data.slot) := UInt64.not_le.mpr below
   have contains : (!committee.contains s.attesterIndex) = false := by simpa using seat
   have passes : (!checks.xmssVerify (getValidatorXmssPubkey state (by decide) s.attesterIndex)
-      root s.signature) = false := by
+      (pqSigningMessage root) s.signature) = false := by
     rw [key, verified]
     rfl
   unfold collectCheck

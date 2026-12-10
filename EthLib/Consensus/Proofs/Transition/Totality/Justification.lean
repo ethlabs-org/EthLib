@@ -397,6 +397,33 @@ theorem processJustificationAndFinalization_total
       within altair TIMELY_TARGET_FLAG_INDEX (.inl rfl) sized inRange heldPrevious
     obtain ⟨current, currentOk, currentIn⟩ := getUnslashedParticipatingIndices_exists_ok
       within altair TIMELY_TARGET_FLAG_INDEX (.inr rfl) sized inRange held
+    -- Ring spec `613c2731b`, `process_justification_and_finalization`:
+    -- each target is filtered by its epoch's core; both tests read the current core total.
+    by_cases pq : .pq ≤ fork
+    · obtain ⟨prevSet, prevSetOk⟩ := heldPrevious pq
+      obtain ⟨curSet, curSetOk⟩ := held pq
+      have inside : ∀ i ∈ curSet.core.data.toList, i.toNat < state.validators.data.size := by
+        intro i member
+        apply inRange pq _ curSet curSetOk i
+        simpa [AttestingSet.members, List.mem_mergeSort] using
+          (Or.inl member : i ∈ curSet.core.data.toList ∨ i ∈ curSet.orbit.data.toList)
+      obtain ⟨denom, denomOk, denomLe⟩ := getTotalBalance_exists_ok inside fitsSum
+      have coreOk : getTotalCoreBalance state pq = .ok denom :=
+        bind_ok_iff.mpr ⟨_, curSetOk, denomOk⟩
+      -- Filtering cannot introduce an index outside the registry.
+      obtain ⟨p, pOk, pLe⟩ := getTotalBalance_exists_ok
+        (indices := previous.filter (prevSet.core.data.contains ·))
+        (fun i h => previousIn i (List.mem_filter.mp h).1) fitsSum
+      obtain ⟨c, cOk, cLe⟩ := getTotalBalance_exists_ok
+        (indices := current.filter (curSet.core.data.contains ·))
+        (fun i h => currentIn i (List.mem_filter.mp h).1) fitsSum
+      obtain ⟨after, ok⟩ := weighJustificationAndFinalization_exists_ok
+        (total := denom) (previous := p) (current := c) previousRoot currentRoot
+        (by omega) (by omega) (by omega) epochs.1 epochs.2
+      refine ⟨after, ?_⟩
+      simp only [pq, ↓reduceDIte, previousOk, currentOk, prevSetOk, curSetOk, coreOk, pOk, cOk,
+        liftAccessor, Except.mapError, bind, Except.bind, ok]
+    simp only [pq, ↓reduceDIte]
     obtain ⟨previousBalance, previousBalanceOk, previousLe⟩ :=
       getTotalBalance_exists_ok previousIn fitsSum
     obtain ⟨currentBalance, currentBalanceOk, currentLe⟩ :=

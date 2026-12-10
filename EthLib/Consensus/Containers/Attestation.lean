@@ -44,7 +44,7 @@ def maxAttesters (preset : Preset) (fork : Fork) : Nat :=
   else preset.MAX_VALIDATORS_PER_COMMITTEE.toNat
 
 /-- PQ `XMSSPubkey`: a leanXMSS public key. -/
-abbrev XMSSPubkey := Bytes32
+abbrev XMSSPubkey := Vector UInt8 36
 
 /-- The SSZ limit allows one signature for each position in all committees of a slot. -/
 abbrev XMSSSignatures (preset : Preset) := SszList UInt8

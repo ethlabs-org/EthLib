@@ -7,7 +7,7 @@ public import EthLib.Consensus.Proofs.Churn
 public import EthLib.Consensus.Proofs.Containers.Block
 public import EthLib.Consensus.Proofs.Time
 public import EthLib.Consensus.WeakSubjectivity
-import EthLib.Consensus.Proofs.Accessors
+import EthLib.Consensus.Proofs.Transition.FfgStake
 import Batteries.Data.UInt
 
 /-!
@@ -233,16 +233,21 @@ theorem gloasWeightedChurn_eq_ok_iff {config : Config} {state : BeaconState pres
       all_goals simp only [UInt64.toNat_div, hte, h3, hs, htotal]
       all_goals omega
 
-/-- From Gloas: the period is the closed form, for the total active balance and the weighted churn.
+/-- Ring spec `613c2731b`, `compute_weak_subjectivity_period`: PQ uses the core balance.
+Earlier forks use the total active balance. -/
+def wsBalance (state : BeaconState preset fork) :=
+  if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state
+
+/-- From Gloas: the period is the closed form, for the fork's balance and weighted churn.
 
 It succeeds exactly when both have values and the closed form does. -/
 theorem computeWeakSubjectivityPeriodGloas_eq_ok_iff {config : Config}
     {state : BeaconState preset fork} {period : Epoch} :
     computeWeakSubjectivityPeriodGloas config state = .ok period ↔
-      ∃ total churn, getTotalActiveBalance state = .ok total ∧
+      ∃ total churn, wsBalance state = .ok total ∧
         gloasWeightedChurn config state = .ok churn ∧
         balanceChurnPeriod config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY total churn = .ok period := by
-  unfold computeWeakSubjectivityPeriodGloas
+  unfold computeWeakSubjectivityPeriodGloas wsBalance
   simp only [bind_ok_iff, mapError_ok_iff]
   exact ⟨fun ⟨a, ha, b, hb, hc⟩ => ⟨a, b, ha, hb, hc⟩, fun ⟨a, b, ha, hb, hc⟩ => ⟨a, ha, b, hb, hc⟩⟩
 
@@ -254,7 +259,7 @@ theorem balanceChurnPeriod_of_computeWeakSubjectivityPeriod_eq_ok {config : Conf
     (periodOk : computeWeakSubjectivityPeriod config state = .ok period)
     (churnOk : if .glamsterdam ≤ fork then gloasWeightedChurn config state = .ok churn
       else getBalanceChurnLimit config state = .ok churn) :
-    ∃ total, getTotalActiveBalance state = .ok total ∧
+    ∃ total, wsBalance state = .ok total ∧
       balanceChurnPeriod config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY total churn = .ok period := by
   unfold computeWeakSubjectivityPeriod at periodOk
   -- The split also discharges the Phase 0 branch with `electra`.
@@ -266,7 +271,8 @@ theorem balanceChurnPeriod_of_computeWeakSubjectivityPeriod_eq_ok {config : Conf
   · obtain ⟨total, churn', totalOk, churnOk', periodOk⟩ :=
       computeWeakSubjectivityPeriodElectra_eq_ok_iff.mp periodOk
     rw [churnOk, Except.ok.injEq] at churnOk'
-    exact ⟨total, totalOk, churnOk' ▸ periodOk⟩
+    have noPq : ¬ .pq ≤ fork := fun h => gloas (Nat.le_trans (by decide) h)
+    exact ⟨total, by simpa [wsBalance, noPq] using totalOk, churnOk' ▸ periodOk⟩
 
 /-- Phase 0: computed epochs are one of the two expressions of the rule, on natural numbers.
 
@@ -677,6 +683,24 @@ theorem computeWeakSubjectivityPeriodElectra_le_mainnet
   Nat.le_trans (computeWeakSubjectivityPeriodElectra_le (by decide) (by decide) (by decide) h)
     (by decide)
 
+/-- The PQ core is a subset of the core and orbit that set the churn limits. -/
+theorem wsBalance_le_active {state : BeaconState preset fork} {total active : Gwei}
+    (read : wsBalance state = .ok total) (allOk : getTotalActiveBalance state = .ok active) :
+    total.toNat ≤ active.toNat := by
+  by_cases pq : .pq ≤ fork
+  · simp only [wsBalance, pq, ↓reduceDIte, getTotalCoreBalance, bind_ok_iff] at read
+    obtain ⟨attesters, held, coreOk⟩ := read
+    have membersOk := getTotalActiveBalance_ok allOk
+    simp only [getActiveValidatorIndices, pq, ↓reduceDIte, held] at membersOk
+    rw [(getTotalBalance_ok_iff_stake.mp coreOk).2.2, (getTotalBalance_ok_iff_stake.mp membersOk).2.2]
+    apply max_le_max_left _ (Models.stake_mono ?_)
+    intro index member
+    simpa [AttestingSet.members, List.mem_mergeSort] using
+      (Or.inl (List.mem_toFinset.mp member) : index ∈ attesters.core.data.toList ∨ index ∈ attesters.orbit.data.toList)
+  · have same : getTotalActiveBalance state = .ok total := by simpa [wsBalance, pq] using read
+    obtain rfl := Except.ok.inj (same.symm.trans allOk)
+    exact Nat.le_refl _
+
 /-- From Gloas: the three churns follow from the total active balance, and bound it above.
 
 Let `Qe` and `Qc` be the quotients, `m` the minimum, `M` the cap and `i` the increment.
@@ -693,7 +717,7 @@ private theorem gloasWeightedChurn_bounds {config : Config} {state : BeaconState
       preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0)
     (hexitQ : 0 < config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat)
     (hconsQ : 0 < config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat)
-    (htotal : getTotalActiveBalance state = .ok total)
+    (htotal : wsBalance state = .ok total)
     (hchurn : gloasWeightedChurn config state = .ok churn) :
     ∃ e c : Nat,
       config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat ≤ e ∧
@@ -716,11 +740,11 @@ private theorem gloasWeightedChurn_bounds {config : Config} {state : BeaconState
     omega
   simp only [getActivationChurnLimit, hex, bind, Except.bind, pure, Except.pure,
     Except.ok.injEq] at hac
-  obtain ⟨_, htotalExit, -, hex⟩ := getExitChurnLimit_ok_iff.mp hex
-  cases htotal.symm.trans htotalExit
+  obtain ⟨activeTotal, htotalExit, -, hex⟩ := getExitChurnLimit_ok_iff.mp hex
+  have coreLe := wsBalance_le_active htotal htotalExit
   have hconsQ' : config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT ≠ 0 := fun zero => by
     simp [zero] at hconsQ
-  simp only [getConsolidationChurnLimit, gloas, ↓reduceIte, htotal, liftArith, divChecked,
+  simp only [getConsolidationChurnLimit, gloas, ↓reduceIte, htotalExit, liftArith, divChecked,
     hconsQ', Except.mapError, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at hco
   subst hac hex hco
   generalize hQe : config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat = Qe at *
@@ -728,7 +752,7 @@ private theorem gloasWeightedChurn_bounds {config : Config} {state : BeaconState
   generalize hm : config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat = m at *
   generalize hM : config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat = M at *
   generalize hi : preset.EFFECTIVE_BALANCE_INCREMENT.toNat = i at *
-  generalize ht : total.toNat = t at *
+  generalize ht : activeTotal.toNat = t at coreLe
   rw [UInt64.toNat_min, toNat_roundToIncrement, toNat_roundToIncrement, UInt64.toNat_max,
     UInt64.toNat_div, UInt64.toNat_div, hQe, hQc, hm, hM, hi, ht] at hch
   generalize hx : max m (t / Qe) = x at hch
@@ -742,7 +766,7 @@ private theorem gloasWeightedChurn_bounds {config : Config} {state : BeaconState
     Nat.lt_of_lt_of_le (Nat.lt_mul_div_succ t hexitQ) (Nat.mul_le_mul_left Qe hexShare)
   have htQc : t < Qc * (c + i) :=
     Nat.lt_of_lt_of_le (Nat.lt_mul_div_succ t hconsQ) (Nat.mul_le_mul_left Qc hcoHi)
-  refine ⟨e, c, hem, htQe, ?_, hch⟩
+  refine ⟨e, c, hem, coreLe.trans_lt htQe, (Nat.mul_le_mul_left _ coreLe).trans_lt ?_, hch⟩
   have hleft : 2 * Qc * t < 2 * Qe * Qc * (e + i) := by
     calc 2 * Qc * t = 2 * Qc * t := rfl
       _ < 2 * Qc * (Qe * (e + i)) := Nat.mul_lt_mul_of_pos_left htQe (by omega)

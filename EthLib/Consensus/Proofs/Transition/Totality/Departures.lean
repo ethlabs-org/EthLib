@@ -253,10 +253,10 @@ It counts the largest cap in whole increments, rounded up as a margin.
 
 Each increment counts at the largest base reward of one.
 
-The factor 54 is the sum of the weights of the three flags. -/
-def Preset.departureWeight (preset : Preset) : Nat :=
+The three flags weigh 54 before PQ and 56 from PQ. -/
+def Preset.departureWeight (preset : Preset) (fork : Fork) : Nat :=
   (preset.largestEffectiveBalance + preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1) /
-    preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.largestPerIncrement * 54
+    preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.largestPerIncrement * flagWeightTotal fork
 
 /-- The plain active balance in an epoch is at most a total of balances that reads every active
 validator. -/
@@ -390,10 +390,10 @@ private theorem add_div_le (a b c : Nat) : (a + b) / c ≤ a / c + b / c + 1 := 
     omega
 
 /-- The arithmetic of the weight bound: each departure counts its rounded-up increments. -/
-private theorem weight_arith {W Ap Ac inc D L b P F : Nat}
-    (weight : W ≤ (Ap / inc + Ac / inc) * b * 54) (previous : Ap ≤ Ac + D * L)
+private theorem weight_arith {W Ap Ac inc D L b P F w : Nat}
+    (weight : W ≤ (Ap / inc + Ac / inc) * b * w) (previous : Ap ≤ Ac + D * L)
     (current : Ac / inc * b ≤ F) (perLe : b ≤ P) :
-    W ≤ (2 * F + P) * 54 + D * ((L + inc - 1) / inc * P * 54) := by
+    W ≤ (2 * F + P) * w + D * ((L + inc - 1) / inc * P * w) := by
   have capLe : D * L / inc ≤ D * ((L + inc - 1) / inc) := by
     rcases Nat.eq_zero_or_pos inc with zero | positive
     · simp [zero]
@@ -415,10 +415,10 @@ private theorem weight_arith {W Ap Ac inc D L b P F : Nat}
     rw [Nat.add_mul]
     omega
   have h2 : D * c * b ≤ D * c * P := Nat.mul_le_mul_left _ perLe
-  have h3 : D * (c * P * 54) = D * c * P * 54 := by
+  have h3 : D * (c * P * w) = D * c * P * w := by
     simp only [Nat.mul_assoc]
-  rw [h3]
-  omega
+  rw [h3, ← Nat.add_mul]
+  exact weight.trans (Nat.mul_le_mul_right w (by omega))
 
 /-- A bound on the weight of the flags of the validators active now, within a budget.
 
@@ -430,9 +430,10 @@ The factor 2 counts the previous and the current epoch.
 
 The largest base reward of one increment is added as a margin.
 
-The factor 54 is the sum of the weights of the three flags. -/
-def attestationWeightBound (preset : Preset) (budget : Nat) : Nat :=
-  (2 * (preset.BASE_REWARD_FACTOR.toNat * (Nat.sqrt budget + 2)) + preset.largestPerIncrement) * 54
+The three flags weigh 54 before PQ and 56 from PQ. -/
+def attestationWeightBound (preset : Preset) (fork : Fork) (budget : Nat) : Nat :=
+  (2 * (preset.BASE_REWARD_FACTOR.toNat * (Nat.sqrt budget + 2)) + preset.largestPerIncrement) *
+    flagWeightTotal fork
 
 /-- The weight of the flags is within the bound for the active validators, plus a share for others.
 
@@ -445,8 +446,8 @@ theorem flagRewardWeight_le_departing {config : Config} {state : BeaconState pre
     {budget : Nat} (flags : FlagsActive state) (capped : EffectiveBalancesCapped state)
     (budgeted : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) ≤ budget) :
     flagRewardWeight preset (blockPerIncrement preset config state) state ≤
-      attestationWeightBound preset budget +
-        preset.departureWeight * departingAt state (getCurrentEpoch state).toNat := by
+      attestationWeightBound preset fork budget +
+        preset.departureWeight fork * departingAt state (getCurrentEpoch state).toNat := by
   have weight := FlagsWithinActive.of_flagsActive (config := config) flags
   unfold FlagsWithinActive at weight
   have previous := activeBalanceAt_previous_le capped

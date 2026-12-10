@@ -640,16 +640,17 @@ private theorem Tally.block {a s t : BeaconState preset fork} {engine : Executio
     obtain ⟨-, shareZero, creditZero⟩ := earlyB notAltair
     omega
 
-/-- The flag potential is at most `108` times the sum of the weights it reads. -/
+/-- Two participation lists cost at most twice the flag weight of the fork. -/
 private theorem recentFlagSum_le (s : BeaconState preset fork) (altair : .altair ≤ fork)
     (base : ℕ → ℕ) (count : ℕ) :
-    recentFlagSum s altair base count ≤ 108 * ∑ i ∈ Finset.range count, base i := by
+    recentFlagSum s altair base count ≤
+      (2 * flagWeightTotal fork) * ∑ i ∈ Finset.range count, base i := by
   have one := flagSumOf_le base count (s.previousEpochParticipation altair)
   have two := flagSumOf_le base count (s.currentEpochParticipation altair)
   rw [Finset.sum_eq_multiset_sum, Finset.range_val, ← Multiset.coe_range, Multiset.map_coe,
     Multiset.sum_coe]
   unfold recentFlagSum
-  omega
+  by_cases pq : .pq ≤ fork <;> simp only [flagWeightTotal, pq, ite_true, ite_false] at * <;> omega
 
 end Epoch
 
@@ -864,7 +865,7 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
         PROPOSER_WEIGHT.toNat / (WEIGHT_DENOMINATOR.toNat - PROPOSER_WEIGHT.toNat) := by
     intro altair positive
     obtain ⟨reward, rewardOk⟩ := (tally.within.read altair.2).mpr (tally.syncRead altair positive)
-    obtain ⟨total, -, totalOk, -, -, -⟩ := syncParticipantReward_ok rewardOk
+    obtain ⟨total, -, totalOk, -, -, -⟩ := syncParticipantReward_ok altair.2 rewardOk
     obtain ⟨share, shareOk, shareValue⟩ := syncProposerReward_of_participant rewardOk
     refine ⟨reward, total, share, rewardOk, ?_, totalOk, getTotalActiveBalance_toNat totalOk,
       shareOk, shareValue⟩
@@ -948,7 +949,8 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
     have denominator : proposerDenominator = 448 := by decide
     rw [denominator] at bound
     rw [sumEq] at upper
-    omega
+    by_cases pq : .pq ≤ F <;>
+      simp only [flagWeightTotal, pq, ite_true, ite_false] at upper <;> omega
   -- A run inside one epoch has at most one block for each slot of the epoch.
   have blocksLe : 0 < slots → blocks ≤ slots := by
     intro positive
@@ -976,8 +978,8 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
     rw [proposerEq, shareValue, rewardValue]
     rcases Nat.eq_zero_or_pos slots with none | some
     · have : syncRewardAt a = 0 := by
-        simp only [syncRewardAt, show preset.SLOTS_PER_EPOCH.toNat = 0 from none, Nat.div_zero,
-          Nat.zero_div]
+        simp only [syncRewardAt, show preset.SLOTS_PER_EPOCH.toNat = 0 from none,
+          Nat.div_zero, Nat.zero_div, ite_self]
       rw [this, Nat.zero_mul, Nat.zero_div, Nat.mul_zero, Nat.mul_zero] at bound
       omega
     · calc shares ≤ blocks * _ := bound

@@ -197,10 +197,21 @@ def processJustificationAndFinalizationAltair (state : BeaconState preset fork)
       TIMELY_TARGET_FLAG_INDEX (getPreviousEpoch state))
     let current ← liftAccessor (getUnslashedParticipatingIndices state altair
       TIMELY_TARGET_FLAG_INDEX (getCurrentEpoch state))
-    let total ← liftAccessor (getTotalActiveBalance state)
-    let previousBalance ← liftAccessor (getTotalBalance state previous)
-    let currentBalance ← liftAccessor (getTotalBalance state current)
-    weighJustificationAndFinalization state total previousBalance currentBalance
+    -- Ring PQ `process_justification_and_finalization` at `bc90a2e25` counts only the core.
+    if pq : .pq ≤ fork then
+      let previousCore ← liftAccessor (getAttestingSet state pq (getPreviousEpoch state))
+      let currentCore ← liftAccessor (getAttestingSet state pq (getCurrentEpoch state))
+      let total ← liftAccessor (getTotalCoreBalance state pq)
+      let previousBalance ← liftAccessor (getTotalBalance state
+        (previous.filter (previousCore.core.data.contains ·)))
+      let currentBalance ← liftAccessor (getTotalBalance state
+        (current.filter (currentCore.core.data.contains ·)))
+      weighJustificationAndFinalization state total previousBalance currentBalance
+    else
+      let total ← liftAccessor (getTotalActiveBalance state)
+      let previousBalance ← liftAccessor (getTotalBalance state previous)
+      let currentBalance ← liftAccessor (getTotalBalance state current)
+      weighJustificationAndFinalization state total previousBalance currentBalance
 
 /-- The state after justification and finalization. -/
 def processJustificationAndFinalization (state : BeaconState preset fork) :

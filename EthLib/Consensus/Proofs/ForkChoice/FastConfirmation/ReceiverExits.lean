@@ -428,57 +428,24 @@ private theorem attesting_at_slot_of_committeeWindow {config : Config}
   · obtain ⟨low, high⟩ := (exists_offset_eq_iff afterOk).mp ⟨offset, range, rfl⟩
     exact ⟨_, low, high, attesting_of_slotCommittee before held read v inside⟩
 
-/-- From PQ a store reads the voters of a state in two ways.
+/-- From PQ the voters of a state are the core of its attesting set at its epoch. -/
+theorem getForkChoiceIndices_cases (pq : .pq ≤ fork) {s : BeaconState preset fork}
+    {indices : List ValidatorIndex} (read : getForkChoiceIndices s pq = .ok indices) :
+    ∃ set, getAttestingSet s pq (getCurrentEpoch s) = .ok set ∧
+      indices = set.core.data.toList := by
+  unfold getForkChoiceIndices at read
+  simp only [bind_ok_iff, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at read
+  obtain ⟨set, setOk, rfl⟩ := read
+  exact ⟨set, setOk, rfl⟩
 
-When the state is more than one epoch behind the store, they are the core of its set.
-
-Otherwise they are its sets of its epoch and the next. -/
-theorem getForkChoiceIndices_cases {config : Config} {store : Store preset fork} (pq : .pq ≤ fork)
-    {s : BeaconState preset fork} {indices : List ValidatorIndex}
-    (read : store.getForkChoiceIndices config s pq = .ok indices) :
-    ∃ next storeEpoch, addChecked (getCurrentEpoch s) 1 = .ok next ∧
-      store.getCurrentStoreEpoch config = .ok storeEpoch ∧
-      ((next < storeEpoch ∧ ∃ set, getAttestingSet s pq (getCurrentEpoch s) = .ok set ∧
-          indices = set.core.data.toList) ∨
-        (¬ next < storeEpoch ∧ ∀ v, v ∈ indices ↔
-          (v ∈ getActiveValidatorIndices s (getCurrentEpoch s) ∨
-            v ∈ getActiveValidatorIndices s next))) := by
-  unfold EthLib.Consensus.Store.getForkChoiceIndices at read
-  simp only [bind_ok_iff, mapError_ok_iff] at read
-  obtain ⟨next, nextOk, storeEpoch, storeEpochOk, rest⟩ := read
-  refine ⟨next, storeEpoch, nextOk, storeEpochOk, ?_⟩
-  split at rest
-  · rename_i stale
-    simp only [bind_ok_iff, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
-    obtain ⟨set, setOk, rfl⟩ := rest
-    exact .inl ⟨stale, set, setOk, rfl⟩
-  · rename_i fresh
-    simp only [bind_ok_iff, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
-    obtain ⟨current, currentOk, later, laterOk, rfl⟩ := rest
-    refine .inr ⟨fresh, fun v => ?_⟩
-    rw [List.mem_eraseDups, (List.mergeSort_perm _ _).mem_iff, List.mem_append,
-      getActiveValidatorIndicesChecked_ok currentOk, getActiveValidatorIndicesChecked_ok laterOk]
-
-/-- From PQ every voter that a store reads in a source is one of its window voters.
-
-A stale source reads its core of `c`, and a fresh one its sets of `c` and `c + 1`. -/
-theorem mem_windowVoters_of_getForkChoiceIndices {config : Config} {store : Store preset fork}
-    (pq : .pq ≤ fork) {source : BeaconState preset fork} {indices : List ValidatorIndex}
-    (read : store.getForkChoiceIndices config source pq = .ok indices) {v : ValidatorIndex}
+/-- From PQ every voter of a source is one of its window voters, as a member of its core. -/
+theorem mem_windowVoters_of_getForkChoiceIndices (pq : .pq ≤ fork)
+    {source : BeaconState preset fork} {indices : List ValidatorIndex}
+    (read : getForkChoiceIndices source pq = .ok indices) {v : ValidatorIndex}
     (member : v ∈ indices) : v ∈ windowVoters source := by
-  obtain ⟨next, storeEpoch, nextOk, -, read'⟩ := getForkChoiceIndices_cases pq read
-  have nextEq : next = getCurrentEpoch source + 1 := by
-    obtain ⟨fits, sum⟩ := addChecked_ok_iff.mp nextOk
-    simp only [UInt64.toNat_one] at fits sum
-    exact UInt64.toNat_inj.mp (by
-      rw [sum, UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt fits])
-  subst nextEq
-  rcases read' with ⟨-, set, setOk, rfl⟩ | ⟨-, mem⟩
-  · exact Finset.mem_union_left _
-      (List.mem_toFinset.mpr ((mem_getActiveValidatorIndices_of_held pq setOk).mpr (.inl member)))
-  · rcases (mem v).mp member with now | later
-    · exact Finset.mem_union_left _ (List.mem_toFinset.mpr now)
-    · exact Finset.mem_union_right _ (List.mem_toFinset.mpr later)
+  obtain ⟨set, setOk, rfl⟩ := getForkChoiceIndices_cases pq read
+  exact Finset.mem_union_left _
+    (List.mem_toFinset.mpr ((mem_getActiveValidatorIndices_of_held pq setOk).mpr (.inl member)))
 
 /-- A window exit bound holds for every larger reserve. -/
 theorem WindowExitBoundWith.mono {config : Config} {store : Store preset fork}
@@ -606,27 +573,14 @@ private theorem length_getActiveValidatorIndices_le (pq : .pq ≤ fork)
     omega
   · simp
 
-/-- From PQ a store reads the voters of a state that holds the window of its epoch.
-
-The epoch's successor must fit 64 bits, and the store must read its current slot. -/
-private theorem getForkChoiceIndices_exists_of_ring {config : Config} {store : Store preset fork}
-    (pq : .pq ≤ fork) {source : BeaconState preset fork}
-    (ring : RingHolds source (getCurrentEpoch source).toNat)
-    (room : (getCurrentEpoch source).toNat + 1 < 2 ^ 64) {current : Slot}
-    (currentOk : store.getCurrentSlot config = .ok current) :
-    ∃ voters, store.getForkChoiceIndices config source pq = .ok voters := by
-  have nextOk : addChecked (getCurrentEpoch source) 1 = .ok (getCurrentEpoch source + 1) :=
-    addChecked_ok_iff.mpr ⟨by simpa using room, by
-      rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt room]⟩
-  have nextNat : (getCurrentEpoch source + 1).toNat = (getCurrentEpoch source).toNat + 1 := by
-    rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt room]
+/-- From PQ the voters of a state that holds the window of its epoch can be read. -/
+private theorem getForkChoiceIndices_exists_of_ring (pq : .pq ≤ fork)
+    {source : BeaconState preset fork} (ring : RingHolds source (getCurrentEpoch source).toNat) :
+    ∃ voters, getForkChoiceIndices source pq = .ok voters := by
   obtain ⟨now, nowOk⟩ := (ring pq (getCurrentEpoch source)).mpr ⟨by omega, by omega⟩
-  obtain ⟨next, nextSetOk⟩ := (ring pq (getCurrentEpoch source + 1)).mpr
-    ⟨by omega, by omega⟩
-  unfold Store.getForkChoiceIndices
-  simp only [Store.getCurrentStoreEpoch, currentOk, nextOk, getActiveValidatorIndicesChecked, pq,
-    ↓reduceDIte, nowOk, nextSetOk, Except.mapError, bind, Except.bind, pure, Except.pure]
-  split <;> exact ⟨_, rfl⟩
+  unfold getForkChoiceIndices
+  simp only [nowOk, Except.mapError, bind, Except.bind, pure, Except.pure]
+  exact ⟨_, rfl⟩
 
 /-- The balance source of a call is a checkpoint on the parent's chain, recent for the parent.
 
@@ -1189,7 +1143,7 @@ theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain_of_pq
     (fun before => absurd pq (Nat.not_le_of_lt before))
     (fun before => absurd pq (Nat.not_le_of_lt before)) ?_
   intro _ _ participants _
-  obtain ⟨voters, votersOk⟩ := getForkChoiceIndices_exists_of_ring pq ring room currentOk
+  obtain ⟨voters, votersOk⟩ := getForkChoiceIndices_exists_of_ring pq ring
   -- The counted members are window voters of the source.
   have inWindow : ∀ v ∈ participants.toList.filter (voters.contains ·), v ∈ windowVoters source :=
     fun v member => mem_windowVoters_of_getForkChoiceIndices pq votersOk

@@ -481,13 +481,13 @@ def scaleOrbitDeltas (s : RingState preset) (rewards penalties : List Gwei) :
   set.orbit.foldlM (init := (rewards, penalties)) fun (rewards, penalties) index => do
     return (← scale rewards index, ← scale penalties index)
 
-/-! ## Rewards and penalties (altair and bellatrix beacon-chain.md, unmodified at PQ)
+/-! ## Rewards and penalties (PQ beacon-chain.md)
 
-`get_flag_index_deltas` and `get_inactivity_penalty_deltas` are those of Altair and Bellatrix;
-at PQ they read the ring through `get_active_validator_indices` (participation),
-`get_eligible_validator_indices`, `get_total_active_balance` (the attesting set) and
-`get_base_reward` (all active stake). The per-validator steps are EthLib's `addFlagDelta` and
-`addInactivityScorePenalty`, which take those inputs as arguments. -/
+`get_flag_index_deltas` at `6a1619b43` divides by the previous epoch's attesting stake.
+
+The base reward still reads all current active stake.
+
+The per-validator steps are EthLib's `addFlagDelta` and `addInactivityScorePenalty`. -/
 
 /-- `get_unslashed_participating_indices`: the attesting set of `epoch` with the flag set and
 not slashed. `epoch` is the previous or the current epoch. -/
@@ -507,17 +507,18 @@ def getUnslashedParticipatingIndices (s : RingState preset) (flagIndex : UInt64)
   participating.filterM fun index => do
     return !(← accessor (getValidator s.beacon index)).slashed
 
-/-- `get_flag_index_deltas`: the rewards and penalties of one flag for the previous epoch, before
-the orbit scaling. Base rewards read all active stake; the reward's denominator counts the
-attesting set. -/
+/-- `get_flag_index_deltas`: the rewards and penalties of one flag before orbit scaling.
+
+The denominator counts the previous epoch's core and orbit. -/
 def getFlagIndexDeltas (s : RingState preset) (flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length) :
     Except RingError (Array Gwei × Array Gwei) := do
   let size := s.beacon.validators.data.size
-  let participating ← getUnslashedParticipatingIndices s flagIndex.val.toUInt64
-    (getPreviousEpoch s.beacon)
+  let epoch := getPreviousEpoch s.beacon
+  let participating ← getUnslashedParticipatingIndices s flagIndex.val.toUInt64 epoch
   let participatingBalance ← accessor (getTotalBalance s.beacon participating)
+  let previous ← getActiveValidatorIndices s epoch
   let increment := preset.EFFECTIVE_BALANCE_INCREMENT
-  let activeIncrements := (← getTotalActiveBalance s) / increment
+  let activeIncrements := (← accessor (getTotalBalance s.beacon previous)) / increment
   let stake ← getTotalActiveStake s
   let zeros : Array Gwei := Array.replicate size 0
   let eligible ← getEligibleValidatorIndices s
@@ -586,7 +587,7 @@ def addAttesterFlag (s : RingState preset) (targetEpoch : Epoch) (earned : List 
   let flagIndex := flag.val.toUInt64
   if flagIndex ∈ earned ∧ hasFlag flags flagIndex = false then
     let reward ← getAttesterBaseReward s index targetEpoch
-    let weighted ← arith (mulChecked reward PARTICIPATION_FLAG_WEIGHTS[flag])
+    let weighted ← arith (mulChecked reward (participationFlagWeight .pq flag))
     return (addFlag flags flagIndex, ← arith (addChecked numerator weighted))
   else return (flags, numerator)
 

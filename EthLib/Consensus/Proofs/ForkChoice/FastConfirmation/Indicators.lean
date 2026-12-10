@@ -62,7 +62,7 @@ theorem computeAdversarialWeight_steps {head : Root} {balanceSource : BeaconStat
       ∃ participants, store.getCommitteesBetweenSlots config head startSlot endSlot =
         .ok participants ∧
         ∃ equivocation,
-          store.getEquivocationScoreOf config balanceSource participants = .ok equivocation ∧
+          store.getEquivocationScoreOf balanceSource participants = .ok equivocation ∧
             adversary = saturatingSub share equivocation := by
     cases members with
     | none =>
@@ -407,54 +407,29 @@ theorem exists_attesting_of_attestsIn {balanceSource : BeaconState preset fork}
   rw [isAttestingAtFork_of_lt before]
   simpa using active.symm
 
-/-- From PQ every validator that attests in the epoch of a state is a voter of fork choice there.
-
-On time the voters are the attesting sets of the state's epoch and the next, so this holds; when
-the state is delayed only the core of its epoch votes, and an orbit member is not counted. Readers
-take it as a premise (r684). Before PQ it holds by `ForkChoiceVotersCover.of_lt`. -/
-def ForkChoiceVotersCover (config : Config) (store : Store preset fork)
-    (state : BeaconState preset fork) : Prop :=
+/-- From PQ the validators whose stake is claimed must belong to the current core. -/
+def ForkChoiceVotersCover (state : BeaconState preset fork) (W : Finset ValidatorIndex) : Prop :=
   ∀ (pq : .pq ≤ fork) (indices : List ValidatorIndex),
-    store.getForkChoiceIndices config state pq = .ok indices → ∀ v validator,
-      state.validators.data[v.toNat]? = some validator →
-        isAttestingAtFork state v validator (getCurrentEpoch state) = true → v ∈ indices
+    getForkChoiceIndices state pq = .ok indices → ∀ v ∈ W, v ∈ indices
 
 /-- Before PQ no voter of fork choice is read, so the premise holds. -/
-theorem ForkChoiceVotersCover.of_lt {config : Config} {store : Store preset fork}
-    (before : fork < .pq) (state : BeaconState preset fork) :
-    ForkChoiceVotersCover config store state :=
+theorem ForkChoiceVotersCover.of_lt (before : fork < .pq) (state : BeaconState preset fork)
+    {W : Finset ValidatorIndex} : ForkChoiceVotersCover state W :=
   fun pq => absurd pq (Nat.not_le_of_lt before)
 
-/-- From PQ the premise holds for a state in the current epoch of the store: its voters are then the
-attesting sets of its epoch and the next. The members of its sets must be positions of the registry.
--/
-theorem ForkChoiceVotersCover.of_onTime {config : Config} {store : Store preset fork}
-    {state : BeaconState preset fork} (inRange : AttestingSetsInRange state)
-    (onTime : store.getCurrentStoreEpoch config = .ok (getCurrentEpoch state)) :
-    ForkChoiceVotersCover config store state := by
-  intro pq indices computed v validator found attesting
-  cases next : addChecked (getCurrentEpoch state) 1 with
-  | error e =>
-    simp [Store.getForkChoiceIndices, next, Except.mapError, bind, Except.bind] at computed
-  | ok nextEpoch =>
-  simp only [Store.getForkChoiceIndices, next, onTime, Except.mapError, bind, Except.bind]
-    at computed
-  -- The state is not delayed, so the voters are the sets of its epoch and the next.
-  have notLate : ¬ nextEpoch < getCurrentEpoch state := by
-    rw [UInt64.lt_iff_toNat_lt, (addChecked_ok_iff.mp next).2]
-    omega
-  simp only [notLate, ↓reduceIte] at computed
-  cases checked : getActiveValidatorIndicesChecked state (getCurrentEpoch state) with
-  | error e => simp [checked] at computed
-  | ok current =>
-  cases checkedNext : getActiveValidatorIndicesChecked state nextEpoch with
-  | error e => simp [checked, checkedNext] at computed
-  | ok following =>
-  simp only [checked, checkedNext, pure, Except.pure, Except.ok.injEq] at computed
-  subst computed
-  rw [List.mem_eraseDups, List.mem_mergeSort, List.mem_append]
-  exact .inl ((mem_iff_of_getActiveValidatorIndicesChecked_ok inRange checked).mpr
-    ⟨validator, found, attesting⟩)
+/-- Ring spec `b9cc5af44`, `get_fork_choice_indices`, reads only the current core. -/
+theorem forkChoiceIndices_of_core {state : BeaconState preset fork} (pq : .pq ≤ fork)
+    {set : AttestingSet preset} (read : getAttestingSet state pq (getCurrentEpoch state) = .ok set) :
+    getForkChoiceIndices state pq = .ok set.core.data.toList := by
+  simp [getForkChoiceIndices, read, Except.mapError, bind, Except.bind, pure, Except.pure]
+
+/-- The current core covers itself at any store time or justified checkpoint. -/
+theorem ForkChoiceVotersCover.of_onTime {state : BeaconState preset fork} (pq : .pq ≤ fork)
+    {set : AttestingSet preset} (read : getAttestingSet state pq (getCurrentEpoch state) = .ok set) :
+    ForkChoiceVotersCover state set.core.data.toList.toFinset := by
+  intro pq' indices computed v member
+  rw [forkChoiceIndices_of_core pq' read, Except.ok.injEq] at computed
+  exact computed ▸ List.mem_toFinset.mp member
 
 /-- A range with a whole epoch weighs at least the total stake of the active validators.
 
@@ -498,7 +473,7 @@ theorem stake_le_computeCommitteeWeightBetweenSlots_of_reads {head : Root}
         (fork < .pq →
           isAttestingAtFork balanceSource v validator (getCurrentEpoch balanceSource) = true) ∧
         ∀ (pq : .pq ≤ fork) indices,
-          store.getForkChoiceIndices config balanceSource pq = .ok indices → v ∈ indices) :
+          getForkChoiceIndices balanceSource pq = .ok indices → v ∈ indices) :
     stake (fun v => balanceAt balanceSource v.toNat) W ≤ weight.toNat := by
   by_cases empty : endSlot < startSlot
   · have : W = ∅ := Finset.eq_empty_of_forall_notMem fun v member => by
@@ -550,11 +525,11 @@ A member weighs its effective balance in the source of balances.
 
 It counts when that source holds it and it counts in the active stake there, in the epoch of that
 source: before PQ it is active, from PQ it attests. From PQ the store weighs only the voters of
-fork choice, which must cover those that attest (`ForkChoiceVotersCover`). -/
+fork choice, which must cover the claimed set `W` (`ForkChoiceVotersCover`). -/
 theorem stake_le_computeCommitteeWeightBetweenSlots {head : Root}
     {balanceSource : BeaconState preset fork} {startSlot endSlot : Slot}
     {participants : Std.TreeSet ValidatorIndex} {weight : Gwei} {W : Finset ValidatorIndex}
-    (cover : store.ForkChoiceVotersCover config balanceSource)
+    (cover : ForkChoiceVotersCover balanceSource W)
     (participantsOk :
       store.getCommitteesBetweenSlots config head startSlot endSlot = .ok participants)
     (weightOk :
@@ -570,7 +545,7 @@ theorem stake_le_computeCommitteeWeightBetweenSlots {head : Root}
   refine stake_le_computeCommitteeWeightBetweenSlots_of_reads weightOk fun v member => ?_
   obtain ⟨validator, atIndex, attesting⟩ := (inside v member).2
   refine ⟨fun read readOk => ?_, validator, atIndex, fun _ => attesting,
-    fun pq indices indicesOk => cover pq indices indicesOk v validator atIndex attesting⟩
+    fun pq indices indicesOk => cover pq indices indicesOk v member⟩
   rw [participantsOk, Except.ok.injEq] at readOk
   exact readOk ▸ (inside v member).1
 
@@ -598,7 +573,7 @@ theorem exists_stake_of_getNodeSupportBetweenSlots {head : Root}
           (fork < .pq →
             isAttestingAtFork balanceSource v validator (getCurrentEpoch balanceSource) = true) ∧
           ∀ (pq : .pq ≤ fork) indices,
-            store.getForkChoiceIndices config balanceSource pq = .ok indices → v ∈ indices) ∧
+            getForkChoiceIndices balanceSource pq = .ok indices → v ∈ indices) ∧
         -- The store does not know a voter to equivocate.
         v ∉ store.equivocatingIndices ∧
         -- The latest message of a voter supports one of the nodes, not a descendant of one.
@@ -626,7 +601,7 @@ theorem exists_stake_of_getNodeSupportBetweenSlots {head : Root}
             (fork < .pq →
               isAttestingAtFork balanceSource v validator (getCurrentEpoch balanceSource) = true) ∧
             ∀ (pq : .pq ≤ fork) indices,
-              store.getForkChoiceIndices config balanceSource pq = .ok indices → v ∈ indices) ∧
+              getForkChoiceIndices balanceSource pq = .ok indices → v ∈ indices) ∧
         counted.Nodup := by
     by_cases pq : Fork.pq ≤ fork
     · simp only [getNodeSupportBetweenSlots, pq, ↓reduceDIte, bind_ok_iff] at supportOk
@@ -1054,13 +1029,13 @@ It stands for the current target becoming justified, and asks for two thirds of 
 
 Both products must fit in 64 bits.
 
-The balance is the total active balance of the state of the head, pulled up to the current epoch.
+The pulled-up head supplies current core balance at PQ and total active balance before PQ.
 -/
 theorem willCurrentTargetBeJustified_eq_ok_true_iff {head : Root} :
     store.willCurrentTargetBeJustified config head = .ok true ↔
       ∃ state total support twice thrice,
         store.getPulledUpHeadState config head = .ok state ∧
-        getTotalActiveBalance state = .ok total ∧
+        (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total ∧
         store.computeHonestFfgSupportForCurrentTarget config head = .ok support ∧
         mulChecked 2 total = .ok twice ∧ mulChecked 3 support = .ok thrice ∧
         twice ≤ thrice := by
@@ -1070,7 +1045,7 @@ theorem willCurrentTargetBeJustified_eq_ok_true_iff {head : Root} :
 theorem two_mul_le_three_mul_of_willCurrentTargetBeJustified {head : Root}
     {state : BeaconState preset fork} {total support : Gwei}
     (stateOk : store.getPulledUpHeadState config head = .ok state)
-    (totalOk : getTotalActiveBalance state = .ok total)
+    (totalOk : (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total)
     (supportOk : store.computeHonestFfgSupportForCurrentTarget config head = .ok support)
     (justified : store.willCurrentTargetBeJustified config head = .ok true) :
     2 * total.toNat ≤ 3 * support.toNat := by
@@ -1103,7 +1078,7 @@ theorem willNoConflictingCheckpointBeJustified_eq_ok_true_iff {head : Root} {tar
       target = store.unrealizedJustifiedCheckpoint ∨
         ∃ state total support thrice,
           store.getPulledUpHeadState config head = .ok state ∧
-          getTotalActiveBalance state = .ok total ∧
+          (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total ∧
           store.computeHonestFfgSupportForCurrentTarget config head = .ok support ∧
           mulChecked 3 support = .ok thrice ∧ total < thrice := by
   by_cases unrealized : target = store.unrealizedJustifiedCheckpoint
@@ -1125,7 +1100,7 @@ private theorem exists_getCurrentTarget_of_support {head : Root} {support : Gwei
 
 The balance increment is assumed nonzero.
 
-The total active balance is at least one increment, so it is nonzero too.
+The balance used by the indicator is at least one increment, so it is nonzero too.
 
 Two thirds of a nonzero balance is above a third of it.
 -/
@@ -1143,7 +1118,13 @@ theorem willNoConflictingCheckpointBeJustified_of_willCurrentTargetBeJustified {
   -- So reaching two thirds implies the weaker test, for a nonzero balance increment.
   have above := two_mul_le_three_mul_of_willCurrentTargetBeJustified stateOk totalOk supportOk
     justified
-  have least := UInt64.le_iff_toNat_le.mp (le_getTotalBalance (getTotalActiveBalance_ok totalOk))
+  have least : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ total.toNat := by
+    by_cases pq : .pq ≤ fork
+    · simp only [pq, ↓reduceDIte, getTotalCoreBalance, bind_ok_iff] at totalOk
+      obtain ⟨_, _, read⟩ := totalOk
+      exact UInt64.le_iff_toNat_le.mp (le_getTotalBalance read)
+    · simp only [pq, ↓reduceDIte] at totalOk
+      exact UInt64.le_iff_toNat_le.mp (le_getTotalBalance (getTotalActiveBalance_ok totalOk))
   have nonzero : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
     Nat.pos_of_ne_zero fun h => positive (UInt64.toNat_inj.mp (by simpa using h))
   obtain ⟨-, thriceVal⟩ := mulChecked_ok_iff.mp thriceOk

@@ -139,8 +139,9 @@ def sha256 (root : System.FilePath) : IO Tally := do
 
 /-- The PQ `xmss_verify` vectors: each case gives a key, a message, a signature and the verdict.
 
-They pin the reserved leaves of spec 71f90794f: a valid signature at a leaf below
-`XMSS_RESERVED_LEAVES` is rejected, and at that leaf the signature still decides.
+A valid signature below `XMSS_RESERVED_LEAVES` is rejected.
+
+At or above that boundary, the verifier checks the signature.
 
 `tests/consensus/pq/README.md` describes the files and how they were written.
 -/
@@ -154,8 +155,8 @@ def pqXmssVerify (root : System.FilePath) : IO Tally := do
       let some signature := (field yaml "signature").bind hexBytes | return false
       let some output := field yaml "output" | return false
       -- Inputs of other lengths cannot reach the verifier, so the case fails.
-      if hk : pubkey.size = 32 then
-        if hm : message.size = 32 then
+      if hk : pubkey.size = 36 then
+        if hm : message.size = 36 then
           if hs : signature.size = Consensus.XMSS_SIGNATURE_SIZE.toNat then
             let verdict := Consensus.leanXmssVerify ⟨pubkey.data, hk⟩ ⟨message.data, hm⟩
               ⟨signature.data, hs⟩
@@ -210,6 +211,8 @@ def pqAttestingSetUpdate (root : System.FilePath) : IO Tally := do
   let mut tally : Tally := {}
   let dir := root / "tests/consensus/pq/minimal/pq/epoch_processing/attesting_set_update"
   for case in ← caseDirs dir do
+    -- The spec's compressed cases run in `pqReftests`.
+    if case.fileName == some "pyspec_tests" then continue
     let pre ← IO.FS.readBinFile (case / "pre.ssz")
     let post ← IO.FS.readBinFile (case / "post.ssz")
     let yaml ← IO.FS.readFile (case / "config.yaml")
@@ -280,15 +283,15 @@ def snappyFile (path : System.FilePath) : IO (Option ByteArray) := do
   if !(← path.pathExists) then return none
   return (Networking.Snappy.decompress (← IO.FS.readBinFile path)).toOption
 
-/-- A configuration with the values that a reference test's `config.yaml` overrides.
-
-The PQ ring cases override the attesting set sizes and two delays. -/
+/-- A configuration with the values that a reference test's `config.yaml` overrides. -/
 def pqReftestConfig (base : Consensus.Config) (yaml : String) : Consensus.Config :=
   let get (key : String) (old : UInt64) : UInt64 :=
     ((field yaml key).bind String.toNat?).map (·.toUInt64) |>.getD old
   { base with
     CORE_SIZE := get "CORE_SIZE" base.CORE_SIZE
     ORBIT_SIZE := get "ORBIT_SIZE" base.ORBIT_SIZE
+    CONSOLIDATION_CHURN_LIMIT_QUOTIENT :=
+      get "CONSOLIDATION_CHURN_LIMIT_QUOTIENT" base.CONSOLIDATION_CHURN_LIMIT_QUOTIENT
     MIN_VALIDATOR_WITHDRAWABILITY_DELAY :=
       get "MIN_VALIDATOR_WITHDRAWABILITY_DELAY" base.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
     SHARD_COMMITTEE_PERIOD := get "SHARD_COMMITTEE_PERIOD" base.SHARD_COMMITTEE_PERIOD }
@@ -322,7 +325,7 @@ def pqReftestStep (runner handler : String) (case : System.FilePath) (yaml : Str
     return (Consensus.Exports.runEpochStep config handler state).toOption.bind encode
   | _ => return none
 
-/-- The reference tests of pq-fast/gloas-min-ring-v2 d1489dc92 that the existing steps run.
+/-- The reference tests of pq-fast/gloas-min-ring, at the pins in `tests/consensus/pq/README.md`.
 
 Each case holds the state before a step, its input and, when the step succeeds, the state after.
 

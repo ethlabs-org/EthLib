@@ -35,7 +35,7 @@ slashing (53bf6bfad); fa80959a1's `has_finalized_registration` would also pass, 
 The upgrade is EthLib's `upgradeToPq` at the ring mirror. Its success is proved from
 `upgradeToPq_exists_ok` (`Totality.UpgradeNext`), which computes the attesting sets of epochs 10
 and 11 from `AttestingSetFits` on the minimal preset; `upgradeAttestingSets_ok` applies it to the
-common state. The sets read only the registry and the mixes (`computeUpgradeAttestingSet_eq`),
+common state. At the same upgrade epoch the sets read only the registry and the mixes (`computeUpgradeAttestingSet_eq`),
 which the kernel evaluates on the common state. The departure queues restart because the merged
 upgrade holds the set of its epoch (`ringHolds_of_upgradeToPqMerged`, `restart_ok`).
 
@@ -59,7 +59,7 @@ namespace EthLib.Consensus.HezeKeyControl
 open Base Uint64 EthLib.Consensus.Ring
 
 /-- The PQ data of validator 0. -/
-def signerKey : Vector UInt8 64 := Vector.replicate 64 7
+def signerKey : Vector UInt8 72 := Vector.replicate 72 7
 
 /-- A registered validator at the cap of the draw, active from epoch 0. -/
 def signer : Validator :=
@@ -151,17 +151,17 @@ def heze : BeaconState Preset.minimal .hegota where
 def config : Config := { Config.minimal with PQ_FORK_EPOCH := 10 }
 
 /-- Key A: PQ data that is not a consolidation entry. -/
-def keyA : Vector UInt8 64 := Vector.replicate 64 0xAA
+def keyA : Vector UInt8 72 := Vector.replicate 72 0xAA
 
 /-- Key B: other PQ data that is not a consolidation entry. -/
-def keyB : Vector UInt8 64 := Vector.replicate 64 0xBB
+def keyB : Vector UInt8 72 := Vector.replicate 72 0xBB
 
 /-- The Heze registration of validator 1, from the address of its credentials. -/
-def requestOf (key : Vector UInt8 64) : ValidatorPQRegistrationRequest :=
+def requestOf (key : Vector UInt8 72) : ValidatorPQRegistrationRequest :=
   ⟨Vector.replicate 20 1, reserve.pubkey, key⟩
 
 /-- The common state with validator 1 registered under `key`. -/
-def hezeWith (key : Vector UInt8 64) : BeaconState Preset.minimal .hegota :=
+def hezeWith (key : Vector UInt8 72) : BeaconState Preset.minimal .hegota :=
   { heze with validatorPqRegistrations := fun _ => ⟨#[⟨0, signerKey⟩, ⟨1, key⟩]⟩ }
 
 /-- In the common state validator 1 is unregistered, and the finalized epoch 5 is before the
@@ -199,9 +199,12 @@ theorem mergeB : mergeConsolidationRegistrations (hezeWith keyB) = .ok (hezeWith
 
 /-- The upgrade's attesting set of an epoch, read on the common state. -/
 def hezeUpgradeSet (e : Epoch) : Except AccessorError (AttestingSet Preset.minimal) := do
+  -- Spec 5c920fa96 ranks the upgrade epoch's candidates before filtering for epoch `e`.
+  let upgradeCandidates ← getAttestingCandidates heze (getCurrentEpoch heze)
+  let core := (← getCoreEntrants heze (getCurrentEpoch heze) [] upgradeCandidates).take
+    config.CORE_SIZE.toNat
   let candidates ← getAttestingCandidates heze e
-  let core := (← getCoreEntrants heze [] candidates).take config.CORE_SIZE.toNat
-  computeAttestingSet config heze e core.mergeSort candidates
+  computeAttestingSet config heze e (core.filter (candidates.contains ·)).mergeSort candidates
 
 /-- Both validators are candidates at epochs 10 and 11. -/
 theorem heze_candidates (e : Epoch) (member : e ∈ [(10 : Epoch), 11]) :
@@ -209,59 +212,67 @@ theorem heze_candidates (e : Epoch) (member : e ∈ [(10 : Epoch), 11]) :
   simp only [List.mem_cons, List.not_mem_nil, or_false] at member
   rcases member with rfl | rfl <;> rfl
 
-/-- Both validators enter the core, the larger first, the lower index first on a tie. -/
-theorem heze_entrants : getCoreEntrants heze [] [0, 1] = .ok [0, 1] := by
-  have listed : ([0, 1] : List ValidatorIndex).filterMapM (m := Except AccessorError)
+/-- The 8192 ETH validator outranks the 32 ETH validator at the upgrade epoch. -/
+theorem heze_entrants : getCoreEntrants heze (getCurrentEpoch heze) [] [0, 1] = .ok [0, 1] := by
+  -- The deficits differ, so neither hash is needed to compare the two ranks.
+  have listed : ∃ h k : Nat, ([0, 1] : List ValidatorIndex).filterMapM (m := Except AccessorError)
       (fun index => do
         if ([] : List ValidatorIndex).contains index then return none
         let validator ← getValidator heze index
-        return if validator.exitEpoch == FAR_FUTURE_EPOCH then
-          some (validator.effectiveBalance, index) else none) =
-      .ok [(8192000000000, 0), (32000000000, 1)] := rfl
+        if validator.exitEpoch != FAR_FUTURE_EPOCH then return none
+        return some (← coreRank heze (getCurrentEpoch heze) index validator.effectiveBalance)) =
+      .ok [(0, h, 0), (8160000000000, k, 1)] := ⟨_, _, rfl⟩
+  obtain ⟨h, k, ranked⟩ := listed
   unfold getCoreEntrants
-  rw [listed]
+  rw [ranked]
   simp only [bind, Except.bind, pure, Except.pure]
-  rw [List.mergeSort_of_pairwise (by decide)]
+  rw [List.mergeSort_of_pairwise (by simp [List.pairwise_cons, coreRankBefore])]
   rfl
 
 /-- The upgrade's attesting sets of epochs 10 and 11 are computed on the common state. -/
 theorem hezeUpgradeSet_ok (e : Epoch) (member : e ∈ [(10 : Epoch), 11]) :
     ∃ attestingSet, hezeUpgradeSet e = .ok attestingSet := by
   unfold hezeUpgradeSet
+  rw [show getAttestingCandidates heze (getCurrentEpoch heze) = .ok [0, 1] from rfl]
   rw [heze_candidates e member]
   simp only [bind, Except.bind]
   rw [heze_entrants]
   have taken : List.take config.CORE_SIZE.toNat ([0, 1] : List ValidatorIndex) = [0, 1] := rfl
   simp only [taken]
+  rw [show ([0, 1] : List ValidatorIndex).filter (([0, 1] : List ValidatorIndex).contains ·) =
+    [0, 1] from rfl]
   rw [List.mergeSort_of_pairwise (by decide)]
   simp only [List.mem_cons, List.not_mem_nil, or_false] at member
   rcases member with rfl | rfl
   · exact exists_ok_of_isOk (by decide +kernel)
   · exact exists_ok_of_isOk (by decide +kernel)
 
-/-! ## The upgrade's sets read only the registry and the mixes -/
+/-! ## At the upgrade epoch the sets read only the registry and the mixes -/
 
 /-- The upgrade's set of an epoch, on a PQ state with the registry and the mixes of the common
 state, is the one read on the common state. -/
 theorem computeUpgradeAttestingSet_eq {post : BeaconState Preset.minimal .pq} (e : Epoch)
+    (epoch : getCurrentEpoch post = getCurrentEpoch heze)
     (validators : post.validators.data = heze.validators.data)
     (mixes : post.randaoMixes.elements = heze.randaoMixes.elements) :
     computeUpgradeAttestingSet config post e = hezeUpgradeSet e := by
-  have candidates : getAttestingCandidates post e = getAttestingCandidates heze e := by
+  have candidates (target : Epoch) :
+      getAttestingCandidates post target = getAttestingCandidates heze target := by
     unfold getAttestingCandidates
     rw [validators]
-  have entrants : ∀ core candidates,
-      getCoreEntrants post core candidates = getCoreEntrants heze core candidates := by
+  have entrants : ∀ core candidates, getCoreEntrants post (getCurrentEpoch post) core candidates =
+      getCoreEntrants heze (getCurrentEpoch heze) core candidates := by
     intro core candidates
-    unfold getCoreEntrants getValidator
-    rw [validators]
+    unfold getCoreEntrants getValidator coreRank getSeed getRandaoMix
+    rw [epoch, validators, mixes]
+  rw [epoch] at entrants
   have computed : ∀ core candidates, computeAttestingSet config post e core candidates =
       computeAttestingSet config heze e core candidates := by
     intro core candidates
     unfold computeAttestingSet computeOrbit getSeed getRandaoMix
     rw [mixes]
   unfold computeUpgradeAttestingSet hezeUpgradeSet
-  simp only [candidates, entrants, computed]
+  simp only [candidates, entrants, epoch, computed]
 
 /-- The upgrade's sets are written on a PQ state at slot 80 with the registry of the common
 state (`upgradeAttestingSets_exists_ok`). -/
@@ -273,12 +284,12 @@ theorem upgradeAttestingSets_ok {post : BeaconState Preset.minimal .pq}
     rw [slot]
     rfl
   exact upgradeAttestingSets_exists_ok (by rw [epoch]; decide) (by decide)
-    (by rw [validators]; decide) (by decide +kernel) (by decide)
+    (by rw [validators]; decide) (by decide +kernel) (by rw [validators]; decide +kernel) (by decide)
 
 /-! ## The upgrade from `hezeWith key` -/
 
 /-- Both validators of `hezeWith key` are registered, so the upgrade keeps the registry. -/
-theorem computeValidators_eq {key : Vector UInt8 64}
+theorem computeValidators_eq {key : Vector UInt8 72}
     (registered₀ : (pqRegisteredIndices (hezeWith key)).contains 0 = true)
     (registered₁ : (pqRegisteredIndices (hezeWith key)).contains 1 = true)
     {delay : Epoch} {out : Array Validator}
@@ -321,7 +332,7 @@ theorem ringHolds_of_upgradeToPqMerged {pre : BeaconState Preset.minimal .hegota
   simp only [getCurrentEpoch, slot]
 
 /-- The departure queues restart after the merged upgrade of `hezeWith key`. -/
-theorem restart_ok {key : Vector UInt8 64}
+theorem restart_ok {key : Vector UInt8 72}
     (registered₀ : (pqRegisteredIndices (hezeWith key)).contains 0 = true)
     (registered₁ : (pqRegisteredIndices (hezeWith key)).contains 1 = true)
     {mid : BeaconState Preset.minimal .pq}
@@ -373,7 +384,7 @@ theorem restart_ok {key : Vector UInt8 64}
 registered.
 
 Validator 0 is active and at the cap of the draw, so the proposer draws end. -/
-theorem upgrade_ok {key : Vector UInt8 64}
+theorem upgrade_ok {key : Vector UInt8 72}
     (merged : mergeConsolidationRegistrations (hezeWith key) = .ok (hezeWith key))
     (registered₀ : (pqRegisteredIndices (hezeWith key)).contains 0 = true)
     (registered₁ : (pqRegisteredIndices (hezeWith key)).contains 1 = true)
@@ -385,7 +396,9 @@ theorem upgrade_ok {key : Vector UInt8 64}
     rfl
   have capped : ∀ v ∈ heze.validators.data,
       v.effectiveBalance.toNat ≤ drawCap Preset.minimal .pq := by decide +kernel
-  refine upgradeToPq_exists_ok (by decide) (by decide) (by decide)
+  refine upgradeToPq_exists_ok (show ∀ v ∈ heze.validators.data,
+      v.effectiveBalance ≤ Preset.minimal.MAX_EFFECTIVE_BALANCE_PQ by decide +kernel)
+    (by decide) (by decide) (by decide)
     (show heze.balances.data.size = heze.validators.data.size from rfl) (show heze.validators.data.size ≤ 2 ^ 64 by decide)
     inRegistry (show 2 * balanceSum heze < 2 ^ 64 by decide +kernel)
     (by rw [epoch]; decide) (by decide) (by rw [epoch]; decide) (by decide) (by rw [epoch]; decide)
@@ -423,7 +436,7 @@ theorem upgrade_okB : ∃ post, upgradeToPq config (hezeWith keyB) = .ok post :=
 
 /-- After the upgrade of `hezeWith key`, validator 1 holds `key`, the finalized checkpoint is the
 common one, and both validators are the attesting candidates of epochs 10 and 11. -/
-theorem candidate_after_upgrade {key : Vector UInt8 64}
+theorem candidate_after_upgrade {key : Vector UInt8 72}
     (merged : mergeConsolidationRegistrations (hezeWith key) = .ok (hezeWith key))
     (registered₀ : (pqRegisteredIndices (hezeWith key)).contains 0 = true)
     (registered₁ : (pqRegisteredIndices (hezeWith key)).contains 1 = true)

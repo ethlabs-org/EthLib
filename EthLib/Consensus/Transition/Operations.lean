@@ -115,7 +115,7 @@ def addFlagReward (state : BeaconState preset fork) (total : Gwei) (earned : Lis
     let reward ← liftAccessor <|
       if pq : .pq ≤ fork then getAttesterBaseReward state pq total index target
       else getBaseReward state total index
-    let weighted ← liftAccessor (liftArith (mulChecked reward PARTICIPATION_FLAG_WEIGHTS[flag]))
+    let weighted ← liftAccessor (liftArith (mulChecked reward (participationFlagWeight fork flag)))
     return (addFlag flags flagIndex, ← liftAccessor (liftArith (addChecked numerator weighted)))
   else return (flags, numerator)
 
@@ -589,7 +589,7 @@ def recordDepositRequestsStart (state : BeaconState preset fork) (index : UInt64
 /-- Whether the deposit supplies both values bound by the preregistration of its XMSS key. -/
 def preregistrationMatches (entry : ValidatorPreregistration) (request : DepositRequest) : Bool :=
   request.withdrawalCredentials == entry.withdrawalCredentials &&
-    (Vector.ofFn fun i : Fin 32 => request.signature[i.val]) == entry.vrfRoot
+    (Vector.ofFn fun i : Fin 36 => request.signature[i.val]) == entry.vrfRoot
 
 /-- From Electra: the state after a deposit that the execution layer requests, as [EIP-6110] adds.
 

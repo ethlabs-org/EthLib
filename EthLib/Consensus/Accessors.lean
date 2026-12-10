@@ -279,6 +279,12 @@ def getTotalActiveBalance (state : BeaconState preset fork) : Except AccessorErr
     let active ← getActiveValidatorIndicesChecked state (getCurrentEpoch state)
     getTotalBalance state active
 
+/-- Ring PQ `get_total_core_balance` at `bc90a2e25` counts the current epoch's core. -/
+def getTotalCoreBalance (state : BeaconState preset fork) (pq : .pq ≤ fork) :
+    Except AccessorError Gwei := do
+  let current ← getAttestingSet state pq (getCurrentEpoch state)
+  getTotalBalance state current.core.data.toList
+
 /-- A circular buffer of length `n` with the entry at position `i mod n` replaced.
 
 A buffer of length zero has no entry to replace, so the write is a division-by-zero error. -/

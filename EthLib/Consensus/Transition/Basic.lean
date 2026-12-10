@@ -3,7 +3,7 @@ module
 public import EthLib.Base.Except
 public import EthLib.Consensus.Mutators
 public import EthLib.Cryptography.Bls.Signatures
-public import EthLib.Cryptography.Xmss
+public import EthLib.Cryptography.Xmss.SingleTree
 
 /-!
 # `Consensus.Transition.Basic`
@@ -414,29 +414,23 @@ structure SignatureChecks where
   /-- The check of one signature by several keys on one message. -/
   fastAggregateVerify :
     Array Cryptography.Bls.BLSPubkey → ByteArray → Cryptography.Bls.BLSSignature → Bool
-  /-- From PQ: `xmss_verify`, the check of one leanXMSS signature by one key on 32 bytes.
+  /-- From PQ: `xmss_verify`, the check of one leanXMSS signature by one key on 36 bytes.
 
   By default it rejects every signature, so checks that omit it accept no PQ signature. -/
-  xmssVerify : XMSSPubkey → Bytes32 → XMSSSignature → Bool := fun _ _ _ => false
+  xmssVerify : XMSSPubkey → Vector UInt8 36 → XMSSSignature → Bool := fun _ _ _ => false
 
-/-- PQ `xmss_verify` with leanXMSS, at spec [71f90794f]: whether a signature signs a message under
-a key, at a leaf that is not reserved.
+/-- PQ [`xmss_verify`][spec] checks a signature after excluding reserved leaves.
 
-Every 32-byte key and every 2404-byte signature decodes, so only the leaf and the verification can
-fail.
-A signature at a leaf below `XMSS_RESERVED_LEAVES` is rejected before it is verified.
-
-[71f90794f]: https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/beacon-chain.md#new-xmss_verify
+[spec]: https://github.com/ethlabs-org/consensus-specs/blob/f90eeb4c2df145e83f3a1eba5ed2a069cece2c55/specs/_features/pq/beacon-chain.md#new-xmss_verify
 -/
-def leanXmssVerify (pubkey : XMSSPubkey) (message : Bytes32) (signature : XMSSSignature) : Bool :=
-  match Cryptography.Xmss.decodePublicKey (packBytes pubkey),
-      Cryptography.Xmss.decodeSignature (packBytes signature) with
-  | .ok pubkey, .ok signature =>
+def leanXmssVerify (pubkey : XMSSPubkey) (message : Vector UInt8 36)
+    (signature : XMSSSignature) : Bool :=
+  match Cryptography.Xmss.SingleTree.decodePublicKey (packBytes pubkey),
+      Cryptography.Xmss.SingleTree.decodeSignature (packBytes signature) with
+  | some pubkey, some signature =>
     -- [New in PQ] A reserved leaf signs only the messages of the system contracts.
     if signature.leafIndex.toNat < XMSS_RESERVED_LEAVES.toNat then false
-    else
-      Cryptography.Xmss.verify pubkey (Cryptography.Hash.Keccak.Lanes4.read (packBytes message) 0)
-        signature
+    else Cryptography.Xmss.SingleTree.verify pubkey message signature
   | _, _ => false
 
 /-- The checks of the signature schemes, which the transition runs on a real chain.

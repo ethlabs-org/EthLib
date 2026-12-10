@@ -12,7 +12,7 @@ From PQ the entry loop of `update_core` (`admitEntrants`) admits entrants one by
 
 An entrant into a full core replaces the core validator with the lowest effective balance.
 
-That validator weighs less than the entrant, and every entrant is charged to the entry budget.
+That validator weighs at most the entrant, and every entrant is charged to the entry budget.
 
 So the loop removes from the starting core at most what it admits (`AdmitSteps.displaced_le`).
 
@@ -30,6 +30,7 @@ namespace EthLib.Consensus
 open Base Uint64 Models
 
 variable {preset : Preset} {fork : Fork} {config : Config}
+variable {epoch : Epoch}
 
 /-- The effective balance at an index as a natural number, 0 where the read fails. -/
 def effectiveBalanceNat (state : BeaconState preset fork) (index : ValidatorIndex) : Nat :=
@@ -37,33 +38,51 @@ def effectiveBalanceNat (state : BeaconState preset fork) (index : ValidatorInde
   | .ok balance => balance.toNat
   | .error _ => 0
 
-/-- The lowest-balance validator of a full core weighs less than an entrant that can enter it. -/
-private theorem lowest_lt_of_canEnterCore {state : BeaconState preset fork}
+/-- Ring PQ `get_core_rank` at a8b0e5ed6 sorts first by checked balance deficit. -/
+private theorem rank_deficit {state : BeaconState preset fork} {index : ValidatorIndex}
+    {rank : Gwei × Nat × ValidatorIndex} (read : getCoreRank state epoch index = .ok rank) :
+    rank.1.toNat + effectiveBalanceNat state index = preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
+  unfold getCoreRank at read
+  obtain ⟨balance, balanceOk, read⟩ := bind_ok_iff.mp read
+  unfold coreRank at read
+  obtain ⟨_, -, read⟩ := bind_ok_iff.mp read
+  obtain ⟨deficit, diff, read⟩ := bind_ok_iff.mp read
+  cases read
+  simp only [liftArith, mapError_ok_iff, subChecked_ok_iff] at diff
+  simp only [effectiveBalanceNat, balanceOk]
+  omega
+
+/-- The seeded tie can replace a validator of equal balance, but never a heavier one. -/
+private theorem lowest_le_of_canEnterCore {state : BeaconState preset fork}
     {core : List ValidatorIndex} {index lowest : ValidatorIndex} {balance : Gwei}
     (full : config.CORE_SIZE.toNat ≤ core.length)
-    (admitted : canEnterCore config state core index = .ok true)
-    (lowestOk : getLowestBalanceCoreValidator state core = .ok lowest)
+    (admitted : canEnterCore config state epoch core index = .ok true)
+    (lowestOk : getLowestBalanceCoreValidator state epoch core = .ok lowest)
     (balanceOk : effectiveBalanceAt state index = .ok balance) :
-    effectiveBalanceNat state lowest < balance.toNat := by
+    effectiveBalanceNat state lowest ≤ balance.toNat := by
   unfold canEnterCore at admitted
-  simp only [Nat.not_lt.mpr full, ↓reduceIte, lowestOk, bind, Except.bind] at admitted
-  unfold effectiveBalanceNat
-  cases lowestBalance : effectiveBalanceAt state lowest with
-  | error => simp [lowestBalance] at admitted
-  | ok low =>
-    simp only [lowestBalance, balanceOk, pure, Except.pure, Except.ok.injEq,
-      decide_eq_true_eq] at admitted
-    exact UInt64.lt_iff_toNat_lt.mp admitted
+  simp only [Nat.not_lt.mpr full, ↓reduceIte, lowestOk, bind_ok_iff] at admitted
+  obtain ⟨chosen, same, a, ra, b, rb, before⟩ := admitted
+  obtain rfl : lowest = chosen := Except.ok.inj same
+  have ha := rank_deficit ra
+  have hb := rank_deficit rb
+  simp only [effectiveBalanceNat, balanceOk] at ha
+  have le : a.1.toNat ≤ b.1.toNat := by
+    simp [coreRankBefore, pure, Except.pure] at before
+    rcases before with lt | ⟨eq, -⟩
+    · exact Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp lt)
+    · rw [eq]
+  omega
 
 /-- Admission steps remove from a set of starting core validators at most the balance they admit.
 
 Each step removes at most the lowest-balance validator of a full core.
 
-That validator weighs less than the entrant that takes its seat. -/
+That validator weighs at most the entrant that takes its seat. -/
 theorem AdmitSteps.displaced_le {state : BeaconState preset fork}
     {core reached : List ValidatorIndex} {budget remaining : Gwei}
     {entered : List (ValidatorIndex × Gwei)}
-    (steps : AdmitSteps config state core budget entered reached remaining) :
+    (steps : AdmitSteps config state epoch core budget entered reached remaining) :
     ∀ S : Finset ValidatorIndex, (∀ v ∈ S, v ∈ core) →
       stake (effectiveBalanceNat state) (S.filter (· ∉ reached)) ≤ coreBalanceSum entered := by
   induction steps with
@@ -103,7 +122,7 @@ theorem AdmitSteps.displaced_le {state : BeaconState preset fork}
             (inside v inS)))
         refine Nat.le_trans (Finset.sum_le_sum_of_subset sub) ?_
         simp only [Finset.sum_singleton]
-        exact Nat.le_of_lt (lowest_lt_of_canEnterCore full admitted lowestOk balanceOk)
+        exact lowest_le_of_canEnterCore full admitted lowestOk balanceOk
     calc stake (effectiveBalanceNat state) (S.filter (· ∉ reached))
         ≤ stake (effectiveBalanceNat state)
             ((S.filter (· ∈ next)).filter (· ∉ reached) ∪ S.filter (· ∉ next)) :=
@@ -121,7 +140,7 @@ theorem AdmitSteps.displaced_le {state : BeaconState preset fork}
 /-- The entry loop removes from its starting core at most its budget, less what it keeps. -/
 theorem admitEntrants_displaced_le {state : BeaconState preset fork}
     {core entrants core' : List ValidatorIndex} {budget kept : Gwei}
-    (computed : admitEntrants config state core entrants budget = .ok (core', kept))
+    (computed : admitEntrants config state epoch core entrants budget = .ok (core', kept))
     (S : Finset ValidatorIndex) (inside : ∀ v ∈ S, v ∈ core) :
     stake (effectiveBalanceNat state) (S.filter (· ∉ core')) + kept.toNat ≤ budget.toNat := by
   obtain ⟨entered, remaining, -, steps, stop⟩ := admitEntrants_budget computed
@@ -151,7 +170,7 @@ So the budgets of successive updates add up.
 
 The churn is any bound on the churn limit that the update reads.
 
-During a leak nothing enters, so only validators that left the candidates leave the core.
+During a leak with a nonempty retained core, only validators that left the candidates leave it.
 
 The kept balance then gains at most what left. -/
 theorem updateCore_removed {state after : BeaconState preset fork} {pq : .pq ≤ fork}

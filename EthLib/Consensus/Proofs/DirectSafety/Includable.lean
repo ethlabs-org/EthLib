@@ -206,8 +206,8 @@ theorem processAttesterSlashing_single_eq_slashValidator_of_pq {config : Config}
     (secondRooted : computeSigningRoot second secondDomain = .ok secondRoot)
     -- The two signatures are by the key, and each verifies on its signing root.
     (firstSignature secondSignature : XMSSSignature)
-    (firstVerified : checks.xmssVerify key firstRoot firstSignature = true)
-    (secondVerified : checks.xmssVerify key secondRoot secondSignature = true)
+    (firstVerified : checks.xmssVerify key (pqSigningMessage firstRoot) firstSignature = true)
+    (secondVerified : checks.xmssVerify key (pqSigningMessage secondRoot) secondSignature = true)
     (rooted : state.genesisValidatorsRoot = genesisRoot)
     (windowFirst : state.forkVersions.versionAt first.target.epoch = config.forkVersion firstFork)
     (windowSecond :
@@ -233,12 +233,14 @@ theorem processAttesterSlashing_single_eq_slashValidator_of_pq {config : Config}
   · simp [singleAttesterSlashingOfPq, getDomain, windowFirst, rooted, firstDomained,
       Except.mapError]
   · simp only [pq, ↓reduceDIte]
-    exact ⟨firstSize, (congrArg (checks.xmssVerify _ firstRoot) firstRead).trans firstVerified⟩
+    exact ⟨firstSize,
+      (congrArg (checks.xmssVerify _ (pqSigningMessage firstRoot)) firstRead).trans firstVerified⟩
   · simp [singleAttesterSlashingOfPq, getDomain, windowSecond, rooted, secondDomained,
       Except.mapError]
   · simp only [pq, ↓reduceDIte]
     exact ⟨secondSize,
-      (congrArg (checks.xmssVerify _ secondRoot) secondRead).trans secondVerified⟩
+      (congrArg (checks.xmssVerify _ (pqSigningMessage secondRoot)) secondRead).trans
+        secondVerified⟩
 
 /-- The same from PQ, at a state that a run reaches from the genesis of the signatures. -/
 theorem processAttesterSlashing_single_eq_slashValidator_run_of_pq {config : Config}
@@ -253,8 +255,8 @@ theorem processAttesterSlashing_single_eq_slashValidator_run_of_pq {config : Con
       (config.forkVersion secondFork) g.state.genesisValidatorsRoot = .ok secondDomain)
     (secondRooted : computeSigningRoot second secondDomain = .ok secondRoot)
     (firstSignature secondSignature : XMSSSignature)
-    (firstVerified : checks.xmssVerify key firstRoot firstSignature = true)
-    (secondVerified : checks.xmssVerify key secondRoot secondSignature = true)
+    (firstVerified : checks.xmssVerify key (pqSigningMessage firstRoot) firstSignature = true)
+    (secondVerified : checks.xmssVerify key (pqSigningMessage secondRoot) secondSignature = true)
     (windowFirst :
       y.state.forkVersions.versionAt first.target.epoch = config.forkVersion firstFork)
     (windowSecond :
@@ -583,10 +585,10 @@ private theorem advanceSlotsAcross_prefix {config : Config} {checks : SignatureC
 
 Those epoch ends are before PQ too, so it asks nothing. -/
 private theorem pqEpochSupplyOpen_of_lt_pq {config : Config} {checks : SignatureChecks}
-    {budget : Nat} {x : ForkedBeaconState preset} {count : Nat}
+    {budget extra : Nat} {x : ForkedBeaconState preset} {count : Nat}
     {advanced : BeaconState preset x.fork}
     (advancedOk : advanceSlotsAcross config checks count x = .ok ⟨x.fork, advanced⟩)
-    (before : x.fork < .pq) : PqEpochSupplyOpen config checks budget x count := by
+    (before : x.fork < .pq) : PqEpochSupplyOpen config checks budget extra x count := by
   intro steps below reached reachedOk _ _ _ pq
   have rest := advanceSlotsAcross_prefix (Nat.le_of_lt below) reachedOk advancedOk
   exact absurd (Nat.le_trans pq (fork_le_of_chainSteps rest)) (Nat.not_le_of_lt before)
@@ -602,7 +604,7 @@ private theorem attesterSlashing_accepted_of_lifetime {config : Config} {checks 
     {budget epochs lastEpoch startEpoch blocks : Nat}
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
     (fits : startEpoch + epochs ≤ lastEpoch)
-    (covers : step.Covers preset limits start budget epochs)
+    (covers : step.Covers preset limits start budget epochs x.fork)
     (withdrawable : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
     (holds : ChainHolds config start step budget startEpoch blocks x.state)
@@ -836,8 +838,8 @@ theorem processAttesterSlashing_single_slashed_or_accepted_at {config : Config}
     {budget epochs lastEpoch startEpoch blocks : Nat}
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
     (fits : startEpoch + epochs ≤ lastEpoch)
-    -- The step covers the limits.
-    (covers : step.Covers preset limits start budget epochs)
+    -- The block is at the fork of `x`, so only that fork needs coverage.
+    (covers : step.Covers preset limits start budget epochs x.fork)
     -- The withdrawal delay is positive.
     (withdrawable : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- An increment is at most the least balance to activate.

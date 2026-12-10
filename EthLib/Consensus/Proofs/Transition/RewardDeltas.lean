@@ -135,7 +135,7 @@ theorem addFlagDelta_getD_self {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.lengt
         --
         -- That share is the participating increments over the active increments.
         (next.1.getD index.toNat 0).toNat = (deltas.1.getD index.toNat 0).toNat +
-          (if leak then 0 else base.toNat * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat *
+          (if leak then 0 else base.toNat * (participationFlagWeight fork flagIndex).toNat *
             participatingIncrements.toNat / (activeIncrements.toNat * WEIGHT_DENOMINATOR.toNat)) ∧
         next.2.getD index.toNat 0 = deltas.2.getD index.toNat 0) ∧
       -- A validator that did not set the flag pays the rounded weight of its base reward.
@@ -145,7 +145,7 @@ theorem addFlagDelta_getD_self {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.lengt
         next.1.getD index.toNat 0 = deltas.1.getD index.toNat 0 ∧
         (next.2.getD index.toNat 0).toNat = (deltas.2.getD index.toNat 0).toNat +
           (if flagIndex.val.toUInt64 = TIMELY_HEAD_FLAG_INDEX then 0
-            else base.toNat * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat /
+            else base.toNat * (participationFlagWeight fork flagIndex).toNat /
               WEIGHT_DENOMINATOR.toNat)) := by
   obtain ⟨base, baseOk⟩ := addFlagDelta_base computed
   refine ⟨base, baseOk, fun set => ?_, fun unset => ?_⟩
@@ -224,8 +224,8 @@ theorem getFlagIndexDeltas_getD {altair : .altair ≤ fork}
       getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
         (getPreviousEpoch state) = .ok participating ∧
       getTotalBalance state participating = .ok participatingBalance ∧
-      getTotalActiveBalance state = .ok total ∧
-      -- From PQ the base reward reads the active and reserve balances together.
+      flagRewardBalance state = .ok total ∧
+      -- From PQ the base reward reads all current active stake.
       getBaseRewardTotal config state = .ok baseTotal ∧
       ∀ j (inside : j < state.validators.data.size), ∃ eligible,
         eligibleAtPosition state state.validators.data[j] j = eligible ∧
@@ -246,7 +246,7 @@ theorem getFlagIndexDeltas_getD {altair : .altair ≤ fork}
             --
             -- The quotient rounds down.
             (rewards.getD j 0).toNat = (if leak then 0 else
-              base.toNat * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat *
+              base.toNat * (participationFlagWeight fork flagIndex).toNat *
                 (participatingBalance.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) /
                 (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
                   WEIGHT_DENOMINATOR.toNat)) ∧
@@ -260,7 +260,7 @@ theorem getFlagIndexDeltas_getD {altair : .altair ≤ fork}
           -- For the head flag it pays nothing.
           (j.toUInt64 ∉ participating → rewards.getD j 0 = 0 ∧
             (penalties.getD j 0).toNat = (if flagIndex.val.toUInt64 = TIMELY_HEAD_FLAG_INDEX then 0
-              else base.toNat * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat /
+              else base.toNat * (participationFlagWeight fork flagIndex).toNat /
                 WEIGHT_DENOMINATOR.toNat))) := by
   have whole := computed
   simp only [getFlagIndexDeltas, bind_ok_iff, liftAccessor_ok] at computed
@@ -1347,7 +1347,9 @@ theorem penaltyEntries_le (altair : .altair ≤ fork) (indexable : state.Registr
         -- So applying them together can only raise the bound.
         (source.2.getD j 0).toNat + (target.2.getD j 0).toNat + (head.2.getD j 0).toNat +
             (inactivity.2.getD j 0).toNat ≤
-          base.toNat * (TIMELY_SOURCE_WEIGHT.toNat + TIMELY_TARGET_WEIGHT.toNat) /
+          base.toNat *
+              ((participationFlagWeight fork ⟨0, by decide⟩).toNat +
+                (participationFlagWeight fork ⟨1, by decide⟩).toNat) /
               WEIGHT_DENOMINATOR.toNat +
             state.validators.data[j].effectiveBalance.toNat *
               (((state.inactivityScores altair).data[j]?.map UInt64.toNat).getD 0) /
@@ -1392,14 +1394,16 @@ theorem penaltyEntries_le (altair : .altair ≤ fork) (indexable : state.Registr
     obtain rfl : base = base₃ := Except.ok.inj (baseOk.symm.trans baseOk₃)
     -- A missed source or target costs its weight, and a missed head costs nothing.
     have sourceLe : (sourcePenalties.getD j 0).toNat ≤
-        base.toNat * TIMELY_SOURCE_WEIGHT.toNat / WEIGHT_DENOMINATOR.toNat := by
+        base.toNat * (participationFlagWeight fork ⟨0, by decide⟩).toNat /
+          WEIGHT_DENOMINATOR.toNat := by
       by_cases mem : j.toUInt64 ∈ sourced
       · obtain ⟨_, _, _, penalty⟩ := sourceIn mem
         rw [penalty]
         exact Nat.zero_le _
       · exact Nat.le_of_eq (by rw [(sourceOut mem).2]; rfl)
     have targetLe : (targetPenalties.getD j 0).toNat ≤
-        base.toNat * TIMELY_TARGET_WEIGHT.toNat / WEIGHT_DENOMINATOR.toNat := by
+        base.toNat * (participationFlagWeight fork ⟨1, by decide⟩).toNat /
+          WEIGHT_DENOMINATOR.toNat := by
       by_cases mem : j.toUInt64 ∈ targeted
       · obtain ⟨_, _, _, penalty⟩ := targetIn mem
         rw [penalty]
@@ -1425,8 +1429,10 @@ theorem penaltyEntries_le (altair : .altair ≤ fork) (indexable : state.Registr
         rw [penalty, found]
         exact Nat.le_refl _
     refine ⟨base, by exact eligibleOk, by exact baseOk, ?_⟩
-    have split := Nat.div_add_div_le_add_div (x := base.toNat * TIMELY_SOURCE_WEIGHT.toNat)
-      (y := base.toNat * TIMELY_TARGET_WEIGHT.toNat) (z := WEIGHT_DENOMINATOR.toNat)
+    have split := Nat.div_add_div_le_add_div
+      (x := base.toNat * (participationFlagWeight fork ⟨0, by decide⟩).toNat)
+      (y := base.toNat * (participationFlagWeight fork ⟨1, by decide⟩).toNat)
+      (z := WEIGHT_DENOMINATOR.toNat)
     rw [← Nat.mul_add] at split
     omega
 

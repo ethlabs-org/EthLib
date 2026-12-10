@@ -69,7 +69,7 @@ variable {preset : Preset} {fork : Fork}
 theorem names_nodup : (names fork).Nodup := by
   have all : (["deposits", "withdrawals", "consolidations", "builder_deposits",
       "builder_exits", "validator_pq_registrations", "builder_pq_registrations",
-      "voluntary_exits", "validator_preregistrations"] :
+      "validator_preregistrations", "voluntary_exits"] :
       List String).Nodup := by decide
   exact all.sublist
     ((((List.Sublist.refl _).append (sinceNames_sublist _)).append (sinceNames_sublist _)).append
@@ -255,7 +255,7 @@ theorem getExecutionRequestsList_exists_ok {preset : Preset} {fork : Fork}
       · have heze : Fork.hegota ≤ fork := Nat.le_trans (by decide) pq
         simp only [SszFields.descs, SszFields.toValues, gloas, heze, pq, ↓reduceIte, ↓reduceDIte,
           List.zip_cons_cons, List.forall_mem_cons] at each
-        obtain ⟨d, w, c, bd, be, vr, br, exits, prereg, -⟩ := each
+        obtain ⟨d, w, c, bd, be, vr, br, prereg, exits, -⟩ := each
         simp only [ExecutionRequests.typedLists, gloas, heze, pq, ↓reduceDIte, List.cons_append,
           List.nil_append, List.forall_mem_cons]
         exact ⟨SszType.serialize_exists_ok_of_representable d,

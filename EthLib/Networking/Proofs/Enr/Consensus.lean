@@ -32,18 +32,20 @@ theorem serialize_size {e : EnrForkId} {data : ByteArray} (h : SszType.serialize
     data.size = 16 :=
   SszType.serialize_size (by decide) h
 
-/-- A key that exists at a fork exists at every later fork. -/
-theorem keysAt_mono {f g : Fork} {k : ConsensusKey} (hfg : f ≤ g) (hk : k ∈ keysAt f) :
+/-- A key persists at later forks unless PQ removes it. -/
+theorem keysAt_mono {f g : Fork} {k : ConsensusKey} (hfg : f ≤ g) (hk : k ∈ keysAt f)
+    (kept : k ≠ .syncnets ∨ g < .pq) :
     k ∈ keysAt g := by
-  simp only [keysAt, List.mem_filter, decide_eq_true_eq] at hk ⊢
-  exact ⟨hk.1, Nat.le_trans hk.2 hfg⟩
+  have known : k.atFork f := of_decide_eq_true (List.mem_filter.mp hk).2
+  exact List.mem_filter.mpr ⟨(List.mem_filter.mp hk).1,
+    decide_eq_true ⟨Nat.le_trans known.1 hfg, kept⟩⟩
 
 /-- A key that the fork does not know reads as absent. -/
 theorem readAt_before {α : Type} {fork : Fork} {key : ConsensusKey}
     {read : Except EntryError (Option α)} {v : Option α} (h : readAt fork key read = .ok v)
     (hf : fork < key.since) : v = none := by
-  have : ¬ key.since ≤ fork := Nat.not_le.mpr hf
-  simp only [readAt, this, ite_false, pure, Except.pure, Except.ok.injEq] at h
+  have absent : ¬ key.atFork fork := fun known => (Nat.not_le.mpr hf) known.1
+  simp only [readAt, absent, ite_false, pure, Except.pure, Except.ok.injEq] at h
   exact h.symm
 
 /-- A key that the fork requires reads as present. -/
@@ -102,6 +104,14 @@ theorem readEntries_syncnets {count : UInt64} {fork : Fork} {r : Enr}
     {e : ConsensusEntries count}
     (h : readEntries count fork r = .ok e) (hf : fork < .altair) : e.syncnets = none :=
   readAt_before (readEntries_ok h).1 hf
+
+/-- From PQ, a node reads no sync committee subnets. -/
+theorem readEntries_syncnets_of_pq {count : UInt64} {fork : Fork} {r : Enr}
+    {e : ConsensusEntries count}
+    (h : readEntries count fork r = .ok e) (pq : .pq ≤ fork) : e.syncnets = none := by
+  have read := (readEntries_ok h).1
+  have before : ¬ fork < Fork.pq := Nat.not_lt.mpr pq
+  simpa [readAt, ConsensusKey.atFork, before, pure, Except.pure] using read.symm
 
 /-- From Fulu on, a record that a node accepts has a custody group count and a next fork digest.
 

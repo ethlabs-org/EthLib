@@ -39,19 +39,10 @@ In the first two epochs it changes nothing, so there the two must already be equ
 theorem JustifiedEarly.previousJustified_of_justification (early : JustifiedEarly state)
     (computed : processJustificationAndFinalization state = .ok after) :
     after.previousJustifiedCheckpoint = state.currentJustifiedCheckpoint := by
-  by_cases first : getCurrentEpoch state ≤ GENESIS_EPOCH + 1
-  · rw [processJustificationAndFinalization_early_eq first computed]
-    exact early first
-  unfold processJustificationAndFinalization at computed
-  split at computed
-  · unfold processJustificationAndFinalizationAltair at computed
-    simp only [first, ↓reduceIte] at computed
-    simp only [bind_ok_iff, liftAccessor_ok] at computed
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, weighed⟩ := computed
-    exact (weighJustificationAndFinalization_checkpoints weighed).1
-  simp only [bind_ok_iff] at computed
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, weighed⟩ := computed
-  exact (weighJustificationAndFinalization_checkpoints weighed).1
+  rcases processJustificationAndFinalization_reads computed with ⟨first, rfl⟩ |
+    ⟨-, -, -, _, _, _, -, -, -, -, -, weighed⟩
+  · exact early first
+  · exact (weighJustificationAndFinalization_checkpoints weighed).1
 
 /-! ## One slot -/
 

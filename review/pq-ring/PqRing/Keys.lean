@@ -59,7 +59,7 @@ def regsOf (state : BeaconState preset .pq) : List ValidatorPQRegistration :=
 
 /-- The registered PQ data of a validator: the first registration that names it, as
 `get_validator_xmss_pubkey` and `get_validator_vrf_root` read it. -/
-def keyOf (state : BeaconState preset .pq) (index : ValidatorIndex) : Option (Vector UInt8 64) :=
+def keyOf (state : BeaconState preset .pq) (index : ValidatorIndex) : Option (Vector UInt8 72) :=
   ((regsOf state).find? (·.validatorIndex == index)).map (·.pqData)
 
 /-- The activation eligibility epoch of a validator, `FAR_FUTURE_EPOCH` past the registry. -/
@@ -467,14 +467,13 @@ theorem KStep.of_processRegistryUpdates (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH
 
 /-! ## The new-validator branch of `apply_pending_deposit` at ff6b25d3e (beacon-chain.md:1777–1797) -/
 
-/-- The XMSS key of a deposit's 48-byte key field, bytes 16 to 47. -/
-def depositXmssKey (deposit : PendingDeposit) : Bytes32 :=
-  Vector.ofFn fun i : Fin 32 => deposit.pubkey.bytes[16 + i.val]
+/-- The XMSS key of a deposit's 48-byte key field, bytes 12 to 47. -/
+def depositXmssKey (deposit : PendingDeposit) : XMSSPubkey :=
+  PqDepositIdentity.xmssPubkeyOf deposit.pubkey
 
-/-- `Bytes64(xmss_pubkey + deposit.signature[:32])`: the key, then the VRF root. -/
-def depositPqData (deposit : PendingDeposit) : Vector UInt8 64 :=
-  Vector.ofFn fun i : Fin 64 =>
-    if h : i.val < 32 then deposit.pubkey.bytes[16 + i.val] else deposit.signature[i.val - 32]
+/-- `Bytes72(xmss_pubkey + deposit.signature[:36])`: the key, then the VRF root. -/
+def depositPqData (deposit : PendingDeposit) : Vector UInt8 72 :=
+  PqDepositIdentity.depositPqData deposit
 
 /-- `if is_xmss_deposit: ...`: the registration of the new validator, unless its key is
 registered. -/

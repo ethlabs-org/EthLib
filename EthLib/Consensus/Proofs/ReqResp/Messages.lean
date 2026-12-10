@@ -81,11 +81,11 @@ theorem parse?_toString (protocol : ReqRespProtocol) {version : Nat} (positive :
 /-- Every protocol ID of a fork parses back to itself. -/
 theorem parse?_protocolIds {fork : Fork} {id : ProtocolId} (mem : id ∈ protocolIds fork) :
     ProtocolId.parse? id.toString = some id := by
-  have bounds : 0 < id.version ∧ id.version ≤ 3 := by
+  have bounds : 0 < id.version ∧ id.version ≤ 4 := by
     unfold protocolIds at mem
     simp only [List.mem_flatMap, List.mem_map] at mem
     obtain ⟨protocol, _, version, member, rfl⟩ := mem
-    show 0 < version ∧ version ≤ 3
+    show 0 < version ∧ version ≤ 4
     cases protocol <;> simp only [ReqRespProtocol.versions] at member <;>
       repeat' (split at member)
     all_goals simp at member
@@ -115,7 +115,7 @@ theorem toString_injective {fork : Fork} {a b : ProtocolId} (left : a ∈ protoc
 
 /-- The metadata of a version is that of the first fork from Phase 0 whose metadata protocol has it.
 
-So version 1 carries the metadata of Phase 0, version 2 that of Altair, and version 3 that of Fulu.
+The successive metadata versions start at Phase 0, Altair, Fulu and PQ.
 -/
 theorem metadataFork_eq_some_iff {version : Nat} {fork : Fork} :
     metadataFork version = some fork ↔
@@ -125,7 +125,7 @@ theorem metadataFork_eq_some_iff {version : Nat} {fork : Fork} :
   constructor
   · intro named
     match version, named with
-    | 1, named | 2, named | 3, named =>
+    | 1, named | 2, named | 3, named | 4, named =>
       simp only [metadataFork, Option.some.injEq] at named
       subst named
       refine ⟨by decide, by decide, fun other => ?_⟩
@@ -134,14 +134,13 @@ theorem metadataFork_eq_some_iff {version : Nat} {fork : Fork} :
     have phase0 := first .phase0 (by decide)
     have altair := first .altair (by decide)
     have fulu := first .fusaka (by decide)
-    have listed : version = 1 ∨ version = 2 ∨ version = 3 := by
+    have pq := first .pq (by decide)
+    have listed : version = 1 ∨ version = 2 ∨ version = 3 ∨ version = 4 := by
       simp only [ReqRespProtocol.versions] at member
-      split at member
-      · simp at member
-        omega
-      · split at member <;> simp at member <;> omega
-    rcases listed with rfl | rfl | rfl <;> cases fork <;>
-      revert started member phase0 altair fulu <;> decide
+      repeat' split at member
+      all_goals simp at member <;> omega
+    rcases listed with rfl | rfl | rfl | rfl <;> cases fork <;>
+      revert started member phase0 altair fulu pq <;> decide
 
 /-- A goodbye code is recovered from the reason it names. -/
 theorem GoodbyeReason.toCode_ofCode (code : UInt64) :
@@ -168,11 +167,11 @@ instance {fork : Fork} : LawfulSszType (Status fork) :=
 
 /-- The field names of the metadata are distinct at every fork. -/
 theorem MetaData.names_nodup (fork : Fork) :
-    (["seq_number", "attnets"] ++ sinceNames .altair fork ["syncnets"] ++
+    (["seq_number", "attnets"] ++ duringNames .altair .pq fork ["syncnets"] ++
       sinceNames .fusaka fork ["custody_group_count"]).Nodup := by
   have all : (["seq_number", "attnets", "syncnets", "custody_group_count"] :
       List String).Nodup := by decide
-  exact all.sublist (((List.Sublist.refl _).append (sinceNames_sublist _)).append
+  exact all.sublist (((List.Sublist.refl _).append (duringNames_sublist _)).append
     (sinceNames_sublist _))
 
 instance : NeZero Networking.Enr.SYNC_COMMITTEE_SUBNET_COUNT := ⟨by decide⟩
@@ -183,7 +182,8 @@ instance {config : Config} {fork : Fork} [NeZero config.ATTESTATION_SUBNET_COUNT
   .container
     ⟨by
       by_cases altair : Fork.altair ≤ fork <;> by_cases fulu : Fork.fusaka ≤ fork <;>
-        simp [sinceNames, SszFields.descs, altair, fulu],
+        by_cases pq : fork < Fork.pq <;>
+        simp [sinceNames, duringNames, SszFields.descs, altair, fulu, pq],
      by simp,
      MetaData.names_nodup fork⟩
     (fun _ => rfl) (fun _ => rfl)

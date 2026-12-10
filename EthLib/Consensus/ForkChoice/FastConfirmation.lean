@@ -232,11 +232,10 @@ def computeCommitteeWeightAndMembers (head : Root) (balanceSource : BeaconState 
     Except ForkChoiceError (Gwei × Option (Std.TreeSet ValidatorIndex)) := do
   -- A range that starts after it ends weighs nothing.
   if startSlot > endSlot then return (0, none)
-  -- From PQ there is no shortcut for a whole epoch, and only the members whose votes fork choice
-  -- counts weigh, as PQ `compute_committee_weight_between_slots` at spec 0272625d3 says.
+  -- The whole-epoch shortcut would count orbit members at PQ (`b9cc5af44`).
   if pq : .pq ≤ fork then
     let participants ← store.getCommitteesBetweenSlots config head startSlot endSlot
-    let voters ← store.getForkChoiceIndices config balanceSource pq
+    let voters ← getForkChoiceIndices balanceSource pq
     let active := participants.toList.filter (voters.contains ·)
     return (← (getTotalBalance balanceSource active).mapError .accessor, some participants)
   -- A range with a whole epoch weighs the total active balance of the source of balances.
@@ -278,12 +277,11 @@ def getNodeSupportBetweenSlots (head : Root) (balanceSource : BeaconState preset
     (nodes : List ForkChoiceNode) (startSlot endSlot : Slot) : Except ForkChoiceError Gwei := do
   -- The members of the committees of the range.
   let participants ← store.getCommitteesBetweenSlots config head startSlot endSlot
-  -- Those not slashed and active in the current epoch of the source of balances.
+  -- Before PQ the registry defines which unslashed participants are active.
   let epoch := getCurrentEpoch balanceSource
-  -- From PQ, those whose votes fork choice counts, as PQ `get_node_support_between_slots` at spec
-  -- 0272625d3 says.
+  -- From PQ `get_node_support_between_slots` at spec b9cc5af44 counts the current core.
   let voters ← if pq : .pq ≤ fork then
-      pure (some (← store.getForkChoiceIndices config balanceSource pq))
+      pure (some (← getForkChoiceIndices balanceSource pq))
     else pure none
   let counted ← participants.toList.filterM fun index => do
     let validator ← validatorAt balanceSource index
@@ -310,10 +308,9 @@ def getEquivocationScoreOf (balanceSource : BeaconState preset fork)
   -- The equivocators of the set that are active in the current epoch of the source of balances.
   let epoch := getCurrentEpoch balanceSource
   let equivocators := participants.toList.filter (· ∈ store.equivocatingIndices)
-  -- From PQ, those whose votes fork choice counts, as PQ `get_equivocation_score` at spec
-  -- 0272625d3 says.
+  -- From PQ `get_equivocation_score` at spec b9cc5af44 reads the current core.
   let active ← if pq : .pq ≤ fork then do
-      let voters ← store.getForkChoiceIndices config balanceSource pq
+      let voters ← getForkChoiceIndices balanceSource pq
       pure (equivocators.filter (voters.contains ·))
     else equivocators.filterM fun index => attestsIn balanceSource index epoch
   -- The sum of their effective balances there.
@@ -323,7 +320,7 @@ def getEquivocationScoreOf (balanceSource : BeaconState preset fork)
 def getEquivocationScore (head : Root) (balanceSource : BeaconState preset fork)
     (startSlot endSlot : Slot) : Except ForkChoiceError Gwei := do
   -- The weight of the equivocators among the members of the committees of the range.
-  store.getEquivocationScoreOf config balanceSource
+  store.getEquivocationScoreOf balanceSource
     (← store.getCommitteesBetweenSlots config head startSlot endSlot)
 
 /-- The largest weight that the adversary can hold in the committees of a range of slots.
@@ -344,7 +341,7 @@ def computeAdversarialWeight (head : Root) (balanceSource : BeaconState preset f
     | some participants => pure participants
     | none => store.getCommitteesBetweenSlots config head startSlot endSlot
   -- Let `Q` be the weight of the equivocators among them.
-  let equivocationScore ← store.getEquivocationScoreOf config balanceSource participants
+  let equivocationScore ← store.getEquivocationScoreOf balanceSource participants
   -- The share less `Q`, or 0 when `Q` is larger.
   return saturatingSub maxAdversarialWeight equivocationScore
 
@@ -478,7 +475,7 @@ def isConfirmedChainSafe (optimistic : OptimisticStore preset fork) (fcr : FastC
   --
   -- Its votes are tallied once, for every block of the chain.
   let source := store.checkpointState fcr.previousEpochObservedJustifiedCheckpoint
-  let tally := source.map (store.tallyVotes config)
+  let tally := source.map store.tallyVotes
   -- Each block of the chain is safe for LMD-GHOST.
   chainRoots.allM fun root => do
     store.isOneConfirmed config optimistic head (← source) (← tally) root
@@ -486,9 +483,12 @@ def isConfirmedChainSafe (optimistic : OptimisticStore preset fork) (fcr : FastC
 /-- An estimate of the votes for the target of the current epoch, from the latest messages. -/
 def getCurrentTargetScore (head : Root) : Except ForkChoiceError Gwei := do
   let target ← store.getCurrentTarget config head
-  -- The validators active and not slashed in the pulled-up state of the head.
+  -- Ring PQ `get_current_target_score` at `bc90a2e25` reads only the core.
   let state ← store.getPulledUpHeadState config head
-  let active ← (getActiveValidatorIndicesChecked state (getCurrentEpoch state)).mapError .accessor
+  let epoch := getCurrentEpoch state
+  let active ← (if pq : .pq ≤ fork then
+    (·.core.data.toList) <$> getAttestingSet state pq epoch
+    else getActiveValidatorIndicesChecked state epoch).mapError .accessor
   let counted ← active.filterM fun index =>
     return !(← validatorAt state index).slashed
   -- The sum of their effective balances there, over those whose latest vote is for the target.
@@ -511,14 +511,32 @@ def computeHonestFfgSupportForCurrentTarget (head : Root) : Except ForkChoiceErr
   let currentEpoch := computeEpochAtSlot preset currentSlot
   -- Let `T` be the total active balance of the pulled-up state of the head.
   let balanceSource ← store.getPulledUpHeadState config head
-  let totalActiveBalance ← (getTotalActiveBalance balanceSource).mapError .accessor
+  let totalActiveBalance ← (if pq : .pq ≤ fork then getTotalCoreBalance balanceSource pq
+    else getTotalActiveBalance balanceSource).mapError .accessor
   -- Let `S` be the estimate of the votes for the target.
   let ffgSupportForCheckpoint ← store.getCurrentTargetScore config head
   -- Let `W` be the weight of the committees of slots `e * SLOTS_PER_EPOCH` to `t - 1`.
   let epochStart ← (computeStartSlotAtEpoch preset currentEpoch).mapError .arith
-  let lastSlot ← (subChecked currentSlot 1).mapError .arith
-  let ffgWeightTillNow ←
-    store.computeCommitteeWeightBetweenSlots config head balanceSource epochStart lastSlot
+  -- Ring PQ counts each earlier committee member once, and only if in the current core.
+  let (ffgWeightTillNow, adversarial) ← (if pq : .pq ≤ fork then do
+    let core ← (getAttestingSet balanceSource pq currentEpoch).mapError .accessor
+    let participants ← if epochStart < currentSlot then
+      store.getCommitteesBetweenSlots config head epochStart (currentSlot - 1)
+      else pure ∅
+    let counted := participants.toList.filter (core.core.data.contains ·)
+    let weight ← sumGwei counted fun i => return (← validatorAt balanceSource i).effectiveBalance
+    pure (weight, do
+      let equivocationScore ← sumGwei (counted.filter (· ∈ store.equivocatingIndices)) fun i =>
+        return (← validatorAt balanceSource i).effectiveBalance
+      let adversarial ← (mulChecked (weight / 100) config.CONFIRMATION_BYZANTINE_THRESHOLD)
+        |>.mapError .arith
+      return saturatingSub adversarial equivocationScore)
+  else do
+    let lastSlot ← (subChecked currentSlot 1).mapError .arith
+    let weight ←
+      store.computeCommitteeWeightBetweenSlots config head balanceSource epochStart lastSlot
+    pure (weight, store.computeAdversarialWeight config head balanceSource epochStart lastSlot)
+    : Except ForkChoiceError (Gwei × Except ForkChoiceError Gwei))
   -- Let `β` be `CONFIRMATION_BYZANTINE_THRESHOLD`.
   --
   -- The honest share of the slots to come is `floor((T - W) / 100) * (100 - β)`.
@@ -526,9 +544,8 @@ def computeHonestFfgSupportForCurrentTarget (head : Root) : Except ForkChoiceErr
   let honestShare ← (subChecked 100 config.CONFIRMATION_BYZANTINE_THRESHOLD).mapError .arith
   let remainingHonestFfgWeight ←
     (mulChecked (remainingFfgWeight / 100) honestShare).mapError .arith
-  -- Let `A` be the adversarial weight of the same slots as `W`.
-  let adversarialWeight ←
-    store.computeAdversarialWeight config head balanceSource epochStart lastSlot
+  -- Read adversarial weight after checking the remaining honest weight.
+  let adversarialWeight ← adversarial
   -- The votes so far less the adversary, `S - A` or 0 when `A` is larger.
   let minHonestFfgSupport := saturatingSub ffgSupportForCheckpoint adversarialWeight
   -- The sum of the two.
@@ -540,7 +557,8 @@ def willNoConflictingCheckpointBeJustified (head : Root) : Except ForkChoiceErro
   if (← store.getCurrentTarget config head) = store.unrealizedJustifiedCheckpoint then return true
   -- Let `T` be the total active balance of the pulled-up state of the head.
   let state ← store.getPulledUpHeadState config head
-  let totalActiveBalance ← (getTotalActiveBalance state).mapError .accessor
+  let totalActiveBalance ← (if pq : .pq ≤ fork then getTotalCoreBalance state pq
+    else getTotalActiveBalance state).mapError .accessor
   -- Let `H` be the honest votes for the target, at the least.
   let honestFfgSupport ← store.computeHonestFfgSupportForCurrentTarget config head
   -- `T < 3H`.
@@ -550,7 +568,8 @@ def willNoConflictingCheckpointBeJustified (head : Root) : Except ForkChoiceErro
 def willCurrentTargetBeJustified (head : Root) : Except ForkChoiceError Bool := do
   -- Let `T` be the total active balance of the pulled-up state of the head.
   let state ← store.getPulledUpHeadState config head
-  let totalActiveBalance ← (getTotalActiveBalance state).mapError .accessor
+  let totalActiveBalance ← (if pq : .pq ≤ fork then getTotalCoreBalance state pq
+    else getTotalActiveBalance state).mapError .accessor
   -- Let `H` be the honest votes for the target, at the least.
   let honestFfgSupport ← store.computeHonestFfgSupportForCurrentTarget config head
   -- `2T ≤ 3H`.
@@ -596,7 +615,7 @@ def findLatestConfirmedDescendant (optimistic : OptimisticStore preset fork)
   --
   -- Its votes are tallied once, for both walks.
   let source := store.checkpointState fcr.currentEpochObservedJustifiedCheckpoint
-  let tally := source.map (store.tallyVotes config)
+  let tally := source.map store.tallyVotes
   let mut confirmedRoot := latestConfirmedRoot
   -- The blocks of the previous epoch.
   let previousEpochOk ← do

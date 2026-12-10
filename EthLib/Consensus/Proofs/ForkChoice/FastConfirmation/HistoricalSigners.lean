@@ -51,7 +51,7 @@ private theorem counted_stake_large {anchor : Store preset fork} {g : ForkedBeac
     (upper : (getCurrentEpoch counted).toNat ≤ horizon.toNat + 1) :
     3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
       2 * stake (fun index => balanceAt counted index.toNat)
-        (getActiveValidatorIndices counted (getCurrentEpoch counted)).toFinset := by
+        (justificationVoters counted (getCurrentEpoch counted)).toFinset := by
   have reached := e.forwardReachableWith
     (fun u hu => (start u hu) ▸ Store.ForwardReachableWith.anchor anchored) k w honest
   have early : ∀ next ∈ config.nextFork fork, ∀ ⦃root : Root⦄ ⦃state : BeaconState preset fork⦄,
@@ -66,7 +66,7 @@ private theorem counted_stake_large {anchor : Store preset fork} {g : ForkedBeac
   -- Distinct keys make the stake of the keys that of the indices.
   · -- A pull-up: the terminal floor, with distinct keys.
     have floor := terminal w honest k bound root counted held upper later
-    rw [stake_activeKeys_eq (reached.pubkeysDistinct_of_blockState (UInt64.le_of_eq anchorSlot)
+    rw [stake_justificationKeys_eq (reached.pubkeysDistinct_of_blockState (UInt64.le_of_eq anchorSlot)
       (absent w honest k bound) early pre genesis held)] at floor
     exact floor
   -- An epoch step on the way to a held child counts in an epoch call of the run to that child.
@@ -106,7 +106,7 @@ theorem Execution.justifiedSigned_at [DecidablePred (· ∈ J)] {anchor : Store 
     (p : ValidatorIndex → Prop) [DecidablePred p]
     -- The set misses the count when the quorum voters outside it hold less than two thirds.
     --
-    -- Those two thirds are of the total active balance.
+    -- Those two thirds are of the current core balance at PQ and the total active balance before PQ.
     --
     -- That bound must hold for each state that the store counts in.
     (fewCounted : ∀ (root : Root) (base state : BeaconState preset fork) (total : Gwei),
@@ -122,7 +122,7 @@ theorem Execution.justifiedSigned_at [DecidablePred (· ∈ J)] {anchor : Store 
       (getCurrentEpoch state).toNat ≤
         ((e.world k).state w).justifiedCheckpoint.epoch.toNat + 1 →
       (getCurrentEpoch state).toNat ≤ horizon.toNat →
-      getTotalActiveBalance state = .ok total →
+      (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total →
       3 * stake (fun v => balanceAt state v.toNat) {v ∈ quorumVoters state | ¬p v} <
         2 * total.toNat) :
     ∃ v, p v ∧ ∃ i, (e.world i).time ≤ (e.world k).time ∧ ∃ m ∈ (e.world i).sent, ∃ data,
@@ -255,7 +255,7 @@ theorem Execution.justifiedSigned_at [DecidablePred (· ∈ J)] {anchor : Store 
       ((e.world k).state w).blockStates[r]? = some s → (getCurrentEpoch s).toNat ≤ horizon.toNat :=
     fun found => Nat.le_trans (UInt64.le_iff_toNat_le.mp (stateBound _ _ found))
       (UInt64.le_iff_toNat_le.mp horizonBound)
-  have few : ∀ total, getTotalActiveBalance counted = .ok total →
+  have few : ∀ total, (if pq : .pq ≤ fork then getTotalCoreBalance counted pq else getTotalActiveBalance counted) = .ok total →
       3 * stake (fun index => balanceAt counted index.toNat)
         {v ∈ quorumVoters counted | ¬p v} < 2 * total.toNat := by
     intro total totalOk

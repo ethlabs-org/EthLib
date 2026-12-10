@@ -55,8 +55,8 @@ theorem activation_le_of_active {g : ForkedBeaconState preset}
     (found : pulled.validators.data[v.toNat]? = some w) :
     w.activationEpoch.toNat ≤ (getCurrentEpoch counted).toNat := by
   have finalized := UInt64.le_iff_toNat_le.mp h.finalized
-  obtain ⟨u, foundU, activeU⟩ := Internal.active_of_activeVoters h.countedIndexable h.beforePq
-      member
+  obtain ⟨u, foundU, activeU⟩ := Internal.active_of_activeVoters h.countedIndexable
+      (.of_lt h.beforePq _) member
   have activeAtC : isActiveAt counted (getCurrentEpoch counted) v.toNat = true :=
     isActiveAt_eq_true_iff.mpr ⟨u, foundU, activeU⟩
   have activeAtR : isActiveAt pulled (getCurrentEpoch counted) v.toNat = true := by
@@ -81,7 +81,8 @@ theorem glue_quorum (h : Setting config checks g split fin pulled anc counted V)
     Array.getElem?_eq_getElem inside
   have flag : ((counted.validators.data[v.toNat]?).map (·.slashed)).getD true = false := by
     simpa [slashedFlagAt, found] using unslashed
-  simp only [countedQuorum, quorumVoters, Finset.mem_filter, List.mem_toFinset, List.mem_append]
+  simp only [countedQuorum, quorumVoters, Finset.mem_filter, List.mem_toFinset, List.mem_append,
+    justificationVoters, dite_eq_right (show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt h.beforePq)]
   exact ⟨.inl listed, flag⟩
 
 /-- The two costs of V keys are the fall of those active in C and the stake of the others. -/
@@ -2195,8 +2196,8 @@ theorem joinedKeys_class {g : ForkedBeaconState preset}
   obtain ⟨finSplit, -, later, near, below, farNat, succNat, -⟩ := Internal.setting_epochs
     h
   -- The records of the key at R and at C, and the activity they give.
-  obtain ⟨u, foundU, activeU⟩ := Internal.active_of_activeVoters h.countedIndexable h.beforePq
-      memberAC
+  obtain ⟨u, foundU, activeU⟩ := Internal.active_of_activeVoters h.countedIndexable
+      (.of_lt h.beforePq _) memberAC
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at activeU
   have uAct := UInt64.le_iff_toNat_le.mp activeU.1
   have uExit := UInt64.lt_iff_toNat_lt.mp activeU.2
@@ -2503,7 +2504,8 @@ theorem previousOnlyKeys_previous_only (h : Setting config checks g split fin pu
   have within := BeaconState.registryWithinLimit_of_lt h.early counted
   have inK5 := Finset.mem_filter.mp member
   simp only [countedQuorum, quorumVoters, Finset.mem_filter, List.mem_toFinset,
-    List.mem_append] at inK5
+    List.mem_append, justificationVoters,
+    dite_eq_right (show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt h.beforePq)] at inK5
   obtain ⟨⟨listed, -⟩, notActive, -⟩ := inK5
   have notCurrent : v ∉ getActiveValidatorIndices counted (getCurrentEpoch counted) := fun now =>
     notActive (by simpa [countedActiveVoters, activeVoters] using now)

@@ -104,12 +104,13 @@ def consensusPairs {count : UInt64} (config : Config) (genesisValidatorsRoot : R
   --
   -- The order is `attnets`, `cgc`, `eth2`, `nfd`, `syncnets`.
   --
-  -- `cgc` and `nfd` come only when the node writes the Fulu entries, and `syncnets` from Altair.
+  -- `cgc` and `nfd` come only when the node writes the Fulu entries.
+  -- Ring spec `c2c712dc8` keeps `syncnets` only from Altair until PQ.
   return [(key .attnets, .bytes attnets)] ++
     (if fulu then [(key .cgc, Serialization.Rlp.Codec.toItem cgc)] else []) ++
     [(key .eth2, .bytes eth2)] ++
     (if fulu then [(key .nfd, .bytes ⟨nfd⟩)] else []) ++
-    (if .altair ≤ fork then [(key .syncnets, .bytes syncnets)] else [])
+    (if ConsensusKey.syncnets.atFork fork then [(key .syncnets, .bytes syncnets)] else [])
 
 /-- Whether a node may disconnect from a peer for their fork entries, at an epoch.
 

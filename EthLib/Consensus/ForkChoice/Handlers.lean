@@ -274,7 +274,7 @@ def isValidPtcMessageXmssSignature (config : Config) (checks : SignatureChecks)
     (some (computeEpochAtSlot preset message.data.slot))).mapError .accessor
   let signingRoot ← (computeSigningRoot message.data domain).mapError .ssz
   let pubkey := getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) message.validatorIndex
-  return checks.xmssVerify pubkey signingRoot (message.xmssSignature pq)
+  return checks.xmssVerify pubkey (pqSigningMessage signingRoot) (message.xmssSignature pq)
 
 namespace Store
 

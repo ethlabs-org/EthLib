@@ -21,7 +21,7 @@ The effective balance that enters stays within the entry budget.
 
 The budget is `get_core_entry_churn_limit` per epoch, plus what the leaving core validators held.
 
-During an inactivity leak no validator enters.
+During an inactivity leak no validator enters unless the retained core is empty.
 
 The orbit is `ORBIT_SIZE` of the other candidates, drawn uniformly.
 
@@ -59,9 +59,9 @@ def getBaseRewardTotal (_config : Config) (state : BeaconState preset fork) :
     Except AccessorError Gwei :=
   if .pq ≤ fork then getTotalActiveStake state else getTotalActiveBalance state
 
-/-- PQ `get_core_entry_churn_limit`, at spec b46f3d41e: half the consolidation churn.
+/-- PQ `get_core_entry_churn_limit` at spec `0067c1d0b`: half the consolidation churn.
 
-It is the effective balance that may enter the core per epoch by displacement.
+It budgets the effective balance that can displace the core's last-ranked validators each epoch.
 
 The entry budget of `update_core` adds what the leaving core validators held. -/
 def getCoreEntryChurnLimit (config : Config) (state : BeaconState preset fork) :
@@ -73,52 +73,69 @@ def effectiveBalanceAt (state : BeaconState preset fork) (index : ValidatorIndex
     Except AccessorError Gwei := do
   return (← getValidator state index).effectiveBalance
 
-/-- PQ `get_core_entrants`, at spec 0272625d3: the candidates outside the core that are not
-exiting, largest effective balance first, the lowest index first on a tie. -/
-def getCoreEntrants (state : BeaconState preset fork) (core candidates : List ValidatorIndex) :
+/-- Compute the PQ core rank when the validator's effective balance is already known. -/
+def coreRank (state : BeaconState preset fork) (epoch : Epoch) (index : ValidatorIndex)
+    (balance : Gwei) : Except AccessorError (Gwei × Nat × ValidatorIndex) := do
+  let seed ← getSeed state epoch DOMAIN_ORBIT
+  let deficit ← liftArith (subChecked preset.MAX_EFFECTIVE_BALANCE_PQ balance)
+  -- The tie uses the first eight hash bytes as a little-endian integer.
+  let hash := Cryptography.Hash.Sha256.hash32
+    ⟨seed.toArray ++ (ByteOrder.toLE 8 index.toNat).toArray⟩
+  let tie := ByteOrder.ofLE (Vector.ofFn fun i : Fin 8 => hash[i.val]'(by omega))
+  return (deficit, tie, index)
+
+/-- Ring PQ `get_core_rank` at a8b0e5ed6: higher balance, then lower hash, then lower index. -/
+def getCoreRank (state : BeaconState preset fork) (epoch : Epoch) (index : ValidatorIndex) :
+    Except AccessorError (Gwei × Nat × ValidatorIndex) := do
+  coreRank state epoch index (← effectiveBalanceAt state index)
+
+/-- Compare the balance deficit, seed hash and index in that order. -/
+def coreRankBefore : (Gwei × Nat × ValidatorIndex) → (Gwei × Nat × ValidatorIndex) → Bool
+  | (a, h, i), (b, k, j) => a < b || (a == b && (h < k || (h == k && i < j)))
+
+/-- Ring PQ `get_core_entrants` at a8b0e5ed6: rank the candidates outside the core that can enter.
+
+Only candidates that have not started to exit are ranked. -/
+def getCoreEntrants (state : BeaconState preset fork) (epoch : Epoch)
+    (core candidates : List ValidatorIndex) :
     Except AccessorError (List ValidatorIndex) := do
   let entrants ← candidates.filterMapM fun index => do
     if core.contains index then return none
     let validator ← getValidator state index
-    return if validator.exitEpoch == FAR_FUTURE_EPOCH then
-      some (validator.effectiveBalance, index) else none
-  -- `key=lambda index: (-effective_balance, index)`.
-  return (entrants.mergeSort fun (b, i) (c, j) => c < b || (b == c && i ≤ j)).map (·.2)
+    if validator.exitEpoch != FAR_FUTURE_EPOCH then return none
+    return some (← coreRank state epoch index validator.effectiveBalance)
+  return (entrants.mergeSort fun a b => !coreRankBefore b a).map (·.2.2)
 
-/-- PQ `get_lowest_balance_core_validator`, at spec 0272625d3: the core validator with the lowest
-effective balance, the highest index on a tie.
+/-- Ring PQ `get_lowest_balance_core_validator` at a8b0e5ed6: the last validator in rank order.
 
-Python's `min` of an empty core raises; here it is an error. -/
-def getLowestBalanceCoreValidator (state : BeaconState preset fork) (core : List ValidatorIndex) :
+Python's `max` of an empty core raises; here it is an error. -/
+def getLowestBalanceCoreValidator (state : BeaconState preset fork) (epoch : Epoch)
+    (core : List ValidatorIndex) :
     Except AccessorError ValidatorIndex := do
-  let ranked ← core.mapM fun index => return (← effectiveBalanceAt state index, index)
+  let ranked ← core.mapM (getCoreRank state epoch)
   match ranked with
   | [] => throw .emptyCore
   | first :: rest =>
-    -- `key=lambda index: (effective_balance, -index)`.
-    return (rest.foldl (fun (b, i) (c, j) => if c < b || (c == b && i < j) then (c, j) else (b, i))
-      first).2
+    return (rest.foldl (fun a b => if coreRankBefore a b then b else a) first).2.2
 
-/-- PQ `can_enter_core`, at spec b46f3d41e: the validator can enter the core.
+/-- Ring PQ `can_enter_core` at a8b0e5ed6: the validator can enter a free seat or outrank one.
 
-The core has a free seat (`len(core) < CORE_SIZE`).
-
-Or its lowest-balance validator has a lower effective balance. -/
-def canEnterCore (config : Config) (state : BeaconState preset fork) (core : List ValidatorIndex)
-    (index : ValidatorIndex) : Except AccessorError Bool := do
+In a full core it must rank before the last validator. -/
+def canEnterCore (config : Config) (state : BeaconState preset fork) (epoch : Epoch)
+    (core : List ValidatorIndex) (index : ValidatorIndex) : Except AccessorError Bool := do
   if core.length < config.CORE_SIZE.toNat then return true
-  let lowest ← getLowestBalanceCoreValidator state core
-  return (← effectiveBalanceAt state lowest) < (← effectiveBalanceAt state index)
+  let lowest ← getLowestBalanceCoreValidator state epoch core
+  return coreRankBefore (← getCoreRank state epoch index) (← getCoreRank state epoch lowest)
 
 /-- PQ `enter_core`, at spec b46f3d41e: the core with the validator added.
 
 When the core is full (`len(core) >= CORE_SIZE`), the validator replaces the lowest-balance one.
 
 The core is a list without repeats, standing for the spec's set. -/
-def enterCore (config : Config) (state : BeaconState preset fork) (core : List ValidatorIndex)
-    (index : ValidatorIndex) : Except AccessorError (List ValidatorIndex) := do
+def enterCore (config : Config) (state : BeaconState preset fork) (epoch : Epoch)
+    (core : List ValidatorIndex) (index : ValidatorIndex) : Except AccessorError (List ValidatorIndex) := do
   if core.length < config.CORE_SIZE.toNat then return core.insert index
-  return (core.erase (← getLowestBalanceCoreValidator state core)).insert index
+  return (core.erase (← getLowestBalanceCoreValidator state epoch core)).insert index
 
 /-- The loop of PQ `update_core` over the entrants, at spec b46f3d41e, from a core and a budget.
 
@@ -131,18 +148,18 @@ It returns the core and the value that `core_entry_balance` takes.
 That value is the budget kept for an entrant that waits (`balance > budget`).
 
 It is 0 when the entrants run out or one cannot enter the core (`break`). -/
-def admitEntrants (config : Config) (state : BeaconState preset fork) :
+def admitEntrants (config : Config) (state : BeaconState preset fork) (epoch : Epoch) :
     List ValidatorIndex → List ValidatorIndex → Gwei →
       Except AccessorError (List ValidatorIndex × Gwei)
   | core, [], _ => return (core, 0)
   | core, index :: rest, budget => do
-    if !(← canEnterCore config state core index) then return (core, 0)
+    if !(← canEnterCore config state epoch core index) then return (core, 0)
     let balance ← effectiveBalanceAt state index
     -- Keep the budget for the entrant that waits.
     if budget < balance then return (core, budget)
-    let core ← enterCore config state core index
+    let core ← enterCore config state epoch core index
     -- `balance ≤ budget`, so the subtraction does not wrap.
-    admitEntrants config state core rest (budget - balance)
+    admitEntrants config state epoch core rest (budget - balance)
 
 /-- `is_in_inactivity_leak` as `update_core` reads it: the finality delay, from the previous
 epoch, exceeds `MIN_EPOCHS_TO_INACTIVITY_PENALTY`. The same test as `isInInactivityLeak`, with an
@@ -157,7 +174,7 @@ It returns the core of an epoch, sorted, and the state with `core_entry_balance`
 
 The core is the previous core, less the validators that are no longer candidates.
 
-The entrants that fill its free seats or outrank its lowest-balance validators join it.
+The entrants that fill its free seats or outrank its last-ranked validators join it (`5c920fa96`).
 
 They stay within the entry budget.
 
@@ -180,16 +197,16 @@ def updateCore (config : Config) (state : BeaconState preset fork) (pq : .pq ≤
   let left := (previous.data.toList.filter (!core.contains ·)).eraseDups
   let departed ← left.foldlM (fun sum index => do
     liftArith (addChecked sum (← effectiveBalanceAt state index))) 0
-  -- No entrants while finality is stalled.
-  if ← inInactivityLeak state then
+  -- Ring PQ `update_core` at `bc90a2e25` lets entrants refill an empty core during a leak.
+  if (← inInactivityLeak state) && !core.isEmpty then
     let kept ← liftArith (addChecked (state.coreEntryBalance pq) departed)
     -- Since spec 56c37e91b the leak banks at most one seat's worth.
     let kept := min kept preset.MAX_EFFECTIVE_BALANCE_PQ
     return ({ state with coreEntryBalance := fun _ => kept }, core.mergeSort)
   let budget ← liftArith (addChecked (← liftArith (addChecked (state.coreEntryBalance pq)
     (← getCoreEntryChurnLimit config state))) departed)
-  let entrants ← getCoreEntrants state core candidates
-  let (core, kept) ← admitEntrants config state core entrants budget
+  let entrants ← getCoreEntrants state epoch core candidates
+  let (core, kept) ← admitEntrants config state epoch core entrants budget
   return ({ state with coreEntryBalance := fun _ => kept }, core.mergeSort)
 
 /-- PQ `compute_orbit`, at spec 0272625d3 (WIP mirror of pq-fast/gloas-min-ring 0272625d3):
