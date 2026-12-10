@@ -3354,7 +3354,7 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
 
 ## The Apriori readers take the cap order (r611)
 
-- **Status: unbuilt on pq-ring 19700f1aa.** Every module this entry names stops at IntervalBounds :2114/:2165 (L6's ruled sites); their focused builds stubbed those two sites, so none counts as elaborated (r940). Cross-family review pending (r890).
+- **Status (r940), at pq-ring f0435968e:** `Apriori.Ceiling` (with `slashing_step_count_le` and `totalActive_exists`) and `Apriori.Whistleblower` (with `slashing_credits_le`) elaborate, unstubbed `--wfail` green (job 57, r611-readers 4004ec366, identical files). PinDriftBound/CreditBudgets, which reads `totalActive_exists`, and the `slashing_credits_le` readers PinDriftBound/ExitCharges and HeaderSupplies are **unbuilt on pq-ring f0435968e**, blocked by Apriori/Contracts/Cohorts (its Ledger call sites; lane D's a87213d59). Cross-family review pending (r890).
 - `Apriori.Ceiling.slashing_step_count_le` and `Apriori.Whistleblower.slashing_credits_le` take `caps : CapOrder preset` in place of `compounding : MIN_ACTIVATION_BALANCE ≤ MAX_EFFECTIVE_BALANCE_ELECTRA` (form #14/7574126670), since `Step.balanceEvents_sites` takes `caps` (r611). Conclusions unchanged; every reader has `caps` in scope.
 - `Apriori.Ceiling.totalActive_exists` takes `inRange : AttestingSetsInRange s` and `held : AttestingSetHeld s (getCurrentEpoch s)` (form #14/7575539056): from PQ the active indices are the attesting set's members. Its reader, PinDriftBound/CreditBudgets, is before PQ and passes `.of_lt`.
 
