@@ -158,13 +158,14 @@ private theorem advanceSlotsAcross_chain
         ∀ upgrading, UpgradesPass config checks ⟨f.fork, advanced⟩ upgrading →
           upgradeDue config upgrading = true →
           ∀ pre : BeaconState preset .hegota, upgrading = ⟨.hegota, pre⟩ →
-            PqUpgradeTotal config pre) ∧
+            ∃ post, upgradeToPq config pre = .ok post) ∧
       ((f.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 → f.fork < .pq))
     (fun {forked} holds stepWithin ahead stepLimit => by
       obtain ⟨stepSigners, stepDraws, stepUpgradeDraws, stepSized, stepTotal, stepEarly⟩ :=
         ahead
       obtain ⟨next, nextOk⟩ := ChainHolds.advanceSlotAcross_exists_ok conditions fits holds
-        stepSized stepWithin stepSigners stepEarly stepDraws stepUpgradeDraws stepTotal stepLimit
+        stepSized stepWithin stepSigners stepEarly stepDraws
+        (fun a ao u p d _ => stepUpgradeDraws a ao u p d) stepTotal stepLimit
       -- Each epoch that the slot ends is before PQ, so the PQ assumption is never read.
       exact ⟨next, nextOk, ChainHolds.of_advanceSlotAcross conditions fits holds stepWithin
         stepSigners (fun boundary _ _ pq => absurd pq (Nat.not_le_of_lt (stepEarly boundary)))

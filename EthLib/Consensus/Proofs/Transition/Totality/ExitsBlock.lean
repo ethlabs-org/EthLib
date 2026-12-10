@@ -865,7 +865,8 @@ private theorem Plain.deposit {a b : BeaconState preset fork} {before : fork < .
   · exact Plain.refl _
   · exact Plain.of_validators
   · exact (Plain.add added).trans Plain.of_validators
-  · rcases applyPendingDeposit_cases pending with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  · rcases applyPendingDeposit_cases_of_lt_pq (Nat.lt_trans before (by decide)) pending with
+      rfl | ⟨_, raised⟩ | ⟨_, added⟩
     · exact Plain.refl _
     · exact Plain.increase raised
     · exact Plain.add added
