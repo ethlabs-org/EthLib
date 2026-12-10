@@ -363,15 +363,12 @@ theorem charge_amount_le {checks : SignatureChecks} {g y : ForkedBeaconState pre
 
 /-! ## The validators of the reserve -/
 
-/-- The active validators of the source whose exit, or from PQ whose first record, ends within
-`epochs` epochs: the set whose stake is `exitReserveWithin`. -/
+/-- The active validators of the source whose exit ends within `epochs` epochs: the set whose
+stake is `exitReserveWithin`. -/
 def exitWindow {fork : Fork} (source : BeaconState preset fork) (epochs : ℕ) :
     Finset ValidatorIndex :=
-  {v ∈ activeVoters source | ((source.validators.data[v.toNat]?).any fun validator =>
-    validator.exitEpoch.toNat ≤ (getCurrentEpoch source).toNat + epochs) ||
-    if pq : .pq ≤ fork then (getAttesterRecord? source pq v).any fun record =>
-      record.attesterExitEpoch.toNat ≤ (getCurrentEpoch source).toNat + epochs
-    else false}
+  {v ∈ activeVoters source | (source.validators.data[v.toNat]?).any fun validator =>
+    validator.exitEpoch.toNat ≤ (getCurrentEpoch source).toNat + epochs}
 
 /-- The number of validators in the near exit reserve of the source. -/
 def exitCountWithin {fork : Fork} (source : BeaconState preset fork) (epochs : ℕ) : ℕ :=
@@ -394,12 +391,8 @@ theorem active_of_attestingAtFork {fork : Fork} {state : BeaconState preset fork
     exact foundW ▸ active
   · rwa [isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)] at attesting
 
-/-- A validator of the window is active at the source, and leaves within the window in one of two
-ways.
-
-Either its exit epoch is at most the window's end, or, from PQ, its first attester record ends
-after the source's epoch and at most at the window's end. The first is read as a departure
-charge, and the second as a handover charge. -/
+/-- A validator of the window is active at the source, and its exit epoch is at most the window's
+end. -/
 theorem mem_exitWindow {fork : Fork} {source : BeaconState preset fork} {epochs : ℕ}
     (indexable : source.RegistryIndexable) {v : ValidatorIndex}
     (member : v ∈ exitWindow source epochs) :
@@ -407,11 +400,7 @@ theorem mem_exitWindow {fork : Fork} {source : BeaconState preset fork} {epochs 
       validator.activationEpoch.toNat ≤ (getCurrentEpoch source).toNat ∧
       (getCurrentEpoch source).toNat < validator.exitEpoch.toNat ∧
       balanceAt source v.toNat = validator.effectiveBalance.toNat ∧
-      (validator.exitEpoch.toNat ≤ (getCurrentEpoch source).toNat + epochs ∨
-        ∃ (pq : .pq ≤ fork) (record : AttesterRecord),
-          getAttesterRecord? source pq v = some record ∧
-          (getCurrentEpoch source).toNat < record.attesterExitEpoch.toNat ∧
-          record.attesterExitEpoch.toNat ≤ (getCurrentEpoch source).toNat + epochs) := by
+      validator.exitEpoch.toNat ≤ (getCurrentEpoch source).toNat + epochs := by
   simp only [exitWindow, Finset.mem_filter] at member
   obtain ⟨active, due⟩ := member
   unfold activeVoters at active
@@ -421,21 +410,7 @@ theorem mem_exitWindow {fork : Fork} {source : BeaconState preset fork} {epochs 
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq,
     UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le] at current
   refine ⟨validator, found, current.1, current.2, by simp [balanceAt, found], ?_⟩
-  simp only [found, Option.any_some, Bool.or_eq_true, decide_eq_true_eq] at due
-  rcases due with due | due
-  · exact .inl due
-  · split at due
-    · rename_i pq
-      cases record : getAttesterRecord? source pq v with
-      | none => simp [record] at due
-      | some r =>
-        simp only [record, Option.any_some, decide_eq_true_eq] at due
-        simp only [isAttestingAtFork, pq, ↓reduceDIte] at attesting
-        obtain ⟨r', _, read, -, -, -, later⟩ := (isAttestingValidator_eq_true_iff pq).mp attesting
-        rw [record, Option.some.injEq] at read
-        subst read
-        exact .inr ⟨pq, r, record, UInt64.lt_iff_toNat_lt.mp later, due⟩
-    · cases due
+  simpa only [found, Option.any_some, decide_eq_true_eq] using due
 
 /-! ## The bound -/
 
@@ -625,10 +600,6 @@ private theorem processEpoch_size_beforeElectra {f : Fork} {s t : BeaconState pr
     have noElectra : ¬ Fork.pectra ≤ f := Nat.not_le_of_lt early
     simp only [EpochStage.Edge, noElectra, ↓reduceDIte] at edge
     rw [edge]
-  -- Before PQ the seat pass keeps the state.
-  case seats =>
-    simp only [EpochStage.Edge, notPq, ↓reduceDIte] at edge
-    rw [edge]
   all_goals
     exact congrArg (·.data.size) (edge.validators_eq ⟨nofun, nofun, nofun,
       fun pq => absurd pq notPq⟩)
@@ -741,28 +712,44 @@ private theorem exits_of_data {f g : Fork} {s : BeaconState preset f} {t : Beaco
       ∃ v, s.validators.data[i]? = some v ∧ w.exitEpoch = v.exitEpoch :=
   fun _ w found => ⟨w, same ▸ found, rfl⟩
 
-/-- A pending deposit keeps the slot and every exit. A validator it appends has no exit. -/
+/-- A pending deposit keeps the slot and every exit.
+
+A validator it appends has no exit, or, from PQ when it may not enter, the current epoch. -/
 private theorem applyPendingDeposit_exits {f : Fork} {s t : BeaconState preset f}
     {d : PendingDeposit} (ok : applyPendingDeposit config checks s d = .ok t) :
     t.slot = s.slot ∧ ∀ (i : ℕ) (w : Validator), t.validators.data[i]? = some w →
       (∃ v, s.validators.data[i]? = some v ∧ w.exitEpoch = v.exitEpoch) ∨
-        (s.validators.data.size ≤ i ∧ w.exitEpoch = FAR_FUTURE_EPOCH) := by
-  rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ | ⟨-, added, add, rest⟩
+        (s.validators.data.size ≤ i ∧
+          (w.exitEpoch = FAR_FUTURE_EPOCH ∨ w.exitEpoch = getCurrentEpoch s)) := by
+  rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
+    ⟨-, added, add, same | ⟨_, _, -, same⟩ | ⟨index, validator, _, -, position, read, -, written⟩⟩
   · exact ⟨rfl, fun i w read => .inl ⟨w, read, rfl⟩⟩
   · obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
     exact ⟨rfl, fun i w read => .inl ⟨w, read, rfl⟩⟩
-  have pushed := addValidatorToRegistry_validators_eq_push add
-  have addSlot := addValidatorToRegistry_slot add
+  all_goals have pushed := addValidatorToRegistry_validators_eq_push add
+  all_goals have addSlot := addValidatorToRegistry_slot add
   -- A registration of PQ data writes neither the registry nor the slot.
-  rcases rest with same | ⟨_, _, -, same⟩ <;> rw [same]
+  rotate_left 2
+  · -- From PQ a new validator that may not enter exits at the current epoch of `added`.
+    have after := (exitAtOnce_spec add position read written).1
+    obtain ⟨_, rfl⟩ := setValidator_ok written
+    refine ⟨addSlot, fun i w found => ?_⟩
+    change (added.putValidator _ _ _).validators.data[i]? = some w at found
+    rw [after, Array.getElem?_push] at found
+    split at found
+    · cases found
+      refine .inr ⟨by omega, .inr ?_⟩
+      simp only [getCurrentEpoch, addSlot]
+    · exact .inl ⟨w, found, rfl⟩
   all_goals
+    rw [same]
     refine ⟨addSlot, fun i w read => ?_⟩
     change added.validators.data[i]? = some w at read
     rw [pushed, Array.getElem?_push] at read
     split at read
     · rename_i at_
       cases read
-      exact .inr ⟨by omega, by simp [getValidatorFromDeposit]⟩
+      exact .inr ⟨by omega, .inl (by simp [getValidatorFromDeposit])⟩
     · exact .inl ⟨w, read, rfl⟩
 
 /-- From PQ, the pending deposits of an epoch keep every exit, and append validators with no
@@ -780,75 +767,35 @@ private theorem pendingDepositsPq_exits {f : Fork} {s t : BeaconState preset f}
       (fun u _ u' ⟨slot, bound⟩ step => ?_) ⟨rfl, holds⟩ run.applies
     obtain ⟨slot', exits⟩ := applyPendingDeposit_exits step
     refine ⟨slot'.trans slot, fun i w le read => ?_⟩
-    rcases exits i w read with ⟨v, found, same⟩ | ⟨-, far⟩
+    rcases exits i w read with ⟨v, found, same⟩ | ⟨-, far | current⟩
     · rw [same]; exact bound i v le found
     · exact .inl far
+    · -- The exit at once is at the current epoch of `u`, which keeps the slot of `s`.
+      refine .inr (Nat.le_of_eq ?_)
+      rw [current]
+      simp only [getCurrentEpoch, slot]
   exact kept.2
 
-/-- A seat booking keeps every exit. -/
-private theorem seatBooked_exits {f : Fork} {bound : ℕ} {s t : BeaconState preset f}
-    (seats : SeatBooked bound s t) :
-    ∀ (i : ℕ) (w : Validator), t.validators.data[i]? = some w →
-      ∃ v, s.validators.data[i]? = some v ∧ w.exitEpoch = v.exitEpoch := by
-  intro i w read
-  have inside : i < s.validators.data.size := by
-    rw [← seats.2.1]
-    exact (Array.getElem?_eq_some_iff.mp read).1
-  obtain ⟨w', read', same, -⟩ := seats.2.2 i _ (Array.getElem?_eq_getElem inside)
-  rw [read] at read'
-  cases read'
-  refine ⟨_, Array.getElem?_eq_getElem inside, ?_⟩
-  rw [← same]
-
-/-- The exits of unseated entrants keep the bound: each new exit is the current epoch. -/
-private theorem exitUnseatedEntrants_appendedExits {f : Fork} {pq : .pq ≤ f} {n : ℕ} {e : Epoch}
-    {s t : BeaconState preset f} (computed : exitUnseatedEntrants config s pq = .ok t)
-    (epoch : getCurrentEpoch s = e) (holds : AppendedExits n e s) : AppendedExits n e t := by
-  unfold exitUnseatedEntrants at computed
-  refine foldlM_ok_invariant (fun u => AppendedExits n e u)
-    (fun acc position next held step => ?_) holds computed
-  obtain ⟨v, -, step⟩ := bind_ok_iff.mp step
-  -- The exit of one position, at the current epoch.
-  have exit : ∀ (w : Epoch) (u : BeaconState preset f),
-      acc.setValidatorAt position
-          { v with exitEpoch := getCurrentEpoch s, withdrawableEpoch := w } = .ok u →
-        AppendedExits n e u := by
-    intro w u set
-    obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
-    intro i x le read
-    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
-      Array.getElem?_set] at read
-    split at read
-    · cases read
-      exact .inr (by rw [← epoch])
-    · exact held i x le read
-  simp only [bind, Except.bind, pure, Except.pure] at step
-  repeat' split at step
-  all_goals first
-    | (cases step; exact held)
-    | exact exit _ _ step
-    | cases step
-
 /-- From PQ, an epoch appends validators only in its pending deposits, with no exit or with the
-exit at the current epoch, and keeps their exits after. -/
+exit at the current epoch, and keeps their exits after.
+
+The attesting set update writes no validator. -/
 private theorem processEpoch_exits_pq {f : Fork} {s t : BeaconState preset f}
     (pq : .pq ≤ f) (ok : processEpoch config checks s = .ok t) :
     AppendedExits s.validators.data.size (getCurrentEpoch s) t := by
   obtain ⟨run⟩ := EpochTrace.through_payments (processEpoch_trace ok)
   match run with
-  | { justified, justifiedOk, scored, scoredOk, rewarded, rewardedOk, reserved, reservedOk,
+  | { justified, justifiedOk, scored, scoredOk, rewarded, rewardedOk,
       registered, registeredOk, slashed, slashedOk, reset, resetOk, deposited, depositedOk,
-      consolidated,
-      consolidatedOk, seated, seatedOk, paid, paidOk, settled, settledOk := between, updated,
-      updatedOk,
-      laterOk := rest, .. } => ?_
+      consolidated, consolidatedOk, paid, paidOk, settled, settledOk := between, updated,
+      updatedOk, laterOk := rest, .. } => ?_
   have electra : .pectra ≤ f := Nat.le_trans (by decide) pq
   have keeps {k : EpochStage} {a b : BeaconState preset f}
       (other : k ≠ .registry ∧ k ≠ .pendingDeposits ∧ k ≠ .effectiveBalances ∧
         (.pq ≤ f → k ≠ .pendingConsolidations))
-      (computed : EpochStage.action config checks k a = .ok b) (seats : k ≠ .seats := by decide) :
+      (computed : EpochStage.action config checks k a = .ok b) :
       b.validators = a.validators :=
-    (EpochStage.action_cases.mp computed).validators_eq other fun _ => seats
+    (EpochStage.action_cases.mp computed).validators_eq other
   have none4 : ∀ k : EpochStage, k ≠ .registry → k ≠ .pendingDeposits →
       k ≠ .effectiveBalances → k ≠ .pendingConsolidations →
       (k ≠ .registry ∧ k ≠ .pendingDeposits ∧ k ≠ .effectiveBalances ∧
@@ -857,17 +804,15 @@ private theorem processEpoch_exits_pq {f : Fork} {s t : BeaconState preset f}
   have one := keeps (none4 .justification nofun nofun nofun nofun) justifiedOk
   have two := keeps (none4 .inactivity nofun nofun nofun nofun) scoredOk
   have three := keeps (none4 .rewards nofun nofun nofun nofun) rewardedOk
-  have four := keeps (none4 .reserveRewards nofun nofun nofun nofun) reservedOk
   have five := (sameSizes_processRegistryUpdates (EpochStage.action_cases.mp registeredOk)).1
   have six := keeps (none4 .slashings nofun nofun nofun nofun) slashedOk
   have seven := keeps (none4 .eth1Reset nofun nofun nofun nofun) resetOk
   have size : reset.validators.data.size = s.validators.data.size := by
-    rw [seven, six, five, four, three, two, one]
+    rw [seven, six, five, three, two, one]
   have slotEq : reset.slot = s.slot := by
     rw [(EpochStage.action_cases.mp resetOk).slot_eq,
       (EpochStage.action_cases.mp slashedOk).slot_eq,
       (EpochStage.action_cases.mp registeredOk).slot_eq,
-      (EpochStage.action_cases.mp reservedOk).slot_eq,
       (EpochStage.action_cases.mp rewardedOk).slot_eq,
       (EpochStage.action_cases.mp scoredOk).slot_eq,
       (EpochStage.action_cases.mp justifiedOk).slot_eq]
@@ -895,22 +840,8 @@ private theorem processEpoch_exits_pq {f : Fork} {s t : BeaconState preset f}
       rw [found] at same
       simp only [Option.map_some, Option.some.injEq] at same
       exact ⟨v, rfl, by simpa using congrArg Validator.exitEpoch same⟩
-  -- The seat pass: the prune and the seat updates keep every exit, and an unseated entrant exits
-  -- at the current epoch.
-  have atSeated : AppendedExits s.validators.data.size (getCurrentEpoch s) seated := by
-    have edge := EpochStage.action_cases.mp seatedOk
-    simp only [EpochStage.Edge, pq, ↓reduceDIte] at edge
-    obtain ⟨pruned, booked, prunedOk, bookedOk, exitedOk⟩ := edge
-    obtain ⟨records, rfl⟩ := pruneAttesterRecords_eq prunedOk
-    have seats := processSeatUpdates_seatBooked bookedOk
-    have atBooked : AppendedExits s.validators.data.size (getCurrentEpoch s) booked :=
-      atConsolidated.of_exits (seatBooked_exits seats)
-    have epochEq : getCurrentEpoch booked = getCurrentEpoch s := by
-      simp only [getCurrentEpoch, seats.1, (EpochStage.action_cases.mp consolidatedOk).slot_eq,
-        (EpochStage.action_cases.mp depositedOk).slot_eq, slotEq]
-    exact exitUnseatedEntrants_appendedExits exitedOk epochEq atBooked
   have atSettled : AppendedExits s.validators.data.size (getCurrentEpoch s) settled :=
-    atSeated.of_exits (exits_of_data (congrArg (·.data)
+    atConsolidated.of_exits (exits_of_data (congrArg (·.data)
       ((EpochTrace.records (by decide) between).1.trans
         (keeps (none4 .payments nofun nofun nofun nofun) paidOk))))
   have atUpdated : AppendedExits s.validators.data.size (getCurrentEpoch s) updated := by
@@ -1187,10 +1118,7 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
       validator.activationEpoch ≠ FAR_FUTURE_EPOCH ∧ c < validator.exitEpoch.toNat ∧
       balanceAt source v.toNat = validator.effectiveBalance.toNat ∧
       exitAt source v.toNat = validator.exitEpoch.toNat ∧
-      (validator.exitEpoch.toNat ≤ c + epochs ∨
-        ∃ (pq : .pq ≤ fork) (record : AttesterRecord),
-          getAttesterRecord? source pq v = some record ∧
-          c < record.attesterExitEpoch.toNat ∧ record.attesterExitEpoch.toNat ≤ c + epochs) := by
+      validator.exitEpoch.toNat ≤ c + epochs := by
     intro v member
     obtain ⟨validator, found, activated, after, balance, due⟩ := mem_exitWindow indexable member
     have := validator.exitEpoch.toNat_lt
