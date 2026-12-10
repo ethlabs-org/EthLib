@@ -715,7 +715,7 @@ theorem Reachable.getHead_eq_ghost_withBoost_of_gloas {state : BeaconState prese
     (tree : store.getFilteredNodeTree config = .ok nodes) (someViable : nodes ≠ [])
     (found : store.getHead config = .ok head) :
     -- The voters are those of fork choice in the justified state (`forkVoters`).
-    ghost (store.forkVoters config state).insertNone
+    ghost (forkVoters state).insertNone
       -- The boost is one more vote, and its stake is the score of the boost.
       (boostStake (balanceAt state) (store.boostScoreOfGloas config gloas))
       -- The model runs over the view of the viable nodes.

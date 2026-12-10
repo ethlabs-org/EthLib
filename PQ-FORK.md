@@ -60,6 +60,11 @@ A supporter attests in the current epoch without a separate `ForkChoiceVotersAtt
 A successful PQ voter read returns only the current core, which belongs to the current attesting set.
 The supporter activity theorem still needs `AttestingSetsActive`.
 `Store.forkVoters` reads the state alone, and the GHOST weight proofs use the same tally.
+`Reachable.getHead_eq_ghost_withBoost_of_gloas` counts the state-only fork-choice voters.
+`Store.stakeAgainstNode` uses those voters without taking a config argument.
+The honest proposal head theorems use this same score without the config argument.
+The honest-duty anchor proof reads the justified tally without a config argument.
+The Debug API preserves the same node roots when it reads the justified tally.
 `computeProposerScore_exists_of_pq` and its unslashed form assume a successful current-core read.
 They bound the core stake in place of the next epoch's attesting stake.
 
@@ -111,13 +116,20 @@ At PQ, [`process_justification_and_finalization`](https://github.com/ethlabs-org
 The denominator is the current core balance.
 A nonempty orbit can separate this from the balance of the whole current attesting set: one 32 ETH core member and one 32 ETH orbit member give 32 ETH and 64 ETH respectively.
 
-Under `b9cc5af44`, fork choice does not distinguish the `J < F` window from later epochs.
+Spec `b9cc5af44` supersedes the `J < F` split: at PQ, fork choice reads only the current core of the balance source.
 An orbit-only committee member with 32 ETH adds 32 ETH to the active committee stake and zero to its fork-choice weight.
 PQ fast confirmation assumes a Byzantine fraction of core stake among past participants, whether or not justification has reached the fork (r1014).
+At the first slot of the epoch the past set is empty.
+The remaining budget counts unslashed honest members of the current core outside that past set.
 A bound on the full set does not suffice: 32 ETH of Byzantine core and 96 ETH of honest orbit give a 25% Byzantine share of the full set and a 100% share of the core.
 This example separates the premises; it is not a counterexample to fast confirmation.
 The core-share form applies on both sides of `J < F` in TargetCount and ConfirmedCalls.
-The fork-choice voter cover now needs the current core regardless of whether justification has caught up.
+The committee weight bound needs the current core to cover only the validators whose stake is claimed.
+`Store.ForkChoiceVotersCover state W` uses `getForkChoiceIndices state pq`; neither read takes a store or config.
+`Sets` and `Committees` take `W = Store.activeMembers state participants` for the committees read by the rule.
+`SiblingCap` takes the UInt64 image of the union of the two children's supporters; `N` supplies its own voter membership.
+`Store.countedMembers state participants` is the same for any two stores with that balance source and those participants.
+`store.equivocatorsOf state participants` and `store.parentVotersOf state participants block parentBlock` still read the store's evidence, without a config argument.
 
 At `613c2731b`, r999 and r1008 give the following readings of the FFG theorems.
 The two-thirds and one-third indicators compare support to current core balance at PQ and total active balance before PQ (r1011c).
@@ -3705,6 +3717,7 @@ Ring spec `2f7a0fe35` applies a pending deposit for a fresh validator without a 
 It still exits a new validator that does not register an XMSS key.
 A new BLS-named builder also receives the deposit without a signature check and starts its exit.
 This applies whether the builder takes a fresh slot or reuses one.
+`BuilderDebtSettled` covers this immediate exit (`06c2a0676`): a fresh slot had no builder, a reusable slot had zero balance, and registration preserves both pending queues.
 
 `processBuilderDepositRequest_of_invalid` takes `fork < .pq`.
 The conclusion fails from PQ because an invalid signature no longer prevents a new builder deposit.

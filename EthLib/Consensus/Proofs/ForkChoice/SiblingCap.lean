@@ -124,7 +124,7 @@ private theorem stake_le_of_active_of_reads {head : Root} {state : BeaconState p
     (counted : ∀ v ∈ W, ∃ validator, state.validators.data[v.toNat]? = some validator ∧
       (fork < .pq → isAttestingAtFork state v validator (getCurrentEpoch state) = true) ∧
       ∀ (pq : .pq ≤ fork) indices,
-        store.getForkChoiceIndices config state pq = .ok indices → v ∈ indices)
+        getForkChoiceIndices state pq = .ok indices → v ∈ indices)
     (reads : (fork < .pq → ¬ isFullValidatorSetCovered preset startSlot endSlot = .ok true) →
       ∀ v ∈ W, ∀ participants,
         store.getCommitteesBetweenSlots config head startSlot endSlot = .ok participants →
@@ -354,7 +354,7 @@ theorem Store.not_mem_supporters_of_mem_parentVotersOf {lower : store.ParentsBel
     {block parentBlock : BeaconBlock preset fork} {participants : Std.TreeSet ValidatorIndex}
     {v : ValidatorIndex}
     (isChild : (Store.blockTree lower).IsChild c (some block.parentRoot))
-    (member : v ∈ store.parentVotersOf config state participants block parentBlock) :
+    (member : v ∈ store.parentVotersOf state participants block parentBlock) :
     v.toNat ∉ supporters (Store.voters state) (Store.view lower nodes) c := by
   obtain ⟨-, -, honest, message, supported, latest, supportedOk, isParent⟩ :=
     Store.mem_parentVotersOf.mp member
@@ -557,15 +557,15 @@ theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost
       state.validators.data[v.toNat]? = some validator ∧
         (fork < .pq → isAttestingAtFork state v validator (getCurrentEpoch state) = true) ∧
         ∀ (pq : .pq ≤ fork) indices,
-          store.getForkChoiceIndices config state pq = .ok indices → v ∈ indices)
+          getForkChoiceIndices state pq = .ok indices → v ∈ indices)
     (neither : ∀ v ∈ N, v.toNat ∉ supporters (voters state) (view lower nodes) (some root) ∧
       v.toNat ∉ supporters (voters state) (view lower nodes) sibling)
     -- From PQ the ring of attesting sets holds three epochs, written one epoch ahead.
     (window : .pq ≤ fork → RingWindow preset)
-    -- From PQ the voters of fork choice must cover those that attest in the state (r684).
-    --
-    -- The model counts a supporter when it attests, and the store when it is such a voter.
-    (cover : store.ForkChoiceVotersCover config state)
+    -- At PQ the bound counts the two children's supporters only when the current core covers them.
+    (cover : Store.ForkChoiceVotersCover state
+      ((supporters (voters state) (view lower nodes) (some root) ∪
+        supporters (voters state) (view lower nodes) sibling).image Nat.toUInt64))
     -- From PQ the current slot must be at most one epoch after the parent.
     --
     -- The store then reads the committees of every slot, with no shortcut for a whole epoch, and a
@@ -604,12 +604,12 @@ theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost
     toNat_toUInt64_of_lt within (voter i member).1
   refine stake_le_of_active_of_reads maximumOk (fun v member => ?_) (fun whole v member => ?_)
   · rcases Finset.mem_union.mp member with image | hN
-    -- A supporter attests in the state, so from PQ it is a voter of fork choice there.
+    -- At PQ the cover puts each supporter in the current core.
     · obtain ⟨i, hi, rfl⟩ := Finset.mem_image.mp image
       rw [back i hi]
       obtain ⟨validator, found, attesting⟩ := (voter i hi).2
       exact ⟨validator, found, fun _ => attesting, fun pq indices indicesOk =>
-        cover pq indices indicesOk _ validator (by rw [back i hi]; exact found) attesting⟩
+        cover pq indices indicesOk _ (Finset.mem_image.mpr ⟨i, hi, rfl⟩)⟩
     · exact (inside v hN).2
   rcases Finset.mem_union.mp member with image | hN
   swap
@@ -697,8 +697,10 @@ theorem Store.ForwardReachableWith.weight_add_weight_le_withBoost
     (discountOk : store.computeEmptySlotSupportDiscount config head state root = .ok discount)
     -- From PQ the ring of attesting sets holds three epochs, written one epoch ahead.
     (window : .pq ≤ fork → RingWindow preset)
-    -- From PQ the voters of fork choice must cover those that attest in the state (r684).
-    (cover : store.ForkChoiceVotersCover config state)
+    -- At PQ the bound counts the two children's supporters only when the current core covers them.
+    (cover : Store.ForkChoiceVotersCover state
+      ((supporters (voters state) (view lower nodes) (some root) ∪
+        supporters (voters state) (view lower nodes) sibling).image Nat.toUInt64))
     -- From PQ the current slot must be at most one epoch after the parent.
     (near : .pq ≤ fork → (computeEpochAtSlot preset currentSlot).toNat ≤
       (computeEpochAtSlot preset parentBlock.slot).toNat + 1) :
@@ -736,7 +738,7 @@ theorem Store.ForwardReachableWith.weight_add_weight_le_withBoost
     simpa using bound
   -- From PQ the count read the voters of fork choice.
   have readers : ∀ pq : .pq ≤ fork, ∃ indices,
-      store.getForkChoiceIndices config state pq = .ok indices := by
+      getForkChoiceIndices state pq = .ok indices := by
     intro pq
     have notGt : ¬ firstSlot > lastSlot := empty
     have read := maximumOk
@@ -761,7 +763,7 @@ theorem Store.ForwardReachableWith.weight_add_weight_le_withBoost
     -- The votes for the parent from the empty slots before the block support neither child.
     --
     -- So they come off the count, and they bound the discount of the rule.
-    (N := store.parentVotersOf config state participants block parentBlock)
+    (N := store.parentVotersOf state participants block parentBlock)
     (fun v member => by
       obtain ⟨inShort, ⟨validator, atIndex, -, attesting, voter⟩, -⟩ :=
         Store.mem_parentVotersOf.mp member
