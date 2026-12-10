@@ -2,6 +2,7 @@ import EthLib.Consensus.Proofs.Transition.FfgStake
 import EthLib.Consensus.Proofs.Transition.EpochUpdates
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 import EthLib.Consensus.Proofs.Transition.Totality.Supply
+import EthLib.Consensus.Proofs.Transition.BlockCreditBound
 import EthLib.Consensus.Proofs.DirectSafety.BalanceSources
 
 /-!
@@ -70,6 +71,37 @@ private theorem retainedCredits_step {preset : Preset} {fork : Base.Fork}
     have miss : t.balances.data.size ≤ i := Nat.le_of_not_gt (fun h => outside (Finset.mem_range.mpr h))
     exact ne (by simp [delta, actualBalanceAt, Array.getElem?_eq_none miss])
   omega
+
+/-- PQ `process_attestation` pays for newly set flags, and `slash_validator` pays for fresh slashings.
+
+Only the proposer can gain, so the positive changes across all balances spend these rewards once.
+-/
+theorem blockCredits_le_flagGain {preset : Preset} {config : Config} {checks : SignatureChecks}
+    {engine : ExecutionEngine preset .pq} {block : BeaconBlock preset .pq}
+    {s t : BeaconState preset .pq} (sets : AttestingSetsWellFormed s) (matched : BalancesMatch s)
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (ok : processBlock config checks engine s block = .ok t) {base : Nat → Nat}
+    (reads : BlockCredits.Reads s base) (outside : ∀ i, s.validators.data.size ≤ i → base i = 0) :
+    balanceCredits s t ≤ (recentFlagSum t (by decide) base (2^64) -
+      recentFlagSum s (by decide) base (2^64)) / 448 + newlySlashedShare s t := by
+  obtain ⟨credit, flags, balances⟩ := processBlock_balance_rise_le (by decide : Base.Fork.pq ≤ .pq)
+    apart lookahead sets matched ok
+  have flagBound := flags (by decide) base (2^64) (by rfl) reads outside
+  have den : BlockCredits.proposerDenominator = 448 := by decide
+  rw [den] at flagBound
+  -- The sum contains the proposer at most once, even if several attestations pay it.
+  unfold balanceCredits
+  calc
+    _ ≤ ∑ i ∈ Finset.range t.balances.data.size,
+        (if i = block.proposerIndex.toNat then credit + newlySlashedShare s t else 0) := by
+      apply Finset.sum_le_sum
+      intro i _
+      have bound := balances i
+      omega
+    _ ≤ _ := by
+      rw [Finset.sum_ite_eq']
+      split <;> omega
 
 /-- The two pending queues charge actual amounts consumed during this epoch.
 
