@@ -1681,7 +1681,7 @@ Each unslashed source can withdraw no later than each source after it in the que
 
 It can also withdraw no later than the withdrawal delay after the earliest consolidation epoch.
 
-Both facts hold before PQ; the PQ upgrade's queue restart breaks them (PQ-FORK). -/
+Both facts hold at every fork, the PQ upgrade included. -/
 def PendingWithdrawOrdered (config : Config) {fork : Fork} (s : BeaconState preset fork)
     (electra : .pectra ≤ fork) : Prop :=
   (s.pendingConsolidations electra).data.toList.Pairwise (fun a b => ∀ v w,
@@ -1701,13 +1701,9 @@ It adds four facts about each source to the invariant of the pending consolidati
 - It exits no later than the earliest consolidation epoch.
 - Before PQ, if it is unslashed, it can withdraw no later than the withdrawal delay after its exit.
   The PQ upgrade can move its exit to the upgrade epoch.
-- Before PQ, it can withdraw only after the epoch `bound`.
+- It can withdraw only after the epoch `bound`.
 
-Before PQ, the unslashed sources also withdraw in the order of the queue (`PendingWithdrawOrdered`).
-
-The PQ upgrade restarts the earliest consolidation epoch, a spec defect (PQ-FORK).
-
-A source queued after it can then withdraw before a carried one, so from PQ neither holds. -/
+The unslashed sources also withdraw in the order of the queue (`PendingWithdrawOrdered`). -/
 def PendingConsolidationsOrdered (config : Config) (bound : Nat) {fork : Fork}
     (s : BeaconState preset fork) : Prop :=
   PendingConsolidationInvariant config s ∧ ∀ electra : .pectra ≤ fork,
@@ -1722,12 +1718,10 @@ def PendingConsolidationsOrdered (config : Config) (bound : Nat) {fork : Fork}
         -- Before PQ, if it is unslashed, it withdraws by the withdrawal delay after its exit.
         (fork < .pq → v.slashed = false → v.withdrawableEpoch.toNat ≤
           v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) ∧
-        -- Before PQ, it can withdraw only after the epoch `bound`.
-        (fork < .pq → bound < v.withdrawableEpoch.toNat)) ∧
-    -- Before PQ, the unslashed sources withdraw in the order of the queue.
-    --
-    -- The PQ upgrade's queue restart breaks both, by a spec defect (PQ-FORK).
-    (fork < .pq → PendingWithdrawOrdered config s electra)
+        -- It can withdraw only after the epoch `bound`.
+        bound < v.withdrawableEpoch.toNat) ∧
+    -- The unslashed sources withdraw in the order of the queue.
+    PendingWithdrawOrdered config s electra
 
 /-- Each pending consolidation names two different validators, and its target is in the registry. -/
 def PendingApart {f : Fork} (s : BeaconState preset f) : Prop :=
@@ -1807,18 +1801,6 @@ private theorem upgradeToPq_pendingConsolidations {pre : BeaconState preset .heg
     rfl
   · simp [liftSsz, Except.mapError, bind, Except.bind] at upgraded
 
-/-- The PQ upgrade keeps the slot, and restarts the earliest consolidation epoch after its epoch.
-
-Spec b002504af fork.md :347: it becomes the first epoch an exit can take after the upgrade. -/
-private theorem upgradeToPq_copied {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    post.slot = pre.slot ∧
-      getCurrentEpoch pre ≤ post.earliestConsolidationEpoch (by decide) := by
-  refine ⟨(upgradeToPq_builderFields ok).1, ?_⟩
-  obtain ⟨first, computed, -, earliest, -⟩ := upgradeToPq_departureQueues ok
-  rw [earliest, UInt64.le_iff_toNat_le, (computeActivationExitEpoch_ok_iff.mp computed).2]
-  omega
-
 /-- A fold of insertions contains only the keys of its start and the inserted keys. -/
 private theorem contains_foldl_insert {α : Type} (key : α → Nat) :
     ∀ (xs : List α) (start : Std.TreeSet Nat) (i : Nat),
@@ -1896,6 +1878,16 @@ private theorem upgradePqValidator_assigned {epoch finalized delay : Epoch} {v w
   · simp [exitNe, slashed, bind, Except.bind, pure, Except.pure] at ok
     subst ok
     exact ⟨rfl, by simp, toNat_min _ _, fun _ => rfl, fun flagged => by simp at flagged⟩
+
+/-- The PQ upgrade carries the earliest consolidation epoch: only the exit queue restarts.
+
+The merge writes neither queue epoch. -/
+private theorem upgradeToPq_earliestConsolidation {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) := by
+  obtain ⟨_, merged, -, -, -, merge, -, earliest⟩ := upgradeToPq_departureQueues ok
+  obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
+  exact earliest
 
 /-- At the PQ upgrade, with registered validators unexited, a validator with an exit is upgraded.
 
@@ -2110,7 +2102,7 @@ private theorem mono {lower : Nat} (holds : PendingConsolidationsOrdered config 
     (le : lower ≤ bound) : PendingConsolidationsOrdered config lower state :=
   ⟨holds.1, fun electra => ⟨(holds.2 electra).1, fun c mem v found =>
     have ⟨opened, exact, late⟩ := (holds.2 electra).2.1 c mem v found
-    ⟨opened, exact, fun before => Nat.lt_of_le_of_lt le (late before)⟩, (holds.2 electra).2.2⟩⟩
+    ⟨opened, exact, Nat.lt_of_le_of_lt le late⟩, (holds.2 electra).2.2⟩⟩
 
 /-- A step keeps the order when it keeps the queue and each source and its withdrawal.
 
@@ -2120,7 +2112,7 @@ private theorem kept {s t : BeaconState preset fork}
     (sourcesKept : SourcesKept s t) (epoch : getCurrentEpoch s ≤ getCurrentEpoch t) :
     PendingConsolidationsOrdered config bound t := by
   refine ⟨holds.1.kept queue.1 sourcesKept epoch, fun electra => ?_⟩
-  obtain ⟨sorted, sources, withdraws⟩ := holds.2 electra
+  obtain ⟨sorted, sources, withdrawOrder, capped⟩ := holds.2 electra
   -- A queued source keeps its exit, and its withdrawal moves only if it is slashed.
   have later : ∀ c ∈ (s.pendingConsolidations electra).data.toList, ∀ w,
       t.validators.data[c.sourceIndex.toNat]? = some w → ∃ v,
@@ -2136,23 +2128,9 @@ private theorem kept {s t : BeaconState preset fork}
   unfold PendingWithdrawOrdered
   rw [sameQueue]
   refine ⟨sorted.imp_of_mem fun memA memB order v' w' readA readB => ?_,
-    fun c mem w now => ?_, fun before => ?_⟩
-  rotate_right
-  · obtain ⟨withdrawOrder, capped⟩ := withdraws before
-    refine ⟨withdrawOrder.imp_of_mem fun memA memB order v' w' readA readB unslashed => ?_,
-      fun c mem w now unslashed => ?_⟩
-    · -- An unslashed source keeps its withdrawal, and a later one only delays its own.
-      obtain ⟨v, foundA, -, -, sameA⟩ := later _ memA v' readA
-      obtain ⟨w, foundB, -, grownB, -⟩ := later _ memB w' readB
-      obtain ⟨earlier, equal⟩ := sameA unslashed
-      rw [equal]
-      exact UInt64.le_trans (order v w foundA foundB earlier) grownB
-    · obtain ⟨v, found, -, -, same⟩ := later c mem w now
-      obtain ⟨earlier, equal⟩ := same unslashed
-      have raised := UInt64.le_iff_toNat_le.mp (queue.2 electra)
-      have bounded := capped c mem v found earlier
-      rw [equal]
-      omega
+    fun c mem w now => ?_,
+    withdrawOrder.imp_of_mem fun memA memB order v' w' readA readB unslashed => ?_,
+    fun c mem w now unslashed => ?_⟩
   · obtain ⟨v, foundA, exitA, -⟩ := later _ memA v' readA
     obtain ⟨w, foundB, exitB, -⟩ := later _ memB w' readB
     rw [exitA, exitB]
@@ -2160,12 +2138,24 @@ private theorem kept {s t : BeaconState preset fork}
   · obtain ⟨v, found, exit, grown, same⟩ := later c mem w now
     obtain ⟨opened, exact, late⟩ := sources c mem v found
     have grownNat := UInt64.le_iff_toNat_le.mp grown
-    refine ⟨?_, fun before unslashed => ?_, fun before => by have := late before; omega⟩
+    refine ⟨?_, fun before unslashed => ?_, by omega⟩
     · rw [exit]
       exact UInt64.le_trans opened (queue.2 electra)
     · obtain ⟨earlier, equal⟩ := same unslashed
       rw [equal, exit]
       exact exact before earlier
+  · -- An unslashed source keeps its withdrawal, and a later one only delays its own.
+    obtain ⟨v, foundA, -, -, sameA⟩ := later _ memA v' readA
+    obtain ⟨w, foundB, -, grownB, -⟩ := later _ memB w' readB
+    obtain ⟨earlier, equal⟩ := sameA unslashed
+    rw [equal]
+    exact UInt64.le_trans (order v w foundA foundB earlier) grownB
+  · obtain ⟨v, found, -, -, same⟩ := later c mem w now
+    obtain ⟨earlier, equal⟩ := same unslashed
+    have raised := UInt64.le_iff_toNat_le.mp (queue.2 electra)
+    have bounded := capped c mem v found earlier
+    rw [equal]
+    omega
 
 /-- A step at one slot keeps the order at the current epoch, under the conditions of `kept`. -/
 private theorem framed
@@ -2193,7 +2183,7 @@ private theorem consolidations {electra : .pectra ≤ fork}
     (ok : processPendingConsolidations state electra = .ok after) :
     PendingConsolidationsOrdered config (max bound (getCurrentEpoch state + 1).toNat) after := by
   refine ⟨holds.1.consolidations ok, fun witness => ?_⟩
-  obtain ⟨sorted, sources, withdraws⟩ := holds.2 witness
+  obtain ⟨sorted, sources, withdrawOrder, capped⟩ := holds.2 witness
   have queued := (holds.1 witness).2
   obtain ⟨result, passed, -, queue⟩ := processPendingConsolidations_pass ok
   have earliest : state.earliestConsolidationEpoch witness ≤
@@ -2215,29 +2205,27 @@ private theorem consolidations {electra : .pectra ≤ fork}
   have suffix := List.dropWhile_suffix (l := (state.pendingConsolidations witness).data.toList)
     stops
   refine ⟨(sorted.sublist suffix.sublist).imp fun ordered v w readV readW => ?_,
-    fun c mem v found => ?_, fun before => ?_⟩
+    fun c mem v found => ?_,
+    (withdrawOrder.sublist suffix.sublist).imp fun ordered v w readV readW unslashed => ?_,
+    fun c mem v found unslashed => ?_⟩
   · obtain ⟨v', readV', -, -, exitV⟩ := back _ v readV
     obtain ⟨w', readW', -, -, exitW⟩ := back _ w readW
     rw [exitV, exitW]
     exact ordered v' w' readV' readW'
   rotate_left
-  · obtain ⟨withdrawOrder, capped⟩ := withdraws before
-    refine ⟨(withdrawOrder.sublist suffix.sublist).imp fun ordered v w readV readW unslashed => ?_,
-      fun c mem v found unslashed => ?_⟩
-    · obtain ⟨v', readV', withdrawableV, flagV, -⟩ := back _ v readV
-      obtain ⟨w', readW', withdrawableW, -, -⟩ := back _ w readW
-      rw [withdrawableV, withdrawableW]
-      exact ordered v' w' readV' readW' (flagV ▸ unslashed)
-    · obtain ⟨v', found', withdrawable, flag, -⟩ := back _ v found
-      have := capped c (suffix.subset mem) v' found' (flag ▸ unslashed)
-      rw [withdrawable]
-      omega
+  · obtain ⟨v', readV', withdrawableV, flagV, -⟩ := back _ v readV
+    obtain ⟨w', readW', withdrawableW, -, -⟩ := back _ w readW
+    rw [withdrawableV, withdrawableW]
+    exact ordered v' w' readV' readW' (flagV ▸ unslashed)
+  · obtain ⟨v', found', withdrawable, flag, -⟩ := back _ v found
+    have := capped c (suffix.subset mem) v' found' (flag ▸ unslashed)
+    rw [withdrawable]
+    omega
   have inQueue := suffix.subset mem
   obtain ⟨v', found', withdrawable, flag, exit⟩ := back _ v found
   obtain ⟨opened, exact, late⟩ := sources c inQueue v' found'
   rw [exit, withdrawable, flag]
-  refine ⟨UInt64.le_trans opened earliest, exact, fun before => Nat.max_lt.mpr ⟨late before, ?_⟩⟩
-  obtain ⟨withdrawOrder, -⟩ := withdraws before
+  refine ⟨UInt64.le_trans opened earliest, exact, Nat.max_lt.mpr ⟨late, ?_⟩⟩
   -- The first source left is unslashed and withdraws after the next epoch.
   obtain ⟨head, tail, split⟩ := List.exists_cons_of_ne_nil (List.ne_nil_of_mem mem)
   have stopped := List.head?_dropWhile_not stops (state.pendingConsolidations witness).data.toList
@@ -2338,7 +2326,7 @@ private theorem queue {electra : .pectra ≤ fork} {sourceIndex targetIndex : Va
         change source.activationEpoch ≤ getCurrentEpoch run.written
         rw [show getCurrentEpoch run.written = getCurrentEpoch state from sameEpoch]
         exact active
-  · obtain ⟨sorted, sources, withdraws⟩ := holds.2 witness
+  · obtain ⟨sorted, sources, withdrawOrder, capped⟩ := holds.2 witness
     have newEarliest : run.written.earliestConsolidationEpoch witness = run.churn.epoch :=
       (congrFun writtenKept.earliest witness).trans churnEarliest
     have earliestNat : (state.earliestConsolidationEpoch witness).toNat ≤ run.churn.epoch.toNat :=
@@ -2350,7 +2338,7 @@ private theorem queue {electra : .pectra ≤ fork} {sourceIndex targetIndex : Va
       (∀ c ∈ run.pending.data.toList, ∀ v,
         run.written.validators.data[c.sourceIndex.toNat]? = some v →
         v.exitEpoch ≤ run.written.earliestConsolidationEpoch witness ∧ _ ∧ _) ∧
-      (fork < .pq → run.pending.data.toList.Pairwise (fun a b => ∀ v w,
+      (run.pending.data.toList.Pairwise (fun a b => ∀ v w,
         run.written.validators.data[a.sourceIndex.toNat]? = some v →
           run.written.validators.data[b.sourceIndex.toNat]? = some w →
             v.slashed = false → v.withdrawableEpoch ≤ w.withdrawableEpoch) ∧
@@ -2364,12 +2352,12 @@ private theorem queue {electra : .pectra ≤ fork} {sourceIndex targetIndex : Va
         order v w (by rwa [unchanged witness _ memA] at readA)
           (by rwa [unchanged witness _ memB] at readB),
       List.pairwise_singleton _ _, fun a memA b memB v w readA readB => ?_⟩,
-      fun c mem v read => ?_, fun before => ⟨⟨(withdraws before).1.imp_of_mem
-        fun memA memB order v w readA readB =>
+      fun c mem v read => ?_,
+      ⟨withdrawOrder.imp_of_mem fun memA memB order v w readA readB =>
         order v w (by rwa [unchanged witness _ memA] at readA)
           (by rwa [unchanged witness _ memB] at readB),
       List.pairwise_singleton _ _, fun a memA b memB v w readA readB unslashed => ?_⟩,
-      fun c mem v read unslashed => ?_⟩⟩
+      fun c mem v read unslashed => ?_⟩
     · rw [List.mem_singleton.mp memB, newRead, Option.some.injEq] at readB
       subst readB
       rw [unchanged witness a memA] at readA
@@ -2380,18 +2368,18 @@ private theorem queue {electra : .pectra ≤ fork} {sourceIndex targetIndex : Va
         exact ⟨UInt64.le_trans opened earliestLe, exact, late⟩
       · rw [List.mem_singleton.mp mem, newRead, Option.some.injEq] at read
         subst read
-        refine ⟨UInt64.le_refl _, fun _ _ => ?_, fun _ => ?_⟩ <;> simp only <;> omega
+        refine ⟨UInt64.le_refl _, fun _ _ => ?_, ?_⟩ <;> simp only <;> omega
     · -- The new source withdraws the delay after the new earliest epoch, which only grew.
       rw [List.mem_singleton.mp memB, newRead, Option.some.injEq] at readB
       subst readB
       rw [unchanged witness a memA] at readA
-      have bounded := (withdraws before).2 a memA v readA unslashed
+      have bounded := capped a memA v readA unslashed
       apply UInt64.le_iff_toNat_le.mpr
       simp only
       omega
     · rcases List.mem_append.mp mem with mem | mem
       · rw [unchanged witness c mem] at read
-        have bounded := (withdraws before).2 c mem v read unslashed
+        have bounded := capped c mem v read unslashed
         omega
       · rw [List.mem_singleton.mp mem, newRead, Option.some.injEq] at read
         subst read
@@ -2563,26 +2551,33 @@ So the merge leaves each source, and the upgrade treats it as unregistered.
 
 Its exit moves to the upgrade epoch at the latest, which keeps the order of exits.
 
-The queue restart sets the earliest consolidation epoch after the upgrade epoch.
+The upgrade carries the earliest consolidation epoch, so each exit stays at most that epoch.
 
 An unslashed source withdraws by the unregistered delay after the upgrade epoch, or earlier.
 
 With that delay at least the withdrawal delay, it withdraws no sooner after its new exit.
 
-From PQ the two withdraw facts are not claimed: the restart breaks them (PQ-FORK). -/
+The delay is positive, so the source still withdraws after `bound`.
+
+Each withdrawal only moves earlier, to one cap shared by every unslashed source.
+
+So the sources keep withdrawing in the order of the queue, by the carried epoch plus the delay. -/
 private theorem upgradeToPq_ordered {heze : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config heze = .ok post)
     (holds : PendingConsolidationsOrdered config bound heze ∧ PendingApart heze)
     (eligible : RegisteredValidatorsEligible heze (by decide))
+    (aligned : bound ≤ (getCurrentEpoch heze).toNat)
     (delays : config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
-      config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
+      config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (positive : 0 < config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
     PendingConsolidationsOrdered config bound post ∧ PendingApart post := by
   have queued := (holds.1.1 (by decide)).2
   obtain ⟨f, list, source, apart⟩ := upgradeToPq_queue ok eligible
     (fun c mem => by
       obtain ⟨v, found, -, -, assigned⟩ := queued c mem
       exact ⟨v, found, assigned⟩) holds.2
-  obtain ⟨slot, earliest⟩ := upgradeToPq_copied ok
+  have slot := (upgradeToPq_builderFields ok).1
+  have earliest := upgradeToPq_earliestConsolidation ok
   have epoch : getCurrentEpoch post = getCurrentEpoch heze := by
     simp only [getCurrentEpoch, slot]
   -- A read of a pending source in the new state is the upgraded source.
@@ -2604,7 +2599,7 @@ private theorem upgradeToPq_ordered {heze : BeaconState preset .hegota}
     obtain ⟨w', now', rest⟩ := upgradeToPq_source ok eligible found assigned
     obtain rfl := Option.some.inj (now'.symm.trans now)
     exact ⟨v, found, active, lower, assigned, rest⟩
-  obtain ⟨sorted, sources, -⟩ := holds.1.2 (by decide)
+  obtain ⟨sorted, sources, withdrawOrder, capped⟩ := holds.1.2 (by decide)
   have far : FAR_FUTURE_EPOCH.toNat = 18446744073709551615 := rfl
   refine ⟨⟨fun electra => ?_, fun electra => ?_⟩, apart⟩
   · -- The invariant: the sources are the same, and each keeps a delayed withdrawal.
@@ -2630,9 +2625,13 @@ private theorem upgradeToPq_ordered {heze : BeaconState preset .hegota}
       have bounded := v.exitEpoch.toNat_lt
       rw [reached] at exit
       omega
-  · rw [list electra, List.pairwise_map]
-    refine ⟨sorted.imp_of_mem fun memA memB order v' w' readA readB => ?_,
-      fun c' mem w now => ?_, fun before => absurd before (by decide)⟩
+  · unfold PendingWithdrawOrdered
+    rw [list electra, earliest]
+    refine ⟨List.pairwise_map.mpr (sorted.imp_of_mem
+      fun memA memB order v' w' readA readB => ?_), fun c' mem w now => ?_,
+      List.pairwise_map.mpr (withdrawOrder.imp_of_mem
+        fun memA memB order v' w' readA readB unslashedA => ?_),
+      fun c' mem w now unslashedW => ?_⟩
     · -- Each exit moves to the upgrade epoch at the latest, which keeps their order.
       rw [source] at readA readB
       obtain ⟨v, foundA, -, -, -, -, -, exitA, -⟩ := read _ memA v' readA
@@ -2640,13 +2639,41 @@ private theorem upgradeToPq_ordered {heze : BeaconState preset .hegota}
       have := UInt64.le_iff_toNat_le.mp (order v w foundA foundB)
       apply UInt64.le_iff_toNat_le.mpr
       omega
-    · -- Each exit is by the upgrade epoch, and the restarted earliest epoch is after it.
+    · -- Each exit moves earlier, so it stays at most the carried earliest epoch.
       obtain ⟨c, inner, rfl⟩ := List.mem_map.mp mem
       rw [source] at now
-      obtain ⟨v, -, -, -, -, -, -, exit, -⟩ := read c inner w now
-      have := UInt64.le_iff_toNat_le.mp earliest
+      obtain ⟨v, found, -, -, -, -, -, exit, slashed, unslashed⟩ := read c inner w now
+      obtain ⟨opened, -, late⟩ := sources c inner v found
+      have := UInt64.le_iff_toNat_le.mp opened
       refine ⟨UInt64.le_iff_toNat_le.mpr (by omega), fun before => absurd before (by decide),
-        fun before => absurd before (by decide)⟩
+        ?_⟩
+      -- The upgrade epoch is past `bound`, and the delay is positive.
+      cases flagged : v.slashed
+      · have := unslashed flagged
+        omega
+      · rw [slashed flagged]
+        exact late
+    · -- An unslashed withdrawal moves to the earlier of its own and the shared cap.
+      rw [source] at readA readB
+      obtain ⟨v, foundA, -, -, -, -, flagA, -, -, unslashedV⟩ := read _ memA v' readA
+      obtain ⟨w, foundB, -, -, -, -, -, -, slashedW, unslashedW⟩ := read _ memB w' readB
+      have earlier : v.slashed = false := flagA ▸ unslashedA
+      have := UInt64.le_iff_toNat_le.mp (order v w foundA foundB earlier)
+      have := unslashedV earlier
+      apply UInt64.le_iff_toNat_le.mpr
+      cases flagged : w.slashed
+      · have := unslashedW flagged
+        omega
+      · rw [slashedW flagged]
+        omega
+    · -- A withdrawal only moves earlier, and the earliest epoch is carried.
+      obtain ⟨c, inner, rfl⟩ := List.mem_map.mp mem
+      rw [source] at now
+      obtain ⟨v, found, -, -, -, -, flag, -, -, unslashed⟩ := read c inner w now
+      have earlier : v.slashed = false := flag ▸ unslashedW
+      have := capped c inner v found earlier
+      have := unslashed earlier
+      omega
 
 /-- The upgrade to PQ starts from Heze and ends at PQ. -/
 private theorem upgradeNext_pq_cases {pre : ForkedBeaconState preset}
@@ -2689,11 +2716,11 @@ private theorem upgrade {pre : ForkedBeaconState preset}
     PendingConsolidationsOrdered config bound post.val.state ∧ PendingApart post.val.state := by
   by_cases pq : .pq ≤ post.val.fork
   · obtain ⟨state, upgraded, rfl, reached, crossed⟩ := upgradeNext_pq_cases ok pq
-    obtain ⟨longer, -⟩ := crossing (show Fork.hegota < .pq by decide) pq
+    obtain ⟨longer, positive⟩ := crossing (show Fork.hegota < .pq by decide) pq
     rw [reached]
     exact upgradeToPq_ordered crossed holds
       (eligible (show Fork.hegota < .pq by decide) pq (show Fork.hegota ≤ .hegota by decide))
-      longer
+      aligned longer positive
   exact upgradeNext_pending
     (P := fun s => PendingConsolidationsOrdered config bound s ∧ PendingApart s)
     (fun _ before => ⟨⟨fun electra => absurd electra (Nat.not_le_of_lt before),
@@ -2707,15 +2734,12 @@ private theorem upgrade {pre : ForkedBeaconState preset}
         simp only [getCurrentEpoch, slot]
       refine ⟨⟨fun _ => ?_, fun _ => ?_⟩, fun _ => ?_⟩
       · simpa only [queue, validators, epoch] using holds.1.1 electra
-      · obtain ⟨sorted, sources, withdraws⟩ := holds.1.2 electra
-        unfold PendingWithdrawOrdered at withdraws
+      · obtain ⟨sorted, sources, withdrawOrder, capped⟩ := holds.1.2 electra
         unfold PendingWithdrawOrdered
         simp only [queue, validators, earliest]
-        refine ⟨sorted, fun c mem v found => ?_,
-          fun before => withdraws (Nat.lt_trans forks before)⟩
+        refine ⟨sorted, fun c mem v found => ?_, withdrawOrder, capped⟩
         obtain ⟨opened, exact, late⟩ := sources c mem v found
-        exact ⟨opened, fun before => exact (Nat.lt_trans forks before),
-          fun before => late (Nat.lt_trans forks before)⟩
+        exact ⟨opened, fun before => exact (Nat.lt_trans forks before), late⟩
       · simpa only [queue, validators] using holds.2 electra)
     holds ok (.inr (Nat.lt_of_not_le pq))
 
