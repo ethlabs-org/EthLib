@@ -3359,3 +3359,11 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
 - **Reason:** at the old load, 37,781,504 departures at 2 ETH need 75.5 million ETH. Then the supply at the top of the chain is 1.14 x 10^17 Gwei, above the 0.75 x 2^57 = 1.08 x 10^17 that the hysteresis ratio allows at a budget of `2^57`. Halving the allowance load gives 80.1 x 10^15 Gwei, 74% of that room.
 - **Narrowing:** a mainnet chain may raise the load by at most `2^23` (8.4 million validators and pending deposits), where it could by `2^24`. Its deposits stay at most a million ETH, so this is eight times what the deposits can add.
 - Form: #14, 7580544515 and its amendment.
+
+## One slot's committees hold at most the ceiling of the attesting set over the slots of an epoch
+
+- **New:** `size_slotCommitteeMembers_le_ceil`, `size_slotCommitteeMembers_le_of_attestingSet` and `size_slotCommitteeMembers_le_mainnet` (`Proofs/Transition/Totality/PtcWindow`). No existing statement changes.
+- From PQ the core and the orbit are shuffled together and cut by position, so the members of one slot's committees number at most `⌈(|core| + |orbit|) / SLOTS_PER_EPOCH⌉`, for any committee count.
+- On mainnet that is 256, from `CORE_SIZE + ORBIT_SIZE = 8192` over 32 slots.
+- **Premise:** the mainnet statement takes `|core| ≤ CORE_SIZE` and `|orbit| ≤ ORBIT_SIZE` as premises. The run invariants carry only the type bound `ATTESTING_SET_LIMIT`, and an update keeps a core of at most `max CORE_SIZE (core before)`. A run fact for those sizes is open.
+- Form: #14, 7581124130.
