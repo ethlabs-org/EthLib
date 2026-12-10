@@ -1776,7 +1776,7 @@ theorem effectiveRise_le
         actualBalanceAt ⟨F, zs⟩ i ≤ preset.MIN_ACTIVATION_BALANCE.toNat + blocksZ * sync i +
           pc (UInt64.ofNat i) + dep (UInt64.ofNat i) := by
       intro differ
-      have := converted earlyF (UInt64.ofNat i) vR vZ (by rw [idx]; exact readR)
+      have := converted (UInt64.ofNat i) vR vZ (by rw [idx]; exact readR)
         (by rw [idx]; exact readZ) (fun same => differ (by rw [same]))
       rw [idx, syncZeq i inside] at this
       exact this

@@ -1126,7 +1126,8 @@ theorem compoundingKept_beforeConsolidations {body : BeaconBlockBody preset fork
   have both := ops.ledger.trans
     (ledger_depositWithdrawalRequests (electra := electra) requestedOk withdrawnOk)
   intro v validator located
-  exact both.kept v validator (by simp) located
+  obtain ⟨later, laterFound, same, -⟩ := both.kept v validator (by simp) located
+  exact ⟨later, laterFound, same⟩
 
 end CreditedSteps
 

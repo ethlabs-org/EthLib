@@ -1566,7 +1566,7 @@ private theorem consolidationRequest_flip {s t : BeaconState preset fork}
   · obtain ⟨w, located, compounds⟩ := ledger.switched key member
     have capped := ledger.converted key member
     exact ⟨w, located, .inr ⟨compounds, by simpa using capped⟩⟩
-  · obtain ⟨w, located, same⟩ := ledger.kept key v member found
+  · obtain ⟨w, located, same, -⟩ := ledger.kept key v member found
     exact ⟨w, located, .inl same⟩
 
 /-- A fold of consolidation requests that each record an excess event.
@@ -1639,7 +1639,9 @@ private theorem CompKept.trans {f : Fork} {s u t : BeaconState preset f} (one : 
 private theorem CompKept.of_ledger {f : Fork} {s t : BeaconState preset f}
     {paid : Finset ValidatorIndex} {sync other slash : ValidatorIndex → ℕ}
     (ledger : BlockLedger.Ledger s t paid ∅ sync other slash) : CompKept s t :=
-  fun v validator located => ledger.kept v validator (Finset.notMem_empty v) located
+  fun v validator located => by
+    obtain ⟨later, laterFound, same, -⟩ := ledger.kept v validator (Finset.notMem_empty v) located
+    exact ⟨later, laterFound, same⟩
 
 /-- From Electra and before Gloas, a block's replay leaves a switched key within activation balance.
 
