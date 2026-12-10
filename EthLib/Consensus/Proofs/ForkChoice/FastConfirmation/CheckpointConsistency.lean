@@ -41,7 +41,7 @@ def JustifiedPinned (anchorEpoch : Epoch) (margin first last : ℕ) : Prop :=
     -- The call reads its fork-choice head.
     (∃ node, ((e.world n).state u).getHead config = .ok node ∧ node.root = head) →
     ((e.world n).state u).getPulledUpHeadState config head = .ok state →
-    getTotalActiveBalance state = .ok total →
+    (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total →
     ((e.world n).state u).getCurrentStoreEpoch config = .ok epoch →
     -- The pin reserve reads the pulled-up head state and the state of the call's target block.
     --
@@ -54,8 +54,8 @@ def JustifiedPinned (anchorEpoch : Epoch) (margin first last : ℕ) : Prop :=
     (getCurrentEpoch anchorState < anc.finalizedCheckpoint.epoch →
       ((e.world n).state u).blockStates[anc.finalizedCheckpoint.root]? = some fin) →
     (anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch anchorState → fin = anchorState) →
-    -- The set is active in the pulled-up head state.
-    (∀ v ∈ voters, v ∈ J ∧ v ∈ activeVoters state) →
+    -- At PQ only the current core votes; before PQ every active validator can vote.
+    (∀ v ∈ voters, v ∈ J ∧ v ∈ (justificationVoters state (getCurrentEpoch state)).toFinset) →
     -- In the pulled-up head state, `total + (margin + pinReserve) < 3 * stake` holds for the set.
     --
     -- So its stake exceeds a third of the sum of the total, the margin and the call's pin reserve.
@@ -161,7 +161,7 @@ private theorem Execution.target_eq_or_unseen_signer (slots : 0 < config.SLOT_DU
     {participants : Std.TreeSet ValidatorIndex}
     (headOk : ∃ node, ((e.world n).state u).getHead config = .ok node ∧ node.root = head)
     (stateOk : ((e.world n).state u).getPulledUpHeadState config head = .ok state)
-    (totalOk : getTotalActiveBalance state = .ok total)
+    (totalOk : (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total)
     (epochOk : ((e.world n).state u).getCurrentStoreEpoch config = .ok epoch)
     (targetOk : ((e.world n).state u).getCurrentTarget config head = .ok target)
     (ancOk : ((e.world n).state u).blockStates[target.root]? = some anc)
@@ -169,7 +169,7 @@ private theorem Execution.target_eq_or_unseen_signer (slots : 0 < config.SLOT_DU
       ((e.world n).state u).blockStates[anc.finalizedCheckpoint.root]? = some fin)
     (finAnchor : anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch anchorState → fin = anchorState)
     (afterAnchor : anchorEpoch < epoch) (targetEpoch : target.epoch = epoch)
-    (members : ∀ v ∈ voters, v ∈ J ∧ v ∈ activeVoters state ∧
+    (members : ∀ v ∈ voters, v ∈ J ∧ v ∈ (justificationVoters state (getCurrentEpoch state)).toFinset ∧
       (SignsTarget e v target (e.world n).time ∨ v ∉ participants))
     (quorum : total.toNat + (margin + pinReserve config state anc fin) <
       3 * stake (fun v => balanceAt state v.toNat) voters)
@@ -428,7 +428,7 @@ The pin hypothesis gives the target or an unseen signer at the caller's count `M
 The duty is for the store's justified checkpoint, and its slot is before `current`. -/
 private theorem eq_target_or_later_duty_of_pin
     {n k time margin M : ℕ} {anchor : Store preset fork} {u w : ValidatorIndex}
-    {head : ForkChoiceNode} {slot first last current : Slot} {target : Checkpoint}
+    {head : ForkChoiceNode} {slot first current : Slot} {target : Checkpoint}
     {participants : Std.TreeSet ValidatorIndex} {voters : Finset ValidatorIndex}
     {state : BeaconState preset fork} {total : Gwei}
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
@@ -440,8 +440,7 @@ private theorem eq_target_or_later_duty_of_pin
     (headOk : ((e.world n).state u).getHead config = .ok head)
     (callOk : ((e.world n).state u).getCurrentSlot config = .ok slot)
     (firstOk : computeStartSlotAtEpoch preset (computeEpochAtSlot preset slot) = .ok first)
-    (lastOk : subChecked slot 1 = .ok last)
-    (participantsOk : ((e.world n).state u).getCommitteesBetweenSlots config head.root first last =
+    (participantsOk : pastFfgParticipants ((e.world n).state u) config head.root first slot =
       .ok participants)
     (epoch : ((e.world k).state w).justifiedCheckpoint.epoch = computeEpochAtSlot preset slot)
     (targetOk : ((e.world n).state u).getCurrentTarget config head.root = .ok target)
@@ -487,8 +486,19 @@ private theorem eq_target_or_later_duty_of_pin
   have epochSlot : data.target.epoch = computeEpochAtSlot preset slot := by
     rw [dataTarget, epoch]
   have low := boundary_le_of_duty duty (by rw [epochSlot]; exact firstOk)
-  have after := duty_after_call anchored start params.slots params.lookahead windows caller
-    callBound headOk callOk firstOk lastOk participantsOk honestV unseen low assigned
+  have after : slot ≤ data.slot := by
+    by_cases started : first < slot
+    · -- Only a nonempty past window needs the predecessor of the call slot.
+      have one : (1 : Slot) ≤ slot := UInt64.le_iff_toNat_le.mpr (by
+        have := UInt64.lt_iff_toNat_lt.mp started
+        simp only [UInt64.toNat_one]; omega)
+      have lastOk : subChecked slot 1 = .ok (slot - 1) := by simp [subChecked, one]
+      apply duty_after_call anchored start params.slots params.lookahead windows caller
+        callBound headOk callOk firstOk lastOk _ honestV unseen low assigned
+      by_cases pq : .pq ≤ fork <;>
+        simpa [pastFfgParticipants, pq, started, lastOk, Except.mapError, bind, Except.bind]
+          using participantsOk
+    · exact UInt64.le_trans (UInt64.not_lt.mp started) low
   exact .inr ⟨v, honestV, j, data, duty, dataTarget, after, dataBefore⟩
 
 /-- The receiver's justified checkpoint is comparable with the root, given the pin at the count.
@@ -541,14 +551,14 @@ private theorem justified_comparable_of_pin {anchor : Store preset fork} {Δ tim
     (pin : ∀ {state anc fin : BeaconState preset fork} {total : Gwei} {target : Checkpoint}
       {voters : Finset ValidatorIndex} {participants : Std.TreeSet ValidatorIndex} {slot : Slot},
       ((e.world n).state u).getPulledUpHeadState config head.root = .ok state →
-      getTotalActiveBalance state = .ok total →
+      (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total →
       ((e.world n).state u).getCurrentTarget config head.root = .ok target →
       ((e.world n).state u).blockStates[target.root]? = some anc →
       (getCurrentEpoch anchorState < anc.finalizedCheckpoint.epoch →
         ((e.world n).state u).blockStates[anc.finalizedCheckpoint.root]? = some fin) →
       (anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch anchorState → fin = anchorState) →
       anchorEpoch < callerEpoch → target.epoch = callerEpoch →
-      (∀ v ∈ voters, v ∈ J ∧ v ∈ activeVoters state ∧
+      (∀ v ∈ voters, v ∈ J ∧ v ∈ (justificationVoters state (getCurrentEpoch state)).toFinset ∧
         (SignsTarget e v target (e.world n).time ∨ v ∉ participants)) →
       total.toNat + (margin + pinReserve config state anc fin) <
         3 * stake (fun v => balanceAt state v.toNat) voters →
@@ -716,19 +726,18 @@ private theorem justified_comparable_of_pin {anchor : Store preset fork} {Δ tim
     (targetVotes slot slotOk offStart)
   -- Off the first slot, a counted quorum pins the justification to the target, or an unseen voter.
   have numeric {state : BeaconState preset fork} {total : Gwei} {target' : Checkpoint}
-      {first last : Slot} {participants : Std.TreeSet ValidatorIndex}
+      {first : Slot} {participants : Std.TreeSet ValidatorIndex}
       {voters : Finset ValidatorIndex}
       (stateOk : ((e.world n).state u).getPulledUpHeadState config head.root = .ok state)
-      (totalOk : getTotalActiveBalance state = .ok total)
+      (totalOk : (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total)
       (targetOk : ((e.world n).state u).getCurrentTarget config head.root = .ok target')
       (targetEpochOk : ((e.world n).state u).getCurrentStoreEpoch config = .ok target'.epoch)
       (firstOk : computeStartSlotAtEpoch preset (computeEpochAtSlot preset slot) = .ok first)
-      (lastOk : subChecked slot 1 = .ok last)
-      (participantsOk : ((e.world n).state u).getCommitteesBetweenSlots config head.root first last =
+      (participantsOk : pastFfgParticipants ((e.world n).state u) config head.root first slot =
         .ok participants)
       (read : ((e.world n).state u).getCheckpointBlock head.root target'.epoch = .ok target'.root)
       (members : ∀ v ∈ voters, v ∈ J ∧
-        v ∈ (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ∧
+        v ∈ (justificationVoters state (getCurrentEpoch state)).toFinset ∧
         (SignsTarget e v target' (e.world n).time ∨ v ∉ participants))
       {support : Gwei} (check : total.toNat < 3 * support.toNat)
       (bound : 3 * support.toNat + M ≤ 3 * stake (fun v => balanceAt state v.toNat) voters) :
@@ -738,7 +747,7 @@ private theorem justified_comparable_of_pin {anchor : Store preset fork} {Δ tim
           ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩ = .ok true := by
     have targetEpoch : target'.epoch = epoch := Except.ok.inj (targetEpochOk.symm.trans epochOk)
     rcases eq_target_or_later_duty_of_pin anchored start anchorSlot sound params nonzero windows
-        caller nBound headOk slotOk firstOk lastOk participantsOk (cpEpoch.trans slotEpoch.symm)
+        caller nBound headOk slotOk firstOk participantsOk (cpEpoch.trans slotEpoch.symm)
         targetOk (fun v hv => (members v hv).1) (by omega)
         (fun _ _ ancOk finRead finAnchor => countMargin stateOk targetOk ancOk finRead finAnchor)
         (fun _ _ ancOk finRead finAnchor quorum => pin stateOk totalOk targetOk ancOk finRead
@@ -760,12 +769,12 @@ private theorem justified_comparable_of_pin {anchor : Store preset fork} {Δ tim
       Store.willCurrentTargetBeJustified_eq_ok_true_iff.mp check
     have twoThirds := Store.two_mul_le_three_mul_of_willCurrentTargetBeJustified stateOk totalOk
       supportOk check
-    obtain ⟨target', slot', first, last, participants, voters, targetOk, slotOk', targetEpochOk,
-      firstOk, lastOk, participantsOk, read, members, bound⟩ :=
+    obtain ⟨target', slot', first, participants, voters, targetOk, slotOk', targetEpochOk,
+      firstOk, participantsOk, read, members, bound⟩ :=
       quorum_of_count count stateOk supportOk
     cases Except.ok.inj (slotOk'.symm.trans slotOk)
-    have floor := UInt64.le_iff_toNat_le.mp (le_getTotalBalance (getTotalActiveBalance_ok totalOk))
-    exact numeric stateOk totalOk targetOk targetEpochOk firstOk lastOk participantsOk read members
+    have floor := UInt64.le_iff_toNat_le.mp (le_getTotalBalance (justificationBalance_ok totalOk))
+    exact numeric stateOk totalOk targetOk targetEpochOk firstOk participantsOk read members
       (by omega) bound
   · have check : ((e.world n).state u).willNoConflictingCheckpointBeJustified config head.root =
         .ok true := by
@@ -782,14 +791,14 @@ private theorem justified_comparable_of_pin {anchor : Store preset fork} {Δ tim
         (by rw [eq, cpEpoch]) cpHorizon
       rw [same, eq] at jk ⊢
       exact comparable_of_target_read anchorSlot sr rr common known jk onChain read
-    · obtain ⟨target', slot', first, last, participants, voters, targetOk, slotOk', targetEpochOk,
-        firstOk, lastOk, participantsOk, read, members, bound⟩ :=
+    · obtain ⟨target', slot', first, participants, voters, targetOk, slotOk', targetEpochOk,
+        firstOk, participantsOk, read, members, bound⟩ :=
         quorum_of_count count stateOk supportOk
       cases Except.ok.inj (slotOk'.symm.trans slotOk)
       have productNat := (mulChecked_ok_iff.mp productOk).2
       have less := UInt64.lt_iff_toNat_lt.mp lt
       simp only [UInt64.toNat_ofNat] at productNat
-      exact numeric stateOk totalOk targetOk targetEpochOk firstOk lastOk participantsOk read
+      exact numeric stateOk totalOk targetOk targetEpochOk firstOk participantsOk read
         members (by omega) bound
 
 /-- At a time `T`, an honest store's justified checkpoint is comparable with the confirmed root.
@@ -956,8 +965,8 @@ theorem Execution.justified_eq_currentTarget_of_noConflictingCheckpoint
   have inHorizon := storeBound u caller n target.epoch callBound epochOk
   obtain ⟨M, count, countMargin⟩ := pinned_count sr sound anchorSlot params nonzero reserved
   rcases quorum_of_no_conflicting_checkpoint count check with unrealized |
-    ⟨state, total, target', slot, epochStart, last, participants, voters, stateOk, totalOk,
-      targetOk', slotOk, -, epochStartOk, lastOk, participantsOk, read, members, quorum⟩
+    ⟨state, total, target', slot, epochStart, participants, voters, stateOk, totalOk,
+      targetOk', slotOk, -, epochStartOk, participantsOk, read, members, quorum⟩
   -- The target is the caller's unrealized justified checkpoint, of the receiver's epoch.
   · have same := Except.ok.inj (targetOk.symm.trans unrealized)
     have agreed := selected w receiver u caller k n byTime callBound _ _ (.inl rfl) (.inr rfl)
@@ -976,7 +985,7 @@ theorem Execution.justified_eq_currentTarget_of_noConflictingCheckpoint
     (forward k w receiver).slots_le_current slots (UInt64.le_of_eq anchorSlot)
   -- The pin at the caller's count gives the target, or an honest duty after the call.
   rcases eq_target_or_later_duty_of_pin anchored start anchorSlot sound params nonzero windows
-      caller callBound headOk callOk epochStartOk lastOk participantsOk (sameEpoch.trans slotEpoch)
+      caller callBound headOk callOk epochStartOk participantsOk (sameEpoch.trans slotEpoch)
       targetOk (fun v hv => (members v hv).1) quorum
       (fun _ _ ancOk finRead finAnchor => countMargin stateOk targetOk ancOk finRead finAnchor)
       (fun _ _ ancOk finRead finAnchor quorum =>

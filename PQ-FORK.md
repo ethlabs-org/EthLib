@@ -3823,3 +3823,13 @@ An arithmetic counterexample, not a checked trace, shows that a bound on the act
 Take a core {A} of 32 ETH and an orbit {B} of 2048 ETH, where A double-votes and the core is stable.
 The active-stake form of `AccountableOrHashEvidence` then states 2080 ≤ 96.
 A window that crosses the upgrade stays true, because its drift charges the keys that leave the reference set.
+
+## The checkpoint pin counts the current core at PQ
+
+`JustifiedPinned` reads the same total and eligible voters as the call's FFG count in the pulled-up head state.
+At PQ it uses the current core; before PQ it uses all active validators.
+
+Take active stake 96, core stake 48, and eligible voter stake 24, with zero margin and reserve.
+The core threshold holds because 48 < 3 * 24, but the active threshold would require 96 < 72.
+This arithmetic example shows why the old threshold cannot follow from a PQ count.
+See [r1039](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7596256531).

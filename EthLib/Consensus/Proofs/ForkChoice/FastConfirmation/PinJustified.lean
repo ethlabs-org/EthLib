@@ -207,6 +207,8 @@ theorem justifiedPinned_of_setting [DecidablePred (· ∈ J)] {anchor : Store pr
   intro u caller n head pulled total epoch voters callTime headRead pulledOk totalOk epochOk
     target anc fin targetOk ancOk finHeld finAnchor votersOk quorum w receiver k slot _ high
     _ slotOk justifiedEpoch afterAnchorEpoch
+  -- This producer runs before Gloas, so the pin uses the active total and voters.
+  simp only [show ¬ .pq ≤ fork from Nat.not_le_of_lt early, ↓reduceDIte, justificationVoters] at totalOk votersOk
   have slots := Store.slotDuration_pos slotOk
   have heldEarly := Execution.heldStatesBeforeUpgrade_of_bounded (e := e) anchored start
     anchorSlot slots positive forkWindow bounded
