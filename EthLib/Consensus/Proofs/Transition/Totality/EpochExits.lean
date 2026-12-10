@@ -1391,13 +1391,15 @@ theorem processEpoch_consolidation_chargedAt {config : Config} {checks : Signatu
 
 /-- The most that one epoch can move the consolidation cursor, with capped effective balances.
 
-Each seat and each deposit bid books at most `bidCap`, at a churn above the activation balance.
+Each seat and bid books at most `bidCapAt preset .pq`, at a churn above the activation balance.
 
-On mainnet it is `(2^14 + 16) * (2048 / 32 + 1)`, which is 1,049,600 epochs.
+On mainnet it is `(6144 + 16) * (8192 / 32 + 1)`, which is 1,576,960 epochs.
 
-With 32 blocks of at most `blockChargeCapped` each, an epoch charges the queue 1,053,696 epochs.
+With 32 blocks of at most `blockChargeCapped` (512 on mainnet), an epoch charges 1,593,344 epochs.
 
-From a low anchor, `FAR_FUTURE_EPOCH` is then about `1.75e13` epochs away, about `2e8` years. -/
+From a low anchor, `FAR_FUTURE_EPOCH` is then about `1.16e13` epochs away, about `1.4e8` years.
+
+From spec 0272625d3 an epoch books none of these, so only the blocks charge the queue. -/
 def epochConsolidationChargeCapped (preset : Preset) (config : Config) : Nat :=
   (config.CORE_SIZE.toNat + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat) *
     (bidCapAt preset .pq / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1)
