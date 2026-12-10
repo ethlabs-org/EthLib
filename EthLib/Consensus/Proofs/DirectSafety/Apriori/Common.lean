@@ -20,6 +20,19 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 noncomputable section
 
+/-- A call of two runs that end before Gloas reads a state before PQ. -/
+private theorem EitherCall.fork_lt_pq {g a b : ForkedBeaconState preset}
+    {left : Run config checks g a} {right : Run config checks g b}
+    (earlyA : a.fork < .glamsterdam) (earlyB : b.fork < .glamsterdam)
+    (call : EitherCall left right) : call.state.fork < .pq := by
+  cases call with
+  | inl c =>
+    obtain ⟨_, _, _, early, _⟩ := Run.contains_step_facts c.member earlyA
+    exact Nat.lt_trans early (by decide)
+  | inr c =>
+    obtain ⟨_, _, _, early, _⟩ := Run.contains_step_facts c.member earlyB
+    exact Nat.lt_trans early (by decide)
+
 /-- Conditional composition needs the derived envelope and the ledger at cached calls.
 
 It does not need the resource and per-key producers that establish them. -/
@@ -67,7 +80,10 @@ theorem composition_conditional_of_call_ledger
         start guard
       rcases accountable_safety shared left right parameters genesis enoughA enoughB ordered
         conflict with bound | hashes
-      · exact .inl (bound.trans (Nat.add_le_add_left
+      · -- Before PQ the reference voters are the unslashed active keys.
+        rw [refKeys_of_lt x.state (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps)
+          (Nat.lt_trans earlyA (by decide)))] at bound
+        exact .inl (bound.trans (Nat.add_le_add_left
           (Nat.mul_le_mul_left 2 (max_le first second)) _))
       · exact .inr hashes
     · have small := stake_eq_drift_of_not_guard x _ guard
@@ -77,6 +93,13 @@ theorem composition_conditional_of_call_ledger
     rcases transfer shared left right parameters genesis enoughA enoughB ordered conflict with
       ⟨one, two, lowerOne, upperOne, lowerTwo, upperTwo, bound⟩ | hashes
     · refine .inl ⟨one, two, lowerOne, upperOne, lowerTwo, upperTwo, ?_⟩
+      -- Before PQ the reference voters are the unslashed active keys.
+      have reference : refKeys x.state = unslashedKeys x.state :=
+        refKeys_of_lt x.state (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps)
+          (Nat.lt_trans earlyA (by decide)))
+      have recentOne := recentRefKeys_of_lt one.state.state (EitherCall.fork_lt_pq earlyA earlyB one)
+      have recentTwo := recentRefKeys_of_lt two.state.state (EitherCall.fork_lt_pq earlyA earlyB two)
+      rw [reference] at bound
       let cutoff := min one.targetEpoch two.targetEpoch
       let c := exitedBefore x cutoff
       have inside : c ⊆ unslashedKeys x.state := subset x cutoff
@@ -90,8 +113,8 @@ theorem composition_conditional_of_call_ledger
       have ledger := callLedger shared left right parameters genesis caps aligned twoSlots
         earlyA earlyB _ guard _ (conflict_starts shared left right _ _ ordered conflict)
         one two lowerOne upperOne lowerTwo upperTwo missing.1 missing.2
-      have first := identities x one.state c inside missing.1
-      have second := identities x two.state c inside missing.2
+      have first := identities x one.state c (reference ▸ inside) (recentOne ▸ missing.1)
+      have second := identities x two.state c (reference ▸ inside) (recentTwo ▸ missing.2)
       have partition := Models.stake_add_stake_sdiff (w := effectiveWeight x.state) c
         (unslashedKeys x.state)
       have empty : c \ unslashedKeys x.state = ∅ := Finset.sdiff_eq_empty_iff_subset.mpr inside
@@ -137,7 +160,9 @@ theorem selected_call_commonLedger {g x y : ForkedBeaconState preset}
     omega
   have support : Supported shared pre high :=
     ⟨genesis, parameters, caps, aligned, beforeEarly, bounded, guard⟩
-  rw [cached.2.2.1] at absent
+  -- Before PQ the recent voters are the recent keys, at the call and at its input.
+  have cachedPq : call.before.fork < .pq := Nat.lt_trans beforeEarly (by decide)
+  rw [← recentRefKeys_of_lt _ cachedPq, cached.2.2.1, recentRefKeys_of_lt _ cachedPq] at absent
   have read := ledger call.before shared pre high support twoSlots cutoff absent cutoffLe
   simpa only [cached.2.2.2, commonSlashed, cached.2.1] using read
 
@@ -209,15 +234,15 @@ private theorem selected_call_absence {g x y : ForkedBeaconState preset}
             .ok (if now then current else previous) := by cases now <;> assumption
         obtain ⟨_, counted, _⟩ := bind_ok_iff.mp selected
         rcases targetIndices_ok counted with ⟨altair, counted⟩ | ⟨before, _⟩
-        · unfold getUnslashedParticipatingIndices at counted
-          dsimp only at counted
-          split at counted
-          · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at counted
+        · -- A recent epoch reads the checked active list.
+          cases now <;>
+          · simp only [getUnslashedParticipatingIndices, Bool.false_eq_true, ↓reduceIte, or_true,
+              true_or, bind_ok_iff] at counted ⊢
             obtain ⟨indices, checked, _⟩ := counted
             exact ⟨indices, checked⟩
-          · contradiction
         · exact False.elim (early before)
   obtain ⟨_, currentRead⟩ := activeRead true
+  simp only [↓reduceIte] at currentRead
   apply Finset.eq_empty_iff_forall_notMem.mpr
   intro key both
   obtain ⟨common, recent⟩ := Finset.mem_inter.mp both
@@ -257,6 +282,7 @@ private theorem selected_call_absence {g x y : ForkedBeaconState preset}
       UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt] at active
     omega
   · obtain ⟨indices, checked⟩ := activeRead false
+    simp only [Bool.false_eq_true, ↓reduceIte] at checked
     obtain ⟨j, z, readZ, keyZ, active⟩ := cached_active_member inRange sets checked active
     have same := identify readZ keyZ
     rw [same] at active
@@ -321,11 +347,11 @@ theorem reducedTransfer_proved :
   intro g x a b shared left right parameters genesis enoughA enoughB ordered conflict
   rcases accountable_safety_at_calls_reference shared left right parameters genesis
       b.state.finalizedCheckpoint enoughA enoughB (.inr (.inr rfl)) ordered conflict
-      (fun e f => unslashedKeys x.state \ exitedBefore x (min e f))
+      (fun e f => refKeys x.state \ exitedBefore x (min e f))
       (fun _ _ => Finset.sdiff_subset) with
     ⟨one, two, lowerOne, upperOne, lowerTwo, upperTwo, bound⟩ | hashes
   · let c := exitedBefore x (min one.targetEpoch two.targetEpoch)
-    have same : (unslashedKeys x.state \ c).filter (Accountable shared left right) =
+    have same : (refKeys x.state \ c).filter (Accountable shared left right) =
         accountableKeys shared left right \ c := by
       ext k
       simp only [accountableKeys, Finset.mem_filter, Finset.mem_sdiff]
@@ -340,40 +366,40 @@ section
 
 open Cryptography.Bls
 
-/-- Take the drift on the unslashed keys outside `c`.
+/-- Take the drift on the unslashed FFG voters outside `c`.
 
 Add twice the stake of `c` still unslashed at `y`.
 
-The sum is the drift on all the unslashed keys. -/
+The sum is the drift on all the unslashed FFG voters. -/
 theorem reducedIdentity (x y : ForkedBeaconState preset) (c : Finset BLSPubkey) :
     ReducedIdentity (preset := preset) x y c := by
   intro inside apart
   -- The keys of `c` are not recent at `y`.
   --
   -- So each of them loses all its effective balance when it is unslashed at `y`, and none gains.
-  have notRecent : ∀ k ∈ c, k ∉ recentKeys y.state := fun k member recent =>
+  have notRecent : ∀ k ∈ c, k ∉ recentRefKeys y.state := fun k member recent =>
     (Finset.eq_empty_iff_forall_notMem.mp apart) k (Finset.mem_inter.mpr ⟨member, recent⟩)
   -- A recent key is outside `c`, so it has the same support in both reference sets.
-  have gain : (∑ k ∈ recentKeys y.state, (effectiveWeight y.state k -
-        Models.supported (unslashedKeys x.state) (effectiveWeight x.state) k)) =
-      ∑ k ∈ recentKeys y.state, (effectiveWeight y.state k -
-        Models.supported (unslashedKeys x.state \ c) (effectiveWeight x.state) k) := by
+  have gain : (∑ k ∈ recentRefKeys y.state, (effectiveWeight y.state k -
+        Models.supported (refKeys x.state) (effectiveWeight x.state) k)) =
+      ∑ k ∈ recentRefKeys y.state, (effectiveWeight y.state k -
+        Models.supported (refKeys x.state \ c) (effectiveWeight x.state) k) := by
     refine Finset.sum_congr rfl fun k recent => ?_
     have outside : k ∉ c := fun member => notRecent k member recent
     simp only [Models.supported, Finset.mem_sdiff, outside, not_false_eq_true, and_true]
   -- The unslashed keys split into those outside `c` and those of `c`.
-  have loss : (∑ k ∈ (unslashedKeys x.state).filter (¬ SlashedAt y.state ·),
+  have loss : (∑ k ∈ (refKeys x.state).filter (¬ SlashedAt y.state ·),
         (effectiveWeight x.state k -
-          Models.supported (recentKeys y.state) (effectiveWeight y.state) k)) =
-      (∑ k ∈ (unslashedKeys x.state \ c).filter (¬ SlashedAt y.state ·),
+          Models.supported (recentRefKeys y.state) (effectiveWeight y.state) k)) =
+      (∑ k ∈ (refKeys x.state \ c).filter (¬ SlashedAt y.state ·),
         (effectiveWeight x.state k -
-          Models.supported (recentKeys y.state) (effectiveWeight y.state) k)) +
+          Models.supported (recentRefKeys y.state) (effectiveWeight y.state) k)) +
       Models.stake (effectiveWeight x.state) (c.filter (¬ SlashedAt y.state ·)) := by
-    have split : (unslashedKeys x.state).filter (¬ SlashedAt y.state ·) =
-        ((unslashedKeys x.state \ c).filter (¬ SlashedAt y.state ·)) ∪
+    have split : (refKeys x.state).filter (¬ SlashedAt y.state ·) =
+        ((refKeys x.state \ c).filter (¬ SlashedAt y.state ·)) ∪
           c.filter (¬ SlashedAt y.state ·) := by
       rw [← Finset.filter_union, Finset.sdiff_union_of_subset inside]
-    have disjoint : Disjoint ((unslashedKeys x.state \ c).filter (¬ SlashedAt y.state ·))
+    have disjoint : Disjoint ((refKeys x.state \ c).filter (¬ SlashedAt y.state ·))
         (c.filter (¬ SlashedAt y.state ·)) :=
       Finset.disjoint_filter_filter Finset.sdiff_disjoint
     rw [split, Finset.sum_union disjoint]
