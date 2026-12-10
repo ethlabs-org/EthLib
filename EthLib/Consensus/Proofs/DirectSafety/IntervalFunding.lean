@@ -620,8 +620,7 @@ private theorem record_fold_state {α : Type} {fork : Fork} (source : BalanceSou
 
 /-- From Gloas, a full parent settles the payment, runs its requests in order, then records it.
 
-From PQ the late registrations, preregistrations and voluntary exits follow the requests of
-builders.
+From PQ the late registrations, preregistrations and voluntary exits follow the builder requests.
 
 Before PQ the PQ registrations follow them. -/
 private theorem processParentExecutionPayload_full {fork : Fork} {gloas : .glamsterdam ≤ fork}

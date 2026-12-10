@@ -1880,8 +1880,9 @@ private theorem intervalLoss_exitRequest_step {fork : Fork} {s t : BeaconState p
       · exact ⟨v, found, UInt64.le_refl _⟩
       · exact (Internal.CapStep.exit exited).1.monotone i v found⟩
 
-/-- From PQ a late registration writes only one eligibility epoch, so it keeps the sites, the
-effective balances, the caps and the size. -/
+/-- From PQ a late registration writes only one eligibility epoch.
+
+So it keeps the sites, the effective balances, the caps and the size. -/
 private theorem intervalLoss_lateRegistration_step {fork : Fork} {s t : BeaconState preset fork}
     {pq : .pq ≤ fork} {request : ValidatorPQRegistrationRequest}
     (ok : processValidatorPqRegistrationRequestPq s pq request = .ok t) :
@@ -2007,8 +2008,9 @@ private theorem intervalLoss_sites_parent {fork : Fork} {start : BeaconState pre
   have two := intervalLoss_sites_fold _ (fun _ _ _ ok => keep
     (frame_processBuilderExitRequest ok)
     (by obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok; rfl)) _ exitsOk
-  -- From PQ the late registrations, the preregistrations and the exit requests run; before PQ the
-  -- registrations.
+  -- From PQ the late registrations, the preregistrations and the exit requests run.
+  --
+  -- Before PQ the registrations run.
   obtain ⟨registered, mid, step⟩ : ∃ registered,
       (intervalLoss_SiteStep (config := config) ⟨fork, exited⟩ ⟨fork, registered⟩ ∧
         intervalLoss_KeepStep exited registered) ∧

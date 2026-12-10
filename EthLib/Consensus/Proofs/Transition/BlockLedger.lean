@@ -1689,8 +1689,9 @@ theorem ledger_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
   · obtain ⟨conv, ledger, card⟩ :=
       common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
     exact ⟨conv, ledger.zero_right (Ledger.of_eq rfl rfl), card⟩
-  -- From PQ a late registration writes one eligibility epoch, a preregistration writes only its
-  -- list, and an exit request moves no balance.
+  -- From PQ a late registration writes one eligibility epoch.
+  --
+  -- A preregistration writes only its list, and an exit request moves no balance.
   obtain ⟨_, _, _, _, _, exited, registered, preregistered, requested, _, settledOk, depositsOk,
     withdrawalsOk, consolidationsOk, buildersOk, exitsOk, registeredOk, preregisteredOk,
     requestedOk, -, rfl⟩ := applyParentExecutionPayload_ok_of_pq pq applied

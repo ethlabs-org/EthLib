@@ -897,7 +897,16 @@ theorem consolidationRequest_potential {epoch : Nat} {s t : BeaconState preset f
       simp only [Bool.and_eq_true, decide_eq_true_eq] at raise
       have read := getValidator_eq_ok_iff.mpr accepted.found
       rw [switchToCompoundingValidator, read, ok_bind, ite_eq_left raise.1] at switched
-      obtain ⟨inside, rfl⟩ := setValidator_ok switched
+      -- The checks on the increment fail only where the switch fails (9431c0dc2).
+      have written : s.setValidator index
+          (setMaxEffectiveBalance preset validator preset.MAX_EFFECTIVE_BALANCE_PQ) = .ok t := by
+        revert switched
+        repeat' split
+        all_goals
+          intro rest
+          simpa [throw, throwThe, MonadExceptOf.throw, bind, Except.bind, pure, Except.pure]
+            using rest
+      obtain ⟨inside, rfl⟩ := setValidator_ok written
       refine ⟨rfl, supplyPotential_putValidator _ inside _ epoch fun balance => ?_⟩
       rw [(Array.getElem?_eq_some_iff.mp accepted.found).2]
       exact Nat.le_refl _
@@ -960,8 +969,9 @@ theorem potentialRise_blockExecution {epoch : Nat} {engine : ExecutionEngine pre
     (fun one two => by simpa using one.trans two) potentialRise_withdrawals
     (fun _ _ => PotentialRise.of_same rfl rfl rfl rfl rfl) ok
 
-/-- From PQ, a late registration writes only an eligibility epoch and a registration, which no
-fact of a block and no share reads. -/
+/-- From PQ, a late registration writes only an eligibility epoch and a registration.
+
+No fact of a block and no share reads them. -/
 private theorem potentialRise_lateRegistration {epoch : Nat} {a b : BeaconState preset fork}
     {pq : .pq ≤ fork} {request : ValidatorPQRegistrationRequest}
     (ok : processValidatorPqRegistrationRequestPq a pq request = .ok b) :
@@ -1054,8 +1064,7 @@ theorem potentialRise_parentPayload {epoch : Nat} {s t : BeaconState preset fork
     have whole := common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
     have registered := PotentialRiseOn.foldlM_zero
       (fun _ _ _ ok => potentialRise_lateRegistration (epoch := epoch) ok) registeredOk
-    -- From PQ a late registration and a preregistration raise no share, and neither does an exit
-    -- request.
+    -- From PQ a late registration, a preregistration and an exit request raise no share.
     have preregistered := PotentialRiseOn.foldlM_zero (P := PotentialShape epoch) (epoch := epoch)
       (fun _ _ _ ok => by
         obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok

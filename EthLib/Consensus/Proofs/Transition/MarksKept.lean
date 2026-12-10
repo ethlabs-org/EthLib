@@ -57,8 +57,11 @@ theorem MarksKept.foldlM {α ε : Type} {step : BeaconState preset fork → α �
   foldlM_ok_invariant (MarksKept state) (fun _ _ _ before ok => before.trans (keeps _ _ _ ok))
     (MarksKept.refl state) computed
 
-/-- The marks kept, except that from PQ a late registration sets the eligibility epoch of an
-active validator to `epoch + 1` (spec b002504af, pq/beacon-chain.md:2713).
+/-- The marks kept, with one exception from PQ.
+
+A late registration sets an active validator's eligibility epoch to `epoch + 1`.
+
+The write is spec b002504af, pq/beacon-chain.md:2713.
 
 Activation epochs are kept. -/
 def MarksKeptExcept (epoch : Epoch) (state after : BeaconState preset fork) : Prop :=
@@ -90,8 +93,11 @@ theorem MarksKeptExcept.trans {epoch : Epoch} {first second third : BeaconState 
     · exact .inr ⟨pq, le, same ▸ late⟩
   · exact .inr ⟨pq, a ▸ le, late⟩
 
-/-- From PQ, a late registration keeps the marks, except that the validator it registers, which
-is active, gets the eligibility epoch after the current one. It keeps the slot. -/
+/-- From PQ, a late registration keeps the slot and the marks.
+
+The exception is the validator it registers, which is active.
+
+It gets the eligibility epoch after the current one. -/
 theorem marksKeptExcept_processValidatorPqRegistrationRequestPq {pq : .pq ≤ fork}
     {request : ValidatorPQRegistrationRequest}
     (computed : processValidatorPqRegistrationRequestPq state pq request = .ok after) :
@@ -116,8 +122,11 @@ theorem marksKeptExcept_processValidatorPqRegistrationRequestPq {pq : .pq ≤ fo
     simp only [Array.getElem?_set, Ne.symm same, ↓reduceIte]
     exact read
 
-/-- From PQ, the late registrations of a payload keep the marks, except that each validator they
-register, which is active, gets the eligibility epoch after the current one. They keep the slot. -/
+/-- From PQ, the late registrations of a payload keep the slot and the marks.
+
+The exception is each validator they register, which is active.
+
+It gets the eligibility epoch after the current one. -/
 theorem marksKeptExcept_lateRegistrations {pq : .pq ≤ fork}
     {requests : List ValidatorPQRegistrationRequest}
     (computed : requests.foldlM (processValidatorPqRegistrationRequestPq · pq ·) state =
@@ -381,8 +390,9 @@ private theorem marksKept_processParentRequests_of_lt_pq (before : fork < .pq)
 
 /-- Before PQ, the parent execution payload keeps the marks.
 
-From PQ a late registration writes an eligibility epoch; `marksKeptExcept_lateRegistrations`
-names that exception. -/
+From PQ a late registration writes an eligibility epoch.
+
+`marksKeptExcept_lateRegistrations` names that exception. -/
 theorem marksKept_processParentExecutionPayload_of_lt_pq (before : fork < .pq)
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :

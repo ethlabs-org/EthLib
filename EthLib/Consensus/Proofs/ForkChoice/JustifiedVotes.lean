@@ -449,8 +449,9 @@ theorem Store.ForwardReachableWith.counted_history {store : Store preset fork}
 
 /-- Slots keep the public keys as a prefix, the fork versions and the genesis validators root.
 
-From PQ they keep the registrations, then append late ones (`RegistrationsAppend`). So each
-validator registered in the first state keeps its XMSS key; one that registers late does not. -/
+From PQ they keep the registrations, then append late ones (`RegistrationsAppend`).
+
+So each validator registered in the first state keeps its XMSS key; a late one does not. -/
 private def KeysKept (state after : BeaconState preset fork) : Prop :=
   validatorKeys state <+: validatorKeys after ∧ after.forkVersions = state.forkVersions ∧
     after.genesisValidatorsRoot = state.genesisValidatorsRoot ∧
@@ -881,8 +882,9 @@ theorem Execution.exists_sent_of_votesBelow {anchor : Store preset fork}
 
 /-- A vote of a held block is a statement of a sent message, for an anchor reached from genesis.
 
-A run from genesis keeps the invariant and every attester registered (`Run.invariant`,
-`Run.attestersRegistered`), so this form needs no premise on the anchor state. -/
+A run from genesis keeps the invariant and every attester registered.
+
+`Run.invariant` and `Run.attestersRegistered` give both, so this form needs no anchor premise. -/
 theorem Execution.exists_sent_of_votesBelow_of_run {anchor : Store preset fork}
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pre : Run config checks g ⟨fork, anchorState⟩)

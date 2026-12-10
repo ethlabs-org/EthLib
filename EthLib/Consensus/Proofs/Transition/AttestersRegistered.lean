@@ -15,8 +15,11 @@ import Std.Data.TreeSet.Lemmas
 
 From PQ, every attester record names a registered validator: one that some PQ registration names.
 
-The upgrade seats only registered validators. Later, only the seat pass of an epoch adds records,
-and it seats only registered candidates. Registrations are never removed (`RegistrationsAppend`).
+The upgrade seats only registered validators.
+
+Later, only the seat pass of an epoch adds records, and it seats only registered candidates.
+
+Registrations are never removed (`RegistrationsAppend`).
 -/
 
 @[expose] public section
@@ -62,8 +65,9 @@ end AttestersRegistered
 
 /-- A seat candidate of a state whose records are registered is registered.
 
-It holds a seat, which needs a record, or it is a refill candidate or an eligible entrant, which
-must be registered. -/
+It holds a seat, which needs a record.
+
+Or it is a refill candidate or an eligible entrant, which must be registered. -/
 private theorem registered_of_seatCandidate {u : BeaconState preset fork} {pq : .pq ≤ fork}
     (held : ∀ r ∈ records u pq, isRegisteredValidator u pq r.validatorIndex = true)
     {n : ValidatorIndex} (candidate : isSeatCandidate u pq n = true) :
@@ -177,8 +181,9 @@ private theorem replaces_mem {pq : .pq ≤ fork} :
       · exact .inr (by rw [← same, entrant]; exact List.mem_cons_self)
     · exact .inr (List.mem_cons_of_mem _ inRest)
 
-/-- The seat updates write records only of validators registered in the state they start from,
-when its records are. -/
+/-- The seat updates write records only of validators registered where they start.
+
+This holds when the records of that state are registered. -/
 theorem processSeatUpdates_registered {pq : .pq ≤ fork} {u t : BeaconState preset fork}
     (held : ∀ r ∈ records u pq, isRegisteredValidator u pq r.validatorIndex = true)
     (ok : processSeatUpdates config u pq = .ok t) :
@@ -210,8 +215,11 @@ theorem processSeatUpdates_registered {pq : .pq ≤ fork} {u t : BeaconState pre
 
 /-- From PQ, each stage of an epoch keeps every attester registered.
 
-Every stage but the seat pass keeps the records. The seat pass prunes, seats registered
-candidates, then exits unseated entrants, which keeps the records. -/
+Every stage but the seat pass keeps the records.
+
+The seat pass prunes, seats registered candidates, then exits unseated entrants.
+
+The exits keep the records. -/
 private theorem attestersRegistered_stage (pq : .pq ≤ fork) {k : EpochStage}
     {s t : BeaconState preset fork} (action : EpochStage.action config checks k s = .ok t)
     (held : AttestersRegistered s) : AttestersRegistered t := by
@@ -300,21 +308,21 @@ private theorem upgradeToPq_validatorPqRegistrations {pre merged : BeaconState p
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (merge : mergeConsolidationRegistrations pre = .ok merged) :
     post.validatorPqRegistrations (by decide) = merged.validatorPqRegistrations (by decide) := by
-  obtain ⟨m, mid, mok, ok, restarted⟩ := upgradeToPq_merged ok
+  obtain ⟨m, mid, mok, upgraded, restarted⟩ := upgradeToPq_merged ok
   rw [merge] at mok
   cases mok
   obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
-  unfold upgradeToPqMerged at ok
-  rw [bind_ok_iff] at ok
-  obtain ⟨validators, -, ok⟩ := ok
-  dsimp only at ok
-  split at ok
+  unfold upgradeToPqMerged at upgraded
+  rw [bind_ok_iff] at upgraded
+  obtain ⟨validators, -, upgraded⟩ := upgraded
+  dsimp only at upgraded
+  split at upgraded
   · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure,
-      Except.ok.injEq] at ok
-    obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
+      Except.ok.injEq] at upgraded
+    obtain ⟨_, -, _, -, _, -, rfl⟩ := upgraded
     rfl
-  · simp only [bind_ok_iff] at ok
-    obtain ⟨_, -, _, committees, -⟩ := ok
+  · simp only [bind_ok_iff] at upgraded
+    obtain ⟨_, -, _, committees, -⟩ := upgraded
     simp [liftSsz, Except.mapError] at committees
 
 /-- The upgrade to PQ seats only registered validators. -/

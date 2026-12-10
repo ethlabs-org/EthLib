@@ -729,8 +729,9 @@ private theorem voluntaryExitRequest_cases_atFork {pq : .pq ≤ fork}
   exact .inr ⟨_, _, liftAccessor_ok.mp ‹liftAccessor (getValidator _ _) = _›,
     ‹canRequest _ _ _ = _›, liftAccessor_ok.mp computed⟩
 
-/-- From PQ, a late registration keeps the state, or writes one validator with only its
-eligibility epoch changed and then appends a registration, which writes no validator. -/
+/-- From PQ, a late registration keeps the state, or changes one validator's eligibility epoch.
+
+It then appends a registration, which writes no validator. -/
 private theorem lateRegistration_setValidatorAt {pq : .pq ≤ fork}
     {request : ValidatorPQRegistrationRequest}
     (computed : processValidatorPqRegistrationRequestPq state pq request = .ok after) :
@@ -747,8 +748,9 @@ private theorem lateRegistration_setValidatorAt {pq : .pq ≤ fork}
     eligibility, getValidatorAt_eq_ok_iff.mpr (by simp [inside]),
     by simp [BeaconState.setValidatorAt, inside], rfl, rfl⟩
 
-/-- From PQ, a late registration keeps activity: the active-index test reads no eligibility
-epoch. -/
+/-- From PQ, a late registration keeps activity.
+
+The active-index test reads no eligibility epoch. -/
 private theorem stepKeeps_lateRegistration {pq : .pq ≤ fork}
     {request : ValidatorPQRegistrationRequest}
     (computed : processValidatorPqRegistrationRequestPq state pq request = .ok after) :
@@ -1396,8 +1398,9 @@ theorem forkActiveKept_of_activeKept {bound : Epoch} (kept : ActiveKept bound st
   simp only [isActiveAt] at same
   simpa only [isActiveAtFork, isActiveValidatorAtFork] using same
 
-/-- Two states of one fork with the same activity up to an epoch agree on the active indices up to
-it. The marks are not read. -/
+/-- Two states of one fork with the same activity up to an epoch agree on its active indices.
+
+The marks are not read. -/
 theorem forkActiveKept_of_marks {bound : Epoch} (active : ActiveKept bound state after)
     (_marks : MarksKept state after) : ForkActiveKept bound state after :=
   forkActiveKept_of_activeKept active
@@ -1405,8 +1408,9 @@ theorem forkActiveKept_of_marks {bound : Epoch} (active : ActiveKept bound state
 /-- At every fork, a block keeps membership in the active indices, in each epoch up to the current
 epoch plus `MAX_SEED_LOOKAHEAD`.
 
-A block keeps the activation epoch of each validator it had, and its ordinary activity. From PQ a
-late registration writes an eligibility epoch, which the active-index test does not read. -/
+A block keeps the activation epoch of each validator it had, and its ordinary activity.
+
+From PQ a late registration writes an eligibility epoch, which the active-index test ignores. -/
 theorem forkActiveKept_processBlock {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
     ForkActiveKept (activityFixedEpoch state) state after :=
@@ -2562,8 +2566,9 @@ theorem activeStep_processVoluntaryExitRequest {pq : .pq ≤ fork} {request : Vo
   · exact ActiveStep.refl _
   · exact (stepKeeps_initiateValidatorExit exited).2
 
-/-- From PQ a late registration keeps the slot and activity: it writes only the eligibility epoch
-of one validator. -/
+/-- From PQ a late registration keeps the slot and activity.
+
+It writes only the eligibility epoch of one validator. -/
 theorem activeStep_lateRegistration {pq : .pq ≤ fork}
     {request : ValidatorPQRegistrationRequest}
     (computed : processValidatorPqRegistrationRequestPq state pq request = .ok after) :

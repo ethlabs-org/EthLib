@@ -21,6 +21,7 @@ import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 import EthLib.Consensus.Proofs.Transition.ValidatorStep
 import EthLib.Consensus.Proofs.Transition.ChainRoots
 import EthLib.Consensus.Proofs.Transition.AttesterRecordsEpoch
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 
 /-!
 # Proofs: a block keeps the end of the consolidation queue from moving back
@@ -838,18 +839,10 @@ theorem upgradeToPq_earliestConsolidationEpoch {pre : BeaconState preset .hegota
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) ∧
       post.slot = pre.slot := by
-  unfold upgradeToPq at ok
-  rw [bind_ok_iff] at ok
-  obtain ⟨_, -, ok⟩ := ok
-  dsimp only at ok
-  split at ok
-  · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure, Except.ok.injEq]
-      at ok
-    obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
-    exact ⟨rfl, rfl⟩
-  · revert ok
-    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
-      simp [liftSsz, Except.mapError, bind, Except.bind]
+  -- Since c3bc14806 the upgrade carries the consolidation queue, and the merge does not write it.
+  obtain ⟨_, merged, -, -, -, merge, -, carried⟩ := upgradeToPq_departureQueues ok
+  obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
+  exact ⟨carried, (upgradeToPq_builderFields ok).1⟩
 
 /-- The slot that crosses from Heze to PQ: the run bound starts at the first PQ state.
 
