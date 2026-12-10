@@ -154,11 +154,13 @@ It is an open assumption on the run (PQ-FORK), vacuous before PQ. -/
 --
 -- No theorem shows that this succeeds, or that it covers the active validators.
 def CallerEpochWindowsRead (time : ℕ) : Prop :=
-  ∀ u ∈ J, ∀ k (hd : ForkChoiceNode) (headState : BeaconState preset fork) (epoch : Epoch)
+  ∀ u ∈ J, ∀ k (hd : ForkChoiceNode) (headState : BeaconState preset fork) (epoch next : Epoch)
     (first last boundary : Slot), (e.world k).time ≤ time →
     ((e.world k).state u).getHead config = .ok hd →
     ((e.world k).state u).blockState hd.root = .ok headState →
     ((e.world k).state u).getCurrentSlot config = .ok boundary →
+    -- The caller's current slot starts the epoch after the window's.
+    addChecked epoch 1 = .ok next → computeStartSlotAtEpoch preset next = .ok boundary →
     computeStartSlotAtEpoch preset epoch = .ok first → subChecked boundary 1 = .ok last →
     .pq ≤ fork → ∃ participants,
       ((e.world k).state u).getCommitteesBetweenSlots config hd.root first last = .ok participants ∧
@@ -341,8 +343,8 @@ private theorem duty_of_active {anchor : Store preset fork} {time : ℕ}
       ((e.world k).state u).getCommitteesBetweenSlots config hd.root first last =
         .ok participants ∧ v ∈ participants := by
     by_cases pq : .pq ≤ fork
-    · obtain ⟨participants, read, covered⟩ := windowsRead u caller k hd headState epoch first last
-        boundary kBound headOk headStateOk slotOk firstOk lastOk pq
+    · obtain ⟨participants, read, covered⟩ := windowsRead u caller k hd headState epoch next first
+        last boundary kBound headOk headStateOk slotOk nextOk boundaryOk firstOk lastOk pq
       exact ⟨participants, read, covered v activeAt⟩
     · have before := Nat.lt_of_not_le pq
       obtain ⟨participants, read⟩ := Store.getCommitteesBetweenSlots_exists (first := first) fit

@@ -589,13 +589,13 @@ public theorem NearWindowCounts.mono {parentRoot : Root} {parent : BeaconBlock p
 public theorem CallerEpochWindowsRead.mono {time earlier : ℕ}
     (read : CallerEpochWindowsRead (e := e) time) (le : earlier ≤ time) :
     CallerEpochWindowsRead (e := e) earlier :=
-  fun u hu k hd headState epoch first last boundary low =>
-    read u hu k hd headState epoch first last boundary (low.trans le)
+  fun u hu k hd headState epoch next first last boundary low =>
+    read u hu k hd headState epoch next first last boundary (low.trans le)
 
 /-- Before PQ the caller windows premise says nothing. -/
 public theorem callerEpochWindowsRead_of_lt {time : ℕ} (before : fork < .pq) :
     CallerEpochWindowsRead (e := e) time :=
-  fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ pq => absurd pq (Nat.not_le_of_lt before)
+  fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ pq => absurd pq (Nat.not_le_of_lt before)
 
 /-- From PQ a bound `B` on the caller's voters of the source that a near honest receiver loses.
 
