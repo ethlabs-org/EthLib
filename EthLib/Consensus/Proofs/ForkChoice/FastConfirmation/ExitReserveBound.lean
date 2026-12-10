@@ -1367,8 +1367,8 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
     obtain ⟨pre, post, same⟩ := input_split (restIn member)
     obtain ⟨preRest, -, -⟩ := input_split member
     exact totals pre post same (Nat.le_trans xElectra (fork_le_of_chainSteps preRest.chainSteps))
-  obtain ⟨exits, consolidations, matched, handed, ⟨_, _, exitTrace⟩,
-      ⟨_, _, consolidationTrace⟩, exitRates, consolidationRates⟩ :=
+  obtain ⟨exits, after, consolidations, matched, handed, exitPart, consolidationTrace,
+      exitRates, consolidationRates⟩ :=
     DirectSafety.Run.departureCallTraces_seats rest xElectra caps
       (consolidationCapAt config preset T) (exitCapAt config preset T)
       (fun _ member => by
@@ -1396,7 +1396,7 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
     consolidationCarry.trans (consolidationShare_le order xETotals balanceOk exitOk)
   -- Each other validator of the window has a call of its own: its exit or its handover.
   set B := W.filter (fun v => ¬ assignedAt v)
-  have pick : ∀ v ∈ B, ∃ x ∈ exits ++ consolidations,
+  have pick : ∀ v ∈ B, ∃ x ∈ exits ++ after ++ consolidations,
       x.index = some v.toNat ∧ c < x.call.epoch.toNat ∧ x.call.epoch.toNat ≤ c + epochs ∧
       balanceAt source v.toNat ≤ x.call.amount.toNat + R ∧
       x.call.amount.toNat ≤ (capMaxAt preset fork).toNat := by
@@ -1500,25 +1500,65 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
       refine List.mem_filter.mpr ⟨inXs v inS, ?_⟩
       simp only [member, decide_true, Bool.true_and, Bool.and_eq_true, decide_eq_true_eq]
       exact ⟨callAfter v (sub inS), callWithin v (sub inS)⟩
+    -- Each call is an exit call before the PQ upgrade, one after it, or a consolidation call.
     have split := Finset.sum_filter_add_sum_filter_not B (fun v => call v ∈ exits)
       (fun v => (call v).call.amount.toNat)
-    have exitPart := queueSum exits exitTrace _ exitRates exitCarryLe
-      (B.filter fun v => call v ∈ exits) (Finset.filter_subset _ _)
-      (fun v member => (Finset.mem_filter.mp member).2)
+    have split' := Finset.sum_filter_add_sum_filter_not (B.filter fun v => ¬ call v ∈ exits)
+      (fun v => call v ∈ after) (fun v => (call v).call.amount.toNat)
+    have exitIn : ∀ v ∈ B, call v ∈ exits ∨ call v ∈ after ∨ call v ∈ consolidations := by
+      intro v inB
+      simpa only [List.mem_append, or_assoc] using callIn v inB
     have consolidationPart := queueSum consolidations consolidationTrace _ consolidationRates
-      consolidationCarryLe (B.filter fun v => ¬ call v ∈ exits) (Finset.filter_subset _ _)
+      consolidationCarryLe ((B.filter fun v => ¬ call v ∈ exits).filter fun v => ¬ call v ∈ after)
+      (fun v member => (Finset.mem_filter.mp (Finset.mem_filter.mp member).1).1)
       (fun v member => by
+        obtain ⟨member, notAfter⟩ := Finset.mem_filter.mp member
         obtain ⟨inB, notExit⟩ := Finset.mem_filter.mp member
-        rcases List.mem_append.mp (callIn v inB) with inExits | inConsolidations
+        rcases exitIn v inB with inExits | inAfter | inConsolidations
         · exact absurd inExits notExit
+        · exact absurd inAfter notAfter
         · exact inConsolidations)
+    -- Each exit trace fits the exit churn over the window and one overshoot.
+    have exitRatesBefore : ∀ x ∈ exits, x.call.rate.toNat ≤ exitCapAt config preset T :=
+      fun x member => exitRates x (List.mem_append_left _ member)
+    have exitRatesAfter : ∀ x ∈ after, x.call.rate.toNat ≤ exitCapAt config preset T :=
+      fun x member => exitRates x (List.mem_append_right _ member)
+    obtain ⟨beforePart, afterPart⟩ :
+        ∑ v ∈ B with call v ∈ exits, (call v).call.amount.toNat ≤
+            (capMaxAt preset fork).toNat + epochs * exitCapAt config preset T ∧
+          ∑ v ∈ (B.filter fun v => ¬ call v ∈ exits) with call v ∈ after,
+              (call v).call.amount.toNat ≤
+            if .pq ≤ fork then epochs * exitCapAt config preset T + (capMaxAt preset fork).toNat
+            else 0 := by
+      rcases exitPart with ⟨-, rfl, beforeTrace⟩ |
+        ⟨-, crossed, pre, post, upgrade, beforeTrace, -, churn, afterTrace⟩
+      · refine ⟨queueSum exits beforeTrace _ exitRatesBefore exitCarryLe _
+          (Finset.filter_subset _ _) (fun v member => (Finset.mem_filter.mp member).2), ?_⟩
+        rw [Finset.sum_eq_zero fun v member => by
+          simp at member]
+        exact Nat.zero_le _
+      · -- The restarted queue starts with one exit churn of the PQ state.
+        obtain ⟨u, w, step, contained, -, -, -, -, -, rfl⟩ := upgrade
+        obtain ⟨preRun, postRun, same⟩ := run.contains_split step (restIn contained)
+        have postCarry : (post.exitBalanceToConsume (by decide)).toNat ≤
+            exitCapAt config preset T :=
+          exitChurnLimit_le_exitCapAt order
+            (totals (preRun.snoc step) postRun same.symm (by decide)) churn
+        refine ⟨queueSum exits beforeTrace _ exitRatesBefore exitCarryLe _
+          (Finset.filter_subset _ _) (fun v member => (Finset.mem_filter.mp member).2), ?_⟩
+        rw [if_pos crossed]
+        have part := queueSum after afterTrace _ exitRatesAfter postCarry
+          ((B.filter fun v => ¬ call v ∈ exits).filter fun v => call v ∈ after)
+          (fun v member => (Finset.mem_filter.mp (Finset.mem_filter.mp member).1).1)
+          (fun v member => (Finset.mem_filter.mp member).2)
+        omega
     have rises := Finset.sum_le_sum (s := B) callRise
     rw [Finset.sum_add_distrib, Finset.sum_const_nat (fun _ _ => rfl), Nat.mul_comm B.card R]
       at rises
     unfold exitReserveBoundWithin
-    simp only [exitCapAt, consolidationCapAt] at exitPart consolidationPart
+    simp only [exitCapAt, consolidationCapAt] at beforePart afterPart consolidationPart
     rw [Nat.mul_add]
-    omega
+    split <;> rename_i pq <;> simp only [pq, if_true, if_false] at afterPart <;> omega
   rw [Nat.mul_add]
   omega
 
