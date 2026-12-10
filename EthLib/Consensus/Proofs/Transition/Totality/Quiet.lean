@@ -198,28 +198,19 @@ private theorem upgradeToPq_participation {config : Config} {pre : BeaconState p
         (pre.previousEpochParticipation (by decide)).data ∧
       (post.currentEpochParticipation (by decide)).data =
         (pre.currentEpochParticipation (by decide)).data := by
-  -- The merge keeps both lists, the merged upgrade carries them, and the restart reads neither.
-  obtain ⟨merged, mid, merge, upgraded, restarted⟩ := upgradeToPq_merged ok
+  -- The merge and the restart of the queues do not write the flags.
+  obtain ⟨merged, mid, mergedOk, midOk, restarted⟩ := upgradeToPq_merged ok
   obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
-  obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
-  unfold upgradeToPqMerged at upgraded
-  obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
-  obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
-  obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
-  dsimp only at upgraded
-  split at upgraded
-  case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at upgraded
-  simp only [pure, Except.pure, bind, Except.bind] at upgraded
-  split at upgraded
-  · cases upgraded
-  rename_i sets setsOk
-  split at upgraded
-  · cases upgraded
-  simp only [Except.ok.injEq] at upgraded
-  subst upgraded
-  rw [liftAccessor, mapError_ok_iff] at setsOk
-  rw [upgradeAttestingSets_frame setsOk]
-  exact ⟨rfl, rfl⟩
+  obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape mergedOk
+  unfold upgradeToPqMerged at midOk
+  simp only [bind_ok_iff] at midOk
+  obtain ⟨_, _, _, _, _, _, midOk⟩ := midOk
+  split at midOk
+  · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at midOk
+    obtain ⟨_, -, written, writtenOk, _, -, rfl⟩ := midOk
+    rw [upgradeAttestingSets_frame (mapError_ok_iff.mp writtenOk)]
+    exact ⟨rfl, rfl⟩
+  · simp [liftSsz, Except.mapError, bind, Except.bind] at midOk
 
 /-- Each upgrade keeps the absence of signers, and of signers in the current epoch. -/
 private theorem upgradeNext_quiet {pre : ForkedBeaconState preset}

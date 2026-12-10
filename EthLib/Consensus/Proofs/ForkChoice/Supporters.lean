@@ -130,7 +130,7 @@ theorem forkChoiceBalances_ok_cases {config : Config} {state : BeaconState prese
 /-- An index of the unslashed list of a state names a validator there that is not slashed.
 
 It is counted: by a voter list, a member of it, and without one, active in the epoch. -/
-private theorem mem_unslashedBalancesOf {state : BeaconState preset fork}
+theorem mem_unslashedBalancesOf {state : BeaconState preset fork}
     (within : state.RegistryWithinLimit) {voters : Option (List ValidatorIndex)}
     {v : ValidatorIndex} (member : v ∈ (unslashedBalancesOf state voters).map (·.1)) :
     ∃ validator, state.validators.data[v.toNat]? = some validator ∧
@@ -240,7 +240,7 @@ theorem stake_supportersOf {config : Config} {node : ForkChoiceNode}
   rw [stake_supportersOf_eq_sum within read, store.getAttestationScore_toNat_eq_sum read computed]
 
 /-- A supporter is an index of the voters that `forkChoiceBalances` reads. -/
-private theorem mem_supportersOf {config : Config} {state : BeaconState preset fork}
+theorem mem_supportersOf {config : Config} {state : BeaconState preset fork}
     {node : ForkChoiceNode} {v : ValidatorIndex}
     (member : v ∈ store.supportersOf config state node) :
     ∃ balances, store.forkChoiceBalances config state = .ok balances ∧
