@@ -3580,14 +3580,10 @@ theorem switchToCompoundingValidator_lookup {fork : Fork}
       ∀ i w, v.validators.data[i]? = some w → ∃ w₀ credentials,
         u.validators.data[i]? = some w₀ ∧ w = { w₀ with withdrawalCredentials := credentials } ∧
         actualBalanceAt (⟨fork, v⟩ : ForkedBeaconState preset) i ≤ actualBalanceAt ⟨fork, u⟩ i ∧
-        (min (actualBalanceAt (⟨fork, v⟩ : ForkedBeaconState preset) i)
+        min (actualBalanceAt (⟨fork, v⟩ : ForkedBeaconState preset) i)
             (withdrawalMaxEffectiveBalance preset fork w).toNat ≤
           min (actualBalanceAt ⟨fork, u⟩ i)
-            (withdrawalMaxEffectiveBalance preset fork w₀).toNat ∨
-          -- The left branch suffices; keep the right branch for readers of this statement.
-          (.pq ≤ fork ∧ i = index.toNat ∧ hasCompoundingWithdrawalCredential w₀ = true ∧
-            actualBalanceAt (⟨fork, v⟩ : ForkedBeaconState preset) i =
-              actualBalanceAt ⟨fork, u⟩ i)) := by
+            (withdrawalMaxEffectiveBalance preset fork w₀).toNat := by
   -- The switch queues all balance above the activation balance.
   have slot := (frame_switchToCompoundingValidator ok).slot
   have epoch : getCurrentEpoch v = getCurrentEpoch u := by simp only [getCurrentEpoch, slot]
@@ -3637,7 +3633,7 @@ theorem switchToCompoundingValidator_lookup {fork : Fork}
         queue.balance.toNat := by
       simp [actualBalanceAt, balanceU]
     have minimum := UInt64.toNat_min queue.balance preset.MIN_ACTIVATION_BALANCE
-    refine ⟨run.validator, _, foundU, rfl, ?_, .inl ?_⟩
+    refine ⟨run.validator, _, foundU, rfl, ?_, ?_⟩
     · rw [below, was]
       omega
     · -- If byte 0 is already `0x02`, the credential write keeps the cap.
@@ -3661,7 +3657,7 @@ theorem switchToCompoundingValidator_lookup {fork : Fork}
     have balanceEq : actualBalanceAt (⟨fork, v⟩ : ForkedBeaconState preset) i =
         actualBalanceAt ⟨fork, u⟩ i := by
       simp [actualBalanceAt, others i (Ne.symm same)]
-    refine ⟨w, w.withdrawalCredentials, foundV, rfl, ?_, .inl ?_⟩
+    refine ⟨w, w.withdrawalCredentials, foundV, rfl, ?_, ?_⟩
     · rw [balanceEq]
     · rw [balanceEq]
 
@@ -3671,9 +3667,7 @@ theorem endpointCover_switch {x : ForkedBeaconState preset} {fork : Fork}
     {o : Ownership}
     (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     (ok : switchToCompoundingValidator u electra index = .ok v)
-    (cover : EndpointCoverAll x ⟨fork, u⟩ o)
-    -- From PQ a compounding validator's re-switch raises its cap with no new balance.
-    (early : fork < .pq) :
+    (cover : EndpointCoverAll x ⟨fork, u⟩ o) :
     EndpointCoverAll x ⟨fork, v⟩ o := by
   -- The switch may raise the validator's cap.
   --
@@ -3685,11 +3679,10 @@ theorem endpointCover_switch {x : ForkedBeaconState preset} {fork : Fork}
   obtain ⟨epoch, _, lookup⟩ := switchToCompoundingValidator_lookup compounding ok
   apply endpointCover_mono (u := ⟨fork, u⟩) ?_ (fun _ => Nat.le_refl _) cover
   intro i w foundV clean notExited current
-  obtain ⟨w₀, _, foundU, rfl, _, capped | ⟨pq, _⟩⟩ := lookup i w foundV
-  · refine ⟨w₀, foundU, clean, notExited, ?_, rfl, capped⟩
-    rw [← epoch]
-    exact current
-  · exact absurd pq (Nat.not_le_of_lt early)
+  obtain ⟨w₀, _, foundU, rfl, _, capped⟩ := lookup i w foundV
+  refine ⟨w₀, foundU, clean, notExited, ?_, rfl, capped⟩
+  rw [← epoch]
+  exact current
 
 /-- After the registry updates, each validator is the one before at its index.
 
@@ -4496,14 +4489,12 @@ theorem endpointCover_processConsolidationRequest {x : ForkedBeaconState preset}
     {request : ConsolidationRequest} {o : Ownership}
     (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     (ok : processConsolidationRequest config u electra request = .ok v)
-    (cover : EndpointCoverAll x ⟨fork, u⟩ o)
-    -- From PQ a re-switch breaks the cover; see `endpointCover_switch`.
-    (early : fork < .pq) :
+    (cover : EndpointCoverAll x ⟨fork, u⟩ o) :
     EndpointCoverAll x ⟨fork, v⟩ o := by
   have cases := consolidationRequest_cases ok
   rcases cases with rfl | ⟨_, _, _, switched⟩ | ⟨_, _, _, _, accepted, queued⟩
   · exact cover
-  · exact endpointCover_switch compounding switched cover early
+  · exact endpointCover_switch compounding switched cover
   -- The source had not started to exit.
   · exact endpointCover_queueConsolidation accepted.sourceAt accepted.sourceStays queued cover
 
