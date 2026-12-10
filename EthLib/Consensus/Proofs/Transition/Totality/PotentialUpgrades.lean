@@ -26,7 +26,7 @@ The upgrade to Gloas can only remove pending deposits, when it funds builders fr
 
 The upgrade to PQ first merges consolidation entries, which moves balances between shares.
 
-When each registered validator is unslashed, no share grows by more than another falls.
+When each source is unslashed, no share grows by more than another falls.
 -/
 
 @[expose] public section
@@ -432,24 +432,27 @@ private theorem upgradeToElectra_supplyPotential_le {pre : BeaconState preset .d
 
 /-! ## The upgrade to PQ -/
 
-/-- Every validator that a registration of a Heze state names is unslashed.
+/-- Every validator that a consolidation entry of a Heze state names is unslashed.
 
-The merge at the upgrade to PQ moves the balance of a source to its target, with no slashed check.
+The merge at the upgrade to PQ moves the balance of such a source to its target, with no slashed
+check.
 
 The share of a slashed source is zero, so its balance would enter the share of its target.
+
+A registration that holds a key moves nothing, and a target may be slashed.
 
 A state outside Heze satisfies it with nothing to check. -/
 def RegisteredUnslashed (forked : ForkedBeaconState preset) : Prop :=
   ∀ pre : BeaconState preset .hegota, forked = ⟨.hegota, pre⟩ →
-    ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, ∀ v,
-      pre.validators.data[r.validatorIndex.toNat]? = some v → v.slashed = false
+    ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, isPqConsolidation r.pqData = true →
+      ∀ v, pre.validators.data[r.validatorIndex.toNat]? = some v → v.slashed = false
 
 /-- A registered validator with no exit is unslashed, since each slashed validator has an exit. -/
 theorem RegisteredUnslashed.of_eligible {forked : ForkedBeaconState preset}
     (registrations : ∀ heze : .hegota ≤ forked.fork, forked.fork < .pq →
       RegisteredValidatorsEligible forked.state heze)
     (exiting : SlashedExitAssigned forked.state) : RegisteredUnslashed forked := by
-  intro pre same r member v found
+  intro pre same r member _ v found
   subst same
   obtain ⟨w, read, far, -⟩ := registrations (show Fork.hegota ≤ .hegota by decide)
     (show Fork.hegota < .pq by decide) r member
@@ -458,14 +461,14 @@ theorem RegisteredUnslashed.of_eligible {forked : ForkedBeaconState preset}
   · rfl
   · exact absurd far (exiting _ w read flag)
 
-/-- On a run, the registrations of a Heze state after a slot name unslashed validators. -/
+/-- On a run, the consolidation entries of a Heze state after a slot name unslashed sources. -/
 theorem RegisteredUnslashed.of_run {g : ForkedBeaconState preset}
     {pre next : BeaconState preset .hegota} (run : Run config checks g ⟨.hegota, pre⟩)
     (genesis : Genesis config checks g) (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (slot : advanceSlot config checks pre = .ok next) :
     RegisteredUnslashed (⟨.hegota, next⟩ : ForkedBeaconState preset) := by
-  intro state same r member v found
+  intro state same r member _ v found
   cases same
   obtain ⟨w, read, -, unslashed, -⟩ :=
     Run.registeredValidator_afterSlot run genesis caps delay slot r member
@@ -473,7 +476,7 @@ theorem RegisteredUnslashed.of_run {g : ForkedBeaconState preset}
   cases found
   exact unslashed
 
-/-- An upgrade gives a state whose registrations name unslashed validators.
+/-- An upgrade gives a state whose consolidation entries name unslashed sources.
 
 Only the upgrade to Heze gives a Heze state, and it has no registration. -/
 theorem upgradeNext_registeredUnslashed {pre : ForkedBeaconState preset}
@@ -724,12 +727,13 @@ private theorem MergeShares.target_step {pre b b' : BeaconState preset .hegota} 
     obtain ⟨inside, rfl⟩ := setValidator_ok step
     exact held.put read readBalance rfl rfl rfl effective
 
-/-- The merge at the upgrade to PQ does not raise the shares, when each registered validator is
-unslashed. -/
+/-- The merge at the upgrade to PQ does not raise the shares, when the source of each consolidation
+entry is unslashed. -/
 private theorem mergeConsolidationRegistrations_shares_le {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged)
-    (unslashed : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, ∀ v,
-      pre.validators.data[r.validatorIndex.toNat]? = some v → v.slashed = false)
+    (unslashed : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
+      isPqConsolidation r.pqData = true →
+        ∀ v, pre.validators.data[r.validatorIndex.toNat]? = some v → v.slashed = false)
     (epoch : Nat) : shares merged epoch ≤ shares pre epoch := by
   unfold mergeConsolidationRegistrations at ok
   simp only [bind_ok_iff] at ok
@@ -744,7 +748,14 @@ private theorem mergeConsolidationRegistrations_shares_le {pre merged : BeaconSt
       (fun (bt : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) =>
         MergeShares pre bt.1 epoch) ?_ (b := (pre, [])) start firstFold
     intro ⟨b, t⟩ registration ⟨b', t'⟩ member held step
-    have source := unslashed registration (Array.mem_toList_iff.mp member)
+    -- A registration that holds a key moves nothing.
+    by_cases consolidation : isPqConsolidation registration.pqData = true
+    swap
+    · simp only [mergeConsolidationEntry, consolidation, Bool.not_false, ↓reduceIte, pure,
+        Except.pure, Except.ok.injEq, Prod.mk.injEq] at step
+      obtain ⟨rfl, -⟩ := step
+      exact held
+    have source := unslashed registration (Array.mem_toList_iff.mp member) consolidation
     unfold mergeConsolidationEntry at step
     dsimp only at held step ⊢
     repeat' first
@@ -760,17 +771,18 @@ private theorem mergeConsolidationRegistrations_shares_le {pre merged : BeaconSt
 
 /-- The upgrade to PQ does not raise the supply potential at any epoch.
 
-Each validator that a registration names must be unslashed.
+The source of each consolidation entry must be unslashed.
 
-The merge only moves balances between unslashed validators, and caps each target at its balance.
+The merge only moves balances from unslashed sources, and caps each target at its balance.
 
 The upgrade of the merged state carries the balances, the pending deposits and the slashings, and
 no share grows. -/
 private theorem upgradeToPq_supplyPotential_le {config : Config}
     {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
     (ok : upgradeToPq config pre = .ok post)
-    (unslashed : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, ∀ v,
-      pre.validators.data[r.validatorIndex.toNat]? = some v → v.slashed = false)
+    (unslashed : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
+      isPqConsolidation r.pqData = true →
+        ∀ v, pre.validators.data[r.validatorIndex.toNat]? = some v → v.slashed = false)
     (epoch : Nat) :
     supplyPotential post epoch ≤ supplyPotential pre epoch := by
   obtain ⟨merged, mid, merge, mok, restarted⟩ := upgradeToPq_merged ok
@@ -832,7 +844,7 @@ That amount is what the upgrade to Electra queues for slashed validators, and ze
 
 The state is assumed shaped, and the caps of the preset in order.
 
-A Heze state must name only unslashed validators in its registrations. -/
+A Heze state must name only unslashed sources in its consolidation entries. -/
 theorem upgradeNext_supplyPotential_le {pre : ForkedBeaconState preset}
     {next : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (caps : CapOrder preset) (shaped : Shaped pre.state) (registered : RegisteredUnslashed pre)
@@ -895,7 +907,7 @@ theorem upgradeNext_supplyPotential_le {pre : ForkedBeaconState preset}
     obtain ⟨validators, balances, -⟩ := upgradeHezeFields_lists (config := config) state
     exact (supplyPotential_le_of_kept validators balances rfl (Nat.le_of_eq rfl) epoch).trans
       (Nat.le_add_right _ _)
-  -- The merge moves balances between unslashed validators, and the upgrade lowers exits and
+  -- The merge moves balances from unslashed sources, and the upgrade lowers exits and
   -- withdrawals, so no share grows.
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
@@ -935,7 +947,7 @@ The upgrades before Electra keep the registry and the balances, so they keep tha
 
 The state is assumed shaped, and the caps of the preset in order.
 
-A Heze state must name only unslashed validators in its registrations. -/
+A Heze state must name only unslashed sources in its consolidation entries. -/
 theorem processUpgrades_supplyPotential_le {forked after : ForkedBeaconState preset}
     (caps : CapOrder preset) (shaped : Shaped forked.state) (registered : RegisteredUnslashed forked)
     (computed : processUpgrades config checks forked = .ok after) (epoch : Nat) :

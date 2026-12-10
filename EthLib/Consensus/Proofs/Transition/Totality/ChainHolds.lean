@@ -794,7 +794,7 @@ The slack is the budget before Electra, and zero from Electra.
 
 The supply must be within the budget, which covers what the upgrade to Electra queues.
 
-A Heze state must name only unslashed validators in its registrations. -/
+A Heze state must name only unslashed sources in its consolidation entries. -/
 private theorem processUpgrades_sharedPotential_le {forked after : ForkedBeaconState preset}
     {budget : Nat} (caps : CapOrder preset) (shaped : Shaped forked.state)
     (registered : RegisteredUnslashed forked)
