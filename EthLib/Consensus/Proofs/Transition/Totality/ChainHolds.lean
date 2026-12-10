@@ -1588,6 +1588,22 @@ theorem PqUpgradesTotal.toOk {forked : ForkedBeaconState preset} {count : Nat}
   fun steps below reached reachedOk advanced advancedOk upgrading passes due pre same _ =>
     total steps below reached reachedOk advanced advancedOk upgrading passes due pre same
 
+/-- On mainnet no upgrade to PQ is ever due, so each run meets `PqUpgradesOk`.
+
+Mainnet's `PQ_FORK_EPOCH` is `2^64 - 1`, and a slot of 64 bits over 32 slots per epoch is a smaller
+epoch. -/
+theorem PqUpgradesOk.mainnet (checks : SignatureChecks)
+    (forked : ForkedBeaconState Preset.mainnet) (count : Nat) :
+    PqUpgradesOk Config.mainnet checks forked count := by
+  intro _ _ _ _ _ _ _ _ due pre same _
+  subst same
+  have bound := UInt64.toNat_lt pre.slot
+  simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true, beq_iff_eq] at due
+  have far := congrArg UInt64.toNat due.2
+  simp only [computeEpochAtSlot, UInt64.toNat_div] at far
+  change pre.slot.toNat / 32 = 2 ^ 64 - 1 at far
+  omega
+
 /-- Each upgrade to PQ that a run of slots makes meets `PqUpgradeDrawsEnd`.
 
 This is the one open premise of the upgrade to PQ on a run: its proposer draws end, and the merged

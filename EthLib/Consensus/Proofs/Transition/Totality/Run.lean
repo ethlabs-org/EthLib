@@ -452,9 +452,6 @@ theorem processSlotsAcross_exists_ok_mainnet {forked : ForkedBeaconState Preset.
     (draws : DrawsEnd Config.mainnet checks forked (slot.toNat - forked.state.slot.toNat))
     (sized : StatesSized Config.mainnet checks forked (slot.toNat - forked.state.slot.toNat))
     (limit : EpochLimitBeforeAltair forked (slot.toNat - forked.state.slot.toNat))
-    -- Each due upgrade to PQ succeeds in the context of the run.
-    (pqOk : PqUpgradesOk Config.mainnet checks forked
-      (slot.toNat - forked.state.slot.toNat))
     (beforePq : EpochsBeforePq Config.mainnet checks forked
       (slot.toNat - forked.state.slot.toNat)) :
     ∃ after, processSlotsAcross Config.mainnet checks forked slot = .ok after ∧
@@ -462,7 +459,7 @@ theorem processSlotsAcross_exists_ok_mainnet {forked : ForkedBeaconState Preset.
         (getCurrentEpoch forked.state).toNat after.state :=
   processSlotsAcross_exists_ok_of_run (runConditions_mainnet early) (Nat.le_refl _) holds later
     within signers Config.upgradeDelayFits_mainnet
-    (consolidationFits_mainnet _) draws sized limit pqOk
+    (consolidationFits_mainnet _) draws sized limit (PqUpgradesOk.mainnet checks forked _)
     beforePq
 
 /-! ## A start that meets the facts -/
@@ -589,19 +586,6 @@ theorem processSlotsAcross_exists_ok_emptyGenesisState {slot : Slot} (later : 0 
     (by rw [slot0, Nat.sub_zero]; exact draws.drawsEnd fun fork => (drawFits_presets fork).1)
     (by rw [slot0, Nat.sub_zero]; exact sized)
     (by rw [slot0, Nat.sub_zero]; exact limit)
-    -- Before Altair no upgrade is due, so none reaches PQ.
-    (fun steps short reached reachedOk advanced advancedOk _ passes due pre same _ => by
-      obtain ⟨ended, rfl, endedSlot⟩ := advanceSlotsAcross_phase0 steps (by
-        rw [slot0, Nat.zero_add]
-        change steps / 32 < 74240
-        omega) reachedOk
-      have notDue := upgradeDue_phase0 (config := Config.mainnet) (state := advanced) (by
-        rw [advanceSlot_slot advancedOk, endedSlot, slot0]
-        change (0 + steps + 1) / 32 < 74240
-        omega)
-      cases passes with
-      | refl => cases same
-      | step first => exact absurd (notDue.symm.trans first) Bool.false_ne_true)
     (fun steps short reached reachedOk _ => by
       obtain ⟨ended, rfl, -⟩ := advanceSlotsAcross_phase0 steps (by
         rw [slot0, Nat.zero_add]
