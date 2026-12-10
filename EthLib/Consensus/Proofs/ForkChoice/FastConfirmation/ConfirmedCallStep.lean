@@ -859,6 +859,7 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
     (callerWindows : CallerEpochWindowsRead (e := e) limit)
     -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
     (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) limit)
+    {u : ValidatorIndex}
     (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead,
       NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
     (admitted : BlocksAdmitted e 0 Δ limit)
@@ -899,7 +900,7 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
         ((e.world m).state x) ∧
       ((e.world m).state x).getCurrentSlot config = .ok referenceSlot ∧
       subChecked referenceSlot 1 = .ok finish)
-    {u : ValidatorIndex} (caller : u ∈ J) {events : List ℕ} {firstSlot : Slot}
+    (caller : u ∈ J) {events : List ℕ} {firstSlot : Slot}
     (confirmationEpoch : 2 ≤ computeEpochAtSlot preset firstSlot)
     (anchorEpochBefore : getCurrentEpoch anchorState < computeEpochAtSlot preset firstSlot)
     (upToDate : ∀ n ∈ events, UpToDate config checks sources (e.world n).time
@@ -1102,6 +1103,7 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     (callerWindows : CallerEpochWindowsRead (e := e) limit)
     -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
     (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) limit)
+    {u : ValidatorIndex}
     (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead,
       NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
     (admitted : BlocksAdmitted e 0 Δ limit)
@@ -1171,7 +1173,7 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
         ((e.world m).state x) ∧
       ((e.world m).state x).getCurrentSlot config = .ok referenceSlot ∧
       subChecked referenceSlot 1 = .ok finish)
-    {u : ValidatorIndex} (caller : u ∈ J) {events : List ℕ} {firstSlot : Slot}
+    (caller : u ∈ J) {events : List ℕ} {firstSlot : Slot}
     -- An assumption on the run: the first slot's epoch is at least two.
     --
     -- It is also after the epoch of the anchor state.
@@ -1295,6 +1297,7 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     (callerWindows : CallerEpochWindowsRead (e := e) limit)
     -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
     (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) limit)
+    {u : ValidatorIndex}
     (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead,
       NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
     (admitted : BlocksAdmitted e 0 Δ limit)
@@ -1363,7 +1366,7 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
         ((e.world m).state x) ∧
       ((e.world m).state x).getCurrentSlot config = .ok referenceSlot ∧
       subChecked referenceSlot 1 = .ok finish)
-    {u : ValidatorIndex} (caller : u ∈ J) {events : List ℕ} {firstSlot : Slot}
+    (caller : u ∈ J) {events : List ℕ} {firstSlot : Slot}
     -- An assumption on the run: the first slot's epoch is at least two.
     --
     -- It is also after the epoch of the anchor state.
