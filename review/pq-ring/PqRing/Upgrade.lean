@@ -274,7 +274,7 @@ theorem upgradeToPqRing_cases {config : Config} {rc : RingConfig}
 
 /-- The Heze key of a validator that the upgrade carries: the data of its first registration that
 is not a consolidation entry. -/
-def hezeKeyOf (pre : BeaconState preset .hegota) (i : ValidatorIndex) : Option (Vector UInt8 64) :=
+def hezeKeyOf (pre : BeaconState preset .hegota) (i : ValidatorIndex) : Option (Vector UInt8 72) :=
   ((((pre.validatorPqRegistrations (by decide)).data.toList.filter
     (!isPqConsolidation ·.pqData)).find? (·.validatorIndex == i)).map (·.pqData))
 

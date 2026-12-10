@@ -59,7 +59,7 @@ namespace EthLib.Consensus.HezeKeyControl
 open Base Uint64 EthLib.Consensus.Ring
 
 /-- The PQ data of validator 0. -/
-def signerKey : Vector UInt8 64 := Vector.replicate 64 7
+def signerKey : Vector UInt8 72 := Vector.replicate 72 7
 
 /-- A registered validator at the cap of the draw, active from epoch 0. -/
 def signer : Validator :=
@@ -151,17 +151,17 @@ def heze : BeaconState Preset.minimal .hegota where
 def config : Config := { Config.minimal with PQ_FORK_EPOCH := 10 }
 
 /-- Key A: PQ data that is not a consolidation entry. -/
-def keyA : Vector UInt8 64 := Vector.replicate 64 0xAA
+def keyA : Vector UInt8 72 := Vector.replicate 72 0xAA
 
 /-- Key B: other PQ data that is not a consolidation entry. -/
-def keyB : Vector UInt8 64 := Vector.replicate 64 0xBB
+def keyB : Vector UInt8 72 := Vector.replicate 72 0xBB
 
 /-- The Heze registration of validator 1, from the address of its credentials. -/
-def requestOf (key : Vector UInt8 64) : ValidatorPQRegistrationRequest :=
+def requestOf (key : Vector UInt8 72) : ValidatorPQRegistrationRequest :=
   ⟨Vector.replicate 20 1, reserve.pubkey, key⟩
 
 /-- The common state with validator 1 registered under `key`. -/
-def hezeWith (key : Vector UInt8 64) : BeaconState Preset.minimal .hegota :=
+def hezeWith (key : Vector UInt8 72) : BeaconState Preset.minimal .hegota :=
   { heze with validatorPqRegistrations := fun _ => ⟨#[⟨0, signerKey⟩, ⟨1, key⟩]⟩ }
 
 /-- In the common state validator 1 is unregistered, and the finalized epoch 5 is before the
@@ -278,7 +278,7 @@ theorem upgradeAttestingSets_ok {post : BeaconState Preset.minimal .pq}
 /-! ## The upgrade from `hezeWith key` -/
 
 /-- Both validators of `hezeWith key` are registered, so the upgrade keeps the registry. -/
-theorem computeValidators_eq {key : Vector UInt8 64}
+theorem computeValidators_eq {key : Vector UInt8 72}
     (registered₀ : (pqRegisteredIndices (hezeWith key)).contains 0 = true)
     (registered₁ : (pqRegisteredIndices (hezeWith key)).contains 1 = true)
     {delay : Epoch} {out : Array Validator}
@@ -321,7 +321,7 @@ theorem ringHolds_of_upgradeToPqMerged {pre : BeaconState Preset.minimal .hegota
   simp only [getCurrentEpoch, slot]
 
 /-- The departure queues restart after the merged upgrade of `hezeWith key`. -/
-theorem restart_ok {key : Vector UInt8 64}
+theorem restart_ok {key : Vector UInt8 72}
     (registered₀ : (pqRegisteredIndices (hezeWith key)).contains 0 = true)
     (registered₁ : (pqRegisteredIndices (hezeWith key)).contains 1 = true)
     {mid : BeaconState Preset.minimal .pq}
@@ -373,7 +373,7 @@ theorem restart_ok {key : Vector UInt8 64}
 registered.
 
 Validator 0 is active and at the cap of the draw, so the proposer draws end. -/
-theorem upgrade_ok {key : Vector UInt8 64}
+theorem upgrade_ok {key : Vector UInt8 72}
     (merged : mergeConsolidationRegistrations (hezeWith key) = .ok (hezeWith key))
     (registered₀ : (pqRegisteredIndices (hezeWith key)).contains 0 = true)
     (registered₁ : (pqRegisteredIndices (hezeWith key)).contains 1 = true)
@@ -423,7 +423,7 @@ theorem upgrade_okB : ∃ post, upgradeToPq config (hezeWith keyB) = .ok post :=
 
 /-- After the upgrade of `hezeWith key`, validator 1 holds `key`, the finalized checkpoint is the
 common one, and both validators are the attesting candidates of epochs 10 and 11. -/
-theorem candidate_after_upgrade {key : Vector UInt8 64}
+theorem candidate_after_upgrade {key : Vector UInt8 72}
     (merged : mergeConsolidationRegistrations (hezeWith key) = .ok (hezeWith key))
     (registered₀ : (pqRegisteredIndices (hezeWith key)).contains 0 = true)
     (registered₁ : (pqRegisteredIndices (hezeWith key)).contains 1 = true)
