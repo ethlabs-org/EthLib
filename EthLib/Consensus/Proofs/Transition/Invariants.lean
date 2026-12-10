@@ -1967,8 +1967,9 @@ theorem sameSizes_processVoluntaryExitRequest {pq : .pq ≤ fork} {request : Vol
   · exact SameSizes.refl _
   · exact sameSizes_initiateValidatorExit exited
 
-/-- From PQ, a late registration is a block frame: it writes one validator's eligibility epoch
-and appends a registration. -/
+/-- From PQ, a late registration is a block frame.
+
+It writes one validator's eligibility epoch and appends a registration. -/
 theorem frame_processValidatorPqRegistrationRequestPq {pq : .pq ≤ fork}
     {request : ValidatorPQRegistrationRequest}
     (computed : processValidatorPqRegistrationRequestPq state pq request = .ok after) :
@@ -2061,8 +2062,7 @@ theorem processParentExecutionPayload_step_of
   · exact refl _
   · exact trans (upToBuilders settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
       exitsOk) (keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl)
-  -- From PQ the late registrations, the preregistrations and the voluntary exits follow the
-  -- builder exits.
+  -- From PQ the late registrations, preregistrations and voluntary exits follow builder exits.
   obtain ⟨_, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
     buildersOk, exitsOk, registeredOk, preregisteredOk, requestedOk, -, rfl⟩ :=
     applyParentExecutionPayload_ok_of_pq pq applied
@@ -3029,8 +3029,9 @@ theorem marksKept_processBlockExecution {body : BeaconBlockBody preset fork}
         (fun _ validators => MarksKept.of_data (congrArg (·.data) validators)) applied) withdrawn)
     (fun _ _ => MarksKept.of_data) computed
 
-/-- A step that keeps the slot and the marks, except at the epoch of its first state for a late
-registration. -/
+/-- A step that keeps the slot and the marks.
+
+A late registration is the exception, at the epoch of the first state. -/
 private def SlotMarks (a b : BeaconState preset fork) : Prop :=
   b.slot = a.slot ∧ MarksKeptExcept (getCurrentEpoch a) a b
 
@@ -3046,8 +3047,11 @@ private theorem SlotMarks.of_marksKept {a b : BeaconState preset fork} (slot : b
     (kept : MarksKept a b) : SlotMarks a b :=
   ⟨slot, kept.toExcept⟩
 
-/-- The parent execution payload keeps the marks, except that from PQ each validator a late
-registration registers, which is active, gets the eligibility epoch after the current one. -/
+/-- The parent execution payload keeps the marks.
+
+From PQ each validator that a late registration registers is the exception.
+
+It is active, and gets the eligibility epoch after the current one. -/
 theorem marksKeptExcept_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
@@ -3064,8 +3068,11 @@ theorem marksKeptExcept_processParentExecutionPayload {gloas : .glamsterdam ≤ 
     (fun ok => (marksKeptExcept_processValidatorPqRegistrationRequestPq ok).symm)
     computed).2
 
-/-- A block keeps the marks, except that from PQ each validator a late registration registers,
-which is active, gets the eligibility epoch after the current one. -/
+/-- A block keeps the marks.
+
+From PQ each validator that a late registration registers is the exception.
+
+It is active, and gets the eligibility epoch after the current one. -/
 theorem marksKeptExcept_processBlock {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
     MarksKeptExcept (getCurrentEpoch state) state after := by

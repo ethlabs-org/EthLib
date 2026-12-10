@@ -287,8 +287,9 @@ private theorem advanceSlotAcross {pre post : ForkedBeaconState preset}
     (fun before ok => before.trans (upgradeNext ok)) (refl advanced) upgrades
   exact (advanceSlot slotOk).trans rest
 
-/-- From PQ, a late registration writes only the eligibility epoch of one validator, so it keeps
-every key and slashed flag. -/
+/-- From PQ, a late registration writes only the eligibility epoch of one validator.
+
+So it keeps every key and slashed flag. -/
 private theorem lateRegistration {pq : .pq ≤ fork} {request : ValidatorPQRegistrationRequest}
     (ok : processValidatorPqRegistrationRequestPq state pq request = .ok after) :
     SlashedKept state after := by

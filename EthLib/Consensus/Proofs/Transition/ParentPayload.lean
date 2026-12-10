@@ -361,11 +361,13 @@ theorem settleParentPayment_builders (computed : settleParentPayment state gloas
     after.builders = state.builders := by
   rw [settleParentPayment_eq computed]
 
-/-- From PQ, a late registration keeps the state, or writes the eligibility epoch of one
-validator of the registry and appends a registration of it.
+/-- From PQ, a late registration keeps the state, or writes one validator's eligibility epoch.
 
-That validator passed every check of `lateRegistrationAccepted`, so it had no registration, and
-its eligibility epoch becomes the next epoch. -/
+It then appends a registration of that validator of the registry.
+
+That validator passed every check of `lateRegistrationAccepted`, so it had no registration.
+
+Its eligibility epoch becomes the next epoch. -/
 theorem processValidatorPqRegistrationRequestPq_eq {pq : .pq ≤ fork}
     {request : ValidatorPQRegistrationRequest}
     (computed : processValidatorPqRegistrationRequestPq state pq request = .ok after) :

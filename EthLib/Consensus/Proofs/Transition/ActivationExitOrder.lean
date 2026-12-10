@@ -117,8 +117,11 @@ private def Reached (epoch : Epoch) (v : Validator) : Prop :=
 private def Activated (config : Config) (s : BeaconState preset fork) : Prop :=
   ∀ v ∈ s.validators.data, Reached (getCurrentEpoch s) v ∨ Unq config fork v
 
-/-- From PQ, an eligibility epoch after the activation, as a late registration's write leaves it
-(spec b002504af, pq/beacon-chain.md:2713). The activation is at most the epoch. -/
+/-- From PQ, an eligibility epoch after the activation, as a late registration leaves it.
+
+The write is spec b002504af, pq/beacon-chain.md:2713.
+
+The activation is at most the epoch. -/
 private abbrev LateElig (f : Base.Fork) (epoch : Epoch) (v : Validator) : Prop :=
   .pq ≤ f ∧ v.activationEpoch < v.activationEligibilityEpoch ∧ v.activationEpoch ≤ epoch
 
@@ -133,8 +136,9 @@ private theorem Elig.mono {f g : Base.Fork} {b b' e e' : Epoch} {v : Validator} 
   (h assigned).imp (fun le => UInt64.le_trans le bb)
     (fun ⟨pq, lt, le⟩ => ⟨Nat.le_trans pq fg, lt, UInt64.le_trans le ee⟩)
 
-/-- Every validator with an assigned activation was eligible by the finalized epoch, or, from
-PQ, late-registered with its activation at most the current epoch. -/
+/-- Each validator with an assigned activation was eligible by the finalized epoch.
+
+Or, from PQ, it registered late, with its activation at most the current epoch. -/
 private def Eligible (s : BeaconState preset fork) : Prop :=
   ∀ v ∈ s.validators.data,
     Elig fork s.finalizedCheckpoint.epoch (getCurrentEpoch s) v
@@ -1585,8 +1589,9 @@ private theorem eth1Data {before : fork < .hegota} {body : BeaconBlockBody prese
   obtain ⟨_, _, rest⟩ := processEth1Data_eq ok
   exact of_data (by rw [← rest]) (by rw [← rest]) (by rw [← rest])
 
-/-- From PQ, a late registration writes the eligibility epoch of one active validator, the epoch
-after the current one, past its activation, then appends a registration. -/
+/-- From PQ, a late registration writes the eligibility epoch of one active validator.
+
+It writes the epoch after the current one, past the activation, then appends a registration. -/
 private theorem lateRegistration {pq : .pq ≤ fork} {request : ValidatorPQRegistrationRequest}
     (ok : processValidatorPqRegistrationRequestPq state pq request = .ok after) :
     Kept config state after := by
@@ -1890,12 +1895,17 @@ theorem Run.exit_activated {first last : ForkedBeaconState preset}
   exact ActivationExitOrder.imp_of_or
     ((run.activationExitDelay genesis).2.2.2.2.2.1 v (Array.mem_of_getElem? found))
 
-/-- From genesis, a validator with an assigned activation was eligible by the finalized epoch, or,
-from PQ, its eligibility epoch comes after its activation.
+/-- From genesis, a validator with an assigned activation was eligible by the finalized epoch.
 
-This holds at every fork. The strict inequality is a consequence of a late write: a late
-registration sets the eligibility epoch of an active validator to the epoch after the current one
-(spec b002504af, pq/beacon-chain.md:2713), above the finalized epoch until finality reaches it. -/
+Or, from PQ, its eligibility epoch comes after its activation.
+
+This holds at every fork.
+
+The strict inequality comes from a late write (spec b002504af, pq/beacon-chain.md:2713).
+
+A late registration sets an active validator's eligibility epoch to the epoch after the current.
+
+That epoch is above the finalized epoch until finality reaches it. -/
 theorem Run.eligibility_le_finalized {first last : ForkedBeaconState preset}
     (run : Run config checks first last)
     (genesis : Genesis (config := config) (checks := checks) first) :
@@ -1907,8 +1917,9 @@ theorem Run.eligibility_le_finalized {first last : ForkedBeaconState preset}
   exact ((run.activationExitDelay genesis).2.2.2.1 v (Array.mem_of_getElem? found)
     assigned).imp id fun ⟨pq, lt, _⟩ => ⟨pq, lt⟩
 
-/-- Before PQ, a validator with an assigned activation reached from genesis was eligible by the
-finalized epoch. -/
+/-- Before PQ, each validator with an assigned activation was eligible by the finalized epoch.
+
+This holds in every state reached from genesis. -/
 theorem Run.eligibility_le_finalized_of_lt_pq {first last : ForkedBeaconState preset}
     (run : Run config checks first last)
     (genesis : Genesis (config := config) (checks := checks) first) (before : last.fork < .pq) :

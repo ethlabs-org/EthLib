@@ -3,21 +3,26 @@ import PqRing.Model
 /-!
 # Control: a full core swaps its smallest validator for a higher-ranked entrant
 
-Kernel-checked control for `enterCore` and the loop of `compute_core` (`admitEntrants`), against
-pq-cl orbit-structure.md at a28d10b, :184–191 and :213–222. It guards the fix in b2679e563:
+Kernel-checked control for `enterCore` and the loop of `compute_core` (`admitEntrants`).
 
-before it, the full-core branch of `enterCore` returned the shortened core without the entrant.
+It checks them against pq-cl orbit-structure.md at a28d10b, :184–191 and :213–222.
 
-One constructed PQ state on the minimal preset, not a run from genesis. The configuration is
-minimal with `MAX_ACTIVE_VALIDATORS = 2`, so a core of two is full. Validators 0 and 1 hold the
-core with 32 and 2048 ETH; validator 2 is the entrant with 64 ETH.
+It guards the fix in b2679e563.
 
-- `enterCore_swaps`: entering 2 into the full core `[0, 1]` gives a core with 2 and without 0, of
-  size 2, and `canEnterCore` admits 2.
-- `admitEntrants_swaps`: with a budget of 100 ETH, the loop admits 2 in place of 0 and keeps
-  nothing (`none`, so `core_entry_balance` is reset to 0).
-- `admitEntrants_waits`: with a budget of 10 ETH, 2 waits, the core is unchanged, and the budget
-  is kept for it.
+Before it, the full-core branch of `enterCore` returned the shortened core without the entrant.
+
+One constructed PQ state on the minimal preset, not a run from genesis.
+
+The configuration is minimal with `MAX_ACTIVE_VALIDATORS = 2`, so a core of two is full.
+
+Validators 0 and 1 hold the core with 32 and 2048 ETH; validator 2 is the entrant with 64 ETH.
+
+- `enterCore_swaps`: entering 2 into the full core `[0, 1]` gives a core with 2 and without 0.
+  The core has size 2, and `canEnterCore` admits 2.
+- `admitEntrants_swaps`: with a budget of 100 ETH, the loop admits 2 in place of 0.
+  It keeps nothing (`none`, so `core_entry_balance` is reset to 0).
+- `admitEntrants_waits`: with a budget of 10 ETH, 2 waits and the core is unchanged.
+  The budget is kept for it.
 -/
 
 namespace EthLib.Consensus.Ring.EnterCoreControl
@@ -109,7 +114,8 @@ def ring : RingState Preset.minimal := initialRingState s0
 /-- The minimal configuration with a core of two seats. -/
 def config : Config := { Config.minimal with MAX_ACTIVE_VALIDATORS := 2 }
 
-/-- Entering 2 into the full core `[0, 1]`: 2 is in, 0 is out, the size stays 2, and
+/-- Entering 2 into the full core `[0, 1]`: 2 is in, 0 is out, and the size stays 2.
+
 `canEnterCore` admits 2. -/
 theorem enterCore_swaps :
     (do

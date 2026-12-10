@@ -174,8 +174,9 @@ lean_lib «KernelVectors» where
   srcDir := "tests/kernel"
   globs := #[.submodules `KernelVectors]
 
-/-- SKETCH: the PQ attesting-set ring and the properties stated against it, until the
-consensus-specs ring branch lands (#13 r551, r554).
+/-- SKETCH: the PQ attesting-set ring and the properties stated against it.
+
+It stays until the consensus-specs ring branch lands (#13 r551, r554).
 
 No default target imports it. `lake build PqRing` builds every file under `review/pq-ring/PqRing`.
 

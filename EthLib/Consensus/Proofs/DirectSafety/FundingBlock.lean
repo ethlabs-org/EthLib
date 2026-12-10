@@ -341,8 +341,9 @@ private theorem funding_exit_request {fork : Fork} {a b : BeaconState preset for
       (sameSizes_initiateValidatorExit exited).1 (effectiveKept_exit exited)
       kept.2 kept.1⟩
 
-/-- From PQ a late registration writes only one eligibility epoch, so it keeps the balances and
-does not raise the potential. -/
+/-- From PQ a late registration writes only one eligibility epoch.
+
+So it keeps the balances and does not raise the potential. -/
 private theorem funding_late_registration {fork : Fork} {a b : BeaconState preset fork}
     {pq : .pq ≤ fork} {request : ValidatorPQRegistrationRequest} (matched : BalancesMatch a)
     (ok : processValidatorPqRegistrationRequestPq a pq request = .ok b) :
