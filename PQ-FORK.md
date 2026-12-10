@@ -229,7 +229,7 @@ These revisions are not a single passing build.
   - DirectSafety: Apriori/Contracts/FirstDrop, Apriori/Ownership, FundingSlot †, IntervalFunding.
   - Transition: ActivationExitOrder, ActiveKept, AttesterRecords †, BuilderDebtBlock, ConsolidationMono †, DepartureQueue/Charges, DepartureQueue/SeatRecords, DepartureQueue/Seats †, DepositCarryCore †, EffectiveKept, EligibilityAppended, EligibilityAssigned, ForkBoundary †, ForkVersions †, PaymentFactsRun, PaymentReleaseInvariants, PaymentReleaseRun, PendingConsolidations †, ProposerLookahead, ReachedExitKept, RegistryLifecycle, RootLinks †, Upgrade, ValidatorStep.
   - Totality: FlagsActive †, FlagsAttesting †, PotentialUpgrades †, Quiet †, RegistryLoadUpgrades †, RunUpgrades †, Shape †, UpgradeNext †.
-  - The departure queues across the upgrade are read by ConsolidationMono `upgradeToPq_earliestConsolidationEpoch` (and its reader ConsolidationSplit:136), PendingConsolidations' private `upgradeToPq_earliestConsolidation` (which replaces the retired `upgradeToPq_copied`) and `upgradeToPq_pendingConsolidations` (:1955, :3475; the merge also moves pending consolidation targets), and DepartureQueue/Seats' private `upgradeToPq_queues`.
+  - The departure queues across the upgrade are read by ConsolidationMono `upgradeToPq_earliestConsolidationEpoch` (and its reader ConsolidationSplit:136), PendingConsolidations' private `upgradeToPq_earliestConsolidation` (which replaces the retired `upgradeToPq_copied`) and `upgradeToPq_pendingConsolidations` (:1955, :3475; the merge also moves pending consolidation targets), and DepartureQueue/Seats' private `upgradeToPq_consolidationQueue`, which replaces the retired `upgradeToPq_queues` (940d380f8).
 - **`upgradeNext_validators_of_pq` (ActiveKept) reads the merged state** (r669, r672, accepted by 8a4e): `∃ state, pre = ⟨.hegota, state⟩ ∧ computeValidators … state = .ok post.validators` becomes `∃ state merged, pre = ⟨.hegota, state⟩ ∧ mergeConsolidationRegistrations state = .ok merged ∧ computeValidators … merged = .ok post.validators`. A successful upgrade supplies the merge witness, so callers take no new premise.
   - **Broken property: the upgrade no longer keeps every validator's credentials.** The second loop of the merge writes credential bytes 1–2 (the count `MAX_EFFECTIVE_BALANCE_PQ / EFFECTIVE_BALANCE_INCREMENT`) for exactly the final `target_of` targets whose recomputed, capped effective balance is strictly above `MAX_EFFECTIVE_BALANCE_ELECTRA`. Their value changes only if those bytes did not already encode that count. No other index is written; byte 0 (the prefix) and the address survive at every index.
   - `MergeKeep` (UpgradeMergeFacts) gives the size, the index, credential byte 0 and the exit alternatives; it does not give full credentials or the address.
@@ -1723,7 +1723,7 @@ Before PQ the two counts agree by `activeCount_eq_activePositionCount`, so the o
 
 ### Departure queues with the seat bookings at PQ
 
-`Run.departureCallTraces_seats` traces both departure queues of a run from Electra at every fork.
+`Run.departureCallTraces_seats` traces both departure queues of a run from Electra at every fork, across the PQ upgrade (ring 940d380f8, r921).
 It is an addition: `Run.departureCallTraces_ofStepRates` keeps `y.fork < .pq` and its statement.
 
 - **Seat bookings:** From PQ, `moveToAttestingSet` books each new seat in the consolidation queue.
@@ -1746,7 +1746,18 @@ It is an addition: `Run.departureCallTraces_ofStepRates` keeps `y.fork < .pq` an
   - **Discharge:** On a run from genesis, `Run.recordsWellFormed` gives the premise at each PQ step input.
     It also needs that input's `earliestConsolidationEpoch ≠ FAR_FUTURE_EPOCH`, a condition on the caller, not on the trace.
 - **Endpoint records:** `Run.handover_charge_of_finite` charges a handover for each finite first-record exit at a PQ endpoint of a run from before PQ.
-- **Callers:** none yet; F2's PQ receiver bound reads both.
+- **Exit queue, broken by the spec:** the PQ upgrade restarts the exit queue at `compute_activation_exit_epoch` of the upgrade epoch with the exit churn of the PQ state (`upgradeToPq_departureQueues`), so no single exit trace spans it.
+  The private `upgradeToPq_queues`, which carried the exit queue through the upgrade, is retired.
+  A run that stays on one side of the upgrade has one exit trace from `x` to `y`.
+  A run that crosses it names the Heze state `pre` that one of its slots upgrades to the PQ state `post` (`Run.PqUpgrade`, through the slot's `UpgradeLinks`).
+  The exit calls before the upgrade, those of the crossing slot included, trace the exit queue from `x` to `pre`.
+  The calls after it trace the restarted queue from `post` to `y`.
+  The crossing slot books no seat: it starts before PQ, so it charges no handover.
+- **Consolidation queue:** one trace from `x` to `y`, which now ends at the queue fields of `y`.
+  The merge writes neither queue field (`mergeConsolidationRegistrations_shape`), and the upgrade carries the merged ones.
+- **Main keeps the seats:** the ring retired the seat bookings, the `RecordsWellFormed` premise, `caps`, SeatEpoch and SeatRecords (120a47b9b, cb7ff52e4), since it has no seats.
+  The main line still has them, so they stay, and the PQ epoch case still comes from SeatEpoch.
+- **Callers:** `Run.exitReserveWithin_le` (ExitReserveBound) reads the exit trace; its window can cross PQ, so it reads both exit traces.
 
 ### Epoch totality at PQ
 
