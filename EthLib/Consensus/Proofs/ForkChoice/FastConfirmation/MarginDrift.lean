@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDrift
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreWindow
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalReads
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Indicators
 import EthLib.Consensus.Proofs.Transition.Chain
@@ -1063,5 +1064,52 @@ theorem runDriftReserve_of_balances {source : BeaconState preset fork} {fall ris
   runDriftReserve_of_within within
     (runFallWithin_of_balanceFall lookahead sourceWithin records falls)
     (runRiseWithin_of_balanceRise lookahead (fun pq => ⟨records pq, sourceWithin.indexable⟩) rises)
+
+/-! ## The fall of the voters from PQ -/
+
+/-- From PQ a store reads the voters of a state from the core of its set when the state is more
+than one epoch behind the store, and from its sets of its epoch and the next otherwise. -/
+private theorem getForkChoiceIndices_cases {store : Store preset fork} (pq : .pq ≤ fork)
+    {s : BeaconState preset fork} {indices : List ValidatorIndex}
+    (read : store.getForkChoiceIndices config s pq = .ok indices) :
+    ∃ next storeEpoch, addChecked (getCurrentEpoch s) 1 = .ok next ∧
+      store.getCurrentStoreEpoch config = .ok storeEpoch ∧
+      ((next < storeEpoch ∧ ∃ set, getAttestingSet s pq (getCurrentEpoch s) = .ok set ∧
+          indices = set.core.data.toList) ∨
+        (¬ next < storeEpoch ∧ ∀ v, v ∈ indices ↔
+          (v ∈ getActiveValidatorIndices s (getCurrentEpoch s) ∨
+            v ∈ getActiveValidatorIndices s next))) := by
+  unfold EthLib.Consensus.Store.getForkChoiceIndices at read
+  simp only [bind_ok_iff, mapError_ok_iff] at read
+  obtain ⟨next, nextOk, storeEpoch, storeEpochOk, rest⟩ := read
+  refine ⟨next, storeEpoch, nextOk, storeEpochOk, ?_⟩
+  split at rest
+  · rename_i stale
+    simp only [bind_ok_iff, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+    obtain ⟨set, setOk, rfl⟩ := rest
+    exact .inl ⟨stale, set, setOk, rfl⟩
+  · rename_i fresh
+    simp only [bind_ok_iff, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+    obtain ⟨current, currentOk, later, laterOk, rfl⟩ := rest
+    refine .inr ⟨fresh, fun v => ?_⟩
+    rw [List.mem_eraseDups, (List.mergeSort_perm _ _).mem_iff, List.mem_append,
+      getActiveValidatorIndicesChecked_ok currentOk, getActiveValidatorIndicesChecked_ok laterOk]
+
+/-- A member of a voter list whose validator is in the registry and unslashed is counted. -/
+private theorem mem_unslashedBalancesOf_of_mem {state : BeaconState preset fork}
+    {indices : List ValidatorIndex} {v : ValidatorIndex} {validator : Validator}
+    (found : state.validators.data[v.toNat]? = some validator) (clean : validator.slashed = false)
+    (member : v ∈ indices) :
+    v ∈ (unslashedBalancesOf state (some indices)).map (·.1) := by
+  have lt := (Array.getElem?_eq_some_iff.mp found).1
+  simp only [List.mem_map, unslashedBalancesOf, List.mem_filterMap,
+    Option.ite_none_right_eq_some, Option.some.injEq, Prod.exists]
+  refine ⟨v, validator.effectiveBalance, ⟨validator, v.toNat, ?_, ?_, ?_⟩, rfl⟩
+  · exact List.mem_zipIdx_iff_getElem?.mpr (by simpa using found)
+  · simp only [Option.map_some, Array.getD_eq_getD_getElem?, getElem?_markIndices, lt,
+      ↓reduceIte, Option.getD_some, List.any_eq_true, beq_iff_eq, clean, Bool.not_false,
+      Bool.and_true]
+    exact ⟨v, member, rfl⟩
+  · simp [Nat.toUInt64_eq, UInt64.ofNat_toNat]
 
 end EthLib.Consensus.Models.Network
