@@ -15,6 +15,7 @@ import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.StateTransition
 import EthLib.Consensus.Proofs.Transition.Totality.PendingDeposits
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 
 /-!
 # Proofs: the shape of the state that a run of slots keeps
@@ -163,7 +164,12 @@ private theorem Sized.of_applyPendingDeposit {d : PendingDeposit} {s t : BeaconS
     (fun one two held => two (one held)) (fun raised held => held.of_increaseBalance raised)
     (fun added held => held.of_addValidatorToRegistry added)
     -- The registration of the key writes only the list of registrations.
-    (fun _ _ _ _ held => held.of_eq) run sized
+    (fun _ _ _ _ held => held.of_eq)
+    -- From PQ, an exit at once writes one validator, which keeps every size.
+    (fun _ _ _ _ _ written held => by
+      obtain ⟨_, rfl⟩ := setValidator_ok written
+      exact held.of_sizes (by simp [BeaconState.putValidator]) rfl)
+    run sized
 
 /-- The pending deposits keep the facts other than the caps, at every fork. -/
 private theorem Sized.of_processPendingDepositsAtFork {electra : .pectra ≤ fork}
@@ -226,27 +232,19 @@ private theorem Sized.of_action {stage : EpochStage} {s t : BeaconState preset f
       exact shaped.of_eq
     · subst edge
       exact shaped
-  -- From PQ the seat pass keeps the sizes, the balances, the flags, the scores and the queue.
-  case seats =>
+  -- From PQ the attesting-set update writes only the core and the attesting sets.
+  case attestingSetUpdate =>
     split at edge
-    · obtain ⟨_, _, prunedOk, seatedOk, exitedOk⟩ := edge
-      have sizes := sameSizes_seatPass prunedOk seatedOk exitedOk
-      obtain ⟨-, -, consolidations⟩ := seatPass_kept prunedOk seatedOk exitedOk
-      obtain ⟨-, previous, current, scores, -⟩ := seatPass_fields prunedOk seatedOk exitedOk
-      exact shaped.of_sizes sizes.1 sizes.2 previous current scores consolidations
+    · have validators := (processAttestingSetUpdate_spec edge).1
+      obtain ⟨-, balances, consolidations⟩ := processAttestingSetUpdate_kept edge
+      obtain ⟨-, previous, current, scores, -⟩ := processAttestingSetUpdate_fields edge
+      exact shaped.of_eq validators balances previous current scores consolidations
     · subst edge
       exact shaped
   -- A deposit appends one entry to each list.
   case pendingDeposits =>
     split at edge
     · exact shaped.of_processPendingDepositsAtFork edge
-    · subst edge
-      exact shaped
-  case reserveRewards =>
-    split at edge
-    · exact processReserveRewards_rel (fun s t => Sized s → Sized t) (fun _ => id)
-        (fun one two held => two (one held)) (fun step held => held.of_increaseBalance step)
-        edge shaped
     · subst edge
       exact shaped
   case preregistrationExpiry =>
@@ -416,8 +414,13 @@ private theorem Shaped.of_carried {f h : Fork} {s : BeaconState preset f}
       (s.currentEpochParticipation altair).data)
     (scores : (t.inactivityScores (Nat.le_trans altair forward)).data =
       (s.inactivityScores altair).data)
+    -- Each consolidation after it has the source of one before it, and its target or a target
+    -- inside the registry.
     (consolidations : ∀ (electra : .pectra ≤ h), ∀ c ∈ (t.pendingConsolidations electra).data,
-      ∃ early : .pectra ≤ f, c ∈ (s.pendingConsolidations early).data) : Shaped t := by
+      ∃ early : .pectra ≤ f, ∃ c' ∈ (s.pendingConsolidations early).data,
+        c.sourceIndex = c'.sourceIndex ∧
+          (c.targetIndex = c'.targetIndex ∨ c.targetIndex.toNat < s.validators.data.size)) :
+    Shaped t := by
   refine ⟨matched, fun _ => ⟨?_, ?_⟩, fun _ => ?_, capped, fun electra c member => ?_⟩
   · rw [validators, ← (shaped.participationMatches altair).1]
     exact congrArg Array.size previous
@@ -425,9 +428,13 @@ private theorem Shaped.of_carried {f h : Fork} {s : BeaconState preset f}
     exact congrArg Array.size current
   · rw [validators, ← shaped.inactivityScoresMatch altair]
     exact congrArg Array.size scores
-  · obtain ⟨early, found⟩ := consolidations electra c member
-    rw [validators]
-    exact shaped.inside early c found
+  · obtain ⟨early, c', found, source, target⟩ := consolidations electra c member
+    have inside := shaped.inside early c' found
+    rw [validators, source]
+    refine ⟨inside.1, ?_⟩
+    rcases target with same | moved
+    · rw [same]; exact inside.2
+    · exact moved
 
 /-- A step of the upgrade to Electra keeps the size of the registry and four lists.
 
@@ -471,9 +478,11 @@ private theorem QueueKept.queueCompoundingExcess {s t : BeaconState preset fork}
   · cases computed
     exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-/-- The upgrade to PQ keeps the size of the registry and carries four lists.
+/-- The upgrade to PQ keeps the size of the registry and carries three lists.
 
-These are both lists of flags, the scores and the queue of consolidations. -/
+These are both lists of flags and the scores.
+
+The merge moves a pending consolidation into a source to its target, inside the registry. -/
 private theorem upgradeToPq_lists {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok post) :
     post.validators.data.size = pre.validators.data.size ∧
@@ -482,21 +491,31 @@ private theorem upgradeToPq_lists {pre : BeaconState preset .hegota}
       (post.currentEpochParticipation (by decide)).data =
         (pre.currentEpochParticipation (by decide)).data ∧
       (post.inactivityScores (by decide)).data = (pre.inactivityScores (by decide)).data ∧
-      (post.pendingConsolidations (by decide)).data =
-        (pre.pendingConsolidations (by decide)).data := by
-  have size := (computeValidators_spec (upgradeToPq_validators computed)).1
-  unfold upgradeToPq at computed
-  rw [bind_ok_iff] at computed
-  obtain ⟨validators, -, computed⟩ := computed
-  dsimp only at computed
-  split at computed
-  · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure,
-      Except.ok.injEq] at computed
-    obtain ⟨_, -, _, -, _, -, rfl⟩ := computed
-    exact ⟨size, rfl, rfl, rfl, rfl⟩
-  · revert computed
-    cases computeAttesterRecords config.CORE_SIZE pre <;>
-      simp [liftSsz, Except.mapError, bind, Except.bind]
+      ∀ c ∈ (post.pendingConsolidations (by decide)).data,
+        ∃ c' ∈ (pre.pendingConsolidations (by decide)).data, c.sourceIndex = c'.sourceIndex ∧
+          (c.targetIndex = c'.targetIndex ∨ c.targetIndex.toNat < pre.validators.data.size) := by
+  refine ⟨upgradeToPq_validators_size computed, ?_⟩
+  obtain ⟨merged, mid, mergedOk, midOk, restarted⟩ := upgradeToPq_merged computed
+  obtain ⟨g, retargeted, moved⟩ := mergeConsolidationRegistrations_retarget mergedOk
+  obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape mergedOk
+  unfold upgradeToPqMerged at midOk
+  simp only [bind_ok_iff] at midOk
+  obtain ⟨_, _, _, _, _, _, midOk⟩ := midOk
+  split at midOk
+  · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at midOk
+    obtain ⟨_, -, written, writtenOk, _, -, rfl⟩ := midOk
+    rw [upgradeAttestingSets_frame (mapError_ok_iff.mp writtenOk)]
+    refine ⟨rfl, rfl, rfl, fun c member => ?_⟩
+    -- Each pending consolidation keeps its source, and keeps its target or moves it inside.
+    simp only [carryList] at member
+    rw [retargeted] at member
+    obtain ⟨c', found, rfl⟩ := Array.mem_map.mp member
+    refine ⟨c', found, rfl, ?_⟩
+    rcases moved c'.targetIndex with same | ⟨inside, -⟩
+    · exact .inl same
+    · exact .inr inside
+  · simp [liftSsz, Except.mapError, bind, Except.bind] at midOk
 
 /-- The upgrade to the next fork keeps the shape of the state.
 
@@ -554,7 +573,7 @@ theorem upgradeNext_shaped {pre : ForkedBeaconState preset}
     have altair : Fork.altair ≤ Fork.pectra := by decide
     have electra : Fork.pectra ≤ Fork.pectra := by decide
     refine shaped.of_carried capped matched altair (by decide) ?_ ?_ ?_ ?_
-      (fun _ c member => ⟨electra, ?_⟩) <;> clear capped matched
+      (fun _ c member => ⟨electra, c, ?_, rfl, .inl rfl⟩) <;> clear capped matched
     · simp [carryFields, carryRooted]
     · simp [carryFields, carryList, altair]
     · simp [carryFields, carryList, altair]
@@ -570,18 +589,18 @@ theorem upgradeNext_shaped {pre : ForkedBeaconState preset}
       upgradeFields_lists (config := config) state root
     exact shaped.of_carried capped matched (by decide) (by decide)
       (congrArg Array.size validators) rfl rfl rfl
-      (fun _ c member => ⟨by decide, consolidations ▸ member⟩)
+      (fun _ c member => ⟨by decide, c, consolidations ▸ member, rfl, .inl rfl⟩)
   · obtain ⟨_, upgraded, rfl⟩ := computed
     dsimp only at shaped capped matched ⊢
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact shaped.of_carried capped matched (by decide) (by decide) rfl rfl rfl rfl
-      (fun _ c member => ⟨by decide, member⟩)
+      (fun _ c member => ⟨by decide, c, member, rfl, .inl rfl⟩)
   case hegota =>
     obtain ⟨_, upgraded, rfl⟩ := computed
     dsimp only at shaped capped matched ⊢
     obtain ⟨size, previous, current, scores, consolidations⟩ := upgradeToPq_lists upgraded
     exact shaped.of_carried capped matched (by decide) (by decide) size previous current scores
-      (fun _ c member => ⟨by decide, consolidations ▸ member⟩)
+      (fun _ c member => ⟨by decide, consolidations c member⟩)
 
 /-- The upgrades due at a slot keep the shape of the state, under the same conditions. -/
 theorem processUpgrades_shaped {forked upgraded : ForkedBeaconState preset}
