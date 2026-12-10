@@ -4,7 +4,8 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalStat
 public import EthLib.Consensus.Proofs.Transition.Committees
 public import EthLib.Consensus.Proofs.Transition.Totality.Bound
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.SourceWindowMargin
-import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalTransport
+-- The proofs read `VoterTotalRead`, which holds at once before PQ.
+import all EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalTransport
 import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
 
 /-!
@@ -113,13 +114,15 @@ private theorem exitStake_le_exitReserveNear {source later : BeaconState preset 
   refine ⟨active, ?_⟩
   rw [same] at absent
   unfold activeVoters at active
-  rw [List.mem_toFinset, mem_getActiveValidatorIndices within] at active
+  rw [List.mem_toFinset,
+    mem_getActiveValidatorIndices within (AttestingSetsInRange.of_lt before source)] at active
   obtain ⟨validator, found, current⟩ := active
   -- The validator attests at the source's epoch but not at the near epoch.
   have gone : isAttestingAtFork source v validator epoch = false := by
     cases now : isAttestingAtFork source v validator epoch
     · rfl
-    · exact absurd ((mem_getActiveValidatorIndices within).mpr ⟨validator, found, now⟩) absent
+    · exact absurd ((mem_getActiveValidatorIndices within
+        (AttestingSetsInRange.of_lt before source)).mpr ⟨validator, found, now⟩) absent
   rw [UInt64.le_iff_toNat_le] at low
   have pq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
   -- Before PQ its exit is due by the near epoch, after the current one, so it is assigned.
@@ -142,7 +145,7 @@ the head state must have the source's active indices there.
 The committees of a full epoch hold every active index of the head state.
 
 So each omitted source validator is not active there, and the near reserve bounds their stake. -/
-private theorem windowExitBoundWith_of_sameIndices (store : Store preset fork)
+private theorem windowExitBoundWith_of_sameIndices {config : Config} (store : Store preset fork)
     (source : BeaconState preset fork) (head : Root) (first last : Slot)
     {headState : BeaconState preset fork} (before : fork < .pq)
     (within : source.RegistryWithinLimit) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
@@ -153,7 +156,8 @@ private theorem windowExitBoundWith_of_sameIndices (store : Store preset fork)
       subChecked next 1 = .ok epochEnd → first ≤ epochStart → epochEnd ≤ last →
       getCurrentEpoch source ≤ epoch ∧ epoch.toNat ≤ (getCurrentEpoch source).toNat + 3 ∧
         getActiveValidatorIndices headState epoch = getActiveValidatorIndices source epoch) :
-    WindowExitBoundWith store source head first last (exitReserveNear source) := by
+    WindowExitBoundWith (config := config) store source head first last
+      (exitReserveNear source) := by
   intro epoch epochStart next epochEnd members startOk nextOk endOk firstLe lastLe membersOk
   obtain ⟨low, high, same⟩ :=
     near epoch epochStart next epochEnd startOk nextOk endOk firstLe lastLe
@@ -180,17 +184,24 @@ private theorem windowExitBoundWith_of_sameIndices (store : Store preset fork)
     have nextNat := (addChecked_ok_iff.mp nextOk).2
     have endNat := (subChecked_ok_iff.mp endOk)
     simp only [UInt64.toNat_one] at endNat
-    exact member.2 (Store.mem_getCommitteesBetweenSlots_of_active (store := store) positive
-      membersOk headOk (by omega) (by rw [Nat.succ_mul]; omega) active)
+    exact member.2 (Store.mem_getCommitteesBetweenSlots_of_active (store := store) before
+      positive membersOk headOk (by omega) (by rw [Nat.add_one_mul]; omega) active)
 
 /-- Every member of a successful slot committee is an active index of the head state at that slot.
 -/
-private theorem attesting_of_slotCommittee {store : Store preset fork} {head : Root} {slot : Slot}
-    {state : BeaconState preset fork} {members : Std.TreeSet ValidatorIndex}
+private theorem attesting_of_slotCommittee {config : Config} {store : Store preset fork}
+    {head : Root} {slot : Slot} {state : BeaconState preset fork}
+    {members : Std.TreeSet ValidatorIndex} (before : fork < .pq)
     (held : store.blockState head = .ok state)
-    (read : store.getSlotCommittee head slot = .ok members) :
+    (read : store.getSlotCommittee config head slot = .ok members) :
     ∀ v ∈ members, v ∈ getActiveValidatorIndices state (computeEpochAtSlot preset slot) := by
-  simp only [Store.getSlotCommittee, held, bind, Except.bind] at read
+  have late : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
+  simp only [Store.getSlotCommittee, late, ↓reduceIte] at read
+  -- Before PQ the shuffle comes from the head's state, and the committee count reads first.
+  obtain ⟨source, sourceOk, read⟩ := bind_ok_iff.mp read
+  rw [held] at sourceOk
+  cases sourceOk
+  obtain ⟨count, -, read⟩ := bind_ok_iff.mp read
   apply foldlM_ok_invariant
     (fun set => ∀ v ∈ set, v ∈ getActiveValidatorIndices state (computeEpochAtSlot preset slot))
     (fun set index next old step => ?_) (by simp) read
@@ -206,10 +217,11 @@ private theorem attesting_of_slotCommittee {store : Store preset fork} {head : R
 slots.
 
 From PQ that is the attesting set, which `active_at_slot_of_committeeWindow` does not read. -/
-private theorem attesting_at_slot_of_committeeWindow {store : Store preset fork} {head : Root}
-    {first last : Slot} {state : BeaconState preset fork} {members : Std.TreeSet ValidatorIndex}
-    (held : store.blockState head = .ok state)
-    (read : store.getCommitteesBetweenSlots head first last = .ok members) :
+private theorem attesting_at_slot_of_committeeWindow {config : Config}
+    {store : Store preset fork} {head : Root} {first last : Slot}
+    {state : BeaconState preset fork} {members : Std.TreeSet ValidatorIndex}
+    (before : fork < .pq) (held : store.blockState head = .ok state)
+    (read : store.getCommitteesBetweenSlots config head first last = .ok members) :
     ∀ v ∈ members, ∃ slot, first ≤ slot ∧ slot ≤ last ∧
       v ∈ getActiveValidatorIndices state (computeEpochAtSlot preset slot) := by
   simp only [Store.getCommitteesBetweenSlots, bind_ok_iff, mapError_ok_iff] at read
@@ -219,7 +231,7 @@ private theorem attesting_at_slot_of_committeeWindow {store : Store preset fork}
     empty | ⟨offset, range, set, read, inside⟩
   · simp at empty
   · obtain ⟨low, high⟩ := (exists_offset_eq_iff afterOk).mp ⟨offset, range, rfl⟩
-    exact ⟨_, low, high, attesting_of_slotCommittee held read v inside⟩
+    exact ⟨_, low, high, attesting_of_slotCommittee before held read v inside⟩
 
 /-- The balance source of a call is a checkpoint on the parent's chain, recent for the parent.
 
@@ -468,14 +480,15 @@ theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain
   --
   -- The stake ceiling keeps that total within 64 bits.
   have stakeBound := ceiling u caller n checkpoint source callerTime sourceOk
-  obtain ⟨total, totalOk⟩ := getTotalActiveBalance_exists within
+  obtain ⟨total, totalOk⟩ := getTotalActiveBalance_exists_of_lt before within
     (by change _ ≤ _ at stakeBound; omega)
   refine Store.computeCommitteeWeightBetweenSlots_exists_of_read read totalOk ?_
+    (by unfold Store.VoterTotalRead; exact fun pq => absurd pq (Nat.not_le_of_lt before))
   -- A shorter window reads each member in the source.
   --
   -- Each member is active in the head state at the epoch of one of the window's slots.
   intro uncovered participants windowOk v member
-  obtain ⟨slot, slotLow, slotLe, active⟩ := attesting_at_slot_of_committeeWindow
+  obtain ⟨slot, slotLow, slotLe, active⟩ := attesting_at_slot_of_committeeWindow before
     (Store.blockState_ok_iff.mpr headStateFound) windowOk v member
   -- That epoch is at most the epoch after the parent's, at most three epochs after the source.
   --
@@ -526,7 +539,8 @@ theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain
     have : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := fixedWindow
     omega
   rw [(run.activeIndices near.1 fun pq => absurd pq (Nat.not_le_of_lt before)).1] at active
-  have inside := lt_size_of_mem_getActiveValidatorIndices active
+  have inside :=
+    lt_size_of_mem_getActiveValidatorIndices (AttestingSetsInRange.of_lt before source) active
   exact ⟨_, validatorAt_ok_iff.mpr (Array.getElem?_eq_getElem inside)⟩
 
 end EthLib.Consensus.Models.Network
