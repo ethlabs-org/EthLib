@@ -583,22 +583,33 @@ public theorem NearWindowCounts.mono {parentRoot : Root} {parent : BeaconBlock p
   fun w hw k head current first last epoch low high =>
     counts w hw k head current first last epoch low (high.trans le)
 
-/-- From PQ a bound `B` on the caller's voters of the source that each honest receiver loses.
+/-- From PQ a bound `B` on the caller's voters of the source that a near honest receiver loses.
 
-It is SourceWindowMargin's `voterLoss`, for each receiver from the call to `time`. The caller's
-  margin
-pays `2 * B` out of its slack (`surplus_of_charged`); `voterLoss_le_voterLossBound` gives a bound
-that reads only the source. -/
-@[expose] public def VoterLossWithin (u : ValidatorIndex) (call : ℕ)
-    (source : BeaconState preset fork) (B time : ℕ) : Prop :=
-  ∀ w ∈ J, ∀ k, (e.world call).time ≤ (e.world k).time → (e.world k).time ≤ time →
+It is SourceWindowMargin's `voterLoss`, for each up-to-date receiver whose head descends from the
+parent and whose reads succeed, at times from the call to `time`, with the guards of
+`NearWindowCounts`. `B` is fixed before the receivers. The caller's margin pays `2 * B` out of its
+slack (`surplus_of_charged`). Under its hypotheses, `voterLoss_le_voterLossBound` is one possible
+discharge, with a bound that reads only the source. -/
+@[expose] public def VoterLossWithin (parentRoot : Root) (parent : BeaconBlock preset fork)
+    (u : ValidatorIndex) (call : ℕ) (source : BeaconState preset fork) (B time : ℕ) : Prop :=
+  ∀ w ∈ J, ∀ k (head : ForkChoiceNode) (current first last : Slot) (epoch : Epoch),
+    (e.world call).time ≤ (e.world k).time → (e.world k).time ≤ time →
+    UpToDate config checks sources (e.world k).time ((e.world k).view w) ((e.world k).state w) →
+    ((e.world k).state w).getHead config = .ok head →
+    ((e.world k).state w).isAncestor head ⟨parentRoot, .pending⟩ = .ok true →
+    ((e.world k).state w).getCurrentSlot config = .ok current →
+    ((e.world k).state w).getCurrentStoreEpoch config = .ok epoch →
+    epoch.toNat ≤ (computeEpochAtSlot preset parent.slot).toNat + 2 →
+    addChecked parent.slot 1 = .ok first → subChecked current 1 = .ok last →
     voterLoss ((e.world call).state u) ((e.world k).state w) config source ≤ B
 
-/-- Before PQ no receiver loses a voter. -/
-public theorem voterLossWithin_of_lt {u : ValidatorIndex} {call : ℕ}
-    {source : BeaconState preset fork} {time : ℕ} (before : fork < .pq) :
-    VoterLossWithin (e := e) u call source 0 time :=
-  fun _ _ _ _ _ => Nat.le_of_eq (voterLoss_of_lt before _ _ _)
+/-- The loss bound up to a time also holds up to an earlier one. -/
+public theorem VoterLossWithin.mono {parentRoot : Root} {parent : BeaconBlock preset fork}
+    {u : ValidatorIndex} {call : ℕ} {source : BeaconState preset fork} {B time earlier : ℕ}
+    (loss : VoterLossWithin (e := e) parentRoot parent u call source B time)
+    (le : earlier ≤ time) : VoterLossWithin (e := e) parentRoot parent u call source B earlier :=
+  fun w hw k head current first last epoch low high =>
+    loss w hw k head current first last epoch low (high.trans le)
 
 /-- From PQ each honest justified state up to `time` names the epoch after its own, and the
 unslashed members of that epoch's attesting set weigh at most `2 * 10^17` Gwei.
@@ -769,7 +780,7 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
     (counts : .pq ≤ fork →
       NearWindowCounts (e := e) block.parentRoot parent u n head source time)
     -- From PQ the receivers lose at most `B` of the caller's voters of the source.
-    (lossBound : .pq ≤ fork → VoterLossWithin (e := e) u n source B time) :
+    (lossBound : .pq ≤ fork → VoterLossWithin (e := e) block.parentRoot parent u n source B time) :
     HonestHeadsCover (e := e) root (e.world n).time (time + 1) ∨
       HonestCollision (e := e) time ∨
       HistoricalDirectSafetyEvidence (e := e) pre time := by
@@ -1010,7 +1021,9 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
             firstOk receiverLastOk pq).2.2)
           (by
             by_cases pq : Fork.pq ≤ fork
-            · exact lossBound pq w receiver k lowK highK
+            · exact lossBound pq w receiver k receiverHead current first receiverLast receiverEpoch
+                lowK highK upToDate receiverHeadOk receiverParent currentOk receiverEpochOk
+                nearParent firstOk receiverLastOk
             · rw [voterLoss_of_lt (Nat.lt_of_not_le pq)]
               exact Nat.zero_le _)
         exact step
@@ -1899,7 +1912,7 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
     (counts : .pq ≤ fork →
       NearWindowCounts (e := e) block.parentRoot parent u n head source time)
     -- From PQ the receivers lose at most `B` of the caller's voters of the source.
-    (lossBound : .pq ≤ fork → VoterLossWithin (e := e) u n source B time) :
+    (lossBound : .pq ≤ fork → VoterLossWithin (e := e) block.parentRoot parent u n source B time) :
     HonestHeadsCover (e := e) root (e.world n).time (time + 1) ∨
       HonestCollision (e := e) time ∨
       HistoricalDirectSafetyEvidence (e := e) pre time ∨
@@ -2099,7 +2112,7 @@ public theorem Execution.rootViable_of_checked_call [DecidablePred (· ∈ J)] {
     (counts : .pq ≤ fork →
       NearWindowCounts (e := e) block.parentRoot parent u n head source time)
     -- From PQ the receivers lose at most `B` of the caller's voters of the source.
-    (lossBound : .pq ≤ fork → VoterLossWithin (e := e) u n source B time) :
+    (lossBound : .pq ≤ fork → VoterLossWithin (e := e) block.parentRoot parent u n source B time) :
     RootViable (e := e) root (e.world n).time time ∨
       HonestCollision (e := e) time ∨
       HistoricalDirectSafetyEvidence (e := e) pre time ∨

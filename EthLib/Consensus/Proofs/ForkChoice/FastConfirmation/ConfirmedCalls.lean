@@ -92,7 +92,8 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
         discount.toNat + 2 * support.toNat ∧
       -- From PQ the receivers lose at most `B` of those voters, an assumption on the run that
       -- `voterLoss_le_voterLossBound` discharges with `B := voterLossBound source`.
-      (.pq ≤ fork → VoterLossWithin (e := e) u n source B limit) ∧
+      (.pq ≤ fork → VoterLossWithin (e := e) block.parentRoot parent u n
+        source B limit) ∧
       -- The excess `shift` pays for the drift of each later window from the source's balances.
       --
       -- An assumption on the runs from the source: the excess covers their drift over four epochs.
@@ -276,7 +277,8 @@ private theorem not_start_of_confirmed {store : Store preset fork}
     {slot : Slot} (slotOk : store.getCurrentSlot config = .ok slot)
     {root head : Root} {source : BeaconState preset fork}
     (rootEpochOk : store.getBlockEpoch root = .ok (computeEpochAtSlot preset slot))
-    (confirmed : store.isOneConfirmed config optimistic head source (store.tallyVotes source) root =
+    (confirmed : store.isOneConfirmed config optimistic head source
+      (store.tallyVotes config source) root =
       .ok true) :
     isStartSlotAtEpoch preset slot = .ok false := by
   obtain ⟨block, held, epochEq⟩ := found_of_blockEpoch rootEpochOk
@@ -386,7 +388,8 @@ private theorem root_recent {store : Store preset fork}
     (startRec : Recent store E c start)
     (checked : store.FastConfirmationChecked config fcr head start root)
     (walked : store.getAncestorRoots head start = .ok (chain ++ root :: later))
-    (confirmed : store.isOneConfirmed config optimistic head source (store.tallyVotes source) root =
+    (confirmed : store.isOneConfirmed config optimistic head source
+      (store.tallyVotes config source) root =
       .ok true) :
     Recent store E c root := by
   obtain ⟨startBlock, startFound, recent, R, T⟩ := checked_start slotOk hE startRec checked
@@ -1479,7 +1482,7 @@ theorem walk_inputs [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset
       .ok (chain ++ after.confirmedRoot :: later))
     (confirmedAll : ∀ member ∈ chain ++ [after.confirmedRoot],
       ((e.world n).state u).isOneConfirmed config (optimistic n) head.root source
-        (((e.world n).state u).tallyVotes source) member = .ok true)
+        (((e.world n).state u).tallyVotes config source) member = .ok true)
     (obligations : CallObligations (e := e) 0 limit u optimistic n fcr after)
     (startInv : CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n start) :
     CallCheckpointInputs (e := e) 0 anchor.finalizedCheckpoint.root u n after head start
@@ -1570,7 +1573,7 @@ theorem walk_invariant [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store pre
       .ok (chain ++ after.confirmedRoot :: later))
     (confirmedAll : ∀ member ∈ chain ++ [after.confirmedRoot],
       ((e.world n).state u).isOneConfirmed config (optimistic n) head.root source
-        (((e.world n).state u).tallyVotes source) member = .ok true)
+        (((e.world n).state u).tallyVotes config source) member = .ok true)
     (startInv : CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n start)
     (inputs : CallCheckpointInputs (e := e) 0 anchor.finalizedCheckpoint.root u n after head
       start after.confirmedRoot)
@@ -1669,7 +1672,7 @@ theorem walk_holds [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset 
       .ok (chain ++ after.confirmedRoot :: later))
     (confirmedAll : ∀ member ∈ chain ++ [after.confirmedRoot],
       ((e.world n).state u).isOneConfirmed config (optimistic n) head.root source
-        (((e.world n).state u).tallyVotes source) member = .ok true)
+        (((e.world n).state u).tallyVotes config source) member = .ok true)
     (obligations : CallObligations (e := e) 0 limit u optimistic n fcr after) :
     HonestHoldsFrom (e := e) after.confirmedRoot (e.world n).time limit ∨
       Bad (e := e) pre limit := by
@@ -1948,7 +1951,7 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
     (walked : ((e.world n).state u).getAncestorRoots head.root base = .ok (members ++ later))
     (confirmedAll : ∀ member ∈ members,
       ((e.world n).state u).isOneConfirmed config (optimistic n) head.root source
-        (((e.world n).state u).tallyVotes source) member = .ok true)
+        (((e.world n).state u).tallyVotes config source) member = .ok true)
     -- An assumption on the run: the obligations of each member, as for a walked member.
     (obligations : ∀ member ∈ members,
       MemberObligations (e := e) u n head.root after.currentEpochObservedJustifiedCheckpoint source
@@ -2104,7 +2107,7 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
       (windowsRead := fun gloas => (ctx.windowsRead gloas _ _ _).mono hT)
       (voterTotals := fun pq w hw j st hj => ctx.voterTotals pq w hw j st (hj.trans hT))
       (counts := fun pq => (ctx.counts pq _ _ _ _ _).mono hT)
-      (lossBound := fun pq w hw k low high => lossBound pq w hw k low (high.trans hT))
+      (lossBound := fun pq => (lossBound pq).mono hT)
       ctx.sync ctx.slots
       ctx.minLookahead maxLookahead ctx.ring
       (fun v hv w hw n k le => ctx.admitted v hv w hw n k (le.trans hT)) ctx.half
@@ -2172,7 +2175,7 @@ theorem walkMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store 
       .ok (chain ++ after.confirmedRoot :: later))
     (confirmedAll : ∀ member ∈ chain ++ [after.confirmedRoot],
       ((e.world n).state u).isOneConfirmed config (optimistic n) head.root source
-        (((e.world n).state u).tallyVotes source) member = .ok true)
+        (((e.world n).state u).tallyVotes config source) member = .ok true)
     (obligations : CallObligations (e := e) 0 limit u optimistic n fcr after)
     (startInv : CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n start)
     (startCovers : HonestHeadsCover (e := e) start (e.world n).time (limit + 1))
