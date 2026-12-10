@@ -455,6 +455,51 @@ private theorem slashing_exit_site {fork : Fork} {s t : BeaconState preset fork}
     · have readExited := (getValidator_setValidator_of_ne run.markedOk same).symm.trans readMarked
       exact covered other old next before readExited unset assigned
 
+private theorem exit_sites_fold_invariant {fork : Fork} {α ε : Type}
+    {operation : BeaconState preset fork → α → Except ε (BeaconState preset fork)}
+    (electra : .pectra ≤ fork)
+    (invariant : BeaconState preset fork → Prop)
+    (localTrace : ∀ s item t, operation s item = .ok t → invariant s →
+      ∃ calls : List (IndexedDepartureCall preset config),
+        DepartureQueueTrace (s.earliestExitEpoch electra) (s.exitBalanceToConsume electra)
+          (calls.map (·.call)) (t.earliestExitEpoch electra) (t.exitBalanceToConsume electra) ∧
+        DepartureCoverage s t calls ∧ PartialsAppended electra s t calls ∧
+        ∀ called ∈ calls, exitChurnLimit config s = .ok called.call.rate ∧
+          computeActivationExitEpoch preset (getCurrentEpoch s) = .ok called.call.first)
+    (lifecycle : ∀ s item t, operation s item = .ok t → RegistryLifecycle s t)
+    (frame : ∀ s item t, operation s item = .ok t → invariant s →
+      SitePrefix s t ∧ t.slot = s.slot ∧ invariant t)
+    {items : List α} {s t : BeaconState preset fork}
+    (ok : items.foldlM operation s = .ok t) (initial : invariant s) :
+    ∃ calls : List (IndexedDepartureCall preset config),
+      DepartureQueueTrace (s.earliestExitEpoch electra) (s.exitBalanceToConsume electra)
+        (calls.map (·.call)) (t.earliestExitEpoch electra) (t.exitBalanceToConsume electra) ∧
+      DepartureCoverage s t calls ∧ PartialsAppended electra s t calls ∧
+      ∀ called ∈ calls, ∃ site : BeaconState preset fork,
+        SitePrefix s site ∧ site.slot = s.slot ∧ invariant site ∧
+        exitChurnLimit config site = .ok called.call.rate ∧
+        computeActivationExitEpoch preset (getCurrentEpoch site) = .ok called.call.first := by
+  induction items generalizing s with
+  | nil =>
+    cases ok
+    exact ⟨[], .nil _ _, .of_data rfl, .of_kept rfl, by simp⟩
+  | cons item items ih =>
+    simp only [List.foldlM_cons, bind_ok_iff] at ok
+    obtain ⟨middle, stepped, rest⟩ := ok
+    obtain ⟨first, firstTrace, firstCoverage, firstAppended, firstSites⟩ :=
+      localTrace s item middle stepped initial
+    have framed := frame s item middle stepped initial
+    obtain ⟨later, laterTrace, laterCoverage, laterAppended, laterSites⟩ := ih rest framed.2.2
+    refine ⟨first ++ later, ?_, ?_, firstAppended.append laterAppended, ?_⟩
+    · simpa only [List.map_append] using firstTrace.append laterTrace
+    · exact firstCoverage.append_of_effectiveKept laterCoverage (lifecycle _ _ _ stepped)
+        (RegistryLifecycle.foldlM lifecycle rest) framed.1.effective
+    · intro called member
+      rcases List.mem_append.mp member with member | member
+      · exact ⟨s, .refl _, rfl, initial, firstSites called member⟩
+      · obtain ⟨site, beforeSite, slot, held, rate, first⟩ := laterSites called member
+        exact ⟨site, framed.1.trans beforeSite, slot.trans framed.2.1, held, rate, first⟩
+
 private theorem exit_sites_fold {fork : Fork} {α ε : Type}
     {operation : BeaconState preset fork → α → Except ε (BeaconState preset fork)}
     (electra : .pectra ≤ fork)
@@ -479,26 +524,11 @@ private theorem exit_sites_fold {fork : Fork} {α ε : Type}
         SitePrefix s site ∧ site.slot = s.slot ∧
         exitChurnLimit config site = .ok called.call.rate ∧
         computeActivationExitEpoch preset (getCurrentEpoch site) = .ok called.call.first := by
-  induction items generalizing s with
-  | nil =>
-    cases ok
-    exact ⟨[], .nil _ _, .of_data rfl, .of_kept rfl, by simp⟩
-  | cons item items ih =>
-    simp only [List.foldlM_cons, bind_ok_iff] at ok
-    obtain ⟨middle, stepped, rest⟩ := ok
-    obtain ⟨first, firstTrace, firstCoverage, firstAppended, firstSites⟩ :=
-      localTrace s item middle stepped initial
-    have framed := frame s item middle stepped initial
-    obtain ⟨later, laterTrace, laterCoverage, laterAppended, laterSites⟩ := ih rest framed.2.2
-    refine ⟨first ++ later, ?_, ?_, firstAppended.append laterAppended, ?_⟩
-    · simpa only [List.map_append] using firstTrace.append laterTrace
-    · exact firstCoverage.append_of_effectiveKept laterCoverage (lifecycle _ _ _ stepped)
-        (RegistryLifecycle.foldlM lifecycle rest) framed.1.effective
-    · intro called member
-      rcases List.mem_append.mp member with member | member
-      · exact ⟨s, .refl _, rfl, firstSites called member⟩
-      · obtain ⟨site, beforeSite, slot, rate, first⟩ := laterSites called member
-        exact ⟨site, framed.1.trans beforeSite, slot.trans framed.2.1, rate, first⟩
+  obtain ⟨calls, trace, coverage, appended, sites⟩ :=
+    exit_sites_fold_invariant electra invariant localTrace lifecycle frame ok initial
+  refine ⟨calls, trace, coverage, appended, fun called member => ?_⟩
+  obtain ⟨site, kept, slot, -, rate, first⟩ := sites called member
+  exact ⟨site, kept, slot, rate, first⟩
 
 private theorem registry_entry_site_frame {fork : Fork} {s t : BeaconState preset fork}
     {activation : Epoch} {index : Nat}
@@ -677,7 +707,7 @@ private theorem epoch_registry_cut {fork : Fork} {s t : BeaconState preset fork}
     have other : k ≠ .registry := by rintro rfl; simp at member
     exact ⟨edge.slot_eq, edge.validators_eq ⟨other, by rintro rfl; simp at member,
       by rintro rfl; simp at member, fun _ => by rintro rfl; simp at member⟩,
-      epochStage_departureQueues electra early edge other⟩
+      epochStage_departureQueues electra edge other⟩
   -- The stages after it keep both queues and assign no exit.
   have tailKept : departureQueues electra t = departureQueues electra registered ∧
       DepartureCoverage (config := config) registered t [] ∧ RegistryLifecycle registered t := by
@@ -693,8 +723,8 @@ private theorem epoch_registry_cut {fork : Fork} {s t : BeaconState preset fork}
     have other : k ≠ .registry := by
       rintro rfl
       simp [EpochStage.middleStages, EpochStage.tailStages] at member
-    exact ⟨epochStage_departureQueues electra early edge other,
-      epochStage_coverage early edge other⟩
+    exact ⟨epochStage_departureQueues electra edge other,
+      epochStage_coverage edge other⟩
   have registryLife := registryLifecycle_processRegistryUpdates early entriesOk
   refine ⟨rewarded, registered, entriesOk, headKept.1, headKept.2.1, ?_⟩
   intro calls queued covered appended
@@ -2582,6 +2612,77 @@ private theorem SiteFrame.trans {fork : Fork} {s t u : BeaconState preset fork}
     (one : SiteFrame s t) (two : SiteFrame t u) : SiteFrame s u :=
   ⟨one.1.trans two.1, two.2.trans one.2⟩
 
+/-- A registry entry update keeps the attesting sets: it writes registry entries only. -/
+private theorem setsKept_updateRegistryEntryElectra {fork : Fork} {s t : BeaconState preset fork}
+    {activation : Epoch} {index : Nat}
+    (ok : updateRegistryEntryElectra config activation s index = .ok t) : SetsKept s t := by
+  simp only [updateRegistryEntryElectra, bind_ok_iff, liftAccessor_ok] at ok
+  obtain ⟨_, _, ok⟩ := ok
+  split at ok
+  · simp only [bind_ok_iff, liftAccessor_ok] at ok
+    obtain ⟨_, _, set⟩ := ok
+    obtain ⟨_, rfl⟩ := setValidatorAt_ok set
+    exact ⟨rfl, rfl⟩
+  split at ok
+  · simp only [bind_ok_iff, liftAccessor_ok] at ok
+    obtain ⟨_, _, exited⟩ := ok
+    exact (setsSame_initiateValidatorExit exited).setsKept
+  split at ok
+  · obtain ⟨_, rfl⟩ := setValidatorAt_ok (liftAccessor_ok.mp ok)
+    exact ⟨rfl, rfl⟩
+  · cases ok
+    exact SetsKept.refl _
+
+/-- `registry_fold_exit_sites`, with the frame of the fold's input at each site: the registry pass
+keeps the attesting sets and writes registry entries in place. -/
+private theorem registry_fold_exit_sites_framed {fork : Fork} {s t : BeaconState preset fork}
+    (electra : .pectra ≤ fork) (indexable : s.RegistryIndexable) {activation : Epoch}
+    {indices : List Nat}
+    (later : (getCurrentEpoch s).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < activation.toNat)
+    (ok : indices.foldlM (updateRegistryEntryElectra config activation) s = .ok t) :
+    ∃ calls : List (IndexedDepartureCall preset config),
+      DepartureQueueTrace (s.earliestExitEpoch electra) (s.exitBalanceToConsume electra)
+        (calls.map (·.call)) (t.earliestExitEpoch electra) (t.exitBalanceToConsume electra) ∧
+      DepartureCoverage s t calls ∧
+      ∀ called ∈ calls, ∃ site : BeaconState preset fork,
+        SitePrefix s site ∧ SiteFrame s site ∧
+        exitChurnLimit config site = .ok called.call.rate := by
+  have lifecycle : ∀ (a : BeaconState preset fork) (index : Nat) (b : BeaconState preset fork),
+      updateRegistryEntryElectra config activation a index = .ok b → RegistryLifecycle a b := by
+    intro a index b computed
+    simp only [updateRegistryEntryElectra, bind_ok_iff, liftAccessor_ok] at computed
+    obtain ⟨validator, found, computed⟩ := computed
+    split at computed
+    · simp only [bind_ok_iff, liftAccessor_ok] at computed
+      obtain ⟨_, _, set⟩ := computed
+      exact .setValidatorAt found set ⟨fun _ => rfl, fun _ => rfl⟩
+    split at computed
+    · simp only [bind_ok_iff, liftAccessor_ok] at computed
+      obtain ⟨_, _, exited⟩ := computed
+      exact registryLifecycle_initiateValidatorExit exited
+    split at computed
+    · rename_i eligible
+      have far := activationEpoch_of_isEligibleForActivation eligible
+      exact .setValidatorAt found (liftAccessor_ok.mp computed)
+        ⟨fun set => absurd far set, fun _ => rfl⟩
+    · cases computed
+      exact .refl _
+  obtain ⟨calls, trace, coverage, -, sites⟩ := exit_sites_fold_invariant electra
+    (fun state => ((getCurrentEpoch state).toNat + preset.MAX_SEED_LOOKAHEAD.toNat <
+      activation.toNat ∧ state.RegistryIndexable) ∧ SiteFrame s state)
+    (fun _ _ _ computed bound => registry_entry_exit_site electra bound.1.2 computed)
+    lifecycle (fun a index b computed bound => by
+      have framed := registry_entry_site_frame bound.1.1 computed
+      refine ⟨framed.1, framed.2, ⟨?_, ?_⟩, bound.2.trans
+        ⟨setsKept_updateRegistryEntryElectra computed,
+          (sameSizes_updateRegistryEntryElectra computed).1⟩⟩
+      · simpa only [getCurrentEpoch, framed.2] using bound.1.1
+      · exact (sameSizes_updateRegistryEntryElectra computed).1.trans_le bound.1.2)
+    ok ⟨⟨later, indexable⟩, ⟨SetsKept.refl s, rfl⟩⟩
+  refine ⟨calls, trace, coverage, fun called member => ?_⟩
+  obtain ⟨site, kept, -, held, rate, -⟩ := sites called member
+  exact ⟨site, kept, held.2, rate⟩
+
 /-- Each consolidation site of a list of requests keeps the frame of its input. -/
 private theorem consolidationRequestsSites_frame {fork : Fork}
     {electra : .pectra ≤ fork} {s t : BeaconState preset fork}
@@ -2685,6 +2786,119 @@ private theorem total_active_congr_sameSize {fork : Fork} {s t : BeaconState pre
         intro i member
         exact effective i.toNat (inside i (List.mem_toFinset.mp member))
       simp only [getTotalBalance, outside, outsideT, sumMarked_markIndices_eq_stake, sum]
+
+/-- A prefix that keeps the attesting sets and the registry size keeps the total active balance,
+at every fork. -/
+private theorem total_of_sitePrefix {fork : Fork} {s u : BeaconState preset fork}
+    (kept : SitePrefix s u) (frame : SiteFrame s u) :
+    getTotalActiveBalance u = getTotalActiveBalance s := by
+  have epoch : getCurrentEpoch u = getCurrentEpoch s := by
+    simp only [getCurrentEpoch, kept.active.1]
+  -- The active-index test is ordinary activity at every fork.
+  have forkActive : ForkActiveKept (getCurrentEpoch s) s u := by
+    intro other le position
+    have same :=
+      kept.active.2 other (UInt64.le_trans le (getCurrentEpoch_le_activityFixedEpoch s)) position
+    simp only [isActiveAt] at same
+    simpa only [isActiveAtFork, isActiveValidatorAtFork] using same
+  have checked := forkActive.getActiveValidatorIndicesChecked_eq (UInt64.le_refl _)
+    (sets := fun pq _ => frame.1.getAttestingSet_eq pq _)
+  rw [← epoch] at checked
+  exact total_active_congr_sameSize (by rw [epoch] at checked ⊢; exact checked) frame.2
+    kept.effective
+
+/-- From Electra, at every fork, an epoch calls the exit queue only in its registry pass, each call
+at the exit churn of the epoch's input, and it keeps the consolidation queue.
+
+From PQ the two extra stages, the attesting set update and the preregistration expiry, write no
+queue and no exit, and the stages before the registry pass keep the attesting sets. -/
+private theorem epoch_departures {fork : Fork} {s t : BeaconState preset fork}
+    (electra : .pectra ≤ fork) (indexable : s.RegistryIndexable)
+    (ok : processEpoch config checks s = .ok t) :
+    ∃ calls : List (IndexedDepartureCall preset config),
+      DepartureCoverage s t calls ∧
+      DepartureQueueTrace (s.earliestExitEpoch electra) (s.exitBalanceToConsume electra)
+        (calls.map (·.call)) (t.earliestExitEpoch electra) (t.exitBalanceToConsume electra) ∧
+      t.earliestConsolidationEpoch electra = s.earliestConsolidationEpoch electra ∧
+      t.consolidationBalanceToConsume electra = s.consolidationBalanceToConsume electra ∧
+      ∀ called ∈ calls, exitChurnLimit config s = .ok called.call.rate := by
+  obtain ⟨rewarded, registered, head, entriesOk, tail⟩ := processEpoch_registryCut ok
+  -- The stages before the registry pass keep the slot, the registry, the queues and the sets.
+  have headKept : rewarded.slot = s.slot ∧ rewarded.validators = s.validators ∧
+      departureQueues electra rewarded = departureQueues electra s ∧ SetsKept s rewarded := by
+    apply head.transport (fun a b => b.slot = a.slot ∧ b.validators = a.validators ∧
+        departureQueues electra b = departureQueues electra a ∧ SetsKept a b)
+      (fun a => ⟨rfl, rfl, rfl, SetsKept.refl a⟩)
+      (by
+        intro _ _ _ one two
+        exact ⟨two.1.trans one.1, two.2.1.trans one.2.1, two.2.2.1.trans one.2.2.1,
+          one.2.2.2.trans two.2.2.2⟩)
+    intro k member a b computed
+    have edge := EpochStage.action_cases.mp computed
+    have other : k ≠ .registry := by rintro rfl; simp at member
+    exact ⟨edge.slot_eq, edge.validators_eq ⟨other, by rintro rfl; simp at member,
+      by rintro rfl; simp at member, fun _ => by rintro rfl; simp at member⟩,
+      epochStage_departureQueues electra edge other,
+      setsKept_epochStage (fun same => by subst same; simp at member) computed⟩
+  -- The stages after it keep both queues and assign no exit to an existing validator.
+  have tailKept : departureQueues electra t = departureQueues electra registered ∧
+      DepartureCoverage (config := config) registered t [] ∧ RegistryLifecycle registered t := by
+    apply tail.transport (fun a b => departureQueues electra b = departureQueues electra a ∧
+        DepartureCoverage (config := config) a b [] ∧ RegistryLifecycle a b)
+      (fun _ => ⟨rfl, .of_data rfl, .refl _⟩)
+      (by
+        intro _ _ _ one two
+        exact ⟨two.1.trans one.1, one.2.1.suffix_of_empty two.2.1 one.2.2 two.2.2,
+          one.2.2.trans two.2.2⟩)
+    intro k member a b computed
+    have edge := EpochStage.action_cases.mp computed
+    have other : k ≠ .registry := by
+      rintro rfl
+      simp [EpochStage.middleStages, EpochStage.tailStages] at member
+    exact ⟨epochStage_departureQueues electra edge other, epochStage_coverage edge other⟩
+  obtain ⟨activation, computed, entries⟩ := processRegistryUpdates_ok_of_electra electra entriesOk
+  have exactEpoch := (computeActivationExitEpoch_ok_iff.mp computed).2
+  have later : (getCurrentEpoch rewarded).toNat + preset.MAX_SEED_LOOKAHEAD.toNat <
+      activation.toNat := by omega
+  have rewardedIndexable : rewarded.RegistryIndexable := by
+    unfold BeaconState.RegistryIndexable
+    rw [headKept.2.1]
+    exact indexable
+  obtain ⟨calls, queued, covered, sites⟩ :=
+    registry_fold_exit_sites_framed electra rewardedIndexable later entries
+  have registryLife : RegistryLifecycle rewarded registered := by
+    by_cases pq : Fork.pq ≤ fork
+    · exact registryLifecycle_processRegistryUpdates_of_pq pq entriesOk
+    · exact registryLifecycle_processRegistryUpdates (Nat.lt_of_not_le pq) entriesOk
+  -- The registry pass reads the exit churn of the epoch's input.
+  have toRewarded : SitePrefix s rewarded :=
+    ⟨Nat.le_of_eq (congrArg (·.data.size) headKept.2.1).symm,
+      ActiveStep.of_validators (congrArg (·.data) headKept.2.1) headKept.1,
+      effectiveKept_data (congrArg (·.data) headKept.2.1)⟩
+  have frameRewarded : SiteFrame s rewarded :=
+    ⟨headKept.2.2.2, congrArg (·.data.size) headKept.2.1⟩
+  refine ⟨calls, ?_, ?_, ?_, ?_, fun called member => ?_⟩
+  · intro i old next a b
+    apply covered.suffix_of_empty tailKept.2.1 registryLife tailKept.2.2 i old next _ b
+    simpa only [headKept.2.1] using a
+  · have firstEpoch := congrArg Prod.fst headKept.2.2.1
+    have firstBalance := congrArg (fun q => q.2.1) headKept.2.2.1
+    have lastEpoch := congrArg Prod.fst tailKept.1
+    have lastBalance := congrArg (fun q => q.2.1) tailKept.1
+    change rewarded.earliestExitEpoch electra = s.earliestExitEpoch electra at firstEpoch
+    change rewarded.exitBalanceToConsume electra = s.exitBalanceToConsume electra at firstBalance
+    change t.earliestExitEpoch electra = registered.earliestExitEpoch electra at lastEpoch
+    change t.exitBalanceToConsume electra = registered.exitBalanceToConsume electra at lastBalance
+    rw [firstEpoch, firstBalance] at queued
+    rw [lastEpoch, lastBalance]
+    exact queued
+  · exact congrArg (fun q => q.1) (epoch_consolidationFrame electra ok)
+  · exact congrArg (fun q => q.2.1) (epoch_consolidationFrame electra ok)
+  · obtain ⟨site, kept, frame, rate⟩ := sites called member
+    have total := total_of_sitePrefix (toRewarded.trans kept) (frameRewarded.trans frame)
+    rw [← rate]
+    simp only [exitChurnLimit, getExitChurnLimit, getActivationExitChurnLimit,
+      getBalanceChurnLimit, total]
 
 /-- A consolidation site reads the consolidation churn of the input state of a step of the run.
 

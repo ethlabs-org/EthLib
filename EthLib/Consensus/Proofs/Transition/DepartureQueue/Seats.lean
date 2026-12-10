@@ -1,13 +1,11 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.DepartureQueue.SeatCover
-public import EthLib.Consensus.Proofs.Transition.DepartureQueue.SeatRecords
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.SeatCover
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Frames
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Sites
 import all EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.SeatBlock
-import all EthLib.Consensus.Proofs.Transition.DepartureQueue.SeatEpoch
 
 /-!
 # The PQ trace of the departure queues

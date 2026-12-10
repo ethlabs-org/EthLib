@@ -392,21 +392,84 @@ private theorem inactivity_departureQueues {fork : Fork} {s t : BeaconState pres
     obtain ⟨_, _, _, _, rfl⟩ := ok
     rfl
 
+/-- On the ring a pass over pending consolidations moves balances only. -/
+private theorem passPendingConsolidations_validators {fork : Fork} {epoch : Epoch} :
+    ∀ {items : List PendingConsolidation} {s : BeaconState preset fork} {result},
+      passPendingConsolidations epoch s items = .ok result → result.1.validators = s.validators
+  | [], _, _, ok => by cases ok; rfl
+  | item :: rest, s, result, ok => by
+    unfold passPendingConsolidations at ok
+    simp only [bind, Except.bind, pure, Except.pure] at ok
+    split at ok
+    · cases ok
+    split at ok
+    · split at ok
+      · cases ok
+      rename_i recur
+      cases ok
+      exact (passPendingConsolidations_validators recur :)
+    split at ok
+    · cases ok; rfl
+    split at ok
+    · cases ok
+    split at ok
+    · cases ok
+    rename_i lowered loweredOk
+    split at ok
+    · cases ok
+    rename_i raised raisedOk
+    split at ok
+    · cases ok
+    rename_i recur
+    cases ok
+    exact (passPendingConsolidations_validators recur).trans
+      ((increaseBalance_validators (liftAccessor_ok.mp raisedOk)).trans
+        (decreaseBalance_validators (liftAccessor_ok.mp loweredOk)))
+
+/-- On the ring the pending consolidations move balances only, at every fork. -/
+private theorem processPendingConsolidations_validators {fork : Fork} {electra : .pectra ≤ fork}
+    {s t : BeaconState preset fork} (ok : processPendingConsolidations s electra = .ok t) :
+    t.validators = s.validators := by
+  simp only [processPendingConsolidations, bind, Except.bind, pure, Except.pure] at ok
+  split at ok
+  · cases ok
+  split at ok
+  · cases ok
+  rename_i passed passedOk
+  cases ok
+  exact passPendingConsolidations_validators passedOk
+
 /-- From Electra and before PQ, every epoch stage except registry updates keeps both queues.
 
 From PQ a pending deposit that activates books consolidation churn. -/
 private theorem epochStage_departureQueues {fork : Fork} {stage : EpochStage}
-    {s t : BeaconState preset fork} (electra : .pectra ≤ fork) (early : fork < .pq)
+    {s t : BeaconState preset fork} (electra : .pectra ≤ fork)
     (edge : EpochStage.Edge config checks stage s t) (other : stage ≠ .registry) :
     departureQueues electra t = departureQueues electra s := by
-  have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt early
   have capella : .shapella ≤ fork := Nat.le_trans (by decide) electra
   have altair : .altair ≤ fork := Nat.le_trans (by decide) electra
-  cases stage <;> simp only [EpochStage.Edge, electra, capella, altair, notPq,
+  cases stage <;> simp only [EpochStage.Edge, electra, capella, altair,
     ↓reduceDIte] at edge
   case registry => exact absurd rfl other
-  case preregistrationExpiry => exact edge ▸ rfl
-  case attestingSetUpdate => exact edge ▸ rfl
+  -- From PQ the expiry writes only the preregistrations.
+  case preregistrationExpiry =>
+    split at edge
+    · subst edge
+      rfl
+    · exact edge ▸ rfl
+  -- From PQ the attesting set update writes only the core entry balance and the sets.
+  case attestingSetUpdate =>
+    split at edge
+    · unfold processAttestingSetUpdate at edge
+      obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
+      obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
+      obtain ⟨⟨_, core⟩, coreOk, edge⟩ := bind_ok_iff.mp edge
+      obtain ⟨⟨_, rfl⟩, -, -⟩ := updateCore_spec coreOk
+      obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
+      obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
+      obtain ⟨_, _, _, _, rfl⟩ := edge
+      rfl
+    · exact edge ▸ rfl
   case justification => exact justification_departureQueues electra edge
   case inactivity => exact inactivity_departureQueues electra edge
   case rewards => exact rewards_departureQueues electra edge
@@ -418,9 +481,7 @@ private theorem epochStage_departureQueues {fork : Fork} {stage : EpochStage}
       repeat' (split at edge <;> try cases edge)
       all_goals rfl
     · exact edge ▸ rfl
-  case pendingDeposits =>
-    rw [processPendingDepositsAtFork_of_before _ _ _ _ early] at edge
-    exact pendingDeposits_departureQueues electra edge
+  case pendingDeposits => exact pendingDeposits_departureQueues electra edge
   case pendingConsolidations => exact processPendingConsolidations_departureQueues electra edge
   case effectiveBalances => exact effectiveBalances_departureQueues electra edge
   case slashingsReset =>
@@ -468,7 +529,7 @@ private theorem epochStage_departureQueues {fork : Fork} {stage : EpochStage}
 /-- Before PQ, every epoch stage except registry updates assigns no exit and keeps the entries.
 -/
 private theorem epochStage_coverage {fork : Fork} {stage : EpochStage}
-    {s t : BeaconState preset fork} (early : fork < .pq)
+    {s t : BeaconState preset fork}
     (edge : EpochStage.Edge config checks stage s t) (other : stage ≠ .registry) :
     DepartureCoverage (config := config) s t [] ∧ RegistryLifecycle s t := by
   cases stage
@@ -476,14 +537,19 @@ private theorem epochStage_coverage {fork : Fork} {stage : EpochStage}
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · rw [processPendingDepositsAtFork_of_before _ _ _ _ early] at edge
-      exact ⟨pendingDeposits_coverage edge, registryLifecycle_processPendingDeposits edge⟩
+    · exact ⟨pendingDeposits_coverage edge, registryLifecycle_processPendingDeposits edge⟩
+    · exact edge ▸ ⟨.of_data rfl, .refl _⟩
+  -- On the ring the pending consolidations move balances only, at every fork.
+  case pendingConsolidations =>
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    · have same := processPendingConsolidations_validators edge
+      exact ⟨.of_data (congrArg (·.data) same), .of_data (congrArg (·.data) same)⟩
     · exact edge ▸ ⟨.of_data rfl, .refl _⟩
   case effectiveBalances =>
     exact ⟨effectiveBalances_coverage edge, registryLifecycle_processEffectiveBalanceUpdates edge⟩
   all_goals
-    have same := congrArg (·.data) (edge.validators_eq
-      ⟨nofun, nofun, nofun, fun pq => absurd early (Nat.not_lt_of_le pq)⟩)
+    have same := congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩)
     exact ⟨.of_data same, .of_data same⟩
 
 /-- A registry update either preserves both queues or executes an ejection's exit call. -/
@@ -780,7 +846,7 @@ private theorem withdrawalRequest_consolidationFrame {fork : Fork}
     · cases paid; rfl
 
 private theorem epoch_consolidationFrame {fork : Fork} {s t : BeaconState preset fork}
-    (electra : .pectra ≤ fork) (early : fork < .pq)
+    (electra : .pectra ≤ fork)
     (ok : processEpoch config checks s = .ok t) :
     (departureQueues electra t).2.2 = (departureQueues electra s).2.2 := by
   apply (processEpoch_trace ok).transport
@@ -799,10 +865,11 @@ private theorem epoch_consolidationFrame {fork : Fork} {s t : BeaconState preset
     · exact (congrArg (fun q => q.2.2) frame).trans kept
     · exact (initiateExit_consolidationFrame electra initiated).trans kept
   all_goals
-    exact congrArg (fun q => q.2.2) (epochStage_departureQueues electra early edge nofun)
+    exact congrArg (fun q => q.2.2) (epochStage_departureQueues electra edge nofun)
 
+-- `_early` stays so that existing readers keep their arguments; it holds at every fork.
 private theorem slot_consolidationFrame {fork : Fork} {s t : BeaconState preset fork}
-    (electra : .pectra ≤ fork) (early : fork < .pq)
+    (electra : .pectra ≤ fork) (_early : fork < .pq)
     (ok : advanceSlot config checks s = .ok t) :
     (departureQueues electra t).2.2 = (departureQueues electra s).2.2 := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps ok
@@ -812,7 +879,7 @@ private theorem slot_consolidationFrame {fork : Fork} {s t : BeaconState preset 
     exact cachedEq ▸ rfl
   change (departureQueues electra run.epoched).2.2 = (departureQueues electra s).2.2
   obtain ⟨_, advance⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
-  · exact (epoch_consolidationFrame electra early advance).trans cachedFrame
+  · exact (epoch_consolidationFrame electra advance).trans cachedFrame
   · rw [same]
     exact cachedFrame
 
