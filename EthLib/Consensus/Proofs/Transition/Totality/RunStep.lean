@@ -347,10 +347,9 @@ end Facts
 
 /-- From PQ, what the epoch of a run reads beyond the conditions of the run.
 
-- The rewards fit at the PQ cap, the horizon of the scores and the ceiling after the rewards. This
-  is an **open** premise: at the PQ cap of 8192 ETH, `RewardsFit`'s `flagNumerator` is
-  `6.21·10^19 > 2^64` at a budget of `2^57`, and it fits only up to about `42.8` million ETH of
-  budget. A base reward bound that reads the square root of the total would discharge it (r937).
+- The flag numerator uses the square root of the base reward total with zero slack.
+  The mainnet chain fit holds at the 8192 ETH cap and a budget of `2^57` Gwei (r987).
+  The run also requires the score horizon and the ceiling after the rewards.
 - The supply room with the orbit's issuance bound.
 - The PQ inputs of the epoch that the run does not give. The run gives the window, the fit of
   the sets, the core size and the core entry budget, and its draws give the payload committees
@@ -358,7 +357,7 @@ end Facts
 structure PqRunInputs (config : Config) (checks : SignatureChecks) (start : RunStart)
     (budget epochs elapsed : Nat) (state : BeaconState preset fork) (pq : .pq ≤ fork)
     (scale count bound : Nat) : Prop where
-  fit : RewardsFit preset config (capMaxAt preset fork).toNat budget start.scores
+  fit : RewardsFitRoot preset config (capMaxAt preset fork).toNat budget start.scores 0
   horizon : epochs ≤ preset.horizon config start.scores (capMaxAt preset fork).toNat
   half : preset.rewardsCeiling budget (capMaxAt preset fork).toNat < 2 ^ 63
   orbitRoom : start.supply + epochs * preset.epochIssuanceBeforeAltair budget +
@@ -438,13 +437,12 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
   have inRange0 : AttestingSetsInRange state := fun pq => (pqRun pq).inRange pq
   have ring0 : RingHolds state (getCurrentEpoch state).toNat := fun pq => (pqRun pq).ring pq
   -- The rewards fit at the cap of the fork, from the conditions before PQ and the inputs from PQ.
-  have fitFork : RewardsFit preset config (capMaxAt preset fork).toNat budget start.scores ∧
-      epochs ≤ preset.horizon config start.scores (capMaxAt preset fork).toNat ∧
+  have fitFork : epochs ≤ preset.horizon config start.scores (capMaxAt preset fork).toNat ∧
       preset.rewardsCeiling budget (capMaxAt preset fork).toNat < 2 ^ 63 := by
     by_cases pq : .pq ≤ fork
-    · exact ⟨(pqRun pq).fit, (pqRun pq).horizon, (pqRun pq).half⟩
+    · exact ⟨(pqRun pq).horizon, (pqRun pq).half⟩
     · have early := Nat.lt_of_not_le pq
-      exact ⟨conditions.fit fork early, conditions.horizon fork early, conditions.half fork early⟩
+      exact ⟨conditions.horizon fork early, conditions.half fork early⟩
   have le := Nat.le_of_lt counted
   have summedLe := holds.effective_le conditions le
   have budgetLt := conditions.budget_lt
@@ -481,8 +479,9 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
   have rootsLe := holds.roots
   by_cases altair : Fork.altair ≤ fork
   · -- From Altair, the rewards fit at the bound on the scores one epoch on.
-    have short := Nat.lt_of_lt_of_le counted fitFork.2.1
-    have fitted := RewardsFit.of_lt_horizon fitFork.1 fitFork.1.scorePenalty short
+    have short := Nat.lt_of_lt_of_le counted fitFork.1
+    have fitted := fun early => RewardsFit.of_lt_horizon (conditions.fit fork early)
+      (conditions.fit fork early).scorePenalty short
     have scoreRoom := scores_lt_of_lt_horizon short
     by_cases electra : Fork.pectra ≤ fork
     · have capella : Fork.shapella ≤ fork := Nat.le_trans (by decide) electra
@@ -548,6 +547,9 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
       by_cases pq : Fork.pq ≤ fork
       · -- From PQ the supply room counts the orbit's issuance bound.
         have inputs := pqRun pq
+        have penalty := Preset.largestEffectiveBalance_mul_lt_of_le_horizon inputs.fit.scorePenalty
+          (Nat.succ_le_of_lt short)
+        rw [Nat.mul_succ, ← Nat.add_assoc] at penalty
         have supplyPq : balanceSum state + pendingDepositSum state +
             preset.epochIssuance total.toNat +
               min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) <
@@ -558,7 +560,8 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
           omega
         exact processEpoch_total_of_pq pq (inputs.epochInputs conditions holds draws)
           conditions.positive
-          conditions.configPositive conditions.roots conditions.bands fitted fitFork.2.2
+          conditions.configPositive conditions.roots conditions.bands
+          { inputs.fit with scorePenalty := penalty } fitFork.2
           (fun validator => UInt64.le_iff_toNat_le.mp
             (capBoundAt_le_capMaxAt conditions.caps fork validator))
           conditions.lookahead last room (by omega) (by omega)
@@ -579,7 +582,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
       have early := beforePq
       exact processEpoch_total_of_electra electra beforePq conditions.positive
         conditions.configPositive
-        conditions.roots conditions.bands fitted fitFork.2.2
+        conditions.roots conditions.bands (fitted early) fitFork.2
         (fun validator => UInt64.le_iff_toNat_le.mp
           (withdrawalMaxEffectiveBalance_le_capMaxAt conditions.caps fork validator))
         conditions.lookahead conditions.members last room (by omega) (by omega)
@@ -607,7 +610,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
       have product := holds.product conditions shaped before le
       have loadRoom := conditions.loadRoom
       exact processEpoch_total_of_altair_of_lt_electra altair before conditions.positive
-        conditions.configPositive conditions.roots conditions.bands fitted
+        conditions.configPositive conditions.roots conditions.bands (fitted early)
         (conditions.half fork early) (capMaxAt_ge conditions.caps fork)
         conditions.lookahead conditions.members last room (by omega)
         within shaped.balancesMatch shaped.participationMatches shaped.inactivityScoresMatch
