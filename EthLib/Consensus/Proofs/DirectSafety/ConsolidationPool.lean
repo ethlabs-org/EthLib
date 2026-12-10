@@ -262,39 +262,14 @@ private theorem pass_total {fork : Fork} (epoch : Epoch) (n : Nat) :
     · split at ok
       · cases ok
         exact ⟨size, rfl⟩
-      · -- From PQ the target may also gain frozen effective balance, which keeps the balances.
-        obtain ⟨balance, readBalance, lowered, lower, raised, raise, frozen, frozenBalances, m,
-            rest, rfl⟩ :
-            ∃ balance, getBalance s c.sourceIndex = .ok balance ∧ ∃ lowered,
-              decreaseBalance s c.sourceIndex (balance ⊓ v.effectiveBalance) = .ok lowered ∧
-              ∃ raised,
-              increaseBalance lowered c.targetIndex (balance ⊓ v.effectiveBalance) = .ok raised ∧
-              ∃ frozen : BeaconState preset fork, frozen.balances = raised.balances ∧ ∃ m,
-              passPendingConsolidations epoch frozen cs = .ok (t, m) ∧ read = m + 1 := by
-          by_cases pq : Fork.pq ≤ fork
-          · simp only [pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
-              Except.ok.injEq, Prod.mk.injEq] at ok
-            obtain ⟨balance, readBalance, lowered, lower, raised, raise, frozen, frozenOk,
-              ⟨u, m⟩, rest, rfl, rfl⟩ := ok
-            refine ⟨balance, readBalance, lowered, lower, raised, raise, frozen, ?_, m, rest, rfl⟩
-            rcases increaseFrozenEffectiveBalance_cases frozenOk with rfl | ⟨_, _, _, set⟩
-            · rfl
-            · obtain ⟨_, rfl⟩ := setValidator_ok set
-              rfl
-          · simp only [pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
-              Except.ok.injEq, Prod.mk.injEq] at ok
-            obtain ⟨balance, readBalance, lowered, lower, raised, raise, frozen, frozenOk,
-              ⟨u, m⟩, rest, rfl, rfl⟩ := ok
-            exact ⟨balance, readBalance, lowered, lower, raised, raise, frozen,
-              by rw [frozenOk], m, rest, rfl⟩
+      · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure,
+          Except.ok.injEq, Prod.mk.injEq] at ok
+        obtain ⟨balance, readBalance, lowered, lower, raised, raise,
+          ⟨u, m⟩, rest, rfl, rfl⟩ := ok
         have size1 := (sameSizes_decreaseBalance lower).2
         have size2 := (sameSizes_increaseBalance raise).2
-        have later := ih frozen t m rest (by rw [frozenBalances]; omega)
-        have frozenAt (j : Nat) :
-            actualBalanceAt ⟨fork, frozen⟩ j = actualBalanceAt ⟨fork, raised⟩ j := by
-          simp only [actualBalanceAt, frozenBalances]
+        have later := ih raised u m rest (by omega)
         refine ⟨later.1, later.2.trans ?_⟩
-        rw [Finset.sum_congr rfl fun j (_ : j ∈ Finset.range n) => frozenAt j]
         have located : s.balances.data[c.sourceIndex.toNat]? = some balance := by
           unfold getBalance at readBalance
           split at readBalance <;> cases readBalance
@@ -450,7 +425,7 @@ private theorem exact_epoch {fork : Fork} {s : BeaconState preset fork}
     (fun _ => id) (fun one two held => two (one held)) ?_ (fun _ member => by cases member)
   intro k member pre after step held
   cases k <;> simp only [epochReplayAction] at step
-  case justification | registry | seats => exact exact_carry held step
+  case justification | registry => exact exact_carry held step
   case inactivity | eth1Reset =>
     split at step
     · exact exact_carry held step
@@ -461,11 +436,6 @@ private theorem exact_epoch {fork : Fork} {s : BeaconState preset fork}
       (fun penalty prior ok => exact_record (by rcases penalty with rfl | rfl <;> decide)
         prior ok) held step
   case slashings => exact exact_record (by decide) held step
-  -- From PQ the reserve rewards credit balances; they never debit a consolidation.
-  case reserveRewards =>
-    split at step
-    · exact exact_record (by decide) held step
-    · cases step; exact held
   case pendingDeposits =>
     split at step
     · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step

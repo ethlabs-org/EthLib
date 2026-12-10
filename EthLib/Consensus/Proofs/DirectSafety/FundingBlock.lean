@@ -246,6 +246,13 @@ private theorem funding_block_deposit {fork : Fork} {s t : BeaconState preset fo
       (effectiveKept_data (congrArg (·.data) registry))
       (funding_sources_kept fun electra => absurd electra notElectra)
   · -- A new validator adds its balance, which is the last term of the credits.
+    --
+    -- Before Electra it is only pushed: the Heze and PQ identity writes come later.
+    obtain ⟨pushed, added, same | ⟨heze, -⟩ | ⟨-, -, -, pq, -⟩⟩ := added
+    rotate_left
+    · exact absurd (Nat.lt_of_lt_of_le (by decide) heze) (Nat.not_lt_of_le (Nat.le_of_lt early))
+    · exact absurd (Nat.lt_of_lt_of_le (by decide) pq) (Nat.not_lt_of_le (Nat.le_of_lt early))
+    subst same
     obtain ⟨_, balances⟩ := addValidatorToRegistry_push added siteMatched
     have bound := funding_registration extra siteMatched added
     have empty (u : BeaconState preset fork) : fundingSources u = [] := by
