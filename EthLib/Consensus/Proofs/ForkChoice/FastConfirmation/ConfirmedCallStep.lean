@@ -1172,7 +1172,7 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     rw [← anchorEpochOk, anchorJustified]
     exact UInt64.le_refl _
   have signedAll := Execution.justifiedHonestlySigned anchored start anchorSlot anchorHeader
-    anchorZero slots parameters delay genesis pre roots absent heldEarly bounded enough terminal
+    anchorZero slots parameters (fun pq => absurd pq (Nat.not_le_of_lt early)) delay genesis pre roots absent heldEarly bounded enough terminal
     afterAnchor byzantine
   by_cases bad : Bad (e := e) pre limit
   · exact .inr bad
