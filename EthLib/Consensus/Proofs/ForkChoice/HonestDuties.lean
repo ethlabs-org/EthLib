@@ -413,7 +413,7 @@ private theorem readsAttestation_firstSeat {config : Config} {store : Store pres
   -- The validator sits in a committee, so it is in the registry, and every signature passes.
   obtain ⟨validator, found, -⟩ :=
     (mem_getActiveValidatorIndices (BeaconState.registryWithinLimit_of_lt notGloas state)
-      (AttestingSetsInRange.of_lt (Nat.lt_trans before (by decide)) state)).mp
+      (AttestingSetsInRange.of_lt (Nat.lt_trans notGloas (by decide)) state)).mp
       (mem_getActiveValidatorIndices_of_getBeaconCommittee committeeOk
         (member ▸ Array.getElem_mem seated))
   obtain ⟨domain, domainOk⟩ := computeDomain_total config DOMAIN_BEACON_ATTESTER
