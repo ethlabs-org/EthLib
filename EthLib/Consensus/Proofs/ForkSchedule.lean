@@ -229,6 +229,9 @@ theorem nextFork_activationEpoch {fork next : Fork} {first : Epoch}
     simp only [nextFork, reduceCtorEq, Option.some.injEq, Prod.mk.injEq] at scheduled <;>
     obtain ⟨rfl, rfl⟩ := scheduled <;> exact ⟨by decide, rfl⟩
 
+/-- PQ has no next consensus fork. -/
+theorem nextFork_pq : config.nextFork .pq = none := rfl
+
 /-- A consensus fork before another one has a next consensus fork, at or before the other. -/
 theorem exists_nextFork_le {fork later : Fork} {start finish : Epoch}
     (current : config.activationEpoch fork = some start)
