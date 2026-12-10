@@ -1478,7 +1478,8 @@ theorem applyPendingDeposit_of_droppable {deposit : PendingDeposit}
   obtain ⟨new, ⟨invalid, before⟩ | ⟨heze, bls⟩⟩ := droppable
   · by_cases bls : .hegota ≤ fork ∧ deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0]
     · exact applyPendingDeposit_of_blsCredentials bls.1 new bls.2
-    simp [applyPendingDeposit, new, bls, Nat.not_le_of_lt before, invalid, bind, Except.bind,
+    have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
+    simp [applyPendingDeposit, new, bls, notPq, invalid, bind, Except.bind,
       pure, Except.pure]
   · exact applyPendingDeposit_of_blsCredentials heze new bls
 
