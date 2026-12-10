@@ -3509,3 +3509,9 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
   - Every other step keeps each set that it reads.
 - `AttestingSetUpdateTotal` and `AttestingSetsSized` elaborate. The import root `EthLib.Consensus.Proofs` is **unbuilt on pq-ring 9fd41f501**: LeakFloor, StakeMovement, MarginFall, ConfirmedCalls, HonestProposalHead and SeatDebits block it.
 - Form: #14, 7581124130.
+
+## The orbit v2 control reads the 144-bit wire
+
+`OrbitV2Control` uses 36-byte preregistered keys and 72-byte validator registration data.
+It still shows the two different late registrations at eligibility epoch 13 with finality at epoch 10.
+See [the width form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7587430272).
