@@ -1682,8 +1682,8 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
         (by omega) (by omega) (by rwa [processSlot_slot cachedOk])
         (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
         (signers boundary cached cachedOk (early boundary))
-        (draws boundary cached cachedOk) (fun before => cachedEpoch ▸ limit before)
-        (early boundary)
+        (draws boundary cached cachedOk) (fun before => cachedEpoch ▸ limit before) 0 0 0
+        (fun pq => absurd pq (Nat.not_le_of_lt (early boundary)))
   -- Each epoch that the slot ends is before PQ, so the PQ assumption is never read.
   obtain ⟨advancedHolds, fresh⟩ := ChainHolds.of_advanceSlot conditions fits holds within signers
     (fun boundary _ _ pq => absurd pq (Nat.not_le_of_lt (early boundary))) advancedOk
