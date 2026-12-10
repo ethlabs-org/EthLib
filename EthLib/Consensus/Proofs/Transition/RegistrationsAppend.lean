@@ -32,8 +32,9 @@ open Base
 variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureChecks}
   {state after : BeaconState preset fork}
 
-/-- From PQ, the registrations of a later state are those of an earlier state, then registrations
-of validators that the earlier state did not hold, or held without a registration.
+/-- From PQ, a later state's registrations are those of an earlier state, then new ones.
+
+Each new one is of a validator the earlier state did not hold, or held unregistered.
 
 The second kind is a late registration (spec b002504af). The registry does not shrink. -/
 def RegistrationsAppend (s t : BeaconState preset fork) : Prop :=
@@ -224,8 +225,9 @@ private theorem regs_fold {α ε : Type} {step : BeaconState preset fork → α 
     (computed : items.foldlM step s = .ok t) : SameRegs s t :=
   foldlM_ok_rel SameRegs (fun _ => rfl) (fun one two => two.trans one) keeps computed
 
-/-- From PQ, the registrations of a later state are those of an earlier state, then late
-registrations of validators that had none. -/
+/-- From PQ, a later state's registrations are those of an earlier state, then late ones.
+
+Each late one is of a validator that had none. -/
 private def LateAppend (pq : .pq ≤ fork) (a b : BeaconState preset fork) : Prop :=
   ∃ extra : List ValidatorPQRegistration,
     (b.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.toList =
@@ -250,8 +252,8 @@ private theorem LateAppend.of_same {pq : .pq ≤ fork} {a b : BeaconState preset
     (same : SameRegs a b) : LateAppend pq a b :=
   ⟨[], by rw [same, List.append_nil], by simp⟩
 
-/-- From PQ, a late registration keeps the registrations, or appends one of a validator that had
-none. -/
+/-- From PQ, a late registration keeps the registrations, or appends one of a validator with none.
+-/
 private theorem late_processValidatorPqRegistrationRequestPq {pq : .pq ≤ fork}
     {request : ValidatorPQRegistrationRequest}
     (computed : processValidatorPqRegistrationRequestPq s pq request = .ok t) :
@@ -276,8 +278,7 @@ private theorem late_processValidatorPqRegistrationRequestPq {pq : .pq ≤ fork}
   rw [found] at unregistered
   contradiction
 
-/-- From PQ, the payload of the parent block keeps the registrations, then appends its late
-registrations.
+/-- From PQ, the parent block's payload keeps the registrations, then appends its late ones.
 
 A full parent runs the late registrations, the preregistrations and the voluntary exits. -/
 private theorem regs_processParentExecutionPayload (pq : .pq ≤ fork)
@@ -366,8 +367,9 @@ private theorem operationLaws (pq : .pq ≤ fork) :
   executionRequests {_ _ _ electra} _ :=
     absurd electra.2 (Nat.not_lt_of_ge (Nat.le_trans (by decide) pq))
 
-/-- From PQ, the steps of a block before its operations keep the registrations, but for the late
-registrations of its parent payload. -/
+/-- From PQ, the steps of a block before its operations keep the registrations.
+
+The exception is the late registrations of its parent payload. -/
 private theorem inputLaws (pq : .pq ≤ fork) :
     BlockInputLaws config checks (LateAppend (preset := preset) pq) where
   refl := LateAppend.refl
@@ -388,8 +390,9 @@ private theorem inputLaws (pq : .pq ≤ fork) :
     rfl)
   eth1 {_ _ before} _ := absurd before (Nat.not_lt_of_ge (Nat.le_trans (by decide) pq))
 
-/-- From PQ, the steps of a block before its operations keep the registrations, then append the
-late registrations of validators that had none. -/
+/-- From PQ, the steps of a block before its operations keep the registrations.
+
+They then append the late registrations of validators that had none. -/
 theorem validatorPqRegistrations_operationsInput (pq : .pq ≤ fork)
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     (started : OperationsInput config checks engine state block after) :
@@ -401,8 +404,7 @@ theorem validatorPqRegistrations_operationsInput (pq : .pq ≤ fork)
           q.validatorIndex ≠ r.validatorIndex :=
   (inputLaws pq).walk started
 
-/-- From PQ, a block keeps the registrations, then appends the late registrations of validators
-that had none. -/
+/-- From PQ, a block keeps the registrations, then appends late ones of unregistered validators. -/
 theorem validatorPqRegistrations_processBlock (pq : .pq ≤ fork)
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :

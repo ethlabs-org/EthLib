@@ -944,8 +944,9 @@ theorem bookedKept_advanceSlot (pq : .pq ≤ fork)
 
 /-- Unless an epoch is one slot, the epoch after the current one is not FAR.
 
-With no slots per epoch the epoch is 0, as `UInt64` division by zero gives 0. With two or more,
-the current epoch is at most `(2^64 - 1) / 2`. -/
+With no slots per epoch the epoch is 0, as `UInt64` division by zero gives 0.
+
+With two or more, the current epoch is at most `(2^64 - 1) / 2`. -/
 theorem room_of_slotsPerEpoch (slots : preset.SLOTS_PER_EPOCH ≠ 1)
     (s : BeaconState preset fork) :
     (getCurrentEpoch s).toNat + 1 ≠ FAR_FUTURE_EPOCH.toNat := by
@@ -961,12 +962,17 @@ theorem room_of_slotsPerEpoch (slots : preset.SLOTS_PER_EPOCH ≠ 1)
       Nat.div_le_div_left big (by decide)
     omega
 
-/-- At every fork, a block keeps Q at every old index, given from PQ that the epoch after the
-current one is not FAR.
+/-- At every fork, a block keeps Q at every old index.
 
-A block keeps the activation epoch of each validator it had, and its eligibility epoch except
-from PQ for a late registration, which sets it to the epoch after the current one. Short of FAR,
-that is an eligibility epoch. At the last epoch, with one slot per epoch, it is FAR. -/
+From PQ this needs the epoch after the current one to be below FAR.
+
+A block keeps the activation epoch of each validator it had, and its eligibility epoch.
+
+From PQ a late registration is the exception: it sets the epoch after the current one.
+
+Short of FAR, that is an eligibility epoch.
+
+At the last epoch, with one slot per epoch, it is FAR. -/
 theorem eligibleKept_processBlock {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} {s t : BeaconState preset fork}
     (room : .pq ≤ fork → (getCurrentEpoch s).toNat + 1 ≠ FAR_FUTURE_EPOCH.toNat)

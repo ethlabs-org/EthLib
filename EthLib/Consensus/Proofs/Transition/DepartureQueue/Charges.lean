@@ -614,8 +614,9 @@ private theorem pqKeep_processVoluntaryExitRequest {f : Fork} {s t : BeaconState
   · exact .refl _
   · exact pqKeep_initiateValidatorExit exited
 
-/-- From PQ, a late registration writes only the eligibility epoch of one validator, so it keeps
-each exit and its fields. -/
+/-- From PQ, a late registration writes only the eligibility epoch of one validator.
+
+So it keeps each exit and its fields. -/
 private theorem pqKeep_lateRegistration {f : Fork} {pq : .pq ≤ f} {s t : BeaconState preset f}
     {request : ValidatorPQRegistrationRequest}
     (computed : processValidatorPqRegistrationRequestPq s pq request = .ok t) :

@@ -968,8 +968,9 @@ theorem potentialRise_blockExecution {epoch : Nat} {engine : ExecutionEngine pre
     (fun one two => by simpa using one.trans two) potentialRise_withdrawals
     (fun _ _ => PotentialRise.of_same rfl rfl rfl rfl rfl) ok
 
-/-- From PQ, a late registration writes only an eligibility epoch and a registration, which no
-fact of a block and no share reads. -/
+/-- From PQ, a late registration writes only an eligibility epoch and a registration.
+
+No fact of a block and no share reads them. -/
 private theorem potentialRise_lateRegistration {epoch : Nat} {a b : BeaconState preset fork}
     {pq : .pq ≤ fork} {request : ValidatorPQRegistrationRequest}
     (ok : processValidatorPqRegistrationRequestPq a pq request = .ok b) :
@@ -1062,8 +1063,7 @@ theorem potentialRise_parentPayload {epoch : Nat} {s t : BeaconState preset fork
     have whole := common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
     have registered := PotentialRiseOn.foldlM_zero
       (fun _ _ _ ok => potentialRise_lateRegistration (epoch := epoch) ok) registeredOk
-    -- From PQ a late registration and a preregistration raise no share, and neither does an exit
-    -- request.
+    -- From PQ a late registration, a preregistration and an exit request raise no share.
     have preregistered := PotentialRiseOn.foldlM_zero (P := PotentialShape epoch) (epoch := epoch)
       (fun _ _ _ ok => by
         obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok

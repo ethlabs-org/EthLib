@@ -415,8 +415,7 @@ private theorem parentPayload_calls_pq {fork : Fork} (pq : .pq ≤ fork)
     foldlM_ok_invariant BeaconState.RegistryIndexable
       (fun _ _ _ bound step => (sameSizes_processConsolidationRequest step).1.trans_le bound)
       withdrawnIndexable consolidationsOk
-  -- The builder requests, the late registrations, the preregistrations, the exit requests and
-  -- the payload record.
+  -- The builder requests, late registrations, preregistrations, exit requests and payload record.
   have builderSites : IndexedPqExitSites config electra consolidated builderDeposited :=
     .fold (fun _ _ _ step => by
       obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders step

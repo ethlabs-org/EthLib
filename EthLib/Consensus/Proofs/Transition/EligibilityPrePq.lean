@@ -31,8 +31,9 @@ Q holds at genesis, and each step before PQ keeps it, so every state of a run be
 
 The upgrade to PQ keeps Q, so the first PQ state has it too, with no premise on the run.
 
-Each PQ step keeps Q unless an epoch is one slot, so every state of a run from genesis has it
-(`Run.activatedEligible`).
+Each PQ step keeps Q unless an epoch is one slot.
+
+So every state of a run from genesis has it (`Run.activatedEligible`).
 -/
 
 @[expose] public section
@@ -70,9 +71,13 @@ private theorem qSetValidatorAt {s t : BeaconState preset fork} {position : Nat}
 
 /-! ## A block keeps Q
 
-Before PQ a block writes no activation or eligibility epoch, and before Heze its deposits append
-validators with no activation epoch. From PQ a late registration sets an eligibility epoch to the
-epoch after the current one, which is an eligibility epoch unless that epoch is FAR. -/
+Before PQ a block writes no activation or eligibility epoch.
+
+Before Heze its deposits append validators with no activation epoch.
+
+From PQ a late registration sets an eligibility epoch to the epoch after the current one.
+
+That is an eligibility epoch unless it is FAR. -/
 
 /-- Before PQ, a block keeps Q, with no premise. -/
 theorem activatedEligible_processBlock_of_lt_pq (before : fork < .pq)
@@ -120,8 +125,9 @@ theorem activatedEligible_processBlock_of_lt_pq (before : fork < .pq)
       computed
   exact tail ∘ middle ∘ head
 
-/-- At every fork, a block keeps Q, given from PQ that the epoch after the current one is not
-FAR. -/
+/-- At every fork, a block keeps Q.
+
+From PQ this needs the epoch after the current one to be below FAR. -/
 theorem activatedEligible_processBlock_any {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} {s t : BeaconState preset fork}
     (room : .pq ≤ fork → (getCurrentEpoch s).toNat + 1 ≠ FAR_FUTURE_EPOCH.toNat)
@@ -716,11 +722,13 @@ theorem Step.activatedEligible_of_pq (slots : preset.SLOTS_PER_EPOCH ≠ 1)
     exact activatedEligible_processBlock pq (room_of_slotsPerEpoch slots _) blockRun.processedOk
       held
 
-/-- Q holds in every state that a run from genesis reaches, at every fork, unless an epoch is one
-slot (mainnet 32, minimal 8).
+/-- Q holds in every state that a run from genesis reaches, at every fork.
 
-With one slot per epoch, a late registration at epoch `2^64 - 2` sets an eligibility epoch to
-FAR on an activated validator.
+The exception is an epoch of one slot; mainnet has 32 and minimal 8.
+
+With one slot per epoch, a late registration at epoch `2^64 - 2` writes FAR.
+
+It writes it as the eligibility epoch of an activated validator.
 
 Before PQ it is `Run.activatedEligible_prePq`.
 

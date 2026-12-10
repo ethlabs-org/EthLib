@@ -139,12 +139,17 @@ def settleParentPayment (state : BeaconState preset fork) (gloas : .glamsterdam 
       .ok { state with builderPendingWithdrawals := fun _ => ⟨withdrawals⟩ }
     else .ok state
 
-/-- From PQ: whether a late registration of a validator is accepted, by the checks of spec
-[b002504af] in order.
+/-- From PQ: whether a late registration of a validator is accepted.
 
-An active validator that is not exiting and holds no registration registers, from its
-withdrawal address, a key that no registration, preregistration, validator or pending deposit
-holds. Consolidation data is ignored, since it is processed only at the upgrade.
+The checks are those of spec [b002504af], in order.
+
+An active validator that is not exiting and holds no registration may register.
+
+It registers from its withdrawal address.
+
+The key must not be held by any registration, preregistration, validator or pending deposit.
+
+Consolidation data is ignored, since it is processed only at the upgrade.
 
 [b002504af]: https://github.com/ethlabs-org/consensus-specs/blob/b002504af/specs/_features/pq/beacon-chain.md#modified-process_validator_pq_registration_request -/
 def lateRegistrationAccepted (state : BeaconState preset fork) (pq : .pq ≤ fork)
@@ -170,8 +175,9 @@ def lateRegistrationAccepted (state : BeaconState preset fork) (pq : .pq ≤ for
     !state.validators.data.any (·.pubkey == depositPubkey) &&
     !(state.pendingDeposits electra).data.any (·.pubkey == depositPubkey)
 
-/-- From PQ: the state with the eligibility epoch of the validator at a position written, and
-a registration of it appended. -/
+/-- From PQ: the state with the eligibility epoch of the validator at a position written.
+
+A registration of that validator is appended. -/
 def writeLateRegistration (state : BeaconState preset fork) (pq : .pq ≤ fork) (position : Nat)
     (inside : position < state.validators.data.size) (index : ValidatorIndex)
     (eligibility : Epoch) (pqData : Vector UInt8 64) : BeaconState preset fork :=
@@ -181,14 +187,15 @@ def writeLateRegistration (state : BeaconState preset fork) (pq : .pq ≤ fork) 
   { state' with validatorPqRegistrations := fun _ =>
     ⟨(state.validatorPqRegistrations heze).data.push ⟨index, pqData⟩⟩ }
 
-/-- From PQ: the state after a late validator PQ registration request, as spec
-[b002504af] specifies.
+/-- From PQ: the state after a late validator PQ registration request, by spec [b002504af].
 
-`lateRegistrationAccepted` gathers the checks of the spec, each of which returns the state
-unchanged when it fails.
+`lateRegistrationAccepted` gathers the checks of the spec.
 
-Its eligibility epoch becomes the next epoch, so it takes a seat or proposes only once its
-registration is finalized.
+Each check returns the state unchanged when it fails.
+
+The validator's eligibility epoch becomes the next epoch.
+
+So it takes a seat or proposes only once its registration is finalized.
 
 [b002504af]: https://github.com/ethlabs-org/consensus-specs/blob/b002504af/specs/_features/pq/beacon-chain.md#modified-process_validator_pq_registration_request -/
 def processValidatorPqRegistrationRequestPq (state : BeaconState preset fork) (pq : .pq ≤ fork)
@@ -237,8 +244,9 @@ def processParentRequests (config : Config) (checks : SignatureChecks)
     (processBuilderDepositRequest config checks · gloas ·) state
   let state ←
     (requests.builderExits gloas).data.foldlM (processBuilderExitRequest config · gloas ·) state
-  -- From PQ the validator registrations run as late registrations, and builders no longer
-  -- register (spec b002504af :2301–2303).
+  -- From PQ the validator registrations run as late registrations.
+  --
+  -- Builders no longer register (spec b002504af :2301–2303).
   if pq : .pq ≤ fork then
     let state ← (requests.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.foldlM
       (processValidatorPqRegistrationRequestPq · pq ·) state

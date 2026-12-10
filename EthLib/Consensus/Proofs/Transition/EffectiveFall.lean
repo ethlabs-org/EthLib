@@ -1998,9 +1998,11 @@ private theorem parent_queueAppend_requests {fork : Fork}
 
 /-- From Gloas, the payload of the parent appends to the queue only entries not yet withdrawable.
 
-Its withdrawal requests append them, and its other steps keep the queue. From PQ these include
-the late registrations, which write only an eligibility epoch, the preregistrations and the exit
-requests, which exit a validator or keep the state. -/
+Its withdrawal requests append them, and its other steps keep the queue.
+
+From PQ these steps include the late registrations, which write only an eligibility epoch.
+
+They also include the preregistrations, and the exit requests, which exit one or keep the state. -/
 private theorem parent_queueAppend {fork : Fork} {s t : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks s gloas body = .ok t) :

@@ -417,8 +417,9 @@ private theorem flagsFrame_processVoluntaryExitRequest {pq : .pq ≤ fork}
   · exact .refl _
   · exact .of_sizes (frame_initiateValidatorExit exit).flags (sameSizes_initiateValidatorExit exit)
 
-/-- From PQ a late registration is a frame of the flags: it writes only the eligibility epoch of
-one validator. -/
+/-- From PQ a late registration is a frame of the flags.
+
+It writes only the eligibility epoch of one validator. -/
 private theorem flagsFrame_lateRegistration {pq : .pq ≤ fork}
     {request : ValidatorPQRegistrationRequest}
     (computed : processValidatorPqRegistrationRequestPq state pq request = .ok after) :

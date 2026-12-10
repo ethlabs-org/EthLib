@@ -342,9 +342,11 @@ theorem nearExitKept_advanceSlot (pq : .pq ≤ fork)
 
 /-- A block is in the relation once it keeps the end of the consolidation queue or moves it on.
 
-A block keeps activity up to the fixed epoch and the activation mark of every validator. It
-keeps the eligibility mark except for a late registration from PQ, which writes the epoch after
-the current one; `room` keeps that below FAR.
+A block keeps activity up to the fixed epoch and the activation mark of every validator.
+
+It keeps the eligibility mark, except for a late registration from PQ.
+
+That writes the epoch after the current one, and `room` keeps it below FAR.
 
 At PQ, `earliestLe_processBlock` gives the premise; see `nearExitKept_processBlock_pq`. -/
 theorem nearExitKept_processBlock {electra : .pectra ≤ fork}
@@ -400,8 +402,9 @@ theorem nearExitKept_processSlots (pq : .pq ≤ fork)
 
 It needs a PQ fork epoch and old checkpoints below FAR.
 
-It also needs blocks that never move the queue end back, and an epoch of more or fewer than one
-slot. -/
+It also needs blocks that never move the queue end back.
+
+It needs an epoch of more or fewer than one slot. -/
 theorem nearExitKept_stateTransition (pq : .pq ≤ fork)
     (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH)
     (slots : preset.SLOTS_PER_EPOCH ≠ 1) {engine : ExecutionEngine preset fork}
