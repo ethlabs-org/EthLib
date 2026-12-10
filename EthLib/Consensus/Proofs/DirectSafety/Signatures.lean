@@ -527,7 +527,7 @@ theorem signedConflict_of_accountable {g x a b : ForkedBeaconState preset}
   -- An unslashed key at `x` is the key of a validator at some index of the registry at `x`.
   obtain ⟨i, v, found, keyEq⟩ :
       ∃ (i : Nat) (v : Validator), x.state.validators.data[i]? = some v ∧ v.pubkey = key := by
-    simp only [unslashedKeys, activeKeys, keysAt, Finset.mem_filter, List.mem_toFinset,
+    simp only [refKeys, justificationKeys, keysAt, Finset.mem_filter, List.mem_toFinset,
       List.mem_filterMap, Option.map_eq_some_iff] at unslashed
     obtain ⟨⟨_, -, v, found, keyEq⟩, -⟩ := unslashed
     exact ⟨_, v, found, keyEq⟩
@@ -617,12 +617,14 @@ theorem signedConflict_of_accountable {g x a b : ForkedBeaconState preset}
       (fun _ _ _ call => single _ _ _ (.inr call)) (fun v mem => pqHeaders v (.inr mem)) Set.subset_union_right
       Set.subset_union_right
 
-/-- The unslashed active keys at `x` that signed two different roots of two conflicting objects. -/
+/-- The unslashed FFG voter keys at `x` that signed two different roots of two conflicting objects.
+
+The FFG voters are the current core at PQ and the active validators before PQ. -/
 noncomputable def signedConflictKeys (config : Config) (genesisRoot : Root)
     (signed : BLSPubkey → ByteArray → Prop) (x : ForkedBeaconState preset) :
     Finset BLSPubkey := by
   classical
-  exact (unslashedKeys x.state).filter (SignedConflict config genesisRoot x signed)
+  exact (refKeys x.state).filter (SignedConflict config genesisRoot x signed)
 
 /-- Every accountable key is among the keys that signed conflicting objects.
 
@@ -679,14 +681,14 @@ theorem accountable_safety_signed {g x a b : ForkedBeaconState preset}
       (· ∈ verifyCalls (shared.append left) ∪ verifyCalls (shared.append right)) signed)
     (pqHeaders : XmssVoteSoundOn checks
       (xmssHeaderCalls (shared.append left) ∪ xmssHeaderCalls (shared.append right)) signed) :
-    -- The unslashed active stake at `x` is at most three times the stake of those keys at `x`.
+    -- The unslashed FFG voter stake at `x` is at most three times the stake of those keys at `x`.
     --
     -- Twice the larger drift of the two tails is added.
     --
     -- So those keys hold at least a third of that stake.
     --
     -- Two thirds of the larger drift of the tails are subtracted from that third.
-    Models.stake (effectiveWeight x.state) (unslashedKeys x.state) ≤
+    Models.stake (effectiveWeight x.state) (refKeys x.state) ≤
         3 * Models.stake (effectiveWeight x.state)
           (signedConflictKeys config g.state.genesisValidatorsRoot signed x) +
         2 * max (derivedDrift b.state.finalizedCheckpoint.epoch.toNat left)
@@ -729,21 +731,24 @@ theorem accountable_safety_signed_of_beforePq {g x a b : ForkedBeaconState prese
         2 * max (derivedDrift b.state.finalizedCheckpoint.epoch.toNat left)
           (derivedDrift b.state.finalizedCheckpoint.epoch.toNat right) ∨
       HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects) ∨
-      SigningEvidence (shared.append left) (shared.append right) :=
-  accountable_safety_signed shared left right parameters genesis enoughA enoughB ordered conflict
-    aggregate (xmssVoteSoundOn_before (shared.append left) (shared.append right) ha hb signed) single
+      SigningEvidence (shared.append left) (shared.append right) := by
+  -- Before PQ the reference voters are the unslashed active keys.
+  rw [← refKeys_of_lt x.state (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) ha)]
+  exact accountable_safety_signed shared left right parameters genesis enoughA enoughB ordered
+    conflict aggregate
+    (xmssVoteSoundOn_before (shared.append left) (shared.append right) ha hb signed) single
     (by simp [XmssVoteSoundOn, xmssHeaderCalls_before (shared.append left) ha,
       xmssHeaderCalls_before (shared.append right) hb])
 
 /-- Direct accountable safety, for the keys that signed conflicting objects, in its one-third form.
 
-The signers of conflicting objects hold at least a third of the unslashed active stake at `x`.
+The signers of conflicting objects hold at least a third of the unslashed FFG voter stake at `x`.
 
 Otherwise SHA-256 collides in the root of a header or in a signing root, or a root is zero.
 
-When the unslashed active keys stay those of `x` on both tails, the drift is zero. -/
+When the unslashed FFG voters stay those of `x` on both tails, the drift is zero. -/
 theorem accountable_safety_signed_third {g x a b : ForkedBeaconState preset}
-    -- The hypotheses are those of the signed form, with stable unslashed active keys on both tails.
+    -- The hypotheses are those of the signed form, with stable unslashed FFG voters on both tails.
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
     (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
@@ -769,7 +774,7 @@ theorem accountable_safety_signed_third {g x a b : ForkedBeaconState preset}
       (post : Run config checks u b), pre.append post = right →
         (getCurrentEpoch u.state).toNat ≤ b.state.finalizedCheckpoint.epoch.toNat + 1 →
           StableKeys x u) :
-    Models.stake (effectiveWeight x.state) (unslashedKeys x.state) ≤
+    Models.stake (effectiveWeight x.state) (refKeys x.state) ≤
         3 * Models.stake (effectiveWeight x.state)
           (signedConflictKeys config g.state.genesisValidatorsRoot signed x) ∨
       -- Otherwise SHA-256 collides in the root of a header of the runs.
@@ -814,9 +819,12 @@ theorem accountable_safety_signed_third_of_beforePq {g x a b : ForkedBeaconState
         3 * Models.stake (effectiveWeight x.state)
           (signedConflictKeys config g.state.genesisValidatorsRoot signed x) ∨
       HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects) ∨
-      SigningEvidence (shared.append left) (shared.append right) :=
-  accountable_safety_signed_third shared left right parameters genesis enoughA enoughB ordered conflict
-    aggregate (xmssVoteSoundOn_before (shared.append left) (shared.append right) ha hb signed) single
+      SigningEvidence (shared.append left) (shared.append right) := by
+  -- Before PQ the reference voters are the unslashed active keys.
+  rw [← refKeys_of_lt x.state (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) ha)]
+  exact accountable_safety_signed_third shared left right parameters genesis enoughA enoughB
+    ordered conflict aggregate
+    (xmssVoteSoundOn_before (shared.append left) (shared.append right) ha hb signed) single
     (by simp [XmssVoteSoundOn, xmssHeaderCalls_before (shared.append left) ha,
       xmssHeaderCalls_before (shared.append right) hb]) stableA stableB
 
