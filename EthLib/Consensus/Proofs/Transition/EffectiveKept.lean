@@ -1492,8 +1492,7 @@ private theorem _root_.EthLib.Consensus.Run.not_reserveOn_last {x m n : ForkedBe
   Classical.byContradiction fun merged =>
     none ⟨m, n, pre, ok, .nil, rfl, advanced, advancedOk, heze, reach, due, merged⟩
 
-/-- Each Heze state that a slot step of the run reaches through its upgrades has distinct owners.
--/
+/-- Each Heze state that a slot step of the run reaches with PQ due has distinct owners. -/
 def _root_.EthLib.Consensus.Run.OwnersAtMerge {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) : Prop :=
   ∀ (m n : ForkedBeaconState preset) (head : Run config checks x m)
@@ -1502,7 +1501,7 @@ def _root_.EthLib.Consensus.Run.OwnersAtMerge {x y : ForkedBeaconState preset}
       ∀ advanced, advanceSlot config checks m.state = .ok advanced →
         ∀ heze : BeaconState preset .hegota,
           UpgradesReach config checks ⟨m.fork, advanced⟩ ⟨.hegota, heze⟩ →
-            OwnersDistinct heze (by decide)
+            upgradeDue config ⟨.hegota, heze⟩ = true → OwnersDistinct heze (by decide)
 
 /-- The upgrades of a slot never move to an earlier fork. -/
 private theorem UpgradesReach.fork_le {forked reached : ForkedBeaconState preset}
@@ -1534,7 +1533,7 @@ private theorem UpgradesReach.ownersDistinct {forked : ForkedBeaconState preset}
 theorem _root_.EthLib.Consensus.Run.ownersAtMerge_of_genesis {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis config checks g)
     (tail : Run config checks x y) : tail.OwnersAtMerge := by
-  intro m n head ok rest _ advanced advancedOk heze reach
+  intro m n head ok rest _ advanced advancedOk heze reach _
   have before : m.fork < .pq :=
     Nat.lt_of_le_of_lt reach.fork_le (show Fork.hegota < Fork.pq by decide)
   refine reach.ownersDistinct fun late => ?_
@@ -1558,8 +1557,8 @@ private def _root_.EthLib.Consensus.Run.MergeSplit {x y : ForkedBeaconState pres
 private theorem _root_.EthLib.Consensus.Run.MergeSplit.of_owners {x y : ForkedBeaconState preset}
     {tail : Run config checks x y} (caps : CapOrder preset) (owners : tail.OwnersAtMerge)
     (i : Nat) : tail.MergeSplit i :=
-  fun m n head ok rest split advanced advancedOk heze reach _ =>
-    .inl ⟨caps, owners m n head ok rest split advanced advancedOk heze reach⟩
+  fun m n head ok rest split advanced advancedOk heze reach due =>
+    .inl ⟨caps, owners m n head ok rest split advanced advancedOk heze reach due⟩
 
 private theorem _root_.EthLib.Consensus.Run.MergeSplit.of_unmerged
     {x y : ForkedBeaconState preset} {tail : Run config checks x y} {i : Nat}
@@ -2627,16 +2626,15 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_balanceFloor_of_unmerged
   effectiveAt_ge_of_balanceFloor_split tail i v found activated reference aligned floor previous
     (.of_unmerged unmerged)
 
-/-- The same floor as a minimum: an effective balance stays at least the smaller of a reference
-and every cap on the balance path. -/
-theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_min_capAt
+/-- The core of the minimum floor, under the split at each merge. -/
+private theorem effectiveAt_ge_min_capAt_split
     {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
     (i : Nat) (v : Validator) (found : x.state.validators.data[i]? = some v)
     (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH) (reference : Gwei)
     (aligned : reference.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0)
     (floor : ∀ p ∈ tail.balancePath, reference.toNat ≤ actualBalanceAt p i)
-    (previous : reference.toNat ≤ effectiveAt x i) (unmerged : ¬ tail.ReserveOn i) :
+    (previous : reference.toNat ≤ effectiveAt x i) (split : tail.MergeSplit i) :
     (tail.balancePath.map (capAt · i)).foldr min reference.toNat ≤ effectiveAt y i := by
   -- The fold is at most its start and at most each element.
   have start : ∀ l : List Nat, l.foldr min reference.toNat ≤ reference.toNat := by
@@ -2653,10 +2651,37 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_min_capAt
       rcases List.mem_cons.mp member with rfl | rest
       · exact Nat.min_le_left _ _
       · exact (Nat.min_le_right _ _).trans (ih a rest)
-  rcases tail.effectiveAt_ge_of_balanceFloor_of_unmerged i v found activated reference aligned
-    floor previous unmerged with reached | ⟨p, member, low⟩
+  rcases effectiveAt_ge_of_balanceFloor_split tail i v found activated reference aligned
+    floor previous split with reached | ⟨p, member, low⟩
   · exact (start _).trans reached
   · exact (element _ _ (List.mem_map.mpr ⟨p, member, rfl⟩)).trans low
+
+/-- The same floor as a minimum: an effective balance stays at least the smaller of a reference
+and every cap on the balance path. -/
+theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_min_capAt
+    {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y)
+    (i : Nat) (v : Validator) (found : x.state.validators.data[i]? = some v)
+    (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH) (reference : Gwei)
+    (aligned : reference.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0)
+    (floor : ∀ p ∈ tail.balancePath, reference.toNat ≤ actualBalanceAt p i)
+    (previous : reference.toNat ≤ effectiveAt x i) (unmerged : ¬ tail.ReserveOn i) :
+    (tail.balancePath.map (capAt · i)).foldr min reference.toNat ≤ effectiveAt y i :=
+  effectiveAt_ge_min_capAt_split tail i v found activated reference aligned floor previous
+    (.of_unmerged unmerged)
+
+/-- The same minimum floor on a run whose merges have distinct owners, with the caps ordered. -/
+theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_min_capAt_of_owners
+    {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (caps : CapOrder preset)
+    (i : Nat) (v : Validator) (found : x.state.validators.data[i]? = some v)
+    (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH) (reference : Gwei)
+    (aligned : reference.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0)
+    (floor : ∀ p ∈ tail.balancePath, reference.toNat ≤ actualBalanceAt p i)
+    (previous : reference.toNat ≤ effectiveAt x i) (owners : tail.OwnersAtMerge) :
+    (tail.balancePath.map (capAt · i)).foldr min reference.toNat ≤ effectiveAt y i :=
+  effectiveAt_ge_min_capAt_split tail i v found activated reference aligned floor previous
+    (.of_owners caps owners i)
 
 /-- Before PQ, an effective balance stays at or above a reference while the balance does.
 
@@ -2678,6 +2703,52 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_balanceFloor_of_lt_pq
   · exact (UInt64.le_iff_toNat_le.mp cap).trans
       ((tail.capAt_balancePath_of_lt_pq caps early found p member).trans low)
 
+/-- The core of the loss bound, under the split at each merge. -/
+private theorem effective_loss_from_floor_split {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y)
+    (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    (i : Nat) (v : Validator) (found : x.state.validators.data[i]? = some v)
+    (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH) (drop : Nat)
+    -- Where an update of effective balances reads it, the balance is at least `x`'s less the drop.
+    (floor : ∀ p ∈ tail.balancePath, actualBalanceAt x i ≤ actualBalanceAt p i + drop)
+    -- At each merge the run reaches, the owners are distinct or the effective balance is kept.
+    (split : tail.MergeSplit i) :
+    effectiveAt x i - effectiveAt y i ≤
+        (effectiveAt x i + drop - actualBalanceAt x i) +
+          (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1) ∨
+      ∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i := by
+  let amount := min (effectiveAt x i) (actualBalanceAt x i - drop)
+  let rounded := amount - amount % preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+  have effective : effectiveAt x i = v.effectiveBalance.toNat := by simp [effectiveAt, found]
+  have amount_le : amount ≤ v.effectiveBalance.toNat := by dsimp [amount]; omega
+  have rounded_le : rounded ≤ amount := Nat.sub_le _ _
+  have small : rounded < 2 ^ 64 := lt_of_le_of_lt (rounded_le.trans amount_le)
+    v.effectiveBalance.toNat_lt
+  let reference : Gwei := rounded.toUInt64
+  have value : reference.toNat = rounded := by
+    dsimp [reference]; rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' small]
+  by_cases affordable : drop ≤ actualBalanceAt x i
+  · have bound := effectiveAt_ge_of_balanceFloor_split tail i v found activated reference
+      (by rw [value]; dsimp [rounded]
+          have division := Nat.mod_add_div amount preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+          have eq : amount - amount % preset.EFFECTIVE_BALANCE_INCREMENT.toNat =
+              preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
+                (amount / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) := by omega
+          rw [eq, Nat.mul_mod_right])
+      (fun p member => by
+        have below := floor p member
+        rw [value]; dsimp [rounded, amount]; omega)
+      (by rw [value]; omega) split
+    rcases bound with bound | capped
+    · left
+      have remainder := Nat.mod_lt amount increment
+      rw [value] at bound
+      dsimp [rounded, amount] at *
+      omega
+    · exact .inr capped
+  · left
+    omega
+
 /-- An effective-balance loss is at most a drop less the initial headroom, and one increment, or
 the effective balance ends at least a cap on the way.
 
@@ -2696,38 +2767,26 @@ theorem effective_loss_from_floor {x y : ForkedBeaconState preset}
     effectiveAt x i - effectiveAt y i ≤
         (effectiveAt x i + drop - actualBalanceAt x i) +
           (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1) ∨
-      ∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i := by
-  let amount := min (effectiveAt x i) (actualBalanceAt x i - drop)
-  let rounded := amount - amount % preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-  have effective : effectiveAt x i = v.effectiveBalance.toNat := by simp [effectiveAt, found]
-  have amount_le : amount ≤ v.effectiveBalance.toNat := by dsimp [amount]; omega
-  have rounded_le : rounded ≤ amount := Nat.sub_le _ _
-  have small : rounded < 2 ^ 64 := lt_of_le_of_lt (rounded_le.trans amount_le)
-    v.effectiveBalance.toNat_lt
-  let reference : Gwei := rounded.toUInt64
-  have value : reference.toNat = rounded := by
-    dsimp [reference]; rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' small]
-  by_cases affordable : drop ≤ actualBalanceAt x i
-  · have bound := tail.effectiveAt_ge_of_balanceFloor_of_unmerged i v found activated reference
-      (by rw [value]; dsimp [rounded]
-          have division := Nat.mod_add_div amount preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-          have eq : amount - amount % preset.EFFECTIVE_BALANCE_INCREMENT.toNat =
-              preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
-                (amount / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) := by omega
-          rw [eq, Nat.mul_mod_right])
-      (fun p member => by
-        have below := floor p member
-        rw [value]; dsimp [rounded, amount]; omega)
-      (by rw [value]; omega) unmerged
-    rcases bound with bound | capped
-    · left
-      have remainder := Nat.mod_lt amount increment
-      rw [value] at bound
-      dsimp [rounded, amount] at *
-      omega
-    · exact .inr capped
-  · left
-    omega
+      ∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i :=
+  effective_loss_from_floor_split tail increment i v found activated drop floor
+    (.of_unmerged unmerged)
+
+/-- The same loss bound on a run whose merges have distinct owners, with the caps ordered. -/
+theorem effective_loss_from_floor_of_owners {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (caps : CapOrder preset)
+    (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    (i : Nat) (v : Validator) (found : x.state.validators.data[i]? = some v)
+    (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH) (drop : Nat)
+    -- Where an update of effective balances reads it, the balance is at least `x`'s less the drop.
+    (floor : ∀ p ∈ tail.balancePath, actualBalanceAt x i ≤ actualBalanceAt p i + drop)
+    -- At each merge the run reaches, the registration owners are distinct.
+    (owners : tail.OwnersAtMerge) :
+    effectiveAt x i - effectiveAt y i ≤
+        (effectiveAt x i + drop - actualBalanceAt x i) +
+          (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1) ∨
+      ∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i :=
+  effective_loss_from_floor_split tail increment i v found activated drop floor
+    (.of_owners caps owners i)
 
 /-- Before PQ, an effective-balance loss is at most a drop less the initial headroom, and one
 increment. -/
