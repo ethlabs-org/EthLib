@@ -1,6 +1,7 @@
 # Minimal PQ fork
 
-**Spec pin:** `pq-orbit` at [0067c1d0b](https://github.com/ethlabs-org/consensus-specs/tree/0067c1d0b230c8ff7331807c8918615a0167fd30/specs/_features/pq).
+**Spec pin:** `pq-orbit` at [f57f74a1f](https://github.com/ethlabs-org/consensus-specs/tree/f57f74a1fe06eaa2586e715bb144ba053f877788/specs/_features/pq).
+The protocol rules are unchanged from `0067c1d0b`.
 The [store crossing](#fork-choice-rules-across-the-upgrade) is separate from the specification of a store of one fork.
 Entries about seats, the reserve, the freeze or the handover describe `b002504af`.
 The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.

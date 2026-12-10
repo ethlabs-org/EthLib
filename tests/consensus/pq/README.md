@@ -3,6 +3,9 @@
 These cases pin rules of the PQ orbit specification (`pq-orbit`) that its released vectors do not cover yet.
 `lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify`, `pq-attesting-set-update`, `pq-withdrawals`, `pq-reftests` and the three `pq-*-signature` families.
 
+See [PQ-FORK](../../../PQ-FORK.md) for the implementation pin.
+The fixture sources below record the commits used to generate the bytes.
+
 ## The cases
 
 `general/pq/xmss/verify/` pins the reserved leaves of `xmss_verify`.
@@ -82,7 +85,7 @@ The withdrawal cases follow `test_builder_withdrawable_with_queue_longer_than_a_
 
 - Repository: [`ethlabs-org/consensus-specs`](https://github.com/ethlabs-org/consensus-specs)
 - Branch: `pq-orbit`
-- Commit: `0067c1d0b230c8ff7331807c8918615a0167fd30`
+- Generation commit: `0067c1d0b230c8ff7331807c8918615a0167fd30`
 - leanXMSS: `py-lean-pq` `0.23.0b3`, a beta that uses pruned keys in these tests.
 
 Unchanged fixtures keep their original source pins.
@@ -90,7 +93,7 @@ The original ring pin is `bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590`.
 The deposit reference tests use `06c2a06766dfbeb8e28bc5bbcb201c2906a32e56`.
 The rank reference tests use `a8b0e5ed63eca81e03eada2e77130bee3a79f6e1`.
 The wire layout fixtures use `a8195ff421d1863dfcca8119d5cde6001b366ace`.
-The two `fork_next_epoch_keeps_core` cases and the payload attestation and proposer preferences pre-states use the `pq-orbit` pin above.
+The two `fork_next_epoch_keeps_core` cases and the payload attestation and proposer preferences pre-states use the generation commit above.
 
 In a checkout of that commit, link the generator in as a test package, build the specification and run the tests.
 Below, `$ETHLIB` is the root of an EthLib checkout and `$OUT` an empty directory.
