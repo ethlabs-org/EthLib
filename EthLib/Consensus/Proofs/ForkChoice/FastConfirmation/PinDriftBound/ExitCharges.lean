@@ -55,7 +55,8 @@ theorem activation_le_of_active {g : ForkedBeaconState preset}
     (found : pulled.validators.data[v.toNat]? = some w) :
     w.activationEpoch.toNat ≤ (getCurrentEpoch counted).toNat := by
   have finalized := UInt64.le_iff_toNat_le.mp h.finalized
-  obtain ⟨u, foundU, activeU⟩ := Internal.active_of_activeVoters h.countedIndexable h.beforePq member
+  obtain ⟨u, foundU, activeU⟩ := Internal.active_of_activeVoters h.countedIndexable h.beforePq
+      member
   have activeAtC : isActiveAt counted (getCurrentEpoch counted) v.toNat = true :=
     isActiveAt_eq_true_iff.mpr ⟨u, foundU, activeU⟩
   have activeAtR : isActiveAt pulled (getCurrentEpoch counted) v.toNat = true := by
@@ -1482,8 +1483,11 @@ theorem capAt_aligned (aligned : MaxEffectiveBalancesAligned preset)
 
 /-- From Electra, the upgrades of a slot keep the withdrawal credentials at each position.
 
-Before PQ they keep the registry. The upgrade to PQ keeps the first byte of the credentials at every
-old index, which is all the merge keeps of them. -/
+Before PQ they keep the registry.
+
+The upgrade to PQ keeps the first byte of the credentials at every old index.
+
+That is all the merge keeps of them. -/
 private theorem processUpgrades_credentials {forked after : ForkedBeaconState preset}
     (electra : .pectra ≤ forked.fork) (computed : processUpgrades config checks forked = .ok after)
     {i : ℕ} {v : Validator} (found : forked.state.validators.data[i]? = some v) :
@@ -2189,7 +2193,8 @@ theorem joinedKeys_class {g : ForkedBeaconState preset}
   obtain ⟨finSplit, -, later, near, below, farNat, succNat, -⟩ := Internal.setting_epochs
     h
   -- The records of the key at R and at C, and the activity they give.
-  obtain ⟨u, foundU, activeU⟩ := Internal.active_of_activeVoters h.countedIndexable h.beforePq memberAC
+  obtain ⟨u, foundU, activeU⟩ := Internal.active_of_activeVoters h.countedIndexable h.beforePq
+      memberAC
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at activeU
   have uAct := UInt64.le_iff_toNat_le.mp activeU.1
   have uExit := UInt64.lt_iff_toNat_lt.mp activeU.2
@@ -2502,11 +2507,13 @@ theorem previousOnlyKeys_previous_only (h : Setting config checks g split fin pu
     notActive (by simpa [countedActiveVoters, activeVoters] using now)
   rcases listed with now | before
   · exact absurd now notCurrent
-  obtain ⟨u, foundU, activeBefore⟩ := (mem_getActiveValidatorIndices within (AttestingSetsInRange.of_lt h.beforePq _)).mp before
+  obtain ⟨u, foundU, activeBefore⟩ := (mem_getActiveValidatorIndices within
+      (AttestingSetsInRange.of_lt h.beforePq _)).mp before
   refine ⟨u, foundU, by simpa [h.beforePq] using activeBefore, ?_⟩
   cases now : isActiveValidator u (getCurrentEpoch counted)
   · rfl
-  · exact absurd ((mem_getActiveValidatorIndices within (AttestingSetsInRange.of_lt h.beforePq _)).mpr
+  · exact absurd ((mem_getActiveValidatorIndices within (AttestingSetsInRange.of_lt h.beforePq
+      _)).mpr
       ⟨u, foundU, by simpa [h.beforePq] using now⟩) notCurrent
 
 /-- A previous-only key that R does not read as exiting has a departure charge on C's run.

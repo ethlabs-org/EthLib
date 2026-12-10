@@ -1959,7 +1959,7 @@ private theorem key_core_frozen_from (h : Setting config checks g split fin pull
       balanceAt ending v.toNat ≤ (pinTerms config pulled anc fin).capFor v.toNat :=
     fun le => Nat.le_trans (Internal.effective_le_cap_at (toFin.append (toC.append (fromC.append
       tailC)))
-      h.genesis h.caps v.toNat)
+      h.genesis h.caps h.beforePq v.toNat)
       (Nat.le_trans le
         (Internal.capAt_le_capFor config pulled anc fin v.toNat
           ((Internal.capAt_le_capMax (z := ⟨fork, pulled⟩) h.caps electra v.toNat).trans
@@ -2025,7 +2025,8 @@ private theorem key_core_frozen_from (h : Setting config checks g split fin pull
     intro S ceiling
     exact start_le_round
       (((toFin.append toC).invariant h.genesis.invariant).effective_aligned h.aligned v.toNat)
-      (Internal.effective_le_cap_at (toFin.append toC) h.genesis h.caps h.beforePq v.toNat) (by omega)
+      (Internal.effective_le_cap_at (toFin.append toC) h.genesis h.caps h.beforePq v.toNat) (by
+          omega)
       (start.imp_left And.right)
   -- on the headroom of C's cap, which R's cap may not reach, the cap adds to the rounded credits
   have cappedY : Df * ((11 * q + 9) / 10 + 3) < preset.EFFECTIVE_BALANCE_INCREMENT.toNat →
@@ -2062,7 +2063,8 @@ private theorem key_core_frozen_from (h : Setting config checks g split fin pull
           (Cr + (gc + (D * q + D))))
         (fun z member => by
           rcases onSharedOrTail member with inR | later
-          · have := Internal.capCeil_path (fromC.append tail) h.caps h.beforePq (Nat.le_refl _) v.toNat
+          · have := Internal.capCeil_path (fromC.append tail) h.caps h.beforePq (Nat.le_refl _)
+              v.toNat
               z inR
             omega
           · have := bound0 z later
@@ -2077,7 +2079,8 @@ private theorem key_core_frozen_from (h : Setting config checks g split fin pull
           (Cr + (gc + (D * q + D)))) % preset.EFFECTIVE_BALANCE_INCREMENT.toNat =
           (Cr + (gc + (D * q + D))) % preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
         rw [Nat.add_mod, aligned, Nat.zero_add, Nat.mod_mod]
-      have atC := Internal.effective_le_cap_at (toFin.append toC) h.genesis h.caps h.beforePq v.toNat
+      have atC := Internal.effective_le_cap_at (toFin.append toC) h.genesis h.caps h.beforePq
+          v.toNat
       have atPulled := Internal.effective_le_cap_at (toFin.append (toC.append (fromC.append tail)))
         h.genesis
         h.caps h.beforePq v.toNat
@@ -2705,7 +2708,8 @@ theorem stayingRiseCost_le (h : Setting config checks g split fin pulled anc cou
           by
     intro v member
     have active : v ∈ pulledActiveVoters pulled := (Finset.mem_filter.mp member).2.1
-    obtain ⟨w, found, -⟩ := Internal.active_of_activeVoters h.pulledIndexable h.beforePq (s := pulled) active
+    obtain ⟨w, found, -⟩ := Internal.active_of_activeVoters h.pulledIndexable h.beforePq (s :=
+        pulled) active
     have core := Internal.key_core h tail high endEpoch replayed fromFin replayedF tailC highC
         endEpochC
       replayedC v.toNat (Array.getElem?_eq_some_iff.mp found).1
