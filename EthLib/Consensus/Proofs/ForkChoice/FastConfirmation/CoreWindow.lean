@@ -116,7 +116,12 @@ theorem Run.sourceValidator_kept {config : Config} {checks : SignatureChecks}
   exact ⟨later, found, step.activationEpoch assigned, step.exitEpoch⟩
 
 /-- From PQ, a set of source validators each registered and activated by the source's epoch stays
-registered and activated by any later epoch along a run (r832 (c)). -/
+registered and activated by any later epoch along a run (r832 (c)).
+
+The activation at the source is a premise. From PQ a member of an attesting set need not be active
+on an arbitrary state (L7's control `review/pq-ring-exit-reserve-bound/AttesterActivityControl`);
+a caller on a reached run discharges it through `Run.attestingSetsWellFormed`, which needs the
+lookahead bound. `Run.omitted_le_nonExitOmitted` does not need it. -/
 theorem Run.activated_of_source {config : Config} {checks : SignatureChecks}
     {source state : BeaconState preset fork} (pq : .pq ≤ fork)
     (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩) {S : Finset ValidatorIndex}
@@ -390,7 +395,10 @@ theorem Run.exit_of_exitedBy {config : Config} {checks : SignatureChecks}
 exit reserve of the source over `epochs` epochs, written out here as `exitReserveWithin` of
 `ReceiverExits` defines it (r832 (c)).
 
-Each voter must hold a registry entry active at the source's epoch. -/
+Each voter must hold a registry entry active at the source's epoch. From PQ that is a premise,
+not a consequence of attesting-set membership on an arbitrary state; on a reached run it follows
+from `Run.attestingSetsWellFormed`, with the lookahead bound. `Run.omitted_le_nonExitOmitted` does
+not need it. -/
 theorem Run.stake_exitedBy_le {config : Config} {checks : SignatureChecks}
     {source state : BeaconState preset fork} (pq : .pq ≤ fork)
     (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩) {S : Finset ValidatorIndex}
