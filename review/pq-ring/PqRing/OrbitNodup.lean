@@ -14,9 +14,10 @@ Row "Orbit has no duplicates" of `statements.md`, against `PqRing.Model`.
   increasing order, so they repeat none (`getAttestingCandidates_nodup`). No registration
   premise is needed (r683): the old discharge through `RegistrationsAppend` is gone.
 - The model converts a position with `Nat.toUInt64`, which wraps at `2^64`, where the spec's
-  Python integers do not. So the candidate lemma takes `validators.data.size ≤ 2^64`, which the
-  registry limit (`2^40`) gives on every state a run reaches. EthLib's `getAttestingCandidates`
-  converts with `ofNatChecked` and needs no premise.
+  Python integers do not. The registry limit rules that out: `RegistryWithinLimit` bounds the
+  registry by `VALIDATOR_REGISTRY_LIMIT` (`2^40` in both presets), a 64-bit value, so every
+  position fits 64 bits (r845). A run gives `RegistryWithinLimit` at every state it reaches.
+  EthLib's `getAttestingCandidates` converts with `ofNatChecked` and needs no premise.
 -/
 
 namespace EthLib.Consensus.Ring.OrbitNodup
@@ -135,11 +136,14 @@ private theorem filterMap_zipIdx_nodup {α : Type} (p : α → Bool) :
     · simp only [chosen, Bool.false_eq_true, ↓reduceIte]
       exact ⟨nodup, fun y mem => by have := low y mem; omega⟩
 
-/-- The candidates repeat no index, when every registry position fits 64 bits. -/
+/-- The candidates repeat no index: the registry limit is a 64-bit value, so every position
+fits 64 bits. -/
 theorem getAttestingCandidates_nodup {s : RingState preset} {e : Epoch}
-    (fits : s.beacon.validators.data.size ≤ 2 ^ 64) : (getAttestingCandidates s e).Nodup :=
-  (filterMap_zipIdx_nodup (fun v => isActiveValidator v e && !v.slashed)
-    s.beacon.validators.data.toList 0 (by simpa using fits)).1
+    (within : s.beacon.RegistryWithinLimit) : (getAttestingCandidates s e).Nodup := by
+  have limit := preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt
+  unfold BeaconState.RegistryWithinLimit at within
+  exact (filterMap_zipIdx_nodup (fun v => isActiveValidator v e && !v.slashed)
+    s.beacon.validators.data.toList 0 (by simp; omega)).1
 
 /-- What `computeAttestingSet` returns: the given core, and an orbit drawn from the candidates
 outside it. -/
@@ -164,7 +168,7 @@ theorem computeAttestingSet_orbit {rc : RingConfig} {s : RingState preset} {e : 
 
 theorem processAttestingSetUpdate_orbit_nodup {config : Config} {rc : RingConfig}
     {s s' : RingState preset} (ok : processAttestingSetUpdate config rc s = .ok s')
-    (fits : s.beacon.validators.data.size ≤ 2 ^ 64) :
+    (within : s.beacon.RegistryWithinLimit) :
     (s'.setAt (getCurrentEpoch s.beacon + preset.MIN_SEED_LOOKAHEAD + 1)).orbit.Nodup := by
   unfold processAttestingSetUpdate at ok
   simp only [bind, Except.bind] at ok
@@ -195,12 +199,12 @@ theorem processAttestingSetUpdate_orbit_nodup {config : Config} {rc : RingConfig
   subst epochEq
   rw [setAt_withSet_self]
   exact computeOrbit_nodup (computeAttestingSet_orbit setOk)
-    ((getAttestingCandidates_nodup fits).filter _)
+    ((getAttestingCandidates_nodup within).filter _)
 
 /-- M5 at the upgrade. -/
 theorem computeUpgradeAttestingSet_orbit_nodup {rc : RingConfig} {s : RingState preset}
     {e : Epoch} {set : AttestingSet} (ok : computeUpgradeAttestingSet rc s e = .ok set)
-    (fits : s.beacon.validators.data.size ≤ 2 ^ 64) : set.orbit.Nodup :=
-  computeOrbit_nodup (computeAttestingSet_orbit ok) ((getAttestingCandidates_nodup fits).filter _)
+    (within : s.beacon.RegistryWithinLimit) : set.orbit.Nodup :=
+  computeOrbit_nodup (computeAttestingSet_orbit ok) ((getAttestingCandidates_nodup within).filter _)
 
 end EthLib.Consensus.Ring.OrbitNodup
