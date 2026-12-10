@@ -388,14 +388,46 @@ theorem Store.ForwardReachableWith.pubkeysDistinct_of_blockState {config : Confi
 
 Each active index names a validator, and no two validators share a key.
 
-So each active key weighs the effective balance of the one validator that has it. -/
+So each active key weighs the effective balance of the one validator that has it.
+
+An active index outside the registry has no key and weighs nothing, so it changes neither side. -/
 theorem stake_activeKeys_eq {fork : Fork} {state : BeaconState preset fork}
     (unique : PubkeysDistinct state) :
     Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.activeKeys state) =
       Models.stake (fun index => balanceAt state index.toNat)
-        (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset :=
-  DirectSafety.keys_weight state _ unique fun _ member =>
-    lt_size_of_mem_getActiveValidatorIndices member
+        (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset := by
+  classical
+  -- The active indices inside the registry.
+  let inBounds := (getActiveValidatorIndices state (getCurrentEpoch state)).filter
+    fun i => decide (i.toNat < state.validators.data.size)
+  have inside : ∀ i ∈ inBounds, i.toNat < state.validators.data.size := fun i member => by
+    simpa [inBounds] using (List.mem_filter.mp member).2
+  -- An index outside the registry has no key, so the indices inside it have the same keys.
+  have sameKeys : DirectSafety.activeKeys state = DirectSafety.keysAt state inBounds := by
+    ext key
+    simp only [DirectSafety.activeKeys, DirectSafety.keysAt, List.mem_toFinset,
+      List.mem_filterMap, inBounds, List.mem_filter]
+    constructor
+    · rintro ⟨i, active, found⟩
+      refine ⟨i, ⟨active, ?_⟩, found⟩
+      by_contra outside
+      rw [Array.getElem?_eq_none (Nat.le_of_not_lt (by simpa using outside))] at found
+      simp at found
+    · rintro ⟨i, ⟨active, -⟩, found⟩
+      exact ⟨i, active, found⟩
+  rw [sameKeys, DirectSafety.keys_weight state inBounds unique inside]
+  -- An index outside the registry weighs 0, so dropping it keeps the stake.
+  unfold Models.stake
+  simp only [balanceAt]
+  apply Finset.sum_subset
+  · intro i member
+    simp only [List.mem_toFinset, inBounds, List.mem_filter] at member ⊢
+    exact member.1
+  · intro i active notInside
+    simp only [List.mem_toFinset, inBounds, List.mem_filter, not_and] at active notInside
+    have outside : ¬ i.toNat < state.validators.data.size := fun lt =>
+      notInside active (by simpa using lt)
+    simp [Array.getElem?_eq_none (Nat.le_of_not_lt outside)]
 
 /-- The active indices of a state counted at an epoch boundary carry enough stake. -/
 theorem Store.ForwardReachableWith.countedRun_enoughStake {config : Config}
