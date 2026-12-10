@@ -342,4 +342,21 @@ theorem stake_leftCandidates_le {state : BeaconState preset fork} {epoch : Epoch
   rw [← Finset.sum_union_inter]
   exact Nat.le_add_right _ _
 
+/-- The effective-balance drift between two states: what each validator of a set weighed in the
+first state above its weight in the second (r832). -/
+def balanceDrift (first : BeaconState preset fork) (second : BeaconState preset fork')
+    (S : Finset ValidatorIndex) : ℕ :=
+  ∑ v ∈ S, (effectiveBalanceNat first v - effectiveBalanceNat second v)
+
+/-- The stake of a set in one state is at most its stake in another plus the drift between them.
+
+A bound charged at an update's state carries to the source's weights at this cost. -/
+theorem stake_le_add_drift (first : BeaconState preset fork) (second : BeaconState preset fork')
+    (S : Finset ValidatorIndex) :
+    stake (effectiveBalanceNat first) S ≤
+      stake (effectiveBalanceNat second) S + balanceDrift first second S := by
+  unfold stake balanceDrift
+  rw [← Finset.sum_add_distrib]
+  exact Finset.sum_le_sum fun v _ => by omega
+
 end EthLib.Consensus
