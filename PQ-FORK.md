@@ -3074,7 +3074,7 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 
 - **Declarations:** `Proofs/DirectSafety/IntervalFunding`; forms #14/7573889410, rulings r873 and r875.
 - **Review:** cross-family review pending (r890); a5f9 accepted it with changes in r875.
-- `DirectSafety.LeakFloor` is **unbuilt on pq-ring a255dc58a** (r940, r973): its own proofs fail at :248 (`reserveRewards`) and :437 (`capBoundAt` versus `withdrawalMaxEffectiveBalance`).
+- `DirectSafety.LeakFloor` and `PinDriftBound.SeatDebits` **elaborate** (R4b, r976, proof-only, no statement change; cross-family review pending): LeakFloor drops the retired `reserveRewards` case and restores the pre-PQ rewrite of the cap bound (`capBoundAt_of_lt_pq`) after `validatorCap_mono`; SeatDebits drops the retired reserve stage from its stage list and bounds `effectiveAt_le_capMax` by `Run.effectiveBalance_capped`.
 - **Unbuilt readers on pq-ring f0ec28a7e** (r940): `DirectSafety.LeakFloor` and `PinDriftBound` (Band, CreditBudgets, EventsKept, ExitCharges, HeaderSupplies, Keys, Whistleblower) are blocked by `DirectSafety.IntervalBounds`; all but Band also by `Transition.RegistryKept`.
 - **No seat or reserve stage:** the ring retired `.seats` and `.reserveRewards`.
   `funding_epoch_site` holds at every fork and states its events with `epoch.recorded`; `funding_epoch_site_seats`, `EpochStage.Edge.seats_sameSizes`, `EpochStage.Edge.seats_balances` and `reserveReplay_events` retire.
