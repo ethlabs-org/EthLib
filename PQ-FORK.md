@@ -19,11 +19,6 @@ This changes the flag share, not the all-active-stake input to the base reward.
 The Beacon API uses the same denominator for ideal flag rewards.
 The PQ wrapper bounds and retirement of the signers scenario are separate R4c2 work.
 
-The two `EpochReads` balance envelopes after inactivity updates use 56 flag weight at PQ.
-Their PQ denominator is the previous attesting set balance, floored at one increment.
-The pre-PQ envelope still uses 54 flag weight and the current active balance.
-The loss bound, base-reward read, and premises stay the same.
-
 [Ruling r1024](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7593611080)
 sets the public proof forms for the port of executable mirror `e30a7c017`.
 
@@ -38,6 +33,14 @@ sets the public proof forms for the port of executable mirror `e30a7c017`.
   At PQ the current all-active stake can be lower than the previous attesting stake.
 - `addFlagDelta_reward_of_set`, `addFlagDelta_getD_self`, `penaltyEntries_le` and
   `processRewardsAndPenalties_of_leak` use the state's fork to weigh flags.
+
+### EpochReads bounds the PQ gain from the previous attesting set
+
+`processRewardsAndPenalties_balance_le_of_inactivityUpdates` and its `_of_orbitScaleFit` form use 56 flag weight at PQ.
+They divide the PQ flag gain by the previous attesting set balance, floored at one increment.
+`_of_lt_pq` keeps its statement with 54 flag weight and the current active balance.
+The two forms keep their premises, loss bound and base-reward read.
+[Ruling r1033](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7595507822) accepts the form pending review by 9762.
 
 ## Fork choice counts the current core at PQ
 
