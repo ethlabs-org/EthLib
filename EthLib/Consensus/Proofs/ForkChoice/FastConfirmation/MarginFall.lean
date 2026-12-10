@@ -34,6 +34,7 @@ private theorem fall_at_le {source state : BeaconState preset fork}
     (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩)
     (sourceKeys : PubkeysDistinct source) (stateKeys : PubkeysDistinct state)
     (within : source.RegistryWithinLimit) (withinState : state.RegistryWithinLimit)
+    (inRange : AttestingSetsInRange source) (inRangeState : AttestingSetsInRange state)
     {v : ValidatorIndex} (member : v ∈ ((unslashedActiveBalances source).map (·.1)).toFinset)
     (clean : (slashedFlagAt state v.toNat).getD false = false) :
     ∃ a : Validator, source.validators.data[v.toNat]? = some a ∧
@@ -64,7 +65,7 @@ private theorem fall_at_le {source state : BeaconState preset fork}
   have before : unslashedActiveBalanceAt source v = balanceAt source v.toNat := by
     simp only [unslashedActiveBalanceAt, member, ↓reduceIte]
   refine ⟨a, found, Finset.mem_filter.mpr ⟨Finset.mem_filter.mpr ⟨?_, ?_⟩, ?_⟩, ?_⟩
-  · exact (DirectSafety.mem_keysAt_epoch_of_indexable within.indexable _ _).mpr
+  · exact (DirectSafety.mem_keysAt_epoch_of_indexable within.indexable inRange _ _).mpr
       ⟨v.toNat, a, found, rfl, by simpa using active⟩
   · exact DirectSafety.not_slashedAt sourceKeys memberA unslashed
   · exact key ▸ DirectSafety.not_slashedAt stateKeys memberW cleanW
@@ -83,7 +84,8 @@ private theorem fall_at_le {source state : BeaconState preset fork}
     have absent : a.pubkey ∉ DirectSafety.activeKeys state := by
       intro present
       obtain ⟨i, u, foundU, keyU, activeU⟩ :=
-        (DirectSafety.mem_keysAt_epoch_of_indexable withinState.indexable _ _).mp present
+        (DirectSafety.mem_keysAt_epoch_of_indexable withinState.indexable inRangeState _ _).mp
+          present
       have same := stateKeys.index_eq foundU foundW (keyU.trans key.symm)
       subst same
       rw [foundW] at foundU
@@ -107,6 +109,7 @@ private theorem fall_le_loss_add_boundary {source state : BeaconState preset for
     (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩)
     (sourceKeys : PubkeysDistinct source) (stateKeys : PubkeysDistinct state)
     (within : source.RegistryWithinLimit) (withinState : state.RegistryWithinLimit)
+    (inRange : AttestingSetsInRange source) (inRangeState : AttestingSetsInRange state)
     {p : Finset ValidatorIndex}
     (clean : ∀ v ∈ p, (slashedFlagAt state v.toNat).getD false = false) :
     stake (fun v => unslashedActiveBalanceAt source v - unslashedActiveBalanceAt state v) p ≤
@@ -136,7 +139,7 @@ private theorem fall_le_loss_add_boundary {source state : BeaconState preset for
     refine Finset.sum_le_sum fun v member => ?_
     obtain ⟨inP, inU⟩ := Finset.mem_filter.mp member
     obtain ⟨a, found, -, bound⟩ :=
-      fall_at_le run sourceKeys stateKeys within withinState inU (clean v inP)
+      fall_at_le run sourceKeys stateKeys within withinState inRange inRangeState inU (clean v inP)
     simp only [key, found, Option.map_some, Option.getD_some]
     exact bound
   -- Distinct keys of the source give distinct positions distinct keys.
@@ -158,7 +161,7 @@ private theorem fall_le_loss_add_boundary {source state : BeaconState preset for
     obtain ⟨v, member, rfl⟩ := Finset.mem_image.mp reached
     obtain ⟨inP, inU⟩ := Finset.mem_filter.mp member
     obtain ⟨a, found, charged, -⟩ :=
-      fall_at_le run sourceKeys stateKeys within withinState inU (clean v inP)
+      fall_at_le run sourceKeys stateKeys within withinState inRange inRangeState inU (clean v inP)
     simp only [key, found, Option.map_some, Option.getD_some]
     exact charged
   -- Their boundary parts sit inside the boundary stake.
@@ -194,7 +197,10 @@ theorem runFallWithin_of_drift {g : ForkedBeaconState preset} {source : BeaconSt
   have fall := fall_le_loss_add_boundary tail (shared.pubkeysDistinct genesis)
     ((shared.append tail).pubkeysDistinct genesis)
     (BeaconState.registryWithinLimit_of_lt early source)
-    (BeaconState.registryWithinLimit_of_lt early state) fun v member => clean v (honest v member)
+    (BeaconState.registryWithinLimit_of_lt early state)
+    (AttestingSetsInRange.of_lt (Nat.lt_trans early (by decide)) source)
+    (AttestingSetsInRange.of_lt (Nat.lt_trans early (by decide)) state)
+    fun v member => clean v (honest v member)
   unfold DirectSafety.stateDrift at bound
   omega
 
