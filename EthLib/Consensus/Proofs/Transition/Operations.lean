@@ -1272,40 +1272,21 @@ theorem applyPendingDeposit_new_pq {deposit : PendingDeposit} (pq : .pq ≤ fork
     simp only [enters, ↓reduceIte] at computed
     exact .inl ⟨rfl, (Except.ok.inj computed).symm⟩
 
-/-- A deposit that `createsValidator` accepts has a valid signature, or is an XMSS deposit. -/
+/-- PQ `apply_pending_deposit` accepts a fresh key with non-BLS credentials (spec 2f7a0fe35). -/
 theorem createsValidator_true {deposit : PendingDeposit}
     (accepted : PqDepositIdentity.createsValidator config checks deposit = .ok true) :
-    isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
-        deposit.amount deposit.signature = .ok true ∨
-      PqDepositIdentity.isXmssDeposit deposit = true := by
-  unfold PqDepositIdentity.createsValidator at accepted
-  by_cases bls : (deposit.withdrawalCredentials[0] == BLS_WITHDRAWAL_PREFIX[0]) = true
-  · simp [bls, pure, Except.pure] at accepted
-  by_cases xmss : PqDepositIdentity.isXmssDeposit deposit = true
-  · exact .inr xmss
-  · simp only [bls, xmss, Bool.false_eq_true, ↓reduceIte] at accepted
-    exact .inl accepted
+    deposit.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0] := by
+  simpa [PqDepositIdentity.createsValidator] using accepted
 
-/-- A deposit that `createsValidator` turns down has BLS credentials, or a bad BLS signature.
-
-In the second case it is no XMSS deposit. -/
+/-- PQ `apply_pending_deposit` refuses a fresh key only for BLS credentials (spec 2f7a0fe35). -/
 theorem createsValidator_false {deposit : PendingDeposit}
     (refused : PqDepositIdentity.createsValidator config checks deposit = .ok false) :
-    deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0] ∨
-      PqDepositIdentity.isXmssDeposit deposit = false ∧
-        isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
-          deposit.amount deposit.signature = .ok false := by
-  unfold PqDepositIdentity.createsValidator at refused
-  by_cases bls : (deposit.withdrawalCredentials[0] == BLS_WITHDRAWAL_PREFIX[0]) = true
-  · exact .inl (beq_iff_eq.mp bls)
-  by_cases xmss : PqDepositIdentity.isXmssDeposit deposit = true
-  · simp [bls, xmss, pure, Except.pure] at refused
-  · simp only [bls, xmss, Bool.false_eq_true, ↓reduceIte] at refused
-    exact .inr ⟨by simpa using xmss, refused⟩
+    deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0] := by
+  simpa [PqDepositIdentity.createsValidator] using refused
 
 /-- A successful deposit to a key that no validator has changes nothing, or adds a validator.
 
-It changes nothing when the signature is invalid and, from PQ, it is no XMSS deposit.
+Before PQ it changes nothing when the signature is invalid.
 
 From Heze it also changes nothing for BLS withdrawal credentials.
 
@@ -1313,19 +1294,19 @@ Otherwise it adds a validator.
 
 From PQ it registers when it may enter, or exits at once.
 
-The arms follow spec 0272625d3. -/
+The arms follow PQ `apply_pending_deposit` at 2f7a0fe35. -/
 theorem applyPendingDeposit_new_arms {deposit : PendingDeposit}
     (new : state.validators.data.findIdx? (·.pubkey == deposit.pubkey) = none)
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     after = state ∧
         ((isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
             deposit.amount deposit.signature = .ok false ∧
-          (.pq ≤ fork → PqDepositIdentity.isXmssDeposit deposit = false)) ∨
+          fork < .pq) ∨
         .hegota ≤ fork ∧ deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0]) ∨
       ¬(.hegota ≤ fork ∧ deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0]) ∧
         (isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
             deposit.amount deposit.signature = .ok true ∨
-          .pq ≤ fork ∧ PqDepositIdentity.isXmssDeposit deposit = true) ∧
+          .pq ≤ fork ∧ deposit.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0]) ∧
         ∃ added, addValidatorToRegistry state deposit.pubkey deposit.withdrawalCredentials
             deposit.amount = .ok added ∧
           (after = added ∨ (∃ (heze : .hegota ≤ fork) (index : ValidatorIndex), .pq ≤ fork ∧
@@ -1345,17 +1326,8 @@ theorem applyPendingDeposit_new_arms {deposit : PendingDeposit}
   by_cases pq : .pq ≤ fork
   · rcases applyPendingDeposit_new_pq pq new bls computed with ⟨rfl, refused⟩ |
       ⟨accepted, added, addedOk, outcome⟩
-    · refine .inl ⟨rfl, ?_⟩
-      rcases createsValidator_false refused with credentials | ⟨xmss, invalid⟩
-      · exact absurd ⟨Nat.le_trans (by decide) pq, credentials⟩ bls
-      · exact .inl ⟨invalid, fun _ => xmss⟩
-    have checked : isValidDepositSignature config checks deposit.pubkey
-        deposit.withdrawalCredentials deposit.amount deposit.signature = .ok true ∨
-        .pq ≤ fork ∧ PqDepositIdentity.isXmssDeposit deposit = true := by
-      rcases createsValidator_true accepted with valid | xmss
-      · exact .inl valid
-      · exact .inr ⟨pq, xmss⟩
-    refine .inr ⟨bls, checked, added, addedOk, ?_⟩
+    · exact absurd ⟨Nat.le_trans (by decide) pq, createsValidator_false refused⟩ bls
+    refine .inr ⟨bls, .inr ⟨pq, createsValidator_true accepted⟩, added, addedOk, ?_⟩
     obtain ⟨heze, index, indexOk, ⟨-, same⟩ | ⟨-, validator, withdrawable, read, sum, written⟩⟩ :=
       outcome
     · exact .inr (.inl ⟨heze, index, pq, same⟩)
@@ -1370,7 +1342,7 @@ theorem applyPendingDeposit_new_arms {deposit : PendingDeposit}
     cases computed
     simp only [Bool.not_eq_true] at invalid
     subst invalid
-    exact .inl ⟨rfl, .inl ⟨accepted, fun early => absurd early pq⟩⟩
+    exact .inl ⟨rfl, .inl ⟨accepted, Nat.lt_of_not_le pq⟩⟩
 
 /-- A credited deposit keeps one balance for each validator, and the deposit data. -/
 theorem applyPendingDeposit_kept {deposit : PendingDeposit}
@@ -1478,7 +1450,7 @@ theorem applyPendingDeposit_blsValidator {deposit : PendingDeposit} (heze : .heg
 
 No validator has its key.
 
-Its signature is invalid and, from PQ, it is no XMSS deposit.
+Before PQ its signature is invalid.
 
 Or, from Heze, it has BLS withdrawal credentials. -/
 def DepositDroppable (config : Config) (checks : SignatureChecks) (state : BeaconState preset fork)
@@ -1486,7 +1458,7 @@ def DepositDroppable (config : Config) (checks : SignatureChecks) (state : Beaco
   state.validators.data.findIdx? (·.pubkey == deposit.pubkey) = none ∧
     ((isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
         deposit.amount deposit.signature = .ok false ∧
-      (.pq ≤ fork → PqDepositIdentity.isXmssDeposit deposit = false)) ∨
+      fork < .pq) ∨
       .hegota ≤ fork ∧ deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0])
 
 /-- A deposit droppable at a state is droppable at an earlier one whose validators all stay. -/
@@ -1503,20 +1475,11 @@ private theorem DepositDroppable.of_kept {earlier : BeaconState preset fork}
 theorem applyPendingDeposit_of_droppable {deposit : PendingDeposit}
     (droppable : DepositDroppable config checks state deposit) :
     applyPendingDeposit config checks state deposit = .ok state := by
-  obtain ⟨new, ⟨invalid, notXmss⟩ | ⟨heze, bls⟩⟩ := droppable
+  obtain ⟨new, ⟨invalid, before⟩ | ⟨heze, bls⟩⟩ := droppable
   · by_cases bls : .hegota ≤ fork ∧ deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0]
     · exact applyPendingDeposit_of_blsCredentials bls.1 new bls.2
-    by_cases pq : .pq ≤ fork
-    · -- From PQ the deposit is no XMSS deposit, so it needs its signature.
-      have notBlsBeq : (deposit.withdrawalCredentials[0] == BLS_WITHDRAWAL_PREFIX[0]) = false :=
-        beq_eq_false_iff_ne.mpr fun same => bls ⟨Nat.le_trans (by decide) pq, same⟩
-      have refused : PqDepositIdentity.createsValidator config checks deposit = .ok false := by
-        unfold PqDepositIdentity.createsValidator
-        simp only [notBlsBeq, notXmss pq, Bool.false_eq_true, ↓reduceIte]
-        exact invalid
-      simp only [applyPendingDeposit, new, bls, pq, ↓reduceIte, ↓reduceDIte, refused, bind,
-        Except.bind, Bool.false_eq_true, pure, Except.pure]
-    · simp [applyPendingDeposit, new, bls, pq, invalid, bind, Except.bind, pure, Except.pure]
+    simp [applyPendingDeposit, new, bls, Nat.not_le_of_lt before, invalid, bind, Except.bind,
+      pure, Except.pure]
   · exact applyPendingDeposit_of_blsCredentials heze new bls
 
 /-- A deposit adds its amount to the sum of the balances, or it is droppable and changes nothing.
@@ -1621,20 +1584,20 @@ theorem applyPendingDeposit_new_valid {deposit : PendingDeposit}
 
 /-- A successful deposit to a key that no validator has changes nothing, or adds a validator.
 
-It adds one at the end of the registry only when the deposit has a valid signature.
+Before PQ, adding a validator requires a valid signature.
 
-From PQ an XMSS deposit needs no signature.
+From PQ only the withdrawal prefix determines acceptance.
 
 From PQ it registers when it may enter, or exits at once.
 
-The arms follow spec 0272625d3. -/
+The arms follow PQ `apply_pending_deposit` at 2f7a0fe35. -/
 theorem applyPendingDeposit_new_cases {deposit : PendingDeposit}
     (new : state.validators.data.findIdx? (·.pubkey == deposit.pubkey) = none)
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     after = state ∨
       (isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
           deposit.amount deposit.signature = .ok true ∨
-        .pq ≤ fork ∧ PqDepositIdentity.isXmssDeposit deposit = true) ∧
+        .pq ≤ fork ∧ deposit.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0]) ∧
         ∃ added, addValidatorToRegistry state deposit.pubkey deposit.withdrawalCredentials
             deposit.amount = .ok added ∧
           (after = added ∨ (∃ (heze : .hegota ≤ fork) (index : ValidatorIndex), .pq ≤ fork ∧
@@ -1677,7 +1640,7 @@ theorem applyPendingDeposit_new_cases_of_lt_pq {deposit : PendingDeposit} (befor
 /-- A pending deposit changes nothing, raises a balance, or adds a fresh key. -/
 theorem applyPendingDeposit_cases {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
-    -- The first case covers a deposit to a new key with an invalid signature.
+    -- Before PQ the first case covers a deposit to a new key with an invalid signature.
     --
     -- From Heze it also covers a new key with BLS withdrawal credentials.
     after = state ∨
@@ -1687,13 +1650,13 @@ theorem applyPendingDeposit_cases {deposit : PendingDeposit}
     --
     -- No other validator has its key, and the deposit check accepts the deposit.
     --
-    -- From PQ an XMSS deposit needs no signature.
+    -- From PQ the signature is not checked.
     --
     -- From PQ it registers when it may enter, or exits at once.
     ((deposit.pubkey ∉ validatorKeys state ∧
         (isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
             deposit.amount deposit.signature = .ok true ∨
-          .pq ≤ fork ∧ PqDepositIdentity.isXmssDeposit deposit = true)) ∧
+          .pq ≤ fork ∧ deposit.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0])) ∧
       ∃ added, addValidatorToRegistry state deposit.pubkey deposit.withdrawalCredentials
           deposit.amount = .ok added ∧
         (after = added ∨ (∃ (heze : .hegota ≤ fork) (index : ValidatorIndex), .pq ≤ fork ∧

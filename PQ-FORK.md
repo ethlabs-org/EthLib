@@ -3545,6 +3545,11 @@ The conclusion fails from PQ because an invalid signature no longer prevents a n
 The sum, registry frame and size theorems keep their statements.
 The [statement form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7586890842) records the change.
 
+`createsValidator_true` and `createsValidator_false` distinguish non-BLS and BLS withdrawal prefixes.
+`applyPendingDeposit_new_arms`, `applyPendingDeposit_new_cases` and `applyPendingDeposit_cases` carry that distinction at PQ.
+Only the invalid-signature arm of `DepositDroppable` needs `fork < .pq`; the BLS-credential arm still applies from Heze.
+A fresh non-XMSS key with execution credentials and an invalid signature is created and exited at PQ, not dropped.
+
 ## The ring breaks core entry ties with the epoch seed
 
 Ring spec `a8b0e5ed6` ranks higher balances first.
