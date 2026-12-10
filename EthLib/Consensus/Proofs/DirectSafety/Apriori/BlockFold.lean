@@ -560,7 +560,9 @@ private theorem guardedReplay_consolidationRequest {x : ForkedBeaconState preset
       (paymentPosition := paymentPosition) (callPosition := callPosition) frame retired cover
       future life electra ok compounding slashed assigned delay callOf
       (fun _ switch e before after notTransfer => reservedReplay_switchToCompounding electra
-        switch frame retired cover future compounding e before after notTransfer)
+        switch frame retired cover future compounding e before after notTransfer
+        (Nat.lt_trans early (by decide)))
+      (Nat.lt_trans early (by decide))
   obtain ⟨_, _, _, _, assignmentT, _, erasureT, _, reserveT⟩ := frameT
   refine ⟨queue', calls', owned', replay, reserveT, assignmentT, erasureT, retiredT, coverT,
     futureT, processConsolidationRequest_slashed_exit_assigned ok slashed, ?_,
@@ -859,7 +861,7 @@ private theorem deposit_churn_le_exits {g x a : ForkedBeaconState preset}
     (validators : cached.validators = a.state.validators) (slot : cached.slot = a.state.slot)
     -- Those stages keep activity and effective balances.
     (trace : EpochTrace (EpochStage.action config checks)
-      [.justification, .inactivity, .rewards, .reserveRewards, .registry, .slashings, .eth1Reset]
+      [.justification, .inactivity, .rewards, .registry, .slashings, .eth1Reset]
       cached reset)
     -- So that churn reads the total active balance at `a`, which the ceiling bounds.
     (churnOk : depositChurnLimit config reset = .ok churn) :
@@ -867,7 +869,9 @@ private theorem deposit_churn_le_exits {g x a : ForkedBeaconState preset}
     churn.toNat ≤ exitFlowAt (config := config) x high
       ((getCurrentEpoch a.state).toNat - (getCurrentEpoch x.state).toNat) := by
   obtain ⟨genesis, _, _, aligned, aEarly, _, guard⟩ := id supported
-  have unit := ceiling_unit_of_guard shared genesis aligned electra guard
+  have unit := ceiling_unit_of_guard shared genesis aligned electra
+    (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre.chainSteps) aEarly) (by decide))
+    guard
   have ceiling := (ceilingFloor_electra shared pre high supported twoSlots electra).1
   -- The deposits read the activation and exit churn of the total at `a`.
   obtain ⟨total, readA, rate⟩ :=
