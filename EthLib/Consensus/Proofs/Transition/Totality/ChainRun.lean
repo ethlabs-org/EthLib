@@ -810,6 +810,28 @@ theorem scaledRewardsFit_pqChainMainnet (fork : Fork) {scale : Nat}
   rw [Preset.rewardsCeilingPq_of_le _ room]
   exact Nat.lt_trans (horizon_half_pqChainMainnet fork 0 0).2 (by decide)
 
+/-- At any scale within the budget increments, chain-top supply and one more orbit charge fit.
+At scale 144115188 the root form bounds the whole expression by 3062399252861354672 Gwei. -/
+theorem orbitRoom_pqChainMainnet (startEpoch count bound : Nat) {spent : ChainSpend} {scale : Nat}
+    (spentLe : spent ≤ BlockStep.pqMainnet.allowance)
+    (room : scale ≤ Preset.mainnet.budgetIncrements (2 ^ 57)) :
+    (((RunStart.mainnet startEpoch).spend spent).chainTop Preset.mainnet
+      (BlockStep.pqMainnet.spend spent) 2078).supply +
+      2078 * Preset.mainnet.epochIssuanceBeforeAltair (2 ^ 57) + Preset.mainnet.epochIssuance (2 ^ 57) +
+      min (orbitIssuance count bound) (orbitIssuanceRoot Preset.mainnet scale (2 ^ 57)) < 2 ^ 63 := by
+  rw [RunStart.chainTop_spend _ _ _ _ spentLe, orbitIssuanceRoot_mainnet]
+  have top : ((RunStart.mainnet startEpoch).chainTop Preset.mainnet BlockStep.pqMainnet 2078).supply =
+      108022922000000000 := by
+    have blocks : Preset.mainnet.chainBlocks 2078 = 66528 := by decide
+    simp only [RunStart.chainTop, RunStart.spend, RunStart.afterChain, RunStart.afterBlocks,
+      RunStart.mainnet, BlockStep.pqMainnet, ChainSpend.add_deposits, blocks]
+    decide
+  have root : (2 ^ 57 : Nat).sqrt = 379625062 := (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+  have factor : Preset.mainnet.BASE_REWARD_FACTOR.toNat = 64 := by decide
+  change scale ≤ 144115188 at room
+  rw [top, Preset.epochIssuanceBeforeAltair, Preset.epochIssuance, root, factor]
+  omega
+
 /-- On mainnet, after a chain of blocks that may be at PQ, the advance succeeds, over 2078 epochs.
 
 The chain's blocks charge the orbit within `orbitFloorBound` at the 8192 ETH cap, which
