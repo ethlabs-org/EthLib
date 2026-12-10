@@ -3532,6 +3532,18 @@ PQ puts attestations on subnet zero and leaves the wire width of `Attnets` uncha
 
 The [r991 form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7586125824) covers these rules.
 
+### PQ uses one attestation subnet
+
+Ring spec `bc90a2e25` drops the aggregate, voluntary exit and BLS change topics.
+It also drops the sync committee and light client topics.
+The attestation topic is `beacon_attestation_0`.
+The subnet calculation still checks the committee product and sum before taking the modulus.
+Subscriptions produce one zero per subscription index, so two indices give `[0, 0]`.
+
+`gossipTopics_beaconAttestation`, `computeSubnetForAttestation_lt` and
+`computeSubscribedSubnets_ok` give subnet zero at PQ and the configured bound before PQ.
+`gossipTopics_gloas` describes the topic list only before PQ.
+
 ## The orbit v2 control reads the 144-bit wire
 
 `OrbitV2Control` uses 36-byte preregistered keys and 72-byte validator registration data.
