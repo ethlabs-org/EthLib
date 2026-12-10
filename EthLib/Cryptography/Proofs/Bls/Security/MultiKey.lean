@@ -337,8 +337,9 @@ theorem prEvent_multi_le_mul_guess_of_evalDistEq {Y Z : Type}
       ($ᵗ F >>= fun a => (oneWin a) <$> ($ᵗ (Fin n) >>= fun i => $ᵗ (Fin n → F) >>= fun b =>
         proj i <$> multiRunAt (Function.update b i a))) :=
     EvalDistEq.bind_right _ fun a => by
-      simp only [map_eq_bind_pure_comp]
-      exact EvalDistEq.bind_left (hguess a) _
+      have h := hguess a
+      simp only [map_eq_bind_pure_comp] at h ⊢
+      exact EvalDistEq.bind_left h _
   refine (prEvent_multi_le_mul_guess multiRunAt
     (fun a => $ᵗ (Fin n) >>= fun i => $ᵗ (Fin n → F) >>= fun b =>
       proj i <$> multiRunAt (Function.update b i a))
