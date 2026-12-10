@@ -4,7 +4,8 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.DutyWindows
 import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
 import EthLib.Consensus.Proofs.ForkChoice.HonestEquivocators
 import EthLib.Consensus.Proofs.ForkChoice.RingStore
-import EthLib.Consensus.Proofs.ForkChoice.VoterTurnover
+public import EthLib.Consensus.Proofs.ForkChoice.VoterTurnover
+import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.WindowCapacity
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.WindowReads
 import EthLib.Consensus.Proofs.HonestAggregation
 import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
@@ -1536,6 +1537,48 @@ the source surplus pays for (r927). It is 0 for an empty window. -/
     {v ∈ (((caller.forkChoiceBalances config source).toOption.getD []).map (·.1)).toFinset |
       v ∈ window ∧
         v ∉ (((receiver.forkChoiceBalances config source).toOption.getD []).map (·.1)).toFinset}
+
+/-- Each lost voter belongs to the receiver's window and contributes at most `maxBalance`. -/
+public theorem voterLossIn_le_capacity {caller receiver : Store preset fork}
+    {source : BeaconState preset fork} {head : Root} {first finish : Slot}
+    {window : Std.TreeSet ValidatorIndex} {n c maxBalance : ℕ}
+    (short : WindowWithin n first finish)
+    (perSlot : ∀ slot, first ≤ slot → slot ≤ finish → ∀ members,
+      receiver.getSlotCommittee config head slot = .ok members → members.toList.toFinset.card ≤ c)
+    (read : receiver.getCommitteesBetweenSlots config head first finish = .ok window)
+    (balances : ∀ v : ValidatorIndex, balanceAt source v.toNat ≤ maxBalance) :
+    voterLossIn caller receiver config source window ≤ n * c * maxBalance := by
+  classical
+  -- Counting the union charges a repeated seat at most once.
+  have size := Store.card_getCommitteesBetweenSlots_le perSlot read
+  have slots : finish.toNat + 1 - first.toNat ≤ n := by unfold WindowWithin at short; omega
+  have card := size.trans (Nat.mul_le_mul_left c slots)
+  rw [Nat.mul_comm c n] at card
+  -- Restrict the sum to distinct window members before applying the balance ceiling.
+  unfold voterLossIn
+  refine (stake_mono (T := window.toList.toFinset) fun v h =>
+    List.mem_toFinset.mpr (Std.TreeSet.mem_toList.mpr (Finset.mem_filter.mp h).2.1)).trans ?_
+  exact (Finset.sum_le_card_nsmul _ _ _ fun v _ => balances v).trans
+    (Nat.mul_le_mul_right maxBalance card)
+
+/-- Mainnet PQ runs supply the 256 seats per slot without a size premise on any state. -/
+public theorem voterLossIn_le_capacity_mainnet {caller receiver : Store Preset.mainnet .pq}
+    {anchor source : BeaconState Preset.mainnet .pq} {block : BeaconBlock Preset.mainnet .pq}
+    {g : ForkedBeaconState Preset.mainnet} {checks : SignatureChecks}
+    (pre : Run Config.mainnet checks g ⟨.pq, anchor⟩) (early : g.fork < .pq)
+    (reachable : Store.Reachable Config.mainnet anchor block receiver)
+    (imported : receiver.BlockStatesFromParents Config.mainnet (· = checks) anchor block)
+    {head : Root} {first finish : Slot} {window : Std.TreeSet ValidatorIndex} {n maxBalance : ℕ}
+    (short : WindowWithin n first finish)
+    (read : receiver.getCommitteesBetweenSlots Config.mainnet head first finish = .ok window)
+    (balances : ∀ v : ValidatorIndex, balanceAt source v.toNat ≤ maxBalance) :
+    voterLossIn caller receiver Config.mainnet source window ≤ n * 256 * maxBalance := by
+  refine voterLossIn_le_capacity short (fun slot _ _ members computed => ?_) read balances
+  -- The upgrade bounds the anchor's sets; later imports and slot processing preserve that bound.
+  rw [← mainnet_slotShare]
+  exact Store.card_getSlotCommittee_le_of_sized (Nat.le_refl _) (fun {_ _} held =>
+    reachable.attestingSetsSized_of_blockState_of_last imported rfl
+      (pre.attestingSetsSized_of_lt early) held) computed
 
 /-- The restricted loss is at most the whole loss. -/
 public theorem voterLossIn_le_voterLoss (caller receiver : Store preset fork)
