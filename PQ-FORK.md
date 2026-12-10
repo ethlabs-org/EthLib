@@ -18,7 +18,7 @@ This is a threshold calculation, not a reachable-chain failure of the whole rese
 PQ fast confirmation still requires the caller to supply `QuorumDriftWithin`.
 It uses `quorumReserve`; no producer yet proves the hypothesis from a run.
 Raising the cap alone gives 37,748,736 ETH of raw headroom in this example, before the minimum with the credit bound.
-[Ruling r1053](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7599926865) leaves the reserve unchanged pending a bound on funded gains over the confirmation window.
+[Ruling r1056a](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7600369224) keeps the reserve and the caller hypothesis unchanged.
 
 [Ruling r1056](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7600087424) adopts none of the [illustrative caller caps](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7600065837).
 At a budget of `2^57` Gwei they price `n` epochs at `R(n) = 40,960 + 5,080,214.667584768 * n` ETH.
@@ -34,6 +34,11 @@ The table gives the largest whole `n` affordable from the vote margin `(3*p - 2)
 Case B holds about 0.578% of active stake.
 The entry churn limit bounds a flow, so it does not determine the opening core stake.
 The table neither proves a confirmation window nor extends the target-epoch condition.
+
+The [reward-law calculation](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7600352222) charges newly set participation flags and newly slashed stake once per block.
+Under the illustrative assumptions, the tighter bound is about 41,415.15 ETH per block.
+At 80% and 90% participation, case A then affords 1 and 3 whole epochs respectively; case B affords 0 at either level.
+Even with zero block credits, the remaining charges are about 214,358.67 ETH per epoch before the opening charge, above case B's 90% margin of 137,625.6 ETH.
 
 ## The ring Python baseline has 26 failures
 
