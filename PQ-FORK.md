@@ -750,7 +750,7 @@ Retired or changed by the port of the base reward total and the handover (r614, 
     `processSlotsAcross_exists_ok_of_chain_pqMainnet` derives `PqEpochsOpen` at each cached boundary, both in the block history and in the final slot advance.
     `ScenarioEnds` keeps the legacy signer condition only before PQ.
     From PQ it requires the candidate stake floor, the absolute 13 ETH floor and `PreviousActiveWithin` at 19,456 ETH.
-    Only the candidate floor also applies before and after each PQ block.
+    Only the candidate floor is assumed before each PQ block; a successful block preserves it.
     Supply and shared potential use the same extra epoch allowance: 10,884,609,863,680 Gwei for the orbit plus 6,518,894,144 Gwei for the ordinary excess.
     The scaled-orbit root also counts the excess before scaling: the per-scale ceiling is 30,814,898,240 Gwei.
     The absolute 13 ETH floor at cached PQ epoch ends bounds the checked numerator; active stake on mainnet is about 34 million ETH.
