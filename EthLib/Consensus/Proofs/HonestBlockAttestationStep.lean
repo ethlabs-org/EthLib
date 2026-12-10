@@ -87,22 +87,21 @@ theorem processAttestation_collectedGroup {budget scoreBound : Nat} {config : Co
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
     (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
     (holds : WithinBudget budget scoreBound t)
-    -- The members name validators of the registry (PQ validation reads XMSS registrations, not
-    -- the registry, so the range is a premise).
-    (membersInside : ∀ m ∈ members, m.attesterIndex.toNat < t.validators.data.size)
+    -- The attesting sets name registry positions, so the attesters do: PQ validation reads XMSS
+    -- registrations, not the registry.
+    (inRange : AttestingSetsInRange t)
     (participation : ParticipationMatches t)
     (pqRoom : BaseRewardRoom t)
     -- With the target's set `(C, K)` and `B = baseRewardCeiling`: `B * C` fits when an attester
-    -- is in the orbit, and the budget plus `64 * max B (B * C / K)` per attester fits.
+    -- is in the orbit, and the budget plus `64 * max B (B * C / K)` per member fits.
     (fits : ∀ attestingSet attesters,
       getAttestingSet t (by decide) data.target.epoch = .ok attestingSet →
       getAttestingIndices t a = .ok attesters →
       (∃ attester ∈ attesters, attestingSet.orbit.data.contains attester = true) →
       preset.baseRewardCeiling * attestingSet.orbitCandidateCount.toNat < 2 ^ 64)
-    (room : ∀ attestingSet attesters,
+    (room : ∀ attestingSet,
       getAttestingSet t (by decide) data.target.epoch = .ok attestingSet →
-      getAttestingIndices t a = .ok attesters →
-      budget + attesters.length * (64 * max preset.baseRewardCeiling
+      budget + members.length * (64 * max preset.baseRewardCeiling
         (preset.baseRewardCeiling * attestingSet.orbitCandidateCount.toNat /
           attestingSet.orbit.data.size)) < 2 ^ 64)
     (recent : data.target.epoch = getPreviousEpoch t ∨ data.target.epoch = getCurrentEpoch t)
@@ -128,18 +127,24 @@ theorem processAttestation_collectedGroup {budget scoreBound : Nat} {config : Co
     (group.transport kept).reads holds.within positions signatureBudget few slotEpoch
       payload
   subst sameData
-  -- The attesters are the members' indices, so they are validators of the registry.
+  -- The attesters are members of the attesting set, so validators of the registry.
   have attestersInside : ∀ attesters, getAttestingIndices t a = .ok attesters →
-      ∀ attester ∈ attesters, attester.toNat < t.validators.data.size := by
-    intro attesters attestersOk attester member
+      ∀ attester ∈ attesters, attester.toNat < t.validators.data.size :=
+    fun _ attestersOk _ member => lt_size_of_mem_getActiveValidatorIndices inRange
+      (mem_getActiveValidatorIndices_of_getAttestingIndices attestersOk member)
+  -- The attesters are the members, in order of index, so there are as many.
+  have counted : ∀ attesters, getAttestingIndices t a = .ok attesters →
+      attesters.length = members.length := by
+    intro attesters attestersOk
     rw [indicesOk, Except.ok.injEq] at attestersOk
     subst attestersOk
-    obtain ⟨m, mIn, rfl⟩ := List.mem_map.mp member
-    exact membersInside m (List.mem_mergeSort.mp mIn)
+    simp only [List.length_map, List.length_mergeSort]
   obtain ⟨after, processed, flags⟩ := processAttestation_exists_ok_of_pq_inside (by decide)
     parentSlot roots (fun _ => gloasRoots) slotRoom increment scaled holds participation
     attestersInside pqRoom fits
-    room recent slotEpoch past early (fun before => absurd before (by decide)) committeesOk source
+    (fun attestingSet attesters read attestersOk => by
+      rw [counted attesters attestersOk]
+      exact room attestingSet read) recent slotEpoch past early (fun before => absurd before (by decide)) committeesOk source
     (fun _ same => payloadIndex same) paid valid proposer
   refine ⟨after, processed, indicesOk, fun rooted m mIn => ?_⟩
   exact flags _ indicesOk rooted m.attesterIndex

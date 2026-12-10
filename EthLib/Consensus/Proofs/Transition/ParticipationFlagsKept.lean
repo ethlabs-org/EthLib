@@ -29,11 +29,12 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
 /-! ## Flags kept forward -/
 
 /-- One flag of one attester keeps each flag already set. -/
-private theorem addFlagReward_keeps {total : Gwei} {earned : List UInt64}
+private theorem addFlagReward_keeps {total : Gwei} {earned : List UInt64} {target : Epoch}
     {index : ValidatorIndex} {flags flags' : ParticipationFlags} {numerator numerator' : Gwei}
     {flag kept : Fin PARTICIPATION_FLAG_WEIGHTS.length}
     (computed :
-      addFlagReward state total earned index (flags, numerator) flag = .ok (flags', numerator'))
+      addFlagReward state total earned target index (flags, numerator) flag =
+        .ok (flags', numerator'))
     (set : hasFlag flags kept.val.toUInt64 = true) :
     hasFlag flags' kept.val.toUInt64 = true := by
   unfold addFlagReward at computed
@@ -50,11 +51,11 @@ private theorem addFlagReward_keeps {total : Gwei} {earned : List UInt64}
     exact set
 
 /-- One attester keeps the size of the list of flags and each flag already set. -/
-theorem addAttesterFlags_keeps {total : Gwei} {earned : List UInt64}
+theorem addAttesterFlags_keeps {total : Gwei} {earned : List UInt64} {target : Epoch}
     {index : ValidatorIndex} {participation updated : EpochParticipation preset fork}
     {numerator numerator' : Gwei}
     (computed :
-      addAttesterFlags state total earned (participation, numerator) index =
+      addAttesterFlags state total earned target (participation, numerator) index =
         .ok (updated, numerator')) :
     updated.data.size = participation.data.size ∧
       ∀ (position : Nat) (kept : Fin PARTICIPATION_FLAG_WEIGHTS.length),

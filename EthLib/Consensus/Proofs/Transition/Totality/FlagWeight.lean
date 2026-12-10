@@ -229,15 +229,16 @@ theorem advanceSlot_flagsKept {state after : BeaconState preset fork}
     rw [← UInt64.toNat_inj, UInt64.toNat_div, UInt64.toNat_div]
     exact nextSlot_epoch_of_inside run.next_toNat notZero
   have active : ∀ s : BeaconState preset fork, s.validators = state.validators →
-      s.attesterRecords = state.attesterRecords →
+      s.attestingSets = state.attestingSets →
       s.slot = run.next → getTotalActiveBalance s = getTotalActiveBalance state := by
-    intro s validators records slot
+    intro s validators sets slot
     have same : getCurrentEpoch s = getCurrentEpoch state := by
       simp only [getCurrentEpoch, slot, epoch]
+    -- From PQ the active indices read the attesting sets, which the slot keeps.
     unfold getTotalActiveBalance getActiveValidatorIndicesChecked getTotalBalance
     rw [same]
-    unfold getActiveValidatorIndices getAttesterIndices isAttestingValidator getAttesterRecord?
-    rw [validators, records]
+    unfold getAttestingSet
+    rw [validators, sets]
   refine ⟨rfl, epoch, rfl, rfl, ?_, ?_, fun _ => rfl⟩
   · apply active <;> rfl
   · unfold blockPerIncrement

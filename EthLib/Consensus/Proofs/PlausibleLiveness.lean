@@ -92,6 +92,8 @@ private theorem exists_epochStage
       run.Honest config honest payloadVote key → run.BlocksAt proposals →
       (getCurrentEpoch w.state).toNat ≤ (getCurrentEpoch x.state).toNat + 2 →
         ContinuationConditions config honest payloadVote key proposals gap w)
+    -- From PQ the members of the attesting sets of `x` are positions of its registry.
+    (inRange : AttestingSetsInRange x.state)
     (pre : Run config .bls x s) (honestPre : pre.Honest config honest payloadVote key)
     (blocksPre : pre.BlocksAt proposals)
     (low : (getCurrentEpoch x.state).toNat < (getCurrentEpoch s.state).toNat)
@@ -112,7 +114,8 @@ private theorem exists_epochStage
     omega
   have altairS : .altair ≤ s.fork := Nat.le_trans altair (fork_le_of_chainSteps pre.chainSteps)
   -- The conditions of the continuation give the slot steps and the honest blocks of the epoch.
-  refine exists_epochContinuation (gap := gap) positive parameters.lookahead altairS first fresh
+  refine exists_epochContinuation (gap := gap) positive parameters.lookahead
+    (pre.attestingSetsInRange inRange) altairS first fresh
     ?_ ?_ ?_
   · -- Each slot step of the epoch is a slot step of a continuation from `x`.
     intro w run honestRun blocksRun same
@@ -143,7 +146,7 @@ A run from a genesis state `g` reaches `x`, from Altair, in an epoch `e` past th
 
 The preset meets the parameters of accountable safety and of the honest block.
 
-The seed lookahead reaches two epochs.
+The seed lookahead reaches two epochs, and at least one epoch past the least seed lookahead.
 
 The guard of the a priori drift holds at `x` through `e + 2`.
 
@@ -187,6 +190,9 @@ theorem plausible_liveness_beacon
     (committeesPositive : 0 < preset.MAX_COMMITTEES_PER_SLOT)
     -- A seed lookahead of two epochs fixes the activity of `e + 1` and `e + 2` at `x`.
     (lookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- From PQ the run keeps its attesting sets well formed, which needs this fit
+    -- (`Preset.seedLookahead_mainnet`, `_minimal`).
+    (seedLookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {g x : ForkedBeaconState preset} (shared : Run config .bls g x)
     (genesis : Genesis (config := config) (checks := .bls) g)
     (altair : .altair ≤ x.fork) (late : 1 ≤ (getCurrentEpoch x.state).toNat)
@@ -234,6 +240,7 @@ theorem plausible_liveness_beacon
     have := roots.twoSlots
     omega
   have invariantX := Run.invariant (Genesis.invariant genesis) shared
+  have inRangeX := shared.attestingSetsInRange (.of_lt (by rw [genesis.phase0]; decide) _)
   -- The extension runs to the end of the epoch, then through two more epochs.
   --
   -- Empty slots lead from `x` to the first slot of the next epoch.
@@ -253,7 +260,7 @@ theorem plausible_liveness_beacon
   obtain ⟨z1, q1, honestQ1, blocksQ1, forkZ1, epochZ1, lastZ1, behindZ1, justifiedZ1, bitsZ1,
       gatheredZ1⟩ :=
     exists_epochStage parameters roots periodFits increment scaled incrementLe inclusion
-      committeesPositive altair covered continuation r1 honest1 blocks1 (by omega)
+      committeesPositive altair covered continuation inRangeX r1 honest1 blocks1 (by omega)
       (by omega) first1 fresh1 notDue1
   have epochZ1Nat : (getCurrentEpoch z1.state).toNat = (getCurrentEpoch x.state).toNat + 1 := by
     rw [epochZ1, epoch1]
@@ -280,7 +287,7 @@ theorem plausible_liveness_beacon
   obtain ⟨z2, q2, honestQ2, blocksQ2, forkZ2, epochZ2, lastZ2, behindZ2, justifiedZ2, bitsZ2,
       gatheredZ2⟩ :=
     exists_epochStage parameters roots periodFits increment scaled incrementLe inclusion
-      committeesPositive altair covered continuation (r1.append (q1.snoc (.slot ok1)))
+      committeesPositive altair covered continuation inRangeX (r1.append (q1.snoc (.slot ok1)))
       honest2 blocks2 (by omega) (by omega) first2 fresh2 ((Step.slot ok1).notDue_of_fresh fresh2)
   have epochZ2Nat : (getCurrentEpoch z2.state).toNat = (getCurrentEpoch x.state).toNat + 2 := by
     rw [epochZ2, epoch2]
@@ -367,8 +374,9 @@ theorem plausible_liveness_beacon
       omega
     · exact ⟨(honest3.vote_fresh invariantX (votesOf new).1).2.1,
         (honestTail.vote_fresh invariant1 (votesOf new).2).2.2⟩
-    · exact honest3.vote_eq invariantX parameters.lookahead room (votesOf one).1 (votesOf two).1
-        same
+    · exact honest3.vote_eq seedLookahead
+        (shared.attestingSetsWellFormed seedLookahead (.of_lt (by rw [genesis.phase0]; decide) _))
+        parameters.lookahead room (votesOf one).1 (votesOf two).1 same
     · exact honest3.source_le invariantX (votesOf one).1 (votesOf two).1 before
 
 end EthLib.Consensus
