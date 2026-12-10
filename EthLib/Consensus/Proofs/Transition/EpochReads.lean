@@ -100,7 +100,8 @@ theorem getTotalActiveBalance_toNat_of_lt_pq {fork : Fork} {state : BeaconState 
       rw [Bool.eq_iff_iff, List.any_eq_true, activeIff]
       constructor
       · rintro ⟨x, member, equal⟩
-        have := (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mp member
+        have := (mem_iff_of_getActiveValidatorIndicesChecked_ok
+          (AttestingSetsInRange.of_lt before state) checked).mp member
         rw [beq_iff_eq] at equal
         rw [equal] at this
         simpa only [plain] using this
@@ -108,7 +109,8 @@ theorem getTotalActiveBalance_toNat_of_lt_pq {fork : Fork} {state : BeaconState 
         have fits := lt_of_getActiveValidatorIndicesChecked_ok before checked found active
         have same : j.toUInt64.toNat = j := by
           rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' fits]
-        refine ⟨j.toUInt64, (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mpr
+        refine ⟨j.toUInt64, (mem_iff_of_getActiveValidatorIndicesChecked_ok
+          (AttestingSetsInRange.of_lt before state) checked).mpr
           ⟨validator, by rw [same]; exact found, by rw [plain]; exact active⟩, ?_⟩
         rw [beq_iff_eq, same]
     rw [getElem?_markIndices]
@@ -204,7 +206,7 @@ It is at most the effective balance of all validators active then, in whole incr
 
 A balance below one increment is read as one increment. -/
 private theorem getTotalBalance_increments_le {fork : Fork} {state : BeaconState preset fork}
-    (within : state.RegistryWithinLimit)
+    (before : fork < .pq) (within : state.RegistryWithinLimit)
     {indices : List ValidatorIndex} {balance : Gwei}
     (weighed : getTotalBalance state indices = .ok balance)
     (active : ∀ index ∈ indices, index ∈ getActiveValidatorIndices state (getPreviousEpoch state)) :
@@ -231,8 +233,10 @@ private theorem getTotalBalance_increments_le {fork : Fork} {state : BeaconState
     · rename_i listed
       obtain ⟨index, member, named⟩ := List.any_eq_true.mp listed
       obtain ⟨validator, found, isActive⟩ :=
-        (mem_getActiveValidatorIndices within).mp (active index member)
-      have plain := isActiveValidator_of_isAttestingAtFork found isActive
+        (mem_getActiveValidatorIndices within (AttestingSetsInRange.of_lt before state)).mp
+          (active index member)
+      have plain := isActiveValidator_of_isAttestingAtFork
+        (fun pq => absurd pq (Nat.not_le_of_lt before)) found isActive
       rw [beq_iff_eq] at named
       rw [named] at found
       have activeAt : isActiveAt state (getPreviousEpoch state) j = true :=
@@ -263,7 +267,8 @@ The base reward is any bound on each successful read of it at the validator.
 That needs a registry within its limit. -/
 private theorem processRewardsAndPenalties_balance_le_of_altair
     {fork : Fork} {state : BeaconState preset fork}
-    {after : BeaconState preset fork} (altair : .altair ≤ fork) (within : state.RegistryWithinLimit)
+    {after : BeaconState preset fork} (altair : .altair ≤ fork) (before : fork < .pq)
+    (within : state.RegistryWithinLimit)
     (computed : processRewardsAndPenalties config state = .ok after)
     (j : Nat) (inside : j < state.validators.data.size)
     {base : ℕ} (based : ∀ total reward, getBaseRewardTotal config state = .ok total →
@@ -300,8 +305,10 @@ private theorem processRewardsAndPenalties_balance_le_of_altair
   · rw [processRewardsAndPenalties_genesis config genesis] at computed
     cases computed
     exact ⟨Nat.le_add_right _ _, (Nat.le_add_right _ _).trans (Nat.le_add_right _ _)⟩
-  obtain ⟨flagDeltas, inactivityDeltas, flagged, penalized, balances⟩ :=
+  obtain ⟨raw, flagDeltas, inactivityDeltas, flagged, -, plain, penalized, balances⟩ :=
     processRewardsAndPenalties_balances_of_altair altair genesis computed
+  -- Before PQ the applied flag deltas are the raw ones, unscaled.
+  obtain rfl := plain (Nat.not_le_of_lt before)
   have finRange : List.finRange PARTICIPATION_FLAG_WEIGHTS.length =
       [⟨0, by decide⟩, ⟨1, by decide⟩, ⟨2, by decide⟩] := rfl
   rw [finRange] at flagged
@@ -344,7 +351,7 @@ private theorem processRewardsAndPenalties_balance_le_of_altair
         (getPreviousEpoch state) = .ok participants)
       (weighed : getTotalBalance state participants = .ok weight) :
       weight.toNat / inc ≤ num :=
-    getTotalBalance_increments_le within weighed fun index member =>
+    getTotalBalance_increments_le before within weighed fun index member =>
       (mem_getUnslashedParticipatingIndices listed index member).1
   -- One flag earns at most its weight of the base reward, scaled by the two balances.
   have flagReward {flag : Fin PARTICIPATION_FLAG_WEIGHTS.length}
@@ -463,7 +470,8 @@ The base reward is any bound on each successful read of it at the validator, bef
 theorem processRewardsAndPenalties_balance_le_of_inactivityUpdates
     {fork : Fork}
     {state scored after : BeaconState preset fork} (altair : .altair ≤ fork)
-    (within : state.RegistryWithinLimit)
+    -- Before PQ: from PQ the flag deltas of the orbit are scaled, which this envelope omits.
+    (before : fork < .pq) (within : state.RegistryWithinLimit)
     (updated : processInactivityUpdates config state altair = .ok scored)
     (computed : processRewardsAndPenalties config scored = .ok after)
     (j : Nat) (inside : j < state.validators.data.size)
@@ -532,7 +540,7 @@ theorem processRewardsAndPenalties_balance_le_of_inactivityUpdates
       getBaseReward scored t j.toUInt64 = getBaseReward state t j.toUInt64 := by
     unfold getBaseReward getValidator
     simp only [validators]
-  have core := processRewardsAndPenalties_balance_le_of_altair altair within' computed j
+  have core := processRewardsAndPenalties_balance_le_of_altair altair before within' computed j
     (by rw [validators]; exact inside) (base := base) fun t reward totalOk read =>
       based t reward (totalSame ▸ totalOk) (baseSame t ▸ read)
   dsimp only at core
