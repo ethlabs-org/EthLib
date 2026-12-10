@@ -98,17 +98,15 @@ structure EpochDraws (config : Config) (checks : SignatureChecks)
         ∀ members, slotCommitteeMembers moved slot = .ok members →
           ∃ index ∈ members, ∃ validator, getValidator moved index = .ok validator ∧
             validator.effectiveBalance.toNat = drawCap preset fork
-  /-- From PQ, the draws of the payload committees of that epoch end, a premise as above. -/
-  ptcPq : .pq ≤ fork → ∀ moved,
-    run (action config checks) (readyStages ++ [.syncCommittees, .proposerLookahead]) state =
-        .ok moved →
-      PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)
-  /-- From Gloas, the state that the payload committees read holds unique attester records.
+  /-- From PQ, the draws of the payload committees of that epoch end, a premise as above.
 
-  Before PQ it holds none; from PQ, L1's `RecordsWellFormed.unique` gives it. -/
-  ptcUnique : .glamsterdam ≤ fork → ∀ moved,
-    run (action config checks) (readyStages ++ [.syncCommittees, .proposerLookahead]) state =
-        .ok moved → moved.AttesterRecordsUnique
+  From PQ the window draws after the attesting-set update, which writes the set of that epoch, so
+  the draws read the state after it. -/
+  ptcPq : .pq ≤ fork → ∀ updated,
+    run (action config checks)
+        (readyStages ++ [.syncCommittees, .proposerLookahead, .attestingSetUpdate]) state =
+      .ok updated →
+      PtcDrawsEnd updated (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)
 
 /-- The draws of the upgrade from the fork of a state stop at a validator at the cap.
 
@@ -229,8 +227,8 @@ structure EpochDrawsEnd (config : Config) (checks : SignatureChecks)
         validator.effectiveBalance.toNat ≤ drawCap preset fork) →
       synced.validators.data.size ≤ 2 ^ 40 →
       ProposersDrawEnd synced (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)
-  /-- From Gloas, the draws of the payload committees of that epoch end. -/
-  ptc : .glamsterdam ≤ fork → ∀ moved,
+  /-- From Gloas before PQ, the draws of the payload committees of that epoch end. -/
+  ptc : .glamsterdam ≤ fork ∧ fork < .pq → ∀ moved,
     run (action config checks) (readyStages ++ [.syncCommittees, .proposerLookahead]) state =
         .ok moved →
       -- No effective balance is above the cap of the draw.
@@ -243,10 +241,18 @@ structure EpochDrawsEnd (config : Config) (checks : SignatureChecks)
       moved.validators.data.size ≤ 2 ^ 40 →
       (ptcSize preset fork).toNat * moved.validators.data.size < 2 ^ 64 →
       PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)
-  /-- From Gloas, the state that the payload committees read holds unique attester records. -/
-  ptcUnique : .glamsterdam ≤ fork → ∀ moved,
-    run (action config checks) (readyStages ++ [.syncCommittees, .proposerLookahead]) state =
-        .ok moved → moved.AttesterRecordsUnique
+  /-- From PQ, the draws of the payload committees of that epoch end on the state after the
+  attesting-set update, which holds the set of that epoch. -/
+  ptcPq : .pq ≤ fork → ∀ updated,
+    run (action config checks)
+        (readyStages ++ [.syncCommittees, .proposerLookahead, .attestingSetUpdate]) state =
+      .ok updated →
+      -- No effective balance is above the cap of the draw, and the registry fits the shuffle.
+      (∀ validator ∈ updated.validators.data,
+        validator.effectiveBalance.toNat ≤ drawCap preset fork) →
+      updated.validators.data.size ≤ 2 ^ 40 →
+      (ptcSize preset fork).toNat * updated.validators.data.size < 2 ^ 64 →
+      PtcDrawsEnd updated (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)
 
 /-- The draws of the upgrade from the fork of a state end, under the bounds that it reads.
 
@@ -349,9 +355,30 @@ def DrawsEnd (config : Config) (checks : SignatureChecks) (forked : ForkedBeacon
     ((reached.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot reached.state = .ok cached → EpochDrawsEnd config checks cached) ∧
     -- The upgrades due at the next slot read the states they pass through.
+    --
+    -- The upgrade to PQ is not among them: a run reads its success from `PqUpgradesOk`.
+    ∀ advanced, advanceSlot config checks reached.state = .ok advanced →
+      ∀ upgrading, UpgradesPass config checks ⟨reached.fork, advanced⟩ upgrading →
+        upgradeDue config upgrading = true → upgrading.fork ≠ .hegota → UpgradeDrawsEnd upgrading
+
+/-- `DrawsEnd` with the draws of the upgrade to PQ as well.
+
+It implies `DrawsEnd`, for callers that state the draws of every upgrade. -/
+def DrawsEndAll (config : Config) (checks : SignatureChecks) (forked : ForkedBeaconState preset)
+    (count : Nat) : Prop :=
+  ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
+    ((reached.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+      ∀ cached, processSlot reached.state = .ok cached → EpochDrawsEnd config checks cached) ∧
     ∀ advanced, advanceSlot config checks reached.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨reached.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true → UpgradeDrawsEnd upgrading
+
+/-- The draws of every upgrade include those of every upgrade but the one to PQ. -/
+theorem DrawsEndAll.drawsEnd {forked : ForkedBeaconState preset} {count : Nat}
+    (draws : DrawsEndAll config checks forked count) : DrawsEnd config checks forked count :=
+  fun steps lt reached advanced =>
+    ⟨(draws steps lt reached advanced).1, fun next ok upgrading pass due _ =>
+      (draws steps lt reached advanced).2 next ok upgrading pass due⟩
 
 /-- Each state from Gloas that a run of slots reaches before its end is sized, so it has a root.
 
@@ -389,7 +416,8 @@ theorem EpochDraws.drawsEnd {state : BeaconState preset fork} (fits : DrawFits p
     (draws : EpochDraws config checks state) : EpochDrawsEnd config checks state where
   keys := draws.keys
   sync during boundary ready ran capped few room :=
-    SyncDrawEnds.of_atCap fits capped (BeaconState.attesterRecordsUnique_of_lt during.2 ready)
+    SyncDrawEnds.of_atCap fits capped (AttestingSetsWellFormed.of_lt during.2 ready).nodup
+      (AttestingSetsWellFormed.of_lt during.2 ready).inRange
       (attestingWitness_of_lt during.2 few (draws.sync during boundary ready ran)) few room
   proposers fulu synced ran capped few := by
     by_cases pq : .pq ≤ fork
@@ -397,13 +425,12 @@ theorem EpochDraws.drawsEnd {state : BeaconState preset fork} (fits : DrawFits p
     obtain ⟨validator, member, active, unslashed, atCap⟩ :=
       draws.proposers ⟨fulu, Nat.lt_of_not_le pq⟩ synced ran
     exact ProposersDrawEnd.of_atCap fits capped
-      ⟨validator, member, active, unslashed, fun late => absurd late pq, atCap⟩ few
-  ptc gloas moved ran capped few room := by
-    by_cases pq : .pq ≤ fork
-    · exact draws.ptcPq pq moved ran
-    exact PtcDrawsEnd.of_atCap fits capped (draws.ptc ⟨gloas, Nat.lt_of_not_le pq⟩ moved ran)
-      few room (draws.ptcUnique gloas moved ran)
-  ptcUnique := draws.ptcUnique
+      ⟨validator, member, active, unslashed, atCap⟩ few
+  ptc during moved ran capped few room :=
+    PtcDrawsEnd.of_atCap fits capped (draws.ptc during moved ran) few room
+      (AttestingSetsWellFormed.of_lt during.2 moved).nodup
+      (AttestingSetsWellFormed.of_lt during.2 moved).inRange
+  ptcPq pq updated ran _ _ _ := draws.ptcPq pq updated ran
 
 /-- The draws of an upgrade end when each meets a validator at the cap of its fork.
 
@@ -419,7 +446,8 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
     obtain ⟨keys, full⟩ := draws
     -- Before PQ, activity at the fork is plain activity.
     exact ⟨keys, fun capped few room => SyncDrawEnds.of_atCap (fits _) capped
-      (BeaconState.attesterRecordsUnique_of_lt (by decide) pre)
+      (AttestingSetsWellFormed.of_lt (by decide) pre).nodup
+      (AttestingSetsWellFormed.of_lt (by decide) pre).inRange
       (attestingWitness_of_lt (by decide) few full) few room⟩
   | pectra =>
     -- Before Gloas no candidate is dropped for being slashed.
@@ -429,7 +457,7 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
         -- Before PQ, activity at the fork is plain activity.
         exact ⟨validator, member,
           (by rw [isActiveValidatorAtFork_before_pq (by decide)]; exact active),
-          fun gloas => absurd gloas (by decide), fun pq => absurd pq (by decide), atCap⟩)
+          fun gloas => absurd gloas (by decide), atCap⟩)
       few
   | fusaka =>
     exact fun offset le capped few room =>
@@ -437,7 +465,8 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
       PtcDrawsEnd.of_atCap (fits _) capped (draws offset le) few (by
         have early : ¬ Fork.pq ≤ Fork.fusaka := by decide
         simpa [ptcSize, early] using room)
-        (BeaconState.attesterRecordsUnique_of_lt (by decide) pre)
+        (AttestingSetsWellFormed.of_lt (by decide) pre).nodup
+        (AttestingSetsWellFormed.of_lt (by decide) pre).inRange
   | glamsterdam => exact draws
   | hegota =>
     exact ⟨draws.1, fun delay out outOk offset le _ _ _ post validators mixes registrations =>
@@ -451,7 +480,7 @@ theorem DrawsAtCap.drawsEnd {forked : ForkedBeaconState preset} {count : Nat}
     (fits : ∀ fork, DrawFits preset fork) (draws : DrawsAtCap config checks forked count) :
     DrawsEnd config checks forked count := fun steps lt reached advanced =>
   ⟨fun last cached ok => ((draws steps lt reached advanced).1 last cached ok).drawsEnd (fits _),
-    fun next ok upgrading pass due =>
+    fun next ok upgrading pass due _ =>
       ((draws steps lt reached advanced).2 next ok upgrading pass due).drawsEnd fits⟩
 
 /-! ## The signers of the first two epochs -/
@@ -640,8 +669,7 @@ theorem runHypotheses_of_quiet {state : BeaconState preset .phase0} {count : Nat
       fun during => absurd during.1 (by decide : ¬ Fork.fusaka ≤ .phase0),
       fun pq => absurd pq (by decide : ¬ Fork.pq ≤ .phase0),
       fun during => absurd during.1 (by decide : ¬ Fork.glamsterdam ≤ .phase0),
-      fun pq => absurd pq (by decide : ¬ Fork.pq ≤ .phase0),
-      fun gloas => absurd gloas (by decide : ¬ Fork.glamsterdam ≤ .phase0)⟩, ?_⟩
+      fun pq => absurd pq (by decide : ¬ Fork.pq ≤ .phase0)⟩, ?_⟩
     intro advanced advancedOk upgrading passes due
     have slot : advanced.slot.toNat = ended.slot.toNat + 1 := advanceSlot_slot advancedOk
     have notDue : upgradeDue config (⟨.phase0, advanced⟩ : ForkedBeaconState preset) = false :=

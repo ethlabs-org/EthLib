@@ -196,13 +196,18 @@ theorem Ledger.zero_right {fork : Fork} {s u t : BeaconState preset fork}
 
 /-- Two states agree on the total when they agree on the active indices and the effective balances.
 
-The active indices are those of the current epoch: from PQ the attesting set. -/
+The active indices are those of the current epoch: from PQ the attesting set.
+
+From PQ its members must be positions of the earlier registry.
+
+Before PQ that holds by `.of_lt`. -/
 theorem activeBalanceTotal_eq {fork : Fork} {a s : BeaconState preset fork}
     (epoch : getCurrentEpoch s = getCurrentEpoch a)
     (indices : getActiveValidatorIndices s (getCurrentEpoch a) =
       getActiveValidatorIndices a (getCurrentEpoch a))
     (kept : EffectiveKept a s)
-    (size : a.validators.data.size ≤ s.validators.data.size) :
+    (size : a.validators.data.size ≤ s.validators.data.size)
+    (inRange : AttestingSetsInRange a) :
     activeBalanceTotal s = activeBalanceTotal a := by
   unfold activeBalanceTotal
   rw [epoch, indices, sumMarked_eq_sum, sumMarked_eq_sum]
@@ -210,7 +215,7 @@ theorem activeBalanceTotal_eq {fork : Fork} {a s : BeaconState preset fork}
   -- Each index names a position of the earlier registry.
   have below := fun (index : ValidatorIndex)
       (member : index ∈ getActiveValidatorIndices a (getCurrentEpoch a)) =>
-    lt_size_of_mem_getActiveValidatorIndices member
+    lt_size_of_mem_getActiveValidatorIndices inRange member
   obtain ⟨extra, grown⟩ := Nat.exists_eq_add_of_le size
   rw [grown, List.range_add, List.map_append, List.sum_append]
   -- The positions past the earlier registry are not marked.
@@ -239,6 +244,17 @@ theorem activeBalanceTotal_eq {fork : Fork} {a s : BeaconState preset fork}
   split
   · exact kept j inside
   · rfl
+
+/-- Before PQ, two states agree on the total when they agree on the active indices and the
+effective balances. -/
+theorem activeBalanceTotal_eq_of_lt {fork : Fork} {a s : BeaconState preset fork}
+    (before : fork < .pq) (epoch : getCurrentEpoch s = getCurrentEpoch a)
+    (indices : getActiveValidatorIndices s (getCurrentEpoch a) =
+      getActiveValidatorIndices a (getCurrentEpoch a))
+    (kept : EffectiveKept a s)
+    (size : a.validators.data.size ≤ s.validators.data.size) :
+    activeBalanceTotal s = activeBalanceTotal a :=
+  activeBalanceTotal_eq epoch indices kept size (.of_lt before a)
 
 /-- A successful read of the participant reward of the sync committee at a state. -/
 def SyncRewardRead {fork : Fork} (a : BeaconState preset fork) : Prop :=
@@ -521,7 +537,8 @@ theorem lives_processDeposit {before : fork < .hegota} {deposit : Deposit}
     simpa [addValidatorToRegistry_validators_eq_push added, Array.getElem?_push,
       Nat.ne_of_lt inside] using found
   · -- Before Electra the deposit raises a balance or adds a validator at the end.
-    rcases applyPendingDeposit_cases pending with rfl | ⟨_, raised⟩ | ⟨-, added⟩
+    rcases applyPendingDeposit_cases_of_lt_pq (Nat.lt_trans before (by decide)) pending with
+      rfl | ⟨_, raised⟩ | ⟨-, added⟩
     · exact found
     · rw [increaseBalance_validators raised]
       exact found
@@ -1310,7 +1327,8 @@ theorem ledger_processDeposit {before : fork < .hegota} {deposit : Deposit}
     exact ⟨by simp [zero], by omega⟩
   · -- Before Electra the deposit applies at once.
     have notElectra : ¬.pectra ≤ fork := Nat.not_le_of_lt early
-    rcases applyPendingDeposit_cases pending with same | ⟨index, raised⟩ | ⟨-, added⟩
+    rcases applyPendingDeposit_cases_of_lt_pq (Nat.lt_trans early (by decide)) pending with
+      same | ⟨index, raised⟩ | ⟨-, added⟩
     · exact nothing (unchanged same)
     · -- A known key: its balance rises by the amount.
       refine ⟨index, deposit.data.amount.toNat, Ledger.of_append
@@ -1432,11 +1450,6 @@ private theorem Ledger.switch {electra : .pectra ≤ fork} {i : ValidatorIndex}
     (fresh : hasCompoundingWithdrawalCredential validator = false)
     (computed : switchToCompoundingValidator s electra i = .ok t) : Ledger s t ∅ {i} 0 0 0 := by
   obtain ⟨run, after⟩ := switchToCompoundingValidator_steps computed
-    fun v read path => by
-      rw [getValidator_eq_ok_iff, found, Option.some.injEq] at read
-      subst read
-      rw [fresh] at path
-      exact Bool.false_ne_true path.2
   have read := run.validatorOk
   rw [getValidator_eq_ok_iff, found, Option.some.injEq] at read
   obtain ⟨inside, switched⟩ := setValidator_ok run.switchedOk
@@ -1492,19 +1505,16 @@ theorem ledger_processConsolidationRequest {electra : .pectra ≤ fork}
     {request : ConsolidationRequest}
     (computed : processConsolidationRequest config s electra request = .ok t) :
     ∃ conv : Finset ValidatorIndex, Ledger s t ∅ conv 0 0 0 ∧ conv.card ≤ 1 := by
-  -- A validator valid for a switch has the execution address prefix, so it does not compound.
-  have fresh : ∀ validator, isValidSwitchToCompoundingRequest s request validator = true →
-      hasCompoundingWithdrawalCredential validator = false := by
-    intro validator valid
-    simp only [isValidSwitchToCompoundingRequest, hasEth1WithdrawalCredential, Bool.and_eq_true,
-      beq_iff_eq] at valid
-    simp [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, valid.1.1.2,
-      ETH1_ADDRESS_WITHDRAWAL_PREFIX, COMPOUNDING_WITHDRAWAL_PREFIX]
-  rcases consolidationRequest_cases computed with rfl | ⟨_, _, switch, switched⟩ |
+  rcases consolidationRequest_cases computed with rfl | ⟨_, source, switch, switched⟩ |
     ⟨_, _, _, _, accepted, queued⟩
   · exact ⟨∅, Ledger.refl _, by simp⟩
-  · exact ⟨_, Ledger.switch switch.found (fresh _ switch.valid) switched,
-      (Finset.card_singleton _).le⟩
+  · have valid := switch.valid
+    simp only [isValidSwitchToCompoundingRequest, hasEth1WithdrawalCredential,
+      Bool.and_eq_true, beq_iff_eq] at valid
+    have fresh : hasCompoundingWithdrawalCredential source = false := by
+      simp [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, valid.1.1.2,
+        ETH1_ADDRESS_WITHDRAWAL_PREFIX, COMPOUNDING_WITHDRAWAL_PREFIX]
+    exact ⟨_, Ledger.switch switch.found fresh switched, (Finset.card_singleton _).le⟩
   · exact ⟨∅, Ledger.consolidate accepted.sourceAt queued, by simp⟩
 
 /-- The deposit requests and then the withdrawal requests of a payload move no balance.
@@ -1937,9 +1947,8 @@ theorem indexKeptLaws : EpochFrameLaws (@IndexKept preset fork) where
   ptcWindow _ _ := rfl
   bookConsolidation _ _ _ _ _ _ _ _ _ := rfl
   -- From PQ, the attester record writes touch only the attester records.
-  recordsPush _ _ _ := rfl
-  recordsPrune _ _ _ _ := rfl
-  recordsSet _ _ _ _ := rfl
+  coreEntryBalance _ _ := rfl
+  attestingSets _ _ := rfl
   preregistrationExpiry _ _ := rfl
   registerDepositIdentity _ _ _ _ _ _ _ := rfl
 

@@ -10,6 +10,9 @@ import EthLib.Consensus.Gossip.ProposerPreferences
 import EthLib.Consensus.Transition.Basic
 import EthLib.Consensus.Transition.Payload
 import EthLib.Consensus.Transition.Requests
+import EthLib.Consensus.Transition.Withdrawals
+import EthLib.Consensus.Exports.Transition
+import EthLib.Networking.Snappy.Block
 
 /-!
 # Known answers through the compiled specification
@@ -163,28 +166,6 @@ def pqXmssVerify (root : System.FilePath) : IO Tally := do
     tally := tally.add case.toString ok
   return tally
 
-/-- The PQ pending-consolidation vectors of the minimal preset: a state before and after the step.
-
-The step must give the bytes of the state after it, from the bytes of the state before it.
--/
-def pqPendingConsolidations (root : System.FilePath) : IO Tally := do
-  let mut tally : Tally := {}
-  let dir := root / "tests/consensus/pq/minimal/pq/epoch_processing/pending_consolidations"
-  for case in ← caseDirs dir do
-    let pre ← IO.FS.readBinFile (case / "pre.ssz")
-    let post ← IO.FS.readBinFile (case / "post.ssz")
-    let ok := match Serialization.Ssz.SszType.deserialize
-        (Consensus.BeaconState Consensus.Preset.minimal .pq) pre with
-      | .error _ => false
-      | .ok state =>
-        match Consensus.processPendingConsolidations state (by decide) with
-        | .error _ => false
-        | .ok after => match Serialization.Ssz.SszType.serialize after with
-          | .ok bytes => bytes == post
-          | .error _ => false
-    tally := tally.add case.toString ok
-  return tally
-
 /-- The cases of one PQ signature check: a state, a signed object and the verdict.
 
 Each case directory holds `pre.ssz`, the signed object in `signed_<kind>.ssz` and a `data.yaml`
@@ -206,6 +187,68 @@ def pqSignatureCases (root : System.FilePath) (kind : String)
 /-- The PQ state of the minimal preset that a case holds, or none when it does not decode. -/
 def pqState (bytes : ByteArray) : Option (Consensus.BeaconState Consensus.Preset.minimal .pq) :=
   (Serialization.Ssz.SszType.deserialize _ bytes).toOption
+
+/-- The minimal configuration with the three values that an attesting set case overrides.
+
+`config.yaml` gives `CORE_SIZE`, `ORBIT_SIZE` and `CONSOLIDATION_CHURN_LIMIT_QUOTIENT`. -/
+def attestingSetConfig (yaml : String) : Option Consensus.Config := do
+  let core ← (← field yaml "CORE_SIZE").toNat?
+  let orbit ← (← field yaml "ORBIT_SIZE").toNat?
+  let quotient ← (← field yaml "CONSOLIDATION_CHURN_LIMIT_QUOTIENT").toNat?
+  return { Consensus.Config.minimal with
+    CORE_SIZE := core.toUInt64, ORBIT_SIZE := orbit.toUInt64,
+    CONSOLIDATION_CHURN_LIMIT_QUOTIENT := quotient.toUInt64 }
+
+/-- The PQ attesting set vectors of the minimal preset (pq-fast/gloas-min-ring b46f3d41e).
+
+Each case holds the state before and after `process_attesting_set_update`.
+
+It also holds the configuration values it overrides.
+
+The step must give the bytes of the state after it, from the bytes of the state before it. -/
+def pqAttestingSetUpdate (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  let dir := root / "tests/consensus/pq/minimal/pq/epoch_processing/attesting_set_update"
+  for case in ← caseDirs dir do
+    let pre ← IO.FS.readBinFile (case / "pre.ssz")
+    let post ← IO.FS.readBinFile (case / "post.ssz")
+    let yaml ← IO.FS.readFile (case / "config.yaml")
+    let ok := match attestingSetConfig yaml, pqState pre with
+      | some config, some state =>
+        match Consensus.processAttestingSetUpdate config state (by decide) with
+        | .error _ => false
+        | .ok after => match Serialization.Ssz.SszType.serialize after with
+          | .ok bytes => bytes == post
+          | .error _ => false
+      | _, _ => false
+    tally := tally.add case.toString ok
+  return tally
+
+/-- The PQ withdrawal vectors of the minimal preset (pq-fast/gloas-min-ring 41b45ffff).
+
+Each case holds the state before and after one `process_withdrawals`.
+
+The step must give the bytes of the state after it, from the bytes of the state before it. -/
+def pqWithdrawals (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  let dir := root / "tests/consensus/pq/minimal/pq/operations/withdrawals"
+  for case in ← caseDirs dir do
+    -- The reference tests of the same handler sit apart, in `pyspec_tests`.
+    if case.fileName == some "pyspec_tests" then continue
+    let pre ← IO.FS.readBinFile (case / "pre.ssz")
+    let post ← IO.FS.readBinFile (case / "post.ssz")
+    let ok := match pqState pre with
+      | some state =>
+        -- From Gloas the step takes no payload.
+        match Consensus.processWithdrawals state (by decide) fun before =>
+            absurd before (by decide) with
+        | .error _ => false
+        | .ok after => match Serialization.Ssz.SszType.serialize after with
+          | .ok bytes => bytes == post
+          | .error _ => false
+      | none => false
+    tally := tally.add case.toString ok
+  return tally
 
 /-- PQ `verify_execution_payload_envelope_signature`, with the real signature checks. -/
 def pqEnvelopeSignature (root : System.FilePath) : IO Tally :=
@@ -231,6 +274,73 @@ def pqTestConfig : Consensus.Config :=
     ALTAIR_FORK_EPOCH := 0, BELLATRIX_FORK_EPOCH := 0, CAPELLA_FORK_EPOCH := 0,
     DENEB_FORK_EPOCH := 0, ELECTRA_FORK_EPOCH := 0, FULU_FORK_EPOCH := 0, GLOAS_FORK_EPOCH := 0,
     HEZE_FORK_EPOCH := 0, PQ_FORK_EPOCH := 0 }
+
+/-- The bytes of an `ssz_snappy` file of a reference test, or none when it does not decompress. -/
+def snappyFile (path : System.FilePath) : IO (Option ByteArray) := do
+  if !(← path.pathExists) then return none
+  return (Networking.Snappy.decompress (← IO.FS.readBinFile path)).toOption
+
+/-- A configuration with the values that a reference test's `config.yaml` overrides.
+
+The PQ ring cases override the attesting set sizes and two delays. -/
+def pqReftestConfig (base : Consensus.Config) (yaml : String) : Consensus.Config :=
+  let get (key : String) (old : UInt64) : UInt64 :=
+    ((field yaml key).bind String.toNat?).map (·.toUInt64) |>.getD old
+  { base with
+    CORE_SIZE := get "CORE_SIZE" base.CORE_SIZE
+    ORBIT_SIZE := get "ORBIT_SIZE" base.ORBIT_SIZE
+    MIN_VALIDATOR_WITHDRAWABILITY_DELAY :=
+      get "MIN_VALIDATOR_WITHDRAWABILITY_DELAY" base.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+    SHARD_COMMITTEE_PERIOD := get "SHARD_COMMITTEE_PERIOD" base.SHARD_COMMITTEE_PERIOD }
+
+/-- The state after one reference-test step, or none when the step fails.
+
+The runner names the kind of step: a block operation, an epoch step or the upgrade. -/
+def pqReftestStep (runner handler : String) (case : System.FilePath) (yaml : String) :
+    IO (Option ByteArray) := do
+  let some pre ← snappyFile (case / "pre.ssz_snappy") | return none
+  let encode {fork : Base.Fork} (state : Consensus.BeaconState Consensus.Preset.minimal fork) :
+      Option ByteArray := (Serialization.Ssz.SszType.serialize state).toOption
+  match runner with
+  | "fork" =>
+    -- The fork tests schedule no fork, and the upgrade takes the Heze state as it is.
+    let config := pqReftestConfig Consensus.Config.minimal yaml
+    let some state := (Serialization.Ssz.SszType.deserialize
+      (Consensus.BeaconState Consensus.Preset.minimal .hegota) pre).toOption | return none
+    match Consensus.upgradeNext config .bls ⟨.hegota, state⟩ with
+    | .ok post => return if h : post.val.fork = .pq then encode (h ▸ post.val.state) else none
+    | .error _ => return none
+  | _ =>
+  let config := pqReftestConfig pqTestConfig yaml
+  let some state := pqState pre | return none
+  match runner with
+  | "operations" =>
+    let operation := (← snappyFile (case / s!"{handler}.ssz_snappy")).getD ByteArray.empty
+    return (Consensus.Exports.runOperation config .bls true handler state operation).toOption.bind
+      encode
+  | "epoch_processing" =>
+    return (Consensus.Exports.runEpochStep config handler state).toOption.bind encode
+  | _ => return none
+
+/-- The reference tests of pq-fast/gloas-min-ring-v2 d1489dc92 that the existing steps run.
+
+Each case holds the state before a step, its input and, when the step succeeds, the state after.
+
+A case agrees when the step gives exactly that state, or fails where no state after is given. -/
+def pqReftests (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  let base := root / "tests/consensus/pq/minimal/pq"
+  for runner in ["operations", "epoch_processing", "fork"] do
+    for handler in ← caseDirs (base / runner) do
+      -- EthLib's own cases of the same runner have no `pyspec_tests` directory.
+      unless ← (handler / "pyspec_tests").pathExists do continue
+      for case in ← caseDirs (handler / "pyspec_tests") do
+        let yaml ← if ← (case / "config.yaml").pathExists then IO.FS.readFile (case / "config.yaml")
+          else pure ""
+        let after ← pqReftestStep runner (handler.fileName.getD "") case yaml
+        let expected ← snappyFile (case / "post.ssz_snappy")
+        tally := tally.add case.toString (after == expected)
+  return tally
 
 /-- The leanXMSS check of the `proposer_preferences` gossip topic.
 
@@ -303,10 +413,11 @@ public def main (args : List String) : IO UInt32 := do
   let b ← KnownAnswers.report "sha256" (KnownAnswers.sha256 root)
   let c ← KnownAnswers.report "kzg-trusted-setup" KnownAnswers.kzgTrustedSetup
   let d ← KnownAnswers.report "pq-xmss-verify" (KnownAnswers.pqXmssVerify root)
-  let e ← KnownAnswers.report "pq-pending-consolidations"
-    (KnownAnswers.pqPendingConsolidations root)
+  let e ← KnownAnswers.report "pq-attesting-set-update" (KnownAnswers.pqAttestingSetUpdate root)
   let f ← KnownAnswers.report "pq-envelope-signature" (KnownAnswers.pqEnvelopeSignature root)
   let g ← KnownAnswers.report "pq-ptc-message-signature" (KnownAnswers.pqPtcMessageSignature root)
   let h ← KnownAnswers.report "pq-proposer-preferences-signature"
     (KnownAnswers.pqProposerPreferencesSignature root)
-  return if a && b && c && d && e && f && g && h then 0 else 1
+  let i ← KnownAnswers.report "pq-withdrawals" (KnownAnswers.pqWithdrawals root)
+  let j ← KnownAnswers.report "pq-reftests" (KnownAnswers.pqReftests root)
+  return if a && b && c && d && e && f && g && h && i && j then 0 else 1

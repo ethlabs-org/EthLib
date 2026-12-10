@@ -10,6 +10,7 @@ import EthLib.Consensus.Proofs.ForkChoice.StoreEntries
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalReads
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.SourceWindowMargin
 import Batteries.Data.UInt
+import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
 
 /-!
 # Proofs: up-to-date honest stores have a head
@@ -326,6 +327,12 @@ private theorem Execution.justifiedState_or_evidence {Δ : ℕ} (sync : e.Synchr
     exact .inl fun w honest k inTime => absurd inTime (Nat.not_le.mpr (some w honest k))
   obtain ⟨u, uHonest, n₀, n₀Time⟩ := some
   have sound : Invariant anchorState := (DirectSafety.run_justified_separated pre genesis).1
+  -- From PQ the anchor, reached from genesis, is in the upgrade epoch or later.
+  have upgraded : .pq ≤ fork →
+      config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot := by
+    intro pq
+    rw [anchorSlot]
+    exact pre.pqForkEpoch_le genesis pq
   rcases e.finalizedFamily_or_historical_evidence anchored start sound anchorSlot anchorBoundary
       slots bounded roots absent parameters genesis pre heldEarly enough terminal uHonest
       n₀Time with chain | evidence
@@ -453,7 +460,11 @@ private theorem Execution.justifiedState_or_evidence {Δ : ℕ} (sync : e.Synchr
     · exact absurd collision noCollision
   rcases vote.accepted_at_next_slot_of_payloadVote anchored start hv hw committees dataSlot
       nextOk arrivalSlot arrivalBound nBound votedKnown notFuture payload
-      receiverRead with
+      receiverRead (vote.upgraded_of_slot dataSlot fun pq => UInt64.le_trans (upgraded pq) (by
+        simpa only [computeEpochAtSlot, UInt64.le_iff_toNat_le, UInt64.toNat_div] using
+          Nat.div_le_div_right (UInt64.le_iff_toNat_le.mp (UInt64.le_trans
+            ((forward v hv n).reachable.anchorSlot_le (UInt64.le_of_eq anchorSlot) headKnown)
+            (dataSlot ▸ notFuture))))) with
     ⟨⟨after, accepted⟩, reads⟩ | collision
   swap
   · exact absurd collision noCollision
@@ -801,6 +812,24 @@ def CheckpointHeadWeightCeiling (cap last : ℕ) : Prop :=
     ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state →
     ((e.world k).state w).HeadWeightAtMost cap state
 
+/-- From PQ the reads of fork choice succeed in honest justified states up to time `last`.
+
+The voters of each such state are read, and each supporter of a held node is active in its epoch.
+
+The unslashed members of its next attesting set weigh at most `2 * 10^17` Gwei.
+
+It is an assumption on the run: `supporters` has no route from PQ yet, see PQ-FORK. -/
+def CheckpointForkChoiceReads (last : ℕ) : Prop :=
+  ∀ w ∈ J, ∀ k (state : BeaconState preset fork), (e.world k).time ≤ last →
+    ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state →
+    .pq ≤ fork →
+      (∃ balances, ((e.world k).state w).forkChoiceBalances config state = .ok balances) ∧
+      ((e.world k).state w).SupportersActive config state ∧
+      ∀ epoch, addChecked (getCurrentEpoch state) 1 = .ok epoch →
+        stake (fun v => balanceAt state v.toNat)
+          ((unslashedBalancesOf state (some (getActiveValidatorIndices state epoch))).map
+            (·.1)).toFinset ≤ 2 * 10 ^ 17
+
 /-- From Gloas, an up-to-date honest store up to `last` has a head.
 
 Otherwise two honest stores collide by `last`, or direct-safety evidence holds.
@@ -835,12 +864,33 @@ theorem Execution.honestHeadsExist_or_evidence_of_gloas {Δ : ℕ} (sync : e.Syn
     -- The bound is `2 * 10^17` Gwei.
     --
     -- Those weights are stakes of sets of its validators that are active or known to equivocate.
-    (heads : CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) last) (first : ℕ) :
+    (heads : CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) last)
+    -- From PQ the seed lookahead and the ring window of the preset keep the attesting sets held.
+    --
+    -- `Preset.seedLookahead_mainnet` and `RingWindow.mainnet` give them.
+    (lookahead : .pq ≤ fork → preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (window : .pq ≤ fork → RingWindow preset)
+    -- From PQ the reads of fork choice succeed in every honest justified state.
+    (reads : CheckpointForkChoiceReads (e := e) last) (first : ℕ) :
     HonestHeadsExist (e := e) first last ∨
     HonestCollision (e := e) last ∨
     HistoricalDirectSafetyEvidence (e := e) pre last := by
   have slots : 0 < config.SLOT_DURATION_MS := UInt64.lt_trans (by decide) weights.slots
   have sound : Invariant anchorState := (DirectSafety.run_justified_separated pre genesis).1
+  -- The run starts at genesis, before PQ, so the anchor's attesting sets are well formed.
+  have genesisBefore : g.fork < .pq := by
+    rw [genesis.phase0]
+    decide
+  have ring : AttestingSetsWellFormed anchorState := by
+    by_cases pq : Fork.pq ≤ fork
+    · exact AttestingSetsWellFormed.of_run_of_lt (lookahead pq) pre genesisBefore
+    · exact .of_lt (Nat.lt_of_not_le pq) _
+  -- From PQ the anchor holds its ring window, and the anchor block is at the anchor state's slot.
+  have anchor : RingHolds anchorState (getCurrentEpoch anchorState).toNat := by
+    by_cases pq : Fork.pq ≤ fork
+    · exact pre.ringHolds (window pq).1 (window pq).2 (.of_lt genesisBefore _ _)
+    · exact .of_lt (Nat.lt_of_not_le pq) _ _
+  have anchorHeld := anchorHeld_of_slot_eq anchor anchorSlot
   -- The store holds the state of its justified checkpoint, through an honest vote for it.
   rcases e.justifiedState_or_evidence sync slots admitted fits prompt votes anchored start
       anchorSlot anchorBoundary signed roots absent bounded parameters genesis pre heldEarly
@@ -865,8 +915,17 @@ theorem Execution.honestHeadsExist_or_evidence_of_gloas {Δ : ℕ} (sync : e.Syn
   obtain ⟨forward, nodes, tree⟩ := e.filteredTree_of_justifiedState anchored start sound slots
     (UInt64.le_of_eq anchorSlot) anchorBoundary fit.seeds history hw k (absent w hw k inTime)
     stateOk
+  -- Before PQ the voters are the unslashed active validators, whose read succeeds.
+  have balancesOk : ∃ balances,
+      ((e.world k).state w).forkChoiceBalances config state = .ok balances := by
+    by_cases pq : Fork.pq ≤ fork
+    · exact (reads w hw k state inTime stateOk pq).1
+    · exact Store.forkChoiceBalances_exists_of_lt (Nat.lt_of_not_le pq) state
   exact Store.getHead_exists_of_gloas gloas forward (UInt64.le_of_eq anchorSlot)
-    (absent w hw k inTime) fit scoreFits weights tree stateOk (within state stateOk) held sound
+    (absent w hw k inTime) fit scoreFits weights tree stateOk (within state stateOk) held ring
+    lookahead window anchor anchorHeld balancesOk
+    (fun pq => (reads w hw k state inTime stateOk pq).2.1 pq)
+    (fun pq => (reads w hw k state inTime stateOk pq).2.2)
     (heads w hw k state inTime stateOk) (registered w hw k state inTime stateOk)
 
 /-- An up-to-date honest store up to `last` has a head, at every fork.
@@ -904,6 +963,10 @@ theorem Execution.honestHeadsExist_or_evidence_of_gated {Δ : ℕ} (sync : e.Syn
     (weights : .glamsterdam ≤ fork → config.HeadWeightsFit preset (2 * 10 ^ 17))
     -- From Gloas the claim also rests on a bound on each weight of the weak-head test.
     (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) last)
+    -- From PQ the preset's seed lookahead and ring window, and the reads of fork choice.
+    (lookahead : .pq ≤ fork → preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (window : .pq ≤ fork → RingWindow preset)
+    (reads : .glamsterdam ≤ fork → CheckpointForkChoiceReads (e := e) last)
     (fit : .glamsterdam ≤ fork → config.CommitteeWindowsFit preset) (first : ℕ) :
     HonestHeadsExist (e := e) first last ∨
     HonestCollision (e := e) last ∨
@@ -911,7 +974,8 @@ theorem Execution.honestHeadsExist_or_evidence_of_gated {Δ : ℕ} (sync : e.Syn
   by_cases gloas : .glamsterdam ≤ fork
   · exact e.honestHeadsExist_or_evidence_of_gloas sync gloas admitted fits prompt votes anchored
       start anchorSlot anchorBoundary signed roots absent bounded parameters genesis pre heldEarly
-      enough terminal scoreFits (fit gloas) (weights gloas) (room gloas) (supply gloas) first
+      enough terminal scoreFits (fit gloas) (weights gloas) (room gloas) (supply gloas) lookahead
+      window (reads gloas) first
   · exact e.honestHeadsExist_or_evidence sync slots (Nat.lt_of_not_le gloas) admitted fits prompt
       votes anchored start anchorSlot anchorBoundary signed roots absent bounded parameters genesis
       pre heldEarly enough terminal ceiling scoreFits seeds first
@@ -947,6 +1011,10 @@ theorem Execution.callRolloverRead_or_evidence {Δ : ℕ} (sync : e.Synchronous 
     (weights : .glamsterdam ≤ fork → config.HeadWeightsFit preset (2 * 10 ^ 17))
     -- From Gloas the claim also needs the bound on each weight of the weak-head test.
     (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) last)
+    -- From PQ the preset's seed lookahead and ring window, and the reads of fork choice.
+    (lookahead : .pq ≤ fork → preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (window : .pq ≤ fork → RingWindow preset)
+    (reads : .glamsterdam ≤ fork → CheckpointForkChoiceReads (e := e) last)
     (fit : .glamsterdam ≤ fork → config.CommitteeWindowsFit preset) :
     -- The steps of a checked call that read the caller's head take this read.
     --
@@ -960,7 +1028,8 @@ theorem Execution.callRolloverRead_or_evidence {Δ : ℕ} (sync : e.Synchronous 
     HistoricalDirectSafetyEvidence (e := e) pre last := by
   rcases e.honestHeadsExist_or_evidence_of_gated sync slots admitted fits prompt votes anchored
       start anchorSlot anchorBoundary signed roots absent bounded parameters genesis pre heldEarly
-      enough terminal ceiling scoreFits seeds room weights supply fit 0 with heads | alternative
+      enough terminal ceiling scoreFits seeds room weights supply lookahead window reads
+      fit 0 with heads | alternative
   swap
   · exact .inr alternative
   -- At each rollover the caller is up to date, so it has a head.
@@ -1016,6 +1085,12 @@ theorem Execution.rootInFilteredTree_of_checked_or_evidence [DecidablePred (· �
     -- From Gloas it also rests on the head-weight bundle and on each weak-head weight.
     (weights : .glamsterdam ≤ fork → config.HeadWeightsFit preset (2 * 10 ^ 17))
     (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) time)
+    -- From PQ the preset's seed lookahead and ring window, and the reads of fork choice.
+    (lookahead : .pq ≤ fork → preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (window : .pq ≤ fork → RingWindow preset)
+    -- From PQ the caller's committee window of each epoch reads its active validators (open).
+    (windowsRead : CallerEpochWindowsRead (e := e) time)
+    (reads : .glamsterdam ≤ fork → CheckpointForkChoiceReads (e := e) time)
     {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ}
     (upToDate : UpToDate config checks sources (e.world n).time ((e.world n).view u)
       ((e.world n).state u))
@@ -1048,12 +1123,12 @@ theorem Execution.rootInFilteredTree_of_checked_or_evidence [DecidablePred (· �
   rcases e.callRolloverRead_or_evidence sync slots admitted fits prompt votes anchorStore anchored
       anchorSlot anchorBoundary (anchorOk ▸ signed) roots anchorParent inHorizon params genesis pre
       upgrade enough floor ceiling scoreFits fit.seeds caller n head.root room weights supply
-      (fun _ => fit) with rollover | collision | historical
+      lookahead window reads (fun _ => fit) with rollover | collision | historical
   · rcases e.rootInFilteredTree_of_checked pre sync slots admitted fits prompt votes windows fit
-        ring anchorStore sound anchorSlot anchorBoundary anchored anchorOk inHorizon room roots
-        anchorParent pinned signed drift unslashed floor anchorGenesis params genesis upgrade
-        enough included caller upToDate atSlot headOk rollover inputs walk realized realizedHead
-        low high startCovers covers receiver atTime ready tree descends strict with
+        window windowsRead ring anchorStore sound anchorSlot anchorBoundary anchored anchorOk
+        inHorizon room roots anchorParent pinned signed drift unslashed floor anchorGenesis params
+        genesis upgrade enough included caller upToDate atSlot headOk rollover inputs walk realized
+        realizedHead low high startCovers covers receiver atTime ready tree descends strict with
       member | collision | held | cross
     · exact .inl member
     · exact .inr (.inl collision)
@@ -1113,7 +1188,13 @@ theorem Execution.honestTargetVotes_signed_of_checked_or_evidence {anchor : Stor
     -- From Gloas the anchor's registry room also bounds the registries of held block states.
     (room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon)
     (weights : .glamsterdam ≤ fork → config.HeadWeightsFit preset (2 * 10 ^ 17))
-    (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) time) :
+    (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) time)
+    -- From PQ the preset's seed lookahead and ring window, and the reads of fork choice.
+    (lookahead : .pq ≤ fork → preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (window : .pq ≤ fork → RingWindow preset)
+    -- From PQ the caller's committee window of each epoch reads its active validators (open).
+    (windowsRead : CallerEpochWindowsRead (e := e) time)
+    (reads : .glamsterdam ≤ fork → CheckpointForkChoiceReads (e := e) time) :
     (∃ (state : BeaconState preset fork) (total : Gwei) (voters : Finset ValidatorIndex),
       ((e.world n).state u).getPulledUpHeadState config head.root = .ok state ∧
       getTotalActiveBalance state = .ok total ∧
@@ -1129,10 +1210,10 @@ theorem Execution.honestTargetVotes_signed_of_checked_or_evidence {anchor : Stor
   rcases e.callRolloverRead_or_evidence sync slots admitted fits prompt votes anchored start
       anchorSlot anchorAtBoundary signed nonzero absent bounded parameters genesis pre heldEarly
       enough terminal ceiling scoreFits fit.seeds caller n head.root room weights supply
-      (fun _ => fit) with read | collision | historical
+      lookahead window reads (fun _ => fit) with read | collision | historical
   · exact (e.honestTargetVotes_signed_of_checked slots retained registries fits prompt votes
-      windows fit nonzero anchored anchorSlot anchorAtBoundary sound start caller upToDate
-      atSlotStart
+      windows fit window windowsRead nonzero anchored anchorSlot anchorAtBoundary start caller
+      upToDate atSlotStart
       headOk justified count targetOk originEpochOk descends nextOk firstOk beginOk beginLe covers
       (read target nextEpoch first begin targetOk nextOk firstOk beginOk beginLe)).imp_right .inl
   · exact .inr (.inl collision)

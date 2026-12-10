@@ -5,7 +5,9 @@ public import EthLib.Consensus.Proofs.BeaconApi.Registries
 public import EthLib.Consensus.Proofs.ForkChoice.BlockStates
 public import EthLib.Consensus.Proofs.Transition.BlockRewards
 public import EthLib.Consensus.Proofs.Transition.EpochRewards
+public import EthLib.Consensus.Proofs.Transition.InactivityLeak
 public import EthLib.Consensus.Proofs.Transition.Invariants
+public import EthLib.Consensus.Proofs.Transition.OrbitSizes
 public import EthLib.Consensus.Proofs.Transition.ProposerBalance
 public import EthLib.Consensus.Proofs.Transition.RewardDeltas
 public import EthLib.Consensus.Proofs.Transition.Totality.Rewards
@@ -85,9 +87,13 @@ theorem attestationRewards_indices {config : Config} {ids : List ValidatorId}
     entries.map (·.validatorIndex) = selectValidators state ids := by
   unfold attestationRewards at answered
   by_cases altair : .altair ≤ fork
-  · simp only [altair, ↓reduceDIte, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at answered
-    obtain ⟨_, _, _, _, rfl⟩ := answered
-    simp [Function.comp_def]
+  · by_cases pq : .pq ≤ fork
+    · simp only [altair, pq, ↓reduceDIte, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at answered
+      obtain ⟨_, _, _, _, _, _, rfl⟩ := answered
+      simp [Function.comp_def]
+    · simp only [altair, pq, ↓reduceDIte, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at answered
+      obtain ⟨_, _, _, _, _, _, rfl⟩ := answered
+      simp [Function.comp_def]
   · simp only [altair, ↓reduceDIte, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at answered
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := answered
     simp [Function.comp_def]
@@ -115,10 +121,12 @@ The source, target and head parts are those of the three flags, in the order of 
 The inactivity part is that of the inactivity deltas, and there is no inclusion part. -/
 theorem attestationRewards_parts_of_altair {config : Config} (altair : .altair ≤ fork)
     {ids : List ValidatorId} {entries : List AttestationRewards}
-    {flags : List (Array Gwei × Array Gwei)} {inactivity : Array Gwei × Array Gwei}
+    {raw flags : List (Array Gwei × Array Gwei)} {inactivity : Array Gwei × Array Gwei}
     (answered : attestationRewards config state ids = .ok entries)
     (flagged : (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).mapM
-      (getFlagIndexDeltas config state altair) = .ok flags)
+      (getFlagIndexDeltas config state altair) = .ok raw)
+    (scaled : (if pq : .pq ≤ fork then raw.mapM (scaleOrbitDeltas state pq) else .ok raw) =
+      .ok flags)
     (penalized : getInactivityPenaltyDeltas config state = .ok inactivity)
     {entry : AttestationRewards} (member : entry ∈ entries) :
     entry.source = netDelta (flags.getD 0 (#[], #[])) entry.validatorIndex.toNat ∧
@@ -126,15 +134,17 @@ theorem attestationRewards_parts_of_altair {config : Config} (altair : .altair �
       entry.head = netDelta (flags.getD 2 (#[], #[])) entry.validatorIndex.toNat ∧
       entry.inclusionDelay = none ∧
       entry.inactivity = netDelta inactivity entry.validatorIndex.toNat := by
-  simp only [attestationRewards, altair, ↓reduceDIte, bind_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at answered
-  obtain ⟨inactivity', inactivityOk, flags', flagsOk, rfl⟩ := answered
-  obtain rfl := Except.ok.inj (inactivityOk.symm.trans penalized)
-  obtain rfl := Except.ok.inj (flagsOk.symm.trans flagged)
-  obtain ⟨index, _, rfl⟩ := List.mem_map.mp member
-  have noReward := getInactivityPenaltyDeltas_rewards penalized index.toNat
-  refine ⟨rfl, rfl, rfl, rfl, ?_⟩
-  simp [netDelta, noReward]
+  by_cases pq : .pq ≤ fork <;>
+    simp only [pq, ↓reduceDIte] at scaled <;>
+    simp only [attestationRewards, altair, pq, ↓reduceDIte, flagged, penalized, scaled, bind,
+      Except.bind, pure, Except.pure, Except.ok.injEq] at answered <;>
+    try (obtain rfl := Except.ok.inj scaled)
+  all_goals
+    rw [← answered] at member
+    obtain ⟨index, _, rfl⟩ := List.mem_map.mp member
+    have noReward := getInactivityPenaltyDeltas_rewards penalized index.toNat
+    refine ⟨rfl, rfl, rfl, rfl, ?_⟩
+    simp [netDelta, noReward]
 
 /-- Before Altair, each part of the rewards of a validator is the net delta of its kind.
 
@@ -542,7 +552,7 @@ private theorem idealFlagReward_eq_netDelta {altair : .altair ≤ fork}
 /-- From Altair, a validator that set every flag earns the ideal rewards of its effective balance.
 
 It must be eligible, and the participating validators of each flag must include it. -/
-theorem attestationRewards_ideal_of_altair {config : Config} (altair : .altair ≤ fork)
+private theorem ideal_when_scale_identity {config : Config} (altair : .altair ≤ fork)
     {ids : List ValidatorId} {entries : List AttestationRewards}
     {ideal : List IdealAttestationRewards} {eligible : List ValidatorIndex}
     (answered : attestationRewards config state ids = .ok entries)
@@ -556,14 +566,20 @@ theorem attestationRewards_ideal_of_altair {config : Config} (altair : .altair �
         entry.validatorIndex ∈ participating) :
     ∃ rates ∈ ideal, (state.validators.data[entry.validatorIndex.toNat]?.map
         (·.effectiveBalance)) = some rates.effectiveBalance ∧
-      rates.head = entry.head ∧ rates.target = entry.target ∧ rates.source = entry.source ∧
+      ((∀ x, orbitScaleAt state entry.validatorIndex.toNat x = x) →
+        rates.head = entry.head ∧ rates.target = entry.target ∧ rates.source = entry.source) ∧
       rates.inactivity = entry.inactivity := by
   have answered' := answered
-  simp only [attestationRewards, altair, ↓reduceDIte, bind_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at answered'
-  obtain ⟨inactivity, penalized, flags, flagged, -⟩ := answered'
+  simp only [attestationRewards, altair, ↓reduceDIte, bind_ok_iff] at answered'
+  obtain ⟨inactivity, penalized, flags, flagged, rest⟩ := answered'
+  obtain ⟨out, scaled⟩ : ∃ out, (if pq : .pq ≤ fork then flags.mapM (scaleOrbitDeltas state pq)
+      else .ok flags) = .ok out := by
+    split
+    · rename_i pq; simp only [pq, ↓reduceDIte, bind_ok_iff] at rest
+      exact ⟨_, rest.choose_spec.1⟩
+    · exact ⟨_, rfl⟩
   obtain ⟨sourced, targeted, headed, -, inactive⟩ :=
-    attestationRewards_parts_of_altair altair answered flagged penalized member
+    attestationRewards_parts_of_altair altair answered flagged scaled penalized member
   obtain ⟨validator, found, -⟩ := (mem_getEligibleValidatorIndices_iff listed).mp eligibleMember
   have read := getValidator_eq_ok_iff.mpr found
   have inside := (Array.getElem?_eq_some_iff.mp found).1
@@ -598,12 +614,89 @@ theorem attestationRewards_ideal_of_altair {config : Config} (altair : .altair �
   have noPenalty := getInactivityPenaltyDeltas_target altair penalized timely
     (full ⟨1, by decide⟩ matching timely) inside
   have noReward := getInactivityPenaltyDeltas_rewards penalized entry.validatorIndex.toNat
-  refine ⟨_, ratesMember, by rw [found, Option.map_some], ?_, ?_, ?_, ?_⟩
-  · rw [part _ headOk, headed]; rfl
-  · rw [part _ targetOk, targeted]; rfl
-  · rw [part _ sourceOk, sourced]; rfl
+  refine ⟨_, ratesMember, by rw [found, Option.map_some], ?_, ?_⟩
+  · intro identity
+    have samePart (i : Fin PARTICIPATION_FLAG_WEIGHTS.length) :
+        netDelta (out.getD i.val (#[], #[])) entry.validatorIndex.toNat =
+          netDelta (flags.getD i.val (#[], #[])) entry.validatorIndex.toNat := by
+      split at scaled
+      · have hi : i.val < flags.length := by simp [mapM_ok_length flagged]
+        have read := mapM_ok_getElem scaled i.val hi
+        have eq := scaleOrbitDeltas_getD read entry.validatorIndex.toNat
+        simp only [identity] at eq
+        simp only [netDelta, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi,
+          List.getElem?_eq_getElem (show i.val < out.length by rw [mapM_ok_length scaled]; exact hi),
+          Option.getD_some, eq.1, eq.2]
+      · cases scaled; rfl
+    exact ⟨(part _ headOk).trans ((samePart ⟨2, by decide⟩).symm.trans headed.symm),
+      (part _ targetOk).trans ((samePart ⟨1, by decide⟩).symm.trans targeted.symm),
+      (part _ sourceOk).trans ((samePart ⟨0, by decide⟩).symm.trans sourced.symm)⟩
   · rw [inactive]
     simp [netDelta, noPenalty, noReward]
+/-- Before PQ no flag is scaled, so a fully participating validator earns its ideal rates. -/
+theorem attestationRewards_ideal_of_altair {config : Config} (altair : .altair ≤ fork)
+    (before : fork < .pq)
+    {ids : List ValidatorId} {entries : List AttestationRewards}
+    {ideal : List IdealAttestationRewards} {eligible : List ValidatorIndex}
+    (answered : attestationRewards config state ids = .ok entries)
+    (idealed : idealAttestationRewards config state = .ok ideal)
+    {entry : AttestationRewards} (member : entry ∈ entries)
+    (listed : getEligibleValidatorIndices state = .ok eligible)
+    (eligibleMember : entry.validatorIndex ∈ eligible)
+    (full : ∀ (flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length) participating,
+      getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
+          (getPreviousEpoch state) = .ok participating →
+        entry.validatorIndex ∈ participating) :
+    ∃ rates ∈ ideal, (state.validators.data[entry.validatorIndex.toNat]?.map
+        (·.effectiveBalance)) = some rates.effectiveBalance ∧
+      rates.head = entry.head ∧ rates.target = entry.target ∧ rates.source = entry.source ∧
+      rates.inactivity = entry.inactivity := by
+  obtain ⟨r, hr, bal, eq, inactive⟩ := ideal_when_scale_identity altair answered idealed member
+    listed eligibleMember full
+  obtain ⟨h, t, s⟩ := eq (orbitScaleAt_of_lt before _)
+  exact ⟨r, hr, bal, h, t, s, inactive⟩
+
+/-- Inactivity agrees for every full participant. Its three flags also agree off the orbit
+or when the stored candidate count equals the orbit size. -/
+theorem attestationRewards_ideal_of_pq {config : Config} (altair : .altair ≤ fork)
+    (pq : .pq ≤ fork) {set : AttestingSet preset}
+    (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
+    {ids : List ValidatorId} {entries : List AttestationRewards}
+    {ideal : List IdealAttestationRewards} {eligible : List ValidatorIndex}
+    (answered : attestationRewards config state ids = .ok entries)
+    (idealed : idealAttestationRewards config state = .ok ideal)
+    {entry : AttestationRewards} (member : entry ∈ entries)
+    (listed : getEligibleValidatorIndices state = .ok eligible)
+    (eligibleMember : entry.validatorIndex ∈ eligible)
+    (full : ∀ (flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length) participating,
+      getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
+          (getPreviousEpoch state) = .ok participating →
+        entry.validatorIndex ∈ participating) :
+    ∃ rates ∈ ideal, (state.validators.data[entry.validatorIndex.toNat]?.map
+        (·.effectiveBalance)) = some rates.effectiveBalance ∧
+      (((∀ i ∈ set.orbit.data, i.toNat ≠ entry.validatorIndex.toNat) ∨
+          set.orbitCandidateCount.toNat = set.orbit.data.size) →
+        rates.head = entry.head ∧ rates.target = entry.target ∧ rates.source = entry.source) ∧
+      rates.inactivity = entry.inactivity := by
+  obtain ⟨r, hr, bal, eq, inactive⟩ := ideal_when_scale_identity altair answered idealed member
+    listed eligibleMember full
+  refine ⟨r, hr, bal, ?_, inactive⟩
+  rintro (off | size)
+  · exact eq (orbitScaleAt_of_not_mem read off)
+  · apply eq
+    intro x
+    by_cases empty : set.orbit.data.size = 0
+    · apply orbitScaleAt_of_not_mem read
+      intro i hi
+      obtain ⟨n, pos⟩ := Array.getElem?_of_mem hi
+      have := (Array.getElem?_eq_some_iff.mp pos).1
+      omega
+    · simp only [orbitScaleAt, pq, ↓reduceDIte, read, size]
+      generalize set.orbit.data.toList.countP (·.toNat == entry.validatorIndex.toNat) = n
+      induction n with
+      | zero => rfl
+      | succ n ih => change (Nat.repeat _ n x) * set.orbit.data.size / set.orbit.data.size = x; rw [ih, Nat.mul_div_cancel _ (Nat.pos_of_ne_zero empty)]
+
 
 /-- Before Altair, the attester part of the inclusion rewards of each validator.
 
@@ -1008,20 +1101,26 @@ theorem attestationRewards_sum_of_lt_altair {config : Config} (before : fork < .
 They are those of each flag, then of inactivity, as the epoch transition applies them in turn. -/
 theorem attestationRewards_sum_of_altair {config : Config} (altair : .altair ≤ fork)
     {ids : List ValidatorId} {entries : List AttestationRewards}
-    {flags : List (Array Gwei × Array Gwei)} {inactivity : Array Gwei × Array Gwei}
+    {raw flags : List (Array Gwei × Array Gwei)} {inactivity : Array Gwei × Array Gwei}
     (answered : attestationRewards config state ids = .ok entries)
     (flagged : (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).mapM
-      (getFlagIndexDeltas config state altair) = .ok flags)
+      (getFlagIndexDeltas config state altair) = .ok raw)
+    (scaled : (if pq : .pq ≤ fork then raw.mapM (scaleOrbitDeltas state pq) else .ok raw) =
+      .ok flags)
     (penalized : getInactivityPenaltyDeltas config state = .ok inactivity)
     {entry : AttestationRewards} (member : entry ∈ entries) :
     entry.head + entry.target + entry.source + entry.inactivity =
       ((flags ++ [inactivity]).map fun deltas =>
         netDelta deltas entry.validatorIndex.toNat).sum := by
   have length : flags.length = 3 := by
-    rw [mapM_ok_length flagged]
+    have len : flags.length = raw.length := by
+      split at scaled
+      · exact mapM_ok_length scaled
+      · cases scaled; rfl
+    rw [len, mapM_ok_length flagged]
     simp [PARTICIPATION_FLAG_WEIGHTS]
   obtain ⟨sourced, targeted, headed, _, inactive⟩ :=
-    attestationRewards_parts_of_altair altair answered flagged penalized member
+    attestationRewards_parts_of_altair altair answered flagged scaled penalized member
   obtain ⟨source, target, head, rfl⟩ : ∃ source target head, flags = [source, target, head] := by
     match flags, length with
     | [source, target, head], _ => exact ⟨source, target, head, rfl⟩
@@ -1087,23 +1186,26 @@ theorem attestationRewards_balance_of_altair {config : Config} (altair : .altair
     (answered : attestationRewards config state ids = .ok entries)
     {entry : AttestationRewards} (member : entry ∈ entries) {balance : Gwei}
     (held : state.balances.data[entry.validatorIndex.toNat]? = some balance)
-    (covered : ∀ flags inactivity,
+    (covered : ∀ raw flags inactivity,
       (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).mapM
-          (getFlagIndexDeltas config state altair) = .ok flags →
+          (getFlagIndexDeltas config state altair) = .ok raw →
+        (if pq : .pq ≤ fork then raw.mapM (scaleOrbitDeltas state pq) else .ok raw) = .ok flags →
         getInactivityPenaltyDeltas config state = .ok inactivity →
         ((flags ++ [inactivity]).map fun deltas =>
           (deltas.2.getD entry.validatorIndex.toNat 0).toNat).sum ≤ balance.toNat) :
     ∃ raised, after.balances.data[entry.validatorIndex.toNat]? = some raised ∧
       (raised.toNat : Int) = balance.toNat + entry.head + entry.target + entry.source +
         entry.inactivity := by
-  obtain ⟨flags, inactivity, flagged, penalized, steps⟩ :=
+  obtain ⟨raw, flags, inactivity, flagged, pqScaled, same, penalized, steps⟩ :=
     processRewardsAndPenalties_balances_of_altair altair later applied
+  have scaled : (if pq : .pq ≤ fork then raw.mapM (scaleOrbitDeltas state pq) else .ok raw) =
+      .ok flags := by split <;> rename_i h; exact pqScaled h; rw [same h]
   have indexMem := mem_selectValidators_of_answered answered member
-  have total := attestationRewards_sum_of_altair altair answered flagged penalized member
+  have total := attestationRewards_sum_of_altair altair answered flagged scaled penalized member
   obtain ⟨stepped, run, _⟩ := steps entry.validatorIndex.toNat
   have inside := lt_of_mem_selectValidators indexMem
   have raised := foldlM_toNat entry.validatorIndex.toNat _ balance _ (run inside balance held)
-    (covered flags inactivity flagged penalized)
+    (covered raw flags inactivity flagged scaled penalized)
   rw [stepped inside, held, Option.map_some]
   refine ⟨_, rfl, ?_⟩
   have sum := sum_netDelta entry.validatorIndex.toNat (flags ++ [inactivity])
@@ -1182,10 +1284,11 @@ theorem attestationRewards_ok {config : Config} (later : getCurrentEpoch state �
     (applied : processRewardsAndPenalties config state = .ok after) (ids : List ValidatorId) :
     ∃ entries, attestationRewards config state ids = .ok entries := by
   by_cases altair : .altair ≤ fork
-  · obtain ⟨flags, inactivity, flagged, penalized, _⟩ :=
+  · obtain ⟨raw, flags, inactivity, flagged, pqScaled, same, penalized, _⟩ :=
       processRewardsAndPenalties_balances_of_altair altair later applied
-    exact ⟨_, by simp only [attestationRewards, altair, ↓reduceDIte, penalized, flagged, bind,
-      Except.bind, pure, Except.pure]; rfl⟩
+    by_cases pq : .pq ≤ fork
+    · exact ⟨_, by simp [attestationRewards, altair, pq, penalized, flagged, pqScaled pq, bind, Except.bind, pure, Except.pure]; rfl⟩
+    · exact ⟨_, by simp [attestationRewards, altair, pq, penalized, flagged, bind, Except.bind, pure, Except.pure]; rfl⟩
   · have before := Nat.lt_of_not_le altair
     obtain ⟨rewards, penalties, deltas, _⟩ :=
       processRewardsAndPenalties_balances_of_lt_altair before later applied
@@ -1303,21 +1406,22 @@ theorem attestationRewardsResponse_eq_rewardOutOfRange_iff {config : Config} {ep
       exists_and_left, exists_eq_left']
     cases ideal.all (·.fits) <;> cases entries.all (·.fits) <;> simp [ensure, pure, Except.pure]
 
-/-- For a state from Altair, each computed part of a vote lies strictly between `-2^58` and `2^58`.
+/-- From Altair until PQ, each computed part of a vote lies strictly between `-2^58` and `2^58`.
 
 The parts of a vote are those of the head, the target and the source. -/
 theorem attestationRewards_flags_lt_of_altair {config : Config} (altair : .altair ≤ fork)
+    (before : fork < .pq)
     {ids : List ValidatorId} {entries : List AttestationRewards}
     (answered : attestationRewards config state ids = .ok entries)
     {entry : AttestationRewards} (member : entry ∈ entries) :
     -2 ^ 58 < entry.head ∧ entry.head < 2 ^ 58 ∧ -2 ^ 58 < entry.target ∧
       entry.target < 2 ^ 58 ∧ -2 ^ 58 < entry.source ∧ entry.source < 2 ^ 58 := by
   have parts := answered
-  simp only [attestationRewards, altair, ↓reduceDIte, bind_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at parts
+  simp only [attestationRewards, altair, ↓reduceDIte, bind_ok_iff] at parts
   obtain ⟨_, penalized, flags, flagged, -⟩ := parts
   obtain ⟨sourced, targeted, headed, -, -⟩ :=
-    attestationRewards_parts_of_altair altair answered flagged penalized member
+    attestationRewards_parts_of_altair altair answered flagged (flags := flags)
+      (by rw [dite_eq_right (show ¬ .pq ≤ fork from Nat.not_le_of_lt before)]) penalized member
   -- Each part is the net delta of the deltas of a flag, or of none past the end of the list.
   have bound (k : Nat) :
       -2 ^ 58 < netDelta (flags.getD k (#[], #[])) entry.validatorIndex.toNat ∧
@@ -1337,6 +1441,81 @@ theorem attestationRewards_flags_lt_of_altair {config : Config} (altair : .altai
   rw [headed, targeted, sourced]
   exact ⟨(bound 2).1, (bound 2).2, (bound 1).1, (bound 1).2, (bound 0).1, (bound 0).2⟩
 
+/-- At PQ a reported flag is bounded by any limit that covers the raw bound and the scaling.
+
+The limit covers the scaling when it is at least the largest checked product over the orbit size.
+
+It also covers it when the candidate count equals the orbit size, which scales nothing. -/
+private theorem attestationRewards_flags_le_of_cap (pq : .pq ≤ fork) {set : AttestingSet preset}
+    (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
+    {ids : List ValidatorId} {entries : List AttestationRewards}
+    (answered : attestationRewards config state ids = .ok entries)
+    {entry : AttestationRewards} (member : entry ∈ entries) (limit : Nat)
+    (raw : 2^58-1 ≤ limit)
+    (cap : (2^64-1) / set.orbit.data.size ≤ limit ∨
+      set.orbitCandidateCount.toNat = set.orbit.data.size) :
+    -(limit : Int) ≤ entry.head ∧ entry.head ≤ limit ∧ -(limit : Int) ≤ entry.target ∧
+      entry.target ≤ limit ∧ -(limit : Int) ≤ entry.source ∧ entry.source ≤ limit := by
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  have parts := answered
+  simp only [attestationRewards, altair, pq, ↓reduceDIte, bind_ok_iff] at parts
+  obtain ⟨_, penalized, raws, flagged, flags, scaled, -⟩ := parts
+  obtain ⟨source, target, head, -, -⟩ := attestationRewards_parts_of_altair altair answered
+    flagged (flags := flags) (by simpa only [pq, ↓reduceDIte] using scaled) penalized member
+  have bound (k : Nat) : let d := netDelta (flags.getD k (#[], #[])) entry.validatorIndex.toNat;
+      -(limit : Int) ≤ d ∧ d ≤ limit := by
+    simp only [List.getD_eq_getElem?_getD]
+    cases h : flags[k]? with
+    | none => simp [netDelta]
+    | some d =>
+      obtain ⟨r, hr, applied⟩ := mapM_ok_mem scaled d (List.mem_of_getElem? h)
+      obtain ⟨i, -, computed⟩ := mapM_ok_mem flagged r hr
+      have rawBound := getFlagIndexDeltas_getD_lt (rewards := r.1) (penalties := r.2) computed
+        entry.validatorIndex.toNat
+      have caps := scaleOrbitDeltas_le_of_cap read applied entry.validatorIndex.toNat limit
+        (by omega) (by omega) cap
+      simp only [Option.getD_some, netDelta]
+      omega
+  rw [source, target, head]
+  exact ⟨(bound 2).1, (bound 2).2, (bound 1).1, (bound 1).2, (bound 0).1, (bound 0).2⟩
+
+/-- At PQ a reported flag is bounded by the larger of two bounds.
+
+One is the raw bound.
+
+The other is the largest checked product divided by the orbit size.
+
+Only a singleton can exceed Int64. -/
+theorem attestationRewards_flags_le_of_pq (pq : .pq ≤ fork) {set : AttestingSet preset}
+    (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
+    {ids : List ValidatorId} {entries : List AttestationRewards}
+    (answered : attestationRewards config state ids = .ok entries)
+    {entry : AttestationRewards} (member : entry ∈ entries) :
+    let b : Int := (max (2^58-1) ((2^64-1) / set.orbit.data.size) : Nat);
+    -b ≤ entry.head ∧ entry.head ≤ b ∧ -b ≤ entry.target ∧ entry.target ≤ b ∧
+      -b ≤ entry.source ∧ entry.source ≤ b :=
+  attestationRewards_flags_le_of_cap pq read answered member _ (Nat.le_max_left ..)
+    (Or.inl (Nat.le_max_right ..))
+
+/-- When the candidate count equals the orbit size, the orbit scales nothing.
+
+That is the case of a singleton orbit that drew its whole pool.
+
+A reported flag then keeps the raw bound. -/
+theorem attestationRewards_flags_lt_of_pq_count (pq : .pq ≤ fork) {set : AttestingSet preset}
+    (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
+    (count : set.orbitCandidateCount.toNat = set.orbit.data.size)
+    {ids : List ValidatorId} {entries : List AttestationRewards}
+    (answered : attestationRewards config state ids = .ok entries)
+    {entry : AttestationRewards} (member : entry ∈ entries) :
+    -2 ^ 58 < entry.head ∧ entry.head < 2 ^ 58 ∧ -2 ^ 58 < entry.target ∧
+      entry.target < 2 ^ 58 ∧ -2 ^ 58 < entry.source ∧ entry.source < 2 ^ 58 := by
+  have := attestationRewards_flags_le_of_cap pq read answered member (2^58-1) (Nat.le_refl _)
+    (Or.inr count)
+  have limit : ((2^58-1 : Nat) : Int) = 2^58 - 1 := by omega
+  rw [limit] at this
+  omega
+
 /-- For a state from Altair, each computed inactivity part lies from minus a bound to zero.
 
 That bound is `floor((2^64 - 1) / (B * Q))`, for score bias `B` and penalty quotient `Q`. -/
@@ -1348,12 +1527,16 @@ theorem attestationRewards_inactivity_le_of_altair {config : Config} (altair : .
         (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat) : Nat) : Int) ≤
       entry.inactivity ∧ entry.inactivity ≤ 0 := by
   have parts := answered
-  simp only [attestationRewards, altair, ↓reduceDIte, bind_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at parts
-  obtain ⟨_, penalized, _, flagged, -⟩ := parts
-  obtain ⟨-, -, -, -, inactive⟩ :=
-    attestationRewards_parts_of_altair altair answered flagged penalized member
-  -- The inactivity deltas hold no reward, so the part is minus a bounded penalty.
+  simp only [attestationRewards, altair, ↓reduceDIte, bind_ok_iff] at parts
+  obtain ⟨inactivity, penalized, raw, flagged, rest⟩ := parts
+  have inactive : entry.inactivity = netDelta inactivity entry.validatorIndex.toNat := by
+    by_cases pq : .pq ≤ fork
+    · simp only [pq, ↓reduceDIte, bind_ok_iff] at rest
+      obtain ⟨flags, scaled, _⟩ := rest
+      exact (attestationRewards_parts_of_altair altair answered flagged
+        (flags := flags) (by simpa only [pq, ↓reduceDIte] using scaled) penalized member).2.2.2.2
+    · exact (attestationRewards_parts_of_altair altair answered flagged
+        (flags := raw) (by rw [dite_eq_right pq]) penalized member).2.2.2.2
   have bound := getInactivityPenaltyDeltas_getD_le_of_altair altair penalized
     entry.validatorIndex.toNat
   have noReward := getInactivityPenaltyDeltas_rewards penalized entry.validatorIndex.toNat
@@ -1394,15 +1577,18 @@ theorem idealAttestationRewards_lt_of_altair (altair : .altair ≤ fork)
   dsimp only
   omega
 
-/-- For a state from Altair, the answer never gets the error of an amount out of range, code 500.
+/-- From Altair until PQ, the answer never gets the error of an amount out of range, code 500.
 
 It assumes that the inactivity penalty quotient of the fork is at least 2. -/
-theorem attestationRewardsResponse_ne_rewardOutOfRange_of_altair (altair : .altair ≤ fork)
+private theorem response_ne_range_of_flags (altair : .altair ≤ fork)
     (quotient : 2 ≤ (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat)
-    (config : Config) (epoch : Epoch) (ids : List ValidatorId) :
+    (config : Config) (epoch : Epoch) (ids : List ValidatorId)
+    (bounds : ∀ s, stateBeforeRewards config state = .ok s → ∀ es, attestationRewards config s ids = .ok es →
+      ∀ e ∈ es, -2^63 ≤ e.head ∧ e.head < 2^63 ∧ -2^63 ≤ e.target ∧ e.target < 2^63 ∧
+        -2^63 ≤ e.source ∧ e.source < 2^63) :
     attestationRewardsResponse config state epoch ids ≠ .error rewardOutOfRange := by
   intro refused
-  obtain ⟨-, -, -, rewarded, ideal, entries, -, idealed, answered, unfit⟩ :=
+  obtain ⟨-, -, -, rewarded, ideal, entries, prepared, idealed, answered, unfit⟩ :=
     attestationRewardsResponse_eq_rewardOutOfRange_iff.mp refused
   -- With a zero score bias the bound is zero, and any other bias divides by at least the quotient.
   have cap : (2 ^ 64 - 1) / (config.INACTIVITY_SCORE_BIAS.toNat *
@@ -1421,12 +1607,131 @@ theorem attestationRewardsResponse_ne_rewardOutOfRange_of_altair (altair : .alta
     simp only [IdealAttestationRewards.fits, int64Fits, Bool.and_eq_true, decide_eq_true_eq]
     omega
   have totalFit : entries.all (·.fits) = true := List.all_eq_true.mpr fun entry member => by
-    have := attestationRewards_flags_lt_of_altair altair answered member
+    have := bounds _ prepared _ answered _ member
     have := attestationRewards_inactivity_le_of_altair altair answered member
     simp only [AttestationRewards.fits, int64Fits, Bool.and_eq_true, decide_eq_true_eq]
     omega
   rw [idealFit, totalFit] at unfit
   simp at unfit
+
+/-- From Altair until PQ the raw flag bound guarantees signed range. -/
+theorem attestationRewardsResponse_ne_rewardOutOfRange_of_altair (altair : .altair ≤ fork)
+    (before : fork < .pq) (quotient : 2 ≤ (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat)
+    (config : Config) (epoch : Epoch) (ids : List ValidatorId) :
+    attestationRewardsResponse config state epoch ids ≠ .error rewardOutOfRange := by
+  apply response_ne_range_of_flags altair quotient
+  intro s _ es answered e member
+  have := attestationRewards_flags_lt_of_altair altair before answered member
+  omega
+
+/-- At PQ, an answer of the attestation rewards reads the attesting set of the previous epoch. -/
+private theorem attestationRewards_read_of_pq (pq : .pq ≤ fork) {config : Config}
+    {ids : List ValidatorId} {entries : List AttestationRewards}
+    (answered : attestationRewards config state ids = .ok entries) :
+    ∃ set, getAttestingSet state pq (getPreviousEpoch state) = .ok set := by
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  simp only [attestationRewards, altair, pq, ↓reduceDIte, bind_ok_iff] at answered
+  obtain ⟨_, _, raws, flagged, flags, scaled, -⟩ := answered
+  -- The three flags give three raw deltas, so the scaling runs on the first of them.
+  have three := mapM_ok_length flagged
+  cases raws with
+  | nil => exact absurd three (by decide)
+  | cons first rest =>
+    obtain ⟨_, ok, -⟩ := bind_ok_iff.mp (by simpa only [List.mapM_cons] using scaled)
+    unfold scaleOrbitDeltas at ok
+    obtain ⟨set, read, -⟩ := bind_ok_iff.mp ok
+    exact ⟨set, by simpa [liftAccessor, mapError_ok_iff] using read⟩
+
+/-- At PQ, the answer has no amount out of range when the previous orbit is not a singleton.
+
+The answer also has none when that orbit has a candidate count equal to its size.
+
+Such an orbit scales nothing. -/
+private theorem response_ne_range_of_pq_sizes (pq : .pq ≤ fork)
+    (quotient : 2 ≤ (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat)
+    (config : Config) (epoch : Epoch) (ids : List ValidatorId)
+    (sizes : ∀ set : AttestingSet preset,
+      getAttestingSet state pq (getPreviousEpoch state) = .ok set →
+        set.orbit.data.size ≠ 1 ∨ set.orbitCandidateCount.toNat = set.orbit.data.size) :
+    attestationRewardsResponse config state epoch ids ≠ .error rewardOutOfRange := by
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  apply response_ne_range_of_flags altair quotient
+  intro s prepared es answered e member
+  simp only [stateBeforeRewards, altair, ↓reduceDIte, bind_ok_iff] at prepared
+  obtain ⟨mid, justified, updated⟩ := prepared
+  -- Justification, finalization and the score update leave the attesting sets as they are.
+  have sRead : getAttestingSet s pq (getPreviousEpoch s) =
+      getAttestingSet state pq (getPreviousEpoch state) := by
+    have midRead : getAttestingSet mid pq (getPreviousEpoch mid) =
+        getAttestingSet state pq (getPreviousEpoch state) := by
+      rw [processJustificationAndFinalization_eq justified]
+      rfl
+    unfold processInactivityUpdates at updated
+    split at updated
+    · cases updated; exact midRead
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at updated
+      obtain ⟨_, _, _, _, rfl⟩ := updated; exact midRead
+  obtain ⟨set, read⟩ := attestationRewards_read_of_pq pq answered
+  rw [sRead] at read
+  rcases sizes set read with size | count
+  · have flags := attestationRewards_flags_le_of_pq pq (by rw [sRead]; exact read) answered member
+    have cap : (2^64-1) / set.orbit.data.size ≤ (2^64-1) / 2 := by
+      rcases Nat.eq_zero_or_pos set.orbit.data.size with zero | positive
+      · simp [zero]
+      · exact Nat.div_le_div_left (by omega) (by decide)
+    dsimp only at flags
+    omega
+  · have := attestationRewards_flags_lt_of_pq_count pq (by rw [sRead]; exact read) count answered
+      member
+    omega
+
+/-- An empty orbit leaves flags unchanged.
+
+With at least two members each scaled value fits Int64. -/
+theorem attestationRewardsResponse_ne_rewardOutOfRange_of_pq (pq : .pq ≤ fork)
+    (quotient : 2 ≤ (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat)
+    (config : Config) (epoch : Epoch) (ids : List ValidatorId) {set : AttestingSet preset}
+    (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
+    (size : set.orbit.data.size ≠ 1) :
+    attestationRewardsResponse config state epoch ids ≠ .error rewardOutOfRange :=
+  response_ne_range_of_pq_sizes pq quotient config epoch ids fun other same => by
+    obtain rfl := Except.ok.inj (same.symm.trans read)
+    exact Or.inl size
+
+/-- A singleton orbit that drew its whole pool has the candidate count 1, so it scales nothing.
+
+The answer then has no amount out of range. -/
+theorem attestationRewardsResponse_ne_rewardOutOfRange_of_pq_count (pq : .pq ≤ fork)
+    (quotient : 2 ≤ (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat)
+    (config : Config) (epoch : Epoch) (ids : List ValidatorId) {set : AttestingSet preset}
+    (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
+    (count : set.orbit.data.size = 1 → set.orbitCandidateCount.toNat = 1) :
+    attestationRewardsResponse config state epoch ids ≠ .error rewardOutOfRange := by
+  by_cases size : set.orbit.data.size = 1
+  · exact response_ne_range_of_pq_sizes pq quotient config epoch ids fun other same => by
+      obtain rfl := Except.ok.inj (same.symm.trans read)
+      exact Or.inr (by rw [size]; exact count size)
+  · exact attestationRewardsResponse_ne_rewardOutOfRange_of_pq pq quotient config epoch ids read
+      size
+
+/-- On a state reached by a run from before PQ, the answer has no amount out of range.
+
+It needs at least two seats in an orbit.
+
+That includes singleton orbits.
+
+A reachable singleton drew its whole pool, so its candidate count is 1 and it scales nothing. -/
+theorem attestationRewardsResponse_ne_rewardOutOfRange_of_run {checks : SignatureChecks}
+    {first last : ForkedBeaconState preset} (run : Run config checks first last)
+    (before : first.fork < .pq) (pq : .pq ≤ last.fork)
+    (room : 2 ≤ config.ORBIT_SIZE.toNat)
+    (quotient : 2 ≤ (parameters preset last.fork).INACTIVITY_PENALTY_QUOTIENT.toNat)
+    (epoch : Epoch) (ids : List ValidatorId) :
+    attestationRewardsResponse config last.state epoch ids ≠ .error rewardOutOfRange :=
+  response_ne_range_of_pq_sizes pq quotient config epoch ids fun set read => by
+    by_cases one : set.orbit.data.size = 1
+    · exact Or.inr (by rw [one]; exact OrbitSizes.singleton (run.orbitSizes before) room read one)
+    · exact Or.inl one
 
 /-! ## Sync committee rewards
 

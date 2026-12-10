@@ -1,7 +1,7 @@
 # PQ known answers
 
-These cases pin two rules of the PQ specification that its released vectors do not cover yet.
-`lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify` and `pq-pending-consolidations`.
+These cases pin rules of the PQ ring specification (`pq-fast/gloas-min-ring-v2`) that its released vectors do not cover yet.
+`lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify`, `pq-attesting-set-update`, `pq-withdrawals`, `pq-reftests` and the three `pq-*-signature` families.
 
 ## The cases
 
@@ -15,10 +15,24 @@ A leaf below `XMSS_RESERVED_LEAVES` = 2^15 = 32,768 signs only the messages of s
 Each `data.yaml` has an `input` with a 32-byte `pubkey`, a 32-byte `message` and a 2404-byte `signature`, in hex, and the boolean `output` of `xmss_verify`.
 The leaf of a signature is its first four bytes, little-endian.
 
-`minimal/pq/epoch_processing/pending_consolidations/handing_over_target/` pins the gate of `increase_frozen_effective_balance`.
-A pending consolidation moves stake into a validator that hands its seat over and still attests.
-That validator is not in the reserve, so its effective balance does not rise.
-`pre.ssz` is the PQ `BeaconState` of the minimal preset before `process_pending_consolidations`, and `post.ssz` the state after it, both in plain SSZ.
+`minimal/pq/epoch_processing/attesting_set_update/` pins core entry in `update_core`.
+The entry budget gains the effective balance of the core validators that left.
+The cost of filling a freed core seat comes out of that budget.
+During an inactivity leak it gains at most `MAX_EFFECTIVE_BALANCE_PQ` (56c37e91b).
+Each case holds the PQ `BeaconState` of the minimal preset before and after `process_attesting_set_update`, in plain SSZ, as `pre.ssz` and `post.ssz`.
+Its `config.yaml` lists the configuration values that differ from the minimal configuration: `CORE_SIZE = 48`, `ORBIT_SIZE = 0`, and `CONSOLIDATION_CHURN_LIMIT_QUOTIENT = 2^40`, so the core entry churn is 0.
+
+- `seat_freed_by_exit_refills_with_equal_balance`: a 32 ETH core validator exits, and a 32 ETH candidate fills its seat, funded by what left.
+- `larger_entrant_waits_for_excess_over_freed_seat`: a 32 ETH core validator exits, and the largest candidate holds `MAX_EFFECTIVE_BALANCE_PQ`; it waits, the seat stays empty, and `core_entry_balance` keeps 32 ETH.
+- `seat_freed_during_leak_leak`: during an inactivity leak a core validator exits; no one enters, and `core_entry_balance` becomes its effective balance.
+- `seat_freed_during_leak_after_leak`: the next update, once finality resumes, fills the seat from that budget, and `core_entry_balance` returns to 0.
+- `leak_banks_at_most_max_effective_balance_leak`: during a leak two core validators of `MAX_EFFECTIVE_BALANCE_PQ` exit, and `core_entry_balance` becomes `MAX_EFFECTIVE_BALANCE_PQ`, not twice it.
+- `leak_banks_at_most_max_effective_balance_after_leak`: once finality resumes, that budget fills one of the two seats, and `core_entry_balance` returns to 0.
+- `leak_banks_at_most_max_effective_balance_later`: a later exit of a core validator of `MAX_EFFECTIVE_BALANCE_PQ` funds the other seat.
+
+`minimal/pq/operations/withdrawals/` pins `process_withdrawals` for an exited builder whose queue is longer than one payload.
+Each case `builder_withdrawable_with_long_queue_step_<k>` holds the PQ `BeaconState` of the minimal preset before and after the call `k`, in plain SSZ, as `pre.ssz` and `post.ssz`.
+Over the three calls the builder is paid exactly its balance.
 
 `minimal/pq/signatures/<kind>/` pins the leanXMSS signature checks of the messages that moved to XMSS at PQ.
 Each case holds the PQ `BeaconState` of the minimal preset in `pre.ssz`, the signed object in `signed_<kind>.ssz`, both in plain SSZ, and the verdict of the check as `output` in `data.yaml`.
@@ -36,15 +50,29 @@ Each case holds the PQ `BeaconState` of the minimal preset in `pre.ssz`, the sig
   The cases signed at the reserved leaf 0, or with the key of validator 1, give `false`.
   The fork version comes from the schedule of the tests, which puts every fork at epoch 0.
 
+`minimal/pq/<runner>/<handler>/pyspec_tests/` holds seven reference tests in `ssz_snappy` encoding.
+The family `pq-reftests` runs them.
+Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.ssz_snappy`; `config.yaml` gives the configuration of the test.
+
+- `operations`: `consolidation_request/switch_from_compounding_is_ignored`.
+  The request leaves the state unchanged when the validator already compounds.
+- `operations`: `withdrawals/merged_target_swept_to_stored_cap`, `proposer_slashing/slash_proposer_outside_attesting_set` and `invalid_proposer_outside_attesting_set_unsigned_header`.
+- `epoch_processing`: `proposer_lookahead/proposers_exclude_slashed`.
+- `fork`: `fork/fork_restarts_exit_queue_carries_consolidation_queue` and `fork_post_upgrade_consolidation_not_swept_while_queued`, which pin the consolidation queue that the upgrade carries.
+
+The fork-choice tests of `fork_choice/test_upgrade.py` and the two unit tests of `unittests/test_fork_choice_upgrade.py` cross the upgrade or are unit tests, so they are not kept here.
+
 ## How the cases were produced
 
 The tests in `generator/pq_vectors/` run on the executable PQ specification and write the cases.
 Each test also asserts the claim of its cases, so a run that writes them has checked them.
-The consolidation case builds the state of `test_consolidation_into_handing_over_target_is_swept` in `test/pq/unittests/test_reserve.py`.
+The attesting set cases follow `test_seat_freed_by_exit_refills_with_equal_balance`, `test_larger_entrant_waits_for_excess_over_freed_seat`, `test_seat_freed_during_leak_refills_after_it` and `test_leak_banks_at_most_max_effective_balance` in `test/pq/epoch_processing/test_process_attesting_set_update.py`, and assert the same claims.
+The first leak test gives two cases, the update during the leak and the one after it, and the second gives three.
+The withdrawal cases follow `test_builder_withdrawable_with_queue_longer_than_a_payload_is_not_overpaid` in `test/pq/unittests/test_exited_builder_withdrawals.py`, one case per call.
 
 - Repository: [`ethlabs-org/consensus-specs`](https://github.com/ethlabs-org/consensus-specs)
-- Branch: `pq-fast/gloas-min`
-- Commit: `43baf66f35721c603706efe226dca56092f65ce4`
+- Branch: `pq-fast/gloas-min-ring-v2`
+- Commit: `d1489dc92eec10e29cee6a36396e52656879ae1b`
 
 In a checkout of that commit, link the generator in as a test package, build the specification and run the tests.
 Below, `$ETHLIB` is the root of an EthLib checkout and `$OUT` an empty directory.
@@ -58,5 +86,15 @@ PQ_VECTORS_OUT="$OUT" PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovide
 ```
 
 Then copy the `general` and `minimal` directories of `$OUT` here; two runs give the same bytes.
+
+The reference tests come from the same checkout, with `make build` done:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal --fork=pq \
+  --reftests --reftests-output="$REF" -k "<the seven case names>" \
+  tests/core/pyspec/eth_consensus_specs/test/pq
+```
+
+Copy `$REF/minimal/pq/{operations,epoch_processing,fork}` under `minimal/pq/`.
 The XMSS signatures come from the specification's own leanXMSS library, with the test key `privkeys[0]`.
 The generator does not import EthLib.

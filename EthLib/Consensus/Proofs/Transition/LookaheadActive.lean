@@ -4,7 +4,6 @@ public import EthLib.Consensus.Proofs.Proposers
 public import EthLib.Consensus.Proofs.Transition.ActiveKept
 public import EthLib.Consensus.Proofs.Transition.ConsolidationMono
 public import EthLib.Consensus.Proofs.Transition.ForkBoundary
-public import EthLib.Consensus.Proofs.Transition.PqDeposits
 public import EthLib.Consensus.Proofs.Transition.SyncCommitteeProvenance
 import EthLib.Consensus.Proofs.Accessors
 import EthLib.Consensus.Proofs.Time
@@ -266,10 +265,11 @@ theorem LookaheadActive.proposer_active {state : BeaconState preset fork}
         _ (by rw [Nat.div_eq_of_lt small]; rfl)
   · -- Before Fulu the proposer is sampled from the active indices, in a bounded registry.
     have early : fork < .glamsterdam := Nat.lt_trans (Nat.lt_of_not_le fulu) (by decide)
+    have prePq : fork < .pq := Nat.lt_trans early (by decide)
     obtain ⟨validator, found, active⟩ := (mem_getActiveValidatorIndices
-      (state.validators.bound early)).mp (mem_getActiveValidatorIndices_of_getBeaconProposerIndex
-        fulu ok)
-    rw [isAttestingAtFork_of_lt (Nat.lt_trans early (by decide))] at active
+      (state.validators.bound early) (AttestingSetsInRange.of_lt prePq state)).mp
+      (mem_getActiveValidatorIndices_of_getBeaconProposerIndex fulu ok)
+    rw [isAttestingAtFork_of_lt prePq] at active
     exact isActiveAt_eq_true_iff.mpr ⟨validator, found, active⟩
 
 end EthLib.Consensus

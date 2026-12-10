@@ -103,16 +103,21 @@ A recent epoch is the previous or the current one.
 
 The registry must stay within its limit.
 
-The lists of flags must have one entry for each validator. -/
+The lists of flags must have one entry for each validator.
+
+From PQ the members of each attesting set must be registry positions.
+
+From PQ the attesting set of the epoch must also be held. -/
 theorem getUnslashedParticipatingIndices_exists_ok (within : state.RegistryWithinLimit)
     (altair : .altair ≤ fork) (flagIndex : UInt64) {epoch : Epoch}
     (recent : epoch = getPreviousEpoch state ∨ epoch = getCurrentEpoch state)
-    (sized : ParticipationMatches state) :
+    (sized : ParticipationMatches state) (inRange : AttestingSetsInRange state)
+    (held : AttestingSetHeld state epoch) :
     ∃ result, getUnslashedParticipatingIndices state altair flagIndex epoch = .ok result ∧
       ∀ index ∈ result, index.toNat < state.validators.data.size := by
   have active : ∀ index ∈ getActiveValidatorIndices state epoch,
       index.toNat < state.validators.data.size := by
-    exact fun index member => lt_size_of_mem_getActiveValidatorIndices member
+    exact fun index member => lt_size_of_mem_getActiveValidatorIndices inRange member
   suffices ∃ result, getUnslashedParticipatingIndices state altair flagIndex epoch = .ok result by
     obtain ⟨result, computed⟩ := this
     exact ⟨result, computed, fun index member =>
@@ -120,7 +125,7 @@ theorem getUnslashedParticipatingIndices_exists_ok (within : state.RegistryWithi
   unfold getUnslashedParticipatingIndices
   dsimp only
   rw [ite_eq_left_of_eq_true _ _ (eq_true recent)]
-  rw [getActiveValidatorIndicesChecked_of_within within]
+  rw [getActiveValidatorIndicesChecked_of_within within held]
   simp only [bind, Except.bind]
   have sizedAt : (if epoch = getCurrentEpoch state then
       (state.currentEpochParticipation altair).data
@@ -139,6 +144,16 @@ theorem getUnslashedParticipatingIndices_exists_ok (within : state.RegistryWithi
     getValidator_eq_ok_iff.mpr (Array.getElem?_eq_getElem lt)
   rw [Array.getElem?_eq_getElem (by omega)]
   exact ⟨_, by simp only [found]; rfl⟩
+
+/-- Before PQ the validators with a flag in a recent epoch succeed, and are in the registry. -/
+theorem getUnslashedParticipatingIndices_exists_ok_of_lt (before : fork < .pq)
+    (within : state.RegistryWithinLimit) (altair : .altair ≤ fork) (flagIndex : UInt64)
+    {epoch : Epoch} (recent : epoch = getPreviousEpoch state ∨ epoch = getCurrentEpoch state)
+    (sized : ParticipationMatches state) :
+    ∃ result, getUnslashedParticipatingIndices state altair flagIndex epoch = .ok result ∧
+      ∀ index ∈ result, index.toNat < state.validators.data.size :=
+  getUnslashedParticipatingIndices_exists_ok within altair flagIndex recent sized
+    (AttestingSetsInRange.of_lt before state) (AttestingSetHeld.of_lt before state _)
 
 /-- A checked product, lifted to an error of the transition, succeeds when it fits. -/
 private theorem liftMul_exists_ok {a b : UInt64} (fits : a.toNat * b.toNat < 2 ^ 64) :
@@ -199,8 +214,10 @@ private theorem weighJustificationAndFinalization_exists_ok {total previous curr
 
 The signers of each attestation must succeed.
 
-The unslashed signers are then validators of the registry. -/
-theorem getUnslashedAttestingIndices_exists_ok
+The unslashed signers are then validators of the registry.
+
+The fork is before PQ, where pending attestations live. -/
+theorem getUnslashedAttestingIndices_exists_ok (early : fork < .pq)
     {attestations : Array (PendingAttestation preset)}
     (resolved : ∀ attestation ∈ attestations,
       ∃ signers, getPendingAttestingIndices state attestation = .ok signers) :
@@ -213,7 +230,7 @@ theorem getUnslashedAttestingIndices_exists_ok
     intro index member
     obtain ⟨list, listMember, indexMember⟩ := List.mem_flatten.mp member
     obtain ⟨attestation, attestationMember, computed⟩ := mapM_ok_mem listsOk list listMember
-    exact getPendingAttestingIndices_lt computed index indexMember
+    exact getPendingAttestingIndices_lt early computed index indexMember
   obtain ⟨unslashed, unslashedOk⟩ := filterM_exists_ok (list := sortedSet lists.flatten)
     (test := fun index => do return !(← getValidator state index).slashed)
     fun index member => by
@@ -234,13 +251,14 @@ The signers of each attestation must succeed.
 The sum of the effective balances must be below 2^64.
 
 The balance is then at most one increment or that sum, whichever is larger. -/
-private theorem getAttestingBalance_exists_ok (summed : effectiveBalanceSum state < 2 ^ 64)
+private theorem getAttestingBalance_exists_ok (early : fork < .pq)
+    (summed : effectiveBalanceSum state < 2 ^ 64)
     {attestations : Array (PendingAttestation preset)}
     (resolved : ∀ attestation ∈ attestations,
       ∃ signers, getPendingAttestingIndices state attestation = .ok signers) :
     ∃ total, getAttestingBalance state attestations = .ok total ∧
       total.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) := by
-  obtain ⟨attesters, attestersOk, inside⟩ := getUnslashedAttestingIndices_exists_ok resolved
+  obtain ⟨attesters, attestersOk, inside⟩ := getUnslashedAttestingIndices_exists_ok early resolved
   obtain ⟨total, totalOk, bounded⟩ := getTotalBalance_exists_ok inside summed
   refine ⟨total, ?_, bounded⟩
   unfold getAttestingBalance
@@ -316,7 +334,11 @@ theorem processJustificationAndFinalization_total
     (settled : JustifiedSettled state)
     -- Three times the sum of one increment and all effective balances must be below 2^64.
     (summed : 3 * (preset.EFFECTIVE_BALANCE_INCREMENT.toNat + effectiveBalanceSum state) < 2 ^ 64)
-    (sized : ParticipationMatches state) (resolved : PendingResolved state) :
+    (sized : ParticipationMatches state) (resolved : PendingResolved state)
+    -- From PQ the recent attesting sets must be held, with members in the registry.
+    (inRange : AttestingSetsInRange state)
+    (held : AttestingSetHeld state (getCurrentEpoch state))
+    (heldPrevious : AttestingSetHeld state (getPreviousEpoch state)) :
     ∃ after, processJustificationAndFinalization state = .ok after := by
   by_cases early : getCurrentEpoch state ≤ GENESIS_EPOCH + 1
   · by_cases altair : .altair ≤ fork
@@ -337,6 +359,7 @@ theorem processJustificationAndFinalization_total
     Nat.max_le.mpr ⟨Nat.le_add_right _ _, Nat.le_add_left _ _⟩
   -- The step sums the active balance, which needs the registry within its limit.
   obtain ⟨total, totalOk, -, totalHigh⟩ := getTotalActiveBalance_exists_ok within fitsSum
+    inRange held
   have totalLe : total.toNat ≤ preset.EFFECTIVE_BALANCE_INCREMENT.toNat +
       effectiveBalanceSum state := by
     rcases totalHigh with rfl | le <;> omega
@@ -371,9 +394,9 @@ theorem processJustificationAndFinalization_total
     --
     -- The step sums the balances that vote for the previous and the current targets.
     obtain ⟨previous, previousOk, previousIn⟩ := getUnslashedParticipatingIndices_exists_ok
-      within altair TIMELY_TARGET_FLAG_INDEX (.inl rfl) sized
+      within altair TIMELY_TARGET_FLAG_INDEX (.inl rfl) sized inRange heldPrevious
     obtain ⟨current, currentOk, currentIn⟩ := getUnslashedParticipatingIndices_exists_ok
-      within altair TIMELY_TARGET_FLAG_INDEX (.inr rfl) sized
+      within altair TIMELY_TARGET_FLAG_INDEX (.inr rfl) sized inRange held
     obtain ⟨previousBalance, previousBalanceOk, previousLe⟩ :=
       getTotalBalance_exists_ok previousIn fitsSum
     obtain ⟨currentBalance, currentBalanceOk, currentLe⟩ :=
@@ -396,10 +419,10 @@ theorem processJustificationAndFinalization_total
     obtain ⟨current, currentOk, currentIn⟩ :=
       getMatchingTargetAttestations_exists_ok before (.inr rfl) currentRoot
     obtain ⟨previousBalance, previousBalanceOk, previousLe⟩ := getAttestingBalance_exists_ok
-      fitsSum fun attestation member =>
+      (Nat.lt_trans before (by decide)) fitsSum fun attestation member =>
         resolved before attestation (mem_recent_of_mem_source (previousIn _ member))
     obtain ⟨currentBalance, currentBalanceOk, currentLe⟩ := getAttestingBalance_exists_ok
-      fitsSum fun attestation member =>
+      (Nat.lt_trans before (by decide)) fitsSum fun attestation member =>
         resolved before attestation (mem_recent_of_mem_source (currentIn _ member))
     obtain ⟨after, weighOk⟩ := weighed previousBalance currentBalance (by omega) (by omega)
     exact ⟨after, bind_ok_iff.mpr ⟨_, previousOk,
@@ -407,5 +430,19 @@ theorem processJustificationAndFinalization_total
       bind_ok_iff.mpr ⟨_, liftAccessor_ok.mpr totalOk,
       bind_ok_iff.mpr ⟨_, liftAccessor_ok.mpr previousBalanceOk,
       bind_ok_iff.mpr ⟨_, liftAccessor_ok.mpr currentBalanceOk, weighOk⟩⟩⟩⟩⟩⟩
+
+/-- Before PQ justification and finalization succeed, since no attesting set is read. -/
+theorem processJustificationAndFinalization_total_of_lt (before : fork < .pq)
+    (roots : preset.RootsReachPreviousEpoch)
+    (last : (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0)
+    (room : state.slot.toNat + preset.SLOTS_PER_HISTORICAL_ROOT.toNat < 2 ^ 64)
+    (within : state.RegistryWithinLimit) (ordered : CheckpointsOrdered state)
+    (settled : JustifiedSettled state)
+    (summed : 3 * (preset.EFFECTIVE_BALANCE_INCREMENT.toNat + effectiveBalanceSum state) < 2 ^ 64)
+    (sized : ParticipationMatches state) (resolved : PendingResolved state) :
+    ∃ after, processJustificationAndFinalization state = .ok after :=
+  processJustificationAndFinalization_total roots last room within ordered settled summed sized
+    resolved (AttestingSetsInRange.of_lt before state) (AttestingSetHeld.of_lt before state _)
+    (AttestingSetHeld.of_lt before state _)
 
 end EthLib.Consensus

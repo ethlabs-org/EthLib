@@ -74,11 +74,11 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
     computeProposerScore config source = .ok boost →
     addChecked parent.slot 1 = .ok first → subChecked slot 1 = .ok last →
     subChecked block.slot 1 = .ok beforeBlock →
-    ((e.world n).state u).computeCommitteeWeightBetweenSlots head source first last =
+    ((e.world n).state u).computeCommitteeWeightBetweenSlots config head source first last =
       .ok maximum →
-    ((e.world n).state u).getCommitteesBetweenSlots head first beforeBlock =
+    ((e.world n).state u).getCommitteesBetweenSlots config head first beforeBlock =
       .ok parentParticipants →
-    ((e.world n).state u).scoreFromTally (((e.world n).state u).tallyVotes source)
+    ((e.world n).state u).scoreFromTally (((e.world n).state u).tallyVotes config source)
       ⟨member, .pending⟩ = .ok support →
     ((e.world n).state u).computeEmptySlotSupportDiscount config head source member =
       .ok discount →
@@ -86,8 +86,15 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
     -- The member's margin then exceeds the committee weight, the boost and the adversary's weight.
     --
     -- With a positive `shift`, the margin asks more than the rule's one-confirmation test.
-    ∃ shift, maximum.toNat + boost.toNat + 2 * adversary.toNat + shift <
+    --
+    -- It also pays twice a bound `B` on the caller's voters of the source that a receiver loses.
+    ∃ shift B opening churn departed fall,
+      maximum.toNat + boost.toNat + 2 * adversary.toNat + (shift + 2 * B) <
         discount.toNat + 2 * support.toNat ∧
+      -- From PQ the receivers lose at most `B` of those voters, an assumption on the run that
+      -- `voterLoss_le_voterLossBound` discharges with `B := voterLossBound source`.
+      (.pq ≤ fork → VoterLossWithin (e := e) block.parentRoot parent u n
+        source B limit) ∧
       -- The excess `shift` pays for the drift of each later window from the source's balances.
       --
       -- An assumption on the runs from the source: the excess covers their drift over four epochs.
@@ -99,7 +106,12 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
       -- It buys the read of the source checkpoint that the drift bound asks for.
       (∀ target, ((e.world n).state u).getCurrentTarget config head = .ok target →
         EarlyJustifiedReadsSource (e := e) block.parentRoot parent n limit checkpoint target) ∧
-      -- Each later window keeps the near exit reserve of the source.
+      -- From PQ the source's runs bound voters omitted when a set changes without an exit.
+      (.pq ≤ fork → RunCoreOpeningWithin config checks source opening ∧
+        RunCoreChurnWithin config checks source churn ∧
+        RunCoreDepartedWithin config checks source departed ∧
+        RunUpdateFallWithin config checks source fall) ∧
+      -- From PQ the omission bound already includes exits; before PQ only near exits count.
       --
       -- The reserve of each later window is an assumption on the run too.
       (∀ x ∈ J, ∀ m (referenceSlot finish : Slot), limit ≤ (e.world m).time →
@@ -108,7 +120,9 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
         ((e.world m).state x).getCurrentSlot config = .ok referenceSlot →
         subChecked referenceSlot 1 = .ok finish →
         SourceWindowReserveWith (J := J) (config := config) ((e.world n).state u) head source
-          first finish (exitReserveNear source)) ∧
+          first finish
+          (if .pq ≤ fork then nonExitOmitted source opening churn departed fall
+           else exitReserveNear source)) ∧
       -- The late duty majority of the parent's epoch holds from the call to the horizon.
       --
       -- An assumption on the run: the late duty majority and the newly active voters of the window.
@@ -189,7 +203,7 @@ theorem Execution.lt_two_mul_honest_supportersOf_of_isOneConfirmed
     (boostOk : computeProposerScore config balanceSource = .ok proposerScore)
     (firstOk : addChecked parentBlock.slot 1 = .ok firstSlot)
     (lastOk : subChecked currentSlot 1 = .ok lastSlot)
-    (maximumOk : ((e.world n).state u).computeCommitteeWeightBetweenSlots head balanceSource
+    (maximumOk : ((e.world n).state u).computeCommitteeWeightBetweenSlots config head balanceSource
       firstSlot lastSlot = .ok maximumSupport)
     (discountOk : ((e.world n).state u).computeEmptySlotSupportDiscount config head balanceSource
       root = .ok discount)
@@ -197,21 +211,22 @@ theorem Execution.lt_two_mul_honest_supportersOf_of_isOneConfirmed
       .ok adversary)
     (rangeOk : ((e.world n).state u).computeAdversarialWeight config head balanceSource startSlot
       lastSlot = .ok adversary)
-    (participantsOk : ((e.world n).state u).getCommitteesBetweenSlots head startSlot lastSlot =
+    (participantsOk : ((e.world n).state u).getCommitteesBetweenSlots config head startSlot
+      lastSlot =
       .ok participants)
     (confirmed : ((e.world n).state u).isOneConfirmed config (optimistic n) head balanceSource
-      (((e.world n).state u).tallyVotes balanceSource) root = .ok true)
-    (supportersIn : ∀ v ∈ ((e.world n).state u).supportersOf balanceSource ⟨root, .pending⟩,
+      (((e.world n).state u).tallyVotes config balanceSource) root = .ok true)
+    (supportersIn : ∀ v ∈ ((e.world n).state u).supportersOf config balanceSource ⟨root, .pending⟩,
       v ∈ participants)
     (aligned : EffectiveBalancesAligned balanceSource)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
     (byzantine : ByzantineStakeAtMost (fun v => balanceAt balanceSource v.toNat)
-      (Store.activeMembers balanceSource participants) J
+      (((e.world n).state u).countedMembers config balanceSource participants) J
       config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat 100) :
     maximumSupport.toNat + proposerScore.toNat <
       discount.toNat + 2 * stake (fun v => balanceAt balanceSource v.toNat)
-        {v ∈ ((e.world n).state u).supportersOf balanceSource ⟨root, .pending⟩ | v ∈ J} :=
-  Store.lt_two_mul_honest_supportersOf_of_isOneConfirmed within slotOk blockOk parentOk boostOk
+        {v ∈ ((e.world n).state u).supportersOf config balanceSource ⟨root, .pending⟩ | v ∈ J} :=
+  Store.lt_two_mul_honest_supportersOf_of_counted within slotOk blockOk parentOk boostOk
     firstOk lastOk maximumOk discountOk adversaryOk rangeOk participantsOk confirmed supportersIn
     -- The store-level form of Lemmas 4 and 3 assumes that no known equivocator is honest.
     --
@@ -219,6 +234,20 @@ theorem Execution.lt_two_mul_honest_supportersOf_of_isOneConfirmed
     aligned increment (e.equivocatingIndices_honest slots start n receiver) byzantine
 
 namespace ConfirmedCalls
+
+/-- From PQ the adversarial weight reads the voters of its own source even on an empty range.
+
+PQ `get_equivocation_score` filters the known equivocators by those indices. -/
+private theorem voters_of_adversarialWeight {store : Store preset fork} {head root : Root}
+    {source : BeaconState preset fork} {adversary : Gwei}
+    (read : store.getAdversarialWeight config head source root = .ok adversary) (pq : .pq ≤ fork) :
+    ∃ indices, store.getForkChoiceIndices config source pq = .ok indices := by
+  obtain ⟨_, _, _, _, -, -, -, -, range⟩ := Store.getAdversarialWeight_eq_ok read
+  obtain ⟨_, _, -, score⟩ := Store.computeAdversarialWeight_eq_ok range
+  simp only [Store.getEquivocationScore, Store.getEquivocationScoreOf, pq, ↓reduceDIte,
+    bind_ok_iff] at score
+  obtain ⟨_, -, indices, ok, _⟩ := score
+  exact ⟨indices, ok⟩
 
 /-! ## The balance source of a walked member
 
@@ -271,7 +300,8 @@ private theorem not_start_of_confirmed {store : Store preset fork}
     {slot : Slot} (slotOk : store.getCurrentSlot config = .ok slot)
     {root head : Root} {source : BeaconState preset fork}
     (rootEpochOk : store.getBlockEpoch root = .ok (computeEpochAtSlot preset slot))
-    (confirmed : store.isOneConfirmed config optimistic head source (store.tallyVotes source) root =
+    (confirmed : store.isOneConfirmed config optimistic head source
+      (store.tallyVotes config source) root =
       .ok true) :
     isStartSlotAtEpoch preset slot = .ok false := by
   obtain ⟨block, held, epochEq⟩ := found_of_blockEpoch rootEpochOk
@@ -381,7 +411,8 @@ private theorem root_recent {store : Store preset fork}
     (startRec : Recent store E c start)
     (checked : store.FastConfirmationChecked config fcr head start root)
     (walked : store.getAncestorRoots head start = .ok (chain ++ root :: later))
-    (confirmed : store.isOneConfirmed config optimistic head source (store.tallyVotes source) root =
+    (confirmed : store.isOneConfirmed config optimistic head source
+      (store.tallyVotes config source) root =
       .ok true) :
     Recent store E c root := by
   obtain ⟨startBlock, startFound, recent, R, T⟩ := checked_start slotOk hE startRec checked
@@ -1325,6 +1356,15 @@ structure Good (horizon : Epoch) (limit : ℕ) : Prop where
     ((e.world j).state b).blocks[r]? = some right → left = right
   quorum : QuorumDriftWithin (e := e) horizon limit
 
+/-- With the ring window, a seed lookahead of at least three epochs exceeds the shortest one. -/
+theorem _root_.EthLib.Consensus.RingWindow.seedLookahead (window : RingWindow preset)
+    (exitWindow : preset.SeedLookaheadAtLeastThree) :
+    preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := by
+  have minimum := congrArg UInt64.toNat window.1
+  simp only [UInt64.toNat_one] at minimum
+  have := exitWindow
+  omega
+
 /-- The premises of the call step that do not depend on the call.
 
 They extend the premises of the run of calls. -/
@@ -1342,6 +1382,26 @@ structure StepCtx {g : ForkedBeaconState preset}
   room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon
   weights : .glamsterdam ≤ fork → config.HeadWeightsFit preset (2 * 10 ^ 17)
   supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) limit
+  -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
+  ringWindow : .pq ≤ fork → RingWindow preset
+  caps : CapOrder preset
+  -- Four attesting sets at the PQ cap fit the window weight in a Gwei value.
+  pqFits : .pq ≤ fork →
+    4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat < 2 ^ 64
+  -- From PQ the reads of fork choice succeed in honest justified states.
+  --
+  -- It is an assumption on the run.
+  forkChoiceReads : .glamsterdam ≤ fork → CheckpointForkChoiceReads (e := e) limit
+  -- From PQ the near receivers' committee windows read, an open assumption on the run.
+  windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n,
+    ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit
+  -- From PQ each caller's window of an epoch reads and covers its active validators: an open
+  -- premise on the run (PQ-FORK), vacuous before PQ.
+  callerWindows : CallerEpochWindowsRead (e := e) limit
+  -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
+  voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) limit
+  counts : .pq ≤ fork → ∀ parentRoot parent n callerHead,
+    NearWindowCounts (e := e) parentRoot parent u n callerHead limit
   admitted : BlocksAdmitted e 0 Δ limit
   half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100
   maxAligned : MaxEffectiveBalancesAligned preset
@@ -1436,6 +1496,8 @@ theorem walk_inputs [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset
     {i n : ℕ} {fcr after : FastConfirmationStore}
     (calls : CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) i n fcr after)
     (nBound : (e.world n).time ≤ limit)
+    -- From PQ the honest target count asks for the ring window of the preset.
+    (window : .pq ≤ fork → RingWindow preset)
     {head : ForkChoiceNode} {slot : Slot} {start : Root} {source : BeaconState preset fork}
     {chain later : List Root}
     (headOk : ((e.world n).state u).getHead config = .ok head)
@@ -1450,7 +1512,7 @@ theorem walk_inputs [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset
       .ok (chain ++ after.confirmedRoot :: later))
     (confirmedAll : ∀ member ∈ chain ++ [after.confirmedRoot],
       ((e.world n).state u).isOneConfirmed config (optimistic n) head.root source
-        (((e.world n).state u).tallyVotes source) member = .ok true)
+        (((e.world n).state u).tallyVotes config source) member = .ok true)
     (obligations : CallObligations (e := e) 0 limit u optimistic n fcr after)
     (startInv : CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n start) :
     CallCheckpointInputs (e := e) 0 anchor.finalizedCheckpoint.root u n after head start
@@ -1473,9 +1535,20 @@ theorem walk_inputs [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset
     have maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := by
       have : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := ctx.exitWindow
       omega
+    -- From PQ the ring window fixes the minimum lookahead at one epoch, below the maximum.
+    have lookahead : .pq ≤ fork →
+        preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := fun pq => by
+      have three : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := ctx.exitWindow
+      rw [(window pq).1, UInt64.toNat_one]
+      omega
     exact Execution.honestTargetVotes_of_byzantineStakeAtMost ctx.anchored ctx.start
       (UInt64.le_of_eq ctx.anchorSlot) ctx.sound ctx.maxAligned ctx.slots
-      ctx.minLookahead maxLookahead (by have := ctx.ring; omega) ctx.stale ctx.increment ctx.caller
+      (fun pq => ⟨ctx.bls, window pq,
+        AttestingSetsWellFormed.of_run_of_lt (lookahead pq) pre
+          (by rw [ctx.genesis.phase0]; decide), lookahead pq⟩)
+      ctx.minLookahead maxLookahead (by have := ctx.ring; omega) (fun _ => ctx.stale)
+      ctx.increment
+      ctx.caller
       nBound ⟨head, headOk, rfl⟩ bounds
   · -- The start's checked target is covered up to `limit + 1`, so up to the next instant.
     intro epoch currentOk startOk
@@ -1530,7 +1603,7 @@ theorem walk_invariant [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store pre
       .ok (chain ++ after.confirmedRoot :: later))
     (confirmedAll : ∀ member ∈ chain ++ [after.confirmedRoot],
       ((e.world n).state u).isOneConfirmed config (optimistic n) head.root source
-        (((e.world n).state u).tallyVotes source) member = .ok true)
+        (((e.world n).state u).tallyVotes config source) member = .ok true)
     (startInv : CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n start)
     (inputs : CallCheckpointInputs (e := e) 0 anchor.finalizedCheckpoint.root u n after head
       start after.confirmedRoot)
@@ -1629,7 +1702,7 @@ theorem walk_holds [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset 
       .ok (chain ++ after.confirmedRoot :: later))
     (confirmedAll : ∀ member ∈ chain ++ [after.confirmedRoot],
       ((e.world n).state u).isOneConfirmed config (optimistic n) head.root source
-        (((e.world n).state u).tallyVotes source) member = .ok true)
+        (((e.world n).state u).tallyVotes config source) member = .ok true)
     (obligations : CallObligations (e := e) 0 limit u optimistic n fcr after) :
     HonestHoldsFrom (e := e) after.confirmedRoot (e.world n).time limit ∨
       Bad (e := e) pre limit := by
@@ -1689,12 +1762,12 @@ theorem walk_holds [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset 
   subst readBlock
   obtain ⟨beforeBlock, parentParticipants, -, beforeOk, parentParticipantsOk, -, -⟩ :=
     Store.exists_stake_parentVotersOf_of_computeEmptySlotSupportDiscount blockOk parentOk
-      firstOk discountOk
+      firstOk (voters_of_adversarialWeight adversaryOk) discountOk
   -- The source window's reserve, at the reference store.
-  obtain ⟨shift, -, -, -, reserveAll, -, -⟩ := members _ rootMem block parent first last
-    beforeBlock boost maximum support discount adversary parentParticipants blockOk parentOk
-    boostOk firstOk lastOk beforeOk maximumOk parentParticipantsOk supportOk discountOk
-    adversaryOk
+  obtain ⟨_, _, _, _, _, _, -, -, -, -, -, reserveAll, -, -⟩ :=
+    members _ rootMem block parent first last beforeBlock boost maximum support discount adversary
+      parentParticipants blockOk parentOk boostOk firstOk lastOk beforeOk maximumOk
+      parentParticipantsOk supportOk discountOk adversaryOk
   obtain ⟨x, xJ, m, referenceSlot, finish, limitLe, xCurrent, referenceOk, finishOk⟩ :=
     ctx.reference
   have reserve := reserveAll x xJ m referenceSlot finish limitLe xCurrent referenceOk finishOk
@@ -1711,7 +1784,7 @@ theorem walk_holds [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset 
   obtain ⟨participants, participantsOk, -⟩ :=
     Store.exists_stake_equivocatorsOf_of_getEquivocationScore equivocationOk
   have byzantine : ByzantineStakeAtMost (fun v => balanceAt source v.toNat)
-      (Store.activeMembers source participants) J
+      (((e.world n).state u).countedMembers config source participants) J
       config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat 100 := by
     by_cases ordered : startSlot ≤ last
     · exact ⟨by norm_num, le_trans (Nat.le_add_right _ _)
@@ -1722,8 +1795,9 @@ theorem walk_holds [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset 
         omega
       rw [Store.getCommitteesBetweenSlots_of_gt empty, Except.ok.injEq] at participantsOk
       subst participants
-      have none : Store.activeMembers source ∅ = ∅ := by
-        simp [Store.activeMembers]
+      have none : ((e.world n).state u).countedMembers config source ∅ = ∅ := by
+        apply Finset.eq_empty_iff_forall_notMem.mpr
+        exact fun _ member => by simpa using (Store.mem_countedMembers.mp member).1
       refine ⟨by norm_num, ?_⟩
       rw [none]
       simp [stake_empty]
@@ -1734,7 +1808,7 @@ theorem walk_holds [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset 
   have inside := forwardWith.supportersOf_mem_committees_of_near (balanceSource := source) anchorLe
     ctx.minLookahead (by have : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := ctx.exitWindow; omega)
     (by have := ctx.ring; omega) slotOk blockOk startLe lastOk descends (by omega)
-    participantsOk ctx.sound
+    participantsOk ctx.ringWindow
   have noEquivocator : ∀ w ∈ J, ∀ v ∈ (e.start w).equivocatingIndices, v ∉ J := by
     intro w hw v member
     rw [ctx.start w hw, Store.getForkchoiceStore_equivocatingIndices ctx.anchored] at member
@@ -1752,10 +1826,10 @@ theorem walk_holds [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset 
   have discountLe := UInt64.le_iff_toNat_le.mp
     (Store.computeEmptySlotSupportDiscount_le blockOk parentOk firstOk lastOk maximumOk
       discountOk (blocksLe _ _ blockFound))
-  obtain ⟨v, supporter, honest⟩ : ∃ v ∈ ((e.world n).state u).supportersOf source
+  obtain ⟨v, supporter, honest⟩ : ∃ v ∈ ((e.world n).state u).supportersOf config source
       ⟨after.confirmedRoot, .pending⟩, v ∈ J := by
     by_contra absent
-    have empty : {v ∈ ((e.world n).state u).supportersOf source
+    have empty : {v ∈ ((e.world n).state u).supportersOf config source
         ⟨after.confirmedRoot, .pending⟩ | v ∈ J} = ∅ := by
       apply Finset.eq_empty_iff_forall_notMem.mpr
       intro v member
@@ -1908,7 +1982,7 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
     (walked : ((e.world n).state u).getAncestorRoots head.root base = .ok (members ++ later))
     (confirmedAll : ∀ member ∈ members,
       ((e.world n).state u).isOneConfirmed config (optimistic n) head.root source
-        (((e.world n).state u).tallyVotes source) member = .ok true)
+        (((e.world n).state u).tallyVotes config source) member = .ok true)
     -- An assumption on the run: the obligations of each member, as for a walked member.
     (obligations : ∀ member ∈ members,
       MemberObligations (e := e) u n head.root after.currentEpochObservedJustifiedCheckpoint source
@@ -1977,8 +2051,9 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
   obtain rfl : slot = s := Except.ok.inj (slotOk.symm.trans sOk)
   obtain ⟨beforeBlock, participants, -, beforeOk, participantsOk, -, -⟩ :=
     Store.exists_stake_parentVotersOf_of_computeEmptySlotSupportDiscount blockOk parentOk
-      firstOk discountOk
-  obtain ⟨shift, margin, runReserve, earlyReads, reserveAll, late, newlyActive⟩ :=
+      firstOk (voters_of_adversarialWeight adversaryOk) discountOk
+  obtain ⟨shift, B, opening, churn, departed, fall, margin, lossBound, runReserve, earlyReads,
+    omitted, reserveAll, late, newlyActive⟩ :=
     obligations m hm block parent first last beforeBlock boost maximum support discount
       adversary participants blockOk parentOk boostOk firstOk lastOk beforeOk maximumOk
       participantsOk supportOk discountOk adversaryOk
@@ -1992,21 +2067,49 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
   have drift := (Execution.windowMarginDriftNear_of_runDriftReserve ctx.anchored ctx.start
     ctx.anchorSlot ctx.sound ctx.slots ctx.positive (by have := ctx.parameters.roots; omega)
     ctx.roots ctx.unslashed ctx.bounded forkWindow ctx.caller nBound sourceOk onChain
-    runReserve).resolve_right collision
+    runReserve (fun pq w hw k st bound read =>
+      (ctx.forkChoiceReads (Nat.le_trans (by decide : Fork.glamsterdam ≤ .pq) pq)
+        w hw k st bound read pq).1)).resolve_right collision
   have within := source_within ctx nBound sourceOk parentOk onChain.1
-  rcases Execution.receiverWindowExitsNear_of_sourceOnParentChain ctx.anchored ctx.start
-      ctx.anchorSlot ctx.sound ctx.positive ctx.exitWindow ctx.caller callerTime sourceOk
-      within parentOk firstOk onChain parentCovers
-    with exits | collision
-  swap
-  · exact .inr (.inl (collisionAt collision))
-  -- The source reads of the member's later windows at time T, or a collision.
-  rcases Execution.sourceWindowReadsAbove_of_sourceOnParentChain ctx.anchored ctx.start
-      ctx.anchorSlot ctx.sound ctx.positive ctx.exitWindow ctx.caller callerTime sourceOk
-      within parentOk onChain (fun w hw k c s le => ctx.ceiling w hw k c s (le.trans hT))
-    with sourceReads | collision
-  swap
-  · exact .inr (.inl (collisionAt collision))
+  have noCollision := fun h => collision (collisionAt h)
+  have twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat := UInt64.lt_iff_toNat_lt.mp ctx.long
+  have exits : ReceiverWindowExitsNearWith (e := e) (computeEpochAtSlot preset parent.slot)
+      source first (e.world n).time T
+      (if .pq ≤ fork then nonExitOmitted source opening churn departed fall
+       else exitReserveNear source) := by
+    by_cases pq : .pq ≤ fork
+    · have window := ctx.ringWindow pq
+      have anchorRing := pre.ringHolds window.1 window.2
+        (.of_lt (by rw [ctx.genesis.phase0]; decide) _ _)
+      -- Even the greatest slot lies below epoch 2^63 when an epoch has at least two slots.
+      have room : after.currentEpochObservedJustifiedCheckpoint.epoch.toNat + 3 < 2 ^ 64 := by
+        have bound := onChain.1
+        simp only [computeEpochAtSlot, UInt64.toNat_div] at bound
+        have := parent.slot.toNat_lt
+        have := Nat.div_le_div_left twoSlots (by omega : 0 < 2) (a := parent.slot.toNat)
+        omega
+      obtain ⟨o, c, d, f⟩ := omitted pq
+      rw [ite_eq_left pq]
+      exact (Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq
+        ctx.anchored ctx.start ctx.anchorSlot pq ctx.bls ctx.positive window
+        (by have := ctx.ring; omega) anchorRing ctx.caller callerTime sourceOk
+        parentOk firstOk onChain parentCovers room o c d f).resolve_right noCollision
+    · have before : fork < .pq := Nat.lt_of_not_le pq
+      rw [ite_eq_right pq]
+      exact (Execution.receiverWindowExitsNear_of_sourceOnParentChain ctx.anchored ctx.start
+        ctx.anchorSlot ctx.sound before ctx.positive ctx.exitWindow ctx.caller callerTime sourceOk
+        within parentOk firstOk onChain parentCovers).resolve_right noCollision
+  have sourceReads : SourceWindowReadsAbove (e := e) block.parentRoot parent n T source := by
+    by_cases pq : .pq ≤ fork
+    · have window := ctx.ringWindow pq
+      exact (Execution.sourceWindowReadsAbove_of_sourceOnParentChain_of_pq ctx.anchored ctx.start
+        ctx.genesis pre pq window ctx.caps twoSlots
+        (ctx.pqFits pq) ctx.caller sourceOk).resolve_right noCollision
+    · have before : fork < .pq := Nat.lt_of_not_le pq
+      exact (Execution.sourceWindowReadsAbove_of_sourceOnParentChain ctx.anchored ctx.start
+        ctx.anchorSlot ctx.sound before ctx.positive ctx.exitWindow ctx.caller callerTime sourceOk
+        within parentOk onChain (fun w hw k c s le => ctx.ceiling w hw k c s (le.trans hT)))
+        |>.resolve_right noCollision
   -- The member's relations in the caller's store.
   obtain ⟨-, baseBlock, -, baseFound, -⟩ :=
     Store.slot_lt_of_mem_getAncestorRoots walked (by simp) memWalk
@@ -2019,7 +2122,10 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
     (parent_above baseHeld walked hm blockOk) historicalBelow
   have membership := Execution.votersInHeadWindow_of_newlyActive ctx.anchored ctx.start
     (UInt64.le_of_eq ctx.anchorSlot) ctx.positive ctx.minLookahead maxLookahead ctx.ring
-    (fun w hw k low high => newlyActive w hw k low (high.trans hT)) ctx.sound
+    (fun w hw k low high => newlyActive w hw k low (high.trans hT)) ctx.ringWindow
+    (Execution.activeVotersInHeadWindow_of_bls ctx.bls ctx.anchored ctx.start
+      (UInt64.le_of_eq ctx.anchorSlot) (fun _ => ctx.positive) (fun _ => maxLookahead)
+      (fun _ => by have := ctx.ring; omega) ctx.ringWindow)
   -- The member is viable at each time up to `T`, since every member is covered up to it.
   have viableAt : ∀ T', (e.world n).time ≤ T' → T' ≤ T →
       HonestHeadsCover (e := e) m (e.world n).time T' →
@@ -2055,7 +2161,13 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
       receiverNear ordered (targetEpoch ▸ boundLe)).resolve_right collision
   -- The member's step at time T.
   rcases Execution.honestHeadsCover_of_viableAt
-      (room := ctx.room) ctx.sync ctx.slots
+      (room := ctx.room) (ringWindow := ctx.ringWindow)
+      (nextReads := fun gloas => checkpointNextReads_of_reads ((ctx.forkChoiceReads gloas).mono hT))
+      (windowsRead := fun gloas => (ctx.windowsRead gloas _ _ _).mono hT)
+      (voterTotals := fun pq w hw j st hj => ctx.voterTotals pq w hw j st (hj.trans hT))
+      (counts := fun pq => (ctx.counts pq _ _ _ _).mono hT)
+      (lossBound := fun pq => (lossBound pq).mono hT)
+      ctx.sync ctx.slots
       ctx.minLookahead maxLookahead ctx.ring
       (fun v hv w hw n k le => ctx.admitted v hv w hw n k (le.trans hT)) ctx.half
       (fun v hv s c d a b early le => ctx.votes v hv s c d a b early (le.trans hT)) ctx.fits
@@ -2122,7 +2234,7 @@ theorem walkMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store 
       .ok (chain ++ after.confirmedRoot :: later))
     (confirmedAll : ∀ member ∈ chain ++ [after.confirmedRoot],
       ((e.world n).state u).isOneConfirmed config (optimistic n) head.root source
-        (((e.world n).state u).tallyVotes source) member = .ok true)
+        (((e.world n).state u).tallyVotes config source) member = .ok true)
     (obligations : CallObligations (e := e) 0 limit u optimistic n fcr after)
     (startInv : CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n start)
     (startCovers : HonestHeadsCover (e := e) start (e.world n).time (limit + 1))
@@ -2158,13 +2270,15 @@ theorem walkMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store 
       RootViableAt (e := e) after.confirmedRoot T (computeEpochAtSlot preset slot) :=
     fun T low high covers =>
     (e.rootViableAt_of_checked_or_evidence pre ctx.sync ctx.slots ctx.admitted ctx.fits
-      ctx.prompt ctx.votes ctx.windows ctx.fit ctx.ring ctx.incrementPositive ctx.anchored
+      ctx.prompt ctx.votes ctx.windows ctx.fit ctx.ringWindow ctx.callerWindows ctx.ring
+      ctx.incrementPositive ctx.anchored
       ctx.anchorSlot ctx.anchorBoundary ctx.start ctx.anchorEpochOk ctx.bounded ctx.roots
       ctx.absent ctx.pinned ctx.signedAll good.quorum ctx.unslashed ctx.terminal
       ctx.anchorGenesis ctx.parameters ctx.genesis ctx.heldEarly ctx.enough ctx.included
       ctx.ceiling ctx.scoreFits ctx.weights ctx.supply ctx.caller upToDate slotOk beginOk timeEq
       headOk inputs walked recent realizedHead startCovers holds T low high covers
-      ctx.room).resolve_right
+      ctx.room (fun pq => (ctx.ringWindow pq).seedLookahead ctx.exitWindow)
+      ctx.forkChoiceReads).resolve_right
       (not_or.mpr ⟨collision, not_or.mpr ⟨historical, not_or.mpr ⟨heldEvidence, cross⟩⟩⟩)
   -- The start's recent historical root, from the call invariant at the start.
   obtain ⟨epoch, -, -, startEpoch, epochOk, -, -, startEpochOk, recentStart, -⟩ := checked

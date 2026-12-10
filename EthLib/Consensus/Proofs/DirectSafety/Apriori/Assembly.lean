@@ -67,8 +67,8 @@ private theorem commonLedger_electra
     {g x y : ForkedBeaconState preset} (electra : .pectra ≤ x.fork) :
     CommonLedger (config := config) (checks := checks) (g := g) (x := x) (y := y) := by
   intro shared tail high supported twoSlots cutoff apart within
-  obtain ⟨genesis, _, _, _, early, _, _⟩ := id supported
-  obtain ⟨events, replayed, -⟩ := shared.balanceEvents_bounded tail genesis early high
+  obtain ⟨genesis, _, _, _, -, _, _⟩ := id supported
+  obtain ⟨events, replayed, -⟩ := shared.balanceEvents_bounded tail genesis high
   obtain ⟨calls, final, consumed, paidTags, selected, payments, fresh, tags, _, chosen, actual⟩ :=
     hSelected g x y shared tail high supported twoSlots events replayed electra
   obtain ⟨ledger, -⟩ := (LedgerCuts.ofStops tail fun i => Classical.choice
@@ -240,8 +240,9 @@ private theorem NewCohortCuts.loss_boundary_pre {g x y : ForkedBeaconState prese
       obtain ⟨c, chosen, amount⟩ := cohort.actualCharge i member
       obtain ⟨_, v, w, initial, final, active, _, _, inactive⟩ :=
         cohort.charged_cohort unique early member
-      exact ⟨c, chosen, amount, ((ledger.stops i).inactive_charge_cutoff chosen
-        ⟨v, initial, active⟩ (by simpa only [final, Option.any_some] using inactive)
+      exact ⟨c, chosen, amount, ((ledger.stops i).inactive_charge_cutoff
+        (shared.registeredEligible supported.1) chosen ⟨v, initial, active⟩
+          (by simpa only [final, Option.any_some] using inactive)
           (.inl (Nat.lt_trans early (by decide)))).trans endpoint⟩) _ partials
   have debits := cohort.debit_budget_of_penaltyProducer (penaltyProducer_pre before) shared tail
     supported ledger twoSlots replayed parts reads
@@ -448,9 +449,11 @@ theorem newCohortAllocation_electra {g x y : ForkedBeaconState preset}
   have support := supported
   obtain ⟨genesis, parameters, caps, aligned, early, endpoint, guard⟩ := supported
   have uniqueY := (shared.append tail).pubkeysDistinct genesis
-  obtain ⟨cohort⟩ := NewCohortCuts.exists tail ledger.toLedgerCuts high uniqueY early twoSlots
-    endpoint
-  have unit := ceiling_unit_of_guard shared genesis aligned electra guard
+  obtain ⟨cohort⟩ := NewCohortCuts.exists tail (shared.registeredEligible genesis)
+    ledger.toLedgerCuts high uniqueY early twoSlots endpoint
+  have unit := ceiling_unit_of_guard shared genesis aligned electra
+    (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
+      (by decide)) guard
   obtain ⟨_, _, allocation, _⟩ := cohort.allocation_electra_of_ceiling penaltyProducer_proved
     shared tail support ledger uniqueY electra twoSlots unit
     (fun head headEarly within found read => otherCredit_le_allowance_electra shared genesis
@@ -1156,8 +1159,8 @@ private theorem commonLedger_pre {g x y : ForkedBeaconState preset}
     (Nat.not_le_of_gt before)
   obtain ⟨ledger, -⟩ := (LedgerCuts.ofStops tail fun i => Classical.choice
     (Stop.exists tail i)).roundLedger_pre shared supported before twoSlots
-  obtain ⟨cuts⟩ := NewCohortCuts.exists tail ledger.toLedgerCuts high uniqueY early twoSlots
-    endEpoch
+  obtain ⟨cuts⟩ := NewCohortCuts.exists tail (shared.registeredEligible genesis)
+    ledger.toLedgerCuts high uniqueY early twoSlots endEpoch
   obtain ⟨events, replayed⟩ := tail.balanceEvents_ok early high
   have funded : gainWithoutPreviousOnly x y ≤ gainBudget (config := config) x high := by
     obtain ⟨genesis, _, caps, aligned, _, within, guard⟩ := id supported
@@ -1245,23 +1248,36 @@ section
 
 open Cryptography.Bls
 
-/-- From Electra the upgrades of a slot record no crossing. -/
-theorem upgradeBalanceReplay_electra_nil {u : ForkedBeaconState preset}
+/-- From Electra to before PQ the upgrades of a slot record no crossing.
+
+From PQ the Hegota upgrade records the merge crossing. -/
+theorem upgradeBalanceReplay_electra_nil {u v : ForkedBeaconState preset}
     {crossings : List (BalanceEvent preset)} (electra : .pectra ≤ u.fork)
+    (ok : processUpgrades config checks u = .ok v) (beforePq : v.fork < .pq)
     (replayed : upgradeBalanceReplay (config := config) (checks := checks) u = .ok crossings) :
     crossings = [] := by
   fun_induction upgradeBalanceReplay (config := config) (checks := checks) u
     generalizing crossings with
   | case1 s due ih =>
-    obtain ⟨next, _, rest⟩ := bind_ok_iff.mp replayed
+    obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp replayed
     obtain ⟨prior, priorOk, last⟩ := bind_ok_iff.mp rest
+    rw [processUpgrades] at ok
+    simp only [due, ↓reduceIte, nextOk] at ok
+    have upgraded : processUpgrades config checks next.val = .ok v := ok
     have nextElectra := Nat.le_trans electra (Nat.le_of_lt next.property)
-    have empty := ih next nextElectra priorOk
+    have empty := ih next nextElectra upgraded priorOk
     have notDencun : s.fork ≠ .dencun := by
       intro dencun
       rw [dencun] at electra
       exact absurd electra (by decide)
-    simp only [notDencun, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at last
+    -- The Hegota upgrade leads to PQ, which the upgrades do not reach.
+    have notHegota : s.fork ≠ .hegota := by
+      intro hegota
+      have later := Nat.lt_of_lt_of_le next.property (processUpgrades_fork_le upgraded)
+      rw [hegota] at later
+      revert later beforePq
+      cases v.fork <;> decide
+    simp only [notDencun, notHegota, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at last
     exact last ▸ empty
   | case2 =>
     cases replayed
@@ -1314,7 +1330,10 @@ private theorem upgrades_reserved_facts {x u v : ForkedBeaconState preset} {high
   have cap : ∀ w : Validator, withdrawalMaxEffectiveBalance preset g w =
       withdrawalMaxEffectiveBalance preset f w := by
     intro w
-    simp only [withdrawalMaxEffectiveBalance, electra, target, ↓reduceIte]
+    have fNotPq : ¬ Fork.pq ≤ f := Nat.not_le_of_lt (Nat.lt_of_le_of_lt
+      (processUpgrades_fork_le ok) beforePq)
+    have gNotPq : ¬ Fork.pq ≤ g := Nat.not_le_of_lt beforePq
+    simp only [withdrawalMaxEffectiveBalance, electra, target, fNotPq, gNotPq, ↓reduceIte]
   have queueSame : pendingQueue (⟨g, t⟩ : ForkedBeaconState preset) = pendingQueue ⟨f, s⟩ := by
     simp only [pendingQueue, electra, target, ↓reduceDIte, pending]
   refine ⟨epoch, ?_, queueSame ▸ erasure, ?_, ?_, ?_⟩
@@ -1348,7 +1367,7 @@ theorem reservedReplay_upgrades {x u v : ForkedBeaconState preset} {high : Nat}
         v v (getCurrentEpoch v.state) (getCurrentEpoch v.state) queue' owned' owned' ∧
       RetiredActivated v.state owned'.retired ∧
       EndpointCoverAll x v owned' ∧ FutureEffectiveCover x v owned' := by
-  obtain rfl := upgradeBalanceReplay_electra_nil electra replayed
+  obtain rfl := upgradeBalanceReplay_electra_nil electra ok beforePq replayed
   obtain ⟨_, _, _, assignment, _, erasure, _, reserve, _⟩ := frame
   obtain ⟨epoch, reserveV, erasureV, retiredV, coverV, futureV⟩ :=
     upgrades_reserved_facts electra ok beforePq reserve erasure retired cover future

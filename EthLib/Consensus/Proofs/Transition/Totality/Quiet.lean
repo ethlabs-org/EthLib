@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.Totality.Signers
 public import EthLib.Consensus.Proofs.Transition.Totality.UpgradeNext
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 
 /-!
 # Proofs: slots without blocks empty the records of signers
@@ -197,17 +198,19 @@ private theorem upgradeToPq_participation {config : Config} {pre : BeaconState p
         (pre.previousEpochParticipation (by decide)).data ∧
       (post.currentEpochParticipation (by decide)).data =
         (pre.currentEpochParticipation (by decide)).data := by
-  unfold upgradeToPq at ok
-  rw [bind_ok_iff] at ok
-  obtain ⟨validators, -, ok⟩ := ok
-  dsimp only at ok
-  split at ok
-  · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
+  -- The merge and the restart of the queues do not write the flags.
+  obtain ⟨merged, mid, mergedOk, midOk, restarted⟩ := upgradeToPq_merged ok
+  obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape mergedOk
+  unfold upgradeToPqMerged at midOk
+  simp only [bind_ok_iff] at midOk
+  obtain ⟨_, _, _, _, _, _, midOk⟩ := midOk
+  split at midOk
+  · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at midOk
+    obtain ⟨_, -, written, writtenOk, _, -, rfl⟩ := midOk
+    rw [upgradeAttestingSets_frame (mapError_ok_iff.mp writtenOk)]
     exact ⟨rfl, rfl⟩
-  · revert ok
-    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
-      simp [liftSsz, Except.mapError, bind, Except.bind]
+  · simp [liftSsz, Except.mapError, bind, Except.bind] at midOk
 
 /-- Each upgrade keeps the absence of signers, and of signers in the current epoch. -/
 private theorem upgradeNext_quiet {pre : ForkedBeaconState preset}

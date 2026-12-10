@@ -93,7 +93,8 @@ def AssignmentWindowAgreement (last : Nat) : Prop :=
     (∀ headState, ((e.world k).state w).blockState head.root = .ok headState →
       (getCurrentEpoch headState).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
         (computeEpochAtSlot preset first).toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) →
-    ((e.world k).state w).getCommitteesBetweenSlots head.root first finish = .ok participants →
+    ((e.world k).state w).getCommitteesBetweenSlots config head.root first finish =
+      .ok participants →
     ∀ v ∈ J, v ∈ participants ↔ ∃ slot committeeIndex, first ≤ slot ∧ slot ≤ finish ∧
       assignment.committee v slot = some committeeIndex
 
@@ -113,10 +114,11 @@ def SourceWindowReadsAbove (parentRoot : Root) (parent : BeaconBlock preset fork
     ((e.world k).state w).getCurrentSlot config = .ok current →
     addChecked parent.slot 1 = .ok first → subChecked current 1 = .ok finish →
     ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state →
-    ((e.world k).state w).computeCommitteeWeightBetweenSlots head.root state first finish =
+    ((e.world k).state w).computeCommitteeWeightBetweenSlots config head.root state first finish =
       .ok maximum →
     ∃ sourceMaximum,
-      ((e.world k).state w).computeCommitteeWeightBetweenSlots head.root source first finish =
+      ((e.world k).state w).computeCommitteeWeightBetweenSlots config head.root source first
+        finish =
         .ok sourceMaximum
 
 /-- The source reads above a parent up to a horizon hold up to any earlier horizon. -/
@@ -151,7 +153,7 @@ def VoteInHeadWindow (config : Config) (store : Store preset fork) (parentRoot :
     store.getCurrentStoreEpoch config = .ok epoch ∧
     epoch.toNat ≤ (computeEpochAtSlot preset parent.slot).toNat + 2 ∧
     addChecked parent.slot 1 = .ok first ∧ subChecked current 1 = .ok finish ∧
-    store.getCommitteesBetweenSlots head.root first finish = .ok members ∧
+    store.getCommitteesBetweenSlots config head.root first finish = .ok members ∧
     store.VoteOrigin config v attestation ∧
     store.isAncestor ⟨attestation.data.beaconBlockRoot, .pending⟩ ⟨parentRoot, .pending⟩ =
       .ok true ∧
@@ -166,7 +168,8 @@ def VotersInHeadWindow (parentRoot : Root) (first last : Nat) : Prop :=
 
 /-- The voters activated at the target of a vote two epochs after the parent are in the window.
 
-From PQ, so are the voters whose attester record starts at the target.
+From PQ, so are the voters that joined the attesting set at the target: active at the target in the
+target state, and not active there at the epoch before it.
 
 Every other voter below the parent lies in the window by a proof. -/
 def NewlyActiveVotersInHeadWindow (parentRoot : Root) (first last : Nat) : Prop :=
@@ -178,10 +181,11 @@ def NewlyActiveVotersInHeadWindow (parentRoot : Root) (first last : Nat) : Prop 
     -- The voter is activated at the target in the target state.
     ((∃ voter : Validator, targetState.validators.data[v.toNat]? = some voter ∧
         voter.activationEpoch = attestation.data.target.epoch) ∨
-      -- Or, from PQ, its attester record there starts at the target.
-      ∃ (pq : .pq ≤ fork) (record : AttesterRecord),
-        getAttesterRecord? targetState pq v = some record ∧
-          record.attesterActivationEpoch = attestation.data.target.epoch) →
+      -- Or, from PQ, it joined the attesting set at the target in the target state.
+      ∃ (_ : .pq ≤ fork) (previous : Epoch),
+        previous.toNat + 1 = attestation.data.target.epoch.toNat ∧
+          v ∈ getActiveValidatorIndices targetState attestation.data.target.epoch ∧
+          v ∉ getActiveValidatorIndices targetState previous) →
     v ∈ members
 
 /-- Honest stores do not hold the parent of the anchor before the deadline. -/
@@ -218,14 +222,19 @@ def WindowMarginDriftNear (parentRoot : Root) (parent : BeaconBlock preset fork)
     ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state →
     computeProposerScore config state = .ok score →
     computeProposerScore config source = .ok sourceScore →
-    ((e.world k).state w).computeCommitteeWeightBetweenSlots head.root state first finish =
+    ((e.world k).state w).computeCommitteeWeightBetweenSlots config head.root state first finish =
       .ok maximum →
-    ((e.world k).state w).computeCommitteeWeightBetweenSlots head.root source first finish =
+    ((e.world k).state w).computeCommitteeWeightBetweenSlots config head.root source first finish =
       .ok sourceMaximum →
     ∀ p q : Finset ValidatorIndex, (∀ v ∈ p, v ∈ J) → (∀ v ∈ q, v ∈ J) →
-    let sourceWeight := fun v => if v ∈ ((unslashedActiveBalances source).map (·.1)).toFinset
+    -- The weights count the voters of fork choice that the receiver reads in each state.
+    let sourceWeight := fun v =>
+      if v ∈ (((((e.world k).state w).forkChoiceBalances config source).toOption.getD []).map
+        (·.1)).toFinset
       then balanceAt source v.toNat else 0
-    let receiverWeight := fun v => if v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset
+    let receiverWeight := fun v =>
+      if v ∈ (((((e.world k).state w).forkChoiceBalances config state).toOption.getD []).map
+        (·.1)).toFinset
       then balanceAt state v.toNat else 0
     2 * stake sourceWeight p + stake sourceWeight q + maximum.toNat + score.toNat ≤
       2 * stake receiverWeight p + stake receiverWeight q + sourceMaximum.toNat +
@@ -373,42 +382,57 @@ On minimal at the near exit reserve, it fails at full churn of exits, even with 
 def SourceWindowReserveWith (store : Store preset fork) (head : Root)
     (source : BeaconState preset fork) (first last : Slot) (reserve : ℕ) : Prop :=
   ∀ low high participants, first ≤ low → low ≤ high → high ≤ last →
-    store.getCommitteesBetweenSlots head low high = .ok participants →
+    store.getCommitteesBetweenSlots config head low high = .ok participants →
     -- Each window's Byzantine stake plus half the reserve is within its threshold share.
     --
-    -- That share is of the window's active stake.
+    -- That share is of the window's counted stake: the members that the store counts in the
+    -- source, active there before PQ and voters of fork choice there from PQ (r925).
     --
-    -- Stakes are the source state's balances of the window's members active at the source.
+    -- Stakes are the source state's balances.
     100 * stake (fun v => balanceAt source v.toNat)
-        {v ∈ Store.activeMembers source participants | v ∉ J} +
+        {v ∈ store.countedMembers config source participants | v ∉ J} +
       50 * reserve ≤ config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat *
-        stake (fun v => balanceAt source v.toNat) (Store.activeMembers source participants)
+        stake (fun v => balanceAt source v.toNat) (store.countedMembers config source participants)
 
 /-- Each nonempty window of the head between the two slots has little Byzantine stake.
 
-Its Byzantine stake plus half the exit reserve is within the threshold share of its active stake.
+Its Byzantine stake plus half the exit reserve is within the threshold share of its counted stake.
 
-Stakes are the source state's balances of the window's members active at the source. -/
+Stakes are the source state's balances of the window's members that the store counts there. -/
 def SourceWindowReserve (store : Store preset fork) (head : Root)
     (source : BeaconState preset fork) (first last : Slot) : Prop :=
   SourceWindowReserveWith (J := J) (config := config) store head source first last
     (exitReserve config source)
 
-/-- Each full epoch in the window omits at most the reserve of active source stake. -/
+/-- A window omits at most the reserve of the source's counted stake.
+
+Before PQ each full epoch in the window omits at most the reserve of active source stake: a covered
+window weighs the total active balance.
+
+From PQ no window takes that shortcut, and a window weighs the members it counts. Then the counted
+members of the window beyond a prefix that holds a whole epoch weigh at most the reserve. This is an
+open premise from PQ (r928), which ReceiverExits discharges. -/
 def WindowExitBoundWith (store : Store preset fork) (source : BeaconState preset fork)
     (head : Root) (first last : Slot) (reserve : ℕ) : Prop :=
-  ∀ epoch epochStart next epochEnd epochMembers,
+  (fork < .pq → ∀ epoch epochStart next epochEnd epochMembers,
     computeStartSlotAtEpoch preset epoch = .ok epochStart →
     addChecked epochStart preset.SLOTS_PER_EPOCH = .ok next →
     subChecked next 1 = .ok epochEnd → first ≤ epochStart → epochEnd ≤ last →
-    store.getCommitteesBetweenSlots head epochStart epochEnd = .ok epochMembers →
+    store.getCommitteesBetweenSlots config head epochStart epochEnd = .ok epochMembers →
     stake (fun v => balanceAt source v.toNat)
-      {v ∈ activeVoters source | v ∉ epochMembers} ≤ reserve
+      {v ∈ activeVoters source | v ∉ epochMembers} ≤ reserve) ∧
+  (.pq ≤ fork → ∀ finish window members, first ≤ finish → finish ≤ last →
+    store.getCommitteesBetweenSlots config head first last = .ok window →
+    store.getCommitteesBetweenSlots config head first finish = .ok members →
+    isFullValidatorSetCovered preset first finish = .ok true →
+    stake (fun v => balanceAt source v.toNat)
+      (store.countedMembers config source window \ store.countedMembers config source members) ≤
+      reserve)
 
 /-- Each full epoch in the window omits at most the exit reserve of active source stake. -/
 def WindowExitBound (store : Store preset fork) (source : BeaconState preset fork)
     (head : Root) (first last : Slot) : Prop :=
-  WindowExitBoundWith store source head first last (exitReserve config source)
+  WindowExitBoundWith (config := config) store source head first last (exitReserve config source)
 
 /-- All honest stores hold only blocks with nonzero state roots through the horizon. -/
 def HeldBlockStateRootsNonzero (last : Nat) : Prop :=
@@ -595,7 +619,8 @@ def ReceiverWindowExitsNearWith (parentEpoch : Epoch) (source : BeaconState pres
     ((e.world k).state w).getCurrentSlot config = .ok current → subChecked current 1 = .ok finish →
     ((e.world k).state w).getCurrentStoreEpoch config = .ok receiverEpoch →
     receiverEpoch.toNat ≤ parentEpoch.toNat + 2 →
-    WindowExitBoundWith ((e.world k).state w) source head.root firstSlot finish reserve
+    WindowExitBoundWith (config := config) ((e.world k).state w) source head.root firstSlot finish
+      reserve
 
 /-- Each near honest head of the interval omits at most the exit reserve per full window epoch.
 
@@ -615,22 +640,25 @@ open Classical in
 
 The epoch starts at the first time or later and ends by the given time.
 
-The stakes are the balances of the state's unslashed active validators. -/
+The stakes are the balances of the voters that the store counts in the state.
+
+Before PQ they are its unslashed active validators, from PQ those of `get_fork_choice_indices`. -/
 def LateMargin (preset : Preset) (config : Config) (genesisTimeMs : UInt64)
     (assignment : Assignment preset) (J : Set ValidatorIndex) [DecidablePred (· ∈ J)]
-    (first time : ℕ) (state : BeaconState preset fork) (boost : ℕ) : Prop :=
+    (first time : ℕ) (store : Store preset fork) (state : BeaconState preset fork) (boost : ℕ) :
+    Prop :=
   ∃ (epoch : Epoch) (begin next : Slot) (beginTime endTime : UInt64),
     computeStartSlotAtEpoch preset epoch = .ok begin ∧
     addChecked begin preset.SLOTS_PER_EPOCH = .ok next ∧
     computeTimeAtSlotMs config genesisTimeMs begin = .ok beginTime ∧
     computeTimeAtSlotMs config genesisTimeMs next = .ok endTime ∧
     first ≤ beginTime.toNat ∧ endTime.toNat ≤ time ∧
-    stake (fun v => balanceAt state v.toNat)
-        ((unslashedActiveBalances state).map (·.1)).toFinset + boost <
-      2 * stake (fun v => balanceAt state v.toNat)
-        {v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset | v ∈ J ∧
-          ∃ slot committeeIndex, begin ≤ slot ∧ slot < next ∧
-            assignment.committee v slot = some committeeIndex}
+    ∃ balances, store.forkChoiceBalances config state = .ok balances ∧
+      stake (fun v => balanceAt state v.toNat) (balances.map (·.1)).toFinset + boost <
+        2 * stake (fun v => balanceAt state v.toNat)
+          {v ∈ (balances.map (·.1)).toFinset | v ∈ J ∧
+            ∃ slot committeeIndex, begin ≤ slot ∧ slot < next ∧
+              assignment.committee v slot = some committeeIndex}
 
 /-- Honest stores more than two epochs past the parent's epoch have the late majority.
 
@@ -642,8 +670,8 @@ def LateDutyMajority (parentEpoch : Epoch) (first last : Nat) : Prop :=
     ((e.world k).state w).getCurrentStoreEpoch config = .ok epoch →
     parentEpoch.toNat + 2 < epoch.toNat →
     ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state →
-    LateMargin preset config genesisTimeMs assignment J first (e.world k).time state
-      (((e.world k).state w).boostScore config)
+    LateMargin preset config genesisTimeMs assignment J first (e.world k).time
+      ((e.world k).state w) state (((e.world k).state w).boostScore config)
 
 /-- The receiver can relate the root to each earlier finalized checkpoint in its current store. -/
 def ReceiverFinalityCovers (w : ValidatorIndex) (k : Nat) (root : Root)

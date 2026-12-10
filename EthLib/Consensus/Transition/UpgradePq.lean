@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Consensus.AttestingSets
 public import EthLib.Consensus.Transition.Upgrade
 public import EthLib.Consensus.Transition.UpgradeMerge
 import Std.Data.TreeSet
@@ -9,7 +10,8 @@ import Std.Data.TreeSet
 
 The [fork specification] keeps BLS identifiers and reads signing keys from Heze's registrations.
 
-It also forms the attesting set, by attester records.
+It also forms the attesting sets of the upgrade epoch and the next, as `upgrade_to_pq` at the WIP
+mirror of pq-fast/gloas-min-ring 0272625d3 does.
 
 [fork specification]: https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/fork.md#new-compute_validators
 -/
@@ -25,86 +27,144 @@ def pqRegisteredIndices (pre : BeaconState preset .hegota) : Std.TreeSet Nat :=
   (pre.validatorPqRegistrations (by decide)).data.foldl
     (fun (keys : Std.TreeSet Nat) r => keys.insert r.validatorIndex.toNat) {}
 
-/-- The registered validators that form the attesting set at the upgrade.
+/-- The epochs of one validator at the PQ upgrade, as `compute_validators` at spec [0272625d3]
+assigns them (WIP mirror of pq-fast/gloas-min-ring 0272625d3).
 
-They are those active at the upgrade, up to the cap, by effective balance and then lowest index. -/
-def pqSignerIndices (maxActive : UInt64) (pre : BeaconState preset .hegota)
-    (registered : Std.TreeSet Nat) : Std.TreeSet Nat :=
-  -- Only registered validators active at the fork compete for places.
-  let candidates := pre.validators.data.toList.zipIdx.filter fun (v, i) =>
-    registered.contains i && isActiveValidator v (getCurrentEpoch pre)
-  let ranked := candidates.mergeSort fun (a, i) (b, j) =>
-    if a.effectiveBalance == b.effectiveBalance then i ≤ j
-    else a.effectiveBalance > b.effectiveBalance
-  (ranked.take maxActive.toNat).foldl
-    (fun (indices : Std.TreeSet Nat) entry => indices.insert entry.2) {}
+A registered validator is unchanged: nothing activates at the upgrade.
 
-/-- The epochs of one validator at the PQ upgrade, as `compute_validators` at spec [488ade24c]
-assigns them.
+An unregistered validator exits at the upgrade epoch at the latest, and unless it is slashed becomes
+withdrawable `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` epochs later at the latest.
 
-A registered validator is active from the upgrade if it was not yet and its eligibility epoch is
-finalized; otherwise it waits as an entrant.
-
-An unregistered validator that is active, not exiting and has an execution withdrawal address stays
-active, in the reserve; every other is exited.
-
-[488ade24c]: https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/fork.md#new-compute_validators
+[0272625d3]: https://github.com/ethlabs-org/consensus-specs/blob/0272625d3/specs/_features/pq/fork.md#new-compute_validators
 -/
-def upgradePqValidator (epoch finalized withdrawabilityDelay : Epoch) (registered : Bool)
+def upgradePqValidator (epoch withdrawabilityDelay : Epoch) (registered : Bool)
     (v : Validator) : Except TransitionError Validator := do
-  if registered then
-    if v.activationEligibilityEpoch ≤ finalized then
-      return { v with activationEpoch := min v.activationEpoch epoch }
-    return v
-  if isActiveValidator v epoch && v.exitEpoch == FAR_FUTURE_EPOCH &&
-      hasExecutionWithdrawalCredential v then
-    return v
+  if registered then return v
   let withdrawable ← if v.slashed then pure v.withdrawableEpoch else do
     let late ← liftAccessor (liftArith (addChecked epoch withdrawabilityDelay))
-    pure (min late v.withdrawableEpoch)
+    pure (min v.withdrawableEpoch late)
   return { v with exitEpoch := min v.exitEpoch epoch, withdrawableEpoch := withdrawable }
 
-/-- PQ `compute_validators`, at spec 488ade24c: the validators after the upgrade, in registry
+/-- PQ `compute_validators`, at spec 0272625d3: the validators after the upgrade, in registry
 order. -/
 def computeValidators (withdrawabilityDelay : Epoch) (pre : BeaconState preset .hegota) :
     Except TransitionError (Array Validator) := do
   let registered := pqRegisteredIndices pre
   pre.validators.data.zipIdx.mapM fun (v, i) =>
-    upgradePqValidator (getCurrentEpoch pre) pre.finalizedCheckpoint.epoch withdrawabilityDelay
-      (registered.contains i) v
+    upgradePqValidator (getCurrentEpoch pre) withdrawabilityDelay (registered.contains i) v
 
-/-- PQ `compute_attester_records`, at spec [488ade24c]: one record for each validator of the
-attesting set at the upgrade, in index order, attesting from `GENESIS_EPOCH` with no exit.
+/-- Whether a builder registered its key before the PQ upgrade. -/
+def isRegisteredBuilder (pre : BeaconState preset .hegota) (builder : Builder) : Bool :=
+  (pre.builderPqRegistrations (by decide)).data.any (·.builderPubkey == builder.pubkey)
 
-A registration that names no validator is an error, where the spec fails.
+/-- PQ `compute_builders`, at spec [0272625d3] (WIP mirror of pq-fast/gloas-min-ring 0272625d3):
+the builders after the upgrade. A registered builder is unchanged; an unregistered one becomes
+withdrawable at the upgrade epoch at the latest, as EIP-8530 exits it.
 
-[488ade24c]: https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/fork.md#new-compute_attester_records
+[0272625d3]: https://github.com/ethlabs-org/consensus-specs/blob/0272625d3/specs/_features/pq/fork.md#new-compute_builders
 -/
-def computeAttesterRecords (maxActive : UInt64) (pre : BeaconState preset .hegota) :
-    Except TransitionError (Array AttesterRecord) := do
-  let registered := pqRegisteredIndices pre
-  -- The spec reads the validator of every registration, so one outside the registry is an error.
-  for index in registered do
-    unless index < pre.validators.data.size do
-      throw (.accessor (.indexOutOfRange index.toUInt64))
-  -- The selected indices in increasing order, each attesting from `GENESIS_EPOCH` with no exit.
-  return ((pqSignerIndices maxActive pre registered).toList.map fun index =>
-    (⟨index.toUInt64, GENESIS_EPOCH, FAR_FUTURE_EPOCH⟩ : AttesterRecord)).toArray
+def computeBuilders (pre : BeaconState preset .hegota) : Builders :=
+  let epoch := getCurrentEpoch pre
+  ⟨(pre.builders (by decide)).data.map fun builder =>
+    if isRegisteredBuilder pre builder then builder
+    else { builder with withdrawableEpoch := min builder.withdrawableEpoch epoch }⟩
 
-/-- Upgrade a Heze state at the PQ boundary, applying the validator assignments in registry order.
+/-- The builder that a pending payment pays from, `pre.builders[payment.withdrawal.builder_index]`,
+or an error outside the registry of builders, where the spec fails. -/
+def paymentBuilder (pre : BeaconState preset .hegota) (payment : BuilderPendingPayment) :
+    Except TransitionError Builder := do
+  let index := payment.withdrawal.builderIndex
+  let some builder := (pre.builders (by decide)).data[index.toNat]?
+    | throw (.accessor (.builderIndexOutOfRange index))
+  return builder
 
-It first merges the consolidation entries into their targets (`mergeConsolidationRegistrations`).
+/-- PQ `compute_builder_pending_payments`, at spec 0272625d3: the pending payments, with each
+nonzero payment of an unregistered builder cleared, since it can no longer settle. -/
+def computeBuilderPendingPayments (pre : BeaconState preset .hegota) :
+    Except TransitionError (BuilderPendingPayments preset) := do
+  let payments ← (pre.builderPendingPayments (by decide)).elements.mapM fun payment => do
+    if payment.withdrawal.amount == 0 then return payment
+    if isRegisteredBuilder pre (← paymentBuilder pre payment) then return payment
+    return BuilderPendingPayment.empty
+  return .ofVector payments
+
+/-- PQ `compute_builder_pending_withdrawals`, at spec 0272625d3: the pending withdrawals, then, in
+payment order, the withdrawal of each nonzero payment of an unregistered builder that reached the
+quorum of the Heze state. -/
+def computeBuilderPendingWithdrawals (pre : BeaconState preset .hegota) :
+    Except TransitionError BuilderPendingWithdrawals := do
+  let quorum ← liftAccessor (getBuilderPaymentQuorumThreshold pre)
+  let added ← (pre.builderPendingPayments (by decide)).elements.toList.filterMapM fun payment => do
+    if payment.withdrawal.amount == 0 then return none
+    let builder ← paymentBuilder pre payment
+    return if !isRegisteredBuilder pre builder && quorum ≤ payment.weight then
+      some payment.withdrawal else none
+  return ⟨(pre.builderPendingWithdrawals (by decide)).data ++ added.toArray⟩
+
+/-- PQ `compute_upgrade_attesting_set`, at spec [0272625d3] (WIP mirror of
+pq-fast/gloas-min-ring 0272625d3): the attesting set of an epoch at the upgrade, with the largest
+candidates as the core, with no entry budget, and an orbit drawn from the others.
+
+[0272625d3]: https://github.com/ethlabs-org/consensus-specs/blob/0272625d3/specs/_features/pq/fork.md#new-compute_upgrade_attesting_set
+-/
+def computeUpgradeAttestingSet (config : Config) (post : BeaconState preset .pq) (epoch : Epoch) :
+    Except AccessorError (AttestingSet preset) := do
+  let candidates ← getAttestingCandidates post epoch
+  let core := (← getCoreEntrants post [] candidates).take config.CORE_SIZE.toNat
+  computeAttestingSet config post epoch core.mergeSort candidates
+
+/-- The state with the attesting set of one epoch written by the upgrade. -/
+def writeUpgradeAttestingSet (config : Config) (post : BeaconState preset .pq) (epoch : Epoch) :
+    Except AccessorError (BeaconState preset .pq) := do
+  let attestingSet ← computeUpgradeAttestingSet config post epoch
+  let attestingSets ← writeCircular (n := preset.ATTESTING_SET_EPOCHS)
+    (post.attestingSets (Nat.le_refl _)) epoch attestingSet
+  return { post with attestingSets := fun _ => attestingSets }
+
+/-- The state with the empty attesting set of the epoch before the upgrade.
+
+`upgrade_to_pq` writes it at spec 48c8fb1c7.
+
+That epoch is left to Heze: no validator attests in it.
+
+At `GENESIS_EPOCH` there is no epoch before, and the state is unchanged. -/
+def writeUpgradePreviousSet (post : BeaconState preset .pq) :
+    Except AccessorError (BeaconState preset .pq) :=
+  let epoch := getCurrentEpoch post
+  if GENESIS_EPOCH < epoch then do
+    let attestingSets ← writeCircular (n := preset.ATTESTING_SET_EPOCHS)
+      (post.attestingSets (Nat.le_refl _)) (epoch - 1) (.empty (epoch - 1))
+    return { post with attestingSets := fun _ => attestingSets }
+  else return post
+
+/-- The upgraded state with its attesting sets, as `upgrade_to_pq` at spec 48c8fb1c7 writes them.
+
+WIP mirror of pq-fast/gloas-min-ring 48c8fb1c7.
+
+The epoch before the upgrade gets an empty set.
+
+The upgrade epoch and the next get their computed sets. -/
+def upgradeAttestingSets (config : Config) (post : BeaconState preset .pq) :
+    Except AccessorError (BeaconState preset .pq) := do
+  let epoch := getCurrentEpoch post
+  let post ← writeUpgradePreviousSet post
+  [epoch, ← liftArith (addChecked epoch 1)].foldlM (writeUpgradeAttestingSet config) post
+
+/-- Upgrade a Heze state whose consolidation entries are merged, applying the validator
+assignments in registry order.
 
 The proposers of the upgrade epoch and of the lookahead are drawn again on the upgraded state.
 
-So each of them is registered and active, and the upgrade fails when no registered validator is
-active. -/
-def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
+From spec 0272625d3 every validator left active is registered, so each of them is registered and
+active, and the upgrade fails when no validator is active and unslashed. -/
+def upgradeToPqMerged (config : Config) (pre : BeaconState preset .hegota) :
     Except TransitionError (BeaconState preset .pq) := do
-  -- From spec fa80959a1 (fork.md :145–206) the consolidation entries merge first.
-  let pre ← liftAccessor (mergeConsolidationRegistrations pre)
   let validators ← computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre
-  let records ← computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre
+  -- The builders that did not register exit, and their pending payments are settled or cleared
+  -- (spec 0272625d3, WIP mirror of pq-fast/gloas-min-ring 0272625d3).
+  let builders := computeBuilders pre
+  let payments ← computeBuilderPendingPayments pre
+  let builderWithdrawals ← computeBuilderPendingWithdrawals pre
   let bid := pre.latestExecutionPayloadBid (by decide)
   let window := pre.ptcWindow (by decide)
   let n := preset.PTC_SIZE_PQ.toNat
@@ -154,11 +214,11 @@ def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     pendingConsolidations := fun _ => carryList (by decide) (pre.pendingConsolidations (by decide))
     -- The lookahead is drawn below, on the upgraded registry.
     proposerLookahead := fun _ => Vector.replicate _ 0
-    builders := fun _ => pre.builders (by decide)
+    builders := fun _ => builders
     nextWithdrawalBuilderIndex := fun _ => pre.nextWithdrawalBuilderIndex (by decide)
     executionPayloadAvailability := fun _ => pre.executionPayloadAvailability (by decide)
-    builderPendingPayments := fun _ => pre.builderPendingPayments (by decide)
-    builderPendingWithdrawals := fun _ => pre.builderPendingWithdrawals (by decide)
+    builderPendingPayments := fun _ => payments
+    builderPendingWithdrawals := fun _ => builderWithdrawals
     latestExecutionPayloadBid := fun _ =>
       { bid with blobKzgCommitments := bid.blobKzgCommitments.cast .pq }
     payloadExpectedWithdrawals := fun _ => (pre.payloadExpectedWithdrawals (by decide)).cast .pq
@@ -166,9 +226,35 @@ def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     validatorPqRegistrations := fun _ => pre.validatorPqRegistrations (by decide)
     builderPqRegistrations := fun _ => pre.builderPqRegistrations (by decide)
     validatorPreregistrations := fun _ => ⟨#[]⟩
-    attesterRecords := fun _ => ⟨records⟩ }
+    -- The attesting sets are written below, on the upgraded state.
+    attestingSets := fun _ => Vector.replicate _ default
+    coreEntryBalance := fun _ => 0 }
+  let post ← liftAccessor (upgradeAttestingSets config post)
   -- The proposers of the upgrade epoch and of the lookahead, with the seeds of the Heze state.
   let lookahead ← liftAccessor (initializeProposerLookahead post)
   return { post with proposerLookahead := fun _ => lookahead }
+
+/-- The exit queue of the PQ state starts again, as at the Electra upgrade.
+
+At spec 8044f5612 (fork.md, `upgrade_to_pq`) the earliest exit epoch is the first exit epoch.
+
+The exit balance to consume becomes the exit churn limit of the PQ state.
+
+The consolidation queue is carried from the Heze state, as in EIP-8530. -/
+def restartDepartureQueues (config : Config) (post : BeaconState preset .pq) :
+    Except TransitionError (BeaconState preset .pq) := do
+  -- `compute_activation_exit_epoch(epoch)`, for the epoch of the upgrade.
+  let first ← liftAccessor (liftArith (computeActivationExitEpoch preset (getCurrentEpoch post)))
+  let post := { post with exitBalanceToConsume := fun _ => 0, earliestExitEpoch := fun _ => first }
+  -- The churn limit reads the registry of the PQ state, not the queue.
+  let exit ← liftAccessor (getExitChurnLimit config post)
+  return { post with exitBalanceToConsume := fun _ => exit }
+
+/-- Upgrade a Heze state at the PQ boundary: merge the consolidation entries into their targets
+(spec fa80959a1, fork.md :145–206), upgrade the merged state, then restart the exit queue. -/
+def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
+    Except TransitionError (BeaconState preset .pq) := do
+  let merged ← liftAccessor (mergeConsolidationRegistrations pre)
+  restartDepartureQueues config (← upgradeToPqMerged config merged)
 
 end EthLib.Consensus

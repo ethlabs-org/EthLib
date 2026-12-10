@@ -380,11 +380,12 @@ private theorem rise_applyDeposit {pubkey : Cryptography.Bls.BLSPubkey}
     (computed : applyDeposit config checks state pubkey withdrawalCredentials amount signature =
       .ok after)
     {index : Nat} (inside : index < state.validators.data.size) : Rise index state after := by
-  rcases applyDeposit_cases computed with rfl | ⟨_, _, _, rfl | ⟨-, added⟩, -, rfl⟩ | ⟨_, computed⟩
+  rcases applyDeposit_cases computed with rfl | ⟨_, _, _, rfl | ⟨-, added⟩, -, rfl⟩ | ⟨early, computed⟩
   · exact Rise.refl _ _
   · exact Rise.of_eq rfl rfl index
   · exact (rise_addValidatorToRegistry added inside).trans (Rise.of_eq rfl rfl index)
-  · rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  · rcases applyPendingDeposit_cases_of_lt_pq (Nat.lt_trans early (by decide)) computed with
+      rfl | ⟨_, raised⟩ | ⟨_, added⟩
     · exact Rise.refl _ _
     · exact rise_increaseBalance raised index
     · exact rise_addValidatorToRegistry added inside
@@ -424,7 +425,8 @@ private theorem rise_processBlsToExecutionChange {signed : SignedBLSToExecutionC
   refine ⟨rfl, ?_⟩
   simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance,
     hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential,
-    executionCredentials_prefix, bls, bls_ne_compounding, eth1_ne_compounding]
+    executionCredentials_prefix, bls, bls_ne_compounding, eth1_ne_compounding, Bool.and_false,
+    Bool.false_eq_true, ↓reduceIte]
 
 /-! ## Steps that keep the validator and its balance -/
 
@@ -834,18 +836,14 @@ private theorem capped_processBlockExecution {body : BeaconBlockBody preset fork
       ∀ pending ∈ (state.pendingPartialWithdrawals electra).data,
         pending.validatorIndex.toNat ≠ index)
     -- The cap is at most the largest effective balance.
-    --
-    -- From PQ it is also at most the effective balance of an active validator without a seat.
-    {cap : Gwei} (below : cap ≤ sweepMaxEffectiveBalance preset fork validator)
-    (frozen : ∀ pq : .pq ≤ fork, isActiveValidator validator (getCurrentEpoch state) = true →
-      hasSeat state pq index.toUInt64 = false → cap ≤ validator.effectiveBalance) :
+    {cap : Gwei} (below : cap ≤ sweepMaxEffectiveBalance preset fork validator) :
     CappedNotLowered index cap state after := by
   have withdrawals {t : BeaconState preset fork} {capella : .shapella ≤ fork}
       {payload : Until .glamsterdam fork (ExecutionPayload preset fork)}
       (ok : processWithdrawals state capella payload = .ok t) :
       CappedNotLowered index cap state t :=
     -- The sweep takes only the part of a balance above the cap that it reads.
-    processWithdrawals_capped ok found unwithdrawable unqueued below frozen
+    processWithdrawals_capped ok found unwithdrawable unqueued below
   exact processBlockExecution_of_writes (CappedNotLowered index cap)
     (CappedNotLowered.refl _ _ _) (fun one two => one.trans two) withdrawals
     (fun _ _ => CappedNotLowered.of_balances rfl _ _) computed
@@ -1040,19 +1038,9 @@ private theorem cappedNotLowered_processBlock_sweep {block : BeaconBlock preset 
       run.executed.currentSyncCommittee = run.headed.currentSyncCommittee := by
     by_cases bellatrix : .bellatrix ≤ fork
     · have executionOk := run.executedOk bellatrix
-      -- From PQ the cap of the voter is at most its effective balance.
-      have frozen : ∀ pq : .pq ≤ fork,
-          voterCap (preset := preset) (fork := fork) validator ≤ voter.effectiveBalance := by
-        intro pq
-        unfold voterCap
-        simp only [pq, ↓reduceIte]
-        rw [like.2.1]
-        apply UInt64.le_iff_toNat_le.mpr
-        rw [UInt64.toNat_min]
-        exact Nat.min_le_right _ _
       exact ⟨capped_processBlockExecution executionOk atHeaded
         (by rw [epoch]; exact like.2.2.2.2) (header.1.2.2 (pendingParented unqueued))
-        like.2.2.2.1 (fun pq _ _ => frozen pq),
+        like.2.2.2.1,
         processBlockExecution_validators executionOk,
         (down_processBlockExecution (index := index) executionOk).2.2.2.1⟩
     · rw [run.executedBefore (Nat.lt_of_not_le bellatrix)]

@@ -148,13 +148,13 @@ open scoped Classical in
 
 Such a vote supports a node neither in the chain of that node nor in its subtree.
 
-A validator counts when it is active and not slashed in the given state.
+A validator counts when it is a voter of fork choice in the given state (`forkVoters`).
 
 Its stake is its effective balance, and an equivocator has no vote. -/
-noncomputable def stakeAgainstNode (lower : store.ParentsBelow) (state : BeaconState preset fork)
-    (root : Root) : ℕ :=
-  stake (balanceAt state)
-    (conflicting (nodeTree lower) (voters state) (store.latestNode ·.toUInt64) (some root, none))
+noncomputable def stakeAgainstNode (config : Config) (lower : store.ParentsBelow)
+    (state : BeaconState preset fork) (root : Root) : ℕ :=
+  stake (balanceAt state) (conflicting (nodeTree lower) (store.forkVoters config state)
+    (store.latestNode ·.toUInt64) (some root, none))
 
 /-- No vote conflicts with the pending node of a block when each vote is in its chain or subtree.
 
@@ -163,7 +163,7 @@ theorem stakeAgainstNode_eq_zero {lower : store.ParentsBelow} {root : Root}
     (aligned : ∀ index node, store.latestNode index = some node →
       (nodeTree lower).Ancestor node (some root, none) ∨
         (nodeTree lower).Ancestor (some root, none) node) :
-    store.stakeAgainstNode lower state root = 0 := by
+    store.stakeAgainstNode config lower state root = 0 := by
   classical
   unfold stakeAgainstNode conflicting
   rw [Finset.filter_false_of_mem fun i _ => ?_, stake_empty]
@@ -229,10 +229,10 @@ theorem ancestor_getHead_of_boost_of_gloas {nodes : List ForkChoiceNode} {head :
     -- The conflicting votes must weigh less than the score of the boost.
     --
     -- They count votes for the other node of a parent from the previous slot, which weighs 0.
-    (light : store.stakeAgainstNode lower state root < score.toNat)
+    (light : store.stakeAgainstNode config lower state root < score.toNat)
     (headOk : store.getHead config = .ok head) :
     (blockTree lower).Ancestor (some root) (some head.root) := by
-  have tallied := justifiedTally_of_state justifiedState
+  have tallied := justifiedTally_of_state (config := config) justifiedState
   have closed := filterNodeTree_closed (T := nodeTree lower) (·.toModel) tree
     fun _ _ _ ok _ mem => isChild_of_mem_getNodeChildren gloas ok mem
   -- The model boosts the pending node of the block, with the proposer score as its stake.
@@ -391,7 +391,7 @@ theorem getHead_root_eq_of_boost_of_gloas {nodes : List ForkChoiceNode} {head : 
       store.shouldExtendPayload config gloas block.parentRoot = .ok extend →
       extend = (parentPayloadStatus block parent == .full))
     -- The conflicting votes must weigh less than the score of the boost.
-    (light : store.stakeAgainstNode lower state root < score.toNat)
+    (light : store.stakeAgainstNode config lower state root < score.toNat)
     -- No block of the store builds on the boosted block, viable or not.
     (leaf : ∀ (child : Root) (block : BeaconBlock preset fork), store.blocks[child]? = some block →
       block.parentRoot ≠ root)

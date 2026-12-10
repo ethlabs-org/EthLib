@@ -149,11 +149,16 @@ theorem Execution.confirmedWalk_end_on_honest_heads [DecidablePred (· ∈ J)]
   have bound : T n ≤ limit := by
     rw [timeEq]
     exact (UInt64.le_iff_toNat_le.mp startLe).trans followingLe
-  -- Before Gloas the three assumptions from Gloas say nothing.
+  -- Before Gloas the assumptions from Gloas say nothing.
   have early : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt before
   rcases e.callInvariant_of_run pre rfl anchorGenesis sync slots minLookahead exitWindow ring
       (fun gloas => absurd gloas early) (fun gloas => absurd gloas early)
-      (fun gloas => absurd gloas early) admitted half long maxAligned votes fits prompt windows
+      (fun gloas => absurd gloas early) (fun pq => absurd (Nat.le_trans (by decide) pq) early)
+      (fun gloas => absurd gloas early) (fun gloas => absurd gloas early)
+      (callerEpochWindowsRead_of_lt (Nat.lt_of_lt_of_le before (by decide)))
+      (fun pq => absurd (Nat.le_trans (by decide) pq) early)
+      (fun pq => absurd (Nat.le_trans (by decide) pq) early) admitted half long
+      maxAligned votes fits prompt windows
       fit anchored anchorSlot anchorBoundary initial rfl increment bounded roots unslashed ceiling
       scoreFits parameters genesis enough terminal absent
       (fun window => pinned (Nat.lt_of_not_le fun electra => window ⟨electra, before⟩))

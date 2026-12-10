@@ -571,8 +571,12 @@ private theorem validateOnAttestation_of_facts {store : Store preset fork}
       store.validatePayloadVote gloas attestation voted = .ok ())
     (checkpoint : store.getCheckpointBlock attestation.data.beaconBlockRoot
       attestation.data.target.epoch = .ok attestation.data.target.root)
-    (past : attestation.data.slot < current) :
+    (past : attestation.data.slot < current)
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch) :
     store.validateOnAttestation config attestation false = .ok () := by
+  -- From PQ a target before the upgrade epoch is rejected (spec 11946ee99).
+  have notEarly : ¬ (.pq ≤ fork ∧ attestation.data.target.epoch < config.PQ_FORK_EPOCH) :=
+    fun ⟨pq, lt⟩ => absurd (upgraded pq) (UInt64.not_le.mpr lt)
   have slotBound : attestation.data.slot.toNat + 1 < 2 ^ 64 := by
     have := current.toNat_lt
     have := UInt64.lt_iff_toNat_lt.mp past
@@ -594,7 +598,7 @@ private theorem validateOnAttestation_of_facts {store : Store preset fork}
   by_cases gloas : .glamsterdam ≤ fork <;>
     simp [gloas, recentOk, targetOk, votedOk, notEarlier, payload,
       ← epoch, checkpoint, dueOk, currentOk, dueBound, bind, Except.bind, pure, Except.pure,
-      Except.mapError, discard, Functor.mapConst, Except.map]
+      Except.mapError, discard, Functor.mapConst, Except.map, notEarly]
 
 /-- A store that can compute the state of a target can store it and read it back. -/
 theorem Store.exists_storeTargetCheckpointState {store : Store preset fork}
@@ -706,7 +710,8 @@ theorem VoteAt.accepted_at_slot_of_payloadVote {anchor : Store preset fork}
     (payload : ∀ gloas : .glamsterdam ≤ fork,
       ((e.world arrival).state w).validatePayloadVote gloas attestation voted = .ok ())
     (checkpoint : ((e.world arrival).state w).getCheckpointBlock attestation.data.beaconBlockRoot
-      attestation.data.target.epoch = .ok attestation.data.target.root) :
+      attestation.data.target.epoch = .ok attestation.data.target.root)
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch) :
     ((∃ after, ((e.world arrival).state w).onAttestation config checks attestation false =
         .ok after) ∧
       ReadsAttestation config checks ((e.world arrival).state w) attestation indexed) ∨
@@ -718,9 +723,23 @@ theorem VoteAt.accepted_at_slot_of_payloadVote {anchor : Store preset fork}
     obtain ⟨_, _, _, _, _, _, _, _, made⟩ := vote.honestData
     exact target_epoch_eq_of_getAttestationData made
   have valid := validateOnAttestation_of_facts currentOk recent epoch targetKnown votedKnown
-    notFuture payload checkpoint past
+    notFuture payload checkpoint past upgraded
   exact vote.accepted_of_target_known anchored start honest receiver committees
     nBound arrivalBound targetKnown valid
+
+/-- An honest duty vote targets the epoch of its slot.
+
+So from PQ its target is at or after the upgrade epoch whenever its slot is. -/
+theorem VoteAt.upgraded_of_slot {slot : Slot} {committeeIndex : CommitteeIndex}
+    {deadline n : ℕ} {v : ValidatorIndex} {attestation : Attestation preset fork}
+    {indexed : IndexedAttestation preset fork}
+    (vote : VoteAt e v slot committeeIndex deadline n attestation indexed)
+    (dataSlot : attestation.data.slot = slot)
+    (late : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset slot) :
+    .pq ≤ fork → config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch := by
+  obtain ⟨_, _, _, _, _, _, _, _, made⟩ := vote.honestData
+  rw [target_epoch_eq_of_getAttestationData made, dataSlot]
+  exact late
 
 /-- At every fork, a held duty vote is accepted at the next slot, or honest stores collide.
 
@@ -752,7 +771,8 @@ theorem VoteAt.accepted_at_next_slot_of_payloadVote {anchor : Store preset fork}
     (payload : ∀ gloas : .glamsterdam ≤ fork,
       ((e.world arrival).state w).validatePayloadVote gloas attestation voted = .ok ())
     (checkpoint : ((e.world arrival).state w).getCheckpointBlock attestation.data.beaconBlockRoot
-      attestation.data.target.epoch = .ok attestation.data.target.root) :
+      attestation.data.target.epoch = .ok attestation.data.target.root)
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch) :
     ((∃ after, ((e.world arrival).state w).onAttestation config checks attestation false =
         .ok after) ∧
       ReadsAttestation config checks ((e.world arrival).state w) attestation indexed) ∨
@@ -768,7 +788,7 @@ theorem VoteAt.accepted_at_next_slot_of_payloadVote {anchor : Store preset fork}
   exact vote.accepted_at_slot_of_payloadVote anchored start honest receiver committees currentOk
     ((epoch.trans (congrArg (computeEpochAtSlot preset) dataSlot).symm) ▸
       epoch_recent_at_next_slot (dataSlot ▸ nextOk))
-    past arrivalBound nBound votedKnown (dataSlot ▸ notFuture) payload checkpoint
+    past arrivalBound nBound votedKnown (dataSlot ▸ notFuture) payload checkpoint upgraded
 
 /-- From Gloas, a receiver passes the payload check of an honest duty vote for a block it holds.
 
@@ -865,6 +885,8 @@ theorem VoteAt.accepted_at_next_slot (preGloas : fork < .glamsterdam) {anchor : 
   exact vote.accepted_at_next_slot_of_payloadVote anchored start honest receiver committees
     dataSlot nextOk currentOk arrivalBound nBound votedKnown notFuture
     (fun gloas => False.elim (Nat.not_le_of_lt preGloas gloas)) checkpoint
+    -- Before Gloas no PQ check applies.
+    (fun pq => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt preGloas))
 
 /-- A delivered duty is recorded and retained at a receiver whose slot is in the recency window.
 
@@ -900,7 +922,8 @@ theorem VoteAt.recorded_at_slot {Δ : ℕ} (sync : e.Synchronous Δ)
       some voted)
     (notFuture : voted.slot ≤ attestation.data.slot)
     (checkpoint : ((e.world arrival).state w).getCheckpointBlock attestation.data.beaconBlockRoot
-      attestation.data.target.epoch = .ok attestation.data.target.root) :
+      attestation.data.target.epoch = .ok attestation.data.target.root)
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch) :
     (∃ message, ((e.world endpoint).state w).latestMessages[v]? = some message ∧
       (LatestMessage.ofAttestation attestation).rank ≤ message.rank) ∨
     ∃ u ∈ J, ∃ v ∈ J, ∃ n m, (e.world n).time ≤ last ∧ (e.world m).time ≤ last ∧
@@ -919,11 +942,11 @@ theorem VoteAt.recorded_at_slot {Δ : ℕ} (sync : e.Synchronous Δ)
             Store.onExecutionPayloadEnvelope_verified accepted) votedKnown with checked | collision
       · exact vote.accepted_at_slot_of_payloadVote anchored start honest receiver committees
           currentOk recent past arrivalBound nBound votedKnown notFuture (fun _ => checked)
-          checkpoint
+          checkpoint upgraded
       · exact .inr collision
     · exact vote.accepted_at_slot_of_payloadVote anchored start honest receiver committees
         currentOk recent past arrivalBound nBound votedKnown notFuture (fun g => absurd g gloas)
-        checkpoint
+        checkpoint upgraded
   rcases accepted with ⟨⟨after, accepted⟩, reads⟩ | collision
   swap
   · exact .inr collision
@@ -958,7 +981,8 @@ theorem VoteAt.recorded_at_next_slot {Δ : ℕ} (sync : e.Synchronous Δ)
       some voted)
     (notFuture : voted.slot ≤ slot)
     (checkpoint : ((e.world arrival).state w).getCheckpointBlock attestation.data.beaconBlockRoot
-      attestation.data.target.epoch = .ok attestation.data.target.root) :
+      attestation.data.target.epoch = .ok attestation.data.target.root)
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch) :
     (∃ message, ((e.world endpoint).state w).latestMessages[v]? = some message ∧
       (LatestMessage.ofAttestation attestation).rank ≤ message.rank) ∨
     ∃ u ∈ J, ∃ v ∈ J, ∃ n m, (e.world n).time ≤ last ∧ (e.world m).time ≤ last ∧
@@ -975,6 +999,7 @@ theorem VoteAt.recorded_at_next_slot {Δ : ℕ} (sync : e.Synchronous Δ)
     ((epoch.trans (congrArg (computeEpochAtSlot preset) dataSlot).symm) ▸
       epoch_recent_at_next_slot (dataSlot ▸ nextOk))
     past late upToDate counted later arrivalBound votedKnown (dataSlot ▸ notFuture) checkpoint
+    upgraded
 
 /-- Honest signatures for one target epoch carry the same attestation data. -/
 theorem Execution.data_eq_of_signed_of_target_epoch (slots : 0 < config.SLOT_DURATION_MS)
@@ -1155,7 +1180,9 @@ theorem VoteAt.latest_signed_at_slot {n j : ℕ} {a : Attestation preset fork}
     -- The voter's store reads the receiver's held finalized checkpoint at the vote's block root.
     --
     -- That is, the root's ancestor at the first slot of that epoch is the finalized root.
-    (compat : FitsFinal n v a j w) :
+    (compat : FitsFinal n v a j w)
+    -- From PQ the duty slot is in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset s) :
     Held k w v s ∨ HonestCollision (e := e) (T k) := by
   have jBound : T j ≤ T k := e.monotone_time later
   have nBound : T n ≤ T k := by have := vote.atTime; omega
@@ -1194,7 +1221,8 @@ theorem VoteAt.latest_signed_at_slot {n j : ℕ} {a : Attestation preset fork}
   rcases vote.recorded_at_slot (last := T k) sync anchored start hv hw committees current
       (by rw [dataEpoch]; exact recent) (by rw [dataSlot]; exact past) late fixed
       (fun member => counted member hv) later jBound votedKnown
-      (by rw [dataSlot]; exact notFuture) receiverRead with
+      (by rw [dataSlot]; exact notFuture) receiverRead
+      (vote.upgraded_of_slot dataSlot upgraded) with
     ⟨latest, latestOk, rank⟩ | collision
   swap
   · exact .inr collision
@@ -1223,7 +1251,9 @@ theorem VoteAt.latest_signed_at_next_slot {n j : ℕ} {a : Attestation preset fo
     {due : UInt64} (dueOk : getAttestationDueMs config fork = .ok due)
     (inSlot : due < config.SLOT_DURATION_MS)
     (nonzero : Nonzero n v) (fixed : Ready j w) (current : (S j w).getCurrentSlot config = .ok next)
-    (late : d + Δ ≤ T j) (later : j ≤ k) (compat : FitsFinal n v a j w) :
+    (late : d + Δ ≤ T j) (later : j ≤ k) (compat : FitsFinal n v a j w)
+    -- From PQ the duty slot is in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset s) :
     Held k w v s ∨ HonestCollision (e := e) (T k) :=
   vote.latest_signed_at_slot sync slots admitted anchored anchorSlot anchorBoundary start hv hw
     deadline sound positive window committees dueOk inSlot nonzero fixed current
@@ -1231,7 +1261,7 @@ theorem VoteAt.latest_signed_at_next_slot {n j : ℕ} {a : Attestation preset fo
       have sum := (addChecked_ok_iff.mp nextOk).2
       simp only [UInt64.toNat_one] at sum
       omega))
-    (epoch_recent_at_next_slot nextOk) late later compat
+    (epoch_recent_at_next_slot nextOk) late later compat upgraded
 
 /-- From the next slot boundary, a receiver's latest message is a vote from the duty slot or later.
 
@@ -1253,7 +1283,9 @@ theorem Execution.latest_signed_of_duty
     -- Each duty vote's voter reads the receiver's held finalized checkpoint at the boundary.
     (boundary : ∃ j ≤ k, T j = following.toNat ∧ Ready j w ∧
       ∀ n a i, VoteAt e v s c d n a i → FitsFinal n v a j w)
-    (nonzero : ∀ n a i, VoteAt e v s c d n a i → Nonzero n v) :
+    (nonzero : ∀ n a i, VoteAt e v s c d n a i → Nonzero n v)
+    -- From PQ the duty slot is in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset s) :
     Held k w v s ∨ HonestCollision (e := e) (T k) := by
   have below : s < next := UInt64.lt_iff_toNat_lt.mpr (by
     have sum := (addChecked_ok_iff.mp nextOk).2
@@ -1269,7 +1301,7 @@ theorem Execution.latest_signed_of_duty
   have late := fits.before_boundary nextOk startOk followingOk deadline
   exact vote.latest_signed_at_next_slot sync slots admitted anchored anchorSlot anchorBoundary start
     hv hw nextOk deadline sound positive window committees dueOk inSlot (nonzero n a i vote) fixed
-    current (by omega) later (compat n a i vote)
+    current (by omega) later (compat n a i vote) upgraded
 
 /-- From any up-to-date event in the two-epoch window, a receiver's latest message holds the vote.
 
@@ -1298,7 +1330,9 @@ theorem Execution.latest_signed_in_window
     (late : d + Δ ≤ T j) (fixed : Ready j w)
     -- Each duty vote's voter reads the receiver's held finalized checkpoint at the event `j`.
     (compat : ∀ n a i, VoteAt e v s c d n a i → FitsFinal n v a j w)
-    (nonzero : ∀ n a i, VoteAt e v s c d n a i → Nonzero n v) :
+    (nonzero : ∀ n a i, VoteAt e v s c d n a i → Nonzero n v)
+    -- From PQ the duty slot is in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset s) :
     Held k w v s ∨ HonestCollision (e := e) (T k) := by
   have below : s < next := UInt64.lt_iff_toNat_lt.mpr (by
     have sum := (addChecked_ok_iff.mp nextOk).2
@@ -1310,7 +1344,7 @@ theorem Execution.latest_signed_in_window
   have inSlot := fits.due_lt_slot nextOk startOk followingOk dueOk
   exact vote.latest_signed_at_slot sync slots admitted anchored anchorSlot anchorBoundary start
     hv hw deadline sound positive window committees dueOk inSlot (nonzero n a i vote) fixed atSlot
-    past recent late later (compat n a i vote)
+    past recent late later (compat n a i vote) upgraded
 
 /-- Under prompt processing, a later receiver's latest message is a vote from the duty slot on.
 
@@ -1331,7 +1365,9 @@ theorem Execution.latest_signed_of_prompt
     -- Each duty vote's voter reads the receiver's held finalized checkpoint at the boundary.
     (compat : ∀ j, T j = following.toNat → Ready j w →
       ∀ n a i, VoteAt e v s c d n a i → FitsFinal n v a j w)
-    (nonzero : ∀ n a i, VoteAt e v s c d n a i → Nonzero n v) :
+    (nonzero : ∀ n a i, VoteAt e v s c d n a i → Nonzero n v)
+    -- From PQ the duty slot is in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset s) :
     Held k w v s ∨ HonestCollision (e := e) (T k) := by
   have ⟨startTime, _, startOk, _, _⟩ := deadline
   have boundary := fits.before_boundary nextOk startOk followingOk deadline
@@ -1345,7 +1381,7 @@ theorem Execution.latest_signed_of_prompt
     omega
   exact e.latest_signed_of_duty sync slots admitted anchored anchorSlot anchorBoundary start hv hw
     nextOk deadline sound positive window votes duty started followingOk fits
-    ⟨j, later, atTime, fixed, compat j atTime fixed⟩ nonzero
+    ⟨j, later, atTime, fixed, compat j atTime fixed⟩ nonzero upgraded
 
 end LatestSigned
 

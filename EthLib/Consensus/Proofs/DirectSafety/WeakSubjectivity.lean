@@ -427,7 +427,8 @@ private theorem total_le_count_cap {g x : ForkedBeaconState preset}
     | none => exact Nat.zero_le _
     | some v =>
       have bound := capped v (Array.mem_of_getElem? found)
-      simpa [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, notElectra] using
+      have notPq : ¬ Fork.pq ≤ x.fork := fun pq => notElectra (Nat.le_trans (by decide) pq)
+      simpa [capMaxAt, notPq, notElectra] using
         UInt64.le_iff_toNat_le.mp bound
   have stakeLe := (Finset.sum_le_card_nsmul _ (fun index => balanceAt x.state index.toNat)
     preset.MAX_EFFECTIVE_BALANCE.toNat fun index _ => each index).trans

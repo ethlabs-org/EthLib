@@ -10,7 +10,6 @@ import EthLib.Consensus.Proofs.Transition.Block
 import EthLib.Consensus.Proofs.Transition.Invariants
 import EthLib.Consensus.Proofs.Transition.Operations
 import EthLib.Consensus.Proofs.Transition.ParentPayload
-import EthLib.Consensus.Proofs.Transition.PqDeposits
 import EthLib.Consensus.Proofs.Transition.PqRegistrations
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.Requests
@@ -866,7 +865,8 @@ private theorem Plain.deposit {a b : BeaconState preset fork} {before : fork < .
   · exact Plain.refl _
   · exact Plain.of_validators
   · exact (Plain.add added).trans Plain.of_validators
-  · rcases applyPendingDeposit_cases pending with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  · rcases applyPendingDeposit_cases_of_lt_pq (Nat.lt_trans before (by decide)) pending with
+      rfl | ⟨_, raised⟩ | ⟨_, added⟩
     · exact Plain.refl _
     · exact Plain.increase raised
     · exact Plain.add added

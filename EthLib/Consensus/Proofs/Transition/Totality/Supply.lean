@@ -5,12 +5,12 @@ public import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
 public import EthLib.Consensus.Proofs.Transition.EpochDecomposition
 public import EthLib.Consensus.Proofs.Transition.EpochRewards
 import EthLib.Base.Proofs.Nat
+import Mathlib.Tactic.Ring
 import EthLib.Consensus.Proofs.Transition.RewardDeltas
 public import EthLib.Consensus.Proofs.Transition.Totality.EffectiveBalances
 public import EthLib.Consensus.Proofs.Transition.Totality.PendingDeposits
 public import EthLib.Consensus.Proofs.Transition.Totality.Rewards
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoad
-public import EthLib.Consensus.Proofs.Transition.Totality.ReserveCredits
 import EthLib.Consensus.Proofs.Transition.Totality.SyncCommittee
 
 /-!
@@ -114,6 +114,50 @@ private theorem balanceSum_eq_sum_range (state : BeaconState preset fork) :
   · intro i first second
     simp [Array.getElem?_eq_getElem (by simpa using first)]
 
+/-- Each effective balance is at most the hysteresis multiple of its balance.
+
+The multiple is the hysteresis quotient over that quotient less the downward multiplier.
+
+A position past the registry reads zero, and so does a missing balance. -/
+def EffectiveWithinBalances (state : BeaconState preset fork) : Prop :=
+  ∀ i : Nat, ((state.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 *
+      (preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat) ≤
+    ((state.balances.data[i]?).map (·.toNat)).getD 0 * preset.HYSTERESIS_QUOTIENT.toNat
+
+/-- With each effective balance within the multiple of its balance, so is their sum.
+
+The balances and the registry must have the same size. -/
+theorem EffectiveWithinBalances.effectiveBalanceSum_le (within : EffectiveWithinBalances state)
+    (matched : BalancesMatch state) :
+    effectiveBalanceSum state *
+        (preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat) ≤
+      balanceSum state * preset.HYSTERESIS_QUOTIENT.toNat := by
+  rw [effectiveBalanceSum_eq_sum_range, balanceSum_eq_sum_range, matched,
+    ← sum_map_mul_right, ← sum_map_mul_right]
+  exact sum_map_le_sum_map fun index _ => within index
+
+/-- After the update of the effective balances, each is within the multiple of its balance.
+
+The balances and the registry must have the same size. -/
+theorem EffectiveWithinBalances.of_processEffectiveBalanceUpdates (matched : BalancesMatch state)
+    -- Each effective balance before the update must be a whole number of increments.
+    (aligned : EffectiveBalancesAligned state)
+    (computed : processEffectiveBalanceUpdates state = .ok after) :
+    EffectiveWithinBalances after := by
+  intro index
+  have sizes := sameSizes_processEffectiveBalanceUpdates computed
+  rw [processEffectiveBalanceUpdates_balances computed]
+  by_cases inside : index < state.validators.data.size
+  · have found := Array.getElem?_eq_getElem inside
+    have owned := Array.getElem?_eq_getElem (xs := state.balances.data)
+      (by rw [matched]; exact inside)
+    obtain ⟨effectiveBalance, updated, scalar⟩ :=
+      processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap computed found owned
+    rw [updated, owned]
+    exact updatedEffectiveBalance_mul_le (aligned _ (Array.getElem_mem _)) scalar
+  · have outside : after.validators.data.size ≤ index := by rw [sizes.1]; omega
+    simp [Array.getElem?_eq_none outside]
+
 /-- After the update of the effective balances, their sum is at most a multiple of the balances.
 
 The multiple is the hysteresis quotient over that quotient less the downward multiplier.
@@ -208,18 +252,19 @@ private theorem getBaseRewardPerIncrement_eq
       divChecked, nonzero, ite_false, Except.mapError]
   exact ⟨_, computed, toNat_getBaseRewardPerIncrement computed⟩
 
-/-- Two states with the same registry, records, slot and flags have the same reads of the rewards.
+/-- Two states with the same registry, attesting sets, slot and flags read the rewards alike.
 
 These are the total active balance, the total balance of indices and the participating indices.
 
-From PQ the active set reads the attester records.
+From PQ the active set reads the attesting sets, against the epoch of the upgrade.
 
 The previous epoch is the same too.
 
 From Altair, they read the flags of both recent epochs. -/
 theorem rewardReads_congr {other : BeaconState preset fork}
     (validators : other.validators = state.validators)
-    (records : ∀ pq : .pq ≤ fork, other.attesterRecords pq = state.attesterRecords pq)
+    (sets : ∀ pq : .pq ≤ fork, other.forkVersions.epoch = state.forkVersions.epoch ∧
+      other.attestingSets pq = state.attestingSets pq)
     (slot : other.slot = state.slot)
     (previous : other.previousEpochParticipation = state.previousEpochParticipation)
     (current : other.currentEpochParticipation = state.currentEpochParticipation) :
@@ -228,16 +273,18 @@ theorem rewardReads_congr {other : BeaconState preset fork}
       (∀ altair flagIndex epoch, getUnslashedParticipatingIndices other altair flagIndex epoch =
         getUnslashedParticipatingIndices state altair flagIndex epoch) ∧
       getPreviousEpoch other = getPreviousEpoch state := by
-  -- The active set at every epoch is the same.
-  have active := getActiveValidatorIndices_eq_of_eq (congrArg (·.data) validators) Iff.rfl
-    fun late _ => by rw [records late]
+  -- From PQ the attesting set of every epoch is the same.
+  have sameSet : ∀ (pq : .pq ≤ fork) epoch,
+      getAttestingSet other pq epoch = getAttestingSet state pq epoch := fun pq epoch => by
+    unfold getAttestingSet
+    rw [(sets pq).2]
   refine ⟨?_, fun indices => ?_, fun altair flagIndex epoch => ?_, ?_⟩
   · simp only [getTotalActiveBalance, getActiveValidatorIndicesChecked, getTotalBalance,
-      getCurrentEpoch, validators, slot, active]
+      getCurrentEpoch, validators, slot, sameSet]
     rfl
   · simp only [getTotalBalance, validators]
   · simp only [getUnslashedParticipatingIndices, getActiveValidatorIndicesChecked, getValidator,
-      getPreviousEpoch, getCurrentEpoch, validators, slot, previous, current, active]
+      getPreviousEpoch, getCurrentEpoch, validators, slot, previous, current, sameSet]
     rfl
   · simp only [getPreviousEpoch, getCurrentEpoch, slot]
 
@@ -266,77 +313,13 @@ private theorem balanceSum_processSlashings_le (computed : processSlashings stat
     rw [atState]
     exact low
 
-/-- The balances and the pending deposits of two states, unchanged. -/
-private def SupplyKept (a b : BeaconState preset fork) : Prop :=
-  balanceSum b = balanceSum a ∧ pendingDepositSum b = pendingDepositSum a
-
-/-- From PQ, a move to the attesting set books churn and writes records and one validator.
-
-So it keeps the balances and the pending deposits. -/
-private theorem supplyKept_moveToAttestingSet {config : Config} {s t : BeaconState preset fork}
-    {pq : .pq ≤ fork} {index : ValidatorIndex} {effectiveBalance : Gwei} {epoch : Epoch}
-    (run : moveToAttestingSet config s pq index effectiveBalance = .ok (t, epoch)) :
-    SupplyKept s t := by
-  have pending := (moveToAttestingSet_writes run).1.2.2
-  refine ⟨?_, by unfold pendingDepositSum; rw [pending]⟩
-  unfold moveToAttestingSet at run
-  obtain ⟨⟨mid, _⟩, booked, run⟩ := bind_ok_iff.mp run
-  have first : balanceSum mid = balanceSum s := by
-    unfold balanceSum
-    rw [(computeConsolidationEpochAndUpdateChurn_earliest booked).2.2]
-  dsimp only at run
-  obtain ⟨_, _, run⟩ := bind_ok_iff.mp run
-  split at run
-  · obtain ⟨_, set, run⟩ := bind_ok_iff.mp run
-    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
-    obtain ⟨rfl, _⟩ := run
-    obtain ⟨_, rfl⟩ := setValidator_ok set
-    exact first
-  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
-    obtain ⟨rfl, _⟩ := run
-    exact first
-
-/-- From PQ, the seat pass keeps the balances and the pending deposits. -/
-private theorem supplyKept_seats {config : Config} {s t : BeaconState preset fork}
-    {pq : .pq ≤ fork} {pruned seated : BeaconState preset fork}
-    (prunedOk : pruneAttesterRecords s pq = .ok pruned)
-    (seatedOk : processSeatUpdates config pruned pq = .ok seated)
-    (exitedOk : exitUnseatedEntrants config seated pq = .ok t) : SupplyKept s t := by
-  have refl : ∀ a : BeaconState preset fork, SupplyKept a a := fun _ => ⟨rfl, rfl⟩
-  have trans : ∀ {a m b : BeaconState preset fork}, SupplyKept a m → SupplyKept m b →
-      SupplyKept a b := fun one two => ⟨two.1.trans one.1, two.2.trans one.2⟩
-  have pruning : SupplyKept s pruned := by
-    obtain ⟨_, rfl⟩ := pruneAttesterRecords_eq prunedOk
-    exact refl _
-  have seating : SupplyKept pruned seated :=
-    processSeatUpdates_of SupplyKept refl trans
-      (fun run => supplyKept_moveToAttestingSet run)
-      (fun replace => by
-        unfold replaceAttestingValidator at replace
-        obtain ⟨⟨moved, _⟩, moveOk, replace⟩ := bind_ok_iff.mp replace
-        have first := supplyKept_moveToAttestingSet moveOk
-        dsimp only at replace
-        repeat' split at replace
-        all_goals first
-          | (cases replace; done)
-          | (simp only [pure, Except.pure, Except.ok.injEq] at replace
-             subst replace
-             exact first))
-      seatedOk
-  have exiting : SupplyKept seated t :=
-    exitUnseatedEntrants_of SupplyKept refl trans
-      (fun _ _ _ _ set => by
-        obtain ⟨_, rfl⟩ := setValidatorAt_ok set
-        exact refl _) exitedOk
-  exact trans pruning (trans seating exiting)
-
 /-- A step from the registry updates to the effective balances raises no supply.
 
 The supply is the sum of the balances and of the amounts of the pending deposits. -/
 theorem supply_le_of_action {config : Config} {checks : SignatureChecks}
     {stage : EpochStage}
     (member : stage ∈ [.registry, .slashings, .eth1Reset, .pendingDeposits,
-      .pendingConsolidations, .seats, .payments, .effectiveBalances])
+      .pendingConsolidations, .payments, .effectiveBalances])
     (computed : action config checks stage state = .ok after) :
     balanceSum after + pendingDepositSum after ≤ balanceSum state + pendingDepositSum state := by
   have edge := action_cases.mp computed
@@ -348,13 +331,6 @@ theorem supply_le_of_action {config : Config} {checks : SignatureChecks}
       simp only [electra, ↓reduceDIte]
       unfold processPendingDepositsAtFork at edge
       exact processPendingDeposits_total_le edge
-    · subst edge
-      exact Nat.le_refl _
-  case seats =>
-    split at edge
-    · obtain ⟨_, _, prunedOk, seatedOk, exitedOk⟩ := edge
-      have kept := supplyKept_seats prunedOk seatedOk exitedOk
-      exact Nat.le_of_eq (by rw [kept.1, kept.2])
     · subst edge
       exact Nat.le_refl _
   case payments =>
@@ -384,17 +360,17 @@ theorem supply_le_of_action {config : Config} {checks : SignatureChecks}
   case effectiveBalances => exact Nat.le_of_eq (balanceSum_eq_of_balances
     (processEffectiveBalanceUpdates_balances edge))
 
-/-- A stage between the reserve rewards and the effective balance updates raises no supply. -/
+/-- A stage between the rewards and the effective balance updates raises no supply. -/
 theorem supply_le_of_mem_stagesBetween {config : Config} {checks : SignatureChecks}
-    {stage : EpochStage} (member : stage ∈ stagesBetween .reserveRewards .effectiveBalances)
+    {stage : EpochStage} (member : stage ∈ stagesBetween .rewards .effectiveBalances)
     (computed : action config checks stage state = .ok after) :
     balanceSum after + pendingDepositSum after ≤ balanceSum state + pendingDepositSum state :=
   supply_le_of_action (by revert member; cases stage <;> decide) computed
 
-/-- From Altair, the steps after the reserve rewards raise no supply. -/
-private theorem supply_le_of_tail {config : Config} {checks : SignatureChecks}
+/-- From Altair, the steps after the rewards raise no supply. -/
+theorem supply_le_of_tail {config : Config} {checks : SignatureChecks}
     (altair : .altair ≤ fork)
-    (trace : EpochTrace (action config checks) (stagesAfter .reserveRewards) state after) :
+    (trace : EpochTrace (action config checks) (stagesAfter .rewards) state after) :
     balanceSum after + pendingDepositSum after ≤ balanceSum state + pendingDepositSum state := by
   obtain ⟨ready, middle, head, updatedOk, last⟩ :=
     trace.cut_after (last := .effectiveBalances) (by decide)
@@ -417,6 +393,54 @@ private theorem supply_le_of_tail {config : Config} {checks : SignatureChecks}
         exact ne_of_mem_of_not_mem member (by decide)
   rw [balances, pendingDepositSum_eq_of_pendingDeposits queue.2]
   exact raised
+
+/-- From PQ, a bound on the orbit's scaled flag rewards of one epoch (r659).
+
+Per flag the orbit adds at most `C * ⌊b * w / 64⌋`, for `C ≤ count` and base rewards `≤ bound`.
+
+The weights add up to 54. -/
+def orbitIssuance (count bound : Nat) : Nat :=
+  count * (bound * 54 / 64)
+
+/-- From PQ, what the orbit's issuance bound needs on the state that the rewards read (r659).
+
+The rewards pass reads the previous set and bounds participating stake by the active balance.
+
+`counted` follows from the registry bound and `baseLe` from the cap law and a floor on the total.
+-/
+structure OrbitHeadFit (config : Config) (s : BeaconState preset fork) (pq : .pq ≤ fork)
+    (count bound : Nat) : Prop where
+  /-- The attesting sets are well formed. -/
+  wellFormed : AttestingSetsWellFormed s
+  /-- The previous set's candidates are at most `count`. -/
+  counted : ∀ set : AttestingSet preset,
+    getAttestingSet s pq (getPreviousEpoch s) = .ok set → set.orbitCandidateCount.toNat ≤ count
+  /-- Each base reward of the registry is at most `bound`. -/
+  baseLe : ∀ {baseTotal base : Gwei} {index : ValidatorIndex},
+    index.toNat < s.validators.data.size → getBaseRewardTotal config s = .ok baseTotal →
+    getBaseReward s baseTotal index = .ok base → base.toNat ≤ bound
+
+/-- The flag weights add up to 54. -/
+private theorem sum_weights_54 :
+    ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map fun flagIndex =>
+      PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat).sum = 54 := by
+  decide
+
+/-- The flags' bounds `⌊b * w / 64⌋` add up to at most `⌊b * 54 / 64⌋`. -/
+private theorem sum_orbit_flag_le (bound : Nat) :
+    ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map fun flagIndex =>
+      (bound * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat) / 64).sum ≤
+      bound * 54 / 64 := by
+  have weights : ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map fun flagIndex =>
+      PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat) = [14, 26, 14] := by decide
+  have shape : ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map fun flagIndex =>
+      (bound * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat) / 64) =
+      ([14, 26, 14].map fun w => (bound * w) / 64) := by
+    rw [← weights, List.map_map]
+    rfl
+  rw [shape]
+  simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
+  omega
 
 /-- A measure that reads only the registry, the balances and the queue of pending deposits. -/
 def ReadsSupply (measure : BeaconState preset fork → Nat) : Prop :=
@@ -450,11 +474,13 @@ The deltas raise it by at most their rewards.
 They are justification and finalization, the update of the inactivity scores, and the rewards.
 
 The bound reads the active balance of the state before the epoch. -/
-theorem measure_le_of_head {config : Config} {checks : SignatureChecks}
+theorem measure_le_of_head_of_lt {config : Config} {checks : SignatureChecks}
     {measure : BeaconState preset fork → Nat} (raise : DeltasRaise measure)
     (reads : ReadsSupply measure)
     -- The registry must be within its limit.
-    (altair : .altair ≤ fork) (within : state.RegistryWithinLimit)
+    --
+    -- Before PQ; the form without `_of_lt` covers PQ, with the orbit scaling (r659).
+    (altair : .altair ≤ fork) (before : fork < .pq) (within : state.RegistryWithinLimit)
     -- The increment must be positive.
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
     -- The base reward must fit.
@@ -498,20 +524,15 @@ theorem measure_le_of_head {config : Config} {checks : SignatureChecks}
       read scored = read justified := by
     rw [scoredFrame]
     exact same _
-  have records1 : ∀ pq : .pq ≤ fork, justified.attesterRecords pq = state.attesterRecords pq := by
-    obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok justifiedEq
-    · exact fun _ => rfl
-    · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
-      exact fun _ => by rw [← rest]
-  -- So the rewards read the registry, records, slot and flags of the state before the epoch.
+  -- So the rewards read the registry, slot and flags of the state before the epoch.
   obtain ⟨activeSame, totalSame, indicesSame, previousSame⟩ := rewardReads_congr
     ((field _ fun _ => rfl).trans validators1)
-    (fun pq => (field (·.attesterRecords pq) fun _ => rfl).trans (records1 pq))
+    (fun pq => absurd pq (Nat.not_le_of_lt before))
     ((field _ fun _ => rfl).trans slot1)
     ((field _ fun _ => rfl).trans previous1) ((field _ fun _ => rfl).trans current1)
   obtain ⟨perIncrement, per, perValue⟩ := getBaseRewardPerIncrement_eq increment perIncrement
     (le_getTotalBalance (getTotalActiveBalance_ok active))
-  have rise := processRewardsAndPenalties_measure_le_of_participating_le raise altair
+  have rise := processRewardsAndPenalties_measure_le_of_participating_le raise altair before
     (by
       unfold BeaconState.RegistryIndexable
       rw [(field _ fun _ => rfl).trans validators1]
@@ -533,14 +554,358 @@ theorem measure_le_of_head {config : Config} {checks : SignatureChecks}
       ((field _ fun _ => rfl).trans kept1.2)
   omega
 
+private theorem previousSet_of_weighed (pq : .pq ≤ fork) {altair : .altair ≤ fork}
+    {flag : UInt64} {indices : List ValidatorIndex}
+    (listed : getUnslashedParticipatingIndices state altair flag (getPreviousEpoch state) = .ok indices) :
+    ∃ set, getAttestingSet state pq (getPreviousEpoch state) = .ok set := by
+  cases h : getAttestingSet state pq (getPreviousEpoch state) with
+  | ok set => exact ⟨set, rfl⟩
+  | error _ => simp [getUnslashedParticipatingIndices, getActiveValidatorIndicesChecked, pq, h,
+      bind, Except.bind] at listed
+
+/-- From PQ, the head of the epoch raises a measure by at most the issuance and the orbit (r659).
+-/
+private theorem measure_le_of_head_pq {config : Config} {checks : SignatureChecks}
+    {measure : BeaconState preset fork → Nat} (raise : DeltasRaise measure)
+    (reads : ReadsSupply measure) (altair : .altair ≤ fork) (pq : .pq ≤ fork)
+    (within : state.RegistryWithinLimit) (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    (perIncrement :
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    {total : Gwei} (active : getTotalActiveBalance state = .ok total)
+    {participatingBalance : Fin PARTICIPATION_FLAG_WEIGHTS.length → Gwei}
+    (weighed : ∀ flagIndex, ∃ indices,
+      getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
+          (getPreviousEpoch state) = .ok indices ∧
+        getTotalBalance state indices = .ok (participatingBalance flagIndex))
+    (kept : ∀ flagIndex, participatingBalance flagIndex ≤ total) {count bound : Nat}
+    (orbit : ∀ scored, EpochTrace (action config checks) [.justification, .inactivity]
+      state scored → OrbitHeadFit config scored pq count bound)
+    (trace : EpochTrace (action config checks) [.justification, .inactivity, .rewards]
+      state after) :
+    measure after ≤
+      measure state + preset.epochIssuance total.toNat + orbitIssuance count bound := by
+  obtain _ | ⟨justifiedOk, trace⟩ := trace
+  obtain _ | ⟨scoredOk, trace⟩ := trace
+  obtain _ | ⟨rewardedOk, trace⟩ := trace
+  cases trace
+  rename_i justified scored
+  have fitS := orbit scored (.cons justifiedOk (.cons scoredOk .nil))
+  have justifiedEq : processJustificationAndFinalization state = .ok justified :=
+    action_cases.mp justifiedOk
+  have scoredEq := action_cases.mp scoredOk
+  simp only [Edge, altair, ↓reduceDIte] at scoredEq
+  have rewardedEq : processRewardsAndPenalties config scored = .ok after :=
+    action_cases.mp rewardedOk
+  -- Justification changes only the checkpoints and their bits, and the scores only the scores.
+  obtain ⟨-, -, -, -, -, validators1, -, -, previous1, current1⟩ :=
+    processJustificationAndFinalization_keeps justifiedEq
+  have slot1 := processJustificationAndFinalization_slot justifiedEq
+  have kept1 : justified.balances = state.balances ∧
+      justified.pendingDeposits = state.pendingDeposits ∧
+      justified.forkVersions = state.forkVersions ∧
+      justified.attestingSets = state.attestingSets := by
+    obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok justifiedEq
+    · exact ⟨rfl, rfl, rfl, rfl⟩
+    · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+      exact ⟨by rw [← rest], by rw [← rest], by rw [← rest], by rw [← rest]⟩
+  have scoredFrame := processInactivityUpdates_frame scoredEq
+  have field {α : Type} (read : BeaconState preset fork → α)
+      (same : ∀ scores, read { justified with inactivityScores := scores } = read justified) :
+      read scored = read justified := by
+    rw [scoredFrame]
+    exact same _
+  have validatorsS : scored.validators = state.validators :=
+    (field _ fun _ => rfl).trans validators1
+  -- So the rewards read the registry, the attesting sets, the slot and the flags of the state.
+  obtain ⟨activeSame, totalSame, indicesSame, previousSame⟩ := rewardReads_congr validatorsS
+    (fun _ => ⟨by rw [field (·.forkVersions) fun _ => rfl, kept1.2.2.1],
+      by rw [field (·.attestingSets) fun _ => rfl, kept1.2.2.2]⟩)
+    ((field _ fun _ => rfl).trans slot1)
+    ((field _ fun _ => rfl).trans previous1) ((field _ fun _ => rfl).trans current1)
+  obtain ⟨perIncrement, per, perValue⟩ := getBaseRewardPerIncrement_eq increment perIncrement
+    (le_getTotalBalance (getTotalActiveBalance_ok active))
+  have withinS : scored.RegistryWithinLimit := by
+    unfold BeaconState.RegistryWithinLimit
+    rw [validatorsS]
+    exact within
+  have weighedS (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) := weighed flag
+  simp_rw [← totalSame, ← previousSame, ← indicesSame] at weighedS
+  obtain ⟨set, read⟩ := previousSet_of_weighed pq (weighedS ⟨0, by decide⟩).choose_spec.1
+  -- The flag's participating increments do not exceed the active increments.
+  have bounded : ∀ flagIndex (d : Array Gwei × Array Gwei),
+      getFlagIndexDeltas config scored altair flagIndex = .ok d →
+      ∀ j < scored.validators.data.size,
+        (d.1.getD j 0).toNat ≤ (bound * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat) / 64 := by
+    rintro flagIndex ⟨rewards, penalties⟩ computed j lt
+    have measured := MeasuredParticipationLeActive.of_reads (activeSame.trans active) weighedS kept
+    exact (Nat.le_div_iff_mul_le (by decide : 0 < 64)).mpr
+      (getFlagIndexDeltas_le_of_measured withinS measured fitS.baseLe computed j lt).1
+  have rise := processRewardsAndPenalties_measure_le_pq raise altair pq withinS.indexable
+    fitS.wellFormed read rewardedEq (activeSame.trans active) per
+    (fun flagIndex => by
+      obtain ⟨indices, listed, weighs⟩ := weighed flagIndex
+      exact ⟨indices, by rw [indicesSame, previousSame]; exact listed,
+        by rw [totalSame]; exact weighs⟩)
+    bounded
+  have denominator : WEIGHT_DENOMINATOR.toNat = 64 := by decide
+  rw [denominator, List.sum_map_add] at rise
+  have incrementsPositive : 0 < total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
+    Nat.div_pos (UInt64.le_iff_toNat_le.mp
+      (le_getTotalBalance (getTotalActiveBalance_ok active))) increment
+  -- Each flag counts at most every active increment.
+  have flags : ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map fun flagIndex =>
+      PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat * perIncrement.toNat *
+        ((participatingBalance flagIndex).toNat /
+          preset.EFFECTIVE_BALANCE_INCREMENT.toNat) ^ 2).sum ≤
+      54 * (perIncrement.toNat * (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
+        (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat))) := by
+    rw [← sum_weights_54, ← sum_map_mul_right]
+    refine sum_map_le_sum_map fun flagIndex _ => ?_
+    have share : (participatingBalance flagIndex).toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤
+        total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
+      Nat.div_le_div_right (UInt64.le_iff_toNat_le.mp (kept flagIndex))
+    rw [Nat.pow_two, Nat.mul_assoc]
+    exact Nat.mul_le_mul_left _ (Nat.mul_le_mul_left _ (Nat.mul_le_mul share share))
+  -- The orbit adds at most `count * ⌊b * 54 / 64⌋`, times 64 per active increment.
+  have orbitSum : ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map fun flagIndex =>
+      total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * 64 *
+        (set.orbitCandidateCount.toNat *
+          ((bound * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat) / 64))).sum ≤
+      total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * 64 * orbitIssuance count bound := by
+    rw [sum_map_mul_left, sum_map_mul_left]
+    exact Nat.mul_le_mul_left _ (Nat.mul_le_mul (fitS.counted set read) (sum_orbit_flag_le bound))
+  have bounded' := rise_le_epochIssuance (preset := preset)
+    (increment := preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    (Nat.lt_of_lt_of_le increment (UInt64.le_iff_toNat_le.mp
+      (le_getTotalBalance (getTotalActiveBalance_ok active))))
+  rw [← perValue] at bounded'
+  have same : measure scored = measure state :=
+    reads validatorsS ((field _ fun _ => rfl).trans kept1.1)
+      ((field _ fun _ => rfl).trans kept1.2.1)
+  rw [same] at rise
+  generalize total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat = increments at *
+  generalize orbitIssuance count bound = orbitBound at *
+  have combined : measure after * 64 * increments ≤
+      (measure state * 64 + increments * perIncrement.toNat * 54 + 64 * orbitBound) *
+        increments := by
+    calc measure after * 64 * increments = measure after * (increments * 64) := by ring
+      _ ≤ _ := rise
+      _ ≤ measure state * (increments * 64) +
+          (54 * (perIncrement.toNat * (increments * increments)) +
+            increments * 64 * orbitBound) := Nat.add_le_add_left (Nat.add_le_add flags orbitSum) _
+      _ = _ := by ring
+  have cancelled := Nat.le_of_mul_le_mul_right combined incrementsPositive
+  omega
+
+/-- From PQ, a bound on the orbit's scaled flag rewards of one epoch that reads the square root
+of the total (r955).
+
+Let `r = isqrt total`, with the total at most the budget or one increment.
+The raw orbit sum is at most the whole registry sum because the indices are distinct.
+The scaling multiplies them by at most `scale`, and the weights add up to 54. -/
+def orbitIssuanceRoot (preset : Preset) (scale budget : Nat) : Nat :=
+  scale * preset.epochIssuance (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget)
+
+/-- Mainnet issuance at a budget of 2^57 Gwei, per unit of orbit scale. -/
+theorem orbitIssuanceRoot_mainnet (scale : Nat) :
+    orbitIssuanceRoot Preset.mainnet scale (2 ^ 57) = scale * 20499753456 := by
+  have root : (max Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat (2 ^ 57)).sqrt = 379625062 :=
+    (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+  have factor : Preset.mainnet.BASE_REWARD_FACTOR.toNat = 64 := by decide
+  rw [orbitIssuanceRoot, Preset.epochIssuance, root, factor]
+
+/-- On mainnet, with `C / K` at most 68137, 6500 epochs of the root bound fit with the budget below
+2^63.
+
+Today's ratio is about 516 (r924), which gives about `1.06 * 10^13` Gwei per epoch. -/
+theorem orbitIssuanceRoot_mainnet_epochs {scale : Nat} (small : scale ≤ 68137) :
+    2 ^ 57 + 6500 * orbitIssuanceRoot Preset.mainnet scale (2 ^ 57) < 2 ^ 63 := by
+  rw [orbitIssuanceRoot_mainnet]
+  omega
+
+/-- From PQ, what the root form of the orbit's issuance bound needs on the state that the rewards
+read (r955).
+
+`scaleFit` bounds the orbit candidate count by `scale` times its seat count.
+
+The budget bounds the sum of the effective balances, so it bounds the total. -/
+structure OrbitHeadFitRoot (s : BeaconState preset fork) (pq : .pq ≤ fork) (scale budget : Nat) :
+    Prop where
+  /-- The attesting sets are well formed. -/
+  wellFormed : AttestingSetsWellFormed s
+  /-- The previous set's candidates are at most `scale` per orbit seat. -/
+  scaleFit : ∀ set, getAttestingSet s pq (getPreviousEpoch s) = .ok set →
+    set.orbitCandidateCount.toNat ≤ scale * set.orbit.data.size
+  /-- The effective balances sum to at most the budget. -/
+  summed : effectiveBalanceSum s ≤ budget
+
+/-- From PQ, the head of the epoch raises a measure by at most the issuance and the root form of
+the orbit's bound (r955). -/
+private theorem measure_le_of_head_pq_root {config : Config} {checks : SignatureChecks}
+    {measure : BeaconState preset fork → Nat} (raise : DeltasRaise measure)
+    (reads : ReadsSupply measure) (altair : .altair ≤ fork) (pq : .pq ≤ fork)
+    (within : state.RegistryWithinLimit) (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    (perIncrement :
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    {total : Gwei} (active : getTotalActiveBalance state = .ok total)
+    {participatingBalance : Fin PARTICIPATION_FLAG_WEIGHTS.length → Gwei}
+    (weighed : ∀ flagIndex, ∃ indices,
+      getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
+          (getPreviousEpoch state) = .ok indices ∧
+        getTotalBalance state indices = .ok (participatingBalance flagIndex))
+    (kept : ∀ flagIndex, participatingBalance flagIndex ≤ total) {scale budget : Nat}
+    (orbit : ∀ scored, EpochTrace (action config checks) [.justification, .inactivity]
+      state scored → OrbitHeadFitRoot scored pq scale budget)
+    (trace : EpochTrace (action config checks) [.justification, .inactivity, .rewards]
+      state after) :
+    measure after ≤
+      measure state + preset.epochIssuance total.toNat + orbitIssuanceRoot preset scale budget := by
+  obtain _ | ⟨justifiedOk, trace⟩ := trace
+  obtain _ | ⟨scoredOk, trace⟩ := trace
+  obtain _ | ⟨rewardedOk, trace⟩ := trace
+  cases trace
+  rename_i justified scored
+  have fitS := orbit scored (.cons justifiedOk (.cons scoredOk .nil))
+  have justifiedEq : processJustificationAndFinalization state = .ok justified :=
+    action_cases.mp justifiedOk
+  have scoredEq := action_cases.mp scoredOk
+  simp only [Edge, altair, ↓reduceDIte] at scoredEq
+  have rewardedEq : processRewardsAndPenalties config scored = .ok after :=
+    action_cases.mp rewardedOk
+  -- Justification changes only the checkpoints and their bits, and the scores only the scores.
+  obtain ⟨-, -, -, -, -, validators1, -, -, previous1, current1⟩ :=
+    processJustificationAndFinalization_keeps justifiedEq
+  have slot1 := processJustificationAndFinalization_slot justifiedEq
+  have kept1 : justified.balances = state.balances ∧
+      justified.pendingDeposits = state.pendingDeposits ∧
+      justified.forkVersions = state.forkVersions ∧
+      justified.attestingSets = state.attestingSets := by
+    obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok justifiedEq
+    · exact ⟨rfl, rfl, rfl, rfl⟩
+    · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+      exact ⟨by rw [← rest], by rw [← rest], by rw [← rest], by rw [← rest]⟩
+  have scoredFrame := processInactivityUpdates_frame scoredEq
+  have field {α : Type} (read : BeaconState preset fork → α)
+      (same : ∀ scores, read { justified with inactivityScores := scores } = read justified) :
+      read scored = read justified := by
+    rw [scoredFrame]
+    exact same _
+  have validatorsS : scored.validators = state.validators :=
+    (field _ fun _ => rfl).trans validators1
+  -- So the rewards read the registry, the attesting sets, the slot and the flags of the state.
+  obtain ⟨activeSame, totalSame, indicesSame, previousSame⟩ := rewardReads_congr validatorsS
+    (fun _ => ⟨by rw [field (·.forkVersions) fun _ => rfl, kept1.2.2.1],
+      by rw [field (·.attestingSets) fun _ => rfl, kept1.2.2.2]⟩)
+    ((field _ fun _ => rfl).trans slot1)
+    ((field _ fun _ => rfl).trans previous1) ((field _ fun _ => rfl).trans current1)
+  obtain ⟨perIncrement, per, perValue⟩ := getBaseRewardPerIncrement_eq increment perIncrement
+    (le_getTotalBalance (getTotalActiveBalance_ok active))
+  have withinS : scored.RegistryWithinLimit := by
+    unfold BeaconState.RegistryWithinLimit
+    rw [validatorsS]
+    exact within
+  have weighedS (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) := weighed flag
+  simp_rw [← totalSame, ← previousSame, ← indicesSame] at weighedS
+  obtain ⟨set, read⟩ := previousSet_of_weighed pq (weighedS ⟨0, by decide⟩).choose_spec.1
+  have act := activeSame.trans active
+  obtain ⟨low, high⟩ := getTotalActiveBalance_bounds act
+  have upper := high.trans (max_le_max_left _ fitS.summed)
+  set N := total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+  have pos : 0 < N := Nat.div_pos low increment
+  set B := preset.BASE_REWARD_FACTOR.toNat * ((max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget).sqrt + 2)
+  have rate : N * perIncrement.toNat ≤ B := by
+    rw [perValue]
+    exact (div_mul_div_sqrt_le (increment.trans_le low) _).trans
+      (Nat.mul_le_mul_left _ (Nat.add_le_add_right (Nat.sqrt_le_sqrt upper) _))
+  have rise := processRewardsAndPenalties_measure_le_pq_scaled raise altair pq withinS.indexable
+    fitS.wellFormed read rewardedEq act per weighedS (fitS.scaleFit set read)
+    (o := fun flag => B * PARTICIPATION_FLAG_WEIGHTS[flag].toNat / 64) (by
+      rintro flag ⟨rewards, penalties⟩ computed
+      obtain ⟨indices, listed, weighs⟩ := weighedS flag
+      have all := getFlagIndexDeltas_rewards_le withinS.indexable fitS.wellFormed.active computed
+        listed weighs act per
+      obtain ⟨distinct, inside⟩ := fitS.wellFormed.orbit pq read
+      let O := set.orbit.data.toList.map (·.toNat)
+      have unique : O.Nodup := distinct.map_on fun _ _ _ _ h => UInt64.toNat_inj.mp h
+      have subset : O ⊆ List.range scored.validators.data.size := by
+        intro j m
+        obtain ⟨i, hi, rfl⟩ := List.mem_map.mp m
+        exact List.mem_range.mpr (inside i (Array.mem_toList_iff.mp hi))
+      obtain ⟨l, perm, sub⟩ := unique.subperm subset
+      let f := fun j : Nat => (rewards.getD j 0).toNat
+      have part : (O.map f).sum ≤ ((List.range scored.validators.data.size).map f).sum := by
+        rw [← (perm.map f).sum_eq]; exact (sub.map f).sum_le_sum fun _ _ => Nat.zero_le _
+      have share : (participatingBalance flag).toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ N :=
+        Nat.div_le_div_right (UInt64.le_iff_toNat_le.mp (kept flag))
+      set w := PARTICIPATION_FLAG_WEIGHTS[flag].toNat
+      have scaled : (O.map f).sum * 64 * N ≤ B * w * N := by
+        calc _ = (O.map f).sum * (N * WEIGHT_DENOMINATOR.toNat) := by change _ = _ * (N * 64); ring
+             _ ≤ _ := (Nat.mul_le_mul_right _ part).trans all
+             _ ≤ w * perIncrement.toNat * (N * N) := Nat.mul_le_mul_left _ (by rw [Nat.pow_two]; exact Nat.mul_le_mul share share)
+             _ = N * perIncrement.toNat * w * N := by ring
+             _ ≤ _ := Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ rate)
+      have bound := (Nat.le_div_iff_mul_le (by decide : 0 < 64)).mpr (Nat.le_of_mul_le_mul_right scaled pos)
+      simpa only [O, List.map_map, Function.comp_def, f] using bound)
+  have denominator : WEIGHT_DENOMINATOR.toNat = 64 := by decide
+  rw [denominator, List.sum_map_add] at rise
+  have incrementsPositive : 0 < total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
+    Nat.div_pos (UInt64.le_iff_toNat_le.mp
+      (le_getTotalBalance (getTotalActiveBalance_ok active))) increment
+  -- Each flag counts at most every active increment.
+  have flags : ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map fun flagIndex =>
+      PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat * perIncrement.toNat *
+        ((participatingBalance flagIndex).toNat /
+          preset.EFFECTIVE_BALANCE_INCREMENT.toNat) ^ 2).sum ≤
+      54 * (perIncrement.toNat * (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
+        (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat))) := by
+    rw [← sum_weights_54, ← sum_map_mul_right]
+    refine sum_map_le_sum_map fun flagIndex _ => ?_
+    have share : (participatingBalance flagIndex).toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤
+        total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
+      Nat.div_le_div_right (UInt64.le_iff_toNat_le.mp (kept flagIndex))
+    rw [Nat.pow_two, Nat.mul_assoc]
+    exact Nat.mul_le_mul_left _ (Nat.mul_le_mul_left _ (Nat.mul_le_mul share share))
+  -- The raw orbit is a subset of the registry; only its entries scale.
+  have orbitSum : ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map fun flagIndex =>
+      total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * 64 *
+        (scale * (B * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat / 64))).sum ≤
+      total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * 64 *
+        orbitIssuanceRoot preset scale budget := by
+    rw [sum_map_mul_left, sum_map_mul_left]
+    exact Nat.mul_le_mul_left _ (Nat.mul_le_mul_left _ (sum_orbit_flag_le _))
+  have bounded' := rise_le_epochIssuance (preset := preset)
+    (increment := preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    (Nat.lt_of_lt_of_le increment (UInt64.le_iff_toNat_le.mp
+      (le_getTotalBalance (getTotalActiveBalance_ok active))))
+  rw [← perValue] at bounded'
+  have same : measure scored = measure state :=
+    reads validatorsS ((field _ fun _ => rfl).trans kept1.1)
+      ((field _ fun _ => rfl).trans kept1.2.1)
+  rw [same] at rise
+  generalize total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat = increments at *
+  generalize orbitIssuanceRoot preset scale budget = orbitBound at *
+  have combined : measure after * 64 * increments ≤
+      (measure state * 64 + increments * perIncrement.toNat * 54 + 64 * orbitBound) *
+        increments := by
+    calc measure after * 64 * increments = measure after * (increments * 64) := by ring
+      _ ≤ _ := rise
+      _ ≤ measure state * (increments * 64) +
+          (54 * (perIncrement.toNat * (increments * increments)) +
+            increments * 64 * orbitBound) := Nat.add_le_add_left (Nat.add_le_add flags orbitSum) _
+      _ = _ := by ring
+  have cancelled := Nat.le_of_mul_le_mul_right combined incrementsPositive
+  omega
+
 /-- From Altair, the first three steps of the epoch raise the supply by at most the issuance bound.
 
 They are justification and finalization, the update of the inactivity scores, and the rewards.
 
 The bound reads the active balance of the state before the epoch. -/
-theorem supply_le_of_head {config : Config} {checks : SignatureChecks}
+theorem supply_le_of_head_of_lt {config : Config} {checks : SignatureChecks}
     -- The registry must be within its limit.
-    (altair : .altair ≤ fork) (within : state.RegistryWithinLimit)
+    --
+    -- Before PQ; the form without `_of_lt` covers PQ, with the orbit scaling (r659).
+    (altair : .altair ≤ fork) (before : fork < .pq) (within : state.RegistryWithinLimit)
     -- The increment must be positive.
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
     -- The base reward must fit.
@@ -558,8 +923,8 @@ theorem supply_le_of_head {config : Config} {checks : SignatureChecks}
       state after) :
     balanceSum after + pendingDepositSum after ≤
       balanceSum state + pendingDepositSum state + preset.epochIssuance total.toNat :=
-  measure_le_of_head deltasRaise_supply readsSupply_supply altair within increment perIncrement
-    active weighed kept trace
+  measure_le_of_head_of_lt deltasRaise_supply readsSupply_supply altair before within increment
+    perIncrement active weighed kept trace
 
 /-- A new validator raises the sum of the effective balances by at most the amount it starts with.
 
@@ -581,16 +946,25 @@ theorem effectiveBalanceSum_applyPendingDeposit_le {config : Config}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     effectiveBalanceSum after ≤ effectiveBalanceSum state + deposit.amount.toNat := by
   rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
-    ⟨_, added, addedOk, same | ⟨_, _, -, same⟩⟩
+    ⟨_, added, addedOk, same | ⟨_, _, -, same⟩ |
+      ⟨_, _, _, -, position, read, -, written⟩⟩
   · exact Nat.le_add_right _ _
   · unfold effectiveBalanceSum
     rw [increaseBalance_validators raised]
     exact Nat.le_add_right _ _
   -- A registration writes only the registrations, so it keeps the validators added.
-  all_goals
-    rw [same]
+  · rw [same]
+    exact effectiveBalanceSum_addValidatorToRegistry_le addedOk
+  · rw [same]
     have le := effectiveBalanceSum_addValidatorToRegistry_le addedOk
     exact le
+  -- From PQ an exit at once writes only the exit of the validator added, not its balance.
+  · unfold effectiveBalanceSum
+    rw [(exitAtOnce_spec addedOk position read written).1, Array.toList_push, List.map_append,
+      List.sum_append_nat]
+    refine Nat.add_le_add_left ?_ _
+    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+    exact UInt64.le_iff_toNat_le.mp (getValidatorFromDeposit_effectiveBalance_le _ _ _)
 
 /-- From Electra, the pending deposits do not raise the effective balances plus the pending amounts.
 
@@ -647,11 +1021,114 @@ theorem processPendingConsolidations_effectiveSupply_eq {electra : .pectra ≤ f
   obtain rfl := UInt64.toNat_inj.mp (added.2.trans (toNat_add_of_lt added.1).symm)
   exact passPendingConsolidations_effectiveBalanceSum_le passed
 
-/-- From Altair, an epoch raises the supply by at most the issuance and the reserve issuance.
+/-- From Altair, before PQ, an epoch raises the supply by at most the issuance.
 
 The supply is the sum of the balances and of the amounts of the pending deposits.
 
-The bound reads the active balance and the reserve of the state before the epoch. -/
+The bound reads the active balance of the state before the epoch. -/
+theorem processEpoch_supply_le_of_lt {config : Config} {checks : SignatureChecks}
+    -- The registry must be within its limit.
+    --
+    -- Before PQ; the form without `_of_lt` covers PQ, with the orbit scaling (r659).
+    (altair : .altair ≤ fork) (before : fork < .pq) (within : state.RegistryWithinLimit)
+    -- The increment must be positive.
+    (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    -- The base reward must fit.
+    (perIncrement :
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    {total : Gwei} (active : getTotalActiveBalance state = .ok total)
+    {participatingBalance : Fin PARTICIPATION_FLAG_WEIGHTS.length → Gwei}
+    (weighed : ∀ flagIndex, ∃ indices,
+      getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
+          (getPreviousEpoch state) = .ok indices ∧
+        getTotalBalance state indices = .ok (participatingBalance flagIndex))
+    -- No flag of the previous epoch may have been set by more balance than is active.
+    (kept : ∀ flagIndex, participatingBalance flagIndex ≤ total)
+    (computed : processEpoch config checks state = .ok after) :
+    balanceSum after + pendingDepositSum after ≤
+      balanceSum state + pendingDepositSum state + preset.epochIssuance total.toNat := by
+  obtain ⟨scored, rewarded, head, rewardedOk, tail⟩ := processEpoch_cut .rewards computed
+  -- From Altair, the rewards of the three flags raise the supply by at most the issuance.
+  have raised := supply_le_of_head_of_lt altair before within increment perIncrement active weighed
+    kept
+    (append_iff.mpr ⟨scored, head, .cons rewardedOk .nil⟩)
+  -- The pending deposits move amounts from the queue to the balances, or drop them.
+  --
+  -- The other steps keep or lower the balances.
+  have lowered := supply_le_of_tail altair tail
+  omega
+
+/-- From Altair, the first three steps of the epoch raise a measure by at most the issuance bound.
+
+From PQ the orbit's scaled flag rewards add at most `orbitIssuance count bound` (r659). -/
+theorem measure_le_of_head {config : Config} {checks : SignatureChecks}
+    {measure : BeaconState preset fork → Nat} (raise : DeltasRaise measure)
+    (reads : ReadsSupply measure)
+    -- The registry must be within its limit.
+    (altair : .altair ≤ fork) (within : state.RegistryWithinLimit)
+    -- The increment must be positive.
+    (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    -- The base reward must fit.
+    (perIncrement :
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    {total : Gwei} (active : getTotalActiveBalance state = .ok total)
+    {participatingBalance : Fin PARTICIPATION_FLAG_WEIGHTS.length → Gwei}
+    (weighed : ∀ flagIndex, ∃ indices,
+      getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
+          (getPreviousEpoch state) = .ok indices ∧
+        getTotalBalance state indices = .ok (participatingBalance flagIndex))
+    -- No flag of the previous epoch may have been set by more balance than is active.
+    (kept : ∀ flagIndex, participatingBalance flagIndex ≤ total)
+    -- From PQ the orbit's bound needs `OrbitHeadFit` where the rewards read, after the scores.
+    (count bound : Nat)
+    (orbit : ∀ pq : .pq ≤ fork, ∀ scored, EpochTrace (action config checks)
+      [.justification, .inactivity] state scored → OrbitHeadFit config scored pq count bound)
+    (trace : EpochTrace (action config checks) [.justification, .inactivity, .rewards]
+      state after) :
+    measure after ≤ measure state + preset.epochIssuance total.toNat +
+      if .pq ≤ fork then orbitIssuance count bound else 0 := by
+  by_cases pq : Fork.pq ≤ fork
+  · simp only [pq, ↓reduceIte]
+    exact measure_le_of_head_pq raise reads altair pq within increment perIncrement active weighed
+      kept (orbit pq) trace
+  · simp only [pq, ↓reduceIte, Nat.add_zero]
+    exact measure_le_of_head_of_lt raise reads altair (Nat.lt_of_not_le pq) within increment
+      perIncrement active weighed kept trace
+
+/-- From Altair, the first three steps of the epoch raise the supply by at most the issuance bound.
+
+From PQ the orbit's scaled flag rewards add at most `orbitIssuance count bound` (r659). -/
+theorem supply_le_of_head {config : Config} {checks : SignatureChecks}
+    -- The registry must be within its limit.
+    (altair : .altair ≤ fork) (within : state.RegistryWithinLimit)
+    -- The increment must be positive.
+    (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    -- The base reward must fit.
+    (perIncrement :
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    {total : Gwei} (active : getTotalActiveBalance state = .ok total)
+    {participatingBalance : Fin PARTICIPATION_FLAG_WEIGHTS.length → Gwei}
+    (weighed : ∀ flagIndex, ∃ indices,
+      getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
+          (getPreviousEpoch state) = .ok indices ∧
+        getTotalBalance state indices = .ok (participatingBalance flagIndex))
+    -- No flag of the previous epoch may have been set by more balance than is active.
+    (kept : ∀ flagIndex, participatingBalance flagIndex ≤ total)
+    -- From PQ the orbit's bound needs `OrbitHeadFit` where the rewards read, after the scores.
+    (count bound : Nat)
+    (orbit : ∀ pq : .pq ≤ fork, ∀ scored, EpochTrace (action config checks)
+      [.justification, .inactivity] state scored → OrbitHeadFit config scored pq count bound)
+    (trace : EpochTrace (action config checks) [.justification, .inactivity, .rewards]
+      state after) :
+    balanceSum after + pendingDepositSum after ≤
+      balanceSum state + pendingDepositSum state + preset.epochIssuance total.toNat +
+        if .pq ≤ fork then orbitIssuance count bound else 0 :=
+  measure_le_of_head deltasRaise_supply readsSupply_supply altair within increment perIncrement
+    active weighed kept count bound orbit trace
+
+/-- From Altair, an epoch raises the supply by at most the issuance bound.
+
+From PQ the orbit's scaled flag rewards add at most `orbitIssuance count bound` (r659). -/
 theorem processEpoch_supply_le {config : Config} {checks : SignatureChecks}
     -- The registry must be within its limit.
     (altair : .altair ≤ fork) (within : state.RegistryWithinLimit)
@@ -668,22 +1145,118 @@ theorem processEpoch_supply_le {config : Config} {checks : SignatureChecks}
         getTotalBalance state indices = .ok (participatingBalance flagIndex))
     -- No flag of the previous epoch may have been set by more balance than is active.
     (kept : ∀ flagIndex, participatingBalance flagIndex ≤ total)
+    -- From PQ the orbit's bound needs `OrbitHeadFit` where the rewards read, after the scores.
+    (count bound : Nat)
+    (orbit : ∀ pq : .pq ≤ fork, ∀ scored, EpochTrace (action config checks)
+      [.justification, .inactivity] state scored → OrbitHeadFit config scored pq count bound)
     (computed : processEpoch config checks state = .ok after) :
     balanceSum after + pendingDepositSum after ≤
       balanceSum state + pendingDepositSum state + preset.epochIssuance total.toNat +
-        preset.reserveIssuanceAt config state := by
-  obtain ⟨rewarded, reserved, head, reservedOk, tail⟩ := processEpoch_cut .reserveRewards computed
-  -- From Altair, the rewards of the three flags raise the supply by at most the issuance.
-  have raised := supply_le_of_head altair within increment perIncrement active weighed kept head
-  -- The reserve rewards credit at most the reserve issuance, and keep the queue.
-  --
-  -- Before PQ they credit nothing, and the reserve issuance is zero.
-  obtain ⟨-, queue, credits⟩ := reserveRewards_balanceSum_le_of_head altair active
-    (signed_of_weighed altair weighed kept) increment perIncrement head (action_cases.mp reservedOk)
-  have pending := pendingDepositSum_eq_of_pendingDeposits queue
-  -- The pending deposits move amounts from the queue to the balances, or drop them.
-  --
-  -- The other steps keep or lower the balances.
+        if .pq ≤ fork then orbitIssuance count bound else 0 := by
+  obtain ⟨scored, rewarded, head, rewardedOk, tail⟩ := processEpoch_cut .rewards computed
+  have raised := supply_le_of_head altair within increment perIncrement active weighed kept count
+    bound orbit (append_iff.mpr ⟨scored, head, .cons rewardedOk .nil⟩)
+  have lowered := supply_le_of_tail altair tail
+  omega
+
+/-- From Altair, the first three steps of the epoch raise a measure by at most the issuance bound.
+
+From PQ the orbit's scaled flag rewards add at most `orbitIssuanceRoot preset scale budget` (r955). -/
+theorem measure_le_of_head_root {config : Config} {checks : SignatureChecks}
+    {measure : BeaconState preset fork → Nat} (raise : DeltasRaise measure)
+    (reads : ReadsSupply measure)
+    -- The registry must be within its limit.
+    (altair : .altair ≤ fork) (within : state.RegistryWithinLimit)
+    -- The increment must be positive.
+    (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    -- The base reward must fit.
+    (perIncrement :
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    {total : Gwei} (active : getTotalActiveBalance state = .ok total)
+    {participatingBalance : Fin PARTICIPATION_FLAG_WEIGHTS.length → Gwei}
+    (weighed : ∀ flagIndex, ∃ indices,
+      getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
+          (getPreviousEpoch state) = .ok indices ∧
+        getTotalBalance state indices = .ok (participatingBalance flagIndex))
+    -- No flag of the previous epoch may have been set by more balance than is active.
+    (kept : ∀ flagIndex, participatingBalance flagIndex ≤ total)
+    -- From PQ the orbit's bound needs `OrbitHeadFitRoot` where the rewards read, after the scores.
+    (scale budget : Nat)
+    (orbit : ∀ pq : .pq ≤ fork, ∀ scored, EpochTrace (action config checks)
+      [.justification, .inactivity] state scored → OrbitHeadFitRoot scored pq scale budget)
+    (trace : EpochTrace (action config checks) [.justification, .inactivity, .rewards]
+      state after) :
+    measure after ≤ measure state + preset.epochIssuance total.toNat +
+      if .pq ≤ fork then orbitIssuanceRoot preset scale budget else 0 := by
+  by_cases pq : Fork.pq ≤ fork
+  · simp only [pq, ↓reduceIte]
+    exact measure_le_of_head_pq_root raise reads altair pq within increment perIncrement active weighed
+      kept (orbit pq) trace
+  · simp only [pq, ↓reduceIte, Nat.add_zero]
+    exact measure_le_of_head_of_lt raise reads altair (Nat.lt_of_not_le pq) within increment
+      perIncrement active weighed kept trace
+
+/-- From Altair, the first three steps of the epoch raise the supply by at most the issuance bound.
+
+From PQ the orbit's scaled flag rewards add at most `orbitIssuanceRoot preset scale budget` (r955). -/
+theorem supply_le_of_head_root {config : Config} {checks : SignatureChecks}
+    -- The registry must be within its limit.
+    (altair : .altair ≤ fork) (within : state.RegistryWithinLimit)
+    -- The increment must be positive.
+    (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    -- The base reward must fit.
+    (perIncrement :
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    {total : Gwei} (active : getTotalActiveBalance state = .ok total)
+    {participatingBalance : Fin PARTICIPATION_FLAG_WEIGHTS.length → Gwei}
+    (weighed : ∀ flagIndex, ∃ indices,
+      getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
+          (getPreviousEpoch state) = .ok indices ∧
+        getTotalBalance state indices = .ok (participatingBalance flagIndex))
+    -- No flag of the previous epoch may have been set by more balance than is active.
+    (kept : ∀ flagIndex, participatingBalance flagIndex ≤ total)
+    -- From PQ the orbit's bound needs `OrbitHeadFitRoot` where the rewards read, after the scores.
+    (scale budget : Nat)
+    (orbit : ∀ pq : .pq ≤ fork, ∀ scored, EpochTrace (action config checks)
+      [.justification, .inactivity] state scored → OrbitHeadFitRoot scored pq scale budget)
+    (trace : EpochTrace (action config checks) [.justification, .inactivity, .rewards]
+      state after) :
+    balanceSum after + pendingDepositSum after ≤
+      balanceSum state + pendingDepositSum state + preset.epochIssuance total.toNat +
+        if .pq ≤ fork then orbitIssuanceRoot preset scale budget else 0 :=
+  measure_le_of_head_root deltasRaise_supply readsSupply_supply altair within increment
+    perIncrement active weighed kept scale budget orbit trace
+
+/-- From Altair, an epoch raises the supply by at most the issuance bound.
+
+From PQ the orbit's scaled flag rewards add at most `orbitIssuanceRoot preset scale budget` (r955). -/
+theorem processEpoch_supply_le_root {config : Config} {checks : SignatureChecks}
+    -- The registry must be within its limit.
+    (altair : .altair ≤ fork) (within : state.RegistryWithinLimit)
+    -- The increment must be positive.
+    (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    -- The base reward must fit.
+    (perIncrement :
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    {total : Gwei} (active : getTotalActiveBalance state = .ok total)
+    {participatingBalance : Fin PARTICIPATION_FLAG_WEIGHTS.length → Gwei}
+    (weighed : ∀ flagIndex, ∃ indices,
+      getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
+          (getPreviousEpoch state) = .ok indices ∧
+        getTotalBalance state indices = .ok (participatingBalance flagIndex))
+    -- No flag of the previous epoch may have been set by more balance than is active.
+    (kept : ∀ flagIndex, participatingBalance flagIndex ≤ total)
+    -- From PQ the orbit's bound needs `OrbitHeadFitRoot` where the rewards read, after the scores.
+    (scale budget : Nat)
+    (orbit : ∀ pq : .pq ≤ fork, ∀ scored, EpochTrace (action config checks)
+      [.justification, .inactivity] state scored → OrbitHeadFitRoot scored pq scale budget)
+    (computed : processEpoch config checks state = .ok after) :
+    balanceSum after + pendingDepositSum after ≤
+      balanceSum state + pendingDepositSum state + preset.epochIssuance total.toNat +
+        if .pq ≤ fork then orbitIssuanceRoot preset scale budget else 0 := by
+  obtain ⟨scored, rewarded, head, rewardedOk, tail⟩ := processEpoch_cut .rewards computed
+  have raised := supply_le_of_head_root altair within increment perIncrement active weighed kept
+    scale budget orbit (append_iff.mpr ⟨scored, head, .cons rewardedOk .nil⟩)
   have lowered := supply_le_of_tail altair tail
   omega
 

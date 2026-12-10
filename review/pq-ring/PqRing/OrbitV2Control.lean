@@ -1,4 +1,5 @@
-import PqRing.Registration
+import PqRing.Keys
+import EthLib.Consensus.Transition.PqRegistrations
 
 /-!
 # Control: orbit-v2 admits a validator into the orbit candidates under two keys
@@ -12,8 +13,8 @@ Spec: ethlabs-org/consensus-specs `pq-fast/gloas-min-orbit-v2` at f5eee2265,
 `activation_eligibility_epoch < epoch` (:1354).
 
 - `getOrbitCandidateIndices` translates `get_orbit_candidate_indices` (:1334–1356) line for line.
-- The registration is `Ring.processValidatorPqRegistrationRequestPq` (`PqRing.Registration`), the
-  spec's PQ form (:2757–2812). It forbids a rewrite; validator 1 is unregistered in `common`, so
+- The registration is `processValidatorPqRegistrationRequestPq` below, the spec's PQ form
+  (:2757–2812); the ring removed it at ff6b25d3e. It forbids a rewrite; validator 1 is unregistered in `common`, so
   each branch makes a first registration.
 
 The state `common` is a constructed minimal PQ state at slot 96, epoch `r = 12`, PQ from epoch 10,
@@ -40,17 +41,85 @@ open Base Uint64 Ring
 
 variable {preset : Preset}
 
-/-- `get_orbit_candidate_indices` (:1334–1356).
+/-- `is_registered_validator` (f5eee2265 :1100–1111). -/
+def isRegisteredValidator (state : BeaconState preset .pq) (index : ValidatorIndex) : Bool :=
+  -- `index in [registration.validator_index for registration in ...]`
+  ((regsOf state).map (·.validatorIndex)).contains index
+
+/-- `get_validator_preregistration` (f5eee2265 :1614–1623): the first preregistration of the key. -/
+def getValidatorPreregistration (state : BeaconState preset .pq) (pubkey : Bytes32) :
+    Option ValidatorPreregistration :=
+  (state.validatorPreregistrations (by decide)).data.find? (·.pubkey == pubkey)
+
+/-! ## Writers -/
+
+/-- The two writes of a late registration (f5eee2265 :2804–2812): the registration joins the end, and the
+validator at `position` gets the eligibility epoch. -/
+def writeLateRegistration (state : BeaconState preset .pq)
+    (position : Fin state.validators.data.size) (eligibility : Epoch)
+    (registration : ValidatorPQRegistration) : BeaconState preset .pq :=
+  let registrations := (state.validatorPqRegistrations (by decide)).data
+  let state := state.putValidator position.val position.isLt
+    { state.validators.data[position] with activationEligibilityEpoch := eligibility }
+  -- `state.validator_pq_registrations.append(...)`
+  { state with validatorPqRegistrations := fun _ => ⟨registrations.push registration⟩ }
+
+/-- `process_validator_pq_registration_request` at PQ (f5eee2265 :2757–2812, byte-identical at b002504af and fa80959a1; removed at ff6b25d3e).
+
+The checked addition is the uint64 overflow of `current_epoch + 1`, which Python raises after the
+append; either way the request fails. -/
+def processValidatorPqRegistrationRequestPq (state : BeaconState preset .pq)
+    (request : ValidatorPQRegistrationRequest) :
+    Except TransitionError (BeaconState preset .pq) := do
+  let currentEpoch := getCurrentEpoch state
+  -- `if request.validator_pubkey not in validator_pubkeys: return`
+  let some position := findValidatorByPubkey state request.validatorPubkey | return state
+  let validatorIndex ← liftAccessor (liftArith (ofNatChecked position.val))
+  let validator := state.validators.data[position]
+  -- Verify the validator is active, not exiting and not registered
+  unless isActiveValidator validator currentEpoch do return state
+  unless validator.exitEpoch == FAR_FUTURE_EPOCH do return state
+  if isRegisteredValidator state validatorIndex then return state
+  -- Verify the validator has execution withdrawal credentials
+  unless hasExecutionWithdrawalCredential validator do return state
+  -- Verify the request comes from the validator's withdrawal address
+  unless credentialAddress validator.withdrawalCredentials == request.sourceAddress do
+    return state
+  -- Consolidation entries are processed only at the upgrade
+  if isPqConsolidation request.pqData then return state
+  -- Verify no validator, preregistration or pending deposit holds the key
+  let pubkey := pqKey request.pqData
+  let registrations := (state.validatorPqRegistrations (by decide)).data
+  if registrations.any (pqKey ·.pqData == pubkey) then return state
+  if (getValidatorPreregistration state pubkey).isSome then return state
+  let depositPubkey : Cryptography.Bls.BLSPubkey :=
+    ⟨PqDepositIdentity.XMSS_DEPOSIT_PREFIX ++ pubkey⟩
+  if state.validators.data.any (·.pubkey == depositPubkey) then return state
+  if (state.pendingDeposits (by decide)).data.any (·.pubkey == depositPubkey) then return state
+  -- `validator.activation_eligibility_epoch = current_epoch + 1`
+  let eligibility ← liftAccessor (liftArith (addChecked currentEpoch 1))
+  return writeLateRegistration state position eligibility ⟨validatorIndex, request.pqData⟩
+
+/-- orbit-v2's `AttesterRecord` (f5eee2265 :797–800). The ring's EthLib state no longer has
+`attester_records`, so the control carries orbit-v2's records beside the state. -/
+structure AttesterRecord where
+  validatorIndex : ValidatorIndex
+  attesterActivationEpoch : Epoch
+  attesterExitEpoch : Epoch
+  deriving DecidableEq, Repr
+
+/-- `get_orbit_candidate_indices` (:1334–1356). `attesterRecords` is orbit-v2's
+`state.attester_records`.
 
 `state.validators[index]` raises past the registry in Python; here such an index is no candidate.
 Registrations name validators of the registry, so the two agree on reachable states. -/
-def getOrbitCandidateIndices (state : BeaconState preset .pq) (epoch : Epoch) :
-    List ValidatorIndex :=
+def getOrbitCandidateIndices (attesterRecords : List AttesterRecord)
+    (state : BeaconState preset .pq) (epoch : Epoch) : List ValidatorIndex :=
   -- No validator attests before the upgrade
   if epoch < state.forkVersions.epoch then [] else
   let registered :=
     (state.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)
-  let core := ((state.attesterRecords (by decide)).data.toList.filter fun record =>
+  let core := (attesterRecords.filter fun record =>
     record.attesterActivationEpoch ≤ epoch && epoch < record.attesterExitEpoch).map
       (·.validatorIndex)
   registered.filter fun index =>
@@ -151,7 +220,12 @@ def common : BeaconState Preset.minimal .pq where
   validatorPqRegistrations := fun _ => ⟨#[⟨0, Vector.replicate 64 7⟩]⟩
   builderPqRegistrations := fun _ => ⟨#[]⟩
   validatorPreregistrations := fun _ => ⟨#[]⟩
-  attesterRecords := fun _ => ⟨#[⟨0, 10, FAR_FUTURE_EPOCH⟩]⟩
+  attestingSets := fun _ => Vector.replicate _ default
+  coreEntryBalance := fun _ => 0
+
+/-- orbit-v2's attester records in `common`: validator 0 holds a core record from epoch 10. A late
+registration does not write them, so both branches keep them. -/
+def records : List AttesterRecord := [⟨0, 10, FAR_FUTURE_EPOCH⟩]
 
 /-- Key A: PQ data that is not a consolidation entry. -/
 def keyA : Vector UInt8 64 := Vector.replicate 64 0xAA
@@ -178,13 +252,13 @@ def reads (result : Except TransitionError (BeaconState Preset.minimal .pq)) :
     Option (Option (Vector UInt8 64) × Epoch × Checkpoint × Bool × Bool) :=
   match result with
   | .ok s => some (keyOf s 1, eligibilityOf s 1, s.finalizedCheckpoint,
-      (getOrbitCandidateIndices s 14).contains 1,
+      (getOrbitCandidateIndices records s 14).contains 1,
       decide (eligibilityOf s 1 ≤ s.finalizedCheckpoint.epoch))
   | .error _ => none
 
 /-- Validator 1 is unregistered and no orbit candidate of epoch 14 in the common state. -/
 theorem common_reads :
-    keyOf common 1 = none ∧ (getOrbitCandidateIndices common 14).contains 1 = false := by
+    keyOf common 1 = none ∧ (getOrbitCandidateIndices records common 14).contains 1 = false := by
   decide +kernel
 
 /-- Branch A: key A, eligibility 13, finalized 10, a candidate of epoch 14, refused by the
@@ -201,7 +275,7 @@ theorem branchB_reads : reads branchB = some (some keyB, 13, common.finalizedChe
 branches, under two different keys, and neither registration is finalized. -/
 theorem late_keys_split : ∃ a b,
     branchA = .ok a ∧ branchB = .ok b ∧
-    1 ∈ getOrbitCandidateIndices a 14 ∧ 1 ∈ getOrbitCandidateIndices b 14 ∧
+    1 ∈ getOrbitCandidateIndices records a 14 ∧ 1 ∈ getOrbitCandidateIndices records b 14 ∧
     keyOf a 1 = some keyA ∧ keyOf b 1 = some keyB ∧ keyA ≠ keyB ∧
     a.finalizedCheckpoint = common.finalizedCheckpoint ∧
     b.finalizedCheckpoint = common.finalizedCheckpoint ∧

@@ -243,6 +243,25 @@ def newFlagsNumerator (earned : List UInt64) (flags : ParticipationFlags) (base 
     if flag.val.toUInt64 ∈ earned ∧ hasFlag flags flag.val.toUInt64 = false then
       base.toNat * PARTICIPATION_FLAG_WEIGHTS[flag].toNat else 0).sum
 
+/-- The base reward that a newly set flag of an attester reads.
+
+From PQ it is `get_attester_base_reward` at the target epoch (spec 1dd41bfa6).
+
+That scales an orbit attester's base reward by `C / K`.
+
+Before PQ it is the base reward. -/
+def attesterRewardAt (state : BeaconState preset fork) (total : Gwei) (index : ValidatorIndex)
+    (target : Epoch) : Except AccessorError Gwei :=
+  if pq : .pq ≤ fork then getAttesterBaseReward state pq total index target
+  else getBaseReward state total index
+
+/-- Before PQ the attester reward is the base reward. -/
+theorem attesterRewardAt_of_lt_pq {state : BeaconState preset fork} (early : fork < .pq)
+    (total : Gwei) (index : ValidatorIndex) (target : Epoch) :
+    attesterRewardAt state total index target = getBaseReward state total index := by
+  have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt early
+  simp only [attesterRewardAt, notPq, ↓reduceDIte]
+
 /-- Setting the flags of one attester in turn, with no flag twice in the list.
 
 A flag is set after the steps when it was set before, or when it is in the list and earned.
@@ -250,16 +269,17 @@ A flag is set after the steps when it was set before, or when it is in the list 
 The numerator gains the weighted base reward of each flag newly set, without overflow.
 
 Whether a flag is newly set is read from the flags before the first step. -/
-private theorem foldlM_addFlagReward {total : Gwei} {earned : List UInt64}
+private theorem foldlM_addFlagReward {total : Gwei} {earned : List UInt64} {target : Epoch}
     {index : ValidatorIndex} :
     ∀ {flagList : List (Fin PARTICIPATION_FLAG_WEIGHTS.length)} {flags flags' : ParticipationFlags}
       {numerator numerator' : Gwei}, flagList.Nodup →
-      flagList.foldlM (addFlagReward state total earned index) (flags, numerator) =
+      flagList.foldlM (addFlagReward state total earned target index) (flags, numerator) =
         .ok (flags', numerator') →
       (∀ flag, hasFlag flags' flag.val.toUInt64 = (hasFlag flags flag.val.toUInt64 ||
         decide (flag ∈ flagList ∧ flag.val.toUInt64 ∈ earned))) ∧
       ∃ base, (∀ flag ∈ flagList, flag.val.toUInt64 ∈ earned →
-          hasFlag flags flag.val.toUInt64 = false → getBaseReward state total index = .ok base) ∧
+          hasFlag flags flag.val.toUInt64 = false →
+            attesterRewardAt state total index target = .ok base) ∧
         numerator'.toNat = numerator.toNat + (flagList.map fun flag =>
           if flag.val.toUInt64 ∈ earned ∧ hasFlag flags flag.val.toUInt64 = false then
             base.toNat * PARTICIPATION_FLAG_WEIGHTS[flag].toNat else 0).sum
@@ -336,7 +356,7 @@ private theorem foldlM_addFlagReward {total : Gwei} {earned : List UInt64}
           hasFlag flags other.val.toUInt64 = false → base = reward := by
         intro other member earnedOther unset
         have := based other member earnedOther (by rw [same other member]; exact unset)
-        rw [rewardOk] at this
+        rw [show attesterRewardAt state total index target = .ok reward from rewardOk] at this
         exact (Except.ok.inj this).symm
       refine ⟨full, reward, fun other member earnedOther unset => ?_, ?_⟩
       · rcases List.mem_cons.mp member with rfl | member
@@ -374,11 +394,12 @@ private theorem foldlM_addFlagReward {total : Gwei} {earned : List UInt64}
 The flags of the other validators stay.
 
 Each attester holds its flags before the attestation, and every earned flag. -/
-private theorem foldlM_addAttesterFlags_full {total : Gwei} {earned : List UInt64} :
+private theorem foldlM_addAttesterFlags_full {total : Gwei} {earned : List UInt64}
+    {target : Epoch} :
     ∀ {attesters : List ValidatorIndex} {participation : EpochParticipation preset fork}
       {numerator : Gwei} {result : EpochParticipation preset fork × Gwei},
       (attesters.map UInt64.toNat).Nodup →
-      attesters.foldlM (addAttesterFlags state total earned) (participation, numerator) =
+      attesters.foldlM (addAttesterFlags state total earned target) (participation, numerator) =
         .ok result →
       (∀ i, (∀ attester ∈ attesters, attester.toNat ≠ i) →
         result.1.data[i]? = participation.data[i]?) ∧
@@ -390,7 +411,7 @@ private theorem foldlM_addAttesterFlags_full {total : Gwei} {earned : List UInt6
         (∀ share ∈ shares, participation.data[share.1.toNat]? = some share.2.1 ∧
           ∀ flag : Fin PARTICIPATION_FLAG_WEIGHTS.length, flag.val.toUInt64 ∈ earned →
             hasFlag share.2.1 flag.val.toUInt64 = false →
-              getBaseReward state total share.1 = .ok share.2.2) ∧
+              attesterRewardAt state total share.1 target = .ok share.2.2) ∧
         (∀ share ∈ shares, ∃ flags', result.1.data[share.1.toNat]? = some flags' ∧
           ∀ flag : Fin PARTICIPATION_FLAG_WEIGHTS.length, hasFlag flags' flag.val.toUInt64 =
             (hasFlag share.2.1 flag.val.toUInt64 || decide (flag.val.toUInt64 ∈ earned))) ∧
@@ -452,11 +473,11 @@ The flags of the other validators stay.
 The numerator gains, for each attester, the weighted base reward of each flag newly set.
 
 Whether a flag is newly set is read from the attester's flags before the attestation. -/
-theorem foldlM_addAttesterFlags {total : Gwei} {earned : List UInt64} :
+theorem foldlM_addAttesterFlags {total : Gwei} {earned : List UInt64} {target : Epoch} :
     ∀ {attesters : List ValidatorIndex} {participation : EpochParticipation preset fork}
       {numerator : Gwei} {result : EpochParticipation preset fork × Gwei},
       (attesters.map UInt64.toNat).Nodup →
-      attesters.foldlM (addAttesterFlags state total earned) (participation, numerator) =
+      attesters.foldlM (addAttesterFlags state total earned target) (participation, numerator) =
         .ok result →
       (∀ i, (∀ attester ∈ attesters, attester.toNat ≠ i) →
         result.1.data[i]? = participation.data[i]?) ∧
@@ -465,7 +486,7 @@ theorem foldlM_addAttesterFlags {total : Gwei} {earned : List UInt64} :
         (∀ share ∈ shares, participation.data[share.1.toNat]? = some share.2.1 ∧
           ∀ flag : Fin PARTICIPATION_FLAG_WEIGHTS.length, flag.val.toUInt64 ∈ earned →
             hasFlag share.2.1 flag.val.toUInt64 = false →
-              getBaseReward state total share.1 = .ok share.2.2) ∧
+              attesterRewardAt state total share.1 target = .ok share.2.2) ∧
         result.2.toNat = numerator.toNat +
           (shares.map fun share => newFlagsNumerator earned share.2.1 share.2.2).sum := by
   intro attesters participation numerator result distinct computed
@@ -477,11 +498,12 @@ theorem foldlM_addAttesterFlags {total : Gwei} {earned : List UInt64} :
 It also holds every flag that the attestation earns.
 
 Each attester must be named once. -/
-theorem foldlM_addAttesterFlags_hasFlag {total : Gwei} {earned : List UInt64}
+theorem foldlM_addAttesterFlags_hasFlag {total : Gwei} {earned : List UInt64} {target : Epoch}
     {attesters : List ValidatorIndex} {participation : EpochParticipation preset fork}
     {numerator : Gwei} {result : EpochParticipation preset fork × Gwei}
     (distinct : (attesters.map UInt64.toNat).Nodup)
-    (computed : attesters.foldlM (addAttesterFlags state total earned) (participation, numerator) =
+    (computed : attesters.foldlM (addAttesterFlags state total earned target)
+      (participation, numerator) =
       .ok result) :
     ∀ attester ∈ attesters, ∃ old new, participation.data[attester.toNat]? = some old ∧
       result.1.data[attester.toNat]? = some new ∧
@@ -530,7 +552,7 @@ theorem processAttestationAltair_balance {config : Config} {checks : SignatureCh
           else state.previousEpochParticipation altair).data[share.1.toNat]? = some share.2.1 ∧
           ∀ flag : Fin PARTICIPATION_FLAG_WEIGHTS.length, flag.val.toUInt64 ∈ earned →
             hasFlag share.2.1 flag.val.toUInt64 = false →
-              getBaseReward state total share.1 = .ok share.2.2) ∧
+              attesterRewardAt state total share.1 attestation.data.target.epoch = .ok share.2.2) ∧
         -- The reward sums, over the attesters, the weighted base reward of each flag newly set.
         --
         -- The sum is divided by `(64 - 8) * 64 / 8 = 448`, rounding down.

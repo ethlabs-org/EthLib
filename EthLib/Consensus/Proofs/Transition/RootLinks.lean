@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.Containers.Block
 public import EthLib.Consensus.Proofs.Transition.FfgRoots
 public import EthLib.Consensus.Proofs.Transition.PayloadInputs
 public import EthLib.Consensus.Proofs.Transition.Slot
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 
 /-!
 # Proofs: the roots that a beacon state records follow the blocks applied to it
@@ -90,19 +91,19 @@ private theorem latestBlockHeader_upgradeNext {pre : ForkedBeaconState preset}
     rfl
   case hegota =>
     obtain ⟨after, upgraded, rfl⟩ := computed
-    -- The PQ fork specification's upgrade_to_pq copies the header.
-    unfold upgradeToPq at upgraded
-    obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
-    dsimp only at upgraded
+    -- upgrade_to_pq copies the header, and its merge and queue restart do not write it.
+    obtain ⟨merged, mid, mergedOk, midOk, restarted⟩ := upgradeToPq_merged upgraded
+    obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+    obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape mergedOk
+    unfold upgradeToPqMerged at midOk
+    simp only [bind_ok_iff] at midOk
+    obtain ⟨_, _, _, _, _, _, midOk⟩ := midOk
     -- The upgrade fails if a PQ payload committee does not fit.
-    split at upgraded
-    · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure,
-        Except.pure, Except.ok.injEq] at upgraded
-      obtain ⟨_, -, _, -, _, -, rfl⟩ := upgraded
-      rfl
-    · revert upgraded
-      cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS before <;>
-        simp [liftSsz, Except.mapError, bind, Except.bind]
+    split at midOk
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at midOk
+      obtain ⟨_, -, written, writtenOk, _, -, rfl⟩ := midOk
+      rw [upgradeAttestingSets_frame (mapError_ok_iff.mp writtenOk)]
+    · simp [liftSsz, Except.mapError, bind, Except.bind] at midOk
 
 /-- The upgrades due at a slot keep the latest block header. -/
 theorem latestBlockHeader_processUpgrades {forked after : ForkedBeaconState preset}

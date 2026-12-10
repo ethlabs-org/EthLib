@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.BuilderDebtBlock
 public import EthLib.Consensus.Proofs.Transition.PaymentRelease
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 
 /-!
 # Proofs: the facts on the payments that a chain keeps
@@ -23,6 +24,40 @@ open Base
 
 variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : SignatureChecks}
   {engine : ExecutionEngine preset fork} {state after : BeaconState preset fork}
+
+/-! ## The upgrade to PQ -/
+
+/-- The upgrade to PQ keeps each pending payment, or clears it.
+
+The merge of consolidation entries keeps the payments, and `computeBuilderPendingPayments` clears
+only a nonzero payment of an unregistered builder. -/
+private theorem paymentAt_upgradeToPq {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok post)
+    (position : Nat) :
+    paymentAt post (by decide) position = paymentAt pre (by decide) position ∨
+      paymentAt post (by decide) position = .empty := by
+  obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged computed
+  obtain ⟨-, -, -, payments, -, -⟩ := upgradeToPq_builderFields computed mergeOk
+  obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape mergeOk
+  unfold computeBuilderPendingPayments at payments
+  obtain ⟨mapped, mappedOk, written⟩ := bind_ok_iff.mp payments
+  simp only [pure, Except.pure, Except.ok.injEq] at written
+  unfold paymentAt
+  rw [← written]
+  by_cases inside : position < 2 * preset.SLOTS_PER_EPOCH.toNat
+  · have each := vector_mapM_ok_getElem mappedOk position inside
+    simp only [Serialization.Ssz.RootedVector.ofVector, Vector.getElem?_eq_getElem inside,
+      Option.getD_some]
+    simp only [bind, Except.bind, pure, Except.pure] at each
+    split at each
+    · exact .inl (Except.ok.inj each).symm
+    split at each
+    · cases each
+    split at each
+    · exact .inl (Except.ok.inj each).symm
+    · exact .inr (Except.ok.inj each).symm
+  · left
+    simp [Serialization.Ssz.RootedVector.ofVector, inside]
 
 /-! ## The latest bid -/
 
@@ -47,7 +82,8 @@ theorem ValuedBidAtLatestBlock.upgradeToPq {pre : BeaconState preset .hegota}
     (computed : upgradeToPq config pre = .ok post) :
     ValuedBidAtLatestBlock post (by decide) := by
   -- The upgrade keeps the header and the bid, up to the bound of its commitments.
-  obtain ⟨-, header, -, -, -, bid⟩ := upgradeToPq_builderFields computed
+  obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged computed
+  obtain ⟨-, header, -, -, -, bid⟩ := upgradeToPq_builderFields computed mergeOk
   unfold ValuedBidAtLatestBlock at *
   rw [header, bid]
   exact holds
@@ -189,11 +225,13 @@ theorem WeightedPaymentsFunded.upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (holds : WeightedPaymentsFunded pre (by decide))
     (computed : upgradeToPq config pre = .ok post) :
     WeightedPaymentsFunded post (by decide) := by
-  -- The upgrade keeps the pending payments.
-  obtain ⟨-, -, -, payments, -, -⟩ := upgradeToPq_builderFields computed
-  unfold WeightedPaymentsFunded paymentAt at *
-  rw [payments]
-  exact holds
+  -- The upgrade keeps each pending payment, or clears it to one of no weight.
+  intro position weighted
+  rcases paymentAt_upgradeToPq computed position with same | cleared
+  · rw [same] at weighted ⊢
+    exact holds position weighted
+  · rw [cleared] at weighted
+    exact absurd weighted (by decide)
 
 /-- From Gloas, one slot keeps an amount for each payment with weight.
 
@@ -273,11 +311,14 @@ theorem GenesisFirstHalfEmpty.upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (holds : GenesisFirstHalfEmpty pre (by decide))
     (computed : upgradeToPq config pre = .ok post) :
     GenesisFirstHalfEmpty post (by decide) := by
-  -- The upgrade keeps the slot, so the epoch, and the pending payments.
-  obtain ⟨slot, -, -, payments, -, -⟩ := upgradeToPq_builderFields computed
-  unfold GenesisFirstHalfEmpty paymentAt at *
-  simp only [getCurrentEpoch, slot, payments]
-  exact holds
+  -- The upgrade keeps the slot, so the epoch, and keeps or clears each pending payment.
+  obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged computed
+  obtain ⟨slot, -, -, -, -, -⟩ := upgradeToPq_builderFields computed mergeOk
+  intro genesis position early
+  rcases paymentAt_upgradeToPq computed position with same | cleared
+  · rw [same]
+    exact holds (by simpa only [getCurrentEpoch, slot] using genesis) position early
+  · exact cleared
 
 /-- From Gloas, one slot keeps the first half of the genesis window empty.
 

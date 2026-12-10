@@ -407,6 +407,9 @@ theorem twoThirds_of_leakRun_start (altair : .altair ≤ fork)
     (quiet : ∀ j ∈ absents, ∀ t < epochs,
       Relation.ReflTransGen (QuietStep config checks j (keys j)) (slotted t) (states (t + 1)))
     (within : ∀ t ≤ epochs, (states t).RegistryWithinLimit)
+    -- From PQ the final active balance counts the attesting set: registered, active members.
+    (inRange : AttestingSetsInRange (states epochs))
+    (activeSets : AttestingSetsActive (states epochs))
     (unnamed : ∀ j ∈ absents, ∀ t < epochs, ∀ electra : .pectra ≤ fork,
       ∀ deposit ∈ ((states t).pendingDeposits electra).data, deposit.pubkey ≠ keys j)
     (untargeted : ∀ t < epochs, ∀ electra : .pectra ≤ fork,
@@ -520,6 +523,7 @@ theorem twoThirds_of_leakRun_start (altair : .altair ≤ fork)
     rw [totalEq, Models.stake, List.sum_toFinset _ distinct]
     exact Nat.le_trans (List.sum_le_sum each) (Nat.le_max_right _ _)
   exact twoThirds_of_leakRun altair apart bands biasPos quotientPos ends epochSlot quiet within
+    inRange activeSets
     unnamed untargeted capped absent started largestAligned thresholdAligned wide active voting
     covered (Nat.le_trans strong summed) long
 

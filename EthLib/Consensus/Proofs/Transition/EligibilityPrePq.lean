@@ -217,14 +217,20 @@ private theorem activations_kept {s t : BeaconState preset fork} {indices : List
     exact ⟨w, original, equal⟩
   · exact eligible i u found'
 
-/-- Before PQ, the registry stage keeps Q, given a finalized epoch below `FAR_FUTURE_EPOCH`. -/
+-- `before` keeps its name so that existing readers keep their arguments, named ones included.
+set_option linter.unusedVariables false in
+/-- Before PQ, the registry stage keeps Q, given a finalized epoch below `FAR_FUTURE_EPOCH`.
+
+From spec 0272625d3 it holds at PQ too, and `before` is unused.
+
+The PQ form is `activatedEligible_processRegistryUpdates_pq`. -/
 theorem activatedEligible_processRegistryUpdates_prePq (before : fork < .pq)
     {s t : BeaconState preset fork} (finalized : s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
     (computed : processRegistryUpdates config s = .ok t) :
     ActivatedEligible s → ActivatedEligible t := by
   intro held
   by_cases electra : Fork.pectra ≤ fork
-  · obtain ⟨_, _, pass⟩ := processRegistryUpdates_ok_of_electra electra before computed
+  · obtain ⟨_, _, pass⟩ := processRegistryUpdates_ok_of_electra electra computed
     -- Each visit keeps the finalized checkpoint, which the next visit reads.
     have kept := foldlM_ok_invariant
       (fun u => EligibleKept s u ∧ u.validators.data.size = s.validators.data.size ∧
@@ -297,7 +303,7 @@ private theorem activatedEligible_stage_prePq (before : fork < .pq) {k : EpochSt
   case slashingsReset => obtain ⟨_, _, _, _, rfl⟩ := processSlashingsReset_eq edge; exact h
   case randaoReset =>
     obtain ⟨_, _, _, _, _, _, rfl⟩ := processRandaoMixesReset_eq edge; exact h
-  case reserveRewards | seats | preregistrationExpiry => subst edge; exact h
+  case attestingSetUpdate | preregistrationExpiry => subst edge; exact h
   case inactivity =>
     split at edge
     · rw [processInactivityUpdates_frame edge]; exact h
@@ -411,7 +417,7 @@ theorem activatedEligible_processEpoch_prePq (before : fork < .pq)
   -- The finalized epoch at the registry stage is the one that justification leaves.
   have finalized : atRegistry.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH := by
     have shape : EpochStage.stagesBefore EpochStage.registry =
-        [.justification, .inactivity, .rewards, .reserveRewards] := rfl
+        [.justification, .inactivity, .rewards] := rfl
     rw [shape] at head
     cases head with
     | cons justified rest =>
@@ -441,8 +447,7 @@ theorem activatedEligible_advanceSlot_prePq (before : fork < .pq)
     ActivatedEligible s → ActivatedEligible t := by
   intro held
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
-  have cachedHolds := (frame_processSlot run.cachedOk).invariant holds fun pq =>
-    (holds.records pq).of_processSlot run.cachedOk
+  have cachedHolds := (frame_processSlot run.cachedOk).invariant holds
   obtain ⟨_, cached⟩ := processSlot_ok run.cachedOk
   have first : ActivatedEligible run.cached := qOfData (by rw [cached]) held
   have second : ActivatedEligible run.epoched := by
@@ -657,8 +662,7 @@ private theorem Run.invariant_activatedEligible {g x : ForkedBeaconState preset}
       | slot computed => exact (advanceSlotAcross_invariant holds computed).1
       | block engine signed due applied =>
         obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps applied
-        exact (frame_processBlock blockRun.processedOk).invariant holds fun pq =>
-          (holds.records pq).of_processBlock blockRun.processedOk
+        exact (frame_processBlock blockRun.processedOk).invariant holds
     rcases pqOr with pq | held
     · exact .inl (step.pq_le pq)
     · by_cases before : middle.fork < Fork.pq
@@ -719,8 +723,12 @@ theorem Run.activatedEligible {g x : ForkedBeaconState preset}
 
 /-! ## Control -/
 
+-- `before` keeps its name so that existing readers keep their arguments, named ones included.
+set_option linter.unusedVariables false in
 /-- Control, on an arbitrary state from Electra to Heze: a finalized epoch of FAR lets the
 registry activate a validator with no eligibility epoch, which breaks Q.
+
+From spec 0272625d3 the same holds at PQ, so `before` is unused.
 
 The validator has no activation and no eligibility epoch, and too little effective balance to
 join the queue. With the finalized epoch at FAR it is eligible for activation, and the write
@@ -762,12 +770,9 @@ theorem updateRegistryEntryElectra_breaks_of_finalized_far (electra : .pectra �
   · rename_i ejected
     rw [notActive] at ejected
     cases ejected
-  split at step
-  · obtain ⟨_, rfl⟩ := setValidatorAt_ok (liftAccessor_ok.mp step)
-    intro held
-    refine held position { v with activationEpoch := activation } ?_ live unassigned
-    simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set, inside]
-  · rename_i notEligible
-    simp [eligible, before] at notEligible
+  obtain ⟨_, rfl⟩ := setValidatorAt_ok (liftAccessor_ok.mp step)
+  intro held
+  refine held position { v with activationEpoch := activation } ?_ live unassigned
+  simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set, inside]
 
 end EthLib.Consensus

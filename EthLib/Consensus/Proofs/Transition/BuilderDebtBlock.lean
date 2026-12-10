@@ -49,10 +49,13 @@ private theorem BuilderDebtCovered.of_empty {gloas : .glamsterdam ≤ fork}
   have late : ∀ index, lateBidValue state gloas index = 0 := fun _ => by
     simp [lateBidValue, value]
   have empty : ∀ k, paymentAt state gloas k = .empty := paymentAt_of_replicate payments
-  refine ⟨fun index => ?_, fun index _ _ _ => ?_, fun position _ => ?_, fun k _ => empty k⟩
+  refine ⟨fun index => ?_, fun index _ _ _ => ?_, fun position _ => ?_, fun k _ => empty k,
+    fun _ index _ _ _ => by rw [total, late]⟩
   · rw [total, late]
     exact Nat.zero_le _
-  · rw [total, late]
+  · have := paymentsOwed_le_pendingBuilderTotal (state := state) (gloas := gloas) index
+    rw [total] at this
+    omega
   · rw [empty]
     exact ⟨rfl, .inl rfl⟩
 
@@ -82,52 +85,331 @@ theorem BuilderDebtCovered.upgradeToHeze {pre : BeaconState preset .glamsterdam}
   have balance : ∀ index, builderBalance (upgradeHezeFields config pre) (by decide) index =
       builderBalance pre (by decide) index := fun _ => rfl
   refine ⟨fun index => ?_, fun index builder found exited => ?_, fun p found => ?_,
-    fun k later => ?_⟩
+    fun k later => ?_, fun early index builder found exited => ?_⟩
+  rotate_left 4
+  · rw [total, late]
+    exact holds.exitedClearBeforePq (by decide) index builder found exited
   · rw [total, late, balance]
     exact holds.covered index
-  · rw [total, late]
-    exact holds.exitedClear index builder found exited
+  · exact holds.exitedClear index builder found exited
   · exact holds.parentFresh p (position ▸ found)
   · exact holds.laterEmpty k fun parent found => later parent (position ▸ found)
 
+/-- A list of payments, read against another list of withdrawals position by position, owes each
+builder at most as much in the withdrawals and the payments that a step adds as the payments did. -/
+private theorem owedBy_filterMap_add_le {index : BuilderIndex}
+    {add : BuilderPendingPayment → Option BuilderPendingWithdrawal} :
+    ∀ {xs : List BuilderPendingPayment} {ys : List BuilderPendingWithdrawal},
+      ys.length = xs.length →
+      (∀ k (inXs : k < xs.length) (inYs : k < ys.length),
+        owedBy index (add xs[k]).toList + owedBy index [ys[k]] ≤ owedBy index [xs[k].withdrawal]) →
+      owedBy index (xs.filterMap add) + owedBy index ys ≤ owedBy index (xs.map (·.withdrawal))
+  | [], [], _, _ => by simp [owedBy]
+  | [], _ :: _, same, _ => by simp at same
+  | _ :: _, [], same, _ => by simp at same
+  | x :: xs, y :: ys, same, each => by
+    have head := each 0 (by simp) (by simp)
+    have tail := owedBy_filterMap_add_le (index := index) (add := add) (xs := xs) (ys := ys)
+      (by simpa using same) fun k inXs inYs =>
+        each (k + 1) (by simpa using inXs) (by simpa using inYs)
+    simp only [List.getElem_cons_zero] at head
+    rw [List.filterMap_cons]
+    cases added : add x with
+    | none =>
+      rw [added] at head
+      simp only [owedBy, List.map_cons, List.sum_cons, Option.toList_none, List.map_nil,
+        List.sum_nil] at head tail ⊢
+      omega
+    | some w =>
+      rw [added] at head
+      simp only [owedBy, List.map_cons, List.sum_cons, Option.toList_some, List.map_nil,
+        List.sum_nil] at head tail ⊢
+      omega
+
+/-- A list of withdrawals owes nothing to a builder when each of its withdrawals to that builder has
+no amount. -/
+private theorem owedBy_eq_zero_of_forall {index : BuilderIndex} :
+    ∀ {ws : List BuilderPendingWithdrawal},
+      (∀ w ∈ ws, w.builderIndex = index → w.amount = 0) → owedBy index ws = 0
+  | [], _ => rfl
+  | w :: ws, each => by
+    have tail := owedBy_eq_zero_of_forall (ws := ws) fun w' member => each w' (by simp [member])
+    simp only [owedBy, List.map_cons, List.sum_cons] at tail ⊢
+    rw [tail]
+    split
+    · rename_i named
+      simp [each w (by simp) named]
+    · rfl
+
 /-- The upgrade to PQ keeps each builder's debt covered.
 
-It keeps every field that the invariant reads, and the latest bid keeps its builder and value. -/
-theorem BuilderDebtCovered.upgradeToPq {pre : BeaconState preset .hegota}
+A builder that did not register becomes withdrawable at the upgrade epoch (spec 0272625d3,
+`compute_builders`). Its nonzero pending payments are cleared, and those that reached the quorum are
+queued (`compute_builder_pending_payments`, `compute_builder_pending_withdrawals`), so it owes
+nothing in pending payments; its queued withdrawals stay, which `exitedClear` allows. A cleared
+parent payment opens the reserve of its latest bid: it had no weight, so with a positive quorum it
+is not queued, and the reserve takes the place of the debt. The balances are unchanged. -/
+theorem BuilderDebtCovered.upgradeToPq (positive : preset.PaymentQuorumPositive)
+    {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (holds : BuilderDebtCovered pre (by decide))
     (computed : upgradeToPq config pre = .ok post) : BuilderDebtCovered post (by decide) := by
-  obtain ⟨slot, header, builders, payments, withdrawals, bid⟩ :=
-    upgradeToPq_builderFields computed
+  obtain ⟨m, mid, mok, -, -⟩ := upgradeToPq_merged computed
+  obtain ⟨slot, header, builders, paymentsOk, withdrawalsOk, bid⟩ :=
+    upgradeToPq_builderFields computed mok
+  obtain ⟨-, -, mBuilders, mPayments, mWithdrawals, -⟩ := mergeConsolidationRegistrations_frame mok
+  -- The payments that the upgrade clears: those with an amount whose builder did not register.
+  let cleared (payment : BuilderPendingPayment) : Bool :=
+    payment.withdrawal.amount != 0 &&
+      match (pre.builders (by decide)).data[payment.withdrawal.builderIndex.toNat]? with
+      | some builder => !isRegisteredBuilder m builder
+      | none => false
+  let cancel (payment : BuilderPendingPayment) : BuilderPendingPayment :=
+    if cleared payment then .empty else payment
+  obtain ⟨P, PDef⟩ : ∃ P, P = (pre.builderPendingPayments (by decide)).elements.toList := ⟨_, rfl⟩
+  -- The pending payments after the upgrade.
+  have paymentsAfter : (post.builderPendingPayments (by decide)).elements.toList = P.map cancel := by
+    unfold computeBuilderPendingPayments at paymentsOk
+    obtain ⟨ys, ysOk, done⟩ := bind_ok_iff.mp paymentsOk
+    simp only [pure, Except.pure, Except.ok.injEq] at done
+    rw [← done, Serialization.Ssz.RootedVector.elements_ofVector, PDef, ← Vector.toList_map]
+    congr 1
+    apply Vector.ext
+    intro i hi
+    have step := vector_mapM_ok_getElem ysOk i hi
+    rw [Vector.getElem_map]
+    rw [show (m.builderPendingPayments (by decide)).elements[i] =
+      (pre.builderPendingPayments (by decide)).elements[i] by rw [mPayments]] at step
+    generalize (pre.builderPendingPayments (by decide)).elements[i] = payment at step ⊢
+    by_cases zero : payment.withdrawal.amount = 0
+    · simp [zero, pure, Except.pure] at step
+      rw [← step]
+      simp [cancel, cleared, zero]
+    · simp only [zero, beq_iff_eq, ↓reduceIte, paymentBuilder, bind, Except.bind] at step
+      rw [mBuilders] at step
+      cases found : (pre.builders (by decide)).data[payment.withdrawal.builderIndex.toNat]? with
+      | none => simp [found, throw, throwThe, MonadExceptOf.throw] at step
+      | some builder =>
+        cases reg : isRegisteredBuilder m builder <;>
+          simp [found, reg, pure, Except.pure] at step <;>
+          rw [← step] <;>
+          simp [cancel, cleared, zero, found, reg]
+  -- The queue after the upgrade: the old queue, then the cleared payments that reached the quorum.
+  unfold computeBuilderPendingWithdrawals at withdrawalsOk
+  obtain ⟨q, quorumOk, rest⟩ := bind_ok_iff.mp withdrawalsOk
+  obtain ⟨added, addedOk, done⟩ := bind_ok_iff.mp rest
+  simp only [pure, Except.pure, Except.ok.injEq] at done
+  have quorumPos : 0 < q :=
+    getBuilderPaymentQuorumThreshold_pos positive (mapError_ok_iff.mp quorumOk)
+  let addf (payment : BuilderPendingPayment) : Option BuilderPendingWithdrawal :=
+    if cleared payment && decide (q ≤ payment.weight) then some payment.withdrawal else none
+  have addedEq : added = P.filterMap addf := by
+    rw [mPayments] at addedOk
+    rw [← PDef] at addedOk
+    refine eq_filterMap_of_filterMapM_ok ?_ addedOk
+    intro payment _ y ok
+    by_cases zero : payment.withdrawal.amount = 0
+    · simp [zero, pure, Except.pure] at ok
+      simp [addf, cleared, zero, ok]
+    · simp only [zero, beq_iff_eq, ↓reduceIte, paymentBuilder, bind, Except.bind] at ok
+      rw [mBuilders] at ok
+      cases found : (pre.builders (by decide)).data[payment.withdrawal.builderIndex.toNat]? with
+      | none => simp [found, throw, throwThe, MonadExceptOf.throw] at ok
+      | some builder =>
+        simp [found, pure, Except.pure] at ok
+        rw [← ok]
+        simp [addf, cleared, zero, found]
+  have queueAfter : (post.builderPendingWithdrawals (by decide)).data.toList =
+      (pre.builderPendingWithdrawals (by decide)).data.toList ++ P.filterMap addf := by
+    rw [← done, ← addedEq, mWithdrawals]
+    simp
+  have cancelEmpty : cancel .empty = .empty := by simp [cancel, cleared, BuilderPendingPayment.empty]
+  have paymentAtAfter : ∀ k, paymentAt post (by decide) k = cancel (paymentAt pre (by decide) k) := by
+    intro k
+    have lists : (post.builderPendingPayments (by decide)).elements.toList[k]? =
+        ((pre.builderPendingPayments (by decide)).elements.toList[k]?).map cancel := by
+      rw [paymentsAfter, PDef, List.getElem?_map]
+    simp only [paymentAt, ← Vector.getElem?_toList, lists]
+    cases (pre.builderPendingPayments (by decide)).elements.toList[k]? with
+    | none => exact cancelEmpty.symm
+    | some payment => rfl
+  have kept : ∀ k, paymentAt post (by decide) k = paymentAt pre (by decide) k ∨
+      paymentAt post (by decide) k = .empty := by
+    intro k
+    rw [paymentAtAfter]
+    simp only [cancel]
+    split
+    · exact .inr rfl
+    · exact .inl rfl
   have position : parentPaymentPosition post = parentPaymentPosition pre := by
     simp only [parentPaymentPosition, slotPaymentPosition, getCurrentEpoch, getPreviousEpoch,
       slot, header]
     rfl
-  have paymentEq : ∀ p, paymentAt post (by decide) p = paymentAt pre (by decide) p := fun _ => by
-    simp only [paymentAt, payments]
-  have total : ∀ index, pendingBuilderTotal post (by decide) index =
-      pendingBuilderTotal pre (by decide) index := fun _ => by
-    simp only [pendingBuilderTotal, payments, withdrawals]
-  have late : ∀ index, lateBidValue post (by decide) index =
-      lateBidValue pre (by decide) index := fun _ => by
-    simp only [lateBidValue, latePaymentOpen, position, paymentEq, bid]
-    rfl
-  have balance : ∀ index, builderBalance post (by decide) index =
-      builderBalance pre (by decide) index := fun _ => by
-    simp only [builderBalance, builders]
+  have bidSame : (post.latestExecutionPayloadBid (by decide)).builderIndex =
+        (pre.latestExecutionPayloadBid (by decide)).builderIndex ∧
+      (post.latestExecutionPayloadBid (by decide)).value =
+        (pre.latestExecutionPayloadBid (by decide)).value := by
+    rw [bid]; exact ⟨rfl, rfl⟩
   have withdrawal : latestBidWithdrawal post (by decide) = latestBidWithdrawal pre (by decide) := by
     simp only [latestBidWithdrawal, bid]
     rfl
+  -- The builders keep their balances; one that did not register becomes withdrawable.
+  have builderAt : ∀ index : BuilderIndex,
+      (post.builders (by decide)).data[index.toNat]? =
+        ((pre.builders (by decide)).data[index.toNat]?).map fun builder =>
+          if isRegisteredBuilder m builder then builder
+          else { builder with
+            withdrawableEpoch := min builder.withdrawableEpoch (getCurrentEpoch m) } := by
+    intro index
+    rw [builders, ← mBuilders]
+    simp [computeBuilders]
+  have balance : ∀ index, builderBalance post (by decide) index =
+      builderBalance pre (by decide) index := fun index => by
+    simp only [builderBalance, builderAt]
+    cases (pre.builders (by decide)).data[index.toNat]? with
+    | none => rfl
+    | some builder => simp only [Option.map_some]; split <;> rfl
+  -- Each payment the upgrade clears leaves the payments, and enters the queue at most once.
+  have each : ∀ index k (inP : k < P.length),
+      owedBy index (addf P[k]).toList + owedBy index [(cancel P[k]).withdrawal] ≤
+        owedBy index [P[k].withdrawal] := by
+    intro index k inP
+    simp only [addf, cancel]
+    by_cases c : cleared P[k] = true
+    · simp only [c, Bool.true_and, ↓reduceIte]
+      split <;> simp [owedBy, BuilderPendingPayment.empty]
+    · simp [c, owedBy]
+  have lists : ∀ index, owedBy index (P.filterMap addf) +
+      owedBy index ((P.map cancel).map (·.withdrawal)) ≤ owedBy index (P.map (·.withdrawal)) :=
+    fun index => owedBy_filterMap_add_le (by simp) fun k inXs _ => by
+      simpa [List.getElem_map] using each index k inXs
+  have totalAfter : ∀ index, pendingBuilderTotal post (by decide) index =
+      owedBy index (pre.builderPendingWithdrawals (by decide)).data.toList +
+        owedBy index (P.filterMap addf) + owedBy index ((P.map cancel).map (·.withdrawal)) := by
+    intro index
+    unfold pendingBuilderTotal
+    rw [queueAfter, paymentsAfter, owedBy_append]
+  have totalBefore : ∀ index, pendingBuilderTotal pre (by decide) index =
+      owedBy index (pre.builderPendingWithdrawals (by decide)).data.toList +
+        owedBy index (P.map (·.withdrawal)) := by
+    intro index
+    unfold pendingBuilderTotal
+    rw [PDef]
   refine ⟨fun index => ?_, fun index builder found exited => ?_, fun p found => ?_,
-    fun k later => ?_⟩
-  · rw [total, late, balance]
-    exact holds.covered index
-  · rw [total, late]
-    rw [builders] at found
-    exact holds.exitedClear index builder found exited
-  · rw [paymentEq, withdrawal]
-    exact holds.parentFresh p (position ▸ found)
-  · rw [paymentEq]
-    exact holds.laterEmpty k fun parent found => later parent (position ▸ found)
+    fun k later => ?_, fun early => absurd early (by decide)⟩
+  · -- Covered: the debt and the reserve do not grow, and no balance changes.
+    rw [balance]
+    refine Nat.le_trans ?_ (holds.covered index)
+    rw [totalAfter, totalBefore]
+    have base := lists index
+    by_cases opened : latePaymentOpen post (by decide) = latePaymentOpen pre (by decide)
+    · have late : lateBidValue post (by decide) index = lateBidValue pre (by decide) index := by
+        simp only [lateBidValue, opened, bidSame.1, bidSame.2]
+      omega
+    -- The reserve opens only when the upgrade clears the parent payment.
+    unfold latePaymentOpen at opened
+    rw [position] at opened
+    rcases parentAt : parentPaymentPosition pre with _ | parent
+    · simp [parentAt] at opened
+    rw [parentAt] at opened
+    dsimp only at opened
+    rw [paymentAtAfter] at opened
+    by_cases c : cleared (paymentAt pre (by decide) parent.toNat) = true
+    case neg => simp [cancel, c] at opened
+    have amount : (paymentAt pre (by decide) parent.toNat).withdrawal.amount ≠ 0 := by
+      simp only [cleared, Bool.and_eq_true, bne_iff_ne, ne_eq] at c
+      exact c.1
+    have closed : lateBidValue pre (by decide) index = 0 := by
+      simp [lateBidValue, latePaymentOpen, parentAt, amount]
+    have reserved : lateBidValue post (by decide) index =
+        owedBy index [latestBidWithdrawal pre (by decide)] := by
+      have open' : latePaymentOpen post (by decide) = true := by
+        simp [latePaymentOpen, position, parentAt, paymentAtAfter, cancel, c,
+          BuilderPendingPayment.empty]
+      simp only [lateBidValue, open', and_true, bidSame.1, bidSame.2]
+      simp [owedBy, latestBidWithdrawal, bidPayment]
+    obtain ⟨weightless, pays⟩ := holds.parentFresh parent parentAt
+    have pays := pays.resolve_left amount
+    have length : P.length = 2 * preset.SLOTS_PER_EPOCH.toNat := by simp [PDef]
+    have inside : parent.toNat < P.length := by
+      rw [length]
+      refine Nat.lt_of_not_le fun outside => amount ?_
+      simp [paymentAt, outside, BuilderPendingPayment.empty]
+    have read : paymentAt pre (by decide) parent.toNat = P[parent.toNat] := by
+      rw [paymentAt_of_lt (length ▸ inside)]
+      simp only [PDef, Vector.getElem_toList]
+      rfl
+    rw [read] at c weightless pays
+    -- Put the parent payment back in the cleared list, then compare position by position.
+    have moved := owedBy_set (index := index)
+      (withdrawals := (P.map cancel).map (·.withdrawal)) (k := parent.toNat)
+      (by simpa using inside) P[parent.toNat].withdrawal
+    have gone : ((P.map cancel).map (·.withdrawal))[parent.toNat]'(by simpa using inside) =
+        BuilderPendingPayment.empty.withdrawal := by
+      simp [cancel, c]
+    rw [gone] at moved
+    have back : owedBy index (P.filterMap addf) + owedBy index
+        (((P.map cancel).map (·.withdrawal)).set parent.toNat P[parent.toNat].withdrawal) ≤
+        owedBy index (P.map (·.withdrawal)) := by
+      refine owedBy_filterMap_add_le (by simp) fun k inXs inYs => ?_
+      simp only [List.getElem_set]
+      split
+      · rename_i same
+        subst same
+        -- The parent payment had no weight, so it is not queued.
+        have below : ¬ q ≤ P[parent.toNat].weight := by
+          rw [weightless]
+          exact UInt64.not_le.mpr quorumPos
+        have none : addf P[parent.toNat] = none := by
+          simp [addf, c, below]
+        simp [none, owedBy]
+      · simpa [List.getElem_map] using each index k inXs
+    rw [closed, reserved, ← pays]
+    have empty : owedBy index [BuilderPendingPayment.empty.withdrawal] = 0 := by
+      simp [owedBy, BuilderPendingPayment.empty]
+    omega
+  · -- A withdrawable builder owes nothing in pending payments.
+    rw [builderAt] at found
+    cases old : (pre.builders (by decide)).data[index.toNat]? with
+    | none => simp [old] at found
+    | some b =>
+      rw [old, Option.map_some, Option.some.injEq] at found
+      cases reg : isRegisteredBuilder m b
+      · -- It did not register: each of its payments with an amount is cleared.
+        unfold paymentsOwed
+        rw [paymentsAfter]
+        refine owedBy_eq_zero_of_forall fun w member named => ?_
+        obtain ⟨payment', listed, rfl⟩ := List.mem_map.mp member
+        obtain ⟨payment, _, rfl⟩ := List.mem_map.mp listed
+        by_cases zero : payment.withdrawal.amount = 0
+        · simp [cancel]; split <;> simp_all [BuilderPendingPayment.empty]
+        · have c : cleared payment = true := by
+            simp only [cancel] at named
+            split at named
+            · assumption
+            · rename_i notCleared
+              exfalso
+              apply notCleared
+              simp only [cleared, named, old, reg]
+              simp [zero]
+          simp [cancel, c, BuilderPendingPayment.empty]
+      · simp only [reg, ↓reduceIte] at found
+        subst found
+        have before := holds.exitedClear index b old exited
+        have base := lists index
+        unfold paymentsOwed at before ⊢
+        rw [paymentsAfter]
+        rw [← PDef] at before
+        omega
+  · -- The parent payment keeps its weight and pays the latest bid, or is cleared.
+    rw [position] at found
+    rw [paymentAtAfter, withdrawal]
+    have fresh := holds.parentFresh p found
+    simp only [cancel]
+    split
+    · exact ⟨rfl, .inl rfl⟩
+    · exact fresh
+  · rw [paymentAtAfter, holds.laterEmpty k fun parent found => later parent (position ▸ found),
+      cancelEmpty]
 
 /-! ## Blocks -/
 
@@ -547,13 +829,24 @@ theorem processUpgrades_fromGloas
     (fun held stepOk => upgradeNext_fromGloas toGloas toHeze toPq held stepOk) holds computed
 
 /-- The upgrades due at a slot keep each builder's debt covered. -/
-theorem ForkedBuilderDebtCovered.processUpgrades {forked after : ForkedBeaconState preset}
-    (holds : ForkedBuilderDebtCovered forked)
+theorem ForkedBuilderDebtCovered.processUpgrades (positive : preset.PaymentQuorumPositive)
+    {forked after : ForkedBeaconState preset} (holds : ForkedBuilderDebtCovered forked)
     (computed : Consensus.processUpgrades config checks forked = .ok after) :
     ForkedBuilderDebtCovered after :=
   processUpgrades_fromGloas (property := fun _ state gloas => BuilderDebtCovered state gloas)
     builderDebtCovered_upgradeToGloas (fun held upgraded => held.upgradeToHeze upgraded)
-    (fun held upgraded => held.upgradeToPq upgraded) holds computed
+    (fun held upgraded => held.upgradeToPq positive upgraded) holds computed
+
+/-- One upgrade keeps each builder's debt covered. -/
+theorem ForkedBuilderDebtCovered.upgradeNext (positive : preset.PaymentQuorumPositive)
+    {pre : ForkedBeaconState preset}
+    {next : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (holds : ForkedBuilderDebtCovered pre)
+    (computed : Consensus.upgradeNext config checks pre = .ok next) :
+    ForkedBuilderDebtCovered next.val :=
+  upgradeNext_fromGloas (property := fun _ state gloas => BuilderDebtCovered state gloas)
+    builderDebtCovered_upgradeToGloas (fun held upgraded => held.upgradeToHeze upgraded)
+    (fun held upgraded => held.upgradeToPq positive upgraded) holds computed
 
 /-- With a positive quorum, one slot keeps each builder's debt covered, with its upgrades. -/
 theorem ForkedBuilderDebtCovered.advanceSlotAcross
@@ -562,7 +855,7 @@ theorem ForkedBuilderDebtCovered.advanceSlotAcross
     (computed : Consensus.advanceSlotAcross config checks forked = .ok after) :
     ForkedBuilderDebtCovered after := by
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
-  exact ForkedBuilderDebtCovered.processUpgrades (forked := ⟨forked.fork, advanced⟩)
+  exact ForkedBuilderDebtCovered.processUpgrades positive (forked := ⟨forked.fork, advanced⟩)
     (fun gloas => (holds gloas).advanceSlot positive advancedOk) upgraded
 
 /-- With a positive quorum, slots keep each builder's debt covered, with the upgrades on the way.

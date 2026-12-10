@@ -3,7 +3,12 @@ module
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.DutyWindows
 import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
 import EthLib.Consensus.Proofs.ForkChoice.HonestEquivocators
+import EthLib.Consensus.Proofs.ForkChoice.RingStore
+public import EthLib.Consensus.Proofs.ForkChoice.VoterTurnover
+import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.WindowCapacity
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.WindowReads
 import EthLib.Consensus.Proofs.HonestAggregation
+import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
 
 /-!
 # Source surplus for historical-anchor transport
@@ -171,6 +176,32 @@ private theorem source_surplus_of_sets {ν : Type*} [DecidableEq ν] {J : Set ν
   have supSmall := stake_mono (w := w) supIn
   nlinarith
 
+/-- The source surplus when some reached voters are lost: they are charged twice their stake.
+
+The honest supporters, parent voters and new members reach the receiver's sets or a lost set `L`. -/
+private theorem source_surplus_of_sets_lost {ν : Type*} [DecidableEq ν] {J : Set ν}
+    [DecidablePred (· ∈ J)] {w : ν → ℕ}
+    {Wadv Wc Xm Sup I Hd P Q L : Finset ν} {β maximum boost shift A D sM X : ℕ}
+    (half : 2 * β ≤ 100)
+    (margin : maximum + boost + 2 * A + shift < D + 2 * stake w Sup)
+    (supIn : Sup ⊆ Wadv) (equivocatorsIn : I ⊆ Wadv) (apart : Disjoint Sup I)
+    (equivocatorsDishonest : ∀ v ∈ I, v ∉ J)
+    (cover : β * stake w Wadv ≤ 100 * (A + stake w I))
+    (discount : D ≤ stake w Hd)
+    (reserveAdv : stake w Wadv = 0 ∨
+      100 * stake w {v ∈ Wadv | v ∉ J} + 50 * X ≤ β * stake w Wadv)
+    (reserveV : 100 * stake w {v ∈ Wadv ∪ Xm | v ∉ J} + 50 * X ≤ β * stake w (Wadv ∪ Xm))
+    (advIn : Wadv ⊆ Wc) (parentIn : Hd ⊆ Wc)
+    (weight : sM + stake w Wc ≤ maximum + stake w (Wc ∪ Xm) + X)
+    (supportersReach : {v ∈ Sup | v ∈ J} ⊆ P ∪ L) (parentReach : Hd ⊆ (P ∪ L) ∪ Q)
+    (newReach : {v ∈ Xm \ Wadv | v ∈ J} ⊆ P ∪ L) (callerApart : Disjoint {v ∈ Sup | v ∈ J} Hd) :
+    sM + boost + shift < 2 * stake w P + stake w Q + 2 * stake w L := by
+  have surplus := source_surplus_of_sets half margin supIn equivocatorsIn apart
+    equivocatorsDishonest cover discount reserveAdv reserveV advIn parentIn weight supportersReach
+    parentReach newReach callerApart
+  have union := stake_union_le (w := w) P L
+  omega
+
 /-- A caller margin needs an honest supporter or a parent voter.
 
 Without them the discount is zero and the supporters are Byzantine, so the adversary covers them.
@@ -212,6 +243,106 @@ variable {preset : Preset} {fork : Fork} {config : Config}
   {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
   {store : Store preset fork}
 
+/-- Before PQ a store counts the active members. -/
+private theorem countedMembers_of_lt {store : Store preset fork} (before : fork < .pq)
+    (source : BeaconState preset fork) (participants : Std.TreeSet ValidatorIndex) :
+    store.countedMembers config source participants = Store.activeMembers source participants := by
+  have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
+  unfold Store.countedMembers
+  simp only [notPq, ↓reduceDIte]
+
+/-- A later store reads no voter of the source that an earlier one does not. -/
+private theorem forkChoiceIndices_subset (pq : .pq ≤ fork) {caller receiver : Store preset fork}
+    {source : BeaconState preset fork} {callerEpoch receiverEpoch : Epoch}
+    (callerOk : caller.getCurrentStoreEpoch config = .ok callerEpoch)
+    (receiverOk : receiver.getCurrentStoreEpoch config = .ok receiverEpoch)
+    (later : callerEpoch ≤ receiverEpoch) {ca ra : List ValidatorIndex}
+    (caRead : caller.getForkChoiceIndices config source pq = .ok ca)
+    (raRead : receiver.getForkChoiceIndices config source pq = .ok ra) :
+    ∀ v ∈ ra, v ∈ ca := by
+  unfold Store.getForkChoiceIndices at caRead raRead
+  cases nextOk : addChecked (getCurrentEpoch source) 1 with
+  | error e => simp [nextOk, Except.mapError, bind, Except.bind] at caRead
+  | ok next =>
+  simp only [nextOk, callerOk, receiverOk, Except.mapError, bind, Except.bind] at caRead raRead
+  cases hS : getAttestingSet source pq (getCurrentEpoch source) with
+  | error e =>
+    by_cases cd : next < callerEpoch
+    · simp [cd, hS] at caRead
+    · simp [cd, getActiveValidatorIndicesChecked, pq, hS, bind, Except.bind, 
+        ] at caRead
+  | ok S =>
+  by_cases cd : next < callerEpoch
+  · have rd : next < receiverEpoch := UInt64.lt_of_lt_of_le cd later
+    simp only [cd, rd, ↓reduceIte, hS, pure, Except.pure, Except.ok.injEq]
+      at caRead raRead
+    intro v member
+    rw [← caRead, raRead]
+    exact member
+  · simp only [cd, ↓reduceIte, getActiveValidatorIndicesChecked, pq, ↓reduceDIte, hS,
+      pure, Except.pure] at caRead
+    cases hT : getAttestingSet source pq next with
+    | error e => simp [hT, bind, Except.bind] at caRead
+    | ok T =>
+    simp only [hT, bind, Except.bind, Except.ok.injEq] at caRead
+    intro v member
+    rw [← caRead, List.mem_eraseDups, List.mem_mergeSort, List.mem_append]
+    by_cases rd : next < receiverEpoch
+    · simp only [rd, ↓reduceIte, hS, pure, Except.pure, Except.ok.injEq] at raRead
+      subst raRead
+      exact .inl (by
+        simp only [AttestingSet.members, List.mem_mergeSort, List.mem_append]
+        exact .inl member)
+    · simp [rd, getActiveValidatorIndicesChecked, pq, hS, hT, bind, Except.bind, pure,
+        Except.pure] at raRead
+      subst raRead
+      simpa [List.mem_eraseDups, List.mem_mergeSort, List.mem_append] using member
+
+/-- A store counts at least the members that a later store counts in the same committees.
+
+The later store reads no voter of the source that the earlier one does not, and the earlier one
+reads its voters. -/
+private theorem countedMembers_subset_of_indices {caller receiver : Store preset fork}
+    {source : BeaconState preset fork}
+    (indicesIn : ∀ pq : .pq ≤ fork, ∀ ra, receiver.getForkChoiceIndices config source pq = .ok ra →
+      ∃ ca, caller.getForkChoiceIndices config source pq = .ok ca ∧ ∀ v ∈ ra, v ∈ ca)
+    (participants : Std.TreeSet ValidatorIndex) :
+    receiver.countedMembers config source participants ⊆
+      caller.countedMembers config source participants := by
+  intro v member
+  obtain ⟨inside, held, voter⟩ := Store.mem_countedMembers.mp member
+  refine Store.mem_countedMembers.mpr ⟨inside, held, fun pq => ?_⟩
+  obtain ⟨ra, raOk, inRa⟩ := voter pq
+  obtain ⟨ca, caOk, sub⟩ := indicesIn pq ra raOk
+  exact ⟨ca, caOk, sub v inRa⟩
+
+/-- The counted members of a window are counted members of a window that holds it. -/
+private theorem countedMembers_mono_of_window {store : Store preset fork} {head : Root}
+    {source : BeaconState preset fork} {lowA highA lowB highB : Slot}
+    {A B : Std.TreeSet ValidatorIndex}
+    (readA : store.getCommitteesBetweenSlots config head lowA highA = .ok A)
+    (readB : store.getCommitteesBetweenSlots config head lowB highB = .ok B)
+    (low : lowB ≤ lowA) (high : highA ≤ highB) :
+    store.countedMembers config source A ⊆ store.countedMembers config source B := by
+  intro v member
+  obtain ⟨inA, rest⟩ := Store.mem_countedMembers.mp member
+  obtain ⟨s, sLow, sHigh, more⟩ := (Store.mem_getCommitteesBetweenSlots_iff readA v).mp inA
+  exact Store.mem_countedMembers.mpr ⟨(Store.mem_getCommitteesBetweenSlots_iff readB v).mpr
+    ⟨s, UInt64.le_trans low sLow, UInt64.le_trans sHigh high, more⟩, rest⟩
+
+/-- From PQ a nonempty window's weight read the voters of fork choice in the source. -/
+private theorem forkChoiceIndices_of_weight (pq : .pq ≤ fork) {store : Store preset fork}
+    {head : Root} {source : BeaconState preset fork} {first last : Slot} {weight : Gwei}
+    (nonempty : first ≤ last)
+    (weightOk : store.computeCommitteeWeightBetweenSlots config head source first last = .ok weight) :
+    ∃ indices, store.getForkChoiceIndices config source pq = .ok indices := by
+  have notGt : ¬ first > last := UInt64.not_lt.mpr nonempty
+  simp only [Store.computeCommitteeWeightBetweenSlots, Store.computeCommitteeWeightAndMembers,
+    notGt, ↓reduceIte, pq, ↓reduceDIte, bind_ok_iff, mapError_ok_iff, pure, Except.pure,
+    Except.ok.injEq] at weightOk
+  obtain ⟨_, ⟨-, -, indices, indicesOk, -⟩, -⟩ := weightOk
+  exact ⟨indices, indicesOk⟩
+
 /-- Two heads that descend from one parent state agree on the committees near that parent.
 
 The heads may be held by two stores that hold the same parent state. -/
@@ -238,14 +369,11 @@ private theorem committeesKept_of_parentState {caller receiver : Store preset fo
       epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (receiverRing : (getCurrentEpoch receiverState).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
       epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    -- From PQ both heads are at most two epochs after the epoch, and the parent state's records
-    -- are unique and follow activation.
-    (recent : ∀ pq : .pq ≤ fork, RecordsHeld parentState pq ∧
-      (getCurrentEpoch callerState).toNat ≤ epoch.toNat + 2 ∧
-      (getCurrentEpoch receiverState).toNat ≤ epoch.toNat + 2) :
+    -- Before PQ the rule reads the committees in the head states.
+    (before : fork < .pq) :
     CommitteesKept epoch callerState receiverState ∧
-      getCommitteeCountPerSlot receiverState epoch =
-        getCommitteeCountPerSlot callerState epoch := by
+      getCommitteeCountPerSlotChecked receiverState epoch =
+        getCommitteeCountPerSlotChecked callerState epoch := by
   -- Both head states run on from the parent state.
   obtain ⟨callerReachedNode, callerWalk, callerRooted⟩ :=
     Store.getAncestor_of_isAncestor callerParent callerDescends
@@ -264,26 +392,240 @@ private theorem committeesKept_of_parentState {caller receiver : Store preset fo
     rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
     have := epoch.toNat_lt
     omega
-  exact toCaller.committees_agree toReceiver (by omega) fixed callerRing receiverRing recent
+  have notPq : ∀ pq : .pq ≤ fork, False := fun pq => absurd pq (Nat.not_le_of_lt before)
+  refine ⟨(toCaller.committees_agree toReceiver (by omega) fixed callerRing receiverRing
+    fun pq => (notPq pq).elim).1, ?_⟩
+  -- Both heads read the parent state's active validators, so the checked counts agree.
+  have callerActive := (toCaller.activeIndices fixed fun pq => (notPq pq).elim).2
+  have receiverActive := (toReceiver.activeIndices fixed fun pq => (notPq pq).elim).2
+  simp only [getCommitteeCountPerSlotChecked, callerActive, receiverActive]
 
-/-- A partial range weighs its active members, raised to one increment. -/
-private theorem weight_le_activeMembers {store : Store preset fork} {head : Root}
+/-- From PQ the shuffling source of a slot after a parent runs from the parent's state.
+
+It ends in the slot's epoch or before. -/
+private theorem runKept_of_slotShufflingSource {store : Store preset fork}
+    (reachable : Store.Reachable config anchorState anchorBlock store)
+    (anchorSlot : anchorBlock.slot = anchorState.slot)
+    {head parentRoot : Root} {parent : BeaconBlock preset fork}
+    {parentState shuffled : BeaconState preset fork} {slot : Slot}
+    (parentFound : store.blocks[parentRoot]? = some parent)
+    (parentStateFound : store.blockStates[parentRoot]? = some parentState)
+    (descends : store.isAncestor ⟨head, .pending⟩ ⟨parentRoot, .pending⟩ = .ok true)
+    (above : parent.slot ≤ slot)
+    (sourceOk : store.SlotShufflingSource config head slot shuffled) :
+    RunKept parentState shuffled ∧
+      (getCurrentEpoch shuffled).toNat ≤ (computeEpochAtSlot preset slot).toNat := by
+  obtain ⟨ancestor, source, ancestorOk, stateOk, cases⟩ := sourceOk
+  have sourceFound := Store.blockState_ok_iff.mp stateOk
+  -- The head's ancestor at the slot walks back to the parent.
+  obtain ⟨reach, walk, rooted⟩ := Store.getAncestor_of_isAncestor parentFound descends
+  rw [Store.getAncestor_trans above ancestorOk] at walk
+  have run := reachable.runKept_of_getAncestor (UInt64.le_of_eq anchorSlot) walk sourceFound
+    (rooted ▸ parentStateFound)
+  -- The ancestor is at or before the slot, and its state is at its slot.
+  obtain ⟨ancestorBlock, ancestorFound, ancestorLe⟩ := Store.getAncestor_le ancestorOk
+  have sourceSlot := reachable.blockState_slot_eq anchorSlot ancestorFound sourceFound
+  rcases cases with ⟨-, rfl⟩ | ⟨-, start, startOk, processed⟩
+  · refine ⟨run, ?_⟩
+    rw [getCurrentEpoch_toNat, sourceSlot]
+    exact epoch_le_of_slot_le _ _ (UInt64.le_iff_toNat_le.mp ancestorLe)
+  · refine ⟨run.trans (runKept_processSlots processed), ?_⟩
+    rw [getCurrentEpoch_toNat, (processSlots_slot processed).2]
+    obtain ⟨-, value⟩ := computeStartSlotAtEpoch_ok_iff.mp startOk
+    simp only [computeEpochAtSlot, UInt64.toNat_div] at value ⊢
+    rw [value]
+    exact Nat.div_le_div_right (Nat.div_mul_le_self _ _)
+
+/-- From PQ two stores that hold one parent state read one slot's committees alike.
+
+Each reads them in its slot's shuffling source, which runs from the parent's state. The slot is at
+most one epoch after the parent, so its shuffle is fixed in that state. -/
+private theorem getSlotCommittee_agree_of_pq (pq : .pq ≤ fork) (window : RingWindow preset)
+    (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    {caller receiver : Store preset fork}
+    (callerReached : Store.Reachable config anchorState anchorBlock caller)
+    (receiverReached : Store.Reachable config anchorState anchorBlock receiver)
+    (anchorSlot : anchorBlock.slot = anchorState.slot)
+    {parentRoot callerHead receiverHead : Root} {parent : BeaconBlock preset fork}
+    {parentState : BeaconState preset fork}
+    (callerParent : caller.blocks[parentRoot]? = some parent)
+    (receiverParent : receiver.blocks[parentRoot]? = some parent)
+    (callerParentState : caller.blockStates[parentRoot]? = some parentState)
+    (receiverParentState : receiver.blockStates[parentRoot]? = some parentState)
+    (callerDescends : caller.isAncestor ⟨callerHead, .pending⟩ ⟨parentRoot, .pending⟩ = .ok true)
+    (receiverDescends :
+      receiver.isAncestor ⟨receiverHead, .pending⟩ ⟨parentRoot, .pending⟩ = .ok true)
+    {slot : Slot} (above : parent.slot ≤ slot)
+    (near : (computeEpochAtSlot preset slot).toNat ≤
+      (computeEpochAtSlot preset parent.slot).toNat + 1)
+    {A B : Std.TreeSet ValidatorIndex}
+    (callerOk : caller.getSlotCommittee config callerHead slot = .ok A)
+    (receiverOk : receiver.getSlotCommittee config receiverHead slot = .ok B) :
+    receiver.getSlotCommittee config receiverHead slot =
+      caller.getSlotCommittee config callerHead slot := by
+  obtain ⟨callerShuffled, callerSource, -⟩ :=
+    Store.exists_slotShufflingSource_of_getSlotCommittee pq callerOk
+  obtain ⟨receiverShuffled, receiverSource, -⟩ :=
+    Store.exists_slotShufflingSource_of_getSlotCommittee pq receiverOk
+  obtain ⟨toCaller, callerEpoch⟩ := runKept_of_slotShufflingSource callerReached anchorSlot
+    callerParent callerParentState callerDescends above callerSource
+  obtain ⟨toReceiver, receiverEpoch⟩ := runKept_of_slotShufflingSource receiverReached anchorSlot
+    receiverParent receiverParentState receiverDescends above receiverSource
+  -- The parent state is at or after the parent's slot.
+  have parentEpoch : (computeEpochAtSlot preset parent.slot).toNat ≤
+      (getCurrentEpoch parentState).toNat :=
+    epoch_le_of_slot_le _ _ (UInt64.le_iff_toNat_le.mp
+      (callerReached.slot_le_of_blockState (UInt64.le_of_eq anchorSlot) callerParent
+        callerParentState))
+  have lookahead : preset.MIN_SEED_LOOKAHEAD.toNat = 1 := by rw [window.1]; rfl
+  -- No epoch transition from the parent state to either source writes the slot's ring slot.
+  obtain ⟨kept, count⟩ := toCaller.committees_agree toReceiver
+    (epoch := computeEpochAtSlot preset slot) (by omega)
+    (le_activityFixedEpoch maxLookahead (by omega)) (by omega) (by omega) fun _ =>
+      ⟨RingApart.of_window window.1 window.2 (by omega) (by omega),
+        RingApart.of_window window.1 window.2 (by omega) (by omega)⟩
+  -- Both reads succeed, so their checked counts are the counts, which agree.
+  rw [Store.getSlotCommittee_eq_of_source pq callerSource] at callerOk ⊢
+  rw [Store.getSlotCommittee_eq_of_source pq receiverSource] at receiverOk ⊢
+  obtain ⟨callerCount, callerCountOk, -⟩ := bind_ok_iff.mp callerOk
+  obtain ⟨receiverCount, receiverCountOk, -⟩ := bind_ok_iff.mp receiverOk
+  have callerCountEq := getCommitteeCountPerSlotChecked_ok (mapError_ok_iff.mp callerCountOk)
+  have receiverCountEq :=
+    getCommitteeCountPerSlotChecked_ok (mapError_ok_iff.mp receiverCountOk)
+  rw [callerCountOk, receiverCountOk, callerCountEq, receiverCountEq, count]
+  simp only [ok_bind]
+  exact foldlM_congr_mem _ _ fun index _ acc => by rw [kept slot index.toUInt64 rfl]
+
+/-- The discount of a block is at most the stake of its honest parent voters.
+
+This is `Store.le_honest_parentVotersOf_of_computeEmptySlotSupportDiscount` over the counted members
+of the window between the parent and the block, the members its weight counts, in place of the
+active members with `ForkChoiceVotersAttest` and `ForkChoiceVotersCover` on the whole source. -/
+private theorem le_honest_parentVotersOf_of_counted {J : Set ValidatorIndex}
+    [DecidablePred (· ∈ J)] {store : Store preset fork} {head root : Root}
+    {balanceSource : BeaconState preset fork}
+    {firstSlot lastSlot : Slot} {block parentBlock : BeaconBlock preset fork}
+    {participants : Std.TreeSet ValidatorIndex} {discount : Gwei}
+    (blockOk : store.block root = .ok block)
+    (parentOk : store.block block.parentRoot = .ok parentBlock)
+    (firstOk : addChecked parentBlock.slot 1 = .ok firstSlot)
+    (lastOk : subChecked block.slot 1 = .ok lastSlot)
+    (participantsOk :
+      store.getCommitteesBetweenSlots config head firstSlot lastSlot = .ok participants)
+    (discountOk :
+      store.computeEmptySlotSupportDiscount config head balanceSource root = .ok discount)
+    (aligned : EffectiveBalancesAligned balanceSource)
+    (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
+    (dishonest : ∀ v ∈ store.equivocatingIndices, v ∉ J)
+    (byzantine : ByzantineStakeAtMost (fun v => balanceAt balanceSource v.toNat)
+      (store.countedMembers config balanceSource participants) J
+      config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat 100) :
+    discount.toNat ≤ stake (fun v => balanceAt balanceSource v.toNat)
+      {v ∈ store.parentVotersOf config balanceSource participants block parentBlock | v ∈ J} := by
+  -- At the slot after the parent the discount is zero; otherwise the support read the voters.
+  obtain ⟨-, zero⟩ | ⟨_, _, _, _, _, _, _, supportOk, _, _⟩ :=
+    Store.computeEmptySlotSupportDiscount_steps blockOk parentOk firstOk discountOk
+  · subst zero
+    exact Nat.zero_le _
+  have voters : ∀ pq : .pq ≤ fork, ∃ indices,
+      store.getForkChoiceIndices config balanceSource pq = .ok indices := fun pq => by
+    simp only [Store.getNodeSupportBetweenSlots, pq, ↓reduceDIte, bind_ok_iff] at supportOk
+    obtain ⟨_, _, indices, indicesOk, _⟩ := supportOk
+    exact ⟨indices, indicesOk⟩
+  obtain ⟨last, found, adversary, lastFound, foundOk, adversaryOk, equation, -⟩ :=
+    Store.exists_stake_parentVotersOf_of_computeEmptySlotSupportDiscount blockOk parentOk firstOk
+      voters discountOk
+  rw [lastOk, Except.ok.injEq] at lastFound
+  subst lastFound
+  rw [participantsOk, Except.ok.injEq] at foundOk
+  subst foundOk
+  obtain ⟨weight, equivocation, weightOk, equivocationOk⟩ :=
+    Store.computeAdversarialWeight_eq_ok adversaryOk
+  obtain ⟨countedSet, countedOk, equivocators⟩ :=
+    Store.exists_stake_equivocatorsOf_of_getEquivocationScore equivocationOk
+  rw [participantsOk, Except.ok.injEq] at countedOk
+  subst countedOk
+  -- The store weighs at least the counted members of the window.
+  have weighed := Store.stake_le_computeCommitteeWeightBetweenSlots_of_reads weightOk
+    (W := store.countedMembers config balanceSource participants) fun v member => by
+      obtain ⟨inside, ⟨validator, found, attesting⟩, voter⟩ := Store.mem_countedMembers.mp member
+      refine ⟨fun read readOk => ?_, validator, found, attesting, fun pq indices indicesOk => ?_⟩
+      · rw [participantsOk, Except.ok.injEq] at readOk
+        exact readOk ▸ inside
+      · obtain ⟨indices', read', inIndices⟩ := voter pq
+        rw [indicesOk, Except.ok.injEq] at read'
+        exact read' ▸ inIndices
+  have cover := Store.threshold_mul_stake_le_of_computeAdversarialWeight weightOk equivocationOk
+    adversaryOk weighed fun v _ => Nat.mod_eq_zero_of_dvd
+      (dvd_balanceAt_of_aligned aligned (Nat.dvd_of_mod_eq_zero increment) _)
+  rw [← equivocators] at cover
+  -- No voter is a known equivocator, so the Byzantine voters fit under the adversary.
+  rw [equation]
+  exact Models.ForkChoice.sub_le_honest_support byzantine
+    (Finset.filter_subset _ _) (Finset.filter_subset _ _)
+    (Finset.disjoint_left.mpr fun v voter equivocator =>
+      (Store.mem_parentVotersOf.mp voter).2.2.1 (Finset.mem_filter.mp equivocator).2)
+    (fun v member => dishonest v (Finset.mem_filter.mp member).2) cover
+
+/-- Two reads of a range agree when the reads of each of its slots agree. -/
+private theorem getCommitteesBetweenSlots_congr_slots {caller receiver : Store preset fork}
+    {callerHead receiverHead : Root} {first last : Slot}
+    (agree : ∀ slot, first ≤ slot → slot ≤ last →
+      receiver.getSlotCommittee config receiverHead slot =
+        caller.getSlotCommittee config callerHead slot) :
+    receiver.getCommitteesBetweenSlots config receiverHead first last =
+      caller.getCommitteesBetweenSlots config callerHead first last := by
+  unfold Store.getCommitteesBetweenSlots
+  cases afterOk : (Uint64.addChecked last 1).mapError ForkChoiceError.arith with
+  | error _ => rfl
+  | ok afterLast =>
+    simp only [bind, Except.bind]
+    refine foldlM_congr_mem _ _ fun offset member acc => ?_
+    obtain ⟨low, high⟩ := (exists_offset_eq_iff (mapError_ok_iff.mp afterOk)).mp
+      ⟨offset, member, rfl⟩
+    rw [agree _ low high]
+
+/-- A range weighs its counted members, raised to one increment.
+
+Before PQ the range must hold no whole epoch, and the counted members are the active members. From
+PQ the store weighs the members that are voters of fork choice in the source. -/
+private theorem weight_le_countedMembers {store : Store preset fork} {head : Root}
     {source : BeaconState preset fork} {first last : Slot} {weight : Gwei}
     {participants : Std.TreeSet ValidatorIndex}
-    (participantsOk : store.getCommitteesBetweenSlots head first last = .ok participants)
-    (weightOk : store.computeCommitteeWeightBetweenSlots head source first last = .ok weight)
-    (notCovered : isFullValidatorSetCovered preset first last = .ok false) :
+    (participantsOk : store.getCommitteesBetweenSlots config head first last = .ok participants)
+    (weightOk : store.computeCommitteeWeightBetweenSlots config head source first last = .ok weight)
+    (notCovered : fork < .pq → isFullValidatorSetCovered preset first last = .ok false) :
     weight.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-      (stake (fun v => balanceAt source v.toNat) (Store.activeMembers source participants)) := by
+      (stake (fun v => balanceAt source v.toNat) (store.countedMembers config source participants)) := by
   by_cases empty : last < first
   · rw [Store.computeCommitteeWeightBetweenSlots_of_gt empty, Except.ok.injEq] at weightOk
     subst weightOk
     exact Nat.zero_le _
   have notGt : ¬first > last := empty
+  by_cases pq : .pq ≤ fork
+  -- From PQ the store weighs the members that are voters of fork choice in the source.
+  · simp only [Store.computeCommitteeWeightBetweenSlots, Store.computeCommitteeWeightAndMembers,
+      notGt, ↓reduceIte, pq, ↓reduceDIte, bind_ok_iff, mapError_ok_iff, pure, Except.pure,
+      Except.ok.injEq] at weightOk
+    obtain ⟨_, ⟨found, foundOk, indices, indicesOk, total, totalOk, rfl⟩, rfl⟩ := weightOk
+    rw [participantsOk, Except.ok.injEq] at foundOk
+    subst foundOk
+    obtain ⟨sizes, -, totalEq⟩ := getTotalBalance_ok_iff_stake.mp totalOk
+    rw [totalEq]
+    refine max_le_max le_rfl (stake_mono fun v member => ?_)
+    obtain ⟨inside, voter⟩ := List.mem_filter.mp (List.mem_toFinset.mp member)
+    have held := sizes v (List.mem_toFinset.mp member)
+    exact Store.mem_countedMembers.mpr ⟨Std.TreeSet.mem_toList.mp inside,
+      ⟨_, getElem?_pos source.validators.data v.toNat held, fun before => absurd pq (Nat.not_le_of_lt before)⟩,
+      fun _ => ⟨indices, indicesOk, by simpa using voter⟩⟩
+  have notCovered := notCovered (Nat.lt_of_not_le pq)
+  rw [countedMembers_of_lt (Nat.lt_of_not_le pq)]
   simp only [Store.computeCommitteeWeightBetweenSlots, bind_ok_iff, pure, Except.pure,
     Except.ok.injEq] at weightOk
   obtain ⟨⟨_, members⟩, weightOk, rfl⟩ := weightOk
-  simp only [Store.computeCommitteeWeightAndMembers, notGt, ↓reduceIte, bind_ok_iff] at weightOk
+  simp only [Store.computeCommitteeWeightAndMembers, notGt, ↓reduceIte, pq, ↓reduceDIte,
+    bind_ok_iff] at weightOk
   obtain ⟨covered, coveredOk, weightOk⟩ := weightOk
   rw [notCovered, Except.ok.injEq] at coveredOk
   subst coveredOk
@@ -301,18 +643,20 @@ private theorem weight_le_activeMembers {store : Store preset fork} {head : Root
   -- Each index that passes the filter is an active member of the committees.
   have inList := List.mem_toFinset.mp member
   obtain ⟨validator, found, attesting⟩ :=
-    Store.exists_attesting_of_attestsIn (passes_of_mem_filterM_ok activeOk inList)
+    Store.exists_attesting_of_attestsIn (Nat.lt_of_not_le pq) (passes_of_mem_filterM_ok activeOk inList)
   exact Store.mem_activeMembers.mpr ⟨Std.TreeSet.mem_toList.mp
     ((sublist_of_filterM_ok activeOk).subset inList), validator, found, attesting⟩
 
-/-- A covering range weighs the active validators of the source, raised to one increment. -/
+/-- Before PQ a covering range weighs the active validators of the source, raised to one increment.
+-/
 private theorem weight_le_activeVoters {store : Store preset fork} {head : Root}
-    {source : BeaconState preset fork} {first last : Slot} {weight : Gwei}
+    {source : BeaconState preset fork} {first last : Slot} {weight : Gwei} (before : fork < .pq)
     (covered : isFullValidatorSetCovered preset first last = .ok true)
-    (weightOk : store.computeCommitteeWeightBetweenSlots head source first last = .ok weight) :
+    (weightOk : store.computeCommitteeWeightBetweenSlots config head source first last = .ok weight) :
     weight.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
       (stake (fun v => balanceAt source v.toNat) (Models.Network.activeVoters source)) := by
-  rw [Store.computeCommitteeWeightBetweenSlots_of_covered covered, mapError_ok_iff] at weightOk
+  rw [Store.computeCommitteeWeightBetweenSlots_of_covered before covered,
+    mapError_ok_iff] at weightOk
   obtain ⟨-, -, totalEq⟩ := getTotalBalance_ok_iff_stake.mp (getTotalActiveBalance_ok weightOk)
   rw [totalEq]
   rfl
@@ -342,9 +686,10 @@ private theorem supportersOf_mem_range_of_near_parent {checks : SignatureChecks}
     (descends : store.isAncestor ⟨head, .pending⟩ ⟨root, .pending⟩ = .ok true)
     (near : (computeEpochAtSlot preset currentSlot).toNat ≤
       (computeEpochAtSlot preset parent.slot).toNat + 1)
-    (participantsOk : store.getCommitteesBetweenSlots head startSlot lastSlot = .ok participants)
-    (sound : Invariant anchorState) :
-    ∀ v ∈ store.supportersOf balanceSource ⟨root, .pending⟩, v ∈ participants := by
+    (participantsOk : store.getCommitteesBetweenSlots config head startSlot lastSlot = .ok participants)
+    -- From PQ the ring of attesting sets holds three epochs, written one epoch ahead.
+    (window : .pq ≤ fork → RingWindow preset) :
+    ∀ v ∈ store.supportersOf config balanceSource ⟨root, .pending⟩, v ∈ participants := by
   intro v supporter
   have found : store.blocks[root]? = some block := Store.block_ok_iff.mp blockOk
   -- The vote of the supporter comes from an attestation of a slot of the range.
@@ -391,15 +736,30 @@ private theorem supportersOf_mem_range_of_near_parent {checks : SignatureChecks}
   have headCurrent : (getCurrentEpoch headState).toNat ≤
       (computeEpochAtSlot preset currentSlot).toNat := by
     exact epoch_le_of_slot_le _ _ headNat
-  -- The target state and the head state agree on the committees of the vote.
+  -- The store checks the vote against the committees in the state of its target.
   obtain ⟨targetState, index, committee, targetFound, below, committeeOk, member⟩ :=
     origin.exists_mem_committee
-  obtain ⟨kept, count⟩ := reached.committeesKept_of_voteOrigin anchorSlot minLookahead
-    maxLookahead (by omega) parentFound headParent origin votedRoot voteParent (by omega)
-    targetFound headFound (by omega) (fun _ => by omega) sound
-  exact Store.mem_getCommitteesBetweenSlots participantsOk low high
-    (Store.blockState_ok_iff.mpr headFound) (count ▸ below)
-    ((kept _ _ rfl).trans committeeOk) member
+  by_cases pq : .pq ≤ fork
+  -- From PQ the rule reads the slot of the vote in its shuffling source on the head's branch.
+  --
+  -- That source and the target state agree on the committees of the vote, on any branch.
+  · obtain ⟨members, membersOk⟩ :=
+      Store.getSlotCommittee_ok_of_getCommitteesBetweenSlots participantsOk low high
+    obtain ⟨shuffled, sourceOk, -⟩ :=
+      Store.exists_slotShufflingSource_of_getSlotCommittee pq membersOk
+    obtain ⟨kept, count⟩ := reached.committeesKept_of_slotShufflingSource_of_voteOrigin anchorSlot
+      (window pq) maxLookahead (by omega) parentFound headParent origin votedRoot voteParent
+      (by omega) targetFound sourceOk
+    exact Store.mem_getCommitteesBetweenSlots_of_pq pq participantsOk low high sourceOk
+      (count ▸ below) ((kept _ _ rfl).trans committeeOk) member
+  -- Before PQ the rule reads the shuffle from the head state, which agrees with the target state.
+  · have before : fork < .pq := Nat.lt_of_not_le pq
+    obtain ⟨kept, count⟩ := reached.committeesKept_of_voteOrigin anchorSlot minLookahead
+      maxLookahead (by omega) parentFound headParent origin votedRoot voteParent (by omega)
+      targetFound headFound (by omega) (fun pq => absurd pq (Nat.not_le_of_lt before))
+    exact Store.mem_getCommitteesBetweenSlots before participantsOk low high
+      (Store.blockState_ok_iff.mpr headFound) (count ▸ below)
+      ((kept _ _ rfl).trans committeeOk) member
 
 /-- A caller margin needs a nonempty window: `first ≤ last`. -/
 private theorem first_le_last_of_margin {checks : SignatureChecks}
@@ -414,7 +774,7 @@ private theorem first_le_last_of_margin {checks : SignatureChecks}
     (parentOk : store.block block.parentRoot = .ok parent)
     (firstOk : addChecked parent.slot 1 = .ok first)
     (lastOk : subChecked slot 1 = .ok last)
-    (supportOk : store.scoreFromTally (store.tallyVotes source) ⟨root, .pending⟩ = .ok support)
+    (supportOk : store.scoreFromTally (store.tallyVotes config source) ⟨root, .pending⟩ = .ok support)
     (discountOk : store.computeEmptySlotSupportDiscount config head source root = .ok discount)
     (margin : maximum.toNat + boost.toNat + 2 * adversary.toNat + shift <
       discount.toNat + 2 * support.toNat) :
@@ -434,7 +794,7 @@ private theorem first_le_last_of_margin {checks : SignatureChecks}
     have := UInt64.lt_iff_toNat_lt.mp lower
     rw [UInt64.le_iff_toNat_le]
     omega
-  have noSupport : ∀ v ∈ store.supportersOf source ⟨root, .pending⟩, False := by
+  have noSupport : ∀ v ∈ store.supportersOf config source ⟨root, .pending⟩, False := by
     intro v member
     obtain ⟨attestation, _, _, starts, ends⟩ :=
       reached.forwardReachable.votesHaveOrigins.slot_mem_range_of_mem_supportersOf
@@ -444,7 +804,8 @@ private theorem first_le_last_of_margin {checks : SignatureChecks}
     rw [UInt64.lt_iff_toNat_lt] at empty
     omega
   have zeroSupport : support.toNat = 0 := by
-    rw [store.getAttestationScore_toNat_eq_sum supportOk]
+    obtain ⟨balances, read⟩ := store.forkChoiceBalances_ok_of_getAttestationScore supportOk
+    rw [store.getAttestationScore_toNat_eq_sum read supportOk]
     apply List.sum_eq_zero
     intro weight member
     obtain ⟨entry, inside, rfl⟩ := List.mem_map.mp member
@@ -452,7 +813,7 @@ private theorem first_le_last_of_margin {checks : SignatureChecks}
       apply Bool.eq_false_iff.mpr
       intro counts
       apply noSupport entry.1
-      simp only [Store.supportersOf, List.mem_toFinset, List.mem_map, List.mem_filter]
+      simp only [Store.supportersOf, read, List.mem_toFinset, List.mem_map, List.mem_filter]
       exact ⟨entry, ⟨inside, counts⟩, rfl⟩
     simp [noVote]
   obtain ⟨current, currentOk, blocks, _⟩ := reached.forwardReachable.slots_le_current
@@ -554,20 +915,21 @@ private theorem caller_margin_sets {checks : SignatureChecks}
       (computeEpochAtSlot preset parent.slot).toNat + 1)
     (registry : source.RegistryWithinLimit) (aligned : EffectiveBalancesAligned source)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
-    (supportOk : store.scoreFromTally (store.tallyVotes source) ⟨root, .pending⟩ = .ok support)
+    (supportOk : store.scoreFromTally (store.tallyVotes config source) ⟨root, .pending⟩ = .ok support)
     (adversaryOk : store.getAdversarialWeight config head source root = .ok adversary)
-    (sound : Invariant anchorState) :
+    -- From PQ the ring of attesting sets holds three epochs, written one epoch ahead.
+    (window : .pq ≤ fork → RingWindow preset) :
     ∃ startSlot advParticipants, ∃ I : Finset ValidatorIndex,
-      first ≤ startSlot ∧ (startSlot ≤ last ∨ Store.activeMembers source advParticipants = ∅) ∧
-      store.getCommitteesBetweenSlots head startSlot last = .ok advParticipants ∧
+      first ≤ startSlot ∧ (startSlot ≤ last ∨ store.countedMembers config source advParticipants = ∅) ∧
+      store.getCommitteesBetweenSlots config head startSlot last = .ok advParticipants ∧
       support.toNat = stake (fun v => balanceAt source v.toNat)
-        (store.supportersOf source ⟨root, .pending⟩) ∧
-      store.supportersOf source ⟨root, .pending⟩ ⊆ Store.activeMembers source advParticipants ∧
-      I ⊆ Store.activeMembers source advParticipants ∧
+        (store.supportersOf config source ⟨root, .pending⟩) ∧
+      store.supportersOf config source ⟨root, .pending⟩ ⊆ store.countedMembers config source advParticipants ∧
+      I ⊆ store.countedMembers config source advParticipants ∧
       (∀ v ∈ I, v ∈ store.equivocatingIndices) ∧
-      Disjoint (store.supportersOf source ⟨root, .pending⟩) I ∧
+      Disjoint (store.supportersOf config source ⟨root, .pending⟩) I ∧
       config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat *
-          stake (fun v => balanceAt source v.toNat) (Store.activeMembers source advParticipants) ≤
+          stake (fun v => balanceAt source v.toNat) (store.countedMembers config source advParticipants) ≤
         100 * (adversary.toNat + stake (fun v => balanceAt source v.toNat) I) := by
   classical
   have lower := reached.reachable.parentsBelow anchorSlot absent root block parent
@@ -580,19 +942,28 @@ private theorem caller_margin_sets {checks : SignatureChecks}
     Store.exists_stake_equivocatorsOf_of_getEquivocationScore equivocationOk
   have inRange := supportersOf_mem_range_of_near_parent anchorSlot reached
     minLookahead maxLookahead ring slotOk blockOk (Store.block_ok_iff.mp parentOk) lower startLe
-    lastOk descends near participantsOk sound (balanceSource := source)
-  have whole : ∀ v ∈ Store.activeMembers source participants,
+    lastOk descends near participantsOk window (balanceSource := source)
+  have whole : ∀ v ∈ store.countedMembers config source participants,
       balanceAt source v.toNat % 100 = 0 := fun v _ =>
     Nat.mod_eq_zero_of_dvd
       (dvd_balanceAt_of_aligned aligned (Nat.dvd_of_mod_eq_zero increment) _)
+  -- The store weighs at least the counted members of the window.
+  have weighed := Store.stake_le_computeCommitteeWeightBetweenSlots_of_reads weightOk
+    (W := store.countedMembers config source participants) fun v member => by
+      obtain ⟨inside, ⟨validator, found, attesting⟩, voter⟩ := Store.mem_countedMembers.mp member
+      refine ⟨fun read readOk => ?_, validator, found, attesting, fun pq indices indicesOk => ?_⟩
+      · rw [participantsOk, Except.ok.injEq] at readOk
+        exact readOk ▸ inside
+      · obtain ⟨indices', read', inIndices⟩ := voter pq
+        rw [indicesOk, Except.ok.injEq] at read'
+        exact read' ▸ inIndices
   have cover := Store.threshold_mul_stake_le_of_computeAdversarialWeight weightOk equivocationOk
-    rangeOk (Store.stake_le_computeCommitteeWeightBetweenSlots participantsOk weightOk
-      fun v member => Store.mem_activeMembers.mp member) whole
+    rangeOk weighed whole
   rw [← equivocators] at cover
-  refine ⟨start, participants, store.equivocatorsOf source participants, firstLe, ?_,
+  refine ⟨start, participants, store.equivocatorsOf config source participants, firstLe, ?_,
     participantsOk, (Store.stake_supportersOf registry supportOk).symm, ?_,
-    Store.equivocatorsOf_subset_activeMembers, ?_, Store.disjoint_supportersOf_equivocatorsOf,
-    cover⟩
+    Finset.filter_subset _ _, ?_,
+    Store.disjoint_supportersOf_equivocatorsOf, cover⟩
   · by_cases ordered : start ≤ last
     · exact .inl ordered
     · right
@@ -602,19 +973,29 @@ private theorem caller_margin_sets {checks : SignatureChecks}
         omega
       rw [Store.getCommitteesBetweenSlots_of_gt empty, Except.ok.injEq] at participantsOk
       subst participants
-      simp [Store.activeMembers]
+      ext v
+      simp [Store.mem_countedMembers]
+  -- A supporter is a voter of fork choice in the source, so a counted member of the window.
   · intro v supporter
-    obtain ⟨validator, found, attesting⟩ := Store.attesting_of_mem_supportersOf registry supporter
-    exact Store.mem_activeMembers.mpr ⟨inRange v supporter, validator, found, attesting⟩
+    obtain ⟨balances, read, listed, -⟩ := Store.mem_supportersOf supporter
+    rcases Store.forkChoiceBalances_ok_cases read with ⟨notPq, rfl⟩ | ⟨pq, indices, indicesOk, rfl⟩
+    · obtain ⟨validator, found, attesting⟩ := Store.attesting_of_mem_supportersOf registry
+        (Store.ForkChoiceVotersAttest.of_lt (Nat.lt_of_not_le notPq) _) supporter
+      exact Store.mem_countedMembers.mpr ⟨inRange v supporter, ⟨validator, found, fun _ => attesting⟩,
+        fun pq => absurd pq notPq⟩
+    · obtain ⟨validator, found, -, inIndices⟩ := Store.mem_unslashedBalancesOf registry listed
+      exact Store.mem_countedMembers.mpr ⟨inRange v supporter,
+        ⟨validator, found, fun before => absurd pq (Nat.not_le_of_lt before)⟩,
+        fun _ => ⟨indices, indicesOk, inIndices⟩⟩
   · intro v member
     exact (Finset.mem_filter.mp member).2
 
 /-- A successful window reads every window inside it. -/
 private theorem window_ok_of_inside {store : Store preset fork} {head : Root}
     {first last low high : Slot} {members : Std.TreeSet ValidatorIndex}
-    (read : store.getCommitteesBetweenSlots head first last = .ok members)
+    (read : store.getCommitteesBetweenSlots config head first last = .ok members)
     (lowLe : first ≤ low) (highLe : high ≤ last) :
-    ∃ inner, store.getCommitteesBetweenSlots head low high = .ok inner ∧
+    ∃ inner, store.getCommitteesBetweenSlots config head low high = .ok inner ∧
       ∀ v ∈ inner, v ∈ members := by
   -- The end of the outer window has a successor, so the inner end has one too.
   have outer := read
@@ -635,9 +1016,9 @@ private theorem window_ok_of_inside {store : Store preset fork} {head : Root}
 /-- The members of a window are those of its two halves, split after a middle slot. -/
 private theorem mem_window_split {store : Store preset fork} {head : Root}
     {first middle next last : Slot} {members left right : Std.TreeSet ValidatorIndex}
-    (read : store.getCommitteesBetweenSlots head first last = .ok members)
-    (leftOk : store.getCommitteesBetweenSlots head first middle = .ok left)
-    (rightOk : store.getCommitteesBetweenSlots head next last = .ok right)
+    (read : store.getCommitteesBetweenSlots config head first last = .ok members)
+    (leftOk : store.getCommitteesBetweenSlots config head first middle = .ok left)
+    (rightOk : store.getCommitteesBetweenSlots config head next last = .ok right)
     (nextOk : addChecked middle 1 = .ok next) (middleLe : middle ≤ last) (firstLe : first ≤ next)
     (v : ValidatorIndex) :
     v ∈ members ↔ v ∈ left ∨ v ∈ right := by
@@ -661,17 +1042,17 @@ private theorem window_weight_le {store : Store preset fork} {head : Root}
     {window : Std.TreeSet ValidatorIndex} {exitAllowance : ℕ}
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     (firstOk : addChecked parentSlot 1 = .ok first)
-    (windowOk : store.getCommitteesBetweenSlots head first last = .ok window)
-    (weightOk : store.computeCommitteeWeightBetweenSlots head source first last = .ok weight)
-    (exit : Models.Network.WindowExitBoundWith store source head first last exitAllowance) :
+    (windowOk : store.getCommitteesBetweenSlots config head first last = .ok window)
+    (weightOk : store.computeCommitteeWeightBetweenSlots config head source first last = .ok weight)
+    (exit : Models.Network.WindowExitBoundWith (config := config) store source head first last exitAllowance) :
     ∃ finish members, finish ≤ last ∧
       (computeEpochAtSlot preset finish).toNat ≤ (computeEpochAtSlot preset parentSlot).toNat + 1 ∧
-      store.getCommitteesBetweenSlots head first finish = .ok members ∧
+      store.getCommitteesBetweenSlots config head first finish = .ok members ∧
       (weight.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-          (stake (fun v => balanceAt source v.toNat) (Store.activeMembers source members)) ∨
+          (stake (fun v => balanceAt source v.toNat) (store.countedMembers config source members)) ∨
         isFullValidatorSetCovered preset first finish = .ok true ∧
         weight.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-          (stake (fun v => balanceAt source v.toNat) (Store.activeMembers source members)) +
+          (stake (fun v => balanceAt source v.toNat) (store.countedMembers config source members)) +
         exitAllowance) := by
   have firstNat := (addChecked_ok_iff.mp firstOk).2
   simp only [UInt64.toNat_one] at firstNat
@@ -687,11 +1068,66 @@ private theorem window_weight_le {store : Store preset fork} {head : Root}
       omega
     · exact .inl (by simp only [← zero, UInt64.toNat_zero]; omega)
   have notGt : ¬ first > last := empty
-  have coverage := weightOk
-  simp only [Store.computeCommitteeWeightBetweenSlots, bind_ok_iff] at coverage
-  obtain ⟨result, coverage, -⟩ := coverage
-  simp only [Store.computeCommitteeWeightAndMembers, notGt, ↓reduceIte, bind_ok_iff] at coverage
-  obtain ⟨covered, coveredOk, -⟩ := coverage
+  -- The window reads, so its end has a successor.
+  have afterLastExists : ∃ afterLast, addChecked last 1 = .ok afterLast := by
+    have outer := windowOk
+    unfold Store.getCommitteesBetweenSlots at outer
+    obtain ⟨after, afterOk, -⟩ := bind_ok_iff.mp outer
+    exact ⟨after, mapError_ok_iff.mp afterOk⟩
+  obtain ⟨afterLast₀, afterLastOk₀⟩ := afterLastExists
+  -- Before PQ the store tests whether the window holds a whole epoch.
+  have tested : fork < .pq → ∃ covered,
+      isFullValidatorSetCovered preset first last = .ok covered := by
+    intro before
+    have coverage := weightOk
+    simp only [Store.computeCommitteeWeightBetweenSlots, bind_ok_iff] at coverage
+    obtain ⟨result, coverage, -⟩ := coverage
+    simp only [Store.computeCommitteeWeightAndMembers, notGt, ↓reduceIte,
+      show ¬ .pq ≤ fork from Nat.not_le_of_lt before, ↓reduceDIte, bind_ok_iff] at coverage
+    obtain ⟨covered, coveredOk, -⟩ := coverage
+    exact ⟨covered, coveredOk⟩
+  by_cases whole : isFullValidatorSetCovered preset first last = .ok true
+  swap
+  -- A window without a whole epoch ends at most one epoch after the parent.
+  · refine ⟨last, window, UInt64.le_refl _, ?_, windowOk, .inl
+      (weight_le_countedMembers windowOk weightOk fun before => ?_)⟩
+    · have afterLastNat := (addChecked_ok_iff.mp afterLastOk₀).2
+      simp only [UInt64.toNat_one] at afterLastNat
+      cases firstPlus : addChecked first preset.SLOTS_PER_EPOCH with
+      | error _ =>
+        -- The first slot plus an epoch overflows, so the window is shorter than an epoch.
+        have big : 2 ^ 64 ≤ first.toNat + preset.SLOTS_PER_EPOCH.toNat := by
+          by_contra small
+          rw [addChecked_of_lt (by omega)] at firstPlus
+          cases firstPlus
+        have := afterLast₀.toNat_lt
+        exact epochBound _ (by omega)
+      | ok afterFirst =>
+        have afterFirstNat := (addChecked_ok_iff.mp firstPlus).2
+        have lastFirstOk : subChecked afterFirst 1 = .ok (afterFirst - 1) :=
+          subChecked_ok_iff.mpr ⟨by simp only [UInt64.toNat_one]; omega,
+            UInt64.toNat_sub_of_le _ _
+              (UInt64.le_iff_toNat_le.mpr (by simp only [UInt64.toNat_one]; omega))⟩
+        have lastFirstNat := (subChecked_ok_iff.mp lastFirstOk).2
+        simp only [UInt64.toNat_one] at lastFirstNat
+        have notLater : ¬ computeEpochAtSlot preset (afterFirst - 1) <
+            computeEpochAtSlot preset afterLast₀ := fun later => whole (by
+          simp only [isFullValidatorSetCovered, firstPlus, lastFirstOk, afterLastOk₀,
+            Except.mapError, bind, Except.bind, later, decide_true, pure, Except.pure])
+        have epochs := UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp notLater)
+        simp only [computeEpochAtSlot, UInt64.toNat_div] at epochs ⊢
+        have lastEpoch := Nat.div_le_div_right (c := preset.SLOTS_PER_EPOCH.toNat)
+          (show last.toNat ≤ afterLast₀.toNat by omega)
+        have firstEpoch : (afterFirst - 1).toNat / preset.SLOTS_PER_EPOCH.toNat =
+            parentSlot.toNat / preset.SLOTS_PER_EPOCH.toNat + 1 := by
+          rw [show (afterFirst - 1).toNat = parentSlot.toNat + preset.SLOTS_PER_EPOCH.toNat by
+            omega, Nat.add_div_right _ positive]
+        omega
+    · obtain ⟨covered, coveredOk⟩ := tested before
+      cases covered
+      · exact coveredOk
+      · exact absurd coveredOk whole
+  have coveredOk := whole
   have arithmetic := coveredOk
   simp only [isFullValidatorSetCovered, bind_ok_iff, mapError_ok_iff] at arithmetic
   obtain ⟨afterFirst, afterFirstOk, lastFirst, lastFirstOk, afterLast, afterLastOk, test⟩ :=
@@ -705,135 +1141,157 @@ private theorem window_weight_le {store : Store preset fork} {head : Root}
   have lastFirstEpoch : (computeEpochAtSlot preset lastFirst).toNat =
       parentSlot.toNat / preset.SLOTS_PER_EPOCH.toNat + 1 := by
     simp only [computeEpochAtSlot, UInt64.toNat_div, lastFirstEq, Nat.add_div_right _ positive]
-  cases covered
-  · have epochs : afterLast.toNat / preset.SLOTS_PER_EPOCH.toNat ≤
-        lastFirst.toNat / preset.SLOTS_PER_EPOCH.toNat := by
-      have notLt : ¬ computeEpochAtSlot preset lastFirst < computeEpochAtSlot preset afterLast :=
-        of_decide_eq_false (Except.ok.inj test)
-      exact UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp notLt)
-    have lastEpoch := Nat.div_le_div_right (c := preset.SLOTS_PER_EPOCH.toNat)
-      (show last.toNat ≤ afterLast.toNat by omega)
-    refine ⟨last, window, UInt64.le_refl _, ?_, windowOk, ?_⟩
-    · simpa only [computeEpochAtSlot, UInt64.toNat_div] using
-        (lastEpoch.trans epochs).trans_eq lastFirstEpoch
-    · exact .inl (weight_le_activeMembers windowOk weightOk coveredOk)
-  · have epochs : lastFirst.toNat / preset.SLOTS_PER_EPOCH.toNat <
-        afterLast.toNat / preset.SLOTS_PER_EPOCH.toNat := by
-      simpa only [pure, Except.pure, Except.ok.injEq, decide_eq_true_eq,
-        computeEpochAtSlot, UInt64.lt_iff_toNat_lt, UInt64.toNat_div] using test
-    let epoch := computeEpochAtSlot preset lastFirst
-    let epochStart := lastFirst / preset.SLOTS_PER_EPOCH * preset.SLOTS_PER_EPOCH
-    have startOk : computeStartSlotAtEpoch preset epoch = .ok epochStart :=
-      computeStartSlotAtEpoch_computeEpochAtSlot lastFirst
-    have startNat := (computeStartSlotAtEpoch_ok_iff.mp startOk).2
-    change epochStart.toNat = (computeEpochAtSlot preset lastFirst).toNat *
-      preset.SLOTS_PER_EPOCH.toNat at startNat
-    have startLow : first.toNat ≤ epochStart.toNat := by
-      have floor := Nat.lt_div_mul_add (a := parentSlot.toNat) positive
-      rw [startNat, lastFirstEpoch, Nat.add_mul]
-      omega
-    have nextLe : epochStart.toNat + preset.SLOTS_PER_EPOCH.toNat ≤ afterLast.toNat := by
-      have mult := Nat.mul_le_mul_right preset.SLOTS_PER_EPOCH.toNat
-        (Nat.succ_le_of_lt epochs)
-      have floor := Nat.div_mul_le_self afterLast.toNat preset.SLOTS_PER_EPOCH.toNat
-      rw [startNat]
-      simp only [computeEpochAtSlot, UInt64.toNat_div] at *
-      rw [Nat.succ_mul] at mult
-      omega
-    have nextFits : epochStart.toNat + preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64 :=
-      lt_of_le_of_lt nextLe afterLast.toNat_lt
-    let next := epochStart + preset.SLOTS_PER_EPOCH
-    have nextOk : addChecked epochStart preset.SLOTS_PER_EPOCH = .ok next :=
-      addChecked_of_lt nextFits
-    have nextNat := (addChecked_ok_iff.mp nextOk).2
-    let finish := next - 1
-    have finishOk : subChecked next 1 = .ok finish :=
-      subChecked_ok_iff.mpr ⟨by simp only [UInt64.toNat_one]; omega,
-        UInt64.toNat_sub_of_le _ _
-          (UInt64.le_iff_toNat_le.mpr (by simp only [UInt64.toNat_one]; omega))⟩
-    have finishNat := (subChecked_ok_iff.mp finishOk).2
-    simp only [UInt64.toNat_one] at finishNat
-    have finishLe : finish ≤ last := UInt64.le_iff_toNat_le.mpr (by omega)
-    have finishAfter : addChecked finish 1 = .ok next :=
-      addChecked_ok_iff.mpr ⟨by simp only [UInt64.toNat_one]; have := next.toNat_lt; omega,
-        by simp only [UInt64.toNat_one]; omega⟩
-    have prefixCovered : isFullValidatorSetCovered preset first finish = .ok true := by
-      have later : computeEpochAtSlot preset lastFirst < computeEpochAtSlot preset next := by
-        apply UInt64.lt_iff_toNat_lt.mpr
-        simp only [computeEpochAtSlot, UInt64.toNat_div, nextNat, startNat,
-          Nat.add_div_right _ positive, Nat.mul_div_cancel _ positive]
-        omega
-      simp only [isFullValidatorSetCovered, afterFirstOk, lastFirstOk, finishAfter,
-        Except.mapError, bind, Except.bind, later, decide_true, pure, Except.pure]
-    have finishEpoch : (computeEpochAtSlot preset finish).toNat ≤
-        (computeEpochAtSlot preset parentSlot).toNat + 1 := by
-      simp only [computeEpochAtSlot, UInt64.toNat_div]
-      apply Nat.le_of_lt_succ
-      apply (Nat.div_lt_iff_lt_mul positive).mpr
-      have sn : epochStart.toNat =
-          (parentSlot.toNat / preset.SLOTS_PER_EPOCH.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat :=
-        startNat.trans (congrArg (· * preset.SLOTS_PER_EPOCH.toNat) lastFirstEpoch)
-      rw [Nat.succ_mul]
-      omega
-    obtain ⟨members, membersOk⟩ := Store.getCommitteesBetweenSlots_ok_of_slots finishAfter
-      (fun slot low high => Store.getSlotCommittee_ok_of_getCommitteesBetweenSlots windowOk low
-        (UInt64.le_trans high finishLe))
-    obtain ⟨epochMembers, epochMembersOk⟩ :=
-      Store.getCommitteesBetweenSlots_ok_of_slots finishAfter (fun slot low high =>
-        Store.getSlotCommittee_ok_of_getCommitteesBetweenSlots windowOk
-          (UInt64.le_trans (UInt64.le_iff_toNat_le.mpr startLow) low)
-          (UInt64.le_trans high finishLe))
-    have reserve := exit epoch epochStart next finish epochMembers startOk nextOk finishOk
-      (UInt64.le_iff_toNat_le.mpr startLow) finishLe epochMembersOk
-    have totalOk := weightOk
-    rw [Store.computeCommitteeWeightBetweenSlots_of_covered coveredOk, mapError_ok_iff] at totalOk
-    obtain ⟨indices, checked, -⟩ := bind_ok_iff.mp totalOk
-    have activeIn : ∀ v ∈ Models.Network.activeVoters source,
-        ∃ validator, source.validators.data[v.toNat]? = some validator ∧
-          isAttestingAtFork source v validator (getCurrentEpoch source) = true := by
-      intro v member
-      rw [getActiveValidatorIndicesChecked_ok checked] at checked
-      exact (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mp
-        (List.mem_toFinset.mp member)
-    let kept := {v ∈ Models.Network.activeVoters source | v ∈ epochMembers}
-    have keptIn : kept ⊆ Store.activeMembers source members := by
-      intro v member
-      obtain ⟨active, inEpoch⟩ := Finset.mem_filter.mp member
-      obtain ⟨slot, low, high, committee, read, inCommittee⟩ :=
-        (Store.mem_getCommitteesBetweenSlots_iff epochMembersOk v).mp inEpoch
-      exact Store.mem_activeMembers.mpr
-        ⟨(Store.mem_getCommitteesBetweenSlots_iff membersOk v).mpr
-          ⟨slot, UInt64.le_trans (UInt64.le_iff_toNat_le.mpr startLow) low, high, committee, read,
-            inCommittee⟩, activeIn v active⟩
-    have split : Models.Network.activeVoters source =
-        kept ∪ {v ∈ Models.Network.activeVoters source | v ∉ epochMembers} := by
-      ext v
-      simp only [kept, Finset.mem_union, Finset.mem_filter]
-      tauto
-    have stakeBound :
-        stake (fun v => balanceAt source v.toNat) (Models.Network.activeVoters source) ≤
-        stake (fun v => balanceAt source v.toNat) (Store.activeMembers source members) +
-          exitAllowance := by
-      calc
-        _ = stake (fun v => balanceAt source v.toNat)
-            (kept ∪ {v ∈ Models.Network.activeVoters source | v ∉ epochMembers}) :=
-          congrArg _ split
-        _ ≤ _ := (stake_union_le _ _).trans (Nat.add_le_add (stake_mono keptIn) reserve)
-    refine ⟨finish, members, finishLe, finishEpoch, membersOk, .inr ⟨prefixCovered, ?_⟩⟩
-    have weightBound := weight_le_activeVoters coveredOk weightOk
+  have epochs : lastFirst.toNat / preset.SLOTS_PER_EPOCH.toNat <
+      afterLast.toNat / preset.SLOTS_PER_EPOCH.toNat := by
+    simpa only [pure, Except.pure, Except.ok.injEq, decide_eq_true_eq,
+      computeEpochAtSlot, UInt64.lt_iff_toNat_lt, UInt64.toNat_div] using test
+  let epoch := computeEpochAtSlot preset lastFirst
+  let epochStart := lastFirst / preset.SLOTS_PER_EPOCH * preset.SLOTS_PER_EPOCH
+  have startOk : computeStartSlotAtEpoch preset epoch = .ok epochStart :=
+    computeStartSlotAtEpoch_computeEpochAtSlot lastFirst
+  have startNat := (computeStartSlotAtEpoch_ok_iff.mp startOk).2
+  change epochStart.toNat = (computeEpochAtSlot preset lastFirst).toNat *
+    preset.SLOTS_PER_EPOCH.toNat at startNat
+  have startLow : first.toNat ≤ epochStart.toNat := by
+    have floor := Nat.lt_div_mul_add (a := parentSlot.toNat) positive
+    rw [startNat, lastFirstEpoch, Nat.add_mul]
     omega
+  have nextLe : epochStart.toNat + preset.SLOTS_PER_EPOCH.toNat ≤ afterLast.toNat := by
+    have mult := Nat.mul_le_mul_right preset.SLOTS_PER_EPOCH.toNat
+      (Nat.succ_le_of_lt epochs)
+    have floor := Nat.div_mul_le_self afterLast.toNat preset.SLOTS_PER_EPOCH.toNat
+    rw [startNat]
+    simp only [computeEpochAtSlot, UInt64.toNat_div] at *
+    rw [Nat.succ_mul] at mult
+    omega
+  have nextFits : epochStart.toNat + preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64 :=
+    lt_of_le_of_lt nextLe afterLast.toNat_lt
+  let next := epochStart + preset.SLOTS_PER_EPOCH
+  have nextOk : addChecked epochStart preset.SLOTS_PER_EPOCH = .ok next :=
+    addChecked_of_lt nextFits
+  have nextNat := (addChecked_ok_iff.mp nextOk).2
+  let finish := next - 1
+  have finishOk : subChecked next 1 = .ok finish :=
+    subChecked_ok_iff.mpr ⟨by simp only [UInt64.toNat_one]; omega,
+      UInt64.toNat_sub_of_le _ _
+        (UInt64.le_iff_toNat_le.mpr (by simp only [UInt64.toNat_one]; omega))⟩
+  have finishNat := (subChecked_ok_iff.mp finishOk).2
+  simp only [UInt64.toNat_one] at finishNat
+  have finishLe : finish ≤ last := UInt64.le_iff_toNat_le.mpr (by omega)
+  have finishAfter : addChecked finish 1 = .ok next :=
+    addChecked_ok_iff.mpr ⟨by simp only [UInt64.toNat_one]; have := next.toNat_lt; omega,
+      by simp only [UInt64.toNat_one]; omega⟩
+  have prefixCovered : isFullValidatorSetCovered preset first finish = .ok true := by
+    have later : computeEpochAtSlot preset lastFirst < computeEpochAtSlot preset next := by
+      apply UInt64.lt_iff_toNat_lt.mpr
+      simp only [computeEpochAtSlot, UInt64.toNat_div, nextNat, startNat,
+        Nat.add_div_right _ positive, Nat.mul_div_cancel _ positive]
+      omega
+    simp only [isFullValidatorSetCovered, afterFirstOk, lastFirstOk, finishAfter,
+      Except.mapError, bind, Except.bind, later, decide_true, pure, Except.pure]
+  have finishEpoch : (computeEpochAtSlot preset finish).toNat ≤
+      (computeEpochAtSlot preset parentSlot).toNat + 1 := by
+    simp only [computeEpochAtSlot, UInt64.toNat_div]
+    apply Nat.le_of_lt_succ
+    apply (Nat.div_lt_iff_lt_mul positive).mpr
+    have sn : epochStart.toNat =
+        (parentSlot.toNat / preset.SLOTS_PER_EPOCH.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat :=
+      startNat.trans (congrArg (· * preset.SLOTS_PER_EPOCH.toNat) lastFirstEpoch)
+    rw [Nat.succ_mul]
+    omega
+  obtain ⟨members, membersOk⟩ := Store.getCommitteesBetweenSlots_ok_of_slots finishAfter
+    (fun slot low high => Store.getSlotCommittee_ok_of_getCommitteesBetweenSlots windowOk low
+      (UInt64.le_trans high finishLe))
+  obtain ⟨epochMembers, epochMembersOk⟩ :=
+    Store.getCommitteesBetweenSlots_ok_of_slots finishAfter (fun slot low high =>
+      Store.getSlotCommittee_ok_of_getCommitteesBetweenSlots windowOk
+        (UInt64.le_trans (UInt64.le_iff_toNat_le.mpr startLow) low)
+        (UInt64.le_trans high finishLe))
+  by_cases pq : .pq ≤ fork
+  -- From PQ the window weighs its counted members: those of the prefix, and the rest, which the
+  -- PQ clause of the exit bound charges.
+  · have weightBound := weight_le_countedMembers windowOk weightOk
+      fun before => absurd pq (Nat.not_le_of_lt before)
+    have firstFinish : first ≤ finish := UInt64.le_iff_toNat_le.mpr (by omega)
+    have tail := exit.2 pq finish window members firstFinish finishLe windowOk membersOk
+      prefixCovered
+    have stakeBound :
+        stake (fun v => balanceAt source v.toNat) (store.countedMembers config source window) ≤
+        stake (fun v => balanceAt source v.toNat) (store.countedMembers config source members) +
+          exitAllowance := by
+      refine (stake_mono (S := store.countedMembers config source window)
+        (T := store.countedMembers config source members ∪
+          (store.countedMembers config source window \ store.countedMembers config source members))
+        fun v member => ?_).trans ((stake_union_le _ _).trans (Nat.add_le_add le_rfl tail))
+      by_cases inMembers : v ∈ store.countedMembers config source members
+      · exact Finset.mem_union_left _ inMembers
+      · exact Finset.mem_union_right _ (Finset.mem_sdiff.mpr ⟨member, inMembers⟩)
+    refine ⟨finish, members, finishLe, finishEpoch, membersOk, .inr ⟨prefixCovered, ?_⟩⟩
+    omega
+  have before : fork < .pq := Nat.lt_of_not_le pq
+  have reserve := exit.1 before epoch epochStart next finish epochMembers startOk nextOk finishOk
+    (UInt64.le_iff_toNat_le.mpr startLow) finishLe epochMembersOk
+  have totalOk := weightOk
+  rw [Store.computeCommitteeWeightBetweenSlots_of_covered before coveredOk,
+    mapError_ok_iff] at totalOk
+  obtain ⟨indices, checked, -⟩ := bind_ok_iff.mp totalOk
+  have activeIn : ∀ v ∈ Models.Network.activeVoters source,
+      ∃ validator, source.validators.data[v.toNat]? = some validator ∧
+        isAttestingAtFork source v validator (getCurrentEpoch source) = true := by
+    intro v member
+    rw [getActiveValidatorIndicesChecked_ok checked] at checked
+    exact (mem_iff_of_getActiveValidatorIndicesChecked_ok
+      (AttestingSetsInRange.of_lt before source) checked).mp
+      (List.mem_toFinset.mp member)
+  let kept := {v ∈ Models.Network.activeVoters source | v ∈ epochMembers}
+  have keptIn : kept ⊆ Store.activeMembers source members := by
+    intro v member
+    obtain ⟨active, inEpoch⟩ := Finset.mem_filter.mp member
+    obtain ⟨slot, low, high, committee, read, inCommittee⟩ :=
+      (Store.mem_getCommitteesBetweenSlots_iff epochMembersOk v).mp inEpoch
+    exact Store.mem_activeMembers.mpr
+      ⟨(Store.mem_getCommitteesBetweenSlots_iff membersOk v).mpr
+        ⟨slot, UInt64.le_trans (UInt64.le_iff_toNat_le.mpr startLow) low, high, committee, read,
+          inCommittee⟩, activeIn v active⟩
+  have split : Models.Network.activeVoters source =
+      kept ∪ {v ∈ Models.Network.activeVoters source | v ∉ epochMembers} := by
+    ext v
+    simp only [kept, Finset.mem_union, Finset.mem_filter]
+    tauto
+  have stakeBound :
+      stake (fun v => balanceAt source v.toNat) (Models.Network.activeVoters source) ≤
+      stake (fun v => balanceAt source v.toNat) (Store.activeMembers source members) +
+        exitAllowance := by
+    calc
+      _ = stake (fun v => balanceAt source v.toNat)
+          (kept ∪ {v ∈ Models.Network.activeVoters source | v ∉ epochMembers}) :=
+        congrArg _ split
+      _ ≤ _ := (stake_union_le _ _).trans (Nat.add_le_add (stake_mono keptIn) reserve)
+  refine ⟨finish, members, finishLe, finishEpoch, membersOk, .inr ⟨prefixCovered, ?_⟩⟩
+  rw [countedMembers_of_lt before]
+  have weightBound := weight_le_activeVoters before coveredOk weightOk
+  omega
 
 /-- A nonempty range weighs at least one increment. -/
 private theorem increment_le_weight {store : Store preset fork} {head : Root}
     {source : BeaconState preset fork} {first last : Slot} {weight : Gwei}
     (nonempty : first ≤ last)
-    (weightOk : store.computeCommitteeWeightBetweenSlots head source first last = .ok weight) :
+    (weightOk : store.computeCommitteeWeightBetweenSlots config head source first last = .ok weight) :
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ weight.toNat := by
   have notGt : ¬first > last := UInt64.not_lt.mpr nonempty
+  by_cases pq : .pq ≤ fork
+  -- From PQ the weight is a checked total, never below one increment.
+  · simp only [Store.computeCommitteeWeightBetweenSlots, Store.computeCommitteeWeightAndMembers,
+      notGt, ↓reduceIte, pq, ↓reduceDIte, bind_ok_iff, mapError_ok_iff, pure, Except.pure,
+      Except.ok.injEq] at weightOk
+    obtain ⟨_, ⟨found, foundOk, indices, indicesOk, total, totalOk, rfl⟩, rfl⟩ := weightOk
+    rw [(getTotalBalance_ok_iff_stake.mp totalOk).2.2]
+    exact le_max_left _ _
   simp only [Store.computeCommitteeWeightBetweenSlots, bind_ok_iff, pure, Except.pure,
     Except.ok.injEq] at weightOk
   obtain ⟨⟨_, members⟩, weightOk, rfl⟩ := weightOk
-  simp only [Store.computeCommitteeWeightAndMembers, notGt, ↓reduceIte, bind_ok_iff] at weightOk
+  simp only [Store.computeCommitteeWeightAndMembers, notGt, ↓reduceIte, pq, ↓reduceDIte,
+    bind_ok_iff] at weightOk
   obtain ⟨covered, -, weightOk⟩ := weightOk
   cases covered
   · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok_iff] at weightOk
@@ -871,8 +1329,8 @@ private theorem covered_of_le {first finish last after : Slot}
 private theorem activeMembers_mono_of_window {store : Store preset fork} {head : Root}
     {source : BeaconState preset fork} {lowA highA lowB highB : Slot}
     {A B : Std.TreeSet ValidatorIndex}
-    (readA : store.getCommitteesBetweenSlots head lowA highA = .ok A)
-    (readB : store.getCommitteesBetweenSlots head lowB highB = .ok B)
+    (readA : store.getCommitteesBetweenSlots config head lowA highA = .ok A)
+    (readB : store.getCommitteesBetweenSlots config head lowB highB = .ok B)
     (low : lowB ≤ lowA) (high : highA ≤ highB) :
     Store.activeMembers source A ⊆ Store.activeMembers source B := by
   intro v member
@@ -880,6 +1338,350 @@ private theorem activeMembers_mono_of_window {store : Store preset fork} {head :
   obtain ⟨s, sLow, sHigh, rest⟩ := (Store.mem_getCommitteesBetweenSlots_iff readA v).mp inA
   exact Store.mem_activeMembers.mpr ⟨(Store.mem_getCommitteesBetweenSlots_iff readB v).mpr
     ⟨s, UInt64.le_trans low sLow, UInt64.le_trans sHigh high, rest⟩, active⟩
+
+/-- The orbits of two attesting sets and the core members of the second that the first lacks.
+
+This is the stake a later store can drop of the voters of a source whose sets are these. -/
+@[expose] public def orbitTurnover (source : BeaconState preset fork) (S T : AttestingSet preset) : ℕ :=
+  stake (fun v => balanceAt source v.toNat) S.orbit.data.toList.toFinset +
+    stake (fun v => balanceAt source v.toNat) T.orbit.data.toList.toFinset +
+    stake (fun v => balanceAt source v.toNat)
+      {v ∈ T.core.data.toList.toFinset | v ∉ S.core.data.toList}
+
+/-- A bound on `voterLoss` that reads only the source: from PQ, `orbitTurnover` of the sets of its
+epoch and the next, and 0 before PQ.
+
+It is 0 when a set read fails; `voterLoss_le_voterLossBound` shows that the reads succeed for a
+checkpoint state of a reachable store. A consumer charges `2 * voterLossBound source` to the
+caller's `shift` and recovers the uncharged surplus by `surplus_of_charged`. -/
+@[expose] public def voterLossBound (source : BeaconState preset fork) : ℕ :=
+  if pq : .pq ≤ fork then
+    match addChecked (getCurrentEpoch source) 1 with
+    | .ok next =>
+      match getAttestingSet source pq (getCurrentEpoch source), getAttestingSet source pq next with
+      | .ok S, .ok T => orbitTurnover source S T
+      | _, _ => 0
+    | .error _ => 0
+  else 0
+
+/-- **A charge on the shift gives the uncharged surplus.** A surplus with `2 · voterLoss` on its
+right, read at a shift that already holds `2 · B` with `voterLoss ≤ B`, implies the surplus with no
+charge at the shift without `2 · B`. -/
+public theorem surplus_of_charged {weight credit shift loss B : ℕ} (le : loss ≤ B)
+    (charged : weight + (shift + 2 * B) < credit + 2 * loss) : weight + shift < credit := by
+  omega
+
+/-- The stake of the source's voters of fork choice that one store counts and a later one does
+not.
+
+A store reads the voters of the source as the sets of its epoch and the next while it is on time,
+and as the core of its epoch once it is delayed (`getForkChoiceIndices`). So a later store counts
+no voter that an earlier one does not, and it drops voters only when the earlier store is on time
+and the later one delayed. Before PQ both read the unslashed active list, and none is dropped. -/
+@[expose] public def voterLoss (caller receiver : Store preset fork) (config : Config)
+    (source : BeaconState preset fork) : ℕ :=
+  stake (fun v => balanceAt source v.toNat)
+    {v ∈ (((caller.forkChoiceBalances config source).toOption.getD []).map (·.1)).toFinset |
+      v ∉ (((receiver.forkChoiceBalances config source).toOption.getD []).map (·.1)).toFinset}
+
+/-- Two stores that read the source's voters alike lose none between them. -/
+private theorem voterLoss_eq_zero_of_eq {caller receiver : Store preset fork}
+    {source : BeaconState preset fork}
+    (same : caller.forkChoiceBalances config source = receiver.forkChoiceBalances config source) :
+    voterLoss caller receiver config source = 0 := by
+  unfold voterLoss
+  rw [same, Finset.filter_not, Finset.filter_true_of_mem (fun _ member => member),
+    Finset.sdiff_self, stake_empty]
+
+/-- Before PQ no voter is lost: both stores read the unslashed active list. -/
+public theorem voterLoss_of_lt (before : fork < .pq) (caller receiver : Store preset fork)
+    (source : BeaconState preset fork) : voterLoss caller receiver config source = 0 :=
+  voterLoss_eq_zero_of_eq (by
+    rw [Store.forkChoiceBalances_of_lt _ before, Store.forkChoiceBalances_of_lt _ before])
+
+/-- From PQ two stores read the source's voters alike when both are on time or both are delayed.
+
+A store is delayed when the epoch after the source's is before its own. -/
+public theorem voterLoss_eq_zero_of_sameDelay {caller receiver : Store preset fork}
+    {source : BeaconState preset fork} {callerEpoch receiverEpoch next : Epoch}
+    (callerOk : caller.getCurrentStoreEpoch config = .ok callerEpoch)
+    (receiverOk : receiver.getCurrentStoreEpoch config = .ok receiverEpoch)
+    (nextOk : addChecked (getCurrentEpoch source) 1 = .ok next)
+    (same : next < callerEpoch ↔ next < receiverEpoch) :
+    voterLoss caller receiver config source = 0 := by
+  apply voterLoss_eq_zero_of_eq
+  by_cases pq : .pq ≤ fork
+  · by_cases delayed : next < callerEpoch
+    · simp only [Store.forkChoiceBalances, pq, ↓reduceDIte, Store.getForkChoiceIndices, nextOk,
+        callerOk, receiverOk, delayed, same.mp delayed, Except.mapError, bind, Except.bind,
+        ↓reduceIte]
+    · simp only [Store.forkChoiceBalances, pq, ↓reduceDIte, Store.getForkChoiceIndices, nextOk,
+        callerOk, receiverOk, delayed, mt same.mpr delayed, Except.mapError, bind, Except.bind,
+        ↓reduceIte]
+  · rw [Store.forkChoiceBalances_of_lt _ (Nat.lt_of_not_le pq),
+      Store.forkChoiceBalances_of_lt _ (Nat.lt_of_not_le pq)]
+
+/-- An index that names a held, unslashed validator of a list of voters is a voter of the state. -/
+private theorem mem_unslashedBalancesOf_some_of_found {state : BeaconState preset fork}
+    {indices : List ValidatorIndex} {v : ValidatorIndex} {validator : Validator}
+    (found : state.validators.data[v.toNat]? = some validator) (flag : validator.slashed = false)
+    (inIndices : v ∈ indices) :
+    v ∈ (unslashedBalancesOf state (some indices)).map (·.1) := by
+  have inside : v.toNat < state.validators.data.size := (Array.getElem?_eq_some_iff.mp found).1
+  simp only [List.mem_map, unslashedBalancesOf, List.mem_filterMap,
+    Option.ite_none_right_eq_some, Option.some.injEq, Prod.exists]
+  refine ⟨v, validator.effectiveBalance, ⟨validator, v.toNat,
+    List.mem_zipIdx_iff_getElem?.mpr (by simpa using found), ?_, ?_⟩, rfl⟩
+  · simp only [Option.map_some, Array.getD_eq_getD_getElem?, getElem?_markIndices, inside,
+      ↓reduceIte, Option.getD_some, flag, Bool.not_false, Bool.and_true, List.any_eq_true,
+      beq_iff_eq]
+    exact ⟨v, inIndices, rfl⟩
+  · simp [Nat.toUInt64_eq, UInt64.ofNat_toNat]
+
+/-- From PQ a later store loses at most two orbits and the core's turnover of the source's voters.
+
+The source holds the attesting sets of its epoch `S` and the next `T`. A lost voter is a voter of
+the earlier store, on time, so a member of `S` or `T`; and not one of the later store, delayed,
+so not in the core of `S`. So it is in the orbit of `S`, in the orbit of `T`, or a core member of
+`T` that the core of `S` lacks. -/
+public theorem voterLoss_le (pq : .pq ≤ fork) {caller receiver : Store preset fork}
+    {source : BeaconState preset fork} (within : source.RegistryWithinLimit)
+    {callerEpoch receiverEpoch next : Epoch}
+    (callerOk : caller.getCurrentStoreEpoch config = .ok callerEpoch)
+    (receiverOk : receiver.getCurrentStoreEpoch config = .ok receiverEpoch)
+    -- The later store is not earlier than the first.
+    (later : callerEpoch ≤ receiverEpoch)
+    (nextOk : addChecked (getCurrentEpoch source) 1 = .ok next)
+    {S T : AttestingSet preset}
+    (currentSet : getAttestingSet source pq (getCurrentEpoch source) = .ok S)
+    (nextSet : getAttestingSet source pq next = .ok T) :
+    voterLoss caller receiver config source ≤ orbitTurnover source S T := by
+  classical
+  unfold orbitTurnover
+  -- Unless the earlier store is on time and the later one delayed, none is lost.
+  by_cases same : next < callerEpoch ↔ next < receiverEpoch
+  · rw [voterLoss_eq_zero_of_sameDelay callerOk receiverOk nextOk same]
+    exact Nat.zero_le _
+  have onTime : ¬ next < callerEpoch := fun delayed =>
+    same ⟨fun _ => UInt64.lt_of_lt_of_le delayed later, fun _ => delayed⟩
+  have delayed : next < receiverEpoch := by
+    by_contra notDelayed
+    exact same ⟨fun h => absurd h onTime, fun h => absurd h notDelayed⟩
+  -- The earlier store reads the sets of the epoch and the next; the later one the core.
+  have callerRead : caller.forkChoiceBalances config source = .ok (unslashedBalancesOf source
+      (some (S.members ++ T.members).mergeSort.eraseDups)) := by
+    simp only [Store.forkChoiceBalances, pq, ↓reduceDIte, Store.getForkChoiceIndices, nextOk,
+      callerOk, onTime, getActiveValidatorIndicesChecked, currentSet, nextSet, Except.mapError,
+      bind, Except.bind, ↓reduceIte, pure, Except.pure]
+  have receiverRead : receiver.forkChoiceBalances config source =
+      .ok (unslashedBalancesOf source (some S.core.data.toList)) := by
+    simp only [Store.forkChoiceBalances, pq, ↓reduceDIte, Store.getForkChoiceIndices, nextOk,
+      receiverOk, delayed, currentSet, Except.mapError, bind, Except.bind, ↓reduceIte, pure,
+      Except.pure]
+  unfold voterLoss
+  rw [callerRead, receiverRead]
+  simp only [Except.toOption, Option.getD_some]
+  refine (stake_mono fun v member => ?_).trans
+    ((stake_union_le _ _).trans (Nat.add_le_add_right (stake_union_le _ _) _))
+  obtain ⟨voter, notReceiver⟩ := Finset.mem_filter.mp member
+  obtain ⟨validator, found, flag, inIndices⟩ :=
+    Store.mem_unslashedBalancesOf within (List.mem_toFinset.mp voter)
+  -- A core member of `S` would be a voter of the later store too.
+  have notCore : v ∉ S.core.data.toList := fun inCore => notReceiver
+    (List.mem_toFinset.mpr (mem_unslashedBalancesOf_some_of_found found flag inCore))
+  simp only [List.mem_eraseDups, List.mem_mergeSort, List.mem_append, AttestingSet.members]
+    at inIndices
+  simp only [Finset.mem_union, List.mem_toFinset, Finset.mem_filter]
+  rcases inIndices with (core | orbit) | (core | orbit)
+  · exact absurd core notCore
+  · exact .inl (.inl orbit)
+  · exact .inr ⟨core, notCore⟩
+  · exact .inl (.inr orbit)
+
+/-- **From PQ the reads succeed for a checkpoint state of a reachable store, so the bound holds.**
+
+The source holds the window of its epoch (`ringHolds_of_checkpointState`), so the sets of its epoch
+and the next read, and a later store loses at most `voterLossBound source`. -/
+public theorem voterLoss_le_voterLossBound (window : RingWindow preset)
+    {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
+    {store caller receiver : Store preset fork}
+    (reachable : Store.Reachable config anchorState anchorBlock store)
+    (anchor : RingHolds anchorState (getCurrentEpoch anchorState).toNat)
+    {checkpoint : Checkpoint} {source : BeaconState preset fork}
+    (sourceOk : store.checkpointState checkpoint = .ok source)
+    (within : source.RegistryWithinLimit) {callerEpoch receiverEpoch next : Epoch}
+    (callerOk : caller.getCurrentStoreEpoch config = .ok callerEpoch)
+    (receiverOk : receiver.getCurrentStoreEpoch config = .ok receiverEpoch)
+    (later : callerEpoch ≤ receiverEpoch)
+    (nextOk : addChecked (getCurrentEpoch source) 1 = .ok next) :
+    voterLoss caller receiver config source ≤ voterLossBound source := by
+  by_cases pq : .pq ≤ fork
+  · obtain ⟨S, currentSet⟩ :=
+      (reachable.ringHolds_of_checkpointState window anchor
+        (Store.checkpointState_ok_iff.mp sourceOk)).held_current pq
+    obtain ⟨T, nextSet⟩ :=
+      reachable.attestingSetHeld_next_of_checkpointState window anchor sourceOk nextOk pq
+    have bound := voterLoss_le pq within callerOk receiverOk later nextOk currentSet nextSet
+    simpa only [voterLossBound, pq, ↓reduceDIte, nextOk, currentSet, nextSet] using bound
+  · rw [voterLoss_of_lt (Nat.lt_of_not_le pq)]
+    exact Nat.zero_le _
+
+/-- The stake of the voters of the source in a member set that one store counts and a later one
+does not.
+
+This is `voterLoss` restricted to the members of a window's committees, the only voters whose loss
+the source surplus pays for (r927). It is 0 for an empty window. -/
+@[expose] public def voterLossIn (caller receiver : Store preset fork) (config : Config)
+    (source : BeaconState preset fork) (window : Std.TreeSet ValidatorIndex) : ℕ :=
+  stake (fun v => balanceAt source v.toNat)
+    {v ∈ (((caller.forkChoiceBalances config source).toOption.getD []).map (·.1)).toFinset |
+      v ∈ window ∧
+        v ∉ (((receiver.forkChoiceBalances config source).toOption.getD []).map (·.1)).toFinset}
+
+/-- Each lost voter belongs to the receiver's window and contributes at most `maxBalance`. -/
+public theorem voterLossIn_le_capacity {caller receiver : Store preset fork}
+    {source : BeaconState preset fork} {head : Root} {first finish : Slot}
+    {window : Std.TreeSet ValidatorIndex} {n c maxBalance : ℕ}
+    (short : WindowWithin n first finish)
+    (perSlot : ∀ slot, first ≤ slot → slot ≤ finish → ∀ members,
+      receiver.getSlotCommittee config head slot = .ok members → members.toList.toFinset.card ≤ c)
+    (read : receiver.getCommitteesBetweenSlots config head first finish = .ok window)
+    (balances : ∀ v : ValidatorIndex, balanceAt source v.toNat ≤ maxBalance) :
+    voterLossIn caller receiver config source window ≤ n * c * maxBalance := by
+  classical
+  -- Counting the union charges a repeated seat at most once.
+  have size := Store.card_getCommitteesBetweenSlots_le perSlot read
+  have slots : finish.toNat + 1 - first.toNat ≤ n := by unfold WindowWithin at short; omega
+  have card := size.trans (Nat.mul_le_mul_left c slots)
+  rw [Nat.mul_comm c n] at card
+  -- Restrict the sum to distinct window members before applying the balance ceiling.
+  unfold voterLossIn
+  refine (stake_mono (T := window.toList.toFinset) fun v h =>
+    List.mem_toFinset.mpr (Std.TreeSet.mem_toList.mpr (Finset.mem_filter.mp h).2.1)).trans ?_
+  exact (Finset.sum_le_card_nsmul _ _ _ fun v _ => balances v).trans
+    (Nat.mul_le_mul_right maxBalance card)
+
+/-- Mainnet PQ runs supply the 256 seats per slot without a size premise on any state. -/
+public theorem voterLossIn_le_capacity_mainnet {caller receiver : Store Preset.mainnet .pq}
+    {anchor source : BeaconState Preset.mainnet .pq} {block : BeaconBlock Preset.mainnet .pq}
+    {g : ForkedBeaconState Preset.mainnet} {checks : SignatureChecks}
+    (pre : Run Config.mainnet checks g ⟨.pq, anchor⟩) (early : g.fork < .pq)
+    (reachable : Store.Reachable Config.mainnet anchor block receiver)
+    (imported : receiver.BlockStatesFromParents Config.mainnet (· = checks) anchor block)
+    {head : Root} {first finish : Slot} {window : Std.TreeSet ValidatorIndex} {n maxBalance : ℕ}
+    (short : WindowWithin n first finish)
+    (read : receiver.getCommitteesBetweenSlots Config.mainnet head first finish = .ok window)
+    (balances : ∀ v : ValidatorIndex, balanceAt source v.toNat ≤ maxBalance) :
+    voterLossIn caller receiver Config.mainnet source window ≤ n * 256 * maxBalance := by
+  refine voterLossIn_le_capacity short (fun slot _ _ members computed => ?_) read balances
+  -- The upgrade bounds the anchor's sets; later imports and slot processing preserve that bound.
+  rw [← mainnet_slotShare]
+  exact Store.card_getSlotCommittee_le_of_sized (Nat.le_refl _) (fun {_ _} held =>
+    reachable.attestingSetsSized_of_blockState_of_last imported rfl
+      (pre.attestingSetsSized_of_lt early) held) computed
+
+/-- The restricted loss is at most the whole loss. -/
+public theorem voterLossIn_le_voterLoss (caller receiver : Store preset fork)
+    (source : BeaconState preset fork) (window : Std.TreeSet ValidatorIndex) :
+    voterLossIn caller receiver config source window ≤ voterLoss caller receiver config source :=
+  stake_mono fun v member => by
+    obtain ⟨voter, -, notReceiver⟩ := Finset.mem_filter.mp member
+    exact Finset.mem_filter.mpr ⟨voter, notReceiver⟩
+
+/-- Before PQ no voter is lost from any window. -/
+public theorem voterLossIn_of_lt (before : fork < .pq) (caller receiver : Store preset fork)
+    (source : BeaconState preset fork) (window : Std.TreeSet ValidatorIndex) :
+    voterLossIn caller receiver config source window = 0 :=
+  Nat.eq_zero_of_le_zero ((voterLossIn_le_voterLoss caller receiver source window).trans
+    (voterLoss_of_lt before caller receiver source).le)
+
+/-- From PQ no voter is lost unless the earlier store is on time and the later one delayed. -/
+public theorem voterLossIn_eq_zero_of_sameDelay {caller receiver : Store preset fork}
+    {source : BeaconState preset fork} {callerEpoch receiverEpoch next : Epoch}
+    (callerOk : caller.getCurrentStoreEpoch config = .ok callerEpoch)
+    (receiverOk : receiver.getCurrentStoreEpoch config = .ok receiverEpoch)
+    (nextOk : addChecked (getCurrentEpoch source) 1 = .ok next)
+    (same : next < callerEpoch ↔ next < receiverEpoch) (window : Std.TreeSet ValidatorIndex) :
+    voterLossIn caller receiver config source window = 0 :=
+  Nat.eq_zero_of_le_zero ((voterLossIn_le_voterLoss caller receiver source window).trans
+    (voterLoss_eq_zero_of_sameDelay callerOk receiverOk nextOk same).le)
+
+/-- A receiver-uniform bound on the restricted loss, from the source alone. -/
+public theorem voterLossIn_le_voterLossBound (window : RingWindow preset)
+    {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
+    {store caller receiver : Store preset fork}
+    (reachable : Store.Reachable config anchorState anchorBlock store)
+    (anchor : RingHolds anchorState (getCurrentEpoch anchorState).toNat)
+    {checkpoint : Checkpoint} {source : BeaconState preset fork}
+    (sourceOk : store.checkpointState checkpoint = .ok source)
+    (within : source.RegistryWithinLimit) {callerEpoch receiverEpoch next : Epoch}
+    (callerOk : caller.getCurrentStoreEpoch config = .ok callerEpoch)
+    (receiverOk : receiver.getCurrentStoreEpoch config = .ok receiverEpoch)
+    (later : callerEpoch ≤ receiverEpoch)
+    (nextOk : addChecked (getCurrentEpoch source) 1 = .ok next)
+    (members : Std.TreeSet ValidatorIndex) :
+    voterLossIn caller receiver config source members ≤ voterLossBound source :=
+  (voterLossIn_le_voterLoss caller receiver source members).trans
+    (voterLoss_le_voterLossBound window reachable anchor sourceOk within callerOk receiverOk
+      later nextOk)
+
+/-- The members of a set that are in an orbit of `S` or `T`, or in the core of `T` and not of `S`.
+
+Their stake bounds the restricted loss from that set (`voterLossIn_le_windowTurnover`). Split by
+the epoch of each slot, a window's part in epoch `e` meets only the orbit of `e`, and the core
+turnover when `e` is the source's next epoch. -/
+@[expose] public def windowTurnover (source : BeaconState preset fork) (S T : AttestingSet preset)
+    (window : Std.TreeSet ValidatorIndex) : ℕ :=
+  stake (fun v => balanceAt source v.toNat)
+    {v ∈ window.toList.toFinset | v ∈ S.orbit.data.toList ∨ v ∈ T.orbit.data.toList ∨
+      (v ∈ T.core.data.toList ∧ v ∉ S.core.data.toList)}
+
+/-- **From PQ the restricted loss is at most the turnover inside the set.**
+
+A lost voter of the set is a voter of the earlier store, on time, so a member of `S` or `T`, and not
+of the later one, delayed, so not in the core of `S` (`mem_turnover_of_not_core`). -/
+public theorem voterLossIn_le_windowTurnover (pq : .pq ≤ fork) {caller receiver : Store preset fork}
+    {source : BeaconState preset fork} (within : source.RegistryWithinLimit)
+    {callerEpoch receiverEpoch next : Epoch}
+    (callerOk : caller.getCurrentStoreEpoch config = .ok callerEpoch)
+    (receiverOk : receiver.getCurrentStoreEpoch config = .ok receiverEpoch)
+    (later : callerEpoch ≤ receiverEpoch)
+    (nextOk : addChecked (getCurrentEpoch source) 1 = .ok next)
+    {S T : AttestingSet preset}
+    (currentSet : getAttestingSet source pq (getCurrentEpoch source) = .ok S)
+    (nextSet : getAttestingSet source pq next = .ok T) (window : Std.TreeSet ValidatorIndex) :
+    voterLossIn caller receiver config source window ≤ windowTurnover source S T window := by
+  classical
+  by_cases same : next < callerEpoch ↔ next < receiverEpoch
+  · rw [voterLossIn_eq_zero_of_sameDelay callerOk receiverOk nextOk same]
+    exact Nat.zero_le _
+  have onTime : ¬ next < callerEpoch := fun delayed =>
+    same ⟨fun _ => UInt64.lt_of_lt_of_le delayed later, fun _ => delayed⟩
+  have delayed : next < receiverEpoch := by
+    by_contra notDelayed
+    exact same ⟨fun h => absurd h onTime, fun h => absurd h notDelayed⟩
+  have callerRead : caller.forkChoiceBalances config source = .ok (unslashedBalancesOf source
+      (some (S.members ++ T.members).mergeSort.eraseDups)) := by
+    simp only [Store.forkChoiceBalances, pq, ↓reduceDIte, Store.getForkChoiceIndices, nextOk,
+      callerOk, onTime, getActiveValidatorIndicesChecked, currentSet, nextSet, Except.mapError,
+      bind, Except.bind, ↓reduceIte, pure, Except.pure]
+  have receiverRead : receiver.forkChoiceBalances config source =
+      .ok (unslashedBalancesOf source (some S.core.data.toList)) := by
+    simp only [Store.forkChoiceBalances, pq, ↓reduceDIte, Store.getForkChoiceIndices, nextOk,
+      receiverOk, delayed, currentSet, Except.mapError, bind, Except.bind, ↓reduceIte, pure,
+      Except.pure]
+  unfold voterLossIn windowTurnover
+  rw [callerRead, receiverRead]
+  simp only [Except.toOption, Option.getD_some]
+  refine stake_mono fun v member => ?_
+  obtain ⟨voter, inWindow, notReceiver⟩ := Finset.mem_filter.mp member
+  obtain ⟨validator, found, flag, inIndices⟩ :=
+    Store.mem_unslashedBalancesOf within (List.mem_toFinset.mp voter)
+  have notCore : v ∉ S.core.data.toList := fun inCore => notReceiver
+    (List.mem_toFinset.mpr (mem_unslashedBalancesOf_some_of_found found flag inCore))
+  simp only [List.mem_eraseDups, List.mem_mergeSort, List.mem_append] at inIndices
+  exact Finset.mem_filter.mpr ⟨List.mem_toFinset.mpr (Std.TreeSet.mem_toList.mpr inWindow),
+    mem_turnover_of_not_core inIndices notCore⟩
 
 open Serialization.Ssz SszType
 
@@ -1127,7 +1929,9 @@ private theorem latest_rank_of_signed {Δ : ℕ} (sync : e.Synchronous Δ)
               .ok ((e.world k').state w).finalizedCheckpoint.root) ∨
       ((e.world k).state w).isAncestor
         ⟨((e.world k').state w).finalizedCheckpoint.root, .pending⟩
-        ⟨root, .pending⟩ = .ok true) :
+        ⟨root, .pending⟩ = .ok true)
+    -- From PQ the anchor block is in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot) :
     ((∃ latest, ((e.world k).state w).latestMessages[v]? = some latest ∧
       (LatestMessage.ofAttestation (fork := fork) attestation).rank ≤ latest.rank) ∨
       -- Otherwise the receiver's justified block descends from the root.
@@ -1166,8 +1970,10 @@ private theorem latest_rank_of_signed {Δ : ℕ} (sync : e.Synchronous Δ)
       nextTimeOk (atTime ▸ boundaryLe)
   obtain ⟨due, dueOk⟩ := fits.1
   have dueLt := fits.due_lt_slot nextOk slotTimeOk nextTimeOk dueOk
-  obtain ⟨dataSlot, dataEpoch, head, headBlock, headOk, headKnown, dataRoot, -⟩ :=
+  obtain ⟨dataSlot, dataEpoch, head, headBlock, headOk, headKnown, dataRoot, notFuture⟩ :=
     vote.data_head anchored (UInt64.le_of_eq anchorSlot) start honest deadlineOk dueOk dueLt
+  -- The vote's head descends from the anchor, so the vote's slot is no earlier than the anchor.
+  have above := (reached v honest n).anchorSlot_le (UInt64.le_of_eq anchorSlot) headKnown
   -- The duty vote and the signature share the target epoch, so they carry one data.
   obtain ⟨dutySent, dutySigned⟩ := vote.signed_sent anchored start honest
   have sameData := Execution.data_eq_of_signed_of_target_epoch slots dutySent sent dutySigned
@@ -1208,7 +2014,10 @@ private theorem latest_rank_of_signed {Δ : ℕ} (sync : e.Synchronous Δ)
       anchorBoundary start chain nonzero honest receiver vote committees
       (dataSlot ▸ nextOk) (dataSlot ▸ (sameData ▸ slotTimeOk)) nextTimeOk deadlineOk started
       boundaryLe atTime upToDate known supports
-      (fun k' le _ current => (rootFinal k' le current).imp_left (Or.imp_right headFits)) with
+      (fun k' le _ current => (rootFinal k' le current).imp_left (Or.imp_right headFits))
+      (fun pq => UInt64.le_trans (upgraded pq) (by
+        simpa only [computeEpochAtSlot, UInt64.le_iff_toNat_le, UInt64.toNat_div] using
+          Nat.div_le_div_right (UInt64.le_iff_toNat_le.mp (UInt64.le_trans above notFuture)))) with
     (⟨message, latest, rank⟩ | ⟨covered, k', le, -, current, unfit⟩) | collision
   · -- The latest message of an attestation reads only its data.
     have sameMessage : LatestMessage.ofAttestation (fork := fork) duty =
@@ -1219,14 +2028,14 @@ private theorem latest_rank_of_signed {Δ : ℕ} (sync : e.Synchronous Δ)
       fun fits => by rw [sameData] at fits; exact unfit (fits.imp_right headFits)⟩)
   · exact .inr collision
 
-/-- A supporter of a store is active and not slashed in its source of balances. -/
+/-- A supporter of a store is a voter of fork choice that the store reads in its source. -/
 private theorem active_of_mem_supportersOf {store : Store preset fork}
     {state : BeaconState preset fork} {node : ForkChoiceNode} {v : ValidatorIndex}
-    (member : v ∈ store.supportersOf state node) :
-    v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset := by
-  simp only [Store.supportersOf, List.mem_toFinset, List.mem_map, List.mem_filter] at member
-  obtain ⟨entry, ⟨inList, -⟩, rfl⟩ := member
-  exact List.mem_toFinset.mpr (List.mem_map.mpr ⟨entry, inList, rfl⟩)
+    (member : v ∈ store.supportersOf config state node) :
+    v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map (·.1)).toFinset := by
+  obtain ⟨balances, read, listed, -⟩ := Store.mem_supportersOf member
+  simp only [read, Except.toOption, Option.getD_some]
+  exact List.mem_toFinset.mpr listed
 
 /-- A receiver's later honest vote has only origins from the caller's slot on, or stores collide. -/
 private theorem receiver_origins_fresh {Δ : ℕ} (sync : e.Synchronous Δ)
@@ -1278,7 +2087,9 @@ private theorem receiver_origins_fresh {Δ : ℕ} (sync : e.Synchronous Δ)
       (computeEpochAtSlot preset attestation.data.slot).toNat)
     {received : LatestMessage fork}
     -- The receiver's vote outranks the caller's latest vote.
-    (greater : (LatestMessage.ofAttestation (fork := fork) attestation).rank < received.rank) :
+    (greater : (LatestMessage.ofAttestation (fork := fork) attestation).rank < received.rank)
+    -- From PQ the anchor block is in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot) :
     (∀ (later : Attestation preset fork) (laterIn : Message preset fork)
       (laterTime : UInt64), received = LatestMessage.ofAttestation later →
       laterIn ∈ (e.world k).view w →
@@ -1413,7 +2224,8 @@ private theorem receiver_origins_fresh {Δ : ℕ} (sync : e.Synchronous Δ)
       (fun a ha i bounded => nonzero a ha i (bounded.trans upToTime))
       honest caller honest (e.view_subset_sent k w laterSeen) laterSigned laterNextOk
       laterNextTimeOk (by omega) rfl callerUpToDate historicalFound signerBefore.le
-      signerHistorical signerDescends (fun k' le _ => .inl (.inl (fitsHistorical k' le))) with
+      signerHistorical signerDescends (fun k' le _ => .inl (.inl (fitsHistorical k' le)))
+      upgraded with
     (⟨again, againOk, againRank⟩ | ⟨-, k', le, -, unfit⟩) | ⟨a, ha, b, hb, i, j, hi, hj, r, ev, s⟩
   · rw [latest, Option.some.injEq] at againOk
     subst againOk
@@ -1531,8 +2343,14 @@ private theorem caller_supporter_reaches {Δ : ℕ} (sync : e.Synchronous Δ)
     (known : ((e.world k).state w).blocks[root]? = some block)
     (finality : ReceiverFinalityCovers (e := e) w k root block)
     {source : BeaconState preset fork}
-    (supporter : v ∈ ((e.world n).state u).supportersOf source ⟨root, .pending⟩) :
-    (v ∈ ((e.world k).state w).supportersOf source ⟨root, .pending⟩ ∨
+    (supporter : v ∈ ((e.world n).state u).supportersOf config source ⟨root, .pending⟩)
+    -- The supporter is a voter of fork choice that the receiver reads in the source.
+    {balances : List (ValidatorIndex × Gwei)}
+    (read : ((e.world k).state w).forkChoiceBalances config source = .ok balances)
+    (voter : v ∈ (balances.map (·.1)).toFinset)
+    -- From PQ the anchor block is in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot) :
+    (v ∈ ((e.world k).state w).supportersOf config source ⟨root, .pending⟩ ∨
       ((e.world k).state w).isAncestor
         ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩
         ⟨root, .pending⟩ = .ok true) ∨
@@ -1565,7 +2383,7 @@ private theorem caller_supporter_reaches {Δ : ℕ} (sync : e.Synchronous Δ)
       anchorBoundary start chain nonzero honest receiver caller
       (e.view_subset_sent n u seen) signed nextOk nextTimeOk (by omega) atTime upToDate known
       callerTime found voteDescends
-      (fun k' le current => (finality k' le current).imp_left .inl) with
+      (fun k' le current => (finality k' le current).imp_left .inl) upgraded with
     (⟨received, receivedOk, rank⟩ | ⟨covered, -⟩) | collision
   -- The receiver records the supporter's vote, and its later votes after the call support the root.
   --
@@ -1579,7 +2397,6 @@ private theorem caller_supporter_reaches {Δ : ℕ} (sync : e.Synchronous Δ)
     k receiver v
   have notCounted : v ∉ ((e.world k).state w).equivocatingIndices :=
     fun member => counted member honest
-  have active := active_of_mem_supportersOf supporter
   set receiverStore := (e.world k).state w
   rcases UInt64.lt_or_eq_of_le rank with greater | same
   swap
@@ -1606,9 +2423,9 @@ private theorem caller_supporter_reaches {Δ : ℕ} (sync : e.Synchronous Δ)
         (message := LatestMessage.ofAttestation attestation) tipFound
       simp only [nodeOk, bind, Except.bind, Store.isAncestor_getSupportedNode nodeOk]
       exact receiverDescends
-    simp only [List.mem_toFinset, List.mem_map] at active
-    obtain ⟨entry, member, eq⟩ := active
-    simp only [Store.supportersOf, List.mem_toFinset, List.mem_map, List.mem_filter]
+    simp only [List.mem_toFinset, List.mem_map] at voter
+    obtain ⟨entry, member, eq⟩ := voter
+    simp only [Store.supportersOf, read, List.mem_toFinset, List.mem_map, List.mem_filter]
     exact ⟨entry, ⟨member, eq ▸ check⟩, eq⟩
   -- A higher rank: every signed origin of the receiver's vote is from the caller's slot on.
   obtain ⟨due, dueOk⟩ := fits.1
@@ -1642,15 +2459,53 @@ private theorem caller_supporter_reaches {Δ : ℕ} (sync : e.Synchronous Δ)
       anchorSlot anchorBoundary start chain nonzero absent caller honest callerTime
       callerUpToDate beginOk timeEq headOk historicalFound headHistorical callerEpochOk near
       epochStartOk epochStartTimeOk historyCovers latest origin.targetEpoch voteAbove greater
-      (w := w) (k := k) with allFresh | collision
+      upgraded (w := w) (k := k) with allFresh | collision
   swap
   · exact .inr collision
   rcases Execution.mem_supportersOf_of_latest_signed anchored start honest receiver
       receivedOk notCounted upToDate (le_of_eq atTime) dueOk dueLt allFresh
-      (fun earlier low high => rootCovers earlier low (atTime ▸ high)) known rootAbove active
+      (fun earlier low high => rootCovers earlier low (atTime ▸ high)) known rootAbove read voter
     with member | ⟨a, ha, b, hb, i, j, hi, hj, r, evidence, searched⟩
   · exact .inl (.inl member)
   · exact .inr ⟨a, ha, b, hb, i, j, hi, hj, r, evidence, searched⟩
+
+/-- A validator that a store counts in a source is a voter of fork choice that it reads there.
+
+It is held and not slashed; before PQ it is active, and from PQ it is a voter of fork choice. -/
+private theorem forkChoiceVoter_of_counted {store : Store preset fork}
+    {source : BeaconState preset fork} {v : ValidatorIndex} {validator : Validator}
+    (found : source.validators.data[v.toNat]? = some validator)
+    (flag : validator.slashed = false)
+    (active : fork < .pq →
+      isAttestingAtFork source v validator (getCurrentEpoch source) = true)
+    (voter : ∀ pq : .pq ≤ fork, ∃ indices,
+      store.getForkChoiceIndices config source pq = .ok indices ∧ v ∈ indices) :
+    ∃ balances, store.forkChoiceBalances config source = .ok balances ∧
+      v ∈ (balances.map (·.1)).toFinset := by
+  by_cases pq : .pq ≤ fork
+  -- From PQ the voters are the unslashed members of the indices that the store reads.
+  · obtain ⟨indices, indicesOk, inIndices⟩ := voter pq
+    refine ⟨unslashedBalancesOf source (some indices), by
+      simp only [Store.forkChoiceBalances, pq, ↓reduceDIte, indicesOk, bind, Except.bind, pure,
+        Except.pure], List.mem_toFinset.mpr ?_⟩
+    have inside : v.toNat < source.validators.data.size :=
+      (Array.getElem?_eq_some_iff.mp found).1
+    simp only [List.mem_map, unslashedBalancesOf, List.mem_filterMap,
+      Option.ite_none_right_eq_some, Option.some.injEq, Prod.exists]
+    refine ⟨v, validator.effectiveBalance, ⟨validator, v.toNat,
+      List.mem_zipIdx_iff_getElem?.mpr (by simpa using found), ?_, ?_⟩, rfl⟩
+    · simp only [Option.map_some, Array.getD_eq_getD_getElem?, getElem?_markIndices, inside,
+        ↓reduceIte, Option.getD_some, flag, Bool.not_false, Bool.and_true, List.any_eq_true,
+        beq_iff_eq]
+      exact ⟨v, inIndices, rfl⟩
+    · simp [Nat.toUInt64_eq, UInt64.ofNat_toNat]
+  -- Before PQ the voters are the unslashed active validators.
+  · have before : fork < .pq := Nat.lt_of_not_le pq
+    refine ⟨unslashedActiveList source, ?_,
+      List.mem_toFinset.mpr (mem_unslashedActiveBalances_of_found found (active before) flag)⟩
+    rw [Store.forkChoiceBalances_of_lt _ before, unslashedActiveBalances_ok
+      (AttestingSetHeld.of_lt before source _)]
+    rfl
 
 /-- An honest active committee member is unslashed in the caller's checkpoint state. -/
 private theorem honest_unslashedActive_of_checkpointState {time : ℕ}
@@ -1661,15 +2516,21 @@ private theorem honest_unslashedActive_of_checkpointState {time : ℕ}
     {source : BeaconState preset fork}
     (sourceOk : ((e.world n).state u).checkpointState checkpoint = .ok source)
     {participants : Std.TreeSet ValidatorIndex} {v : ValidatorIndex} (honest : v ∈ J)
-    (member : v ∈ Store.activeMembers source participants) :
-    v ∈ ((unslashedActiveBalances source).map (·.1)).toFinset := by
+    -- An honest member that a store counts in the source.
+    {counter other : Store preset fork}
+    (member : v ∈ counter.countedMembers config source participants)
+    -- From PQ another store reads it among its voters of fork choice.
+    (voter : ∀ pq : .pq ≤ fork, ∃ indices,
+      other.getForkChoiceIndices config source pq = .ok indices ∧ v ∈ indices) :
+    ∃ balances, other.forkChoiceBalances config source = .ok balances ∧
+      v ∈ (balances.map (·.1)).toFinset := by
   have unslashed := Execution.notSlashed_checkpointState anchored start caller
     (fun root base found => counted u caller n base callerTime ⟨root, base, found, .inl rfl⟩)
     sourceOk v honest
-  obtain ⟨_, validator, found, active⟩ := Store.mem_activeMembers.mp member
+  obtain ⟨-, ⟨validator, found, active⟩, -⟩ := Store.mem_countedMembers.mp member
   have flag : validator.slashed = false := by
     simpa [slashedFlagAt, found] using unslashed
-  exact List.mem_toFinset.mpr (mem_unslashedActiveBalances_of_found found active flag)
+  exact forkChoiceVoter_of_counted found flag active voter
 
 /-- An honest parent voter of the caller supports the root or the parent at the receiver.
 
@@ -1738,14 +2599,19 @@ private theorem caller_parent_voter_reaches {Δ : ℕ} (sync : e.Synchronous Δ)
     {first beforeBlock : Slot} (firstOk : addChecked parent.slot 1 = .ok first)
     (beforeOk : subChecked block.slot 1 = .ok beforeBlock)
     {parentParticipants participants : Std.TreeSet ValidatorIndex}
-    (callerParticipantsOk : ((e.world n).state u).getCommitteesBetweenSlots head.root first
+    (callerParticipantsOk : ((e.world n).state u).getCommitteesBetweenSlots config head.root first
       beforeBlock = .ok parentParticipants)
-    (participantsOk : ((e.world k).state w).getCommitteesBetweenSlots receiverHead.root first
+    (participantsOk : ((e.world k).state w).getCommitteesBetweenSlots config receiverHead.root first
       beforeBlock = .ok participants)
     {source : BeaconState preset fork}
-    (voter : v ∈ ((e.world n).state u).parentVotersOf source parentParticipants block parent) :
-    (v ∈ ((e.world k).state w).supportersOf source ⟨root, .pending⟩ ∨
-      v ∈ ((e.world k).state w).parentVotersOf source participants block parent ∨
+    (voter : v ∈ ((e.world n).state u).parentVotersOf config source parentParticipants block parent)
+    -- From PQ the voter is a voter of fork choice that the receiver reads in the source.
+    (receiverVoter : ∀ pq : .pq ≤ fork, ∃ indices,
+      ((e.world k).state w).getForkChoiceIndices config source pq = .ok indices ∧ v ∈ indices)
+    -- From PQ the anchor block is in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot) :
+    (v ∈ ((e.world k).state w).supportersOf config source ⟨root, .pending⟩ ∨
+      v ∈ ((e.world k).state w).parentVotersOf config source participants block parent ∨
       ((e.world k).state w).isAncestor
         ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩
         ⟨root, .pending⟩ = .ok true) ∨
@@ -1855,7 +2721,7 @@ private theorem caller_parent_voter_reaches {Δ : ℕ} (sync : e.Synchronous Δ)
       parentKnown callerTime parentFound
       (by rw [votedRoot]; exact Store.isAncestor_self parentFound)
       (fun k' le current => (parentCases k' le current).imp_right fun covers =>
-        Store.isAncestor_trans known parentKnown covers rootParent) with
+        Store.isAncestor_trans known parentKnown covers rootParent) upgraded with
     (⟨received, receivedOk, rank⟩ | ⟨-, k', le, current, unfit⟩) | collision
   rotate_left
   · -- The checkpoint descends from the root, and the justified block from the checkpoint.
@@ -1927,8 +2793,8 @@ private theorem caller_parent_voter_reaches {Δ : ℕ} (sync : e.Synchronous Δ)
       simp only [Store.getSupportedNode, Store.block, LatestMessage.ofAttestation, votedRoot,
         parentFound, parentKnown]
     refine .inl (.inr (.inl (Store.mem_parentVotersOf.mpr ⟨inWindow,
-      ⟨validator, validatorFound, unslashed, isActive⟩, notCounted, _, _, receivedOk,
-      receiverSupported, isParent⟩)))
+      ⟨validator, validatorFound, unslashed, isActive.1, receiverVoter⟩, notCounted, _, _,
+      receivedOk, receiverSupported, isParent⟩)))
   -- A later vote supports the root, as for the caller's supporters.
   --
   -- A higher rank: every signed origin of the receiver's vote is from the caller's slot on.
@@ -1957,14 +2823,15 @@ private theorem caller_parent_voter_reaches {Δ : ℕ} (sync : e.Synchronous Δ)
       anchorSlot anchorBoundary start chain nonzero absent caller honest callerTime
       callerUpToDate beginOk timeEq headOk historicalFound headHistorical callerEpochOk near
       epochStartOk epochStartTimeOk historyCovers latest origin.targetEpoch voteAbove greater
-      (w := w) (k := k) with allFresh | collision
+      upgraded (w := w) (k := k) with allFresh | collision
   swap
   · exact .inr collision
+  obtain ⟨balances, read, listed⟩ :=
+    forkChoiceVoter_of_counted (store := receiverStore) validatorFound unslashed isActive.1
+      receiverVoter
   rcases Execution.mem_supportersOf_of_latest_signed anchored start honest receiver
       receivedOk notCounted upToDate receiverTime dueOk dueLt allFresh
-      (fun earlier low high => rootCovers earlier low (atTime ▸ high)) known rootAbove
-      (List.mem_toFinset.mpr
-        (mem_unslashedActiveBalances_of_found validatorFound isActive unslashed))
+      (fun earlier low high => rootCovers earlier low (atTime ▸ high)) known rootAbove read listed
     with member | ⟨a, ha, b, hb, i, j, hi, hj, r, evidence, searched⟩
   · exact .inl (.inl member)
   · exact .inr ⟨a, ha, b, hb, i, j, hi, hj, r, evidence, searched⟩
@@ -2047,12 +2914,17 @@ private theorem receiver_window_member_reaches {Δ : ℕ} (sync : e.Synchronous 
       (getCurrentEpoch headState).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
         (computeEpochAtSlot preset slot).toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     {window : Std.TreeSet ValidatorIndex}
-    (windowOk : ((e.world k).state w).getCommitteesBetweenSlots receiverHead.root slot finish =
+    (windowOk : ((e.world k).state w).getCommitteesBetweenSlots config receiverHead.root slot finish =
       .ok window)
     {source : BeaconState preset fork}
-    (active : v ∈ ((unslashedActiveBalances source).map (·.1)).toFinset)
-    (member : v ∈ window) :
-    (v ∈ ((e.world k).state w).supportersOf source ⟨root, .pending⟩ ∨
+    -- The member is a voter of fork choice that the receiver reads in the source.
+    {balances : List (ValidatorIndex × Gwei)}
+    (read : ((e.world k).state w).forkChoiceBalances config source = .ok balances)
+    (voter : v ∈ (balances.map (·.1)).toFinset)
+    (member : v ∈ window)
+    -- From PQ the window starts in the upgrade epoch or later (spec 11946ee99).
+    (windowUpgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset slot) :
+    (v ∈ ((e.world k).state w).supportersOf config source ⟨root, .pending⟩ ∨
       ((e.world k).state w).isAncestor
         ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩
         ⟨root, .pending⟩ = .ok true) ∨
@@ -2080,10 +2952,12 @@ private theorem receiver_window_member_reaches {Δ : ℕ} (sync : e.Synchronous 
   exact e.mem_supportersOf_of_duty_interval_core sync slots admitted fits prompt
     anchored anchorSlot anchorBoundary start started chain nonzero windowVotes beginOk endTimeOk
     (le_of_eq timeEq) (by rw [← atTime, ← upToDate.1]; exact endLe) rootCovers receiver atTime
-    upToDate known (fun k' le _ current => finality k' le current) honest active
+    upToDate known (fun k' le _ current => finality k' le current) honest read voter
     ⟨dutySlot, committee, low, UInt64.lt_iff_toNat_lt.mpr (by
       have := UInt64.le_iff_toNat_le.mp high
-      omega), assigned⟩
+      omega), assigned, fun pq => UInt64.le_trans (windowUpgraded pq) (by
+        simpa only [computeEpochAtSlot, UInt64.le_iff_toNat_le, UInt64.toNat_div] using
+          Nat.div_le_div_right (UInt64.le_iff_toNat_le.mp low))⟩
 
 /-- The caller's head and the receiver's head read the same committees near the parent.
 
@@ -2120,10 +2994,15 @@ private theorem committee_reads_agree
     {first last : Slot} (above : parent.slot ≤ first)
     (lastNear : (computeEpochAtSlot preset last).toNat ≤
       (computeEpochAtSlot preset parent.slot).toNat + 1)
-    -- From PQ the attester records of the anchor state are unique and follow activation.
-    (sound : Invariant anchorState) :
-    ((e.world k).state w).getCommitteesBetweenSlots receiverHead first last =
-      ((e.world n).state u).getCommitteesBetweenSlots callerHead first last := by
+    -- From PQ the ring of attesting sets holds three epochs, written one epoch ahead.
+    (window : .pq ≤ fork → RingWindow preset)
+    -- From PQ the caller reads the range when the receiver does.
+    (callerReads : .pq ≤ fork → ∀ B,
+      ((e.world k).state w).getCommitteesBetweenSlots config receiverHead first last = .ok B →
+      ∃ A, ((e.world n).state u).getCommitteesBetweenSlots config callerHead first last = .ok A) :
+    ∀ B, ((e.world k).state w).getCommitteesBetweenSlots config receiverHead first last = .ok B →
+      ((e.world n).state u).getCommitteesBetweenSlots config callerHead first last = .ok B := by
+  intro B receiverOk
   have reached := fun a ha i => e.reachable
     (fun a ha => (start a ha) ▸ Store.Reachable.anchor anchored) i a ha
   have forward := fun a ha i => e.forwardReachable
@@ -2136,6 +3015,22 @@ private theorem committee_reads_agree
   have sameParent := e.blockStates_eq anchored (start u caller)
     (start w receiver) agree callerParentFound receiverParentFound
   subst sameParent
+  -- From PQ each slot is read in its shuffling source, which runs from the parent state.
+  by_cases pq : .pq ≤ fork
+  · obtain ⟨A, callerOk⟩ := callerReads pq B receiverOk
+    rw [← getCommitteesBetweenSlots_congr_slots fun slot low high => ?_]
+    · exact receiverOk
+    obtain ⟨callerSlot, callerSlotOk⟩ :=
+      Store.getSlotCommittee_ok_of_getCommitteesBetweenSlots callerOk low high
+    obtain ⟨receiverSlot, receiverSlotOk⟩ :=
+      Store.getSlotCommittee_ok_of_getCommitteesBetweenSlots receiverOk low high
+    have slotLast := epoch_le_of_slot_le (preset := preset) slot last
+      (UInt64.le_iff_toNat_le.mp high)
+    exact getSlotCommittee_agree_of_pq pq (window pq) maxLookahead ring (reached u caller n)
+      (reached w receiver k) anchorSlot callerParent receiverParent callerParentFound
+      receiverParentFound callerDescends receiverDescends (UInt64.le_trans above low) (by omega)
+      callerSlotOk receiverSlotOk
+  have before : fork < .pq := Nat.lt_of_not_le pq
   obtain ⟨callerBlock, callerFound, -⟩ := Store.slot_le_of_isAncestor callerParent callerDescends
   obtain ⟨receiverBlock, receiverFound, -⟩ :=
     Store.slot_le_of_isAncestor receiverParent receiverDescends
@@ -2153,17 +3048,16 @@ private theorem committee_reads_agree
   have receiverEpoch := epochOf _ _
     ((forward w receiver k).slot_le_of_blockState_of_getCurrentSlot receiverStateFound
       receiverCurrentOk)
-  refine Store.getCommitteesBetweenSlots_congr (Store.blockState_ok_iff.mpr callerStateFound)
-    (Store.blockState_ok_iff.mpr receiverStateFound) fun slot low high => ?_
+  rw [← Store.getCommitteesBetweenSlots_congr before (Store.blockState_ok_iff.mpr callerStateFound)
+    (Store.blockState_ok_iff.mpr receiverStateFound) fun slot low high => ?_]
+  · exact receiverOk
   have parentSlot := epoch_le_of_slot_le (preset := preset) parent.slot slot
     (UInt64.le_iff_toNat_le.mp (UInt64.le_trans above low))
   have slotLast := epoch_le_of_slot_le (preset := preset) slot last (UInt64.le_iff_toNat_le.mp high)
   exact committeesKept_of_parentState (reached u caller n) (reached w receiver k)
     (UInt64.le_of_eq anchorSlot) maxLookahead callerParent receiverParent
     callerParentFound receiverParentFound callerDescends receiverDescends callerStateFound
-    receiverStateFound (by omega) minLookahead (by omega) (by omega) fun pq =>
-      ⟨(reached u caller n).recordsHeld_of_blockState sound callerParentFound pq,
-        by omega, by omega⟩
+    receiverStateFound (by omega) minLookahead (by omega) (by omega) before
 
 /-- Honest stores follow the model's time of genesis once a caller holds an honest latest vote.
 
@@ -2188,12 +3082,13 @@ private theorem genesis_of_honest_latest {Δ time : ℕ}
     (e.view_subset_sent n u seen) signed nextOk nextTimeOk (by omega)
   exact e.genesisTimeMs_eq_of_honest start honest vote.genesis receiver k
 
-/-- On validators the source counts as unslashed and active, its counted weight is its balance. -/
-private theorem stake_counted_eq {source : BeaconState preset fork}
+/-- On voters of fork choice that a store reads in the source, the counted weight is the balance. -/
+private theorem stake_counted_eq {store : Store preset fork} {source : BeaconState preset fork}
     {S : Finset ValidatorIndex}
-    (inside : ∀ v ∈ S, v ∈ ((unslashedActiveBalances source).map (·.1)).toFinset) :
+    (inside : ∀ v ∈ S,
+      v ∈ (((store.forkChoiceBalances config source).toOption.getD []).map (·.1)).toFinset) :
     Models.stake (fun v =>
-        if v ∈ ((unslashedActiveBalances source).map (·.1)).toFinset
+        if v ∈ (((store.forkChoiceBalances config source).toOption.getD []).map (·.1)).toFinset
         then balanceAt source v.toNat else 0) S =
       Models.stake (fun v => balanceAt source v.toNat) S :=
   Finset.sum_congr rfl fun v member => by simp only [inside v member, ↓reduceIte]
@@ -2205,8 +3100,8 @@ private theorem not_parentVoter_of_supporter {store : Store preset fork}
     (parentFound : store.blocks[block.parentRoot]? = some parent)
     (lower : parent.slot < block.slot) {source : BeaconState preset fork}
     {participants : Std.TreeSet ValidatorIndex} {v : ValidatorIndex}
-    (supporter : v ∈ store.supportersOf source ⟨root, .pending⟩)
-    (voter : v ∈ store.parentVotersOf source participants block parent) : False := by
+    (supporter : v ∈ store.supportersOf config source ⟨root, .pending⟩)
+    (voter : v ∈ store.parentVotersOf config source participants block parent) : False := by
   obtain ⟨message, supported, latest, -, supportedOk, descends⟩ :=
     store.exists_of_voteCountsFor (Store.voteCountsFor_of_mem_supportersOf supporter)
   obtain ⟨-, -, -, message', supported', latest', supportedOk', isParent⟩ :=
@@ -2234,82 +3129,95 @@ private theorem window_reserves_and_weight [DecidablePred (· ∈ J)] {n : ℕ}
     (slotNext : addChecked last 1 = .ok slot)
     (currentNext : addChecked receiverLast 1 = .ok current)
     (nonempty : first ≤ last) (firstStart : first ≤ startSlot) (lastLe : last ≤ receiverLast)
-    (startCases : startSlot ≤ last ∨ Store.activeMembers source advParticipants = ∅)
+    (startCases : startSlot ≤ last ∨ ((e.world n).state u).countedMembers config source advParticipants = ∅)
+    -- From PQ the adversary range is not empty, which the caller's margin gives.
+    (ordered : .pq ≤ fork → startSlot ≤ last)
     (finishLe : finish ≤ receiverLast)
-    (advOk : ((e.world n).state u).getCommitteesBetweenSlots callerHead startSlot last =
+    (advOk : ((e.world n).state u).getCommitteesBetweenSlots config callerHead startSlot last =
       .ok advParticipants)
-    (wcCaller : ((e.world n).state u).getCommitteesBetweenSlots callerHead first last =
+    (wcCaller : ((e.world n).state u).getCommitteesBetweenSlots config callerHead first last =
       .ok wcParticipants)
-    (xCaller : ((e.world n).state u).getCommitteesBetweenSlots callerHead slot finish =
+    -- From PQ the caller's window counts exactly its active members.
+    -- The receiver counts no member of a window that the caller does not.
+    (countedIn : ∀ P, receiverStore.countedMembers config source P ⊆
+      ((e.world n).state u).countedMembers config source P)
+    (xCaller : ((e.world n).state u).getCommitteesBetweenSlots config callerHead slot finish =
       .ok xParticipants)
-    (wcReceiver : receiverStore.getCommitteesBetweenSlots receiverHead first last =
+    (wcReceiver : receiverStore.getCommitteesBetweenSlots config receiverHead first last =
       .ok wcParticipants)
-    (xReceiver : receiverStore.getCommitteesBetweenSlots receiverHead slot finish =
+    (xReceiver : receiverStore.getCommitteesBetweenSlots config receiverHead slot finish =
       .ok xParticipants)
-    (membersOk : receiverStore.getCommitteesBetweenSlots receiverHead first finish = .ok members)
+    (membersOk : receiverStore.getCommitteesBetweenSlots config receiverHead first finish = .ok members)
     (vRead : startSlot ≤ last → last < finish → ∃ vParticipants,
-      ((e.world n).state u).getCommitteesBetweenSlots callerHead startSlot finish =
+      ((e.world n).state u).getCommitteesBetweenSlots config callerHead startSlot finish =
         .ok vParticipants)
-    (maximumOk : ((e.world n).state u).computeCommitteeWeightBetweenSlots callerHead source first
+    (maximumOk : ((e.world n).state u).computeCommitteeWeightBetweenSlots config callerHead source first
       last = .ok maximum)
-    (sourceMaximumOk : receiverStore.computeCommitteeWeightBetweenSlots receiverHead source first
+    (sourceMaximumOk : receiverStore.computeCommitteeWeightBetweenSlots config receiverHead source first
       receiverLast = .ok sourceMaximum)
     (weightCases : sourceMaximum.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-        (stake (fun v => balanceAt source v.toNat) (Store.activeMembers source members)) ∨
+        (stake (fun v => balanceAt source v.toNat) (receiverStore.countedMembers config source members)) ∨
       isFullValidatorSetCovered preset first finish = .ok true ∧
       sourceMaximum.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-        (stake (fun v => balanceAt source v.toNat) (Store.activeMembers source members)) +
+        (stake (fun v => balanceAt source v.toNat) (receiverStore.countedMembers config source members)) +
       exitAllowance) :
     ∃ X,
-      (stake (fun v => balanceAt source v.toNat) (Store.activeMembers source advParticipants) = 0 ∨
+      (stake (fun v => balanceAt source v.toNat) (((e.world n).state u).countedMembers config source advParticipants) = 0 ∨
         100 * stake (fun v => balanceAt source v.toNat)
-            {v ∈ Store.activeMembers source advParticipants | v ∉ J} + 50 * X ≤
+            {v ∈ ((e.world n).state u).countedMembers config source advParticipants | v ∉ J} + 50 * X ≤
           config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat *
             stake (fun v => balanceAt source v.toNat)
-              (Store.activeMembers source advParticipants)) ∧
+              (((e.world n).state u).countedMembers config source advParticipants)) ∧
       100 * stake (fun v => balanceAt source v.toNat)
-          {v ∈ Store.activeMembers source advParticipants ∪
-            Store.activeMembers source xParticipants | v ∉ J} + 50 * X ≤
+          {v ∈ ((e.world n).state u).countedMembers config source advParticipants ∪
+            ((e.world n).state u).countedMembers config source xParticipants | v ∉ J} + 50 * X ≤
         config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat * stake (fun v => balanceAt source v.toNat)
-          (Store.activeMembers source advParticipants ∪
-            Store.activeMembers source xParticipants) ∧
+          (((e.world n).state u).countedMembers config source advParticipants ∪
+            ((e.world n).state u).countedMembers config source xParticipants) ∧
       sourceMaximum.toNat +
-            stake (fun v => balanceAt source v.toNat) (Store.activeMembers source wcParticipants) ≤
+            stake (fun v => balanceAt source v.toNat) (((e.world n).state u).countedMembers config source wcParticipants) ≤
           maximum.toNat + stake (fun v => balanceAt source v.toNat)
-            (Store.activeMembers source wcParticipants ∪
-              Store.activeMembers source xParticipants) + X := by
+            (((e.world n).state u).countedMembers config source wcParticipants ∪
+              ((e.world n).state u).countedMembers config source xParticipants) + X := by
   have slotNat := (addChecked_ok_iff.mp slotNext).2
   simp only [UInt64.toNat_one] at slotNat
   have firstSlot : first ≤ slot := UInt64.le_iff_toNat_le.mpr (by
     have := UInt64.le_iff_toNat_le.mp nonempty
     omega)
   -- The caller's window weighs at least its members and one increment.
-  have wcLe := Store.stake_le_computeCommitteeWeightBetweenSlots wcCaller maximumOk
-    (W := Store.activeMembers source wcParticipants)
-    fun v member => Store.mem_activeMembers.mp member
+  have wcLe := Store.stake_le_computeCommitteeWeightBetweenSlots_of_reads maximumOk
+    (W := ((e.world n).state u).countedMembers config source wcParticipants) fun v member => by
+      obtain ⟨inside, ⟨validator, found, attesting⟩, voter⟩ := Store.mem_countedMembers.mp member
+      refine ⟨fun read readOk => ?_, validator, found, attesting,
+        fun pq indices indicesOk => ?_⟩
+      · rw [wcCaller, Except.ok.injEq] at readOk
+        exact readOk ▸ inside
+      · obtain ⟨indices', read', inIndices⟩ := voter pq
+        rw [indicesOk, Except.ok.injEq] at read'
+        exact read' ▸ inIndices
   have incrementLe := increment_le_weight nonempty maximumOk
   have wcUnion := stake_mono (w := fun v => balanceAt source v.toNat)
-    (Finset.subset_union_left (s₁ := Store.activeMembers source wcParticipants)
-      (s₂ := Store.activeMembers source xParticipants))
+    (Finset.subset_union_left (s₁ := ((e.world n).state u).countedMembers config source wcParticipants)
+      (s₂ := ((e.world n).state u).countedMembers config source xParticipants))
   -- The exit reserve enters only when the receiver's first epochs run past the caller's window.
   --
   -- Then the reserve set is the adversary range with the new members, one window of the caller.
   by_cases longer : last < finish
   · -- The reserve set runs from the adversary range through the new members.
     have reserveV : 100 * stake (fun v => balanceAt source v.toNat)
-          {v ∈ Store.activeMembers source advParticipants ∪
-            Store.activeMembers source xParticipants | v ∉ J} + 50 * exitAllowance ≤
+          {v ∈ ((e.world n).state u).countedMembers config source advParticipants ∪
+            ((e.world n).state u).countedMembers config source xParticipants | v ∉ J} + 50 * exitAllowance ≤
         config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat *
           stake (fun v => balanceAt source v.toNat)
-            (Store.activeMembers source advParticipants ∪
-              Store.activeMembers source xParticipants) := by
+            (((e.world n).state u).countedMembers config source advParticipants ∪
+              ((e.world n).state u).countedMembers config source xParticipants) := by
       rcases startCases with ordered | empty
       · obtain ⟨vParticipants, vCaller⟩ := vRead ordered longer
-        have vEq : Store.activeMembers source vParticipants =
-            Store.activeMembers source advParticipants ∪
-              Store.activeMembers source xParticipants := by
+        have vEq : ((e.world n).state u).countedMembers config source vParticipants =
+            ((e.world n).state u).countedMembers config source advParticipants ∪
+              ((e.world n).state u).countedMembers config source xParticipants := by
           ext v
-          simp only [Finset.mem_union, Store.mem_activeMembers,
+          simp only [Finset.mem_union, Store.mem_countedMembers,
             mem_window_split vCaller advOk xCaller slotNext (UInt64.le_of_lt longer)
               (UInt64.le_trans ordered (UInt64.le_iff_toNat_le.mpr (by omega)))]
           exact or_and_right
@@ -2322,17 +3230,17 @@ private theorem window_reserves_and_weight [DecidablePred (· ∈ J)] {n : ℕ}
             have := UInt64.lt_iff_toNat_lt.mp longer
             omega)) finishLe xCaller
     -- The receiver's first epochs are the caller's window and the new members.
-    have membersIn : Store.activeMembers source members ⊆
-        Store.activeMembers source wcParticipants ∪ Store.activeMembers source xParticipants := by
+    have membersIn : receiverStore.countedMembers config source members ⊆
+        ((e.world n).state u).countedMembers config source wcParticipants ∪ ((e.world n).state u).countedMembers config source xParticipants := by
       intro v member
-      obtain ⟨inMembers, active⟩ := Store.mem_activeMembers.mp member
+      obtain ⟨inMembers, active⟩ := Store.mem_countedMembers.mp member
       rcases (mem_window_split membersOk wcReceiver xReceiver slotNext (UInt64.le_of_lt longer)
         firstSlot v).mp inMembers with left | right
-      · exact Finset.mem_union_left _ (Store.mem_activeMembers.mpr ⟨left, active⟩)
-      · exact Finset.mem_union_right _ (Store.mem_activeMembers.mpr ⟨right, active⟩)
+      · exact Finset.mem_union_left _ (countedIn _ (Store.mem_countedMembers.mpr ⟨left, active⟩))
+      · exact Finset.mem_union_right _ (countedIn _ (Store.mem_countedMembers.mpr ⟨right, active⟩))
     have membersLe := stake_mono (w := fun v => balanceAt source v.toNat) membersIn
     have weightLe : sourceMaximum.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-        (stake (fun v => balanceAt source v.toNat) (Store.activeMembers source members)) +
+        (stake (fun v => balanceAt source v.toNat) (receiverStore.countedMembers config source members)) +
         exitAllowance := by
       rcases weightCases with bound | ⟨-, bound⟩ <;> omega
     refine ⟨exitAllowance, ?_, reserveV, ?_⟩
@@ -2341,7 +3249,7 @@ private theorem window_reserves_and_weight [DecidablePred (· ∈ J)] {n : ℕ}
       · left
         simp [empty]
     · rcases Nat.le_total preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-          (stake (fun v => balanceAt source v.toNat) (Store.activeMembers source members)) with
+          (stake (fun v => balanceAt source v.toNat) (receiverStore.countedMembers config source members)) with
         large | small
       · rw [Nat.max_eq_right large] at weightLe
         omega
@@ -2353,40 +3261,63 @@ private theorem window_reserves_and_weight [DecidablePred (· ∈ J)] {n : ℕ}
   --
   · -- No new members: the receiver's first epochs lie in the caller's window.
     have finishLast : finish ≤ last := UInt64.not_lt.mp longer
-    have xEmpty : Store.activeMembers source xParticipants = ∅ := by
+    have xEmpty : ((e.world n).state u).countedMembers config source xParticipants = ∅ := by
       refine Finset.eq_empty_of_forall_notMem fun v member => ?_
       obtain ⟨s, low, high, -⟩ :=
         (Store.mem_getCommitteesBetweenSlots_iff xCaller v).mp
-          (Store.mem_activeMembers.mp member).1
+          (Store.mem_countedMembers.mp member).1
       have := UInt64.le_iff_toNat_le.mp low
       have := UInt64.le_iff_toNat_le.mp high
       have := UInt64.le_iff_toNat_le.mp finishLast
       omega
     have advByzantine : 100 * stake (fun v => balanceAt source v.toNat)
-          {v ∈ Store.activeMembers source advParticipants | v ∉ J} ≤
+          {v ∈ ((e.world n).state u).countedMembers config source advParticipants | v ∉ J} ≤
         config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat *
           stake (fun v => balanceAt source v.toNat)
-            (Store.activeMembers source advParticipants) := by
+            (((e.world n).state u).countedMembers config source advParticipants) := by
       rcases startCases with ordered | empty
       · have := reserve startSlot last advParticipants firstStart ordered lastLe advOk
         omega
       · simp [empty]
-    refine ⟨0, .inr (by omega), by rw [xEmpty, Finset.union_empty]; omega, ?_⟩
-    rcases weightCases with bound | ⟨covered, -⟩
-    · have membersIn := activeMembers_mono_of_window (source := source) membersOk wcReceiver
-        (UInt64.le_refl first) finishLast
+    rcases weightCases with bound | ⟨covered, bound⟩
+    · refine ⟨0, .inr (by omega), by rw [xEmpty, Finset.union_empty]; omega, ?_⟩
+      have membersIn : receiverStore.countedMembers config source members ⊆
+          ((e.world n).state u).countedMembers config source wcParticipants := fun v member =>
+        countedIn _ (countedMembers_mono_of_window membersOk wcReceiver (UInt64.le_refl first)
+          finishLast member)
       have membersLe := stake_mono (w := fun v => balanceAt source v.toNat) membersIn
       rcases Nat.le_total preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-          (stake (fun v => balanceAt source v.toNat) (Store.activeMembers source members)) with
+          (stake (fun v => balanceAt source v.toNat) (receiverStore.countedMembers config source members)) with
         large | small
       · rw [Nat.max_eq_right large] at bound
         omega
       · rw [Nat.max_eq_left small] at bound
         omega
-    · -- Both windows cover a whole epoch, so both weigh the source's total active balance.
-      rw [Store.computeCommitteeWeightBetweenSlots_of_covered
+    by_cases pq : .pq ≤ fork
+    · -- From PQ the receiver weighs its own window, at most its first epochs and the exit reserve.
+      --
+      -- Those epochs lie in the caller's window, so the reserve charges the adversary range.
+      have advReserve := reserve startSlot last advParticipants firstStart (ordered pq) lastLe advOk
+      refine ⟨exitAllowance, .inr advReserve, by rw [xEmpty, Finset.union_empty]; exact advReserve,
+        ?_⟩
+      have membersIn : receiverStore.countedMembers config source members ⊆
+          ((e.world n).state u).countedMembers config source wcParticipants := fun v member =>
+        countedIn _ (countedMembers_mono_of_window membersOk wcReceiver (UInt64.le_refl first)
+          finishLast member)
+      have membersLe := stake_mono (w := fun v => balanceAt source v.toNat) membersIn
+      rcases Nat.le_total preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+          (stake (fun v => balanceAt source v.toNat) (receiverStore.countedMembers config source members)) with
+        large | small
+      · rw [Nat.max_eq_right large] at bound
+        omega
+      · rw [Nat.max_eq_left small] at bound
+        omega
+    · -- Before PQ both windows cover a whole epoch, so both weigh the source's total active balance.
+      have before : fork < .pq := Nat.lt_of_not_le pq
+      refine ⟨0, .inr (by omega), by rw [xEmpty, Finset.union_empty]; omega, ?_⟩
+      rw [Store.computeCommitteeWeightBetweenSlots_of_covered before
         (covered_of_le covered finishLast slotNext)] at maximumOk
-      rw [Store.computeCommitteeWeightBetweenSlots_of_covered
+      rw [Store.computeCommitteeWeightBetweenSlots_of_covered before
         (covered_of_le covered finishLe currentNext)] at sourceMaximumOk
       have same : sourceMaximum = maximum := Except.ok.inj (sourceMaximumOk.symm.trans maximumOk)
       subst same
@@ -2429,14 +3360,14 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     (boostOk : computeProposerScore config source = .ok boost)
     (firstOk : addChecked parent.slot 1 = .ok first) (lastOk : subChecked slot 1 = .ok last)
     (beforeOk : subChecked block.slot 1 = .ok beforeBlock)
-    (maximumOk : ((e.world n).state u).computeCommitteeWeightBetweenSlots head source first last =
+    (maximumOk : ((e.world n).state u).computeCommitteeWeightBetweenSlots config head source first last =
       .ok maximum)
-    (parentParticipantsOk : ((e.world n).state u).getCommitteesBetweenSlots head first
+    (parentParticipantsOk : ((e.world n).state u).getCommitteesBetweenSlots config head first
       beforeBlock = .ok parentParticipants)
     {shift : ℕ} {support discount adversary : Gwei} (registry : source.RegistryWithinLimit)
     (aligned : EffectiveBalancesAligned source)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
-    (supportOk : ((e.world n).state u).scoreFromTally (((e.world n).state u).tallyVotes source)
+    (supportOk : ((e.world n).state u).scoreFromTally (((e.world n).state u).tallyVotes config source)
       ⟨root, .pending⟩ = .ok support)
     (discountOk : ((e.world n).state u).computeEmptySlotSupportDiscount config head source root =
       .ok discount)
@@ -2488,37 +3419,60 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     (receiverEpochOk : ((e.world k).state w).getCurrentStoreEpoch config = .ok receiverEpoch)
     (receiverNear : receiverEpoch.toNat ≤ (computeEpochAtSlot preset parent.slot).toNat + 2)
     (receiverLastOk : subChecked current 1 = .ok receiverLast)
-    (windowOk : ((e.world k).state w).getCommitteesBetweenSlots receiverHead.root first
+    (windowOk : ((e.world k).state w).getCommitteesBetweenSlots config receiverHead.root first
       receiverLast = .ok window)
-    (participantsOk : ((e.world k).state w).getCommitteesBetweenSlots receiverHead.root first
+    (participantsOk : ((e.world k).state w).getCommitteesBetweenSlots config receiverHead.root first
       beforeBlock = .ok participants)
-    (exit : WindowExitBoundWith ((e.world k).state w) source receiverHead.root first receiverLast
+    (exit : WindowExitBoundWith (config := config) ((e.world k).state w) source receiverHead.root first receiverLast
       exitAllowance)
     (absent : AnchorParentAbsent (e := e) time)
     -- From Gloas, honest registries must stay within the limit through `time`.
-    (registries : .glamsterdam ≤ fork → HonestRegistriesWithinLimit (e := e) time) :
+    (registries : .glamsterdam ≤ fork → HonestRegistriesWithinLimit (e := e) time)
+    -- From PQ the ring of attesting sets holds three epochs, written one epoch ahead.
+    (ringWindow : .pq ≤ fork → RingWindow preset)
+    -- From PQ the honest justified states' voters and their total read: an open premise (r886).
+    (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) time)
+    (pqWindows : .pq ≤ fork → config.CommitteeWindowsFit preset)
+    -- From PQ each behind shuffling source of the caller's windows advances to its epoch's start:
+    -- an open premise, whose route is the run-level epoch totality (r943, r955).
+    (callerAdvances : .pq ≤ fork →
+      ((e.world n).state u).ShufflingSourcesAdvance config head first receiverLast) :
     ((e.world k).state w).isAncestor
         ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩ ⟨root, .pending⟩ = .ok true ∨
       (∃ receiverMaximum sourceMaximum sourceScore,
-        ((e.world k).state w).computeCommitteeWeightBetweenSlots receiverHead.root state
+        ((e.world k).state w).computeCommitteeWeightBetweenSlots config receiverHead.root state
           first receiverLast = .ok receiverMaximum ∧
-        ((e.world k).state w).computeCommitteeWeightBetweenSlots receiverHead.root source
+        ((e.world k).state w).computeCommitteeWeightBetweenSlots config receiverHead.root source
           first receiverLast = .ok sourceMaximum ∧
         computeProposerScore config source = .ok sourceScore ∧
+        -- The weights count the voters of fork choice that the receiver reads in the source.
         sourceMaximum.toNat + sourceScore.toNat + shift <
           2 * Models.stake (fun v =>
-            if v ∈ ((unslashedActiveBalances source).map (·.1)).toFinset
+            if v ∈ (((((e.world k).state w).forkChoiceBalances config source).toOption.getD
+              []).map (·.1)).toFinset
             then balanceAt source v.toNat else 0)
-            {v ∈ ((e.world k).state w).supportersOf source ⟨root, .pending⟩ | v ∈ J} +
+            {v ∈ ((e.world k).state w).supportersOf config source ⟨root, .pending⟩ | v ∈ J} +
           Models.stake (fun v =>
-            if v ∈ ((unslashedActiveBalances source).map (·.1)).toFinset
+            if v ∈ (((((e.world k).state w).forkChoiceBalances config source).toOption.getD
+              []).map (·.1)).toFinset
             then balanceAt source v.toNat else 0)
-            {v ∈ ((e.world k).state w).parentVotersOf source participants block parent |
-              v ∈ J}) ∨
+            {v ∈ ((e.world k).state w).parentVotersOf config source participants block parent |
+              v ∈ J} +
+          -- From PQ the receiver may count fewer of the source's voters than the caller does.
+          --
+          -- The stake of those in its window is charged (`voterLossIn_le_windowTurnover`,
+          -- `voterLossIn_le_voterLossBound`).
+          2 * voterLossIn ((e.world n).state u) ((e.world k).state w) config source window) ∨
       HonestCollision (e := e) time ∨ HistoricalDirectSafetyEvidence (e := e) pre time := by
   classical
   set callerStore := (e.world n).state u
   set receiverStore := (e.world k).state w
+  -- From PQ the anchor, reached from genesis, is in the upgrade epoch or later (spec 11946ee99).
+  have upgraded : .pq ≤ fork →
+      config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot := by
+    intro pq
+    rw [anchorSlot]
+    exact pre.pqForkEpoch_le genesis pq
   -- The finalized prefixes form one family, or the runs from the anchor give evidence.
   rcases e.finalizedFamily_or_historical_evidence anchored start sound anchorSlot anchorBoundary
       slots bounded roots absent parameters genesis pre heldEarly enough terminal caller
@@ -2552,7 +3506,7 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
       positive ceiling registries absent caller receiver
       callerTime receiverTime
       (family w receiver k k le_rfl receiverTime) parentOk receiverParent firstOk receiverHeadOk
-      stateOk receiverLastOk windowOk nonempty maximumOk with
+      stateOk receiverLastOk windowOk nonempty maximumOk voterTotals with
     ⟨receiverMaximum, receiverMaximumOk⟩ | collision
   swap
   · exact .inr (.inr (.inl collision))
@@ -2635,13 +3589,33 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     exact receiverParent
   have callerDescends := Store.isAncestor_trans found parentFound headDescends
     rootParent
+  -- From PQ the caller reads each window from `first` to the receiver's last slot.
+  have callerReadExists : .pq ≤ fork → ∀ {a b : Slot}, first ≤ a → b ≤ receiverLast →
+      ∃ A, callerStore.getCommitteesBetweenSlots config callerHead.root a b = .ok A := by
+    intro pq a b aLow bHigh
+    -- The run starts before PQ and preserves the ring and its well-formed sets.
+    have early : g.fork < .pq := by rw [genesis.phase0]; decide
+    obtain ⟨headBlock, headKnown, -⟩ := Store.slot_le_of_isAncestor parentFound callerDescends
+    have anchorLe : anchorBlock.slot ≤ a := UInt64.le_trans
+      ((reached u caller n).anchorSlot_le (UInt64.le_of_eq anchorSlot) parentFound)
+      (UInt64.le_trans (UInt64.le_iff_toNat_le.mpr (by omega)) aLow)
+    exact (reached u caller n).getCommitteesBetweenSlots_exists_of_pq pq (ringWindow pq)
+      (pqWindows pq) anchorSlot
+      (pre.ringHolds (ringWindow pq).lookahead (ringWindow pq).three (.of_lt early _ _))
+      (pre.attestingSetsWellFormed (ringWindow pq).seedRoom (.of_lt early _))
+      ((reached u caller n).parentsBelow (UInt64.le_of_eq anchorSlot) callerAbsent)
+      (honestRegistries_of_gated registries u caller n callerTime).1 headKnown anchorLe currentOk
+      (UInt64.lt_of_le_of_lt bHigh finishLt) fun slot low high =>
+        callerAdvances pq slot (UInt64.le_trans aLow low) (UInt64.le_trans high bHigh)
   have agreeReads := fun {a b : Slot} (above : parent.slot ≤ a)
       (endNear : (computeEpochAtSlot preset b).toNat ≤
-        (computeEpochAtSlot preset parent.slot).toNat + 1) =>
+        (computeEpochAtSlot preset parent.slot).toNat + 1)
+      (aLow : first ≤ a) (bHigh : b ≤ receiverLast) =>
     committee_reads_agree minLookahead maxLookahead ring anchored anchorSlot
       start caller receiver callerReceiver parentFound receiverParentFound callerDescends
       receiverPending slotOk currentOk (by omega)
-      (by rw [receiverEpochEq]; exact receiverNear) above endNear sound
+      (by rw [receiverEpochEq]; exact receiverNear) above endNear ringWindow
+      fun pq _ _ => callerReadExists pq aLow bHigh
   -- The receiver's window reads every window inside it, as the caller does near the parent.
   have firstAbove : parent.slot ≤ first := UInt64.le_iff_toNat_le.mpr (by omega)
   have inside := fun {a b : Slot} (low : first ≤ a) (high : b ≤ receiverLast) =>
@@ -2652,18 +3626,61 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
   -- The caller's window, read by both heads.
   obtain ⟨wcParticipants, wcReceiver, -⟩ :=
     inside (UInt64.le_refl first) lastBefore
-  have wcCaller : callerStore.getCommitteesBetweenSlots callerHead.root first last =
-      .ok wcParticipants := by
-    rw [← agreeReads firstAbove (by
-      have := epoch_le_of_slot_le (preset := preset) last slot (by omega)
-      omega)]
-    exact wcReceiver
+  have lastNear : (computeEpochAtSlot preset last).toNat ≤
+      (computeEpochAtSlot preset parent.slot).toNat + 1 := by
+    have := epoch_le_of_slot_le (preset := preset) last slot (by omega)
+    omega
+  have wcCaller : callerStore.getCommitteesBetweenSlots config callerHead.root first last =
+      .ok wcParticipants :=
+    agreeReads firstAbove lastNear (UInt64.le_refl first) lastBefore _ wcReceiver
+  -- From PQ the receiver reads no voter of the source that the caller does not, since the caller's
+  -- epoch is not after the receiver's, and both read their voters with their window's weight.
+  have callerEpochLe : callerEpoch ≤ receiverEpoch := by
+    rw [← callerEpochEq, ← receiverEpochEq, UInt64.le_iff_toNat_le]
+    exact epoch_le_of_slot_le _ _ (by omega)
+  have receiverNonempty : first ≤ receiverLast := UInt64.le_trans nonempty lastBefore
+  have indicesIn : ∀ pq : .pq ≤ fork, ∀ ra,
+      receiverStore.getForkChoiceIndices config source pq = .ok ra →
+      ∃ ca, callerStore.getForkChoiceIndices config source pq = .ok ca ∧ ∀ v ∈ ra, v ∈ ca := by
+    intro pq ra raOk
+    obtain ⟨ca, caOk⟩ := forkChoiceIndices_of_weight pq nonempty maximumOk
+    exact ⟨ca, caOk, forkChoiceIndices_subset pq callerEpochOk receiverEpochOk callerEpochLe caOk
+      raOk⟩
+  -- So in the same committees the receiver counts no member that the caller does not.
+  have countedIn : ∀ P, receiverStore.countedMembers config source P ⊆
+      callerStore.countedMembers config source P := countedMembers_subset_of_indices indicesIn
+  -- The voters of the source that the caller counts and the receiver does not, in its window.
+  set lost := {v ∈ (((callerStore.forkChoiceBalances config source).toOption.getD []).map
+      (·.1)).toFinset | v ∈ window ∧
+        v ∉ (((receiverStore.forkChoiceBalances config source).toOption.getD []).map
+          (·.1)).toFinset} with hLost
+  -- A caller voter in the receiver's window is a voter that the receiver reads, or is lost.
+  have receiverOrLost : ∀ v, (∃ balances, callerStore.forkChoiceBalances config source =
+      .ok balances ∧ v ∈ (balances.map (·.1)).toFinset) → v ∈ window →
+      (∀ pq : .pq ≤ fork, ∃ indices,
+        receiverStore.getForkChoiceIndices config source pq = .ok indices ∧ v ∈ indices) ∨
+        v ∈ lost := by
+    intro v ⟨balances, read, listed⟩ inWindow
+    by_cases pq : .pq ≤ fork
+    · obtain ⟨ra, raOk⟩ := forkChoiceIndices_of_weight pq receiverNonempty sourceMaximumOk
+      by_cases inRa : v ∈ ra
+      · exact .inl fun _ => ⟨ra, raOk, inRa⟩
+      · refine .inr (Finset.mem_filter.mpr ⟨by simpa [read, Except.toOption] using listed,
+          inWindow, fun counted => inRa ?_⟩)
+        have receiverRead : receiverStore.forkChoiceBalances config source =
+            .ok (unslashedBalancesOf source (some ra)) := by
+          simp only [Store.forkChoiceBalances, pq, ↓reduceDIte]
+          rw [raOk]
+          rfl
+        simp only [receiverRead, Except.toOption, Option.getD_some, List.mem_toFinset] at counted
+        exact (Store.mem_unslashedBalancesOf registry counted).choose_spec.2.2
+    · exact .inl fun pq' => absurd pq' pq
   -- The caller's reads, in sets.
   obtain ⟨startSlot, advParticipants, I, firstStart, startCases, advOk, supportEq, supIn,
     equivocatorsIn, equivocators, apart, cover⟩ :=
     caller_margin_sets (UInt64.le_of_eq anchorSlot) (forward u caller n) callerAbsent
       minLookahead maxLookahead ring slotOk blockOk parentOk firstOk lastOk
-      headDescends callerNear registry aligned increment supportOk adversaryOk sound
+      headDescends callerNear registry aligned increment supportOk adversaryOk ringWindow
   have anchorEmpty := Store.getForkchoiceStore_equivocatingIndices anchored
   have equivocatorsDishonest : ∀ v ∈ I, v ∉ J := fun v member =>
     e.equivocatingIndices_honest slots
@@ -2671,19 +3688,21 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
   -- The Byzantine stake of a caller window is within its share.
   have byzantineOf : ∀ {low high : Slot} {A : Std.TreeSet ValidatorIndex},
       first ≤ low → high ≤ receiverLast →
-      callerStore.getCommitteesBetweenSlots callerHead.root low high = .ok A →
-      (low ≤ high ∨ Store.activeMembers source A = ∅) →
-      100 * stake (fun v => balanceAt source v.toNat) {v ∈ Store.activeMembers source A | v ∉ J} ≤
+      callerStore.getCommitteesBetweenSlots config callerHead.root low high = .ok A →
+      (low ≤ high ∨ callerStore.countedMembers config source A = ∅) →
+      100 * stake (fun v => balanceAt source v.toNat)
+          {v ∈ callerStore.countedMembers config source A | v ∉ J} ≤
         config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat *
-          stake (fun v => balanceAt source v.toNat) (Store.activeMembers source A) := by
+          stake (fun v => balanceAt source v.toNat) (callerStore.countedMembers config source A) := by
     intro low high A lowLe highLe read cases
     rcases cases with ordered | empty
     · have := reserve low high A lowLe ordered highLe read
       omega
     · simp [empty]
   -- The caller's discount is at most its honest parent voters.
-  have discountHonest := Store.le_honest_parentVotersOf_of_computeEmptySlotSupportDiscount
-    (J := J) blockOk parentOk firstOk beforeOk parentParticipantsOk discountOk aligned increment
+  have discountHonest := le_honest_parentVotersOf_of_counted
+    (J := J) blockOk parentOk firstOk beforeOk parentParticipantsOk discountOk
+    aligned increment
     (fun v member => e.equivocatingIndices_honest slots
       (fun a ha b hb => by simp [start a ha, anchorEmpty] at hb) n caller v member)
     ⟨by norm_num, byzantineOf (UInt64.le_refl first) (UInt64.le_trans beforeLast lastBefore)
@@ -2694,7 +3713,8 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
         rw [Store.getCommitteesBetweenSlots_of_gt (UInt64.not_le.mp ordered),
           Except.ok.injEq] at parentParticipantsOk
         subst parentParticipantsOk
-        rfl)⟩
+        ext v
+        simp [Store.mem_countedMembers])⟩
   -- The receiver's window weighs at most its first epochs, with the exit reserve if covered.
   obtain ⟨finish, members, finishLe, finishNear, membersOk, weightCases⟩ :=
     window_weight_le positive firstOk windowOk sourceMaximumOk exit
@@ -2703,68 +3723,133 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     omega)
   have parentSlotLe : parent.slot ≤ slot := UInt64.le_trans firstAbove slotAbove
   -- The new members of the receiver's window, read by both heads.
-  obtain ⟨xParticipants, xReceiver, -⟩ := inside slotAbove finishLe
-  have xCaller : callerStore.getCommitteesBetweenSlots callerHead.root slot finish =
-      .ok xParticipants := by
-    rw [← agreeReads parentSlotLe finishNear]
-    exact xReceiver
-  -- Honest caller supporters support the root at the receiver.
-  have supportersReach : {v ∈ callerStore.supportersOf source ⟨root, .pending⟩ | v ∈ J} ⊆
-      {v ∈ receiverStore.supportersOf source ⟨root, .pending⟩ | v ∈ J} := by
+  obtain ⟨xParticipants, xReceiver, xInWindow⟩ := inside slotAbove finishLe
+  have xCaller : callerStore.getCommitteesBetweenSlots config callerHead.root slot finish =
+      .ok xParticipants :=
+    agreeReads parentSlotLe finishNear slotAbove finishLe _ xReceiver
+  -- The receiver reads the adversary range and the parent's window as the caller does, inside its
+  -- window.
+  obtain ⟨advReceiverSet, advReceiver, advInWindow⟩ := inside firstStart lastBefore
+  have advSame : advReceiverSet = advParticipants := by
+    have read := agreeReads (UInt64.le_trans firstAbove firstStart) lastNear firstStart lastBefore
+      _ advReceiver
+    rw [advOk, Except.ok.injEq] at read
+    exact read.symm
+  subst advSame
+  have beforeNear : (computeEpochAtSlot preset beforeBlock).toNat ≤
+      (computeEpochAtSlot preset parent.slot).toNat + 1 := by
+    have := epoch_le_of_slot_le (preset := preset) beforeBlock last
+      (UInt64.le_iff_toNat_le.mp beforeLast)
+    omega
+  have parentSame : parentParticipants = participants := by
+    have read := agreeReads firstAbove beforeNear (UInt64.le_refl first)
+      (UInt64.le_trans beforeLast lastBefore) _ participantsOk
+    rw [parentParticipantsOk, Except.ok.injEq] at read
+    exact read
+  obtain ⟨parentWindowSet, parentWindowOk, parentInWindow⟩ :=
+    inside (UInt64.le_refl first) (UInt64.le_trans beforeLast lastBefore)
+  rw [participantsOk, Except.ok.injEq] at parentWindowOk
+  subst parentWindowOk
+  -- Honest caller supporters support the root at the receiver, or are lost.
+  have supportersReach : {v ∈ callerStore.supportersOf config source ⟨root, .pending⟩ | v ∈ J} ⊆
+      {v ∈ receiverStore.supportersOf config source ⟨root, .pending⟩ | v ∈ J} ∪ lost := by
     intro v member
     obtain ⟨supporter, honest⟩ := Finset.mem_filter.mp member
-    exact Finset.mem_filter.mpr ⟨main (caller_supporter_reaches sync slots admitted
-      votes fits prompt anchored sound anchorSlot anchorBoundary start family roots absent caller
-      receiver honest callerTime callerUpToDate slotOk beginOk timeEq headOk found parentFound
-      callerHeadDescends historicalFound historicalBelow callerEpochOk historicalNear
-      epochStartOk epochStartTimeOk historyCovers rootCovers atTime upToDate known finality
-      supporter), honest⟩
-  -- Honest caller parent voters support the root or vote for the parent at the receiver.
+    obtain ⟨balances, read, listed, -⟩ := Store.mem_supportersOf supporter
+    have inWindow := advInWindow v (Store.mem_countedMembers.mp (supIn supporter)).1
+    rcases receiverOrLost v ⟨balances, read, List.mem_toFinset.mpr listed⟩ inWindow with
+      voter | lostV
+    · obtain ⟨receiverBalances, receiverRead, receiverListed⟩ :=
+        honest_unslashedActive_of_checkpointState unslashed anchored start caller callerTime
+          sourceOk honest (supIn supporter) voter
+      exact Finset.mem_union_left _ (Finset.mem_filter.mpr ⟨main (caller_supporter_reaches sync
+        slots admitted votes fits prompt anchored sound anchorSlot anchorBoundary start family roots
+        absent caller receiver honest callerTime callerUpToDate slotOk beginOk timeEq headOk found
+        parentFound callerHeadDescends historicalFound historicalBelow callerEpochOk historicalNear
+        epochStartOk epochStartTimeOk historyCovers rootCovers atTime upToDate known finality
+        supporter receiverRead receiverListed upgraded), honest⟩)
+    · exact Finset.mem_union_right _ lostV
+  -- Honest caller parent voters support the root or vote for the parent at the receiver, or are
+  -- lost.
   have parentReach :
-      {v ∈ callerStore.parentVotersOf source parentParticipants block parent | v ∈ J} ⊆
-        {v ∈ receiverStore.supportersOf source ⟨root, .pending⟩ | v ∈ J} ∪
-          {v ∈ receiverStore.parentVotersOf source participants block parent | v ∈ J} := by
+      {v ∈ callerStore.parentVotersOf config source parentParticipants block parent | v ∈ J} ⊆
+        ({v ∈ receiverStore.supportersOf config source ⟨root, .pending⟩ | v ∈ J} ∪ lost) ∪
+          {v ∈ receiverStore.parentVotersOf config source participants block parent | v ∈ J} := by
     intro v member
     obtain ⟨voter, honest⟩ := Finset.mem_filter.mp member
-    rcases caller_parent_voter_reaches sync slots ring admitted votes fits prompt windows
-        anchored sound anchorSlot anchorBoundary start family roots absent caller receiver honest
-        callerTime callerUpToDate slotOk lastOk beginOk timeEq headOk found parentFound
-        callerHeadDescends historicalFound historicalBelow callerEpochOk historicalNear
-        epochStartOk epochStartTimeOk historyCovers rootCovers atTime upToDate known finality
-        receiverHeadOk receiverParent currentOk receiverEpochOk receiverNear receiverLastOk
-        firstOk beforeOk parentParticipantsOk participantsOk voter with
-      (supporter | parentVoter | justified) | collision
-    · exact Finset.mem_union_left _ (Finset.mem_filter.mpr ⟨supporter, honest⟩)
-    · exact Finset.mem_union_right _ (Finset.mem_filter.mpr ⟨parentVoter, honest⟩)
-    · exact absurd justified notJustified
-    · exact absurd collision notCollision
+    obtain ⟨inside', ⟨validator, validatorFound, unslashedV, activeV⟩, -⟩ :=
+      Store.mem_parentVotersOf.mp voter
+    have callerVoter := forkChoiceVoter_of_counted (store := callerStore) validatorFound unslashedV
+      activeV.1 activeV.2
+    rcases receiverOrLost v callerVoter (parentInWindow v (parentSame ▸ inside')) with
+      receiverVoter | lostV
+    · rcases caller_parent_voter_reaches sync slots ring admitted votes fits prompt windows
+          anchored sound anchorSlot anchorBoundary start family roots absent caller receiver honest
+          callerTime callerUpToDate slotOk lastOk beginOk timeEq headOk found parentFound
+          callerHeadDescends historicalFound historicalBelow callerEpochOk historicalNear
+          epochStartOk epochStartTimeOk historyCovers rootCovers atTime upToDate known finality
+          receiverHeadOk receiverParent currentOk receiverEpochOk receiverNear receiverLastOk
+          firstOk beforeOk parentParticipantsOk participantsOk voter receiverVoter upgraded with
+        (supporter | parentVoter | justified) | collision
+      · exact Finset.mem_union_left _
+          (Finset.mem_union_left _ (Finset.mem_filter.mpr ⟨supporter, honest⟩))
+      · exact Finset.mem_union_right _ (Finset.mem_filter.mpr ⟨parentVoter, honest⟩)
+      · exact absurd justified notJustified
+      · exact absurd collision notCollision
+    · exact Finset.mem_union_left _ (Finset.mem_union_right _ lostV)
   -- A caller supporter is no parent voter.
-  have callerApart : Disjoint {v ∈ callerStore.supportersOf source ⟨root, .pending⟩ | v ∈ J}
-      {v ∈ callerStore.parentVotersOf source parentParticipants block parent | v ∈ J} :=
+  have callerApart : Disjoint {v ∈ callerStore.supportersOf config source ⟨root, .pending⟩ | v ∈ J}
+      {v ∈ callerStore.parentVotersOf config source parentParticipants block parent | v ∈ J} :=
     Finset.disjoint_left.mpr fun v supporter voter =>
       not_parentVoter_of_supporter found parentFound parentBelow
         (Finset.mem_filter.mp supporter).1 (Finset.mem_filter.mp voter).1
-  have advIn := activeMembers_mono_of_window (source := source) advOk wcCaller firstStart
+  have advIn := countedMembers_mono_of_window (source := source) advOk wcCaller firstStart
     (UInt64.le_refl last)
   have parentIn :
-      {v ∈ callerStore.parentVotersOf source parentParticipants block parent | v ∈ J} ⊆
-        Store.activeMembers source wcParticipants := by
+      {v ∈ callerStore.parentVotersOf config source parentParticipants block parent | v ∈ J} ⊆
+        callerStore.countedMembers config source wcParticipants := by
     intro v member
-    obtain ⟨inside, ⟨validator, validatorFound, -, active⟩, -⟩ :=
-      Store.mem_parentVotersOf.mp (Finset.mem_filter.mp member).1
-    exact activeMembers_mono_of_window parentParticipantsOk wcCaller (UInt64.le_refl first)
-      beforeLast (Store.mem_activeMembers.mpr ⟨inside, validator, validatorFound, active⟩)
+    exact countedMembers_mono_of_window parentParticipantsOk wcCaller (UInt64.le_refl first)
+      beforeLast (Finset.filter_subset _ _ (Finset.mem_filter.mp member).1)
+  -- The adversary range is not empty: an empty one leaves no support, and the discount is at
+  -- most the honest parent voters, which the caller's maximum already weighs.
+  have wcLe := Store.stake_le_computeCommitteeWeightBetweenSlots_of_reads maximumOk
+    (W := callerStore.countedMembers config source wcParticipants) fun v member => by
+      obtain ⟨inside', ⟨validator, found, attesting⟩, voter⟩ := Store.mem_countedMembers.mp member
+      refine ⟨fun read readOk => ?_, validator, found, attesting,
+        fun pq indices indicesOk => ?_⟩
+      · rw [wcCaller, Except.ok.injEq] at readOk
+        exact readOk ▸ inside'
+      · obtain ⟨indices', read', inIndices⟩ := voter pq
+        rw [indicesOk, Except.ok.injEq] at read'
+        exact read' ▸ inIndices
+  have advOrdered : startSlot ≤ last := by
+    by_contra unordered
+    have empty : callerStore.countedMembers config source advReceiverSet = ∅ := by
+      have gt : last < startSlot := UInt64.not_le.mp unordered
+      rw [Store.getCommitteesBetweenSlots_of_gt gt, Except.ok.injEq] at advOk
+      subst advOk
+      ext v
+      simp [Store.mem_countedMembers]
+    have noSupport : stake (fun v => balanceAt source v.toNat)
+        (callerStore.supportersOf config source ⟨root, .pending⟩) = 0 := by
+      have none : callerStore.supportersOf config source ⟨root, .pending⟩ ⊆ ∅ := empty ▸ supIn
+      rw [Finset.subset_empty.mp none, stake_empty]
+    have parentLe := stake_mono (w := fun v => balanceAt source v.toNat) parentIn
+    rw [supportEq, noSupport] at margin
+    omega
   -- The reserves and the weight, with the exit reserve only when the receiver's window is longer.
   have currentNext : addChecked receiverLast 1 = .ok current :=
     addChecked_ok_iff.mpr ⟨by have := current.toNat_lt; simp only [UInt64.toNat_one]; omega,
       by simp only [UInt64.toNat_one]; omega⟩
   obtain ⟨X, reserveAdv, reserveV, weight⟩ := window_reserves_and_weight reserve
-    slotNext currentNext nonempty firstStart lastBefore startCases finishLe advOk wcCaller xCaller
+    slotNext currentNext nonempty firstStart lastBefore startCases (fun _ => advOrdered) finishLe
+    advOk wcCaller countedIn xCaller
     wcReceiver xReceiver membersOk
     (fun ordered _ => by
       obtain ⟨vParticipants, vReceiver, -⟩ := inside firstStart finishLe
-      exact ⟨vParticipants, (agreeReads (UInt64.le_trans firstAbove firstStart) finishNear) ▸
-        vReceiver⟩)
+      exact ⟨vParticipants, agreeReads (UInt64.le_trans firstAbove firstStart) finishNear
+        firstStart finishLe _ vReceiver⟩)
     maximumOk sourceMaximumOk weightCases
   -- An honest vote at the caller fixes the model's time of genesis for honest stores.
   have genesisEq : receiverStore.genesisTimeMs = genesisTimeMs := by
@@ -2783,15 +3868,21 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
       obtain ⟨-, -, -, message, -, latest, -⟩ := Store.mem_parentVotersOf.mp voterIn
       exact genesis_of_honest_latest votes fits anchored start caller receiver honest callerTime
         slotOk beginOk timeEq latest k
-  -- Honest new members of the receiver's window support the root there.
-  have newReach : {v ∈ Store.activeMembers source xParticipants \
-      Store.activeMembers source advParticipants | v ∈ J} ⊆
-        {v ∈ receiverStore.supportersOf source ⟨root, .pending⟩ | v ∈ J} := by
+  -- Honest new members of the caller's new window support the root at the receiver, or are lost.
+  have newReach : {v ∈ callerStore.countedMembers config source xParticipants \
+      callerStore.countedMembers config source advReceiverSet | v ∈ J} ⊆
+        {v ∈ receiverStore.supportersOf config source ⟨root, .pending⟩ | v ∈ J} ∪ lost := by
     intro v member
     obtain ⟨inX, honest⟩ := Finset.mem_filter.mp member
     have inXm := (Finset.mem_sdiff.mp inX).1
-    have active := honest_unslashedActive_of_checkpointState unslashed anchored start caller
-      callerTime sourceOk honest inXm
+    have callerVoter := honest_unslashedActive_of_checkpointState unslashed anchored start caller
+      callerTime sourceOk honest inXm (Store.mem_countedMembers.mp inXm).2.2
+    rcases receiverOrLost v callerVoter (xInWindow v (Store.mem_countedMembers.mp inXm).1) with
+      voter | lostV
+    swap
+    · exact Finset.mem_union_right _ lostV
+    obtain ⟨balances, read, listed⟩ := honest_unslashedActive_of_checkpointState unslashed
+      anchored start caller callerTime sourceOk honest inXm voter
     have receiverRing : ∀ headState,
         receiverStore.blockState receiverHead.root = .ok headState →
         (getCurrentEpoch headState).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
@@ -2802,22 +3893,33 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
       have := epoch_le_of_slot_le (preset := preset) parent.slot slot
         (UInt64.le_iff_toNat_le.mp parentSlotLe)
       omega
-    exact Finset.mem_filter.mpr ⟨main (receiver_window_member_reaches sync slots
-      admitted votes fits prompt windows anchored anchorSlot anchorBoundary start family roots
-      receiver honest beginOk timeEq rootCovers atTime upToDate genesisEq known finality
-      receiverHeadOk currentOk (UInt64.lt_of_le_of_lt finishLe finishLt) receiverRing xReceiver
-      active (Store.mem_activeMembers.mp inXm).1), honest⟩
-  -- The caller's surplus moves to the receiver's sets.
-  have surplus := source_surplus_of_sets (J := J) (w := fun v => balanceAt source v.toNat) half
-    (by rw [← supportEq]; exact margin) supIn equivocatorsIn apart equivocatorsDishonest cover
-    discountHonest reserveAdv reserveV advIn parentIn weight supportersReach parentReach newReach
-    callerApart
+    -- The window starts at the caller's slot, after the parent and so after the anchor.
+    have windowUpgraded : .pq ≤ fork →
+        config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset slot := fun pq =>
+      UInt64.le_trans (upgraded pq) (by
+        simpa only [computeEpochAtSlot, UInt64.le_iff_toNat_le, UInt64.toNat_div] using
+          Nat.div_le_div_right (UInt64.le_iff_toNat_le.mp (UInt64.le_trans
+            ((reached u caller n).anchorSlot_le (UInt64.le_of_eq anchorSlot) parentFound)
+            parentSlotLe)))
+    exact Finset.mem_union_left _ (Finset.mem_filter.mpr ⟨main (receiver_window_member_reaches
+      sync slots admitted votes fits prompt windows anchored anchorSlot anchorBoundary start
+      family roots receiver honest beginOk timeEq rootCovers atTime upToDate genesisEq known
+      finality receiverHeadOk currentOk (UInt64.lt_of_le_of_lt finishLe finishLt) receiverRing
+      xReceiver read listed (Store.mem_countedMembers.mp inXm).1 windowUpgraded), honest⟩)
+  -- The caller's surplus moves to the receiver's sets, with the lost voters charged.
+  have surplus := source_surplus_of_sets_lost (J := J) (w := fun v => balanceAt source v.toNat)
+    half (by rw [← supportEq]; exact margin) supIn equivocatorsIn apart equivocatorsDishonest
+    cover discountHonest reserveAdv reserveV advIn parentIn weight supportersReach parentReach
+    newReach callerApart
+  -- Every member of the receiver's sets is a voter of fork choice that the receiver reads.
   rw [stake_counted_eq fun v member => active_of_mem_supportersOf (Finset.mem_filter.mp member).1,
     stake_counted_eq fun v member => by
       obtain ⟨-, ⟨validator, validatorFound, unslashedV, activeV⟩, -⟩ :=
         Store.mem_parentVotersOf.mp (Finset.mem_filter.mp member).1
-      exact List.mem_toFinset.mpr
-        (mem_unslashedActiveBalances_of_found validatorFound activeV unslashedV)]
+      obtain ⟨balances, read, listed⟩ :=
+        forkChoiceVoter_of_counted validatorFound unslashedV activeV.1 activeV.2
+      simp only [read, Except.toOption, Option.getD_some]
+      exact listed]
   exact surplus
 
 /-- A caller's guarded margin for a block gives a receiver its own source surplus.
@@ -2858,14 +3960,14 @@ public theorem Execution.source_surplus_or_historical_evidence [DecidablePred (�
     (boostOk : computeProposerScore config source = .ok boost)
     (firstOk : addChecked parent.slot 1 = .ok first) (lastOk : subChecked slot 1 = .ok last)
     (beforeOk : subChecked block.slot 1 = .ok beforeBlock)
-    (maximumOk : ((e.world n).state u).computeCommitteeWeightBetweenSlots head source first last =
+    (maximumOk : ((e.world n).state u).computeCommitteeWeightBetweenSlots config head source first last =
       .ok maximum)
-    (parentParticipantsOk : ((e.world n).state u).getCommitteesBetweenSlots head first
+    (parentParticipantsOk : ((e.world n).state u).getCommitteesBetweenSlots config head first
       beforeBlock = .ok parentParticipants)
     {shift : ℕ} {support discount adversary : Gwei} (registry : source.RegistryWithinLimit)
     (aligned : EffectiveBalancesAligned source)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
-    (supportOk : ((e.world n).state u).scoreFromTally (((e.world n).state u).tallyVotes source)
+    (supportOk : ((e.world n).state u).scoreFromTally (((e.world n).state u).tallyVotes config source)
       ⟨root, .pending⟩ = .ok support)
     (discountOk : ((e.world n).state u).computeEmptySlotSupportDiscount config head source root =
       .ok discount)
@@ -2919,9 +4021,9 @@ public theorem Execution.source_surplus_or_historical_evidence [DecidablePred (�
     (receiverEpochOk : ((e.world k).state w).getCurrentStoreEpoch config = .ok receiverEpoch)
     (receiverNear : receiverEpoch.toNat ≤ (computeEpochAtSlot preset parent.slot).toNat + 2)
     (receiverLastOk : subChecked current 1 = .ok receiverLast)
-    (windowOk : ((e.world k).state w).getCommitteesBetweenSlots receiverHead.root first
+    (windowOk : ((e.world k).state w).getCommitteesBetweenSlots config receiverHead.root first
       receiverLast = .ok window)
-    (participantsOk : ((e.world k).state w).getCommitteesBetweenSlots receiverHead.root first
+    (participantsOk : ((e.world k).state w).getCommitteesBetweenSlots config receiverHead.root first
       beforeBlock = .ok participants)
     (exit : WindowExitBound (config := config) ((e.world k).state w) source receiverHead.root
       first receiverLast)
@@ -2929,26 +4031,34 @@ public theorem Execution.source_surplus_or_historical_evidence [DecidablePred (�
     ((e.world k).state w).isAncestor
         ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩ ⟨root, .pending⟩ = .ok true ∨
       (∃ receiverMaximum sourceMaximum sourceScore,
-        ((e.world k).state w).computeCommitteeWeightBetweenSlots receiverHead.root state
+        ((e.world k).state w).computeCommitteeWeightBetweenSlots config receiverHead.root state
           first receiverLast = .ok receiverMaximum ∧
-        ((e.world k).state w).computeCommitteeWeightBetweenSlots receiverHead.root source
+        ((e.world k).state w).computeCommitteeWeightBetweenSlots config receiverHead.root source
           first receiverLast = .ok sourceMaximum ∧
         computeProposerScore config source = .ok sourceScore ∧
         sourceMaximum.toNat + sourceScore.toNat + shift <
           2 * Models.stake (fun v =>
-            if v ∈ ((unslashedActiveBalances source).map (·.1)).toFinset
+            if v ∈ ((unslashedActiveList source).map (·.1)).toFinset
             then balanceAt source v.toNat else 0)
-            {v ∈ ((e.world k).state w).supportersOf source ⟨root, .pending⟩ | v ∈ J} +
+            {v ∈ ((e.world k).state w).supportersOf config source ⟨root, .pending⟩ | v ∈ J} +
           Models.stake (fun v =>
-            if v ∈ ((unslashedActiveBalances source).map (·.1)).toFinset
+            if v ∈ ((unslashedActiveList source).map (·.1)).toFinset
             then balanceAt source v.toNat else 0)
-            {v ∈ ((e.world k).state w).parentVotersOf source participants block parent |
+            {v ∈ ((e.world k).state w).parentVotersOf config source participants block parent |
               v ∈ J}) ∨
       -- The direct-safety evidence is relative to the anchor, and its drift counts from the anchor.
       --
       -- With enough churn since the anchor, it holds with no accountable key.
       HonestCollision (e := e) time ∨ HistoricalDirectSafetyEvidence (e := e) pre time := by
-  exact e.source_surplus_or_historical_evidence_with sync slots positive minLookahead maxLookahead
+  -- Before Gloas there is no PQ, and the receiver's voters are the unslashed active list.
+  have before : fork < .pq := Nat.lt_of_lt_of_le preGloas (by decide)
+  have notPq : ∀ pq : .pq ≤ fork, False := fun pq => absurd pq (Nat.not_le_of_lt before)
+  have voters : ((e.world k).state w).forkChoiceBalances config source =
+      .ok (unslashedActiveList source) := by
+    rw [Store.forkChoiceBalances_of_lt _ before, unslashedActiveBalances_ok
+      (AttestingSetHeld.of_lt before source _)]
+    rfl
+  have result := e.source_surplus_or_historical_evidence_with sync slots positive minLookahead maxLookahead
     ring admitted half votes fits prompt windows anchored sound anchorSlot anchorBoundary
     start caller callerUpToDate headNode slotOk beginOk timeEq blockOk parentOk sourceOk boostOk
     firstOk lastOk beforeOk maximumOk parentParticipantsOk registry aligned increment supportOk
@@ -2957,7 +4067,11 @@ public theorem Execution.source_surplus_or_historical_evidence [DecidablePred (�
     callerEpochOk historicalEpochOk near epochStartOk epochStartTimeOk historyCovers receiver
     atTime upToDate known finality receiverHeadOk receiverParent stateOk currentOk receiverEpochOk
     receiverNear receiverLastOk windowOk participantsOk exit absent
-    (fun gloas => absurd gloas (Nat.not_le_of_lt preGloas))
+    (fun gloas => absurd gloas (Nat.not_le_of_lt preGloas)) (fun pq => (notPq pq).elim)
+    (fun pq => (notPq pq).elim) (fun pq => (notPq pq).elim) (fun pq => (notPq pq).elim)
+  simp only [voters, Except.toOption, Option.getD_some, voterLossIn_of_lt before, Nat.mul_zero,
+    Nat.add_zero] at result
+  exact result
 
 /-- A caller margin with the window reserve has an honest supporter of the root. -/
 public theorem Execution.honest_vote_of_caller_margin [DecidablePred (· ∈ J)]
@@ -2968,8 +4082,6 @@ public theorem Execution.honest_vote_of_caller_margin [DecidablePred (· ∈ J)]
     {time : ℕ} {anchor : Store preset fork}
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
-    -- From PQ the attester records of the anchor state must be unique and follow activation.
-    (sound : Invariant anchorState)
     (start : ∀ w ∈ J, e.start w = anchor) {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ}
     {head root : Root} {source : BeaconState preset fork}
     {slot first last : Slot} {block parent : BeaconBlock preset fork} {boost maximum : Gwei}
@@ -2977,12 +4089,12 @@ public theorem Execution.honest_vote_of_caller_margin [DecidablePred (· ∈ J)]
     (blockOk : ((e.world n).state u).block root = .ok block)
     (parentOk : ((e.world n).state u).block block.parentRoot = .ok parent)
     (firstOk : addChecked parent.slot 1 = .ok first) (lastOk : subChecked slot 1 = .ok last)
-    (maximumOk : ((e.world n).state u).computeCommitteeWeightBetweenSlots head source first last =
+    (maximumOk : ((e.world n).state u).computeCommitteeWeightBetweenSlots config head source first last =
       .ok maximum)
     {shift : ℕ} {support discount adversary : Gwei} (registry : source.RegistryWithinLimit)
     (aligned : EffectiveBalancesAligned source)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
-    (supportOk : ((e.world n).state u).scoreFromTally (((e.world n).state u).tallyVotes source)
+    (supportOk : ((e.world n).state u).scoreFromTally (((e.world n).state u).tallyVotes config source)
       ⟨root, .pending⟩ = .ok support)
     (discountOk : ((e.world n).state u).computeEmptySlotSupportDiscount config head source root =
       .ok discount)
@@ -3007,7 +4119,9 @@ public theorem Execution.honest_vote_of_caller_margin [DecidablePred (· ∈ J)]
     (callerEpochOk : ((e.world n).state u).getCurrentStoreEpoch config = .ok callerEpoch)
     (historicalEpochOk : ((e.world n).state u).getBlockEpoch historical = .ok historicalEpoch)
     (near : callerEpoch.toNat ≤ historicalEpoch.toNat + 1)
-    (absent : AnchorParentAbsent (e := e) time) :
+    (absent : AnchorParentAbsent (e := e) time)
+    -- From PQ the ring of attesting sets holds three epochs, written one epoch ahead.
+    (ringWindow : .pq ≤ fork → RingWindow preset) :
     -- That supporter sent a vote, by the call, for a block above the root, before the call's slot.
     ∃ v ∈ J, ∃ i, (e.world i).time ≤ (e.world n).time ∧ ∃ m ∈ (e.world i).sent, ∃ data,
       (v, data) ∈ statements config checks anchorState anchorBlock m ∧ data.slot < slot ∧
@@ -3037,22 +4151,21 @@ public theorem Execution.honest_vote_of_caller_margin [DecidablePred (· ∈ J)]
   rw [historicalEq] at historicalParent
   have nearParent : (computeEpochAtSlot preset slot).toNat ≤
       (computeEpochAtSlot preset parent.slot).toNat + 1 := by omega
+  -- The adversary's window ends by the reserve's end.
+  have lastLe : last ≤ finish := e.previousSlot_le_of_time_le start caller reference
+    (callerTime.trans referenceTime) referenceUpToDate slotOk referenceSlotOk lastOk finishOk
   obtain ⟨startSlot, advParticipants, I, firstLe, ordered, advOk, supportEq, supIn, equivIn,
     equivAre, apart, cover⟩ := caller_margin_sets (UInt64.le_of_eq anchorSlot) reached
       (absent u caller n callerTime) minLookahead maxLookahead ring slotOk blockOk
       parentOk firstOk lastOk headDescends nearParent registry aligned increment supportOk
-      adversaryOk sound
+      adversaryOk ringWindow
   -- The reserve bounds the Byzantine stake of the adversary's window, which ends by `finish`.
-  --
-  -- The adversary's window ends by the reserve's end.
-  have lastLe : last ≤ finish := e.previousSlot_le_of_time_le start caller reference
-    (callerTime.trans referenceTime) referenceUpToDate slotOk referenceSlotOk lastOk finishOk
   have reserveAdv : stake (fun v => balanceAt source v.toNat)
-      (Store.activeMembers source advParticipants) = 0 ∨
+      (((e.world n).state u).countedMembers config source advParticipants) = 0 ∨
       100 * stake (fun v => balanceAt source v.toNat)
-        {v ∈ Store.activeMembers source advParticipants | v ∉ J} ≤
+        {v ∈ ((e.world n).state u).countedMembers config source advParticipants | v ∉ J} ≤
       config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat *
-        stake (fun v => balanceAt source v.toNat) (Store.activeMembers source advParticipants) := by
+        stake (fun v => balanceAt source v.toNat) (((e.world n).state u).countedMembers config source advParticipants) := by
     rcases ordered with ordered | empty
     · have bound := reserve startSlot last advParticipants firstLe ordered lastLe advOk
       exact .inr (by omega)
@@ -3075,20 +4188,20 @@ public theorem Execution.honest_vote_of_caller_margin [DecidablePred (· ∈ J)]
   -- Without an honest supporter, the Byzantine supporters are paid by the adversary.
   --
   -- So the adversary pays for every supporter, against the margin.
-  have supporter : ∃ v ∈ ((e.world n).state u).supportersOf source ⟨root, .pending⟩, v ∈ J := by
+  have supporter : ∃ v ∈ ((e.world n).state u).supportersOf config source ⟨root, .pending⟩, v ∈ J := by
     by_contra none
-    have noHonest : {v ∈ ((e.world n).state u).supportersOf source ⟨root, .pending⟩ | v ∉ J} =
-        ((e.world n).state u).supportersOf source ⟨root, .pending⟩ :=
+    have noHonest : {v ∈ ((e.world n).state u).supportersOf config source ⟨root, .pending⟩ | v ∉ J} =
+        ((e.world n).state u).supportersOf config source ⟨root, .pending⟩ :=
       Finset.filter_true_of_mem fun v member honest => none ⟨v, member, honest⟩
     have byzantine := ForkChoice.byzantine_support_add_le (w := fun v => balanceAt source v.toNat)
       (J := J) supIn equivIn apart dishonest
     rw [noHonest, ← supportEq] at byzantine
     have byzLe : stake (fun v => balanceAt source v.toNat)
-        {v ∈ Store.activeMembers source advParticipants | v ∉ J} ≤
-        stake (fun v => balanceAt source v.toNat) (Store.activeMembers source advParticipants) :=
+        {v ∈ ((e.world n).state u).countedMembers config source advParticipants | v ∉ J} ≤
+        stake (fun v => balanceAt source v.toNat) (((e.world n).state u).countedMembers config source advParticipants) :=
       stake_mono (Finset.filter_subset _ _)
     generalize config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat *
-      stake (fun v => balanceAt source v.toNat) (Store.activeMembers source advParticipants) = P
+      stake (fun v => balanceAt source v.toNat) (((e.world n).state u).countedMembers config source advParticipants) = P
       at cover reserveAdv
     rcases reserveAdv with zero | reserveAdv <;> omega
   obtain ⟨v, member, honest⟩ := supporter

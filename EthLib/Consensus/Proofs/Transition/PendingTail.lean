@@ -4,7 +4,6 @@ public import EthLib.Consensus.Proofs.Transition.FfgStake
 public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 public import EthLib.Consensus.Proofs.Transition.RunKept
 import EthLib.Consensus.Proofs.Transition.ActiveKept
-import EthLib.Consensus.Proofs.Transition.PqSeatWrites
 
 /-!
 # Proofs: registry entries past a boundary stay pending through slots and blocks
@@ -192,280 +191,18 @@ private theorem pendingTail_updateRegistryEntryElectra {config : Config}
       beq_iff_eq] at eligible
     apply pendingTail_setValidatorAt_of found (liftAccessor_ok.mp rest) (fun entry => ?_) tail
     have beyond := entry.1
-    exact False.elim (UInt64.not_lt.mpr (UInt64.le_trans eligible.2.1 finalized) beyond)
+    exact False.elim (UInt64.not_lt.mpr (UInt64.le_trans eligible.1 finalized) beyond)
   · cases rest; exact tail
 
-/-- From PQ, a refill candidate is active at the current epoch, so it has an activation epoch. -/
-private theorem activation_ne_of_isRefillCandidate {state : BeaconState preset fork}
-    {pq : .pq ≤ fork} {index : ValidatorIndex} {v : Validator}
-    (candidate : isRefillCandidate state pq index = true)
-    (found : state.validators.data[index.toNat]? = some v) :
-    v.activationEpoch ≠ FAR_FUTURE_EPOCH := by
-  unfold isRefillCandidate at candidate
-  rw [found] at candidate
-  simp only [Bool.and_eq_true] at candidate
-  exact Internal.assigned_of_active candidate.2
-
-/-- From PQ, a seat booking keeps the tail when its entering validator is not in it.
-
-An entering validator not yet activated must be eligible by the epoch.
-
-So the entering validator is not in the tail, and the booking writes no other validator. -/
-private theorem pendingTail_moveToAttestingSet {config : Config} {pq : .pq ≤ fork}
-    {state after : BeaconState preset fork} {index : ValidatorIndex} {amount : Gwei}
-    {booked : Epoch} {count : Nat} {epoch : Epoch}
-    (run : moveToAttestingSet config state pq index amount = .ok (after, booked))
-    (gate : ∀ v, getValidator state index = .ok v → v.activationEpoch = FAR_FUTURE_EPOCH →
-      v.activationEligibilityEpoch ≤ epoch)
-    (tail : PendingTail count epoch state) : PendingTail count epoch after := by
-  unfold moveToAttestingSet at run
-  obtain ⟨⟨churned, _⟩, churnOk, run⟩ := bind_ok_iff.mp run
-  obtain ⟨churn, out⟩ := computeConsolidationEpochAndUpdateChurn_steps churnOk
-  cases out
-  dsimp only at run
-  obtain ⟨v, found, run⟩ := bind_ok_iff.mp run
-  split at run
-  · rename_i far
-    simp only [beq_iff_eq] at far
-    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
-    obtain ⟨_, set, rfl, -⟩ := run
-    have low := gate v found far
-    rw [setValidator_eq_setValidatorAt] at set
-    rw [getValidator_eq_getValidatorAt] at found
-    exact pendingTail_setValidatorAt_of found set
-      (fun entry => absurd low (UInt64.not_le.mpr entry.1)) (pendingTail_of_validators rfl tail)
-  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at run
-    obtain ⟨rfl, -⟩ := run
-    exact pendingTail_of_validators rfl tail
-
-/-- From PQ, a replacement keeps the tail as the booking of its entering validator does.
-
-The replaced validator's record changes, and no validator. -/
-private theorem pendingTail_replaceAttestingValidator {config : Config} {pq : .pq ≤ fork}
-    {state after : BeaconState preset fork} {replaced index : ValidatorIndex} {amount : Gwei}
-    {count : Nat} {epoch : Epoch}
-    (run : replaceAttestingValidator config state pq replaced index amount = .ok after)
-    (gate : ∀ v, getValidator state index = .ok v → v.activationEpoch = FAR_FUTURE_EPOCH →
-      v.activationEligibilityEpoch ≤ epoch)
-    (tail : PendingTail count epoch state) : PendingTail count epoch after := by
-  unfold replaceAttestingValidator at run
-  obtain ⟨⟨moved, _⟩, movedOk, run⟩ := bind_ok_iff.mp run
-  have movedTail := pendingTail_moveToAttestingSet movedOk gate tail
-  dsimp only at run
-  split at run
-  · split at run
-    · simp only [pure, Except.pure, Except.ok.injEq] at run
-      subst run
-      exact pendingTail_of_validators rfl movedTail
-    · simp only [throw, throwThe, MonadExceptOf.throw, reduceCtorEq] at run
-  · simp only [throw, throwThe, MonadExceptOf.throw, reduceCtorEq] at run
-
-/-- A seat write leaves each validator with no activation as it found it.
-
-It had no activation before, with the same eligibility. -/
-private def Unbooked (s t : BeaconState preset fork) : Prop :=
-  ∀ (i : Nat) (v : Validator), t.validators.data[i]? = some v →
-    v.activationEpoch = FAR_FUTURE_EPOCH →
-      ∃ u, s.validators.data[i]? = some u ∧ u.activationEpoch = FAR_FUTURE_EPOCH ∧
-        u.activationEligibilityEpoch = v.activationEligibilityEpoch
-
-private theorem Unbooked.refl (s : BeaconState preset fork) : Unbooked s s :=
-  fun _ v read far => ⟨v, read, far, rfl⟩
-
-private theorem Unbooked.trans {s m t : BeaconState preset fork} (one : Unbooked s m)
-    (two : Unbooked m t) : Unbooked s t := fun i v read far => by
-  obtain ⟨w, mid, wFar, wElig⟩ := two i v read far
-  obtain ⟨u, first, uFar, uElig⟩ := one i w mid wFar
-  exact ⟨u, first, uFar, uElig.trans wElig⟩
-
-/-- A seat booking changes no validator but its activation, from `FAR_FUTURE_EPOCH`. -/
-private theorem unbooked_moveToAttestingSet {config : Config} {pq : .pq ≤ fork}
-    {state after : BeaconState preset fork} {index : ValidatorIndex} {amount : Gwei}
-    {epoch : Epoch} (run : moveToAttestingSet config state pq index amount = .ok (after, epoch)) :
-    Unbooked state after := fun i v read far => by
-  obtain ⟨-, -, size, each⟩ := moveToAttestingSet_activation run
-  have inside : i < state.validators.data.size :=
-    size ▸ (Array.getElem?_eq_some_iff.mp read).1
-  obtain ⟨w, later, back, change⟩ := each i _ (Array.getElem?_eq_getElem inside)
-  rw [read] at later
-  cases later
-  refine ⟨_, Array.getElem?_eq_getElem inside, ?_, by rw [← back]⟩
-  rcases change with same | ⟨was, -⟩
-  · exact same ▸ far
-  · exact was
-
-/-- A replacement changes validators only as the booking of the entering validator does. -/
-private theorem unbooked_replaceAttestingValidator {config : Config} {pq : .pq ≤ fork}
-    {state after : BeaconState preset fork} {replaced index : ValidatorIndex} {amount : Gwei}
-    (run : replaceAttestingValidator config state pq replaced index amount = .ok after) :
-    Unbooked state after := by
-  unfold replaceAttestingValidator at run
-  obtain ⟨⟨moved, _⟩, movedOk, run⟩ := bind_ok_iff.mp run
-  have first := unbooked_moveToAttestingSet movedOk
-  dsimp only at run
-  split at run
-  · split at run
-    · simp only [pure, Except.pure, Except.ok.injEq] at run
-      subst run
-      exact first
-    · simp only [throw, throwThe, MonadExceptOf.throw, reduceCtorEq] at run
-  · simp only [throw, throwThe, MonadExceptOf.throw, reduceCtorEq] at run
-
-/-- A validator with a seat has an attester record. -/
-private theorem mem_attesterIndices_of_hasSeat {state : BeaconState preset fork}
-    {pq : .pq ≤ fork} {index : ValidatorIndex}
-    (seat : hasSeat state pq index = true) : index ∈ getAttesterIndices state pq := by
-  unfold hasSeat at seat
-  split at seat
-  · rename_i record _ found _
-    unfold getAttesterRecord? at found
-    have member := Array.mem_of_find?_eq_some found
-    have named := Array.find?_some found
-    simp only [beq_iff_eq] at named
-    exact List.mem_map.mpr ⟨record, Array.mem_toList_iff.mpr member, named⟩
-  · cases seat
-
-/-- From PQ, the seat updates keep a tail at or past the finalized epoch.
-
-A newcomer with no activation holds no seat and is no refill candidate, which is active.
-
-So it is eligible for activation, by the finalized epoch, and not in the tail. -/
-private theorem pendingTail_processSeatUpdates {config : Config} {pq : .pq ≤ fork}
-    {state after : BeaconState preset fork} {count : Nat} {epoch : Epoch}
-    (run : processSeatUpdates config state pq = .ok after)
-    (finalized : state.finalizedCheckpoint.epoch ≤ epoch)
-    (tail : PendingTail count epoch state) : PendingTail count epoch after := by
-  unfold processSeatUpdates at run
-  obtain ⟨_, _, run⟩ := bind_ok_iff.mp run
-  split at run
-  · cases run
-    exact tail
-  obtain ⟨_, _, run⟩ := bind_ok_iff.mp run
-  obtain ⟨seated, seatedOk, replacedOk⟩ := bind_ok_iff.mp run
-  -- A newcomer not yet activated was eligible by the finalized epoch, in every later state.
-  have gate {mid : BeaconState preset fork} {index : ValidatorIndex}
-      (member : index ∈ (getTopSeatCandidates config state pq).filter
-        (!(getSeatHolders state pq).contains ·))
-      (unbooked : Unbooked state mid) :
-      ∀ v, getValidator mid index = .ok v → v.activationEpoch = FAR_FUTURE_EPOCH →
-        v.activationEligibilityEpoch ≤ epoch := by
-    intro v found far
-    obtain ⟨top, outside⟩ := List.mem_filter.mp member
-    simp only [Bool.not_eq_eq_eq_not, Bool.not_true] at outside
-    unfold getTopSeatCandidates at top
-    have candidate := (List.mem_filter.mp (List.mem_mergeSort.mp (List.mem_of_mem_take top))).2
-    obtain ⟨u, read, uFar, uElig⟩ := unbooked _ v (getValidator_eq_ok_iff.mp found) far
-    unfold isSeatCandidate at candidate
-    rw [read] at candidate
-    simp only [Bool.and_eq_true, Bool.or_eq_true] at candidate
-    obtain ⟨-, (seat | refill) | ⟨-, eligible⟩⟩ := candidate
-    · have held : index ∈ getSeatHolders state pq :=
-        List.mem_filter.mpr ⟨mem_attesterIndices_of_hasSeat seat, seat⟩
-      rw [List.contains_iff_mem.mpr held] at outside
-      cases outside
-    · exact absurd uFar (activation_ne_of_isRefillCandidate refill read)
-    · simp only [isEligibleForActivation, Bool.and_eq_true, decide_eq_true_eq] at eligible
-      exact uElig ▸ UInt64.le_trans eligible.1 finalized
-  let P := fun mid : BeaconState preset fork => PendingTail count epoch mid ∧ Unbooked state mid
-  have first : P seated := by
-    refine foldlM_ok_invariant_of_mem P (fun mid index next member held step => ?_)
-      ⟨tail, .refl _⟩ seatedOk
-    obtain ⟨_, _, step⟩ := bind_ok_iff.mp step
-    obtain ⟨⟨moved, _⟩, movedOk, step⟩ := bind_ok_iff.mp step
-    cases step
-    exact ⟨pendingTail_moveToAttestingSet movedOk
-      (gate (List.mem_of_mem_take member) held.2) held.1,
-      held.2.trans (unbooked_moveToAttestingSet movedOk)⟩
-  refine (foldlM_ok_invariant_of_mem P (fun mid entry next member held step => ?_) first
-    replacedOk).1
-  obtain ⟨index, replaced⟩ := entry
-  obtain ⟨_, _, step⟩ := bind_ok_iff.mp step
-  exact ⟨pendingTail_replaceAttestingValidator step
-    (gate (List.mem_of_mem_drop (List.of_mem_zip member).1) held.2) held.1,
-    held.2.trans (unbooked_replaceAttestingValidator step)⟩
-
-/-- From PQ, an unseated entrant exits, which writes only its exit and withdrawable epochs. -/
-private theorem pendingTail_exitUnseatedEntrants {config : Config} {pq : .pq ≤ fork}
-    {state after : BeaconState preset fork} {count : Nat} {epoch : Epoch}
-    (run : exitUnseatedEntrants config state pq = .ok after)
-    (tail : PendingTail count epoch state) : PendingTail count epoch after := by
-  unfold exitUnseatedEntrants at run
-  refine foldlM_ok_invariant (PendingTail count epoch) (fun u position v held step => ?_) tail run
-  obtain ⟨w, found, step⟩ := bind_ok_iff.mp step
-  -- A validator already exiting is kept.
-  split at step
-  · cases step
-    exact held
-  -- The test for an unregistered entrant reads the state and writes nothing.
-  have exitOrKeep : ∀ unregistered : Bool,
-      (if (unregistered || isEligibleForActivation u w) = true then do
-          let withdrawableEpoch ←
-            liftArith (addChecked (getCurrentEpoch state)
-              config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY)
-          u.setValidatorAt position
-            { w with exitEpoch := getCurrentEpoch state, withdrawableEpoch }
-        else pure u) = .ok v → PendingTail count epoch v := by
-    intro unregistered computed
-    split at computed
-    · obtain ⟨_, -, set⟩ := bind_ok_iff.mp computed
-      exact pendingTail_setValidatorAt found set rfl rfl held
-    · cases computed
-      exact held
-  dsimp only at step
-  split at step
-  · obtain ⟨_, -, step⟩ := bind_ok_iff.mp step
-    exact exitOrKeep _ step
-  · exact exitOrKeep _ step
-
-/-- From PQ, the seat pass keeps a tail at or past the finalized epoch.
-
-The prune writes only the records.
-
-The seat updates activate no tail entry, and the unseated entrants keep their activation fields.
+/-- From Electra, PQ included, the registry fold preserves a tail beyond the finalized boundary.
 -/
-private theorem pendingTail_seatPass {config : Config} {pq : .pq ≤ fork}
-    {state pruned seated after : BeaconState preset fork} {count : Nat} {epoch : Epoch}
-    (prunedOk : pruneAttesterRecords state pq = .ok pruned)
-    (seatedOk : processSeatUpdates config pruned pq = .ok seated)
-    (exited : exitUnseatedEntrants config seated pq = .ok after)
-    (finalized : state.finalizedCheckpoint.epoch ≤ epoch) (tail : PendingTail count epoch state) :
-    PendingTail count epoch after := by
-  obtain ⟨_, rfl⟩ := pruneAttesterRecords_eq prunedOk
-  exact pendingTail_exitUnseatedEntrants exited
-    (pendingTail_processSeatUpdates seatedOk finalized (pendingTail_of_validators rfl tail))
-
-/-- From PQ, the registry updates keep a tail at or past the finalized epoch.
-
-From PQ they are the pass alone, which queues eligibility after the epoch and activates no one.
-
-The seat pass is its own stage, after the pending consolidations. -/
-private theorem pendingTail_processRegistryUpdatesPq {config : Config} (pq : .pq ≤ fork)
-    {state after : BeaconState preset fork} {count : Nat} {epoch : Epoch}
-    (run : processRegistryUpdates config state = .ok after)
-    (boundary : epoch ≤ getCurrentEpoch state)
-    (finalized : state.finalizedCheckpoint.epoch ≤ epoch) (tail : PendingTail count epoch state) :
-    PendingTail count epoch after :=
-  (foldlM_ok_invariant
-    (fun s => PendingTail count epoch s ∧ s.slot = state.slot ∧
-      s.finalizedCheckpoint = state.finalizedCheckpoint)
-    (fun _ _ _ before ok => by
-      have frame := frame_updateRegistryEntryElectra ok
-      refine ⟨pendingTail_updateRegistryEntryElectra ok ?_ ?_ before.1,
-        frame.slot.trans before.2.1, frame.finalized.trans before.2.2⟩
-      · simpa only [getCurrentEpoch, before.2.1] using boundary
-      · simpa only [before.2.2] using finalized)
-    ⟨tail, rfl, rfl⟩ (processRegistryUpdates_ok_of_pq pq run)).1
-
-/-- The actual Electra registry fold preserves a tail beyond the finalized boundary. -/
 private theorem pendingTail_processRegistryUpdatesElectra {config : Config}
     {state after : BeaconState preset fork} {count : Nat} {epoch : Epoch}
     (electra : .pectra ≤ fork) (run : processRegistryUpdates config state = .ok after)
     (boundary : epoch ≤ getCurrentEpoch state)
     (finalized : state.finalizedCheckpoint.epoch ≤ epoch) (tail : PendingTail count epoch state) :
     PendingTail count epoch after := by
-  by_cases pq : .pq ≤ fork
-  · exact pendingTail_processRegistryUpdatesPq pq run boundary finalized tail
-  have result := processRegistryUpdates_invariant_of_electra electra (Nat.lt_of_not_le pq)
+  have result := processRegistryUpdates_invariant_of_electra electra
     (fun s => PendingTail count epoch s ∧ s.slot = state.slot ∧
       s.finalizedCheckpoint = state.finalizedCheckpoint)
     (fun _ _ s i t before ok => by
@@ -582,7 +319,8 @@ private theorem pendingTail_applyPendingDeposit {config : Config} {checks : Sign
     (run : applyPendingDeposit config checks state deposit = .ok after)
     (finite : epoch < FAR_FUTURE_EPOCH) (tail : PendingTail count epoch state) :
     PendingTail count epoch after := by
-  rcases applyPendingDeposit_cases run with rfl | ⟨_, run⟩ | ⟨_, _, added, rfl | registered⟩
+  rcases applyPendingDeposit_cases run with rfl | ⟨_, run⟩ |
+    ⟨_, _, added, rfl | registered | exited⟩
   · exact tail
   · exact pendingTail_of_validators (congrArg (·.data) (increaseBalance_validators run)) tail
   · exact pendingTail_addValidator added finite tail
@@ -590,6 +328,12 @@ private theorem pendingTail_applyPendingDeposit {config : Config} {checks : Sign
   · obtain ⟨_, _, _, rfl⟩ := registered
     have addedTail := pendingTail_addValidator added finite tail
     exact pendingTail_of_validators rfl addedTail
+  -- From PQ an exit at once writes only the exit fields of the new entry.
+  · obtain ⟨_, _, _, -, -, read, -, written⟩ := exited
+    rw [getValidator_eq_getValidatorAt] at read
+    rw [setValidator_eq_setValidatorAt] at written
+    exact pendingTail_setValidatorAt read written rfl rfl
+      (pendingTail_addValidator added finite tail)
 
 /-- Both deposit rules preserve pending activation fields, including a newly appended entry. -/
 private theorem pendingTail_applyDeposit {config : Config} {checks : SignatureChecks}
@@ -880,16 +624,15 @@ private theorem frame_epochStage {config : Config} {checks : SignatureChecks}
     ⟨other, payments, participation, deposits⟩ run
   exact ⟨frame.slot, frame.finalized⟩
 
-/-- Every stage other than the registry and the seat pass preserves the pending tail. -/
+/-- Every stage other than the registry updates preserves the pending tail. -/
 private theorem pendingTail_epochStage {config : Config} {checks : SignatureChecks}
     {stage : EpochStage} {source after : BeaconState preset fork} {count : Nat} {epoch : Epoch}
     (run : EpochStage.action config checks stage source = .ok after)
-    (other : stage ≠ .registry ∧ stage ≠ .seats) (finite : epoch < FAR_FUTURE_EPOCH)
+    (other : stage ≠ .registry) (finite : epoch < FAR_FUTURE_EPOCH)
     (tail : PendingTail count epoch source) : PendingTail count epoch after := by
   have edge := EpochStage.action_cases.mp run
   cases stage
-  case registry => exact absurd rfl other.1
-  case seats => exact absurd rfl other.2
+  case registry => exact absurd rfl other
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
@@ -915,12 +658,12 @@ private theorem pendingTail_epochStage {config : Config} {checks : SignatureChec
     exact pendingTail_of_validators
       (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩)) tail
 
-/-- A schedule without the registry updates and the seat pass transports the pending tail. -/
+/-- A schedule without the registry updates transports the pending tail. -/
 private theorem pendingTail_epochTrace {config : Config} {checks : SignatureChecks}
     {stages : List EpochStage} {source after : BeaconState preset fork}
     {count : Nat} {epoch : Epoch}
     (trace : EpochTrace (EpochStage.action config checks) stages source after)
-    (other : ∀ stage ∈ stages, stage ≠ .registry ∧ stage ≠ .seats)
+    (other : ∀ stage ∈ stages, stage ≠ .registry)
     (finite : epoch < FAR_FUTURE_EPOCH)
     (tail : PendingTail count epoch source) : PendingTail count epoch after :=
   trace.transport
@@ -929,13 +672,11 @@ private theorem pendingTail_epochTrace {config : Config} {checks : SignatureChec
     (fun stage member _ _ run holds =>
       pendingTail_epochStage run (other stage member) finite holds) tail
 
-/-- The actual epoch prefix keeps the registry and slot, including the reward stages.
-
-From PQ the reserve rewards only credit balances. -/
+/-- The actual epoch prefix keeps the registry and slot, including the reward stages. -/
 private theorem epochPrefix_kept {config : Config} {checks : SignatureChecks}
     {source ready : BeaconState preset fork}
     (beforeRegistry : EpochTrace (EpochStage.action config checks)
-      [.justification, .inactivity, .rewards, .reserveRewards] source ready) :
+      [.justification, .inactivity, .rewards] source ready) :
     ready.validators = source.validators ∧ ready.slot = source.slot := by
   apply beforeRegistry.transport
     (fun (s t : BeaconState preset fork) => t.validators = s.validators ∧ t.slot = s.slot)
@@ -946,19 +687,11 @@ private theorem epochPrefix_kept {config : Config} {checks : SignatureChecks}
   intro stage member s t run
   have edge := EpochStage.action_cases.mp run
   simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-  rcases member with rfl | rfl | rfl | rfl
-  case inr.inr.inr =>
-    simp only [EpochStage.Edge] at edge
-    split at edge
-    · exact processReserveRewards_rel (fun s t => t.validators = s.validators ∧ t.slot = s.slot)
-        (fun _ => ⟨rfl, rfl⟩) (fun one two => ⟨two.1.trans one.1, two.2.trans one.2⟩)
-        (fun h => ⟨increaseBalance_validators h, by
-          obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp h; rfl⟩) edge
-    · subst edge; exact ⟨rfl, rfl⟩
+  rcases member with rfl | rfl | rfl
   all_goals first
     | rw [processRewardsAndPenalties_frame edge]; exact ⟨rfl, rfl⟩
     | exact ⟨edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩,
-        (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.2⟩
+        (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.2⟩
 
 /-- Every stage after justification preserves the finalized checkpoint exactly. -/
 private theorem finalized_epochTrace {config : Config} {checks : SignatureChecks}
@@ -993,24 +726,8 @@ private theorem pendingTail_processEpoch
     simpa only [same] using finalized
   have registeredTail :=
     pendingTail_processRegistryUpdates registry readyBound readyFinalized readyTail
-  -- The suffix is cut at the seat pass, which reads the finalized epoch.
-  change EpochTrace _ ([.slashings, .eth1Reset, .pendingDeposits, .pendingConsolidations] ++
-    .seats :: (EpochStage.middleStages ++ EpochStage.tailStages)) registered after at suffix
-  obtain ⟨consolidated, seatedState, middle, seatsOk, rest⟩ := EpochTrace.cut.mp suffix
-  have consolidatedTail := pendingTail_epochTrace middle (by simp) finite registeredTail
-  have seatsFinalized := finalized_epochTrace
-    (EpochTrace.cons seatsOk rest)
-    (by simp [EpochStage.middleStages, EpochStage.tailStages])
-  have seatedTail : PendingTail count boundEpoch seatedState := by
-    have edge := EpochStage.action_cases.mp seatsOk
-    simp only [EpochStage.Edge] at edge
-    split at edge
-    · obtain ⟨_, _, prunedOk, placedOk, exited⟩ := edge
-      exact pendingTail_seatPass prunedOk placedOk exited
-        (by simpa only [seatsFinalized] using finalized) consolidatedTail
-    · exact edge ▸ consolidatedTail
-  exact pendingTail_epochTrace rest
-    (by simp [EpochStage.middleStages, EpochStage.tailStages]) finite seatedTail
+  exact pendingTail_epochTrace suffix
+    (by simp [EpochStage.middleStages, EpochStage.tailStages]) finite registeredTail
 
 /-- Reduce a slot step to its cache, optional epoch and final slot write. -/
 private theorem advanceSlot_transport {config : Config} {checks : SignatureChecks}
@@ -1140,7 +857,7 @@ theorem pendingTailRun_processBlock {config : Config} {checks : SignatureChecks}
     (ok : processBlock config checks engine s block = .ok t) : PendingTailRun count epoch s t := by
   have frame := frame_processBlock ok
   refine ⟨(runKept_processBlock ok).later, fun inv =>
-    ⟨frame.invariant inv fun pq => (inv.records pq).of_processBlock ok, ?_,
+    ⟨frame.invariant inv, ?_,
       fun _ _ tail => pendingTail_processBlock ok finite tail⟩⟩
   rw [frame.finalized]
   exact UInt64.le_refl _

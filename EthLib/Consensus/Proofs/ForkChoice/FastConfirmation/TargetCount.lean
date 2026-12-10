@@ -2,8 +2,9 @@ module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Sets
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.TargetVotes
+public import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
 public import EthLib.Consensus.Proofs.ForkChoice.VoteOrigins
-import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
+import EthLib.Consensus.Proofs.ForkChoice.AttestingSetsHold
 import EthLib.Consensus.Proofs.ForkChoice.HonestEquivocators
 import EthLib.Consensus.Proofs.ForkChoice.HonestVotes
 
@@ -50,9 +51,11 @@ private theorem getCurrentTargetScore_eq_sum
             (getLatestMessageEpoch preset message)).toOption = some target
           then balanceAt state index.toNat else 0).sum := by
   simp only [getCurrentTargetScore, targetOk, stateOk, bind_ok_iff] at scoreOk
-  obtain ⟨t, tOk, s, sOk, counted, countedOk, summed⟩ := scoreOk
+  obtain ⟨t, tOk, s, sOk, active, activeOk, counted, countedOk, summed⟩ := scoreOk
   cases Except.ok.inj tOk
   cases Except.ok.inj sOk
+  -- The checked read returns the plain active indices.
+  rw [getActiveValidatorIndicesChecked_ok (mapError_ok_iff.mp activeOk)] at countedOk
   refine ⟨counted, countedOk, toNat_eq_of_sumGwei summed ?_⟩
   intro index member computed valueOk
   cases latest : store.latestMessages[index]? with
@@ -81,8 +84,8 @@ private theorem getCurrentTargetScore_eq_stake
     (targetOk : store.getCurrentTarget config head = .ok target)
     (totalOk : getTotalActiveBalance state = .ok total)
     (scoreOk : store.getCurrentTargetScore config head = .ok score)
-    -- From PQ the attester records of the state are unique.
-    (unique : state.AttesterRecordsUnique) :
+    -- From PQ no attesting set of the state repeats a member.
+    (unique : AttestingSetsNodup state) :
     ∃ counted : List ValidatorIndex,
       (getActiveValidatorIndices state (getCurrentEpoch state)).filterM
         (fun index => return !(← validatorAt state index).slashed) =
@@ -126,7 +129,7 @@ private theorem computeHonestFfgSupportForCurrentTarget_eq
       getTotalActiveBalance state = .ok total ∧
       computeStartSlotAtEpoch preset (computeEpochAtSlot preset slot) = .ok epochStart ∧
       subChecked slot 1 = .ok lastSlot ∧
-      store.computeCommitteeWeightBetweenSlots head state epochStart lastSlot = .ok soFar ∧
+      store.computeCommitteeWeightBetweenSlots config head state epochStart lastSlot = .ok soFar ∧
       store.getCurrentTargetScore config head = .ok score ∧
       store.computeAdversarialWeight config head state epochStart lastSlot = .ok adversary ∧
       support.toNat = score.toNat - adversary.toNat +
@@ -186,11 +189,25 @@ def StaleHeadVotersInWindow (last : ℕ) : Prop :=
     -- The rule reads the committees of the current epoch from the state of the head.
     --
     -- That state has not processed the epochs in between.
-    ((e.world k).state w).getCommitteesBetweenSlots head.root first lastSlot = .ok participants →
+    ((e.world k).state w).getCommitteesBetweenSlots config head.root first lastSlot = .ok participants →
     ((e.world k).state w).getCurrentTarget config head.root = .ok attestation.data.target →
     ((e.world k).state w).VoteOrigin config v attestation →
     -- An assumption on the run: the committees that this state gives still hold the voter.
     v ∈ participants
+
+/-- **The read of the bound is ok.** A successful total active balance reads the checked active
+indices of the current epoch, as `unslashedActiveBalances` does, so that read succeeds too. Every
+reader of `TargetCountBounds` takes its balances from here, so none relies on a failed read. -/
+theorem unslashedActiveBalances_ok_of_getTotalActiveBalance {state : BeaconState preset fork}
+    {total : Gwei} (totalOk : getTotalActiveBalance state = .ok total) :
+    unslashedActiveBalances state = .ok (unslashedActiveList state) := by
+  refine unslashedActiveBalances_ok fun pq => ?_
+  simp only [getTotalActiveBalance, bind_ok_iff] at totalOk
+  obtain ⟨_, activeOk, -⟩ := totalOk
+  unfold getActiveValidatorIndicesChecked at activeOk
+  simp only [dite_eq_left pq, bind_ok_iff] at activeOk
+  obtain ⟨attestingSet, read, -⟩ := activeOk
+  exact ⟨attestingSet, read⟩
 
 /-- The Byzantine stake that the count of a call assumes, for the reads of one head at one event.
 
@@ -208,14 +225,17 @@ def TargetCountBounds [DecidablePred (· ∈ J)] (margin : ℕ) (u : ValidatorIn
     ((e.world n).state u).getCurrentSlot config = .ok slot →
     computeStartSlotAtEpoch preset (computeEpochAtSlot preset slot) = .ok epochStart →
     subChecked slot 1 = .ok lastSlot →
-    ((e.world n).state u).computeCommitteeWeightBetweenSlots head state epochStart lastSlot =
+    ((e.world n).state u).computeCommitteeWeightBetweenSlots config head state epochStart lastSlot =
       .ok soFar →
-    ((e.world n).state u).getCommitteesBetweenSlots head epochStart lastSlot = .ok participants →
+    ((e.world n).state u).getCommitteesBetweenSlots config head epochStart lastSlot = .ok participants →
     -- The Byzantine validators hold at most the threshold share of the stake of the active members.
     --
     -- Those members are in the committees of the epoch so far.
     --
     -- This is Assumption 2 of the paper.
+    --
+    -- The second bound reads the unslashed active balances. Its readers get a successful read from
+    -- `unslashedActiveBalances_ok_of_getTotalActiveBalance`, so the bound is never used vacuously.
     --
     -- Limitation: runs whose adversary holds more than the threshold share so far are not covered.
     ByzantineStakeAtMost (fun v => balanceAt state v.toNat)
@@ -226,10 +246,11 @@ def TargetCountBounds [DecidablePred (· ∈ J)] (margin : ℕ) (u : ValidatorIn
     -- They hold a third of the margin on top of it.
     --
     -- Limitation: runs where they hold less than the rule counts are not covered.
-    3 * ((total.toNat - soFar.toNat) / 100 *
-        (100 - config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat)) + margin ≤
-      3 * stake (fun v => balanceAt state v.toNat)
-        {v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset | v ∉ participants ∧ v ∈ J}
+    ∀ balances, unslashedActiveBalances state = .ok balances →
+      3 * ((total.toNat - soFar.toNat) / 100 *
+          (100 - config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat)) + margin ≤
+        3 * stake (fun v => balanceAt state v.toNat)
+          {v ∈ (balances.map (·.1)).toFinset | v ∉ participants ∧ v ∈ J}
 
 /-- A latest vote's checkpoint target has been signed by the event that holds the vote.
 
@@ -268,8 +289,8 @@ This holds when the block of the target is near, or when the head is in the curr
 private theorem Execution.mem_window_of_target {anchor : Store preset fork}
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
-    -- From PQ the attester records of the anchor state must be unique and follow activation.
-    (sound : Invariant anchorState)
+    -- Before PQ the rule reads the head state's committees; `mem_window_of_target_pq` covers PQ.
+    (early : fork < .pq)
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     -- The head state must be before the mix that the seed of the epoch reads is written again.
@@ -281,7 +302,7 @@ private theorem Execution.mem_window_of_target {anchor : Store preset fork}
     (firstOk : computeStartSlotAtEpoch preset (computeEpochAtSlot preset slot) = .ok first)
     (lastOk : subChecked slot 1 = .ok lastSlot)
     -- The rule reads the committees of the current epoch so far, in the state of the head.
-    (windowOk : ((e.world k).state w).getCommitteesBetweenSlots head.root first lastSlot =
+    (windowOk : ((e.world k).state w).getCommitteesBetweenSlots config head.root first lastSlot =
       .ok participants)
     -- The target is the one of the current epoch, in the chain of the head.
     (targetOk : ((e.world k).state w).getCurrentTarget config head.root =
@@ -346,7 +367,8 @@ private theorem Execution.mem_window_of_target {anchor : Store preset fork}
     · exact reached.committeesKept_of_voteOrigin anchorSlot minLookahead maxLookahead (by omega)
         rootFound headDescends origin rfl voteDescends
         (by rw [voteEpoch]; exact near rootBlock rootFound) targetFound headFound
-        (by rw [voteEpoch]; omega) (fun _ => by rw [voteEpoch]; omega) sound
+        (by rw [voteEpoch]; omega)
+        (fun pq => absurd pq (Nat.not_le_of_lt early))
     · -- The state of the target checkpoint runs on to the state of the head.
       have startOk : computeStartSlotAtEpoch preset attestation.data.target.epoch = .ok first := by
         rw [targetEpoch]
@@ -361,8 +383,7 @@ private theorem Execution.mem_window_of_target {anchor : Store preset fork}
       have targetEpochLe := reached.epoch_le_of_checkpointState targetFound origin.targetEpoch
       exact run.committees_count (by omega) (le_activityFixedEpoch maxLookahead (by omega))
         (by rw [voteEpoch]; omega) fun pq =>
-          ⟨reached.recordsHeld_of_checkpointState sound targetFound pq,
-            by rw [voteEpoch]; omega⟩
+          absurd pq (Nat.not_le_of_lt early)
   obtain ⟨kept, count⟩ := agree
   -- The slot of the vote is in the range that the rule reads.
   have low : first ≤ attestation.data.slot := by
@@ -381,8 +402,81 @@ private theorem Execution.mem_window_of_target {anchor : Store preset fork}
     rw [UInt64.le_iff_toNat_le]
     simp only [UInt64.toNat_one] at lastNat
     omega
-  exact Store.mem_getCommitteesBetweenSlots windowOk low high
+  exact Store.mem_getCommitteesBetweenSlots early windowOk low high
     (Store.blockState_ok_iff.mpr headFound) (count ▸ below)
+    ((kept _ _ rfl).trans committeeOk) member
+
+/-- From PQ a voter for the target of the head is in the committees that the rule reads, for every
+head.
+
+The rule reads the committees of each slot in its shuffling source, which agrees with the target
+state of the vote on the committees of the epoch (`committeesKept_of_slotShufflingSource`). The
+store must run the real signature checks (`SignatureChecks.bls`), as the rule does.
+-/
+private theorem Execution.mem_window_of_target_pq {anchor : Store preset fork}
+    (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
+    (pq : .pq ≤ fork) (real : checks = .bls) (window : RingWindow preset)
+    (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 1 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    {w : ValidatorIndex} (honest : w ∈ J) {k : ℕ} {head : ForkChoiceNode}
+    {slot first lastSlot : Slot} {participants : Std.TreeSet ValidatorIndex}
+    {v : ValidatorIndex} {attestation : Attestation preset fork}
+    (slotOk : ((e.world k).state w).getCurrentSlot config = .ok slot)
+    (firstOk : computeStartSlotAtEpoch preset (computeEpochAtSlot preset slot) = .ok first)
+    (lastOk : subChecked slot 1 = .ok lastSlot)
+    (windowOk : ((e.world k).state w).getCommitteesBetweenSlots config head.root first lastSlot =
+      .ok participants)
+    (targetOk : ((e.world k).state w).getCurrentTarget config head.root =
+      .ok attestation.data.target)
+    (origin : ((e.world k).state w).VoteOrigin config v attestation) :
+    v ∈ participants := by
+  subst real
+  have reached := e.forwardReachableWith
+    (fun u member => (start u member) ▸ Store.ForwardReachableWith.anchor anchored) k w honest
+  -- The target is the head's checkpoint at the epoch of the slot, which is the vote's epoch.
+  obtain ⟨epoch, targetRoot, -, headTarget, targetEq⟩ :=
+    Store.getCurrentTarget_eq_ok_iff.mp targetOk
+  have epochRead : ((e.world k).state w).getCurrentStoreEpoch config =
+      .ok (computeEpochAtSlot preset slot) := by
+    simp [Store.getCurrentStoreEpoch, slotOk, bind, Except.bind, pure, Except.pure]
+  have targetEpoch := Store.epoch_eq_of_getCurrentTarget epochRead targetOk
+  have voteEpoch :
+      computeEpochAtSlot preset attestation.data.slot = computeEpochAtSlot preset slot :=
+    origin.targetEpoch.symm.trans targetEpoch
+  have checkpoint : ((e.world k).state w).getCheckpointBlock head.root
+      attestation.data.target.epoch = .ok attestation.data.target.root := by
+    rw [targetEq]
+    exact headTarget
+  -- The slot of the vote is in the range that the rule reads.
+  have low : first ≤ attestation.data.slot := by
+    have firstNat := (computeStartSlotAtEpoch_ok_iff.mp firstOk).2
+    have divLe := Nat.div_mul_le_self attestation.data.slot.toNat preset.SLOTS_PER_EPOCH.toNat
+    change (computeEpochAtSlot preset attestation.data.slot).toNat *
+      preset.SLOTS_PER_EPOCH.toNat ≤ attestation.data.slot.toNat at divLe
+    rw [voteEpoch] at divLe
+    exact UInt64.le_iff_toNat_le.mpr (by omega)
+  have high : attestation.data.slot ≤ lastSlot := by
+    obtain ⟨current, currentOk, past⟩ := origin.past
+    have currentEq := Except.ok.inj (currentOk.symm.trans slotOk)
+    subst current
+    have lastNat := (subChecked_ok_iff.mp lastOk).2
+    have pastNat := UInt64.lt_iff_toNat_lt.mp past
+    rw [UInt64.le_iff_toNat_le]
+    simp only [UInt64.toNat_one] at lastNat
+    omega
+  -- The rule reads the slot of the vote in its shuffling source, which keeps the target state's
+  -- committees of the epoch.
+  obtain ⟨members, membersOk⟩ :=
+    Store.getSlotCommittee_ok_of_getCommitteesBetweenSlots windowOk low high
+  obtain ⟨shuffled, sourceOk, -⟩ :=
+    Store.exists_slotShufflingSource_of_getSlotCommittee pq membersOk
+  obtain ⟨targetState, index, committee, targetFound, below, committeeOk, member⟩ :=
+    origin.exists_mem_committee
+  obtain ⟨kept, count⟩ := reached.committeesKept_of_slotShufflingSource anchorSlot window
+    maxLookahead ring checkpoint origin.targetEpoch.symm targetFound sourceOk
+  rw [origin.targetEpoch] at kept count
+  exact Store.mem_getCommitteesBetweenSlots_of_pq pq windowOk low high sourceOk (count ▸ below)
     ((kept _ _ rfl).trans committeeOk) member
 
 /-- A voter for the target of the head is in the committees that the rule reads.
@@ -396,12 +490,14 @@ For a head with a block in the current epoch, or a block at most one epoch back,
 private theorem Execution.mem_window_of_target_or_stale {anchor : Store preset fork}
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
-    -- From PQ the attester records of the anchor state must be unique and follow activation.
-    (sound : Invariant anchorState)
+    -- From PQ the store runs the real signature checks (`SignatureChecks.bls`), and the preset has
+    -- the ring window.
+    (pqInputs : .pq ≤ fork → checks = .bls ∧ RingWindow preset)
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 1 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    {limit : ℕ} (stale : StaleHeadVotersInWindow (e := e) limit)
+    -- Before PQ, heads whose block is at least two epochs back get the stale-head premise.
+    {limit : ℕ} (stale : fork < .pq → StaleHeadVotersInWindow (e := e) limit)
     {w : ValidatorIndex} (honest : w ∈ J) {k : ℕ} (bounded : (e.world k).time ≤ limit)
     {head : ForkChoiceNode} {slot first lastSlot : Slot}
     {participants : Std.TreeSet ValidatorIndex} {v : ValidatorIndex}
@@ -410,15 +506,20 @@ private theorem Execution.mem_window_of_target_or_stale {anchor : Store preset f
     (slotOk : ((e.world k).state w).getCurrentSlot config = .ok slot)
     (firstOk : computeStartSlotAtEpoch preset (computeEpochAtSlot preset slot) = .ok first)
     (lastOk : subChecked slot 1 = .ok lastSlot)
-    (windowOk : ((e.world k).state w).getCommitteesBetweenSlots head.root first lastSlot =
+    (windowOk : ((e.world k).state w).getCommitteesBetweenSlots config head.root first lastSlot =
       .ok participants)
     (targetOk : ((e.world k).state w).getCurrentTarget config head.root =
       .ok attestation.data.target)
     (origin : ((e.world k).state w).VoteOrigin config v attestation) :
     v ∈ participants := by
+  by_cases pq : .pq ≤ fork
+  · obtain ⟨real, window⟩ := pqInputs pq
+    exact Execution.mem_window_of_target_pq anchored start anchorSlot pq real window maxLookahead
+      ring honest slotOk firstOk lastOk windowOk targetOk origin
+  have early := Nat.lt_of_not_le pq
   by_cases atOrAfter : ∀ headBlock : BeaconBlock preset fork,
       ((e.world k).state w).blocks[head.root]? = some headBlock → first ≤ headBlock.slot
-  · exact Execution.mem_window_of_target anchored start anchorSlot sound minLookahead
+  · exact Execution.mem_window_of_target anchored start anchorSlot early minLookahead
       maxLookahead ring honest slotOk firstOk lastOk windowOk targetOk origin (.inr atOrAfter)
   -- The block of the head is before the start of the epoch, so it is the block of the target.
   obtain ⟨headBlock, headFound, below⟩ : ∃ headBlock : BeaconBlock preset fork,
@@ -443,13 +544,13 @@ private theorem Execution.mem_window_of_target_or_stale {anchor : Store preset f
     exact rooted.symm
   by_cases near : (computeEpochAtSlot preset slot).toNat ≤
       (computeEpochAtSlot preset headBlock.slot).toNat + 1
-  · refine Execution.mem_window_of_target anchored start anchorSlot sound minLookahead
+  · refine Execution.mem_window_of_target anchored start anchorSlot early minLookahead
       maxLookahead ring honest slotOk firstOk lastOk windowOk targetOk origin (.inl ?_)
     intro rootBlock found
     rw [rootIsHead, headFound, Option.some.injEq] at found
     subst found
     exact near
-  · exact stale w honest k bounded head headBlock slot first lastSlot participants v attestation
+  · exact stale early w honest k bounded head headBlock slot first lastSlot participants v attestation
       headOk headFound slotOk firstOk below (by omega) lastOk windowOk targetOk origin
 
 /-- Honest validators hold the count that the rule makes for the target, with a margin.
@@ -466,11 +567,17 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
     -- The second is a preset fact, proved for mainnet and minimal.
     (sound : Invariant anchorState) (maxAligned : MaxEffectiveBalancesAligned preset)
     (slots : 0 < config.SLOT_DURATION_MS)
+    -- From PQ the store runs the real signature checks (`SignatureChecks.bls`), as the rule does,
+    -- and the preset has the ring window. The anchor's attesting sets are well formed, and the
+    -- seed's lookahead holds one more epoch than its minimum, so every pulled-up state's are too.
+    (pqInputs : .pq ≤ fork → checks = .bls ∧ RingWindow preset ∧
+      AttestingSetsWellFormed anchorState ∧
+      preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 1 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    -- Heads whose block is at least two epochs before the current epoch get this premise.
-    {limit : ℕ} (stale : StaleHeadVotersInWindow (e := e) limit)
+    -- Before PQ, heads whose block is at least two epochs back get the stale-head premise.
+    {limit : ℕ} (stale : fork < .pq → StaleHeadVotersInWindow (e := e) limit)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
     {margin : ℕ} {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ} (bounded : (e.world n).time ≤ limit)
     {head : Root}
@@ -498,7 +605,48 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
   have pulled := (e.reachable (fun w honest => (start w honest) ▸ Store.Reachable.anchor anchored)
     n u caller).getPulledUpHeadState_invariant sound stateOk
   have aligned := pulled.aligned maxAligned
-  have unique : state.AttesterRecordsUnique := fun pq => (pulled.records pq).1 pq
+  -- The pulled-up state's attesting sets are well formed.
+  have sets : AttestingSetsWellFormed state := by
+    by_cases pq : .pq ≤ fork
+    · obtain ⟨-, -, anchorSets, lookahead⟩ := pqInputs pq
+      exact (e.reachable (fun w honest => (start w honest) ▸ Store.Reachable.anchor anchored)
+        n u caller).attestingSetsWellFormed_of_getPulledUpHeadState lookahead anchorSets stateOk
+    · exact AttestingSetsWellFormed.of_lt (Nat.lt_of_not_le pq) state
+  have unique : AttestingSetsNodup state := sets.nodup
+  -- The pulled-up state is in the current epoch of the store.
+  have reached := e.forwardReachableWith
+    (fun w member => (start w member) ▸ Store.ForwardReachableWith.anchor anchored) n u caller
+  have stateEpoch := reached.getCurrentEpoch_getPulledUpHeadState slotOk stateOk
+  -- From PQ each member of the committees the rule reads attests in the pulled-up state.
+  have participantsAttest : .pq ≤ fork → ∀ v ∈ participants, ∀ validator,
+      state.validators.data[v.toNat]? = some validator →
+        isAttestingAtFork state v validator (getCurrentEpoch state) = true := by
+    intro pq v inside validator _
+    obtain ⟨real, window, -, -⟩ := pqInputs pq
+    subst real
+    obtain ⟨s, low, high, members, membersOk, member⟩ :=
+      (Store.mem_getCommitteesBetweenSlots_iff participantsOk v).mp inside
+    obtain ⟨shuffled, sourceOk, committees⟩ :=
+      Store.exists_slotShufflingSource_of_getSlotCommittee pq membersOk
+    obtain ⟨index, committee, committeeOk, inCommittee⟩ := committees v member
+    -- The slot is in the current epoch.
+    have sEpoch : computeEpochAtSlot preset s = computeEpochAtSlot preset slot := by
+      have startNat := (computeStartSlotAtEpoch_ok_iff.mp startOk).2
+      have lastNat := (subChecked_ok_iff.mp lastOk).2
+      rw [UInt64.le_iff_toNat_le] at low high
+      simp only [UInt64.toNat_one] at lastNat
+      apply UInt64.toNat_inj.mp
+      apply Nat.le_antisymm (epoch_le_of_slot_le _ _ (by omega))
+      simp only [computeEpochAtSlot, UInt64.toNat_div] at startNat ⊢
+      rcases Nat.eq_zero_or_pos preset.SLOTS_PER_EPOCH.toNat with zero | positive
+      · rw [zero, Nat.div_zero]
+        exact Nat.zero_le _
+      · exact (Nat.le_div_iff_mul_le positive).mpr (by omega)
+    have active := mem_getActiveValidatorIndices_of_getBeaconCommittee committeeOk inCommittee
+    rw [← reached.activeIndices_of_slotShufflingSource anchorSlot window
+      maxLookahead slotOk sEpoch stateOk sourceOk, sEpoch, ← stateEpoch] at active
+    simp only [isAttestingAtFork, pq, dite_true, List.contains_iff_mem]
+    exact active
   have dishonest : ∀ v ∈ ((e.world n).state u).equivocatingIndices, v ∉ J :=
     e.equivocatingIndices_honest slots (fun w honest v member => by
       rw [start w honest, Store.getForkchoiceStore_equivocatingIndices anchored] at member
@@ -511,8 +659,9 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
     | some message => decide (index ∉ ((e.world n).state u).equivocatingIndices ∧
         (((e.world n).state u).getCheckpointForBlock message.root
           (getLatestMessageEpoch preset message)).toOption = some target)) = true
-  let outside := {v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset |
+  let outside := {v ∈ ((unslashedActiveList state).map (·.1)).toFinset |
     v ∉ participants ∧ v ∈ J}
+  have remaining := remaining _ (unslashedActiveBalances_ok_of_getTotalActiveBalance totalOk)
   let honest := scored.filter (· ∈ J)
   have totalRead := totalOk
   simp only [getTotalActiveBalance, bind_ok_iff] at totalRead
@@ -526,7 +675,7 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
       state.validators.data[v.toNat]? = some validator ∧
       isAttestingAtFork state v validator (getCurrentEpoch state) = true := by
     intro v member
-    apply (mem_iff_of_getActiveValidatorIndicesChecked_ok activeOk).mp
+    apply (mem_iff_of_getActiveValidatorIndicesChecked_ok sets.inRange activeOk).mp
     rw [activeEq]
     exact mem_of_filterM_ok countedOk member
   have scoredMessage : ∀ v ∈ scored, ∃ message,
@@ -558,7 +707,8 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
       rw [targetEq]
       exact targetOk
     exact Store.mem_activeMembers.mpr
-      ⟨Execution.mem_window_of_target_or_stale anchored start anchorSlot sound minLookahead
+      ⟨Execution.mem_window_of_target_or_stale anchored start anchorSlot
+        (fun pq => ⟨(pqInputs pq).1, (pqInputs pq).2.1⟩) minLookahead
         maxLookahead ring stale caller bounded headRead slotOk startOk lastOk participantsOk
         currentTarget origin,
         countedFound v (List.mem_toFinset.mp (Finset.mem_filter.mp member).1)⟩
@@ -571,20 +721,31 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
     (readMembersOk.symm.trans participantsOk)
   subst readMembers
   have cap := Store.threshold_mul_stake_le_of_computeAdversarialWeight weightOk equivocationOk
-    adversaryOk (Store.stake_le_computeCommitteeWeightBetweenSlots participantsOk weightOk
+    adversaryOk (Store.stake_le_computeCommitteeWeightBetweenSlots
+      (Store.ForkChoiceVotersCover.of_onTime sets.inRange (by
+        rw [stateEpoch]
+        simp [Store.getCurrentStoreEpoch, slotOk, bind, Except.bind, pure, Except.pure]))
+      participantsOk weightOk
       fun _ member => Store.mem_activeMembers.mp member)
       (fun _ _ => Nat.mod_eq_zero_of_dvd
         (dvd_balanceAt_of_aligned aligned (Nat.dvd_of_mod_eq_zero increment) _))
-  have badIn : scored.filter (· ∉ J) ∪ ((e.world n).state u).equivocatorsOf state participants ⊆
+  have badIn : scored.filter (· ∉ J) ∪ ((e.world n).state u).equivocatorsOf config state participants ⊆
       (Store.activeMembers state participants).filter (· ∉ J) := by
     intro v member
     rcases Finset.mem_union.mp member with member | member
     · exact Finset.mem_filter.mpr ⟨scoredIn (Finset.mem_filter.mp member).1,
         (Finset.mem_filter.mp member).2⟩
-    · have parts := Finset.mem_filter.mp member
-      exact Finset.mem_filter.mpr ⟨parts.1, dishonest v parts.2⟩
+    · -- A counted equivocator is a member of the committees; from PQ those attest in the state.
+      have parts := Finset.mem_filter.mp member
+      refine Finset.mem_filter.mpr ⟨?_, dishonest v parts.2⟩
+      by_cases pq : .pq ≤ fork
+      · obtain ⟨inside, ⟨validator, found, -⟩, -⟩ := Store.mem_countedMembers.mp parts.1
+        exact Store.mem_activeMembers.mpr
+          ⟨inside, validator, found, participantsAttest pq v inside validator found⟩
+      · exact Store.countedMembers_subset_activeMembers
+          (Store.ForkChoiceVotersAttest.of_lt (Nat.lt_of_not_le pq) state) parts.1
   have apart : Disjoint (scored.filter (· ∉ J))
-      (((e.world n).state u).equivocatorsOf state participants) := by
+      (((e.world n).state u).equivocatorsOf config state participants) := by
     apply Finset.disjoint_left.mpr
     intro v member equiv
     exact (scoredMessage v (Finset.mem_filter.mp member).1).choose_spec.2.1
@@ -604,7 +765,7 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
     intro v member
     -- An unslashed active index names an active validator at its own position.
     have listed := List.mem_toFinset.mp (Finset.mem_filter.mp member).1
-    simp only [List.mem_map, unslashedActiveBalances, List.mem_filterMap,
+    simp only [List.mem_map, unslashedActiveList, List.mem_filterMap,
       Option.ite_none_right_eq_some, Option.some.injEq, Prod.exists] at listed
     obtain ⟨_, _, ⟨validator, position, inZip, flags, same⟩, rfl⟩ := listed
     cases same
@@ -612,9 +773,16 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
     apply List.mem_toFinset.mpr
     -- From PQ it attests, which is membership; before PQ it is active at its position.
     by_cases pq : .pq ≤ fork
-    · exact (mem_getActiveValidatorIndices_pq pq).mpr
-        (by simpa [isAttestingAtFork, pq] using flags.1)
-    rw [isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)] at flags
+    · have found := List.mem_zipIdx_iff_getElem?.mp inZip
+      have inside : position < state.validators.data.size := by
+        simpa using (List.getElem?_eq_some_iff.mp found).1
+      simp only [listActiveAt, pq, ↓reduceIte, Array.getD_eq_getD_getElem?, getElem?_markIndices,
+        inside, Option.getD_some, List.any_eq_true, beq_iff_eq] at flags
+      obtain ⟨index, listedIndex, named⟩ := flags.1
+      have same : index = position.toUInt64 := by
+        rw [← named, Nat.toUInt64_eq, UInt64.ofNat_toNat]
+      exact same ▸ listedIndex
+    simp only [listActiveAt, pq, ↓reduceIte] at flags
     simp only [getActiveValidatorIndices, pq, ↓reduceDIte, List.mem_filterMap,
       Option.ite_none_right_eq_some, Option.some.injEq, Prod.exists]
     exact ⟨validator, position, inZip, flags.1, rfl⟩

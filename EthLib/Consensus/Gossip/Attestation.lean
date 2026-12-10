@@ -191,7 +191,7 @@ def validateBeaconAttestation (config : Config) (checks : SignatureChecks) (seen
   -- So the committee is the committee of the vote's epoch on its branch, not the head's.
   let state ← store.blockStateAtEpoch config checks data.beaconBlockRoot data.target.epoch
   -- REJECT unless the committee index is below the committee count per slot of the target epoch.
-  let committees := getCommitteeCountPerSlot state data.target.epoch
+  let committees ← (getCommitteeCountPerSlotChecked state data.target.epoch).mapError .accessor
   (rejectUnless (data.index < committees) "committee index out of range").andThenM fun _ => do
   -- REJECT unless the subnet of the topic is that of the committee at the slot of the vote.
   let subnet ← (computeSubnetForAttestation preset config committees data.slot data.index).mapError
@@ -269,7 +269,7 @@ def validateSingleAttestation (config : Config) (checks : SignatureChecks) (seen
   -- So the committee is the committee of the vote's epoch on its branch, not the head's.
   let state ← store.blockStateAtEpoch config checks data.beaconBlockRoot data.target.epoch
   -- REJECT unless the committee index is below the committee count per slot of the target epoch.
-  let committees := getCommitteeCountPerSlot state data.target.epoch
+  let committees ← (getCommitteeCountPerSlotChecked state data.target.epoch).mapError .accessor
   (rejectUnless (index < committees) "committee index out of range").andThenM fun _ => do
   -- REJECT unless the subnet of the topic is that of the committee at the slot of the vote.
   let subnet ← (computeSubnetForAttestation preset config committees data.slot index).mapError
@@ -285,6 +285,87 @@ def validateSingleAttestation (config : Config) (checks : SignatureChecks) (seen
     data attester.pubkey attestation.signature
   (rejectUnless valid "invalid attestation signature").andThenM fun _ =>
   -- The checks of the target and of the finalized checkpoint, then from Gloas of the payload.
+  voteOutcome store statuses data
+
+/-- PQ: the head state that the attestation gossip checks start from, as
+`validate_beacon_attestation_gossip` at spec [0272625d3] reads it: the state of the head.
+
+[0272625d3]: https://github.com/ethlabs-org/consensus-specs/blob/0272625d3/specs/_features/pq/p2p-interface.md#modified-beacon_attestation_subnet_id
+-/
+def gossipHeadState (config : Config) (store : Store preset fork) :
+    Except ForkChoiceError (BeaconState preset fork) := do
+  store.blockState (← store.getHead config).root
+
+/-- PQ: the head state processed to the start of the target epoch when it is earlier, which the
+attestation gossip checks read committees from (spec 0272625d3).
+
+The pending deposits of an epoch check the signatures of new keys with the given checks. -/
+def gossipStateAtEpoch (config : Config) (checks : SignatureChecks)
+    (state : BeaconState preset fork) (target : Epoch) :
+    Except ForkChoiceError (BeaconState preset fork) := do
+  if getCurrentEpoch state < target then
+    let start ← (computeStartSlotAtEpoch preset target).mapError .arith
+    (processSlots config checks state start).mapError .transition
+  else return state
+
+/-- PQ: the checks of an XMSS single attestation on a subnet, at a time in milliseconds, as
+`validate_beacon_attestation_gossip` at spec 0272625d3 (WIP mirror of pq-fast/gloas-min-ring
+0272625d3).
+
+The epoch checks come before any committee is read (afb73c398), and the committees are read from
+the head state processed to the target epoch, not from the voted block's state as before PQ. A
+target two epochs before the head state's is ignored first (20877fe42). The
+attester's leanXMSS signature is checked against `get_validator_xmss_pubkey`. -/
+def validateSingleAttestationPq (config : Config) (checks : SignatureChecks) (seen : Seen)
+    (store : Store preset fork) (statuses : PayloadStatuses) (pq : .pq ≤ fork)
+    (attestation : SingleAttestationPq) (currentTimeMs subnetId : UInt64) :
+    Except ForkChoiceError ValidationResult :=
+  let data := attestation.data
+  let index := attestation.committeeIndex
+  -- IGNORE when a valid attestation of the attester for the target epoch was already seen.
+  (ignoreUnless
+    (!seen.attestationValidatorEpochs.contains (data.target.epoch, attestation.attesterIndex))
+    "already seen attestation for this epoch and validator").andThenM fun _ =>
+  -- REJECT unless the index in the data is 0 or 1.
+  (dataIndexOutcome fork data.index "attestation data index is non-zero"
+    "attestation data index must be 0 or 1").andThenM fun _ =>
+  -- IGNORE unless the block voted for is known, and REJECT unless it passed validation.
+  (votedBlockOutcome store data.beaconBlockRoot).andThenM fun _ => do
+  -- IGNORE unless the clock allows the slot and the epoch of the vote.
+  (← voteTimeOutcome config store data.slot currentTimeMs "attestation slot is from a future slot"
+    "attestation epoch is not current or previous epoch").andThenM fun _ =>
+  -- REJECT unless the target epoch is the epoch of the slot.
+  (rejectUnless (data.target.epoch == computeEpochAtSlot preset data.slot)
+    "attestation epoch does not match target epoch").andThenM fun _ => do
+  -- The committees of the target epoch, from the head state processed to it.
+  let head ← gossipHeadState config store
+  -- IGNORE when the head state does not hold the attesting set of the target epoch: the clock
+  -- disparity admits a target two epochs before the head state's (spec 0272625d3, 20877fe42).
+  --
+  -- `target_epoch + 1` is a `uint64`, so its overflow is an error.
+  let next ← (addChecked data.target.epoch 1).mapError .arith
+  (ignoreUnless (!(next < getCurrentEpoch head))
+    "attestation epoch is older than the head state's previous epoch").andThenM fun _ => do
+  let state ← gossipStateAtEpoch config checks head data.target.epoch
+  -- REJECT unless the committee index is below the committee count per slot of the target epoch.
+  let committees ← (getCommitteeCountPerSlotChecked state data.target.epoch).mapError .accessor
+  (rejectUnless (index < committees) "committee index out of range").andThenM fun _ => do
+  -- REJECT unless the subnet of the topic is that of the committee at the slot of the vote.
+  let subnet ← (computeSubnetForAttestation preset config committees data.slot index).mapError
+    SubnetError.toForkChoice
+  (rejectUnless (subnet == subnetId) "attestation is for wrong subnet").andThenM fun _ => do
+  -- REJECT unless the attester is a member of the committee.
+  let committee ← (getBeaconCommittee state data.slot index).mapError .accessor
+  (rejectUnless (committee.contains attestation.attesterIndex)
+    "attester is not a member of the committee").andThenM fun _ => do
+  -- REJECT unless the attester's XMSS key signed the data under `DOMAIN_BEACON_ATTESTER` at the
+  -- target epoch.
+  let signingRoot ← signingRootAtEpoch config state DOMAIN_BEACON_ATTESTER data.target.epoch data
+  let valid := checks.xmssVerify
+    (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) attestation.attesterIndex)
+    signingRoot attestation.signature
+  (rejectUnless valid "invalid attestation signature").andThenM fun _ =>
+  -- The checks of the target and of the finalized checkpoint, then of the payload.
   voteOutcome store statuses data
 
 /-! ## Aggregates -/
@@ -340,14 +421,15 @@ def validateAggregateInCommittee (config : Config) (checks : SignatureChecks) (s
   -- So the committee is the committee of the vote's epoch on its branch, not the head's.
   let state ← store.blockStateAtEpoch config checks data.beaconBlockRoot data.target.epoch
   -- REJECT unless the committee index is below the committee count per slot of the target epoch.
-  (rejectUnless (index < getCommitteeCountPerSlot state data.target.epoch)
+  let committees ← (getCommitteeCountPerSlotChecked state data.target.epoch).mapError .accessor
+  (rejectUnless (index < committees)
     "committee index out of range").andThenM fun _ => do
   let epoch := computeEpochAtSlot preset data.slot
   -- The active validators and the shuffle of the epoch of the slot.
   --
   -- The committee alone would read this shuffle first, so sharing it changes no error.
   let (active, shuffled) ← (attesterShuffle state epoch).mapError .accessor
-  let perSlot := getCommitteeCountPerSlot state epoch
+  let perSlot ← (getCommitteeCountPerSlotChecked state epoch).mapError .accessor
   -- REJECT unless there is one bit for each member of the committee at the slot.
   let committee ← (beaconCommitteeOf preset data.slot index perSlot active shuffled).mapError
     .accessor

@@ -79,19 +79,26 @@ private theorem activeTotal_le_input {s input : BeaconState preset fork} {total 
 
 /-- The active total of a state whose active set the input dominates is at most the input's sum.
 
-The sum is that of the effective balances. -/
+The sum is that of the effective balances.
+
+Each counted index that names a validator must name one active at the epoch.
+
+Before PQ the counted indices are the active positions; from PQ they are the attesting set. -/
 theorem activeTotal_le_of_dominated {epoch : Epoch} {input s : BeaconState preset fork}
-    {total : Gwei} (within : s.RegistryWithinLimit) (same : getCurrentEpoch s = epoch)
-    (dominated : ActiveDominated epoch input s) (active : getTotalActiveBalance s = .ok total) :
+    {total : Gwei} (same : getCurrentEpoch s = epoch) (dominated : ActiveDominated epoch input s)
+    (countedActive : ∀ i ∈ getActiveValidatorIndices s epoch, ∀ v,
+      s.validators.data[i.toNat]? = some v → isActiveValidator v epoch = true)
+    (active : getTotalActiveBalance s = .ok total) :
     total.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum input) := by
+  subst same
   refine activeTotal_le_input active fun i hi => ?_
-  -- An index of the active set is active, at every fork.
-  obtain ⟨v, found, attesting⟩ := (mem_getActiveValidatorIndices within).mp hi
-  have isActive : isActiveValidatorAtFork fork v epoch = true :=
-    same ▸ isActiveValidator_of_isAttestingAtFork found attesting
-  obtain ⟨w, foundInput, _, le⟩ := dominated i.toNat v found isActive
-  simp only [balanceAt, found, foundInput, Option.map_some, Option.getD_some]
-  exact le
+  -- An index past the registry counts no balance.
+  cases found : s.validators.data[i.toNat]? with
+  | none => simp [balanceAt, found]
+  | some v =>
+    obtain ⟨w, foundInput, _, le⟩ := dominated i.toNat v found (countedActive i hi v found)
+    simp only [balanceAt, found, foundInput, Option.map_some, Option.getD_some]
+    exact le
 
 end EthLib.Consensus.PqDeposits
 
@@ -103,17 +110,21 @@ variable {preset : Preset} {fork : Base.Fork}
 
 /-- The active total after a new validator is at most the input's sum of effective balances.
 
-The active set of the state before it must be dominated by the input. -/
+The active set of the state before it must be dominated by the input.
+
+Each counted index of the state after that names a validator must name an active one. -/
 theorem activeTotal_addValidator_le_input {input s added : BeaconState preset fork}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei} {total : Gwei}
-    (dominated : ActiveDominated (getCurrentEpoch s) input s) (within : added.RegistryWithinLimit)
+    (dominated : ActiveDominated (getCurrentEpoch s) input s)
+    (countedActive : ∀ i ∈ getActiveValidatorIndices added (getCurrentEpoch added), ∀ v,
+      added.validators.data[i.toNat]? = some v → isActiveValidator v (getCurrentEpoch added) = true)
     (add : addValidatorToRegistry s pubkey credentials amount = .ok added)
     (active : getTotalActiveBalance added = .ok total) :
     total.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum input) := by
   have slot : getCurrentEpoch added = getCurrentEpoch s := by
     simp only [getCurrentEpoch, addValidatorToRegistry_slot add]
-  refine activeTotal_le_of_dominated within slot (dominated.trans
+  refine activeTotal_le_of_dominated slot (dominated.trans
     (ActiveDominated.of_push (addValidatorToRegistry_validators_eq_push add)
-      (active_false_of_far rfl))) active
+      (active_false_of_far rfl))) (slot ▸ countedActive) active
 
 end EthLib.Consensus

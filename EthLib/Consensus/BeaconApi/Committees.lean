@@ -65,7 +65,7 @@ def epochCommittees (state : BeaconState preset fork) (epoch : Epoch)
   -- The slots of the epoch, each below 2^64.
   let slots ← liftArith (epochSlots preset epoch)
   -- The count of committees in each slot of the epoch.
-  let perSlot := getCommitteeCountPerSlot state epoch
+  let perSlot ← getCommitteeCountPerSlotChecked state epoch
   -- One shuffle of the active validators of the epoch, which every committee cuts.
   let (active, shuffled) ← attesterShuffle state epoch
   -- The indices below that count that match the index filter, any index when it is absent.

@@ -8,6 +8,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.ShapeBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.SlashedBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.SupplyBlock
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaisedBlock
+import EthLib.Consensus.Proofs.Transition.EligibilityAppended
 import EthLib.Consensus.Proofs.Transition.Totality.SlashValidator
 
 /-!
@@ -101,17 +102,19 @@ structure BlockStep.Covers (preset : Preset) (step : BlockStep) (limits : BlockL
   -- In an epoch, the blocks pay at most the weight of the flags over 448 for attestations.
   --
   -- That weight is at most a bound for the active validators, plus a share for each that leaves.
-  /-- The rewards step covers the bound on the weight of the flags of active validators, over 448.
-  -/
-  rewards : attestationWeightBound preset budget ≤ 448 * step.rewards
+  /-- The rewards step covers the bound on the weight of the flags of active validators, and the
+  orbit bound, over 448. -/
+  rewards : attestationWeightBound preset budget + step.orbit ≤ 448 * step.rewards
   /-- The departure bound covers a share for each validator at the top of the registry load.
 
   A validator leaves the active set at most once, and the load bounds the registry. -/
   departures : preset.departureReward * (start.chainTop preset step epochs).load ≤ step.departures
   /-- The cap of one block covers the bound on the weight of the flags at the budget, over 448.
 
-  It is the most that the attestations of one block can pay, which the supply leaves room for. -/
-  cap : flagWeightBound preset budget ≤ 448 * step.cap
+  It is the most that the attestations of one block can pay, which the supply leaves room for.
+
+  It also covers the orbit bound. -/
+  cap : flagWeightBound preset budget + step.orbit ≤ 448 * step.cap
   /-- The ceiling step covers the exits that a block can start.
 
   It covers one more epoch, and the exit cost of the registry at the budget.
@@ -153,14 +156,15 @@ private theorem BlockStep.Covers.whistle_le {step : BlockStep} {limits : BlockLi
 
 /-! ## The signers along the slots -/
 
-/-- The signers hold at most the active balance at the end of each epoch on a run of slots.
+/-- The signers hold at most the active balance at the end of each epoch before PQ on a run of slots.
 
 The condition reads the state at the end of each epoch, with the roots cached. -/
 def SignersAtEnds (config : Config) (checks : SignatureChecks) (forked : ForkedBeaconState preset)
     (count : Nat) : Prop :=
   ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
     (reached.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
-    ∀ cached, processSlot reached.state = .ok cached → SignersWithinActive cached
+    ∀ cached, processSlot reached.state = .ok cached → reached.fork < .pq →
+      SignersWithinActive cached
 
 /-! ## The slots before a block -/
 
@@ -170,8 +174,7 @@ The epoch of its last slot is at most the first epoch of the chain plus the numb
 
 At the end of each epoch it crosses, the signers hold at most the active balance.
 
-From PQ it takes `ReserveFree`, which makes it vacuous at PQ whenever the reserve earns, until
-L5's reserve charge removes it. -/
+From PQ it takes `PqEpochSupplyOpen`, the open assumption of the PQ run supply bound. -/
 theorem ChainHolds.of_advanceSlotsAcross {start : RunStart} {step : BlockStep}
     {budget epochs lastEpoch startEpoch blocks : Nat}
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
@@ -179,7 +182,8 @@ theorem ChainHolds.of_advanceSlotsAcross {start : RunStart} {step : BlockStep}
     ∀ (count : Nat) {forked next : ForkedBeaconState preset},
       ChainHolds config start step budget startEpoch blocks forked.state →
       (forked.state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs →
-      SignersAtEnds config checks forked count → ReserveFree config checks forked count →
+      SignersAtEnds config checks forked count →
+      PqEpochSupplyOpen config checks budget step.epochOrbit forked count →
       -- An upgrade to PQ on the way needs the delays to fit, so only a run that reaches PQ does.
       (.pq ≤ next.fork → config.UpgradeDelayFits) →
       advanceSlotsAcross config checks count forked = .ok next →
@@ -188,7 +192,7 @@ theorem ChainHolds.of_advanceSlotsAcross {start : RunStart} {step : BlockStep}
     simp only [advanceSlotsAcross, pure, Except.pure, Except.ok.injEq] at computed
     subst computed
     exact holds
-  | count + 1, forked, next, holds, within, signers, reserve, delays, computed => by
+  | count + 1, forked, next, holds, within, signers, pqOpen, delays, computed => by
     obtain ⟨reached, reachedOk, rest⟩ := bind_ok_iff.mp computed
     -- The rest of the run does not move the fork back, so a slot at PQ ends the run at PQ.
     have reachedDelays : .pq ≤ reached.fork → config.UpgradeDelayFits := fun pq =>
@@ -197,7 +201,7 @@ theorem ChainHolds.of_advanceSlotsAcross {start : RunStart} {step : BlockStep}
         startEpoch + epochs :=
       (Nat.div_le_div_right (by omega)).trans within
     have reachedHolds := ChainHolds.of_advanceSlotAcross conditions fits holds stepWithin
-      (signers 0 (Nat.succ_pos _) forked rfl) (reserve 0 (Nat.succ_pos _) forked rfl)
+      (signers 0 (Nat.succ_pos _) forked rfl) (pqOpen 0 (Nat.succ_pos _) forked rfl)
       reachedDelays reachedOk
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp reachedOk
     have reachedSlot : reached.state.slot.toNat = forked.state.slot.toNat + 1 := by
@@ -211,7 +215,7 @@ theorem ChainHolds.of_advanceSlotsAcross {start : RunStart} {step : BlockStep}
     exact ChainHolds.of_advanceSlotsAcross conditions fits count reachedHolds
       (by rwa [reachedSlot, Nat.add_right_comm, Nat.add_assoc])
       (fun steps below after afterOk => signers (steps + 1) (by omega) after (shifted afterOk))
-      (fun steps below after afterOk => reserve (steps + 1) (by omega) after (shifted afterOk))
+      (fun steps below after afterOk => pqOpen (steps + 1) (by omega) after (shifted afterOk))
       delays rest
 
 /-! ## The bounds across one block -/
@@ -258,7 +262,7 @@ private theorem exitCostFrom_le {fork : Fork} {state : BeaconState preset fork}
       have registered := Array.mem_toList_iff.mp (List.mem_of_mem_drop inside)
       exact Nat.add_le_add_right (Nat.div_le_div_right
         ((UInt64.le_iff_toNat_le.mp (capped validator registered)).trans
-          (withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork validator))) 1
+          (capBoundAt_le_largestEffectiveBalance preset fork validator))) 1
   simpa only [List.length_drop, Array.length_toList] using bound
 
 /-- A bound that a block or a prefix of it reaches, plus a cost, is at most the next exit ceiling.
@@ -470,7 +474,8 @@ private theorem RunBounded.of_processBlock {fork : Fork} {engine : ExecutionEngi
   refine ⟨?_, effectiveField, loadField, ?_, fun validator member set =>
     (exitsLe validator member set).trans reachedLe,
     fun electra => ((queuesLe electra).1.trans reachedLe).trans (Nat.le_succ _),
-    fun electra => (queuesLe electra).2.trans reachedLe, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    fun electra => (queuesLe electra).2.trans reachedLe, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    holds.coreEntry.of_processBlock computed⟩
   · exact supplied effectiveAfterLe
   · -- A block keeps each inactivity score or sets it to zero.
     intro altair score member
@@ -507,17 +512,51 @@ private theorem RunBounded.of_processBlock {fork : Fork} {engine : ExecutionEngi
     exact QueueCapped.processBlock holds.consolidationQueue withdrawable computed
   · exact slashedAfter
 
+/-- From PQ, the orbit charge of a block, at the state before it (after its slots) and at the
+state after it, is within a bound: the orbit's flag charge of each state (`orbitFlagBound`), which
+is at most the candidate count times the largest base reward (`orbitFlagBound_le_floor`).
+
+The block cap reads the state before the block, and the weight after the block reads the state
+after it. Before PQ no orbit is read. -/
+def PqBlockCharge (config : Config) (checks : SignatureChecks) (orbit : Nat) {fork : Fork}
+    (forked : ForkedBeaconState preset) (signed : SignedBeaconBlock preset fork)
+    (after : BeaconState preset fork) : Prop :=
+  .pq ≤ fork →
+    (∀ advanced, advanceSlotsAcross config checks
+        (signed.message.slot.toNat - forked.state.slot.toNat) forked = .ok ⟨fork, advanced⟩ →
+      orbitFlagBound preset config advanced ≤ orbit) ∧
+    orbitFlagBound preset config after ≤ orbit
+
+/-- The cap on the rewards of a block, with the orbit's charge of its state. -/
+private theorem blockRewardCap_le_charge {fork : Fork} {state : BeaconState preset fork}
+    {budget : Nat}
+    (budgeted : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) ≤ budget) :
+    blockRewardCap preset config state ≤
+      (flagWeightBound preset budget + orbitFlagBound preset config state) / 448 +
+        syncRewardBound preset budget := by
+  have sumLe : effectiveBalanceSum state ≤ budget := le_trans (le_max_right _ _) budgeted
+  have flags : 2 * (effectiveBalanceSum state / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
+      blockPerIncrement preset config state * 54 ≤ flagWeightBound preset budget := by
+    unfold flagWeightBound
+    exact Nat.mul_le_mul_right 54 (Nat.mul_le_mul
+      (Nat.mul_le_mul_left 2 (Nat.div_le_div_right sumLe)) (blockPerIncrement_le state))
+  unfold blockRewardCap
+  exact Nat.add_le_add (Nat.div_le_div_right (Nat.add_le_add_right flags _))
+    (syncRewardCap_le budgeted)
+
 /-- A block keeps what the slashings of a chain charged, with one more block and its spend.
 
 The whistleblower rewards rise by those of the block, and the slashed balances by their rise.
 
-Beyond deposits, whistleblower and sync rewards, it pays at most the flag weight rise over 448.
+Beyond deposits, whistleblower and sync rewards, it pays at most the rise of the weight over 448.
 
-That weight is read at a base reward per increment that the block keeps.
+That weight is the flags' with the orbit's, read at a base reward per increment that the block
+keeps. Before PQ the orbit's part is zero.
 
 The weight after the block is within its cap, so the cap stays.
 
-The cap is the rewards of one epoch plus the shares of those that leave now, times 448. -/
+The cap is the rewards of one epoch plus the shares of those that leave now, times 448. From PQ
+those rewards cover the orbit's uplift, for a registry within the load at the top of the chain. -/
 private theorem ChainCharge.of_processBlock {fork : Fork} {engine : ExecutionEngine preset fork}
     {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
     {start : RunStart} {step : BlockStep} {limits : BlockLimits}
@@ -529,6 +568,8 @@ private theorem ChainCharge.of_processBlock {fork : Fork} {engine : ExecutionEng
     -- The state has its shape, the caps of the preset are in order, and slashed validators exit.
     (shaped : Shaped state) (caps : CapOrder preset) (exiting : SlashedExitAssigned state)
     (withdrawable : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- From PQ the orbit bound of the step covers the orbit's charge after the block.
+    (orbitAfterLe : .pq ≤ fork → orbitFlagBound preset config after ≤ step.orbit)
     (charge : ChainCharge config start step budget startEpoch blocks state whistled raised)
     -- After the block, flags are set only at active validators, and effective balances capped.
     (flagsAfter : FlagsActive after) (cappedAfter : EffectiveBalancesCapped after)
@@ -545,8 +586,8 @@ private theorem ChainCharge.of_processBlock {fork : Fork} {engine : ExecutionEng
   have perIncrement := processBlock_blockPerIncrement computed
   have mono := processBlock_slashedBalanceSum_mono computed
   have supplied := processBlock_supply_le computed
-  have potential := processBlock_supplyPotential_le shaped.balancesMatch shaped.capped caps exiting
-    withdrawable computed
+  have potential := processBlock_supplyPotential_le shaped.balancesMatch shaped.capped
+    caps exiting withdrawable computed
   rw [supplyPotential_eq_shared, supplyPotential_eq_shared] at potential
   -- The sync rewards are within the supply step.
   have syncLe := (syncRewardCap_le budgeted).trans covers.supply
@@ -558,12 +599,19 @@ private theorem ChainCharge.of_processBlock {fork : Fork} {engine : ExecutionEng
   have departing := departingAt_of_activeKept kept (epoch := (getCurrentEpoch state).toNat)
     fixedLe
   -- The weight does not fall in the block.
-  --
-  -- After it, the weight is within the rewards of one epoch and the shares leaving, times 448.
-  have rise := processBlock_flagRewardWeight_le computed
+  have rise := processBlock_weights_le computed
+  -- After it, the flags weigh at most the rewards of active validators and the shares leaving.
   have weightAfter := flagRewardWeight_le_departing (config := config) flagsAfter cappedAfter
     (max_le ((le_max_left _ _).trans budgeted) budgetedAfter)
+  -- The orbit's part is within the orbit's charge after the block, which the step covers.
+  have orbitAfter : orbitFlagWeight preset (blockPerIncrement preset config after) after ≤
+      step.orbit := by
+    by_cases pq : Fork.pq ≤ fork
+    · exact (orbitFlagWeight_le_bound after).trans (orbitAfterLe pq)
+    · rw [orbitFlagWeight_of_lt_pq (Nat.lt_of_not_le pq)]
+      exact Nat.zero_le _
   rw [perIncrement, epochEq, departing] at weightAfter
+  rw [perIncrement] at orbitAfter
   have rewardsLe := covers.rewards
   have shareLe : preset.departureWeight ≤ 448 * preset.departureReward := by
     unfold Preset.departureReward
@@ -571,16 +619,22 @@ private theorem ChainCharge.of_processBlock {fork : Fork} {engine : ExecutionEng
   have sharesLe := Nat.mul_le_mul_right (departingAt state (getCurrentEpoch state).toNat) shareLe
   rw [Nat.mul_assoc] at sharesLe
   have share := Nat.div_mul_le_self
-    (flagRewardWeight preset (blockPerIncrement preset config state) after -
-      flagRewardWeight preset (blockPerIncrement preset config state) state) 448
+    (flagRewardWeight preset (blockPerIncrement preset config state) after +
+        orbitFlagWeight preset (blockPerIncrement preset config state) after -
+      (flagRewardWeight preset (blockPerIncrement preset config state) state +
+        orbitFlagWeight preset (blockPerIncrement preset config state) state)) 448
   have cappedBefore := Nat.min_le_left
-    (flagRewardWeight preset (blockPerIncrement preset config state) state)
+    (flagRewardWeight preset (blockPerIncrement preset config state) state +
+      orbitFlagWeight preset (blockPerIncrement preset config state) state)
     (448 * (step.rewards +
       preset.departureReward * departingAt state (getCurrentEpoch state).toNat))
-  have weightCapped : min (flagRewardWeight preset (blockPerIncrement preset config state) after)
-      (448 * (step.rewards +
-        preset.departureReward * departingAt state (getCurrentEpoch state).toNat)) =
-      flagRewardWeight preset (blockPerIncrement preset config state) after :=
+  have weightCapped :
+      min (flagRewardWeight preset (blockPerIncrement preset config state) after +
+          orbitFlagWeight preset (blockPerIncrement preset config state) after)
+        (448 * (step.rewards +
+          preset.departureReward * departingAt state (getCurrentEpoch state).toNat)) =
+      flagRewardWeight preset (blockPerIncrement preset config state) after +
+        orbitFlagWeight preset (blockPerIncrement preset config state) after :=
     Nat.min_eq_left (by omega)
   -- A slashing pays at most the rise of the slashed balances over 512.
   have whistle := covers.whistle_le fork (slashedBalanceSum after - slashedBalanceSum state)
@@ -596,11 +650,14 @@ private theorem ChainCharge.of_processBlock {fork : Fork} {engine : ExecutionEng
     omega
   have spentSlashed : (start.spend (blockSpend block.body)).slashed = start.slashed := rfl
   have spentRewards : (step.spend (blockSpend block.body)).rewards = step.rewards := rfl
+  have spentEpochOrbit : (step.spend (blockSpend block.body)).epochOrbit = step.epochOrbit := rfl
   refine ⟨by omega, by omega, ?_, ?_⟩
-  · simp only [epochEq, perIncrement, supplyEq, departed, departing, weightCapped, spentRewards]
+  · simp only [epochEq, perIncrement, supplyEq, departed, departing, weightCapped, spentRewards,
+    spentEpochOrbit]
     clear potentialBefore potential
     omega
-  · simp only [epochEq, perIncrement, supplyEq, departed, departing, weightCapped, spentRewards]
+  · simp only [epochEq, perIncrement, supplyEq, departed, departing, weightCapped, spentRewards,
+    spentEpochOrbit]
     clear supplyBefore supplied
     omega
 
@@ -701,8 +758,7 @@ What the block spends is within the allowance, and moves from the allowance into
 
 The step covers the limits, and the slot of the block is within the epochs of the chain.
 
-From PQ it takes `ReserveFree`, which makes it vacuous at PQ whenever the reserve earns, until
-L5's reserve charge removes it. -/
+From PQ it takes `PqEpochSupplyOpen`, the open assumption of the PQ run supply bound. -/
 theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEngine preset fork}
     {start : RunStart} {step : BlockStep} {limits : BlockLimits}
     {budget epochs lastEpoch startEpoch blocks : Nat}
@@ -719,15 +775,17 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
     -- An upgrade to PQ needs a positive unregistered delay, at least the withdrawal delay.
     (delays : config.UpgradeDelayFits)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
+    -- A PQ block pays the orbit's uplift, which the orbit bound of the step must cover.
+    (orbitCharge : PqBlockCharge config checks step.orbit forked signed after)
     (bounded : BlockBounded limits signed.message.body)
     (spentLe : blockSpend signed.message.body ≤ step.allowance)
     (within : signed.message.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
     -- At the end of each epoch before the block, the signers hold at most the active balance.
     (signers : SignersAtEnds config checks forked
       (signed.message.slot.toNat - forked.state.slot.toNat))
-    -- From PQ the reserve issues nothing at the end of each such epoch; vacuous at PQ until L5's
-    -- reserve charge removes it.
-    (reserve : ReserveFree config checks forked
+    -- Open assumption: from PQ each such epoch keeps the supply and the potential within the
+    -- issuance.
+    (pqOpen : PqEpochSupplyOpen config checks budget step.epochOrbit forked
       (signed.message.slot.toNat - forked.state.slot.toNat))
     (computed :
       stateTransitionAcross config checks engine forked signed validateResult = .ok after) :
@@ -739,7 +797,7 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
   -- The slots before the block keep the facts, with the same count of blocks.
   have advancedHolds : ChainHolds config start step budget startEpoch blocks advanced :=
     ChainHolds.of_advanceSlotsAcross conditions fits _ holds
-      (by rwa [Nat.add_sub_cancel' laterNat.le]) signers reserve (fun _ => delays) advancedOk
+      (by rwa [Nat.add_sub_cancel' laterNat.le]) signers pqOpen (fun _ => delays) advancedOk
   -- The block keeps the slot, so the epoch too.
   have afterSlot : after.slot = advanced.slot := (frame_processBlock blockOk).slot
   have epochEq : getCurrentEpoch after = getCurrentEpoch advanced := by
@@ -795,10 +853,13 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
       step.slashed := by
     omega
   -- After the block, flags are set only at active validators, and effective balances capped.
-  have flagsAfter := advancedHolds.flagged.of_processBlock blockOk
-  have chargeOf := fun budgetedAfter => ChainCharge.of_processBlock covers budgeted budgetedAfter
-    advancedHolds.shaped conditions.run.caps advancedHolds.exiting withdrawable charge flagsAfter
-    shaped.capped blockOk
+  have flagsAfter := advancedHolds.flagged.of_processBlock blockOk advancedHolds.sets.inRange
+    advancedHolds.sets.active
+  -- The registry is within the load at the top of the chain.
+  have chargeOf := fun budgetedAfter =>
+    ChainCharge.of_processBlock covers budgeted budgetedAfter
+    advancedHolds.shaped conditions.run.caps advancedHolds.exiting withdrawable
+    (fun pq => (orbitCharge pq).2) charge flagsAfter shaped.capped blockOk
   -- The supply with what the block can pay fits in the budget, with the rewards of one more epoch.
   obtain ⟨depositsLe, loadLe⟩ := spentLe
   have reserved : blockSpend signed.message.body ≤ step.allowance + step.reserve :=
@@ -808,20 +869,31 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
   have raisedRun := conditions.atSpend raised
     (by omega : (getCurrentEpoch advanced).toNat - startEpoch ≤ epochs + 1) reserved
   have capBudget := capRun.supply_le_budget
-  have rewardLe := blockRewardCap_le (config := config) budgeted
-  have flagsShare : flagWeightBound preset budget / 448 ≤ step.cap :=
+  -- The cap of the block reads the orbit's charge of the state before it, which the step covers.
+  have rewardLe := blockRewardCap_le_charge (config := config) budgeted
+  have orbitLe : orbitFlagBound preset config advanced ≤ step.orbit := by
+    by_cases pq : Fork.pq ≤ fork
+    · exact (orbitCharge pq).1 advanced advancedOk
+    · simp only [orbitFlagBound, pq, ↓reduceDIte]
+      exact Nat.zero_le _
+  have flagsShare : (flagWeightBound preset budget + orbitFlagBound preset config advanced) / 448 ≤
+      step.cap :=
     Nat.div_le_of_le_mul (by have := covers.cap; omega)
   have coversSupply := covers.supply
   have supplyBefore := charge.supply
   have capped := Nat.min_le_right
-    (flagRewardWeight preset (blockPerIncrement preset config advanced) advanced)
+    (flagRewardWeight preset (blockPerIncrement preset config advanced) advanced +
+      orbitFlagWeight preset (blockPerIncrement preset config advanced) advanced)
     (448 * (step.rewards +
       preset.departureReward * departingAt advanced (getCurrentEpoch advanced).toNat))
   have issuanceLe := Nat.mul_le_mul_right (preset.epochIssuanceBeforeAltair budget) le
-  have split := Nat.mul_add ((getCurrentEpoch advanced).toNat - startEpoch) step.rewards
+  have split := Nat.mul_add ((getCurrentEpoch advanced).toNat - startEpoch)
+    (step.rewards + step.epochOrbit)
     (preset.epochIssuanceBeforeAltair budget)
-  have succ := Nat.succ_mul ((getCurrentEpoch advanced).toNat - startEpoch) step.rewards
-  have succ' := Nat.succ_mul ((getCurrentEpoch advanced).toNat - startEpoch + 1) step.rewards
+  have succ := Nat.succ_mul ((getCurrentEpoch advanced).toNat - startEpoch)
+    (step.rewards + step.epochOrbit)
+  have succ' := Nat.succ_mul ((getCurrentEpoch advanced).toNat - startEpoch + 1)
+    (step.rewards + step.epochOrbit)
   simp only [RunStart.spend, RunStart.afterChain, RunStart.afterBlocks, blockSpend, Nat.add_mul,
     Nat.one_mul] at capBudget supplyBefore
   have afterBounded := RunBounded.of_processBlock conditions covers raised ⟨depositsLe, loadLe⟩
@@ -832,7 +904,8 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
         blockSpend, Nat.add_mul, Nat.one_mul] at supplyAfter ⊢
       rw [epochEq, departedAfter, departingAfter] at supplyAfter
       have cappedAfter := Nat.min_le_right
-        (flagRewardWeight preset (blockPerIncrement preset config after) after)
+        (flagRewardWeight preset (blockPerIncrement preset config after) after +
+          orbitFlagWeight preset (blockPerIncrement preset config after) after)
         (448 * (step.rewards +
           preset.departureReward * departingAt advanced (getCurrentEpoch advanced).toNat))
       omega)
@@ -849,7 +922,15 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
     (Internal.CapStep.processBlock conditions.run.caps blockOk).slashed_exit_assigned withdrawable
       advancedHolds.exiting, advancedHolds.queued.processBlock withdrawable blockOk,
     flagsAfter, fun heze before =>
-      processBlock_registeredEligible before blockOk (advancedHolds.registrations heze before)⟩
+      processBlock_registeredEligible before blockOk (advancedHolds.registrations heze before),
+    advancedHolds.sets.of_kept conditions.run.ring.seedRoom (setsKept_processBlock blockOk)
+      (frame_processBlock blockOk).registryGrows
+      (UInt64.le_of_eq (by simp only [getCurrentEpoch, afterSlot]))
+      (activeKept_processBlock blockOk),
+    advancedHolds.orbitSizes.kept (setsKept_processBlock blockOk)
+      (frame_processBlock blockOk).registryGrows,
+    RingHolds.window_eq (by rw [epochEq])
+      (advancedHolds.ring.of_setsKept (setsKept_processBlock blockOk))⟩
   rw [epochEq]
   exact afterBounded
 
@@ -958,7 +1039,7 @@ private theorem slashingTurn_balanceRoom {start : RunStart} {step : BlockStep}
   have capLe : validator.effectiveBalance.toNat ≤ preset.largestEffectiveBalance :=
     effectiveSame.trans_le ((UInt64.le_iff_toNat_le.mp (advancedHolds.shaped.capped _
       (Array.getElem_mem insideAdvanced))).trans
-        (withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork _))
+        (capBoundAt_le_largestEffectiveBalance preset fork _))
   have sumTurn : effectiveBalanceSum turn = effectiveBalanceSum advanced :=
     effectiveBalanceSum_eq_of_effectiveKept sizeTurn effectiveTurn
   have effectiveLe := runBounded.effective_le baseRun le
@@ -1016,20 +1097,24 @@ private theorem slashingTurn_balanceRoom {start : RunStart} {step : BlockStep}
   have supplyEq : ((start.afterChain step (blocks + 1)
         ((getCurrentEpoch advanced).toNat - startEpoch)).spend step.reserve).supply =
       start.supply + (blocks + 1) * step.supply +
-        ((getCurrentEpoch advanced).toNat - startEpoch + 1) * step.rewards + step.departures +
+        ((getCurrentEpoch advanced).toNat - startEpoch + 1) * (step.rewards + step.epochOrbit) +
+        step.departures +
         step.cap + step.whistle + step.reserve.deposits := by
     simp only [RunStart.spend, RunStart.afterChain, RunStart.afterBlocks]
   have whistle := covers.whistle_le fork (slashedBalanceSum turn - slashedBalanceSum advanced)
   have depositsLe := deposits.trans covers.deposits
   have supplyBefore := charge.supply
   have capped := Nat.min_le_right
-    (flagRewardWeight preset (blockPerIncrement preset config advanced) advanced)
+    (flagRewardWeight preset (blockPerIncrement preset config advanced) advanced +
+      orbitFlagWeight preset (blockPerIncrement preset config advanced) advanced)
     (448 * (step.rewards +
       preset.departureReward * departingAt advanced (getCurrentEpoch advanced).toNat))
   simp only [RunStart.afterBlocks] at supplyBefore
-  have split := Nat.mul_add ((getCurrentEpoch advanced).toNat - startEpoch) step.rewards
+  have split := Nat.mul_add ((getCurrentEpoch advanced).toNat - startEpoch)
+    (step.rewards + step.epochOrbit)
     (preset.epochIssuanceBeforeAltair budget)
-  have succ := Nat.add_one_mul ((getCurrentEpoch advanced).toNat - startEpoch) step.rewards
+  have succ := Nat.add_one_mul ((getCurrentEpoch advanced).toNat - startEpoch)
+    (step.rewards + step.epochOrbit)
   have blocksSucc := Nat.add_one_mul blocks step.supply
   have budgetSupply := raisedRun.supply_le_budget
   have issuanceLe := Nat.mul_le_mul_right (preset.epochIssuanceBeforeAltair budget) le
@@ -1058,6 +1143,29 @@ private theorem slashingTurn_balanceRoom {start : RunStart} {step : BlockStep}
     rw [Array.getElem?_eq_getElem below, Option.some.injEq] at read
     rw [read] at balanceLe
     omega
+
+/-- The steps of a block up to an attester slashing keep the slot and every attesting-set read. -/
+private theorem slashingTurn_sets {fork : Fork} {engine : ExecutionEngine preset fork}
+    {block : BeaconBlock preset fork} {state turn : BeaconState preset fork} {j : Nat}
+    (turned : SlashingTurn config checks engine state block j turn) :
+    getCurrentEpoch turn = getCurrentEpoch state ∧ SetsKept state turn := by
+  obtain ⟨input', started', frameKept, -, -⟩ := slashingTurn_kept turned
+  have slot : input'.slot = state.slot := started'.step_of (fun a b => b.slot = a.slot)
+    (fun _ => rfl) (fun one two => two.trans one)
+    (fun _ ok => (frame_processParentExecutionPayload ok).slot)
+    (fun ok => (frame_processBlockHeader ok).slot)
+    (fun _ ok => (frame_processBlockExecution ok).slot)
+    (fun ok => (frame_processRandao ok).slot) (fun _ ok => (frame_processEth1Data ok).slot)
+  obtain ⟨input, proposed, started, proposersOk, attestersOk⟩ := turned
+  rw [← Array.foldlM_toList] at proposersOk
+  refine ⟨by simp only [getCurrentEpoch, frameKept.slot, slot], ?_⟩
+  exact (setsKept_operationsInput started).trans <|
+    (foldlM_ok_invariant (SetsKept input)
+      (fun _ _ _ before ok => before.trans (setsKept_processProposerSlashing ok))
+      (SetsKept.refl _) proposersOk).trans <|
+    foldlM_ok_invariant (SetsKept proposed)
+      (fun _ _ _ before ok => before.trans (setsKept_processAttesterSlashing ok))
+      (SetsKept.refl _) attestersOk
 
 /-- Take the state a block reaches after its proposer slashings and first `j` attester slashings.
 
@@ -1159,11 +1267,20 @@ private theorem slashingTurn_exitRoom {start : RunStart} {step : BlockStep}
             (exitChurnBound preset config budget) :=
         max_le carriedBefore (ceilingChurn.trans (le_max_right _ _))
       omega
+    -- From PQ the exit churn reads the current attesting set, which the slashings keep.
+    obtain ⟨turnEpoch, turnSets⟩ := slashingTurn_sets turned
+    have heldTurn : AttestingSetHeld turn (getCurrentEpoch turn) := by
+      rw [turnEpoch]
+      intro pq
+      obtain ⟨attestingSet, read⟩ := advancedHolds.ring.held_current pq
+      exact ⟨attestingSet, by rw [turnSets.getAttestingSet_eq]; exact read⟩
     exact initiateValidatorExit_total_of_electra electra baseRun.configPositive.exitQuotient
       registryLe (by omega)
       increment
       baseRun.minimum baseRun.maximum inside firstReached (queuesReached electra).1
-      exitsReached carried (by omega)
+      exitsReached carried
+      (AttestingSetsInRange.of_kept turnSets (Nat.le_of_eq sizeTurn.symm) advancedHolds.sets.inRange)
+      heldTurn (by omega)
   · obtain ⟨exited, ok, -⟩ := initiateValidatorExit_total_of_lt_electra (config := config)
       (Nat.lt_of_not_le electra) baseRun.configPositive.churn inside firstReached exitsReached
       (by omega)
@@ -1177,8 +1294,7 @@ This says nothing about the rest of the block.
 
 The slashings vector has a nonzero length.
 
-From PQ it takes `ReserveFree`, which makes it vacuous at PQ whenever the reserve earns, until
-L5's reserve charge removes it. -/
+From PQ it takes `PqEpochSupplyOpen`, the open assumption of the PQ run supply bound. -/
 theorem slashValidator_total_of_block [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat]
     {start : RunStart} {step : BlockStep} {limits : BlockLimits}
     {budget epochs lastEpoch startEpoch blocks : Nat} {forked : ForkedBeaconState preset}
@@ -1203,8 +1319,9 @@ theorem slashValidator_total_of_block [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
     (within : block.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
     -- The signers are within the active balance at each epoch end of the slots.
     (signers : SignersAtEnds config checks forked (block.slot.toNat - forked.state.slot.toNat))
-    -- From PQ the reserve issues nothing at those epoch ends; vacuous at PQ until L5's charge.
-    (reserve : ReserveFree config checks forked (block.slot.toNat - forked.state.slot.toNat))
+    -- Open assumption: from PQ those epochs keep the supply and the potential within the issuance.
+    (pqOpen : PqEpochSupplyOpen config checks budget step.epochOrbit forked
+      (block.slot.toNat - forked.state.slot.toNat))
     {slashing : AttesterSlashing preset fork}
     (atJ : block.body.attesterSlashings.data.toList[j]? = some slashing)
     -- That attester slashing counts at least one name, and supplies the budget of one name.
@@ -1214,7 +1331,7 @@ theorem slashValidator_total_of_block [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
   -- The slots keep the facts of the chain, and one more block fits its count.
   have advancedHolds : ChainHolds config start step budget startEpoch blocks advanced :=
     ChainHolds.of_advanceSlotsAcross conditions fits _ holds
-      (by rwa [Nat.add_sub_cancel' later.le]) signers reserve delays advancedOk
+      (by rwa [Nat.add_sub_cancel' later.le]) signers pqOpen delays advancedOk
   have advancedSlot : advanced.slot.toNat = block.slot.toNat := by
     have := advanceSlotsAcross_slot _ advancedOk
     dsimp only at this

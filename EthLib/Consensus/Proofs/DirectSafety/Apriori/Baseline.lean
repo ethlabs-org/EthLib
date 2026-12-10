@@ -86,7 +86,7 @@ Afterwards the balance is below the new effective balance plus one increment.
 
 The caps rule out the capped branch. -/
 private theorem effective_drop_balance_lt {fork : Fork} {s t : BeaconState preset fork}
-    (beforePq : fork < .pq) (ok : processEffectiveBalanceUpdates s = .ok t)
+    (ok : processEffectiveBalanceUpdates s = .ok t)
     (caps : ∀ v ∈ s.validators.data,
       v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork v)
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat) (i : Nat)
@@ -100,7 +100,7 @@ private theorem effective_drop_balance_lt {fork : Fork} {s t : BeaconState prese
     | none => simp [effectiveAt, found] at drop
     | some v =>
       obtain ⟨e, after, updated⟩ :=
-        processEffectiveBalanceUpdates_effectiveBalance_eq beforePq ok found read
+        processEffectiveBalanceUpdates_effectiveBalance_eq ok found read
       have cap := UInt64.le_iff_toNat_le.mp (caps v (Array.mem_of_getElem? found))
       simp only [effectiveAt, after, found, Option.map_some, Option.getD_some] at drop ⊢
       simp only [actualBalanceAt, read, Option.map_some, Option.getD_some]
@@ -266,7 +266,12 @@ theorem reservedReplay_epochNext_lowered {fork : Fork}
     have prefixOk := epoch.epochBeforePayments depositsOk consolidationsOk
     have kept :=
       effectiveKept_epochBeforePayments_of_lt prefixOk (Nat.lt_trans early (by decide))
-    have capsC := capped_epochBeforePayments prefixOk caps
+    -- Before PQ the bound that the epoch keeps is the cap.
+    have pqEarly : fork < .pq := Nat.lt_trans early (by decide)
+    have capsC : ∀ v ∈ consolidated.validators.data,
+        v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork v := fun v member =>
+      capBoundAt_of_lt_pq pqEarly v ▸ capped_epochBeforePayments prefixOk
+        (fun v member => (capBoundAt_of_lt_pq pqEarly v).symm ▸ caps v member) v member
     obtain ⟨q, updated, zValidators, zBalances⟩ := epochSuffix_effective early trace
     have lowered : final.original i ≤ owned.original i := history.counters_original.2.2.1 i
     have zEffective : effectiveAt ⟨fork, z⟩ i = effectiveAt ⟨fork, q⟩ i := by
@@ -283,7 +288,7 @@ theorem reservedReplay_epochNext_lowered {fork : Fork}
         simp [effectiveAt, none] at drop
       have same := kept i inside
       have dropC : effectiveAt ⟨fork, q⟩ i < effectiveAt ⟨fork, consolidated⟩ i := by omega
-      have bound := effective_drop_balance_lt (Nat.lt_trans early (by decide)) updated capsC
+      have bound := effective_drop_balance_lt updated capsC
         increment i dropC
       rw [ite_eq_left (Or.inr drop)]
       omega
@@ -457,7 +462,9 @@ theorem RoundLedger.sourceFalling_of_firstDown
       simp only [h, Option.any_some, Bool.and_eq_true, beq_iff_eq] at reference
       exact ⟨u, rfl, reference.2⟩
   -- A run never unassigns an exit: it keeps the exit, or lowers it to the PQ fork epoch.
-  obtain ⟨final, finalFound, finalLife⟩ := rest.registryLifecycleTo.validators i w after
+  obtain ⟨final, finalFound, finalLife⟩ :=
+    (rest.registryLifecycleTo_of_genesis (shared.append (pre.snoc step)) supported.1).validators
+      i w after
   have finalAssigned : final.exitEpoch ≠ FAR_FUTURE_EPOCH := by
     rcases finalLife.exitEpoch assigned with same | ⟨late, lowered⟩
     · rw [same]
@@ -503,7 +510,9 @@ theorem RoundLedger.sourceFalling_of_firstDown
       · rw [← earlier]
         exact firstDown_append pre r' i drop
     · -- A run keeps an assigned exit or lowers it to the PQ fork epoch, so it stays assigned.
-      obtain ⟨later, laterFound, life⟩ := r.registryLifecycleTo.validators i w' atNext
+      obtain ⟨later, laterFound, life⟩ :=
+        (r.registryLifecycleTo_of_genesis (shared.append ((ledger.stops i).pre.snoc assigning))
+          supported.1).validators i w' atNext
       obtain rfl := Option.some.inj (laterFound.symm.trans before)
       rcases life.exitEpoch assigned' with same | ⟨late, lowered⟩
       · exact absurd (same.symm.trans unset) assigned'

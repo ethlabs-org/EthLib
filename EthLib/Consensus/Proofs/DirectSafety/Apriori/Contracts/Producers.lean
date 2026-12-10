@@ -95,11 +95,19 @@ theorem funded_le_ceiling_initial {x : ForkedBeaconState preset} {high : Nat}
   omega
 private theorem reference_le_ceiling_initial
     (shared : Run config checks g x)
-    (genesis : Genesis (config := config) (checks := checks) g) (electra : .pectra ≤ x.fork) :
-    referenceStake x ≤ stakeCeilingAt config x high 0 :=
-  (funding_active_le x (run_justified_separated shared genesis).1.registryIndexable
-    (shared.pubkeysDistinct genesis)).trans
-    (funded_le_ceiling_initial electra)
+    (genesis : Genesis (config := config) (checks := checks) g) (electra : .pectra ≤ x.fork)
+    -- Before PQ it holds by `AttestingSetsWellFormed.of_lt`.
+    (sets : AttestingSetsWellFormed x.state) :
+    referenceStake x ≤ stakeCeilingAt config x high 0 := by
+  -- Each current member is a registry position, and active at the current epoch.
+  have indexable := (run_justified_separated shared genesis).1.registryIndexable
+  refine (funding_active_le x (fun i member v found => ?_)
+    (shared.pubkeysDistinct genesis)).trans (funded_le_ceiling_initial electra)
+  obtain ⟨w, read, listed⟩ :=
+    (mem_getActiveValidatorIndices_of_indexable indexable sets.inRange).mp member
+  rw [read] at found
+  cases found
+  exact isActiveValidator_of_isAttestingAtFork sets.active read listed
 theorem floor_le_initial (x : ForkedBeaconState preset) (high t : Nat) :
     stakeFloorAt config x high t ≤ stakeFloorAt config x high 0 := by
   induction t with
@@ -109,19 +117,32 @@ theorem floor_le_initial (x : ForkedBeaconState preset) (high t : Nat) :
 theorem floor_le_ceiling
     (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g) (electra : .pectra ≤ x.fork)
+    (before : x.fork < .pq) (t : Nat) :
+    stakeFloorAt config x high t ≤ stakeCeilingAt config x high t :=
+  (floor_le_initial x high t).trans ((floor_initial_le_reference x high).trans
+    ((reference_le_ceiling_initial shared genesis electra (.of_lt before _)).trans
+      (ceilingAt_mono electra high (Nat.zero_le t))))
+/-- `floor_le_ceiling` at every fork, when the seed lookahead keeps the attesting sets well formed.
+
+PQ form, pending review (#14/7576764870). -/
+theorem floor_le_ceiling_of_lookahead
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (shared : Run config checks g x)
+    (genesis : Genesis (config := config) (checks := checks) g) (electra : .pectra ≤ x.fork)
     (t : Nat) :
     stakeFloorAt config x high t ≤ stakeCeilingAt config x high t :=
   (floor_le_initial x high t).trans ((floor_initial_le_reference x high).trans
-    ((reference_le_ceiling_initial shared genesis electra).trans
+    ((reference_le_ceiling_initial shared genesis electra
+      (shared.attestingSetsWellFormed lookahead (.of_lt (by rw [genesis.phase0]; decide) _))).trans
       (ceilingAt_mono electra high (Nat.zero_le t))))
 theorem total_same_epoch {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (_electra : .pectra ≤ x.fork)
-    (_indexable : x.state.RegistryIndexable)
+    (inRange : AttestingSetsInRange x.state)
     (same : getCurrentEpoch y.state = getCurrentEpoch x.state) {total : Gwei}
     (computed : getTotalActiveBalance y.state = .ok total) :
     getTotalActiveBalance x.state = .ok total := by
   -- Within one epoch every state reads the same total active balance, at every fork.
-  rw [← tail.totalActive_of_same_epoch same]
+  rw [← tail.totalActive_of_same_epoch same inRange]
   exact computed
 theorem increment_le_reference
     (shared : Run config checks g x)
@@ -134,9 +155,10 @@ theorem increment_le_reference
   have positiveStake : 0 < referenceStake x :=
     positiveFloor.trans_le (floor_initial_le_reference x high)
   have unique := (shared.pubkeysDistinct genesis)
+  have inRange := shared.attestingSetsInRange (.of_lt (by rw [genesis.phase0]; decide) _)
   have inside : ∀ i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state),
       i.toNat < x.state.validators.data.size := fun i member =>
-    lt_size_of_mem_getActiveValidatorIndices member
+    lt_size_of_mem_getActiveValidatorIndices inRange member
   have value : referenceStake x = ∑ i ∈
       (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).toFinset,
         effectiveAt x i.toNat := by
@@ -148,7 +170,8 @@ theorem increment_le_reference
     apply Finset.dvd_sum
     intro i member
     obtain ⟨v, found, _⟩ := (mem_getActiveValidatorIndices_of_indexable
-      (run_justified_separated shared genesis).1.registryIndexable).mp (List.mem_toFinset.mp member)
+      (run_justified_separated shared genesis).1.registryIndexable inRange).mp
+        (List.mem_toFinset.mp member)
     have whole := reachable_effective_alignment shared genesis aligned v
       (Array.mem_toList_iff.mpr (Array.mem_of_getElem? found))
     simpa only [effectiveAt, found, Option.map_some, Option.getD_some] using
@@ -159,10 +182,24 @@ theorem ceiling_unit_of_guard
     (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g)
     (aligned : MaxEffectiveBalancesAligned preset) (electra : .pectra ≤ x.fork)
+    (before : x.fork < .pq) (guard : aprioriGuardAt config x high) :
+    preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAt config x high 0 :=
+  (increment_le_reference shared genesis aligned guard).trans
+    (reference_le_ceiling_initial shared genesis electra (.of_lt before _))
+/-- `ceiling_unit_of_guard` at every fork, when the seed lookahead keeps the attesting sets well
+formed.
+
+PQ form, pending review (#14/7576764870). -/
+theorem ceiling_unit_of_guard_of_lookahead
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (shared : Run config checks g x)
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (aligned : MaxEffectiveBalancesAligned preset) (electra : .pectra ≤ x.fork)
     (guard : aprioriGuardAt config x high) :
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAt config x high 0 :=
   (increment_le_reference shared genesis aligned guard).trans
-    (reference_le_ceiling_initial shared genesis electra)
+    (reference_le_ceiling_initial shared genesis electra
+      (shared.attestingSetsWellFormed lookahead (.of_lt (by rw [genesis.phase0]; decide) _)))
 def retainedFundingPotential {fork : Fork} (x : ForkedBeaconState preset)
     (s : BeaconState preset fork) (queue : List PendingConsolidation) (cutoff : Epoch) : Nat :=
   ∑ i ∈ Finset.range s.validators.data.size,
@@ -429,6 +466,7 @@ theorem NewCohortCuts.debit_budget_of_penaltyProducer
     simpa only [same] using initial
   have bounds := cohort.slack_penalty_bounds
     (run_justified_separated shared supported.1).1.registryIndexable
+    (shared.attestingSetsInRange (.of_lt (by rw [supported.1.phase0]; decide) _))
     (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt
       (fork_le_of_chainSteps tail.chainSteps) supported.2.2.2.2.1) (by decide))))
     parts events (fun i _ => included i)
@@ -495,6 +533,7 @@ private theorem NewCohortCuts.allocation_of_replay
     simpa only [same] using initial
   have bounds := cohort.slack_penalty_bounds
     (run_justified_separated shared supported.1).1.registryIndexable
+    (shared.attestingSetsInRange (.of_lt (by rw [supported.1.phase0]; decide) _))
     (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt
       (fork_le_of_chainSteps tail.chainSteps) supported.2.2.2.2.1) (by decide))))
     parts events (fun i _ => included i)
@@ -634,9 +673,15 @@ def ReducedIdentity (x y : ForkedBeaconState preset) (c : Finset BLSPubkey) : Pr
       stateDrift x y
 end RunContracts
 
+/-- Assigned exits before the earlier target cannot reappear in either call's recent support.
+
+Before PQ only: from PQ the clash reads active attesting sets, which need the seed lookahead fit.
+
+`cachedAbsence_of_lookahead` gives the PQ form, and the only reader runs before Gloas. -/
 def CachedAbsenceProducer : Prop := ∀ {g x a b : ForkedBeaconState preset}
   (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b),
   Genesis (config := config) (checks := checks) g → Parameters preset →
+  a.fork < .pq → b.fork < .pq →
   ∀ one two : EitherCall (shared.append left) (shared.append right),
   (getCurrentEpoch x.state).toNat < min one.targetEpoch two.targetEpoch →
   exitedBefore x (min one.targetEpoch two.targetEpoch) ∩ recentKeys one.state.state = ∅ ∧
@@ -709,7 +754,8 @@ private theorem penaltyParts_le {first sync factor weight root : Nat}
 /-- The penalties of one rewards pass and the sync debits of its epoch fit `lambda_t`. -/
 theorem epoch_penalty_envelope
     {fork : Fork} {state : BeaconState preset fork} {total : Gwei} {x : ForkedBeaconState preset}
-    {high t : Nat} (altair : .altair ≤ fork) (indexable : state.RegistryIndexable)
+    {high t : Nat} (altair : .altair ≤ fork) (before : fork < .pq)
+    (indexable : state.RegistryIndexable)
     {rewarded : BalanceReplay preset fork}
     -- The pass is replayed from `state`, after the update of the scores, over a set `S` of keys.
     (replayed : replayRewards (config := config) (state, []) = .ok rewarded)
@@ -735,7 +781,7 @@ theorem epoch_penalty_envelope
       epochPenalty preset config (startInactivityScore config x)
         (stakeCeilingAt config x high t + slashedUnwithdrawnStake x) (stakeFloorAt config x high t)
             t := by
-  -- The pass reads its base rewards at the base reward total, which from PQ adds the reserve.
+  -- The pass reads its base rewards at the base reward total.
   --
   -- That total holds the active total, so the pass pays at most at the active total.
   --
@@ -751,8 +797,9 @@ theorem epoch_penalty_envelope
             (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat) := by
     rcases replayRewards_penalty_scalar_cases altair indexable replayed S inside with
       ⟨baseTotal, _, based, _⟩ | quiet
-    · have baseBound := passPenalties_le altair indexable replayed based S inside scores
-      have below := le_getBaseRewardTotal active based
+    · have baseBound := passPenalties_le altair before indexable replayed based S inside scores
+      have below := le_getBaseRewardTotal
+        (fun pq => absurd pq (Nat.not_le_of_lt before)) active based
       exact baseBound.trans (Nat.add_le_add_right (Nat.div_le_div_left
         (Nat.mul_le_mul_left _ (Nat.sqrt_le_sqrt below))
         (Nat.mul_pos (by decide) rootPositive)) _)

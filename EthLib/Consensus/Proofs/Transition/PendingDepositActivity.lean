@@ -7,7 +7,6 @@ import EthLib.Consensus.Proofs.Churn
 import EthLib.Consensus.Proofs.Mutators
 import EthLib.Consensus.Proofs.Time
 import EthLib.Consensus.Proofs.Transition.Operations
-import EthLib.Consensus.Proofs.Transition.PqSeatWrites
 
 /-!
 # Proofs: a PQ pending deposit keeps the active indices of the current epoch
@@ -90,6 +89,18 @@ theorem applyPendingDeposit_forkActiveAt {s t : BeaconState preset fork} {d : Pe
           active_false_of_far (fork := fork) rfl
         simp [newInactive]
       · simp [atEnd])
-    (fun _ _ _ _ => .of_validators rfl rfl) run
+    (fun _ _ _ _ => .of_validators rfl rfl)
+    -- The exit write keeps the new validator inactive, since it never activates.
+    (fun {a b t pk wc am _ _ _} _ added position read _ written => by
+      have before := addValidatorToRegistry_validators_eq_push added
+      have after := (exitAtOnce_spec added position read written).1
+      obtain ⟨_, rfl⟩ := setValidator_ok written
+      refine ⟨rfl, fun p => ?_⟩
+      unfold isActiveAtFork
+      rw [after, before, Array.getElem?_push, Array.getElem?_push]
+      by_cases atEnd : p = a.validators.data.size
+      · simp only [atEnd, ↓reduceIte, Option.map_some, Option.getD_some]
+        rw [active_false_of_far rfl, active_false_of_far rfl]
+      · simp [atEnd]) run
 
 end EthLib.Consensus

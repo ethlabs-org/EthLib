@@ -13,7 +13,6 @@ import EthLib.Consensus.Proofs.Transition.EpochPending
 import EthLib.Consensus.Proofs.Transition.Invariants
 import EthLib.Consensus.Proofs.Transition.Operations
 import EthLib.Consensus.Proofs.Transition.ParentPayload
-import EthLib.Consensus.Proofs.Transition.PqDeposits
 import EthLib.Consensus.Proofs.Transition.PqRegistrations
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.Requests
@@ -249,12 +248,13 @@ private theorem same_deposit {s t : BeaconState preset fork} {before : fork < .h
     {deposit : Deposit} (ok : processDeposit config checks before s deposit = .ok t) :
     t.slashings = s.slashings := by
   obtain ⟨_, _, next, _, applied⟩ := processDeposit_ok ok
-  rcases applyDeposit_cases applied with rfl | ⟨_, _, _, rfl | ⟨-, added⟩, -, rfl⟩ | ⟨_, pending⟩
+  rcases applyDeposit_cases applied with rfl | ⟨_, _, _, rfl | ⟨-, added⟩, -, rfl⟩ | ⟨early, pending⟩
   · rfl
   · rfl
   · have kept := same_add added
     exact kept
-  · rcases applyPendingDeposit_cases pending with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  · rcases applyPendingDeposit_cases_of_lt_pq (Nat.lt_trans early (by decide)) pending with
+      rfl | ⟨_, raised⟩ | ⟨_, added⟩
     · rfl
     · have kept := same_increase raised
       exact kept
@@ -641,8 +641,16 @@ private theorem Bounded.of_capped {state : BeaconState preset fork}
   | some validator =>
     simp only [Option.map_some, Option.getD_some]
     have within := capped validator (Array.mem_of_getElem? read)
-    exact (UInt64.le_iff_toNat_le.mp within).trans
-      (withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork validator)
+    apply (UInt64.le_iff_toNat_le.mp within).trans
+    have cap := withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork validator
+    unfold capBoundAt
+    split
+    · change (if _ then _ else _ : UInt64).toNat ≤ _
+      split
+      · unfold Preset.largestEffectiveBalance
+        omega
+      · exact cap
+    · exact cap
 
 /-- A step that keeps the earlier effective balances and adds no validator keeps the bound. -/
 private theorem Bounded.of_kept {a b : BeaconState preset fork} (bounded : Bounded a)

@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.ForkBoundary
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoad
 public import EthLib.Consensus.Proofs.Transition.Upgrade
 import EthLib.Consensus.Proofs.Transition.UpgradePq
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 
 /-!
 # Proofs: the upgrades raise the validators plus the pending deposits only at Electra
@@ -353,28 +354,39 @@ theorem upgradeToGloas_registryLoad_le {pre : BeaconState preset .fusaka}
   rw [dite_eq_left (by decide), dite_eq_left (by decide)]
   rfl
 
-/-- The upgrade to PQ keeps the size of the registry and of the queue of pending deposits. -/
+/-- The upgrade to PQ keeps the size of the registry and of the queue of pending deposits.
+
+The consolidation merge writes the validators, balances, registrations and two other queues; the
+merged upgrade carries the deposit queue; the restart writes only the departure queues. -/
 private theorem upgradeToPq_registryLoad_le {pre : BeaconState preset .hegota}
     {after : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok after) :
     registryLoad after ≤ registryLoad pre := by
-  -- The registry is the computed one, of the same size.
-  have size := (computeValidators_spec (upgradeToPq_validators computed)).1
-  -- The queue is carried over; the lookahead drawn last does not touch it.
+  -- The registry is the computed one, of the same size as before the merge.
+  have size := upgradeToPq_validators_size computed
+  obtain ⟨merged, mid, merge, upgraded, restarted⟩ := upgradeToPq_merged computed
   have pending : (after.pendingDeposits (by decide)).data.size =
       (pre.pendingDeposits (by decide)).data.size := by
-    unfold upgradeToPq at computed
-    rw [bind_ok_iff] at computed
-    obtain ⟨_, -, computed⟩ := computed
-    -- The attester records are computed next; they do not touch the queue either.
-    rw [bind_ok_iff] at computed
-    obtain ⟨_, -, computed⟩ := computed
-    dsimp only at computed
-    split at computed
-    · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure,
-        Except.ok.injEq] at computed
-      obtain ⟨_, -, _, -, rfl⟩ := computed
-      rfl
-    · simp [liftSsz, Except.mapError, bind, Except.bind] at computed
+    obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
+    obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+    -- The merged upgrade carries the queue; the sets and the lookahead do not touch it.
+    unfold upgradeToPqMerged at upgraded
+    obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
+    obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
+    obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
+    dsimp only at upgraded
+    split at upgraded
+    case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at upgraded
+    simp only [pure, Except.pure, bind, Except.bind] at upgraded
+    split at upgraded
+    · cases upgraded
+    rename_i sets setsOk
+    split at upgraded
+    · cases upgraded
+    simp only [Except.ok.injEq] at upgraded
+    subst upgraded
+    rw [liftAccessor, mapError_ok_iff] at setsOk
+    rw [upgradeAttestingSets_frame setsOk]
+    rfl
   unfold registryLoad
   rw [dite_eq_left (by decide), dite_eq_left (by decide), pending, size]
 

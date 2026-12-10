@@ -27,8 +27,13 @@ private theorem applyPendingDeposit_slashings {state after : BeaconState preset 
   · obtain ⟨_, set⟩ := increaseBalance_ok raised
     obtain ⟨_, rfl⟩ := setBalance_ok set
     rfl
-  · -- From PQ a registration may follow, which keeps the slashed balances.
-    rcases rest with same | ⟨_, _, _, same⟩ <;> subst same <;>
+  · -- From PQ a registration or an exit at once may follow, which keep the slashed balances.
+    rcases rest with same | ⟨_, _, _, same⟩ | ⟨_, _, _, -, -, -, -, written⟩
+    · subst same
+      exact (addValidatorToRegistry_history added).1
+    · subst same
+      exact (addValidatorToRegistry_history added).1
+    · obtain ⟨_, rfl⟩ := setValidator_ok written
       exact (addValidatorToRegistry_history added).1
 
 /-- A fork before Altair is not at least Electra. -/
@@ -78,7 +83,11 @@ private theorem balanceSum_genesisDeposit_le {state after : BeaconState preset f
     · simpa only [increaseBalance_validators raised] using pending
     · -- From PQ a registration may follow, which keeps the registry.
       have registry : after.validators = added'.validators := by
-        rcases rest with same | ⟨_, _, _, same⟩ <;> subst same <;> rfl
+        rcases rest with same | ⟨_, _, _, same⟩ | ⟨_, _, _, pq, -⟩
+        · subst same; rfl
+        · subst same; rfl
+        -- Genesis is before Altair, so no validator exits at once there.
+        · exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide)))
       intro v member
       rw [registry, addValidatorToRegistry_validators_eq_push added, Array.mem_push] at member
       rcases member with old | rfl

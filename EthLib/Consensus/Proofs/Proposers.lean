@@ -199,16 +199,15 @@ private theorem contains_foldl_insert {α : Type} (g : α → Nat) (l : List α)
         · exact .inl (.inl named)
         · exact .inr ⟨r', later, named⟩
 
-/-- From PQ, each candidate to propose names an unslashed validator that is active in the epoch
-and has a PQ registration. -/
+/-- From PQ, each candidate to propose names an unslashed validator that is active in the epoch.
+
+From spec e181c0d1e the candidates read no registration. -/
 theorem pqProposerCandidates_spec (pq : .pq ≤ fork) {epoch : Epoch}
     {candidates : Array ValidatorIndex}
     (computed : pqProposerCandidates state pq epoch = .ok candidates)
     {index : ValidatorIndex} (member : index ∈ candidates) :
     ∃ validator, state.validators.data[index.toNat]? = some validator ∧
-      isActiveValidator validator epoch = true ∧ validator.slashed = false ∧
-      ∃ r ∈ (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data,
-        r.validatorIndex.toNat = index.toNat := by
+      isActiveValidator validator epoch = true ∧ validator.slashed = false := by
   simp only [pqProposerCandidates, bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure,
     Except.ok.injEq] at computed
   obtain ⟨values, converted, rfl⟩ := computed
@@ -220,12 +219,8 @@ theorem pqProposerCandidates_spec (pq : .pq ≤ fork) {epoch : Epoch}
   simp only [List.mem_filterMap, List.mem_zipIdx_iff_getElem?, Prod.exists,
     Option.ite_none_right_eq_some, Option.some.injEq, Bool.and_eq_true,
     Bool.not_eq_true'] at listed
-  obtain ⟨validator, position, found, ⟨⟨active, registered⟩, unslashed⟩, rfl⟩ := listed
-  refine ⟨validator, by simpa using found, active, unslashed, ?_⟩
-  rw [← Array.foldl_toList] at registered
-  obtain none | ⟨r, inside, named⟩ := (contains_foldl_insert _ _ _ _).mp registered
-  · simp at none
-  · exact ⟨r, Array.mem_toList_iff.mp inside, named⟩
+  obtain ⟨validator, position, found, ⟨active, unslashed⟩, rfl⟩ := listed
+  exact ⟨validator, by simpa using found, active, unslashed⟩
 
 /-- From PQ, the candidates to propose are read when every position fits in 64 bits.
 
@@ -254,36 +249,29 @@ theorem pqProposerCandidates_ok (pq : .pq ≤ fork) (epoch : Epoch)
     exact Nat.lt_of_lt_of_le bound fits
   · cases named
 
-/-- From PQ, a position of an unslashed validator that is active in the epoch and named by a
-PQ registration is a candidate to propose. -/
+/-- From PQ, a position of an unslashed validator that is active in the epoch is a candidate to
+propose. -/
 theorem mem_pqProposerCandidates (pq : .pq ≤ fork) {epoch : Epoch}
     {candidates : Array ValidatorIndex}
     (computed : pqProposerCandidates state pq epoch = .ok candidates)
     {position : Nat} {validator : Validator}
     (found : state.validators.data[position]? = some validator)
-    (active : isActiveValidator validator epoch = true) (unslashed : validator.slashed = false)
-    (registered : ∃ r ∈ (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data,
-      r.validatorIndex.toNat = position) :
+    (active : isActiveValidator validator epoch = true) (unslashed : validator.slashed = false) :
     position.toUInt64 ∈ candidates := by
   simp only [pqProposerCandidates, bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure,
     Except.ok.injEq] at computed
   obtain ⟨values, converted, rfl⟩ := computed
   obtain ⟨-, rfl⟩ := mapM_ofNatChecked_eq_ok_iff.mp converted
   refine List.mem_toArray.mpr (List.mem_map.mpr ⟨position, ?_, rfl⟩)
-  obtain ⟨r, member, named⟩ := registered
-  have contained := (contains_foldl_insert (fun r : ValidatorPQRegistration =>
-      r.validatorIndex.toNat) _ {} position).mpr
-    (.inr ⟨r, Array.mem_toList_iff.mpr member, named⟩)
-  rw [Array.foldl_toList] at contained
   refine List.mem_filterMap.mpr ⟨(validator, position), ?_, ?_⟩
   · exact List.mem_zipIdx_iff_getElem?.mpr (by simpa using found)
-  · simp [active, unslashed, contained]
+  · simp [active, unslashed]
 
 /-- From Gloas, each proposer of an epoch is not slashed, and before PQ it is among the active
 indices of the epoch.
 
-From PQ the active indices are the attesting set, and a registered reserve validator can propose
-without being in it; `pqProposerCandidates_spec` gives its activity there. -/
+From PQ the active indices are the attesting set, and an active validator can propose without
+being in it; `pqProposerCandidates_spec` gives its activity there. -/
 theorem getBeaconProposerIndices_spec (gloas : .glamsterdam ≤ fork) {epoch : Epoch}
     {proposers : Vector ValidatorIndex preset.SLOTS_PER_EPOCH.toNat}
     (computed : getBeaconProposerIndices state epoch = .ok proposers) :
@@ -293,12 +281,12 @@ theorem getBeaconProposerIndices_spec (gloas : .glamsterdam ≤ fork) {epoch : E
         validator.slashed = false := by
   unfold getBeaconProposerIndices at computed
   split at computed
-  · -- From PQ the candidates are unslashed, active and registered.
+  · -- From PQ the candidates are unslashed and active.
     rename_i pq
     obtain ⟨candidates, candidatesOk, computed⟩ := bind_ok_iff.mp computed
     obtain ⟨seed, -, drawn⟩ := bind_ok_iff.mp computed
     intro proposer member
-    obtain ⟨validator, found, -, unslashed, -⟩ :=
+    obtain ⟨validator, found, -, unslashed⟩ :=
       pqProposerCandidates_spec pq candidatesOk
         (mem_of_computeProposerIndices drawn proposer member)
     refine ⟨fun early => absurd pq (Nat.not_le_of_lt early), fun other read => ?_⟩
@@ -334,7 +322,8 @@ theorem getBeaconProposerIndices_active {epoch : Epoch}
   obtain ⟨seed, -, drawn⟩ := bind_ok_iff.mp computed
   intro proposer member
   obtain ⟨validator, found, attesting⟩ :=
-    (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mp (List.mem_toArray.mp
+    (mem_iff_of_getActiveValidatorIndicesChecked_ok
+      (AttestingSetsInRange.of_lt (Nat.lt_of_not_le notPq) state) checked).mp (List.mem_toArray.mp
     (mem_of_mem_proposerCandidates (mem_of_computeProposerIndices drawn proposer member)))
   -- Before PQ the active-index test is ordinary activity.
   rw [isAttestingAtFork_of_lt (Nat.lt_of_not_le notPq)] at attesting

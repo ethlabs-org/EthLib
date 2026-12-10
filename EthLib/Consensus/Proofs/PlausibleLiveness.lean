@@ -112,7 +112,8 @@ private theorem exists_epochStage
     omega
   have altairS : .altair ≤ s.fork := Nat.le_trans altair (fork_le_of_chainSteps pre.chainSteps)
   -- The conditions of the continuation give the slot steps and the honest blocks of the epoch.
-  refine exists_epochContinuation (gap := gap) positive parameters.lookahead altairS first fresh
+  refine exists_epochContinuation (gap := gap) positive parameters.lookahead
+    altairS first fresh
     ?_ ?_ ?_
   · -- Each slot step of the epoch is a slot step of a continuation from `x`.
     intro w run honestRun blocksRun same
@@ -143,7 +144,7 @@ A run from a genesis state `g` reaches `x`, from Altair, in an epoch `e` past th
 
 The preset meets the parameters of accountable safety and of the honest block.
 
-The seed lookahead reaches two epochs.
+The seed lookahead reaches two epochs, and at least one epoch past the least seed lookahead.
 
 The guard of the a priori drift holds at `x` through `e + 2`.
 
@@ -187,6 +188,9 @@ theorem plausible_liveness_beacon
     (committeesPositive : 0 < preset.MAX_COMMITTEES_PER_SLOT)
     -- A seed lookahead of two epochs fixes the activity of `e + 1` and `e + 2` at `x`.
     (lookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- From PQ the run keeps its attesting sets well formed, which needs this fit
+    -- (`Preset.seedLookahead_mainnet`, `_minimal`).
+    (seedLookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {g x : ForkedBeaconState preset} (shared : Run config .bls g x)
     (genesis : Genesis (config := config) (checks := .bls) g)
     (altair : .altair ≤ x.fork) (late : 1 ≤ (getCurrentEpoch x.state).toNat)
@@ -367,8 +371,9 @@ theorem plausible_liveness_beacon
       omega
     · exact ⟨(honest3.vote_fresh invariantX (votesOf new).1).2.1,
         (honestTail.vote_fresh invariant1 (votesOf new).2).2.2⟩
-    · exact honest3.vote_eq invariantX parameters.lookahead room (votesOf one).1 (votesOf two).1
-        same
+    · exact honest3.vote_eq seedLookahead
+        (shared.attestingSetsWellFormed seedLookahead (.of_lt (by rw [genesis.phase0]; decide) _))
+        parameters.lookahead room (votesOf one).1 (votesOf two).1 same
     · exact honest3.source_le invariantX (votesOf one).1 (votesOf two).1 before
 
 end EthLib.Consensus

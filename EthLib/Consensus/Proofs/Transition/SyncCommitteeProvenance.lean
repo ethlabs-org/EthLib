@@ -31,8 +31,8 @@ open Base Uint64 Cryptography.Bls
 variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureChecks}
   {state after : BeaconState preset fork}
 
-/-- Every drawn key has a validator with an assigned activation epoch. -/
-private theorem getNextSyncCommittee_keys {committee : SyncCommittee preset}
+/-- Before PQ, every drawn key has a validator with an assigned activation epoch. -/
+private theorem getNextSyncCommittee_keys {committee : SyncCommittee preset} (before : fork < .pq)
     (ok : getNextSyncCommittee state = .ok committee) :
     ∀ key ∈ committee.pubkeys.toList, ∃ (i : Nat) (v : Validator),
       state.validators.data[i]? = some v ∧ v.pubkey = key ∧
@@ -46,12 +46,14 @@ private theorem getNextSyncCommittee_keys {committee : SyncCommittee preset}
   have member := selected _
     (by simpa using indices.getElem_mem (i := i) (by simpa using inside))
   obtain ⟨v, read, isActive⟩ :=
-    (mem_iff_of_getActiveValidatorIndicesChecked_ok candidatesOk).mp member
+    (mem_iff_of_getActiveValidatorIndicesChecked_ok (.of_lt before state) candidatesOk).mp
+      member
   have same : v = validator := Option.some.inj (read.symm.trans (getValidator_eq_ok_iff.mp found))
   subst v
   refine ⟨_, validator, getValidator_eq_ok_iff.mp found,
     keyEq.symm.trans (by simpa using equal), ?_⟩
-  have active := isActiveValidator_of_isAttestingAtFork read isActive
+  have active : isActiveValidator validator (getCurrentEpoch state + 1) = true := by
+    simpa [isAttestingAtFork_of_lt before] using isActive
   refine ⟨Consensus.Internal.assigned_of_active active, ?_⟩
   exact Nat.le_trans (UInt64.le_iff_toNat_le.mp (activationLe_of_active active)) (by
     rw [UInt64.toNat_add]
@@ -341,9 +343,19 @@ private theorem processRewardsAndPenalties
   split at ok
   · cases ok; exact .refl _
   split at ok
-  · simp only [bind_ok_iff] at ok
-    obtain ⟨_, _, _, _, applied⟩ := ok
-    exact foldlM (fun _ _ _ ok => applyAllDeltas ok) applied
+  · obtain ⟨_, _, ok⟩ := bind_ok_iff.mp ok
+    have scaled : ∀ {flagDeltas : List (Array Gwei × Array Gwei)},
+        (do
+          let inactivityDeltas ← getInactivityPenaltyDeltas config state
+          (flagDeltas ++ [inactivityDeltas]).foldlM Consensus.applyAllDeltas state) =
+            Except.ok after → SameSyncCommittees state after := by
+      intro _ ok
+      obtain ⟨_, _, applied⟩ := bind_ok_iff.mp ok
+      exact foldlM (fun _ _ _ ok => applyAllDeltas ok) applied
+    split at ok
+    · obtain ⟨_, _, ok⟩ := bind_ok_iff.mp ok
+      exact scaled ok
+    · exact scaled ok
   · obtain ⟨_, _, applied⟩ := bind_ok_iff.mp ok
     exact applyAllDeltas applied
 
@@ -383,76 +395,15 @@ private theorem updateRegistryEntryElectra {activationEpoch : Epoch} {index : Na
   · exact of_writes (writesRegistry_setValidatorAt (liftAccessor_ok.mp ok))
   · cases ok; exact .refl _
 
-/-- From PQ, a move into the attesting set books churn, appends a record and may write the
-activation epoch. -/
-private theorem moveToAttestingSet {pq : .pq ≤ fork} {index : ValidatorIndex} {balance : Gwei}
-    {epoch : Epoch}
-    (run : Consensus.moveToAttestingSet config state pq index balance = .ok (after, epoch)) :
-    SameSyncCommittees state after := by
-  unfold Consensus.moveToAttestingSet at run
-  obtain ⟨⟨booked, e⟩, churned, rest⟩ := bind_ok_iff.mp run
-  simp only [computeConsolidationEpochAndUpdateChurn, bind_ok_iff, liftArith, mapError_ok_iff,
-    pure, Except.pure, Except.ok.injEq] at churned
-  obtain ⟨_, _, _, _, ⟨_, _⟩, _, done⟩ := churned
-  cases done
-  dsimp only at rest
-  obtain ⟨v, _, rest⟩ := bind_ok_iff.mp rest
-  split at rest
-  · obtain ⟨t, set, done⟩ := bind_ok_iff.mp rest
-    cases done
-    obtain ⟨_, rfl⟩ := setValidator_ok set
-    exact ⟨rfl, rfl, rfl⟩
-  · cases rest
-    exact ⟨rfl, rfl, rfl⟩
-
-/-- From PQ, the seat pass moves newcomers into the attesting set and replaces holders. -/
-private theorem processSeatUpdates {pq : .pq ≤ fork}
-    (ok : Consensus.processSeatUpdates config state pq = .ok after) :
-    SameSyncCommittees state after := by
-  unfold Consensus.processSeatUpdates at ok
-  obtain ⟨_, _, rest⟩ := bind_ok_iff.mp ok
-  split at rest
-  · cases rest
-    exact .refl _
-  obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
-  obtain ⟨_, seated, rest⟩ := bind_ok_iff.mp rest
-  refine (foldlM (fun s i t ok => ?_) seated).trans (foldlM (fun s p t ok => ?_) rest)
-  · obtain ⟨_, _, ok⟩ := bind_ok_iff.mp ok
-    obtain ⟨⟨_, _⟩, moved, done⟩ := bind_ok_iff.mp ok
-    cases done
-    exact moveToAttestingSet moved
-  · obtain ⟨_, _⟩ := p
-    obtain ⟨_, _, ok⟩ := bind_ok_iff.mp ok
-    exact replaceAttestingValidator_of SameSyncCommittees (fun a b => a.trans b)
-      (fun h => moveToAttestingSet h) (fun _ _ => ⟨rfl, rfl, rfl⟩) ok
-
-/-- From PQ, the unseated entrants exit, which writes only the registry. -/
-private theorem exitUnseatedEntrants {pq : .pq ≤ fork}
-    (ok : Consensus.exitUnseatedEntrants config state pq = .ok after) :
-    SameSyncCommittees state after :=
-  exitUnseatedEntrants_of SameSyncCommittees .refl (fun one two => one.trans two)
-    (fun _ _ _ _ set => of_writes (writesRegistry_setValidatorAt set)) ok
-
-/-- From PQ, the seat pass prunes the records, seats newcomers and exits the unseated entrants. -/
-private theorem seatPass {pq : .pq ≤ fork} {pruned seated : BeaconState preset fork}
-    (prunedOk : pruneAttesterRecords state pq = .ok pruned)
-    (seatedOk : Consensus.processSeatUpdates config pruned pq = .ok seated)
-    (exited : Consensus.exitUnseatedEntrants config seated pq = .ok after) :
-    SameSyncCommittees state after := by
-  obtain ⟨records, rfl⟩ := pruneAttesterRecords_eq prunedOk
-  have prune : SameSyncCommittees state { state with attesterRecords := records } :=
-    ⟨rfl, rfl, rfl⟩
-  exact prune.trans ((processSeatUpdates seatedOk).trans (exitUnseatedEntrants exited))
-
 private theorem processRegistryUpdates
     (ok : Consensus.processRegistryUpdates config state = .ok after) :
     SameSyncCommittees state after := by
   by_cases pq : .pq ≤ fork
   · -- From PQ the entries pass once, with no activation.
-    exact foldlM (fun _ _ _ ok => updateRegistryEntryElectra ok)
-      (processRegistryUpdates_ok_of_pq pq ok)
+    obtain ⟨_, _, passed⟩ := processRegistryUpdates_ok_of_pq pq ok
+    exact foldlM (fun _ _ _ ok => updateRegistryEntryElectra ok) passed
   by_cases electra : .pectra ≤ fork
-  · exact processRegistryUpdates_invariant_of_electra electra (Nat.lt_of_not_le pq)
+  · exact processRegistryUpdates_invariant_of_electra electra
       (SameSyncCommittees state)
       (fun _ _ _ _ _ before ok => before.trans (updateRegistryEntryElectra ok)) (.refl state) ok
   obtain ⟨_, _, updated, _, activated⟩ :=
@@ -507,22 +458,6 @@ private theorem processEffectiveBalanceUpdates
   obtain ⟨_, _, _, _, _, _, set⟩ := ok
   exact of_writes (writesRegistry_setValidatorAt set)
 
-/-- From PQ, raising the effective balance of a target without a seat writes only the registry. -/
-private theorem increaseFrozenEffectiveBalance {pq : .pq ≤ fork} {index : ValidatorIndex}
-    {amount : Gwei}
-    (ok : Consensus.increaseFrozenEffectiveBalance state pq index amount = .ok after) :
-    SameSyncCommittees state after := by
-  unfold Consensus.increaseFrozenEffectiveBalance at ok
-  obtain ⟨_, _, ok⟩ := bind_ok_iff.mp ok
-  split at ok
-  · cases ok
-    exact .refl _
-  split at ok
-  · cases ok
-    exact .refl _
-  obtain ⟨_, _, set⟩ := bind_ok_iff.mp ok
-  exact of_writes (writesRegistry_setValidator set)
-
 private theorem passPendingConsolidations {nextEpoch : Epoch} :
     ∀ {consolidations : List PendingConsolidation} {state : BeaconState preset fork}
       {result : BeaconState preset fork × Nat},
@@ -545,18 +480,9 @@ private theorem passPendingConsolidations {nextEpoch : Epoch} :
     have head : SameSyncCommittees state raised :=
       of_writes ((writesRegistry_decreaseBalance (liftAccessor_ok.mp loweredOk)).trans
         (writesRegistry_increaseBalance (liftAccessor_ok.mp raisedOk)))
-    -- From PQ a target without a seat also gains effective balance.
-    split at ok
-    · obtain ⟨frozen, frozenOk, ok⟩ := bind_ok_iff.mp ok
-      obtain ⟨⟨passed, read⟩, passedOk, ok⟩ := bind_ok_iff.mp ok
-      cases ok
-      exact head.trans ((increaseFrozenEffectiveBalance (liftAccessor_ok.mp frozenOk)).trans
-        (passPendingConsolidations (result := (passed, read)) passedOk))
-    · obtain ⟨frozen, frozenOk, ok⟩ := bind_ok_iff.mp ok
-      cases frozenOk
-      obtain ⟨⟨passed, read⟩, passedOk, ok⟩ := bind_ok_iff.mp ok
-      cases ok
-      exact head.trans (passPendingConsolidations (result := (passed, read)) passedOk)
+    obtain ⟨⟨passed, read⟩, passedOk, ok⟩ := bind_ok_iff.mp ok
+    cases ok
+    exact head.trans (passPendingConsolidations (result := (passed, read)) passedOk)
 
 private theorem processPendingDeposits {electra : .pectra ≤ fork}
     (ok : Consensus.processPendingDeposits config checks state electra = .ok after) :
@@ -736,7 +662,7 @@ private theorem upgradeToAltair {pre : BeaconState preset .phase0}
     pure, Except.pure, Except.ok.injEq] at ok
   obtain ⟨translated, _, committee, drawn, rfl⟩ := ok
   intro _
-  exact ⟨getNextSyncCommittee_keys drawn, getNextSyncCommittee_keys drawn⟩
+  exact ⟨getNextSyncCommittee_keys (by decide) drawn, getNextSyncCommittee_keys (by decide) drawn⟩
 
 /-- Rotation retains the previous next committee and draws the new next one from the registry. -/
 private theorem processSyncCommitteeUpdates {altair : .altair ≤ fork ∧ fork < .pq}
@@ -749,7 +675,7 @@ private theorem processSyncCommitteeUpdates {altair : .altair ≤ fork ∧ fork 
   · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at ok
     obtain ⟨committee, drawn, rfl⟩ := ok
     intro _
-    exact ⟨(holds altair).2, getNextSyncCommittee_keys drawn⟩
+    exact ⟨(holds altair).2, getNextSyncCommittee_keys altair.2 drawn⟩
   · cases ok
     exact holds
 
@@ -783,22 +709,10 @@ private theorem stage_same (altair : .altair ≤ fork) {k : EpochStage}
   case inactivity => exact (SameSyncCommittees.processInactivityUpdates edge)
   case rewards => exact (SameSyncCommittees.processRewardsAndPenalties edge)
   case registry => exact (SameSyncCommittees.processRegistryUpdates edge)
-  case seats =>
-    split at edge
-    · obtain ⟨_, _, prunedOk, seatedOk, exited⟩ := edge
-      exact SameSyncCommittees.seatPass prunedOk seatedOk exited
-    · subst edge
-      exact ⟨rfl, rfl, rfl⟩
   case slashings => exact (SameSyncCommittees.processSlashings edge)
   case eth1Reset =>
     split at edge
     · exact (SameSyncCommittees.processEth1DataReset edge)
-    · subst edge
-      exact ⟨rfl, rfl, rfl⟩
-  case reserveRewards =>
-    split at edge
-    · exact processReserveRewards_rel SameSyncCommittees .refl (fun one two => one.trans two)
-        (fun step => SameSyncCommittees.of_writes (writesRegistry_increaseBalance step)) edge
     · subst edge
       exact ⟨rfl, rfl, rfl⟩
   case pendingDeposits =>
@@ -832,6 +746,20 @@ private theorem stage_same (altair : .altair ≤ fork) {k : EpochStage}
   case ptcWindow =>
     split at edge
     · simp only [processPtcWindow, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at edge
+      obtain ⟨_, _, _, _, rfl⟩ := edge
+      exact ⟨rfl, rfl, rfl⟩
+    · subst edge
+      exact ⟨rfl, rfl, rfl⟩
+  case attestingSetUpdate =>
+    split at edge
+    · -- From PQ the update writes only the core entry balance and the attesting sets.
+      unfold processAttestingSetUpdate at edge
+      obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
+      obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
+      obtain ⟨⟨_, core⟩, coreOk, edge⟩ := bind_ok_iff.mp edge
+      obtain ⟨⟨_, rfl⟩, -, -⟩ := updateCore_spec coreOk
+      obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
+      obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
       obtain ⟨_, _, _, _, rfl⟩ := edge
       exact ⟨rfl, rfl, rfl⟩
     · subst edge
@@ -929,11 +857,6 @@ private theorem processEpochStep
         (frame_processEth1DataReset edge).pubkeysPrefix life
     · subst edge
       exact CommitteeStep.refl _
-  case reserveRewards =>
-    have frame := mutatorEpochFrameLaws.toEpochStepLaws.epochEdge (stage := .reserveRewards)
-      ⟨nofun, nofun, nofun, nofun⟩ computed
-    exact ⟨fun held => held.transfer (keeps nofun) frame.pubkeysPrefix life, slot,
-      fun _ => keeps nofun⟩
   case pendingDeposits =>
     split at edge
     · refine ⟨fun held => ?_, slot, fun _ => keeps nofun⟩
@@ -955,12 +878,6 @@ private theorem processEpochStep
       rw [processBuilderPendingPayments_eq edge] at kept ⊢
       exact ⟨fun held => held.transfer ⟨rfl, rfl⟩ (List.prefix_refl _) (.of_data rfl), rfl,
         fun _ => kept⟩
-    · subst edge
-      exact CommitteeStep.refl _
-  case seats =>
-    -- Before PQ there is no seat pass.
-    split at edge
-    · exact absurd ‹_› (Nat.not_le_of_lt before)
     · subst edge
       exact CommitteeStep.refl _
   case effectiveBalances =>
@@ -1002,6 +919,12 @@ private theorem processEpochStep
       obtain ⟨_, _, _, _, rfl⟩ := edge
       exact ⟨fun held => held.transfer ⟨rfl, rfl⟩ (List.prefix_refl _) life, slot,
         fun _ => keeps nofun⟩
+    · subst edge
+      exact CommitteeStep.refl _
+  case attestingSetUpdate =>
+    -- Before PQ there is no attesting set update.
+    split at edge
+    · exact absurd ‹_› (Nat.not_le_of_lt before)
     · subst edge
       exact CommitteeStep.refl _
   case ptcWindow =>

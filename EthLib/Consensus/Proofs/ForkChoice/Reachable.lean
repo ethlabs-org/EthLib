@@ -195,8 +195,8 @@ inductive Reachable (config : Config) (anchorState : BeaconState preset fork)
     getForkchoiceStore config anchorState anchorBlock = .ok store →
       Reachable config anchorState anchorBlock store
   /-- The store after a tick. -/
-  | tick {store after : Store preset fork} {timeMs : UInt64} :
-    Reachable config anchorState anchorBlock store → store.onTick config timeMs = .ok after →
+  | tick {store after : Store preset fork} {timeMs : UInt64} {checks : SignatureChecks} :
+    Reachable config anchorState anchorBlock store → store.onTick config timeMs checks = .ok after →
       Reachable config anchorState anchorBlock after
   /-- The store after a signed block. -/
   | block {store after : Store preset fork} {checks : SignatureChecks}
@@ -714,7 +714,8 @@ theorem Reachable.getHead_eq_ghost_withBoost_of_gloas {state : BeaconState prese
     -- Some node must be viable.
     (tree : store.getFilteredNodeTree config = .ok nodes) (someViable : nodes ≠ [])
     (found : store.getHead config = .ok head) :
-    ghost (voters state).insertNone
+    -- The voters are those of fork choice in the justified state (`forkVoters`).
+    ghost (store.forkVoters config state).insertNone
       -- The boost is one more vote, and its stake is the score of the boost.
       (boostStake (balanceAt state) (store.boostScoreOfGloas config gloas))
       -- The model runs over the view of the viable nodes.

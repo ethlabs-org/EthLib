@@ -170,24 +170,15 @@ theorem consolidationRequest_balance {fork : Fork}
         (actualBalanceAt ⟨fork, t⟩ i =
             min (actualBalanceAt ⟨fork, s⟩ i) preset.MIN_ACTIVATION_BALANCE.toNat ∧
           ∃ v, s.validators.data[i]? = some v ∧ hasEth1WithdrawalCredential v = true) := by
-    rcases switchToCompoundingValidator_cases switched with ⟨run, after, electraPath⟩ |
-      ⟨-, w, -, -, written⟩
-    swap
-    · -- From PQ a compounding validator changes only its credentials, so the balances stay.
-      obtain ⟨_, rfl⟩ := setValidator_ok written
-      exact .inl rfl
-    -- On the Electra path the validator is not compounding from PQ, so the check gives `0x01`.
+    obtain ⟨run, after⟩ := switchToCompoundingValidator_steps switched
     have same : run.validator = v := by
       have read := getValidator_eq_ok_iff.mp run.validatorOk
       rw [found] at read
       exact (Option.some.inj read).symm
     subst same
     have eth1 : hasEth1WithdrawalCredential run.validator = true := by
-      simp only [isValidSwitchToCompoundingRequest, Bool.and_eq_true, Bool.or_eq_true,
-        decide_eq_true_eq] at valid
-      rcases valid.1.1.2 with eth1 | ⟨⟨pq, compounding⟩, _⟩
-      · exact eth1
-      · exact absurd ⟨pq, compounding⟩ electraPath
+      simp only [isValidSwitchToCompoundingRequest, Bool.and_eq_true] at valid
+      exact valid.1.1.2
     obtain ⟨queue, queued⟩ := queueExcessActiveBalance_steps run.queuedOk
     obtain ⟨_, setOk⟩ := setValidator_ok run.switchedOk
     -- The new credentials keep the balances.
@@ -238,7 +229,10 @@ private theorem funding_block_deposit {fork : Fork} {s t : BeaconState preset fo
     exact funding_registration (fundingSources s ++ extra) siteMatched added
   have notElectra : ¬ .pectra ≤ fork := Nat.not_le_of_lt early
   simp only [notElectra, ↓reduceIte]
-  rcases applyPendingDeposit_cases applied with rfl | ⟨index, raised⟩ | ⟨_, added⟩
+  -- Before Electra no PQ arm applies: a new key registers its validator and nothing else.
+  have before : fork < .pq := Nat.lt_of_lt_of_le early (by decide)
+  rcases applyPendingDeposit_cases_of_lt_pq before applied with rfl | ⟨index, raised⟩ |
+    ⟨-, added⟩
   · exact Nat.le_add_right _ _
   · have registry := increaseBalance_validators raised
     exact funding_block_kept (.increaseBalance raised) (congrArg (·.data.size) registry)

@@ -28,7 +28,7 @@ variable {preset : Preset} {fork : Base.Fork} {state : BeaconState preset fork}
 
 Its effective balance is unchanged, or at most the largest one its credentials allow. -/
 private theorem processEffectiveBalanceUpdates_mem {after : BeaconState preset fork}
-    (beforePq : fork < .pq) (matched : BalancesMatch state)
+    (matched : BalancesMatch state)
     (computed : processEffectiveBalanceUpdates state = .ok after) {validator : Validator}
     (member : validator ∈ after.validators.data) :
     ∃ old ∈ state.validators.data, validator.pubkey = old.pubkey ∧
@@ -39,7 +39,7 @@ private theorem processEffectiveBalanceUpdates_mem {after : BeaconState preset f
     (sameSizes_processEffectiveBalanceUpdates computed).1 ▸ inside
   have insideBalance : i < state.balances.data.size := matched ▸ insideOld
   obtain ⟨effectiveBalance, read, bound⟩ := processEffectiveBalanceUpdates_effectiveBalance
-    beforePq computed (Array.getElem?_eq_getElem insideOld)
+    computed (Array.getElem?_eq_getElem insideOld)
     (Array.getElem?_eq_getElem insideBalance)
   rw [Array.getElem?_eq_getElem inside, Option.some.injEq] at read
   rw [read]
@@ -155,8 +155,10 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
     have := drawCapped validator member
     omega
   -- Justification and finalization change only the checkpoints and their bits.
-  obtain ⟨justified, justifiedOk⟩ := processJustificationAndFinalization_total roots last room
-    within ordered settled tripled sized (fun early => absurd altair (Nat.not_le_of_lt early))
+  obtain ⟨justified, justifiedOk⟩ :=
+    processJustificationAndFinalization_total_of_lt (Nat.lt_trans before (by decide)) roots last
+      room within ordered settled tripled sized
+      (fun early => absurd altair (Nat.not_le_of_lt early))
   obtain ⟨-, -, -, -, -, validators1, -, -, previous1, current1⟩ :=
     processJustificationAndFinalization_keeps justifiedOk
   have slot1 := processJustificationAndFinalization_slot justifiedOk
@@ -184,7 +186,8 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
   have finalized1 :=
     processJustificationAndFinalization_finalizedSettled ordered settled justifiedOk
   -- The update of the scores changes only the scores, each by at most the bias.
-  obtain ⟨inactive, inactiveOk⟩ := processInactivityUpdates_total config altair within1
+  obtain ⟨inactive, inactiveOk⟩ := processInactivityUpdates_total_of_lt
+    (Nat.lt_trans before (by decide)) config altair within1
     finalized1 scoresMatch1 sized1 (fun score member => by
       rw [scores1] at member
       have := scored score member
@@ -195,15 +198,14 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
   have validators2 : inactive.validators = state.validators := by rw [frame2]; exact validators1
   have slot2 : inactive.slot = state.slot := by rw [frame2]; exact slot1
   -- The rewards and penalties change only the balances, each to at most the ceiling.
-  obtain ⟨rewarded, rewardedOk, ceilinged⟩ := processRewardsAndPenalties_total altair positive
+  obtain ⟨rewarded, rewardedOk, ceilinged⟩ := processRewardsAndPenalties_total_of_lt
+    (Nat.lt_trans before (by decide)) altair positive
     configPositive fit (by rw [frame2]; exact within1) (by rw [frame2]; exact matched1)
     (by rw [validators2]; exact capped)
     (by unfold effectiveBalanceSum; rw [validators2]; exact summed)
     (by rw [frame2, balances1]; exact funded) scored2 (by rw [frame2]; exact finalized1)
     (fun altair => by rw [scoresSize2, frame2]; exact scoresMatch1 altair)
     (by rw [frame2]; exact sized1)
-    -- Before Electra the fork is before PQ, so the room at PQ is not needed.
-    (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide))))
   have frame3 := processRewardsAndPenalties_frame rewardedOk
   have validators3 : rewarded.validators = state.validators := by rw [frame3]; exact validators2
   have slot3 : rewarded.slot = state.slot := by rw [frame3]; exact slot2
@@ -239,7 +241,8 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
     rw [frame3, frame2]
     exact slashings1
   -- The slashing penalties only lower balances.
-  obtain ⟨slashed, slashedOk⟩ := processSlashings_total positive
+  obtain ⟨slashed, slashedOk⟩ :=
+    processSlashings_total_of_lt (Nat.lt_trans before (by decide)) positive
     (by unfold BeaconState.RegistryWithinLimit; rw [size4]; exact within) matched4
     (by rw [sum4]; have := fit.budget_lt; omega) below4
     (by unfold slashedBalanceSum; rw [slashings4, slashings3]; exact slashedFits)
@@ -340,22 +343,17 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
   have rotated : action config checks .participation rooted = .ok flagged :=
     action_cases.mpr (by simp only [Edge, altair, ↓reduceDIte, flagged])
   have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
-  -- Before PQ the seat pass keeps the state.
-  have seats : action config checks .seats reset = .ok reset :=
-    action_cases.mpr (by simp only [Edge, notPq, ↓reduceDIte])
   have readyTrace : EpochTrace (action config checks)
       (prefixStages ++ middleStages ++ [.participation]) state flagged :=
     .cons (action_cases.mpr justifiedOk)
       (.cons (action_cases.mpr (by simp only [Edge, altair, ↓reduceDIte]; exact inactiveOk))
       (.cons (action_cases.mpr rewardedOk)
-      -- Before Electra the fork is before PQ, so the reserve rewards keep the state.
-      (.cons (action_cases.mpr (by simp only [Edge, notPq, ↓reduceDIte]))
       (.cons (action_cases.mpr registeredOk)
       (.cons (action_cases.mpr slashedOk)
       (.cons (action_cases.mpr (by simp only [Edge, hegota, ↓reduceDIte]; exact resetOk))
-      (.cons deposits (.cons consolidations (.cons seats (.cons payments
+      (.cons deposits (.cons consolidations (.cons payments
       (.cons (action_cases.mpr updatedOk) (.cons (action_cases.mpr clearedOk)
-      (.cons (action_cases.mpr mixedOk) (.cons rootedOk (.cons rotated .nil)))))))))))))))
+      (.cons (action_cases.mpr mixedOk) (.cons rootedOk (.cons rotated .nil)))))))))))))
   -- Before Electra the steps keep the registry size and keys.
   --
   -- No effective balance passes the cap.
@@ -373,7 +371,7 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
       intro validator member
       rw [validatorsFlagged] at member
       obtain ⟨old, oldMember, -, bound⟩ :=
-        processEffectiveBalanceUpdates_mem (Nat.lt_trans before (by decide)) matched6 updatedOk
+        processEffectiveBalanceUpdates_mem matched6 updatedOk
           member
       rw [validators6] at oldMember
       rcases bound with same | le

@@ -227,22 +227,10 @@ def queueExcessActiveBalance (state : BeaconState preset fork) (electra : .pectr
     return { state with pendingDeposits := fun _ => pending }
   else return state
 
-/-- From Electra: the state in which a validator has compounding credentials.
-
-From PQ a validator that already has them instead raises its stored maximum.
-
-The new maximum is `MAX_EFFECTIVE_BALANCE_PQ`.
-
-PQ `switch_to_compounding_validator` sets it at spec [b002504af].
-
-[b002504af]: https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#modified-switch_to_compounding_validator -/
+/-- Electra `switch_to_compounding_validator`, restored at PQ by spec d1489dc92. -/
 def switchToCompoundingValidator (state : BeaconState preset fork) (electra : .pectra ≤ fork)
     (index : ValidatorIndex) : Except AccessorError (BeaconState preset fork) := do
   let validator ← getValidator state index
-  -- From PQ, compounding credentials keep their prefix and store the largest maximum.
-  if .pq ≤ fork ∧ hasCompoundingWithdrawalCredential validator then
-    return ← state.setValidator index
-      (setMaxEffectiveBalance preset validator preset.MAX_EFFECTIVE_BALANCE_PQ)
   -- Byte 0 of its credentials becomes `0x02`, the compounding prefix, and the rest stays.
   let withdrawalCredentials :=
     validator.withdrawalCredentials.set 0 COMPOUNDING_WITHDRAWAL_PREFIX[0]

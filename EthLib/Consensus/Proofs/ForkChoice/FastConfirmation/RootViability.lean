@@ -3,7 +3,7 @@ module
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CheckpointConsistency
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalStatements
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.TargetVotes
-import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
+public import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.SourceWindowMargin
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.IncludedVotes
 import EthLib.Consensus.Proofs.ForkChoice.RealizedJustification
@@ -145,6 +145,27 @@ def TargetIncluded (limit : ℕ) : Prop :=
         -- So two honest stores may collide instead.
         HonestCollision (e := e) limit
 
+/-- From PQ the caller's committee window of an epoch reads at the next boundary.
+
+It holds every validator that the head state lists as active in that epoch.
+
+It is an open assumption on the run (PQ-FORK), vacuous before PQ. -/
+-- From PQ each slot reads its committees from its shuffling source, processed to its epoch's start.
+--
+-- No theorem shows that this succeeds, or that it covers the active validators.
+def CallerEpochWindowsRead (time : ℕ) : Prop :=
+  ∀ u ∈ J, ∀ k (hd : ForkChoiceNode) (headState : BeaconState preset fork) (epoch next : Epoch)
+    (first last boundary : Slot), (e.world k).time ≤ time →
+    ((e.world k).state u).getHead config = .ok hd →
+    ((e.world k).state u).blockState hd.root = .ok headState →
+    ((e.world k).state u).getCurrentSlot config = .ok boundary →
+    -- The caller's current slot starts the epoch after the window's.
+    addChecked epoch 1 = .ok next → computeStartSlotAtEpoch preset next = .ok boundary →
+    computeStartSlotAtEpoch preset epoch = .ok first → subChecked boundary 1 = .ok last →
+    .pq ≤ fork → ∃ participants,
+      ((e.world k).state u).getCommitteesBetweenSlots config hd.root first last = .ok participants ∧
+      ∀ v ∈ getActiveValidatorIndices headState epoch, v ∈ participants
+
 /-- Two honest stores agree on an epoch's active validators below a common origin of the epoch.
 
 The first reads the pulled-up state of a head, the second the stored state of a head.
@@ -152,7 +173,7 @@ The first reads the pulled-up state of a head, the second the stored state of a 
 Both heads descend from the origin. -/
 private theorem active_eq_of_common_origin {anchor : Store preset fork}
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
-    (sound : Invariant anchorState)
+    (ringWindow : .pq ≤ fork → RingWindow preset)
     (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot = anchorState.slot)
     {u w : ValidatorIndex} (caller : u ∈ J) (receiver : w ∈ J)
     {n k : ℕ}
@@ -168,11 +189,12 @@ private theorem active_eq_of_common_origin {anchor : Store preset fork}
       ⟨origin, .pending⟩ = .ok true)
     (otherDescends : ((e.world k).state w).isAncestor ⟨otherHead, .pending⟩
       ⟨origin, .pending⟩ = .ok true)
-    -- From PQ both states are at most two epochs after the origin's epoch, which the records of
-    -- an attester still cover there.
+    -- From PQ both states are at most one epoch after the origin's epoch.
+    --
+    -- So no epoch transition of either run writes the ring slot of the origin's epoch.
     (recent : .pq ≤ fork →
-      (getCurrentEpoch countState).toNat ≤ (computeEpochAtSlot preset originBlock.slot).toNat + 2 ∧
-      (getCurrentEpoch otherState).toNat ≤ (computeEpochAtSlot preset originBlock.slot).toNat + 2) :
+      (getCurrentEpoch countState).toNat ≤ (computeEpochAtSlot preset originBlock.slot).toNat + 1 ∧
+      (getCurrentEpoch otherState).toNat ≤ (computeEpochAtSlot preset originBlock.slot).toNat + 1) :
     getActiveValidatorIndices countState (computeEpochAtSlot preset originBlock.slot) =
       getActiveValidatorIndices otherState (computeEpochAtSlot preset originBlock.slot) := by
   have reached := e.reachable (fun a ha => (start a ha) ▸ Store.Reachable.anchor anchored) n u
@@ -210,10 +232,15 @@ private theorem active_eq_of_common_origin {anchor : Store preset fork}
     Store.getAncestor_of_isAncestor otherKnown otherDescends
   have otherRun := reachedOther.runKept_of_getAncestor (UInt64.le_of_eq anchorSlot) otherWalk
     (Store.blockState_ok_iff.mp otherRead) (otherRoot ▸ commonOtherHeld)
-  have commonRecords := reached.recordsHeld_of_blockState sound commonHeld
+  -- The common state is in the origin's epoch, so its ring holds that epoch's set.
+  have current : (computeEpochAtSlot preset originBlock.slot).toNat ≤
+      (getCurrentEpoch common).toNat + 1 := by
+    simp only [getCurrentEpoch, originSlot]
+    omega
   exact ((run.trans pulled).activeIndices fixed fun pq =>
-      ⟨commonRecords pq, (recent pq).1⟩).1.trans
-    (otherRun.activeIndices fixed fun pq => ⟨commonRecords pq, (recent pq).2⟩).1.symm
+      RingApart.of_window (ringWindow pq).1 (ringWindow pq).2 current (recent pq).1).1.trans
+    (otherRun.activeIndices fixed fun pq =>
+      RingApart.of_window (ringWindow pq).1 (ringWindow pq).2 current (recent pq).2).1.symm
 
 /-- A store read at a slot start reads each later slot start of the model's clock. -/
 private theorem slot_at_later_start (slots : 0 < config.SLOT_DURATION_MS)
@@ -243,7 +270,8 @@ private theorem slot_at_later_start (slots : 0 < config.SLOT_DURATION_MS)
 /-- An active counted voter has a duty in the epoch, read from the window of a later head. -/
 private theorem duty_of_active {anchor : Store preset fork} {time : ℕ}
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
-    (sound : Invariant anchorState)
+    (ringWindow : .pq ≤ fork → RingWindow preset)
+    (windowsRead : CallerEpochWindowsRead (e := e) time)
     (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot = anchorState.slot)
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     (registries : .glamsterdam ≤ fork → ∀ w ∈ J, ∀ k, (e.world k).time ≤ time →
@@ -288,7 +316,7 @@ private theorem duty_of_active {anchor : Store preset fork} {time : ℕ}
     (UInt64.lt_iff_toNat_lt.mpr positive) boundaryOk
   have nextEpochNat := (addChecked_ok_iff.mp nextOk).2
   simp only [UInt64.toNat_one] at nextEpochNat
-  have activeEq := active_eq_of_common_origin anchored sound start anchorSlot caller caller
+  have activeEq := active_eq_of_common_origin anchored ringWindow start anchorSlot caller caller
     same originKnown otherKnown countRead headStateOk countDescends pendingDescends
     (fun _ => by
       rw [boundaryEpoch] at headEpochLe
@@ -310,13 +338,19 @@ private theorem duty_of_active {anchor : Store preset fork} {time : ℕ}
     by_cases gloas : .glamsterdam ≤ fork
     · exact (registries gloas u caller k kBound) _ _ (Store.blockState_ok_iff.mp headStateOk)
     · exact BeaconState.registryWithinLimit_of_lt (Nat.lt_of_not_le gloas) headState
-  have unique : headState.AttesterRecordsUnique := fun pq =>
-    (forwardK.reachable.recordsHeld_of_blockState sound
-      (Store.blockState_ok_iff.mp headStateOk) pq).1.1 pq
-  obtain ⟨participants, read⟩ := Store.getCommitteesBetweenSlots_exists (first := first) fit
-    headStateOk within unique slotOk past
-  have member := Store.mem_getCommitteesBetweenSlots_of_active positive read headStateOk
-    (by omega) (by rw [← nextNat, ← boundaryNat]; omega) activeAt
+  -- Before PQ the head state reads the window and covers the epoch; from PQ the run assumes it.
+  obtain ⟨participants, read, member⟩ : ∃ participants,
+      ((e.world k).state u).getCommitteesBetweenSlots config hd.root first last =
+        .ok participants ∧ v ∈ participants := by
+    by_cases pq : .pq ≤ fork
+    · obtain ⟨participants, read, covered⟩ := windowsRead u caller k hd headState epoch next first
+        last boundary kBound headOk headStateOk slotOk nextOk boundaryOk firstOk lastOk pq
+      exact ⟨participants, read, covered v activeAt⟩
+    · have before := Nat.lt_of_not_le pq
+      obtain ⟨participants, read⟩ := Store.getCommitteesBetweenSlots_exists (first := first) fit
+        headStateOk within before slotOk past
+      exact ⟨participants, read, Store.mem_getCommitteesBetweenSlots_of_active before positive read
+        headStateOk (by omega) (by rw [← nextNat, ← boundaryNat]; omega) activeAt⟩
   have epochBoundary := computeEpochAtSlot_computeStartSlotAtEpoch
     (UInt64.lt_iff_toNat_lt.mpr positive) boundaryOk
   have epochFirst := computeEpochAtSlot_computeStartSlotAtEpoch
@@ -470,12 +504,14 @@ theorem Execution.honestTargetVotes_signed_of_checked {anchor : Store preset for
     (fits : DelayFits fork config genesisTimeMs Δ)
     (prompt : Prompt e time) (votes : ValidatedDutyVotes (e := e) time)
     (windows : AssignmentWindowAgreement (e := e) time) (fit : config.CommitteeWindowsFit preset)
+    -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
+    (ringWindow : .pq ≤ fork → RingWindow preset)
+    -- From PQ the caller's window of the target's epoch reads and covers its active validators.
+    (windowsRead : CallerEpochWindowsRead (e := e) time)
     (nonzero : HeldBlockStateRootsNonzero (e := e) time)
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
     (anchorAtBoundary : isStartSlotAtEpoch preset anchorBlock.slot = .ok true)
-    -- The anchor's invariant: from PQ its attester records are unique and follow activation.
-    (sound : Invariant anchorState)
     (start : ∀ w ∈ J, e.start w = anchor) {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ}
     (upToDate : UpToDate config checks sources (e.world n).time ((e.world n).view u)
       ((e.world n).state u))
@@ -581,8 +617,8 @@ theorem Execution.honestTargetVotes_signed_of_checked {anchor : Store preset for
   obtain ⟨honest, active, signed | unseen⟩ := members v member
   · obtain ⟨j, before, rest⟩ := signed
     exact ⟨j, by omega, rest⟩
-  · obtain ⟨dutySlot, index, low, high, duty⟩ := duty_of_active anchored sound start anchorSlot
-      positive registries retained windows fit caller kBound
+  · obtain ⟨dutySlot, index, low, high, duty⟩ := duty_of_active anchored ringWindow windowsRead
+      start anchorSlot positive registries retained windows fit caller kBound
       (agree u caller u caller n k nBound kBound) originKnown originEpoch nextOk epochStartOk
       firstOk lastOk stateOk epochOk descends hdOk slotK hdDescends honest active
     have after := duty_after_call anchored start positive retained windows caller nBound headOk
@@ -1293,10 +1329,15 @@ private theorem late_current_receiver_source {anchor : Store preset fork} {Δ ti
     (fits : DelayFits fork config genesisTimeMs Δ) (prompt : Prompt e time)
     (votes : ValidatedDutyVotes (e := e) time) (windows : AssignmentWindowAgreement (e := e) time)
     (fit : config.CommitteeWindowsFit preset)
+    -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
+    (ringWindow : .pq ≤ fork → RingWindow preset)
+    -- From PQ each caller's window of an epoch reads and covers its active validators.
+    (windowsRead : CallerEpochWindowsRead (e := e) time)
     (params : DirectSafety.Parameters preset)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (anchorStore : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
-    (sound : Invariant anchorState) (anchorSlot : anchorBlock.slot = anchorState.slot)
+    (sound : Invariant anchorState)
+    (anchorSlot : anchorBlock.slot = anchorState.slot)
     (anchorBoundary : isStartSlotAtEpoch preset anchorBlock.slot = .ok true)
     (anchored : ∀ w ∈ J, e.start w = anchor)
     (anchorOk : anchor.justifiedCheckpoint.epoch = anchorEpoch)
@@ -1560,7 +1601,8 @@ private theorem late_current_receiver_source {anchor : Store preset fork} {Δ ti
   obtain ⟨pulled', total, voters, pulledOk', totalOk, twoThirds, members⟩ :=
     (Execution.honestTargetVotes_signed_of_checked slots (by omega)
       (fun gloas w hw k hk => (registries gloas w hw k hk).1) fits prompt
-      votes windows fit roots anchorStore anchorSlot anchorBoundary sound anchored caller readyQ
+      votes windows fit ringWindow windowsRead roots anchorStore anchorSlot anchorBoundary anchored
+      caller readyQ
       atSlotQ headQOk checkQ count targetOk originEpochQ originBelow nextOk' boundaryOk beginOk
       beginLe coverage windowRead).resolve_right (e.not_honestCollision_of_agree agree)
   cases Except.ok.inj (pulledOk'.symm.trans pulledOk)
@@ -1603,7 +1645,7 @@ private theorem late_current_receiver_source {anchor : Store preset fork} {Δ ti
     intro P Ps stored above epochPs v member
     have pulledEpoch := forwardQ.pulledUpHeadState_epoch positive epochQ pulledOk
     -- The count state is at the target epoch, and the state above the seed in the seed's epoch.
-    have eq := active_eq_of_common_origin anchorStore sound anchored anchorSlot caller
+    have eq := active_eq_of_common_origin anchorStore ringWindow anchored anchorSlot caller
       receiver sameQK originHeldQ originHeldK pulledOk (Store.blockState_ok_iff.mpr stored)
       originBelow (aboveOriginOf above) (fun _ => by
         rw [epochPs, seedEpochEq, pulledEpoch, originEpochNat, targetEpoch]
@@ -1675,10 +1717,15 @@ private theorem receiver_source_above_root {anchor : Store preset fork} {Δ time
     (fits : DelayFits fork config genesisTimeMs Δ) (prompt : Prompt e time)
     (votes : ValidatedDutyVotes (e := e) time) (windows : AssignmentWindowAgreement (e := e) time)
     (fit : config.CommitteeWindowsFit preset)
+    -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
+    (ringWindow : .pq ≤ fork → RingWindow preset)
+    -- From PQ each caller's window of an epoch reads and covers its active validators.
+    (windowsRead : CallerEpochWindowsRead (e := e) time)
     (params : DirectSafety.Parameters preset)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (anchorStore : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
-    (sound : Invariant anchorState) (anchorSlot : anchorBlock.slot = anchorState.slot)
+    (sound : Invariant anchorState)
+    (anchorSlot : anchorBlock.slot = anchorState.slot)
     (anchorBoundary : isStartSlotAtEpoch preset anchorBlock.slot = .ok true)
     (anchored : ∀ w ∈ J, e.start w = anchor)
     (anchorOk : anchor.justifiedCheckpoint.epoch = anchorEpoch)
@@ -1763,8 +1810,9 @@ private theorem receiver_source_above_root {anchor : Store preset fork} {Δ time
       (UInt64.lt_iff_toNat_lt.mpr (by simpa only [computeEpochAtSlot, UInt64.toNat_div] using lt))
       isLate
   · exact late_current_receiver_source slots positive registries fits prompt votes windows fit
-      params
-      ring anchorStore sound anchorSlot anchorBoundary anchored anchorOk inHorizon roots agree
+      ringWindow windowsRead params
+      ring anchorStore sound anchorSlot anchorBoundary anchored anchorOk inHorizon
+      roots agree
       selected pinned signed drift unslashed anchorGenesis included caller upToDate atSlot
       headOk rollover inputs walk low high startCovers covers receiver atTime ready tree descends
       strict rootFound currentOk readSlotOk
@@ -1921,10 +1969,15 @@ private theorem root_mem_filtered_of_reads {anchor : Store preset fork} {Δ time
     (fits : DelayFits fork config genesisTimeMs Δ) (prompt : Prompt e time)
     (votes : ValidatedDutyVotes (e := e) time) (windows : AssignmentWindowAgreement (e := e) time)
     (fit : config.CommitteeWindowsFit preset)
+    -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
+    (ringWindow : .pq ≤ fork → RingWindow preset)
+    -- From PQ each caller's window of an epoch reads and covers its active validators.
+    (windowsRead : CallerEpochWindowsRead (e := e) time)
     (params : DirectSafety.Parameters preset)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (anchorStore : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
-    (sound : Invariant anchorState) (anchorSlot : anchorBlock.slot = anchorState.slot)
+    (sound : Invariant anchorState)
+    (anchorSlot : anchorBlock.slot = anchorState.slot)
     (anchorBoundary : isStartSlotAtEpoch preset anchorBlock.slot = .ok true)
     (anchored : ∀ w ∈ J, e.start w = anchor)
     (anchorOk : anchor.justifiedCheckpoint.epoch = anchorEpoch)
@@ -1977,7 +2030,9 @@ private theorem root_mem_filtered_of_reads {anchor : Store preset fork} {Δ time
     (strict : root ≠ ((e.world k).state w).justifiedCheckpoint.root) :
     (⟨root, .pending⟩ : ForkChoiceNode) ∈ nodes := by
   have src := receiver_source_above_root sync slots positive registries admitted fits prompt votes
-      windows fit params ring anchorStore sound anchorSlot anchorBoundary anchored anchorOk
+      windows fit ringWindow windowsRead params ring anchorStore sound anchorSlot
+      anchorBoundary anchored
+      anchorOk
       inHorizon roots anchorParent agree selected pinned signed drift unslashed anchorGenesis
       included heldReads caller upToDate atSlot headOk rollover inputs walk realized
       realizedHead low high startCovers covers receiver atTime ready tree descends strict
@@ -2026,6 +2081,10 @@ theorem Execution.rootInFilteredTree_of_checked [DecidablePred (· ∈ J)]
     (prompt : Prompt e time) (votes : ValidatedDutyVotes (e := e) time)
     (windows : AssignmentWindowAgreement (e := e) time)
     (fit : config.CommitteeWindowsFit preset)
+    -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
+    (ringWindow : .pq ≤ fork → RingWindow preset)
+    -- From PQ each caller's window of an epoch reads and covers its active validators.
+    (windowsRead : CallerEpochWindowsRead (e := e) time)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (anchorStore : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (sound : Invariant anchorState) (anchorSlot : anchorBlock.slot = anchorState.slot)
@@ -2092,7 +2151,9 @@ theorem Execution.rootInFilteredTree_of_checked [DecidablePred (· ∈ J)]
       anchorBoundary slots inHorizon roots anchorParent params genesis upgrade enough floor with
     heldReads | evidence
   · exact .inl (root_mem_filtered_of_reads sync slots positive registries admitted fits prompt votes
-      windows fit params ring anchorStore sound anchorSlot anchorBoundary anchored anchorOk
+      windows fit ringWindow windowsRead params ring anchorStore sound anchorSlot
+      anchorBoundary anchored
+      anchorOk
       inHorizon roots anchorParent agree selected pinned signed drift unslashed anchorGenesis
       included heldReads caller upToDate atSlot headOk rollover inputs walk realized
       realizedHead low high startCovers covers receiver atTime ready tree descends strict)

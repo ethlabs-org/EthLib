@@ -431,12 +431,18 @@ private theorem exists_blockPhase {fork : Fork}
       voter mem good
     rcases Nat.lt_or_ge proposal.toNat u.slot.toNat with earlier | atLeast
     · -- An earlier proposal set the flag, and the block keeps it.
-      have active := mem_getActiveValidatorIndices_of_getBeaconCommittee committee mem
-      have position := Nat.lt_of_lt_of_le (lt_size_of_mem_getActiveValidatorIndices active)
-        runKept.grows
-      exact TargetFlagAt.of_processBlock processed altair true position
-        (flags slot epoch ⟨proposal, member, after', earlier, within⟩ index members inside
-          committee voter mem good)
+      have flagged := flags slot epoch ⟨proposal, member, after', earlier, within⟩ index members
+        inside committee voter mem good
+      -- From Gloas the block keeps the flag at any position.
+      --
+      -- Before it, an active index is inside the registry.
+      by_cases gloas : .glamsterdam ≤ fork
+      · exact TargetFlagAt.of_processBlock_of_gloas gloas processed altair true flagged
+      · have active := mem_getActiveValidatorIndices_of_getBeaconCommittee committee mem
+        have position := Nat.lt_of_lt_of_le (lt_size_of_mem_getActiveValidatorIndices
+          (AttestingSetsInRange.of_lt (Nat.lt_trans (Nat.lt_of_not_le gloas) (by decide)) start)
+          active) runKept.grows
+        exact TargetFlagAt.of_processBlock processed altair true position flagged
     · -- The proposal is this block, which gathers the votes of the slot.
       have equal : proposal.toNat = u.slot.toNat := by omega
       refine gathers altair slot (epoch.trans same.symm) ?_ (by omega) index members

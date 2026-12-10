@@ -123,6 +123,8 @@ def PinGuarded (last : ℕ) : Prop :=
 /-- Past the withdrawal delay the reserve covers three times the stake of any active voters. -/
 private theorem voterStake_le_deepReserve {pulled anc fin : BeaconState preset fork}
     {voters : Finset ValidatorIndex} (indexable : pulled.RegistryIndexable)
+    -- From PQ a voter is a member of an attesting set, active by `AttestingSetsActive`.
+    (inRange : AttestingSetsInRange pulled) (activeSets : AttestingSetsActive pulled)
     (active : voters ⊆ activeVoters pulled)
     (deep : ¬ (getCurrentEpoch pulled).toNat + 2 - (getCurrentEpoch fin).toNat ≤
       config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
@@ -134,17 +136,12 @@ private theorem voterStake_le_deepReserve {pulled anc fin : BeaconState preset f
   have sumLe := voters_sum_le (voters := voters) (positions := t.positions.filter
     fun i => t.current i = true) (balanceAt pulled) fun v hv => by
       obtain ⟨w, found, enabled⟩ :=
-        (mem_getActiveValidatorIndices_of_indexable indexable).mp
+        (mem_getActiveValidatorIndices_of_indexable indexable inRange).mp
           (List.mem_toFinset.mp (active hv))
+      -- An attesting validator is active: from PQ by `AttestingSetsActive`.
       exact Finset.mem_filter.mpr ⟨Finset.mem_range.mpr (Array.getElem?_eq_some_iff.mp found).1,
-        isActiveAt_eq_true_iff.mpr ⟨w, found, by
-          -- An attesting validator is active, at every fork.
-          by_cases pq : Fork.pq ≤ fork
-          · simp only [isAttestingAtFork, pq, ↓reduceDIte] at enabled
-            obtain ⟨_, u, -, foundU, activeU, -⟩ := (isAttestingValidator_eq_true_iff pq).mp enabled
-            rw [found, Option.some.injEq] at foundU
-            exact foundU ▸ activeU
-          · rwa [isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)] at enabled⟩⟩
+        isActiveAt_eq_true_iff.mpr
+          ⟨w, found, isActiveValidator_of_isAttestingAtFork activeSets found enabled⟩⟩
   have charge (s : PinTerms preset) :
       3 * (∑ i ∈ s.positions with s.current i = true, s.fall i) ≤ s.total := by
     unfold PinTerms.total
@@ -200,6 +197,7 @@ theorem justifiedPinned_of_setting [DecidablePred (· ∈ J)] {anchor : Store pr
     -- Otherwise two honest stores collide.
     JustifiedPinned (e := e) anchorEpoch margin first last := by
   subst bls
+  have early : fork < .pq := Nat.lt_trans preGloas (by decide)
   obtain ⟨sound, -, -⟩ := DirectSafety.run_justified_separated pre genesis
   have positive : 0 < preset.SLOTS_PER_EPOCH.toNat := by have := parameters.slots; omega
   have twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat := by
@@ -222,6 +220,8 @@ theorem justifiedPinned_of_setting [DecidablePred (· ∈ J)] {anchor : Store pr
   swap
   · have bound := voterStake_le_deepReserve (anc := anc)
       (BeaconState.RegistryWithinLimit.indexable (pulled.validators.bound preGloas))
+      -- Before Gloas no attesting set is read.
+      (.of_lt early _) (AttestingSetsWellFormed.of_lt early _).active
       (fun {_} hv => (votersOk _ hv).2) lag
     omega
   obtain ⟨anchorRoot, -, -, -, anchorJustified, -⟩ := getForkchoiceStore_anchor anchored
@@ -250,7 +250,9 @@ theorem justifiedPinned_of_setting [DecidablePred (· ∈ J)] {anchor : Store pr
     Store.Reachable.finalizedState_of_blockState reachedA.reachable sound anchorSlot parameters
       nonzeroA ancOk
   have signed := Execution.justifiedSigned_at (epoch := getCurrentEpoch anchorState) anchored
-    start anchorSlot anchorHeader anchorZero slots parameters delay genesis pre roots absent
+    start anchorSlot anchorHeader anchorZero slots parameters
+    (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans preGloas (by decide)))) delay genesis
+    pre roots absent
     heldEarly bounded enough terminal (UInt64.le_refl _) receiver high slotOk later
     (· ∈ voters)
     fun root base state totalC held shape rootRead _ justifiedLe' near inside totalOkC => by

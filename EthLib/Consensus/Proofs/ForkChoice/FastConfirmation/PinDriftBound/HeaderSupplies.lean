@@ -58,7 +58,8 @@ theorem budget_rise (h : Setting config checks g split fin pulled anc counted V)
   rcases Finset.mem_union.mp hv with member | member
   · simp only [stayingKeys, Finset.mem_filter] at member
     obtain ⟨w, found, active⟩ :=
-      Internal.active_of_activeVoters h.pulledIndexable (s := pulled) member.2.1
+      Internal.active_of_activeVoters h.pulledIndexable (.of_lt h.beforePq _) (s := pulled)
+        member.2.1
     exact Internal.mem_positions_filter config pulled anc fin found
       (isActiveAt_eq_true_iff.mpr ⟨w, found, active⟩)
   · obtain ⟨-, current⟩ := Finset.mem_filter.mp member
@@ -149,6 +150,7 @@ theorem budget_late (h : Setting config checks g split fin pulled anc counted V)
           (by simpa using late)
         rcases Finset.mem_union.mp hv with hv | hv
         · obtain ⟨w', found', active⟩ := Internal.active_of_activeVoters h.pulledIndexable
+            (.of_lt h.beforePq _)
             (h.voting v (Finset.mem_filter.mp hv).1).1
           rw [found] at found'
           cases found'
@@ -397,7 +399,8 @@ theorem activeNewlySlashed_unwithdrawn (h : Setting config checks g split fin pu
         (Array.mem_of_getElem? foundS))
     have exited : s.exitEpoch.toNat ≤ (getCurrentEpoch split).toNat := by omega
     have withdrawn : s.withdrawableEpoch.toNat ≤ (getCurrentEpoch split).toNat := by omega
-    have clean := (Run.retired_validator tailC h.caps (fun _ => Internal.Setting.delay h) i s u
+    have clean := (Run.retired_validator tailC h.caps (fun _ => Internal.Setting.delay h)
+      (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans h.early (by decide)))) i s u
       foundS foundC (UInt64.le_iff_toNat_le.mpr exited) cleanS
       (UInt64.le_iff_toNat_le.mpr withdrawn)).1
     simp [slashedC] at clean
@@ -845,7 +848,7 @@ private theorem cut_balance_core (h : Setting config checks g split fin pulled a
   have electra : .pectra ≤ fork := h.electra
   have capSplit : PinTerms.capAt (⟨fork, split⟩ : ForkedBeaconState preset) v.toNat ≤
       PinTerms.capAt (⟨fork, pulled⟩ : ForkedBeaconState preset) v.toNat :=
-    Internal.cap_le_cap_of_run h.caps toPulled v.toNat
+    Internal.cap_le_cap_of_run h.caps h.beforePq toPulled v.toNat
   -- the largest effective balance on R's run
   obtain ⟨M, hM⟩ : ∃ M, M = ((fromFin.append tail).balancePath.map
       fun z => effectiveAt z v.toNat).foldl max 0 := ⟨_, rfl⟩
@@ -883,14 +886,14 @@ private theorem cut_balance_core (h : Setting config checks g split fin pulled a
   have capped : ∀ z ∈ fromC.balancePath, effectiveAt z v.toNat ≤ PinTerms.capAt z v.toNat := by
     intro z member
     obtain ⟨zs, rfl, ⟨r1⟩, -⟩ := Internal.balancePath_state fromC member
-    exact Internal.effective_le_cap_at (toFin.append (toC.append r1)) h.genesis h.caps
+    exact Internal.effective_le_cap_at (toFin.append (toC.append r1)) h.genesis h.caps h.beforePq
       v.toNat
   have capCeil : ∀ z ∈ fromC.balancePath,
       PinTerms.capAt z v.toNat ≤ PinTerms.capAt (⟨fork, pulled⟩ : ForkedBeaconState preset)
         v.toNat := by
     intro z member
     obtain ⟨zs, rfl, -, ⟨r2⟩⟩ := Internal.balancePath_state fromC member
-    exact Nat.le_trans (Internal.cap_le_cap_of_run h.caps r2 v.toNat) capSplit
+    exact Nat.le_trans (Internal.cap_le_cap_of_run h.caps h.beforePq r2 v.toNat) capSplit
   obtain ⟨-, sameC, afterC, -⟩ := Internal.effective_ceiling_flip h fromC
     (Run.invariant h.genesis.invariant (toFin.append toC)) v.toNat insideC Bc
     (PinTerms.capAt (⟨fork, pulled⟩ : ForkedBeaconState preset) v.toNat) capped capCeil ceil
@@ -903,7 +906,7 @@ private theorem cut_balance_core (h : Setting config checks g split fin pulled a
         obtain ⟨front, atHead⟩ := Run.balancePath_head fromC
         rw [atHead]
         exact List.mem_cons_self)
-      have capAtC := Internal.effective_le_cap_at (toFin.append toC) h.genesis h.caps
+      have capAtC := Internal.effective_le_cap_at (toFin.append toC) h.genesis h.caps h.beforePq
         v.toNat
       change effectiveAt (⟨fork, split⟩ : ForkedBeaconState preset) v.toNat ≤ _
       omega
@@ -1195,7 +1198,7 @@ private theorem cut_whistle (h : Setting config checks g split fin pulled anc co
         balanceAt split v.toNat / (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat := by
   classical
   obtain ⟨toPulled⟩ := h.toPulled
-  obtain ⟨events, replayed, bounded⟩ := Run.balanceEvents_bounded toB pre h.genesis h.early high
+  obtain ⟨events, replayed, bounded⟩ := Run.balanceEvents_bounded toB pre h.genesis high
   have scan := Internal.creditScan_sum_le keys id (fun s => decide (s = .slashings)) (fun _ =>
     false) high
     BalanceEvent.credits pre replayed fun e _ _ => by
@@ -1220,7 +1223,7 @@ private theorem cut_whistle (h : Setting config checks g split fin pulled anc co
   -- That balance is the one at the split.
   --
   -- It changes only at an epoch update, and `pre` is in one epoch.
-  refine (slashing_credits_le toB pre h.genesis h.early h.caps.compounding high endEpoch
+  refine (slashing_credits_le toB pre h.genesis h.early h.caps high endEpoch
     (Finset.range pulled.validators.data.size)
     (fun j => if P j then balanceAt split j / quotient else 0) ?_ replayed).trans ?_
   · intro a a' step contained j inside flip
@@ -1730,6 +1733,7 @@ private theorem syncF_run_le (h : Setting config checks g split fin pulled anc c
           subst wFork
           have sums := DirectSafety.Apriori.Internal.activeStake_eq_of_same_epoch back
             sameEp (getCurrentEpoch ws) (UInt64.le_refl _)
+            (.of_lt (Nat.lt_trans h.early (by decide)) _)
           have okW := getTotalActiveBalance_ok read
           obtain ⟨-, ltW, valW⟩ := getTotalBalance_ok_iff_stake.mp okW
           rw [← sameEp] at ltW valW
@@ -1742,13 +1746,15 @@ private theorem syncF_run_le (h : Setting config checks g split fin pulled anc c
           have checked : getActiveValidatorIndicesChecked fin (getCurrentEpoch fin) =
               .ok (getActiveValidatorIndices fin (getCurrentEpoch fin)) := by
             rw [getActiveValidatorIndicesChecked_eq_ok_iff]
-            refine .inr fun position inside _ => ?_
+            refine .inr ⟨fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans h.early (by decide))),
+              fun position inside _ => ?_⟩
             exact inside.trans (BeaconState.validators_size_lt_of_lt_glamsterdam h.early fin)
           have okFin : getTotalActiveBalance fin = .ok T := by
             unfold getTotalActiveBalance
             rw [checked]
             exact getTotalBalance_ok_iff_stake.mpr
-              ⟨fun i m => lt_size_of_mem_getActiveValidatorIndices m, sameStake ▸ ltW,
+              ⟨fun i m => lt_size_of_mem_getActiveValidatorIndices
+                (.of_lt (Nat.lt_trans h.early (by decide)) _) m, sameStake ▸ ltW,
                 by rw [valW, sameStake]⟩
           exact (total_band_of_setting h (Run.nil : Run config checks ⟨fork, fin⟩ ⟨fork, fin⟩)
             h.early (by dsimp only; omega) okFin pulledOk).2
@@ -2475,10 +2481,11 @@ theorem earlier_charge (h : Setting config checks g split fin pulled anc counted
     (Internal.capMaxAt_le_electra h.caps aPq)
   have toCC : Run config checks ⟨fork, split⟩ cc := pre0.snoc (Step.slot ok)
   have cFork : fork ≤ cc.fork := fork_le_of_chainSteps toCC.chainSteps
+  have ccPq : cc.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail2.chainSteps) aPq
   have startEff : effectiveAt cc i ≤ PinTerms.capAt cc i :=
-    Internal.effective_le_cap_at (shared.append (fromFin.append toCC)) h.genesis h.caps i
+    Internal.effective_le_cap_at (shared.append (fromFin.append toCC)) h.genesis h.caps ccPq i
   have capCC : PinTerms.capAt cc i ≤ PinTerms.capAt a i :=
-    Internal.cap_le_cap_of_run h.caps tail2 i
+    Internal.cap_le_cap_of_run h.caps aPq tail2 i
   have alignedCap : PinTerms.capAt a i % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 := by
     have := congrArg UInt64.toNat
       (withdrawalMaxEffectiveBalance_aligned (fork := a.fork) h.aligned old)
@@ -2545,6 +2552,8 @@ theorem earlier_charge (h : Setting config checks g split fin pulled anc counted
         preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 := by
       simpa [UInt64.toNat_mod] using congrArg UInt64.toNat h.aligned.2.1
     -- the run from the epoch start to the switch, at the activation balance as cap
+    have sPq : s.fork < .pq := Nat.lt_trans sEarly (by decide)
+    have s'Pq : s'.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps post1.chainSteps) aPq
     obtain ⟨-, ceil1⟩ := ceiling_run h toCC pre1 sEarly sFork i insideC highC (by omega)
       (by omega) preset.MIN_ACTIVATION_BALANCE.toNat minLe alignedMin (by omega)
       (effectiveAt cc i + preset.upwardBand) (by omega)
@@ -2554,8 +2563,8 @@ theorem earlier_charge (h : Setting config checks g split fin pulled anc counted
     obtain ⟨-, ceil2⟩ := ceiling_run h (toCC.append (pre1.snoc step1)) post1 aEarly aFork i
       insideS' highC (by omega) near (PinTerms.capAt a i) capEnd alignedCap
       (Nat.le_trans (Internal.effective_le_cap_at (shared.append (fromFin.append
-        (toCC.append (pre1.snoc step1)))) h.genesis h.caps i)
-        (Internal.cap_le_cap_of_run h.caps post1 i))
+        (toCC.append (pre1.snoc step1)))) h.genesis h.caps s'Pq i)
+        (Internal.cap_le_cap_of_run h.caps aPq post1 i))
       (effectiveAt cc i + Internal.stepCredit (fun _ => true) (fun _ => true) i step1) (by omega)
       (Internal.capCeil_path post1 h.caps (Nat.le_trans aFork
         (fork_le_of_chainSteps (toCC.append (pre1.snoc step1)).chainSteps)) i)

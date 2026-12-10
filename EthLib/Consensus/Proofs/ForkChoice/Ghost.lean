@@ -55,27 +55,33 @@ theorem Config.proposerScoreFits_minimal :
     Config.minimal.ProposerScoreFits Preset.minimal (2 * 10 ^ 17) := by
   constructor <;> decide
 
-/-- The proposer score of a state succeeds when its active stake is at most a cap that fits.
+/-- Before PQ the proposer score of a state succeeds when its active stake is at most a cap that
+fits.
 
-The registry must stay within its limit, and an epoch must have a slot. -/
-theorem computeProposerScore_exists {config : Config} {cap : ℕ}
+The registry must stay within its limit, and an epoch must have a slot. From PQ see
+`computeProposerScore_exists_of_pq`. -/
+theorem computeProposerScore_exists {config : Config} {cap : ℕ} (before : fork < .pq)
     (fits : config.ProposerScoreFits preset cap) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     {state : BeaconState preset fork} (within : state.RegistryWithinLimit)
     (bounded : stake (fun v => balanceAt state v.toNat)
       (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ≤ cap) :
     ∃ score, computeProposerScore config state = .ok score := by
-  obtain ⟨active, activeOk⟩ := getTotalActiveBalance_exists within (by have := fits.total; omega)
+  -- Before PQ no attesting set is read.
+  have inRange := AttestingSetsInRange.of_lt before state
+  have held := AttestingSetHeld.of_lt before state (getCurrentEpoch state)
+  obtain ⟨active, activeOk⟩ :=
+    getTotalActiveBalance_exists within inRange held (by have := fits.total; omega)
   -- Each unslashed active index is an active index of the registry.
-  have subset : ∀ v ∈ (unslashedActiveBalances state).map (·.1),
+  have subset : ∀ v ∈ (unslashedActiveList state).map (·.1),
       v ∈ getActiveValidatorIndices state (getCurrentEpoch state) := by
     intro v member
     obtain ⟨validator, found, isActive, -⟩ := (mem_unslashedActiveBalances_iff within).mp member
-    exact (mem_getActiveValidatorIndices within).mpr ⟨validator, found, isActive⟩
+    exact (mem_getActiveValidatorIndices within inRange).mpr ⟨validator, found, isActive⟩
   obtain ⟨total, totalOk⟩ :=
     getTotalBalance_exists_of_subset (getTotalActiveBalance_ok activeOk) subset
   obtain ⟨-, -, totalEq⟩ := getTotalBalance_ok_iff_stake.mp totalOk
   have stakeLe : stake (fun v => balanceAt state v.toNat)
-      ((unslashedActiveBalances state).map (·.1)).toFinset ≤ cap :=
+      ((unslashedActiveList state).map (·.1)).toFinset ≤ cap :=
     le_trans (stake_mono (w := fun v => balanceAt state v.toNat) fun v member =>
       List.mem_toFinset.mpr (subset v (List.mem_toFinset.mp member))) bounded
   have slotsNe : preset.SLOTS_PER_EPOCH ≠ 0 := by
@@ -94,9 +100,113 @@ theorem computeProposerScore_exists {config : Config} {cap : ℕ}
       divChecked total preset.SLOTS_PER_EPOCH = .ok (total / preset.SLOTS_PER_EPOCH) :=
     divChecked_ok_iff.mpr ⟨slotsNe, UInt64.toNat_div _ _⟩
   refine ⟨total / preset.SLOTS_PER_EPOCH * config.PROPOSER_SCORE_BOOST / 100, ?_⟩
-  simp only [computeProposerScore, calculateCommitteeFraction, totalOk, quotientOk,
+  have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
+  simp only [computeProposerScore, calculateCommitteeFraction, notPq, ↓reduceIte,
+    unslashedActiveBalances_ok held,
+    totalOk, quotientOk,
     mulChecked_of_lt productFits,
     Except.mapError, bind, Except.bind, pure, Except.pure]
+
+/-- A validator that the unslashed balances of some voters name is in the registry, and a voter. -/
+private theorem mem_unslashedBalancesOf_some {state : BeaconState preset fork}
+    (within : state.RegistryWithinLimit) {voters : List ValidatorIndex} {v : ValidatorIndex}
+    (member : v ∈ (unslashedBalancesOf state (some voters)).map (·.1)) :
+    v.toNat < state.validators.data.size ∧ v ∈ voters := by
+  simp only [List.mem_map, unslashedBalancesOf, List.mem_filterMap,
+    Option.ite_none_right_eq_some, Option.some.injEq, Prod.exists] at member
+  obtain ⟨_, _, ⟨validator, position, inZip, flags, same⟩, rfl⟩ := member
+  cases same
+  have found := List.mem_zipIdx_iff_getElem?.mp inZip
+  have lt : position < state.validators.data.size := by
+    simpa using (List.getElem?_eq_some_iff.mp found).1
+  have back : position.toUInt64.toNat = position := toNat_toUInt64_of_lt within lt
+  refine ⟨by rw [back]; exact lt, ?_⟩
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at flags
+  have marked := flags.1
+  simp only [Option.map_some, Array.getD_eq_getD_getElem?, getElem?_markIndices, lt,
+    ↓reduceIte, Option.getD_some, List.any_eq_true, beq_iff_eq] at marked
+  obtain ⟨w, wMember, wEq⟩ := marked
+  have : w = position.toUInt64 := by
+    rw [← wEq, Nat.toUInt64_eq, UInt64.ofNat_toNat]
+  exact this ▸ wMember
+
+/-- From PQ the proposer score of a state succeeds when the stake of the unslashed members of the
+next epoch's attesting set is at most a cap that fits.
+
+As in `calculate_committee_fraction`, the epoch after the state's must not overflow and its
+attesting set must be held. The registry must stay within its limit, and an epoch must have a
+slot. -/
+theorem computeProposerScore_exists_of_pq_unslashed {config : Config} {cap : ℕ} (pq : .pq ≤ fork)
+    (fits : config.ProposerScoreFits preset cap) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    {state : BeaconState preset fork} (within : state.RegistryWithinLimit) {next : Epoch}
+    (nextOk : addChecked (getCurrentEpoch state) 1 = .ok next)
+    (held : AttestingSetHeld state next)
+    (bounded : stake (fun v => balanceAt state v.toNat)
+      ((unslashedBalancesOf state (some (getActiveValidatorIndices state next))).map
+        (·.1)).toFinset ≤ cap) :
+    ∃ score, computeProposerScore config state = .ok score := by
+  obtain ⟨attestingSet, setOk⟩ := held pq
+  have members : getActiveValidatorIndices state next = attestingSet.members := by
+    simp [getActiveValidatorIndices, pq, setOk]
+  have membersOk : getActiveValidatorIndicesChecked state next = .ok attestingSet.members := by
+    simp [getActiveValidatorIndicesChecked, pq, setOk, bind, Except.bind, pure, Except.pure]
+  let indices := (unslashedBalancesOf state (some attestingSet.members)).map (·.1)
+  have stakeLe : stake (fun v => balanceAt state v.toNat) indices.toFinset ≤ cap := by
+    rw [members] at bounded
+    exact bounded
+  have small : stake (fun v => balanceAt state v.toNat) indices.toFinset < 2 ^ 64 := by
+    have := fits.total
+    omega
+  have totalOk : getTotalBalance state indices = .ok (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+      (stake (fun v => balanceAt state v.toNat) indices.toFinset)).toUInt64 :=
+    getTotalBalance_ok_iff_stake.mpr
+      ⟨fun v member => (mem_unslashedBalancesOf_some within member).1, small,
+        UInt64.toNat_ofNat_of_lt' (max_lt preset.EFFECTIVE_BALANCE_INCREMENT.toNat_lt small)⟩
+  set total := (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+      (stake (fun v => balanceAt state v.toNat) indices.toFinset)).toUInt64 with totalDef
+  have totalEq : total.toNat = max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+      (stake (fun v => balanceAt state v.toNat) indices.toFinset) :=
+    UInt64.toNat_ofNat_of_lt' (max_lt preset.EFFECTIVE_BALANCE_INCREMENT.toNat_lt small)
+  have slotsNe : preset.SLOTS_PER_EPOCH ≠ 0 := by
+    intro zero
+    simp [zero] at positive
+  -- The quotient is at most the total, which is at most the larger of increment and cap.
+  have productFits : (total / preset.SLOTS_PER_EPOCH).toNat * config.PROPOSER_SCORE_BOOST.toNat <
+      2 ^ 64 := by
+    rw [UInt64.toNat_div]
+    calc (total.toNat / preset.SLOTS_PER_EPOCH.toNat) * config.PROPOSER_SCORE_BOOST.toNat
+        ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat cap * config.PROPOSER_SCORE_BOOST.toNat :=
+          Nat.mul_le_mul_right _ (le_trans (Nat.div_le_self _ _)
+            (by rw [totalEq]; exact max_le_max le_rfl stakeLe))
+      _ < 2 ^ 64 := fits.share
+  have quotientOk :
+      divChecked total preset.SLOTS_PER_EPOCH = .ok (total / preset.SLOTS_PER_EPOCH) :=
+    divChecked_ok_iff.mpr ⟨slotsNe, UInt64.toNat_div _ _⟩
+  have read : getTotalBalance state
+      ((unslashedBalancesOf state (some attestingSet.members)).map (·.1)) = .ok total := totalOk
+  refine ⟨total / preset.SLOTS_PER_EPOCH * config.PROPOSER_SCORE_BOOST / 100, ?_⟩
+  simp only [computeProposerScore, calculateCommitteeFraction, pq, ↓reduceIte, nextOk,
+    membersOk, read, quotientOk, mulChecked_of_lt productFits,
+    Except.mapError, bind, Except.bind, pure, Except.pure]
+
+/-- From PQ the proposer score of a state succeeds when the stake of the next epoch's attesting set
+is at most a cap that fits.
+
+As in `calculate_committee_fraction`, the epoch after the state's must not overflow and its
+attesting set must be held. The registry must stay within its limit, and an epoch must have a
+slot. The unslashed members weigh at most the whole set, so this follows from
+`computeProposerScore_exists_of_pq_unslashed`. -/
+theorem computeProposerScore_exists_of_pq {config : Config} {cap : ℕ} (pq : .pq ≤ fork)
+    (fits : config.ProposerScoreFits preset cap) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    {state : BeaconState preset fork} (within : state.RegistryWithinLimit) {next : Epoch}
+    (nextOk : addChecked (getCurrentEpoch state) 1 = .ok next)
+    (held : AttestingSetHeld state next)
+    (bounded : stake (fun v => balanceAt state v.toNat)
+      (getActiveValidatorIndices state next).toFinset ≤ cap) :
+    ∃ score, computeProposerScore config state = .ok score :=
+  computeProposerScore_exists_of_pq_unslashed pq fits positive within nextOk held
+    (le_trans (stake_mono fun _ member => List.mem_toFinset.mpr
+      (mem_unslashedBalancesOf_some within (List.mem_toFinset.mp member)).2) bounded)
 
 end ProposerScore
 
@@ -366,17 +476,52 @@ theorem isAncestor_iff {root : Root} {node : ForkChoiceNode} {block : BeaconBloc
 /-- Whether the validator at a position of the registry counts: it counts in the active stake and
 is not slashed.
 
-Before PQ it counts in the active stake when it is active, and from PQ when it attests, as
-`get_active_validator_indices` reads the attesting set. -/
+Before PQ it counts in the active stake when it is active.
+
+From PQ it counts when its position is in the attesting set of `get_active_validator_indices`.
+-/
 def counts (state : BeaconState preset fork) (index : ℕ) : Bool :=
   match state.validators.data[index]? with
   | some validator =>
-    isAttestingAtFork state index.toUInt64 validator (getCurrentEpoch state) && !validator.slashed
+    listActiveAt state validator index && !validator.slashed
   | none => false
 
 /-- The validators that count in a state, by their positions in the registry. -/
 def voters (state : BeaconState preset fork) : Finset ℕ :=
   (Finset.range state.validators.data.size).filter (counts state ·)
+
+/-- Whether the validator at a position counts for a list of voters, as `unslashedBalancesOf` reads
+it: it is not slashed, and is in the list, or without one, active in the epoch of the state. -/
+def countsBy (voterList : Option (List ValidatorIndex)) (state : BeaconState preset fork)
+    (index : ℕ) : Bool :=
+  match state.validators.data[index]? with
+  | some validator =>
+    (match voterList.map (markIndices state.validators.data.size ·) with
+      | some marks => marks.getD index false
+      | none => isActiveValidator validator (getCurrentEpoch state)) && !validator.slashed
+  | none => false
+
+variable (store) in
+/-- The voters of fork choice in a state, by their positions in the registry.
+
+Before PQ they are the unslashed active validators; from PQ the unslashed validators of
+`getForkChoiceIndices`, and none when that read fails. -/
+def forkVoters (config : Config) (state : BeaconState preset fork) : Finset ℕ :=
+  if pq : .pq ≤ fork then
+    match store.getForkChoiceIndices config state pq with
+    | .ok indices =>
+      (Finset.range state.validators.data.size).filter (countsBy (some indices) state ·)
+    | .error _ => ∅
+  else (Finset.range state.validators.data.size).filter (countsBy none state ·)
+
+/-- Before PQ the voters of fork choice are the validators that count in the state. -/
+theorem forkVoters_of_lt {config : Config} (before : fork < .pq)
+    (state : BeaconState preset fork) : store.forkVoters config state = voters state := by
+  have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
+  simp only [forkVoters, notPq, ↓reduceDIte, voters]
+  refine Finset.filter_congr fun i _ => ?_
+  unfold countsBy counts listActiveAt
+  cases state.validators.data[i]? <;> simp [notPq]
 
 variable (store) in
 /-- The latest vote of a validator, by its index, as a root of the tree.
@@ -458,42 +603,60 @@ private theorem voteCountsFor_iff {index : ValidatorIndex}
 
 /-- The votes for a known node are its weight in a tree that reads the votes of the store.
 
-The voters are those that count in the given state, with their effective balances. -/
+The voters are those of fork choice in the given state, with their effective balances: before PQ
+the unslashed active validators, from PQ the unslashed validators of `getForkChoiceIndices`. -/
 theorem getAttestationScore_eq_weight_of_reads {state : BeaconState preset fork} {score : Gwei}
     (G : View ℕ γ T) (latest : ∀ i, G.latest i = vote i.toUInt64)
     (reads : ReadsVotes store T vote node target)
-    (computed : store.getAttestationScore node state = .ok score) :
-    score.toNat = weight (voters state) (balanceAt state) G target := by
+    (computed : store.getAttestationScore config node state = .ok score) :
+    score.toNat = weight (store.forkVoters config state) (balanceAt state) G target := by
   classical
   -- The votes are a sum of one term per validator that counts.
   let term : ValidatorIndex × Gwei → ℕ := fun entry =>
     if ∃ m, vote entry.1 = some m ∧ T.Ancestor target m then entry.2.toNat else 0
-  have total := store.getAttestationScore_toNat_eq_sum computed
-  have checked := store.getAttestationScore_checked computed
-  have terms : ((unslashedActiveBalances state).map fun entry =>
-      if store.voteCountsFor node entry.1 then entry.2.toNat else 0) =
-        (unslashedActiveBalances state).map term :=
+  -- A computed score read the voters, and its votes sum over them.
+  obtain ⟨balances, read⟩ := store.forkChoiceBalances_ok_of_getAttestationScore computed
+  have total := store.getAttestationScore_toNat_eq_sum read computed
+  have checked := store.getAttestationScore_checked read computed
+  have terms : (balances.map fun entry =>
+      if store.voteCountsFor node entry.1 then entry.2.toNat else 0) = balances.map term :=
     List.map_congr_left fun entry mem => by
       simp only [term, voteCountsFor_iff reads (checked entry mem)]
   rw [total, terms]
+  -- The read is the unslashed list for the voter list that the voter positions count by.
+  obtain ⟨voterList, rfl, same⟩ : ∃ voterList, balances = unslashedBalancesOf state voterList ∧
+      store.forkVoters config state =
+        (Finset.range state.validators.data.size).filter (countsBy voterList state ·) := by
+    rcases forkChoiceBalances_ok_cases read with ⟨notPq, rfl⟩ | ⟨pq, indices, indicesOk, rfl⟩
+    · exact ⟨none, rfl, by simp only [forkVoters, notPq, ↓reduceDIte]⟩
+    · exact ⟨some indices, rfl, by simp only [forkVoters, pq, ↓reduceDIte, indicesOk]⟩
+  rw [same]
   -- Both sides sum over the positions of the registry.
-  simp only [weight, Models.stake, supporters, voters, Finset.sum_filter, unslashedActiveBalances,
+  simp only [weight, Models.stake, supporters, Finset.sum_filter, unslashedBalancesOf,
     List.map_filterMap, sum_filterMap_zipIdx, Array.length_toList]
   refine Finset.sum_congr rfl fun i mem => ?_
   rw [Array.getElem?_toList]
   cases validator : state.validators.data[i]? with
-  | none => simp [counts, validator]
+  | none => simp [countsBy, validator]
   | some v =>
-    by_cases active :
-        (isAttestingAtFork state i.toUInt64 v (getCurrentEpoch state) && !v.slashed) = true
-    · have active' : isAttestingAtFork state i.toUInt64 v (getCurrentEpoch state) = true ∧
-          v.slashed = false := by
-        simpa using active
-      simp [counts, validator, active', term, balanceAt, latest]
-    · have active' : ¬(isAttestingAtFork state i.toUInt64 v (getCurrentEpoch state) = true ∧
-          v.slashed = false) := by
-        simpa using active
-      simp [counts, validator, active']
+    cases voterList with
+    | none =>
+      by_cases active : (isActiveValidator v (getCurrentEpoch state) && !v.slashed) = true
+      · have active' : isActiveValidator v (getCurrentEpoch state) = true ∧
+            v.slashed = false := by simpa using active
+        simp [countsBy, validator, active', term, balanceAt, latest]
+      · have active' : ¬(isActiveValidator v (getCurrentEpoch state) = true ∧
+            v.slashed = false) := by simpa using active
+        simp [countsBy, validator, active']
+    | some indices =>
+      by_cases active :
+          ((markIndices state.validators.data.size indices).getD i false && !v.slashed) = true
+      · have active' : (markIndices state.validators.data.size indices)[i]?.getD false = true ∧
+            v.slashed = false := by simpa [Array.getD_eq_getD_getElem?] using active
+        simp [countsBy, validator, active', term, balanceAt, latest]
+      · have active' : ¬((markIndices state.validators.data.size indices)[i]?.getD false = true ∧
+            v.slashed = false) := by simpa [Array.getD_eq_getD_getElem?] using active
+        simp [countsBy, validator, active']
 
 end Votes
 
@@ -503,8 +666,11 @@ The voters are those that count in the given state, with their effective balance
 theorem getAttestationScore_eq_weight {node : ForkChoiceNode} {block : BeaconBlock preset fork}
     {state : BeaconState preset fork} {score : Gwei} (before : fork < .glamsterdam)
     (found : store.blocks[node.root]? = some block) (pending : node.payloadStatus = .pending)
-    (nodes : List ForkChoiceNode) (computed : store.getAttestationScore node state = .ok score) :
+    (nodes : List ForkChoiceNode)
+    (computed : store.getAttestationScore config node state = .ok score) :
     score.toNat = weight (voters state) (balanceAt state) (view lower nodes) (some node.root) := by
+  -- Before Gloas, so before PQ, the voters of fork choice are the validators that count.
+  rw [← forkVoters_of_lt (store := store) (config := config) (Nat.lt_trans before (by decide))]
   refine getAttestationScore_eq_weight_of_reads (vote := store.latestVote) _ (fun _ => rfl)
     ⟨fun index none => ?_, fun index equivocating => ?_,
       fun index message supported result message' honest supportedOk computed' => ?_⟩ computed
@@ -980,7 +1146,7 @@ The weights read a tally of the votes of the given state. -/
 theorem getWeight_eq_weight {node : ForkChoiceNode} {block : BeaconBlock preset fork}
     {weightValue : Gwei} (before : fork < .glamsterdam)
     (noBoost : store.proposerBoostRoot = Vector.replicate 32 0)
-    (tallied : tally = .ok (store.tallyVotes state))
+    (tallied : tally = .ok (store.tallyVotes config state))
     (found : store.blocks[node.root]? = some block) (pending : node.payloadStatus = .pending)
     (nodes : List ForkChoiceNode) (computed : store.getWeight config tally node = .ok weightValue) :
     weightValue.toNat =
@@ -995,7 +1161,7 @@ The boost is a vote for the boosted block, with the score of the boost as its st
 The weights read a tally of the votes of the given state. -/
 theorem getWeight_eq_weight_withBoost {node : ForkChoiceNode} {block : BeaconBlock preset fork}
     {weightValue : Gwei} (before : fork < .glamsterdam)
-    (tallied : tally = .ok (store.tallyVotes state))
+    (tallied : tally = .ok (store.tallyVotes config state))
     (found : store.blocks[node.root]? = some block) (pending : node.payloadStatus = .pending)
     (nodes : List ForkChoiceNode) (computed : store.getWeight config tally node = .ok weightValue) :
     weightValue.toNat =
@@ -1007,7 +1173,7 @@ theorem getWeight_eq_weight_withBoost {node : ForkChoiceNode} {block : BeaconBlo
       computed]
     simp [boostedRoot, zero]
   have later : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt before
-  cases votes : store.scoreFromTally (store.tallyVotes state) node with
+  cases votes : store.scoreFromTally (store.tallyVotes config state) node with
   | error e =>
     simp [getWeight, later, tallied, votes, bind, Except.bind, pure, Except.pure] at computed
   | ok votesValue =>
@@ -1184,7 +1350,7 @@ It starts from a pending node in the subtree of the justified block.
 The weights read a tally of the votes of the given state. -/
 theorem getHeadFrom_eq_ghost {nodes : List ForkChoiceNode} (before : fork < .glamsterdam)
     (noBoost : store.proposerBoostRoot = Vector.replicate 32 0)
-    (tallied : tally = .ok (store.tallyVotes state))
+    (tallied : tally = .ok (store.tallyVotes config state))
     (tree : store.getFilteredNodeTree config = .ok nodes) :
     ∀ {start head : ForkChoiceNode}, start.payloadStatus = .pending →
       (blockTree lower).Ancestor (some store.justifiedCheckpoint.root) (some start.root) →
@@ -1203,7 +1369,7 @@ The walk starts from a pending node in the subtree of the justified block.
 The weights read a tally of the votes of the given state. -/
 theorem getHeadFrom_eq_ghost_withBoost {nodes : List ForkChoiceNode}
     (before : fork < .glamsterdam)
-    (tallied : tally = .ok (store.tallyVotes state))
+    (tallied : tally = .ok (store.tallyVotes config state))
     (tree : store.getFilteredNodeTree config = .ok nodes) :
     ∀ {start head : ForkChoiceNode}, start.payloadStatus = .pending →
       (blockTree lower).Ancestor (some store.justifiedCheckpoint.root) (some start.root) →
@@ -1434,7 +1600,7 @@ theorem ancestor_getHead_of_majority_withBoost {nodes : List ForkChoiceNode}
     (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
     (tree : store.getFilteredNodeTree config = .ok nodes) (viable : node ∈ nodes)
     -- The votes of the block are counted at its node.
-    (votes : store.getAttestationScore node state = .ok score)
+    (votes : store.getAttestationScore config node state = .ok score)
     -- A validator counts when it is active and not slashed in the justified state.
     --
     -- Its stake is its effective balance.
@@ -1477,7 +1643,7 @@ theorem isAncestor_getHead_of_majority_withBoost {nodes : List ForkChoiceNode}
     (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
     (tree : store.getFilteredNodeTree config = .ok nodes) (viable : node ∈ nodes)
     -- The votes of the block are counted at its node.
-    (votes : store.getAttestationScore node state = .ok score)
+    (votes : store.getAttestationScore config node state = .ok score)
     -- A validator counts when it is active and not slashed in the justified state.
     --
     -- Its stake is its effective balance.
@@ -1537,7 +1703,7 @@ theorem ancestor_getHead_of_majority {nodes : List ForkChoiceNode} {node head : 
     (noBoost : store.proposerBoostRoot = Vector.replicate 32 0)
     (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
     (tree : store.getFilteredNodeTree config = .ok nodes) (viable : node ∈ nodes)
-    (votes : store.getAttestationScore node state = .ok score)
+    (votes : store.getAttestationScore config node state = .ok score)
     (majority : Models.stake (balanceAt state) (voters state) < 2 * score.toNat)
     (found : store.getHead config = .ok head) :
     (blockTree lower).Ancestor (some node.root) (some head.root) :=
@@ -1553,7 +1719,7 @@ theorem isAncestor_getHead_of_majority {nodes : List ForkChoiceNode} {node head 
     (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
     (tree : store.getFilteredNodeTree config = .ok nodes) (viable : node ∈ nodes)
     -- The votes of the block are counted at its node.
-    (votes : store.getAttestationScore node state = .ok score)
+    (votes : store.getAttestationScore config node state = .ok score)
     -- A validator counts when it is active and not slashed in the justified state.
     --
     -- Its stake is its effective balance.

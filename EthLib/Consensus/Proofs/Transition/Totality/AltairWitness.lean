@@ -110,7 +110,8 @@ def altairWitnessState : BeaconState Preset.mainnet .altair where
   validatorPqRegistrations := fun since => absurd since (by decide)
   builderPqRegistrations := fun since => absurd since (by decide)
   validatorPreregistrations := fun since => absurd since (by decide)
-  attesterRecords := fun since => absurd since (by decide)
+  attestingSets := fun since => absurd since (by decide)
+  coreEntryBalance := fun since => absurd since (by decide)
 
 /-- The key of the witness passes validation. -/
 theorem witnessKey_valid :
@@ -174,11 +175,13 @@ theorem runHolds_altairWitnessState :
         fun electra => (notElectra electra).elim⟩, fun electra => (notElectra electra).elim⟩
       flagged := FlagsActive.of_unset fun altair =>
         ⟨witness_quiet.2.2 altair, witness_quiet.1.2 altair⟩
-      registrations := fun heze => absurd heze (by decide) }
+      registrations := fun heze => absurd heze (by decide)
+      sets := .of_lt (by decide) _
+      orbitSizes := fun late => absurd late (by decide)
+      ring := .of_lt (by decide) _ _ }
   · refine ⟨?_, ?_, ?_, ?_, ?_, fun capella => (notCapella capella).elim,
       fun gloas => absurd gloas (by decide), fun electra => (notElectra electra).elim,
-      by unfold BeaconState.RegistryIndexable; rw [witness_validators]; decide,
-      fun pq => absurd pq (by decide)⟩
+      by unfold BeaconState.RegistryIndexable; rw [witness_validators]; decide⟩
     · unfold BalancesMatch
       rw [witness_balances, witness_validators]
       rfl
@@ -210,7 +213,7 @@ theorem runHolds_altairWitnessState :
       fun capella => (notCapella capella).elim,
       fun electra => (notElectra electra).elim, fun electra => (notElectra electra).elim,
       fun electra => (notElectra electra).elim, fun electra => (notElectra electra).elim,
-      ?_⟩
+      ?_, .of_lt (by decide) _⟩
     · rw [balanceSum, pendingDepositSum, dite_eq_right_of_eq_false (eq_false notElectra),
         witness_balances, Nat.zero_mul, Nat.add_zero]
       decide
@@ -301,25 +304,6 @@ theorem processSlotsAcross_exists_ok_altairWitnessState {checks : SignatureCheck
     (UInt64.lt_iff_toNat_lt.mpr (by rw [slot0]; exact later))
     (by rw [witness_epoch]; change slot.toNat / 32 ≤ 74240 + 2250000; omega)
     signers (draws.drawsEnd fun fork => (drawFits_presets fork).1) sized limit
-    (fun _ _ reached reachedOk _ _ _ pq => by
-      -- On mainnet PQ never starts, so a run on the schedule never reaches it.
-      have on := advanceSlotsAcross_onSchedule (checks := checks)
-        Config.forkEpochsOrdered_mainnet (forked := ⟨.altair, altairWitnessState⟩)
-        (by unfold OnSchedule; rw [witness_slot]; decide) reachedOk
-      unfold OnSchedule at on
-      have isPq : Config.mainnet.forkAtEpoch
-          (computeEpochAtSlot Preset.mainnet reached.state.slot) = .pq := by
-        rw [← on]
-        revert pq
-        generalize reached.fork = f
-        intro pq
-        cases f <;> first | rfl | exact absurd pq (by decide)
-      rw [Config.forkAtEpoch_eq_pq_iff] at isPq
-      have far := UInt64.le_iff_toNat_le.mp isPq
-      have bound := UInt64.toNat_lt reached.state.slot
-      simp only [computeEpochAtSlot, UInt64.toNat_div] at far
-      change 2 ^ 64 - 1 ≤ reached.state.slot.toNat / 32 at far
-      omega)
     (fun _ _ reached reachedOk _ => Nat.lt_of_not_le fun pq => by
       -- On mainnet PQ never starts, so a run on the schedule never reaches it.
       have on := advanceSlotsAcross_onSchedule (checks := checks)

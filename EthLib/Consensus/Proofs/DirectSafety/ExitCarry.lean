@@ -151,17 +151,19 @@ private theorem DepartureQueueTrace.cut_le {earliest epoch : Epoch} {available l
         · rw [ite_eq_right opened] at whole
           omega
 
-/-- Every charge of a run from a state reached from genesis is at most the Electra cap. -/
+/-- Before PQ, every departure charge on a run from genesis fits the Electra cap. -/
 private theorem charge_amount_le {g w x : ForkedBeaconState preset}
     (shared : Run config checks g w) (suffix : Run config checks w x)
-    (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset) :
+    (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    (early : x.fork < .pq) :
     ∀ c ∈ suffix.departureCharges, c.amount ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
   induction suffix with
   | nil => simp [Run.departureCharges]
   | @snoc middle last pre step ih =>
+    have before := Nat.lt_of_le_of_lt step.chainStep.fork_le early
     intro charge member
     rcases List.mem_append.mp member with earlier | latest
-    · exact ih charge earlier
+    · exact ih before charge earlier
     · obtain ⟨⟨old, i⟩, present, added⟩ := List.mem_filterMap.mp latest
       dsimp only at added
       split at added
@@ -173,13 +175,7 @@ private theorem charge_amount_le {g w x : ForkedBeaconState preset}
           -- The charge is an effective balance of a state reached from genesis.
           have capped := UInt64.le_iff_toNat_le.mp ((shared.append pre).effectiveBalance_capped
             genesis caps old (Array.mem_of_getElem? found))
-          have largest := withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset
-            middle.fork old
-          have activation := UInt64.le_iff_toNat_le.mp caps.activation
-          have compounding := UInt64.le_iff_toNat_le.mp caps.compounding
-          unfold Preset.largestEffectiveBalance at largest
-          dsimp only
-          omega
+          exact capped.trans (capMaxAt_le_electra caps before)
         · cases added
 
 /-- An exit after the epoch of `x` that is scheduled at `x` has a charge in the run from `w`.
@@ -402,7 +398,8 @@ theorem exitCarryExcess_le_of_settled {g w x : ForkedBeaconState preset}
       obtain ⟨inRun, window⟩ := List.mem_filter.mp member
       simp only [decide_eq_true_eq] at window
       obtain ⟨called, present, index, epoch, amount⟩ := matched charge inRun
-      have capped := charge_amount_le shared suffix genesis caps charge inRun
+      have capped := charge_amount_le shared suffix genesis caps (Nat.lt_trans early (by decide))
+        charge inRun
       refine ⟨called, List.mem_filter.mpr ⟨present, ?_⟩, index, epoch, amount⟩
       simp only [decide_eq_true_eq]
       omega) (high + 1)

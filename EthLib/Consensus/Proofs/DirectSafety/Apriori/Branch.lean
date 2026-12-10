@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Issuance
+public import EthLib.Consensus.Proofs.DirectSafety.IntervalBounds
 
 /-!
 # The inputs of a branch drift
@@ -59,20 +60,6 @@ private theorem epochReplayAction_sources {f : Fork} {k : EpochStage}
     · cases ok
       exact ⟨[], by simp, by simp, by simp, fun _ => by simp⟩
 
-/-- The reserve stage of the replay records reserve events only, and only from PQ. -/
-private theorem reserveStage_events {f : Fork} {pre post : BalanceReplay preset f}
-    (ok : epochReplayAction (config := config) (checks := checks) .reserveRewards pre =
-      .ok post) :
-    ∃ added, post.2 = pre.2 ++ added ∧ ∀ e ∈ added, .pq ≤ f ∧ e.source = .reserve := by
-  simp only [epochReplayAction] at ok
-  split at ok
-  · rename_i pq
-    simp only [recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨_, -, _, -, rfl⟩ := ok
-    exact ⟨_, rfl, by simp [pq]⟩
-  · cases ok
-    exact ⟨[], by simp, by simp⟩
-
 /-- The replay of an epoch, from Altair, runs justification and inactivity, then the rewards. -/
 private theorem epochReplay_events_core {f : Fork} (altair : .altair ≤ f)
     {cached : BeaconState preset f} {post : BalanceReplay preset f}
@@ -99,13 +86,7 @@ private theorem epochReplay_events_core {f : Fork} (altair : .altair ≤ f)
   cases trace with | cons six trace =>
   cases trace with | cons seven trace =>
   cases trace with | cons eight trace =>
-  cases trace with | cons nine trace =>
-  cases trace with | cons ten trace =>
   cases trace
-  -- The seat pass records nothing.
-  simp only [epochReplayAction, carryBalance, bind_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at ten
-  obtain ⟨_, _, rfl⟩ := ten
   simp only [epochReplayAction, carryBalance, bind_ok_iff, pure, Except.pure,
     Except.ok.injEq] at one
   obtain ⟨just, justOk, rfl⟩ := one
@@ -115,20 +96,17 @@ private theorem epochReplay_events_core {f : Fork} (altair : .altair ≤ f)
   simp only [epochReplayAction] at three
   -- The rewards record rewards and penalties only.
   have sources := replayRewards_sources (by simp) three
-  -- The reserve stage records one reserve event from PQ, and none before.
-  obtain ⟨a3, e3, s3⟩ := reserveStage_events four
-  obtain ⟨a4, e4, s4, c4⟩ := epochReplayAction_sources (by simp) five
-  obtain ⟨a5, e5, s5, c5⟩ := epochReplayAction_sources (by simp) six
-  obtain ⟨a6, e6, s6, c6⟩ := epochReplayAction_sources (by simp) seven
-  obtain ⟨a7, e7, s7, c7⟩ := epochReplayAction_sources (by simp) eight
-  obtain ⟨a8, e8, s8, c8⟩ := epochReplayAction_sources (by simp) nine
-  refine ⟨just, pass, _, a3 ++ a4 ++ a5 ++ a6 ++ a7 ++ a8, justOk,
+  obtain ⟨a4, e4, s4, c4⟩ := epochReplayAction_sources (by simp) four
+  obtain ⟨a5, e5, s5, c5⟩ := epochReplayAction_sources (by simp) five
+  obtain ⟨a6, e6, s6, c6⟩ := epochReplayAction_sources (by simp) six
+  obtain ⟨a7, e7, s7, c7⟩ := epochReplayAction_sources (by simp) seven
+  obtain ⟨a8, e8, s8, c8⟩ := epochReplayAction_sources (by simp) eight
+  refine ⟨just, pass, _, a4 ++ a5 ++ a6 ++ a7 ++ a8, justOk,
     by simp only [EpochStage.Edge, altair, ↓reduceDIte]; exact passOk, three,
-    by rw [e8, e7, e6, e5, e4, e3]; simp only [List.append_assoc], ?_, sources, ?_⟩
+    by rw [e8, e7, e6, e5, e4]; simp only [List.append_assoc], ?_, sources, ?_⟩
   · intro e member
     simp only [List.mem_append] at member
-    rcases member with ((((m | m) | m) | m) | m) | m
-    · exact .inr (.inr (.inr (s3 e m)))
+    rcases member with (((m | m) | m) | m) | m
     all_goals first
       | exact (s4 e m).imp_right (.imp_right .inl)
       | exact (s5 e m).imp_right (.imp_right .inl)
@@ -136,9 +114,6 @@ private theorem epochReplay_events_core {f : Fork} (altair : .altair ≤ f)
       | exact (s7 e m).imp_right (.imp_right .inl)
       | exact (s8 e m).imp_right (.imp_right .inl)
   · simp only [List.filter_append, List.length_append]
-    have z3 : (a3.filter fun e => e.source = .deposits).length = 0 :=
-      List.length_eq_zero_iff.mpr (List.filter_eq_nil_iff.mpr fun e member => by
-        simp [(s3 e member).2])
     have z4 := c4.2 nofun
     have z5 := c5.2 nofun
     have z6 := c6.2 nofun
@@ -410,12 +385,6 @@ private theorem epochBalanceReplay_deposits {checks : SignatureChecks}
             exact ⟨electra, a, b, ma, oa, la.trans (.of_data rfl), rest⟩
           · rw [List.mem_singleton.mp mem] at deposit
             rcases penalty with rfl | rfl <;> cases deposit
-    -- Before PQ the reserve stage leaves the replay as it is.
-    case reserveRewards =>
-      split at step
-      · exact absurd ‹_› (Nat.not_le_of_lt beforePq)
-      · cases step
-        exact held
     case slashings =>
       simp only [recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
       obtain ⟨_, _, u, slashed, rfl⟩ := step
@@ -461,12 +430,6 @@ private theorem epochBalanceReplay_deposits {checks : SignatureChecks}
           (fun o => (frame_processPendingConsolidations consolidated).exitsOrdered o) (by simp)
       · cases step
         exact held
-    case seats =>
-      exact carried (k := .seats) held EpochStage.action_cases.mp
-        (fun ok => (mutatorEpochFrameLaws.toEpochStepLaws.epochEdge (stage := .seats)
-          ⟨nofun, nofun, nofun, nofun⟩ ok).toFrame.balancesMatch)
-        (fun ok o => (mutatorEpochFrameLaws.toEpochStepLaws.epochEdge (stage := .seats)
-          ⟨nofun, nofun, nofun, nofun⟩ ok).toFrame.exitsOrdered o) step
     all_goals simp [EpochStage.prefixStages] at member
   exact ⟨done.2.1, fun matched ordered => (done.2.2 matched ordered).2.2⟩
 
@@ -661,7 +624,7 @@ theorem _root_.EthLib.Consensus.Run.withdrawnConsolidationCredit_eq_zero
       x.fork ≤ e.before.fork := by
   -- Every event of the run is within its own limits.
   obtain ⟨recorded, recordedOk, bounded⟩ :=
-    Run.balanceEvents_bounded shared tail genesis early high
+    Run.balanceEvents_bounded shared tail genesis high
   rw [ok] at recordedOk
   cases recordedOk
   have key : ∀ {z : ForkedBeaconState preset} (part : Run config checks x z),
@@ -1238,15 +1201,6 @@ theorem funding_le_ceiling {g v y : ForkedBeaconState preset}
     (delay : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- When `y` is from PQ, the upgrade delays fit.
     (delays : .pq ≤ y.fork → config.UpgradeDelayFits)
-    -- When `y` is from PQ, the block roots reach the previous epoch.
-    (roots : .pq ≤ y.fork → preset.RootsReachPreviousEpoch)
-    -- When `y` is from PQ, the signers stay within the active stake at each PQ epoch boundary.
-    --
-    -- The boundaries are those of the runs from `v` that end by the fork of `y`.
-    (signers : .pq ≤ y.fork → ∀ {a : ForkedBeaconState preset}, Run config checks v a →
-      a.fork ≤ y.fork → .pq ≤ a.fork →
-      (a.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
-      ∀ cached, processSlot a.state = .ok cached → SignersWithinActive cached)
     (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     (events : List (BalanceEvent preset)) (replayed : tail.balanceEvents high = .ok events)
     {start : Nat} (funded : fundedStake v + fundingCarry v ≤ start) :
@@ -1259,9 +1213,7 @@ theorem funding_le_ceiling {g v y : ForkedBeaconState preset}
       -- The step starts by the fork of `y`, so a PQ start makes `y` a PQ state.
       have aFork := Nat.le_trans step.chainStep.fork_le bFork
       simpa using funding_step_of_run (shared.append pre) genesis step gloas flag delay
-        (fun pq => delays (Nat.le_trans pq aFork))
-        (fun pq => roots (Nat.le_trans pq aFork))
-        (fun pq => signers (Nat.le_trans pq aFork) pre aFork pq) added ok)
+        (fun pq => delays (Nat.le_trans pq aFork)) added ok)
   rw [show ∀ l : List (BalanceEvent preset), (l.map fun _ => 0).sum = 0 by simp,
     Nat.add_zero] at bound
   omega
@@ -1284,9 +1236,13 @@ private theorem participating_le_reference {f h : Fork} {u : BeaconState preset 
     --
     -- Its effective balance has not changed since the earlier state `u`.
     (active : ForkActiveKept (getPreviousEpoch pass) u pass)
-    -- The two states read their active indices alike: the same PQ test and attester records.
+    -- The two states read their active indices alike: the same PQ test and attesting set.
     (sameTest : Fork.pq ≤ h ↔ Fork.pq ≤ f)
-    (records : ∀ (pq : .pq ≤ f) (pq' : .pq ≤ h), pass.attesterRecords pq' = u.attesterRecords pq)
+    (sets : ∀ (pq : .pq ≤ f) (pq' : .pq ≤ h),
+      getAttestingSet pass pq' (getPreviousEpoch pass) =
+        getAttestingSet u pq (getPreviousEpoch pass))
+    -- From PQ each member of `u`'s sets names one of its validators.
+    (inRange : AttestingSetsInRange u)
     (effective : ∀ i, i < u.validators.data.size →
       effectiveAt ⟨h, pass⟩ i = effectiveAt ⟨f, u⟩ i)
     {flag : UInt64} {participating : List ValidatorIndex} {balance : Gwei}
@@ -1299,7 +1255,7 @@ private theorem participating_le_reference {f h : Fork} {u : BeaconState preset 
   obtain ⟨-, -, total⟩ := getTotalBalance_ok_iff_stake.mp weighed
   rw [total]
   refine max_le_max_left _ ?_
-  have same := active.getActiveValidatorIndices_eq (UInt64.le_refl _) sameTest records
+  have same := active.getActiveValidatorIndices_eq (UInt64.le_refl _) sameTest sets
   -- Each participant is active at `u`, so it is inside the registry of `u`.
   have among (i : ValidatorIndex) (member : i ∈ participating.toFinset) :
       i ∈ (getActiveValidatorIndices u (getPreviousEpoch pass)).toFinset := by
@@ -1311,20 +1267,28 @@ private theorem participating_le_reference {f h : Fork} {u : BeaconState preset 
       = ∑ i ∈ participating.toFinset, effectiveAt ⟨f, u⟩ i.toNat := by
         refine Finset.sum_congr rfl fun i member => ?_
         exact effective i.toNat
-          (lt_size_of_mem_getActiveValidatorIndices (List.mem_toFinset.mp (among i member)))
+          (lt_size_of_mem_getActiveValidatorIndices inRange (List.mem_toFinset.mp (among i member)))
     _ ≤ _ := Finset.sum_le_sum_of_subset among
 
 /-- The effective balances of the active validators of a state sum to at most its funded stake.
 
 The keys of the registry must be distinct, and each of its positions must fit 64 bits. -/
-theorem activeEffective_le_funded (x : ForkedBeaconState preset)
+theorem activeEffective_le_funded (x : ForkedBeaconState preset) (before : x.fork < .pq)
     (indexable : x.state.RegistryIndexable) (unique : PubkeysDistinct x.state) :
     ∑ i ∈ (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).toFinset,
       effectiveAt x i.toNat ≤ fundedStake x := by
+  -- Before PQ no attesting set is read: the current members are the active validators.
+  have inRange := AttestingSetsInRange.of_lt before x.state
   have inside : ∀ i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state),
       i.toNat < x.state.validators.data.size := fun _ member =>
-    lt_size_of_mem_getActiveValidatorIndices member
-  have bound := funding_active_le x indexable unique
+    lt_size_of_mem_getActiveValidatorIndices inRange member
+  have bound := funding_active_le x (fun i member v found => by
+    obtain ⟨w, read, listed⟩ :=
+      (mem_getActiveValidatorIndices_of_indexable indexable inRange).mp member
+    rw [read] at found
+    cases found
+    exact isActiveValidator_of_isAttestingAtFork
+      (fun pq => absurd pq (Nat.not_le_of_lt before)) read listed) unique
   rw [activeKeys, keys_weight _ _ unique inside] at bound
   exact bound
 
@@ -1343,8 +1307,8 @@ theorem pass_kept_of_effective {r s : ForkedBeaconState preset}
       getCurrentEpoch pass = getCurrentEpoch r.state ∧
       pass.validators = s.state.validators ∧ pass.slot = s.state.slot := by
   -- The stages before the rewards keep the validators and the slot.
-  have one := justified.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
-  have two := scored.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
+  have one := justified.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
+  have two := scored.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
   obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
   have validators : pass.validators = s.state.validators := two.1.trans one.1
   have slot : pass.slot = s.state.slot := two.2.2.2.2.trans one.2.2.2.2
@@ -1415,7 +1379,7 @@ theorem previousStake_le_ceiling {g z w : ForkedBeaconState preset}
   have eSlot : run.epoched.slot = z.state.slot := by
     rw [frame.slot, (EpochStage.Edge.records (config := config) (checks := checks)
       (stage := .justification) justifiedZ
-        ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.2,
+        ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.2,
       cachedZEq]
   -- The previous epoch of `w` is the current epoch after the epoch step, with the registry of `w`.
   have previous : getPreviousEpoch w.state = getCurrentEpoch run.epoched := by
@@ -1442,7 +1406,8 @@ theorem previousStake_le_ceiling {g z w : ForkedBeaconState preset}
   have active :
       ∑ i ∈ (getActiveValidatorIndices run.epoched (getCurrentEpoch run.epoched)).toFinset,
         effectiveAt ⟨z.fork, run.epoched⟩ i.toNat ≤ fundedStake ⟨z.fork, run.epoched⟩ :=
-    activeEffective_le_funded ⟨z.fork, run.epoched⟩ (processEpoch_registryIndexable
+    activeEffective_le_funded ⟨z.fork, run.epoched⟩ (Nat.lt_trans zEarly (by decide))
+      (processEpoch_registryIndexable
       (by rw [cachedZEq]; exact (run_justified_separated shared genesis).1.registryIndexable)
       epochOk) unique
   -- The epoch transition raises the funding by one epoch of churn and its credits.
@@ -1457,8 +1422,6 @@ theorem previousStake_le_ceiling {g z w : ForkedBeaconState preset}
       rw [cachedZEq]
       exact fun witness => shared.pendingConsolidation_invariant genesis witness (by omega)
         (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans zEarly (by decide)))))
-    (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans zEarly (by decide))))
-    (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans zEarly (by decide))))
     epochOk epochEvents epochReplay
   rw [depositCapFor_false] at funded
   obtain ⟨crossings, crossingOk, _⟩ := upgradeBalanceReplay_bounded upgrades
@@ -1482,6 +1445,8 @@ theorem participating_le_previous {r s : ForkedBeaconState preset}
     (cachedOk : processSlot s.state = .ok cached)
     (justified : EpochStage.Edge config checks .justification cached just)
     (scored : EpochStage.Edge config checks .inactivity just pass) (altair : .altair ≤ s.fork)
+    -- From PQ each member of the start's sets names one of its validators.
+    (inRange : AttestingSetsInRange r.state)
     {flag : UInt64} {participating : List ValidatorIndex} {balance : Gwei}
     (flagged : getUnslashedParticipatingIndices pass altair flag (getPreviousEpoch pass) =
       .ok participating)
@@ -1496,19 +1461,20 @@ theorem participating_le_previous {r s : ForkedBeaconState preset}
     rw [getPreviousEpoch_toNat, getPreviousEpoch_toNat, passEpoch]
   have kept : ForkActiveKept (getPreviousEpoch pass) r.state pass :=
     activeKept.mono (passEpoch ▸ getPreviousEpoch_le pass)
-  -- The run stays in one epoch, so it keeps the fork and the attester records.
+  -- The run stays in one epoch, so it keeps the fork and the attesting sets.
   have sameFork : s.fork = r.fork := Run.induction_of_same_epoch (fun z _ => z.fork = r.fork) rfl
     (fun _ _ _ _ _ prior => prior) (fun _ _ lastEq _ _ prior => by subst lastEq; exact prior)
     inner same
-  have runRecords := Run.attesterRecords_of_same_epoch inner same
-  have cachedRecords : cached.attesterRecords = s.state.attesterRecords := by
+  have cachedSets : SetsKept s.state cached := by
     obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
-    rfl
-  have stageRecords : pass.attesterRecords = cached.attesterRecords :=
-    (scored.attesterRecords ⟨nofun, nofun, nofun, nofun⟩).1.trans
-      (justified.attesterRecords ⟨nofun, nofun, nofun, nofun⟩).1
+    exact .of_eq
+  have stageSets : SetsKept cached pass :=
+    (setsKept_epochStage (by decide) (EpochStage.action_cases.mpr justified)).trans
+      (setsKept_epochStage (by decide) (EpochStage.action_cases.mpr scored))
   have bound := participating_le_reference altair kept (by rw [sameFork])
-    (fun pq pq' => by rw [stageRecords, cachedRecords]; exact runRecords pq pq') effectiveKept
+    (fun pq pq' => by
+      rw [(cachedSets.trans stageSets).getAttestingSet_eq pq']
+      exact inner.setsKept_of_same_epoch same pq pq' _) inRange effectiveKept
     flagged weighed
   rw [previous] at bound
   exact bound
@@ -1518,7 +1484,7 @@ theorem participating_le_previous {r s : ForkedBeaconState preset}
 It is the funded stake of `x` and the stake at `x` of the keys active only at the epoch before.
 
 The keys of the registry must be distinct, and each of its positions must fit 64 bits. -/
-theorem previousStake_le_start (x : ForkedBeaconState preset)
+theorem previousStake_le_start (x : ForkedBeaconState preset) (before : x.fork < .pq)
     (indexable : x.state.RegistryIndexable) (_unique : PubkeysDistinct x.state) :
     -- For `t = 0`, `u` is the start `x` of the branch.
     --
@@ -1566,13 +1532,14 @@ theorem previousStake_le_start (x : ForkedBeaconState preset)
     exact UInt64.toNat_inj.mp eq
   · intro i member
     obtain ⟨j, chosen, rfl⟩ := Finset.mem_image.mp member
-    obtain ⟨v, found, _⟩ := (mem_getActiveValidatorIndices_of_indexable indexable).mp
-      (List.mem_toFinset.mp chosen)
+    obtain ⟨v, found, _⟩ := (mem_getActiveValidatorIndices_of_indexable indexable
+      (AttestingSetsInRange.of_lt before _)).mp (List.mem_toFinset.mp chosen)
     exact Finset.mem_range.mpr (Array.getElem?_eq_some_iff.mp found).1
   · intro i member
-    obtain ⟨v, found, activePrevious⟩ := (mem_getActiveValidatorIndices_of_indexable indexable).mp
-      (List.mem_toFinset.mp member)
-    have previous := isActiveValidator_of_isAttestingAtFork found activePrevious
+    obtain ⟨v, found, activePrevious⟩ := (mem_getActiveValidatorIndices_of_indexable indexable
+      (AttestingSetsInRange.of_lt before _)).mp (List.mem_toFinset.mp member)
+    have previous := isActiveValidator_of_isAttestingAtFork
+      (fun pq => absurd pq (Nat.not_le_of_lt before)) found activePrevious
     have effective : effectiveAt x i.toNat = v.effectiveBalance.toNat := by
       simp [effectiveAt, found]
     simp only [found, Option.map_some, Option.getD_some]

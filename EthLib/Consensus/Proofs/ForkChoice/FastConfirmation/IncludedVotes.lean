@@ -74,7 +74,8 @@ private theorem includedVotes_carry {config : Config} {checks : SignatureChecks}
         processSlots config checks parentState slot = .ok state) →
       (RunKept seedState state ∧ getCurrentEpoch state = getCurrentEpoch seedState ∧
         getBlockRoot state epoch = .ok root ∧
-        (∀ (altair : .altair ≤ fork) (position : ℕ), position < seedState.validators.data.size →
+        (∀ (altair : .altair ≤ fork) (position : ℕ),
+          (.glamsterdam ≤ fork ∨ position < seedState.validators.data.size) →
           TargetFlagAt (recentParticipation seedState altair recent) position →
           TargetFlagAt (recentParticipation state altair recent) position) ∧
         (∀ (before : fork < .altair), ∀ pending ∈ recentPending seedState before recent,
@@ -87,7 +88,8 @@ private theorem includedVotes_carry {config : Config} {checks : SignatureChecks}
     (walk : store.getAncestor node seedSlot = .ok seed) :
     (RunKept seedState state ∧ getCurrentEpoch state = getCurrentEpoch seedState ∧
       getBlockRoot state epoch = .ok root ∧
-      (∀ (altair : .altair ≤ fork) (position : ℕ), position < seedState.validators.data.size →
+      (∀ (altair : .altair ≤ fork) (position : ℕ),
+          (.glamsterdam ≤ fork ∨ position < seedState.validators.data.size) →
         TargetFlagAt (recentParticipation seedState altair recent) position →
         TargetFlagAt (recentParticipation state altair recent) position) ∧
       (∀ (before : fork < .altair), ∀ pending ∈ recentPending seedState before recent,
@@ -148,7 +150,8 @@ private theorem includedVotes_carry {config : Config} {checks : SignatureChecks}
         ((getCurrentEpoch parentState).toNat + 1) * preset.SLOTS_PER_EPOCH.toNat ∧
       (RunKept seedState middle ∧ getCurrentEpoch middle = getCurrentEpoch seedState ∧
         getBlockRoot middle epoch = .ok root ∧
-        (∀ (altair : .altair ≤ fork) (position : ℕ), position < seedState.validators.data.size →
+        (∀ (altair : .altair ≤ fork) (position : ℕ),
+          (.glamsterdam ≤ fork ∨ position < seedState.validators.data.size) →
           TargetFlagAt (recentParticipation seedState altair recent) position →
           TargetFlagAt (recentParticipation middle altair recent) position) ∧
         (∀ (before : fork < .altair), ∀ pending ∈ recentPending seedState before recent,
@@ -292,7 +295,7 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
       (RunKept seedState W ∧ getCurrentEpoch W = getCurrentEpoch seedState ∧
         getBlockRoot W target.epoch = .ok target.root ∧
         (∀ (altair : .altair ≤ fork) (position : ℕ),
-          position < seedState.validators.data.size →
+          (.glamsterdam ≤ fork ∨ position < seedState.validators.data.size) →
           TargetFlagAt (recentParticipation seedState altair
             (decide (computeEpochAtSlot preset seedBlock.slot = target.epoch))) position →
           TargetFlagAt (recentParticipation W altair
@@ -325,14 +328,15 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
       intro v member
       rcases shape with same | ⟨_, ok⟩
       · exact same ▸ active P Ps stored aboveSeed epochP v member
-      · -- From PQ the run keeps who attests while `W` is at most two epochs after the target.
-        --
-        -- `W` is in the seed's epoch, which is the target epoch or the one after it.
+      · -- `Ps` and `W` are both in the seed's epoch, so no epoch transition lies between them,
+        -- and from PQ the run writes no attesting set.
         rw [((runKept_processSlots ok).activeIndices
           (UInt64.le_trans (by rw [epochP, seedEpochEq]; exact seedLower)
-            (getCurrentEpoch_le_activityFixedEpoch Ps)) fun pq =>
-          ⟨reachable.recordsHeld_of_blockState sound stored pq,
-            by rw [epochSeed]; omega⟩).1]
+            (getCurrentEpoch_le_activityFixedEpoch Ps)) fun _ => by
+          intro c low high
+          have between := UInt64.lt_iff_toNat_lt.mp (UInt64.lt_of_le_of_lt low high)
+          rw [epochP, epochW] at between
+          omega).1]
         exact active P Ps stored aboveSeed epochP v member
     have epochWNat : (getCurrentEpoch W).toNat ≤ target.epoch.toNat + 1 := by
       rw [epochSeed]
@@ -340,8 +344,15 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
     refine ⟨by rw [list]; exact readW, enough,
       fun v member => ⟨by rw [list]; exact activeW v member, clean v member, ?_⟩⟩
     rcases seedVotes with ⟨altair, flags⟩ | ⟨before, pendings⟩
-    · exact .inl ⟨altair, flagsW altair v.toNat (lt_size_of_mem_getActiveValidatorIndices
-        (active seed seedState seedStored seedSelf rfl v member)) (flags v member)⟩
+    · -- From Gloas the flag needs no position in the registry. Before it, an active index is one.
+      have inside : .glamsterdam ≤ fork ∨ v.toNat < seedState.validators.data.size := by
+        by_cases gloas : .glamsterdam ≤ fork
+        · exact .inl gloas
+        · exact .inr (lt_size_of_mem_getActiveValidatorIndices
+            (AttestingSetsInRange.of_lt (Nat.lt_trans (Nat.lt_of_not_le gloas) (by decide))
+              seedState)
+            (active seed seedState seedStored seedSelf rfl v member))
+      exact .inl ⟨altair, flagsW altair v.toNat inside (flags v member)⟩
     · obtain ⟨pending, pendingMember, pendingTarget, indices, indicesOk, mem⟩ :=
         pendings v member
       obtain ⟨-, slotEpoch⟩ := reachable.pendingAtOwnEpoch sound seedStored before
@@ -369,7 +380,7 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
       (RunKept seedState state ∧ getCurrentEpoch state = getCurrentEpoch seedState ∧
         getBlockRoot state target.epoch = .ok target.root ∧
         (∀ (altair : .altair ≤ fork) (position : ℕ),
-          position < seedState.validators.data.size →
+          (.glamsterdam ≤ fork ∨ position < seedState.validators.data.size) →
           TargetFlagAt (recentParticipation seedState altair
             (decide (computeEpochAtSlot preset seedBlock.slot = target.epoch))) position →
           TargetFlagAt (recentParticipation state altair

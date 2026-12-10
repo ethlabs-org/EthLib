@@ -45,8 +45,12 @@ The draws of the epoch end: an assumption, not a bound. -/
 structure PtcDrawable (state : BeaconState preset fork) (epoch : Epoch) : Prop where
   /-- The draws of the epoch end. -/
   ends : PtcDrawsEnd state epoch
-  /-- From PQ no two attester records name the same validator. -/
-  unique : state.AttesterRecordsUnique
+  /-- From PQ no attesting set repeats a member. -/
+  nodup : AttestingSetsNodup state
+  /-- From PQ each member of an attesting set is a position of the registry. -/
+  inRange : AttestingSetsInRange state
+  /-- From PQ the state holds the attesting set of the epoch. -/
+  held : AttestingSetHeld state epoch
   /-- The registry holds at most `2^40` validators. -/
   few : state.validators.data.size ≤ 2 ^ 40
   /-- The number of validators times a bound on the committees of an epoch is below `2^64`.
@@ -57,42 +61,45 @@ structure PtcDrawable (state : BeaconState preset fork) (epoch : Epoch) : Prop w
 
 /-- Two states with the same registry have the same checked active validators in each epoch.
 
-From PQ their attester records must agree too. -/
+From PQ their fork epochs and attesting sets must agree too. -/
 private theorem getActiveValidatorIndicesChecked_eq_of_eq {fork' : Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'}
     (validators : other.validators.data = state.validators.data)
     (pq : .pq ≤ fork' ↔ .pq ≤ fork)
     (records : ∀ (late : .pq ≤ fork) (late' : .pq ≤ fork'),
-      (other.attesterRecords late').data = (state.attesterRecords late).data) (epoch : Epoch) :
+      other.forkVersions.epoch = state.forkVersions.epoch ∧
+        other.attestingSets late' = state.attestingSets late) (epoch : Epoch) :
     getActiveValidatorIndicesChecked other epoch =
       getActiveValidatorIndicesChecked state epoch := by
   by_cases late : .pq ≤ fork
   · have late' := pq.mpr late
     unfold getActiveValidatorIndicesChecked
-    simp only [late, late', ↓reduceIte, getActiveValidatorIndices_eq_of_eq validators pq records]
+    obtain ⟨forkEpoch, sets⟩ := records late late'
+    simp only [late, late', ↓reduceDIte, getAttestingSet, sets]
   · have early' : ¬ .pq ≤ fork' := fun late' => late (pq.mp late')
     unfold getActiveValidatorIndicesChecked
-    simp only [late, early', ↓reduceIte, validators]
+    simp only [late, early', ↓reduceDIte, validators]
     rfl
 
 /-- Two states with the same registry and mixes have the same beacon committee members in a slot.
 
 The two forks must be on the same side of PQ.
 
-From PQ the attester records must agree too. A fork below PQ discharges that by default. -/
+From PQ the fork epochs and attesting sets must agree too. A fork below PQ discharges that by
+default. -/
 theorem slotCommitteeMembers_eq_of_eq {fork' : Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'}
     (validators : other.validators.data = state.validators.data)
     (mixes : other.randaoMixes.elements = state.randaoMixes.elements)
     (pq : .pq ≤ fork' ↔ .pq ≤ fork)
     (records : ∀ (late : .pq ≤ fork) (late' : .pq ≤ fork'),
-      (other.attesterRecords late').data = (state.attesterRecords late).data := by
+      other.forkVersions.epoch = state.forkVersions.epoch ∧
+        other.attestingSets late' = state.attestingSets late := by
       intro late; exact absurd late (by decide))
     (slot : Slot) :
     slotCommitteeMembers other slot = slotCommitteeMembers state slot := by
-  unfold slotCommitteeMembers attesterShuffle getCommitteeCountPerSlot getSeed getRandaoMix
-  simp only [getActiveValidatorIndicesChecked_eq_of_eq validators pq records,
-    getActiveValidatorIndices_eq_of_eq validators pq records, mixes]
+  unfold slotCommitteeMembers attesterShuffle getCommitteeCountPerSlotChecked getSeed getRandaoMix
+  simp only [getActiveValidatorIndicesChecked_eq_of_eq validators pq records, mixes]
 
 /-- The draws of the committees of an epoch still end on a state with the same registry and mixes.
 
@@ -104,7 +111,8 @@ theorem PtcDrawsEnd.of_eq {fork' : Fork}
     (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork)
     (ends : PtcDrawsEnd state epoch)
     (records : ∀ (late : .pq ≤ fork) (late' : .pq ≤ fork'),
-      (other.attesterRecords late').data = (state.attesterRecords late).data := by
+      other.forkVersions.epoch = state.forkVersions.epoch ∧
+        other.attestingSets late' = state.attestingSets late := by
       intro late; exact absurd late (by decide)) : PtcDrawsEnd other epoch := by
   intro seed seedOk slot inEpoch members found
   rw [getSeed_eq_of_eq mixes] at seedOk
@@ -124,14 +132,19 @@ theorem PtcDrawable.of_eq {fork' : Fork}
     (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork)
     (drawable : PtcDrawable state epoch)
     (records : ∀ (late : .pq ≤ fork) (late' : .pq ≤ fork'),
-      (other.attesterRecords late').data = (state.attesterRecords late).data := by
+      other.forkVersions.epoch = state.forkVersions.epoch ∧
+        other.attestingSets late' = state.attestingSets late := by
       intro late; exact absurd late (by decide)) : PtcDrawable other epoch :=
+  have readEq : ∀ (late' : .pq ≤ fork') (epoch : Epoch),
+      getAttestingSet other late' epoch = getAttestingSet state (pq.mp late') epoch :=
+    fun late' epoch => by
+      obtain ⟨forkEpoch, sets⟩ := records (pq.mp late') late'
+      simp only [getAttestingSet, sets]
   ⟨drawable.ends.of_eq validators mixes electra pq records,
-    fun late' => by
-      have late := pq.mp late'
-      have same := drawable.unique late
-      unfold getAttesterIndices at same ⊢
-      rwa [records late late'],
+    fun late' epoch set read => drawable.nodup (pq.mp late') epoch set (readEq late' epoch ▸ read),
+    fun late' epoch set read => validators ▸ drawable.inRange (pq.mp late') epoch set
+      (readEq late' epoch ▸ read),
+    fun late' => readEq late' epoch ▸ drawable.held (pq.mp late'),
     validators ▸ drawable.few, validators ▸ drawable.committeeRoom⟩
 
 /-- A beacon committee that is cut has the size of its range of positions in the epoch. -/
@@ -191,14 +204,18 @@ private theorem size_foldlM_committees {slot : Slot} {perSlot : UInt64}
 
 /-- The beacon committees of a slot hold no more members than the registry holds validators. -/
 theorem size_slotCommitteeMembers_le {state : BeaconState preset fork} {slot : Slot}
-    {members : Array ValidatorIndex} (unique : state.AttesterRecordsUnique)
+    {members : Array ValidatorIndex} (nodup : AttestingSetsNodup state)
+    (inRange : AttestingSetsInRange state)
     (found : slotCommitteeMembers state slot = .ok members) :
     members.size ≤ state.validators.data.size := by
   unfold slotCommitteeMembers at found
   simp only [bind_ok_iff] at found
   obtain ⟨⟨active, shuffled⟩, shuffleOk, folded⟩ := found
   obtain ⟨_, _, _, rfl⟩ := attesterShuffle_ok shuffleOk
-  have activeLe := length_getActiveValidatorIndices_le state unique (computeEpochAtSlot preset slot)
+  have activeLe :=
+    length_getActiveValidatorIndices_le state nodup inRange (computeEpochAtSlot preset slot)
+  obtain ⟨perSlot, perSlotOk, folded⟩ := folded
+  obtain rfl := getCommitteeCountPerSlotChecked_ok perSlotOk
   unfold slotCommitteeMembersOf at folded
   have total := size_foldlM_committees _ (Nat.le_refl _) folded
   simp only [List.size_toArray] at total ⊢
@@ -223,6 +240,113 @@ theorem size_slotCommitteeMembers_le {state : BeaconState preset fork} {slot : S
     calc n * (k * p + p) ≤ n * (p * e) := Nat.mul_le_mul_left _ step
       _ = p * e * n := Nat.mul_comm _ _
 
+/-- One slot of the epoch holds at most `⌈n / e⌉` of `n` validators.
+
+The committees of the slot cut the positions from `n * (k * p) / (p * e)`.
+
+They stop before `n * (k * p + p) / (p * e)`.
+
+Here `k < e` is the slot in its epoch and `p` the count of committees in each slot.
+
+The cut is a difference of two floors, and their numerators are `n * p` apart.
+
+So it is at most `⌈n * p / (p * e)⌉ = ⌈n / e⌉`. -/
+private theorem slot_share_le (n k p e : Nat) (below : k < e) :
+    n * (k * p + p) / (p * e) - n * (k * p) / (p * e) ≤ (n + (e - 1)) / e := by
+  rcases Nat.eq_zero_or_pos p with zero | pPos
+  · simp [zero]
+  have ePos : 0 < e := Nat.lt_of_le_of_lt (Nat.zero_le _) below
+  have cPos : 0 < p * e := Nat.mul_pos pPos ePos
+  -- The ceiling of `n / e`, as a quotient `m` with `n ≤ e * m`.
+  have ceil : n ≤ e * ((n + (e - 1)) / e) := by
+    have split := Nat.div_add_mod (n + (e - 1)) e
+    have rest := Nat.mod_lt (n + (e - 1)) ePos
+    generalize e * ((n + (e - 1)) / e) = q at split ⊢
+    generalize (n + (e - 1)) % e = r at split rest
+    omega
+  generalize hm : (n + (e - 1)) / e = m at ceil
+  -- The numerator of the slot, with the numerator before it.
+  have numerator : n * (k * p + p) = n * (k * p) + n * p := by rw [Nat.mul_add]
+  rw [numerator]
+  -- Write the first numerator as a multiple of the denominator plus a remainder.
+  have split := Nat.div_add_mod (n * (k * p)) (p * e)
+  have rest := Nat.mod_lt (n * (k * p)) cPos
+  have shifted : (n * (k * p) + n * p) / (p * e) =
+      (n * (k * p) % (p * e) + n * p) / (p * e) + n * (k * p) / (p * e) := by
+    rw [← Nat.add_mul_div_left _ _ cPos]
+    congr 1
+    omega
+  rw [shifted]
+  -- The remainder is below the denominator, so the first quotient is at most `m`.
+  have bound : (n * (k * p) % (p * e) + n * p) / (p * e) ≤ m := by
+    refine Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul cPos).mpr ?_)
+    have product : n * p ≤ e * m * p := Nat.mul_le_mul_right _ ceil
+    have grow : m.succ * (p * e) = e * m * p + p * e := by
+      rw [Nat.succ_mul]
+      grind
+    omega
+  omega
+
+/-- The beacon committees of a slot hold at most the ceiling of the active count over the slots of
+an epoch.
+
+The committees of a slot cut a share of the active validators.
+
+That share is the same whatever the count of committees in a slot. -/
+theorem size_slotCommitteeMembers_le_ceil {state : BeaconState preset fork} {slot : Slot}
+    {members : Array ValidatorIndex}
+    (found : slotCommitteeMembers state slot = .ok members) :
+    members.size ≤ ((getActiveValidatorIndices state (computeEpochAtSlot preset slot)).length +
+      (preset.SLOTS_PER_EPOCH.toNat - 1)) / preset.SLOTS_PER_EPOCH.toNat := by
+  unfold slotCommitteeMembers at found
+  simp only [bind_ok_iff] at found
+  obtain ⟨⟨active, shuffled⟩, shuffleOk, folded⟩ := found
+  obtain ⟨_, _, _, rfl⟩ := attesterShuffle_ok shuffleOk
+  obtain ⟨perSlot, perSlotOk, folded⟩ := folded
+  obtain rfl := getCommitteeCountPerSlotChecked_ok perSlotOk
+  unfold slotCommitteeMembersOf at folded
+  have total := size_foldlM_committees _ (Nat.le_refl _) folded
+  simp only [List.size_toArray] at total ⊢
+  rw [total, UInt64.toNat_mod]
+  rcases Nat.eq_zero_or_pos preset.SLOTS_PER_EPOCH.toNat with zero | positive
+  · simp [zero]
+  · exact slot_share_le _ _ _ _ (Nat.mod_lt _ positive)
+
+/-- From PQ, the beacon committees of a slot hold at most the ceiling of the size of the attesting
+set over the slots of an epoch.
+
+The core and the orbit are shuffled together and cut by position.
+
+So a slot takes `⌈(|core| + |orbit|) / SLOTS_PER_EPOCH⌉` members at most. -/
+theorem size_slotCommitteeMembers_le_of_attestingSet {state : BeaconState preset fork}
+    {slot : Slot} {members : Array ValidatorIndex} (pq : .pq ≤ fork)
+    {set : AttestingSet preset}
+    (read : getAttestingSet state pq (computeEpochAtSlot preset slot) = .ok set)
+    (found : slotCommitteeMembers state slot = .ok members) :
+    members.size ≤ (set.core.data.size + set.orbit.data.size +
+      (preset.SLOTS_PER_EPOCH.toNat - 1)) / preset.SLOTS_PER_EPOCH.toNat := by
+  have bound := size_slotCommitteeMembers_le_ceil found
+  simpa only [getActiveValidatorIndices, pq, ↓reduceDIte, read, AttestingSet.members,
+    List.length_mergeSort, List.length_append, Array.length_toList] using bound
+
+/-- On mainnet, the beacon committees of a slot hold at most 256 members from PQ.
+
+The attesting set has at most `CORE_SIZE + ORBIT_SIZE = 8192` validators over 32 slots. -/
+theorem size_slotCommitteeMembers_le_mainnet {state : BeaconState Preset.mainnet fork}
+    {slot : Slot} {members : Array ValidatorIndex} (pq : .pq ≤ fork)
+    {set : AttestingSet Preset.mainnet}
+    (read : getAttestingSet state pq (computeEpochAtSlot Preset.mainnet slot) = .ok set)
+    (core : set.core.data.size ≤ Config.mainnet.CORE_SIZE.toNat)
+    (orbit : set.orbit.data.size ≤ Config.mainnet.ORBIT_SIZE.toNat)
+    (found : slotCommitteeMembers state slot = .ok members) :
+    members.size ≤ 256 := by
+  have bound := size_slotCommitteeMembers_le_of_attestingSet pq read found
+  have slots : Preset.mainnet.SLOTS_PER_EPOCH.toNat = 32 := by decide
+  have coreSize : Config.mainnet.CORE_SIZE.toNat = 6144 := by decide
+  have orbitSize : Config.mainnet.ORBIT_SIZE.toNat = 2048 := by decide
+  rw [slots] at bound
+  omega
+
 /-- The draws of the payload timeliness committees end when each slot has a member at the cap.
 
 No effective balance is above the cap, and the registry holds at most `2^40` validators.
@@ -240,16 +364,21 @@ theorem PtcDrawsEnd.of_atCap {state : BeaconState preset fork} {epoch : Epoch}
         validator.effectiveBalance.toNat = drawCap preset fork)
     (few : state.validators.data.size ≤ 2 ^ 40)
     (room : (ptcSize preset fork).toNat * state.validators.data.size < 2 ^ 64)
-    (unique : state.AttesterRecordsUnique) :
+    (nodup : AttestingSetsNodup state) (inRange : AttestingSetsInRange state) :
     PtcDrawsEnd state epoch := by
   intro seed _ slot inEpoch members found
-  have checked := getActiveValidatorIndicesChecked_of_size_le (state := state) (by omega)
-    (computeEpochAtSlot preset slot)
-  have membersLe := size_slotCommitteeMembers_le unique found
+  -- The members were cut from a shuffle, which read the checked active indices.
+  have checked : getActiveValidatorIndicesChecked state (computeEpochAtSlot preset slot) =
+      .ok (getActiveValidatorIndices state (computeEpochAtSlot preset slot)) := by
+    unfold slotCommitteeMembers at found
+    obtain ⟨⟨_, _⟩, shuffleOk, -⟩ := bind_ok_iff.mp found
+    exact getActiveValidatorIndicesChecked_of_attesterShuffle shuffleOk
+  have membersLe := size_slotCommitteeMembers_le nodup inRange found
   exact computeBalanceWeightedSelection_ok fits
     (fun index member => by
       obtain ⟨_, _, committee, got, mem⟩ := (mem_slotCommitteeMembers found).mp member
-      obtain ⟨validator, read, _⟩ := (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mp
+      obtain ⟨validator, read, _⟩ :=
+        (mem_iff_of_getActiveValidatorIndicesChecked_ok inRange checked).mp
         (mem_getActiveValidatorIndices_of_getBeaconCommittee got mem)
       exact ⟨validator, by unfold getValidator; rw [read],
         capped validator (Array.mem_of_getElem? read)⟩)
@@ -293,17 +422,18 @@ theorem computePtc_ok {state : BeaconState preset fork} {slot : Slot}
     -- The bound is one more than the most committees of a slot, times the slots of an epoch.
     (committeeRoom : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
-    (unique : state.AttesterRecordsUnique) :
+    (nodup : AttestingSetsNodup state) (inRange : AttestingSetsInRange state)
+    (held : AttestingSetHeld state (computeEpochAtSlot preset slot)) :
     ∃ committee, computePtc state slot = .ok committee := by
   have epochPos : 0 < preset.SLOTS_PER_EPOCH.toNat := by
     refine Nat.pos_of_ne_zero fun zero => perEpoch ?_
     exact UInt64.toNat_inj.mp zero
   obtain ⟨countFits, activeFits⟩ := committeeCount_fits (state := state)
-    (computeEpochAtSlot preset slot) unique committeeRoom
+    (computeEpochAtSlot preset slot) nodup inRange committeeRoom
   obtain ⟨seed, seedOk⟩ := getSeed_ok (state := state) (epoch := computeEpochAtSlot preset slot)
     DOMAIN_PTC_ATTESTER seedRoom lookahead
   obtain ⟨shuffled, shuffleOk⟩ := attesterShuffle_ok_of_le (state := state)
-    (epoch := computeEpochAtSlot preset slot) seedRoom lookahead few unique
+    (epoch := computeEpochAtSlot preset slot) seedRoom lookahead few nodup inRange held
   obtain ⟨members, membersOk⟩ : ∃ members, slotCommitteeMembersOf preset slot
       (getCommitteeCountPerSlot state (computeEpochAtSlot preset slot))
       (getActiveValidatorIndices state (computeEpochAtSlot preset slot)).toArray shuffled =
@@ -313,9 +443,11 @@ theorem computePtc_ok {state : BeaconState preset fork} {slot : Slot}
       simpa only [List.size_toArray] using activeFits) (Base.Uint64.toUInt64_lt_of_lt lt)
   have found : slotCommitteeMembers state slot = .ok members := by
     unfold slotCommitteeMembers
-    simp only [shuffleOk, bind, Except.bind]
+    simp only [shuffleOk, getCommitteeCountPerSlotChecked_of_attesterShuffle shuffleOk, bind,
+      Except.bind]
     exact membersOk
-  simp only [computePtc, computePtcOf, seedOk, shuffleOk, membersOk, bind, Except.bind]
+  simp only [computePtc, computePtcOf, seedOk, shuffleOk,
+    getCommitteeCountPerSlotChecked_of_attesterShuffle shuffleOk, membersOk, bind, Except.bind]
   exact ends seed seedOk slot rfl members found
 
 /-- From Gloas, the move of the window of payload timeliness committees succeeds under bounds.
@@ -413,7 +545,8 @@ theorem processPtcWindow_ok (gloas : .glamsterdam ≤ fork) {state : BeaconState
       have epochEq := computeEpochAtSlot_ptcWindowSlot lt slotEq
       obtain ⟨committee, ok⟩ := computePtc_ok (state := state) (slot := slot)
         (by rw [epochEq, epochNat]; omega) lookahead perEpoch
-        (by rw [epochEq]; exact drawable.ends) drawable.few drawable.committeeRoom drawable.unique
+        (by rw [epochEq]; exact drawable.ends) drawable.few drawable.committeeRoom drawable.nodup
+        drawable.inRange (by rw [epochEq]; exact drawable.held)
       exact ⟨committee, by simp only [slotEq, bind, Except.bind, ok]⟩
     choose! out outOk using each
     refine ⟨Vector.ofFn fun i => out i.val, vector_mapM_eq_ok_iff.mpr fun i hi => ?_⟩
@@ -426,8 +559,11 @@ theorem processPtcWindow_ok (gloas : .glamsterdam ≤ fork) {state : BeaconState
 
 The epoch needs at least as many active validators as slots, so that each slot has a member.
 
-This shows that the assumption on the slots of an epoch can hold. -/
+This shows that the assumption on the slots of an epoch can hold.
+
+From PQ each member of an attesting set must be in the registry and active at its epoch. -/
 theorem PtcDrawable.full_of_active_atCap {state : BeaconState preset fork} {epoch : Epoch}
+    (inRange : AttestingSetsInRange state) (activeSets : AttestingSetsActive state)
     (perEpoch : preset.SLOTS_PER_EPOCH ≠ 0)
     (enough : preset.SLOTS_PER_EPOCH.toNat ≤ (getActiveValidatorIndices state epoch).length)
     (atCap : ∀ validator ∈ state.validators.data, isActiveValidator validator epoch = true →
@@ -456,6 +592,8 @@ theorem PtcDrawable.full_of_active_atCap {state : BeaconState preset fork} {epoc
     obtain ⟨_, _, indices, indicesOk, _⟩ := shuffleCopy
     rw [← getActiveValidatorIndicesChecked_ok indicesOk]
     exact indicesOk
+  obtain ⟨perSlot, perSlotOk, folded⟩ := folded
+  obtain rfl := getCommitteeCountPerSlotChecked_ok perSlotOk
   unfold slotCommitteeMembersOf at folded
   have total := size_foldlM_committees _ (Nat.le_refl _) folded
   simp only [List.size_toArray] at total
@@ -479,11 +617,12 @@ theorem PtcDrawable.full_of_active_atCap {state : BeaconState preset fork} {epoc
     omega
   have memberMem : members[0] ∈ members := Array.getElem_mem positive
   obtain ⟨_, _, committee, got, mem⟩ := (mem_slotCommitteeMembers found).mp memberMem
-  obtain ⟨validator, read, active⟩ := (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mp
-    (mem_getActiveValidatorIndices_of_getBeaconCommittee got mem)
+  obtain ⟨validator, read, active⟩ :=
+    (mem_iff_of_getActiveValidatorIndicesChecked_ok inRange checked).mp
+      (mem_getActiveValidatorIndices_of_getBeaconCommittee got mem)
   exact ⟨members[0], memberMem, validator, by unfold getValidator; rw [read],
     atCap validator (Array.mem_of_getElem? read)
-      (isActiveValidator_of_isAttestingAtFork read active)⟩
+      (isActiveValidator_of_isAttestingAtFork activeSets read active)⟩
 
 /-- The bounds on the registry size beside the `2^40` bound follow from it on mainnet and minimal.
 -/
@@ -610,7 +749,8 @@ theorem initializePtcWindow_ok {state : BeaconState preset fork}
     rw [← epochEq] at drawn
     obtain ⟨committee, ok⟩ := computePtc_ok (state := state) (slot := slot)
       (by rw [epochEq, Base.Uint64.toNat_add_of_lt (by rw [quotNat]; omega), quotNat]; omega)
-      lookahead perEpoch drawn.ends drawn.few drawn.committeeRoom drawn.unique
+      lookahead perEpoch drawn.ends drawn.few drawn.committeeRoom drawn.nodup drawn.inRange
+      drawn.held
     exact ⟨committee, by simp only [before, ↓reduceIte, slotEq, bind, Except.bind, ok]⟩
   choose! out outOk using each
   refine ⟨_, congrArg (Serialization.Ssz.RootedVector.ofVector <$> ·) (vector_mapM_eq_ok_iff

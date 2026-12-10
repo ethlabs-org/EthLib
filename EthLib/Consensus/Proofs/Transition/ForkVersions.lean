@@ -111,6 +111,58 @@ theorem initializeBeaconStateFromEth1_forkVersions {fork : Fork} {eth1BlockHash 
   obtain ⟨_, _, activated, _, frame, rfl⟩ := initializeBeaconStateFromEth1_frame computed
   exact frame.forkVersions
 
+/-- The merge of consolidation entries writes only validators and balances.
+
+So it keeps the fork versions. -/
+private theorem mergeConsolidationRegistrations_forkVersions
+    {pre merged : BeaconState preset .hegota}
+    (ok : mergeConsolidationRegistrations pre = .ok merged) :
+    merged.forkVersions = pre.forkVersions := by
+  have setV : ∀ {s t : BeaconState preset .hegota} {i : ValidatorIndex} {v : Validator},
+      s.setValidator i v = .ok t → t.forkVersions = s.forkVersions := fun set => by
+    obtain ⟨_, rfl⟩ := setValidator_ok set
+    rfl
+  have setB : ∀ {s t : BeaconState preset .hegota} {i : ValidatorIndex} {b : Gwei},
+      s.setBalance i b = .ok t → t.forkVersions = s.forkVersions := fun set => by
+    obtain ⟨_, rfl⟩ := setBalance_ok set
+    rfl
+  have incB : ∀ {s t : BeaconState preset .hegota} {i : ValidatorIndex} {d : Gwei},
+      increaseBalance s i d = .ok t → t.forkVersions = s.forkVersions := fun computed => by
+    obtain ⟨_, set⟩ := increaseBalance_ok computed
+    exact setB set
+  unfold mergeConsolidationRegistrations at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨epoch, -, ok⟩ := ok
+  obtain ⟨⟨first, targetOf⟩, firstFold, ok⟩ := ok
+  obtain ⟨second, secondFold, ok⟩ := ok
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
+  subst ok
+  have one : first.forkVersions = pre.forkVersions := by
+    refine foldlM_ok_invariant
+      (fun (bt : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) =>
+        bt.1.forkVersions = pre.forkVersions) ?_ (b := (pre, [])) rfl firstFold
+    intro ⟨b, t⟩ registration ⟨b', t'⟩ kept step
+    unfold mergeConsolidationEntry at step
+    dsimp only at kept step ⊢
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals first
+      | exact kept
+      | exact (setV (by assumption)).trans ((setB (by assumption)).trans
+          ((incB (by assumption)).trans kept))
+  have two : second.forkVersions = first.forkVersions := by
+    refine foldlM_ok_invariant (fun b => b.forkVersions = first.forkVersions) ?_ rfl secondFold
+    intro b target b' kept step
+    unfold setTargetEffectiveBalance at step
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals exact (setV step).trans kept
+  exact two.trans one
+
 /-- An upgrade writes the current version before it as the previous version of the state.
 
 It writes the version of its fork as the current version, and the current epoch as its epoch. -/
@@ -149,18 +201,22 @@ theorem upgradeNext_forkVersions {pre : ForkedBeaconState preset}
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    unfold upgradeToPq at upgraded
-    rw [bind_ok_iff] at upgraded
-    obtain ⟨_, _, upgraded⟩ := upgraded
-    dsimp only at upgraded
-    split at upgraded
-    · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure,
-        Except.ok.injEq] at upgraded
-      obtain ⟨_, _, _, _, _, _, rfl⟩ := upgraded
+    -- The merge keeps the versions and the epoch, and restarting the queues keeps the versions.
+    obtain ⟨merged, mid, mergedOk, midOk, restarted⟩ := upgradeToPq_merged upgraded
+    obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+    show mid.forkVersions = _
+    rw [← mergeConsolidationRegistrations_forkVersions mergedOk,
+      ← mergeConsolidationRegistrations_epoch mergedOk]
+    unfold upgradeToPqMerged at midOk
+    simp only [bind_ok_iff] at midOk
+    obtain ⟨_, _, _, _, _, _, midOk⟩ := midOk
+    split at midOk
+    · -- The attesting sets and the lookahead are written after the versions, and keep them.
+      simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at midOk
+      obtain ⟨_, -, written, writtenOk, _, -, rfl⟩ := midOk
+      rw [upgradeAttestingSets_frame (mapError_ok_iff.mp writtenOk)]
       rfl
-    · revert upgraded
-      cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS state <;>
-        simp [liftSsz, Except.mapError, bind, Except.bind]
+    · simp [liftSsz, Except.mapError, bind, Except.bind] at midOk
   all_goals
     simp only [upgradeNext] at computed
     cases computed

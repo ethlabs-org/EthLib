@@ -59,7 +59,8 @@ private theorem QuietStep.blsChange {fork : Fork} {electra : .pectra ≤ fork}
         { run.validator with withdrawalCredentials := credentials } =
       withdrawalMaxEffectiveBalance preset fork run.validator := by
     simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance,
-      hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, old, new]
+      hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, old, new,
+      Bool.and_false, Bool.false_eq_true, ↓reduceIte]
   have registry := RegistryStep.set read set rfl rfl cap id ⟨fun _ => rfl, fun _ => rfl⟩
     (.inl rfl) (fun _ _ => rfl) (ordered run.validator (Array.mem_of_getElem? read)) ordered
   obtain ⟨_, rfl⟩ := setValidator_ok set
@@ -307,7 +308,7 @@ private theorem epochInput_facts {g x u : ForkedBeaconState preset}
     run.exit_withdrawable_delay_of_lt_pq genesis beforePq,
     fun v member => (run.activationExitOrder genesis v member).resolve_right
       fun pq => absurd pq.1 (Nat.not_le_of_lt beforePq),
-    run.effectiveBalance_capped genesis caps,
+    run.effectiveBalance_capped_of_lt_pq genesis caps beforePq,
     run.pendingConsolidations_apart genesis delay,
     (pre.registryLifecycle beforePq).trans (.of_data rfl), start,
     UInt64.lt_iff_toNat_lt.mpr (by
@@ -475,15 +476,7 @@ private theorem reservedReplay_slot_last {g x : ForkedBeaconState preset} {fork 
   obtain ⟨_, _, _, _, _, _, cachedErasure, _, cachedReserve⟩ := id cacheFrame
   -- The stages before the payments, as the replay records them.
   obtain ⟨reset, deposited, epoch, depositsOk, consolidationsOk, recordedEq⟩ :=
-    funding_epoch_site (Nat.lt_trans early (by decide)) middleOk recordOk
-  -- Before PQ the reserve stage records nothing.
-  have reserveSame : epoch.reserveRecorded = epoch.recorded := by
-    have replay := epoch.reserveReplay
-    have off : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
-    simp only [epochReplayAction, off, ↓reduceDIte, pure, Except.pure, Except.ok.injEq,
-      Prod.mk.injEq] at replay
-    exact replay.2.symm
-  rw [reserveSame] at recordedEq
+    funding_epoch_site middleOk recordOk
   -- The epoch's own trace runs the same prefix, so its suffix starts at `middle`.
   have suffixTrace : EpochTrace (EpochStage.action config checks)
       (EpochStage.middleStages ++ EpochStage.tailStages) middle epoched := by
@@ -734,7 +727,7 @@ private theorem reservedReplay_slotStep :
       (Step.balanceEvents_epoch_slot ok run.cachedOk nextOk last recordOk advanceOk crossingOk))
     subst advancedEq
     obtain rfl := upgradeBalanceReplay_electra_nil (config := config) (checks := checks)
-      (u := ⟨fork, run.result⟩) electra crossingOk
+      (u := ⟨fork, run.result⟩) electra upgrades (Nat.lt_trans early (by decide)) crossingOk
     rw [List.append_nil] at eventsEq
     subst eventsEq
     obtain ⟨queue', payments, allocations, owned', epochReplay, epochFrame, _,
@@ -996,7 +989,9 @@ private theorem reservedReplay_run {g x y : ForkedBeaconState preset}
     exact increment
   -- The replay starts at `x` with the initial ownership and its initial reserved frame.
   obtain ⟨initialOwned, initial, frame, cover, future⟩ :=
-    reservedFrame_initial shared genesis high electraX rounding fun pq => absurd
+    reservedFrame_initial shared genesis high electraX rounding (fun pq => absurd
+      (Nat.lt_of_le_of_lt (Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps)) early)
+      (by decide)) fun pq => absurd
       (Nat.lt_of_le_of_lt (Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps)) early)
       (by decide)
   -- The sources of the queue at `x` have their exits assigned there.
@@ -1438,7 +1433,9 @@ private theorem selected_capacity_of_run
     | fresh n => exact ⟨n, rfl⟩
     | initial p => simp [isFresh, kind] at picked
   -- Each call starts at or after `x` and reads a consolidation churn within the moved flow.
-  have unit := ceiling_unit_of_guard shared genesis aligned electra guard
+  have unit := ceiling_unit_of_guard shared genesis aligned electra
+    (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
+      (by decide)) guard
   have notBefore : ¬ x.fork < .pectra := Nat.not_lt_of_ge electra
   have zero : preElectraEpochs config x high = 0 := by simp [preElectraEpochs, notBefore]
   have firsts : DepartureCallsFrom (getCurrentEpoch x.state).toNat calls := by

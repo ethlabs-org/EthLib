@@ -91,7 +91,7 @@ theorem chainSteps_and {property : ForkedBeaconState preset → ForkedBeaconStat
     exact .head ⟨step, meets _ _ .refl step rest⟩
       (more fun forked after reach => meets forked after (.head step reach))
 
-/-- One step of a chain keeps the invariant of the transition, attester records included. -/
+/-- One step of a chain keeps the invariant of the transition. -/
 theorem ChainStep.invariant {forked after : ForkedBeaconState preset}
     (step : ChainStep config checks forked after) (holds : Invariant forked.state) :
     Invariant after.state := by
@@ -99,8 +99,7 @@ theorem ChainStep.invariant {forked after : ForkedBeaconState preset}
   | slot computed => exact (advanceSlotAcross_invariant holds computed).1
   | block _ _ _ computed =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps computed
-    exact (frame_processBlock blockRun.processedOk).invariant holds fun pq =>
-      (holds.records pq).of_processBlock blockRun.processedOk
+    exact (frame_processBlock blockRun.processedOk).invariant holds
 
 /-- One step of a chain never moves the fork back. -/
 theorem ChainStep.fork_le {forked after : ForkedBeaconState preset}

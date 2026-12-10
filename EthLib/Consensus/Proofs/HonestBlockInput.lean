@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.HonestVrf
 public import EthLib.Consensus.Proofs.HonestValidator
 public import EthLib.Consensus.Proofs.Transition.Committees
+public import EthLib.Consensus.Proofs.Transition.SetsKeptBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.Bound
 public import EthLib.Consensus.Transition.StateTransition
 public import EthLib.Serialization.Proofs.Ssz.Typed.Root
@@ -194,8 +195,8 @@ structure AttestationReadsKept (state input : BeaconState preset fork) : Prop wh
       (state.builderPendingPayments gloas)[position].weight.toNat
   /-- From Heze the PQ registrations are the same; PQ attestations read their keys. -/
   registrations : input.validatorPqRegistrations = state.validatorPqRegistrations
-  /-- The attester records are the same; from PQ the active indices read them. -/
-  records : input.attesterRecords = state.attesterRecords
+  /-- The steps before the operations preserve the checked attesting-set reads. -/
+  sets : SetsKept state input
 
 /-! ## The fields that the steps before the operations keep -/
 
@@ -210,7 +211,7 @@ private def keptOf (state : BeaconState preset fork) :=
     state.eth1DataVotes, state.eth1DepositIndex, state.depositRequestsStartIndex,
     state.pendingDeposits, state.slashings, state.inactivityScores,
     state.depositBalanceToConsume, state.exitBalanceToConsume, state.validatorPqRegistrations,
-    state.attesterRecords)
+    state.attestingSets)
 
 /-- The execution part of a block keeps those fields. -/
 private theorem keptOf_processBlockExecution {checks : SignatureChecks}
@@ -652,7 +653,7 @@ theorem stateBeforeOperations_honestBlock_deposits [LawfulSszType (BeaconBlockBo
   have keptP := parentedKept
   simp only [keptOf, Prod.mk.injEq] at keptP
   obtain ⟨slotP, validatorsP, -, -, rootsP, -, -, -, -, -, mixesP, lookP, -, -, -, -, -, -, -, -,
-    -, -, recordsP⟩ := keptP
+    -, -, setsP⟩ := keptP
   have headerP : parented.latestBlockHeader = state.latestBlockHeader :=
     parentedInputs.latestBlockHeader
   -- The header passes on the state after the parent payload, which keeps what it reads.
@@ -663,11 +664,10 @@ theorem stateBeforeOperations_honestBlock_deposits [LawfulSszType (BeaconBlockBo
     · exact sized gloas
     · exact BeaconBlockBody.sized_of_lt (Nat.lt_of_not_le gloas) block.body
   have proposesP : getBeaconProposerIndex parented = .ok block.proposerIndex := by
-    -- From PQ the active indices also read the attester records, which the step keeps.
+    -- From PQ the checked active indices read the preserved ring.
     rw [getBeaconProposerIndex_congr slotP mixesP (fun _ => by rw [lookP])
       (by
-        simp only [getActiveValidatorIndicesChecked, getActiveValidatorIndices, getAttesterIndices,
-          isAttestingValidator, getAttesterRecord?, validatorsP, recordsP])
+        simp only [getActiveValidatorIndicesChecked, getAttestingSet, validatorsP, setsP])
       (fun _ _ => by rw [validatorsP])]
     exact honest.proposer
   have foundP : getValidator parented block.proposerIndex = .ok validator := by
@@ -727,13 +727,12 @@ theorem stateBeforeOperations_honestBlock_deposits [LawfulSszType (BeaconBlockBo
   simp only [keptOf, Prod.mk.injEq] at executedKept
   obtain ⟨slotE, validatorsE, -, -, -, previousE, currentE, versionsE, rootE, -, mixesE, lookE,
     eth1E, votesE, indexE, startE, pendingE, slashingsE, scoresE, depositE, exitE,
-    registrationsE, recordsE⟩ := executedKept
+    registrationsE, setsE⟩ := executedKept
   -- The RANDAO reveal passes, since the execution part keeps what it reads.
   have proposes : getBeaconProposerIndex executed = .ok block.proposerIndex := by
     rw [getBeaconProposerIndex_congr slotE mixesE (fun _ => by rw [lookE])
       (by
-        simp only [getActiveValidatorIndicesChecked, getActiveValidatorIndices, getAttesterIndices,
-          isAttestingValidator, getAttesterRecord?, validatorsE, recordsE])
+        simp only [getActiveValidatorIndicesChecked, getAttestingSet, validatorsE, setsE])
       (fun _ _ => by rw [validatorsE])]
     exact honest.proposer
   have registered : getValidator executed block.proposerIndex = .ok validator := by
@@ -841,7 +840,7 @@ theorem stateBeforeOperations_honestBlock_deposits [LawfulSszType (BeaconBlockBo
     (congrArg BeaconState.currentEpochParticipation rest).trans currentE, frame.forkVersions,
     frame.genesisValidatorsRoot, ?_, ?_, sync, ?_, ?_,
     (congrArg BeaconState.validatorPqRegistrations rest).trans registrationsE,
-    attesterRecords_operationsInput started⟩, indexI, eth1Same, pendingI, scoresI⟩
+    setsKept_operationsInput started⟩, indexI, eth1Same, pendingI, scoresI⟩
   -- The committees read the registry and mixes that the RANDAO step does not write.
   · intro epoch low high
     have previous := getPreviousEpoch_toNat state
@@ -849,7 +848,7 @@ theorem stateBeforeOperations_honestBlock_deposits [LawfulSszType (BeaconBlockBo
     -- Both states are at one fork with one registry, so they test activity alike.
     exact CommitteesKept.of_forkActiveAt apart
       (fun position => by simp only [isActiveAtFork, validators]) mixes high (by omega)
-      (records := fun _ _ => by rw [attesterRecords_operationsInput started])
+      (sets := fun pq _ => (setsKept_operationsInput started).getAttestingSet_eq pq epoch)
   -- The deposits read the deposit index, the deposit contract data and the start of requests.
   · intro early
     unfold expectedDepositCount

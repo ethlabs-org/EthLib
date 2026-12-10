@@ -29,12 +29,12 @@ namespace Internal
 /-- The whistleblower credits of a set of keys over a run fit the limits of its slashing events. -/
 private theorem whistC_sum_le_limits {g m y : ForkedBeaconState preset}
     (shared : Run config checks g m) (genesis : Genesis config checks g)
-    (tail : Run config checks m y) (early : y.fork < .glamsterdam) (high : ℕ)
+    (tail : Run config checks m y) (high : ℕ)
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
     (S : Finset ValidatorIndex) :
     ∑ v ∈ S, Internal.whistC tail high v.toNat ≤
       (events.map fun e => if e.source = .slashings then e.creditLimit else 0).sum := by
-  obtain ⟨found, foundOk, bounded⟩ := Run.balanceEvents_bounded shared tail genesis early high
+  obtain ⟨found, foundOk, bounded⟩ := Run.balanceEvents_bounded shared tail genesis high
   rw [replayed] at foundOk
   cases foundOk
   simpa [Internal.whistC] using Internal.creditScan_sum_le S UInt64.toNat (fun s => decide (s =
@@ -573,7 +573,8 @@ private theorem created_active (h : Setting config checks g split fin pulled anc
   subst hvi
   have member_active : v ∈ activeVoters counted :=
     List.mem_toFinset.mpr (mem_getActiveValidatorIndices_of_isActiveAt h.beforePq active)
-  have activated := Internal.activated_of_activeVoters h.countedIndexable member_active
+  have activated := Internal.activated_of_activeVoters h.countedIndexable
+    (.of_lt h.beforePq _) member_active
   have absent : split.validators.data.size ≤ v.toNat := Nat.le_of_not_lt created
   have key := Internal.key_of_lowGain h lowGain
   obtain ⟨z, pre, post, cut, -, ahead, bound⟩ := Internal.created_ceiling h tailC highC
@@ -687,7 +688,7 @@ private theorem whistle_core (h : Setting config checks g split fin pulled anc c
   -- The bound for a charged key accounts for how `pre` joins the run.
   classical
   obtain ⟨shared⟩ := h.toFin
-  have limit := whistC_sum_le_limits (shared.append fromFin) h.genesis tailC h.early highC
+  have limit := whistC_sum_le_limits (shared.append fromFin) h.genesis tailC highC
     replayedC S
   obtain ⟨E, hE⟩ : ∃ E : ℕ → ℕ, ∀ i, E i =
       if (split.validators.data[i]?.map (·.slashed)).getD false = false then
@@ -1016,7 +1017,7 @@ theorem prefix_deposits_clean (h : Setting config checks g split fin pulled anc 
       Nat.lt_of_le_of_lt (fork_le_of_chainSteps p2.chainSteps) aEarly
     have holds := Run.invariant h.genesis.invariant ((toFin.append fromFin).append p1)
     obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, one, two, -⟩ :=
-      (Step.balanceEvents_sites (Step.slot ok) wEarly holds h.caps.compounding replayedEs) e inEs
+      (Step.balanceEvents_sites (Step.slot ok) wEarly holds h.caps replayedEs) e inEs
     obtain ⟨x, found, flagged⟩ : ∃ x, e.before.state.validators.data[v.toNat]? = some x ∧
         x.slashed = true := by
       unfold slashedFlagAt at slashed
@@ -2773,7 +2774,7 @@ private theorem whistle_exited (h : Setting config checks g split fin pulled anc
     | none => simp [foundC] at flags
     | some w =>
       have marked : w.slashed = true := by simpa [foundC] using flags.2
-      have assigned := (Internal.CapStep.run tailC h.caps).1.appended
+      have assigned := (Internal.CapStep.run_of_lt_pq tailC h.caps h.beforePq).1.appended
         (Internal.Setting.delay h) i w (Nat.le_of_not_lt created) foundC marked
       obtain ⟨c, inRun, index, -⟩ := Internal.Run.charge_of_exit tailC electra
         (Nat.lt_trans h.early (by decide)) i
@@ -2870,6 +2871,7 @@ Such an exit is already set at the finalized state, which would leave the key in
 private theorem bF_zero_of_active (h : Setting config checks g split fin pulled anc counted V)
     {i : ℕ} (active : isActiveAt counted (getCurrentEpoch counted) i = true) :
     (pinTerms config pulled anc fin).bF i = 0 := by
+  obtain ⟨toFin⟩ := h.toFin
   obtain ⟨fromFin⟩ := h.fromFin
   obtain ⟨tailC⟩ := h.toCounted
   have stays : (pinTerms config pulled anc fin).exitBeforeFin i = false := by
@@ -2881,7 +2883,8 @@ private theorem bF_zero_of_active (h : Setting config checks g split fin pulled 
       simp only [Option.any_some, decide_eq_false_iff_not]
       intro exited
       obtain ⟨w0, foundFin, kept⟩ := Internal.exit_kept_of_le_fin h found exited
-      have inactive := Internal.inactive_of_exited h.twoSlots (fromFin.append tailC) foundFin
+      have inactive := Internal.inactive_of_exited h.twoSlots (fromFin.append tailC)
+        (toFin.registeredEligible h.genesis) foundFin
         (by rw [kept]; exact exited)
       simp only at inactive
       rw [inactive] at active
@@ -3686,7 +3689,8 @@ theorem budget_fall (h : Setting config checks g split fin pulled anc counted V)
   refine voters_sum_le (pinTerms config pulled anc fin).fall fun v voter => ?_
   have listed : v ∈ getActiveValidatorIndices pulled (getCurrentEpoch pulled) := by
     simpa [activeVoters] using (h.voting v voter).1
-  obtain ⟨validator, found, active⟩ := (mem_getActiveValidatorIndices within).mp listed
+  obtain ⟨validator, found, active⟩ := (mem_getActiveValidatorIndices within
+    (AttestingSetsInRange.of_lt h.beforePq _)).mp listed
   exact Internal.mem_positions_filter config pulled anc fin found
     (isActiveAt_eq_true_iff.mpr ⟨validator, found, by simpa [h.beforePq] using active⟩)
 

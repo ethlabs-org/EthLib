@@ -76,72 +76,19 @@ private theorem ScoresAtMost.of_applyPendingDeposit {altair : .altair ≤ fork} 
     (computed : applyPendingDeposit config checks state deposit = .ok after)
     (scored : ScoresAtMost altair bound state) : ScoresAtMost altair bound after := by
   rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
-    ⟨_, added, addedOk, same | ⟨_, _, -, same⟩⟩
+    ⟨_, added, addedOk, same | ⟨_, _, -, same⟩ | ⟨_, _, _, -, -, -, -, written⟩⟩
   · exact scored
   · obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
     exact scored
+  rotate_left 2
+  -- From PQ an exit at once writes only the validator added, so it keeps the scores.
+  · obtain ⟨_, rfl⟩ := setValidator_ok written
+    exact scored.of_addValidator (after := added) addedOk
   -- A registration writes only the registrations, so it keeps the scores of the validator added.
   all_goals
     rw [same]
     have kept := scored.of_addValidator addedOk
     exact kept
-
-/-- A step that keeps the size of the registry and the scores. -/
-private def SizeScoresKept (s t : BeaconState preset fork) : Prop :=
-  t.validators.data.size = s.validators.data.size ∧ t.inactivityScores = s.inactivityScores
-
-private theorem SizeScoresKept.trans {s m t : BeaconState preset fork}
-    (one : SizeScoresKept s m) (two : SizeScoresKept m t) : SizeScoresKept s t :=
-  ⟨two.1.trans one.1, two.2.trans one.2⟩
-
-private theorem SizeScoresKept.setValidatorAt {s t : BeaconState preset fork} {i : Nat}
-    {v : Validator} (set : s.setValidatorAt i v = .ok t) : SizeScoresKept s t := by
-  obtain ⟨_, rfl⟩ := setValidatorAt_ok set
-  exact ⟨(sameSizes_putValidator _ _ _).1, rfl⟩
-
-private theorem SizeScoresKept.setValidator {s t : BeaconState preset fork} {i : ValidatorIndex}
-    {v : Validator} (set : s.setValidator i v = .ok t) : SizeScoresKept s t :=
-  SizeScoresKept.setValidatorAt (by rwa [← setValidator_eq_setValidatorAt])
-
-/-- From PQ, a seat booking writes the churn of consolidations, a record and an activation epoch.
-
-So it keeps the size of the registry and the scores. -/
-private theorem SizeScoresKept.of_moveToAttestingSet {config : Config} {pq : .pq ≤ fork}
-    {s t : BeaconState preset fork} {index : ValidatorIndex} {balance : Gwei} {epoch : Epoch}
-    (ok : moveToAttestingSet config s pq index balance = .ok (t, epoch)) : SizeScoresKept s t := by
-  unfold moveToAttestingSet at ok
-  obtain ⟨⟨churned, booked⟩, churnOk, rest⟩ := bind_ok_iff.mp ok
-  obtain ⟨run, same⟩ := computeConsolidationEpochAndUpdateChurn_steps churnOk
-  simp only [ConsolidationChurnRun.result, Prod.mk.injEq] at same
-  obtain ⟨rfl, rfl⟩ := same
-  obtain ⟨v, found, rest⟩ := bind_ok_iff.mp rest
-  split at rest
-  · obtain ⟨u, set, done⟩ := bind_ok_iff.mp rest
-    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at done
-    obtain ⟨rfl, rfl⟩ := done
-    have kept := SizeScoresKept.setValidator set
-    exact ⟨kept.1, kept.2⟩
-  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at rest
-    obtain ⟨rfl, rfl⟩ := rest
-    exact ⟨rfl, rfl⟩
-
-/-- From PQ, a replacement books a seat and dates a record, so it keeps the size and the scores.
--/
-private theorem SizeScoresKept.of_replaceAttestingValidator {config : Config} {pq : .pq ≤ fork}
-    {s t : BeaconState preset fork} {replaced index : ValidatorIndex} {balance : Gwei}
-    (ok : replaceAttestingValidator config s pq replaced index balance = .ok t) :
-    SizeScoresKept s t := by
-  unfold replaceAttestingValidator at ok
-  obtain ⟨⟨moved, _⟩, movedOk, rest⟩ := bind_ok_iff.mp ok
-  have first := SizeScoresKept.of_moveToAttestingSet movedOk
-  dsimp only at rest
-  split at rest
-  · split at rest
-    · simp only [pure, Except.pure, Except.ok.injEq] at rest
-      subst rest
-      exact first.trans ⟨rfl, rfl⟩
-    · cases rest
-  · cases rest
 
 /-- From Altair, the stages between two updates keep the bound on the scores.
 
@@ -156,12 +103,6 @@ private theorem ScoresAtMost.of_action {altair : .altair ≤ fork} {bound : Nat}
   case rewards => exact scored.of_eq (by rw [processRewardsAndPenalties_frame edge])
   case registry => exact scored.of_eq (processRegistryUpdates_fields edge).2.2.2.1
   case slashings => exact scored.of_eq (by rw [processSlashings_frame edge])
-  case seats =>
-    split at edge
-    · obtain ⟨_, _, prunedOk, seatedOk, exited⟩ := edge
-      exact scored.of_eq (seatPass_fields prunedOk seatedOk exited).2.2.2.1
-    · subst edge
-      exact scored
   case eth1Reset =>
     split at edge
     · exact scored.of_eq (by rw [processEth1DataReset_frame edge])
@@ -176,15 +117,6 @@ private theorem ScoresAtMost.of_action {altair : .altair ≤ fork} {bound : Nat}
         (ScoresAtMost altair bound) (fun _ _ _ prior step => prior.of_applyPendingDeposit step)
         scored run.applies
       exact kept.of_eq rfl
-    · subst edge
-      exact scored
-  case reserveRewards =>
-    split at edge
-    · exact processReserveRewards_rel (fun s t => ScoresAtMost altair bound s →
-        ScoresAtMost altair bound t) (fun _ => id) (fun one two held => two (one held))
-        (fun step held => by
-          obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp step
-          exact held) edge scored
     · subst edge
       exact scored
   case pendingConsolidations =>
@@ -472,33 +404,65 @@ private theorem BalancesAligned.of_action {config : Config} {checks : SignatureC
     ⟨justification, payments, rotation, deposits⟩ computed
     ).toEpochFrame.toFrame
 
-/-- After one epoch, the effective balances sum to at most a fixed factor of the balances.
+/-- After the effective-balance stage, the effective balances sum to at most a fixed factor of the balances.
 
 The factor is the hysteresis quotient divided by that quotient less the downward multiplier.
 
 It says something only when the downward multiplier is below the quotient.
 
 On mainnet it is 4/3. -/
-theorem processEpoch_effectiveBalanceSum_le {config : Config} {checks : SignatureChecks}
+theorem effectiveBalanceSum_le_of_stages {config : Config} {checks : SignatureChecks}
+    {before : BeaconState preset fork}
     -- The state must satisfy the state invariant.
     --
     -- The largest effective balances must be whole increments.
+    (holds : Invariant state) (maxAligned : MaxEffectiveBalancesAligned preset)
+    (head : EpochTrace (action config checks) (stagesBefore .effectiveBalances) state before)
+    (updatedOk : action config checks .effectiveBalances before = .ok after) :
+    effectiveBalanceSum after *
+        (preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat) ≤
+      balanceSum after * preset.HYSTERESIS_QUOTIENT.toNat := by
+  have prior := head.transport BalancesAligned (fun _ => BalancesAligned.refl _)
+    (fun one two => one.trans two) fun _ member _ _ ok =>
+      .of_action (ne_of_mem_of_not_mem member (by decide)) ok
+  exact processEffectiveBalanceUpdates_effectiveBalanceSum_le
+    (prior.1 holds.balancesMatch) (prior.2 maxAligned (holds.aligned maxAligned))
+    (action_cases.mp updatedOk)
+
+/-- No stage after the effective-balance update changes the registry or balances. -/
+theorem processEpoch_effectiveBalanceSum_le {config : Config} {checks : SignatureChecks}
     (holds : Invariant state) (maxAligned : MaxEffectiveBalancesAligned preset)
     (computed : processEpoch config checks state = .ok after) :
     effectiveBalanceSum after *
         (preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat) ≤
       balanceSum after * preset.HYSTERESIS_QUOTIENT.toNat := by
   obtain ⟨before, updated, head, updatedOk, tail⟩ := processEpoch_cut .effectiveBalances computed
+  have kept := EpochTrace.records (by decide) tail
+  have bound := effectiveBalanceSum_le_of_stages holds maxAligned head updatedOk
+  unfold effectiveBalanceSum balanceSum at bound ⊢
+  rw [kept.1, kept.2.1]
+  exact bound
+
+/-- After one epoch, each effective balance is within the hysteresis multiple of its balance.
+
+No later stage of the epoch writes the registry or the balances. -/
+theorem EffectiveWithinBalances.of_processEpoch {config : Config} {checks : SignatureChecks}
+    -- The state must satisfy the state invariant.
+    --
+    -- The largest effective balances must be whole increments.
+    (holds : Invariant state) (maxAligned : MaxEffectiveBalancesAligned preset)
+    (computed : processEpoch config checks state = .ok after) : EffectiveWithinBalances after := by
+  obtain ⟨before, updated, head, updatedOk, tail⟩ := processEpoch_cut .effectiveBalances computed
   have prior := head.transport BalancesAligned (fun _ => BalancesAligned.refl _)
     (fun one two => one.trans two) fun _ member _ _ ok =>
       .of_action (ne_of_mem_of_not_mem member (by decide)) ok
   have kept := EpochTrace.records (by decide) tail
-  have bound := processEffectiveBalanceUpdates_effectiveBalanceSum_le
+  have within := EffectiveWithinBalances.of_processEffectiveBalanceUpdates
     (prior.1 holds.balancesMatch) (prior.2 maxAligned (holds.aligned maxAligned))
     (action_cases.mp updatedOk)
-  unfold effectiveBalanceSum balanceSum at bound ⊢
+  intro index
   rw [kept.1, kept.2.1]
-  exact bound
+  exact within index
 
 /-! ## The registry grows only by pending deposits at epoch starts -/
 
@@ -548,12 +512,6 @@ private theorem processEpoch_validators_size_le {fork : Base.Fork} {s t : Beacon
       simp only [EpochStage.Edge] at edge
       split at edge
       · exact (processPendingConsolidations_kept edge).1.size_eq
-      · exact edge ▸ rfl
-    case seats =>
-      simp only [EpochStage.Edge] at edge
-      split at edge
-      · obtain ⟨_, _, prunedOk, seatedOk, exitedOk⟩ := edge
-        exact (sameSizes_seatPass prunedOk seatedOk exitedOk).1
       · exact edge ▸ rfl
     all_goals
       exact congrArg (·.data.size) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩)

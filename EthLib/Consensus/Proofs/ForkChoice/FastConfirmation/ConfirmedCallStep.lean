@@ -845,6 +845,23 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
     (room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon)
     (weights : .glamsterdam ≤ fork → config.HeadWeightsFit preset (2 * 10 ^ 17))
     (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) limit)
+    -- From PQ the preset's ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
+    (ringWindow : .pq ≤ fork → RingWindow preset)
+    -- From PQ the reads of fork choice succeed in honest justified states.
+    --
+    -- It is an assumption on the run.
+    (forkChoiceReads : .glamsterdam ≤ fork → CheckpointForkChoiceReads (e := e) limit)
+    -- From PQ the near receivers' committee windows read, an open assumption on the run.
+    (windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n,
+      ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
+    -- From PQ each caller's window of an epoch reads and covers its active validators: an open
+    -- premise on the run (PQ-FORK), vacuous before PQ.
+    (callerWindows : CallerEpochWindowsRead (e := e) limit)
+    -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
+    (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) limit)
+    {u : ValidatorIndex}
+    (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead,
+      NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
     (admitted : BlocksAdmitted e 0 Δ limit)
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
     (long : 1 < preset.SLOTS_PER_EPOCH)
@@ -883,7 +900,7 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
         ((e.world m).state x) ∧
       ((e.world m).state x).getCurrentSlot config = .ok referenceSlot ∧
       subChecked referenceSlot 1 = .ok finish)
-    {u : ValidatorIndex} (caller : u ∈ J) {events : List ℕ} {firstSlot : Slot}
+    (caller : u ∈ J) {events : List ℕ} {firstSlot : Slot}
     (confirmationEpoch : 2 ≤ computeEpochAtSlot preset firstSlot)
     (anchorEpochBefore : getCurrentEpoch anchorState < computeEpochAtSlot preset firstSlot)
     (upToDate : ∀ n ∈ events, UpToDate config checks sources (e.world n).time
@@ -914,7 +931,8 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
   have sound : Invariant anchorState := (DirectSafety.run_justified_separated pre genesis).1
   have ctx : StepCtx (e := e) pre Δ anchor limit horizon anchorEpoch u events firstSlot :=
     { bls, anchorGenesis, sync, slots, positive, minLookahead, exitWindow, ring, room, weights,
-      supply,
+      caps, pqFits := fun pq => False.elim ((Nat.not_le_of_lt early) pq),
+      supply, ringWindow, forkChoiceReads, windowsRead, callerWindows, voterTotals, counts,
       admitted, half, long, window, maxAligned, incrementPositive, votes, fits, prompt,
       windows, fit, anchored, sound, anchorSlot, anchorBoundary, start,
       anchorEpochOk, increment, bounded, roots, unslashed, ceiling, scoreFits, parameters,
@@ -998,8 +1016,8 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
   rcases startBoth with ⟨startInv, startCovers⟩ | bad
   swap
   · exact .inr bad
-  have inputs := walk_inputs ctx calls nBound headOk slotOk selects checked sourceOk walked
-    confirmedAll obligations startInv
+  have inputs := walk_inputs ctx calls nBound (fun pq => absurd pq (Nat.not_le_of_lt early)) headOk
+    slotOk selects checked sourceOk walked confirmedAll obligations startInv
   rcases walk_holds ctx calls nBound headOk slotOk selects checked sourceOk walked
       confirmedAll obligations with holds | bad
   swap
@@ -1071,6 +1089,23 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     --
     -- The bound is 2·10^17 Gwei, and this assumption says nothing before Gloas.
     (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) limit)
+    -- From PQ the preset's ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
+    (ringWindow : .pq ≤ fork → RingWindow preset)
+    -- From PQ the reads of fork choice succeed in honest justified states.
+    --
+    -- It is an assumption on the run.
+    (forkChoiceReads : .glamsterdam ≤ fork → CheckpointForkChoiceReads (e := e) limit)
+    -- From PQ the near receivers' committee windows read, an open assumption on the run.
+    (windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n,
+      ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
+    -- From PQ each caller's window of an epoch reads and covers its active validators: an open
+    -- premise on the run (PQ-FORK), vacuous before PQ.
+    (callerWindows : CallerEpochWindowsRead (e := e) limit)
+    -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
+    (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) limit)
+    {u : ValidatorIndex}
+    (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead,
+      NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
     (admitted : BlocksAdmitted e 0 Δ limit)
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
     (long : 1 < preset.SLOTS_PER_EPOCH)
@@ -1138,7 +1173,7 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
         ((e.world m).state x) ∧
       ((e.world m).state x).getCurrentSlot config = .ok referenceSlot ∧
       subChecked referenceSlot 1 = .ok finish)
-    {u : ValidatorIndex} (caller : u ∈ J) {events : List ℕ} {firstSlot : Slot}
+    (caller : u ∈ J) {events : List ℕ} {firstSlot : Slot}
     -- An assumption on the run: the first slot's epoch is at least two.
     --
     -- It is also after the epoch of the anchor state.
@@ -1172,7 +1207,8 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     rw [← anchorEpochOk, anchorJustified]
     exact UInt64.le_refl _
   have signedAll := Execution.justifiedHonestlySigned anchored start anchorSlot anchorHeader
-    anchorZero slots parameters delay genesis pre roots absent heldEarly bounded enough terminal
+    anchorZero slots parameters ringWindow delay genesis pre roots absent heldEarly bounded enough
+    terminal
     afterAnchor byzantine
   by_cases bad : Bad (e := e) pre limit
   · exact .inr bad
@@ -1203,7 +1239,8 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
   induction i using Nat.strong_induction_on generalizing n fcr after with
   | _ i earlier =>
     rcases e.callInvariant_step pre bls anchorGenesis sync slots minLookahead exitWindow ring
-      room weights supply admitted half long maxAligned votes fits prompt windows fit anchored
+      room weights supply ringWindow forkChoiceReads windowsRead callerWindows voterTotals counts
+      admitted half long maxAligned votes fits prompt windows fit anchored
       anchorSlot anchorBoundary start anchorEpochOk increment bounded roots unslashed ceiling
       scoreFits parameters genesis heldEarly enough terminal absent pinnedRun signedAll
       beforeAltair early band withdrawDelay caps activation forkWindow included stale reference
@@ -1246,6 +1283,23 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     --
     -- The bound is 2·10^17 Gwei, and this assumption says nothing before Gloas.
     (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) limit)
+    -- From PQ the preset's ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
+    (ringWindow : .pq ≤ fork → RingWindow preset)
+    -- From PQ the reads of fork choice succeed in honest justified states.
+    --
+    -- It is an assumption on the run.
+    (forkChoiceReads : .glamsterdam ≤ fork → CheckpointForkChoiceReads (e := e) limit)
+    -- From PQ the near receivers' committee windows read, an open assumption on the run.
+    (windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n,
+      ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
+    -- From PQ each caller's window of an epoch reads and covers its active validators: an open
+    -- premise on the run (PQ-FORK), vacuous before PQ.
+    (callerWindows : CallerEpochWindowsRead (e := e) limit)
+    -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
+    (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) limit)
+    {u : ValidatorIndex}
+    (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead,
+      NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
     (admitted : BlocksAdmitted e 0 Δ limit)
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
     (long : 1 < preset.SLOTS_PER_EPOCH)
@@ -1312,7 +1366,7 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
         ((e.world m).state x) ∧
       ((e.world m).state x).getCurrentSlot config = .ok referenceSlot ∧
       subChecked referenceSlot 1 = .ok finish)
-    {u : ValidatorIndex} (caller : u ∈ J) {events : List ℕ} {firstSlot : Slot}
+    (caller : u ∈ J) {events : List ℕ} {firstSlot : Slot}
     -- An assumption on the run: the first slot's epoch is at least two.
     --
     -- It is also after the epoch of the anchor state.
@@ -1368,7 +1422,8 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
         ys.length n fcr last := ⟨by simp, by simpa using prefixOk, callOk⟩
     -- The cover of the last root is the first clause of the call invariant at the last call.
     rcases e.callInvariant_of_run pre bls anchorGenesis sync slots minLookahead exitWindow ring
-      room weights supply admitted half long maxAligned votes fits prompt windows fit anchored
+      room weights supply ringWindow forkChoiceReads windowsRead callerWindows voterTotals counts
+      admitted half long maxAligned votes fits prompt windows fit anchored
       anchorSlot anchorBoundary start anchorEpochOk increment bounded roots unslashed ceiling
       scoreFits parameters genesis enough terminal absent pinned pinOrGuard anchorHeader
       anchorZero delay byzantine beforeAltair early band withdrawDelay caps activation forkWindow
