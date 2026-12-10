@@ -571,7 +571,7 @@ private theorem block_credits_generic {f : Fork} {b t : BeaconState preset f}
     rw [proposerValue, scaledValue, show PROPOSER_WEIGHT.toNat = 8 from rfl,
       show (WEIGHT_DENOMINATOR - PROPOSER_WEIGHT).toNat = 56 from rfl]
     omega
-  obtain ⟨bound, positive⟩ := syncCredit_le rewardOk share totalEnd
+  obtain ⟨bound, positive⟩ := syncCredit_le syncPre rewardOk share totalEnd
   refine ⟨?_, ?_, ?_, positive⟩
   · calc _ = flagPotential previous current base ⟨f, b⟩ +
           448 * sourceCredits .rewards consolidated.2 := by

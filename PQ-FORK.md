@@ -34,6 +34,17 @@ sets the public proof forms for the port of executable mirror `e30a7c017`.
 - `addFlagDelta_reward_of_set`, `addFlagDelta_getD_self`, `penaltyEntries_le` and
   `processRewardsAndPenalties_of_leak` use the state's fork to weigh flags.
 
+[Ruling r1029](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7594894963)
+sets the direct-safety issuance readers' forms. Their bounds that cover only pre-PQ keep 54 and 40.
+
+- `replayRewards_credits_le_pq` and `replayRewards_credits_le_pq_of_registry` take
+  `flagRewardBalance state = .ok flagTotal` and bound `credits * (flagTotal / INC * 64)` by
+  `56 * perInc * (P / INC)^2` plus the orbit uplift. With full participation, an unchanged
+  attesting set and a full orbit, the left side is 56 parts, so the old 54 fails.
+- `passPenalties_le_pq` charges `participationFlagWeight fork 0 + participationFlagWeight fork 1`,
+  42 at PQ, for the source and target flags.
+- `syncCredit_le` requires `fork < .pq`: the PQ sync reward is zero and reads no slot count.
+
 ## Fork choice counts the current core at PQ
 
 Spec `b9cc5af44` removes the store and epoch-gap check from `get_fork_choice_indices`.
