@@ -211,7 +211,20 @@ theorem heze_candidates (e : Epoch) (member : e ∈ [(10 : Epoch), 11]) :
 
 /-- The 8192 ETH validator outranks the 32 ETH validator at the upgrade epoch. -/
 theorem heze_entrants : getCoreEntrants heze (getCurrentEpoch heze) [] [0, 1] = .ok [0, 1] := by
-  decide +kernel
+  -- The deficits differ, so neither hash is needed to compare the two ranks.
+  have listed : ∃ h k : Nat, ([0, 1] : List ValidatorIndex).filterMapM (m := Except AccessorError)
+      (fun index => do
+        if ([] : List ValidatorIndex).contains index then return none
+        let validator ← getValidator heze index
+        if validator.exitEpoch != FAR_FUTURE_EPOCH then return none
+        return some (← coreRank heze (getCurrentEpoch heze) index validator.effectiveBalance)) =
+      .ok [(0, h, 0), (8160000000000, k, 1)] := ⟨_, _, rfl⟩
+  obtain ⟨h, k, ranked⟩ := listed
+  unfold getCoreEntrants
+  rw [ranked]
+  simp only [bind, Except.bind, pure, Except.pure]
+  rw [List.mergeSort_of_pairwise (by simp [List.pairwise_cons, coreRankBefore])]
+  rfl
 
 /-- The upgrade's attesting sets of epochs 10 and 11 are computed on the common state. -/
 theorem hezeUpgradeSet_ok (e : Epoch) (member : e ∈ [(10 : Epoch), 11]) :
