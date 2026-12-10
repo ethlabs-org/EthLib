@@ -519,6 +519,13 @@ Retired or changed by the port of the base reward total and the handover (r614, 
       Both reads use effective balances and count at least one increment; no comparison of the two whole sets is required.
       - **Orbit rotation (illustration, not a checked trace):** suppose every previous member is unslashed and carries one flag.
         If an 8192 ETH orbit member rotates out for a 32 ETH member and all other weights stay equal, the current set is 8160 ETH short for that flag, even without a registry exit.
+      - **An exit separates the flag denominator from the base reward total (r1022a).**
+        Two unslashed 32 ETH validators form the attesting set at epoch 999 and both set the target flag.
+        One exits at epoch 1000, and only the other validator is active then.
+        In [PQ `get_flag_index_deltas` at 6a1619b43](https://github.com/ethlabs-org/consensus-specs/blob/6a1619b43/specs/_features/pq/beacon-chain.md#modified-get_flag_index_deltas), the participants and the previous set each weigh 64 ETH, so the target share is one.
+        The base reward curve reads only 32 ETH of current active stake.
+        The participants therefore need not weigh less than or equal to that stake, even when the flag share is one.
+        This example compares accessor values; it does not claim a chain trace or a reward overflow.
       - **Why slack does not discharge the premise:** the previous orbit weighs at most `2048 * 8192 = 16,777,216 ETH`.
         Core displacement also depends on the opening entry balance and stake that left the candidates, measured at the update rather than at the cached epoch end.
         Neither the churn law nor the seat counts bound the combined excess by the 40 million ETH slack that `rewardsFitRoot_mainnet` covers.
