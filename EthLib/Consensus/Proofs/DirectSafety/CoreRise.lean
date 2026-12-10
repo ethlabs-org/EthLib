@@ -1,6 +1,8 @@
 module
 
 public import EthLib.Consensus.Proofs.DirectSafety.CoreDrift
+public import EthLib.Consensus.Proofs.DirectSafety.IntervalFunding
+import EthLib.Consensus.Proofs.Transition.ChainRoots
 
 /-!
 # Proofs: the effective-balance rise of the source's voters up to a horizon
@@ -139,5 +141,32 @@ theorem RunKeyRiseUpTo.stake_le_update {config : Config} {checks : SignatureChec
     stake (effectiveBalanceNat later) S ≤
       stake (effectiveBalanceNat update) S + ∑ v ∈ S, riseOf v :=
   stake_le_add_caps fun v _ => rises.2 update later input v
+
+/-! ## The rise of a key along a run, from its credits
+
+At every fork a key's effective balance rises along a run by at most its excess balance at the
+start plus the credits that the run's balance events record for it. -/
+
+/-- Along a run from a reached state, a key's effective balance rises by at most its excess
+balance at the start plus its replayed credits.
+
+A key new in the run starts from nothing, and its admission is funded by its own credits. -/
+theorem _root_.EthLib.Consensus.Run.effective_rise_le_events {config : Config}
+    {checks : SignatureChecks} {g x y : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (shared : Run config checks g x)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (run : Run config checks x y) (high : ℕ)
+    (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    {events : List (DirectSafety.BalanceEvent preset)}
+    (replayed : run.balanceEvents high = .ok events) (i : ℕ) :
+    effectiveAt y i - effectiveAt x i ≤ (actualBalanceAt x i - effectiveAt x i) +
+      (events.map fun e => DirectSafety.coverageDelta false e.before e.after i).sum := by
+  have covered := DirectSafety.coverage_run_any_fork run high endEpoch replayed false i
+  simp only [DirectSafety.coveragePath, Bool.false_eq_true, ↓reduceIte] at covered
+  by_cases present : i < x.state.validators.data.size
+  · have gain := effective_gain_from_balance run (shared.invariant genesis.invariant) i present
+    omega
+  · have join := joining_growth_from_admission shared run genesis delay i (by omega)
+    omega
 
 end EthLib.Consensus.Models.Network
