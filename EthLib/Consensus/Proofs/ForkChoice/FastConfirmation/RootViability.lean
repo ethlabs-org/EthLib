@@ -162,8 +162,7 @@ def CallerEpochWindowsRead (time : ℕ) : Prop :=
     -- The caller's current slot starts the epoch after the window's.
     addChecked epoch 1 = .ok next → computeStartSlotAtEpoch preset next = .ok boundary →
     computeStartSlotAtEpoch preset epoch = .ok first → subChecked boundary 1 = .ok last →
-    -- Only windows that are not reversed (r967): a reversed window reads no member.
-    first ≤ last → .pq ≤ fork → ∃ participants,
+    .pq ≤ fork → ∃ participants,
       ((e.world k).state u).getCommitteesBetweenSlots config hd.root first last = .ok participants ∧
       ∀ v ∈ getActiveValidatorIndices headState epoch, v ∈ participants
 
@@ -334,10 +333,6 @@ private theorem duty_of_active {anchor : Store preset fork} {time : ℕ}
   have lastPos := (subChecked_ok_iff.mp lastOk).1
   simp only [UInt64.toNat_one] at nextNat lastNat lastPos
   have past : last < boundary := UInt64.lt_iff_toNat_lt.mpr (by omega)
-  -- The window is the whole epoch, so it is not reversed.
-  have ordered : first ≤ last := by
-    rw [nextNat, Nat.add_one_mul] at boundaryNat
-    exact UInt64.le_iff_toNat_le.mpr (by omega)
   -- The head state's registry is within the limit: by its type before Gloas, held from Gloas.
   have within : headState.RegistryWithinLimit := by
     by_cases gloas : .glamsterdam ≤ fork
@@ -349,7 +344,7 @@ private theorem duty_of_active {anchor : Store preset fork} {time : ℕ}
         .ok participants ∧ v ∈ participants := by
     by_cases pq : .pq ≤ fork
     · obtain ⟨participants, read, covered⟩ := windowsRead u caller k hd headState epoch next first
-        last boundary kBound headOk headStateOk slotOk nextOk boundaryOk firstOk lastOk ordered pq
+        last boundary kBound headOk headStateOk slotOk nextOk boundaryOk firstOk lastOk pq
       exact ⟨participants, read, covered v activeAt⟩
     · have before := Nat.lt_of_not_le pq
       obtain ⟨participants, read⟩ := Store.getCommitteesBetweenSlots_exists (first := first) fit
