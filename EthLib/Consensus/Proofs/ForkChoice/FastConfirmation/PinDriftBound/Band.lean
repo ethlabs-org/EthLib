@@ -220,8 +220,8 @@ theorem segment_passDebit_le_guarded {m n : ForkedBeaconState preset}
     Nat.zero_add, Nat.add_zero]
   -- The pass reads the registry, the slot and the scores of `u`, after one update of the scores.
   obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
-  have one := justified.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
-  have two := scored.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
+  have one := justified.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
+  have two := scored.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
   have validators : pass.validators = u.state.validators := two.1.trans one.1
   have slot : pass.slot = u.state.slot := two.2.2.2.2.trans one.2.2.2.2
   have passEpoch : getCurrentEpoch pass = getCurrentEpoch u.state := by
@@ -258,7 +258,7 @@ theorem segment_passDebit_le_guarded {m n : ForkedBeaconState preset}
   have totalU : getTotalActiveBalance u.state = .ok total := by
     rw [getBaseRewardTotal_of_lt_pq (Nat.lt_trans uEarly (by decide))] at passTotal
     simpa only [getTotalActiveBalance, getActiveValidatorIndicesChecked, getTotalBalance,
-      validators, passEpoch, notPq, ↓reduceIte] using passTotal
+      validators, passEpoch, notPq, ↓reduceIte, ↓reduceDIte] using passTotal
   refine bound.trans (le_trans ?_ (rate inner boundary rfl
     (UInt64.lt_iff_toNat_lt.mp crossing) ⟨total, perIncrement, totalU, perOk⟩))
   -- The pass's reads are those of `u`.
@@ -532,7 +532,9 @@ theorem total_within_guard {g x z : ForkedBeaconState preset} {high : ℕ}
       total.toNat ≤ stakeCeilingAt config x high (ix x z) := by
   obtain ⟨ceiling, -, floor⟩ := ceilingFloor_electra shared run high
     ⟨genesis, parameters, caps, aligned, early, within, guard⟩ twoSlots electra
-  have unit := (ceiling_unit_of_guard shared genesis aligned electra guard).trans
+  have unit := (ceiling_unit_of_guard shared genesis aligned electra
+    (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps run.chainSteps) early)
+      (by decide)) guard).trans
     (PinDrift.Internal.stakeCeilingAt_mono electra (Nat.zero_le (ix x z)))
   refine ⟨floor total totalOk, ?_⟩
   obtain ⟨-, -, value⟩ := getTotalBalance_ok_iff_stake.mp (getTotalActiveBalance_ok totalOk)
@@ -728,7 +730,7 @@ The first floor is at least two thirds of an increment. -/
 theorem first_floor_of_guard {g x : ForkedBeaconState preset} {high : ℕ}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
     (aligned : MaxEffectiveBalancesAligned preset)
-    (electra : .pectra ≤ x.fork) (guard : aprioriGuardAt config x high)
+    (electra : .pectra ≤ x.fork) (before : x.fork < .pq) (guard : aprioriGuardAt config x high)
     (facts : PinPresetFacts preset) :
     -- The window is shorter than the slashings vector, and an increment is at least 900 vectors.
     600 * (high + 2 - (getCurrentEpoch x.state).toNat) ≤ stakeFloorAt config x high 0 ∧
@@ -743,7 +745,7 @@ theorem first_floor_of_guard {g x : ForkedBeaconState preset} {high : ℕ}
   -- The guard asks that twice the last ceiling be at most three times the last floor.
   have ratio := PinDrift.Internal.ratio_of_guard electra guard
   -- The ceiling is at least an increment, and the floor falls with the epoch of the window.
-  have unit := (ceiling_unit_of_guard shared genesis aligned electra guard).trans
+  have unit := (ceiling_unit_of_guard shared genesis aligned electra before guard).trans
     (PinDrift.Internal.stakeCeilingAt_mono electra (Nat.zero_le (high + 1 - (getCurrentEpoch
       x.state).toNat)))
   have anti := PinDrift.Internal.stakeFloorAt_anti (config := config) (x := x) (high := high)
@@ -768,7 +770,7 @@ namespace PinDrift.Internal
 The validators only grow at the end. -/
 private theorem applyPendingDeposit_frame {s s' : BeaconState preset fork}
     {deposit : PendingDeposit}
-    (altair : .altair ≤ fork)
+    (altair : .altair ≤ fork) (before : fork < .pq)
     (computed : applyPendingDeposit config checks s deposit = .ok s') {i : ℕ}
     (inside : i < s.validators.data.size)
     (other : s.validators.data.findIdx? (·.pubkey == deposit.pubkey) ≠ some i) :
@@ -783,7 +785,8 @@ private theorem applyPendingDeposit_frame {s s' : BeaconState preset fork}
   | none =>
     refine ⟨DirectSafety.Apriori.Internal.applyPendingDeposit_absent_balances altair hf computed
       inside, ?_⟩
-    rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+    rcases applyPendingDeposit_cases_of_lt_pq before computed with
+      rfl | ⟨_, raised⟩ | ⟨_, added⟩
     · exact ⟨[], by simp⟩
     · exact ⟨[], by rw [increaseBalance_validators raised, List.append_nil]⟩
     · exact ⟨[getValidatorFromDeposit preset fork deposit.pubkey deposit.withdrawalCredentials
@@ -795,14 +798,14 @@ This holds while the key exits and is not yet withdrawable.
 
 The deposit queue postpones deposits to such a key. -/
 theorem processPendingDeposits_exited_balance {state after : BeaconState preset fork}
-    {electra : .pectra ≤ fork}
+    {electra : .pectra ≤ fork} (before : fork < .pq)
     (computed : processPendingDeposits config checks state electra = .ok after)
     {i : ℕ} {v : Validator} (found : state.validators.data[i]? = some v)
     (exited : v.exitEpoch.toNat < 2 ^ 64 - 1)
     (held : (getCurrentEpoch state).toNat < v.withdrawableEpoch.toNat) :
     after.balances.data[i]? = state.balances.data[i]? := by
   obtain ⟨read, rest, next, pending, carried, -, -, -, folded, rfl⟩ :=
-    processPendingDeposits_postponed_epochs computed
+    processPendingDeposits_postponed_epochs before computed
   have inside : i < state.validators.data.size := (Array.getElem?_eq_some_iff.mp found).1
   have vAt : state.validators.data[i] = v := (Array.getElem?_eq_some_iff.mp found).2
   let P : BeaconState preset fork → Prop := fun s =>
@@ -842,7 +845,7 @@ theorem processPendingDeposits_exited_balance {state after : BeaconState preset 
         decide_eq_false_iff_not] at kept
       omega
     obtain ⟨bal', suffix', pre2⟩ := applyPendingDeposit_frame
-      (Nat.le_trans (show Fork.altair ≤ Fork.pectra by decide) electra) step
+      (Nat.le_trans (show Fork.altair ≤ Fork.pectra by decide) electra) before step
       (Nat.lt_of_lt_of_le inside sizeV) other
     exact ⟨bal'.trans bal, suffix ++ suffix', by rw [pre2, pre, List.append_assoc]⟩
   exact final.1

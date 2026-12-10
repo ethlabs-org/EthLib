@@ -1723,8 +1723,8 @@ private theorem epochReplay_quiet {f : Fork} {s : BeaconState preset f} (early :
       · exact held e old sourceEq
       · obtain rfl := List.mem_singleton.mp new
         intro i v found exited withdrawable
-        exact PinDrift.Internal.processPendingDeposits_exited_balance depositedOk found exited
-          withdrawable
+        exact PinDrift.Internal.processPendingDeposits_exited_balance early depositedOk found
+          exited withdrawable
     · cases step; exact held
   case pendingConsolidations =>
     split at step
@@ -4629,7 +4629,8 @@ theorem Run.new_key_effective_floor {g x y : ForkedBeaconState preset}
     · rw [← life.exitEpoch assigned]
       exact exitGt
   obtain ⟨room, big⟩ := PinDrift.Internal.first_floor_of_guard shared genesis aligned
-    electra guard facts
+    electra (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
+      (by decide)) guard facts
   have c : Ctx config checks g x high :=
     { shared := shared, genesis := genesis, parameters := parameters, caps := caps,
       aligned := aligned, twoSlots := twoSlots, electra := electra, guard := guard,

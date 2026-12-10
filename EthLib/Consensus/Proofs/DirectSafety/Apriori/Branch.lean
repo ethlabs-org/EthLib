@@ -1200,15 +1200,6 @@ theorem funding_le_ceiling {g v y : ForkedBeaconState preset}
     (delay : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- When `y` is from PQ, the upgrade delays fit.
     (delays : .pq ≤ y.fork → config.UpgradeDelayFits)
-    -- When `y` is from PQ, the block roots reach the previous epoch.
-    (roots : .pq ≤ y.fork → preset.RootsReachPreviousEpoch)
-    -- When `y` is from PQ, the signers stay within the active stake at each PQ epoch boundary.
-    --
-    -- The boundaries are those of the runs from `v` that end by the fork of `y`.
-    (signers : .pq ≤ y.fork → ∀ {a : ForkedBeaconState preset}, Run config checks v a →
-      a.fork ≤ y.fork → .pq ≤ a.fork →
-      (a.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
-      ∀ cached, processSlot a.state = .ok cached → SignersWithinActive cached)
     (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     (events : List (BalanceEvent preset)) (replayed : tail.balanceEvents high = .ok events)
     {start : Nat} (funded : fundedStake v + fundingCarry v ≤ start) :
@@ -1221,9 +1212,7 @@ theorem funding_le_ceiling {g v y : ForkedBeaconState preset}
       -- The step starts by the fork of `y`, so a PQ start makes `y` a PQ state.
       have aFork := Nat.le_trans step.chainStep.fork_le bFork
       simpa using funding_step_of_run (shared.append pre) genesis step gloas flag delay
-        (fun pq => delays (Nat.le_trans pq aFork))
-        (fun pq => roots (Nat.le_trans pq aFork))
-        (fun pq => signers (Nat.le_trans pq aFork) pre aFork pq) added ok)
+        (fun pq => delays (Nat.le_trans pq aFork)) added ok)
   rw [show ∀ l : List (BalanceEvent preset), (l.map fun _ => 0).sum = 0 by simp,
     Nat.add_zero] at bound
   omega
