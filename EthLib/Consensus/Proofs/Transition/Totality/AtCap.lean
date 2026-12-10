@@ -216,7 +216,7 @@ private theorem foldlM_penalties_le {i : Nat} :
 
 The total active balance is at least one increment, and a larger total gives a smaller reward. -/
 private theorem baseReward_le (altair : .altair ≤ fork) {s : BeaconState preset fork}
-    {total base : Gwei} (totalOk : getTotalActiveBalance s = .ok total) {i : Nat}
+    {total base : Gwei} (totalOk : getBaseRewardTotal config s = .ok total) {i : Nat}
     {validator : Validator} (found : s.validators.data[i]? = some validator)
     (within : s.RegistryWithinLimit)
     (capped : validator.effectiveBalance = preset.MAX_EFFECTIVE_BALANCE)
@@ -233,8 +233,12 @@ private theorem baseReward_le (altair : .altair ≤ fork) {s : BeaconState prese
   obtain ⟨per, perOk, multiplied⟩ := baseOk
   simp only [getBaseRewardPerIncrement, liftArith, mapError_ok_iff, bind_ok_iff] at perOk
   obtain ⟨product, productOk, divided⟩ := perOk
-  have low := UInt64.le_iff_toNat_le.mp
-    (le_getTotalBalance (getTotalActiveBalance_ok totalOk))
+  have low : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ total.toNat := by
+    unfold getBaseRewardTotal at totalOk
+    split at totalOk
+    · obtain ⟨_, _, staked⟩ := bind_ok_iff.mp totalOk
+      exact UInt64.le_iff_toNat_le.mp (le_getTotalBalance staked)
+    · exact UInt64.le_iff_toNat_le.mp (le_getTotalBalance (getTotalActiveBalance_ok totalOk))
   rw [(mulChecked_ok_iff.mp multiplied).2, UInt64.toNat_div, capped]
   rw [divChecked_ok_iff, toNat_integerSquareroot] at divided
   rw [(mulChecked_ok_iff.mp productOk).2] at divided
@@ -248,7 +252,7 @@ private theorem baseReward_le (altair : .altair ≤ fork) {s : BeaconState prese
 /-- From Altair, a flag takes from a validator at the cap at most its weight of a base reward.
 
 That base reward is its value at a total of one increment. -/
-private theorem flagPenalty_le (altair : .altair ≤ fork) (early : fork < .pq)
+private theorem flagPenalty_le (altair : .altair ≤ fork)
     {s : BeaconState preset fork}
     (within : s.RegistryWithinLimit) {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length}
     {rewards penalties : Array Gwei}
@@ -259,19 +263,16 @@ private theorem flagPenalty_le (altair : .altair ≤ fork) (early : fork < .pq)
       preset.MAX_EFFECTIVE_BALANCE.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
         (preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat /
           preset.EFFECTIVE_BALANCE_INCREMENT.toNat.sqrt) *
-        PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat / WEIGHT_DENOMINATOR.toNat := by
+        (participationFlagWeight fork flagIndex).toNat / WEIGHT_DENOMINATOR.toNat := by
   have inside := (Array.getElem?_eq_some_iff.mp found).1
   obtain ⟨participating, _, _, baseTotal, _, _, _, baseTotalOk, each⟩ :=
     getFlagIndexDeltas_getD within.indexable computed
-  -- Before PQ the base reward reads the total active balance.
-  have totalOk : getTotalActiveBalance s = .ok baseTotal := by
-    rwa [getBaseRewardTotal_of_lt_pq early] at baseTotalOk
   obtain ⟨eligible, -, absent, present⟩ := each i inside
   cases eligible
   · rw [(absent rfl).2]
     exact Nat.zero_le _
   obtain ⟨base, baseOk, set, unset⟩ := present rfl
-  have bounded := baseReward_le altair totalOk found within capped baseOk
+  have bounded := baseReward_le altair baseTotalOk found within capped baseOk
   by_cases member : i.toUInt64 ∈ participating
   · obtain ⟨_, _, _, zero⟩ := set member
     rw [zero]
@@ -356,9 +357,11 @@ private theorem rewards_atCap (altair : .altair ≤ fork) (before : fork < .pect
     Except.ok.injEq] at flagged
   obtain ⟨⟨_, p0⟩, d0, _, ⟨⟨_, p1⟩, d1, _, ⟨⟨_, p2⟩, d2, _, rfl, rfl⟩, rfl⟩, rfl⟩ := flagged
   have early : fork < .pq := Nat.lt_trans before (by decide)
-  have bounded0 := flagPenalty_le altair early within d0 found capped
-  have bounded1 := flagPenalty_le altair early within d1 found capped
-  have bounded2 := flagPenalty_le altair early within d2 found capped
+  have bounded0 := flagPenalty_le altair within d0 found capped
+  have bounded1 := flagPenalty_le altair within d1 found capped
+  have bounded2 := flagPenalty_le altair within d2 found capped
+  have prePq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt early
+  simp only [participationFlagWeight, ite_eq_right prePq] at bounded0 bounded1 bounded2
   have inactive := inactivityPenalty_le altair within quotients penalized found capped scored
   have weight0 : PARTICIPATION_FLAG_WEIGHTS[(⟨0, by decide⟩ :
       Fin PARTICIPATION_FLAG_WEIGHTS.length)].toNat = 14 := rfl
