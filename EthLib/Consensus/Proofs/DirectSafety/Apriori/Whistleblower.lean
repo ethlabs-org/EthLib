@@ -770,7 +770,7 @@ private theorem step_event_limits {g u v : ForkedBeaconState preset}
       (0 < e.creditLimit → e.source = .rewards ∨ e.source = .sync ∨
         e.source = .slashings ∨ e.source = .deposits ∨ e.source = .consolidations) := by
   obtain ⟨found, foundOk, bounded⟩ := Run.balanceEvents_bounded shared (Run.nil.snoc step)
-    genesis early (getCurrentEpoch v.state).toNat
+    genesis (getCurrentEpoch v.state).toNat
   rw [single_balanceEvents step replayed, Except.ok.injEq] at foundOk
   subst foundOk
   intro e member
@@ -1055,7 +1055,7 @@ private theorem pass_le_freed {g u v : ForkedBeaconState preset}
           simp only at matched
           exact ⟨_, Array.getElem?_eq_getElem (by omega)⟩
         obtain ⟨_, updatedFound, -⟩ :=
-          processEffectiveBalanceUpdates_effectiveBalance_eq (Nat.lt_trans uEarly (by decide))
+          processEffectiveBalanceUpdates_effectiveBalance_eq
             updatedOk middleFound owned
         have after : pooled v c.sourceIndex.toNat = false := by
           simp only [pooled, final, updatedFound, Option.map_some, Option.getD_some,

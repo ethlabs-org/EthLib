@@ -29,12 +29,12 @@ namespace Internal
 /-- The whistleblower credits of a set of keys over a run fit the limits of its slashing events. -/
 private theorem whistC_sum_le_limits {g m y : ForkedBeaconState preset}
     (shared : Run config checks g m) (genesis : Genesis config checks g)
-    (tail : Run config checks m y) (early : y.fork < .glamsterdam) (high : ℕ)
+    (tail : Run config checks m y) (high : ℕ)
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
     (S : Finset ValidatorIndex) :
     ∑ v ∈ S, Internal.whistC tail high v.toNat ≤
       (events.map fun e => if e.source = .slashings then e.creditLimit else 0).sum := by
-  obtain ⟨found, foundOk, bounded⟩ := Run.balanceEvents_bounded shared tail genesis early high
+  obtain ⟨found, foundOk, bounded⟩ := Run.balanceEvents_bounded shared tail genesis high
   rw [replayed] at foundOk
   cases foundOk
   simpa [Internal.whistC] using Internal.creditScan_sum_le S UInt64.toNat (fun s => decide (s =
@@ -687,7 +687,7 @@ private theorem whistle_core (h : Setting config checks g split fin pulled anc c
   -- The bound for a charged key accounts for how `pre` joins the run.
   classical
   obtain ⟨shared⟩ := h.toFin
-  have limit := whistC_sum_le_limits (shared.append fromFin) h.genesis tailC h.early highC
+  have limit := whistC_sum_le_limits (shared.append fromFin) h.genesis tailC highC
     replayedC S
   obtain ⟨E, hE⟩ : ∃ E : ℕ → ℕ, ∀ i, E i =
       if (split.validators.data[i]?.map (·.slashed)).getD false = false then
