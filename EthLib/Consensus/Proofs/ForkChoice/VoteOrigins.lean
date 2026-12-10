@@ -288,8 +288,7 @@ theorem Store.ForwardReachable.votesHaveOrigins
       (Store.exists_getCurrentSlot_onTick_ge forward ticked)⟩
     · rw [(Store.onTick_frame ticked).2.2.1]
       exact known
-    · rw [(Store.onTick_checkpointStates_latestMessages ticked).1]
-      exact known
+    · exact (Store.onTick_checkpointStates_latestMessages ticked).1.1 known
   | block _ added ih =>
     intro validator message found
     rw [(Store.onBlock_checkpointStates_latestMessages added).2] at found
@@ -298,8 +297,7 @@ theorem Store.ForwardReachable.votesHaveOrigins
     refine ⟨attestation, rfl, origin.mono (Store.onBlock_blocks_of_found added)
       (fun known => ?_) (fun slotOk =>
         ⟨_, slotOk ▸ (Store.onBlock_sameClock added).getCurrentSlot, UInt64.le_refl _⟩)⟩
-    rw [(Store.onBlock_checkpointStates_latestMessages added).1]
-    exact known
+    exact (Store.onBlock_checkpointStates_latestMessages added).1.1 known
   | attestation _ attested ih =>
     intro validator message found
     rcases Store.onAttestation_latestMessages_cases attested found with old | ⟨rfl, origin⟩

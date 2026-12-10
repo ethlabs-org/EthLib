@@ -400,6 +400,92 @@ theorem mem_getSlotCommittee {head : Root} {slot : Slot} {headState : BeaconStat
   · rw [back, committeeOk]
     rfl
 
+/-- From PQ the committees of a slot are read from a shuffling source: the state of the head's
+ancestor at the slot, processed to the start of the slot's epoch when it is behind that epoch. -/
+def SlotShufflingSource (store : Store preset fork) (config : Config) (head : Root) (slot : Slot)
+    (shuffled : BeaconState preset fork) : Prop :=
+  ∃ ancestor source, store.getAncestor ⟨head, .pending⟩ slot = .ok ancestor ∧
+    store.blockState ancestor.root = .ok source ∧
+    ((¬ getCurrentEpoch source < computeEpochAtSlot preset slot ∧ shuffled = source) ∨
+      (getCurrentEpoch source < computeEpochAtSlot preset slot ∧ ∃ start,
+        computeStartSlotAtEpoch preset (computeEpochAtSlot preset slot) = .ok start ∧
+        processSlots config .bls source start = .ok shuffled))
+
+/-- From PQ a member of a committee of a slot, in its shuffling source, is one that the rule reads
+for it.
+
+The index of the committee must be below the count of committees per slot of the epoch of the slot.
+-/
+theorem mem_getSlotCommittee_of_pq {head : Root} {slot : Slot}
+    {shuffled : BeaconState preset fork} {index : CommitteeIndex}
+    {committee : Array ValidatorIndex} {members : Std.TreeSet ValidatorIndex}
+    {validator : ValidatorIndex} (pq : .pq ≤ fork)
+    (computed : store.getSlotCommittee config head slot = .ok members)
+    (sourceOk : store.SlotShufflingSource config head slot shuffled)
+    (below : index < getCommitteeCountPerSlot shuffled (computeEpochAtSlot preset slot))
+    (committeeOk : getBeaconCommittee shuffled slot index = .ok committee)
+    (member : validator ∈ committee) :
+    validator ∈ members := by
+  obtain ⟨ancestor, source, ancestorOk, stateOk, cases⟩ := sourceOk
+  have read : store.getSlotCommittee config head slot = (do
+      let count ← (getCommitteeCountPerSlotChecked shuffled
+        (computeEpochAtSlot preset slot)).mapError .accessor
+      (List.range count.toNat).foldlM (init := ∅) fun participants index => do
+        let committee ← (getBeaconCommittee shuffled slot index.toUInt64).mapError .accessor
+        return committee.foldl (·.insert ·) participants) := by
+    rcases cases with ⟨notBehind, rfl⟩ | ⟨behind, start, startOk, processed⟩
+    · simp only [getSlotCommittee, pq, ↓reduceIte, ancestorOk, stateOk, notBehind, bind,
+        Except.bind, pure, Except.pure]
+    · simp only [getSlotCommittee, pq, ↓reduceIte, ancestorOk, stateOk, behind, startOk,
+        processed, Except.mapError, bind, Except.bind, pure, Except.pure]
+  rw [read] at computed
+  obtain ⟨count, countOk, computed⟩ := bind_ok_iff.mp computed
+  obtain rfl := getCommitteeCountPerSlotChecked_ok (mapError_ok_iff.mp countOk)
+  have back : index.toNat.toUInt64 = index := UInt64.ofNat_toNat
+  refine (mem_foldlM_add_iff (fun _ _ => mem_array_foldl_insert) computed).mpr
+    (.inr ⟨index.toNat, ?_, committee, ?_, member⟩)
+  · exact List.mem_range.mpr (UInt64.lt_iff_toNat_lt.mp below)
+  · rw [back, committeeOk]
+    rfl
+
+/-- From PQ a successful read of the committees of a slot has a shuffling source, and each member
+it reads is in a committee of the slot in that source. -/
+theorem exists_slotShufflingSource_of_getSlotCommittee {head : Root} {slot : Slot}
+    {members : Std.TreeSet ValidatorIndex} (pq : .pq ≤ fork)
+    (computed : store.getSlotCommittee config head slot = .ok members) :
+    ∃ shuffled, store.SlotShufflingSource config head slot shuffled ∧
+      ∀ v ∈ members, ∃ index committee,
+        getBeaconCommittee shuffled slot index = .ok committee ∧ v ∈ committee := by
+  unfold getSlotCommittee at computed
+  simp only [pq, ↓reduceIte, bind_ok_iff] at computed
+  obtain ⟨ancestor, ancestorOk, source, stateOk, branch⟩ := computed
+  -- The members of the fold over the committees of the slot in a state.
+  have fold : ∀ shuffled : BeaconState preset fork, ∀ count : UInt64,
+      List.foldlM (fun (participants : Std.TreeSet ValidatorIndex) (index : Nat) => do
+          let committee ← (getBeaconCommittee shuffled slot index.toUInt64).mapError
+            ForkChoiceError.accessor
+          pure (Array.foldl (fun x1 x2 => x1.insert x2) participants committee))
+        ∅ (List.range count.toNat) = (.ok members : Except ForkChoiceError _) →
+      ∀ v ∈ members, ∃ index committee,
+        getBeaconCommittee shuffled slot index = .ok committee ∧ v ∈ committee := by
+    intro shuffled count folded v member
+    rcases (mem_foldlM_add_iff (fun _ _ => mem_array_foldl_insert) folded).mp member with
+      empty | ⟨index, -, committee, read, inCommittee⟩
+    · simp at empty
+    · exact ⟨index.toUInt64, committee, mapError_ok_iff.mp read, inCommittee⟩
+  split at branch
+  · rename_i behind
+    simp only [bind_ok_iff] at branch
+    obtain ⟨start, startOk, shuffled, processed, count, -, folded⟩ := branch
+    exact ⟨shuffled, ⟨ancestor, source, ancestorOk, stateOk,
+      .inr ⟨behind, start, mapError_ok_iff.mp startOk, mapError_ok_iff.mp processed⟩⟩,
+      fold shuffled count folded⟩
+  · rename_i notBehind
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at branch
+    obtain ⟨shuffled, rfl, count, -, folded⟩ := branch
+    exact ⟨source, ⟨ancestor, source, ancestorOk, stateOk, .inl ⟨notBehind, rfl⟩⟩,
+      fold source count folded⟩
+
 /-- A successful read of a range reads every slot inside it. -/
 theorem getSlotCommittee_ok_of_getCommitteesBetweenSlots {head : Root} {first last : Slot}
     {members : Std.TreeSet ValidatorIndex}
@@ -540,6 +626,27 @@ theorem mem_getCommitteesBetweenSlots {head : Root} {startSlot endSlot slot : Sl
   exact (mem_getCommitteesBetweenSlots_iff computed validator).mpr
     ⟨slot, low, high, members, membersOk,
       mem_getSlotCommittee before membersOk stateOk below committeeOk member⟩
+
+/-- From PQ a member of a committee of a slot of a range, in the slot's shuffling source, is one
+the rule reads.
+
+The index of the committee must be below the count of committees per slot of the epoch of the slot.
+-/
+theorem mem_getCommitteesBetweenSlots_of_pq {head : Root} {startSlot endSlot slot : Slot}
+    {participants : Std.TreeSet ValidatorIndex} {shuffled : BeaconState preset fork}
+    {index : CommitteeIndex} {committee : Array ValidatorIndex} {validator : ValidatorIndex}
+    (pq : .pq ≤ fork)
+    (computed : store.getCommitteesBetweenSlots config head startSlot endSlot = .ok participants)
+    (low : startSlot ≤ slot) (high : slot ≤ endSlot)
+    (sourceOk : store.SlotShufflingSource config head slot shuffled)
+    (below : index < getCommitteeCountPerSlot shuffled (computeEpochAtSlot preset slot))
+    (committeeOk : getBeaconCommittee shuffled slot index = .ok committee)
+    (member : validator ∈ committee) :
+    validator ∈ participants := by
+  obtain ⟨members, membersOk⟩ := getSlotCommittee_ok_of_getCommitteesBetweenSlots computed low high
+  exact (mem_getCommitteesBetweenSlots_iff computed validator).mpr
+    ⟨slot, low, high, members, membersOk,
+      mem_getSlotCommittee_of_pq pq membersOk sourceOk below committeeOk member⟩
 
 /-- A range that holds every slot of an epoch holds each validator active in that epoch.
 
