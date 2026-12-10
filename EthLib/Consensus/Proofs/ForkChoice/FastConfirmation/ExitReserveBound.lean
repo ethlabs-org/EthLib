@@ -1023,6 +1023,8 @@ private theorem Run.charge_of_appended {g x y : ForkedBeaconState preset}
     omega
 
 
+-- `booked` keeps its name so that existing readers keep their arguments, named ones included.
+set_option linter.unusedVariables false in
 /-- From Electra, the near exit reserve of a state reached from genesis fits
 `exitReserveBoundWithin` and two further terms.
 
@@ -1070,6 +1072,8 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
       (post : Run config checks x ⟨fork, source⟩), pre.append post = run → .pectra ≤ x.fork →
         ∀ total, getTotalActiveBalance x.state = .ok total → total.toNat ≤ T.toNat)
     -- From PQ, the end of the consolidation queue of every state of the run is below far.
+    --
+    -- On the ring no epoch books a consolidation, so the proof no longer reads it.
     (booked : ∀ {x : ForkedBeaconState preset} (pre : Run config checks g x)
       (post : Run config checks x ⟨fork, source⟩), pre.append post = run → ∀ pq : .pq ≤ x.fork,
         x.state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠ FAR_FUTURE_EPOCH)
@@ -1080,7 +1084,9 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
     (epochs : ℕ) (finite : (getCurrentEpoch source).toNat + epochs < FAR_FUTURE_EPOCH.toNat) :
     exitReserveWithin source epochs ≤ exitReserveBoundWithin config preset fork T epochs +
       epochs * max 1 (cohortCap config source.validators.data.size) *
-        preset.MAX_EFFECTIVE_BALANCE.toNat + R * exitCountWithin source epochs := by
+        preset.MAX_EFFECTIVE_BALANCE.toNat + R * exitCountWithin source epochs +
+      (if .pq ≤ fork then (capMaxAt preset fork).toNat + epochs * exitCapAt config preset T
+        else 0) := by
   classical
   have gBefore : g.fork < .pectra := Nat.lt_of_lt_of_le genesis.before (by decide)
   obtain ⟨u, xE, head, crossing, rest, uBefore, xElectra, split⟩ :=
@@ -1130,26 +1136,6 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
     have : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
     have size : UInt64.size = 2 ^ 64 := rfl
     omega
-  -- Every step of the run from PQ starts with well-formed records.
-  have records : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
-      rest.Contains step → ∀ pq : .pq ≤ a.fork, RecordsWellFormed config a.state pq := by
-    intro a b step member pq
-    obtain ⟨pre, post, same⟩ := input_split (restIn member)
-    exact Run.recordsWellFormed genesis.invariant (.inl (Nat.lt_trans genesis.before (by decide)))
-      pre pq
-      (booked pre post same pq)
-  -- Every step of the run starts within the cap of its effective balances.
-  have stepCapped {a b : ForkedBeaconState preset} {step : Step config checks a b}
-      (member : rest.Contains step) (j : ValidatorIndex) :
-      (effectiveAtIndex a.state j).toNat ≤ (capMaxAt preset fork).toNat := by
-    obtain ⟨pre, post, -⟩ := input_split (restIn member)
-    have mono := capMaxAt_mono caps (fork_le_of_chainSteps post.chainSteps)
-    unfold effectiveAtIndex
-    cases read : a.state.validators.data[j.toNat]? with
-    | none => simp
-    | some w =>
-      simpa using (effectiveBalance_le_capMaxAt genesis caps pre
-        (Array.mem_of_getElem? read)).trans mono
   have electraLe := electra_le_capMaxAt caps electra
   have minLe := UInt64.le_iff_toNat_le.mp caps.compounding
   -- The validators assigned an exit by the first Electra state: the cohorts before Electra.
@@ -1245,8 +1231,8 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
     obtain ⟨pre, post, same⟩ := input_split (restIn member)
     obtain ⟨preRest, -, -⟩ := input_split member
     exact totals pre post same (Nat.le_trans xElectra (fork_le_of_chainSteps preRest.chainSteps))
-  obtain ⟨exits, consolidations, matched, handed, ⟨_, _, exitTrace⟩,
-      ⟨_, _, consolidationTrace⟩, exitRates, consolidationRates⟩ :=
+  obtain ⟨exitsBefore, exitsAfter, consolidations, matched, exitCases, consolidationTrace, exitRates,
+      consolidationRates⟩ :=
     DirectSafety.Run.departureCallTraces_seats rest xElectra
       (consolidationCapAt config preset T) (exitCapAt config preset T)
       (fun _ member => by
@@ -1255,7 +1241,6 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
       (fun _ member _ computed => exitChurnLimit_le_exitCapAt order (stepTotals member) computed)
       (fun _ member _ _ computed =>
         consolidationChurnLimit_le_capAt order (stepTotals member) computed)
-      records
   -- The Electra upgrade opens each queue with at most its churn.
   obtain ⟨balance, exit, balanceOk, exitOk, exitCarry, consolidationCarry⟩ :=
     crossing_queueCarry crossing uBefore xElectra xEarly
@@ -1274,7 +1259,7 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
     consolidationCarry.trans (consolidationShare_le order xETotals balanceOk exitOk)
   -- Each other validator of the window has a call of its own, for its exit.
   set B := W.filter (fun v => ¬ assignedAt v)
-  have pick : ∀ v ∈ B, ∃ x ∈ exits ++ consolidations,
+  have pick : ∀ v ∈ B, ∃ x ∈ exitsBefore ++ exitsAfter ++ consolidations,
       x.index = some v.toNat ∧ c < x.call.epoch.toNat ∧ x.call.epoch.toNat ≤ c + epochs ∧
       balanceAt source v.toNat ≤ x.call.amount.toNat + R ∧
       x.call.amount.toNat ≤ (capMaxAt preset fork).toNat := by
@@ -1317,7 +1302,9 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
     · -- From PQ a validator is in the window only by its exit, as before PQ.
       exact absurd due exitDue
   have partB : ∑ v ∈ B, balanceAt source v.toNat ≤
-      exitReserveBoundWithin config preset fork T epochs + R * B.card := by
+      exitReserveBoundWithin config preset fork T epochs + R * B.card +
+        (if .pq ≤ fork then (capMaxAt preset fork).toNat + epochs * exitCapAt config preset T
+          else 0) := by
     by_cases emptyB : B = ∅
     · rw [emptyB]
       simp
@@ -1353,25 +1340,78 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
       refine List.mem_filter.mpr ⟨inXs v inS, ?_⟩
       simp only [member, decide_true, Bool.true_and, Bool.and_eq_true, decide_eq_true_eq]
       exact ⟨callAfter v (sub inS), callWithin v (sub inS)⟩
-    have split := Finset.sum_filter_add_sum_filter_not B (fun v => call v ∈ exits)
-      (fun v => (call v).call.amount.toNat)
-    have exitPart := queueSum exits exitTrace _ exitRates exitCarryLe
-      (B.filter fun v => call v ∈ exits) (Finset.filter_subset _ _)
-      (fun v member => (Finset.mem_filter.mp member).2)
+    -- The exit calls of each segment of the exit queue, and the consolidation calls.
+    let inBefore := fun v => call v ∈ exitsBefore
+    let inAfter := fun v => call v ∈ exitsAfter
+    have three : ∑ v ∈ B, (call v).call.amount.toNat =
+        ∑ v ∈ B.filter inBefore, (call v).call.amount.toNat +
+          ∑ v ∈ (B.filter fun v => ¬ inBefore v).filter inAfter, (call v).call.amount.toNat +
+          ∑ v ∈ (B.filter fun v => ¬ inBefore v).filter (fun v => ¬ inAfter v),
+            (call v).call.amount.toNat := by
+      rw [Finset.sum_filter_add_sum_filter_not (B.filter fun v => ¬ inBefore v), Nat.add_assoc,
+        Finset.sum_filter_add_sum_filter_not]
+    -- Before the cut the exit queue runs from the first Electra state.
+    have beforePart : ∑ v ∈ B.filter inBefore, (call v).call.amount.toNat ≤
+        (capMaxAt preset fork).toNat + epochs * exitCapAt config preset T := by
+      have rates : ∀ x ∈ exitsBefore, x.call.rate.toNat ≤ exitCapAt config preset T :=
+        fun x member => exitRates x (List.mem_append_left _ member)
+      have sub : B.filter inBefore ⊆ B := Finset.filter_subset _ _
+      have inXs : ∀ v ∈ B.filter inBefore, call v ∈ exitsBefore :=
+        fun v member => (Finset.mem_filter.mp member).2
+      rcases exitCases with ⟨-, -, trace⟩ | ⟨-, -, _, _, -, trace, -⟩
+      · exact queueSum exitsBefore trace _ rates exitCarryLe _ sub inXs
+      · exact queueSum exitsBefore trace _ rates exitCarryLe _ sub inXs
+    -- From PQ the upgrade restarts the exit queue once, at the cut, at the churn of its state.
+    have afterPart : ∑ v ∈ (B.filter fun v => ¬ inBefore v).filter inAfter,
+        (call v).call.amount.toNat ≤
+          if .pq ≤ fork then (capMaxAt preset fork).toNat + epochs * exitCapAt config preset T
+          else 0 := by
+      have sub : (B.filter fun v => ¬ inBefore v).filter inAfter ⊆ B :=
+        (Finset.filter_subset _ _).trans (Finset.filter_subset _ _)
+      have inXs : ∀ v ∈ (B.filter fun v => ¬ inBefore v).filter inAfter, call v ∈ exitsAfter :=
+        fun v member => (Finset.mem_filter.mp member).2
+      rcases exitCases with ⟨-, empty, -⟩ | ⟨-, pq, pre, post, upgrade, -, -, churn, trace⟩
+      · -- Without the upgrade to PQ, nothing follows a cut.
+        have none : (B.filter fun v => ¬ inBefore v).filter inAfter = ∅ := by
+          refine Finset.eq_empty_of_forall_not_mem fun v member => ?_
+          have := inXs v member
+          rw [empty] at this
+          exact List.not_mem_nil this
+        rw [none, Finset.sum_empty]
+        exact Nat.zero_le _
+      · simp only at pq
+        rw [if_pos pq]
+        -- The restarted state is a state of the run, so `T` bounds its total.
+        obtain ⟨u, w, step, contained, -, -, -, -, -, rfl⟩ := upgrade
+        obtain ⟨pre', post', same⟩ := Run.contains_split run step (restIn contained)
+        have postTotals := totals (pre'.snoc step) post' same.symm (by decide)
+        have carry : (post.exitBalanceToConsume (by decide)).toNat ≤ exitCapAt config preset T :=
+          exitChurnLimit_le_exitCapAt order postTotals (by
+            simpa [exitChurnLimit, show Fork.glamsterdam ≤ Fork.pq from by decide] using churn)
+        exact queueSum exitsAfter trace _
+          (fun x member => exitRates x (List.mem_append_right _ member)) carry _ sub inXs
     have consolidationPart := queueSum consolidations consolidationTrace _ consolidationRates
-      consolidationCarryLe (B.filter fun v => ¬ call v ∈ exits) (Finset.filter_subset _ _)
+      consolidationCarryLe ((B.filter fun v => ¬ inBefore v).filter (fun v => ¬ inAfter v))
+      ((Finset.filter_subset _ _).trans (Finset.filter_subset _ _))
       (fun v member => by
-        obtain ⟨inB, notExit⟩ := Finset.mem_filter.mp member
+        obtain ⟨member, notAfter⟩ := Finset.mem_filter.mp member
+        obtain ⟨inB, notBefore⟩ := Finset.mem_filter.mp member
         rcases List.mem_append.mp (callIn v inB) with inExits | inConsolidations
-        · exact absurd inExits notExit
+        · rcases List.mem_append.mp inExits with inBefore' | inAfter'
+          · exact absurd inBefore' notBefore
+          · exact absurd inAfter' notAfter
         · exact inConsolidations)
     have rises := Finset.sum_le_sum (s := B) callRise
     rw [Finset.sum_add_distrib, Finset.sum_const_nat (fun _ _ => rfl), Nat.mul_comm B.card R]
       at rises
+    generalize (if .pq ≤ fork then (capMaxAt preset fork).toNat +
+      epochs * exitCapAt config preset T else 0) = restart at afterPart ⊢
     unfold exitReserveBoundWithin
-    simp only [exitCapAt, consolidationCapAt] at exitPart consolidationPart
+    simp only [exitCapAt, consolidationCapAt] at beforePart consolidationPart
     rw [Nat.mul_add]
     omega
+  generalize (if .pq ≤ fork then (capMaxAt preset fork).toNat +
+    epochs * exitCapAt config preset T else 0) = restart at partB ⊢
   rw [Nat.mul_add]
   omega
 
@@ -1465,7 +1505,11 @@ theorem Run.exitReserveWithin_le_of_runBounded {g : ForkedBeaconState preset} {f
       exitReserveBoundWithin config preset fork
           (UInt64.ofNat (runTotalBound preset start budget epochsMax)) epochs +
         epochs * max 1 (cohortCap config start.load) * preset.MAX_EFFECTIVE_BALANCE.toNat +
-          R * start.load := by
+          R * start.load +
+      (if .pq ≤ fork then (capMaxAt preset fork).toNat +
+          epochs * exitCapAt config preset
+            (UInt64.ofNat (runTotalBound preset start budget epochsMax))
+        else 0) := by
   have fits : runTotalBound preset start budget epochsMax < 2 ^ 64 := by
     have := runTotalBound_le conditions
     have := conditions.tripled
@@ -1497,6 +1541,9 @@ theorem Run.exitReserveWithin_le_of_runBounded {g : ForkedBeaconState preset} {f
   have cohort := Nat.mul_le_mul_right preset.MAX_EFFECTIVE_BALANCE.toNat
     (Nat.mul_le_mul_left epochs (max_le_max_left 1 (cohortCap_mono (config := config) size)))
   have count := Nat.mul_le_mul_left R ((exitCountWithin_le_size source epochs).trans size)
+  generalize (if .pq ≤ fork then (capMaxAt preset fork).toNat +
+    epochs * exitCapAt config preset (UInt64.ofNat (runTotalBound preset start budget epochsMax))
+      else 0) = restart at main ⊢
   omega
 
 end Bound
