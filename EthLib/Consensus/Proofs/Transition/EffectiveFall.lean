@@ -846,8 +846,7 @@ private theorem crossing_fall {z z' : ForkedBeaconState preset}
         (registryLifecycle_advanceSlot early advancedOk).validators i old found
       rw [balanceDrift_upgrades_active upgraded i a aRead
         (by rw [life.activationEpoch activated]; exact activated)
-        fun _ post _ (reached : z' = ⟨.pq, post⟩) _ => by
-          subst reached; exact absurd (Nat.le_refl _) crossed]
+        fun _ reach due => absurd (processUpgrades_reach upgraded reach due) crossed]
       exact Nat.le_add_right _ _
     refine Nat.le_trans (Nat.le_of_eq ?_) (Nat.le_add_right _ _)
     · unfold processUpgrades at upgraded
