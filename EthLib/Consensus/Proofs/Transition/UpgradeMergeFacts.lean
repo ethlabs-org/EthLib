@@ -594,4 +594,91 @@ theorem mergeConsolidationRegistrations_exits {pre merged : BeaconState preset .
       · exact ⟨w, by simpa [BeaconState.putValidator, Array.getElem?_set, same] using wFound, rel⟩
   exact two.of_validators rfl
 
+/-- What the first fold of the merge keeps, with each target a key holder of the start. -/
+private def TargetsRegistered (start : BeaconState preset .hegota)
+    (bt : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) : Prop :=
+  MergeShape start bt.1 ∧ bt.1.validators.data.size = start.validators.data.size ∧
+    ∀ p ∈ bt.2, p.2.toNat < start.validators.data.size ∧
+      ∃ r ∈ (start.validatorPqRegistrations (by decide)).data, r.validatorIndex = p.2
+
+/-- The merge moves each pending consolidation to a new target, or keeps it.
+
+Its source stays. A new target is in the registry and holds a registration before the merge. -/
+theorem mergeConsolidationRegistrations_retarget {pre merged : BeaconState preset .hegota}
+    (ok : mergeConsolidationRegistrations pre = .ok merged) :
+    ∃ g : ValidatorIndex → ValidatorIndex,
+      (merged.pendingConsolidations (by decide)).data =
+        (pre.pendingConsolidations (by decide)).data.map
+          (fun c => { c with targetIndex := g c.targetIndex }) ∧
+      ∀ i, g i = i ∨ ((g i).toNat < pre.validators.data.size ∧
+        ∃ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex = g i) := by
+  unfold mergeConsolidationRegistrations at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨epoch, -, ok⟩ := ok
+  obtain ⟨⟨first, targetOf⟩, firstFold, ok⟩ := ok
+  obtain ⟨second, secondFold, ok⟩ := ok
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
+  subst ok
+  have one : TargetsRegistered pre (first, targetOf) := by
+    refine foldlM_ok_invariant (TargetsRegistered pre) ?_ (b := (pre, []))
+      ⟨.refl pre, rfl, by simp⟩ firstFold
+    intro ⟨b, t⟩ registration ⟨b', t'⟩ held step
+    unfold mergeConsolidationEntry at step
+    dsimp only [TargetsRegistered] at held step ⊢
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals try
+      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at step
+      obtain ⟨rfl, rfl⟩ := step
+    all_goals first
+      | exact held
+      | (simp [throw, throwThe, MonadExceptOf.throw] at step; done)
+      | skip
+    all_goals
+      rename_i _ _ position _ target targetOk keyed _ _ _ sv sourceOk _ _ _ _ inc _ zero set
+      have size := (MergePositions.source_step (e := epoch) sourceOk inc zero set).1
+      have value := (Uint64.ofNatChecked_ok_iff.mp (mapError_ok_iff.mp targetOk)).2
+      refine ⟨held.1.trans (.source_step inc zero set), size.trans held.2.1, fun p member => ?_⟩
+      rcases List.mem_append.mp member with kept | added
+      · exact held.2.2 p (List.mem_filter.mp kept).1
+      · obtain rfl := List.mem_singleton.mp added
+        dsimp only
+        refine ⟨by rw [value, ← held.2.1]; exact position.isLt, ?_⟩
+        -- The target is a key holder: a registration of `b`, which has those of the start.
+        simp only [Bool.not_eq_true', Bool.not_eq_false, List.contains_iff_mem, List.mem_map,
+          List.mem_filter] at keyed
+        obtain ⟨r, ⟨member, -⟩, named⟩ := keyed
+        exact ⟨r, Array.mem_toList_iff.mp member, named⟩
+  have two : MergeShape first second := by
+    refine foldlM_ok_invariant (fun b => MergeShape first b) ?_ (.refl first) secondFold
+    intro b target b' held step
+    unfold setTargetEffectiveBalance at step
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals first
+      | (obtain ⟨_, rfl⟩ := setValidator_ok step
+         exact held.trans (.putValidator _ _ _ _))
+      | (simp [throw, throwThe, MonadExceptOf.throw] at step; done)
+  let g : ValidatorIndex → ValidatorIndex := fun i =>
+    match (targetOf.find? (·.1 == i)).map (·.2) with
+    | some target => target
+    | none => i
+  obtain ⟨vs, bs, rfl⟩ := one.1.trans two
+  refine ⟨g, ?_, fun i => ?_⟩
+  · dsimp only
+    congr 1
+    funext c
+    simp only [g]
+    split <;> rename_i found <;> simp [found]
+  · simp only [g]
+    split
+    · rename_i target lookup
+      obtain ⟨p, hit, rfl⟩ := Option.map_eq_some_iff.mp lookup
+      exact .inr (one.2.2 p (List.mem_of_find?_eq_some hit))
+    · exact .inl rfl
+
 end EthLib.Consensus
