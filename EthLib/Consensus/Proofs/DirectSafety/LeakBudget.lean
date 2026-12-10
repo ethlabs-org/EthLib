@@ -113,9 +113,9 @@ private theorem active_sum_eq (x : ForkedBeaconState preset) (indexable : x.stat
     ((getActiveValidatorIndices x.state (getCurrentEpoch x.state)).map fun i => f i.toNat).sum =
       ∑ n ∈ ((getActiveValidatorIndices x.state (getCurrentEpoch x.state)).map
         UInt64.toNat).toFinset, f n := by
-  -- Before PQ there are no attester records to repeat.
+  -- Before PQ the sorted registry scan needs no attesting-set invariant.
   have sorted := getActiveValidatorIndices_sorted_of_indexable indexable
-    (BeaconState.attesterRecordsUnique_of_lt early _) (getCurrentEpoch x.state)
+    (AttestingSetsWellFormed.of_lt early _).nodup (getCurrentEpoch x.state)
   -- Strictly increasing positions are distinct.
   have unique : ((getActiveValidatorIndices x.state (getCurrentEpoch x.state)).map
       UInt64.toNat).Nodup :=
@@ -134,7 +134,7 @@ private theorem active_position (x : ForkedBeaconState preset)
   obtain ⟨i, inside, rfl⟩ := List.mem_map.mp (List.mem_toFinset.mp member)
   -- Before PQ an index counts when its validator is active.
   simpa only [isAttestingAtFork_of_lt early] using
-    (mem_getActiveValidatorIndices_of_indexable indexable).mp inside
+    (mem_getActiveValidatorIndices_of_indexable indexable (.of_lt early _)).mp inside
 
 /-- The charge of an unslashed active key: a multiple of its slack and debits, plus the rest. -/
 private theorem keyLoss_le_budget {g x y : ForkedBeaconState preset}
@@ -211,7 +211,7 @@ theorem lossCorrection_le_leakBudget {g x y : ForkedBeaconState preset}
         (events.map fun e => coverageDelta false e.before e.after i.toNat).sum := by
     intro i member
     obtain ⟨v, found, active⟩ :=
-      (mem_getActiveValidatorIndices_of_indexable xIndexable).mp member
+      (mem_getActiveValidatorIndices_of_indexable xIndexable (.of_lt xEarly _)).mp member
     rw [isAttestingAtFork_of_lt xEarly] at active
     cases slashed : v.slashed
     · have bound := keyLoss_le_budget shared tail supported twoSlots bands replayed i.toNat v found
