@@ -1761,13 +1761,15 @@ theorem reservedFrame_initial {g x : ForkedBeaconState preset}
     (atPq : .pq ≤ x.fork → ∀ (i : Nat) (v : Validator), x.state.validators.data[i]? = some v →
       ∀ epoch, (epoch = getCurrentEpoch x.state ∨ epoch = getPreviousEpoch x.state) →
       isActiveValidator v epoch = true →
-      isAttestingAtFork x.state (UInt64.ofNat i) v epoch = true) :
+      isAttestingAtFork x.state (UInt64.ofNat i) v epoch = true)
+    -- From PQ each attesting key is active; `Run.attestingSetsWellFormed` gives it.
+    (sets : AttestingSetsActive x.state) :
     ∃ owned : Ownership, OwnedInitial x high owned ∧
       ReservedFrame (config := config) (checks := checks) x high rounding x x
         (getCurrentEpoch x.state) (getCurrentEpoch x.state)
         (initialTags (x.state.pendingConsolidations electraX).data.toList) owned owned ∧
       EndpointCoverAll x x owned ∧ FutureEffectiveCover x x owned := by
-  obtain ⟨_, rfl, initial, reserve⟩ := initialOwnership_exists shared genesis high atPq
+  obtain ⟨_, rfl, initial, reserve⟩ := initialOwnership_exists shared genesis high atPq sets
   have queueEq : pendingQueue x = (x.state.pendingConsolidations electraX).data.toList := by
     simp only [pendingQueue, electraX, ↓reduceDIte]
   have erasure : QueueErasure (initialTags (x.state.pendingConsolidations electraX).data.toList)
