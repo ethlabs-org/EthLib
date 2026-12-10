@@ -56,8 +56,10 @@ structure RunHolds (config : Config) (start : RunStart) (budget startEpoch : Nat
   /-- From Heze and before PQ, each registered validator has execution credentials and no exit.
   -/
   registrations : ∀ heze : .hegota ≤ fork, fork < .pq → RegisteredValidatorsEligible state heze
-  /-- From PQ, each member of the attesting sets is in the registry. -/
-  inRange : AttestingSetsInRange state
+  /-- From PQ the attesting sets are well formed. -/
+  sets : AttestingSetsWellFormed state
+  /-- From PQ the candidate count of each set is at most the registry. -/
+  setsCounted : AttestingSetsCounted state
   /-- From PQ the ring holds exactly the sets of the window around the current epoch. -/
   ring : RingHolds state (getCurrentEpoch state).toNat
 
@@ -69,7 +71,8 @@ theorem RunHolds.toChainHolds {start : RunStart} {budget startEpoch : Nat} {fork
     ChainHolds config start BlockStep.zero budget startEpoch 0 state := by
   refine ⟨holds.started, holds.invariant, holds.shaped, holds.wellFormed, holds.resolved,
     holds.early, holds.voted, Nat.zero_le _, ?_, ⟨0, 0, ?_⟩, holds.exiting, holds.queued,
-    holds.flagged, holds.registrations, holds.inRange, holds.ring⟩
+    holds.flagged, holds.registrations, holds.sets, holds.setsCounted,
+    holds.ring⟩
   · rw [RunStart.afterChain_zero]
     exact holds.bounded
   · -- Before any block, the chain has charged nothing.
@@ -103,7 +106,8 @@ private theorem RunHolds.of_chainHolds {start : RunStart} {budget startEpoch blo
   rw [RunStart.afterChain_zero] at bounded
   exact ⟨holds.started, holds.invariant, holds.shaped, holds.wellFormed, holds.resolved,
     holds.early, holds.voted, bounded, quietCurrent, quiet, holds.exiting, holds.queued,
-    holds.flagged, holds.registrations, holds.inRange, holds.ring⟩
+    holds.flagged, holds.registrations, holds.sets, holds.setsCounted,
+    holds.ring⟩
 
 /-- At the end of each epoch of a run, the signers hold at most the active balance.
 
@@ -318,7 +322,8 @@ private theorem advanceSlotsAcross_run
         ∀ cached, processSlot f.state = .ok cached → EpochDrawsEnd config checks cached) ∧
       (∀ advanced, advanceSlot config checks f.state = .ok advanced →
         ∀ upgrading, UpgradesPass config checks ⟨f.fork, advanced⟩ upgrading →
-          upgradeDue config upgrading = true → UpgradeDrawsEnd upgrading) ∧
+          upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
+            UpgradeDrawsEnd upgrading) ∧
       (.glamsterdam ≤ f.fork → Serialization.Ssz.SszType.Sized f.state) ∧
       PqUpgradeOkAt config checks f ∧
       ((f.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 → f.fork < .pq))
@@ -326,7 +331,7 @@ private theorem advanceSlotsAcross_run
       obtain ⟨stepSigners, stepDraws, stepUpgradeDraws, stepSized, stepPqOk, stepEarly⟩ := ahead
       obtain ⟨next, nextOk⟩ := RunHolds.advanceSlotAcross_exists_ok conditions fits holds
         stepSized stepWithin stepSigners stepEarly consolidation stepDraws
-        (fun a ao u p d _ => stepUpgradeDraws a ao u p d) stepPqOk stepLimit
+        stepUpgradeDraws stepPqOk stepLimit
       exact ⟨next, nextOk, RunHolds.of_advanceSlotAcross conditions fits holds stepWithin
         stepSigners stepEarly delays consolidation nextOk⟩)
     count holds within (fun steps below reached reachedOk =>
@@ -492,7 +497,8 @@ theorem runHolds_emptyGenesisState {fork : Fork} (before : fork < .altair) (star
       -- Before Altair a state has no flags.
       flagged := fun altair => (notAltair altair).elim
       registrations := fun heze => (notAltair (Nat.le_trans (by decide) heze)).elim
-      inRange := .of_lt (Nat.lt_trans before (by decide)) _
+      sets := .of_lt (Nat.lt_trans before (by decide)) _
+      setsCounted := .of_lt (Nat.lt_trans before (by decide)) _
       ring := .of_lt (Nat.lt_trans before (by decide)) _ _ }
   · exact ⟨rfl, fun altair => (notAltair altair).elim, fun altair => (notAltair altair).elim,
       fun _ member => by simp [emptyGenesisState] at member,
