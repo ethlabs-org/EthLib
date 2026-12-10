@@ -40,7 +40,6 @@ sets the public proof forms for the port of executable mirror `e30a7c017`.
 They divide the PQ flag gain by the previous attesting set balance, floored at one increment.
 `_of_lt_pq` keeps its statement with 54 flag weight and the current active balance.
 The two forms keep their premises, loss bound and base-reward read.
-[Ruling r1033](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7595507822) accepts the form pending review by 9762.
 
 ## Fork choice counts the current core at PQ
 
