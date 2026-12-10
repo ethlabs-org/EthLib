@@ -47,7 +47,8 @@ Spec `6a1619b43` divides previous-epoch flag participation by the total stake of
 A lighter current orbit cannot raise the previous epoch's reward share above one.
 This changes the flag share, not the all-active-stake input to the base reward.
 The Beacon API uses the same denominator for ideal flag rewards.
-The PQ wrapper bounds and retirement of the signers scenario are separate R4c2 work.
+The 1,894-epoch mainnet wrapper derives the flag numerator from the cached floor and registry budget.
+At PQ it uses the previous flag allowance for issuance only.
 
 [Ruling r1024](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7593611080)
 sets the public proof forms for the port of executable mirror `e30a7c017`.
@@ -574,11 +575,20 @@ These transition laws change statement at PQ (R3, r728–r731, `work/fradamt/pq-
   - at the state after the scores, `OrbitHeadFit`, `OrbitScaleFit` and `BaseRewardRoom`, and the PQ rewards fit. `head` no longer carries `PrevSetStakeWithin` (r977): the rewards totality reads `MeasuredParticipationLeActive`, which the core derives from `active`, `weighed` and `kept` after carrying the reads across justification and the scores (`rewardReads_congr`).
   - the core entry budget within `MAX_EFFECTIVE_BALANCE_PQ` (`coreEntry`, which a run proves, below), and two bounds on states inside the epoch, as `keys` and `syncEnds` already read: that maximum, one consolidation churn and the effective balances fit before the update (`movedRoom`, **open**, route below), and the payload-committee draws end on the state after the update (`ptcEnd`).
   The pending consolidations move balances only (`decreaseBalance`, `increaseBalance`), so they keep the registry and its effective-balance sum at every fork (`processPendingConsolidations_validators`, private). The PQ arm of `processPendingConsolidations_effectiveSupply_eq`, `≤ sum + passMoved`, is weaker than the truth since the freeze left (297e4786); no bound on the sum after the consolidations is assumed.
-  The supply room widens by the smaller orbit bound, `min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget)`: the core proves the count form (`supply_le_of_head`) and the root form (`supply_le_of_head_root`, its fit from `head`'s sets and `OrbitScaleFit` and the summed effective balances) and keeps the smaller (r980). No new open assumption enters at the epoch.
+  With zero signer slack, the supply room widens by the smaller orbit bound, `min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget)`: `supply_le_of_head` proves the count form and `supply_le_of_head_root` the root form (its fit from `head`'s sets and `OrbitScaleFit` and the summed effective balances), and the smaller is kept (r980).
+  From r1045 `processEpoch_total_of_pq` reads the slack forms of both bounds instead (Signer slack, below).
   **Fork flag weights ([r1042](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7596874395), EpochElectra reviewed CLEAN at `3c28fde89`):** `PqEpochInputs.rewardsFit` reads weight 27, and `numerator` gives `PqFlagNumeratorFits` at the state after the scores.
   `PqRunInputs.epochInputs` carries the cached bound across justification and the inactivity updates because neither changes the flag or balance reads.
   On mainnet `PqFlagNumeratorFits.of_mainnet_floor` bounds the numerator by 17,892,589,705,217,998,848 at a floor of 13 ETH, a budget of `2^57` Gwei and a cap of 8,192 ETH.
-  From PQ the supply room of `processEpoch_total_of_pq` charges `pqEpochIssuance`, as `supply_le_of_head` does; before PQ the core keeps `epochIssuance`.
+  With zero signer slack, the supply room of `processEpoch_total_of_pq` charged `pqEpochIssuance`, as `supply_le_of_head` does; r1045 replaces it with `pqSlackIssuance` (below), and before PQ the core keeps `epochIssuance`.
+  **Signer slack (r1045, form [#14/7597324197](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7597324197), accepted in r1045a [#14/7597359820](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7597359820)):** `processEpoch_total_of_pq` no longer takes `kept`, the bound of each flag's previous signers by the active total, which the run cannot supply (r1022a).
+  It takes `ParticipatingWithin config state _ slack` instead: those signers outweigh the reward curve (`getBaseRewardTotal`) by at most `slack`, which the run caches at 19,456 ETH (r1025a).
+  Its `supply` room reads that curve: `pqSlackIssuance curve slack` plus the smaller of `orbitIssuance count bound` and `orbitIssuanceRootSlack scale budget slack curve`.
+  Both add the slack's increments, rounded up, at the curve's rate, so the ordinary issuance is `(BRF · (√curve + 2) + ⌈slack⌉ · per(curve)) · 56/64`; at zero slack they are `pqEpochIssuance curve` and `orbitIssuanceRoot`.
+  On mainnet, at the 2^57 budget, the 13 ETH floor and a slack of 19,456 ETH, the root term is `scale · 30,814,898,240` Gwei, as `scaledOrbitRoot_le_pqEpochEnd_mainnet` has it.
+  `supply_le_of_head_slack` and `supply_le_of_head_root_slack` (`Totality/Supply`) prove the two bounds; the existing `supply_le_of_head` and `_root` keep their statements, and their private cores now take the priced bound of each flag.
+  `processEpoch_total_of_electra` keeps its statement.
+  `PqRunInputs.epochInputs` (RunStep) and the `ChainHolds` accounting move to the slack forms (R4c2).
   **The run (item 4, r937, r987):** `processEpoch_exists_ok_of_run` takes `scale count bound` and `PqRunInputs` when `.pq ≤ fork`.
   Its `fit` field reads `RewardsFitRoot` with zero slack; `rewardsFitRoot_pqChainMainnet` proves it for the mainnet chain start.
   The run still takes the horizon and ceiling at the fork cap, the supply room with the orbit charge, and the epoch inputs it cannot supply (the sets, `head`, `rewardsFit`, `movedRoom`).
@@ -711,7 +721,7 @@ Retired or changed by the port of the base reward total and the handover (r614, 
     In the [executed reward-step fixture](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7593859676), 4,350 previous core signers of 8,192 ETH exit and a 32 ETH signer remains.
     With no orbit and all flags set, the balances rise by 11,155,596,014,387 Gwei, exceeding the proposed ordinary and orbit allowances together by 246,300,010,291 Gwei.
     This is a reward step on constructed inputs, not a run from genesis.
-    The conditional mainnet arithmetic gives 1,894 epochs (60,640 blocks); the end-to-end wrapper is not yet proved on this mirror.
+    The conditional mainnet wrapper proves slot advancement through 1,894 epochs (60,640 block slots).
     At `2^57` Gwei, PQ block flag weight including the orbit is 34,060,912,696,096,832; division by 448 gives 76,028,822,982,359 Gwei, 177,017,641 below the 76,029 ETH cap.
     The cached epoch-end floor and participation allowance add no block charge.
 
@@ -726,7 +736,7 @@ Retired or changed by the port of the base reward total and the handover (r614, 
     A PQ epoch charges 6,074,254,013 Gwei for ordinary rewards: its weight of 2,721,265,797,544 divided by 448, rounded up.
     At the maximum registry load of 21,004,288, the PQ departure allowance is 43,530,982,925,533,184 Gwei for the chain, not for each epoch.
     With both PQ charges and one transient block reserve, the mixed-run calculation leaves 26,285,928,305,142,194 Gwei under the supply-ratio ceiling at 6,500 epochs.
-    These figures check the arithmetic; the mixed-run wrapper still needs its Lean proof.
+    `blockStep_covers_mainnet` selects the envelope by the last fork of the block history.
 
     The three public reward totality forms take `PqFlagNumeratorFits` only from PQ; `of_mainnet_floor` derives it from the cap, registry budget and 13 ETH floor.
     `processRewardsAndPenalties_total_of_root` needs `ParticipatingWithin` only before PQ; the 19,456 ETH allowance at PQ bounds issuance, not reward execution.
@@ -737,6 +747,11 @@ Retired or changed by the port of the base reward total and the handover (r614, 
     At the 13 ETH floor the extra ordinary issuance is at most 9,555,894,656 Gwei, compared with 5,907,328 Gwei at 34 million ETH.
     The ordinary charge of 30,814,898,240 Gwei exceeds the existing charge by 6,518,894,144 Gwei per epoch.
     Including that excess alongside the orbit allowance leaves 13,466,601,837,056 Gwei at 1,894 epochs; 1,895 misses by 597,213,061,184 Gwei.
+    `processSlotsAcross_exists_ok_of_chain_pqMainnet` derives `PqEpochsOpen` at each cached boundary, both in the block history and in the final slot advance.
+    `ScenarioEnds` keeps the legacy signer condition only before PQ.
+    From PQ it requires the candidate stake floor, the absolute 13 ETH floor and `PreviousActiveWithin` at 19,456 ETH.
+    Only the candidate floor also applies before and after each PQ block.
+    Supply and shared potential use the same extra epoch allowance: 10,884,609,863,680 Gwei for the orbit plus 6,518,894,144 Gwei for the ordinary excess.
     The scaled-orbit root also counts the excess before scaling: the per-scale ceiling is 30,814,898,240 Gwei.
     The absolute 13 ETH floor at cached PQ epoch ends bounds the checked numerator; active stake on mainnet is about 34 million ETH.
     A positive orbit candidate count already implies at least 16 ETH under the candidate floor, so only a zero count needs the absolute term.

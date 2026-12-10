@@ -369,9 +369,12 @@ structure PqRunInputs (config : Config) (checks : SignatureChecks) (start : RunS
   fit : RewardsFitRoot preset config (capMaxAt preset fork).toNat budget start.scores 0
   horizon : epochs ≤ preset.horizon config start.scores (capMaxAt preset fork).toNat
   half : preset.rewardsCeiling budget (capMaxAt preset fork).toNat < 2 ^ 63
-  orbitRoom : start.supply + epochs * preset.epochIssuanceBeforeAltair budget +
-    preset.pqEpochIssuance budget +
-      min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) < 2 ^ 63
+  orbitRoom : ∃ slack, ParticipatingWithin config state (Nat.le_trans (by decide) pq) slack ∧
+    ∀ curve, getBaseRewardTotal config state = .ok curve →
+      start.supply + epochs * preset.epochIssuanceBeforeAltair budget +
+        preset.pqSlackIssuance curve.toNat slack +
+        min (orbitIssuance count bound) (orbitIssuanceRootSlack preset scale budget slack
+          curve.toNat) < 2 ^ 63
   inRange : AttestingSetsInRange state
   nodup : AttestingSetsNodup state
   ring : RingHolds state (getCurrentEpoch state).toNat
@@ -446,7 +449,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
     -- The draws end.
     --
     -- The run assumes both.
-    (signers : SignersWithinActive state) (draws : EpochDrawsEnd config checks state)
+    (signers : fork < .pq → SignersWithinActive state) (draws : EpochDrawsEnd config checks state)
     -- Before Altair, the epoch is within the epoch limit.
     (limit : fork < .altair → (getCurrentEpoch state).toNat ≤ preset.epochLimitBeforeAltair)
     -- From PQ the epoch reads the PQ inputs, with an open rewards fit at the budget.
@@ -571,16 +574,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
         have penalty := Preset.largestEffectiveBalance_mul_lt_of_le_horizon inputs.fit.scorePenalty
           (Nat.succ_le_of_lt short)
         rw [Nat.mul_succ, ← Nat.add_assoc] at penalty
-        have supplyPq : balanceSum state + pendingDepositSum state +
-            preset.pqEpochIssuance total.toNat +
-              min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) <
-            2 ^ 63 := by
-          have := holds.supply_le_of_le le
-          have : preset.pqEpochIssuance total.toNat ≤ preset.pqEpochIssuance budget := by
-            unfold Preset.pqEpochIssuance
-            gcongr
-          have := inputs.orbitRoom
-          omega
+        obtain ⟨_, participating, supplyPq⟩ := inputs.orbitRoom
         exact processEpoch_total_of_pq pq (inputs.epochInputs conditions holds draws)
           conditions.positive
           conditions.configPositive conditions.roots conditions.bands
@@ -592,9 +586,12 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
           shaped.inactivityScoresMatch shaped.capped
           summedLe tripled funded (holds.scores _)
           scoreRoom active (fun flagIndex => ⟨indices flagIndex, listed flagIndex, weighed flagIndex⟩)
-          (fun flagIndex => (signers total active).2 altair flagIndex _ _ (listed flagIndex)
-            (weighed flagIndex))
-          supplyPq invariant.ordered invariant.settled
+          participating
+          (fun curve read => by
+            have := supplyPq curve read
+            have := holds.supply_le_of_le le
+            omega)
+          invariant.ordered invariant.settled
           (ceiling := start.ceilingAt preset budget elapsed + 1) (by omega) (holds.queue electra)
           (fun validator member set => (holds.exits validator member set).trans (Nat.le_succ _))
           (by omega) conditions.minimum conditions.maximum exitCarried depositCarried
@@ -614,7 +611,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
         (fun validator member => capBoundAt_of_lt_pq early validator ▸ shaped.capped validator member)
         summedLe tripled funded (holds.scores _)
         scoreRoom active (fun flagIndex => ⟨indices flagIndex, listed flagIndex, weighed flagIndex⟩)
-        (fun flagIndex => (signers total active).2 altair flagIndex _ _ (listed flagIndex)
+        (fun flagIndex => (signers beforePq total active).2 altair flagIndex _ _ (listed flagIndex)
           (weighed flagIndex))
         supply invariant.ordered invariant.settled
         (ceiling := start.ceilingAt preset budget elapsed + 1) (by omega) (holds.queue electra)
