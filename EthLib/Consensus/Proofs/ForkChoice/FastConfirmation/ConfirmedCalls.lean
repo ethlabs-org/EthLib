@@ -216,7 +216,7 @@ theorem Execution.lt_two_mul_honest_supportersOf_of_isOneConfirmed
       .ok participants)
     (confirmed : ((e.world n).state u).isOneConfirmed config (optimistic n) head balanceSource
       (((e.world n).state u).tallyVotes balanceSource) root = .ok true)
-    (supportersIn : ∀ v ∈ ((e.world n).state u).supportersOf config balanceSource ⟨root, .pending⟩,
+    (supportersIn : ∀ v ∈ ((e.world n).state u).supportersOf balanceSource ⟨root, .pending⟩,
       v ∈ participants)
     (aligned : EffectiveBalancesAligned balanceSource)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
@@ -225,7 +225,7 @@ theorem Execution.lt_two_mul_honest_supportersOf_of_isOneConfirmed
       config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat 100) :
     maximumSupport.toNat + proposerScore.toNat <
       discount.toNat + 2 * stake (fun v => balanceAt balanceSource v.toNat)
-        {v ∈ ((e.world n).state u).supportersOf config balanceSource ⟨root, .pending⟩ | v ∈ J} :=
+        {v ∈ ((e.world n).state u).supportersOf balanceSource ⟨root, .pending⟩ | v ∈ J} :=
   Store.lt_two_mul_honest_supportersOf_of_counted within slotOk blockOk parentOk boostOk
     firstOk lastOk maximumOk discountOk adversaryOk rangeOk participantsOk confirmed supportersIn
     -- The store-level form of Lemmas 4 and 3 assumes that no known equivocator is honest.
@@ -241,7 +241,7 @@ PQ `get_equivocation_score` filters the known equivocators by those indices. -/
 private theorem voters_of_adversarialWeight {store : Store preset fork} {head root : Root}
     {source : BeaconState preset fork} {adversary : Gwei}
     (read : store.getAdversarialWeight config head source root = .ok adversary) (pq : .pq ≤ fork) :
-    ∃ indices, store.getForkChoiceIndices config source pq = .ok indices := by
+    ∃ indices, getForkChoiceIndices source pq = .ok indices := by
   obtain ⟨_, _, _, _, -, -, -, -, range⟩ := Store.getAdversarialWeight_eq_ok read
   obtain ⟨_, _, -, score⟩ := Store.computeAdversarialWeight_eq_ok range
   simp only [Store.getEquivocationScore, Store.getEquivocationScoreOf, pq, ↓reduceDIte,
@@ -1388,10 +1388,6 @@ structure StepCtx {g : ForkedBeaconState preset}
   -- Four attesting sets at the PQ cap fit the window weight in a Gwei value.
   pqFits : .pq ≤ fork →
     4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat < 2 ^ 64
-  -- From PQ the reads of fork choice succeed in honest justified states.
-  --
-  -- It is an assumption on the run.
-  forkChoiceReads : .glamsterdam ≤ fork → CheckpointForkChoiceReads (e := e) limit
   -- From PQ the near receivers' committee windows read, an open assumption on the run.
   windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n,
     ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit
@@ -1826,10 +1822,10 @@ theorem walk_holds [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset 
   have discountLe := UInt64.le_iff_toNat_le.mp
     (Store.computeEmptySlotSupportDiscount_le blockOk parentOk firstOk lastOk maximumOk
       discountOk (blocksLe _ _ blockFound))
-  obtain ⟨v, supporter, honest⟩ : ∃ v ∈ ((e.world n).state u).supportersOf config source
+  obtain ⟨v, supporter, honest⟩ : ∃ v ∈ ((e.world n).state u).supportersOf source
       ⟨after.confirmedRoot, .pending⟩, v ∈ J := by
     by_contra absent
-    have empty : {v ∈ ((e.world n).state u).supportersOf config source
+    have empty : {v ∈ ((e.world n).state u).supportersOf source
         ⟨after.confirmedRoot, .pending⟩ | v ∈ J} = ∅ := by
       apply Finset.eq_empty_iff_forall_notMem.mpr
       intro v member
@@ -2067,9 +2063,11 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
   have drift := (Execution.windowMarginDriftNear_of_runDriftReserve ctx.anchored ctx.start
     ctx.anchorSlot ctx.sound ctx.slots ctx.positive (by have := ctx.parameters.roots; omega)
     ctx.roots ctx.unslashed ctx.bounded forkWindow ctx.caller nBound sourceOk onChain
-    runReserve (fun pq w hw k st bound read =>
-      (ctx.forkChoiceReads (Nat.le_trans (by decide : Fork.glamsterdam ≤ .pq) pq)
-        w hw k st bound read pq).1)).resolve_right collision
+    runReserve (fun _ w hw k _ _ read =>
+      (e.reachable (fun a ha => (ctx.start a ha) ▸ Store.Reachable.anchor ctx.anchored) k w hw)
+        .forkChoiceBalances_of_checkpointState ctx.ringWindow (fun pq =>
+          pre.ringHolds (ctx.ringWindow pq).1 (ctx.ringWindow pq).2
+            (.of_lt (by rw [ctx.genesis.phase0]; decide) _ _)) read)).resolve_right collision
   have within := source_within ctx nBound sourceOk parentOk onChain.1
   have noCollision := fun h => collision (collisionAt h)
   have twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat := UInt64.lt_iff_toNat_lt.mp ctx.long
@@ -2162,7 +2160,6 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
   -- The member's step at time T.
   rcases Execution.honestHeadsCover_of_viableAt
       (room := ctx.room) (ringWindow := ctx.ringWindow)
-      (nextReads := fun gloas => checkpointNextReads_of_reads ((ctx.forkChoiceReads gloas).mono hT))
       (windowsRead := fun gloas => (ctx.windowsRead gloas _ _ _).mono hT)
       (voterTotals := fun pq w hw j st hj => ctx.voterTotals pq w hw j st (hj.trans hT))
       (counts := fun pq => (ctx.counts pq _ _ _ _).mono hT)
@@ -2277,8 +2274,7 @@ theorem walkMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store 
       ctx.anchorGenesis ctx.parameters ctx.genesis ctx.heldEarly ctx.enough ctx.included
       ctx.ceiling ctx.scoreFits ctx.weights ctx.supply ctx.caller upToDate slotOk beginOk timeEq
       headOk inputs walked recent realizedHead startCovers holds T low high covers
-      ctx.room (fun pq => (ctx.ringWindow pq).seedLookahead ctx.exitWindow)
-      ctx.forkChoiceReads).resolve_right
+      ctx.room (fun pq => (ctx.ringWindow pq).seedLookahead ctx.exitWindow)).resolve_right
       (not_or.mpr ⟨collision, not_or.mpr ⟨historical, not_or.mpr ⟨heldEvidence, cross⟩⟩⟩)
   -- The start's recent historical root, from the call invariant at the start.
   obtain ⟨epoch, -, -, startEpoch, epochOk, -, -, startEpochOk, recentStart, -⟩ := checked
