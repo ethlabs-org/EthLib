@@ -96,6 +96,9 @@ def replayRewards {fork : Fork} (pre : BalanceReplay preset fork) :
   let ordinary ← rewardPasses config pre.1
   let inactivity ← getInactivityPenaltyDeltas config pre.1
   if .altair ≤ fork then
+    -- From PQ each flag's deltas are scaled for the orbit, as the pass applies them.
+    let ordinary ← if pq : .pq ≤ fork then ordinary.mapM (scaleOrbitDeltas pre.1 pq)
+      else pure ordinary
     let pre ← ordinary.foldlM (fun pre deltas => replayDeltas .penalties deltas pre) pre
     replayDeltas .inactivity inactivity pre
   else
@@ -118,12 +121,6 @@ def epochReplayAction {fork : Fork} (stage : EpochStage) (pre : BalanceReplay pr
     else pure pre
   -- The rewards record their protocol-computed limit.
   | .rewards => replayRewards (config := config) pre
-  -- From PQ the reserve rewards record the reserve issuance, which is zero before PQ.
-  | .reserveRewards =>
-    if pq : .pq ≤ fork then
-      recordBalance .reserve (fun s => pure (preset.reserveIssuanceAt config s, 0))
-        (processReserveRewards config · pq) pre
-    else pure pre
   -- Registry updates change no balance and record nothing.
   | .registry => carryBalance (processRegistryUpdates config) pre
   -- The slashings record their protocol-computed limit.
@@ -146,8 +143,6 @@ def epochReplayAction {fork : Fork} (stage : EpochStage) (pre : BalanceReplay pr
       return (consolidated, pre.2 ++
         [⟨.consolidations, ⟨fork, pre.1⟩, ⟨fork, consolidated⟩, moved, moved⟩])
     else pure pre
-  -- From PQ the seat pass keeps every balance, so it records nothing.
-  | .seats => carryBalance (EpochStage.action config checks .seats) pre
   -- A stage that is absent at the fork, or that runs after the payments, leaves the pair unchanged.
   | _ => pure pre
 
@@ -386,21 +381,43 @@ private theorem replayRewards_altair {fork : Fork} (altair : .altair ≤ fork)
       Except.pure, Except.ok.injEq] at ok
     subst t
     exact ⟨events, by simp only [replayRewards, genesis, ↓reduceIte]; rfl⟩
-  · simp only [processRewardsAndPenalties, genesis, altair, ↓reduceIte, ↓reduceDIte,
-      bind_ok_iff, List.foldlM_append, List.foldlM_cons, List.foldlM_nil,
-      bind_pure] at ok
-    obtain ⟨ordinary, ordinaryOk, inactivity, inactivityOk, middle, ordinaryApplied,
-      inactivityApplied⟩ := ok
+  · -- The pass applies the flag deltas, scaled from PQ, and then those of inactivity.
+    obtain ⟨ordinary, ordinaryOk, scaled, scaledOk, inactivity, inactivityOk, middle,
+        ordinaryApplied, inactivityApplied⟩ : ∃ ordinary,
+        (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).mapM
+          (getFlagIndexDeltas config s altair) = .ok ordinary ∧
+        ∃ scaled, (if pq : .pq ≤ fork then ordinary.mapM (scaleOrbitDeltas s pq)
+          else pure ordinary) = .ok scaled ∧
+        ∃ inactivity, getInactivityPenaltyDeltas config s = .ok inactivity ∧
+        ∃ middle, scaled.foldlM applyAllDeltas s = .ok middle ∧
+          applyAllDeltas middle inactivity = .ok t := by
+      simp only [processRewardsAndPenalties, genesis, altair, ↓reduceIte, ↓reduceDIte,
+        bind_ok_iff, List.foldlM_append, List.foldlM_cons, List.foldlM_nil,
+        bind_pure] at ok
+      obtain ⟨ordinary, ordinaryOk, ok⟩ := ok
+      refine ⟨ordinary, ordinaryOk, ?_⟩
+      by_cases pq : .pq ≤ fork
+      · simp only [pq, ↓reduceDIte, bind_ok_iff] at ok ⊢
+        exact ok
+      · simp only [pq, ↓reduceDIte, bind_ok_iff, pure, Except.pure] at ok ⊢
+        simpa using ok
     obtain ⟨recorded, ordinaryReplay⟩ := replay_fold_result applyAllDeltas
       (fun pre deltas => replayDeltas .penalties deltas pre)
       (fun s deltas t ok events => replayDeltas_result s t .penalties deltas ok events)
-      ordinary s middle ordinaryApplied events
+      scaled s middle ordinaryApplied events
     obtain ⟨final, inactivityReplay⟩ :=
       replayDeltas_result middle t .inactivity inactivity inactivityApplied recorded
     refine ⟨final, ?_⟩
-    simp only [replayRewards, rewardPasses, genesis, altair, ↓reduceIte, ↓reduceDIte,
-      ordinaryOk, inactivityOk, ordinaryReplay, inactivityReplay,
-      bind, Except.bind]
+    by_cases pq : .pq ≤ fork
+    · simp only [pq, ↓reduceDIte] at scaledOk
+      simp only [replayRewards, rewardPasses, genesis, altair, pq, ↓reduceIte, ↓reduceDIte,
+        ordinaryOk, scaledOk, inactivityOk, ordinaryReplay, inactivityReplay,
+        bind, Except.bind]
+    · simp only [pq, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at scaledOk
+      subst scaledOk
+      simp only [replayRewards, rewardPasses, genesis, altair, pq, ↓reduceIte, ↓reduceDIte,
+        ordinaryOk, inactivityOk, ordinaryReplay, inactivityReplay,
+        bind, Except.bind, pure, Except.pure]
 
 private theorem replay_distinct_exists {α σ ε : Type} {step : σ → α → Except ε σ}
     (key : α → Nat) (Ready : σ → α → Prop)
@@ -802,10 +819,6 @@ structure ReplayedPrefix (config : Config) (checks : SignatureChecks) {fork : Fo
   /-- The limit of the slashings. -/
   limit : Nat
   replay : replayRewards (config := config) (scored, []) = .ok (rewarded, recorded)
-  /-- The events after the reserve rewards: from PQ they add one reserve event. -/
-  reserveRecorded : List (BalanceEvent preset)
-  reserveReplay : epochReplayAction (config := config) (checks := checks) .reserveRewards
-    (rewarded, recorded) = .ok (reserved, reserveRecorded)
   limitOk : delayedSlashingLimit registered = .ok limit
 
 /-- The six stages of an epoch before the pending deposits replay their rewards and slashings. -/
@@ -813,31 +826,8 @@ theorem _root_.EthLib.Consensus.EpochPrefix.replayed {fork : Fork}
     {s reset : BeaconState preset fork} (epoch : EpochPrefix config checks s reset) :
     Nonempty (ReplayedPrefix config checks s reset) :=
   have ⟨recorded, replay⟩ := replayRewards_result _ _ [] epoch.rewardedOk
-  have ⟨reserveRecorded, reserveReplay⟩ : ∃ reserveRecorded,
-      epochReplayAction (config := config) (checks := checks) .reserveRewards
-        (epoch.rewarded, recorded) = .ok (epoch.reserved, reserveRecorded) := by
-    have edge := epoch.reservedOk
-    simp only [EpochStage.Edge] at edge
-    simp only [epochReplayAction]
-    split at edge <;> rename_i h <;> simp only [h, ↓reduceDIte]
-    · exact recordBalance_result edge ⟨_, rfl⟩ .reserve _
-    · rw [← edge]
-      exact ⟨_, rfl⟩
   have ⟨limit, limitOk⟩ := delayedSlashingLimit_result epoch.slashedOk
-  ⟨{ epoch with recorded, limit, replay, reserveRecorded, reserveReplay, limitOk }⟩
-
-/-- The reserve stage of the replay adds only events of the reserve source. -/
-theorem reserveReplay_events {fork : Fork} {pre post : BalanceReplay preset fork}
-    (ok : epochReplayAction (config := config) (checks := checks) .reserveRewards pre =
-      .ok post) :
-    ∃ added, post.2 = pre.2 ++ added ∧ ∀ e ∈ added, e.source = .reserve := by
-  simp only [epochReplayAction] at ok
-  split at ok
-  · simp only [recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨_, -, _, -, rfl⟩ := ok
-    exact ⟨_, rfl, by simp⟩
-  · cases ok
-    exact ⟨[], by simp, by simp⟩
+  ⟨{ epoch with recorded, limit, replay, limitOk }⟩
 
 /-- A successful replay is a trace of the replay over the stages before the payments. -/
 theorem epochBalanceReplay_trace {fork : Fork} {s : BeaconState preset fork}
@@ -872,18 +862,12 @@ private theorem epochReplayAction_of_action {fork : Fork} {k : EpochStage}
   cases k
   case justification | inactivity | registry | eth1Reset =>
     exact ⟨events, epochReplayAction_carried (by simp) edge events⟩
-  case seats => exact ⟨events, carryBalance_result ok events⟩
   all_goals simp only [EpochStage.Edge] at edge
   all_goals simp only [epochReplayAction]
   case rewards => exact replayRewards_result s t events edge
   case slashings =>
     obtain ⟨limit, computed⟩ := delayedSlashingLimit_result edge
     exact recordBalance_result edge ⟨(0, limit), by rw [computed]; rfl⟩ .slashings events
-  case reserveRewards =>
-    split at edge <;> rename_i h <;> simp only [h, ↓reduceDIte]
-    · exact recordBalance_result edge ⟨_, rfl⟩ .reserve events
-    · subst edge
-      exact ⟨events, rfl⟩
   case pendingDeposits | pendingConsolidations =>
     split at edge <;> rename_i h <;> simp only [h, ↓reduceDIte]
     · simp only [edge, bind, Except.bind, pure, Except.pure]
@@ -939,7 +923,7 @@ theorem epochBalanceReplay_result_before {fork : Fork} (s t : BeaconState preset
   have validators : ready.validators = middle.validators :=
     betweenSame.2.1.trans (paidEdge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩)
   have balances : ready.balances = middle.balances :=
-    betweenSame.1.trans (paidEdge.balances_eq ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩)
+    betweenSame.1.trans (paidEdge.balances_eq ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩)
   have updatedEdge := EpochStage.action_cases.mp updatedOk
   change processEffectiveBalanceUpdates ready = .ok updated at updatedEdge
   -- The update reads only the registry and the balances.
@@ -3347,13 +3331,13 @@ private theorem coverage_epoch {fork : Fork} {s : BeaconState preset fork}
   case justification =>
     exact balanceChain_carry (fun _ _ ok => EpochStage.Edge.balances_eq (config := config)
       (checks := checks) (stage := .justification) ok
-      ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩) held step
+      ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩) held step
   case inactivity =>
     split at step
     · rename_i altair
       exact balanceChain_carry (fun _ _ ok => EpochStage.Edge.balances_eq (checks := checks)
         (stage := .inactivity) (by simp only [EpochStage.Edge, altair, ↓reduceDIte]; exact ok)
-        ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩) held step
+        ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩) held step
     · cases step; exact held
   case rewards =>
     obtain ⟨added, events, chain⟩ := replayRewards_chain step
@@ -3371,7 +3355,7 @@ private theorem coverage_epoch {fork : Fork} {s : BeaconState preset fork}
       exact balanceChain_carry (fun _ _ ok => EpochStage.Edge.balances_eq (config := config)
         (checks := checks) (stage := .eth1Reset)
         (by simp only [EpochStage.Edge, before, ↓reduceDIte]; exact ok)
-        ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩) held step
+        ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩) held step
     · cases step; exact held
   case pendingDeposits =>
     split at step
