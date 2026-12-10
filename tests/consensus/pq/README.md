@@ -1,6 +1,6 @@
 # PQ known answers
 
-These cases pin rules of the PQ ring specification (`pq-fast/gloas-min-ring-v2`) that its released vectors do not cover yet.
+These cases pin rules of the PQ orbit specification (`pq-orbit`) that its released vectors do not cover yet.
 `lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify`, `pq-attesting-set-update`, `pq-withdrawals`, `pq-reftests` and the three `pq-*-signature` families.
 
 ## The cases
@@ -67,6 +67,8 @@ Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.s
 - `epoch_processing`: the pending deposit top-up case pins the balance of an existing validator.
 - `epoch_processing`: `tie_rotates_by_seed_within_budget` and `tie_without_budget_keeps_core` pin entry at equal balance.
 - `fork`: `fork_rank_cut_with_ties` pins both upgrade cores to the seed of the upgrade epoch.
+- `fork`: `fork_next_epoch_keeps_core_against_tied_activation` checks that an equal-balance validator activated next epoch cannot win a core seat on rank.
+- `fork`: `fork_next_epoch_keeps_core_against_larger_activation` checks the same rule with a 64 ETH entrant and a 32 ETH incumbent.
 
 The fork-choice tests of `fork_choice/test_upgrade.py` and the two unit tests of `unittests/test_fork_choice_upgrade.py` cross the upgrade or are unit tests, so they are not kept here.
 
@@ -79,14 +81,16 @@ The first leak test gives two cases, the update during the leak and the one afte
 The withdrawal cases follow `test_builder_withdrawable_with_queue_longer_than_a_payload_is_not_overpaid` in `test/pq/unittests/test_exited_builder_withdrawals.py`, one case per call.
 
 - Repository: [`ethlabs-org/consensus-specs`](https://github.com/ethlabs-org/consensus-specs)
-- Branch: `pq-fast/gloas-min-ring`
-- Commit: `a8195ff421d1863dfcca8119d5cde6001b366ace`
+- Branch: `pq-orbit`
+- Commit: `0067c1d0b230c8ff7331807c8918615a0167fd30`
 - leanXMSS: `py-lean-pq` `0.23.0b3`, a beta that uses pruned keys in these tests.
 
-Fixtures that the request layout did not change keep their original source pins.
+Unchanged fixtures keep their original source pins.
 The original ring pin is `bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590`.
 The deposit reference tests use `06c2a06766dfbeb8e28bc5bbcb201c2906a32e56`.
 The rank reference tests use `a8b0e5ed63eca81e03eada2e77130bee3a79f6e1`.
+The wire layout fixtures use `a8195ff421d1863dfcca8119d5cde6001b366ace`.
+The two `fork_next_epoch_keeps_core` cases and the payload attestation and proposer preferences pre-states use the `pq-orbit` pin above.
 
 In a checkout of that commit, link the generator in as a test package, build the specification and run the tests.
 Below, `$ETHLIB` is the root of an EthLib checkout and `$OUT` an empty directory.

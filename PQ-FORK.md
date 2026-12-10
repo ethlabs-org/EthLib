@@ -1,9 +1,22 @@
 # Minimal PQ fork
 
-**Spec pin:** WIP mirror of pq-fast/gloas-min-ring-v2 [d1489dc92](https://github.com/ethlabs-org/consensus-specs/tree/d1489dc92eec10e29cee6a36396e52656879ae1b/specs/_features/pq).
-The executable library follows this pin except for the [store crossing](#fork-choice-rules-across-the-upgrade), which a store of one fork does not state.
+**Spec pin:** `pq-orbit` at [0067c1d0b](https://github.com/ethlabs-org/consensus-specs/tree/0067c1d0b230c8ff7331807c8918615a0167fd30/specs/_features/pq).
+The [store crossing](#fork-choice-rules-across-the-upgrade) is separate from the specification of a store of one fork.
 Entries about seats, the reserve, the freeze or the handover describe `b002504af`.
 The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
+
+## Fork choice counts the current core at PQ
+
+Spec `b9cc5af44` removes the store and epoch-gap check from `get_fork_choice_indices`.
+`getForkChoiceIndices` reads the current core of the balance source, even if the store has caught up.
+The tally, fast confirmation and equivocator weights exclude the orbit.
+Proposer boost and reorg thresholds use the unslashed current core.
+Committees, rewards and the payload timeliness committee still use the full attesting set.
+
+Spec `5c920fa96` ranks the upgrade epoch's candidates once per set computation using the upgrade epoch's seed.
+The next epoch keeps the members of that core who remain candidates and draws its orbit from its own other candidates.
+A validator that first activates in the next epoch cannot enter that core by ranking alone.
+Spec `0067c1d0b` clarifies the displacement docstring and tests the upgrade rule with a larger entrant.
 
 ## Orbit redraw can charge the source's entire orbit stake
 
@@ -48,13 +61,13 @@ At PQ, [`process_justification_and_finalization`](https://github.com/ethlabs-org
 The denominator is the current core balance.
 A nonempty orbit can separate this from the balance of the whole current attesting set: one 32 ETH core member and one 32 ETH orbit member give 32 ETH and 64 ETH respectively.
 
-When the justified epoch `J` precedes the fork epoch `F`, [`get_fork_choice_indices`](https://github.com/ethlabs-org/consensus-specs/blob/77470ef41/specs/_features/pq/fork-choice.md#new-get_fork_choice_indices) returns only the current core, even for an on-time state.
-An orbit-only committee member with 32 ETH adds 32 ETH to the active committee stake and zero to its fork-choice weight in that window.
+Under `b9cc5af44`, fork choice does not distinguish the `J < F` window from later epochs.
+An orbit-only committee member with 32 ETH adds 32 ETH to the active committee stake and zero to its fork-choice weight.
 PQ fast confirmation assumes a Byzantine fraction of core stake among past participants, whether or not justification has reached the fork (r1014).
 A bound on the full set does not suffice: 32 ETH of Byzantine core and 96 ETH of honest orbit give a 25% Byzantine share of the full set and a 100% share of the core.
 This example separates the premises; it is not a counterexample to fast confirmation.
-The core-share form closes the `J < F` gap in the assumptions of TargetCount and ConfirmedCalls.
-Only full fork-choice coverage requires justification to have caught up.
+The core-share form applies on both sides of `J < F` in TargetCount and ConfirmedCalls.
+The fork-choice voter cover now needs the current core regardless of whether justification has caught up.
 
 At `613c2731b`, r999 and r1008 give the following readings of the FFG theorems.
 The two-thirds and one-third indicators compare support to current core balance at PQ and total active balance before PQ (r1011c).
