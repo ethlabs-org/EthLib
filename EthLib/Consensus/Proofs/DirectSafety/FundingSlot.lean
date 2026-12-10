@@ -420,8 +420,8 @@ private theorem funding_slot_upgrades {s t : ForkedBeaconState preset}
     by_cases merge : s.fork = .hegota
     · -- The merge leads the replay with its crossing.
       have notDencun : s.fork ≠ .dencun := by rw [merge]; decide
-      rw [ite_cond_eq_false _ _ (eq_false notDencun), ite_cond_eq_true _ _ (eq_true merge)]
-        at replayed
+      rw [ite_eq_right_of_eq_false _ _ (eq_false notDencun),
+        ite_eq_left_of_eq_true _ _ (eq_true merge)] at replayed
       simp only [pure, Except.pure, Except.ok.injEq] at replayed
       subst replayed
       obtain ⟨fork, state⟩ := s
@@ -448,11 +448,11 @@ private theorem funding_slot_upgrades {s t : ForkedBeaconState preset}
       -- Any other crossing only adds a credit.
       have restLe : (rest.map fundingCredit).sum ≤ (crossings.map fundingCredit).sum := by
         by_cases crossing : s.fork = .dencun
-        · rw [ite_cond_eq_true _ _ (eq_true crossing)] at replayed
+        · rw [ite_eq_left_of_eq_true _ _ (eq_true crossing)] at replayed
           split at replayed <;>
             simp only [pure, Except.pure, Except.ok.injEq] at replayed <;> subst replayed <;> simp
-        · rw [ite_cond_eq_false _ _ (eq_false crossing), ite_cond_eq_false _ _ (eq_false merge)]
-            at replayed
+        · rw [ite_eq_right_of_eq_false _ _ (eq_false crossing),
+            ite_eq_right_of_eq_false _ _ (eq_false merge)] at replayed
           simp only [pure, Except.pure, Except.ok.injEq] at replayed
           subst replayed
           exact Nat.le_refl _
