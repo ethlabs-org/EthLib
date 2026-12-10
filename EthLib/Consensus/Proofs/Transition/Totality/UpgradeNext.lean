@@ -128,11 +128,13 @@ theorem upgradeToPqMerged_exists_ok {pre : BeaconState preset .hegota}
 
 /-- The upgrade to PQ succeeds where the specification does.
 
-The merge succeeds (`mergeConsolidationRegistrations_exists_ok`). The merged upgrade succeeds as
-`upgradeToPqMerged_exists_ok` says, with its registry premises read on the merged state; the merge
-keeps the slot, so the epoch premises read on `pre`. The restart of the departure queues is
-assumed to succeed; on mainnet it cannot fail (PQ-FORK, "The upgrade merges consolidation entries
-first and restarts the departure queues"). -/
+`mergeConsolidationRegistrations_exists_ok` gives success for the merge.
+
+`upgradeToPqMerged_exists_ok` reads its registry premises on the merged state.
+
+The merge keeps the slot, so the epoch premises read on `pre`.
+
+The restart is assumed to succeed, and on mainnet it cannot fail (see PQ-FORK). -/
 theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
     (slots : preset.SLOTS_PER_EPOCH ≠ 0)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
@@ -181,12 +183,17 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
 
 /-- The upgrade to PQ succeeds without a premise on the restart, for capped effective balances.
 
-The restart needs room for the first exit epoch after the upgrade epoch, a nonzero exit churn
-quotient and a total active balance (`restartDepartureQueues_exists_ok`). With every effective balance of
-`pre` at most `MAX_EFFECTIVE_BALANCE_PQ`, the merge keeps that bound
-(`mergeConsolidationRegistrations_keeps`) and the upgrade keeps each effective balance, so the total
-is at most `MAX_ACTIVE_VALIDATORS` records of that bound. On mainnet that product is `2^14`
-records of 8,192 ETH, or 8,192 · 10^9 Gwei each: 134,217,728,000,000,000 Gwei, below `2^57`. -/
+The restart needs epoch room, a nonzero exit churn quotient and a total active balance.
+
+See `restartDepartureQueues_exists_ok` for the exact conditions.
+
+The merge preserves the PQ cap bound on effective balances.
+
+The upgrade keeps each effective balance, so `MAX_ACTIVE_VALIDATORS` bounds the count.
+
+On mainnet `2^14` records of at most 8,192 ETH total at most 134,217,728,000,000,000 Gwei.
+
+That is below `2^57`. -/
 theorem upgradeToPq_exists_ok_of_capped {pre : BeaconState preset .hegota}
     (slots : preset.SLOTS_PER_EPOCH ≠ 0)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)

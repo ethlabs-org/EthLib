@@ -8,9 +8,11 @@ public import EthLib.Consensus.Transition.Requests
 /-!
 # The consolidation entries at the PQ fork
 
-Heze lets a validator register, in place of a key, PQ data that names a target by its BLS public
-key. The upgrade to PQ consolidates each such validator into its target, with no churn, and
-removes every consolidation entry, as the [fork specification] (fork.md :145–206) states.
+In Heze a validator can register a BLS public key as its target instead of a PQ key.
+
+The PQ upgrade consolidates each such validator into its target without churn.
+
+It removes every consolidation entry (see the [fork specification], fork.md :145–206).
 
 [fork specification]: https://github.com/ethlabs-org/consensus-specs/blob/fa80959a1/specs/_features/pq/fork.md#new-merge_consolidation_registrations
 -/
@@ -23,9 +25,11 @@ open Base Uint64
 
 variable {preset : Preset}
 
-/-- One pass of the first loop of `merge_consolidation_registrations` (fork.md :145–206), over
-one registration: a consolidation entry with a qualifying target moves the source's balance to
-the target, exits the source at `epoch` and records the pair in `target_of`. -/
+/-- Process one registration in the merge's first loop (fork.md :145–206).
+
+A consolidation entry with a qualifying target moves the source's balance to that target.
+
+It exits the source at `epoch` and records the pair in `target_of`. -/
 def mergeConsolidationEntry (epoch : Epoch) (keyHolders : List ValidatorIndex)
     (acc : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex))
     (registration : ValidatorPQRegistration) :
@@ -52,9 +56,11 @@ def mergeConsolidationEntry (epoch : Epoch) (keyHolders : List ValidatorIndex)
   -- `target_of[source] = target`: a later entry for a source replaces the earlier one.
   return (pre, targetOf.filter (·.1 != source) ++ [(source, target)])
 
-/-- One pass of the second loop of `merge_consolidation_registrations`, over one target: its
-effective balance from its balance, up to `MAX_EFFECTIVE_BALANCE_PQ`, and above
-`MAX_EFFECTIVE_BALANCE_ELECTRA` that maximum stored in its credentials. -/
+/-- Set a target's effective balance from its balance in the merge's second loop.
+
+It is capped at `MAX_EFFECTIVE_BALANCE_PQ`.
+
+If the result exceeds the Electra cap, store the PQ cap in the credentials. -/
 def setTargetEffectiveBalance (pre : BeaconState preset .hegota) (target : ValidatorIndex) :
     Except AccessorError (BeaconState preset .hegota) := do
   let balance ← getBalance pre target
@@ -67,18 +73,20 @@ def setTargetEffectiveBalance (pre : BeaconState preset .hegota) (target : Valid
   let targetValidator := { targetValidator with effectiveBalance }
   -- A target consolidated above the default cap keeps its effective balance.
   if effectiveBalance > preset.MAX_EFFECTIVE_BALANCE_ELECTRA then
-    -- `set_max_effective_balance` converts the count of increments to `Uint16`, which fails
-    -- from `2^16` on (beacon-chain.md :1582); the increment is not zero here.
+    -- The spec converts the count to `Uint16` and fails from `2^16` (beacon-chain.md :1582).
+    --
+    -- The increment is nonzero here.
     if 2 ^ 16 ≤ preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT then
       throw (.arith .overflow)
     pre.setValidator target
       (setMaxEffectiveBalance preset targetValidator preset.MAX_EFFECTIVE_BALANCE_PQ)
   else pre.setValidator target targetValidator
 
-/-- PQ `merge_consolidation_registrations`, at spec fa80959a1 (fork.md :145–206): consolidate
-each validator that registered a consolidation entry into a qualifying target, and remove every
-consolidation entry. Where the specification fails, on a generic preset or at an index outside the
-registry, it is an error. -/
+/-- PQ `merge_consolidation_registrations` at spec fa80959a1 (fork.md :145–206).
+
+Consolidate each source with a qualifying target, then remove every consolidation entry.
+
+An invalid preset or an index outside the registry yields an error where the spec fails. -/
 def mergeConsolidationRegistrations (pre : BeaconState preset .hegota) :
     Except AccessorError (BeaconState preset .hegota) := do
   -- `heze.get_current_epoch(pre)`, which fails for `SLOTS_PER_EPOCH = 0`.

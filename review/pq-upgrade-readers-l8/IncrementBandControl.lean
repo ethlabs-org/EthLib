@@ -6,8 +6,11 @@ import EthLib.Consensus.Proofs.Transition.UpgradePq
 
 Arbitrary-state control for the `bands` premise of `Hysteresis.upgrade` (#13, L8's form, r645).
 
-`tight` is the minimal preset with an upward multiplier of 1: its upward band is a quarter of an
-increment, below `EFFECTIVE_BALANCE_INCREMENT - 1`, so `IncrementWithinUpwardBand` fails.
+`tight` sets the minimal preset's upward multiplier to 1.
+
+Its band is a quarter of an increment, below `EFFECTIVE_BALANCE_INCREMENT - 1`.
+
+Thus `IncrementWithinUpwardBand` fails.
 
 The Heze state `pre` is at slot 80, epoch 10. It is not a run from genesis.
 
@@ -15,14 +18,15 @@ The Heze state `pre` is at slot 80, epoch 10. It is not a run from genesis.
   One consolidation entry, naming 1.
 - 1 (`target1`): compounding, the same address, 1000 ETH, and a key entry.
 
-The merge gives 1 a balance of 1032.999999999 ETH and an effective balance of 1032 ETH, its
-balance in whole increments. That is 1 ETH − 1 Gwei above, more than the quarter-ETH band.
+The merge gives validator 1 a balance of 1032.999999999 ETH and 1032 ETH effective balance.
+
+The gap is 1 ETH minus 1 Gwei, more than the quarter-ETH band.
 
 - `pre_bands`: `Hysteresis pre`.
 - `narrow`: `¬ tight.IncrementWithinUpwardBand`.
 - `merge_result`: the merged balances, effective balances and credentials, in the kernel.
-- `upgrade_breaks`: every PQ state that `upgradeToPq` gives from `pre` fails `HysteresisUnraised`
-  at 1. That the upgrade succeeds here is not checked.
+- `upgrade_breaks`: any successful upgrade of `pre` fails `HysteresisUnraised` at 1.
+  It does not check that the upgrade succeeds.
 -/
 
 namespace EthLib.Consensus.IncrementBandControl
@@ -160,8 +164,7 @@ theorem merge_result :
 
 #print axioms merge_result
 
-/-- From PQ a validator with the targets' credentials is compounding with cap 2048 ETH, so its
-cap has not risen. -/
+/-- From PQ the target's credentials still give the compounding cap of 2048 ETH. -/
 theorem target_cap (v : Validator) (same : v.withdrawalCredentials = credentials 2) :
     withdrawalMaxEffectiveBalance tight .pq v = 2048000000000 ∧
       ¬ capRaised tight v := by

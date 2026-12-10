@@ -433,8 +433,9 @@ private theorem Shaped.of_carried {f h : Fork} {s : BeaconState preset f}
 
 /-- A state is shaped after a step that carries the flags and scores and retargets consolidations.
 
-Each queued consolidation keeps the source of one before, and keeps its target or takes one in the
-registry. -/
+Each queued consolidation keeps its source.
+
+It also keeps its target or takes one in the registry. -/
 private theorem Shaped.of_retargeted {f h : Fork} {s : BeaconState preset f}
     {t : BeaconState preset h} (shaped : Shaped s) (capped : EffectiveBalancesCapped t)
     (matched : BalancesMatch t) (altair : .altair ≤ f) (forward : f ≤ h)
@@ -511,8 +512,9 @@ private theorem QueueKept.queueCompoundingExcess {s t : BeaconState preset fork}
 
 These are both lists of flags and the scores.
 
-The merge retargets the queue of consolidations, one for one: each keeps its source, and keeps its
-target or takes a target in the registry (`mergeConsolidationRegistrations_retarget`). -/
+The merge retargets the queue one for one (`mergeConsolidationRegistrations_retarget`).
+
+Each entry keeps its source and keeps its target or takes one in the registry. -/
 private theorem upgradeToPq_lists {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok post) :
     post.validators.data.size = pre.validators.data.size ∧

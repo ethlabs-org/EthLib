@@ -1386,8 +1386,11 @@ private theorem targetEffective_toNat (b : Gwei) :
   · rename_i h
     rw [Nat.min_eq_right (Nat.le_of_lt (rounded ▸ UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp h)))]
 
-/-- A position the merge leaves as it was, or one whose effective balance is its balance in whole
-increments, up to the PQ cap. A source that ends with nothing is of the second kind. -/
+/-- The merge either leaves a position unchanged or rounds its balance down to whole increments.
+
+In the second case the effective balance is also capped at the PQ cap.
+
+A source that ends with nothing is of the second kind. -/
 private def MergedAt (pre s : BeaconState preset .hegota) (i : Nat) : Prop :=
   (s.validators.data[i]? = pre.validators.data[i]? ∧
       s.balances.data[i]? = pre.balances.data[i]?) ∨
@@ -1399,8 +1402,9 @@ private def MergedOrTarget (pre s : BeaconState preset .hegota)
     (targets : List ValidatorIndex) : Prop :=
   ∀ i, MergedAt pre s i ∨ ∃ t ∈ targets, t.toNat = i
 
-/-- One step of the merge's first pass: it keeps the state, or one source gives its balance to a
-target and exits with nothing. -/
+/-- One step of the merge's first pass either keeps the state or exits one source with nothing.
+
+The exiting source gives its balance to its target. -/
 private def SourceStep (b : BeaconState preset .hegota) (T : List (ValidatorIndex × ValidatorIndex))
     (source : ValidatorIndex) (b' : BeaconState preset .hegota)
     (T' : List (ValidatorIndex × ValidatorIndex)) : Prop :=
@@ -1449,8 +1453,7 @@ private theorem MergedOrTarget.source {pre b b' : BeaconState preset .hegota}
         isTarget] using bal
   · exact .inr ⟨t, by simp only [List.map_append, List.mem_append]; exact .inl member, same⟩
 
-/-- The first pass of the merge, over registrations with distinct owners: every position ends
-merged, or is a target that the pass records. -/
+/-- Over distinct owners, each position ends merged or is a target the first pass records. -/
 private theorem MergedOrTarget.first
     {g : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex) →
       ValidatorPQRegistration →
@@ -1482,8 +1485,9 @@ private theorem MergedOrTarget.first
         exact fresh r' (by simp [member]) (List.mem_map.mpr ⟨p, (List.mem_filter.mp pIn).1, pSame⟩)
       · exact owners'.1 (List.mem_map.mpr ⟨r', member, same⟩)
 
-/-- One step of the merge's second pass: a target takes its balance in whole increments, up to
-the PQ cap, as its effective balance. -/
+/-- One step of the second pass assigns a target's effective balance in whole increments.
+
+The step takes it from the balance and clips it at the PQ cap. -/
 private def TargetStep (b : BeaconState preset .hegota) (target : ValidatorIndex)
     (b' : BeaconState preset .hegota) : Prop :=
   ∃ (B : Gwei) (w : Validator), b.balances.data[target.toNat]? = some B ∧
@@ -1519,8 +1523,9 @@ private theorem MergedOrTarget.second {g : BeaconState preset .hegota → Valida
       · exact absurd same here
       · exact .inr ⟨t', inRest, same⟩
 
-/-- With distinct registration owners, the merge leaves each position as it was, or gives it its
-balance in whole increments, up to the PQ cap, as its effective balance. -/
+/-- With distinct registration owners, the merge can only leave a position or set its balance cap.
+
+In the latter case the effective balance is the balance in whole increments, up to the PQ cap. -/
 private theorem mergedAt_merge {pre merged : BeaconState preset .hegota}
     (owners : ((pre.validatorPqRegistrations (by decide)).data.toList.map
       (·.validatorIndex)).Nodup)
@@ -1578,13 +1583,17 @@ private theorem cap_le_electra
   · exact UInt64.le_refl _
   · exact electraCap
 
-/-- The upgrade to PQ keeps the bands, given distinct registration owners, the preset's cap order,
-and an increment within the upward band.
+/-- The PQ upgrade keeps the bands given distinct owners, cap order and a small increment.
 
-A position the merge leaves keeps its bands, as the other upgrades do. A merged position has its
-balance in whole increments, up to the PQ cap, as its effective balance. Below
-`MAX_EFFECTIVE_BALANCE_ELECTRA`, and so below the PQ cap, that is less than one increment under
-its balance; at or above it, the up band does not apply. -/
+The increment must fit within the upward band.
+
+An unchanged position keeps its bands, as with other upgrades.
+
+A merged position has its balance in whole increments, up to the PQ cap.
+
+Below the Electra cap, this is less than one increment under its balance.
+
+At or above the Electra cap the upward band does not apply. -/
 private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq}
     (electraCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
@@ -1663,8 +1672,9 @@ private def OwnersAt (forked : ForkedBeaconState preset) : Prop :=
   ∀ heze : .hegota ≤ forked.fork, forked.fork < .pq →
     ((forked.state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup
 
-/-- An upgrade gives distinct owners: the upgrade to Heze writes no registration, and every other
-upgrade ends before Heze or at PQ. -/
+/-- An upgrade gives distinct owners because the upgrade to Heze writes no registration.
+
+Every other upgrade ends before Heze or at PQ. -/
 private theorem ownersAt_upgradeNext {forked : ForkedBeaconState preset}
     {next : {post : ForkedBeaconState preset // forked.fork < post.fork}}
     (computed : upgradeNext config checks forked = .ok next) : OwnersAt next.val := by
@@ -1750,15 +1760,19 @@ The bands hold before them with the largest effective balances of the fork befor
 
 The largest effective balance before Electra must be the activation balance.
 
-The activation balance must be at most the Electra cap, and the Electra cap at most the PQ cap
-(`CapOrder.compounding` and `CapOrder.pq`): the PQ cap clips a consolidation target's effective
-balance before the merge tests it against the Electra cap.
+The activation balance, Electra cap and PQ cap must be in order.
 
-The increment must be within the upward band: a consolidation target takes its balance in whole
-increments as its effective balance.
+See `CapOrder.compounding` and `CapOrder.pq`.
 
-From Heze, each validator must hold at most one registration: a second consolidation entry of a
-source drops the first target from the merge's recount.
+The merge clips a target's effective balance at the PQ cap before testing it against Electra's.
+
+The increment must be within the upward band.
+
+A consolidation target takes its balance in whole increments as its effective balance.
+
+From Heze, each validator must hold at most one registration.
+
+A second consolidation entry for a source drops the first target from the merge's recount.
 
 Each effective balance must be at most its largest value before the upgrades. -/
 theorem Hysteresis.upgrade {forked after : ForkedBeaconState preset}

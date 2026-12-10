@@ -87,7 +87,7 @@ theorem computeValidators_kept {pre : BeaconState preset .hegota} {out : Array V
   rw [upgradePqValidator_eq ((computeValidators_spec ok).2 i hi ho)]
   split <;> (try split) <;> (try split) <;> simp
 
-/-- A successful upgrade of a merged Heze state assigns the validators that `computeValidators` gives. -/
+/-- A successful merged Heze upgrade assigns the validators from `computeValidators`. -/
 theorem upgradeToPqMerged_validators {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
     computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre =
@@ -138,7 +138,7 @@ theorem upgradeToPqMerged_consolidationQueue {config : Config} {pre : BeaconStat
     obtain ⟨_, -, _, committees, -⟩ := ok
     simp [liftSsz, Except.mapError] at committees
 
-/-- A successful upgrade of a merged Heze state keeps the builders, their payments and withdrawals, and the slots.
+/-- The merged Heze upgrade keeps builders, payments, withdrawals and slots.
 
 It keeps the latest bid but for its blob commitments, whose list it carries to the PQ type. -/
 theorem upgradeToPqMerged_builderFields {config : Config} {pre : BeaconState preset .hegota}
@@ -359,7 +359,7 @@ theorem computeAttesterRecords_unslashed {maxActive : UInt64} {pre : BeaconState
   · rfl
   · exact absurd (unexited _ registered v found) (slashedExit _ v found flag)
 
-/-- A successful upgrade of a merged Heze state holds the attester records of `computeAttesterRecords`. -/
+/-- A successful merged Heze upgrade holds the attester records from `computeAttesterRecords`. -/
 theorem upgradeToPqMerged_attesterRecords {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
     computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre =
@@ -427,8 +427,9 @@ theorem upgradeToPqMerged_records_activated {config : Config} {pre : BeaconState
 
 /-! ## The upgrade to PQ: the merge of consolidation entries, then the merged upgrade -/
 
-/-- A successful upgrade to PQ merges the consolidation entries, upgrades the merged state, and
-restarts the departure queues. -/
+/-- A successful PQ upgrade merges the consolidation entries before upgrading the state.
+
+It then restarts the departure queues. -/
 theorem upgradeToPq_merged {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     ∃ merged mid, mergeConsolidationRegistrations pre = .ok merged ∧
@@ -459,8 +460,9 @@ theorem initializeProposerLookahead_queues {fork : Base.Fork} (s : BeaconState p
       earliestConsolidationEpoch := earliestConsolidation } = initializeProposerLookahead s :=
   rfl
 
-/-- Two Heze states that agree on the slot, the block header, the builders and their payments
-and withdrawals, and the latest bid. -/
+/-- Two Heze states agree on the slot, block header and latest bid.
+
+They also agree on builders and their payments and withdrawals. -/
 def MergeFrame (a b : BeaconState preset .hegota) : Prop :=
   a.slot = b.slot ∧ a.latestBlockHeader = b.latestBlockHeader ∧ a.builders = b.builders ∧
     a.builderPendingPayments = b.builderPendingPayments ∧
@@ -488,8 +490,9 @@ private theorem mergeFrame_increaseBalance {s t : BeaconState preset .hegota} {i
   obtain ⟨_, set⟩ := increaseBalance_ok computed
   exact mergeFrame_setBalance set
 
-/-- The merge of consolidation entries keeps the slot, the block header, the builders and their
-payments and withdrawals, and the latest bid. -/
+/-- The merge keeps the slot, block header and latest bid.
+
+It also keeps the builders and their payments and withdrawals. -/
 theorem mergeConsolidationRegistrations_frame {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) : MergeFrame merged pre := by
   unfold mergeConsolidationRegistrations at ok
@@ -535,8 +538,7 @@ theorem mergeConsolidationRegistrations_epoch {pre merged : BeaconState preset .
     getCurrentEpoch merged = getCurrentEpoch pre := by
   simp only [getCurrentEpoch, (mergeConsolidationRegistrations_frame ok).1]
 
-/-- A successful upgrade to PQ assigns the validators that `computeValidators` gives on the
-merged state. -/
+/-- A successful PQ upgrade assigns the validators from `computeValidators` on the merged state. -/
 theorem upgradeToPq_validators {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (merge : mergeConsolidationRegistrations pre = .ok merged) :
@@ -588,8 +590,9 @@ theorem upgradeToPq_proposerLookahead {config : Config} {pre : BeaconState prese
   rw [initializeProposerLookahead_queues]
   exact upgradeToPqMerged_proposerLookahead (post := mid) upgraded
 
-/-- At the upgrade to PQ, each validator after it comes from the one at its index in the merged
-state, as `upgradePqValidator_bounds` relates them. -/
+/-- Each PQ validator comes from its own index in the merged state.
+
+`upgradePqValidator_bounds` relates the two validators. -/
 theorem upgradeToPq_validator_bounds {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (merge : mergeConsolidationRegistrations pre = .ok merged) {i : Nat}
@@ -606,8 +609,7 @@ theorem upgradeToPq_validator_bounds {config : Config} {pre merged : BeaconState
   rw [← mergeConsolidationRegistrations_epoch merge]
   exact upgradeToPqMerged_validator_bounds (post := mid) upgraded found
 
-/-- A successful upgrade to PQ holds the attester records of `computeAttesterRecords` on the
-merged state. -/
+/-- The PQ upgrade holds the records from `computeAttesterRecords` on the merged state. -/
 theorem upgradeToPq_attesterRecords {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (merge : mergeConsolidationRegistrations pre = .ok merged) :
@@ -619,8 +621,7 @@ theorem upgradeToPq_attesterRecords {config : Config} {pre merged : BeaconState 
   obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
   exact upgradeToPqMerged_attesterRecords (post := mid) upgraded
 
-/-- After the upgrade to PQ, each attester record names a validator of the registry with an
-activation epoch. -/
+/-- After the PQ upgrade, each attester record names a validator with an activation epoch. -/
 theorem upgradeToPq_records_activated {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     ∀ record ∈ (post.attesterRecords (by decide)).data, ∃ w,
@@ -662,7 +663,8 @@ theorem upgradeToPq_departureQueues {config : Config} {pre : BeaconState preset 
         merged.earliestConsolidationEpoch (by decide) := by
   obtain ⟨merged, mid, merge, upgraded, restarted⟩ := upgradeToPq_merged ok
   have slot : mid.slot = pre.slot :=
-    (upgradeToPqMerged_builderFields upgraded).1.trans (mergeConsolidationRegistrations_frame merge).1
+    (upgradeToPqMerged_builderFields upgraded).1.trans
+      (mergeConsolidationRegistrations_frame merge).1
   have carried := upgradeToPqMerged_consolidationQueue upgraded
   unfold restartDepartureQueues at restarted
   simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at restarted
@@ -685,7 +687,8 @@ private theorem foldlM_ok_self {α β ε : Type} {g : β → α → Except ε β
 `SLOTS_PER_EPOCH` is not zero, so the epoch it reads at entry exists. -/
 theorem mergeConsolidationRegistrations_eq_self {pre : BeaconState preset .hegota}
     (slots : preset.SLOTS_PER_EPOCH ≠ 0)
-    (keys : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, isPqConsolidation r.pqData = false) :
+    (keys : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
+      isPqConsolidation r.pqData = false) :
     mergeConsolidationRegistrations pre = .ok pre := by
   unfold mergeConsolidationRegistrations
   simp only [liftArith, divChecked, slots, ite_false, Except.mapError, bind, Except.bind]

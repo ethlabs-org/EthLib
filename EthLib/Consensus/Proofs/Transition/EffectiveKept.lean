@@ -1933,7 +1933,7 @@ def UpgradesMerge (config : Config) (checks : SignatureChecks) (forked : ForkedB
 
 /-- A slot step of the run upgrades to PQ through a merge that changes `i`'s effective balance.
 
-It is the exception the merge leaves for readers of a lower bound (r820, r829), apart from the reserve.
+Readers of a lower bound allow for the merge as well as the reserve (r820, r829).
 -/
 def _root_.EthLib.Consensus.Run.MergeOn {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (i : Nat) : Prop :=

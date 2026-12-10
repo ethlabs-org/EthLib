@@ -6,12 +6,15 @@ public import EthLib.Consensus.Proofs.Transition.UpgradePq
 /-!
 # The merge of consolidation entries succeeds
 
-`mergeConsolidationRegistrations` fails only where the specification fails: on a generic preset
-(`SLOTS_PER_EPOCH = 0`, a zero increment, a count of increments that needs more than 16 bits),
-at a registration that names no validator, or when a balance moved to a target overflows.
+`mergeConsolidationRegistrations` fails only where the specification fails.
 
-A move never raises the sum of the balances, so a sum below `2^63` keeps every move below `2^64`,
-even for a source that is its own target.
+It fails if the preset has zero slots per epoch, a zero increment or a count beyond 16 bits.
+
+It also fails at a missing validator or when the balance moved to a target overflows.
+
+A move never raises the sum of the balances.
+
+A sum below `2^63` keeps every move below `2^64`, even when the source is its own target.
 -/
 
 @[expose] public section
@@ -22,8 +25,7 @@ open Base Uint64
 
 variable {preset : Preset}
 
-/-- A fold succeeds and keeps an invariant when each step from a state with the invariant
-succeeds and keeps it. -/
+/-- A fold succeeds and keeps an invariant if each step does so when it starts with it. -/
 private theorem foldlM_exists_ok_and {α σ ε : Type} {g : σ → α → Except ε σ} (P : σ → Prop) :
     ∀ {xs : List α}, (∀ acc, ∀ x ∈ xs, P acc → ∃ r, g acc x = .ok r ∧ P r) →
       ∀ init, P init → ∃ out, xs.foldlM g init = .ok out ∧ P out
@@ -77,8 +79,9 @@ private theorem balanceSum_putValidator {s : BeaconState preset .hegota} {i : Na
     (inside : i < s.validators.data.size) (v : Validator) :
     balanceSum (s.putValidator i inside v) = balanceSum s := rfl
 
-/-- What the first loop of the merge keeps: the sizes of the registry and of the balances, a sum
-of balances at most the start's, and targets inside the registry. -/
+/-- The first loop keeps the registry and balance list sizes.
+
+It cannot raise the sum of balances, and all targets stay inside the registry. -/
 def MergeKept (pre : BeaconState preset .hegota)
     (acc : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) : Prop :=
   acc.1.validators.data.size = pre.validators.data.size ∧
@@ -145,11 +148,13 @@ theorem mergeConsolidationRegistrations_exists_ok {pre : BeaconState preset .heg
       have sum1 := balanceSum_increaseBalance inc
       -- The source's balance after the move is at least the balance it had.
       have sB1 : r.validatorIndex.toNat < (b.putBalance target.toNat tB
-          ((b.balances.data[target.toNat]'tB) + (b.balances.data[r.validatorIndex.toNat]'sB))).balances.data.size := by
+          ((b.balances.data[target.toNat]'tB) +
+            (b.balances.data[r.validatorIndex.toNat]'sB))).balances.data.size := by
         simpa [BeaconState.putBalance] using sB
       have grew : (b.balances.data[r.validatorIndex.toNat]'sB).toNat ≤
           ((b.putBalance target.toNat tB ((b.balances.data[target.toNat]'tB) +
-            (b.balances.data[r.validatorIndex.toNat]'sB))).balances.data[r.validatorIndex.toNat]'sB1).toNat := by
+            (b.balances.data[r.validatorIndex.toNat]'sB))).balances.data[
+              r.validatorIndex.toNat]'sB1).toNat := by
         simp only [BeaconState.putBalance, Array.getElem_set]
         split
         · rename_i same
@@ -191,7 +196,8 @@ theorem mergeConsolidationRegistrations_exists_ok {pre : BeaconState preset .heg
     intro ts bound b x member ⟨vs, bs⟩
     have xV : x.toNat < b.validators.data.size := vs ▸ bound x member
     have xB : x.toNat < b.balances.data.size := bs ▸ bound x member
-    have small : ¬ (2 ^ 16 ≤ preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT) :=
+    have small :
+        ¬ (2 ^ 16 ≤ preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT) :=
       UInt64.not_le.mpr stored
     unfold setTargetEffectiveBalance
     simp only [getBalance_inside xB, getValidator_inside xV, increment, ↓reduceIte, small,
@@ -226,8 +232,9 @@ private theorem uint64_min_le_right (a b : UInt64) : min a b ≤ b := by
   · assumption
   · exact UInt64.le_iff_toNat_le.mpr (Nat.le_refl _)
 
-/-- Two Heze states with registries of one size and the same registrations, whose effective
-balances, in the second, keep a bound when the first does. -/
+/-- The Heze states have registries of one size and the same registrations.
+
+Each effective balance in the second keeps the bound if the first does. -/
 def MergeKeeps (cap : Gwei) (a b : BeaconState preset .hegota) : Prop :=
   a.validators.data.size = b.validators.data.size ∧
     a.validatorPqRegistrations = b.validatorPqRegistrations ∧
@@ -260,10 +267,13 @@ private theorem mergeKeeps_setValidator {cap : Gwei} {s t : BeaconState preset .
   · exact capped v old
   · exact within
 
-/-- The merge keeps the size of the registry, and the registrations until its last step, which
-drops the consolidation entries. With every effective balance of `pre` at most
-`MAX_EFFECTIVE_BALANCE_PQ`, every one of the merged state is too: a source's falls to 0, and a
-target's is its balance in whole increments up to `MAX_EFFECTIVE_BALANCE_PQ`. -/
+/-- The merge keeps the registry size and drops consolidation entries only in its last step.
+
+It preserves the PQ cap bound on effective balances.
+
+A source falls to 0.
+
+A target takes its balance in whole increments up to `MAX_EFFECTIVE_BALANCE_PQ`. -/
 theorem mergeConsolidationRegistrations_keeps {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     merged.validators.data.size = pre.validators.data.size ∧

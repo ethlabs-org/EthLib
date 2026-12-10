@@ -2046,8 +2046,9 @@ theorem capAt_le_capMax {z : ForkedBeaconState preset} (caps : CapOrder preset)
 
 /-- A key with an assigned exit epoch is inactive at every epoch from the exit on, along a run.
 
-The run never raises an assigned exit epoch, given the Heze-window registrations of its start for
-the merge at the PQ upgrade (r942). -/
+The run never raises an assigned exit epoch.
+
+The merge at the PQ upgrade reads the Heze-window registrations from the run's start (r942). -/
 theorem inactive_from_exit {x y : ForkedBeaconState preset} (tail : Run config checks x y)
     (registered : ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
       RegisteredValidatorsEligible x.state heze)

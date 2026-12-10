@@ -90,8 +90,9 @@ private theorem latestBlockHeader_upgradeNext {pre : ForkedBeaconState preset}
     rfl
   case hegota =>
     obtain ⟨after, upgraded, rfl⟩ := computed
-    -- The PQ fork specification's upgrade_to_pq merges the consolidation entries, which keeps
-    -- the header, copies the header, then restarts the departure queues.
+    -- The PQ merge keeps the header.
+    --
+    -- The upgrade copies the header of the merged state, then restarts the departure queues.
     obtain ⟨merged, mid, mergedOk, core, restarted⟩ := upgradeToPq_merged upgraded
     obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
     rw [← (mergeConsolidationRegistrations_frame mergedOk).2.1]

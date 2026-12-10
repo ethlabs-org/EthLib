@@ -12,16 +12,18 @@ import Std.Data.TreeSet.Lemmas
 
 `upgradeToPq_exists_ok_of_run_draws` proves the upgrade to PQ from the facts that a run already has.
 
-- The merge succeeds and keeps the registry, so the premises of `upgradeToPq_exists_ok_of_capped`
-  read on the run: the room of the epochs, the size of the registry and the balances.
-- Each effective balance of a shaped Heze state is at most the cap of a compounding validator,
-  so it is at most `MAX_EFFECTIVE_BALANCE_PQ`, and the restart of the exit queue succeeds.
+- The merge succeeds and keeps the registry size.
+  The run gives the epoch room, registry size and balance bounds for the upgrade.
+- A shaped Heze state caps effective balances at the compounding maximum.
+  This bounds them by `MAX_EFFECTIVE_BALANCE_PQ`, so the exit queue restart succeeds.
 
 The draw of the proposers on the upgraded registry leaves two obligations that no run fact gives.
 
 A candidate: a validator registered on the merged state, unslashed and active.
 
-Without one the upgrade fails (`upgradeToPq_ne_ok_of_no_candidate`), which shows only that a candidate is necessary.
+Without one the upgrade fails (`upgradeToPq_ne_ok_of_no_candidate`).
+
+This shows only that a candidate is necessary.
 
 PQ fork.md at spec c3bc14806 says so: "The upgrade needs at least one registered validator".
 
@@ -44,8 +46,9 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 /-- The draws of the upgrade to PQ, on the merged state.
 
-For each epoch that the upgrade draws proposers for, a validator registered on the merged state,
-unslashed, is active as the upgrade leaves it (`PqUpgradeReady`).
+Each draw epoch has a registered, unslashed validator in the merged state.
+
+The validator is active in that epoch after the upgrade (`PqUpgradeReady`).
 
 Given one, and the size and cap of the upgraded registry, the draws of that epoch end.
 
@@ -123,8 +126,9 @@ theorem pqRegisteredIndices_contains {pre : BeaconState preset .hegota}
 
 /-- A sufficient condition on the Heze state for the witness of `PqUpgradeDrawsEnd`.
 
-For each epoch that the upgrade draws for, some validator is active and unslashed, holds a key
-entry, and no consolidation entry names it.
+Each draw epoch has an active, unslashed validator with a key entry.
+
+No consolidation entry names that validator.
 
 The merge keeps its key entry, its activation, its slashing and its exit. -/
 theorem PqUpgradeReady.of_keyOnly {pre m : BeaconState preset .hegota}
@@ -214,11 +218,13 @@ theorem getBeaconProposerIndices_registered {post : BeaconState preset .pq} {epo
 
 /-- A successful upgrade of a merged Heze state draws a proposer of its epoch.
 
-That proposer is a registered, unslashed validator of the merged state, active at the epoch as the
-upgrade leaves it.
+That proposer is a registered, unslashed validator of the merged state.
 
-So with no registered, unslashed validator that is active then, the upgrade fails: the draw has no
-candidate and `computeBalanceWeightedSelection` throws `noCandidates`. -/
+It is active at the draw epoch after the upgrade.
+
+Without such a candidate, `computeBalanceWeightedSelection` throws `noCandidates`.
+
+The upgrade then fails. -/
 theorem upgradeToPqMerged_registered_candidate {m : BeaconState preset .hegota}
     {mid : BeaconState preset .pq} (slots : preset.SLOTS_PER_EPOCH ≠ 0)
     (ok : upgradeToPqMerged config m = .ok mid) :
@@ -254,8 +260,9 @@ theorem upgradeToPqMerged_registered_candidate {m : BeaconState preset .hegota}
   unfold computeRegisteredValidator at unslashed
   split at unslashed <;> exact unslashed
 
-/-- The upgrade to PQ fails when, after the merge, no registered, unslashed validator is active at
-the upgrade epoch, as the upgrade leaves it.
+/-- The PQ upgrade needs a registered, unslashed validator in the merged state.
+
+That validator must be active at the upgrade epoch after the upgrade.
 
 The proposer draw of that epoch then has no candidate. -/
 theorem upgradeToPq_ne_ok_of_no_candidate {pre : BeaconState preset .hegota}
@@ -276,8 +283,9 @@ variable {start : RunStart} {budget epochs lastEpoch elapsed : Nat}
 
 /-! ## The draws on the upgraded registry -/
 
-/-- On a run, the proposers of the upgrade epoch and its lookahead are drawable on the registry that
-the upgrade gives the merged state, under `PqUpgradeDrawsEnd`.
+/-- `PqUpgradeDrawsEnd` gives proposer draws for the upgrade epoch and its lookahead.
+
+The draws use the registry that the upgrade gives the merged state.
 
 The merge and the upgrade keep the size of the registry, at most `2^40` on a run.
 
@@ -335,8 +343,11 @@ theorem mergedDraws {pre m : BeaconState preset .hegota}
 
 Each fact it reads is a fact of the run or of the preset.
 
-The draws of the upgrade are the one premise, `PqUpgradeDrawsEnd`: registration is voluntary, and
-without a registered candidate the upgrade fails (`upgradeToPq_ne_ok_of_no_candidate`). -/
+The upgrade draws are the one premise, `PqUpgradeDrawsEnd`.
+
+Registration is voluntary.
+
+Without a registered candidate the upgrade fails (`upgradeToPq_ne_ok_of_no_candidate`). -/
 theorem upgradeToPq_exists_ok_of_run_draws {pre : BeaconState preset .hegota}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
     (holds : RunBounded config start budget elapsed pre) (shaped : Shaped pre)

@@ -14,11 +14,17 @@ import EthLib.Consensus.Proofs.Transition.Withdrawals
 
 From genesis through Heze, each validator holds at most one PQ registration.
 
-Heze starts with none, a registration request adds one only for a validator without one or
-replaces its own, and an exit or a consolidation removes one. No deposit registers before PQ.
+Heze starts with none.
 
-The PQ upgrade reads it: a source with two consolidation entries would drop its first target from
-the merge's recount (`Hysteresis.upgrade`).
+A request adds one for a validator without one or replaces its own.
+
+An exit or a consolidation removes one.
+
+No deposit registers before PQ.
+
+The PQ upgrade reads it in `Hysteresis.upgrade`.
+
+Two consolidation entries for one source would drop its first target from the merge's recount.
 -/
 
 @[expose] public section

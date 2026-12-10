@@ -4,26 +4,30 @@ import EthLib.Consensus.Proofs.Transition.UpgradePq
 /-!
 # A target clipped at a PQ cap below the Electra cap breaks the band at the PQ upgrade
 
-Arbitrary-state control for the `pqCap` premise of `Hysteresis.upgrade` (`CapOrder.pq`), after
-GPT reviewer 9762's executed counterexample (#13, r651).
+Arbitrary-state control for the `pqCap` premise of `Hysteresis.upgrade` (`CapOrder.pq`).
 
-`clipped` is the minimal preset with `MAX_EFFECTIVE_BALANCE_PQ` at 64 ETH, below the Electra cap
-of 2048 ETH, so `CapOrder.pq` fails.
+It follows 9762's executed counterexample (#13, r651).
+
+`clipped` sets the minimal preset's PQ cap to 64 ETH.
+
+This is below the Electra cap of 2048 ETH, so `CapOrder.pq` fails.
 
 The Heze state `pre` is at slot 80, epoch 10. It is not a run from genesis.
 
 - 0 (`source`): `0x01` credentials, 32 ETH. One consolidation entry, naming 1.
 - 1 (`target1`): compounding, the same address, 64 ETH, and a key entry.
 
-The merge (UpgradeMerge :65–78) clips 1's effective balance at the PQ cap before it tests it
-against the Electra cap: 96 ETH of balance on 64 ETH of effective balance, with no stored cap. From
-PQ its cap is then 2048 ETH and has not risen, and 96 > 64 + 1.25 breaks the up band.
+The merge clips validator 1's effective balance at the PQ cap before testing the Electra cap.
+
+The result is 96 ETH of balance on 64 ETH of effective balance, with no stored cap.
+
+From PQ the cap is still 2048 ETH, and 96 > 64 + 1.25 breaks the upward band.
 
 - `pre_bands`: `Hysteresis pre`.
 - `unordered`: `¬ clipped.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ clipped.MAX_EFFECTIVE_BALANCE_PQ`.
 - `merge_result`: the merged balances, effective balances and credentials, in the kernel.
-- `upgrade_breaks`: every PQ state that `upgradeToPq` gives from `pre` fails `HysteresisUnraised`
-  at 1. That the upgrade succeeds here is not checked; 9762 executed it.
+- `upgrade_breaks`: any successful upgrade of `pre` fails `HysteresisUnraised` at 1.
+  Only 9762's execution checks that the upgrade succeeds here.
 -/
 
 namespace EthLib.Consensus.ClippedCapControl
@@ -162,8 +166,7 @@ theorem merge_result :
 
 #print axioms merge_result
 
-/-- From PQ a validator with the targets' credentials is compounding with cap 2048 ETH, so its
-cap has not risen. -/
+/-- From PQ the target's credentials still give the compounding cap of 2048 ETH. -/
 theorem target_cap (v : Validator) (same : v.withdrawalCredentials = credentials 2) :
     withdrawalMaxEffectiveBalance clipped .pq v = 2048000000000 ∧
       ¬ capRaised clipped v := by

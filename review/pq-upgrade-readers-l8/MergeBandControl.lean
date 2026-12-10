@@ -6,22 +6,26 @@ import EthLib.Consensus.Proofs.Transition.UpgradePq
 
 Arbitrary-state control for the `owners` premise of `Hysteresis.upgrade` (#13, L8's form).
 
-The Heze state `pre` is at slot 80, epoch 10, on the minimal preset. It is not a run from genesis:
-validator 0 holds two registrations, which Heze's registration requests never allow
-(`processParentPqRegistrations_distinct` keeps the owners distinct).
+The Heze state `pre` is at slot 80, epoch 10, on the minimal preset.
+
+It is not a run from genesis because validator 0 holds two registrations.
+
+`processParentPqRegistrations_distinct` keeps the owners distinct on a run.
 
 - 0 (`source`): `0x01` credentials, 32 ETH. Two consolidation entries, naming 1 then 2.
 - 1 and 2 (`target1`, `target2`): compounding, the same address, 1000 ETH each, and a key entry.
 
-`mergeConsolidationRegistrations` (spec fa80959a1, fork.md :145–206, a dict overwrite) adds the
-source's 32 ETH to 1, then 0 ETH to 2, and keeps only `(0, 2)` in `target_of`. So 1's effective
-balance is never recomputed: 1032 ETH of balance on 1000 ETH of effective balance.
+The merge adds the source's 32 ETH to 1, then 0 ETH to 2.
+
+It keeps only `(0, 2)` in `target_of` (spec fa80959a1, fork.md :145–206).
+
+Validator 1 keeps 1000 ETH of effective balance while its balance reaches 1032 ETH.
 
 - `pre_bands`: `Hysteresis pre`.
 - `owners_repeat`: the owners of `pre`'s registrations repeat.
 - `merge_result`: the merged balances, effective balances and credentials, in the kernel.
-- `upgrade_breaks`: every PQ state that `upgradeToPq` gives from `pre` fails `HysteresisUnraised`
-  at 1, through the library's upgrade lemmas. That the upgrade succeeds here is not checked.
+- `upgrade_breaks`: the upgrade lemmas show any successful upgrade fails `HysteresisUnraised` at 1.
+  It does not check that the upgrade succeeds.
 -/
 
 namespace EthLib.Consensus.MergeBandControl
@@ -161,8 +165,7 @@ theorem merge_result :
 
 #print axioms merge_result
 
-/-- From PQ a validator with the targets' credentials is compounding with cap 2048 ETH, so its
-cap has not risen. -/
+/-- From PQ the target's credentials still give the compounding cap of 2048 ETH. -/
 theorem target_cap (v : Validator) (same : v.withdrawalCredentials = credentials 2) :
     withdrawalMaxEffectiveBalance Preset.minimal .pq v = 2048000000000 ∧
       ¬ capRaised Preset.minimal v := by

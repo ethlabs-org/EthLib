@@ -725,11 +725,13 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
       low effectiveOk
     omega
 
-/-- The effective balance that position `i` loses at a slot whose upgrades cross into PQ: the
-read after the slot's own transition, less the read after the upgrades (r829 (iii)).
+/-- The effective balance that position `i` loses when a slot step crosses into PQ.
 
-The PQ upgrade merges consolidation registrations, so an active source can end at 0. It reads
-the slot's actual `advanceSlot` output, and is 0 at every other step. -/
+Subtract the read after the upgrades from the read after the slot transition (r829 (iii)).
+
+The merge can take an active source to 0.
+
+The loss reads the actual `advanceSlot` output and is 0 at every other step. -/
 noncomputable def Step.mergeLoss {u w : ForkedBeaconState preset}
     (step : Step config checks u w) (i : ℕ) : ℕ :=
   match step with
@@ -856,8 +858,11 @@ private theorem crossing_fall {z z' : ForkedBeaconState preset}
     rw [found, Option.some.injEq] at read'
     subst old'
     exact Internal.assigned_of_active isActive
-  -- Before PQ the slot keeps the activation, and the upgrades keep the effective balance unless
-  -- they cross into PQ, where the merge's loss is charged; from PQ no upgrade follows.
+  -- Before PQ the slot keeps the activation.
+  --
+  -- The upgrades keep the effective balance except at the PQ merge, whose loss is charged.
+  --
+  -- No upgrade follows PQ.
   have upgradedLe : effectiveAt ⟨z.fork, advanced⟩ i ≤
       effectiveAt z' i + (Step.slot ok : Step config checks z z').mergeLoss i := by
     by_cases early : z.fork < .pq
@@ -2950,8 +2955,7 @@ theorem effectiveFall_le
         ((y.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false →
         -- Take a voter whose balance on the branch of `P` rose by at most its sync rewards.
         --
-        -- That voter falls by at most the computed fall, plus what a PQ merge on the branch of
-        -- `y` takes from it (r829 (iii)).
+        -- Charge the computed fall and any PQ merge loss on the branch of `y` (r829 (iii)).
         effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + tailS.mergeLoss v.toNat +
           clip v.toNat +
           -- Take a voter credited more on that branch.

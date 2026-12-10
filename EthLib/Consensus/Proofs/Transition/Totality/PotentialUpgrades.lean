@@ -434,8 +434,7 @@ private theorem upgradeToElectra_supplyPotential_le {pre : BeaconState preset .d
 
 /-- Every validator that a consolidation entry of a Heze state names is unslashed.
 
-The merge at the upgrade to PQ moves the balance of such a source to its target, with no slashed
-check.
+The PQ merge moves the source balance to its target without checking whether it is slashed.
 
 The share of a slashed source is zero, so its balance would enter the share of its target.
 
@@ -628,7 +627,8 @@ private theorem MergeShares.source_step {pre b b1 b2 b3 : BeaconState preset .he
   have size : (((b.putBalance target.toNat insideT
       (b.balances.data[target.toNat] + d)).putBalance source.toNat insideS 0).putValidator
         source.toNat insideV
-        { sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e }).validators.data.size =
+        { sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e }
+        ).validators.data.size =
       b.validators.data.size := by
     simp [BeaconState.putValidator, BeaconState.putBalance]
   have lost : shares (((b.putBalance target.toNat insideT
@@ -727,8 +727,7 @@ private theorem MergeShares.target_step {pre b b' : BeaconState preset .hegota} 
     obtain ⟨inside, rfl⟩ := setValidator_ok step
     exact held.put read readBalance rfl rfl rfl effective
 
-/-- The merge at the upgrade to PQ does not raise the shares, when the source of each consolidation
-entry is unslashed. -/
+/-- The PQ merge cannot raise the shares when every consolidation source is unslashed. -/
 private theorem mergeConsolidationRegistrations_shares_le {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged)
     (unslashed : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
@@ -775,8 +774,9 @@ The source of each consolidation entry must be unslashed.
 
 The merge only moves balances from unslashed sources, and caps each target at its balance.
 
-The upgrade of the merged state carries the balances, the pending deposits and the slashings, and
-no share grows. -/
+The upgrade carries balances, pending deposits and slashings from the merged state.
+
+No share grows. -/
 private theorem upgradeToPq_supplyPotential_le {config : Config}
     {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
     (ok : upgradeToPq config pre = .ok post)
@@ -899,8 +899,9 @@ theorem upgradeNext_supplyPotential_le {pre : ForkedBeaconState preset}
     obtain ⟨validators, balances, -⟩ := upgradeHezeFields_lists (config := config) state
     exact (supplyPotential_le_of_kept validators balances rfl (Nat.le_of_eq rfl) epoch).trans
       (Nat.le_add_right _ _)
-  -- The merge moves balances from unslashed sources, and the upgrade lowers exits and
-  -- withdrawals, so no share grows.
+  -- The merge moves balances from unslashed sources.
+  --
+  -- The upgrade only lowers exits and withdrawals, so no share grows.
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
@@ -941,7 +942,8 @@ The state is assumed shaped, and the caps of the preset in order.
 
 A Heze state must name only unslashed sources in its consolidation entries. -/
 theorem processUpgrades_supplyPotential_le {forked after : ForkedBeaconState preset}
-    (caps : CapOrder preset) (shaped : Shaped forked.state) (registered : RegisteredUnslashed forked)
+    (caps : CapOrder preset) (shaped : Shaped forked.state)
+    (registered : RegisteredUnslashed forked)
     (computed : processUpgrades config checks forked = .ok after) (epoch : Nat) :
     supplyPotential after.state epoch ≤ supplyPotential forked.state epoch +
       if forked.fork < .pectra then slashedExcess forked.state else 0 := by

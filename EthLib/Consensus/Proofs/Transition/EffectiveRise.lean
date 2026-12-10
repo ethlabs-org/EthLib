@@ -731,10 +731,12 @@ private theorem rise_epoch {f : Fork} {c t : BeaconState preset f} (altair : .al
   · rw [eE.depositCarry nofun, lE.depositCarry nofun, gE.depositCarry nofun,
       rE.depositCarry nofun, sE.depositCarry nofun, jE.depositCarry nofun]
 
-/-- The effective balance that position `i` gains at a slot whose upgrades cross into PQ: the
-read after the upgrades, less the read after the slot's own transition (r829 (ii)).
+/-- The effective balance that position `i` gains when a slot step crosses into PQ.
+
+Subtract the read after the slot transition from the read after the upgrades (r829 (ii)).
 
 The PQ upgrade merges consolidation registrations, so a target can rise by a source's balance.
+
 It reads the slot's actual `advanceSlot` output, and is 0 at every other step. -/
 noncomputable def Step.mergeGain {u w : ForkedBeaconState preset}
     (step : Step config checks u w) (i : ℕ) : ℕ :=

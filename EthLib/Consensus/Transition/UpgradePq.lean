@@ -91,8 +91,7 @@ def computeAttesterRecords (maxActive : UInt64) (pre : BeaconState preset .hegot
   return ((pqSignerIndices maxActive pre registered).toList.map fun index =>
     (⟨index.toUInt64, GENESIS_EPOCH, FAR_FUTURE_EPOCH⟩ : AttesterRecord)).toArray
 
-/-- Upgrade a Heze state whose consolidation entries are merged, applying the validator
-assignments in registry order.
+/-- Upgrade a merged Heze state by applying the validator assignments in registry order.
 
 The proposers of the upgrade epoch and of the lookahead are drawn again on the upgraded state.
 
@@ -187,8 +186,11 @@ def restartDepartureQueues (config : Config) (post : BeaconState preset .pq) :
   let exit ← liftAccessor (getExitChurnLimit config post)
   return { post with exitBalanceToConsume := fun _ => exit }
 
-/-- Upgrade a Heze state at the PQ boundary: merge the consolidation entries into their targets
-(spec fa80959a1, fork.md :145–206), upgrade the merged state, then restart the departure queues. -/
+/-- Merge consolidation entries into their targets at the PQ boundary.
+
+See spec fa80959a1, fork.md :145–206.
+
+Then upgrade the merged state and restart the departure queues. -/
 def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     Except TransitionError (BeaconState preset .pq) := do
   let merged ← liftAccessor (mergeConsolidationRegistrations pre)

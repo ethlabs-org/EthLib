@@ -8,13 +8,15 @@ public import EthLib.Consensus.Proofs.Time
 /-!
 # Proofs: the restart of the departure queues at the PQ upgrade succeeds
 
-The restart (spec b002504af, fork.md :341–347 and :384–385) reads the first exit epoch after the
-upgrade epoch and the two churn limits of the PQ state.
+The restart reads the first exit epoch after the upgrade epoch and the PQ state's churn limits.
+
+See spec b002504af, fork.md :341–347 and :384–385.
 
 It succeeds with room for that epoch, nonzero churn quotients and a total active balance.
 
-On a PQ state the active validators are among those of the attester records, so the total exists
-when the number of records times a bound on the effective balances is below `2^64`.
+The PQ attester records cover the active validators.
+
+The total exists when the record count times an effective balance bound is below `2^64`.
 -/
 
 @[expose] public section
@@ -27,8 +29,9 @@ variable {preset : Preset} {config : Config}
 
 /-- The restart of the exit queue succeeds under three conditions.
 
-They are room for the first exit epoch after the current one, a nonzero exit churn quotient, and a
-total active balance. -/
+The first exit epoch after the current one must fit.
+
+The exit churn quotient must be nonzero and the total active balance must exist. -/
 theorem restartDepartureQueues_exists_ok {mid : BeaconState preset .pq}
     (epochRoom : (getCurrentEpoch mid).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat < 2 ^ 64)
     (exitQuotient : config.CHURN_LIMIT_QUOTIENT_GLOAS ≠ 0)
@@ -48,8 +51,9 @@ theorem restartDepartureQueues_exists_ok {mid : BeaconState preset .pq}
 
 /-- On a PQ state, the total active balance exists when the records times a bound fit 64 bits.
 
-The bound is one on the effective balance of every validator of the registry. No registry limit
-is needed: from PQ the active indices come from the records, and each names a validator. -/
+The bound applies to each validator's effective balance.
+
+There is no registry limit because PQ reads active indices from the records. -/
 theorem getTotalActiveBalance_exists_of_records {s : BeaconState preset .pq}
     {cap : ℕ}
     (capped : ∀ v ∈ s.validators.data, v.effectiveBalance.toNat ≤ cap)

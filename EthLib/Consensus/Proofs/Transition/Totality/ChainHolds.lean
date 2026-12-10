@@ -1543,8 +1543,9 @@ def EpochsBeforePq (config : Config) (checks : SignatureChecks)
 
 /-- The upgrade to PQ, when due at the slot after a state, succeeds in the context of a run.
 
-This is the success of the upgrade itself, R1's law, read only where a run can reach it: the
-context names the facts that the advance has at the due Heze state (`PqUpgradeContext`). -/
+R1's law gives success for the upgrade itself only where the run can reach it.
+
+`PqUpgradeContext` names the facts the advance has at the due Heze state. -/
 def PqUpgradeOkAt (config : Config) (checks : SignatureChecks) (forked : ForkedBeaconState preset) :
     Prop :=
   ∀ advanced, advanceSlot config checks forked.state = .ok advanced →
@@ -1555,9 +1556,11 @@ def PqUpgradeOkAt (config : Config) (checks : SignatureChecks) (forked : ForkedB
 
 /-- Each upgrade to PQ that a run of slots makes succeeds in the context of the run.
 
-This is the premise of the advances on the upgrade to PQ. Two routes give it:
-`PqUpgradesTotal.toOk`, from the unconditional success, and `PqUpgradesOk.of_draws`, from the
-facts of the preset and `PqUpgradesDrawEnd`. -/
+The advances take this premise for the upgrade to PQ.
+
+`PqUpgradesTotal.toOk` reads unconditional success.
+
+`PqUpgradesOk.of_draws` reads the preset facts and `PqUpgradesDrawEnd`. -/
 def PqUpgradesOk (config : Config) (checks : SignatureChecks)
     (forked : ForkedBeaconState preset) (count : Nat) : Prop :=
   ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
@@ -1575,14 +1578,16 @@ def PqUpgradesTotal (config : Config) (checks : SignatureChecks)
 
 /-- The unconditional success gives the success in the context of the run. -/
 theorem PqUpgradesTotal.toOk {forked : ForkedBeaconState preset} {count : Nat}
-    (total : PqUpgradesTotal config checks forked count) : PqUpgradesOk config checks forked count :=
+    (total : PqUpgradesTotal config checks forked count) :
+    PqUpgradesOk config checks forked count :=
   fun steps below reached reachedOk advanced advancedOk upgrading passes due pre same _ =>
     total steps below reached reachedOk advanced advancedOk upgrading passes due pre same
 
 /-- On mainnet no upgrade to PQ is ever due, so each run meets `PqUpgradesOk`.
 
-Mainnet's `PQ_FORK_EPOCH` is `2^64 - 1`, and a slot of 64 bits over 32 slots per epoch is a smaller
-epoch. -/
+Mainnet's `PQ_FORK_EPOCH` is `2^64 - 1`.
+
+Dividing any 64-bit slot by 32 gives a smaller epoch. -/
 theorem PqUpgradesOk.mainnet (checks : SignatureChecks)
     (forked : ForkedBeaconState Preset.mainnet) (count : Nat) :
     PqUpgradesOk Config.mainnet checks forked count := by
@@ -1599,9 +1604,11 @@ theorem PqUpgradesOk.mainnet (checks : SignatureChecks)
 
 This is the one open premise of the upgrade to PQ on a run, and it states two things.
 
-A candidate: the merged state has a registered, unslashed validator active in each epoch the
-upgrade draws for. Without one the upgrade fails (`upgradeToPq_ne_ok_of_no_candidate`), and
-registration is voluntary, so no run fact gives one.
+The merged state must have a registered, unslashed validator active in each draw epoch.
+
+Without one the upgrade fails (`upgradeToPq_ne_ok_of_no_candidate`).
+
+Registration is voluntary, so no run fact gives one.
 
 Termination: given a candidate, the proposer draws of the upgrade end. -/
 def PqUpgradesDrawEnd (config : Config) (checks : SignatureChecks)
@@ -1612,8 +1619,7 @@ def PqUpgradesDrawEnd (config : Config) (checks : SignatureChecks)
         upgradeDue config upgrading = true →
         ∀ pre : BeaconState preset .hegota, upgrading = ⟨.hegota, pre⟩ → PqUpgradeDrawsEnd pre
 
-/-- The success of each due upgrade to PQ, in the context of the run, from the facts of the
-preset and the end of the upgrade's draws. -/
+/-- Each due upgrade to PQ succeeds given the preset facts and the end of the draws. -/
 theorem PqUpgradesOk.of_draws {forked : ForkedBeaconState preset} {count : Nat}
     (pq : PqUpgradePreset preset config)
     (draws : PqUpgradesDrawEnd config checks forked count) :
@@ -1759,8 +1765,9 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
           rw [← UInt64.toNat_mod, zero]
           rfl)] at due
         exact Bool.false_ne_true due
-      -- The upgrade to PQ succeeds by `pqOk`, in the context of the run; every other upgrade by
-      -- its draws.
+      -- The upgrade to PQ succeeds by `pqOk`, which uses the run context.
+      --
+      -- Every other upgrade succeeds by its draws.
       obtain ⟨next, nextOk⟩ : ∃ next, upgradeNext config checks reached = .ok next := by
         obtain ⟨f, pre⟩ := reached
         by_cases heze : f = .hegota

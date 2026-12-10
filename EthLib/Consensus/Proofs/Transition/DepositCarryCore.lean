@@ -170,8 +170,9 @@ private theorem kept_upgradeNext {s : ForkedBeaconState preset}
   · obtain ⟨_, upgraded, rfl⟩ := ok
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     rfl
-  -- PQ merges the consolidation entries, which writes no carry, copies the carry of the merged
-  -- Heze state into its first state, and restarts only the departure queues.
+  -- The PQ consolidation merge keeps the carry.
+  --
+  -- The upgrade copies it from the merged Heze state and restarts only the departure queues.
   · obtain ⟨_, upgraded, rfl⟩ := ok
     simp only [upgradeToPq, bind_ok_iff, liftAccessor_ok] at upgraded
     obtain ⟨merged, mergedOk, post, postOk, restarted⟩ := upgraded

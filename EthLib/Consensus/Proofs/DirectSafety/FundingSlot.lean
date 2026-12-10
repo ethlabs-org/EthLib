@@ -11,8 +11,9 @@ One slot conserves the funded stake and the deposit carry.
 
 An upgrade can lower the funded stake, and from PQ raise it by the balance its merge moves.
 
-The exceptions are the credits recorded by the replay, which include that merge, and, at an epoch
-boundary, one epoch of churn.
+The replay charges credits, including the merge.
+
+At an epoch boundary it also charges one epoch of churn.
 -/
 
 @[expose] public section
@@ -338,9 +339,13 @@ private theorem max_le_max_add {a b c d : Nat} (le : a = c ∨ a ≤ b) :
 
 /-- The merge raises the funded stake by at most the balance it credits.
 
-A position counted after the merge was counted before: the merge keeps every activation, and an
-exit it writes is at the current epoch. Its count of `max(effective, balance)` rises by at most
-its balance rise, since a written effective balance is at most the balance. -/
+A position counted after the merge was counted before.
+
+The merge keeps each activation and writes exits only at the current epoch.
+
+Its `max(effective, balance)` rises by at most the increase in balance.
+
+An effective balance written by the merge is at most the balance. -/
 private theorem funding_merge {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     fundedStake ⟨.hegota, merged⟩ ≤ fundedStake ⟨.hegota, pre⟩ +
@@ -414,8 +419,9 @@ private theorem funding_merge {pre merged : BeaconState preset .hegota}
         exact Finset.sum_le_sum_of_subset_of_nonneg Finset.inter_subset_right
           (fun _ _ _ => Nat.zero_le _)
 
-/-- The upgrade of a merged Heze state keeps the balances and effective balances, and only
-brings exits forward. So it does not raise the funded stake. -/
+/-- The upgrade keeps both kinds of balance and only brings exits forward.
+
+It therefore does not raise the funded stake of a merged Heze state. -/
 private theorem funding_upgradeMerged {pre merged : BeaconState preset .hegota}
     {t : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok t)
     (mergeOk : mergeConsolidationRegistrations pre = .ok merged) (slot : t.slot = merged.slot) :
