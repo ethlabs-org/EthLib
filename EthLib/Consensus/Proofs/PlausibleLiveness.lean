@@ -317,9 +317,17 @@ theorem plausible_liveness_beacon
     have one : (GENESIS_EPOCH + 1 : Epoch).toNat = 1 := rfl
     omega
   -- So the two epochs are justified, and the first is finalized.
+  -- The continuation ends both epochs before Gloas, hence before the PQ core filter.
+  have pre1 : ¬ .pq ≤ z1.fork := Nat.not_le_of_lt
+    (Nat.lt_trans conditions1.beforeGloas (by decide : Fork.glamsterdam < .pq))
+  have pre2 : ¬ .pq ≤ z2.fork := Nat.not_le_of_lt
+    (Nat.lt_trans conditions2.beforeGloas (by decide : Fork.glamsterdam < .pq))
   obtain ⟨-, finalizedEpoch, -⟩ := advanceSlotAcross_finalizesTwoEpochs altairZ1 altairZ2 ok1
-    lastZ1 lateZ1 counted1Ok quorum1
-    justifiedZ2 bitsZ2 (by omega) ok2 lastZ2 counted2Ok quorum2
+    lastZ1 lateZ1 (by simpa [justificationTargetIndices, pre1] using counted1Ok)
+    (by simpa [justificationVoters, pre1] using quorum1)
+    justifiedZ2 bitsZ2 (by omega) ok2 lastZ2
+    (by simpa [justificationTargetIndices, pre2] using counted2Ok)
+    (by simpa [justificationVoters, pre2] using quorum2)
   -- The votes of the run are those of its honest blocks, all after the empty slots.
   have votesOf : ∀ {vote}, vote ∈ ((r1.append tail).snoc (.slot ok2)).votes →
       vote ∈ (r1.append tail).votes ∧ vote ∈ tail.votes := fun member =>

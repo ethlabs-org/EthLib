@@ -398,6 +398,8 @@ private theorem epoch_issuance_actual {r s w : ForkedBeaconState preset}
         preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64
     · simp only [getFlagIndexDeltas, bind_ok_iff, liftAccessor_ok] at sourceOk
       obtain ⟨_, _, _, _, total, passTotal, _⟩ := sourceOk
+      -- Before PQ the share reads the active balance.
+      rw [flagRewardBalance_of_lt pass (Nat.lt_trans sEarly (by decide))] at passTotal
       have totalOk : getTotalActiveBalance r.state = .ok total := totalSame.symm.trans passTotal
       have value := (getTotalBalance_ok_iff_stake.mp (getTotalActiveBalance_ok totalOk)).2.2
       have positive : 0 < total.toNat := by

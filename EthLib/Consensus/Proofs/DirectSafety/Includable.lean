@@ -604,7 +604,7 @@ private theorem attesterSlashing_accepted_of_lifetime {config : Config} {checks 
     {budget epochs lastEpoch startEpoch blocks : Nat}
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
     (fits : startEpoch + epochs ≤ lastEpoch)
-    (covers : step.Covers preset limits start budget epochs)
+    (covers : step.Covers preset limits start budget epochs x.fork)
     (withdrawable : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
     (holds : ChainHolds config start step budget startEpoch blocks x.state)
@@ -838,8 +838,8 @@ theorem processAttesterSlashing_single_slashed_or_accepted_at {config : Config}
     {budget epochs lastEpoch startEpoch blocks : Nat}
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
     (fits : startEpoch + epochs ≤ lastEpoch)
-    -- The step covers the limits.
-    (covers : step.Covers preset limits start budget epochs)
+    -- The block is at the fork of `x`, so only that fork needs coverage.
+    (covers : step.Covers preset limits start budget epochs x.fork)
     -- The withdrawal delay is positive.
     (withdrawable : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- An increment is at most the least balance to activate.

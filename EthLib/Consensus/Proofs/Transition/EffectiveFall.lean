@@ -3051,8 +3051,10 @@ theorem effectiveFall_le
           rfl
       have rewardSame : ((syncParticipantReward w.state).toOption.getD 0).toNat = seatReward := by
         have same : syncParticipantReward w.state = syncParticipantReward state := by
-          unfold syncParticipantReward
-          rw [totalAt toW wEpoch, totalP]
+          have wBefore : ¬ Fork.pq ≤ w.fork := Nat.not_le_of_lt altairW.2
+          have pBefore : ¬ Fork.pq ≤ P.fork := Nat.not_le_of_lt altairP.2
+          simp only [syncParticipantReward, ite_eq_right wBefore, ite_eq_right pBefore,
+            totalAt toW wEpoch, totalP]
         simp only [seatReward, altairP, ↓reduceIte, same]
       rw [seatsSame, rewardSame]
     -- Each block of the epoch keeps the floor of the balance.

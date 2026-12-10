@@ -391,9 +391,11 @@ theorem processRewardsAndPenalties_of_leak {config : Config} (altair : .altair �
           -- (`orbitScaleAt`), and not the inactivity penalty.
           balance'.toNat = balance.toNat -
             (orbitScaleAt state j (if j.toUInt64 ∈ source then 0
-                else base.toNat * TIMELY_SOURCE_WEIGHT.toNat / WEIGHT_DENOMINATOR.toNat) +
+                else base.toNat * (participationFlagWeight fork ⟨0, by decide⟩).toNat /
+                  WEIGHT_DENOMINATOR.toNat) +
               (orbitScaleAt state j (if j.toUInt64 ∈ target then 0
-                  else base.toNat * TIMELY_TARGET_WEIGHT.toNat / WEIGHT_DENOMINATOR.toNat) +
+                  else base.toNat * (participationFlagWeight fork ⟨1, by decide⟩).toNat /
+                    WEIGHT_DENOMINATOR.toNat) +
                 (if j.toUInt64 ∈ target then 0
                   else state.validators.data[j].effectiveBalance.toNat * score'.toNat /
                     (config.INACTIVITY_SCORE_BIAS.toNat *
@@ -521,7 +523,8 @@ theorem processRewardsAndPenalties_of_leak {config : Config} (altair : .altair �
     -- Proposers and sync committees still earn rewards in the blocks.
     have sourceDelta : sourceRewards.getD j 0 = 0 ∧ (sourcePenalties.getD j 0).toNat =
         if j.toUInt64 ∈ source then 0
-        else base.toNat * TIMELY_SOURCE_WEIGHT.toNat / WEIGHT_DENOMINATOR.toNat := by
+        else base.toNat * (participationFlagWeight fork ⟨0, by decide⟩).toNat /
+          WEIGHT_DENOMINATOR.toNat := by
       by_cases mem : j.toUInt64 ∈ source
       · obtain ⟨leaking, leakOk, reward, penalty⟩ := sourceIn mem
         obtain rfl : leaking = true := Except.ok.inj (leakOk.symm.trans leak)
@@ -530,7 +533,8 @@ theorem processRewardsAndPenalties_of_leak {config : Config} (altair : .altair �
         exact ⟨reward, by rw [penalty, ite_eq_right mem]; rfl⟩
     have targetDelta : targetRewards.getD j 0 = 0 ∧ (targetPenalties.getD j 0).toNat =
         if j.toUInt64 ∈ target then 0
-        else base.toNat * TIMELY_TARGET_WEIGHT.toNat / WEIGHT_DENOMINATOR.toNat := by
+        else base.toNat * (participationFlagWeight fork ⟨1, by decide⟩).toNat /
+          WEIGHT_DENOMINATOR.toNat := by
       by_cases mem : j.toUInt64 ∈ target
       · obtain ⟨leaking, leakOk, reward, penalty⟩ := targetIn (by exact mem)
         obtain rfl : leaking = true := Except.ok.inj (leakOk.symm.trans leak)

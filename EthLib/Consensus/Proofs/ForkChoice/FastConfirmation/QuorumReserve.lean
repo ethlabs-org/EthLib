@@ -1039,8 +1039,9 @@ def QuorumDriftWithin (horizon : Epoch) (last : ℕ) : Prop :=
     target.epoch ≤ getCurrentEpoch state →
     (getCurrentEpoch state).toNat ≤ target.epoch.toNat + 1 → getCurrentEpoch state ≤ horizon →
     ∀ (voters : Finset ValidatorIndex) (total pulledTotal : Gwei),
-    (∀ v ∈ voters, v ∈ activeVoters pulled ∧ (slashedFlagAt state v.toNat).getD false = false) →
-    getTotalActiveBalance state = .ok total → getTotalActiveBalance pulled = .ok pulledTotal →
+    (∀ v ∈ voters, v ∈ (justificationVoters pulled (getCurrentEpoch pulled)).toFinset ∧ (slashedFlagAt state v.toNat).getD false = false) →
+    (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total →
+    (if pq : .pq ≤ fork then getTotalCoreBalance pulled pq else getTotalActiveBalance pulled) = .ok pulledTotal →
     -- Then the stake of unslashed active voters of the call drifts by at most the call's reserve.
     2 * total.toNat + 3 * stake (fun v => balanceAt pulled v.toNat) voters ≤
         2 * pulledTotal.toNat + 3 * stake (fun v => balanceAt state v.toNat) voters +

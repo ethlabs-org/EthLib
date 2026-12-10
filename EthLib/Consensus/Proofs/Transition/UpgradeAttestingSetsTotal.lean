@@ -183,24 +183,31 @@ theorem computeUpgradeAttestingSet_exists_ok {post : BeaconState preset .pq} {ep
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (few : post.validators.data.size ≤ 2 ^ 40) (fits : AttestingSetFits preset config) :
     ∃ attestingSet, computeUpgradeAttestingSet config post epoch = .ok attestingSet := by
-  obtain ⟨candidates, candidatesOk, length, inside⟩ :=
+  obtain ⟨upgradeCandidates, upgradeCandidatesOk, _, inside⟩ :=
+    getAttestingCandidates_exists_ok (state := post) (epoch := getCurrentEpoch post)
+      (Nat.le_trans few (by decide))
+  obtain ⟨candidates, candidatesOk, length, _⟩ :=
     getAttestingCandidates_exists_ok (state := post) (epoch := epoch)
       (Nat.le_trans few (by decide))
   -- Both initial cores use the upgrade epoch, including the set written for the next epoch.
   obtain ⟨_, seedOk⟩ := getSeed_ok (state := post) DOMAIN_ORBIT rankRoom lookahead
   obtain ⟨entrants, entrantsOk⟩ := getCoreEntrants_exists_ok (core := []) inside seedOk
     (fun _ _ _ v read _ => cap v (Array.mem_of_getElem? (getValidator_eq_ok_iff.mp read)))
-  have coreFits : (entrants.take config.CORE_SIZE.toNat).mergeSort.length ≤
-      preset.ATTESTING_SET_LIMIT.toNat := by
-    rw [List.length_mergeSort, List.length_take]
+  let core := (entrants.take config.CORE_SIZE.toNat).filter (candidates.contains ·)
+  have coreFits : core.mergeSort.length ≤ preset.ATTESTING_SET_LIMIT.toNat := by
+    rw [List.length_mergeSort]
+    have filtered := List.length_filter_le (l := entrants.take config.CORE_SIZE.toNat)
+      (p := (candidates.contains ·))
+    rw [List.length_take] at filtered
     unfold AttestingSetFits at fits
+    change core.length ≤ _ at filtered
     omega
   obtain ⟨attestingSet, setOk⟩ := computeAttestingSet_exists_ok (config := config) (state := post)
     (epoch := epoch) (candidates := candidates) epochRoom lookahead (Nat.le_trans length few)
     coreFits (by unfold AttestingSetFits at fits; omega)
   refine ⟨attestingSet, ?_⟩
   unfold computeUpgradeAttestingSet
-  simp only [candidatesOk, entrantsOk, bind, Except.bind]
+  simp only [upgradeCandidatesOk, candidatesOk, entrantsOk, bind, Except.bind]
   exact setOk
 
 /-- The upgrade writes the attesting set of an epoch when it is computed and the ring has a

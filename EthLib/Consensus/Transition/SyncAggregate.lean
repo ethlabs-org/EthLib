@@ -82,18 +82,20 @@ def syncAggregateVerify (checks : SignatureChecks) (pubkeys : Array BLSPubkey)
     checks.fastAggregateVerify pubkeys message signature
 
 /-- From Altair: the reward of each member of the sync committee that signs, for one slot. -/
-def syncParticipantReward (state : BeaconState preset fork) : Except TransitionError Gwei := do
-  let total ← liftAccessor (getTotalActiveBalance state)
-  let perIncrement ← liftAccessor (getBaseRewardPerIncrement preset total)
-  liftAccessor (liftArith do
-    -- The total base reward `B = r * floor(T / I)`, for the reward per increment `r`.
-    let increments ← divChecked total preset.EFFECTIVE_BALANCE_INCREMENT
-    let base ← mulChecked perIncrement increments
-    -- Then `floor(floor(B * SYNC_REWARD_WEIGHT / WEIGHT_DENOMINATOR) / SLOTS_PER_EPOCH)`.
-    let weighted ← mulChecked base SYNC_REWARD_WEIGHT
-    let perSlot ← divChecked (← divChecked weighted WEIGHT_DENOMINATOR) preset.SLOTS_PER_EPOCH
-    -- Divided among the `SYNC_COMMITTEE_SIZE` members, rounded down.
-    divChecked perSlot preset.SYNC_COMMITTEE_SIZE)
+def syncParticipantReward (state : BeaconState preset fork) : Except TransitionError Gwei :=
+  -- PQ removed sync committees and their reward weight (`cf229747e`).
+  if .pq ≤ fork then .ok 0 else do
+    let total ← liftAccessor (getTotalActiveBalance state)
+    let perIncrement ← liftAccessor (getBaseRewardPerIncrement preset total)
+    liftAccessor (liftArith do
+      -- The total base reward `B = r * floor(T / I)`, for the reward per increment `r`.
+      let increments ← divChecked total preset.EFFECTIVE_BALANCE_INCREMENT
+      let base ← mulChecked perIncrement increments
+      -- Then `floor(floor(B * SYNC_REWARD_WEIGHT / WEIGHT_DENOMINATOR) / SLOTS_PER_EPOCH)`.
+      let weighted ← mulChecked base SYNC_REWARD_WEIGHT
+      let perSlot ← divChecked (← divChecked weighted WEIGHT_DENOMINATOR) preset.SLOTS_PER_EPOCH
+      -- Divided among the `SYNC_COMMITTEE_SIZE` members, rounded down.
+      divChecked perSlot preset.SYNC_COMMITTEE_SIZE)
 
 /-- From Altair: the share of the proposer for each member that signs. -/
 def syncProposerReward (reward : Gwei) : Except TransitionError Gwei :=

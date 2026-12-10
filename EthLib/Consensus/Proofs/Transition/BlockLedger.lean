@@ -283,7 +283,15 @@ theorem syncProposerReward_of_participant {fork : Fork} {a : BeaconState preset 
     ∃ share : Gwei, syncProposerReward reward = .ok share ∧
       share.toNat = reward.toNat * PROPOSER_WEIGHT.toNat /
         (WEIGHT_DENOMINATOR.toNat - PROPOSER_WEIGHT.toNat) := by
-  simp only [syncParticipantReward, bind_ok_iff, liftAccessor_ok, liftArith,
+  by_cases pq : Fork.pq ≤ fork
+  · have zero : reward = 0 := by
+      simpa [syncParticipantReward, pq] using computed.symm
+    subst reward
+    refine ⟨0, ?_, by decide⟩
+    simp only [syncProposerReward, bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff]
+    exact ⟨0, mulChecked_ok_iff.mpr ⟨by decide, by decide⟩,
+      divChecked_ok_iff.mpr ⟨by decide, by decide⟩⟩
+  simp only [syncParticipantReward, ite_eq_right pq, bind_ok_iff, liftAccessor_ok, liftArith,
     mapError_ok_iff] at computed
   obtain ⟨_, _, _, _, computed⟩ := computed
   obtain ⟨_, _, _, _, weighted, weightedOk, perEpoch, perEpochOk, perSlot, perSlotOk, rewardOk⟩ :=
