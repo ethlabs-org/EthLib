@@ -3660,7 +3660,7 @@ theorem switchToCompoundingValidator_lookup {fork : Fork}
             (withdrawalMaxEffectiveBalance preset fork w).toNat ≤
           min (actualBalanceAt ⟨fork, u⟩ i)
             (withdrawalMaxEffectiveBalance preset fork w₀).toNat := by
-  clear electraPath
+  have _compatibility := electraPath
   -- The switch may raise the cap.
   --
   -- But in the same step, its balance above the activation balance leaves for the pending deposits.
