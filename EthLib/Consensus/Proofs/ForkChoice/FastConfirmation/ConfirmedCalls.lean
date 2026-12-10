@@ -1436,6 +1436,8 @@ theorem walk_inputs [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset
     {i n : ℕ} {fcr after : FastConfirmationStore}
     (calls : CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) i n fcr after)
     (nBound : (e.world n).time ≤ limit)
+    -- WIP guard (r850): the honest target count is proved before PQ only, for now.
+    (early : fork < .pq)
     {head : ForkChoiceNode} {slot : Slot} {start : Root} {source : BeaconState preset fork}
     {chain later : List Root}
     (headOk : ((e.world n).state u).getHead config = .ok head)
@@ -1475,7 +1477,8 @@ theorem walk_inputs [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset
       omega
     exact Execution.honestTargetVotes_of_byzantineStakeAtMost ctx.anchored ctx.start
       (UInt64.le_of_eq ctx.anchorSlot) ctx.sound ctx.maxAligned ctx.slots
-      ctx.minLookahead maxLookahead (by have := ctx.ring; omega) ctx.stale ctx.increment ctx.caller
+      early ctx.minLookahead maxLookahead (by have := ctx.ring; omega) ctx.stale ctx.increment
+      ctx.caller
       nBound ⟨head, headOk, rfl⟩ bounds
   · -- The start's checked target is covered up to `limit + 1`, so up to the next instant.
     intro epoch currentOk startOk
