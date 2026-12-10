@@ -257,7 +257,7 @@ theorem lossCorrection_le_leakBudget {g x y : ForkedBeaconState preset}
   have slashings : ((getActiveValidatorIndices x.state (getCurrentEpoch x.state)).map fun i =>
       credited i.toNat).sum ≤ slashingCredits events := by
     rw [sum_map_sum_comm _ events fun (i : ValidatorIndex) => slashingCredit i.toNat]
-    obtain ⟨found, foundOk, bounded⟩ := shared.balanceEvents_bounded tail genesis early high
+    obtain ⟨found, foundOk, bounded⟩ := shared.balanceEvents_bounded tail genesis high
     cases Except.ok.inj (foundOk.symm.trans replayed)
     unfold slashingCredits
     refine List.sum_le_sum fun e member => ?_
