@@ -998,8 +998,8 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
   rcases startBoth with ⟨startInv, startCovers⟩ | bad
   swap
   · exact .inr bad
-  have inputs := walk_inputs ctx calls nBound early headOk slotOk selects checked sourceOk walked
-    confirmedAll obligations startInv
+  have inputs := walk_inputs ctx calls nBound (fun pq => absurd pq (Nat.not_le_of_lt early)) headOk
+    slotOk selects checked sourceOk walked confirmedAll obligations startInv
   rcases walk_holds ctx calls nBound headOk slotOk selects checked sourceOk walked
       confirmedAll obligations with holds | bad
   swap
