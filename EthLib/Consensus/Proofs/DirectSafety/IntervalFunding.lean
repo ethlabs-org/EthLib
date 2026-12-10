@@ -41,7 +41,7 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 inductive BalanceSource where
   | rewards | penalties | inactivity | slashings | deposits | consolidations
   | withdrawals | sync | excess | crossing
-  /-- From PQ, the rewards of the reserve, charged to the reserve issuance. -/
+  /-- The rewards of the reserve. The ring retired them, so no replay records this source. -/
   | reserve
   deriving DecidableEq
 
@@ -1209,6 +1209,17 @@ theorem blockBalanceReplay_result {fork : Fork} (s t : BeaconState preset fork)
       bind, Except.bind, pure, Except.pure]
     repeat' (split at requestsReplay <;> simp_all)
 
+/-- The balances that the upgrade to PQ may move: those of the sources of the consolidation
+entries of a Heze state, read before the merge. -/
+def mergeLimit (s : ForkedBeaconState preset) : Nat :=
+  if heze : .hegota ≤ s.fork then
+    (((s.state.validatorPqRegistrations heze).data.toList.filter
+      (isPqConsolidation ·.pqData)).map fun r => actualBalanceAt s r.validatorIndex.toNat).sum
+  else 0
+
+/-- The upgrade to Electra queues pending deposits, and the upgrade to PQ merges consolidations.
+
+Each records a crossing; the other upgrades keep the balances. -/
 def upgradeBalanceReplay (s : ForkedBeaconState preset) :
     Except TransitionError (List (BalanceEvent preset)) := do
   if upgradeDue config s then
@@ -1220,6 +1231,8 @@ def upgradeBalanceReplay (s : ForkedBeaconState preset) :
           fun d => d.amount.toNat).sum
         return ⟨.crossing, s, next.val, 0, queued⟩ :: rest
       else return rest
+    else if s.fork = .hegota then
+      return ⟨.crossing, s, next.val, mergeLimit s, mergeLimit s⟩ :: rest
     else return rest
   else return []
 termination_by Fork.last.ctorIdx + 1 - s.fork.ctorIdx
@@ -2456,6 +2469,201 @@ theorem gloasBlockBalanceReplay_bounded {fork : Fork} {s : BeaconState preset fo
   · cases ok
     exact rewardedBound.2
 
+/-- The positions that a consolidation entry of a Heze state names as its source. -/
+private def mergeSources (pre : BeaconState preset .hegota) : Finset Nat :=
+  (((pre.validatorPqRegistrations (by decide)).data.toList.filter
+    (isPqConsolidation ·.pqData)).map (·.validatorIndex.toNat)).toFinset
+
+/-- What the merge keeps against the Heze state: the registry size, a fall only at a source, and
+no larger total. -/
+private def MergeDrop (pre b : BeaconState preset .hegota) : Prop :=
+  b.balances.data.size = pre.balances.data.size ∧
+    (∀ i, actualBalanceAt ⟨.hegota, b⟩ i < actualBalanceAt ⟨.hegota, pre⟩ i →
+      i ∈ mergeSources pre) ∧
+    ∑ i ∈ Finset.range pre.balances.data.size, actualBalanceAt ⟨.hegota, b⟩ i ≤
+      ∑ i ∈ Finset.range pre.balances.data.size, actualBalanceAt ⟨.hegota, pre⟩ i
+
+/-- Two functions that agree off one point of a range have sums that differ only there. -/
+private theorem sum_range_point {n k : Nat} (inside : k < n) {f g : Nat → Nat}
+    (other : ∀ j, j ≠ k → f j = g j) :
+    ∑ j ∈ Finset.range n, f j + g k = ∑ j ∈ Finset.range n, g j + f k := by
+  have withF := Finset.add_sum_erase _ f (Finset.mem_range.mpr inside)
+  have withG := Finset.add_sum_erase _ g (Finset.mem_range.mpr inside)
+  have rest : ∑ j ∈ (Finset.range n).erase k, f j = ∑ j ∈ (Finset.range n).erase k, g j :=
+    Finset.sum_congr rfl (fun j member => other j (Finset.ne_of_mem_erase member))
+  omega
+
+/-- A gain of `d` at one point, then a fall to zero at a point that held `d`, raises no sum. -/
+private theorem merge_sum_step {n target source d : Nat} {before raised lowered : Nat → Nat}
+    (targetIn : target < n) (sourceIn : source < n)
+    (gain : ∀ j, raised j = before j + if j = target then d else 0)
+    (fall : ∀ j, lowered j = if j = source then 0 else raised j) (held : before source = d) :
+    ∑ j ∈ Finset.range n, lowered j ≤ ∑ j ∈ Finset.range n, before j := by
+  have up := sum_range_point targetIn (f := raised) (g := before) fun j other => by
+    simp [gain, other]
+  have down := sum_range_point sourceIn (f := lowered) (g := raised) fun j other => by
+    simp [fall, other]
+  have targetUp : raised target = before target + d := by simpa using gain target
+  have sourceDown : lowered source = 0 := by simpa using fall source
+  have sourceUp : d ≤ raised source := by
+    rw [gain source]
+    split <;> omega
+  omega
+
+/-- One source merged into its target keeps what the merge keeps.
+
+The target gains the balance of the source, which then falls to zero. -/
+private theorem MergeDrop.source_step {pre b b1 b2 b3 : BeaconState preset .hegota}
+    {target source : ValidatorIndex} {d : Gwei} {v : Validator}
+    (held : MergeDrop pre b) (sourced : source.toNat ∈ mergeSources pre)
+    (balance : getBalance b source = .ok d)
+    (inc : increaseBalance b target d = .ok b1) (zero : b1.setBalance source 0 = .ok b2)
+    (set : b2.setValidator source v = .ok b3) : MergeDrop pre b3 := by
+  have readBalance := getBalance_eq_ok_iff.mp balance
+  obtain ⟨insideT, fits, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+  obtain ⟨insideS, rfl⟩ := setBalance_ok zero
+  obtain ⟨insideV, rfl⟩ := setValidator_ok set
+  obtain ⟨size, fell, total⟩ := held
+  -- The balance at each position after the target's gain, and after the source's fall.
+  have raised : ∀ j, actualBalanceAt ⟨.hegota, b.putBalance target.toNat insideT
+      (b.balances.data[target.toNat] + d)⟩ j = actualBalanceAt ⟨.hegota, b⟩ j +
+        if j = target.toNat then d.toNat else 0 := by
+    intro j
+    by_cases at_ : j = target.toNat
+    · subst j
+      simp only [actualBalanceAt, BeaconState.putBalance, Array.getElem?_set_self insideT, Array.getElem?_eq_getElem insideT, Option.map_some,
+        Option.getD_some, ↓reduceIte]
+      rw [UInt64.toNat_add, Nat.mod_eq_of_lt fits]
+    · simp [actualBalanceAt, BeaconState.putBalance, Ne.symm at_, at_]
+  have lowered : ∀ j, actualBalanceAt ⟨.hegota, ((b.putBalance target.toNat insideT
+      (b.balances.data[target.toNat] + d)).putBalance source.toNat insideS 0).putValidator
+        source.toNat insideV v⟩ j = if j = source.toNat then 0 else
+      actualBalanceAt ⟨.hegota, b.putBalance target.toNat insideT
+        (b.balances.data[target.toNat] + d)⟩ j := by
+    intro j
+    by_cases at_ : j = source.toNat
+    · subst j
+      simp [actualBalanceAt, BeaconState.putValidator, BeaconState.putBalance,
+        Array.getElem?_set_self]
+    · simp [actualBalanceAt, BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set,
+        Ne.symm at_, at_]
+  have targetIn : target.toNat < pre.balances.data.size := size ▸ insideT
+  have sourceIn : source.toNat < pre.balances.data.size := by
+    have within := insideS
+    simp only [BeaconState.putBalance, Array.size_set] at within
+    omega
+  have sourceRead : actualBalanceAt ⟨.hegota, b⟩ source.toNat = d.toNat := by
+    simp [actualBalanceAt, readBalance]
+  refine ⟨by simp [BeaconState.putValidator, BeaconState.putBalance, size], fun j below => ?_, ?_⟩
+  · rw [lowered, raised] at below
+    by_cases at_ : j = source.toNat
+    · exact at_ ▸ sourced
+    · simp only [at_, ↓reduceIte] at below
+      exact fell j (by omega)
+  · exact (merge_sum_step targetIn sourceIn raised lowered sourceRead).trans total
+
+/-- The merge at the upgrade to PQ lowers only the balances of sources, and no total rises. -/
+private theorem mergeConsolidationRegistrations_drop {pre merged : BeaconState preset .hegota}
+    (ok : mergeConsolidationRegistrations pre = .ok merged) : MergeDrop pre merged := by
+  unfold mergeConsolidationRegistrations at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨_, -, ok⟩ := ok
+  obtain ⟨⟨first, targetOf⟩, firstFold, ok⟩ := ok
+  obtain ⟨second, secondFold, ok⟩ := ok
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
+  subst ok
+  have start : MergeDrop pre pre := ⟨rfl, fun _ less => absurd less (lt_irrefl _), le_rfl⟩
+  have one : MergeDrop pre first := by
+    refine foldlM_ok_invariant_of_mem
+      (fun (bt : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) =>
+        MergeDrop pre bt.1) ?_ (b := (pre, [])) start firstFold
+    intro ⟨b, t⟩ registration ⟨b', t'⟩ member held step
+    -- A registration that holds a key moves nothing.
+    by_cases consolidation : isPqConsolidation registration.pqData = true
+    swap
+    · simp only [mergeConsolidationEntry, consolidation, Bool.not_false, ↓reduceIte, pure,
+        Except.pure, Except.ok.injEq, Prod.mk.injEq] at step
+      obtain ⟨rfl, -⟩ := step
+      exact held
+    have sourced : registration.validatorIndex.toNat ∈ mergeSources pre := by
+      simp only [mergeSources, List.mem_toFinset, List.mem_map, List.mem_filter]
+      exact ⟨registration, ⟨member, consolidation⟩, rfl⟩
+    unfold mergeConsolidationEntry at step
+    dsimp only at held step ⊢
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals first
+      | exact held
+      | exact held.source_step sourced (by assumption) (by assumption) (by assumption)
+          (by assumption)
+  -- The effective balances of the targets write no balance.
+  have kept := foldlM_ok_invariant (fun b : BeaconState preset .hegota =>
+      b.balances = first.balances)
+    (fun _ _ _ held step => by
+      unfold setTargetEffectiveBalance at step
+      simp only [bind_ok_iff] at step
+      obtain ⟨_, -, _, -, step⟩ := step
+      repeat' split at step
+      all_goals first
+        | cases step
+        | (obtain ⟨_, rfl⟩ := setValidator_ok step; exact held)) rfl secondFold
+  simpa only [MergeDrop, actualBalanceAt, kept] using one
+
+/-- The merge at the upgrade to PQ moves at most the balances of the sources, both up and down. -/
+private theorem upgradeToPq_merge_bounds {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    let event : BalanceEvent preset :=
+      ⟨.crossing, ⟨.hegota, pre⟩, ⟨.pq, post⟩, mergeLimit ⟨.hegota, pre⟩,
+        mergeLimit ⟨.hegota, pre⟩⟩
+    event.credits ≤ event.creditLimit ∧ event.debits ≤ event.debitLimit := by
+  obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged ok
+  have same := upgradeToPq_balances ok mergeOk
+  obtain ⟨size, fell, total⟩ := mergeConsolidationRegistrations_drop mergeOk
+  have read : ∀ i, actualBalanceAt ⟨.pq, post⟩ i = actualBalanceAt ⟨.hegota, merged⟩ i := by
+    intro i
+    simp [actualBalanceAt, same]
+  have postSize : post.balances.data.size = pre.balances.data.size := by
+    rw [same, size]
+  let n := pre.balances.data.size
+  let p := fun i => actualBalanceAt ⟨.hegota, pre⟩ i
+  let q := fun i => actualBalanceAt ⟨.hegota, merged⟩ i
+  -- Each debit falls at a source, by at most its balance.
+  have debits : ∑ i ∈ Finset.range n, (p i - q i) ≤ ∑ i ∈ mergeSources pre, p i := by
+    calc ∑ i ∈ Finset.range n, (p i - q i)
+        ≤ ∑ i ∈ Finset.range n, if i ∈ mergeSources pre then p i else 0 :=
+          Finset.sum_le_sum fun i _ => by
+            by_cases source : i ∈ mergeSources pre
+            · simp only [source, ↓reduceIte]
+              omega
+            · have := mt (fell i) source
+              simp only [source, ↓reduceIte, p, q]
+              omega
+      _ ≤ ∑ i ∈ mergeSources pre, p i := by
+          rw [← Finset.sum_filter]
+          exact Finset.sum_le_sum_of_subset fun i member => (Finset.mem_filter.mp member).2
+  -- Each source counts at least once in the limit.
+  have sources : ∑ i ∈ mergeSources pre, p i ≤ mergeLimit ⟨.hegota, pre⟩ := by
+    simp only [mergeLimit, show Fork.hegota ≤ Fork.hegota from Nat.le_refl _, ↓reduceDIte]
+    unfold mergeSources
+    rw [show ∀ l : List ValidatorPQRegistration, l.map (fun r =>
+        actualBalanceAt ⟨.hegota, pre⟩ r.validatorIndex.toNat) =
+        (l.map (·.validatorIndex.toNat)).map p from fun l => by simp [p],
+      Finset.sum_list_map_count]
+    exact Finset.sum_le_sum fun i member =>
+      Nat.le_mul_of_pos_left _ (List.count_pos_iff.mpr (List.mem_toFinset.mp member))
+  -- The total does not rise, so the credits are at most the debits.
+  have pointwise : ∀ i, (q i - p i) + p i = (p i - q i) + q i := fun i => by omega
+  have balanced : ∑ i ∈ Finset.range n, (q i - p i) + ∑ i ∈ Finset.range n, p i =
+      ∑ i ∈ Finset.range n, (p i - q i) + ∑ i ∈ Finset.range n, q i := by
+    rw [← Finset.sum_add_distrib, ← Finset.sum_add_distrib]
+    exact Finset.sum_congr rfl fun i _ => pointwise i
+  simp only [BalanceEvent.credits, BalanceEvent.debits, read, postSize]
+  change ∑ i ∈ Finset.range n, (q i - p i) ≤ _ ∧ ∑ i ∈ Finset.range n, (p i - q i) ≤ _
+  change ∑ i ∈ Finset.range n, q i ≤ ∑ i ∈ Finset.range n, p i at total
+  omega
+
 /-- The fork upgrades of a slot have a replay, and its events are bounded. -/
 theorem upgradeBalanceReplay_bounded {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t) :
@@ -2480,7 +2688,19 @@ theorem upgradeBalanceReplay_bounded {s t : ForkedBeaconState preset}
       · have bound := electra_upgrade_debit state after upgraded
         exact ⟨bound.1.le, bound.2⟩
       · exact bounded event member
-    · simpa only [crossing, ↓reduceIte, pure, Except.pure, Except.ok.injEq,
+    by_cases merge : s.fork = .hegota
+    · obtain ⟨fork, state⟩ := s
+      dsimp only at merge
+      subst fork
+      simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
+      obtain ⟨after, upgraded, rfl⟩ := nextOk
+      simp only [reduceCtorEq, ↓reduceIte, pure, Except.pure, Except.ok.injEq,
+        exists_eq_left']
+      intro event member
+      rcases List.mem_cons.mp member with rfl | member
+      · exact upgradeToPq_merge_bounds upgraded
+      · exact bounded event member
+    · simpa only [crossing, merge, ↓reduceIte, pure, Except.pure, Except.ok.injEq,
         exists_eq_left'] using bounded
   | case2 s due =>
     refine ⟨[], ?_, by simp [EventsBounded]⟩
@@ -2653,11 +2873,7 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_slot {x y : ForkedBeaconState
 
 private theorem stepBalanceEvents_bounded {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (matched : BalancesMatch x.state)
-    (indexable : x.state.RegistryIndexable)
-    (signers : .pq ≤ x.fork → (x.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
-      ∀ cached, processSlot x.state = .ok cached → SignersWithinActive cached)
-    (settled : .pq ≤ x.fork →
-      0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ∧ ActiveNotWithdrawable x.state) :
+    (indexable : x.state.RegistryIndexable) :
     ∃ events, step.balanceEvents = .ok events ∧ EventsBounded events := by
   cases step with
   | @block fork _ _ engine signed due ok =>
@@ -2691,16 +2907,6 @@ private theorem stepBalanceEvents_bounded {x y : ForkedBeaconState preset}
       have replayOk : epochBalanceReplay (config := config) (checks := checks) run.cached =
           .ok (middle, events) := by
         simp only [epochBalanceReplay, EpochTrace.run_ok_iff.mpr replay]
-      -- From PQ the reserve stage reads the signers of the cached state.
-      have boundary : (x.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 := by
-        rw [← run.next_toNat, ← UInt64.toNat_mod, last]
-        rfl
-      -- The cached state has the registry and the slot of the step's start.
-      have cachedSettled : .pq ≤ x.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ∧
-          ActiveNotWithdrawable run.cached := fun pq => by
-        obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
-        rw [cachedEq]
-        exact settled pq
       refine ⟨events ++ crossings, ?_, eventsBounded_append
         (epochBalanceReplay_bounded cachedMatch cachedIndexable replayOk) crossingBound⟩
       simp only [Step.balanceEvents, run.cachedOk, nextOk, last, ↓reduceIte, replayOk, advanceOk,
@@ -2716,14 +2922,6 @@ theorem epochBalanceReplay_eventsBounded {fork : Fork} {s : BeaconState preset f
     (ok : epochBalanceReplay (config := config) (checks := checks) s = .ok post) :
     EventsBounded post.2 :=
   epochBalanceReplay_bounded matched indexable ok
-
-/-- A step of a run starts at a fork no later than the end of the run. -/
-private theorem fork_le_of_contains {x y a b : ForkedBeaconState preset}
-    {tail : Run config checks x y} {step : Step config checks a b}
-    (member : tail.Contains step) : a.fork ≤ y.fork := by
-  induction member with
-  | last _ step => exact step.chainStep.fork_le
-  | earlier _ next ih => exact Nat.le_trans ih next.chainStep.fork_le
 
 /-- From PQ, no active, unslashed validator of a run from genesis can withdraw in the next epoch.
 
@@ -2768,57 +2966,24 @@ theorem _root_.EthLib.Consensus.Run.activeNotWithdrawable {g x : ForkedBeaconSta
 
 /-- At every fork, a run from genesis has a replay, and every event stays within its own limits.
 
-No caller supplies a credit or a debit cap.
-
-From PQ, at each epoch boundary of the run, the reserve rewards read a bound.
-
-Each flag of the previous epoch must have been set by at most the active balance. -/
+No caller supplies a credit or a debit cap. -/
 theorem _root_.EthLib.Consensus.Run.balanceEvents_bounded_any_fork
     {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y)
-    (genesis : Genesis (config := config) (checks := checks) g) (high : Nat)
-    (signers : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
-      tail.Contains step → .pq ≤ a.fork →
-      (a.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
-      ∀ cached, processSlot a.state = .ok cached → SignersWithinActive cached)
-    (pqConfig : .pq ≤ y.fork → config.UpgradeDelayFits ∧
-      0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ∧ 2 ≤ preset.SLOTS_PER_EPOCH.toNat) :
+    (genesis : Genesis (config := config) (checks := checks) g) (high : Nat) :
     ∃ events, tail.balanceEvents high = .ok events ∧ EventsBounded events := by
   induction tail with
   | nil => exact ⟨[], rfl, by simp [EventsBounded]⟩
   | @snoc middle last pre step ih =>
-    have later : middle.fork ≤ last.fork := step.chainStep.fork_le
-    obtain ⟨prior, priorOk, priorBound⟩ :=
-      ih (fun inner member => signers inner (.earlier member step))
-        (fun pq => pqConfig (Nat.le_trans pq later))
+    obtain ⟨prior, priorOk, priorBound⟩ := ih
     by_cases selected : (getCurrentEpoch middle.state).toNat ≤ high + 1
     · obtain ⟨added, addedOk, addedBound⟩ := stepBalanceEvents_bounded step
         (run_justified_separated (shared.append pre) genesis).1.balancesMatch
         (run_justified_separated (shared.append pre) genesis).1.registryIndexable
-        (signers step (.last pre step))
-        (fun pq => by
-          obtain ⟨fits, delay, twoSlots⟩ := pqConfig (Nat.le_trans pq later)
-          exact ⟨delay, (shared.append pre).activeNotWithdrawable genesis fits delay twoSlots pq⟩)
       refine ⟨prior ++ added, ?_, eventsBounded_append priorBound addedBound⟩
       simp [Run.balanceEvents, priorOk, selected, addedOk, pure, Except.pure, bind, Except.bind]
     · refine ⟨prior, ?_, priorBound⟩
       simp [Run.balanceEvents, priorOk, selected, pure, Except.pure, bind, Except.bind]
-
-/-- Before Heze, the replay of a run from genesis succeeds, and every event stays within its limits.
-
-No caller supplies a credit or a debit cap. -/
-theorem _root_.EthLib.Consensus.Run.balanceEvents_bounded_of_lt_hegota
-    {g x y : ForkedBeaconState preset}
-    (shared : Run config checks g x) (tail : Run config checks x y)
-    (genesis : Genesis (config := config) (checks := checks) g)
-    (early : y.fork < .hegota) (high : Nat) :
-    ∃ events, tail.balanceEvents high = .ok events ∧ EventsBounded events :=
-  -- Before Heze no step of the run is at PQ.
-  shared.balanceEvents_bounded_any_fork tail genesis high
-    (fun step member pq =>
-      absurd (Nat.lt_of_le_of_lt (Nat.le_trans pq (fork_le_of_contains member))
-        (Nat.lt_trans early (by decide))) (Nat.lt_irrefl _))
-    (fun pq => absurd (Nat.lt_of_le_of_lt pq (Nat.lt_trans early (by decide))) (Nat.lt_irrefl _))
 
 /-- Before Gloas, a run from genesis has a replay, and every event stays within its own limits.
 
@@ -2826,9 +2991,9 @@ No caller supplies a credit or a debit cap. -/
 theorem _root_.EthLib.Consensus.Run.balanceEvents_bounded {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y)
     (genesis : Genesis (config := config) (checks := checks) g)
-    (early : y.fork < .glamsterdam) (high : Nat) :
+    (_early : y.fork < .glamsterdam) (high : Nat) :
     ∃ events, tail.balanceEvents high = .ok events ∧ EventsBounded events :=
-  shared.balanceEvents_bounded_of_lt_hegota tail genesis (Nat.lt_trans early (by decide)) high
+  shared.balanceEvents_bounded_any_fork tail genesis high
 
 /-- Every step has a replay of its balance events, at every fork.
 
@@ -3189,7 +3354,7 @@ private theorem coverage_block {fork : Fork} {s : BeaconState preset fork}
 private theorem coverage_upgrade_kept {s : ForkedBeaconState preset}
     {next : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (ok : upgradeNext config checks s = .ok next)
-    (notElectra : s.fork ≠ .dencun) : BalanceChain s next.val [] := by
+    (notElectra : s.fork ≠ .dencun) (notPq : s.fork ≠ .hegota) : BalanceChain s next.val [] := by
   have same (s t : ForkedBeaconState preset) (h : t.state.balances.data = s.state.balances.data) :
       BalanceChain s t [] := by
     intro i
@@ -3211,9 +3376,7 @@ private theorem coverage_upgrade_kept {s : ForkedBeaconState preset}
   · obtain ⟨_, upgraded, rfl⟩ := ok
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact same _ _ rfl
-  · -- The upgrade to PQ copies the balances.
-    obtain ⟨_, upgraded, rfl⟩ := ok
-    exact same _ _ (upgradeToPq_balances upgraded)
+  · exact False.elim (notPq rfl)
 
 private theorem coverage_upgrades {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t)
@@ -3234,6 +3397,9 @@ private theorem coverage_upgrades {s t : ForkedBeaconState preset}
             ((next.val.state.pendingDeposits electra).data.toList.map
               fun (d : PendingDeposit) => d.amount.toNat).sum⟩ : BalanceEvent preset) :: tail)
         else pure tail
+      else if s.fork = Fork.hegota then
+        pure ((⟨.crossing, s, next.val, mergeLimit s, mergeLimit s⟩ : BalanceEvent preset) ::
+          tail)
       else pure tail) = .ok events at replayed
     simp only [bind_ok_iff] at replayed
     obtain ⟨tail, tailOk, last⟩ := replayed
@@ -3251,10 +3417,15 @@ private theorem coverage_upgrades {s t : ForkedBeaconState preset}
         ⟨.crossing, ⟨.dencun, state⟩, ⟨.pectra, after⟩, 0,
           ((after.pendingDeposits (by decide)).data.toList.map
             fun d => d.amount.toNat).sum⟩) covered
-    · simp only [crossing, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at last
+    by_cases merge : s.fork = .hegota
+    · simp only [merge, reduceCtorEq, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at last
+      subst events
+      exact balanceChain_append
+        (balanceChain_event ⟨.crossing, s, next.val, mergeLimit s, mergeLimit s⟩) covered
+    · simp only [crossing, merge, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at last
       subst events
       simpa only [List.nil_append] using balanceChain_append
-        (coverage_upgrade_kept nextOk crossing) covered
+        (coverage_upgrade_kept nextOk crossing merge) covered
   | case2 s due =>
     cases ok
     rw [upgradeBalanceReplay] at replayed
@@ -5749,17 +5920,16 @@ private theorem noReserve_block_events_gloas {fork : Fork} {s : BeaconState pres
   · cases ok
     exact rewardedZero
 
-/-- Before PQ, the epoch replay records no reserve event. -/
+/-- The epoch replay records no reserve event. -/
 private theorem noReserve_epoch {fork : Fork} {s : BeaconState preset fork}
-    (before : fork < .pq) {post : BalanceReplay preset fork}
+    {post : BalanceReplay preset fork}
     (ok : epochBalanceReplay (config := config) (checks := checks) s = .ok post) :
     NoReserveEvents post.2 := by
-  have notPq : ¬ .pq ≤ fork := Nat.not_le.mpr before
   refine (epochBalanceReplay_trace ok).transport
     (fun a b : BalanceReplay preset fork => NoReserveEvents a.2 → NoReserveEvents b.2)
     (fun _ => id) (fun one two held => two (one held)) ?_ (by simp [NoReserveEvents])
   intro k _ pre after step held
-  cases k <;> simp only [epochReplayAction, notPq, ↓reduceDIte] at step
+  cases k <;> simp only [epochReplayAction] at step
   case justification | registry => exact noReserve_carry held step
   case inactivity | eth1Reset =>
     split at step
@@ -5783,11 +5953,9 @@ private theorem noReserve_epoch {fork : Fork} {s : BeaconState preset fork}
     · cases step; exact held
   all_goals cases step; exact held
 
-/-- A step that starts before PQ records no reserve event.
-
-The reserve stage of the epoch replay runs only from PQ, and no block or upgrade records one. -/
+/-- A step records no reserve event: no epoch pass, block or upgrade records one. -/
 theorem _root_.EthLib.Consensus.Step.balanceEvents_no_reserve {x y : ForkedBeaconState preset}
-    (step : Step config checks x y) (before : x.fork < .pq)
+    (step : Step config checks x y)
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
     ∀ e ∈ events, e.source ≠ .reserve := by
   cases step with
@@ -5819,7 +5987,7 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_no_reserve {x y : ForkedBeaco
       obtain rfl := Except.ok.inj rest
       intro e member
       rcases List.mem_append.mp member with epoch | crossing
-      · exact noReserve_epoch before postOk e epoch
+      · exact noReserve_epoch postOk e epoch
       · exact crossingsOnly crossings crossingOk e crossing
     · obtain ⟨epochEvents, epochOk, rest⟩ := bind_ok_iff.mp rest
       obtain rfl := Except.ok.inj epochOk
@@ -5971,8 +6139,8 @@ theorem funding_epoch_site {fork : Fork} {s t : BeaconState preset fork}
     simp
   · simp only [electra, ↓reduceDIte] at depositedOk consolidatedOk ⊢
     subst depositedOk consolidatedOk
-    simp only [epochReplayAction, electra, ↓reduceDIte, bind,
-      Except.bind, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at replayed
+    simp only [epochReplayAction, electra, ↓reduceDIte, pure, Except.pure, Except.ok.injEq,
+      Prod.mk.injEq] at replayed
     simp [← replayed.2]
 
 /-- From Electra, the six stages before the pending deposits keep the deposit carry.
