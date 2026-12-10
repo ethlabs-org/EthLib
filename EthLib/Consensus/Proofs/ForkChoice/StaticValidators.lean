@@ -47,10 +47,10 @@ structure StaticPair (store : Store preset fork) (config : Config) (J : Set Vali
     (ref state : BeaconState preset fork) : Prop where
   /-- No effective balance is above that of the reference. -/
   balance_le : ∀ i, balanceAt state i ≤ balanceAt ref i
-  /-- Each honest validator counts in the active stake and is not slashed in both states, with one
+  /-- Each honest validator's vote counts for the store and is not slashed in both states, with one
   effective balance.
 
-  It counts when it is active before PQ, and when it attests from PQ. -/
+  Its vote counts when it is active before PQ, and when it is a fork-choice voter from PQ. -/
   honest : ∀ v ∈ J, ∃ validator validator',
     state.validators.data[v.toNat]? = some validator ∧
     ref.validators.data[v.toNat]? = some validator' ∧
