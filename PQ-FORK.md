@@ -8,10 +8,19 @@ The executable library follows 8044f5612, except the store crossing of 11946ee99
 **Orbit redraw can charge the source's entire orbit stake, up to 16,777,216 ETH on mainnet. Its fraction of attesting stake and its effect on confirmation depend on the source and the observed margin** (r830, r832, r836).
 For scale, pq-cl's realistic range is about 0.2–0.7% of attesting stake at 100k–310k validators, and 8.2% in the combined bad case.
 The near exit bound of `ReceiverExits` charges the source stake that a window epoch omits. From PQ the orbit is redrawn every epoch, so a source attester can leave a later set with no exit (`redraw_drops`, `review/pq-ring-receiver-exits`, an arbitrary state, not a reached run).
-So the bound is `omitted ≤ exitReserveWithin + nonExitOmitted`. `exitReserveWithin` counts assigned exits only, at every fork. `nonExitOmitted` is bounded by the source's actual orbit effective balance plus core terms proved on their own (r832): the opening credit, the core entry churn and departed core balance of each update, effective-balance drift, voters slashed or no longer eligible before the draw, and turnover at c+1. The core displacement of one update is at most its budget (`admitEntrants_displaced_le`).
+`Run.omitted_le_nonExitOmitted` (CoreWindow) proves `omitted ≤ nonExitOmitted` for a state that a run from the source reaches at an epoch of `c .. c + 3`, so `omitted ≤ exitReserveWithin + nonExitOmitted` holds too.
+`nonExitOmitted` counts every omission, exits included: an exiting core voter leaves the candidates, and the departed stake pays for it.
+It is `turnoverNext + orbitStakeAt c + orbitStakeAt (c + 1) + 2 · (opening + churn + 2 · departed + fall)`, and 0 before PQ.
+`turnoverNext` and `orbitStakeAt` are read exactly at the source.
+The rest are four named run reserves, read at the update inputs (`UpdateInputWithin`): `RunCoreOpeningWithin`, `RunCoreChurnWithin`, `RunCoreDepartedWithin` and `RunUpdateFallWithin`.
+They are assumptions, not proved bounds; whether the drift `fall` may stay one is with fradamt (#14/7573800352).
+`UpdateInputWithin` reaches the update inputs by `c + 2`, so the reserves of the `c .. c + 3` forms also cover the update at the end of `c + 2`, which only the `c .. c + 4` forms read.
+The core displacement of one update is at most its budget (`admitEntrants_displaced_le`, `updateCore_removed_left`), and slashed core voters fall under the departed stake.
+For MarginDrift (lane E): `Run.windowOmitted_le_nonExitOmitted` bounds the voters of `c` and `c + 1` (`windowVoters`) omitted from both sets of `e` and `e + 1`; `Run.coreOmitted_le` bounds the core of `c` outside a reached core by `coreTurnoverNext` plus two budgets; the `_four` forms (`nonExitOmittedFour`, `Run.coreOmitted_le_four`) reach `c + 4` with three budgets.
+MarginDrift's fall counts honest unslashed stake only, so a slashed non-honest voter needs no term (#14/7578436527).
 Readers check "the source's orbit stake ≤ x" once, at the source; the 16,777,216 ETH figure is that check at `ORBIT_SIZE × MAX_EFFECTIVE_BALANCE_PQ`.
 Whether the ring caps the orbit, adds a near-window reserve, or accepts this is with fradamt (pq-cl).
-**Open (WIP, 1eaac75ef):** the near exit bound and the window reads still take an interim `fork < .pq`. The reads lose it with the filter-path head (r832 (3)), and the near bound with `nonExitOmitted`.
+**Open (WIP, 1eaac75ef):** the near exit bound and the window reads still take an interim `fork < .pq`. The reads lose it with the filter-path head (r832 (3)), and the near bound with `nonExitOmitted`, once a store-level lemma gives runs from the source to the window's committee states.
 
 ## WIP mirror of the core and orbit ring
 
