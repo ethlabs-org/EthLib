@@ -247,8 +247,11 @@ theorem upgradeAttestingSets_exists_ok {post : BeaconState preset .pq}
     simp only [UInt64.toNat_one]; omega
   obtain ⟨mid, midOk, midSlot, midValidators⟩ := writeUpgradePreviousSet_exists_ok (post := post) ring
   have midEpoch : getCurrentEpoch mid = getCurrentEpoch post := by simp [getCurrentEpoch, midSlot]
+  have rankRoom : (getCurrentEpoch mid).toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64 := by
+    rw [midEpoch]
+    omega
   obtain ⟨first, firstOk⟩ := writeUpgradeAttestingSet_exists_ok (config := config)
-    (post := mid) (epoch := getCurrentEpoch post) (by omega) (by omega)
+    (post := mid) (epoch := getCurrentEpoch post) (by omega) rankRoom
     (by rw [midValidators]; exact cap) lookahead
     (by rw [midValidators]; exact few) fits ring
   have frame := writeUpgradeAttestingSet_frame firstOk
@@ -257,7 +260,7 @@ theorem upgradeAttestingSets_exists_ok {post : BeaconState preset .pq}
     simpa using this
   obtain ⟨second, secondOk⟩ := writeUpgradeAttestingSet_exists_ok (config := config)
     (post := first) (epoch := getCurrentEpoch post + 1) (by rw [next]; exact nextRoom)
-    (by rw [frame]; change (getCurrentEpoch mid).toNat + _ < _; omega)
+    (by rw [frame]; exact rankRoom)
     (by rw [frame, midValidators]; exact cap) lookahead
     (by rw [frame, midValidators]; exact few) fits ring
   refine ⟨second, ?_⟩
