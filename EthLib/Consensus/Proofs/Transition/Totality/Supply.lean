@@ -637,22 +637,9 @@ private theorem measure_le_of_head_pq {config : Config} {checks : SignatureCheck
       ∀ j < scored.validators.data.size,
         (d.1.getD j 0).toNat ≤ (bound * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat) / 64 := by
     rintro flagIndex ⟨rewards, penalties⟩ computed j lt
-    obtain ⟨indices, listed, weighs⟩ := weighedS flagIndex
-    by_cases present : ∃ i ∈ indices, i.toNat = j
-    · obtain ⟨i, member, rfl⟩ := present
-      obtain ⟨_, base, leak, bt, based, _, value⟩ := getFlagIndexDeltas_reward
-        withinS.indexable computed listed weighs (activeSame.trans active) member
-      rw [value]
-      split
-      · exact Nat.zero_le _
-      · rw [← Nat.div_div_eq_div_mul]
-        apply Nat.div_le_div_right
-        apply Nat.div_le_of_le_mul
-        rw [Nat.mul_comm (total.toNat / _)]
-        exact Nat.mul_le_mul (Nat.mul_le_mul_right _ (fitS.baseLe lt bt based))
-          (Nat.div_le_div_right (UInt64.le_iff_toNat_le.mp (kept flagIndex)))
-    · rw [getFlagIndexDeltas_absent computed listed (fun i m h => present ⟨i, m, h⟩)]
-      exact Nat.zero_le _
+    have measured := MeasuredParticipationLeActive.of_reads (activeSame.trans active) weighedS kept
+    exact (Nat.le_div_iff_mul_le (by decide : 0 < 64)).mpr
+      (getFlagIndexDeltas_le_of_measured withinS measured fitS.baseLe computed j lt).1
   have rise := processRewardsAndPenalties_measure_le_pq raise altair pq withinS.indexable
     fitS.wellFormed read rewardedEq (activeSame.trans active) per
     (fun flagIndex => by
@@ -747,10 +734,10 @@ structure OrbitHeadFitRoot (s : BeaconState preset fork) (pq : .pq ≤ fork) (sc
   /-- The attesting sets are well formed. -/
   wellFormed : AttestingSetsWellFormed s
   /-- The previous set's candidates are at most `scale` per orbit seat. -/
-  scaleFit : OrbitScaleFit s pq scale
-  /-- The effective balances sum to at most the budget, which fits 64 bits. -/
+  scaleFit : ∀ set, getAttestingSet s pq (getPreviousEpoch s) = .ok set →
+    set.orbitCandidateCount.toNat ≤ scale * set.orbit.data.size
+  /-- The effective balances sum to at most the budget. -/
   summed : effectiveBalanceSum s ≤ budget
-  budgetLt : budget < 2 ^ 64
 
 /-- From PQ, the head of the epoch raises a measure by at most the issuance and the root form of
 the orbit's bound (r955). -/
@@ -831,7 +818,7 @@ private theorem measure_le_of_head_pq_root {config : Config} {checks : Signature
     exact (div_mul_div_sqrt_le (increment.trans_le low) _).trans
       (Nat.mul_le_mul_left _ (Nat.add_le_add_right (Nat.sqrt_le_sqrt upper) _))
   have rise := processRewardsAndPenalties_measure_le_pq_scaled raise altair pq withinS.indexable
-    fitS.wellFormed read rewardedEq act per weighedS fitS.scaleFit
+    fitS.wellFormed read rewardedEq act per weighedS (fitS.scaleFit set read)
     (o := fun flag => B * PARTICIPATION_FLAG_WEIGHTS[flag].toNat / 64) (by
       rintro flag ⟨rewards, penalties⟩ computed
       obtain ⟨indices, listed, weighs⟩ := weighedS flag
