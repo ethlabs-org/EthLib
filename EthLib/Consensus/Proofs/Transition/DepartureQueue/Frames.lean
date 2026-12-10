@@ -248,7 +248,7 @@ private theorem pendingDeposit_coverage {fork : Fork} {s t : BeaconState preset 
     (ok : applyPendingDeposit config checks s deposit = .ok t) :
     DepartureCoverage (config := config) s t [] := by
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
-    ⟨-, added, addedOk, rfl | ⟨heze, index, -, rfl⟩⟩
+    ⟨-, added, addedOk, rfl | ⟨heze, index, -, rfl⟩ | ⟨index, _, _, -, position, -, -, written⟩⟩
   · exact DepartureCoverage.of_data rfl
   · exact DepartureCoverage.of_data (congrArg (·.data) (increaseBalance_validators raised))
   · apply DepartureCoverage.of_append
@@ -258,6 +258,20 @@ private theorem pendingDeposit_coverage {fork : Fork} {s t : BeaconState preset 
       index deposit)
     simpa only [Array.push_eq_append, PqDepositIdentity.registerDepositIdentity] using
       addValidatorToRegistry_validators_eq_push addedOk
+  · -- From PQ a new validator that may not enter exits at once. The old validators stay.
+    apply DepartureCoverage.of_exit_epochs
+    intro i old next before after
+    have inside := (Array.getElem?_eq_some_iff.mp before).1
+    obtain ⟨_, tEq⟩ := setValidator_ok written
+    rw [tEq] at after
+    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      Array.getElem?_set] at after
+    split at after
+    · omega
+    · rw [addValidatorToRegistry_validators_eq_push addedOk, Array.getElem?_push_lt inside,
+        ← Array.getElem?_eq_getElem inside, before] at after
+      cases after
+      rfl
 
 /-- Pending deposits assign no exits, independently of pending-source provenance. -/
 private theorem pendingDeposits_coverage {fork : Fork} {s t : BeaconState preset fork}
@@ -391,9 +405,8 @@ private theorem epochStage_departureQueues {fork : Fork} {stage : EpochStage}
   cases stage <;> simp only [EpochStage.Edge, electra, capella, altair, notPq,
     ↓reduceDIte] at edge
   case registry => exact absurd rfl other
-  case reserveRewards => exact edge ▸ rfl
   case preregistrationExpiry => exact edge ▸ rfl
-  case seats => exact edge ▸ rfl
+  case attestingSetUpdate => exact edge ▸ rfl
   case justification => exact justification_departureQueues electra edge
   case inactivity => exact inactivity_departureQueues electra edge
   case rewards => exact rewards_departureQueues electra edge
@@ -470,8 +483,7 @@ private theorem epochStage_coverage {fork : Fork} {stage : EpochStage}
     exact ⟨effectiveBalances_coverage edge, registryLifecycle_processEffectiveBalanceUpdates edge⟩
   all_goals
     have same := congrArg (·.data) (edge.validators_eq
-      ⟨nofun, nofun, nofun, fun pq => absurd early (Nat.not_lt_of_le pq)⟩
-      fun pq => absurd early (Nat.not_lt_of_le pq))
+      ⟨nofun, nofun, nofun, fun pq => absurd early (Nat.not_lt_of_le pq)⟩)
     exact ⟨.of_data same, .of_data same⟩
 
 /-- A registry update either preserves both queues or executes an ejection's exit call. -/
