@@ -3346,6 +3346,8 @@ private theorem CapStep.compounding {f : Fork} {s t : BeaconState preset f}
     {electra : .pectra ≤ f} {i : ValidatorIndex}
     (caps : CapOrder preset)
     (ok : switchToCompoundingValidator s electra i = .ok t)
+    (first : ∀ v, s.validators.data[i.toNat]? = some v →
+      hasCompoundingWithdrawalCredential v = false)
     (unassigned : ∀ v, s.validators.data[i.toNat]? = some v →
       v.exitEpoch = FAR_FUTURE_EPOCH) :
     CapStepR config s t ∧
@@ -3358,35 +3360,11 @@ private theorem CapStep.compounding {f : Fork} {s t : BeaconState preset f}
         preKeyCharge candidate t j ≤ preKeyCharge candidate s j) ∧
       (ScheduledFree s → (∀ v, s.validators.data[i.toNat]? = some v →
         v.activationEpoch ≤ getCurrentEpoch s) → ScheduledFree t) := by
-  rcases switchToCompoundingValidator_cases ok with ⟨run, after, electraPath⟩ |
-    ⟨pq, v, found, compounding, set⟩
-  rotate_left
-  · -- From PQ a compounding source only raises its stored cap: bytes 1 and 2 change.
-    have foundAt := found
-    rw [getValidator_eq_getValidatorAt] at foundAt
-    have setAt := set
-    rw [setValidator_eq_setValidatorAt] at setAt
-    have read := getValidator_eq_ok_iff.mp found
-    have rises : withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f
-        (setMaxEffectiveBalance preset v preset.MAX_EFFECTIVE_BALANCE_PQ) := by
-      rw [withdrawalMaxEffectiveBalance_setMax_pq caps pq compounding]
-      have := withdrawalMaxEffectiveBalance_le_capMaxAt caps f v
-      simpa only [capMaxAt, pq, ↓reduceIte] using this
-    have keeps : hasCompoundingWithdrawalCredential v = true →
-        hasCompoundingWithdrawalCredential
-          (setMaxEffectiveBalance preset v preset.MAX_EFFECTIVE_BALANCE_PQ) = true :=
-      fun compound => (compounding_setMax v preset.MAX_EFFECTIVE_BALANCE_PQ).trans compound
-    have step : CapStepR config s t := CapStep.setValidator found rises
-      (fun bound => UInt64.le_trans bound (capBoundAt_mono rises keeps)) set
-      (frozen := fun assigned => False.elim (assigned (unassigned v read)))
-      (unqueued := fun assigned => False.elim (assigned (unassigned v read)))
-      (keeps := keeps)
-    refine ⟨step, fun held assigned => held.setValidatorAt foundAt setAt
-      (fun far => absurd far (assigned v read)), fun _ held => held.setValidator found set
-      (fun _ => rfl), fun assigned candidate j => Nat.le_of_eq
-      (preKeyCharge_setAssigned candidate found set (assigned v read) (assigned v read) j),
-      fun held _ => held.setValidatorAt_kept foundAt setAt rfl rfl rfl⟩
+  obtain ⟨run, after⟩ := switchToCompoundingValidator_steps ok
   have found := run.validatorOk
+  have electraPath : ¬(.pq ≤ f ∧ hasCompoundingWithdrawalCredential run.validator = true) := by
+    rw [first _ (getValidator_eq_ok_iff.mp found)]
+    simp
   have set := run.switchedOk
   have queued : queueExcessActiveBalance run.switched electra i = .ok t := by
     rw [after]
@@ -3661,8 +3639,13 @@ private theorem CapStepR.consolidationRequest {f : Fork} {s t : BeaconState pres
     simp only [isValidSwitchToCompoundingRequest, Bool.and_eq_true, beq_iff_eq] at valid
     have read {v} (found : s.validators.data[index.toNat]? = some v) : v = validator :=
       Option.some.inj (found.symm.trans switch.found)
+    have first : hasCompoundingWithdrawalCredential validator = false := by
+      have eth1 := valid.1.1.2
+      simp only [hasEth1WithdrawalCredential, beq_iff_eq] at eth1
+      simp [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, eth1,
+        ETH1_ADDRESS_WITHDRAWAL_PREFIX, COMPOUNDING_WITHDRAWAL_PREFIX]
     obtain ⟨step, retained, partials, charge, scheduled⟩ := CapStep.compounding caps switched
-      fun v found => read found ▸ valid.2
+      (fun _ found => read found ▸ first) (fun _ found => read found ▸ valid.2)
     have assigned : ∀ v, s.validators.data[index.toNat]? = some v →
         v.activationEpoch ≠ FAR_FUTURE_EPOCH := fun v found =>
       assigned_of_active (epoch := getCurrentEpoch s)

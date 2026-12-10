@@ -114,24 +114,16 @@ def processWithdrawalRequest (config : Config) (state : BeaconState preset fork)
   -- Any other amount asks for a partial withdrawal.
   else requestPartialWithdrawal config state electra index validator request.amount owed
 
-/-- From Electra: whether a validator may switch to compounding credentials on a request.
+/-- The credential and activity checks of Electra `is_valid_switch_to_compounding_request`.
 
-From PQ a compounding validator may too, while its maximum is below `MAX_EFFECTIVE_BALANCE_PQ`.
-
-PQ `is_valid_switch_to_compounding_request` adds that at spec [b002504af] (commit 8a8cf639f).
-
-[b002504af]: https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#modified-is_valid_switch_to_compounding_request -/
+PQ keeps these checks at spec 51e7fd76f. -/
 def isValidSwitchToCompoundingRequest (state : BeaconState preset fork)
     (request : ConsolidationRequest) (validator : Validator) : Bool :=
   -- The request comes from the address of its credentials, which have the prefix `0x01`.
   --
-  -- From PQ they may instead be compounding, with a maximum below `MAX_EFFECTIVE_BALANCE_PQ`.
-  --
   -- The validator is active, and its exit epoch is `FAR_FUTURE_EPOCH`.
   credentialAddress validator.withdrawalCredentials == request.sourceAddress &&
-    (hasEth1WithdrawalCredential validator ||
-      .pq ≤ fork && hasCompoundingWithdrawalCredential validator &&
-        withdrawalMaxEffectiveBalance preset fork validator < preset.MAX_EFFECTIVE_BALANCE_PQ) &&
+    hasEth1WithdrawalCredential validator &&
     isActiveValidatorAtFork fork validator (getCurrentEpoch state) &&
     validator.exitEpoch == FAR_FUTURE_EPOCH
 

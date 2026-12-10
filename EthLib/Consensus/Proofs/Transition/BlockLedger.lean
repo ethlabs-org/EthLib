@@ -1473,11 +1473,6 @@ private theorem Ledger.switch {electra : .pectra ≤ fork} {i : ValidatorIndex}
     (fresh : hasCompoundingWithdrawalCredential validator = false)
     (computed : switchToCompoundingValidator s electra i = .ok t) : Ledger s t ∅ {i} 0 0 0 := by
   obtain ⟨run, after⟩ := switchToCompoundingValidator_steps computed
-    fun v read path => by
-      rw [getValidator_eq_ok_iff, found, Option.some.injEq] at read
-      subst read
-      rw [fresh] at path
-      exact Bool.false_ne_true path.2
   have read := run.validatorOk
   rw [getValidator_eq_ok_iff, found, Option.some.injEq] at read
   obtain ⟨inside, switched⟩ := setValidator_ok run.switchedOk
@@ -1536,27 +1531,13 @@ theorem ledger_processConsolidationRequest {electra : .pectra ≤ fork}
   rcases consolidationRequest_cases computed with rfl | ⟨_, validator, switch, switched⟩ |
     ⟨_, _, _, _, accepted, queued⟩
   · exact ⟨∅, Ledger.refl _, by simp⟩
-  · cases compounding : hasCompoundingWithdrawalCredential validator
-    · -- A validator that does not compound converts.
-      exact ⟨_, Ledger.switch switch.found compounding switched, (Finset.card_singleton _).le⟩
-    · -- From PQ a compounding validator only stores a larger maximum, so it still compounds.
-      rcases switchToCompoundingValidator_cases switched with ⟨run, -, early⟩ |
-        ⟨-, stored, found, -, written⟩
-      · have read := run.validatorOk
-        rw [getValidator_eq_ok_iff, switch.found, Option.some.injEq] at read
-        subst read
-        refine absurd ⟨?_, compounding⟩ early
-        have valid := switch.valid
-        simp only [isValidSwitchToCompoundingRequest, hasEth1WithdrawalCredential,
-          Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at valid
-        rcases valid.1.1.2 with eth1 | ⟨⟨pq, -⟩, -⟩
-        · simp [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, eth1,
-            ETH1_ADDRESS_WITHDRAWAL_PREFIX, COMPOUNDING_WITHDRAWAL_PREFIX] at compounding
-        · exact pq
-      · refine ⟨∅, Ledger.setValidator found ?_ written, by simp⟩
-        simp only [setMaxEffectiveBalance, hasCompoundingWithdrawalCredential,
-          isCompoundingWithdrawalCredential]
-        rw [Vector.getElem_set_ne _ _ (by decide), Vector.getElem_set_ne _ _ (by decide)]
+  · have valid := switch.valid
+    simp only [isValidSwitchToCompoundingRequest, hasEth1WithdrawalCredential,
+      Bool.and_eq_true, beq_iff_eq] at valid
+    have fresh : hasCompoundingWithdrawalCredential validator = false := by
+      simp [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, valid.1.1.2,
+        ETH1_ADDRESS_WITHDRAWAL_PREFIX, COMPOUNDING_WITHDRAWAL_PREFIX]
+    exact ⟨_, Ledger.switch switch.found fresh switched, (Finset.card_singleton _).le⟩
   · exact ⟨∅, Ledger.consolidate accepted.sourceAt queued, by simp⟩
 
 /-- The deposit requests and then the withdrawal requests of a payload move no balance.

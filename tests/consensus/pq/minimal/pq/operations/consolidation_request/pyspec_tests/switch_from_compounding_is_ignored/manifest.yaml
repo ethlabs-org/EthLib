@@ -3,4 +3,4 @@ fork: pq
 runner: operations
 handler: consolidation_request
 suite: pyspec_tests
-case: switch_from_compounding_raises_cap
+case: switch_from_compounding_is_ignored

@@ -292,7 +292,7 @@ def pqReftestStep (runner handler : String) (case : System.FilePath) (yaml : Str
     return (Consensus.processSlots config .bls state target).toOption.bind encode
   | _ => return none
 
-/-- The reference tests of pq-fast/gloas-min at c3bc14806 that the existing steps run.
+/-- The reference tests of pq-fast/gloas-min at 51e7fd76f that the existing steps run.
 
 Each case holds the state before a step, its input and, when the step succeeds, the state after.
 

@@ -3647,8 +3647,8 @@ theorem switchToCompoundingValidator_lookup {fork : Fork}
     {u v : BeaconState preset fork} {electra : .pectra ≤ fork} {index : ValidatorIndex}
     (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     (ok : switchToCompoundingValidator u electra index = .ok v)
-    -- From PQ a switch of a compounding validator raises its stored cap and queues no excess.
-    (electraPath : ∀ w, getValidator u index = .ok w →
+    -- Keep this premise for callers that supply it to the lookup.
+    (_electraPath : ∀ w, getValidator u index = .ok w →
       ¬(.pq ≤ fork ∧ hasCompoundingWithdrawalCredential w = true))
  :
     getCurrentEpoch v = getCurrentEpoch u ∧
@@ -3667,7 +3667,7 @@ theorem switchToCompoundingValidator_lookup {fork : Fork}
   -- The cap before is at least the activation balance.
   have slot := (frame_switchToCompoundingValidator ok).slot
   have epoch : getCurrentEpoch v = getCurrentEpoch u := by simp only [getCurrentEpoch, slot]
-  obtain ⟨run, after⟩ := switchToCompoundingValidator_steps ok electraPath
+  obtain ⟨run, after⟩ := switchToCompoundingValidator_steps ok
   obtain ⟨queue, queued⟩ := queueExcessActiveBalance_steps run.queuedOk
   obtain ⟨inside, switched⟩ := setValidator_ok run.switchedOk
   have foundU := getValidator_eq_ok_iff.mp run.validatorOk
