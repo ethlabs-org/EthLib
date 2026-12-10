@@ -232,7 +232,7 @@ theorem rewardReads_congr {other : BeaconState preset fork}
   have sameSet : ∀ (pq : .pq ≤ fork) epoch,
       getAttestingSet other pq epoch = getAttestingSet state pq epoch := fun pq epoch => by
     unfold getAttestingSet
-    rw [(sets pq).1, (sets pq).2]
+    rw [(sets pq).2]
   refine ⟨?_, fun indices => ?_, fun altair flagIndex epoch => ?_, ?_⟩
   · simp only [getTotalActiveBalance, getActiveValidatorIndicesChecked, getTotalBalance,
       getCurrentEpoch, validators, slot, sameSet]
