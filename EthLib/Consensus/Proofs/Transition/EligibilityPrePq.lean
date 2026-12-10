@@ -221,8 +221,9 @@ private theorem activations_kept {s t : BeaconState preset fork} {indices : List
 set_option linter.unusedVariables false in
 /-- Before PQ, the registry stage keeps Q, given a finalized epoch below `FAR_FUTURE_EPOCH`.
 
-From spec 0272625d3 it holds at PQ too, and `before` is unused; the PQ form is
-`activatedEligible_processRegistryUpdates_pq`. -/
+From spec 0272625d3 it holds at PQ too, and `before` is unused.
+
+The PQ form is `activatedEligible_processRegistryUpdates_pq`. -/
 theorem activatedEligible_processRegistryUpdates_prePq (before : fork < .pq)
     {s t : BeaconState preset fork} (finalized : s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
     (computed : processRegistryUpdates config s = .ok t) :
