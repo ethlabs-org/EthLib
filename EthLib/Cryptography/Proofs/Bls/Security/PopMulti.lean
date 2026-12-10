@@ -9,6 +9,14 @@ public import EthLib.Cryptography.Proofs.Bls.Security.MultiKey
 Against `n` honest keys, each with its proof, a forger must leave out of its aggregate one key.
 
 The game draws the keys, hashes them in order for their proofs, and signs under any of them.
+
+Each key is the key of the proof-of-possession scheme of the BLS draft, §3.3.
+
+<https://datatracker.ietf.org/doc/html/draft-irtf-cfrg-bls-signature-04#section-3.3>
+
+The draft has no game; the order of the honest key hashes is a choice of this model.
+
+A forger against `n` keys wins at most `n` times as often as a forger against one key.
 -/
 
 @[expose] public section
@@ -588,7 +596,7 @@ theorem multiForgeAdvantage_le (scheme : Scheme G₁ G₂) (adversary : MultiAdv
     let : MeasurableSpace F := ⊤
     rw [forgeAdvantage_eq_lintegral, prEvent_bind_of_discrete]
     refine MeasureTheory.lintegral_congr fun a => ?_
-    rw [guessRunAt, map_bind, prEvent_bind_eq_lintegral_of_discrete]
+    rw [guessRunAt, prEvent_bind_eq_lintegral_of_discrete]
     refine MeasureTheory.lintegral_congr fun t => ?_
     rw [Functor.map_map]
     rfl
@@ -623,5 +631,26 @@ theorem hashCallBound_guess (scheme : Scheme G₁ G₂) (adversary : MultiAdvers
   obtain ⟨h1, h2⟩ := hq _ y hy
   simp only [multiShow, oneShow, Prod.mk.injEq] at hyz
   exact ⟨by rw [← hyz.2.2.1]; exact h1, by rw [← hyz.2.2.2]; exact h2⟩
+
+/-- **Unforgeability of BLS aggregates with proofs of possession against `n` honest keys.**
+
+Let every run of the game make at most `q >= 1` message hash calls and `qK` key hash calls.
+
+Let the scheme be sound, every element of `G1` a multiple of `g1`, and `qK` at most the
+characteristic of `F`.
+
+Then the advantage is at most `n` times the one-key bound of the guess. -/
+theorem multiForgeAdvantage_le_coCdhAdvantage {F : Type} [Field F] [SampleableType F]
+    [Module F G₁] [Module F G₂] [DecidableEq G₂] (scheme : Scheme G₁ G₂) (hsound : scheme.Sound F)
+    (hgen : ∀ x : G₁, ∃ sk : F, x = sk • scheme.g₁) (adversary : MultiAdversary n G₁ G₂ M)
+    {q qK : ℕ} (hq0 : 0 < q) (hchar : qK ≤ ringChar F)
+    (hq : MultiHashCallBound F scheme adversary q qK) :
+    multiForgeAdvantage F scheme adversary ≤
+      n * (q * coCdhAdvantage F scheme.g₁ scheme.g₂
+          (reduction (F := F) scheme.g₂ (adversary.guess F scheme.g₁) q) +
+        ((q + qK - 1 : ℕ) : ℝ≥0∞) * (Nat.card F : ℝ≥0∞)⁻¹) :=
+  (multiForgeAdvantage_le F scheme adversary).trans
+    (mul_le_mul_right (forgeAdvantage_le scheme hsound hgen _ hq0 hchar
+      (hashCallBound_guess F scheme adversary hq)) _)
 
 end EthLib.Cryptography.Bls.Security.Pop
