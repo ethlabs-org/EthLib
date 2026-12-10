@@ -279,8 +279,10 @@ public def _root_.EthLib.Consensus.Store.VoterTotalRead (store : Store preset fo
   ∀ pq : .pq ≤ fork, ∃ voters total, store.getForkChoiceIndices config state pq = .ok voters ∧
     getTotalBalance state voters = .ok total
 
-/-- From PQ a window weight reads in a balance source: the window's committees, the source's
-fork-choice voters, and the total of the window's members among them.
+/-- From PQ a window weight reads in a balance source, given that the window's committees read:
+then the source's fork-choice voters read, and so does the total of the window's members among them.
+
+It does not say that the committees read; each consumer supplies that read separately.
 
 This is exactly what the PQ committee weight reads. A reversed window weighs nothing before any
 read, so it asks nothing of one. `VoterTotalRead` gives it
