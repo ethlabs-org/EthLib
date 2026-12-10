@@ -380,40 +380,45 @@ theorem exitReserveWithin_eq {fork : Fork} (source : BeaconState preset fork) (e
     exitReserveWithin source epochs =
       stake (fun v => balanceAt source v.toNat) (exitWindow source epochs) := rfl
 
-/-- A validator that attests at an epoch is active in it, at every fork. -/
-theorem active_of_attestingAtFork {fork : Fork} {state : BeaconState preset fork}
-    {v : ValidatorIndex} {validator : Validator} {epoch : Epoch}
-    (found : state.validators.data[v.toNat]? = some validator)
-    (attesting : isAttestingAtFork state v validator epoch = true) :
-    isActiveValidator validator epoch = true := by
-  by_cases pq : Fork.pq ≤ fork
-  · simp only [isAttestingAtFork, pq, ↓reduceDIte] at attesting
-    obtain ⟨_, w, -, foundW, active, -⟩ := (isAttestingValidator_eq_true_iff pq).mp attesting
-    rw [found, Option.some.injEq] at foundW
-    exact foundW ▸ active
-  · rwa [isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)] at attesting
+/-- A validator of the window is in the registry with an assigned exit inside the window.
 
-/-- A validator of the window is active at the source, and its exit epoch is at most the window's
-end. -/
+Its exit is after the source's epoch and at most the window's end.
+
+The reserve weighs it at its effective balance, and the window's filter gives all of it. -/
 theorem mem_exitWindow {fork : Fork} {source : BeaconState preset fork} {epochs : ℕ}
-    (indexable : source.RegistryIndexable) {v : ValidatorIndex}
-    (member : v ∈ exitWindow source epochs) :
+    {v : ValidatorIndex} (member : v ∈ exitWindow source epochs) :
     ∃ validator, source.validators.data[v.toNat]? = some validator ∧
-      validator.activationEpoch.toNat ≤ (getCurrentEpoch source).toNat ∧
+      validator.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
       (getCurrentEpoch source).toNat < validator.exitEpoch.toNat ∧
       balanceAt source v.toNat = validator.effectiveBalance.toNat ∧
       validator.exitEpoch.toNat ≤ (getCurrentEpoch source).toNat + epochs := by
-  simp only [exitWindow, Finset.mem_filter] at member
-  obtain ⟨active, due⟩ := member
-  unfold activeVoters at active
-  rw [List.mem_toFinset, mem_getActiveValidatorIndices_of_indexable indexable] at active
-  obtain ⟨validator, found, attesting⟩ := active
-  have current := active_of_attestingAtFork found attesting
+  obtain ⟨-, due⟩ := Finset.mem_filter.mp member
+  cases found : source.validators.data[v.toNat]? with
+  | none => simp [found] at due
+  | some validator =>
+    simp only [found, Option.any_some, Bool.and_eq_true, bne_iff_ne, ne_eq,
+      decide_eq_true_eq] at due
+    exact ⟨validator, rfl, due.1.1, due.1.2, by simp [balanceAt, found], due.2⟩
+
+/-- A validator of the window was activated by the source's epoch, given active attesting sets.
+
+From PQ a voter is a member of an attesting set (`review/pq-ring-exit-reserve-bound`).
+
+Such a member is active only by `AttestingSetsActive`, which holds for every state before PQ. -/
+theorem mem_exitWindow_activated {fork : Fork} {source : BeaconState preset fork} {epochs : ℕ}
+    (indexable : source.RegistryIndexable) (inRange : AttestingSetsInRange source)
+    (active : AttestingSetsActive source) {v : ValidatorIndex}
+    (member : v ∈ exitWindow source epochs) :
+    ∃ validator, source.validators.data[v.toNat]? = some validator ∧
+      validator.activationEpoch.toNat ≤ (getCurrentEpoch source).toNat := by
+  obtain ⟨voter, -⟩ := Finset.mem_filter.mp member
+  unfold activeVoters at voter
+  rw [List.mem_toFinset, mem_getActiveValidatorIndices_of_indexable indexable inRange] at voter
+  obtain ⟨validator, found, attesting⟩ := voter
+  have current := isActiveValidator_of_isAttestingAtFork active found attesting
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq,
-    UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le] at current
-  refine ⟨validator, found, current.1, current.2, by simp [balanceAt, found], ?_⟩
-  simp only [found, Option.any_some, Bool.and_eq_true, decide_eq_true_eq] at due
-  exact due.2
+    UInt64.le_iff_toNat_le] at current
+  exact ⟨validator, found, current.1⟩
 
 /-! ## The bound -/
 
@@ -1030,8 +1035,6 @@ private theorem Run.charge_of_appended {g x y : ForkedBeaconState preset}
     omega
 
 
--- `booked` keeps its name so that existing readers keep their arguments, named ones included.
-set_option linter.unusedVariables false in
 /-- From Electra, the near exit reserve of a state reached from genesis fits
 `exitReserveBoundWithin` and two further terms.
 
@@ -1078,12 +1081,6 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
     (totals : ∀ {x : ForkedBeaconState preset} (pre : Run config checks g x)
       (post : Run config checks x ⟨fork, source⟩), pre.append post = run → .pectra ≤ x.fork →
         ∀ total, getTotalActiveBalance x.state = .ok total → total.toNat ≤ T.toNat)
-    -- From PQ, the end of the consolidation queue of every state of the run is below far.
-    --
-    -- On the ring no epoch books a consolidation, so the proof no longer reads it.
-    (booked : ∀ {x : ForkedBeaconState preset} (pre : Run config checks g x)
-      (post : Run config checks x ⟨fork, source⟩), pre.append post = run → ∀ pq : .pq ≤ x.fork,
-        x.state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠ FAR_FUTURE_EPOCH)
     -- A validator's effective balance at the source is at most its charge plus `R`.
     (R : ℕ)
     (rises : ∀ charge ∈ run.departureCharges, balanceAt source charge.index ≤ charge.amount + R)
@@ -1532,17 +1529,6 @@ theorem Run.exitReserveWithin_le_of_runBounded {g : ForkedBeaconState preset} {f
       obtain ⟨elapsed, le, holds⟩ := bounded pre post same forkLe
       rw [boundNat]
       exact runBounded_total_le conditions holds le computed)
-    (fun pre post same pq => by
-      -- The end of the consolidation queue is at most the exit ceiling, which has room below far.
-      obtain ⟨elapsed, le, holds⟩ := bounded pre post same (Nat.le_trans (by decide) pq)
-      have queue := holds.consolidations (Nat.le_trans (by decide) pq)
-      have room := conditions.exitRoom
-      have grows := Nat.mul_le_mul_right (start.exitStep preset budget) le
-      unfold RunStart.ceilingAt at queue room
-      intro far
-      rw [far] at queue
-      have : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-      omega)
     R rises epochs finite
   obtain ⟨elapsed, le, holds⟩ := bounded run .nil rfl electra
   have size : source.validators.data.size ≤ start.load := holds.size_le
