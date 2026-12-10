@@ -1753,6 +1753,9 @@ The proof readers that name `xmssVerify` now pass the padded message.
 `XmssVoteSoundOn` still authenticates the underlying SSZ root in the shared signature model.
 The proposer and liveness signer witnesses now use a full-range single-tree seed and public key.
 `validatorPqKeys` returns 36-byte keys, so its distinctness claims compare the whole key.
+`PqRing.keyOf` and `PqRing.hezeKeyOf` carry all 72 registration bytes.
+The ring deposit model reads the same 36-byte key and 36-byte root as the transition.
+The Heze key control states its results for the 72-byte registration data.
 The [r985 form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7583312376)
 records the wire and signer statement changes.
 
@@ -3528,4 +3531,9 @@ Before justification reaches PQ, fork choice counts only the core of the justifi
 PQ puts attestations on subnet zero and leaves the wire width of `Attnets` unchanged.
 
 The [r991 form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7586125824) covers these rules.
-The existing theorem statements are unchanged on this mirror checkpoint.
+
+## The orbit v2 control reads the 144-bit wire
+
+`OrbitV2Control` uses 36-byte preregistered keys and 72-byte validator registration data.
+It still shows the two different late registrations at eligibility epoch 13 with finality at epoch 10.
+See [the width form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7587430272).
