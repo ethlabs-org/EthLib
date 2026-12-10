@@ -1348,12 +1348,12 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
         · rename_i located
           exact (Array.getElem?_eq_some_iff.mp located).1
         · cases found
-      -- From PQ the active indices read the registry and the attester records, both kept.
+      -- At PQ the active indices read the attesting set for the requested epoch.
       have activeI : ∀ epoch,
           getActiveValidatorIndices input epoch = getActiveValidatorIndices state epoch := by
         intro epoch
-        simp only [getActiveValidatorIndices, getAttesterIndices, isAttestingValidator,
-          getAttesterRecord?, validatorsI, kept.records]
+        simp only [getActiveValidatorIndices, show Base.Fork.pq ≤ .pq by decide, ↓reduceDIte,
+          kept.sets.getAttestingSet_eq]
       -- The data of each group is of the previous or the current epoch.
       have bounds : ∀ g ∈ groups,
           getPreviousEpoch state ≤ computeEpochAtSlot preset g.1.slot ∧
