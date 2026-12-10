@@ -141,7 +141,8 @@ theorem quorumDrift_le_quorumReserve
   have voterActive : ∀ v ∈ voters, isActiveAt pulled (getCurrentEpoch pulled) v.toNat = true := by
     intro v voter
     obtain ⟨indices, checked, -⟩ := bind_ok_iff.mp pulledOk
-    obtain ⟨validator, found, active⟩ := (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mp
+    obtain ⟨validator, found, active⟩ :=
+      (mem_iff_of_getActiveValidatorIndicesChecked_ok (.of_lt early _) checked).mp
       ((getActiveValidatorIndicesChecked_ok checked) ▸ List.mem_toFinset.mp (voting v voter).1)
     exact isActiveAt_eq_true_iff.mpr
       ⟨validator, found, (isAttestingAtFork_of_lt early ..).symm.trans active⟩
@@ -294,7 +295,9 @@ theorem quorumDrift_le_quorumReserve
            else inc + 2 * preset.downwardBand + syncP v.toNat +
              min (pc v + deposit v) (below v)) :=
     by
-      have fallLe := effectiveFall_le genesis history edge tailP tailS caps bands withdrawDelay
+      have fallLe := effectiveFall_le (scale := 1) genesis history edge tailP tailS caps bands
+        withdrawDelay
+        (fun pq => absurd pq (Nat.not_le_of_lt early))
         (fun pq => absurd pq (Nat.not_le_of_lt early))
         (fun pq => absurd pq (Nat.not_le_of_lt early)) hysteresis within middleEpoch callEpoch next
         single counted (fun v => pc v + deposit v)
@@ -302,8 +305,9 @@ theorem quorumDrift_le_quorumReserve
           -- Before PQ the ledger's seats are the sync committee's seats.
           simp only [altair, early, and_self, syncSeats, ↓reduceDIte]
           rw [Nat.add_assoc]))
-      -- Before PQ the base rewards read the total active balance.
+      -- Before PQ the base rewards read the total active balance, and no cap is exceeded.
       simp only [getBaseRewardTotal_of_lt_pq early, tailS.mergeLoss_eq_zero early,
+        show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt early, false_and, ↓reduceIte,
         Nat.add_zero] at fallLe
       exact fallLe
   -- Each voter loses at most its computed fall, and a band and its share if it was credited.

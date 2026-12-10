@@ -220,8 +220,9 @@ private theorem pendingAmount_filter_le (l : List PendingDeposit) {p q : Pending
   rw [kept]
   exact Base.sum_map_filter_le
 
-/-- A selection by status, filtered, weighs at most a selection by a test that every kept entry
-passes. -/
+/-- A selection by status, filtered, weighs at most a selection by a weaker test.
+
+Every entry that the filter keeps must pass the weaker test. -/
 private theorem pendingAmount_select_filter_le {t u : Bool × Bool → Bool}
     {g : PendingDeposit → Bool} :
     ∀ {read : List PendingDeposit} {statuses : List (Bool × Bool)},
@@ -314,8 +315,9 @@ private theorem rise_pendingDeposits {f : Fork} {s t : BeaconState preset f}
           · simp [member]
     show ∑ i ∈ U, pendingAmount (applied.filter fun d => tgt d == some i) ≤ _
     rw [split, facts.appliedFilter]
-    -- A deposit applied to a validator of `U` reads that validator as neither exiting nor
-    -- withdrawn, so it takes churn.
+    -- A deposit applied to a validator of `U` reads it as neither exiting nor withdrawn.
+    --
+    -- So it takes churn.
     have le := pendingAmount_select_filter_le (t := (· != (true, false)))
       (u := (· == (false, false))) (g := inU) (read := read) (statuses := statuses) (by
         rintro ⟨d, st⟩ member applies inside

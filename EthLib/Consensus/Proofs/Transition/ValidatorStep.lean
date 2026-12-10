@@ -6834,8 +6834,9 @@ theorem CapStep.processBlock {f : Fork} {s t : BeaconState preset f}
 
 /-- A block lowers no validator's own cap (r896).
 
-From PQ a switch to compounding credentials raises the stored maximum to the PQ maximum, and a
-conversion moves a validator from the activation balance to at least that. -/
+From PQ a switch to compounding credentials raises the stored maximum to the PQ maximum.
+
+A conversion moves a validator from the activation balance to at least that. -/
 theorem withdrawalMaxEffectiveBalance_processBlock {f : Fork} {s t : BeaconState preset f}
     {engine : ExecutionEngine preset f} {block : BeaconBlock preset f} (caps : CapOrder preset)
     (ok : processBlock config checks engine s block = .ok t) (i : Nat) (v : Validator)
@@ -6843,6 +6844,31 @@ theorem withdrawalMaxEffectiveBalance_processBlock {f : Fork} {s t : BeaconState
     ∃ w, t.validators.data[i]? = some w ∧
       withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f w :=
   (CapStepR.block caps ok).1.capRises (Nat.le_refl _) i v found
+
+/-- From Gloas, the payload of the parent lowers no validator's own cap. -/
+theorem withdrawalMaxEffectiveBalance_processParentExecutionPayload {f : Fork}
+    {s t : BeaconState preset f} {gloas : .glamsterdam ≤ f} {body : BeaconBlockBody preset f}
+    (caps : CapOrder preset)
+    (ok : processParentExecutionPayload config checks s gloas body = .ok t) (i : Nat)
+    (v : Validator) (found : s.validators.data[i]? = some v) :
+    ∃ w, t.validators.data[i]? = some w ∧
+      withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f w := by
+  let Rises (a b : BeaconState preset f) : Prop := ∀ (i : Nat) (v : Validator),
+    a.validators.data[i]? = some v → ∃ w, b.validators.data[i]? = some w ∧
+      withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f w
+  refine processParentExecutionPayload_step_of Rises
+    (fun _ _ v found => ⟨v, found, UInt64.le_refl _⟩)
+    (fun one two i v found => by
+      obtain ⟨w, atW, le⟩ := one i v found
+      obtain ⟨x, atX, le'⟩ := two i w atW
+      exact ⟨x, atX, UInt64.le_trans le le'⟩)
+    (fun _ validators _ v found => ⟨v, by rw [validators]; exact found, UInt64.le_refl _⟩)
+    (fun ok => (CapStepR.withdrawalRequest ok).1.capRises (Nat.le_refl _))
+    (fun ok => (CapStepR.consolidationRequest caps ok).1.capRises (Nat.le_refl _))
+    (fun ok => by
+      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
+      · exact fun _ v found => ⟨v, found, UInt64.le_refl _⟩
+      · exact (CapStepR.exit exited).1.capRises (Nat.le_refl _)) ok i v found
 
 /-- A slot, with its epoch transition when it ends an epoch, lowers no validator's own cap. -/
 theorem withdrawalMaxEffectiveBalance_advanceSlot {f : Fork} {s t : BeaconState preset f}
