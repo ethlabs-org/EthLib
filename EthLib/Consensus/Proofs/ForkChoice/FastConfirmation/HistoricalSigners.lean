@@ -132,7 +132,7 @@ theorem Execution.justifiedSigned_at [DecidablePred (· ∈ J)] {anchor : Store 
     (fun u hu => (start u hu) ▸ Store.ForwardReachableWith.anchor anchored) k w honest
   obtain ⟨sound, anchorEarly, -⟩ := DirectSafety.run_justified_separated pre genesis
   have positive : 0 < preset.SLOTS_PER_EPOCH.toNat := by have := parameters.slots; omega
-  have window : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat := by
+  have rootsWindow : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat := by
     have := parameters.roots; omega
   have apart := parameters.lookahead
   -- The checkpoint is after the anchor's epoch, so one count set it.
@@ -184,7 +184,7 @@ theorem Execution.justifiedSigned_at [DecidablePred (· ∈ J)] {anchor : Store 
   obtain ⟨anchorPending, anchorFlags⟩ :=
     DirectSafety.inherited_participation pre Run.nil parameters genesis
   obtain ⟨baseFlags, basePending, baseEarly⟩ := reached.held_participation
-    (UInt64.le_of_eq anchorSlot) positive window apart anchorFlags anchorPending anchorEarly held
+    (UInt64.le_of_eq anchorSlot) positive rootsWindow apart anchorFlags anchorPending anchorEarly held
   -- The counting state is the held state, or one cached slot of a state on its way to a child.
   have shapeCopy := shape
   obtain ⟨state, path, cached, sameSlot⟩ : ∃ state,
@@ -204,9 +204,9 @@ theorem Execution.justifiedSigned_at [DecidablePred (· ∈ J)] {anchor : Store 
           JustifiedEarly state := by
         rcases path with rfl | ⟨_, slotsOk⟩
         · exact ⟨baseFlags, basePending, baseEarly⟩
-        · exact votedParticipation_processSlots positive window apart baseFlags basePending
+        · exact votedParticipation_processSlots positive rootsWindow apart baseFlags basePending
             baseEarly slotsOk
-      exact ⟨stateFlags.of_processSlot positive window countedOk,
+      exact ⟨stateFlags.of_processSlot positive rootsWindow countedOk,
         statePending.of_processSlot countedOk⟩
   -- Byzantine stake is below two thirds where the count ran.
   have epochLt : epoch < getCurrentEpoch counted := by
