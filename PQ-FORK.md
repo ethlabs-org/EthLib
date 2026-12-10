@@ -614,13 +614,30 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   - `BlockStep` gains `orbit`, a bound on the orbit's flag charge, and `BlockStep.Covers.rewards` and `.cap` each add it. `ChainReaches` takes the chain's orbit bound as a parameter, and the chain theorems take `orbit ≤ step.orbit`. The pre-PQ mainnet wrappers fix it at 0, so they no longer need `beforePqChain`; they keep `EpochsBeforePq`.
   - `ChainHolds` and `RunHolds` carry `sets : AttestingSetsWellFormed` and `orbitSizes : OrbitSizes config state`. The `setsCounted` projection reads the registry bound from `orbitSizes`; the draw size is `min(ORBIT_SIZE, candidate count)`. Slots and blocks preserve both facts, and the PQ upgrade establishes them.
   - `RingWindow` becomes a structure with a third field, `seedRoom : MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD`, which the sets need. The first two fields keep the projections `.1` and `.2`, so its readers are unchanged. `RingWindow.mainnet`/`.minimal` prove it by `decide`.
-  - **Mainnet chains with PQ blocks: 2078 epochs under the scenario assumption `TotalActiveFloor` (r979–r981, r987).** At a PQ epoch end `processSlotsAcross_exists_ok_of_chain_pqMainnet` takes `PqEpochsOpen`, whose reward bound uses the square root of the total with zero slack.
-    - The measured balance of each rewarded flag is at most the current attesting balance, which is at most the active registry stake used by the base reward curve (`le_getBaseRewardTotal`).
+  - **Broken property at `6a1619b43`: a flag share of one does not bound ordinary epoch issuance by current active stake.**
+    The denominator counts the previous attesting set, but the base reward uses the current active registry stake.
+    Two 32 ETH signers, one of whom exits at the boundary, give a share of 64/64 with only 32 ETH on the base reward curve.
+    In the [executed reward-step fixture](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7593859676), 4,350 previous core signers of 8,192 ETH exit and a 32 ETH signer remains.
+    With no orbit and all flags set, the balances rise by 11,155,596,014,387 Gwei, exceeding the proposed ordinary and orbit allowances together by 246,300,010,291 Gwei.
+    This is a reward step on constructed inputs, not a run from genesis.
+    The conditional mainnet arithmetic gives 1,894 epochs (60,640 blocks); the end-to-end wrapper is not yet proved on this mirror.
+    At each cached PQ epoch end, `PreviousActiveWithin` assumes the previous signers for each flag outweigh the current active registry by at most 19,456 ETH (r1025a).
+    This allows one epoch of booking capacity plus one 8,192 ETH validator for each queue: `(2048 + 8192) + (1024 + 8192)` ETH.
+    It is a scenario term because booking and exit can observe different balances and the wrapper has no queue invariant.
+    At the 13 ETH floor the extra ordinary issuance is at most 9,555,894,656 Gwei, compared with 5,907,328 Gwei at 34 million ETH.
+    The ordinary charge of 30,814,898,240 Gwei exceeds the existing charge by 6,518,894,144 Gwei per epoch.
+    Including that excess alongside the orbit allowance leaves 13,466,601,837,056 Gwei at 1,894 epochs; 1,895 misses by 597,213,061,184 Gwei.
+    The scaled-orbit root also counts the excess before scaling: the per-scale ceiling is 30,814,898,240 Gwei.
+    The absolute 13 ETH floor at cached PQ epoch ends bounds the checked numerator; active stake on mainnet is about 34 million ETH.
+    A positive orbit candidate count already implies at least 16 ETH under the candidate floor, so only a zero count needs the absolute term.
+    Carrying core sizing in `ChainHolds` could reduce the absolute floor to 2 ETH; a numerical law for loss of active stake could remove it.
+  - **Historical before `6a1619b43`: 2,078 epochs under the old weights, candidate floor and zero-slack signer premise (r979–r981, r987).** The figures below describe that version only.
+    - The wrapper assumed that each rewarded flag weighed at most the current attesting balance; `le_getBaseRewardTotal` bounded that balance by the active registry stake used by the base reward curve.
       `ParticipatingWithin` ranges over the three weighted flags: bit 3 can be set independently in a participation byte, but the rewards loop never reads it.
     - At the 8192 ETH cap and a budget of 2^57 Gwei, the largest flag numerator is at most `8192 * 26 * 64 * (379625062 + 2) = 5174854504415232 < 2^64`.
       This discharges the numerical flag fit, not the measured participation or the other epoch-end assumptions.
     - Its blocks charge the orbit within `orbitFloorBound` at the 8192 ETH cap, 1,343,471,846,031,360 Gwei of weight (`orbitFloorBound_mainnet`, recomputed by 9762), which `PqBlockCharge.of_floor` gives under the floor. The step's `epochOrbit`, 10,496 ETH, budgets the epoch orbit's count bound under the same floor, `8192 · 1,518,500,260 · 54 / 64` ≈ 1.05·10^13 Gwei; its rewards, 3,005 ETH, cover the block weight over 448.
-    - **The proved count is 2078 epochs** (`chainConditions_pqMainnet`, `blockStep_covers_pqMainnet`). 9762's margins: 2078 epochs leave 12,981,960,380,416 Gwei; 2079 would overrun by 575,335,623,680. The pre-PQ 6500-epoch wrapper stays.
+    - The old `chainConditions_pqMainnet` and `blockStep_covers_pqMainnet` gave 2,078 epochs with 12,981,960,380,416 Gwei left; 2,079 would have overrun by 575,335,623,680 Gwei.
     - **`TotalActiveFloor` is a scenario assumption, not a run fact.** It asks `C · EJECTION_BALANCE ≤ getBaseRewardTotal` for the sets of the previous and current epoch, where `C` is a set's orbit candidate count. The epoch charge needs this floor at each PQ epoch end of the advance, on the cached state before scoring; a block-state floor does not imply it there. At a budget of `2^57` Gwei the count bound is 10,495,873,797,120 Gwei, leaving 126,202,880 Gwei below 10,496 ETH (r995b).
       - Why it is not a run fact: the candidates are the active, unslashed validators (`getAttestingCandidates`), and nothing in the transition keeps their effective balances, on average, at or above the ejection balance. An ejected validator stays an active candidate until its exit epoch. One candidate below 16 ETH does not by itself falsify the floor, which is an aggregate. No checked execution exhibits a violation, and long exit queues are a scenario in which it can fail, not a condition equivalent to failing.
       - The bound reads `count · per ≤ (√T + 3) · INC · F / E` (`count_mul_perIncrement_le`), which is 1,518,500,260 at `T ≤ 2^57`; the floor gives only that. The integer floors make `C · per` non-monotone in `C`. For example, `C = 8,963,271` gives `per = 169` and `C · per = 1,514,792,799`, above `9,007,199 · 168 = 1,513,209,432`.
