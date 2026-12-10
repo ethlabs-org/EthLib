@@ -166,7 +166,8 @@ private theorem advanceSlotsAcross_chain
         ∀ cached, processSlot f.state = .ok cached → EpochDrawsEnd config checks cached) ∧
       (∀ advanced, advanceSlot config checks f.state = .ok advanced →
         ∀ upgrading, UpgradesPass config checks ⟨f.fork, advanced⟩ upgrading →
-          upgradeDue config upgrading = true → UpgradeDrawsEnd upgrading) ∧
+          upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
+            UpgradeDrawsEnd upgrading) ∧
       PqUpgradeOkAt config checks f ∧
       (.glamsterdam ≤ f.fork → Serialization.Ssz.SszType.Sized f.state) ∧
       ((f.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
@@ -178,7 +179,7 @@ private theorem advanceSlotsAcross_chain
         stepEarly⟩ := ahead
       obtain ⟨next, nextOk⟩ := ChainHolds.advanceSlotAcross_exists_ok conditions fits holds
         stepSized stepWithin stepSigners stepReserve stepEarly quotients stepDraws
-        (fun a ao u p d _ => stepUpgradeDraws a ao u p d) stepPqOk stepLimit
+        stepUpgradeDraws stepPqOk stepLimit
       -- The slot ends by the last epoch, so before PQ when the step's last fork is.
       have nextRegime : step.top < .pq → next.fork < .pq := fun low =>
         advanceSlotAcross_fork_lt_pq nextOk (holds.regime low) (by have := topped low; omega)
