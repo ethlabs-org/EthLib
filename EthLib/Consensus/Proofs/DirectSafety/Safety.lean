@@ -9,7 +9,9 @@ Two runs from one genesis share a prefix up to `x`.
 
 Each then runs a tail of its own, and the two end in conflicting finalized checkpoints.
 
-Then the accountable keys hold at least a third of the unslashed active stake at `x`.
+Then the accountable keys hold at least a third of the unslashed FFG voter stake at `x`.
+
+The FFG voters are the current core at PQ and the active validators before PQ.
 
 Two thirds of the larger drift of the two tails are subtracted from that third.
 
@@ -33,7 +35,7 @@ open Base Cryptography.Bls
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
-/-- The unslashed keys active at `x` that are accountable on the two tails. -/
+/-- The unslashed FFG voter keys at `x` that are accountable on the two tails. -/
 noncomputable def accountableKeys {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a)
     (right : Run config checks x b) : Finset BLSPubkey := by
@@ -53,16 +55,16 @@ noncomputable def accountableKeys {g x a b : ForkedBeaconState preset}
   -- A prefix slashing can name a key without slashing it, so it can stay in the reference set.
   --
   -- Such a key is accountable only through double votes or through evidence in a tail.
-  exact (unslashedKeys x.state).filter (Accountable shared left right)
+  exact (refKeys x.state).filter (Accountable shared left right)
 
 /-- The direct-safety bound on two tails, or hash evidence on the two runs. -/
 def AccountableOrHashEvidence {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a)
     (right : Run config checks x b) (epoch : Nat) : Prop :=
-  -- The unslashed stake at `x` is at most three times the accountable stake.
+  -- The unslashed FFG voter stake at `x` is at most three times the accountable stake.
   --
   -- The weights are the effective balances at the states of the runs.
-  Models.stake (effectiveWeight x.state) (unslashedKeys x.state) ≤
+  Models.stake (effectiveWeight x.state) (refKeys x.state) ≤
       3 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) +
       -- Twice the larger drift of the two tails is added, each up to one epoch past `epoch`.
       --
@@ -70,9 +72,9 @@ def AccountableOrHashEvidence {g x a b : ForkedBeaconState preset}
       --
       -- It charges once the stake that joins or gains balance.
       --
-      -- It also charges twice the stake active only at the previous epoch.
+      -- It also charges twice the stake of FFG voters only at the previous epoch.
       --
-      -- It is zero when the active validators and their effective balances stay the same.
+      -- It is zero when the FFG voters and their effective balances stay the same.
       --
       -- They must stay so from the epoch before `x` to one epoch past `epoch`.
       --
@@ -93,12 +95,12 @@ noncomputable def stateDriftOn (reference : Finset BLSPubkey)
     (x y : ForkedBeaconState preset) : Nat :=
   2 * (∑ k ∈ reference.filter (¬ SlashedAt y.state ·),
     (effectiveWeight x.state k -
-      Models.supported (recentKeys y.state) (effectiveWeight y.state) k)) +
-    (∑ k ∈ recentKeys y.state, (effectiveWeight y.state k -
+      Models.supported (recentRefKeys y.state) (effectiveWeight y.state) k)) +
+    (∑ k ∈ recentRefKeys y.state, (effectiveWeight y.state k -
       Models.supported reference (effectiveWeight x.state) k)) + 2 * boundaryStake y
 
 open Classical in
-/-- Two quorums with slashable common voters bound a subset of the unslashed stake at `x`.
+/-- Two quorums with slashable common voters bound a subset of the unslashed FFG voters at `x`.
 
 The bound is three times the accountable stake, plus the drift at the state of each quorum.
 
@@ -120,7 +122,7 @@ private theorem view_pair_reference_bound {g x a b : ForkedBeaconState preset}
     (withinOne : one.target.epoch.toNat ≤ high) (withinTwo : two.target.epoch.toNat ≤ high)
     (overlap : ∀ key ∈ one.voters ∩ two.voters,
       Slashable (shared.append left) (shared.append right) key)
-    (reference : Finset BLSPubkey) (referenceSubset : reference ⊆ unslashedKeys x.state) :
+    (reference : Finset BLSPubkey) (referenceSubset : reference ⊆ refKeys x.state) :
     Models.stake (effectiveWeight x.state) reference ≤
       3 * Models.stake (effectiveWeight x.state)
           (reference.filter (Accountable shared left right)) +
@@ -133,18 +135,18 @@ private theorem view_pair_reference_bound {g x a b : ForkedBeaconState preset}
       (included : ∀ k, tail.SlashingEvidence k → Accountable shared left right k)
       (call : ViewQuorum (shared.append tail) view) (lower : low ≤ call.target.epoch.toNat)
       (within : call.target.epoch.toNat ≤ high) :
-      call.voters ⊆ recentKeys call.state.state ∧
-      2 * Models.stake (effectiveWeight call.state.state) (unslashedKeys call.state.state) ≤
+      call.voters ⊆ recentRefKeys call.state.state ∧
+      2 * Models.stake (effectiveWeight call.state.state) (refKeys call.state.state) ≤
         3 * Models.stake (effectiveWeight call.state.state) call.voters ∧
       (∑ k ∈ reference \ bad,
-        (effectiveWeight x.state k - Models.supported (recentKeys call.state.state)
+        (effectiveWeight x.state k - Models.supported (recentRefKeys call.state.state)
           (effectiveWeight call.state.state) k)) ≤
       ∑ k ∈ reference.filter (¬ SlashedAt call.state.state ·),
-        (effectiveWeight x.state k - Models.supported (recentKeys call.state.state)
+        (effectiveWeight x.state k - Models.supported (recentRefKeys call.state.state)
           (effectiveWeight call.state.state) k) := by
     -- Removing slashed keys from the denominator keeps a quorum.
     refine ⟨view_voters_recent _ parameters genesis call,
-      (Nat.mul_le_mul_left 2 (Models.stake_mono (Finset.filter_subset _ _))).trans
+      (Nat.mul_le_mul_left 2 (Models.stake_mono (refKeys_subset_justificationKeys _))).trans
         (view_quorum_count _ genesis enough terminal call within), ?_⟩
     -- A slashed validator at the state of the quorum was slashed at `x`, or the tail has evidence.
     have slashed : ∀ v ∈ call.state.state.validators.data.toList, v.slashed = true →
@@ -180,16 +182,16 @@ private theorem view_pair_reference_bound {g x a b : ForkedBeaconState preset}
   let accountable := bad ∪ (one.voters ∩ two.voters)
   have outsideLoss (s : ForkedBeaconState preset)
       (bound : (∑ k ∈ reference \ bad,
-        (effectiveWeight x.state k - Models.supported (recentKeys s.state)
+        (effectiveWeight x.state k - Models.supported (recentRefKeys s.state)
           (effectiveWeight s.state) k)) ≤
         ∑ k ∈ reference.filter (¬ SlashedAt s.state ·),
-          (effectiveWeight x.state k - Models.supported (recentKeys s.state)
+          (effectiveWeight x.state k - Models.supported (recentRefKeys s.state)
             (effectiveWeight s.state) k)) :
       (∑ k ∈ reference \ accountable,
-        (effectiveWeight x.state k - Models.supported (recentKeys s.state)
+        (effectiveWeight x.state k - Models.supported (recentRefKeys s.state)
           (effectiveWeight s.state) k)) ≤
         ∑ k ∈ reference.filter (¬ SlashedAt s.state ·),
-          (effectiveWeight x.state k - Models.supported (recentKeys s.state)
+          (effectiveWeight x.state k - Models.supported (recentRefKeys s.state)
             (effectiveWeight s.state) k) := by
     apply le_trans (Finset.sum_le_sum_of_subset_of_nonneg ?_ (by intros; omega)) bound
     exact Finset.sdiff_subset_sdiff (Finset.Subset.refl _) Finset.subset_union_left
@@ -201,34 +203,28 @@ private theorem view_pair_reference_bound {g x a b : ForkedBeaconState preset}
       · exact h
       · exact ⟨fresh, .inl (overlap k (Finset.mem_inter.mpr h))⟩
     · intro h; exact ⟨h.1, .inl h⟩
-  -- Recent keys are unslashed, so the unslashed active keys are recent.
-  have inside (y : ForkedBeaconState preset) : unslashedKeys y.state ⊆ recentKeys y.state := by
-    intro k member
-    obtain ⟨active, fresh⟩ := Finset.mem_filter.mp member
-    exact Finset.mem_filter.mpr ⟨Finset.mem_union_left _ active, fresh⟩
-  -- A recent key outside the unslashed active keys is outside the active keys.
+  -- The current FFG voters are recent.
+  have inside (y : ForkedBeaconState preset) : refKeys y.state ⊆ recentRefKeys y.state :=
+    refKeys_subset_recentRefKeys y.state
+  -- The boundary stake is the recent stake outside the current FFG voters.
   have outside (y : ForkedBeaconState preset) :
-      Models.stake (effectiveWeight y.state) (recentKeys y.state \ unslashedKeys y.state) ≤
-        boundaryStake y := by
-    apply Models.stake_mono
-    intro k member
-    obtain ⟨recent, notUnslashed⟩ := Finset.mem_sdiff.mp member
-    exact Finset.mem_sdiff.mpr ⟨recent, fun active =>
-      notUnslashed (Finset.mem_filter.mpr ⟨active, (Finset.mem_filter.mp recent).2⟩)⟩
+      Models.stake (effectiveWeight y.state) (recentRefKeys y.state \ refKeys y.state) ≤
+        boundaryStake y :=
+    Nat.le_refl _
   have bound := Models.stake_le_accountable_add_change reference
-    (unslashedKeys one.state.state) (unslashedKeys two.state.state)
-    (recentKeys one.state.state) (recentKeys two.state.state) one.voters two.voters
+    (refKeys one.state.state) (refKeys two.state.state)
+    (recentRefKeys one.state.state) (recentRefKeys two.state.state) one.voters two.voters
     accountable (effectiveWeight x.state) (effectiveWeight one.state.state)
     (effectiveWeight two.state.state)
     (∑ k ∈ reference.filter (¬ SlashedAt one.state.state ·),
-      (effectiveWeight x.state k - Models.supported (recentKeys one.state.state)
+      (effectiveWeight x.state k - Models.supported (recentRefKeys one.state.state)
         (effectiveWeight one.state.state) k))
     (∑ k ∈ reference.filter (¬ SlashedAt two.state.state ·),
-      (effectiveWeight x.state k - Models.supported (recentKeys two.state.state)
+      (effectiveWeight x.state k - Models.supported (recentRefKeys two.state.state)
         (effectiveWeight two.state.state) k))
-    (∑ k ∈ recentKeys one.state.state, (effectiveWeight one.state.state k -
+    (∑ k ∈ recentRefKeys one.state.state, (effectiveWeight one.state.state k -
       Models.supported reference (effectiveWeight x.state) k))
-    (∑ k ∈ recentKeys two.state.state, (effectiveWeight two.state.state k -
+    (∑ k ∈ recentRefKeys two.state.state, (effectiveWeight two.state.state k -
       Models.supported reference (effectiveWeight x.state) k))
     (boundaryStake one.state) (boundaryStake two.state)
     (inside one.state) (inside two.state) recentOne recentTwo quorumOne quorumTwo
@@ -253,12 +249,12 @@ private theorem view_pair_bound {g x a b : ForkedBeaconState preset}
     (withinOne : one.target.epoch.toNat ≤ high) (withinTwo : two.target.epoch.toNat ≤ high)
     (overlap : ∀ key ∈ one.voters ∩ two.voters,
       Slashable (shared.append left) (shared.append right) key) :
-    Models.stake (effectiveWeight x.state) (unslashedKeys x.state) ≤
+    Models.stake (effectiveWeight x.state) (refKeys x.state) ≤
       3 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) +
       stateDrift x one.state + stateDrift x two.state := by
   exact view_pair_reference_bound shared left right parameters genesis starts enoughA enoughB
     terminalA terminalB one two lowerOne lowerTwo withinOne withinTwo overlap
-    (unslashedKeys x.state) (Finset.Subset.refl _)
+    (refKeys x.state) (Finset.Subset.refl _)
 
 /-- A conflict between two checkpoints puts `x` no later than the first slot of the earlier epoch.
 
@@ -284,7 +280,7 @@ theorem accountable_safety_at_calls_reference {g x a b : ForkedBeaconState prese
     (ordered : a.state.finalizedCheckpoint.epoch ≤ j.epoch)
     (conflict : Conflict (shared.append left) (shared.append right) a.state.finalizedCheckpoint j)
     (reference : Nat → Nat → Finset BLSPubkey)
-    (inside : ∀ e f, reference e f ⊆ unslashedKeys x.state) :
+    (inside : ∀ e f, reference e f ⊆ refKeys x.state) :
     (∃ one two : EitherCall (shared.append left) (shared.append right),
       a.state.finalizedCheckpoint.epoch.toNat ≤ one.targetEpoch ∧ one.targetEpoch ≤ j.epoch.toNat ∧
       a.state.finalizedCheckpoint.epoch.toNat ≤ two.targetEpoch ∧ two.targetEpoch ≤ j.epoch.toNat ∧
@@ -314,7 +310,7 @@ theorem accountable_safety_at_calls {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
     (j : Checkpoint)
-    -- Each run's active stake exceeds 1.5 increments at epoch calls after epoch 1.
+    -- Each run's FFG voter stake exceeds 1.5 increments at epoch calls after epoch 1.
     --
     -- This holds through epoch `j.epoch + 1`.
     (enoughA : EnoughStake (shared.append left) j.epoch.toNat)
@@ -328,16 +324,16 @@ theorem accountable_safety_at_calls {g x a b : ForkedBeaconState preset}
     (∃ one two : EitherCall (shared.append left) (shared.append right),
       a.state.finalizedCheckpoint.epoch.toNat ≤ one.targetEpoch ∧ one.targetEpoch ≤ j.epoch.toNat ∧
       a.state.finalizedCheckpoint.epoch.toNat ≤ two.targetEpoch ∧ two.targetEpoch ≤ j.epoch.toNat ∧
-      -- The unslashed active stake at `x` is at most three times the accountable stake at `x`.
+      -- The unslashed FFG voter stake at `x` is at most three times its accountable stake.
       --
       -- The drift at the state of each call is added.
-      Models.stake (effectiveWeight x.state) (unslashedKeys x.state) ≤
+      Models.stake (effectiveWeight x.state) (refKeys x.state) ≤
         3 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) +
         stateDrift x one.state + stateDrift x two.state) ∨
       -- Otherwise SHA-256 collides in the root of a header of the runs, or a root is zero.
       HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects) := by
   exact accountable_safety_at_calls_reference shared left right parameters genesis j enoughA enoughB
-    field ordered conflict (fun _ _ => unslashedKeys x.state) (fun _ _ => Finset.Subset.refl _)
+    field ordered conflict (fun _ _ => refKeys x.state) (fun _ _ => Finset.Subset.refl _)
 
 /-- The drift of a tail observes its last state when that state is within the horizon. -/
 private theorem stateDrift_le_derivedDrift {x z : ForkedBeaconState preset} {high : Nat}
@@ -355,7 +351,7 @@ theorem QuorumCall.cached_frame {g y : ForkedBeaconState preset}
     {run : Run config checks g y} (call : QuorumCall run) (x : ForkedBeaconState preset) :
     getCurrentEpoch call.cached = getCurrentEpoch call.before.state ∧
     SlashedAt call.cached = SlashedAt call.before.state ∧
-    recentKeys call.cached = recentKeys call.before.state ∧
+    recentRefKeys call.cached = recentRefKeys call.before.state ∧
     stateDrift x ⟨call.before.fork, call.cached⟩ = stateDrift x call.before := by
   obtain ⟨_, _, _, frame, validators, _⟩ := call.toEpochCall.selected_prefix
   have sameEpoch : getCurrentEpoch call.cached = getCurrentEpoch call.before.state := by
@@ -371,21 +367,20 @@ theorem QuorumCall.cached_frame {g y : ForkedBeaconState preset}
     unfold keysAt
     rw [validators]
   -- Caching the slot writes neither the registry nor, from PQ, the attester records.
-  have indices : getActiveValidatorIndices call.cached =
-      getActiveValidatorIndices call.before.state := by
+  have voters : justificationVoters call.cached = justificationVoters call.before.state := by
     obtain ⟨_, cachedEq⟩ := processSlot_ok call.cachedOk
     funext epoch
     rw [cachedEq]
     rfl
-  have active : activeKeys call.cached = activeKeys call.before.state := by
-    unfold activeKeys
-    rw [keys, indices, sameEpoch]
-  have recent : recentKeys call.cached = recentKeys call.before.state := by
-    unfold recentKeys getPreviousEpoch
-    rw [slashed, active, keys, indices, sameEpoch]
+  have current : refKeys call.cached = refKeys call.before.state := by
+    unfold refKeys justificationKeys
+    rw [slashed, keys, voters, sameEpoch]
+  have recent : recentRefKeys call.cached = recentRefKeys call.before.state := by
+    unfold recentRefKeys justificationKeys getPreviousEpoch
+    rw [slashed, keys, voters, sameEpoch]
   refine ⟨sameEpoch, slashed, recent, ?_⟩
   simp only [stateDrift, referenceLoss, referenceGain, boundaryStake]
-  rw [weight, slashed, recent, active]
+  rw [weight, slashed, recent, current]
 
 private theorem selected_call_drift_le {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y)
@@ -447,7 +442,7 @@ theorem accountable_safety {g x a b : ForkedBeaconState preset}
     (parameters : Parameters preset) (genesis : Genesis config checks g)
     -- The floor covers epoch calls after epoch 1 through one epoch past the right finalized epoch.
     --
-    -- Each run has active stake above 1.5 increments at each covered call.
+    -- Each run has FFG voter stake above 1.5 increments at each covered call.
     (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
     (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
     -- The left finalized epoch is at most the right one.
@@ -482,9 +477,9 @@ theorem epoch_le_of_conflict {g x a b : ForkedBeaconState preset}
   · simp [zero]
   · exact Nat.div_le_of_le_mul (by rw [Nat.mul_comm]; exact start)
 
-/-- Direct accountable safety in its one-third form, for a stable set of unslashed active keys.
+/-- Direct accountable safety in its one-third form, for a stable set of unslashed FFG voter keys.
 
-The accountable keys hold at least a third of the unslashed active stake at `x`.
+The accountable keys hold at least a third of the unslashed FFG voter stake at `x`.
 
 Otherwise SHA-256 collides in the root of a header of the runs, or a header or state has root zero.
 -/
@@ -501,9 +496,9 @@ theorem accountable_safety_third {g x a b : ForkedBeaconState preset}
     --
     -- This holds for its states up to one epoch past the later finalized epoch.
     --
-    -- Each such state keeps as unslashed active keys those of `x` not slashed since, with balances.
+    -- Each such state keeps as unslashed FFG voters those of `x` not slashed since, with balances.
     --
-    -- Its recent keys are all active, and the same holds at `x`.
+    -- Its recent FFG voters are all current, and the same holds at `x`.
     (stableA : ∀ {u : ForkedBeaconState preset} (pre : Run config checks x u)
       (post : Run config checks u a), pre.append post = left →
         (getCurrentEpoch u.state).toNat ≤ b.state.finalizedCheckpoint.epoch.toNat + 1 →
@@ -512,7 +507,7 @@ theorem accountable_safety_third {g x a b : ForkedBeaconState preset}
       (post : Run config checks u b), pre.append post = right →
         (getCurrentEpoch u.state).toNat ≤ b.state.finalizedCheckpoint.epoch.toNat + 1 →
           StableKeys x u) :
-    Models.stake (effectiveWeight x.state) (unslashedKeys x.state) ≤
+    Models.stake (effectiveWeight x.state) (refKeys x.state) ≤
         3 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) ∨
       HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects) := by
   -- The epoch of `x` is at or before the earlier finalized epoch, so within the window.
@@ -564,7 +559,7 @@ theorem accountable_safety_justified_terminal {g x a b : ForkedBeaconState prese
     (right : Run config checks x b) (va : TerminalView a) (vb : TerminalView b)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
     (j : Checkpoint)
-    -- After epoch 1, active stake exceeds 1.5 increments through one epoch past `j.epoch`.
+    -- After epoch 1, FFG voter stake exceeds 1.5 increments through one epoch past `j.epoch`.
     --
     -- This holds at the epoch calls of each run, and at the step of each view.
     (enoughA : EnoughStake (shared.append left) j.epoch.toNat)
@@ -602,7 +597,7 @@ theorem accountable_safety_justified {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
     (j : Checkpoint)
-    -- Each run's active stake exceeds 1.5 increments at epoch calls after epoch 1.
+    -- Each run's FFG voter stake exceeds 1.5 increments at epoch calls after epoch 1.
     --
     -- This holds through epoch `j.epoch + 1`.
     (enoughA : EnoughStake (shared.append left) j.epoch.toNat)
@@ -619,7 +614,7 @@ theorem accountable_safety_justified {g x a b : ForkedBeaconState preset}
 
 /-- Two justified fields of the views at one epoch are equal, or they bound the accountable stake.
 
-Three times the accountable stake plus twice the drift then covers the unslashed stake at `x`.
+Three times the accountable stake plus twice the drift then covers the unslashed FFG voter stake at `x`.
 
 Otherwise SHA-256 collides in a header root of the runs, or a header or state has root zero. -/
 theorem accountable_justified_unique_terminal {g x a b : ForkedBeaconState preset}
@@ -683,7 +678,7 @@ theorem accountable_justified_unique {g x a b : ForkedBeaconState preset}
     (right : Run config checks x b) (parameters : Parameters preset)
     (genesis : Genesis config checks g)
     (j k : Checkpoint)
-    -- Each run's active stake exceeds 1.5 increments at epoch calls after epoch 1.
+    -- Each run's FFG voter stake exceeds 1.5 increments at epoch calls after epoch 1.
     --
     -- This holds through epoch `j.epoch + 1`.
     (enoughA : EnoughStake (shared.append left) j.epoch.toNat)
