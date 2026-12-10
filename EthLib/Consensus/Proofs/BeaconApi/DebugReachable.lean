@@ -36,7 +36,7 @@ private theorem forkChoiceResponse_exists_ok_of_nodes
     -- Each node of a held block has a weight.
     (weight : ∀ (node : ForkChoiceNode) (block : BeaconBlock preset fork),
       store.blocks[node.root]? = some block →
-        ∃ w, store.getWeight config (store.justifiedTally config) node = .ok w)
+        ∃ w, store.getWeight config store.justifiedTally node = .ok w)
     -- Each node of the tree has a validity.
     (validity : ∀ node ∈ treeNodes store, ∃ v, nodeValidity optimistic node = .ok v) :
     ∃ envelope, forkChoiceResponse config store optimistic = .ok envelope := by
@@ -112,16 +112,8 @@ theorem forkChoiceResponse_exists_ok_of_gloas (gloas : .glamsterdam ≤ fork)
     (anchor : RingHolds anchorState (getCurrentEpoch anchorState).toNat)
     (recent : .pq ≤ fork → (getCurrentEpoch anchorState).toNat ≤
       (computeEpochAtSlot preset anchorBlock.slot).toNat + 1)
-    -- From PQ the unslashed members of the next attesting set weigh at most the cap.
-    (nextStake : .pq ≤ fork → ∀ e, Uint64.addChecked (getCurrentEpoch state) 1 = .ok e →
-      stake (fun v => balanceAt state v.toNat)
-        ((unslashedBalancesOf state (some (getActiveValidatorIndices state e))).map
-          (·.1)).toFinset ≤ 2 * 10 ^ 17)
-    -- The voters of fork choice of the justified state are read.
-    --
-    -- From PQ the supporters of each held node are active in its epoch.
-    (balancesOk : ∃ balances, store.forkChoiceBalances config state = .ok balances)
-    (supporters : store.SupportersActive config state)
+    -- Fork choice reads voter balances from the justified state.
+    (balancesOk : ∃ balances, Store.forkChoiceBalances state = .ok balances)
     -- Each set of active or known equivocating validators of that state weighs at most the cap.
     (heads : store.HeadWeightAtMost (2 * 10 ^ 17) state)
     -- An equivocator active in a held block's state has a place in the justified state.
@@ -136,8 +128,8 @@ theorem forkChoiceResponse_exists_ok_of_gloas (gloas : .glamsterdam ≤ fork)
     · exact .of_lt (Nat.lt_of_not_le pq) _ _
   refine forkChoiceResponse_exists_ok_of_nodes forward
     (fun _ _ found => Store.getWeight_exists_of_gloas gloas forward anchorSlot unknown fit fits
-      weights stateOk within held ring lookahead window anchor anchorHeld balancesOk supporters
-      nextStake heads registered found) fun node mem => ?_
+      weights stateOk within held ring lookahead window anchor anchorHeld balancesOk
+      heads registered found) fun node mem => ?_
   obtain ⟨block, found⟩ := known_of_isTreeNode (mem_treeNodes.mp mem)
   -- The payload chain of the block is read, as the blocks are those of the store.
   obtain ⟨roots, rootsOk⟩ := OptimisticStore.payloadChain_exists (store := optimistic)

@@ -812,23 +812,12 @@ def CheckpointHeadWeightCeiling (cap last : ℕ) : Prop :=
     ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state →
     ((e.world k).state w).HeadWeightAtMost cap state
 
-/-- From PQ the reads of fork choice succeed in honest justified states up to time `last`.
-
-The voters of each such state are read, and each supporter of a held node is active in its epoch.
-
-The unslashed members of its next attesting set weigh at most `2 * 10^17` Gwei.
-
-It is an assumption on the run: `supporters` has no route from PQ yet, see PQ-FORK. -/
+/-- From PQ fork choice can read voter balances in each honest justified state up to `last`. -/
 def CheckpointForkChoiceReads (last : ℕ) : Prop :=
   ∀ w ∈ J, ∀ k (state : BeaconState preset fork), (e.world k).time ≤ last →
     ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state →
     .pq ≤ fork →
-      (∃ balances, ((e.world k).state w).forkChoiceBalances config state = .ok balances) ∧
-      ((e.world k).state w).SupportersActive config state ∧
-      ∀ epoch, addChecked (getCurrentEpoch state) 1 = .ok epoch →
-        stake (fun v => balanceAt state v.toNat)
-          ((unslashedBalancesOf state (some (getActiveValidatorIndices state epoch))).map
-            (·.1)).toFinset ≤ 2 * 10 ^ 17
+      ∃ balances, Store.forkChoiceBalances state = .ok balances
 
 /-- From Gloas, an up-to-date honest store up to `last` has a head.
 
@@ -917,15 +906,13 @@ theorem Execution.honestHeadsExist_or_evidence_of_gloas {Δ : ℕ} (sync : e.Syn
     stateOk
   -- Before PQ the voters are the unslashed active validators, whose read succeeds.
   have balancesOk : ∃ balances,
-      ((e.world k).state w).forkChoiceBalances config state = .ok balances := by
+      Store.forkChoiceBalances state = .ok balances := by
     by_cases pq : Fork.pq ≤ fork
-    · exact (reads w hw k state inTime stateOk pq).1
+    · exact reads w hw k state inTime stateOk pq
     · exact Store.forkChoiceBalances_exists_of_lt (Nat.lt_of_not_le pq) state
   exact Store.getHead_exists_of_gloas gloas forward (UInt64.le_of_eq anchorSlot)
     (absent w hw k inTime) fit scoreFits weights tree stateOk (within state stateOk) held ring
     lookahead window anchor anchorHeld balancesOk
-    (fun pq => (reads w hw k state inTime stateOk pq).2.1 pq)
-    (fun pq => (reads w hw k state inTime stateOk pq).2.2)
     (heads w hw k state inTime stateOk) (registered w hw k state inTime stateOk)
 
 /-- An up-to-date honest store up to `last` has a head, at every fork.
