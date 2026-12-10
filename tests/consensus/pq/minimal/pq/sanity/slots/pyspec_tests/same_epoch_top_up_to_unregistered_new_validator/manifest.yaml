@@ -1,0 +1,6 @@
+preset: minimal
+fork: pq
+runner: sanity
+handler: slots
+suite: pyspec_tests
+case: same_epoch_top_up_to_unregistered_new_validator

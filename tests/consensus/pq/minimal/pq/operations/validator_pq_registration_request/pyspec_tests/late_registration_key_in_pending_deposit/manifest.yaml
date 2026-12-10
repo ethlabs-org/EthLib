@@ -1,0 +1,6 @@
+preset: minimal
+fork: pq
+runner: operations
+handler: validator_pq_registration_request
+suite: pyspec_tests
+case: late_registration_key_in_pending_deposit
