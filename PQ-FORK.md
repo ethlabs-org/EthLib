@@ -5,6 +5,21 @@ The [store crossing](#fork-choice-rules-across-the-upgrade) is separate from the
 Entries about seats, the reserve, the freeze or the handover describe `b002504af`.
 The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
+## OPEN: the PQ quorum reserve clips retained gains above 2,048 ETH
+
+`quorumReserve` caps its headroom calculation at Electra's 2,048 ETH per validator.
+A retained PQ validator can have an 8,192 ETH cap.
+At an effective balance of 2,048 ETH its calculated headroom is zero.
+On mainnet, an actual balance of 2,049.25 ETH leaves its effective balance unchanged.
+One more Gwei raises its effective balance to 2,049 ETH.
+If all 6,144 seats make this step and voter stake stays fixed, the drift inequality needs 12,288 ETH of reserve: twice the 6,144 ETH core gain.
+This is a threshold calculation, not a reachable-chain failure of the whole reserve.
+
+PQ fast confirmation still requires the caller to supply `QuorumDriftWithin`.
+It uses `quorumReserve`; no producer yet proves the hypothesis from a run.
+Raising the cap alone gives 37,748,736 ETH of raw headroom in this example, before the minimum with the credit bound.
+[Ruling r1053](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7599926865) leaves the reserve unchanged pending a bound on funded gains over the confirmation window.
+
 ## The ring Python baseline has 26 failures
 
 [Ruling r1047](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7598291652)
