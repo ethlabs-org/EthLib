@@ -1109,7 +1109,9 @@ theorem Execution.rootInFilteredTree_of_checked_or_evidence [DecidablePred (· �
   · exact .inr (.inl collision)
   · exact .inr (.inr (.inl historical))
 
-/-- An accepted current-target test has active honest signers with `2 * total + margin ≤ 3 * stake`.
+/-- An accepted current-target test has honest signers with `2 * total + margin ≤ 3 * stake`.
+
+The test counts current core voters from PQ and active voters before PQ.
 
 Each votes for the target before the next epoch.
 
@@ -1168,9 +1170,10 @@ theorem Execution.honestTargetVotes_signed_of_checked_or_evidence {anchor : Stor
     (windowsRead : CallerEpochWindowsRead (e := e) time) :
     (∃ (state : BeaconState preset fork) (total : Gwei) (voters : Finset ValidatorIndex),
       ((e.world n).state u).getPulledUpHeadState config head.root = .ok state ∧
-      getTotalActiveBalance state = .ok total ∧
+      (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total ∧
       2 * total.toNat + margin ≤ 3 * stake (fun v => balanceAt state v.toNat) voters ∧
-      ∀ v ∈ voters, v ∈ J ∧ v ∈ activeVoters state ∧ SignsTarget e v target (begin.toNat - 1)) ∨
+      ∀ v ∈ voters, v ∈ J ∧ v ∈ (justificationVoters state (getCurrentEpoch state)).toFinset ∧
+        SignsTarget e v target (begin.toNat - 1)) ∨
       HonestCollision (e := e) time ∨ HistoricalDirectSafetyEvidence (e := e) pre time := by
   have sound := (DirectSafety.run_justified_separated pre genesis).1
   have retained := parameters.lookahead
