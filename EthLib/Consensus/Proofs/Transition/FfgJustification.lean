@@ -44,7 +44,7 @@ def LinkWithChurn (state : BeaconState preset fork) (votes : Set (Vote Validator
     (epoch : Epoch) (source target : Models.Ffg.Checkpoint β) : Prop :=
   -- In the model of Casper FFG, a supermajority link counts the stake of the voters of a link.
   --
-  -- The voters belong to the validator set of the target, here the active set of the given epoch.
+  -- The target epoch supplies its core at PQ and its active set before PQ.
   --
   -- Each validator weighs its effective balance in the state.
   --
@@ -61,17 +61,11 @@ def LinkWithChurn (state : BeaconState preset fork) (votes : Set (Vote Validator
       (justificationVoters state epoch).toFinset ≤
     3 * stake (fun index => balanceAt state index.toNat)
         (signers (justificationVoters state epoch).toFinset votes source target) +
-      -- The term of churn: twice the stake of that set outside the active set of the current epoch.
-      --
-      -- The step divides by the active stake of the current epoch, not of the epoch of the target.
-      --
-      -- For the previous epoch, validators that exit at the current epoch count in the target set.
-      --
-      -- They do not count in that total, so their stake enters the bound as a term of churn.
-      --
-      -- For the current epoch that term is the stake of the empty set, zero.
-      --
-      -- It is the stake of the exited set of Gasper §8.6, Definition 8.1.
+      -- Both tests use the current voter balance: core at PQ, active before PQ.
+      -- Charge twice the stake of target voters missing from the current voter set.
+      -- Before PQ this is the exited set of Gasper §8.6, Definition 8.1.
+      -- At PQ a validator displaced from the core can still be active.
+      -- For a current target the two sets coincide, so the charge is zero.
       2 * stake (fun index => balanceAt state index.toNat)
         ((justificationVoters state epoch).toFinset \
           (justificationVoters state (getCurrentEpoch state)).toFinset)
@@ -269,7 +263,8 @@ theorem linkWithChurn_of_test (large : 3 * preset.EFFECTIVE_BALANCE_INCREMENT.to
 
 /-- The counted attesters of each epoch whose test passes are voters of the link of that epoch.
 
-The total is the active balance, and the two lists of attesters give the two target balances.
+The total is the current core balance at PQ and the current active balance before PQ.
+Each target balance counts only voters eligible in its own epoch.
 
 Each attester of an epoch must be active then and have cast a vote of the set for its link. -/
 private theorem linkWithChurn_of_weigh (large : 3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <

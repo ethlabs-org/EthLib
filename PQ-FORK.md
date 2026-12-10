@@ -50,7 +50,8 @@ A nonempty orbit can separate this from the balance of the whole current attesti
 
 At that same spec revision, r999 and r1008 give the following readings of the FFG theorems.
 Accountable safety at PQ concerns one third of the core stake less churn.
-Orbit votes cannot justify a checkpoint.
+Orbit-only votes contribute no target stake.
+The balance floor still supplies one increment when the counted target stake is zero.
 Before PQ, each of these sets is still the active set.
 
 - `justificationTargetIndices_member` keeps the underlying target vote and its epoch's core membership.
