@@ -152,11 +152,11 @@ private theorem advanceSlotsAcross_chain
       (forked.state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs →
       SignersAtEnds config checks forked count →
       DrawsEnd config checks forked count → StatesSized config checks forked count →
-      EpochLimitBeforeAltair forked count → ReserveFree config checks forked count →
-      EpochsBeforePq config checks forked count →
+      EpochLimitBeforeAltair forked count → PqUpgradesOk config checks forked count →
+      ReserveFree config checks forked count → EpochsBeforePq config checks forked count →
       ∃ after, advanceSlotsAcross config checks count forked = .ok after ∧
         ChainHolds config start step budget startEpoch blocks after.state :=
-  fun count _ holds within signers draws sized limit reserve beforePq =>
+  fun count _ holds within signers draws sized limit pqOk reserve beforePq =>
   advanceSlotsAcross_of_step
     (Holds := fun f => ChainHolds config start step budget startEpoch blocks f.state)
     (Ahead := fun f =>
@@ -167,17 +167,18 @@ private theorem advanceSlotsAcross_chain
       (∀ advanced, advanceSlot config checks f.state = .ok advanced →
         ∀ upgrading, UpgradesPass config checks ⟨f.fork, advanced⟩ upgrading →
           upgradeDue config upgrading = true → UpgradeDrawsEnd upgrading) ∧
+      PqUpgradeOkAt config checks f ∧
       (.glamsterdam ≤ f.fork → Serialization.Ssz.SszType.Sized f.state) ∧
       ((f.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
         ∀ cached, processSlot f.state = .ok cached → .pq ≤ f.fork →
           preset.reserveIssuanceAt config cached = 0) ∧
       ((f.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 → f.fork < .pq))
     (fun {forked} holds stepWithin ahead stepLimit => by
-      obtain ⟨stepSigners, stepDraws, stepUpgradeDraws, stepSized, stepReserve, stepEarly⟩ :=
-        ahead
+      obtain ⟨stepSigners, stepDraws, stepUpgradeDraws, stepPqOk, stepSized, stepReserve,
+        stepEarly⟩ := ahead
       obtain ⟨next, nextOk⟩ := ChainHolds.advanceSlotAcross_exists_ok conditions fits holds
-        stepSized stepWithin stepSigners stepReserve stepEarly quotients stepDraws stepUpgradeDraws
-        stepLimit
+        stepSized stepWithin stepSigners stepReserve stepEarly quotients stepDraws
+        (fun a ao u p d _ => stepUpgradeDraws a ao u p d) stepPqOk stepLimit
       -- The slot ends by the last epoch, so before PQ when the step's last fork is.
       have nextRegime : step.top < .pq → next.fork < .pq := fun low =>
         advanceSlotAcross_fork_lt_pq nextOk (holds.regime low) (by have := topped low; omega)
@@ -185,8 +186,9 @@ private theorem advanceSlotsAcross_chain
         stepSigners stepReserve (fun _ => delays) nextRegime nextOk⟩)
     count holds within (fun steps below reached reachedOk =>
       ⟨signers steps below reached reachedOk, (draws steps below reached reachedOk).1,
-        (draws steps below reached reachedOk).2, sized steps below reached reachedOk,
-        reserve steps below reached reachedOk, beforePq steps below reached reachedOk⟩) limit
+        (draws steps below reached reachedOk).2, pqOk steps below reached reachedOk,
+        sized steps below reached reachedOk, reserve steps below reached reachedOk,
+        beforePq steps below reached reachedOk⟩) limit
 
 /-- Every slot advance within the epochs of a chain succeeds, from a state of the chain.
 
@@ -217,6 +219,8 @@ theorem ChainHolds.processSlotsAcross_exists_ok
     (draws : DrawsEnd config checks forked (slot.toNat - forked.state.slot.toNat))
     (sized : StatesSized config checks forked (slot.toNat - forked.state.slot.toNat))
     (limit : EpochLimitBeforeAltair forked (slot.toNat - forked.state.slot.toNat))
+    -- Each due upgrade to PQ succeeds in the context of the run.
+    (pqOk : PqUpgradesOk config checks forked (slot.toNat - forked.state.slot.toNat))
     (reserve : ReserveFree config checks forked (slot.toNat - forked.state.slot.toNat))
     (beforePq : EpochsBeforePq config checks forked (slot.toNat - forked.state.slot.toNat)) :
     ∃ after, processSlotsAcross config checks forked slot = .ok after ∧
@@ -225,7 +229,7 @@ theorem ChainHolds.processSlotsAcross_exists_ok
   obtain ⟨after, afterOk, afterHolds⟩ := advanceSlotsAcross_chain conditions fits topped delays
     quotients
     (slot.toNat - forked.state.slot.toNat) holds (by rwa [Nat.add_sub_cancel' ahead.le])
-    signers draws sized limit reserve beforePq
+    signers draws sized limit pqOk reserve beforePq
   refine ⟨after, ?_, afterHolds⟩
   have ensured : ensure (forked.state.slot < slot)
       (TransitionError.slotNotAfter slot forked.state.slot) = .ok () := ensure_ok_iff.mpr later
@@ -279,6 +283,8 @@ theorem processSlotsAcross_exists_ok_of_chain
     -- The states of the advance are sized.
     (sized : StatesSized config checks reached (slot.toNat - reached.state.slot.toNat))
     (limit : EpochLimitBeforeAltair reached (slot.toNat - reached.state.slot.toNat))
+    -- Each due upgrade to PQ succeeds in the context of the run.
+    (pqOk : PqUpgradesOk config checks reached (slot.toNat - reached.state.slot.toNat))
     (reserve : ReserveFree config checks reached (slot.toNat - reached.state.slot.toNat))
     (beforePq : EpochsBeforePq config checks reached (slot.toNat - reached.state.slot.toNat)) :
     ∃ after, processSlotsAcross config checks reached slot = .ok after ∧
@@ -290,7 +296,7 @@ theorem processSlotsAcross_exists_ok_of_chain
   exact ChainHolds.processSlotsAcross_exists_ok (conditions.spend spentLe) fits topped delays
     quotients (ChainHolds.of_chainReaches conditions fits topped covers inclusion withdrawable
       activationIncrement delays holds reaches spentLe reachedWithin) later within signers draws
-      sized limit reserve beforePq
+      sized limit pqOk reserve beforePq
 
 /-! ## Mainnet -/
 
@@ -600,7 +606,7 @@ theorem processSlotsAcross_exists_ok_of_chain_mainnet {startEpoch blocks count :
     (fun _ => pqForkEpoch_mainnet early) (blockStep_covers_mainnet startEpoch) (by decide)
     (by decide) (by decide)
     Config.upgradeDelayFits_mainnet Config.pqQuotientsFit_mainnet holds reaches spentLe later
-    within signers draws sized limit reserve beforePq
+    within signers draws sized limit (PqUpgradesOk.mainnet checks reached _) reserve beforePq
 
 /-- A state that keeps the facts of a run keeps those of a chain with any step, before any block.
 

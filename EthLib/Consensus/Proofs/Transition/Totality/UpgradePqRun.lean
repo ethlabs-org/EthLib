@@ -17,16 +17,19 @@ import Std.Data.TreeSet.Lemmas
 - Each effective balance of a shaped Heze state is at most the cap of a compounding validator,
   so it is at most `MAX_EFFECTIVE_BALANCE_PQ`, and the restart of the exit queue succeeds.
 
-The draw of the proposers on the upgraded registry needs a candidate: a validator registered on the
-merged state, unslashed and active.
+The draw of the proposers on the upgraded registry leaves two obligations that no run fact gives.
 
-Without one the upgrade fails (`upgradeToPq_ne_ok_of_no_candidate`).
+A candidate: a validator registered on the merged state, unslashed and active.
+
+Without one the upgrade fails (`upgradeToPq_ne_ok_of_no_candidate`), which shows only that a candidate is necessary.
 
 PQ fork.md at spec c3bc14806 says so: "The upgrade needs at least one registered validator".
 
-Registration is voluntary, so no run fact gives that validator.
+Termination: given a candidate, the draws of the upgrade epoch and its lookahead end.
 
-So `PqUpgradeDrawsEnd` is a named premise.
+Registration is voluntary, and the draw is a search that no run fact bounds.
+
+So `PqUpgradeDrawsEnd` is a named premise, and it states both.
 -/
 
 @[expose] public section
@@ -383,5 +386,29 @@ theorem upgradeToPq_exists_ok_of_run_draws {pre : BeaconState preset .hegota}
     (by omega) (by omega) conditions.ptcPq (by omega) conditions.lookahead (by omega)
     (fun m merge => mergedDraws conditions holds shaped draws merge) cap facts.total room
     conditions.configPositive.churnGloas
+
+/-! ## The context of a run at a due Heze state -/
+
+/-- The facts that a run has at a Heze state where the upgrade to PQ is due.
+
+Some conditions of a run hold, and the state keeps the bounds of a run within them.
+
+The state keeps its shape, and each registered validator is eligible.
+
+They do not name the start of the run, so a run of any start reads the same context. -/
+def PqUpgradeContext (config : Config) (pre : BeaconState preset .hegota) : Prop :=
+  ∃ (start : RunStart) (budget epochs lastEpoch elapsed : Nat),
+    RunConditions preset config start budget epochs lastEpoch ∧
+    RunBounded config start budget elapsed pre ∧ elapsed ≤ epochs ∧
+    (getCurrentEpoch pre).toNat ≤ lastEpoch ∧ Shaped pre ∧
+    RegisteredValidatorsEligible pre (by decide)
+
+/-- In the context of a run, the upgrade to PQ succeeds when its draws end. -/
+theorem upgradeToPq_exists_ok_of_context {pre : BeaconState preset .hegota}
+    (pq : PqUpgradePreset preset config) (context : PqUpgradeContext config pre)
+    (draws : PqUpgradeDrawsEnd pre) : ∃ post, upgradeToPq config pre = .ok post := by
+  obtain ⟨_, _, _, _, _, conditions, holds, counted, ended, shaped, registered⟩ := context
+  exact upgradeToPq_exists_ok_of_run_draws conditions holds shaped counted ended registered pq
+    draws
 
 end EthLib.Consensus
