@@ -134,8 +134,9 @@ private theorem onTickPerSlot_keeps {timeMs : UInt64} {checks : SignatureChecks}
         subst ticked
         exact Fixes.of_fields rfl rfl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
 
-private theorem catchUp_keeps {tickSlot : Slot} {start after : Store preset fork}
-    (caught : catchUp config start tickSlot = .ok after) : Fixes start after := by
+private theorem catchUp_keeps {tickSlot : Slot} {checks : SignatureChecks}
+    {start after : Store preset fork}
+    (caught : catchUp config start tickSlot checks = .ok after) : Fixes start after := by
   induction start using catchUp.induct config tickSlot with
   | _ start ih =>
     rw [catchUp.eq_1] at caught
@@ -151,8 +152,9 @@ private theorem catchUp_keeps {tickSlot : Slot} {start after : Store preset fork
       subst caught
       exact .refl _
 
-private theorem onTick_keeps {timeMs : UInt64} {after : Store preset fork}
-    (ticked : a.onTick config timeMs = .ok after) : Fixes a after := by
+private theorem onTick_keeps {timeMs : UInt64} {checks : SignatureChecks}
+    {after : Store preset fork}
+    (ticked : a.onTick config timeMs checks = .ok after) : Fixes a after := by
   unfold onTick at ticked
   simp only [bind_ok_iff] at ticked
   obtain ⟨tickSlot, -, caught, caughtUp, ticked⟩ := ticked
@@ -527,8 +529,8 @@ private theorem Reachable.anchor_untimely {anchorState : BeaconState preset fork
     exact ⟨by rw [blocks]; exact ih.1, ih.2⟩
 
 /-- A tick keeps the verified payloads. -/
-theorem onTick_payloads {timeMs : UInt64} {after : Store preset fork}
-    (ticked : store.onTick config timeMs = .ok after) (gloas : .glamsterdam ≤ fork) :
+theorem onTick_payloads {timeMs : UInt64} {checks : SignatureChecks} {after : Store preset fork}
+    (ticked : store.onTick config timeMs checks = .ok after) (gloas : .glamsterdam ≤ fork) :
     after.payloads gloas = store.payloads gloas :=
   (onTick_keeps ticked).2.2 gloas
 
@@ -614,8 +616,9 @@ theorem onBlock_blockTimeliness_of_contains {checks : SignatureChecks}
   · exact other root fun same => fresh (same ▸ held)
 
 /-- A tick keeps the timeliness of every block. -/
-theorem onTick_blockTimeliness {timeMs : UInt64} {after : Store preset fork}
-    (ticked : store.onTick config timeMs = .ok after) :
+theorem onTick_blockTimeliness {timeMs : UInt64} {checks : SignatureChecks}
+    {after : Store preset fork}
+    (ticked : store.onTick config timeMs checks = .ok after) :
     after.blockTimeliness = store.blockTimeliness :=
   (onTick_keeps ticked).2.1
 

@@ -327,6 +327,25 @@ def SameCheckpoints (store after : Store preset fork) : Prop :=
 theorem SameCheckpoints.refl (store : Store preset fork) : SameCheckpoints store store :=
   ⟨rfl, rfl, rfl, rfl⟩
 
+/-- PQ `update_checkpoints` writes the checkpoints of `updateCheckpoints`. -/
+theorem updateCheckpointsPq_sameCheckpoints {checks : SignatureChecks}
+    {justified finalized : Checkpoint} {after : Store preset fork}
+    (ok : store.updateCheckpointsPq config checks justified finalized = .ok after) :
+    SameCheckpoints (store.updateCheckpoints justified finalized) after := by
+  obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq ok
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
+/-- PQ `update_checkpoints` keeps the equivocators, the boost and the unrealized justifications.
+-/
+theorem updateCheckpointsPq_kept {checks : SignatureChecks} {justified finalized : Checkpoint}
+    {after : Store preset fork}
+    (ok : store.updateCheckpointsPq config checks justified finalized = .ok after) :
+    after.equivocatingIndices = store.equivocatingIndices ∧
+      after.proposerBoostRoot = store.proposerBoostRoot ∧
+      after.unrealizedJustifications = store.unrealizedJustifications := by
+  obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq ok
+  simp [updateCheckpoints_eq]
+
 /-- Two stores with the same checkpoints have the same justified checkpoint. -/
 theorem SameCheckpoints.justified {after : Store preset fork}
     (same : SameCheckpoints store after) :
@@ -423,10 +442,10 @@ theorem onTickPerSlot_frame {timeMs : UInt64} {checks : SignatureChecks}
 
 /-- The catch-up loop keeps every property of a store that each tick within a slot keeps. -/
 theorem catchUp_preserves {P : Store preset fork → Prop} {tickSlot : Slot}
-    {start after : Store preset fork}
+    {checks : SignatureChecks} {start after : Store preset fork}
     (tick : ∀ {s s' : Store preset fork} {timeMs : UInt64}, P s →
-      s.onTickPerSlot config timeMs = .ok s' → P s')
-    (holds : P start) (caught : catchUp config start tickSlot = .ok after) : P after := by
+      s.onTickPerSlot config timeMs checks = .ok s' → P s')
+    (holds : P start) (caught : catchUp config start tickSlot checks = .ok after) : P after := by
   induction start using catchUp.induct config tickSlot with
   | _ start ih =>
     rw [catchUp.eq_1] at caught
@@ -443,8 +462,9 @@ theorem catchUp_preserves {P : Store preset fork → Prop} {tickSlot : Slot}
       exact holds
 
 /-- The catch-up loop keeps the time of genesis and the blocks, and lowers no epoch. -/
-theorem catchUp_frame {tickSlot : Slot} {start after : Store preset fork}
-    (caught : catchUp config start tickSlot = .ok after) :
+theorem catchUp_frame {tickSlot : Slot} {checks : SignatureChecks}
+    {start after : Store preset fork}
+    (caught : catchUp config start tickSlot checks = .ok after) :
     after.genesisTimeMs = start.genesisTimeMs ∧ start.CheckpointsAdvance after ∧
       after.blocks = start.blocks ∧ after.blockStates = start.blockStates :=
   catchUp_preserves (P := fun s => s.genesisTimeMs = start.genesisTimeMs ∧
@@ -455,21 +475,21 @@ theorem catchUp_frame {tickSlot : Slot} {start after : Store preset fork}
     ⟨rfl, CheckpointsAdvance.refl _, rfl, rfl⟩ caught
 
 /-- A tick catches up to the slot of its time, then ticks once within that slot. -/
-theorem onTick_ok {timeMs : UInt64} {after : Store preset fork}
-    (ticked : store.onTick config timeMs = .ok after) :
+theorem onTick_ok {timeMs : UInt64} {checks : SignatureChecks} {after : Store preset fork}
+    (ticked : store.onTick config timeMs checks = .ok after) :
     ∃ tickSlot caught,
       (computeSlotAtTimeMs config store.genesisTimeMs timeMs).mapError ForkChoiceError.arith =
         .ok tickSlot ∧
-        catchUp config store tickSlot = .ok caught ∧
-        caught.onTickPerSlot config timeMs = .ok after := by
+        catchUp config store tickSlot checks = .ok caught ∧
+        caught.onTickPerSlot config timeMs checks = .ok after := by
   unfold onTick at ticked
   simp only [bind_ok_iff] at ticked
   obtain ⟨tickSlot, tickOk, caught, caughtUp, ticked⟩ := ticked
   exact ⟨tickSlot, caught, tickOk, caughtUp, ticked⟩
 
 /-- A tick sets the clock to its time, keeps the blocks and lowers no epoch. -/
-theorem onTick_frame {timeMs : UInt64} {after : Store preset fork}
-    (ticked : store.onTick config timeMs = .ok after) :
+theorem onTick_frame {timeMs : UInt64} {checks : SignatureChecks} {after : Store preset fork}
+    (ticked : store.onTick config timeMs checks = .ok after) :
     after.timeMs = timeMs ∧ store.CheckpointsAdvance after ∧
       after.blocks = store.blocks ∧ after.blockStates = store.blockStates := by
   obtain ⟨_, caught, -, caughtUp, ticked⟩ := onTick_ok ticked
@@ -478,8 +498,9 @@ theorem onTick_frame {timeMs : UInt64} {after : Store preset fork}
   exact ⟨time, le.trans le', b'.trans b, bs'.trans bs⟩
 
 /-- After a tick, the current slot is the slot of the time of the tick. -/
-theorem getCurrentSlot_onTick {timeMs : UInt64} {after : Store preset fork}
-    (ticked : store.onTick config timeMs = .ok after) :
+theorem getCurrentSlot_onTick {timeMs : UInt64} {checks : SignatureChecks}
+    {after : Store preset fork}
+    (ticked : store.onTick config timeMs checks = .ok after) :
     after.getCurrentSlot config =
       (computeSlotAtTimeMs config store.genesisTimeMs timeMs).mapError .arith := by
   obtain ⟨_, caught, -, caughtUp, ticked⟩ := onTick_ok ticked
@@ -527,8 +548,9 @@ theorem updateCheckpointsPq_ne_tickNotAdvancing {checks : SignatureChecks}
   · simp [pure, Except.pure] at stalled
 
 /-- A tick within a slot fails only on an arithmetic error, never as a stalled clock. -/
-theorem onTickPerSlot_ne_tickNotAdvancing {timeMs : UInt64} {slot : Slot} :
-    store.onTickPerSlot config timeMs ≠ .error (.tickNotAdvancing slot) := by
+theorem onTickPerSlot_ne_tickNotAdvancing {timeMs : UInt64} {checks : SignatureChecks}
+    {slot : Slot} :
+    store.onTickPerSlot config timeMs checks ≠ .error (.tickNotAdvancing slot) := by
   intro stalled
   unfold onTickPerSlot getCurrentSlot at stalled
   cases a : computeSlotAtTimeMs config store.genesisTimeMs store.timeMs with
@@ -559,8 +581,9 @@ theorem slotDuration_pos {slot : Slot} (current : store.getCurrentSlot config = 
       exact UInt64.pos_iff_ne_zero.mpr this
 
 /-- The catch-up loop never stalls: each tick moves the clock to the next slot. -/
-theorem catchUp_ne_tickNotAdvancing {tickSlot slot : Slot} (start : Store preset fork) :
-    catchUp config start tickSlot ≠ .error (.tickNotAdvancing slot) := by
+theorem catchUp_ne_tickNotAdvancing {tickSlot slot : Slot} {checks : SignatureChecks}
+    (start : Store preset fork) :
+    catchUp config start tickSlot checks ≠ .error (.tickNotAdvancing slot) := by
   induction start using catchUp.induct config tickSlot with
   | _ start ih =>
     intro stalled
@@ -582,7 +605,7 @@ theorem catchUp_ne_tickNotAdvancing {tickSlot slot : Slot} (start : Store preset
           cases t : computeTimeAtSlotMs config start.genesisTimeMs next with
           | error e => simp [n, t, Except.mapError] at stalled
           | ok nextTime =>
-            cases tick : start.onTickPerSlot config nextTime with
+            cases tick : start.onTickPerSlot config nextTime checks with
             | error e =>
               simp only [n, t, tick, Except.mapError] at stalled
               exact onTickPerSlot_ne_tickNotAdvancing (by rw [tick, stalled])
