@@ -70,7 +70,7 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
     (aligned : EffectiveBalancesAligned source)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
     (supportOk : ((e.world n).state u).scoreFromTally
-      (((e.world n).state u).tallyVotes config source)
+      (((e.world n).state u).tallyVotes source)
       ⟨root, .pending⟩ = .ok support)
     (discountOk : ((e.world n).state u).computeEmptySlotSupportDiscount config head source root =
       .ok discount)
@@ -227,7 +227,7 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor [DecidablePred 
     (aligned : EffectiveBalancesAligned source)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
     (supportOk : ((e.world n).state u).scoreFromTally
-      (((e.world n).state u).tallyVotes config source)
+      (((e.world n).state u).tallyVotes source)
       ⟨root, .pending⟩ = .ok support)
     (discountOk : ((e.world n).state u).computeEmptySlotSupportDiscount config head source root =
       .ok discount)

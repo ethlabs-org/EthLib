@@ -547,6 +547,8 @@ private theorem flagReward_le {f : Fork} (altair : .altair ≤ f) (early : f < .
   -- The increments that set the flag in the previous epoch are at most those active then.
   obtain ⟨participating, participatingBalance, total', baseTotal, flaggedOk, weighed, totalOk,
     baseOk', perKey⟩ := getFlagIndexDeltas_getD indexable computed
+  -- Before PQ the flag-share denominator reads the current active balance.
+  rw [DirectSafety.Apriori.Internal.flagRewardBalance_of_lt state early] at totalOk
   obtain rfl : total = total' := Except.ok.inj (active.symm.trans totalOk)
   -- Before PQ the base reward reads the active total.
   rw [getBaseRewardTotal_of_lt_pq early, active] at baseOk'
@@ -578,6 +580,7 @@ private theorem flagReward_le {f : Fork} (altair : .altair ≤ f) (early : f < .
   · simp only [↓reduceIte] at formula
     exact zero formula
   simp only [Bool.false_eq_true, ↓reduceIte] at formula
+  rw [DirectSafety.Apriori.Internal.participationFlagWeight_of_lt early] at formula
   have index : v.toUInt64.toNat = v := toNat_toUInt64_of_indexable indexable inside
   obtain ⟨per, perOk⟩ : ∃ per, getBaseRewardPerIncrement preset total = .ok per := by
     simp only [getBaseReward, altair, ↓reduceIte, bind_ok_iff] at baseOk
@@ -688,6 +691,7 @@ private theorem replayRewards_credit_le {f : Fork} (altair : .altair ≤ f) (ear
     inactivityOk, firstOk, secondOk, thirdOk, last⟩ :=
     DirectSafety.Apriori.Internal.replayRewards_passes altair early genesis replayed
   obtain ⟨-, -, total, -, -, -, active, -, -⟩ := getFlagIndexDeltas_getD indexable sourceOk
+  rw [DirectSafety.Apriori.Internal.flagRewardBalance_of_lt pass early] at active
   have wd : WEIGHT_DENOMINATOR.toNat = 64 := by decide
   have flagBound (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) {deltas : Array Gwei × Array Gwei}
       (computed : getFlagIndexDeltas config pass altair flag = .ok deltas) :=

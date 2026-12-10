@@ -432,7 +432,8 @@ The largest base reward of one increment is added as a margin.
 
 The three flags weigh 54 before PQ and 56 from PQ. -/
 def attestationWeightBound (preset : Preset) (fork : Fork) (budget : Nat) : Nat :=
-  (2 * (preset.BASE_REWARD_FACTOR.toNat * (Nat.sqrt budget + 2)) + preset.largestPerIncrement) * flagWeightTotal fork
+  (2 * (preset.BASE_REWARD_FACTOR.toNat * (Nat.sqrt budget + 2)) + preset.largestPerIncrement) *
+    flagWeightTotal fork
 
 /-- The weight of the flags is within the bound for the active validators, plus a share for others.
 

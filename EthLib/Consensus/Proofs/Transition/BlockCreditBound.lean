@@ -148,15 +148,17 @@ def setterIncrements {fork : Fork} (altair : .altair ≤ fork) (s t : BeaconStat
 private theorem flagSumOf_le_changed {fork : Fork} (base : Nat → Nat) (count : Nat)
     (p q : EpochParticipation preset fork) :
     flagSumOf base count q ≤
-      flagSumOf base count p + ∑ j ∈ Finset.range count, flagsChanged p q j * (base j * 54) := by
+      flagSumOf base count p +
+        ∑ j ∈ Finset.range count, flagsChanged p q j * (base j * flagWeightTotal fork) := by
   unfold flagSumOf
   induction count with
   | zero => simp
   | succ n ih =>
     rw [List.range_succ, List.map_append, List.map_append, List.sum_append, List.sum_append,
       Finset.sum_range_succ]
-    have step : ((q.data[n]?).map (flagValue · (base n))).getD 0 ≤
-        ((p.data[n]?).map (flagValue · (base n))).getD 0 + flagsChanged p q n * (base n * 54) := by
+    have step : ((q.data[n]?).map (flagValue fork · (base n))).getD 0 ≤
+        ((p.data[n]?).map (flagValue fork · (base n))).getD 0 +
+          flagsChanged p q n * (base n * flagWeightTotal fork) := by
       unfold flagsChanged
       split
       · rename_i same
@@ -165,7 +167,7 @@ private theorem flagSumOf_le_changed {fork : Fork} (base : Nat → Nat) (count :
       · cases found : q.data[n]? with
         | none => simp
         | some flags =>
-          have := flagValue_le flags (base n)
+          have := flagValue_le fork flags (base n)
           simp only [Option.map_some, Option.getD_some]
           omega
     simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
@@ -207,11 +209,12 @@ def recentUplift {fork : Fork} (s : BeaconState preset fork) (perIncrement : Nat
 
 /-- From PQ, the orbit uplift of a block's attestation credit.
 
-It is `54 / 448` of the recent uplift of each position whose flags the block changes, once per
-epoch in which they change. Before PQ it is zero. -/
+Each changed position counts once per epoch at the PQ flag weight of 56 over 448.
+
+Before PQ the uplift is zero. -/
 def orbitUpliftCredit {fork : Fork} (altair : .altair ≤ fork) (s t : BeaconState preset fork)
     (perIncrement : Nat) : Nat :=
-  54 * changedWeight altair s t (recentUplift s perIncrement) / 448
+  flagWeightTotal fork * changedWeight altair s t (recentUplift s perIncrement) / 448
 
 /-- No base reward, no uplift. -/
 private theorem orbitUplift_of_base_zero {fork : Fork} {s : BeaconState preset fork}
@@ -224,7 +227,7 @@ private theorem orbitUplift_of_base_zero {fork : Fork} {s : BeaconState preset f
     · rfl
   · rfl
 
-/-- From Altair, a block's attestation credit is at most `54 / 448` of the changed flags' rewards.
+/-- The fork weights bound the proposer credit for changed flags.
 
 Each flag reward is the base reward plus a weight `w`, which the attester rewards read stay below.
 -/
@@ -237,7 +240,8 @@ private theorem credit_le_weighted {fork : Fork} (altair : .altair ≤ fork)
       credit * BlockCredits.proposerDenominator + recentFlagSum s altair base count ≤
         recentFlagSum t altair base count) :
     credit * 448 ≤
-      54 * perIncrement * setterIncrements altair s t + 54 * changedWeight altair s t w := by
+      flagWeightTotal fork * perIncrement * setterIncrements altair s t +
+        flagWeightTotal fork * changedWeight altair s t w := by
   let base := fun j => creditBase s perIncrement j + w j
   let count := 2 ^ 64 + s.validators.data.size
   have outside : ∀ i, s.validators.data.size ≤ i → base i = 0 := by
@@ -253,22 +257,24 @@ private theorem credit_le_weighted {fork : Fork} (altair : .altair ≤ fork)
   rw [denominator] at rose
   -- Past the registry every base reward is zero.
   have trim (p q : EpochParticipation preset fork) :
-      ∑ j ∈ Finset.range count, flagsChanged p q j * (base j * 54) =
-        ∑ j ∈ Finset.range s.validators.data.size, flagsChanged p q j * (base j * 54) := by
+      ∑ j ∈ Finset.range count, flagsChanged p q j * (base j * flagWeightTotal fork) =
+        ∑ j ∈ Finset.range s.validators.data.size,
+          flagsChanged p q j * (base j * flagWeightTotal fork) := by
     rw [show count = s.validators.data.size + 2 ^ 64 by omega, Finset.sum_range_add]
     have zero : ∑ j ∈ Finset.range (2 ^ 64),
         flagsChanged p q (s.validators.data.size + j) *
-          (base (s.validators.data.size + j) * 54) = 0 :=
+          (base (s.validators.data.size + j) * flagWeightTotal fork) = 0 :=
       Finset.sum_eq_zero fun j _ => by rw [outside _ (Nat.le_add_right _ _)]; simp
     rw [zero, Nat.add_zero]
   rw [trim] at previous current
   have total_le : (∑ j ∈ Finset.range s.validators.data.size,
         flagsChanged (s.previousEpochParticipation altair) (t.previousEpochParticipation altair) j *
-          (base j * 54)) +
+          (base j * flagWeightTotal fork)) +
       (∑ j ∈ Finset.range s.validators.data.size,
         flagsChanged (s.currentEpochParticipation altair) (t.currentEpochParticipation altair) j *
-          (base j * 54)) =
-      54 * perIncrement * setterIncrements altair s t + 54 * changedWeight altair s t w := by
+          (base j * flagWeightTotal fork)) =
+      flagWeightTotal fork * perIncrement * setterIncrements altair s t +
+        flagWeightTotal fork * changedWeight altair s t w := by
     rw [← Finset.sum_add_distrib, setterIncrements, changedWeight, Finset.mul_sum,
       Finset.mul_sum, ← Finset.sum_add_distrib]
     refine Finset.sum_congr rfl fun j _ => ?_
@@ -286,10 +292,10 @@ private theorem credit_le_weighted {fork : Fork} (altair : .altair ≤ fork)
   generalize flagSumOf base count (t.currentEpochParticipation altair) = tc at rose current
   generalize (∑ j ∈ Finset.range s.validators.data.size,
     flagsChanged (s.previousEpochParticipation altair) (t.previousEpochParticipation altair) j *
-      (base j * 54)) = A at previous total_le
+      (base j * flagWeightTotal fork)) = A at previous total_le
   generalize (∑ j ∈ Finset.range s.validators.data.size,
     flagsChanged (s.currentEpochParticipation altair) (t.currentEpochParticipation altair) j *
-      (base j * 54)) = B at current total_le
+      (base j * flagWeightTotal fork)) = B at current total_le
   rw [← total_le]
   have sum := Nat.add_le_add previous current
   have : credit * 448 + (sp + sc) ≤ (sp + sc) + (A + B) := by
@@ -314,8 +320,7 @@ private theorem reads_total {fork : Fork} (altair : .altair ≤ fork) {s : Beaco
   obtain ⟨validator, found, value⟩ := getBaseReward_eq_mul_of_altair altair perOk computed
   simp [creditBase, effectiveAt, found, value]
 
-/-- From Altair, a block's attestation credit is at most `54 / 448` of the changed flags' rewards,
-plus `54 / 448` of the recent orbit uplift of each position whose flags it changes.
+/-- The fork weights bound the credit from changed flags and their orbit uplift.
 
 The base reward per increment is the one the state reads. Before PQ the uplift is zero. -/
 theorem credit_le_setterIncrements {fork : Fork} (altair : .altair ≤ fork)
@@ -326,8 +331,8 @@ theorem credit_le_setterIncrements {fork : Fork} (altair : .altair ≤ fork)
       BlockCredits.Reads s base → (∀ i, s.validators.data.size ≤ i → base i = 0) →
       credit * BlockCredits.proposerDenominator + recentFlagSum s altair base count ≤
         recentFlagSum t altair base count) :
-    credit * 448 ≤ 54 * perIncrement.toNat * setterIncrements altair s t +
-      54 * changedWeight altair s t (recentUplift s perIncrement.toNat) := by
+    credit * 448 ≤ flagWeightTotal fork * perIncrement.toNat * setterIncrements altair s t +
+      flagWeightTotal fork * changedWeight altair s t (recentUplift s perIncrement.toNat) := by
   refine credit_le_weighted altair _ ?_ (fun i far => ?_) flagged
   · intro index total' reward target recent _ ⟨config', totalOk'⟩ rewardOk
     show reward.toNat ≤ creditBase s perIncrement.toNat index.toNat +
@@ -386,7 +391,8 @@ theorem credit_le_setterIncrements_of_fit {fork : Fork} (altair : .altair ≤ fo
       BlockCredits.Reads s base → (∀ i, s.validators.data.size ≤ i → base i = 0) →
       credit * BlockCredits.proposerDenominator + recentFlagSum s altair base count ≤
         recentFlagSum t altair base count) :
-    credit * 448 ≤ max 1 scale * (54 * perIncrement.toNat * setterIncrements altair s t) := by
+    credit * 448 ≤
+      max 1 scale * (flagWeightTotal fork * perIncrement.toNat * setterIncrements altair s t) := by
   have weighed := credit_le_setterIncrements altair totalOk perOk flagged
   -- Each uplift is at most the base reward times `max 1 scale - 1`.
   have upliftLe (epoch : Epoch) (fitAt : ∀ pq : .pq ≤ fork, OrbitScaleFitAt s pq epoch scale)
@@ -421,13 +427,14 @@ theorem credit_le_setterIncrements_of_fit {fork : Fork} (altair : .altair ≤ fo
     calc _ ≤ _ * (creditBase s perIncrement.toNat j * (max 1 scale - 1)) :=
           Nat.mul_le_mul_left _ bound
       _ = _ := by simp only [creditBase]; ring
-  have total : 54 * perIncrement.toNat * setterIncrements altair s t +
-      54 * ((max 1 scale - 1) * (perIncrement.toNat * setterIncrements altair s t)) =
-      max 1 scale * (54 * perIncrement.toNat * setterIncrements altair s t) := by
+  have total : flagWeightTotal fork * perIncrement.toNat * setterIncrements altair s t +
+      flagWeightTotal fork * ((max 1 scale - 1) *
+        (perIncrement.toNat * setterIncrements altair s t)) =
+      max 1 scale * (flagWeightTotal fork * perIncrement.toNat * setterIncrements altair s t) := by
     obtain ⟨k, hk⟩ : ∃ k, max 1 scale = k + 1 := ⟨max 1 scale - 1, by omega⟩
     rw [hk, Nat.add_sub_cancel]
     ring
-  have := Nat.mul_le_mul_left 54 recentLe
+  have := Nat.mul_le_mul_left (flagWeightTotal fork) recentLe
   omega
 
 
@@ -438,8 +445,8 @@ theorem credit_le_setterIncrements_of_fit {fork : Fork} (altair : .altair ≤ fo
 The flags of a block are set by validators in the curve, or by validators that left it.
 
 Those left at the last epoch boundary, with stake at most `leavers`. -/
-def Preset.creditBound (preset : Preset) (budget leavers : Nat) : Nat :=
-  54 * preset.BASE_REWARD_FACTOR.toNat *
+def Preset.creditBound (preset : Preset) (fork : Fork) (budget leavers : Nat) : Nat :=
+  flagWeightTotal fork * preset.BASE_REWARD_FACTOR.toNat *
       (2 * Nat.sqrt budget + leavers / Nat.sqrt preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 8) /
     448 + 1
 
@@ -453,15 +460,15 @@ Each counts once per epoch in which its flags change.
 
 Each flag reward may be scaled by `m`, which then scales the bound, and an `extra` part of the
 credit times 448 adds its share. -/
-theorem credit_le_creditBound {total perIncrement : Gwei}
+theorem credit_le_creditBound {fork : Fork} {total perIncrement : Gwei}
     {credit setters budget leavers m extra : Nat}
     (positive : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
     (floor : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ total.toNat)
     (funded : total.toNat ≤ budget)
     (perOk : getBaseRewardPerIncrement preset total = .ok perIncrement)
-    (weighed : credit * 448 ≤ m * (54 * perIncrement.toNat * setters) + extra)
+    (weighed : credit * 448 ≤ m * (flagWeightTotal fork * perIncrement.toNat * setters) + extra)
     (covered : setters * preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ 2 * total.toNat + leavers) :
-    credit ≤ m * preset.creditBound budget leavers + extra / 448 := by
+    credit ≤ m * preset.creditBound fork budget leavers + extra / 448 := by
   unfold Preset.creditBound
   -- The base reward per increment is `inc · BRF / √T'`.
   simp only [getBaseRewardPerIncrement, liftArith, Except.mapError, bind, Except.bind] at perOk
@@ -490,7 +497,7 @@ theorem credit_le_creditBound {total perIncrement : Gwei}
     apply Nat.le_of_lt_succ
     apply (Nat.div_lt_iff_lt_mul rPos).mpr
     nlinarith
-  -- The credit times 448 is at most `54 · BRF · (2 T' + L) / √T'` and its rounding.
+  -- Apply the fork weight to the base reward bound, including its rounding.
   have per : quotient.toNat * setters ≤ factor * (2 * T + leavers) / r + factor := by
     rw [quotientValue, productValue]
     have step : inc * factor / r * setters ≤ inc * factor * setters / r := by
@@ -526,11 +533,13 @@ theorem credit_le_creditBound {total perIncrement : Gwei}
       rw [← Nat.mul_succ]
       exact Nat.mul_le_mul_left _ (by omega)
     omega
-  set X := 54 * factor * (2 * Nat.sqrt budget + leavers / Nat.sqrt inc + 8)
+  set X := flagWeightTotal fork * factor * (2 * Nat.sqrt budget + leavers / Nat.sqrt inc + 8)
   have bound : credit * 448 ≤ m * X + extra := by
-    calc credit * 448 ≤ m * (54 * quotient.toNat * setters) + extra := weighed
-      _ = m * (54 * (quotient.toNat * setters)) + extra := by ring
-      _ ≤ m * (54 * (factor * (2 * Nat.sqrt budget + leavers / Nat.sqrt inc + 8))) + extra :=
+    calc credit * 448 ≤ m * (flagWeightTotal fork * quotient.toNat * setters) + extra := weighed
+      _ = m * (flagWeightTotal fork * (quotient.toNat * setters)) + extra := by ring
+      _ ≤ m * (flagWeightTotal fork *
+          (factor * (2 * Nat.sqrt budget + leavers / Nat.sqrt inc + 8))) +
+          extra :=
         Nat.add_le_add_right (Nat.mul_le_mul_left _ (Nat.mul_le_mul_left _ total')) _
       _ = m * X + extra := by ring
   -- `X ≤ 448 (X / 448 + 1)`, so `m X ≤ 448 · m (X / 448 + 1)`.
@@ -568,17 +577,20 @@ theorem processBlock_balance_le_creditBound {fork : Fork} (pq : .pq ≤ fork)
       preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ 2 * total.toNat + leavers) (i : Nat) :
     actualBalanceAt ⟨fork, t⟩ i ≤ actualBalanceAt ⟨fork, s⟩ i +
       if i = block.proposerIndex.toNat then
-        preset.creditBound budget leavers +
+        preset.creditBound .pq budget leavers +
           orbitUpliftCredit (Nat.le_trans (by decide) pq) s t perIncrement.toNat +
           newlySlashedShare s t else 0 := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
   obtain ⟨credit, flagged, rise⟩ := processBlock_balance_rise_le pq apart lookahead sets matched ok
   have weighed := credit_le_setterIncrements altair totalOk perOk (flagged altair)
-  have bounded := credit_le_creditBound (credit := credit) (m := 1) positive floor funded perOk
+  simp only [flagWeightTotal, pq, ↓reduceIte] at weighed
+  have bounded := credit_le_creditBound (fork := .pq) (credit := credit) (m := 1)
+    positive floor funded perOk
     (by rw [Nat.one_mul]; exact weighed) covered
   rw [Nat.one_mul] at bounded
   have at_ := rise i
   unfold orbitUpliftCredit
+  simp only [flagWeightTotal, pq, ↓reduceIte]
   split at at_ <;> split <;> omega
 
 /-- From PQ, under the orbit scaling, a block raises a balance only at its proposer, by at most
@@ -605,12 +617,14 @@ theorem processBlock_balance_le_creditBound_of_fit {fork : Fork} (pq : .pq ≤ f
       preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ 2 * total.toNat + leavers) (i : Nat) :
     actualBalanceAt ⟨fork, t⟩ i ≤ actualBalanceAt ⟨fork, s⟩ i +
       if i = block.proposerIndex.toNat then
-        max 1 scale * preset.creditBound budget leavers + newlySlashedShare s t else 0 := by
+        max 1 scale * preset.creditBound .pq budget leavers + newlySlashedShare s t else 0 := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
   obtain ⟨credit, flagged, rise⟩ := processBlock_balance_rise_le pq apart lookahead sets matched ok
   have weighed := credit_le_setterIncrements_of_fit altair (scale := scale) totalOk perOk
     (fun _ => ⟨fitPrevious, fitCurrent⟩) (flagged altair)
-  have bounded := credit_le_creditBound (credit := credit) (extra := 0) positive floor funded perOk
+  simp only [flagWeightTotal, pq, ↓reduceIte] at weighed
+  have bounded := credit_le_creditBound (fork := .pq) (credit := credit) (extra := 0)
+    positive floor funded perOk
     (by rw [Nat.add_zero]; exact weighed) covered
   rw [Nat.zero_div, Nat.add_zero] at bounded
   have at_ := rise i
@@ -652,7 +666,7 @@ theorem Run.blockGain_le_creditBound {g e : ForkedBeaconState preset}
         orbitUpliftCredit altair a b perIncrement.toNat ≤ uplift)
     (within : getCurrentEpoch s.state = getCurrentEpoch e.state) (i : Nat) :
     run.blockGain i ≤
-      run.proposedCount i * (preset.creditBound budget leavers + uplift) +
+      run.proposedCount i * (preset.creditBound .pq budget leavers + uplift) +
         whistleblowerShare s.state := by
   refine run.blockGain_le_of_blockBound _ (fun {fork a b engine signed due ok} member => ?_)
     pq within i
@@ -706,7 +720,7 @@ theorem Run.balance_le_band_creditBound {g e : ForkedBeaconState preset}
     (found : s.state.validators.data[i]? = some w) (read : s.state.balances.data[i]? = some b) :
     w.effectiveBalance = v.effectiveBalance ∧
       b.toNat ≤ w.effectiveBalance.toNat + preset.upwardBand +
-        run.proposedCount i * (preset.creditBound budget leavers + uplift) +
+        run.proposedCount i * (preset.creditBound .pq budget leavers + uplift) +
           whistleblowerShare s.state := by
   obtain ⟨same, held⟩ :=
     run.balance_le_band_of_epochStart pq within band atStart below found read
@@ -750,7 +764,7 @@ theorem Run.blockGain_le_creditBound_of_fit {g e : ForkedBeaconState preset}
           OrbitScaleFitAt a pq (getCurrentEpoch a) scale)
     (within : getCurrentEpoch s.state = getCurrentEpoch e.state) (i : Nat) :
     run.blockGain i ≤
-      run.proposedCount i * (max 1 scale * preset.creditBound budget leavers) +
+      run.proposedCount i * (max 1 scale * preset.creditBound .pq budget leavers) +
         whistleblowerShare s.state := by
   refine run.blockGain_le_of_blockBound _ (fun {fork a b engine signed due ok} member => ?_)
     pq within i
@@ -799,7 +813,7 @@ theorem Run.balance_le_band_creditBound_of_fit {g e : ForkedBeaconState preset}
     (found : s.state.validators.data[i]? = some w) (read : s.state.balances.data[i]? = some b) :
     w.effectiveBalance = v.effectiveBalance ∧
       b.toNat ≤ w.effectiveBalance.toNat + preset.upwardBand +
-        run.proposedCount i * (max 1 scale * preset.creditBound budget leavers) +
+        run.proposedCount i * (max 1 scale * preset.creditBound .pq budget leavers) +
           whistleblowerShare s.state := by
   obtain ⟨same, held⟩ :=
     run.balance_le_band_of_epochStart pq within band atStart below found read

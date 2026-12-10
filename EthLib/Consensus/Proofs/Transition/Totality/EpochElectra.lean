@@ -65,8 +65,14 @@ structure PqEpochInputs (config : Config) (checks : SignatureChecks)
   head : ∀ scored, EpochTrace (action config checks) [.justification, .inactivity] state scored →
     OrbitHeadFit config scored pq count bound ∧ OrbitScaleFit scored pq scale ∧
       BaseRewardRoom scored
-  rewardsFit : preset.baseRewardCeiling cap * 26 < 2 ^ 38 * 64 ∧
+  rewardsFit : preset.baseRewardCeiling cap * 27 < 2 ^ 38 * 64 ∧
     preset.rewardsCeilingPq budget scale cap < 2 ^ 64
+  -- At the state after the scores, each flag's checked numerator fits 64 bits.
+  --
+  -- It reads the participating balance of the previous attesting set (`PqFlagNumeratorFits`).
+  numerator : ∀ scored,
+    EpochTrace (action config checks) [.justification, .inactivity] state scored →
+      PqFlagNumeratorFits config scored cap
   coreEntry : (state.coreEntryBalance pq).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
   movedRoom : ∀ moved,
     run (action config checks) (readyStages ++ [.syncCommittees, .proposerLookahead]) state =
@@ -419,7 +425,9 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     -- That is an assumption, not a consequence of validity, and the issuance bound needs it.
     (kept : ∀ flagIndex, participatingBalance flagIndex ≤ total)
     -- The balances plus the pending deposits plus the issuance bound are below `2^63`.
-    (supply : balanceSum state + pendingDepositSum state + preset.epochIssuance total.toNat +
+    (supply : balanceSum state + pendingDepositSum state +
+      (if .pq ≤ fork then preset.pqEpochIssuance total.toNat
+        else preset.epochIssuance total.toNat) +
       (if .pq ≤ fork then min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget)
         else 0) < 2 ^ 63)
     -- The checkpoints are in order, and the current justified epoch is at most the previous epoch.
@@ -593,7 +601,8 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
   have rewards := fit.elim
     (fun plain => processRewardsAndPenalties_total (state := inactive) altair positive configPositive plain)
     (fun root => processRewardsAndPenalties_total_of_root altair positive configPositive root
-      (participatingWithin := .of_measured measured wellFormed2.active (activeSame.trans active)))
+      (participatingWithin := fun _ => .of_measured measured wellFormed2.active
+        (activeSame.trans active)))
   obtain ⟨rewarded, rewardedOk, -⟩ := rewards (by rw [frame2, frame1]; exact within)
     (by rw [frame2, frame1]; exact matched) wellFormed2 held2 previousHeld2
     (by rw [frame2, frame1]; exact largest)
@@ -601,7 +610,8 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     (by rw [frame2, frame1]; exact funded) scored2 (by rw [frame2]; exact finalized1)
     (fun a => by rw [scoresSize2, frame2, frame1]; exact scoresMatch a)
     (by rw [frame2, frame1]; exact sized) (fun pq => (headFit pq).2.2) scale
-    (fun pq => ⟨measured, (headFit pq).2.1⟩) (fun pq => (pqInputs pq).rewardsFit)
+    (fun pq => (headFit pq).2.1) (fun pq => (pqInputs pq).numerator inactive scoredTrace)
+    (fun pq => (pqInputs pq).rewardsFit)
   have frame3 := processRewardsAndPenalties_frame rewardedOk
   have sets3 := sets_of_action (config := config) (checks := checks) (stage := .rewards)
     altair (by decide) (action_cases.mpr rewardedOk) sets2.1 sets2.2
@@ -643,7 +653,9 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     (Nat.pos_of_ne_zero fun zero => positive.increment (UInt64.toNat_inj.mp zero))
     perFits active weighed kept scale budget rootFit head
   have supply3 : balanceSum rewarded + pendingDepositSum rewarded ≤
-      balanceSum state + pendingDepositSum state + preset.epochIssuance total.toNat +
+      balanceSum state + pendingDepositSum state +
+        (if .pq ≤ fork then preset.pqEpochIssuance total.toNat
+          else preset.epochIssuance total.toNat) +
         (if .pq ≤ fork then min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget)
           else 0) := by
     by_cases pq : .pq ≤ fork
@@ -1408,7 +1420,10 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
     ∃ after, processEpoch config checks state = .ok after := by
   apply processEpoch_total_core electra 0 0 0 (fun pq => absurd pq (Nat.not_le_of_lt beforePq))
     (fit := Or.inl fit)
-    (supply := by simp only [orbitIssuance, Nat.zero_mul, Nat.zero_min, ite_self, Nat.add_zero]; exact supply)
+    (supply := by
+      have before : ¬ .pq ≤ fork := Nat.not_le_of_lt beforePq
+      simp only [before, ↓reduceIte, Nat.add_zero]
+      exact supply)
     (active := active) (weighed := weighed) (keys := fun _ => keys)
     (syncEnds := fun _ => syncEnds beforePq) (members := fun _ => members)
     (syncRoom := fun _ => syncRoom) (ptcEnd := fun gloas => ptcEnd gloas.1)
@@ -1481,7 +1496,7 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
     -- That is an assumption, not a consequence of validity, and the issuance bound needs it.
     (kept : ∀ flagIndex, participatingBalance flagIndex ≤ total)
     -- The balances plus the pending deposits plus the issuance bound are below `2^63`.
-    (supply : balanceSum state + pendingDepositSum state + preset.epochIssuance total.toNat +
+    (supply : balanceSum state + pendingDepositSum state + preset.pqEpochIssuance total.toNat +
       min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) < 2 ^ 63)
     -- The checkpoints are in order, and the current justified epoch is at most the previous epoch.
     (ordered : CheckpointsOrdered state) (settled : JustifiedSettled state)
