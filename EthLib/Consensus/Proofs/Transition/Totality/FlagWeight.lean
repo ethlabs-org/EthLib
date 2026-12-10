@@ -50,7 +50,7 @@ def FlagsWithinActive (config : Config) (state : BeaconState preset fork) : Prop
   --
   -- The base reward is that of one increment at the base reward total of the state.
   --
-  -- Each epoch counts it with the fork’s combined flag weight, once per whole increment of its active balance.
+  -- Each whole increment of active balance counts with the combined flag weight.
   --
   -- Both epochs read the effective balances of the state, not those at that epoch.
   flagRewardWeight preset (blockPerIncrement preset config state) state ≤
@@ -83,7 +83,7 @@ private theorem hasFlag_zero (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) :
   revert flag
   decide +kernel
 
-/-- One epoch of participation weighs at most the combined flag weight times the base reward per increment.
+/-- Each marked increment counts at most once per flag.
 
 That reward counts once per whole increment of the marked effective balances.
 
@@ -117,10 +117,13 @@ private theorem weigh_le (perIncrement : Nat) (state : BeaconState preset fork)
         simp only [mark, yes, ite_true, Option.map_some, Option.getD_some]
         exact flagValue_le fork flags _
   have step1 : flagSumOf (fun j => eff j / inc * perIncrement) n participation ≤
-      ((List.range n).map fun j => mark j (eff j / inc) * perIncrement * flagWeightTotal fork).sum :=
+      ((List.range n).map fun j => mark j (eff j / inc) * perIncrement *
+        flagWeightTotal fork).sum :=
     sum_map_le_sum_map (fun j m => term j m)
-  have step2 : ((List.range n).map fun j => mark j (eff j / inc) * perIncrement * flagWeightTotal fork).sum =
-      ((List.range n).map fun j => mark j (eff j / inc)).sum * perIncrement * flagWeightTotal fork := by
+  have step2 :
+      ((List.range n).map fun j => mark j (eff j / inc) * perIncrement * flagWeightTotal fork).sum =
+      ((List.range n).map fun j => mark j (eff j / inc)).sum * perIncrement *
+        flagWeightTotal fork := by
     rw [sum_map_mul_right, sum_map_mul_right]
   have step3 : ((List.range n).map fun j => mark j (eff j / inc)).sum ≤
       sumMarked state.validators.data marks / inc := by
