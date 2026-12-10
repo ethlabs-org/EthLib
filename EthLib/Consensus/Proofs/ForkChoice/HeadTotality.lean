@@ -215,7 +215,7 @@ private theorem onTickPerSlot_boost {checks : SignatureChecks}
         simp [updateCheckpoints_boost]
       · simp only [pure, Except.pure, Except.ok.injEq] at ticked
         subst ticked
-        simp [updateCheckpoints_boost]
+        simp
 
 private theorem storeTargetCheckpointState_boost {checks : SignatureChecks} {target : Checkpoint}
     {after : Store preset fork}
@@ -293,7 +293,7 @@ theorem computePulledUpTip_boost {checks : SignatureChecks}
     simp [updateCheckpoints_boost, updateUnrealizedCheckpoints_boost]
   · simp only [pure, Except.pure, Except.ok.injEq] at pulled
     subst pulled
-    simp [updateCheckpoints_boost, updateUnrealizedCheckpoints_boost]
+    simp [updateUnrealizedCheckpoints_boost]
 
 /-- The boosted root of a reachable store is zero, or a held block whose parent is held.
 
