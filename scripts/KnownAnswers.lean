@@ -292,16 +292,6 @@ def pqReftestStep (runner handler : String) (case : System.FilePath) (yaml : Str
     return (Consensus.processSlots config .bls state target).toOption.bind encode
   | _ => return none
 
-/-- The reference tests whose rule EthLib does not yet translate.
-
-Each is run and printed, and a disagreement is expected; PQ-FORK.md names the rule and its owner.
-
-The three fork tests need the restart of the exit queue at the upgrade. -/
-def pqReftestGaps : List String :=
-  ["fork_slashed_validator_not_registered_late_withdrawable",
-    "fork_restarts_exit_queue_and_carries_consolidation_queue",
-    "fork_post_upgrade_consolidation_not_swept_while_queued"]
-
 /-- The reference tests of pq-fast/gloas-min at c3bc14806 that the existing steps run.
 
 Each case holds the state before a step, its input and, when the step succeeds, the state after.
@@ -321,9 +311,7 @@ def pqReftests (root : System.FilePath) : IO Tally := do
           else pure ""
         let after ← pqReftestStep runner (handler.fileName.getD "") case yaml
         let expected ← snappyFile (case / "post.ssz_snappy")
-        if pqReftestGaps.contains (case.fileName.getD "") then
-          IO.println s!"  untranslated rule, agrees = {after == expected}: {case}"
-        else tally := tally.add case.toString (after == expected)
+        tally := tally.add case.toString (after == expected)
   return tally
 
 /-- The leanXMSS check of the `proposer_preferences` gossip topic.

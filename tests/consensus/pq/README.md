@@ -45,9 +45,8 @@ The family `pq-reftests` runs thirteen cases:
 - `sanity`: `slots/same_epoch_top_up_to_unregistered_new_validator`.
 - `fork`: `fork/fork_slashed_validator_not_registered_late_withdrawable`, `fork_restarts_exit_queue_and_carries_consolidation_queue` and `fork_post_upgrade_consolidation_not_swept_while_queued`.
 
-The three fork tests pin a rule that EthLib does not yet translate, the restart of the exit queue, so `known-answers` prints their verdict and leaves them out of the count.
-In the two fork tests of c3bc14806 only the exit queue differs: the consolidation queue that the upgrade carries agrees.
-PQ-FORK.md names each rule.
+All thirteen cases count toward the `known-answers` verdict.
+The fork cases check that the upgrade restarts the exit queue and carries the consolidation queue.
 
 The six fork-choice tests of `fork_choice/test_upgrade.py` cross the upgrade, so they are not kept here; PQ-FORK.md lists them.
 

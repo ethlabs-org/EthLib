@@ -1162,14 +1162,12 @@ The list, from the pinned specs:
   Today: errors at PQ.
   `getExecutionPayloadEnvelopeSignature` in `HonestBuilder.lean` signs with BLS before PQ, and throws `BuilderSigningError.noXmssSigner` from PQ.
 
-`merge_consolidation_registrations` (fork.md:145–206, since d296c473b) is not translated: `upgradeToPq` copies the Heze registrations verbatim, consolidation entries included (UpgradePq.lean:161).
-Owner: R1 (T-01a25b67-b759), as the first row after the b002504af gate; the ring model and R5's mirror reuse it.
-Until then the line at :1698 ("that lemma lands with the merge") is open.
+`upgradeToPq` runs `mergeConsolidationRegistrations` before upgrading the merged state.
+The merge consolidates qualifying entries, removes the consolidation registrations and retargets the pending queue (fork.md:145–206).
 
 At c3bc14806 `upgrade_to_pq` restarts the exit queue (fork.md:345–347, :386): `earliest_exit_epoch` becomes `compute_activation_exit_epoch(epoch)`, and `exit_balance_to_consume` becomes the upgraded state's exit churn limit.
 It carries `consolidation_balance_to_consume` and `earliest_consolidation_epoch` from the Heze state (fork.md:348–349).
-The exit restart is an untranslated gap: `upgradeToPq` copies both Heze exit fields (UpgradePq.lean:143–144), and it copies the two consolidation fields as the spec does (UpgradePq.lean:148–149).
-Owner: R1, in the same post-gate upgrade row as the merge.
+`restartDepartureQueues` writes the two exit fields after the upgrade and leaves the consolidation fields alone.
 
 The export `getValidatorSignatureOf` does not reach PQ: `forkOf` accepts forks only up to Heze (`forkUpTo .hegota`), so it rejects `pq` as not yet specified.
 Once the export accepts `pq`, these duties return the library's `.noXmssSigner` error there.
@@ -1254,20 +1252,15 @@ Neither can the two unit tests of `test/pq/unittests/test_fork_choice_upgrade.py
 At [c3bc14806](https://github.com/ethlabs-org/consensus-specs/commit/c3bc148065df6c489758438de8de2c1a50321fed) (r808, r822) `upgrade_to_pq` carries `consolidation_balance_to_consume` and `earliest_consolidation_epoch` from the Heze state, as EIP-8530 does, and only the exit queue restarts.
 A reset consolidation queue would let a later consolidation's source become withdrawable before an earlier, carried one; the sweep would then withdraw its balance while it waits, and the consolidation would move nothing.
 
-- **Library:** `upgradeToPq` already copies both consolidation fields from the Heze state, so it agrees with c3bc14806 there; the known answers of c3bc14806 confirm it, differing only in the exit queue.
-  The ring mirror at v2 8044f5612 carries them the same way: the upgraded state copies them, and `restartDepartureQueues` writes the exit queue alone.
-- **Untranslated gap:** the restart of the exit queue.
-  `upgradeToPq` copies both Heze exit fields (UpgradePq.lean:143–144), so EthLib does not mirror c3bc14806 there (R1's post-gate row).
+- **Library:** `upgradeToPq` carries both consolidation fields and calls `restartDepartureQueues` to restart only the exit queue.
+  The ring mirror at v2 8044f5612 uses the same split.
 - **Withdrawn:** the planned PQ guard `fork < .pq →` on `PendingWithdrawOrdered` and the withdraw facts of `PendingConsolidationsOrdered` is not needed. With the queue carried the withdraw order holds across the upgrade, so this property leaves the broken list; `PendingWithdrawOrdered` keeps its statement at every fork.
 
-#### Reference tests that pin untranslated rules
+#### Reference tests for the PQ upgrade
 
 The `pq-reftests` known-answer family runs thirteen of the specification's own tests at c3bc14806 through EthLib's steps (tests/consensus/pq/README.md).
-Ten agree.
-The two late-registration tests agree since the late-registration row (r855): `late_registration_key_in_pending_deposit` through `processValidatorPqRegistrationRequestPq`, which the export now runs from PQ, and `proposers_exclude_slashed_unregistered_and_unfinalized` through the finalized-eligibility clause of `pqProposerCandidates`.
-Three pin a rule that EthLib does not translate, so `known-answers` prints them outside its count:
-
-- `fork_slashed_validator_not_registered_late_withdrawable`, and the two fork tests of c3bc14806, `fork_restarts_exit_queue_and_carries_consolidation_queue` and `fork_post_upgrade_consolidation_not_swept_while_queued`: the upgrade restarts the exit queue; EthLib copies it (R1's post-gate row). In the two tests of c3bc14806 only `exit_balance_to_consume` and `earliest_exit_epoch` differ.
+All thirteen count toward the verdict and agree.
+The three fork tests cover the extended withdrawal delay for an unregistered slashed validator, the exit restart with the consolidation queue carried, and a queued source that cannot be swept early.
 
 ### A long gap is covered only in its source-timely slots
 
