@@ -299,14 +299,7 @@ private theorem targetVotes_of_reserved {u : ValidatorIndex} {n margin : ℕ} {h
       ((e.world n).state u).blockStates[anc.finalizedCheckpoint.root]? = some fin)
     (finAnchor : anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch anchorState → fin = anchorState) :
     HonestTargetVotes e (margin + pinReserve config pulled anc fin) u n head := by
-  intro state support target' slot epochStart lastSlot participants stateOk supportOk targetOk'
-    slotOk startOk lastOk participantsOk
-  cases Except.ok.inj (stateOk.symm.trans pulledOk)
-  cases Except.ok.inj (targetOk'.symm.trans targetOk)
-  obtain ⟨voters, members, bound⟩ := reserved pulled anc fin target pulledOk targetOk ancOk finRead
-    finAnchor pulled support target slot epochStart lastSlot participants pulledOk supportOk
-    targetOk slotOk startOk lastOk participantsOk
-  exact ⟨voters, members, by omega⟩
+  exact reserved pulled anc fin target pulledOk targetOk ancOk finRead finAnchor
 
 /-- The call's count with its pin reserve, as one margin `M`.
 
@@ -330,12 +323,12 @@ private theorem pinned_count {u : ValidatorIndex} {n margin : ℕ} {head : Root}
         M = margin + pinReserve config pulled anc fin := by
   cases pulledOk : ((e.world n).state u).getPulledUpHeadState config head with
   | error _ =>
-    refine ⟨0, fun _ _ _ _ _ _ _ stateOk => ?_, fun stateOk => ?_⟩ <;>
+    refine ⟨0, fun _ _ _ _ _ _ stateOk => ?_, fun stateOk => ?_⟩ <;>
       simp only [pulledOk, reduceCtorEq] at stateOk
   | ok pulled =>
     cases targetOk : ((e.world n).state u).getCurrentTarget config head with
     | error _ =>
-      refine ⟨0, fun _ _ _ _ _ _ _ _ _ targetOk' => ?_, fun _ targetOk' => ?_⟩ <;>
+      refine ⟨0, fun _ _ _ _ _ _ _ _ targetOk' => ?_, fun _ targetOk' => ?_⟩ <;>
         simp only [targetOk, reduceCtorEq] at targetOk'
     | ok target =>
       obtain ⟨anc, ancOk⟩ := exists_blockState_of_currentTarget reachable targetOk
