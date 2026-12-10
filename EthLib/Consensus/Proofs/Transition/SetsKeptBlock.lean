@@ -20,15 +20,16 @@ open Base Cryptography.Bls
 variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : SignatureChecks}
   {engine : ExecutionEngine preset fork} {state after : BeaconState preset fork}
 
-/-- The two fields that `getAttestingSet` reads. -/
-private abbrev setsOf (s : BeaconState preset fork) := (s.forkVersions.epoch, s.attestingSets)
+/-- The two fields that `getAttestingSet` reads, with the core entry budget of the update. -/
+private abbrev setsOf (s : BeaconState preset fork) :=
+  (s.forkVersions.epoch, s.attestingSets, s.coreEntryBalance)
 
 /-- A step keeps the fields that `getAttestingSet` reads. -/
 private abbrev SetsSame (s t : BeaconState preset fork) : Prop := setsOf t = setsOf s
 
 private theorem SetsSame.setsKept {s t : BeaconState preset fork} (same : SetsSame s t) :
     SetsKept s t :=
-  ⟨congrArg Prod.fst same, congrArg Prod.snd same⟩
+  ⟨congrArg Prod.fst same, congrArg (·.2.1) same⟩
 
 private theorem setsSame_setValidator {index : ValidatorIndex} {validator : Validator}
     (set : state.setValidator index validator = .ok after) : SetsSame state after := by
@@ -384,6 +385,12 @@ theorem setsKept_processBlock {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
     SetsKept state after :=
   (setsSame_processBlock computed).setsKept
+
+/-- A block keeps the core entry budget: only the epoch's attesting-set update writes it. -/
+theorem processBlock_coreEntryBalance {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after) :
+    after.coreEntryBalance = state.coreEntryBalance :=
+  congrArg (·.2.2) (setsSame_processBlock computed)
 
 /-- The steps of a block before its operations keep every attesting-set read. -/
 theorem setsKept_operationsInput {block : BeaconBlock preset fork} {input : BeaconState preset fork}
