@@ -1368,6 +1368,9 @@ structure StepCtx {g : ForkedBeaconState preset}
   -- From PQ the near receivers' committee windows read, an open assumption on the run.
   windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n,
     ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit
+  -- From PQ each caller's window of an epoch reads and covers its active validators: an open
+  -- premise on the run (PQ-FORK), vacuous before PQ.
+  callerWindows : CallerEpochWindowsRead (e := e) limit
   -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
   voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) limit
   counts : .pq ≤ fork → ∀ parentRoot parent n callerHead source,
@@ -2211,13 +2214,14 @@ theorem walkMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store 
       RootViableAt (e := e) after.confirmedRoot T (computeEpochAtSlot preset slot) :=
     fun T low high covers =>
     (e.rootViableAt_of_checked_or_evidence pre ctx.sync ctx.slots ctx.admitted ctx.fits
-      ctx.prompt ctx.votes ctx.windows ctx.fit ctx.ring ctx.incrementPositive ctx.anchored
+      ctx.prompt ctx.votes ctx.windows ctx.fit ctx.ringWindow ctx.callerWindows ctx.ring
+      ctx.incrementPositive ctx.anchored
       ctx.anchorSlot ctx.anchorBoundary ctx.start ctx.anchorEpochOk ctx.bounded ctx.roots
       ctx.absent ctx.pinned ctx.signedAll good.quorum ctx.unslashed ctx.terminal
       ctx.anchorGenesis ctx.parameters ctx.genesis ctx.heldEarly ctx.enough ctx.included
       ctx.ceiling ctx.scoreFits ctx.weights ctx.supply ctx.caller upToDate slotOk beginOk timeEq
       headOk inputs walked recent realizedHead startCovers holds T low high covers
-      ctx.room ctx.ringWindow (fun pq => (ctx.ringWindow pq).seedLookahead ctx.exitWindow)
+      ctx.room (fun pq => (ctx.ringWindow pq).seedLookahead ctx.exitWindow)
       ctx.forkChoiceReads).resolve_right
       (not_or.mpr ⟨collision, not_or.mpr ⟨historical, not_or.mpr ⟨heldEvidence, cross⟩⟩⟩)
   -- The start's recent historical root, from the call invariant at the start.
