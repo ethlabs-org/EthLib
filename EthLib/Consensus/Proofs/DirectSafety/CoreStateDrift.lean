@@ -1,6 +1,7 @@
 module
 
-public import EthLib.Consensus.Proofs.DirectSafety.CoreDrift
+public import EthLib.Consensus.Proofs.DirectSafety.CoreDriftGain
+public import EthLib.Consensus.Proofs.DirectSafety.CoreRise
 public import EthLib.Consensus.Proofs.DirectSafety.Drift
 public import EthLib.Consensus.Proofs.Transition.SlashedPersistence
 
@@ -241,3 +242,136 @@ theorem boundaryStake_le_core (pq : .pq ≤ fork) {y : BeaconState preset fork}
   simp [found, effectiveBalanceNat_of_found found]
 
 end EthLib.Consensus.DirectSafety
+
+namespace EthLib.Consensus.Models.Network
+
+open Base Uint64 Models
+
+variable {preset : Preset} {fork : Fork}
+
+/-- **The gain side of a window from PQ (r1015 §4c, step 2).**
+
+A state that a run from the source reaches by `high + 1` holds a core for its next epoch.
+
+Its members outside a set `B` entered at the window's updates, since `B` holds the source's core
+of `c + 1`.
+
+Each entrant has a weight `ω`, its effective balance at the update that admitted it.
+
+Their weights and the budget the state keeps fit the source's budget, the churns and the departed
+shares.
+
+At any later state reached by `high + 1`, an entrant weighs at most its weight plus its rise cap.
+-/
+theorem Run.coreEntered_carry_le {config : Config} {checks : SignatureChecks}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (pq : .pq ≤ fork)
+    {source : BeaconState preset fork} {last : ForkedBeaconState preset}
+    (run : Run config checks ⟨fork, source⟩ last) {high churn : ℕ} {departed : ℕ → ℕ}
+    {riseOf : ValidatorIndex → ℕ}
+    (churns : RunCoreChurnUpTo config checks source high churn)
+    (departs : RunCoreDepartedUpTo config checks source high departed)
+    (rises : RunKeyRiseUpTo config checks source high riseOf)
+    {B : Finset ValidatorIndex}
+    (base : ∀ set, getAttestingSet source pq (getCurrentEpoch source + 1) = .ok set →
+      ∀ v ∈ set.core.data.toList, v ∈ B)
+    (within : (getCurrentEpoch last.state).toNat ≤ high + 1) :
+    ∃ state : BeaconState preset fork, last = ⟨fork, state⟩ ∧
+      ∃ ω : ValidatorIndex → ℕ,
+        (∀ set, getAttestingSet state pq (getCurrentEpoch state + 1) = .ok set →
+          ∑ v ∈ set.core.data.toList.toFinset.filter (· ∉ B), ω v +
+              (state.coreEntryBalance pq).toNat ≤
+            (source.coreEntryBalance pq).toNat +
+              ((getCurrentEpoch state).toNat - (getCurrentEpoch source).toNat) * churn +
+              ∑ i ∈ Finset.range
+                  ((getCurrentEpoch state).toNat - (getCurrentEpoch source).toNat),
+                departed ((getCurrentEpoch source).toNat + i)) ∧
+        (∀ later : BeaconState preset fork,
+          Nonempty (Run config checks ⟨fork, state⟩ ⟨fork, later⟩) →
+          (getCurrentEpoch later).toNat ≤ high + 1 →
+          ∀ set, getAttestingSet state pq (getCurrentEpoch state + 1) = .ok set →
+            ∀ v ∈ set.core.data.toList, v ∉ B →
+              effectiveBalanceNat later v ≤ ω v + riseOf v) := by
+  induction run with
+  | nil =>
+    refine ⟨source, rfl, fun _ => 0, fun set ok => ?_,
+      fun later _ _ set ok v member out => absurd (base set ok v member) out⟩
+    have empty : set.core.data.toList.toFinset.filter (· ∉ B) = ∅ :=
+      Finset.filter_false_of_mem fun v member out => out (base set ok v (List.mem_toFinset.mp member))
+    simp [empty]
+  | @snoc middle last pre step ih =>
+    have up := UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le
+    obtain ⟨m, rfl, ω, bound, risen⟩ := ih (by omega)
+    have low := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
+    dsimp only at low
+    obtain ⟨n, rfl, kept | crossed⟩ := Step.coreUpdate_cases pq step
+    · -- The step keeps the epoch, the sets and the budget.
+      obtain ⟨epochEq, sets, budget⟩ := kept
+      refine ⟨n, rfl, ω, fun set ok => ?_, fun later ⟨rest⟩ bounded set ok => ?_⟩
+      · rw [epochEq, sets] at ok
+        rw [epochEq, budget]
+        exact bound set ok
+      · rw [epochEq, sets] at ok
+        exact risen later ⟨(Run.nil.snoc step).append rest⟩ bounded set ok
+    · -- The step runs the update of `m`'s epoch.
+      obtain ⟨slotRun, update, next, epochOk, head, updated, updateEpoch, headSets, headBudget,
+        tailSets, tailBudget, nEpoch, rfl⟩ := crossed
+      dsimp only at within
+      have input : UpdateInputUpTo config checks source update high :=
+        ⟨m, slotRun, next, ⟨pre⟩, by omega, epochOk, head, updated⟩
+      obtain ⟨after, previous, written, actionOk, previousOk, writtenOk, entered⟩ :=
+        input.entered_carry_le lookahead pq churns departs
+      obtain rfl : after = next := Except.ok.inj (actionOk.symm.trans updated)
+      rw [updateEpoch, headSets] at previousOk
+      rw [updateEpoch] at writtenOk entered
+      rw [headBudget] at entered
+      have fits := (getCurrentEpoch slotRun.result).toNat_lt
+      have resultEq : getCurrentEpoch slotRun.result = getCurrentEpoch m + 1 :=
+        UInt64.toNat_inj.mp (by
+          rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
+          exact nEpoch)
+      have nNext : getCurrentEpoch slotRun.result + 1 = getCurrentEpoch m + 2 := by
+        rw [resultEq]
+        exact UInt64.add_assoc _ _ _
+      -- An entrant weighs what the update admitted it at, and a kept member keeps its weight.
+      let ω' : ValidatorIndex → ℕ := fun v =>
+        if v ∈ previous.core.data.toList then ω v else effectiveBalanceNat update v
+      refine ⟨slotRun.result, rfl, ω', fun set ok => ?_, fun later ⟨rest⟩ bounded set ok => ?_⟩
+      · rw [tailSets, nNext, writtenOk] at ok
+        obtain rfl := Except.ok.inj ok
+        have before := bound previous previousOk
+        set W := written.core.data.toList.toFinset.filter (· ∉ B) with hW
+        have split := Finset.sum_filter_add_sum_filter_not W (· ∈ previous.core.data.toList) ω'
+        have kept : ∑ v ∈ W.filter (· ∈ previous.core.data.toList), ω' v ≤
+            ∑ v ∈ previous.core.data.toList.toFinset.filter (· ∉ B), ω v := by
+          rw [Finset.sum_congr rfl fun v member => ite_eq_left (Finset.mem_filter.mp member).2]
+          refine Finset.sum_le_sum_of_subset fun v member => ?_
+          simp only [W, Finset.mem_filter, List.mem_toFinset] at member ⊢
+          exact ⟨member.2, member.1.2⟩
+        have fresh : ∑ v ∈ W.filter (· ∉ previous.core.data.toList), ω' v ≤
+            stake (effectiveBalanceNat update)
+              (written.core.data.toList.toFinset.filter (· ∉ previous.core.data.toList)) := by
+          rw [Finset.sum_congr rfl fun v member => ite_eq_right (Finset.mem_filter.mp member).2]
+          refine Finset.sum_le_sum_of_subset fun v member => ?_
+          simp only [W, Finset.mem_filter, List.mem_toFinset] at member ⊢
+          exact ⟨member.1.1, member.2⟩
+        have count : (getCurrentEpoch m).toNat + 1 - (getCurrentEpoch source).toNat =
+            (getCurrentEpoch m).toNat - (getCurrentEpoch source).toNat + 1 := by omega
+        have lastEpoch : (getCurrentEpoch source).toNat +
+            ((getCurrentEpoch m).toNat - (getCurrentEpoch source).toNat) =
+            (getCurrentEpoch m).toNat := by omega
+        rw [tailBudget, nEpoch, count, Finset.sum_range_succ, lastEpoch, Nat.succ_mul]
+        unfold stake at entered fresh
+        omega
+      · rw [tailSets, nNext, writtenOk] at ok
+        obtain rfl := Except.ok.inj ok
+        intro v member out
+        by_cases inPrevious : v ∈ previous.core.data.toList
+        · simp only [ω', inPrevious, ↓reduceIte]
+          exact risen later ⟨(Run.nil.snoc step).append rest⟩ bounded previous previousOk v
+            inPrevious out
+        · simp only [ω', inPrevious, ↓reduceIte]
+          have cap := rises.2 update later
+            ⟨m, slotRun, after, ⟨pre⟩, by omega, epochOk, head, updated, ⟨rest⟩, bounded⟩ v
+          omega
+
+end EthLib.Consensus.Models.Network
