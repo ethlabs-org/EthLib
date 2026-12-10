@@ -1357,8 +1357,11 @@ structure StepCtx {g : ForkedBeaconState preset}
   --
   -- It is an assumption on the run.
   forkChoiceReads : .glamsterdam ≤ fork → CheckpointForkChoiceReads (e := e) limit
-  -- From PQ the receivers' committee windows read, an assumption on the run.
-  windowsRead : .glamsterdam ≤ fork → ReceiverCommitteeWindowsRead (e := e) limit
+  -- From PQ the near receivers' committee windows read, an open assumption on the run.
+  windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n,
+    ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit
+  -- From PQ voters active before a far target are in the head's window, an open assumption.
+  activeVoters : ∀ parentRoot first, ActiveVotersInHeadWindow (e := e) parentRoot first limit
   admitted : BlocksAdmitted e 0 Δ limit
   half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100
   maxAligned : MaxEffectiveBalancesAligned preset
@@ -1764,7 +1767,7 @@ theorem walk_holds [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset 
   have inside := forwardWith.supportersOf_mem_committees_of_near (balanceSource := source) anchorLe
     ctx.minLookahead (by have : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := ctx.exitWindow; omega)
     (by have := ctx.ring; omega) slotOk blockOk startLe lastOk descends (by omega)
-    participantsOk ctx.sound
+    participantsOk ctx.ringWindow
   have noEquivocator : ∀ w ∈ J, ∀ v ∈ (e.start w).equivocatingIndices, v ∉ J := by
     intro w hw v member
     rw [ctx.start w hw, Store.getForkchoiceStore_equivocatingIndices ctx.anchored] at member
@@ -2049,7 +2052,8 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
     (parent_above baseHeld walked hm blockOk) historicalBelow
   have membership := Execution.votersInHeadWindow_of_newlyActive ctx.anchored ctx.start
     (UInt64.le_of_eq ctx.anchorSlot) ctx.positive ctx.minLookahead maxLookahead ctx.ring
-    (fun w hw k low high => newlyActive w hw k low (high.trans hT)) ctx.sound
+    (fun w hw k low high => newlyActive w hw k low (high.trans hT)) ctx.ringWindow
+    ((ctx.activeVoters _ _).mono hT)
   -- The member is viable at each time up to `T`, since every member is covered up to it.
   have viableAt : ∀ T', (e.world n).time ≤ T' → T' ≤ T →
       HonestHeadsCover (e := e) m (e.world n).time T' →
@@ -2086,8 +2090,8 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
   -- The member's step at time T.
   rcases Execution.honestHeadsCover_of_viableAt
       (room := ctx.room) (ringWindow := ctx.ringWindow)
-      (forkChoiceReads := fun gloas => (ctx.forkChoiceReads gloas).mono hT)
-      (windowsRead := fun gloas => (ctx.windowsRead gloas).mono hT) ctx.sync ctx.slots
+      (nextReads := fun gloas => checkpointNextReads_of_reads ((ctx.forkChoiceReads gloas).mono hT))
+      (windowsRead := fun gloas => (ctx.windowsRead gloas _ _ _).mono hT) ctx.sync ctx.slots
       ctx.minLookahead maxLookahead ctx.ring
       (fun v hv w hw n k le => ctx.admitted v hv w hw n k (le.trans hT)) ctx.half
       (fun v hv s c d a b early le => ctx.votes v hv s c d a b early (le.trans hT)) ctx.fits

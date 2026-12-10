@@ -545,8 +545,8 @@ public theorem ReceiverCommitteeWindowsRead.mono {parentRoot : Root}
   fun w hw k head current first last epoch low high =>
     read w hw k head current first last epoch low (high.trans le)
 
-/-- From PQ each honest justified state up to `time` names the epoch after its own, and the unslashed
-members of that epoch's attesting set weigh at most `2 * 10^17` Gwei.
+/-- From PQ each honest justified state up to `time` names the epoch after its own, and the
+unslashed members of that epoch's attesting set weigh at most `2 * 10^17` Gwei.
 
 The proposer score reads exactly these. `CheckpointForkChoiceReads` gives it
 (`checkpointNextReads_of_reads`). -/
@@ -576,6 +576,19 @@ private theorem nextEpoch_of_forkChoiceBalances {store : Store preset fork}
   | error _ =>
     simp [Store.getForkChoiceIndices, nextOk, Except.mapError, bind, Except.bind] at indicesOk
   | ok next => exact ⟨next, rfl⟩
+
+/-- Before PQ no vote needs the premise on active voters. -/
+public theorem activeVoters_of_beforePq {parentRoot : Root} {first last : ℕ} (before : fork < .pq) :
+    ActiveVotersInHeadWindow (e := e) parentRoot first last := by
+  intros
+  rename_i pq
+  exact absurd pq (Nat.not_le_of_lt before)
+
+/-- The premise on active voters up to a time also holds up to an earlier one. -/
+public theorem ActiveVotersInHeadWindow.mono {parentRoot : Root} {first last earlier : ℕ}
+    (active : ActiveVotersInHeadWindow (e := e) parentRoot first last) (le : earlier ≤ last) :
+    ActiveVotersInHeadWindow (e := e) parentRoot first earlier :=
+  fun w hw k low high => active w hw k low (high.trans le)
 
 /-- The reads of fork choice give the proposer score's reads of the next epoch. -/
 public theorem checkpointNextReads_of_reads {time : ℕ}
@@ -1110,12 +1123,14 @@ public theorem Execution.honestHeadsCover_of_historical_anchor [DecidablePred (�
   Execution.honestHeadsCover_of_viableAt
     (room := fun gloas => absurd gloas (Nat.not_le_of_lt preGloas))
     (ringWindow := fun pq => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt preGloas))
-    (forkChoiceReads := fun gloas => absurd gloas (Nat.not_le_of_lt preGloas))
+    (nextReads := fun gloas => absurd gloas (Nat.not_le_of_lt preGloas))
     (windowsRead := fun gloas => absurd gloas (Nat.not_le_of_lt preGloas)) sync slots minLookahead
     maxLookahead ring
     admitted half votes fits prompt windows
     (Execution.votersInHeadWindow_of_newlyActive anchored start (UInt64.le_of_eq anchorSlot)
-      fit.positive minLookahead maxLookahead ring newVoters sound)
+      fit.positive minLookahead maxLookahead ring newVoters
+      (fun pq => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt preGloas))
+      (activeVoters_of_beforePq (Nat.lt_of_lt_of_le preGloas (by decide))))
     anchored sound anchorSlot anchorBoundary
     start caller callerUpToDate headNode slotOk beginOk timeEq blockOk parentOk sourceOk boostOk
     firstOk lastOk beforeOk maximumOk parentParticipantsOk registry aligned increment supportOk
@@ -1264,12 +1279,14 @@ public theorem Execution.honestHeadsCover_of_signed_justification [DecidablePred
   exact Execution.honestHeadsCover_of_viableAt
     (room := fun gloas => absurd gloas (Nat.not_le_of_lt preGloas))
     (ringWindow := fun pq => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt preGloas))
-    (forkChoiceReads := fun gloas => absurd gloas (Nat.not_le_of_lt preGloas))
+    (nextReads := fun gloas => absurd gloas (Nat.not_le_of_lt preGloas))
     (windowsRead := fun gloas => absurd gloas (Nat.not_le_of_lt preGloas)) sync slots minLookahead
     maxLookahead ring
     admitted half votes fits prompt windows
     (Execution.votersInHeadWindow_of_newlyActive anchored start (UInt64.le_of_eq anchorSlot)
-      positive minLookahead maxLookahead ring newVoters sound)
+      positive minLookahead maxLookahead ring newVoters
+      (fun pq => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt preGloas))
+      (activeVoters_of_beforePq (Nat.lt_of_lt_of_le preGloas (by decide))))
     anchored sound anchorSlot anchorBoundary
     start caller callerUpToDate headNode slotOk beginOk timeEq blockOk parentOk sourceOk boostOk
     firstOk lastOk beforeOk maximumOk parentParticipantsOk registry aligned increment supportOk
@@ -1433,7 +1450,8 @@ public theorem Execution.honestHeadsCover_of_byzantine_bound [DecidablePred (· 
     historicalEpochOk near epochStartOk epochStartTimeOk historyCovers absent parentCovers fit
     consistent leaf
     (Execution.justifiedHonestlySigned anchored start anchorSlot anchorHeader anchorZero slots
-        parameters ringWindow delay genesis pre roots absent heldEarly bounded enough terminal afterAnchor
+        parameters ringWindow delay genesis pre roots absent heldEarly bounded enough
+        terminal afterAnchor
         byzantine)
     reads exits late
 
@@ -1557,7 +1575,8 @@ private theorem viableAt_or_alternative_of_checked_call [DecidablePred (· ∈ J
     rw [← anchorEpochOk, anchorJustified]
     exact UInt64.le_refl _
   have signedAll := Execution.justifiedHonestlySigned anchored start anchorSlot anchorHeader
-    anchorZero slots parameters ringWindow delay genesis pre roots absent heldEarly bounded enough terminal
+    anchorZero slots parameters ringWindow delay genesis pre roots absent heldEarly bounded
+    enough terminal
     afterAnchor byzantine
   -- Every honest store has a head, unless stores collide or historical evidence holds.
   have signed : JustifiedHonestlySigned (e := e) anchor.justifiedCheckpoint.epoch 0 time :=
@@ -1595,7 +1614,8 @@ private theorem viableAt_or_alternative_of_checked_call [DecidablePred (· ∈ J
   -- The root is held from the call on, from the honest vote behind the margin.
   have vote := e.honest_vote_of_caller_margin slots minLookahead maxLookahead ring
     anchored anchorSlot sound start caller slotOk blockOk parentOk firstOk lastOk
-    maximumOk registry aligned increment supportOk discountOk adversaryOk marginLt callerTime reserve reference
+    maximumOk registry aligned increment supportOk discountOk adversaryOk marginLt callerTime
+    reserve reference
     referenceTime referenceUpToDate referenceSlotOk finishOk headDescends historicalBelow
     callerEpochOk historicalEpochOk near absent
   rcases e.rootHeld_of_honest_vote pre sync slots fits admitted prompt
@@ -1756,15 +1776,19 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
     -- From PQ the preset's seed lookahead, and the reads of fork choice in honest justified states.
     (lookahead : .pq ≤ fork → preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (forkChoiceReads : .glamsterdam ≤ fork → CheckpointForkChoiceReads (e := e) time)
-    -- From PQ the receivers' committee windows read, an assumption on the run.
-    (windowsRead : .glamsterdam ≤ fork → ReceiverCommitteeWindowsRead (e := e) time) :
+    -- From PQ the near receivers' committee windows read, an open assumption on the run.
+    (windowsRead : .glamsterdam ≤ fork →
+      ReceiverCommitteeWindowsRead (e := e) block.parentRoot parent n time)
+    -- From PQ voters active before a far target are in the head's window, an open assumption.
+    (activeVoters : ActiveVotersInHeadWindow (e := e) block.parentRoot (e.world n).time time) :
     HonestHeadsCover (e := e) root (e.world n).time (time + 1) ∨
       HonestCollision (e := e) time ∨
       HistoricalDirectSafetyEvidence (e := e) pre time ∨
       CrossStoreJustifiedEvidence (e := e) pre time ∨
         HeldStateFinalityEvidence (e := e) pre time := by
   subst headEq
-  rcases viableAt_or_alternative_of_checked_call (window := ringWindow) (room := room) (weights := weights)
+  rcases viableAt_or_alternative_of_checked_call (ringWindow := ringWindow) (room := room)
+      (weights := weights)
       (lookahead := lookahead) (forkChoiceReads := forkChoiceReads)
       (supply := supply) sync slots minLookahead maxLookahead ring admitted votes fits prompt
       windows fit anchored sound anchorSlot anchorBoundary start
@@ -1779,12 +1803,13 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
   swap
   · exact .inr alternatives
   rcases Execution.honestHeadsCover_of_viableAt
-    (room := room) (ringWindow := ringWindow) (forkChoiceReads := forkChoiceReads)
+    (room := room) (ringWindow := ringWindow)
+    (nextReads := fun gloas => checkpointNextReads_of_reads (forkChoiceReads gloas))
     (windowsRead := windowsRead) sync slots minLookahead
       maxLookahead ring
       admitted half votes fits prompt windows
       (Execution.votersInHeadWindow_of_newlyActive anchored start (UInt64.le_of_eq anchorSlot)
-        fit.positive minLookahead maxLookahead ring newVoters sound)
+        fit.positive minLookahead maxLookahead ring newVoters ringWindow activeVoters)
       anchored sound anchorSlot anchorBoundary start caller callerUpToDate ⟨_, headOk, rfl⟩ slotOk
       beginOk timeEq blockOk parentOk sourceOk boostOk firstOk lastOk beforeOk maximumOk
       parentParticipantsOk registry aligned increment supportOk discountOk adversaryOk marginLt
@@ -1931,16 +1956,19 @@ public theorem Execution.rootViable_of_checked_call [DecidablePred (· ∈ J)] {
     -- From PQ the preset's seed lookahead, and the reads of fork choice in honest justified states.
     (lookahead : .pq ≤ fork → preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (forkChoiceReads : .glamsterdam ≤ fork → CheckpointForkChoiceReads (e := e) time)
-    -- From PQ the receivers' committee windows read, an assumption on the run.
-    (windowsRead : .glamsterdam ≤ fork → ReceiverCommitteeWindowsRead (e := e) time) :
+    -- From PQ the near receivers' committee windows read, an open assumption on the run.
+    (windowsRead : .glamsterdam ≤ fork →
+      ReceiverCommitteeWindowsRead (e := e) block.parentRoot parent n time)
+    -- From PQ voters active before a far target are in the head's window, an open assumption.
+    (activeVoters : ActiveVotersInHeadWindow (e := e) block.parentRoot (e.world n).time time) :
     RootViable (e := e) root (e.world n).time time ∨
       HonestCollision (e := e) time ∨
       HistoricalDirectSafetyEvidence (e := e) pre time ∨
       CrossStoreJustifiedEvidence (e := e) pre time ∨
         HeldStateFinalityEvidence (e := e) pre time := by
-  rcases e.honestHeadsCover_of_checked_call (window := ringWindow) (room := room)
+  rcases e.honestHeadsCover_of_checked_call (ringWindow := ringWindow) (room := room)
       (weights := weights) (lookahead := lookahead) (forkChoiceReads := forkChoiceReads)
-      (windowsRead := windowsRead) (supply := supply)
+      (windowsRead := windowsRead) (activeVoters := activeVoters) (supply := supply)
       sync slots minLookahead maxLookahead ring admitted half votes fits prompt windows newVoters
       anchored sound anchorSlot
       anchorBoundary start caller callerUpToDate slotOk beginOk timeEq blockOk parentOk
@@ -1956,7 +1984,8 @@ public theorem Execution.rootViable_of_checked_call [DecidablePred (· ∈ J)] {
   swap
   · exact .inr alternatives
   subst headEq
-  rcases viableAt_or_alternative_of_checked_call (window := ringWindow) (room := room) (weights := weights)
+  rcases viableAt_or_alternative_of_checked_call (ringWindow := ringWindow) (room := room)
+      (weights := weights)
       (lookahead := lookahead) (forkChoiceReads := forkChoiceReads)
       (supply := supply) sync slots minLookahead maxLookahead ring admitted votes fits prompt
       windows fit anchored sound anchorSlot anchorBoundary start

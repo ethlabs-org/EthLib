@@ -851,8 +851,9 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
     --
     -- It is an assumption on the run.
     (forkChoiceReads : .glamsterdam ≤ fork → CheckpointForkChoiceReads (e := e) limit)
-    -- From PQ the receivers' committee windows read, an assumption on the run.
-    (windowsRead : .glamsterdam ≤ fork → ReceiverCommitteeWindowsRead (e := e) limit)
+    -- From PQ the near receivers' committee windows read, an open assumption on the run.
+    (windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n,
+      ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
     (admitted : BlocksAdmitted e 0 Δ limit)
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
     (long : 1 < preset.SLOTS_PER_EPOCH)
@@ -923,6 +924,7 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
   have ctx : StepCtx (e := e) pre Δ anchor limit horizon anchorEpoch u events firstSlot :=
     { bls, anchorGenesis, sync, slots, positive, minLookahead, exitWindow, ring, room, weights,
       supply, ringWindow, forkChoiceReads, windowsRead,
+      activeVoters := fun _ _ => activeVoters_of_beforePq early,
       admitted, half, long, window, maxAligned, incrementPositive, votes, fits, prompt,
       windows, fit, anchored, sound, anchorSlot, anchorBoundary, start,
       anchorEpochOk, increment, bounded, roots, unslashed, ceiling, scoreFits, parameters,
@@ -1085,8 +1087,9 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     --
     -- It is an assumption on the run.
     (forkChoiceReads : .glamsterdam ≤ fork → CheckpointForkChoiceReads (e := e) limit)
-    -- From PQ the receivers' committee windows read, an assumption on the run.
-    (windowsRead : .glamsterdam ≤ fork → ReceiverCommitteeWindowsRead (e := e) limit)
+    -- From PQ the near receivers' committee windows read, an open assumption on the run.
+    (windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n,
+      ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
     (admitted : BlocksAdmitted e 0 Δ limit)
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
     (long : 1 < preset.SLOTS_PER_EPOCH)
@@ -1188,7 +1191,8 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     rw [← anchorEpochOk, anchorJustified]
     exact UInt64.le_refl _
   have signedAll := Execution.justifiedHonestlySigned anchored start anchorSlot anchorHeader
-    anchorZero slots parameters (fun pq => absurd pq (Nat.not_le_of_lt early)) delay genesis pre roots absent heldEarly bounded enough terminal
+    anchorZero slots parameters ringWindow delay genesis pre roots absent heldEarly bounded enough
+    terminal
     afterAnchor byzantine
   by_cases bad : Bad (e := e) pre limit
   · exact .inr bad
@@ -1269,8 +1273,9 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     --
     -- It is an assumption on the run.
     (forkChoiceReads : .glamsterdam ≤ fork → CheckpointForkChoiceReads (e := e) limit)
-    -- From PQ the receivers' committee windows read, an assumption on the run.
-    (windowsRead : .glamsterdam ≤ fork → ReceiverCommitteeWindowsRead (e := e) limit)
+    -- From PQ the near receivers' committee windows read, an open assumption on the run.
+    (windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n,
+      ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
     (admitted : BlocksAdmitted e 0 Δ limit)
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
     (long : 1 < preset.SLOTS_PER_EPOCH)
