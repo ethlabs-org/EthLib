@@ -225,23 +225,12 @@ private theorem RunBounded.funded (holds : RunBounded config start budget elapse
   have := conditions.supply_le_budget
   omega
 
-/-- The bound of the cap law is at most the largest cap. -/
-private theorem capBoundAt_le_largest (validator : Validator) :
-    (capBoundAt preset fork validator).toNat ≤ preset.largestEffectiveBalance := by
-  have cap := withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork validator
-  unfold capBoundAt
-  split
-  · unfold Preset.largestEffectiveBalance at cap ⊢
-    rw [UInt64.max_def]
-    split <;> omega
-  · exact cap
-
 /-- Each effective balance of a shaped state is at most the largest cap. -/
 private theorem Shaped.le_largest (shaped : Shaped state) :
     ∀ validator ∈ state.validators.data,
       validator.effectiveBalance.toNat ≤ preset.largestEffectiveBalance := fun validator member =>
   (UInt64.le_iff_toNat_le.mp (shaped.capped validator member)).trans
-    (capBoundAt_le_largest validator)
+    (capBoundAt_le_largestEffectiveBalance preset fork validator)
 
 /-- Before Electra, each effective balance of a shaped state is at most the cap of the draw. -/
 private theorem Shaped.le_drawCap_of_lt_electra (shaped : Shaped state) (before : fork < .pectra) :
