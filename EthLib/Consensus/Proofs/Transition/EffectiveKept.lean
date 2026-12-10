@@ -1436,7 +1436,7 @@ theorem _root_.EthLib.Consensus.Run.outsideAll_of_not {x y : ForkedBeaconState p
   tail.outsideAll_of_invariant holds i
 
 /-- Upgrades that reach a Heze state with the upgrade to PQ due end at PQ. -/
-private theorem processUpgrades_reach {forked after : ForkedBeaconState preset}
+theorem processUpgrades_reach {forked after : ForkedBeaconState preset}
     (computed : processUpgrades config checks forked = .ok after)
     {heze : BeaconState preset .hegota}
     (reach : UpgradesReach config checks forked ⟨.hegota, heze⟩)
