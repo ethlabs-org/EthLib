@@ -256,9 +256,9 @@ theorem updateCore_spec {state after : BeaconState preset fork} {pq : .pq ≤ fo
   have kept : ∀ index ∈ (previous.core.data.toList.filter (candidates.contains ·)).eraseDups,
       index ∈ candidates := fun index member => by
     simpa using (List.mem_filter.mp (List.mem_eraseDups.mp member)).2
-  cases leak
-  · -- Out of a leak the entrants enter within the budget.
-    simp only [Bool.false_eq_true, ↓reduceIte] at computed
+  split at computed
+  swap
+  · -- An empty retained core can refill even during a leak (PQ `update_core`, bc90a2e25).
     obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
     obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
     obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
@@ -270,8 +270,7 @@ theorem updateCore_spec {state after : BeaconState preset fork} {pq : .pq ≤ fo
       (mem_of_getCoreEntrants entrantsOk) pairOk
     exact ⟨⟨kept', rfl⟩, (List.mergeSort_perm _ _).nodup_iff.mpr nodup,
       fun index member => inside index ((List.mergeSort_perm _ _).mem_iff.mp member)⟩
-  · -- During a leak no validator enters, and the budget gains the departed balance.
-    simp only [↓reduceIte] at computed
+  · -- During a leak a nonempty retained core banks the departed balance.
     obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
     simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
     obtain ⟨rfl, rfl⟩ := computed
@@ -485,10 +484,10 @@ It reads the previous epoch and the set stored for it.
 
 `left` lists the core validators that are no longer candidates, with their effective balances.
 
-The leak test decides the arm:
-- `.ok true`: nothing enters, the core is `kept`, and `coreEntryBalance` gains what left.
+PQ `update_core` at bc90a2e25 tests the leak and the retained core:
+- During a leak with a nonempty `kept`, nothing enters and `coreEntryBalance` gains what left.
   Since spec 56c37e91b the gain stops at `MAX_EFFECTIVE_BALANCE_PQ`;
-- `.ok false`: the entry loop runs on the entrants and writes the budget it keeps.
+- Otherwise the entry loop runs on the entrants and writes the budget it keeps.
   It starts from the old `coreEntryBalance`, plus the churn, plus what left. -/
 theorem updateCore_budget {state after : BeaconState preset fork} {pq : .pq ≤ fork}
     {epoch : Epoch} {candidates core : List ValidatorIndex}
@@ -501,13 +500,15 @@ theorem updateCore_budget {state after : BeaconState preset fork} {pq : .pq ≤ 
         (!((previousSet.core.data.toList.filter (candidates.contains ·)).eraseDups).contains ·)
         ).eraseDups ∧
       (∀ p ∈ left, effectiveBalanceAt state p.1 = .ok p.2) ∧
-      ((inInactivityLeak state = .ok true ∧
+      (((inInactivityLeak state = .ok true ∧
+          (previousSet.core.data.toList.filter (candidates.contains ·)).eraseDups ≠ []) ∧
           core = ((previousSet.core.data.toList.filter (candidates.contains ·)).eraseDups
             ).mergeSort ∧
           (after.coreEntryBalance pq).toNat =
             min ((state.coreEntryBalance pq).toNat + coreBalanceSum left)
               preset.MAX_EFFECTIVE_BALANCE_PQ.toNat) ∨
-        (inInactivityLeak state = .ok false ∧
+        ((inInactivityLeak state = .ok false ∨
+          (previousSet.core.data.toList.filter (candidates.contains ·)).eraseDups = []) ∧
           ∃ (churn budget : Gwei) (entrants admitted : List ValidatorIndex),
             getCoreEntryChurnLimit config state = .ok churn ∧
             budget.toNat = (state.coreEntryBalance pq).toNat + churn.toNat + coreBalanceSum left ∧
@@ -525,9 +526,13 @@ theorem updateCore_budget {state after : BeaconState preset fork} {pq : .pq ≤ 
   simp only [Nat.zero_add, show (0 : Gwei).toNat = 0 from rfl] at departedSum
   obtain ⟨leak, leakOk, computed⟩ := bind_ok_iff.mp computed
   refine ⟨previousEpoch, set, left, previousEpochOk, setOk, names, leftValid, ?_⟩
-  cases leak
-  · -- Out of a leak the entrants are charged to the whole budget.
-    simp only [Bool.false_eq_true, ↓reduceIte] at computed
+  split at computed
+  swap
+  · rename_i refill
+    -- Either there is no leak or no retained validator occupies a seat.
+    have reason : inInactivityLeak state = .ok false ∨
+        (set.core.data.toList.filter (candidates.contains ·)).eraseDups = [] := by
+      cases leak <;> simp_all
     obtain ⟨churn, churnOk, computed⟩ := bind_ok_iff.mp computed
     obtain ⟨withChurn, withChurnOk, computed⟩ := bind_ok_iff.mp computed
     obtain ⟨budget, budgetOk, computed⟩ := bind_ok_iff.mp computed
@@ -546,10 +551,13 @@ theorem updateCore_budget {state after : BeaconState preset fork} {pq : .pq ≤ 
     cases budgetOk
     have first := (addChecked_ok_iff.mp withChurnValueOk).2
     have second := (addChecked_ok_iff.mp budgetValueOk).2
-    exact .inr ⟨leakOk, churn, budget, entrants, admitted, churnOk, by omega, entrantsOk,
+    exact .inr ⟨reason, churn, budget, entrants, admitted, churnOk, by omega, entrantsOk,
       pairOk, rfl⟩
-  · -- During a leak nothing enters, and the budget gains what left.
-    simp only [↓reduceIte] at computed
+  · rename_i bank
+    -- The no-entry branch needs both a leak and at least one retained validator.
+    have reason : inInactivityLeak state = .ok true ∧
+        (set.core.data.toList.filter (candidates.contains ·)).eraseDups ≠ [] := by
+      cases leak <;> simp_all
     obtain ⟨kept, keptOk, computed⟩ := bind_ok_iff.mp computed
     simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
     obtain ⟨rfl, rfl⟩ := computed
@@ -558,7 +566,7 @@ theorem updateCore_budget {state after : BeaconState preset fork} {pq : .pq ≤ 
     · cases keptOk
     rename_i value valueOk
     obtain rfl := Except.ok.inj keptOk
-    refine .inl ⟨leakOk, rfl, ?_⟩
+    refine .inl ⟨reason, rfl, ?_⟩
     have sum := (addChecked_ok_iff.mp valueOk).2
     show (if value ≤ preset.MAX_EFFECTIVE_BALANCE_PQ then value
       else preset.MAX_EFFECTIVE_BALANCE_PQ).toNat = _
