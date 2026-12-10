@@ -347,9 +347,7 @@ theorem quorum_attestations {g a : ForkedBeaconState preset} (run : Run config c
   obtain ⟨last, atLast, keyLast⟩ := validators_getElem?_of_validatorKeys_prefix
     (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps).1 atBefore
   rw [← keyLast]
-  -- Genesis is at Phase 0, before PQ, so its attesting sets are well formed.
-  exact selected_vote_key run (.of_lt (Nat.lt_trans genesis.before (by decide)) _) index data last
-    atLast voted
+  exact selected_vote_key run index data last atLast voted
 
 /-- One passing test of justification at a state, for its previous or its current epoch.
 
@@ -1431,8 +1429,7 @@ theorem view_quorum_attestations {g a : ForkedBeaconState preset} (run : Run con
     -- The step counts at the last state, whose votes are those of the whole run.
     exact counted_accepted run (inherited_participation run .nil parameters genesis) c.later
       c.current c.target c.targetEpoch c.targetRoot c.counted
-      fun index data validator found voted => selected_vote_key run
-        (.of_lt (Nat.lt_trans genesis.before (by decide)) _) index data validator found voted
+      fun index data validator found voted => selected_vote_key run index data validator found voted
 
 /-- The keys that a quorum counts hold two thirds of the active stake at its state.
 

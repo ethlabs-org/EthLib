@@ -368,29 +368,17 @@ theorem stake_le_of_getTotalBalance {balanceSource : BeaconState preset fork}
   rw [total]
   exact le_max_of_le_right (stake_mono fun v member => List.mem_toFinset.mpr (among v member))
 
-/-- A validator that the source of balances holds and that counts there in the epoch passes the
-filter `attestsIn`.
-
-Before PQ it is active; from PQ it is in the attesting set of the epoch, which the source then
-holds. -/
+/-- Before PQ, a validator that the source of balances holds and that is active there passes the
+filter `attestsIn`. From PQ the store filters by the voters of fork choice instead. -/
 theorem attestsIn_of_attesting {balanceSource : BeaconState preset fork} {v : ValidatorIndex}
-    {validator : Validator} {epoch : Epoch}
+    {validator : Validator} {epoch : Epoch} (before : fork < .pq)
     (found : balanceSource.validators.data[v.toNat]? = some validator)
     (attesting : isAttestingAtFork balanceSource v validator epoch = true) :
     attestsIn balanceSource v epoch = .ok true := by
-  by_cases pq : Fork.pq ≤ fork
-  · -- From PQ a member of the total reader comes from a held attesting set.
-    simp only [isAttestingAtFork, pq, ↓reduceDIte, getActiveValidatorIndices] at attesting
-    cases held : getAttestingSet balanceSource pq epoch with
-    | error _ => simp [held] at attesting
-    | ok attestingSet =>
-      simp only [held] at attesting
-      simpa [attestsIn, pq, isAttestingValidator, getActiveValidatorIndicesChecked, held,
-        Except.mapError, bind, Except.bind, pure, Except.pure] using attesting
-  · have before : fork < .pq := Nat.lt_of_not_le pq
-    rw [isAttestingAtFork_of_lt before] at attesting
-    simp [attestsIn, pq, validatorAt, getValidator, Except.mapError, found, attesting, bind,
-      Except.bind, pure, Except.pure]
+  have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
+  rw [isAttestingAtFork_of_lt before] at attesting
+  simp [attestsIn, notPq, validatorAt, getValidator, Except.mapError, found, attesting, bind,
+    Except.bind, pure, Except.pure]
 
 /-- Before PQ, a validator that passes the filter `attestsIn` is held by the source of balances and
 active there. -/
@@ -510,7 +498,7 @@ theorem stake_le_computeCommitteeWeightBetweenSlots_of_reads {head : Root}
     obtain ⟨inParticipants, validator, atIndex, attesting, -⟩ := inside v member
     exact mem_filterM_ok_of_test activeOk
       (Std.TreeSet.mem_toList.mpr (inParticipants found foundOk))
-      (attestsIn_of_attesting atIndex (attesting before))
+      (attestsIn_of_attesting before atIndex (attesting before))
   · exact absurd coveredOk whole
 
 /-- The store's weight of the committees of a range covers the stake of their active members.

@@ -151,7 +151,7 @@ def inInactivityLeak (state : BeaconState preset fork) : Except AccessorError Bo
   let delay ← liftArith (subChecked (getPreviousEpoch state) state.finalizedCheckpoint.epoch)
   return preset.MIN_EPOCHS_TO_INACTIVITY_PENALTY < delay
 
-/-- PQ `update_core`, at spec 56c37e91b (WIP mirror of pq-fast/gloas-min-ring 56c37e91b).
+/-- PQ `update_core`, at spec b46f3d41e (WIP mirror of pq-fast/gloas-min-ring b46f3d41e).
 
 It returns the core of an epoch, sorted, and the state with `core_entry_balance` written.
 
@@ -165,9 +165,7 @@ The departed balance is what the previous core validators that are no longer can
 
 The budget is the accumulated budget, plus `get_core_entry_churn_limit`, plus the departed balance.
 
-During an inactivity leak no validator enters.
-
-Then `core_entry_balance` gains the departed balance, up to `MAX_EFFECTIVE_BALANCE_PQ`.
+During an inactivity leak no validator enters, and `core_entry_balance` gains the departed balance.
 
 A sum past `2^64` is an overflow, where the spec's `Gwei` raises. -/
 def updateCore (config : Config) (state : BeaconState preset fork) (pq : .pq ≤ fork)
@@ -183,8 +181,6 @@ def updateCore (config : Config) (state : BeaconState preset fork) (pq : .pq ≤
   -- No entrants while finality is stalled.
   if ← inInactivityLeak state then
     let kept ← liftArith (addChecked (state.coreEntryBalance pq) departed)
-    -- Since spec 56c37e91b the leak banks at most one seat's worth.
-    let kept := min kept preset.MAX_EFFECTIVE_BALANCE_PQ
     return ({ state with coreEntryBalance := fun _ => kept }, core.mergeSort)
   let budget ← liftArith (addChecked (← liftArith (addChecked (state.coreEntryBalance pq)
     (← getCoreEntryChurnLimit config state))) departed)

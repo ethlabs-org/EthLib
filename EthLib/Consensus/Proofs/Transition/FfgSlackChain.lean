@@ -1,7 +1,6 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.FfgRoots
-public import EthLib.Consensus.Proofs.Transition.SetsKeptBlock
 
 /-!
 # Proofs: a chain of beacon states keeps its justified checkpoints slack-justified
@@ -240,22 +239,22 @@ theorem processBlock_attestation_checked
     · simp only [altair, ↓reduceIte]
       exact ⟨(processAttestation_registry processedA).1.trans midKept.1,
         (processAttestation_registry processedA).2.trans midKept.2⟩
-  -- Up to the check, so are the attesting sets.
-  have midSets : SetsKept slashingsDone mid :=
-    foldlM_ok_rel (fun a b : BeaconState preset fork => SetsKept a b)
-      SetsKept.refl (fun one two => one.trans two)
-      (fun _ _ _ ok => setsKept_processAttestation ok) earlier
-  have keptSets : SetsKept slashingsDone (if .altair ≤ fork then mid else next) := by
+  -- Up to the check, so are the attester records.
+  have midRecords : mid.attesterRecords = slashingsDone.attesterRecords :=
+    foldlM_ok_rel (fun a b : BeaconState preset fork => b.attesterRecords = a.attesterRecords)
+      (fun _ => rfl) (fun one two => two.trans one)
+      (fun _ _ _ ok => attesterRecords_processAttestation ok) earlier
+  have keptRecords : (if .altair ≤ fork then mid else next).attesterRecords =
+      slashingsDone.attesterRecords := by
     split
-    · exact midSets
-    · exact midSets.trans (setsKept_processAttestation processedA)
+    · exact midRecords
+    · exact (attesterRecords_processAttestation processedA).trans midRecords
   -- The attesters at the check are those of the state before the block.
   obtain ⟨indexed, indexedOk, valid⟩ := processAttestation_checked processedA
   have attesters : getAttestingIndices (if .altair ≤ fork then mid else next) attestation =
       getAttestingIndices state attestation :=
     (getAttestingIndices_eq_of_eq (congrArg (·.data) kept.1)
-      (congrArg (·.elements) kept.2) attestation
-      fun pq => keptSets.getAttestingSet_eq pq _).trans same
+      (congrArg (·.elements) kept.2) attestation (congrFun keptRecords)).trans same
   have before : getIndexedAttestation state attestation = .ok indexed := by
     rw [← indexedOk]
     simp only [getIndexedAttestation, attesters]
@@ -499,7 +498,7 @@ theorem invariant_justified_of_chainStep {forked after : ForkedBeaconState prese
     obtain ⟨run, rfl⟩ := applySignedBlock_steps applied
     have blockOk := run.processedOk
     have frame := frame_processBlock blockOk
-    exact ⟨frame.invariant holds,
+    exact ⟨frame.invariant holds fun pq => (holds.records pq).of_processBlock blockOk,
       early.of_frame frame, separated.of_frame frame⟩
 
 /-- One step of a chain keeps the properties of its states.

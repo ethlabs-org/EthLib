@@ -272,10 +272,10 @@ theorem updateCore_spec {state after : BeaconState preset fork} {pq : .pq ≤ fo
       fun index member => inside index ((List.mergeSort_perm _ _).mem_iff.mp member)⟩
   · -- During a leak no validator enters, and the budget gains the departed balance.
     simp only [↓reduceIte] at computed
-    obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨kept', -, computed⟩ := bind_ok_iff.mp computed
     simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
     obtain ⟨rfl, rfl⟩ := computed
-    exact ⟨⟨_, rfl⟩, (List.mergeSort_perm _ _).nodup_iff.mpr (nodup_eraseDups _),
+    exact ⟨⟨kept', rfl⟩, (List.mergeSort_perm _ _).nodup_iff.mpr (nodup_eraseDups _),
       fun index member => kept index ((List.mergeSort_perm _ _).mem_iff.mp member)⟩
 
 /-! ## The entry budget
@@ -288,9 +288,9 @@ That holds for an entrant into a free seat and for one in place of the lowest-ba
 
 `updateCore_budget` gives the reads of `updateCore` and the budget it starts the loop with.
 
-During an inactivity leak nothing enters, and `core_entry_balance` gains what left.
+During an inactivity leak nothing enters, and `core_entry_balance` gains exactly what left.
 
-Since spec 56c37e91b it gains at most up to `MAX_EFFECTIVE_BALANCE_PQ`.
+That gain has no cap.
 
 The bound over a window of updates, and the weak subjectivity period it gives, are R4's (r716).
 -/
@@ -486,8 +486,7 @@ It reads the previous epoch and the set stored for it.
 `left` lists the core validators that are no longer candidates, with their effective balances.
 
 The leak test decides the arm:
-- `.ok true`: nothing enters, the core is `kept`, and `coreEntryBalance` gains what left.
-  Since spec 56c37e91b the gain stops at `MAX_EFFECTIVE_BALANCE_PQ`;
+- `.ok true`: nothing enters, the core is `kept`, and `coreEntryBalance` gains what left;
 - `.ok false`: the entry loop runs on the entrants and writes the budget it keeps.
   It starts from the old `coreEntryBalance`, plus the churn, plus what left. -/
 theorem updateCore_budget {state after : BeaconState preset fork} {pq : .pq ≤ fork}
@@ -505,8 +504,7 @@ theorem updateCore_budget {state after : BeaconState preset fork} {pq : .pq ≤ 
           core = ((previousSet.core.data.toList.filter (candidates.contains ·)).eraseDups
             ).mergeSort ∧
           (after.coreEntryBalance pq).toNat =
-            min ((state.coreEntryBalance pq).toNat + coreBalanceSum left)
-              preset.MAX_EFFECTIVE_BALANCE_PQ.toNat) ∨
+            (state.coreEntryBalance pq).toNat + coreBalanceSum left) ∨
         (inInactivityLeak state = .ok false ∧
           ∃ (churn budget : Gwei) (entrants admitted : List ValidatorIndex),
             getCoreEntryChurnLimit config state = .ok churn ∧
@@ -557,19 +555,11 @@ theorem updateCore_budget {state after : BeaconState preset fork} {pq : .pq ≤ 
     split at keptOk
     · cases keptOk
     rename_i value valueOk
-    obtain rfl := Except.ok.inj keptOk
+    cases keptOk
     refine .inl ⟨leakOk, rfl, ?_⟩
-    have sum := (addChecked_ok_iff.mp valueOk).2
-    show (if value ≤ preset.MAX_EFFECTIVE_BALANCE_PQ then value
-      else preset.MAX_EFFECTIVE_BALANCE_PQ).toNat = _
-    by_cases le : value ≤ preset.MAX_EFFECTIVE_BALANCE_PQ
-    · have := UInt64.le_iff_toNat_le.mp le
-      simp only [le, ↓reduceIte]
-      omega
-    · have := UInt64.not_le.mp le
-      have := UInt64.lt_iff_toNat_lt.mp this
-      simp only [le, ↓reduceIte]
-      omega
+    simp only
+    have := (addChecked_ok_iff.mp valueOk).2
+    omega
 
 /-! ## The orbit -/
 
@@ -760,6 +750,10 @@ theorem processAttestingSetUpdate_spec {state after : BeaconState preset fork} {
   intro late read attestingSet readOk
   unfold getAttestingSet at readOk ⊢
   dsimp only at readOk ⊢
+  by_cases early : read < state.forkVersions.epoch
+  · simp only [early, ↓reduceIte] at readOk ⊢
+    exact .inr readOk
+  simp only [early, ↓reduceIte] at readOk ⊢
   by_cases same : epoch % preset.ATTESTING_SET_EPOCHS = read % preset.ATTESTING_SET_EPOCHS
   · -- The slot of the update epoch holds the written set, whose epoch must be the read.
     rw [show readCircular ring read = .ok written by

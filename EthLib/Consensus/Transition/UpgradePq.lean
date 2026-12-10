@@ -121,33 +121,12 @@ def writeUpgradeAttestingSet (config : Config) (post : BeaconState preset .pq) (
     (post.attestingSets (Nat.le_refl _)) epoch attestingSet
   return { post with attestingSets := fun _ => attestingSets }
 
-/-- The state with the empty attesting set of the epoch before the upgrade.
-
-`upgrade_to_pq` writes it at spec 48c8fb1c7.
-
-That epoch is left to Heze: no validator attests in it.
-
-At `GENESIS_EPOCH` there is no epoch before, and the state is unchanged. -/
-def writeUpgradePreviousSet (post : BeaconState preset .pq) :
-    Except AccessorError (BeaconState preset .pq) :=
-  let epoch := getCurrentEpoch post
-  if GENESIS_EPOCH < epoch then do
-    let attestingSets ← writeCircular (n := preset.ATTESTING_SET_EPOCHS)
-      (post.attestingSets (Nat.le_refl _)) (epoch - 1) (.empty (epoch - 1))
-    return { post with attestingSets := fun _ => attestingSets }
-  else return post
-
-/-- The upgraded state with its attesting sets, as `upgrade_to_pq` at spec 48c8fb1c7 writes them.
-
-WIP mirror of pq-fast/gloas-min-ring 48c8fb1c7.
-
-The epoch before the upgrade gets an empty set.
-
-The upgrade epoch and the next get their computed sets. -/
+/-- The upgraded state with the attesting sets of the upgrade epoch and the next, as
+`upgrade_to_pq` at spec 0272625d3 writes them. That of the epoch before stays empty, so that
+epoch is left to Heze (WIP mirror of pq-fast/gloas-min-ring 0272625d3). -/
 def upgradeAttestingSets (config : Config) (post : BeaconState preset .pq) :
     Except AccessorError (BeaconState preset .pq) := do
   let epoch := getCurrentEpoch post
-  let post ← writeUpgradePreviousSet post
   [epoch, ← liftArith (addChecked epoch 1)].foldlM (writeUpgradeAttestingSet config) post
 
 /-- Upgrade a Heze state whose consolidation entries are merged, applying the validator

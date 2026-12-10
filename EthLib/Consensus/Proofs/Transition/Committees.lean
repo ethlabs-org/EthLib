@@ -232,13 +232,15 @@ private theorem getActiveValidatorIndices_eq_range {post : Base.Fork}
   rw [filterMap_zipIdx_eq_range (isActiveValidatorAtFork post · epoch) _ (by simpa using le)]
   simp [isActiveAtFork]
 
-/-- Two states with the same ring of attesting sets read the same set (spec 48c8fb1c7). -/
+/-- Two states with the same fork epoch and the same ring of attesting sets read the same set.
+-/
 theorem getAttestingSet_eq_of_ring {post : Base.Fork} {other : BeaconState preset post}
     {pq : .pq ≤ fork} {pq' : .pq ≤ post}
+    (versions : other.forkVersions.epoch = state.forkVersions.epoch)
     (ring : other.attestingSets pq' = state.attestingSets pq) (epoch : Epoch) :
     getAttestingSet other pq' epoch = getAttestingSet state pq epoch := by
   unfold getAttestingSet
-  rw [ring]
+  rw [versions, ring]
 
 /-- Two states with the same membership in an epoch have the same active indices in it.
 

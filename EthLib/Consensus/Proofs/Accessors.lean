@@ -82,6 +82,9 @@ theorem getAttestingSet_epoch {state : BeaconState preset fork} {pq : .pq ≤ fo
     {epoch : Epoch} {attestingSet : AttestingSet preset}
     (readOk : getAttestingSet state pq epoch = .ok attestingSet) : attestingSet.epoch = epoch := by
   unfold getAttestingSet at readOk
+  split at readOk
+  · cases readOk
+    rfl
   simp only [bind, Except.bind] at readOk
   split at readOk
   · cases readOk
@@ -100,18 +103,18 @@ theorem AttestingSetsTagged.read_le {state : BeaconState preset fork}
     epoch.toNat ≤ (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 :=
   getAttestingSet_epoch readOk ▸ tagged pq epoch attestingSet readOk nonempty
 
-/-- A state keeps the window of the set epochs, given two facts.
+/-- A state keeps the window of the set epochs, given three facts.
 
-It has the same ring of sets, and its current epoch is no earlier. -/
+It has the same fork epoch and ring of sets, and its current epoch is no earlier. -/
 theorem AttestingSetsTagged.of_kept {state after : BeaconState preset fork}
+    (versions : after.forkVersions.epoch = state.forkVersions.epoch)
     (ring : after.attestingSets = state.attestingSets)
     (later : (getCurrentEpoch state).toNat ≤ (getCurrentEpoch after).toNat)
     (tagged : AttestingSetsTagged state) : AttestingSetsTagged after := by
   intro pq epoch attestingSet readOk nonempty
-  -- Since spec 48c8fb1c7 the read does not look at the fork epoch.
   have same : getAttestingSet after pq epoch = getAttestingSet state pq epoch := by
     unfold getAttestingSet
-    rw [ring]
+    rw [versions, ring]
   have := tagged pq epoch attestingSet (same ▸ readOk) nonempty
   omega
 
@@ -137,7 +140,7 @@ theorem SetsKept.getAttestingSet_eq {state after : BeaconState preset fork}
     (kept : SetsKept state after) (pq : .pq ≤ fork) (epoch : Epoch) :
     getAttestingSet after pq epoch = getAttestingSet state pq epoch := by
   unfold getAttestingSet
-  rw [kept.2]
+  rw [kept.1, kept.2]
 
 /-- The attesting sets of a state are well formed: the bundle that a run proves.
 
@@ -836,9 +839,11 @@ theorem getTotalActiveBalance_ne_indexOutOfRange {state : BeaconState preset for
     · cases same
     · -- `getAttestingSet` fails only on a stale set or an empty buffer.
       unfold getAttestingSet readCircular at read
+      by_cases early : getCurrentEpoch state < state.forkVersions.epoch
+      · simp [early, pure, Except.pure] at read
       by_cases zero : preset.ATTESTING_SET_EPOCHS = 0
-      · simp [zero, bind, Except.bind] at read
-      simp only [zero, ↓reduceDIte, bind, Except.bind] at read
+      · simp [early, zero, bind, Except.bind] at read
+      simp only [early, zero, ↓reduceIte, ↓reduceDIte, bind, Except.bind] at read
       split at read <;> simp_all [pure, Except.pure, throw, throwThe, MonadExceptOf.throw]
   | ok indices =>
     have none : indices.find? (state.validators.data.size ≤ ·.toNat) = none := by

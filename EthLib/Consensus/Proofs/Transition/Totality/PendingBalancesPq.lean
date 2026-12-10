@@ -12,7 +12,7 @@ Before PQ the bounds of `processPendingBalances_total_of_beforePq` suffice.
 
 From PQ a deposit can exit a new validator at once and book a refill.
 
-Its churn reads the attesting set of the current epoch.
+A consolidation can raise a frozen effective balance.
 
 So from PQ the step needs the bounds of `PendingBalancesPqInputs` as well.
 -/
@@ -25,9 +25,37 @@ open Base Uint64
 
 variable {preset : Preset} {fork : Base.Fork}
 
+/-- From Electra, the frozen raise keeps each effective balance within its largest one.
+
+It writes the least of the raised balance and the largest one of the same credentials. -/
+theorem capped_increaseFrozenEffectiveBalance (electra : .pectra ≤ fork)
+    {pq : .pq ≤ fork} {index : ValidatorIndex} {amount : Gwei} {s t : BeaconState preset fork}
+    (computed : increaseFrozenEffectiveBalance s pq index amount = .ok t)
+    (capped : EffectiveBalancesCapped s) : EffectiveBalancesCapped t := by
+  unfold increaseFrozenEffectiveBalance at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  split at computed
+  · cases computed
+  split at computed
+  · cases computed
+    exact capped
+  split at computed
+  · cases computed
+    exact capped
+  split at computed
+  · cases computed
+  obtain ⟨_, rfl⟩ := setValidator_ok computed
+  intro validator member
+  simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set] at member
+  rcases Array.mem_or_eq_of_mem_set member with old | rfl
+  · exact capped validator old
+  · refine UInt64.le_trans ?_ (withdrawalMaxEffectiveBalance_le_capBoundAt _)
+    simp only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte]
+    exact Std.min_le_right
+
 /-- From Electra, the pending consolidations keep each effective balance within its largest one.
 
-The transfers write only balances. -/
+The transfers write only balances, and each frozen raise stays within the cap. -/
 theorem capped_processPendingConsolidations (electra : .pectra ≤ fork)
     {s t : BeaconState preset fork}
     (computed : processPendingConsolidations s electra = .ok t)
@@ -45,6 +73,7 @@ theorem capped_processPendingConsolidations (electra : .pectra ≤ fork)
     (fun _ _ _ lowered raised holds validator member => by
       rw [increaseBalance_validators raised, decreaseBalance_validators lowered] at member
       exact holds validator member)
+    (fun _ _ raised holds => capped_increaseFrozenEffectiveBalance electra raised holds)
     (fun _ _ => trivial) passed).2 capped
   exact kept
 
@@ -78,24 +107,32 @@ structure PendingBalancesPqConstants (preset : Preset) (config : Config) : Prop 
   consolidation : 2 ≤ config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat
   /-- The first epoch an activation can take comes no later than the withdrawability delay. -/
   lookahead : preset.MAX_SEED_LOOKAHEAD.toNat + 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
+  /-- The largest PQ cap is below `2^63`, so a frozen raise fits beside the balances. -/
+  raiseRoom : (capMaxAt preset .pq).toNat < 2 ^ 63
+  /-- The caps are ordered, so from PQ every cap is at most the PQ one. -/
+  order : CapOrder preset
 
 /-- The mainnet preset and configuration have the PQ constants of the pending balances. -/
 theorem PendingBalancesPqConstants.mainnet :
     PendingBalancesPqConstants Preset.mainnet Config.mainnet where
   consolidation := by decide
   lookahead := by decide
+  raiseRoom := by decide
+  order := CapOrder.mainnet
 
 /-- The minimal preset and configuration have the PQ constants of the pending balances. -/
 theorem PendingBalancesPqConstants.minimal :
     PendingBalancesPqConstants Preset.minimal Config.minimal where
   consolidation := by decide
   lookahead := by decide
+  raiseRoom := by decide
+  order := CapOrder.minimal
 
 /-- The bounds that the pending balances need from PQ, beside those they need before PQ.
 
 They are the bounds of `processPendingDepositsPq_total` that the old premises do not give.
 
-They also hold constants of the preset and the configuration. -/
+They also hold the constants of the frozen raise. -/
 structure PendingBalancesPqInputs (config : Config) (state : BeaconState preset fork) : Prop where
   /-- The constants of the preset and the configuration. -/
   constants : PendingBalancesPqConstants preset config
@@ -105,18 +142,6 @@ structure PendingBalancesPqInputs (config : Config) (state : BeaconState preset 
   funded : balanceSum state + pendingDepositSum state < 2 ^ 63
   /-- The effective balances plus the amounts in the queue fit in 64 bits. -/
   summed : effectiveBalanceSum state + pendingDepositSum state < 2 ^ 64
-  /-- Each member of the attesting set of the current epoch is a position of the registry.
-
-  The churn of the deposits reads the total active balance at that epoch. -/
-  active : ∀ i ∈ getActiveValidatorIndices state (getCurrentEpoch state),
-    i.toNat < state.validators.data.size
-  /-- The attesting set of the current epoch is held. -/
-  held : AttestingSetHeld state (getCurrentEpoch state)
-  /-- The current epoch plus the withdrawability delay fits in 64 bits.
-
-  A new validator that the deposit does not register exits at once, at that epoch. -/
-  exitRoom :
-    (getCurrentEpoch state).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64
 
 /-- The PQ inputs from the state fields alone.
 
@@ -124,15 +149,11 @@ For a concrete preset and configuration, `decide` proves the constants. -/
 theorem PendingBalancesPqInputs.ofState {config : Config} {state : BeaconState preset fork}
     (funded : balanceSum state + pendingDepositSum state < 2 ^ 63)
     (summed : effectiveBalanceSum state + pendingDepositSum state < 2 ^ 64)
-    (active : ∀ i ∈ getActiveValidatorIndices state (getCurrentEpoch state),
-      i.toNat < state.validators.data.size)
-    (held : AttestingSetHeld state (getCurrentEpoch state))
-    (exitRoom :
-      (getCurrentEpoch state).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64)
     (constants : PendingBalancesPqConstants preset config :=
-      by exact ⟨by decide, by decide⟩) :
+      -- `constructor` reads the fields of `CapOrder`, so new fields need no change here.
+      by exact ⟨by decide, by decide, by decide, by constructor <;> decide⟩) :
     PendingBalancesPqInputs config state :=
-  ⟨constants, funded, summed, active, held, exitRoom⟩
+  ⟨constants, funded, summed⟩
 
 /-- At every fork, the pending deposits and then the pending consolidations succeed under bounds.
 
@@ -161,7 +182,7 @@ theorem processPendingBalances_total (config : Config) (checks : SignatureChecks
         consolidation.targetIndex.toNat < state.validators.data.size)
     (fits : (getCurrentEpoch state).toNat + 1 < 2 ^ 64)
     (finalized : state.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
-    -- From PQ, the bounds of the PQ deposits.
+    -- From PQ, the bounds of the PQ deposits and of the frozen raise.
     (pqInputs : .pq ≤ fork → PendingBalancesPqInputs config state) :
     ∃ after, processPendingBalances config checks state = .ok after ∧
       -- The state after it keeps the registry within its limit and one balance for each validator.
@@ -183,8 +204,7 @@ theorem processPendingBalances_total (config : Config) (checks : SignatureChecks
       consolidations⟩ :=
       processPendingDepositsPq_total config checks state pq
         (by simpa only [gloas, ↓reduceIte] using quotient electra) loaded matched sized scored
-        capped inputs.funded inputs.summed (churned electra) fits finalized inputs.active
-        inputs.held inputs.exitRoom
+        capped inputs.funded inputs.summed (churned electra) fits finalized
     -- The deposits raise the balances by at most the amounts they take from the queue.
     have sums : balanceSum deposited + pendingDepositSum deposited ≤
         balanceSum state + pendingDepositSum state := by
@@ -200,7 +220,7 @@ theorem processPendingBalances_total (config : Config) (checks : SignatureChecks
       exact processPendingDeposits_depositBalanceToConsume_le_of pqOk
     have epoch : getCurrentEpoch deposited = getCurrentEpoch state := by
       simp only [getCurrentEpoch, frame.toFrame.slot]
-    -- The consolidations move balance inside the registry.
+    -- The consolidations move balance inside the registry, and each frozen raise fits.
     obtain ⟨after, afterOk⟩ := processPendingConsolidations_total deposited electra matched'
       (by have := inputs.funded; omega)
       (by
@@ -210,6 +230,18 @@ theorem processPendingBalances_total (config : Config) (checks : SignatureChecks
         have := frame.toFrame.registryGrows
         omega)
       (by rw [epoch]; exact fits)
+      (fun _ validator member => by
+        refine ⟨capped' validator member, ?_⟩
+        -- From PQ each bound is at most the PQ cap, below `2^63`.
+        have maxLe : (capBoundAt preset fork validator).toNat ≤
+            (capMaxAt preset .pq).toNat := by
+          have := UInt64.le_iff_toNat_le.mp
+            (capBoundAt_le_capMaxAt inputs.constants.order fork validator)
+          have self : Fork.pq ≤ Fork.pq := by decide
+          simpa only [capMaxAt, pq, self, ↓reduceIte] using this
+        have := inputs.constants.raiseRoom
+        have := inputs.funded
+        omega)
     obtain ⟨registry, previous, current, scores, pending, churn, -⟩ :=
       processPendingConsolidations_fields afterOk
     have size := registry.size_eq

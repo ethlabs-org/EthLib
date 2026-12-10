@@ -138,31 +138,24 @@ def readCircular {α : Type} {n : UInt64} (buffer : Vector α n.toNat) (i : UInt
 
 /-! ## PQ attesting sets
 
-WIP mirror of pq-fast/gloas-min-ring [0272625d3], with `get_attesting_set` at [48c8fb1c7].
-
-The state holds the attesting sets of the previous, current and next epochs.
-
-Each sits at the position of its epoch modulo `ATTESTING_SET_EPOCHS`.
-
+WIP mirror of pq-fast/gloas-min-ring [0272625d3]. The state holds the attesting sets of the
+previous, current and next epochs, at the position of the epoch modulo `ATTESTING_SET_EPOCHS`.
 The attesting set of an epoch is its core and its orbit.
 
 [0272625d3]: https://github.com/ethlabs-org/consensus-specs/blob/0272625d3/specs/_features/pq/beacon-chain.md#new-get_attesting_set
-[48c8fb1c7]: https://github.com/ethlabs-org/consensus-specs/blob/48c8fb1c71d4adb504ce8b3e167662d6a0176be9/specs/_features/pq/beacon-chain.md#new-get_attesting_set
 -/
 
-/-- PQ `get_attesting_set`, at spec 48c8fb1c7 (WIP mirror of pq-fast/gloas-min-ring).
+/-- PQ `get_attesting_set`, at spec 0272625d3 (WIP mirror of pq-fast/gloas-min-ring
+0272625d3): the attesting set of an epoch.
 
-It returns the attesting set of an epoch.
+Before the upgrade no validator attests, so the set is empty.
 
-The state must hold the set of the epoch.
-
-The spec's assertion that the stored set has that epoch is an error here.
-
-The upgrade writes an empty set for the epoch before it, so that epoch reads as empty.
-
-A buffer of length zero is a division-by-zero error, as Python's `epoch % 0` is. -/
+From the upgrade epoch the state must hold the set of the epoch: the spec's assertion that the
+stored set has that epoch is an error here. A buffer of length zero is a division-by-zero
+error, as Python's `epoch % 0` is. -/
 def getAttestingSet (state : BeaconState preset fork) (pq : .pq ≤ fork) (epoch : Epoch) :
     Except AccessorError (AttestingSet preset) := do
+  if epoch < state.forkVersions.epoch then return .empty epoch
   let n := preset.ATTESTING_SET_EPOCHS
   let attestingSet ← readCircular (n := n) (state.attestingSets pq) epoch
   -- `assert attesting_set.epoch == epoch`

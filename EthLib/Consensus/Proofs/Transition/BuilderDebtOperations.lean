@@ -168,23 +168,12 @@ theorem BuilderDebtCovered.cancelProposerPayments {gloas : .glamsterdam ≤ fork
       (EthLib.Consensus.cancelProposerPayments state gloas proposer) =
       parentPaymentPosition state := rfl
   refine ⟨fun index => ?_, fun index builder found exited => ?_, fun parent found => ?_,
-    fun k later => ?_, fun early index builder found exited => ?_⟩
-  rotate_left 4
-  · have lower := pendingBuilderTotal_add_lateBidValue_cancelProposerPayments_le
-      (proposer := proposer) holds.parentFresh index
-    have := holds.exitedClearBeforePq early index builder found exited
-    omega
+    fun k later => ?_⟩
   · exact Nat.le_trans
       (pendingBuilderTotal_add_lateBidValue_cancelProposerPayments_le holds.parentFresh index)
       (holds.covered index)
-  · -- Cancelling keeps or empties each payment.
-    have lower := paymentsOwed_le_of_kept
-      (after := EthLib.Consensus.cancelProposerPayments state gloas proposer)
-      (state := state) (gloas := gloas) (fun position => by
-        rw [paymentAt_cancelProposerPayments]
-        split
-        · exact .inr rfl
-        · exact .inl rfl) index
+  · have lower := pendingBuilderTotal_add_lateBidValue_cancelProposerPayments_le
+      (proposer := proposer) holds.parentFresh index
     have := holds.exitedClear index builder found exited
     omega
   · rw [position] at found
@@ -418,17 +407,10 @@ private theorem BuilderDebtCovered.recordPaymentWeight (positive : preset.Paymen
     obtain ⟨_, sameOk⟩ := recordPaymentWeight_sameSlot computed
     simp [isAttestationSameSlot, getBlockRootAtSlot, equal, started, bind, Except.bind] at sameOk
   refine ⟨fun index => ?_, fun index builder found exited => ?_, fun parent found => ?_,
-    fun k later => ?_, fun early index builder found exited => ?_⟩
-  rotate_left 4
-  · rw [total, late]
-    exact holds.exitedClearBeforePq early index builder (by rwa [builders] at found) exited
+    fun k later => ?_⟩
   · rw [total, late, balance]
     exact holds.covered index
-  · -- Weight changes no withdrawal of a payment.
-    have same : paymentsOwed after gloas index = paymentsOwed state gloas index := by
-      unfold paymentsOwed
-      rw [recordPaymentWeight_withdrawals computed]
-    rw [same]
+  · rw [total, late]
     exact holds.exitedClear index builder (by rwa [builders] at found) exited
   · rw [position, parentAt] at found
     cases found

@@ -10,7 +10,6 @@ import EthLib.Consensus.Gossip.ProposerPreferences
 import EthLib.Consensus.Transition.Basic
 import EthLib.Consensus.Transition.Payload
 import EthLib.Consensus.Transition.Requests
-import EthLib.Consensus.Transition.Withdrawals
 
 /-!
 # Known answers through the compiled specification
@@ -222,30 +221,6 @@ def pqAttestingSetUpdate (root : System.FilePath) : IO Tally := do
     tally := tally.add case.toString ok
   return tally
 
-/-- The PQ withdrawal vectors of the minimal preset (pq-fast/gloas-min-ring 41b45ffff).
-
-Each case holds the state before and after one `process_withdrawals`.
-
-The step must give the bytes of the state after it, from the bytes of the state before it. -/
-def pqWithdrawals (root : System.FilePath) : IO Tally := do
-  let mut tally : Tally := {}
-  let dir := root / "tests/consensus/pq/minimal/pq/operations/withdrawals"
-  for case in ← caseDirs dir do
-    let pre ← IO.FS.readBinFile (case / "pre.ssz")
-    let post ← IO.FS.readBinFile (case / "post.ssz")
-    let ok := match pqState pre with
-      | some state =>
-        -- From Gloas the step takes no payload.
-        match Consensus.processWithdrawals state (by decide) fun before =>
-            absurd before (by decide) with
-        | .error _ => false
-        | .ok after => match Serialization.Ssz.SszType.serialize after with
-          | .ok bytes => bytes == post
-          | .error _ => false
-      | none => false
-    tally := tally.add case.toString ok
-  return tally
-
 /-- PQ `verify_execution_payload_envelope_signature`, with the real signature checks. -/
 def pqEnvelopeSignature (root : System.FilePath) : IO Tally :=
   pqSignatureCases root "execution_payload_envelope" fun pre signed => do
@@ -347,5 +322,4 @@ public def main (args : List String) : IO UInt32 := do
   let g ← KnownAnswers.report "pq-ptc-message-signature" (KnownAnswers.pqPtcMessageSignature root)
   let h ← KnownAnswers.report "pq-proposer-preferences-signature"
     (KnownAnswers.pqProposerPreferencesSignature root)
-  let i ← KnownAnswers.report "pq-withdrawals" (KnownAnswers.pqWithdrawals root)
-  return if a && b && c && d && e && f && g && h && i then 0 else 1
+  return if a && b && c && d && e && f && g && h then 0 else 1

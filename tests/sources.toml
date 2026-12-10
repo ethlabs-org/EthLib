@@ -44,7 +44,7 @@ directories = [
 
 # The PQ fork of the consensus specification, whose PQ known answers EthLib wrote.
 [repositories."ethlabs-org/consensus-specs"]
-commit = "41b45ffffa9efe0e78d2e41a3bf4794c7d0dccee"
+commit = "b46f3d41e616ac5375f90184a0a934905f3b2d86"
 directories = ["tests/consensus/pq"]
 
 [repositories."ethereum/beacon-APIs"]
