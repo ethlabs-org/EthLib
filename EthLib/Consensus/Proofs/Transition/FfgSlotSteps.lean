@@ -42,9 +42,9 @@ private theorem advanceSlotAcross_justification {forked after : ForkedBeaconStat
     ∃ cached justified : BeaconState preset forked.fork,
       processJustificationAndFinalization cached = .ok justified ∧
       getCurrentEpoch cached = getCurrentEpoch forked.state ∧
-      getActiveValidatorIndices cached = getActiveValidatorIndices forked.state ∧
+      justificationVoters cached = justificationVoters forked.state ∧
       balanceAt cached = balanceAt forked.state ∧
-      targetIndices cached = targetIndices forked.state ∧
+      justificationTargetIndices cached = justificationTargetIndices forked.state ∧
       -- It also has its current justified checkpoint and its bits of justification.
       cached.currentJustifiedCheckpoint = forked.state.currentJustifiedCheckpoint ∧
       cached.justificationBits = forked.state.justificationBits ∧
@@ -73,20 +73,25 @@ private theorem advanceSlotAcross_justification {forked after : ForkedBeaconStat
     unfold targetIndices
     simp only [altair, ↓reduceDIte]
     rfl
+  -- The cache also preserves the epoch-tagged set used by the PQ target filter.
+  have counted : justificationTargetIndices (writes.apply state) = justificationTargetIndices state := by
+    funext epoch
+    unfold justificationTargetIndices
+    rw [targets]
   -- Caching the roots changes neither the registry, nor the flags, nor the slot.
   --
   -- So the stake and the target votes that justification reads are those of the state of the run.
-  exact ⟨_, justified, justifiedOk, rfl, rfl, rfl, targets, rfl, rfl,
+  exact ⟨_, justified, justifiedOk, rfl, rfl, rfl, counted, rfl, rfl,
     current.trans frame.currentJustified, bits.trans frame.justificationBits,
     finalized.trans frame.finalized⟩
 
 /-- From Altair, the slot step of a run at the last slot of an epoch justifies it, by honest votes.
 
-Honest validators with two thirds of the active stake must count for the target.
+Honest validators with two thirds of the voter stake must count for the target.
 
 The newest bit of justification is then set, after the upgrades now due.
 
-The active stake is that of the current epoch, with effective balances, before the step.
+Use the current core stake at PQ and the current active stake before PQ.
 
 The epoch must be past the first two, so that justification runs. -/
 theorem advanceSlotAcross_justifiesCurrent {forked after : ForkedBeaconState preset}
@@ -96,11 +101,11 @@ theorem advanceSlotAcross_justifiesCurrent {forked after : ForkedBeaconState pre
     {honest : Finset ValidatorIndex}
     -- Every target index that justification counts for the epoch must include the honest set.
     (counted : ∀ indices,
-      targetIndices forked.state (getCurrentEpoch forked.state) = .ok indices →
+      justificationTargetIndices forked.state (getCurrentEpoch forked.state) = .ok indices →
         honest ⊆ indices.toFinset)
-    -- The active stake is that of the current epoch, with effective balances, before the step.
+    -- Use the current core stake at PQ and the current active stake before PQ.
     (quorum : 2 * stake (fun index => balanceAt forked.state index.toNat)
-        (getActiveValidatorIndices forked.state (getCurrentEpoch forked.state)).toFinset ≤
+        (justificationVoters forked.state (getCurrentEpoch forked.state)).toFinset ≤
       3 * stake (fun index => balanceAt forked.state index.toNat) honest) :
     after.state.justificationBits.bits[0] = true ∧
       after.state.currentJustifiedCheckpoint.epoch = getCurrentEpoch forked.state := by
@@ -121,7 +126,7 @@ A fork may start between them, so the two states before the steps may be at diff
 
 Between the two steps the current justified checkpoint and the bits of justification stay.
 
-At each step, honest validators with two thirds of the active stake count for the target.
+At each step, honest validators with two thirds of that epoch's voter stake count for the target.
 
 The first epoch must be past the first two, so that justification runs.
 
@@ -138,10 +143,10 @@ theorem advanceSlotAcross_finalizesTwoEpochs
     -- The first epoch must be past the first two, so that justification runs.
     (late : GENESIS_EPOCH + 1 < getCurrentEpoch first.state)
     (firstCounted : ∀ indices,
-      targetIndices first.state (getCurrentEpoch first.state) = .ok indices →
+      justificationTargetIndices first.state (getCurrentEpoch first.state) = .ok indices →
         firstHonest ⊆ indices.toFinset)
     (firstQuorum : 2 * stake (fun index => balanceAt first.state index.toNat)
-        (getActiveValidatorIndices first.state (getCurrentEpoch first.state)).toFinset ≤
+        (justificationVoters first.state (getCurrentEpoch first.state)).toFinset ≤
       3 * stake (fun index => balanceAt first.state index.toNat) firstHonest)
     -- Between the two steps the current justified checkpoint and the bits of justification stay.
     (justifiedKept :
@@ -151,10 +156,10 @@ theorem advanceSlotAcross_finalizesTwoEpochs
     (secondAdvanced : advanceSlotAcross config checks second = .ok secondAfter)
     (secondLast : (second.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0)
     (secondCounted : ∀ indices,
-      targetIndices second.state (getCurrentEpoch second.state) = .ok indices →
+      justificationTargetIndices second.state (getCurrentEpoch second.state) = .ok indices →
         secondHonest ⊆ indices.toFinset)
     (secondQuorum : 2 * stake (fun index => balanceAt second.state index.toNat)
-        (getActiveValidatorIndices second.state (getCurrentEpoch second.state)).toFinset ≤
+        (justificationVoters second.state (getCurrentEpoch second.state)).toFinset ≤
       3 * stake (fun index => balanceAt second.state index.toNat) secondHonest) :
     secondAfter.state.finalizedCheckpoint = firstAfter.state.currentJustifiedCheckpoint ∧
       secondAfter.state.finalizedCheckpoint.epoch = getCurrentEpoch first.state ∧

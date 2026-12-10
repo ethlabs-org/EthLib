@@ -72,6 +72,12 @@ Before PQ, each of these sets is still the active set.
 - `counted_quorumVoter` and `processJustificationAndFinalization_exists_voter` use the unslashed voters of the two recent cores.
 - `weighJustificationAndFinalization_of_honest` and `processJustificationAndFinalization_justifiesCurrent` require two thirds of current core stake among counted votes.
 - `processJustificationAndFinalization_finalizesTwoEpochs` requires that quorum in each epoch's own core.
+- `advanceSlotAcross_justification` preserves the target epoch's core filter when the slot step caches block roots (r1017a, spec `613c2731b`).
+- `advanceSlotAcross_justifiesCurrent` uses the counted votes and quorum of the pre-step state.
+- `advanceSlotAcross_finalizesTwoEpochs` uses each pre-step state's own epoch and fork, even across an upgrade.
+  With 32 ETH of core and 64 ETH of orbit, orbit-only votes meet the old threshold (192 ≥ 192) but miss the core threshold after the floor (3 < 64).
+- `plausible_liveness_beacon` already requires both steps before Gloas, where these reads reduce to the active set and the unfiltered target participants.
+- `justification_eq` uses the unchanged ring entries and balances when moving a state within an epoch; the unrealized-checkpoint conclusion stays the same.
 - `processJustificationAndFinalization_justifies` and `advanceSlot_justifies` require each included voter to belong to the target epoch's core at PQ, even when that epoch is the previous one.
 - `EnoughStake` and the terminal floor use `justificationKeys`, the keys of the current core at PQ and the current active set before PQ.
 - `quorum_count` and `view_quorum_count` compare the counted keys against that same denominator. The order of realized justified checkpoints does not depend on which voters justify them.
