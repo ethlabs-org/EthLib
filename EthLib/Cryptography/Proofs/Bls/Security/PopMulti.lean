@@ -1,6 +1,6 @@
 module
 
-public import EthLib.Cryptography.Proofs.Bls.Security.PopGame
+public import EthLib.Cryptography.Proofs.Bls.Security.PopBound
 public import EthLib.Cryptography.Proofs.Bls.Security.MultiKey
 
 /-!
@@ -81,7 +81,7 @@ def multiRun (adversary : MultiAdversary n G₁ G₂ M) (pks : Fin n → G₁) (
 def honestProofs (g₁ : G₁) (a : Fin n → F) : OracleComp (MultiSpec n M G₁ G₂) (Fin n → G₂) :=
   -- A proof of possession of the key `a j • g1` is `a j • H'(a j • g1)`.
   (fun hs (j : Fin n) => hs[j.val]?.getD 0) <$> (List.finRange n).mapM fun j =>
-    (a j • ·) <$> query (spec := MultiSpec n M G₁ G₂) (.inr (.inr (a j • g₁)))
+    (fun z : G₂ => a j • z) <$> query (spec := MultiSpec n M G₁ G₂) (.inr (.inr (a j • g₁)))
 
 /-- The run of the game under the secret keys `a`, from the empty state.
 
@@ -141,7 +141,7 @@ def guessProofs (g₁ : G₁) (i : Fin n) (b : Fin n → F) (proof : G₂) :
     OracleComp (MultiSpec n M G₁ G₂) (Fin n → G₂) :=
   (fun hs (j : Fin n) => hs[j.val]?.getD 0) <$> (List.finRange n).mapM fun j =>
     if j = i then pure proof
-    else (b j • ·) <$> query (spec := MultiSpec n M G₁ G₂) (.inr (.inr (b j • g₁)))
+    else (fun z : G₂ => b j • z) <$> query (spec := MultiSpec n M G₁ G₂) (.inr (.inr (b j • g₁)))
 
 variable (F) [NeZero n]
 
@@ -458,7 +458,7 @@ private theorem setup_evalDistEq (g₁ : G₁) (g₂ : G₂) (i : Fin n) (b : Fi
         (Security.MultiState.init, (fun _ => none, 0)) := by
   -- The game's hash of `a • g1` draws the scalar `t`.
   have h1 : (simulateQ (viewImpl g₂ (Function.update b i a))
-      (query (spec := MultiSpec n M G₁ G₂) (.inr (.inr (a • g₁))) >>= fun h =>
+      (query (spec := MultiSpec n M G₁ G₂) (.inr (.inr (a • g₁))) >>= fun h : G₂ =>
         guessProofs g₁ i b (a • h) >>= K)).run (Security.MultiState.init, (fun _ => none, 0)) =
       $ᵗ F >>= fun t => (simulateQ (viewImpl g₂ (Function.update b i a))
         (guessProofs g₁ i b (a • t • g₂) >>= K)).run
@@ -467,7 +467,8 @@ private theorem setup_evalDistEq (g₁ : G₁) (g₂ : G₂) (i : Fin n) (b : Fi
     simp only [simulateQ_HasQuery_query]
     change ((fun z => (z.1, (Security.MultiState.init, z.2))) <$>
       viewHash g₂ (a • g₁) ((fun _ => none, 0) : (G₁ → Option F) × ℕ)) >>= _ = _
-    simp only [viewHash, bind_map_left]
+    simp only [viewHash, Functor.map_map]
+    rw [bind_map_left]
     rfl
   rw [← h1]
   -- Split the keys at `i`; every other key proves in the guess as it does in the game.
@@ -477,9 +478,10 @@ private theorem setup_evalDistEq (g₁ : G₁) (g₂ : G₂) (i : Fin n) (b : Fi
   have hpre : ∀ j ∈ pre, j ≠ i := fun j hj => hnd.2.2 j hj i (by simp)
   have hpost : ∀ j ∈ post, j ≠ i := fun j hj h => hnd.2.1.1 (h ▸ hj)
   have hstep : ∀ l : List (Fin n), (∀ j ∈ l, j ≠ i) → ∀ proof : G₂,
-      (l.mapM fun j => if j = i then pure proof
-        else (b j • ·) <$> query (spec := MultiSpec n M G₁ G₂) (.inr (.inr (b j • g₁)))) =
-      l.mapM fun j => (Function.update b i a j • ·) <$>
+      (l.mapM (m := OracleComp (MultiSpec n M G₁ G₂)) fun j => if j = i then pure proof
+        else (fun z : G₂ => b j • z) <$>
+          query (spec := MultiSpec n M G₁ G₂) (.inr (.inr (b j • g₁)))) =
+      l.mapM fun j => (fun z : G₂ => Function.update b i a j • z) <$>
         query (spec := MultiSpec n M G₁ G₂) (.inr (.inr (Function.update b i a j • g₁))) := by
     intro l hl proof
     induction l with
@@ -494,5 +496,132 @@ private theorem setup_evalDistEq (g₁ : G₁) (g₂ : G₂) (i : Fin n) (b : Fi
   -- The hash of `a • g1` moves past the keys before `i`.
   exact (run_viewImpl_mapM_query_comm g₂ (Function.update b i a) (a • g₁)
     (Function.update b i a) (fun j => Function.update b i a j • g₁) pre _ _).symm
+
+omit [DecidableEq M] [AddCommGroup G₁] [Module F G₁] in
+/-- The key table with the honest key alone, read as a map. -/
+private theorem keyView_withKey (pk : G₁) (t : F) :
+    keyView (⟨[(pk, t)], [], 1⟩ : Security.State F G₁) =
+      (Function.update (fun _ => none) pk (some t), 1) := by
+  refine Prod.ext (funext fun y => ?_) rfl
+  by_cases hy : y = pk
+  · subst hy
+    simp [keyView, lookup]
+  · simp [keyView, lookup, Function.update_of_ne hy, Ne.symm hy]
+
+/-! ## The bound against `n` keys -/
+
+/-- What a run of the game for one key shows: the output, the signed messages, both counts. -/
+private def oneShow (w : Output G₁ G₂ M × State F G₁ M) : Output G₁ G₂ M × List M × ℕ × ℕ :=
+  (w.1, w.2.msg.signed, w.2.msg.calls, w.2.key.calls)
+
+/-- What a run of the game against `n` keys shows for key `i`. -/
+private def multiShow (i : Fin n) (y : Output G₁ G₂ M × MultiState n F G₁ M) :
+    Output G₁ G₂ M × List M × ℕ × ℕ :=
+  (y.1, y.2.signedBy i, y.2.msg.calls, y.2.key.calls)
+
+/-- What a run on the map shows for key `i`. -/
+private def viewShow (i : Fin n) (w : Output G₁ G₂ M × ViewState n F G₁ M) :
+    Output G₁ G₂ M × List M × ℕ × ℕ :=
+  (w.1, (w.2.1.signed.filter (·.1 = i)).map Prod.snd, w.2.1.calls, w.2.2.2)
+
+variable (F) in
+/-- The run of the guess against the key `a • g1`, after the game's hash of that key. -/
+private def guessRunAt (scheme : Scheme G₁ G₂) (adversary : MultiAdversary n G₁ G₂ M) (a : F) :
+    ProbComp (Output G₁ G₂ M × List M × ℕ × ℕ) :=
+  $ᵗ F >>= fun t => oneShow <$> (simulateQ (impl scheme.g₂ a)
+    (run (adversary.guess F scheme.g₁) (a • scheme.g₁) (a • (t • scheme.g₂)))).run
+      (State.withKey (a • scheme.g₁) t)
+
+/-- The run of the guess has the law of the game against `n` keys, read for a uniform key `i`.
+
+Key `i` has the secret `a`, and the other keys uniform secrets. -/
+private theorem guessRunAt_evalDistEq (scheme : Scheme G₁ G₂)
+    (adversary : MultiAdversary n G₁ G₂ M) (a : F) :
+    guessRunAt F scheme adversary a =ᵈ ($ᵗ (Fin n) >>= fun i => $ᵗ (Fin n → F) >>= fun b =>
+      multiShow i <$> multiRunAt scheme adversary (Function.update b i a)) := by
+  -- The guess's run is the game's run on the map, after the draw of the honest key's scalar.
+  have e1 : guessRunAt F scheme adversary a = $ᵗ F >>= fun t => $ᵗ (Fin n) >>= fun i =>
+      $ᵗ (Fin n → F) >>= fun b => viewShow i <$>
+        (simulateQ (viewImpl scheme.g₂ (Function.update b i a))
+          (guessProofs scheme.g₁ i b (a • t • scheme.g₂) >>=
+            multiRun adversary fun j => Function.update b i a j • scheme.g₁)).run
+          (Security.MultiState.init,
+            (Function.update (fun _ => none) (a • scheme.g₁) (some t), 1)) := by
+    unfold guessRunAt
+    refine bind_congr fun t => ?_
+    rw [run_impl_guess, map_bind]
+    refine bind_congr fun i => ?_
+    rw [map_bind]
+    refine bind_congr fun b => ?_
+    rw [Functor.map_map, ← keyView_withKey]
+    change (viewShow i ∘ Prod.map id MultiState.view) <$> _ = _
+    rw [← Functor.map_map, map_view_run]
+    rfl
+  rw [e1]
+  -- Draw the guess and the other keys before the scalar.
+  refine (EvalDistEq.bind_bind_swap _ _ _).trans (EvalDistEq.bind_right _ fun i => ?_)
+  refine (EvalDistEq.bind_bind_swap _ _ _).trans (EvalDistEq.bind_right _ fun b => ?_)
+  have e2 : multiShow i <$> multiRunAt scheme adversary (Function.update b i a) =
+      viewShow i <$> (simulateQ (viewImpl scheme.g₂ (Function.update b i a))
+        (honestProofs scheme.g₁ (Function.update b i a) >>=
+          multiRun adversary fun j => Function.update b i a j • scheme.g₁)).run
+        (Security.MultiState.init, (fun _ => none, 0)) := by
+    unfold multiRunAt
+    change (viewShow i ∘ Prod.map id MultiState.view) <$> _ = _
+    rw [← Functor.map_map, map_view_run]
+    rfl
+  have h3 := EvalDistEq.map_congr (viewShow i) (setup_evalDistEq scheme.g₁ scheme.g₂ i b a
+    (multiRun adversary fun j => Function.update b i a j • scheme.g₁))
+  rw [map_bind] at h3
+  rw [e2]
+  exact h3
+
+variable (F)
+
+/-- A forger against `n` keys wins at most `n` times as often as its guess against one key. -/
+theorem multiForgeAdvantage_le (scheme : Scheme G₁ G₂) (adversary : MultiAdversary n G₁ G₂ M) :
+    multiForgeAdvantage F scheme adversary ≤
+      n * forgeAdvantage F scheme (adversary.guess F scheme.g₁) := by
+  have hforge : forgeAdvantage F scheme (adversary.guess F scheme.g₁) =
+      prEvent ($ᵗ F >>= fun a => (fun z => wins scheme (a • scheme.g₁) z.2.1 z.1 = true) <$>
+        guessRunAt F scheme adversary a) := by
+    let : MeasurableSpace F := ⊤
+    rw [forgeAdvantage_eq_lintegral, prEvent_bind_eq_lintegral_of_discrete]
+    refine MeasureTheory.lintegral_congr fun a => ?_
+    rw [guessRunAt, map_bind, prEvent_bind_eq_lintegral_of_discrete]
+    refine MeasureTheory.lintegral_congr fun t => ?_
+    rw [Functor.map_map]
+    rfl
+  rw [hforge]
+  exact Security.prEvent_multi_le_mul_guess_of_evalDistEq (multiRunAt scheme adversary)
+    (guessRunAt F scheme adversary) multiShow (guessRunAt_evalDistEq scheme adversary)
+    (fun k y => multiWins scheme k y.2 y.1)
+    (fun a z => wins scheme (a • scheme.g₁) z.2.1 z.1 = true) fun _ _ hy => hy
+
+/-- The guess makes as many hash calls as the forger against `n` keys. -/
+theorem hashCallBound_guess (scheme : Scheme G₁ G₂) (adversary : MultiAdversary n G₁ G₂ M)
+    {q qK : ℕ} (hq : MultiHashCallBound F scheme adversary q qK) :
+    HashCallBound F scheme (adversary.guess F scheme.g₁) q qK := by
+  intro z hz
+  unfold experiment at hz
+  rw [mem_support_bind_iff] at hz
+  obtain ⟨a, -, hz⟩ := hz
+  rw [mem_support_bind_iff, StateT.run_bind, keyHash_run_init, bind_map_left] at hz
+  obtain ⟨⟨w, st⟩, hp, hz⟩ := hz
+  rw [mem_support_bind_iff] at hp
+  obtain ⟨t, -, hp⟩ := hp
+  simp only [support_pure, Set.mem_singleton_iff] at hz
+  subst hz
+  show st.msg.calls ≤ q ∧ st.key.calls ≤ qK
+  -- The run shows its counts, which a run against `n` keys also shows.
+  have hshow : oneShow (w, st) ∈ support (guessRunAt F scheme adversary a) := by
+    rw [guessRunAt, mem_support_bind_iff]
+    exact ⟨t, by simp, by rw [support_map]; exact ⟨(w, st), hp, rfl⟩⟩
+  rw [support_eq_of_evalDistEq (guessRunAt_evalDistEq scheme adversary a)] at hshow
+  simp only [mem_support_bind_iff, support_map, Set.mem_image] at hshow
+  obtain ⟨i, -, b, -, y, hy, hyz⟩ := hshow
+  obtain ⟨h1, h2⟩ := hq _ y hy
+  simp only [multiShow, oneShow, Prod.mk.injEq] at hyz
+  exact ⟨by rw [← hyz.2.2.1]; exact h1, by rw [← hyz.2.2.2]; exact h2⟩
 
 end EthLib.Cryptography.Bls.Security.Pop
