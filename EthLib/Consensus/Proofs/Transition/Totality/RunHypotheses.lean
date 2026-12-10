@@ -355,9 +355,30 @@ def DrawsEnd (config : Config) (checks : SignatureChecks) (forked : ForkedBeacon
     ((reached.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot reached.state = .ok cached → EpochDrawsEnd config checks cached) ∧
     -- The upgrades due at the next slot read the states they pass through.
+    --
+    -- The upgrade to PQ is not among them: a run reads its success from `PqUpgradesOk`.
+    ∀ advanced, advanceSlot config checks reached.state = .ok advanced →
+      ∀ upgrading, UpgradesPass config checks ⟨reached.fork, advanced⟩ upgrading →
+        upgradeDue config upgrading = true → upgrading.fork ≠ .hegota → UpgradeDrawsEnd upgrading
+
+/-- `DrawsEnd` with the draws of the upgrade to PQ as well.
+
+It implies `DrawsEnd`, for callers that state the draws of every upgrade. -/
+def DrawsEndAll (config : Config) (checks : SignatureChecks) (forked : ForkedBeaconState preset)
+    (count : Nat) : Prop :=
+  ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
+    ((reached.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+      ∀ cached, processSlot reached.state = .ok cached → EpochDrawsEnd config checks cached) ∧
     ∀ advanced, advanceSlot config checks reached.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨reached.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true → UpgradeDrawsEnd upgrading
+
+/-- The draws of every upgrade include those of every upgrade but the one to PQ. -/
+theorem DrawsEndAll.drawsEnd {forked : ForkedBeaconState preset} {count : Nat}
+    (draws : DrawsEndAll config checks forked count) : DrawsEnd config checks forked count :=
+  fun steps lt reached advanced =>
+    ⟨(draws steps lt reached advanced).1, fun next ok upgrading pass due _ =>
+      (draws steps lt reached advanced).2 next ok upgrading pass due⟩
 
 /-- Each state from Gloas that a run of slots reaches before its end is sized, so it has a root.
 
@@ -459,7 +480,7 @@ theorem DrawsAtCap.drawsEnd {forked : ForkedBeaconState preset} {count : Nat}
     (fits : ∀ fork, DrawFits preset fork) (draws : DrawsAtCap config checks forked count) :
     DrawsEnd config checks forked count := fun steps lt reached advanced =>
   ⟨fun last cached ok => ((draws steps lt reached advanced).1 last cached ok).drawsEnd (fits _),
-    fun next ok upgrading pass due =>
+    fun next ok upgrading pass due _ =>
       ((draws steps lt reached advanced).2 next ok upgrading pass due).drawsEnd fits⟩
 
 /-! ## The signers of the first two epochs -/
