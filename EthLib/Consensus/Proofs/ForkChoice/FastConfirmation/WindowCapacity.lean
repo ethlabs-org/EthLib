@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Basic
 public import EthLib.Consensus.Proofs.Transition.Totality.PtcWindow
 public import EthLib.Consensus.Proofs.Transition.AttestingSetsSized
 public import EthLib.Consensus.Proofs.ForkChoice.CheckpointAncestry
+public import EthLib.Consensus.Proofs.ForkChoice.VoterTurnover
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 
 /-!
@@ -246,5 +247,52 @@ theorem Store.Reachable.attestingSetsSized_of_blockState_of_last {checks : Signa
     AttestingSetsSized config state :=
   reachable.attestingSetsSized_of_blockState imported
     (fun next scheduled => by rw [last] at scheduled; cases scheduled) anchorSized held
+
+/-- A receiver's window, from the slot after its parent to the slot before the current one, with the
+current slot at most two epochs past the parent's, spans at most `3 · SLOTS_PER_EPOCH − 2` slots. -/
+theorem windowWithin_of_receiver {parentSlot first current finish : Slot}
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    (firstOk : Uint64.addChecked parentSlot 1 = .ok first)
+    (finishOk : Uint64.subChecked current 1 = .ok finish)
+    (near : (computeEpochAtSlot preset current).toNat ≤
+      (computeEpochAtSlot preset parentSlot).toNat + 2) :
+    WindowWithin (3 * preset.SLOTS_PER_EPOCH.toNat - 2) first finish := by
+  unfold WindowWithin
+  obtain ⟨-, firstEq⟩ := Uint64.addChecked_ok_iff.mp firstOk
+  obtain ⟨atLeast, finishEq⟩ := Uint64.subChecked_ok_iff.mp finishOk
+  simp only [computeEpochAtSlot, UInt64.toNat_div] at near
+  simp only [UInt64.toNat_one] at firstEq finishEq atLeast
+  set k := preset.SLOTS_PER_EPOCH.toNat
+  -- The current slot is below the end of its epoch, and the parent's epoch starts at or before it.
+  have below : current.toNat < current.toNat / k * k + k := Nat.lt_div_mul_add positive
+  have start : parentSlot.toNat / k * k ≤ parentSlot.toNat := Nat.div_mul_le_self _ _
+  have ends : current.toNat / k * k ≤ parentSlot.toNat / k * k + 2 * k := by
+    have := Nat.mul_le_mul_right k near
+    rwa [Nat.add_mul] at this
+  omega
+
+/-- A store's receiver window, from the slot after the parent to the slot before the store's, with
+the store's epoch at most two epochs past the parent's, spans at most `3 · SLOTS_PER_EPOCH − 2`
+slots, so it reads at most that many times its per-slot bound. -/
+theorem Store.windowWithin_of_receiver {parentSlot first current finish : Slot} {epoch : Epoch}
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    (currentOk : store.getCurrentSlot config = .ok current)
+    (epochOk : store.getCurrentStoreEpoch config = .ok epoch)
+    (near : epoch.toNat ≤ (computeEpochAtSlot preset parentSlot).toNat + 2)
+    (firstOk : Uint64.addChecked parentSlot 1 = .ok first)
+    (finishOk : Uint64.subChecked current 1 = .ok finish) :
+    WindowWithin (3 * preset.SLOTS_PER_EPOCH.toNat - 2) first finish := by
+  rw [Store.getCurrentStoreEpoch_eq currentOk epochOk] at near
+  exact _root_.EthLib.Consensus.windowWithin_of_receiver positive firstOk finishOk near
+
+/-- A window within `n` slots whose slots each read at most `k` members reads at most `k · n`. -/
+theorem Store.card_getCommitteesBetweenSlots_le_of_within {head : Root} {first finish : Slot}
+    {members : Std.TreeSet ValidatorIndex} {k n : ℕ} (within : WindowWithin n first finish)
+    (perSlot : ∀ slot, first ≤ slot → slot ≤ finish → ∀ committee,
+      store.getSlotCommittee config head slot = .ok committee → committee.toList.toFinset.card ≤ k)
+    (read : store.getCommitteesBetweenSlots config head first finish = .ok members) :
+    members.toList.toFinset.card ≤ k * n :=
+  (Store.card_getCommitteesBetweenSlots_le perSlot read).trans
+    (Nat.mul_le_mul_left _ (by unfold WindowWithin at within; omega))
 
 end EthLib.Consensus
