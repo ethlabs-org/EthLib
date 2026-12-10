@@ -320,14 +320,15 @@ theorem retained_local_replay
     (w : Validator) (final : y.state.validators.data[i]? = some w)
     (active : (getCurrentEpoch y.state).toNat < w.exitEpoch.toNat) :
     tail.balanceEvents ((getCurrentEpoch y.state).toNat - 1) = .ok events ∧
-      ∀ {m : ForkedBeaconState preset} (_rest : Run config checks m y) (v : Validator),
-        m.state.validators.data[i]? = some v →
+      ∀ {m : ForkedBeaconState preset} (_rest : Run config checks m y),
+        (∀ heze : .hegota ≤ m.fork, m.fork < .pq → RegisteredValidatorsEligible m.state heze) →
+        ∀ v : Validator, m.state.validators.data[i]? = some v →
         (getCurrentEpoch y.state).toNat - 1 + 1 < v.exitEpoch.toNat := by
   constructor
   · rw [← balanceEvents_eq_of_endpoint_le tail endpoint (by omega)]
     exact replayed
-  · intro m rest v found
-    have cutoff := prefix_exit_gt_of_endpoint rest v w found final active
+  · intro m rest eligible v found
+    have cutoff := prefix_exit_gt_of_endpoint rest (fun _ => eligible) v w found final active
     omega
 private theorem Stop.selected_local_replay
     {tail : Run config checks x y} (stop : Stop tail i)
@@ -336,14 +337,15 @@ private theorem Stop.selected_local_replay
     (endpoint : (getCurrentEpoch stop.state.state).toNat ≤ high + 1)
     (replayed : stop.pre.balanceEvents high = .ok events) :
     stop.pre.balanceEvents (getCurrentEpoch stop.state.state).toNat = .ok events ∧
-      ∀ {m : ForkedBeaconState preset} (_rest : Run config checks m stop.state)
-        (v : Validator), m.state.validators.data[i]? = some v →
+      ∀ {m : ForkedBeaconState preset} (_rest : Run config checks m stop.state),
+        (∀ heze : .hegota ≤ m.fork, m.fork < .pq → RegisteredValidatorsEligible m.state heze) →
+        ∀ v : Validator, m.state.validators.data[i]? = some v →
         (getCurrentEpoch stop.state.state).toNat + 1 < v.exitEpoch.toNat := by
   constructor
   · rw [← balanceEvents_eq_of_endpoint_le stop.pre endpoint (by omega)]
     exact replayed
-  · intro m rest v found
-    exact stop.selected_prefix_exit_gt chosen rest v found
+  · intro m rest eligible v found
+    exact stop.selected_prefix_exit_gt chosen rest (fun _ => eligible) v found
       (getCurrentEpoch_succ_lt_farFuture twoSlots stop.state.state)
 /-- The effective balance of a key reached from genesis is at most its bound, at every fork.
 
@@ -1615,26 +1617,10 @@ theorem adjacent_decrease_step
         by simp only [Run.append, split], offset, found, next⟩
     · exact ⟨m, n, pre, step, Run.nil, j - pre.balancePath.length,
         rfl, by omega, latest.2.1, latest.2.2⟩
-/-- The upgrade to PQ keeps the effective balance at every registry position.
-
-It writes only the epochs of each validator. -/
-private theorem effectiveAt_upgradeToPq_of_ok {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) (i : Nat) :
-    effectiveAt ⟨.pq, post⟩ i = effectiveAt ⟨.hegota, pre⟩ i := by
-  have computed := upgradeToPq_validators ok
-  have sizes := (computeValidators_spec computed).1
-  by_cases inside : i < pre.validators.data.size
-  · have kept := (computeValidators_kept computed i inside (sizes ▸ inside)).2.2.1
-    simp [effectiveAt, Array.getElem?_eq_getElem inside,
-      Array.getElem?_eq_getElem (sizes ▸ inside : i < post.validators.data.size), kept]
-  · have outside : post.validators.data.size ≤ i := by omega
-    simp [effectiveAt, Array.getElem?_eq_none outside,
-      Array.getElem?_eq_none (Nat.le_of_not_lt inside)]
-
 /-- From Electra, one upgrade keeps the effective balance at every registry position. -/
 private theorem effectiveAt_upgradeNext_of_electra {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}} (electra : .pectra ≤ s.fork)
-    (ok : upgradeNext config checks s = .ok t) (i : Nat) :
+    (early : t.val.fork < .pq) (ok : upgradeNext config checks s = .ok t) (i : Nat) :
     effectiveAt t.val i = effectiveAt s i := by
   obtain ⟨fork, state⟩ := s
   cases fork <;>
@@ -1647,22 +1633,24 @@ private theorem effectiveAt_upgradeNext_of_electra {s : ForkedBeaconState preset
         | simp only [effectiveAt, (upgradeToFulu_spec upgraded).1]
         | simp only [effectiveAt, (upgradeToGloas_spec upgraded).1]
         | (obtain rfl := upgradeToHeze_ok_iff.mp upgraded; rfl)
-        | exact effectiveAt_upgradeToPq_of_ok upgraded i
+        | (dsimp only at early; exact absurd early (by decide))
 
 /-- From Electra, the upgrades of a slot keep the effective balance at every registry position. -/
 private theorem effectiveAt_processUpgrades_of_electra {s t : ForkedBeaconState preset}
-    (electra : .pectra ≤ s.fork) (ok : processUpgrades config checks s = .ok t) (i : Nat) :
+    (electra : .pectra ≤ s.fork) (early : t.fork < .pq)
+    (ok : processUpgrades config checks s = .ok t) (i : Nat) :
     effectiveAt t i = effectiveAt s i := by
   fun_induction processUpgrades config checks s generalizing t with
   | case1 s due ih =>
     obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
-    exact (ih next (Nat.le_trans electra (Nat.le_of_lt next.property)) rest).trans
-      (effectiveAt_upgradeNext_of_electra electra nextOk i)
+    exact (ih next (Nat.le_trans electra (Nat.le_of_lt next.property)) early rest).trans
+      (effectiveAt_upgradeNext_of_electra electra
+        (Nat.lt_of_le_of_lt (processUpgrades_fork_le rest) early) nextOk i)
   | case2 s notDue => cases ok; rfl
 
 theorem step_decrease_of_regime
     (step : Step config checks m n) (regime : .pectra ≤ m.fork ∨ n.fork < .pectra)
-    (inside : i < m.state.validators.data.size)
+    (early : n.fork < .pq) (inside : i < m.state.validators.data.size)
     (one : step.balancePath[k]? = some before)
     (two : step.balancePath[k + 1]? = some after)
     (decreases : effectiveAt after i < effectiveAt before i) :
@@ -1705,7 +1693,7 @@ theorem step_decrease_of_regime
       subst after
       have kept : effectiveAt n i = effectiveAt ⟨m.fork, advanced⟩ i := by
         rcases regime with electra | preElectra
-        · exact effectiveAt_processUpgrades_of_electra (s := ⟨m.fork, advanced⟩) electra
+        · exact effectiveAt_processUpgrades_of_electra (s := ⟨m.fork, advanced⟩) electra early
             upgraded i
         · have data := upgrades_validators upgraded preElectra
           simp only [effectiveAt, data]
@@ -2058,7 +2046,9 @@ private theorem Stop.selected_effective_loss
         have same := Option.some.inj (located.symm.trans final)
         subst last
         simp [clean] at marked
-    exact ⟨unmarked, exits post u found, short, quotientBound, noCrossing⟩
+    exact ⟨unmarked, exits post
+      (((shared.append pre).snoc step).registeredEligible genesis) u found, short,
+      quotientBound, noCrossing⟩
   obtain ⟨last, _, _, debt, _, _, _, path⟩ := unslashed_floor_run shared stop.pre
     genesis caps delay early (getCurrentEpoch stop.state.state).toNat (by omega)
     i v initial unslashed activated (min (effectiveAt x i.toNat) (actualBalanceAt x i.toNat))

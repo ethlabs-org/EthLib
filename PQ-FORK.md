@@ -1774,6 +1774,17 @@ With `RegisteredValidatorsEligible` at the Heze state, every registered validato
 - **Discharge:** on a run from genesis `Run.registeredEligible` gives `registered`; a run that ends before PQ needs none.
 - **Inside:** a chain step carries the registrations to its Heze state (`ChainStep.registeredEligible`), and the private `upgradeNext_exitsFall` reads them through `mergeCap_merge`.
 
+### Apriori first drop across the merge (OPEN PQ coverage gap, owner lane D)
+
+Ported from lane D's ring entry (e18904687, r945); cross-family review pending (r890).
+
+- **False as stated at PQ:** `Contracts.FirstDrop.step_decrease_of_regime` (`early : n.fork < .pq`): the merge at the PQ upgrade moves effective balances, so `effectiveAt_upgradeToPq_of_ok` was false and is removed.
+  A merged source's effective balance drops to 0 at the upgrade, so the upgrade is a drop site that the first-drop argument does not cover.
+  The PQ first-drop argument is open, owner lane D.
+- **Not a cut:** `retained_local_replay` and the private `Stop.selected_local_replay` take the Heze-window eligibility `∀ heze, m.fork < .pq → RegisteredValidatorsEligible` inside their run quantifier, for `Run.exitsFall` above.
+  It is vacuous from PQ and discharged on runs by `Run.registeredEligible`.
+- Every reader is on the pre-Gloas Apriori branch and discharges `early` from `_ < .glamsterdam`, so no result is lost today.
+
 ### Epoch totality at PQ
 
 `processEpoch_total_of_electra` takes `fork < .pq`; at PQ its premises leave no room for the deposit cursor.
