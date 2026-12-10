@@ -337,8 +337,8 @@ theorem updateCore_exists_ok {state : BeaconState preset .pq} (pq : Fork.pq ≤ 
       unfold updateCore
       rw [previousRead, ok_bind, previousOk, ok_bind]
       dsimp only
-      rw [departedOk', ok_bind]
-      simp only [leakOk, bank, ↓reduceIte, bankedOk, liftArith, Except.mapError,
+      rw [departedOk', ok_bind, leakOk, ok_bind, if_pos bank]
+      simp only [bankedOk, liftArith, Except.mapError,
         bind, Except.bind, pure, Except.pure]
       rfl
     · rw [List.length_mergeSort]
@@ -349,14 +349,14 @@ theorem updateCore_exists_ok {state : BeaconState preset .pq} (pq : Fork.pq ≤ 
       unfold updateCore
       rw [previousRead, ok_bind, previousOk, ok_bind]
       dsimp only
-      rw [departedOk', ok_bind]
+      rw [departedOk', ok_bind, leakOk, ok_bind, if_neg bank]
       have entrantsOk' : getCoreEntrants state epoch
           (previousSet.core.data.toList.filter (fun x => candidates.contains x)).eraseDups
           candidates = .ok entrants := entrantsOk
       have admittedOk' : admitEntrants config state epoch
           (previousSet.core.data.toList.filter (fun x => candidates.contains x)).eraseDups
           entrants budget = .ok (core', kept') := admittedOk
-      simp only [leakOk, bank, ↓reduceIte, churnOk,
+      simp only [churnOk,
         withChurnOk, budgetOk, liftArith, Except.mapError, bind, Except.bind, pure, Except.pure]
       rw [entrantsOk']
       dsimp only
