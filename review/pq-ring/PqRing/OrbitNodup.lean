@@ -206,7 +206,8 @@ theorem processAttestingSetUpdate_orbit_nodup {config : Config} {rc : RingConfig
 theorem computeUpgradeAttestingSet_orbit_nodup {rc : RingConfig} {s : RingState preset}
     {e : Epoch} {set : AttestingSet} (ok : computeUpgradeAttestingSet rc s e = .ok set)
     (indexable : s.beacon.RegistryIndexable) : set.orbit.Nodup :=
-  computeOrbit_nodup (computeAttestingSet_orbit ok) ((getAttestingCandidates_nodup indexable).filter _)
+  computeOrbit_nodup (computeAttestingSet_orbit ok)
+    ((getAttestingCandidates_nodup indexable).filter _)
 
 /-- M5 for the update, from a registry within the preset's limit. -/
 theorem processAttestingSetUpdate_orbit_nodup_of_within {config : Config} {rc : RingConfig}
