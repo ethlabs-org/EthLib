@@ -117,14 +117,14 @@ An orbit validator's flag reward is at most `b * w / 64`, scaled by at most `sca
 So the budget increments of `rewardsCeiling` become the larger of them and `scale` (r658). -/
 def Preset.rewardsCeilingPq (preset : Preset) (budget scale : Nat)
     (cap : Nat := preset.largestEffectiveBalance) : Nat :=
-  budget + preset.baseRewardCeiling cap * (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum *
+  budget + preset.baseRewardCeiling cap * 56 *
     max (preset.budgetIncrements budget) scale / WEIGHT_DENOMINATOR.toNat
 
-/-- With room for the scaling, `scale ≤ budgetIncrements`, the PQ ceiling is the old one. -/
+/-- With room for scaling, the PQ weights sum to 56 and the budget bounds the multiplier. -/
 theorem Preset.rewardsCeilingPq_of_le (preset : Preset) {budget scale cap : Nat}
     (room : scale ≤ preset.budgetIncrements budget) :
-    preset.rewardsCeilingPq budget scale cap = preset.rewardsCeiling budget cap := by
-  unfold Preset.rewardsCeilingPq Preset.rewardsCeiling
+    preset.rewardsCeilingPq budget scale cap = budget + preset.baseRewardCeiling cap * 56 * preset.budgetIncrements budget / WEIGHT_DENOMINATOR.toNat := by
+  unfold Preset.rewardsCeilingPq
   rw [Nat.max_eq_left room]
 
 /-- The PQ ceiling is at least the old one. -/
@@ -132,7 +132,7 @@ theorem Preset.rewardsCeiling_le_rewardsCeilingPq (preset : Preset) (budget scal
     preset.rewardsCeiling budget cap ≤ preset.rewardsCeilingPq budget scale cap := by
   unfold Preset.rewardsCeilingPq Preset.rewardsCeiling
   exact Nat.add_le_add_left (Nat.div_le_div_right
-    (Nat.mul_le_mul_left _ (Nat.le_max_left _ _))) _
+    (Nat.mul_le_mul (Nat.mul_le_mul_left _ (by decide)) (Nat.le_max_left _ _))) _
 
 /-- Control for r658 (a): on mainnet the old ceiling misses the scaled orbit reward.
 
@@ -149,11 +149,11 @@ theorem rewardsCeiling_lt_rewardsCeilingPq_mainnet :
     Preset.baseRewardCeiling, root]
   decide
 
-/-- On mainnet, at the largest cap, the scaled flag deltas fit: `b * 26 < 2^38 * 64`.
+/-- On mainnet, at the largest cap, the scaled flag deltas fit: `b * 27 < 2^38 * 64`.
 
-The base reward bound is 16 579 846 144 Gwei, so `b * 26 / 64` is 6 735 562 496 Gwei. -/
+The base reward bound is 16 579 846 144 Gwei, so `b * 27 / 64` is 6 994 622 592 Gwei. -/
 theorem orbitDeltaFit_mainnet :
-    Preset.mainnet.baseRewardCeiling (2 ^ 13 * 10 ^ 9) * 26 < 2 ^ 38 * 64 := by
+    Preset.mainnet.baseRewardCeiling (2 ^ 13 * 10 ^ 9) * 27 < 2 ^ 38 * 64 := by
   have root : (Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat).sqrt = 31622 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   simp only [Preset.baseRewardCeiling, root]
@@ -671,8 +671,8 @@ private theorem addFlagDelta_exists_ok {flagIndex : Fin PARTICIPATION_FLAG_WEIGH
     (activePos : 0 < activeIncrements.toNat)
     {rewards penalties : Array Gwei} {index : ValidatorIndex} {base : Gwei}
     (based : getBaseReward state total index = .ok base)
-    (weighted : base.toNat * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat < 2 ^ 64)
-    (fits : base.toNat * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat *
+    (weighted : base.toNat * (participationFlagWeight fork flagIndex).toNat < 2 ^ 64)
+    (fits : base.toNat * (participationFlagWeight fork flagIndex).toNat *
       participatingIncrements.toNat < 2 ^ 64)
     (insideRewards : index.toNat < rewards.size) (insidePenalties : index.toNat < penalties.size)
     (zeroRewards : rewards.getD index.toNat 0 = 0)
@@ -682,7 +682,7 @@ private theorem addFlagDelta_exists_ok {flagIndex : Fin PARTICIPATION_FLAG_WEIGH
         next.1.size = rewards.size ∧ next.2.size = penalties.size := by
   -- The base reward times the weight, and that times the participating increments, must fit.
   have weightOk := mulChecked_of_lt weighted
-  have product : (base * PARTICIPATION_FLAG_WEIGHTS[flagIndex]).toNat *
+  have product : (base * (participationFlagWeight fork flagIndex)).toNat *
       participatingIncrements.toNat < 2 ^ 64 := by
     rw [UInt64.toNat_mul, Nat.mod_eq_of_lt weighted]
     exact fits
@@ -695,10 +695,10 @@ private theorem addFlagDelta_exists_ok {flagIndex : Fin PARTICIPATION_FLAG_WEIGH
     rw [UInt64.toNat_mul, Nat.mod_eq_of_lt active, UInt64.toNat_zero, denominator] at this
     omega
   obtain ⟨penalized, penalizedOk⟩ := addDelta_exists_ok_of_zero
-    (base * PARTICIPATION_FLAG_WEIGHTS[flagIndex] / WEIGHT_DENOMINATOR) insidePenalties
+    (base * (participationFlagWeight fork flagIndex) / WEIGHT_DENOMINATOR) insidePenalties
     zeroPenalties
   obtain ⟨rewarded, rewardedOk⟩ := addDelta_exists_ok_of_zero
-    (base * PARTICIPATION_FLAG_WEIGHTS[flagIndex] * participatingIncrements /
+    (base * (participationFlagWeight fork flagIndex) * participatingIncrements /
       (activeIncrements * WEIGHT_DENOMINATOR)) insideRewards zeroRewards
   simp only [addFlagDelta, based, leaking, liftAccessor, liftArith, weightOk, numeratorOk,
     denominatorOk, divChecked, nonzero, ite_false, Except.mapError, bind, Except.bind,
@@ -1036,7 +1036,7 @@ private theorem getFlagIndexDeltas_exists_ok {config : Config} {cap budget score
     (summed : effectiveBalanceSum state ≤ budget) (finalized : FinalizedSettled state)
     (sized : ParticipationMatches state) (inRange : AttestingSetsInRange state)
     (previousHeld : AttestingSetHeld state (getPreviousEpoch state)) {total : Gwei}
-    (totalOk : getTotalActiveBalance state = .ok total)
+    (totalOk : flagRewardBalance state = .ok total)
     (low : preset.EFFECTIVE_BALANCE_INCREMENT ≤ total)
     (high : total.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget)
     {baseTotal : Gwei} (baseTotalOk : getBaseRewardTotal config state = .ok baseTotal)
@@ -1044,7 +1044,7 @@ private theorem getFlagIndexDeltas_exists_ok {config : Config} {cap budget score
       ∃ base, getBaseReward state baseTotal index = .ok base ∧
         base.toNat ≤ preset.baseRewardCeiling cap)
     (flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length)
-    (weighted : preset.baseRewardCeiling cap * 26 < 2 ^ 64)
+    (weighted : preset.baseRewardCeiling cap * (participationFlagWeight fork flagIndex).toNat < 2 ^ 64)
     (numerator : ∀ {indices : List ValidatorIndex} {participating : Gwei},
       getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
         (getPreviousEpoch state) = .ok indices →
@@ -1052,7 +1052,7 @@ private theorem getFlagIndexDeltas_exists_ok {config : Config} {cap budget score
       participating.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget →
       ∀ (index : ValidatorIndex) (base : Gwei), index.toNat < state.validators.data.size →
         getBaseReward state baseTotal index = .ok base →
-        base.toNat * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat *
+        base.toNat * (participationFlagWeight fork flagIndex).toNat *
           (participating / preset.EFFECTIVE_BALANCE_INCREMENT).toNat < 2 ^ 64) :
     ∃ deltas, getFlagIndexDeltas config state altair flagIndex = .ok deltas := by
   have incPos : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
@@ -1091,8 +1091,8 @@ private theorem getFlagIndexDeltas_exists_ok {config : Config} {cap budget score
         zeroPenalties⟩ => by
       obtain ⟨base, based, baseLe⟩ := baseOk index lt
       have fits := numerator participatingOk balanceOk participatingMax index base lt based
-      have weighted : base.toNat * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat < 2 ^ 64 :=
-        Nat.lt_of_le_of_lt (Nat.mul_le_mul baseLe (flag_weight_le flagIndex)) weighted
+      have weighted : base.toNat * (participationFlagWeight fork flagIndex).toNat < 2 ^ 64 :=
+        Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ baseLe) weighted
       obtain ⟨next, stepped, sizeRewards, sizePenalties⟩ := addFlagDelta_exists_ok
         (participated := markIndices state.validators.data.size participating) leakOk
         activeFits activePos based weighted fits insideRewards insidePenalties zeroRewards
@@ -1134,7 +1134,7 @@ private theorem getFlagIndexDeltas_reward_le {config : Config} {cap budget score
     (summed : effectiveBalanceSum state ≤ budget) (sized : ParticipationMatches state)
     (inRange : AttestingSetsInRange state)
     (previousHeld : AttestingSetHeld state (getPreviousEpoch state))
-    {total : Gwei} (totalOk : getTotalActiveBalance state = .ok total)
+    {total : Gwei} (totalOk : flagRewardBalance state = .ok total)
     (low : preset.EFFECTIVE_BALANCE_INCREMENT ≤ total)
     {baseTotal : Gwei} (baseTotalOk : getBaseRewardTotal config state = .ok baseTotal)
     (baseOk : ∀ index : ValidatorIndex, index.toNat < state.validators.data.size →
@@ -1144,7 +1144,7 @@ private theorem getFlagIndexDeltas_reward_le {config : Config} {cap budget score
     (computed : getFlagIndexDeltas config state altair flagIndex = .ok (rewards, penalties))
     (j : Nat) (inside : j < state.validators.data.size) :
     (rewards.getD j 0).toNat * WEIGHT_DENOMINATOR.toNat ≤ preset.baseRewardCeiling cap *
-      PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat * preset.budgetIncrements budget := by
+      (participationFlagWeight fork flagIndex).toNat * preset.budgetIncrements budget := by
   have incPos : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
     Nat.pos_of_ne_zero fun zero => positive (UInt64.toNat_inj.mp (by simpa using zero))
   have budgetLt : budget < 2 ^ 64 := fit.budget_lt
@@ -1245,6 +1245,54 @@ private theorem map_flag_weights :
       PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat) = PARTICIPATION_FLAG_WEIGHTS.map (·.toNat) := by
   decide
 
+private theorem pq_flag_weights (pq : .pq ≤ fork) :
+    ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map fun i =>
+      (participationFlagWeight fork i).toNat).sum = 56 := by
+  simp only [participationFlagWeight, pq, ↓reduceIte]
+  decide
+
+private theorem fork_weight_le (i : Fin PARTICIPATION_FLAG_WEIGHTS.length) :
+    (participationFlagWeight fork i).toNat ≤ 27 := by
+  revert i
+  cases fork <;> decide
+
+private theorem weightedCeiling {b : Nat} (old : b * 26 < 2 ^ 64)
+    (late : .pq ≤ fork → b * 27 < 2 ^ 38 * 64) (i : Fin PARTICIPATION_FLAG_WEIGHTS.length) :
+    b * (participationFlagWeight fork i).toNat < 2 ^ 64 := by
+  by_cases pq : .pq ≤ fork
+  · exact (Nat.mul_le_mul_left b (fork_weight_le i)).trans_lt ((late pq).trans (by decide))
+  · simpa [participationFlagWeight, pq] using (Nat.mul_le_mul_left b (flag_weight_le i)).trans_lt old
+
+/-- PQ `get_flag_index_deltas` (6a1619b43) checks the product before division.
+The rate comes from current stake while the participating increments come from the previous set. -/
+def PqFlagNumeratorFits (config : Config) (state : BeaconState preset fork) (cap : Nat) : Prop :=
+  ∀ (total per : Gwei), getBaseRewardTotal config state = .ok total →
+    getBaseRewardPerIncrement preset total = .ok per → ∀ (altair : .altair ≤ fork) (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) indices p,
+    getUnslashedParticipatingIndices state altair flag.val.toUInt64 (getPreviousEpoch state) = .ok indices →
+    getTotalBalance state indices = .ok p →
+    cap / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * per.toNat * (participationFlagWeight fork flag).toNat *
+      (p / preset.EFFECTIVE_BALANCE_INCREMENT).toNat < 2 ^ 64
+
+/-- At the cached PQ epoch end the 13 ETH floor bounds every checked numerator, including target weight 27.
+The registry budget bounds the flag balance even when its signers have since exited. -/
+theorem PqFlagNumeratorFits.of_mainnet_floor {s : BeaconState Preset.mainnet fork} {cap : Nat}
+    (capped : cap ≤ 8192 * 10 ^ 9) (budget : effectiveBalanceSum s ≤ 2 ^ 57)
+    (floor : ∀ t, getBaseRewardTotal Config.mainnet s = .ok t → 13 * 10 ^ 9 ≤ t.toNat) :
+    PqFlagNumeratorFits Config.mainnet s cap := by
+  intro total per based rated _ flag indices p _ weighed
+  have low := floor total based
+  have inc : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT ≤ total := by
+    change 1000000000 ≤ total.toNat
+    omega
+  obtain ⟨_, rate, exactRate⟩ := getBaseRewardPerIncrement_eq_div (by decide) (by decide) inc
+  cases Except.ok.inj (rate.symm.trans rated)
+  obtain ⟨_, read, amount⟩ := getTotalBalance_exists_ok (getTotalBalance_ok_iff.mp weighed).1
+    (budget.trans_lt (by decide : 2 ^ 57 < 2 ^ 64))
+  cases Except.ok.inj (read.symm.trans weighed)
+  rw [exactRate, UInt64.toNat_div]
+  apply Nat.lt_of_le_of_lt (flagNumerator_le_pqEpochEnd_mainnet low (Nat.div_le_div_right capped)
+    (fork_weight_le flag) (Nat.div_le_div_right (amount.trans (max_le (by decide) budget)))) (by decide)
+
 /-- From Altair, the rewards and penalties succeed under bounds on the state and the scores.
 
 The numerator of each flag is a hypothesis on the participating balance that the flag reads.
@@ -1280,12 +1328,12 @@ private theorem processRewardsAndPenalties_total_core {config : Config}
     --
     -- That sum must fit, exactly when the read of the total succeeds.
     (pqRoom : .pq ≤ fork → BaseRewardRoom state)
-    -- From PQ the orbit scaling needs the measured share bound, a scale bound `C ≤ scale * K` and room.
+    -- From PQ the orbit scaling needs a scale bound `C ≤ scale * K` and room.
     (scale : Nat)
-    (orbit : ∀ pq : .pq ≤ fork, MeasuredParticipationLeActive state altair ∧ OrbitScaleFit state pq scale)
-    (pqFit : .pq ≤ fork → preset.baseRewardCeiling cap * 26 < 2 ^ 38 * 64 ∧
+    (orbit : ∀ pq : .pq ≤ fork, OrbitScaleFit state pq scale)
+    (pqFit : .pq ≤ fork → preset.baseRewardCeiling cap * 27 < 2 ^ 38 * 64 ∧
       preset.rewardsCeilingPq budget scale cap < 2 ^ 64)
-    (ceilingWeighted : preset.baseRewardCeiling cap * 26 < 2 ^ 64)
+    (ceilingWeighted : ∀ i, preset.baseRewardCeiling cap * (participationFlagWeight fork i).toNat < 2 ^ 64)
     (numerator : ∀ (flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length)
       {indices : List ValidatorIndex} {participating baseTotal per : Gwei},
       getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
@@ -1296,7 +1344,7 @@ private theorem processRewardsAndPenalties_total_core {config : Config}
       preset.EFFECTIVE_BALANCE_INCREMENT ≤ baseTotal →
       getBaseRewardPerIncrement preset baseTotal = .ok per →
       cap / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * per.toNat *
-          PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat *
+          (participationFlagWeight fork flagIndex).toNat *
         (participating / preset.EFFECTIVE_BALANCE_INCREMENT).toNat < 2 ^ 64) :
     ∃ after, processRewardsAndPenalties config state = .ok after ∧
       ∀ balance ∈ after.balances.data, balance.toNat ≤
@@ -1309,14 +1357,23 @@ private theorem processRewardsAndPenalties_total_core {config : Config}
     have := preset.rewardsCeiling_le_rewardsCeilingPq budget scale cap
     split <;> omega
   have budgetLt : budget < 2 ^ 64 := fit.budget_lt
-  obtain ⟨total, totalOk, low, highCases⟩ :=
-    getTotalActiveBalance_exists_ok within (Nat.lt_of_le_of_lt summed budgetLt)
-      wellFormed.inRange held
-  have high : total.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget := by
-    rcases highCases with same | le
-    · rw [same]
-      exact Nat.le_max_left _ _
-    · omega
+  -- PQ get_flag_index_deltas reads the previous attesting set for its denominator (6a1619b43).
+  obtain ⟨total, totalOk, low, high⟩ : ∃ total, flagRewardBalance state = .ok total ∧
+      preset.EFFECTIVE_BALANCE_INCREMENT ≤ total ∧
+      total.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget := by
+    by_cases pq : .pq ≤ fork
+    · obtain ⟨total, read, high⟩ := getTotalBalance_exists_ok (indices :=
+          getActiveValidatorIndices state (getPreviousEpoch state))
+        (fun _ member => lt_size_of_mem_getActiveValidatorIndices wellFormed.inRange member)
+        (summed.trans_lt budgetLt)
+      refine ⟨total, by simpa [flagRewardBalance, pq, bind, Except.bind, getActiveValidatorIndicesChecked_of_within within previousHeld] using read,
+        ?_, high.trans (max_le_max_left _ summed)⟩
+      rw [UInt64.le_iff_toNat_le, (getTotalBalance_ok_iff_stake.mp read).2.2]
+      exact le_max_left _ _
+    · obtain ⟨total, read, low, high⟩ := getTotalActiveBalance_exists_ok within (summed.trans_lt budgetLt)
+        wellFormed.inRange held
+      refine ⟨total, by simpa [flagRewardBalance, pq] using read, low, ?_⟩
+      rcases high with rfl | high <;> omega
   -- The base reward reads a total of at least one increment, from PQ with the reserve.
   obtain ⟨baseTotal, baseTotalOk, baseLow⟩ : ∃ baseTotal,
       getBaseRewardTotal config state = .ok baseTotal ∧
@@ -1330,8 +1387,8 @@ private theorem processRewardsAndPenalties_total_core {config : Config}
   obtain ⟨per, perOk, perLe⟩ :=
     getBaseRewardPerIncrement_le positive.increment fit.perIncrement baseLow
   -- The bound on base rewards fits, since it fits times the target weight.
-  have ceilingLt : preset.baseRewardCeiling cap < 2 ^ 64 :=
-    Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_right _ (by decide)) ceilingWeighted
+  have pos : 0 < (participationFlagWeight fork ⟨0, by decide⟩).toNat := by cases fork <;> decide
+  have ceilingLt := (Nat.le_mul_of_pos_right _ pos).trans_lt (ceilingWeighted ⟨0, by decide⟩)
   have largest := capped
   -- Each base reward is at most the whole increments of the cap times the reward of one increment.
   have perCeiling : cap / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * per.toNat ≤
@@ -1351,7 +1408,7 @@ private theorem processRewardsAndPenalties_total_core {config : Config}
     (xs := List.finRange PARTICIPATION_FLAG_WEIGHTS.length) fun flagIndex _ =>
       getFlagIndexDeltas_exists_ok altair positive.increment fit within summed finalized sized
         wellFormed.inRange previousHeld totalOk low high baseTotalOk baseOk flagIndex
-        ceilingWeighted fun computed balanceOk participatingMax index base lt based => by
+        (ceilingWeighted flagIndex) fun computed balanceOk participatingMax index base lt based => by
           obtain ⟨base', based', le⟩ := baseOkMul index lt
           obtain rfl : base = base' := Except.ok.inj (based.symm.trans based')
           exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ le))
@@ -1363,7 +1420,7 @@ private theorem processRewardsAndPenalties_total_core {config : Config}
     Nat.lt_of_le_of_lt within preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt
   by_cases pq : Fork.pq ≤ fork
   · -- From PQ the orbit's flag deltas are scaled by `C / K` before they apply.
-    obtain ⟨measured, scaleFit⟩ := orbit pq
+    have scaleFit := orbit pq
     obtain ⟨room, ceilingFit⟩ := pqFit pq
     obtain ⟨set, read⟩ := previousHeld pq
     have baseLe : ∀ {baseTotal' base : Gwei} {index : ValidatorIndex},
@@ -1381,12 +1438,12 @@ private theorem processRewardsAndPenalties_total_core {config : Config}
         (d.1.size = state.validators.data.size ∧ d.2.size = state.validators.data.size) ∧
         ∀ j < state.validators.data.size,
           (d.1.getD j 0).toNat * 64 ≤
-              preset.baseRewardCeiling cap * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat ∧
+              preset.baseRewardCeiling cap * (participationFlagWeight fork flagIndex).toNat ∧
             (d.1.getD j 0).toNat * 64 < 2 ^ 38 * 64 ∧ (d.2.getD j 0).toNat * 64 < 2 ^ 38 * 64 :=
       fun flagIndex ⟨rewards, penalties⟩ computed => by
         refine ⟨getFlagIndexDeltas_sizes computed, fun j lt => ?_⟩
-        have bounds := getFlagIndexDeltas_le_of_measured within measured baseLe computed j lt
-        have weight := Nat.mul_le_mul_left (preset.baseRewardCeiling cap) (flag_weight_le flagIndex)
+        have bounds := getFlagIndexDeltas_le_of_measured within (fun early => (Nat.not_lt_of_ge pq early).elim) baseLe computed j lt
+        have weight := Nat.mul_le_mul_left (preset.baseRewardCeiling cap) (fork_weight_le (fork := fork) flagIndex)
         have denominator : WEIGHT_DENOMINATOR.toNat = 64 := by decide
         rw [denominator] at bounds
         exact ⟨bounds.1, (bounds.1.trans weight).trans_lt room,
@@ -1412,7 +1469,7 @@ private theorem processRewardsAndPenalties_total_core {config : Config}
           (value := fun delta : Array Gwei × Array Gwei =>
             ((scaled delta).1.getD i 0).toNat * WEIGHT_DENOMINATOR.toNat)
           (bound := fun flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length =>
-            preset.baseRewardCeiling cap * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat *
+            preset.baseRewardCeiling cap * (participationFlagWeight fork flagIndex).toNat *
               max (preset.budgetIncrements budget) scale)
           (fun flagIndex d computed => by
             obtain ⟨sizes, bound⟩ := raw flagIndex d computed
@@ -1430,10 +1487,10 @@ private theorem processRewardsAndPenalties_total_core {config : Config}
         rw [sum_map_mul_right (fun delta : Array Gwei × Array Gwei =>
             ((scaled delta).1.getD i 0).toNat),
           sum_map_mul_right (fun flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length =>
-            preset.baseRewardCeiling cap * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat),
+            preset.baseRewardCeiling cap * (participationFlagWeight fork flagIndex).toNat),
           sum_map_mul_left (preset.baseRewardCeiling cap)
             (fun flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length =>
-              PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat), map_flag_weights] at rewards
+              (participationFlagWeight fork flagIndex).toNat), pq_flag_weights pq] at rewards
         have balance := funded _ (Array.getElem_mem inside)
         have inactive := getInactivityPenaltyDeltas_rewards inactivityOk i
         simp only [List.map_append, List.sum_append, List.map_cons, List.map_nil, List.sum_cons,
@@ -1465,7 +1522,7 @@ private theorem processRewardsAndPenalties_total_core {config : Config}
         (value := fun delta : Array Gwei × Array Gwei =>
           (delta.1.getD i 0).toNat * WEIGHT_DENOMINATOR.toNat)
         (bound := fun flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length =>
-          preset.baseRewardCeiling cap * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat *
+          preset.baseRewardCeiling cap * (participationFlagWeight fork flagIndex).toNat *
             preset.budgetIncrements budget)
         (fun flagIndex ⟨rewards, penalties⟩ computed =>
           getFlagIndexDeltas_reward_le positive.increment fit within summed sized
@@ -1473,10 +1530,11 @@ private theorem processRewardsAndPenalties_total_core {config : Config}
           flagOk
       rw [sum_map_mul_right (fun delta : Array Gwei × Array Gwei => (delta.1.getD i 0).toNat),
         sum_map_mul_right (fun flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length =>
-          preset.baseRewardCeiling cap * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat),
+          preset.baseRewardCeiling cap * (participationFlagWeight fork flagIndex).toNat),
         sum_map_mul_left (preset.baseRewardCeiling cap)
           (fun flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length =>
-            PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat), map_flag_weights] at rewards
+            (participationFlagWeight fork flagIndex).toNat)] at rewards
+      simp only [participationFlagWeight, pq, ↓reduceIte, map_flag_weights] at rewards
       have balance := funded _ (Array.getElem_mem inside)
       have inactive := getInactivityPenaltyDeltas_rewards inactivityOk i
       simp only [List.map_append, List.sum_append, List.map_cons, List.map_nil, List.sum_cons,
@@ -1535,10 +1593,11 @@ theorem processRewardsAndPenalties_total {config : Config} {cap budget scoreBoun
     --
     -- That total must fit, exactly when the read of the total succeeds.
     (pqRoom : .pq ≤ fork → BaseRewardRoom state)
-    -- From PQ the orbit scaling needs the measured share bound, a scale bound `C ≤ scale * K` and room.
+    -- From PQ the orbit scaling needs a scale bound `C ≤ scale * K` and room.
     (scale : Nat)
-    (orbit : ∀ pq : .pq ≤ fork, MeasuredParticipationLeActive state altair ∧ OrbitScaleFit state pq scale)
-    (pqFit : .pq ≤ fork → preset.baseRewardCeiling cap * 26 < 2 ^ 38 * 64 ∧
+    (orbit : ∀ pq : .pq ≤ fork, OrbitScaleFit state pq scale)
+    (pqNumerator : .pq ≤ fork → PqFlagNumeratorFits config state cap)
+    (pqFit : .pq ≤ fork → preset.baseRewardCeiling cap * 27 < 2 ^ 38 * 64 ∧
       preset.rewardsCeilingPq budget scale cap < 2 ^ 64) :
     ∃ after, processRewardsAndPenalties config state = .ok after ∧
       ∀ balance ∈ after.balances.data, balance.toNat ≤
@@ -1552,8 +1611,11 @@ theorem processRewardsAndPenalties_total {config : Config} {cap budget scoreBoun
   rw [weight] at target
   refine processRewardsAndPenalties_total_core altair positive configPositive fit.toBase within
     matched wellFormed held previousHeld capped summed funded scored finalized scoresMatch sized
-    pqRoom scale orbit pqFit (Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_right _ one) target)
-    fun flagIndex _ _ _ _ _ _ participatingMax _ low perOk => ?_
+    pqRoom scale orbit pqFit (weightedCeiling ((Nat.le_mul_of_pos_right _ one).trans_lt target) (fun pq => (pqFit pq).1))
+    fun flagIndex _ _ _ _ listed weighed participatingMax totalOk low perOk => ?_
+  by_cases pq : .pq ≤ fork
+  · exact pqNumerator pq _ _ totalOk perOk altair _ _ _ listed weighed
+  simp only [participationFlagWeight, pq, ↓reduceIte]
   -- The reward of one increment is at most its value at one increment, and the participating
   -- increments are at most those of the budget.
   obtain ⟨per', perOk', perLe⟩ :=
@@ -1617,6 +1679,38 @@ theorem getBaseRewardTotal_le_budget {config : Config} {budget : Nat}
     obtain rfl := Except.ok.inj (baseTotalOk.symm.trans ok)
     exact high.trans wider
 
+/-- At a cached PQ epoch end the current increments use the square-root bound.
+Only the 19,456 ETH allowance uses the rate at 13 ETH (r1025a). -/
+theorem ParticipatingWithin.previousBase_mainnet {s : BeaconState Preset.mainnet fork}
+    {altair : .altair ≤ fork} (previous : ParticipatingWithin Config.mainnet s altair (19456 * 10 ^ 9))
+    (within : s.RegistryWithinLimit) (budget : effectiveBalanceSum s ≤ 2 ^ 57)
+    (floor : ∀ t, getBaseRewardTotal Config.mainnet s = .ok t → 13 * 10 ^ 9 ≤ t.toNat)
+    {flag : Fin PARTICIPATION_FLAG_WEIGHTS.length} {indices p t per}
+    (listed : getUnslashedParticipatingIndices s altair flag.val.toUInt64 (getPreviousEpoch s) = .ok indices)
+    (weighed : getTotalBalance s indices = .ok p) (based : getBaseRewardTotal Config.mainnet s = .ok t)
+    (rated : getBaseRewardPerIncrement Preset.mainnet t = .ok per) :
+    p.toNat / 10 ^ 9 * per.toNat ≤ 35217026560 := by
+  have low := floor t based
+  have high := getBaseRewardTotal_le_budget within budget (by decide) based
+  change t.toNat ≤ 2 ^ 57 at high
+  have rate := toNat_getBaseRewardPerIncrement rated
+  change per.toNat = 64000000000 / t.toNat.sqrt at rate
+  have lo : (13 * 10 ^ 9 : Nat).sqrt = 114017 := (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+  have hi : (2 ^ 57 : Nat).sqrt = 379625062 := (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+  have minRoot := Nat.sqrt_le_sqrt low
+  have maxRoot := Nat.sqrt_le_sqrt high
+  rw [lo] at minRoot
+  rw [hi] at maxRoot
+  apply previousBase_le_pqEpochEnd_mainnet (previous flag listed weighed based)
+  · have bound := per_mul_participating_le (part := t.toNat / 10 ^ 9) (inc := 10 ^ 9) (factor := 64) (slack := 0) (by decide)
+      (by omega : 0 < t.toNat.sqrt) (per := per.toNat) (by rw [rate]; exact Nat.div_mul_le_self _ _)
+      (by rw [Nat.add_zero]; exact Nat.div_mul_le_self _ _)
+    rw [Nat.mul_comm]
+    simp only [Nat.mul_zero, Nat.zero_div, Nat.add_zero] at bound
+    omega
+  · rw [rate]
+    exact Nat.div_le_div_left minRoot (by decide)
+
 /-- Under the root bound, the bound on base rewards times 26 fits.
 
 The base reward bound is `cap / INC * (INC * BRF / isqrt INC)`.
@@ -1675,8 +1769,9 @@ theorem processRewardsAndPenalties_total_of_root {config : Config}
     (finalized : FinalizedSettled state) (scoresMatch : InactivityScoresMatch state)
     (sized : ParticipationMatches state) (pqRoom : .pq ≤ fork → BaseRewardRoom state)
     (scale : Nat)
-    (orbit : ∀ pq : .pq ≤ fork, MeasuredParticipationLeActive state altair ∧ OrbitScaleFit state pq scale)
-    (pqFit : .pq ≤ fork → preset.baseRewardCeiling cap * 26 < 2 ^ 38 * 64 ∧
+    (orbit : ∀ pq : .pq ≤ fork, OrbitScaleFit state pq scale)
+    (pqNumerator : .pq ≤ fork → PqFlagNumeratorFits config state cap)
+    (pqFit : .pq ≤ fork → preset.baseRewardCeiling cap * 27 < 2 ^ 38 * 64 ∧
       preset.rewardsCeilingPq budget scale cap < 2 ^ 64)
     -- The participating balance of each flag is at most the base reward total plus the slack.
     (participatingWithin : ParticipatingWithin config state altair slack) :
@@ -1689,11 +1784,14 @@ theorem processRewardsAndPenalties_total_of_root {config : Config}
   have budgetLt := fit.budget_lt
   refine processRewardsAndPenalties_total_core altair positive configPositive fit.toRewardsFitBase
     within matched wellFormed held previousHeld capped summed funded scored finalized scoresMatch
-    sized pqRoom scale orbit pqFit (fit.ceilingWeighted positive.increment)
+    sized pqRoom scale orbit pqFit (weightedCeiling (fit.ceilingWeighted positive.increment) (fun pq => (pqFit pq).1))
     fun flagIndex _ participating baseTotal per computed participatingOk _ baseTotalOk low perOk =>
       ?_
   set inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
   set factor := preset.BASE_REWARD_FACTOR.toNat
+  by_cases pq : .pq ≤ fork
+  · exact pqNumerator pq _ _ baseTotalOk perOk altair _ _ _ computed participatingOk
+  simp only [participationFlagWeight, pq, ↓reduceIte]
   -- The reward of one increment is `inc * factor / r`, for `r` the root of the total.
   obtain ⟨per', perOk', perValue⟩ :=
     getBaseRewardPerIncrement_eq_div positive.increment fit.perIncrement low
@@ -1747,19 +1845,22 @@ theorem processRewardsAndPenalties_total_of_room {config : Config} {cap budget s
     (finalized : FinalizedSettled state) (scoresMatch : InactivityScoresMatch state)
     (sized : ParticipationMatches state) (pqRoom : .pq ≤ fork → BaseRewardRoom state)
     (scale : Nat)
-    (orbit : ∀ pq : .pq ≤ fork, MeasuredParticipationLeActive state altair ∧ OrbitScaleFit state pq scale)
-    (deltaFit : .pq ≤ fork → preset.baseRewardCeiling cap * 26 < 2 ^ 38 * 64)
+    (orbit : ∀ pq : .pq ≤ fork, OrbitScaleFit state pq scale)
+    (pqNumerator : .pq ≤ fork → PqFlagNumeratorFits config state cap)
+    (deltaFit : .pq ≤ fork → preset.baseRewardCeiling cap * 27 < 2 ^ 38 * 64 ∧
+      preset.rewardsCeilingPq budget (preset.budgetIncrements budget) cap < 2 ^ 64)
     (room : scale ≤ preset.budgetIncrements budget) :
     ∃ after, processRewardsAndPenalties config state = .ok after ∧
-      ∀ balance ∈ after.balances.data, balance.toNat ≤ preset.rewardsCeiling budget cap := by
-  have same := preset.rewardsCeilingPq_of_le (cap := cap) room
+      ∀ balance ∈ after.balances.data, balance.toNat ≤ preset.rewardsCeilingPq budget (preset.budgetIncrements budget) cap := by
+  have same : preset.rewardsCeilingPq budget scale cap = preset.rewardsCeilingPq budget (preset.budgetIncrements budget) cap := by simp [Preset.rewardsCeilingPq, Nat.max_eq_left room]
   obtain ⟨after, ok, le⟩ := processRewardsAndPenalties_total altair positive configPositive fit
     within matched wellFormed held previousHeld capped summed funded scored finalized scoresMatch
-    sized pqRoom scale orbit fun pq => ⟨deltaFit pq, same ▸ fit.flagRewards⟩
+    sized pqRoom scale orbit pqNumerator fun pq => ⟨(deltaFit pq).1, same ▸ (deltaFit pq).2⟩
   refine ⟨after, ok, fun balance member => ?_⟩
   have := le balance member
-  rw [same, ite_self] at this
-  exact this
+  split at this
+  · rwa [same] at this
+  · exact this.trans (preset.rewardsCeiling_le_rewardsCeilingPq _ _ _)
 
 /-- Before PQ, the rewards and penalties succeed with each balance within the old ceiling.
 
@@ -1782,7 +1883,7 @@ theorem processRewardsAndPenalties_total_of_lt {config : Config} {cap budget sco
     within matched (AttestingSetsWellFormed.of_lt before state)
     (AttestingSetHeld.of_lt before state _) (AttestingSetHeld.of_lt before state _) capped summed
     funded scored finalized scoresMatch sized (fun pq => absurd pq notPq) 0
-    (fun pq => absurd pq notPq) (fun pq => absurd pq notPq)
+    (fun pq => absurd pq notPq) (fun pq => absurd pq notPq) (fun pq => absurd pq notPq)
   refine ⟨after, ok, fun balance member => ?_⟩
   have := le balance member
   simp only [notPq, ↓reduceIte] at this
