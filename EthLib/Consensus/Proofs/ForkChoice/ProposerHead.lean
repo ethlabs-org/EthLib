@@ -141,7 +141,7 @@ theorem isParentStrong_ok_iff {root : Root} {strong : Bool} :
         calculateCommitteeFraction justified config.REORG_PARENT_WEIGHT_THRESHOLD =
           .ok threshold ∧
         store.blocks[root]? = some block ∧
-        store.getAttestationScore config ⟨block.parentRoot, .pending⟩ justified = .ok votes ∧
+        store.getAttestationScore ⟨block.parentRoot, .pending⟩ justified = .ok votes ∧
         strong = decide (threshold < votes) := by
   simp only [isParentStrong, bind_ok_iff, pure, Except.pure, Except.ok.injEq,
     checkpointState_ok_iff, block_ok_iff]
@@ -350,10 +350,10 @@ theorem isHeadWeak_ok_iff {root : Root} {weak : Bool} :
         store.blockStates[root]? = some state ∧
         store.blocks[root]? = some block ∧
         -- Its votes and the balances of its equivocators come from the justified state.
-        store.getAttestationScore config ⟨root, .pending⟩ justified = .ok votes ∧
+        store.getAttestationScore ⟨root, .pending⟩ justified = .ok votes ∧
         -- From PQ the voters of fork choice in the justified state; before PQ, none.
         (if pq : .pq ≤ fork then
-          store.getForkChoiceIndices config justified pq >>= fun indices => .ok (some indices)
+          getForkChoiceIndices justified pq >>= fun indices => .ok (some indices)
           else .ok none) = .ok voters ∧
         -- Its equivocators are those of the committees of its slot, in the state of the head.
         (List.range
