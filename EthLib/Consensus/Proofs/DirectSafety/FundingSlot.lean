@@ -182,26 +182,20 @@ private theorem merge_exits {pre merged : BeaconState preset .hegota}
       | (simp only [bind_ok_iff] at step)
       | (split at step)
       | (obtain ⟨_, _, step⟩ := step)
-    all_goals try
-      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at step
-      obtain ⟨rfl, -⟩ := step
-    all_goals first
-      | exact held
-      | skip
-    all_goals
-      rename_i sv _ _ _ _ _ inc _ zero set
-      obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
-      obtain ⟨_, rfl⟩ := setBalance_ok zero
-      obtain ⟨inside, rfl⟩ := setValidator_ok set
-      intro i v read
-      obtain ⟨w, wFound, rel⟩ := held i v read
-      by_cases same : registration.validatorIndex.toNat = i
-      · subst same
-        -- The source exits at the current epoch.
-        exact ⟨_, Array.getElem?_eq_getElem (by simpa [BeaconState.putValidator] using inside),
-          .inr (by simp [BeaconState.putValidator])⟩
-      · exact ⟨w, by simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set,
-          same] using wFound, rel⟩
+    all_goals try exact held
+    rename_i sv _ _ _ _ _ inc _ zero set
+    obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+    obtain ⟨_, rfl⟩ := setBalance_ok zero
+    obtain ⟨inside, rfl⟩ := setValidator_ok set
+    intro i v read
+    obtain ⟨w, wFound, rel⟩ := held i v read
+    by_cases same : registration.validatorIndex.toNat = i
+    · subst same
+      -- The source exits at the current epoch.
+      exact ⟨_, Array.getElem?_eq_getElem (by simpa [BeaconState.putValidator] using inside),
+        .inr (by simp [BeaconState.putValidator])⟩
+    · exact ⟨w, by simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set,
+        same] using wFound, rel⟩
   have two : Kept second := by
     refine foldlM_ok_invariant (fun b => Kept b) ?_ one secondFold
     intro b target b' held step
@@ -210,9 +204,6 @@ private theorem merge_exits {pre merged : BeaconState preset .hegota}
       | (simp only [bind_ok_iff] at step)
       | (split at step)
       | (obtain ⟨_, _, step⟩ := step)
-    all_goals first
-      | (simp [throw, throwThe, MonadExceptOf.throw] at step; done)
-      | skip
     all_goals
       obtain ⟨inside, rfl⟩ := setValidator_ok step
       have tFound := getValidator_eq_ok_iff.mp ‹getValidator b target = .ok _›
@@ -428,7 +419,9 @@ private theorem funding_slot_upgrades {s t : ForkedBeaconState preset}
     simp only [due, ↓reduceIte, nextOk, bind, Except.bind, restReplay] at replayed
     by_cases merge : s.fork = .hegota
     · -- The merge leads the replay with its crossing.
-      rw [if_neg (by rw [merge]; decide), if_pos merge] at replayed
+      have notDencun : s.fork ≠ .dencun := by rw [merge]; decide
+      rw [ite_cond_eq_false _ _ (eq_false notDencun), ite_cond_eq_true _ _ (eq_true merge)]
+        at replayed
       simp only [pure, Except.pure, Except.ok.injEq] at replayed
       subst replayed
       obtain ⟨fork, state⟩ := s
@@ -442,21 +435,24 @@ private theorem funding_slot_upgrades {s t : ForkedBeaconState preset}
           BalanceEvent.credits (⟨.crossing, ⟨.hegota, state⟩, ⟨.pq, after⟩,
             mergeLimit ⟨.hegota, state⟩, mergeLimit ⟨.hegota, state⟩⟩ : BalanceEvent preset) :=
         funding_upgradeToPq upgraded slot
-      have head := (bounded _ List.mem_cons_self).1
+      have head : BalanceEvent.credits (⟨.crossing, ⟨.hegota, state⟩, ⟨.pq, after⟩,
+          mergeLimit ⟨.hegota, state⟩, mergeLimit ⟨.hegota, state⟩⟩ : BalanceEvent preset) ≤
+          mergeLimit ⟨.hegota, state⟩ :=
+        (bounded _ List.mem_cons_self).1
       have credit : fundingCredit (⟨.crossing, ⟨.hegota, state⟩, ⟨.pq, after⟩,
           mergeLimit ⟨.hegota, state⟩, mergeLimit ⟨.hegota, state⟩⟩ : BalanceEvent preset) =
           mergeLimit ⟨.hegota, state⟩ := rfl
       simp only [List.map_cons, List.sum_cons]
-      change _ ≤ mergeLimit ⟨.hegota, state⟩ at head
       omega
     · have funded := funding_slot_upgrade nextOk merge
       -- Any other crossing only adds a credit.
       have restLe : (rest.map fundingCredit).sum ≤ (crossings.map fundingCredit).sum := by
         by_cases crossing : s.fork = .dencun
-        · rw [if_pos crossing] at replayed
+        · rw [ite_cond_eq_true _ _ (eq_true crossing)] at replayed
           split at replayed <;>
             simp only [pure, Except.pure, Except.ok.injEq] at replayed <;> subst replayed <;> simp
-        · rw [if_neg crossing, if_neg merge] at replayed
+        · rw [ite_cond_eq_false _ _ (eq_false crossing), ite_cond_eq_false _ _ (eq_false merge)]
+            at replayed
           simp only [pure, Except.pure, Except.ok.injEq] at replayed
           subst replayed
           exact Nat.le_refl _
