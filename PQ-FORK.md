@@ -2150,7 +2150,9 @@ The replacement for the FAR-activation suffix is recorded under "Fast confirmati
   `processPendingDepositsAtFork` is the pass over the queue at every fork, and `processPendingDepositsAtFork_of_before` holds by `rfl`.
 - **Changed exit helper:** `exitUnseatedEntrants` takes `pq`. It skips a validator already exiting first, then exits an entrant that never activated and holds no registration, or one eligible for activation; it reads the index through `ofNatChecked` only for the never-activated case.
 - **Order of the epoch:** from PQ `processRegistryUpdates` sets eligibility and ejects only. The seat pass (`pruneAttesterRecords`, `processSeatUpdates`, `exitUnseatedEntrants`) runs after the pending consolidations and before the builder payments and the effective-balance updates.
-- **Proof forms (r439, r500, r502):** `applyPendingDeposit_cases` and `applyPendingDeposit_new_cases` widen their third case to an XMSS deposit from PQ and to the registration that may follow; `_of_lt_pq` corollaries keep the old forms. `DepositDroppable` asks from PQ that the deposit is no XMSS deposit.
+- **Historical proof forms (r439, r500, r502):** b002504af widened the third case of `applyPendingDeposit_cases` and `applyPendingDeposit_new_cases` to an XMSS deposit from PQ and to the registration that may follow.
+  The `_of_lt_pq` corollaries kept the old forms.
+  The PQ deposit and `DepositDroppable` forms are superseded by [r1001](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7587664571).
   `applyPendingDepositPq_prefix_fields`, `_effectiveBalance_lt` and `_effectiveBalance_at` become `applyPendingDeposit_prefix_fields` (from Altair), `applyPendingDeposit_effectiveBalance_lt` and `applyPendingDeposit_effectiveBalance_at`; `applyPendingDepositPq_history` goes for `applyPendingDeposit_history`.
   `processPendingDepositsPq_total` drops `consolidation`, `delay`, `start`, `order`, `reserve` and `rates` (r433): a deposit books no consolidation churn, so the pass is the Electra pass. Removed with the refill: `replaceSmallestAttestingValidator_total`, `applyTopUp_total_of_active`, `applyPendingDepositPq_total_of_bids`, `passPendingDepositsPq_total_of_bids` and their `_of_two` forms.
 - **Older entries:** where this file names the losing admission or a top-up booking, it describes the code before b002504af. The statements those entries cut keep their binders until their owners revisit them.
@@ -3559,3 +3561,8 @@ The upgrade uses its own epoch to rank both cores and each set's epoch to draw i
 The functions `getCoreEntrants`, `getLowestBalanceCoreValidator`, `canEnterCore`, `enterCore`
 and `admitEntrants` now take the epoch.
 The [rank form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7586626495) records these changes.
+
+[r1001](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7587664571) supersedes the strict balance comparison in the core-displacement proof.
+The rank readers take the ranking epoch and derive a non-strict balance comparison from strict rank.
+The public displacement budget bound keeps its statement.
+The proof readers are unbuilt on this executable mirror.
