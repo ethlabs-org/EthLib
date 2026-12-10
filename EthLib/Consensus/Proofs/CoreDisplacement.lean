@@ -62,7 +62,8 @@ private theorem lowest_le_of_canEnterCore {state : BeaconState preset fork}
     effectiveBalanceNat state lowest ≤ balance.toNat := by
   unfold canEnterCore at admitted
   simp only [Nat.not_lt.mpr full, ↓reduceIte, lowestOk, bind_ok_iff] at admitted
-  obtain ⟨_, rfl, a, ra, b, rb, before⟩ := admitted
+  obtain ⟨chosen, same, a, ra, b, rb, before⟩ := admitted
+  obtain rfl : lowest = chosen := Except.ok.inj same
   have ha := rank_deficit ra
   have hb := rank_deficit rb
   simp only [effectiveBalanceNat, balanceOk] at ha
