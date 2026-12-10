@@ -47,7 +47,7 @@ def isRegisteredValidator (state : BeaconState preset .pq) (index : ValidatorInd
   ((regsOf state).map (·.validatorIndex)).contains index
 
 /-- `get_validator_preregistration` (f5eee2265 :1614–1623): the first preregistration of the key. -/
-def getValidatorPreregistration (state : BeaconState preset .pq) (pubkey : Bytes32) :
+def getValidatorPreregistration (state : BeaconState preset .pq) (pubkey : XMSSPubkey) :
     Option ValidatorPreregistration :=
   (state.validatorPreregistrations (by decide)).data.find? (·.pubkey == pubkey)
 
@@ -217,7 +217,7 @@ def common : BeaconState Preset.minimal .pq where
   latestExecutionPayloadBid := fun _ => anyBid
   payloadExpectedWithdrawals := fun _ => ⟨#[], Nat.zero_le _⟩
   ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
-  validatorPqRegistrations := fun _ => ⟨#[⟨0, Vector.replicate 64 7⟩]⟩
+  validatorPqRegistrations := fun _ => ⟨#[⟨0, Vector.replicate 72 7⟩]⟩
   builderPqRegistrations := fun _ => ⟨#[]⟩
   validatorPreregistrations := fun _ => ⟨#[]⟩
   attestingSets := fun _ => Vector.replicate _ default
@@ -228,13 +228,13 @@ registration does not write them, so both branches keep them. -/
 def records : List AttesterRecord := [⟨0, 10, FAR_FUTURE_EPOCH⟩]
 
 /-- Key A: PQ data that is not a consolidation entry. -/
-def keyA : Vector UInt8 64 := Vector.replicate 64 0xAA
+def keyA : Vector UInt8 72 := Vector.replicate 72 0xAA
 
 /-- Key B: other PQ data that is not a consolidation entry. -/
-def keyB : Vector UInt8 64 := Vector.replicate 64 0xBB
+def keyB : Vector UInt8 72 := Vector.replicate 72 0xBB
 
 /-- The late registration of validator 1, sent from its withdrawal address. -/
-def requestOf (key : Vector UInt8 64) : ValidatorPQRegistrationRequest :=
+def requestOf (key : Vector UInt8 72) : ValidatorPQRegistrationRequest :=
   ⟨address, late.pubkey, key⟩
 
 /-- Branch A. -/
@@ -249,7 +249,7 @@ def branchB : Except TransitionError (BeaconState Preset.minimal .pq) :=
 epoch, whether it is an orbit candidate of epoch 14, and whether the ring's `has_finalized_registration` would
 accept it, `eligibility ≤ finalized`. -/
 def reads (result : Except TransitionError (BeaconState Preset.minimal .pq)) :
-    Option (Option (Vector UInt8 64) × Epoch × Checkpoint × Bool × Bool) :=
+    Option (Option (Vector UInt8 72) × Epoch × Checkpoint × Bool × Bool) :=
   match result with
   | .ok s => some (keyOf s 1, eligibilityOf s 1, s.finalizedCheckpoint,
       (getOrbitCandidateIndices records s 14).contains 1,

@@ -146,9 +146,14 @@ The gossip topics of a fork, in the order of the fork that adds each one.
 A fork before Altair has the topics of Phase 0.
 -/
 def Config.gossipTopics (config : Config) (fork : Fork) : List GossipTopic :=
+  -- Ring PQ p2p-interface at `bc90a2e25` drops the BLS-era topics and uses one subnet.
+  if .pq ≤ fork then
+    [.beaconBlock, .beaconAttestation 0, .proposerSlashing, .attesterSlashing] ++
+      subnetTopics config.DATA_COLUMN_SIDECAR_SUBNET_COUNT .dataColumnSidecar ++ GossipTopic.gloas
+  else
   -- Phase 0 has the block and aggregate topics, and `ATTESTATION_SUBNET_COUNT` attestation subnets.
   [.beaconBlock, .beaconAggregateAndProof] ++
-  subnetTopics (if .pq ≤ fork then 1 else config.ATTESTATION_SUBNET_COUNT) .beaconAttestation ++
+  subnetTopics config.ATTESTATION_SUBNET_COUNT .beaconAttestation ++
   -- Phase 0 also has the exit topic and the two slashing topics.
   [.voluntaryExit, .proposerSlashing, .attesterSlashing] ++
   -- Altair adds the contribution topic and `SYNC_COMMITTEE_SUBNET_COUNT` sync committee subnets.
@@ -181,9 +186,10 @@ def computeSubnetForAttestation (preset : Preset) (config : Config)
     (committeesPerSlot : UInt64) (slot : Slot) (committeeIndex : CommitteeIndex) :
     Except (SubnetError ShuffleError) SubnetID := do
   -- Ring PQ `compute_subnet_for_attestation` at `bc90a2e25` has one subnet.
-  if .pq ≤ config.forkAtEpoch (computeEpochAtSlot preset slot) then return 0
+  let count := if .pq ≤ config.forkAtEpoch (computeEpochAtSlot preset slot) then 1
+    else config.ATTESTATION_SUBNET_COUNT
   -- A zero count of attestation subnets is an error.
-  if config.ATTESTATION_SUBNET_COUNT = 0 then throw .zeroSubnetCount
+  if count = 0 then throw .zeroSubnetCount
   -- Let `k` be the committees per slot, `s` the slot and `c` the committee index.
   --
   -- The subnet is `(k * (s mod SLOTS_PER_EPOCH) + c) mod ATTESTATION_SUBNET_COUNT`.
@@ -192,7 +198,7 @@ def computeSubnetForAttestation (preset : Preset) (config : Config)
     fun _ => .subnetOverflow committeesPerSlot slotsSinceEpochStart
   let position ← (Uint64.addChecked committees committeeIndex).mapError
     fun _ => .subnetOverflow committees committeeIndex
-  return position % config.ATTESTATION_SUBNET_COUNT
+  return position % count
 
 /--
 From Deneb to Electra: the subnet of a blob sidecar, its blob index modulo the number of subnets.
@@ -224,10 +230,12 @@ The swap-or-not shuffle of the preset permutes the prefix of the node ID.
 def computeSubscribedSubnets (preset : Preset) (config : Config)
     (nodeId : Networking.Gossip.NodeID) (epoch : Epoch) :
     Except (SubnetError ShuffleError) (List SubnetID) :=
-  -- Ring PQ `compute_subscribed_subnets` at `bc90a2e25` puts every node on subnet zero.
-  if .pq ≤ config.forkAtEpoch epoch then .ok [0] else
+  -- Ring PQ `compute_subscribed_subnet` at `bc90a2e25` maps each subscription index to zero.
+  let params := config.toSubnetParameters
+  let params := if .pq ≤ config.forkAtEpoch epoch then { params with ATTESTATION_SUBNET_COUNT := 1 }
+    else params
   -- The rule of the network layer, with the shuffle of the preset as its permutation.
-  Networking.Gossip.computeSubscribedSubnets config.toSubnetParameters
+  Networking.Gossip.computeSubscribedSubnets params
     (computeShuffledIndex preset)
     nodeId epoch
 

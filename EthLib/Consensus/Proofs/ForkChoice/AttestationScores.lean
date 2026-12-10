@@ -422,23 +422,31 @@ theorem forkChoiceBalances_ok_of_getAttestationScore {node : ForkChoiceNode}
 
 /-- From PQ a computed voter set read the attesting set of the state's epoch.
 
-Both arms of `getForkChoiceIndices` read it: the delayed one its core, the timely one its members.
+The core-only arms read it directly.
+The timely arm reads it through `getActiveValidatorIndicesChecked`.
 -/
 private theorem held_of_getForkChoiceIndices {state : BeaconState preset fork} (pq : .pq ≤ fork)
     {indices : List ValidatorIndex}
     (computed : store.getForkChoiceIndices config state pq = .ok indices) :
     AttestingSetHeld state (getCurrentEpoch state) := by
   intro pq'
+  by_cases justified : store.justifiedCheckpoint.epoch < config.PQ_FORK_EPOCH
+  · cases read : getAttestingSet state pq (getCurrentEpoch state) with
+    | error e => simp [getForkChoiceIndices, justified, read, Except.mapError, bind, Except.bind]
+        at computed
+    | ok attestingSet => exact ⟨attestingSet, rfl⟩
   -- The successor epoch is checked first, then the store epoch is read.
   cases next : Uint64.addChecked (getCurrentEpoch state) 1 with
-  | error e => simp [getForkChoiceIndices, next, Except.mapError, bind, Except.bind] at computed
+  | error e =>
+    simp [getForkChoiceIndices, justified, next, Except.mapError, bind, Except.bind] at computed
   | ok nextEpoch =>
   cases storeEpoch : store.getCurrentStoreEpoch config with
   | error e =>
-    simp [getForkChoiceIndices, next, storeEpoch, Except.mapError, bind, Except.bind] at computed
+    simp [getForkChoiceIndices, justified, next, storeEpoch, Except.mapError, bind, Except.bind]
+      at computed
   | ok current =>
-  simp only [getForkChoiceIndices, next, storeEpoch, Except.mapError, bind, Except.bind]
-    at computed
+  simp only [getForkChoiceIndices, justified, ↓reduceIte, next, storeEpoch, Except.mapError, bind,
+    Except.bind] at computed
   split at computed
   · cases read : getAttestingSet state pq (getCurrentEpoch state) with
     | error e => simp [read] at computed

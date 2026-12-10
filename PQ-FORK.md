@@ -22,6 +22,10 @@ They are assumptions, not proved bounds; whether the drift `fall` may stay one i
 `UpdateInputWithin` reaches the update inputs by `c + 2`, so the `c .. c + 3` forms assume their reserves at the end of `c + 2`, although only the `c .. c + 4` forms read that update.
 `MemberObligations` in `ConfirmedCalls` supplies the four bounds to the PQ receiver-exit proof in `ReceiverExits`.
 The core displacement of one update is at most its budget (`admitEntrants_displaced_le`, `updateCore_removed_left`), and slashed core voters fall under the departed stake.
+At ring `bc90a2e25`, `updateCore_budget` banks departed stake without admitting entrants only during a leak with a nonempty retained core.
+If no previous core validator remains a candidate, the entry loop can refill the core even during a leak.
+Ring `get_core_rank` at `a8b0e5ed6` orders equal balances by the epoch-seeded hash and then by index.
+A displaced validator can weigh as much as its replacement, so the displacement bound uses a non-strict balance comparison.
 For MarginDrift (lane E): `Run.windowOmitted_le_nonExitOmitted` bounds the voters of `c` and `c + 1` (`windowVoters`) omitted from both sets of `e` and `e + 1`; `Run.coreOmitted_le` bounds the core of `c` outside a reached core by `coreTurnoverNext` plus two budgets; the `_four` forms (`nonExitOmittedFour`, `Run.omitted_le_nonExitOmittedFour`, `Run.windowOmitted_le_nonExitOmittedFour`, `Run.coreOmitted_le_four`) reach `c + 4` with three budgets.
 MarginDrift's fall counts honest unslashed stake only, so a slashed non-honest voter needs no term (#14/7578436527).
 Readers check "the source's orbit stake ≤ x" once, at the source; the 16,777,216 ETH figure is that check at `ORBIT_SIZE × MAX_EFFECTIVE_BALANCE_PQ`.
@@ -3533,7 +3537,6 @@ Before justification reaches PQ, fork choice counts only the core of the justifi
 PQ puts attestations on subnet zero and leaves the wire width of `Attnets` unchanged.
 
 The [r991 form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7586125824) covers these rules.
-The existing theorem statements are unchanged on this mirror checkpoint.
 
 ## PQ deposits do not verify a BLS signature
 
@@ -3546,6 +3549,11 @@ This applies whether the builder takes a fresh slot or reuses one.
 The conclusion fails from PQ because an invalid signature no longer prevents a new builder deposit.
 The sum, registry frame and size theorems keep their statements.
 The [statement form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7586890842) records the change.
+
+`createsValidator_true` and `createsValidator_false` distinguish non-BLS and BLS withdrawal prefixes.
+`applyPendingDeposit_new_arms`, `applyPendingDeposit_new_cases` and `applyPendingDeposit_cases` carry that distinction at PQ.
+Only the invalid-signature arm of `DepositDroppable` needs `fork < .pq`; the BLS-credential arm still applies from Heze.
+A fresh non-XMSS key with execution credentials and an invalid signature is created and exited at PQ, not dropped.
 
 ## The ring breaks core entry ties with the epoch seed
 
@@ -3587,3 +3595,24 @@ The [wire form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-
 
 The fixtures use ring spec `a8195ff42`.
 The seeded-rank controls check how many seats refill without assuming the lowest index wins a tie.
+
+### PQ uses one attestation subnet
+
+Ring spec `bc90a2e25` drops the aggregate, voluntary exit and BLS change topics.
+It also drops the sync committee and light client topics.
+The attestation topic is `beacon_attestation_0`.
+The subnet calculation still checks the committee product and sum before taking the modulus.
+Subscriptions produce one zero per subscription index, so two indices give `[0, 0]`.
+
+`gossipTopics_beaconAttestation`, `computeSubnetForAttestation_lt` and
+`computeSubscribedSubnets_ok` give subnet zero at PQ and the configured bound before PQ.
+`gossipTopics_gloas` describes the topic list only before PQ.
+
+`validateSingleAttestationPq_eq`, `_eq_accept` and `_ignored` no longer assume a successful subnet calculation.
+The PQ validator compares the message's topic with subnet zero directly.
+
+## The orbit v2 control reads the 144-bit wire
+
+`OrbitV2Control` uses 36-byte preregistered keys and 72-byte validator registration data.
+It still shows the two different late registrations at eligibility epoch 13 with finality at epoch 10.
+See [the width form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7587430272).
