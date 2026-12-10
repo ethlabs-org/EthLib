@@ -337,7 +337,7 @@ theorem updateCore_exists_ok {state : BeaconState preset .pq} (pq : Fork.pq ≤ 
       unfold updateCore
       rw [previousRead, ok_bind, previousOk, ok_bind]
       dsimp only
-      rw [departedOk', ok_bind, leakOk, ok_bind, if_pos bank]
+      rw [departedOk', ok_bind, leakOk, ok_bind, ite_eq_left bank]
       simp only [bankedOk, liftArith, Except.mapError,
         bind, Except.bind, pure, Except.pure]
       rfl
@@ -349,7 +349,7 @@ theorem updateCore_exists_ok {state : BeaconState preset .pq} (pq : Fork.pq ≤ 
       unfold updateCore
       rw [previousRead, ok_bind, previousOk, ok_bind]
       dsimp only
-      rw [departedOk', ok_bind, leakOk, ok_bind, if_neg bank]
+      rw [departedOk', ok_bind, leakOk, ok_bind, ite_eq_right bank]
       have entrantsOk' : getCoreEntrants state epoch
           (previousSet.core.data.toList.filter (fun x => candidates.contains x)).eraseDups
           candidates = .ok entrants := entrantsOk
