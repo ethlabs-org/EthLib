@@ -218,7 +218,7 @@ private theorem scaleOrbit_one {values out : Array Gwei} {index : ValidatorIndex
 
 /-- `scaleOrbitDeltas` applies `y ↦ y * C / K` to each position once for each of its occurrences
 in the orbit, to the rewards and to the penalties. -/
-private theorem scaleOrbitDeltas_getD {pq : .pq ≤ fork} {deltas scaled : Array Gwei × Array Gwei}
+theorem scaleOrbitDeltas_getD {pq : .pq ≤ fork} {deltas scaled : Array Gwei × Array Gwei}
     (ok : scaleOrbitDeltas state pq deltas = .ok scaled) (j : Nat) :
     (scaled.1.getD j 0).toNat = orbitScaleAt state j (deltas.1.getD j 0).toNat ∧
       (scaled.2.getD j 0).toNat = orbitScaleAt state j (deltas.2.getD j 0).toNat := by
