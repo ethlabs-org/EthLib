@@ -771,13 +771,45 @@ theorem PqBlockCharge.of_floor {fork : Fork} {forked : ForkedBeaconState preset}
       orbitFlagBound_le_floor ejection facts.1 facts.2.1 facts.2.2,
     orbitFlagBound_le_floor ejection (afterFloor pq).1 (afterFloor pq).2.1 (afterFloor pq).2.2⟩
 
+/-- The mainnet chain starts with zero scores, and block spending leaves that bound unchanged. -/
+theorem rewardsFitRoot_pqChainMainnet (fork : Fork) (startEpoch : Nat) (spent : ChainSpend) :
+    RewardsFitRoot Preset.mainnet Config.mainnet (capMaxAt Preset.mainnet fork).toNat (2 ^ 57)
+      (((RunStart.mainnet startEpoch).spend spent).scores) 0 :=
+  { rewardsFitRoot_mainnet fork (slack := 0) (by decide) with
+    scorePenalty := by simp [RunStart.spend, RunStart.mainnet] }
+
+/-- The 2078-epoch mainnet chain fits the zero-score horizon of at least 562949 epochs.
+Its ordinary reward ceiling at the largest cap is 2160177887746110464 Gwei. -/
+theorem horizon_half_pqChainMainnet (fork : Fork) (startEpoch : Nat) (spent : ChainSpend) :
+    2078 ≤ Preset.mainnet.horizon Config.mainnet (((RunStart.mainnet startEpoch).spend spent).scores)
+      (capMaxAt Preset.mainnet fork).toNat ∧
+    Preset.mainnet.rewardsCeiling (2 ^ 57) (capMaxAt Preset.mainnet fork).toNat < 2 ^ 63 := by
+  refine ⟨Nat.le_trans (by decide : 2078 ≤ 562949) (Preset.horizon_mainnet_pq fork), ?_⟩
+  have root : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat.sqrt = 31622 :=
+    (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+  refine Nat.lt_of_le_of_lt (Preset.mainnet.rewardsCeiling_mono _
+    (capMaxAt_le_pq CapOrder.mainnet fork)) ?_
+  simp only [Preset.rewardsCeiling, Preset.baseRewardCeiling, root]
+  decide
+
+/-- At a budget of `2^57` Gwei, up to 144115188 units of orbit scale fit the ordinary ceiling.
+The weighted base reward at the largest cap is at most 431075999744 Gwei. -/
+theorem scaledRewardsFit_pqChainMainnet (fork : Fork) {scale : Nat}
+    (room : scale ≤ Preset.mainnet.budgetIncrements (2 ^ 57)) :
+    Preset.mainnet.baseRewardCeiling (capMaxAt Preset.mainnet fork).toNat * 26 < 2 ^ 38 * 64 ∧
+    Preset.mainnet.rewardsCeilingPq (2 ^ 57) scale (capMaxAt Preset.mainnet fork).toNat < 2 ^ 64 := by
+  refine ⟨Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Preset.mainnet.baseRewardCeiling_mono
+    (capMaxAt_le_pq CapOrder.mainnet fork))) orbitDeltaFit_mainnet, ?_⟩
+  rw [Preset.rewardsCeilingPq_of_le _ room]
+  exact Nat.lt_trans (horizon_half_pqChainMainnet fork 0 0).2 (by decide)
+
 /-- On mainnet, after a chain of blocks that may be at PQ, the advance succeeds, over 2078 epochs.
 
 The chain's blocks charge the orbit within `orbitFloorBound` at the 8192 ETH cap, which
 `PqBlockCharge.of_floor` gives under the scenario assumption `TotalActiveFloor` (PQ-FORK r981).
 
-It covers PQ blocks and advances that reach no PQ epoch end: a PQ epoch end takes `PqEpochsOpen`,
-whose rewards fit at the PQ cap does not hold on mainnet (PQ-FORK r987). -/
+At a PQ epoch end `PqEpochsOpen` uses the square-root reward bound with zero slack.
+Its other epoch-end assumptions still apply (PQ-FORK r987). -/
 theorem processSlotsAcross_exists_ok_of_chain_pqMainnet {startEpoch blocks count : Nat}
     {spent : ChainSpend}
     {forked reached : ForkedBeaconState Preset.mainnet} {slot : Slot}

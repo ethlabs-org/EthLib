@@ -55,7 +55,8 @@ theorem activation_le_of_active {g : ForkedBeaconState preset}
     (found : pulled.validators.data[v.toNat]? = some w) :
     w.activationEpoch.toNat ≤ (getCurrentEpoch counted).toNat := by
   have finalized := UInt64.le_iff_toNat_le.mp h.finalized
-  obtain ⟨u, foundU, activeU⟩ := Internal.active_of_activeVoters h.countedIndexable member
+  obtain ⟨u, foundU, activeU⟩ := Internal.active_of_activeVoters h.countedIndexable h.beforePq
+      member
   have activeAtC : isActiveAt counted (getCurrentEpoch counted) v.toNat = true :=
     isActiveAt_eq_true_iff.mpr ⟨u, foundU, activeU⟩
   have activeAtR : isActiveAt pulled (getCurrentEpoch counted) v.toNat = true := by
@@ -74,7 +75,8 @@ theorem glue_quorum (h : Setting config checks g split fin pulled anc counted V)
   have unslashed := (h.voting v member).2
   have listed : v ∈ getActiveValidatorIndices counted (getCurrentEpoch counted) := by
     simpa [countedActiveVoters, activeVoters] using active
-  have inside := lt_size_of_mem_getActiveValidatorIndices listed
+  have inside := lt_size_of_mem_getActiveValidatorIndices
+    (AttestingSetsInRange.of_lt h.beforePq _) listed
   have found : counted.validators.data[v.toNat]? = some counted.validators.data[v.toNat] :=
     Array.getElem?_eq_getElem inside
   have flag : ((counted.validators.data[v.toNat]?).map (·.slashed)).getD true = false := by
@@ -806,6 +808,10 @@ private theorem cfloor_endpoint_of (h : Setting config checks g split fin pulled
     obtain ⟨r1, r2, -⟩ := pathEndpoint member
     obtain ⟨w, found, mono⟩ := r1.validatorCap_mono h.caps
       i.toNat val initial
+    -- Before PQ the bound is the cap.
+    have pEarly : p.fork < .pq :=
+      Nat.lt_of_le_of_lt (fork_le_of_chainSteps r2.chainSteps) h.beforePq
+    rw [capBoundAt_of_lt_pq h.beforePq, capBoundAt_of_lt_pq pEarly] at mono
     simpa [PinTerms.capAt, found] using UInt64.le_iff_toNat_le.mp mono
 
 open DirectSafety.Apriori DirectSafety.Apriori.Internal in
@@ -1477,30 +1483,40 @@ theorem capAt_aligned (aligned : MaxEffectiveBalancesAligned preset)
 
 /-- From Electra, the upgrades of a slot keep the withdrawal credentials at each position.
 
-Before PQ they keep the registry, and the upgrade to PQ keeps the credentials at every old index. -/
+Before PQ they keep the registry.
+
+The upgrade to PQ keeps the first byte of the credentials at every old index.
+
+That is all the merge keeps of them. -/
 private theorem processUpgrades_credentials {forked after : ForkedBeaconState preset}
     (electra : .pectra ≤ forked.fork) (computed : processUpgrades config checks forked = .ok after)
     {i : ℕ} {v : Validator} (found : forked.state.validators.data[i]? = some v) :
     ∃ w, after.state.validators.data[i]? = some w ∧
-      w.withdrawalCredentials = v.withdrawalCredentials := by
+      w.withdrawalCredentials[0] = v.withdrawalCredentials[0] := by
   refine (processUpgrades_induction (property := fun u => .pectra ≤ u.fork ∧
       ∃ w, u.state.validators.data[i]? = some w ∧
-        w.withdrawalCredentials = v.withdrawalCredentials)
+        w.withdrawalCredentials[0] = v.withdrawalCredentials[0])
     (fun {pre post} ⟨preElectra, w, read, same⟩ stepOk => ?_) ⟨electra, v, found, rfl⟩
     computed).2
   refine ⟨Nat.le_trans preElectra (Nat.le_of_lt post.2), ?_⟩
   by_cases pq : .pq ≤ post.val.fork
   · -- The upgrade to PQ keeps the credentials at every index of the Heze registry.
     have size := upgradeNext_validators_size_eq stepOk
-    obtain ⟨state, rfl, upgradedOk⟩ := upgradeNext_validators_of_pq stepOk pq
+    obtain ⟨state, merged, rfl, mergeOk, upgradedOk⟩ := upgradeNext_validators_of_pq stepOk pq
+    have positions := mergeConsolidationRegistrations_positions mergeOk
     have hi : i < state.validators.data.size := (Array.getElem?_eq_some_iff.mp read).1
+    have old : state.validators.data[i] = w :=
+      Option.some.inj ((Array.getElem?_eq_getElem hi).symm.trans read)
+    obtain ⟨m, mRead, keep⟩ := positions.2.2 i w (old ▸ Array.getElem?_eq_getElem hi)
+    have him : i < merged.validators.data.size := (Array.getElem?_eq_some_iff.mp mRead).1
     have ho : i < post.val.state.validators.data.size := by
       simp only at size
       omega
-    obtain ⟨-, credentials, -⟩ := computeValidators_kept upgradedOk i hi ho
-    have old : state.validators.data[i] = w :=
-      Option.some.inj ((Array.getElem?_eq_getElem hi).symm.trans read)
-    exact ⟨_, Array.getElem?_eq_getElem ho, credentials.trans (old ▸ same)⟩
+    obtain ⟨-, credentials, -⟩ := computeValidators_kept upgradedOk i him ho
+    have mOld : merged.validators.data[i] = m :=
+      Option.some.inj ((Array.getElem?_eq_getElem him).symm.trans mRead)
+    refine ⟨_, Array.getElem?_eq_getElem ho, ?_⟩
+    rw [credentials, mOld, keep.2.2.2.2.1, same]
   · rw [upgradeNext_validators_of_electra preElectra stepOk (Nat.lt_of_not_le pq)]
     exact ⟨w, read, same⟩
 
@@ -1529,7 +1545,8 @@ private theorem slot_compounding_kept {m n : ForkedBeaconState preset}
   obtain ⟨w, read, sameW⟩ := slotKept
   obtain ⟨u, readU, sameU⟩ :=
     processUpgrades_credentials (forked := ⟨m.fork, advanced⟩) electra upgraded read
-  exact ⟨u, readU, by unfold hasCompoundingWithdrawalCredential; rw [sameU, sameW]⟩
+  exact ⟨u, readU, by
+    simp only [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, sameU, sameW]⟩
 
 /-- A consolidation request keeps whether a validator compounds.
 
@@ -2176,7 +2193,8 @@ theorem joinedKeys_class {g : ForkedBeaconState preset}
   obtain ⟨finSplit, -, later, near, below, farNat, succNat, -⟩ := Internal.setting_epochs
     h
   -- The records of the key at R and at C, and the activity they give.
-  obtain ⟨u, foundU, activeU⟩ := Internal.active_of_activeVoters h.countedIndexable memberAC
+  obtain ⟨u, foundU, activeU⟩ := Internal.active_of_activeVoters h.countedIndexable h.beforePq
+      memberAC
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at activeU
   have uAct := UInt64.le_iff_toNat_le.mp activeU.1
   have uExit := UInt64.lt_iff_toNat_lt.mp activeU.2
@@ -2489,11 +2507,13 @@ theorem previousOnlyKeys_previous_only (h : Setting config checks g split fin pu
     notActive (by simpa [countedActiveVoters, activeVoters] using now)
   rcases listed with now | before
   · exact absurd now notCurrent
-  obtain ⟨u, foundU, activeBefore⟩ := (mem_getActiveValidatorIndices within).mp before
+  obtain ⟨u, foundU, activeBefore⟩ := (mem_getActiveValidatorIndices within
+      (AttestingSetsInRange.of_lt h.beforePq _)).mp before
   refine ⟨u, foundU, by simpa [h.beforePq] using activeBefore, ?_⟩
   cases now : isActiveValidator u (getCurrentEpoch counted)
   · rfl
-  · exact absurd ((mem_getActiveValidatorIndices within).mpr
+  · exact absurd ((mem_getActiveValidatorIndices within (AttestingSetsInRange.of_lt h.beforePq
+      _)).mpr
       ⟨u, foundU, by simpa [h.beforePq] using now⟩) notCurrent
 
 /-- A previous-only key that R does not read as exiting has a departure charge on C's run.

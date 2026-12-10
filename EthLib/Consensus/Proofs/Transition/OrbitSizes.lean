@@ -11,7 +11,7 @@ open Base Uint64
 variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureChecks}
 
 /-- A set records the size of its candidate pool and draws as many members as fit. -/
-theorem computeAttestingSet_sizes {state : BeaconState preset fork} {epoch : Epoch}
+theorem computeAttestingSet_orbitSizes {state : BeaconState preset fork} {epoch : Epoch}
     {core candidates : List ValidatorIndex} {set : AttestingSet preset}
     (ok : computeAttestingSet config state epoch core candidates = .ok set) :
     set.orbitCandidateCount.toNat = (candidates.filter (!core.contains ·)).length ∧
@@ -38,7 +38,7 @@ private theorem size_of_draw {state source : BeaconState preset fork} {e : Epoch
     (drawn : computeAttestingSet config source e core candidates = .ok set) :
     set.orbitCandidateCount.toNat ≤ state.validators.data.size ∧
       set.orbit.data.size = min config.ORBIT_SIZE.toNat set.orbitCandidateCount.toNat := by
-  obtain ⟨count, size⟩ := computeAttestingSet_sizes drawn
+  obtain ⟨count, size⟩ := computeAttestingSet_orbitSizes drawn
   refine ⟨?_, size⟩
   rw [count]
   apply Nat.le_trans (List.length_filter_le ..)

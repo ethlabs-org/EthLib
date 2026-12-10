@@ -1573,12 +1573,20 @@ It is weaker than that bound: a member of the registry that leaves without havin
 nothing to it. -/
 def ParticipatingWithin (config : Config) (state : BeaconState preset fork)
     (altair : .altair ≤ fork) (slack : Nat) : Prop :=
-  ∀ (flagIndex : UInt64) {indices : List ValidatorIndex} {participating baseTotal : Gwei},
-    getUnslashedParticipatingIndices state altair flagIndex (getPreviousEpoch state) =
+  ∀ (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) {indices : List ValidatorIndex}
+    {participating baseTotal : Gwei},
+    getUnslashedParticipatingIndices state altair flag.val.toUInt64 (getPreviousEpoch state) =
       .ok indices →
     getTotalBalance state indices = .ok participating →
     getBaseRewardTotal config state = .ok baseTotal →
     participating.toNat ≤ baseTotal.toNat + slack
+
+/-- Each measured flag weighs at most the attesting set, and its members are active in the registry. -/
+theorem ParticipatingWithin.of_measured {config : Config} {altair : .altair ≤ fork} {n : Gwei}
+    (measured : MeasuredParticipationLeActive state altair) (sets : AttestingSetsActive state)
+    (active : getTotalActiveBalance state = .ok n) : ParticipatingWithin config state altair 0 :=
+  fun flag _ _ _ listed weighed based => (UInt64.le_iff_toNat_le.mp
+    (measured flag listed weighed active)).trans (le_getBaseRewardTotal sets active based)
 
 /-- From PQ, the stake that stops being active is a slack for the participating balance. -/
 theorem ParticipatingWithin.of_exitingStake {config : Config} (pq : .pq ≤ fork)

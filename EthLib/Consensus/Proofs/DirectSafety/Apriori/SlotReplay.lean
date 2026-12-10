@@ -816,28 +816,15 @@ Every validator keeps its fields other than its credentials.
 
 So support, relevance and the effective balance read the same.
 
-Balances and capped balances do not rise. That needs `fork < .pq`: from PQ a compounding
-validator's re-switch raises its cap with no new balance (r909, open gap). -/
+Balances and capped balances do not rise. -/
 private theorem reserveCut_switch {x : ForkedBeaconState preset} {high : Nat} {fork : Fork}
     {u v : BeaconState preset fork} {electra : .pectra ≤ fork} {index : ValidatorIndex}
     {suffix : List PendingConsolidation} {o : Ownership}
     (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     (ok : switchToCompoundingValidator u electra index = .ok v)
-    (reserve : ReserveCut x high ⟨fork, u⟩ (getCurrentEpoch u) suffix o)
-    (early : fork < .pq) :
+    (reserve : ReserveCut x high ⟨fork, u⟩ (getCurrentEpoch u) suffix o) :
     ReserveCut x high ⟨fork, v⟩ (getCurrentEpoch v) suffix o := by
   obtain ⟨epoch, effective, lookup⟩ := switchToCompoundingValidator_lookup compounding ok
-  -- Before PQ no capped balance rises.
-  replace lookup : ∀ i w, v.validators.data[i]? = some w → ∃ w₀ credentials,
-      u.validators.data[i]? = some w₀ ∧ w = { w₀ with withdrawalCredentials := credentials } ∧
-      actualBalanceAt (⟨fork, v⟩ : ForkedBeaconState preset) i ≤ actualBalanceAt ⟨fork, u⟩ i ∧
-      min (actualBalanceAt (⟨fork, v⟩ : ForkedBeaconState preset) i)
-          (withdrawalMaxEffectiveBalance preset fork w).toNat ≤
-        min (actualBalanceAt ⟨fork, u⟩ i) (withdrawalMaxEffectiveBalance preset fork w₀).toNat := by
-    intro i w found
-    obtain ⟨w₀, credentials, found₀, same, balance, capped | ⟨pq, -⟩⟩ := lookup i w found
-    · exact ⟨w₀, credentials, found₀, same, balance, capped⟩
-    · exact absurd pq (Nat.not_le_of_lt early)
   obtain ⟨valid, retiredCut, original, newReference, endpoint, pending, queued, fresh, initial,
     supported⟩ := reserve
   -- A relevant index after was relevant before.
@@ -898,9 +885,7 @@ theorem reservedReplay_switchToCompounding {fork : Fork} {s t : BeaconState pres
     (future : FutureEffectiveCover x ⟨fork, s⟩ owned)
     (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     (e : BalanceEvent preset) (before : e.before = ⟨fork, s⟩) (after : e.after = ⟨fork, t⟩)
-    (notTransfer : e.source ≠ .consolidations)
-    -- From PQ a compounding validator's re-switch raises its cap with no new balance (r909).
-    (early : fork < .pq) :
+    (notTransfer : e.source ≠ .consolidations) :
     ReservedReplay (config := config) (checks := checks) x high rounding
         ⟨fork, s⟩ (getCurrentEpoch s) ⟨fork, t⟩ (getCurrentEpoch t)
         eventPosition paymentPosition callPosition [e] queue queue [] [] [] owned owned ∧
@@ -910,7 +895,7 @@ theorem reservedReplay_switchToCompounding {fork : Fork} {s t : BeaconState pres
       EndpointCoverAll x ⟨fork, t⟩ owned ∧ FutureEffectiveCover x ⟨fork, t⟩ owned := by
   obtain ⟨epoch, effective, lookup⟩ := switchToCompoundingValidator_lookup compounding ok
   obtain ⟨_, _, owning, assignment, _, erasure, _, reserve, _⟩ := id frame
-  have reserveT := reserveCut_switch compounding ok reserve early
+  have reserveT := reserveCut_switch compounding ok reserve
   -- The pending consolidations, and so the tagged queue, are unchanged.
   have sameQueue :
       pendingQueue (⟨fork, t⟩ : ForkedBeaconState preset) = pendingQueue ⟨fork, s⟩ := by
@@ -931,7 +916,7 @@ theorem reservedReplay_switchToCompounding {fork : Fork} {s t : BeaconState pres
     · rw [← epoch]
       exact current
   refine ⟨?_, frameT, retired.lifecycle (registryLifecycle_switchToCompoundingValidator ok),
-    endpointCover_switch compounding ok cover early, futureT⟩
+    endpointCover_switch compounding ok cover, futureT⟩
   obtain ⟨source, eventBefore, eventAfter, credit, debit⟩ := e
   dsimp only at before after notTransfer
   subst before after
