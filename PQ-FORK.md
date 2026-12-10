@@ -2912,6 +2912,22 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
   A validator whose switch stores the PQ maximum has cap 8192 ETH (`reswitched_cap`, `grown_capped`), so one queued partial pays it 8160 ETH, above the Electra band of 2016 ETH (`owed_exceeds`).
   The sweep bound is 16128 ETH before PQ and 65280 ETH from PQ (`old_maskCap`, `new_maskCap`, `capMaxAt_hegota`).
 
+## The per-validator fall and rise estimates break at the crossing for a merged validator
+
+- **Declarations:** `effectiveFall_le` (`Proofs/Transition/EffectiveFall`) and `effectiveRise_le` (`Proofs/Transition/EffectiveRise`); new `Step.mergeLoss`, `Run.mergeLoss` (EffectiveFall), `Step.mergeGain`, `Run.mergeGain` (EffectiveRise), with `_append`, `_eq_zero`, `_eq_zero_of_pq` and `_eq_zero_of_fork_eq` lemmas.
+- **Before:** each validator falls by at most its computed fall plus its clip, and the upcoming validators rise by at most the sum of crossings, bands and transfers.
+- **After:** the per-voter fall adds `tailS.mergeLoss v`, and the summed rise adds `∑ tailS.mergeGain i` (r829 (ii), (iii)).
+  Each term sums, over the slot steps of the branch whose upgrades cross into PQ, what the upgrades remove or add at that position, read from the step's actual `advanceSlot` output.
+  It is 0 on a branch that ends before PQ (`_eq_zero`), starts at PQ (`_eq_zero_of_pq`) or keeps its fork (`_eq_zero_of_fork_eq`).
+  `effectiveFall_le_of_lt_pq` takes `y.fork < .pq` in place of `P.fork < .pq` (the branch to `y` must end before PQ), and keeps its conclusion.
+  Its reader, `QuorumDriftBound`, has both, since its states share one fork.
+  `QuorumDriftBound` rewrites the rise's gain to 0 with `mergeGain_eq_zero`.
+- **Reason:** the merge sets a consolidation source's effective balance to 0 and recounts a target from the combined balance. The separator is a source and a target, each with 32 ETH actual and effective balance: the source ends at 0 with a fall gap of 0, and the target ends at 64 with no upward band crossed before the merge (r829, source-level, not an executed genesis run).
+- **Merge and reserve:** the charge reads the merge only. The reserve keeps its own exception, `Run.ReserveOn`, in the readers of a lower bound.
+  The slot step is charged when its upgrades cross into PQ, which is the crossing `UpgradesReach` and `processUpgrades_reach` describe.
+  The discharge of `balanceDrift_upgrades_active`'s `unmerged` premise at a slot that ends before PQ reads `processUpgrades_reach` (Ceiling, `crossing_fall`).
+- Forms on workbench#13 (7572343791), accepted by a5f9 with the zero corollaries; ported from L8's 112e2f9cc, 6fad99bb3 and 45886bc4c on the ring.
+
 ## Fork-choice vote statements: the anchor's attesters must be registered
 
 `Execution.exists_sent_of_votesBelow` (`ForkChoice/JustifiedVotes`) takes a new premise, `registered : AttestersRegistered anchorState`: from PQ, every attester record of the anchor state names a registered validator (r632, option (a2)).

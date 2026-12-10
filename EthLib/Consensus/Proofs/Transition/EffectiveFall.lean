@@ -3416,10 +3416,11 @@ theorem effectiveFall_le
     -- Read the voter's effective balance at `y` together with the merge loss.
     have fallY : EB ≤ (effectiveAt y v.toNat + tailS.mergeLoss v.toNat) +
         fallGap preset.EFFECTIVE_BALANCE_INCREMENT.toNat preset.downwardBand EB
-          (actualBalanceAt ⟨z.fork, rewarded⟩ v.toNat) := by
+          (actualBalanceAt ⟨z.fork, rewarded⟩ v.toNat) +
+        (EB - (withdrawalMaxEffectiveBalance preset z.fork valZ).toNat) := by
       rw [yEff]; omega
-    have regroup : ∀ a b l c d : ℕ, a - (b + l) ≤ c + d → a - b ≤ c + l + d := by
-      intro a b l c d h; omega
+    have regroup : ∀ a b l c k d : ℕ, a - (b + l) ≤ c + k + d → a - b ≤ c + l + k + d := by
+      intro a b l c k d h; omega
     apply regroup
     clear fallZ
     generalize effectiveAt y v.toNat + tailS.mergeLoss v.toNat = afterY at fallY ⊢
@@ -3459,7 +3460,9 @@ theorem effectiveFall_le
 
 /-- Before PQ, the fall of a voter that is never slashed, over the end of an epoch.
 
-Before PQ an effective balance stays within its cap, so the update clips nothing. -/
+Before PQ an effective balance stays within its cap, so the update clips nothing.
+
+The branch to `y` also ends before PQ, so it crosses no merge and its merge loss is 0. -/
 theorem effectiveFall_le_of_lt_pq
     -- The epoch starts at `R`, right after its epoch transition.
     --
@@ -3481,7 +3484,7 @@ theorem effectiveFall_le_of_lt_pq
     (boundaryEpoch : getCurrentEpoch T.state = getCurrentEpoch R.state)
     (callEpoch : getCurrentEpoch P.state = getCurrentEpoch R.state)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
-    (early : P.fork < .pq) (single : boundary.blockCount ≤ 1) {m n : ℕ}
+    (early : y.fork < .pq) (single : boundary.blockCount ≤ 1) {m n : ℕ}
     (counted : boundary.blockCount + m ≤ n)
     (credit : ValidatorIndex → ℕ) :
     -- Every read is at `P`, except the queue of partial withdrawals, which is read at `T`.
@@ -3565,14 +3568,16 @@ theorem effectiveFall_le_of_lt_pq
   have PT : P.fork = T.fork :=
     Run.fork_eq_of_same_epoch tailP (callEpoch.trans boundaryEpoch.symm)
   have RT : T.fork = R.fork := Run.fork_eq_of_same_epoch boundary boundaryEpoch
+  have earlyP : P.fork < .pq := by
+    rw [PT]; exact Nat.lt_of_le_of_lt (fork_le_of_chainSteps tailS.chainSteps) early
   obtain ⟨below, owed, off, sum, falls⟩ := effectiveFall_le genesis history boundary tailP tailS
     caps bands withdrawDelay
-    (fun pq => absurd pq (by rw [← RT, ← PT]; exact Nat.not_le_of_lt early))
+    (fun pq => absurd pq (by rw [← RT, ← PT]; exact Nat.not_le_of_lt earlyP))
     hysteresis within boundaryEpoch callEpoch next single counted credit creditBound
   refine ⟨below, owed, off, ?_, fun v active clear => ?_⟩
   · -- Before PQ the largest cap of an Electra fork is `MAX_EFFECTIVE_BALANCE_ELECTRA`.
     by_cases electra : .pectra ≤ P.fork
-    · have notPq : ¬.pq ≤ P.fork := Nat.not_le_of_lt early
+    · have notPq : ¬.pq ≤ P.fork := Nat.not_le_of_lt earlyP
       have capEq : capMaxAt preset P.fork = preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
         simp only [capMaxAt, notPq, electra, ↓reduceIte]
       simpa only [maskCap, electra, ↓reduceIte, capEq] using sum
@@ -3585,12 +3590,13 @@ theorem effectiveFall_le_of_lt_pq
       have kept :=
         tailP.effectiveKept_of_same_epoch (callEpoch.trans boundaryEpoch.symm) v.toNat inside
       have capT := (history.append boundary).effectiveBalance_capped_of_lt_pq genesis caps
-        (by rw [← PT]; exact early) w (Array.mem_of_getElem? read)
+        (by rw [← PT]; exact earlyP) w (Array.mem_of_getElem? read)
       show effectiveAt P v.toNat ≤ _
       rw [kept]
       simp only [effectiveAt, read, Option.map_some, Option.getD_some]
       exact UInt64.le_iff_toNat_le.mp capT
     have bound : effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat +
+        tailS.mergeLoss v.toNat +
         (match (T.state.validators.data[v.toNat]?).map
           (fun w => (withdrawalMaxEffectiveBalance preset T.fork w).toNat) with
           | some c => effective v.toNat - c
@@ -3605,7 +3611,7 @@ theorem effectiveFall_le_of_lt_pq
       cases read : T.state.validators.data[v.toNat]? with
       | none => rfl
       | some w => exact Nat.sub_eq_zero_of_le (within w read)
-    rw [zero, Nat.add_zero] at bound
+    simp only [zero, tailS.mergeLoss_eq_zero early, Nat.add_zero] at bound
     exact bound
 
 end EthLib.Consensus
