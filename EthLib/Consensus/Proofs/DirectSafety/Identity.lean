@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.DirectSafety.Attestations
 public import EthLib.Consensus.Proofs.Models.Stake
 public import EthLib.Consensus.Proofs.Transition.ValidatorKeys
+public import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 
 /-!
 # Validator identities and weights
@@ -37,19 +38,28 @@ def effectiveWeight {fork : Fork} (state : BeaconState preset fork) (key : BLSPu
 
 /-- A vote of the run at an index is accepted under the key that the last state has there.
 
-The index is read in the registry of the run itself, before the block of the vote. -/
+The index is read in the registry of the run itself, before the block of the vote.
+
+From PQ the attesting sets of the run's start must be well formed, so that a voter of the run is
+a position of the registry where it votes. -/
 theorem selected_vote_key {g a : ForkedBeaconState preset} (run : Run config checks g a)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (start : AttestingSetsWellFormed g.state)
     (i : ValidatorIndex) (data : AttestationData)
     (v : Validator) (found : a.state.validators.data[i.toNat]? = some v)
     (voted : (i, data) ∈ run.votes) : run.Accepted v.pubkey data := by
   obtain ⟨before, after, step, member, vote⟩ := voted
+  -- The attesting sets stay well formed along the run, up to the state before the vote.
+  have inRange : AttestingSetsInRange before.state := by
+    obtain ⟨pre, -, -⟩ := run.contains_split step member
+    exact (pre.attestingSetsWellFormed lookahead start).inRange
   have atStart : ∃ old, before.state.validators.data[i.toNat]? = some old := by
     cases step with
     | slot ok => exact False.elim vote
     | block engine signed due ok =>
       rename_i fork before after
       obtain ⟨attestation, _, _, indices, computed, inIndices⟩ := vote
-      have small := lt_size_of_mem_getActiveValidatorIndices
+      have small := lt_size_of_mem_getActiveValidatorIndices inRange
         (mem_getActiveValidatorIndices_of_getAttestingIndices computed inIndices)
       exact ⟨before.validators.data[i.toNat], by simp [small]⟩
   obtain ⟨old, oldFound⟩ := atStart

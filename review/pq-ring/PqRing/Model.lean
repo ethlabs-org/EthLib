@@ -10,11 +10,11 @@ import Mathlib.Data.List.Dedup
 /-!
 # The PQ attesting-set ring (core + orbit), from the spec branch
 
-This file translates the ring of consensus-specs `pq-fast/gloas-min-ring` at [0272625d3] line
+This file translates the ring of consensus-specs `pq-fast/gloas-min-ring` at [48c8fb1c7] line
 for line, on the b002504af PQ state of this branch. It began as a sketch of pq-cl
 `investigations/uniform-dynasties/orbit-structure.md` at a28d10b. `beacon-chain.md`, `fork.md`,
 `fork-choice.md` and `weak-subjectivity.md` below are the files of `specs/_features/pq` at
-0272625d3.
+48c8fb1c7.
 
 Ring lanes state their properties against these names in their own files under
 `review/pq-ring/PqRing/` (#13 r554). A rename needs a ruling on #13. The code mirror of these
@@ -63,7 +63,7 @@ functions in `EthLib.Consensus` (R5, `work/fradamt/pq-ring`) uses the same names
   `get_node_support_between_slots`, `get_equivocation_score`): each keeps a validator only if it
   is in `getForkChoiceIndices`, which the model gives with the store's epoch as an argument.
 
-[0272625d3]: https://github.com/ethlabs-org/consensus-specs/tree/0272625d3/specs/_features/pq
+[48c8fb1c7]: https://github.com/ethlabs-org/consensus-specs/tree/48c8fb1c7/specs/_features/pq
 -/
 
 namespace EthLib.Consensus.Ring
@@ -182,11 +182,11 @@ def exitEpochOf (s : RingState preset) (index : ValidatorIndex) : Epoch :=
 
 /-! ## Accessors (beacon-chain.md) -/
 
-/-- `get_attesting_set`: the set of `epoch`. Before the fork it is `AttestingSet(epoch=epoch)`;
-otherwise the ring slot must hold the set of `epoch`. The check catches a read outside the
-epochs the state holds, which would otherwise return the set of an epoch three apart. -/
+/-- `get_attesting_set`: the set of `epoch`; the ring slot must hold the set of `epoch`. The
+check catches a read outside the epochs the state holds, which would otherwise return the set of
+an epoch three apart. The upgrade writes an empty set for the epoch before it (48c8fb1c7), so no
+epoch before the fork is read another way. -/
 def getAttestingSet (s : RingState preset) (epoch : Epoch) : Except RingError AttestingSet := do
-  if epoch < s.beacon.forkVersions.epoch then return .empty epoch
   let set := s.setAt epoch
   unless set.epoch == epoch do throw (.staleAttestingSet epoch set.epoch)
   return set
@@ -739,12 +739,15 @@ def computeUpgradeAttestingSet (rc : RingConfig) (post : RingState preset)
   let core := (getCoreEntrants post [] candidates).take rc.CORE_SIZE.toNat
   computeAttestingSet rc post epoch (core.mergeSort (· ≤ ·)) candidates
 
-/-- The ring's part of `upgrade_to_pq`: the sets of the upgrade epoch and the next. That of the
-epoch before stays the SSZ default, so that epoch is left to Heze. -/
+/-- The ring's part of `upgrade_to_pq`: an empty set for the epoch before the upgrade, when there
+is one, then the sets of the upgrade epoch and the next. -/
 def upgradeAttestingSets (rc : RingConfig) (post : BeaconState preset .pq) :
     Except RingError (RingState preset) := do
   let s := initialRingState post
   let epoch := getCurrentEpoch post
+  -- The epoch before the upgrade is left to Heze: no validator attests in it (48c8fb1c7).
+  let s := if GENESIS_EPOCH < epoch then s.withSet (epoch - 1) (.empty (epoch - 1)) else s
+  -- The attesting sets of the upgrade epoch and the next.
   let next ← arith (addChecked epoch 1)
   [epoch, next].foldlM (init := s) fun s nextEpoch => do
     return s.withSet nextEpoch (← computeUpgradeAttestingSet rc s nextEpoch)
