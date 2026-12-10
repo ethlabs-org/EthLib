@@ -93,7 +93,8 @@ end Store
 That holds when the store computes the weight of the committees of the range. -/
 private theorem isFullValidatorSetCovered_eq_false {head : Root} {state : BeaconState preset fork}
     {startSlot endSlot : Slot} {weight : Gwei}
-    (weightOk : store.computeCommitteeWeightBetweenSlots config head state startSlot endSlot = .ok weight)
+    (weightOk :
+      store.computeCommitteeWeightBetweenSlots config head state startSlot endSlot = .ok weight)
     (notEmpty : startSlot ≤ endSlot)
     (whole : ¬ isFullValidatorSetCovered preset startSlot endSlot = .ok true)
     (before : fork < .pq) :
@@ -211,7 +212,8 @@ private theorem mem_committees_of_voteOrigin {checks : SignatureChecks}
     -- It holds no whole epoch.
     (partialRange : isFullValidatorSetCovered preset firstSlot lastSlot = .ok false)
     -- The rule reads its committees in the state of the head.
-    (participantsOk : store.getCommitteesBetweenSlots config head firstSlot lastSlot = .ok participants)
+    (participantsOk :
+      store.getCommitteesBetweenSlots config head firstSlot lastSlot = .ok participants)
     (origin : store.VoteOrigin config v attestation)
     (above : (Store.blockTree lower).Ancestor (some child)
       (some attestation.data.beaconBlockRoot))
