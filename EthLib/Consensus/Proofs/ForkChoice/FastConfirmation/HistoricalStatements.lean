@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Consensus.Proofs.ForkChoice.AttestationScores
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Basic
 public import EthLib.Consensus.Proofs.ForkChoice.HonestVotes
 public import EthLib.Consensus.Proofs.ForkChoice.BlockRuns
@@ -225,9 +226,9 @@ def WindowMarginDriftNear (parentRoot : Root) (parent : BeaconBlock preset fork)
     ((e.world k).state w).computeCommitteeWeightBetweenSlots config head.root source first finish =
       .ok sourceMaximum →
     ∀ p q : Finset ValidatorIndex, (∀ v ∈ p, v ∈ J) → (∀ v ∈ q, v ∈ J) →
-    let sourceWeight := fun v => if v ∈ ((unslashedActiveBalances source).map (·.1)).toFinset
+    let sourceWeight := fun v => if v ∈ ((unslashedActiveList source).map (·.1)).toFinset
       then balanceAt source v.toNat else 0
-    let receiverWeight := fun v => if v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset
+    let receiverWeight := fun v => if v ∈ ((unslashedActiveList state).map (·.1)).toFinset
       then balanceAt state v.toNat else 0
     2 * stake sourceWeight p + stake sourceWeight q + maximum.toNat + score.toNat ≤
       2 * stake receiverWeight p + stake receiverWeight q + sourceMaximum.toNat +
@@ -628,9 +629,9 @@ def LateMargin (preset : Preset) (config : Config) (genesisTimeMs : UInt64)
     computeTimeAtSlotMs config genesisTimeMs next = .ok endTime ∧
     first ≤ beginTime.toNat ∧ endTime.toNat ≤ time ∧
     stake (fun v => balanceAt state v.toNat)
-        ((unslashedActiveBalances state).map (·.1)).toFinset + boost <
+        ((unslashedActiveList state).map (·.1)).toFinset + boost <
       2 * stake (fun v => balanceAt state v.toNat)
-        {v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset | v ∈ J ∧
+        {v ∈ ((unslashedActiveList state).map (·.1)).toFinset | v ∈ J ∧
           ∃ slot committeeIndex, begin ≤ slot ∧ slot < next ∧
             assignment.committee v slot = some committeeIndex}
 
