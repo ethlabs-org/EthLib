@@ -1,0 +1,395 @@
+module
+
+public import EthLib.Consensus.Proofs.AttestingSetUpdate
+public import EthLib.Consensus.Proofs.Transition.RingHolds
+public import EthLib.Consensus.Proofs.Transition.UpgradeAttestingSetsTotal
+public import EthLib.Consensus.Proofs.Transition.Totality.Bound
+public import EthLib.Consensus.Proofs.Transition.Totality.Inactivity
+public import EthLib.Consensus.Proofs.Transition.Totality.OrbitRewards
+public import EthLib.Consensus.Proofs.Transition.Totality.RegistryElectra
+import EthLib.Base.Proofs.MapM
+import EthLib.Base.Proofs.Uint64
+import EthLib.Base.Proofs.Except
+
+/-!
+# Proofs: the attesting-set update of a PQ epoch succeeds
+
+From PQ the epoch writes the attesting set of `w = c + MIN_SEED_LOOKAHEAD + 1`, where `c` is the
+current epoch (`processAttestingSetUpdate`). It reads the core of `w - 1`, keeps the members that
+are still candidates, admits entrants within the entry budget, and draws the orbit.
+
+`processAttestingSetUpdate_exists_ok` shows that each read succeeds and no sum overflows:
+
+* the ring window holds the set of `w - 1 = c + 1` (`RingWindow`, `RingHolds`);
+* the members of that set are in the registry (`AttestingSetsInRange`), so each read of an
+  effective balance succeeds, and the departed balance is at most the effective balance sum;
+* the finalized epoch is at most the previous one, so the leak test succeeds;
+* the entry budget, the old `coreEntryBalance` plus the core entry churn plus the departed
+  balance, fits 64 bits (`coreRoom`);
+* a full core has a validator (`CORE_SIZE ≠ 0`), and a full core and a full orbit fit the bound
+  of their lists (`AttestingSetFits`);
+* the seed of `w` exists and the registry fits the shuffle, as at the upgrade.
+-/
+
+@[expose] public section
+
+namespace EthLib.Consensus
+
+open Base Uint64
+
+variable {preset : Preset} {config : Config}
+
+/-- The effective balance at an index of the registry is read. -/
+theorem effectiveBalanceAt_exists_ok {fork : Fork} {state : BeaconState preset fork}
+    {index : ValidatorIndex} (inside : index.toNat < state.validators.data.size) :
+    ∃ balance, effectiveBalanceAt state index = .ok balance := by
+  unfold effectiveBalanceAt
+  simp [getValidator, Array.getElem?_eq_getElem inside, bind, Except.bind, pure, Except.pure]
+
+/-- The ranking fold of `getLowestBalanceCoreValidator` returns one of the ranked pairs. -/
+private theorem lowest_fold_mem (rest : List (Gwei × ValidatorIndex)) :
+    ∀ first : Gwei × ValidatorIndex,
+      rest.foldl (fun (b, i) (c, j) => if c < b || (c == b && i < j) then (c, j) else (b, i))
+        first ∈ first :: rest := by
+  induction rest with
+  | nil => intro first; simp
+  | cons next rest ih =>
+    intro first
+    simp only [List.foldl_cons]
+    split
+    · have := ih next
+      simp only [List.mem_cons] at this ⊢
+      tauto
+    · have := ih first
+      simp only [List.mem_cons] at this ⊢
+      tauto
+
+/-- A core with a validator, all in the registry, has a lowest-balance validator, in the core. -/
+theorem getLowestBalanceCoreValidator_exists_ok {fork : Fork} {state : BeaconState preset fork}
+    {core : List ValidatorIndex} (nonempty : core ≠ [])
+    (inside : ∀ index ∈ core, index.toNat < state.validators.data.size) :
+    ∃ lowest, getLowestBalanceCoreValidator state core = .ok lowest ∧ lowest ∈ core := by
+  obtain ⟨ranked, rankedOk⟩ := mapM_exists_ok (xs := core)
+    (f := fun index => (do return (← effectiveBalanceAt state index, index) :
+      Except AccessorError (Gwei × ValidatorIndex))) fun index member => by
+    obtain ⟨balance, ok⟩ := effectiveBalanceAt_exists_ok (inside index member)
+    exact ⟨(balance, index), by simp [ok, bind, Except.bind, pure, Except.pure]⟩
+  -- Each ranked pair names a validator of the core.
+  have named : ∀ p ∈ ranked, p.2 ∈ core := fun p member => by
+    obtain ⟨index, indexMember, ok⟩ := mapM_ok_mem rankedOk p member
+    simp only [bind, Except.bind] at ok
+    split at ok
+    · cases ok
+    · simp only [pure, Except.pure, Except.ok.injEq] at ok
+      rw [← ok]
+      exact indexMember
+  unfold getLowestBalanceCoreValidator
+  rw [rankedOk]
+  cases ranked with
+  | nil =>
+    have := mapM_ok_length rankedOk
+    simp only [List.length_nil] at this
+    exact absurd (List.eq_nil_of_length_eq_zero this.symm) nonempty
+  | cons first rest =>
+    refine ⟨_, rfl, named _ ?_⟩
+    exact lowest_fold_mem rest first
+
+/-- The entry loop succeeds when the core and the entrants are in the registry, and a full core
+has a validator.
+
+The core it returns stays in the registry, and has at most `CORE_SIZE` validators or as many as
+it started with. -/
+theorem admitEntrants_exists_ok {fork : Fork} {state : BeaconState preset fork}
+    (coreSize : config.CORE_SIZE ≠ 0) :
+    ∀ {core entrants : List ValidatorIndex} {budget : Gwei},
+      (∀ index ∈ core, index.toNat < state.validators.data.size) →
+      (∀ index ∈ entrants, index.toNat < state.validators.data.size) →
+      ∃ core' kept, admitEntrants config state core entrants budget = .ok (core', kept) ∧
+        core'.length ≤ max config.CORE_SIZE.toNat core.length
+  | core, [], budget, _, _ => ⟨core, 0, rfl, le_max_right _ _⟩
+  | core, index :: rest, budget, coreIn, entrantsIn => by
+    have indexIn := entrantsIn index (List.mem_cons_self ..)
+    have restIn := fun i member => entrantsIn i (List.mem_cons_of_mem _ member)
+    have positive : 0 < config.CORE_SIZE.toNat := by
+      rcases Nat.eq_zero_or_pos config.CORE_SIZE.toNat with zero | pos
+      · exact absurd (UInt64.toNat_inj.mp (by simpa using zero)) coreSize
+      · exact pos
+    obtain ⟨balance, balanceOk⟩ := effectiveBalanceAt_exists_ok indexIn
+    -- A full core has a lowest-balance validator in the registry.
+    have full : config.CORE_SIZE.toNat ≤ core.length → ∃ lowest,
+        getLowestBalanceCoreValidator state core = .ok lowest ∧ lowest ∈ core := fun le =>
+      getLowestBalanceCoreValidator_exists_ok
+        (fun nil => by rw [nil, List.length_nil] at le; omega) coreIn
+    obtain ⟨can, canOk⟩ : ∃ can, canEnterCore config state core index = .ok can := by
+      unfold canEnterCore
+      by_cases free : core.length < config.CORE_SIZE.toNat
+      · exact ⟨true, by simp [free, pure, Except.pure]⟩
+      · obtain ⟨lowest, lowestOk, lowestIn⟩ := full (Nat.le_of_not_lt free)
+        obtain ⟨low, lowOk⟩ := effectiveBalanceAt_exists_ok (coreIn lowest lowestIn)
+        exact ⟨decide (low < balance), by simp [free, lowestOk, lowOk, balanceOk, bind,
+          Except.bind, pure, Except.pure]⟩
+    -- Entering keeps the core in the registry and within its size.
+    obtain ⟨entered, enteredOk, enteredIn, enteredLength⟩ : ∃ entered,
+        enterCore config state core index = .ok entered ∧
+        (∀ i ∈ entered, i.toNat < state.validators.data.size) ∧
+        entered.length ≤ max config.CORE_SIZE.toNat core.length := by
+      unfold enterCore
+      by_cases free : core.length < config.CORE_SIZE.toNat
+      · refine ⟨core.insert index, by simp [free, pure, Except.pure], fun i member => ?_, ?_⟩
+        · rcases List.mem_insert_iff.mp member with rfl | old
+          · exact indexIn
+          · exact coreIn i old
+        · have insertLe : (core.insert index).length ≤ core.length + 1 := by
+            rw [List.length_insert]; split <;> omega
+          omega
+      · obtain ⟨lowest, lowestOk, lowestIn⟩ := full (Nat.le_of_not_lt free)
+        refine ⟨(core.erase lowest).insert index, by simp [free, lowestOk, bind, Except.bind,
+          pure, Except.pure], fun i member => ?_, ?_⟩
+        · rcases List.mem_insert_iff.mp member with rfl | old
+          · exact indexIn
+          · exact coreIn i (List.mem_of_mem_erase old)
+        · have insertLe : ((core.erase lowest).insert index).length ≤
+              (core.erase lowest).length + 1 := by
+            rw [List.length_insert]; split <;> omega
+          have erased := List.length_erase_of_mem lowestIn
+          have : 0 < core.length := List.length_pos_of_mem lowestIn
+          omega
+    obtain ⟨core', kept, restOk, restLength⟩ :=
+      admitEntrants_exists_ok coreSize (core := entered) (budget := budget - balance) enteredIn
+        restIn
+    by_cases stop : can = false
+    · refine ⟨core, 0, ?_, le_max_right _ _⟩
+      simp [admitEntrants, canOk, stop, bind, Except.bind, pure, Except.pure]
+    by_cases wait : budget < balance
+    · refine ⟨core, budget, ?_, le_max_right _ _⟩
+      simp [admitEntrants, canOk, stop, balanceOk, wait, bind, Except.bind, pure, Except.pure]
+    refine ⟨core', kept, ?_, restLength.trans (max_le (le_max_left _ _) enteredLength)⟩
+    simp [admitEntrants, canOk, stop, balanceOk, wait, enteredOk, restOk, bind, Except.bind]
+
+/-! ## The core -/
+
+/-- The effective balance at an index of the registry is the one `effectiveBalanceOf` reads. -/
+theorem effectiveBalanceAt_eq {fork : Fork} {state : BeaconState preset fork}
+    {index : ValidatorIndex} (inside : index.toNat < state.validators.data.size) :
+    effectiveBalanceAt state index = .ok (effectiveBalanceOf state index) := by
+  unfold effectiveBalanceAt effectiveBalanceOf
+  simp [getValidator, Array.getElem?_eq_getElem inside, bind, Except.bind, pure, Except.pure]
+
+/-- The checked sum of the effective balances at indices of the registry succeeds when the start
+plus their sum fits 64 bits, and it is that sum. -/
+theorem foldlM_effectiveBalance_exists_ok {fork : Fork} {state : BeaconState preset fork} :
+    ∀ {indices : List ValidatorIndex} {start : Gwei},
+      (∀ index ∈ indices, index.toNat < state.validators.data.size) →
+      start.toNat + (indices.map fun index => (effectiveBalanceOf state index).toNat).sum <
+        2 ^ 64 →
+      ∃ total, indices.foldlM (fun sum index => do
+          liftArith (addChecked sum (← effectiveBalanceAt state index))) start = .ok total ∧
+        total.toNat =
+          start.toNat + (indices.map fun index => (effectiveBalanceOf state index).toNat).sum
+  | [], start, _, _ => ⟨start, rfl, by simp⟩
+  | index :: rest, start, inside, room => by
+    have here := effectiveBalanceAt_eq (inside index (List.mem_cons_self ..))
+    simp only [List.map_cons, List.sum_cons] at room
+    have fits : start.toNat + (effectiveBalanceOf state index).toNat < 2 ^ 64 := by omega
+    obtain ⟨next, nextOk⟩ : ∃ next, addChecked start (effectiveBalanceOf state index) = .ok next :=
+      ⟨_, (addChecked_ok_iff (c := start + effectiveBalanceOf state index)).mpr
+        ⟨fits, toNat_add_of_lt fits⟩⟩
+    have value := (addChecked_ok_iff.mp nextOk).2
+    obtain ⟨total, totalOk, totalValue⟩ := foldlM_effectiveBalance_exists_ok (start := next)
+      (fun i member => inside i (List.mem_cons_of_mem _ member)) (by omega)
+    refine ⟨total, ?_, ?_⟩
+    · simp only [List.foldlM_cons, here, liftArith, nextOk, Except.mapError, bind, Except.bind]
+      exact totalOk
+    simp only [List.map_cons, List.sum_cons]
+    omega
+
+/-- Distinct indices of the registry hold at most the sum of the effective balances. -/
+theorem sum_effectiveBalanceOf_le {fork : Fork} {state : BeaconState preset fork}
+    {indices : List ValidatorIndex} (distinct : indices.Nodup)
+    (inside : ∀ index ∈ indices, index.toNat < state.validators.data.size) :
+    (indices.map fun index => (effectiveBalanceOf state index).toNat).sum ≤
+      effectiveBalanceSum state := by
+  rw [← sumMarked_markIndices_eq_sum state distinct inside, sumMarked_eq_sum,
+    effectiveBalanceSum_eq_sum_range]
+  refine sum_map_le_sum_map fun j _ => ?_
+  split <;> omega
+
+/-- A list without repeats whose entries are in another list is at most as long. -/
+private theorem length_le_of_nodup_subset {l l' : List ValidatorIndex} (distinct : l.Nodup)
+    (sub : ∀ x ∈ l, x ∈ l') : l.length ≤ l'.length :=
+  (distinct.subperm sub).length_le
+
+/-- `updateCore` succeeds when it reads the stored set of the epoch before, all its members and
+candidates are in the registry, the leak test reads, and the entry budget fits 64 bits.
+
+The core it returns has at most `CORE_SIZE` validators or as many as the core before. -/
+theorem updateCore_exists_ok {state : BeaconState preset .pq} (pq : Fork.pq ≤ Fork.pq)
+    {epoch previousEpoch : Epoch} {candidates : List ValidatorIndex}
+    {previousSet : AttestingSet preset} {churn : Gwei}
+    (previousIs : subChecked epoch 1 = .ok previousEpoch)
+    (previousOk : getAttestingSet state pq previousEpoch = .ok previousSet)
+    (membersIn : ∀ index ∈ previousSet.members, index.toNat < state.validators.data.size)
+    (candidatesIn : ∀ index ∈ candidates, index.toNat < state.validators.data.size)
+    (finalized : FinalizedSettled state)
+    (churnOk : getCoreEntryChurnLimit config state = .ok churn)
+    (coreRoom : (state.coreEntryBalance pq).toNat + churn.toNat + effectiveBalanceSum state <
+      2 ^ 64)
+    (coreSize : config.CORE_SIZE ≠ 0) :
+    ∃ after core, updateCore config state pq epoch candidates = .ok (after, core) ∧
+      core.length ≤ max config.CORE_SIZE.toNat previousSet.core.data.size := by
+  have coreIn : ∀ index ∈ previousSet.core.data.toList,
+      index.toNat < state.validators.data.size := fun index member =>
+    membersIn index ((List.mergeSort_perm _ _).mem_iff.mpr (List.mem_append_left _ member))
+  -- The previous core cut to the candidates, and the validators of it that left.
+  let kept := (previousSet.core.data.toList.filter (candidates.contains ·)).eraseDups
+  let left := (previousSet.core.data.toList.filter (!kept.contains ·)).eraseDups
+  have keptIn : ∀ index ∈ kept, index.toNat < state.validators.data.size := fun index member =>
+    coreIn index (List.mem_filter.mp (List.mem_eraseDups.mp member)).1
+  have leftIn : ∀ index ∈ left, index.toNat < state.validators.data.size := fun index member =>
+    coreIn index (List.mem_filter.mp (List.mem_eraseDups.mp member)).1
+  have keptLength : kept.length ≤ previousSet.core.data.size := by
+    have := length_le_of_nodup_subset (l := kept) (l' := previousSet.core.data.toList)
+      (nodup_eraseDups _) fun x member => (List.mem_filter.mp (List.mem_eraseDups.mp member)).1
+    simpa using this
+  have leftSum : (left.map fun index => (effectiveBalanceOf state index).toNat).sum ≤
+      effectiveBalanceSum state := sum_effectiveBalanceOf_le (nodup_eraseDups _) leftIn
+  obtain ⟨departed, departedOk, departedValue⟩ :=
+    foldlM_effectiveBalance_exists_ok (start := 0) leftIn
+      (by simp only [show (0 : Gwei).toNat = 0 from rfl]; omega)
+  simp only [show (0 : Gwei).toNat = 0 from rfl, Nat.zero_add] at departedValue
+  -- The fold as `updateCore` writes it, with the cut core spelled out.
+  have departedOk' : ((previousSet.core.data.toList.filter
+      (!((previousSet.core.data.toList.filter (candidates.contains ·)).eraseDups).contains ·)
+      ).eraseDups.foldlM (fun sum index => do
+        liftArith (addChecked sum (← effectiveBalanceAt state index))) 0) = .ok departed :=
+    departedOk
+  -- The leak test reads the delay since finality, which is not negative.
+  obtain ⟨delay, delayOk⟩ : ∃ delay,
+      subChecked (getPreviousEpoch state) state.finalizedCheckpoint.epoch = .ok delay :=
+    ⟨_, subChecked_ok_iff.mpr ⟨UInt64.le_iff_toNat_le.mp finalized,
+      UInt64.toNat_sub_of_le _ _ finalized⟩⟩
+  have leakOk : inInactivityLeak state =
+      .ok (decide (preset.MIN_EPOCHS_TO_INACTIVITY_PENALTY < delay)) := by
+    simp [inInactivityLeak, liftArith, delayOk, Except.mapError, bind, Except.bind, pure,
+      Except.pure]
+  have stepRoom : (state.coreEntryBalance pq).toNat + churn.toNat < 2 ^ 64 := by omega
+  obtain ⟨withChurn, withChurnOk⟩ : ∃ withChurn,
+      addChecked (state.coreEntryBalance pq) churn = .ok withChurn :=
+    ⟨_, addChecked_ok_iff.mpr ⟨stepRoom, toNat_add_of_lt stepRoom⟩⟩
+  have withChurnValue := (addChecked_ok_iff.mp withChurnOk).2
+  have budgetRoom : withChurn.toNat + departed.toNat < 2 ^ 64 := by omega
+  obtain ⟨budget, budgetOk⟩ : ∃ budget, addChecked withChurn departed = .ok budget :=
+    ⟨_, addChecked_ok_iff.mpr ⟨budgetRoom, toNat_add_of_lt budgetRoom⟩⟩
+  have leakRoom : (state.coreEntryBalance pq).toNat + departed.toNat < 2 ^ 64 := by omega
+  obtain ⟨banked, bankedOk⟩ : ∃ banked,
+      addChecked (state.coreEntryBalance pq) departed = .ok banked :=
+    ⟨_, addChecked_ok_iff.mpr ⟨leakRoom, toNat_add_of_lt leakRoom⟩⟩
+  obtain ⟨entrants, entrantsOk⟩ :=
+    getCoreEntrants_exists_ok (state := state) (core := kept) candidatesIn
+  have entrantsIn : ∀ index ∈ entrants, index.toNat < state.validators.data.size :=
+    fun index member => candidatesIn index (mem_of_getCoreEntrants entrantsOk index member)
+  obtain ⟨core', kept', admittedOk, admittedLength⟩ :=
+    admitEntrants_exists_ok (config := config) coreSize (core := kept) (budget := budget) keptIn
+      entrantsIn
+  by_cases leak : preset.MIN_EPOCHS_TO_INACTIVITY_PENALTY < delay
+  · let leaked : BeaconState preset .pq :=
+      { state with coreEntryBalance := fun _ => min banked preset.MAX_EFFECTIVE_BALANCE_PQ }
+    refine ⟨leaked, kept.mergeSort, ?_, ?_⟩
+    · have previousRead : liftArith (subChecked epoch 1) = .ok previousEpoch := by
+        simp [liftArith, previousIs, Except.mapError]
+      unfold updateCore
+      rw [previousRead, ok_bind, previousOk, ok_bind]
+      dsimp only
+      rw [departedOk', ok_bind]
+      simp only [leakOk, leak, decide_true, ↓reduceIte, bankedOk, liftArith, Except.mapError,
+        bind, Except.bind, pure, Except.pure]
+      rfl
+    · rw [List.length_mergeSort]
+      exact keptLength.trans (le_max_right _ _)
+  · refine ⟨{ state with coreEntryBalance := fun _ => kept' }, core'.mergeSort, ?_, ?_⟩
+    · have previousRead : liftArith (subChecked epoch 1) = .ok previousEpoch := by
+        simp [liftArith, previousIs, Except.mapError]
+      unfold updateCore
+      rw [previousRead, ok_bind, previousOk, ok_bind]
+      dsimp only
+      rw [departedOk', ok_bind]
+      have entrantsOk' : getCoreEntrants state
+          (previousSet.core.data.toList.filter (fun x => candidates.contains x)).eraseDups
+          candidates = .ok entrants := entrantsOk
+      have admittedOk' : admitEntrants config state
+          (previousSet.core.data.toList.filter (fun x => candidates.contains x)).eraseDups
+          entrants budget = .ok (core', kept') := admittedOk
+      simp only [leakOk, leak, decide_false, Bool.false_eq_true, ↓reduceIte, churnOk,
+        withChurnOk, budgetOk, liftArith, Except.mapError, bind, Except.bind, pure, Except.pure]
+      rw [entrantsOk']
+      dsimp only
+      rw [admittedOk']
+    · rw [List.length_mergeSort]
+      exact admittedLength.trans (max_le_max (le_refl _) keptLength)
+
+/-! ## The update -/
+
+/-- From PQ, the attesting-set update of an epoch succeeds.
+
+It writes the set of `w = c + 2`, where `c` is the current epoch, and reads the core of `c + 1`.
+The ring window holds that set, and its members are in the registry. The seed of `w` exists, the
+registry fits the shuffle, and the entry budget fits 64 bits. -/
+theorem processAttestingSetUpdate_exists_ok {state : BeaconState preset .pq}
+    (window : RingWindow preset) (ring : RingHolds state (getCurrentEpoch state).toNat)
+    (inRange : AttestingSetsInRange state) (few : state.validators.data.size ≤ 2 ^ 40)
+    (seedRoom : (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 +
+      preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (finalized : FinalizedSettled state) (fits : AttestingSetFits preset config)
+    (coreSize : config.CORE_SIZE ≠ 0) {churn : Gwei}
+    (churnOk : getCoreEntryChurnLimit config state = .ok churn)
+    (coreRoom : (state.coreEntryBalance (Nat.le_refl _)).toNat + churn.toNat +
+      effectiveBalanceSum state < 2 ^ 64) :
+    ∃ after, processAttestingSetUpdate config state (Nat.le_refl _) = .ok after := by
+  have pq : Fork.pq ≤ Fork.pq := Nat.le_refl _
+  have one : preset.MIN_SEED_LOOKAHEAD.toNat = 1 := by rw [window.1]; rfl
+  -- The written epoch `w = c + 2`, and the epoch before it, `c + 1`.
+  have wRoom : (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat < 2 ^ 64 := by
+    omega
+  obtain ⟨shifted, shiftedOk⟩ : ∃ shifted,
+      addChecked (getCurrentEpoch state) preset.MIN_SEED_LOOKAHEAD = .ok shifted :=
+    ⟨_, addChecked_ok_iff.mpr ⟨wRoom, toNat_add_of_lt wRoom⟩⟩
+  have shiftedValue := (addChecked_ok_iff.mp shiftedOk).2
+  have wRoom' : shifted.toNat + (1 : UInt64).toNat < 2 ^ 64 := by
+    rw [shiftedValue, UInt64.toNat_one]; omega
+  obtain ⟨w, wOk⟩ : ∃ w, addChecked shifted 1 = .ok w :=
+    ⟨_, addChecked_ok_iff.mpr ⟨wRoom', toNat_add_of_lt wRoom'⟩⟩
+  have wValue := (addChecked_ok_iff.mp wOk).2
+  rw [UInt64.toNat_one] at wValue
+  have previousRoom : (1 : UInt64).toNat ≤ w.toNat := by rw [UInt64.toNat_one]; omega
+  obtain ⟨previousEpoch, previousIs⟩ : ∃ e, subChecked w 1 = .ok e :=
+    ⟨_, subChecked_ok_iff.mpr ⟨previousRoom, UInt64.toNat_sub_of_le _ _
+      (UInt64.le_iff_toNat_le.mpr previousRoom)⟩⟩
+  have previousValue := (subChecked_ok_iff.mp previousIs).2
+  rw [UInt64.toNat_one] at previousValue
+  -- The ring window holds the set of `c + 1`.
+  obtain ⟨previousSet, previousOk⟩ := ring.held (e := previousEpoch) ⟨by omega, by omega⟩ pq
+  have membersIn := inRange pq previousEpoch previousSet previousOk
+  obtain ⟨candidates, candidatesOk, candidatesLength, candidatesIn⟩ :=
+    getAttestingCandidates_exists_ok (state := state) (epoch := w) (few.trans (by decide))
+  obtain ⟨updated, core, coreOk, coreLength⟩ := updateCore_exists_ok (config := config) pq
+    previousIs previousOk membersIn candidatesIn finalized churnOk coreRoom coreSize
+  obtain ⟨⟨kept, rfl⟩, -, -⟩ := updateCore_spec coreOk
+  -- The core fits the bound of its list: at most `CORE_SIZE`, or as long as a stored core.
+  have coreFits : core.length ≤ preset.ATTESTING_SET_LIMIT.toNat := by
+    have stored := previousSet.core.bound
+    unfold AttestingSetFits at fits
+    omega
+  obtain ⟨attestingSet, setOk⟩ := computeAttestingSet_exists_ok (config := config)
+    (state := { state with coreEntryBalance := fun _ => kept }) (epoch := w) (core := core)
+    (candidates := candidates) (by omega) lookahead (candidatesLength.trans few)
+    coreFits (by unfold AttestingSetFits at fits; omega)
+  have nonzero : preset.ATTESTING_SET_EPOCHS ≠ 0 := by rw [window.2]; decide
+  unfold processAttestingSetUpdate
+  simp only [liftArith, shiftedOk, wOk, Except.mapError, bind, Except.bind, candidatesOk]
+  rw [show updateCore config state pq w candidates = _ from coreOk]
+  dsimp only
+  rw [setOk]
+  simp [writeCircular, nonzero, pure, Except.pure]
+
+end EthLib.Consensus
