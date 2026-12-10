@@ -1093,8 +1093,9 @@ The list, from the pinned specs:
 Owner: R1 (T-01a25b67-b759), as the first row after the b002504af gate; the ring model and R5's mirror reuse it.
 Until then the line at :1698 ("that lemma lands with the merge") is open.
 
-`upgrade_to_pq` resets the departure queues (fork.md:341–347, :384–385): earliest_exit_epoch and earliest_consolidation_epoch become compute_activation_exit_epoch(epoch), and exit/consolidation_balance_to_consume are initialized from the upgraded state's churn limits.
-`upgradeToPq` copies the four Heze values instead (UpgradePq.lean:143–146).
+At c3bc14806 `upgrade_to_pq` restarts the exit queue (fork.md:345–347, :386): `earliest_exit_epoch` becomes `compute_activation_exit_epoch(epoch)`, and `exit_balance_to_consume` becomes the upgraded state's exit churn limit.
+It carries `consolidation_balance_to_consume` and `earliest_consolidation_epoch` from the Heze state (fork.md:348–349).
+The exit restart is an untranslated gap: `upgradeToPq` copies both Heze exit fields (UpgradePq.lean:143–144), and it copies the two consolidation fields as the spec does (UpgradePq.lean:148–149).
 Owner: R1, in the same post-gate upgrade row as the merge.
 
 The export `getValidatorSignatureOf` does not reach PQ: `forkOf` accepts forks only up to Heze (`forkUpTo .hegota`), so it rejects `pq` as not yet specified.
@@ -1178,7 +1179,8 @@ A reset consolidation queue would let a later consolidation's source become with
 
 - **Library:** `upgradeToPq` already copies both consolidation fields from the Heze state, so it agrees with c3bc14806 there; the known answers of c3bc14806 confirm it, differing only in the exit queue.
   The ring mirror at v2 8044f5612 carries them the same way: the upgraded state copies them, and `restartDepartureQueues` writes the exit queue alone.
-- **Still untranslated:** the restart of the exit queue (R1's post-gate row).
+- **Untranslated gap:** the restart of the exit queue.
+  `upgradeToPq` copies both Heze exit fields (UpgradePq.lean:143–144), so EthLib does not mirror c3bc14806 there (R1's post-gate row).
 - **Withdrawn:** the planned PQ guard `fork < .pq →` on `PendingWithdrawOrdered` and the withdraw facts of `PendingConsolidationsOrdered` is not needed. With the queue carried the withdraw order holds across the upgrade, so this property leaves the broken list; `PendingWithdrawOrdered` keeps its statement at every fork.
 
 #### Reference tests of 11946ee99 that pin untranslated rules
