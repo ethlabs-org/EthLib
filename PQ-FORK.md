@@ -3,6 +3,16 @@
 **Spec pin:** WIP mirror of pq-fast/gloas-min-ring-v2 [8044f5612](https://github.com/ethlabs-org/consensus-specs/tree/8044f561268c099f66e5a1c2068cbc721a00da29/specs/_features/pq), the ring rebased onto pq-fast/gloas-min `11946ee99`; the earlier ring stays at `41b45ffff`.
 The executable library follows 8044f5612, except the store crossing of 11946ee99, which a store of one fork does not state ([main-line entry, r763](#fork-choice-rules-across-the-upgrade)); entries below that name attester records, seats, the reserve, the freeze or the handover describe `b002504af`, and the [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists what changed and which proofs it breaks.
 
+## Orbit redraw can charge the source's entire orbit stake
+
+**Orbit redraw can charge the source's entire orbit stake, up to 16,777,216 ETH on mainnet. Its fraction of attesting stake and its effect on confirmation depend on the source and the observed margin** (r830, r832, r836).
+For scale, pq-cl's realistic range is about 0.2–0.7% of attesting stake at 100k–310k validators, and 8.2% in the combined bad case.
+The near exit bound of `ReceiverExits` charges the source stake that a window epoch omits. From PQ the orbit is redrawn every epoch, so a source attester can leave a later set with no exit (`redraw_drops`, `review/pq-ring-receiver-exits`, an arbitrary state, not a reached run).
+So the bound is `omitted ≤ exitReserveWithin + nonExitOmitted`. `exitReserveWithin` counts assigned exits only, at every fork. `nonExitOmitted` is bounded by the source's actual orbit effective balance plus core terms proved on their own (r832): the opening credit, the core entry churn and departed core balance of each update, effective-balance drift, voters slashed or no longer eligible before the draw, and turnover at c+1. The core displacement of one update is at most its budget (`admitEntrants_displaced_le`).
+Readers check "the source's orbit stake ≤ x" once, at the source; the 16,777,216 ETH figure is that check at `ORBIT_SIZE × MAX_EFFECTIVE_BALANCE_PQ`.
+Whether the ring caps the orbit, adds a near-window reserve, or accepts this is with fradamt (pq-cl).
+**Open (WIP, 1eaac75ef):** the near exit bound and the window reads still take an interim `fork < .pq`. The reads lose it with the filter-path head (r832 (3)), and the near bound with `nonExitOmitted`.
+
 ## WIP mirror of the core and orbit ring
 
 fa80959a1 replaces the top-N attester records with an attesting set per epoch: a core of `CORE_SIZE = 6144` and an orbit of `ORBIT_SIZE = 2048`, drawn uniformly from the other candidates.
