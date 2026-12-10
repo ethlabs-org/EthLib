@@ -11,7 +11,7 @@ This summary repeats, in short, what the entries below record; each item links t
 
 - The FFG chain theorems on the justifying sets hold through the upgrade, on a run from the Phase 0 genesis: `slackJustifiedCheckpoints_justifyingSet_on`, `slackFinalized_justifyingSet_on` and `slackFinalized_justifyingSet_on_of_subset` ([entry](#the-ffg-chain-theorems-read-the-justifying-sets)).
 - The near exit reserve bound `Run.exitReserveWithin_le` holds from Electra at every fork, PQ included ([entry](#the-near-exit-reserve-bound-holds-from-electra-with-one-fork-schedule-cut)).
-- A run is total through the Heze to PQ upgrade: `upgradeToPq_exists_ok`, and `UpgradeReady` has its PQ arm ([entry](#run-bounds-across-pq)).
+- A run is total through the Heze to PQ upgrade: `upgradeNext_exists_ok` takes the upgrade's success, `pqOk`, which the run discharges from its own facts and the merged draws ([entry](#run-bounds-across-pq)).
 - An honest block applies at PQ under the XMSS signer premise: `applySignedBlock_of_processBlock_pq`, and the PQ arm of `exists_signed_of_processBlock` ([entry](#the-honest-proposers-xmss-block-signature-verifies-an-assumption)).
 - `active_of_run` holds at PQ on a run that does not cross the upgrade ([entry](#activity-along-a-run-is-lifted-to-pq)).
 - `processPendingBalances_total` covers every fork ([entry](#pending-balance-totality-at-every-fork)).
@@ -34,7 +34,7 @@ This summary repeats, in short, what the entries below record; each item links t
 | `reserveFree` | false whenever the reserve earns, so the PQ part of each chain theorem is vacuous then ([entry](#run-bounds-across-pq)) | temporary; group 1 replaces it with the reserve potential (r403) | ruling #2/7507072996 |
 | ghost total of `unexitedStake` rises (`RunConditions`) | about 1.74M ETH a year on mainnet, with a constant 5 read from the source ([entry](#run-bounds-across-pq)) | open until the amortisation lemma | ruling #2/7508893015 |
 | `rises` and `risesHandover` | a departing or replaced validator's effective balance rises by at most `R` ([entry](#the-near-exit-reserve-bound-holds-from-electra-with-one-fork-schedule-cut)) | open; documented as open in its entry | `risesHandover`: aea8 ACCEPT of F2's receiver bound (#13/7544104925) |
-| `PqUpgradeReady` | the spec asks for a registered validator at the upgrade (fork.md:78–79) ([entry](#run-bounds-across-pq)) | a premise; no Heze invariant gives it | form and ruling linked in the entry |
+| `PqUpgradeReady` | the spec asks for a registered validator at the upgrade (fork.md:78–79) ([entry](#run-bounds-across-pq)) | no longer a run premise: the merged draws replace it (r898) | form and ruling linked in the entry |
 | `ProposersDrawEnd` at the upgrade | a hypothesis, as at the other upgrades ([entry](#run-bounds-across-pq)) | `UpgradeDraws` from a registered validator at the cap | 8a4e ACCEPT-WITH-CHANGE (#13/7543438316), re-review ACCEPT at `74b444a16` (#13/7543749440) |
 | `ptcPq`, `pqDelayRoom` | mainnet: 128 ≤ 512; a last epoch up to `2^40 + 2.25e6` ([entry](#run-bounds-across-pq)) | fields of `RunConditions`, which a run supplies | 8a4e ACCEPT-WITH-CHANGE on L7's (B) branch at `5e4337928` (#13/7543438316) |
 
@@ -1818,9 +1818,16 @@ The light client layout theorems take `HEZE_FORK_EPOCH ≤ PQ_FORK_EPOCH`, the l
 
 **Run totality through the PQ upgrade, under the liveness the specification requires.** `RunConditions` no longer takes `beforePq`; it takes `ptcPq : PTC_SIZE_PQ ≤ PTC_SIZE` and `pqDelayRoom : lastEpoch + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY < 2^64`.
 On mainnet `ptcPq` is 128 ≤ 512, and `pqDelayRoom` holds for a last epoch up to `2^40 + 2.25e6`, with a delay of 16,384 epochs.
-`upgradeToPq_exists_ok` proves the Heze to PQ upgrade, and `UpgradeReady` has its PQ arm.
+`upgradeToPq_exists_ok` proves the Heze to PQ upgrade from its conditions, which `PqUpgradeTotal` collects (`PqUpgradeTotal.upgradeToPq_ok`).
+`UpgradeReady` has no PQ conditions; `upgradeNext_exists_ok` takes `pqOk`, that the upgrade to PQ succeeds at a Heze state, in place of `delayRoom` (r885, r888).
+`pqOk` is open on that statement; r741's upgrade obligations are its route, and `PqUpgradeTotal` is a sufficient one. Cross-family review pending (r890).
+On a run, `upgradeToPq_exists_ok_of_run` discharges it at each due Heze state (r898).
+The balances match, the registry is within `2^40`, `2 * balanceSum < 2^64` follows from the supply bound and `supplyRoom`, and the epoch rooms, the PQ payload committee bound and the delay room are fields of `RunConditions`.
+The effective balances are within `MAX_EFFECTIVE_BALANCE_PQ` by the cap law, and the restart of the departure queues needs `RunConditions.pqTotalRoom`: `MAX_ACTIVE_VALIDATORS · MAX_EFFECTIVE_BALANCE_PQ < 2^64`, 2^14 records of 8,192 ETH on mainnet.
+The one open condition is the merged draws, the Heze arm of `UpgradeDrawsEnd`.
 The upgrade fails on a state with no validator PQ registration (controls `upgradeToPq_fails_unregistered` and `upgradeNext_fails_unregistered`, arbitrary state, on `work/caspar/pq-unit3-upgrade-ready-control` at `721c237ac`).
-So the run takes `PqUpgradeReady` at each Heze state where the upgrade is due, as the Heze arm of `UpgradeDrawsEnd`, next to the draws on the upgraded registry ([form](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7541337070), [ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7541380097)).
+The Heze arms of `UpgradeDraws` and `UpgradeDrawsEnd` take the draws of the lookahead on the merged, upgraded registry, which `upgradeToPq_exists_ok` reads; `PqUpgradeReady` and the draws on the registry before the merge no longer appear there (r885, r898).
+The clause below is the condition the specification states, kept as the definition `PqUpgradeReady`.
 Each clause of the upgrade's conditions, against the specification at `488ade24c`:
 - **Liveness, `PqUpgradeReady`:** for each offset from 0 to `MIN_SEED_LOOKAHEAD`, a registered, unslashed validator of the Heze state is active after the upgrade, at the upgrade epoch plus the offset.
   The clause reads the validator as the upgrade leaves it (`computeRegisteredValidator`): a registered validator whose eligibility epoch is finalized is activated at the upgrade epoch ([fork.md:43-54](https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/fork.md#L43-L54), [fork.md:112-117](https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/fork.md#L112-L117)).

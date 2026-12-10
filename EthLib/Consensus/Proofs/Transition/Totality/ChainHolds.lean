@@ -1645,10 +1645,17 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
       have ready := UpgradeReady.of_run advancedRun bounded shaped resolved (by omega)
         (by rw [epochEq]; omega) (upgradeDraws advanced advancedOk reached passes due) due voted
         (fun _ => nonzero) registrations
-      -- The upgrade to PQ exits with the unregistered delay, which fits after the last epoch.
-      have delayRoom := advancedRun.pqDelayRoom
+      -- The upgrade to PQ succeeds from the facts of the run and its merged draws (r898).
+      have pqOk : ∀ pre : BeaconState preset .hegota, reached = ⟨.hegota, pre⟩ →
+          ∃ post, upgradeToPq config pre = .ok post := by
+        intro pre same
+        subst same
+        exact upgradeToPq_exists_ok_of_run advancedRun bounded shaped (by omega)
+          (by rw [epochEq]; omega) (upgradeDraws advanced advancedOk _ passes due)
+          (registrations (show Fork.hegota ≤ Fork.hegota by decide)
+            (show Fork.hegota < Fork.pq by decide))
       obtain ⟨next, nextOk⟩ := upgradeNext_exists_ok (config := config) (checks := checks)
-        (fun _ => advancedRun.configPositive.churn) (fun _ => by rw [epochEq]; omega) ready
+        (fun _ => advancedRun.configPositive.churn) pqOk ready
       have altair := (upgradeNext_altair nextOk).1
       refine ⟨next, nextOk, passes.snoc due nextOk,
         (upgradeFrame_upgradeNext nextOk).slot.trans slotEq,
