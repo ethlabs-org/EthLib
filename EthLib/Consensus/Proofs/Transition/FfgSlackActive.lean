@@ -7,6 +7,8 @@ public import EthLib.Consensus.Proofs.Transition.Schedule
 import EthLib.Consensus.Proofs.Transition.Chain
 import EthLib.Consensus.Proofs.Transition.RunKept
 import EthLib.Consensus.Proofs.Transition.Genesis
+import EthLib.Consensus.Proofs.Transition.EpochDecomposition
+import EthLib.Consensus.Proofs.Transition.Slot
 
 /-!
 # Proofs: along a chain, the justified checkpoints are slack-justified for the active sets
@@ -107,8 +109,7 @@ The step lies on a run from the first state to the last one.
 
 It must meet the bounds on the stake and the blocks.
 
-The run must end before PQ: from PQ the active indices are the attesting set, and pruning drops
-the records of an epoch once it is old, so the last state no longer reads that set. -/
+The run must end before PQ: from PQ a later ring write can overwrite the checkpoint's set. -/
 theorem SlackStepHypotheses.of_activeSetAt
     {first forked after last : ForkedBeaconState preset} (beforePq : last.fork < .pq)
     (reach : Relation.ReflTransGen (ChainStep config checks) first forked)
@@ -316,7 +317,7 @@ theorem slackJustifiedCheckpoints_chainRoot_of_chainSteps
 
 /-! ## The sets that the justifying steps read
 
-From PQ the active indices are the attesting set, and pruning drops the records of an old epoch.
+From PQ the active indices are the attesting set, and a later epoch can overwrite its ring slot.
 
 So the last state of a run no longer reads the set of an old checkpoint.
 
@@ -484,13 +485,75 @@ private theorem Run.contains_ordered {first : ForkedBeaconState preset} :
   | _, _, _, _, _, _, _, _, .earlier member _, .last _ _ => .inl (Run.contains_reach member)
   | _, _, _, _, _, _, _, _, .earlier one' _, .earlier two' _ => Run.contains_ordered one' two'
 
-/-- Steps of a chain keep the invariant of the transition. -/
-private theorem invariant_of_chainSteps {a b : ForkedBeaconState preset}
-    (steps : Relation.ReflTransGen (ChainStep config checks) a b) (holds : Invariant a.state) :
-    Invariant b.state := by
-  induction steps with
-  | refl => exact holds
-  | tail _ step ih => exact step.invariant ih
+/-- A successful non-genesis PQ boundary reads the previous attesting set before updating it. -/
+private theorem previousHeld_of_boundary {s : BeaconState preset .pq} {after}
+    (step : Step config checks ⟨.pq, s⟩ after) (moves : after.state.slot ≠ s.slot)
+    (ends : (s.slot + 1) % preset.SLOTS_PER_EPOCH = 0) (later : getCurrentEpoch s ≠ GENESIS_EPOCH) :
+    ∃ set, getAttestingSet s (by decide) (getPreviousEpoch s) = .ok set := by
+  obtain ⟨fork, t⟩ := after
+  have pq : Base.Fork.pq ≤ fork := step.chainStep.fork_le
+  obtain rfl : fork = .pq := by cases fork <;> first | rfl | exact absurd pq (by decide)
+  rcases step.chainStep.slot_or_block with slot | ⟨_, _, block⟩
+  · obtain ⟨run, rfl⟩ := advanceSlot_steps slot
+    obtain ⟨_, cached⟩ := processSlot_ok run.cachedOk
+    have next : run.next = s.slot + 1 := by
+      apply UInt64.toNat_inj.mp
+      have := run.next.toNat_lt_size
+      have sum := run.next_toNat
+      rw [run.next_toNat, UInt64.toNat_add, UInt64.toNat_one]
+      simp only [UInt64.size] at *
+      omega
+    have crossed := run.epochedOk
+    rw [next, epochIfLast_of_boundary ends] at crossed
+    obtain ⟨before, scored, head, updated, -⟩ := processEpoch_cut .inactivity crossed
+    have sets : SetsKept run.cached before := head.transport SetsKept SetsKept.refl
+      (fun a b => a.trans b) fun k member _ _ ok => setsKept_epochStage (fun eq => by
+        subst eq; exact absurd member (by decide)) ok
+    have slotEq := (stepKeeps_epochTrace (show Base.Fork.altair ≤ .pq by decide) head).2.1
+    have current : getCurrentEpoch before = getCurrentEpoch s := by simp [getCurrentEpoch, slotEq, cached]
+    have prev : getPreviousEpoch before = getPreviousEpoch s := by simp [getPreviousEpoch, current]
+    have edge := EpochStage.action_cases.mp updated
+    simp only [EpochStage.Edge, show Base.Fork.altair ≤ .pq by decide, ↓reduceDIte,
+      processInactivityUpdates, current, later, ↓reduceIte] at edge
+    obtain ⟨_, eligible, -⟩ := bind_ok_iff.mp edge
+    unfold getEligibleValidatorIndices at eligible
+    obtain ⟨_, active, -⟩ := bind_ok_iff.mp eligible
+    cases read : getAttestingSet before (by decide) (getPreviousEpoch s) with
+    | error err => simp [liftAccessor, Except.mapError, getActiveValidatorIndicesChecked, prev, read, bind, Except.bind] at active
+    | ok set => exact ⟨set, by rw [sets.getAttestingSet_eq, cached] at read; exact read⟩
+  · exact (moves (processBlock_slot block)).elim
+
+/-- A successful read of an old epoch after a slot must already have returned that set before it.
+An epoch update can only write a later tag. -/
+private theorem read_before_slot {s t : BeaconState preset .pq} {e : Epoch} {set}
+    (slot : advanceSlot config checks s = .ok t) (old : e ≤ getCurrentEpoch s)
+    (read : getAttestingSet t (by decide) e = .ok set) : getAttestingSet s (by decide) e = .ok set := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps slot
+  obtain ⟨_, cached⟩ := processSlot_ok run.cachedOk
+  change getAttestingSet run.epoched _ e = _ at read
+  rcases epochIfLast_cases run.epochedOk with ⟨_, crossed⟩ | ⟨_, unchanged⟩
+  · obtain ⟨w, written, tag, -, reads⟩ := processEpoch_getAttestingSet_exact (by decide) crossed
+    by_cases collision : e % preset.ATTESTING_SET_EPOCHS = w % preset.ATTESTING_SET_EPOCHS
+    · have lt := UInt64.le_iff_toNat_le.mp old
+      have ne : e ≠ w := by intro eq; subst e; rw [cached] at tag; change _ = (getCurrentEpoch s).toNat + _ + 1 at tag; omega
+      rw [(reads e).2 collision, ite_eq_right ne] at read; contradiction
+    · rw [(reads e).1 collision, cached] at read; exact read
+  · rw [unchanged, cached] at read; exact read
+
+private theorem read_before_chain {s t : BeaconState preset .pq} {e : Epoch} {set}
+    (steps : Relation.ReflTransGen (ChainStep config checks) ⟨.pq, s⟩ ⟨.pq, t⟩)
+    (old : e ≤ getCurrentEpoch s) (read : getAttestingSet t (by decide) e = .ok set) :
+    getAttestingSet s (by decide) e = .ok set := by
+  generalize last : (⟨.pq, t⟩ : ForkedBeaconState preset) = y at steps
+  induction steps generalizing t with
+  | refl => cases last; exact read
+  | tail rest step ih =>
+    subst last
+    obtain ⟨m, rfl⟩ := fork_eq_of_chainSteps rest step
+    apply ih (t := m) _ rfl
+    rcases step.slot_or_block with slot | ⟨_, _, block⟩
+    · exact read_before_slot slot (UInt64.le_trans old (currentEpoch_le_of_chainSteps rest)) read
+    · rwa [getAttestingSet_processBlock (by decide) block] at read
 
 /-- Steps of a chain between two states of one fork are a run step. -/
 private theorem runKept_of_chainSteps {fork : Fork} {s t : BeaconState preset fork}
@@ -515,7 +578,7 @@ private theorem justifyingAtOn_agree_of_pq {block : Root → β}
     {first last : ForkedBeaconState preset} {tail : Run config checks first last}
     {c : Models.Ffg.Checkpoint β}
     {one two : ForkedBeaconState preset} {current₁ current₂ : Bool}
-    (holdsOne : Invariant one.state) (pqOne : .pq ≤ one.fork)
+    (pqOne : .pq ≤ one.fork)
     (atOne : JustifyingAtOn block tail c one current₁)
     (atTwo : JustifyingAtOn block tail c two current₂)
     (ordered : Relation.ReflTransGen (ChainStep config checks) one two) :
@@ -524,7 +587,7 @@ private theorem justifyingAtOn_agree_of_pq {block : Root → β}
       (getActiveValidatorIndices two.state
         (if current₂ then getCurrentEpoch two.state else getPreviousEpoch two.state)).toFinset := by
   obtain ⟨_, _, rootOne, -, -, -, -, sameOne⟩ := atOne
-  obtain ⟨_, _, rootTwo, -, -, -, -, sameTwo⟩ := atTwo
+  obtain ⟨_, stepTwo, rootTwo, -, moves, ends, -, sameTwo⟩ := atTwo
   -- Both states are of the PQ fork, the last one.
   obtain ⟨forkOne, s⟩ := one
   obtain ⟨forkTwo, t⟩ := two
@@ -534,7 +597,6 @@ private theorem justifyingAtOn_agree_of_pq {block : Root → β}
   obtain rfl := lastFork forkOne pqOne
   obtain rfl := lastFork forkTwo (Nat.le_trans pqOne (fork_le_of_chainSteps ordered))
   have run := runKept_of_chainSteps ordered
-  have held := RecordsHeld.of_invariant holdsOne (Nat.le_refl _)
   -- The two steps read one epoch.
   set e₁ := if current₁ then getCurrentEpoch s else getPreviousEpoch s with e₁Eq
   set e₂ := if current₂ then getCurrentEpoch t else getPreviousEpoch t with e₂Eq
@@ -551,7 +613,16 @@ private theorem justifyingAtOn_agree_of_pq {block : Root → β}
     rw [e₂Eq]; cases current₂ <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega
   have fixed : e₁ ≤ activityFixedEpoch s :=
     UInt64.le_trans (UInt64.le_iff_toNat_le.mpr below) (getCurrentEpoch_le_activityFixedEpoch s)
-  have kept := (run.activeIndices fixed fun _ => ⟨held, by omega⟩).1
+  have kept : getActiveValidatorIndices t e₁ = getActiveValidatorIndices s e₁ := by
+    by_cases eq : getCurrentEpoch t = getCurrentEpoch s
+    · exact (run.activeIndices_of_sameEpoch eq fixed).1
+    have lt := UInt64.lt_iff_toNat_lt.mp (UInt64.lt_of_le_of_ne run.later (Ne.symm eq))
+    have prev : getPreviousEpoch t = e₁ := UInt64.toNat_inj.mp (by omega)
+    have later : getCurrentEpoch t ≠ GENESIS_EPOCH := by intro h; rw [h] at lt; change _ < 0 at lt; omega
+    obtain ⟨set, read⟩ := previousHeld_of_boundary stepTwo moves ends later
+    rw [prev] at read
+    exact (getActiveValidatorIndices_eq_of_getAttestingSet (by decide) (read.trans
+      (read_before_chain ordered (UInt64.le_iff_toNat_le.mpr below) read).symm)).1
   rw [← same, kept]
 
 omit [Preorder β] in
@@ -559,15 +630,15 @@ omit [Preorder β] in
 
 Before PQ it is `JustifyingSetsAgree.of_beforePq`.
 
-From PQ the records keep who attests at an epoch until the run is two epochs past it.
+From PQ the update between the two justifying reads writes a different ring slot.
 
 A run that crosses the upgrade can fail it.
 
 The last step before PQ reads every validator active at its epoch.
 
-The first PQ step reads that epoch through the records of the selected validators. -/
+The first PQ step reads the empty attesting set stored for the preceding epoch. -/
 theorem JustifyingSetsAgreeOn.of_noCrossing {block : Root → β}
-    {first last : ForkedBeaconState preset} (holds : Invariant first.state)
+    {first last : ForkedBeaconState preset}
     (tail : Run config checks first last) (sides : last.fork < .pq ∨ .pq ≤ first.fork) :
     JustifyingSetsAgreeOn block tail := by
   intro c one current₁ two current₂ atOne atTwo
@@ -579,9 +650,9 @@ theorem JustifyingSetsAgreeOn.of_noCrossing {block : Root → β}
   have reachOne := Run.contains_from memberOne
   have reachTwo := Run.contains_from memberTwo
   rcases Run.contains_ordered memberOne memberTwo with ordered | ordered
-  · exact justifyingAtOn_agree_of_pq (invariant_of_chainSteps reachOne holds)
+  · exact justifyingAtOn_agree_of_pq
       (Nat.le_trans pq (fork_le_of_chainSteps reachOne)) atOne atTwo ordered
-  · exact (justifyingAtOn_agree_of_pq (invariant_of_chainSteps reachTwo holds)
+  · exact (justifyingAtOn_agree_of_pq
       (Nat.le_trans pq (fork_le_of_chainSteps reachTwo)) atTwo atOne ordered).symm
 
 /-- The justifying steps of one run, for the checkpoints of one epoch, read one set. -/
@@ -652,12 +723,12 @@ Both steps that justify a checkpoint of epoch `e` read at epoch `e` or `e + 1`.
 
 Before `e + 1` reaches the first epoch of PQ, both states are before PQ.
 
-From `e` at that epoch on, both are PQ states, and the records keep the set between them.
+From `e` at that epoch on, both are PQ states, and the intervening update preserves the set.
 
 At `e + 1 = PQ_FORK_EPOCH` one step can be Heze and the other PQ, which read different sets. -/
 theorem JustifyingSetsAgreeOnAt.of_ne_upgrade {block : Root → β}
     {first last : ForkedBeaconState preset} (ordered : config.ForkEpochsOrdered)
-    (onSchedule : OnSchedule config first) (holds : Invariant first.state)
+    (onSchedule : OnSchedule config first)
     (tail : Run config checks first last) {e : ℕ}
     (away : e + 1 ≠ config.PQ_FORK_EPOCH.toNat) : JustifyingSetsAgreeOnAt block tail e := by
   -- The fork of a state of the run follows its epoch.
@@ -689,9 +760,7 @@ theorem JustifyingSetsAgreeOnAt.of_ne_upgrade {block : Root → β}
       have := (forkOf stepTwo memberTwo).mp pq
       omega
     · have pqOne := (forkOf stepOne memberOne).mpr (by omega)
-      exact justifyingAtOn_agree_of_pq
-        (invariant_of_chainSteps (Run.contains_from memberOne) holds) (pqOne ▸ Nat.le_refl _)
-        atOne atTwo ordered
+      exact justifyingAtOn_agree_of_pq (pqOne ▸ Nat.le_refl _) atOne atTwo ordered
   intro c one current₁ two current₂ epoch atOne atTwo
   obtain ⟨_, _, _, memberOne, -⟩ := id atOne
   obtain ⟨_, _, _, memberTwo, -⟩ := id atTwo
@@ -930,7 +999,7 @@ theorem JustifyingSetsAgreeOnAt.of_genesis {block : Root → β} {fork : Fork}
   have on : OnSchedule config ⟨fork, state⟩ :=
     (onSchedule_iff_of_phase0 separated.1 (forked := ⟨fork, state⟩) phase0 zero).mpr
       separated.2.2
-  exact .of_ne_upgrade separated.1 on (initializeBeaconStateFromEth1_invariant computed) tail edge
+  exact .of_ne_upgrade separated.1 on tail edge
 
 /-- Along one run from genesis, both justified checkpoints are slack-justified, at every fork.
 
@@ -942,15 +1011,7 @@ They agree at each epoch but the one before PQ, by `JustifyingSetsAgreeOnAt.of_g
 
 There the Heze step reads every validator active at the epoch.
 
-The PQ step reads the attester records, which the upgrade gives only to its signers (UpgradePq:82).
-
-An unregistered active validator with execution credentials stays in the reserve (fork.md:42-44).
-
-It does not exit, and it has no record.
-
-So on a run with such a validator the two sets differ (workbench#13/7529897782).
-
-The control `boundary_sets_differ` checks that split on a constructed state.
+The upgrade writes an empty attesting set for that epoch, so the PQ step reads an empty set.
 
 The weights and the votes are those of `slackJustifiedCheckpoints_justifyingSet_of_chainSteps`. -/
 theorem slackJustifiedCheckpoints_justifyingSet_on

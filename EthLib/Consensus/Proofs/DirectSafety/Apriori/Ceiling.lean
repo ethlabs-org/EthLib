@@ -939,6 +939,7 @@ private theorem newly_slashed_initial_classification {g x y : ForkedBeaconState 
     · exact .inr ⟨v, rfl, unslashed, exited,
         tail.newly_slashed_initial_exited_unwithdrawable caps
           (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide))))
+          (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide))))
           i v w before after unslashed slashed exited⟩
     · have live := UInt64.not_le.mp exited
       exact .inl (by simp [after, assigned, live])

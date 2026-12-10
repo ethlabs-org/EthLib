@@ -134,11 +134,22 @@ theorem rewards_departureQueues {fork : Fork} {s t : BeaconState preset fork}
   unfold processRewardsAndPenalties at ok
   split at ok
   · cases ok; rfl
-  simp only [bind_ok_iff] at ok
-  obtain ⟨_, _, _, _, folded⟩ := ok
-  exact foldlM_ok_rel (fun a b => departureQueues electra b = departureQueues electra a)
-    (fun _ => rfl) (fun one two => two.trans one)
-    (fun _ _ _ ok => allDeltas_departureQueues electra ok) folded
+  obtain ⟨_, _, ok⟩ := bind_ok_iff.mp ok
+  -- From PQ each flag's deltas are scaled for the orbit before they are applied.
+  have applied : ∀ {flagDeltas : List (Array Gwei × Array Gwei)},
+      (do
+        let inactivityDeltas ← getInactivityPenaltyDeltas config s
+        (flagDeltas ++ [inactivityDeltas]).foldlM applyAllDeltas s) = Except.ok t →
+        departureQueues electra t = departureQueues electra s := by
+    intro _ ok
+    obtain ⟨_, _, folded⟩ := bind_ok_iff.mp ok
+    exact foldlM_ok_rel (fun a b => departureQueues electra b = departureQueues electra a)
+      (fun _ => rfl) (fun one two => two.trans one)
+      (fun _ _ _ ok => allDeltas_departureQueues electra ok) folded
+  split at ok
+  · obtain ⟨_, _, ok⟩ := bind_ok_iff.mp ok
+    exact applied ok
+  · exact applied ok
 
 /-- Epoch slashing penalties debit balances without spending departure capacity. -/
 theorem slashingPenalties_departureQueues {fork : Fork} {s t : BeaconState preset fork}
@@ -239,9 +250,11 @@ theorem pendingDeposit_departureQueues {fork : Fork} {s t : BeaconState preset f
   · exact departureQueues_increase electra raised
   -- From PQ the deposit may also register its identity, which writes only the registrations.
   · have queues := addValidator_departureQueues electra addOk
-    rcases rest with rfl | ⟨_, _, _, rfl⟩
+    rcases rest with rfl | ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, _, _, _, set⟩
     · exact queues
     · exact queues
+    -- From PQ a validator that may not enter exits at once, outside the exit queue.
+    · exact (departureQueues_setValidator electra set).trans queues
 
 /-- Crediting pending deposits preserves both departure queues. -/
 theorem pendingDeposits_departureQueues {fork : Fork} {s t : BeaconState preset fork}
@@ -405,21 +418,6 @@ theorem slashValidator_departureQueues {fork : Fork} {s t : BeaconState preset f
   rw [marked]
   rfl
 
-/-- From PQ, raising the effective balance of a target without a seat keeps both departure
-queues. -/
-theorem departureQueues_frozen {fork : Fork} {s t : BeaconState preset fork}
-    (electra : .pectra ≤ fork) {pq : .pq ≤ fork} {index : ValidatorIndex} {amount : Gwei}
-    (ok : increaseFrozenEffectiveBalance s pq index amount = .ok t) :
-    departureQueues electra t = departureQueues electra s := by
-  unfold increaseFrozenEffectiveBalance at ok
-  obtain ⟨_, _, ok⟩ := bind_ok_iff.mp ok
-  split at ok
-  · cases ok; rfl
-  split at ok
-  · cases ok; rfl
-  obtain ⟨_, _, set⟩ := bind_ok_iff.mp ok
-  exact departureQueues_setValidator electra set
-
 /-- A pass over pending consolidations keeps both departure queues. -/
 theorem passPendingConsolidations_departureQueues {fork : Fork}
     (electra : .pectra ≤ fork) {epoch : Epoch} :
@@ -450,22 +448,11 @@ theorem passPendingConsolidations_departureQueues {fork : Fork}
     rename_i raised raisedOk
     have credited := (departureQueues_increase electra (liftAccessor_ok.mp raisedOk)).trans
       (departureQueues_decrease electra (liftAccessor_ok.mp loweredOk))
-    -- From PQ a target without a seat also gains effective balance, which keeps the queues.
     split at ok
-    · split at ok
-      · cases ok
-      rename_i frozen frozenOk
-      split at ok
-      · cases ok
-      rename_i recur
-      cases ok
-      exact (passPendingConsolidations_departureQueues electra recur).trans
-        ((departureQueues_frozen electra (liftAccessor_ok.mp frozenOk)).trans credited)
-    · split at ok
-      · cases ok
-      rename_i recur
-      cases ok
-      exact (passPendingConsolidations_departureQueues electra recur).trans credited
+    · cases ok
+    rename_i recur
+    cases ok
+    exact (passPendingConsolidations_departureQueues electra recur).trans credited
 
 /-- Queueing the excess balance keeps both departure queues. -/
 theorem queueExcess_departureQueues {fork : Fork} {s t : BeaconState preset fork}

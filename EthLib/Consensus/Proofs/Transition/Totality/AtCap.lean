@@ -341,8 +341,11 @@ private theorem rewards_atCap (altair : .altair ≤ fork) (before : fork < .pect
     exact ⟨balance, held, Nat.le_add_right _ _⟩
   have inside := (Array.getElem?_eq_some_iff.mp found).1
   have within : s.RegistryWithinLimit := s.validators.bound (Nat.lt_trans before (by decide))
-  obtain ⟨flagDeltas, ⟨rewards, penalties⟩, flagged, penalized, applied⟩ :=
+  obtain ⟨raw, flagDeltas, ⟨rewards, penalties⟩, flagged, -, unscaled, penalized, applied⟩ :=
     processRewardsAndPenalties_balances_of_altair altair genesis computed
+  -- Before PQ the applied flag deltas are the raw ones.
+  obtain rfl := unscaled (fun pq => absurd (Nat.lt_of_lt_of_le before (Nat.le_trans (by decide) pq))
+    (Nat.lt_irrefl _))
   obtain ⟨atIndex, chained, -⟩ := applied i
   refine ⟨_, by rw [atIndex inside, held]; rfl, ?_⟩
   have lower := foldlM_penalties_le _ _ _ (chained inside balance held)
@@ -547,31 +550,17 @@ theorem run_readyStages_atCap (altair : .altair ≤ fork) (before : fork < .pect
   have notElectra : ¬ Fork.pectra ≤ fork := Nat.not_le_of_lt before
   have notGloas : ¬ Fork.glamsterdam ≤ fork := fun h => notElectra (Nat.le_trans (by decide) h)
   have trace := run_ok_iff.mp computed
-  change EpochTrace _ [.justification, .inactivity, .rewards, .reserveRewards, .registry,
-    .slashings, .eth1Reset, .pendingDeposits, .pendingConsolidations, .seats, .payments,
+  change EpochTrace _ [.justification, .inactivity, .rewards, .registry,
+    .slashings, .eth1Reset, .pendingDeposits, .pendingConsolidations, .payments,
     .effectiveBalances, .slashingsReset, .randaoReset, .history, .participation] _ _ at trace
   cases trace; rename_i s1 e1 trace
   cases trace; rename_i s2 e2 trace
   cases trace; rename_i s3 e3 trace
-  cases trace; rename_i sR eR trace
-  -- Before PQ the reserve rewards keep the state.
-  have reserve := action_cases.mp eR
-  simp only [Edge] at reserve
-  split at reserve
-  · exact absurd (Nat.le_trans (by decide) ‹Fork.pq ≤ fork›) notElectra
-  subst reserve
   cases trace; rename_i s4 e4 trace
   cases trace; rename_i s5 e5 trace
   cases trace; rename_i s6 e6 trace
   cases trace; rename_i s7 e7 trace
   cases trace; rename_i s8 e8 trace
-  -- Before PQ the seat pass keeps the state.
-  cases trace; rename_i sS eS trace
-  have seats := action_cases.mp eS
-  simp only [Edge] at seats
-  split at seats
-  · exact absurd (Nat.le_trans (by decide) ‹Fork.pq ≤ fork›) notElectra
-  subst seats
   cases trace; rename_i s9 e9 trace
   cases trace; rename_i s10 e10 trace
   cases trace; rename_i s11 e11 trace

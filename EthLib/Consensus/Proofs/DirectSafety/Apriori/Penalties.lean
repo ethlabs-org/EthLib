@@ -1604,6 +1604,7 @@ private theorem eligible_le_retained_anchor {g x r z y : ForkedBeaconState prese
         have exited := UInt64.le_trans (exits _ (Array.mem_of_getElem? foundR)) withdrawn
         have stays := inner.retired_validator caps
           (fun _ => Nat.lt_of_lt_of_le (by decide) guard.2.2.2.2.2.2.2.2.2.1)
+          (fun _ => (shared.append pre).registeredEligible genesis)
           i v w' foundR foundZ exited (Bool.eq_false_iff.mpr slashed) withdrawn
         rw [stays.2.2] at notWithdrawable
         exact absurd (UInt64.lt_of_lt_of_le notWithdrawable withdrawn) (UInt64.lt_irrefl _)
