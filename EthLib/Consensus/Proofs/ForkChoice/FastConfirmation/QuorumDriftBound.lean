@@ -299,7 +299,8 @@ theorem quorumDrift_le_quorumReserve
           simp only [altair, early, and_self, syncSeats, ↓reduceDIte]
           rw [Nat.add_assoc]))
       -- Before PQ the base rewards read the total active balance.
-      simp only [getBaseRewardTotal_of_lt_pq early] at fallLe
+      simp only [getBaseRewardTotal_of_lt_pq early, tailS.mergeLoss_eq_zero early,
+        Nat.add_zero] at fallLe
       exact fallLe
   -- Each voter loses at most its computed fall, and a band and its share if it was credited.
   have each : ∀ v ∈ voters, balanceAt pulled v.toNat ≤ balanceAt state v.toNat + fall v.toNat +
