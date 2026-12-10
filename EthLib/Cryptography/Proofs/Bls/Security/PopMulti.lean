@@ -320,6 +320,15 @@ private theorem map_view_run (g₂ : G₂) (a : Fin n → F) {α : Type}
   OracleComp.map_run_simulateQ_eq_of_query_map_eq _ _ _ (map_view_multiImpl g₂ a) oa st
 
 omit [AddCommGroup G₁] [Module F G₁] [NeZero n] in
+/-- A key query on the map is the hash on the map, and keeps the message part. -/
+private theorem run_viewImpl_keyQuery (g₂ : G₂) (a : Fin n → F) (x : G₁)
+    (s : ViewState n F G₁ M) :
+    (simulateQ (viewImpl g₂ a) (query (spec := MultiSpec n M G₁ G₂) (.inr (.inr x)))).run s =
+      (fun w => (w.1, (s.1, w.2))) <$> State.viewHash g₂ x s.2 := by
+  simp only [simulateQ_HasQuery_query]
+  rfl
+
+omit [AddCommGroup G₁] [Module F G₁] [NeZero n] in
 /-- Two key hashes on the map, then any continuation, give the same law in either order. -/
 private theorem run_viewImpl_query_comm (g₂ : G₂) (a : Fin n → F) (x y : G₁) {β : Type}
     (k : G₂ → G₂ → OracleComp (MultiSpec n M G₁ G₂) β) (s : ViewState n F G₁ M) :
@@ -331,12 +340,7 @@ private theorem run_viewImpl_query_comm (g₂ : G₂) (a : Fin n → F) (x y : G
       let q ← query (spec := MultiSpec n M G₁ G₂) (.inr (.inr y))
       let p ← query (spec := MultiSpec n M G₁ G₂) (.inr (.inr x))
       k p q)).run s := by
-  have hq : ∀ (z : G₁) (s : ViewState n F G₁ M),
-      (simulateQ (viewImpl g₂ a) (query (spec := MultiSpec n M G₁ G₂) (.inr (.inr z)))).run s =
-        (fun w => (w.1, (s.1, w.2))) <$> State.viewHash g₂ z s.2 := fun z s => by
-    simp only [simulateQ_HasQuery_query]
-    rfl
-  simp only [simulateQ_bind, StateT.run_bind, hq, bind_map_left]
+  simp only [simulateQ_bind, StateT.run_bind, run_viewImpl_keyQuery, bind_map_left]
   have e := EvalDistEq.bind_left (State.viewHash_comm g₂ x y s.2)
     fun r => (simulateQ (viewImpl g₂ a) (k r.1.1 r.1.2)).run (s.1, r.2)
   simpa only [bind_assoc, pure_bind] using e
@@ -376,6 +380,20 @@ private theorem run_viewImpl_mapM_query_comm (g₂ : G₂) (a : Fin n → F) (x 
           (fun z : G₂ => c j • z) <$> query (spec := MultiSpec n M G₁ G₂) (.inr (.inr (y j)))
         k (c j • q :: bs) h) s
 
+omit [DecidableEq M] [DecidableEq G₁] [SampleableType F] [AddCommGroup G₁] [Module F G₁]
+  [NeZero n] in
+/-- Away from key `i`, the guess's proofs are the game's under the keys with `a` at `i`. -/
+private theorem guessProofs_mapM_of_ne (g₁ : G₁) (i : Fin n) (b : Fin n → F) (a : F)
+    (l : List (Fin n)) (hl : ∀ j ∈ l, j ≠ i) (proof : G₂) :
+    (l.mapM (m := OracleComp (MultiSpec n M G₁ G₂)) fun j => if j = i then pure proof
+      else (fun z : G₂ => b j • z) <$>
+        query (spec := MultiSpec n M G₁ G₂) (.inr (.inr (b j • g₁)))) =
+    l.mapM fun j => (fun z : G₂ => Function.update b i a j • z) <$>
+      query (spec := MultiSpec n M G₁ G₂) (.inr (.inr (Function.update b i a j • g₁))) := by
+  refine Base.mapM_congr fun j hj => ?_
+  simp only [hl j hj, ↓reduceIte]
+  rw [Function.update_of_ne (hl j hj)]
+
 omit [NeZero n] in
 /-- After the game's hash of key `i`, the guess's setup has the law of the game's setup.
 
@@ -397,10 +415,7 @@ private theorem setup_evalDistEq (g₁ : G₁) (g₂ : G₂) (i : Fin n) (b : Fi
       $ᵗ F >>= fun t => (simulateQ (viewImpl g₂ (Function.update b i a))
         (guessProofs g₁ i b (a • t • g₂) >>= K)).run
         (Security.MultiState.init, (Function.update (fun _ => none) (a • g₁) (some t), 1)) := by
-    rw [simulateQ_bind, StateT.run_bind]
-    simp only [simulateQ_HasQuery_query]
-    change ((fun z => (z.1, (Security.MultiState.init, z.2))) <$>
-      State.viewHash g₂ (a • g₁) ((fun _ => none, 0) : (G₁ → Option F) × ℕ)) >>= _ = _
+    rw [simulateQ_bind, StateT.run_bind, run_viewImpl_keyQuery]
     simp only [State.viewHash, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind]
   rw [← h1]
   -- Split the keys at `i`; every other key proves in the guess as it does in the game.
@@ -409,19 +424,9 @@ private theorem setup_evalDistEq (g₁ : G₁) (g₂ : G₂) (i : Fin n) (b : Fi
   rw [hL, List.nodup_append, List.nodup_cons] at hnd
   have hpre : ∀ j ∈ pre, j ≠ i := fun j hj => hnd.2.2 j hj i (by simp)
   have hpost : ∀ j ∈ post, j ≠ i := fun j hj h => hnd.2.1.1 (h ▸ hj)
-  have hstep : ∀ l : List (Fin n), (∀ j ∈ l, j ≠ i) → ∀ proof : G₂,
-      (l.mapM (m := OracleComp (MultiSpec n M G₁ G₂)) fun j => if j = i then pure proof
-        else (fun z : G₂ => b j • z) <$>
-          query (spec := MultiSpec n M G₁ G₂) (.inr (.inr (b j • g₁)))) =
-      l.mapM fun j => (fun z : G₂ => Function.update b i a j • z) <$>
-        query (spec := MultiSpec n M G₁ G₂) (.inr (.inr (Function.update b i a j • g₁))) := by
-    intro l hl proof
-    refine Base.mapM_congr fun j hj => ?_
-    simp only [hl j hj, ↓reduceIte]
-    rw [Function.update_of_ne (hl j hj)]
   simp only [guessProofs, honestProofs, hL, List.mapM_append, List.mapM_cons,
-    ↓reduceIte, Function.update_self, hstep pre hpre, hstep post hpost, bind_map_left, map_bind,
-    bind_assoc, pure_bind]
+    ↓reduceIte, Function.update_self, guessProofs_mapM_of_ne g₁ i b a pre hpre,
+    guessProofs_mapM_of_ne g₁ i b a post hpost, bind_map_left, map_bind, bind_assoc, pure_bind]
   rw [Function.update_self]
   -- The hash of `a • g1` moves past the keys before `i`.
   exact (run_viewImpl_mapM_query_comm g₂ (Function.update b i a) (a • g₁)
