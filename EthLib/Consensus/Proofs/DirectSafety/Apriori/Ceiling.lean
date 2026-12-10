@@ -618,10 +618,10 @@ private theorem apriori_prefix_witness {g v y : ForkedBeaconState preset}
       have lPq : ¬ Fork.pq ≤ _ := Nat.not_le_of_lt (Nat.lt_trans lEarly (by decide))
       have uPq : ¬ Fork.pq ≤ _ := Nat.not_le_of_lt (Nat.lt_trans uEarly (by decide))
       have funded := funding_le_ceiling shared toNext genesis false (fun _ => lEarly) delay
-        (absurd · lPq) (absurd · lPq) (absurd · lPq) high
+        (absurd · lPq) high
         lEpoch _ nextOk (start := start) (by omega)
       have uFunded := funding_le_ceiling shared (toR.append inner) genesis false (fun _ => uEarly)
-        delay (absurd · uPq) (absurd · uPq) (absurd · uPq) high uEpoch _ middleOk
+        delay (absurd · uPq) high uEpoch _ middleOk
         (start := start) (by omega)
       simp only [depositCapFor_false] at funded uFunded
       have previousNext := previousStake_le_ceiling (shared.append (toR.append inner)) genesis

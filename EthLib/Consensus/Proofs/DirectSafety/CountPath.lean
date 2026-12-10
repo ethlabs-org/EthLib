@@ -80,6 +80,32 @@ theorem activeCount_le_refCount {g x : ForkedBeaconState preset}
   exact (Finset.sum_congr rfl fun i member => by
     simp [Array.getElem?_eq_getElem (inside i (List.mem_toFinset.mp member))]).ge
 
+/-- The active validators at `x` are at most its active keys, on a run from genesis.
+
+The run keeps its attesting sets well formed, so they repeat no member.
+
+It needs `MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD`, which holds on mainnet and minimal. -/
+theorem activeCount_le_refCount_of_lookahead {g x : ForkedBeaconState preset}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g) :
+    activeCount x.state ≤ referenceCount x :=
+  activeCount_le_refCount shared genesis
+    (shared.attestingSetsWellFormed lookahead (.of_lt (by rw [genesis.phase0]; decide) _)).nodup
+
+/-- On mainnet the active validators at `x` are at most its active keys, on a run from genesis. -/
+theorem activeCount_le_refCount_mainnet {g x : ForkedBeaconState Preset.mainnet}
+    (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g) :
+    activeCount x.state ≤ referenceCount x :=
+  -- The same fact as `Preset.seedLookahead_mainnet`.
+  activeCount_le_refCount_of_lookahead (by decide) shared genesis
+
+/-- On minimal the active validators at `x` are at most its active keys, on a run from genesis. -/
+theorem activeCount_le_refCount_minimal {g x : ForkedBeaconState Preset.minimal}
+    (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g) :
+    activeCount x.state ≤ referenceCount x :=
+  -- The same fact as `Preset.seedLookahead_minimal`.
+  activeCount_le_refCount_of_lookahead (by decide) shared genesis
+
 /-- Before Electra, the validators given an activation epoch in the window follow `A_t`.
 
 They are counted at the end `z` of a run from `x`, without those already exited at `x`.
