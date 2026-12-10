@@ -3016,13 +3016,11 @@ theorem validator_of_flag {state : BeaconState preset fork} {i : ℕ} {f : Valid
 
 /-- A voter active at the epoch of a state holds a validator there that is active at that epoch. -/
 theorem active_of_activeVoters {s : BeaconState preset fork} (indexable : s.RegistryIndexable)
-    (early : fork < .pq) {v : ValidatorIndex} (member : v ∈ activeVoters s) :
+    (sets : AttestingSetsWellFormed s) {v : ValidatorIndex} (member : v ∈ activeVoters s) :
     ∃ w, s.validators.data[v.toNat]? = some w ∧
       isActiveValidator w (getCurrentEpoch s) = true := by
   have listed : v ∈ getActiveValidatorIndices s (getCurrentEpoch s) := by
     simpa [activeVoters] using member
-  -- Before PQ an index is active when its validator is, so the attesting sets are not read.
-  have sets := AttestingSetsWellFormed.of_lt early s
   obtain ⟨w, found, attesting⟩ :=
     (mem_getActiveValidatorIndices_of_indexable indexable sets.inRange).mp listed
   exact ⟨w, found, isActiveValidator_of_isAttestingAtFork sets.active found attesting⟩
