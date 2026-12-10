@@ -416,7 +416,7 @@ private theorem epoch_issuance_actual {r s w : ForkedBeaconState preset}
   have flags := replayRewards_credits_le altair passIndexable rewarded passTotal
     per ceiling fun _ _ _ flagged weighed =>
       (participating_le_previous inner same electra run.cachedOk justified scored altair
-        flagged weighed).trans (max_le unit previousLe)
+        (.of_lt (Nat.lt_trans rEarly (by decide)) _) flagged weighed).trans (max_le unit previousLe)
   have bound := epoch_issuance_certificate aligned inc totalOk per unit previousLe currentLe
     (ratio total totalOk) flags proposers sync
   have rewardsLe := sourceCredits_le .rewards rewardEvents
@@ -652,22 +652,26 @@ The epoch is at most the epoch of the first state. -/
 theorem activeStake_eq_of_same_epoch {r y : ForkedBeaconState preset}
     (inner : Run config checks r y)
     (same : getCurrentEpoch y.state = getCurrentEpoch r.state) (epoch : Epoch)
-    (low : epoch ≤ getCurrentEpoch r.state) :
+    (low : epoch ≤ getCurrentEpoch r.state)
+    -- From PQ each member of the start's sets names one of its validators.
+    (inRange : AttestingSetsInRange r.state) :
     ∑ i ∈ (getActiveValidatorIndices y.state epoch).toFinset, effectiveAt y i.toNat =
       ∑ i ∈ (getActiveValidatorIndices r.state epoch).toFinset, effectiveAt r i.toNat := by
   have weights := run_same_epoch_effective inner same
-  -- Within one epoch the run keeps the fork, the membership and, from PQ, the attester records.
+  -- Within one epoch the run keeps the fork, the membership and, from PQ, the attesting sets.
   have fork : y.fork = r.fork := Run.induction_of_same_epoch (fun z _ => z.fork = r.fork) rfl
     (fun _ _ _ _ _ prior => prior) (fun _ _ lastEq _ _ prior => by subst lastEq; exact prior)
     inner same
   rw [(inner.forkActiveKept_of_same_epoch same).getActiveValidatorIndices_eq low
-    (by rw [fork]) (inner.attesterRecords_of_same_epoch same)]
+    (by rw [fork]) (fun pq pq' => inner.setsKept_of_same_epoch same pq pq' epoch)]
   exact Finset.sum_congr rfl fun i member => weights i.toNat
-    (lt_size_of_mem_getActiveValidatorIndices (List.mem_toFinset.mp member))
+    (lt_size_of_mem_getActiveValidatorIndices inRange (List.mem_toFinset.mp member))
 
 theorem activeStake_same_epoch {r y : ForkedBeaconState preset}
     (inner : Run config checks r y) (_electra : .pectra ≤ r.fork)
-    (same : getCurrentEpoch y.state = getCurrentEpoch r.state) {bound : Nat}
+    (same : getCurrentEpoch y.state = getCurrentEpoch r.state)
+    -- From PQ each member of the start's sets names one of its validators.
+    (inRange : AttestingSetsInRange r.state) {bound : Nat}
     (current : (∑ i ∈ (getActiveValidatorIndices r.state (getCurrentEpoch r.state)).toFinset,
       effectiveAt r i.toNat) ≤ bound)
     (previous : (∑ i ∈ (getActiveValidatorIndices r.state (getPreviousEpoch r.state)).toFinset,
@@ -678,8 +682,8 @@ theorem activeStake_same_epoch {r y : ForkedBeaconState preset}
       effectiveAt y i.toNat) ≤ bound := by
   have previousSame : getPreviousEpoch y.state = getPreviousEpoch r.state := by
     simp only [getPreviousEpoch, same]
-  rw [same, activeStake_eq_of_same_epoch inner same _ (UInt64.le_refl _), previousSame,
-    activeStake_eq_of_same_epoch inner same _ (getPreviousEpoch_le _)]
+  rw [same, activeStake_eq_of_same_epoch inner same _ (UInt64.le_refl _) inRange, previousSame,
+    activeStake_eq_of_same_epoch inner same _ (getPreviousEpoch_le _) inRange]
   exact ⟨current, previous⟩
 
 /-- From Electra, the ceiling `T_plus` does not decrease from one epoch to the next. -/
@@ -789,7 +793,10 @@ theorem activeStake_le_ceiling {g x y : ForkedBeaconState preset}
     activeStake_prefix_witness shared genesis tail electra early high endEpoch guard maxAligned
       unit others floor
   have rElectra : .pectra ≤ r.fork := Nat.le_trans electra (fork_le_of_chainSteps pre.chainSteps)
-  simpa only [same] using activeStake_same_epoch inner rElectra same current previous
+  have rBefore : r.fork < .pq :=
+    Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps inner.chainSteps) early) (by decide)
+  simpa only [same] using
+    activeStake_same_epoch inner rElectra same (.of_lt rBefore _) current previous
 
 /-- Before the epoch sentinel, the unassigned resource pot is exactly the stake `PreU`.
 
