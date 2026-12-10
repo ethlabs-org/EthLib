@@ -78,6 +78,7 @@ private theorem advanceSlotAcross_justification {forked after : ForkedBeaconStat
     funext epoch
     unfold justificationTargetIndices
     rw [targets]
+    rfl
   -- Caching the roots changes neither the registry, nor the flags, nor the slot.
   --
   -- So the stake and the target votes that justification reads are those of the state of the run.
