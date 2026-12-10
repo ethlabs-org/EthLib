@@ -1621,27 +1621,26 @@ private theorem late_current_receiver_source {anchor : Store preset fork} {Δ ti
       ((e.world k).state w).isAncestor ⟨P, .pending⟩ ⟨origin, .pending⟩ = .ok true :=
     Store.isAncestor_trans seedHeld originHeldK above
       (Store.isAncestor_trans rootFound originHeldK seedAbove rootAboveOriginK)
-  -- The voters are active at the target epoch in each state above the seed.
+  -- The voters are active at the target epoch in each state above the seed in its epoch.
   have active : ∀ (P : Root) (Ps : BeaconState preset fork),
       ((e.world k).state w).blockStates[P]? = some Ps →
       ((e.world k).state w).isAncestor ⟨P, .pending⟩ ⟨seed, .pending⟩ = .ok true →
+      getCurrentEpoch Ps = getCurrentEpoch seedState →
       ∀ v ∈ voters, v ∈ getActiveValidatorIndices Ps target.epoch := by
-    intro P Ps stored above v member
+    intro P Ps stored above epochP v member
     have pulledEpoch := forwardQ.pulledUpHeadState_epoch positive epochQ pulledOk
     -- The record's counted state is in the target's epoch.
     have pulledRecent : getPreviousEpoch pulled ≤ computeEpochAtSlot preset originBlock.slot := by
       have counted := congrArg UInt64.toNat pulledEpoch
       rw [UInt64.le_iff_toNat_le, getPreviousEpoch_toNat, originEpochNat, targetEpoch]
       omega
-    -- From PQ a run keeps activity only while it ends at most one epoch past the target's.
-    --
-    -- A block above the seed can be later, and no premise in scope bounds its epoch.
-    have stateRecent : .pq ≤ fork →
-        getPreviousEpoch Ps ≤ computeEpochAtSlot preset originBlock.slot := by
-      intro pq
+    -- The state is in the seed's epoch, so at most one epoch past the target's.
+    have stateRecent : getPreviousEpoch Ps ≤ computeEpochAtSlot preset originBlock.slot := by
+      rw [UInt64.le_iff_toNat_le, getPreviousEpoch_toNat, epochP, seedEpochEq, originEpochNat]
+      omega
     have eq := active_eq_of_common_origin anchorStore anchored anchorSlot caller
       receiver sameQK originHeldQ originHeldK pulledOk (Store.blockState_ok_iff.mpr stored)
-      originBelow (aboveOriginOf above) (fun _ => pulledRecent) stateRecent
+      originBelow (aboveOriginOf above) (fun _ => pulledRecent) (fun _ => stateRecent)
     rw [originEpochNat] at eq
     have act := (members v member).2.1
     simp only [activeVoters, List.mem_toFinset, pulledEpoch] at act
