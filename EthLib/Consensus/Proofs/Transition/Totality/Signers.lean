@@ -78,6 +78,8 @@ theorem measure_le_of_head_of_signers {config : Config} {checks : SignatureCheck
     (reads : ReadsSupply measure)
     -- The registry must be within its limit.
     {budget : Nat} (within : state.RegistryWithinLimit)
+    -- The fork must be before PQ, until the PQ arm of the supply bound lands.
+    (early : fork < .pq)
     -- The increment must be positive.
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
     -- One increment times the base reward factor fits in 64 bits.
@@ -96,18 +98,18 @@ theorem measure_le_of_head_of_signers {config : Config} {checks : SignatureCheck
     (trace : EpochTrace (action config checks) [.justification, .inactivity, .rewards]
       state after) :
     measure after ≤ measure state + preset.epochIssuanceBeforeAltair budget := by
-  obtain ⟨total, active, _, totalLe⟩ := getTotalActiveBalance_exists_ok within summed
+  obtain ⟨total, active, _, totalLe⟩ := getTotalActiveBalance_exists_ok_of_lt early within summed
   have totalBudget : total.toNat ≤ budget := by
     rcases totalLe with rfl | le <;> omega
   obtain ⟨beforeSigned, altairSigned⟩ := signers total active
   by_cases altair : Fork.altair ≤ fork
   · -- From Altair, each flag has its participating validators and their balance.
     choose indices listed inside using fun flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length =>
-      getUnslashedParticipatingIndices_exists_ok within altair flagIndex.val.toUInt64
+      getUnslashedParticipatingIndices_exists_ok_of_lt early within altair flagIndex.val.toUInt64
         (Or.inl rfl) sized
     choose participatingBalance weighed _ using fun flagIndex =>
       getTotalBalance_exists_ok (inside flagIndex) summed
-    have raised := measure_le_of_head raise reads altair within increment perIncrement active
+    have raised := measure_le_of_head raise reads altair early within increment perIncrement active
       (fun flagIndex => ⟨indices flagIndex, listed flagIndex, weighed flagIndex⟩)
       (fun flagIndex => altairSigned altair flagIndex _ _ (listed flagIndex) (weighed flagIndex))
       trace
@@ -131,12 +133,12 @@ theorem measure_le_of_head_of_signers {config : Config} {checks : SignatureCheck
 
 The bound is that of the rewards before Altair, which is the larger one.
 
-It adds the reserve issuance, which is zero before PQ.
-
 It assumes the signers of the previous epoch hold at most the total active balance. -/
 theorem processEpoch_supply_le_of_signers {config : Config} {checks : SignatureChecks}
     -- The registry must be within its limit.
     {budget : Nat} (within : state.RegistryWithinLimit)
+    -- The fork must be before PQ, until the PQ arm of the supply bound lands.
+    (early : fork < .pq)
     -- The increment must be positive.
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
     -- One increment times the base reward factor fits in 64 bits.
@@ -154,20 +156,19 @@ theorem processEpoch_supply_le_of_signers {config : Config} {checks : SignatureC
     (signers : SignersWithinActive state)
     (computed : processEpoch config checks state = .ok after) :
     balanceSum after + pendingDepositSum after ≤
-      balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget +
-        preset.reserveIssuanceAt config state := by
-  obtain ⟨total, active, _, totalLe⟩ := getTotalActiveBalance_exists_ok within summed
+      balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget := by
+  obtain ⟨total, active, _, totalLe⟩ := getTotalActiveBalance_exists_ok_of_lt early within summed
   have totalBudget : total.toNat ≤ budget := by
     rcases totalLe with rfl | le <;> omega
   obtain ⟨beforeSigned, altairSigned⟩ := signers total active
   by_cases altair : Fork.altair ≤ fork
   · -- From Altair, each flag has its participating validators and their balance.
     choose indices listed inside using fun flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length =>
-      getUnslashedParticipatingIndices_exists_ok within altair flagIndex.val.toUInt64
+      getUnslashedParticipatingIndices_exists_ok_of_lt early within altair flagIndex.val.toUInt64
         (Or.inl rfl) sized
     choose participatingBalance weighed _ using fun flagIndex =>
       getTotalBalance_exists_ok (inside flagIndex) summed
-    have raised := processEpoch_supply_le altair within increment perIncrement active
+    have raised := processEpoch_supply_le altair early within increment perIncrement active
       (fun flagIndex => ⟨indices flagIndex, listed flagIndex, weighed flagIndex⟩)
       (fun flagIndex => altairSigned altair flagIndex _ _ (listed flagIndex) (weighed flagIndex))
       computed
