@@ -1136,9 +1136,32 @@ Neither can the two unit tests of `test/pq/unittests/test_fork_choice_upgrade.py
   New: `updateCheckpointsPq_eq` (the result is `updateCheckpoints` with the checkpoint states replaced), `updateCheckpointsPq_frame`, `updateCheckpointsPq_checkpointsAdvance`, `blockStateAtEpoch_ne_tickNotAdvancing` and `updateCheckpointsPq_ne_tickNotAdvancing`.
   The catch-up and tick theorems keep their statements at the default `.bls`.
   `Proofs.ForkChoice.StoreEntries` follows with no statement change.
-- **Proofs that break (census at this head).** `lake build Proofs` stops in one module, `Proofs.ForkChoice.Checkpoints`, and 74 modules that import it are not checked.
-  Two of its private statements no longer hold from PQ: `computePulledUpTip_checkpointStates_latestMessages` and `onTickPerSlot_checkpointStates_latestMessages` say the checkpoint states are unchanged, but a newer justified checkpoint now stores its state.
-  The others fail in their proofs: `onBlock_ordered_finalized`, `onBlock_checkpointStates_latestMessages`, `onTickPerSlot_realizes`, `onBlock_pulledUp` and `Store.Reachable.justified_le_of_blockState`.
+- **Checkpoint states from PQ (`Proofs.ForkChoice.Checkpoints`).** A tick or a block can now store the state of a newer justified checkpoint, so "the checkpoint states are unchanged" fails from PQ.
+  The new `CheckpointStatesStep config checks before after` states what such a step does instead: every checkpoint state of `before` stays, and every other state of `after` is `after.computeCheckpointState config checks checkpoint`, computed from the block states of `after`.
+  `storeTargetCheckpointState_step` and `updateCheckpointsPq_step` prove it for one write; `CheckpointStatesStep.trans` composes steps with the same block states.
+  - Restated: the private `computePulledUpTip_checkpointStates_latestMessages`, `onTickPerSlot_checkpointStates_latestMessages` and `catchUp_checkpointStates_latestMessages`, and the public `onTick_checkpointStates_latestMessages` and `onBlock_checkpointStates_latestMessages`.
+    The first conjunct changes as follows; the latest votes still stay equal.
+
+    ```text
+    before: after.checkpointStates = store.checkpointStates ∧ after.latestMessages = store.latestMessages
+    after:  CheckpointStatesStep config checks store after ∧ after.latestMessages = store.latestMessages
+    ```
+  - Generalized: the tick lemmas (`onTick_ok`, `onTick_frame`, `catchUp_frame`, `getCurrentSlot_onTick`, `onTick_ordered`, `onTick_slot_induction` and the rest) take the tick's signature checks.
+    The tick of `Reachable`, `ForwardReachable` and `ForwardReachableWith` takes them too; `ForwardReachableWith` ticks with its own setting, so its checkpoint states still come from that setting.
+  - Kept, with new proofs: `onBlock_ordered_finalized`, `onTickPerSlot_realizes`, `onBlock_pulledUp` (its witness store now carries the checkpoint states the step stores), `Store.Reachable.justified_le_of_blockState`, `Store.Reachable.checkpointStatesHold` and both `checkpointStatesFromBlocks`.
+- **Proofs that break (census at this head).** `lake build Proofs` stops in one module, `Proofs.ForkChoice.VoteDelivery`, and 44 modules that import it are not checked.
+  Its private `validateOnAttestation_of_facts` concludes that a recent wire attestation passes `validateOnAttestation`; from PQ a target before `PQ_FORK_EPOCH` fails, so the statement needs the premise `.pq ≤ fork → config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch`.
+  The same premise then reaches `VoteAt.accepted_at_slot_of_payloadVote`, `VoteAt.accepted_at_next_slot_of_payloadVote`, `VoteAt.recorded_at_slot` and `VoteAt.recorded_at_next_slot`, and their readers in `FastConfirmation.HonestHeads` and `FastConfirmation.DutySupport`.
+  Every vote after the tick of the upgrade epoch meets it; before Gloas `VoteAt.accepted_at_next_slot` discharges it from `fork < .glamsterdam`.
+- **Upstream's cross-fork vote rule (L3b) agrees with this pin at Heze → PQ (r799).** L3b keys a vote by epoch, strictly, across Gloas, and by fork rank on one side of it.
+  At the PQ upgrade both rules give the same result: `latest_messages` survive the upgrade under the Gloas slot rule, and after the tick of the upgrade epoch no target before it is accepted.
+- **Two mismatches with upstream L3b b3, ethereum/EthLib `pq` 6e24e3ca9 (r806).** Both stay open upstream until its b4 and b5.
+  - Votes: b3's `getSupportedNode` reads a vote only at the store's exact fork, and fails with error 60 otherwise.
+    The pin keeps `latest_messages` without a fork through the tick of the upgrade epoch, so a Heze vote still counts in `get_weight` after the upgrade.
+  - Payloads: b3 reads payloads at the store's fork, and fails with error 59 otherwise.
+    So the Heze payload of the first PQ block's parent fails to read on the proposer path, in the gas-limit walk and in the builder exit check.
+    The pin reads it through `pre_upgrade_block_states` and the Heze branch of `on_execution_payload_envelope`: the slot-F parent case that this entry leaves untranslated.
+- **Checks for the port of L3b.** (a) the key on the Gloas side; (b) `latest_messages` stay readable across Heze → PQ; (c) no target before the upgrade is accepted after the tick; (d) the payload of the slot-F parent stays readable.
 - **Fast confirmation across the upgrade: the scope limit still holds.** fork.md at 11946ee99 keeps the text of `b002504af` unchanged: fast confirmation reads the committees of up to two epochs before the current one from the head state, and those before the upgrade are empty, so it should not confirm a block across the upgrade until the justified checkpoint is at or after the upgrade epoch ([fork.md:71–77](https://github.com/ethlabs-org/consensus-specs/blob/11946ee9953806d87d43d321ea09b286bea5178e/specs/_features/pq/fork.md#L71-L77)).
   The store upgrade of 11946ee99 replaces the Heze states of the store, but the upgraded state still holds no committees for the epochs before the upgrade, so the reason for the limit is unchanged.
   EthLib does not enforce the limit, and the fast-confirmation theorems state nothing across the upgrade, so this cut matches the specification.
