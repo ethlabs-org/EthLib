@@ -10,6 +10,7 @@ import EthLib.Consensus.Proofs.Transition.ChainRoots
 public import EthLib.Consensus.Proofs.Transition.Committees
 import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
+import EthLib.Consensus.Proofs.Transition.RegistrationOwners
 import EthLib.Consensus.Proofs.Transition.SyncCommitteeProvenance
 public import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
@@ -820,7 +821,10 @@ theorem hysteresisUnraised_of_run_slot {g middle last : ForkedBeaconState preset
   exact Hysteresis.upgrade (forked := ⟨middle.fork, advanced⟩)
     (hysteresis_of_advanceSlot bands advancedOk (kept ▸ first) early)
     (caps.maxEffective_eq activation)
-    caps.compounding
+    caps.compounding caps.pq bands
+    -- Each validator holds at most one registration at Heze (r668).
+    (fun heze => advanceSlot_ownersDistinct early advancedOk
+      (run.validatorPqOwnersDistinct genesis heze early))
     (fun v member => capBoundAt_of_lt_pq early v ▸
       advanceSlot_capped advancedOk (run.effectiveBalance_le_capBoundAt genesis caps) v member)
     upgraded
@@ -847,7 +851,6 @@ theorem hysteresis_of_run_slot {g middle last : ForkedBeaconState preset}
 theorem Hysteresis.updateHysteresisAt {state : BeaconState preset fork} (early : fork < .pq)
     (holds : Hysteresis state) : ∀ i, UpdateHysteresisAt state i := by
   intro i v b found read
-  simp only [show ¬Fork.pq ≤ fork from Nat.not_le_of_lt early, ↓reduceDIte]
   exact ⟨holds.up i v b found read, holds.down i v b found read⟩
 
 /-- From PQ, a slot step across forks to the first slot of an epoch stays at its fork.
