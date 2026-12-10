@@ -43,6 +43,5 @@ theorem capped_equality :
     separator.toOption = some (8192000000000, [2, 3, 5], 8449000000000, 257000000000, 1, 0) ∧
       cap.toNat + 257000000000 = 8449000000000 := by
   cbv
-  exact ⟨rfl, trivial⟩
 
 end EthLib.Consensus.Ring.EntryCredit
