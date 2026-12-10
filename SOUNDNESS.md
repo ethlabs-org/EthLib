@@ -4622,8 +4622,7 @@ The blocks of the run stay within the limits and spend at most the allowance (`R
 The cumulative allowance is a caller assumption: the specification does not cap the Gwei of the deposits that blocks bring in.
 As an arithmetic illustration that separates the per-block limit from the cumulative one: on mainnet, 101 blocks that each carry 16 deposits of 625 ETH stay within the block limit of `10^13` Gwei, but together bring in `1.01·10^15` Gwei, more than the allowance of `10^15`.
 The illustration does not construct an accepted, reachable sequence of such blocks.
-No theorem bounds the active stake before PQ without the deposit budget.
-So the `2 * 10 ^ 17` ceiling is not derived for arbitrary pre-PQ checkpoint reads.
+The `2 * 10 ^ 17` ceiling is not derived for arbitrary pre-PQ checkpoint reads.
 The missing bridge is a run to each checkpoint state: `ForkChoice/StoreRuns.lean` gives only the outgoing lookahead runs.
 The caller also supplies the start of that run, since no theorem builds `ChainHolds` at a deposit genesis.
 On mainnet, `chainConditions_mainnet` gives a budget of `2^57` Gwei, at most `2 * 10 ^ 17`, for one run of at most 6500 epochs, with an allowance of `10^15` Gwei of deposits and `2^23` of load.
