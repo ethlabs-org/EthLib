@@ -149,9 +149,12 @@ private theorem upgradeBalanceReplay_credits {s t : ForkedBeaconState preset}
         · simp only [pure, Except.pure, Except.ok.injEq] at replayed
           subst replayed
           exact kept
-      · simp only [pure, Except.pure, Except.ok.injEq] at replayed
-        subst replayed
-        exact kept
+      · -- From Heze the merge leads with a crossing, which credits no reward or sync.
+        split at replayed
+        · cases replayed
+          simpa [sourceCredits] using kept
+        · cases replayed
+          exact kept
   | case2 s due =>
     rw [upgradeBalanceReplay] at replayed
     simp only [due, Bool.false_eq_true, ↓reduceIte, pure, Except.pure,
@@ -193,9 +196,13 @@ private theorem epochReplay_rewards {f : Fork} (altair : .altair ≤ f)
 
 /-- With effective stake below `2^64`, the total active balance exists.
 
-It is that stake, or one increment if the stake is smaller. -/
+It is that stake, or one increment if the stake is smaller.
+
+From PQ the active indices are the members of the attesting set, which must be held and in range.
+-/
 theorem totalActive_exists {f : Fork} {s : BeaconState preset f}
     (indexable : s.RegistryIndexable)
+    (inRange : AttestingSetsInRange s) (held : AttestingSetHeld s (getCurrentEpoch s))
     (fits : ∑ i ∈ (getActiveValidatorIndices s (getCurrentEpoch s)).toFinset,
       effectiveAt ⟨f, s⟩ i.toNat < 2 ^ 64) :
     ∃ total, getTotalActiveBalance s = .ok total ∧
@@ -204,12 +211,12 @@ theorem totalActive_exists {f : Fork} {s : BeaconState preset f}
           effectiveAt ⟨f, s⟩ i.toNat) := by
   have inside : ∀ i ∈ getActiveValidatorIndices s (getCurrentEpoch s),
       i.toNat < s.validators.data.size := fun _ member =>
-    lt_size_of_mem_getActiveValidatorIndices member
+    lt_size_of_mem_getActiveValidatorIndices inRange member
   have stakeEq := sumMarked_markIndices_eq_stake s (getActiveValidatorIndices s (getCurrentEpoch s))
   have totalOk := getTotalBalance_ok_iff.mpr ⟨inside, by rw [stakeEq]; exact fits, rfl⟩
   refine ⟨_, ?_, (getTotalBalance_ok_iff_stake.mp totalOk).2.2⟩
   unfold getTotalActiveBalance
-  rw [getActiveValidatorIndicesChecked_of_size_le indexable]
+  rw [getActiveValidatorIndicesChecked_of_size_le indexable held]
   exact totalOk
 
 /-- With aligned effective balances, the total active balance is a whole number of increments. -/
@@ -2060,6 +2067,7 @@ private theorem FloorTrace.slot_transport {g x y : ForkedBeaconState preset}
   subst z
   have endpoint := (shared.append tail).effectiveBalance_capped genesis caps w
       (Array.mem_of_getElem? final)
+  rw [capBoundAt_of_lt_pq early, capBoundAt_of_lt_pq endEarly] at mono
   have old := capped.trans (UInt64.le_iff_toNat_le.mp mono)
   have current : effectiveAt y i ≤ (withdrawalMaxEffectiveBalance preset y.fork w).toNat := by
     simpa [effectiveAt, final] using UInt64.le_iff_toNat_le.mp endpoint
@@ -2253,6 +2261,9 @@ theorem FloorTrace.step_general_of_route {g x m y : ForkedBeaconState preset}
       i.toNat u middle
     have same := Option.some.inj (located.symm.trans final)
     subst z
+    have pqEarly : fork < .pq := Nat.lt_trans early (by decide)
+    dsimp only at mono
+    rw [capBoundAt_of_lt_pq pqEarly, capBoundAt_of_lt_pq pqEarly] at mono
     refine ⟨last, done, balance', debt, ?_, ?_, by omega, ?_, ?_, marks, ?_⟩
     · obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
       rw [kept, effectiveKept_processBlock run.processedOk i.toNat
