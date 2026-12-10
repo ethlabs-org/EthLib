@@ -8,7 +8,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.WindowReads
 
 From PQ the fast confirmation rule reads the committees of each slot in its shuffling source.
 
-At the caller's next boundary the head state is at most one epoch after the window's epoch.
+A head state that lists the epoch's set is at most one epoch after the epoch.
 
 Each slot's source and the head state agree with the head's checkpoint state of the epoch.
 
@@ -90,7 +90,7 @@ variable {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock pres
 
 /-- **From PQ a read of an epoch's whole window holds the head state's active validators.**
 
-The head state must be at most one epoch after the window's epoch.
+A head state that lists the epoch's set holds it in its ring, so it is at most one epoch after it.
 
 Each slot reads its committees in its shuffling source.
 
@@ -106,15 +106,12 @@ theorem ForwardReachableWith.mem_getCommitteesBetweenSlots_of_active_of_pq (pq :
     (window : RingWindow preset) (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     -- The ring of mixes is longer than the minimum lookahead plus two epochs.
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     {head : Root} {headState : BeaconState preset fork}
     (headOk : store.blockState head = .ok headState)
     -- The window is every slot of the epoch.
     {epoch : Epoch} {first last : Slot}
     (firstOk : computeStartSlotAtEpoch preset epoch = .ok first)
     (whole : last.toNat + 1 = first.toNat + preset.SLOTS_PER_EPOCH.toNat)
-    -- The head state is at most one epoch after the window's epoch.
-    (near : (getCurrentEpoch headState).toNat ≤ epoch.toNat + 1)
     {participants : Std.TreeSet ValidatorIndex}
     (read : store.getCommitteesBetweenSlots config head first last = .ok participants)
     {validator : ValidatorIndex} (active : validator ∈ getActiveValidatorIndices headState epoch) :
@@ -123,6 +120,12 @@ theorem ForwardReachableWith.mem_getCommitteesBetweenSlots_of_active_of_pq (pq :
   have headFound := blockState_ok_iff.mp headOk
   obtain ⟨-, firstValue⟩ := computeStartSlotAtEpoch_ok_iff.mp firstOk
   have lastLt := last.toNat_lt
+  -- A whole window has a slot, so an epoch has one.
+  have positive : 0 < preset.SLOTS_PER_EPOCH.toNat := by
+    rcases Nat.eq_zero_or_pos preset.SLOTS_PER_EPOCH.toNat with zero | positive
+    · rw [zero, Nat.mul_zero] at firstValue
+      omega
+    · exact positive
   have minOne : preset.MIN_SEED_LOOKAHEAD.toNat = 1 := by rw [window.1]; rfl
   have posU : 0 < preset.SLOTS_PER_EPOCH := UInt64.lt_iff_toNat_lt.mpr positive
   have epochOf : ∀ slot : Slot, (computeEpochAtSlot preset slot).toNat =
@@ -148,7 +151,8 @@ theorem ForwardReachableWith.mem_getCommitteesBetweenSlots_of_active_of_pq (pq :
     · simp at active
   have headWindow := ((reachable.ringHolds_of_blockState window anchorRing headFound) pq epoch).mp
     held
-  obtain ⟨headLow, headHigh⟩ := headWindow
+  -- So the head state is at most one epoch after the window's epoch.
+  obtain ⟨near, headHigh⟩ := headWindow
   -- The source of the first slot is the head's checkpoint state of the epoch.
   obtain ⟨firstMembers, firstRead⟩ :=
     getSlotCommittee_ok_of_getCommitteesBetweenSlots read (UInt64.le_refl _) firstLast
