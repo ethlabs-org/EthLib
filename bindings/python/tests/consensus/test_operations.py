@@ -82,20 +82,28 @@ def runs(fork: str, handler: str) -> bool:
     return handler in HANDLERS and fork in HANDLERS[handler][1]
 
 
-def fit_attesting_indices(preset: str, slashing: bytes) -> bytes:
-    """The attester slashing with at most the number of indices that Gloas allows in each vote."""
+def attesting_indices_limit(preset: str) -> int:
+    """The most attesting indices that an attestation of Gloas holds."""
     # The limit is `MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT` (gloas/beacon-chain.md).
     values = yaml_values.load(PRESETS / preset / "phase0.yaml")
     committee = as_int(values, "MAX_VALIDATORS_PER_COMMITTEE")
-    limit = committee * as_int(values, "MAX_COMMITTEES_PER_SLOT")
+    return committee * as_int(values, "MAX_COMMITTEES_PER_SLOT")
+
+
+def index_counts(slashing: bytes) -> list[int]:
+    """The number of attesting indices in each of the two attestations of an attester slashing."""
     # A slashing holds the offsets of its two attestations, then the attestations.
     start, end = int.from_bytes(slashing[:4], "little"), int.from_bytes(slashing[4:8], "little")
     # An attestation holds the offset of its indices, its data and its signature in 228 bytes.
-    # The indices follow, 8 bytes each, so cutting the bytes cuts the indices.
-    first, second = (
-        attestation[: 228 + 8 * limit] for attestation in (slashing[start:end], slashing[end:])
-    )
-    return (8).to_bytes(4, "little") + (8 + len(first)).to_bytes(4, "little") + first + second
+    # The indices follow, 8 bytes each.
+    return [(len(attestation) - 228) // 8 for attestation in (slashing[start:end], slashing[end:])]
+
+
+def over_limit(preset: str, slashing: bytes) -> str:
+    """The error of SSZ for the first attestation of a slashing with too many indices."""
+    limit = attesting_indices_limit(preset)
+    count = next(count for count in index_counts(slashing) if count > limit)
+    return f"input rejected: EthLib.Serialization.Ssz.Err.overLimit {limit} {count}"
 
 
 def run_case(preset: str, fork: str, handler: str, case: Path) -> None:
@@ -105,10 +113,18 @@ def run_case(preset: str, fork: str, handler: str, case: Path) -> None:
         operation = b""
     else:
         operation = snappy.decompress((case / f"{HANDLERS[handler][0]}.ssz_snappy").read_bytes())
-    # A pinned Gloas case has one index above the limit, and SSZ rejects it before any check.
-    # Keeping the indices within the limit reaches the check of the indexed attestation.
-    if handler == "attester_slashing" and fork == "gloas":
-        operation = fit_attesting_indices(preset, operation)
+    # A pinned Gloas case has one index above the limit of the list of attesting indices.
+    # SSZ rejects it before the transition, so the case has no exception of the transition.
+    if (
+        handler == "attester_slashing"
+        and fork == "gloas"
+        and max(index_counts(operation)) > attesting_indices_limit(preset)
+    ):
+        with raises(consensus.TransitionError, over_limit(preset, operation)):
+            consensus.process_operation(
+                preset, FORKS[fork], handler, pre, operation, True, None, True
+            )
+        return
     meta_file = case / "meta.yaml"
     meta = (YAML(typ="safe").load(meta_file.read_text()) if meta_file.exists() else None) or {}
     # Setting 2 marks placeholder signatures, which the case must not check.
@@ -387,19 +403,14 @@ def test_attester_slashing_of_one_vote():
     assert info.value.code == 15
 
 
-@pytest.mark.parametrize(
-    ("fork", "name"),
-    [("gloas", "invalid_too_many_attesting_indices")],
-)
-def test_invalid_indexed_attestation_names_its_position(fork, name):
-    pre, slashing = vector(fork, "attester_slashing", name)
-    # The case has 8193 indices, one above the limit of Gloas, and SSZ rejects it before the check.
-    # The case signs all 8193 indices, so without the last one the signature fails to verify.
-    # The first attestation is then invalid, as the rule requires a valid aggregate signature.
-    slashing = fit_attesting_indices("minimal", slashing)
-    with raises(consensus.TransitionError, f"{REJECTED}invalidIndexedAttestation 1") as info:
-        consensus.process_operation("minimal", FORKS[fork], "attester_slashing", pre, slashing)
-    assert info.value.code == 16
+def test_too_many_attesting_indices_are_rejected_by_ssz():
+    pre, slashing = vector("gloas", "attester_slashing", "invalid_too_many_attesting_indices")
+    limit = attesting_indices_limit("minimal")
+    # The case has one index above the limit in each attestation.
+    assert index_counts(slashing) == [limit + 1, limit + 1]
+    message = f"input rejected: EthLib.Serialization.Ssz.Err.overLimit {limit} {limit + 1}"
+    with raises(consensus.TransitionError, message):
+        consensus.process_operation("minimal", FORKS["gloas"], "attester_slashing", pre, slashing)
 
 
 def test_invalid_second_attestation_names_position_two():
