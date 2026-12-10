@@ -3404,4 +3404,5 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
   - The upgrade writes a core of at most `CORE_SIZE` entrants and an orbit of `min ORBIT_SIZE (pool size)`.
   - An update keeps the core of the set before it, less the validators that left, and each entrant takes a free seat or replaces a member, so the new core is at most `max CORE_SIZE (core before)`. The orbit is redrawn at `ORBIT_SIZE` at most.
   - Every other step keeps each set that it reads.
+- `AttestingSetUpdateTotal` and `AttestingSetsSized` elaborate. The import root `EthLib.Consensus.Proofs` is **unbuilt on pq-ring 9fd41f501**: LeakFloor, StakeMovement, MarginFall, ConfirmedCalls, HonestProposalHead and SeatDebits block it.
 - Form: #14, 7581124130.
