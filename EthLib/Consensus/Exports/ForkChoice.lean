@@ -112,7 +112,7 @@ Three kinds of step run before this: a PoW block, a payload verdict and the fast
 def runForkChoiceStep {preset : Preset} {fork : Fork} (config : Config) (checks : SignatureChecks)
     (sources : BlockSources preset fork) (store : Store preset fork) :
     ForkChoiceStep → Result (Except ForkChoiceError (Store preset fork × Option StepRead))
-  | .tick seconds => return (·, none) <$> store.onTick config (secondsToMilliseconds seconds)
+  | .tick seconds => return (·, none) <$> store.onTick config (secondsToMilliseconds seconds) checks
   | .block input => do
     let signed ← decodeInput (SignedBeaconBlock preset fork) input.block
     return (·, none) <$> store.onBlock config checks sources signed

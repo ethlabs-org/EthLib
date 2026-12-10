@@ -47,8 +47,9 @@ theorem onBlock_proposerBoostRoot_cases {checks : SignatureChecks}
       Bool.false_eq_true] at added
     unfold addBlock at added
     simp only [bind_ok_iff] at added
-    obtain ⟨_, _, read, -, voted, vote, recorded, record, boosted, boost, final⟩ := added
-    rw [computePulledUpTip_boost final, updateCheckpoints_boost]
+    obtain ⟨_, _, read, -, voted, vote, recorded, record, boosted, boost, moved, move, final⟩ :=
+      added
+    rw [computePulledUpTip_boost final, (updateCheckpointsPq_kept move).2.1]
     obtain ⟨_, _, rfl⟩ := recordBlockPtcVotes_onlyPtcVotes vote
     -- The record reads the clock of the store, and the boost update reads the record.
     obtain ⟨block, now, elapsed, limit, found, nowOk, -, -, timely⟩ :=
@@ -99,7 +100,7 @@ theorem ForwardReachable.proposerBoostRoot_current
       pure, Except.pure] at made
     subst made
     exact absurd rfl boosted
-  | @tick prior _ _ _ forward ticked holds =>
+  | @tick prior _ _ _ _ forward ticked holds =>
     -- A tick reads the slot of the clock first.
     obtain ⟨old, oldOk⟩ : ∃ old, prior.getCurrentSlot config = .ok old := by
       obtain ⟨_, _, -, caughtOk, -⟩ := onTick_ok ticked
@@ -127,11 +128,13 @@ theorem ForwardReachable.proposerBoostRoot_current
         rw [tOk, Except.ok.injEq] at sameSlot
         subst sameSlot
         obtain ⟨_, -, step⟩ := step
-        split at step <;> simp only [pure, Except.pure, Except.ok.injEq] at step <;> subst step
+        split at step
         · -- A tick to a new slot drops the boost.
           rename_i moved
-          simp [updateCheckpoints_boost, moved.1] at boosted
-        · by_cases moved : old < new
+          simp [(updateCheckpointsPq_kept step).2.1, moved.1] at boosted
+        · simp only [pure, Except.pure, Except.ok.injEq] at step
+          subst step
+          by_cases moved : old < new
           · simp [moved] at boosted
           · -- A tick in the slot keeps the boost and the blocks.
             simp only [moved, ↓reduceIte] at boosted ⊢

@@ -45,31 +45,37 @@ private theorem updateUnrealizedCheckpoints_equivocatingIndices {s : Store prese
   rw [updateUnrealizedCheckpoints_eq]
 
 /-- Pulling up the tip keeps the equivocators. -/
-private theorem computePulledUpTip_equivocatingIndices {root : Root}
-    (pulled : store.computePulledUpTip config root = .ok after) :
+private theorem computePulledUpTip_equivocatingIndices {checks : SignatureChecks} {root : Root}
+    (pulled : store.computePulledUpTip config root checks = .ok after) :
     after.equivocatingIndices = store.equivocatingIndices := by
   unfold computePulledUpTip at pulled
   simp only [bind_ok_iff] at pulled
   obtain ⟨state, -, pulledState, -, block, -, epoch, -, pulled⟩ := pulled
-  split at pulled <;> simp only [pure, Except.pure, Except.ok.injEq] at pulled <;> subst pulled
-  · rw [updateCheckpoints_equivocatingIndices, updateUnrealizedCheckpoints_equivocatingIndices]
-  · rw [updateUnrealizedCheckpoints_equivocatingIndices]
+  split at pulled
+  · rw [(updateCheckpointsPq_kept pulled).1, updateUnrealizedCheckpoints_equivocatingIndices]
+  · simp only [pure, Except.pure, Except.ok.injEq] at pulled
+    subst pulled
+    rw [updateUnrealizedCheckpoints_equivocatingIndices]
 
 /-- A tick within a slot keeps the equivocators. -/
-private theorem onTickPerSlot_equivocatingIndices {timeMs : UInt64}
-    (ticked : store.onTickPerSlot config timeMs = .ok after) :
+private theorem onTickPerSlot_equivocatingIndices {checks : SignatureChecks} {timeMs : UInt64}
+    (ticked : store.onTickPerSlot config timeMs checks = .ok after) :
     after.equivocatingIndices = store.equivocatingIndices := by
   unfold onTickPerSlot at ticked
   simp only [bind_ok_iff] at ticked
   obtain ⟨previous, -, current, -, ticked⟩ := ticked
   split at ticked <;>
     · obtain ⟨_, _, ticked⟩ := ticked
-      split at ticked <;> simp only [pure, Except.pure, Except.ok.injEq] at ticked <;>
-        subst ticked <;> simp [updateCheckpoints_equivocatingIndices]
+      split at ticked
+      · exact (updateCheckpointsPq_kept ticked).1
+      · simp only [pure, Except.pure, Except.ok.injEq] at ticked
+        subst ticked
+        rfl
 
 /-- The catch-up loop keeps the equivocators. -/
-private theorem catchUp_equivocatingIndices {tickSlot : Slot} {start : Store preset fork}
-    (caught : catchUp config start tickSlot = .ok after) :
+private theorem catchUp_equivocatingIndices {checks : SignatureChecks}
+    {tickSlot : Slot} {start : Store preset fork}
+    (caught : catchUp config start tickSlot checks = .ok after) :
     after.equivocatingIndices = start.equivocatingIndices := by
   induction start using catchUp.induct config tickSlot with
   | _ start ih =>
@@ -130,8 +136,8 @@ private theorem storeTargetCheckpointState_equivocatingIndices {s s' : Store pre
     rfl
 
 /-- A tick keeps the equivocators. -/
-theorem onTick_equivocatingIndices {timeMs : UInt64}
-    (ticked : store.onTick config timeMs = .ok after) :
+theorem onTick_equivocatingIndices {checks : SignatureChecks} {timeMs : UInt64}
+    (ticked : store.onTick config timeMs checks = .ok after) :
     after.equivocatingIndices = store.equivocatingIndices := by
   unfold onTick at ticked
   simp only [bind_ok_iff] at ticked
@@ -153,9 +159,10 @@ theorem onBlock_equivocatingIndices {signed : SignedBeaconBlock preset fork}
       Bool.false_eq_true] at added
     unfold addBlock at added
     simp only [bind_ok_iff] at added
-    obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost, added⟩ := added
+    obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost, moved, move,
+      added⟩ := added
     obtain ⟨_, _, rfl⟩ := recordBlockPtcVotes_onlyPtcVotes vote
-    rw [computePulledUpTip_equivocatingIndices added, updateCheckpoints_equivocatingIndices,
+    rw [computePulledUpTip_equivocatingIndices added, (updateCheckpointsPq_kept move).1,
       updateProposerBoostRoot_equivocatingIndices boost,
       recordBlockTimeliness_equivocatingIndices record]
 
