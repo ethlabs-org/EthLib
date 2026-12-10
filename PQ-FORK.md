@@ -513,6 +513,19 @@ Retired or changed by the port of the base reward total and the handover (r614, 
       This discharges the numerical flag fit, not the measured participation or the other epoch-end assumptions.
     - Its blocks charge the orbit within `orbitFloorBound` at the 8192 ETH cap, 1,343,471,846,031,360 Gwei of weight (`orbitFloorBound_mainnet`, recomputed by 9762), which `PqBlockCharge.of_floor` gives under the floor. The step's `epochOrbit`, 10,496 ETH, budgets the epoch orbit's count bound under the same floor, `8192 · 1,518,500,260 · 54 / 64` ≈ 1.05·10^13 Gwei; its rewards, 3,005 ETH, cover the block weight over 448.
     - **The proved count is 2078 epochs** (`chainConditions_pqMainnet`, `blockStep_covers_pqMainnet`). 9762's margins: 2078 epochs leave 12,981,960,380,416 Gwei; 2079 would overrun by 575,335,623,680. The pre-PQ 6500-epoch wrapper stays.
+    - **`SignersWithinActive` is a per-flag scenario assumption (r1004h).**
+      At each crossed PQ epoch end, compare two reads from the same cached state, before scoring.
+      For each of the three rewarded flags, the unslashed members of the previous attesting set carrying that flag must weigh at most the current core and orbit together.
+      Both reads use effective balances and count at least one increment; no comparison of the two whole sets is required.
+      - **Orbit rotation (illustration, not a checked trace):** suppose every previous member is unslashed and carries one flag.
+        If an 8192 ETH orbit member rotates out for a 32 ETH member and all other weights stay equal, the current set is 8160 ETH short for that flag, even without a registry exit.
+      - **Why slack does not discharge the premise:** the previous orbit weighs at most `2048 * 8192 = 16,777,216 ETH`.
+        Core displacement also depends on the opening entry balance and stake that left the candidates, measured at the update rather than at the cached epoch end.
+        Neither the churn law nor the seat counts bound the combined excess by the 40 million ETH slack that `rewardsFitRoot_mainnet` covers.
+        Even a proved slack against all active stake would bound only the flag numerator here.
+        `processRewardsAndPenalties_total_of_root` separately requires `MeasuredParticipationLeActive`: the orbit reward deltas divide by the current set's stake and use a participation share of at most one.
+      - **What depends on it:** the 2078-epoch wrapper uses that share to cap actual reward deltas and issuance.
+        The 126,202,880 Gwei margin below the epoch orbit allowance does not cover a violation of the per-flag premise.
     - **`TotalActiveFloor` is a scenario assumption, not a run fact.** It asks `C · EJECTION_BALANCE ≤ getBaseRewardTotal` for the sets of the previous and current epoch, where `C` is a set's orbit candidate count. The epoch charge needs this floor at each PQ epoch end of the advance, on the cached state before scoring; a block-state floor does not imply it there. At a budget of `2^57` Gwei the count bound is 10,495,873,797,120 Gwei, leaving 126,202,880 Gwei below 10,496 ETH (r995b).
       - Why it is not a run fact: the candidates are the active, unslashed validators (`getAttestingCandidates`), and nothing in the transition keeps their effective balances, on average, at or above the ejection balance. An ejected validator stays an active candidate until its exit epoch. One candidate below 16 ETH does not by itself falsify the floor, which is an aggregate. No checked execution exhibits a violation, and long exit queues are a scenario in which it can fail, not a condition equivalent to failing.
       - The bound reads `count · per ≤ (√T + 3) · INC · F / E` (`count_mul_perIncrement_le`), which is 1,518,500,260 at `T ≤ 2^57`; the floor gives only that. The integer floors make `C · per` non-monotone in `C`. For example, `C = 8,963,271` gives `per = 169` and `C · per = 1,514,792,799`, above `9,007,199 · 168 = 1,513,209,432`.
