@@ -168,7 +168,6 @@ theorem mem_of_getCoreEntrants {state : BeaconState preset fork}
   -- A step keeps a candidate's own index, or nothing.
   have step := each candidate inside
   rw [value] at step
-  dsimp only
   revert step
   split
   · intro step; cases step
