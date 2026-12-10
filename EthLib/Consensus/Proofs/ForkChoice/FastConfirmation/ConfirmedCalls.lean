@@ -213,12 +213,12 @@ theorem Execution.lt_two_mul_honest_supportersOf_of_isOneConfirmed
     (aligned : EffectiveBalancesAligned balanceSource)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
     (byzantine : ByzantineStakeAtMost (fun v => balanceAt balanceSource v.toNat)
-      (Store.activeMembers balanceSource participants) J
+      (((e.world n).state u).countedMembers config balanceSource participants) J
       config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat 100) :
     maximumSupport.toNat + proposerScore.toNat <
       discount.toNat + 2 * stake (fun v => balanceAt balanceSource v.toNat)
         {v ∈ ((e.world n).state u).supportersOf config balanceSource ⟨root, .pending⟩ | v ∈ J} :=
-  Store.lt_two_mul_honest_supportersOf_of_isOneConfirmed within slotOk blockOk parentOk boostOk
+  Store.lt_two_mul_honest_supportersOf_of_counted within slotOk blockOk parentOk boostOk
     firstOk lastOk maximumOk discountOk adversaryOk rangeOk participantsOk confirmed supportersIn
     -- The store-level form of Lemmas 4 and 3 assumes that no known equivocator is honest.
     --
@@ -226,6 +226,20 @@ theorem Execution.lt_two_mul_honest_supportersOf_of_isOneConfirmed
     aligned increment (e.equivocatingIndices_honest slots start n receiver) byzantine
 
 namespace ConfirmedCalls
+
+/-- From PQ the adversarial weight reads the voters of its own source even on an empty range.
+
+PQ `get_equivocation_score` filters the known equivocators by those indices. -/
+private theorem voters_of_adversarialWeight {store : Store preset fork} {head root : Root}
+    {source : BeaconState preset fork} {adversary : Gwei}
+    (read : store.getAdversarialWeight config head source root = .ok adversary) (pq : .pq ≤ fork) :
+    ∃ indices, store.getForkChoiceIndices config source pq = .ok indices := by
+  obtain ⟨_, _, _, _, -, -, -, -, range⟩ := Store.getAdversarialWeight_eq_ok read
+  obtain ⟨_, _, -, score⟩ := Store.computeAdversarialWeight_eq_ok range
+  simp only [Store.getEquivocationScore, Store.getEquivocationScoreOf, pq, ↓reduceDIte,
+    bind_ok_iff] at score
+  obtain ⟨_, -, indices, ok, _⟩ := score
+  exact ⟨indices, ok⟩
 
 /-! ## The balance source of a walked member
 
@@ -1736,9 +1750,9 @@ theorem walk_holds [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset 
   subst readBlock
   obtain ⟨beforeBlock, parentParticipants, -, beforeOk, parentParticipantsOk, -, -⟩ :=
     Store.exists_stake_parentVotersOf_of_computeEmptySlotSupportDiscount blockOk parentOk
-      firstOk discountOk
+      firstOk (voters_of_adversarialWeight adversaryOk) discountOk
   -- The source window's reserve, at the reference store.
-  obtain ⟨shift, -, -, -, reserveAll, -, -⟩ := members _ rootMem block parent first last
+  obtain ⟨_, _, -, -, -, -, reserveAll, -, -⟩ := members _ rootMem block parent first last
     beforeBlock boost maximum support discount adversary parentParticipants blockOk parentOk
     boostOk firstOk lastOk beforeOk maximumOk parentParticipantsOk supportOk discountOk
     adversaryOk
@@ -1758,7 +1772,7 @@ theorem walk_holds [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset 
   obtain ⟨participants, participantsOk, -⟩ :=
     Store.exists_stake_equivocatorsOf_of_getEquivocationScore equivocationOk
   have byzantine : ByzantineStakeAtMost (fun v => balanceAt source v.toNat)
-      (Store.activeMembers source participants) J
+      (((e.world n).state u).countedMembers config source participants) J
       config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat 100 := by
     by_cases ordered : startSlot ≤ last
     · exact ⟨by norm_num, le_trans (Nat.le_add_right _ _)
@@ -1769,8 +1783,9 @@ theorem walk_holds [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset 
         omega
       rw [Store.getCommitteesBetweenSlots_of_gt empty, Except.ok.injEq] at participantsOk
       subst participants
-      have none : Store.activeMembers source ∅ = ∅ := by
-        simp [Store.activeMembers]
+      have none : ((e.world n).state u).countedMembers config source ∅ = ∅ := by
+        apply Finset.eq_empty_iff_forall_notMem.mpr
+        exact fun _ member => by simpa using (Store.mem_countedMembers.mp member).1
       refine ⟨by norm_num, ?_⟩
       rw [none]
       simp [stake_empty]
@@ -2024,7 +2039,7 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
   obtain rfl : slot = s := Except.ok.inj (slotOk.symm.trans sOk)
   obtain ⟨beforeBlock, participants, -, beforeOk, participantsOk, -, -⟩ :=
     Store.exists_stake_parentVotersOf_of_computeEmptySlotSupportDiscount blockOk parentOk
-      firstOk discountOk
+      firstOk (voters_of_adversarialWeight adversaryOk) discountOk
   obtain ⟨shift, B, margin, lossBound, runReserve, earlyReads, reserveAll, late,
     newlyActive⟩ :=
     obligations m hm block parent first last beforeBlock boost maximum support discount
@@ -2040,7 +2055,9 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
   have drift := (Execution.windowMarginDriftNear_of_runDriftReserve ctx.anchored ctx.start
     ctx.anchorSlot ctx.sound ctx.slots ctx.positive (by have := ctx.parameters.roots; omega)
     ctx.roots ctx.unslashed ctx.bounded forkWindow ctx.caller nBound sourceOk onChain
-    runReserve).resolve_right collision
+    runReserve (fun pq w hw k st bound read =>
+      (ctx.forkChoiceReads (Nat.le_trans (by decide : Fork.glamsterdam ≤ .pq) pq)
+        w hw k st bound read pq).1)).resolve_right collision
   have within := source_within ctx nBound sourceOk parentOk onChain.1
   rcases Execution.receiverWindowExitsNear_of_sourceOnParentChain ctx.anchored ctx.start
       ctx.anchorSlot ctx.sound ctx.positive ctx.exitWindow ctx.caller callerTime sourceOk
