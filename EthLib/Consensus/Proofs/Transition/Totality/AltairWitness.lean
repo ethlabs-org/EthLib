@@ -110,6 +110,7 @@ def altairWitnessState : BeaconState Preset.mainnet .altair where
   validatorPqRegistrations := fun since => absurd since (by decide)
   builderPqRegistrations := fun since => absurd since (by decide)
   validatorPreregistrations := fun since => absurd since (by decide)
+  builderPreregistrations := fun since => absurd since (by decide)
   attestingSets := fun since => absurd since (by decide)
   coreEntryBalance := fun since => absurd since (by decide)
 
