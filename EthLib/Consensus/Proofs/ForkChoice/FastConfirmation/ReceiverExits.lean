@@ -29,21 +29,25 @@ variable {preset : Preset} {fork : Fork}
 
 /-- Active stake of the source state already scheduled to leave within `epochs` epochs.
 
-It counts the active validators whose exit epoch is at most `epochs` after the current one.
+It counts each voter active at the current epoch `c` whose exit is assigned (not
+`FAR_FUTURE_EPOCH`) with `c < exit ≤ c + epochs`, weighted by its effective balance. From PQ a
+voter is a member of the attesting set of `c` (r832).
 
 Take a validator active at the source, and a run from the source that keeps the source's active
 indices, as a run of covered blocks does before PQ.
 An exit that the run places for it lands at least `MAX_SEED_LOOKAHEAD + 1` epochs after the
 source's epoch.
-So within `epochs ≤ MAX_SEED_LOOKAHEAD` epochs no other active validator leaves.
+So within `epochs ≤ MAX_SEED_LOOKAHEAD` epochs no other active validator exits.
 
-From PQ the reserve does not bound what leaves: the orbit is redrawn every epoch, so an attester
-leaves a later set with no exit (control `review/pq-ring-receiver-exits`, form #13/7570172559).
-The near exit bound that reads it holds before PQ only. -/
+**It bounds the scheduled exits only, a smaller quantity than all voter departures.** From PQ a
+voter can also leave a later attesting set with no exit, when the orbit is redrawn (control
+`review/pq-ring-receiver-exits`, form #13/7570172559, r830, r832). -/
 def exitReserveWithin (source : BeaconState preset fork) (epochs : ℕ) : ℕ :=
   stake (fun v => balanceAt source v.toNat)
     {v ∈ activeVoters source | (source.validators.data[v.toNat]?).any fun validator =>
-      validator.exitEpoch.toNat ≤ (getCurrentEpoch source).toNat + epochs}
+      validator.exitEpoch != FAR_FUTURE_EPOCH &&
+        decide ((getCurrentEpoch source).toNat < validator.exitEpoch.toNat) &&
+        decide (validator.exitEpoch.toNat ≤ (getCurrentEpoch source).toNat + epochs)}
 
 /-- The base value of a bound on the reserve over `epochs` epochs, at a total active balance,
 from Gloas, for a source at `fork`.
@@ -96,6 +100,8 @@ private theorem exitStake_le_exitReserveNear {source later : BeaconState preset 
     -- The epoch is from the source's epoch to three epochs after it.
     {epoch : Epoch} (low : getCurrentEpoch source ≤ epoch)
     (high : epoch.toNat ≤ (getCurrentEpoch source).toNat + 3)
+    -- The epoch is before the far future, as a window's epoch with an end slot is.
+    (notFar : epoch.toNat < FAR_FUTURE_EPOCH.toNat)
     (same : getActiveValidatorIndices later epoch = getActiveValidatorIndices source epoch) :
     stake (fun v => balanceAt source v.toNat)
         {v ∈ activeVoters source | v ∉ getActiveValidatorIndices later epoch} ≤
@@ -116,11 +122,16 @@ private theorem exitStake_le_exitReserveNear {source later : BeaconState preset 
     · exact absurd ((mem_getActiveValidatorIndices within).mpr ⟨validator, found, now⟩) absent
   rw [UInt64.le_iff_toNat_le] at low
   have pq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
-  simp only [found, Option.any_some, decide_eq_true_eq]
-  -- Before PQ its exit is due by the near epoch.
+  -- Before PQ its exit is due by the near epoch, after the current one, so it is assigned.
   simp only [isAttestingAtFork, pq, ↓reduceDIte, isActiveValidator, Bool.and_eq_true,
     Bool.and_eq_false_iff, decide_eq_true_eq, decide_eq_false_iff_not, UInt64.le_iff_toNat_le,
     UInt64.lt_iff_toNat_lt] at current gone
+  have exitLe : validator.exitEpoch.toNat ≤ epoch.toNat := by omega
+  have assigned : validator.exitEpoch ≠ FAR_FUTURE_EPOCH := fun far => by
+    rw [far] at exitLe
+    omega
+  simp only [found, Option.any_some, Bool.and_eq_true, bne_iff_ne, ne_eq, assigned,
+    not_false_eq_true, decide_eq_true_eq, true_and]
   omega
 
 /-- A head state with the source's active indices omits at most the near reserve per epoch.
@@ -146,7 +157,21 @@ private theorem windowExitBoundWith_of_sameIndices (store : Store preset fork)
   intro epoch epochStart next epochEnd members startOk nextOk endOk firstLe lastLe membersOk
   obtain ⟨low, high, same⟩ :=
     near epoch epochStart next epochEnd startOk nextOk endOk firstLe lastLe
-  refine Nat.le_trans (stake_mono ?_) (exitStake_le_exitReserveNear before within low high same)
+  have startNat := (computeStartSlotAtEpoch_ok_iff.mp startOk).2
+  have nextNat := (addChecked_ok_iff.mp nextOk)
+  -- The epoch's next slot fits 64 bits, so the epoch is before the far future.
+  have notFar : epoch.toNat < FAR_FUTURE_EPOCH.toNat := by
+    have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+    have := nextNat.1
+    rw [startNat] at this
+    have : epoch.toNat * preset.SLOTS_PER_EPOCH.toNat + 1 ≤ 2 ^ 64 - 1 := by
+      have := Nat.mul_le_mul_left epoch.toNat positive
+      omega
+    rw [far]
+    have := Nat.le_mul_of_pos_right epoch.toNat positive
+    omega
+  refine Nat.le_trans (stake_mono ?_)
+    (exitStake_le_exitReserveNear before within low high notFar same)
   intro v member
   simp only [Finset.mem_filter] at member ⊢
   refine ⟨member.1, fun active => ?_⟩
