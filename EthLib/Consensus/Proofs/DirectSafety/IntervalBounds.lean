@@ -2103,15 +2103,16 @@ private theorem intervalLoss_sites_block_gloas {fork : Fork} {s : BeaconState pr
 private theorem intervalLoss_sites_upgradeNext {s : ForkedBeaconState preset}
     {t : { t : ForkedBeaconState preset // s.fork < t.fork }}
     (due : upgradeDue config s = true) (ok : upgradeNext config checks s = .ok t)
-    -- From Heze until PQ, each registration names a validator with credentials and no exit.
-    (registered : ∀ heze : .hegota ≤ s.fork, s.fork < .pq →
+    -- At PQ each Heze registration names a validator with credentials and no exit.
+    (registered : .pq ≤ t.val.fork → ∀ heze : .hegota ≤ s.fork, s.fork < .pq →
       RegisteredValidatorsEligible s.state heze) :
     intervalLoss_SiteStep (config := config) s t.val := by
   have frame := upgradeFrame_upgradeNext ok
   -- Only the upgrade to PQ lowers an assigned epoch, and it is due at the PQ fork epoch.
   have lifeTo : RegistryLifecycleTo config.PQ_FORK_EPOCH s.state t.val.state := by
     by_cases late : .pq ≤ t.val.fork
-    · obtain ⟨heze, upgraded, rfl, reached, upgradeOk⟩ := upgradeNext_toPq ok late
+    · have registered := registered late
+      obtain ⟨heze, upgraded, rfl, reached, upgradeOk⟩ := upgradeNext_toPq ok late
       have epoch := upgradeDue_pq_epoch due
       rw [reached]
       exact epoch ▸ registryLifecycleTo_upgradeToPq upgradeOk
@@ -2125,7 +2126,8 @@ private theorem intervalLoss_sites_upgradeNext {s : ForkedBeaconState preset}
 
 private theorem intervalLoss_sites_upgrades {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t)
-    (registered : ∀ heze : .hegota ≤ s.fork, s.fork < .pq →
+    -- If the upgrades reach PQ, each Heze registration names an exit-free credentialed validator.
+    (registered : .pq ≤ t.fork → ∀ heze : .hegota ≤ s.fork, s.fork < .pq →
       RegisteredValidatorsEligible s.state heze) :
     ∃ events, upgradeBalanceReplay (config := config) (checks := checks) s = .ok events ∧
       intervalLoss_SiteStep (config := config) s t ∧
@@ -2144,8 +2146,10 @@ private theorem intervalLoss_sites_upgrades {s t : ForkedBeaconState preset}
   | case1 s due ih =>
     obtain ⟨next, nextOk, restOk⟩ := bind_ok_iff.mp ok
     obtain ⟨events, replay, last, sites, counts, flags⟩ :=
-      ih next restOk (fun late before => upgradeNext_registeredEligible nextOk late before)
-    have first := intervalLoss_sites_upgradeNext due nextOk registered
+      ih next restOk (fun _ late before => upgradeNext_registeredEligible nextOk late before)
+    -- The upgrades never lower the fork, so reaching PQ at `next` reaches it at `t`.
+    have first := intervalLoss_sites_upgradeNext due nextOk fun late =>
+      registered (Nat.le_trans late (processUpgrades_fork_le restOk))
     have finalFlags : ∀ i : Nat, t.state.validators.data[i]?.map (·.slashed) =
         s.state.validators.data[i]?.map (·.slashed) :=
       fun i => (flags i).trans ((upgradeFrame_upgradeNext nextOk).slashed i)
@@ -2296,8 +2300,8 @@ private theorem intervalLoss_EventBetween.lifecycleTo {x y : ForkedBeaconState p
 
 private theorem intervalLoss_step_sites {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (holds : Invariant x.state)
-    -- From Heze until PQ, each registration names a validator with credentials and no exit.
-    (registered : ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
+    -- If the step reaches PQ, each Heze registration names an exit-free credentialed validator.
+    (registered : .pq ≤ y.fork → ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
       RegisteredValidatorsEligible x.state heze)
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
     (∀ e ∈ events, intervalLoss_EventBetween (config := config) (checks := checks) x y e) ∧
@@ -2338,8 +2342,8 @@ private theorem intervalLoss_step_sites {x y : ForkedBeaconState preset}
       Step.balanceEvents_slot_any_fork ok replayed
     obtain ⟨sited, sitedOk, crossingStep, crossingSites, crossingCounts, upgradeFlags⟩ :=
       intervalLoss_sites_upgrades upgrades
-        (fun late before =>
-          advanceSlot_registeredEligible before advanceOk (registered late before))
+        (fun reached late before =>
+          advanceSlot_registeredEligible before advanceOk (registered reached late before))
     obtain rfl : crossings = sited := Except.ok.inj (crossingOk.symm.trans sitedOk)
     obtain ⟨_, cachedEq⟩ := processSlot_ok cachedOk
     have cachedStep : intervalLoss_SiteStep (config := config) x ⟨x.fork, cached⟩ := by
@@ -2491,7 +2495,7 @@ theorem replay_event_provenance_any_fork {g x y : ForkedBeaconState preset}
           ((shared.append pre).registeredEligible genesis))⟩
     · have between := (intervalLoss_step_sites step
         (run_justified_separated (shared.append pre) genesis).1
-        ((shared.append pre).registeredEligible genesis) addedOk).1 event added
+        (fun _ => (shared.append pre).registeredEligible genesis) addedOk).1 event added
       obtain ⟨firstTo, duringTo, finalTo⟩ := between.lifecycleTo
       obtain ⟨first, during, final, ordered, matched, lo, hi, _⟩ := between
       have mid (early : last.fork < .pq) := Nat.lt_of_le_of_lt step.chainStep.fork_le early
@@ -2563,7 +2567,7 @@ private theorem intervalLoss_event_slashed {g x y : ForkedBeaconState preset}
       exact ⟨before, during, final.trans step.slashedPersistence, source⟩
     · obtain ⟨_, _, _, _, _, _, _, during, final, source, bound, _⟩ :=
         (intervalLoss_step_sites step (run_justified_separated (shared.append pre) genesis).1
-          ((shared.append pre).registeredEligible genesis) addedOk).1 event added
+          (fun _ => (shared.append pre).registeredEligible genesis) addedOk).1 event added
       exact ⟨Nat.lt_of_le_of_lt bound early, during, final, source⟩
 
 /-- At every fork, the fork before a replay event is no later than the run's endpoint fork. -/
@@ -2587,7 +2591,7 @@ theorem replay_event_fork_le_any_fork {g x y : ForkedBeaconState preset}
         step.chainStep.fork_le
     · obtain ⟨_, _, _, _, _, _, _, _, _, _, bound, -⟩ :=
         (intervalLoss_step_sites step (run_justified_separated (shared.append pre) genesis).1
-          ((shared.append pre).registeredEligible genesis) addedOk).1 event added
+          (fun _ => (shared.append pre).registeredEligible genesis) addedOk).1 event added
       exact bound
 
 /-- Before Heze, the fork before a replay event is no later than the run's endpoint fork. -/
@@ -2660,7 +2664,7 @@ private theorem intervalLoss_step_deposit_epoch {x y : ForkedBeaconState preset}
   | slot ok =>
     obtain ⟨advanced, advanceOk, upgrades⟩ := bind_ok_iff.mp ok
     obtain ⟨crossings, crossingOk, _⟩ := intervalLoss_sites_upgrades upgrades
-      (fun heze _ => absurd (Nat.lt_of_le_of_lt heze before) (by decide))
+      (fun _ heze _ => absurd (Nat.lt_of_le_of_lt heze before) (by decide))
     have sources := intervalLoss_upgrade_sources crossingOk
     obtain ⟨run, afterEq⟩ := advanceSlot_steps advanceOk
     have nextOk := run.liftedNextOk
@@ -3487,10 +3491,10 @@ private theorem intervalLoss_execution_balance {fork : Fork} {s t : BeaconState 
 
 /-- At every fork, only reward, sync, slashing, deposit and consolidation events have credit.
 
-From PQ the reserve rewards also have credit. -/
+From PQ the reserve rewards and the merge crossing of the upgrade to PQ also have credit. -/
 theorem _root_.EthLib.Consensus.Step.balanceEvents_credit_sources_any_fork
     {x y : ForkedBeaconState preset} (step : Step config checks x y) (holds : Invariant x.state)
-    (registered : ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
+    (registered : .pq ≤ y.fork → ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
       RegisteredValidatorsEligible x.state heze)
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
     ∀ e ∈ events, x.fork ≤ e.before.fork ∧
@@ -3540,7 +3544,7 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_credit_sources_of_lt_hegota
         e.source = .slashings ∨ e.source = .deposits ∨ e.source = .consolidations) := by
   intro e member
   obtain ⟨fork, credit⟩ := step.balanceEvents_credit_sources_any_fork holds
-    (fun heze _ => absurd (Nat.lt_of_le_of_lt (Nat.le_trans heze step.chainStep.fork_le) early)
+    (fun _ heze _ => absurd (Nat.lt_of_le_of_lt (Nat.le_trans heze step.chainStep.fork_le) early)
       (by decide)) replayed e member
   refine ⟨fork, fun positive => ?_⟩
   rcases credit positive with h | h | h | h | h | ⟨pq, _⟩ | ⟨pq, _⟩
@@ -3557,7 +3561,7 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_credit_sources
         e.source = .slashings ∨ e.source = .deposits ∨ e.source = .consolidations) := by
   intro e member
   obtain ⟨fork, credit⟩ := step.balanceEvents_credit_sources_any_fork holds
-    (fun heze _ => absurd (Nat.lt_of_le_of_lt (Nat.le_trans heze step.chainStep.fork_le) early)
+    (fun _ heze _ => absurd (Nat.lt_of_le_of_lt (Nat.le_trans heze step.chainStep.fork_le) early)
       (by decide)) replayed e member
   refine ⟨fork, fun positive => ?_⟩
   rcases credit positive with h | h | h | h | h | ⟨pq, _⟩ | ⟨pq, _⟩
@@ -3573,7 +3577,7 @@ The event pays the expected withdrawals, or keeps the balances before Capella or
 From Gloas it pays each index that names no builder. -/
 theorem _root_.EthLib.Consensus.Step.balanceEvents_withdrawals_any_fork
     {x y : ForkedBeaconState preset} (step : Step config checks x y) (holds : Invariant x.state)
-    (registered : ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
+    (registered : .pq ≤ y.fork → ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
       RegisteredValidatorsEligible x.state heze)
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
     ∀ e ∈ events, e.source = .withdrawals → ∃ (block : BeaconBlock preset x.fork)
@@ -3686,7 +3690,7 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_sites {x y : ForkedBeaconStat
   have before : x.fork < .glamsterdam := Nat.lt_of_le_of_lt step.chainStep.fork_le early
   intro e member
   have sites := intervalLoss_step_sites step holds
-    (fun heze _ => absurd (Nat.lt_of_le_of_lt heze before) (by decide)) replayed
+    (fun _ heze _ => absurd (Nat.lt_of_le_of_lt heze before) (by decide)) replayed
   obtain ⟨grown, duringLife, finalLife, ordered, _, _, epochBound,
     duringSlashed, finalSlashed, site, forkLe, kind, prefixSlashed, pendingEpoch, crossed, _⟩ :=
       sites.1 e member
@@ -3776,7 +3780,8 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_sites {x y : ForkedBeaconStat
     · simpa [newly] using bound
   · obtain ⟨block, s, atStart, ⟨-, header⟩ | ⟨gloas, -⟩, paid⟩ :=
       step.balanceEvents_withdrawals_any_fork holds
-        (fun heze _ => absurd (Nat.lt_of_le_of_lt heze before) (by decide)) replayed e member source
+        (fun _ heze _ => absurd (Nat.lt_of_le_of_lt heze before) (by decide)) replayed e member
+        source
     · refine ⟨block, s, atStart, header, ?_⟩
       rcases paid with ⟨-, same⟩ | ⟨capella, expected, found, paid⟩
       · exact .inl same
@@ -3815,7 +3820,7 @@ theorem _root_.EthLib.Consensus.Step.consolidation_withdrawable {x y : ForkedBea
         (getCurrentEpoch e.before.state).toNat + 1 < u.withdrawableEpoch.toNat) := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, forkLe, _, _, _, _, _, late, -⟩ :=
     (intervalLoss_step_sites step holds
-      (fun heze _ => absurd (Nat.lt_of_le_of_lt (Nat.le_trans heze step.chainStep.fork_le) _early)
+      (fun _ heze _ => absurd (Nat.lt_of_le_of_lt (Nat.le_trans heze step.chainStep.fork_le) _early)
         (by decide)) replayed).1 e member
   obtain ⟨u, read, same | after | pq⟩ := late source i v found
   · exact ⟨u, read, .inl same⟩
@@ -5079,7 +5084,7 @@ private theorem consolidationPool_event_facts {g x y : ForkedBeaconState preset}
         plain⟩
     · obtain ⟨_, during, final, _, _, _, _, _, _, _, _, kind, _, pending, _⟩ :=
         (intervalLoss_step_sites step (run_justified_separated (shared.append pre) genesis).1
-          ((shared.append pre).registeredEligible genesis) addedOk).1 e added
+          (fun _ => (shared.append pre).registeredEligible genesis) addedOk).1 e added
       have lastPq : last.fork < .pq := Nat.lt_trans early (by decide)
       have middlePq : middle.fork < .pq := Nat.lt_of_le_of_lt step.chainStep.fork_le lastPq
       refine ⟨fun delay => consolidationPool_step_invariant step early

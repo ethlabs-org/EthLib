@@ -755,7 +755,8 @@ private theorem penaltyParts_le {first sync factor weight root : Nat}
 theorem epoch_penalty_envelope
     {fork : Fork} {state : BeaconState preset fork} {total : Gwei} {x : ForkedBeaconState preset}
     {high t : Nat} (altair : .altair ≤ fork) (before : fork < .pq)
-    (indexable : state.RegistryIndexable) {rewarded : BalanceReplay preset fork}
+    (indexable : state.RegistryIndexable)
+    {rewarded : BalanceReplay preset fork}
     -- The pass is replayed from `state`, after the update of the scores, over a set `S` of keys.
     (replayed : replayRewards (config := config) (state, []) = .ok rewarded)
     (active : getTotalActiveBalance state = .ok total) (S : Finset Nat)
@@ -794,7 +795,7 @@ theorem epoch_penalty_envelope
             (startInactivityScore config x + config.INACTIVITY_SCORE_BIAS.toNat * (t + 1)) /
           (config.INACTIVITY_SCORE_BIAS.toNat *
             (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat) := by
-    rcases replayRewards_penalty_scalar_cases altair before indexable replayed S inside with
+    rcases replayRewards_penalty_scalar_cases altair indexable replayed S inside with
       ⟨baseTotal, _, based, _⟩ | quiet
     · have baseBound := passPenalties_le altair before indexable replayed based S inside scores
       have below := le_getBaseRewardTotal

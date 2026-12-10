@@ -449,8 +449,8 @@ theorem newCohortAllocation_electra {g x y : ForkedBeaconState preset}
   have support := supported
   obtain ⟨genesis, parameters, caps, aligned, early, endpoint, guard⟩ := supported
   have uniqueY := (shared.append tail).pubkeysDistinct genesis
-  obtain ⟨cohort⟩ := NewCohortCuts.exists tail ledger.toLedgerCuts high uniqueY early twoSlots
-    endpoint (shared.registeredEligible genesis)
+  obtain ⟨cohort⟩ := NewCohortCuts.exists tail (shared.registeredEligible genesis)
+    ledger.toLedgerCuts high uniqueY early twoSlots endpoint
   have unit := ceiling_unit_of_guard shared genesis aligned electra
     (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
       (by decide)) guard
@@ -1159,8 +1159,8 @@ private theorem commonLedger_pre {g x y : ForkedBeaconState preset}
     (Nat.not_le_of_gt before)
   obtain ⟨ledger, -⟩ := (LedgerCuts.ofStops tail fun i => Classical.choice
     (Stop.exists tail i)).roundLedger_pre shared supported before twoSlots
-  obtain ⟨cuts⟩ := NewCohortCuts.exists tail ledger.toLedgerCuts high uniqueY early twoSlots
-    endEpoch (shared.registeredEligible genesis)
+  obtain ⟨cuts⟩ := NewCohortCuts.exists tail (shared.registeredEligible genesis)
+    ledger.toLedgerCuts high uniqueY early twoSlots endEpoch
   obtain ⟨events, replayed⟩ := tail.balanceEvents_ok early high
   have funded : gainWithoutPreviousOnly x y ≤ gainBudget (config := config) x high := by
     obtain ⟨genesis, _, caps, aligned, _, within, guard⟩ := id supported

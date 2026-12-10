@@ -127,7 +127,7 @@ private theorem initialOwnership_valid (x : ForkedBeaconState preset) (high : Na
 
 So it issues at most their sum. -/
 private theorem initialOwnership_card {x : ForkedBeaconState preset} (high : Nat)
-    (indexable : x.state.RegistryIndexable)
+    (indexable : x.state.RegistryIndexable) (inRange : AttestingSetsInRange x.state)
     -- From PQ each key active at `x` attests.
     (atPq : .pq ≤ x.fork → ∀ (i : Nat) (v : Validator), x.state.validators.data[i]? = some v →
       isActiveValidator v (getCurrentEpoch x.state) = true →
@@ -180,7 +180,7 @@ private theorem initialOwnership_card {x : ForkedBeaconState preset} (high : Nat
       rw [Finset.sum_filter]
       exact Finset.sum_congr rfl fun i _ => by simp [initialPot]
     rw [rewrite]
-    refine initial_active_sum_le _ indexable ?_ (fun pq i member v found => ?_)
+    refine initial_active_sum_le _ indexable inRange ?_ (fun pq i member v found => ?_)
       fun i => potential x i - effectiveAt x i
     · intro i member
       obtain ⟨_, active⟩ := Finset.mem_filter.mp member
@@ -460,7 +460,7 @@ theorem initialOwnership_exists {g x : ForkedBeaconState preset}
     exact ⟨j, by rw [List.getElem?_eq_getElem inside, atJ]⟩
   have epochLe : (getCurrentEpoch x.state).toNat ≤ horizonEnd x high := by unfold horizonEnd; omega
   refine ⟨initialOwnership x high, rfl, ⟨valid, rfl,
-    initialOwnership_card high indexable fun pq i v found => atPq pq i v found _ (.inl rfl),
+    initialOwnership_card high indexable inRange fun pq i v found => atPq pq i v found _ (.inl rfl),
     fun token member => ?_, fun token member => ?_, fun i => rfl⟩,
     valid, by simp [initialOwnership], fun i => ?_, fun i ref _ _ => ?_,
     fun i initial v found active _ _ readU _ => ?_, fun i pending _ _ v found => ?_,
