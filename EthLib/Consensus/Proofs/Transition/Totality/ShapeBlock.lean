@@ -263,15 +263,12 @@ private theorem listed_deposit {before : fork < .hegota} {deposit : Deposit}
   · exact start
   · have grown := listed_add added start
     exact grown
-  · rcases applyPendingDeposit_cases pending with rfl | ⟨_, raised⟩ |
-      ⟨_, _, added, rfl | registered⟩
+  · -- Before Heze, and so before PQ, a pending deposit neither registers nor exits at once.
+    rcases applyPendingDeposit_cases_of_lt_pq (Nat.lt_trans before (by decide)) pending with
+      rfl | ⟨_, raised⟩ | ⟨-, added⟩
     · exact start
     · exact (Kept.increase raised).listed start
     · exact listed_add added start
-    -- From PQ the registration writes only the registrations.
-    · obtain ⟨_, _, _, rfl⟩ := registered
-      have grown := listed_add added start
-      exact grown
 
 /-- An attestation keeps the facts.
 
@@ -579,14 +576,12 @@ private theorem kept_deposit {before : fork < .hegota} {deposit : Deposit}
   · exact start
   · exact start.trans BlockKept.of_eq
   · exact start.trans ((kept_addValidator added).trans BlockKept.of_eq)
-  · rcases applyPendingDeposit_cases pending with rfl | ⟨_, raised⟩ |
-      ⟨_, _, added, rfl | registered⟩
+  · -- Before Heze, and so before PQ, a pending deposit neither registers nor exits at once.
+    rcases applyPendingDeposit_cases_of_lt_pq (Nat.lt_trans before (by decide)) pending with
+      rfl | ⟨_, raised⟩ | ⟨-, added⟩
     · exact start
     · exact start.trans (Kept.increase raised).kept
     · exact start.trans (kept_addValidator added)
-    -- From PQ the registration writes only the registrations.
-    · obtain ⟨_, _, _, rfl⟩ := registered
-      exact start.trans ((kept_addValidator added).trans BlockKept.of_eq)
 
 /-- A block keeps the history, the deposit carry and the inactivity scores at their positions.
 
