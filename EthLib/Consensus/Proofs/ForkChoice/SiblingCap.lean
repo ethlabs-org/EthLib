@@ -324,7 +324,6 @@ theorem Store.not_mem_supporters_of_mem_parentVotersOf {lower : store.ParentsBel
 
 Before PQ it is active there, and from PQ it attests. -/
 theorem Store.attesting_of_mem_voters {state : BeaconState preset fork} {i : ℕ}
-    (indexable : state.RegistryIndexable)
     (member : i ∈ Store.voters state) :
     i < state.validators.data.size ∧ ∃ validator,
       state.validators.data[i]? = some validator ∧
@@ -336,7 +335,15 @@ theorem Store.attesting_of_mem_voters {state : BeaconState preset fork} {i : ℕ
   | none => simp [atIndex] at countsOk
   | some validator =>
     simp only [atIndex, Bool.and_eq_true] at countsOk
-    exact ⟨lt, validator, rfl, (listActiveAt_eq lt (Nat.lt_of_lt_of_le lt indexable)).symm ▸ countsOk.1⟩
+    refine ⟨lt, validator, rfl, ?_⟩
+    have active := countsOk.1
+    by_cases pq : .pq ≤ fork
+    · simp only [listActiveAt, pq, ↓reduceIte, Array.getD_eq_getD_getElem?,
+        getElem?_markIndices, lt, Option.getD_some, List.any_eq_true] at active
+      obtain ⟨index, inside, atI⟩ := active
+      rw [← beq_iff_eq.mp atI]
+      simpa [isAttestingAtFork, pq, Nat.toUInt64_eq, UInt64.ofNat_toNat] using inside
+    · simpa [listActiveAt, isAttestingAtFork, pq] using active
 
 /-- Two siblings and a set supporting neither weigh at most a finite window, plus one boost.
 
@@ -383,7 +390,7 @@ theorem Store.weight_add_weight_add_stake_le_stake_withBoost_of_isChild {β : Ty
     intro i member
     have member : i ∈ Store.voters state := by
       rcases Finset.mem_union.mp member with h | h <;> exact Finset.mem_of_mem_filter _ h
-    exact toNat_toUInt64_of_lt within (Store.attesting_of_mem_voters within.indexable member).1
+    exact toNat_toUInt64_of_lt within (Store.attesting_of_mem_voters member).1
   -- A latest vote cannot lie in the subtrees of two distinct children.
   --
   -- So the supporters of the two siblings are disjoint.
@@ -534,7 +541,7 @@ theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost
       state.validators.data[i]? = some validator ∧
         isAttestingAtFork state i.toUInt64 validator (getCurrentEpoch state) = true := by
     intro i member
-    apply Store.attesting_of_mem_voters within.indexable
+    apply Store.attesting_of_mem_voters
     rcases Finset.mem_union.mp member with h | h <;> exact Finset.mem_of_mem_filter _ h
   have back : ∀ i ∈ S ∪ S', i.toUInt64.toNat = i := fun i member =>
     toNat_toUInt64_of_lt within (voter i member).1

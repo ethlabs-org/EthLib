@@ -129,6 +129,8 @@ At 33.7 million ETH in the attesting set, exit churn contributes 1,028 ETH at we
 
 Committees supporter membership at PQ: open, needs ancestor-shuffle agreement (owner R4).
 
+`weight_add_weight_add_stake_le_withBoost` and `weight_add_weight_le_withBoost` are WIP before PQ (owner R4). Their PQ range bound needs the vote window derived from runs; the discount needs R2's ancestor-shuffle committee lemma.
+
 Gaps (a) and (b) are **open, owner R5** (r693).
 
 - (d) **Closed by b46f3d41e (r712).** At 7d9ddc33e a seat freed by an exit or a slashing admitted, at no charge, an entrant of up to `MAX_EFFECTIVE_BALANCE_PQ`, which the weak subjectivity period does not count. Since b46f3d41e every entrant is charged to the entry budget, which gains the effective balance that left; `admitEntrants_budget` and `updateCore_budget` give the per-update trace and budget; the window bound is R4's (r716). The safety theorem still assumes its window drift bound.
