@@ -5,6 +5,36 @@ The [store crossing](#fork-choice-rules-across-the-upgrade) is separate from the
 Entries about seats, the reserve, the freeze or the handover describe `b002504af`.
 The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
+## The ring Python baseline has 26 failures
+
+[Ruling r1047](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7598291652)
+uses canonical ring `8ef6e98ff` as the Python baseline.
+The checks below all failed on that head.
+
+- 16 Gloas gossip and API publish cases use eight oversized inputs from the pinned release.
+  The Gloas list types at `6a1619b43` reject these inputs in SSZ before the gossip checks run.
+  The cases cover deposits, parent builder exits, payload attestations, builder deposits,
+  builder exits, consolidation requests, withdrawal requests and payload withdrawals.
+  L0 owns the test expectations and will keep the source vectors unchanged.
+- Three Gloas slashing and upgrade checks share the indexed-attestation bound of 8,192.
+  The upgrade test expects Gloas SSZ to decode 8,193 indices.
+  The two slashing checks expect a transition rejection, which the SSZ guard preempts.
+  L0 owns the test expectations and a separate decodable slashing control.
+- Four preset and API map comparisons expect four attesting-set epochs and old Gloas size keys.
+  The ring presets have three epochs, and the Gloas presets omit those keys.
+  L0 owns the spec-derived comparisons, which pass with the current pin's
+  `PREREGISTRATIONS_LIMIT` spelling.
+- Two rejection catalog checks lack decisions for `attestingSetNotHeld`, `emptyCore`
+  and `targetBeforeUpgrade`.
+  L0 owns the table entries for the source checks that raise these errors.
+- One Req/Resp check reaches a scheduled PQ digest through `DataColumnSidecarsByRoot` v1.
+  `forkOfScheduledDigest` rejects every PQ digest before the response type is read.
+  Fulu `DataColumnSidecarsByRoot` v1 specifies the Fulu sidecar type from Fulu onward.
+  L0 owns the follow-up to route the affected protocols and test the spec's fork contexts.
+
+The assembly's only failure absent from the baseline used old Heze registration widths.
+The proposer test uses the 72-byte validator and 36-byte builder PQ fields from `6a1619b43`.
+
 ## PQ flag rewards use the previous attesting set
 
 Spec `cf229747e` moves the two sync reward units to the source and target flags at PQ.
