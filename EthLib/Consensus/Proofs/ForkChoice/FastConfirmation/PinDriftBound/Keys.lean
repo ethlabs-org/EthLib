@@ -3524,6 +3524,24 @@ private structure Ctx (config : Config) (checks : SignatureChecks) {preset : Pre
     1591 * (preset.MAX_EFFECTIVE_BALANCE.toNat + preset.downwardBand)
   room : 600 * (high + 2 - (getCurrentEpoch x.state).toNat) ≤ stakeFloorAt config x high 0
   bands : preset.IncrementWithinUpwardBand
+  -- The window ends before Gloas, so its start is before Gloas too.
+  beforeGloas : x.fork < .glamsterdam
+
+/-- Before Gloas, each current member of a state is a present validator, active at its epoch. -/
+private theorem activeMembers_present {x : ForkedBeaconState preset}
+    (early : x.fork < .glamsterdam) :
+    ∀ i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state), ∀ v,
+      x.state.validators.data[i.toNat]? = some v →
+        isActiveValidator v (getCurrentEpoch x.state) := by
+  have before : x.fork < .pq := Nat.lt_trans early (by decide)
+  intro i member v found
+  obtain ⟨w, read, listed⟩ := (mem_getActiveValidatorIndices_of_indexable
+    (BeaconState.RegistryWithinLimit.indexable (x.state.validators.bound early))
+    (AttestingSetsInRange.of_lt before x.state)).mp member
+  rw [read] at found
+  cases found
+  exact isActiveValidator_of_isAttestingAtFork
+    (fun pq => absurd pq (Nat.not_le_of_lt before)) read listed
 
 /-- Along the window, the floor stays within three halves of its start.
 
@@ -3539,7 +3557,7 @@ private theorem Ctx.ratio {g x : ForkedBeaconState preset} {high : ℕ}
   have ratio := PinDrift.Internal.ratio_of_guard c.electra c.guard
   have first : stakeFloorAt config x high 0 ≤ stakeCeilingAt config x high 0 :=
     (floor_initial_le_reference x high).trans
-      ((funding_active_le x (run_justified_separated c.shared c.genesis).1.registryIndexable
+      ((funding_active_le x (activeMembers_present c.beforeGloas)
         (c.shared.pubkeysDistinct c.genesis)).trans
         (funded_le_ceiling_initial c.electra))
   have anti : stakeFloorAt config x high (high + 1 - (getCurrentEpoch x.state).toNat) ≤
@@ -4624,7 +4642,8 @@ theorem Run.new_key_effective_floor {g x y : ForkedBeaconState preset}
       delay := delay, vector := facts.vector, big := big, factor :=
         (PinDrift.Internal.PinPresetFacts.reward facts),
       quotientTwo := facts.quotient .fusaka, margin := facts.margin .fusaka, room := room,
-      bands := bands }
+      bands := bands,
+      beforeGloas := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early }
   -- the last epoch starts with a slot step
   obtain ⟨zz, n, pre0, ok, rest0, splitPost, hzz, hn⟩ :=
     Run.cross_split post ((getCurrentEpoch y.state).toNat - 1) (by omega) (by omega)
