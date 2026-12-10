@@ -592,6 +592,29 @@ public theorem CallerEpochWindowsRead.mono {time earlier : ℕ}
   fun u hu k hd headState epoch first last boundary low =>
     read u hu k hd headState epoch first last boundary (low.trans le)
 
+/-- **`CallerEpochWindowsRead` forces an empty active set for an epoch that starts at or after the
+store's current slot.** Its window from the epoch's start to the slot before the current one is then
+reversed and reads no member, yet it must hold every validator the head state lists as active in the
+epoch. So from PQ the premise fails for any honest store whose head state lists an active validator
+at such an epoch, for instance at the first slot of an epoch with a nonempty attesting set. -/
+public theorem CallerEpochWindowsRead.active_eq_nil_of_reversed {time : ℕ}
+    (read : CallerEpochWindowsRead (e := e) time) {u : ValidatorIndex} (caller : u ∈ J) {k : ℕ}
+    (kBound : (e.world k).time ≤ time) {hd : ForkChoiceNode} {headState : BeaconState preset fork}
+    {epoch : Epoch} {first last boundary : Slot}
+    (headOk : ((e.world k).state u).getHead config = .ok hd)
+    (headStateOk : ((e.world k).state u).blockState hd.root = .ok headState)
+    (slotOk : ((e.world k).state u).getCurrentSlot config = .ok boundary)
+    (firstOk : computeStartSlotAtEpoch preset epoch = .ok first)
+    (lastOk : subChecked boundary 1 = .ok last) (reversed : last < first) (pq : .pq ≤ fork) :
+    getActiveValidatorIndices headState epoch = [] := by
+  obtain ⟨participants, readOk, covered⟩ :=
+    read u caller k hd headState epoch first last boundary kBound headOk headStateOk slotOk
+      firstOk lastOk pq
+  rw [Store.getCommitteesBetweenSlots_of_gt reversed, Except.ok.injEq] at readOk
+  subst readOk
+  exact List.eq_nil_iff_forall_not_mem.mpr fun v active => by
+    simpa using covered v active
+
 /-- Before PQ the caller windows premise says nothing. -/
 public theorem callerEpochWindowsRead_of_lt {time : ℕ} (before : fork < .pq) :
     CallerEpochWindowsRead (e := e) time :=

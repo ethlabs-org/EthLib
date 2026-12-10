@@ -145,9 +145,11 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
     -- From PQ, the premises of `source_surplus_or_historical_evidence_with` (SourceWindowMargin).
     (ringWindow : .pq ≤ fork → RingWindow preset)
     (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) time)
-    (callerReads : .pq ≤ fork → ∀ low high B, first ≤ low → high ≤ receiverLast →
-      ((e.world k).state w).getCommitteesBetweenSlots config receiverHead.root low high = .ok B →
-      ∃ A, ((e.world n).state u).getCommitteesBetweenSlots config head low high = .ok A)
+    (pqWindows : .pq ≤ fork → config.CommitteeWindowsFit preset ∧
+      preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat ∧
+      RingHolds anchorState (getCurrentEpoch anchorState).toNat ∧ AttestingSetsWellFormed anchorState)
+    (callerAdvances : .pq ≤ fork →
+      ((e.world n).state u).ShufflingSourcesAdvance config head first receiverLast)
     -- The receiver loses at most `B` of the caller's voters of the source
     -- in its window (`voterLossIn_le_voterLossBound` gives one such `B`).
     (lossBound : voterLossIn ((e.world n).state u) ((e.world k).state w) config source window ≤
@@ -163,7 +165,7 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
     rootCovers headDescends historicalBelow callerEpochOk historicalEpochOk near epochStartOk
     epochStartTimeOk historyCovers receiver atTime upToDate known finality receiverHeadOk
     receiverParent stateOk currentOk receiverEpochOk receiverNear receiverLastOk windowOk
-    participantsOk exit absent registries ringWindow voterTotals callerReads
+    participantsOk exit absent registries ringWindow voterTotals pqWindows callerAdvances
   have applyHead (headRoute) := ancestor_head_of_window_margin anchored start membership
     receiver (by rw [atTime]) (UInt64.le_of_eq anchorSlot) absent receiverHeadOk stateOk
     tree known caller callerTime (by rw [atTime]; exact callerTime) drift reads upToDate
@@ -322,6 +324,6 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor [DecidablePred 
     participantsOk exit absent tree route
     (fun gloas => absurd gloas (Nat.not_le_of_lt preGloas))
     (fun pq => absurd pq noPq) (fun pq => absurd pq noPq) (fun pq => absurd pq noPq)
-    (B := 0) (Nat.le_of_eq (voterLossIn_of_lt (Nat.lt_of_not_le noPq) _ _ _ _))
+    (fun pq => absurd pq noPq) (B := 0) (Nat.le_of_eq (voterLossIn_of_lt (Nat.lt_of_not_le noPq) _ _ _ _))
 
 end EthLib.Consensus.Models.Network
