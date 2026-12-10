@@ -34,10 +34,10 @@ slashing (53bf6bfad); fa80959a1's `has_finalized_registration` would also pass, 
 
 The upgrade is EthLib's `upgradeToPq` at the ring mirror. Its success is proved from
 `upgradeToPq_exists_ok` (`Totality.UpgradeNext`), which computes the attesting sets of epochs 10
-and 11 from `AttestingSetFits` on the minimal preset. `upgradeAttestingSets_ok` also shows them
-directly: they read only the registry and the mixes (`computeUpgradeAttestingSet_eq`), which the
-kernel evaluates on the common state. The departure queues restart because the merged upgrade holds the set of its epoch
-(`ringHolds_of_upgradeToPqMerged`, `restart_ok`).
+and 11 from `AttestingSetFits` on the minimal preset; `upgradeAttestingSets_ok` applies it to the
+common state. The sets read only the registry and the mixes (`computeUpgradeAttestingSet_eq`),
+which the kernel evaluates on the common state. The departure queues restart because the merged
+upgrade holds the set of its epoch (`ringHolds_of_upgradeToPqMerged`, `restart_ok`).
 
 **The caveat this control supports (option (a), #13 r586).** Key agreement holds from the first
 PQ-era finalized checkpoint on. The exposed tail is the Heze registrations written or rewritten
@@ -263,29 +263,17 @@ theorem computeUpgradeAttestingSet_eq {post : BeaconState Preset.minimal .pq} (e
   unfold computeUpgradeAttestingSet hezeUpgradeSet
   simp only [candidates, entrants, computed]
 
-/-- The upgrade's sets are written on a PQ state at slot 80 with the registry and the mixes of
-the common state. -/
+/-- The upgrade's sets are written on a PQ state at slot 80 with the registry of the common
+state (`upgradeAttestingSets_exists_ok`). -/
 theorem upgradeAttestingSets_ok {post : BeaconState Preset.minimal .pq}
-    (validators : post.validators.data = heze.validators.data)
-    (mixes : post.randaoMixes.elements = heze.randaoMixes.elements) (slot : post.slot = 80) :
+    (validators : post.validators.data = heze.validators.data) (slot : post.slot = 80) :
     ∃ written, upgradeAttestingSets config post = .ok written := by
-  obtain ⟨set₁, ok₁⟩ := hezeUpgradeSet_ok 10 (by simp)
-  obtain ⟨set₂, ok₂⟩ := hezeUpgradeSet_ok 11 (by simp)
   have epoch : getCurrentEpoch post = 10 := by
     unfold getCurrentEpoch
     rw [slot]
     rfl
-  have add : liftArith (addChecked (10 : Epoch) 1) = (.ok 11 : Except AccessorError Epoch) := rfl
-  have second : ∀ v, computeUpgradeAttestingSet config
-      { post with attestingSets := fun _ => v } 11 = hezeUpgradeSet 11 :=
-    fun _ => computeUpgradeAttestingSet_eq 11 validators mixes
-  have nonzero : ¬ Preset.minimal.ATTESTING_SET_EPOCHS = 0 := by decide
-  unfold upgradeAttestingSets
-  rw [epoch]
-  simp only [add, List.foldlM, writeUpgradeAttestingSet, bind, Except.bind, pure, Except.pure,
-    computeUpgradeAttestingSet_eq 10 validators mixes, ok₁, second, ok₂, writeCircular, nonzero,
-    dite_false]
-  exact ⟨_, rfl⟩
+  exact upgradeAttestingSets_exists_ok (by rw [epoch]; decide) (by decide)
+    (by rw [validators]; decide) (by decide +kernel) (by decide)
 
 /-! ## The upgrade from `hezeWith key` -/
 
@@ -328,7 +316,7 @@ theorem ringHolds_of_upgradeToPqMerged {pre : BeaconState Preset.minimal .hegota
   simp only [Except.ok.injEq] at ok
   subst ok
   rw [liftAccessor, mapError_ok_iff] at setsOk
-  obtain ⟨versions, slot, hold⟩ := RingHolds.of_upgradeAttestingSets rfl setsOk (fun _ => rfl) rfl
+  obtain ⟨versions, slot, hold⟩ := RingHolds.of_upgradeAttestingSets rfl setsOk (fun _ => rfl)
   refine RingHolds.window_eq ?_ (hold.of_setsKept .of_eq)
   simp only [getCurrentEpoch, slot]
 

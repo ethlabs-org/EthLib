@@ -513,8 +513,7 @@ theorem Run.invariant {first last : ForkedBeaconState preset}
     | slot computed => exact (advanceSlotAcross_invariant ih computed).1
     | block engine signed due applied =>
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps applied
-      exact (frame_processBlock blockRun.processedOk).invariant ih fun pq =>
-        (ih.records pq).of_processBlock blockRun.processedOk
+      exact (frame_processBlock blockRun.processedOk).invariant ih
 
 /-- A state reached from genesis has one balance for each validator. -/
 theorem reachable_balancesMatch {g x : ForkedBeaconState preset}
