@@ -595,8 +595,6 @@ theorem processSlotsAcross_exists_ok_of_chain_mainnet {startEpoch blocks count :
     (draws : DrawsEnd Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat))
     (sized : StatesSized Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat))
     (limit : EpochLimitBeforeAltair reached (slot.toNat - reached.state.slot.toNat))
-    -- Each due upgrade to PQ succeeds in the context of the run.
-    (pqOk : PqUpgradesOk Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat))
     (reserve : ReserveFree Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat))
     (beforePq : EpochsBeforePq Config.mainnet checks reached
       (slot.toNat - reached.state.slot.toNat)) :
@@ -608,7 +606,7 @@ theorem processSlotsAcross_exists_ok_of_chain_mainnet {startEpoch blocks count :
     (fun _ => pqForkEpoch_mainnet early) (blockStep_covers_mainnet startEpoch) (by decide)
     (by decide) (by decide)
     Config.upgradeDelayFits_mainnet Config.pqQuotientsFit_mainnet holds reaches spentLe later
-    within signers draws sized limit pqOk reserve beforePq
+    within signers draws sized limit (PqUpgradesOk.mainnet checks reached _) reserve beforePq
 
 /-- A state that keeps the facts of a run keeps those of a chain with any step, before any block.
 
@@ -661,8 +659,6 @@ theorem processSlotsAcross_exists_ok_of_chain_altairWitnessState {count : Nat}
     (draws : DrawsEnd Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat))
     (sized : StatesSized Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat))
     (limit : EpochLimitBeforeAltair reached (slot.toNat - reached.state.slot.toNat))
-    -- Each due upgrade to PQ succeeds in the context of the run.
-    (pqOk : PqUpgradesOk Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat))
     (reserve : ReserveFree Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat))
     (beforePq : EpochsBeforePq Config.mainnet checks reached
       (slot.toNat - reached.state.slot.toNat)) :
@@ -672,7 +668,7 @@ theorem processSlotsAcross_exists_ok_of_chain_altairWitnessState {count : Nat}
   have result := processSlotsAcross_exists_ok_of_chain_mainnet (by decide)
     (runHolds_altairWitnessState.toChainHolds_step (step := BlockStep.mainnet)
       altairWitness_effective (fun _ => by decide)) reaches spentLe
-    later within signers draws sized limit pqOk reserve beforePq
+    later within signers draws sized limit reserve beforePq
   rwa [Nat.zero_add] at result
 
 end EthLib.Consensus
