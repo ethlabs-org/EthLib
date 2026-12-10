@@ -50,6 +50,10 @@ A successful PQ voter read returns only the current core, which belongs to the c
 The supporter activity theorem still needs `AttestingSetsActive`.
 `Store.forkVoters` reads the state alone, and the GHOST weight proofs use the same tally.
 `Reachable.getHead_eq_ghost_withBoost_of_gloas` counts the state-only fork-choice voters.
+`Store.stakeAgainstNode` uses those voters without taking a config argument.
+The honest proposal head theorems use this same score without the config argument.
+The honest-duty anchor proof reads the justified tally without a config argument.
+The Debug API preserves the same node roots when it reads the justified tally.
 `computeProposerScore_exists_of_pq` and its unslashed form assume a successful current-core read.
 They bound the core stake in place of the next epoch's attesting stake.
 
