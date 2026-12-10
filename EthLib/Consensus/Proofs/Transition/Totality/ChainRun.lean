@@ -169,22 +169,22 @@ private theorem advanceSlotsAcross_chain
       ((f.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
         ∀ cached, processSlot f.state = .ok cached → ∀ pq : .pq ≤ f.fork,
           PqEpochOpenAt config checks start step budget epochs cached pq ∧
-            PqEpochSupplyOpenAt config checks budget step.epochOrbit cached))
+            PqEpochPotentialOpenAt config checks budget step.epochOrbit cached))
     (fun {forked} holds stepWithin ahead stepLimit => by
       obtain ⟨stepSigners, stepDraws, stepUpgradeDraws, stepSized, stepPqOk, stepPq⟩ := ahead
       obtain ⟨next, nextOk⟩ := ChainHolds.advanceSlotAcross_exists_ok conditions fits holds
         stepSized stepWithin stepSigners stepPq stepDraws
         stepUpgradeDraws stepPqOk stepLimit
       exact ⟨next, nextOk, ChainHolds.of_advanceSlotAcross conditions fits holds stepWithin
-        stepSigners (fun boundary cached cachedOk pq => (stepPq boundary cached cachedOk pq).2)
+        stepSigners (fun boundary cached cachedOk pq =>
+          have opened := stepPq boundary cached cachedOk pq
+          opened.1.supplyOpen opened.2)
         (fun _ => delays) nextOk⟩)
     count holds within (fun steps below reached reachedOk =>
       ⟨signers steps below reached reachedOk, (draws steps below reached reachedOk).1,
         (draws steps below reached reachedOk).2, sized steps below reached reachedOk,
         pqOk steps below reached reachedOk,
-        fun boundary cached cachedOk pq =>
-          have opened := pqEpochs steps below reached reachedOk boundary cached cachedOk pq
-          ⟨opened.1, opened.1.supplyOpen opened.2⟩⟩) limit
+        pqEpochs steps below reached reachedOk⟩) limit
 
 /-- Every slot advance within the epochs of a chain succeeds, from a state of the chain.
 
