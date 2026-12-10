@@ -195,7 +195,7 @@ theorem Execution.lt_two_mul_honest_supportersOf_of_isOneConfirmed
     (boostOk : computeProposerScore config balanceSource = .ok proposerScore)
     (firstOk : addChecked parentBlock.slot 1 = .ok firstSlot)
     (lastOk : subChecked currentSlot 1 = .ok lastSlot)
-    (maximumOk : ((e.world n).state u).computeCommitteeWeightBetweenSlots head balanceSource
+    (maximumOk : ((e.world n).state u).computeCommitteeWeightBetweenSlots config head balanceSource
       firstSlot lastSlot = .ok maximumSupport)
     (discountOk : ((e.world n).state u).computeEmptySlotSupportDiscount config head balanceSource
       root = .ok discount)
@@ -203,7 +203,8 @@ theorem Execution.lt_two_mul_honest_supportersOf_of_isOneConfirmed
       .ok adversary)
     (rangeOk : ((e.world n).state u).computeAdversarialWeight config head balanceSource startSlot
       lastSlot = .ok adversary)
-    (participantsOk : ((e.world n).state u).getCommitteesBetweenSlots head startSlot lastSlot =
+    (participantsOk : ((e.world n).state u).getCommitteesBetweenSlots config head startSlot
+      lastSlot =
       .ok participants)
     (confirmed : ((e.world n).state u).isOneConfirmed config (optimistic n) head balanceSource
       (((e.world n).state u).tallyVotes balanceSource) root = .ok true)
