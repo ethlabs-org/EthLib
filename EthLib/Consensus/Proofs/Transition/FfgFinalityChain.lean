@@ -310,7 +310,6 @@ The upgrade writes an empty attesting set for that epoch, so the PQ step reads a
 
 The weights and the votes are those of `slackFinalized_activeSetAt_of_chainSteps`. -/
 theorem slackFinalized_justifyingSet_on
-    [Fact preset.JustifyingSlotApart]
     -- An epoch must have at least one slot, and the buffer of roots must cover three epochs.
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     (window : 3 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat)

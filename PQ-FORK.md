@@ -8,7 +8,7 @@ The executable library follows 41b45ffff; entries below that name attester recor
 fa80959a1 replaces the top-N attester records with an attesting set per epoch: a core of `CORE_SIZE = 6144` and an orbit of `ORBIT_SIZE = 2048`, drawn uniformly from the other candidates.
 The library mirrors it line for line; the proofs are not yet ported.
 
-The FFG proofs compare two justifying reads of checkpoint epoch `e`. The first state is at epoch `e` or later, and the second is at most at `e + 1`. Only the transition at `e` can write between them. The generic genesis, justification and finalization theorems use `Preset.JustifyingSlotApart`: the offset `MIN_SEED_LOOKAHEAD + 1` is nonzero modulo `ATTESTING_SET_EPOCHS`. Both standard presets satisfy this by computation (2 modulo 3), so callers need no extra argument. The separate agreement premise at the epoch before the PQ upgrade is unchanged.
+The FFG proofs compare two justifying reads of checkpoint epoch `e`. Within one epoch no ring update intervenes. If the reads straddle a transition, the second boundary step starts at `e + 1`. Its successful inactivity update reads the checked previous attesting set even when no validator is eligible. A colliding write would have replaced the tag `e` with a later epoch and made this read fail. Agreement therefore needs no ring-size or lookahead premise. The separate agreement premise at the epoch before the PQ upgrade is unchanged.
 
 ### Core entry credit and the weak subjectivity window
 
