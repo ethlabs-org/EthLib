@@ -109,7 +109,7 @@ theorem processJustificationAndFinalization_slackBits
     (pendingVoted : PendingVoted attested state)
     (large : 3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
       2 * stake (fun index => balanceAt state index.toNat)
-        (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset)
+        (justificationVoters state (getCurrentEpoch state)).toFinset)
     (block : Root → β)
     (contains : ffgVotes block attested ⊆ votes)
     -- The current justified epoch must be at most the previous epoch.
@@ -300,7 +300,7 @@ theorem advanceSlot_slackBits
     (large : (state.slot + 1) % preset.SLOTS_PER_EPOCH = 0 →
       3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
         2 * stake (fun index => balanceAt state index.toNat)
-          (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset)
+          (justificationVoters state (getCurrentEpoch state)).toFinset)
     (block : Root → β)
     (contains : ffgVotes block attested ⊆ votes)
     -- The current justified epoch must be at most the previous epoch.
@@ -387,8 +387,8 @@ theorem advanceSlot_slackBits
       rw [zero, epochs, ← getCurrentEpoch_toNat, Nat.mul_comm] at split
       omega
     rw [Nat.add_mul, Nat.one_mul] at lastSlot
-    have active : ∀ epoch, getActiveValidatorIndices run.cached epoch =
-        getActiveValidatorIndices state epoch := by
+    have active : ∀ epoch, justificationVoters run.cached epoch =
+        justificationVoters state epoch := by
       intro epoch
       -- The caching of the slot writes neither the registry nor the attester records.
       rw [cachedEq]

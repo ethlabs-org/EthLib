@@ -241,7 +241,7 @@ theorem slackFinalized_chainRoot_of_chainSteps
       (forked.state.slot + 1) % preset.SLOTS_PER_EPOCH = 0 →
       3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
         2 * stake (fun index => balanceAt forked.state index.toNat)
-          (getActiveValidatorIndices forked.state (getCurrentEpoch forked.state)).toFinset) :
+          (justificationVoters forked.state (getCurrentEpoch forked.state)).toFinset) :
     SlackFinalized (fun c => activeSetAt last.state c.epoch)
       (fun c => activeSetAt last.state (c.epoch + 1))
       (justifyingBalances config checks (toChainRoot config checks ⟨fork, state⟩)

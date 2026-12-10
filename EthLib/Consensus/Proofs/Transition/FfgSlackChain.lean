@@ -385,7 +385,7 @@ structure SlackStepBounds (block : Root → β) (forked after : ForkedBeaconStat
     (forked.state.slot + 1) % preset.SLOTS_PER_EPOCH = 0 →
     3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
       2 * stake (fun index => balanceAt forked.state index.toNat)
-        (getActiveValidatorIndices forked.state (getCurrentEpoch forked.state)).toFinset
+        (justificationVoters forked.state (getCurrentEpoch forked.state)).toFinset
   /-- The map from roots to blocks keeps the roots of consecutive slots after the step in order.
 
   It also keeps the zero root before the root of slot zero. -/

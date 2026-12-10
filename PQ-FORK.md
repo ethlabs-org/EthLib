@@ -63,6 +63,19 @@ Before PQ, each of these sets is still the active set.
 - `weighJustificationAndFinalization_of_honest` and `processJustificationAndFinalization_justifiesCurrent` require two thirds of current core stake among counted votes.
 - `processJustificationAndFinalization_finalizesTwoEpochs` requires that quorum in each epoch's own core.
 
+The slack-link readers use the same voter sets (r1008c, spec `613c2731b`).
+With a 32 ETH core and a 64 ETH orbit, the core alone passes its 64 ETH doubled threshold, but misses the 192 ETH doubled whole-set threshold.
+The orbit alone has two thirds of the whole stake, yet its counted target balance is only the 1 ETH floor.
+
+- `TargetSetsMatch` and `LinkWithChurn.slackLink` match the target set to its own core and measure missing voters against the current core.
+- `processJustificationAndFinalization_slackJustifiedCheckpoints` and `advanceSlot_slackJustifiedCheckpoints` compare the current core stake with the increment floor.
+- `processJustificationAndFinalization_slackBits` and `advanceSlot_slackBits` carry that comparison into finality.
+- `SlackStepBounds`, `SlackStepBounds.of_toChainRoot`, `slackJustifiedCheckpoints_chainRoot_of_chainSteps` and `slackFinalized_chainRoot_of_chainSteps` state the size test on voters eligible at the step's fork.
+- `SlackStepHypotheses.of_activeSetAt` and `JustifyingSetsAgree.of_beforePq` keep using the active set on runs that end before PQ.
+- `justifyingAtOn_agree_of_pq` compares the cores from the same ring read; `justifyingAtOn_agree_of_beforePq` compares active sets.
+- `JustifyingSetsAgreeOnAt.of_ne_upgrade` combines those cases away from the upgrade boundary.
+- `SlackStepHypotheses.of_justifyingSet` and `SlackStepHypotheses.of_justifyingSetOn` use the target voters at the justifying step and its current voters for the second set.
+
 At PQ, [`compute_weak_subjectivity_period`](https://github.com/ethlabs-org/consensus-specs/blob/613c2731b/specs/_features/pq/weak-subjectivity.md#modified-compute_weak_subjectivity_period) uses the current core balance in the numerator (r999).
 The exit and consolidation churn limits still read the whole attesting set.
 Core stake cannot exceed that set's stake, so the mainnet upper bound of 1658 epochs from Gloas still applies.
