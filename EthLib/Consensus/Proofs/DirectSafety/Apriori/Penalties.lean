@@ -2805,7 +2805,9 @@ private theorem pre_cohort_cap (shared : Run config checks g x)
       unfold penaltyCohort activeCount
       exact Finset.card_image_le.trans ((Finset.card_filter_le _ _).trans
         (List.toFinset_card_le _))
-    exact indices.trans (activeCount_le_refCount shared genesis)
+    exact indices.trans (activeCount_le_refCount shared genesis
+      (AttestingSetsWellFormed.of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt
+        (fork_le_of_chainSteps tail.chainSteps) early) (by decide)) _).nodup)
   have path := pre_refCount_le_path config x t
   calc _ ≤ (penaltyCohort x).card * preset.MAX_EFFECTIVE_BALANCE.toNat := by
           simpa using Finset.sum_le_sum each
