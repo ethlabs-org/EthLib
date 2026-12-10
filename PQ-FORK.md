@@ -1764,6 +1764,16 @@ It is an addition: `Run.departureCallTraces_ofStepRates` keeps `y.fork < .pq` an
   The main line still has them, so they stay, and the PQ epoch case still comes from SeatEpoch.
 - **Callers:** `Run.exitReserveWithin_le` (ExitReserveBound) reads the exit trace; its window can cross PQ, so it reads both exit traces.
 
+### Assigned exits do not rise across the merge, given the registrations
+
+`Run.exitsFall` (Apriori/Ownership) says that along a run no assigned exit rises or becomes unassigned, at every fork.
+The PQ merge breaks it from an arbitrary start: `mergeConsolidationEntry` sets a merged source's exit to the upgrade epoch whatever it was, so a source that had already exited at an earlier epoch gets a later exit (r942).
+With `RegisteredValidatorsEligible` at the Heze state, every registered validator, and so every merged source, has no exit, and an unassigned exit may become assigned.
+
+- **Statements:** `Run.exitsFall`, `Stop.selected_prefix_exit_gt` and `prefix_exit_gt_of_endpoint` take `registered`, the registrations of the run's start when the run reaches PQ, in the shape of `CapStep.run` (form workbench#14 7580405993).
+- **Discharge:** on a run from genesis `Run.registeredEligible` gives `registered`; a run that ends before PQ needs none.
+- **Inside:** a chain step carries the registrations to its Heze state (`ChainStep.registeredEligible`), and the private `upgradeNext_exitsFall` reads them through `mergeCap_merge`.
+
 ### Epoch totality at PQ
 
 `processEpoch_total_of_electra` takes `fork < .pq`; at PQ its premises leave no room for the deposit cursor.
