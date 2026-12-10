@@ -686,7 +686,7 @@ private theorem replayRewards_credit_le {f : Fork} (altair : .altair ≤ f) (ear
     exact .inl rfl
   obtain ⟨source, target, head, inactivity, first, second, third, sourceOk, targetOk, headOk,
     inactivityOk, firstOk, secondOk, thirdOk, last⟩ :=
-    DirectSafety.Apriori.Internal.replayRewards_passes altair genesis replayed
+    DirectSafety.Apriori.Internal.replayRewards_passes altair early genesis replayed
   obtain ⟨-, -, total, -, -, -, active, -, -⟩ := getFlagIndexDeltas_getD indexable sourceOk
   have wd : WEIGHT_DENOMINATOR.toNat = 64 := by decide
   have flagBound (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) {deltas : Array Gwei × Array Gwei}
