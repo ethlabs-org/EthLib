@@ -8,11 +8,12 @@ These cases pin rules of the PQ ring specification (`pq-fast/gloas-min-ring-v2`)
 `general/pq/xmss/verify/` pins the reserved leaves of `xmss_verify`.
 A leaf below `XMSS_RESERVED_LEAVES` = 2^15 = 32,768 signs only the messages of system contracts, so no signature at such a leaf is accepted.
 
-- `verify_leaf_0` and `verify_leaf_32767` hold valid signatures at reserved leaves, and the output is `false`.
+- `verify_leaf_32256` and `verify_leaf_32767` hold valid signatures at reserved leaves, and the output is `false`.
 - `verify_leaf_32768` holds a valid signature at the first leaf that is not reserved, and the output is `true`.
 - `verify_leaf_32768_wrong_message` holds the same signature over another message, and the output is `false`, so at that leaf the signature still decides.
 
-Each `data.yaml` has an `input` with a 32-byte `pubkey`, a 32-byte `message` and a 2404-byte `signature`, in hex, and the boolean `output` of `xmss_verify`.
+Each `data.yaml` holds a 36-byte `pubkey`, a 36-byte `message` and a 1894-byte `signature` in hex.
+It also holds the boolean `output` of `xmss_verify`.
 The leaf of a signature is its first four bytes, little-endian.
 
 `minimal/pq/epoch_processing/attesting_set_update/` pins core entry in `update_core`.
@@ -72,7 +73,8 @@ The withdrawal cases follow `test_builder_withdrawable_with_queue_longer_than_a_
 
 - Repository: [`ethlabs-org/consensus-specs`](https://github.com/ethlabs-org/consensus-specs)
 - Branch: `pq-fast/gloas-min-ring-v2`
-- Commit: `d1489dc92eec10e29cee6a36396e52656879ae1b`
+- Commit: `f90eeb4c2df145e83f3a1eba5ed2a069cece2c55`
+- leanXMSS: `py-lean-pq` `0.23.0b3`, a beta that uses pruned keys in these tests.
 
 In a checkout of that commit, link the generator in as a test package, build the specification and run the tests.
 Below, `$ETHLIB` is the root of an EthLib checkout and `$OUT` an empty directory.
