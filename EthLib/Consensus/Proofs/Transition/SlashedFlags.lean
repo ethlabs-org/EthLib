@@ -90,10 +90,9 @@ private theorem slashFlags_epochLaws :
   ptcWindow _ _ := slashFlags_of_validators
   -- From PQ, booking churn writes only the two consolidation fields.
   bookConsolidation _ _ _ _ _ _ _ _ _ := slashFlags_of_validators
-  -- From PQ, the attester record writes touch only the attester records.
-  recordsPush _ _ _ := slashFlags_of_validators
-  recordsPrune _ _ _ _ := slashFlags_of_validators
-  recordsSet _ _ _ _ := slashFlags_of_validators
+  -- From PQ, the attesting set writes touch only the entry balance and the attesting sets.
+  coreEntryBalance _ _ := slashFlags_of_validators
+  attestingSets _ _ := slashFlags_of_validators
   -- From PQ, the expiry writes only the preregistrations.
   preregistrationExpiry _ _ := slashFlags_of_validators
   -- From PQ, registering the key of a deposit writes only the PQ registrations.
@@ -123,9 +122,6 @@ private theorem slashFlags_processEpoch {config : Config} {checks : SignatureChe
     split at edge
     · exact slashFlags_epochLaws.processPendingConsolidations edge
     · exact edge ▸ fun _ => rfl
-  -- From PQ the seat pass writes activation and exit epochs, never a flag.
-  case seats =>
-    exact slashFlags_epochLaws.epochEdge (stage := .seats) ⟨nofun, nofun, nofun, nofun⟩ ok
   all_goals
     exact slashFlags_of_validators
       (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩))

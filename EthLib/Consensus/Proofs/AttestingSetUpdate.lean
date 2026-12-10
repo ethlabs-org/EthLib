@@ -179,14 +179,26 @@ theorem mem_of_getCoreEntrants {state : BeaconState preset fork}
     exact inside
   · cases step
 
-/-- `enterCore` adds the entrant to the full core less its lowest-balance validator. -/
+/-- `enterCore` adds the entrant to the core.
+
+With a free seat (`core.length < CORE_SIZE`) it inserts the entrant.
+
+Otherwise `getLowestBalanceCoreValidator` selects `lowest`, which the entrant replaces. -/
 theorem enterCore_eq {state : BeaconState preset fork} {core core' : List ValidatorIndex}
-    {index : ValidatorIndex} (computed : enterCore state core index = .ok core') :
-    ∃ lowest, core' = (core.erase lowest).insert index := by
+    {index : ValidatorIndex} (computed : enterCore config state core index = .ok core') :
+    (core.length < config.CORE_SIZE.toNat ∧ core' = core.insert index) ∨
+      (config.CORE_SIZE.toNat ≤ core.length ∧ ∃ lowest,
+        getLowestBalanceCoreValidator state core = .ok lowest ∧
+          core' = (core.erase lowest).insert index) := by
   unfold enterCore at computed
-  obtain ⟨lowest, -, computed⟩ := bind_ok_iff.mp computed
+  split at computed
+  · rename_i free
+    simp only [pure, Except.pure, Except.ok.injEq] at computed
+    exact .inl ⟨free, computed.symm⟩
+  rename_i full
+  obtain ⟨lowest, lowestOk, computed⟩ := bind_ok_iff.mp computed
   simp only [pure, Except.pure, Except.ok.injEq] at computed
-  exact ⟨lowest, computed.symm⟩
+  exact .inr ⟨Nat.le_of_not_lt full, lowest, lowestOk, computed.symm⟩
 
 /-- A core with no repeat, of candidates, stays so through the entry loop over candidates. -/
 theorem admitEntrants_core {state : BeaconState preset fork} {candidates : List ValidatorIndex} :
@@ -202,12 +214,6 @@ theorem admitEntrants_core {state : BeaconState preset fork} {candidates : List 
     have candidate := entrants index (List.mem_cons_self ..)
     have rest := fun i member => entrants i (List.mem_cons_of_mem _ member)
     simp only [admitEntrants] at computed
-    split at computed
-    · -- A free seat takes the entrant at no charge.
-      refine admitEntrants_core nodup.insert (fun i member => ?_) rest computed
-      rcases List.mem_insert_iff.mp member with rfl | old
-      · exact candidate
-      · exact inside i old
     simp only [bind, Except.bind] at computed
     split at computed
     · cases computed
@@ -222,11 +228,17 @@ theorem admitEntrants_core {state : BeaconState preset fork} {candidates : List 
     split at computed
     · cases computed
     rename_i entered enteredOk
-    obtain ⟨lowest, rfl⟩ := enterCore_eq enteredOk
-    refine admitEntrants_core (nodup.erase lowest).insert (fun i member => ?_) rest computed
-    rcases List.mem_insert_iff.mp member with rfl | old
-    · exact candidate
-    · exact inside i (List.mem_of_mem_erase old)
+    rcases enterCore_eq enteredOk with ⟨-, rfl⟩ | ⟨-, lowest, -, rfl⟩
+    · -- A free seat takes the entrant.
+      refine admitEntrants_core nodup.insert (fun i member => ?_) rest computed
+      rcases List.mem_insert_iff.mp member with rfl | old
+      · exact candidate
+      · exact inside i old
+    · -- The entrant replaces the lowest-balance validator.
+      refine admitEntrants_core (nodup.erase lowest).insert (fun i member => ?_) rest computed
+      rcases List.mem_insert_iff.mp member with rfl | old
+      · exact candidate
+      · exact inside i (List.mem_of_mem_erase old)
 
 /-- `updateCore` writes only `coreEntryBalance`, and returns a core of candidates with no repeat.
 -/
@@ -238,6 +250,7 @@ theorem updateCore_spec {state after : BeaconState preset fork} {pq : .pq ≤ fo
   unfold updateCore at computed
   obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨previous, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨departed, -, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨leak, -, computed⟩ := bind_ok_iff.mp computed
   -- The previous core, cut to the candidates, without repeats.
   have kept : ∀ index ∈ (previous.core.data.toList.filter (candidates.contains ·)).eraseDups,
@@ -248,6 +261,7 @@ theorem updateCore_spec {state after : BeaconState preset fork} {pq : .pq ≤ fo
     simp only [Bool.false_eq_true, ↓reduceIte] at computed
     obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
     obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
     obtain ⟨entrants, entrantsOk, computed⟩ := bind_ok_iff.mp computed
     obtain ⟨⟨admitted, kept'⟩, pairOk, computed⟩ := bind_ok_iff.mp computed
     simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
@@ -256,11 +270,306 @@ theorem updateCore_spec {state after : BeaconState preset fork} {pq : .pq ≤ fo
       (mem_of_getCoreEntrants entrantsOk) pairOk
     exact ⟨⟨kept', rfl⟩, (List.mergeSort_perm _ _).nodup_iff.mpr nodup,
       fun index member => inside index ((List.mergeSort_perm _ _).mem_iff.mp member)⟩
-  · -- During a leak no validator enters, and the budget resets.
-    simp only [↓reduceIte, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+  · -- During a leak no validator enters, and the budget gains the departed balance.
+    simp only [↓reduceIte] at computed
+    obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
     obtain ⟨rfl, rfl⟩ := computed
-    exact ⟨⟨0, rfl⟩, (List.mergeSort_perm _ _).nodup_iff.mpr (nodup_eraseDups _),
+    exact ⟨⟨_, rfl⟩, (List.mergeSort_perm _ _).nodup_iff.mpr (nodup_eraseDups _),
       fun index member => kept index ((List.mergeSort_perm _ _).mem_iff.mp member)⟩
+
+/-! ## The entry budget
+
+At spec b46f3d41e every entrant is charged to the entry budget.
+
+That holds for an entrant into a free seat and for one in place of the lowest-balance validator.
+
+`admitEntrants_budget` gives the trace of the entry loop: what it admits, in order, and its stop.
+
+`updateCore_budget` gives the reads of `updateCore` and the budget it starts the loop with.
+
+During an inactivity leak nothing enters, and `core_entry_balance` gains what left.
+
+Since spec 56c37e91b it gains at most up to `MAX_EFFECTIVE_BALANCE_PQ`.
+
+The bound over a window of updates, and the weak subjectivity period it gives, are R4's (r716).
+-/
+
+/-- The sum of the second components of a list of pairs, on natural numbers. -/
+def coreBalanceSum (entered : List (ValidatorIndex × Gwei)) : Nat :=
+  (entered.map (·.2.toNat)).sum
+
+/-- A run of successful admission steps of the entry loop.
+
+`AdmitSteps config state core budget entered reached remaining` admits `entered` in order.
+
+It takes the core from `core` to `reached`, and the budget from `budget` to `remaining`.
+
+Each step checks `canEnterCore` and a balance within the budget left.
+
+It then enters the core and subtracts the balance, as `admitEntrants` does for an admitted entrant.
+-/
+inductive AdmitSteps (config : Config) (state : BeaconState preset fork) :
+    List ValidatorIndex → Gwei → List (ValidatorIndex × Gwei) → List ValidatorIndex → Gwei → Prop
+  | nil (core : List ValidatorIndex) (budget : Gwei) :
+      AdmitSteps config state core budget [] core budget
+  | cons {core next reached : List ValidatorIndex} {budget remaining balance : Gwei}
+      {index : ValidatorIndex} {rest : List (ValidatorIndex × Gwei)}
+      (admitted : canEnterCore config state core index = .ok true)
+      (balanceOk : effectiveBalanceAt state index = .ok balance)
+      (fits : balance.toNat ≤ budget.toNat)
+      (entered : enterCore config state core index = .ok next)
+      (steps : AdmitSteps config state next (budget - balance) rest reached remaining) :
+      AdmitSteps config state core budget ((index, balance) :: rest) reached remaining
+
+/-- Admission steps spend exactly the balances they admit. -/
+theorem AdmitSteps.budget_eq {state : BeaconState preset fork}
+    {core reached : List ValidatorIndex} {budget remaining : Gwei}
+    {entered : List (ValidatorIndex × Gwei)}
+    (steps : AdmitSteps config state core budget entered reached remaining) :
+    remaining.toNat + (entered.map (·.2.toNat)).sum = budget.toNat := by
+  induction steps with
+  | nil => simp
+  | cons _ _ fits _ _ ih =>
+    rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr fits)] at ih
+    simp only [List.map_cons, List.sum_cons]
+    omega
+
+/-- Every member of the core that admission steps reach was in the starting core, or admitted. -/
+theorem AdmitSteps.members {state : BeaconState preset fork}
+    {core reached : List ValidatorIndex} {budget remaining : Gwei}
+    {entered : List (ValidatorIndex × Gwei)}
+    (steps : AdmitSteps config state core budget entered reached remaining) :
+    ∀ index ∈ reached, index ∈ core ∨ ∃ p ∈ entered, p.1 = index := by
+  induction steps with
+  | nil => exact fun index member => .inl member
+  | @cons core next reached budget remaining balance index rest _ _ _ entered _ ih =>
+    intro i member
+    rcases ih i member with old | ⟨p, inRest, rfl⟩
+    · rcases enterCore_eq entered with ⟨-, rfl⟩ | ⟨-, lowest, -, rfl⟩
+      · rcases List.mem_insert_iff.mp old with rfl | old
+        · exact .inr ⟨(i, balance), List.mem_cons_self .., rfl⟩
+        · exact .inl old
+      · rcases List.mem_insert_iff.mp old with rfl | old
+        · exact .inr ⟨(i, balance), List.mem_cons_self .., rfl⟩
+        · exact .inl (List.mem_of_mem_erase old)
+    · exact .inr ⟨p, List.mem_cons_of_mem _ inRest, rfl⟩
+
+/-- The trace of the entry loop.
+
+It admits a prefix `entered` of the entrants, by successful admission steps (`AdmitSteps`).
+
+Those steps take its core and budget to `reached` and `remaining`.
+
+It returns `reached`, and stops in one of three ways, at the first entrant it does not admit:
+- the entrants run out, and it keeps 0;
+- that entrant cannot enter `reached` (`break`), and it keeps 0;
+- that entrant can enter `reached`, but its balance exceeds `remaining`; it keeps `remaining`. -/
+theorem admitEntrants_budget {state : BeaconState preset fork} :
+    ∀ {core entrants core' : List ValidatorIndex} {budget kept : Gwei},
+      admitEntrants config state core entrants budget = .ok (core', kept) →
+      ∃ (entered : List (ValidatorIndex × Gwei)) (remaining : Gwei),
+        entered.map (·.1) = entrants.take entered.length ∧
+        AdmitSteps config state core budget entered core' remaining ∧
+        ((entered.length = entrants.length ∧ kept = 0) ∨
+          (∃ head, entrants[entered.length]? = some head ∧
+            canEnterCore config state core' head = .ok false ∧ kept = 0) ∨
+          (∃ head balance, entrants[entered.length]? = some head ∧
+            canEnterCore config state core' head = .ok true ∧
+            effectiveBalanceAt state head = .ok balance ∧
+            remaining.toNat < balance.toNat ∧ kept = remaining))
+  | core, [], core', budget, kept, computed => by
+    simp only [admitEntrants, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+    obtain ⟨rfl, rfl⟩ := computed
+    exact ⟨[], budget, rfl, .nil core budget, .inl ⟨rfl, rfl⟩⟩
+  | core, index :: rest, core', budget, kept, computed => by
+    simp only [admitEntrants, bind, Except.bind] at computed
+    split at computed
+    · cases computed
+    rename_i admitted admittedOk
+    split at computed
+    · -- The entrant cannot enter the core: the loop breaks and keeps 0.
+      rename_i blocked
+      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+      obtain ⟨rfl, rfl⟩ := computed
+      have no : admitted = false := by simpa using blocked
+      exact ⟨[], budget, rfl, .nil core budget, .inr (.inl ⟨index, rfl, no ▸ admittedOk, rfl⟩)⟩
+    rename_i allowed
+    have yes : admitted = true := by simpa using allowed
+    subst yes
+    split at computed
+    · cases computed
+    rename_i balance balanceOk
+    split at computed
+    · -- The entrant waits, and the loop keeps the whole budget, which is below its balance.
+      rename_i waits
+      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+      obtain ⟨rfl, rfl⟩ := computed
+      exact ⟨[], budget, rfl, .nil core budget, .inr (.inr ⟨index, balance, rfl, admittedOk,
+        balanceOk, UInt64.lt_iff_toNat_lt.mp waits, rfl⟩)⟩
+    rename_i fits
+    split at computed
+    · cases computed
+    rename_i next nextOk
+    -- The entrant enters, and the rest of the loop runs on what is left of the budget.
+    have le : balance.toNat ≤ budget.toNat :=
+      Nat.le_of_not_lt fun lt => fits (UInt64.lt_iff_toNat_lt.mpr lt)
+    obtain ⟨more, remaining, morePrefix, moreSteps, stop⟩ := admitEntrants_budget computed
+    refine ⟨(index, balance) :: more, remaining, by simp [morePrefix],
+      .cons admittedOk balanceOk le nextOk moreSteps, ?_⟩
+    simp only [List.length_cons, List.getElem?_cons_succ]
+    rcases stop with ⟨length, zero⟩ | blocked | waits
+    · exact .inl ⟨by omega, zero⟩
+    · exact .inr (.inl blocked)
+    · exact .inr (.inr waits)
+
+/-- What the entry loop admits, plus the budget it keeps, is at most its budget.
+
+Every member of the core it returns was in the core it starts from, or was admitted. -/
+theorem admitEntrants_le {state : BeaconState preset fork}
+    {core entrants core' : List ValidatorIndex} {budget kept : Gwei}
+    (computed : admitEntrants config state core entrants budget = .ok (core', kept)) :
+    ∃ entered : List (ValidatorIndex × Gwei),
+      (∀ index ∈ core', index ∈ core ∨ ∃ p ∈ entered, p.1 = index) ∧
+      kept.toNat + coreBalanceSum entered ≤ budget.toNat := by
+  obtain ⟨entered, remaining, -, steps, stop⟩ := admitEntrants_budget computed
+  have spent := steps.budget_eq
+  refine ⟨entered, steps.members, ?_⟩
+  unfold coreBalanceSum
+  rcases stop with ⟨-, rfl⟩ | ⟨-, -, -, rfl⟩ | ⟨-, -, -, -, -, -, rfl⟩
+  · simp only [show (0 : Gwei).toNat = 0 from rfl]
+    omega
+  · simp only [show (0 : Gwei).toNat = 0 from rfl]
+    omega
+  · omega
+
+/-- The checked sum of the effective balances of a list, from a start, lists each balance. -/
+theorem foldlM_effectiveBalance_ok {state : BeaconState preset fork} :
+    ∀ {indices : List ValidatorIndex} {start total : Gwei},
+      indices.foldlM (fun sum index => do
+          liftArith (addChecked sum (← effectiveBalanceAt state index))) start = .ok total →
+      ∃ balances : List (ValidatorIndex × Gwei),
+        balances.map (·.1) = indices ∧
+        (∀ p ∈ balances, effectiveBalanceAt state p.1 = .ok p.2) ∧
+        total.toNat = start.toNat + coreBalanceSum balances
+  | [], start, total, computed => by
+    simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at computed
+    exact ⟨[], rfl, by simp, by simp [coreBalanceSum, computed]⟩
+  | index :: rest, start, total, computed => by
+    simp only [List.foldlM_cons, bind, Except.bind] at computed
+    split at computed
+    · cases computed
+    rename_i next nextOk
+    split at nextOk
+    · cases nextOk
+    rename_i balance balanceOk
+    unfold liftArith Except.mapError at nextOk
+    split at nextOk
+    · cases nextOk
+    rename_i value valueOk
+    cases nextOk
+    obtain ⟨balances, names, valid, sum⟩ := foldlM_effectiveBalance_ok computed
+    have step := addChecked_ok_iff.mp valueOk
+    refine ⟨(index, balance) :: balances, by simp [names], fun p member => ?_, ?_⟩
+    · rcases List.mem_cons.mp member with rfl | member
+      · exact balanceOk
+      · exact valid p member
+    · simp only [coreBalanceSum, List.map_cons, List.sum_cons] at sum ⊢
+      omega
+
+/-- The reads of one `updateCore`, and the budget it starts the entry loop with.
+
+It reads the previous epoch and the set stored for it.
+
+`kept` is the previous core cut to the candidates.
+
+`left` lists the core validators that are no longer candidates, with their effective balances.
+
+The leak test decides the arm:
+- `.ok true`: nothing enters, the core is `kept`, and `coreEntryBalance` gains what left.
+  Since spec 56c37e91b the gain stops at `MAX_EFFECTIVE_BALANCE_PQ`;
+- `.ok false`: the entry loop runs on the entrants and writes the budget it keeps.
+  It starts from the old `coreEntryBalance`, plus the churn, plus what left. -/
+theorem updateCore_budget {state after : BeaconState preset fork} {pq : .pq ≤ fork}
+    {epoch : Epoch} {candidates core : List ValidatorIndex}
+    (computed : updateCore config state pq epoch candidates = .ok (after, core)) :
+    ∃ (previousEpoch : Epoch) (previousSet : AttestingSet preset)
+      (left : List (ValidatorIndex × Gwei)),
+      liftArith (subChecked epoch 1) = .ok previousEpoch ∧
+      getAttestingSet state pq previousEpoch = .ok previousSet ∧
+      left.map (·.1) = (previousSet.core.data.toList.filter
+        (!((previousSet.core.data.toList.filter (candidates.contains ·)).eraseDups).contains ·)
+        ).eraseDups ∧
+      (∀ p ∈ left, effectiveBalanceAt state p.1 = .ok p.2) ∧
+      ((inInactivityLeak state = .ok true ∧
+          core = ((previousSet.core.data.toList.filter (candidates.contains ·)).eraseDups
+            ).mergeSort ∧
+          (after.coreEntryBalance pq).toNat =
+            min ((state.coreEntryBalance pq).toNat + coreBalanceSum left)
+              preset.MAX_EFFECTIVE_BALANCE_PQ.toNat) ∨
+        (inInactivityLeak state = .ok false ∧
+          ∃ (churn budget : Gwei) (entrants admitted : List ValidatorIndex),
+            getCoreEntryChurnLimit config state = .ok churn ∧
+            budget.toNat = (state.coreEntryBalance pq).toNat + churn.toNat + coreBalanceSum left ∧
+            getCoreEntrants state ((previousSet.core.data.toList.filter
+              (candidates.contains ·)).eraseDups) candidates = .ok entrants ∧
+            admitEntrants config state ((previousSet.core.data.toList.filter
+              (candidates.contains ·)).eraseDups) entrants budget =
+              .ok (admitted, after.coreEntryBalance pq) ∧
+            core = admitted.mergeSort)) := by
+  unfold updateCore at computed
+  obtain ⟨previousEpoch, previousEpochOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨set, setOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨departed, departedOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨left, names, leftValid, departedSum⟩ := foldlM_effectiveBalance_ok departedOk
+  simp only [Nat.zero_add, show (0 : Gwei).toNat = 0 from rfl] at departedSum
+  obtain ⟨leak, leakOk, computed⟩ := bind_ok_iff.mp computed
+  refine ⟨previousEpoch, set, left, previousEpochOk, setOk, names, leftValid, ?_⟩
+  cases leak
+  · -- Out of a leak the entrants are charged to the whole budget.
+    simp only [Bool.false_eq_true, ↓reduceIte] at computed
+    obtain ⟨churn, churnOk, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨withChurn, withChurnOk, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨budget, budgetOk, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨entrants, entrantsOk, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨⟨admitted, kept⟩, pairOk, computed⟩ := bind_ok_iff.mp computed
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+    obtain ⟨rfl, rfl⟩ := computed
+    unfold liftArith Except.mapError at withChurnOk budgetOk
+    split at withChurnOk
+    · cases withChurnOk
+    rename_i withChurnValue withChurnValueOk
+    cases withChurnOk
+    split at budgetOk
+    · cases budgetOk
+    rename_i budgetValue budgetValueOk
+    cases budgetOk
+    have first := (addChecked_ok_iff.mp withChurnValueOk).2
+    have second := (addChecked_ok_iff.mp budgetValueOk).2
+    exact .inr ⟨leakOk, churn, budget, entrants, admitted, churnOk, by omega, entrantsOk,
+      pairOk, rfl⟩
+  · -- During a leak nothing enters, and the budget gains what left.
+    simp only [↓reduceIte] at computed
+    obtain ⟨kept, keptOk, computed⟩ := bind_ok_iff.mp computed
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+    obtain ⟨rfl, rfl⟩ := computed
+    unfold liftArith Except.mapError at keptOk
+    split at keptOk
+    · cases keptOk
+    rename_i value valueOk
+    obtain rfl := Except.ok.inj keptOk
+    refine .inl ⟨leakOk, rfl, ?_⟩
+    have sum := (addChecked_ok_iff.mp valueOk).2
+    show (if value ≤ preset.MAX_EFFECTIVE_BALANCE_PQ then value
+      else preset.MAX_EFFECTIVE_BALANCE_PQ).toNat = _
+    by_cases le : value ≤ preset.MAX_EFFECTIVE_BALANCE_PQ
+    · have := UInt64.le_iff_toNat_le.mp le
+      simp only [le, ↓reduceIte]
+      omega
+    · have := UInt64.not_le.mp le
+      have := UInt64.lt_iff_toNat_lt.mp this
+      simp only [le, ↓reduceIte]
+      omega
 
 /-! ## The orbit -/
 
@@ -451,10 +760,6 @@ theorem processAttestingSetUpdate_spec {state after : BeaconState preset fork} {
   intro late read attestingSet readOk
   unfold getAttestingSet at readOk ⊢
   dsimp only at readOk ⊢
-  by_cases early : read < state.forkVersions.epoch
-  · simp only [early, ↓reduceIte] at readOk ⊢
-    exact .inr readOk
-  simp only [early, ↓reduceIte] at readOk ⊢
   by_cases same : epoch % preset.ATTESTING_SET_EPOCHS = read % preset.ATTESTING_SET_EPOCHS
   · -- The slot of the update epoch holds the written set, whose epoch must be the read.
     rw [show readCircular ring read = .ok written by

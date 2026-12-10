@@ -10,6 +10,7 @@ import EthLib.Consensus.Gossip.ProposerPreferences
 import EthLib.Consensus.Transition.Basic
 import EthLib.Consensus.Transition.Payload
 import EthLib.Consensus.Transition.Requests
+import EthLib.Consensus.Transition.Withdrawals
 
 /-!
 # Known answers through the compiled specification
@@ -163,28 +164,6 @@ def pqXmssVerify (root : System.FilePath) : IO Tally := do
     tally := tally.add case.toString ok
   return tally
 
-/-- The PQ pending-consolidation vectors of the minimal preset: a state before and after the step.
-
-The step must give the bytes of the state after it, from the bytes of the state before it.
--/
-def pqPendingConsolidations (root : System.FilePath) : IO Tally := do
-  let mut tally : Tally := {}
-  let dir := root / "tests/consensus/pq/minimal/pq/epoch_processing/pending_consolidations"
-  for case in ← caseDirs dir do
-    let pre ← IO.FS.readBinFile (case / "pre.ssz")
-    let post ← IO.FS.readBinFile (case / "post.ssz")
-    let ok := match Serialization.Ssz.SszType.deserialize
-        (Consensus.BeaconState Consensus.Preset.minimal .pq) pre with
-      | .error _ => false
-      | .ok state =>
-        match Consensus.processPendingConsolidations state (by decide) with
-        | .error _ => false
-        | .ok after => match Serialization.Ssz.SszType.serialize after with
-          | .ok bytes => bytes == post
-          | .error _ => false
-    tally := tally.add case.toString ok
-  return tally
-
 /-- The cases of one PQ signature check: a state, a signed object and the verdict.
 
 Each case directory holds `pre.ssz`, the signed object in `signed_<kind>.ssz` and a `data.yaml`
@@ -206,6 +185,66 @@ def pqSignatureCases (root : System.FilePath) (kind : String)
 /-- The PQ state of the minimal preset that a case holds, or none when it does not decode. -/
 def pqState (bytes : ByteArray) : Option (Consensus.BeaconState Consensus.Preset.minimal .pq) :=
   (Serialization.Ssz.SszType.deserialize _ bytes).toOption
+
+/-- The minimal configuration with the three values that an attesting set case overrides.
+
+`config.yaml` gives `CORE_SIZE`, `ORBIT_SIZE` and `CONSOLIDATION_CHURN_LIMIT_QUOTIENT`. -/
+def attestingSetConfig (yaml : String) : Option Consensus.Config := do
+  let core ← (← field yaml "CORE_SIZE").toNat?
+  let orbit ← (← field yaml "ORBIT_SIZE").toNat?
+  let quotient ← (← field yaml "CONSOLIDATION_CHURN_LIMIT_QUOTIENT").toNat?
+  return { Consensus.Config.minimal with
+    CORE_SIZE := core.toUInt64, ORBIT_SIZE := orbit.toUInt64,
+    CONSOLIDATION_CHURN_LIMIT_QUOTIENT := quotient.toUInt64 }
+
+/-- The PQ attesting set vectors of the minimal preset (pq-fast/gloas-min-ring b46f3d41e).
+
+Each case holds the state before and after `process_attesting_set_update`.
+
+It also holds the configuration values it overrides.
+
+The step must give the bytes of the state after it, from the bytes of the state before it. -/
+def pqAttestingSetUpdate (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  let dir := root / "tests/consensus/pq/minimal/pq/epoch_processing/attesting_set_update"
+  for case in ← caseDirs dir do
+    let pre ← IO.FS.readBinFile (case / "pre.ssz")
+    let post ← IO.FS.readBinFile (case / "post.ssz")
+    let yaml ← IO.FS.readFile (case / "config.yaml")
+    let ok := match attestingSetConfig yaml, pqState pre with
+      | some config, some state =>
+        match Consensus.processAttestingSetUpdate config state (by decide) with
+        | .error _ => false
+        | .ok after => match Serialization.Ssz.SszType.serialize after with
+          | .ok bytes => bytes == post
+          | .error _ => false
+      | _, _ => false
+    tally := tally.add case.toString ok
+  return tally
+
+/-- The PQ withdrawal vectors of the minimal preset (pq-fast/gloas-min-ring 41b45ffff).
+
+Each case holds the state before and after one `process_withdrawals`.
+
+The step must give the bytes of the state after it, from the bytes of the state before it. -/
+def pqWithdrawals (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  let dir := root / "tests/consensus/pq/minimal/pq/operations/withdrawals"
+  for case in ← caseDirs dir do
+    let pre ← IO.FS.readBinFile (case / "pre.ssz")
+    let post ← IO.FS.readBinFile (case / "post.ssz")
+    let ok := match pqState pre with
+      | some state =>
+        -- From Gloas the step takes no payload.
+        match Consensus.processWithdrawals state (by decide) fun before =>
+            absurd before (by decide) with
+        | .error _ => false
+        | .ok after => match Serialization.Ssz.SszType.serialize after with
+          | .ok bytes => bytes == post
+          | .error _ => false
+      | none => false
+    tally := tally.add case.toString ok
+  return tally
 
 /-- PQ `verify_execution_payload_envelope_signature`, with the real signature checks. -/
 def pqEnvelopeSignature (root : System.FilePath) : IO Tally :=
@@ -303,10 +342,10 @@ public def main (args : List String) : IO UInt32 := do
   let b ← KnownAnswers.report "sha256" (KnownAnswers.sha256 root)
   let c ← KnownAnswers.report "kzg-trusted-setup" KnownAnswers.kzgTrustedSetup
   let d ← KnownAnswers.report "pq-xmss-verify" (KnownAnswers.pqXmssVerify root)
-  let e ← KnownAnswers.report "pq-pending-consolidations"
-    (KnownAnswers.pqPendingConsolidations root)
+  let e ← KnownAnswers.report "pq-attesting-set-update" (KnownAnswers.pqAttestingSetUpdate root)
   let f ← KnownAnswers.report "pq-envelope-signature" (KnownAnswers.pqEnvelopeSignature root)
   let g ← KnownAnswers.report "pq-ptc-message-signature" (KnownAnswers.pqPtcMessageSignature root)
   let h ← KnownAnswers.report "pq-proposer-preferences-signature"
     (KnownAnswers.pqProposerPreferencesSignature root)
-  return if a && b && c && d && e && f && g && h then 0 else 1
+  let i ← KnownAnswers.report "pq-withdrawals" (KnownAnswers.pqWithdrawals root)
+  return if a && b && c && d && e && f && g && h && i then 0 else 1

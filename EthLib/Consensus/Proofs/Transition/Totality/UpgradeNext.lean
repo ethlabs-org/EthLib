@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.ForkBoundary
 public import EthLib.Consensus.Proofs.Transition.Totality.Upgrades
 public import EthLib.Consensus.Proofs.Transition.UpgradePqTotality
 public import EthLib.Consensus.Proofs.Transition.UpgradeMergeTotal
+public import EthLib.Consensus.Proofs.Transition.UpgradeAttestingSetsTotal
 import Std.Data.TreeSet.Lemmas
 
 /-!
@@ -38,58 +39,87 @@ private theorem mem_foldl_insert {α : Type} (key : α → Nat) :
       · exact .inl old
     · exact .inr ⟨y, List.mem_cons_of_mem _ inRest, rfl⟩
 
-/-- A loop that yields at every element of a list ends with no error. -/
-private theorem forIn_yield_ok {ε : Type} {xs : List Nat} {p : Nat → Prop} [DecidablePred p]
-    {e : Nat → ε} (all : ∀ x ∈ xs, p x) :
-    (forIn xs PUnit.unit fun x _ =>
-      if p x then (pure (ForInStep.yield PUnit.unit) : Except ε _)
-      else do throw (e x); pure (ForInStep.yield PUnit.unit)) = .ok PUnit.unit := by
-  induction xs with
-  | nil => rfl
-  | cons x rest ih =>
-    simp only [List.forIn_cons, all x List.mem_cons_self, ↓reduceIte]
-    exact ih fun y member => all y (List.mem_cons_of_mem _ member)
+/-- A bind in `Except` succeeds when its first step does and every continuation does. -/
+private theorem exists_ok_bind {α β ε : Type} {x : Except ε α} {g : α → Except ε β}
+    (first : ∃ a, x = .ok a) (rest : ∀ a, ∃ b, g a = .ok b) : ∃ b, (x >>= g) = .ok b := by
+  obtain ⟨a, rfl⟩ := first
+  exact rest a
 
-/-- The attester records of the PQ upgrade are computed when each registration names a validator.
--/
-theorem computeAttesterRecords_exists_ok {maxActive : UInt64} {pre : BeaconState preset .hegota}
-    (registered : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
-      r.validatorIndex.toNat < pre.validators.data.size) :
-    ∃ records, computeAttesterRecords maxActive pre = .ok records := by
-  have inside : ∀ index ∈ (pqRegisteredIndices pre).toList, index < pre.validators.data.size := by
-    intro index member
-    have held := Std.TreeSet.mem_toList.mp member
-    unfold pqRegisteredIndices at held
-    rw [← Array.foldl_toList] at held
-    rcases mem_foldl_insert (fun r : ValidatorPQRegistration => r.validatorIndex.toNat) _ ∅ index
-      held with empty | ⟨r, listed, rfl⟩
-    · simp at empty
-    · exact registered r (Array.mem_toList_iff.mp listed)
-  unfold computeAttesterRecords
-  simp only [Std.TreeSet.forIn_eq_forIn_toList]
-  rw [forIn_yield_ok inside]
-  exact ⟨_, rfl⟩
+/-- A map over a vector succeeds when the function succeeds on every entry. -/
+private theorem vector_mapM_exists_ok {α β ε : Type} {n : Nat} {f : α → Except ε β}
+    {xs : Vector α n} (each : ∀ x ∈ xs.toArray, ∃ y, f x = .ok y) :
+    ∃ ys, xs.mapM f = .ok ys := by
+  cases mapped : xs.mapM f with
+  | ok ys => exact ⟨ys, rfl⟩
+  | error e =>
+    have onArray : Vector.toArray <$> xs.mapM f = xs.toArray.mapM f := Vector.toArray_mapM
+    rw [mapped] at onArray
+    exact absurd onArray.symm (array_mapM_ne_error each)
+
+/-- The pending payments of the upgrade are computed when each nonzero payment names a builder. -/
+theorem computeBuilderPendingPayments_exists_ok {pre : BeaconState preset .hegota}
+    (named : ∀ payment ∈ (pre.builderPendingPayments (by decide)).elements.toArray,
+      payment.withdrawal.amount ≠ 0 →
+        payment.withdrawal.builderIndex.toNat < (pre.builders (by decide)).data.size) :
+    ∃ payments, computeBuilderPendingPayments pre = .ok payments := by
+  unfold computeBuilderPendingPayments
+  refine exists_ok_bind (vector_mapM_exists_ok fun payment member => ?_) fun _ => ⟨_, rfl⟩
+  by_cases zero : payment.withdrawal.amount = 0
+  · simp [zero, pure, Except.pure]
+  · have inside := named payment member zero
+    simp [zero, paymentBuilder, Array.getElem?_eq_getElem inside, bind, Except.bind, pure,
+      Except.pure]
+    split <;> exact ⟨_, rfl⟩
+
+/-- The pending withdrawals of the upgrade are computed when each nonzero payment names a builder
+and the payment quorum of the Heze state is computed. -/
+theorem computeBuilderPendingWithdrawals_exists_ok {pre : BeaconState preset .hegota}
+    (named : ∀ payment ∈ (pre.builderPendingPayments (by decide)).elements.toArray,
+      payment.withdrawal.amount ≠ 0 →
+        payment.withdrawal.builderIndex.toNat < (pre.builders (by decide)).data.size)
+    (quorum : ∃ q, getBuilderPaymentQuorumThreshold pre = .ok q) :
+    ∃ withdrawals, computeBuilderPendingWithdrawals pre = .ok withdrawals := by
+  obtain ⟨q, quorumOk⟩ := quorum
+  unfold computeBuilderPendingWithdrawals
+  refine exists_ok_bind ⟨q, by simp [liftAccessor, quorumOk, Except.mapError]⟩ fun _ => ?_
+  refine exists_ok_bind (filterMapM_ok_of_forall fun payment member => ?_) fun _ => ⟨_, rfl⟩
+  by_cases zero : payment.withdrawal.amount = 0
+  · simp [zero, pure, Except.pure]
+  · have inside := named payment (by simpa using member) zero
+    simp [zero, paymentBuilder, Array.getElem?_eq_getElem inside, bind, Except.bind, pure,
+      Except.pure]
 
 /-- The upgrade from Heze to PQ succeeds under its conditions.
 
 The forced exits add the unregistered delay to the current epoch.
 
-Every registration names a validator of the registry.
-
 The PQ payload committee is at most the one before.
+
+Each nonzero pending payment names a builder, and the payment quorum of the Heze state is
+computed, so the builder payments and withdrawals of the upgrade are computed.
+
+The attesting sets of the upgrade epoch and the next are computed on the upgraded state: their
+seeds exist, the registry fits the shuffle (the proposer draw at the upgrade epoch needs that too),
+a full core and orbit fit their lists, and the ring of sets has a positive length
+(`upgradeAttestingSets_exists_ok`).
 
 The proposers of the upgrade epoch and of the lookahead are drawable on the upgraded registry. -/
 theorem upgradeToPqMerged_exists_ok {pre : BeaconState preset .hegota}
     (delayRoom : (getCurrentEpoch pre).toNat +
       config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64)
-    (registered : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
-      r.validatorIndex.toNat < pre.validators.data.size)
     (ptc : preset.PTC_SIZE_PQ.toNat ≤ preset.PTC_SIZE.toNat)
     (seedRoom : (getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat +
       preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (slotRoom : ((getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64)
+    (named : ∀ payment ∈ (pre.builderPendingPayments (by decide)).elements.toArray,
+      payment.withdrawal.amount ≠ 0 →
+        payment.withdrawal.builderIndex.toNat < (pre.builders (by decide)).data.size)
+    (quorum : ∃ q, getBuilderPaymentQuorumThreshold pre = .ok q)
+    (nextRoom : (getCurrentEpoch pre).toNat + 1 + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat <
+      2 ^ 64)
+    (fits : AttestingSetFits preset config) (ring : preset.ATTESTING_SET_EPOCHS ≠ 0)
     (drawable : ∀ delay out, computeValidators delay pre = .ok out →
       ∀ post : BeaconState preset .pq, post.validators.data = out →
         post.randaoMixes.elements = pre.randaoMixes.elements →
@@ -100,29 +130,39 @@ theorem upgradeToPqMerged_exists_ok {pre : BeaconState preset .hegota}
     ∃ post, upgradeToPqMerged config pre = .ok post := by
   obtain ⟨out, outOk⟩ := computeValidators_exists_ok_of_lt (delay :=
     config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY) delayRoom
-  obtain ⟨records, recordsOk⟩ :=
-    computeAttesterRecords_exists_ok (maxActive := config.CORE_SIZE) registered
+  obtain ⟨payments, paymentsOk⟩ := computeBuilderPendingPayments_exists_ok named
+  obtain ⟨withdrawals, withdrawalsOk⟩ := computeBuilderPendingWithdrawals_exists_ok named quorum
   unfold upgradeToPqMerged
-  simp only [outOk, recordsOk, bind, Except.bind, ptc, ↓reduceDIte, pure, Except.pure]
-  -- The lookahead is drawn on the upgraded state.
+  simp only [outOk, paymentsOk, withdrawalsOk, bind, Except.bind, ptc, ↓reduceDIte, pure,
+    Except.pure]
+  -- The sets, then the lookahead, are computed on the upgraded state.
   --
-  -- That state keeps the slot, the mixes and the registrations.
+  -- That state keeps the slot, the mixes and the registrations, and writing the sets keeps them.
   have drawn : ∀ post : BeaconState preset .pq, post.slot = pre.slot →
       post.validators.data = out → post.randaoMixes.elements = pre.randaoMixes.elements →
       (post.validatorPqRegistrations (by decide)).data =
         (pre.validatorPqRegistrations (by decide)).data →
       ∃ next, (do
+        let post ← liftAccessor (upgradeAttestingSets config post)
         let l ← liftAccessor (initializeProposerLookahead post)
         return { post with proposerLookahead := fun _ => l } :
         Except TransitionError (BeaconState preset .pq)) = .ok next := by
     intro post slot validators mixes registrations
-    have epoch : getCurrentEpoch post = getCurrentEpoch pre := by
+    have epochPost : getCurrentEpoch post = getCurrentEpoch pre := by
       simp only [getCurrentEpoch, slot]
-    obtain ⟨l, ok⟩ := initializeProposerLookahead_ok (state := post)
+    obtain ⟨written, writtenOk⟩ := upgradeAttestingSets_exists_ok (config := config) (post := post)
+      (by rw [epochPost]; exact nextRoom) lookahead
+      (drawable _ out outOk post validators mixes registrations 0 (Nat.zero_le _)).few fits ring
+    have frame := upgradeAttestingSets_frame writtenOk
+    have epoch : getCurrentEpoch written = getCurrentEpoch pre := by
+      rw [frame]; simp only [getCurrentEpoch, slot]
+    obtain ⟨l, ok⟩ := initializeProposerLookahead_ok (state := written)
       (by rw [epoch]; exact seedRoom) lookahead (by rw [epoch]; exact slotRoom)
-      (by rw [epoch]; exact drawable _ out outOk post validators mixes registrations)
-    refine ⟨{ post with proposerLookahead := fun _ => l }, ?_⟩
-    simp only [liftAccessor, Except.mapError, ok, bind, Except.bind, pure, Except.pure]
+      (by
+        rw [epoch]
+        refine drawable _ out outOk written ?_ ?_ ?_ <;> rw [frame] <;> assumption)
+    refine ⟨{ written with proposerLookahead := fun _ => l }, ?_⟩
+    simp only [liftAccessor, Except.mapError, writtenOk, ok, bind, Except.bind, pure, Except.pure]
   exact drawn _ rfl rfl rfl rfl
 
 /-- The upgrade to PQ succeeds where the specification does.
@@ -148,9 +188,14 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (slotRoom : ((getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64)
+    (nextRoom : (getCurrentEpoch pre).toNat + 1 + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat <
+      2 ^ 64)
+    (fits : AttestingSetFits preset config) (ring : preset.ATTESTING_SET_EPOCHS ≠ 0)
     (merged : ∀ m, mergeConsolidationRegistrations pre = .ok m →
-      (∀ r ∈ (m.validatorPqRegistrations (by decide)).data,
-        r.validatorIndex.toNat < m.validators.data.size) ∧
+      (∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
+        payment.withdrawal.amount ≠ 0 →
+          payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size) ∧
+      (∃ q, getBuilderPaymentQuorumThreshold m = .ok q) ∧
       ∀ delay out, computeValidators delay m = .ok out →
         ∀ post : BeaconState preset .pq, post.validators.data = out →
           post.randaoMixes.elements = m.randaoMixes.elements →
@@ -164,14 +209,92 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
   obtain ⟨m, mergeOk⟩ := mergeConsolidationRegistrations_exists_ok slots increment stored matched
     room inRegistry supply
   have epoch := mergeConsolidationRegistrations_epoch mergeOk
-  obtain ⟨registered, drawable⟩ := merged m mergeOk
+  obtain ⟨named, quorum, drawable⟩ := merged m mergeOk
   obtain ⟨mid, upgraded⟩ := upgradeToPqMerged_exists_ok (pre := m) (by rw [epoch]; exact delayRoom)
-    registered ptc (by rw [epoch]; exact seedRoom) lookahead (by rw [epoch]; exact slotRoom)
-    (by rw [epoch]; exact drawable)
+    ptc (by rw [epoch]; exact seedRoom) lookahead (by rw [epoch]; exact slotRoom) named quorum
+    (by rw [epoch]; exact nextRoom) fits ring (by rw [epoch]; exact drawable)
   obtain ⟨post, restarted⟩ := restart m mid mergeOk upgraded
   refine ⟨post, ?_⟩
   unfold upgradeToPq
   simp only [mergeOk, liftAccessor, Except.mapError, bind, Except.bind, upgraded, restarted]
+
+/-- With a seed lookahead of one epoch or more, the seed room of the upgrade's lookahead gives the
+seed room of the epoch after the upgrade. -/
+theorem nextSeedRoom_of_lookahead {epoch : Epoch} (oneAhead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
+    (seedRoom : epoch.toNat + preset.MIN_SEED_LOOKAHEAD.toNat +
+      preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64) :
+    epoch.toNat + 1 + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64 := by
+  omega
+
+/-- The mainnet and minimal presets look one epoch ahead for seeds. -/
+theorem minSeedLookahead_pos_mainnet : 1 ≤ Preset.mainnet.MIN_SEED_LOOKAHEAD.toNat := by decide
+
+theorem minSeedLookahead_pos_minimal : 1 ≤ Preset.minimal.MIN_SEED_LOOKAHEAD.toNat := by decide
+
+/-- `upgradeToPq_exists_ok` without the seed room of the epoch after the upgrade, for a seed
+lookahead of one epoch or more, as on mainnet and minimal. -/
+theorem upgradeToPq_exists_ok_of_lookahead {pre : BeaconState preset .hegota}
+    (oneAhead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
+    (slots : preset.SLOTS_PER_EPOCH ≠ 0)
+    (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
+    (stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16)
+    (matched : BalancesMatch pre) (room : pre.validators.data.size ≤ 2 ^ 64)
+    (inRegistry : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
+      r.validatorIndex.toNat < pre.validators.data.size)
+    (supply : 2 * balanceSum pre < 2 ^ 64)
+    (delayRoom : (getCurrentEpoch pre).toNat +
+      config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64)
+    (ptc : preset.PTC_SIZE_PQ.toNat ≤ preset.PTC_SIZE.toNat)
+    (seedRoom : (getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat +
+      preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (slotRoom : ((getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) *
+      preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64)
+    (fits : AttestingSetFits preset config) (ring : preset.ATTESTING_SET_EPOCHS ≠ 0)
+    (merged : ∀ m, mergeConsolidationRegistrations pre = .ok m →
+      (∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
+        payment.withdrawal.amount ≠ 0 →
+          payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size) ∧
+      (∃ q, getBuilderPaymentQuorumThreshold m = .ok q) ∧
+      ∀ delay out, computeValidators delay m = .ok out →
+        ∀ post : BeaconState preset .pq, post.validators.data = out →
+          post.randaoMixes.elements = m.randaoMixes.elements →
+          (post.validatorPqRegistrations (by decide)).data =
+            (m.validatorPqRegistrations (by decide)).data →
+          ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
+            ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64))
+    (restart : ∀ m mid, mergeConsolidationRegistrations pre = .ok m →
+      upgradeToPqMerged config m = .ok mid → ∃ post, restartDepartureQueues config mid = .ok post) :
+    ∃ post, upgradeToPq config pre = .ok post :=
+  upgradeToPq_exists_ok slots increment stored matched room inRegistry supply delayRoom ptc
+    seedRoom lookahead slotRoom (nextSeedRoom_of_lookahead oneAhead seedRoom) fits ring merged
+    restart
+
+/-- The conditions of `upgradeToPq_exists_ok` on a Heze state that `UpgradeReady` does not give.
+
+`UpgradeReady` gives the registrations inside the registry, the payload committee bound and the
+three epoch bounds; `upgradeNext_exists_ok` takes the room for the unregistered delay on its own. -/
+def PqUpgradeTotal (config : Config) (pre : BeaconState preset .hegota) : Prop :=
+  preset.SLOTS_PER_EPOCH ≠ 0 ∧ preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0 ∧
+    preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16 ∧
+    BalancesMatch pre ∧ pre.validators.data.size ≤ 2 ^ 64 ∧
+    2 * balanceSum pre < 2 ^ 64 ∧
+    (getCurrentEpoch pre).toNat + 1 + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64 ∧
+    AttestingSetFits preset config ∧ preset.ATTESTING_SET_EPOCHS ≠ 0 ∧
+    (∀ m, mergeConsolidationRegistrations pre = .ok m →
+      (∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
+        payment.withdrawal.amount ≠ 0 →
+          payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size) ∧
+      (∃ q, getBuilderPaymentQuorumThreshold m = .ok q) ∧
+      ∀ delay out, computeValidators delay m = .ok out →
+        ∀ post : BeaconState preset .pq, post.validators.data = out →
+          post.randaoMixes.elements = m.randaoMixes.elements →
+          (post.validatorPqRegistrations (by decide)).data =
+            (m.validatorPqRegistrations (by decide)).data →
+          ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
+            ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)) ∧
+    ∀ m mid, mergeConsolidationRegistrations pre = .ok m →
+      upgradeToPqMerged config m = .ok mid → ∃ post, restartDepartureQueues config mid = .ok post
 
 /-- A registered index of a Heze state is the index of one of its registrations. -/
 theorem mem_pqRegisteredIndices {pre : BeaconState preset .hegota} {index : Nat}
@@ -185,24 +308,17 @@ theorem mem_pqRegisteredIndices {pre : BeaconState preset .hegota} {index : Nat}
   · simp at empty
   · exact ⟨r, Array.mem_toList_iff.mp listed, rfl⟩
 
-/-- The registered branch of PQ `compute_validators`, at spec 488ade24c.
+/-- The registered branch of PQ `compute_validators`, at spec 0272625d3 (WIP mirror of
+pq-fast/gloas-min-ring 0272625d3): a registered validator is unchanged by the upgrade. Its
+activation follows Heze's rule, as before the upgrade.
 
-It is a registered validator as the upgrade leaves it.
-
-It is active from the upgrade if its eligibility epoch is finalized (fork.md:112-117).
-
-Otherwise it keeps its epochs.
-
-The lookahead of the upgrade draws from these validators (fork.md:248-253).
+The lookahead of the upgrade draws from these validators.
 
 `computeValidators` applies it through `upgradePqValidator`.
 
 `computeValidators_registered` shows that the two agree.
 -/
-def computeRegisteredValidator (pre : BeaconState preset .hegota) (v : Validator) : Validator :=
-  if v.activationEligibilityEpoch ≤ pre.finalizedCheckpoint.epoch then
-    { v with activationEpoch := min v.activationEpoch (getCurrentEpoch pre) }
-  else v
+def computeRegisteredValidator (_pre : BeaconState preset .hegota) (v : Validator) : Validator := v
 
 /-- The upgrade to PQ leaves a registered validator as `computeRegisteredValidator` gives it. -/
 theorem computeValidators_registered {delay : Epoch} {pre : BeaconState preset .hegota}
@@ -301,6 +417,10 @@ theorem upgradeNext_exists_ok {forked : ForkedBeaconState preset}
     -- The upgrade to PQ adds the unregistered delay to the current epoch.
     (delayRoom : forked.fork = .hegota → (getCurrentEpoch forked.state).toNat +
       config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64)
+    -- The upgrade to PQ merges consolidation entries, computes the builder payments and the
+    -- attesting sets, and restarts the departure queues.
+    (pqTotal : ∀ pre : BeaconState preset .hegota, forked = ⟨.hegota, pre⟩ →
+      PqUpgradeTotal config pre)
     (ready : UpgradeReady forked) : ∃ next, upgradeNext config checks forked = .ok next := by
   obtain ⟨fork, pre⟩ := forked
   cases fork with
@@ -335,9 +455,12 @@ theorem upgradeNext_exists_ok {forked : ForkedBeaconState preset}
     exact ⟨⟨⟨.hegota, upgradeHezeFields config pre⟩, (by decide : Fork.glamsterdam < .hegota)⟩,
       by simp [upgradeNext, ok]⟩
   | hegota =>
-    obtain ⟨registered, ptc, seedRoom, look, slotRoom, drawable⟩ := ready
-    obtain ⟨post, ok⟩ := upgradeToPq_exists_ok (config := config) (delayRoom rfl) registered ptc
-      seedRoom look slotRoom drawable
+    obtain ⟨inRegistry, ptc, seedRoom, look, slotRoom, -⟩ := ready
+    obtain ⟨slots, increment, stored, matched, room, supply, nextRoom, fits, ring, merged,
+      restart⟩ := pqTotal pre rfl
+    obtain ⟨post, ok⟩ := upgradeToPq_exists_ok (config := config) slots increment stored matched
+      room inRegistry supply (delayRoom rfl) ptc seedRoom look slotRoom nextRoom fits ring merged
+      restart
     exact ⟨⟨⟨.pq, post⟩, (by decide : Fork.hegota < .pq)⟩, by simp [upgradeNext, ok]⟩
   | _ => exact ready.elim
 

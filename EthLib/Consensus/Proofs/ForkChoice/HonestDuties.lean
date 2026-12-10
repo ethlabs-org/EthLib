@@ -331,7 +331,7 @@ theorem getHead_anchor_of_epoch {config : Config} {store : Store preset fork}
   have tree : store.getFilteredNodeTree config = .ok [⟨anchorRoot, .pending⟩] := by
     rw [Store.getFilteredNodeTree, justified, Store.filterNodeTree]
     simp [children, viable, bind, Except.bind, pure, Except.pure]
-  have none : store.heaviestChild config store.justifiedTally [⟨anchorRoot, .pending⟩]
+  have none : store.heaviestChild config (store.justifiedTally config) [⟨anchorRoot, .pending⟩]
       ⟨anchorRoot, .pending⟩ = .ok none := by
     simp [Store.heaviestChild, children, chooseHeaviest, bind, Except.bind, pure, Except.pure]
   rw [Store.getHead, tree]
@@ -412,7 +412,8 @@ private theorem readsAttestation_firstSeat {config : Config} {store : Store pres
   refine ⟨indexed, ⟨store, state, targetOk, stateOk, indexedOk, ?_⟩, single⟩
   -- The validator sits in a committee, so it is in the registry, and every signature passes.
   obtain ⟨validator, found, -⟩ :=
-    (mem_getActiveValidatorIndices (BeaconState.registryWithinLimit_of_lt notGloas state)).mp
+    (mem_getActiveValidatorIndices (BeaconState.registryWithinLimit_of_lt notGloas state)
+      (AttestingSetsInRange.of_lt (Nat.lt_trans before (by decide)) state)).mp
       (mem_getActiveValidatorIndices_of_getBeaconCommittee committeeOk
         (member ▸ Array.getElem_mem seated))
   obtain ⟨domain, domainOk⟩ := computeDomain_total config DOMAIN_BEACON_ATTESTER

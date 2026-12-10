@@ -216,7 +216,8 @@ private theorem PendingWellFormed.of_processAttestation
     have beforeFulu : ¬.fusaka ≤ fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
     have active := mem_getActiveValidatorIndices_of_getBeaconProposerIndex beforeFulu proposerOk
     rw [registry.1]
-    exact lt_size_of_mem_getActiveValidatorIndices active
+    exact lt_size_of_mem_getActiveValidatorIndices
+      (AttestingSetsInRange.of_lt (Nat.lt_trans before (by decide)) state) active
   refine ⟨fun other member => ?_, fun other member => ?_⟩
   · rcases inPrevious other member with old | ⟨rfl, target⟩
     · obtain ⟨epoch, nonzero, proposer⟩ := previous other old
