@@ -837,6 +837,17 @@ theorem ForkedBuilderDebtCovered.processUpgrades (positive : preset.PaymentQuoru
     builderDebtCovered_upgradeToGloas (fun held upgraded => held.upgradeToHeze upgraded)
     (fun held upgraded => held.upgradeToPq positive upgraded) holds computed
 
+/-- One upgrade keeps each builder's debt covered. -/
+theorem ForkedBuilderDebtCovered.upgradeNext (positive : preset.PaymentQuorumPositive)
+    {pre : ForkedBeaconState preset}
+    {next : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (holds : ForkedBuilderDebtCovered pre)
+    (computed : Consensus.upgradeNext config checks pre = .ok next) :
+    ForkedBuilderDebtCovered next.val :=
+  upgradeNext_fromGloas (property := fun _ state gloas => BuilderDebtCovered state gloas)
+    builderDebtCovered_upgradeToGloas (fun held upgraded => held.upgradeToHeze upgraded)
+    (fun held upgraded => held.upgradeToPq positive upgraded) holds computed
+
 /-- With a positive quorum, one slot keeps each builder's debt covered, with its upgrades. -/
 theorem ForkedBuilderDebtCovered.advanceSlotAcross
     (positive : preset.PaymentQuorumPositive) {forked after : ForkedBeaconState preset}
