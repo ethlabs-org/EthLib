@@ -296,8 +296,54 @@ def updateUnrealizedCheckpoints (justified finalized : Checkpoint) : Store prese
   if store.unrealizedFinalizedCheckpoint.epoch < finalized.epoch then
     { store with unrealizedFinalizedCheckpoint := finalized } else store
 
+/-- The state of a block, advanced to the start of an epoch when the block is earlier. -/
+def blockStateAtEpoch (checks : SignatureChecks) (root : Root) (epoch : Epoch) :
+    Except ForkChoiceError (BeaconState preset fork) := do
+  -- Let `e` be the epoch.
+  --
+  -- The state after the block, advanced to slot `e * SLOTS_PER_EPOCH` when it is earlier.
+  let base ← store.blockState root
+  let start ← (computeStartSlotAtEpoch preset epoch).mapError .arith
+  if base.slot < start then (processSlots config checks base start).mapError .transition
+  else pure base
+
+/-- The state of a checkpoint: the state of its block, advanced to the start of its epoch. -/
+def computeCheckpointState (checks : SignatureChecks) (target : Checkpoint) :
+    Except ForkChoiceError (BeaconState preset fork) :=
+  -- The state of the checkpoint's block, advanced to the start of the checkpoint's epoch.
+  store.blockStateAtEpoch config checks target.root target.epoch
+
+/-- The store with the state of a checkpoint, unless it holds one already. -/
+def storeTargetCheckpointState (checks : SignatureChecks) (target : Checkpoint) :
+    Except ForkChoiceError (Store preset fork) := do
+  -- A checkpoint whose state the store holds keeps it.
+  if store.checkpointStates.contains target then return store
+  let state ← store.computeCheckpointState config checks target
+  return { store with checkpointStates := store.checkpointStates.insert target state }
+
+/-- PQ `update_checkpoints`, at spec [11946ee99].
+
+Each checkpoint of the store is replaced when the new one has a greater epoch.
+
+From PQ a newer justified checkpoint also stores its state, as `store_target_checkpoint_state` does.
+
+Before PQ it is `updateCheckpoints`.
+
+[11946ee99]: https://github.com/ethlabs-org/consensus-specs/blob/11946ee9953806d87d43d321ea09b286bea5178e/specs/_features/pq/fork-choice.md#modified-update_checkpoints
+-/
+def updateCheckpointsPq (checks : SignatureChecks) (justified finalized : Checkpoint) :
+    Except ForkChoiceError (Store preset fork) := do
+  let updated := store.updateCheckpoints justified finalized
+  -- An attestation with a target before the upgrade is rejected.
+  --
+  -- So it never stores the state of a justified checkpoint before the upgrade.
+  if .pq ≤ fork ∧ store.justifiedCheckpoint.epoch < justified.epoch then
+    updated.storeTargetCheckpointState config checks justified
+  else return updated
+
 /-- The store with the checkpoints that a block would reach at the end of its epoch. -/
-def computePulledUpTip (blockRoot : Root) : Except ForkChoiceError (Store preset fork) := do
+def computePulledUpTip (blockRoot : Root) (checks : SignatureChecks := .bls) :
+    Except ForkChoiceError (Store preset fork) := do
   -- The state after the block runs the justification and finalization of an epoch.
   let state ← store.blockState blockRoot
   let state ← (processJustificationAndFinalization state).mapError .transition
@@ -311,11 +357,21 @@ def computePulledUpTip (blockRoot : Root) : Except ForkChoiceError (Store preset
   -- A block of an epoch before the current epoch of the store also moves its checkpoints.
   let blockEpoch := computeEpochAtSlot preset (← store.block blockRoot).slot
   if blockEpoch < (← store.getCurrentStoreEpoch config) then
-    return store.updateCheckpoints state.currentJustifiedCheckpoint state.finalizedCheckpoint
+    return ← store.updateCheckpointsPq config checks state.currentJustifiedCheckpoint
+      state.finalizedCheckpoint
   return store
 
-/-- The store at a later time in the same or the next slot. -/
-def onTickPerSlot (timeMs : UInt64) : Except ForkChoiceError (Store preset fork) := do
+/-- The store at a later time in the same or the next slot.
+
+A store of one fork holds no state of an earlier fork.
+
+So PQ `on_tick_per_slot` at spec 11946ee99 upgrades nothing here.
+
+The upgrade of a store across the fork is not translated.
+
+The signature checks are those of the slots that a newer justified checkpoint processes from PQ. -/
+def onTickPerSlot (timeMs : UInt64) (checks : SignatureChecks := .bls) :
+    Except ForkChoiceError (Store preset fork) := do
   -- The slot before the tick is read, then the time of the store moves.
   let previousSlot ← store.getCurrentSlot config
   let store := { store with timeMs }
@@ -326,7 +382,7 @@ def onTickPerSlot (timeMs : UInt64) : Except ForkChoiceError (Store preset fork)
   -- A new slot that starts an epoch makes the unrealized checkpoints those of the store.
   if previousSlot < currentSlot ∧
       (← (computeSlotsSinceEpochStart preset currentSlot).mapError .arith) = 0 then
-    return store.updateCheckpoints store.unrealizedJustifiedCheckpoint
+    return ← store.updateCheckpointsPq config checks store.unrealizedJustifiedCheckpoint
       store.unrealizedFinalizedCheckpoint
   return store
 
@@ -342,26 +398,27 @@ def slotsBefore (slot : Slot) : Nat :=
 A tick that does not move the clock to a later slot is an error, so that the loop ends.
 
 That cannot happen, since the start of a slot falls in that slot. -/
-def catchUp (start : Store preset fork) (tickSlot : Slot) :
+def catchUp (start : Store preset fork) (tickSlot : Slot) (checks : SignatureChecks := .bls) :
     Except ForkChoiceError (Store preset fork) := do
   let current ← start.getCurrentSlot config
   -- While the current slot `c` is before the target, the store ticks at the start of `c + 1`.
   if current < tickSlot then
     let next ← (addChecked current 1).mapError .arith
     let nextTimeMs ← (computeTimeAtSlotMs config start.genesisTimeMs next).mapError .arith
-    let ticked ← start.onTickPerSlot config nextTimeMs
+    let ticked ← start.onTickPerSlot config nextTimeMs checks
     -- The loop runs as a recursion on the slots left, which each tick lowers.
     if _closer : ticked.slotsBefore config tickSlot < start.slotsBefore config tickSlot then
-      catchUp ticked tickSlot
+      catchUp ticked tickSlot checks
     else throw (.tickNotAdvancing current)
   else return start
 termination_by start.slotsBefore config tickSlot
 
 /-- The store at a time: each slot passed is ticked at its start, then the time is set. -/
-def onTick (timeMs : UInt64) : Except ForkChoiceError (Store preset fork) := do
+def onTick (timeMs : UInt64) (checks : SignatureChecks := .bls) :
+    Except ForkChoiceError (Store preset fork) := do
   -- The slot of the time, each slot before it ticked at its start, then the time itself.
   let tickSlot ← (computeSlotAtTimeMs config store.genesisTimeMs timeMs).mapError .arith
-  (← catchUp config store tickSlot).onTickPerSlot config timeMs
+  (← catchUp config store tickSlot checks).onTickPerSlot config timeMs checks
 
 /-- Check that the target of an attestation is in the current epoch or the one before. -/
 def validateTargetEpochAgainstCurrentTime (attestation : Attestation preset fork) :
@@ -396,10 +453,17 @@ def validatePayloadVote (gloas : .glamsterdam ≤ fork) (attestation : Attestati
 
 /-- Check that an attestation can count in the fork choice now.
 
-An attestation from a block skips the check of its epoch against the clock. -/
+An attestation from a block skips the check of its epoch against the clock.
+
+From PQ a target before the upgrade epoch is rejected.
+
+PQ `validate_on_attestation` at spec 11946ee99 asserts it, since no later block can include it. -/
 def validateOnAttestation (attestation : Attestation preset fork) (isFromBlock : Bool) :
     Except ForkChoiceError Unit := do
   let target := attestation.data.target
+  -- From PQ the target is at or after the upgrade epoch.
+  if .pq ≤ fork ∧ target.epoch < config.PQ_FORK_EPOCH then
+    throw (.targetBeforeUpgrade target.epoch config.PQ_FORK_EPOCH)
   -- From the wire, the target epoch is the current or the previous epoch of the store.
   unless isFromBlock do store.validateTargetEpochAgainstCurrentTime config attestation
   -- The target epoch is the epoch of the slot of the attestation.
@@ -421,31 +485,6 @@ def validateOnAttestation (attestation : Attestation preset fork) (isFromBlock :
   let due ← (addChecked attestation.data.slot 1).mapError .arith
   let currentSlot ← store.getCurrentSlot config
   if currentSlot < due then throw (.attestationNotYetDue attestation.data.slot currentSlot)
-
-/-- The state of a block, advanced to the start of an epoch when the block is earlier. -/
-def blockStateAtEpoch (checks : SignatureChecks) (root : Root) (epoch : Epoch) :
-    Except ForkChoiceError (BeaconState preset fork) := do
-  -- Let `e` be the epoch.
-  --
-  -- The state after the block, advanced to slot `e * SLOTS_PER_EPOCH` when it is earlier.
-  let base ← store.blockState root
-  let start ← (computeStartSlotAtEpoch preset epoch).mapError .arith
-  if base.slot < start then (processSlots config checks base start).mapError .transition
-  else pure base
-
-/-- The state of a checkpoint: the state of its block, advanced to the start of its epoch. -/
-def computeCheckpointState (checks : SignatureChecks) (target : Checkpoint) :
-    Except ForkChoiceError (BeaconState preset fork) :=
-  -- The state of the checkpoint's block, advanced to the start of the checkpoint's epoch.
-  store.blockStateAtEpoch config checks target.root target.epoch
-
-/-- The store with the state of a checkpoint, unless it holds one already. -/
-def storeTargetCheckpointState (checks : SignatureChecks) (target : Checkpoint) :
-    Except ForkChoiceError (Store preset fork) := do
-  -- A checkpoint whose state the store holds keeps it.
-  if store.checkpointStates.contains target then return store
-  let state ← store.computeCheckpointState config checks target
-  return { store with checkpointStates := store.checkpointStates.insert target state }
 
 /-- The store with the vote of an attestation as the latest vote of its validators.
 
@@ -756,8 +795,9 @@ def addBlock (checks : SignatureChecks) (sources : BlockSources preset fork)
   let store ← store.recordBlockTimeliness config blockRoot
   let store ← store.updateProposerBoostRoot config head.root blockRoot
   -- Then the checkpoints of its state, and those it would reach at the end of its epoch.
-  let store := store.updateCheckpoints state.currentJustifiedCheckpoint state.finalizedCheckpoint
-  store.computePulledUpTip config blockRoot
+  let store ← store.updateCheckpointsPq config checks state.currentJustifiedCheckpoint
+    state.finalizedCheckpoint
+  store.computePulledUpTip config blockRoot checks
 
 /-- The store after a signed block: a known block changes nothing, and a new one is added. -/
 def onBlock (checks : SignatureChecks) (sources : BlockSources preset fork)
