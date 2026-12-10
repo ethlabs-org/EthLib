@@ -585,10 +585,10 @@ private theorem advanceSlotsAcross_prefix {config : Config} {checks : SignatureC
 
 Those epoch ends are before PQ too, so it asks nothing. -/
 private theorem pqEpochSupplyOpen_of_lt_pq {config : Config} {checks : SignatureChecks}
-    {budget : Nat} {x : ForkedBeaconState preset} {count : Nat}
+    {budget extra : Nat} {x : ForkedBeaconState preset} {count : Nat}
     {advanced : BeaconState preset x.fork}
     (advancedOk : advanceSlotsAcross config checks count x = .ok ⟨x.fork, advanced⟩)
-    (before : x.fork < .pq) : PqEpochSupplyOpen config checks budget x count := by
+    (before : x.fork < .pq) : PqEpochSupplyOpen config checks budget extra x count := by
   intro steps below reached reachedOk _ _ _ pq
   have rest := advanceSlotsAcross_prefix (Nat.le_of_lt below) reachedOk advancedOk
   exact absurd (Nat.le_trans pq (fork_le_of_chainSteps rest)) (Nat.not_le_of_lt before)

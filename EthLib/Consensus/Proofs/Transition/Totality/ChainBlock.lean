@@ -182,7 +182,8 @@ theorem ChainHolds.of_advanceSlotsAcross {start : RunStart} {step : BlockStep}
     ∀ (count : Nat) {forked next : ForkedBeaconState preset},
       ChainHolds config start step budget startEpoch blocks forked.state →
       (forked.state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs →
-      SignersAtEnds config checks forked count → PqEpochSupplyOpen config checks budget forked count →
+      SignersAtEnds config checks forked count →
+      PqEpochSupplyOpen config checks budget step.epochOrbit forked count →
       -- An upgrade to PQ on the way needs the delays to fit, so only a run that reaches PQ does.
       (.pq ≤ next.fork → config.UpgradeDelayFits) →
       advanceSlotsAcross config checks count forked = .ok next →
@@ -649,11 +650,14 @@ private theorem ChainCharge.of_processBlock {fork : Fork} {engine : ExecutionEng
     omega
   have spentSlashed : (start.spend (blockSpend block.body)).slashed = start.slashed := rfl
   have spentRewards : (step.spend (blockSpend block.body)).rewards = step.rewards := rfl
+  have spentEpochOrbit : (step.spend (blockSpend block.body)).epochOrbit = step.epochOrbit := rfl
   refine ⟨by omega, by omega, ?_, ?_⟩
-  · simp only [epochEq, perIncrement, supplyEq, departed, departing, weightCapped, spentRewards]
+  · simp only [epochEq, perIncrement, supplyEq, departed, departing, weightCapped, spentRewards,
+    spentEpochOrbit]
     clear potentialBefore potential
     omega
-  · simp only [epochEq, perIncrement, supplyEq, departed, departing, weightCapped, spentRewards]
+  · simp only [epochEq, perIncrement, supplyEq, departed, departing, weightCapped, spentRewards,
+    spentEpochOrbit]
     clear supplyBefore supplied
     omega
 
@@ -781,7 +785,7 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
       (signed.message.slot.toNat - forked.state.slot.toNat))
     -- Open assumption: from PQ each such epoch keeps the supply and the potential within the
     -- issuance.
-    (pqOpen : PqEpochSupplyOpen config checks budget forked
+    (pqOpen : PqEpochSupplyOpen config checks budget step.epochOrbit forked
       (signed.message.slot.toNat - forked.state.slot.toNat))
     (computed :
       stateTransitionAcross config checks engine forked signed validateResult = .ok after) :
@@ -883,10 +887,13 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
     (448 * (step.rewards +
       preset.departureReward * departingAt advanced (getCurrentEpoch advanced).toNat))
   have issuanceLe := Nat.mul_le_mul_right (preset.epochIssuanceBeforeAltair budget) le
-  have split := Nat.mul_add ((getCurrentEpoch advanced).toNat - startEpoch) step.rewards
+  have split := Nat.mul_add ((getCurrentEpoch advanced).toNat - startEpoch)
+    (step.rewards + step.epochOrbit)
     (preset.epochIssuanceBeforeAltair budget)
-  have succ := Nat.succ_mul ((getCurrentEpoch advanced).toNat - startEpoch) step.rewards
-  have succ' := Nat.succ_mul ((getCurrentEpoch advanced).toNat - startEpoch + 1) step.rewards
+  have succ := Nat.succ_mul ((getCurrentEpoch advanced).toNat - startEpoch)
+    (step.rewards + step.epochOrbit)
+  have succ' := Nat.succ_mul ((getCurrentEpoch advanced).toNat - startEpoch + 1)
+    (step.rewards + step.epochOrbit)
   simp only [RunStart.spend, RunStart.afterChain, RunStart.afterBlocks, blockSpend, Nat.add_mul,
     Nat.one_mul] at capBudget supplyBefore
   have afterBounded := RunBounded.of_processBlock conditions covers raised ⟨depositsLe, loadLe⟩
@@ -920,7 +927,7 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
       (frame_processBlock blockOk).registryGrows
       (UInt64.le_of_eq (by simp only [getCurrentEpoch, afterSlot]))
       (activeKept_processBlock blockOk),
-    advancedHolds.setsCounted.of_kept (setsKept_processBlock blockOk)
+    advancedHolds.orbitSizes.kept (setsKept_processBlock blockOk)
       (frame_processBlock blockOk).registryGrows,
     RingHolds.window_eq (by rw [epochEq])
       (advancedHolds.ring.of_setsKept (setsKept_processBlock blockOk))⟩
@@ -1090,7 +1097,8 @@ private theorem slashingTurn_balanceRoom {start : RunStart} {step : BlockStep}
   have supplyEq : ((start.afterChain step (blocks + 1)
         ((getCurrentEpoch advanced).toNat - startEpoch)).spend step.reserve).supply =
       start.supply + (blocks + 1) * step.supply +
-        ((getCurrentEpoch advanced).toNat - startEpoch + 1) * step.rewards + step.departures +
+        ((getCurrentEpoch advanced).toNat - startEpoch + 1) * (step.rewards + step.epochOrbit) +
+        step.departures +
         step.cap + step.whistle + step.reserve.deposits := by
     simp only [RunStart.spend, RunStart.afterChain, RunStart.afterBlocks]
   have whistle := covers.whistle_le fork (slashedBalanceSum turn - slashedBalanceSum advanced)
@@ -1102,9 +1110,11 @@ private theorem slashingTurn_balanceRoom {start : RunStart} {step : BlockStep}
     (448 * (step.rewards +
       preset.departureReward * departingAt advanced (getCurrentEpoch advanced).toNat))
   simp only [RunStart.afterBlocks] at supplyBefore
-  have split := Nat.mul_add ((getCurrentEpoch advanced).toNat - startEpoch) step.rewards
+  have split := Nat.mul_add ((getCurrentEpoch advanced).toNat - startEpoch)
+    (step.rewards + step.epochOrbit)
     (preset.epochIssuanceBeforeAltair budget)
-  have succ := Nat.add_one_mul ((getCurrentEpoch advanced).toNat - startEpoch) step.rewards
+  have succ := Nat.add_one_mul ((getCurrentEpoch advanced).toNat - startEpoch)
+    (step.rewards + step.epochOrbit)
   have blocksSucc := Nat.add_one_mul blocks step.supply
   have budgetSupply := raisedRun.supply_le_budget
   have issuanceLe := Nat.mul_le_mul_right (preset.epochIssuanceBeforeAltair budget) le
@@ -1310,7 +1320,7 @@ theorem slashValidator_total_of_block [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
     -- The signers are within the active balance at each epoch end of the slots.
     (signers : SignersAtEnds config checks forked (block.slot.toNat - forked.state.slot.toNat))
     -- Open assumption: from PQ those epochs keep the supply and the potential within the issuance.
-    (pqOpen : PqEpochSupplyOpen config checks budget forked
+    (pqOpen : PqEpochSupplyOpen config checks budget step.epochOrbit forked
       (block.slot.toNat - forked.state.slot.toNat))
     {slashing : AttesterSlashing preset fork}
     (atJ : block.body.attesterSlashings.data.toList[j]? = some slashing)

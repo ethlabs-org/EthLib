@@ -180,11 +180,12 @@ theorem RunBounded.withSlot {config : Config} {start : RunStart} {budget elapsed
     holds.consolidations, holds.roots, holds.summaries, holds.depositChurn, holds.exitChurn,
     holds.consolidationChurn, holds.consolidationQueue, holds.slashed, holds.coreEntry⟩
 
-/-- One epoch keeps the bounds of a run, one epoch further on.
+/-- One epoch keeps the bounds of a run, one epoch further on, with the supply of the start raised
+by `extra`, what a PQ epoch may add beyond the issuance.
 
 The conditions of the bound on the supply must hold on the state before it. -/
 theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
-    {start : RunStart} {budget elapsed : Nat}
+    {start : RunStart} {budget elapsed extra : Nat}
     (holds : RunBounded config start budget elapsed state)
     -- The state before it must keep the invariant of the state transition.
     --
@@ -204,13 +205,11 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     --
     -- Only the supply step before PQ reads it.
     (signers : fork < .pq → SignersWithinActive state)
-    -- Open assumption, the PQ run supply bound: from PQ the epoch raises the supply by at most
-    -- the issuance of the budget.
-    --
-    -- Before PQ the signers prove it. From PQ no proof covers it yet: the orbit rewards can add
-    -- to the issuance, and r659's bound closes it only with an orbit-aware budget.
+    -- From PQ the epoch raises the supply by at most the issuance of the budget plus `extra`, which
+    -- covers the orbit rewards. Before PQ the signers bound it by the issuance alone.
     (pqSupply : .pq ≤ fork → balanceSum after + pendingDepositSum after ≤
-      balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget)
+      balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget +
+        extra)
     -- The current epoch plus one plus the seed lookahead must be at most the exit ceiling.
     (first : (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
       start.ceilingAt preset budget elapsed)
@@ -232,14 +231,15 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     -- attesting-set update keeps the core entry budget within the largest PQ effective balance.
     (caps : CapOrder preset) (capped : EffectiveBalancesCapped state)
     (computed : processEpoch config checks state = .ok after) :
-    RunBounded config start budget (elapsed + 1) after := by
+    RunBounded config { start with supply := start.supply + extra } budget (elapsed + 1) after := by
   have loadLe := processEpoch_registryLoad_le computed
   have effectiveLe := processEpoch_effectiveBalanceSum_le invariant aligned computed
   have supplyLe : balanceSum after + pendingDepositSum after ≤
-      balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget := by
+      balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget +
+        extra := by
     by_cases before : fork < .pq
-    · exact processEpoch_supply_le_of_signers within before increment perIncrement summed budgeted
-        sized resolved (signers before) computed
+    · exact (processEpoch_supply_le_of_signers within before increment perIncrement summed
+        budgeted sized resolved (signers before) computed).trans (Nat.le_add_right _ _)
     · exact pqSupply (Nat.le_of_not_lt before)
   have rootsLe := processEpoch_historicalRoots_size_le computed
   have slashedLe := processEpoch_slashedBalanceSum_le computed
@@ -250,7 +250,7 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
   have budgetLe : effectiveBalanceSum state ≤ budget := (le_max_right _ _).trans budgeted
   -- The supply grows by at most the issuance of the budget.
   have supplyAfter : balanceSum after + pendingDepositSum after ≤
-      start.supply + (elapsed + 1) * preset.epochIssuanceBeforeAltair budget := by
+      start.supply + extra + (elapsed + 1) * preset.epochIssuanceBeforeAltair budget := by
     have := holds.supply
     rw [Nat.add_mul, Nat.one_mul]
     omega
@@ -308,17 +308,26 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
   · exact (Nat.mul_le_mul_left _ loadLe).trans holds.load
   · intro altair score member
     have := processEpoch_scoreBound altair (holds.scores altair) computed score member
+    dsimp only
     rw [Nat.mul_add, Nat.mul_one]
     omega
   · -- No step of an epoch moves the end of the consolidation queue.
-    rw [congrFun (processEpoch_consolidation_eq computed).1 electra, ceilingStep]
+    --
+    -- The raised start has the ceiling of the start, since the ceiling does not read the supply.
+    have raisedStep : RunStart.ceilingAt preset { start with supply := start.supply + extra }
+        budget (elapsed + 1) =
+          start.ceilingAt preset budget elapsed + start.exitStep preset budget :=
+      ceilingStep
+    rw [congrFun (processEpoch_consolidation_eq computed).1 electra, raisedStep]
     have := holds.consolidations electra
     omega
   · have := holds.roots
+    dsimp only
     omega
   · intro capella
     have := processEpoch_historicalSummaries_size_le capella computed
     have := holds.summaries capella
+    dsimp only
     omega
   · -- The cap of each fork is one of the two churns that the bound takes the larger of.
     intro electra
@@ -329,6 +338,7 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
       · exact le_max_right _ _
     have := processEpoch_depositBalanceToConsume_le electra computed
     have := holds.depositChurn electra
+    dsimp only
     rw [Nat.add_mul, Nat.one_mul]
     omega
 

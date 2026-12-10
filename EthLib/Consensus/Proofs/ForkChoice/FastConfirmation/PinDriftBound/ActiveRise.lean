@@ -2063,7 +2063,7 @@ private theorem key_core_frozen_from (h : Setting config checks g split fin pull
           (Cr + (gc + (D * q + D))))
         (fun z member => by
           rcases onSharedOrTail member with inR | later
-          · have := Internal.capCeil_path (fromC.append tail) h.caps h.beforePq (Nat.le_refl _)
+          · have := Internal.capCeil_path (fromC.append tail) h.caps (Nat.le_refl _)
               v.toNat
               z inR
             omega
@@ -2438,7 +2438,7 @@ private theorem key_core_created (h : Setting config checks g split fin pulled a
   -- The kept arm bounds the key's gain rate, which is the rate that bound reads.
   classical
   by_cases absent : split.validators.data.size ≤ v.toNat
-  · have activated := Internal.activated_of_quorum h.countedIndexable h.beforePq voter
+  · have activated := Internal.activated_of_quorum h.countedIndexable (.of_lt h.beforePq _) voter
     have core := Internal.created_key_ceiling (events := events) (eventsF := eventsF) h tail fromFin
         tailC
       highC endEpochC replayedC activated absent
@@ -2708,8 +2708,8 @@ theorem stayingRiseCost_le (h : Setting config checks g split fin pulled anc cou
           by
     intro v member
     have active : v ∈ pulledActiveVoters pulled := (Finset.mem_filter.mp member).2.1
-    obtain ⟨w, found, -⟩ := Internal.active_of_activeVoters h.pulledIndexable h.beforePq (s :=
-        pulled) active
+    obtain ⟨w, found, -⟩ := Internal.active_of_activeVoters h.pulledIndexable
+      (.of_lt h.beforePq _) (s := pulled) active
     have core := Internal.key_core h tail high endEpoch replayed fromFin replayedF tailC highC
         endEpochC
       replayedC v.toNat (Array.getElem?_eq_some_iff.mp found).1

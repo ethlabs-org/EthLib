@@ -368,7 +368,7 @@ theorem supply_le_of_mem_stagesBetween {config : Config} {checks : SignatureChec
   supply_le_of_action (by revert member; cases stage <;> decide) computed
 
 /-- From Altair, the steps after the rewards raise no supply. -/
-private theorem supply_le_of_tail {config : Config} {checks : SignatureChecks}
+theorem supply_le_of_tail {config : Config} {checks : SignatureChecks}
     (altair : .altair ≤ fork)
     (trace : EpochTrace (action config checks) (stagesAfter .rewards) state after) :
     balanceSum after + pendingDepositSum after ≤ balanceSum state + pendingDepositSum state := by

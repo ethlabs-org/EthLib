@@ -635,7 +635,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
 
 The conditions are those under which the epoch succeeds. -/
 theorem RunBounded.of_processEpoch_of_run {start : RunStart}
-    {budget epochs lastEpoch elapsed : Nat} {state after : BeaconState preset fork}
+    {budget epochs lastEpoch elapsed extra : Nat} {state after : BeaconState preset fork}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
     (holds : RunBounded config start budget elapsed state) (invariant : Invariant state)
     (shaped : Shaped state) (resolved : PendingResolved state)
@@ -644,13 +644,15 @@ theorem RunBounded.of_processEpoch_of_run {start : RunStart}
       start.ceilingAt preset budget elapsed)
     -- Only the supply step before PQ reads the signers.
     (signers : fork < .pq → SignersWithinActive state)
-    -- Open assumption, the PQ run supply bound (`RunBounded.of_processEpoch`).
+    -- From PQ, the epoch raises the supply by at most the issuance plus `extra`
+    -- (`RunBounded.of_processEpoch`).
     (pqSupply : .pq ≤ fork → balanceSum after + pendingDepositSum after ≤
-      balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget)
+      balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget +
+        extra)
     -- From PQ the members of the attesting sets are in the registry, as on a run.
     (inRange : AttestingSetsInRange state)
     (computed : processEpoch config checks state = .ok after) :
-    RunBounded config start budget (elapsed + 1) after := by
+    RunBounded config { start with supply := start.supply + extra } budget (elapsed + 1) after := by
   have summedLe := holds.effective_le conditions (Nat.le_of_lt counted)
   have budgetLt := conditions.budget_lt
   have stepLe := start.ceilingAt_succ_le (preset := preset) (budget := budget) counted

@@ -177,7 +177,7 @@ theorem runHolds_altairWitnessState :
         ⟨witness_quiet.2.2 altair, witness_quiet.1.2 altair⟩
       registrations := fun heze => absurd heze (by decide)
       sets := .of_lt (by decide) _
-      setsCounted := .of_lt (by decide) _
+      orbitSizes := fun late => absurd late (by decide)
       ring := .of_lt (by decide) _ _ }
   · refine ⟨?_, ?_, ?_, ?_, ?_, fun capella => (notCapella capella).elim,
       fun gloas => absurd gloas (by decide), fun electra => (notElectra electra).elim,
