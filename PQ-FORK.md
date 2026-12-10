@@ -1751,6 +1751,7 @@ The PQ verifier recovers a leaf in a single height-32 tree.
 The proof readers that name `xmssVerify` now pass the padded message.
 `XmssVoteSoundOn` still authenticates the underlying SSZ root in the shared signature model.
 The proposer and liveness signer witnesses now use a full-range single-tree seed and public key.
+`validatorPqKeys` returns 36-byte keys, so its distinctness claims compare the whole key.
 The [r985 form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7583312376)
 records the wire and signer statement changes.
 

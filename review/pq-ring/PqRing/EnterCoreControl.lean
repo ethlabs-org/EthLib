@@ -101,7 +101,8 @@ def s0 : BeaconState Preset.minimal .pq where
   payloadExpectedWithdrawals := fun _ => ⟨#[], Nat.zero_le _⟩
   ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
   validatorPqRegistrations := fun _ =>
-    ⟨#[⟨0, Vector.replicate 64 1⟩, ⟨1, Vector.replicate 64 2⟩, ⟨2, Vector.replicate 64 3⟩]⟩
+    ⟨#[⟨0, Vector.replicate _ (1 : UInt8)⟩, ⟨1, Vector.replicate _ (2 : UInt8)⟩,
+      ⟨2, Vector.replicate _ (3 : UInt8)⟩]⟩
   builderPqRegistrations := fun _ => ⟨#[]⟩
   validatorPreregistrations := fun _ => ⟨#[]⟩
   attestingSets := fun _ => Vector.replicate _ default

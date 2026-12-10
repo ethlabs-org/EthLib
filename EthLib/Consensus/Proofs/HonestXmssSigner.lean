@@ -77,8 +77,11 @@ theorem honestXmssBlockSignature_of_honestSigner {config : Config}
   -- The signer leaves the leaf index in its signature.
   have leafIs : sig.leafIndex = leaf := sign_leafIndex key leaf _ signs
   -- The key and the signature decode to what the signer made, at a leaf that is not reserved.
+  have size : (encodeSignature sig).data.size = XMSS_SIGNATURE_SIZE.toNat :=
+    size_encodeSignature sig
   unfold leanXmssVerify
-  rw [registered, decodePublicKey_encodePublicKey, Base.packBytes_mk_data,
+  rw [registered, decodePublicKey_encodePublicKey,
+    Base.packBytes_mk_data (encodeSignature sig) size,
     decodeSignature_encodeSignature]
   dsimp only
   rw [leafIs, ite_eq_right_of_eq_false _ _ (eq_false (by omega))]
