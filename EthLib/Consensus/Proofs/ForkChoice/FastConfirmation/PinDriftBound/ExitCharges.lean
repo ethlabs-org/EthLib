@@ -82,7 +82,7 @@ theorem glue_quorum (h : Setting config checks g split fin pulled anc counted V)
   have flag : ((counted.validators.data[v.toNat]?).map (·.slashed)).getD true = false := by
     simpa [slashedFlagAt, found] using unslashed
   simp only [countedQuorum, quorumVoters, Finset.mem_filter, List.mem_toFinset, List.mem_append,
-    justificationVoters, dif_neg (show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt h.beforePq)]
+    justificationVoters, dite_eq_right (show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt h.beforePq)]
   exact ⟨.inl listed, flag⟩
 
 /-- The two costs of V keys are the fall of those active in C and the stake of the others. -/
@@ -2503,7 +2503,7 @@ theorem previousOnlyKeys_previous_only (h : Setting config checks g split fin pu
   have inK5 := Finset.mem_filter.mp member
   simp only [countedQuorum, quorumVoters, Finset.mem_filter, List.mem_toFinset,
     List.mem_append, justificationVoters,
-    dif_neg (show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt h.beforePq)] at inK5
+    dite_eq_right (show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt h.beforePq)] at inK5
   obtain ⟨⟨listed, -⟩, notActive, -⟩ := inK5
   have notCurrent : v ∉ getActiveValidatorIndices counted (getCurrentEpoch counted) := fun now =>
     notActive (by simpa [countedActiveVoters, activeVoters] using now)
