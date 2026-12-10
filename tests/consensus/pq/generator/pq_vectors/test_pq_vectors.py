@@ -38,16 +38,16 @@ def _write_verify_case(name, pubkey, message, signature, output):
 @with_phases([PQ])
 @spec_state_test
 def test_xmss_verify_reserved_leaves(spec, state):
-    """`xmss_verify` at leaves 0, 2^15 - 1 and 2^15, and at 2^15 over another message.
+    """Check both sides of the reserved-leaf boundary and a wrong message.
 
     The signatures at reserved leaves are valid, so only the reserved-leaf rule rejects them.
     """
-    message = spec.Bytes32(b"\x42" * 32)
-    other = spec.Bytes32(b"\x43" + b"\x42" * 31)
+    message = spec.Bytes36(b"\x42" * 36)
+    other = spec.Bytes36(b"\x43" + b"\x42" * 35)
     pubkey = xmss_pubkeys[0]
     first_unreserved = int(spec.XMSS_RESERVED_LEAVES)
     assert first_unreserved == 2**15
-    for leaf in (0, first_unreserved - 1, first_unreserved):
+    for leaf in (xmss.TEST_KEY_FIRST_LEAF, first_unreserved - 1, first_unreserved):
         signature = spec.XMSSSignature(xmss.Sign(privkeys[0], leaf, message))
         assert xmss.Verify(pubkey, message, signature)
         output = spec.xmss_verify(pubkey, message, signature)
@@ -125,7 +125,7 @@ def test_execution_payload_envelope_signature(spec, state):
     other = privkeys[(proposer + 1) % len(state.validators)]
     cases = [
         ("self_build", signed(own, privkeys[proposer], unreserved), True),
-        ("self_build_reserved_leaf", signed(own, privkeys[proposer], 0), False),
+        ("self_build_reserved_leaf", signed(own, privkeys[proposer], unreserved - 1), False),
         ("self_build_other_key", signed(own, other, unreserved), False),
     ]
     if len(state.builders) > 0:
@@ -168,7 +168,7 @@ def test_payload_attestation_message_signature(spec, state):
     unreserved = int(spec.XMSS_RESERVED_LEAVES)
     cases = [
         ("valid", message(privkeys[index], unreserved), True),
-        ("reserved_leaf", message(privkeys[index], 0), False),
+        ("reserved_leaf", message(privkeys[index], unreserved - 1), False),
         ("other_key", message(privkeys[index + 1], unreserved), False),
     ]
     for name, case, expected in cases:
@@ -215,7 +215,7 @@ def test_proposer_preferences_signature(spec, state):
     unreserved = int(spec.XMSS_RESERVED_LEAVES)
     cases = [
         ("valid", signed(privkeys[index], unreserved), True),
-        ("reserved_leaf", signed(privkeys[index], 0), False),
+        ("reserved_leaf", signed(privkeys[index], unreserved - 1), False),
         ("other_key", signed(privkeys[index + 1], unreserved), False),
     ]
     for name, case, expected in cases:

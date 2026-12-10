@@ -909,6 +909,38 @@ def keccak512 (msg : ByteArray) : Vector UInt8 DIGEST_LEN_512 :=
     (Id.run (Internal.spongeAbsorb (fun S => pure (keccakF S)) RATE_512 msg.size
       (Internal.laneAt msg)))
 
+/-- SHAKE256 of a byte string, with `n` bytes of output (FIPS 202 §6.2).
+
+SHAKE256 appends four domain bits before `pad10*1` and uses a 136-byte rate. -/
+def shake256 (msg : ByteArray) (n : Nat) : Vector UInt8 n :=
+  -- The domain bits and first padding bit form 0x1f.
+  -- This takes the place of 0x01 in Keccak's padding, including when it shares the last byte.
+  let pad := padding RATE_256 msg.size
+  let padded := msg ++ ⟨pad.data.modify 0 (· ||| 0x1e)⟩
+  let state := (Internal.absorbBlocks (m := Id) keccakF RATE_256
+    (Internal.laneAt padded) (padded.size / RATE_256) 0 State.zero).run
+  -- Algorithm 8 first reads the rate, then permutes once for each further block.
+  let blocks := (n + RATE_256 - 1) / RATE_256
+  let bytes := squeeze blocks state #v[]
+  -- The rounded-up block count always covers `n` bytes.
+  have fits : n ≤ blocks * RATE_256 := by
+    dsimp [blocks, RATE_256]
+    omega
+  (bytes.extract 0 n).cast (by simp [Nat.min_eq_left fits])
+where
+  squeeze {done : Nat} : (count : Nat) → State → Vector UInt8 done →
+      Vector UInt8 (done + count * RATE_256)
+    | 0, _, out => out
+    | k + 1, s, out =>
+      let lanes := #v[s.a0, s.a1, s.a2, s.a3, s.a4, s.a5, s.a6, s.a7, s.a8,
+        s.a9, s.a10, s.a11, s.a12, s.a13, s.a14, s.a15, s.a16]
+      -- Byte `i` is byte `i mod 8` of lane `i / 8`, least significant first.
+      let block : Vector UInt8 RATE_256 := Vector.ofFn fun i =>
+        (lanes[i.val / 8]'(by have := i.isLt; unfold RATE_256 at this; omega) >>>
+          (8 * (i.val % 8)).toUInt64).toUInt8
+      let next := if k = 0 then s else keccakF s
+      (squeeze k next (out ++ block)).cast (by rw [Nat.add_assoc, Nat.add_comm RATE_256, Nat.succ_mul])
+
 /-! ## Incremental hashing
 
 A hasher absorbs a message in pieces, for a digest of all the pieces so far.
