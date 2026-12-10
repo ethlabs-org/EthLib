@@ -1484,48 +1484,72 @@ public theorem parent_read_or_collision {caller receiver : Store preset fork}
   have valid := Store.findBlockCollision_valid callerReached receiverReached searched
   exact .inr ⟨parent, receiverParent, searched, valid⟩
 
-private theorem guarded_stake_le {state : BeaconState preset fork}
+private theorem guarded_stake_le {store : Store preset fork} {state : BeaconState preset fork}
     {left right : Finset ValidatorIndex}
-    (inside : ∀ v ∈ left, v ∈ ((unslashedActiveList state).map (·.1)).toFinset →
-      v ∈ right) :
-    stake (fun v => if v ∈ ((unslashedActiveList state).map (·.1)).toFinset
+    (inside : ∀ v ∈ left, v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map (·.1)).toFinset → v ∈ right) :
+    stake (fun v => if v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map (·.1)).toFinset
       then balanceAt state v.toNat else 0) left ≤
-    stake (fun v => if v ∈ ((unslashedActiveList state).map (·.1)).toFinset
+    stake (fun v => if v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map (·.1)).toFinset
       then balanceAt state v.toNat else 0) right := by
   classical
   apply Finset.sum_le_sum_of_ne_zero
   intro v member nonzero
-  have active : v ∈ ((unslashedActiveList state).map (·.1)).toFinset := by
+  have active : v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map (·.1)).toFinset := by
     by_contra absent
     simp [absent] at nonzero
   exact inside v member active
 
+/-- A fork-choice voter of a state that the store reads names an unslashed validator there, which
+is active before PQ and a member of the voters of fork choice from PQ. -/
+private theorem counted_of_mem_forkChoiceVoters {store : Store preset fork}
+    {state : BeaconState preset fork} {v : ValidatorIndex} (within : state.RegistryWithinLimit)
+    (active : v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map (·.1)).toFinset) :
+    ∃ validator, state.validators.data[v.toNat]? = some validator ∧ validator.slashed = false ∧
+      (fork < .pq → isAttestingAtFork state v validator (getCurrentEpoch state) = true) ∧
+      ∀ pq : .pq ≤ fork, ∃ indices,
+        store.getForkChoiceIndices config state pq = .ok indices ∧ v ∈ indices := by
+  cases read : store.forkChoiceBalances config state with
+  | error _ => simp [read, Except.toOption] at active
+  | ok balances =>
+    have listed : v ∈ balances.map (·.1) := by simpa [read, Except.toOption] using active
+    rcases Store.forkChoiceBalances_ok_cases read with ⟨notPq, rfl⟩ | ⟨pq, indices, indicesOk, rfl⟩
+    · obtain ⟨validator, found, clean, isActive⟩ := Store.mem_unslashedBalancesOf within listed
+      exact ⟨validator, found, clean, fun _ => by simpa [isAttestingAtFork, notPq] using isActive,
+        fun pq => absurd pq notPq⟩
+    · obtain ⟨validator, found, clean, voter⟩ := Store.mem_unslashedBalancesOf within listed
+      exact ⟨validator, found, clean, fun before => absurd pq (Nat.not_le_of_lt before),
+        fun pq' => ⟨indices, indicesOk, voter⟩⟩
+
 private theorem guarded_supporters_le [DecidablePred (· ∈ J)]
     {store : Store preset fork} {state source : BeaconState preset fork}
     {node : ForkChoiceNode} :
-    stake (fun v => if v ∈ ((unslashedActiveList state).map (·.1)).toFinset
-      then balanceAt state v.toNat else 0) {v ∈ store.supportersOf source node | v ∈ J} ≤
-    stake (fun v => if v ∈ ((unslashedActiveList state).map (·.1)).toFinset
+    stake (fun v => if v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map (·.1)).toFinset
+      then balanceAt state v.toNat else 0) {v ∈ store.supportersOf config source node | v ∈ J} ≤
+    stake (fun v => if v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map (·.1)).toFinset
       then balanceAt state v.toNat else 0) {v ∈ store.supportersOf config state node | v ∈ J} := by
   classical
   apply guarded_stake_le
   intro v member active
   obtain ⟨supported, honest⟩ := Finset.mem_filter.mp member
   have counted := Store.voteCountsFor_of_mem_supportersOf supported
-  obtain ⟨entry, entryOk, indexEq⟩ := List.mem_map.mp (List.mem_toFinset.mp active)
   apply Finset.mem_filter.mpr
   refine ⟨?_, honest⟩
-  simp only [Store.supportersOf, List.mem_toFinset, List.mem_map, List.mem_filter]
-  exact ⟨entry, ⟨entryOk, indexEq ▸ counted⟩, indexEq⟩
+  cases read : store.forkChoiceBalances config state with
+  | error _ => simp [read, Except.toOption] at active
+  | ok balances =>
+    simp only [read, Except.toOption, Option.getD_some, List.mem_toFinset, List.mem_map] at active
+    obtain ⟨entry, entryOk, indexEq⟩ := active
+    simp only [Store.supportersOf, read, List.mem_toFinset, List.mem_map, List.mem_filter]
+    exact ⟨entry, ⟨entryOk, indexEq ▸ counted⟩, indexEq⟩
 
 private theorem guarded_parentVoters_le [DecidablePred (· ∈ J)]
     {store : Store preset fork} {state source : BeaconState preset fork}
     {participants : Std.TreeSet ValidatorIndex} {block parent : BeaconBlock preset fork}
     (within : state.RegistryWithinLimit) :
-    stake (fun v => if v ∈ ((unslashedActiveList state).map (·.1)).toFinset
+    stake (fun v => if v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map (·.1)).toFinset
       then balanceAt state v.toNat else 0)
       {v ∈ store.parentVotersOf config source participants block parent | v ∈ J} ≤
-    stake (fun v => if v ∈ ((unslashedActiveList state).map (·.1)).toFinset
+    stake (fun v => if v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map (·.1)).toFinset
       then balanceAt state v.toNat else 0)
       {v ∈ store.parentVotersOf config state participants block parent | v ∈ J} := by
   classical
@@ -1533,10 +1557,10 @@ private theorem guarded_parentVoters_le [DecidablePred (· ∈ J)]
   intro v member active
   obtain ⟨member, honest⟩ := Finset.mem_filter.mp member
   obtain ⟨inCommittee, _, clean, vote⟩ := Store.mem_parentVotersOf.mp member
-  obtain ⟨validator, found, isActive, unslashed⟩ :=
-    (mem_unslashedActiveBalances_iff within).mp (List.mem_toFinset.mp active)
+  obtain ⟨validator, found, unslashed, isActive, voter⟩ :=
+    counted_of_mem_forkChoiceVoters within active
   exact Finset.mem_filter.mpr ⟨Store.mem_parentVotersOf.mpr
-    ⟨inCommittee, ⟨validator, found, unslashed, isActive⟩, clean, vote⟩, honest⟩
+    ⟨inCommittee, ⟨validator, found, unslashed, isActive, voter⟩, clean, vote⟩, honest⟩
 
 /-- A source margin and approved drift give head ancestry or a collision at the caller's parent.
 
