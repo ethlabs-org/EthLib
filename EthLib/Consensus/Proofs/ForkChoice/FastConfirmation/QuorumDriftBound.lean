@@ -196,13 +196,15 @@ theorem quorumDrift_le_quorumReserve
   -- The branch corrections from the boundary state, and from the middle state.
   obtain ⟨debitedKeys, -, -, -, debitedCard, -, gainSide, -, -, -, -, -, -, -, capsKept, -, -⟩ :=
     (edge.append tailP).balanceCorrections_of_same_epoch callEpoch invR.balancesMatch
-      invR.exitsOrdered
+      invR.exitsOrdered (fun pq => absurd pq (Nat.not_le_of_lt early)) (.of_lt early _)
   obtain ⟨-, creditedKeys, pc, deposit, -, creditedCard, -, lossSide, zeroOff, electraZero, budget,
     -, -, -, -, -, -⟩ := tailP.balanceCorrections_of_same_epoch
       (callEpoch.trans middleEpoch.symm) invM.balancesMatch invM.exitsOrdered
+      (fun pq => absurd pq (Nat.not_le_of_lt early)) (.of_lt early _)
   -- Before PQ the ledger's base rewards read the total active balance, and sync rewards count.
-  simp only [getBaseRewardTotal_of_lt_pq early, altair, early, and_self, ↓reduceIte]
-    at creditedCard budget
+  -- Before PQ an attester's reward is its base reward, at either epoch.
+  simp only [getBaseRewardTotal_of_lt_pq early, altair, early, and_self, ↓reduceIte,
+    attesterRewardAt_of_lt_pq early, max_self] at creditedCard budget
   have blocksLe : (edge.append tailP).blockCount ≤
       pulled.slot.toNat - currentEpochStart pulled + 1 := by
     rw [Run.blockCount_append]; exact counted
@@ -262,7 +264,7 @@ theorem quorumDrift_le_quorumReserve
           (Nat.add_le_add_left (Nat.mul_le_mul_right _ blocksLe) _)
         simp only [altair, early, and_self, syncSeats, ↓reduceDIte] at gain ⊢
         exact gain)
-      capsKept
+      (capsKept early)
     -- Before PQ the branch merges nothing.
     simpa only [(edge.append tailS).mergeGain_eq_zero early, Finset.sum_const_zero,
       Nat.add_zero] using bound

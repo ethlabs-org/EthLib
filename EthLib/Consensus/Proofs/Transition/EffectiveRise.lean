@@ -1235,8 +1235,11 @@ theorem effectiveRise_le
         (absurd · (Nat.not_le_of_lt before))
   have queueP := run_queueFrom tailP altair early callEpoch withdrawDelay reachable
   have queueZ := run_queueFrom toZ altair early zEpoch withdrawDelay reachable
+  -- Before PQ no attesting set is read.
   have wdP := Run.withdrawableKept_of_same_epoch tailP callEpoch invR.balancesMatch
+    (fun pq => absurd pq (Nat.not_le_of_lt earlyF)) (.of_lt earlyF _)
   have wdZ := Run.withdrawableKept_of_same_epoch toZ zEpoch invR.balancesMatch
+    (fun pq => absurd pq (Nat.not_le_of_lt earlyF)) (.of_lt earlyF _)
   -- The slot that ends the epoch.
   have nextZ : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch zs).toNat + 1 := by
     rw [z'Epoch, epochZ]; exact nextR
@@ -1603,7 +1606,7 @@ theorem effectiveRise_le
       rfl
   -- The corrections of the branch of `y` inside the epoch.
   have bc := Run.balanceCorrections_of_same_epoch toZ zEpoch invR.balancesMatch
-    invR.exitsOrdered
+    invR.exitsOrdered (fun pq => absurd pq (Nat.not_le_of_lt earlyF)) (.of_lt earlyF _)
   extract_lets stateZ pZ positionsZ validatorZ effectiveZ currentZ beforeZ recentZ
     slashedZ totalZ baseZ seatRewardZ seatsZ syncZ syncProposerZ
     proposerCreditZ whistleblowerZ slashBackZ blocksZ debitedZ blockDepositsZ creditedZ at bc
@@ -1645,7 +1648,8 @@ theorem effectiveRise_le
     have small : (UInt64.ofNat i).toNat = i := by
       rw [← Nat.toUInt64_eq]
       exact toNat_toUInt64_of_lt withinR inside
-    simp only [baseZ, base, stateZ, state, totalZeq]
+    -- Before PQ an attester's reward is its base reward, at either epoch.
+    simp only [baseZ, base, stateZ, state, totalZeq, attesterRewardAt_of_lt_pq earlyF, max_self]
     have same : (q.validators.data[(UInt64.ofNat i).toNat]?).map (·.effectiveBalance) =
         (zs.validators.data[(UInt64.ofNat i).toNat]?).map (·.effectiveBalance) := by
       rw [small]; exact mapZP i inside
@@ -1772,8 +1776,8 @@ theorem effectiveRise_le
         actualBalanceAt ⟨F, zs⟩ i ≤ preset.MIN_ACTIVATION_BALANCE.toNat + blocksZ * sync i +
           pc (UInt64.ofNat i) + dep (UInt64.ofNat i) := by
       intro differ
-      have := converted (UInt64.ofNat i) vR vZ (by rw [idx]; exact readR) (by rw [idx]; exact readZ)
-        (fun same => differ (by rw [same]))
+      have := converted earlyF (UInt64.ofNat i) vR vZ (by rw [idx]; exact readR)
+        (by rw [idx]; exact readZ) (fun same => differ (by rw [same]))
       rw [idx, syncZeq i inside] at this
       exact this
     have actI : (withdrawalMaxEffectiveBalance preset F vR).toNat ≤ effective i →
