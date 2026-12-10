@@ -14,10 +14,11 @@ Its ring holds the set of epoch 10 with core `[0]` and orbit `[1]`.
 Validator 1 activates at epoch 11 and exits at epoch 12.
 
 - `attesting_not_active`: validator 1 attests at epoch 10 and is not active there.
-  This refutes `active_of_attestingAtFork` at this state.
+  This refuted `active_of_attestingAtFork`, which r936 drops.
 - `window_not_activated`: validator 1 exits at 12, in the window `10 < 12 ≤ 10 + 2`.
   So it is in `exitWindow source 2`, but it activates at 11, after the epoch 10.
-  This refutes the conclusion `activation ≤ c` of `mem_exitWindow`.
+  This refuted the old activation conjunct of `mem_exitWindow`.
+  r936 moves it to `mem_exitWindow_activated`, which takes `AttestingSetsActive`.
 
 A run keeps the members of its attesting sets active only under a lookahead bound.
 

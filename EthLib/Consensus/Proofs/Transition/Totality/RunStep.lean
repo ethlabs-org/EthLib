@@ -369,7 +369,7 @@ structure PqRunInputs (config : Config) (checks : SignatureChecks) (start : RunS
   head : ∀ scored, EpochTrace (EpochStage.action config checks) [.justification, .inactivity]
       state scored →
     OrbitHeadFit config scored pq count bound ∧ OrbitScaleFit scored pq scale ∧
-      BaseRewardRoom scored
+      BaseRewardRoom scored ∧ PrevSetStakeWithin scored pq
   rewardsFit : 9 * (preset.baseRewardCeiling (capMaxAt preset fork).toNat * 26) < 2 ^ 38 * 64 ∧
     preset.rewardsCeilingPq budget scale (capMaxAt preset fork).toNat < 2 ^ 64
   movedRoom : ∀ moved,

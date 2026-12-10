@@ -64,7 +64,7 @@ structure PqEpochInputs (config : Config) (checks : SignatureChecks)
   coreSize : config.CORE_SIZE ≠ 0
   head : ∀ scored, EpochTrace (action config checks) [.justification, .inactivity] state scored →
     OrbitHeadFit config scored pq count bound ∧ OrbitScaleFit scored pq scale ∧
-      BaseRewardRoom scored
+      BaseRewardRoom scored ∧ PrevSetStakeWithin scored pq
   rewardsFit : 9 * (preset.baseRewardCeiling cap * 26) < 2 ^ 38 * 64 ∧
     preset.rewardsCeilingPq budget scale cap < 2 ^ 64
   coreEntry : (state.coreEntryBalance pq).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
@@ -563,11 +563,19 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     .cons (action_cases.mpr justifiedOk)
       (.cons (action_cases.mpr (by simp only [Edge, altair, ↓reduceDIte]; exact inactiveOk)) .nil)
   have headFit := fun pq => (pqInputs pq).head inactive scoredTrace
+  -- The scores keep the ring, so the sets of the current and the previous epoch are held.
+  have sets2 := sets_of_action (config := config) (checks := checks) (stage := .inactivity)
+    altair (by decide)
+    (action_cases.mpr (by simp only [Edge, altair, ↓reduceDIte]; exact inactiveOk)) sets1.1 sets1.2
+  have currentEpoch2 : getCurrentEpoch inactive = getCurrentEpoch state := by
+    rw [frame2]
+    exact currentEpoch1
+  have ring2 := ring_at sets2.2 currentEpoch2
   obtain ⟨wellFormed2, held2, previousHeld2⟩ : AttestingSetsWellFormed inactive ∧
       AttestingSetHeld inactive (getCurrentEpoch inactive) ∧
       AttestingSetHeld inactive (getPreviousEpoch inactive) := by
     by_cases pq : .pq ≤ fork
-    · exact ⟨(headFit pq).1.wellFormed, (headFit pq).1.held, (headFit pq).1.previousHeld⟩
+    · exact ⟨(headFit pq).1.wellFormed, ring2.held_current, ring2.held_previous⟩
     · have early := Nat.lt_of_not_le pq
       exact ⟨.of_lt early _, .of_lt early _ _, .of_lt early _ _⟩
   -- The rewards and penalties change only the balances.
@@ -578,12 +586,9 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     (by unfold effectiveBalanceSum; rw [frame2, frame1]; exact summed)
     (by rw [frame2, frame1]; exact funded) scored2 (by rw [frame2]; exact finalized1)
     (fun altair => by rw [scoresSize2, frame2, frame1]; exact scoresMatch altair)
-    (by rw [frame2, frame1]; exact sized) (fun pq => (headFit pq).2.2) scale
-    (fun pq => ⟨(headFit pq).1.ratio, (headFit pq).2.1⟩) (fun pq => (pqInputs pq).rewardsFit)
+    (by rw [frame2, frame1]; exact sized) (fun pq => (headFit pq).2.2.1) scale
+    (fun pq => ⟨(headFit pq).2.2.2, (headFit pq).2.1⟩) (fun pq => (pqInputs pq).rewardsFit)
   have frame3 := processRewardsAndPenalties_frame rewardedOk
-  have sets2 := sets_of_action (config := config) (checks := checks) (stage := .inactivity)
-    altair (by decide)
-    (action_cases.mpr (by simp only [Edge, altair, ↓reduceDIte]; exact inactiveOk)) sets1.1 sets1.2
   have sets3 := sets_of_action (config := config) (checks := checks) (stage := .rewards)
     altair (by decide) (action_cases.mpr rewardedOk) sets2.1 sets2.2
   have matched3 : BalancesMatch rewarded :=

@@ -161,7 +161,8 @@ private theorem advanceSlotsAcross_chain
         ∀ cached, processSlot f.state = .ok cached → EpochDrawsEnd config checks cached) ∧
       (∀ advanced, advanceSlot config checks f.state = .ok advanced →
         ∀ upgrading, UpgradesPass config checks ⟨f.fork, advanced⟩ upgrading →
-          upgradeDue config upgrading = true → UpgradeDrawsEnd upgrading) ∧
+          upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
+            UpgradeDrawsEnd upgrading) ∧
       (.glamsterdam ≤ f.fork → Serialization.Ssz.SszType.Sized f.state) ∧
       PqUpgradeOkAt config checks f ∧
       ((f.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
@@ -172,7 +173,7 @@ private theorem advanceSlotsAcross_chain
       obtain ⟨stepSigners, stepDraws, stepUpgradeDraws, stepSized, stepPqOk, stepPq⟩ := ahead
       obtain ⟨next, nextOk⟩ := ChainHolds.advanceSlotAcross_exists_ok conditions fits holds
         stepSized stepWithin stepSigners stepPq stepDraws
-        (fun a ao u p d _ => stepUpgradeDraws a ao u p d) stepPqOk stepLimit
+        stepUpgradeDraws stepPqOk stepLimit
       exact ⟨next, nextOk, ChainHolds.of_advanceSlotAcross conditions fits holds stepWithin
         stepSigners (fun boundary cached cachedOk pq => (stepPq boundary cached cachedOk pq).2)
         (fun _ => delays) nextOk⟩)
