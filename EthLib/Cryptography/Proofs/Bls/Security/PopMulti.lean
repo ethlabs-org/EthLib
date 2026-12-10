@@ -157,7 +157,7 @@ def MultiAdversary.guess (g₁ : G₁) (adversary : MultiAdversary n G₁ G₂ M
 
 variable {F}
 
-omit [NeZero n] in
+omit [NeZero n] [AddCommGroup G₁] [Module F G₁] in
 /-- Each oracle against `n` keys, read for key `i`, is the guess's oracle against key `i`. -/
 private theorem map_toState_multiImpl (g₂ : G₂) (a : F) (i : Fin n) (b : Fin n → F)
     (q : (MultiSpec n M G₁ G₂).Domain) (st : MultiState n F G₁ M) :
@@ -218,5 +218,16 @@ private theorem map_toState_multiImpl (g₂ : G₂) (a : F) (i : Fin n) (b : Fin
       (fun z => (z.1, { st.toState i with key := z.2 })) <$> hash g₂ x st.key
     rw [Functor.map_map]
     rfl
+
+omit [NeZero n] [AddCommGroup G₁] [Module F G₁] in
+/-- A run against `n` keys, read for key `i`, is the guess's run against key `i`. -/
+private theorem map_toState_run (g₂ : G₂) (a : F) (i : Fin n) (b : Fin n → F)
+    {α : Type} (oa : OracleComp (MultiSpec n M G₁ G₂) α) (st : MultiState n F G₁ M) :
+    Prod.map id (MultiState.toState i) <$>
+        (simulateQ (multiImpl g₂ (Function.update b i a)) oa).run st =
+      (simulateQ (impl g₂ a) (simulateQ (guessImpl i b) oa)).run (st.toState i) := by
+  rw [← QueryImpl.simulateQ_compose]
+  exact OracleComp.map_run_simulateQ_eq_of_query_map_eq _ _ _
+    (map_toState_multiImpl g₂ a i b) oa st
 
 end EthLib.Cryptography.Bls.Security.Pop
