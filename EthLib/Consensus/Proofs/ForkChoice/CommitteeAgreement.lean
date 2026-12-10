@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.ForkChoice.BlockRuns
 public import EthLib.Consensus.Proofs.ForkChoice.VoteOrigins
+public import EthLib.Consensus.Proofs.Transition.RingHolds
 
 /-!
 # Proofs: the target state of a vote and the head state agree on the committees of its epoch
@@ -136,15 +137,6 @@ private theorem Store.ForwardReachableWith.runs_of_voteOrigin {checks : Signatur
         reachRooted.trans rooted⟩
     exact .inr ⟨above, reached.runKept_of_checkpointState anchorSlot checkpoint headBlockFound
       startOk (UInt64.le_trans (UInt64.le_of_lt above) headAbove) targetFound headFound⟩
-
-/-- The ring window of a preset: `MIN_SEED_LOOKAHEAD = 1` and three attesting-set slots. From PQ
-a run then keeps the set of an epoch while it ends at most one epoch after it (`RingApart`). -/
-def RingWindow (preset : Preset) : Prop :=
-  preset.MIN_SEED_LOOKAHEAD = 1 ∧ preset.ATTESTING_SET_EPOCHS = 3
-
-theorem RingWindow.mainnet : RingWindow Preset.mainnet := ⟨rfl, rfl⟩
-
-theorem RingWindow.minimal : RingWindow Preset.minimal := ⟨rfl, rfl⟩
 
 /-- A preset with the ring window turns a bound on the head's epoch, asked only from PQ, into the
 `headRecent` premise of the readers below. -/
