@@ -49,6 +49,7 @@ A supporter attests in the current epoch without a separate `ForkChoiceVotersAtt
 A successful PQ voter read returns only the current core, which belongs to the current attesting set.
 The supporter activity theorem still needs `AttestingSetsActive`.
 `Store.forkVoters` reads the state alone, and the GHOST weight proofs use the same tally.
+`Reachable.getHead_eq_ghost_withBoost_of_gloas` counts the state-only fork-choice voters.
 `computeProposerScore_exists_of_pq` and its unslashed form assume a successful current-core read.
 They bound the core stake in place of the next epoch's attesting stake.
 
