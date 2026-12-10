@@ -149,6 +149,7 @@ Before PQ the reference window pays only `exitReserveNear source` and needs none
 Both proofs read the laws from their `RingWindow` argument.
 The PQ source read needs no window stake ceiling: four sets at the PQ cap fit in 64 bits for mainnet and minimal (r984).
 The pre-PQ source read still takes `CheckpointStakeCeiling` from the call context.
+**OPEN (r984, owner Caspar side):** the structural bound of 2feb0923d does not discharge the pre-PQ `CheckpointStakeCeiling (2 * 10 ^ 17)`, because before PQ only the registry bounds the active stake (`VALIDATOR_REGISTRY_LIMIT × MAX_EFFECTIVE_BALANCE_ELECTRA` ≈ 2.25·10^24) and the `2^57` supply bound of `RunBounded` covers only runs of empty slots; the route is a deposit budget on block runs (#14/7582903621), not yet coded.
 
 ## WIP mirror of the core and orbit ring
 
