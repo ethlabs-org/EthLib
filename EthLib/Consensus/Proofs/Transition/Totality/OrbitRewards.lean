@@ -304,7 +304,7 @@ theorem scaledAt_getD_le {state : BeaconState preset fork} {pq : .pq ≤ fork} {
     have positive : 0 < set.orbit.data.size := by
       obtain ⟨i, inOrbit, -⟩ := List.mem_map.mp member
       exact Array.size_pos_of_mem (Array.mem_toList_iff.mp inOrbit)
-    rw [AttestingSet.toNat_scaled size (fit_of_lt small count)]
+    rw [AttestingSet.toNat_scaled (fit_of_lt small count)]
     refine Nat.le_trans ?_ (Nat.le_max_right _ _)
     -- `d * C / K * 64 ≤ d * 64 * C / K ≤ 9 * bw * C / K ≤ 9 * bw * scale`.
     have step : deltas[j].toNat * set.orbitCandidateCount.toNat / set.orbit.data.size * 64 ≤
@@ -397,8 +397,7 @@ theorem processRewardsAndPenalties_measure_le_pq {config : Config} {fork : Base.
     {state after : BeaconState preset fork}
     {measure : BeaconState preset fork → Nat} (raise : DeltasRaise measure)
     (altair : .altair ≤ fork) (pq : .pq ≤ fork) (indexable : state.RegistryIndexable)
-    (wellFormed : AttestingSetsWellFormed state) {scale : Nat} (fit : OrbitScaleFit state pq scale)
-    {set : AttestingSet preset}
+    (wellFormed : AttestingSetsWellFormed state) {set : AttestingSet preset}
     (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
     (computed : processRewardsAndPenalties config state = .ok after)
     {total perIncrement : Gwei} (active : getTotalActiveBalance state = .ok total)
@@ -408,12 +407,11 @@ theorem processRewardsAndPenalties_measure_le_pq {config : Config} {fork : Base.
       getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
           (getPreviousEpoch state) = .ok indices ∧
         getTotalBalance state indices = .ok (participatingBalance flagIndex))
-    -- Each raw delta of a flag is at most `r` and fits the scaling.
+    -- Each raw reward of a flag is at most `r`.
     {r : Fin PARTICIPATION_FLAG_WEIGHTS.length → Nat}
     (bounded : ∀ flagIndex (d : Array Gwei × Array Gwei),
       getFlagIndexDeltas config state altair flagIndex = .ok d →
-      ∀ j < state.validators.data.size, (d.1.getD j 0).toNat ≤ r flagIndex ∧
-        (d.1.getD j 0).toNat * 64 < 2 ^ 38 * 64 ∧ (d.2.getD j 0).toNat * 64 < 2 ^ 38 * 64) :
+      ∀ j < state.validators.data.size, (d.1.getD j 0).toNat ≤ r flagIndex) :
     measure after *
         (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * WEIGHT_DENOMINATOR.toNat) ≤
       measure state *
@@ -432,17 +430,15 @@ theorem processRewardsAndPenalties_measure_le_pq {config : Config} {fork : Base.
   obtain ⟨raw, flagDeltas, ⟨inactivityRewards, inactivityPenalties⟩, flagged, scaledOk, -,
     penalized, applied⟩ := processRewardsAndPenalties_altair_steps altair genesis computed
   obtain ⟨nodup, inside⟩ := wellFormed.orbit pq read
-  obtain ⟨size, count, -⟩ := fit set read
   let g : Array Gwei × Array Gwei → Array Gwei × Array Gwei :=
     fun d => (set.scaledAt d.1, set.scaledAt d.2)
-  -- The applied deltas are the raw ones, scaled.
+  -- The applied deltas are the raw ones, scaled: a successful scaling returns `scaledAt`.
   have rawScaled : raw.mapM (scaleOrbitDeltas state pq) = .ok (raw.map g) :=
     mapM_eq_ok_map fun d member => by
-      obtain ⟨flagIndex, -, step⟩ := mapM_ok_mem flagged d member
+      obtain ⟨y, ok⟩ := mapM_ok_of_mem (scaledOk pq) d member
       obtain ⟨rewards, penalties⟩ := d
-      have sizes := getFlagIndexDeltas_sizes step
-      exact scaleOrbitDeltas_flag_ok pq wellFormed fit read sizes
-        fun j lt => ⟨(bounded flagIndex _ step j lt).2.1, (bounded flagIndex _ step j lt).2.2⟩
+      obtain ⟨rfl, -⟩ := scaleOrbitDeltas_eq_of_ok state pq set rewards penalties read nodup ok
+      exact ok
   obtain rfl : flagDeltas = raw.map g := Except.ok.inj ((scaledOk pq).symm.trans rawScaled)
   have raised := DeltasRaise.applyAll_le raise applied
   simp only [List.map_append, List.map_cons, List.map_nil, List.sum_append, List.sum_cons,
@@ -462,19 +458,18 @@ theorem processRewardsAndPenalties_measure_le_pq {config : Config} {fork : Base.
       have rawBound := getFlagIndexDeltas_rewards_le indexable wellFormed.active step listed
         weighs active per
       have sizes := getFlagIndexDeltas_sizes step
+      -- The scaling of these deltas succeeded, so each orbit delta times `C` fits.
+      obtain ⟨y, yMember, yStep⟩ := exists_mem_of_mapM_ok flagged (List.mem_finRange flagIndex)
+      obtain rfl : y = (rewards, penalties) := Except.ok.inj (yStep.symm.trans step)
+      obtain ⟨_, scaledY⟩ := mapM_ok_of_mem (scaledOk pq) _ yMember
+      have conv := (scaleOrbitDeltas_eq_of_ok state pq set rewards penalties read nodup scaledY).2
       have split := sum_scaledAt_le set (deltas := rewards) nodup inside
       have orbitSum := scaleOrbitDeltas_issuance_le (rewards := rewards) (r := r flagIndex)
-        (fun i member => sizes.1 ▸ inside i member) size
+        (fun i member => sizes.1 ▸ inside i member)
+        (fun i member => (conv i member).2.2.1)
         (fun i member => by
           have lt := inside i member
-          have := (bounded flagIndex _ step i.toNat lt).2.1
-          simp only [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem (sizes.1 ▸ lt),
-            Option.getD_some] at this
-          simp only [getElem!_def, Array.getElem?_eq_getElem (sizes.1 ▸ lt)]
-          exact fit_of_lt (by omega) count)
-        (fun i member => by
-          have lt := inside i member
-          have := (bounded flagIndex _ step i.toNat lt).1
+          have := bounded flagIndex _ step i.toNat lt
           simp only [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem (sizes.1 ▸ lt),
             Option.getD_some] at this
           simp only [getElem!_def, Array.getElem?_eq_getElem (sizes.1 ▸ lt)]
