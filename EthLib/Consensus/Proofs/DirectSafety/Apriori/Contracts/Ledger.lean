@@ -296,6 +296,7 @@ private theorem sum_toFinset_le_map_sum {α : Type} [DecidableEq α] (xs : List 
 theorem initial_active_sum_le
     {x : ForkedBeaconState preset} (carrier : Finset Nat)
     (indexable : x.state.RegistryIndexable)
+    (inRange : AttestingSetsInRange x.state)
     (active : ∀ i ∈ carrier, ∃ v, x.state.validators.data[i]? = some v ∧
       isActiveValidator v (getCurrentEpoch x.state) = true)
     -- From PQ the active indices are the attesters, so each member of the carrier attests.
@@ -315,7 +316,7 @@ theorem initial_active_sum_le
     obtain ⟨i, inside, rfl⟩ := Finset.mem_image.mp member
     obtain ⟨v, found, enabled⟩ := active i inside
     apply List.mem_toFinset.mpr
-    exact (mem_getActiveValidatorIndices_of_indexable indexable).mpr
+    exact (mem_getActiveValidatorIndices_of_indexable indexable inRange).mpr
       ⟨v, by simpa only [numeric i inside] using found,
         mem_active_of_carrier atPq inside found enabled⟩
   refine le_trans ?_ (sum_toFinset_le_map_sum _ _)
@@ -333,17 +334,19 @@ theorem initial_active_sum_le
 theorem initial_active_slack_le
     {x : ForkedBeaconState preset} (carrier : Finset Nat)
     (indexable : x.state.RegistryIndexable)
+    (inRange : AttestingSetsInRange x.state)
     (active : ∀ i ∈ carrier, ∃ v, x.state.validators.data[i]? = some v ∧
       isActiveValidator v (getCurrentEpoch x.state) = true)
     -- From PQ the active indices are the attesters, so each member of the carrier attests.
     (atPq : .pq ≤ x.fork → ∀ i ∈ carrier, ∀ v, x.state.validators.data[i]? = some v →
       isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true) :
     (∑ i ∈ carrier, (effectiveAt x i - actualBalanceAt x i)) ≤ startSlack x :=
-  initial_active_sum_le carrier indexable active atPq
+  initial_active_sum_le carrier indexable inRange active atPq
     fun i => effectiveAt x i - actualBalanceAt x i
 theorem initial_unslashed_debit_le
     {x : ForkedBeaconState preset} (carrier : Finset Nat)
     (indexable : x.state.RegistryIndexable)
+    (inRange : AttestingSetsInRange x.state)
     (active : ∀ i ∈ carrier, ∃ v, x.state.validators.data[i]? = some v ∧
       isActiveValidator v (getCurrentEpoch x.state) = true ∧ v.slashed = false)
     -- From PQ the active indices are the attesters, so each member of the carrier attests.
@@ -364,7 +367,7 @@ theorem initial_unslashed_debit_le
     obtain ⟨i, inside, rfl⟩ := Finset.mem_image.mp member
     obtain ⟨v, found, enabled, _⟩ := active i inside
     apply List.mem_toFinset.mpr
-    exact (mem_getActiveValidatorIndices_of_indexable indexable).mpr
+    exact (mem_getActiveValidatorIndices_of_indexable indexable inRange).mpr
       ⟨v, by simpa only [numeric i inside] using found,
         mem_active_of_carrier atPq inside found enabled⟩
   refine le_trans ?_ (sum_toFinset_le_map_sum _ _)
@@ -835,13 +838,17 @@ theorem Stop.charge_cutoff {x y : ForkedBeaconState preset}
   subst v
   omega
 theorem initial_active_exit_cutoff {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) {i : Nat} {v w : Validator}
+    (tail : Run config checks x y)
+    -- At Heze each registered validator has no exit, so the merge keeps assigned epochs.
+    (registered : ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
+      RegisteredValidatorsEligible x.state heze)
+    {i : Nat} {v w : Validator}
     (initial : x.state.validators.data[i]? = some v)
     (active : isActiveValidator v (getCurrentEpoch x.state) = true)
     (final : y.state.validators.data[i]? = some w)
     (inactive : isActiveValidator w (getCurrentEpoch y.state) = false) :
     w.exitEpoch.toNat ≤ (getCurrentEpoch y.state).toNat := by
-  obtain ⟨later, found, kept⟩ := tail.registryLifecycleTo.validators i v initial
+  obtain ⟨later, found, kept⟩ := (tail.registryLifecycleTo registered).validators i v initial
   have same := Option.some.inj (found.symm.trans final)
   subst later
   have chronological := currentEpoch_le_of_chainSteps tail.chainSteps
@@ -855,6 +862,9 @@ theorem initial_active_exit_cutoff {x y : ForkedBeaconState preset}
   · exact UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp after)
 theorem Stop.inactive_charge_cutoff {x y : ForkedBeaconState preset}
     {tail : Run config checks x y} {i : Nat} (stop : Stop tail i)
+    -- At Heze each registered validator has no exit, so the merge keeps assigned epochs.
+    (registered : ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
+      RegisteredValidatorsEligible x.state heze)
     {c : DepartureCharge} (selected : stop.charge = some c)
     (initial : ∃ v, x.state.validators.data[i]? = some v ∧
       isActiveValidator v (getCurrentEpoch x.state) = true)
@@ -868,7 +878,7 @@ theorem Stop.inactive_charge_cutoff {x y : ForkedBeaconState preset}
   have noActive : isActiveValidator w (getCurrentEpoch y.state) = false := by
     simpa only [found, Option.any_some] using inactive
   exact stop.charge_cutoff selected _ ⟨w, found,
-    initial_active_exit_cutoff tail before active found noActive⟩ noCrossing
+    initial_active_exit_cutoff tail registered before active found noActive⟩ noCrossing
 theorem stopped_partial_occurrences {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis config checks g)
     (tail : Run config checks x y) (early : y.fork < .glamsterdam)
