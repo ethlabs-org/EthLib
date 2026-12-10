@@ -92,7 +92,8 @@ theorem ChainHolds.of_chainReaches {start : RunStart} {step : BlockStep} {limits
     (inclusion : 0 < preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat)
     (withdrawable : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
-    (delays : config.UpgradeDelayFits)
+    -- Only a chain that reaches PQ needs the delays of the upgrade to PQ to fit.
+    (delays : .pq ≤ reached.fork → config.UpgradeDelayFits)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
     (reaches : ChainReaches config checks limits budget orbit epochOrbit forked count spent reached)
     (spentLe : spent ≤ step.allowance)
@@ -124,7 +125,9 @@ theorem ChainHolds.of_chainReaches {start : RunStart} {step : BlockStep} {limits
       ((covers fork (Nat.le_refl _)).spend priorLe) inclusion withdrawable activationIncrement
       delays
       (priorHolds (fun f le => covers f (Nat.le_trans le
-        (fork_le_of_chainSteps (stateTransitionAcross_chainSteps computed)))) priorLe
+        (fork_le_of_chainSteps (stateTransitionAcross_chainSteps computed))))
+        (fun pq => delays (Nat.le_trans pq
+          (fork_le_of_chainSteps (stateTransitionAcross_chainSteps computed)))) priorLe
         ((Nat.div_le_div_right later.le).trans blockWithin))
       (fun pq => ⟨fun advanced ok => ((orbitCharge pq).1 advanced ok).trans orbitLe,
         ((orbitCharge pq).2).trans orbitLe⟩)
@@ -288,8 +291,8 @@ theorem processSlotsAcross_exists_ok_of_chain
     (Nat.div_le_div_right (UInt64.lt_iff_toNat_lt.mp later).le).trans within
   exact ChainHolds.processSlotsAcross_exists_ok (conditions.spend spentLe) fits delays
     (ChainHolds.of_chainReaches conditions fits covers inclusion withdrawable activationIncrement
-      delays holds reaches spentLe reachedWithin orbitLe epochOrbitLe) later within signers draws
-      sized limit pqOk pqEpochs
+      (fun _ => delays) holds reaches spentLe reachedWithin orbitLe epochOrbitLe) later within
+      signers draws sized limit pqOk pqEpochs
 
 /-! ## Mainnet -/
 
@@ -1200,8 +1203,8 @@ private theorem ScenarioChain.holds {startEpoch blocks count spent}
       omega
     have next := ChainHolds.of_stateTransitionAcross cond (Nat.le_refl _)
       ((blockStep_covers_pqMainnet startEpoch fork).spend priorLe) (by decide) (by decide)
-      (by decide) Config.upgradeDelayFits_mainnet before charge bounded blockLe blockWithin
-      ends.signers supply ok
+      (by decide) (fun _ => Config.upgradeDelayFits_mainnet) before charge bounded blockLe
+      blockWithin ends.signers supply ok
     rwa [RunStart.spend_spend, BlockStep.spend_spend, Nat.add_assoc] at next
 
 /-- On mainnet, after a chain of blocks that may be at PQ, the advance succeeds, over 1894 epochs.

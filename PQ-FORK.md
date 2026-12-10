@@ -226,7 +226,16 @@ Before PQ the reference window pays only `exitReserveNear source` and needs none
 Both proofs read the laws from their `RingWindow` argument.
 The PQ source read needs no window stake ceiling: four sets at the PQ cap fit in 64 bits for mainnet and minimal (r984).
 The pre-PQ source read still takes `CheckpointStakeCeiling` from the call context.
-**OPEN (r984, owner Caspar side):** the structural bound of 2feb0923d does not discharge the pre-PQ `CheckpointStakeCeiling (2 * 10 ^ 17)`, because before PQ only the registry bounds the active stake (`VALIDATOR_REGISTRY_LIMIT × MAX_EFFECTIVE_BALANCE_ELECTRA` ≈ 2.25·10^24) and the `2^57` supply bound of `RunBounded` covers only runs of empty slots; the route is a deposit budget on block runs (#14/7582903621), not yet coded.
+**r984 (Caspar side, accepted by r1062):** the pre-PQ `CheckpointStakeCeiling (2 * 10 ^ 17)` follows from a deposit budget on block runs (#14/7582903621).
+`CheckpointStakeCeiling.of_depositBudget` (`ForkChoice/FastConfirmation/StakeCeiling.lean`) gives it when each honest checkpoint state up to the time is `ReachedWithinDepositBudget` at a budget of at most `2 * 10 ^ 17` Gwei; the mainnet budget of `chainConditions_mainnet` is `2^57`.
+`ReachedWithinDepositBudget` (`Transition/Totality/DepositBudget.lean`) asks for one run before PQ that ends at the state within the epochs of a chain (6500 on mainnet, from an epoch up to `2^40`), with no chaining of runs.
+Its blocks stay within the limits and spend at most the allowance (`Run.DepositBudget`; `10^15` Gwei of deposits and `2^23` of load on mainnet), and the signers hold at most the active balance at each epoch end (`Run.SignersAtEnds`, the pre-PQ condition).
+The cumulative allowance is a caller assumption, since the specification does not cap the Gwei of the deposits.
+As an arithmetic illustration that separates the per-block limit from the cumulative one: on mainnet, 101 blocks that each carry 16 deposits of 625 ETH stay within the block limit of `10^13` Gwei, but together bring in `1.01·10^15` Gwei, more than the allowance of `10^15`.
+The illustration does not construct an accepted, reachable sequence of such blocks.
+**OPEN (r984, owner Caspar side):** two premises stay the caller's.
+(a) No theorem builds `ReachedWithinDepositBudget` for the honest checkpoint states of a store, so the ceiling is not derived for arbitrary pre-PQ checkpoint reads: the missing bridge is a run to the checkpoint state, and `ForkChoice/StoreRuns.lean` gives only the outgoing lookahead runs.
+(b) The run starts where `ChainHolds … 0` holds, at a consensus fork and at the slot of its latest block header; no theorem builds `ChainHolds` at a deposit genesis.
 
 ## WIP mirror of the core and orbit ring
 

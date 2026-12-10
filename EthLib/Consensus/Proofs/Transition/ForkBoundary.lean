@@ -47,6 +47,19 @@ theorem upgradeNext_fork {pre : ForkedBeaconState preset}
       | (obtain ⟨_, -, rfl⟩ := computed; rfl)
       | (subst computed; rfl)
 
+/-- An upgrade moves the state to a consensus fork. -/
+theorem upgradeNext_consensus {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (computed : upgradeNext config checks pre = .ok post) :
+    post.val.fork.consensus = post.val.fork := by
+  obtain ⟨fork, state⟩ := pre
+  cases fork <;>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
+      throwThe, MonadExceptOf.throw, reduceCtorEq] at computed
+  all_goals first
+    | (obtain ⟨_, _, rfl⟩ := computed; rfl)
+    | (subst computed; rfl)
+
 /-- With no upgrade due, the state stays as it is. -/
 theorem processUpgrades_of_not_due {forked : ForkedBeaconState preset}
     (notDue : upgradeDue config forked = false) :
