@@ -3648,7 +3648,7 @@ theorem switchToCompoundingValidator_lookup {fork : Fork}
     (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     (ok : switchToCompoundingValidator u electra index = .ok v)
     -- Keep this premise for callers that supply it to the lookup.
-    (_electraPath : ∀ w, getValidator u index = .ok w →
+    (electraPath : ∀ w, getValidator u index = .ok w →
       ¬(.pq ≤ fork ∧ hasCompoundingWithdrawalCredential w = true))
  :
     getCurrentEpoch v = getCurrentEpoch u ∧
@@ -3660,6 +3660,7 @@ theorem switchToCompoundingValidator_lookup {fork : Fork}
             (withdrawalMaxEffectiveBalance preset fork w).toNat ≤
           min (actualBalanceAt ⟨fork, u⟩ i)
             (withdrawalMaxEffectiveBalance preset fork w₀).toNat := by
+  clear electraPath
   -- The switch may raise the cap.
   --
   -- But in the same step, its balance above the activation balance leaves for the pending deposits.

@@ -2955,12 +2955,19 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
 **Closed by spec 51e7fd76f (r963).** The request no longer raises a compounding validator's cap.
 The guards below stay until their owners lift them.
 
+| Cross-line disposition | Spec mirror on the r963 branches | Owner follow-up after the ring mirror lands |
+| --- | --- | --- |
+| r963, main `51e7fd76f` and ring `d1489dc92` | Both mirrors restore the Electra switch and request check. The cap lemmas in `ValidatorStep` stay; only the re-switch branch is gone. | Lift the five (α) `early : fork < .pq` guards. Stop (β) `coverCap`. Drop the ring lookup's option (a) disjunct. |
+
 - **Declarations:** `switchToCompoundingValidator_lookup` and `endpointCover_switch` in `Proofs/DirectSafety/Apriori/Reserved/Operations`, `reservedReplay_switchToCompounding` and the private `reserveCut_switch` in `SlotReplay`, `endpointCover_processConsolidationRequest` (Operations) and `reservedReplay_consolidationRequest` (`Common`).
 - **Before:** each held at every fork from Electra.
-- **After:** the four switch lemmas take `electraPath : ∀ w, getValidator u index = .ok w → ¬(.pq ≤ fork ∧ hasCompoundingWithdrawalCredential w = true)`, the premise of `switchToCompoundingValidator_steps` (r459). The two consolidation-request lemmas take `early : fork < .pq`, and give `electraPath` to the switch inside the request.
+- **Historical (r459):** the four switch lemmas took `electraPath : ∀ w, getValidator u index = .ok w → ¬(.pq ≤ fork ∧ hasCompoundingWithdrawalCredential w = true)`, then a premise of `switchToCompoundingValidator_steps`.
+  The two consolidation-request lemmas took `early : fork < .pq` and supplied `electraPath`.
+  The r963 mirror removes that premise from `_steps` and keeps compatibility premises on its readers.
   Before PQ both premises hold, so the statements are the old ones.
-- **Reason:** from PQ a switch request from a compounding validator raises its stored cap to `MAX_EFFECTIVE_BALANCE_PQ` and queues no excess (b002504af pq/beacon-chain.md, `switch_to_compounding_validator`).
-  So `min(balance, cap)` rises with no balance event, and the last conjunct of `switchToCompoundingValidator_lookup` fails.
+- **Historical reason:** a PQ re-switch raised the cap to `MAX_EFFECTIVE_BALANCE_PQ` and queued no excess.
+  See b002504af pq/beacon-chain.md, `switch_to_compounding_validator`.
+  So `min(balance, cap)` could rise with no balance event, invalidating the lookup's last conjunct.
   T-bdd057f0's `review/pq-b002-switch/SwitchRaiseControl.lean` (`work/caspar/pq-b002-switch-control` a9c92b69b) is the counterexample: cap 2048 ETH, balance 2100 ETH, and `min(balance, cap)` goes from 2048 to 2100 ETH.
 - **A narrowed lemma, not a headline cut (r480, r485):** the only reader outside Reserved, `guardedReplay_consolidationRequest` (BlockFold), takes `early : fork < .glamsterdam` and gives both premises. The Apriori headlines take `y.fork < .glamsterdam`, so none narrows. No PQ funding term goes in: the PQ switch jump is cut in these lemmas, not covered.
 - **With them, `pendingRaise_kept`** (Operations) bounds the raised effective balance by `withdrawalMaxEffectiveBalance preset fork w`, the cap that `increaseFrozenEffectiveBalance` now reads, in place of `getMaxEffectiveBalance preset w` (r461).
@@ -2980,12 +2987,14 @@ The guards below stay until their owners lift them.
   `effectiveFall_le_of_lt_pq` takes `early : P.fork < .pq`, drops `delays`, and concludes the old bound, with no clip and with `MAX_EFFECTIVE_BALANCE_ELECTRA` in `maskCap`.
 - **Reason:** from PQ the cap of a compounding validator is stored in its credentials (b002504af pq/beacon-chain.md, `get_max_effective_balance`), and the update pass lowers an effective balance above that cap to it.
   The cap read at `T` does not fall later in the epoch (`Run.withdrawalMax_mono_of_pq`, 7ee9c97e9), so the clip at the end of the epoch is at most `clip v`.
-  The cap read at `y` does not bound the fall: an update clips 100 ETH to 64 ETH, and a later self-switch raises the cap to 8192 ETH, so a clip at `y` reads 0.
+  Historical counterexample before r963: an update clips 100 ETH to 64 ETH, and a later re-switch raises the cap to 8192 ETH.
+  In that example a clip at `y` reads 0 and does not bound the fall.
   Before PQ an effective balance stays within its cap from genesis, so the clip is 0 and the old statement holds.
   Whether the clip is 0 on every run from genesis across PQ is open; a proof would make it a corollary, not a premise.
   The forms are on workbench#13 (7561539747), accepted by the GPT reviewer.
-- **Evidence:** `review/pq-b002-effective-fall/MaskCapControl.lean`, kernel-checked on mainnet values with a setter and a record update, not a run from genesis.
-  A validator whose switch stores the PQ maximum has cap 8192 ETH (`reswitched_cap`, `grown_capped`), so one queued partial pays it 8160 ETH, above the Electra band of 2016 ETH (`owed_exceeds`).
+- **Historical evidence before r963:** `review/pq-b002-effective-fall/MaskCapControl.lean`, kernel-checked with a setter and a record update on mainnet values.
+  A validator whose switch stored the PQ maximum had cap 8192 ETH (`reswitched_cap`, `grown_capped`).
+  One queued partial paid it 8160 ETH, above the Electra band of 2016 ETH (`owed_exceeds`).
   The sweep bound is 16128 ETH before PQ and 65280 ETH from PQ (`old_maskCap`, `new_maskCap`, `capMaxAt_hegota`).
 
 ## The per-validator fall and rise estimates break at the crossing for a merged validator
