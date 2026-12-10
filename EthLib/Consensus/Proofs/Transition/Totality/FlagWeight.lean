@@ -50,13 +50,13 @@ def FlagsWithinActive (config : Config) (state : BeaconState preset fork) : Prop
   --
   -- The base reward is that of one increment at the base reward total of the state.
   --
-  -- Each epoch counts 54 times it, once per whole increment of its active balance.
+  -- Each whole increment of active balance counts with the combined flag weight.
   --
   -- Both epochs read the effective balances of the state, not those at that epoch.
   flagRewardWeight preset (blockPerIncrement preset config state) state ≤
     (activeBalanceAt state (getPreviousEpoch state) / preset.EFFECTIVE_BALANCE_INCREMENT.toNat +
       activeBalanceAt state (getCurrentEpoch state) / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
-      blockPerIncrement preset config state * 54
+      blockPerIncrement preset config state * flagWeightTotal fork
 
 /-- From Altair, the weight of the flags is that of the previous plus that of the current epoch.
 
@@ -83,7 +83,7 @@ private theorem hasFlag_zero (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) :
   revert flag
   decide +kernel
 
-/-- One epoch of participation weighs at most 54 times the given base reward per increment.
+/-- Each marked increment counts at most once per flag.
 
 That reward counts once per whole increment of the marked effective balances.
 
@@ -96,15 +96,15 @@ private theorem weigh_le (perIncrement : Nat) (state : BeaconState preset fork)
         preset.EFFECTIVE_BALANCE_INCREMENT.toNat * perIncrement)
         state.validators.data.size participation ≤
       sumMarked state.validators.data marks / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
-        perIncrement * 54 := by
+        perIncrement * flagWeightTotal fork := by
   set inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
   set n := state.validators.data.size
   let eff : Nat → Nat := fun j =>
     ((state.validators.data[j]?).map (·.effectiveBalance.toNat)).getD 0
   let mark : Nat → Nat → Nat := fun j x => if (marks[j]?).getD false then x else 0
   have term : ∀ j ∈ List.range n,
-      ((participation.data[j]?).map (flagValue · (eff j / inc * perIncrement))).getD 0 ≤
-        mark j (eff j / inc) * perIncrement * 54 := by
+      ((participation.data[j]?).map (flagValue fork · (eff j / inc * perIncrement))).getD 0 ≤
+        mark j (eff j / inc) * perIncrement * flagWeightTotal fork := by
     intro j member
     have lt := List.mem_range.mp member
     cases found : participation.data[j]? with
@@ -115,12 +115,15 @@ private theorem weigh_le (perIncrement : Nat) (state : BeaconState preset fork)
         simp [flagValue, hasFlag_zero]
       · have yes := marked j flags found zero lt
         simp only [mark, yes, ite_true, Option.map_some, Option.getD_some]
-        exact flagValue_le flags _
+        exact flagValue_le fork flags _
   have step1 : flagSumOf (fun j => eff j / inc * perIncrement) n participation ≤
-      ((List.range n).map fun j => mark j (eff j / inc) * perIncrement * 54).sum :=
+      ((List.range n).map fun j => mark j (eff j / inc) * perIncrement *
+        flagWeightTotal fork).sum :=
     sum_map_le_sum_map (fun j m => term j m)
-  have step2 : ((List.range n).map fun j => mark j (eff j / inc) * perIncrement * 54).sum =
-      ((List.range n).map fun j => mark j (eff j / inc)).sum * perIncrement * 54 := by
+  have step2 :
+      ((List.range n).map fun j => mark j (eff j / inc) * perIncrement * flagWeightTotal fork).sum =
+      ((List.range n).map fun j => mark j (eff j / inc)).sum * perIncrement *
+        flagWeightTotal fork := by
     rw [sum_map_mul_right, sum_map_mul_right]
   have step3 : ((List.range n).map fun j => mark j (eff j / inc)).sum ≤
       sumMarked state.validators.data marks / inc := by
@@ -135,7 +138,7 @@ private theorem weigh_le (perIncrement : Nat) (state : BeaconState preset fork)
     simpa only [List.map_id'] using sum_map_div_le (fun n : Nat => n) inc _
   calc _ ≤ _ := step1
     _ = _ := step2
-    _ ≤ _ := Nat.mul_le_mul_right 54 (Nat.mul_le_mul_right perIncrement step3)
+    _ ≤ _ := Nat.mul_le_mul_right (flagWeightTotal fork) (Nat.mul_le_mul_right perIncrement step3)
 
 /-- The marked sum for the marks of an epoch is the active balance at that epoch. -/
 private theorem sumMarked_active (state : BeaconState preset fork) (epoch : Epoch) :
@@ -180,7 +183,7 @@ theorem FlagsWithinActive.of_active {state : BeaconState preset fork}
             preset.EFFECTIVE_BALANCE_INCREMENT.toNat * blockPerIncrement preset config state)
             state.validators.data.size participation ≤
           activeBalanceAt state epoch / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
-            blockPerIncrement preset config state * 54 := by
+            blockPerIncrement preset config state * flagWeightTotal fork := by
       intro participation epoch flagged
       have := weigh_le (blockPerIncrement preset config state) state participation
         (state.validators.data.map (isActiveValidator · epoch)) fun j flags found nonzero lt => by
