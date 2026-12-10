@@ -397,7 +397,8 @@ theorem activeNewlySlashed_unwithdrawn (h : Setting config checks g split fin pu
         (Array.mem_of_getElem? foundS))
     have exited : s.exitEpoch.toNat ≤ (getCurrentEpoch split).toNat := by omega
     have withdrawn : s.withdrawableEpoch.toNat ≤ (getCurrentEpoch split).toNat := by omega
-    have clean := (Run.retired_validator tailC h.caps (fun _ => Internal.Setting.delay h) i s u
+    have clean := (Run.retired_validator tailC h.caps (fun _ => Internal.Setting.delay h)
+      (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans h.early (by decide)))) i s u
       foundS foundC (UInt64.le_iff_toNat_le.mpr exited) cleanS
       (UInt64.le_iff_toNat_le.mpr withdrawn)).1
     simp [slashedC] at clean
