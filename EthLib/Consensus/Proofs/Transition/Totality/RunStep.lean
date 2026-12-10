@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Consensus.Proofs.Transition.RingHolds
 public import EthLib.Consensus.Proofs.Transition.TargetPending
 public import EthLib.Consensus.Proofs.Transition.Totality.Horizon
 public import EthLib.Consensus.Proofs.Transition.Totality.Pending
@@ -67,10 +68,8 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
   withdrawable : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
   /-- An epoch has at least six slots, which the payload committees need from Gloas. -/
   slots : 6 ≤ preset.SLOTS_PER_EPOCH.toNat
-  /-- From PQ the ring holds the sets of a window of three epochs around the current one.
-
-  That needs a seed lookahead of one epoch and three sets, as in both presets. -/
-  ring : preset.MIN_SEED_LOOKAHEAD = 1 ∧ preset.ATTESTING_SET_EPOCHS = 3
+  /-- From PQ the ring holds the sets of a window of three epochs around the current one. -/
+  ring : RingWindow preset
   /-- The budget covers one increment and the effective balances at the start. -/
   effectiveStart :
     max preset.EFFECTIVE_BALANCE_INCREMENT.toNat start.effective ≤ budget
@@ -762,6 +761,79 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
       post validators mixes registrations⟩
   | _ => simp [upgradeDue, Config.nextFork] at due
 
+/-- The obligations of the upgrade to PQ that no run fact gives, the open part of r741.
+
+On the merged state each nonzero pending payment names a builder, the payment quorum is computed,
+and the proposers of the upgrade epoch and its lookahead are drawable on the upgraded registry.
+The restart of the departure queues succeeds. -/
+def PqUpgradeObligations (config : Config) (pre : BeaconState preset .hegota) : Prop :=
+  (∀ m, mergeConsolidationRegistrations pre = .ok m →
+    (∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
+      payment.withdrawal.amount ≠ 0 →
+        payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size) ∧
+    (∃ q, getBuilderPaymentQuorumThreshold m = .ok q) ∧
+    ∀ delay out, computeValidators delay m = .ok out →
+      ∀ post : BeaconState preset .pq, post.validators.data = out →
+        post.randaoMixes.elements = m.randaoMixes.elements →
+        (post.validatorPqRegistrations (by decide)).data =
+          (m.validatorPqRegistrations (by decide)).data →
+        ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
+          ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)) ∧
+  ∀ m mid, mergeConsolidationRegistrations pre = .ok m →
+    upgradeToPqMerged config m = .ok mid → ∃ post, restartDepartureQueues config mid = .ok post
+
+/-- `PqUpgradeTotal` is a sufficient discharge: its last two parts are the obligations. -/
+theorem PqUpgradeTotal.obligations {pre : BeaconState preset .hegota}
+    (total : PqUpgradeTotal config pre) : PqUpgradeObligations config pre :=
+  ⟨total.2.2.2.2.2.2.2.2.2.1, total.2.2.2.2.2.2.2.2.2.2⟩
+
+/-- The largest effective balance from PQ, in increments, is below `2^16` on mainnet. -/
+theorem storedPq_mainnet :
+    Preset.mainnet.MAX_EFFECTIVE_BALANCE_PQ / Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT <
+      2 ^ 16 := by decide
+
+/-- The largest effective balance from PQ, in increments, is below `2^16` on minimal. -/
+theorem storedPq_minimal :
+    Preset.minimal.MAX_EFFECTIVE_BALANCE_PQ / Preset.minimal.EFFECTIVE_BALANCE_INCREMENT <
+      2 ^ 16 := by decide
+
+/-- On a run, the upgrade to PQ succeeds from a Heze state that meets its obligations.
+
+The run gives the rest: the positive slots and increment, the matched balances, the registry size,
+the balance sum below `2^63`, the room of the epochs, the payload committee bound and the ring
+window. Each registration names a validator of the registry. The stored cap and `AttestingSetFits`
+are facts of the preset, proved for mainnet and minimal. -/
+theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .hegota}
+    (conditions : RunConditions preset config start budget epochs lastEpoch)
+    (holds : RunBounded config start budget elapsed pre) (shaped : Shaped pre)
+    (counted : elapsed ≤ epochs) (ended : (getCurrentEpoch pre).toNat ≤ lastEpoch)
+    (registered : RegisteredValidatorsEligible pre (by decide))
+    (stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16)
+    (fits : AttestingSetFits preset config)
+    (obligations : PqUpgradeObligations config pre) :
+    ∃ post, upgradeToPq config pre = .ok post := by
+  have sizeLe := holds.size_le
+  have load := conditions.load
+  have supplyLe := holds.supply_le_of_le counted
+  have supplyRoom := conditions.supplyRoom
+  have epochRoomC := conditions.epochRoom
+  have slotRoomC := conditions.slotRoom
+  have delayRoom := conditions.pqDelayRoom
+  have slotMul : ((getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) *
+      preset.SLOTS_PER_EPOCH.toNat ≤
+      (lastEpoch + preset.MIN_SEED_LOOKAHEAD.toNat + 2) * preset.SLOTS_PER_EPOCH.toNat :=
+    Nat.mul_le_mul_right _ (by omega)
+  have slots : preset.SLOTS_PER_EPOCH ≠ 0 := fun zero => by
+    have := conditions.slots
+    simp [zero] at this
+  exact upgradeToPq_exists_ok_of_lookahead (by rw [conditions.ring.1]; decide) slots
+    conditions.positive.increment stored shaped.balancesMatch (by omega)
+    (fun r member => by
+      obtain ⟨v, found, -⟩ := registered r member
+      exact (Array.getElem?_eq_some_iff.mp found).1)
+    (by omega) (by omega) conditions.ptcPq (by omega) conditions.lookahead (by omega) fits
+    (by rw [conditions.ring.2]; decide) obligations.1 obligations.2
+
 /-- The bounds at the start of a run on mainnet, from a given epoch. -/
 def RunStart.mainnet (startEpoch : Nat) : RunStart :=
   -- The balances plus the pending deposits are at most 36 million ETH.
@@ -816,7 +888,7 @@ theorem runConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40)
     maximum := by decide
     withdrawable := by decide
     slots := by decide
-    ring := ⟨rfl, rfl⟩
+    ring := RingWindow.mainnet
     effectiveStart := by dsimp only [RunStart.mainnet]; decide
     supplyRatio := by
       simp only [Preset.epochIssuanceBeforeAltair, root, RunStart.mainnet]

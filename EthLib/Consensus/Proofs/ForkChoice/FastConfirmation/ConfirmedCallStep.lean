@@ -845,6 +845,15 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
     (room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon)
     (weights : .glamsterdam ≤ fork → config.HeadWeightsFit preset (2 * 10 ^ 17))
     (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) limit)
+    -- From PQ the preset's ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
+    (ringWindow : .pq ≤ fork → RingWindow preset)
+    -- From PQ the reads of fork choice succeed in honest justified states.
+    --
+    -- It is an assumption on the run.
+    (forkChoiceReads : .glamsterdam ≤ fork → CheckpointForkChoiceReads (e := e) limit)
+    -- From PQ the near receivers' committee windows read, an open assumption on the run.
+    (windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n,
+      ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
     (admitted : BlocksAdmitted e 0 Δ limit)
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
     (long : 1 < preset.SLOTS_PER_EPOCH)
@@ -914,7 +923,7 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
   have sound : Invariant anchorState := (DirectSafety.run_justified_separated pre genesis).1
   have ctx : StepCtx (e := e) pre Δ anchor limit horizon anchorEpoch u events firstSlot :=
     { bls, anchorGenesis, sync, slots, positive, minLookahead, exitWindow, ring, room, weights,
-      supply,
+      supply, ringWindow, forkChoiceReads, windowsRead,
       admitted, half, long, window, maxAligned, incrementPositive, votes, fits, prompt,
       windows, fit, anchored, sound, anchorSlot, anchorBoundary, start,
       anchorEpochOk, increment, bounded, roots, unslashed, ceiling, scoreFits, parameters,
@@ -1071,6 +1080,15 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     --
     -- The bound is 2·10^17 Gwei, and this assumption says nothing before Gloas.
     (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) limit)
+    -- From PQ the preset's ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
+    (ringWindow : .pq ≤ fork → RingWindow preset)
+    -- From PQ the reads of fork choice succeed in honest justified states.
+    --
+    -- It is an assumption on the run.
+    (forkChoiceReads : .glamsterdam ≤ fork → CheckpointForkChoiceReads (e := e) limit)
+    -- From PQ the near receivers' committee windows read, an open assumption on the run.
+    (windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n,
+      ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
     (admitted : BlocksAdmitted e 0 Δ limit)
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
     (long : 1 < preset.SLOTS_PER_EPOCH)
@@ -1172,7 +1190,8 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     rw [← anchorEpochOk, anchorJustified]
     exact UInt64.le_refl _
   have signedAll := Execution.justifiedHonestlySigned anchored start anchorSlot anchorHeader
-    anchorZero slots parameters (fun pq => absurd pq (Nat.not_le_of_lt early)) delay genesis pre roots absent heldEarly bounded enough terminal
+    anchorZero slots parameters ringWindow delay genesis pre roots absent heldEarly bounded enough
+    terminal
     afterAnchor byzantine
   by_cases bad : Bad (e := e) pre limit
   · exact .inr bad
@@ -1203,7 +1222,8 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
   induction i using Nat.strong_induction_on generalizing n fcr after with
   | _ i earlier =>
     rcases e.callInvariant_step pre bls anchorGenesis sync slots minLookahead exitWindow ring
-      room weights supply admitted half long maxAligned votes fits prompt windows fit anchored
+      room weights supply ringWindow forkChoiceReads windowsRead admitted half long maxAligned
+      votes fits prompt windows fit anchored
       anchorSlot anchorBoundary start anchorEpochOk increment bounded roots unslashed ceiling
       scoreFits parameters genesis heldEarly enough terminal absent pinnedRun signedAll
       beforeAltair early band withdrawDelay caps activation forkWindow included stale reference
@@ -1246,6 +1266,15 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     --
     -- The bound is 2·10^17 Gwei, and this assumption says nothing before Gloas.
     (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) limit)
+    -- From PQ the preset's ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
+    (ringWindow : .pq ≤ fork → RingWindow preset)
+    -- From PQ the reads of fork choice succeed in honest justified states.
+    --
+    -- It is an assumption on the run.
+    (forkChoiceReads : .glamsterdam ≤ fork → CheckpointForkChoiceReads (e := e) limit)
+    -- From PQ the near receivers' committee windows read, an open assumption on the run.
+    (windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n,
+      ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
     (admitted : BlocksAdmitted e 0 Δ limit)
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
     (long : 1 < preset.SLOTS_PER_EPOCH)
@@ -1368,7 +1397,8 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
         ys.length n fcr last := ⟨by simp, by simpa using prefixOk, callOk⟩
     -- The cover of the last root is the first clause of the call invariant at the last call.
     rcases e.callInvariant_of_run pre bls anchorGenesis sync slots minLookahead exitWindow ring
-      room weights supply admitted half long maxAligned votes fits prompt windows fit anchored
+      room weights supply ringWindow forkChoiceReads windowsRead admitted half long maxAligned
+      votes fits prompt windows fit anchored
       anchorSlot anchorBoundary start anchorEpochOk increment bounded roots unslashed ceiling
       scoreFits parameters genesis enough terminal absent pinned pinOrGuard anchorHeader
       anchorZero delay byzantine beforeAltair early band withdrawDelay caps activation forkWindow

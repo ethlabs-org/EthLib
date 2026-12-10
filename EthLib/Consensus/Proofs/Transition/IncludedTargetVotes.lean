@@ -51,14 +51,16 @@ private theorem previousEpoch_ne_current (state : BeaconState preset fork)
 
 /-- An active index that is not slashed reads an unslashed validator. -/
 private theorem unslashed_validator_of_active {state : BeaconState preset fork} {epoch : Epoch}
+    (inRange : AttestingSetsInRange state)
     {v : ValidatorIndex} (active : v ∈ getActiveValidatorIndices state epoch)
     (clean : UnslashedAt state v) :
     ∃ validator, getValidator state v = .ok validator ∧ validator.slashed = false := by
-  have found := Array.getElem?_eq_getElem (lt_size_of_mem_getActiveValidatorIndices active)
+  have found := Array.getElem?_eq_getElem (lt_size_of_mem_getActiveValidatorIndices inRange active)
   exact ⟨_, getValidator_eq_ok_iff.mpr found,
     by simpa [UnslashedAt, slashedFlagAt, found] using clean⟩
 
 private theorem mem_unslashedAttesting_of_pending {state : BeaconState preset fork}
+    (inRange : AttestingSetsInRange state)
     (counted : GENESIS_EPOCH + 1 < getCurrentEpoch state)
     (before : fork < .altair) (recent : Bool) {root : Root}
     (rootOk : getBlockRoot state
@@ -102,7 +104,7 @@ private theorem mem_unslashedAttesting_of_pending {state : BeaconState preset fo
     mem_sortedSet.mpr (List.mem_flatten.mpr ⟨signers, resultMem, signed⟩)
   have pass : (do return !(← getValidator state v).slashed) =
       (Except.ok true : Except AccessorError Bool) := by
-    obtain ⟨validator, validatorOk, unslashed⟩ := unslashed_validator_of_active active clean
+    obtain ⟨validator, validatorOk, unslashed⟩ := unslashed_validator_of_active inRange active clean
     simp [validatorOk, unslashed, Functor.map, Except.map]
   exact mem_filterM_ok_of_test filtered inSet pass
 
@@ -110,6 +112,7 @@ private theorem mem_unslashedAttesting_of_pending {state : BeaconState preset fo
 theorem processJustificationAndFinalization_justifies
     {state after : BeaconState preset fork}
     (computed : processJustificationAndFinalization state = .ok after)
+    (inRange : AttestingSetsInRange state)
     (counted : GENESIS_EPOCH + 1 < getCurrentEpoch state)
     (recent : Bool) {root : Root}
     (rootOk : getBlockRoot state
@@ -151,7 +154,8 @@ theorem processJustificationAndFinalization_justifies
     intro v member
     obtain ⟨active, clean, flags | ⟨before, -⟩⟩ := voted v member
     · obtain ⟨_, flags, found, set⟩ := flags
-      obtain ⟨validator, validatorOk, unslashed⟩ := unslashed_validator_of_active active clean
+      obtain ⟨validator, validatorOk, unslashed⟩ := unslashed_validator_of_active inRange active
+        clean
       exact List.mem_toFinset.mpr (mem_getUnslashedParticipatingIndices_of_recent_flag recent read
         (previousEpoch_ne_current state counted) active validatorOk unslashed found set)
     · exact False.elim (Nat.not_lt_of_ge altair before)
@@ -168,8 +172,8 @@ theorem processJustificationAndFinalization_justifies
     obtain ⟨active, clean, voted⟩ := voted v member
     rcases voted with ⟨altair, -⟩ | ⟨before, pending, member, target, indices, read, signed⟩
     · exact absurd altair notAltair
-    · exact List.mem_toFinset.mpr (mem_unslashedAttesting_of_pending counted before recent rootOk
-        (attestations := if recent then current else previous)
+    · exact List.mem_toFinset.mpr (mem_unslashedAttesting_of_pending inRange counted before recent
+        rootOk (attestations := if recent then current else previous)
         (by cases recent <;> assumption) (by cases recent <;> assumption)
         active clean member target read signed)
 
@@ -179,6 +183,7 @@ theorem advanceSlot_justifies {config : Config} {checks : SignatureChecks}
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     (window : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat)
     (advanced : advanceSlot config checks state = .ok after)
+    (inRange : AttestingSetsInRange state)
     (lastSlot : (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0)
     (counted : GENESIS_EPOCH + 1 < getCurrentEpoch state)
     (recent : Bool) {root : Root}
@@ -219,8 +224,10 @@ theorem advanceSlot_justifies {config : Config} {checks : SignatureChecks}
     rw [cachedEq]; rfl
   have balanceEq : ∀ index, balanceAt run.cached index = balanceAt state index := by
     intro index; rw [cachedEq]; rfl
+  -- Caching a slot writes no attesting set and no validator.
+  have cachedRange : AttestingSetsInRange run.cached := by rw [cachedEq]; exact inRange
   have result := processJustificationAndFinalization_justifies (voters := voters)
-    justifiedOk (current.symm ▸ counted) recent roots (totalEq.trans totalOk) ?_ ?_
+    justifiedOk cachedRange (current.symm ▸ counted) recent roots (totalEq.trans totalOk) ?_ ?_
   · simpa [current, previous] using result
   · simpa only [balanceEq] using quorum
   · have activeEq : ∀ epoch, getActiveValidatorIndices run.cached epoch =
