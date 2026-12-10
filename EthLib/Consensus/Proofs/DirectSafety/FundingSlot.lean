@@ -146,83 +146,221 @@ private theorem funding_counted_eq (v : Validator) (e : Epoch) :
     · simp [isActiveValidator, exited, future, UInt64.not_lt.mp future]
   · simp [isActiveValidator, exited]
 
-/-- A successful upgrade to PQ carries the pending consolidations. -/
-private theorem upgradeToPq_consolidations {s : BeaconState preset .hegota}
-    {t : BeaconState preset .pq} (ok : upgradeToPq config s = .ok t) :
+/-- The merge keeps each exit, or sets it to the current epoch. -/
+private theorem merge_exits {pre merged : BeaconState preset .hegota}
+    (ok : mergeConsolidationRegistrations pre = .ok merged) :
+    ∀ (i : Nat) (v : Validator), pre.validators.data[i]? = some v →
+      ∃ w, merged.validators.data[i]? = some w ∧
+        (w.exitEpoch = v.exitEpoch ∨ w.exitEpoch = getCurrentEpoch pre) := by
+  unfold mergeConsolidationRegistrations at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨epoch, epochOk, ok⟩ := ok
+  have epochEq : epoch = getCurrentEpoch pre := by
+    simp only [liftArith, mapError_ok_iff, Uint64.divChecked] at epochOk
+    split at epochOk
+    · cases epochOk
+    · cases epochOk
+      rfl
+  subst epochEq
+  obtain ⟨⟨first, targetOf⟩, firstFold, ok⟩ := ok
+  obtain ⟨second, secondFold, ok⟩ := ok
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
+  subst ok
+  let Kept (b : BeaconState preset .hegota) : Prop :=
+    ∀ (i : Nat) (v : Validator), pre.validators.data[i]? = some v →
+      ∃ w, b.validators.data[i]? = some w ∧
+        (w.exitEpoch = v.exitEpoch ∨ w.exitEpoch = getCurrentEpoch pre)
+  have refl : Kept pre := fun _ v found => ⟨v, found, .inl rfl⟩
+  have one : Kept first := by
+    refine foldlM_ok_invariant_of_mem
+      (fun (bt : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) =>
+        Kept bt.1) ?_ (b := (pre, [])) refl firstFold
+    intro ⟨b, t⟩ registration ⟨b', t'⟩ _ held step
+    unfold mergeConsolidationEntry at step
+    dsimp only at held step ⊢
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals try
+      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at step
+      obtain ⟨rfl, -⟩ := step
+    all_goals first
+      | exact held
+      | skip
+    all_goals
+      rename_i sv _ _ _ _ _ inc _ zero set
+      obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+      obtain ⟨_, rfl⟩ := setBalance_ok zero
+      obtain ⟨inside, rfl⟩ := setValidator_ok set
+      intro i v read
+      obtain ⟨w, wFound, rel⟩ := held i v read
+      by_cases same : registration.validatorIndex.toNat = i
+      · subst same
+        -- The source exits at the current epoch.
+        exact ⟨_, Array.getElem?_eq_getElem (by simpa [BeaconState.putValidator] using inside),
+          .inr (by simp [BeaconState.putValidator])⟩
+      · exact ⟨w, by simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set,
+          same] using wFound, rel⟩
+  have two : Kept second := by
+    refine foldlM_ok_invariant (fun b => Kept b) ?_ one secondFold
+    intro b target b' held step
+    unfold setTargetEffectiveBalance at step
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals first
+      | (simp [throw, throwThe, MonadExceptOf.throw] at step; done)
+      | skip
+    all_goals
+      obtain ⟨inside, rfl⟩ := setValidator_ok step
+      have tFound := getValidator_eq_ok_iff.mp ‹getValidator b target = .ok _›
+      intro i v read
+      obtain ⟨w, wFound, rel⟩ := held i v read
+      by_cases same : target.toNat = i
+      · subst same
+        obtain rfl := Option.some.inj (wFound.symm.trans tFound)
+        refine ⟨_, Array.getElem?_eq_getElem (by simpa [BeaconState.putValidator] using inside), ?_⟩
+        -- The target keeps its exit.
+        rcases rel with e1 | e1
+        · exact .inl (by simp [BeaconState.putValidator, setMaxEffectiveBalance, e1])
+        · exact .inr (by simp [BeaconState.putValidator, setMaxEffectiveBalance, e1])
+      · exact ⟨w, by simpa [BeaconState.putValidator, Array.getElem?_set, same] using wFound, rel⟩
+  exact two
+
+/-- A successful upgrade of a merged Heze state carries the pending consolidations. -/
+private theorem upgradeToPqMerged_consolidations {s : BeaconState preset .hegota}
+    {t : BeaconState preset .pq} (ok : upgradeToPqMerged config s = .ok t) :
     (t.pendingConsolidations (by decide)).data = (s.pendingConsolidations (by decide)).data := by
-  unfold upgradeToPq at ok
-  rw [bind_ok_iff] at ok
-  obtain ⟨validators, -, ok⟩ := ok
+  unfold upgradeToPqMerged at ok
+  obtain ⟨validators, computed, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨payments, paymentsOk, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨withdrawals, withdrawalsOk, ok⟩ := bind_ok_iff.mp ok
   dsimp only at ok
   split at ok
-  · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure,
-      Except.ok.injEq] at ok
-    obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
-    rfl
-  · revert ok
-    cases computeAttesterRecords config.CORE_SIZE s <;>
-      simp [liftSsz, Except.mapError, bind, Except.bind]
+  case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+  simp only [pure, Except.pure, bind, Except.bind] at ok
+  split at ok
+  · cases ok
+  rename_i sets setsOk
+  split at ok
+  · cases ok
+  simp only [Except.ok.injEq] at ok
+  subst ok
+  rw [liftAccessor, mapError_ok_iff] at setsOk
+  rw [upgradeAttestingSets_frame setsOk]
+  rfl
 
-/-- The upgrade to PQ keeps the balances and effective balances, and only brings exits forward.
+/-- The upgrade to PQ raises the funded stake by at most the balance it moves.
 
-So it does not raise the funded stake. -/
+The merge moves each source's balance into its target and exits the source at the current epoch.
+
+The other exits only come forward, and the pending consolidations keep their sources.
+
+An effective balance is kept, zeroed, or at most the new balance. -/
 private theorem funding_upgradeToPq {s : BeaconState preset .hegota}
     {t : BeaconState preset .pq} (ok : upgradeToPq config s = .ok t) (slot : t.slot = s.slot) :
-    fundedStake ⟨.pq, t⟩ ≤ fundedStake ⟨.hegota, s⟩ := by
-  rw [← fundingPotential_eq, ← fundingPotential_eq]
-  have computed := upgradeToPq_validators ok
-  have size := (computeValidators_spec computed).1
-  have balances := upgradeToPq_balances ok
-  have sources : fundingSources t = fundingSources s := by
-    simp only [fundingSources, (by decide : Fork.pectra ≤ Fork.pq),
-      (by decide : Fork.pectra ≤ Fork.hegota), ↓reduceDIte, upgradeToPq_consolidations ok]
+    fundedStake ⟨.pq, t⟩ ≤ fundedStake ⟨.hegota, s⟩ +
+      ∑ i ∈ Finset.range t.balances.data.size,
+        (actualBalanceAt ⟨.pq, t⟩ i - actualBalanceAt ⟨.hegota, s⟩ i) := by
+  obtain ⟨merged, mid, mergeOk, upgraded, restarted⟩ := upgradeToPq_merged ok
+  have computed := upgradeToPq_validators ok mergeOk
+  obtain ⟨computedSize, spec⟩ := computeValidators_spec computed
+  have size := upgradeToPq_validators_size ok
+  have mergedSize : merged.validators.data.size = s.validators.data.size :=
+    computedSize.symm.trans size
+  have exits := merge_exits mergeOk
+  have mergedEpoch := mergeConsolidationRegistrations_epoch mergeOk
   have epoch : getCurrentEpoch t = getCurrentEpoch s := by simp [getCurrentEpoch, slot]
-  rw [sources]
+  -- The queue of the PQ state is the merged queue, which keeps each source.
+  have queue : ∀ i, (fundingSources t).any (fun c => c.sourceIndex.toNat == i) =
+      (fundingSources s).any (fun c => c.sourceIndex.toNat == i) := by
+    obtain ⟨g, retargeted, -⟩ := mergeConsolidationRegistrations_retarget mergeOk
+    obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+    have carried := upgradeToPqMerged_consolidations upgraded
+    intro i
+    simp only [fundingSources, (by decide : Fork.pectra ≤ Fork.pq),
+      (by decide : Fork.pectra ≤ Fork.hegota), ↓reduceDIte]
+    change ((mid.pendingConsolidations (by decide)).data.toList.any _) = _
+    rw [carried, retargeted]
+    simp [List.any_map, Function.comp_def]
+  rw [← fundingPotential_eq, ← fundingPotential_eq]
   unfold fundingPotential
   rw [size]
+  -- Positions past the balances of `t` gain nothing.
+  have restrict : ∑ i ∈ Finset.range s.validators.data.size,
+      (actualBalanceAt ⟨.pq, t⟩ i - actualBalanceAt ⟨.hegota, s⟩ i) ≤
+      ∑ i ∈ Finset.range t.balances.data.size,
+        (actualBalanceAt ⟨.pq, t⟩ i - actualBalanceAt ⟨.hegota, s⟩ i) := by
+    calc ∑ i ∈ Finset.range s.validators.data.size,
+          (actualBalanceAt ⟨.pq, t⟩ i - actualBalanceAt ⟨.hegota, s⟩ i)
+        = ∑ i ∈ Finset.range s.validators.data.size ∩ Finset.range t.balances.data.size,
+          (actualBalanceAt ⟨.pq, t⟩ i - actualBalanceAt ⟨.hegota, s⟩ i) := by
+          symm
+          apply Finset.sum_subset Finset.inter_subset_left
+          intro i inside outside
+          have beyond : t.balances.data.size ≤ i := by
+            simp only [Finset.mem_inter, Finset.mem_range, not_and, not_lt] at outside
+            exact outside (Finset.mem_range.mp inside)
+          simp [actualBalanceAt, Array.getElem?_eq_none beyond]
+      _ ≤ _ := Finset.sum_le_sum_of_subset_of_nonneg Finset.inter_subset_right (by intros; omega)
+  refine le_trans ?_ (Nat.add_le_add_left restrict _)
+  rw [← Finset.sum_add_distrib]
   apply Finset.sum_le_sum
   intro i member
   have inside := Finset.mem_range.mp member
+  have mergedIn : i < merged.validators.data.size := by rw [mergedSize]; exact inside
   have outside : i < t.validators.data.size := by rw [size]; exact inside
-  obtain ⟨-, -, effective, -⟩ := computeValidators_kept computed i inside outside
-  have upgraded := upgradePqValidator_eq ((computeValidators_spec computed).2 i inside outside)
-  have exitLe : t.validators.data[i].exitEpoch ≤ s.validators.data[i].exitEpoch := by
-    rw [upgraded]
-    -- A registered validator keeps its exit, and any other keeps it or brings it forward.
-    split
-    · split
-      · exact UInt64.le_refl _
-      · exact UInt64.le_refl _
+  -- The merge keeps the exit or sets it to the current epoch; the upgrade only brings it forward.
+  have mergedExit : merged.validators.data[i].exitEpoch = s.validators.data[i].exitEpoch ∨
+      merged.validators.data[i].exitEpoch = getCurrentEpoch s := by
+    obtain ⟨w, wFound, rel⟩ := exits i s.validators.data[i] (by simp [inside])
+    obtain rfl := Option.some.inj ((Array.getElem?_eq_getElem mergedIn).symm.trans wFound)
+    exact rel
+  have exitLe : t.validators.data[i].exitEpoch ≤ merged.validators.data[i].exitEpoch := by
+    rw [upgradePqValidator_eq (spec i mergedIn (computedSize ▸ mergedIn))]
     split
     · exact UInt64.le_refl _
     · exact Std.min_le_left
+  have effective := upgradeToPq_effectiveBalance_cases ok i
   have found : s.validators.data[i]? = some s.validators.data[i] := by simp [inside]
   have read : t.validators.data[i]? = some t.validators.data[i] := by simp [outside]
-  have actual : actualBalanceAt ⟨.pq, t⟩ i = actualBalanceAt ⟨.hegota, s⟩ i := by
-    simp [actualBalanceAt, balances]
-  have eff : effectiveAt ⟨.pq, t⟩ i = effectiveAt ⟨.hegota, s⟩ i := by
-    simp [effectiveAt, found, read, effective]
-  simp only [found, read, Option.map_some, Option.getD_some, funding_counted_eq, epoch, actual,
-    eff]
+  have effT : effectiveAt ⟨.pq, t⟩ i = t.validators.data[i].effectiveBalance.toNat := by
+    simp [effectiveAt, read]
+  have effS : effectiveAt ⟨.hegota, s⟩ i = s.validators.data[i].effectiveBalance.toNat := by
+    simp [effectiveAt, found]
+  have balT : actualBalanceAt ⟨.pq, t⟩ i = ((t.balances.data[i]?).map (·.toNat)).getD 0 := rfl
+  simp only [read, found, Option.map_some, Option.getD_some] at effective
+  rw [← effT, ← effS, ← balT] at effective
+  simp only [found, read, Option.map_some, Option.getD_some, funding_counted_eq, epoch, queue]
   split
   · rename_i counted
     have prior : (decide (getCurrentEpoch s < s.validators.data[i].exitEpoch) ||
         (fundingSources s).any (fun c => c.sourceIndex.toNat == i)) = true := by
       simp only [Bool.or_eq_true, decide_eq_true_eq] at counted ⊢
       rcases counted with unexited | queued
-      · exact .inl (UInt64.lt_of_lt_of_le unexited exitLe)
+      · have later := UInt64.lt_of_lt_of_le unexited exitLe
+        rcases mergedExit with same | now
+        · exact .inl (same ▸ later)
+        · exact absurd (now ▸ later) (UInt64.lt_irrefl _)
       · exact .inr queued
-    simp only [prior, ↓reduceIte, le_refl]
+    simp only [prior, ↓reduceIte]
+    have left := le_max_left (effectiveAt ⟨.hegota, s⟩ i) (actualBalanceAt ⟨.hegota, s⟩ i)
+    have right := le_max_right (effectiveAt ⟨.hegota, s⟩ i) (actualBalanceAt ⟨.hegota, s⟩ i)
+    apply max_le <;> omega
   · exact Nat.zero_le _
 
-/-- An upgrade does not raise the funded stake.
+/-- An upgrade other than the one to PQ does not raise the funded stake.
+
+The upgrade to Electra can only lower it.
 
 The other upgrades keep the registry, the balances and the slot.
 
 From Fulu on they also keep the queue of consolidations. -/
 private theorem funding_slot_upgrade {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
-    (ok : upgradeNext config checks s = .ok t) :
+    (ok : upgradeNext config checks s = .ok t) (other : s.fork ≠ .hegota) :
     fundedStake t.val ≤ fundedStake s := by
   have slot := (upgradeFrame_upgradeNext ok).slot
   obtain ⟨fork, state⟩ := s
@@ -271,13 +409,62 @@ private theorem funding_slot_upgrade {s : ForkedBeaconState preset}
   · obtain ⟨_, upgraded, rfl⟩ := ok
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact Nat.le_refl _
-  · obtain ⟨_, upgraded, rfl⟩ := ok
-    exact funding_upgradeToPq upgraded slot
+  · exact absurd rfl other
 
+/-- The upgrades of a slot raise the funded stake by at most the credits of their crossings.
+
+Only the merge at the upgrade to PQ credits anything. -/
 private theorem funding_slot_upgrades {s t : ForkedBeaconState preset}
-    (ok : processUpgrades config checks s = .ok t) : fundedStake t ≤ fundedStake s :=
-  processUpgrades_induction (property := fun u => fundedStake u ≤ fundedStake s)
-    (fun held nextOk => (funding_slot_upgrade nextOk).trans held) (Nat.le_refl _) ok
+    (ok : processUpgrades config checks s = .ok t) {crossings : List (BalanceEvent preset)}
+    (replayed : upgradeBalanceReplay (config := config) (checks := checks) s = .ok crossings)
+    (bounded : EventsBounded crossings) :
+    fundedStake t ≤ fundedStake s + (crossings.map fundingCredit).sum := by
+  fun_induction processUpgrades config checks s generalizing t crossings with
+  | case1 s due ih =>
+    obtain ⟨next, nextOk, restOk⟩ := bind_ok_iff.mp ok
+    obtain ⟨rest, restReplay, restBounded⟩ := upgradeBalanceReplay_bounded restOk
+    have tail := ih next restOk restReplay restBounded
+    rw [upgradeBalanceReplay] at replayed
+    simp only [due, ↓reduceIte, nextOk, bind, Except.bind, restReplay] at replayed
+    by_cases merge : s.fork = .hegota
+    · -- The merge leads the replay with its crossing.
+      rw [if_neg (by rw [merge]; decide), if_pos merge] at replayed
+      simp only [pure, Except.pure, Except.ok.injEq] at replayed
+      subst replayed
+      obtain ⟨fork, state⟩ := s
+      dsimp only at merge
+      subst fork
+      have slot := (upgradeFrame_upgradeNext nextOk).slot
+      simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
+      obtain ⟨after, upgraded, rfl⟩ := nextOk
+      dsimp only at tail slot
+      have merged : fundedStake ⟨.pq, after⟩ ≤ fundedStake ⟨.hegota, state⟩ +
+          BalanceEvent.credits (⟨.crossing, ⟨.hegota, state⟩, ⟨.pq, after⟩,
+            mergeLimit ⟨.hegota, state⟩, mergeLimit ⟨.hegota, state⟩⟩ : BalanceEvent preset) :=
+        funding_upgradeToPq upgraded slot
+      have head := (bounded _ List.mem_cons_self).1
+      have credit : fundingCredit (⟨.crossing, ⟨.hegota, state⟩, ⟨.pq, after⟩,
+          mergeLimit ⟨.hegota, state⟩, mergeLimit ⟨.hegota, state⟩⟩ : BalanceEvent preset) =
+          mergeLimit ⟨.hegota, state⟩ := rfl
+      simp only [List.map_cons, List.sum_cons]
+      change _ ≤ mergeLimit ⟨.hegota, state⟩ at head
+      omega
+    · have funded := funding_slot_upgrade nextOk merge
+      -- Any other crossing only adds a credit.
+      have restLe : (rest.map fundingCredit).sum ≤ (crossings.map fundingCredit).sum := by
+        by_cases crossing : s.fork = .dencun
+        · rw [if_pos crossing] at replayed
+          split at replayed <;>
+            simp only [pure, Except.pure, Except.ok.injEq] at replayed <;> subst replayed <;> simp
+        · rw [if_neg crossing, if_neg merge] at replayed
+          simp only [pure, Except.pure, Except.ok.injEq] at replayed
+          subst replayed
+          exact Nat.le_refl _
+      omega
+  | case2 s due =>
+    simp only [pure, Except.pure, Except.ok.injEq] at ok
+    subst ok
+    omega
 
 /-- Bounds for caching, epochs and upgrades give the funding bound of a slot. -/
 theorem funding_slot_of {x y : ForkedBeaconState preset}
@@ -287,9 +474,11 @@ theorem funding_slot_of {x y : ForkedBeaconState preset}
     (incrementBound : ∀ (s : BeaconState preset x.fork) next,
       s.slot.toNat ≤ next.toNat →
       potential ⟨x.fork, { s with slot := next }⟩ ≤ potential ⟨x.fork, s⟩)
-    (upgradeBound : ∀ {advanced},
+    (upgradeBound : ∀ {advanced crossings},
       processUpgrades config checks ⟨x.fork, advanced⟩ = .ok y →
-      potential y ≤ potential ⟨x.fork, advanced⟩)
+      upgradeBalanceReplay (config := config) (checks := checks) ⟨x.fork, advanced⟩ =
+        .ok crossings →
+      potential y ≤ potential ⟨x.fork, advanced⟩ + (crossings.map fundingCredit).sum)
     (epochBound : ∀ {cached epoched}, processSlot x.state = .ok cached →
       (x.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       (getCurrentEpoch y.state).toNat = (getCurrentEpoch cached).toNat + 1 →
@@ -307,11 +496,10 @@ theorem funding_slot_of {x y : ForkedBeaconState preset}
       (events.map fundingCredit).sum := by
   obtain ⟨advanced, advanceOk, upgrades⟩ := bind_ok_iff.mp ok
   obtain ⟨crossings, crossingOk, _⟩ := upgradeBalanceReplay_bounded upgrades
-  have fundedUpgrade := upgradeBound upgrades
+  have fundedUpgrade := upgradeBound upgrades crossingOk
   have carryUpgrade := depositCarry_processUpgrades upgrades
   change fundingCarry y = fundingCarry ⟨x.fork, advanced⟩ at carryUpgrade
   rw [carryUpgrade]
-  apply (Nat.add_le_add_right fundedUpgrade _).trans
   have slotUpgrade := processUpgrades_slot upgrades
   obtain ⟨run, advancedEq⟩ := advanceSlot_steps advanceOk
   have sum := run.next_toNat
@@ -333,9 +521,8 @@ theorem funding_slot_of {x y : ForkedBeaconState preset}
       potential ⟨x.fork, run.epoched⟩ + fundingCarry ⟨x.fork, run.epoched⟩ := by
     subst advancedEq
     exact Nat.add_le_add_right increment _
-  apply finalBound.trans
   -- Only a boundary slot spends one epoch's churn allowance.
-  obtain ⟨last, epochOk⟩ | ⟨_, same⟩ := epochIfLast_cases epochOk
+  obtain ⟨last, epochOk⟩ | ⟨notLast, same⟩ := epochIfLast_cases epochOk
   · obtain ⟨middle, updated, added, replay, _⟩ :=
       epochBalanceReplay_result run.cached run.epoched epochOk
     have epochNext : (getCurrentEpoch y.state).toNat = (getCurrentEpoch run.cached).toNat + 1 := by
@@ -360,29 +547,24 @@ theorem funding_slot_of {x y : ForkedBeaconState preset}
       omega
     rw [epochDiff, one_mul, List.map_append, List.sum_append]
     rw [cachedFund, cachedCarry] at bound
-    -- Crossing credits are nonnegative, so the exact replay can retain them.
     omega
-  · rw [same, cachedFund, cachedCarry]
+  · rw [same, cachedFund, cachedCarry] at finalBound
+    -- Without an epoch pass the events are the crossings.
+    simp only [Step.balanceEvents, run.cachedOk, nextOk, notLast, ↓reduceIte, advanceOk,
+      crossingOk, bind, Except.bind, pure, Except.pure, Except.ok.injEq,
+      List.nil_append] at replayed
+    subst events
     omega
 
 /-- One slot conserves funding up to epoch churn and recorded source credits.
 
-The churn is at most the deposit cap, whose flag must be set from Gloas on.
-
-From PQ, at the last slot of an epoch, the previous epoch's flags each need a bound.
-
-The signers of each flag must hold at most the active balance of the cached state.
-
-From PQ no active, unslashed validator may withdraw in the next epoch. -/
+The churn is at most the deposit cap, whose flag must be set from Gloas on. -/
 theorem funding_slot {x y : ForkedBeaconState preset}
     (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
     (indexable : x.state.RegistryIndexable)
     (delay : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (matched : BalancesMatch x.state) (ordered : ExitsOrdered x.state)
     (pending : PendingConsolidationInvariant config x.state)
-    (signers : .pq ≤ x.fork → (x.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
-      ∀ cached, processSlot x.state = .ok cached → SignersWithinActive cached)
-    (settled : .pq ≤ x.fork → ActiveNotWithdrawable x.state)
     (ok : advanceSlotAcross config checks x = .ok y)
     (events : List (BalanceEvent preset))
     (replayed : (Step.slot ok).balanceEvents = .ok events) :
@@ -392,7 +574,11 @@ theorem funding_slot {x y : ForkedBeaconState preset}
       (events.map fundingCredit).sum := by
   apply funding_slot_of fundedStake
     (fun cachedOk => by obtain ⟨_, eq⟩ := processSlot_ok cachedOk; rw [eq]; rfl)
-    funding_slot_increment (fun upgrades => funding_slot_upgrades upgrades)
+    funding_slot_increment (fun upgrades crossed => by
+      obtain ⟨events, replay, bounded⟩ := upgradeBalanceReplay_bounded upgrades
+      rw [crossed] at replay
+      cases replay
+      exact funding_slot_upgrades upgrades crossed bounded)
     (fun cachedOk boundary _ epochOk middle added replay => ?_) ok events replayed
   obtain ⟨_, cachedEq⟩ := processSlot_ok cachedOk
   exact funding_epoch gloas
@@ -400,8 +586,6 @@ theorem funding_slot {x y : ForkedBeaconState preset}
     (by rw [cachedEq]; exact indexable) delay
     ((frame_processSlot cachedOk).balancesMatch matched)
     ((frame_processSlot cachedOk).exitsOrdered ordered)
-    (by rw [cachedEq]; exact pending)
-    (fun pq => signers pq boundary _ cachedOk)
-    (fun pq => by rw [cachedEq]; exact settled pq) epochOk added replay
+    (by rw [cachedEq]; exact pending) epochOk added replay
 
 end EthLib.Consensus.DirectSafety
