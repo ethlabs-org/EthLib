@@ -686,7 +686,7 @@ private theorem propN_epoch_le (h : Setting config checks g split fin pulled anc
     Nat.le_trans (UInt64.le_iff_toNat_le.mp
       (currentEpoch_le_of_chainSteps (inner.append rest).chainSteps)) h.near
   obtain ⟨events, replayed, bounded⟩ :=
-    Run.balanceEvents_bounded toM inner h.genesis uEarly highC
+    Run.balanceEvents_bounded toM inner h.genesis highC
   have scan : ∑ v ∈ S, (Internal.creditScan (fun s => decide (s = .rewards)) (fun _ => false)
     v.toNat highC
       inner) ≤ sourceCredits .rewards events := by

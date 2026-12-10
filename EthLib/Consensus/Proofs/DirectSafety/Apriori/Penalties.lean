@@ -251,7 +251,7 @@ private theorem segment_penalties_core {g x m n : ForkedBeaconState preset}
   have mn := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps mid.chainSteps)
   -- Every event is within its limits, so the sync debits of the cohort are sync debit limits.
   obtain ⟨found, foundOk, bounded⟩ :=
-    Run.balanceEvents_bounded (shared.append toM) mid genesis early high
+    Run.balanceEvents_bounded (shared.append toM) mid genesis high
   obtain rfl := Except.ok.inj (foundOk.symm.trans replayed)
   have debits := cohort_debits_le (penaltyCohort x) bounded
   obtain ⟨-, -, -, -, -, -, divisor, -, -, -, -, positiveFloor, -, -⟩ := id guard

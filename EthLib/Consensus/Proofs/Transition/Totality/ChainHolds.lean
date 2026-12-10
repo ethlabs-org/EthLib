@@ -1506,20 +1506,23 @@ def EpochsBeforePq (config : Config) (checks : SignatureChecks)
   ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
     (reached.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 → reached.fork < .pq
 
-/-- Each upgrade to PQ that a run of slots makes meets `PqUpgradeTotal`.
+/-- Each upgrade to PQ that a run of slots makes succeeds.
 
-The totality of the upgrade to PQ takes it (`upgradeNext_exists_ok`). -/
+This is an open premise. Its route is r741's upgrade obligations: `upgradeToPq_exists_ok_of_run`
+discharges it on a run from `PqUpgradeObligations` and the facts of the preset, and
+`PqUpgradeTotal` is a sufficient discharge of those obligations. -/
 def PqUpgradesTotal (config : Config) (checks : SignatureChecks)
     (forked : ForkedBeaconState preset) (count : Nat) : Prop :=
   ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
     ∀ advanced, advanceSlot config checks reached.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨reached.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true →
-        ∀ pre : BeaconState preset .hegota, upgrading = ⟨.hegota, pre⟩ → PqUpgradeTotal config pre
+        ∀ pre : BeaconState preset .hegota, upgrading = ⟨.hegota, pre⟩ →
+          ∃ post, upgradeToPq config pre = .ok post
 
 /-- One slot of a chain succeeds, with the upgrades due at the slot it reaches.
 
-Each epoch that it ends is before PQ, and an upgrade to PQ meets `PqUpgradeTotal`. -/
+Each epoch that it ends is before PQ, and an upgrade to PQ, when due, succeeds. -/
 theorem ChainHolds.advanceSlotAcross_exists_ok
     [∀ fork, Serialization.Ssz.LawfulSszType (BeaconState preset fork)]
     [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
@@ -1546,15 +1549,17 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
     -- At the end of an epoch, the draws of the epoch transition end.
     (draws : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot forked.state = .ok cached → EpochDrawsEnd config checks cached)
-    -- The draws of the upgrades due at the next slot end.
+    -- The draws of the upgrades due at the next slot end, except the upgrade to PQ.
     (upgradeDraws : ∀ advanced, advanceSlot config checks forked.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨forked.fork, advanced⟩ upgrading →
-        upgradeDue config upgrading = true → UpgradeDrawsEnd upgrading)
-    -- The upgrade to PQ, when due, meets the conditions of its totality.
+        upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
+          UpgradeDrawsEnd upgrading)
+    -- Open premise: the upgrade to PQ, when due, succeeds.
     (pqTotal : ∀ advanced, advanceSlot config checks forked.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨forked.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true →
-        ∀ pre : BeaconState preset .hegota, upgrading = ⟨.hegota, pre⟩ → PqUpgradeTotal config pre)
+        ∀ pre : BeaconState preset .hegota, upgrading = ⟨.hegota, pre⟩ →
+          ∃ post, upgradeToPq config pre = .ok post)
     -- Before Altair, the epoch is within the limit before Altair.
     (limit : forked.fork < .altair →
       (getCurrentEpoch forked.state).toNat ≤ preset.epochLimitBeforeAltair) :
@@ -1634,14 +1639,19 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
         have := congrArg UInt64.toNat (slotEq.symm.trans zero)
         simp only [UInt64.toNat_zero] at this
         omega
-      have ready := UpgradeReady.of_run advancedRun bounded shaped resolved (by omega)
-        (by rw [epochEq]; omega) (upgradeDraws advanced advancedOk reached passes due) due voted
-        (fun _ => nonzero) registrations
-      -- The upgrade to PQ exits with the unregistered delay, which fits after the last epoch.
-      have delayRoom := advancedRun.pqDelayRoom
-      obtain ⟨next, nextOk⟩ := upgradeNext_exists_ok (config := config) (checks := checks)
-        (fun _ => advancedRun.configPositive.churn) (fun _ => by rw [epochEq]; omega)
-        (pqTotal advanced advancedOk reached passes due) ready
+      -- The upgrade to PQ succeeds by the open premise; every other upgrade by its draws.
+      obtain ⟨next, nextOk⟩ : ∃ next, upgradeNext config checks reached = .ok next := by
+        obtain ⟨f, pre⟩ := reached
+        by_cases heze : f = .hegota
+        · subst heze
+          obtain ⟨post, ok⟩ := pqTotal advanced advancedOk _ passes due pre rfl
+          exact ⟨⟨⟨.pq, post⟩, (by decide : Fork.hegota < .pq)⟩, by simp [upgradeNext, ok]⟩
+        · have ready := UpgradeReady.of_run advancedRun bounded shaped resolved (by omega)
+            (by rw [epochEq]; omega) (upgradeDraws advanced advancedOk _ passes due heze) due
+            voted (fun _ => nonzero) registrations
+          exact upgradeNext_exists_ok (config := config) (checks := checks)
+            (fun _ => advancedRun.configPositive.churn) (fun same => absurd same heze)
+            (fun _ same => absurd (congrArg ForkedBeaconState.fork same) heze) ready
       -- An upgrade is due only at the first slot of an epoch.
       have first : advanced.slot.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 := by
         by_contra inside
