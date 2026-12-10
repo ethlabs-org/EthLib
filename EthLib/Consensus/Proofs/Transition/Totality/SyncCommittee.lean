@@ -308,7 +308,7 @@ theorem getActiveValidatorIndices_eq_of_eq {fork' : Base.Fork}
   by_cases late : .pq ≤ fork
   · have late' := pq.mpr late
     obtain ⟨forkEpoch, sets⟩ := records late late'
-    simp only [getActiveValidatorIndices, late, late', ↓reduceDIte, getAttestingSet, forkEpoch,
+    simp only [getActiveValidatorIndices, late, late', ↓reduceDIte, getAttestingSet,
       sets]
   · have early' : ¬ .pq ≤ fork' := fun late' => late (pq.mp late')
     unfold getActiveValidatorIndices
