@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Constants
 public import EthLib.Consensus.Containers.Builder
 public import EthLib.Consensus.Containers.Execution
+public import EthLib.Consensus.Vrf
 
 /-!
 # `Consensus.Containers.Requests`
@@ -140,14 +141,14 @@ instance : SszType ConsolidationRequest :=
 
 /-- From Heze: a request, sent from the withdrawal address, to register PQ data for a validator.
 
-The data has 64 bytes, room for a post-quantum public key and a RANDAO commitment. -/
+The data has 72 bytes, room for a post-quantum public key and a RANDAO commitment. -/
 structure ValidatorPQRegistrationRequest where
   /-- The address that sent the request. -/
   sourceAddress : ExecutionAddress
   /-- The key of the validator. -/
   validatorPubkey : BLSPubkey
   /-- The PQ data to register. -/
-  pqData : Vector UInt8 64
+  pqData : Vector UInt8 72
   deriving DecidableEq, Repr
 
 instance : SszType ValidatorPQRegistrationRequest :=
@@ -160,7 +161,7 @@ structure ValidatorPQRegistration where
   /-- The validator. -/
   validatorIndex : ValidatorIndex
   /-- The registered PQ data. -/
-  pqData : Vector UInt8 64
+  pqData : Vector UInt8 72
   deriving DecidableEq, Repr
 
 instance : SszType ValidatorPQRegistration :=
@@ -169,14 +170,14 @@ instance : SszType ValidatorPQRegistration :=
 
 /-- From Heze: a request, sent from the address of a builder, to register PQ data for it.
 
-The data has 32 bytes, room for a post-quantum public key, since builders give no RANDAO. -/
+The data has 36 bytes, room for a post-quantum public key, since builders give no RANDAO. -/
 structure BuilderPQRegistrationRequest where
   /-- The address that sent the request. -/
   sourceAddress : ExecutionAddress
   /-- The key of the builder. -/
   builderPubkey : BLSPubkey
   /-- The PQ data to register. -/
-  pqData : Bytes32
+  pqData : Vector UInt8 36
   deriving DecidableEq, Repr
 
 instance : SszType BuilderPQRegistrationRequest :=
@@ -191,7 +192,7 @@ structure BuilderPQRegistration where
   /-- The key of the builder. -/
   builderPubkey : BLSPubkey
   /-- The registered PQ data. -/
-  pqData : Bytes32
+  pqData : Vector UInt8 36
   deriving DecidableEq, Repr
 
 instance : SszType BuilderPQRegistration :=
@@ -230,7 +231,7 @@ abbrev ConsolidationRequests (preset : Preset) (fork : Fork) :=
 
 /-- A PQ exit requested with the signing key of the validator. -/
 structure VoluntaryExitRequest where
-  pubkey : Bytes32
+  pubkey : Vector UInt8 36
   deriving DecidableEq, Repr
 
 instance : SszType VoluntaryExitRequest :=
@@ -238,9 +239,9 @@ instance : SszType VoluntaryExitRequest :=
 
 /-- A binding verified by the preregistration contract before it emits the request. -/
 structure ValidatorPreregistrationRequest where
-  pubkey : Bytes32
+  pubkey : Vector UInt8 36
   withdrawalCredentials : Bytes32
-  vrfRoot : Root
+  vrfRoot : VRFRoot
   deriving DecidableEq, Repr
 
 instance : SszType ValidatorPreregistrationRequest :=

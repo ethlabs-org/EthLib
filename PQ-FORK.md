@@ -1621,10 +1621,19 @@ Their BLS reveal argument and the `HonestBlock.syncBits` projection do not cover
 **Rule.** The PQ case of `processRandao` checks the slot and the registered root.
 The honest construction uses the same seed for `computeVrfProof` and `computeVrfRoot`.
 `isValidVrfProof_computeVrfProof` proves the opening for indices below `2^VRF_TREE_DEPTH`.
+Spec `f90eeb4c2` sets the depth to 32 and uses 36-byte SHAKE256 hashes.
+`computeVrfNode_succ` takes 36-byte children, and `computeVrfNode_branch` covers all 32 heights.
+`computeVrfSecret` reads a 36-byte slice of the SHAKE256 stream for its batch of 1024 leaves.
 
-**Control.** Slot `2^31 - 1` is the last index of the committed tree.
-At slot `2^31`, a header at the preceding slot is fresh and adding 8192 still fits in 64 bits.
-The path then ends at node `(31, 1)`, not the root position `(31, 0)`.
+**Registration layout.** Heze requests carry 72 bytes of PQ data for validators and 36 for builders.
+`pqKey` and `getValidatorVrfRoot` split the validator's data into a 36-byte key and a 36-byte root.
+`isPqConsolidation` and `pqConsolidationTarget` split a consolidation at byte 24 instead.
+`xmssPubkeyOf` reads a deposit key after its 12-byte prefix.
+`depositPqData` and `preregistrationMatches` read the first 36 bytes of the signature field as the root.
+
+**Control.** Slot `2^32 - 1` is the last index of the committed tree.
+At slot `2^32`, a header at the preceding slot is fresh and adding 8192 still fits in 64 bits.
+The path then ends at node `(32, 1)`, not the root position `(32, 0)`.
 This separates the slot hypotheses; it proves neither hash inequality nor reachability.
 
 **Replacement.** Give the two prefix success results `inTree : .pq ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat`.
