@@ -791,7 +791,7 @@ private theorem epoch_exit_rates
   have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
   have totalEq : getTotalActiveBalance rewarded = getTotalActiveBalance s := by
     simp only [getTotalActiveBalance, getActiveValidatorIndicesChecked, getCurrentEpoch,
-      slot, validators, getTotalBalance, notPq, ↓reduceIte]
+      slot, validators, getTotalBalance, notPq]
     rfl
   have rewardedCeiling : ∀ total, getTotalActiveBalance rewarded = .ok total →
       total.toNat ≤ ceilingValue
