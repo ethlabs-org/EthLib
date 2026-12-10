@@ -634,6 +634,34 @@ private theorem lt_size_of_mem_forkVoters {store : Store preset fork}
     · simp at voter
   · exact Finset.mem_range.mp (Finset.mem_of_mem_filter _ voter)
 
+open Models.ForkChoice in
+/-- A voter counted for a parent supports no child of that parent, among any voters. As
+`Store.not_mem_supporters_of_mem_parentVotersOf`, for a voter set other than `Store.voters`. -/
+private theorem not_mem_supporters_of_mem_parentVotersOf_any {store : Store preset fork}
+    {lower : store.ParentsBelow} {voterSet : Finset ℕ}
+    {state : BeaconState preset fork} {nodes : List ForkChoiceNode} {c : Option Root}
+    {block parentBlock : BeaconBlock preset fork} {participants : Std.TreeSet ValidatorIndex}
+    {v : ValidatorIndex}
+    (isChild : (Store.blockTree lower).IsChild c (some block.parentRoot))
+    (member : v ∈ store.parentVotersOf config state participants block parentBlock) :
+    v.toNat ∉ supporters voterSet (Store.view lower nodes) c := by
+  classical
+  obtain ⟨-, -, honest, message, supported, latest, supportedOk, isParent⟩ :=
+    Store.mem_parentVotersOf.mp member
+  have voteRoot : message.root = block.parentRoot := by
+    rw [← Store.getSupportedNode_root supportedOk]
+    rcases isParent with rfl | rfl <;> rfl
+  intro supporter
+  simp only [supporters, Finset.mem_filter] at supporter
+  obtain ⟨-, m, vote, above⟩ := supporter
+  change store.latestVote v.toNat.toUInt64 = some m at vote
+  have contains : store.equivocatingIndices.contains v = false := by simpa using honest
+  simp only [Store.latestVote, UInt64.ofNat_toNat, contains, latest, Bool.false_eq_true,
+    ↓reduceIte, Option.map_some, Option.some.injEq] at vote
+  subst vote
+  rw [voteRoot] at above
+  exact absurd isChild.height_lt (Nat.not_lt.mpr above.height_le)
+
 namespace Models.Network
 
 variable {checks : SignatureChecks} {sources : BlockSources preset fork}
@@ -846,7 +874,7 @@ private theorem mem_window_of_mem_supporters {voterSet : Finset ℕ} {since last
     (lower : ((e.world n).state u).ParentsBelow)
     {head : ForkChoiceNode} {parent : BeaconBlock preset fork}
     {current first finish : Slot} {epoch : Epoch} {members : Std.TreeSet ValidatorIndex}
-    {nodes : List ForkChoiceNode} {state : BeaconState preset fork} {c : Option Root} {i : Nat}
+    {nodes : List ForkChoiceNode} {c : Option Root} {i : Nat}
     (headRead : ((e.world n).state u).getHead config = .ok head)
     (parentFound : ((e.world n).state u).blocks[parentRoot]? = some parent)
     (descends : ((e.world n).state u).isAncestor ⟨head.root, .pending⟩
@@ -886,7 +914,7 @@ private theorem mem_window_of_mem_nodeSupporters {voterSet : Finset ℕ} {since 
     (lower : ((e.world n).state u).ParentsBelow) (gloas : .glamsterdam ≤ fork)
     {head : ForkChoiceNode} {parent : BeaconBlock preset fork}
     {current first finish : Slot} {epoch : Epoch} {members : Std.TreeSet ValidatorIndex}
-    {nodes : List ForkChoiceNode} {state : BeaconState preset fork}
+    {nodes : List ForkChoiceNode}
     {c : Option Root × Status} {i : Nat}
     (headRead : ((e.world n).state u).getHead config = .ok head)
     (parentFound : ((e.world n).state u).blocks[parentRoot]? = some parent)
@@ -1401,11 +1429,15 @@ private theorem sibling_weight_lt_of_window_margin [DecidablePred (· ∈ J)]
       weight (((e.world n).state u).forkVoters config state).insertNone (boostStake (balanceAt state) score)
         ((Store.view lower nodes).withBoost boosted) (some root) := by
   classical
-  have bound := Store.weight_add_weight_add_stake_le_stake_withBoost lower within nodes boosted
-    score found rfl siblingChild distinct (window := ((e.world n).state u).countedMembers config state members)
+  have bound := weight_add_weight_add_stake_le_of_isChild_any (Store.view lower nodes)
+    (voterSet := ((e.world n).state u).forkVoters config state) within
+    (fun _ member => lt_size_of_mem_forkVoters (store := (e.world n).state u) member) boosted
+    score (Store.blockTree_isChild_iff.mpr ⟨block, found, rfl⟩) (mem_children.mp siblingChild).2
+    distinct (window := ((e.world n).state u).countedMembers config state members)
     (fun i member => by
       have child : ∃ c, (Store.blockTree lower).IsChild c (some block.parentRoot) ∧
-          i ∈ supporters (((e.world n).state u).forkVoters config state) (Store.view lower nodes) c := by
+          i ∈ supporters (((e.world n).state u).forkVoters config state)
+            (Store.view lower nodes) c := by
         rcases Finset.mem_union.mp member with first | second
         · exact ⟨_, Store.blockTree_isChild_iff.mpr ⟨block, found, rfl⟩, first⟩
         · exact ⟨_, (mem_children.mp siblingChild).2, second⟩
@@ -1413,23 +1445,18 @@ private theorem sibling_weight_lt_of_window_margin [DecidablePred (· ∈ J)]
       have member := mem_window_of_mem_supporters membership honest after time reached
         lower headRead parentFound descends slotRead epochRead horizon firstOk lastOk window
         isChild supporter
-      obtain ⟨below, validator, atIndex, active⟩ :=
-        activeAtFork_of_mem_voters within (Finset.mem_of_mem_filter _ supporter)
-      have back := toNat_toUInt64_of_lt within below
-      exact Store.mem_activeMembers.mpr ⟨member, validator, by simpa only [back] using atIndex,
-        active⟩)
+      exact mem_countedMembers_of_forkVoters within (Finset.mem_of_mem_filter _ supporter) member)
     (N := {v ∈ ((e.world n).state u).parentVotersOf config state participants block parent | v ∈ J})
     (fun v member => by
-      obtain ⟨inShort, validator, _⟩ := Store.mem_parentVotersOf.mp
+      obtain ⟨inShort, ⟨entry, atIndex, -, active, voter⟩, -⟩ := Store.mem_parentVotersOf.mp
         (Finset.mem_filter.mp member).1
-      obtain ⟨entry, atIndex, _, active⟩ := validator
-      exact Store.mem_activeMembers.mpr
+      exact Store.mem_countedMembers.mpr
         ⟨Store.mem_getCommitteesBetweenSlots_of_le shortWindow window shortBefore inShort,
-          entry, atIndex, active⟩)
+          ⟨entry, atIndex, active⟩, voter⟩)
     (fun v member =>
-      ⟨Store.not_mem_supporters_of_mem_parentVotersOf
+      ⟨not_mem_supporters_of_mem_parentVotersOf_any
         (Store.blockTree_isChild_iff.mpr ⟨block, found, rfl⟩) (Finset.mem_filter.mp member).1,
-      Store.not_mem_supporters_of_mem_parentVotersOf (mem_children.mp siblingChild).2
+      not_mem_supporters_of_mem_parentVotersOf_any (mem_children.mp siblingChild).2
         (Finset.mem_filter.mp member).1⟩)
   omega
 
