@@ -648,6 +648,16 @@ Retired or changed by the port of the base reward total and the handover (r614, 
     With no orbit and all flags set, the balances rise by 11,155,596,014,387 Gwei, exceeding the proposed ordinary and orbit allowances together by 246,300,010,291 Gwei.
     This is a reward step on constructed inputs, not a run from genesis.
     The conditional mainnet arithmetic gives 1,894 epochs (60,640 blocks); the end-to-end wrapper is not yet proved on this mirror.
+    At `2^57` Gwei, PQ block flag weight including the orbit is 34,060,912,696,096,832; division by 448 gives 76,028,822,982,359 Gwei, 177,017,641 below the 76,029 ETH cap.
+    The cached epoch-end floor and participation allowance add no block charge.
+
+    The legacy 6,500-epoch wrapper admits PQ blocks with zero orbit charge: its pre-PQ cut covers only the final slot advance.
+    Under [r1036a](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7595936862), pre-PQ blocks keep the 70,315 ETH cap; a PQ block uses 76,029 ETH.
+    `RunStart.afterChain` reserves the cap of one block, not the sum of all block caps.
+    With the legacy step's other terms unchanged, reserving the larger cap once leaves 27,817,394,030,267,904 Gwei under the supply-ratio ceiling; the all-pre-PQ reserve leaves 27,823,108,030,267,904 Gwei.
+    If the conclusion instead accumulates the 5,714 ETH difference for each PQ block, the same room covers at most 4,869 such blocks, with 1,642,030,267,904 Gwei left; 4,870 misses by 4,071,969,732,096 Gwei.
+    These are arithmetic checks of the cap charge, not a proof of the mixed-fork wrapper.
+
     The three public reward totality forms take `PqFlagNumeratorFits` only from PQ; `of_mainnet_floor` derives it from the cap, registry budget and 13 ETH floor.
     `processRewardsAndPenalties_total_of_root` needs `ParticipatingWithin` only before PQ; the 19,456 ETH allowance at PQ bounds issuance, not reward execution.
     `processRewardsAndPenalties_total_of_room` retains the 54-weight ceiling before PQ and uses the 56-weight ceiling from PQ.
