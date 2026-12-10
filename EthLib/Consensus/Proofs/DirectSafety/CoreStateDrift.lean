@@ -251,7 +251,9 @@ variable {preset : Preset} {fork : Fork}
 
 /-- **The gain side of a window from PQ (r1015 §4c, step 2).**
 
-A state that a run from the source reaches by `high + 1` holds a core for its next epoch.
+Take a state that a run from the source reaches by `high + 1`.
+
+Take the core that the state reads for its next epoch.
 
 `B` holds the source's core of `c + 1`, so the members outside `B` entered at the updates.
 

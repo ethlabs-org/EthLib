@@ -167,18 +167,37 @@ A per-update total of falls sums once per update over a window.
 
 The removals of different updates are disjoint, so a cap per key sums once. -/
 
-/-- An assumption on the runs from a source: each window voter falls by at most its `fallOf`.
+/-- From PQ, the source's core of its current epoch, the FFG voters it reads.
+
+It is empty before PQ, or when the source cannot read that set. -/
+def sourceCore (source : BeaconState preset fork) : Finset ValidatorIndex :=
+  if pq : .pq ≤ fork then
+    match getAttestingSet source pq (getCurrentEpoch source) with
+    | .ok set => set.core.data.toList.toFinset
+    | .error _ => ∅
+  else ∅
+
+/-- A member of a core that the source reads for its current epoch is in `sourceCore`. -/
+theorem mem_sourceCore (pq : .pq ≤ fork) {source : BeaconState preset fork}
+    {set : AttestingSet preset}
+    (held : getAttestingSet source pq (getCurrentEpoch source) = .ok set)
+    {v : ValidatorIndex} (member : v ∈ set.core.data.toList) : v ∈ sourceCore source := by
+  simp [sourceCore, pq, held, member]
+
+/-- An assumption on the runs from a source: each source core member falls by at most `fallOf`.
 
 It reads every update input up to `high`, against the source's effective balance.
+
+Only the core of `c` counts, so a mass on `fallOf` charges no other voter.
 
 Step 1 reads only these inputs; `RunKeyFallReachedUpTo` adds the reached states for step 2. -/
 def RunKeyFallUpTo (config : Config) (checks : SignatureChecks)
     (source : BeaconState preset fork) (high : ℕ) (fallOf : ValidatorIndex → ℕ) : Prop :=
   ∀ update, UpdateInputUpTo config checks source update high →
-    ∀ v ∈ windowVoters source,
+    ∀ v ∈ sourceCore source,
       effectiveBalanceNat source v - effectiveBalanceNat update v ≤ fallOf v
 
-/-- An assumption on the runs from a source: each window voter falls by at most its `fallOf`.
+/-- An assumption on the runs from a source: each source core member falls by at most `fallOf`.
 
 It reads every state reached by `high + 1`, against the source's effective balance.
 
@@ -187,7 +206,7 @@ def RunKeyFallReachedUpTo (config : Config) (checks : SignatureChecks)
     (source : BeaconState preset fork) (high : ℕ) (fallOf : ValidatorIndex → ℕ) : Prop :=
   ∀ later, Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, later⟩) →
     (getCurrentEpoch later).toNat ≤ high + 1 →
-    ∀ v ∈ windowVoters source,
+    ∀ v ∈ sourceCore source,
       effectiveBalanceNat source v - effectiveBalanceNat later v ≤ fallOf v
 
 /-- The part of a voter's fall cap that its stake at the source can pay. -/
@@ -195,12 +214,13 @@ def fallCap (source : BeaconState preset fork) (fallOf : ValidatorIndex → ℕ)
     (v : ValidatorIndex) : ℕ :=
   min (fallOf v) (balanceAt source v.toNat)
 
-/-- Window voters weigh at the source at most their weight at an update plus their caps. -/
+/-- Source core members weigh at the source at most their weight at an update plus their caps.
+-/
 theorem RunKeyFallUpTo.stake_le {config : Config} {checks : SignatureChecks}
     {source update : BeaconState preset fork} {high : ℕ} {fallOf : ValidatorIndex → ℕ}
     (falls : RunKeyFallUpTo config checks source high fallOf)
     (input : UpdateInputUpTo config checks source update high)
-    {S : Finset ValidatorIndex} (voters : S ⊆ windowVoters source) :
+    {S : Finset ValidatorIndex} (voters : S ⊆ sourceCore source) :
     stake (fun v => balanceAt source v.toNat) S ≤
       stake (effectiveBalanceNat update) S + ∑ v ∈ S, fallCap source fallOf v := by
   unfold stake fallCap
@@ -226,7 +246,7 @@ theorem UpdateInputUpTo.removed_carry_keys_le {config : Config} {checks : Signat
       getAttestingSet update pq (getCurrentEpoch update + 1) = .ok previous ∧
       getAttestingSet after pq (getCurrentEpoch update + 2) = .ok written ∧
       (getCurrentEpoch update).toNat + 2 < 2 ^ 64 ∧
-      ∀ S : Finset ValidatorIndex, S ⊆ windowVoters source →
+      ∀ S : Finset ValidatorIndex, S ⊆ sourceCore source →
         (∀ v ∈ S, v ∈ previous.core.data.toList) →
         stake (fun v => balanceAt source v.toNat) (S.filter (· ∉ written.core.data.toList)) +
             (after.coreEntryBalance pq).toNat ≤
@@ -344,7 +364,7 @@ The fork is at least PQ, and the seed lookahead is one epoch (`MIN_SEED_LOOKAHEA
 
 Take a state that a run from the source reaches by `high + 1`.
 
-`K` is a set of window voters, each in every core that the source reads for `c + 1`.
+`K` is a set of the source's core of `c`, each in every core that the source reads for `c + 1`.
 
 Take the core that the state reads for its next epoch.
 
@@ -363,7 +383,7 @@ theorem Run.coreRemoved_carry_le {config : Config} {checks : SignatureChecks}
     (churns : RunCoreChurnUpTo config checks source high churn)
     (departs : RunCoreDepartedUpTo config checks source high departed)
     (falls : RunKeyFallUpTo config checks source high fallOf)
-    {K : Finset ValidatorIndex} (voters : K ⊆ windowVoters source)
+    {K : Finset ValidatorIndex} (voters : K ⊆ sourceCore source)
     (core : ∀ set, getAttestingSet source pq (getCurrentEpoch source + 1) = .ok set →
       ∀ v ∈ K, v ∈ set.core.data.toList)
     (within : (getCurrentEpoch last.state).toNat ≤ high + 1) :
