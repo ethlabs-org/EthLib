@@ -1089,14 +1089,6 @@ private theorem Run.charge_of_appended {g x y : ForkedBeaconState preset}
     omega
 
 
-/-- The handover charges of two runs in turn are those of the first, then the second. -/
-private theorem handoverCharges_append {a b d : ForkedBeaconState preset}
-    (one : Run config checks a b) (two : Run config checks b d) :
-    (one.append two).handoverCharges = one.handoverCharges ++ two.handoverCharges := by
-  induction two with
-  | nil => simp [Run.append, Run.handoverCharges]
-  | snoc two step ih => simp only [Run.append, Run.handoverCharges, ih, List.append_assoc]
-
 /-- From Electra, the near exit reserve of a state reached from genesis fits
 `exitReserveBoundWithin` and two further terms.
 
@@ -1108,11 +1100,13 @@ takes its churn from the state that opened it, at least `MAX_SEED_LOOKAHEAD + 1`
 If mass exits lower the total after that state, the stake that lands in the epoch can exceed the
 source's own churn. That case is reasoned from the specification, not checked.
 
-From PQ the window also holds the seat holders whose first attester record ends in it. Each
-leaves at the epoch its replacer books in the consolidation queue, and weighs at most that
-booking, so the consolidation churn of `exitReserveBoundWithin` covers it. The exits that PQ
-writes without the queue, by the upgrade and to unseated entrants, are at most the current epoch,
-so they are never in the window.
+From PQ every exit of the window also goes through a queue.
+
+The attesting set update pays core entry from `coreEntryBalance` and writes no validator, so a
+validator that leaves the core takes no exit.
+
+The exits that PQ writes without the queue, by the upgrade and to a new validator that may not
+enter, are at most the current epoch, so they are never in the window.
 
 `ForkEpochsSeparated` keeps the crossing into Electra before PQ. A slot that upgrades to both
 Electra and PQ is cut: the order of the fork epochs allows it, but no planned network does it.
@@ -1124,7 +1118,7 @@ The further terms:
   `cohortCap size` is 15 for a registry of 983040 to 1048575 validators, so three epochs add
   about 3 × 15 × 32 ETH = 1440 ETH. Separately, `exitReserveBoundWithin` over three epochs is
   8929 ETH at a total `T` of 35.2M ETH.
-- Each validator of the window may have risen by `R` since its charge or its handover. `R` is an
+- Each validator of the window may have risen by `R` since its charge. `R` is an
   open input, not a proved law: an exiting validator still earns rewards, and a slashed member of
   the sync committee still earns sync rewards at Gloas, so the premise covers slashed exits too.
   The term charges every validator of the window, so it is loose. On mainnet with a short queue
@@ -1145,18 +1139,9 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
     (booked : ∀ {x : ForkedBeaconState preset} (pre : Run config checks g x)
       (post : Run config checks x ⟨fork, source⟩), pre.append post = run → ∀ pq : .pq ≤ x.fork,
         x.state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠ FAR_FUTURE_EPOCH)
-    -- A validator's effective balance at the source is at most its charge or handover plus `R`.
-    --
-    -- `risesHandover` is the handover form: a replaced seat holder that is active at the source,
-    -- and whose first record ends after the source's current epoch, has an effective balance at
-    -- the source of at most its effective balance at the handover plus `R`.
+    -- A validator's effective balance at the source is at most its charge plus `R`.
     (R : ℕ)
     (rises : ∀ charge ∈ run.departureCharges, balanceAt source charge.index ≤ charge.amount + R)
-    (risesHandover : ∀ handover ∈ run.handoverCharges,
-      (getCurrentEpoch source).toNat < handover.epoch →
-      (∃ validator, source.validators.data[handover.index]? = some validator ∧
-        isActiveValidator validator (getCurrentEpoch source) = true) →
-        balanceAt source handover.index ≤ handover.amount + R)
     -- The window ends before the far future epoch.
     (epochs : ℕ) (finite : (getCurrentEpoch source).toNat + epochs < FAR_FUTURE_EPOCH.toNat) :
     exitReserveWithin source epochs ≤ exitReserveBoundWithin config preset fork T epochs +
@@ -1185,10 +1170,6 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
   have restCharges : ∀ charge ∈ rest.departureCharges, charge ∈ run.departureCharges := by
     intro charge member
     rw [← split, Run.departureCharges_append]
-    exact List.mem_append_right _ member
-  have restHandovers : ∀ h ∈ rest.handoverCharges, h ∈ run.handoverCharges := by
-    intro h member
-    rw [← split, handoverCharges_append]
     exact List.mem_append_right _ member
   set c := (getCurrentEpoch source).toNat
   have pqLe : ∀ pq : .pq ≤ fork, config.PQ_FORK_EPOCH.toNat ≤ c := fun pq =>
@@ -1360,7 +1341,7 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
   have consolidationCarryLe : (xE.state.consolidationBalanceToConsume xElectra).toNat ≤
       consolidationCapAt config preset T :=
     consolidationCarry.trans (consolidationShare_le order xETotals balanceOk exitOk)
-  -- Each other validator of the window has a call of its own: its exit or its handover.
+  -- Each other validator of the window has a call of its own, for its exit.
   set B := W.filter (fun v => ¬ assignedAt v)
   have pick : ∀ v ∈ B, ∃ x ∈ exits ++ consolidations,
       x.index = some v.toNat ∧ c < x.call.epoch.toNat ∧ x.call.epoch.toNat ≤ c + epochs ∧
@@ -1402,29 +1383,8 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
           exact charge_amount_le genesis caps run charge (restCharges charge charged)
       · simp only at early
         omega
-    · -- The validator's first record ends in the window, at a handover.
-      obtain ⟨pq, record, read, recordAfter, recordWithin⟩ := due.resolve_left exitDue
-      have finiteRecord : record.attesterExitEpoch ≠ FAR_FUTURE_EPOCH := by
-        intro far; rw [far] at recordWithin; omega
-      obtain ⟨handover, handedIn, index, epoch⟩ :=
-        DirectSafety.Run.handover_charge_of_finite rest xEarly pq records v record read
-          finiteRecord
-      obtain ⟨x, xIn, xIndex, xEpoch, xAmount, a, b, step, contained, j, cap⟩ :=
-        handed handover handedIn
-      have capped := stepCapped contained j
-      refine ⟨x, List.mem_append_right _ xIn, by rw [xIndex, index], by omega, by omega, ?_,
-        by omega⟩
-      -- The holder is in the window, so it is active at the source.
-      have active : ∃ validator, source.validators.data[handover.index]? = some validator ∧
-          isActiveValidator validator (getCurrentEpoch source) = true := by
-        obtain ⟨w, wFound, wActivated, wAfter, -⟩ := mem_exitWindow indexable inW
-        refine ⟨w, by rw [index]; exact wFound, ?_⟩
-        simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq,
-          UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le]
-        exact ⟨wActivated, wAfter⟩
-      have rose := risesHandover handover (restHandovers handover handedIn) (by omega) active
-      rw [index] at rose
-      omega
+    · -- From PQ a validator is in the window only by its exit, as before PQ.
+      exact absurd due exitDue
   have partB : ∑ v ∈ B, balanceAt source v.toNat ≤
       exitReserveBoundWithin config preset fork T epochs + R * B.card := by
     by_cases emptyB : B = ∅
@@ -1569,11 +1529,6 @@ theorem Run.exitReserveWithin_le_of_runBounded {g : ForkedBeaconState preset} {f
         ∃ elapsed ≤ epochsMax, RunBounded config start budget elapsed x.state)
     (R : ℕ)
     (rises : ∀ charge ∈ run.departureCharges, balanceAt source charge.index ≤ charge.amount + R)
-    (risesHandover : ∀ handover ∈ run.handoverCharges,
-      (getCurrentEpoch source).toNat < handover.epoch →
-      (∃ validator, source.validators.data[handover.index]? = some validator ∧
-        isActiveValidator validator (getCurrentEpoch source) = true) →
-        balanceAt source handover.index ≤ handover.amount + R)
     (epochs : ℕ) (finite : (getCurrentEpoch source).toNat + epochs < FAR_FUTURE_EPOCH.toNat) :
     exitReserveWithin source epochs ≤
       exitReserveBoundWithin config preset fork
@@ -1605,7 +1560,7 @@ theorem Run.exitReserveWithin_le_of_runBounded {g : ForkedBeaconState preset} {f
       rw [far] at queue
       have : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
       omega)
-    R rises risesHandover epochs finite
+    R rises epochs finite
   obtain ⟨elapsed, le, holds⟩ := bounded run .nil rfl electra
   have size : source.validators.data.size ≤ start.load := holds.size_le
   have cohort := Nat.mul_le_mul_right preset.MAX_EFFECTIVE_BALANCE.toNat
