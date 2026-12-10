@@ -491,6 +491,10 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   - `ChainHolds` and `RunHolds` carry `sets : AttestingSetsWellFormed` and `orbitSizes : OrbitSizes config state`. The `setsCounted` projection reads the registry bound from `orbitSizes`; the draw size is `min(ORBIT_SIZE, candidate count)`. Slots and blocks preserve both facts, and the PQ upgrade establishes them.
   - `RingWindow` becomes a structure with a third field, `seedRoom : MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD`, which the sets need. The first two fields keep the projections `.1` and `.2`, so its readers are unchanged. `RingWindow.mainnet`/`.minimal` prove it by `decide`.
   - **Mainnet chains with PQ blocks: 2078 epochs under the scenario assumption `TotalActiveFloor` (r979–r981, r987).** At a PQ epoch end `processSlotsAcross_exists_ok_of_chain_pqMainnet` takes `PqEpochsOpen`, whose reward bound uses the square root of the total with zero slack.
+    - `processSlotsAcross_exists_ok_of_scenario_pqMainnet` takes a scenario relation, `ScenarioChain`, over successful bounded blocks and their actual spending.
+      Its only additional scenario hypotheses are law R's signer bound at crossed epoch ends and the stake floor at PQ cached ends and on both sides of each PQ block.
+      Both remain open; pre-PQ states need no floor.
+      The final advance retains the draw, state-size and pre-Altair epoch-limit premises.
     - The measured balance of each rewarded flag is at most the current attesting balance, which is at most the active registry stake used by the base reward curve (`le_getBaseRewardTotal`).
       `ParticipatingWithin` ranges over the three weighted flags: bit 3 can be set independently in a participation byte, but the rewards loop never reads it.
     - At the 8192 ETH cap and a budget of 2^57 Gwei, the largest flag numerator is at most `8192 * 26 * 64 * (379625062 + 2) = 5174854504415232 < 2^64`.
