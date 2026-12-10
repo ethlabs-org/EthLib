@@ -347,10 +347,9 @@ end Facts
 
 /-- From PQ, what the epoch of a run reads beyond the conditions of the run.
 
-- The rewards fit at the PQ cap, the horizon of the scores and the ceiling after the rewards. This
-  is an **open** premise: at the PQ cap of 8192 ETH, `RewardsFit`'s `flagNumerator` is
-  `6.21·10^19 > 2^64` at a budget of `2^57`, and it fits only up to about `42.8` million ETH of
-  budget. A base reward bound that reads the square root of the total would discharge it (r937).
+- The flag numerator uses the square root of the base reward total with zero slack.
+  The mainnet chain fit holds at the 8192 ETH cap and a budget of `2^57` Gwei (r987).
+  The run also requires the score horizon and the ceiling after the rewards.
 - The supply room with the orbit's issuance bound.
 - The PQ inputs of the epoch that the run does not give. The run gives the window, the fit of
   the sets, the core size and the core entry budget, and its draws give the payload committees
