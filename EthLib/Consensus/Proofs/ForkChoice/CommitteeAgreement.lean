@@ -268,13 +268,12 @@ When the ancestor is at or after the start, the checkpoint state runs to its sta
 which keeps the ring slot of the epoch (`RingApart`). Otherwise the ancestor is the checkpoint
 block, and the source is the checkpoint state itself.
 
-The store must run its slots with the checks that the rule runs, `SignatureChecks.bls`. With other
-checks the two states differ when the ancestor is two or more epochs behind: the processed slots
-apply the pending deposits under different signature checks. -/
+Both replays use `.bls`, so successful runs from the same state to the same slot return the same
+state. With different checks, pending-deposit processing can differ. -/
 theorem Store.ForwardReachableWith.committeesKept_of_slotShufflingSource
     -- The anchor block is not after its state.
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
-    -- The store runs every handler with the checks of the rule.
+    -- The store runs every handler with the real signature checks, which the rule runs.
     (reached : Store.ForwardReachableWith config .bls anchorState anchorBlock store)
     (window : RingWindow preset)
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
