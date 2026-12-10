@@ -72,7 +72,8 @@ theorem mem_keysAt_epoch_of_indexable {fork : Fork} {state : BeaconState preset 
   simp only [keysAt, List.mem_toFinset, List.mem_filterMap]
   constructor
   · rintro ⟨index, active, read⟩
-    obtain ⟨v, found, active⟩ := (mem_getActiveValidatorIndices_of_indexable indexable inRange).mp active
+    obtain ⟨v, found, active⟩ :=
+      (mem_getActiveValidatorIndices_of_indexable indexable inRange).mp active
     exact ⟨index.toNat, v, found, by simpa [found] using read, by simpa using active⟩
   · rintro ⟨i, v, found, same, active⟩
     have inside := (Array.getElem?_eq_some_iff.mp found).1

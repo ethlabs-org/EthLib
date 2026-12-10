@@ -852,6 +852,14 @@ private theorem settled_of_far {v : Validator} (far : v.activationEpoch = FAR_FU
     UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt] at active
   omega
 
+/-- A validator whose activation epoch is after an epoch is not active in it. -/
+private theorem settled_of_late {v : Validator} {epoch : Epoch}
+    (late : epoch.toNat < v.activationEpoch.toNat) : Settled epoch v := by
+  intro _ active
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq,
+    UInt64.le_iff_toNat_le] at active
+  omega
+
 /-- A validator that exits at an epoch is not active in it. -/
 private theorem settled_of_exit {v : Validator} {epoch : Epoch} (exit : v.exitEpoch = epoch) :
     Settled epoch v := by
@@ -859,15 +867,18 @@ private theorem settled_of_exit {v : Validator} {epoch : Epoch} (exit : v.exitEp
   simp only [isActiveValidator, exit, Bool.and_eq_true, decide_eq_true_eq,
     UInt64.lt_irrefl, and_false] at active
 
-/-- An update of one registry entry keeps the order, from PQ.
+/-- An update of one registry entry keeps the order, when activations land after its epoch.
 
-It queues a validator for activation, which keeps its epochs, or it ejects an active one.
+It queues a validator, which keeps its epochs, ejects an active one, or activates one at the given
+epoch, after the current one.
 
 An ejected validator exits after the current epoch, and can withdraw a positive delay later. -/
-private theorem settledKept_updateRegistryEntryElectra {fork : Fork} (pq : .pq ≤ fork)
+private theorem settledKept_updateRegistryEntryElectra {fork : Fork}
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    {a b : BeaconState preset fork} {position : Nat}
-    (computed : updateRegistryEntryElectra config 0 a position = .ok b) : SettledKept a b := by
+    {a b : BeaconState preset fork} {activation : Epoch} {position : Nat}
+    (late : (getCurrentEpoch a).toNat < activation.toNat)
+    (computed : updateRegistryEntryElectra config activation a position = .ok b) :
+    SettledKept a b := by
   unfold updateRegistryEntryElectra at computed
   simp only [bind_ok_iff, liftAccessor_ok] at computed
   obtain ⟨v, found, computed⟩ := computed
@@ -908,23 +919,33 @@ private theorem settledKept_updateRegistryEntryElectra {fork : Fork} (pq : .pq �
     rw [epoch]
     exact held w member unslashed (epoch ▸ active)
   split at computed
-  · rename_i chosen
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at chosen
-    exact absurd chosen.1 (Nat.not_lt_of_le pq)
-  · cases computed
+  -- An activation lands after the current epoch, so the validator is not yet active.
+  · obtain ⟨inside, rfl⟩ := setValidatorAt_ok (liftAccessor_ok.mp computed)
+    exact .put inside fun _ => settled_of_late late
+  · simp only [pure, Except.pure, Except.ok.injEq] at computed
+    subst computed
     exact .refl _
 
-/-- From PQ, the registry updates keep `ActiveNotWithdrawable` when the delay is positive.
+/-- From Electra, the registry updates keep `ActiveNotWithdrawable` when the delay is positive.
 
-From b002504af they set eligibility and eject, with no activations; the seat pass runs later. -/
+They activate validators only at the activation epoch, after the current one. -/
 theorem activeNotWithdrawable_processRegistryUpdates {fork : Fork} (pq : .pq ≤ fork)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {a b : BeaconState preset fork} (computed : processRegistryUpdates config a = .ok b) :
     b.slot = a.slot ∧ (ActiveNotWithdrawable a → ActiveNotWithdrawable b) := by
+  have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
   unfold processRegistryUpdates at computed
-  simp only [pq, ↓reduceIte] at computed
+  simp only [electra, ↓reduceIte, bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff]
+    at computed
+  obtain ⟨activation, activationOk, computed⟩ := computed
+  have late : (getCurrentEpoch a).toNat < activation.toNat := by
+    have := (computeActivationExitEpoch_ok_iff.mp activationOk).2
+    omega
   exact foldlM_ok_invariant (SettledKept a)
-    (fun _ _ _ held step => held.trans (settledKept_updateRegistryEntryElectra pq delay step))
+    (fun c _ _ held step => held.trans (settledKept_updateRegistryEntryElectra delay
+      (by have : getCurrentEpoch c = getCurrentEpoch a := by
+            simp only [getCurrentEpoch, held.1]
+          rw [this]; exact late) step))
     (.refl _) computed
 
 /-- A pending deposit keeps the order.
