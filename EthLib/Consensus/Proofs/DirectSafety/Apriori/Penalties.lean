@@ -46,20 +46,25 @@ def penaltyCohort (x : ForkedBeaconState preset) : Finset Nat :=
 private theorem penaltyCohort_inside {x : ForkedBeaconState preset}
     {j : Nat} (member : j ∈ penaltyCohort x) : j < x.state.validators.data.size := by
   obtain ⟨i, chosen, rfl⟩ := Finset.mem_image.mp member
-  exact lt_size_of_mem_getActiveValidatorIndices
-    (List.mem_toFinset.mp (Finset.mem_filter.mp chosen).1)
+  -- An unslashed key is read from the registry.
+  have unslashed := (Finset.mem_filter.mp chosen).2
+  cases found : x.state.validators.data[i.toNat]? with
+  | none => simp [found] at unslashed
+  | some _ => exact (Array.getElem?_eq_some_iff.mp found).1
 
 /-- A key of the cohort is an active, unslashed key of `x`. -/
 private theorem penaltyCohort_cohort {x : ForkedBeaconState preset}
-    (indexable : x.state.RegistryIndexable)
+    (indexable : x.state.RegistryIndexable) (before : x.fork < .pq)
     {i : Nat} (member : i ∈ penaltyCohort x) :
     (x.state.validators.data[i]?).any (fun old =>
       isActiveValidator old (getCurrentEpoch x.state) && !old.slashed) = true := by
   obtain ⟨j, chosen, rfl⟩ := Finset.mem_image.mp member
   obtain ⟨active, unslashed⟩ := Finset.mem_filter.mp chosen
   obtain ⟨v, found, active⟩ :=
-    (mem_getActiveValidatorIndices_of_indexable indexable).mp (List.mem_toFinset.mp active)
-  have active := isActiveValidator_of_isAttestingAtFork found active
+    (mem_getActiveValidatorIndices_of_indexable indexable (.of_lt before _)).mp
+      (List.mem_toFinset.mp active)
+  have active := isActiveValidator_of_isAttestingAtFork
+    (fun pq => absurd pq (Nat.not_le_of_lt before)) found active
   simpa only [found, Option.map_some, Option.getD_some, Option.any_some, active,
     Bool.true_and, Bool.not_eq_true'] using unslashed
 
@@ -67,13 +72,13 @@ private theorem penaltyCohort_cohort {x : ForkedBeaconState preset}
 
 The active indices are distinct, and each unslashed one is the position of its key. -/
 theorem producer_le_cohort (x : ForkedBeaconState preset) (indexable : x.state.RegistryIndexable)
-    -- From PQ the active indices are attester records, which must be unique.
-    (records : x.state.AttesterRecordsUnique) (debit : Nat → Nat) :
+    -- From PQ the active indices are attesting set members, which must be distinct.
+    (nodup : AttestingSetsNodup x.state) (debit : Nat → Nat) :
     ((getActiveValidatorIndices x.state (getCurrentEpoch x.state)).map fun i =>
       if (x.state.validators.data[i.toNat]?.map (·.slashed)).getD true then 0
         else debit i.toNat).sum ≤ ∑ j ∈ penaltyCohort x, debit j := by
   have unique :=
-    (getActiveValidatorIndices_sorted_of_indexable indexable records
+    (getActiveValidatorIndices_sorted_of_indexable indexable nodup
       (getCurrentEpoch x.state)).imp
       (fun {a b} less (same : a = b) => by subst same; exact UInt64.lt_irrefl _ less)
   rw [← List.sum_toFinset _ unique, penaltyCohort,
@@ -415,7 +420,9 @@ private theorem segment_penalties_le {g x m n : ForkedBeaconState preset}
   have mono := ceilingAt_mono (config := config) electra high
   apply segment_penalties_core shared genesis (Nat.le_trans (by decide) electra) (.inl electra)
     high guard toM mid early endEpoch ?_
-    ((floor_le_ceiling shared genesis electra _).trans (Nat.le_add_right _ _))
+    ((floor_le_ceiling shared genesis electra (Nat.lt_trans (Nat.lt_of_le_of_lt
+      (fork_le_of_chainSteps toM.chainSteps) mEarly) (by decide)) _).trans
+      (Nat.le_add_right _ _))
     starts floor eligible replayed
   intro total totalOk
   have totalValue := (getTotalBalance_ok_iff_stake.mp (getTotalActiveBalance_ok totalOk)).2.2
@@ -720,8 +727,9 @@ private theorem penaltyProducer_of_floor {g x y : ForkedBeaconState preset}
   obtain ⟨genesis, -, caps, aligned, early, endEpoch, guard⟩ := supported
   refine (List.sum_le_sum fun e _ => producer_le_cohort x
     (run_justified_separated shared genesis).1.registryIndexable
-    (x.state.attesterRecordsUnique_of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt
-      (fork_le_of_chainSteps tail.chainSteps) early) (by decide))) (floorPenaltyDebit · e)).trans ?_
+    (AttestingSetsWellFormed.of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt
+      (fork_le_of_chainSteps tail.chainSteps) early) (by decide)) x.state).nodup
+    (floorPenaltyDebit · e)).trans ?_
   exact run_penalties_le shared genesis caps aligned electra twoSlots high guard unit
     tail early endEpoch floor eligible replayed
 
@@ -740,7 +748,8 @@ private theorem LedgerCuts.roundLedger_of_floor
         stakeCeilingAt config x high (ix x z) + slashedUnwithdrawnStake x) :
     ∃ result : RoundLedger tail high, result.toLedgerCuts = ledger := by
   have unit := ceiling_unit_of_guard shared supported.1 supported.2.2.2.1
-    electra supported.2.2.2.2.2.2
+    electra (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps)
+      supported.2.2.2.2.1) (by decide)) supported.2.2.2.2.2.2
   obtain ⟨events, replayed⟩ := tail.balanceEvents_ok supported.2.2.2.2.1 high
   have numeric := penaltyProducer_of_floor shared tail high supported twoSlots electra
     unit floor eligible events replayed
@@ -912,8 +921,8 @@ private theorem retained_pending_funded {fork : Fork} {s t : BeaconState preset 
   rw [retained_eq_funding_after x s t _ next indexable (retained_pending_registry ok)
       (fun i low _ => Array.getElem?_eq_none (by omega)),
     retained_eq_funding x s _ next indexable]
-  refine funding_pending_funded_extra electra false (fun _ => early) matched ordered _
-    ?_ ok
+  refine funding_pending_funded_extra electra false (fun _ => early) matched ordered
+    (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))) _ ?_ ok
   -- Each virtual source is a key whose withdrawable epoch is after `next`.
   intro d member v read
   obtain ⟨i, chosen, rfl⟩ := List.mem_map.mp member
@@ -1057,12 +1066,11 @@ private theorem retained_consolidations {fork : Fork} {s t : BeaconState preset 
 private theorem retained_stage {fork : Fork} {k : EpochStage} {s t : BeaconState preset fork}
     (x : ForkedBeaconState preset) (cutoff : Epoch)
     (edge : EpochStage.Edge config checks k s t)
-    (other : k ≠ .rewards ∧ k ≠ .reserveRewards ∧ k ≠ .registry ∧ k ≠ .slashings ∧
-      k ≠ .pendingDeposits ∧ k ≠ .pendingConsolidations ∧ k ≠ .effectiveBalances)
-    (seats : k ≠ .seats) :
+    (other : k ≠ .rewards ∧ k ≠ .registry ∧ k ≠ .slashings ∧ k ≠ .pendingDeposits ∧
+      k ≠ .pendingConsolidations ∧ k ≠ .effectiveBalances) :
     retainedFundingPotential x t (fundingSources t) cutoff =
       retainedFundingPotential x s (fundingSources s) cutoff := by
-  obtain ⟨registry, balances, queue, _, slot⟩ := edge.records other seats
+  obtain ⟨registry, balances, queue, _, slot⟩ := edge.records other
   simp only [retainedFundingPotential, fundingSources, registry, balances,
     effectiveAt, actualBalanceAt, getCurrentEpoch, slot, queue]
   rfl
@@ -1115,34 +1123,15 @@ private theorem retained_before {fork : Fork} {s t : BeaconState preset fork}
         config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat +
         (events.map fundingCredit).sum := by
   have beforePq : fork < .pq := Nat.lt_trans early (by decide)
-  have indexable : s.RegistryIndexable :=
-    BeaconState.RegistryWithinLimit.indexable (s.validators.bound early)
   apply funding_before_of (fun a => retainedFundingPotential x a (fundingSources a) next)
-    (retained_stage x next)
-    -- Before PQ the seat pass keeps the state.
-    (fun {a b} seated => by
-      have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt beforePq
-      simp only [EpochStage.Edge, notPq, ↓reduceDIte] at seated
-      subst seated
-      exact Nat.le_refl _)
-    (fun {a b events} ok replayed => ?_)
-    (fun {a b issuance} edge credits => ?_)
+    (retained_stage x next) (fun {a b events} ok replayed => ?_)
     (fun {a b} slot ok => ?_) (fun {a b} _ ok => ?_)
     (fun electra slot size matched ordered pending ok => ?_)
     matched ordered pending ok events replayed
-    (epochBalanceReplay_eventsBounded matched indexable
-      (fun pq => absurd pq (Nat.not_le_of_lt beforePq))
-      (fun pq => absurd pq (Nat.not_le_of_lt beforePq)) replayed)
   · have queue : fundingSources b = fundingSources a := by
       unfold fundingSources
       rw [processRewardsAndPenalties_frame ok]
     simpa only [queue] using retained_rewards x (fundingSources a) next ok replayed
-  · -- Before PQ the reserve stage leaves the state as it is.
-    simp only [EpochStage.Edge] at edge
-    split at edge
-    · exact absurd ‹_› (Nat.not_le_of_lt beforePq)
-    · subst edge
-      exact Nat.le_add_right _ _
   · have queue : fundingSources b = fundingSources a := by
       unfold fundingSources
       rw [(processRegistryUpdates_kept ok).2]
@@ -1266,9 +1255,9 @@ private theorem retained_slot {a b : ForkedBeaconState preset}
         (getCurrentEpoch b.state))
       (fun cachedOk => by obtain ⟨_, eq⟩ := processSlot_ok cachedOk; rw [eq]; rfl)
       (fun s next later => ?_)
-      (fun {advanced} upgrades =>
+      (fun {advanced _} upgrades _ =>
         (retained_upgrades (s := ⟨a.fork, advanced⟩) x _ electra
-          (Nat.lt_trans early (by decide)) upgrades).le)
+          (Nat.lt_trans early (by decide)) upgrades).le.trans (Nat.le_add_right _ _))
       (fun {cached epoched} cachedOk _boundary nextEq epochOk middle added replay => ?_)
       ok events replayed
     · exact retained_epoch_change x (fundingSources s) _ rfl rfl (by
@@ -1570,7 +1559,8 @@ private theorem eligible_le_retained_anchor {g x r z y : ForkedBeaconState prese
   apply retainedFundingPotential_eligible_le x z.state r.state _ _ _ inside
   intro i member w foundZ eligible
   have cohort := penaltyCohort_cohort
-    (run_justified_separated shared genesis).1.registryIndexable member
+    (run_justified_separated shared genesis).1.registryIndexable
+    (Nat.lt_trans xEarly (by decide)) member
   obtain ⟨v, foundR⟩ : ∃ v, r.state.validators.data[i]? = some v :=
     ⟨_, Array.getElem?_eq_getElem (inside i member)⟩
   obtain ⟨w', foundZ', kept⟩ := (inner.registryLifecycle zBeforePq).validators i v foundR
@@ -1689,11 +1679,12 @@ With distinct keys, a key active at `x` names one validator.
 That validator is unslashed exactly when its key is. -/
 private theorem unslashed_le_cohort {x : ForkedBeaconState preset}
     (indexable : x.state.RegistryIndexable) (unique : PubkeysDistinct x.state)
-    (records : x.state.AttesterRecordsUnique) :
+    (before : x.fork < .pq) :
     referenceStake x - slashedActiveStake x ≤ ∑ i ∈ penaltyCohort x, effectiveAt x i := by
   have inside : ∀ i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state),
       i.toNat < x.state.validators.data.size := fun _ member =>
-    lt_size_of_mem_getActiveValidatorIndices member
+    lt_size_of_mem_getActiveValidatorIndices (.of_lt before _) member
+  have records := (AttestingSetsWellFormed.of_lt before x.state).nodup
   have nodup :=
     (getActiveValidatorIndices_sorted_of_indexable indexable records
       (getCurrentEpoch x.state)).imp
@@ -1720,11 +1711,11 @@ private theorem unslashed_le_cohort {x : ForkedBeaconState preset}
 
 /-- The cohort has at most as many keys as `x` has active keys. -/
 private theorem cohort_card_le {x : ForkedBeaconState preset}
-    (unique : PubkeysDistinct x.state) :
+    (unique : PubkeysDistinct x.state) (inRange : AttestingSetsInRange x.state) :
     (penaltyCohort x).card ≤ referenceCount x := by
   have inside : ∀ i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state),
       i.toNat < x.state.validators.data.size := fun _ member =>
-    lt_size_of_mem_getActiveValidatorIndices member
+    lt_size_of_mem_getActiveValidatorIndices inRange member
   have count : referenceCount x =
       ((getActiveValidatorIndices x.state (getCurrentEpoch x.state)).toFinset).card := by
     unfold referenceCount activeKeys
@@ -1793,6 +1784,8 @@ private theorem anchor_floor_core {g x r : ForkedBeaconState preset} {high : Nat
   have support := supported
   obtain ⟨genesis, parameters, caps, aligned, early, endEpoch, guard⟩ := supported
   have xIndexable := (run_justified_separated shared genesis).1.registryIndexable
+  have xPq : x.fork < .pq :=
+    Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre.chainSteps) early) (by decide)
   have far := window_below_far twoSlots guard
   have order := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
   -- A part of the branch to `r` is supported too.
@@ -1810,7 +1803,7 @@ private theorem anchor_floor_core {g x r : ForkedBeaconState preset} {high : Nat
   have cohort : ∀ i ∈ penaltyCohort x, ∃ v, x.state.validators.data[i]? = some v ∧
       isActiveValidator v (getCurrentEpoch x.state) = true ∧ v.slashed = false := by
     intro i member
-    have chosen := penaltyCohort_cohort xIndexable member
+    have chosen := penaltyCohort_cohort xIndexable xPq member
     cases found : x.state.validators.data[i]? with
     | none => simp [found] at chosen
     | some v =>
@@ -1924,7 +1917,8 @@ private theorem anchor_floor_core {g x r : ForkedBeaconState preset} {high : Nat
             balanceAt r.state j.toNat := Finset.sum_le_sum_of_subset_of_nonneg (fun j member => by
           obtain ⟨i, chosen, rfl⟩ := Finset.mem_image.mp member
           obtain ⟨inR, w, foundR, activeR, _⟩ := inF i chosen
-          exact List.mem_toFinset.mpr ((mem_getActiveValidatorIndices_of_indexable rIndexable).mpr
+          exact List.mem_toFinset.mpr ((mem_getActiveValidatorIndices_of_indexable rIndexable
+            (.of_lt (Nat.lt_trans early (by decide)) _)).mpr
             ⟨w, by rw [back i inR]; exact foundR, by
               rw [isAttestingAtFork_of_lt (Nat.lt_trans early (by decide))]
               exact activeR⟩)) fun _ _ _ => Nat.zero_le _
@@ -1941,8 +1935,6 @@ private theorem anchor_floor_core {g x r : ForkedBeaconState preset} {high : Nat
     fun i member => (facts i member).1).trans (List.sum_le_sum fun e _ =>
       Finset.sum_le_sum_of_subset_of_nonneg (fun i member => inCohort i member)
         fun _ _ _ => Nat.zero_le _) |>.trans penalty
-  have xPq : x.fork < .pq :=
-    Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre.chainSteps) early) (by decide)
   have slack := initial_active_slack_le R xIndexable (fun i member => by
     obtain ⟨v, found, active, _⟩ := cohort i (inCohort i member)
     exact ⟨v, found, active⟩) (absurd · (Nat.not_le_of_lt xPq))
@@ -1950,7 +1942,7 @@ private theorem anchor_floor_core {g x r : ForkedBeaconState preset} {high : Nat
   -- One increment per key, at most one key per active key at `x`.
   have count : R.card ≤ finalKeyCount preset (referenceStake x) (referenceCount x)
       (stakeCeilingAt config x high (driftHorizon x high + 1)) :=
-    (Finset.card_filter_le _ _).trans ((cohort_card_le unique).trans (by
+    (Finset.card_filter_le _ _).trans ((cohort_card_le unique (.of_lt xPq _)).trans (by
       unfold finalKeyCount; exact Nat.le_add_right _ _))
   -- The keys scheduled to exit at `x` fit the scheduled departures.
   have scheduled : (∑ i ∈ S, effectiveAt x i) ≤ scheduledExitStake x (driftHorizon x high) := by
@@ -1966,7 +1958,7 @@ private theorem anchor_floor_core {g x r : ForkedBeaconState preset} {high : Nat
   have split : (∑ i ∈ S, effectiveAt x i) + (∑ i ∈ R, effectiveAt x i) =
       ∑ i ∈ penaltyCohort x, effectiveAt x i :=
     Finset.sum_filter_add_sum_filter_not _ _ _
-  have unslashed := unslashed_le_cohort xIndexable unique (x.state.attesterRecordsUnique_of_lt xPq)
+  have unslashed := unslashed_le_cohort xIndexable unique xPq
   have per := Finset.sum_le_sum fun i member => (facts i member).2.1
   simp only [Finset.sum_add_distrib, Finset.sum_const, smul_eq_mul] at per
   have rounded : R.card * preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤
@@ -2047,7 +2039,8 @@ These are its effective balance and its balance.
 
 The cohort's bases fit the first ceiling, and so the last. -/
 private theorem electra_slashing {x : ForkedBeaconState preset} {high : Nat}
-    (indexable : x.state.RegistryIndexable) (electra : .pectra ≤ x.fork) :
+    (indexable : x.state.RegistryIndexable) (electra : .pectra ≤ x.fork)
+    (before : x.fork < .pq) :
     ∀ (keys : Finset Nat) (flag : Nat → Bool), keys ⊆ penaltyCohort x →
       (∑ i ∈ keys,
             if flag i then base x i / minSlashingPenaltyQuotient preset
@@ -2065,7 +2058,7 @@ private theorem electra_slashing {x : ForkedBeaconState preset} {high : Nat}
     refine (Finset.sum_le_sum fun i member => ?_).trans (Finset.sum_le_sum_of_subset_of_nonneg
       (fun i member => Finset.mem_range.mpr (penaltyCohort_inside (inside member)))
       fun _ _ _ => Nat.zero_le _)
-    have chosen := penaltyCohort_cohort indexable (inside member)
+    have chosen := penaltyCohort_cohort indexable before (inside member)
     cases found : x.state.validators.data[i]? with
     | none => simp [found] at chosen
     | some v =>
@@ -2171,8 +2164,11 @@ private theorem endpoint_floor_le_total {g x u : ForkedBeaconState preset} {high
   refine endpoint_floor_core shared tail ⟨genesis, parameters, caps, aligned, early, endEpoch,
     guard⟩ twoSlots producer (fun pre inner same => total_same_epoch inner
       (Nat.le_trans electra (fork_le_of_chainSteps pre.chainSteps))
-      (run_justified_separated (shared.append pre) genesis).1.registryIndexable same) ?_
-    (electra_slashing (run_justified_separated shared genesis).1.registryIndexable electra)
+      ((shared.append pre).attestingSetsInRange (.of_lt (by rw [genesis.phase0]; decide) _))
+      same) ?_
+    (electra_slashing (run_justified_separated shared genesis).1.registryIndexable electra
+      (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
+        (by decide)))
     computed
   intro r pre inner split same starts stops events replayed
   have rEarly := Nat.lt_of_le_of_lt (fork_le_of_chainSteps inner.chainSteps) early
@@ -2432,7 +2428,9 @@ private theorem issuance_of_endpoint_floor {g x y : ForkedBeaconState preset}
     sourceCredits .rewards events + sourceCredits .sync events ≤
         windowIssuance (config := config) x high := by
   obtain ⟨genesis, _, caps, aligned, early, endEpoch, guard⟩ := supported
-  have unit := ceiling_unit_of_guard shared genesis aligned electra guard
+  have unit := ceiling_unit_of_guard shared genesis aligned electra
+    (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
+      (by decide)) guard
   obtain ⟨r, pre, inner, before, during, split, beforeOk, duringOk, same, current, previous,
     issued⟩ := activeStake_prefix_witness shared genesis tail electra early high endEpoch guard
       aligned unit
@@ -2515,7 +2513,9 @@ private theorem penaltyProducer_of_prior_floor {g x y : ForkedBeaconState preset
         else floorPenaltyDebit i.toNat e).sum).sum ≤
       windowPenalties (config := config) x high (ix x y + 1) := by
   obtain ⟨genesis, _, caps, aligned, early, endEpoch, guard⟩ := id supported
-  have unit := ceiling_unit_of_guard shared genesis aligned electra guard
+  have unit := ceiling_unit_of_guard shared genesis aligned electra
+    (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
+      (by decide)) guard
   apply penaltyProducer_of_floor shared tail high supported twoSlots electra unit floor
     (fun pre post _ before => ?_) events replayed
   exact (eligible_le_ceiling_of_floor shared genesis caps aligned electra twoSlots pre post early
@@ -2574,7 +2574,9 @@ private theorem floor_all_runs {g x : ForkedBeaconState preset} {high : Nat}
   -- Both feed the floor at `u`, which assumes no floor or eligible fact at the epoch of `u`.
   apply floor_by_epoch_induction .glamsterdam
   intro u head early within strict total computed
-  have unit := ceiling_unit_of_guard shared genesis aligned electra guard
+  have unit := ceiling_unit_of_guard shared genesis aligned electra
+    (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps head.chainSteps) early)
+      (by decide)) guard
   exact endpoint_floor_le_total shared head
     ⟨genesis, parameters, caps, aligned, early, within, guard⟩ electra twoSlots unit
     (fun head early within found ok => otherCredit_le_allowance_electra shared genesis head
@@ -2661,7 +2663,9 @@ theorem ceilingFloor_electra {g x y : ForkedBeaconState preset}
     ∀ total, getTotalActiveBalance y.state = .ok total →
       stakeFloorAt config x high (ix x y) ≤ total.toNat := by
   obtain ⟨genesis, parameters, caps, aligned, early, endEpoch, guard⟩ := id supported
-  have unit := ceiling_unit_of_guard shared genesis aligned electra guard
+  have unit := ceiling_unit_of_guard shared genesis aligned electra
+    (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
+      (by decide)) guard
   have ceilings := activeStake_le_ceiling shared genesis tail electra early high endEpoch
     guard aligned unit
     (fun head uEarly within events read => otherCredit_le_allowance_electra shared genesis head
@@ -2686,7 +2690,9 @@ theorem LedgerCuts.roundLedger_closed_electra
       stakeFloorAt config x high (ix x u) ≤ total.toNat :=
     fun head uEarly before total read => floor_all_runs_electra shared genesis parameters caps
       aligned guard electra twoSlots head uEarly (by omega) total read
-  have unit := ceiling_unit_of_guard shared genesis aligned electra guard
+  have unit := ceiling_unit_of_guard shared genesis aligned electra
+    (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
+      (by decide)) guard
   exact ledger.roundLedger_of_floor shared supported electra twoSlots strict
     (fun pre post _ before => (eligible_le_ceiling_of_floor shared genesis caps aligned
       electra twoSlots pre post early high endEpoch before guard unit strict).trans
@@ -2764,11 +2770,12 @@ private theorem pre_current_ceiling (shared : Run config checks g x)
   have genesis := supported.1
   have yInvariant := (run_justified_separated (shared.append tail) genesis).1
   have yIndexable := yInvariant.registryIndexable
+  have yPq : y.fork < .pq := Nat.lt_trans early (by decide)
   have count := activeCount_le_countPath shared genesis tail early
   have stake : (∑ i ∈ (getActiveValidatorIndices y.state (getCurrentEpoch y.state)).toFinset,
       effectiveAt y i.toNat) ≤ preset.MAX_EFFECTIVE_BALANCE.toNat * activeCount y.state := by
     have nodup := getActiveValidatorIndices_sorted_of_indexable yIndexable
-      (fun pq => (yInvariant.records pq).1 pq) (getCurrentEpoch y.state)
+      (AttestingSetsWellFormed.of_lt yPq _).nodup (getCurrentEpoch y.state)
     have distinct : (getActiveValidatorIndices y.state (getCurrentEpoch y.state)).Nodup :=
       nodup.imp fun {a b} less same => by subst same; exact UInt64.lt_irrefl _ less
     calc _ ≤ ∑ i ∈ (getActiveValidatorIndices y.state (getCurrentEpoch y.state)).toFinset,
@@ -2776,7 +2783,7 @@ private theorem pre_current_ceiling (shared : Run config checks g x)
             apply Finset.sum_le_sum
             intro i member
             obtain ⟨v, found, _⟩ :=
-              (mem_getActiveValidatorIndices_of_indexable yIndexable).mp
+              (mem_getActiveValidatorIndices_of_indexable yIndexable (.of_lt yPq _)).mp
                 (List.mem_toFinset.mp member)
             simpa [effectiveAt, found] using
               pre_validator_cap shared tail high supported early v (Array.mem_of_getElem? found)

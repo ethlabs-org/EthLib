@@ -74,11 +74,11 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
     computeProposerScore config source = .ok boost →
     addChecked parent.slot 1 = .ok first → subChecked slot 1 = .ok last →
     subChecked block.slot 1 = .ok beforeBlock →
-    ((e.world n).state u).computeCommitteeWeightBetweenSlots head source first last =
+    ((e.world n).state u).computeCommitteeWeightBetweenSlots config head source first last =
       .ok maximum →
-    ((e.world n).state u).getCommitteesBetweenSlots head first beforeBlock =
+    ((e.world n).state u).getCommitteesBetweenSlots config head first beforeBlock =
       .ok parentParticipants →
-    ((e.world n).state u).scoreFromTally (((e.world n).state u).tallyVotes source)
+    ((e.world n).state u).scoreFromTally (((e.world n).state u).tallyVotes config source)
       ⟨member, .pending⟩ = .ok support →
     ((e.world n).state u).computeEmptySlotSupportDiscount config head source member =
       .ok discount →
@@ -86,8 +86,13 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
     -- The member's margin then exceeds the committee weight, the boost and the adversary's weight.
     --
     -- With a positive `shift`, the margin asks more than the rule's one-confirmation test.
-    ∃ shift, maximum.toNat + boost.toNat + 2 * adversary.toNat + shift <
+    --
+    -- It also pays twice a bound `B` on the caller's voters of the source that a receiver loses.
+    ∃ shift B, maximum.toNat + boost.toNat + 2 * adversary.toNat + (shift + 2 * B) <
         discount.toNat + 2 * support.toNat ∧
+      -- From PQ the receivers lose at most `B` of those voters, an assumption on the run that
+      -- `voterLoss_le_voterLossBound` discharges with `B := voterLossBound source`.
+      (.pq ≤ fork → VoterLossWithin (e := e) u n source B limit) ∧
       -- The excess `shift` pays for the drift of each later window from the source's balances.
       --
       -- An assumption on the runs from the source: the excess covers their drift over four epochs.
@@ -1360,6 +1365,10 @@ structure StepCtx {g : ForkedBeaconState preset}
   -- From PQ the near receivers' committee windows read, an open assumption on the run.
   windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n,
     ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit
+  -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
+  voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) limit
+  counts : .pq ≤ fork → ∀ parentRoot parent n callerHead source,
+    NearWindowCounts (e := e) parentRoot parent u n callerHead source limit
   admitted : BlocksAdmitted e 0 Δ limit
   half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100
   maxAligned : MaxEffectiveBalancesAligned preset
@@ -2009,7 +2018,8 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
   obtain ⟨beforeBlock, participants, -, beforeOk, participantsOk, -, -⟩ :=
     Store.exists_stake_parentVotersOf_of_computeEmptySlotSupportDiscount blockOk parentOk
       firstOk discountOk
-  obtain ⟨shift, margin, runReserve, earlyReads, reserveAll, late, newlyActive⟩ :=
+  obtain ⟨shift, B, margin, lossBound, runReserve, earlyReads, reserveAll, late,
+    newlyActive⟩ :=
     obligations m hm block parent first last beforeBlock boost maximum support discount
       adversary participants blockOk parentOk boostOk firstOk lastOk beforeOk maximumOk
       participantsOk supportOk discountOk adversaryOk
@@ -2052,7 +2062,8 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
     (UInt64.le_of_eq ctx.anchorSlot) ctx.positive ctx.minLookahead maxLookahead ctx.ring
     (fun w hw k low high => newlyActive w hw k low (high.trans hT)) ctx.ringWindow
     (Execution.activeVotersInHeadWindow_of_bls ctx.bls ctx.anchored ctx.start
-      (UInt64.le_of_eq ctx.anchorSlot) ctx.positive maxLookahead ctx.ring ctx.ringWindow)
+      (UInt64.le_of_eq ctx.anchorSlot) (fun _ => ctx.positive) (fun _ => maxLookahead)
+      (fun _ => by have := ctx.ring; omega) ctx.ringWindow)
   -- The member is viable at each time up to `T`, since every member is covered up to it.
   have viableAt : ∀ T', (e.world n).time ≤ T' → T' ≤ T →
       HonestHeadsCover (e := e) m (e.world n).time T' →
@@ -2090,7 +2101,11 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
   rcases Execution.honestHeadsCover_of_viableAt
       (room := ctx.room) (ringWindow := ctx.ringWindow)
       (nextReads := fun gloas => checkpointNextReads_of_reads ((ctx.forkChoiceReads gloas).mono hT))
-      (windowsRead := fun gloas => (ctx.windowsRead gloas _ _ _).mono hT) ctx.sync ctx.slots
+      (windowsRead := fun gloas => (ctx.windowsRead gloas _ _ _).mono hT)
+      (voterTotals := fun pq w hw j st hj => ctx.voterTotals pq w hw j st (hj.trans hT))
+      (counts := fun pq => (ctx.counts pq _ _ _ _ _).mono hT)
+      (lossBound := fun pq w hw k low high => lossBound pq w hw k low (high.trans hT))
+      ctx.sync ctx.slots
       ctx.minLookahead maxLookahead ctx.ring
       (fun v hv w hw n k le => ctx.admitted v hv w hw n k (le.trans hT)) ctx.half
       (fun v hv s c d a b early le => ctx.votes v hv s c d a b early (le.trans hT)) ctx.fits

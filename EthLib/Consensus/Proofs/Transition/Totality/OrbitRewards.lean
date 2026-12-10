@@ -249,15 +249,45 @@ theorem AttestingSetsWellFormed.orbit {state : BeaconState preset fork} (pq : .p
   exact wellFormed.inRange pq epoch set read i
     (perm.symm.subset (List.mem_append_right _ (Array.mem_toList_iff.mpr member)))
 
-/-- From PQ, what the orbit scaling of the previous set needs, for a bound `scale` on `C / K`.
+/-- From PQ, what the orbit scaling of the set of an epoch needs, for a bound `scale` on `C / K`.
 
 The orbit is at most its candidates, fewer than `2^26` and at most `scale` times the orbit.
+An empty orbit with no candidates meets it for every `scale`, including 0.
 -/
-def OrbitScaleFit (state : BeaconState preset fork) (pq : .pq ≤ fork) (scale : Nat) : Prop :=
-  ∀ set : AttestingSet preset, getAttestingSet state pq (getPreviousEpoch state) = .ok set →
+def OrbitScaleFitAt (state : BeaconState preset fork) (pq : .pq ≤ fork) (epoch : Epoch)
+    (scale : Nat) : Prop :=
+  ∀ set : AttestingSet preset, getAttestingSet state pq epoch = .ok set →
     set.orbit.data.size ≤ set.orbitCandidateCount.toNat ∧
       set.orbitCandidateCount.toNat < 2 ^ 26 ∧
       set.orbitCandidateCount.toNat ≤ scale * set.orbit.data.size
+
+/-- From PQ, `OrbitScaleFitAt` for the set of the previous epoch, which the epoch rewards read. -/
+def OrbitScaleFit (state : BeaconState preset fork) (pq : .pq ≤ fork) (scale : Nat) : Prop :=
+  OrbitScaleFitAt state pq (getPreviousEpoch state) scale
+
+/-- Under `OrbitScaleFitAt`, the flag reward ceiling `max B (B * C / K)` is at most
+`B * max 1 scale`; `max 1` covers `scale = 0`, which an empty orbit allows. -/
+theorem OrbitScaleFitAt.ceiling_le {state : BeaconState preset fork} {pq : .pq ≤ fork}
+    {epoch : Epoch} {scale : Nat} (fit : OrbitScaleFitAt state pq epoch scale)
+    {set : AttestingSet preset} (read : getAttestingSet state pq epoch = .ok set) (B : Nat) :
+    max B (B * set.orbitCandidateCount.toNat / set.orbit.data.size) ≤ B * max 1 scale := by
+  obtain ⟨-, -, scaled⟩ := fit set read
+  refine Nat.max_le.mpr ⟨Nat.le_mul_of_pos_right _ (by omega), ?_⟩
+  rcases Nat.eq_zero_or_pos set.orbit.data.size with empty | positive
+  · rw [empty, Nat.div_zero]
+    exact Nat.zero_le _
+  · refine Nat.div_le_of_le_mul ?_
+    calc B * set.orbitCandidateCount.toNat ≤ B * (max 1 scale * set.orbit.data.size) :=
+          Nat.mul_le_mul_left _ (scaled.trans (Nat.mul_le_mul_right _ (Nat.le_max_right _ _)))
+      _ = set.orbit.data.size * (B * max 1 scale) := by ring
+
+/-- Under `OrbitScaleFitAt`, the product `B * C` fits when `B * 2^26` does. -/
+theorem OrbitScaleFitAt.product_lt {state : BeaconState preset fork} {pq : .pq ≤ fork}
+    {epoch : Epoch} {scale : Nat} (fit : OrbitScaleFitAt state pq epoch scale)
+    {set : AttestingSet preset} (read : getAttestingSet state pq epoch = .ok set) {B : Nat}
+    (wide : B * 2 ^ 26 < 2 ^ 64) : B * set.orbitCandidateCount.toNat < 2 ^ 64 := by
+  obtain ⟨-, few, -⟩ := fit set read
+  exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ few.le) wide
 
 /-- From PQ, a flag's deltas are scaled when each delta times 64 is below `2^38 · 64`.
 
@@ -274,9 +304,9 @@ theorem scaleOrbitDeltas_flag_ok {state : BeaconState preset fork} (pq : .pq ≤
     scaleOrbitDeltas state pq (rewards, penalties) =
       .ok (set.scaledAt rewards, set.scaledAt penalties) := by
   obtain ⟨nodup, inside⟩ := wellFormed.orbit pq read
-  obtain ⟨size, count, -⟩ := fit set read
+  obtain ⟨-, count, -⟩ := fit set read
   refine scaleOrbitDeltas_ok state pq set rewards penalties read nodup
-    (fun i member => ⟨sizes.1 ▸ inside i member, sizes.2 ▸ inside i member⟩) size
+    (fun i member => ⟨sizes.1 ▸ inside i member, sizes.2 ▸ inside i member⟩)
     fun i member => ?_
   have lt := inside i member
   obtain ⟨r, p⟩ := small i.toNat lt
