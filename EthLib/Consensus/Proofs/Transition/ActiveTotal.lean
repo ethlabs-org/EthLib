@@ -188,7 +188,7 @@ private theorem edge_size (pq : .pq ≤ fork) {stage : EpochStage} {s t : Beacon
 
 /-- The total balance of any indices is the same in two states with registries of one size and the
 same effective balance at each position. -/
-private theorem getTotalBalance_eq_of_size {s t : BeaconState preset fork}
+theorem getTotalBalance_eq_of_size {s t : BeaconState preset fork}
     {indices : List ValidatorIndex}
     (size : t.validators.data.size = s.validators.data.size)
     (effective : ∀ p, balanceAt t p = balanceAt s p) :

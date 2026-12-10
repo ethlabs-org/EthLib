@@ -1507,16 +1507,51 @@ def EpochsBeforePq (config : Config) (checks : SignatureChecks)
   ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
     (reached.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 → reached.fork < .pq
 
+/-- The upgrade to PQ, when due at the slot after a state, succeeds in the context of a run.
+
+This is the success of the upgrade itself, R1's law, read only where a run can reach it: the
+context names the facts that the advance has at the due Heze state (`PqUpgradeContext`). -/
+def PqUpgradeOkAt (config : Config) (checks : SignatureChecks) (forked : ForkedBeaconState preset) :
+    Prop :=
+  ∀ advanced, advanceSlot config checks forked.state = .ok advanced →
+    ∀ upgrading, UpgradesPass config checks ⟨forked.fork, advanced⟩ upgrading →
+      upgradeDue config upgrading = true →
+      ∀ pre : BeaconState preset .hegota, upgrading = ⟨.hegota, pre⟩ →
+        PqUpgradeContext config pre → ∃ post, upgradeToPq config pre = .ok post
+
+/-- Each upgrade to PQ that a run of slots makes succeeds in the context of the run.
+
+This is the premise of the advances on the upgrade to PQ. Two routes give it:
+`PqUpgradesTotal.toOk`, from the unconditional success, and `PqUpgradesOk.of_draws`, from the
+facts of the preset, the builder debt invariant at the start and `PqUpgradesDrawEnd`. -/
+def PqUpgradesOk (config : Config) (checks : SignatureChecks)
+    (forked : ForkedBeaconState preset) (count : Nat) : Prop :=
+  ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
+    PqUpgradeOkAt config checks reached
+
+/-- Each upgrade to PQ that a run of slots makes succeeds, R1's law (r885). -/
+def PqUpgradesTotal (config : Config) (checks : SignatureChecks)
+    (forked : ForkedBeaconState preset) (count : Nat) : Prop :=
+  ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
+    ∀ advanced, advanceSlot config checks reached.state = .ok advanced →
+      ∀ upgrading, UpgradesPass config checks ⟨reached.fork, advanced⟩ upgrading →
+        upgradeDue config upgrading = true →
+        ∀ pre : BeaconState preset .hegota, upgrading = ⟨.hegota, pre⟩ →
+          ∃ post, upgradeToPq config pre = .ok post
+
+/-- The unconditional success gives the success in the context of the run. -/
+theorem PqUpgradesTotal.toOk {forked : ForkedBeaconState preset} {count : Nat}
+    (total : PqUpgradesTotal config checks forked count) : PqUpgradesOk config checks forked count :=
+  fun steps below reached reachedOk advanced advancedOk upgrading passes due pre same _ =>
+    total steps below reached reachedOk advanced advancedOk upgrading passes due pre same
+
 /-- Each upgrade to PQ that a run of slots makes meets `PqUpgradeDrawsEnd`.
 
 This is the one open premise of the upgrade to PQ on a run: its proposer draws end, and the merged
 state has a registered, unslashed validator active in each epoch it draws for.
 
 Without such a validator the upgrade fails (`upgradeToPq_ne_ok_of_no_candidate`), and
-registration is voluntary, so no run fact gives one.
-
-`upgradeToPq_exists_ok_of_run_draws` gives the upgrade's success from it, the facts of the run and
-the builder debt invariant. -/
+registration is voluntary, so no run fact gives one. -/
 def PqUpgradesDrawEnd (config : Config) (checks : SignatureChecks)
     (forked : ForkedBeaconState preset) (count : Nat) : Prop :=
   ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
@@ -1525,12 +1560,37 @@ def PqUpgradesDrawEnd (config : Config) (checks : SignatureChecks)
         upgradeDue config upgrading = true →
         ∀ pre : BeaconState preset .hegota, upgrading = ⟨.hegota, pre⟩ → PqUpgradeDrawsEnd pre
 
+/-- The upgrades that a slot passes through keep each builder's debt covered. -/
+theorem ForkedBuilderDebtCovered.of_upgradesPass (positive : preset.PaymentQuorumPositive)
+    {forked reached : ForkedBeaconState preset} (holds : ForkedBuilderDebtCovered forked)
+    (pass : UpgradesPass config checks forked reached) : ForkedBuilderDebtCovered reached := by
+  induction pass with
+  | refl => exact holds
+  | step _ computed _ ih => exact ih (holds.upgradeNext positive computed)
+
+/-- The success of each due upgrade to PQ, in the context of the run, from the facts of the
+preset, the builder debt invariant at the start of the run, and the end of the upgrade's draws.
+
+The slots and the upgrades on the way keep the builder debt invariant. -/
+theorem PqUpgradesOk.of_draws {forked : ForkedBeaconState preset} {count : Nat}
+    (pq : PqUpgradePreset preset config) (debt : ForkedBuilderDebtCovered forked)
+    (draws : PqUpgradesDrawEnd config checks forked count) :
+    PqUpgradesOk config checks forked count := by
+  intro steps below reached reachedOk advanced advancedOk upgrading passes due pre same context
+  have atReached := debt.advanceSlotsAcross pq.quorum reachedOk
+  have atAdvanced : ForkedBuilderDebtCovered (⟨reached.fork, advanced⟩ : ForkedBeaconState preset) :=
+    fun gloas => (atReached gloas).advanceSlot pq.quorum advancedOk
+  have atUpgrading := atAdvanced.of_upgradesPass pq.quorum passes
+  subst same
+  exact upgradeToPq_exists_ok_of_context pq context
+    (atUpgrading (show Fork.glamsterdam ≤ Fork.hegota by decide))
+    (draws steps below reached reachedOk advanced advancedOk _ passes due pre rfl)
+
 /-- One slot of a chain succeeds, with the upgrades due at the slot it reaches.
 
 Each epoch that it ends is before PQ.
 
-An upgrade to PQ, when due, succeeds: its draws end (`PqUpgradeDrawsEnd`), and the builder debt
-invariant holds at the state. -/
+An upgrade to PQ, when due, succeeds in the context of the run (`PqUpgradeOkAt`). -/
 theorem ChainHolds.advanceSlotAcross_exists_ok
     [∀ fork, Serialization.Ssz.LawfulSszType (BeaconState preset fork)]
     [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
@@ -1562,15 +1622,8 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
       ∀ upgrading, UpgradesPass config checks ⟨forked.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
           UpgradeDrawsEnd upgrading)
-    -- The facts of the preset that the upgrade to PQ reads.
-    (pq : PqUpgradePreset preset config)
-    -- From Gloas, the balance of each builder covers its debt.
-    (debt : ForkedBuilderDebtCovered forked)
-    -- Open premise: the draws of the upgrade to PQ, when due, end on the merged state.
-    (pqDraws : ∀ advanced, advanceSlot config checks forked.state = .ok advanced →
-      ∀ upgrading, UpgradesPass config checks ⟨forked.fork, advanced⟩ upgrading →
-        upgradeDue config upgrading = true →
-        ∀ pre : BeaconState preset .hegota, upgrading = ⟨.hegota, pre⟩ → PqUpgradeDrawsEnd pre)
+    -- The upgrade to PQ, when due, succeeds in the context of the run.
+    (pqOk : PqUpgradeOkAt config checks forked)
     -- Before Altair, the epoch is within the limit before Altair.
     (limit : forked.fork < .altair →
       (getCurrentEpoch forked.state).toNat ≤ preset.epochLimitBeforeAltair) :
@@ -1637,14 +1690,12 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
         PendingVoted Set.univ upgrading.state ∧
         (∀ heze : .hegota ≤ upgrading.fork, upgrading.fork < .pq →
           RegisteredValidatorsEligible upgrading.state heze) ∧
-        (advanced.slot.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 → MergeRatio upgrading) ∧
-        ForkedBuilderDebtCovered upgrading)
+        (advanced.slot.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 → MergeRatio upgrading))
     ⟨.refl _, rfl, advancedBounded, advancedHolds.shaped, advancedHolds.resolved,
       advancedHolds.voted, advancedHolds.registrations, fun first =>
-        mergeRatio_of_within (fresh first).2 advancedHolds.shaped.balancesMatch,
-      fun gloas => (debt gloas).advanceSlot pq.quorum advancedOk⟩
-    (fun reached ⟨passes, slotEq, bounded, shaped, resolved, voted, registrations, ratio,
-        covered⟩ due => by
+        mergeRatio_of_within (fresh first).2 advancedHolds.shaped.balancesMatch⟩
+    (fun reached ⟨passes, slotEq, bounded, shaped, resolved, voted, registrations, ratio⟩
+        due => by
       have epochEq : getCurrentEpoch reached.state = getCurrentEpoch advanced := by
         unfold getCurrentEpoch
         rw [slotEq]
@@ -1663,16 +1714,16 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
           rw [← UInt64.toNat_mod, zero]
           rfl)] at due
         exact Bool.false_ne_true due
-      -- The upgrade to PQ succeeds on the run, by its draws; every other upgrade by its draws.
+      -- The upgrade to PQ succeeds by `pqOk`, in the context of the run; every other upgrade by
+      -- its draws.
       obtain ⟨next, nextOk⟩ : ∃ next, upgradeNext config checks reached = .ok next := by
         obtain ⟨f, pre⟩ := reached
         by_cases heze : f = .hegota
         · subst heze
-          obtain ⟨post, ok⟩ := upgradeToPq_exists_ok_of_run_draws advancedRun bounded shaped
-            (by omega) (by rw [epochEq]; omega) (registrations (show Fork.hegota ≤ Fork.hegota by decide)
-              (show Fork.hegota < Fork.pq by decide))
-            pq.stored pq.fits (ratio first) (covered (show Fork.glamsterdam ≤ Fork.hegota by decide))
-            (pqDraws advanced advancedOk _ passes due pre rfl)
+          obtain ⟨post, ok⟩ := pqOk advanced advancedOk _ passes due pre rfl
+            ⟨_, _, _, _, _, advancedRun, bounded, by omega, by rw [epochEq]; omega, shaped,
+              registrations (show Fork.hegota ≤ Fork.hegota by decide)
+                (show Fork.hegota < Fork.pq by decide), ratio first⟩
           exact ⟨⟨⟨.pq, post⟩, (by decide : Fork.hegota < .pq)⟩, by simp [upgradeNext, ok]⟩
         · have ready := UpgradeReady.of_run advancedRun bounded shaped resolved (by omega)
             (by rw [epochEq]; omega) (upgradeDraws advanced advancedOk _ passes due heze) due
@@ -1690,7 +1741,7 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
         upgradeNext_shaped advancedRun.caps nextOk shaped,
         PendingResolved.of_altair altair _, PendingVoted.of_altair altair _,
         fun late before => upgradeNext_registeredEligible nextOk late before,
-        fun _ => upgradeNext_mergeRatio nextOk, covered.upgradeNext pq.quorum nextOk⟩)
+        fun _ => upgradeNext_mergeRatio nextOk⟩)
   exact ⟨after, by simp only [advanceSlotAcross, advancedOk, bind, Except.bind]; exact afterOk⟩
 
 end EthLib.Consensus
