@@ -135,6 +135,8 @@ Beacon API rewards at PQ (owner R4): unscaled flags stay below 2^58 in magnitude
 
 `weight_add_weight_add_stake_le_withBoost` and `weight_add_weight_le_withBoost` are WIP before PQ (owner R4). Their PQ range bound needs the vote window derived from runs; the discount needs R2's ancestor-shuffle committee lemma.
 
+`DirectSafety.Apriori.Issuance` holds before PQ only (owner lane D, cross-family review pending): `replayRewards_passes`, `replayRewards_credit_sum`, `replayRewards_credits_le`, `passPenalties_le` and `replayRewards_penalty_scalar_cases` take `before : fork < .pq`, with their conclusions unchanged, as interim pre-PQ corollaries like `processRewardsAndPenalties_measure_le`. **Open:** the PQ arm. From PQ `replayRewards` scales each flag pass by `scaleOrbitDeltas`, so the arm states the flag credits and debits with the multiplier `s := max 1 scale` under the fit `C ≤ s·K` for a one-hit read of the previous orbit, as lane E's EpochReads (r879, 59115101a) does; inactivity is unscaled. It has no consumer yet: every caller (Apriori Ceiling, Penalties, Producers, PinDriftBound Band and Keys) reads a branch that ends before Gloas.
+
 Gaps (a) and (b) are **open, owner R5** (r693).
 
 - (d) **Closed by b46f3d41e (r712).** At 7d9ddc33e a seat freed by an exit or a slashing admitted, at no charge, an entrant of up to `MAX_EFFECTIVE_BALANCE_PQ`, which the weak subjectivity period does not count. Since b46f3d41e every entrant is charged to the entry budget, which gains the effective balance that left; `admitEntrants_budget` and `updateCore_budget` give the per-update trace and budget; the window bound is R4's (r716). The safety theorem still assumes its window drift bound.
