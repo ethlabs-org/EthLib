@@ -212,8 +212,12 @@ private theorem computeProposerScore_le {config : Config} {state : BeaconState p
     rw [UInt64.toNat_div]
     have := product.toNat_lt
     exact Nat.div_le_div_right (by omega)
-  obtain ⟨_, _, rest⟩ := bind_ok_iff.mp computed
-  exact tail rest
+  dsimp only at computed
+  split at computed
+  · obtain ⟨core, _, rest⟩ := bind_ok_iff.mp computed
+    exact tail (balances := unslashedBalancesOf state (some core)) rest
+  · obtain ⟨balances, _, rest⟩ := bind_ok_iff.mp computed
+    exact tail (balances := balances) rest
 
 /-! ## The boosted root is zero or a held block -/
 
