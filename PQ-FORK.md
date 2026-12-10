@@ -308,7 +308,15 @@ These transition laws change statement at PQ (R3, r728–r731, `work/fradamt/pq-
       | a window straddling two epochs | 0.39% | 25% | 100% |
 
       Each row is before the doubling. The turnover adds at most `(c + TAB/2^17 + D)/A ≈ 0.025% + D/A` when the window meets `e_s + 1`. That figure prices `update_core`'s entry budget at source balances, which assumes effective balances unchanged from that transition to the source, and it is not a Lean lemma. **With 8192 ETH orbits the full-epoch charge, 2 × 50%, exceeds any margin, so this route gives no mixed-case PQ confirmation there.** No necessary margin is claimed.
-    - **Open (r939): the short-window discharge.** The caller's shift fixes one charge `B` before the windows it covers are quantified, so a short window cannot use its smaller capacity. The route is to parameterize the admissible windows by a maximum length `n`, with receiver guards, through SourceWindowMargin, sharing `n` with MarginDrift, and to keep the universal form as a corollary.
+    - **Short-window capacity (r939).** `WindowWithin n first finish` counts both endpoints; a reversed window is empty. `voterLossIn_le_capacity` bounds the lost stake by `n * c * maxBalance`. `WindowCapacity` bridges the receiver's successful slot read to `slotCommitteeMembers`; the reachable store's held states inherit `AttestingSetsSized` from the run, so `c = 256` on mainnet from PQ. `maxBalance` bounds effective balances at the source, not just orbit balances. These are capacity-only shares of `A = 2^25 ETH`, before doubling the charge:
+
+      | Slots | Seats | `maxBalance = 32 ETH` | `2048 ETH` | `8192 ETH` | Capacity at `8192 ETH` |
+      |---:|---:|---:|---:|---:|---:|
+      | 1 | 256 | 0.0244140625% | 1.5625% | 6.25% | 2,097,152 ETH |
+      | 8 | 2,048 | 0.1953125% | 12.5% | 50% | 16,777,216 ETH |
+      | 32 | 8,192 | 0.78125% | 50% | 200% | 67,108,864 ETH |
+
+      At 32 slots and 8192 ETH per seat, capacity alone gives twice the active stake: it provides no useful loss limit below `A`. This does not predict an actual loss. The separate turnover bound can be tighter. SWM remains generic in `B`; using the same `n` for every admissible receiver window and the drift reserve is the remaining caller-side obligation.
     - **Open strengthening:** `update_core` keeps the 6144 largest effective balances in the core, so with a full, settled core `E_o ≤ A/6144`, about 5461 ETH at `A = 2^25 ETH`. That gives one orbit at most `A/3`. Entry is churn-limited, so this is a run invariant still to be proved.
 - `FastConfirmation.RootViability` (L6; forms [#14/7573819511](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7573819511), r871, and [#14/7579100908](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7579100908); **cross-family review pending**, r890). R4b's flag-position (371d1ad0f, r948) lets it drop the private `anchorRange` that a0f9b8766 added (r902, r949).
   - `active_eq_of_common_origin` reads activity through `RunKept.activeIndices` under `RingApart.of_window`: from PQ both states end at most one epoch after the origin's. 5a0e6ef33's two epochs would let the transition at `E + 1` overwrite E's ring slot.
