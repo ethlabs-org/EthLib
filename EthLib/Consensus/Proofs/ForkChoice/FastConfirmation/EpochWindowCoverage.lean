@@ -13,7 +13,9 @@ Both results are derived facts, not protocol rules.
 
 In a store reached with the real signature checks, a whole window's read holds the active set.
 
-In an execution of such stores, `CallerEpochWindowsRead` follows once each behind source advances.
+In an execution of these stores, `CallerEpochWindowsRead` follows from anchor and preset premises.
+
+It also needs each behind source to advance.
 -/
 
 @[expose] public section
@@ -108,8 +110,9 @@ theorem callerEpochWindowsRead_of_advance {anchor : Store preset fork} {time : �
     -- From PQ the preset has the ring window, and the committee windows fit.
     (ringWindow : .pq ≤ fork → RingWindow preset)
     (pqWindows : .pq ≤ fork → config.CommitteeWindowsFit preset)
-    -- The ring of mixes is longer than the minimum lookahead plus two epochs.
-    (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- From PQ the ring of mixes is longer than the minimum lookahead plus two epochs.
+    (ring : .pq ≤ fork →
+      preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (absent : AnchorParentAbsent (e := e) time)
     -- From Gloas, honest held registries stay within the limit up to `time`.
     (registries : .glamsterdam ≤ fork → ∀ w ∈ J, ∀ k, (e.world k).time ≤ time →
@@ -155,7 +158,7 @@ theorem callerEpochWindowsRead_of_advance {anchor : Store preset fork} {time : �
       boundaryOk firstOk lastOk anchorLe)
   exact ⟨participants, read, fun v active =>
     forward.mem_getCommitteesBetweenSlots_of_active_of_pq pq (UInt64.le_of_eq anchorSlot)
-      (anchorRing pq) (ringWindow pq) ring headStateOk firstOk whole read active⟩
+      (anchorRing pq) (ringWindow pq) (ring pq) headStateOk firstOk whole read active⟩
 
 end Models.Network
 
