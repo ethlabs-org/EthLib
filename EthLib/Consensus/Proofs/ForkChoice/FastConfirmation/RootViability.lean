@@ -178,13 +178,13 @@ It holds every validator that the head state lists as active in that epoch.
 It is an open assumption on the run (PQ-FORK), vacuous before PQ. -/
 -- From PQ each slot reads its committees from its shuffling source, processed to its epoch's start.
 --
--- No theorem shows that this succeeds, or that it covers the active validators.
+-- The caller's read stays open under the hypotheses of EpochWindowCoverage.
 --
 -- The window starts at or after the anchor block's slot.
 --
--- Without that guard the premise is false at an anchor store whose head reads (PQ-FORK).
+-- Take a PQ anchor after epoch zero, and the caller's head, head state and current-slot reads.
 --
--- There a window that ends below the anchor's slot fails to read.
+-- If they succeed at its initial boundary, the preceding epoch's window cannot read (PQ-FORK).
 def CallerEpochWindowsRead (time : ℕ) : Prop :=
   ∀ u ∈ J, ∀ k (hd : ForkChoiceNode) (headState : BeaconState preset fork) (epoch next : Epoch)
     (first last boundary : Slot), (e.world k).time ≤ time →
