@@ -1874,6 +1874,27 @@ private theorem Run.activeKept_of_same_epoch {x y : ForkedBeaconState preset}
     obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
     exact prior (kept.symm.trans epoch)
 
+/-- Two states read the same base reward total, errors included.
+
+They have the same epoch and the same activity in it.
+
+The registry grows, and the effective balances of the first state stay.
+
+Before PQ the total is the total active balance; from PQ it is the stake of every active validator,
+which the attesting sets do not enter. -/
+theorem getBaseRewardTotal_congr_of_kept {f : Fork} {config : Config}
+    {s t : BeaconState preset f}
+    (epoch : getCurrentEpoch t = getCurrentEpoch s)
+    (active : ActiveKept (getCurrentEpoch s) s t) (effective : EffectiveKept s t)
+    (grows : s.validators.data.size ≤ t.validators.data.size) :
+    getBaseRewardTotal config t = getBaseRewardTotal config s := by
+  by_cases pq : Fork.pq ≤ f
+  · simp only [getBaseRewardTotal, pq, ↓reduceIte]
+    exact getTotalActiveStake_congr epoch active effective grows
+  · have before : f < .pq := Nat.lt_of_not_le pq
+    simp only [getBaseRewardTotal, pq, ↓reduceIte]
+    exact DirectSafety.total_active_congr active epoch effective before before
+
 /-- Within one epoch, every state reads the same base reward total, errors included.
 
 Before PQ it is the total active balance; from PQ it is the stake of every active validator. -/
