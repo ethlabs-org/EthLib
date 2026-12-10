@@ -1015,9 +1015,7 @@ theorem newly_slashed_count_le {g x y : ForkedBeaconState preset}
 
 /-- A delayed-slashing site keeps the withdrawal bound of a newly slashed Run prefix.
 
-The epoch prefix starts after slot processing, and may hold any stages.
-
-The PQ reserve rewards can be among them. -/
+The epoch prefix starts after slot processing, and may hold any stages. -/
 private theorem newly_slashed_epoch_prefix {x m : ForkedBeaconState preset}
     (pre : Run config checks x m) (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -1120,13 +1118,9 @@ private theorem epoch_delayed_slashing_nondebit {x m n : ForkedBeaconState prese
     rfl
   have sameEpoch : getCurrentEpoch cached = getCurrentEpoch m.state := by
     simp only [getCurrentEpoch, (frame_processSlot cachedOk).slot]
-  obtain ⟨reset, deposited, ⟨⟨justified, scored, rewarded, reserved, registered, after,
-    justifiedOk, scoredOk, rewardedOk, reservedOk, registeredOk, slashOk, _⟩, rewards, limit,
-    rewardReplay, reserveEvents, reserveReplay, _⟩, _, _, shape⟩ :=
-    funding_epoch_site
-      (Nat.lt_trans (Nat.lt_of_le_of_lt step.chainStep.fork_le early) (by decide)) processed
-      epochReplay
-  obtain ⟨reserveAdded, reserveSplit, reserveSource⟩ := reserveReplay_events reserveReplay
+  obtain ⟨reset, deposited, ⟨⟨justified, scored, rewarded, registered, after,
+    justifiedOk, scoredOk, rewardedOk, registeredOk, slashOk, _⟩, rewards, limit,
+    rewardReplay, _⟩, _, _, shape⟩ := funding_epoch_site processed epochReplay
   have quiet := replayRewards_induction
     (fun pre => ∀ e ∈ pre.2, e.source ≠ .slashings)
     (fun held ok => by
@@ -1148,24 +1142,20 @@ private theorem epoch_delayed_slashing_nondebit {x m n : ForkedBeaconState prese
         subst e
         rcases penalty with rfl | rfl <;> simp)
     (by simp) rewardReplay
-  -- The recorded operation starts at the endpoint of these five actual stages.
-  --
-  -- From PQ the reserve rewards run between the rewards and the registry updates.
+  -- The recorded operation starts at the endpoint of these four actual stages.
   have fixed : EpochTrace (EpochStage.action config checks)
-      [.justification, .inactivity, .rewards, .reserveRewards, .registry] cached registered :=
+      [.justification, .inactivity, .rewards, .registry] cached registered :=
     .cons (EpochStage.action_cases.mpr justifiedOk) <|
       .cons (EpochStage.action_cases.mpr scoredOk) <|
       .cons (EpochStage.action_cases.mpr rewardedOk) <|
-      .cons (EpochStage.action_cases.mpr reservedOk) <|
       .cons (EpochStage.action_cases.mpr registeredOk) .nil
   have one := justifiedOk.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩
   have two := scoredOk.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩
   have three := (EpochStage.action_cases.mp
     (show EpochStage.action config checks .rewards scored = .ok rewarded from rewardedOk)
       ).validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩
-  have four := reservedOk.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩
-  have atRegistry : reserved.validators.data[i.toNat]? = some u := by
-    rw [four, three, two, one, same]; exact located
+  have atRegistry : rewarded.validators.data[i.toNat]? = some u := by
+    rw [three, two, one, same]; exact located
   obtain ⟨w, found, sameValidator⟩ :=
     (processRegistryUpdates_kept registeredOk).1 i.toNat u atRegistry
   have slot : registered.slot = cached.slot := by
@@ -1174,11 +1164,10 @@ private theorem epoch_delayed_slashing_nondebit {x m n : ForkedBeaconState prese
     intro k member a b computed
     have edge := EpochStage.action_cases.mp computed
     simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-    rcases member with rfl | rfl | rfl | rfl | rfl
-    · exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.2
-    · exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.2
+    rcases member with rfl | rfl | rfl | rfl
+    · exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.2
+    · exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).2.2.2.2
     · exact (frame_processRewardsAndPenalties edge).slot
-    · exact edge.slot_eq
     · exact (frame_processRegistryUpdates edge).slot
   have epoch : getCurrentEpoch registered = getCurrentEpoch m.state := by
     simpa only [getCurrentEpoch, slot] using sameEpoch
@@ -1189,11 +1178,7 @@ private theorem epoch_delayed_slashing_nondebit {x m n : ForkedBeaconState prese
     rw [shape] at member
     simp only [List.mem_append, List.mem_singleton] at member
     rcases member with (reward | slash) | pending
-    · dsimp only at reserveSplit
-      rw [reserveSplit] at reward
-      rcases List.mem_append.mp reward with reward | reserve
-      · exact False.elim (quiet event reward source)
-      · exact absurd ((reserveSource event reserve).symm.trans source) (by decide)
+    · exact False.elim (quiet event reward source)
     · exact slash
     · split at pending
       · simp only [List.mem_cons, List.not_mem_nil, or_false] at pending
@@ -1705,10 +1690,8 @@ theorem FloorTrace.event {x y : ForkedBeaconState preset}
   | rewards | deposits =>
     simpa [floorPenaltyDebit, penaltyDebit, floorPartialDebit, source] using
       rise (sites.2.2.2.1 (by simp [source]) i.toNat inside)
-  -- Before PQ a step records no reserve event.
-  | reserve => exact absurd source (step.balanceEvents_no_reserve
-      (Nat.lt_of_le_of_lt step.chainStep.fork_le (Nat.lt_trans early (by decide))) replayed e
-          member)
+  -- No step records a reserve event.
+  | reserve => exact absurd source (step.balanceEvents_no_reserve replayed e member)
   | consolidations =>
     obtain ⟨_, _, _, _, consolidation, _, _, ordered, beforeLife, during, suffix, _⟩ := sites
     obtain ⟨u, found, _⟩ := beforeLife.validators i.toNat v initial
