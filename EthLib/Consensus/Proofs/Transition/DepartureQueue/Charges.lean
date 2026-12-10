@@ -752,7 +752,7 @@ private theorem departure_charge_exit_of_beforePq {x y : ForkedBeaconState prese
         · cases added
 
 /-- `Run.departure_charge_of_assigned`, with the exit outside the queue the PQ fork epoch. -/
-private theorem departure_charge_of_assigned_lowered
+theorem departure_charge_of_assigned_lowered
     {x y : ForkedBeaconState preset} (tail : Run config checks x y)
     (i : Nat) (old current : Validator)
     (before : x.state.validators.data[i]? = some old)

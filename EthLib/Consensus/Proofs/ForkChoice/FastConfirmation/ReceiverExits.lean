@@ -30,19 +30,25 @@ variable {preset : Preset} {fork : Fork}
 
 /-- Active stake of the source state already scheduled to leave within `epochs` epochs.
 
-It counts each voter active at the current epoch `c` whose exit is assigned (not
-`FAR_FUTURE_EPOCH`) with `c < exit ≤ c + epochs`, weighted by its effective balance. From PQ a
-voter is a member of the attesting set of `c` (r832).
+It counts each voter active at the current epoch `c` whose exit is assigned, not far.
 
-Take a validator active at the source, and a run from the source that keeps the source's active
-indices, as a run of covered blocks does before PQ.
-An exit that the run places for it lands at least `MAX_SEED_LOOKAHEAD + 1` epochs after the
-source's epoch.
+The exit must satisfy `c < exit ≤ c + epochs`, and each voter counts its effective balance.
+
+From PQ a voter is a member of the attesting set of `c` (r832).
+
+Take a validator active at the source, and a run from the source that keeps its active indices.
+
+A run of covered blocks does that before PQ.
+
+An exit that the run places lands at least `MAX_SEED_LOOKAHEAD + 1` epochs after the source's.
+
 So within `epochs ≤ MAX_SEED_LOOKAHEAD` epochs no other active validator exits.
 
-**It bounds the scheduled exits only, a smaller quantity than all voter departures.** From PQ a
-voter can also leave a later attesting set with no exit, when the orbit is redrawn (control
-`review/pq-ring-receiver-exits`, form #13/7570172559, r830, r832). -/
+**It bounds the scheduled exits only, a smaller quantity than all voter departures.**
+
+From PQ a voter can also leave a later attesting set with no exit, when the orbit is redrawn.
+
+The control `review/pq-ring-receiver-exits` shows it (form #13/7570172559, r830, r832). -/
 def exitReserveWithin (source : BeaconState preset fork) (epochs : ℕ) : ℕ :=
   stake (fun v => balanceAt source v.toNat)
     {v ∈ activeVoters source | (source.validators.data[v.toNat]?).any fun validator =>
@@ -56,9 +62,12 @@ from Gloas, for a source at `fork`.
 It holds the churn of the window and one overshoot per queue. An overshoot is one departure, of at
 most the largest effective balance at the fork, `capMaxAt`: `MAX_EFFECTIVE_BALANCE_ELECTRA`
 before PQ, and `MAX_EFFECTIVE_BALANCE_PQ` from PQ.
-From Electra, `Run.exitReserveWithin_le` bounds the reserve by it plus further terms: the exits
-assigned before Electra, a rise `R` per validator of the window, and from PQ one restart of the
-exit queue at the upgrade. -/
+
+From Electra, `Run.exitReserveWithin_le` bounds the reserve by it plus further terms.
+
+They are the exits assigned before Electra, and a rise `R` per validator of the window.
+
+From PQ they also hold one restart of the exit queue at the upgrade. -/
 def exitReserveBoundWithin (config : Config) (p : Preset) (fork : Fork) (total : Gwei)
     (epochs : ℕ) : ℕ :=
   -- Each epoch adds the exit churn and the consolidation churn of that balance.
@@ -186,6 +195,185 @@ private theorem windowExitBoundWith_of_sameIndices {config : Config} (store : St
     simp only [UInt64.toNat_one] at endNat
     exact member.2 (Store.mem_getCommitteesBetweenSlots_of_active (store := store) before
       positive membersOk headOk (by omega) (by rw [Nat.add_one_mul]; omega) active)
+
+/-- From PQ a successful read of a slot's committees has a shuffling source.
+
+Each committee of the slot below the source's count of committees per slot reads there. -/
+private theorem exists_slotShufflingSource_committees {config : Config}
+    {store : Store preset fork} {head : Root} {slot : Slot}
+    {members : Std.TreeSet ValidatorIndex} (pq : .pq ≤ fork)
+    (computed : store.getSlotCommittee config head slot = .ok members) :
+    ∃ shuffled, store.SlotShufflingSource config head slot shuffled ∧
+      ∀ index : ℕ, index < (getCommitteeCountPerSlot shuffled
+        (computeEpochAtSlot preset slot)).toNat →
+        ∃ committee, getBeaconCommittee shuffled slot index.toUInt64 = .ok committee := by
+  unfold Store.getSlotCommittee at computed
+  simp only [pq, ↓reduceIte, bind_ok_iff] at computed
+  obtain ⟨ancestor, ancestorOk, source, stateOk, branch⟩ := computed
+  -- The committees of the fold read, in the state it reads them in.
+  have fold : ∀ shuffled : BeaconState preset fork,
+      (∃ count, getCommitteeCountPerSlotChecked shuffled (computeEpochAtSlot preset slot) =
+          .ok count ∧
+        List.foldlM (fun (participants : Std.TreeSet ValidatorIndex) (index : Nat) => do
+            let committee ← (getBeaconCommittee shuffled slot index.toUInt64).mapError
+              ForkChoiceError.accessor
+            pure (Array.foldl (fun x1 x2 => x1.insert x2) participants committee))
+          ∅ (List.range count.toNat) = (.ok members : Except ForkChoiceError _)) →
+      ∀ index : ℕ, index < (getCommitteeCountPerSlot shuffled
+        (computeEpochAtSlot preset slot)).toNat →
+        ∃ committee, getBeaconCommittee shuffled slot index.toUInt64 = .ok committee := by
+    rintro shuffled ⟨count, countOk, folded⟩ index below
+    obtain rfl := getCommitteeCountPerSlotChecked_ok countOk
+    exact foldlM_forall_of_ok
+      (P := fun index : Nat => ∃ committee, getBeaconCommittee shuffled slot
+        index.toUInt64 = .ok committee)
+      (fun _ _ _ stepOk => by
+        obtain ⟨committee, committeeOk, -⟩ := bind_ok_iff.mp stepOk
+        exact ⟨committee, mapError_ok_iff.mp committeeOk⟩)
+      _ _ _ folded index (List.mem_range.mpr below)
+  split at branch
+  · rename_i behind
+    simp only [bind_ok_iff] at branch
+    obtain ⟨start, startOk, shuffled, processed, count, countOk, folded⟩ := branch
+    exact ⟨shuffled, ⟨ancestor, source, ancestorOk, stateOk,
+      .inr ⟨behind, start, mapError_ok_iff.mp startOk, mapError_ok_iff.mp processed⟩⟩,
+      fold shuffled ⟨count, mapError_ok_iff.mp countOk, folded⟩⟩
+  · rename_i notBehind
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at branch
+    obtain ⟨shuffled, rfl, count, countOk, folded⟩ := branch
+    exact ⟨source, ⟨ancestor, source, ancestorOk, stateOk, .inl ⟨notBehind, rfl⟩⟩,
+      fold source ⟨count, mapError_ok_iff.mp countOk, folded⟩⟩
+
+/-- From PQ a range that holds every slot of an epoch holds each attester of that epoch.
+
+The attesters are the active indices of a state `reference` at the epoch.
+
+Every slot of the epoch in the range reads its committees from a shuffling source.
+
+Each such source must agree with `reference` on the count of committees per slot at the epoch.
+
+It must also agree on the committees.
+
+That is the PQ form of `Store.mem_getCommitteesBetweenSlots_of_active`.
+
+A run from the source to each slot's shuffling source gives the agreement. -/
+theorem Store.mem_getCommitteesBetweenSlots_of_attesting {config : Config}
+    {store : Store preset fork} {head : Root} {startSlot endSlot : Slot}
+    {participants : Std.TreeSet ValidatorIndex} {reference : BeaconState preset fork}
+    {epoch : Epoch} {validator : ValidatorIndex} (pq : .pq ≤ fork)
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    (computed : store.getCommitteesBetweenSlots config head startSlot endSlot = .ok participants)
+    (low : startSlot.toNat ≤ epoch.toNat * preset.SLOTS_PER_EPOCH.toNat)
+    (high : (epoch.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat ≤ endSlot.toNat + 1)
+    (agree : ∀ (slot : Slot) (shuffled : BeaconState preset fork),
+      startSlot ≤ slot → slot ≤ endSlot → computeEpochAtSlot preset slot = epoch →
+      store.SlotShufflingSource config head slot shuffled →
+      getCommitteeCountPerSlot shuffled epoch = getCommitteeCountPerSlot reference epoch ∧
+        ∀ index, getBeaconCommittee shuffled slot index = getBeaconCommittee reference slot index)
+    (active : validator ∈ getActiveValidatorIndices reference epoch) :
+    validator ∈ participants := by
+  have endLt := endSlot.toNat_lt
+  -- A slot of the range is in the epoch exactly when its number divided by the length is it.
+  have epochOf : ∀ slot : Slot, (computeEpochAtSlot preset slot).toNat =
+      slot.toNat / preset.SLOTS_PER_EPOCH.toNat := fun slot => by
+    simp only [computeEpochAtSlot, UInt64.toNat_div]
+  -- The last slot of the epoch is in the range.
+  let lastSlot : Slot := UInt64.ofNat (epoch.toNat * preset.SLOTS_PER_EPOCH.toNat +
+    (preset.SLOTS_PER_EPOCH.toNat - 1))
+  have lastNat : lastSlot.toNat = epoch.toNat * preset.SLOTS_PER_EPOCH.toNat +
+      (preset.SLOTS_PER_EPOCH.toNat - 1) := by
+    simp only [lastSlot, UInt64.toNat_ofNat']
+    apply Nat.mod_eq_of_lt
+    rw [Nat.succ_mul] at high
+    omega
+  have lastEpoch : computeEpochAtSlot preset lastSlot = epoch := by
+    apply UInt64.toNat_inj.mp
+    rw [epochOf, lastNat, Nat.mul_comm, Nat.mul_add_div positive,
+      Nat.div_eq_of_lt (by omega), Nat.add_zero]
+  have lastPlace : (lastSlot % preset.SLOTS_PER_EPOCH).toNat =
+      preset.SLOTS_PER_EPOCH.toNat - 1 := by
+    rw [UInt64.toNat_mod, lastNat, Nat.mul_comm, Nat.mul_add_mod, Nat.mod_eq_of_lt (by omega)]
+  have lastLow : startSlot ≤ lastSlot := UInt64.le_iff_toNat_le.mpr (by rw [lastNat]; omega)
+  have lastHigh : lastSlot ≤ endSlot := by
+    rw [UInt64.le_iff_toNat_le, lastNat]
+    rw [Nat.succ_mul] at high
+    omega
+  -- The rule read every committee of that slot in its source, which agrees with the reference.
+  obtain ⟨members, membersOk⟩ :=
+    Store.getSlotCommittee_ok_of_getCommitteesBetweenSlots computed lastLow lastHigh
+  obtain ⟨lastSource, lastSourceOk, lastRead⟩ :=
+    exists_slotShufflingSource_committees pq membersOk
+  obtain ⟨sameCount, sameCommittees⟩ := agree lastSlot lastSource lastLow lastHigh lastEpoch
+    lastSourceOk
+  rw [lastEpoch, sameCount] at lastRead
+  have perPos := UInt64.le_iff_toNat_le.mp (one_le_getCommitteeCountPerSlot reference epoch)
+  obtain ⟨committee, committeeOk⟩ :=
+    lastRead ((getCommitteeCountPerSlot reference epoch).toNat - 1)
+      (by simp only [UInt64.toNat_one] at perPos; omega)
+  rw [sameCommittees] at committeeOk
+  -- Its checked cut gives the bound on the active validators times the committees.
+  obtain ⟨active', shuffled, shuffleOk⟩ := attesterShuffle_ok_of_getBeaconCommittee committeeOk
+  have indicesFit := getActiveValidatorIndicesChecked_of_attesterShuffle shuffleOk
+  obtain ⟨seed, position, count, seedOk, positionEq, countEq, cut⟩ :=
+    getBeaconCommittee_ok committeeOk
+  rw [lastEpoch] at indicesFit seedOk positionEq countEq cut
+  simp only [computeCommittee, bind_ok_iff] at cut
+  obtain ⟨permuted, permutedOk, sliced⟩ := cut
+  have bound := fits_of_shuffledCommittee sliced
+  simp only [List.size_toArray] at bound
+  have countLt := (getCommitteeCountPerSlot reference epoch).toNat_lt
+  rw [positionEq, lastPlace, Nat.toUInt64_eq, UInt64.toNat_ofNat',
+    Nat.mod_eq_of_lt (by omega)] at bound
+  -- The last position plus one is the count of committees of the epoch.
+  have fits : (getActiveValidatorIndices reference epoch).length *
+      ((getCommitteeCountPerSlot reference epoch).toNat * preset.SLOTS_PER_EPOCH.toNat) <
+        2 ^ 64 := by
+    simp only [UInt64.toNat_one] at perPos
+    obtain ⟨s, hs⟩ : ∃ s, preset.SLOTS_PER_EPOCH.toNat = s + 1 :=
+      ⟨_, (Nat.succ_pred_eq_of_pos positive).symm⟩
+    obtain ⟨c, hc⟩ : ∃ c, (getCommitteeCountPerSlot reference epoch).toNat = c + 1 :=
+      ⟨_, (Nat.succ_pred_eq_of_pos perPos).symm⟩
+    rw [hs, hc, Nat.add_sub_cancel, Nat.add_sub_cancel] at bound
+    rw [hs, hc]
+    have same : s * (c + 1) + c + 1 = (c + 1) * (s + 1) := by
+      rw [Nat.mul_comm s, Nat.mul_succ]
+      omega
+    rw [← same]
+    exact bound
+  -- So the active validators number below `2^64`, and the shuffle bounds them by `2^40`.
+  have lengthLt : (getActiveValidatorIndices reference epoch).length < 2 ^ 64 := by
+    simp only [UInt64.toNat_one] at perPos
+    have countPos : 1 ≤ (getCommitteeCountPerSlot reference epoch).toNat *
+        preset.SLOTS_PER_EPOCH.toNat := Nat.mul_pos perPos positive
+    exact Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_right _ countPos) fits
+  have small := (computeShuffledPermutation_ok permutedOk).1
+  simp only [List.size_toArray, UInt64.toNat_ofNat', Nat.mod_eq_of_lt lengthLt] at small
+  have slotsFit : (epoch.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64 := by omega
+  -- The committees of the epoch hold the validator, at a slot of the epoch.
+  obtain ⟨slot, index, found, slotEpoch, below, foundOk, member⟩ :=
+    exists_mem_getBeaconCommittee indicesFit seedOk (by
+      intro zero
+      rw [zero] at positive
+      simp at positive) slotsFit small fits active
+  have slotNat := congrArg UInt64.toNat slotEpoch
+  rw [epochOf] at slotNat
+  have slotLow : epoch.toNat * preset.SLOTS_PER_EPOCH.toNat ≤ slot.toNat := by
+    rw [← slotNat]
+    exact Nat.div_mul_le_self _ _
+  have slotHigh : slot.toNat < (epoch.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat := by
+    rw [← slotNat]
+    exact Nat.lt_mul_of_div_lt (Nat.lt_succ_self _) positive
+  have inLow : startSlot ≤ slot := UInt64.le_iff_toNat_le.mpr (by omega)
+  have inHigh : slot ≤ endSlot := UInt64.le_iff_toNat_le.mpr (by omega)
+  -- That slot reads its committees in its own source, which agrees with the reference.
+  obtain ⟨slotMembers, slotMembersOk⟩ :=
+    Store.getSlotCommittee_ok_of_getCommitteesBetweenSlots computed inLow inHigh
+  obtain ⟨slotSource, slotSourceOk, -⟩ := exists_slotShufflingSource_committees pq slotMembersOk
+  obtain ⟨slotCount, slotCommittees⟩ := agree slot slotSource inLow inHigh slotEpoch slotSourceOk
+  refine Store.mem_getCommitteesBetweenSlots_of_pq pq computed inLow inHigh slotSourceOk ?_
+    (by rw [slotCommittees]; exact foundOk) member
+  rw [slotEpoch, slotCount]
+  exact below
 
 /-- Every member of a successful slot committee is an active index of the head state at that slot.
 -/
@@ -437,8 +625,7 @@ theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain
     omega
   exact ⟨low, high, (run.activeIndices fixed fun pq => absurd pq (Nat.not_le_of_lt before)).1⟩
 
-/-- The source reads of a call's later windows, before PQ, from the call's source on the parent's
-chain.
+/-- Before PQ, a call's later windows read its source, which is on the parent's chain.
 
 The alternative is a block collision between two honest stores by the horizon. -/
 theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain

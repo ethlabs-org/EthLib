@@ -1682,16 +1682,34 @@ private structure CapStepR (config : Config) {f h : Fork} (s : BeaconState prese
     (t : BeaconState preset h) : Prop extends CapStep config s t where
   targetsAt : h < .glamsterdam → ∀ c, TargetsAt c s → TargetsAt c t
   targets := fun early held => (targetsAt early False held.at).old
+  -- Without an upgrade no validator's own cap falls (r896).
+  capRises : h ≤ f → ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
+    ∃ w, t.validators.data[i]? = some w ∧
+      withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset h w
+
+/-- A step that keeps every validator record keeps every cap. -/
+private theorem capRises_of_data {f : Fork} {s t : BeaconState preset f}
+    (same : t.validators.data = s.validators.data) :
+    f ≤ f → ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
+      ∃ w, t.validators.data[i]? = some w ∧
+        withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f w :=
+  fun _ _ v found => ⟨v, same ▸ found, UInt64.le_refl _⟩
 
 private theorem CapStepR.refl {f : Fork} (s : BeaconState preset f) : CapStepR config s s :=
-  { CapStep.refl s with targetsAt := fun _ _ => id }
+  { CapStep.refl s with targetsAt := fun _ _ => id, capRises := capRises_of_data rfl }
 
 private theorem CapStepR.trans {f h k : Fork} {s : BeaconState preset f}
     {t : BeaconState preset h} {u : BeaconState preset k}
     (one : CapStepR config s t) (two : CapStepR config t u) : CapStepR config s u :=
   { one.toCapStep.trans two.toCapStep with
     targetsAt := fun early c =>
-      two.targetsAt early c ∘ one.targetsAt (Nat.lt_of_le_of_lt two.forks early) c }
+      two.targetsAt early c ∘ one.targetsAt (Nat.lt_of_le_of_lt two.forks early) c
+    capRises := fun back i v found => by
+      have first : h ≤ f := Nat.le_trans two.forks back
+      have second : k ≤ h := Nat.le_trans back one.forks
+      obtain ⟨w, atW, le⟩ := one.capRises first i v found
+      obtain ⟨x, atX, le'⟩ := two.capRises second i w atW
+      exact ⟨x, atX, UInt64.le_trans le le'⟩ }
 
 private theorem CapStepR.data {f : Fork} {s t : BeaconState preset f}
     (same : t.validators.data = s.validators.data := by rfl)
@@ -1707,7 +1725,8 @@ private theorem CapStepR.data {f : Fork} {s t : BeaconState preset f}
     rw [getCurrentEpoch, getCurrentEpoch, slot]
     exact UInt64.le_refl _
   { CapStep.data same slot cache (fun held => (targets forward False held.at).old) with
-    targetsAt := fun _ => targets forward }
+    targetsAt := fun _ => targets forward
+    capRises := capRises_of_data same }
 
 private theorem CapStep.setValidatorAt {f : Fork} {s t : BeaconState preset f}
     {i : Nat} {v w : Validator} (found : getValidatorAt s i = .ok v)
@@ -1754,6 +1773,7 @@ private theorem CapStep.setValidatorAt {f : Fork} {s t : BeaconState preset f}
     forks := ?_
     proposers := ?_
     targetsAt := ?targetsAt
+    capRises := ?capRises
     retired := ?_
     withdrawal := ?_
     appended := ?_
@@ -1860,6 +1880,19 @@ private theorem CapStep.setValidatorAt {f : Fork} {s t : BeaconState preset f}
     · refine ⟨old, ?_, active, reached⟩
       simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
         Array.getElem?_set, Ne.symm eq] using read
+  case capRises =>
+    intro _ j old located
+    obtain ⟨inside, rfl⟩ := setValidatorAt_ok ok
+    have read := getValidatorAt_eq_ok_iff.mp found
+    by_cases eq : j = i
+    · subst j
+      rw [read, Option.some.injEq] at located
+      subst old
+      exact ⟨w, by simp [BeaconState.putValidator,
+        Serialization.Ssz.RootedForkList.data_set], monotone⟩
+    · refine ⟨old, ?_, UInt64.le_refl _⟩
+      simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+        Ne.symm eq] using located
 
 private theorem CapStep.setValidator {f : Fork} {s t : BeaconState preset f}
     {i : ValidatorIndex} {v w : Validator} (found : getValidator s i = .ok v)
@@ -2369,6 +2402,7 @@ private theorem CapStep.add {f : Fork} {s t : BeaconState preset f}
     forks := ?_
     proposers := ?_
     targetsAt := ?targetsAt
+    capRises := ?capRises
     retired := ?_
     withdrawal := ?_
     appended := ?_
@@ -2452,6 +2486,11 @@ private theorem CapStep.add {f : Fork} {s t : BeaconState preset f}
         rfl
     intro _ _ held
     exact held.transfer (.append data) forward (fun _ _ member => queue ▸ member)
+  case capRises =>
+    intro _ i v before
+    have inside := (Array.getElem?_eq_some_iff.mp before).1
+    exact ⟨v, by simpa [data, Array.getElem?_push, Nat.ne_of_lt inside] using before,
+      UInt64.le_refl _⟩
 
 /-- A validator added at the end of the registry raises no balance but its own, from zero. -/
 private theorem preKeyCharge_add_growth {f : Fork} {s t : BeaconState preset f}
@@ -3802,6 +3841,7 @@ private theorem CapStepR.block {f : Fork} {s t : BeaconState preset f}
       targetsAt := fun early _ held => held.transfer (.of_data (congrArg (·.data) validators))
         (by rw [getCurrentEpoch, getCurrentEpoch, frame.slot]; exact UInt64.le_refl _)
         (fun _ _ member => queue early ▸ member)
+      capRises := fun _ _ v found => ⟨v, data ▸ found, UInt64.le_refl _⟩
       retired := by
         intro _ i v w before after _ flag _
         rw [data, before, Option.some.injEq] at after
@@ -4341,7 +4381,8 @@ private theorem CapStepR.pendingConsolidationsPq {f : Fork} {a b : BeaconState p
       exact List.mem_of_mem_drop (List.mem_of_mem_take member)
     exact held electra' entry inside index named
   exact { pass.toCapStep.trans last with
-    targetsAt := fun _ => targets (pass.toCapStep.trans last).forward }
+    targetsAt := fun _ => targets (pass.toCapStep.trans last).forward
+    capRises := pass.capRises }
 
 /-- Each epoch stage keeps caps and the indexed assignment provenance. -/
 private theorem CapStep.epochEdge {f : Fork} {a b : BeaconState preset f} {k : EpochStage}
@@ -4759,7 +4800,8 @@ private theorem CapStepR.slot {f : Fork} {s t : BeaconState preset f}
       appended := step.appended
       frozen := step.frozen
       unqueued := step.unqueued
-      targetsAt := ?_ }, ?_, ?_, ?_⟩
+      targetsAt := ?_
+      capRises := step.capRises }, ?_, ?_, ?_⟩
     · intro early c held
       refine (step.targetsAt early c held).transfer (.of_data rfl) ?_ (fun _ _ => id)
       have : getCurrentEpoch run.epoched = getCurrentEpoch s := by
@@ -4791,7 +4833,8 @@ private theorem CapStepR.slot {f : Fork} {s t : BeaconState preset f}
       withdrawal := (CapStepR.refl s).withdrawal
       appended := (CapStepR.refl s).appended
       frozen := (CapStepR.refl (config := config) s).frozen
-      unqueued := (CapStepR.refl (config := config) s).unqueued },
+      unqueued := (CapStepR.refl (config := config) s).unqueued
+      capRises := fun _ _ v found => ⟨v, found, UInt64.le_refl _⟩ },
       fun _ _ held => held.transfer (.of_data rfl) later (fun _ _ => id),
       fun _ _ _ _ _ _ held => held.transfer rfl
         (fun _ _ b _ _ read low => ⟨b, read, low⟩),
@@ -4824,6 +4867,12 @@ private theorem CapStep.carry {f h : Fork} {s : BeaconState preset f}
   forks := forks
   proposers := proposers
   targetsAt := targets
+  capRises back _ v found := by
+    have e : f = h := by
+      have := Nat.le_antisymm forks back
+      cases f <;> cases h <;> first | rfl | exact absurd this (by decide)
+    subst e
+    exact ⟨v, same ▸ found, UInt64.le_refl _⟩
   retired _ i v w before after _ flag _ := by
     rw [same, before, Option.some.injEq] at after
     subst w
@@ -4867,6 +4916,7 @@ private theorem CapStep.preActivation {f : Fork} {s t : BeaconState preset f}
       forks := changed.forks
       proposers := changed.proposers
       targetsAt := changed.targetsAt
+      capRises := changed.capRises
       retired := changed.retired
       withdrawal := changed.withdrawal
       appended := changed.appended
@@ -5455,6 +5505,7 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
     forks := by decide
     proposers := fun early => absurd early (by decide)
     targetsAt := fun early => absurd early (by decide)
+    capRises := fun back => absurd back (by decide)
     retired := ?_
     withdrawal := ?_
     appended := ?_
@@ -6780,6 +6831,52 @@ theorem CapStep.processBlock {f : Fork} {s t : BeaconState preset f}
     {engine : ExecutionEngine preset f} {block : BeaconBlock preset f} (caps : CapOrder preset)
     (ok : processBlock config checks engine s block = .ok t) : CapStep config s t :=
   (CapStepR.block caps ok).1.toCapStep
+
+/-- A block lowers no validator's own cap (r896).
+
+From PQ a switch to compounding credentials raises the stored maximum to the PQ maximum.
+
+A conversion moves a validator from the activation balance to at least that. -/
+theorem withdrawalMaxEffectiveBalance_processBlock {f : Fork} {s t : BeaconState preset f}
+    {engine : ExecutionEngine preset f} {block : BeaconBlock preset f} (caps : CapOrder preset)
+    (ok : processBlock config checks engine s block = .ok t) (i : Nat) (v : Validator)
+    (found : s.validators.data[i]? = some v) :
+    ∃ w, t.validators.data[i]? = some w ∧
+      withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f w :=
+  (CapStepR.block caps ok).1.capRises (Nat.le_refl _) i v found
+
+/-- From Gloas, the payload of the parent lowers no validator's own cap. -/
+theorem withdrawalMaxEffectiveBalance_processParentExecutionPayload {f : Fork}
+    {s t : BeaconState preset f} {gloas : .glamsterdam ≤ f} {body : BeaconBlockBody preset f}
+    (caps : CapOrder preset)
+    (ok : processParentExecutionPayload config checks s gloas body = .ok t) (i : Nat)
+    (v : Validator) (found : s.validators.data[i]? = some v) :
+    ∃ w, t.validators.data[i]? = some w ∧
+      withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f w := by
+  let Rises (a b : BeaconState preset f) : Prop := ∀ (i : Nat) (v : Validator),
+    a.validators.data[i]? = some v → ∃ w, b.validators.data[i]? = some w ∧
+      withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f w
+  refine processParentExecutionPayload_step_of Rises
+    (fun _ _ v found => ⟨v, found, UInt64.le_refl _⟩)
+    (fun one two i v found => by
+      obtain ⟨w, atW, le⟩ := one i v found
+      obtain ⟨x, atX, le'⟩ := two i w atW
+      exact ⟨x, atX, UInt64.le_trans le le'⟩)
+    (fun _ validators _ v found => ⟨v, by rw [validators]; exact found, UInt64.le_refl _⟩)
+    (fun ok => (CapStepR.withdrawalRequest ok).1.capRises (Nat.le_refl _))
+    (fun ok => (CapStepR.consolidationRequest caps ok).1.capRises (Nat.le_refl _))
+    (fun ok => by
+      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
+      · exact fun _ v found => ⟨v, found, UInt64.le_refl _⟩
+      · exact (CapStepR.exit exited).1.capRises (Nat.le_refl _)) ok i v found
+
+/-- A slot, with its epoch transition when it ends an epoch, lowers no validator's own cap. -/
+theorem withdrawalMaxEffectiveBalance_advanceSlot {f : Fork} {s t : BeaconState preset f}
+    (ok : advanceSlot config checks s = .ok t) (i : Nat) (v : Validator)
+    (found : s.validators.data[i]? = some v) :
+    ∃ w, t.validators.data[i]? = some w ∧
+      withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f w :=
+  (CapStepR.slot ok).1.capRises (Nat.le_refl _) i v found
 
 /-- A slot, with its epoch transition when it ends an epoch, is a cap step. -/
 theorem CapStep.advanceSlot {f : Fork} {s t : BeaconState preset f}

@@ -10,14 +10,17 @@ import EthLib.Base.Proofs.Uint64
 
 From PQ the entry loop of `update_core` (`admitEntrants`) admits entrants one by one.
 
-An entrant into a full core replaces the lowest-balance core validator, whose effective balance
-is below the entrant's, and every entrant is charged to the entry budget.
+An entrant into a full core replaces the core validator with the lowest effective balance.
 
-So the validators of the starting core that the loop removes weigh at most what it admits, and
-so at most the budget (`AdmitSteps.displaced_le`).
+That validator weighs less than the entrant, and every entrant is charged to the entry budget.
 
-This is the core half of the near-window bound of r832 (2): a source attester of the core that a
-later set omits with no exit was displaced, within the entry budget, or left the candidates.
+So the loop removes from the starting core at most what it admits (`AdmitSteps.displaced_le`).
+
+It therefore removes at most the budget.
+
+This is the core half of the near-window bound of r832 (2).
+
+A core voter that a later set omits was displaced within the budget, or left the candidates.
 -/
 
 @[expose] public section
@@ -54,8 +57,9 @@ private theorem lowest_lt_of_canEnterCore {state : BeaconState preset fork}
 
 /-- Admission steps remove from a set of starting core validators at most the balance they admit.
 
-Each step removes at most the lowest-balance validator of a full core, which weighs less than the
-entrant that takes its seat. -/
+Each step removes at most the lowest-balance validator of a full core.
+
+That validator weighs less than the entrant that takes its seat. -/
 theorem AdmitSteps.displaced_le {state : BeaconState preset fork}
     {core reached : List ValidatorIndex} {budget remaining : Gwei}
     {entered : List (ValidatorIndex × Gwei)}
@@ -137,15 +141,19 @@ private theorem mem_kept {previous candidates : List ValidatorIndex} {v : Valida
     v ∈ (previous.filter (candidates.contains ·)).eraseDups :=
   List.mem_eraseDups.mpr (List.mem_filter.mpr ⟨inPrevious, by simpa using candidate⟩)
 
-/-- One `update_core` removes from the previous core at most what left the candidates, plus its
-entry budget: the opening credit `core_entry_balance`, the core entry churn and the balance that
-left (r832). The balance it keeps for the next update counts against that budget too, so the
-budgets of successive updates add up.
+/-- One `update_core` removes from its core at most what left the candidates, plus its budget.
+
+The budget is the opening `core_entry_balance`, the core entry churn and what left (r832).
+
+The balance that the update keeps for the next one counts against the budget too.
+
+So the budgets of successive updates add up.
 
 The churn is any bound on the churn limit that the update reads.
 
-During a leak nothing enters, so only the validators that left the candidates leave the core, and
-the kept balance gains at most what left. -/
+During a leak nothing enters, so only validators that left the candidates leave the core.
+
+The kept balance then gains at most what left. -/
 theorem updateCore_removed {state after : BeaconState preset fork} {pq : .pq ≤ fork}
     {epoch previousEpoch : Epoch} {previousSet : AttestingSet preset}
     {candidates core : List ValidatorIndex}
@@ -243,16 +251,18 @@ theorem mem_getAttestingCandidates {state : BeaconState preset fork} {epoch : Ep
   · exact List.mem_zipIdx_iff_getElem?.mpr (by simpa using read)
   · simp [active, unslashed]
 
-/-- A validator that cannot be a candidate at the epoch: its registry entry is slashed or not
-active then. A missing entry counts too, and weighs nothing. -/
+/-- A validator that cannot be a candidate at the epoch: its entry is slashed or not active then.
+
+A missing entry counts too, and weighs nothing. -/
 def leftCandidates (state : BeaconState preset fork) (epoch : Epoch) (index : ValidatorIndex) :
     Bool :=
   match state.validators.data[index.toNat]? with
   | some validator => !isActiveValidator validator epoch || validator.slashed
   | none => true
 
-/-- What leaves the core in one `update_core` is a validator that left the candidates, or it is
-paid for by the entry budget of the update, less the balance it keeps (r832). -/
+/-- What leaves the core in one `update_core` left the candidates, or its budget pays for it.
+
+The balance that the update keeps comes off that budget (r832). -/
 theorem updateCore_removed_left {state after : BeaconState preset fork} {pq : .pq ≤ fork}
     {epoch previousEpoch : Epoch} {previousSet : AttestingSet preset}
     {candidates core : List ValidatorIndex}
@@ -292,11 +302,11 @@ theorem updateCore_removed_left {state after : BeaconState preset fork} {pq : .p
   have := widen previousSet.core.data.toList.toFinset
   omega
 
-/-- A registered validator that was activated by the epoch and left the candidates was slashed
-or has exited by the epoch.
+/-- A registered validator activated by the epoch that left the candidates was slashed or exited.
 
-Its exit epoch is then assigned, so an exit is charged to the exit reserve, and the rest of
-`leftCandidates` is the slashed stake. -/
+An exit by the epoch is assigned, so the exit reserve can charge it.
+
+The rest of `leftCandidates` is the slashed stake. -/
 theorem leftCandidates_split {state : BeaconState preset fork} {epoch : Epoch}
     {index : ValidatorIndex} {validator : Validator}
     (read : state.validators.data[index.toNat]? = some validator)
@@ -327,8 +337,9 @@ def exitedBy (state : BeaconState preset fork) (epoch : Epoch) (index : Validato
   | some validator => decide (validator.exitEpoch ≤ epoch)
   | none => false
 
-/-- Among registered validators activated by the epoch, the stake that left the candidates is
-at most the slashed stake plus the stake that exited by the epoch. -/
+/-- Among validators activated by the epoch, the stake that left the candidates is bounded.
+
+It is at most the slashed stake plus the stake that exited by the epoch. -/
 theorem stake_leftCandidates_le {state : BeaconState preset fork} {epoch : Epoch}
     (S : Finset ValidatorIndex)
     (activated : ∀ v ∈ S, ∃ validator, state.validators.data[v.toNat]? = some validator ∧
@@ -351,8 +362,9 @@ theorem stake_leftCandidates_le {state : BeaconState preset fork} {epoch : Epoch
   rw [← Finset.sum_union_inter]
   exact Nat.le_add_right _ _
 
-/-- The effective-balance drift between two states: what each validator of a set weighed in the
-first state above its weight in the second (r832). -/
+/-- The effective-balance drift of a set between two states (r832).
+
+Each validator counts what it weighed in the first state above its weight in the second. -/
 def balanceDrift (first : BeaconState preset fork) (second : BeaconState preset fork')
     (S : Finset ValidatorIndex) : ℕ :=
   ∑ v ∈ S, (effectiveBalanceNat first v - effectiveBalanceNat second v)
