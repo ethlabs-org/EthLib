@@ -24,11 +24,14 @@ theorem Run.retired_validator {x y : ForkedBeaconState preset}
     (caps : CapOrder preset)
     -- From PQ an unseated entrant exits at the current epoch, with this delay.
     (delay : .pq ≤ y.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (registered : .pq ≤ y.fork → ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
+      RegisteredValidatorsEligible x.state heze)
     (i : Nat) (v w : Validator) (before : x.state.validators.data[i]? = some v)
     (after : y.state.validators.data[i]? = some w) (exited : v.exitEpoch ≤ getCurrentEpoch x.state)
     (clean : v.slashed = false) (withdrawn : v.withdrawableEpoch ≤ getCurrentEpoch x.state) :
     w.slashed = false ∧ w.exitEpoch = v.exitEpoch ∧ w.withdrawableEpoch = v.withdrawableEpoch :=
-  (CapStep.run run caps).1.retired delay i v w before after exited clean withdrawn
+  (CapStep.run run caps (fun _ => caps.slots) registered).1.retired delay i v w before after
+    exited clean withdrawn
 
 /-- A block keeps the exit and withdrawal epochs of an unslashed retired validator. -/
 theorem processBlock_retired_validator {f : Fork} {s t : BeaconState preset f}
