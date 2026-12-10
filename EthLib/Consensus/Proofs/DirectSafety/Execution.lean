@@ -24,14 +24,11 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 An epoch has at least one slot, and the buffer of block roots covers four epochs.
 
-There are more than `MIN_SEED_LOOKAHEAD + 2` epochs of RANDAO mixes, to recompute committees.
-
-The maximum seed lookahead exceeds the minimum, which keeps the attesting sets of a run in range. -/
+There are more than `MIN_SEED_LOOKAHEAD + 2` epochs of RANDAO mixes, to recompute committees. -/
 structure Parameters (preset : Preset) : Prop where
   slots : 1 ≤ preset.SLOTS_PER_EPOCH.toNat
   roots : 4 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat
   lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat
-  seed : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat
 
 /-- The header of a block, with the state root that the block supplies. -/
 def blockHeader {fork : Fork} (block : BeaconBlock preset fork) : Option BeaconBlockHeader := do

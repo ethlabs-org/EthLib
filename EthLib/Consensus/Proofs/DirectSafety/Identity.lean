@@ -40,19 +40,18 @@ def effectiveWeight {fork : Fork} (state : BeaconState preset fork) (key : BLSPu
 
 The index is read in the registry of the run itself, before the block of the vote.
 
-From PQ the attesting sets of the run's start must be well formed, so that a voter of the run is
-a position of the registry where it votes. -/
+From PQ the members of the attesting sets of the run's start must be in its registry, so that a
+voter of the run is a position of the registry where it votes. -/
 theorem selected_vote_key {g a : ForkedBeaconState preset} (run : Run config checks g a)
-    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (start : AttestingSetsWellFormed g.state)
+    (start : AttestingSetsInRange g.state)
     (i : ValidatorIndex) (data : AttestationData)
     (v : Validator) (found : a.state.validators.data[i.toNat]? = some v)
     (voted : (i, data) ∈ run.votes) : run.Accepted v.pubkey data := by
   obtain ⟨before, after, step, member, vote⟩ := voted
-  -- The attesting sets stay well formed along the run, up to the state before the vote.
+  -- The members of the attesting sets stay in range along the run, up to the state before the vote.
   have inRange : AttestingSetsInRange before.state := by
     obtain ⟨pre, -, -⟩ := run.contains_split step member
-    exact (pre.attestingSetsWellFormed lookahead start).inRange
+    exact pre.attestingSetsInRange start
   have atStart : ∃ old, before.state.validators.data[i.toNat]? = some old := by
     cases step with
     | slot ok => exact False.elim vote

@@ -702,9 +702,6 @@ theorem le_honest_parentVotersOf_of_computeEmptySlotSupportDiscount {J : Set Val
     -- The voters come from the committees of the slots between the parent and the block.
     (participantsOk :
       store.getCommitteesBetweenSlots config head firstSlot lastSlot = .ok participants)
-    -- From PQ the voters of fork choice must read in the source; the empty range reads them.
-    (voters : ∀ pq : .pq ≤ fork, ∃ indices,
-      store.getForkChoiceIndices config balanceSource pq = .ok indices)
     -- From PQ the voters of fork choice must attest in the epoch of the source, and cover those
     -- that attest there (r684).
     (votersAttest : store.ForkChoiceVotersAttest config balanceSource)
@@ -734,6 +731,16 @@ theorem le_honest_parentVotersOf_of_computeEmptySlotSupportDiscount {J : Set Val
     -- A validator weighs its effective balance in the source of balances, and is active there.
     discount.toNat ≤ stake (fun v => balanceAt balanceSource v.toNat)
       {v ∈ store.parentVotersOf config balanceSource participants block parentBlock | v ∈ J} := by
+  -- At the slot after the parent the discount is zero; otherwise the support read the voters.
+  obtain ⟨-, zero⟩ | ⟨_, _, _, _, _, _, _, supportOk, _, _⟩ :=
+    computeEmptySlotSupportDiscount_steps blockOk parentOk firstOk discountOk
+  · subst zero
+    exact Nat.zero_le _
+  have voters : ∀ pq : .pq ≤ fork, ∃ indices,
+      store.getForkChoiceIndices config balanceSource pq = .ok indices := fun pq => by
+    simp only [getNodeSupportBetweenSlots, pq, ↓reduceDIte, bind_ok_iff] at supportOk
+    obtain ⟨_, _, indices, indicesOk, _⟩ := supportOk
+    exact ⟨indices, indicesOk⟩
   obtain ⟨last, found, adversary, lastFound, foundOk, adversaryOk, equation, -⟩ :=
     exists_stake_parentVotersOf_of_computeEmptySlotSupportDiscount blockOk parentOk firstOk
       voters discountOk
