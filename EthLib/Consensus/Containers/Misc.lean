@@ -234,8 +234,8 @@ instance : SszType BeaconBlockHeader :=
     (fun (slot, proposerIndex, parentRoot, stateRoot, bodyRoot) =>
       ⟨slot, proposerIndex, parentRoot, stateRoot, bodyRoot⟩)
 
-/-- PQ signatures contain 2,404 bytes, including the leaf index. -/
-def XMSS_SIGNATURE_SIZE : UInt64 := 2404
+/-- PQ signatures contain 1,894 bytes, including the leaf index. -/
+def XMSS_SIGNATURE_SIZE : UInt64 := 1894
 
 abbrev XMSSSignature := Vector UInt8 XMSS_SIGNATURE_SIZE.toNat
 

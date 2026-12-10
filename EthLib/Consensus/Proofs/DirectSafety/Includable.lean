@@ -206,8 +206,8 @@ theorem processAttesterSlashing_single_eq_slashValidator_of_pq {config : Config}
     (secondRooted : computeSigningRoot second secondDomain = .ok secondRoot)
     -- The two signatures are by the key, and each verifies on its signing root.
     (firstSignature secondSignature : XMSSSignature)
-    (firstVerified : checks.xmssVerify key firstRoot firstSignature = true)
-    (secondVerified : checks.xmssVerify key secondRoot secondSignature = true)
+    (firstVerified : checks.xmssVerify key (pqSigningMessage firstRoot) firstSignature = true)
+    (secondVerified : checks.xmssVerify key (pqSigningMessage secondRoot) secondSignature = true)
     (rooted : state.genesisValidatorsRoot = genesisRoot)
     (windowFirst : state.forkVersions.versionAt first.target.epoch = config.forkVersion firstFork)
     (windowSecond :
@@ -233,12 +233,14 @@ theorem processAttesterSlashing_single_eq_slashValidator_of_pq {config : Config}
   · simp [singleAttesterSlashingOfPq, getDomain, windowFirst, rooted, firstDomained,
       Except.mapError]
   · simp only [pq, ↓reduceDIte]
-    exact ⟨firstSize, (congrArg (checks.xmssVerify _ firstRoot) firstRead).trans firstVerified⟩
+    exact ⟨firstSize,
+      (congrArg (checks.xmssVerify _ (pqSigningMessage firstRoot)) firstRead).trans firstVerified⟩
   · simp [singleAttesterSlashingOfPq, getDomain, windowSecond, rooted, secondDomained,
       Except.mapError]
   · simp only [pq, ↓reduceDIte]
     exact ⟨secondSize,
-      (congrArg (checks.xmssVerify _ secondRoot) secondRead).trans secondVerified⟩
+      (congrArg (checks.xmssVerify _ (pqSigningMessage secondRoot)) secondRead).trans
+        secondVerified⟩
 
 /-- The same from PQ, at a state that a run reaches from the genesis of the signatures. -/
 theorem processAttesterSlashing_single_eq_slashValidator_run_of_pq {config : Config}
@@ -253,8 +255,8 @@ theorem processAttesterSlashing_single_eq_slashValidator_run_of_pq {config : Con
       (config.forkVersion secondFork) g.state.genesisValidatorsRoot = .ok secondDomain)
     (secondRooted : computeSigningRoot second secondDomain = .ok secondRoot)
     (firstSignature secondSignature : XMSSSignature)
-    (firstVerified : checks.xmssVerify key firstRoot firstSignature = true)
-    (secondVerified : checks.xmssVerify key secondRoot secondSignature = true)
+    (firstVerified : checks.xmssVerify key (pqSigningMessage firstRoot) firstSignature = true)
+    (secondVerified : checks.xmssVerify key (pqSigningMessage secondRoot) secondSignature = true)
     (windowFirst :
       y.state.forkVersions.versionAt first.target.epoch = config.forkVersion firstFork)
     (windowSecond :

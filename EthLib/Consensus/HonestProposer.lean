@@ -340,7 +340,7 @@ def computeBlockAttestations (config : Config) (checks : SignatureChecks)
       .accessor
     let root ← (computeSigningRoot s.data domain).mapError .ssz
     if !checks.xmssVerify (getValidatorXmssPubkey state (by decide) s.attesterIndex)
-        root s.signature then continue
+        (pqSigningMessage root) s.signature then continue
     let dataRoot ← (SszType.hashTreeRoot s.data).mapError .ssz
     if let some i := groups.findFinIdx? (fun g => g.1 == dataRoot) then
       let (key, data, members) := groups[i]

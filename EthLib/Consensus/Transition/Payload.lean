@@ -60,7 +60,7 @@ def verifyExecutionPayloadBidSignature (config : Config) (checks : SignatureChec
   if pq : .pq ≤ fork then
     let key ← liftAccessor (getBuilderXmssPubkey state (Nat.le_trans (by decide) pq)
       signed.message.builderIndex)
-    return checks.xmssVerify key signingRoot (signed.xmssSignature pq)
+    return checks.xmssVerify key (pqSigningMessage signingRoot) (signed.xmssSignature pq)
   else
     let builder ← liftAccessor (getBuilder state gloas signed.message.builderIndex)
     return checks.verify builder.pubkey (packBytes signingRoot) (signed.signature (Nat.lt_of_not_le pq))
@@ -93,7 +93,7 @@ def verifyExecutionPayloadEnvelopeSignature (config : Config) (checks : Signatur
       else liftAccessor (getBuilderXmssPubkey state heze builderIndex)
     -- The key is looked up first, then the signing root, as the spec computes them.
     let signingRoot ← builderSigningRoot config state signed.message
-    return checks.xmssVerify key signingRoot (signed.xmssSignature pq)
+    return checks.xmssVerify key (pqSigningMessage signingRoot) (signed.xmssSignature pq)
   else
     -- The signature verifies under the key of the signer, in the current epoch.
     let pubkey ← envelopeSignerKey state gloas signed.message.builderIndex

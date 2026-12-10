@@ -41,7 +41,7 @@ theorem AttestationCheck.xmssVerified {g a : ForkedBeaconState preset} {run : Ru
         (c.indexed.signature.xmss pq).data[i.val * XMSS_SIGNATURE_SIZE.toNat + j.val]? =
           some signature[j]) ∧
       checks.xmssVerify (getValidatorXmssPubkey c.checked (Nat.le_trans (by decide) pq)
-        c.indexed.attestingIndices.data.toList[i]) root signature = true := by
+        c.indexed.attestingIndices.data.toList[i]) (pqSigningMessage root) signature = true := by
   have valid := c.valid
   simp only [isValidIndexedAttestation, pq, ↓reduceDIte] at valid
   split at valid
@@ -142,7 +142,7 @@ def xmssVoteCalls {g a : ForkedBeaconState preset} (run : Run config checks g a)
 /-- Every successful call authenticates its registry identity on the root it checked. -/
 def XmssVoteSoundOn (checks : SignatureChecks) (calls : Set XmssVoteCall)
     (signed : BLSPubkey → ByteArray → Prop) : Prop :=
-  ∀ c ∈ calls, checks.xmssVerify c.key c.root c.signature = true →
+  ∀ c ∈ calls, checks.xmssVerify c.key (pqSigningMessage c.root) c.signature = true →
     ∃ identity, c.identity = some identity ∧ signed identity (packBytes c.root)
 
 /-- A run that ends before PQ made no PQ vote calls. -/

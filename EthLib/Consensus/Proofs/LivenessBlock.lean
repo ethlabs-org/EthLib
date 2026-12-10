@@ -264,11 +264,12 @@ private theorem exists_signed_of_processBlock [LawfulSszType (BeaconState preset
     -- From PQ the proposer holds the key that the state registers for it, at an unreserved leaf.
     --
     -- Its leanXMSS signature of the block, with any state root, is found.
-    (xmssSigns : ∀ pq : .pq ≤ fork, ∃ (xmssKey : Cryptography.Xmss.HonestSigner.SecretKey)
-      (leaf : Cryptography.Xmss.LeafIndex),
+    (xmssSigns : ∀ pq : .pq ≤ fork, ∃ (xmssKey : Cryptography.Xmss.SingleTree.SecretKey)
+      (leaf : UInt32),
       packBytes (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq)
         block.proposerIndex) =
-          Cryptography.Xmss.encodePublicKey (Cryptography.Xmss.HonestSigner.keyGen xmssKey) ∧
+          Cryptography.Xmss.SingleTree.encodePublicKey
+            (Cryptography.Xmss.SingleTree.keyGen xmssKey) ∧
       XMSS_RESERVED_LEAVES.toNat ≤ leaf.toNat ∧
       ∀ root, ∃ signature, honestSignerBlockSignature config state
         { block with stateRoot := root } xmssKey leaf = some signature)
@@ -899,16 +900,17 @@ private theorem collectCheck_of_xmssVerify {state : BeaconState preset .pq}
     (domainOk : getDomain config state DOMAIN_BEACON_ATTESTER (some s.data.target.epoch) =
       .ok domain)
     (rootOk : computeSigningRoot s.data domain = .ok root)
-    (verified : leanXmssVerify (getValidatorXmssPubkey state (by decide) s.attesterIndex) root
-      s.signature = true)
+    (verified : leanXmssVerify (getValidatorXmssPubkey state (by decide) s.attesterIndex)
+      (pqSigningMessage root) s.signature = true)
     (rooted : hashTreeRoot s.data = .ok dataRoot) :
     collectCheck config .bls state s = .ok (some dataRoot) := by
   have notAbove : ¬s.committeeIndex ≥ getCommitteeCountPerSlot state
       (computeEpochAtSlot preset s.data.slot) := UInt64.not_le.mpr below
   have contains : (!committee.contains s.attesterIndex) = false := by simpa using seat
   have passes : (!SignatureChecks.bls.xmssVerify
-      (getValidatorXmssPubkey state (by decide) s.attesterIndex) root s.signature) = false := by
-    show (!leanXmssVerify _ root s.signature) = false
+      (getValidatorXmssPubkey state (by decide) s.attesterIndex)
+      (pqSigningMessage root) s.signature) = false := by
+    show (!leanXmssVerify _ (pqSigningMessage root) s.signature) = false
     rw [verified]
     rfl
   unfold collectCheck
@@ -970,10 +972,10 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
     -- The proposer holds the key that the state registers for it, at an unreserved leaf.
     --
     -- Its leanXMSS signature of each honest block, with any state root, is found.
-    (xmssSigns : ∃ (xmssKey : Cryptography.Xmss.HonestSigner.SecretKey)
-      (leaf : Cryptography.Xmss.LeafIndex),
+    (xmssSigns : ∃ (xmssKey : Cryptography.Xmss.SingleTree.SecretKey) (leaf : UInt32),
       packBytes (getValidatorXmssPubkey state (by decide) proposer) =
-          Cryptography.Xmss.encodePublicKey (Cryptography.Xmss.HonestSigner.keyGen xmssKey) ∧
+          Cryptography.Xmss.SingleTree.encodePublicKey
+            (Cryptography.Xmss.SingleTree.keyGen xmssKey) ∧
       XMSS_RESERVED_LEAVES.toNat ≤ leaf.toNat ∧
       ∀ block : BeaconBlock preset .pq, HonestBlock config state (key proposer) block →
         ∀ root, ∃ signature, honestSignerBlockSignature config state
@@ -986,7 +988,8 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
       index < getCommitteeCountPerSlot state (getCurrentEpoch state) →
       getBeaconCommittee state slot index = .ok members → member ∈ members → member ∈ honest →
       ∀ root, IsVoteRoot config payloadVote state slot 0 root → ∃ signature,
-        leanXmssVerify (getValidatorXmssPubkey state (by decide) member) root signature = true) :
+        leanXmssVerify (getValidatorXmssPubkey state (by decide) member)
+          (pqSigningMessage root) signature = true) :
     (∃ (after : BeaconState preset .pq) (engine : ExecutionEngine preset .pq)
       (signed : SignedBeaconBlock preset .pq) (due : upgradeDue config ⟨.pq, state⟩ = false)
       (ok : applySignedBlock config .bls engine state signed true = .ok after),
@@ -1110,7 +1113,8 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
     fun v voter => (Finset.mem_filter.mp voter).1
   have signs : ∀ v : ValidatorIndex, ∃ signature : XMSSSignature,
       v ∈ gapVoters honest gap state →
-      leanXmssVerify (getValidatorXmssPubkey state (by decide) v) (signingOf (slotOf v))
+      leanXmssVerify (getValidatorXmssPubkey state (by decide) v)
+        (pqSigningMessage (signingOf (slotOf v)))
         signature = true := by
     intro v
     by_cases voter : v ∈ gapVoters honest gap state

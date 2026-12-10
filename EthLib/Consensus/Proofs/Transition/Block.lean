@@ -458,7 +458,7 @@ theorem checkHeaderSignature_ok {config : Config} {checks : SignatureChecks}
       computeSigningRoot signed.message domain = .ok signingRoot ∧
       (if pq : .pq ≤ fork then
         checks.xmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq)
-          signed.message.proposerIndex) signingRoot (signed.xmssSignature pq)
+          signed.message.proposerIndex) (pqSigningMessage signingRoot) (signed.xmssSignature pq)
        else checks.verify pubkey (packBytes signingRoot) (signed.signature (Nat.lt_of_not_le pq))) = true := by
   simp only [checkHeaderSignature, bind_ok_iff, ensure_ok_iff, liftAccessor_ok,
     liftSsz_ok] at computed

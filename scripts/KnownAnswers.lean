@@ -153,8 +153,8 @@ def pqXmssVerify (root : System.FilePath) : IO Tally := do
       let some signature := (field yaml "signature").bind hexBytes | return false
       let some output := field yaml "output" | return false
       -- Inputs of other lengths cannot reach the verifier, so the case fails.
-      if hk : pubkey.size = 32 then
-        if hm : message.size = 32 then
+      if hk : pubkey.size = 36 then
+        if hm : message.size = 36 then
           if hs : signature.size = Consensus.XMSS_SIGNATURE_SIZE.toNat then
             let verdict := Consensus.leanXmssVerify ⟨pubkey.data, hk⟩ ⟨message.data, hm⟩
               ⟨signature.data, hs⟩
