@@ -322,7 +322,7 @@ def pqReftestStep (runner handler : String) (case : System.FilePath) (yaml : Str
     return (Consensus.Exports.runEpochStep config handler state).toOption.bind encode
   | _ => return none
 
-/-- The reference tests of pq-fast/gloas-min-ring-v2 8044f5612 that the existing steps run.
+/-- The reference tests of pq-fast/gloas-min-ring-v2 d1489dc92 that the existing steps run.
 
 Each case holds the state before a step, its input and, when the step succeeds, the state after.
 

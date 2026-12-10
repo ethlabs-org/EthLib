@@ -1,7 +1,9 @@
 # Minimal PQ fork
 
-**Spec pin:** WIP mirror of pq-fast/gloas-min-ring-v2 [8044f5612](https://github.com/ethlabs-org/consensus-specs/tree/8044f561268c099f66e5a1c2068cbc721a00da29/specs/_features/pq), the ring rebased onto pq-fast/gloas-min `11946ee99`; the earlier ring stays at `41b45ffff`.
-The executable library follows 8044f5612, except the store crossing of 11946ee99, which a store of one fork does not state ([main-line entry, r763](#fork-choice-rules-across-the-upgrade)); entries below that name attester records, seats, the reserve, the freeze or the handover describe `b002504af`, and the [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists what changed and which proofs it breaks.
+**Spec pin:** WIP mirror of pq-fast/gloas-min-ring-v2 [d1489dc92](https://github.com/ethlabs-org/consensus-specs/tree/d1489dc92eec10e29cee6a36396e52656879ae1b/specs/_features/pq).
+The executable library follows this pin except for the [store crossing](#fork-choice-rules-across-the-upgrade), which a store of one fork does not state.
+Entries about seats, the reserve, the freeze or the handover describe `b002504af`.
+The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 ## Orbit redraw can charge the source's entire orbit stake
 
@@ -188,7 +190,10 @@ Included target votes at PQ (owner R4): from Gloas a block keeps each target fla
 
 **OPEN PQ coverage gap (r904, owner Caspar side), Apriori Common.** `Contracts.Producers.CachedAbsenceProducer` takes `a.fork < .pq` and `b.fork < .pq`, so that its only reader, `composition_conditional_of_call_ledger`, keeps building; each is discharged from the headline's `_ < .glamsterdam`. This is a gap, not an accepted cut. From PQ the clash reads each recent key as active at the call, and the active indices are attesting-set members, which are active only under `AttestingSetsActive`. **PQ form coded, pending review (#14/7578172344):** `cachedAbsence_of_lookahead` states the absence at every fork under the seed-lookahead fit, which `Run.attestingSetsWellFormed` turns into `AttestingSetsActive`, as `ceiling_unit_of_guard_of_lookahead` does. Common and Producers are unbuilt on pq-ring 163d5f414: Contracts/Cohorts, and for Common also Penalties, are red upstream (r940). Cross-family review pending (r890).
 
-**OPEN PQ coverage gap (r904, owner Caspar side), reserve frame across the PQ re-switch.** `Reserved.endpointCover_switch`, `endpointCover_processConsolidationRequest`, `Common.reservedReplay_consolidationRequest`, `SlotReplay.reserveCut_switch` and `reservedReplay_switchToCompounding` take `early : fork < .pq`, so that the pre-Gloas Apriori callers keep building; `BlockFold.guardedReplay_consolidationRequest` discharges it from `_ < .glamsterdam`. This is a gap, not an accepted cut. From PQ a switch on a validator that already compounds raises its cap with no new tokens held, so `EndpointCoverAll` and `ReserveCut`, which bound capped balances and `potential`, are false across it. Route: (β), `coverCap` in `EndpointCoverAll`, `ReserveCut` and `potential` (#14/7577764247). Reserved/Operations, Common, SlotReplay and BlockFold are unbuilt on pq-ring 163d5f414: Contracts/Cohorts and Penalties are red upstream (r940). Cross-family review pending (r890).
+**Reserve frame across the PQ re-switch: closed by spec d1489dc92 (r963).**
+A switch request from a compounding validator no longer raises its cap with no new tokens held.
+`Reserved.endpointCover_switch`, `endpointCover_processConsolidationRequest`, `Common.reservedReplay_consolidationRequest`, `SlotReplay.reserveCut_switch` and `reservedReplay_switchToCompounding` still take `early : fork < .pq` until their owner lifts the guard.
+The `coverCap` route is no longer needed.
 
 Gaps (a) and (b) are **open, owner R5** (r693).
 
@@ -419,7 +424,8 @@ Retired or changed by the port of the base reward total and the handover (r614, 
 - `Transition.BranchLedger` follows the BlockCredits port (V2 and P1; integrator ruling and cross-family review pending, r890).
   `Run.withdrawableKept_of_same_epoch` and `Run.balanceCorrections_of_same_epoch` take `lookahead : .pq ≤ x.fork → MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD` and `wellFormed : AttestingSetsWellFormed x.state` (class b), which the run carries to each block through `Run.attestingSetsWellFormed`. `Run.withdrawableKept_of_same_epoch_of_lt` keeps the old statement before PQ; `balanceCorrections` has no `_of_lt`, since its pre-PQ readers rewrite `base` with `attesterRewardAt_of_lt_pq` and `max_self`.
   In `balanceCorrections`, `base i` is the larger of the attester rewards read at the previous and the current epoch (P1); before PQ both are the base reward, and `attesterRewardAt_le` bounds each by `max B (B * C / K)` from PQ.
-  Its two cap-sensitive conclusions, that off the debited validators the largest effective balance stays and that a changed one was converted, hold for `y.fork < .pq`: a PQ re-switch raises the cap without a recorded conversion (r644, ring copy; pending). **This is an OPEN PQ coverage gap, not a cut:** r909 item 2 chose route (ii), T-6de4662d's reachable-cap `coverCap` cover, to close it for the PQ re-switch.
+  The cap-sensitive conclusions still take `y.fork < .pq` until their owner lifts the guard.
+  The gap is closed by spec d1489dc92 (r963): a PQ re-switch request makes no change.
   Readers to adapt: `EffectiveRise` (:1214, :1215, :1581), `QuorumDriftBound` (:197, :200) and `RegistryKept` (:390).
 - `Totality.Supply` covers the orbit scaling from PQ (r659, forms [#13/7571410859](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7571410859) and [#13/7571512148](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7571512148)).
   `measure_le_of_head`, `supply_le_of_head` and `processEpoch_supply_le` take `count`, `bound` and `orbit : ∀ pq, ∀ scored, EpochTrace … [.justification, .inactivity] state scored → OrbitHeadFit config scored pq count bound`, and from PQ add `orbitIssuance count bound = count * ⌊9 * bound * 54 / 64⌋` to the epoch issuance (class c). Their `_of_lt` forms keep the statements before PQ.
@@ -2450,13 +2456,24 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
 
 - `upgradeToPq_builderFields` (`Proofs/Transition/UpgradePq`) now states the commitments as `(pre.latestExecutionPayloadBid _).blobKzgCommitments.cast .pq`, not `carryList`, since [43baf66f3](https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/beacon-chain.md#executionpayloadbid) (upstream #5642) gives them a limit at every fork; same elements, form [#13/7549309424](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7549309424).
 
-## A PQ switch request can raise a compounding validator's stored cap
+## A PQ switch request only accepts 0x01 credentials
 
-- `SwitchAccepted` reads `isValidSwitchToCompoundingRequest`, which from PQ also accepts a compounding source whose maximum is below `MAX_EFFECTIVE_BALANCE_PQ` ([b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#L2608-L2618), pq/beacon-chain.md:2608–2618), so the switch disjunct of `consolidationRequest_cases` covers it unchanged.
-- `switchToCompoundingValidator_cases` is new: either the Electra path (any non-compounding validator at PQ, or any before PQ: the prefix becomes `0x02` and the excess balance is queued), or from PQ a compounding validator whose credentials change only in bytes 1 and 2 ([:1678–1687](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#L1678-L1687)).
-- The switch fails, in order: at the lookup of the validator; then, on the PQ compounding branch, with `divisionByZero` for a zero `EFFECTIVE_BALANCE_INCREMENT`, and with `overflow` when `MAX_EFFECTIVE_BALANCE_PQ / EFFECTIVE_BALANCE_INCREMENT` is 65,536 or more, where the spec's `Uint16` conversion fails. Mainnet and minimal reach neither; `switchToCompoundingValidator_cases` reads only successful switches, so its statement is unchanged.
-- `switchToCompoundingValidator_steps` and `switchToCompoundingValidator_eq_result` take the Electra path as a premise; `switchToCompoundingValidator_compounding` keeps its statement.
-- Ruled at [r457](https://github.com/ethlabs-org/workbench/issues/13), in place of a fourth disjunct.
+Spec d1489dc92 restores the Electra check and switch (r963).
+`SwitchAccepted` and `consolidationRequest_cases` keep their shapes.
+An already compounding validator now fails the check and keeps its stored cap.
+An accepted switch sets the prefix to `0x02` and queues balance above the activation balance.
+`pq-reftests` includes `switch_from_compounding_is_ignored` at this pin.
+
+`switchToCompoundingValidator_steps` and `switchToCompoundingValidator_eq_result` need no path premise.
+Use `_steps` in place of `switchToCompoundingValidator_cases`, which is removed.
+`switchToCompoundingValidator_run_or_credentials` proves its run disjunct for existing readers.
+`switchToCompoundingValidator_compounding` keeps its statement.
+
+`ValidatorStep` uses the first switch for the cap proof (r965).
+The upgrade merge still uses `withdrawalMaxEffectiveBalance_setMax_pq`.
+`switchToCompounding_potential` needs the activation balance bound for every direct switch.
+Its request reader gets the bound from the required `0x01` credentials.
+`switchToCompoundingValidator_lookup` keeps its disjunction for readers and proves its left arm.
 
 ## CUT: run totality covers the epoch rewards only before PQ
 
@@ -2519,9 +2536,9 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 
 ## A raised cap skips the re-queue, by design
 
-- From PQ, an EIP-7251 switch request on compounding credentials sets the stored cap to `MAX_EFFECTIVE_BALANCE_PQ` ([pq/beacon-chain.md:1678–1683](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#L1678-L1683)).
+- A compounding validator's EIP-7251 self-request has no effect at spec d1489dc92.
 - A cap stored in Heze takes effect at the upgrade.
-- Neither queues the balance above the old cap, unlike Electra's switch (`queue_excess_active_balance`, [electra/beacon-chain.md:899–913](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/electra/beacon-chain.md#L899-L913)).
+- The upgrade does not queue the balance above the old cap, unlike Electra's first switch.
 - That balance becomes effective through the hysteresis updates without passing the churn again.
 - The pq-cl author chose this; it is not a defect ([r507](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7552821343)).
 - The funding proofs charge it with `capRiseExcess` (r479), and the Apriori reserved replay is cut for the PQ switch (r485).
