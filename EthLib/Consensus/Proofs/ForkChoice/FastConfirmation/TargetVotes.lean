@@ -94,9 +94,11 @@ theorem quorum_of_count {u : ValidatorIndex} {n margin : ℕ}
   have window : ∃ participants,
       pastFfgParticipants ((e.world n).state u) config head first slot = .ok participants := by
     by_cases pq : .pq ≤ fork
-    · simp only [pq, ↓reduceDIte, bind_ok_iff] at pairOk
-      obtain ⟨_, _, participants, window, _⟩ := pairOk
-      exact ⟨participants, by simpa [pastFfgParticipants, pq] using window⟩
+    · by_cases started : first < slot
+      · simp only [pq, ↓reduceDIte, started, ↓reduceIte, bind_ok_iff] at pairOk
+        obtain ⟨_, _, participants, window, _⟩ := pairOk
+        exact ⟨participants, by simpa [pastFfgParticipants, pq, started] using window⟩
+      · exact ⟨∅, by simp [pastFfgParticipants, pq, started, pure, Except.pure]⟩
     · simp only [pq, ↓reduceDIte, bind_ok_iff, pure, Except.pure, Except.ok.injEq,
         Prod.mk.injEq] at pairOk
       obtain ⟨last, lastOk, _, _, _, rfl⟩ := pairOk
