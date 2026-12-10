@@ -619,20 +619,22 @@ open Classical in
 
 The epoch starts at the first time or later and ends by the given time.
 
-The stakes are the balances of the state's unslashed active validators. -/
+The stakes are the balances of the fork-choice voters that the store reads in the state. -/
 def LateMargin (preset : Preset) (config : Config) (genesisTimeMs : UInt64)
     (assignment : Assignment preset) (J : Set ValidatorIndex) [DecidablePred (· ∈ J)]
-    (first time : ℕ) (state : BeaconState preset fork) (boost : ℕ) : Prop :=
+    (first time : ℕ) (store : Store preset fork) (state : BeaconState preset fork)
+    (boost : ℕ) : Prop :=
   ∃ (epoch : Epoch) (begin next : Slot) (beginTime endTime : UInt64),
     computeStartSlotAtEpoch preset epoch = .ok begin ∧
     addChecked begin preset.SLOTS_PER_EPOCH = .ok next ∧
     computeTimeAtSlotMs config genesisTimeMs begin = .ok beginTime ∧
     computeTimeAtSlotMs config genesisTimeMs next = .ok endTime ∧
     first ≤ beginTime.toNat ∧ endTime.toNat ≤ time ∧
-    stake (fun v => balanceAt state v.toNat)
-        ((unslashedActiveList state).map (·.1)).toFinset + boost <
+    -- The voters of fork choice in the state carry the majority, as in DutySupport.
+    ∃ balances, store.forkChoiceBalances config state = .ok balances ∧
+    stake (fun v => balanceAt state v.toNat) (balances.map (·.1)).toFinset + boost <
       2 * stake (fun v => balanceAt state v.toNat)
-        {v ∈ ((unslashedActiveList state).map (·.1)).toFinset | v ∈ J ∧
+        {v ∈ (balances.map (·.1)).toFinset | v ∈ J ∧
           ∃ slot committeeIndex, begin ≤ slot ∧ slot < next ∧
             assignment.committee v slot = some committeeIndex}
 
@@ -646,8 +648,8 @@ def LateDutyMajority (parentEpoch : Epoch) (first last : Nat) : Prop :=
     ((e.world k).state w).getCurrentStoreEpoch config = .ok epoch →
     parentEpoch.toNat + 2 < epoch.toNat →
     ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state →
-    LateMargin preset config genesisTimeMs assignment J first (e.world k).time state
-      (((e.world k).state w).boostScore config)
+    LateMargin preset config genesisTimeMs assignment J first (e.world k).time
+      ((e.world k).state w) state (((e.world k).state w).boostScore config)
 
 /-- The receiver can relate the root to each earlier finalized checkpoint in its current store. -/
 def ReceiverFinalityCovers (w : ValidatorIndex) (k : Nat) (root : Root)
