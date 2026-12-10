@@ -75,6 +75,60 @@ theorem Run.sets_late {config : Config} {checks : SignatureChecks}
   · rw [keptCurrent, tailSets, currentEq, writtenOk]
   · rw [keptPrevious, tailSets, unwritten, previousEq, readOk]
 
+/-- An early window state reads its first sets from the source.
+
+At `c` no update has run, so `y` reads the source's sets of `c` and `c - 1`. -/
+theorem Run.sets_atSource {config : Config} {checks : SignatureChecks}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    (pq : .pq ≤ fork) {source y : BeaconState preset fork}
+    (run : Run config checks ⟨fork, source⟩ ⟨fork, y⟩)
+    (atSource : (getCurrentEpoch y).toNat = (getCurrentEpoch source).toNat) :
+    getAttestingSet y pq (getCurrentEpoch y) = getAttestingSet source pq (getCurrentEpoch source) ∧
+      getAttestingSet y pq (getPreviousEpoch y) =
+        getAttestingSet source pq (getPreviousEpoch source) := by
+  have eq : getCurrentEpoch y = getCurrentEpoch source := UInt64.toNat_inj.mp atSource
+  have previousEq : getPreviousEpoch y = getPreviousEpoch source := by
+    unfold getPreviousEpoch
+    rw [eq]
+  have kept (e : Epoch) := Run.getAttestingSet_kept lookahead three run pq pq
+    (hi := (getCurrentEpoch y).toNat) (e := e) (fun _ low high => by dsimp only at low; omega)
+    le_rfl
+  have current := kept (getCurrentEpoch y)
+  have previous := kept (getPreviousEpoch y)
+  dsimp only at current previous
+  rw [current, previous, eq, previousEq]
+  exact ⟨rfl, rfl⟩
+
+/-- A window state at `c + 1` reads the source's sets of `c + 1` and `c`.
+
+The only update before it, at `c`, writes `c + 2`. -/
+theorem Run.sets_atNext {config : Config} {checks : SignatureChecks}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    (pq : .pq ≤ fork) {source y : BeaconState preset fork}
+    (run : Run config checks ⟨fork, source⟩ ⟨fork, y⟩)
+    (atNext : (getCurrentEpoch y).toNat = (getCurrentEpoch source).toNat + 1) :
+    getAttestingSet y pq (getCurrentEpoch y) =
+        getAttestingSet source pq (getCurrentEpoch source + 1) ∧
+      getAttestingSet y pq (getPreviousEpoch y) =
+        getAttestingSet source pq (getCurrentEpoch source) := by
+  have fits := (getCurrentEpoch y).toNat_lt
+  have previousNat := getPreviousEpoch_toNat y
+  have sum : (getCurrentEpoch source + 1).toNat = (getCurrentEpoch source).toNat + 1 := by
+    rw [UInt64.toNat_add, UInt64.toNat_one]
+    exact Nat.mod_eq_of_lt (by omega)
+  have eq : getCurrentEpoch y = getCurrentEpoch source + 1 := UInt64.toNat_inj.mp (by omega)
+  have previousEq : getPreviousEpoch y = getCurrentEpoch source :=
+    UInt64.toNat_inj.mp (by omega)
+  have current := Run.getAttestingSet_kept lookahead three run pq pq
+    (hi := (getCurrentEpoch y).toNat) (e := getCurrentEpoch y)
+    (fun _ low high => by dsimp only at low; omega) le_rfl
+  have previous := Run.getAttestingSet_kept lookahead three run pq pq
+    (hi := (getCurrentEpoch y).toNat) (e := getPreviousEpoch y)
+    (fun _ low high => by dsimp only at low; omega) le_rfl
+  dsimp only at current previous
+  rw [current, previous, eq, previousEq]
+  exact ⟨rfl, rfl⟩
+
 /-- A member of a core is a member of its attesting set. -/
 theorem mem_members_of_core {set : AttestingSet preset} {v : ValidatorIndex}
     (member : v ∈ set.core.data.toList) : v ∈ set.members := by
@@ -133,30 +187,14 @@ theorem Run.coreRemoved_at {config : Config} {checks : SignatureChecks}
     refine ⟨current, ok, ?_⟩
     rw [empty]
     simp [stake]
-  have kept (e : Epoch) (high' : (getCurrentEpoch y).toNat ≤ (getCurrentEpoch source).toNat + 1)
-      (other : ∀ E, (getCurrentEpoch source).toNat ≤ E → E + 1 ≤ (getCurrentEpoch y).toNat →
-        e.toNat % 3 ≠ (E + 2) % 3) :=
-    Run.getAttestingSet_kept lookahead three run pq pq (hi := (getCurrentEpoch y).toNat) (e := e)
-      other le_rfl
   rcases Nat.lt_or_ge (getCurrentEpoch y).toNat ((getCurrentEpoch source).toNat + 1) with
     atC | later
-  · have eq : getCurrentEpoch y = getCurrentEpoch source := UInt64.toNat_inj.mp (by omega)
-    have read := kept (getCurrentEpoch y) (by omega) (fun _ _ _ => by omega)
-    dsimp only at read
-    exact early now (fun v member => List.mem_toFinset.mp (Finset.mem_filter.mp member).1)
-      (read.trans (by rw [eq, nowOk]))
+  · exact early now (fun v member => List.mem_toFinset.mp (Finset.mem_filter.mp member).1)
+      ((Run.sets_atSource lookahead three pq run (by omega)).1.trans nowOk)
   rcases Nat.lt_or_ge (getCurrentEpoch y).toNat ((getCurrentEpoch source).toNat + 2) with
     atNext | late
-  · have yFits := (getCurrentEpoch y).toNat_lt
-    have sum : (getCurrentEpoch source + 1).toNat = (getCurrentEpoch source).toNat + 1 := by
-      rw [UInt64.toNat_add, UInt64.toNat_one]
-      exact Nat.mod_eq_of_lt (by omega)
-    have eq : getCurrentEpoch y = getCurrentEpoch source + 1 :=
-      UInt64.toNat_inj.mp (by omega)
-    have read := kept (getCurrentEpoch y) (by omega) (fun _ _ _ => by omega)
-    dsimp only at read
-    exact early next (fun v member => (Finset.mem_filter.mp member).2)
-      (read.trans (by rw [eq, nextOk]))
+  · exact early next (fun v member => (Finset.mem_filter.mp member).2)
+      ((Run.sets_atNext lookahead three pq run (by omega)).1.trans nextOk)
   -- From `c + 2` the state reads the core of a state at `t - 1`, which step 1 bounds.
   obtain ⟨result, current, -, ⟨reach⟩, ⟨-⟩, resultEpoch, resultOk, currentOk, -⟩ :=
     Run.sets_late lookahead three pq run late
@@ -305,7 +343,7 @@ The source reads its cores of `c - 1`, `c` and `c + 1`.
 
 `y` reads cores for its epoch and the one before.
 
-Its previous core outside its current one weighs at `y` at most the sum of three cases' bounds.
+Its previous core outside its current one weighs at `y` at most the largest of three cases' bounds.
 
 Each member also pays its rise cap. -/
 theorem Run.boundarySet_le {config : Config} {checks : SignatureChecks}
@@ -319,7 +357,7 @@ theorem Run.boundarySet_le {config : Config} {checks : SignatureChecks}
     (openings : RunCoreOpeningUpTo config checks x high opening)
     (churns : RunCoreChurnUpTo config checks x high churn)
     (departs : RunCoreDepartedUpTo config checks x high departed)
-    (bounded : ∀ e, departed e ≤ dmax)
+    (bounded : ∀ e, (getCurrentEpoch x).toNat ≤ e → e ≤ high → departed e ≤ dmax)
     (rises : RunKeyRiseUpTo config checks x high riseOf)
     (within : (getCurrentEpoch y).toNat ≤ high + 1) :
     ∃ current previous : AttestingSet preset,
@@ -327,7 +365,7 @@ theorem Run.boundarySet_le {config : Config} {checks : SignatureChecks}
       getAttestingSet y pq (getPreviousEpoch y) = .ok previous ∧
       stake (effectiveBalanceNat y)
           (previous.core.data.toList.toFinset.filter (· ∉ current.core.data.toList)) ≤
-        coreTurnoverNext x + coreBoundaryAt x + opening + churn + 2 * dmax +
+        max (max (coreTurnoverNext x) (coreBoundaryAt x)) (opening + churn + 2 * dmax) +
           ∑ v ∈ previous.core.data.toList.toFinset.filter (· ∉ current.core.data.toList),
             riseOf v := by
   have low := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps run.chainSteps)
@@ -335,23 +373,19 @@ theorem Run.boundarySet_le {config : Config} {checks : SignatureChecks}
   have fits := (getCurrentEpoch y).toNat_lt
   have previousNat := getPreviousEpoch_toNat y
   have previousNatX := getPreviousEpoch_toNat x
-  have kept (e : Epoch) (other : ∀ E, (getCurrentEpoch x).toNat ≤ E →
-      E + 1 ≤ (getCurrentEpoch y).toNat → e.toNat % 3 ≠ (E + 2) % 3) :=
-    Run.getAttestingSet_kept lookahead three run pq pq (hi := (getCurrentEpoch y).toNat) (e := e)
-      other le_rfl
   -- A set that `x` reads and `y` reads as its previous core costs its weight at `x` plus rise.
   have early (previous current : AttestingSet preset)
       (currentOk : getAttestingSet y pq (getCurrentEpoch y) = .ok current)
       (previousOk : getAttestingSet y pq (getPreviousEpoch y) = .ok previous)
       (atX : stake (fun v => balanceAt x v.toNat)
           (previous.core.data.toList.toFinset.filter (· ∉ current.core.data.toList)) ≤
-        coreTurnoverNext x + coreBoundaryAt x) :
+        max (coreTurnoverNext x) (coreBoundaryAt x)) :
       ∃ current previous : AttestingSet preset,
         getAttestingSet y pq (getCurrentEpoch y) = .ok current ∧
         getAttestingSet y pq (getPreviousEpoch y) = .ok previous ∧
         stake (effectiveBalanceNat y)
             (previous.core.data.toList.toFinset.filter (· ∉ current.core.data.toList)) ≤
-          coreTurnoverNext x + coreBoundaryAt x + opening + churn + 2 * dmax +
+          max (max (coreTurnoverNext x) (coreBoundaryAt x)) (opening + churn + 2 * dmax) +
             ∑ v ∈ previous.core.data.toList.toFinset.filter (· ∉ current.core.data.toList),
               riseOf v := by
     refine ⟨current, previous, currentOk, previousOk, ?_⟩
@@ -360,37 +394,26 @@ theorem Run.boundarySet_le {config : Config} {checks : SignatureChecks}
       fun v member => by
         simp only [CoreKeyAt, pq, ↓reduceDIte]
         exact .inr ⟨previous, previousOk, List.mem_toFinset.mp (Finset.mem_filter.mp member).1⟩
+    have := le_max_left (max (coreTurnoverNext x) (coreBoundaryAt x)) (opening + churn + 2 * dmax)
     omega
   rcases Nat.lt_or_ge (getCurrentEpoch y).toNat ((getCurrentEpoch x).toNat + 1) with atC | later
   · -- At `c`, `y` reads the source's sets of `c - 1` and `c`.
-    have eq : getCurrentEpoch y = getCurrentEpoch x := UInt64.toNat_inj.mp (by omega)
-    have previousEq : getPreviousEpoch y = getPreviousEpoch x :=
-      UInt64.toNat_inj.mp (by omega)
-    have readCurrent := kept (getCurrentEpoch y) (fun _ _ _ => by omega)
-    have readPrevious := kept (getPreviousEpoch y) (fun _ _ _ => by omega)
-    dsimp only at readCurrent readPrevious
-    refine early before now (readCurrent.trans (by rw [eq, nowOk]))
-      (readPrevious.trans (by rw [previousEq, beforeOk])) ?_
+    obtain ⟨readCurrent, readPrevious⟩ := Run.sets_atSource lookahead three pq run (by omega)
+    refine early before now (readCurrent.trans nowOk) (readPrevious.trans beforeOk) ?_
     have atX : coreBoundaryAt x = stake (fun v => balanceAt x v.toNat)
         (before.core.data.toList.toFinset.filter (· ∉ now.core.data.toList)) := by
       simp only [coreBoundaryAt, pq, ↓reduceDIte, beforeOk, nowOk]
+    have := le_max_right (coreTurnoverNext x) (coreBoundaryAt x)
     omega
   rcases Nat.lt_or_ge (getCurrentEpoch y).toNat ((getCurrentEpoch x).toNat + 2) with
     atNext | late
   · -- At `c + 1`, `y` reads the source's sets of `c` and `c + 1`.
-    have sum : (getCurrentEpoch x + 1).toNat = (getCurrentEpoch x).toNat + 1 := by
-      rw [UInt64.toNat_add, UInt64.toNat_one]
-      exact Nat.mod_eq_of_lt (by omega)
-    have eq : getCurrentEpoch y = getCurrentEpoch x + 1 := UInt64.toNat_inj.mp (by omega)
-    have previousEq : getPreviousEpoch y = getCurrentEpoch x := UInt64.toNat_inj.mp (by omega)
-    have readCurrent := kept (getCurrentEpoch y) (fun _ _ _ => by omega)
-    have readPrevious := kept (getPreviousEpoch y) (fun _ _ _ => by omega)
-    dsimp only at readCurrent readPrevious
-    refine early now next (readCurrent.trans (by rw [eq, nextOk]))
-      (readPrevious.trans (by rw [previousEq, nowOk])) ?_
+    obtain ⟨readCurrent, readPrevious⟩ := Run.sets_atNext lookahead three pq run (by omega)
+    refine early now next (readCurrent.trans nextOk) (readPrevious.trans nowOk) ?_
     have atX : coreTurnoverNext x = stake (fun v => balanceAt x v.toNat)
         (now.core.data.toList.toFinset.filter (· ∉ next.core.data.toList)) := by
       simp only [coreTurnoverNext, pq, ↓reduceDIte, nowOk, nextOk]
+    have := le_max_left (coreTurnoverNext x) (coreBoundaryAt x)
     omega
   -- From `c + 2` the update at `t - 2` removed them.
   obtain ⟨-, current, previous, -, -, -, -, currentOk, previousOk⟩ :=
@@ -398,7 +421,8 @@ theorem Run.boundarySet_le {config : Config} {checks : SignatureChecks}
   refine ⟨current, previous, currentOk, previousOk, ?_⟩
   have bound := Run.boundary_le lookahead three pq run openings churns departs rises late within
     currentOk previousOk
-  have := bounded ((getCurrentEpoch y).toNat - 2)
+  have := bounded ((getCurrentEpoch y).toNat - 2) (by omega) (by omega)
+  have := le_max_right (max (coreTurnoverNext x) (coreBoundaryAt x)) (opening + churn + 2 * dmax)
   omega
 
 /-- The entrants of a window state, every epoch.
@@ -436,16 +460,11 @@ theorem Run.coreEntered_at {config : Config} {checks : SignatureChecks}
   have low := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps run.chainSteps)
   dsimp only at low
   have fits := (getCurrentEpoch y).toNat_lt
-  have kept (e : Epoch) (other : ∀ E, (getCurrentEpoch x).toNat ≤ E →
-      E + 1 ≤ (getCurrentEpoch y).toNat → e.toNat % 3 ≠ (E + 2) % 3) :=
-    Run.getAttestingSet_kept lookahead three run pq pq (hi := (getCurrentEpoch y).toNat) (e := e)
-      other le_rfl
   rcases Nat.lt_or_ge (getCurrentEpoch y).toNat ((getCurrentEpoch x).toNat + 1) with atC | later
   · -- At `c` the core is the source's, so no member is new.
-    have eq : getCurrentEpoch y = getCurrentEpoch x := UInt64.toNat_inj.mp (by omega)
-    have read := kept (getCurrentEpoch y) (fun _ _ _ => by omega)
-    dsimp only at read
-    refine ⟨now, effectiveBalanceNat y, read.trans (by rw [eq, nowOk]), ?_, fun v _ _ => by omega⟩
+    refine ⟨now, effectiveBalanceNat y,
+      (Run.sets_atSource lookahead three pq run (by omega)).1.trans nowOk, ?_,
+      fun v _ _ => by omega⟩
     have empty : now.core.data.toList.toFinset.filter
         (fun v => v ∉ next.core.data.toList ∧ v ∉ now.core.data.toList) = ∅ :=
       Finset.filter_false_of_mem fun v member out => out.2 (List.mem_toFinset.mp member)
@@ -454,13 +473,8 @@ theorem Run.coreEntered_at {config : Config} {checks : SignatureChecks}
   rcases Nat.lt_or_ge (getCurrentEpoch y).toNat ((getCurrentEpoch x).toNat + 2) with
     atNext | late
   · -- At `c + 1` the core is the source's of `c + 1`.
-    have sum : (getCurrentEpoch x + 1).toNat = (getCurrentEpoch x).toNat + 1 := by
-      rw [UInt64.toNat_add, UInt64.toNat_one]
-      exact Nat.mod_eq_of_lt (by omega)
-    have eq : getCurrentEpoch y = getCurrentEpoch x + 1 := UInt64.toNat_inj.mp (by omega)
-    have read := kept (getCurrentEpoch y) (fun _ _ _ => by omega)
-    dsimp only at read
-    refine ⟨next, effectiveBalanceNat y, read.trans (by rw [eq, nextOk]), ?_,
+    refine ⟨next, effectiveBalanceNat y,
+      (Run.sets_atNext lookahead three pq run (by omega)).1.trans nextOk, ?_,
       fun v member out => absurd member out⟩
     have empty : next.core.data.toList.toFinset.filter
         (fun v => v ∉ next.core.data.toList ∧ v ∉ now.core.data.toList) = ∅ :=
@@ -538,7 +552,7 @@ theorem Run.referenceGain_le_pq {config : Config} {checks : SignatureChecks}
     (openings : RunCoreOpeningUpTo config checks x high opening)
     (churns : RunCoreChurnUpTo config checks x high churn)
     (departs : RunCoreDepartedUpTo config checks x high departed)
-    (bounded : ∀ e, departed e ≤ dmax)
+    (bounded : ∀ e, (getCurrentEpoch x).toNat ≤ e → e ≤ high → departed e ≤ dmax)
     (rises : RunKeyRiseUpTo config checks x high riseOf)
     (mass : KeyMassOn (fun v => ∃ y', ReachedUpTo config checks x y' high ∧ CoreKeyAt y' v)
       riseOf rise)
@@ -547,7 +561,8 @@ theorem Run.referenceGain_le_pq {config : Config} {checks : SignatureChecks}
       coreInTurnoverNext x + opening + (high + 1 - (getCurrentEpoch x).toNat) * churn +
         ∑ i ∈ Finset.range (high + 1 - (getCurrentEpoch x).toNat),
           departed ((getCurrentEpoch x).toNat + i) +
-        (coreTurnoverNext x + coreBoundaryAt x + opening + churn + 2 * dmax) + 2 * rise := by
+        max (max (coreTurnoverNext x) (coreBoundaryAt x)) (opening + churn + 2 * dmax) +
+          2 * rise := by
   classical
   have low := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps run.chainSteps)
   dsimp only at low
@@ -640,14 +655,14 @@ With `E = high + 1 - c` and `D` the departed shares of the window's `E` epochs:
 - the gain is the in-turnover at `c + 1`, the opening, `E` churns, `D` and `B`, with two rises;
 - the boundary is `B` and the rise.
 
-The boundary bound `B` sums its three cases: the turnover, `x`'s own boundary and one update.
+The boundary bound `B` is the largest of three cases: the turnover, `x`'s boundary, one update.
 
 The drift weighs loss, gain and boundary two, one and two. -/
 def driftPq (x : BeaconState preset fork) (high opening churn dmax fall rise : ℕ)
     (departed : ℕ → ℕ) : ℕ :=
   let E := high + 1 - (getCurrentEpoch x).toNat
   let D := ∑ i ∈ Finset.range E, departed ((getCurrentEpoch x).toNat + i)
-  let B := coreTurnoverNext x + coreBoundaryAt x + opening + churn + 2 * dmax
+  let B := max (max (coreTurnoverNext x) (coreBoundaryAt x)) (opening + churn + 2 * dmax)
   2 * (coreTurnoverNext x + opening + E * churn + 2 * D + fall) +
     (coreInTurnoverNext x + opening + E * churn + D + B + 2 * rise) + 2 * (B + rise)
 
@@ -678,7 +693,7 @@ theorem Run.stateDrift_le_driftPq {config : Config} {checks : SignatureChecks}
     (openings : RunCoreOpeningUpTo config checks x high opening)
     (churns : RunCoreChurnUpTo config checks x high churn)
     (departs : RunCoreDepartedUpTo config checks x high departed)
-    (bounded : ∀ e, departed e ≤ dmax)
+    (bounded : ∀ e, (getCurrentEpoch x).toNat ≤ e → e ≤ high → departed e ≤ dmax)
     (fallsIn : RunKeyFallUpTo config checks x high fallOf)
     (falls : RunKeyFallReachedUpTo config checks x high fallOf)
     (fallMass : KeyMassOn (· ∈ sourceCore x) fallOf fall)

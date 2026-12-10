@@ -12,7 +12,7 @@ From PQ the FFG voters are the core (r1015 §4c, step 3).
 
 That drift is the largest drift of a tail state, which `Run.stateDrift_le_driftPq` bounds.
 
-So the bound holds with `driftPq`, read at `x` and the window's reserves.
+So when `x` is at PQ and the window's reserves hold, the bound holds with `driftPq`, read at `x`.
 -/
 
 @[expose] public section
@@ -29,7 +29,7 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 The reserves bound the openings, churns and departed shares of the window's updates.
 
-Each departed share is at most `dmax`.
+Each departed share of the window, at the epochs `c` to `high`, is at most `dmax`.
 
 The falls and rises are caps per key, with masses `fall` and `rise`. -/
 structure CoreWindowReserves (config : Config) (checks : SignatureChecks)
@@ -49,7 +49,7 @@ structure CoreWindowReserves (config : Config) (checks : SignatureChecks)
   /-- The departed core stake of each update input. -/
   departs : RunCoreDepartedUpTo config checks x high departed
   /-- Each departed share. -/
-  bounded : ∀ e, departed e ≤ dmax
+  bounded : ∀ e, (getCurrentEpoch x).toNat ≤ e → e ≤ high → departed e ≤ dmax
   /-- The fall caps, at the update inputs. -/
   fallsIn : ∃ fallOf, RunKeyFallUpTo config checks x high fallOf ∧
     RunKeyFallReachedUpTo config checks x high fallOf ∧
