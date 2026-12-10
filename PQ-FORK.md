@@ -3236,3 +3236,9 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
   - `refill` holds the first `min MAX_ACTIVE_VALIDATORS size` bookings;
   - `deposits` holds the rest, at most `MAX_PENDING_DEPOSITS_PER_EPOCH` of them, since the seat input has at most that many new validators.
 - Form: #13/7556148946, accepted at r557.
+
+## The Apriori readers take the cap order (r611)
+
+- **Status: unbuilt on pq-ring 19700f1aa.** Every module this entry names stops at IntervalBounds :2114/:2165 (L6's ruled sites); their focused builds stubbed those two sites, so none counts as elaborated (r940). Cross-family review pending (r890).
+- `Apriori.Ceiling.slashing_step_count_le` and `Apriori.Whistleblower.slashing_credits_le` take `caps : CapOrder preset` in place of `compounding : MIN_ACTIVATION_BALANCE ≤ MAX_EFFECTIVE_BALANCE_ELECTRA` (form #14/7574126670), since `Step.balanceEvents_sites` takes `caps` (r611). Conclusions unchanged; every reader has `caps` in scope.
+- `Apriori.Ceiling.totalActive_exists` takes `inRange : AttestingSetsInRange s` and `held : AttestingSetHeld s (getCurrentEpoch s)` (form #14/7575539056): from PQ the active indices are the attesting set's members. Its reader, PinDriftBound/CreditBudgets, is before PQ and passes `.of_lt`.
