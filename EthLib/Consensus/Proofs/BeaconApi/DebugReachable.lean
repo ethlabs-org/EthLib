@@ -102,16 +102,19 @@ theorem forkChoiceResponse_exists_ok_of_gloas (gloas : .glamsterdam ≤ fork)
     (ring : AttestingSetsWellFormed anchorState)
     -- From PQ the seed lookahead keeps them well formed; `Preset.seedLookahead_mainnet` gives it.
     (lookahead : .pq ≤ fork → preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    -- From PQ each held state holds the attesting set of its block's epoch.
-    (headsHeld : .pq ≤ fork → ∀ (root : Root) (block : BeaconBlock preset fork)
-      (s : BeaconState preset fork), store.blocks[root]? = some block →
-        store.blockStates[root]? = some s →
-          AttestingSetHeld s (computeEpochAtSlot preset block.slot))
-    -- From PQ the proposer score reads the next attesting set of the justified state.
+    -- From PQ the preset keeps three attesting sets around the current epoch.
+    (window : .pq ≤ fork → RingWindow preset)
+    -- The anchor state holds that window.
     --
-    -- That set must be held, and the stake of its unslashed members must be at most the cap.
-    (next : .pq ≤ fork → ∀ e, Uint64.addChecked (getCurrentEpoch state) 1 = .ok e →
-      AttestingSetHeld state e ∧ stake (fun v => balanceAt state v.toNat)
+    -- From PQ the anchor block is at most one epoch before it.
+    --
+    -- So it holds the set of that block's epoch.
+    (anchor : RingHolds anchorState (getCurrentEpoch anchorState).toNat)
+    (recent : .pq ≤ fork → (getCurrentEpoch anchorState).toNat ≤
+      (computeEpochAtSlot preset anchorBlock.slot).toNat + 1)
+    -- From PQ the unslashed members of the next attesting set weigh at most the cap.
+    (nextStake : .pq ≤ fork → ∀ e, Uint64.addChecked (getCurrentEpoch state) 1 = .ok e →
+      stake (fun v => balanceAt state v.toNat)
         ((unslashedBalancesOf state (some (getActiveValidatorIndices state e))).map
           (·.1)).toFinset ≤ 2 * 10 ^ 17)
     -- The voters of fork choice of the justified state are read.
@@ -126,11 +129,15 @@ theorem forkChoiceResponse_exists_ok_of_gloas (gloas : .glamsterdam ≤ fork)
     -- The optimistic store holds the blocks of the store, as the exports build it.
     (sameBlocks : optimistic.blocks = store.blocks) :
     ∃ envelope, forkChoiceResponse config store optimistic = .ok envelope := by
+  -- Before PQ no set is read, so the anchor holds every one.
+  have anchorHeld : AttestingSetHeld anchorState (computeEpochAtSlot preset anchorBlock.slot) := by
+    by_cases pq : Fork.pq ≤ fork
+    · exact anchorHeld_of_window anchor anchorSlot (recent pq)
+    · exact .of_lt (Nat.lt_of_not_le pq) _ _
   refine forkChoiceResponse_exists_ok_of_nodes forward
     (fun _ _ found => Store.getWeight_exists_of_gloas gloas forward anchorSlot unknown fit fits
-      weights stateOk within held ring lookahead headsHeld next balancesOk supporters
-      heads registered
-      found) fun node mem => ?_
+      weights stateOk within held ring lookahead window anchor anchorHeld balancesOk supporters
+      nextStake heads registered found) fun node mem => ?_
   obtain ⟨block, found⟩ := known_of_isTreeNode (mem_treeNodes.mp mem)
   -- The payload chain of the block is read, as the blocks are those of the store.
   obtain ⟨roots, rootsOk⟩ := OptimisticStore.payloadChain_exists (store := optimistic)
