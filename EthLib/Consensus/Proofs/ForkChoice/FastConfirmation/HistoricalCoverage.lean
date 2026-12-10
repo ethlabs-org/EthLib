@@ -556,11 +556,7 @@ public theorem ReceiverCommitteeWindowsRead.mono {parentRoot : Root}
   fun w hw k head current first last epoch low high =>
     read w hw k head current first last epoch low (high.trans le)
 
-/-- From PQ the caller reads each window near the parent that a near receiver reads.
-
-This is SourceWindowMargin's open `callerReads`, for each up-to-date receiver whose head descends
-from the parent, at times from the call to `time`. Its route is PQ `processSlots` totality (r741,
-r818). -/
+/-- From PQ the caller's shuffling sources advance through each near receiver's window. -/
 @[expose] public def NearWindowCounts (parentRoot : Root) (parent : BeaconBlock preset fork)
     (u : ValidatorIndex) (call : ℕ) (callerHead : Root) (time : ℕ) : Prop :=
   ∀ w ∈ J, ∀ k (head : ForkChoiceNode) (current first last : Slot) (epoch : Epoch),
@@ -572,9 +568,7 @@ r818). -/
     ((e.world k).state w).getCurrentStoreEpoch config = .ok epoch →
     epoch.toNat ≤ (computeEpochAtSlot preset parent.slot).toNat + 2 →
     addChecked parent.slot 1 = .ok first → subChecked current 1 = .ok last → .pq ≤ fork →
-    (∀ low high B, first ≤ low → high ≤ last →
-      ((e.world k).state w).getCommitteesBetweenSlots config head.root low high = .ok B →
-      ∃ A, ((e.world call).state u).getCommitteesBetweenSlots config callerHead low high = .ok A)
+    ((e.world call).state u).ShufflingSourcesAdvance config callerHead first last
 
 /-- The caller reads up to a time also hold up to an earlier one. -/
 public theorem NearWindowCounts.mono {parentRoot : Root} {parent : BeaconBlock preset fork}
@@ -1026,6 +1020,7 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
           (fun a ha i hi => absent a ha i (by omega)) tree routeBound
           (fun gloas => fun a ha i hi => registries a ha i (by omega)) ringWindow
           (fun pq w hw j st hj => voterTotals pq w hw j st (by omega))
+          (fun _ => fit)
           (fun pq => counts pq w receiver k receiverHead current first receiverLast receiverEpoch
             lowK highK upToDate receiverHeadOk receiverParent currentOk receiverEpochOk nearParent
             firstOk receiverLastOk pq)
