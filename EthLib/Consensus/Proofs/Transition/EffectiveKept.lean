@@ -319,6 +319,8 @@ theorem total_active_congr_atFork {f h : Fork} {s : BeaconState preset f}
     -- From PQ the active indices read the attesting set of the epoch, which the second state keeps.
     (sets : ∀ (pq : .pq ≤ f) (pq' : .pq ≤ h),
       getAttestingSet t pq' (getCurrentEpoch s) = getAttestingSet s pq (getCurrentEpoch s))
+    -- From PQ each active index of either state names one of its validators.
+    (inRange : AttestingSetsInRange s) (inRangeAfter : AttestingSetsInRange t)
     (sameTest : Fork.pq ≤ h ↔ Fork.pq ≤ f := by first | exact Iff.rfl | decide) :
     getTotalActiveBalance t = getTotalActiveBalance s := by
   classical
@@ -335,11 +337,11 @@ theorem total_active_congr_atFork {f h : Fork} {s : BeaconState preset f}
     have listed := getActiveValidatorIndicesChecked_ok found
     have inside (i : ValidatorIndex) (member : i ∈ indices) :
         i.toNat < s.validators.data.size :=
-      lt_size_of_mem_getActiveValidatorIndices (listed ▸ member)
+      lt_size_of_mem_getActiveValidatorIndices inRange (listed ▸ member)
     have targetInside (i : ValidatorIndex) (member : i ∈ indices) :
         i.toNat < t.validators.data.size := by
       rw [listed, ← targetIndices] at member
-      exact lt_size_of_mem_getActiveValidatorIndices member
+      exact lt_size_of_mem_getActiveValidatorIndices inRangeAfter member
     have sum : Models.stake (fun i => balanceAt t i.toNat) indices.toFinset =
         Models.stake (fun i => balanceAt s i.toNat) indices.toFinset := by
       apply Finset.sum_congr rfl
@@ -371,7 +373,7 @@ theorem total_active_congr {f h : Fork} {s : BeaconState preset f}
     (early : f < .pq := by decide) (postEarly : h < .pq := by decide) :
     getTotalActiveBalance t = getTotalActiveBalance s :=
   total_active_congr_atFork (active.toForkActiveKept early postEarly) epoch effective
-    (fun pq => absurd pq (Nat.not_le_of_lt early))
+    (fun pq => absurd pq (Nat.not_le_of_lt early)) (.of_lt early s) (.of_lt postEarly t)
     ⟨fun pq => absurd pq (Nat.not_le_of_lt postEarly), fun pq => absurd pq (Nat.not_le_of_lt early)⟩
 
 end DirectSafety
@@ -719,10 +721,10 @@ theorem balanceDrift_late {f : Fork} {s t : BeaconState preset f}
   intro k member a b computed
   have edge := EpochStage.action_cases.mp computed
   cases k
-  case rewards | reserveRewards | registry | slashings | pendingDeposits
-    | pendingConsolidations | effectiveBalances | seats => exact absurd member (by decide)
+  case rewards | registry | slashings | pendingDeposits | pendingConsolidations
+    | effectiveBalances => exact absurd member (by decide)
   all_goals
-    have kept := edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
+    have kept := edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
     exact ⟨kept.1, kept.2.1⟩
 
 /-! ## The bands of hysteresis at the start of an epoch -/
@@ -733,109 +735,34 @@ variable {fork : Fork} {state after : BeaconState preset fork}
 
 /-- Right after the epoch transition, each effective balance lies within the bands of its balance.
 
-The bands are those of the update cap of the fork, which from PQ can freeze the effective balance.
+The bands are those of the cap of each validator, which reads only the validator.
 
 The update of the effective balances puts them there.
 
-The later stages keep the validators, the balances, the records and the slot, so the cap too.
-
-The increment must be positive and at most the upward band. -/
+The later stages keep the validators and the balances. -/
 private theorem updateHysteresisAt_of_epochTransition (bands : preset.IncrementWithinUpwardBand)
     (computed : processEpoch config checks state = .ok after) :
     ∀ i, UpdateHysteresisAt after i := by
   obtain ⟨_, next, -, updated, tail⟩ := processEpoch_cut .effectiveBalances computed
   have last := balanceDrift_late tail
-  have kept := EpochTrace.transport
-    (R := fun a b : BeaconState preset fork =>
-      b.attesterRecords = a.attesterRecords ∧ b.slot = a.slot)
-    (fun _ => ⟨rfl, rfl⟩) (fun one two => ⟨two.1.trans one.1, two.2.trans one.2⟩)
-    (fun _ member _ _ computed => AttestingKept.EpochStage.Edge.attesterRecords
-      (EpochStage.action_cases.mp computed)
-      ⟨by rintro rfl; exact absurd member (by decide),
-        by rintro rfl; exact absurd member (by decide)⟩
-      (by rintro rfl; exact absurd member (by decide))) tail
   have held := processEffectiveBalanceUpdates_updateHysteresisAt bands
     (EpochStage.action_cases.mp updated)
-  have cap : ∀ pq index v, effectiveBalanceCapOf after pq index v =
-      effectiveBalanceCapOf next pq index v := by
-    intro pq index v
-    unfold effectiveBalanceCapOf hasSeat getAttesterRecord? getCurrentEpoch
-    rw [kept.1, kept.2, last.1]
   intro i
   have one := held i
   unfold UpdateHysteresisAt at one ⊢
   rw [last.1, last.2]
-  simp only [cap]
   exact one
 
-/-- The band at the update cap carries to the next epoch's state with the same registry.
-
-The validator must not exit at that epoch. -/
-private theorem updateHysteresisAt_of_nextEpoch {s t : BeaconState preset fork} {i : Nat}
+/-- The band at the cap carries to a state with the same registry and balances. -/
+private theorem updateHysteresisAt_of_validators {s t : BeaconState preset fork} {i : Nat}
     (validators : t.validators = s.validators) (balances : t.balances = s.balances)
-    (records : t.attesterRecords = s.attesterRecords)
-    (next : (getCurrentEpoch t).toNat = (getCurrentEpoch s).toNat + 1)
-    (exit : .pq ≤ fork → ∀ v, t.validators.data[i]? = some v →
-      v.exitEpoch ≠ getCurrentEpoch t)
     (holds : UpdateHysteresisAt s i) : UpdateHysteresisAt t i := by
   intro v b found read
-  have foundS : s.validators.data[i]? = some v := by rw [← validators]; exact found
-  have readS : s.balances.data[i]? = some b := by rw [← balances]; exact read
-  obtain ⟨up, down⟩ := holds v b foundS readS
-  refine ⟨fun below => up ?_, down⟩
-  by_cases pq : Fork.pq ≤ fork
-  · simp only [pq, ↓reduceDIte] at below ⊢
-    have recordEq : getAttesterRecord? t pq i.toUInt64 = getAttesterRecord? s pq i.toUInt64 := by
-      simp only [getAttesterRecord?, records]
-    unfold effectiveBalanceCapOf at below ⊢
-    by_cases frozenS : (isActiveValidator v (getCurrentEpoch s) &&
-        !hasSeat s pq i.toUInt64) = true
-    · exfalso
-      -- The validator stays active and unseated at the next epoch, so its cap stays frozen.
-      have notExit := exit pq v found
-      simp only [Bool.and_eq_true, Bool.not_eq_true'] at frozenS
-      obtain ⟨activeS, seatS⟩ := frozenS
-      simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at activeS
-      have exitNat : (getCurrentEpoch t).toNat < v.exitEpoch.toNat := by
-        have lt := UInt64.lt_iff_toNat_lt.mp activeS.2
-        have ne : v.exitEpoch.toNat ≠ (getCurrentEpoch t).toNat := fun same =>
-          notExit (UInt64.toNat_inj.mp same)
-        omega
-      have activeT : isActiveValidator v (getCurrentEpoch t) = true := by
-        simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq]
-        refine ⟨UInt64.le_iff_toNat_le.mpr ?_, UInt64.lt_iff_toNat_lt.mpr exitNat⟩
-        have := UInt64.le_iff_toNat_le.mp activeS.1
-        omega
-      have seatT : hasSeat t pq i.toUInt64 = false := by
-        -- The records and registry are the same, and the epoch only moves on.
-        unfold hasSeat at seatS ⊢
-        rw [recordEq, validators]
-        cases r : getAttesterRecord? s pq i.toUInt64 with
-        | none => rfl
-        | some r =>
-          rw [r] at seatS
-          cases w : s.validators.data[i.toUInt64.toNat]? with
-          | none => rfl
-          | some w =>
-            rw [w] at seatS
-            simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not, UInt64.not_lt] at seatS ⊢
-            rcases seatS with far | early
-            · exact .inl far
-            · refine .inr (UInt64.le_iff_toNat_le.mpr ?_)
-              have := UInt64.le_iff_toNat_le.mp early
-              omega
-      simp only [activeT, seatT, Bool.not_false, Bool.and_self, ↓reduceIte] at below
-      exact UInt64.lt_irrefl _ below
-    · simp only [frozenS, Bool.false_eq_true, ↓reduceIte]
-      split at below
-      · exact absurd below (UInt64.lt_irrefl _)
-      · exact below
-  · simp only [pq, ↓reduceDIte] at below ⊢
-    exact below
+  exact holds v b (by rw [← validators]; exact found) (by rw [← balances]; exact read)
 
 /-- A slot step to the first slot of an epoch ends within the bands of the update cap.
 
-From PQ a validator whose exit epoch is the new epoch is left out, since its cap unfreezes. -/
+On the ring no cap freezes, so the exit premise is not needed; the statement keeps it. -/
 theorem updateHysteresisAt_of_advanceSlot_of_exit (bands : preset.IncrementWithinUpwardBand)
     (computed : advanceSlot config checks state = .ok after)
     (boundary : after.slot % preset.SLOTS_PER_EPOCH = 0) :
@@ -846,19 +773,8 @@ theorem updateHysteresisAt_of_advanceSlot_of_exit (bands : preset.IncrementWithi
   have epochOk := run.epochedOk
   rw [epochIfLast_of_boundary (show run.next % preset.SLOTS_PER_EPOCH = 0 from boundary)] at epochOk
   have held := updateHysteresisAt_of_epochTransition bands epochOk
-  -- The epoch keeps the slot, so the step moves the epoch on by one.
-  have slotEq : run.epoched.slot = state.slot := by
-    have kept := EpochTrace.transport
-      (R := fun a b : BeaconState preset fork => b.slot = a.slot) (fun _ => rfl)
-      (fun one two => two.trans one)
-      (fun _ _ _ _ computed => (EpochStage.action_cases.mp computed).slot_eq)
-      (processEpoch_trace epochOk)
-    rw [kept, processSlot_slot run.cachedOk]
-  have next : (getCurrentEpoch run.result).toNat = (getCurrentEpoch run.epoched).toNat + 1 := by
-    simp only [getCurrentEpoch_toNat, AdvanceSlotRun.result, slotEq]
-    exact nextSlot_epoch_of_boundary run.next_toNat boundary
-  intro i exit
-  exact updateHysteresisAt_of_nextEpoch (s := run.epoched) rfl rfl rfl next exit (held i)
+  intro i _
+  exact updateHysteresisAt_of_validators (s := run.epoched) rfl rfl (held i)
 
 /-- Before PQ, a slot step to the first slot of an epoch ends within the bands of the update cap.
 
