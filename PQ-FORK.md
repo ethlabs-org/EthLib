@@ -44,6 +44,15 @@ The pre-PQ source read still takes `CheckpointStakeCeiling` from the call contex
 fa80959a1 replaces the top-N attester records with an attesting set per epoch: a core of `CORE_SIZE = 6144` and an orbit of `ORBIT_SIZE = 2048`, drawn uniformly from the other candidates.
 The library mirrors it line for line; the proofs are not yet ported.
 
+At PQ, [`process_justification_and_finalization`](https://github.com/ethlabs-org/consensus-specs/blob/613c2731b/specs/_features/pq/beacon-chain.md#modified-process_justification_and_finalization) weighs each epoch's timely target participants only if they belong to that epoch's core (r999).
+The denominator is the current core balance.
+A nonempty orbit can separate this from the balance of the whole current attesting set: one 32 ETH core member and one 32 ETH orbit member give 32 ETH and 64 ETH respectively.
+
+At PQ, [`compute_weak_subjectivity_period`](https://github.com/ethlabs-org/consensus-specs/blob/613c2731b/specs/_features/pq/weak-subjectivity.md#modified-compute_weak_subjectivity_period) uses the current core balance in the numerator (r999).
+The exit and consolidation churn limits still read the whole attesting set.
+Core stake cannot exceed that set's stake, so the mainnet upper bound of 1658 epochs from Gloas still applies.
+Both proofs keep the pre-PQ reads.
+
 The FFG proofs compare two justifying reads of checkpoint epoch `e`. Within one epoch no ring update intervenes. If the reads straddle a transition, the second boundary step starts at `e + 1`. Its successful inactivity update reads the checked previous attesting set even when no validator is eligible. A colliding write would have replaced the tag `e` with a later epoch and made this read fail. Agreement therefore needs no ring-size or lookahead premise. The separate agreement premise at the epoch before the PQ upgrade is unchanged.
 
 ### Core entry credit and the weak subjectivity window

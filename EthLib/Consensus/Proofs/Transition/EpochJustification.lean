@@ -400,21 +400,31 @@ theorem targetIndices_ok {epoch : Epoch} {indices : List ValidatorIndex}
     obtain ⟨pending, matching, indicesOk⟩ := computed
     exact .inr ⟨_, pending, matching, indicesOk⟩
 
+/-- Ring spec `613c2731b`, `process_justification_and_finalization`:
+at PQ only target participants in the core of the requested epoch contribute. -/
+def justificationTargetIndices (state : BeaconState preset fork) (epoch : Epoch) :
+    Except TransitionError (List ValidatorIndex) := do
+  let indices ← targetIndices state epoch
+  if pq : .pq ≤ fork then
+    let attesters ← liftAccessor (getAttestingSet state pq epoch)
+    return indices.filter (attesters.core.data.contains ·)
+  else return indices
+
 /-- What a successful justification and finalization read, and what it did.
 
 In the first two epochs it changed nothing.
 
 Later it read the target indices of the previous and the current epoch and their balances.
 
-It also read the total active balance, then weighed the three balances. -/
+It weighed those balances against the current core at PQ and the total active balance before PQ. -/
 theorem processJustificationAndFinalization_reads
     (computed : processJustificationAndFinalization state = .ok after) :
     (getCurrentEpoch state ≤ GENESIS_EPOCH + 1 ∧ after = state) ∨
       GENESIS_EPOCH + 1 < getCurrentEpoch state ∧
       ∃ (previous current : List ValidatorIndex) (total previousBalance currentBalance : Gwei),
-        targetIndices state (getPreviousEpoch state) = .ok previous ∧
-        targetIndices state (getCurrentEpoch state) = .ok current ∧
-        getTotalActiveBalance state = .ok total ∧
+        justificationTargetIndices state (getPreviousEpoch state) = .ok previous ∧
+        justificationTargetIndices state (getCurrentEpoch state) = .ok current ∧
+        (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total ∧
         getTotalBalance state previous = .ok previousBalance ∧
         getTotalBalance state current = .ok currentBalance ∧
         weighJustificationAndFinalization state total previousBalance currentBalance =
@@ -429,12 +439,20 @@ theorem processJustificationAndFinalization_reads
       exact .inl ⟨early, computed.symm⟩
     · rename_i late
       simp only [bind_ok_iff, liftAccessor_ok] at computed
-      obtain ⟨previous, previousOk, current, currentOk, total, totalOk, previousBalance,
-        previousBalanceOk, currentBalance, currentBalanceOk, weighed⟩ := computed
-      refine .inr ⟨UInt64.not_le.mp late, previous, current, total, previousBalance,
-        currentBalance, ?_, ?_, totalOk, previousBalanceOk, currentBalanceOk, weighed⟩
-      · simpa [targetIndices, altair, liftAccessor_ok] using previousOk
-      · simpa [targetIndices, altair, liftAccessor_ok] using currentOk
+      obtain ⟨previous, previousOk, current, currentOk, computed⟩ := computed
+      by_cases pq : .pq ≤ fork
+      · simp only [pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok] at computed
+        obtain ⟨ps, psOk, cs, csOk, total, totalOk, pb, pbOk, cb, cbOk, weighed⟩ := computed
+        refine .inr ⟨UInt64.not_le.mp late, _, _, total, pb, cb, ?_, ?_, by simpa [pq] using totalOk,
+          pbOk, cbOk, weighed⟩
+        all_goals simp [justificationTargetIndices, targetIndices, altair, pq, previousOk, currentOk,
+          psOk, csOk, liftAccessor, Except.mapError, bind, Except.bind, pure, Except.pure]
+      · simp only [pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok] at computed
+        obtain ⟨total, totalOk, pb, pbOk, cb, cbOk, weighed⟩ := computed
+        refine .inr ⟨UInt64.not_le.mp late, _, _, total, pb, cb, ?_, ?_, by simpa [pq] using totalOk,
+          pbOk, cbOk, weighed⟩
+        all_goals simp [justificationTargetIndices, targetIndices, altair, pq, previousOk, currentOk,
+          liftAccessor, Except.mapError, bind, Except.bind, pure, Except.pure]
   · rename_i notAltair
     split at computed
     · rename_i early
@@ -446,13 +464,13 @@ theorem processJustificationAndFinalization_reads
       obtain ⟨previous, previousOk, current, currentOk, total, totalOk, previousBalance,
         ⟨previousIndices, previousIndicesOk, previousBalanceOk⟩, currentBalance,
         ⟨currentIndices, currentIndicesOk, currentBalanceOk⟩, weighed⟩ := computed
+      have noPq : ¬ .pq ≤ fork := fun h => notAltair (Nat.le_trans (by decide) h)
       refine .inr ⟨UInt64.not_le.mp late, previousIndices, currentIndices, total,
-        previousBalance, currentBalance, ?_, ?_, totalOk, previousBalanceOk, currentBalanceOk,
+        previousBalance, currentBalance, ?_, ?_, by simpa [noPq] using totalOk, previousBalanceOk, currentBalanceOk,
         weighed⟩
-      · simp only [targetIndices, notAltair, ↓reduceDIte, bind_ok_iff, liftAccessor_ok]
-        exact ⟨_, previousOk, previousIndicesOk⟩
-      · simp only [targetIndices, notAltair, ↓reduceDIte, bind_ok_iff, liftAccessor_ok]
-        exact ⟨_, currentOk, currentIndicesOk⟩
+      all_goals simp [justificationTargetIndices, targetIndices, notAltair, noPq, previousOk,
+        currentOk, previousIndicesOk, currentIndicesOk, liftAccessor, Except.mapError, bind,
+        Except.bind, pure, Except.pure]
 
 /-- What a successful justification and finalization did.
 
@@ -588,12 +606,12 @@ theorem weighJustificationAndFinalization_justifies {state after : BeaconState p
       (by simp [decide_eq_true passed])
     simp [secondEpoch.2.1]
 
-/-- A weighing past the first two epochs reads the total active balance. -/
+/-- A weighing past the first two epochs reads the denominator of its fork. -/
 theorem processJustificationAndFinalization_totalActiveBalance {state after : BeaconState preset
     fork}
     (computed : processJustificationAndFinalization state = .ok after)
     (counted : GENESIS_EPOCH + 1 < getCurrentEpoch state) :
-    ∃ total, getTotalActiveBalance state = .ok total := by
+    ∃ total, (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total := by
   rcases processJustificationAndFinalization_reads computed with ⟨early, -⟩ |
     ⟨-, _, _, total, _, _, _, _, totalOk, -⟩
   · exact absurd early (UInt64.not_le.mpr counted)
