@@ -11,6 +11,14 @@ namespace EthLib.Consensus
 
 open Base Models
 
+/-- At a cached PQ epoch end, each flag's previous signers can exceed current active stake by
+`slack` Gwei (r1025a). This is a scenario assumption, not an exit-queue invariant. -/
+def PreviousActiveWithin (config : Config) (state : BeaconState preset fork) (slack : Nat) : Prop :=
+  ∀ (altair : .altair ≤ fork) (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) {indices p t},
+    getUnslashedParticipatingIndices state altair flag.val.toUInt64 (getPreviousEpoch state) =
+      .ok indices → getTotalBalance state indices = .ok p → getBaseRewardTotal config state = .ok t →
+      p.toNat ≤ t.toNat + slack
+
 /-- PQ `get_flag_index_deltas` (6a1619b43) divides by the stake of the previous attesting set.
 
 Every signer is in that set, and both totals apply the same one-increment floor. -/
@@ -40,5 +48,26 @@ theorem flagNumerator_le_pqEpochEnd_mainnet {total increments weight participant
   rw [root] at rootLe
   have per := Nat.div_le_div_left (a := 64000000000) rootLe (by decide : 0 < 114017)
   exact (Nat.mul_le_mul (Nat.mul_le_mul (Nat.mul_le_mul cap per) priced) budgeted).trans (by decide)
+
+/-- Bound the participating increments times the current rate before applying weights or scale.
+
+`current` bounds the active increments at that rate by the square-root envelope.
+Only the excess increments use the rate at the 13 ETH floor. -/
+theorem previousBase_le_pqEpochEnd_mainnet {p t per : Nat}
+    (previous : p ≤ t + 19456 * 10 ^ 9) (current : t / 10 ^ 9 * per ≤ 24296004096)
+    (floorRate : per ≤ 561319) : p / 10 ^ 9 * per ≤ 35217026560 := by
+  have inc : p / 10 ^ 9 ≤ t / 10 ^ 9 + 19456 := by omega
+  have bounded := Nat.mul_le_mul_right per inc
+  rw [Nat.add_mul] at bounded
+  omega
+
+/-- Budget the ordinary and scaled-orbit flag sum with the previous signers' excess included.
+
+Each of the three flags satisfies the same bound on its base reward sum.
+Rounding individual rewards down cannot increase the sum. -/
+theorem scaledOrbitRoot_le_pqEpochEnd_mainnet {source target head scale : Nat}
+    (hs : source ≤ 35217026560) (ht : target ≤ 35217026560) (hh : head ≤ 35217026560) :
+    scale * ((source * 15 + target * 27 + head * 14) / 64) ≤ scale * 30814898240 := by
+  exact Nat.mul_le_mul_left scale (by omega)
 
 end EthLib.Consensus

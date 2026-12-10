@@ -604,7 +604,14 @@ Retired or changed by the port of the base reward total and the handover (r614, 
     In the [executed reward-step fixture](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7593859676), 4,350 previous core signers of 8,192 ETH exit and a 32 ETH signer remains.
     With no orbit and all flags set, the balances rise by 11,155,596,014,387 Gwei, exceeding the proposed ordinary and orbit allowances together by 246,300,010,291 Gwei.
     This is a reward step on constructed inputs, not a run from genesis.
-    The proposed 1,895-epoch window requires both the PQ floor and a separate bound on how much the previous signers can outweigh current active stake.
+    The conditional mainnet arithmetic gives 1,894 epochs (60,640 blocks); the end-to-end wrapper is not yet proved on this mirror.
+    At each cached PQ epoch end, `PreviousActiveWithin` assumes the previous signers for each flag outweigh the current active registry by at most 19,456 ETH (r1025a).
+    This allows one epoch of booking capacity plus one 8,192 ETH validator for each queue: `(2048 + 8192) + (1024 + 8192)` ETH.
+    It is a scenario term because booking and exit can observe different balances and the wrapper has no queue invariant.
+    At the 13 ETH floor the extra ordinary issuance is at most 9,555,894,656 Gwei, compared with 5,907,328 Gwei at 34 million ETH.
+    The ordinary charge of 30,814,898,240 Gwei exceeds the existing charge by 6,518,894,144 Gwei per epoch.
+    Including that excess alongside the orbit allowance leaves 13,466,601,837,056 Gwei at 1,894 epochs; 1,895 misses by 597,213,061,184 Gwei.
+    The scaled-orbit root also counts the excess before scaling: the per-scale ceiling is 30,814,898,240 Gwei.
     The absolute 13 ETH floor at cached PQ epoch ends bounds the checked numerator; active stake on mainnet is about 34 million ETH.
     A positive orbit candidate count already implies at least 16 ETH under the candidate floor, so only a zero count needs the absolute term.
     Carrying core sizing in `ChainHolds` could reduce the absolute floor to 2 ETH; a numerical law for loss of active stake could remove it.
