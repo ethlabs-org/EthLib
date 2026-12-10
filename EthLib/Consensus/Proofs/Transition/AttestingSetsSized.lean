@@ -362,6 +362,30 @@ theorem AttestingSetsSized.of_advanceSlot (pq : .pq ≤ fork)
     · exact same ▸ cached
   exact epoched.of_kept (state := run.epoched) (after := run.result) .of_eq
 
+/-- Some count of slots keeps the sets within the sizes. -/
+theorem AttestingSetsSized.of_advanceSlots :
+    ∀ {count : Nat} {state after : BeaconState preset fork},
+      advanceSlots config checks count state = .ok after →
+        AttestingSetsSized config state → AttestingSetsSized config after
+  | 0, state, after, computed, sized => by
+    simp only [advanceSlots, pure, Except.pure, Except.ok.injEq] at computed
+    exact computed ▸ sized
+  | count + 1, state, after, computed, sized => by
+    simp only [advanceSlots, bind_ok_iff] at computed
+    obtain ⟨next, nextOk, rest⟩ := computed
+    by_cases pq : .pq ≤ fork
+    · exact AttestingSetsSized.of_advanceSlots rest (sized.of_advanceSlot pq nextOk)
+    · exact .of_lt (Nat.lt_of_not_le pq) _
+
+/-- Processing slots keeps the sets within the sizes (lane E, for the shuffling sources of a
+store's slot committees). -/
+theorem AttestingSetsSized.of_processSlots {state after : BeaconState preset fork} {slot : Slot}
+    (computed : processSlots config checks state slot = .ok after)
+    (sized : AttestingSetsSized config state) : AttestingSetsSized config after := by
+  simp only [processSlots, bind_ok_iff, ensure_ok_iff] at computed
+  obtain ⟨-, -, advanced⟩ := computed
+  exact AttestingSetsSized.of_advanceSlots advanced sized
+
 /-- One step of a run keeps the sets within the sizes.
 
 Before PQ no set is read, and the upgrade to PQ writes sets within the sizes. -/
