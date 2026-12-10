@@ -2821,6 +2821,10 @@ theorem effectiveFall_le
     -- From PQ, the seed lookahead keeps each attesting-set member in the registry.
     (lookahead : .pq ≤ R.fork →
       preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- From PQ, `max 1 scale` bounds the orbit scaling of the rewards at the epoch's end.
+    {scale : ℕ}
+    (orbit : ∀ (pq : .pq ≤ P.fork) set, getAttestingSet P.state pq (getPreviousEpoch P.state) =
+      .ok set → set.orbitCandidateCount.toNat ≤ max 1 scale * set.orbit.data.size)
     -- The hysteresis holds at `R`.
     --
     -- The registry at `y` is within its limit.
@@ -2858,8 +2862,10 @@ theorem effectiveFall_le
       else if preset.MIN_EPOCHS_TO_INACTIVITY_PENALTY.toNat < delay then
         4 * base i + effective i * delay / p.INACTIVITY_PENALTY_QUOTIENT.toNat
       else 0
+    -- From PQ the orbit scales the base penalty by at most `max 1 scale`.
     let penalty (i : ℕ) :=
-      (if .altair ≤ P.fork then base i else 3 * base i) + inactivity i + slots * sync i
+      (if .pq ≤ P.fork then base i * max 1 scale
+        else if .altair ≤ P.fork then base i else 3 * base i) + inactivity i + slots * sync i
     let syncP (i : ℕ) := n * sync i
     let partials (i : ℕ) := if electra : .pectra ≤ T.fork then
         (((T.state.pendingPartialWithdrawals electra).data.toList.filter fun w =>
@@ -3209,7 +3215,9 @@ theorem effectiveFall_le
     have effV : effective v.toNat = EB := effEq
     -- The rewards take at most the penalty of the voter, without the sync penalties.
     have penaltyBound : actualBalanceAt z v.toNat ≤ actualBalanceAt ⟨z.fork, rewarded⟩ v.toNat +
-        ((if .altair ≤ P.fork then base v.toNat else 3 * base v.toNat) + inactivity v.toNat) := by
+        ((if .pq ≤ P.fork then base v.toNat * max 1 scale
+          else if .altair ≤ P.fork then base v.toNat else 3 * base v.toNat) +
+          inactivity v.toNat) := by
       -- A base reward read at the epoch end is the one read at `P`.
       -- The justified state reads the registry and the epoch of `z`.
       have totalJ : getBaseRewardTotal config justified = getBaseRewardTotal config state := by
@@ -3252,10 +3260,71 @@ theorem effectiveFall_le
         have altairT : .altair ≤ T.fork := by rw [← ZT]; exact altairZ
         have scoredEq : processInactivityUpdates config justified altairZ = .ok scored := by
           simpa only [EpochStage.Edge, altairZ, ↓reduceDIte] using scoredOk
-        have bound := (processRewardsAndPenalties_balance_le_of_inactivityUpdates altairZ
-          withinJ scoredEq rewardedOk v.toNat insideJ
-          (base := base v.toNat) baseRead).2
-        dsimp only at bound
+        -- From PQ the orbit scales the base penalty by at most `max 1 scale`; before, by one.
+        have bound : ((justified.balances.data[v.toNat]?).map (·.toNat)).getD 0 ≤
+            ((rewarded.balances.data[v.toNat]?).map (·.toNat)).getD 0 +
+              (if .pq ≤ P.fork then base v.toNat * max 1 scale else base v.toNat) +
+              ((justified.validators.data[v.toNat]?).map (·.effectiveBalance.toNat)).getD 0 *
+                  ((((justified.inactivityScores altairZ).data[v.toNat]?).map (·.toNat)).getD 0 +
+                    config.INACTIVITY_SCORE_BIAS.toNat) /
+                (config.INACTIVITY_SCORE_BIAS.toNat *
+                  (parameters preset z.fork).INACTIVITY_PENALTY_QUOTIENT.toNat) := by
+          by_cases pqP : .pq ≤ P.fork
+          swap
+          · have earlyZ : z.fork < .pq := by rw [ZT, ← PT]; exact Nat.lt_of_not_le pqP
+            have bound := (processRewardsAndPenalties_balance_le_of_inactivityUpdates_of_lt_pq
+              altairZ earlyZ withinJ scoredEq rewardedOk v.toNat insideJ
+              (base := base v.toNat) baseRead).2
+            simpa only [pqP, ↓reduceIte] using bound
+          have pqZ : .pq ≤ z.fork := by rw [ZT, ← PT]; exact pqP
+          have pqT : .pq ≤ T.fork := by rw [← ZT]; exact pqZ
+          -- The run keeps the attesting sets well formed up to `z`.
+          have wellFormedZ : AttestingSetsWellFormed z.state :=
+            Run.attestingSetsWellFormed (lookahead (by rw [← RT, ← ZT]; exact pqZ)) histZ
+              (.of_lt (by rw [genesis.phase0]; decide) _)
+          -- The rewards read the sets of `z`, and its previous epoch.
+          have setsJ : SetsKept z.state justified :=
+            (show SetsKept z.state cached by rw [cachedEq]; exact SetsKept.of_eq).trans
+              (setsKept_processJustificationAndFinalization justifiedOk)
+          have prevJ : getPreviousEpoch justified = getPreviousEpoch z.state := by
+            unfold getPreviousEpoch getCurrentEpoch
+            rw [Jslot]
+          have readZ : ∀ (pq : .pq ≤ z.fork) set,
+              getAttestingSet justified pq (getPreviousEpoch justified) = .ok set →
+              getAttestingSet z.state pq (getPreviousEpoch z.state) = .ok set := by
+            intro pq set read
+            rwa [setsJ.getAttestingSet_eq, prevJ] at read
+          -- The sets of `z` are those of `P`, through `T`, in the same epoch.
+          have prevZP : getPreviousEpoch z.state = getPreviousEpoch state := by
+            unfold getPreviousEpoch
+            rw [zEpochR, callEpoch]
+          have readP : ∀ (pq : .pq ≤ z.fork) set,
+              getAttestingSet z.state pq (getPreviousEpoch z.state) = .ok set →
+              getAttestingSet state pqP (getPreviousEpoch state) = .ok set := by
+            intro pq set read
+            rw [Run.setsKept_of_same_epoch toZ zEpoch pqT pq, prevZP] at read
+            rw [Run.setsKept_of_same_epoch tailP (callEpoch.trans boundaryEpoch.symm) pqT pqP]
+            exact read
+          have bound := (processRewardsAndPenalties_balance_le_of_inactivityUpdates altairZ
+            withinJ
+            (fun pq set read index member w found => by
+              have active := wellFormedZ.active pq _ set (readZ pq set read) index member w
+                (by rw [← Jvalidators]; exact found)
+              rwa [prevJ])
+            scoredEq rewardedOk v.toNat insideJ (scale := scale)
+            (fun pq set read hit => by
+              obtain ⟨nodup, -⟩ := wellFormedZ.orbit pq (readZ pq set read)
+              have scaled := orbit pqP set (readP pq set (readZ pq set read))
+              -- No repeats: at most one orbit entry names the voter.
+              have once : set.orbit.data.toList.countP (·.toNat == v.toNat) ≤ 1 := by
+                refine Nat.le_trans ?_ (List.nodup_iff_count_le_one.mp nodup v.toNat.toUInt64)
+                refine List.countP_mono_left fun index _ named => ?_
+                rw [beq_iff_eq] at named
+                subst named
+                simp
+              exact ⟨by omega, scaled⟩)
+            (base := base v.toNat) baseRead).2
+          simpa only [pqP, pqZ, ↓reduceIte] using bound
         rw [effJ, balJ] at bound
         have scoreJ :
             (((justified.inactivityScores altairZ).data[v.toNat]?).map (·.toNat)).getD 0 =
@@ -3284,8 +3353,11 @@ theorem effectiveFall_le
           (fun t reward tOk => baseRead t reward
             (by rw [getBaseRewardTotal_of_lt_pq earlyZ]; exact tOk))
         rw [balJ] at bound
-        have pick : (if .altair ≤ P.fork then base v.toNat else 3 * base v.toNat) =
-            3 * base v.toNat := by simp only [altairP, ↓reduceIte]
+        have pick : (if .pq ≤ P.fork then base v.toNat * max 1 scale
+          else if .altair ≤ P.fork then base v.toNat else 3 * base v.toNat) =
+            3 * base v.toNat := by
+          simp only [show ¬ Fork.pq ≤ P.fork from fun pq => altairP (Nat.le_trans (by decide) pq),
+            altairP, ↓reduceIte]
         rw [pick]
         rcases chargeCases with zero | ⟨delayJ, delayOk, long, chargeLe⟩
         · subst zero
@@ -3346,7 +3418,8 @@ theorem effectiveFall_le
         (min (actual v.toNat - syncP v.toNat) (effective v.toNat) -
           (partials v.toNat + penalty v.toNat)) := rfl
     have penaltyEq : penalty v.toNat =
-        ((if .altair ≤ P.fork then base v.toNat else 3 * base v.toNat) + inactivity v.toNat) +
+        ((if .pq ≤ P.fork then base v.toNat * max 1 scale
+          else if .altair ≤ P.fork then base v.toNat else 3 * base v.toNat) + inactivity v.toNat) +
           slots * sync v.toNat := rfl
     have syncPEq : syncP v.toNat = n * sync v.toNat := rfl
     have actualEq : actual v.toNat = actualBalanceAt P v.toNat := rfl
@@ -3370,7 +3443,8 @@ theorem effectiveFall_le
       exact Nat.mul_le_mul_right _ counted
     have increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat := bands.1
     -- From Altair the base penalty is at most one base reward, and before it at most three.
-    generalize (if .altair ≤ P.fork then base v.toNat else 3 * base v.toNat) = pv at penaltyBound ⊢
+    generalize (if .pq ≤ P.fork then base v.toNat * max 1 scale
+          else if .altair ≤ P.fork then base v.toNat else 3 * base v.toNat) = pv at penaltyBound ⊢
     -- The balance after the rewards is at least the balance that the fall reads, lowered.
     generalize hLow : min (actualBalanceAt T v.toNat) EB - (partials v.toNat +
       ((pv + inactivity v.toNat) + slots * sync v.toNat)) = lowTrue
