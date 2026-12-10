@@ -233,4 +233,21 @@ theorem Store.Reachable.attestingSetsSized_of_blockState {checks : SignatureChec
     AttestingSetsSized config state :=
   (reachable.nonempty_run_of_blockState imported early held).some.attestingSetsSized anchorSized
 
+/-- For a store of the last fork, such as PQ, no upgrade is ever due, so its held block states are
+sized whenever its anchor is. An anchor that a run reaches from before PQ is sized
+(`Run.attestingSetsSized_of_lt`), since that run's upgrade to PQ writes sized sets
+(`upgradeToPq_sized`). -/
+theorem Store.Reachable.attestingSetsSized_of_blockState_of_last {checks : SignatureChecks}
+    {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
+    (reachable : Store.Reachable config anchorState anchorBlock store)
+    (imported : store.BlockStatesFromParents config (· = checks) anchorState anchorBlock)
+    (last : config.nextFork fork = none) (anchorSized : AttestingSetsSized config anchorState)
+    ⦃root : Root⦄ ⦃state : BeaconState preset fork⦄ (held : store.blockStates[root]? = some state) :
+    AttestingSetsSized config state :=
+  reachable.attestingSetsSized_of_blockState imported
+    (fun next scheduled => by rw [last] at scheduled; cases scheduled) anchorSized held
+
+/-- From PQ, a store's config schedules no further fork. -/
+theorem Config.nextFork_pq (config : Config) : config.nextFork .pq = none := rfl
+
 end EthLib.Consensus
