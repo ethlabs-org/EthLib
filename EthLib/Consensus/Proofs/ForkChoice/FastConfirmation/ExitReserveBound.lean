@@ -11,6 +11,7 @@ import Mathlib.Algebra.Order.BigOperators.Group.List
 import Batteries.Data.UInt
 import EthLib.Consensus.Proofs.Transition.ValidatorStep
 import EthLib.Consensus.Proofs.Transition.Totality.Rewards
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 
 /-!
 # A numeric bound on the near exit reserve
@@ -332,8 +333,7 @@ theorem effectiveBalance_le_capMaxAt {checks : SignatureChecks} {g y : ForkedBea
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
     (run : Run config checks g y) {v : Validator} (member : v ∈ y.state.validators.data) :
     v.effectiveBalance.toNat ≤ (capMaxAt preset y.fork).toNat :=
-  UInt64.le_iff_toNat_le.mp (UInt64.le_trans (run.effectiveBalance_capped genesis caps v member)
-    (withdrawalMaxEffectiveBalance_le_capMaxAt caps y.fork v))
+  UInt64.le_iff_toNat_le.mp (run.effectiveBalance_capped genesis caps v member)
 
 /-- Every departure charge of a run from genesis is at most the largest cap of its last fork. -/
 theorem charge_amount_le {checks : SignatureChecks} {g y : ForkedBeaconState preset}
@@ -363,15 +363,14 @@ theorem charge_amount_le {checks : SignatureChecks} {g y : ForkedBeaconState pre
 
 /-! ## The validators of the reserve -/
 
-/-- The active validators of the source whose exit, or from PQ whose first record, ends within
-`epochs` epochs: the set whose stake is `exitReserveWithin`. -/
+/-- The voters of the source with an assigned exit after the current epoch and within `epochs`
+epochs: the set whose stake is `exitReserveWithin`. -/
 def exitWindow {fork : Fork} (source : BeaconState preset fork) (epochs : ℕ) :
     Finset ValidatorIndex :=
-  {v ∈ activeVoters source | ((source.validators.data[v.toNat]?).any fun validator =>
-    validator.exitEpoch.toNat ≤ (getCurrentEpoch source).toNat + epochs) ||
-    if pq : .pq ≤ fork then (getAttesterRecord? source pq v).any fun record =>
-      record.attesterExitEpoch.toNat ≤ (getCurrentEpoch source).toNat + epochs
-    else false}
+  {v ∈ activeVoters source | (source.validators.data[v.toNat]?).any fun validator =>
+    validator.exitEpoch != FAR_FUTURE_EPOCH &&
+      decide ((getCurrentEpoch source).toNat < validator.exitEpoch.toNat) &&
+      decide (validator.exitEpoch.toNat ≤ (getCurrentEpoch source).toNat + epochs)}
 
 /-- The number of validators in the near exit reserve of the source. -/
 def exitCountWithin {fork : Fork} (source : BeaconState preset fork) (epochs : ℕ) : ℕ :=
@@ -394,12 +393,8 @@ theorem active_of_attestingAtFork {fork : Fork} {state : BeaconState preset fork
     exact foundW ▸ active
   · rwa [isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)] at attesting
 
-/-- A validator of the window is active at the source, and leaves within the window in one of two
-ways.
-
-Either its exit epoch is at most the window's end, or, from PQ, its first attester record ends
-after the source's epoch and at most at the window's end. The first is read as a departure
-charge, and the second as a handover charge. -/
+/-- A validator of the window is active at the source, and its exit epoch is at most the window's
+end. -/
 theorem mem_exitWindow {fork : Fork} {source : BeaconState preset fork} {epochs : ℕ}
     (indexable : source.RegistryIndexable) {v : ValidatorIndex}
     (member : v ∈ exitWindow source epochs) :
@@ -407,11 +402,7 @@ theorem mem_exitWindow {fork : Fork} {source : BeaconState preset fork} {epochs 
       validator.activationEpoch.toNat ≤ (getCurrentEpoch source).toNat ∧
       (getCurrentEpoch source).toNat < validator.exitEpoch.toNat ∧
       balanceAt source v.toNat = validator.effectiveBalance.toNat ∧
-      (validator.exitEpoch.toNat ≤ (getCurrentEpoch source).toNat + epochs ∨
-        ∃ (pq : .pq ≤ fork) (record : AttesterRecord),
-          getAttesterRecord? source pq v = some record ∧
-          (getCurrentEpoch source).toNat < record.attesterExitEpoch.toNat ∧
-          record.attesterExitEpoch.toNat ≤ (getCurrentEpoch source).toNat + epochs) := by
+      validator.exitEpoch.toNat ≤ (getCurrentEpoch source).toNat + epochs := by
   simp only [exitWindow, Finset.mem_filter] at member
   obtain ⟨active, due⟩ := member
   unfold activeVoters at active
@@ -421,21 +412,8 @@ theorem mem_exitWindow {fork : Fork} {source : BeaconState preset fork} {epochs 
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq,
     UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le] at current
   refine ⟨validator, found, current.1, current.2, by simp [balanceAt, found], ?_⟩
-  simp only [found, Option.any_some, Bool.or_eq_true, decide_eq_true_eq] at due
-  rcases due with due | due
-  · exact .inl due
-  · split at due
-    · rename_i pq
-      cases record : getAttesterRecord? source pq v with
-      | none => simp [record] at due
-      | some r =>
-        simp only [record, Option.any_some, decide_eq_true_eq] at due
-        simp only [isAttestingAtFork, pq, ↓reduceDIte] at attesting
-        obtain ⟨r', _, read, -, -, -, later⟩ := (isAttestingValidator_eq_true_iff pq).mp attesting
-        rw [record, Option.some.injEq] at read
-        subst read
-        exact .inr ⟨pq, r, record, UInt64.lt_iff_toNat_lt.mp later, due⟩
-    · cases due
+  simp only [found, Option.any_some, Bool.and_eq_true, decide_eq_true_eq] at due
+  exact due.2
 
 /-! ## The bound -/
 
@@ -469,7 +447,8 @@ private theorem exit_kept {g x y : ForkedBeaconState preset}
     current.exitEpoch = old.exitEpoch := by
   by_cases pq : Fork.pq ≤ y.fork
   · have reached := UInt64.le_iff_toNat_le.mp ((pre.append tail).pqForkEpoch_le genesis pq)
-    obtain ⟨later, read, life⟩ := tail.registryLifecycleTo.validators i old before
+    obtain ⟨later, read, life⟩ :=
+      (tail.registryLifecycleTo_of_genesis pre genesis).validators i old before
     obtain rfl := Option.some.inj (read.symm.trans after)
     rcases life.exitEpoch assigned with same | ⟨-, lowered⟩
     · exact same
@@ -569,7 +548,8 @@ private theorem genesis_noExits {g : ForkedBeaconState preset}
       rw [same] at found
       exact before i v found
     · exact absurd electra (Nat.not_le_of_lt early)
-    · rcases applyPendingDeposit_cases pending with same | ⟨_, raised⟩ | ⟨-, added, add, rest⟩
+    · rcases applyPendingDeposit_cases_of_lt_pq (Nat.lt_trans early (by decide)) pending with
+        same | ⟨_, raised⟩ | ⟨-, add⟩
       · intro i v found
         rw [same] at found
         exact before i v found
@@ -577,15 +557,11 @@ private theorem genesis_noExits {g : ForkedBeaconState preset}
         rw [increaseBalance_validators raised] at found
         exact before i v found
       · intro i v found
-        -- A registration of PQ data writes no validator.
-        rcases rest with same | ⟨_, _, -, same⟩ <;> rw [same] at found
-        all_goals
-          change added.validators.data[i]? = some v at found
-          rw [addValidatorToRegistry_validators_eq_push add, Array.getElem?_push] at found
-          split at found
-          · cases found
-            rfl
-          · exact before i v found
+        rw [addValidatorToRegistry_validators_eq_push add, Array.getElem?_push] at found
+        split at found
+        · cases found
+          rfl
+        · exact before i v found
   have two : NoExits activated := by
     refine foldlM_ok_invariant (fun s => NoExits s) (fun a _ b before computed => ?_) one
       activatedOk
@@ -624,10 +600,6 @@ private theorem processEpoch_size_beforeElectra {f : Fork} {s t : BeaconState pr
   case pendingDeposits =>
     have noElectra : ¬ Fork.pectra ≤ f := Nat.not_le_of_lt early
     simp only [EpochStage.Edge, noElectra, ↓reduceDIte] at edge
-    rw [edge]
-  -- Before PQ the seat pass keeps the state.
-  case seats =>
-    simp only [EpochStage.Edge, notPq, ↓reduceDIte] at edge
     rw [edge]
   all_goals
     exact congrArg (·.data.size) (edge.validators_eq ⟨nofun, nofun, nofun,
@@ -741,28 +713,44 @@ private theorem exits_of_data {f g : Fork} {s : BeaconState preset f} {t : Beaco
       ∃ v, s.validators.data[i]? = some v ∧ w.exitEpoch = v.exitEpoch :=
   fun _ w found => ⟨w, same ▸ found, rfl⟩
 
-/-- A pending deposit keeps the slot and every exit. A validator it appends has no exit. -/
+/-- A pending deposit keeps the slot and every exit.
+
+A validator it appends has no exit, or, from PQ when it may not enter, the current epoch. -/
 private theorem applyPendingDeposit_exits {f : Fork} {s t : BeaconState preset f}
     {d : PendingDeposit} (ok : applyPendingDeposit config checks s d = .ok t) :
     t.slot = s.slot ∧ ∀ (i : ℕ) (w : Validator), t.validators.data[i]? = some w →
       (∃ v, s.validators.data[i]? = some v ∧ w.exitEpoch = v.exitEpoch) ∨
-        (s.validators.data.size ≤ i ∧ w.exitEpoch = FAR_FUTURE_EPOCH) := by
-  rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ | ⟨-, added, add, rest⟩
+        (s.validators.data.size ≤ i ∧
+          (w.exitEpoch = FAR_FUTURE_EPOCH ∨ w.exitEpoch = getCurrentEpoch s)) := by
+  rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
+    ⟨-, added, add, same | ⟨_, _, -, same⟩ | ⟨index, validator, _, -, position, read, -, written⟩⟩
   · exact ⟨rfl, fun i w read => .inl ⟨w, read, rfl⟩⟩
   · obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
     exact ⟨rfl, fun i w read => .inl ⟨w, read, rfl⟩⟩
-  have pushed := addValidatorToRegistry_validators_eq_push add
-  have addSlot := addValidatorToRegistry_slot add
+  all_goals have pushed := addValidatorToRegistry_validators_eq_push add
+  all_goals have addSlot := addValidatorToRegistry_slot add
   -- A registration of PQ data writes neither the registry nor the slot.
-  rcases rest with same | ⟨_, _, -, same⟩ <;> rw [same]
+  rotate_left 2
+  · -- From PQ a new validator that may not enter exits at the current epoch of `added`.
+    have after := (exitAtOnce_spec add position read written).1
+    obtain ⟨_, rfl⟩ := setValidator_ok written
+    refine ⟨addSlot, fun i w found => ?_⟩
+    change (added.putValidator _ _ _).validators.data[i]? = some w at found
+    rw [after, Array.getElem?_push] at found
+    split at found
+    · cases found
+      refine .inr ⟨by omega, .inr ?_⟩
+      simp only [getCurrentEpoch, addSlot]
+    · exact .inl ⟨w, found, rfl⟩
   all_goals
+    rw [same]
     refine ⟨addSlot, fun i w read => ?_⟩
     change added.validators.data[i]? = some w at read
     rw [pushed, Array.getElem?_push] at read
     split at read
     · rename_i at_
       cases read
-      exact .inr ⟨by omega, by simp [getValidatorFromDeposit]⟩
+      exact .inr ⟨by omega, .inl (by simp [getValidatorFromDeposit])⟩
     · exact .inl ⟨w, read, rfl⟩
 
 /-- From PQ, the pending deposits of an epoch keep every exit, and append validators with no
@@ -780,75 +768,35 @@ private theorem pendingDepositsPq_exits {f : Fork} {s t : BeaconState preset f}
       (fun u _ u' ⟨slot, bound⟩ step => ?_) ⟨rfl, holds⟩ run.applies
     obtain ⟨slot', exits⟩ := applyPendingDeposit_exits step
     refine ⟨slot'.trans slot, fun i w le read => ?_⟩
-    rcases exits i w read with ⟨v, found, same⟩ | ⟨-, far⟩
+    rcases exits i w read with ⟨v, found, same⟩ | ⟨-, far | current⟩
     · rw [same]; exact bound i v le found
     · exact .inl far
+    · -- The exit at once is at the current epoch of `u`, which keeps the slot of `s`.
+      refine .inr (Nat.le_of_eq ?_)
+      rw [current]
+      simp only [getCurrentEpoch, slot]
   exact kept.2
 
-/-- A seat booking keeps every exit. -/
-private theorem seatBooked_exits {f : Fork} {bound : ℕ} {s t : BeaconState preset f}
-    (seats : SeatBooked bound s t) :
-    ∀ (i : ℕ) (w : Validator), t.validators.data[i]? = some w →
-      ∃ v, s.validators.data[i]? = some v ∧ w.exitEpoch = v.exitEpoch := by
-  intro i w read
-  have inside : i < s.validators.data.size := by
-    rw [← seats.2.1]
-    exact (Array.getElem?_eq_some_iff.mp read).1
-  obtain ⟨w', read', same, -⟩ := seats.2.2 i _ (Array.getElem?_eq_getElem inside)
-  rw [read] at read'
-  cases read'
-  refine ⟨_, Array.getElem?_eq_getElem inside, ?_⟩
-  rw [← same]
-
-/-- The exits of unseated entrants keep the bound: each new exit is the current epoch. -/
-private theorem exitUnseatedEntrants_appendedExits {f : Fork} {pq : .pq ≤ f} {n : ℕ} {e : Epoch}
-    {s t : BeaconState preset f} (computed : exitUnseatedEntrants config s pq = .ok t)
-    (epoch : getCurrentEpoch s = e) (holds : AppendedExits n e s) : AppendedExits n e t := by
-  unfold exitUnseatedEntrants at computed
-  refine foldlM_ok_invariant (fun u => AppendedExits n e u)
-    (fun acc position next held step => ?_) holds computed
-  obtain ⟨v, -, step⟩ := bind_ok_iff.mp step
-  -- The exit of one position, at the current epoch.
-  have exit : ∀ (w : Epoch) (u : BeaconState preset f),
-      acc.setValidatorAt position
-          { v with exitEpoch := getCurrentEpoch s, withdrawableEpoch := w } = .ok u →
-        AppendedExits n e u := by
-    intro w u set
-    obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
-    intro i x le read
-    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
-      Array.getElem?_set] at read
-    split at read
-    · cases read
-      exact .inr (by rw [← epoch])
-    · exact held i x le read
-  simp only [bind, Except.bind, pure, Except.pure] at step
-  repeat' split at step
-  all_goals first
-    | (cases step; exact held)
-    | exact exit _ _ step
-    | cases step
-
 /-- From PQ, an epoch appends validators only in its pending deposits, with no exit or with the
-exit at the current epoch, and keeps their exits after. -/
+exit at the current epoch, and keeps their exits after.
+
+The attesting set update writes no validator. -/
 private theorem processEpoch_exits_pq {f : Fork} {s t : BeaconState preset f}
     (pq : .pq ≤ f) (ok : processEpoch config checks s = .ok t) :
     AppendedExits s.validators.data.size (getCurrentEpoch s) t := by
   obtain ⟨run⟩ := EpochTrace.through_payments (processEpoch_trace ok)
   match run with
-  | { justified, justifiedOk, scored, scoredOk, rewarded, rewardedOk, reserved, reservedOk,
+  | { justified, justifiedOk, scored, scoredOk, rewarded, rewardedOk,
       registered, registeredOk, slashed, slashedOk, reset, resetOk, deposited, depositedOk,
-      consolidated,
-      consolidatedOk, seated, seatedOk, paid, paidOk, settled, settledOk := between, updated,
-      updatedOk,
-      laterOk := rest, .. } => ?_
+      consolidated, consolidatedOk, paid, paidOk, settled, settledOk := between, updated,
+      updatedOk, laterOk := rest, .. } => ?_
   have electra : .pectra ≤ f := Nat.le_trans (by decide) pq
   have keeps {k : EpochStage} {a b : BeaconState preset f}
       (other : k ≠ .registry ∧ k ≠ .pendingDeposits ∧ k ≠ .effectiveBalances ∧
         (.pq ≤ f → k ≠ .pendingConsolidations))
-      (computed : EpochStage.action config checks k a = .ok b) (seats : k ≠ .seats := by decide) :
+      (computed : EpochStage.action config checks k a = .ok b) :
       b.validators = a.validators :=
-    (EpochStage.action_cases.mp computed).validators_eq other fun _ => seats
+    (EpochStage.action_cases.mp computed).validators_eq other
   have none4 : ∀ k : EpochStage, k ≠ .registry → k ≠ .pendingDeposits →
       k ≠ .effectiveBalances → k ≠ .pendingConsolidations →
       (k ≠ .registry ∧ k ≠ .pendingDeposits ∧ k ≠ .effectiveBalances ∧
@@ -857,17 +805,15 @@ private theorem processEpoch_exits_pq {f : Fork} {s t : BeaconState preset f}
   have one := keeps (none4 .justification nofun nofun nofun nofun) justifiedOk
   have two := keeps (none4 .inactivity nofun nofun nofun nofun) scoredOk
   have three := keeps (none4 .rewards nofun nofun nofun nofun) rewardedOk
-  have four := keeps (none4 .reserveRewards nofun nofun nofun nofun) reservedOk
   have five := (sameSizes_processRegistryUpdates (EpochStage.action_cases.mp registeredOk)).1
   have six := keeps (none4 .slashings nofun nofun nofun nofun) slashedOk
   have seven := keeps (none4 .eth1Reset nofun nofun nofun nofun) resetOk
   have size : reset.validators.data.size = s.validators.data.size := by
-    rw [seven, six, five, four, three, two, one]
+    rw [seven, six, five, three, two, one]
   have slotEq : reset.slot = s.slot := by
     rw [(EpochStage.action_cases.mp resetOk).slot_eq,
       (EpochStage.action_cases.mp slashedOk).slot_eq,
       (EpochStage.action_cases.mp registeredOk).slot_eq,
-      (EpochStage.action_cases.mp reservedOk).slot_eq,
       (EpochStage.action_cases.mp rewardedOk).slot_eq,
       (EpochStage.action_cases.mp scoredOk).slot_eq,
       (EpochStage.action_cases.mp justifiedOk).slot_eq]
@@ -895,22 +841,8 @@ private theorem processEpoch_exits_pq {f : Fork} {s t : BeaconState preset f}
       rw [found] at same
       simp only [Option.map_some, Option.some.injEq] at same
       exact ⟨v, rfl, by simpa using congrArg Validator.exitEpoch same⟩
-  -- The seat pass: the prune and the seat updates keep every exit, and an unseated entrant exits
-  -- at the current epoch.
-  have atSeated : AppendedExits s.validators.data.size (getCurrentEpoch s) seated := by
-    have edge := EpochStage.action_cases.mp seatedOk
-    simp only [EpochStage.Edge, pq, ↓reduceDIte] at edge
-    obtain ⟨pruned, booked, prunedOk, bookedOk, exitedOk⟩ := edge
-    obtain ⟨records, rfl⟩ := pruneAttesterRecords_eq prunedOk
-    have seats := processSeatUpdates_seatBooked bookedOk
-    have atBooked : AppendedExits s.validators.data.size (getCurrentEpoch s) booked :=
-      atConsolidated.of_exits (seatBooked_exits seats)
-    have epochEq : getCurrentEpoch booked = getCurrentEpoch s := by
-      simp only [getCurrentEpoch, seats.1, (EpochStage.action_cases.mp consolidatedOk).slot_eq,
-        (EpochStage.action_cases.mp depositedOk).slot_eq, slotEq]
-    exact exitUnseatedEntrants_appendedExits exitedOk epochEq atBooked
   have atSettled : AppendedExits s.validators.data.size (getCurrentEpoch s) settled :=
-    atSeated.of_exits (exits_of_data (congrArg (·.data)
+    atConsolidated.of_exits (exits_of_data (congrArg (·.data)
       ((EpochTrace.records (by decide) between).1.trans
         (keeps (none4 .payments nofun nofun nofun nofun) paidOk))))
   have atUpdated : AppendedExits s.validators.data.size (getCurrentEpoch s) updated := by
@@ -1020,27 +952,38 @@ private theorem Step.appended_exits {m n : ForkedBeaconState preset}
             fun late => ?_, fun reached => ?_⟩
           · exact fun i v large found => preFar (Nat.lt_trans post.property late) i v large
               (by rw [← upgradeNext_validators_of_electra preElectra next late]; exact found)
-          · obtain ⟨state, rfl, computed⟩ := upgradeNext_validators_of_pq next reached
+          · obtain ⟨state, merged, rfl, mergeOk, computed⟩ :=
+              upgradeNext_validators_of_pq next reached
             have stateFar := preFar (show Fork.hegota < .pq by decide)
+            -- The merge keeps each exit or sets the upgrade epoch.
+            obtain ⟨sizeMerged, -, keeps⟩ := mergeConsolidationRegistrations_positions mergeOk
+            have mergedEpoch := mergeConsolidationRegistrations_epoch mergeOk
             obtain ⟨sizeEq, each⟩ := computeValidators_spec computed
             have epochEq : getCurrentEpoch post.val.state = getCurrentEpoch state := by
               simp only [getCurrentEpoch, slot']
             rw [epochEq]
             intro i w large found
             have inside := (Array.getElem?_eq_some_iff.mp found).1
+            have insideMerged : i < merged.validators.data.size := by omega
             have insidePre : i < state.validators.data.size := by omega
             have old := stateFar i _ large (Array.getElem?_eq_getElem insidePre)
-            have written := upgradePqValidator_eq (each i insidePre inside)
+            obtain ⟨m, mFound, keep⟩ := keeps i _ (Array.getElem?_eq_getElem insidePre)
+            have mExit : m.exitEpoch = FAR_FUTURE_EPOCH ∨
+                m.exitEpoch.toNat ≤ (getCurrentEpoch state).toNat := by
+              rcases keep.2.2.2.2.2.1 with ⟨same, -⟩ | ⟨atEpoch, -⟩
+              · exact .inl (same.trans old)
+              · exact .inr (by rw [atEpoch])
+            obtain rfl : merged.validators.data[i] = m :=
+              Option.some.inj ((Array.getElem?_eq_getElem insideMerged).symm.trans mFound)
+            have written := upgradePqValidator_eq (each i insideMerged inside)
             obtain ⟨_, rfl⟩ := Array.getElem?_eq_some_iff.mp found
             rw [written]
             split
-            · split <;> exact .inl old
-            · split
-              · exact .inl old
-              · right
-                simp only [old]
-                rw [UInt64.toNat_min]
-                exact Nat.min_le_right _ _)
+            · exact mExit
+            · right
+              simp only
+              rw [UInt64.toNat_min, mergedEpoch]
+              exact Nat.min_le_right _ _)
         ⟨rfl, electra, fun _ => far, fun reached => absurd reached mPq⟩ upgrades
       exact held.2.2.2 nPq
 
@@ -1054,7 +997,6 @@ private theorem Run.charge_of_appended {g x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (i : ℕ)
     (absent : x.state.validators.data.size ≤ i) (v : Validator)
     (found : y.state.validators.data[i]? = some v)
-    (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH)
     (active : (getCurrentEpoch y.state).toNat < v.exitEpoch.toNat)
     (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     ∃ c ∈ tail.departureCharges, c.index = i ∧ c.epoch = v.exitEpoch.toNat := by
@@ -1066,15 +1008,14 @@ private theorem Run.charge_of_appended {g x y : ForkedBeaconState preset}
   have yEpoch := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps post.chainSteps)
   rcases Step.appended_exits step electraM i _ (Nat.le_of_not_lt missing) read with far | low
   · obtain ⟨c, member, index, epoch⟩ :=
-      post.departure_charge_of_assigned i _ v read found far assigned
+      departure_charge_of_assigned_lowered post i _ v read found far assigned
     refine ⟨c, by rw [Run.departureCharges_append]; exact List.mem_append_right _ member, index,
-      epoch.resolve_right fun ⟨pq, unqueued⟩ => ?_⟩
-    rcases unqueued with pending | atFork
-    · exact activated pending
-    · have reached := UInt64.le_iff_toNat_le.mp
-        (((pre.append (front.snoc step)).append post).pqForkEpoch_le genesis pq)
-      rw [atFork] at active
-      omega
+      epoch.resolve_right fun ⟨pq, atFork⟩ => ?_⟩
+    -- An exit outside the queue is at the PQ fork epoch, which the active validator has passed.
+    have reached := UInt64.le_iff_toNat_le.mp
+      (((pre.append (front.snoc step)).append post).pqForkEpoch_le genesis pq)
+    rw [atFork] at active
+    omega
   · have kept := exit_kept genesis (pre.append (front.snoc step)) post i _ v read
       (fun far => by
         have := (FAR_FUTURE_EPOCH).toNat_lt
@@ -1089,14 +1030,8 @@ private theorem Run.charge_of_appended {g x y : ForkedBeaconState preset}
     omega
 
 
-/-- The handover charges of two runs in turn are those of the first, then the second. -/
-private theorem handoverCharges_append {a b d : ForkedBeaconState preset}
-    (one : Run config checks a b) (two : Run config checks b d) :
-    (one.append two).handoverCharges = one.handoverCharges ++ two.handoverCharges := by
-  induction two with
-  | nil => simp [Run.append, Run.handoverCharges]
-  | snoc two step ih => simp only [Run.append, Run.handoverCharges, ih, List.append_assoc]
-
+-- `booked` keeps its name so that existing readers keep their arguments, named ones included.
+set_option linter.unusedVariables false in
 /-- From Electra, the near exit reserve of a state reached from genesis fits
 `exitReserveBoundWithin` and two further terms.
 
@@ -1108,11 +1043,13 @@ takes its churn from the state that opened it, at least `MAX_SEED_LOOKAHEAD + 1`
 If mass exits lower the total after that state, the stake that lands in the epoch can exceed the
 source's own churn. That case is reasoned from the specification, not checked.
 
-From PQ the window also holds the seat holders whose first attester record ends in it. Each
-leaves at the epoch its replacer books in the consolidation queue, and weighs at most that
-booking, so the consolidation churn of `exitReserveBoundWithin` covers it. The exits that PQ
-writes without the queue, by the upgrade and to unseated entrants, are at most the current epoch,
-so they are never in the window.
+From PQ every exit of the window also goes through a queue.
+
+The attesting set update pays core entry from `coreEntryBalance` and writes no validator, so a
+validator that leaves the core takes no exit.
+
+The exits that PQ writes without the queue, by the upgrade and to a new validator that may not
+enter, are at most the current epoch, so they are never in the window.
 
 `ForkEpochsSeparated` keeps the crossing into Electra before PQ. A slot that upgrades to both
 Electra and PQ is cut: the order of the fork epochs allows it, but no planned network does it.
@@ -1124,7 +1061,7 @@ The further terms:
   `cohortCap size` is 15 for a registry of 983040 to 1048575 validators, so three epochs add
   about 3 × 15 × 32 ETH = 1440 ETH. Separately, `exitReserveBoundWithin` over three epochs is
   8929 ETH at a total `T` of 35.2M ETH.
-- Each validator of the window may have risen by `R` since its charge or its handover. `R` is an
+- Each validator of the window may have risen by `R` since its charge. `R` is an
   open input, not a proved law: an exiting validator still earns rewards, and a slashed member of
   the sync committee still earns sync rewards at Gloas, so the premise covers slashed exits too.
   The term charges every validator of the window, so it is loose. On mainnet with a short queue
@@ -1142,32 +1079,25 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
       (post : Run config checks x ⟨fork, source⟩), pre.append post = run → .pectra ≤ x.fork →
         ∀ total, getTotalActiveBalance x.state = .ok total → total.toNat ≤ T.toNat)
     -- From PQ, the end of the consolidation queue of every state of the run is below far.
+    --
+    -- On the ring no epoch books a consolidation, so the proof no longer reads it.
     (booked : ∀ {x : ForkedBeaconState preset} (pre : Run config checks g x)
       (post : Run config checks x ⟨fork, source⟩), pre.append post = run → ∀ pq : .pq ≤ x.fork,
         x.state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠ FAR_FUTURE_EPOCH)
-    -- A validator's effective balance at the source is at most its charge or handover plus `R`.
-    --
-    -- `risesHandover` is the handover form: a replaced seat holder that is active at the source,
-    -- and whose first record ends after the source's current epoch, has an effective balance at
-    -- the source of at most its effective balance at the handover plus `R`.
+    -- A validator's effective balance at the source is at most its charge plus `R`.
     (R : ℕ)
     (rises : ∀ charge ∈ run.departureCharges, balanceAt source charge.index ≤ charge.amount + R)
-    (risesHandover : ∀ handover ∈ run.handoverCharges,
-      (getCurrentEpoch source).toNat < handover.epoch →
-      (∃ validator, source.validators.data[handover.index]? = some validator ∧
-        isActiveValidator validator (getCurrentEpoch source) = true) →
-        balanceAt source handover.index ≤ handover.amount + R)
     -- The window ends before the far future epoch.
     (epochs : ℕ) (finite : (getCurrentEpoch source).toNat + epochs < FAR_FUTURE_EPOCH.toNat) :
     exitReserveWithin source epochs ≤ exitReserveBoundWithin config preset fork T epochs +
       epochs * max 1 (cohortCap config source.validators.data.size) *
-        preset.MAX_EFFECTIVE_BALANCE.toNat + R * exitCountWithin source epochs := by
+        preset.MAX_EFFECTIVE_BALANCE.toNat + R * exitCountWithin source epochs +
+      (if .pq ≤ fork then (capMaxAt preset fork).toNat + epochs * exitCapAt config preset T
+        else 0) := by
   classical
   have gBefore : g.fork < .pectra := Nat.lt_of_lt_of_le genesis.before (by decide)
   obtain ⟨u, xE, head, crossing, rest, uBefore, xElectra, split⟩ :=
     split_electra_crossing run gBefore electra
-  have indexable : source.RegistryIndexable :=
-    (Run.invariant genesis.invariant run).registryIndexable
   -- Electra started, so its fork epoch is finite, and it starts before PQ.
   have separate : config.ELECTRA_FORK_EPOCH < config.PQ_FORK_EPOCH := by
     rcases separated.2.1 with lt | far
@@ -1186,10 +1116,6 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
     intro charge member
     rw [← split, Run.departureCharges_append]
     exact List.mem_append_right _ member
-  have restHandovers : ∀ h ∈ rest.handoverCharges, h ∈ run.handoverCharges := by
-    intro h member
-    rw [← split, handoverCharges_append]
-    exact List.mem_append_right _ member
   set c := (getCurrentEpoch source).toNat
   have pqLe : ∀ pq : .pq ≤ fork, config.PQ_FORK_EPOCH.toNat ≤ c := fun pq =>
     UInt64.le_iff_toNat_le.mp (run.pqForkEpoch_le genesis pq)
@@ -1201,43 +1127,22 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
   unfold exitCountWithin
   rw [← Finset.card_filter_add_card_filter_not (s := W) (p := assignedAt)]
   have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-  -- The facts of a validator of the window.
+  -- The facts of a validator of the window, read from its exit alone.
+  --
+  -- From PQ its activity is not read: a member of an attesting set need not be active.
   have window : ∀ v ∈ W, ∃ validator, source.validators.data[v.toNat]? = some validator ∧
-      validator.activationEpoch ≠ FAR_FUTURE_EPOCH ∧ c < validator.exitEpoch.toNat ∧
+      c < validator.exitEpoch.toNat ∧
       balanceAt source v.toNat = validator.effectiveBalance.toNat ∧
       exitAt source v.toNat = validator.exitEpoch.toNat ∧
-      (validator.exitEpoch.toNat ≤ c + epochs ∨
-        ∃ (pq : .pq ≤ fork) (record : AttesterRecord),
-          getAttesterRecord? source pq v = some record ∧
-          c < record.attesterExitEpoch.toNat ∧ record.attesterExitEpoch.toNat ≤ c + epochs) := by
+      validator.exitEpoch.toNat ≤ c + epochs := by
     intro v member
-    obtain ⟨validator, found, activated, after, balance, due⟩ := mem_exitWindow indexable member
-    have := validator.exitEpoch.toNat_lt
-    refine ⟨validator, found, fun far => ?_, after, balance, by simp [exitAt, found], due⟩
-    rw [far] at activated
-    have : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-    have size : UInt64.size = 2 ^ 64 := rfl
-    omega
-  -- Every step of the run from PQ starts with well-formed records.
-  have records : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
-      rest.Contains step → ∀ pq : .pq ≤ a.fork, RecordsWellFormed config a.state pq := by
-    intro a b step member pq
-    obtain ⟨pre, post, same⟩ := input_split (restIn member)
-    exact Run.recordsWellFormed genesis.invariant (.inl (Nat.lt_trans genesis.before (by decide)))
-      pre pq
-      (booked pre post same pq)
-  -- Every step of the run starts within the cap of its effective balances.
-  have stepCapped {a b : ForkedBeaconState preset} {step : Step config checks a b}
-      (member : rest.Contains step) (j : ValidatorIndex) :
-      (effectiveAtIndex a.state j).toNat ≤ (capMaxAt preset fork).toNat := by
-    obtain ⟨pre, post, -⟩ := input_split (restIn member)
-    have mono := capMaxAt_mono caps (fork_le_of_chainSteps post.chainSteps)
-    unfold effectiveAtIndex
-    cases read : a.state.validators.data[j.toNat]? with
-    | none => simp
-    | some w =>
-      simpa using (effectiveBalance_le_capMaxAt genesis caps pre
-        (Array.mem_of_getElem? read)).trans mono
+    obtain ⟨-, due⟩ := Finset.mem_filter.mp member
+    cases found : source.validators.data[v.toNat]? with
+    | none => simp [found] at due
+    | some validator =>
+      simp only [found, Option.any_some, Bool.and_eq_true, decide_eq_true_eq] at due
+      exact ⟨validator, rfl, due.1.2, by simp [balanceAt, found], by simp [exitAt, found],
+        due.2⟩
   have electraLe := electra_le_capMaxAt caps electra
   have minLe := UInt64.le_iff_toNat_le.mp caps.compounding
   -- The validators assigned an exit by the first Electra state: the cohorts before Electra.
@@ -1279,7 +1184,7 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
         intro v member
         obtain ⟨member, at_e⟩ := Finset.mem_filter.mp member
         obtain ⟨inW, ⟨w, found, assigned⟩, -⟩ := Finset.mem_filter.mp member
-        obtain ⟨validator, sourceFound, -, after, -, exitEq, -⟩ := window v inW
+        obtain ⟨validator, sourceFound, after, -, exitEq, -⟩ := window v inW
         have kept := exit_kept genesis (head.snoc crossing) rest v.toNat w validator found
           assigned sourceFound after
         refine ⟨w, found, ?_, assigned⟩
@@ -1311,7 +1216,7 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
       rw [Finset.card_eq_sum_card_fiberwise (f := fun v => exitAt source v.toNat)
         (t := Finset.Ioc c (c + epochs)) (fun v member => by
           obtain ⟨inW, -, due⟩ := Finset.mem_filter.mp member
-          obtain ⟨validator, -, -, after, -, exitEq, -⟩ := window v inW
+          obtain ⟨validator, -, after, -, exitEq, -⟩ := window v inW
           simp only [Finset.coe_Ioc, Set.mem_Ioc]
           exact ⟨by omega, due⟩)]
       refine (Finset.sum_le_sum cohorts).trans ?_
@@ -1333,8 +1238,8 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
     obtain ⟨pre, post, same⟩ := input_split (restIn member)
     obtain ⟨preRest, -, -⟩ := input_split member
     exact totals pre post same (Nat.le_trans xElectra (fork_le_of_chainSteps preRest.chainSteps))
-  obtain ⟨exits, consolidations, matched, handed, ⟨_, _, exitTrace⟩,
-      ⟨_, _, consolidationTrace⟩, exitRates, consolidationRates⟩ :=
+  obtain ⟨exitsBefore, exitsAfter, consolidations, matched, exitCases, consolidationTrace, exitRates,
+      consolidationRates⟩ :=
     DirectSafety.Run.departureCallTraces_seats rest xElectra
       (consolidationCapAt config preset T) (exitCapAt config preset T)
       (fun _ member => by
@@ -1343,7 +1248,6 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
       (fun _ member _ computed => exitChurnLimit_le_exitCapAt order (stepTotals member) computed)
       (fun _ member _ _ computed =>
         consolidationChurnLimit_le_capAt order (stepTotals member) computed)
-      records
   -- The Electra upgrade opens each queue with at most its churn.
   obtain ⟨balance, exit, balanceOk, exitOk, exitCarry, consolidationCarry⟩ :=
     crossing_queueCarry crossing uBefore xElectra xEarly
@@ -1360,15 +1264,15 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
   have consolidationCarryLe : (xE.state.consolidationBalanceToConsume xElectra).toNat ≤
       consolidationCapAt config preset T :=
     consolidationCarry.trans (consolidationShare_le order xETotals balanceOk exitOk)
-  -- Each other validator of the window has a call of its own: its exit or its handover.
+  -- Each other validator of the window has a call of its own, for its exit.
   set B := W.filter (fun v => ¬ assignedAt v)
-  have pick : ∀ v ∈ B, ∃ x ∈ exits ++ consolidations,
+  have pick : ∀ v ∈ B, ∃ x ∈ exitsBefore ++ exitsAfter ++ consolidations,
       x.index = some v.toNat ∧ c < x.call.epoch.toNat ∧ x.call.epoch.toNat ≤ c + epochs ∧
       balanceAt source v.toNat ≤ x.call.amount.toNat + R ∧
       x.call.amount.toNat ≤ (capMaxAt preset fork).toNat := by
     intro v member
     obtain ⟨inW, unassigned⟩ := Finset.mem_filter.mp member
-    obtain ⟨validator, found, activated, after, balanceEq, exitEq, due⟩ := window v inW
+    obtain ⟨validator, found, after, balanceEq, exitEq, due⟩ := window v inW
     by_cases exitDue : validator.exitEpoch.toNat ≤ c + epochs
     · -- The validator exits in the window, through the exit or the consolidation queue.
       have finiteExit : validator.exitEpoch ≠ FAR_FUTURE_EPOCH := by
@@ -1382,18 +1286,17 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
           charge.index = v.toNat ∧ charge.epoch = validator.exitEpoch.toNat := by
         cases initial : xE.state.validators.data[v.toNat]? with
         | some w =>
-          obtain ⟨charge, charged, index, epoch⟩ := rest.departure_charge_of_assigned v.toNat w
-            validator initial found (unset w initial) finiteExit
-          refine ⟨charge, charged, index, epoch.resolve_right fun ⟨pq, unqueued⟩ => ?_⟩
-          rcases unqueued with far | atFork
-          · exact activated far
-          · have := pqLe pq
-            rw [atFork] at after
-            omega
+          obtain ⟨charge, charged, index, epoch⟩ := departure_charge_of_assigned_lowered rest
+            v.toNat w validator initial found (unset w initial) finiteExit
+          refine ⟨charge, charged, index, epoch.resolve_right fun ⟨pq, atFork⟩ => ?_⟩
+          -- An exit outside the queue is at the PQ fork epoch, at or before the source's.
+          have := pqLe pq
+          rw [atFork] at after
+          omega
         | none =>
           exact Run.charge_of_appended genesis (head.snoc crossing) rest xElectra v.toNat
             (Nat.not_lt.mp fun inside => by simp [Array.getElem?_eq_getElem inside] at initial)
-            validator found activated after finiteExit
+            validator found after finiteExit
       rcases matched charge charged with ⟨x, xIn, xIndex, xEpoch, xAmount⟩ | early
       · refine ⟨x, xIn, by rw [xIndex, index], by omega, by omega, ?_, ?_⟩
         · rw [xAmount, ← index]
@@ -1402,31 +1305,12 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
           exact charge_amount_le genesis caps run charge (restCharges charge charged)
       · simp only at early
         omega
-    · -- The validator's first record ends in the window, at a handover.
-      obtain ⟨pq, record, read, recordAfter, recordWithin⟩ := due.resolve_left exitDue
-      have finiteRecord : record.attesterExitEpoch ≠ FAR_FUTURE_EPOCH := by
-        intro far; rw [far] at recordWithin; omega
-      obtain ⟨handover, handedIn, index, epoch⟩ :=
-        DirectSafety.Run.handover_charge_of_finite rest xEarly pq records v record read
-          finiteRecord
-      obtain ⟨x, xIn, xIndex, xEpoch, xAmount, a, b, step, contained, j, cap⟩ :=
-        handed handover handedIn
-      have capped := stepCapped contained j
-      refine ⟨x, List.mem_append_right _ xIn, by rw [xIndex, index], by omega, by omega, ?_,
-        by omega⟩
-      -- The holder is in the window, so it is active at the source.
-      have active : ∃ validator, source.validators.data[handover.index]? = some validator ∧
-          isActiveValidator validator (getCurrentEpoch source) = true := by
-        obtain ⟨w, wFound, wActivated, wAfter, -⟩ := mem_exitWindow indexable inW
-        refine ⟨w, by rw [index]; exact wFound, ?_⟩
-        simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq,
-          UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le]
-        exact ⟨wActivated, wAfter⟩
-      have rose := risesHandover handover (restHandovers handover handedIn) (by omega) active
-      rw [index] at rose
-      omega
+    · -- From PQ a validator is in the window only by its exit, as before PQ.
+      exact absurd due exitDue
   have partB : ∑ v ∈ B, balanceAt source v.toNat ≤
-      exitReserveBoundWithin config preset fork T epochs + R * B.card := by
+      exitReserveBoundWithin config preset fork T epochs + R * B.card +
+        (if .pq ≤ fork then (capMaxAt preset fork).toNat + epochs * exitCapAt config preset T
+          else 0) := by
     by_cases emptyB : B = ∅
     · rw [emptyB]
       simp
@@ -1462,25 +1346,79 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
       refine List.mem_filter.mpr ⟨inXs v inS, ?_⟩
       simp only [member, decide_true, Bool.true_and, Bool.and_eq_true, decide_eq_true_eq]
       exact ⟨callAfter v (sub inS), callWithin v (sub inS)⟩
-    have split := Finset.sum_filter_add_sum_filter_not B (fun v => call v ∈ exits)
-      (fun v => (call v).call.amount.toNat)
-    have exitPart := queueSum exits exitTrace _ exitRates exitCarryLe
-      (B.filter fun v => call v ∈ exits) (Finset.filter_subset _ _)
-      (fun v member => (Finset.mem_filter.mp member).2)
+    -- The exit calls of each segment of the exit queue, and the consolidation calls.
+    let inBefore := fun v => call v ∈ exitsBefore
+    let inAfter := fun v => call v ∈ exitsAfter
+    have three : ∑ v ∈ B, (call v).call.amount.toNat =
+        ∑ v ∈ B.filter inBefore, (call v).call.amount.toNat +
+          ∑ v ∈ (B.filter fun v => ¬ inBefore v).filter inAfter, (call v).call.amount.toNat +
+          ∑ v ∈ (B.filter fun v => ¬ inBefore v).filter (fun v => ¬ inAfter v),
+            (call v).call.amount.toNat := by
+      rw [Nat.add_assoc, Finset.sum_filter_add_sum_filter_not (B.filter fun v => ¬ inBefore v),
+        Finset.sum_filter_add_sum_filter_not]
+    -- Before the cut the exit queue runs from the first Electra state.
+    have beforePart : ∑ v ∈ B.filter inBefore, (call v).call.amount.toNat ≤
+        (capMaxAt preset fork).toNat + epochs * exitCapAt config preset T := by
+      have rates : ∀ x ∈ exitsBefore, x.call.rate.toNat ≤ exitCapAt config preset T :=
+        fun x member => exitRates x (List.mem_append_left _ member)
+      have sub : B.filter inBefore ⊆ B := Finset.filter_subset _ _
+      have inXs : ∀ v ∈ B.filter inBefore, call v ∈ exitsBefore :=
+        fun v member => (Finset.mem_filter.mp member).2
+      rcases exitCases with ⟨-, -, trace⟩ | ⟨-, -, _, _, -, trace, -⟩
+      · exact queueSum exitsBefore trace _ rates exitCarryLe _ sub inXs
+      · exact queueSum exitsBefore trace _ rates exitCarryLe _ sub inXs
+    -- From PQ the upgrade restarts the exit queue once, at the cut, at the churn of its state.
+    have afterPart : ∑ v ∈ (B.filter fun v => ¬ inBefore v).filter inAfter,
+        (call v).call.amount.toNat ≤
+          if .pq ≤ fork then (capMaxAt preset fork).toNat + epochs * exitCapAt config preset T
+          else 0 := by
+      have sub : (B.filter fun v => ¬ inBefore v).filter inAfter ⊆ B :=
+        (Finset.filter_subset _ _).trans (Finset.filter_subset _ _)
+      have inXs : ∀ v ∈ (B.filter fun v => ¬ inBefore v).filter inAfter, call v ∈ exitsAfter :=
+        fun v member => (Finset.mem_filter.mp member).2
+      rcases exitCases with ⟨-, empty, -⟩ | ⟨-, pq, pre, post, upgrade, -, -, churn, trace⟩
+      · -- Without the upgrade to PQ, nothing follows a cut.
+        have none : (B.filter fun v => ¬ inBefore v).filter inAfter = ∅ := by
+          refine Finset.eq_empty_of_forall_notMem fun v member => ?_
+          have := inXs v member
+          rw [empty] at this
+          exact List.not_mem_nil this
+        rw [none, Finset.sum_empty]
+        exact Nat.zero_le _
+      · simp only at pq
+        rw [ite_eq_left pq]
+        -- The restarted state is a state of the run, so `T` bounds its total.
+        obtain ⟨u, w, step, contained, -, -, -, -, -, rfl⟩ := upgrade
+        obtain ⟨pre', post', same⟩ := Run.contains_split run step (restIn contained)
+        have postTotals := totals (pre'.snoc step) post' same.symm
+          (show Fork.pectra ≤ Fork.pq by decide)
+        have carry : (post.exitBalanceToConsume (by decide)).toNat ≤ exitCapAt config preset T :=
+          exitChurnLimit_le_exitCapAt order postTotals (by
+            simpa [exitChurnLimit, show Fork.glamsterdam ≤ Fork.pq from by decide] using churn)
+        exact queueSum exitsAfter trace _
+          (fun x member => exitRates x (List.mem_append_right _ member)) carry _ sub inXs
     have consolidationPart := queueSum consolidations consolidationTrace _ consolidationRates
-      consolidationCarryLe (B.filter fun v => ¬ call v ∈ exits) (Finset.filter_subset _ _)
+      consolidationCarryLe ((B.filter fun v => ¬ inBefore v).filter (fun v => ¬ inAfter v))
+      ((Finset.filter_subset _ _).trans (Finset.filter_subset _ _))
       (fun v member => by
-        obtain ⟨inB, notExit⟩ := Finset.mem_filter.mp member
+        obtain ⟨member, notAfter⟩ := Finset.mem_filter.mp member
+        obtain ⟨inB, notBefore⟩ := Finset.mem_filter.mp member
         rcases List.mem_append.mp (callIn v inB) with inExits | inConsolidations
-        · exact absurd inExits notExit
+        · rcases List.mem_append.mp inExits with inBefore' | inAfter'
+          · exact absurd inBefore' notBefore
+          · exact absurd inAfter' notAfter
         · exact inConsolidations)
     have rises := Finset.sum_le_sum (s := B) callRise
     rw [Finset.sum_add_distrib, Finset.sum_const_nat (fun _ _ => rfl), Nat.mul_comm B.card R]
       at rises
+    generalize (if .pq ≤ fork then (capMaxAt preset fork).toNat +
+      epochs * exitCapAt config preset T else 0) = restart at afterPart ⊢
     unfold exitReserveBoundWithin
-    simp only [exitCapAt, consolidationCapAt] at exitPart consolidationPart
+    simp only [exitCapAt, consolidationCapAt] at beforePart consolidationPart
     rw [Nat.mul_add]
     omega
+  generalize (if .pq ≤ fork then (capMaxAt preset fork).toNat +
+    epochs * exitCapAt config preset T else 0) = restart at partB ⊢
   rw [Nat.mul_add]
   omega
 
@@ -1494,10 +1432,11 @@ theorem exitCountWithin_le_size {fork : Fork} (source : BeaconState preset fork)
   rw [← Finset.card_image_of_injOn injective]
   refine (Finset.card_le_card fun j member => ?_).trans (Finset.card_range _).le
   obtain ⟨v, present, rfl⟩ := Finset.mem_image.mp member
-  have active := (Finset.mem_filter.mp present).1
-  unfold activeVoters at active
-  exact Finset.mem_range.mpr
-    (lt_size_of_mem_getActiveValidatorIndices (List.mem_toFinset.mp active))
+  -- A validator of the window has an exit, so it is in the registry.
+  have due := (Finset.mem_filter.mp present).2
+  cases found : source.validators.data[v.toNat]? with
+  | none => simp [found] at due
+  | some validator => exact Finset.mem_range.mpr (Array.getElem?_eq_some_iff.mp found).1
 
 /-- The pre-Electra churn grows with the registry. -/
 theorem cohortCap_mono {small large : ℕ} (le : small ≤ large) :
@@ -1569,17 +1508,16 @@ theorem Run.exitReserveWithin_le_of_runBounded {g : ForkedBeaconState preset} {f
         ∃ elapsed ≤ epochsMax, RunBounded config start budget elapsed x.state)
     (R : ℕ)
     (rises : ∀ charge ∈ run.departureCharges, balanceAt source charge.index ≤ charge.amount + R)
-    (risesHandover : ∀ handover ∈ run.handoverCharges,
-      (getCurrentEpoch source).toNat < handover.epoch →
-      (∃ validator, source.validators.data[handover.index]? = some validator ∧
-        isActiveValidator validator (getCurrentEpoch source) = true) →
-        balanceAt source handover.index ≤ handover.amount + R)
     (epochs : ℕ) (finite : (getCurrentEpoch source).toNat + epochs < FAR_FUTURE_EPOCH.toNat) :
     exitReserveWithin source epochs ≤
       exitReserveBoundWithin config preset fork
           (UInt64.ofNat (runTotalBound preset start budget epochsMax)) epochs +
         epochs * max 1 (cohortCap config start.load) * preset.MAX_EFFECTIVE_BALANCE.toNat +
-          R * start.load := by
+          R * start.load +
+      (if .pq ≤ fork then (capMaxAt preset fork).toNat +
+          epochs * exitCapAt config preset
+            (UInt64.ofNat (runTotalBound preset start budget epochsMax))
+        else 0) := by
   have fits : runTotalBound preset start budget epochsMax < 2 ^ 64 := by
     have := runTotalBound_le conditions
     have := conditions.tripled
@@ -1605,12 +1543,15 @@ theorem Run.exitReserveWithin_le_of_runBounded {g : ForkedBeaconState preset} {f
       rw [far] at queue
       have : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
       omega)
-    R rises risesHandover epochs finite
+    R rises epochs finite
   obtain ⟨elapsed, le, holds⟩ := bounded run .nil rfl electra
   have size : source.validators.data.size ≤ start.load := holds.size_le
   have cohort := Nat.mul_le_mul_right preset.MAX_EFFECTIVE_BALANCE.toNat
     (Nat.mul_le_mul_left epochs (max_le_max_left 1 (cohortCap_mono (config := config) size)))
   have count := Nat.mul_le_mul_left R ((exitCountWithin_le_size source epochs).trans size)
+  generalize (if .pq ≤ fork then (capMaxAt preset fork).toNat +
+    epochs * exitCapAt config preset (UInt64.ofNat (runTotalBound preset start budget epochsMax))
+      else 0) = restart at main ⊢
   omega
 
 end Bound

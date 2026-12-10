@@ -260,11 +260,18 @@ theorem nearExitKept_applyPendingDeposit {electra : .pectra ≤ fork}
   .of_stepKeeps (stepKeeps_applyPendingDeposit run)
     ((earliestLeLaws _).applyPendingDeposit run) fun _ => eligibleKept_applyPendingDeposit run
 
-/-- At PQ, a visit of the registry pass is in the relation.
+-- `pq` keeps its name so that existing readers keep their arguments, named ones included.
+set_option linter.unusedVariables false in
+/-- At PQ, a visit of the registry pass is in the relation, given a finalized epoch below FAR.
 
-Under Q the queue write reaches only a validator with no activation epoch. -/
+Under Q the queue write reaches only a validator with no activation epoch.
+
+The activation write reaches an inactive validator whose eligibility epoch is finalized.
+
+At a finalized epoch of FAR, `review/pq-ring-registry-q` breaks Q at this write. -/
 theorem nearExitKept_updateRegistryEntryElectra (pq : .pq ≤ fork) {electra : .pectra ≤ fork}
     {s t : BeaconState preset fork} {position : Nat}
+    (finalized : s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
     (step : updateRegistryEntryElectra config 0 s position = .ok t) :
     NearExitKept electra s t := by
   simp only [updateRegistryEntryElectra, bind_ok_iff, liftAccessor_ok] at step
@@ -283,19 +290,32 @@ theorem nearExitKept_updateRegistryEntryElectra (pq : .pq ≤ fork) {electra : .
     exact nearExitKept_initiateValidatorExit (liftAccessor_ok.mp exited)
   split at step
   · rename_i eligible
-    exact False.elim ((Nat.not_lt_of_ge pq)
-      (decide_eq_true_eq.mp (Bool.and_eq_true_iff.mp eligible).1))
+    simp only [Bool.and_eq_true, decide_eq_true_eq, isEligibleForActivation, beq_iff_eq]
+      at eligible
+    refine .setValidatorAt (getValidatorAt_eq_ok_iff.mp found) (liftAccessor_ok.mp step)
+      fun _ _ => ⟨fun _ far => finalized ?_, fun e _ was => ?_⟩
+    · -- Its eligibility epoch is at most the finalized epoch.
+      have low := eligible.1
+      change v.activationEligibilityEpoch = _ at far
+      rw [far] at low
+      exact UInt64.le_antisymm (by
+        have := s.finalizedCheckpoint.epoch.toNat_lt
+        rw [UInt64.le_iff_toNat_le]; change _ ≤ 2 ^ 64 - 1; omega) low
+    · -- It was active at no epoch.
+      rw [isActiveValidatorAtFork_of_far eligible.2] at was
+      cases was
   · cases step
     exact .refl _
 
-/-- At PQ, the registry stage is in the relation, with no premise: it sets eligibility and ejects.
--/
+/-- At PQ, the registry stage is in the relation, given a finalized epoch below FAR.
+
+It sets eligibility epochs, ejects, and activates. -/
 theorem nearExitKept_processRegistryUpdates (pq : .pq ≤ fork) {electra : .pectra ≤ fork}
-    {s t : BeaconState preset fork}
+    {s t : BeaconState preset fork} (finalized : s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
     (computed : processRegistryUpdates config s = .ok t) : NearExitKept electra s t :=
   .of_stepKeeps (stepKeeps_processRegistryUpdates computed)
     ((earliestLeLaws electra).processRegistryUpdates computed)
-    fun _ => eligibleKept_processRegistryUpdates pq computed
+    fun _ => eligibleKept_processRegistryUpdates pq finalized computed
 
 /-- From PQ, the deposit stage is in the relation, with no premise. -/
 theorem nearExitKept_processPendingDeposits (pq : .pq ≤ fork) {s t : BeaconState preset fork}

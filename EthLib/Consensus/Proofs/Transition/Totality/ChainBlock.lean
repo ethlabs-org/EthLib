@@ -522,7 +522,7 @@ private theorem ChainCharge.of_processBlock {fork : Fork} {engine : ExecutionEng
     {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
     {start : RunStart} {step : BlockStep} {limits : BlockLimits}
     {budget epochs startEpoch blocks whistled raised : Nat}
-    (covers : step.Covers preset limits start budget epochs)
+    (early : fork < .pq) (covers : step.Covers preset limits start budget epochs)
     -- The budget covers one increment and the effective balances before and after the block.
     (budgeted : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) ≤ budget)
     (budgetedAfter : effectiveBalanceSum after ≤ budget)
@@ -544,9 +544,9 @@ private theorem ChainCharge.of_processBlock {fork : Fork} {engine : ExecutionEng
     rw [(frame_processBlock computed).slot]
   have perIncrement := processBlock_blockPerIncrement computed
   have mono := processBlock_slashedBalanceSum_mono computed
-  have supplied := processBlock_supply_le computed
-  have potential := processBlock_supplyPotential_le shaped.balancesMatch shaped.capped caps exiting
-    withdrawable computed
+  have supplied := processBlock_supply_le_of_lt early computed
+  have potential := processBlock_supplyPotential_le_of_lt early shaped.balancesMatch shaped.capped
+    caps exiting withdrawable computed
   rw [supplyPotential_eq_shared, supplyPotential_eq_shared] at potential
   -- The sync rewards are within the supply step.
   have syncLe := (syncRewardCap_le budgeted).trans covers.supply
@@ -718,6 +718,10 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
     -- An upgrade to PQ needs a positive unregistered delay, at least the withdrawal delay.
     (delays : config.UpgradeDelayFits)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
+    -- The block is before PQ.
+    --
+    -- From PQ its orbit flags pay beyond the capped weight that the chain counts.
+    (early : fork < .pq)
     (bounded : BlockBounded limits signed.message.body)
     (spentLe : blockSpend signed.message.body ≤ step.allowance)
     (within : signed.message.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
@@ -794,8 +798,10 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
       step.slashed := by
     omega
   -- After the block, flags are set only at active validators, and effective balances capped.
-  have flagsAfter := advancedHolds.flagged.of_processBlock blockOk
-  have chargeOf := fun budgetedAfter => ChainCharge.of_processBlock covers budgeted budgetedAfter
+  have flagsAfter := advancedHolds.flagged.of_processBlock blockOk (.of_lt early _)
+    (AttestingSetsWellFormed.of_lt early _).active
+  have chargeOf := fun budgetedAfter =>
+    ChainCharge.of_processBlock early covers budgeted budgetedAfter
     advancedHolds.shaped conditions.run.caps advancedHolds.exiting withdrawable charge flagsAfter
     shaped.capped blockOk
   -- The supply with what the block can pay fits in the budget, with the rewards of one more epoch.
@@ -807,7 +813,7 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
   have raisedRun := conditions.atSpend raised
     (by omega : (getCurrentEpoch advanced).toNat - startEpoch ≤ epochs + 1) reserved
   have capBudget := capRun.supply_le_budget
-  have rewardLe := blockRewardCap_le (config := config) budgeted
+  have rewardLe := blockRewardCap_le_of_lt (config := config) early budgeted
   have flagsShare : flagWeightBound preset budget / 448 ≤ step.cap :=
     Nat.div_le_of_le_mul (by have := covers.cap; omega)
   have coversSupply := covers.supply
