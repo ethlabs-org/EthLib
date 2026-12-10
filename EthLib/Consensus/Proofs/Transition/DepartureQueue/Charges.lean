@@ -556,7 +556,8 @@ private theorem pqKeep_processBlock {f : Fork} {s t : BeaconState preset f}
 
 /-- A later state of a run keeps each assigned exit assigned.
 
-The exit stays, or from PQ the upgrade lowers it to the fork epoch. -/
+The exit stays, or from PQ the upgrade, through its merge, keeps the assigned exit or sets it to
+the PQ fork epoch. -/
 private structure ExitsKept (config : Config) {f h : Fork} (s : BeaconState preset f)
     (t : BeaconState preset h) : Prop where
   size_le : s.validators.data.size ≤ t.validators.data.size
@@ -595,7 +596,8 @@ private theorem ExitsKept.of_pqKeep {f : Fork} {s t : BeaconState preset f}
     obtain ⟨w, read, wAssigned, kept⟩ := keep.validators i v found assigned
     exact ⟨w, read, wAssigned, .inl kept.exit⟩⟩
 
-/-- The upgrade to PQ keeps each assigned exit, or lowers it to the fork epoch. -/
+/-- The upgrade to PQ, through its merge, keeps each assigned exit or sets it to the PQ fork epoch.
+-/
 private theorem exitsKept_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (epoch : getCurrentEpoch pre = config.PQ_FORK_EPOCH)
     (ok : upgradeToPq config pre = .ok post) : ExitsKept config pre post := by
@@ -792,8 +794,8 @@ private theorem departure_charge_of_assigned_lowered
 
 /-- An existing validator whose exit becomes assigned has a charge at that exit epoch.
 
-From PQ the exit may since have moved outside the queue, as `PqUnqueuedExit` describes. The
-upgrade to PQ lowers it to the fork epoch, and a reserve exit moves it to the next epoch. -/
+From PQ the exit may since have moved outside the queue, as `PqUnqueuedExit` describes: the
+upgrade to PQ, through its merge, keeps the assigned exit or sets it to the PQ fork epoch. -/
 theorem _root_.EthLib.Consensus.Run.departure_charge_of_assigned
     {x y : ForkedBeaconState preset} (tail : Run config checks x y)
     (i : Nat) (old current : Validator)
