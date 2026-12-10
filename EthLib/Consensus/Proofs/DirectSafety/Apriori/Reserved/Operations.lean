@@ -1656,7 +1656,7 @@ theorem applyPendingDeposit_absent_balances {fork : Fork}
     (inside : i < u.validators.data.size) :
     v.balances.data[i]? = u.balances.data[i]? := by
   rcases applyPendingDeposit_new_cases absent ok with rfl |
-    ⟨-, added, addedOk, rfl | ⟨-, -, -, rfl⟩ | ⟨-, -, -, -, -, -, -, set⟩⟩
+    ⟨_, added, addedOk, rfl | ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, _, _, _, set⟩⟩
   · rfl
   · exact (addValidatorToRegistry_kept altair addedOk inside).2.1
   -- From PQ the deposit may also register its key, or exit the new validator; both keep balances.
@@ -1673,10 +1673,10 @@ private theorem pass_deposit_shape_appended {fork : Fork} {stop : PendingDeposit
     {nextEpoch : Epoch} {available : Gwei} {deposits : List PendingDeposit}
     {s : BeaconState preset fork} {processed : Gwei} {count : Nat}
     {postponed : Array PendingDeposit} {pass : PendingDepositsPass preset fork}
-    {read applied moved : List PendingDeposit}
+    {read applied moved : List PendingDeposit} {statuses : List (Bool × Bool)}
     (electra : .pectra ≤ fork)
     (facts : PassPendingDepositsFacts config checks stop nextEpoch available s processed count
-      postponed deposits pass read applied moved)
+      postponed deposits pass read applied moved statuses)
     (next : nextEpoch.toNat = (getCurrentEpoch s).toNat + 1) :
     (∃ added : Array Validator, pass.state.validators.data = s.validators.data ++ added) ∧
     pass.state.slot = s.slot ∧
@@ -1691,8 +1691,7 @@ private theorem pass_deposit_shape_appended {fork : Fork} {stop : PendingDeposit
     -- With matched balances, each appended validator waits to activate and is funded.
     (BalancesMatch s → BalancesMatch pass.state ∧
       ∀ j w, s.validators.data.size ≤ j → pass.state.validators.data[j]? = some w →
-        w.activationEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch = FAR_FUTURE_EPOCH ∧
-        w.withdrawableEpoch = FAR_FUTURE_EPOCH ∧
+        w.activationEpoch = FAR_FUTURE_EPOCH ∧
         w.effectiveBalance.toNat ≤
           actualBalanceAt (⟨fork, pass.state⟩ : ForkedBeaconState preset) j) := by
   -- The fold over the applied deposits reads each deposit's status at the start of the pass.
@@ -1707,11 +1706,13 @@ private theorem pass_deposit_shape_appended {fork : Fork} {stop : PendingDeposit
   have altair : .altair ≤ fork := Nat.le_trans (by decide) electra
   let Shape := fun u : BeaconState preset fork =>
     (∃ added : Array Validator, u.validators.data = s.validators.data ++ added) ∧
-    u.slot = s.slot ∧ depositTargetStatus u = depositTargetStatus s ∧
+    u.slot = s.slot ∧
+    -- A key of the start keeps its status; from PQ only a new key's status may change.
+    (∀ epoch key, key ∈ validatorKeys s →
+      depositTargetStatus u epoch key = depositTargetStatus s epoch key) ∧
     (BalancesMatch s → BalancesMatch u ∧
       ∀ j w, s.validators.data.size ≤ j → u.validators.data[j]? = some w →
-        w.activationEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch = FAR_FUTURE_EPOCH ∧
-        w.withdrawableEpoch = FAR_FUTURE_EPOCH ∧
+        w.activationEpoch = FAR_FUTURE_EPOCH ∧
         w.effectiveBalance.toNat ≤ actualBalanceAt (⟨fork, u⟩ : ForkedBeaconState preset) j) ∧
     ∀ i, actualBalanceAt (⟨fork, s⟩ : ForkedBeaconState preset) i <
         actualBalanceAt (⟨fork, u⟩ : ForkedBeaconState preset) i →
@@ -1721,7 +1722,7 @@ private theorem pass_deposit_shape_appended {fork : Fork} {stop : PendingDeposit
       ∃ deposit ∈ applied, ∃ exited,
         depositTargetStatus s nextEpoch deposit.pubkey = .ok (exited, true) ∧
         s.validators.data.findIdx? (·.pubkey == deposit.pubkey) = some i
-  have start : Shape s := ⟨⟨#[], by simp⟩, rfl, rfl,
+  have start : Shape s := ⟨⟨#[], by simp⟩, rfl, fun _ _ _ => rfl,
     fun matched => ⟨matched, fun j _ outside found => by
       rw [Array.getElem?_eq_none outside] at found
       cases found⟩,
@@ -1732,21 +1733,42 @@ private theorem pass_deposit_shape_appended {fork : Fork} {stop : PendingDeposit
     obtain ⟨⟨added, grownRegistry⟩, slot, status, classified, grown⟩ := prior
     have epoch : getCurrentEpoch u = getCurrentEpoch s := by
       simp only [getCurrentEpoch, slot]
+    -- A deposit to a new key pushes one validator, waiting to activate, with the deposit's
+    -- effective balance. From PQ it may also register the key or exit the validator at once.
+    have cases : v = u ∨
+        (∃ index : ValidatorIndex, increaseBalance u index deposit.amount = .ok v) ∨
+        ∃ added w', addValidatorToRegistry u deposit.pubkey deposit.withdrawalCredentials
+          deposit.amount = .ok added ∧ v.validators.data = u.validators.data.push w' ∧
+          v.balances = added.balances ∧ v.slot = added.slot ∧
+          w'.activationEpoch = FAR_FUTURE_EPOCH ∧
+          w'.effectiveBalance = (getValidatorFromDeposit preset fork deposit.pubkey
+            deposit.withdrawalCredentials deposit.amount).effectiveBalance := by
+      rcases applyPendingDeposit_cases ok with rfl | raised |
+        ⟨_, added, addedOk, same | ⟨_, _, _, same⟩ | ⟨_, _, _, _, position, read, _, written⟩⟩
+      · exact .inl rfl
+      · exact .inr (.inl raised)
+      · subst same
+        exact .inr (.inr ⟨v, _, addedOk, addValidatorToRegistry_validators_eq_push addedOk,
+          rfl, rfl, rfl, rfl⟩)
+      · subst same
+        exact .inr (.inr ⟨added, _, addedOk,
+          by rw [← addValidatorToRegistry_validators_eq_push addedOk]; rfl, rfl, rfl, rfl, rfl⟩)
+      · obtain ⟨pushed, balances, -, -⟩ := exitAtOnce_spec addedOk position read written
+        exact .inr (.inr ⟨added, _, addedOk, pushed, balances, setValidator_slot written, rfl,
+          rfl⟩)
     -- The registry only grows at its end, and the slot stays.
     have frame : (∃ more : Array Validator, v.validators.data = u.validators.data ++ more) ∧
         v.slot = u.slot := by
-      rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ | ⟨_, appended⟩
+      rcases cases with rfl | ⟨_, raised⟩ | ⟨added, w', addedOk, pushed, -, slotV, -, -⟩
       · exact ⟨⟨#[], by simp⟩, rfl⟩
       · exact ⟨⟨#[], by rw [increaseBalance_validators raised, Array.append_empty]⟩,
           (frame_increaseBalance raised).slot⟩
-      · exact ⟨⟨#[_], by rw [addValidatorToRegistry_validators_eq_push appended]; rfl⟩,
-          addValidatorToRegistry_slot appended⟩
+      · exact ⟨⟨#[w'], by rw [pushed]; rfl⟩, slotV.trans (addValidatorToRegistry_slot addedOk)⟩
     obtain ⟨⟨more, extended⟩, slotStep⟩ := frame
     -- Old appended validators stay and only gain balance; a new one comes from the deposit.
     have classifiedV : BalancesMatch s → BalancesMatch v ∧
         ∀ j w, s.validators.data.size ≤ j → v.validators.data[j]? = some w →
-          w.activationEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch = FAR_FUTURE_EPOCH ∧
-          w.withdrawableEpoch = FAR_FUTURE_EPOCH ∧
+          w.activationEpoch = FAR_FUTURE_EPOCH ∧
           w.effectiveBalance.toNat ≤
             actualBalanceAt (⟨fork, v⟩ : ForkedBeaconState preset) j := by
       intro matchedS
@@ -1764,13 +1786,14 @@ private theorem pass_deposit_shape_appended {fork : Fork} {stop : PendingDeposit
         | some earlier =>
           obtain ⟨later, atV, grown⟩ := notLowered earlier atU
           simpa [actualBalanceAt, atU, atV] using UInt64.le_iff_toNat_le.mp grown
-      rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ | ⟨_, appended⟩
+      rcases cases with rfl | ⟨_, raised⟩ |
+        ⟨added, w', addedOk, pushed, balancesV, -, activation, effective⟩
       · exact old j w outside found
       · rw [increaseBalance_validators raised] at found
-        obtain ⟨a, b, c, d⟩ := old j w outside found
-        exact ⟨a, b, c, d.trans (raisedAt w found)⟩
-      · obtain ⟨pushedValidators, pushedBalances⟩ := addValidatorToRegistry_push appended matchedU
-        rw [pushedValidators, Array.getElem?_push] at found
+        obtain ⟨a, d⟩ := old j w outside found
+        exact ⟨a, d.trans (raisedAt w found)⟩
+      · have pushedBalances := (addValidatorToRegistry_push addedOk matchedU).2
+        rw [pushed, Array.getElem?_push] at found
         split at found
         · rename_i atEnd
           cases found
@@ -1780,15 +1803,23 @@ private theorem pass_deposit_shape_appended {fork : Fork} {stop : PendingDeposit
           have balance : actualBalanceAt (⟨fork, v⟩ : ForkedBeaconState preset) j =
               deposit.amount.toNat := by
             have atBalances : j = u.balances.data.size := by rw [matchedU]; exact atEnd
-            simp [actualBalanceAt, pushedBalances, atBalances]
-          refine ⟨rfl, rfl, rfl, ?_⟩
-          rw [balance]
+            simp [actualBalanceAt, balancesV, pushedBalances, atBalances]
+          refine ⟨activation, ?_⟩
+          rw [balance, effective]
           exact capped
-        · obtain ⟨a, b, c, d⟩ := old j w outside found
-          exact ⟨a, b, c, d.trans (raisedAt w found)⟩
+        · obtain ⟨a, d⟩ := old j w outside found
+          exact ⟨a, d.trans (raisedAt w found)⟩
     refine ⟨⟨added ++ more, by rw [extended, grownRegistry, Array.append_assoc]⟩,
-      slotStep.trans slot, (depositTargetStatus_applyPendingDeposit ok).trans status,
+      slotStep.trans slot, fun epoch key known => ?_,
       classifiedV, fun i grew => ?_⟩
+    · -- The registry grows at its end, so a key of the start is a key of `u`.
+      have inU : key ∈ validatorKeys u := by
+        simp only [validatorKeys, grownRegistry, Array.toList_append, List.map_append,
+          List.mem_append]
+        exact .inl known
+      rcases depositTargetStatus_applyPendingDeposit ok epoch key with same | ⟨_, -, absent⟩
+      · exact same.trans (status epoch key known)
+      · exact absurd inU absent
     by_cases before : actualBalanceAt (⟨fork, s⟩ : ForkedBeaconState preset) i <
         actualBalanceAt (⟨fork, u⟩ : ForkedBeaconState preset) i
     · exact grown i before
@@ -1807,16 +1838,29 @@ private theorem pass_deposit_shape_appended {fork : Fork} {stop : PendingDeposit
       omega
     have sameValidator : u.validators.data[i]? = s.validators.data[i]? := by
       rw [grownRegistry, Array.getElem?_append_left inside]
-    -- The status at the start of the pass exists and is not the postponed one.
-    have memberRead : deposit ∈ read := facts.appliedSublist.subset member
-    obtain ⟨⟨exited, withdrawn⟩, statusS⟩ := facts.statusOk deposit memberRead
-    have statusU : depositTargetStatus u nextEpoch deposit.pubkey = .ok (exited, withdrawn) := by
-      rw [status]
-      exact statusS
     cases found : u.validators.data.findIdx? (·.pubkey == deposit.pubkey) with
     | none =>
       exact (unchanged (applyPendingDeposit_absent_balances altair found ok insideU)).elim
     | some position =>
+      -- A deposit to a known key raises only that key's position, which is in the start.
+      have atTarget : i = position := by
+        by_contra other
+        exact unchanged ((applyPendingDeposit_known_balances found ok).2 i other)
+      subst atTarget
+      have keyIn : deposit.pubkey ∈ validatorKeys s := by
+        obtain ⟨_, hit, -⟩ := Array.findIdx?_eq_some_iff_getElem.mp found
+        simp only [validatorKeys, List.mem_map, Array.mem_toList_iff]
+        refine ⟨s.validators.data[i], Array.getElem_mem inside, ?_⟩
+        have same : u.validators.data[i] = s.validators.data[i] := by
+          simp only [grownRegistry, Array.getElem_append_left inside]
+        rw [← same]
+        simpa using hit
+      -- The status at the start of the pass exists and is not the postponed one.
+      have memberRead : deposit ∈ read := facts.appliedSublist.subset member
+      obtain ⟨⟨exited, withdrawn⟩, statusS⟩ := facts.statusOk deposit memberRead
+      have statusU : depositTargetStatus u nextEpoch deposit.pubkey = .ok (exited, withdrawn) := by
+        rw [status nextEpoch _ keyIn]
+        exact statusS
       cases withdrawn with
       | false =>
         -- A churned deposit raises only a validator not due at the current epoch.
@@ -1827,10 +1871,6 @@ private theorem pass_deposit_shape_appended {fork : Fork} {stop : PendingDeposit
         exact Or.inr (Or.inl notDue)
       | true =>
         -- A withdrawn deposit raises only its target, which the start state already holds.
-        have atTarget : i = position := by
-          by_contra other
-          exact unchanged ((applyPendingDeposit_known_balances found ok).2 i other)
-        subst atTarget
         cases foundS : s.validators.data.findIdx? (·.pubkey == deposit.pubkey) with
         | none =>
           simp [depositTargetStatus, foundS, pure, Except.pure] at statusS
@@ -1846,13 +1886,18 @@ private theorem pass_deposit_shape_appended {fork : Fork} {stop : PendingDeposit
 
 /-- A validator waiting to activate at the far future is never active, so never supported. -/
 private theorem far_never_supported {w : Validator}
-    (activation : w.activationEpoch = FAR_FUTURE_EPOCH) (exit : w.exitEpoch = FAR_FUTURE_EPOCH)
-    (t : Epoch) : ¬ SupportedAt t w := by
+    (activation : w.activationEpoch = FAR_FUTURE_EPOCH) (t : Epoch) : ¬ SupportedAt t w := by
   have never : ∀ e : Epoch, isActiveValidator w e = false := by
     intro e
-    simp only [isActiveValidator, activation, exit, Bool.and_eq_false_iff, decide_eq_false_iff_not]
+    simp only [isActiveValidator, activation, Bool.and_eq_false_iff, decide_eq_false_iff_not]
     by_cases late : FAR_FUTURE_EPOCH ≤ e
-    · exact Or.inr (UInt64.not_lt.mpr late)
+    -- No exit is after the far future, so the validator is never active there either.
+    · refine Or.inr fun before => ?_
+      have top := w.exitEpoch.toNat_lt
+      have value : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+      have := UInt64.le_iff_toNat_le.mp late
+      have := UInt64.lt_iff_toNat_lt.mp before
+      omega
     · exact Or.inl late
   rintro ⟨_, active | active⟩ <;> simp [never] at active
 
@@ -1867,8 +1912,7 @@ private theorem appended_credit_obligations {x : ForkedBeaconState preset}
     (matched : BalancesMatch e.before.state)
     (classified : ∀ j w, e.before.state.validators.data.size ≤ j →
       e.after.state.validators.data[j]? = some w →
-      w.activationEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch = FAR_FUTURE_EPOCH ∧
-      w.withdrawableEpoch = FAR_FUTURE_EPOCH ∧
+      w.activationEpoch = FAR_FUTURE_EPOCH ∧
       w.effectiveBalance.toNat ≤ actualBalanceAt e.after j) :
     (∀ j w, e.before.state.validators.data.size ≤ j →
       e.after.state.validators.data[j]? = some w → ∀ t, ¬ SupportedAt t w) ∧
@@ -1887,8 +1931,7 @@ private theorem appended_credit_obligations {x : ForkedBeaconState preset}
   have unsupported : ∀ j w, e.before.state.validators.data.size ≤ j →
       e.after.state.validators.data[j]? = some w → ∀ t, ¬ SupportedAt t w := by
     intro j w outside found t
-    obtain ⟨activation, exit, _⟩ := classified j w outside found
-    exact far_never_supported activation exit t
+    exact far_never_supported (classified j w outside found).1 t
   refine ⟨unsupported, fun j w outside found => ?_,
     fun j w outside found support => absurd support (unsupported j w outside found epoch)⟩
   have inside : j < e.after.state.validators.data.size := (Array.getElem?_eq_some_iff.mp found).1
@@ -1903,7 +1946,7 @@ private theorem appended_credit_obligations {x : ForkedBeaconState preset}
     simp [eventCreditUnits, Array.getElem?_eq_none outside, noBalance]
   have effective : effectiveAt e.after j = w.effectiveBalance.toNat := by
     simp [effectiveAt, found]
-  have covered := (classified j w outside found).2.2.2
+  have covered := (classified j w outside found).2
   rw [units, effective]
   have := Nat.min_le_left (actualBalanceAt e.after j)
     (withdrawalMaxEffectiveBalance preset e.after.fork w).toNat
@@ -2522,7 +2565,7 @@ private theorem processPendingDeposits_reserve_covers {fork : Fork}
   obtain ⟨nextEpoch, _, _, _, pass, nextOk, _, _, _, passOk, validators, balances, _, _⟩ :=
     processPendingDeposits_pass ok
   have next := (Uint64.addChecked_ok_iff.mp (mapError_ok_iff.mp nextOk)).2
-  obtain ⟨_, _, _, facts⟩ := passPendingDeposits_applied passOk
+  obtain ⟨_, _, _, _, facts⟩ := passPendingDeposits_applied passOk
   have shape := pass_deposit_shape_appended electra facts (by simpa using next)
   obtain ⟨matchedPass, classifiedPass⟩ := shape.2.2.2 matched
   have registry : ∃ added : Array Validator, t.validators.data = s.validators.data ++ added := by
@@ -2530,8 +2573,7 @@ private theorem processPendingDeposits_reserve_covers {fork : Fork}
   have matchedAfter : BalancesMatch t := by
     simpa only [BalancesMatch, validators, balances] using matchedPass
   have classified : ∀ j w, s.validators.data.size ≤ j → t.validators.data[j]? = some w →
-      w.activationEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch = FAR_FUTURE_EPOCH ∧
-        w.withdrawableEpoch = FAR_FUTURE_EPOCH ∧
+      w.activationEpoch = FAR_FUTURE_EPOCH ∧
           w.effectiveBalance.toNat ≤ actualBalanceAt (⟨fork, t⟩ : ForkedBeaconState preset) j := by
     simpa only [validators, actualBalanceAt, balances] using classifiedPass
   have hiddenPass := pass_deposit_due_hidden_of_shape electra shape.2.2.1
@@ -2548,7 +2590,7 @@ private theorem processPendingDeposits_reserve_covers {fork : Fork}
     (fun _ i v found due => endpoint_dueExited finite (exits v (Array.mem_of_getElem? found))
       (delay i v found) due) fresh credit cover,
     fun cover => futureCover_credit (e := event) registry epoch matched
-      (fun j w outside found => (classified j w outside found).2.2.2) fresh credit cover⟩
+      (fun j w outside found => (classified j w outside found).2) fresh credit cover⟩
   apply reserveCut_credit_hidden_append (e := event)
     (fun i _ due grew => hidden i due grew) rfl registry matchedAfter.symm fresh credit
   · intro j w outside _
@@ -2611,10 +2653,13 @@ private theorem reservedEvent_processPendingDeposits_cover {fork : Fork}
 
 From PQ an unqueued exit of the upgrade may sit closer to its withdrawable epoch.
 
-Its schedule is the seven stages of the epoch prefix, the reserve rewards included. -/
-theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork}
+Its schedule is the six stages of the epoch prefix.
+
+It holds before PQ: from PQ one stage alone does not keep the exit delays, and only the pins of a
+run bound them (`EpochStage.Edge.exit_withdrawable_delay`). -/
+theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork} (early : fork < .pq)
     (trace : EpochTrace (EpochStage.action config checks)
-      [.justification, .inactivity, .rewards, .reserveRewards, .registry, .slashings, .eth1Reset]
+      [.justification, .inactivity, .rewards, .registry, .slashings, .eth1Reset]
       s t)
     (ordered : PendingConsolidationsOrdered config (getCurrentEpoch s).toNat s)
     (exits : ExitsOrdered s)
@@ -2629,7 +2674,7 @@ theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork}
             v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
               v.withdrawableEpoch.toNat ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v) := by
   let schedule : List EpochStage :=
-    [.justification, .inactivity, .rewards, .reserveRewards, .registry, .slashings, .eth1Reset]
+    [.justification, .inactivity, .rewards, .registry, .slashings, .eth1Reset]
   let Q (rest : List EpochStage) (u : BeaconState preset fork) :=
     (∀ k ∈ rest, k ∈ schedule) ∧ u.slot = s.slot ∧
       PendingConsolidationsOrdered config (getCurrentEpoch u).toNat u ∧ ExitsOrdered u ∧
@@ -2643,15 +2688,15 @@ theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork}
     have member := prior.1 k List.mem_cons_self
     refine ⟨fun j inside => prior.1 j (List.mem_cons_of_mem k inside),
       edge.slot_eq.trans prior.2.1, edge.pendingConsolidationsOrdered prior.2.2.1,
-      ?_, edge.exit_withdrawable_delay prior.2.2.2.2⟩
+      ?_, edge.exit_withdrawable_delay early prior.2.2.2.2⟩
     by_cases justification : k = .justification
     · subst k
-      have registry := (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩).1
+      have registry := (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).1
       simpa only [ExitsOrdered, registry] using prior.2.2.2.1
     · have ordinary : k ≠ .justification ∧ k ≠ .payments ∧ k ≠ .participation ∧
           k ≠ .pendingDeposits := by
         simp only [schedule, List.mem_cons, List.not_mem_nil, or_false] at member
-        rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp_all
+        rcases member with rfl | rfl | rfl | rfl | rfl | rfl <;> simp_all
       exact (mutatorEpochFrameLaws.toEpochStepLaws.epochEdge ordinary ok).toFrame.exitsOrdered
         prior.2.2.2.1)
   exact finish.2

@@ -1418,7 +1418,7 @@ private theorem reservedReplay_epochPrefixDeposits_owned {fork : Fork}
   -- The actual stage trace from the epoch start to the deposit input.
   have trace := epoch.trace
   obtain ⟨resetSlot, resetOrdered, resetExits, resetDelayed⟩ :=
-    deposit_prefix_facts trace ordered exits fun i v found assigned =>
+    deposit_prefix_facts beforePq trace ordered exits fun i v found assigned =>
       .inl (delayed i v found assigned)
   -- Before PQ no exit is an unqueued PQ exit.
   have resetDelayedPre := fun i v found assigned =>
