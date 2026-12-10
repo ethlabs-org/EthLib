@@ -20,13 +20,19 @@ The Beacon API uses the same denominator for ideal flag rewards.
 The PQ wrapper bounds and retirement of the signers scenario are separate R4c2 work.
 
 [Ruling r1024](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7593611080)
-sets the public proof forms for the port that follows this executable mirror.
+sets the public proof forms for the port of executable mirror `e30a7c017`.
 
 - `newFlagsNumerator` takes the fork so it prices flags as the transition does.
 - `syncParticipantReward_ok` requires a pre-PQ fork for the old exact formula.
   The uniform bound stays below `2^58` because the PQ reward is zero.
 - `reward_weights_sum_eq_WEIGHT_DENOMINATOR` keeps the Altair identity.
-  A separate theorem will cover the fork-aware identity.
+  `reward_weights_at_fork_sum_eq_WEIGHT_DENOMINATOR` covers the fork-aware identity.
+- `getFlagIndexDeltas_reward` and `getFlagIndexDeltas_getD` read `flagRewardBalance` for the flag share.
+  Their reward and penalty formulas use `participationFlagWeight` at the state's fork.
+- `getFlagIndexDeltas_rewards_le` reads the base reward rate from `getBaseRewardTotal` separately.
+  At PQ the current all-active stake can be lower than the previous attesting stake.
+- `addFlagDelta_reward_of_set`, `addFlagDelta_getD_self`, `penaltyEntries_le` and
+  `processRewardsAndPenalties_of_leak` use the state's fork to weigh flags.
 
 ## Fork choice counts the current core at PQ
 
@@ -35,6 +41,11 @@ Spec `b9cc5af44` removes the store and epoch-gap check from `get_fork_choice_ind
 The tally, fast confirmation and equivocator weights exclude the orbit.
 Proposer boost and reorg thresholds use the unslashed current core.
 Committees, rewards and the payload timeliness committee still use the full attesting set.
+
+The score and head proof interfaces call the same tally without a config argument.
+`forkChoiceBalances_of_lt` and the balance reads in the score proofs no longer take a store.
+`Store.supportersOf` keeps the store for its votes and drops the config argument.
+`Store.ForkChoiceVotersAttest` still states the attesting premise and now reads voters from the state alone.
 
 Spec `5c920fa96` ranks the upgrade epoch's candidates once per set computation using the upgrade epoch's seed.
 The next epoch keeps the members of that core who remain candidates and draws its orbit from its own other candidates.

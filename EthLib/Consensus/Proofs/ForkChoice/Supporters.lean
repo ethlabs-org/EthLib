@@ -80,45 +80,46 @@ variable (store : Store preset fork)
 
 /-- The validators whose votes the store counts for a node, from a state.
 
-They are the voters of fork choice in that state, as `forkChoiceBalances` reads them, whose
-latest vote counts for the node. A state whose voters cannot be read has none. -/
-def supportersOf (config : Config) (state : BeaconState preset fork) (node : ForkChoiceNode) :
+They are the voters read by `forkChoiceBalances` whose latest vote counts for the node.
+
+A state whose voters cannot be read has none. -/
+def supportersOf (state : BeaconState preset fork) (node : ForkChoiceNode) :
     Finset ValidatorIndex :=
-  match store.forkChoiceBalances config state with
+  match forkChoiceBalances state with
   | .ok balances => ((balances.filter (store.voteCountsFor node ·.1)).map (·.1)).toFinset
   | .error _ => ∅
 
 /-- From PQ the voters of fork choice in a state attest in its epoch.
 
-On time the voters are the attesting sets of the state's epoch and the next, and when the state is
-delayed the core of its epoch; neither is shown to attest in the epoch, so readers take this
-premise (r684, r708). Before PQ it holds by `ForkChoiceVotersAttest.of_lt`. -/
-def ForkChoiceVotersAttest (config : Config) (state : BeaconState preset fork) : Prop :=
+At PQ the voter read uses the current core of the state (`b9cc5af44`).
+
+Before PQ this premise holds by `ForkChoiceVotersAttest.of_lt`. -/
+def ForkChoiceVotersAttest (state : BeaconState preset fork) : Prop :=
   ∀ (pq : .pq ≤ fork) (indices : List ValidatorIndex),
-    store.getForkChoiceIndices config state pq = .ok indices → ∀ v ∈ indices, ∀ validator,
+    getForkChoiceIndices state pq = .ok indices → ∀ v ∈ indices, ∀ validator,
       state.validators.data[v.toNat]? = some validator →
         isAttestingAtFork state v validator (getCurrentEpoch state) = true
 
 variable {store}
 
-/-- Before PQ no voter of fork choice is read, so the premise holds. -/
-theorem ForkChoiceVotersAttest.of_lt {config : Config} (before : fork < .pq)
-    (state : BeaconState preset fork) : store.ForkChoiceVotersAttest config state :=
+/-- Before PQ no core is read, so the premise holds. -/
+theorem ForkChoiceVotersAttest.of_lt (before : fork < .pq)
+    (state : BeaconState preset fork) : ForkChoiceVotersAttest state :=
   fun pq => absurd pq (Nat.not_le_of_lt before)
 
 /-- A read of the voters is the unslashed list of the state, by activity before PQ and by the
 indices of `getForkChoiceIndices` from PQ. -/
-theorem forkChoiceBalances_ok_cases {config : Config} {state : BeaconState preset fork}
+theorem forkChoiceBalances_ok_cases {state : BeaconState preset fork}
     {balances : List (ValidatorIndex × Gwei)}
-    (read : store.forkChoiceBalances config state = .ok balances) :
+    (read : forkChoiceBalances state = .ok balances) :
     (¬ Fork.pq ≤ fork ∧ balances = unslashedBalancesOf state none) ∨
       ∃ (pq : .pq ≤ fork) (indices : List ValidatorIndex),
-        store.getForkChoiceIndices config state pq = .ok indices ∧
+        getForkChoiceIndices state pq = .ok indices ∧
           balances = unslashedBalancesOf state (some indices) := by
   unfold forkChoiceBalances at read
   by_cases pq : Fork.pq ≤ fork
   · simp only [pq, ↓reduceDIte, bind, Except.bind] at read
-    cases indicesOk : store.getForkChoiceIndices config state pq with
+    cases indicesOk : getForkChoiceIndices state pq with
     | error e => simp [indicesOk] at read
     | ok indices =>
       simp only [indicesOk, pure, Except.pure, Except.ok.injEq] at read
@@ -168,11 +169,11 @@ theorem mem_unslashedBalancesOf {state : BeaconState preset fork}
 
 The balances are the voters that `forkChoiceBalances` reads, at every fork. A validator weighs its
 effective balance in the state, and the registry must stay within the limit of the preset. -/
-theorem stake_supportersOf_eq_sum {config : Config} {node : ForkChoiceNode}
+theorem stake_supportersOf_eq_sum {node : ForkChoiceNode}
     {state : BeaconState preset fork} {balances : List (ValidatorIndex × Gwei)}
     (within : state.RegistryWithinLimit)
-    (read : store.forkChoiceBalances config state = .ok balances) :
-    stake (fun v => balanceAt state v.toNat) (store.supportersOf config state node) =
+    (read : forkChoiceBalances state = .ok balances) :
+    stake (fun v => balanceAt state v.toNat) (store.supportersOf state node) =
       (balances.map fun entry =>
         if store.voteCountsFor node entry.1 then entry.2.toNat else 0).sum := by
   obtain ⟨voters, rfl⟩ : ∃ voters, balances = unslashedBalancesOf state voters := by
@@ -230,20 +231,20 @@ theorem stake_supportersOf_eq_sum {config : Config} {node : ForkChoiceNode}
 A validator weighs its effective balance in the state.
 
 The registry of the state must stay within the limit of the preset. -/
-theorem stake_supportersOf {config : Config} {node : ForkChoiceNode}
+theorem stake_supportersOf {node : ForkChoiceNode}
     {state : BeaconState preset fork} {score : Gwei} (within : state.RegistryWithinLimit)
-    (computed : store.getAttestationScore config node state = .ok score) :
-    stake (fun v => balanceAt state v.toNat) (store.supportersOf config state node) =
+    (computed : store.getAttestationScore node state = .ok score) :
+    stake (fun v => balanceAt state v.toNat) (store.supportersOf state node) =
       score.toNat := by
   -- A computed score read the voters, and its votes sum over them.
   obtain ⟨balances, read⟩ := store.forkChoiceBalances_ok_of_getAttestationScore computed
   rw [stake_supportersOf_eq_sum within read, store.getAttestationScore_toNat_eq_sum read computed]
 
 /-- A supporter is an index of the voters that `forkChoiceBalances` reads. -/
-theorem mem_supportersOf {config : Config} {state : BeaconState preset fork}
+theorem mem_supportersOf {state : BeaconState preset fork}
     {node : ForkChoiceNode} {v : ValidatorIndex}
-    (member : v ∈ store.supportersOf config state node) :
-    ∃ balances, store.forkChoiceBalances config state = .ok balances ∧
+    (member : v ∈ store.supportersOf state node) :
+    ∃ balances, forkChoiceBalances state = .ok balances ∧
       v ∈ balances.map (·.1) ∧ store.voteCountsFor node v = true := by
   unfold supportersOf at member
   split at member
@@ -254,9 +255,9 @@ theorem mem_supportersOf {config : Config} {state : BeaconState preset fork}
   · simp at member
 
 /-- The vote of each supporter of a node counts for that node. -/
-theorem voteCountsFor_of_mem_supportersOf {config : Config} {state : BeaconState preset fork}
+theorem voteCountsFor_of_mem_supportersOf {state : BeaconState preset fork}
     {node : ForkChoiceNode} {v : ValidatorIndex}
-    (member : v ∈ store.supportersOf config state node) :
+    (member : v ∈ store.supportersOf state node) :
     store.voteCountsFor node v = true := by
   obtain ⟨-, -, -, counts⟩ := mem_supportersOf member
   exact counts
@@ -267,10 +268,10 @@ Before PQ it is active there. From PQ it attests there, by the premise that the 
 choice attest in the state's epoch.
 
 The registry of the state must stay within the limit of the preset. -/
-theorem attesting_of_mem_supportersOf {config : Config} {state : BeaconState preset fork}
+theorem attesting_of_mem_supportersOf {state : BeaconState preset fork}
     {node : ForkChoiceNode} {v : ValidatorIndex} (within : state.RegistryWithinLimit)
-    (votersAttest : store.ForkChoiceVotersAttest config state)
-    (member : v ∈ store.supportersOf config state node) :
+    (votersAttest : ForkChoiceVotersAttest state)
+    (member : v ∈ store.supportersOf state node) :
     ∃ validator, state.validators.data[v.toNat]? = some validator ∧
       isAttestingAtFork state v validator (getCurrentEpoch state) = true := by
   obtain ⟨balances, read, listed, -⟩ := mem_supportersOf member
@@ -286,11 +287,11 @@ The registry of the state must stay within the limit of the preset.
 
 From PQ each member of an attesting set must be active at its epoch, and the voters of fork choice
 must attest in the state's epoch. -/
-theorem isActiveAt_of_mem_supportersOf {config : Config} {state : BeaconState preset fork}
+theorem isActiveAt_of_mem_supportersOf {state : BeaconState preset fork}
     {node : ForkChoiceNode} {v : ValidatorIndex} (within : state.RegistryWithinLimit)
     (activeSets : AttestingSetsActive state)
-    (votersAttest : store.ForkChoiceVotersAttest config state)
-    (member : v ∈ store.supportersOf config state node) :
+    (votersAttest : ForkChoiceVotersAttest state)
+    (member : v ∈ store.supportersOf state node) :
     isActiveAt state (getCurrentEpoch state) v.toNat = true := by
   obtain ⟨validator, found, active⟩ := attesting_of_mem_supportersOf within votersAttest member
   simp [isActiveAt, found, isActiveValidator_of_isAttestingAtFork activeSets found active]
