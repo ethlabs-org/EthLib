@@ -625,15 +625,12 @@ def scoreRiseBound (preset : Preset) (config : Config) (rise : ℕ) : ℕ :=
 
 /-- The balances that the proposer score totals, and none when a read fails.
 
-Before PQ they are those of the unslashed active validators. From PQ they are those of the
-unslashed members of the next epoch's attesting set. -/
+Before PQ the score counts unslashed active validators.
+From PQ `calculate_committee_fraction` counts the unslashed current core. -/
 def scoreBalances (state : BeaconState preset fork) : List (ValidatorIndex × Gwei) :=
-  if .pq ≤ fork then
-    match addChecked (getCurrentEpoch state) 1 with
-    | .ok next =>
-      match getActiveValidatorIndicesChecked state next with
-      | .ok members => unslashedBalancesOf state (some members)
-      | .error _ => []
+  if pq : .pq ≤ fork then
+    match getForkChoiceIndices state pq with
+    | .ok members => unslashedBalancesOf state (some members)
     | .error _ => []
   else unslashedActiveList state
 
@@ -661,7 +658,7 @@ private theorem scoreStake_le_add_activeRise (before : fork < .pq)
     (kept : SlashedPersistence earlier later) :
     scoreStake later ≤ scoreStake earlier + activeRise earlier later := by
   have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
-  simp only [scoreStake, scoreBalances, notPq, ↓reduceIte]
+  simp only [scoreStake, scoreBalances, notPq, ↓reduceDIte]
   set U := ((unslashedActiveList later).map (·.1)).toFinset
   let old := fun v : ValidatorIndex =>
     if v ∈ ((unslashedActiveList earlier).map (·.1)).toFinset then balanceAt earlier v.toNat
@@ -730,24 +727,33 @@ private theorem score_total {state : BeaconState preset fork} {score : Gwei}
       divChecked total preset.SLOTS_PER_EPOCH = .ok weight ∧
       mulChecked weight config.PROPOSER_SCORE_BOOST = .ok product ∧ score = product / 100 := by
   unfold computeProposerScore calculateCommitteeFraction at scoreOk
-  by_cases pq : Fork.pq ≤ fork
-  · simp only [pq, ↓reduceIte, bind_ok_iff, mapError_ok_iff, pure, Except.pure,
-      Except.ok.injEq] at scoreOk
-    obtain ⟨next, nextOk, members, membersOk, _, rfl, total, totalOk, weight, weightOk, product,
-      productOk, rfl⟩ := scoreOk
-    obtain ⟨-, -, totalEq⟩ := getTotalBalance_ok_iff_stake.mp totalOk
-    refine ⟨total, weight, product, ?_, weightOk, productOk, rfl⟩
-    simp only [totalEq, scoreStake, scoreBalances, pq, ↓reduceIte, nextOk, membersOk]
-  · simp only [pq, ↓reduceIte, bind_ok_iff, mapError_ok_iff, pure, Except.pure,
-      Except.ok.injEq] at scoreOk
-    obtain ⟨balances, balancesOk, total, totalOk, weight, weightOk, product, productOk, rfl⟩ :=
-      scoreOk
-    rw [unslashedActiveBalances_ok (AttestingSetHeld.of_lt (Nat.lt_of_not_le pq) state _),
-      Except.ok.injEq] at balancesOk
-    subst balancesOk
-    obtain ⟨-, -, totalEq⟩ := getTotalBalance_ok_iff_stake.mp totalOk
-    refine ⟨total, weight, product, ?_, weightOk, productOk, rfl⟩
-    simp only [totalEq, scoreStake, scoreBalances, pq, ↓reduceIte]
+  -- Both readers feed the same total, division and checked product.
+  have tail : ∀ {balances : List (ValidatorIndex × Gwei)}, balances = scoreBalances state →
+      (do
+        let total ← (getTotalBalance state (balances.map (·.1))).mapError .accessor
+        let weight ← (divChecked total preset.SLOTS_PER_EPOCH).mapError .arith
+        return (← (mulChecked weight config.PROPOSER_SCORE_BOOST).mapError .arith) / 100 :
+        Except ForkChoiceError Gwei) = .ok score →
+      ∃ total weight product : Gwei,
+        total.toNat = max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (scoreStake state) ∧
+        divChecked total preset.SLOTS_PER_EPOCH = .ok weight ∧
+        mulChecked weight config.PROPOSER_SCORE_BOOST = .ok product ∧ score = product / 100 := by
+    intro balances same ok
+    simp only [bind_ok_iff, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+    obtain ⟨total, totalOk, weight, weightOk, product, productOk, rfl⟩ := ok
+    obtain ⟨-, -, eq⟩ := getTotalBalance_ok_iff_stake.mp totalOk
+    exact ⟨total, weight, product, by simpa only [same, scoreStake] using eq, weightOk, productOk, rfl⟩
+  dsimp only at scoreOk
+  split at scoreOk
+  · rename_i pq
+    obtain ⟨members, read, rest⟩ := bind_ok_iff.mp scoreOk
+    exact tail (balances := unslashedBalancesOf state (some members))
+      (by simp [scoreBalances, pq, read]) rest
+  · rename_i notPq
+    obtain ⟨balances, read, rest⟩ := bind_ok_iff.mp scoreOk
+    have listOk := unslashedActiveBalances_ok (AttestingSetHeld.of_lt (Nat.lt_of_not_le notPq) state _)
+    exact tail (balances := balances)
+      (by simpa [scoreBalances, notPq] using Except.ok.inj ((mapError_ok_iff.mp read).symm.trans listOk)) rest
 
 /-- The proposer score rises by at most the bound that its stake's rise allows. -/
 private theorem score_sub_le {before after : BeaconState preset fork} {score sourceScore : Gwei}

@@ -3892,3 +3892,11 @@ This separates the two inequalities; it does not establish a reachable violation
 For specified endpoint states and voters the minimum reserve in the drift inequality is `max(0, 2*C_W + 3*V_pulled - 2*C_pulled - 3*V_W)` in signed arithmetic.
 With active totals 96 and 96, core totals 48 and 80, and unchanged signed stake 32, it is 64.
 This is an arithmetic example, not a reachable trace or an evaluation of `pinReserve`.
+
+## The PQ proposer score counts the unslashed current core
+
+The fast-confirmation assumption `RunScoreRiseWithin` bounds the rise in the stake that the proposer score counts.
+From PQ, `scoreBalances` reads the current core with `getForkChoiceIndices` and excludes slashed validators, as [`calculate_committee_fraction`](https://github.com/ethlabs-org/consensus-specs/blob/b9cc5af44/specs/_features/pq/fork-choice.md#modified-calculate_committee_fraction) requires.
+Membership in the next epoch's attesting set does not enter the score.
+Before PQ the score counts unslashed active validators.
+The rise inequality and reserve are unchanged; the PQ rise is still a caller assumption.
