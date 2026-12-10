@@ -27,30 +27,26 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 The total of the state is within three halves of that total. -/
 private theorem syncReward_le_envelope {fork : Fork} {s : BeaconState preset fork}
-    {reward T : Gwei} (rewardOk : syncParticipantReward s = .ok reward)
-    (totalOk : getTotalActiveBalance s = .ok T) (total : ℕ) (band : 2 * T.toNat ≤ 3 * total) :
+    {reward : Gwei} (rewardOk : syncParticipantReward s = .ok reward)
+    (total : ℕ) (band : ∀ T : Gwei, getTotalActiveBalance s = .ok T → 2 * T.toNat ≤ 3 * total) :
     reward.toNat ≤ PinTerms.syncEnvelope preset total := by
-  simp only [syncParticipantReward, bind_ok_iff, liftAccessor_ok, liftArith,
-    mapError_ok_iff] at rewardOk
-  obtain ⟨read, readOk, perIncrement, perOk, rewardOk⟩ := rewardOk
-  obtain rfl : T = read := Except.ok.inj (totalOk.symm.trans readOk)
-  obtain ⟨increments, incrementsOk, base, baseOk, weighted, weightedOk, perWeight, perWeightOk,
-    perSlot, perSlotOk, rewardOk⟩ := rewardOk
-  rw [divChecked_ok_iff] at incrementsOk perWeightOk perSlotOk rewardOk
-  rw [mulChecked_ok_iff] at baseOk weightedOk
-  have weightValue : SYNC_REWARD_WEIGHT.toNat = 2 := rfl
-  have denominator : WEIGHT_DENOMINATOR.toNat = 64 := rfl
-  rw [weightValue] at weightedOk
-  rw [denominator] at perWeightOk
+  -- PQ removed the sync reward (cf229747e), so it needs no active-balance read.
+  by_cases pq : Fork.pq ≤ fork
+  · have zero : reward = 0 := by simpa [syncParticipantReward, pq] using rewardOk.symm
+    simp [zero]
+  obtain ⟨T, per, totalOk, _, perEq, rewardEq⟩ :=
+    syncParticipantReward_ok (Nat.lt_of_not_le pq) rewardOk
+  have totalLe := band T totalOk
   have rootLe : Nat.sqrt T.toNat ≤ Nat.sqrt (3 * total / 2) :=
     Nat.sqrt_le_sqrt (by omega)
-  have baseLe : base.toNat ≤ preset.BASE_REWARD_FACTOR.toNat * (Nat.sqrt (3 * total / 2) + 2) := by
-    rw [baseOk.2, incrementsOk.2, toNat_getBaseRewardPerIncrement perOk, Nat.mul_comm]
+  have baseLe : per.toNat * (T.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) ≤
+      preset.BASE_REWARD_FACTOR.toNat * (Nat.sqrt (3 * total / 2) + 2) := by
+    rw [perEq, Nat.mul_comm]
     rcases Nat.eq_zero_or_pos T.toNat with zero | positive
     · simp [zero]
     · exact (div_mul_div_sqrt_le positive _).trans (Nat.mul_le_mul_left _ (by omega))
   unfold PinTerms.syncEnvelope
-  rw [weightValue, denominator, rewardOk.2, perSlotOk.2, perWeightOk.2, weightedOk.2]
+  rw [rewardEq]
   exact Nat.div_le_div_right (Nat.div_le_div_right (Nat.div_le_div_right
     (Nat.mul_le_mul_right 2 baseLe)))
 
@@ -341,10 +337,7 @@ private theorem block_syncDebits_le {fork : Fork} {a t : BeaconState preset fork
       (DirectSafety.Apriori.Internal.keys_debits_le keys
         ⟨.sync, ⟨fork, c⟩, ⟨fork, t⟩, 0, 0⟩)).trans moves
   obtain ⟨balances, rfl⟩ := processSyncAggregate_eq synced
-  have reads := rewardOk
-  simp only [syncParticipantReward, bind_ok_iff, liftAccessor_ok] at reads
-  obtain ⟨T, totalEnd, -⟩ := reads
-  have envelope := syncReward_le_envelope rewardOk totalEnd total (band T totalEnd)
+  have envelope := syncReward_le_envelope rewardOk total band
   have share := syncProposer_le envelope proposerOk
   refine ⟨?_, ?_, fun debited moving apartSets apart => ?_⟩
   · simp only [List.map_append, List.sum_append, silent, PinDrift.Internal.syncDebit, ↓reduceIte,
