@@ -121,7 +121,10 @@ structure NewCohortAllocation {x y : ForkedBeaconState preset}
     windowPenalties (config := config) x high (driftHorizon x high + 1) +
         roundingBudget (config := config) x high
 theorem NewCohortCuts.exists {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (ledger : LedgerCuts tail) (high : Nat)
+    (tail : Run config checks x y)
+    (registered : ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
+      RegisteredValidatorsEligible x.state heze)
+    (ledger : LedgerCuts tail) (high : Nat)
     (unique : PubkeysDistinct y.state) (early : y.fork < .glamsterdam)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (endpoint : (getCurrentEpoch y.state).toNat ≤ high + 1) :
@@ -172,7 +175,7 @@ theorem NewCohortCuts.exists {x y : ForkedBeaconState preset}
       cases activeEnd : isActiveValidator w (getCurrentEpoch y.state) with
       | true => rfl
       | false =>
-        have cutoff := initial_active_exit_cutoff tail before active after activeEnd
+        have cutoff := initial_active_exit_cutoff tail registered before active after activeEnd
         rw [life.exitEpoch assigned] at cutoff
         have horizon : high + 1 ≤ horizonEnd x high := by unfold horizonEnd driftHorizon; omega
         omega
@@ -209,7 +212,7 @@ theorem NewCohortCuts.exists {x y : ForkedBeaconState preset}
             keyRecent i w after clean enabled⟩
     have assigned : w.exitEpoch ≠ FAR_FUTURE_EPOCH := by
       intro far
-      have cutoff := initial_active_exit_cutoff tail before active after inactive
+      have cutoff := initial_active_exit_cutoff tail registered before active after inactive
       rw [far] at cutoff
       have epochBound : (getCurrentEpoch y.state).toNat < FAR_FUTURE_EPOCH.toNat := by
         simp only [getCurrentEpoch, computeEpochAtSlot, UInt64.toNat_div]
@@ -1188,7 +1191,8 @@ private theorem LedgerCuts.firstUpdate_regime
     have unset : v.exitEpoch = FAR_FUTURE_EPOCH := by
       by_contra assigned
       have outside := reference.2.resolve_left assigned
-      have cutoff := initial_active_exit_cutoff tail initial reference.1.1 final inactive
+      have cutoff := initial_active_exit_cutoff tail (shared.registeredEligible supported.1)
+        initial reference.1.1 final inactive
       rw [life.exitEpoch assigned] at cutoff
       have horizon : high + 1 ≤ horizonEnd x high := by unfold horizonEnd driftHorizon; omega
       have endpoint := supported.2.2.2.2.2.1
@@ -1618,7 +1622,8 @@ theorem NewCohortCuts.ledger_budget_of_ceiling
   obtain ⟨c, chosen, amount⟩ := allocation.actualCharge i member
   obtain ⟨_, v, w, before, after, active, _, _, inactive⟩ :=
     allocation.charged_cohort unique early member
-  exact ⟨c, chosen, amount, ((ledger.stops i).inactive_charge_cutoff chosen
+  exact ⟨c, chosen, amount, ((ledger.stops i).inactive_charge_cutoff
+    (shared.registeredEligible genesis) chosen
     ⟨v, before, active⟩ (by simpa only [after, Option.any_some] using inactive)
     (.inl (Nat.lt_trans early (by decide)))).trans endpoint⟩
 theorem NewCohortCuts.slack_penalty_bounds

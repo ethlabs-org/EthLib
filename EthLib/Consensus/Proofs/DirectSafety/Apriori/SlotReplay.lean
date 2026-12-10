@@ -735,7 +735,7 @@ private theorem reservedReplay_slotStep :
       (Step.balanceEvents_epoch_slot ok run.cachedOk nextOk last recordOk advanceOk crossingOk))
     subst advancedEq
     obtain rfl := upgradeBalanceReplay_electra_nil (config := config) (checks := checks)
-      (u := ⟨fork, run.result⟩) electra crossingOk
+      (u := ⟨fork, run.result⟩) electra upgrades (Nat.lt_trans early (by decide)) crossingOk
     rw [List.append_nil] at eventsEq
     subst eventsEq
     obtain ⟨queue', payments, allocations, owned', epochReplay, epochFrame, _,

@@ -1787,6 +1787,10 @@ Ported from lane D's ring entry (e18904687, r945); cross-family review pending (
   The PQ first-drop argument is open, owner lane D.
 - **Not a cut:** `retained_local_replay` and the private `Stop.selected_local_replay` take the Heze-window eligibility `∀ heze, m.fork < .pq → RegisteredValidatorsEligible` inside their run quantifier, for `Run.exitsFall` above.
   It is vacuous from PQ and discharged on runs by `Run.registeredEligible`.
+- **Not a cut:** `Contracts.Ledger.initial_active_exit_cutoff` and `Stop.inactive_charge_cutoff` take the same Heze-window premise, as `registered : ∀ heze : .hegota ≤ x.fork, x.fork < .pq → RegisteredValidatorsEligible x.state heze` (r950, lane D's d516eca91), for `Run.registryLifecycleTo`.
+  Without it the merge at the PQ upgrade would raise an already-exited source's exit to the upgrade epoch (r942).
+  `NewCohortCuts.exists` takes it too, for its two reads; runs discharge it with `Run.registeredEligible genesis`.
+- **False as stated at PQ:** `Assembly.upgradeBalanceReplay_electra_nil` takes `ok : processUpgrades … = .ok v` and `beforePq : v.fork < .pq`: from Heze the upgrade replay records the merge crossing.
 - Every reader is on the pre-Gloas Apriori branch and discharges `early` from `_ < .glamsterdam`, so no result is lost today.
 
 ### Epoch totality at PQ

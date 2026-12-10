@@ -240,7 +240,8 @@ private theorem NewCohortCuts.loss_boundary_pre {g x y : ForkedBeaconState prese
       obtain ⟨c, chosen, amount⟩ := cohort.actualCharge i member
       obtain ⟨_, v, w, initial, final, active, _, _, inactive⟩ :=
         cohort.charged_cohort unique early member
-      exact ⟨c, chosen, amount, ((ledger.stops i).inactive_charge_cutoff chosen
+      exact ⟨c, chosen, amount, ((ledger.stops i).inactive_charge_cutoff
+        (shared.registeredEligible supported.1) chosen
         ⟨v, initial, active⟩ (by simpa only [final, Option.any_some] using inactive)
           (.inl (Nat.lt_trans early (by decide)))).trans endpoint⟩) _ partials
   have debits := cohort.debit_budget_of_penaltyProducer (penaltyProducer_pre before) shared tail
@@ -448,7 +449,8 @@ theorem newCohortAllocation_electra {g x y : ForkedBeaconState preset}
   have support := supported
   obtain ⟨genesis, parameters, caps, aligned, early, endpoint, guard⟩ := supported
   have uniqueY := (shared.append tail).pubkeysDistinct genesis
-  obtain ⟨cohort⟩ := NewCohortCuts.exists tail ledger.toLedgerCuts high uniqueY early twoSlots
+  obtain ⟨cohort⟩ := NewCohortCuts.exists tail (shared.registeredEligible genesis)
+    ledger.toLedgerCuts high uniqueY early twoSlots
     endpoint
   have unit := ceiling_unit_of_guard shared genesis aligned electra guard
   obtain ⟨_, _, allocation, _⟩ := cohort.allocation_electra_of_ceiling penaltyProducer_proved
@@ -1156,7 +1158,8 @@ private theorem commonLedger_pre {g x y : ForkedBeaconState preset}
     (Nat.not_le_of_gt before)
   obtain ⟨ledger, -⟩ := (LedgerCuts.ofStops tail fun i => Classical.choice
     (Stop.exists tail i)).roundLedger_pre shared supported before twoSlots
-  obtain ⟨cuts⟩ := NewCohortCuts.exists tail ledger.toLedgerCuts high uniqueY early twoSlots
+  obtain ⟨cuts⟩ := NewCohortCuts.exists tail (shared.registeredEligible genesis)
+    ledger.toLedgerCuts high uniqueY early twoSlots
     endEpoch
   obtain ⟨events, replayed⟩ := tail.balanceEvents_ok early high
   have funded : gainWithoutPreviousOnly x y ≤ gainBudget (config := config) x high := by
@@ -1246,22 +1249,33 @@ section
 open Cryptography.Bls
 
 /-- From Electra the upgrades of a slot record no crossing. -/
-theorem upgradeBalanceReplay_electra_nil {u : ForkedBeaconState preset}
+theorem upgradeBalanceReplay_electra_nil {u v : ForkedBeaconState preset}
     {crossings : List (BalanceEvent preset)} (electra : .pectra ≤ u.fork)
+    (ok : processUpgrades config checks u = .ok v) (beforePq : v.fork < .pq)
     (replayed : upgradeBalanceReplay (config := config) (checks := checks) u = .ok crossings) :
     crossings = [] := by
   fun_induction upgradeBalanceReplay (config := config) (checks := checks) u
     generalizing crossings with
   | case1 s due ih =>
-    obtain ⟨next, _, rest⟩ := bind_ok_iff.mp replayed
+    obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp replayed
     obtain ⟨prior, priorOk, last⟩ := bind_ok_iff.mp rest
+    rw [processUpgrades] at ok
+    simp only [due, ↓reduceIte, nextOk] at ok
+    have upgraded : processUpgrades config checks next.val = .ok v := ok
     have nextElectra := Nat.le_trans electra (Nat.le_of_lt next.property)
-    have empty := ih next nextElectra priorOk
+    have empty := ih next nextElectra upgraded priorOk
     have notDencun : s.fork ≠ .dencun := by
       intro dencun
       rw [dencun] at electra
       exact absurd electra (by decide)
-    simp only [notDencun, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at last
+    -- The Hegota upgrade leads to PQ, which the upgrades do not reach.
+    have notHegota : s.fork ≠ .hegota := by
+      intro hegota
+      have later := Nat.lt_of_lt_of_le next.property (processUpgrades_fork_le upgraded)
+      rw [hegota] at later
+      revert later beforePq
+      cases v.fork <;> decide
+    simp only [notDencun, notHegota, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at last
     exact last ▸ empty
   | case2 =>
     cases replayed
@@ -1353,7 +1367,7 @@ theorem reservedReplay_upgrades {x u v : ForkedBeaconState preset} {high : Nat}
         v v (getCurrentEpoch v.state) (getCurrentEpoch v.state) queue' owned' owned' ∧
       RetiredActivated v.state owned'.retired ∧
       EndpointCoverAll x v owned' ∧ FutureEffectiveCover x v owned' := by
-  obtain rfl := upgradeBalanceReplay_electra_nil electra replayed
+  obtain rfl := upgradeBalanceReplay_electra_nil electra ok beforePq replayed
   obtain ⟨_, _, _, assignment, _, erasure, _, reserve, _⟩ := frame
   obtain ⟨epoch, reserveV, erasureV, retiredV, coverV, futureV⟩ :=
     upgrades_reserved_facts electra ok beforePq reserve erasure retired cover future

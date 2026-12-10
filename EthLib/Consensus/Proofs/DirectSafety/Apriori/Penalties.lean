@@ -1261,9 +1261,9 @@ private theorem retained_slot {a b : ForkedBeaconState preset}
         (getCurrentEpoch b.state))
       (fun cachedOk => by obtain ⟨_, eq⟩ := processSlot_ok cachedOk; rw [eq]; rfl)
       (fun s next later => ?_)
-      (fun {advanced} upgrades =>
-        (retained_upgrades (s := ⟨a.fork, advanced⟩) x _ electra
-          (Nat.lt_trans early (by decide)) upgrades).le)
+      (fun {advanced _} upgrades _ =>
+        ((retained_upgrades (s := ⟨a.fork, advanced⟩) x _ electra
+          (Nat.lt_trans early (by decide)) upgrades).le).trans (Nat.le_add_right _ _))
       (fun {cached epoched} cachedOk _boundary nextEq epochOk middle added replay => ?_)
       ok events replayed
     · exact retained_epoch_change x (fundingSources s) _ rfl rfl (by

@@ -2021,15 +2021,15 @@ private theorem appended_credit_obligations {x : ForkedBeaconState preset}
   omega
 
 private theorem pending_source_not_withdrawn {fork : Fork} {s : BeaconState preset fork}
-    (beforePq : fork < .pq)
+    (_beforePq : fork < .pq)
     (ordered : PendingConsolidationsOrdered config (getCurrentEpoch s).toNat s)
     (electra : .pectra ≤ fork) (c : PendingConsolidation)
     (member : c ∈ (s.pendingConsolidations electra).data.toList)
     (v : Validator) (found : s.validators.data[c.sourceIndex.toNat]? = some v)
     (next : nextEpoch.toNat = (getCurrentEpoch s).toNat + 1) :
     ¬ v.withdrawableEpoch < nextEpoch := by
-  -- Before PQ, a pending source withdraws only after the current epoch (r754).
-  have later := ((ordered.2 electra).2.1 c member v found).2.2 beforePq
+  -- A pending source withdraws only after the current epoch, at every fork (r754, r950).
+  have later := ((ordered.2 electra).2.1 c member v found).2.2
   rw [UInt64.lt_iff_toNat_lt]
   omega
 

@@ -129,7 +129,7 @@ private theorem slot_events_nil {u w : ForkedBeaconState preset}
     Step.balanceEvents_slot ok early replayed
   have noCrossings : crossings = [] :=
     DirectSafety.Apriori.Internal.upgradeBalanceReplay_electra_nil
-      (u := ⟨u.fork, advanced⟩) electra crossingOk
+      (u := ⟨u.fork, advanced⟩) electra upgrades (Nat.lt_trans early (by decide)) crossingOk
   rcases branch with ⟨_, eventsEq⟩ | ⟨middle, updated, recorded, -, -,
       -, _, -, next, nextNat, nextSlot, nextMod, -⟩
   · rw [eventsEq, noCrossings]

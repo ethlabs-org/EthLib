@@ -834,14 +834,20 @@ theorem Stop.charge_cutoff {x y : ForkedBeaconState preset}
   have same := Option.some.inj (found.symm.trans read)
   subst v
   omega
+/-- A key active at the start and inactive at the end exits by the end.
+
+A run that reaches PQ reads the Heze-window eligibility of its start, for the merge (r950). -/
 theorem initial_active_exit_cutoff {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) {i : Nat} {v w : Validator}
+    (tail : Run config checks x y)
+    (registered : ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
+      RegisteredValidatorsEligible x.state heze)
+    {i : Nat} {v w : Validator}
     (initial : x.state.validators.data[i]? = some v)
     (active : isActiveValidator v (getCurrentEpoch x.state) = true)
     (final : y.state.validators.data[i]? = some w)
     (inactive : isActiveValidator w (getCurrentEpoch y.state) = false) :
     w.exitEpoch.toNat ≤ (getCurrentEpoch y.state).toNat := by
-  obtain ⟨later, found, kept⟩ := tail.registryLifecycleTo.validators i v initial
+  obtain ⟨later, found, kept⟩ := (tail.registryLifecycleTo registered).validators i v initial
   have same := Option.some.inj (found.symm.trans final)
   subst later
   have chronological := currentEpoch_le_of_chainSteps tail.chainSteps
@@ -855,6 +861,8 @@ theorem initial_active_exit_cutoff {x y : ForkedBeaconState preset}
   · exact UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp after)
 theorem Stop.inactive_charge_cutoff {x y : ForkedBeaconState preset}
     {tail : Run config checks x y} {i : Nat} (stop : Stop tail i)
+    (registered : ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
+      RegisteredValidatorsEligible x.state heze)
     {c : DepartureCharge} (selected : stop.charge = some c)
     (initial : ∃ v, x.state.validators.data[i]? = some v ∧
       isActiveValidator v (getCurrentEpoch x.state) = true)
@@ -868,7 +876,7 @@ theorem Stop.inactive_charge_cutoff {x y : ForkedBeaconState preset}
   have noActive : isActiveValidator w (getCurrentEpoch y.state) = false := by
     simpa only [found, Option.any_some] using inactive
   exact stop.charge_cutoff selected _ ⟨w, found,
-    initial_active_exit_cutoff tail before active found noActive⟩ noCrossing
+    initial_active_exit_cutoff tail registered before active found noActive⟩ noCrossing
 theorem stopped_partial_occurrences {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis config checks g)
     (tail : Run config checks x y) (early : y.fork < .glamsterdam)
