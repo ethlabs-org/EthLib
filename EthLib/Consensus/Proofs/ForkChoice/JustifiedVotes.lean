@@ -652,9 +652,9 @@ theorem Execution.exists_sent_of_votesBelow {anchor : Store preset fork}
     (slotOk : ((e.world k).state w).getCurrentSlot config = .ok slot)
     -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
     (window : .pq ≤ fork → RingWindow preset)
-    -- From PQ the attesting sets of the anchor state are well formed, as on any state that a run
-    -- reaches from before PQ (`AttestingSetsWellFormed.of_run_of_lt`).
-    (setsHold : .pq ≤ fork → AttestingSetsWellFormed anchorState) :
+    -- From PQ every member of an attesting set of the anchor state is in its registry, as on any
+    -- state that a run reaches from before PQ (`Run.attestingSetsInRange`).
+    (inRange : .pq ≤ fork → AttestingSetsInRange anchorState) :
     ∃ m ∈ (e.world k).sent, vote ∈ statements config checks anchorState anchorBlock m ∧
       -- The slot of the vote is before the store's current slot, by the inclusion delay.
       vote.2.slot < slot := by
@@ -745,21 +745,19 @@ theorem Execution.exists_sent_of_votesBelow {anchor : Store preset fork}
   -- The target state's attesting sets name validators of its registry, as the anchor's do.
   have boundarySets : AttestingSetsInRange boundary := by
     by_cases pq : .pq ≤ fork
-    · have lookahead := (window pq).2.2
-      have base := reachable.attestingSetsWellFormed_of_blockState lookahead (setsHold pq)
-        baseFound
+    · have base := reachable.attestingSetsInRange_of_blockState (inRange pq) baseFound
       unfold lookaheadState at boundaryOk
       split at boundaryOk
-      · exact (base.of_processSlots lookahead (mapError_ok_iff.mp boundaryOk)).inRange
+      · exact base.of_processSlots (mapError_ok_iff.mp boundaryOk)
       · simp only [pure, Except.pure, Except.ok.injEq] at boundaryOk
         subst boundaryOk
-        exact base.inRange
+        exact base
     · exact AttestingSetsInRange.of_lt (Nat.lt_of_not_le pq) boundary
   -- From PQ the run keeps the set of the vote's epoch: it starts in that epoch or after it, and
   -- ends at most one epoch after it.
   have attesters := run.getAttestingIndices_eq (attestation := attestation) (by omega)
     (UInt64.le_iff_toNat_le.mpr (by rw [activityFixedEpoch_toNat]; omega)) (by omega)
-    (fun pq => RingApart.of_window (window pq).1 (window pq).2.1 (by omega) (by omega))
+    (fun pq => RingApart.of_window (window pq).1 (window pq).2 (by omega) (by omega))
   have boundaryIndexed : getIndexedAttestation boundary attestation = .ok indexed := by
     rw [← indexedOk]
     simp only [getIndexedAttestation, ← attesters]
