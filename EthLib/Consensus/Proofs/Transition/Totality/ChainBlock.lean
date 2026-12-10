@@ -927,7 +927,7 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
       (frame_processBlock blockOk).registryGrows
       (UInt64.le_of_eq (by simp only [getCurrentEpoch, afterSlot]))
       (activeKept_processBlock blockOk),
-    advancedHolds.setsCounted.of_kept (setsKept_processBlock blockOk)
+    advancedHolds.orbitSizes.kept (setsKept_processBlock blockOk)
       (frame_processBlock blockOk).registryGrows,
     RingHolds.window_eq (by rw [epochEq])
       (advancedHolds.ring.of_setsKept (setsKept_processBlock blockOk))⟩

@@ -780,6 +780,78 @@ theorem PqBlockCharge.of_floor {fork : Fork} {forked : ForkedBeaconState preset}
       orbitFlagBound_le_floor ejection facts.1 facts.2.1 facts.2.2,
     orbitFlagBound_le_floor ejection (afterFloor pq).1 (afterFloor pq).2.1 (afterFloor pq).2.2⟩
 
+/-- PQ `get_base_reward_per_increment` reads all active stake.
+The scored state keeps the reward reads, so one pair of witnesses covers every successful trace.
+At the top registry load of 21,004,288, the 2048-seat orbit needs scale at most 10,256. -/
+theorem ChainHolds.scoredHead_pqMainnet {fork : Fork} {state : BeaconState Preset.mainnet fork}
+    {startEpoch blocks : Nat} {spent : ChainSpend} (early : startEpoch ≤ 2 ^ 40)
+    (spentLe : spent ≤ BlockStep.pqMainnet.allowance)
+    (holds : ChainHolds Config.mainnet ((RunStart.mainnet startEpoch).spend spent)
+      (BlockStep.pqMainnet.spend spent) (2 ^ 57) startEpoch blocks state)
+    (within : (getCurrentEpoch state).toNat ≤ startEpoch + 2078) (pq : .pq ≤ fork) :
+    ∃ prev total per, getAttestingSet state pq (getPreviousEpoch state) = .ok prev ∧
+      getBaseRewardTotal Config.mainnet state = .ok total ∧
+      getBaseRewardPerIncrement Preset.mainnet total = .ok per ∧
+      ∀ scored, EpochTrace (EpochStage.action Config.mainnet checks) [.justification, .inactivity]
+        state scored → OrbitHeadFit Config.mainnet scored pq prev.orbitCandidateCount.toNat
+          (8192 * per.toNat) ∧ OrbitScaleFit scored pq 10256 ∧ BaseRewardRoom scored := by
+  have size := holds.bounded.size_le
+  change state.validators.data.size ≤ 4194304 + 2 * spent.load at size
+  have load := spentLe.2
+  change spent.load ≤ 8388608 at load
+  have registry : state.RegistryWithinLimit := by
+    change state.validators.data.size ≤ 1099511627776
+    omega
+  have effective := holds.bounded.effective_le
+    (holds.run ((chainConditions_pqMainnet early).spend spentLe) within) (by omega)
+  have room : BaseRewardRoom state := by
+    unfold BaseRewardRoom
+    have := stakeEffectiveSum_le (state := state) (getCurrentEpoch state)
+    change max 1000000000 _ < 2 ^ 64
+    omega
+  obtain ⟨total, totalOk, low, -⟩ := getTotalActiveStake_exists_ok registry (by omega)
+  obtain ⟨per, perOk, perLe⟩ := getBaseRewardPerIncrement_le (preset := Preset.mainnet)
+    (by decide) (by decide) low
+  obtain ⟨prev, prevOk⟩ := holds.ring.held_previous pq
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  refine ⟨prev, total, per, prevOk, by simpa only [getBaseRewardTotal, pq, ↓reduceIte] using totalOk,
+    perOk, ?_⟩
+  intro scored trace
+  cases trace
+  rename_i justified justOk rest
+  cases rest
+  rename_i inactive inactiveOk tail
+  cases tail
+  have frame1 := processJustificationAndFinalization_eq justOk
+  simp only [EpochStage.action, altair, ↓reduceDIte] at inactiveOk
+  have frame2 := processInactivityUpdates_frame inactiveOk
+  rw [frame2, frame1]
+  refine ⟨⟨⟨holds.sets.nodup, holds.sets.inRange, holds.sets.active, holds.sets.tagged⟩,
+    ?_, ?_⟩, ?_, room⟩
+  · intro set read
+    obtain rfl := Except.ok.inj (prevOk.symm.trans read)
+    exact Nat.le_refl _
+  · intro baseTotal base index inside read computed
+    simp only [getBaseRewardTotal, pq, ↓reduceIte] at read
+    obtain rfl := Except.ok.inj (totalOk.symm.trans read)
+    have capped := UInt64.le_iff_toNat_le.mp <| UInt64.le_trans
+      (holds.shaped.capped _ (Array.getElem_mem (xs := state.validators.data) inside))
+      (capBoundAt_le_capMaxAt .mainnet fork _)
+    simp only [capMaxAt, pq, ↓reduceIte] at capped
+    have fits : 8192 * per.toNat < 2 ^ 64 := by
+      have root : Nat.sqrt (10 ^ 9) = 31622 := (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+      change per.toNat ≤ 10 ^ 9 * 64 / (10 ^ 9 : Nat).sqrt at perLe
+      rw [root] at perLe
+      omega
+    obtain ⟨b, ok, le⟩ := getBaseReward_le_mul (state := state) (cap := 8192 * 10 ^ 9)
+      altair perOk fits (Array.getElem?_eq_getElem inside) capped
+    obtain rfl := Except.ok.inj (ok.symm.trans computed)
+    exact le
+  · intro set read
+    obtain ⟨countLe, drawn⟩ := holds.orbitSizes pq _ set read
+    change set.orbit.data.size = min 2048 set.orbitCandidateCount.toNat at drawn
+    omega
+
 /-- On mainnet, after a chain of blocks that may be at PQ, the advance succeeds, over 2078 epochs.
 
 The chain's blocks charge the orbit within `orbitFloorBound` at the 8192 ETH cap, which
@@ -839,7 +911,7 @@ theorem RunHolds.toChainHolds_step {start : RunStart} {step : BlockStep} {budget
     simp [RunStart.afterChain, RunStart.afterBlocks]
   refine ⟨chain.started, chain.invariant, chain.shaped, chain.wellFormed, chain.resolved,
     chain.early, chain.voted, chain.counted, ?_, ⟨0, 0, ?_⟩, chain.exiting, chain.queued,
-    chain.flagged, chain.registrations, chain.sets, chain.setsCounted, chain.ring⟩
+    chain.flagged, chain.registrations, chain.sets, chain.orbitSizes, chain.ring⟩
   · rw [raised]
     exact holds.bounded.raise (by omega) (Nat.le_add_right _ _)
   · exact ChainCharge.zero holds.bounded.supply holds.bounded.slashed

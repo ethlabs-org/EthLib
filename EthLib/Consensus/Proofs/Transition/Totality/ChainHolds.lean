@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.PendingConsolidations
+public import EthLib.Consensus.Proofs.Transition.OrbitSizes
 public import EthLib.Consensus.Proofs.Transition.PqUnqueuedExit
 public import EthLib.Consensus.Proofs.Transition.RegisteredEligible
 public import EthLib.Consensus.Proofs.Transition.RingHolds
@@ -605,10 +606,14 @@ structure ChainHolds (config : Config) (start : RunStart) (step : BlockStep)
   /-- From PQ the attesting sets are well formed: no repeats, members in the registry and active at
   the epoch of their set, and each set with a member near the current epoch. -/
   sets : AttestingSetsWellFormed state
-  /-- From PQ the candidate count of each set is at most the registry. -/
-  setsCounted : AttestingSetsCounted state
+  /-- Each pool fits the registry and each orbit draws as many members as fit. -/
+  orbitSizes : OrbitSizes config state
   /-- From PQ the ring holds exactly the sets of the window around the current epoch. -/
   ring : RingHolds state (getCurrentEpoch state).toNat
+
+/-- Each stored candidate count fits the registry. -/
+theorem ChainHolds.setsCounted (holds : ChainHolds config start step budget startEpoch blocks state) :
+    AttestingSetsCounted state := fun pq e set ok => (holds.orbitSizes pq e set ok).1
 
 /-- Before any block, the slashings of a chain have charged nothing.
 
@@ -707,13 +712,13 @@ private theorem ChainHolds.of_processSlot {start : RunStart} {step : BlockStep}
     refine RingHolds.window_eq ?_ (holds.ring.of_setsKept (by rw [cachedEq]; exact .of_eq))
     rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat, processSlot_slot computed]
   -- Caching the slot writes roots, the header and the availability bits.
-  have sets : AttestingSetsWellFormed cached ∧ AttestingSetsCounted cached := by
+  have sets : AttestingSetsWellFormed cached ∧ OrbitSizes config cached := by
     obtain ⟨_, cachedEq⟩ := processSlot_ok computed
     exact ⟨holds.sets.of_kept lookahead (by rw [cachedEq]; exact .of_eq)
         (by rw [cachedEq])
         (UInt64.le_of_eq (by simp only [getCurrentEpoch, cachedEq]))
         (ActiveKept.of_validators (by rw [cachedEq]) _),
-      holds.setsCounted.of_kept (by rw [cachedEq]; exact .of_eq) (by rw [cachedEq])⟩
+      holds.orbitSizes.kept (by rw [cachedEq]; exact .of_eq) (by rw [cachedEq])⟩
   obtain ⟨_, rfl⟩ := processSlot_ok computed
   have shaped := holds.shaped
   exact ⟨holds.started, invariant, ⟨shaped.balancesMatch, shaped.participationMatches,
@@ -1304,10 +1309,10 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
     by_cases pq : .pq ≤ fork
     · exact holds.sets.of_advanceSlot run.ring.seedRoom pq computed
     · exact .of_lt (Nat.lt_of_not_le pq) _
-  have setsCounted : AttestingSetsCounted advanced := by
+  have sizes : OrbitSizes config advanced := by
     by_cases pq : .pq ≤ fork
-    · exact holds.setsCounted.of_advanceSlot pq computed
-    · exact .of_lt (Nat.lt_of_not_le pq) _
+    · exact holds.orbitSizes.slot pq computed
+    · exact fun late => (pq late).elim
   have ring : RingHolds advanced (getCurrentEpoch advanced).toNat := by
     by_cases pq : .pq ≤ fork
     · exact RingHolds.of_advanceSlot run.ring.1 run.ring.2 pq computed holds.ring
@@ -1431,7 +1436,7 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
         omega
     refine ⟨⟨started, invariant, shaped, wellFormed, resolved, early, voted, counted, ?_,
       ⟨whistled, raised, fresh.charge⟩, exiting, queued, flagged, registrations, sets,
-      setsCounted, ring⟩, fun _ => ⟨⟨whistled, raised, fresh⟩, effectiveWithin⟩⟩
+      sizes, ring⟩, fun _ => ⟨⟨whistled, raised, fresh⟩, effectiveWithin⟩⟩
     rw [elapsed]
     -- The epoch raised the supply of the start by the epoch orbit term, one epoch's share.
     have raisedLe :
@@ -1467,7 +1472,7 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
     have kept : ActiveKept (activityFixedEpoch state) state
         { writes.apply state with slot := slotRun.next } := ActiveKept.of_validators rfl _
     refine ⟨⟨started, invariant, shaped, wellFormed, resolved, early, voted, counted, ?_,
-      ⟨whistled, raised, ?_⟩, exiting, queued, flagged, registrations, sets, setsCounted,
+      ⟨whistled, raised, ?_⟩, exiting, queued, flagged, registrations, sets, sizes,
       ring⟩,
       fun zero => absurd (by rw [← sum]; exact zero) insideNat⟩
     · rw [elapsed]
@@ -1500,17 +1505,17 @@ registry.
 Before PQ no set is read, and the upgrade to PQ writes well formed sets within the registry. -/
 private theorem AttestingSetsWellFormed.of_processUpgrades
     {forked after : ForkedBeaconState preset}
-    (sets : AttestingSetsWellFormed forked.state ∧ AttestingSetsCounted forked.state)
+    (sets : AttestingSetsWellFormed forked.state ∧ OrbitSizes config forked.state)
     (computed : processUpgrades config checks forked = .ok after) :
-    AttestingSetsWellFormed after.state ∧ AttestingSetsCounted after.state :=
+    AttestingSetsWellFormed after.state ∧ OrbitSizes config after.state :=
   processUpgrades_induction
-    (property := fun z => AttestingSetsWellFormed z.state ∧ AttestingSetsCounted z.state)
+    (property := fun z => AttestingSetsWellFormed z.state ∧ OrbitSizes config z.state)
     (fun {_ post} _ stepOk => by
       by_cases crossed : Fork.pq ≤ post.val.fork
       · obtain ⟨_, _, -, reached, ok⟩ := upgradeNext_toPq stepOk crossed
         rw [reached]
-        exact ⟨upgradeToPq_attestingSetsWellFormed ok, upgradeToPq_attestingSetsCounted ok⟩
-      · exact ⟨.of_lt (Nat.lt_of_not_le crossed) _, .of_lt (Nat.lt_of_not_le crossed) _⟩)
+        exact ⟨upgradeToPq_attestingSetsWellFormed ok, upgradeToPq_sizes ok⟩
+      · exact ⟨.of_lt (Nat.lt_of_not_le crossed) _, fun late => (crossed late).elim⟩)
     sets computed
 
 /-- The upgrades due at a slot keep the window of the ring at the current epoch.
@@ -1613,8 +1618,8 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
         RegisteredValidatorsEligible z.state heze)
       (fun _ stepOk late before => upgradeNext_registeredEligible stepOk late before)
       holds.registrations computed,
-    (AttestingSetsWellFormed.of_processUpgrades ⟨holds.sets, holds.setsCounted⟩ computed).1,
-    (AttestingSetsWellFormed.of_processUpgrades ⟨holds.sets, holds.setsCounted⟩ computed).2,
+    (AttestingSetsWellFormed.of_processUpgrades ⟨holds.sets, holds.orbitSizes⟩ computed).1,
+    (AttestingSetsWellFormed.of_processUpgrades ⟨holds.sets, holds.orbitSizes⟩ computed).2,
     RingHolds.of_processUpgrades run.ring.2 holds.ring computed⟩
   · rw [epochEq]
     exact holds.started
