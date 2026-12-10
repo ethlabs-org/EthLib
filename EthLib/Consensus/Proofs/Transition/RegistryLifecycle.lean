@@ -819,6 +819,19 @@ theorem registryLifecycle_processConsolidationRequest {electra : .pectra ≤ for
   · exact registryLifecycle_switchToCompoundingValidator switched
   · exact registryLifecycle_queueConsolidation accepted.sourceAt accepted.sourceStays queued
 
+/-- From PQ, a late registration keeps the lifecycle: it writes only the eligibility epoch of one
+validator, then appends a registration. -/
+theorem registryLifecycle_lateRegistration {pq : .pq ≤ fork}
+    {request : ValidatorPQRegistrationRequest}
+    (computed : processValidatorPqRegistrationRequestPq state pq request = .ok after) :
+    RegistryLifecycle state after := by
+  rcases processValidatorPqRegistrationRequestPq_eq computed with rfl |
+    ⟨position, inside, -, eligibility, -, -, -, rfl⟩
+  · exact .refl _
+  · exact (RegistryLifecycle.putValidator (validator :=
+      { state.validators.data[position] with activationEligibilityEpoch := eligibility }) inside
+      ⟨fun _ => rfl, fun _ => rfl⟩).trans (.of_data rfl)
+
 /-- From Gloas, successful parent payload processing preserves each existing validator's index.
 
 This holds at every fork.
@@ -839,7 +852,8 @@ theorem registryLifecycle_processParentExecutionPayload_atFork
     (fun ok => by
       rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
       · exact .refl _
-      · exact registryLifecycle_initiateValidatorExit exited) computed
+      · exact registryLifecycle_initiateValidatorExit exited)
+    (fun ok => registryLifecycle_lateRegistration ok) computed
 
 theorem registryLifecycle_processParentExecutionPayload (beforePq : fork < .pq)
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
@@ -1023,7 +1037,8 @@ theorem activatedLifecycle_processParentExecutionPayload {gloas : .glamsterdam �
     (fun _ same => (RegistryLifecycle.of_data (by rw [same])).activated)
     (fun ok => activatedLifecycle_processWithdrawalRequest ok)
     (fun ok => (registryLifecycle_processConsolidationRequest ok).activated)
-    (fun ok => activatedLifecycle_processVoluntaryExitRequest ok) computed
+    (fun ok => activatedLifecycle_processVoluntaryExitRequest ok)
+    (fun ok => (registryLifecycle_lateRegistration ok).activated) computed
 
 /-- A block keeps each validator with an assigned activation, at every fork. -/
 theorem activatedLifecycle_processBlock {block : BeaconBlock preset fork}
@@ -1568,7 +1583,8 @@ theorem registryLifecycle_processBlock_atFork {block : BeaconBlock preset fork}
             (fun one two => one.trans two) (fun _ same => .of_data (by rw [same]))
             (fun ok => registryLifecycle_processWithdrawalRequest_atFork ok)
             (fun ok => registryLifecycle_processConsolidationRequest ok)
-            (fun ok => registryLifecycle_processVoluntaryExitRequest ok) computed
+            (fun ok => registryLifecycle_processVoluntaryExitRequest ok)
+            (fun ok => registryLifecycle_lateRegistration ok) computed
         header := registryLifecycle_processBlockHeader
         execution := fun ok => .of_data (congrArg (·.data) (processBlockExecution_validators ok))
         randao := registryLifecycle_processRandao

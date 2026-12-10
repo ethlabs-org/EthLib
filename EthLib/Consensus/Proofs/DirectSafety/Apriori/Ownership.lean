@@ -1243,7 +1243,8 @@ private theorem processBlock_exitsFall {block : BeaconBlock preset fork}
             (fun _ same => .of_lifecycle (.of_data (by rw [same])))
             (fun ok => exitsFall_processWithdrawalRequest ok)
             (fun ok => .of_lifecycle (registryLifecycle_processConsolidationRequest ok))
-            (fun ok => exitsFall_processVoluntaryExitRequest ok) ok
+            (fun ok => exitsFall_processVoluntaryExitRequest ok)
+            (fun ok => .of_lifecycle (registryLifecycle_lateRegistration ok)) ok
           header := fun ok => .of_lifecycle (registryLifecycle_processBlockHeader ok)
           execution := fun ok => .of_lifecycle
             (.of_data (congrArg (·.data) (processBlockExecution_validators ok)))

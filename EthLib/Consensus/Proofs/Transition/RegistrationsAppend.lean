@@ -33,15 +33,17 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
   {state after : BeaconState preset fork}
 
 /-- From PQ, the registrations of a later state are those of an earlier state, then registrations
-of validators that the earlier state did not hold.
+of validators that the earlier state did not hold, or held without a registration.
 
-The registry does not shrink. -/
+The second kind is a late registration (spec b002504af). The registry does not shrink. -/
 def RegistrationsAppend (s t : BeaconState preset fork) : Prop :=
   s.validators.data.size ≤ t.validators.data.size ∧
     ∀ pq : .pq ≤ fork, ∃ extra : List ValidatorPQRegistration,
       (t.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.toList =
         (s.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.toList ++ extra ∧
-      ∀ r ∈ extra, s.validators.data.size ≤ r.validatorIndex.toNat
+      ∀ r ∈ extra, s.validators.data.size ≤ r.validatorIndex.toNat ∨
+        ∀ q ∈ (s.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.toList,
+          q.validatorIndex ≠ r.validatorIndex
 
 namespace RegistrationsAppend
 
@@ -56,7 +58,11 @@ theorem trans {s m t : BeaconState preset fork} (one : RegistrationsAppend s m)
   refine ⟨first ++ second, by rw [secondEq, firstEq, List.append_assoc], fun r mem => ?_⟩
   rcases List.mem_append.mp mem with early | late
   · exact firstFresh r early
-  · exact Nat.le_trans one.1 (secondFresh r late)
+  · rcases secondFresh r late with past | unregistered
+    · exact .inl (Nat.le_trans one.1 past)
+    · -- The registrations of `s` are among those of `m`.
+      exact .inr fun q member =>
+        unregistered q (by rw [firstEq]; exact List.mem_append_left _ member)
 
 /-- A step that keeps the registrations from PQ, and does not shrink the registry. -/
 theorem of_eq {s t : BeaconState preset fork}
@@ -65,24 +71,30 @@ theorem of_eq {s t : BeaconState preset fork}
     RegistrationsAppend s t :=
   ⟨size, fun pq => ⟨[], by rw [same pq, List.append_nil], by simp⟩⟩
 
-/-- From PQ, a validator of the earlier state has the same XMSS key in the later state. -/
+/-- From PQ, a validator registered in the earlier state has the same XMSS key in the later
+state.
+
+A validator without a registration may register late, so its key can change from zero. -/
 theorem xmssPubkey_eq {s t : BeaconState preset fork} (kept : RegistrationsAppend s t)
-    (pq : .pq ≤ fork) {index : ValidatorIndex} (inside : index.toNat < s.validators.data.size) :
+    (pq : .pq ≤ fork) {index : ValidatorIndex}
+    (registered : ∃ q ∈ (s.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.toList,
+      q.validatorIndex = index) :
     getValidatorXmssPubkey t (Nat.le_trans (by decide) pq) index =
       getValidatorXmssPubkey s (Nat.le_trans (by decide) pq) index := by
-  obtain ⟨extra, extended, fresh⟩ := kept.2 pq
-  -- No new registration names the index, so the first one that does is the old one.
-  have none : extra.find? (·.validatorIndex == index) = none := by
-    refine List.find?_eq_none.mpr fun r mem named => ?_
-    have bound := fresh r mem
-    rw [beq_iff_eq.mp named] at bound
-    omega
+  obtain ⟨extra, extended, -⟩ := kept.2 pq
+  -- The old list names the index, so the first entry that does is an old one.
+  obtain ⟨q, member, named⟩ := registered
+  have some : ((s.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.toList.find?
+      (·.validatorIndex == index)).isSome := by
+    rw [List.find?_isSome]
+    exact ⟨q, member, by simp [named]⟩
   have found : (t.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.find?
       (·.validatorIndex == index) =
       (s.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.find?
         (·.validatorIndex == index) := by
-    rw [← Array.find?_toList, ← Array.find?_toList, extended, List.find?_append, none,
-      Option.or_none]
+    rw [← Array.find?_toList, ← Array.find?_toList, extended, List.find?_append]
+    obtain ⟨entry, hit⟩ := Option.isSome_iff_exists.mp some
+    rw [hit, Option.some_or]
   unfold getValidatorXmssPubkey
   rw [found]
 
@@ -213,19 +225,72 @@ private theorem regs_fold {α ε : Type} {step : BeaconState preset fork → α 
     (computed : items.foldlM step s = .ok t) : SameRegs s t :=
   foldlM_ok_rel SameRegs (fun _ => rfl) (fun one two => two.trans one) keeps computed
 
-/-- From PQ, the payload of the parent block keeps the registrations.
+/-- From PQ, the registrations of a later state are those of an earlier state, then late
+registrations of validators that had none. -/
+private def LateAppend (pq : .pq ≤ fork) (a b : BeaconState preset fork) : Prop :=
+  ∃ extra : List ValidatorPQRegistration,
+    (b.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.toList =
+      (a.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.toList ++ extra ∧
+    ∀ r ∈ extra, ∀ q ∈ (a.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.toList,
+      q.validatorIndex ≠ r.validatorIndex
 
-A full parent runs the preregistrations and the voluntary exits, and no registration handler. -/
+private theorem LateAppend.refl {pq : .pq ≤ fork} (a : BeaconState preset fork) :
+    LateAppend pq a a :=
+  ⟨[], by simp, by simp⟩
+
+private theorem LateAppend.trans {pq : .pq ≤ fork} {a m b : BeaconState preset fork}
+    (one : LateAppend pq a m) (two : LateAppend pq m b) : LateAppend pq a b := by
+  obtain ⟨first, firstEq, firstFresh⟩ := one
+  obtain ⟨second, secondEq, secondFresh⟩ := two
+  refine ⟨first ++ second, by rw [secondEq, firstEq, List.append_assoc], fun r mem q old => ?_⟩
+  rcases List.mem_append.mp mem with early | late
+  · exact firstFresh r early q old
+  · exact secondFresh r late q (by rw [firstEq]; exact List.mem_append_left _ old)
+
+private theorem LateAppend.of_same {pq : .pq ≤ fork} {a b : BeaconState preset fork}
+    (same : SameRegs a b) : LateAppend pq a b :=
+  ⟨[], by rw [same, List.append_nil], by simp⟩
+
+/-- From PQ, a late registration keeps the registrations, or appends one of a validator that had
+none. -/
+private theorem late_processValidatorPqRegistrationRequestPq {pq : .pq ≤ fork}
+    {request : ValidatorPQRegistrationRequest}
+    (computed : processValidatorPqRegistrationRequestPq s pq request = .ok t) :
+    LateAppend pq s t := by
+  rcases processValidatorPqRegistrationRequestPq_eq computed with rfl |
+    ⟨position, inside, index, eligibility, -, accepted, -, rfl⟩
+  · exact .refl _
+  -- The validator passed the check that it holds no registration.
+  have unregistered : isRegisteredValidator s pq index = false := by
+    simp only [lateRegistrationAccepted, Bool.and_eq_true, Bool.not_eq_eq_eq_not,
+      Bool.not_true] at accepted
+    exact accepted.1.1.1.1.1.1.1.2
+  refine ⟨[⟨index, request.pqData⟩], by simp [writeLateRegistration], fun r mem q old => ?_⟩
+  rw [List.mem_singleton] at mem
+  subst mem
+  intro same
+  have found : (s.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.any
+      (·.validatorIndex == index) = true := by
+    rw [← Array.any_toList, List.any_eq_true]
+    exact ⟨q, old, by simp [same]⟩
+  unfold isRegisteredValidator at unregistered
+  rw [found] at unregistered
+  contradiction
+
+/-- From PQ, the payload of the parent block keeps the registrations, then appends its late
+registrations.
+
+A full parent runs the late registrations, the preregistrations and the voluntary exits. -/
 private theorem regs_processParentExecutionPayload (pq : .pq ≤ fork)
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks s gloas body = .ok t) :
-    t.validatorPqRegistrations = s.validatorPqRegistrations := by
+    LateAppend pq s t := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ | ⟨-, early, -⟩ |
     ⟨-, -, applied⟩
-  · rfl
+  · exact .refl _
   · exact absurd pq (Nat.not_le_of_lt early)
-  obtain ⟨settledState, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk,
-    consolidationsOk, buildersOk, exitsOk, preregisteredOk, requestedOk, -, rfl⟩ :=
+  obtain ⟨settledState, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk,
+    consolidationsOk, buildersOk, exitsOk, registeredOk, preregisteredOk, requestedOk, -, rfl⟩ :=
     applyParentExecutionPayload_ok_of_pq pq applied
   have settled : SameRegs s settledState := by rw [settleParentPayment_eq settledOk]
   have deposited := regs_fold (fun _ _ _ ok => by
@@ -241,13 +306,18 @@ private theorem regs_processParentExecutionPayload (pq : .pq ≤ fork)
   have exits := regs_fold (fun _ _ _ ok => by
     obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
     rfl) exitsOk
+  have registered : LateAppend pq _ _ := foldlM_ok_rel (LateAppend pq) LateAppend.refl
+    (fun one two => one.trans two)
+    (fun _ _ _ ok => late_processValidatorPqRegistrationRequestPq ok) registeredOk
   have preregistered := regs_fold (fun _ _ _ ok => by
     obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
     rfl) preregisteredOk
   have requested := regs_fold (fun _ _ _ ok => regs_processVoluntaryExitRequest pq ok)
     requestedOk
-  exact requested.trans <| preregistered.trans <| exits.trans <| builders.trans <|
+  have before : SameRegs s _ := exits.trans <| builders.trans <|
     consolidated.trans <| withdrawn.trans <| deposited.trans settled
+  exact ((LateAppend.of_same before).trans registered).trans
+    (LateAppend.of_same (requested.trans preregistered))
 
 /-- From PQ, a proposer slashing keeps the registrations. -/
 theorem validatorPqRegistrations_processProposerSlashing (pq : .pq ≤ fork)
@@ -283,64 +353,79 @@ theorem validatorPqRegistrations_processAttestation (pq : .pq ≤ fork) {parentS
   unfold setEpochParticipation
   split <;> rfl
 
-/-- From PQ, the steps of a block that keep the registrations. -/
+/-- From PQ, the operations of a block keep the registrations. -/
 private theorem operationLaws (pq : .pq ≤ fork) :
-    BlockOperationLaws config checks (@SameRegs preset fork) where
-  refl _ := rfl
-  trans one two := two.trans one
-  proposerSlashing ok := validatorPqRegistrations_processProposerSlashing pq ok
-  attesterSlashing ok := validatorPqRegistrations_processAttesterSlashing pq ok
-  attestation ok := validatorPqRegistrations_processAttestation pq ok
+    BlockOperationLaws config checks (LateAppend (preset := preset) pq) where
+  refl := LateAppend.refl
+  trans one two := one.trans two
+  proposerSlashing ok := .of_same (validatorPqRegistrations_processProposerSlashing pq ok)
+  attesterSlashing ok := .of_same (validatorPqRegistrations_processAttesterSlashing pq ok)
+  attestation ok := .of_same (validatorPqRegistrations_processAttestation pq ok)
   deposit {_ _ before} _ := absurd before (Nat.not_lt_of_ge (Nat.le_trans (by decide) pq))
-  initiateValidatorExit ok := regs_initiateValidatorExit pq ok
-  setValidatorAt _ set _ _ := regs_setValidatorAt set
+  initiateValidatorExit ok := .of_same (regs_initiateValidatorExit pq ok)
+  setValidatorAt _ set _ _ := .of_same (regs_setValidatorAt set)
   executionRequests {_ _ _ electra} _ :=
     absurd electra.2 (Nat.not_lt_of_ge (Nat.le_trans (by decide) pq))
 
-/-- From PQ, the steps of a block before its operations keep the registrations. -/
+/-- From PQ, the steps of a block before its operations keep the registrations, but for the late
+registrations of its parent payload. -/
 private theorem inputLaws (pq : .pq ≤ fork) :
-    BlockInputLaws config checks (@SameRegs preset fork) where
-  refl _ := rfl
-  trans one two := two.trans one
+    BlockInputLaws config checks (LateAppend (preset := preset) pq) where
+  refl := LateAppend.refl
+  trans one two := one.trans two
   parentPayload ok := regs_processParentExecutionPayload pq ok
-  header ok := by
+  header ok := .of_same (by
     obtain ⟨_, _, rfl⟩ := processBlockHeader_eq ok
-    rfl
-  execution ok := processBlockExecution_of_writes SameRegs rfl (fun one two => two.trans one)
+    rfl)
+  execution ok := .of_same (processBlockExecution_of_writes SameRegs rfl
+    (fun one two => two.trans one)
     (fun withdrew => processWithdrawals_of SameRegs rfl (fun _ applied =>
       applyExpectedWithdrawals_of_setters SameRegs (fun _ => rfl) (fun one two => two.trans one)
         (fun w => by rw [applyWithdrawal_eq w]) (fun _ _ => rfl) (fun _ _ => rfl)
         (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) applied) withdrew)
-    (fun _ _ => rfl) ok
-  randao ok := by
+    (fun _ _ => rfl) ok)
+  randao ok := .of_same (by
     obtain ⟨_, rfl⟩ := processRandao_eq ok
-    rfl
+    rfl)
   eth1 {_ _ before} _ := absurd before (Nat.not_lt_of_ge (Nat.le_trans (by decide) pq))
 
-/-- From PQ, the steps of a block before its operations keep the registrations. -/
+/-- From PQ, the steps of a block before its operations keep the registrations, then append the
+late registrations of validators that had none. -/
 theorem validatorPqRegistrations_operationsInput (pq : .pq ≤ fork)
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     (started : OperationsInput config checks engine state block after) :
-    after.validatorPqRegistrations = state.validatorPqRegistrations :=
+    ∃ extra : List ValidatorPQRegistration,
+      (after.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.toList =
+        (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.toList ++ extra ∧
+      ∀ r ∈ extra,
+        ∀ q ∈ (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.toList,
+          q.validatorIndex ≠ r.validatorIndex :=
   (inputLaws pq).walk started
 
-/-- From PQ, a block keeps the registrations. -/
+/-- From PQ, a block keeps the registrations, then appends the late registrations of validators
+that had none. -/
 theorem validatorPqRegistrations_processBlock (pq : .pq ≤ fork)
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
-    after.validatorPqRegistrations = state.validatorPqRegistrations :=
+    ∃ extra : List ValidatorPQRegistration,
+      (after.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.toList =
+        (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.toList ++ extra ∧
+      ∀ r ∈ extra,
+        ∀ q ∈ (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.toList,
+          q.validatorIndex ≠ r.validatorIndex :=
   (operationLaws pq).processBlock (fun started => (inputLaws pq).walk started)
     (fun {_ _ during} _ => absurd during.2 (Nat.not_lt_of_ge pq)) computed
 
 end Steps
 
-/-- A block is in the relation: from PQ it keeps the registrations. -/
+/-- A block is in the relation: from PQ it keeps the registrations, then appends late ones. -/
 theorem registrationsAppend_processBlock {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
-    RegistrationsAppend state after :=
-  .of_eq (frame_processBlock computed).registryGrows
-    fun pq => validatorPqRegistrations_processBlock pq computed
+    RegistrationsAppend state after := by
+  refine ⟨(frame_processBlock computed).registryGrows, fun pq => ?_⟩
+  obtain ⟨extra, extended, fresh⟩ := validatorPqRegistrations_processBlock pq computed
+  exact ⟨extra, extended, fun r member => .inr (fresh r member)⟩
 
 /-! ## The steps of an epoch -/
 
@@ -433,14 +518,14 @@ private theorem registrationsAppend_applyPendingDeposit (pq : .pq ≤ fork)
     · intro r mem
       rw [List.mem_singleton] at mem
       subst mem
-      exact Nat.le_of_eq indexNat.symm
+      exact .inl (Nat.le_of_eq indexNat.symm)
   · -- Any other new validator stays unregistered.
     simp only [pure, Except.pure, Except.ok.injEq] at branch
     subst branch
     exact .of_eq grows fun _ => addedRegs
 
 /-- From PQ, each stage of an epoch is in the relation. -/
-private theorem registrationsAppend_stage (pq : .pq ≤ fork) {k : EpochStage}
+theorem registrationsAppend_stage (pq : .pq ≤ fork) {k : EpochStage}
     {s t : BeaconState preset fork} (action : EpochStage.action config checks k s = .ok t) :
     RegistrationsAppend s t := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq

@@ -941,15 +941,42 @@ theorem bookedKept_advanceSlot (pq : .pq ≤ fork)
 
 /-! ## A block and the PQ upgrade keep Q, with no premise -/
 
-/-- At every fork, a block keeps Q at every old index.
+/-- Unless an epoch is one slot, the epoch after the current one is not FAR.
 
-A block keeps the activation and eligibility epochs of each validator it had. -/
+With no slots per epoch the epoch is 0, as `UInt64` division by zero gives 0. With two or more,
+the current epoch is at most `(2^64 - 1) / 2`. -/
+theorem room_of_slotsPerEpoch (slots : preset.SLOTS_PER_EPOCH ≠ 1)
+    (s : BeaconState preset fork) :
+    (getCurrentEpoch s).toNat + 1 ≠ FAR_FUTURE_EPOCH.toNat := by
+  have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  have slot := s.slot.toNat_lt
+  have notOne : preset.SLOTS_PER_EPOCH.toNat ≠ 1 := fun one => slots (UInt64.toNat_inj.mp one)
+  simp only [getCurrentEpoch, computeEpochAtSlot, UInt64.toNat_div, far]
+  rcases Nat.lt_or_ge preset.SLOTS_PER_EPOCH.toNat 2 with small | big
+  · have zero : preset.SLOTS_PER_EPOCH.toNat = 0 := by omega
+    rw [zero, Nat.div_zero]
+    omega
+  · have half : s.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ s.slot.toNat / 2 :=
+      Nat.div_le_div_left big (by decide)
+    omega
+
+/-- At every fork, a block keeps Q at every old index, given from PQ that the epoch after the
+current one is not FAR.
+
+A block keeps the activation epoch of each validator it had, and its eligibility epoch except
+from PQ for a late registration, which sets it to the epoch after the current one. Short of FAR,
+that is an eligibility epoch. At the last epoch, with one slot per epoch, it is FAR. -/
 theorem eligibleKept_processBlock {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} {s t : BeaconState preset fork}
+    (room : .pq ≤ fork → (getCurrentEpoch s).toNat + 1 ≠ FAR_FUTURE_EPOCH.toNat)
     (computed : processBlock config checks engine s block = .ok t) : EligibleKept s t := by
   intro i v read held
-  obtain ⟨w, later, activation, eligibility⟩ := marksKept_processBlock computed i v read
-  exact ⟨w, later, assignedEligible_of_marks activation eligibility held⟩
+  obtain ⟨w, later, activation, eligibility⟩ := marksKeptExcept_processBlock computed i v read
+  rcases eligibility with eligibility | ⟨pq, -, late⟩
+  · exact ⟨w, later, assignedEligible_of_marks activation eligibility held⟩
+  · refine ⟨w, later, fun _ far => room pq ?_⟩
+    rw [far] at late
+    omega
 
 /-- The upgrade to PQ keeps Q at every index, with no premise on either fork epoch.
 

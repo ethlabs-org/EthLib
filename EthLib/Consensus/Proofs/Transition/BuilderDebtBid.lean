@@ -205,6 +205,17 @@ theorem builderFrame_processValidatorPreregistrationRequest {pq : .pq ≤ fork}
   obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq computed
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+/-- From PQ, a late registration keeps the builder fields and the two slots.
+
+It writes one eligibility epoch and the registrations only. -/
+theorem builderFrame_processValidatorPqRegistrationRequestPq {pq : .pq ≤ fork}
+    {request : ValidatorPQRegistrationRequest}
+    (computed : processValidatorPqRegistrationRequestPq state pq request = .ok after) :
+    BuilderFrame state after := by
+  rcases processValidatorPqRegistrationRequestPq_eq computed with rfl | ⟨_, _, _, _, -, -, -, rfl⟩
+  · exact .refl _
+  · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 /-- From PQ, a voluntary exit request keeps the builder fields and the two slots. -/
 theorem builderFrame_processVoluntaryExitRequest {pq : .pq ≤ fork}
     {request : VoluntaryExitRequest}
@@ -494,8 +505,9 @@ theorem BuilderDebtCovered.processParentExecutionPayload {gloas : .glamsterdam �
       (fun _ _ _ before ok => before.processBuilderExitRequest ok) deposited exitsOk
     exact BuilderDebtSettled.of_eq (state := requested) rfl rfl rfl rfl exited
   -- From PQ the preregistrations and the voluntary exits follow; they keep the builder fields.
-  obtain ⟨settled, _, _, _, _, exitedState, _, requested, _, settledOk, depositsOk,
-    withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk, requestedOk, -, rfl⟩ :=
+  obtain ⟨settled, _, _, _, _, exitedState, _, _, requested, _, settledOk, depositsOk,
+    withdrawalsOk, consolidationsOk, buildersOk, exitsOk, registeredOk, preregisteredOk,
+    requestedOk, -, rfl⟩ :=
     applyParentExecutionPayload_ok_of_pq pq applied
   have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
   have paid := holds.settleParentPayment newer settledOk
@@ -505,7 +517,10 @@ theorem BuilderDebtCovered.processParentExecutionPayload {gloas : .glamsterdam �
     (fun _ _ _ before ok => before.processBuilderDepositRequest ok) validators buildersOk
   have exited := foldlM_ok_invariant (fun s => BuilderDebtSettled s gloas)
     (fun _ _ _ before ok => before.processBuilderExitRequest ok) deposited exitsOk
+  have registeredFrame := BuilderFrame.foldlM
+    (fun _ _ _ ok => builderFrame_processValidatorPqRegistrationRequestPq ok) registeredOk
   have pqFrame : BuilderFrame exitedState requested :=
+    registeredFrame.trans <|
     (BuilderFrame.foldlM (fun _ _ _ ok => builderFrame_processValidatorPreregistrationRequest ok)
       preregisteredOk).trans
     (BuilderFrame.foldlM (fun _ _ _ ok => builderFrame_processVoluntaryExitRequest ok)

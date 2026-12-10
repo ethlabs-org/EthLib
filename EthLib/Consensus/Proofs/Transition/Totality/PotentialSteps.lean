@@ -960,6 +960,41 @@ theorem potentialRise_blockExecution {epoch : Nat} {engine : ExecutionEngine pre
     (fun one two => by simpa using one.trans two) potentialRise_withdrawals
     (fun _ _ => PotentialRise.of_same rfl rfl rfl rfl rfl) ok
 
+/-- From PQ, a late registration writes only an eligibility epoch and a registration, which no
+fact of a block and no share reads. -/
+private theorem potentialRise_lateRegistration {epoch : Nat} {a b : BeaconState preset fork}
+    {pq : .pq ≤ fork} {request : ValidatorPQRegistrationRequest}
+    (ok : processValidatorPqRegistrationRequestPq a pq request = .ok b) :
+    PotentialRise epoch 0 a b := by
+  rcases processValidatorPqRegistrationRequestPq_eq ok with
+    rfl | ⟨position, inside, _, eligibility, -, -, -, rfl⟩
+  · exact PotentialRiseOn.refl epoch _
+  refine PotentialRiseOn.of_le rfl fun shape => ⟨⟨?_, ?_, ?_, ?_⟩, ?_⟩
+  · simpa [BalancesMatch, writeLateRegistration, BeaconState.putValidator,
+      Serialization.Ssz.RootedForkList.data_set] using shape.matched
+  · intro w mem
+    simp only [writeLateRegistration, BeaconState.putValidator,
+      Serialization.Ssz.RootedForkList.data_set] at mem
+    rcases Array.mem_or_eq_of_mem_set mem with mem | rfl
+    · exact shape.capped w mem
+    · exact shape.capped a.validators.data[position] (Array.getElem_mem inside)
+  · intro j w read slashed
+    by_cases eq : j = position
+    · subst j
+      simp [writeLateRegistration, BeaconState.putValidator,
+        Serialization.Ssz.RootedForkList.data_set, Array.getElem?_set_self inside] at read
+      subst w
+      exact shape.exiting position a.validators.data[position] (Array.getElem?_eq_getElem inside)
+        slashed
+    · apply shape.exiting j w ?_ slashed
+      simpa [writeLateRegistration, BeaconState.putValidator,
+        Serialization.Ssz.RootedForkList.data_set, Array.getElem?_set, Ne.symm eq] using read
+  · rw [← shape.current]
+    rfl
+  · exact (supplyPotential_putValidator a inside
+      { a.validators.data[position] with activationEligibilityEpoch := eligibility } epoch
+      fun _ => Nat.le_refl _).trans (Nat.le_add_right _ _)
+
 /-- The payload of the parent brings the amounts of its deposit requests. -/
 theorem potentialRise_parentPayload {epoch : Nat} {s t : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
@@ -1013,19 +1048,22 @@ theorem potentialRise_parentPayload {epoch : Nat} {s t : BeaconState preset fork
   · have whole := common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
     refine (whole.trans (PotentialRise.of_same (epoch := epoch) ?_ ?_ ?_ ?_ ?_)).mono (by simp)
     all_goals rfl
-  · obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, preregisteredOk, requestedOk, -, rfl⟩ :=
+  · obtain ⟨_, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, registeredOk, preregisteredOk, requestedOk, -, rfl⟩ :=
       applyParentExecutionPayload_ok_of_pq pq applied
     have whole := common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
-    -- From PQ a preregistration writes its own list, and an exit request raises nothing.
+    have registered := PotentialRiseOn.foldlM_zero
+      (fun _ _ _ ok => potentialRise_lateRegistration (epoch := epoch) ok) registeredOk
+    -- From PQ a late registration and a preregistration raise no share, and neither does an exit
+    -- request.
     have preregistered := PotentialRiseOn.foldlM_zero (P := PotentialShape epoch) (epoch := epoch)
       (fun _ _ _ ok => by
         obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
         exact PotentialRise.of_same rfl rfl rfl rfl rfl) preregisteredOk
     have requested := PotentialRiseOn.foldlM_zero
       (fun _ _ _ ok => potentialRise_voluntaryExitRequest (epoch := epoch) delay ok) requestedOk
-    refine (whole.trans (preregistered.trans (requested.trans
-      (PotentialRise.of_same (epoch := epoch) ?_ ?_ ?_ ?_ ?_)))).mono (by simp)
+    refine (whole.trans (registered.trans (preregistered.trans (requested.trans
+      (PotentialRise.of_same (epoch := epoch) ?_ ?_ ?_ ?_ ?_))))).mono (by simp)
     all_goals rfl
 
 /-- The header of a block does not move the potential. -/

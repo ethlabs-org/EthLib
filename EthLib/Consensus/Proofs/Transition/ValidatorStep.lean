@@ -3486,6 +3486,30 @@ private theorem CapStepR.setExecutionCredentials {f : Fork} {s t : BeaconState p
     simpa only [capBoundAt_congr cap (after.trans before.symm)] using (id : v.effectiveBalance ≤
       capBoundAt preset f v → _)
 
+/-- From PQ a late registration is a cap step.
+
+It writes one eligibility epoch and appends a registration, by the frame law of the request.
+
+No cap, exit, withdrawal or slashed flag changes. -/
+private theorem CapStepR.lateRegistration {f : Fork} {s t : BeaconState preset f}
+    {pq : .pq ≤ f} {request : ValidatorPQRegistrationRequest}
+    (ok : processValidatorPqRegistrationRequestPq s pq request = .ok t) : CapStepR config s t := by
+  rcases processValidatorPqRegistrationRequestPq_eq ok with rfl |
+    ⟨position, inside, index, eligibility, -, -, -, rfl⟩
+  · exact CapStepR.refl _
+  -- The eligibility write is a cap step, and the registration append keeps the rest.
+  have found : getValidatorAt s position = .ok s.validators.data[position] :=
+    getValidatorAt_eq_ok_iff.mpr (Array.getElem?_eq_getElem inside)
+  have set : s.setValidatorAt position
+      { s.validators.data[position] with activationEligibilityEpoch := eligibility } =
+        .ok (s.putValidator position inside
+          { s.validators.data[position] with activationEligibilityEpoch := eligibility }) := by
+    unfold BeaconState.setValidatorAt
+    simp [inside]
+  refine (CapStep.setValidatorAt found ?_ ?_ set).trans (CapStepR.data rfl)
+  · exact UInt64.le_refl _
+  · exact id
+
 private theorem CapStepR.blsChange {f : Fork} {s t : BeaconState preset f}
     {signed : SignedBLSToExecutionChange}
     (ok : processBlsToExecutionChange config checks s signed = .ok t) :
@@ -4183,7 +4207,8 @@ private theorem CapStepR.block {f : Fork} {s t : BeaconState preset f}
         (fun {_ _ pq _} ok => by
           rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
           · exact CapStepR.refl _
-          · exact (CapStepR.exit exited).1) paid,
+          · exact (CapStepR.exit exited).1)
+        (fun ok => CapStepR.lateRegistration ok) paid,
         fun early => (Nat.not_le_of_lt early gloas).elim⟩
     header := fun headed => by
       obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed

@@ -342,17 +342,21 @@ theorem nearExitKept_advanceSlot (pq : .pq ≤ fork)
 
 /-- A block is in the relation once it keeps the end of the consolidation queue or moves it on.
 
-A block keeps activity up to the fixed epoch, and both marks of every validator.
+A block keeps activity up to the fixed epoch and the activation mark of every validator. It
+keeps the eligibility mark except for a late registration from PQ, which writes the epoch after
+the current one; `room` keeps that below FAR.
 
 At PQ, `earliestLe_processBlock` gives the premise; see `nearExitKept_processBlock_pq`. -/
 theorem nearExitKept_processBlock {electra : .pectra ≤ fork}
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
-    {s t : BeaconState preset fork} (earliest : EarliestLe electra s t)
+    {s t : BeaconState preset fork}
+    (room : .pq ≤ fork → (getCurrentEpoch s).toNat + 1 ≠ FAR_FUTURE_EPOCH.toNat)
+    (earliest : EarliestLe electra s t)
     (computed : processBlock config checks engine s block = .ok t) :
     NearExitKept electra s t := by
   have frame := frame_processBlock computed
   exact .of_active (by simp only [getCurrentEpoch, frame.slot]; exact UInt64.le_refl _)
-    frame.registryGrows earliest (fun _ => eligibleKept_processBlock computed)
+    frame.registryGrows earliest (fun _ => eligibleKept_processBlock room computed)
     (activeKept_processBlock computed)
 
 /-- From PQ, some count of slots is in the relation.
@@ -396,9 +400,11 @@ theorem nearExitKept_processSlots (pq : .pq ≤ fork)
 
 It needs a PQ fork epoch and old checkpoints below FAR.
 
-It also needs blocks that never move the queue end back. -/
+It also needs blocks that never move the queue end back, and an epoch of more or fewer than one
+slot. -/
 theorem nearExitKept_stateTransition (pq : .pq ≤ fork)
-    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {engine : ExecutionEngine preset fork}
+    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH)
+    (slots : preset.SLOTS_PER_EPOCH ≠ 1) {engine : ExecutionEngine preset fork}
     (blockEarliest : ∀ {s t : BeaconState preset fork} {block : BeaconBlock preset fork},
       processBlock config checks engine s block = .ok t →
         EarliestLe (Nat.le_trans (by decide) pq) s t)
@@ -411,20 +417,25 @@ theorem nearExitKept_stateTransition (pq : .pq ≤ fork)
     NearExitKept (Nat.le_trans (by decide) pq) s t := by
   obtain ⟨run, rfl⟩ := stateTransition_steps computed
   exact (nearExitKept_processSlots pq live checkpoints run.advancedOk).trans
-    (nearExitKept_processBlock (blockEarliest run.processedOk) run.processedOk)
+    (nearExitKept_processBlock (fun _ => room_of_slotsPerEpoch slots _)
+      (blockEarliest run.processedOk) run.processedOk)
 
-/-- From PQ, a block is in the relation, with no premise. -/
-theorem nearExitKept_processBlock_pq (pq : .pq ≤ fork) {engine : ExecutionEngine preset fork}
+/-- From PQ, a block is in the relation, given an epoch of more or fewer than one slot. -/
+theorem nearExitKept_processBlock_pq (pq : .pq ≤ fork)
+    (slots : preset.SLOTS_PER_EPOCH ≠ 1) {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} {s t : BeaconState preset fork}
     (computed : processBlock config checks engine s block = .ok t) :
     NearExitKept (Nat.le_trans (by decide) pq) s t :=
-  nearExitKept_processBlock (earliestLe_processBlock pq computed) computed
+  nearExitKept_processBlock (fun _ => room_of_slotsPerEpoch slots s)
+    (earliestLe_processBlock pq computed) computed
 
 /-- From PQ, the state transition of a block is in the relation.
 
-This needs a PQ fork epoch and old checkpoints below FAR. -/
+This needs a PQ fork epoch, old checkpoints below FAR, and an epoch of more or fewer than one slot.
+-/
 theorem nearExitKept_stateTransition_pq (pq : .pq ≤ fork)
-    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {engine : ExecutionEngine preset fork}
+    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH)
+    (slots : preset.SLOTS_PER_EPOCH ≠ 1) {engine : ExecutionEngine preset fork}
     {signed : SignedBeaconBlock preset fork} {validateResult : Bool}
     {s t : BeaconState preset fork}
     (checkpoints : s.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
@@ -432,8 +443,8 @@ theorem nearExitKept_stateTransition_pq (pq : .pq ≤ fork)
       s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
     (computed : stateTransition config checks engine s signed validateResult = .ok t) :
     NearExitKept (Nat.le_trans (by decide) pq) s t :=
-  nearExitKept_stateTransition pq live (fun ok => earliestLe_processBlock pq ok) checkpoints
-    computed
+  nearExitKept_stateTransition pq live slots (fun ok => earliestLe_processBlock pq ok)
+    checkpoints computed
 
 /-! ## A2 under Q -/
 

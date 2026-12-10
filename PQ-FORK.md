@@ -1510,7 +1510,7 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
   The bundle `Config.UpgradeDelayFits` states `MIN_VALIDATOR_WITHDRAWABILITY_DELAY ≤ UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` and `0 < UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`, proved for mainnet and minimal (2^8 ≤ 2^14).
   The statements that read `delay` and the chain theorems that cross the upgrade take it as a parameter hypothesis, as `Config.CommitteeWindowsFit` is taken.
   Control: `upgrade_delay_escape` with `E = 9`, `UD = 1`, `D = 5`: exit 8 keeps, withdrawable goes from 13 to 10.
-- `Kept.eligible` and `Run.eligibility_le_finalized` become `eligibility ≤ finalized ∨ (.pq ≤ fork ∧ PqScheduled v)`.
+- Historical, replaced by r623 (see [A late registration writes an eligibility epoch in a block](#a-late-registration-writes-an-eligibility-epoch-in-a-block)): `Kept.eligible` and `Run.eligibility_le_finalized` became `eligibility ≤ finalized ∨ (.pq ≤ fork ∧ PqScheduled v)`.
   `PqScheduled` holds for a replaced signer, whose eligibility marks the handover, and for an entrant scheduled through churn, whose activation is at least its eligibility plus `MAX_SEED_LOOKAHEAD`.
   Control: `eligible_obstruction`: a winning admission at epoch 10 with finalized 0 writes eligibility 11 and activation 15, and the replaced signer gets eligibility 15.
 - `CapStep.frozen`: `old exit = new exit ∨ (.pq ≤ h ∧ new exit = PQ_FORK_EPOCH)`, where `h` is the destination fork, for the exit that the upgrade lowers.
@@ -1838,6 +1838,19 @@ Group 1's reserve-allowance row ([r347 item 4](https://github.com/ethlabs-org/wo
 - **Reachability, argued and not checked:** each of the three validators is an ordinary deposit with execution credentials, and `target` registers a key by an ordinary request; nothing on a run stops two validators from sharing a withdrawal address.
 - From PQ the upgrade's merge removes every consolidation entry, so every key is distinct again; that lemma lands with the merge.
 
+## Every attester is registered, by index only
+
+- **Declarations:** new, in `Proofs/Transition/AttestersRegistered`.
+  - `AttestersRegistered s`: from PQ, `isRegisteredValidator s pq r.validatorIndex` holds for every attester record `r`.
+  - `Run.attestersRegistered`: every state of a run from genesis has it, with no premise.
+  - Step laws for the upgrade, an epoch, a slot and a block, and `processSeatUpdates_registered`.
+  - `registrationsAppend_stage` becomes public. No existing statement changes.
+- **Index membership, not a usable key:** `isRegisteredValidator` says only that some validator registration names the index. It does not say that the registration holds an XMSS key.
+  - Until the upgrade runs `merge_consolidation_registrations` (the r607 translation gap), a validator whose only registration is a consolidation entry counts as registered. The upgrade can seat it, and its "key" is the consolidation data.
+  - A reader that needs a key reads it through `RegistrationsAppend.xmssPubkey_eq`, which keeps whatever entry the index had; that entry need not be a key.
+- **Reader:** group 1's `Execution.exists_sent_of_votesBelow` takes it as a premise (r632, option (a2)).
+- **Review:** aea8 accepted it at 16d69b785 (r630).
+
 ## A validator's registration request keeps distinct keys only with distinct owners
 
 - **Declaration:** `processValidatorPqRegistrationRequest_keys_nodup` in `Proofs/Transition/PqRegistrations`.
@@ -2102,6 +2115,16 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   In the same state, a cap read only at the last state does not bound the effective balance either: `cap_rises_after` raises the stored maximum to 8192 ETH after the update, and the effective balance stays at 64 ETH.
   FirstDrop and IntervalBounds read the `_of_lt_pq` forms (r604, temporary cut for the gate): `effective_loss_le_of_floor` and `effective_loss_le_of_unslashed_traces` in `Apriori/Contracts/FirstDrop` take `early : y.fork < .pq`, and their readers in FirstDrop, Cohorts and Penalties pass it from their Glamsterdam bound.
   The path-min restatement of the two FirstDrop theorems at every fork follows after the gate.
+- **Stored cap from PQ (r630):** `CapStep.stored` says that from PQ a step lowers no existing validator's cap, `withdrawalMaxEffectiveBalance`, and not only its bound `capBoundAt`.
+  Each write of one validator already keeps its cap (`CapStep.setValidatorAt`).
+  From PQ only `switch_to_compounding_validator` writes bytes 1 and 2: it stores `MAX_EFFECTIVE_BALANCE_PQ` for 0x02 credentials, and for 0x01 credentials it changes byte 0, which leaves a cap of at least `MIN_ACTIVATION_BALANCE`.
+  `Run.withdrawalMax_mono_of_pq` lifts it to a run that starts at PQ or later.
+  For such a run, `Run.capAt_balancePath_of_pq_start` and `Run.effectiveAt_ge_of_balanceFloor_of_pq_start` give back the old floor with its starting-cap premise.
+  Across the upgrade the cap can fall, so a run that crosses it keeps only the path-min form.
+  Before PQ a compounding validator's cap is 2048 ETH, whatever bytes 1 and 2 hold.
+  The upgrade keeps the credentials (`computeValidators_kept`; `_features/pq/fork.md`:188–197 rewrites only consolidation targets above 2048 ETH), and from PQ the cap reads those bytes.
+  Control: `review/pq-unit3-receiver/CrossingFloorControl.lean` on `work/fradamt/pq-unit3-target-exit-control` at 2ec65505f, where `heze_cap` gives 2048 ETH and `pq_lowers` gives 64 ETH in the constructed PQ state with the computed registry and seat.
+  Its states are constructed, not a run from genesis; it does not show that `upgradeToPq` succeeds or exhibit a crossing run.
 - **Seat pass (r540):** `balanceDrift_epoch_cut` is public, and also gives the traces to the input of the update and from its output.
   Between the pending consolidations and the update it reads the seat pass, which keeps each effective balance, each credential and the balances.
 - **Callers:** not ported, and no reader is claimed green.
@@ -2750,6 +2773,29 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
   - `deposits` holds the rest, at most `MAX_PENDING_DEPOSITS_PER_EPOCH` of them, since the seat input has at most that many new validators.
 - Form: #13/7556148946, accepted at r557.
 
+## A late registration writes an eligibility epoch in a block
+
+- **Spec:** b002504af pq/beacon-chain.md:2658–2713. From PQ, a validator PQ registration request is a late registration. It sets `activation_eligibility_epoch = current_epoch + 1` on an active, unexited, unregistered validator.
+- **Why statements change (r582, forms r592):** a block, through its parent payload, no longer keeps every eligibility epoch. Activation epochs are kept, and so is activity: the pin's active-index test reads no eligibility epoch.
+- **Control:** `review/pq-late-registration/MarksControl.lean` is a one-request control, kernel-checked, on the minimal-preset state of `PqRing.EnterCoreControl` at epoch 10. One late registration of validator 2 moves its (eligibility, activation) epochs from (0, 0) to (11, 0). It is not a whole-block or reachable-run counterexample.
+- **The exception, named:** `MarksKeptExcept epoch` (MarksKept.lean) keeps activation epochs, and eligibility epochs except that, from PQ, an active validator's may become `epoch + 1`.
+  `marksKeptExcept_processValidatorPqRegistrationRequestPq` and `marksKeptExcept_lateRegistrations` read the late registrations.
+- **`marksKept_processParentExecutionPayload` (MarksKept.lean):** before PQ it is `marksKept_processParentExecutionPayload_of_lt_pq`, with the old statement. At every fork, `marksKeptExcept_processParentExecutionPayload` (Invariants) gives `MarksKeptExcept (getCurrentEpoch state) state after`.
+- **`marksKept_processBlock` (Invariants):** at every fork, `marksKeptExcept_processBlock` gives `MarksKeptExcept (getCurrentEpoch state) state after`. Before PQ, `marksKept_processBlock_of_lt_pq` keeps the old statement.
+- **Statements kept:** `activationKept_processBlock` and ActiveKept's `forkActiveKept_processBlock`. The new `forkActiveKept_of_activeKept` reads activity alone, since the active-index test is the ordinary activity test (aea8).
+- **Q across a block (r592, in aea8's form), shared with L8's NearExitHandover:**
+  - **The counterexample:** with one slot per epoch, the current epoch can be `2^64 − 2`. A late registration there sets the eligibility epoch of an activated validator to `2^64 − 1 = FAR`, which breaks Q.
+  - **The premise:** `room_of_slotsPerEpoch (slots : SLOTS_PER_EPOCH ≠ 1)` gives `current.toNat + 1 ≠ FAR.toNat`. With no slots per epoch, `UInt64` division gives epoch 0.
+  - `eligibleKept_processBlock` (EligibilityAssigned) and `activatedEligible_processBlock_any` (EligibilityPrePq) take `room : .pq ≤ fork → current.toNat + 1 ≠ FAR.toNat`, required only from PQ.
+  - `activatedEligible_processBlock` (EligibilityAppended, PQ only) takes `room : current.toNat + 1 ≠ FAR.toNat`. `activatedEligible_processBlock_of_lt_pq` keeps the old, premise-free statement before PQ.
+  - `Step.activatedEligible_of_pq` and `Run.activatedEligible` take `slots : preset.SLOTS_PER_EPOCH ≠ 1`, which holds at mainnet (32) and minimal (8).
+  - L8's `nearExitKept_processBlock` (NearExitHandover) takes the same `room`, required only from PQ. `nearExitKept_stateTransition`, `nearExitKept_processBlock_pq` and `nearExitKept_stateTransition_pq` take `slots : preset.SLOTS_PER_EPOCH ≠ 1` and discharge it with `room_of_slotsPerEpoch`. Their conclusions are unchanged.
+- **`Run.eligibility_le_finalized` (ActivationExitOrder, r623):** a late registration writes eligibility epoch current + 1 on an activated validator, which lies above the finalized epoch until finality reaches it.
+  It now concludes `eligibility ≤ finalized ∨ (.pq ≤ last.fork ∧ activation < eligibility)`.
+  The strict inequality is a consequence of a late write; it does not identify a validator as late-registered, nor trace one registration. `Run.eligibility_le_finalized_of_lt_pq` keeps the old statement, which PinDriftBound's BalanceBounds and ExitCharges read before PQ.
+  Internally `Elig` also records that the activation is at most the current epoch, so a later activation-queue write keeps the eligibility past the activation.
+  Control: open. No run-level counterexample is proved; the one-request control above is the only kernel check.
+
 ## The reserved switch lemmas take the Electra path
 
 - **Declarations:** `switchToCompoundingValidator_lookup` and `endpointCover_switch` in `Proofs/DirectSafety/Apriori/Reserved/Operations`, `reservedReplay_switchToCompounding` and the private `reserveCut_switch` in `SlotReplay`, `endpointCover_processConsolidationRequest` (Operations) and `reservedReplay_consolidationRequest` (`Common`).
@@ -2784,3 +2830,12 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
 - **Evidence:** `review/pq-b002-effective-fall/MaskCapControl.lean`, kernel-checked on mainnet values with a setter and a record update, not a run from genesis.
   A validator whose switch stores the PQ maximum has cap 8192 ETH (`reswitched_cap`, `grown_capped`), so one queued partial pays it 8160 ETH, above the Electra band of 2016 ETH (`owed_exceeds`).
   The sweep bound is 16128 ETH before PQ and 65280 ETH from PQ (`old_maskCap`, `new_maskCap`, `capMaxAt_hegota`).
+
+## Fork-choice vote statements: the anchor's attesters must be registered
+
+`Execution.exists_sent_of_votesBelow` (`ForkChoice/JustifiedVotes`) takes a new premise, `registered : AttestersRegistered anchorState`: from PQ, every attester record of the anchor state names a registered validator (r632, option (a2)).
+- **Why:** with the PQ late registration of b002504af (:2658–2713), a validator that had no registration can register late and change its XMSS key from zero. `RegistrationsAppend` keeps a key only for an index already registered. The proof reads a signature checked in a block back in the vote's target state, so every signer must be registered there.
+- **How it reaches the target:** every signer attests at the target state, so it holds a record there. A private store induction (`Store.Reachable.blockState_induction` over L8's `attestersRegistered_processBlock` and `_advanceSlot`) carries the premise from the anchor to each held state and through the lookahead's slots. The private `KeysKept` now carries `RegistrationsAppend` in place of "every key is kept".
+- **Coverage kept:** `Execution.exists_sent_of_votesBelow_of_run` discharges the premise for an anchor reached by a `Run` from a `Genesis`, through L8's `Run.attestersRegistered`, so the genesis-anchored result has no new hypothesis. Its one reader, `Execution.justifiedSigned_at` (`FastConfirmation/HistoricalSigners`), already has such a run and keeps its statement.
+- **Open:** a checkpoint (weak-subjectivity) anchor with no run from genesis must supply `AttestersRegistered` itself. No law yet derives it from a checkpoint state alone.
+- Ruled at r632 (#13/7560779524); aea8 reviews.

@@ -359,7 +359,8 @@ private theorem FlagsKept.operationsInput {f : Fork} {s input : BeaconState pres
     (fun _ paid => processParentExecutionPayload_step_of FlagsKept (fun _ _ => rfl)
       (fun one two => one.trans two) FlagsKept.keep
       (flagsLaws.processWithdrawalRequest FlagsKept.keep)
-      (flagsLaws.processConsolidationRequest FlagsKept.keep) (fun exited => ?_) paid)
+      (flagsLaws.processConsolidationRequest FlagsKept.keep) (fun exited => ?_)
+      (fun late => ?_) paid)
     (fun headed => ?_)
     (fun _ executed => processBlockExecution_step_of FlagsKept (fun _ _ => rfl)
       (fun one two => one.trans two) FlagsKept.keep
@@ -369,6 +370,15 @@ private theorem FlagsKept.operationsInput {f : Fork} {s input : BeaconState pres
     rcases processVoluntaryExitRequest_cases exited with rfl | ⟨_, exiting⟩
     · exact fun _ => rfl
     · exact fun i => by rw [slashedFlagAt_initiateValidatorExit exiting]
+  · -- From PQ, a late registration writes only the eligibility epoch of one validator.
+    rcases processValidatorPqRegistrationRequestPq_eq late with rfl |
+      ⟨position, inside, -, eligibility, -, -, -, rfl⟩
+    · exact fun _ => rfl
+    intro i
+    by_cases at_ : i = position
+    · subst at_
+      simp [slashedFlagAt, writeLateRegistration, BeaconState.putValidator, inside]
+    · simp [slashedFlagAt, writeLateRegistration, BeaconState.putValidator, Ne.symm at_]
   · obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed
     exact FlagsKept.of_validators
   · obtain ⟨_, rfl⟩ := processRandao_eq revealed

@@ -581,6 +581,26 @@ theorem effectiveKept_voluntaryExitRequest {f : Fork} {s t : BeaconState preset 
   · exact ⟨EffectiveKept.refl _, rfl⟩
   · exact ⟨effectiveKept_exit exited, (sameSizes_initiateValidatorExit exited).1⟩
 
+/-- From PQ, a late registration keeps every effective balance and the size of the registry.
+
+It writes only the eligibility epoch of one validator. -/
+private theorem effectiveKept_lateRegistration {f : Fork} {s t : BeaconState preset f}
+    {pq : .pq ≤ f} {request : ValidatorPQRegistrationRequest}
+    (ok : processValidatorPqRegistrationRequestPq s pq request = .ok t) :
+    EffectiveKept s t ∧ t.validators.data.size = s.validators.data.size := by
+  rcases processValidatorPqRegistrationRequestPq_eq ok with rfl |
+    ⟨position, inside, -, eligibility, -, -, -, rfl⟩
+  · exact ⟨EffectiveKept.refl _, rfl⟩
+  refine ⟨fun i _ => ?_, by
+    simp [writeLateRegistration, BeaconState.putValidator,
+      Serialization.Ssz.RootedForkList.data_set]⟩
+  by_cases eq : i = position
+  · subst i
+    simp [effectiveAt, writeLateRegistration, BeaconState.putValidator,
+      Serialization.Ssz.RootedForkList.data_set, inside]
+  · simp [effectiveAt, writeLateRegistration, BeaconState.putValidator,
+      Serialization.Ssz.RootedForkList.data_set, Ne.symm eq]
+
 /-- The payload of the parent keeps the size of the registry and each effective balance in it. -/
 theorem effectiveKept_parentPayload {f : Fork} {s t : BeaconState preset f}
     {gloas : .glamsterdam ≤ f} {body : BeaconBlockBody preset f}
@@ -596,7 +616,8 @@ theorem effectiveKept_parentPayload {f : Fork} {s t : BeaconState preset f}
       (sameSizes_processWithdrawalRequest requested).1⟩)
     (fun requested => ⟨effectiveKept_consolidationRequest requested,
       (sameSizes_processConsolidationRequest requested).1⟩)
-    (fun requested => effectiveKept_voluntaryExitRequest requested) ok
+    (fun requested => effectiveKept_voluntaryExitRequest requested)
+    (fun requested => effectiveKept_lateRegistration requested) ok
 
 theorem effectiveKept_depositRequest {f : Fork} {s t : BeaconState preset f}
     {electra : .pectra ≤ f} {request : DepositRequest}
@@ -2370,6 +2391,22 @@ theorem _root_.EthLib.Consensus.Run.capAt_balancePath_of_lt_pq {x y : ForkedBeac
     rw [capBoundAt_of_lt_pq qEarly, capBoundAt_of_lt_pq qEarly] at mono'
     simpa [capAt, readZ] using UInt64.le_iff_toNat_le.mp (UInt64.le_trans mono mono')
 
+/-- From PQ, each state of the balance path of a run has a cap at least the cap at its start. -/
+theorem _root_.EthLib.Consensus.Run.capAt_balancePath_of_pq_start
+    {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (caps : CapOrder preset) (start : .pq ≤ x.fork)
+    {i : Nat} {v : Validator} (found : x.state.validators.data[i]? = some v) :
+    ∀ p ∈ tail.balancePath, (withdrawalMaxEffectiveBalance preset x.fork v).toNat ≤ capAt p i := by
+  intro p member
+  rcases tail.mem_balancePath_split member with
+    ⟨rp, -, -⟩ | ⟨q, n, rq, ok, rest, adv, -, advanced, rfl, -⟩
+  · obtain ⟨w, read, mono⟩ := rp.withdrawalMax_mono_of_pq caps start i v found
+    simpa [capAt, read] using UInt64.le_iff_toNat_le.mp mono
+  · obtain ⟨w, read, mono⟩ := rq.withdrawalMax_mono_of_pq caps start i v found
+    have qPq : Fork.pq ≤ q.fork := Nat.le_trans start (fork_le_of_chainSteps rq.chainSteps)
+    obtain ⟨z, readZ, mono'⟩ := (Internal.CapStep.slot advanced).1.stored qPq i w read
+    simpa [capAt, readZ] using UInt64.le_iff_toNat_le.mp (UInt64.le_trans mono mono')
+
 /-- At every fork, an effective balance stays at or above a reference while the balance does.
 
 Otherwise it stays at or above a cap on the way.
@@ -2505,6 +2542,26 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_balanceFloor_of_lt_pq
   · exact reached
   · exact (UInt64.le_iff_toNat_le.mp cap).trans
       ((tail.capAt_balancePath_of_lt_pq caps early found p member).trans low)
+
+/-- From PQ, an effective balance stays at or above a reference while the balance does.
+
+The reference is at most the cap at `x`, and from PQ no cap on the path falls below it. -/
+theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_balanceFloor_of_pq_start
+    {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (caps : CapOrder preset)
+    (i : Nat) (v : Validator) (found : x.state.validators.data[i]? = some v)
+    (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH) (reference : Gwei)
+    (aligned : reference.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0)
+    (floor : ∀ p ∈ tail.balancePath, reference.toNat ≤ actualBalanceAt p i)
+    (previous : reference.toNat ≤ effectiveAt x i)
+    (cap : reference ≤ withdrawalMaxEffectiveBalance preset x.fork v)
+    (start : .pq ≤ x.fork) :
+    reference.toNat ≤ effectiveAt y i := by
+  rcases tail.effectiveAt_ge_of_balanceFloor i v found activated reference aligned floor previous
+    with reached | ⟨p, member, low⟩
+  · exact reached
+  · exact (UInt64.le_iff_toNat_le.mp cap).trans
+      ((tail.capAt_balancePath_of_pq_start caps start found p member).trans low)
 
 /-- An effective-balance loss is at most a drop less the initial headroom, and one increment.
 
