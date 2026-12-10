@@ -121,6 +121,19 @@ def validateAttesterSlashing (config : Config) (checks : SignatureChecks) (seen 
   -- REJECT unless every index of the first attestation names a validator of that state.
   (rejectUnless (indicesInRange state slashing.attestation1)
     "validator index out of range in indexed attestation 1").andThenM fun _ => do
+  -- Ring PQ `validate_attester_slashing_gossip` at `eff870613` checks signatures last.
+  if .pq ≤ fork then
+    (rejectUnless (indicesInRange state slashing.attestation2)
+      "validator index out of range in indexed attestation 2").andThenM fun _ =>
+    (rejectUnless (slashable.any (isSlashableIndex state))
+      "no slashable validators in intersection").andThenM fun _ => do
+    let valid1 ← (isValidIndexedAttestation config checks state slashing.attestation1).mapError
+      .transition
+    (rejectUnless valid1 "invalid indexed attestation 1").andThenM fun _ => do
+    let valid2 ← (isValidIndexedAttestation config checks state slashing.attestation2).mapError
+      .transition
+    return rejectUnless valid2 "invalid indexed attestation 2"
+  else do
   -- REJECT unless the first attestation is valid in that state, its signature included.
   let valid1 ← (isValidIndexedAttestation config checks state slashing.attestation1).mapError
     .transition

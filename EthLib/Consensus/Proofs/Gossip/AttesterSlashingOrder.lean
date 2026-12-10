@@ -167,7 +167,7 @@ theorem validateAttesterSlashingCheapFirst_withoutReason :
         generalize indicesWellShaped slashing.attestation1 = well1 at shape1 ⊢
         generalize indicesWellShaped slashing.attestation2 = well2 at shape2 ⊢
         cases fits <;> cases fresh <;> cases data <;> cases slashable <;> cases well1 <;> cases well2 <;>
-          cases valid1 <;> cases valid2
+          cases valid1 <;> cases valid2 <;> by_cases pq : Fork.pq ≤ fork <;> simp only [pq, ↓reduceIte]
         all_goals first | rfl | exact absurd (shape1 rfl) (by decide) |
           exact absurd (shape2 rfl) (by decide)
       · -- The second range rejects, after a first validity check that cannot fail.

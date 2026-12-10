@@ -289,6 +289,14 @@ theorem validateAttesterSlashing_eq (head : store.headState config = .ok state)
           slashing.attestation2.data) "attestation data is not slashable").andThen fun _ =>
         (rejectUnless (indicesInRange state slashing.attestation1)
           "validator index out of range in indexed attestation 1").andThen fun _ =>
+        if Fork.pq ≤ fork then
+          (rejectUnless (indicesInRange state slashing.attestation2)
+            "validator index out of range in indexed attestation 2").andThen fun _ =>
+          (rejectUnless ((slashableIndices slashing).any (isSlashableIndex state))
+            "no slashable validators in intersection").andThen fun _ =>
+          (rejectUnless valid1 "invalid indexed attestation 1").andThen fun _ =>
+          rejectUnless valid2 "invalid indexed attestation 2"
+        else
         (rejectUnless valid1 "invalid indexed attestation 1").andThen fun _ =>
         (rejectUnless (indicesInRange state slashing.attestation2)
           "validator index out of range in indexed attestation 2").andThen fun _ =>
@@ -296,7 +304,8 @@ theorem validateAttesterSlashing_eq (head : store.headState config = .ok state)
         rejectUnless ((slashableIndices slashing).any (isSlashableIndex state))
           "no slashable validators in intersection") := by
   unfold validateAttesterSlashing
-  simp only [head, attestation1, attestation2, bind, Except.bind, pure, Except.pure,
+  by_cases pq : Fork.pq ≤ fork <;>
+  simp only [pq, ↓reduceIte, head, attestation1, attestation2, bind, Except.bind, pure, Except.pure,
     Except.mapError,
     ignoreUnless_andThenM, ignoreUnless_andThen, rejectUnless_andThenM, rejectUnless_andThen,
     apply_ite (Except.ok (ε := ForkChoiceError))]
@@ -316,7 +325,8 @@ theorem validateAttesterSlashing_ignored (head : store.headState config = .ok st
       (Fork.pq ≤ fork → attesterSlashingSignaturesFit slashing = true) ∧
         ∀ index ∈ slashableIndices slashing, index ∈ seen.attesterSlashingIndices := by
   rw [validateAttesterSlashing_eq head attestation1 attestation2]
-  simp only [Except.ok.injEq, ignoreUnless_andThen, rejectUnless_andThen]
+  by_cases pq : Fork.pq ≤ fork <;>
+    simp only [pq, ↓reduceIte, Except.ok.injEq, ignoreUnless_andThen, rejectUnless_andThen]
   repeat' split
   all_goals simp_all [seenKeys_contains_eq_false, Decidable.imp_iff_not_or]
 
@@ -335,7 +345,8 @@ theorem validateAttesterSlashing_eq_accept (head : store.headState config = .ok 
         indicesInRange state slashing.attestation2 = true ∧ valid2 = true ∧
         ∃ index ∈ slashableIndices slashing, isSlashableIndex state index = true := by
   rw [validateAttesterSlashing_eq head attestation1 attestation2]
-  simp only [Except.ok.injEq, ignoreUnless_andThen, rejectUnless_andThen]
+  by_cases pq : Fork.pq ≤ fork <;>
+    simp only [pq, ↓reduceIte, Except.ok.injEq, ignoreUnless_andThen, rejectUnless_andThen]
   repeat' split
   all_goals simp_all [seenKeys_contains_eq_false, Decidable.imp_iff_not_or]
 

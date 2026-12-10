@@ -3620,6 +3620,13 @@ Subscriptions produce one zero per subscription index, so two indices give `[0, 
 `validateSingleAttestationPq_eq`, `_eq_accept` and `_ignored` no longer assume a successful subnet calculation.
 The PQ validator compares the message's topic with subnet zero directly.
 
+### PQ checks attester slashing ranges before signatures
+
+Ring spec `eff870613` checks both index ranges and finds a slashable validator before validating either indexed attestation.
+`validateAttesterSlashing_eq` gives that order at PQ and keeps the pre-PQ order.
+Its `_eq_accept` and `_ignored` readers keep their statements.
+See the [r1006 form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7589327603).
+
 ## The orbit v2 control reads the 144-bit wire
 
 `OrbitV2Control` uses 36-byte preregistered keys and 72-byte validator registration data.
