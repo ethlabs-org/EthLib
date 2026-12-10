@@ -521,7 +521,8 @@ theorem lives_processDeposit {before : fork < .hegota} {deposit : Deposit}
     simpa [addValidatorToRegistry_validators_eq_push added, Array.getElem?_push,
       Nat.ne_of_lt inside] using found
   · -- Before Electra the deposit raises a balance or adds a validator at the end.
-    rcases applyPendingDeposit_cases pending with rfl | ⟨_, raised⟩ | ⟨-, added⟩
+    rcases applyPendingDeposit_cases_of_lt_pq (Nat.lt_trans before (by decide)) pending with
+      rfl | ⟨_, raised⟩ | ⟨-, added⟩
     · exact found
     · rw [increaseBalance_validators raised]
       exact found
@@ -1310,7 +1311,8 @@ theorem ledger_processDeposit {before : fork < .hegota} {deposit : Deposit}
     exact ⟨by simp [zero], by omega⟩
   · -- Before Electra the deposit applies at once.
     have notElectra : ¬.pectra ≤ fork := Nat.not_le_of_lt early
-    rcases applyPendingDeposit_cases pending with same | ⟨index, raised⟩ | ⟨-, added⟩
+    rcases applyPendingDeposit_cases_of_lt_pq (Nat.lt_trans early (by decide)) pending with
+      same | ⟨index, raised⟩ | ⟨-, added⟩
     · exact nothing (unchanged same)
     · -- A known key: its balance rises by the amount.
       refine ⟨index, deposit.data.amount.toNat, Ledger.of_append
@@ -1492,19 +1494,28 @@ theorem ledger_processConsolidationRequest {electra : .pectra ≤ fork}
     {request : ConsolidationRequest}
     (computed : processConsolidationRequest config s electra request = .ok t) :
     ∃ conv : Finset ValidatorIndex, Ledger s t ∅ conv 0 0 0 ∧ conv.card ≤ 1 := by
-  -- A validator valid for a switch has the execution address prefix, so it does not compound.
-  have fresh : ∀ validator, isValidSwitchToCompoundingRequest s request validator = true →
-      hasCompoundingWithdrawalCredential validator = false := by
-    intro validator valid
-    simp only [isValidSwitchToCompoundingRequest, hasEth1WithdrawalCredential, Bool.and_eq_true,
-      beq_iff_eq] at valid
-    simp [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, valid.1.1.2,
-      ETH1_ADDRESS_WITHDRAWAL_PREFIX, COMPOUNDING_WITHDRAWAL_PREFIX]
-  rcases consolidationRequest_cases computed with rfl | ⟨_, _, switch, switched⟩ |
+  rcases consolidationRequest_cases computed with rfl | ⟨_, source, switch, switched⟩ |
     ⟨_, _, _, _, accepted, queued⟩
   · exact ⟨∅, Ledger.refl _, by simp⟩
-  · exact ⟨_, Ledger.switch switch.found (fresh _ switch.valid) switched,
-      (Finset.card_singleton _).le⟩
+  · cases compounds : hasCompoundingWithdrawalCredential source
+    · exact ⟨_, Ledger.switch switch.found compounds switched, (Finset.card_singleton _).le⟩
+    -- Before PQ a valid switch has the execution address prefix, so it does not compound.
+    by_cases pq : Fork.pq ≤ fork
+    case neg =>
+      have valid := switch.valid
+      simp only [isValidSwitchToCompoundingRequest, hasEth1WithdrawalCredential, pq,
+        decide_false, Bool.false_and, Bool.or_false, Bool.and_eq_true, beq_iff_eq] at valid
+      simp [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, valid.1.1.2,
+        ETH1_ADDRESS_WITHDRAWAL_PREFIX, COMPOUNDING_WITHDRAWAL_PREFIX] at compounds
+    -- From PQ a compounding validator only raises its stored maximum, and still compounds.
+    rcases switchToCompoundingValidator_cases switched with ⟨run, -, electraPath⟩ |
+      ⟨-, validator, found, compounding, written⟩
+    · have read := run.validatorOk
+      rw [getValidator_eq_ok_iff, switch.found, Option.some.injEq] at read
+      exact absurd ⟨pq, read ▸ compounds⟩ electraPath
+    · refine ⟨∅, Ledger.setValidator found ?_ written, by simp⟩
+      simp [setMaxEffectiveBalance, hasCompoundingWithdrawalCredential,
+        isCompoundingWithdrawalCredential]
   · exact ⟨∅, Ledger.consolidate accepted.sourceAt queued, by simp⟩
 
 /-- The deposit requests and then the withdrawal requests of a payload move no balance.
