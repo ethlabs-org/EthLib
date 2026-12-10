@@ -3867,3 +3867,22 @@ Take active stake 96, core stake 48, and eligible voter stake 24, with zero marg
 The core threshold holds because 48 < 3 * 24, but the active threshold would require 96 < 72.
 This arithmetic example shows why the old threshold cannot follow from a PQ count.
 See [r1039](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7596256531).
+
+## PQ fast confirmation holds under the same bounded-turnover assumptions as PQ direct safety
+
+This is the conditional contract required by [r1040a](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7596574874); the reserve proof remains open.
+See [CoreDrift](EthLib/Consensus/Proofs/DirectSafety/CoreDrift.lean) for the three run assumptions.
+`TargetIncluded` uses two thirds of the current core at PQ and requires target-core signers.
+With active stake 96, core stake 48 and signed stake 32, the core threshold holds at equality while the active threshold fails.
+Before PQ the inclusion condition is unchanged.
+
+`removed_carry_le` bounds removed stake plus the closing entry budget by the opening budget plus churn, twice departed stake, and balance fall.
+Summing consecutive updates charges the opening budget once, provided each closing budget is the next opening budget.
+At the mainnet seat cap the opening is at most 8,192 ETH and churn is at most 512 ETH per update (67,108,864 / 65,536 / 2).
+The 19,456 ETH departure allowance per update is an explicit, unproved `RunCoreDepartedUpTo` assumption: (2,048 + 8,192) for exits plus (1,024 + 8,192) for consolidations.
+Thus one update allows up to 47,616 ETH plus fall for removed stake, ignoring the nonnegative closing budget.
+That number does not bound the increase in effective balance of validators that stay in the core.
+
+For specified endpoint states and voters the minimum reserve in the drift inequality is `max(0, 2*C_W + 3*V_pulled - 2*C_pulled - 3*V_W)` in signed arithmetic.
+With active totals 96 and 96, core totals 48 and 80, and unchanged signed stake 32, it is 64.
+This is an arithmetic example, not a reachable trace or an evaluation of `pinReserve`.
