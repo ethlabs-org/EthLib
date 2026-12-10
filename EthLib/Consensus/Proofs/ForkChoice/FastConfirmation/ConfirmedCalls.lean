@@ -78,7 +78,7 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
       .ok maximum →
     ((e.world n).state u).getCommitteesBetweenSlots config head first beforeBlock =
       .ok parentParticipants →
-    ((e.world n).state u).scoreFromTally (((e.world n).state u).tallyVotes config source)
+    ((e.world n).state u).scoreFromTally (((e.world n).state u).tallyVotes source)
       ⟨member, .pending⟩ = .ok support →
     ((e.world n).state u).computeEmptySlotSupportDiscount config head source member =
       .ok discount →
@@ -215,13 +215,13 @@ theorem Execution.lt_two_mul_honest_supportersOf_of_isOneConfirmed
       lastSlot =
       .ok participants)
     (confirmed : ((e.world n).state u).isOneConfirmed config (optimistic n) head balanceSource
-      (((e.world n).state u).tallyVotes config balanceSource) root = .ok true)
+      (((e.world n).state u).tallyVotes balanceSource) root = .ok true)
     (supportersIn : ∀ v ∈ ((e.world n).state u).supportersOf config balanceSource ⟨root, .pending⟩,
       v ∈ participants)
     (aligned : EffectiveBalancesAligned balanceSource)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
     (byzantine : ByzantineStakeAtMost (fun v => balanceAt balanceSource v.toNat)
-      (((e.world n).state u).countedMembers config balanceSource participants) J
+      (Store.countedMembers balanceSource participants) J
       config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat 100) :
     maximumSupport.toNat + proposerScore.toNat <
       discount.toNat + 2 * stake (fun v => balanceAt balanceSource v.toNat)
@@ -301,7 +301,7 @@ private theorem not_start_of_confirmed {store : Store preset fork}
     {root head : Root} {source : BeaconState preset fork}
     (rootEpochOk : store.getBlockEpoch root = .ok (computeEpochAtSlot preset slot))
     (confirmed : store.isOneConfirmed config optimistic head source
-      (store.tallyVotes config source) root =
+      (store.tallyVotes source) root =
       .ok true) :
     isStartSlotAtEpoch preset slot = .ok false := by
   obtain ⟨block, held, epochEq⟩ := found_of_blockEpoch rootEpochOk
@@ -412,7 +412,7 @@ private theorem root_recent {store : Store preset fork}
     (checked : store.FastConfirmationChecked config fcr head start root)
     (walked : store.getAncestorRoots head start = .ok (chain ++ root :: later))
     (confirmed : store.isOneConfirmed config optimistic head source
-      (store.tallyVotes config source) root =
+      (store.tallyVotes source) root =
       .ok true) :
     Recent store E c root := by
   obtain ⟨startBlock, startFound, recent, R, T⟩ := checked_start slotOk hE startRec checked
@@ -1512,7 +1512,7 @@ theorem walk_inputs [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset
       .ok (chain ++ after.confirmedRoot :: later))
     (confirmedAll : ∀ member ∈ chain ++ [after.confirmedRoot],
       ((e.world n).state u).isOneConfirmed config (optimistic n) head.root source
-        (((e.world n).state u).tallyVotes config source) member = .ok true)
+        (((e.world n).state u).tallyVotes source) member = .ok true)
     (obligations : CallObligations (e := e) 0 limit u optimistic n fcr after)
     (startInv : CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n start) :
     CallCheckpointInputs (e := e) 0 anchor.finalizedCheckpoint.root u n after head start
@@ -1603,7 +1603,7 @@ theorem walk_invariant [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store pre
       .ok (chain ++ after.confirmedRoot :: later))
     (confirmedAll : ∀ member ∈ chain ++ [after.confirmedRoot],
       ((e.world n).state u).isOneConfirmed config (optimistic n) head.root source
-        (((e.world n).state u).tallyVotes config source) member = .ok true)
+        (((e.world n).state u).tallyVotes source) member = .ok true)
     (startInv : CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n start)
     (inputs : CallCheckpointInputs (e := e) 0 anchor.finalizedCheckpoint.root u n after head
       start after.confirmedRoot)
@@ -1702,7 +1702,7 @@ theorem walk_holds [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset 
       .ok (chain ++ after.confirmedRoot :: later))
     (confirmedAll : ∀ member ∈ chain ++ [after.confirmedRoot],
       ((e.world n).state u).isOneConfirmed config (optimistic n) head.root source
-        (((e.world n).state u).tallyVotes config source) member = .ok true)
+        (((e.world n).state u).tallyVotes source) member = .ok true)
     (obligations : CallObligations (e := e) 0 limit u optimistic n fcr after) :
     HonestHoldsFrom (e := e) after.confirmedRoot (e.world n).time limit ∨
       Bad (e := e) pre limit := by
@@ -1784,7 +1784,7 @@ theorem walk_holds [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset 
   obtain ⟨participants, participantsOk, -⟩ :=
     Store.exists_stake_equivocatorsOf_of_getEquivocationScore equivocationOk
   have byzantine : ByzantineStakeAtMost (fun v => balanceAt source v.toNat)
-      (((e.world n).state u).countedMembers config source participants) J
+      (Store.countedMembers source participants) J
       config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat 100 := by
     by_cases ordered : startSlot ≤ last
     · exact ⟨by norm_num, le_trans (Nat.le_add_right _ _)
@@ -1795,7 +1795,7 @@ theorem walk_holds [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset 
         omega
       rw [Store.getCommitteesBetweenSlots_of_gt empty, Except.ok.injEq] at participantsOk
       subst participants
-      have none : ((e.world n).state u).countedMembers config source ∅ = ∅ := by
+      have none : Store.countedMembers source ∅ = ∅ := by
         apply Finset.eq_empty_iff_forall_notMem.mpr
         exact fun _ member => by simpa using (Store.mem_countedMembers.mp member).1
       refine ⟨by norm_num, ?_⟩
@@ -1982,7 +1982,7 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
     (walked : ((e.world n).state u).getAncestorRoots head.root base = .ok (members ++ later))
     (confirmedAll : ∀ member ∈ members,
       ((e.world n).state u).isOneConfirmed config (optimistic n) head.root source
-        (((e.world n).state u).tallyVotes config source) member = .ok true)
+        (((e.world n).state u).tallyVotes source) member = .ok true)
     -- An assumption on the run: the obligations of each member, as for a walked member.
     (obligations : ∀ member ∈ members,
       MemberObligations (e := e) u n head.root after.currentEpochObservedJustifiedCheckpoint source
@@ -2234,7 +2234,7 @@ theorem walkMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store 
       .ok (chain ++ after.confirmedRoot :: later))
     (confirmedAll : ∀ member ∈ chain ++ [after.confirmedRoot],
       ((e.world n).state u).isOneConfirmed config (optimistic n) head.root source
-        (((e.world n).state u).tallyVotes config source) member = .ok true)
+        (((e.world n).state u).tallyVotes source) member = .ok true)
     (obligations : CallObligations (e := e) 0 limit u optimistic n fcr after)
     (startInv : CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n start)
     (startCovers : HonestHeadsCover (e := e) start (e.world n).time (limit + 1))
