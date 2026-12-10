@@ -334,8 +334,8 @@ theorem updateCore_exists_ok {state : BeaconState preset .pq} (pq : Fork.pq ≤ 
 It writes the set of `w = c + 2`, where `c` is the current epoch, and reads the core of `c + 1`.
 The ring window holds that set, and its members are in the registry. The seed of `w` exists, the
 registry fits the shuffle, and the entry budget fits 64 bits. -/
-theorem processAttestingSetUpdate_exists_ok {state : BeaconState preset .pq}
-    (window : RingWindow preset) (ring : RingHolds state (getCurrentEpoch state).toNat)
+theorem processAttestingSetUpdate_exists_ok {fork : Fork} {state : BeaconState preset fork}
+    (pq : .pq ≤ fork) (window : RingWindow preset) (ring : RingHolds state (getCurrentEpoch state).toNat)
     (inRange : AttestingSetsInRange state) (few : state.validators.data.size ≤ 2 ^ 40)
     (seedRoom : (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 +
       preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
@@ -343,10 +343,11 @@ theorem processAttestingSetUpdate_exists_ok {state : BeaconState preset .pq}
     (finalized : FinalizedSettled state) (fits : AttestingSetFits preset config)
     (coreSize : config.CORE_SIZE ≠ 0) {churn : Gwei}
     (churnOk : getCoreEntryChurnLimit config state = .ok churn)
-    (coreRoom : (state.coreEntryBalance (Nat.le_refl _)).toNat + churn.toNat +
+    (coreRoom : (state.coreEntryBalance pq).toNat + churn.toNat +
       effectiveBalanceSum state < 2 ^ 64) :
-    ∃ after, processAttestingSetUpdate config state (Nat.le_refl _) = .ok after := by
-  have pq : Fork.pq ≤ Fork.pq := Nat.le_refl _
+    ∃ after, processAttestingSetUpdate config state pq = .ok after := by
+  -- PQ is the last fork, so the state is at PQ.
+  obtain rfl : fork = .pq := by cases fork <;> first | rfl | exact absurd pq (by decide)
   have one : preset.MIN_SEED_LOOKAHEAD.toNat = 1 := by rw [window.1]; rfl
   -- The written epoch `w = c + 2`, and the epoch before it, `c + 1`.
   have wRoom : (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat < 2 ^ 64 := by
