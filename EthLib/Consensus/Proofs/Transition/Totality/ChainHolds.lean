@@ -1545,6 +1545,22 @@ theorem PqUpgradesTotal.toOk {forked : ForkedBeaconState preset} {count : Nat}
   fun steps below reached reachedOk advanced advancedOk upgrading passes due pre same _ =>
     total steps below reached reachedOk advanced advancedOk upgrading passes due pre same
 
+/-- On mainnet no upgrade to PQ is ever due, so each run meets `PqUpgradesOk`.
+
+Mainnet's `PQ_FORK_EPOCH` is `2^64 - 1`, and a slot of 64 bits over 32 slots per epoch is a smaller
+epoch. -/
+theorem PqUpgradesOk.mainnet (checks : SignatureChecks)
+    (forked : ForkedBeaconState Preset.mainnet) (count : Nat) :
+    PqUpgradesOk Config.mainnet checks forked count := by
+  intro _ _ _ _ _ _ _ _ due pre same _
+  subst same
+  have bound := UInt64.toNat_lt pre.slot
+  simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true, beq_iff_eq] at due
+  have far := congrArg UInt64.toNat due.2
+  simp only [computeEpochAtSlot, UInt64.toNat_div] at far
+  change pre.slot.toNat / 32 = 2 ^ 64 - 1 at far
+  omega
+
 /-- Each upgrade to PQ that a run of slots makes meets `PqUpgradeDrawsEnd`.
 
 This is the one open premise of the upgrade to PQ on a run: its proposer draws end, and the merged
@@ -1666,8 +1682,8 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
         (by omega) (by omega) (by rwa [processSlot_slot cachedOk])
         (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
         (signers boundary cached cachedOk (early boundary))
-        (draws boundary cached cachedOk) (fun before => cachedEpoch ▸ limit before)
-        (early boundary)
+        (draws boundary cached cachedOk) (fun before => cachedEpoch ▸ limit before) 0 0 0
+        (fun pq => absurd pq (Nat.not_le_of_lt (early boundary)))
   -- Each epoch that the slot ends is before PQ, so the PQ assumption is never read.
   obtain ⟨advancedHolds, fresh⟩ := ChainHolds.of_advanceSlot conditions fits holds within signers
     (fun boundary _ _ pq => absurd pq (Nat.not_le_of_lt (early boundary))) advancedOk

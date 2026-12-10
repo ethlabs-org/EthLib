@@ -337,7 +337,7 @@ theorem BlockBounded.mainnet {fork : Fork} (before : fork < .glamsterdam)
 
 /-- The step of a block on mainnet, which covers the mainnet limits at a budget of `2^57` Gwei.
 
-The chain deposits at most a million ETH and raises the load by `2^24`.
+The chain deposits at most a million ETH and raises the load by `2^23`.
 
 Over the chain it may slash any number of validators, at most `2^10` a block.
 
@@ -355,13 +355,13 @@ def BlockStep.mainnet : BlockStep :=
   { supply := 10 ^ 9, effective := 16 * 32 * 10 ^ 9, ceiling := 2 ^ 32,
     -- In each epoch, the rewards for the attestations of active validators are at most 6 ETH.
     --
-    -- A validator that leaves the active set costs about 0.5 ETH, once.
+    -- A validator that leaves the active set costs about 2 ETH, once, at the 8192 ETH cap.
     --
-    -- The registry load at the top of the chain is 37,781,504, so 19 million ETH covers them all.
+    -- The registry load at the top of the chain is 21,004,288, so 42 million ETH covers them all.
     --
     -- The attestations of one block pay at most 70,315 ETH at the budget.
-    rewards := 6 * 10 ^ 9, departures := 19 * 10 ^ 15, cap := 70315 * 10 ^ 9,
-    -- The top of the potential over 6500 epochs is about 345 million ETH.
+    rewards := 6 * 10 ^ 9, departures := 42 * 10 ^ 15, cap := 70315 * 10 ^ 9,
+    -- The top of the potential over 6500 epochs is about 368 million ETH.
     --
     -- The whistleblower rewards of the chain are at most 778,000 ETH.
     --
@@ -369,14 +369,14 @@ def BlockStep.mainnet : BlockStep :=
     --
     -- The slashed balances rise by at most 400 million ETH.
     whistle := 778 * 10 ^ 12, slashed := 4 * 10 ^ 17,
-    allowance := ⟨10 ^ 15, 2 ^ 24⟩,
+    allowance := ⟨10 ^ 15, 2 ^ 23⟩,
     reserve := ⟨10 ^ 13, 2 ^ 14⟩ }
 
 /-- On mainnet the step covers the limits, at a budget of `2^57` Gwei and over 6500 epochs. -/
 theorem blockStep_covers_mainnet (startEpoch : Nat) :
     BlockStep.mainnet.Covers Preset.mainnet BlockLimits.mainnet (RunStart.mainnet startEpoch)
       (2 ^ 57) 6500 := by
-  have largest : Preset.mainnet.largestEffectiveBalance = 2048 * 10 ^ 9 := by decide
+  have largest : Preset.mainnet.largestEffectiveBalance = 8192 * 10 ^ 9 := by decide
   have increment : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat = 10 ^ 9 := by decide
   have root : Nat.sqrt (10 ^ 9) = 31622 := (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   have perIncrement : Preset.mainnet.largestPerIncrement = 2023907 := by
@@ -403,7 +403,7 @@ theorem blockStep_covers_mainnet (startEpoch : Nat) :
     unfold attestationWeightBound
     rw [root57, perIncrement]
     decide
-  have departure : Preset.mainnet.departureReward = 499615900 := by
+  have departure : Preset.mainnet.departureReward = 1998463598 := by
     unfold Preset.departureReward Preset.departureWeight
     rw [largest, increment, perIncrement]
     decide
@@ -456,10 +456,10 @@ theorem chainConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 4
   have top : RunStart.chainTop (RunStart.mainnet startEpoch) Preset.mainnet BlockStep.mainnet 6500 =
       { RunStart.mainnet startEpoch with
         supply := 36 * 10 ^ 15 + 208032 * 10 ^ 9 + (6500 + 1 + 1) * (6 * 10 ^ 9) +
-          19 * 10 ^ 15 + 70315 * 10 ^ 9 +
+          42 * 10 ^ 15 + 70315 * 10 ^ 9 +
           778 * 10 ^ 12 + (10 ^ 15 + 10 ^ 13)
         effective := 36 * 10 ^ 15 + 208032 * (16 * 32 * 10 ^ 9)
-        load := 2 ^ 22 + 2 * (2 ^ 24 + 2 ^ 14)
+        load := 2 ^ 22 + 2 * (2 ^ 23 + 2 ^ 14)
         ceiling := startEpoch + 2 ^ 20 + 208032 * 2 ^ 32
         slashed := 36 * 10 ^ 15 + 4 * 10 ^ 17 } := by
     have blocks : Preset.mainnet.chainBlocks 6500 = 208032 := by decide
@@ -490,7 +490,8 @@ theorem chainConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 4
       decide
     · simp only [Preset.epochIssuanceBeforeAltair, Preset.epochIssuance, root]
       decide
-    · have horizon := run.horizon
+    · intro f early
+      have horizon := run.horizon f early
       simp only [RunStart.mainnet] at horizon ⊢
       omega
     · simp only [longest]
@@ -550,9 +551,6 @@ theorem processSlotsAcross_exists_ok_of_chain_mainnet {startEpoch blocks count :
     (draws : DrawsEnd Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat))
     (sized : StatesSized Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat))
     (limit : EpochLimitBeforeAltair reached (slot.toNat - reached.state.slot.toNat))
-    -- Each due upgrade to PQ succeeds in the context of the run.
-    (pqOk : PqUpgradesOk Config.mainnet checks reached
-      (slot.toNat - reached.state.slot.toNat))
     (beforePq : EpochsBeforePq Config.mainnet checks reached
       (slot.toNat - reached.state.slot.toNat)) :
     ∃ after, processSlotsAcross Config.mainnet checks reached slot = .ok after ∧
@@ -562,7 +560,7 @@ theorem processSlotsAcross_exists_ok_of_chain_mainnet {startEpoch blocks count :
   processSlotsAcross_exists_ok_of_chain (chainConditions_mainnet early) (Nat.le_refl _)
     (blockStep_covers_mainnet startEpoch) (by decide) (by decide) (by decide)
     Config.upgradeDelayFits_mainnet holds reaches spentLe later
-    within signers draws sized limit pqOk beforePq
+    within signers draws sized limit (PqUpgradesOk.mainnet checks reached _) beforePq
 
 /-- A state that keeps the facts of a run keeps those of a chain with any step, before any block.
 
@@ -610,9 +608,6 @@ theorem processSlotsAcross_exists_ok_of_chain_altairWitnessState {count : Nat}
     (draws : DrawsEnd Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat))
     (sized : StatesSized Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat))
     (limit : EpochLimitBeforeAltair reached (slot.toNat - reached.state.slot.toNat))
-    -- Each due upgrade to PQ succeeds in the context of the run.
-    (pqOk : PqUpgradesOk Config.mainnet checks reached
-      (slot.toNat - reached.state.slot.toNat))
     (beforePq : EpochsBeforePq Config.mainnet checks reached
       (slot.toNat - reached.state.slot.toNat)) :
     ∃ after, processSlotsAcross Config.mainnet checks reached slot = .ok after ∧
@@ -621,7 +616,7 @@ theorem processSlotsAcross_exists_ok_of_chain_altairWitnessState {count : Nat}
   have result := processSlotsAcross_exists_ok_of_chain_mainnet (by decide)
     (runHolds_altairWitnessState.toChainHolds_step (step := BlockStep.mainnet)
       altairWitness_effective) reaches spentLe
-    later within signers draws sized limit pqOk beforePq
+    later within signers draws sized limit beforePq
   rwa [Nat.zero_add] at result
 
 end EthLib.Consensus
