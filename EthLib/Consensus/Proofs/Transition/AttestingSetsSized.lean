@@ -377,8 +377,8 @@ theorem AttestingSetsSized.of_advanceSlots :
     · exact AttestingSetsSized.of_advanceSlots rest (sized.of_advanceSlot pq nextOk)
     · exact .of_lt (Nat.lt_of_not_le pq) _
 
-/-- Processing slots keeps the sets within the sizes (lane E, for the shuffling sources of a
-store's slot committees). -/
+/-- Processing slots keeps the sets within the sizes, as for the shuffling sources of a store's
+slot committees. -/
 theorem AttestingSetsSized.of_processSlots {state after : BeaconState preset fork} {slot : Slot}
     (computed : processSlots config checks state slot = .ok after)
     (sized : AttestingSetsSized config state) : AttestingSetsSized config after := by

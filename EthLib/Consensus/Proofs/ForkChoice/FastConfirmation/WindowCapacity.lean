@@ -16,7 +16,7 @@ over the epoch's slots. On mainnet that is 256 when the state's set has at most 
 `ORBIT_SIZE` orbit members.
 
 A window of slots reads at most the sum over its slots. No other state's sets enter: each slot is
-bounded in its own shuffling source (lane E, r932).
+bounded in its own shuffling source.
 -/
 
 @[expose] public section
@@ -246,8 +246,5 @@ theorem Store.Reachable.attestingSetsSized_of_blockState_of_last {checks : Signa
     AttestingSetsSized config state :=
   reachable.attestingSetsSized_of_blockState imported
     (fun next scheduled => by rw [last] at scheduled; cases scheduled) anchorSized held
-
-/-- From PQ, a store's config schedules no further fork. -/
-theorem Config.nextFork_pq (config : Config) : config.nextFork .pq = none := rfl
 
 end EthLib.Consensus
