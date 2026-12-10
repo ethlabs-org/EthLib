@@ -1112,4 +1112,176 @@ private theorem mem_unslashedBalancesOf_of_mem {state : BeaconState preset fork}
     exact ⟨v, member, rfl⟩
   · simp [Nat.toUInt64_eq, UInt64.ofNat_toNat]
 
+/-- From PQ, an unslashed voter that a store counts in the source and not in a later state of a
+run is omitted there from the sets of the state's epoch and the next. Or the store is more than
+one epoch past both states, and it is omitted from the state's core. -/
+private theorem omitted_of_dropped (pq : .pq ≤ fork) {store : Store preset fork}
+    {source state : BeaconState preset fork} (kept : RunKept source state)
+    {balances : List (ValidatorIndex × Gwei)}
+    (stateRead : store.forkChoiceBalances config state = .ok balances)
+    (sourceWithin : source.RegistryWithinLimit) {v : ValidatorIndex}
+    (counted : v ∈ ((store.forkChoiceBalances config source).toOption.getD []).map (·.1))
+    (unslashed : (slashedFlagAt state v.toNat).getD false = false)
+    (dropped : v ∉ balances.map (·.1)) :
+    (v ∈ windowVoters source ∧ v ∉ getActiveValidatorIndices state (getCurrentEpoch state) ∧
+        v ∉ getActiveValidatorIndices state (getCurrentEpoch state + 1)) ∨
+      ∃ now final, getAttestingSet source pq (getCurrentEpoch source) = .ok now ∧
+        getAttestingSet state pq (getCurrentEpoch state) = .ok final ∧
+        v ∈ now.core.data.toList ∧ v ∉ final.core.data.toList := by
+  -- The source counts the voter, so its read succeeded and names it.
+  cases sourceRead : store.forkChoiceBalances config source with
+  | error => simp [Except.toOption, sourceRead] at counted
+  | ok sourceBalances =>
+  simp only [sourceRead, Except.toOption, Option.getD_some] at counted
+  rcases EthLib.Consensus.Store.forkChoiceBalances_ok_cases sourceRead with ⟨notPq, -⟩ |
+    ⟨_, sourceIndices, sourceIndicesOk, rfl⟩
+  · exact absurd pq notPq
+  obtain ⟨sourceValidator, sourceFound, -, sourceMember⟩ :=
+    EthLib.Consensus.Store.mem_unslashedBalancesOf sourceWithin counted
+  rcases EthLib.Consensus.Store.forkChoiceBalances_ok_cases stateRead with ⟨notPq, -⟩ |
+    ⟨_, stateIndices, stateIndicesOk, rfl⟩
+  · exact absurd pq notPq
+  -- The voter is in the later registry and unslashed there, so it left the state's indices.
+  have inside : v.toNat < state.validators.data.size :=
+    lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp sourceFound).1 kept.grows
+  have stateFound : state.validators.data[v.toNat]? = some state.validators.data[v.toNat] :=
+    Array.getElem?_eq_getElem inside
+  have clean : state.validators.data[v.toNat].slashed = false := by
+    simpa [slashedFlagAt, stateFound] using unslashed
+  have notIn : v ∉ stateIndices := fun member =>
+    dropped (mem_unslashedBalancesOf_of_mem stateFound clean member)
+  obtain ⟨sourceNext, storeEpoch, sourceNextOk, storeEpochOk, sourceCase⟩ :=
+    getForkChoiceIndices_cases pq sourceIndicesOk
+  obtain ⟨stateNext, storeEpoch', stateNextOk, storeEpochOk', stateCase⟩ :=
+    getForkChoiceIndices_cases pq stateIndicesOk
+  obtain rfl : storeEpoch' = storeEpoch := Except.ok.inj (storeEpochOk'.symm.trans storeEpochOk)
+  -- A checked successor is the successor.
+  have successor {e next : Epoch} (ok : addChecked e 1 = .ok next) : next = e + 1 := by
+    obtain ⟨fits, value⟩ := Uint64.addChecked_ok_iff.mp ok
+    apply UInt64.toNat_inj.mp
+    rw [value, UInt64.toNat_add, Nat.mod_eq_of_lt (by simpa using fits)]
+  rcases stateCase with ⟨stateStale, final, finalOk, rfl⟩ | ⟨-, stateMember⟩
+  · -- The state is behind the store, and so is the earlier source: both read their cores.
+    rcases sourceCase with ⟨-, now, nowOk, rfl⟩ | ⟨sourceFresh, -⟩
+    · exact .inr ⟨now, final, nowOk, finalOk, sourceMember, notIn⟩
+    · refine absurd ?_ sourceFresh
+      have later := UInt64.le_iff_toNat_le.mp kept.later
+      have a := (Uint64.addChecked_ok_iff.mp sourceNextOk).2
+      have b := (Uint64.addChecked_ok_iff.mp stateNextOk).2
+      rw [UInt64.lt_iff_toNat_lt] at stateStale ⊢
+      simp only [UInt64.toNat_one] at a b
+      omega
+  · refine .inl ⟨?_, fun member => notIn ((stateMember v).mpr (.inl member)),
+      fun member => notIn ((stateMember v).mpr (.inr (successor stateNextOk ▸ member)))⟩
+    -- The source's voters lie in its sets of its epoch and the next.
+    rcases sourceCase with ⟨-, now, nowOk, rfl⟩ | ⟨-, sourceMembers⟩
+    · refine Finset.mem_union_left _ (List.mem_toFinset.mpr ?_)
+      exact (mem_getActiveValidatorIndices_pq pq).mpr ⟨now, nowOk,
+        (List.mergeSort_perm _ _).mem_iff.mpr (List.mem_append_left _ sourceMember)⟩
+    · rcases (sourceMembers v).mp sourceMember with current | next
+      · exact Finset.mem_union_left _ (List.mem_toFinset.mpr current)
+      · exact Finset.mem_union_right _
+          (List.mem_toFinset.mpr (successor sourceNextOk ▸ next))
+
+/-- An assumption on the runs from a source: honest validators lose at most `fall` of effective
+balance, each on its own, by any state that the runs reach within four epochs. -/
+def RunHonestBalanceFallWithin (source : BeaconState preset fork) (fall : ℕ) : Prop :=
+  ∀ state : BeaconState preset fork,
+    Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩) →
+    (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4 →
+    (∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false) →
+    ∀ p : Finset ValidatorIndex, (∀ v ∈ p, v ∈ J) →
+    stake (fun v => balanceAt source v.toNat - balanceAt state v.toNat) p ≤ fall
+
+/-- The source's core voters that a later state's core omits, when both cores read; else none. -/
+private def coreOmittedSet (pq : .pq ≤ fork) (source state : BeaconState preset fork) :
+    Finset ValidatorIndex :=
+  match getAttestingSet source pq (getCurrentEpoch source),
+    getAttestingSet state pq (getCurrentEpoch state) with
+  | .ok now, .ok final => {v ∈ now.core.data.toList.toFinset | v ∉ final.core.data.toList}
+  | _, _ => ∅
+
+/-- **The honest voters' fall from PQ.** An honest voter that a store counts in the source either
+keeps its count, and falls by its effective balance, or is omitted: from the later state's sets
+(group 1's window bound) or, behind the store, from its core (group 1's core bound).
+
+The ring holds three epochs written one ahead, the source holds its set of the next epoch, the
+window's epochs fit 64 bits, and the run reserves of the window bound the updates. -/
+theorem runFallWithin_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+    (three : preset.ATTESTING_SET_EPOCHS = 3) {source : BeaconState preset fork}
+    (sourceWithin : source.RegistryWithinLimit)
+    (nextHeld : ∃ next, getAttestingSet source pq (getCurrentEpoch source + 1) = .ok next)
+    (room : (getCurrentEpoch source).toNat + 4 < 2 ^ 64)
+    {opening churn departed updateFall fall : ℕ}
+    (openings : RunCoreOpeningWithin config checks source opening)
+    (churns : RunCoreChurnWithin config checks source churn)
+    (departs : RunCoreDepartedWithin config checks source departed)
+    (updateFalls : RunUpdateFallWithin config checks source updateFall)
+    (falls : RunHonestBalanceFallWithin (config := config) (checks := checks) (J := J) source
+      fall) :
+    RunFallWithin (config := config) (checks := checks) (J := J) source
+      (nonExitOmittedFour source opening churn departed updateFall +
+        (coreTurnoverNext source + 3 * (opening + churn + 2 * departed + updateFall)) + fall) := by
+  intro store state ⟨balances, read⟩ run gap clean p honest
+  have kept := runKept_of_chainSteps run.some.chainSteps
+  have low := UInt64.le_iff_toNat_le.mp kept.later
+  set O := {v ∈ windowVoters source | v ∉ getActiveValidatorIndices state (getCurrentEpoch state) ∧
+    v ∉ getActiveValidatorIndices state (getCurrentEpoch state + 1)}
+  set C := coreOmittedSet pq source state
+  -- Each honest voter falls by its effective balance, or is omitted.
+  have pointwise : ∀ v ∈ p, voterBalanceAt (config := config) store source v -
+      voterBalanceAt (config := config) store state v ≤
+      (if v ∈ O then balanceAt source v.toNat else 0) +
+        (if v ∈ C then balanceAt source v.toNat else 0) +
+        (balanceAt source v.toNat - balanceAt state v.toNat) := by
+    intro v member
+    unfold voterBalanceAt
+    split
+    · rename_i counted
+      have counted' := List.mem_toFinset.mp counted
+      simp only [read, Except.toOption, Option.getD_some]
+      split
+      · omega
+      · rename_i dropped
+        have dropped' : v ∉ balances.map (·.1) := fun mem => dropped (List.mem_toFinset.mpr mem)
+        rcases omitted_of_dropped pq kept read sourceWithin counted' (clean v (honest v member))
+          dropped' with ⟨inWindow, now, next⟩ | ⟨nowSet, final, nowOk, finalOk, inNow, notFinal⟩
+        · have : v ∈ O := Finset.mem_filter.mpr ⟨inWindow, now, next⟩
+          simp only [this, ↓reduceIte]
+          omega
+        · have : v ∈ C := by
+            simp only [C, coreOmittedSet, nowOk, finalOk, Finset.mem_filter, List.mem_toFinset]
+            exact ⟨inNow, notFinal⟩
+          simp only [this, ↓reduceIte]
+          omega
+    · omega
+  have summed : stake (fun v => voterBalanceAt (config := config) store source v -
+      voterBalanceAt (config := config) store state v) p ≤
+      stake (fun v => balanceAt source v.toNat) O + stake (fun v => balanceAt source v.toNat) C +
+        stake (fun v => balanceAt source v.toNat - balanceAt state v.toNat) p := by
+    refine (Finset.sum_le_sum pointwise).trans ?_
+    rw [Finset.sum_add_distrib, Finset.sum_add_distrib]
+    refine Nat.add_le_add_right (Nat.add_le_add ?_ ?_) _
+    · rw [← Finset.sum_filter]
+      exact Finset.sum_le_sum_of_subset fun v mem => (Finset.mem_filter.mp mem).2
+    · rw [← Finset.sum_filter]
+      exact Finset.sum_le_sum_of_subset fun v mem => (Finset.mem_filter.mp mem).2
+  -- Group 1's window bound pays for the omitted window voters.
+  have window : stake (fun v => balanceAt source v.toNat) O ≤
+      nonExitOmittedFour source opening churn departed updateFall :=
+    Run.windowOmitted_le_nonExitOmittedFour lookahead three pq run.some nextHeld rfl low
+      (by omega) room openings churns departs updateFalls
+  -- Group 1's core bound pays for the omitted core voters, when both cores read.
+  have core : stake (fun v => balanceAt source v.toNat) C ≤
+      coreTurnoverNext source + 3 * (opening + churn + 2 * departed + updateFall) := by
+    simp only [C, coreOmittedSet]
+    split
+    · rename_i now final nowOk finalOk
+      obtain ⟨next, nextOk⟩ := nextHeld
+      exact Run.coreOmitted_le_four lookahead three pq run.some nowOk nextOk finalOk low
+        (by omega) room openings churns departs updateFalls
+    · simp [stake]
+  have effective := falls state run gap clean p honest
+  omega
+
 end EthLib.Consensus.Models.Network
