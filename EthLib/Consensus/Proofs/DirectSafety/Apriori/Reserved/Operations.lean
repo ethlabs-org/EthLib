@@ -3570,7 +3570,9 @@ Its credentials may be new.
 
 Its effective balance and current epoch are unchanged, and its balance does not rise.
 
-Its balance up to its cap does not rise either. -/
+Its balance up to its cap does not rise either, except from PQ at a compounding target.
+
+There the switch stores a larger cap and keeps the balance. -/
 theorem switchToCompoundingValidator_lookup {fork : Fork}
     {u v : BeaconState preset fork} {electra : .pectra ≤ fork} {index : ValidatorIndex}
     (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
@@ -3580,10 +3582,14 @@ theorem switchToCompoundingValidator_lookup {fork : Fork}
       ∀ i w, v.validators.data[i]? = some w → ∃ w₀ credentials,
         u.validators.data[i]? = some w₀ ∧ w = { w₀ with withdrawalCredentials := credentials } ∧
         actualBalanceAt (⟨fork, v⟩ : ForkedBeaconState preset) i ≤ actualBalanceAt ⟨fork, u⟩ i ∧
-        min (actualBalanceAt (⟨fork, v⟩ : ForkedBeaconState preset) i)
+        (min (actualBalanceAt (⟨fork, v⟩ : ForkedBeaconState preset) i)
             (withdrawalMaxEffectiveBalance preset fork w).toNat ≤
           min (actualBalanceAt ⟨fork, u⟩ i)
-            (withdrawalMaxEffectiveBalance preset fork w₀).toNat := by
+            (withdrawalMaxEffectiveBalance preset fork w₀).toNat ∨
+          -- From PQ a switch of a compounding validator stores a larger cap and keeps the balance.
+          (.pq ≤ fork ∧ i = index.toNat ∧ hasCompoundingWithdrawalCredential w₀ = true ∧
+            actualBalanceAt (⟨fork, v⟩ : ForkedBeaconState preset) i =
+              actualBalanceAt ⟨fork, u⟩ i)) := by
   -- The switch may raise the cap.
   --
   -- But in the same step, its balance above the activation balance leaves for the pending deposits.
@@ -3591,7 +3597,33 @@ theorem switchToCompoundingValidator_lookup {fork : Fork}
   -- The cap before is at least the activation balance.
   have slot := (frame_switchToCompoundingValidator ok).slot
   have epoch : getCurrentEpoch v = getCurrentEpoch u := by simp only [getCurrentEpoch, slot]
-  obtain ⟨run, after⟩ := switchToCompoundingValidator_steps ok
+  rcases switchToCompoundingValidator_cases ok with
+    ⟨run, after, notPq⟩ | ⟨pq, w₀, foundOk, comp, set⟩
+  swap
+  -- From PQ an already compounding validator only stores the larger cap in its credentials.
+  · obtain ⟨inside, rfl⟩ := setValidator_ok set
+    have foundU := getValidator_eq_ok_iff.mp foundOk
+    have balanceEq (i : Nat) : actualBalanceAt (⟨fork, u.putValidator index.toNat inside
+          (setMaxEffectiveBalance preset w₀ preset.MAX_EFFECTIVE_BALANCE_PQ)⟩ :
+          ForkedBeaconState preset) i = actualBalanceAt ⟨fork, u⟩ i := by
+      simp only [actualBalanceAt, BeaconState.putValidator]
+    refine ⟨epoch, fun i => ?_, fun i w foundV => ?_⟩
+    · simp only [effectiveAt, BeaconState.putValidator,
+        Serialization.Ssz.RootedForkList.data_set]
+      by_cases same : index.toNat = i
+      · subst same
+        rw [Array.getElem?_set_self, foundU]
+        rfl
+      · rw [Array.getElem?_set_ne _ same]
+    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set] at foundV
+    by_cases same : index.toNat = i
+    · subst same
+      rw [Array.getElem?_set_self] at foundV
+      cases foundV
+      exact ⟨w₀, _, foundU, rfl, (balanceEq _).le, .inr ⟨pq, rfl, comp, balanceEq _⟩⟩
+    · rw [Array.getElem?_set_ne _ same] at foundV
+      exact ⟨w, w.withdrawalCredentials, foundV, rfl, (balanceEq i).le,
+        .inl (by rw [balanceEq i])⟩
   obtain ⟨queue, queued⟩ := queueExcessActiveBalance_steps run.queuedOk
   obtain ⟨inside, switched⟩ := setValidator_ok run.switchedOk
   have foundU := getValidator_eq_ok_iff.mp run.validatorOk
@@ -3619,10 +3651,16 @@ theorem switchToCompoundingValidator_lookup {fork : Fork}
   -- The cap before is at least the activation balance.
   have floor : preset.MIN_ACTIVATION_BALANCE.toNat ≤
       (withdrawalMaxEffectiveBalance preset fork run.validator).toNat := by
-    simp only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte, getMaxEffectiveBalance]
-    split
-    · exact UInt64.le_iff_toNat_le.mp compounding
-    · exact Nat.le_refl _
+    -- This branch reads no stored PQ cap.
+    by_cases comp : hasCompoundingWithdrawalCredential run.validator = true
+    · have notPqFork : ¬ Fork.pq ≤ fork := fun pq => notPq ⟨pq, comp⟩
+      simp only [withdrawalMaxEffectiveBalance, notPqFork, decide_false, Bool.false_and,
+        Bool.false_eq_true, ↓reduceIte, electra, getMaxEffectiveBalance, comp]
+      exact UInt64.le_iff_toNat_le.mp compounding
+    · simp only [Bool.not_eq_true] at comp
+      simp only [withdrawalMaxEffectiveBalance, comp, Bool.and_false, Bool.false_eq_true,
+        ↓reduceIte, electra, getMaxEffectiveBalance]
+      exact Nat.le_refl _
   refine ⟨epoch, fun i => ?_, fun i w foundV => ?_⟩
   · simp only [effectiveAt, validators, switched, BeaconState.putValidator,
       Serialization.Ssz.RootedForkList.data_set]
@@ -3644,7 +3682,7 @@ theorem switchToCompoundingValidator_lookup {fork : Fork}
         queue.balance.toNat := by
       simp [actualBalanceAt, balanceU]
     have minimum := UInt64.toNat_min queue.balance preset.MIN_ACTIVATION_BALANCE
-    refine ⟨run.validator, _, foundU, rfl, ?_, ?_⟩
+    refine ⟨run.validator, _, foundU, rfl, ?_, .inl ?_⟩
     · rw [below, was]
       omega
     · show min _ _ ≤ min _ (withdrawalMaxEffectiveBalance preset fork run.validator).toNat
@@ -3654,7 +3692,7 @@ theorem switchToCompoundingValidator_lookup {fork : Fork}
     have balanceEq : actualBalanceAt (⟨fork, v⟩ : ForkedBeaconState preset) i =
         actualBalanceAt ⟨fork, u⟩ i := by
       simp [actualBalanceAt, others i (Ne.symm same)]
-    refine ⟨w, w.withdrawalCredentials, foundV, rfl, ?_, ?_⟩
+    refine ⟨w, w.withdrawalCredentials, foundV, rfl, ?_, .inl ?_⟩
     · rw [balanceEq]
     · rw [balanceEq]
 
@@ -3664,7 +3702,9 @@ theorem endpointCover_switch {x : ForkedBeaconState preset} {fork : Fork}
     {o : Ownership}
     (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     (ok : switchToCompoundingValidator u electra index = .ok v)
-    (cover : EndpointCoverAll x ⟨fork, u⟩ o) :
+    (cover : EndpointCoverAll x ⟨fork, u⟩ o)
+    -- From PQ a compounding validator's re-switch raises its cap with no new balance.
+    (early : fork < .pq) :
     EndpointCoverAll x ⟨fork, v⟩ o := by
   -- The switch may raise the validator's cap.
   --
@@ -3676,10 +3716,11 @@ theorem endpointCover_switch {x : ForkedBeaconState preset} {fork : Fork}
   obtain ⟨epoch, _, lookup⟩ := switchToCompoundingValidator_lookup compounding ok
   apply endpointCover_mono (u := ⟨fork, u⟩) ?_ (fun _ => Nat.le_refl _) cover
   intro i w foundV clean notExited current
-  obtain ⟨w₀, _, foundU, rfl, _, capped⟩ := lookup i w foundV
-  refine ⟨w₀, foundU, clean, notExited, ?_, rfl, capped⟩
-  rw [← epoch]
-  exact current
+  obtain ⟨w₀, _, foundU, rfl, _, capped | ⟨pq, _⟩⟩ := lookup i w foundV
+  · refine ⟨w₀, foundU, clean, notExited, ?_, rfl, capped⟩
+    rw [← epoch]
+    exact current
+  · exact absurd pq (Nat.not_le_of_lt early)
 
 /-- After the registry updates, each validator is the one before at its index.
 
@@ -4486,12 +4527,14 @@ theorem endpointCover_processConsolidationRequest {x : ForkedBeaconState preset}
     {request : ConsolidationRequest} {o : Ownership}
     (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     (ok : processConsolidationRequest config u electra request = .ok v)
-    (cover : EndpointCoverAll x ⟨fork, u⟩ o) :
+    (cover : EndpointCoverAll x ⟨fork, u⟩ o)
+    -- From PQ a re-switch breaks the cover; see `endpointCover_switch`.
+    (early : fork < .pq) :
     EndpointCoverAll x ⟨fork, v⟩ o := by
   have cases := consolidationRequest_cases ok
   rcases cases with rfl | ⟨_, _, _, switched⟩ | ⟨_, _, _, _, accepted, queued⟩
   · exact cover
-  · exact endpointCover_switch compounding switched cover
+  · exact endpointCover_switch compounding switched cover early
   -- The source had not started to exit.
   · exact endpointCover_queueConsolidation accepted.sourceAt accepted.sourceStays queued cover
 
