@@ -468,26 +468,21 @@ theorem processAttestation_honestAttestation {budget scoreBound : Nat}
         ((mem_committeeAttesters_iff attestersOk).mpr ⟨seat, inside, seated, ?_⟩)
       simp [bits, inside, seated, honestMember]
     have committees : checkAttestationCommittees state attestation = .ok () := by
-      unfold checkAttestationCommittees
-      rw [dite_eq_left electra,
-        getCommitteeIndices_constructAggregateOfSingleAttestations electra built,
-        attestationCommitteesSize_cons, sameData]
       have sized : attestation.aggregationBits.bits.size = committee.size := by simp [bits]
-      -- The count and the committee are replaced by their values before any step is unfolded.
-      rw [getCommitteeCountPerSlotChecked_of_within holds.within, committeeOk]
-      by_cases gloas : .glamsterdam ≤ fork
-      · -- From Gloas the index is the payload vote, below 2.
-        have indexBelow : data.index < 2 := by
-          rw [ite_eq_left gloas] at indexed
+      refine (checkAttestationCommittees_eq_ok_iff_of_electra electra).mpr ⟨?_, ?_⟩
+      · -- From Gloas the index is the payload vote, below 2, and before Gloas it is 0.
+        rw [sameData]
+        by_cases gloas : .glamsterdam ≤ fork
+        · rw [ite_eq_left gloas] at indexed ⊢
           exact indexed.1
-        simp only [liftAccessor, mapError_ok_bind, ensure, below, indexBelow, ↓reduceIte, ok_bind,
-          attestersOk, attestationCommitteesSize_nil, sized, gloas, ne_eq, someAttester,
-          not_false_eq_true, Nat.zero_add]
-      · have indexZero : data.index = 0 := by
-          rw [ite_eq_right gloas] at indexed
+        · rw [ite_eq_right gloas] at indexed ⊢
           simpa [electra] using indexed
-        simp only [liftAccessor, mapError_ok_bind, ensure, below, indexZero, ↓reduceIte, ok_bind,
-          attestersOk, attestationCommitteesSize_nil, sized, gloas, ne_eq, someAttester,
+      · rw [getCommitteeIndices_constructAggregateOfSingleAttestations electra built,
+          attestationCommitteesSize_cons, sameData]
+        -- The count and the committee are replaced by their values before any step is unfolded.
+        rw [getCommitteeCountPerSlotChecked_of_within holds.within, committeeOk]
+        simp only [liftAccessor, mapError_ok_bind, ensure, below, ↓reduceIte, ok_bind,
+          attestersOk, attestationCommitteesSize_nil, sized, ne_eq, someAttester,
           not_false_eq_true, Nat.zero_add]
     subst sameData
     obtain ⟨after, processed, flags⟩ := processAttestation_exists_ok altair parentSlot roots
