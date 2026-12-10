@@ -245,6 +245,17 @@ theorem activeBalanceTotal_eq {fork : Fork} {a s : BeaconState preset fork}
   · exact kept j inside
   · rfl
 
+/-- Before PQ, two states agree on the total when they agree on the active indices and the
+effective balances. -/
+theorem activeBalanceTotal_eq_of_lt {fork : Fork} {a s : BeaconState preset fork}
+    (before : fork < .pq) (epoch : getCurrentEpoch s = getCurrentEpoch a)
+    (indices : getActiveValidatorIndices s (getCurrentEpoch a) =
+      getActiveValidatorIndices a (getCurrentEpoch a))
+    (kept : EffectiveKept a s)
+    (size : a.validators.data.size ≤ s.validators.data.size) :
+    activeBalanceTotal s = activeBalanceTotal a :=
+  activeBalanceTotal_eq epoch indices kept size (.of_lt before a)
+
 /-- A successful read of the participant reward of the sync committee at a state. -/
 def SyncRewardRead {fork : Fork} (a : BeaconState preset fork) : Prop :=
   ∃ reward : Gwei, syncParticipantReward a = .ok reward
