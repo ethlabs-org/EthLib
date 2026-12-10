@@ -64,6 +64,14 @@ theorem lookup_append_of_some {x : M} {v : ℕ × F} :
       rw [lookup_append_of_some r hw]
       rfl
 
+/-- Appending another message keeps the lookup of a message. -/
+theorem lookup_append_of_ne {m x : M} (t : F) (h : m ≠ x) :
+    ∀ l : List (M × F), lookup m (l ++ [(x, t)]) = lookup m l
+  | [] => by simp [lookup, Ne.symm h]
+  | (y, s) :: rest => by
+    simp only [List.cons_append, lookup]
+    rw [lookup_append_of_ne t h rest]
+
 omit [DecidableEq M] in
 /-- Mapping table values preserves lookup indices and applies the map to the stored value. -/
 theorem lookup_map_snd {α β γ : Type} [DecidableEq α] (f : α × β → γ)

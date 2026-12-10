@@ -81,8 +81,8 @@ def multiRun (adversary : MultiAdversary n G₁ G₂ M) (pks : Fin n → G₁) (
 def honestProofs (g₁ : G₁) (g₂ : G₂) (a : Fin n → F) :
     StateT (MultiState n F G₁ M) ProbComp (Fin n → G₂) :=
   -- A proof of possession of the key `a j • g1` is `a j • H'(a j • g1)`.
-  (fun hs (j : Fin n) => a j • hs[j.val]?.getD 0) <$>
-    (List.finRange n).mapM fun j => multiKeyHash g₂ (a j • g₁)
+  (fun hs (j : Fin n) => hs[j.val]?.getD 0) <$>
+    (List.finRange n).mapM fun j => (a j • ·) <$> multiKeyHash g₂ (a j • g₁)
 
 /-- The run of the game under the secret keys `a`, from the empty state.
 
@@ -219,5 +219,69 @@ private theorem map_toState_run (g₂ : G₂) (a : F) (i : Fin n) (b : Fin n →
   rw [← QueryImpl.simulateQ_compose]
   exact OracleComp.map_run_simulateQ_eq_of_query_map_eq _ _ _
     (map_toState_multiImpl g₂ a i b) oa st
+
+/-! ## The key hash read as a map -/
+
+/-- The key hash table read as a map from keys to scalars, with its count of calls.
+
+The map forgets the order in which the keys were first hashed. -/
+private def keyView (st : Security.State F G₁) : (G₁ → Option F) × ℕ :=
+  (fun y => (lookup y st.table).map Prod.snd, st.calls)
+
+/-- The key hash on the map: a new key gets a fresh scalar, and a repeated one its scalar. -/
+private def viewHash (g₂ : G₂) (x : G₁) : StateT ((G₁ → Option F) × ℕ) ProbComp G₂ := fun v =>
+  match v.1 x with
+  | some t => pure (t • g₂, (v.1, v.2 + 1))
+  | none => (fun t => (t • g₂, (Function.update v.1 x (some t), v.2 + 1))) <$> ($ᵗ F)
+
+omit [DecidableEq M] [AddCommGroup G₁] [Module F G₁] in
+/-- A key hash, read as a map, is the key hash on the map. -/
+private theorem map_keyView_hash (g₂ : G₂) (x : G₁) (st : Security.State F G₁) :
+    Prod.map id keyView <$> hash g₂ x st = viewHash g₂ x (keyView st) := by
+  cases h : lookup x st.table with
+  | some e =>
+    obtain ⟨k, t⟩ := e
+    have hv : (keyView st).1 x = some t := by simp [keyView, h]
+    rw [hash_of_lookup_some h, map_pure]
+    simp only [viewHash, hv]
+    rfl
+  | none =>
+    have hv : (keyView st).1 x = none := by simp [keyView, h]
+    rw [hash_of_lookup_none h, Functor.map_map]
+    simp only [viewHash, hv]
+    refine congrArg (· <$> _) (funext fun t => ?_)
+    change (t • g₂, keyView { st with table := st.table ++ [(x, t)], calls := st.calls + 1 }) =
+      (t • g₂, (Function.update (keyView st).1 x (some t), (keyView st).2 + 1))
+    refine congrArg (t • g₂, ·) (Prod.ext (funext fun y => ?_) rfl)
+    by_cases hy : y = x
+    · subst hy
+      simp [keyView, lookup_append_of_none h]
+    · simp [keyView, Function.update_of_ne hy, lookup_append_of_ne t hy]
+
+omit [DecidableEq M] [AddCommGroup G₁] [Module F G₁] in
+/-- Two key hashes on the map give the same law in either order. -/
+private theorem viewHash_comm (g₂ : G₂) (x y : G₁) (v : (G₁ → Option F) × ℕ) :
+    (do let p ← viewHash g₂ x v; let q ← viewHash g₂ y p.2; pure ((p.1, q.1), q.2)) =ᵈ
+      (do let q ← viewHash g₂ y v; let p ← viewHash g₂ x q.2; pure ((p.1, q.1), p.2)) := by
+  obtain ⟨m, c⟩ := v
+  by_cases hxy : x = y
+  · subst hxy
+    cases hx : m x <;> simp [viewHash, hx] <;> exact EvalDistEq.refl _
+  have hyx : y ≠ x := Ne.symm hxy
+  cases hx : m x <;> cases hy : m y
+  · -- Two new keys draw two independent scalars, in either order.
+    calc _ = ($ᵗ F >>= fun t => $ᵗ F >>= fun u => (pure ((t • g₂, u • g₂),
+            (Function.update (Function.update m x (some t)) y (some u), c + 1 + 1)) :
+              ProbComp (_ × (G₁ → Option F) × ℕ))) := by
+          simp [viewHash, hx, hy, Function.update_of_ne hyx]
+      _ =ᵈ ($ᵗ F >>= fun u => $ᵗ F >>= fun t => (pure ((t • g₂, u • g₂),
+            (Function.update (Function.update m x (some t)) y (some u), c + 1 + 1)) :
+              ProbComp (_ × (G₁ → Option F) × ℕ))) :=
+          EvalDistEq.bind_bind_swap _ _ _
+      _ = _ := by
+          simp [viewHash, hx, hy, Function.update_of_ne hxy, Function.update_comm hxy]
+  all_goals
+    simp [viewHash, hx, hy, Function.update_of_ne hxy, Function.update_of_ne hyx]
+    try exact EvalDistEq.refl _
 
 end EthLib.Cryptography.Bls.Security.Pop
