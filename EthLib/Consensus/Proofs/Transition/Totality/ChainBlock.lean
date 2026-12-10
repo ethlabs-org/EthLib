@@ -104,17 +104,20 @@ structure BlockStep.Covers (preset : Preset) (step : BlockStep) (limits : BlockL
   -- That weight is at most a bound for the active validators, plus a share for each that leaves.
   /-- The rewards step covers the bound on the weight of the flags of active validators, and the
   orbit bound, over 448. -/
-  rewards : attestationWeightBound preset budget + step.orbit ≤ 448 * step.rewards
+  rewards : ∀ fork, attestationWeightBound preset fork budget +
+    (if .pq ≤ fork then step.orbit else 0) ≤ 448 * step.rewards
   /-- The departure bound covers a share for each validator at the top of the registry load.
 
   A validator leaves the active set at most once, and the load bounds the registry. -/
-  departures : preset.departureReward * (start.chainTop preset step epochs).load ≤ step.departures
+  departures : ∀ fork, preset.departureReward fork *
+    (start.chainTop preset step epochs).load ≤ step.departures
   /-- The cap of one block covers the bound on the weight of the flags at the budget, over 448.
 
   It is the most that the attestations of one block can pay, which the supply leaves room for.
 
   It also covers the orbit bound. -/
-  cap : flagWeightBound preset budget + step.orbit ≤ 448 * step.cap
+  cap : ∀ fork, flagWeightBound preset fork budget +
+    (if .pq ≤ fork then step.orbit else 0) ≤ 448 * step.cap
   /-- The ceiling step covers the exits that a block can start.
 
   It covers one more epoch, and the exit cost of the registry at the budget.
@@ -532,13 +535,14 @@ private theorem blockRewardCap_le_charge {fork : Fork} {state : BeaconState pres
     {budget : Nat}
     (budgeted : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) ≤ budget) :
     blockRewardCap preset config state ≤
-      (flagWeightBound preset budget + orbitFlagBound preset config state) / 448 +
+      (flagWeightBound preset fork budget + orbitFlagBound preset config state) / 448 +
         syncRewardBound preset budget := by
   have sumLe : effectiveBalanceSum state ≤ budget := le_trans (le_max_right _ _) budgeted
   have flags : 2 * (effectiveBalanceSum state / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
-      blockPerIncrement preset config state * 54 ≤ flagWeightBound preset budget := by
+      blockPerIncrement preset config state * flagWeightTotal fork ≤
+        flagWeightBound preset fork budget := by
     unfold flagWeightBound
-    exact Nat.mul_le_mul_right 54 (Nat.mul_le_mul
+    exact Nat.mul_le_mul_right (flagWeightTotal fork) (Nat.mul_le_mul
       (Nat.mul_le_mul_left 2 (Nat.div_le_div_right sumLe)) (blockPerIncrement_le state))
   unfold blockRewardCap
   exact Nat.add_le_add (Nat.div_le_div_right (Nat.add_le_add_right flags _))
@@ -605,15 +609,14 @@ private theorem ChainCharge.of_processBlock {fork : Fork} {engine : ExecutionEng
     (max_le ((le_max_left _ _).trans budgeted) budgetedAfter)
   -- The orbit's part is within the orbit's charge after the block, which the step covers.
   have orbitAfter : orbitFlagWeight preset (blockPerIncrement preset config after) after ≤
-      step.orbit := by
+      (if .pq ≤ fork then step.orbit else 0) := by
     by_cases pq : Fork.pq ≤ fork
-    · exact (orbitFlagWeight_le_bound after).trans (orbitAfterLe pq)
-    · rw [orbitFlagWeight_of_lt_pq (Nat.lt_of_not_le pq)]
-      exact Nat.zero_le _
+    · simpa only [pq, ↓reduceIte] using (orbitFlagWeight_le_bound after).trans (orbitAfterLe pq)
+    · simp only [orbitFlagWeight_of_lt_pq (Nat.lt_of_not_le pq), pq, ↓reduceIte, Nat.le_refl]
   rw [perIncrement, epochEq, departing] at weightAfter
   rw [perIncrement] at orbitAfter
-  have rewardsLe := covers.rewards
-  have shareLe : preset.departureWeight ≤ 448 * preset.departureReward := by
+  have rewardsLe := covers.rewards fork
+  have shareLe : preset.departureWeight fork ≤ 448 * preset.departureReward fork := by
     unfold Preset.departureReward
     omega
   have sharesLe := Nat.mul_le_mul_right (departingAt state (getCurrentEpoch state).toNat) shareLe
@@ -627,12 +630,12 @@ private theorem ChainCharge.of_processBlock {fork : Fork} {engine : ExecutionEng
     (flagRewardWeight preset (blockPerIncrement preset config state) state +
       orbitFlagWeight preset (blockPerIncrement preset config state) state)
     (448 * (step.rewards +
-      preset.departureReward * departingAt state (getCurrentEpoch state).toNat))
+      preset.departureReward fork * departingAt state (getCurrentEpoch state).toNat))
   have weightCapped :
       min (flagRewardWeight preset (blockPerIncrement preset config state) after +
           orbitFlagWeight preset (blockPerIncrement preset config state) after)
         (448 * (step.rewards +
-          preset.departureReward * departingAt state (getCurrentEpoch state).toNat)) =
+          preset.departureReward fork * departingAt state (getCurrentEpoch state).toNat)) =
       flagRewardWeight preset (blockPerIncrement preset config state) after +
         orbitFlagWeight preset (blockPerIncrement preset config state) after :=
     Nat.min_eq_left (by omega)
@@ -668,7 +671,7 @@ private theorem departed_le_departures {fork : Fork} {start : RunStart} {step : 
     {state : BeaconState preset fork}
     (covers : step.Covers preset limits start budget epochs)
     (holds : RunBounded config (start.afterChain step blocks elapsed) budget counted state) :
-    preset.departureReward *
+    preset.departureReward fork *
       (departedSince state first + departingAt state (getCurrentEpoch state).toNat) ≤
         step.departures := by
   have size := departedSince_add_departingAt_le_size state first
@@ -678,7 +681,7 @@ private theorem departed_le_departures {fork : Fork} {start : RunStart} {step : 
       (start.afterChain step blocks elapsed).load ≤ (start.chainTop preset step epochs).load := by
     simp only [RunStart.chainTop, RunStart.spend, RunStart.afterChain, RunStart.afterBlocks]
     omega
-  exact (Nat.mul_le_mul_left _ (size.trans (sizeLoad.trans most))).trans covers.departures
+  exact (Nat.mul_le_mul_left _ (size.trans (sizeLoad.trans most))).trans (covers.departures fork)
 
 /-- One more block after the slots that lead to it fits the count of a chain.
 
@@ -876,16 +879,20 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
     · exact (orbitCharge pq).1 advanced advancedOk
     · simp only [orbitFlagBound, pq, ↓reduceDIte]
       exact Nat.zero_le _
-  have flagsShare : (flagWeightBound preset budget + orbitFlagBound preset config advanced) / 448 ≤
-      step.cap :=
-    Nat.div_le_of_le_mul (by have := covers.cap; omega)
+  have flagsShare :
+      (flagWeightBound preset fork budget + orbitFlagBound preset config advanced) / 448 ≤ step.cap :=
+    Nat.div_le_of_le_mul (by
+      have cap := covers.cap fork
+      by_cases pq : Fork.pq ≤ fork
+      · exact (Nat.add_le_add_left orbitLe _).trans (by simpa only [pq, ↓reduceIte] using cap)
+      · simpa only [orbitFlagBound, pq, ↓reduceDIte, ↓reduceIte] using cap)
   have coversSupply := covers.supply
   have supplyBefore := charge.supply
   have capped := Nat.min_le_right
     (flagRewardWeight preset (blockPerIncrement preset config advanced) advanced +
       orbitFlagWeight preset (blockPerIncrement preset config advanced) advanced)
     (448 * (step.rewards +
-      preset.departureReward * departingAt advanced (getCurrentEpoch advanced).toNat))
+      preset.departureReward fork * departingAt advanced (getCurrentEpoch advanced).toNat))
   have issuanceLe := Nat.mul_le_mul_right (preset.epochIssuanceBeforeAltair budget) le
   have split := Nat.mul_add ((getCurrentEpoch advanced).toNat - startEpoch)
     (step.rewards + step.epochOrbit)
@@ -907,7 +914,7 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
         (flagRewardWeight preset (blockPerIncrement preset config after) after +
           orbitFlagWeight preset (blockPerIncrement preset config after) after)
         (448 * (step.rewards +
-          preset.departureReward * departingAt advanced (getCurrentEpoch advanced).toNat))
+          preset.departureReward fork * departingAt advanced (getCurrentEpoch advanced).toNat))
       omega)
     (by have := charge.slashed; omega) (by omega) advancedHolds.shaped shaped.capped
     (baseRun.first_le_ceilingAt fits started) bounded blockOk
@@ -1108,7 +1115,7 @@ private theorem slashingTurn_balanceRoom {start : RunStart} {step : BlockStep}
     (flagRewardWeight preset (blockPerIncrement preset config advanced) advanced +
       orbitFlagWeight preset (blockPerIncrement preset config advanced) advanced)
     (448 * (step.rewards +
-      preset.departureReward * departingAt advanced (getCurrentEpoch advanced).toNat))
+      preset.departureReward fork * departingAt advanced (getCurrentEpoch advanced).toNat))
   simp only [RunStart.afterBlocks] at supplyBefore
   have split := Nat.mul_add ((getCurrentEpoch advanced).toNat - startEpoch)
     (step.rewards + step.epochOrbit)

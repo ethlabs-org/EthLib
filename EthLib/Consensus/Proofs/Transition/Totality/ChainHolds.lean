@@ -501,8 +501,22 @@ theorem consolidationFits_mainnet (startEpoch : Nat) :
 /-- What a validator that leaves the active set costs the chain at most, once.
 
 It is the bound on the weight of its flags over 448, rounded up. -/
-def Preset.departureReward (preset : Preset) : Nat :=
-  (preset.departureWeight + 447) / 448
+def Preset.departureReward (preset : Preset) (fork : Fork) : Nat :=
+  (preset.departureWeight fork + 447) / 448
+
+/-- PQ raises the sum of the flag weights from 54 to 56 (`cf229747e`). -/
+private theorem departureReward_mono {first last : Fork} (le : first ≤ last) :
+    preset.departureReward first ≤ preset.departureReward last := by
+  unfold Preset.departureReward Preset.departureWeight
+  apply Nat.div_le_div_right
+  apply Nat.add_le_add_right
+  apply Nat.mul_le_mul_left
+  unfold flagWeightTotal
+  by_cases pq : Fork.pq ≤ first
+  · have late : Fork.pq ≤ last := Nat.le_trans pq le
+    simp only [pq, late, ↓reduceIte, Nat.le_refl]
+  · simp only [pq, ↓reduceIte]
+    split <;> decide
 
 /-- What the slashings of a chain have charged so far, and the bounds that it keeps.
 
@@ -530,11 +544,11 @@ structure ChainCharge (config : Config) (start : RunStart) (step : BlockStep)
   supply : 448 * (balanceSum state + pendingDepositSum state) ≤
     448 * ((start.afterBlocks step blocks).supply + ((getCurrentEpoch state).toNat - startEpoch) *
       (step.rewards + step.epochOrbit + preset.epochIssuanceBeforeAltair budget) + whistled +
-        preset.departureReward * departedSince state startEpoch) +
+        preset.departureReward fork * departedSince state startEpoch) +
     min (flagRewardWeight preset (blockPerIncrement preset config state) state +
         orbitFlagWeight preset (blockPerIncrement preset config state) state)
       (448 * (step.rewards +
-        preset.departureReward * departingAt state (getCurrentEpoch state).toNat))
+        preset.departureReward fork * departingAt state (getCurrentEpoch state).toNat))
   /-- Times 448, the potential without the slashed balances, plus their rise, is within a bound.
 
   The bound is that of the supply plus twice the budget, times 448, plus the capped weight.
@@ -545,11 +559,11 @@ structure ChainCharge (config : Config) (start : RunStart) (step : BlockStep)
     448 * ((start.afterBlocks step blocks).supply + 2 * budget +
       ((getCurrentEpoch state).toNat - startEpoch) *
         (step.rewards + step.epochOrbit + preset.epochIssuanceBeforeAltair budget) + whistled +
-          preset.departureReward * departedSince state startEpoch) +
+          preset.departureReward fork * departedSince state startEpoch) +
     min (flagRewardWeight preset (blockPerIncrement preset config state) state +
         orbitFlagWeight preset (blockPerIncrement preset config state) state)
       (448 * (step.rewards +
-        preset.departureReward * departingAt state (getCurrentEpoch state).toNat))
+        preset.departureReward fork * departingAt state (getCurrentEpoch state).toNat))
 
 /-- The facts that each state of a chain of slots and blocks keeps.
 
@@ -651,7 +665,7 @@ theorem ChainCharge.le_top {start : RunStart} {step : BlockStep}
     (charge : ChainCharge config start step budget startEpoch blocks state whistled raised)
     (within : blocks ≤ preset.chainBlocks epochs)
     (le : (getCurrentEpoch state).toNat - startEpoch ≤ epochs)
-    (departed : preset.departureReward *
+    (departed : preset.departureReward fork *
       (departedSince state startEpoch + departingAt state (getCurrentEpoch state).toNat) ≤
         step.departures) :
     511 * whistled ≤ start.potentialTop preset step budget epochs ∧
@@ -663,7 +677,7 @@ theorem ChainCharge.le_top {start : RunStart} {step : BlockStep}
     (flagRewardWeight preset (blockPerIncrement preset config state) state +
       orbitFlagWeight preset (blockPerIncrement preset config state) state)
     (448 * (step.rewards +
-      preset.departureReward * departingAt state (getCurrentEpoch state).toNat))
+      preset.departureReward fork * departingAt state (getCurrentEpoch state).toNat))
   rw [Nat.mul_add] at departed
   have blocksLe := Nat.mul_le_mul_right step.supply within
   have epochsLe := Nat.mul_le_mul_right
@@ -797,14 +811,14 @@ private structure FreshCharge (start : RunStart) (step : BlockStep) (budget star
   supply : balanceSum state + pendingDepositSum state ≤
     (start.afterBlocks step blocks).supply + ((getCurrentEpoch state).toNat - startEpoch) *
       (step.rewards + step.epochOrbit + preset.epochIssuanceBeforeAltair budget) + whistled +
-        preset.departureReward * departedSince state startEpoch
+        preset.departureReward fork * departedSince state startEpoch
   /-- The potential without the slashed balances, plus their rise, is within its bound so far. -/
   potential : sharedPotential state (getCurrentEpoch state).toNat + raised +
       (if fork < .pectra then budget else 0) ≤
     (start.afterBlocks step blocks).supply + 2 * budget +
       ((getCurrentEpoch state).toNat - startEpoch) *
         (step.rewards + step.epochOrbit + preset.epochIssuanceBeforeAltair budget) + whistled +
-          preset.departureReward * departedSince state startEpoch
+          preset.departureReward fork * departedSince state startEpoch
 
 /-- The bounds at the first slot of an epoch give those of a chain, with any weight. -/
 private theorem FreshCharge.charge {start : RunStart} {step : BlockStep}
@@ -1183,8 +1197,11 @@ theorem measure_le_of_head_pq {config : Config} {checks : SignatureChecks} {fork
     weighs kept scale budget (fun _ scored trace =>
       ⟨(head scored trace).1.wellFormed, (head scored trace).2,
         (summedScored scored trace).le.trans ((le_max_right _ _).trans budgeted)⟩) trace
-  have issued := (preset.epochIssuance_le_epochIssuanceBeforeAltair total.toNat).trans
-    (preset.epochIssuanceBeforeAltair_mono totalBudget)
+  have ordinary : preset.pqEpochIssuance total.toNat ≤
+      preset.epochIssuanceBeforeAltair total.toNat := by
+    unfold Preset.pqEpochIssuance Preset.epochIssuanceBeforeAltair
+    omega
+  have issued := ordinary.trans (preset.epochIssuanceBeforeAltair_mono totalBudget)
   simp only [pq, ↓reduceIte] at byCount byRoot
   omega
 
@@ -1448,7 +1465,8 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
       (flagRewardWeight preset (blockPerIncrement preset config slotRun.cached) slotRun.cached +
         orbitFlagWeight preset (blockPerIncrement preset config slotRun.cached) slotRun.cached)
       (448 * (step.rewards +
-        preset.departureReward * departingAt slotRun.cached (getCurrentEpoch slotRun.cached).toNat))
+        preset.departureReward fork *
+          departingAt slotRun.cached (getCurrentEpoch slotRun.cached).toNat))
     -- The validators that leave at the epoch it ends join those that left before.
     have cachedKept : ActiveKept (activityFixedEpoch state) state slotRun.cached := by
       obtain ⟨writes, cachedEq⟩ := processSlot_ok slotRun.cachedOk
@@ -1460,9 +1478,10 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
     -- At every fork the epoch keeps each departure so far and adds those at the epoch it ends.
     have departedNext := departedSince_add_departingAt_le_of_processEpoch epochedOk
       (t := slotRun.result) (first := startEpoch) rfl (by omega) (by omega)
-    have shares : preset.departureReward * departedSince slotRun.cached startEpoch +
-        preset.departureReward * departingAt slotRun.cached (getCurrentEpoch slotRun.cached).toNat ≤
-        preset.departureReward * departedSince slotRun.result startEpoch := by
+    have shares : preset.departureReward fork * departedSince slotRun.cached startEpoch +
+        preset.departureReward fork *
+          departingAt slotRun.cached (getCurrentEpoch slotRun.cached).toNat ≤
+        preset.departureReward fork * departedSince slotRun.result startEpoch := by
       rw [← Nat.mul_add]
       exact Nat.mul_le_mul_left _ departedNext
     have supplyBefore := charge.supply
@@ -1654,6 +1673,8 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
   --
   -- Before PQ they keep activity, and the upgrade to PQ preserves every departure before its epoch.
   have departed := processUpgrades_departedSince holds.registrations computed startEpoch
+  have shareLe := Nat.mul_le_mul_right (departedSince forked.state startEpoch)
+    (departureReward_mono (preset := preset) (processUpgrades_fork_le computed))
   have fresh : FreshCharge start step budget startEpoch blocks after.state whistled raised := by
     refine ⟨charge.quotient, slashedEq.trans_le charge.slashed, ?_, ?_⟩ <;>
       rw [epochEq, departed] <;> omega
@@ -1767,7 +1788,7 @@ structure PqEpochOpen (config : Config) (checks : SignatureChecks) (start : RunS
   half : preset.rewardsCeiling budget (capMaxAt preset fork).toNat < 2 ^ 63
   /-- The supply at the top of the chain, with one epoch and the orbit's issuance, fits 63 bits. -/
   orbitRoom : (start.chainTop preset step epochs).supply +
-    epochs * preset.epochIssuanceBeforeAltair budget + preset.epochIssuance budget +
+    epochs * preset.epochIssuanceBeforeAltair budget + preset.pqEpochIssuance budget +
     min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) < 2 ^ 63
   /-- At the state after the scores, the orbit fits its issuance bound and its scaling. -/
   head : ∀ scored, EpochTrace (EpochStage.action config checks) [.justification, .inactivity]
@@ -1776,8 +1797,10 @@ structure PqEpochOpen (config : Config) (checks : SignatureChecks) (start : RunS
       BaseRewardRoom scored
   /-- The epoch orbit term of the step covers the orbit's issuance in one epoch. -/
   fits : min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) ≤ step.epochOrbit
+  /-- The cached flag numerators fit before justification and the score updates. -/
+  numerator : PqFlagNumeratorFits config state (capMaxAt preset fork).toNat
   /-- The scaled rewards fit at the PQ cap. -/
-  rewardsFit : preset.baseRewardCeiling (capMaxAt preset fork).toNat * 26 < 2 ^ 38 * 64 ∧
+  rewardsFit : preset.baseRewardCeiling (capMaxAt preset fork).toNat * 27 < 2 ^ 38 * 64 ∧
     preset.rewardsCeilingPq budget scale (capMaxAt preset fork).toNat < 2 ^ 64
   /-- Before the attesting-set update, the largest PQ effective balance, one consolidation churn
   and the effective balances fit 64 bits. -/
@@ -1853,6 +1876,7 @@ theorem PqRunInputs.of_chain {start : RunStart} {step : BlockStep}
       nodup := holds.sets.nodup
       ring := holds.ring
       head := opened.head
+      numerator := opened.numerator
       rewardsFit := opened.rewardsFit
       movedRoom := opened.movedRoom }
 
