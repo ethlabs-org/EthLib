@@ -240,6 +240,113 @@ theorem size_slotCommitteeMembers_le {state : BeaconState preset fork} {slot : S
     calc n * (k * p + p) ≤ n * (p * e) := Nat.mul_le_mul_left _ step
       _ = p * e * n := Nat.mul_comm _ _
 
+/-- One slot of the epoch holds at most `⌈n / e⌉` of `n` validators.
+
+The committees of the slot cut the positions from `n * (k * p) / (p * e)`.
+
+They stop before `n * (k * p + p) / (p * e)`.
+
+Here `k < e` is the slot in its epoch and `p` the count of committees in each slot.
+
+The cut is a difference of two floors, and their numerators are `n * p` apart.
+
+So it is at most `⌈n * p / (p * e)⌉ = ⌈n / e⌉`. -/
+private theorem slot_share_le (n k p e : Nat) (below : k < e) :
+    n * (k * p + p) / (p * e) - n * (k * p) / (p * e) ≤ (n + (e - 1)) / e := by
+  rcases Nat.eq_zero_or_pos p with zero | pPos
+  · simp [zero]
+  have ePos : 0 < e := Nat.lt_of_le_of_lt (Nat.zero_le _) below
+  have cPos : 0 < p * e := Nat.mul_pos pPos ePos
+  -- The ceiling of `n / e`, as a quotient `m` with `n ≤ e * m`.
+  have ceil : n ≤ e * ((n + (e - 1)) / e) := by
+    have split := Nat.div_add_mod (n + (e - 1)) e
+    have rest := Nat.mod_lt (n + (e - 1)) ePos
+    generalize e * ((n + (e - 1)) / e) = q at split ⊢
+    generalize (n + (e - 1)) % e = r at split rest
+    omega
+  generalize hm : (n + (e - 1)) / e = m at ceil
+  -- The numerator of the slot, with the numerator before it.
+  have numerator : n * (k * p + p) = n * (k * p) + n * p := by rw [Nat.mul_add]
+  rw [numerator]
+  -- Write the first numerator as a multiple of the denominator plus a remainder.
+  have split := Nat.div_add_mod (n * (k * p)) (p * e)
+  have rest := Nat.mod_lt (n * (k * p)) cPos
+  have shifted : (n * (k * p) + n * p) / (p * e) =
+      (n * (k * p) % (p * e) + n * p) / (p * e) + n * (k * p) / (p * e) := by
+    rw [← Nat.add_mul_div_left _ _ cPos]
+    congr 1
+    omega
+  rw [shifted]
+  -- The remainder is below the denominator, so the first quotient is at most `m`.
+  have bound : (n * (k * p) % (p * e) + n * p) / (p * e) ≤ m := by
+    refine Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul cPos).mpr ?_)
+    have product : n * p ≤ e * m * p := Nat.mul_le_mul_right _ ceil
+    have grow : m.succ * (p * e) = e * m * p + p * e := by
+      rw [Nat.succ_mul]
+      grind
+    omega
+  omega
+
+/-- The beacon committees of a slot hold at most the ceiling of the active count over the slots of
+an epoch.
+
+The committees of a slot cut a share of the active validators.
+
+That share is the same whatever the count of committees in a slot. -/
+theorem size_slotCommitteeMembers_le_ceil {state : BeaconState preset fork} {slot : Slot}
+    {members : Array ValidatorIndex}
+    (found : slotCommitteeMembers state slot = .ok members) :
+    members.size ≤ ((getActiveValidatorIndices state (computeEpochAtSlot preset slot)).length +
+      (preset.SLOTS_PER_EPOCH.toNat - 1)) / preset.SLOTS_PER_EPOCH.toNat := by
+  unfold slotCommitteeMembers at found
+  simp only [bind_ok_iff] at found
+  obtain ⟨⟨active, shuffled⟩, shuffleOk, folded⟩ := found
+  obtain ⟨_, _, _, rfl⟩ := attesterShuffle_ok shuffleOk
+  obtain ⟨perSlot, perSlotOk, folded⟩ := folded
+  obtain rfl := getCommitteeCountPerSlotChecked_ok perSlotOk
+  unfold slotCommitteeMembersOf at folded
+  have total := size_foldlM_committees _ (Nat.le_refl _) folded
+  simp only [List.size_toArray] at total ⊢
+  rw [total, UInt64.toNat_mod]
+  rcases Nat.eq_zero_or_pos preset.SLOTS_PER_EPOCH.toNat with zero | positive
+  · simp [zero]
+  · exact slot_share_le _ _ _ _ (Nat.mod_lt _ positive)
+
+/-- From PQ, the beacon committees of a slot hold at most the ceiling of the size of the attesting
+set over the slots of an epoch.
+
+The core and the orbit are shuffled together and cut by position.
+
+So a slot takes `⌈(|core| + |orbit|) / SLOTS_PER_EPOCH⌉` members at most. -/
+theorem size_slotCommitteeMembers_le_of_attestingSet {state : BeaconState preset fork}
+    {slot : Slot} {members : Array ValidatorIndex} (pq : .pq ≤ fork)
+    {set : AttestingSet preset}
+    (read : getAttestingSet state pq (computeEpochAtSlot preset slot) = .ok set)
+    (found : slotCommitteeMembers state slot = .ok members) :
+    members.size ≤ (set.core.data.size + set.orbit.data.size +
+      (preset.SLOTS_PER_EPOCH.toNat - 1)) / preset.SLOTS_PER_EPOCH.toNat := by
+  have bound := size_slotCommitteeMembers_le_ceil found
+  simpa only [getActiveValidatorIndices, pq, ↓reduceDIte, read, AttestingSet.members,
+    List.length_mergeSort, List.length_append, Array.length_toList] using bound
+
+/-- On mainnet, the beacon committees of a slot hold at most 256 members from PQ.
+
+The attesting set has at most `CORE_SIZE + ORBIT_SIZE = 8192` validators over 32 slots. -/
+theorem size_slotCommitteeMembers_le_mainnet {state : BeaconState Preset.mainnet fork}
+    {slot : Slot} {members : Array ValidatorIndex} (pq : .pq ≤ fork)
+    {set : AttestingSet Preset.mainnet}
+    (read : getAttestingSet state pq (computeEpochAtSlot Preset.mainnet slot) = .ok set)
+    (core : set.core.data.size ≤ Config.mainnet.CORE_SIZE.toNat)
+    (orbit : set.orbit.data.size ≤ Config.mainnet.ORBIT_SIZE.toNat)
+    (found : slotCommitteeMembers state slot = .ok members) :
+    members.size ≤ 256 := by
+  have bound := size_slotCommitteeMembers_le_of_attestingSet pq read found
+  have slots : Preset.mainnet.SLOTS_PER_EPOCH.toNat = 32 := by decide
+  have coreSize : Config.mainnet.CORE_SIZE.toNat = 6144 := by decide
+  have orbitSize : Config.mainnet.ORBIT_SIZE.toNat = 2048 := by decide
+  rw [slots] at bound
+  omega
+
 /-- The draws of the payload timeliness committees end when each slot has a member at the cap.
 
 No effective balance is above the cap, and the registry holds at most `2^40` validators.
