@@ -205,4 +205,10 @@ theorem OrbitSizes.singleton {s : BeaconState preset fork} (sizes : OrbitSizes c
   have := (sizes pq epoch set read).2
   omega
 
+/-- The mainnet configuration has at least two seats in an orbit. -/
+theorem Config.mainnet_orbitRoom : 2 ≤ Config.mainnet.ORBIT_SIZE.toNat := by decide
+
+/-- The minimal configuration has at least two seats in an orbit. -/
+theorem Config.minimal_orbitRoom : 2 ≤ Config.minimal.ORBIT_SIZE.toNat := by decide
+
 end EthLib.Consensus

@@ -50,7 +50,7 @@ private theorem upgradeToPq_reads {config : Config} {pre merged : BeaconState pr
     simp [Array.getElem?_eq_none outside, Array.getElem?_eq_none (Nat.le_of_not_lt inside)]
 
 /-- Two states whose effective balances agree at each position have the same sum. -/
-private theorem effectiveBalanceSum_eq_of_reads {fork post : Fork}
+theorem effectiveBalanceSum_eq_of_reads {fork post : Fork}
     {state : BeaconState preset fork} {other : BeaconState preset post}
     (size : other.validators.data.size = state.validators.data.size)
     (reads : ∀ i : Nat, ((other.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 =
@@ -288,7 +288,7 @@ private theorem setTarget_within {b b' : BeaconState preset .hegota} {target : V
   all_goals exact write _ (by simpa [setMaxEffectiveBalance] using capped) step
 
 /-- The merge keeps each effective balance within its balance, and does not raise their sum. -/
-private theorem mergeConsolidationRegistrations_within {pre merged : BeaconState preset .hegota}
+theorem mergeConsolidationRegistrations_within {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     (EffectiveWithinBalances pre → EffectiveWithinBalances merged) ∧
       balanceSum merged ≤ balanceSum pre := by

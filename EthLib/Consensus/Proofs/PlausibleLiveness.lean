@@ -92,6 +92,8 @@ private theorem exists_epochStage
       run.Honest config honest payloadVote key → run.BlocksAt proposals →
       (getCurrentEpoch w.state).toNat ≤ (getCurrentEpoch x.state).toNat + 2 →
         ContinuationConditions config honest payloadVote key proposals gap w)
+    -- From PQ the members of the attesting sets of `x` are positions of its registry.
+    (inRange : AttestingSetsInRange x.state)
     (pre : Run config .bls x s) (honestPre : pre.Honest config honest payloadVote key)
     (blocksPre : pre.BlocksAt proposals)
     (low : (getCurrentEpoch x.state).toNat < (getCurrentEpoch s.state).toNat)
@@ -112,7 +114,8 @@ private theorem exists_epochStage
     omega
   have altairS : .altair ≤ s.fork := Nat.le_trans altair (fork_le_of_chainSteps pre.chainSteps)
   -- The conditions of the continuation give the slot steps and the honest blocks of the epoch.
-  refine exists_epochContinuation (gap := gap) positive parameters.lookahead altairS first fresh
+  refine exists_epochContinuation (gap := gap) positive parameters.lookahead
+    (pre.attestingSetsInRange inRange) altairS first fresh
     ?_ ?_ ?_
   · -- Each slot step of the epoch is a slot step of a continuation from `x`.
     intro w run honestRun blocksRun same
@@ -234,6 +237,7 @@ theorem plausible_liveness_beacon
     have := roots.twoSlots
     omega
   have invariantX := Run.invariant (Genesis.invariant genesis) shared
+  have inRangeX := shared.attestingSetsInRange (.of_lt (by rw [genesis.phase0]; decide) _)
   -- The extension runs to the end of the epoch, then through two more epochs.
   --
   -- Empty slots lead from `x` to the first slot of the next epoch.
@@ -253,7 +257,7 @@ theorem plausible_liveness_beacon
   obtain ⟨z1, q1, honestQ1, blocksQ1, forkZ1, epochZ1, lastZ1, behindZ1, justifiedZ1, bitsZ1,
       gatheredZ1⟩ :=
     exists_epochStage parameters roots periodFits increment scaled incrementLe inclusion
-      committeesPositive altair covered continuation r1 honest1 blocks1 (by omega)
+      committeesPositive altair covered continuation inRangeX r1 honest1 blocks1 (by omega)
       (by omega) first1 fresh1 notDue1
   have epochZ1Nat : (getCurrentEpoch z1.state).toNat = (getCurrentEpoch x.state).toNat + 1 := by
     rw [epochZ1, epoch1]
@@ -280,7 +284,7 @@ theorem plausible_liveness_beacon
   obtain ⟨z2, q2, honestQ2, blocksQ2, forkZ2, epochZ2, lastZ2, behindZ2, justifiedZ2, bitsZ2,
       gatheredZ2⟩ :=
     exists_epochStage parameters roots periodFits increment scaled incrementLe inclusion
-      committeesPositive altair covered continuation (r1.append (q1.snoc (.slot ok1)))
+      committeesPositive altair covered continuation inRangeX (r1.append (q1.snoc (.slot ok1)))
       honest2 blocks2 (by omega) (by omega) first2 fresh2 ((Step.slot ok1).notDue_of_fresh fresh2)
   have epochZ2Nat : (getCurrentEpoch z2.state).toNat = (getCurrentEpoch x.state).toNat + 2 := by
     rw [epochZ2, epoch2]

@@ -766,7 +766,7 @@ theorem epoch_penalty_envelope
             (startInactivityScore config x + config.INACTIVITY_SCORE_BIAS.toNat * (t + 1)) /
           (config.INACTIVITY_SCORE_BIAS.toNat *
             (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat) := by
-    rcases replayRewards_penalty_scalar_cases altair before indexable replayed S inside with
+    rcases replayRewards_penalty_scalar_cases altair indexable replayed S inside with
       ⟨baseTotal, _, based, _⟩ | quiet
     · have baseBound := passPenalties_le altair before indexable replayed based S inside scores
       have below := le_getBaseRewardTotal
