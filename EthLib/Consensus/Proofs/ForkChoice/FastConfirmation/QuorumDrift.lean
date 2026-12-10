@@ -695,6 +695,7 @@ theorem Execution.quorumDriftWithin
   intro u caller n head pulled anc target callTime pulledOk targetOk held w receiver k root
     rootState state receiveTime stored read reach later near inside voters total pulledTotal
     voting totalOk pulledTotalOk
+  simp only [show ¬ .pq ≤ fork from Nat.not_le_of_lt early, ↓reduceDIte, justificationVoters] at voting totalOk pulledTotalOk
   rcases e.blocksAgree_or_collision limit with agree | collision
   swap
   · exact .inr collision
