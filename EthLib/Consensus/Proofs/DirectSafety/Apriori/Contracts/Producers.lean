@@ -668,7 +668,7 @@ def CommonLedger : Prop := ∀ (shared : Run config checks g x) (tail : Run conf
     exitedBefore x cutoff ∩ recentKeys y.state = ∅ → cutoff ≤ high + 1 →
     stateDrift x y + 2 * commonSlashed x y (exitedBefore x cutoff) ≤ drift (config := config) x high
 def ReducedIdentity (x y : ForkedBeaconState preset) (c : Finset BLSPubkey) : Prop :=
-  c ⊆ unslashedKeys x.state → c ∩ recentKeys y.state = ∅ →
+  c ⊆ refKeys x.state → c ∩ recentRefKeys y.state = ∅ →
     reducedDrift x y c + 2 * (Models.stake (effectiveWeight x.state) c - commonSlashed x y c) =
       stateDrift x y
 end RunContracts
