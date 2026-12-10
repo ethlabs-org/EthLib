@@ -1583,12 +1583,12 @@ theorem attestationRewardsResponse_ne_rewardOutOfRange_of_altair (altair : .alta
   have := attestationRewards_flags_lt_of_altair altair before answered member
   omega
 
-/-- With at least two orbit validators the checked product divided by their number fits Int64. -/
+/-- An empty orbit leaves flags unchanged. With at least two members each scaled value fits Int64. -/
 theorem attestationRewardsResponse_ne_rewardOutOfRange_of_pq (pq : .pq ≤ fork)
     (quotient : 2 ≤ (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat)
     (config : Config) (epoch : Epoch) (ids : List ValidatorId) {set : AttestingSet preset}
     (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
-    (size : 2 ≤ set.orbit.data.size) :
+    (size : set.orbit.data.size ≠ 1) :
     attestationRewardsResponse config state epoch ids ≠ .error rewardOutOfRange := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
   apply response_ne_range_of_flags altair quotient
@@ -1604,7 +1604,10 @@ theorem attestationRewardsResponse_ne_rewardOutOfRange_of_pq (pq : .pq ≤ fork)
     · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at updated
       obtain ⟨_, _, _, _, rfl⟩ := updated; exact midRead
   have flags := attestationRewards_flags_le_of_pq pq sRead answered member
-  have cap : (2^64-1) / set.orbit.data.size ≤ (2^64-1) / 2 := Nat.div_le_div_left size (by decide)
+  have cap : (2^64-1) / set.orbit.data.size ≤ (2^64-1) / 2 := by
+    rcases Nat.eq_zero_or_pos set.orbit.data.size with zero | positive
+    · simp [zero]
+    · exact Nat.div_le_div_left (by omega) (by decide)
   dsimp only at flags
   omega
 

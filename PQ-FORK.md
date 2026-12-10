@@ -130,6 +130,7 @@ At 33.7 million ETH in the attesting set, exit churn contributes 1,028 ETH at we
 ### Open mirror gaps
 
 Committees supporter membership at PQ: open, needs ancestor-shuffle agreement (owner R4).
+
 Beacon API rewards at PQ (owner R4): unscaled flags stay below 2^58 in magnitude. A scaled component is at most floor((2^64−1)/K), where K is the previous orbit size. K ≥ 64 preserves the raw bound; K ≥ 2 fits Int64. Full participants pay no inactivity penalty and earn ideal flags outside the orbit or when its candidate count equals K. **Open:** signed range for a reachable singleton orbit. `ApiOrbitControl.singleton_orbit_range_error` gets `rewardOutOfRange` with K = 1: a stored count of 2^44 turns a 568204 Gwei target penalty into 9995950479181348864 Gwei. Its three validators cannot justify that count.
 
 `weight_add_weight_add_stake_le_withBoost` and `weight_add_weight_le_withBoost` are WIP before PQ (owner R4). Their PQ range bound needs the vote window derived from runs; the discount needs R2's ancestor-shuffle committee lemma.
