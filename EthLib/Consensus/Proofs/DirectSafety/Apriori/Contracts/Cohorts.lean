@@ -121,13 +121,13 @@ structure NewCohortAllocation {x y : ForkedBeaconState preset}
     windowPenalties (config := config) x high (driftHorizon x high + 1) +
         roundingBudget (config := config) x high
 theorem NewCohortCuts.exists {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (ledger : LedgerCuts tail) (high : Nat)
+    (tail : Run config checks x y)
+    (registered : ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
+      RegisteredValidatorsEligible x.state heze)
+    (ledger : LedgerCuts tail) (high : Nat)
     (unique : PubkeysDistinct y.state) (early : y.fork < .glamsterdam)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    (endpoint : (getCurrentEpoch y.state).toNat ≤ high + 1)
-    -- At Heze each registered validator has no exit; `Run.registeredEligible` gives it on runs.
-    (registered : ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
-      RegisteredValidatorsEligible x.state heze) :
+    (endpoint : (getCurrentEpoch y.state).toNat ≤ high + 1) :
     Nonempty (NewCohortCuts tail high ledger) := by
   let cohort := (Finset.range x.state.validators.data.size).filter fun i =>
     (x.state.validators.data[i]?).any (fun v => isActiveValidator v (getCurrentEpoch x.state) &&
