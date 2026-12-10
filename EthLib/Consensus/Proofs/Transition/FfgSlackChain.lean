@@ -376,9 +376,9 @@ The order of the blocks of the model is an assumption on the map from roots to b
 
 The meaningful choice orders the roots by the links that the states of the chains record. -/
 structure SlackStepBounds (block : Root → β) (forked after : ForkedBeaconState preset) : Prop where
-  /-- At the end of an epoch, the active stake is more than one and a half increments.
+  /-- At the end of an epoch, the current voter stake is more than one and a half increments.
 
-  That stake is the active stake of the current epoch.
+  At PQ this is the current core stake; before PQ it is the current active stake.
 
   It is asked only of a step that moves the slot, when that slot ends an epoch. -/
   large : after.state.slot ≠ forked.state.slot →

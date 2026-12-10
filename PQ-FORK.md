@@ -74,7 +74,9 @@ The orbit alone has two thirds of the whole stake, yet its counted target balanc
 - `SlackStepHypotheses.of_activeSetAt` and `JustifyingSetsAgree.of_beforePq` keep using the active set on runs that end before PQ.
 - `justifyingAtOn_agree_of_pq` compares the cores from the same ring read; `justifyingAtOn_agree_of_beforePq` compares active sets.
 - `JustifyingSetsAgreeOnAt.of_ne_upgrade` combines those cases away from the upgrade boundary.
-- `SlackStepHypotheses.of_justifyingSet` and `SlackStepHypotheses.of_justifyingSetOn` use the target voters at the justifying step and its current voters for the second set.
+- `SlackStepHypotheses.of_justifyingSet` and `SlackStepHypotheses.of_justifyingSetOn` require each member of the second set to be a voter at target epoch + 1 at every relevant justifying read.
+  For a current target, the target voters already belong to the current voter set.
+  For a previous target, target epoch + 1 is the current epoch.
 
 At PQ, [`compute_weak_subjectivity_period`](https://github.com/ethlabs-org/consensus-specs/blob/613c2731b/specs/_features/pq/weak-subjectivity.md#modified-compute_weak_subjectivity_period) uses the current core balance in the numerator (r999).
 The exit and consolidation churn limits still read the whole attesting set.
