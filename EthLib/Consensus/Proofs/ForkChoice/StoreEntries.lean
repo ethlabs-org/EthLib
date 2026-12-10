@@ -110,18 +110,26 @@ private theorem updateUnrealizedCheckpoints_keeps (justified finalized : Checkpo
   rw [updateUnrealizedCheckpoints_eq]
   exact Fixes.of_fields rfl rfl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
 
-private theorem onTickPerSlot_keeps {timeMs : UInt64} {after : Store preset fork}
-    (ticked : a.onTickPerSlot config timeMs = .ok after) : Fixes a after := by
+/-- PQ `update_checkpoints` writes only the checkpoints and the checkpoint states. -/
+private theorem updateCheckpointsPq_keeps {checks : SignatureChecks}
+    {justified finalized : Checkpoint} {after : Store preset fork}
+    (ok : a.updateCheckpointsPq config checks justified finalized = .ok after) :
+    Fixes a after := by
+  obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq ok
+  exact (updateCheckpoints_keeps _ _).trans
+    (Fixes.of_fields rfl rfl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl))
+
+private theorem onTickPerSlot_keeps {timeMs : UInt64} {checks : SignatureChecks}
+    {after : Store preset fork}
+    (ticked : a.onTickPerSlot config timeMs checks = .ok after) : Fixes a after := by
   unfold onTickPerSlot at ticked
   simp only [bind_ok_iff] at ticked
   obtain ⟨previous, -, current, -, ticked⟩ := ticked
   split at ticked <;>
     · obtain ⟨_, _, ticked⟩ := ticked
       split at ticked
-      · simp only [pure, Except.pure, Except.ok.injEq] at ticked
-        subst ticked
-        exact (Fixes.of_fields (by rfl) (by rfl) (fun _ => by rfl) (fun _ => by rfl)
-          (fun _ => by rfl)).trans (updateCheckpoints_keeps _ _)
+      · exact (Fixes.of_fields (by rfl) (by rfl) (fun _ => by rfl) (fun _ => by rfl)
+          (fun _ => by rfl)).trans (updateCheckpointsPq_keeps ticked)
       · simp only [pure, Except.pure, Except.ok.injEq] at ticked
         subst ticked
         exact Fixes.of_fields rfl rfl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
@@ -302,8 +310,9 @@ private theorem updateProposerBoostRoot_keeps {head root : Root} {after : Store 
   split at updated <;> simp only [pure, Except.pure, Except.ok.injEq] at updated <;>
     subst updated <;> exact Fixes.of_fields rfl rfl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
 
-private theorem computePulledUpTip_entries {root : Root} {after : Store preset fork}
-    (pulled : a.computePulledUpTip config root = .ok after) :
+private theorem computePulledUpTip_entries {root : Root} {checks : SignatureChecks}
+    {after : Store preset fork}
+    (pulled : a.computePulledUpTip config root checks = .ok after) :
     Fixes a after ∧ (after.unrealizedJustifications[root]?).isSome := by
   unfold computePulledUpTip at pulled
   simp only [bind_ok_iff] at pulled
@@ -312,11 +321,13 @@ private theorem computePulledUpTip_entries {root : Root} {after : Store preset f
       Fixes s { s with unrealizedJustifications := s.unrealizedJustifications.insert root cp } :=
     fun s cp => ⟨⟨fun _ h => isSome_insert_of h, fun _ h => h, fun _ => ⟨fun _ h => h,
       fun _ h => h, fun _ h => h⟩⟩, rfl, fun _ => rfl⟩
-  split at pulled <;> simp only [pure, Except.pure, Except.ok.injEq] at pulled <;> subst pulled
-  · exact ⟨(ins _ _).trans ((updateUnrealizedCheckpoints_keeps _ _).trans
-      (updateCheckpoints_keeps _ _)), (updateCheckpoints_keeps _ _).1.1 _
+  split at pulled
+  · have moved := updateCheckpointsPq_keeps pulled
+    exact ⟨(ins _ _).trans ((updateUnrealizedCheckpoints_keeps _ _).trans moved), moved.1.1 _
       ((updateUnrealizedCheckpoints_keeps _ _).1.1 _ isSome_insert_self)⟩
-  · exact ⟨(ins _ _).trans (updateUnrealizedCheckpoints_keeps _ _),
+  · simp only [pure, Except.pure, Except.ok.injEq] at pulled
+    subst pulled
+    exact ⟨(ins _ _).trans (updateUnrealizedCheckpoints_keeps _ _),
       (updateUnrealizedCheckpoints_keeps _ _).1.1 _ isSome_insert_self⟩
 
 private theorem addBlock_entries {checks : SignatureChecks} {sources : BlockSources preset fork}
@@ -331,12 +342,13 @@ private theorem addBlock_entries {checks : SignatureChecks} {sources : BlockSour
       ∀ g, after.payloads g = a.payloads g := by
   unfold addBlock at added
   simp only [bind_ok_iff] at added
-  obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost, added⟩ := added
+  obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost, moved, move,
+    added⟩ := added
   obtain ⟨k1, v1⟩ := recordBlockPtcVotes_entries vote
   obtain ⟨k2, t2, p2, o2, s2⟩ := recordBlockTimeliness_entries record
   have k3 := updateProposerBoostRoot_keeps boost
   obtain ⟨k5, u5⟩ := computePulledUpTip_entries added
-  have tail := k3.trans ((updateCheckpoints_keeps _ _).trans k5)
+  have tail := k3.trans ((updateCheckpointsPq_keeps move).trans k5)
   refine ⟨(Fixes.of_fields (by rfl) (by rfl) (fun _ => by rfl) (fun _ => by rfl)
       (fun _ => by rfl)).1.trans (k1.1.trans (k2.trans tail.1)), u5, tail.1.2.1 _ t2,
       fun g => ?_, fun r ne => ?_, fun g => ?_⟩
@@ -577,10 +589,11 @@ theorem addBlock_blockTimeliness {checks : SignatureChecks} {sources : BlockSour
         some (decide (current = signed.message.slot ∧ time < due)) := by
   unfold addBlock at added
   simp only [bind_ok_iff] at added
-  obtain ⟨state, -, head, -, voted, vote, recorded, record, boosted, boost, added⟩ := added
+  obtain ⟨state, -, head, -, voted, vote, recorded, record, boosted, boost, moved, move,
+    added⟩ := added
   -- The steps after the record keep the timeliness.
   have tail := (updateProposerBoostRoot_keeps boost).trans
-    ((updateCheckpoints_keeps _ _).trans (computePulledUpTip_entries added).1)
+    ((updateCheckpointsPq_keeps move).trans (computePulledUpTip_entries added).1)
   rw [tail.2.1]
   -- The record reads the clock of the store, and the block that the store has just taken.
   obtain ⟨_, _, rfl⟩ := recordBlockPtcVotes_onlyPtcVotes vote
