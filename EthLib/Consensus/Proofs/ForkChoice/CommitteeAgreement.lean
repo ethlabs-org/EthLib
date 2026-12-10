@@ -541,6 +541,148 @@ theorem Store.ForwardReachableWith.activeIndices_of_slotShufflingSource
       exact ((run.trans toPulled.1).activeIndices (le_activityFixedEpoch maxLookahead (by omega))
         fun pq => apart pq (by omega) (by omega)).1
 
+/-- The rule's shuffling source for the slot of a vote keeps the committees of the vote's epoch that
+the vote's target state holds, and their count per slot, for a head on another branch.
+
+The head and the voted node descend from a known block at most one epoch before the vote, the
+bound the caps already take. No checkpoint of the two branches needs to agree. With the minimum
+lookahead one epoch, the epoch's seed reads the mix two epochs before it, and the transition of that
+epoch writes its attesting set; both are final in the state of the common block, which is at most
+one epoch before the vote. The head's ancestor at the slot descends from the common block, so its
+state runs from that state as the target state does (`committeesKept_of_voteOrigin`).
+
+The store may run any signature checks. A source behind the epoch is the ancestor's state processed
+to the start with the rule's checks, a run within the ring window that keeps the epoch's fixed
+inputs, so the two replays need not be compared. -/
+theorem Store.ForwardReachableWith.committeesKept_of_slotShufflingSource_of_voteOrigin
+    {checks : SignatureChecks}
+    -- The anchor block is not after its state.
+    (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
+    -- The store runs every handler with one setting of the signature checks.
+    (reached : Store.ForwardReachableWith config checks anchorState anchorBlock store)
+    (window : RingWindow preset)
+    (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- The ring of mixes is longer than the minimum lookahead plus one epoch.
+    (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 1 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    {root head : Root} {block : BeaconBlock preset fork} {voted : ForkChoiceNode}
+    {validator : ValidatorIndex} {attestation : Attestation preset fork}
+    {targetState shuffled : BeaconState preset fork}
+    -- The voted node and the head descend from a known block.
+    (found : store.blocks[root]? = some block)
+    (headDescends : store.isAncestor ⟨head, .pending⟩ ⟨root, .pending⟩ = .ok true)
+    -- The vote passed the committee check in the state of its target.
+    (origin : store.VoteOrigin config validator attestation)
+    (votedRoot : voted.root = attestation.data.beaconBlockRoot)
+    (voteDescends : store.isAncestor voted ⟨root, .pending⟩ = .ok true)
+    -- The epoch of the vote is at most one after the epoch of that block.
+    (near : (computeEpochAtSlot preset attestation.data.slot).toNat ≤
+      (computeEpochAtSlot preset block.slot).toNat + 1)
+    (targetFound : store.checkpointStates[attestation.data.target]? = some targetState)
+    -- The rule reads the slot of the vote in its shuffling source on the head's branch.
+    (sourceOk : store.SlotShufflingSource config head attestation.data.slot shuffled) :
+    CommitteesKept (computeEpochAtSlot preset attestation.data.slot) targetState shuffled ∧
+      getCommitteeCountPerSlot shuffled (computeEpochAtSlot preset attestation.data.slot) =
+        getCommitteeCountPerSlot targetState (computeEpochAtSlot preset attestation.data.slot) := by
+  have reachable := reached.reachable
+  have lookahead : preset.MIN_SEED_LOOKAHEAD.toNat = 1 := by rw [window.1]; rfl
+  have epochLe : ∀ {s : BeaconState preset fork}, s.slot ≤ attestation.data.slot →
+      (getCurrentEpoch s).toNat ≤ (computeEpochAtSlot preset attestation.data.slot).toNat :=
+    fun le => by
+      rw [getCurrentEpoch_toNat]
+      exact epoch_le_of_slot_le _ _ (UInt64.le_iff_toNat_le.mp le)
+  obtain ⟨ancestor, source, ancestorOk, stateOk, cases⟩ := sourceOk
+  have sourceFound := Store.blockState_ok_iff.mp stateOk
+  obtain ⟨ancestorBlock, ancestorFound, ancestorLe⟩ := Store.getAncestor_le ancestorOk
+  -- The common block is at or before the voted block, which is at or before the vote's slot.
+  obtain ⟨votedBlock, votedFound, votedLe⟩ := origin.voted
+  obtain ⟨reachedBlock, reachedFound, blockLeVoted⟩ := Store.slot_le_of_isAncestor found voteDescends
+  rw [votedRoot, votedFound, Option.some.injEq] at reachedFound
+  subst reachedFound
+  have blockLe := UInt64.le_trans blockLeVoted votedLe
+  -- The head's ancestor at the vote's slot descends from the common block.
+  obtain ⟨headReach, headWalk, headRooted⟩ := Store.getAncestor_of_isAncestor found headDescends
+  rw [Store.getAncestor_trans blockLe ancestorOk] at headWalk
+  obtain ⟨other, otherWalk, otherRooted⟩ := Store.getAncestor_ok_of_status .pending headWalk
+  have ancestorDescends : store.isAncestor ⟨ancestor.root, .pending⟩ ⟨root, .pending⟩ =
+      .ok true :=
+    Store.isAncestor_of_getAncestor_root found rfl otherWalk (otherRooted.trans headRooted)
+  -- The source is at or after the common block, so at most one epoch before the vote.
+  obtain ⟨descendant, descendantFound, blockLeAncestor⟩ :=
+    Store.slot_le_of_isAncestor found ancestorDescends
+  have sourceAbove : (computeEpochAtSlot preset block.slot).toNat ≤
+      (getCurrentEpoch source).toNat := by
+    rw [getCurrentEpoch_toNat]
+    exact epoch_le_of_slot_le _ _ (UInt64.le_iff_toNat_le.mp (UInt64.le_trans blockLeAncestor
+      (reachable.slot_le_of_blockState anchorSlot descendantFound sourceFound)))
+  by_cases recent : (getCurrentEpoch source).toNat ≤
+      (computeEpochAtSlot preset attestation.data.slot).toNat
+  · -- The target state and the ancestor's state agree, as for a head on the ancestor.
+    obtain ⟨kept, count⟩ := reached.committeesKept_of_voteOrigin anchorSlot (by omega)
+      maxLookahead ring found ancestorDescends origin votedRoot voteDescends near targetFound
+      sourceFound (by omega) fun _ => ⟨window.1, window.2, by omega⟩
+    rcases cases with ⟨-, same⟩ | ⟨-, start, startOk, processed⟩
+    · subst shuffled
+      exact ⟨kept, count⟩
+    · -- A source behind the epoch runs to its start, inside the ring window.
+      have shuffledEpoch := getCurrentEpoch_eq_of_start startOk (processSlots_slot processed).2
+      obtain ⟨keptOn, countOn⟩ := (runKept_processSlots processed).committees_count
+        (epoch := computeEpochAtSlot preset attestation.data.slot) (by omega)
+        (le_activityFixedEpoch maxLookahead (by omega)) (by omega) fun _ =>
+          RingApart.of_window window.1 window.2 (by omega) (by omega)
+      exact ⟨kept.trans keptOn, countOn.trans count⟩
+  · -- The source is after the vote's epoch, so it is the anchor state.
+    have far := Nat.lt_of_not_le recent
+    obtain ⟨-, same⟩ | ⟨behind, -⟩ := cases
+    swap
+    · exact absurd (UInt64.lt_iff_toNat_lt.mp behind) (by omega)
+    subst shuffled
+    obtain ⟨kept, keptFound, isAnchor, notAnchor⟩ :=
+      reachable.blockStatesFromParents ancestorFound
+    rw [sourceFound, Option.some.injEq] at keptFound
+    subst kept
+    by_cases anchor : ancestorBlock = anchorBlock
+    swap
+    · obtain ⟨_, _, _, _, -, message, -, transition⟩ := notAnchor anchor
+      have := epochLe (s := source) (by
+        rw [(stateTransition_slot transition).2, message]
+        exact ancestorLe)
+      omega
+    have sourceAnchor := isAnchor anchor
+    subst sourceAnchor
+    -- The target block is at or before the start of the vote's epoch, so it is the anchor too.
+    have targetWalk := origin.targetRoot
+    simp only [Store.getCheckpointBlock, bind_ok_iff, mapError_ok_iff, pure, Except.pure,
+      Except.ok.injEq] at targetWalk
+    obtain ⟨start, startOk, node, walk, rooted⟩ := targetWalk
+    have startOk' := startOk
+    rw [origin.targetEpoch] at startOk'
+    have startLe := start_le_of_computeStartSlotAtEpoch startOk'
+    obtain ⟨targetBlock, targetBlockFound, targetLe⟩ := Store.getAncestor_le walk
+    obtain ⟨targetKept, targetKeptFound, targetIsAnchor, targetNotAnchor⟩ :=
+      reachable.blockStatesFromParents targetBlockFound
+    by_cases targetAnchor : targetBlock = anchorBlock
+    swap
+    · obtain ⟨parentState, _, _, _, -, message, parentFound, transition⟩ :=
+        targetNotAnchor targetAnchor
+      have parentBelow := (stateTransition_slot transition).1
+      rw [message] at parentBelow
+      have := epochLe (s := source) (UInt64.le_trans
+        (reachable.anchorSlot_le_of_blockState parentFound)
+        (UInt64.le_of_lt (UInt64.lt_of_lt_of_le parentBelow (UInt64.le_trans targetLe startLe))))
+      omega
+    rw [targetIsAnchor targetAnchor, rooted] at targetKeptFound
+    -- The target state is the anchor state, read at or after the start of the epoch.
+    obtain ⟨base, start', baseFound, startOk'', fromBlock⟩ :=
+      reached.checkpointStatesFromBlocks targetFound
+    rw [targetKeptFound, Option.some.injEq] at baseFound
+    subst baseFound
+    rw [startOk, Except.ok.injEq] at startOk''
+    subst startOk''
+    rcases fromBlock with ⟨-, rfl⟩ | ⟨below, -⟩
+    · exact ⟨CommitteesKept.refl _ _, rfl⟩
+    · have := epochLe (s := source) (UInt64.le_of_lt (UInt64.lt_of_lt_of_le below startLe))
+      omega
+
 /-- A voter was active in the head state in the epoch before its target, or started at the target.
 
 It started there when its validator activated at the target, or from PQ when it joined the

@@ -197,8 +197,12 @@ theorem processBlock_supplyPotential_le {engine : ExecutionEngine preset fork}
         (slashedBalanceSum after - slashedBalanceSum state) /
           (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat +
         -- From Altair, the attestations pay at most the rise of the weight of the flags, over 448.
-        (flagRewardWeight preset (blockPerIncrement preset config state) after -
-          flagRewardWeight preset (blockPerIncrement preset config state) state) / 448 +
+        --
+        -- From PQ the weight of the orbit's flags adds its rise, and it is zero before PQ.
+        (flagRewardWeight preset (blockPerIncrement preset config state) after +
+            orbitFlagWeight preset (blockPerIncrement preset config state) after -
+          (flagRewardWeight preset (blockPerIncrement preset config state) state +
+            orbitFlagWeight preset (blockPerIncrement preset config state) state)) / 448 +
         -- The sync aggregate pays at most its own bound.
         syncRewardCap preset state := by
   obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput computed
@@ -212,8 +216,10 @@ theorem processBlock_supplyPotential_le {engine : ExecutionEngine preset fork}
     attestations_potential attestedOk (getCurrentEpoch state).toNat
   have supplied := attestations_supply_le computed started proposersOk slashingsOk attestedOk
   have votes : PotentialRise (getCurrentEpoch state).toNat
-      ((flagRewardWeight preset (blockPerIncrement preset config state) after -
-        flagRewardWeight preset (blockPerIncrement preset config state) state) / 448) first
+      ((flagRewardWeight preset (blockPerIncrement preset config state) after +
+          orbitFlagWeight preset (blockPerIncrement preset config state) after -
+        (flagRewardWeight preset (blockPerIncrement preset config state) state +
+          orbitFlagWeight preset (blockPerIncrement preset config state) state)) / 448) first
         attested := by
     refine PotentialRiseOn.of_le slashings fun shape => ⟨shape.of_frame ?_ validators, ?_⟩
     · exact Frame.foldlM (fun _ _ _ ok => frame_processAttestation ok) attestedOk
@@ -255,5 +261,26 @@ theorem processBlock_supplyPotential_le {engine : ExecutionEngine preset fork}
     · simp only [gloas, ↓reduceDIte]
       omega
   omega
+
+/-- Before PQ, a block raises the supply potential at its epoch by at most what flows in.
+
+The attestations pay at most the rise of the weight of the flags, over 448. -/
+theorem processBlock_supplyPotential_le_of_lt {engine : ExecutionEngine preset fork}
+    {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
+    (early : fork < .pq) (matched : BalancesMatch state) (capped : EffectiveBalancesCapped state)
+    (caps : CapOrder preset) (exiting : SlashedExitAssigned state)
+    (withdrawable : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (computed : processBlock config checks engine state block = .ok after) :
+    supplyPotential after (getCurrentEpoch state).toNat ≤
+      supplyPotential state (getCurrentEpoch state).toNat + blockDepositAmount block.body +
+        (slashedBalanceSum after - slashedBalanceSum state) /
+          (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat +
+        (flagRewardWeight preset (blockPerIncrement preset config state) after -
+          flagRewardWeight preset (blockPerIncrement preset config state) state) / 448 +
+        syncRewardCap preset state := by
+  have bound :=
+    processBlock_supplyPotential_le matched capped caps exiting withdrawable computed
+  simp only [orbitFlagWeight_of_lt_pq early, Nat.add_zero] at bound
+  exact bound
 
 end EthLib.Consensus
