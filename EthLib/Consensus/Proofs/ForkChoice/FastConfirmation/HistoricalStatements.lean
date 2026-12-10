@@ -227,11 +227,14 @@ def WindowMarginDriftNear (parentRoot : Root) (parent : BeaconBlock preset fork)
     ((e.world k).state w).computeCommitteeWeightBetweenSlots config head.root source first finish =
       .ok sourceMaximum →
     ∀ p q : Finset ValidatorIndex, (∀ v ∈ p, v ∈ J) → (∀ v ∈ q, v ∈ J) →
+    -- The weights count the voters of fork choice that the receiver reads in each state.
     let sourceWeight := fun v =>
-      if v ∈ ((unslashedActiveList source).map (·.1)).toFinset
+      if v ∈ (((((e.world k).state w).forkChoiceBalances config source).toOption.getD []).map
+        (·.1)).toFinset
       then balanceAt source v.toNat else 0
     let receiverWeight := fun v =>
-      if v ∈ ((unslashedActiveList state).map (·.1)).toFinset
+      if v ∈ (((((e.world k).state w).forkChoiceBalances config state).toOption.getD []).map
+        (·.1)).toFinset
       then balanceAt state v.toNat else 0
     2 * stake sourceWeight p + stake sourceWeight q + maximum.toNat + score.toNat ≤
       2 * stake receiverWeight p + stake receiverWeight q + sourceMaximum.toNat +
