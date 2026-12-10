@@ -893,7 +893,7 @@ def PqUpgradeObligations (config : Config) (pre : BeaconState preset .hegota) : 
 /-- `PqUpgradeTotal` is a sufficient discharge: its last two parts are the obligations. -/
 theorem PqUpgradeTotal.obligations {pre : BeaconState preset .hegota}
     (total : PqUpgradeTotal config pre) : PqUpgradeObligations config pre :=
-  ⟨total.2.2.2.2.2.2.2.2.2.1, total.2.2.2.2.2.2.2.2.2.2⟩
+  total.2.2.2.2.2.2.2.2.2.2
 
 /-- The largest effective balance from PQ, in increments, is below `2^16` on mainnet. -/
 theorem storedPq_mainnet :
@@ -934,7 +934,11 @@ theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .
   have slots : preset.SLOTS_PER_EPOCH ≠ 0 := fun zero => by
     have := conditions.slots
     simp [zero] at this
-  exact upgradeToPq_exists_ok_of_lookahead (by rw [conditions.ring.1]; decide) slots
+  -- The Heze cap is at most the PQ cap, so the first seeded core rank cannot underflow.
+  have cap : ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ :=
+    fun v mem => UInt64.le_trans (shaped.capped v mem) (UInt64.le_trans
+      (capBoundAt_le_capMaxAt conditions.caps .hegota v) conditions.caps.pq)
+  exact upgradeToPq_exists_ok_of_lookahead cap (by rw [conditions.ring.1]; decide) slots
     conditions.positive.increment stored shaped.balancesMatch (by omega)
     (fun r member => by
       obtain ⟨v, found, -⟩ := registered r member

@@ -47,9 +47,9 @@ theorem effectiveBalanceAt_exists_ok {fork : Fork} {state : BeaconState preset f
   simp [getValidator, Array.getElem?_eq_getElem inside, bind, Except.bind, pure, Except.pure]
 
 /-- The ranking fold of `getLowestBalanceCoreValidator` returns one of the ranked pairs. -/
-private theorem lowest_fold_mem (rest : List (Gwei × ValidatorIndex)) :
-    ∀ first : Gwei × ValidatorIndex,
-      rest.foldl (fun (b, i) (c, j) => if c < b || (c == b && i < j) then (c, j) else (b, i))
+private theorem lowest_fold_mem (rest : List (Gwei × Nat × ValidatorIndex)) :
+    ∀ first : Gwei × Nat × ValidatorIndex,
+      rest.foldl (fun a b => if coreRankBefore a b then b else a)
         first ∈ first :: rest := by
   induction rest with
   | nil => intro first; simp
@@ -64,25 +64,39 @@ private theorem lowest_fold_mem (rest : List (Gwei × ValidatorIndex)) :
       simp only [List.mem_cons] at this ⊢
       tauto
 
-/-- A core with a validator, all in the registry, has a lowest-balance validator, in the core. -/
+private theorem rank_exists {state : BeaconState preset fork} {epoch : Epoch} {seed : Bytes32}
+    (seedOk : getSeed state epoch DOMAIN_ORBIT = .ok seed)
+    (cap : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    {i : ValidatorIndex} (inside : i.toNat < state.validators.data.size) :
+    ∃ r, getCoreRank state epoch i = .ok r := by
+  have fits := cap state.validators.data[i.toNat] (Array.getElem_mem inside)
+  simp [getCoreRank, effectiveBalanceAt, getValidator, Array.getElem?_eq_getElem inside,
+    coreRank, seedOk, liftArith, subChecked, fits, Except.mapError, bind, Except.bind, pure, Except.pure]
+
+private theorem rank_index {state : BeaconState preset fork} {epoch : Epoch} {i : ValidatorIndex}
+    {r : Gwei × Nat × ValidatorIndex} (ok : getCoreRank state epoch i = .ok r) : r.2.2 = i := by
+  unfold getCoreRank at ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  unfold coreRank at ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  cases ok
+  rfl
+
+/-- A nonempty core has a last validator in rank order when its seed and deficits can be read. -/
 theorem getLowestBalanceCoreValidator_exists_ok {fork : Fork} {state : BeaconState preset fork}
+    {epoch : Epoch} {seed : Bytes32} (seedOk : getSeed state epoch DOMAIN_ORBIT = .ok seed)
+    (cap : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
     {core : List ValidatorIndex} (nonempty : core ≠ [])
     (inside : ∀ index ∈ core, index.toNat < state.validators.data.size) :
-    ∃ lowest, getLowestBalanceCoreValidator state core = .ok lowest ∧ lowest ∈ core := by
+    ∃ lowest, getLowestBalanceCoreValidator state epoch core = .ok lowest ∧ lowest ∈ core := by
   obtain ⟨ranked, rankedOk⟩ := mapM_exists_ok (xs := core)
-    (f := fun index => (do return (← effectiveBalanceAt state index, index) :
-      Except AccessorError (Gwei × ValidatorIndex))) fun index member => by
-    obtain ⟨balance, ok⟩ := effectiveBalanceAt_exists_ok (inside index member)
-    exact ⟨(balance, index), by simp [ok, bind, Except.bind, pure, Except.pure]⟩
+    (f := getCoreRank state epoch) fun index member => rank_exists seedOk cap (inside index member)
   -- Each ranked pair names a validator of the core.
-  have named : ∀ p ∈ ranked, p.2 ∈ core := fun p member => by
+  have named : ∀ p ∈ ranked, p.2.2 ∈ core := fun p member => by
     obtain ⟨index, indexMember, ok⟩ := mapM_ok_mem rankedOk p member
-    simp only [bind, Except.bind] at ok
-    split at ok
-    · cases ok
-    · simp only [pure, Except.pure, Except.ok.injEq] at ok
-      rw [← ok]
-      exact indexMember
+    rw [rank_index ok]
+    exact indexMember
   unfold getLowestBalanceCoreValidator
   rw [rankedOk]
   cases ranked with
@@ -96,19 +110,14 @@ theorem getLowestBalanceCoreValidator_exists_ok {fork : Fork} {state : BeaconSta
 
 /-- The lowest-balance core validator that is read is a member of the core. -/
 theorem getLowestBalanceCoreValidator_mem {fork : Fork} {state : BeaconState preset fork}
-    {core : List ValidatorIndex} {lowest : ValidatorIndex}
-    (computed : getLowestBalanceCoreValidator state core = .ok lowest) : lowest ∈ core := by
+    {epoch : Epoch} {core : List ValidatorIndex} {lowest : ValidatorIndex}
+    (computed : getLowestBalanceCoreValidator state epoch core = .ok lowest) : lowest ∈ core := by
   unfold getLowestBalanceCoreValidator at computed
   obtain ⟨ranked, rankedOk, computed⟩ := bind_ok_iff.mp computed
   -- Each ranked pair names a validator of the core.
-  have named : ∀ p ∈ ranked, p.2 ∈ core := fun p member => by
+  have named : ∀ p ∈ ranked, p.2.2 ∈ core := fun p member => by
     obtain ⟨index, indexMember, ok⟩ := mapM_ok_mem rankedOk p member
-    simp only [bind, Except.bind] at ok
-    split at ok
-    · cases ok
-    · simp only [pure, Except.pure, Except.ok.injEq] at ok
-      rw [← ok]
-      exact indexMember
+    simpa only [rank_index ok] using indexMember
   cases ranked with
   | nil => cases computed
   | cons first rest =>
@@ -122,11 +131,13 @@ has a validator.
 The core it returns stays in the registry, and has at most `CORE_SIZE` validators or as many as
 it started with. -/
 theorem admitEntrants_exists_ok {fork : Fork} {state : BeaconState preset fork}
+    {epoch : Epoch} {seed : Bytes32} (seedOk : getSeed state epoch DOMAIN_ORBIT = .ok seed)
+    (cap : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
     (coreSize : config.CORE_SIZE ≠ 0) :
     ∀ {core entrants : List ValidatorIndex} {budget : Gwei},
       (∀ index ∈ core, index.toNat < state.validators.data.size) →
       (∀ index ∈ entrants, index.toNat < state.validators.data.size) →
-      ∃ core' kept, admitEntrants config state core entrants budget = .ok (core', kept) ∧
+      ∃ core' kept, admitEntrants config state epoch core entrants budget = .ok (core', kept) ∧
         core'.length ≤ max config.CORE_SIZE.toNat core.length
   | core, [], budget, _, _ => ⟨core, 0, rfl, le_max_right _ _⟩
   | core, index :: rest, budget, coreIn, entrantsIn => by
@@ -139,20 +150,21 @@ theorem admitEntrants_exists_ok {fork : Fork} {state : BeaconState preset fork}
     obtain ⟨balance, balanceOk⟩ := effectiveBalanceAt_exists_ok indexIn
     -- A full core has a lowest-balance validator in the registry.
     have full : config.CORE_SIZE.toNat ≤ core.length → ∃ lowest,
-        getLowestBalanceCoreValidator state core = .ok lowest ∧ lowest ∈ core := fun le =>
-      getLowestBalanceCoreValidator_exists_ok
+        getLowestBalanceCoreValidator state epoch core = .ok lowest ∧ lowest ∈ core := fun le =>
+      getLowestBalanceCoreValidator_exists_ok seedOk cap
         (fun nil => by rw [nil, List.length_nil] at le; omega) coreIn
-    obtain ⟨can, canOk⟩ : ∃ can, canEnterCore config state core index = .ok can := by
+    obtain ⟨can, canOk⟩ : ∃ can, canEnterCore config state epoch core index = .ok can := by
       unfold canEnterCore
       by_cases free : core.length < config.CORE_SIZE.toNat
       · exact ⟨true, by simp [free, pure, Except.pure]⟩
       · obtain ⟨lowest, lowestOk, lowestIn⟩ := full (Nat.le_of_not_lt free)
-        obtain ⟨low, lowOk⟩ := effectiveBalanceAt_exists_ok (coreIn lowest lowestIn)
-        exact ⟨decide (low < balance), by simp [free, lowestOk, lowOk, balanceOk, bind,
+        obtain ⟨low, lowOk⟩ := rank_exists seedOk cap (coreIn lowest lowestIn)
+        obtain ⟨rank, rankOk⟩ := rank_exists seedOk cap indexIn
+        exact ⟨coreRankBefore rank low, by simp [free, lowestOk, lowOk, rankOk, bind,
           Except.bind, pure, Except.pure]⟩
     -- Entering keeps the core in the registry and within its size.
     obtain ⟨entered, enteredOk, enteredIn, enteredLength⟩ : ∃ entered,
-        enterCore config state core index = .ok entered ∧
+        enterCore config state epoch core index = .ok entered ∧
         (∀ i ∈ entered, i.toNat < state.validators.data.size) ∧
         entered.length ≤ max config.CORE_SIZE.toNat core.length := by
       unfold enterCore
@@ -177,7 +189,7 @@ theorem admitEntrants_exists_ok {fork : Fork} {state : BeaconState preset fork}
           have : 0 < core.length := List.length_pos_of_mem lowestIn
           omega
     obtain ⟨core', kept, restOk, restLength⟩ :=
-      admitEntrants_exists_ok coreSize (core := entered) (budget := budget - balance) enteredIn
+      admitEntrants_exists_ok seedOk cap coreSize (core := entered) (budget := budget - balance) enteredIn
         restIn
     by_cases stop : can = false
     · refine ⟨core, 0, ?_, le_max_right _ _⟩
@@ -248,6 +260,8 @@ The core it returns has at most `CORE_SIZE` validators or as many as the core be
 theorem updateCore_exists_ok {state : BeaconState preset .pq} (pq : Fork.pq ≤ Fork.pq)
     {epoch previousEpoch : Epoch} {candidates : List ValidatorIndex}
     {previousSet : AttestingSet preset} {churn : Gwei}
+    {seed : Bytes32} (seedOk : getSeed state epoch DOMAIN_ORBIT = .ok seed)
+    (cap : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
     (previousIs : subChecked epoch 1 = .ok previousEpoch)
     (previousOk : getAttestingSet state pq previousEpoch = .ok previousSet)
     (membersIn : ∀ index ∈ previousSet.members, index.toNat < state.validators.data.size)
@@ -307,13 +321,14 @@ theorem updateCore_exists_ok {state : BeaconState preset .pq} (pq : Fork.pq ≤ 
       addChecked (state.coreEntryBalance pq) departed = .ok banked :=
     ⟨_, addChecked_ok_iff.mpr ⟨leakRoom, toNat_add_of_lt leakRoom⟩⟩
   obtain ⟨entrants, entrantsOk⟩ :=
-    getCoreEntrants_exists_ok (state := state) (core := kept) candidatesIn
+    getCoreEntrants_exists_ok (state := state) (core := kept) candidatesIn seedOk
+      (fun _ _ _ v read _ => cap v (Array.mem_of_getElem? (getValidator_eq_ok_iff.mp read)))
   have entrantsIn : ∀ index ∈ entrants, index.toNat < state.validators.data.size :=
     fun index member => candidatesIn index (mem_of_getCoreEntrants entrantsOk index member)
   obtain ⟨core', kept', admittedOk, admittedLength⟩ :=
-    admitEntrants_exists_ok (config := config) coreSize (core := kept) (budget := budget) keptIn
+    admitEntrants_exists_ok (config := config) seedOk cap coreSize (core := kept) (budget := budget) keptIn
       entrantsIn
-  by_cases leak : preset.MIN_EPOCHS_TO_INACTIVITY_PENALTY < delay
+  by_cases bank : (decide (preset.MIN_EPOCHS_TO_INACTIVITY_PENALTY < delay) && !kept.isEmpty) = true
   · let leaked : BeaconState preset .pq :=
       { state with coreEntryBalance := fun _ => min banked preset.MAX_EFFECTIVE_BALANCE_PQ }
     refine ⟨leaked, kept.mergeSort, ?_, ?_⟩
@@ -322,8 +337,8 @@ theorem updateCore_exists_ok {state : BeaconState preset .pq} (pq : Fork.pq ≤ 
       unfold updateCore
       rw [previousRead, ok_bind, previousOk, ok_bind]
       dsimp only
-      rw [departedOk', ok_bind]
-      simp only [leakOk, leak, decide_true, ↓reduceIte, bankedOk, liftArith, Except.mapError,
+      rw [departedOk', ok_bind, leakOk, ok_bind, ite_eq_left bank]
+      simp only [bankedOk, liftArith, Except.mapError,
         bind, Except.bind, pure, Except.pure]
       rfl
     · rw [List.length_mergeSort]
@@ -334,14 +349,14 @@ theorem updateCore_exists_ok {state : BeaconState preset .pq} (pq : Fork.pq ≤ 
       unfold updateCore
       rw [previousRead, ok_bind, previousOk, ok_bind]
       dsimp only
-      rw [departedOk', ok_bind]
-      have entrantsOk' : getCoreEntrants state
+      rw [departedOk', ok_bind, leakOk, ok_bind, ite_eq_right bank]
+      have entrantsOk' : getCoreEntrants state epoch
           (previousSet.core.data.toList.filter (fun x => candidates.contains x)).eraseDups
           candidates = .ok entrants := entrantsOk
-      have admittedOk' : admitEntrants config state
+      have admittedOk' : admitEntrants config state epoch
           (previousSet.core.data.toList.filter (fun x => candidates.contains x)).eraseDups
           entrants budget = .ok (core', kept') := admittedOk
-      simp only [leakOk, leak, decide_false, Bool.false_eq_true, ↓reduceIte, churnOk,
+      simp only [churnOk,
         withChurnOk, budgetOk, liftArith, Except.mapError, bind, Except.bind, pure, Except.pure]
       rw [entrantsOk']
       dsimp only
@@ -363,6 +378,7 @@ theorem processAttestingSetUpdate_exists_ok {fork : Fork} {state : BeaconState p
       preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (finalized : FinalizedSettled state) (fits : AttestingSetFits preset config)
+    (cap : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
     (coreSize : config.CORE_SIZE ≠ 0) {churn : Gwei}
     (churnOk : getCoreEntryChurnLimit config state = .ok churn)
     (coreRoom : (state.coreEntryBalance pq).toNat + churn.toNat +
@@ -395,8 +411,9 @@ theorem processAttestingSetUpdate_exists_ok {fork : Fork} {state : BeaconState p
   have membersIn := inRange pq previousEpoch previousSet previousOk
   obtain ⟨candidates, candidatesOk, candidatesLength, candidatesIn⟩ :=
     getAttestingCandidates_exists_ok (state := state) (epoch := w) (few.trans (by decide))
+  obtain ⟨_, seedOk⟩ := getSeed_ok (state := state) (epoch := w) DOMAIN_ORBIT (by omega) lookahead
   obtain ⟨updated, core, coreOk, coreLength⟩ := updateCore_exists_ok (config := config) pq
-    previousIs previousOk membersIn candidatesIn finalized churnOk coreRoom coreSize
+    seedOk cap previousIs previousOk membersIn candidatesIn finalized churnOk coreRoom coreSize
   obtain ⟨⟨kept, rfl⟩, -, -⟩ := updateCore_spec coreOk
   -- The core fits the bound of its list: at most `CORE_SIZE`, or as long as a stored core.
   have coreFits : core.length ≤ preset.ATTESTING_SET_LIMIT.toNat := by

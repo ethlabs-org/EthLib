@@ -14,27 +14,27 @@ structure Flows where
   fresh : Gwei
   departed : List (ValidatorIndex × Gwei)
 
-/-- Each update supplies its predecessor read, departed balances and leak test. A healthy
-update also supplies the admitted prefix and the checked steps ending at its returned core. -/
+/-- Ring `update_core` at bc90a2e25 admits entrants when healthy or when the retained core is empty.
+That branch supplies the admitted prefix and the steps ending at its returned core. -/
 def Trace (c : Config) (s out : BeaconState preset fork) (pq : .pq ≤ fork) (epoch : Epoch)
     (candidates final : List ValidatorIndex) (f : Flows) : Prop :=
   ∃ prev set, liftArith (subChecked epoch 1) = .ok prev ∧ getAttestingSet s pq prev = .ok set ∧
     let core := (set.core.data.toList.filter (candidates.contains ·)).eraseDups
     f.departed.map (·.1) = (set.core.data.toList.filter (!core.contains ·)).eraseDups ∧
     (∀ p ∈ f.departed, effectiveBalanceAt s p.1 = .ok p.2) ∧
-    ((inInactivityLeak s = .ok true ∧ final = core.mergeSort ∧ f.entered = [] ∧ f.fresh = 0 ∧
+    (((inInactivityLeak s = .ok true ∧ core ≠ []) ∧ final = core.mergeSort ∧ f.entered = [] ∧ f.fresh = 0 ∧
       (out.coreEntryBalance pq).toNat = min ((s.coreEntryBalance pq).toNat + coreBalanceSum f.departed)
         preset.MAX_EFFECTIVE_BALANCE_PQ.toNat) ∨
-    (inInactivityLeak s = .ok false ∧ ∃ budget entrants reached remaining,
+    ((inInactivityLeak s = .ok false ∨ core = []) ∧ ∃ budget entrants reached remaining,
       getCoreEntryChurnLimit c s = .ok f.fresh ∧
       budget.toNat = (s.coreEntryBalance pq).toNat + f.fresh.toNat + coreBalanceSum f.departed ∧
-      getCoreEntrants s core candidates = .ok entrants ∧
+      getCoreEntrants s epoch core candidates = .ok entrants ∧
       f.entered.map (·.1) = entrants.take f.entered.length ∧ final = reached.mergeSort ∧
-      AdmitSteps c s core budget f.entered reached remaining ∧
+      AdmitSteps c s epoch core budget f.entered reached remaining ∧
       ((f.entered.length = entrants.length ∧ out.coreEntryBalance pq = 0) ∨
-       (∃ head, entrants[f.entered.length]? = some head ∧ canEnterCore c s reached head = .ok false ∧
+       (∃ head, entrants[f.entered.length]? = some head ∧ canEnterCore c s epoch reached head = .ok false ∧
          out.coreEntryBalance pq = 0) ∨
-       (∃ head b, entrants[f.entered.length]? = some head ∧ canEnterCore c s reached head = .ok true ∧
+       (∃ head b, entrants[f.entered.length]? = some head ∧ canEnterCore c s epoch reached head = .ok true ∧
          effectiveBalanceAt s head = .ok b ∧ remaining.toNat < b.toNat ∧ out.coreEntryBalance pq = remaining))))
 
 /-- Every successful update has a trace without re-running admissions. -/
@@ -69,7 +69,9 @@ theorem healthy_closing_lt (ok : Consensus.updateCore c s pq epoch candidates = 
     (cap : ∀ i ∈ candidates, ∀ b, effectiveBalanceAt s i = .ok b → b ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) :
     (out.coreEntryBalance pq).toNat < preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
   obtain ⟨_, _, _, -, -, -, -, leak | normal⟩ := updateCore_budget ok
-  · rw [healthy] at leak; cases leak.1
+  · have impossible := leak.1.1
+    rw [healthy] at impossible
+    cases impossible
   obtain ⟨_, _, es, _, -, -, he, loop, -⟩ := normal.2
   obtain ⟨entered, rem, -, -, stop⟩ := admitEntrants_budget loop
   rcases stop with ⟨-, zero⟩ | ⟨_, -, -, zero⟩ | ⟨head, b, pos, -, bal, lt, kept⟩
@@ -138,10 +140,12 @@ theorem window_lt_max {first opening closing : UInt64} {n entered fresh departed
   have := UInt64.lt_iff_toNat_lt.mp small
   omega
 
-/-- The period returned by the PQ function at 33.7 million ETH of attesting-set stake. -/
-theorem mainnet_period {state : BeaconState Preset.mainnet .pq}
-    (total : getTotalActiveBalance state = .ok 33700000000000000) :
-    computeWeakSubjectivityPeriod Config.mainnet state = .ok 1150 := by
+/-- At fixed active stake, only the numerator changes with the core (PQ 613c2731b). -/
+private theorem mainnet_period_eq {state : BeaconState Preset.mainnet .pq} {stake : Gwei}
+    (total : getTotalActiveBalance state = .ok 33700000000000000)
+    (core : getTotalCoreBalance state (by decide) = .ok stake) :
+    computeWeakSubjectivityPeriod Config.mainnet state =
+      (balanceChurnPeriod 256 stake 1884333333333).mapError .arith := by
   have ex : getExitChurnLimit Config.mainnet state = .ok 1028000000000 := by
     rw [getExitChurnLimit, total]; rfl
   have ac : getActivationChurnLimit Config.mainnet state = .ok 256000000000 := by
@@ -151,8 +155,25 @@ theorem mainnet_period {state : BeaconState Preset.mainnet .pq}
   have en : getCoreEntryChurnLimit Config.mainnet state = .ok 257000000000 := by
     rw [getCoreEntryChurnLimit, co]; rfl
   unfold computeWeakSubjectivityPeriod computeWeakSubjectivityPeriodGloas
-  simp only [ite_eq_left (show Base.Fork.glamsterdam ≤ .pq by decide), total, gloasWeightedChurn,
+  simp only [ite_eq_left (show Base.Fork.glamsterdam ≤ .pq by decide),
+    dite_eq_left (by decide : Base.Fork.pq ≤ .pq), core, gloasWeightedChurn,
     ex, ac, co, en, ite_eq_left (show Base.Fork.pq ≤ .pq by decide)]
+  rfl
+
+/-- With an empty orbit, the whole 33.7 million ETH funds the numerator. -/
+theorem mainnet_period {state : BeaconState Preset.mainnet .pq}
+    (total : getTotalActiveBalance state = .ok 33700000000000000)
+    (core : getTotalCoreBalance state (by decide) = .ok 33700000000000000) :
+    computeWeakSubjectivityPeriod Config.mainnet state = .ok 1150 := by
+  rw [mainnet_period_eq total core]
+  rfl
+
+/-- At the maximum orbit stake of 16,777,216 ETH the churn stays the same. -/
+theorem mainnet_period_full_orbit {state : BeaconState Preset.mainnet .pq}
+    (total : getTotalActiveBalance state = .ok 33700000000000000)
+    (core : getTotalCoreBalance state (by decide) = .ok 16922784000000000) :
+    computeWeakSubjectivityPeriod Config.mainnet state = .ok 705 := by
+  rw [mainnet_period_eq total core]
   rfl
 
 end EthLib.Consensus.Ring.EntryCredit

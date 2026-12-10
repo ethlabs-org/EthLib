@@ -94,7 +94,14 @@ Across successful updates, gross admitted stake plus closing credit is at most o
 
 Equality is possible: two 8,192 ETH departures in a leak bank 8,192 ETH. With 257 ETH of fresh churn and no further departure, the first healthy update can admit 8,449 ETH and leave zero credit. The control supplies candidates and changes finality and the stored attesting set between two `updateCore` calls; it does not execute two full epoch transitions.
 
-At 33.7 million ETH in the attesting set, exit churn contributes 1,028 ETH at weight 1, activation contributes one third of 256 ETH (rounded down in Gwei), consolidation contributes 514 ETH and fresh core entry contributes 257 ETH. The formula returns **1,150 epochs (5.11 days)**. The cap gives the same opening allowance for all such windows. The formula and the accounting bound do not establish safety for arbitrary finalized views.
+At 33.7 million ETH of active stake, weighted churn is 1,884,333,333,333 Gwei per epoch: 1,028 ETH of exit churn, one third of 256 ETH of activation churn (rounded down in Gwei), 514 ETH of consolidation churn and 257 ETH of fresh core entry churn.
+The weak subjectivity numerator counts only core stake ([r999](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7587550175); see the core-only justification rule at [613c2731b](https://github.com/ethlabs-org/consensus-specs/commit/613c2731b)).
+The period is **1,150 epochs** if the whole 33.7 million ETH sits in the core, leaving the orbit empty.
+With 16,777,216 ETH in the orbit, the core holds 16,922,784 ETH and the same churn gives **705 epochs**.
+Neither calculation establishes safety for arbitrary finalized views.
+
+Core ranking reads the epoch seed and subtracts each ranked validator's effective balance from `MAX_EFFECTIVE_BALANCE_PQ` with checked arithmetic (`get_core_rank`, a8b0e5ed6).
+A registry index alone guarantees neither read succeeds.
 
 ### What the library mirrors
 
