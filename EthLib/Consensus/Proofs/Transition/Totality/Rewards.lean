@@ -1774,7 +1774,7 @@ theorem processRewardsAndPenalties_total_of_root {config : Config}
     (pqFit : .pq ≤ fork → preset.baseRewardCeiling cap * 27 < 2 ^ 38 * 64 ∧
       preset.rewardsCeilingPq budget scale cap < 2 ^ 64)
     -- The participating balance of each flag is at most the base reward total plus the slack.
-    (participatingWithin : ParticipatingWithin config state altair slack) :
+    (participatingWithin : fork < .pq → ParticipatingWithin config state altair slack) :
     ∃ after, processRewardsAndPenalties config state = .ok after ∧
       ∀ balance ∈ after.balances.data, balance.toNat ≤
         if .pq ≤ fork then preset.rewardsCeilingPq budget scale cap
@@ -1806,7 +1806,7 @@ theorem processRewardsAndPenalties_total_of_root {config : Config}
       baseTotal.toNat + slack := by
     rw [UInt64.toNat_div]
     exact (Nat.div_mul_le_self _ _).trans
-      (participatingWithin _ computed participatingOk baseTotalOk)
+      (participatingWithin (Nat.lt_of_not_le pq) _ computed participatingOk baseTotalOk)
   have product := per_mul_participating_le incPos rootPos perRoot partLe
   -- The root lies between the roots of one increment and of the budget.
   have rootLow : inc.sqrt ≤ baseTotal.toNat.sqrt := Nat.sqrt_le_sqrt lowNat
@@ -1827,7 +1827,8 @@ theorem processRewardsAndPenalties_total_of_root {config : Config}
         Nat.mul_le_mul (Nat.mul_le_mul_left _ (flag_weight_le flagIndex)) bounded
     _ < 2 ^ 64 := fit.flagNumeratorRoot
 
-/-- From Altair, with room for the orbit scaling, the rewards keep the old ceiling at every fork.
+/-- With room for orbit scaling, the budget increments bound the PQ scale.
+Before PQ the unscaled ceiling still applies.
 
 Room is `scale ≤ budgetIncrements budget` (OrbitScaleRoom, r658). -/
 theorem processRewardsAndPenalties_total_of_room {config : Config} {cap budget scoreBound : Nat}
@@ -1851,16 +1852,14 @@ theorem processRewardsAndPenalties_total_of_room {config : Config} {cap budget s
       preset.rewardsCeilingPq budget (preset.budgetIncrements budget) cap < 2 ^ 64)
     (room : scale ≤ preset.budgetIncrements budget) :
     ∃ after, processRewardsAndPenalties config state = .ok after ∧
-      ∀ balance ∈ after.balances.data, balance.toNat ≤ preset.rewardsCeilingPq budget (preset.budgetIncrements budget) cap := by
+      ∀ balance ∈ after.balances.data, balance.toNat ≤
+        if .pq ≤ fork then preset.rewardsCeilingPq budget (preset.budgetIncrements budget) cap
+        else preset.rewardsCeiling budget cap := by
   have same : preset.rewardsCeilingPq budget scale cap = preset.rewardsCeilingPq budget (preset.budgetIncrements budget) cap := by simp [Preset.rewardsCeilingPq, Nat.max_eq_left room]
   obtain ⟨after, ok, le⟩ := processRewardsAndPenalties_total altair positive configPositive fit
     within matched wellFormed held previousHeld capped summed funded scored finalized scoresMatch
     sized pqRoom scale orbit pqNumerator fun pq => ⟨(deltaFit pq).1, same ▸ (deltaFit pq).2⟩
-  refine ⟨after, ok, fun balance member => ?_⟩
-  have := le balance member
-  split at this
-  · rwa [same] at this
-  · exact this.trans (preset.rewardsCeiling_le_rewardsCeilingPq _ _ _)
+  exact ⟨after, ok, fun balance member => by simpa only [same] using le balance member⟩
 
 /-- Before PQ, the rewards and penalties succeed with each balance within the old ceiling.
 

@@ -621,6 +621,9 @@ Retired or changed by the port of the base reward total and the handover (r614, 
     With no orbit and all flags set, the balances rise by 11,155,596,014,387 Gwei, exceeding the proposed ordinary and orbit allowances together by 246,300,010,291 Gwei.
     This is a reward step on constructed inputs, not a run from genesis.
     The conditional mainnet arithmetic gives 1,894 epochs (60,640 blocks); the end-to-end wrapper is not yet proved on this mirror.
+    The three public reward totality forms take `PqFlagNumeratorFits` only from PQ; `of_mainnet_floor` derives it from the cap, registry budget and 13 ETH floor.
+    `processRewardsAndPenalties_total_of_root` needs `ParticipatingWithin` only before PQ; the 19,456 ETH allowance at PQ bounds issuance, not reward execution.
+    `processRewardsAndPenalties_total_of_room` retains the 54-weight ceiling before PQ and uses the 56-weight ceiling from PQ.
     At each cached PQ epoch end, `PreviousActiveWithin` assumes the previous signers for each flag outweigh the current active registry by at most 19,456 ETH (r1025a).
     This allows one epoch of booking capacity plus one 8,192 ETH validator for each queue: `(2048 + 8192) + (1024 + 8192)` ETH.
     It is a scenario term because booking and exit can observe different balances and the wrapper has no queue invariant.
