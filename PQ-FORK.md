@@ -2371,9 +2371,9 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 
 - **Declaration:** `deposit_prefix_facts` in `Proofs/DirectSafety/Apriori/Reserved/Operations`.
 - **Before:** the `delay` premise and the last conclusion read `exitEpoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY ≤ withdrawableEpoch` for every assigned exit.
-- **After:** both read `… ≤ withdrawableEpoch ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)`, the form `EpochStage.Edge.exit_withdrawable_delay` keeps.
-  Before PQ the disjunct is false, so the statement is the old one.
-  Its trace also reads the seven stages of the epoch prefix, `.reserveRewards` after `.rewards`, as `EpochPrefix.trace` does.
+- **After:** both read `… ≤ withdrawableEpoch ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)`, the form `EpochStage.Edge.exit_withdrawable_delay_of_pinned` keeps at every fork, given the guarded pin `pinned : .pq ≤ fork → ExitPinned config s` that the theorem now takes.
+  Before PQ the disjunct is false and the pin is vacuous, so the statement is the old one.
+  Its trace reads the six stages of the epoch prefix: justification, inactivity, rewards, registry, slashings and the eth1 reset.
 - **Reason:** from PQ the upgrade exits a key with no queued exit at the fork epoch, and its withdrawable epoch need not be a full delay later.
 - **Callers:** `Reserved/Epoch` `reservedReplay_epochPrefixDeposits_owned`.
 

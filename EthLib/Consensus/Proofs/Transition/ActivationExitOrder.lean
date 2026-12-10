@@ -2187,7 +2187,8 @@ theorem Run.exitPinned {first last : ForkedBeaconState preset}
     .pq ≤ last.fork → ExitPinned config last.state :=
   fun pq v member => ((run.activationExitDelay genesis).2.2.2.2.2.1 v member).2 pq
 
-/-- From genesis and PQ, a run keeps the exit laws that the one-stage results read. -/
+/-- From genesis and PQ, a run keeps the stronger exit laws: the gap, the reached activations and
+the pins. The one-stage results read only the pins (`Run.exitPinned`). -/
 theorem Run.exitLaws {first last : ForkedBeaconState preset}
     (run : Run config checks first last)
     (genesis : Genesis (config := config) (checks := checks) first) :
