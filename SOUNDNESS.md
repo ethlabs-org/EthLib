@@ -5934,7 +5934,7 @@ It proves the signature check from the premise that the builder signs with the k
 That theorem takes the time, the slot number and the withdrawals of the payload as premises, in `EnvelopePayloadForSlot`, as the check reads them in the state after the block.
 That premise also asks that the count of the expected withdrawals fit the 256-bit word mixed into their root.
 The answer of the execution engine of the checking node stays a premise too.
-`envelopePayloadForSlot_of_prepareExecutionPayloadGloas` derives that premise for a payload that carries the time, the slot number and the withdrawals of the attributes of `prepareExecutionPayloadGloas`.
+`envelopePayloadForSlot_of_prepareExecutionPayloadGloas` derives that premise from Gloas (`.glamsterdam ≤ fork`) for a payload that carries the time, the slot number and the withdrawals of the attributes of `prepareExecutionPayloadGloas`.
 No theorem proves the converse: a payload that fits the state after the block need not carry the attributes.
 The block must pass block processing from the state that the proposer gave to `prepareExecutionPayloadGloas`.
 The theorem rests on `payloadExpectedWithdrawals_processBlock`, which shows that from Gloas the steps of a block after its withdrawal step keep the slot, the genesis time and the recorded withdrawals.

@@ -23,7 +23,7 @@ Not yet released.
   `consolidationCredits_append` and `consolidationCredits_eq_zero` (new, `Consensus/Proofs/DirectSafety/ConsolidationPool.lean`) split and clear the consolidation credits of a list of events.
   `departureRise_charge_le` (`Consensus/Proofs/Transition/DepartureQueue/Window.lean`) and `effectiveKept_pendingDeposits` (`Consensus/Proofs/Transition/EffectiveKept.lean`) are now public, and `Step.mem_departureCharges` (new, `Consensus/Proofs/Transition/DepartureQueue/Charges.lean`) gives the charge of each exit that a step assigns.
 
-- In Lean, `envelopePayloadForSlot_of_prepareExecutionPayloadGloas` (new, `Engine/Proofs/PreparePayload.lean`) derives `EnvelopePayloadForSlot` for a payload that carries the time, the slot number and the withdrawals of the attributes of `prepareExecutionPayloadGloas` (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+- In Lean, `envelopePayloadForSlot_of_prepareExecutionPayloadGloas` (new, `Engine/Proofs/PreparePayload.lean`) derives `EnvelopePayloadForSlot` from Gloas (`.glamsterdam ≤ fork`) for a payload that carries the time, the slot number and the withdrawals of the attributes of `prepareExecutionPayloadGloas` (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   The block must pass block processing from the state of the proposer and build its bid on the head of the update.
   From a full parent it must carry the requests of the payload that the store holds, and the hashes of the latest bid must differ.
   The theorem does not assume that the latest block hash is the parent hash of the latest bid: on an empty parent, block processing forces it.

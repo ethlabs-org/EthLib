@@ -881,7 +881,7 @@ theorem slot_of_prepareExecutionPayloadGloas {safe finalized : Hash32}
   refine ⟨by rw [slotted, kept.slot], by rw [kept.slot, kept.genesisTime]; exact timed, ?_⟩
   simpa [getRandaoMix, getCurrentEpoch, kept.slot, kept.randaoMixes] using mixed
 
-/-- A payload with the time, slot number and withdrawals of the attributes fits its slot.
+/-- From Gloas, a payload with the attributes' time, slot number and withdrawals fits its slot.
 
 It fits the state after a block that builds on the head and passes block processing.
 
