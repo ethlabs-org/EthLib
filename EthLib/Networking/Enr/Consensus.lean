@@ -96,11 +96,18 @@ def since : ConsensusKey → Fork
   -- The fork of the consensus layer is Fulu, which the timeline names Fusaka.
   | .cgc | .nfd => .fusaka
 
+/-- Ring spec `c2c712dc8` removes the sync committee bitfield at PQ. -/
+def atFork (key : ConsensusKey) (fork : Fork) : Prop :=
+  key.since ≤ fork ∧ (key ≠ .syncnets ∨ fork < .pq)
+
+instance (key : ConsensusKey) (fork : Fork) : Decidable (key.atFork fork) :=
+  inferInstanceAs (Decidable (_ ∧ _))
+
 end ConsensusKey
 
 /-- The consensus entries that exist at a fork. -/
 def keysAt (fork : Fork) : List ConsensusKey :=
-  [.eth2, .attnets, .syncnets, .cgc, .nfd].filter (·.since ≤ fork)
+  [.eth2, .attnets, .syncnets, .cgc, .nfd].filter (·.atFork fork)
 
 /-- Why a consensus entry of a record was refused. -/
 inductive EntryError where
@@ -166,7 +173,7 @@ structure ConsensusEntries (count : UInt64) where
   eth2 : EnrForkId
   /-- The attestation subnets, which a node may leave out when it subscribes to none. -/
   attnets : Option (Attnets count)
-  /-- The sync committee subnets, read from Altair on. -/
+  /-- The sync committee subnets, read from Altair until PQ. -/
   syncnets : Option Syncnets
   /-- The custody group count, read and required from Fulu on. -/
   cgc : Option UInt64
@@ -177,8 +184,8 @@ structure ConsensusEntries (count : UInt64) where
 /-- The value of a key that exists at the fork, and nothing for a key that does not. -/
 def readAt {α : Type} (fork : Fork) (key : ConsensusKey) (read : Except EntryError (Option α)) :
     Except EntryError (Option α) :=
-  -- A node of an earlier fork does not know the key, so it ignores the entry.
-  if key.since ≤ fork then read else return none
+  -- The fork ignores keys that have not been added or that have been removed.
+  if key.atFork fork then read else return none
 
 /-- The value of a key that the fork requires, and nothing for a key that does not exist yet. -/
 def readRequiredAt {α : Type} (fork : Fork) (key : ConsensusKey)

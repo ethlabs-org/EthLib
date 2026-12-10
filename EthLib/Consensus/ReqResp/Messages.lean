@@ -125,7 +125,8 @@ def ReqRespProtocol.versions (fork : Fork) : ReqRespProtocol → List Nat
   | .goodbye | .ping => [1]
   | .beaconBlocksByRange | .beaconBlocksByRoot => if .altair ≤ fork then [1, 2] else [1]
   | .metadata =>
-    if .fusaka ≤ fork then [1, 2, 3] else if .altair ≤ fork then [1, 2] else [1]
+    if .pq ≤ fork then [1, 2, 3, 4] else if .fusaka ≤ fork then [1, 2, 3]
+    else if .altair ≤ fork then [1, 2] else [1]
   | .lightClientBootstrap | .lightClientUpdatesByRange | .lightClientFinalityUpdate
   | .lightClientOptimisticUpdate => if .altair ≤ fork then [1] else []
   | .blobSidecarsByRange | .blobSidecarsByRoot => if .dencun ≤ fork then [1] else []
@@ -195,14 +196,14 @@ structure MetaData (config : Config) (fork : Fork) where
   seqNumber : UInt64
   /-- The attestation subnets that the node subscribes to. -/
   attnets : Attnets config.ATTESTATION_SUBNET_COUNT
-  /-- From Altair: the sync committee subnets that the node subscribes to. -/
-  syncnets : Since .altair fork Syncnets
+  /-- From Altair until PQ: the sync committee subnets that the node subscribes to. -/
+  syncnets : During .altair .pq fork Syncnets
   /-- From Fulu: the number of custody groups of the node. -/
   custodyGroupCount : Since .fusaka fork UInt64
 
 instance {config : Config} {fork : Fork} : SszType (MetaData config fork) :=
   .container
-    (["seq_number", "attnets"] ++ sinceNames .altair fork ["syncnets"] ++
+    (["seq_number", "attnets"] ++ duringNames .altair .pq fork ["syncnets"] ++
       sinceNames .fusaka fork ["custody_group_count"])
     (fun m => (m.seqNumber, m.attnets, m.syncnets, m.custodyGroupCount))
     (fun (s, a, y, c) => ⟨s, a, y, c⟩)
@@ -210,9 +211,11 @@ instance {config : Config} {fork : Fork} : SszType (MetaData config fork) :=
 /-- The fork whose metadata a version of the metadata protocol carries. -/
 def metadataFork : Nat → Option Fork
   -- Version 1 carries the metadata of Phase 0, 2 that of Altair, and 3 that of Fulu.
+  -- Ring spec `c2c712dc8` adds version 4 without syncnets.
   | 1 => some .phase0
   | 2 => some .altair
   | 3 => some .fusaka
+  | 4 => some .pq
   | _ => none
 
 /-- The reason in a goodbye message. -/

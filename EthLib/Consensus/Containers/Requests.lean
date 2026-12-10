@@ -301,22 +301,25 @@ def names (fork : Fork) : List String :=
   ["deposits", "withdrawals", "consolidations"] ++
   sinceNames .glamsterdam fork ["builder_deposits", "builder_exits"] ++
   sinceNames .hegota fork ["validator_pq_registrations", "builder_pq_registrations"] ++
-  sinceNames .pq fork ["voluntary_exits", "validator_preregistrations"]
+  sinceNames .pq fork ["validator_preregistrations", "voluntary_exits"]
 
 /-- From Gloas: the layout of the requests, their five fields in their order.
 
-From Heze the two lists of PQ registrations follow them. -/
+From Heze the two lists of PQ registrations follow them.
+
+Ring spec `6484e9597` reserves position 8 for builder preregistrations.
+It places validator preregistrations at 7 and voluntary exits at 9. -/
 def activeFields (fork : Fork) : List Bool :=
-  if .pq ≤ fork then List.replicate 9 true
+  if .pq ≤ fork then List.replicate 8 true ++ [false, true]
   else if .hegota ≤ fork then List.replicate 7 true else List.replicate 5 true
 
 instance {preset : Preset} {fork : Fork} : SszType (ExecutionRequests preset fork) :=
   .forkContainer .glamsterdam fork (activeFields fork) (names fork)
     (fun r => (r.deposits, r.withdrawals, r.consolidations, r.builderDeposits, r.builderExits,
-      r.validatorPqRegistrations, r.builderPqRegistrations, r.voluntaryExits,
-      r.validatorPreregistrations))
+      r.validatorPqRegistrations, r.builderPqRegistrations, r.validatorPreregistrations,
+      r.voluntaryExits))
     (fun (deposits, withdrawals, consolidations, builderDeposits, builderExits,
-        validatorPqRegistrations, builderPqRegistrations, voluntaryExits, preregistrations) =>
+        validatorPqRegistrations, builderPqRegistrations, preregistrations, voluntaryExits) =>
       ⟨deposits, withdrawals, consolidations, builderDeposits, builderExits,
         validatorPqRegistrations, builderPqRegistrations, voluntaryExits, preregistrations⟩)
 

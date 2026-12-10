@@ -3566,3 +3566,24 @@ The [rank form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-
 The rank readers take the ranking epoch and derive a non-strict balance comparison from strict rank.
 The public displacement budget bound keeps its statement.
 The proof readers are unbuilt on this executable mirror.
+
+## The ring keeps upstream's execution request positions
+
+Ring spec `6484e9597` places validator preregistrations at position 7 and voluntary exits at 9.
+Position 8 reserves a place for builder preregistrations.
+The SSZ field order, root and generalized indices follow this layout.
+The EIP-7685 encoding and request processing order stay the same.
+`getExecutionRequestsList_exists_ok` now reads the SSZ fields in their new order.
+
+Ring spec `fe547060b` names the limit `PREREGISTRATIONS_LIMIT`.
+The preset and Beacon API use that name with the same values.
+
+Ring spec `c2c712dc8` removes `syncnets` from PQ MetaData and the ENR.
+GetMetaData v4 uses the PQ layout, and v1 through v3 keep their layouts.
+`MetaData.names_nodup` describes the field only from Altair until PQ.
+`keysAt_mono` requires that the later fork keeps the key.
+The writer and reader round-trip returns `syncnets` only from Altair until PQ.
+The [wire form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7588232097) lists the statement changes.
+
+The fixtures use ring spec `a8195ff42`.
+The seeded-rank controls check how many seats refill without assuming the lowest index wins a tie.

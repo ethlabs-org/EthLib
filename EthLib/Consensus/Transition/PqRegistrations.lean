@@ -120,7 +120,7 @@ def processBuilderPqRegistrationRequest (state : BeaconState preset fork)
 def processValidatorPreregistrationRequest (state : BeaconState preset fork) (pq : .pq ≤ fork)
     (request : ValidatorPreregistrationRequest) : Except TransitionError (BeaconState preset fork) := do
   let entries := (state.validatorPreregistrations pq).data
-  if entries.size ≥ preset.VALIDATOR_PREREGISTRATIONS_LIMIT.toNat ||
+  if entries.size ≥ preset.PREREGISTRATIONS_LIMIT.toNat ||
       entries.any (·.pubkey == request.pubkey) then return state
   let regs := (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data
   if regs.any (pqKey ·.pqData == request.pubkey) then return state

@@ -79,7 +79,7 @@ The withdrawal cases follow `test_builder_withdrawable_with_queue_longer_than_a_
 
 - Repository: [`ethlabs-org/consensus-specs`](https://github.com/ethlabs-org/consensus-specs)
 - Branch: `pq-fast/gloas-min-ring`
-- Commit: `bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590`
+- Commit: `a8195ff421d1863dfcca8119d5cde6001b366ace`
 - leanXMSS: `py-lean-pq` `0.23.0b3`, a beta that uses pruned keys in these tests.
 
 In a checkout of that commit, link the generator in as a test package, build the specification and run the tests.
@@ -96,9 +96,8 @@ PQ_VECTORS_OUT="$OUT" PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovide
 Then copy the `general` and `minimal` directories of `$OUT` here; two runs give the same bytes.
 
 The reference tests use the command below, with `make build` done at their recorded commit.
-The builder and pending deposit cases use `06c2a06766dfbeb8e28bc5bbcb201c2906a32e56`.
-The two tie cases and the three fork cases use `a8b0e5ed63eca81e03eada2e77130bee3a79f6e1`.
-The other cases use the commit above.
+All cases use the commit above.
+The builder and pending deposit cases are in the Gloas test directory and run with `--fork=pq`.
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal --fork=pq \
