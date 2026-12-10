@@ -521,7 +521,8 @@ theorem lives_processDeposit {before : fork < .hegota} {deposit : Deposit}
     simpa [addValidatorToRegistry_validators_eq_push added, Array.getElem?_push,
       Nat.ne_of_lt inside] using found
   · -- Before Electra the deposit raises a balance or adds a validator at the end.
-    rcases applyPendingDeposit_cases pending with rfl | ⟨_, raised⟩ | ⟨-, added⟩
+    rcases applyPendingDeposit_cases_of_lt_pq (Nat.lt_trans before (by decide)) pending with
+      rfl | ⟨_, raised⟩ | ⟨-, added⟩
     · exact found
     · rw [increaseBalance_validators raised]
       exact found
@@ -1310,7 +1311,8 @@ theorem ledger_processDeposit {before : fork < .hegota} {deposit : Deposit}
     exact ⟨by simp [zero], by omega⟩
   · -- Before Electra the deposit applies at once.
     have notElectra : ¬.pectra ≤ fork := Nat.not_le_of_lt early
-    rcases applyPendingDeposit_cases pending with same | ⟨index, raised⟩ | ⟨-, added⟩
+    rcases applyPendingDeposit_cases_of_lt_pq (Nat.lt_trans before (by decide)) pending with
+      same | ⟨index, raised⟩ | ⟨-, added⟩
     · exact nothing (unchanged same)
     · -- A known key: its balance rises by the amount.
       refine ⟨index, deposit.data.amount.toNat, Ledger.of_append
@@ -1492,19 +1494,31 @@ theorem ledger_processConsolidationRequest {electra : .pectra ≤ fork}
     {request : ConsolidationRequest}
     (computed : processConsolidationRequest config s electra request = .ok t) :
     ∃ conv : Finset ValidatorIndex, Ledger s t ∅ conv 0 0 0 ∧ conv.card ≤ 1 := by
-  -- A validator valid for a switch has the execution address prefix, so it does not compound.
-  have fresh : ∀ validator, isValidSwitchToCompoundingRequest s request validator = true →
-      hasCompoundingWithdrawalCredential validator = false := by
-    intro validator valid
-    simp only [isValidSwitchToCompoundingRequest, hasEth1WithdrawalCredential, Bool.and_eq_true,
-      beq_iff_eq] at valid
-    simp [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, valid.1.1.2,
-      ETH1_ADDRESS_WITHDRAWAL_PREFIX, COMPOUNDING_WITHDRAWAL_PREFIX]
-  rcases consolidationRequest_cases computed with rfl | ⟨_, _, switch, switched⟩ |
+  rcases consolidationRequest_cases computed with rfl | ⟨index, validator, switch, switched⟩ |
     ⟨_, _, _, _, accepted, queued⟩
   · exact ⟨∅, Ledger.refl _, by simp⟩
-  · exact ⟨_, Ledger.switch switch.found (fresh _ switch.valid) switched,
-      (Finset.card_singleton _).le⟩
+  · cases compounding : hasCompoundingWithdrawalCredential validator
+    · -- A switch of a validator that does not compound converts it.
+      exact ⟨_, Ledger.switch switch.found compounding switched, (Finset.card_singleton _).le⟩
+    -- From PQ a switch of a compounding validator only stores the PQ maximum, which keeps
+    -- byte 0 of its credentials, so it converts nobody.
+    rcases switchToCompoundingValidator_cases switched with ⟨run, -, notRaise⟩ |
+      ⟨pq, old, oldOk, -, written⟩
+    · -- Before PQ, or for a validator that does not compound, the switch is the first path.
+      have valid := switch.valid
+      have read := run.validatorOk
+      rw [getValidator_eq_ok_iff, switch.found, Option.some.injEq] at read
+      subst read
+      simp only [isValidSwitchToCompoundingRequest, hasEth1WithdrawalCredential,
+        Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at valid
+      rcases valid.1.1.2 with eth1 | ⟨⟨pq, -⟩, -⟩
+      · simp [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, eth1,
+          ETH1_ADDRESS_WITHDRAWAL_PREFIX, COMPOUNDING_WITHDRAWAL_PREFIX] at compounding
+      · exact absurd ⟨pq, compounding⟩ notRaise
+    · refine ⟨∅, Ledger.setValidator oldOk ?_ written, by simp⟩
+      simp only [setMaxEffectiveBalance, hasCompoundingWithdrawalCredential,
+        isCompoundingWithdrawalCredential]
+      rw [Vector.getElem_set_ne _ _ (by decide), Vector.getElem_set_ne _ _ (by decide)]
   · exact ⟨∅, Ledger.consolidate accepted.sourceAt queued, by simp⟩
 
 /-- The deposit requests and then the withdrawal requests of a payload move no balance.
