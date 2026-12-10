@@ -371,7 +371,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     -- The ceiling on the balances after the rewards is below `2^63`.
     (half : preset.rewardsCeiling budget cap < 2 ^ 63)
     -- The cap bounds the largest effective balance of each validator.
-    (capFits : ∀ validator, (withdrawalMaxEffectiveBalance preset fork validator).toNat ≤ cap)
+    (capFits : ∀ validator, (capBoundAt preset fork validator).toNat ≤ cap)
     -- The seed lookahead is shorter than the history of mixes, and a sync committee is not empty.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (members : fork < .pq → preset.SYNC_COMMITTEE_SIZE ≠ 0)
@@ -392,7 +392,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     (sized : ParticipationMatches state) (scoresMatch : InactivityScoresMatch state)
     -- Each effective balance is at most the largest one its credentials allow.
     (capped : ∀ validator ∈ state.validators.data,
-      validator.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork validator)
+      validator.effectiveBalance ≤ capBoundAt preset fork validator)
     -- The sum of the effective balances is at most the budget.
     (summed : effectiveBalanceSum state ≤ budget)
     -- That sum plus one increment, times three, fits in 64 bits.
@@ -777,7 +777,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
             hasCompoundingWithdrawalCredential
           rw [credentials])
         (by unfold hasCompoundingWithdrawalCredential; rw [credentials])]
-      exact UInt64.le_trans this (withdrawalMaxEffectiveBalance_le_capBoundAt old))
+      exact this)
     (by omega) (by rw [sum6]; exact tripled)
     (by
       rw [frame6, frame5]
@@ -1341,6 +1341,9 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
     (active := active) (weighed := weighed) (keys := fun _ => keys)
     (syncEnds := fun _ => syncEnds beforePq) (members := fun _ => members)
     (syncRoom := fun _ => syncRoom) (ptcEnd := fun gloas => ptcEnd gloas.1)
+    (capFits := fun validator => capBoundAt_of_lt_pq beforePq validator ▸ capFits validator)
+    (capped := fun validator member =>
+      capBoundAt_of_lt_pq beforePq validator ▸ capped validator member)
   all_goals assumption
 
 /-- From PQ, the epoch transition succeeds under bounds on the state and the PQ inputs.
@@ -1364,7 +1367,7 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
     -- The ceiling on the balances after the rewards is below `2^63`.
     (half : preset.rewardsCeiling budget cap < 2 ^ 63)
     -- The cap bounds the largest effective balance of each validator.
-    (capFits : ∀ validator, (withdrawalMaxEffectiveBalance preset fork validator).toNat ≤ cap)
+    (capFits : ∀ validator, (capBoundAt preset fork validator).toNat ≤ cap)
     -- The seed lookahead is shorter than the history of mixes, and a sync committee is not empty.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     -- The step runs at the last slot of an epoch.
@@ -1384,7 +1387,7 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
     (sized : ParticipationMatches state) (scoresMatch : InactivityScoresMatch state)
     -- Each effective balance is at most the largest one its credentials allow.
     (capped : ∀ validator ∈ state.validators.data,
-      validator.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork validator)
+      validator.effectiveBalance ≤ capBoundAt preset fork validator)
     -- The sum of the effective balances is at most the budget.
     (summed : effectiveBalanceSum state ≤ budget)
     -- That sum plus one increment, times three, fits in 64 bits.
