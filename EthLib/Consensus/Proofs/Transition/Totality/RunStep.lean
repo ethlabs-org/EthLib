@@ -329,7 +329,7 @@ private theorem slot_lt_of_epoch (positive : preset.DivisorsPositive) :
 /-- From Electra until PQ, each effective balance of a shaped state is at most the cap of the draw.
 
 The activation balance must be at most the cap of a compounding validator. -/
-private theorem Shaped.le_drawCap_of_electra (shaped : Shaped state) (electra : .pectra ≤ fork)
+theorem Shaped.le_drawCap_of_electra (shaped : Shaped state) (electra : .pectra ≤ fork)
     (early : fork < .pq)
     (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA) :
     ∀ validator ∈ state.validators.data,
