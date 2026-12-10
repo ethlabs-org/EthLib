@@ -75,16 +75,17 @@ variable {config : Config} {store : Store preset fork}
 
 /-- A supporter of a node is among the active indices of the state that counts it.
 
-The registry of the state must stay within the limit of the preset. -/
+The registry of the state must stay within the limit of the preset.
+
+From PQ the voters of fork choice must attest in the state's epoch. -/
 private theorem mem_active_of_supporter {state : BeaconState preset fork} {node : ForkChoiceNode}
     {v : ValidatorIndex} (within : state.RegistryWithinLimit)
-    (member : v ∈ store.supportersOf state node) :
+    (votersAttest : store.ForkChoiceVotersAttest config state)
+    (member : v ∈ store.supportersOf config state node) :
     v ∈ getActiveValidatorIndices state (getCurrentEpoch state) := by
-  simp only [supportersOf, List.mem_toFinset, List.mem_map, List.mem_filter] at member
-  obtain ⟨⟨index, gwei⟩, ⟨inside, -⟩, rfl⟩ := member
-  obtain ⟨validator, found, active, -⟩ :=
-    (mem_unslashedActiveBalances_iff within).mp (List.mem_map.mpr ⟨_, inside, rfl⟩)
-  exact (mem_getActiveValidatorIndices within).mpr ⟨validator, found, active⟩
+  obtain ⟨validator, found, attesting⟩ :=
+    attesting_of_mem_supportersOf within votersAttest member
+  exact mem_getActiveValidatorIndices_of_attesting found attesting
 
 /-- The votes for a held node can be read from any state of small enough stake.
 
@@ -98,15 +99,18 @@ private theorem getAttestationScore_exists
     (unknown : store.blocks[anchorBlock.parentRoot]? = none)
     {node : ForkChoiceNode} {block : BeaconBlock preset fork}
     (found : store.blocks[node.root]? = some block) {state : BeaconState preset fork}
-    (within : state.RegistryWithinLimit)
+    (within : state.RegistryWithinLimit) {balances : List (ValidatorIndex × Gwei)}
+    (balancesOk : store.forkChoiceBalances config state = .ok balances)
+    (votersAttest : store.ForkChoiceVotersAttest config state)
     (small : stake (fun v => balanceAt state v.toNat)
       (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset < 2 ^ 64) :
-    ∃ score, store.getAttestationScore node state = .ok score ∧
+    ∃ score, store.getAttestationScore config node state = .ok score ∧
       score.toNat ≤ stake (fun v => balanceAt state v.toNat)
         (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ∧
-      score.toNat = stake (fun v => balanceAt state v.toNat) (store.supportersOf state node) := by
+      score.toNat = stake (fun v => balanceAt state v.toNat)
+        (store.supportersOf config state node) := by
   -- Each counted vote names a held block, so its check can be computed.
-  have checked : ∀ entry ∈ unslashedActiveList state, ∀ message,
+  have checked : ∀ entry ∈ balances, ∀ message,
       store.latestMessages[entry.1]? = some message →
       store.equivocatingIndices.contains entry.1 = false →
       ∃ d, (store.getSupportedNode message >>= (store.isAncestor · node)) = .ok d := by
@@ -121,21 +125,23 @@ private theorem getAttestationScore_exists
       (start := supported) (by rw [getSupportedNode_root supportedOk]; exact votedFound)
     exact ⟨d, by rw [supportedOk]; exact dOk⟩
   -- The counted balances are the stake of the supporters, all of them active.
-  have bound : ((unslashedActiveList state).map fun entry =>
+  have bound : (balances.map fun entry =>
       if store.voteCountsFor node entry.1 then entry.2.toNat else 0).sum ≤
       stake (fun v => balanceAt state v.toNat)
         (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset := by
-    rw [← stake_supportersOf_eq_sum within]
-    exact stake_mono fun v member => List.mem_toFinset.mpr (mem_active_of_supporter within member)
-  rw [store.getAttestationScore_eq_of_checked checked]
+    rw [← stake_supportersOf_eq_sum within balancesOk]
+    exact stake_mono fun v member =>
+      List.mem_toFinset.mpr (mem_active_of_supporter within votersAttest member)
+  rw [store.getAttestationScore_eq_of_checked balancesOk checked]
   dsimp only
-  have fits : ¬ 2 ^ 64 ≤ ((unslashedActiveList state).map fun entry =>
+  have fits : ¬ 2 ^ 64 ≤ (balances.map fun entry =>
       if store.voteCountsFor node entry.1 then entry.2.toNat else 0).sum := by omega
   simp only [fits, ↓reduceIte]
-  have scoreEq := UInt64.toNat_ofNat_of_lt' (n := ((unslashedActiveList state).map fun entry =>
+  have scoreEq := UInt64.toNat_ofNat_of_lt' (n := (balances.map fun entry =>
       if store.voteCountsFor node entry.1 then entry.2.toNat else 0).sum)
     (by simp only [UInt64.size]; omega)
-  exact ⟨_, rfl, by rw [scoreEq]; exact bound, by rw [scoreEq, stake_supportersOf_eq_sum within]⟩
+  exact ⟨_, rfl, by rw [scoreEq]; exact bound,
+    by rw [scoreEq, stake_supportersOf_eq_sum within balancesOk]⟩
 
 /-- The walk from a held node can be computed when every held node weighs and has a tiebreaker. -/
 private theorem getHeadFrom_exists (lower : store.ParentsBelow)
@@ -183,11 +189,27 @@ private theorem computeProposerScore_le {config : Config} {state : BeaconState p
     (computed : computeProposerScore config state = .ok score) :
     score.toNat ≤ (2 ^ 64 - 1) / 100 := by
   unfold computeProposerScore calculateCommitteeFraction at computed
-  simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-  obtain ⟨_, _, _, _, product, -, rfl⟩ := computed
-  rw [UInt64.toNat_div]
-  have := product.toNat_lt
-  exact Nat.div_le_div_right (by omega)
+  -- From PQ the total reads the next attesting set; the score is the same quotient either way.
+  have tail : ∀ {balances : List (ValidatorIndex × Gwei)},
+      (do
+        let total ← (getTotalBalance state (balances.map (·.1))).mapError .accessor
+        let committeeWeight ← (divChecked total preset.SLOTS_PER_EPOCH).mapError .arith
+        return (← (mulChecked committeeWeight config.PROPOSER_SCORE_BOOST).mapError .arith) / 100 :
+        Except ForkChoiceError Gwei) = .ok score → score.toNat ≤ (2 ^ 64 - 1) / 100 := by
+    intro balances ok
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+    obtain ⟨_, _, _, _, product, -, rfl⟩ := ok
+    rw [UInt64.toNat_div]
+    have := product.toNat_lt
+    exact Nat.div_le_div_right (by omega)
+  dsimp only at computed
+  split at computed
+  · obtain ⟨_, -, rest⟩ := bind_ok_iff.mp computed
+    obtain ⟨_, -, rest⟩ := bind_ok_iff.mp rest
+    obtain ⟨_, -, rest⟩ := bind_ok_iff.mp rest
+    exact tail rest
+  · obtain ⟨_, -, rest⟩ := bind_ok_iff.mp computed
+    exact tail rest
 
 /-! ## The boosted root is zero or a held block -/
 
@@ -419,16 +441,23 @@ theorem getWeight_exists (before : fork < .glamsterdam)
       (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ≤ 2 * 10 ^ 17)
     {node : ForkChoiceNode} {block : BeaconBlock preset fork}
     (found : store.blocks[node.root]? = some block) :
-    ∃ weight, store.getWeight config store.justifiedTally node = .ok weight := by
+    ∃ weight, store.getWeight config (store.justifiedTally config) node = .ok weight := by
   have notGloas : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt before
   -- The votes for a held block can be read.
   --
   -- Each latest vote names a held block, whose walk succeeds.
   --
   -- Their sum is at most the active stake, so it stays below `2^64`.
+  have beforePq : fork < .pq := Nat.lt_trans before (by decide)
+  -- Before PQ the voters are the unslashed active validators, which attest.
+  have balancesOk : store.forkChoiceBalances config state = .ok (unslashedActiveList state) := by
+    rw [forkChoiceBalances_of_lt store beforePq, unslashedActiveBalances_ok
+      (AttestingSetHeld.of_lt beforePq state _)]
+    rfl
   obtain ⟨votes, votesOk, votesLe, -⟩ := getAttestationScore_exists (config := config) forward
-    anchorSlot unknown found (BeaconState.registryWithinLimit_of_lt before state) (by omega)
-  have scoreOk : store.scoreFromTally (store.tallyVotes state) node = .ok votes := votesOk
+    anchorSlot unknown found (BeaconState.registryWithinLimit_of_lt before state) balancesOk
+    (ForkChoiceVotersAttest.of_lt beforePq state) (by omega)
+  have scoreOk : store.scoreFromTally (store.tallyVotes config state) node = .ok votes := votesOk
   rw [justifiedTally_of_state stateOk]
   by_cases zero : store.proposerBoostRoot = Vector.replicate 32 0
   · exact ⟨votes, by simp [getWeight, notGloas, zero, scoreOk, bind, Except.bind, pure,
@@ -439,7 +468,7 @@ theorem getWeight_exists (before : fork < .glamsterdam)
     (forward.reachable.parentsBelow anchorSlot unknown) found
     (fun _ _ f orphan => forward.reachable.orphans_le anchorSlot f orphan found)
     (start := ⟨_, .pending⟩) boostFound
-  obtain ⟨proposer, proposerOk⟩ := computeProposerScore_exists fits positive
+  obtain ⟨proposer, proposerOk⟩ := computeProposerScore_exists beforePq fits positive
     (BeaconState.registryWithinLimit_of_lt before state) bounded
   have proposerLe := computeProposerScore_le proposerOk
   have getOk : store.getProposerScore config = .ok proposer := by
@@ -859,7 +888,7 @@ theorem getWeight_exists_of_gloas {anchorState : BeaconState preset fork}
     -- An equivocator active in a held block's state has a place in the justified state.
     (registered : ActiveEquivocatorsRegistered store state) {node : ForkChoiceNode}
     {block : BeaconBlock preset fork} (found : store.blocks[node.root]? = some block) :
-    ∃ weight, store.getWeight config store.justifiedTally node = .ok weight := by
+    ∃ weight, store.getWeight config (store.justifiedTally config) node = .ok weight := by
   -- The active stake is one of the weights that the head bounds.
   have bounded : stake (fun v => balanceAt state v.toNat)
       (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ≤ 2 * 10 ^ 17 :=
