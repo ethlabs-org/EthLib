@@ -349,7 +349,7 @@ theorem no_crossing_of_regime
     ∀ e ∈ events, e.source ≠ .crossing := by
   have holds := (run_justified_separated (shared.append pre) genesis).1
   intro e member crossing
-  have facts := step.balanceEvents_sites early holds caps.compounding replayed e member
+  have facts := step.balanceEvents_sites early holds caps replayed e member
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, crossingWindow⟩ := facts
   have window := crossingWindow.2 crossing
   rcases regime with later | before
@@ -451,7 +451,8 @@ private theorem prefix_account_regime
         have same := Option.some.inj (located.symm.trans final)
         subst last
         simp [clean] at marked
-    refine ⟨unmarked, prefix_exit_gt_of_endpoint post w u found final retained,
+    refine ⟨unmarked, prefix_exit_gt_of_endpoint post
+      (((shared.append head).snoc step).registeredEligible genesis) w u found final retained,
       short_window_of_guard guard endpoint ((Run.nil.snoc step).append post),
       slashing_quotient_le_of_regime (shared.append pre) genesis endpoint guard head
         (regime_prefix regime ((Run.nil.snoc step).append post)), ?_⟩
@@ -513,7 +514,8 @@ private theorem firstUpdate_of_guarded_slot_regime
       (regime_prefix regime (Run.nil.snoc (.slot ok))) outerEarly
       (outerEpoch.trans endpoint) (outerEpoch.trans localEndpoint) i v u initial located
       unslashed unmarked activated
-      (prefix_exit_gt_of_endpoint edge u w located final retained) prefixReplay
+      (prefix_exit_gt_of_endpoint edge ((shared.append pre).registeredEligible genesis) u w
+        located final retained) prefixReplay
   have parameters := guard
   obtain ⟨_, _, _, _, _, _, _, _, _, delay, _⟩ := parameters
   obtain ⟨first⟩ := firstUpdate_of_slot_replay shared pre post ok split genesis caps aligned
@@ -544,7 +546,7 @@ private theorem firstUpdate_of_firstDown_regime
   have nEarly := Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) early
   have nBeforePq : n.fork < .pq := Nat.lt_trans nEarly (by decide)
   obtain ⟨ok, same, advanced, advanceOk, _zero, atBefore, atAfter⟩ :=
-    step_decrease_of_regime step (step_regime regime pre post)
+    step_decrease_of_regime step (step_regime regime pre post) nBeforePq
       (Array.getElem?_eq_some_iff.mp located).1 left right decreases
   subst step
   have lower : effectiveAt ⟨m.fork, advanced⟩ i.toNat < effectiveAt m i.toNat := by
@@ -569,7 +571,9 @@ private theorem firstUpdate_of_firstDown_regime
     (regime_prefix regime post)
     nEarly (epochOrder.trans endpoint) (epochOrder.trans localEndpoint) i v u nextValidator
     initial located found unslashed unmarked activated
-    (prefix_exit_gt_of_endpoint post nextValidator w found final retained) advanceOk lower
+    (prefix_exit_gt_of_endpoint post
+      (((shared.append pre).snoc (.slot ok)).registeredEligible genesis) nextValidator w found
+      final retained) advanceOk lower
     (noEarlier_of_localized_decrease tail pre (.slot ok) post split offset ordered) prefixReplay
 private theorem Stop.firstUpdate_of_firstDown_regime
     {i : ValidatorIndex} {tail : Run config checks x y} (stop : Stop tail i.toNat)
@@ -592,7 +596,8 @@ private theorem Stop.firstUpdate_of_firstDown_regime
     (regime_prefix regime stop.post) i v u
     initial final unslashed clean activated
     (localHigh := (getCurrentEpoch stop.state.state).toNat) (by omega)
-    (stop.selected_prefix_exit_gt chosen Run.nil u final
+    (stop.selected_prefix_exit_gt chosen Run.nil
+      ((shared.append stop.pre).registeredEligible genesis) u final
       (getCurrentEpoch_succ_lt_farFuture twoSlots stop.state.state)) replayed drop
 private theorem effectiveAt_eq_of_epoch_zero
     (tail : Run config checks x y)
@@ -623,7 +628,7 @@ private theorem firstUpdate_of_retained_firstDown_regime
         (Nat.le_trans step.chainStep.fork_le (fork_le_of_chainSteps post.chainSteps))
         (Nat.lt_trans supported.2.2.2.2.1 (by decide)))).validators i.toNat v initial
     obtain ⟨ok, same, advanced, advanceOk, _zeroIndex, atBefore, atAfter⟩ :=
-      step_decrease_of_regime step (step_regime regime pre post)
+      step_decrease_of_regime step (step_regime regime pre post) (Nat.lt_trans nEarly (by decide))
         (Array.getElem?_eq_some_iff.mp located).1 left right decreases
     subst step
     have order := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps post.chainSteps)
@@ -692,7 +697,8 @@ private theorem retained_effective_loss_positive_regime
         have same := Option.some.inj (located.symm.trans final)
         subst last
         simp [clean] at marked
-    refine ⟨unmarked, exits post u found,
+    refine ⟨unmarked, exits post (((shared.append pre).snoc step).registeredEligible genesis)
+      u found,
       short_window_of_guard guard endpoint ((Run.nil.snoc step).append post),
       slashing_quotient_le_of_regime (shared.append tail) genesis endpoint guard pre
         (regime_prefix regime ((Run.nil.snoc step).append post)), ?_⟩

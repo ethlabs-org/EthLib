@@ -3,6 +3,8 @@ module
 public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Whistleblower
 import EthLib.Consensus.Proofs.Transition.ReachedExitKept
 import EthLib.Consensus.Proofs.Transition.UpgradePq
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
+import EthLib.Consensus.Proofs.Transition.RegisteredEligible
 
 /-!
 # Ownership of the consolidation payments
@@ -91,12 +93,7 @@ inductive PaymentPass {fork : Fork} (next : Epoch) :
       (due : v.withdrawableEpoch ≤ next) (balance : getBalance s c.sourceIndex = .ok b)
       (debited : decreaseBalance s c.sourceIndex (min b v.effectiveBalance) = .ok d)
       (credited : increaseBalance d c.targetIndex (min b v.effectiveBalance) = .ok u)
-      -- From PQ the pass also raises the frozen effective balance of a seatless reserve target.
-      (raised : (if pq : .pq ≤ fork then
-          liftAccessor
-            (increaseFrozenEffectiveBalance u pq c.targetIndex (min b v.effectiveBalance))
-        else pure u) = (.ok u' : Except TransitionError (BeaconState preset fork)))
-      (rest : PaymentPass next u' cs t n payments) :
+      (rest : PaymentPass next u cs t n payments) :
       PaymentPass next s (c :: cs) t (n + 1)
         (⟨c.sourceIndex.toNat, c.targetIndex.toNat, (min b v.effectiveBalance).toNat,
           next.toNat, ⟨fork, s⟩, ⟨fork, u⟩⟩ :: payments)
@@ -168,12 +165,7 @@ inductive TaggedPass {fork : Fork} (next : Epoch) :
       (balance : getBalance s tag.entry.sourceIndex = .ok b)
       (debited : decreaseBalance s tag.entry.sourceIndex (min b v.effectiveBalance) = .ok d)
       (credited : increaseBalance d tag.entry.targetIndex (min b v.effectiveBalance) = .ok u)
-      -- From PQ the pass also raises the frozen effective balance of a seatless reserve target.
-      (raised : (if pq : .pq ≤ fork then
-          liftAccessor (increaseFrozenEffectiveBalance u pq tag.entry.targetIndex
-            (min b v.effectiveBalance))
-        else pure u) = (.ok u' : Except TransitionError (BeaconState preset fork)))
-      (rest : TaggedPass next u' tags t suffix consumed payments) :
+      (rest : TaggedPass next u tags t suffix consumed payments) :
       TaggedPass next s (tag :: tags) t suffix (tag :: consumed)
         ((tag, ⟨tag.entry.sourceIndex.toNat, tag.entry.targetIndex.toNat,
           (min b v.effectiveBalance).toNat, next.toNat, ⟨fork, s⟩, ⟨fork, u⟩⟩) :: payments)
@@ -540,11 +532,6 @@ inductive ReservedPayments (x : ForkedBeaconState preset) (high : Nat) (rounding
       (balance : getBalance s tag.entry.sourceIndex = .ok b)
       (debited : decreaseBalance s tag.entry.sourceIndex (min b v.effectiveBalance) = .ok d)
       (credited : increaseBalance d tag.entry.targetIndex (min b v.effectiveBalance) = .ok u)
-      -- From PQ the pass also raises the frozen effective balance of a seatless reserve target.
-      (raised : (if pq : .pq ≤ fork then
-          liftAccessor (increaseFrozenEffectiveBalance u pq tag.entry.targetIndex
-            (min b v.effectiveBalance))
-        else pure u) = (.ok u' : Except TransitionError (BeaconState preset fork)))
       (reserve : ReserveCut x high ⟨fork, s⟩ next ((tag :: tags).map (·.entry)) before)
       (assignment : AssignmentCut rounding (tag :: tags) before)
       (round : allocation.sourceRound = rounding tag.entry.sourceIndex.toNat)
@@ -556,7 +543,7 @@ inductive ReservedPayments (x : ForkedBeaconState preset) (high : Nat) (rounding
         | .initial _ => allocation.baseline = 0
         | .fresh _ => allocation.baseline ≤ tag.amount + allocation.sourceRound ∧
             before.original tag.entry.sourceIndex.toNat ≤ tag.amount + allocation.sourceRound)
-      (rest : ReservedPayments x high rounding next (position + 1) u' tags t suffix payments
+      (rest : ReservedPayments x high rounding next (position + 1) u tags t suffix payments
             allocations
         middle after) :
       ReservedPayments x high rounding next position s (tag :: tags) t suffix
@@ -593,6 +580,7 @@ inductive SilentStage : EpochStage → Prop where
   | participation : SilentStage .participation
   | syncCommittees : SilentStage .syncCommittees
   | proposerLookahead : SilentStage .proposerLookahead
+  | attestingSetUpdate : SilentStage .attestingSetUpdate
   | ptcWindow : SilentStage .ptcWindow
   | preregistrationExpiry : SilentStage .preregistrationExpiry
 inductive FrameStep (config : Config) (checks : SignatureChecks) :
@@ -654,7 +642,7 @@ private theorem epochSuffix_framePath {fork : Fork} {s t : BeaconState preset fo
   intro stage member
   simp only [EpochStage.middleStages, EpochStage.tailStages, List.mem_append,
     List.mem_cons, List.not_mem_nil, or_false] at member
-  rcases member with (h | h | h | h | h) | (h | h | h | h | h) <;> subst stage
+  rcases member with (h | h | h | h | h) | (h | h | h | h | h | h) <;> subst stage
   · exact .payments
   · exact .effectiveBalances
   · exact .slashingsReset
@@ -663,6 +651,7 @@ private theorem epochSuffix_framePath {fork : Fork} {s t : BeaconState preset fo
   · exact .participation
   · exact .syncCommittees
   · exact .proposerLookahead
+  · exact .attestingSetUpdate
   · exact .ptcWindow
   · exact .preregistrationExpiry
 theorem foldlM_framePath {α : Type} {fork : Fork}
@@ -902,7 +891,7 @@ theorem ReservedPayments.paired_rounds
   | nil => exact .nil
   | waiting => exact .nil
   | slashed _ _ _ _ _ ih => exact ih
-  | paid _ _ _ _ _ _ _ _ _ round _ _ _ ih => exact .cons round ih
+  | paid _ _ _ _ _ _ _ _ round _ _ _ ih => exact .cons round ih
 theorem ReservedEvent.paired_rounds
     {tagged : List (TaggedEntry × Payment preset)}
     (event : ReservedEvent x high eventPosition paymentPosition rounding e
@@ -942,7 +931,7 @@ theorem ReservedPayments.paired_releases
   | nil => exact .nil
   | waiting => exact .nil
   | slashed _ _ _ _ _ ih => exact ih
-  | paid _ _ _ _ _ _ _ _ _ _ moved baseline _ ih =>
+  | paid _ _ _ _ _ _ _ _ _ moved baseline _ ih =>
     refine .cons ⟨?_, moved.2.2.choose_spec.choose_spec.2.2.2.2.2.1⟩ ih
     split <;> simp_all
 theorem ReservedEvent.paired_releases
@@ -1277,7 +1266,10 @@ private theorem advanceSlot_exitsFall (computed : advanceSlot config checks stat
 Before PQ it keeps every assigned epoch. The upgrade to PQ moves an exit only down. -/
 private theorem upgradeNext_exitsFall {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (computed : upgradeNext config checks pre = .ok post) :
+    (computed : upgradeNext config checks pre = .ok post)
+    -- At Heze each registration names an unexited validator, so the merge exits no exited one.
+    (eligible : ∀ heze : .hegota ≤ pre.fork, pre.fork < .pq →
+      RegisteredValidatorsEligible pre.state heze) :
     ExitsFall pre.state post.val.state := by
   by_cases beforePq : post.val.fork < .pq
   · exact .of_lifecycle (registryLifecycle_upgradeNext computed beforePq)
@@ -1288,39 +1280,70 @@ private theorem upgradeNext_exitsFall {pre : ForkedBeaconState preset}
       throwThe, MonadExceptOf.throw, reduceCtorEq] at computed
   case hegota =>
     obtain ⟨_, upgraded, rfl⟩ := computed
+    obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged upgraded
     intro index validator found set
-    have size := (computeValidators_spec (upgradeToPq_validators upgraded)).1
+    -- The merge moves an exit only from the far future, and this one is assigned.
+    obtain ⟨mid, midFound, moved⟩ := mergeConsolidationRegistrations_exits merge
+      (eligible (by dsimp only; decide) (by dsimp only; decide)) index validator found
+    have same : mid.exitEpoch = validator.exitEpoch := by
+      rcases moved with ⟨kept, -⟩ | ⟨far, -⟩
+      · exact kept
+      · exact absurd far set
+    have size := upgradeToPq_validators_size upgraded
     have inside := (Array.getElem?_eq_some_iff.mp found).1
     have outside : index < _ := size ▸ inside
     obtain ⟨old, oldFound, -, -, -, le, -⟩ :=
-      upgradeToPq_validator_bounds upgraded (Array.getElem?_eq_getElem outside)
-    obtain rfl : old = validator := Option.some.inj (oldFound.symm.trans found)
+      upgradeToPq_validator_bounds upgraded merge (Array.getElem?_eq_getElem outside)
+    obtain rfl : old = mid := Option.some.inj (oldFound.symm.trans midFound)
+    rw [same] at le
     exact ⟨_, Array.getElem?_eq_getElem outside, ExitsFall.set_of_le set le, le⟩
   all_goals
     obtain ⟨_, _, rfl⟩ := computed
     exact (beforePq (by dsimp only; decide)).elim
 
-/-- A chain step lets no assigned exit rise or become unassigned, at every fork. -/
+/-- A chain step lets no assigned exit rise or become unassigned, at every fork.
+
+It also keeps each Heze registration naming an unexited validator, before PQ. -/
 private theorem ChainStep.exitsFall {x y : ForkedBeaconState preset}
-    (step : ChainStep config checks x y) : ExitsFall x.state y.state := by
+    (step : ChainStep config checks x y)
+    (eligible : ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
+      RegisteredValidatorsEligible x.state heze) :
+    ExitsFall x.state y.state ∧
+      ∀ heze : .hegota ≤ y.fork, y.fork < .pq → RegisteredValidatorsEligible y.state heze := by
   cases step with
   | slot ok =>
     obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
-    have rest := processUpgrades_induction
-      (property := fun post => ExitsFall advanced post.state)
-      (fun {_ _} before stepOk => before.trans (upgradeNext_exitsFall stepOk))
-      (.refl _) upgrades
-    exact (advanceSlot_exitsFall slotOk).trans rest
+    have rest := processUpgrades_induction (forked := ⟨_, advanced⟩)
+      (property := fun post => ExitsFall advanced post.state ∧
+        ∀ heze : .hegota ≤ post.fork, post.fork < .pq →
+          RegisteredValidatorsEligible post.state heze)
+      (fun {_ _} before stepOk => ⟨before.1.trans (upgradeNext_exitsFall stepOk before.2),
+        fun heze early => upgradeNext_registeredEligible stepOk heze early⟩)
+      ⟨.refl _, fun heze early => advanceSlot_registeredEligible early slotOk (eligible heze early)⟩
+      upgrades
+    exact ⟨(advanceSlot_exitsFall slotOk).trans rest.1, rest.2⟩
   | block engine signed validate ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-    exact processBlock_exitsFall blockRun.processedOk
+    exact ⟨processBlock_exitsFall blockRun.processedOk, fun heze early =>
+      processBlock_registeredEligible early blockRun.processedOk (eligible heze early)⟩
 
-/-- A run lets no assigned exit rise or become unassigned, at every fork. -/
-theorem Run.exitsFall {x y : ForkedBeaconState preset} (run : Run config checks x y) :
+/-- A run lets no assigned exit rise or become unassigned, at every fork.
+
+Its start must have each Heze registration name an unexited validator, before PQ.
+
+`Run.registeredEligible` gives that for a state that a run from genesis reaches. -/
+theorem Run.exitsFall {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    (eligible : ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
+      RegisteredValidatorsEligible x.state heze) :
     ExitsFall x.state y.state := by
+  suffices both : ExitsFall x.state y.state ∧
+      ∀ heze : .hegota ≤ y.fork, y.fork < .pq → RegisteredValidatorsEligible y.state heze from
+    both.1
   induction run with
-  | nil => exact .refl _
-  | snoc _ step ih => exact ih.trans (ChainStep.exitsFall step.chainStep)
+  | nil => exact ⟨.refl _, eligible⟩
+  | snoc _ step ih =>
+    have next := ChainStep.exitsFall step.chainStep ih.2
+    exact ⟨ih.1.trans next.1, next.2⟩
 
 end ExitsFall
 
@@ -1343,6 +1366,8 @@ structure Stop {x y : ForkedBeaconState preset} (tail : Run config checks x y) (
 private theorem Stop.selected_prefix_exit_unset {x y m : ForkedBeaconState preset}
     {tail : Run config checks x y} (stop : Stop tail i)
     (chosen : stop.charge = some c) (rest : Run config checks m stop.state)
+    -- At `m` each Heze registration names an unexited validator, before PQ.
+    (eligible : ∀ heze : .hegota ≤ m.fork, m.fork < .pq → RegisteredValidatorsEligible m.state heze)
     (v : Validator) (found : m.state.validators.data[i]? = some v) :
     v.exitEpoch = FAR_FUTURE_EPOCH := by
   have actual := stop.selected
@@ -1351,20 +1376,25 @@ private theorem Stop.selected_prefix_exit_unset {x y m : ForkedBeaconState prese
     atStop, atNext, unset, assigned, epoch⟩ := actual.2.2.2
   -- An assigned exit at `m` would stay assigned at the stop, where the exit is unset.
   by_contra set
-  obtain ⟨last, located, stillSet, -⟩ := Run.exitsFall rest i v found set
+  obtain ⟨last, located, stillSet, -⟩ := Run.exitsFall rest eligible i v found set
   have same := Option.some.inj (located.symm.trans atStop)
   subst last
   exact stillSet unset
 theorem Stop.selected_prefix_exit_gt {x y m : ForkedBeaconState preset}
     {tail : Run config checks x y} (stop : Stop tail i)
     (chosen : stop.charge = some c) (rest : Run config checks m stop.state)
+    -- At `m` each Heze registration names an unexited validator, before PQ.
+    (eligible : ∀ heze : .hegota ≤ m.fork, m.fork < .pq → RegisteredValidatorsEligible m.state heze)
     (v : Validator) (found : m.state.validators.data[i]? = some v)
     (finite : cutoff < FAR_FUTURE_EPOCH.toNat) : cutoff < v.exitEpoch.toNat := by
-  rw [stop.selected_prefix_exit_unset chosen rest v found]
+  rw [stop.selected_prefix_exit_unset chosen rest eligible v found]
   exact finite
 theorem prefix_exit_gt_of_endpoint
     {i cutoff : Nat}
-    (rest : Run config checks m y) (v w : Validator)
+    (rest : Run config checks m y)
+    -- At `m` each Heze registration names an unexited validator, before PQ.
+    (eligible : ∀ heze : .hegota ≤ m.fork, m.fork < .pq → RegisteredValidatorsEligible m.state heze)
+    (v w : Validator)
     (before : m.state.validators.data[i]? = some v)
     (after : y.state.validators.data[i]? = some w)
     (retained : cutoff < w.exitEpoch.toNat) : cutoff < v.exitEpoch.toNat := by
@@ -1374,7 +1404,7 @@ theorem prefix_exit_gt_of_endpoint
     have value : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
     rw [set, value]
     omega
-  obtain ⟨last, found, -, le⟩ := Run.exitsFall rest i v before set
+  obtain ⟨last, found, -, le⟩ := Run.exitsFall rest eligible i v before set
   have same := Option.some.inj (found.symm.trans after)
   subst last
   omega

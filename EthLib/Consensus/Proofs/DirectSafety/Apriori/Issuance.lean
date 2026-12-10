@@ -438,7 +438,7 @@ private theorem replayDeltas_debits {fork : Fork} (source : BalanceSource)
 /-- From Altair and after the first epoch, the replay of the rewards runs four passes of deltas.
 
 They are the passes of the source, target and head flags, and then the inactivity pass. -/
-theorem replayRewards_passes (altair : .altair ≤ fork)
+theorem replayRewards_passes (altair : .altair ≤ fork) (before : fork < .pq)
     (later : getCurrentEpoch state ≠ GENESIS_EPOCH) {post : BalanceReplay preset fork}
     (replayed : replayRewards (config := config) (state, []) = .ok post) :
     ∃ source target head inactivity first second third,
@@ -454,7 +454,9 @@ theorem replayRewards_passes (altair : .altair ≤ fork)
   split at replayed
   · rename_i genesis
     exact absurd genesis later
-  simp only [bind_ok_iff] at replayed
+  have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
+  simp only [notPq, ↓reduceDIte, bind_ok_iff, pure, Except.pure,
+    Except.ok.injEq, exists_eq_left'] at replayed
   obtain ⟨ordinary, ordinaryOk, inactivity, inactivityOk, middle, folded, last⟩ := replayed
   simp only [rewardPasses, later, altair, ↓reduceIte, ↓reduceDIte] at ordinaryOk
   have finRange : List.finRange PARTICIPATION_FLAG_WEIGHTS.length =
@@ -475,7 +477,7 @@ theorem replayRewards_passes (altair : .altair ≤ fork)
     inactivityOk, firstOk, secondOk, thirdOk, last⟩
 
 /-- A rewards replay pays nothing at genesis, otherwise the sum of its three flag rewards. -/
-theorem replayRewards_credit_sum (altair : .altair ≤ fork)
+theorem replayRewards_credit_sum (altair : .altair ≤ fork) (before : fork < .pq)
     {events : List (BalanceEvent preset)}
     (replayed : replayRewards (config := config) (state, []) = .ok (after, events)) :
     (getCurrentEpoch state = GENESIS_EPOCH ∧ (events.map (·.creditLimit)).sum = 0) ∨
@@ -493,7 +495,8 @@ theorem replayRewards_credit_sum (altair : .altair ≤ fork)
     obtain ⟨-, rfl⟩ := replayed
     exact .inl ⟨genesis, rfl⟩
   obtain ⟨source, target, head, inactivity, first, second, third, sourceOk, targetOk, headOk,
-    inactivityOk, firstOk, secondOk, thirdOk, last⟩ := replayRewards_passes altair genesis replayed
+    inactivityOk, firstOk, secondOk, thirdOk, last⟩ :=
+    replayRewards_passes altair before genesis replayed
   obtain ⟨firstSize, firstSum⟩ := replayDeltas_credits _ _ firstOk
   obtain ⟨secondSize, secondSum⟩ := replayDeltas_credits _ _ secondOk
   obtain ⟨-, thirdSum⟩ := replayDeltas_credits _ _ thirdOk
@@ -512,7 +515,7 @@ Each flag pays at most `w * perInc * p^2 / (n * 64)`.
 There `w` is its weight, `p` its increments and `n` the active increments.
 
 The weights sum to `54`, and `P` bounds the balance that sets each flag. -/
-theorem replayRewards_credits_le (altair : .altair ≤ fork)
+theorem replayRewards_credits_le (altair : .altair ≤ fork) (before : fork < .pq)
     (indexable : state.RegistryIndexable) {events : List (BalanceEvent preset)}
     (replayed : replayRewards (config := config) (state, []) = .ok (after, events))
     (active : getTotalActiveBalance state = .ok total) {perIncrement : Gwei}
@@ -524,7 +527,7 @@ theorem replayRewards_credits_le (altair : .altair ≤ fork)
     (events.map (·.creditLimit)).sum *
         (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * 64) ≤
       54 * perIncrement.toNat * (P / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) ^ 2 := by
-  rcases replayRewards_credit_sum altair replayed with ⟨_, zero⟩ |
+  rcases replayRewards_credit_sum altair before replayed with ⟨_, zero⟩ |
     ⟨source, target, head, sourceOk, targetOk, headOk, creditSum⟩
   · rw [zero, Nat.zero_mul]
     exact Nat.zero_le _
@@ -539,7 +542,8 @@ theorem replayRewards_credits_le (altair : .altair ≤ fork)
     obtain ⟨flagged, balance, total', -, flaggedOk, weighed, totalOk, -, -⟩ :=
       getFlagIndexDeltas_getD indexable computed
     obtain rfl : total' = total := Except.ok.inj (totalOk.symm.trans active)
-    have bound := getFlagIndexDeltas_rewards_le indexable computed flaggedOk weighed active per
+    have bound := getFlagIndexDeltas_rewards_le indexable
+      (fun pq => absurd pq (Nat.not_le_of_lt before)) computed flaggedOk weighed active per
     have balanceLe := participating _ _ _ flaggedOk weighed
     exact bound.trans (Nat.mul_le_mul_left _ (Nat.pow_le_pow_left
       (Nat.div_le_div_right balanceLe) 2))
@@ -560,7 +564,7 @@ theorem sum_div_le {ι : Type} (s : Finset ι) (f : ι → Nat) (d : Nat) :
   simpa only [Finset.sum_map_toList] using sum_map_div_le f d s.toList
 
 /-- A rewards pass has zero genesis debits, otherwise its debits are bounded by four entries. -/
-private theorem replayRewards_penalty_entries (altair : .altair ≤ fork)
+private theorem replayRewards_penalty_entries (altair : .altair ≤ fork) (before : fork < .pq)
     {rewarded : BalanceReplay preset fork}
     (replayed : replayRewards (config := config) (state, []) = .ok rewarded) :
     (∀ j, (rewarded.2.map (penaltyDebit j)).sum = 0) ∨
@@ -579,7 +583,8 @@ private theorem replayRewards_penalty_entries (altair : .altair ≤ fork)
     subst replayed
     exact .inl (by intro j; rfl)
   obtain ⟨source, target, head, inactivity, first, second, third, sourceOk, targetOk, headOk,
-    inactivityOk, firstOk, secondOk, thirdOk, last⟩ := replayRewards_passes altair genesis replayed
+    inactivityOk, firstOk, secondOk, thirdOk, last⟩ :=
+    replayRewards_passes altair before genesis replayed
   -- The flag pass reads the total that the base reward reads.
   obtain ⟨total, totalOk⟩ : ∃ total, getBaseRewardTotal config state = .ok total := by
     have read := sourceOk
@@ -597,14 +602,14 @@ private theorem replayRewards_penalty_entries (altair : .altair ≤ fork)
   omega
 
 /-- Nonzero penalty debits supply actual total and per-increment reads. -/
-theorem replayRewards_penalty_scalar_cases (altair : .altair ≤ fork)
+theorem replayRewards_penalty_scalar_cases (altair : .altair ≤ fork) (before : fork < .pq)
     (indexable : state.RegistryIndexable) {post : BalanceReplay preset fork}
     (replayed : replayRewards (config := config) (state, []) = .ok post)
     (S : Finset Nat) (inside : ∀ j ∈ S, j < state.validators.data.size) :
     (∃ total perIncrement, getBaseRewardTotal config state = .ok total ∧
       getBaseRewardPerIncrement preset total = .ok perIncrement) ∨
       (∑ j ∈ S, (post.2.map (penaltyDebit j)).sum) = 0 := by
-  rcases replayRewards_penalty_entries altair replayed with quiet |
+  rcases replayRewards_penalty_entries altair before replayed with quiet |
     ⟨total, source, target, head, inactivity, totalOk, sourceOk, targetOk, headOk,
       inactivityOk, entries⟩
   · exact .inr (Finset.sum_eq_zero fun j _ => quiet j)
@@ -632,7 +637,8 @@ debits of S <= (W_source + W_target) * BASE_REWARD_FACTOR * E / (WEIGHT_DENOMINA
                + E * maxScore / (INACTIVITY_SCORE_BIAS * INACTIVITY_PENALTY_QUOTIENT)
 ```
 -/
-theorem passPenalties_le (altair : .altair ≤ fork) (indexable : state.RegistryIndexable)
+theorem passPenalties_le (altair : .altair ≤ fork) (before : fork < .pq)
+    (indexable : state.RegistryIndexable)
     {rewarded : BalanceReplay preset fork}
     -- The pass is replayed from `state`, after the update of the inactivity scores.
     (replayed : replayRewards (config := config) (state, []) = .ok rewarded)
@@ -666,7 +672,7 @@ theorem passPenalties_le (altair : .altair ≤ fork) (indexable : state.Registry
   -- Each key rounds down on its own.
   --
   -- The sum of those quotients is at most the quotient of the sum.
-  rcases replayRewards_penalty_entries altair replayed with quiet |
+  rcases replayRewards_penalty_entries altair before replayed with quiet |
     ⟨_, source, target, head, inactivity, _, sourceOk, targetOk, headOk,
       inactivityOk, entries⟩
   · simp only [quiet, Finset.sum_const_zero]
@@ -687,7 +693,8 @@ theorem passPenalties_le (altair : .altair ≤ fork) (indexable : state.Registry
     have passes : isEligibleValidator fork (getPreviousEpoch state) state.validators.data[j] =
         .ok true := by
       rw [isEligibleValidator_getPreviousEpoch]
-      rcases eligibleAtPosition_active_or_slashed (Array.getElem?_eq_getElem inside) eligible with
+      rcases eligibleAtPosition_active_or_slashed (fun pq => absurd pq (Nat.not_le_of_lt before))
+        (Array.getElem?_eq_getElem inside) eligible with
         active | ⟨slashed, late⟩
       · simp [isActiveValidatorAtFork, active]
       · simp [slashed, late]
