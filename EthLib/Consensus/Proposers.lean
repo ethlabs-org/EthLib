@@ -79,11 +79,15 @@ def proposerCandidates (state : BeaconState preset fork) (active : Array Validat
 
 A candidate is active, registered and unslashed, so it is in the attesting set or the reserve.
 
-This is the candidate list of PQ `get_beacon_proposer_indices` at spec [488ade24c].
+Its eligibility epoch is finalized, so a late registration proposes once it is finalized.
+
+This is the candidate list of PQ `get_beacon_proposer_indices` at spec [c3bc14806].
+
+Spec cde985536 adds its eligibility clause.
 
 A candidate position of `2^64` or more is an overflow.
 
-[488ade24c]: https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/beacon-chain.md#modified-get_beacon_proposer_indices
+[c3bc14806]: https://github.com/ethlabs-org/consensus-specs/blob/c3bc148065df6c489758438de8de2c1a50321fed/specs/_features/pq/beacon-chain.md#modified-get_beacon_proposer_indices
 -/
 def pqProposerCandidates (state : BeaconState preset fork) (pq : .pq ≤ fork) (epoch : Epoch) :
     Except AccessorError (Array ValidatorIndex) := do
@@ -92,7 +96,10 @@ def pqProposerCandidates (state : BeaconState preset fork) (pq : .pq ≤ fork) (
     (fun (indices : Std.TreeSet Nat) r => indices.insert r.validatorIndex.toNat) {}
   let candidates := state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
     -- Active at the epoch, with a registered key, and not slashed.
-    if isActiveValidator validator epoch && registered.contains index && !validator.slashed
+    --
+    -- A late registration proposes once it is finalized.
+    if isActiveValidator validator epoch && registered.contains index && !validator.slashed &&
+      decide (validator.activationEligibilityEpoch ≤ state.finalizedCheckpoint.epoch)
     then some index else none
   return (← liftArith (candidates.mapM ofNatChecked)).toArray
 

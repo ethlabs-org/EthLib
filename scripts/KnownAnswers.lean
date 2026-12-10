@@ -292,16 +292,13 @@ def pqReftestStep (runner handler : String) (case : System.FilePath) (yaml : Str
     return (Consensus.processSlots config .bls state target).toOption.bind encode
   | _ => return none
 
-/-- The reference tests whose rule EthLib does not yet translate at the b002504af gate.
+/-- The reference tests whose rule EthLib does not yet translate.
 
 Each is run and printed, and a disagreement is expected; PQ-FORK.md names the rule and its owner.
-- `late_registration_key_in_pending_deposit`: PQ late registration (spec cde985536).
-- `proposers_exclude_slashed_unregistered_and_unfinalized`: a finalized proposer eligibility.
-- The three fork tests: the upgrade restarts the exit queue. -/
+
+The three fork tests need the restart of the exit queue at the upgrade. -/
 def pqReftestGaps : List String :=
-  ["late_registration_key_in_pending_deposit",
-    "proposers_exclude_slashed_unregistered_and_unfinalized",
-    "fork_slashed_validator_not_registered_late_withdrawable",
+  ["fork_slashed_validator_not_registered_late_withdrawable",
     "fork_restarts_exit_queue_and_carries_consolidation_queue",
     "fork_post_upgrade_consolidation_not_swept_while_queued"]
 

@@ -45,7 +45,7 @@ The family `pq-reftests` runs thirteen cases:
 - `sanity`: `slots/same_epoch_top_up_to_unregistered_new_validator`.
 - `fork`: `fork/fork_slashed_validator_not_registered_late_withdrawable`, `fork_restarts_exit_queue_and_carries_consolidation_queue` and `fork_post_upgrade_consolidation_not_swept_while_queued`.
 
-Five of them pin rules that EthLib does not yet translate, so `known-answers` prints their verdict and leaves them out of the count: `late_registration_key_in_pending_deposit`, `proposers_exclude_slashed_unregistered_and_unfinalized`, and the three fork tests, which need the restart of the exit queue.
+The three fork tests pin a rule that EthLib does not yet translate, the restart of the exit queue, so `known-answers` prints their verdict and leaves them out of the count.
 In the two fork tests of c3bc14806 only the exit queue differs: the consolidation queue that the upgrade carries agrees.
 PQ-FORK.md names each rule.
 

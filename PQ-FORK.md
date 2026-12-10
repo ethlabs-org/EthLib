@@ -1187,14 +1187,13 @@ A reset consolidation queue would let a later consolidation's source become with
   `upgradeToPq` copies both Heze exit fields (UpgradePq.lean:143–144), so EthLib does not mirror c3bc14806 there (R1's post-gate row).
 - **Withdrawn:** the planned PQ guard `fork < .pq →` on `PendingWithdrawOrdered` and the withdraw facts of `PendingConsolidationsOrdered` is not needed. With the queue carried the withdraw order holds across the upgrade, so this property leaves the broken list; `PendingWithdrawOrdered` keeps its statement at every fork.
 
-#### Reference tests of 11946ee99 that pin untranslated rules
+#### Reference tests that pin untranslated rules
 
-The new `pq-reftests` known-answer family runs eleven of the specification's own tests through EthLib's steps (tests/consensus/pq/README.md).
-Eight agree.
-Three pin rules that the `b002504af` gate does not translate, so `known-answers` prints them outside its count:
+The `pq-reftests` known-answer family runs thirteen of the specification's own tests at c3bc14806 through EthLib's steps (tests/consensus/pq/README.md).
+Ten agree.
+The two late-registration tests agree since the late-registration row (r855): `late_registration_key_in_pending_deposit` through `processValidatorPqRegistrationRequestPq`, which the export now runs from PQ, and `proposers_exclude_slashed_unregistered_and_unfinalized` through the finalized-eligibility clause of `pqProposerCandidates`.
+Three pin a rule that EthLib does not translate, so `known-answers` prints them outside its count:
 
-- `late_registration_key_in_pending_deposit`: PQ late registration (spec cde985536), which sets `activation_eligibility_epoch` to the next epoch; the registration list differs.
-- `proposers_exclude_slashed_unregistered_and_unfinalized`: from cde985536 a proposer's `activation_eligibility_epoch` must be at most the finalized epoch; `pqProposerCandidates` lacks that clause, so EthLib draws validator 3, whose eligibility is not finalized.
 - `fork_slashed_validator_not_registered_late_withdrawable`, and the two fork tests of c3bc14806, `fork_restarts_exit_queue_and_carries_consolidation_queue` and `fork_post_upgrade_consolidation_not_swept_while_queued`: the upgrade restarts the exit queue; EthLib copies it (R1's post-gate row). In the two tests of c3bc14806 only `exit_balance_to_consume` and `earliest_exit_epoch` differ.
 
 ### A long gap is covered only in its source-timely slots
@@ -2774,6 +2773,15 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
 - Form: #13/7556148946, accepted at r557.
 
 ## A late registration writes an eligibility epoch in a block
+
+- **On the main line (r855):** L5's `pq-late-reg-integration-b` (8fddedca0) is merged into `work/fradamt/pq-main-11946`.
+  At c3bc14806 `process_validator_pq_registration_request` is the same as at b002504af, including the execution credentials of f64f07613, so `processValidatorPqRegistrationRequestPq` cites it unchanged.
+  The export of the `validator_pq_registration_request` operation runs it from PQ, and the Heze handler before.
+- **A late registration proposes once it is finalized (cde985536).** `pqProposerCandidates` adds the clause `activationEligibilityEpoch ≤ finalizedCheckpoint.epoch`, as `get_beacon_proposer_indices` at c3bc14806 does.
+  - `mem_pqProposerCandidates` (`Proofs.Proposers`) takes the new premise `finalized : validator.activationEligibilityEpoch ≤ state.finalizedCheckpoint.epoch`.
+  - `ProposersDrawEnd.of_atCap` (`Totality.ProposerLookahead`): the PQ clause of its `full` witness also asks that the witness's eligibility epoch be finalized.
+  - `ProposersDrawEnd.of_eq` and `ProposersDrawable.of_eq` take `finalized : ∀ _ _, other.finalizedCheckpoint = state.finalizedCheckpoint` for two PQ states.
+  - Their callers are before PQ and discharge the new parts by `absurd`; `pqProposerCandidates_spec` keeps its statement.
 
 - **Spec:** b002504af pq/beacon-chain.md:2658–2713. From PQ, a validator PQ registration request is a late registration. It sets `activation_eligibility_epoch = current_epoch + 1` on an active, unexited, unregistered validator.
 - **Why statements change (r582, forms r592):** a block, through its parent payload, no longer keeps every eligibility epoch. Activation epochs are kept, and so is activity: the pin's active-index test reads no eligibility epoch.

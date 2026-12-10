@@ -159,7 +159,11 @@ def runOperation {preset : Preset} {fork : Fork} (config : Config) (checks : Sig
         (← decodeInput BuilderExitRequest operation))
     else rejectArgument none s!"no operation builder_exit_request at {fork.name}"
   | "validator_pq_registration_request" =>
-    if heze : .hegota ≤ fork then do
+    -- From PQ a registration request is a late registration.
+    if pq : .pq ≤ fork then do
+      toResult none (processValidatorPqRegistrationRequestPq state pq
+        (← decodeInput ValidatorPQRegistrationRequest operation))
+    else if heze : .hegota ≤ fork then do
       toResult none (processValidatorPqRegistrationRequest state heze
         (← decodeInput ValidatorPQRegistrationRequest operation))
     else rejectArgument none s!"no operation validator_pq_registration_request at {fork.name}"

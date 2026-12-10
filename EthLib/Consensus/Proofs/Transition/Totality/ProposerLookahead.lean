@@ -102,9 +102,12 @@ theorem ProposersDrawEnd.of_atCap {state : BeaconState preset fork} {epoch : Epo
     (full : ∃ validator ∈ state.validators.data, isActiveValidatorAtFork fork validator epoch ∧
       (.glamsterdam ≤ fork → validator.slashed = false) ∧
       -- From PQ a registration names its position, since only registered validators propose.
+      --
+      -- Its eligibility epoch is finalized, since a late registration proposes only then.
       (∀ pq : .pq ≤ fork,
-        ∃ r ∈ (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data,
+        (∃ r ∈ (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data,
           state.validators.data[r.validatorIndex.toNat]? = some validator) ∧
+        validator.activationEligibilityEpoch ≤ state.finalizedCheckpoint.epoch) ∧
       validator.effectiveBalance.toNat = drawCap preset fork)
     (few : state.validators.data.size ≤ 2 ^ 40) :
     ProposersDrawEnd state epoch := by
@@ -124,10 +127,10 @@ theorem ProposersDrawEnd.of_atCap {state : BeaconState preset fork} {epoch : Epo
         getValidator state index = .ok validator ∧
           validator.effectiveBalance.toNat = drawCap preset fork := by
       obtain ⟨validator, -, active, unslashed, registered, atCap⟩ := full
-      obtain ⟨r, member, read⟩ := registered pq
+      obtain ⟨⟨r, member, read⟩, finalized⟩ := registered pq
       refine ⟨r.validatorIndex, ?_, validator, by unfold getValidator; rw [read], atCap⟩
       have listed := mem_pqProposerCandidates pq candidatesOk read active
-        (unslashed (Nat.le_trans (by decide) pq)) ⟨r, member, rfl⟩
+        (unslashed (Nat.le_trans (by decide) pq)) ⟨r, member, rfl⟩ finalized
       simpa using listed
     have size : candidates.size ≤ 2 ^ 40 := by
       obtain ⟨read, readOk, le⟩ := pqProposerCandidates_ok (state := state) pq epoch (by omega)
@@ -238,6 +241,9 @@ theorem ProposersDrawEnd.of_eq {fork' : Fork}
     (registrations : ∀ (late' : .pq ≤ fork') (late : .pq ≤ fork),
       (other.validatorPqRegistrations (Nat.le_trans (by decide) late')).data =
         (state.validatorPqRegistrations (Nat.le_trans (by decide) late)).data)
+    -- From PQ the two states hold the same finalized checkpoint.
+    (finalized : ∀ (_ : .pq ≤ fork') (_ : .pq ≤ fork),
+      other.finalizedCheckpoint = state.finalizedCheckpoint)
     (ends : ProposersDrawEnd state epoch) : ProposersDrawEnd other epoch := by
   intro seed seedOk slot inEpoch candidates candidatesOk
   rw [getSeed_eq_of_eq mixes] at seedOk
@@ -249,7 +255,7 @@ theorem ProposersDrawEnd.of_eq {fork' : Fork}
   · have late' := pq.mpr late
     rw [dite_eq_left late, dite_eq_left late']
     unfold pqProposerCandidates
-    rw [registrations late' late, validators]
+    rw [registrations late' late, validators, finalized late' late]
   · have early' : ¬.pq ≤ fork' := fun late' => late (pq.mp late')
     -- Before PQ neither state holds attester records.
     rw [dite_eq_right late, dite_eq_right early',
@@ -279,9 +285,11 @@ theorem ProposersDrawable.of_eq {fork' : Fork}
     (registrations : ∀ (late' : .pq ≤ fork') (late : .pq ≤ fork),
       (other.validatorPqRegistrations (Nat.le_trans (by decide) late')).data =
         (state.validatorPqRegistrations (Nat.le_trans (by decide) late)).data)
+    (finalized : ∀ (_ : .pq ≤ fork') (_ : .pq ≤ fork),
+      other.finalizedCheckpoint = state.finalizedCheckpoint)
     (drawable : ProposersDrawable state epoch) : ProposersDrawable other epoch :=
   ⟨validators ▸ drawable.few,
-    drawable.ends.of_eq validators mixes electra gloas pq registrations⟩
+    drawable.ends.of_eq validators mixes electra gloas pq registrations finalized⟩
 
 /-- The proposers of an epoch are drawn under bounds, when the draws of the epoch end.
 
