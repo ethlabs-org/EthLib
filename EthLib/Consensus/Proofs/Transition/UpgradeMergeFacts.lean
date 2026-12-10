@@ -837,14 +837,20 @@ theorem upgradeToPq_effectiveBalance_cases {config : Config} {pre : BeaconState 
   ebAt_upgradeToPq_cases ok i
 
 
-/-- The consolidation merge of `pre` leaves position `i` as it is: `i` is not merged.
+/-- The consolidation merge of `pre` keeps the effective balance read at position `i`.
 
-An activated consolidation source is merged: the merge clears its effective balance. -/
+It compares only the two effective-balance reads (r829, r832).
+
+Full validator equality across the merge implies it.
+
+It fails for an activated source with a positive effective balance, which the merge sets to zero.
+-/
 def MergeKeepsAt (pre : BeaconState preset .hegota) (i : Nat) : Prop :=
   ∀ merged, mergeConsolidationRegistrations pre = .ok merged →
-    merged.validators.data[i]? = pre.validators.data[i]?
+    ((merged.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 =
+      ((pre.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0
 
-/-- The upgrade to PQ keeps the effective balance at a position that the merge does not write. -/
+/-- The upgrade to PQ keeps the effective balance at a position whose merge keeps it. -/
 theorem upgradeToPq_effectiveBalance_of_mergeKeepsAt {config : Config}
     {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
     (ok : upgradeToPq config pre = .ok post) {i : Nat} (keeps : MergeKeepsAt pre i) :
@@ -863,6 +869,6 @@ theorem upgradeToPq_effectiveBalance_of_mergeKeepsAt {config : Config}
       simp [ebAt, Array.getElem?_eq_none outside, Array.getElem?_eq_none (Nat.le_of_not_lt inside)]
   change ebAt post i = ebAt pre i
   rw [effective]
-  simp only [ebAt, keeps merged mergeOk]
+  exact keeps merged mergeOk
 
 end EthLib.Consensus
