@@ -601,17 +601,20 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   The gap is closed by spec d1489dc92 (r963): a PQ re-switch request makes no change.
   Readers to adapt: `EffectiveRise` (:1214, :1215, :1581), `QuorumDriftBound` (:197, :200) and `RegistryKept` (:390).
 - `Totality.Supply` covers the orbit scaling from PQ (r659, forms [#13/7571410859](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7571410859) and [#13/7571512148](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7571512148)).
-  `measure_le_of_head`, `supply_le_of_head` and `processEpoch_supply_le` add `count * (bound * 54 / 64)` to epoch issuance from PQ (integer division).
+  Before PQ, `measure_le_of_head`, `supply_le_of_head` and `processEpoch_supply_le` use `epochIssuance` with flag weights totaling 54 and no orbit charge.
+  From PQ they use `pqEpochIssuance` with weights totaling 56 and add `count * (bound * 56 / 64)` (integer division).
   `OrbitHeadFit` requires well-formed sets, at most `count` non-core candidates and base rewards at most `bound`.
-  The measured participating balance is at most the active balance for each flag (`kept`), so the raw reward is at most its flag weight times the base reward divided by 64.
+  At PQ each flag's signers belong to the previous attesting set, so their share of its stake is at most one.
+  The zero-slack hypothesis (`kept`) separately bounds each flag's participating stake by current active balance for issuance.
   The successful participation read supplies the previous set; neither held field nor `PrevSetStakeWithin` is a supply premise.
   This argument does not change the separate rewards totality theorem, which lacks `kept`.
-  The `_root` supply theorems charge `orbitIssuanceRoot preset scale budget = scale * preset.epochIssuance (max INC budget)` ([r972 form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7581779159)).
+  The `_root` supply theorems charge `orbitIssuanceRoot preset scale budget = scale * preset.pqEpochIssuance (max INC budget)` from PQ (r1032).
   Each orbit index occurs only once and lies in the registry, so its raw flag rewards sum to at most the registry sum.
   `OrbitHeadFitRoot` takes well-formed sets, `C ≤ scale * K` for the previous set read, and a budget bounding the effective-balance sum. A successful rewards pass needs neither `budget < 2^64` nor the other two scaling-fit inequalities for this supply bound.
-  At a mainnet budget of 2^57 Gwei, the root bound is `scale * 20,499,753,456` Gwei per epoch.
-  At scale 516 this is 10,577,872,783,296 Gwei; **scale ≤ 68,137** fits 6500 epochs plus the budget below 2^63.
-  For comparison, at `count = 2^20` the count form gives 1.47·10^16 Gwei at the one-increment floor (`bound = 16,579,846,144`) or 2.52·10^12 Gwei at the 33.7M ETH floor (`bound = 2,850,816`).
+  At a mainnet budget of 2^57 Gwei and zero slack, the root bound is `scale * 21,259,003,584` Gwei per epoch, or 10,969,645,849,344 Gwei at scale 516.
+  **65,704 is the largest scale** for which the budget plus 6,500 epochs of that bound stays below 2^63 Gwei: it leaves 46,634,138,535,936 Gwei; 65,705 exceeds the limit by 91,549,384,760,064 Gwei.
+  The historical [54-weight root bound](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7581779159) used 20,499,753,456 Gwei per scale and a maximum scale of 68,137.
+  For comparison, at `count = 2^20` the PQ count form gives about 1.52·10^16 Gwei at the one-increment floor (`bound = 16,579,846,144`) or 2.62·10^12 Gwei at the 33.7M ETH floor (`bound = 2,850,816`).
 - `Totality.SupplyBlock` covers the orbit scaling of the proposer's attestation reward (form [#13/7572252588](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7572252588), r829).
   From PQ a new flag pays the proposer `attesterRewardAt`, which is `⌊b·C⌋/K` for an orbit attester, so the flag potential weighs each position at its base reward plus `orbitBase`, the orbit's uplift `base * C / K - base` at the epoch of the flags: together `max base (base * C / K)` (r914 §3, 9762; block forms reviewed r969). At `C ≤ K` the orbit adds nothing, so an unscaled flag is charged once.
   `processBlock_supply_le` and `attestations_supply_le` read `(W after + O after − (W state + O state)) / 448`, with `O = orbitFlagWeight`, zero before PQ (class c); `processBlock_supply_le_of_lt` keeps the old statement.
