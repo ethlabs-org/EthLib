@@ -8,6 +8,7 @@ public import EthLib.Consensus.Proofs.Transition.FfgJustification
 public import EthLib.Consensus.Proofs.Transition.ValidatorKeys
 public import EthLib.Consensus.Proofs.Transition.TargetSlots
 public import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
+public import EthLib.Consensus.Proofs.ForkChoice.AttestingSetsHold
 public import EthLib.Consensus.Proofs.ForkChoice.VoteDelivery
 public import EthLib.Consensus.Proofs.Transition.RegistrationsAppend
 
@@ -649,8 +650,12 @@ theorem Execution.exists_sent_of_votesBelow {anchor : Store preset fork}
     (target : ((e.world k).state w).getCheckpointBlock root vote.2.target.epoch =
       .ok vote.2.target.root)
     (slotOk : ((e.world k).state w).getCurrentSlot config = .ok slot)
-    -- From PQ the attester records of the anchor state are unique and follow activation.
-    (sound : Invariant anchorState) :
+    -- From PQ the ring holds three epochs and is written `MIN_SEED_LOOKAHEAD + 1` ahead, inside
+    -- the largest lookahead.
+    (ring : .pq ≤ fork → preset.MIN_SEED_LOOKAHEAD = 1 ∧ preset.ATTESTING_SET_EPOCHS = 3 ∧
+      preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- The attesting sets of the anchor state are well formed.
+    (setsHold : AttestingSetsWellFormed anchorState) :
     ∃ m ∈ (e.world k).sent, vote ∈ statements config checks anchorState anchorBlock m ∧
       -- The slot of the vote is before the store's current slot, by the inclusion delay.
       vote.2.slot < slot := by
@@ -738,19 +743,23 @@ theorem Execution.exists_sent_of_votesBelow {anchor : Store preset fork}
     · rw [current]
       omega
   have epochFits := (computeEpochAtSlot preset attestation.data.slot).toNat_lt
-  -- From PQ the target state's records are unique and follow activation, as the anchor's are.
-  have boundaryRecords : ∀ pq : .pq ≤ fork, RecordsHeld boundary pq := by
-    intro pq
-    have baseRecords := reachable.recordsHeld_of_blockState sound baseFound pq
-    unfold lookaheadState at boundaryOk
-    split at boundaryOk
-    · exact (runKept_processSlots (mapError_ok_iff.mp boundaryOk)).records pq baseRecords
-    · simp only [pure, Except.pure, Except.ok.injEq] at boundaryOk
-      subst boundaryOk
-      exact baseRecords
+  -- The target state's attesting sets name validators of its registry, as the anchor's do.
+  have boundarySets : AttestingSetsInRange boundary := by
+    by_cases pq : .pq ≤ fork
+    · have lookahead := (ring pq).2.2
+      have base := reachable.attestingSetsWellFormed_of_blockState lookahead setsHold baseFound
+      unfold lookaheadState at boundaryOk
+      split at boundaryOk
+      · exact (base.of_processSlots lookahead (mapError_ok_iff.mp boundaryOk)).inRange
+      · simp only [pure, Except.pure, Except.ok.injEq] at boundaryOk
+        subst boundaryOk
+        exact base.inRange
+    · exact AttestingSetsInRange.of_lt (Nat.lt_of_not_le pq) boundary
+  -- From PQ the run keeps the set of the vote's epoch: it starts in that epoch or after it, and
+  -- ends at most one epoch after it.
   have attesters := run.getAttestingIndices_eq (attestation := attestation) (by omega)
     (UInt64.le_iff_toNat_le.mpr (by rw [activityFixedEpoch_toNat]; omega)) (by omega)
-    (fun pq => ⟨boundaryRecords pq, by omega⟩)
+    (fun pq => RingApart.of_window (ring pq).1 (ring pq).2.1 (by omega) (by omega))
   have boundaryIndexed : getIndexedAttestation boundary attestation = .ok indexed := by
     rw [← indexedOk]
     simp only [getIndexedAttestation, ← attesters]
@@ -768,7 +777,7 @@ theorem Execution.exists_sent_of_votesBelow {anchor : Store preset fork}
   have inBoundary : ∀ index ∈ indexed'.attestingIndices.data.toList,
       index.toNat < boundary.validators.data.size := fun index inside => by
     rw [listed] at inside
-    exact lt_size_of_mem_getActiveValidatorIndices
+    exact lt_size_of_mem_getActiveValidatorIndices boundarySets
       (mem_getActiveValidatorIndices_of_getAttestingIndices (attesters.symm.trans indicesOk)
         (by simpa using inside))
   -- From PQ the block's steps up to the check keep the registrations.
