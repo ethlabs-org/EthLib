@@ -8,9 +8,11 @@ public import EthLib.Consensus.Proofs.Transition.TargetUpgrades
 
 Charge active departures and balance losses separately from recent arrivals and balance gains.
 
-Recent means unslashed and active in either of the two epochs that justification may count.
+Recent means unslashed and an FFG voter in either of the two epochs that justification may count.
 
-When the unslashed active keys and their effective balances stay put, the drift is zero.
+Before PQ the FFG voters are the active validators; at PQ they are the core (`refKeys`).
+
+When the unslashed FFG voters and their effective balances stay put, the drift is zero.
 -/
 
 @[expose] public section
@@ -26,8 +28,8 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 A key already slashed at `x` is not in the reference set, so it is not charged here. -/
 noncomputable def referenceLoss (x y : ForkedBeaconState preset) : Nat := by
   classical
-  exact ∑ k ∈ (unslashedKeys x.state).filter (¬ SlashedAt y.state ·),
-    (effectiveWeight x.state k - Models.supported (recentKeys y.state)
+  exact ∑ k ∈ (refKeys x.state).filter (¬ SlashedAt y.state ·),
+    (effectiveWeight x.state k - Models.supported (recentRefKeys y.state)
       (effectiveWeight y.state) k)
 
 /-- Exact gains on the voting support over the unslashed reference stake.
@@ -38,13 +40,13 @@ A key already slashed at `x` is outside the reference set.
 
 It is absent from this sum only because a slashed flag stays set, which this file does not prove. -/
 noncomputable def referenceGain (x y : ForkedBeaconState preset) : Nat :=
-  ∑ k ∈ recentKeys y.state,
-    (effectiveWeight y.state k - Models.supported (unslashedKeys x.state)
+  ∑ k ∈ recentRefKeys y.state,
+    (effectiveWeight y.state k - Models.supported (refKeys x.state)
       (effectiveWeight x.state) k)
 
-/-- Unslashed previous-epoch stake that is not active at the current epoch, at one boundary only. -/
+/-- Unslashed previous-epoch voter stake that is no current voter, at one boundary only. -/
 noncomputable def boundaryStake (y : ForkedBeaconState preset) : Nat :=
-  Models.stake (effectiveWeight y.state) (recentKeys y.state \ activeKeys y.state)
+  Models.stake (effectiveWeight y.state) (recentRefKeys y.state \ refKeys y.state)
 
 /-- The combined transfer assigns coefficients two, one and two to loss, gain and boundary stake.
 
@@ -127,21 +129,21 @@ theorem call_after_reference {g x a : ForkedBeaconState preset}
     omega
   · exact member
 
-/-- The unslashed active keys of a state are those of `x`, with the same effective balances.
+/-- The unslashed FFG voters of a state are those of `x`, with the same effective balances.
 
 A slashing keeps the set stable: a slashed key leaves both the support and the reference. -/
 def StableKeys (x y : ForkedBeaconState preset) : Prop := by
   classical
-  -- The unslashed keys active at the current epoch are those of `x` that are not slashed since.
-  exact unslashedKeys y.state = (unslashedKeys x.state).filter (¬ SlashedAt y.state ·) ∧
-    -- Every unslashed key active at the previous epoch is active at the current epoch.
-    recentKeys y.state ⊆ activeKeys y.state ∧
-    -- Each unslashed active key has at this state the effective balance that it has at `x`.
-    ∀ key ∈ unslashedKeys y.state, effectiveWeight y.state key = effectiveWeight x.state key
+  -- The unslashed current voters are those of `x` that are not slashed since.
+  exact refKeys y.state = (refKeys x.state).filter (¬ SlashedAt y.state ·) ∧
+    -- Every unslashed previous-epoch voter is a current voter.
+    recentRefKeys y.state ⊆ refKeys y.state ∧
+    -- Each unslashed current voter has at this state the effective balance that it has at `x`.
+    ∀ key ∈ refKeys y.state, effectiveWeight y.state key = effectiveWeight x.state key
 
-/-- A state at the genesis epoch has stable unslashed active keys against itself.
+/-- A state at the genesis epoch has stable unslashed voters against itself.
 
-Its previous epoch is its current epoch, so its recent keys are all active. -/
+Its previous epoch is its current epoch, so its recent voters are all current voters. -/
 theorem stableKeys_self_of_genesisEpoch {x : ForkedBeaconState preset}
     (genesisEpoch : getCurrentEpoch x.state = 0) : StableKeys x x := by
   classical
@@ -150,50 +152,42 @@ theorem stableKeys_self_of_genesisEpoch {x : ForkedBeaconState preset}
     rw [getPreviousEpoch_toNat, genesisEpoch]
     rfl
   refine ⟨?_, fun key member => ?_, fun _ _ => rfl⟩
-  · -- The unslashed keys are already filtered by the slashed flag of the same state.
+  · -- The unslashed voters are already filtered by the slashed flag of the same state.
     ext key
-    simp only [unslashedKeys, Finset.mem_filter, and_self, and_assoc]
-  · simp only [recentKeys, previous, Finset.mem_filter, Finset.mem_union] at member
-    rcases member.1 with active | active
-    · exact active
-    · exact active
+    simp only [refKeys, Finset.mem_filter, and_self, and_assoc]
+  · simp only [recentRefKeys, justificationKeys, previous, Finset.union_self] at member
+    exact member
 
-/-- A state with the stable unslashed active keys of `x` has no drift against `x`.
+/-- A state with the stable unslashed voters of `x` has no drift against `x`.
 
-No reference stake is lost, none is gained, and no recent key has left the active set. -/
+No reference stake is lost, none is gained, and no recent voter has left the current voters. -/
 theorem stateDrift_eq_zero_of_stableKeys {x y : ForkedBeaconState preset}
     (stable : StableKeys x y) : stateDrift x y = 0 := by
   classical
   obtain ⟨same, recent, weights⟩ := stable
-  -- The unslashed active keys of `y` are recent at `y`.
-  have unslashedRecent : unslashedKeys y.state ⊆ recentKeys y.state := by
-    intro key member
-    simp only [unslashedKeys, recentKeys, Finset.mem_filter, Finset.mem_union] at member ⊢
-    exact ⟨.inl member.1, member.2⟩
-  -- Each recent key of `y` is unslashed and active at `y`, so it is an unslashed key of `y`.
-  have recentUnslashed : recentKeys y.state ⊆ unslashedKeys y.state := by
-    intro key member
-    simp only [unslashedKeys, Finset.mem_filter]
-    exact ⟨recent member, (Finset.mem_filter.mp member).2⟩
+  -- The unslashed current voters of `y` are recent at `y`.
+  have unslashedRecent : refKeys y.state ⊆ recentRefKeys y.state := refKeys_subset_recentRefKeys _
+  -- Each recent voter of `y` is a current voter of `y`.
+  have recentUnslashed : recentRefKeys y.state ⊆ refKeys y.state := recent
   have loss : referenceLoss x y = 0 := by
     unfold referenceLoss
     refine Finset.sum_eq_zero fun key member => ?_
-    -- A reference key not slashed at `y` is an unslashed active key of `y`.
-    have kept : key ∈ unslashedKeys y.state := same ▸ member
+    -- A reference key not slashed at `y` is an unslashed current voter of `y`.
+    have kept : key ∈ refKeys y.state := same ▸ member
     simp [Models.supported, unslashedRecent kept, weights key kept]
   have gain : referenceGain x y = 0 := by
     unfold referenceGain
     refine Finset.sum_eq_zero fun key member => ?_
-    -- A recent key of `y` is an unslashed key of `y`, hence a reference key.
+    -- A recent voter of `y` is a current voter of `y`, hence a reference key.
     have kept := recentUnslashed member
-    have inside : key ∈ unslashedKeys x.state := (Finset.mem_filter.mp (same ▸ kept)).1
+    have inside : key ∈ refKeys x.state := (Finset.mem_filter.mp (same ▸ kept)).1
     simp [Models.supported, inside, weights key kept]
   have boundary : boundaryStake y = 0 := by
     unfold boundaryStake
     rw [Finset.sdiff_eq_empty_iff_subset.mpr recent, Models.stake_empty]
   simp [stateDrift, loss, gain, boundary]
 
-/-- The drift of a tail is zero when its unslashed active keys stay those of `x`.
+/-- The drift of a tail is zero when its unslashed FFG voters stay those of `x`.
 
 The epoch of `x` is at most one epoch past the horizon.
 
