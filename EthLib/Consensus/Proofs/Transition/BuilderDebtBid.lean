@@ -225,6 +225,14 @@ theorem builderFrame_processValidatorPreregistrationRequest {pq : .pq ≤ fork}
   obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq computed
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+/-- A builder preregistration keeps the builder registry and payment fields. -/
+theorem builderFrame_processBuilderPreregistrationRequest {pq : .pq ≤ fork}
+    {request : BuilderPreregistrationRequest}
+    (computed : processBuilderPreregistrationRequest state pq request = .ok after) :
+    BuilderFrame state after := by
+  obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq computed
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 /-- From PQ, a voluntary exit request keeps the builder fields and the two slots. -/
 theorem builderFrame_processVoluntaryExitRequest {pq : .pq ≤ fork}
     {request : VoluntaryExitRequest}
@@ -314,7 +322,7 @@ theorem builderRequests_paymentFields {gloas : .glamsterdam ≤ fork}
       s.builderPendingWithdrawals = state.builderPendingWithdrawals ∧
       s.latestExecutionPayloadBid = state.latestExecutionPayloadBid)
     (fun _ _ _ before ok => by
-      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq ok
+      obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
       exact before) ⟨rfl, rfl, rfl, rfl⟩ depositsOk
   exact foldlM_ok_invariant (fun s => s.slot = state.slot ∧
       s.builderPendingPayments = state.builderPendingPayments ∧
@@ -561,8 +569,9 @@ theorem BuilderDebtCovered.processParentExecutionPayload {gloas : .glamsterdam �
       (fun _ _ _ before ok => before.processBuilderExitRequest ok) deposited exitsOk
     exact BuilderDebtSettled.of_eq (state := requested) rfl rfl rfl rfl exited
   -- From PQ the preregistrations and the voluntary exits follow; they keep the builder fields.
-  obtain ⟨settled, _, _, _, _, exitedState, _, requested, _, settledOk, depositsOk,
-    withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk, requestedOk, -, rfl⟩ :=
+  obtain ⟨settled, _, _, _, _, exitedState, _, _, requested, _, settledOk, depositsOk,
+    withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk,
+    requestedOk, -, rfl⟩ :=
     applyParentExecutionPayload_ok_of_pq pq applied
   have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
   have paid := holds.settleParentPayment newer settledOk
@@ -574,7 +583,9 @@ theorem BuilderDebtCovered.processParentExecutionPayload {gloas : .glamsterdam �
     (fun _ _ _ before ok => before.processBuilderExitRequest ok) deposited exitsOk
   have pqFrame : BuilderFrame exitedState requested :=
     (BuilderFrame.foldlM (fun _ _ _ ok => builderFrame_processValidatorPreregistrationRequest ok)
-      preregisteredOk).trans
+      preregisteredOk).trans <|
+    (BuilderFrame.foldlM (fun _ _ _ ok => builderFrame_processBuilderPreregistrationRequest ok)
+      builderPreregisteredOk).trans
     (BuilderFrame.foldlM (fun _ _ _ ok => builderFrame_processVoluntaryExitRequest ok)
       requestedOk)
   have requestedHolds := BuilderDebtSettled.of_eq pqFrame.slot pqFrame.builders pqFrame.payments

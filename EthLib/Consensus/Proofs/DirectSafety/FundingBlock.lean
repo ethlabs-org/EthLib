@@ -713,7 +713,7 @@ private theorem funding_parent_replay {fork : Fork} {s : BeaconState preset fork
   obtain ⟨exited, exitsOk, step⟩ := bind_ok_iff.mp step
   -- The requests of builders write only the registry of builders.
   have buildersBound := funding_block_fold (extra := extra) (fun a _ b h ok => by
-      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+      obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
       exact ⟨h, (fundingPotential_same rfl rfl rfl rfl).le⟩) matched buildersOk
   have exitsBound := funding_block_fold (extra := extra) (fun a _ b h ok => by
       obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok

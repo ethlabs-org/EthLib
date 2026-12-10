@@ -220,6 +220,7 @@ def common : BeaconState Preset.minimal .pq where
   validatorPqRegistrations := fun _ => ⟨#[⟨0, Vector.replicate 72 7⟩]⟩
   builderPqRegistrations := fun _ => ⟨#[]⟩
   validatorPreregistrations := fun _ => ⟨#[]⟩
+  builderPreregistrations := fun _ => ⟨#[]⟩
   attestingSets := fun _ => Vector.replicate _ default
   coreEntryBalance := fun _ => 0
 

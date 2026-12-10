@@ -256,7 +256,7 @@ theorem payloadInputs_processExecutionRequests {body : BeaconBlockBody preset fo
 theorem payloadInputs_processBuilderDepositRequest {request : BuilderDepositRequest}
     (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
     PayloadInputs state after := by
-  obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq computed
+  obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders computed
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem payloadInputs_processBuilderExitRequest {request : BuilderExitRequest}

@@ -925,7 +925,7 @@ private theorem parentPayload_split {s t : BeaconState preset fork}
     (fun _ _ _ ok => ⟨rise_consolidationRequest ok, flags_consolidationRequest ok⟩)
     consolidationsOk
   have builders := foldlM_ok_rel Calm Calm.refl Calm.trans (fun _ _ _ ok => by
-    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq ok
+    obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
     exact Fixed.calm ⟨rfl, rfl, rfl, rfl, rfl⟩) buildersOk
   have exits := foldlM_ok_rel Calm Calm.refl Calm.trans (fun _ _ _ ok => by
     obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok

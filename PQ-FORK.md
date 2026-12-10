@@ -1,6 +1,6 @@
 # Minimal PQ fork
 
-**Spec pin:** `pq-orbit` at [bda788d40](https://github.com/ethlabs-org/consensus-specs/tree/bda788d4083c74cf06d86acf4c46eed105f319e9/specs/_features/pq).
+**Spec pin:** `pq-orbit` at [87aab6a30](https://github.com/ethlabs-org/consensus-specs/tree/87aab6a304cddb3093ef235c2132f7b4489d5d2d/specs/_features/pq).
 The [store crossing](#fork-choice-rules-across-the-upgrade) is separate from the specification of a store of one fork.
 Entries about seats, the reserve, the freeze or the handover describe `b002504af`.
 The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
@@ -22,10 +22,11 @@ The state puts builder bindings at position 49, leaves 50 empty, and puts the ri
 `applyParentExecutionPayload_ok_of_pq` adds the builder preregistration fold after the validator fold.
 The [statement form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7596763786) records these changes.
 
-The builder-only frame in `processBuilderDepositRequest_eq` does not hold from PQ.
-A matching deposit can consume a binding and register a key as well as updating the builder registry.
-A mismatching deposit to an XMSS-named builder can also leave the balance sum unchanged.
-The old builder-deposit proof module needs a frame that covers these cases.
+`processBuilderDepositRequest_eq` keeps the builder-only frame before PQ.
+`processBuilderDepositRequest_builders` also permits writes to builder key registrations and preregistrations.
+`builderBalanceSum_processBuilderDepositRequest_pq` adds exactly the amount when the deposit passes the prefix and binding checks and succeeds.
+`processBuilderDepositRequest_of_binding_mismatch` leaves the entire state unchanged.
+The exact known-key and new-key balance laws before PQ retain their conclusions and take the pre-PQ bound.
 
 ## Stored PQ caps can only raise the Electra maximum
 
@@ -2286,7 +2287,9 @@ The [checkpoint 9 proof branch](https://github.com/ethlabs-org/workbench/issues/
 - **State root:** `computeNewStateRoot_eq_ok_iff` uses zero BLS and XMSS signature fields, runs the transition with `validateResult = false`, and hashes the resulting state.
 - **Signed transition:** `stateTransition_of_computeNewStateRoot` covers every fork and requires verification of the block with its updated root, using BLS before PQ and XMSS from PQ.
   The theorem does not supply a signature.
-- **Requests:** At PQ, `mem_requestTypes` adds `0x07` for preregistration and `0x09` for voluntary exit; it does not add `0x08`.
+- **Requests:** At checkpoint 9, PQ added `0x07` for validator preregistration and `0x09` for voluntary exit.
+  The `bda788d40` mirror also adds builder preregistration at `0x08`.
+  `mem_requestTypes` includes it, and the round-trip theorem covers all ten types.
 - **On-chain BLS aggregation:** The `computeOnChainAggregate` lemmas cover Pectra through the last pre-PQ fork, including committee-bit order and the BLS point-at-infinity case.
 - **Slot aggregate:** `honestSlotAggregate` refuses at PQ before committee lookup, so `lt_pq_of_honestSlotAggregate` derives the fork bound from success.
   `honestSlotAggregate_exists_ok` takes `beforePq`, while `honestSlotAggregate_spec` uses the successful build to project `.bls` without another premise.

@@ -1639,7 +1639,7 @@ theorem ledger_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     have settledEq := settleParentPayment_eq settledOk
     have settle := Ledger.of_eq (s := s) (t := settled) (by rw [settledEq]) (by rw [settledEq])
     have builders := Ledger.foldlM (fun _ _ _ ok => by
-      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+      obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
       exact Ledger.of_eq rfl rfl) buildersOk
     have exits := Ledger.foldlM (fun _ _ _ ok => by
       obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
@@ -1656,22 +1656,27 @@ theorem ledger_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
       common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
     exact ⟨conv, ledger.zero_right (Ledger.of_eq rfl rfl), card⟩
   -- From PQ a preregistration writes only its list, and an exit request moves no balance.
-  obtain ⟨_, _, _, _, _, exited, preregistered, requested, _, settledOk, depositsOk,
-    withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk, requestedOk, -,
-    rfl⟩ := applyParentExecutionPayload_ok_of_pq pq applied
+  obtain ⟨_, _, _, _, _, exited, preregistered, builderPreregistered, requested, _, settledOk,
+    depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk,
+    builderPreregisteredOk, requestedOk, -, rfl⟩ := applyParentExecutionPayload_ok_of_pq pq applied
   obtain ⟨conv, ledger, card⟩ :=
     common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
   have preregisteredLedger : Ledger exited preregistered ∅ ∅ 0 0 0 :=
     Ledger.foldlM (fun _ _ _ ok => by
       obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
       exact Ledger.of_eq rfl rfl) preregisteredOk
-  have requestedLedger : Ledger preregistered requested ∅ ∅ 0 0 0 :=
+  have builderPreregisteredLedger : Ledger preregistered builderPreregistered ∅ ∅ 0 0 0 :=
+    Ledger.foldlM (fun _ _ _ ok => by
+      obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+      exact Ledger.of_eq rfl rfl) builderPreregisteredOk
+  have requestedLedger : Ledger builderPreregistered requested ∅ ∅ 0 0 0 :=
     Ledger.foldlM (fun _ _ _ ok => by
       rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
       · exact Ledger.refl _
       · exact Ledger.exit exited) requestedOk
-  exact ⟨conv, ((ledger.zero_right preregisteredLedger).zero_right requestedLedger).zero_right
-    (Ledger.of_eq rfl rfl), card⟩
+  exact ⟨conv, (((ledger.zero_right preregisteredLedger).zero_right
+    builderPreregisteredLedger).zero_right requestedLedger).zero_right (Ledger.of_eq rfl rfl),
+    card⟩
 
 /-- The sync aggregate step keeps the registry and the current sync committee. -/
 theorem processSyncAggregate_kept {altair : .altair ≤ fork ∧ fork < .pq}

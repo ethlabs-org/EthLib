@@ -211,8 +211,8 @@ private theorem cursorKept_processBuilderDepositRequest {electra : .pectra ≤ f
     {request : BuilderDepositRequest}
     (ok : processBuilderDepositRequest config checks s gloas request = .ok t) :
     CursorKept electra s t := by
-  -- A builder deposit changes only the registry of builders.
-  obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+  -- The builder registry and key lists do not affect the cursor.
+  obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
   rfl
 
 private theorem cursorKept_processBuilderExitRequest {electra : .pectra ≤ fork}

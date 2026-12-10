@@ -210,7 +210,7 @@ private theorem marksKept_processBuilderDepositRequest {gloas : .glamsterdam ≤
     {request : BuilderDepositRequest}
     (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
     MarksKept state after := by
-  obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq computed
+  obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders computed
   exact MarksKept.of_data
 
 private theorem marksKept_processBuilderExitRequest {gloas : .glamsterdam ≤ fork}
@@ -288,9 +288,12 @@ private theorem marksKept_processParentRequests {gloas : .glamsterdam ≤ fork}
     (MarksKept.foldlM (fun _ _ _ ok => marksKept_processBuilderExitRequest ok) exitsOk).trans ?_
   split at computed
   · simp only [bind_ok_iff] at computed
-    obtain ⟨_, registeredOk, exitedOk⟩ := computed
+    obtain ⟨_, registeredOk, _, builderRegisteredOk, exitedOk⟩ := computed
     exact (MarksKept.foldlM (fun _ _ _ ok => marksKept_processValidatorPreregistrationRequest ok)
-      registeredOk).trans
+      registeredOk).trans <|
+      (MarksKept.foldlM (fun _ _ _ ok => by
+        obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+        exact MarksKept.of_data) builderRegisteredOk).trans
       (MarksKept.foldlM (fun _ _ _ ok => marksKept_processVoluntaryExitRequest ok) exitedOk)
   · unfold processParentPqRegistrations at computed
     split at computed

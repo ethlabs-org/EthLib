@@ -966,7 +966,7 @@ theorem potentialRise_parentPayload {epoch : Nat} {s t : BeaconState preset fork
       consolidationsOk
     have builders := PotentialRiseOn.foldlM_zero (P := PotentialShape epoch) (epoch := epoch)
       (fun _ _ _ ok => by
-        obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq ok
+        obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
         exact PotentialRise.of_same rfl rfl rfl rfl rfl) buildersOk
     have exits := PotentialRiseOn.foldlM_zero (P := PotentialShape epoch) (epoch := epoch)
       (fun _ _ _ ok => by
@@ -981,8 +981,8 @@ theorem potentialRise_parentPayload {epoch : Nat} {s t : BeaconState preset fork
   · have whole := common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
     refine (whole.trans (PotentialRise.of_same (epoch := epoch) ?_ ?_ ?_ ?_ ?_)).mono (by simp)
     all_goals rfl
-  · obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, preregisteredOk, requestedOk, -, rfl⟩ :=
+  · obtain ⟨_, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk, -, rfl⟩ :=
       applyParentExecutionPayload_ok_of_pq pq applied
     have whole := common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
     -- From PQ a preregistration writes its own list, and an exit request raises nothing.
@@ -990,10 +990,14 @@ theorem potentialRise_parentPayload {epoch : Nat} {s t : BeaconState preset fork
       (fun _ _ _ ok => by
         obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
         exact PotentialRise.of_same rfl rfl rfl rfl rfl) preregisteredOk
+    have builderPreregistered := PotentialRiseOn.foldlM_zero
+      (P := PotentialShape epoch) (epoch := epoch) (fun _ _ _ ok => by
+        obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+        exact PotentialRise.of_same rfl rfl rfl rfl rfl) builderPreregisteredOk
     have requested := PotentialRiseOn.foldlM_zero
       (fun _ _ _ ok => potentialRise_voluntaryExitRequest (epoch := epoch) delay ok) requestedOk
-    refine (whole.trans (preregistered.trans (requested.trans
-      (PotentialRise.of_same (epoch := epoch) ?_ ?_ ?_ ?_ ?_)))).mono (by simp)
+    refine (whole.trans (preregistered.trans (builderPreregistered.trans (requested.trans
+      (PotentialRise.of_same (epoch := epoch) ?_ ?_ ?_ ?_ ?_))))).mono (by simp)
     all_goals rfl
 
 /-- The header of a block does not move the potential. -/

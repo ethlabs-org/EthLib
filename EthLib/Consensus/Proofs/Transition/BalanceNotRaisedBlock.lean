@@ -1131,7 +1131,7 @@ private theorem fixedZ_processParentExecutionPayload {gloas : .glamsterdam ≤ f
       fixed_processConsolidationRequest ok⟩) consolidationsOk).trans <|
     (DownZ.foldlM (fun _ _ _ ok => ?_) buildersOk).trans <|
     (DownZ.foldlM (fun _ _ _ ok => ?_) exitsOk).trans ?_
-  · obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+  · obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
     exact ⟨BalanceDown.of_balances rfl, FixedZ.of_eq⟩
   · obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
     exact ⟨BalanceDown.of_balances rfl, FixedZ.of_eq⟩

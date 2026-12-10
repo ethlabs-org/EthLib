@@ -224,8 +224,9 @@ private theorem regs_processParentExecutionPayload (pq : .pq ≤ fork)
     ⟨-, -, applied⟩
   · rfl
   · exact absurd pq (Nat.not_le_of_lt early)
-  obtain ⟨settledState, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk,
-    consolidationsOk, buildersOk, exitsOk, preregisteredOk, requestedOk, -, rfl⟩ :=
+  obtain ⟨settledState, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk,
+    consolidationsOk, buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk,
+    -, rfl⟩ :=
     applyParentExecutionPayload_ok_of_pq pq applied
   have settled : SameRegs s settledState := by rw [settleParentPayment_eq settledOk]
   have deposited := regs_fold (fun _ _ _ ok => by
@@ -236,7 +237,7 @@ private theorem regs_processParentExecutionPayload (pq : .pq ≤ fork)
   have consolidated := regs_fold (fun _ _ _ ok => regs_processConsolidationRequest pq ok)
     consolidationsOk
   have builders := regs_fold (fun _ _ _ ok => by
-    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+    obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
     rfl) buildersOk
   have exits := regs_fold (fun _ _ _ ok => by
     obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
@@ -244,10 +245,13 @@ private theorem regs_processParentExecutionPayload (pq : .pq ≤ fork)
   have preregistered := regs_fold (fun _ _ _ ok => by
     obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
     rfl) preregisteredOk
+  have builderPreregistered := regs_fold (fun _ _ _ ok => by
+    obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+    rfl) builderPreregisteredOk
   have requested := regs_fold (fun _ _ _ ok => regs_processVoluntaryExitRequest pq ok)
     requestedOk
-  exact requested.trans <| preregistered.trans <| exits.trans <| builders.trans <|
-    consolidated.trans <| withdrawn.trans <| deposited.trans settled
+  exact requested.trans <| builderPreregistered.trans <| preregistered.trans <| exits.trans <|
+    builders.trans <| consolidated.trans <| withdrawn.trans <| deposited.trans settled
 
 /-- From PQ, a proposer slashing keeps the registrations. -/
 theorem validatorPqRegistrations_processProposerSlashing (pq : .pq ≤ fork)

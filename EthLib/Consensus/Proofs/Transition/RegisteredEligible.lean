@@ -209,7 +209,7 @@ private theorem eligible_parent {checks : SignatureChecks} {gloas : .glamsterdam
   have three := foldlM_ok_invariant (RegisteredValidatorsEligible · heze)
     (fun _ _ _ h ok => eligible_consolidationRequest before ok h) two consolidations
   have four := foldlM_ok_invariant (RegisteredValidatorsEligible · heze) (fun _ _ _ h ok => by
-    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+    obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
     exact h) three builders
   have five := foldlM_ok_invariant (RegisteredValidatorsEligible · heze) (fun _ _ _ h ok => by
     obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok

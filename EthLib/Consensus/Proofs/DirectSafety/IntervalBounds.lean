@@ -1918,7 +1918,7 @@ private theorem intervalLoss_sites_parent {fork : Fork} {start : BeaconState pre
   obtain ⟨exited, exitsOk, step⟩ := bind_ok_iff.mp step
   have one := intervalLoss_sites_fold _ (fun _ _ _ ok => keep
     (frame_processBuilderDepositRequest ok)
-    (by obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok; rfl)) _ buildersOk
+    (by obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok; rfl)) _ buildersOk
   have two := intervalLoss_sites_fold _ (fun _ _ _ ok => keep
     (frame_processBuilderExitRequest ok)
     (by obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok; rfl)) _ exitsOk

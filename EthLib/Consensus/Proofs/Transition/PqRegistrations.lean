@@ -482,6 +482,16 @@ theorem processValidatorPreregistrationRequest_eq {pq : .pq ≤ fork}
   repeat' split at computed
   all_goals first | (cases computed; exact ⟨_, rfl⟩) | cases computed
 
+/-- From PQ, a builder preregistration request writes only the builder preregistrations. -/
+theorem processBuilderPreregistrationRequest_eq {pq : .pq ≤ fork}
+    {request : BuilderPreregistrationRequest}
+    (computed : processBuilderPreregistrationRequest state pq request = .ok after) :
+    ∃ preregistrations, after = { state with builderPreregistrations := preregistrations } := by
+  unfold processBuilderPreregistrationRequest at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  repeat' split at computed
+  all_goals first | (cases computed; exact ⟨_, rfl⟩) | cases computed
+
 /-- From PQ, an exit request keeps the state or starts an exit. -/
 theorem processVoluntaryExitRequest_cases {config : Config} {pq : .pq ≤ fork}
     {request : VoluntaryExitRequest}
