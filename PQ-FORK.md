@@ -1932,14 +1932,15 @@ It does not discharge the PQ cases of `ReceiverExits` or justify restricting its
 `HistoricalTransport`, `SourceWindowMargin` and `TargetCount` also read `CommitteeAgreement` through `committeesKept_of_voteOrigin`.
 The named `RunKept` build passed on `eb76dc26f`; the bridge and these caller migrations are not covered by that check.
 
-### Activity along a run is lifted to PQ
+### Activity along a run reads a surviving ring slot
 
-`active_of_run` (`PlausibleLivenessSteps`) now holds at PQ too, as landed at `d25bbc320` (F1's `ca0067c15`, r369).
-- **Before:** it took `early : w.fork < .pq`.
-- **After:** it takes `noCrossing : w.fork < .pq ∨ .pq ≤ x.fork` and `records : ∀ pq : .pq ≤ x.fork, RecordsHeld x.state pq`, and its conclusion is unchanged.
-  Before PQ it keeps the old proof; from PQ the run stays on its fork, and `RunKept` keeps who attests at the next two epochs.
-- **Records are a premise:** honest membership at `x` does not imply them, because stale entrant records can shorten the window of an unrelated holder (GPT aea8, #13/7541475745).
-- **Callers:** `exists_counted_quorum` passes the pre-PQ arm only, so its own statement still stops before PQ.
+`active_of_run` keeps its two-epoch bound before PQ and excludes runs that cross the upgrade.
+From PQ it requires `RingApart x.state w.state (getCurrentEpoch w.state)`: no epoch transition on the run overwrites the slot read at its end.
+On mainnet the ring has three slots and the seed lookahead is one.
+At PQ the proof covers `x` and `x + 1`.
+The transition out of epoch `x` writes the slot for `x + 2`, so `high` alone does not imply `RingApart`.
+Activity at `x + 2` remains unproved at PQ: rewriting the record need not change its members, and no execution has shown the activity conclusion false.
+The reader `exists_counted_quorum` ends before Gloas and needs no ring premise.
 
 ### Honest BLS aggregates before PQ
 

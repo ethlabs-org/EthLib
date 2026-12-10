@@ -205,11 +205,11 @@ That epoch must be at most two after that of `x`, and the seed lookahead must re
 
 The run does not cross the upgrade to PQ.
 
-From PQ the active indices read the attester records, which `x` must hold. -/
+From PQ no epoch transition of the run may overwrite the ring slot read at its end. -/
 theorem active_of_run {x w : ForkedBeaconState preset} {honest : Finset ValidatorIndex}
     (lookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat) (run : Run config checks x w)
     (noCrossing : w.fork < .pq ∨ .pq ≤ x.fork)
-    (records : ∀ pq : .pq ≤ x.fork, RecordsHeld x.state pq)
+    (apart : .pq ≤ x.fork → RingApart x.state w.state (getCurrentEpoch w.state))
     (high : (getCurrentEpoch w.state).toNat ≤ (getCurrentEpoch x.state).toNat + 2)
     (active : ∀ i ∈ honest, ∀ epoch : Epoch,
       epoch.toNat ≤ (getCurrentEpoch x.state).toNat + 2 →
@@ -230,10 +230,10 @@ theorem active_of_run {x w : ForkedBeaconState preset} {honest : Finset Validato
     rw [(activeKept_of_chainSteps_of_beforePq run.chainSteps early).getActiveValidatorIndices_eq
       fixed xEarly early]
     exact listed
-  · -- From PQ the run stays on the fork of `x` and keeps who attests, up to two epochs on.
+  · -- From PQ the run stays on the fork of `x`, and the queried ring slot survives.
     obtain ⟨fork, s⟩ := x
     obtain ⟨t, rfl, kept⟩ := runKept_of_pq pq run
-    rw [(kept.activeIndices fixed fun pq' => ⟨records pq', Nat.le_add_right _ _⟩).1]
+    rw [(kept.activeIndices fixed apart).1]
     exact listed
 
 /-- After an honest run, a validator active at its end and unslashed at its start is unslashed. -/
@@ -244,7 +244,13 @@ theorem unslashed_of_honestRun {x w : ForkedBeaconState preset} {honest : Finset
     (active : i ∈ getActiveValidatorIndices w.state epoch)
     (unslashed : (x.state.validators.data[i.toNat]?).map (·.slashed) = some false) :
     (w.state.validators.data[i.toNat]?).map (·.slashed) = some false := by
-  have inside := lt_size_of_mem_getActiveValidatorIndices active
+  -- The unslashed entry already exists at the start, and the registry only grows.
+  have inside : i.toNat < w.state.validators.data.size := by
+    by_cases early : w.fork < .pq
+    · exact lt_size_of_mem_getActiveValidatorIndices (.of_lt early _) active
+    refine Nat.lt_of_lt_of_le ?_ (registryGrows_of_chainSteps run.chainSteps)
+    by_contra! h
+    simp [Array.getElem?_eq_none h] at unslashed
   rw [Array.getElem?_eq_getElem inside]
   cases flag : w.state.validators.data[i.toNat].slashed with
   | false => simp [flag]
@@ -312,9 +318,10 @@ theorem exists_counted_quorum {g x z : ForkedBeaconState preset}
   have positive : 0 < preset.SLOTS_PER_EPOCH.toNat := by
     have := roots.twoSlots
     omega
+  have early : z.fork < .pq := Nat.lt_trans beforeGloas (by decide)
+  have xEarly := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
   obtain ⟨fixed, activeZ⟩ := active_of_run lookahead tail
-    (.inl (Nat.lt_trans beforeGloas (by decide)))
-    (fun pq => RecordsHeld.of_invariant (Run.invariant genesis.invariant shared) pq) high active
+    (.inl early) (fun pq => absurd pq (Nat.not_le_of_lt xEarly)) high active
   have unslashedZ : ∀ i ∈ honest,
       (z.state.validators.data[i.toNat]?).map (·.slashed) = some false :=
     fun i member => unslashed_of_honestRun honestTail (activeZ i member) (unslashed i member)
