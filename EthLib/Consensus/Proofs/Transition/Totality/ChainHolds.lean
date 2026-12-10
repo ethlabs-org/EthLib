@@ -1108,7 +1108,7 @@ private theorem processUpgrades_departedSince {forked after : ForkedBeaconState 
 /-- From PQ, an epoch raises the supply by at most the issuance of the budget plus the smaller of
 the orbit's two issuance bounds: the count form (r659) and the root form (r955).
 
-The orbit's facts at the state after the scores are those that `PqEpochOpen.head` gives. The
+The orbit's facts at the state after the scores are those that `PqEpochSupplyInputs.head` gives. The
 signers of the previous epoch hold at most the active balance, as before PQ. -/
 theorem processEpoch_supply_le_pq {config : Config} {checks : SignatureChecks} {fork : Fork}
     {state after : BeaconState preset fork} {budget scale count bound : Nat} (pq : .pq ≤ fork)
@@ -1195,20 +1195,28 @@ structure PqEpochSupplyInputs (config : Config) (checks : SignatureChecks) (budg
   /-- The epoch orbit term covers the orbit's issuance in one epoch. -/
   fits : min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) ≤ extra
 
-/-- From PQ, the epoch that a state ends raises the supply and the potential by at most the issuance
+/-- From PQ, the rewards of the epoch that a state ends raise the potential by at most the issuance
 of the budget plus `extra`, the epoch orbit term of the chain.
 
-The supply half is proved (`processEpoch_supply_le_pq`) from `PqEpochSupplyInputs`, whose fields
-are open. The potential half is an open assumption: the PQ run potential bound of PQ-FORK. -/
-def PqEpochSupplyOpenAt (config : Config) (checks : SignatureChecks) (budget extra : Nat)
+This is an open assumption: the PQ run potential bound of PQ-FORK. -/
+def PqEpochPotentialOpenAt (config : Config) (checks : SignatureChecks) (budget extra : Nat)
     {fork : Fork} (state : BeaconState preset fork) : Prop :=
-  (∀ pq : .pq ≤ fork, ∃ scale count bound,
-    PqEpochSupplyInputs config checks budget extra state pq scale count bound) ∧
   ∀ rewarded, EpochTrace (EpochStage.action config checks)
       [.justification, .inactivity, .rewards] state rewarded →
     sharedPotential rewarded ((getCurrentEpoch state).toNat + 1) ≤
       sharedPotential state ((getCurrentEpoch state).toNat + 1) +
         preset.epochIssuanceBeforeAltair budget + extra
+
+/-- From PQ, the epoch that a state ends raises the supply and the potential by at most the issuance
+of the budget plus `extra`, the epoch orbit term of the chain.
+
+The supply half is proved (`processEpoch_supply_le_pq`) from `PqEpochSupplyInputs`, whose fields
+are open. The potential half is `PqEpochPotentialOpenAt`. -/
+def PqEpochSupplyOpenAt (config : Config) (checks : SignatureChecks) (budget extra : Nat)
+    {fork : Fork} (state : BeaconState preset fork) : Prop :=
+  (∀ pq : .pq ≤ fork, ∃ scale count bound,
+    PqEpochSupplyInputs config checks budget extra state pq scale count bound) ∧
+  PqEpochPotentialOpenAt config checks budget extra state
 
 /-- Two states with one registry, one set ring, the same flags and the same epoch have the same
 weight of the orbit's flags, at any base reward per increment. -/
@@ -1685,8 +1693,8 @@ each open field with its route. -/
 structure PqEpochOpen (config : Config) (checks : SignatureChecks) (start : RunStart)
     (step : BlockStep) (budget epochs : Nat) {fork : Fork} (state : BeaconState preset fork)
     (pq : .pq ≤ fork) (scale count bound : Nat) : Prop where
-  /-- The signers of the previous epoch hold at most the active balance. -/
-  signers : SignersWithinActive state
+  /-- The signers, the head fits and the epoch orbit fit that the supply bound reads. -/
+  supply : PqEpochSupplyInputs config checks budget step.epochOrbit state pq scale count bound
   /-- The rewards fit at the PQ cap. -/
   fit : RewardsFit preset config (capMaxAt preset fork).toNat budget start.scores
   /-- The chain's epochs are within the horizon at the PQ cap. -/
@@ -1697,11 +1705,6 @@ structure PqEpochOpen (config : Config) (checks : SignatureChecks) (start : RunS
   orbitRoom : (start.chainTop preset step epochs).supply +
     epochs * preset.epochIssuanceBeforeAltair budget + preset.epochIssuance budget +
     min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) < 2 ^ 63
-  /-- At the state after the scores, the orbit fits its issuance bound and its scaling. -/
-  head : ∀ scored, EpochTrace (EpochStage.action config checks) [.justification, .inactivity]
-      state scored →
-    OrbitHeadFit config scored pq count bound ∧ OrbitScaleFit scored pq scale ∧
-      BaseRewardRoom scored
   /-- The scaled rewards fit at the PQ cap. -/
   rewardsFit : preset.baseRewardCeiling (capMaxAt preset fork).toNat * 26 < 2 ^ 38 * 64 ∧
     preset.rewardsCeilingPq budget scale (capMaxAt preset fork).toNat < 2 ^ 64
@@ -1719,8 +1722,19 @@ def PqEpochOpenAt (config : Config) (checks : SignatureChecks) (start : RunStart
     (pq : .pq ≤ fork) : Prop :=
   ∃ scale count bound, PqEpochOpen config checks start step budget epochs state pq scale count bound
 
+/-- The open inputs of an epoch and the potential bound give `PqEpochSupplyOpenAt`: the inputs carry
+those of the supply bound. -/
+theorem PqEpochOpenAt.supplyOpen {config : Config} {checks : SignatureChecks} {start : RunStart}
+    {step : BlockStep} {budget epochs : Nat} {fork : Fork} {state : BeaconState preset fork}
+    {pq : .pq ≤ fork} (opened : PqEpochOpenAt config checks start step budget epochs state pq)
+    (potential : PqEpochPotentialOpenAt config checks budget step.epochOrbit state) :
+    PqEpochSupplyOpenAt config checks budget step.epochOrbit state :=
+  ⟨fun _ => by
+    obtain ⟨scale, count, bound, inputs⟩ := opened
+    exact ⟨scale, count, bound, inputs.supply⟩, potential⟩
+
 /-- From PQ, at the end of each epoch that a run of slots reaches, the open inputs of the epoch
-and the open PQ run supply bound hold. Before PQ nothing is assumed. -/
+and the open PQ run potential bound hold. Before PQ nothing is assumed. -/
 def PqEpochsOpen (config : Config) (checks : SignatureChecks) (start : RunStart)
     (step : BlockStep) (budget epochs : Nat) (forked : ForkedBeaconState preset) (n : Nat) :
     Prop :=
@@ -1728,7 +1742,7 @@ def PqEpochsOpen (config : Config) (checks : SignatureChecks) (start : RunStart)
     (reached.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
     ∀ cached, processSlot reached.state = .ok cached → ∀ pq : .pq ≤ reached.fork,
       PqEpochOpenAt config checks start step budget epochs cached pq ∧
-        PqEpochSupplyOpenAt config checks budget step.epochOrbit cached
+        PqEpochPotentialOpenAt config checks budget step.epochOrbit cached
 
 /-- The PQ inputs of the run at a state of a chain: the chain proves all but the open ones.
 
@@ -1761,7 +1775,7 @@ theorem PqRunInputs.of_chain {start : RunStart} {step : BlockStep}
       inRange := holds.sets.inRange
       nodup := holds.sets.nodup
       ring := holds.ring
-      head := opened.head
+      head := opened.supply.head
       rewardsFit := opened.rewardsFit
       movedRoom := opened.movedRoom }
 
@@ -1957,7 +1971,7 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
           cachedHolds.shaped cachedHolds.wellFormed cachedHolds.resolved
           (by omega) (by omega) (by rwa [processSlot_slot cachedOk])
           (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
-          opened.signers (draws boundary cached cachedOk) (fun before => cachedEpoch ▸ limit before)
+          opened.supply.signers (draws boundary cached cachedOk) (fun before => cachedEpoch ▸ limit before)
           scale count bound
           (fun _ => by
             rw [← cachedEpoch]

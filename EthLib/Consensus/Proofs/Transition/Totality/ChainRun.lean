@@ -183,7 +183,8 @@ private theorem advanceSlotsAcross_chain
         (draws steps below reached reachedOk).2, sized steps below reached reachedOk,
         pqOk steps below reached reachedOk,
         fun boundary cached cachedOk pq =>
-          pqEpochs steps below reached reachedOk boundary cached cachedOk pq⟩) limit
+          have opened := pqEpochs steps below reached reachedOk boundary cached cachedOk pq
+          ⟨opened.1, opened.1.supplyOpen opened.2⟩⟩) limit
 
 /-- Every slot advance within the epochs of a chain succeeds, from a state of the chain.
 
