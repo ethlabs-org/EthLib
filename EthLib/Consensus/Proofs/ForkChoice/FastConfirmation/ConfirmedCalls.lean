@@ -1360,6 +1360,10 @@ structure StepCtx {g : ForkedBeaconState preset}
   -- From PQ the near receivers' committee windows read, an open assumption on the run.
   windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n,
     ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit
+  -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
+  voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) limit
+  counts : .pq ≤ fork → ∀ parentRoot parent n callerHead source,
+    NearWindowCounts (e := e) parentRoot parent u n callerHead source limit
   admitted : BlocksAdmitted e 0 Δ limit
   half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100
   maxAligned : MaxEffectiveBalancesAligned preset
@@ -2052,7 +2056,8 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
     (UInt64.le_of_eq ctx.anchorSlot) ctx.positive ctx.minLookahead maxLookahead ctx.ring
     (fun w hw k low high => newlyActive w hw k low (high.trans hT)) ctx.ringWindow
     (Execution.activeVotersInHeadWindow_of_bls ctx.bls ctx.anchored ctx.start
-      (UInt64.le_of_eq ctx.anchorSlot) ctx.positive maxLookahead ctx.ring ctx.ringWindow)
+      (UInt64.le_of_eq ctx.anchorSlot) (fun _ => ctx.positive) (fun _ => maxLookahead)
+      (fun _ => by have := ctx.ring; omega) ctx.ringWindow)
   -- The member is viable at each time up to `T`, since every member is covered up to it.
   have viableAt : ∀ T', (e.world n).time ≤ T' → T' ≤ T →
       HonestHeadsCover (e := e) m (e.world n).time T' →
@@ -2090,7 +2095,9 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
   rcases Execution.honestHeadsCover_of_viableAt
       (room := ctx.room) (ringWindow := ctx.ringWindow)
       (nextReads := fun gloas => checkpointNextReads_of_reads ((ctx.forkChoiceReads gloas).mono hT))
-      (windowsRead := fun gloas => (ctx.windowsRead gloas _ _ _).mono hT) ctx.sync ctx.slots
+      (windowsRead := fun gloas => (ctx.windowsRead gloas _ _ _).mono hT)
+      (voterTotals := fun pq w hw j st hj => ctx.voterTotals pq w hw j st (hj.trans hT))
+      (counts := fun pq => (ctx.counts pq _ _ _ _ _).mono hT) ctx.sync ctx.slots
       ctx.minLookahead maxLookahead ctx.ring
       (fun v hv w hw n k le => ctx.admitted v hv w hw n k (le.trans hT)) ctx.half
       (fun v hv s c d a b early le => ctx.votes v hv s c d a b early (le.trans hT)) ctx.fits
