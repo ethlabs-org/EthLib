@@ -178,7 +178,13 @@ It holds every validator that the head state lists as active in that epoch.
 It is an open assumption on the run (PQ-FORK), vacuous before PQ. -/
 -- From PQ each slot reads its committees from its shuffling source, processed to its epoch's start.
 --
--- No theorem shows that this succeeds, or that it covers the active validators.
+-- The caller's read stays open under the hypotheses of EpochWindowCoverage.
+--
+-- The window starts at or after the anchor block's slot.
+--
+-- Take a PQ anchor after epoch zero, and the caller's head, head state and current-slot reads.
+--
+-- If they succeed at its initial boundary, the preceding epoch's window cannot read (PQ-FORK).
 def CallerEpochWindowsRead (time : ℕ) : Prop :=
   ∀ u ∈ J, ∀ k (hd : ForkChoiceNode) (headState : BeaconState preset fork) (epoch next : Epoch)
     (first last boundary : Slot), (e.world k).time ≤ time →
@@ -188,7 +194,7 @@ def CallerEpochWindowsRead (time : ℕ) : Prop :=
     -- The caller's current slot starts the epoch after the window's.
     addChecked epoch 1 = .ok next → computeStartSlotAtEpoch preset next = .ok boundary →
     computeStartSlotAtEpoch preset epoch = .ok first → subChecked boundary 1 = .ok last →
-    .pq ≤ fork → ∃ participants,
+    anchorBlock.slot ≤ first → .pq ≤ fork → ∃ participants,
       ((e.world k).state u).getCommitteesBetweenSlots config hd.root first last = .ok participants ∧
       ∀ v ∈ getActiveValidatorIndices headState epoch, v ∈ participants
 
@@ -306,6 +312,7 @@ private theorem duty_of_active {anchor : Store preset fork} {time : ℕ}
     (ringWindow : .pq ≤ fork → RingWindow preset)
     (windowsRead : CallerEpochWindowsRead (e := e) time)
     (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot = anchorState.slot)
+    (anchorBoundary : isStartSlotAtEpoch preset anchorBlock.slot = .ok true)
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     (registries : .glamsterdam ≤ fork → ∀ w ∈ J, ∀ k, (e.world k).time ≤ time →
       HeldRegistriesWithinLimit ((e.world k).state w))
@@ -376,8 +383,13 @@ private theorem duty_of_active {anchor : Store preset fork} {time : ℕ}
       ((e.world k).state u).getCommitteesBetweenSlots config hd.root first last =
         .ok participants ∧ v ∈ participants := by
     by_cases pq : .pq ≤ fork
-    · obtain ⟨participants, read, covered⟩ := windowsRead u caller k hd headState epoch next first
-        last boundary kBound headOk headStateOk slotOk nextOk boundaryOk firstOk lastOk pq
+    · -- The origin is at or after the anchor, and the anchor starts an epoch.
+      have anchorLe : anchorBlock.slot ≤ first :=
+        le_computeStartSlotAtEpoch_of_isStartSlotAtEpoch anchorBoundary
+          (forwardN.reachable.anchorSlot_le (UInt64.le_of_eq anchorSlot) originKnown)
+          (originEpoch ▸ firstOk)
+      obtain ⟨participants, read, covered⟩ := windowsRead u caller k hd headState epoch next first
+        last boundary kBound headOk headStateOk slotOk nextOk boundaryOk firstOk lastOk anchorLe pq
       exact ⟨participants, read, covered v activeAt⟩
     · have before := Nat.lt_of_not_le pq
       obtain ⟨participants, read⟩ := Store.getCommitteesBetweenSlots_exists (first := first) fit
@@ -651,7 +663,7 @@ theorem Execution.honestTargetVotes_signed_of_checked {anchor : Store preset for
   · obtain ⟨j, before, rest⟩ := signed
     exact ⟨j, by omega, rest⟩
   · obtain ⟨dutySlot, index, low, high, duty⟩ := duty_of_active anchored ringWindow windowsRead
-      start anchorSlot positive registries retained windows fit caller kBound
+      start anchorSlot anchorAtBoundary positive registries retained windows fit caller kBound
       (agree u caller u caller n k nBound kBound) originKnown originEpoch nextOk epochStartOk
       firstOk lastOk stateOk epochOk descends hdOk slotK hdDescends honest (active_of_justificationVoter active)
     have after : callSlot ≤ dutySlot := by
