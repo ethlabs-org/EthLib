@@ -140,12 +140,21 @@ The removals of different updates are disjoint, so a cap per key sums once. -/
 
 /-- An assumption on the runs from a source: each window voter falls by at most its `fallOf`.
 
-It reads every update input up to `high`, against the source's effective balance. -/
+It reads every update input up to `high`, and every state reached by `high + 1`.
+
+The fall is against the source's effective balance. -/
 def RunKeyFallUpTo (config : Config) (checks : SignatureChecks)
     (source : BeaconState preset fork) (high : ℕ) (fallOf : ValidatorIndex → ℕ) : Prop :=
-  ∀ update, UpdateInputUpTo config checks source update high →
+  ∀ later, (UpdateInputUpTo config checks source later high ∨
+      Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, later⟩) ∧
+        (getCurrentEpoch later).toNat ≤ high + 1) →
     ∀ v ∈ windowVoters source,
-      effectiveBalanceNat source v - effectiveBalanceNat update v ≤ fallOf v
+      effectiveBalanceNat source v - effectiveBalanceNat later v ≤ fallOf v
+
+/-- The part of a voter's fall cap that its stake at the source can pay. -/
+def fallCap (source : BeaconState preset fork) (fallOf : ValidatorIndex → ℕ)
+    (v : ValidatorIndex) : ℕ :=
+  min (fallOf v) (balanceAt source v.toNat)
 
 /-- Window voters weigh at the source at most their weight at an update plus their caps. -/
 theorem RunKeyFallUpTo.stake_le {config : Config} {checks : SignatureChecks}
@@ -154,17 +163,17 @@ theorem RunKeyFallUpTo.stake_le {config : Config} {checks : SignatureChecks}
     (input : UpdateInputUpTo config checks source update high)
     {S : Finset ValidatorIndex} (voters : S ⊆ windowVoters source) :
     stake (fun v => balanceAt source v.toNat) S ≤
-      stake (effectiveBalanceNat update) S + ∑ v ∈ S, fallOf v := by
-  unfold stake
+      stake (effectiveBalanceNat update) S + ∑ v ∈ S, fallCap source fallOf v := by
+  unfold stake fallCap
   rw [← Finset.sum_add_distrib]
   refine Finset.sum_le_sum fun v member => ?_
-  have cap := falls update input v (voters member)
+  have cap := falls update (.inl input) v (voters member)
   rw [← effectiveBalanceNat_eq_balanceAt]
   omega
 
 /-- One update up to the horizon, as `removed_carry_le`, with the fall capped per key.
 
-The removed voters pay their own caps. -/
+The removed voters pay their own caps, up to their stake at the source. -/
 theorem UpdateInputUpTo.removed_carry_keys_le {config : Config} {checks : SignatureChecks}
     (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (pq : .pq ≤ fork)
     {source update : BeaconState preset fork} {high : ℕ}
@@ -184,7 +193,7 @@ theorem UpdateInputUpTo.removed_carry_keys_le {config : Config} {checks : Signat
             (after.coreEntryBalance pq).toNat ≤
           (update.coreEntryBalance pq).toNat + churn +
             2 * departed (getCurrentEpoch update).toNat +
-            ∑ v ∈ S.filter (· ∉ written.core.data.toList), fallOf v := by
+            ∑ v ∈ S.filter (· ∉ written.core.data.toList), fallCap source fallOf v := by
   have kept := input
   obtain ⟨-, -, next, -, -, -, -, actionOk⟩ := kept
   have edge := EpochStage.action_cases.mp actionOk
@@ -319,15 +328,15 @@ theorem Step.coreUpdate_cases {config : Config} {checks : SignatureChecks} (pq :
 
 A state that a run from the source reaches by `high + 1` holds a core for its next epoch.
 
-Each voter of `K` it omits is in a set `R`, which the window's updates removed.
-
 `K` is a set of window voters in the source's core of `c + 1`.
 
-`R` weighs at the source at most the source's entry budget, the churns and twice the departed.
+The voters of `K` outside that core weigh at the source at most a bound.
 
-Each of its voters also pays its fall cap.
+The bound is the source's entry budget, the churns, twice the departed shares and their fall caps.
 
-The budget the state keeps counts against the bound, so the budgets telescope. -/
+The budget the state keeps counts against the bound, so the budgets telescope.
+
+A voter that comes back to the core leaves the set, and its stake pays its cap back. -/
 theorem Run.coreRemoved_carry_le {config : Config} {checks : SignatureChecks}
     (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (pq : .pq ≤ fork)
     {source : BeaconState preset fork} {last : ForkedBeaconState preset}
@@ -340,35 +349,35 @@ theorem Run.coreRemoved_carry_le {config : Config} {checks : SignatureChecks}
     (core : ∀ set, getAttestingSet source pq (getCurrentEpoch source + 1) = .ok set →
       ∀ v ∈ K, v ∈ set.core.data.toList)
     (within : (getCurrentEpoch last.state).toNat ≤ high + 1) :
-    ∃ (state : BeaconState preset fork) (R : Finset ValidatorIndex),
-      last = ⟨fork, state⟩ ∧ R ⊆ K ∧
-      (∀ set, getAttestingSet state pq (getCurrentEpoch state + 1) = .ok set →
-        ∀ v ∈ K, v ∉ set.core.data.toList → v ∈ R) ∧
-      stake (fun v => balanceAt source v.toNat) R + (state.coreEntryBalance pq).toNat ≤
-        (source.coreEntryBalance pq).toNat +
-          ((getCurrentEpoch state).toNat - (getCurrentEpoch source).toNat) * churn +
-          2 * ∑ i ∈ Finset.range
-              ((getCurrentEpoch state).toNat - (getCurrentEpoch source).toNat),
-            departed ((getCurrentEpoch source).toNat + i) +
-          ∑ v ∈ R, fallOf v := by
+    ∃ state : BeaconState preset fork, last = ⟨fork, state⟩ ∧
+      ∀ set, getAttestingSet state pq (getCurrentEpoch state + 1) = .ok set →
+        stake (fun v => balanceAt source v.toNat) (K.filter (· ∉ set.core.data.toList)) +
+            (state.coreEntryBalance pq).toNat ≤
+          (source.coreEntryBalance pq).toNat +
+            ((getCurrentEpoch state).toNat - (getCurrentEpoch source).toNat) * churn +
+            2 * ∑ i ∈ Finset.range
+                ((getCurrentEpoch state).toNat - (getCurrentEpoch source).toNat),
+              departed ((getCurrentEpoch source).toNat + i) +
+            ∑ v ∈ K.filter (· ∉ set.core.data.toList), fallCap source fallOf v := by
   induction run with
   | nil =>
-    refine ⟨source, ∅, rfl, Finset.empty_subset _,
-      fun set ok v member out => absurd (core set ok v member) out, ?_⟩
+    refine ⟨source, rfl, fun set ok => ?_⟩
+    have empty : K.filter (· ∉ set.core.data.toList) = ∅ :=
+      Finset.filter_false_of_mem fun v member out => out (core set ok v member)
+    rw [empty]
     simp [stake]
   | @snoc middle last pre step ih =>
     have up := UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le
-    obtain ⟨m, R, rfl, inside, covers, bound⟩ := ih (by omega)
+    obtain ⟨m, rfl, bound⟩ := ih (by omega)
     have low := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
     dsimp only at low
     obtain ⟨n, rfl, kept | crossed⟩ := Step.coreUpdate_cases pq step
     · -- The step keeps the epoch, the sets and the budget.
       obtain ⟨epochEq, sets, budget⟩ := kept
-      refine ⟨n, R, rfl, inside, fun set ok => covers set ?_, ?_⟩
-      · rw [← epochEq, ← sets]
-        exact ok
-      · rw [epochEq, budget]
-        exact bound
+      refine ⟨n, rfl, fun set ok => ?_⟩
+      rw [epochEq, sets] at ok
+      rw [epochEq, budget]
+      exact bound set ok
     · -- The step runs the update of `m`'s epoch.
       obtain ⟨slotRun, update, next, epochOk, head, updated, updateEpoch, headSets, headBudget,
         tailSets, tailBudget, nEpoch⟩ := crossed
@@ -386,35 +395,57 @@ theorem Run.coreRemoved_carry_le {config : Config} {checks : SignatureChecks}
         apply UInt64.toNat_inj.mp
         rw [UInt64.toNat_add, UInt64.toNat_add, UInt64.toNat_one,
           show (2 : UInt64).toNat = 2 from rfl, nEpoch, Nat.mod_eq_of_lt (by omega)]
-      -- The update reads the voters of `K` in its core and not yet in `R`.
-      let S := K.filter fun v => v ∉ R ∧ v ∈ previous.core.data.toList
+      refine ⟨n, rfl, fun set ok => ?_⟩
+      rw [tailSets, nNext, writtenOk] at ok
+      obtain rfl := Except.ok.inj ok
+      -- Out of the core before the update, or removed by it.
+      let R := K.filter (· ∉ previous.core.data.toList)
+      let S := K.filter (· ∈ previous.core.data.toList)
       let X := S.filter (· ∉ written.core.data.toList)
-      have spent : stake (fun v => balanceAt source v.toNat) X + (after.coreEntryBalance pq).toNat ≤
+      have before : stake (fun v => balanceAt source v.toNat) R +
+          (m.coreEntryBalance pq).toNat ≤
+          (source.coreEntryBalance pq).toNat +
+            ((getCurrentEpoch m).toNat - (getCurrentEpoch source).toNat) * churn +
+            2 * ∑ i ∈ Finset.range
+                ((getCurrentEpoch m).toNat - (getCurrentEpoch source).toNat),
+              departed ((getCurrentEpoch source).toNat + i) +
+            ∑ v ∈ R, fallCap source fallOf v :=
+        bound previous previousOk
+      have spent : stake (fun v => balanceAt source v.toNat) X +
+          (after.coreEntryBalance pq).toNat ≤
           (m.coreEntryBalance pq).toNat + churn + 2 * departed (getCurrentEpoch m).toNat +
-            ∑ v ∈ X, fallOf v :=
+            ∑ v ∈ X, fallCap source fallOf v :=
         removed S ((Finset.filter_subset _ _).trans voters)
-          fun v member => (Finset.mem_filter.mp member).2.2
-      have disjoint : Disjoint R X := Finset.disjoint_left.mpr fun v inR inX =>
-        (Finset.mem_filter.mp (Finset.mem_filter.mp inX).1).2.1 inR
-      refine ⟨n, R ∪ X, rfl,
-        Finset.union_subset inside ((Finset.filter_subset _ _).trans (Finset.filter_subset _ _)),
-        fun set ok v member out => ?_, ?_⟩
-      · rw [tailSets, nNext, writtenOk] at ok
-        obtain rfl := Except.ok.inj ok
-        by_cases inR : v ∈ R
-        · exact Finset.mem_union_left _ inR
-        · by_cases inPrevious : v ∈ previous.core.data.toList
-          · exact Finset.mem_union_right _ (Finset.mem_filter.mpr
-              ⟨Finset.mem_filter.mpr ⟨member, inR, inPrevious⟩, out⟩)
-          · exact absurd (covers previous previousOk v member inPrevious) inR
-      · have union := stake_union_le (w := fun v : ValidatorIndex => balanceAt source v.toNat) R X
-        have count : (getCurrentEpoch m).toNat + 1 - (getCurrentEpoch source).toNat =
-            (getCurrentEpoch m).toNat - (getCurrentEpoch source).toNat + 1 := by omega
-        have last : (getCurrentEpoch source).toNat +
-            ((getCurrentEpoch m).toNat - (getCurrentEpoch source).toNat) =
-            (getCurrentEpoch m).toNat := by omega
-        rw [Finset.sum_union disjoint, tailBudget, nEpoch, count, Finset.sum_range_succ, last,
-          Nat.succ_mul]
-        omega
+          fun v member => (Finset.mem_filter.mp member).2
+      have split : K.filter (· ∉ written.core.data.toList) =
+          R.filter (· ∉ written.core.data.toList) ∪ X := by
+        ext v
+        simp only [R, S, X, Finset.mem_union, Finset.mem_filter]
+        tauto
+      have disjoint : Disjoint (R.filter (· ∉ written.core.data.toList)) X :=
+        Finset.disjoint_left.mpr fun v inR inX =>
+          (Finset.mem_filter.mp (Finset.mem_filter.mp inR).1).2
+            (Finset.mem_filter.mp (Finset.mem_filter.mp inX).1).2
+      -- A voter of `R` back in the core pays its cap back from its stake.
+      have back : ∑ v ∈ R.filter (¬ · ∉ written.core.data.toList), fallCap source fallOf v ≤
+          stake (fun v => balanceAt source v.toNat)
+            (R.filter (¬ · ∉ written.core.data.toList)) :=
+        Finset.sum_le_sum fun v _ => Nat.min_le_right _ _
+      have stakeSplit := Finset.sum_filter_add_sum_filter_not R (· ∉ written.core.data.toList)
+        (fun v => balanceAt source v.toNat)
+      have capSplit := Finset.sum_filter_add_sum_filter_not R (· ∉ written.core.data.toList)
+        (fallCap source fallOf)
+      have union := stake_union_le (w := fun v : ValidatorIndex => balanceAt source v.toNat)
+        (R.filter (· ∉ written.core.data.toList)) X
+      have count : (getCurrentEpoch m).toNat + 1 - (getCurrentEpoch source).toNat =
+          (getCurrentEpoch m).toNat - (getCurrentEpoch source).toNat + 1 := by omega
+      have lastEpoch : (getCurrentEpoch source).toNat +
+          ((getCurrentEpoch m).toNat - (getCurrentEpoch source).toNat) =
+          (getCurrentEpoch m).toNat := by omega
+      rw [split, Finset.sum_union disjoint, tailBudget, nEpoch, count, Finset.sum_range_succ,
+        lastEpoch, Nat.succ_mul]
+      unfold stake at union before back spent ⊢
+      beta_reduce at union before back spent stakeSplit capSplit ⊢
+      omega
 
 end EthLib.Consensus.Models.Network
