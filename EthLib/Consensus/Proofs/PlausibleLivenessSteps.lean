@@ -246,6 +246,8 @@ theorem unslashed_of_honestRun {x w : ForkedBeaconState preset} {honest : Finset
     (w.state.validators.data[i.toNat]?).map (·.slashed) = some false := by
   -- The unslashed entry already exists at the start, and the registry only grows.
   have inside : i.toNat < w.state.validators.data.size := by
+    by_cases early : w.fork < .pq
+    · exact lt_size_of_mem_getActiveValidatorIndices (.of_lt early _) active
     refine Nat.lt_of_lt_of_le ?_ (registryGrows_of_chainSteps run.chainSteps)
     by_contra! h
     simp [Array.getElem?_eq_none h] at unslashed
