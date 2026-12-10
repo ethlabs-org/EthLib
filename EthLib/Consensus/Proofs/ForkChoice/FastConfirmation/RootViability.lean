@@ -6,6 +6,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.TargetVotes
 public import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.SourceWindowMargin
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.IncludedVotes
+import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreWindow
 import EthLib.Consensus.Proofs.ForkChoice.RealizedJustification
 import EthLib.Consensus.Proofs.ForkChoice.SiblingCap
 import EthLib.Consensus.Proofs.ForkChoice.StoreEntries
@@ -37,6 +38,30 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
   {genesisTimeMs : UInt64} {J : Set ValidatorIndex}
   {e : Execution (honestForkChoice config checks sources anchorState anchorBlock assignment
     genesisTimeMs) J}
+
+/-- A nonempty past window ends at the checked predecessor of the call slot. -/
+private theorem pastFfgWindow_of_lt {store : Store preset fork} {head : Root} {first slot : Slot}
+    {participants : Std.TreeSet ValidatorIndex} (started : first < slot)
+    (read : pastFfgParticipants store config head first slot = .ok participants) :
+    subChecked slot 1 = .ok (slot - 1) ∧
+      store.getCommitteesBetweenSlots config head first (slot - 1) = .ok participants := by
+  have one : (1 : Slot) ≤ slot := UInt64.le_iff_toNat_le.mpr (by
+    have := UInt64.lt_iff_toNat_lt.mp started
+    simp only [UInt64.toNat_one]; omega)
+  have ok : subChecked slot 1 = .ok (slot - 1) := by simp [subChecked, one]
+  refine ⟨ok, ?_⟩
+  by_cases pq : .pq ≤ fork <;>
+    simpa [pastFfgParticipants, pq, started, ok, Except.mapError, bind, Except.bind] using read
+
+private theorem active_of_justificationVoter {state : BeaconState preset fork} {epoch : Epoch}
+    {v : ValidatorIndex} (voter : v ∈ (justificationVoters state epoch).toFinset) :
+    v ∈ (getActiveValidatorIndices state epoch).toFinset := by
+  by_cases pq : .pq ≤ fork
+  · cases read : getAttestingSet state pq epoch with
+    | error _ => simp [justificationVoters, pq, read] at voter
+    | ok set => exact List.mem_toFinset.mpr ((mem_getActiveValidatorIndices_of_held pq read).mpr
+        (.inl (by simpa [justificationVoters, pq, read] using voter)))
+  · simpa [justificationVoters, pq] using voter
 
 /-- At every event at the given time, an up-to-date store of the caller reads a head. -/
 def CallerHeadAt (u : ValidatorIndex) (begin : ℕ) : Prop :=
@@ -91,10 +116,10 @@ def TargetIncluded (limit : ℕ) : Prop :=
     ((e.world q).state u).getHead config = .ok head →
     ((e.world q).state u).getPulledUpHeadState config head.root = .ok state →
     ((e.world q).state u).getCurrentTarget config head.root = .ok target →
-    getTotalActiveBalance state = .ok total →
+    (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total →
     ((e.world q).state u).getCurrentStoreEpoch config = .ok target.epoch →
     ((e.world n).state u).getCurrentStoreEpoch config = .ok target.epoch →
-    -- First difference: the quorum is honest voters with two thirds of the active balance.
+    -- First difference: the quorum is honest voters with two thirds of the FFG voter balance.
     --
     -- That balance is the one of the pulled-up head state.
     2 * total.toNat ≤ 3 * stake (fun v => balanceAt state v.toNat) voters →
@@ -102,7 +127,8 @@ def TargetIncluded (limit : ℕ) : Prop :=
     computeStartSlotAtEpoch preset next = .ok first →
     computeTimeAtSlotMs config genesisTimeMs first = .ok begin →
     -- Second difference: each of them sent a vote for the target, with any source.
-    (∀ v ∈ voters, v ∈ J ∧ SignsTarget e v target (begin.toNat - 1)) →
+    (∀ v ∈ voters, v ∈ J ∧ (.pq ≤ fork → v ∈ justificationVoters state target.epoch) ∧
+      SignsTarget e v target (begin.toNat - 1)) →
     ∀ w ∈ J, ∀ k current, (e.world k).time ≤ limit → (e.world n).time ≤ (e.world k).time →
       UpToDate config checks sources (e.world k).time ((e.world k).view w)
         ((e.world k).state w) →
@@ -189,14 +215,17 @@ private theorem active_eq_of_common_origin {anchor : Store preset fork}
       ⟨origin, .pending⟩ = .ok true)
     (otherDescends : ((e.world k).state w).isAncestor ⟨otherHead, .pending⟩
       ⟨origin, .pending⟩ = .ok true)
+    {finalState : BeaconState preset fork} (tailRun : RunKept otherState finalState)
     -- From PQ both states are at most one epoch after the origin's epoch.
     --
     -- So no epoch transition of either run writes the ring slot of the origin's epoch.
     (recent : .pq ≤ fork →
       (getCurrentEpoch countState).toNat ≤ (computeEpochAtSlot preset originBlock.slot).toNat + 1 ∧
-      (getCurrentEpoch otherState).toNat ≤ (computeEpochAtSlot preset originBlock.slot).toNat + 1) :
+      (getCurrentEpoch finalState).toNat ≤ (computeEpochAtSlot preset originBlock.slot).toNat + 1) :
     getActiveValidatorIndices countState (computeEpochAtSlot preset originBlock.slot) =
-      getActiveValidatorIndices otherState (computeEpochAtSlot preset originBlock.slot) := by
+      getActiveValidatorIndices finalState (computeEpochAtSlot preset originBlock.slot) ∧
+    ∀ pq : .pq ≤ fork, getAttestingSet countState pq (computeEpochAtSlot preset originBlock.slot) =
+      getAttestingSet finalState pq (computeEpochAtSlot preset originBlock.slot) := by
   have reached := e.reachable (fun a ha => (start a ha) ▸ Store.Reachable.anchor anchored) n u
     caller
   have reachedOther := e.reachable (fun a ha => (start a ha) ▸ Store.Reachable.anchor anchored)
@@ -237,10 +266,14 @@ private theorem active_eq_of_common_origin {anchor : Store preset fork}
       (getCurrentEpoch common).toNat + 1 := by
     simp only [getCurrentEpoch, originSlot]
     omega
-  exact ((run.trans pulled).activeIndices fixed fun pq =>
-      RingApart.of_window (ringWindow pq).1 (ringWindow pq).2 current (recent pq).1).1.trans
-    (otherRun.activeIndices fixed fun pq =>
-      RingApart.of_window (ringWindow pq).1 (ringWindow pq).2 current (recent pq).2).1.symm
+  have left := fun pq => RingApart.of_window (state := common) (other := countState)
+    (ringWindow pq).1 (ringWindow pq).2 current (recent pq).1
+  have right := fun pq => RingApart.of_window (state := common) (other := finalState)
+    (ringWindow pq).1 (ringWindow pq).2 current (recent pq).2
+  exact ⟨((run.trans pulled).activeIndices fixed left).1.trans
+    ((otherRun.trans tailRun).activeIndices fixed right).1.symm, fun pq =>
+    ((run.trans pulled).attesting pq _ (left pq)).trans
+      ((otherRun.trans tailRun).attesting pq _ (right pq)).symm⟩
 
 /-- A store read at a slot start reads each later slot start of the model's clock. -/
 private theorem slot_at_later_start (slots : 0 < config.SLOT_DURATION_MS)
@@ -317,14 +350,14 @@ private theorem duty_of_active {anchor : Store preset fork} {time : ℕ}
   have nextEpochNat := (addChecked_ok_iff.mp nextOk).2
   simp only [UInt64.toNat_one] at nextEpochNat
   have activeEq := active_eq_of_common_origin anchored ringWindow start anchorSlot caller caller
-    same originKnown otherKnown countRead headStateOk countDescends pendingDescends
+    same originKnown otherKnown countRead headStateOk countDescends pendingDescends (RunKept.refl _)
     (fun _ => by
       rw [boundaryEpoch] at headEpochLe
       rw [stateEpoch, originEpoch]
       constructor <;> omega)
   rw [originEpoch] at activeEq
   have activeAt : v ∈ getActiveValidatorIndices headState epoch := by
-    rw [← activeEq, ← stateEpoch]
+    rw [← activeEq.1, ← stateEpoch]
     exact List.mem_toFinset.mp active
   have firstNat := (computeStartSlotAtEpoch_ok_iff.mp firstOk).2
   have boundaryNat := (computeStartSlotAtEpoch_ok_iff.mp boundaryOk).2
@@ -489,7 +522,7 @@ private theorem signs_of_duty {anchor : Store preset fork} {Δ time : ℕ}
     simp [Execution.world_succ, vote.sends, World.apply]
   exact ⟨k + 1, by omega, _, sent, _, member, targetEq⟩
 
-/-- An accepted current-target test has active honest signers with two thirds of the active balance.
+/-- An accepted current-target test has active honest signers with two thirds of the FFG voter balance.
 
 Each votes for the target before the next epoch, unless two honest stores collide on a block.
 
@@ -535,9 +568,9 @@ theorem Execution.honestTargetVotes_signed_of_checked {anchor : Store preset for
     (rollover : CallerHeadAt (e := e) u begin.toNat) :
     (∃ (state : BeaconState preset fork) (total : Gwei) (voters : Finset ValidatorIndex),
       ((e.world n).state u).getPulledUpHeadState config head.root = .ok state ∧
-      getTotalActiveBalance state = .ok total ∧
+      (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total ∧
       2 * total.toNat + margin ≤ 3 * stake (fun v => balanceAt state v.toNat) voters ∧
-      ∀ v ∈ voters, v ∈ J ∧ v ∈ activeVoters state ∧ SignsTarget e v target (begin.toNat - 1)) ∨
+      ∀ v ∈ voters, v ∈ J ∧ v ∈ (justificationVoters state (getCurrentEpoch state)).toFinset ∧ SignsTarget e v target (begin.toNat - 1)) ∨
       HonestCollision (e := e) time := by
   rcases Store.blocks_agree_or_collision
       (fun i : ValidatorIndex × ℕ => (e.world i.2).state i.1)
@@ -553,8 +586,8 @@ theorem Execution.honestTargetVotes_signed_of_checked {anchor : Store preset for
   have positive := fit.positive
   refine .inl ?_
   obtain ⟨callSlot, callBegin, callSlotOk, callBeginOk, atCall⟩ := atSlotStart
-  obtain ⟨state, total, target', slot, epochStart, lastCall, participants, voters, stateOk,
-    totalOk, targetOk', slotOk, epochOk, epochStartOk, lastCallOk, participantsOk, targetRead,
+  obtain ⟨state, total, target', slot, epochStart, participants, voters, stateOk,
+    totalOk, targetOk', slotOk, epochOk, epochStartOk, participantsOk, targetRead,
     members, bound⟩ := quorum_of_current_target count justified
   rw [targetOk, Except.ok.injEq] at targetOk'
   subst target'
@@ -620,11 +653,13 @@ theorem Execution.honestTargetVotes_signed_of_checked {anchor : Store preset for
   · obtain ⟨dutySlot, index, low, high, duty⟩ := duty_of_active anchored ringWindow windowsRead
       start anchorSlot positive registries retained windows fit caller kBound
       (agree u caller u caller n k nBound kBound) originKnown originEpoch nextOk epochStartOk
-      firstOk lastOk stateOk epochOk descends hdOk slotK hdDescends honest active
-    have after := duty_after_call anchored start positive retained windows caller nBound headOk
-      callSlotOk (slotEpoch ▸ epochStartOk) lastCallOk participantsOk honest unseen
-      (by rw [← slotEpoch] at epochStartOk; exact low)
-      duty
+      firstOk lastOk stateOk epochOk descends hdOk slotK hdDescends honest (active_of_justificationVoter active)
+    have after : callSlot ≤ dutySlot := by
+      by_cases past : epochStart < callSlot
+      · obtain ⟨lastCallOk, window⟩ := pastFfgWindow_of_lt past participantsOk
+        exact duty_after_call anchored start positive retained windows caller nBound headOk
+          callSlotOk (slotEpoch ▸ epochStartOk) lastCallOk window honest unseen low duty
+      · exact UInt64.le_trans (UInt64.not_lt.mp past) low
     have highLt : dutySlot < first := UInt64.lt_iff_toNat_lt.mpr (by
       have := UInt64.le_iff_toNat_le.mp high
       have := UInt64.le_iff_toNat_le.mp firstPos
@@ -960,8 +995,8 @@ private theorem late_justified_not_in_call_epoch {anchor : Store preset fork} {�
   rcases quorum_of_no_conflicting_checkpoint (reservedN state0 anc fin target0 state0Ok target0Ok
       ancStored finRead finAnchor)
       check with targetOk |
-    ⟨state, total, target', slot', first, last, participants, voters, stateOk, totalOk, targetOk',
-      slotOk', targetEpochOk, firstOk, lastOk, participantsOk, read, members, large⟩
+    ⟨state, total, target', slot', first, participants, voters, stateOk, totalOk, targetOk',
+      slotOk', targetEpochOk, firstOk, participantsOk, read, members, large⟩
   · exact viaUnrealized targetOk
   have sameState := Except.ok.inj (stateOk.symm.trans state0Ok)
   have sameTarget := Except.ok.inj (targetOk'.symm.trans target0Ok)
@@ -990,8 +1025,12 @@ private theorem late_justified_not_in_call_epoch {anchor : Store preset fork} {�
     have epochSlot : data.target.epoch = computeEpochAtSlot preset callSlot' := by
       rw [dataTarget, cpEpoch]
     have lowSlot := boundary_le_of_duty duty' (by rw [epochSlot]; exact firstOk)
-    have after := duty_after_call anchorStore anchored positive (by omega) windows caller
-      callerBound headOk callSlotOk firstOk lastOk participantsOk honest unseen lowSlot assigned
+    have after : callSlot' ≤ data.slot := by
+      by_cases past : first < callSlot'
+      · obtain ⟨lastOk, window⟩ := pastFfgWindow_of_lt past participantsOk
+        exact duty_after_call anchorStore anchored positive (by omega) windows caller
+          callerBound headOk callSlotOk firstOk lastOk window honest unseen lowSlot assigned
+      · exact UInt64.le_trans (UInt64.not_lt.mp past) lowSlot
     exact close (viaDuty honest duty' dataTarget after dataBefore)
 
 /-- A late receiver's justified checkpoint is at or before the root's epoch.
@@ -1620,7 +1659,9 @@ private theorem late_current_receiver_source {anchor : Store preset fork} {Δ ti
       seedRead, seedVotes⟩ :=
     (included u caller q n qLe callerBound headQ pulled total target voters headQOk pulledOk
       targetOk totalOk (targetEpoch ▸ epochQ) (targetEpoch ▸ epochOk) (by omega) next boundary
-      begin nextOk' boundaryOk beginOk (fun v hv => ⟨(members v hv).1, (members v hv).2.2⟩)
+      begin nextOk' boundaryOk beginOk (fun v hv => ⟨(members v hv).1, fun _ => by
+        rw [targetEpoch, ← forwardQ.pulledUpHeadState_epoch positive epochQ pulledOk]
+        exact List.mem_toFinset.mp (members v hv).2.1, (members v hv).2.2⟩)
       w receiver k (computeEpochAtSlot preset current) receiverBound (by omega) ready
       receiverEpochOk (by omega) root target.epoch rootEpochK (UInt64.le_refl _) rootReadK
       (by rw [atTime]; exact covers)).resolve_right (e.not_honestCollision_of_agree agree)
@@ -1647,13 +1688,13 @@ private theorem late_current_receiver_source {anchor : Store preset fork} {Δ ti
     -- The count state is at the target epoch, and the state above the seed in the seed's epoch.
     have eq := active_eq_of_common_origin anchorStore ringWindow anchored anchorSlot caller
       receiver sameQK originHeldQ originHeldK pulledOk (Store.blockState_ok_iff.mpr stored)
-      originBelow (aboveOriginOf above) (fun _ => by
+      originBelow (aboveOriginOf above) (RunKept.refl _) (fun _ => by
         rw [epochPs, seedEpochEq, pulledEpoch, originEpochNat, targetEpoch]
         constructor <;> omega)
     rw [originEpochNat] at eq
-    have act := (members v member).2.1
-    simp only [activeVoters, List.mem_toFinset, pulledEpoch] at act
-    rw [← eq, targetEpoch]
+    have act := active_of_justificationVoter (members v member).2.1
+    simp only [List.mem_toFinset, pulledEpoch] at act
+    rw [← eq.1, targetEpoch]
     exact act
   -- A counted state above the seed weighs the voters at two thirds, unslashed.
   have quorum : ∀ (P : Root) (Ps W : BeaconState preset fork) (totalW : Gwei),
@@ -1662,7 +1703,9 @@ private theorem late_current_receiver_source {anchor : Store preset fork} {Δ ti
       CountedState ((e.world k).state w) config W →
       (W = Ps ∨ ∃ slot, processSlots config checks Ps slot = .ok W) →
       getCurrentEpoch W = getCurrentEpoch seedState →
-      getTotalActiveBalance W = .ok totalW →
+      (if pq : .pq ≤ fork then getTotalCoreBalance W pq else getTotalActiveBalance W) = .ok totalW →
+      (∀ pq : .pq ≤ fork, ∀ set, getAttestingSet W pq target.epoch = .ok set →
+        ∀ v ∈ voters, v ∈ set.core.data) ∧
       2 * totalW.toNat ≤ 3 * stake (fun v => balanceAt W v.toNat) voters ∧
         ∀ v ∈ voters, (slashedFlagAt W v.toNat).getD false = false := by
     intro P Ps W totalW stored above counted shape epochW totalWOk
@@ -1680,7 +1723,23 @@ private theorem late_current_receiver_source {anchor : Store preset fork} {Δ ti
       voters totalW total (fun v member => ⟨(members v member).2.1, clean v member⟩) totalWOk
       totalOk).resolve_right (e.not_honestCollision_of_agree agree)
     have reserveLe := quorumReserve_le_pinReserve config pulled anc fin
-    exact ⟨by omega, clean⟩
+    refine ⟨?_, by omega, clean⟩
+    intro pq set read v hv
+    have tailRun : RunKept Ps W := by
+      rcases shape with rfl | ⟨_, processed⟩
+      · exact RunKept.refl _
+      · exact runKept_processSlots processed
+    have pulledEpoch := forwardQ.pulledUpHeadState_epoch positive epochQ pulledOk
+    have eq := active_eq_of_common_origin anchorStore ringWindow anchored anchorSlot caller
+      receiver sameQK originHeldQ originHeldK pulledOk (Store.blockState_ok_iff.mpr stored)
+      originBelow (aboveOriginOf above) tailRun (fun _ => by
+        rw [epochWEq, pulledEpoch, originEpochNat, targetEpoch]
+        constructor <;> omega)
+    have sets := eq.2 pq
+    rw [originEpochNat] at sets
+    have atPulled := sets.trans read
+    rw [targetEpoch, ← pulledEpoch] at atPulled
+    simpa [justificationVoters, pq, atPulled] using (members v hv).2.1
   have sourceLower := fun tip source above read =>
     includedVotes_votingSource_ge reachedK sound anchorSlot positive window (by omega)
         seedHeld
