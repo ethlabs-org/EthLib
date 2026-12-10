@@ -157,6 +157,17 @@ def MultiAdversary.guess (g₁ : G₁) (adversary : MultiAdversary n G₁ G₂ M
 
 variable {F}
 
+omit [DecidableEq M] [DecidableEq G₁] [CommRing F] [SampleableType F] [AddCommGroup G₁]
+  [Module F G₁] [NeZero n] in
+/-- An oracle of the message part against `n` keys, read for key `i`, keeps the key part. -/
+private theorem map_toState_onMultiMsg {α : Type} (i : Fin n)
+    (step : StateT (Security.MultiState n F M) ProbComp α) (st : MultiState n F G₁ M) :
+    Prod.map id (MultiState.toState i) <$> onMultiMsg step st =
+      (fun z => (z.1, { st.toState i with msg := z.2 })) <$>
+        (Prod.map id (Security.MultiState.toState i) <$> step st.msg) := by
+  simp only [onMultiMsg, Functor.map_map]
+  rfl
+
 omit [NeZero n] [AddCommGroup G₁] [Module F G₁] in
 /-- Each oracle against `n` keys, read for key `i`, is the guess's oracle against key `i`. -/
 private theorem map_toState_multiImpl (g₂ : G₂) (a : F) (i : Fin n) (b : Fin n → F)
@@ -172,45 +183,25 @@ private theorem map_toState_multiImpl (g₂ : G₂) (a : F) (i : Fin n) (b : Fin
     rw [Functor.map_map]
     rfl
   · simp only [guessImpl, simulateQ_HasQuery_query]
-    change Prod.map id (MultiState.toState i) <$>
-        ((fun z => (z.1, { st with msg := z.2 })) <$>
-          ((fun z => (z.1, { st.msg with table := z.2.table, calls := z.2.calls })) <$>
-            hash g₂ m (⟨st.msg.table, [], st.msg.calls⟩ : Security.State F M))) =
-      (fun z => (z.1, { st.toState i with msg := z.2 })) <$>
-        hash g₂ m ⟨st.msg.table, (st.msg.signed.filter (·.1 = i)).map Prod.snd, st.msg.calls⟩
-    conv_rhs => rw [Security.hash_mk]
-    simp only [Functor.map_map]
+    change Prod.map id (MultiState.toState i) <$> onMultiMsg (multiHash g₂ m) st = _
+    rw [map_toState_onMultiMsg, Security.map_toState_multiHash]
     rfl
   · by_cases hj : j = i
     · subst hj
       simp only [guessImpl, ↓reduceIte, simulateQ_HasQuery_query]
       change Prod.map id (MultiState.toState j) <$>
-          ((fun z => (z.1, { st with msg := z.2 })) <$>
-            ((fun z => (Function.update b j a j • z.1,
-                { z.2 with signed := z.2.signed ++ [(j, m)] })) <$>
-              ((fun z => (z.1, { st.msg with table := z.2.table, calls := z.2.calls })) <$>
-                hash g₂ m (⟨st.msg.table, [], st.msg.calls⟩ : Security.State F M)))) =
-        (fun z => (z.1, { st.toState j with msg := z.2 })) <$>
-          ((fun z => (a • z.1, { z.2 with signed := z.2.signed ++ [m] })) <$>
-            hash g₂ m ⟨st.msg.table, (st.msg.signed.filter (·.1 = j)).map Prod.snd, st.msg.calls⟩)
-      conv_rhs => rw [Security.hash_mk]
-      simp only [Functor.map_map]
-      refine congrArg (· <$> _) (funext fun z => ?_)
-      simp [MultiState.toState, Security.MultiState.toState]
+          onMultiMsg (multiSign g₂ (Function.update b j a) (j, m)) st = _
+      rw [map_toState_onMultiMsg, Security.map_toState_multiSign_self, Function.update_self]
+      rfl
     · simp only [guessImpl, hj, ↓reduceIte, simulateQ_map, simulateQ_HasQuery_query, StateT.run_map]
       change Prod.map id (MultiState.toState i) <$>
-          ((fun z => (z.1, { st with msg := z.2 })) <$>
-            ((fun z => (Function.update b i a j • z.1,
-                { z.2 with signed := z.2.signed ++ [(j, m)] })) <$>
-              ((fun z => (z.1, { st.msg with table := z.2.table, calls := z.2.calls })) <$>
-                hash g₂ m (⟨st.msg.table, [], st.msg.calls⟩ : Security.State F M)))) =
+          onMultiMsg (multiSign g₂ (Function.update b i a) (j, m)) st =
         (fun p => (b j • p.1, p.2)) <$>
-          ((fun z => (z.1, { st.toState i with msg := z.2 })) <$>
-            hash g₂ m ⟨st.msg.table, (st.msg.signed.filter (·.1 = i)).map Prod.snd, st.msg.calls⟩)
-      conv_rhs => rw [Security.hash_mk]
+          ((fun z => (z.1, { st.toState i with msg := z.2 })) <$> hash g₂ m (st.msg.toState i))
+      rw [map_toState_onMultiMsg, Security.map_toState_multiSign_of_ne _ _ hj,
+        Function.update_of_ne hj]
       simp only [Functor.map_map]
-      refine congrArg (· <$> _) (funext fun z => ?_)
-      simp [MultiState.toState, Security.MultiState.toState, hj]
+      rfl
   · -- The key hash runs on the key part, which the reading for key `i` keeps.
     simp only [guessImpl, simulateQ_HasQuery_query]
     change Prod.map id (MultiState.toState i) <$>
