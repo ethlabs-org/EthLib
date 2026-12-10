@@ -316,15 +316,16 @@ theorem total_active_congr_atFork {f h : Fork} {s : BeaconState preset f}
     (epoch : getCurrentEpoch t = getCurrentEpoch s)
     (effective : ∀ i, i < s.validators.data.size →
       effectiveAt ⟨h, t⟩ i = effectiveAt ⟨f, s⟩ i)
-    -- From PQ the active indices read the attester records, which the second state keeps.
-    (records : ∀ (pq : .pq ≤ f) (pq' : .pq ≤ h), t.attesterRecords pq' = s.attesterRecords pq)
+    -- From PQ the active indices read the attesting set of the epoch, which the second state keeps.
+    (sets : ∀ (pq : .pq ≤ f) (pq' : .pq ≤ h),
+      getAttestingSet t pq' (getCurrentEpoch s) = getAttestingSet s pq (getCurrentEpoch s))
     (sameTest : Fork.pq ≤ h ↔ Fork.pq ≤ f := by first | exact Iff.rfl | decide) :
     getTotalActiveBalance t = getTotalActiveBalance s := by
   classical
   have checked := active.getActiveValidatorIndicesChecked_eq (UInt64.le_refl _)
-    (sameTest := sameTest) (records := records)
+    (sameTest := sameTest) (sets := sets)
   have targetIndices := active.getActiveValidatorIndices_eq (UInt64.le_refl _)
-    (sameTest := sameTest) (records := records)
+    (sameTest := sameTest) (sets := sets)
   unfold getTotalActiveBalance
   rw [epoch, checked]
   cases found : getActiveValidatorIndicesChecked s (getCurrentEpoch s) with
@@ -470,9 +471,15 @@ private theorem effectiveKept_deposit {f : Fork} {s t : BeaconState preset f}
   · exact effectiveKept_increase raised
   -- A registration of PQ data writes no validator.
   · have kept := effectiveKept_add add
-    rcases rest with rfl | ⟨_, _, -, rfl⟩
+    rcases rest with rfl | ⟨_, _, -, rfl⟩ | ⟨index, _, _, -, position, -, -, written⟩
     · exact kept
     · exact kept
+    -- An exit at once writes only the new validator, past every old index.
+    · obtain ⟨_, rfl⟩ := setValidator_ok written
+      intro i inside
+      rw [← kept i inside]
+      simp [effectiveAt, BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+        Array.getElem?_set, show index.toNat ≠ i by omega]
 
 private theorem effectiveKept_applyDeposit {f : Fork} {s t : BeaconState preset f}
     {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
