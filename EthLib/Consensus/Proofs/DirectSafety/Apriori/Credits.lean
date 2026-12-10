@@ -121,16 +121,16 @@ The rise is at least the numerator of the attestation.
 
 The keys must hold every attester.
 
-Each base reward that the attestation reads must be at most the key's own. -/
+Each attester reward that the attestation reads at its target must be at most the key's own. -/
 private theorem participation_gain {f : Fork} {s : BeaconState preset f} {total : Gwei}
-    {earned : List UInt64} {attesters : List ValidatorIndex}
+    {earned : List UInt64} {target : Epoch} {attesters : List ValidatorIndex}
     {participation : EpochParticipation preset f} {result : EpochParticipation preset f × Gwei}
     (distinct : (attesters.map UInt64.toNat).Nodup)
-    (computed : attesters.foldlM (addAttesterFlags s total earned) (participation, 0) =
+    (computed : attesters.foldlM (addAttesterFlags s total earned target) (participation, 0) =
       .ok result)
     (keys : Finset ValidatorIndex) (base : ValidatorIndex → Nat)
     (among : ∀ a ∈ attesters, a ∈ keys)
-    (based : ∀ a ∈ attesters, ∀ reward, getBaseReward s total a = .ok reward →
+    (based : ∀ a ∈ attesters, ∀ reward, attesterRewardAt s total a target = .ok reward →
       reward.toNat ≤ base a) :
     ∑ i ∈ keys, entryWeight (participation.data[i.toNat]?) * base i + result.2.toNat ≤
       ∑ i ∈ keys, entryWeight (result.1.data[i.toNat]?) * base i := by
@@ -227,11 +227,13 @@ private theorem attestation_flagPotential {f : Fork} {u u' : BeaconState preset 
     rw [slotEpoch]
     exact mem_getActiveValidatorIndices_of_getBeaconCommittee committeeOk inCommittee
   have reads (keys : Finset ValidatorIndex) (inKeys : ∀ a ∈ attesters, a ∈ keys)
-      (side : ∀ a ∈ keys, a ∈ previous ∨ a ∈ current) :
-      ∀ a ∈ attesters, ∀ reward, getBaseReward u total a = .ok reward → reward.toNat ≤ base a :=
-    -- Before PQ the base rewards read the total active balance.
+      (side : ∀ a ∈ keys, a ∈ previous ∨ a ∈ current) (target : Epoch) :
+      ∀ a ∈ attesters, ∀ reward, attesterRewardAt u total a target = .ok reward →
+        reward.toNat ≤ base a :=
+    -- Before PQ the attester rewards are the base rewards, which read the total active balance.
     fun a member reward rewardOk => based total a reward (side a (inKeys a member))
-      (getBaseRewardTotal_of_lt_pq beforePq ▸ totalOk) rewardOk
+      (getBaseRewardTotal_of_lt_pq beforePq ▸ totalOk)
+      (by rwa [attesterRewardAt_of_lt_pq beforePq] at rewardOk)
   simp only [flagPotential, altair, ↓reduceDIte, BeaconState.putBalance]
   by_cases chosen : (att.data.target.epoch == getCurrentEpoch u) = true
   · -- The attestation sets flags of the current epoch.
@@ -240,7 +242,7 @@ private theorem attestation_flagPotential {f : Fork} {u u' : BeaconState preset 
     have inKeys (a : ValidatorIndex) (member : a ∈ attesters) : a ∈ current :=
       currentActive a (target ▸ active a member)
     have gain := participation_gain distinct flagsOk current base inKeys
-      (reads current inKeys fun _ member => .inr member)
+      (reads current inKeys (fun _ member => .inr member) _)
     dsimp only at gain
     simp only [setEpochParticipation, chosen, ↓reduceIte]
     omega
@@ -251,7 +253,7 @@ private theorem attestation_flagPotential {f : Fork} {u u' : BeaconState preset 
     have inKeys (a : ValidatorIndex) (member : a ∈ attesters) : a ∈ previous :=
       previousActive a (target ▸ active a member)
     have gain := participation_gain distinct flagsOk previous base inKeys
-      (reads previous inKeys fun _ member => .inl member)
+      (reads previous inKeys (fun _ member => .inl member) _)
     dsimp only at gain
     simp only [setEpochParticipation, chosen, Bool.false_eq_true, ↓reduceIte]
     omega
@@ -736,7 +738,8 @@ private theorem step_credits_generic {r m l : ForkedBeaconState preset}
       intro i member
       rw [previousEq, currentEq] at member
       rcases Finset.mem_union.mp member with chosen | chosen <;>
-      · exact lt_size_of_mem_getActiveValidatorIndices (List.mem_toFinset.mp chosen)
+      · exact lt_size_of_mem_getActiveValidatorIndices (.of_lt rPre _)
+          (List.mem_toFinset.mp chosen)
     -- An attestation of the block reads the same activity, balances and total as `r`.
     have attest {u u' : BeaconState preset f} {att : Attestation preset f} {credit : Nat}
         (siteEffective : EffectiveKept before u) (siteActive : ActiveStep before u)

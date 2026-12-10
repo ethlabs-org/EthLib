@@ -341,9 +341,27 @@ theorem increment_pos (positive : preset.DivisorsPositive) :
 
 end Facts
 
+/-- From PQ, what the epoch of a run reads beyond the conditions of the run.
+
+- The rewards fit at the PQ cap, the horizon of the scores and the ceiling after the rewards. This
+  is an **open** premise: at the PQ cap of 8192 ETH, `RewardsFit`'s `flagNumerator` is
+  `6.21·10^19 > 2^64` at a budget of `2^57`, and it fits only up to about `42.8` million ETH of
+  budget. A base reward bound that reads the square root of the total would discharge it (r937).
+- The supply room with the orbit's issuance bound.
+- The PQ inputs of the epoch (`PqEpochInputs`). -/
+structure PqRunInputs (config : Config) (checks : SignatureChecks) (start : RunStart)
+    (budget epochs elapsed : Nat) (state : BeaconState preset fork) (pq : .pq ≤ fork)
+    (scale count bound : Nat) : Prop where
+  fit : RewardsFit preset config (capMaxAt preset fork).toNat budget start.scores
+  horizon : epochs ≤ preset.horizon config start.scores (capMaxAt preset fork).toNat
+  half : preset.rewardsCeiling budget (capMaxAt preset fork).toNat < 2 ^ 63
+  orbitRoom : start.supply + epochs * preset.epochIssuanceBeforeAltair budget +
+    preset.epochIssuance budget + orbitIssuance count bound < 2 ^ 63
+  epoch : PqEpochInputs config checks state pq (capMaxAt preset fork).toNat budget scale count bound
+
 /-- The epoch transition of a bounded run succeeds at every fork.
 
-The state is within the bounds of its epoch count. -/
+The state is within the bounds of its epoch count. From PQ it takes `PqRunInputs`. -/
 theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat]
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]
     {start : RunStart} {budget epochs lastEpoch elapsed : Nat}
@@ -371,11 +389,22 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
     (signers : SignersWithinActive state) (draws : EpochDrawsEnd config checks state)
     -- Before Altair, the epoch is within the epoch limit.
     (limit : fork < .altair → (getCurrentEpoch state).toNat ≤ preset.epochLimitBeforeAltair)
-    -- The run covers the rewards only before PQ: the cut of PQ-FORK.
-    --
-    -- From PQ no proved bound keeps them within 64 bits at the budget.
-    (early : fork < .pq) :
+    -- From PQ the epoch reads the PQ inputs, with an open rewards fit at the budget.
+    (scale count bound : Nat)
+    (pqRun : ∀ pq : .pq ≤ fork,
+      PqRunInputs config checks start budget epochs elapsed state pq scale count bound) :
     ∃ after, processEpoch config checks state = .ok after := by
+  -- From PQ the members of the sets are in the registry, and the ring holds the window.
+  have inRange0 : AttestingSetsInRange state := fun pq => (pqRun pq).epoch.inRange pq
+  have ring0 : RingHolds state (getCurrentEpoch state).toNat := fun pq => (pqRun pq).epoch.ring pq
+  -- The rewards fit at the cap of the fork, from the conditions before PQ and the inputs from PQ.
+  have fitFork : RewardsFit preset config (capMaxAt preset fork).toNat budget start.scores ∧
+      epochs ≤ preset.horizon config start.scores (capMaxAt preset fork).toNat ∧
+      preset.rewardsCeiling budget (capMaxAt preset fork).toNat < 2 ^ 63 := by
+    by_cases pq : .pq ≤ fork
+    · exact ⟨(pqRun pq).fit, (pqRun pq).horizon, (pqRun pq).half⟩
+    · have early := Nat.lt_of_not_le pq
+      exact ⟨conditions.fit fork early, conditions.horizon fork early, conditions.half fork early⟩
   have le := Nat.le_of_lt counted
   have summedLe := holds.effective_le conditions le
   have budgetLt := conditions.budget_lt
@@ -412,9 +441,8 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
   have rootsLe := holds.roots
   by_cases altair : Fork.altair ≤ fork
   · -- From Altair, the rewards fit at the bound on the scores one epoch on.
-    have short := Nat.lt_of_lt_of_le counted (conditions.horizon fork early)
-    have fitted := RewardsFit.of_lt_horizon (conditions.fit fork early)
-      (conditions.fit fork early).scorePenalty short
+    have short := Nat.lt_of_lt_of_le counted fitFork.2.1
+    have fitted := RewardsFit.of_lt_horizon fitFork.1 fitFork.1.scorePenalty short
     have scoreRoom := scores_lt_of_lt_horizon short
     by_cases electra : Fork.pectra ≤ fork
     · have capella : Fork.shapella ≤ fork := Nat.le_trans (by decide) electra
@@ -422,12 +450,13 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
         (le_max_left _ _).trans conditions.effectiveStart
       -- The total active balance and the balance of each flag read, within the active balance.
       obtain ⟨total, active, _, totalLe⟩ :=
-        getTotalActiveBalance_exists_ok_of_lt early within (by omega)
+        getTotalActiveBalance_exists_ok within (by omega) inRange0 ring0.held_current
       have totalBudget : total.toNat ≤ budget := by
         rcases totalLe with rfl | totalLe <;> omega
       choose indices listed inside using fun flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length =>
-        getUnslashedParticipatingIndices_exists_ok_of_lt early within altair
-          flagIndex.val.toUInt64 (Or.inl rfl) shaped.participationMatches
+        getUnslashedParticipatingIndices_exists_ok within altair
+          flagIndex.val.toUInt64 (Or.inl rfl) shaped.participationMatches inRange0
+          ring0.held_previous
       choose participatingBalance weighed _ using fun flagIndex =>
         getTotalBalance_exists_ok (inside flagIndex) (by omega)
       have supply : balanceSum state + pendingDepositSum state +
@@ -469,13 +498,46 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
           (lastEpoch + preset.MIN_SEED_LOOKAHEAD.toNat + 2) * preset.SLOTS_PER_EPOCH.toNat :=
         Nat.mul_le_mul_right _ (by omega)
       have loadRoom := conditions.loadRoom
+      have ptcFits : .glamsterdam ≤ fork →
+          (ptcSize preset fork).toNat * registryLoad state < 2 ^ 64 ∧
+          registryLoad state * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
+            preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64 := fun _ => ⟨Nat.lt_of_le_of_lt
+          (Nat.mul_le_mul (by unfold ptcSize; split <;> omega) loadLe) loadRoom.2.1,
+          Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ loadLe))
+            loadRoom.2.2⟩
       by_cases pq : Fork.pq ≤ fork
-      · -- The run covers the rewards only before PQ: the cut of PQ-FORK.
-        exact absurd pq (Nat.not_le_of_lt early)
+      · -- From PQ the supply room counts the orbit's issuance bound.
+        have inputs := pqRun pq
+        have supplyPq : balanceSum state + pendingDepositSum state +
+            preset.epochIssuance total.toNat + orbitIssuance count bound <
+            2 ^ 63 := by
+          have := holds.supply_le_of_le le
+          have := preset.epochIssuance_mono totalBudget
+          have := inputs.orbitRoom
+          omega
+        exact processEpoch_total_of_pq pq inputs.epoch conditions.positive
+          conditions.configPositive conditions.roots conditions.bands fitted fitFork.2.2
+          (fun validator => UInt64.le_iff_toNat_le.mp
+            (capBoundAt_le_capMaxAt conditions.caps fork validator))
+          conditions.lookahead last room (by omega) (by omega)
+          (loadLe.trans load.1) shaped.balancesMatch shaped.participationMatches
+          shaped.inactivityScoresMatch shaped.capped
+          summedLe tripled funded (holds.scores _)
+          scoreRoom active (fun flagIndex => ⟨indices flagIndex, listed flagIndex, weighed flagIndex⟩)
+          (fun flagIndex => (signers total active).2 altair flagIndex _ _ (listed flagIndex)
+            (weighed flagIndex))
+          supplyPq invariant.ordered invariant.settled
+          (ceiling := start.ceilingAt preset budget elapsed + 1) (by omega) (holds.queue electra)
+          (fun validator member set => (holds.exits validator member set).trans (Nat.le_succ _))
+          (by omega) conditions.minimum conditions.maximum exitCarried depositCarried
+          (shaped.inside electra) slashedFits slashedProduct halfway
+          (by have := holds.summaries capella; omega) (fun _ => conditions.slots)
+          conditions.caps (loadLe.trans load.2.2) ptcFits draws.proposers
       have beforePq : fork < .pq := Nat.lt_of_not_le pq
+      have early := beforePq
       exact processEpoch_total_of_electra electra beforePq conditions.positive
         conditions.configPositive
-        conditions.roots conditions.bands fitted (conditions.half fork early)
+        conditions.roots conditions.bands fitted fitFork.2.2
         (fun validator => UInt64.le_iff_toNat_le.mp
           (withdrawalMaxEffectiveBalance_le_capMaxAt conditions.caps fork validator))
         conditions.lookahead conditions.members last room (by omega) (by omega)
@@ -494,13 +556,11 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
         (by have := holds.summaries capella; omega) (fun _ => conditions.slots)
         conditions.caps (loadLe.trans load.2.2)
         (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ loadLe) loadRoom.1)
-        (fun _ => ⟨Nat.lt_of_le_of_lt
-          (Nat.mul_le_mul (by unfold ptcSize; split <;> omega) loadLe) loadRoom.2.1,
-          Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ loadLe))
-            loadRoom.2.2⟩)
-        (draws.keys altair) (fun before => draws.sync ⟨altair, before⟩) draws.proposers draws.ptc
+        ptcFits (draws.keys altair) (fun before => draws.sync ⟨altair, before⟩) draws.proposers
+        (fun gloas => draws.ptc ⟨gloas, beforePq⟩)
     · -- Before Electra, the cap of the draw is the cap of every validator.
       have before : fork < .pectra := Nat.lt_of_not_le electra
+      have early : fork < .pq := Nat.lt_trans before (by decide)
       have drawCapped := shaped.le_drawCap_of_lt_electra before
       have product := holds.product conditions shaped before le
       have loadRoom := conditions.loadRoom

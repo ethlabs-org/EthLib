@@ -350,7 +350,7 @@ private theorem step_recent {g x m n : ForkedBeaconState preset}
   have previous : getPreviousEpoch e.before.state = getPreviousEpoch m.state := by
     simp only [getPreviousEpoch, epoch]
   obtain ⟨-, -, -, -, -, -, -, -, toBefore, during, toEnd, -⟩ :=
-    step.balanceEvents_sites early holds caps.compounding replayed e member
+    step.balanceEvents_sites early holds caps replayed e member
   have mEarly : m.fork < .pq :=
     Nat.lt_trans (Nat.lt_of_le_of_lt step.chainStep.fork_le early) (by decide)
   obtain ⟨u, atM, vu⟩ := (pre.registryLifecycle mEarly).validators i v found

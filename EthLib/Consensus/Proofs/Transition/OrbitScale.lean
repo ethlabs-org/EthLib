@@ -20,9 +20,9 @@ From PQ, `scaleOrbitDeltas` multiplies each orbit validator's reward and penalty
 (#13/7557136901); ported from the ring model (accepted by a5f9 at aa6657bd7) at r648.
 
 - `scaleOrbitDeltas_ok`: the pass reads the previous epoch's set itself. With that read, an orbit
-  without duplicates, every orbit index inside both arrays, `K ≤ C`, and `d * C < 2^64` for each
-  orbit delta `d`, the pass succeeds. Each orbit entry becomes `d * C / K`, and every other entry
-  stays.
+  without duplicates, every orbit index inside both arrays, and `d * C < 2^64` for each orbit delta
+  `d`, the pass succeeds. Each orbit entry becomes `d * C / K`, and every other entry stays.
+  `scaleOrbitDeltas_ok_iff` gives the converse: the pass succeeds only under those conditions.
 - `fit_of_lt`: `C < 2^26` and `d < 2^38` give `d * C < 2^64`.
 - `length_le_of_nodup`: with distinct indices inside the registry, `C` is at most the registry
   size.
@@ -106,9 +106,8 @@ private theorem foldlM_rewrite {ε : Type}
 /-- From the premises of #13/7557060474 form 1, the orbit scaling of a flag succeeds.
 
 The orbit has no duplicates (L8, M5). Each orbit index is inside both arrays (lane E's
-`orbit ⊆ registered`, with arrays the size of the registry). `K ≤ C` (lane E's
-`orbit.length = min(ORBIT_SIZE, pool.length)` and `C = pool.length`). Each orbit delta times `C`
-fits 64 bits.
+`orbit ⊆ registered`, with arrays the size of the registry). Each orbit delta times `C` fits
+64 bits. `K` fits 64 bits by the bound of the orbit's list.
 
 Each orbit entry becomes `d * C / K`, and every other entry stays. -/
 theorem scaleOrbitDeltas_ok (state : BeaconState preset fork) (pq : .pq ≤ fork)
@@ -116,7 +115,6 @@ theorem scaleOrbitDeltas_ok (state : BeaconState preset fork) (pq : .pq ≤ fork
     (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
     (nodup : set.orbit.data.toList.Nodup)
     (inside : ∀ i ∈ set.orbit.data, i.toNat < rewards.size ∧ i.toNat < penalties.size)
-    (size : set.orbit.data.size ≤ set.orbitCandidateCount.toNat)
     (fits : ∀ i ∈ set.orbit.data,
       (rewards[i.toNat]!).toNat * set.orbitCandidateCount.toNat < 2 ^ 64 ∧
         (penalties[i.toNat]!).toNat * set.orbitCandidateCount.toNat < 2 ^ 64) :
@@ -130,9 +128,9 @@ theorem scaleOrbitDeltas_ok (state : BeaconState preset fork) (pq : .pq ≤ fork
       List.not_mem_nil, ↓reduceIte]
     congr 1
     congr 1 <;> apply Array.ext (by simp) <;> intro j _ _ <;> simp
-  -- A nonempty orbit has `0 < K ≤ C < 2^64`, so the division never fails.
+  -- A nonempty orbit has `0 < K < 2^64`, so the division never fails.
   have nonzero : 0 < set.orbit.data.size := Array.size_pos_iff.mpr empty
-  have below := set.orbitCandidateCount.toNat_lt
+  have below := Nat.lt_of_le_of_lt set.orbit.bound preset.ATTESTING_SET_LIMIT.toNat_lt
   have positive : set.orbit.data.size.toUInt64 ≠ 0 := by
     intro zero
     have := congrArg UInt64.toNat zero
@@ -361,6 +359,25 @@ theorem scaleOrbitDeltas_eq_of_ok (state : BeaconState preset fork) (pq : .pq �
 
 /-! ## The fit (#13 r574) -/
 
+
+/-- With the read of the previous epoch's set and an orbit without repeats, the scaling succeeds
+exactly when each orbit index is inside both arrays and each orbit delta times `C` fits 64 bits.
+
+The result is then each array with its orbit entries scaled. -/
+theorem scaleOrbitDeltas_ok_iff (state : BeaconState preset fork) (pq : .pq ≤ fork)
+    (set : AttestingSet preset) (rewards penalties : Array Gwei)
+    (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
+    (nodup : set.orbit.data.toList.Nodup) {out : Array Gwei × Array Gwei} :
+    scaleOrbitDeltas state pq (rewards, penalties) = .ok out ↔
+      out = (set.scaledAt rewards, set.scaledAt penalties) ∧
+        ∀ i ∈ set.orbit.data, i.toNat < rewards.size ∧ i.toNat < penalties.size ∧
+          (rewards[i.toNat]!).toNat * set.orbitCandidateCount.toNat < 2 ^ 64 ∧
+          (penalties[i.toNat]!).toNat * set.orbitCandidateCount.toNat < 2 ^ 64 := by
+  refine ⟨scaleOrbitDeltas_eq_of_ok state pq set rewards penalties read nodup, ?_⟩
+  rintro ⟨rfl, facts⟩
+  exact scaleOrbitDeltas_ok state pq set rewards penalties read nodup
+    (fun i member => ⟨(facts i member).1, (facts i member).2.1⟩)
+    fun i member => ⟨(facts i member).2.2.1, (facts i member).2.2.2⟩
 /-- `C < 2^26` and `d < 2^38` give `d * C < 2^64`, the fit of form 1 (r574). -/
 theorem fit_of_lt {d c : Nat} (small : d < 2 ^ 38) (count : c < 2 ^ 26) : d * c < 2 ^ 64 :=
   calc d * c < 2 ^ 38 * 2 ^ 26 := Nat.mul_lt_mul_of_lt_of_lt small count

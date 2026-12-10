@@ -202,7 +202,8 @@ theorem quorumDrift_le_quorumReserve
       (callEpoch.trans middleEpoch.symm) invM.balancesMatch invM.exitsOrdered
       (fun pq => absurd pq (Nat.not_le_of_lt early)) (.of_lt early _)
   -- Before PQ the ledger's base rewards read the total active balance, and sync rewards count.
-  -- Before PQ an attester's reward is its base reward, at either epoch.
+  --
+  -- An attester's reward is then its base reward, at either epoch.
   simp only [getBaseRewardTotal_of_lt_pq early, altair, early, and_self, ↓reduceIte,
     attesterRewardAt_of_lt_pq early, max_self] at creditedCard budget
   have blocksLe : (edge.append tailP).blockCount ≤
