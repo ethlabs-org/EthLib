@@ -249,15 +249,20 @@ theorem AttestingSetsWellFormed.orbit {state : BeaconState preset fork} (pq : .p
   exact wellFormed.inRange pq epoch set read i
     (perm.symm.subset (List.mem_append_right _ (Array.mem_toList_iff.mpr member)))
 
-/-- From PQ, what the orbit scaling of the previous set needs, for a bound `scale` on `C / K`.
+/-- From PQ, what the orbit scaling of an epoch's set needs, for a bound `scale` on `C / K`.
 
 The orbit is at most its candidates, fewer than `2^26` and at most `scale` times the orbit.
 -/
-def OrbitScaleFit (state : BeaconState preset fork) (pq : .pq ≤ fork) (scale : Nat) : Prop :=
-  ∀ set : AttestingSet preset, getAttestingSet state pq (getPreviousEpoch state) = .ok set →
+def OrbitScaleFitAt (state : BeaconState preset fork) (pq : .pq ≤ fork) (epoch : Epoch)
+    (scale : Nat) : Prop :=
+  ∀ set : AttestingSet preset, getAttestingSet state pq epoch = .ok set →
     set.orbit.data.size ≤ set.orbitCandidateCount.toNat ∧
       set.orbitCandidateCount.toNat < 2 ^ 26 ∧
       set.orbitCandidateCount.toNat ≤ scale * set.orbit.data.size
+
+/-- From PQ, the orbit scaling fit of the previous epoch's set, which the flag deltas scale by. -/
+def OrbitScaleFit (state : BeaconState preset fork) (pq : .pq ≤ fork) (scale : Nat) : Prop :=
+  OrbitScaleFitAt state pq (getPreviousEpoch state) scale
 
 /-- From PQ, a flag's deltas are scaled when each delta times 64 is below `2^38 · 64`.
 
