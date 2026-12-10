@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.ActiveKept
 public import EthLib.Consensus.Proofs.Transition.PaymentReleaseBlock
 public import EthLib.Consensus.Proofs.Transition.PaymentReleaseChain
 public import EthLib.Consensus.Proofs.Transition.PaymentReleaseInvariants
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 
 /-!
 # Proofs: runs of steps that pay the bid of a block
@@ -74,19 +75,64 @@ theorem PaymentFacts.upgradeToHeze {pre : BeaconState preset .glamsterdam}
       obtain rfl := upgradeToHeze_ok_iff.mp computed
       exact holds.queued⟩
 
-/-- The upgrade to PQ keeps the facts on the payments. -/
-theorem PaymentFacts.upgradeToPq {pre : BeaconState preset .hegota}
+/-- An output of a successful filter map is the image of one of its inputs. -/
+private theorem mem_of_filterMapM_ok {α β ε : Type} {f : α → Except ε (Option β)} :
+    ∀ {l : List α} {out : List β}, l.filterMapM f = .ok out →
+      ∀ y ∈ out, ∃ x ∈ l, f x = .ok (some y)
+  | [], out, mapped, y, member => by
+    simp only [List.filterMapM_nil, pure, Except.pure, Except.ok.injEq] at mapped
+    subst mapped
+    exact absurd member List.not_mem_nil
+  | x :: l, out, mapped, y, member => by
+    rw [List.filterMapM_cons, bind_ok_iff] at mapped
+    obtain ⟨image, first, mapped⟩ := mapped
+    cases image with
+    | none =>
+      obtain ⟨x', inside, ok⟩ := mem_of_filterMapM_ok mapped y member
+      exact ⟨x', List.mem_cons_of_mem _ inside, ok⟩
+    | some z =>
+      simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at mapped
+      obtain ⟨rest, tailOk, rfl⟩ := mapped
+      rcases List.mem_cons.mp member with rfl | member
+      · exact ⟨x, List.mem_cons_self, first⟩
+      · obtain ⟨x', inside, ok⟩ := mem_of_filterMapM_ok tailOk y member
+        exact ⟨x', List.mem_cons_of_mem _ inside, ok⟩
+
+/-- With a positive quorum, the upgrade to PQ keeps the facts on the payments.
+
+It queues the nonzero payments of unregistered builders that reached the quorum, which keeps each
+queued withdrawal positive. -/
+theorem PaymentFacts.upgradeToPq (positive : preset.PaymentQuorumPositive)
+    {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (holds : PaymentFacts pre (by decide))
     (computed : upgradeToPq config pre = .ok post) : PaymentFacts post (by decide) :=
-  ⟨BuilderDebtCovered.upgradeToPq holds.covered computed,
+  ⟨BuilderDebtCovered.upgradeToPq positive holds.covered computed,
     WeightedPaymentsFunded.upgradeToPq holds.funded computed,
     GenesisFirstHalfEmpty.upgradeToPq holds.genesis computed,
     ValuedBidAtLatestBlock.upgradeToPq holds.bidAt computed, by
-      -- The upgrade carries the queue of builder withdrawals.
-      obtain ⟨-, -, -, -, withdrawals, -⟩ := upgradeToPq_builderFields computed
-      unfold QueuedWithdrawalsFunded at *
-      rw [withdrawals]
-      exact holds.queued⟩
+      -- The queue is the old queue, then a withdrawal of each nonzero payment it adds.
+      obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged computed
+      obtain ⟨-, -, -, -, withdrawals, -⟩ := upgradeToPq_builderFields computed mergeOk
+      obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape mergeOk
+      unfold computeBuilderPendingWithdrawals at withdrawals
+      obtain ⟨_, -, rest⟩ := bind_ok_iff.mp withdrawals
+      obtain ⟨added, addedOk, done⟩ := bind_ok_iff.mp rest
+      simp only [pure, Except.pure, Except.ok.injEq] at done
+      intro pending member
+      rw [← done] at member
+      simp only [Array.toList_append, List.mem_append] at member
+      rcases member with old | new
+      · exact holds.queued pending old
+      obtain ⟨payment, -, ok⟩ := mem_of_filterMapM_ok addedOk pending new
+      by_cases zero : payment.withdrawal.amount = 0
+      · simp [zero, pure, Except.pure] at ok
+      simp only [zero, beq_iff_eq, ↓reduceIte, bind, Except.bind] at ok
+      split at ok
+      · cases ok
+      split at ok <;> simp only [pure, Except.pure, Except.ok.injEq] at ok
+      · cases ok
+        exact UInt64.pos_iff_ne_zero.mpr zero
+      · cases ok⟩
 
 /-- From Gloas, with a positive quorum, one slot keeps the facts on the payments. -/
 theorem PaymentFacts.advanceSlot (positive : preset.PaymentQuorumPositive)
