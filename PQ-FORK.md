@@ -14,9 +14,9 @@ It is `turnoverNext + orbitStakeAt c + orbitStakeAt (c + 1) + 2 · (opening + ch
 `turnoverNext` and `orbitStakeAt` are read exactly at the source.
 The rest are four named run reserves, read at the update inputs (`UpdateInputWithin`): `RunCoreOpeningWithin`, `RunCoreChurnWithin`, `RunCoreDepartedWithin` and `RunUpdateFallWithin`.
 They are assumptions, not proved bounds; whether the drift `fall` may stay one is with fradamt (#14/7573800352).
-`UpdateInputWithin` reaches the update inputs by `c + 2`, so the reserves of the `c .. c + 3` forms also cover the update at the end of `c + 2`, which only the `c .. c + 4` forms read.
+`UpdateInputWithin` reaches the update inputs by `c + 2`, so the `c .. c + 3` forms also assume their reserves at the update at the end of `c + 2`, which only the `c .. c + 4` forms read. This strengthens their premises against 081371656; no reader outside CoreWindow uses them. **Cross-family review pending (r890).**
 The core displacement of one update is at most its budget (`admitEntrants_displaced_le`, `updateCore_removed_left`), and slashed core voters fall under the departed stake.
-For MarginDrift (lane E): `Run.windowOmitted_le_nonExitOmitted` bounds the voters of `c` and `c + 1` (`windowVoters`) omitted from both sets of `e` and `e + 1`; `Run.coreOmitted_le` bounds the core of `c` outside a reached core by `coreTurnoverNext` plus two budgets; the `_four` forms (`nonExitOmittedFour`, `Run.coreOmitted_le_four`) reach `c + 4` with three budgets.
+For MarginDrift (lane E): `Run.windowOmitted_le_nonExitOmitted` bounds the voters of `c` and `c + 1` (`windowVoters`) omitted from both sets of `e` and `e + 1`; `Run.coreOmitted_le` bounds the core of `c` outside a reached core by `coreTurnoverNext` plus two budgets; the `_four` forms (`nonExitOmittedFour`, `Run.omitted_le_nonExitOmittedFour`, `Run.windowOmitted_le_nonExitOmittedFour`, `Run.coreOmitted_le_four`) reach `c + 4` with three budgets.
 MarginDrift's fall counts honest unslashed stake only, so a slashed non-honest voter needs no term (#14/7578436527).
 Readers check "the source's orbit stake ≤ x" once, at the source; the 16,777,216 ETH figure is that check at `ORBIT_SIZE × MAX_EFFECTIVE_BALANCE_PQ`.
 Whether the ring caps the orbit, adds a near-window reserve, or accepts this is with fradamt (pq-cl).
