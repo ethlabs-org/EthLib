@@ -2696,7 +2696,7 @@ private theorem reservedEvent_processPendingDeposits_cover {fork : Fork}
 /-- The epoch prefix keeps the slot, the consolidation and exit orders, and the exit delays.
 
 From PQ an exit outside the queue may sit closer to its withdrawable epoch, and the prefix also
-reads and keeps the exit laws.
+reads and keeps the pins of the exits.
 
 Its schedule is the six stages of the epoch prefix. -/
 theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork}
@@ -2708,7 +2708,7 @@ theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork}
       v.exitEpoch ≠ FAR_FUTURE_EPOCH →
         v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
           v.withdrawableEpoch.toNat ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v))
-    (laws : .pq ≤ fork → ExitLaws config s) :
+    (pinned : .pq ≤ fork → ExitPinned config s) :
     t.slot = s.slot ∧
       PendingConsolidationsOrdered config (getCurrentEpoch t).toNat t ∧ ExitsOrdered t ∧
         ∀ (i : Nat) (v : Validator), t.validators.data[i]? = some v →
@@ -2724,15 +2724,15 @@ theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork}
           v.exitEpoch ≠ FAR_FUTURE_EPOCH →
             v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
               v.withdrawableEpoch.toNat ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)) ∧
-          (.pq ≤ fork → ExitLaws config u)
-  have start : Q schedule s := ⟨fun _ member => member, rfl, ordered, exits, delay, laws⟩
+          (.pq ≤ fork → ExitPinned config u)
+  have start : Q schedule s := ⟨fun _ member => member, rfl, ordered, exits, delay, pinned⟩
   have finish := trace.induction_on Q start (fun k rest a b ok prior => by
     have edge := EpochStage.action_cases.mp ok
     have member := prior.1 k List.mem_cons_self
     refine ⟨fun j inside => prior.1 j (List.mem_cons_of_mem k inside),
       edge.slot_eq.trans prior.2.1, edge.pendingConsolidationsOrdered prior.2.2.1,
-      ?_, edge.exit_withdrawable_delay_of_laws prior.2.2.2.2.1 prior.2.2.2.2.2,
-      edge.exitLaws prior.2.2.2.2.2⟩
+      ?_, edge.exit_withdrawable_delay_of_pinned prior.2.2.2.2.1 prior.2.2.2.2.2,
+      edge.exitPinned prior.2.2.2.2.2⟩
     by_cases justification : k = .justification
     · subst k
       have registry := (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).1
