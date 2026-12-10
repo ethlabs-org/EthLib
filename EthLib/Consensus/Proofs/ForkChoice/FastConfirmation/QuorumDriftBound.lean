@@ -261,7 +261,7 @@ theorem quorumDrift_le_quorumReserve
           (Nat.add_le_add_left (Nat.mul_le_mul_right _ blocksLe) _)
         simp only [altair, early, and_self, syncSeats, ↓reduceDIte] at gain ⊢
         exact gain)
-      (capsKept early)
+      capsKept
     -- Before PQ the branch merges nothing.
     simpa only [(edge.append tailS).mergeGain_eq_zero early, Finset.sum_const_zero,
       Nat.add_zero] using bound

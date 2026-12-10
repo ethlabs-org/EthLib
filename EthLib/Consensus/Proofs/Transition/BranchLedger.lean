@@ -270,7 +270,9 @@ private structure Tally (a s : BeaconState preset fork) (n : ℕ)
   kept : ∀ (v : ValidatorIndex) validator, v ∉ conv →
     a.validators.data[v.toNat]? = some validator →
     ∃ later, s.validators.data[v.toNat]? = some later ∧
-      hasCompoundingWithdrawalCredential later = hasCompoundingWithdrawalCredential validator
+      hasCompoundingWithdrawalCredential later = hasCompoundingWithdrawalCredential validator ∧
+      withdrawalMaxEffectiveBalance preset fork later =
+        withdrawalMaxEffectiveBalance preset fork validator
   pcZero : ∀ v, v ∉ props → pc v = 0
   budget : ∑ v ∈ props, pc v ≤ credits + shares + ∑ v ∈ sl, effectiveAt ⟨fork, s⟩ v.toNat /
     (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat
@@ -309,7 +311,7 @@ private theorem Tally.start (a : BeaconState preset fork) (matched : BalancesMat
   down v _ := by simp
   up v := by simp
   converted v member := absurd member (Finset.notMem_empty v)
-  kept v validator _ found := ⟨validator, found, rfl⟩
+  kept v validator _ found := ⟨validator, found, rfl, rfl⟩
   pcZero _ _ := rfl
   budget := by simp
   potential _ _ _ _ _ _ := by simp
@@ -492,9 +494,9 @@ private theorem Tally.block {a s t : BeaconState preset fork} {engine : Executio
       omega
   · intro v validator notIn found
     simp only [Finset.mem_union, not_or] at notIn
-    obtain ⟨middle, middleFound, same⟩ := tally.kept v validator notIn.1 found
-    obtain ⟨later, laterFound, same'⟩ := ledger.kept v middle notIn.2 middleFound
-    exact ⟨later, laterFound, same'.trans same⟩
+    obtain ⟨middle, middleFound, same, cap⟩ := tally.kept v validator notIn.1 found
+    obtain ⟨later, laterFound, same', cap'⟩ := ledger.kept v middle notIn.2 middleFound
+    exact ⟨later, laterFound, same'.trans same, cap'.trans cap⟩
   · intro v notIn
     have notProps : v ∉ props := fun h => notIn (by split <;> simp [h])
     rw [tally.pcZero v notProps, Nat.zero_add]
@@ -664,7 +666,7 @@ Read at the last state of the run:
 
 - Off the debited validators, a balance falls by at most its slashing and sync penalties.
 - Withdrawals and conversions debit validators, at most the payload limits in each block.
-- Before PQ, off the debited validators, the largest effective balance stays.
+- Off the debited validators, the largest effective balance stays.
 - A balance rises by at most the sync rewards of the blocks and its other credits.
 - The other credits go only to the proposers and the recipients of deposits.
 - From Electra, a block credits no deposit to a balance.
@@ -673,7 +675,7 @@ Read at the last state of the run:
 - The whistleblower rewards are those of the validators slashed at the last state.
 - The bound also holds with only the validators slashed within the run.
 - Those validators were slashable at the first state, whose exits must be ordered.
-- Before PQ, a validator whose largest effective balance changed was converted.
+- A validator whose largest effective balance changed was converted.
 - A converted balance ends within the activation balance above its later credits.
 - Effective balances stay.
 
@@ -749,12 +751,10 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
             getCurrentEpoch x.state < validator.withdrawableEpoch) ∧
         ∑ v ∈ creditedKeys, pc v ≤ (∑ i ∈ positions with recent i, base i) + syncProposer +
           (∑ v ∈ slashedNow, effective v.toNat) / p.WHISTLEBLOWER_REWARD_QUOTIENT.toNat) ∧
-      -- Before PQ, a validator whose largest effective balance changed was converted.
+      -- A validator whose largest effective balance changed was converted.
       --
       -- A converted balance ends within the activation balance above its later credits.
-      --
-      -- From PQ a switch of a compounding validator raises its cap without a conversion.
-      (y.fork < .pq → ∀ v validator later, x.state.validators.data[v.toNat]? = some validator →
+      (∀ v validator later, x.state.validators.data[v.toNat]? = some validator →
         y.state.validators.data[v.toNat]? = some later →
         withdrawalMaxEffectiveBalance preset y.fork later ≠
           withdrawalMaxEffectiveBalance preset x.fork validator →
@@ -767,8 +767,8 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
           positions.filter (slashed ·) = ∅ then 0 else blocks) ∧
         depositKeys.card ≤ blockDeposits ∧
         (∀ v, v ∉ proposerKeys → pc v = 0) ∧ (∀ v, v ∉ depositKeys → deposit v = 0)) ∧
-      -- Before PQ, off the debited validators, the largest effective balance stays.
-      (y.fork < .pq → ∀ v validator, v ∉ debitedKeys →
+      -- Off the debited validators, the largest effective balance stays.
+      (∀ v validator, v ∉ debitedKeys →
         x.state.validators.data[v.toNat]? = some validator →
         ∃ later, y.state.validators.data[v.toNat]? = some later ∧
           withdrawalMaxEffectiveBalance preset y.fork later =
@@ -997,24 +997,19 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
       rw [far] at ordered
       exact UInt64.lt_of_lt_of_le below ordered
     · exact before
-  · intro early v validator later found foundB differ
-    have notPq : ¬Fork.pq ≤ F := Nat.not_le_of_lt early
+  · intro v validator later found foundB differ
     have member : v ∈ conv := by
       by_contra notConv
-      obtain ⟨later', found', same⟩ := tally.kept v validator notConv found
+      obtain ⟨later', found', -, cap⟩ := tally.kept v validator notConv found
       have : some later' = some later := found'.symm.trans foundB
       cases this
-      apply differ
-      simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, same, notPq,
-        decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+      exact differ cap
     have := tally.converted v member
     rw [syncEq v] at this
     exact this
-  · intro early v validator notIn found
-    have notPq : ¬Fork.pq ≤ F := Nat.not_le_of_lt early
-    obtain ⟨later, foundB, same⟩ := tally.kept v validator (fun h => notIn (tally.convSub h)) found
-    exact ⟨later, foundB, by
-      simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, same, notPq, decide_false,
-        Bool.false_and, Bool.false_eq_true, ↓reduceIte]⟩
+  · intro v validator notIn found
+    obtain ⟨later, foundB, -, cap⟩ :=
+      tally.kept v validator (fun h => notIn (tally.convSub h)) found
+    exact ⟨later, foundB, cap⟩
 
 end EthLib.Consensus

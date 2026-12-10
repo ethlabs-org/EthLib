@@ -1756,14 +1756,17 @@ Controls: `UpgradeControl.lean` and `SlotControl.lean` (`c88c982d`), constructed
 
 ### A PQ re-switch raises the cap without a recorded conversion
 
-**Closed by spec 51e7fd76f (r963).** A request from a compounding validator now leaves the state unchanged.
-The `Run.balanceCorrections_of_same_epoch` guard stays until its owner lifts it.
+**Closed by spec d1489dc92 / 51e7fd76f (r963, r990, r995; cross-family review pending, aea8).** A request from a compounding validator now leaves the state unchanged, and a switch only turns `0x01` credentials compounding, a recorded conversion.
+The `y.fork < .pq` guard of `Run.balanceCorrections_of_same_epoch` is lifted: both cap conclusions hold at every fork.
+For that, `BlockLedger.Ledger.kept` also keeps the cap off the converted validators: `withdrawalMaxEffectiveBalance preset fork later = withdrawalMaxEffectiveBalance preset fork validator`, next to the compounding test (a strengthening of a public structure, r995).
+This reverses r896, whose PQ arm of `ledger_processConsolidationRequest` let a compounding validator raise its cap with `conv = ∅`; the mirror removed that arm.
+Readers adapted proof-only: `BlockCredits`, `EffectiveFall`, `ExitCharges`, `EffectiveRise` and `QuorumDriftBound`.
 The counterexample below describes the earlier rule at `b002504af`.
 
 `Run.balanceCorrections_of_same_epoch` states two conclusions on the cap `withdrawalMaxEffectiveBalance`.
 The first says a validator whose cap changed was converted, so its balance ends within `MIN_ACTIVATION_BALANCE` above its later credits.
 The second says the cap stays off the debited validators.
-Both now take `y.fork < .pq`; the other conclusions keep every fork.
+Before r995 both took `y.fork < .pq`; now every conclusion keeps every fork.
 
 The property lost at PQ: a switch of a compounding validator raises its cap, and the ledger records no conversion.
 `switchToCompoundingValidator` takes its PQ arm and stores `MAX_EFFECTIVE_BALANCE_PQ` in credential bytes 1 and 2.
@@ -1773,7 +1776,7 @@ A `processConsolidationRequest` self-request in a minimal PQ state moves the cap
 The compounding bit stays true, the balance stays 2048 ETH, and the ledger has `conv = ∅`.
 So neither equal caps nor equal credentials holds off the converted validators from PQ.
 
-The two readers are pre-PQ and pass their guard: `QuorumDriftBound` passes `early`, and `EffectiveRise` passes `earlyF`.
+The two readers are pre-PQ; with the guard lifted they no longer pass `early` (`QuorumDriftBound`) or `earlyF` (`EffectiveRise`).
 
 ### Fork-aware totals in reward and churn readers
 
