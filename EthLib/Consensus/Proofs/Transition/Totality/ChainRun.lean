@@ -776,8 +776,8 @@ theorem PqBlockCharge.of_floor {fork : Fork} {forked : ForkedBeaconState preset}
 The chain's blocks charge the orbit within `orbitFloorBound` at the 8192 ETH cap, which
 `PqBlockCharge.of_floor` gives under the scenario assumption `TotalActiveFloor` (PQ-FORK r981).
 
-It covers PQ blocks and advances that reach no PQ epoch end: a PQ epoch end takes `PqEpochsOpen`,
-whose rewards fit at the PQ cap does not hold on mainnet (PQ-FORK r987). -/
+At a PQ epoch end `PqEpochsOpen` uses the square-root reward bound with zero slack.
+Its other epoch-end assumptions still apply (PQ-FORK r987). -/
 theorem processSlotsAcross_exists_ok_of_chain_pqMainnet {startEpoch blocks count : Nat}
     {spent : ChainSpend}
     {forked reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
