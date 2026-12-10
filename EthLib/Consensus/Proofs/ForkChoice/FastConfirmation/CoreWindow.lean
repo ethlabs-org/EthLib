@@ -290,4 +290,88 @@ theorem Run.activeIndices_next {config : Config} {checks : SignatureChecks}
   simp only [pq, ↓reduceDIte]
   rw [same]
 
+/-! ## Exits by a near epoch
+
+From PQ every exit that a step sets lands after the fixed epoch of its state, the current epoch
+plus `MAX_SEED_LOOKAHEAD` (`activeKept_of_chainSteps_of_pq`). So a source voter that a later state
+shows exited by a near epoch had that exit at the source, and the exit reserve counts it. -/
+
+/-- From PQ, a validator active at the source's epoch that a reached state shows exited by an
+epoch up to the source's fixed epoch had its exit at the source, after the source's epoch and by
+that epoch (r832 (c)). -/
+theorem Run.exit_of_exitedBy {config : Config} {checks : SignatureChecks}
+    {source state : BeaconState preset fork} (pq : .pq ≤ fork)
+    (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩) {v : ValidatorIndex}
+    {validator : Validator} (read : source.validators.data[v.toNat]? = some validator)
+    (active : isActiveValidator validator (getCurrentEpoch source) = true) {epoch : Epoch}
+    (later : getCurrentEpoch source ≤ epoch) (fixed : epoch ≤ activityFixedEpoch source)
+    (notFar : epoch ≠ FAR_FUTURE_EPOCH) (exited : exitedBy state epoch v = true) :
+    validator.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+      (getCurrentEpoch source).toNat < validator.exitEpoch.toNat ∧
+      validator.exitEpoch.toNat ≤ epoch.toNat := by
+  unfold isActiveValidator at active
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at active
+  obtain ⟨activated, current⟩ := active
+  have assigned : validator.activationEpoch ≠ FAR_FUTURE_EPOCH := fun far => by
+    rw [far] at activated
+    have := UInt64.le_iff_toNat_le.mp activated
+    have := UInt64.lt_iff_toNat_lt.mp current
+    have : validator.exitEpoch.toNat ≤ FAR_FUTURE_EPOCH.toNat :=
+      Nat.le_of_lt_succ (UInt64.toNat_lt _)
+    omega
+  obtain ⟨kept, found, sameActivation, -⟩ := Run.sourceValidator_kept pq run read assigned
+  -- The later state shows the validator inactive at the epoch, so the source does too.
+  have keptActivity := activeKept_of_chainSteps_of_pq run.chainSteps pq epoch fixed v.toNat
+  unfold exitedBy at exited
+  rw [found] at exited
+  have exitLe := of_decide_eq_true exited
+  have inactiveLater : isActiveAt state epoch v.toNat = false := by
+    simp only [isActiveAt, found, Option.map_some, Option.getD_some, isActiveValidator,
+      Bool.and_eq_false_iff, decide_eq_false_iff_not, UInt64.not_lt]
+    exact Or.inr exitLe
+  rw [inactiveLater] at keptActivity
+  simp only [isActiveAt, read, Option.map_some, Option.getD_some, isActiveValidator] at keptActivity
+  have activeE : validator.activationEpoch ≤ epoch := UInt64.le_trans activated later
+  simp only [activeE, decide_true, Bool.true_and] at keptActivity
+  have exitE : validator.exitEpoch.toNat ≤ epoch.toNat :=
+    Nat.le_of_not_lt fun lt => by
+      rw [decide_eq_true (UInt64.lt_iff_toNat_lt.mpr lt)] at keptActivity
+      cases keptActivity
+  have afterSource := UInt64.lt_iff_toNat_lt.mp current
+  refine ⟨fun far => notFar ?_, afterSource, exitE⟩
+  have top : epoch.toNat ≤ FAR_FUTURE_EPOCH.toNat := Nat.le_of_lt_succ (UInt64.toNat_lt _)
+  rw [far] at exitE
+  exact UInt64.toNat_inj.mp (Nat.le_antisymm top exitE)
+
+/-- From PQ, the source voters that a reached state shows exited by a near epoch weigh at most the
+exit reserve of the source over `epochs` epochs, written out here as `exitReserveWithin` of
+`ReceiverExits` defines it (r832 (c)).
+
+Each voter must hold a registry entry active at the source's epoch. -/
+theorem Run.stake_exitedBy_le {config : Config} {checks : SignatureChecks}
+    {source state : BeaconState preset fork} (pq : .pq ≤ fork)
+    (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩) {S : Finset ValidatorIndex}
+    (voters : S ⊆ sourceVoters source)
+    (active : ∀ v ∈ S, ∃ validator, source.validators.data[v.toNat]? = some validator ∧
+      isActiveValidator validator (getCurrentEpoch source) = true)
+    {epoch : Epoch} {epochs : ℕ} (later : getCurrentEpoch source ≤ epoch)
+    (fixed : epoch ≤ activityFixedEpoch source) (notFar : epoch ≠ FAR_FUTURE_EPOCH)
+    (within : epoch.toNat ≤ (getCurrentEpoch source).toNat + epochs) :
+    stake (fun v => balanceAt source v.toNat) (S.filter (exitedBy state epoch · = true)) ≤
+      stake (fun v => balanceAt source v.toNat)
+        {v ∈ sourceVoters source | (source.validators.data[v.toNat]?).any fun validator =>
+          validator.exitEpoch != FAR_FUTURE_EPOCH &&
+            decide ((getCurrentEpoch source).toNat < validator.exitEpoch.toNat) &&
+            decide (validator.exitEpoch.toNat ≤ (getCurrentEpoch source).toNat + epochs)} := by
+  apply Finset.sum_le_sum_of_subset
+  intro v member
+  obtain ⟨inS, exited⟩ := Finset.mem_filter.mp member
+  obtain ⟨validator, read, current⟩ := active v inS
+  obtain ⟨assigned, after, byEpoch⟩ :=
+    Run.exit_of_exitedBy pq run read current later fixed notFar exited
+  refine Finset.mem_filter.mpr ⟨voters inS, ?_⟩
+  simp only [read, Option.any_some, Bool.and_eq_true, bne_iff_ne, ne_eq, assigned,
+    not_false_eq_true, decide_eq_true_eq, true_and]
+  omega
+
 end EthLib.Consensus.Models.Network
