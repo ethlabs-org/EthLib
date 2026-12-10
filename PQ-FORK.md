@@ -3242,3 +3242,9 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
 - **Status: unbuilt on pq-ring 19700f1aa.** Every module this entry names stops at IntervalBounds :2114/:2165 (L6's ruled sites); their focused builds stubbed those two sites, so none counts as elaborated (r940). Cross-family review pending (r890).
 - `Apriori.Ceiling.slashing_step_count_le` and `Apriori.Whistleblower.slashing_credits_le` take `caps : CapOrder preset` in place of `compounding : MIN_ACTIVATION_BALANCE ≤ MAX_EFFECTIVE_BALANCE_ELECTRA` (form #14/7574126670), since `Step.balanceEvents_sites` takes `caps` (r611). Conclusions unchanged; every reader has `caps` in scope.
 - `Apriori.Ceiling.totalActive_exists` takes `inRange : AttestingSetsInRange s` and `held : AttestingSetHeld s (getCurrentEpoch s)` (form #14/7575539056): from PQ the active indices are the attesting set's members. Its reader, PinDriftBound/CreditBudgets, is before PQ and passes `.of_lt`.
+
+## The Apriori ledger reads the attesting sets in range and Heze eligibility
+
+- **Status: unbuilt on pq-ring 19700f1aa.** `Apriori.Contracts.Ledger` stops at IntervalBounds :2114/:2165 (L6's ruled sites); its focused build stubbed those two sites, so it does not count as elaborated (r940). Cross-family review pending (r890).
+- `initial_active_sum_le`, `initial_active_slack_le` and `initial_unslashed_debit_le` take `inRange : AttestingSetsInRange x.state` after `indexable` (form #14/7579682738): from PQ `mem_getActiveValidatorIndices_of_indexable` needs it.
+- `initial_active_exit_cutoff` and `Stop.inactive_charge_cutoff` take `registered : ∀ heze, x.fork < .pq → RegisteredValidatorsEligible x.state heze`: `Run.registryLifecycleTo` needs it, since the merge can raise an exited source's exit at PQ. A reader on a run from genesis passes `registeredEligible genesis`.
