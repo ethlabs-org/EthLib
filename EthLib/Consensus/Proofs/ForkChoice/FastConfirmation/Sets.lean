@@ -257,18 +257,14 @@ private theorem balanceAt_mod_of_aligned {balanceSource : BeaconState preset for
     balanceAt balanceSource index % 100 = 0 :=
   Nat.mod_eq_zero_of_dvd (dvd_balanceAt_of_aligned aligned (Nat.dvd_of_mod_eq_zero increment) _)
 
-/-- Lemmas 4 and 3 for a confirmed block, with any set `W` whose stake the store's weight covers.
-
-A validator weighs its effective balance in the source of balances. -/
-theorem lt_two_mul_honest_supportersOf_of_weighed {J : Set ValidatorIndex}
+/-- The threshold proof needs the equivocators of the actual range to lie in `W`. -/
+private theorem honest_supporters_of_weighed {J : Set ValidatorIndex}
     [DecidablePred (· ∈ J)] {W : Finset ValidatorIndex} {head root : Root}
     {balanceSource : BeaconState preset fork}
     {currentSlot firstSlot lastSlot startSlot : Slot} {block parentBlock : BeaconBlock preset fork}
     {proposerScore maximumSupport discount adversary : Gwei}
     -- The registry of the source of balances must stay within the limit of the preset.
     (within : balanceSource.RegistryWithinLimit)
-    -- From PQ the voters of fork choice must attest in the epoch of the source (r684).
-    (votersAttest : store.ForkChoiceVotersAttest config balanceSource)
     (slotOk : store.getCurrentSlot config = .ok currentSlot)
     (blockOk : store.block root = .ok block)
     (parentOk : store.block block.parentRoot = .ok parentBlock)
@@ -291,10 +287,6 @@ theorem lt_two_mul_honest_supportersOf_of_weighed {J : Set ValidatorIndex}
       (store.tallyVotes config balanceSource) root = .ok true)
     -- `W` must hold each supporter.
     (supportersIn : store.supportersOf config balanceSource ⟨root, .pending⟩ ⊆ W)
-    -- `W` must hold each active member of the committees of the range.
-    (membersIn : ∀ participants,
-      store.getCommitteesBetweenSlots config head startSlot lastSlot = .ok participants →
-        activeMembers balanceSource participants ⊆ W)
     -- The store's weight of the range must cover the stake of `W`.
     (weighed : ∀ weight,
       store.computeCommitteeWeightBetweenSlots config head balanceSource startSlot lastSlot =
@@ -316,7 +308,10 @@ theorem lt_two_mul_honest_supportersOf_of_weighed {J : Set ValidatorIndex}
     --
     -- Here β is the threshold of the configuration, in percent.
     (byzantine : ByzantineStakeAtMost (fun v => balanceAt balanceSource v.toNat) W J
-      config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat 100) :
+      config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat 100)
+    (equivocatorsIn : ∀ participants,
+      store.getCommitteesBetweenSlots config head startSlot lastSlot = .ok participants →
+        store.equivocatorsOf config balanceSource participants ⊆ W) :
     -- The committee weight since the parent, plus the boost, is the store's `Φ`.
     --
     -- The discount is taken off it, and is added to the other side so that nothing truncates.
@@ -340,10 +335,113 @@ theorem lt_two_mul_honest_supportersOf_of_weighed {J : Set ValidatorIndex}
     -- The supporters' stake is the store's votes for the node, at every fork.
     supportOk confirmed (stake_supportersOf within supportOk)
     equivocators supportersIn
-    ((equivocatorsOf_subset_activeMembers votersAttest).trans
-      (membersIn participants participantsOk))
+    (equivocatorsIn participants participantsOk)
     (weighed weight weightOk) whole disjoint_supportersOf_equivocatorsOf
     (fun v member => dishonest v (Finset.mem_filter.mp member).2) byzantine
+
+/-- Lemmas 4 and 3 for a confirmed block, with any set `W` whose stake the store's weight covers. -/
+theorem lt_two_mul_honest_supportersOf_of_weighed {J : Set ValidatorIndex}
+    [DecidablePred (· ∈ J)] {W : Finset ValidatorIndex} {head root : Root}
+    {balanceSource : BeaconState preset fork} {currentSlot firstSlot lastSlot startSlot : Slot}
+    {block parentBlock : BeaconBlock preset fork}
+    {proposerScore maximumSupport discount adversary : Gwei}
+    (within : balanceSource.RegistryWithinLimit)
+    (votersAttest : store.ForkChoiceVotersAttest config balanceSource)
+    (slotOk : store.getCurrentSlot config = .ok currentSlot)
+    (blockOk : store.block root = .ok block)
+    (parentOk : store.block block.parentRoot = .ok parentBlock)
+    (boostOk : computeProposerScore config balanceSource = .ok proposerScore)
+    (firstOk : addChecked parentBlock.slot 1 = .ok firstSlot)
+    (lastOk : subChecked currentSlot 1 = .ok lastSlot)
+    (maximumOk : store.computeCommitteeWeightBetweenSlots config head balanceSource firstSlot
+      lastSlot = .ok maximumSupport)
+    (discountOk : store.computeEmptySlotSupportDiscount config head balanceSource root =
+      .ok discount)
+    (adversaryOk : store.getAdversarialWeight config head balanceSource root = .ok adversary)
+    (rangeOk : store.computeAdversarialWeight config head balanceSource startSlot lastSlot =
+      .ok adversary)
+    (confirmed : store.isOneConfirmed config optimistic head balanceSource
+      (store.tallyVotes config balanceSource) root = .ok true)
+    (supportersIn : store.supportersOf config balanceSource ⟨root, .pending⟩ ⊆ W)
+    (membersIn : ∀ participants,
+      store.getCommitteesBetweenSlots config head startSlot lastSlot = .ok participants →
+        activeMembers balanceSource participants ⊆ W)
+    (weighed : ∀ weight, store.computeCommitteeWeightBetweenSlots config head balanceSource
+      startSlot lastSlot = .ok weight →
+      stake (fun v => balanceAt balanceSource v.toNat) W ≤ weight.toNat)
+    (aligned : EffectiveBalancesAligned balanceSource)
+    (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
+    (dishonest : ∀ v ∈ store.equivocatingIndices, v ∉ J)
+    (byzantine : ByzantineStakeAtMost (fun v => balanceAt balanceSource v.toNat) W J
+      config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat 100) :
+    maximumSupport.toNat + proposerScore.toNat <
+      discount.toNat + 2 * stake (fun v => balanceAt balanceSource v.toNat)
+        {v ∈ store.supportersOf config balanceSource ⟨root, .pending⟩ | v ∈ J} := by
+  apply honest_supporters_of_weighed within slotOk blockOk parentOk boostOk firstOk lastOk
+    maximumOk discountOk adversaryOk rangeOk confirmed supportersIn weighed aligned increment
+    dishonest byzantine
+  exact fun participants read => (equivocatorsOf_subset_activeMembers votersAttest).trans
+    (membersIn participants read)
+
+/-- Lemmas 4 and 3 of arXiv 2405.00549v4 on the members counted by this store. -/
+theorem lt_two_mul_honest_supportersOf_of_counted {J : Set ValidatorIndex}
+    [DecidablePred (· ∈ J)] {head root : Root} {balanceSource : BeaconState preset fork}
+    {currentSlot firstSlot lastSlot startSlot : Slot} {block parentBlock : BeaconBlock preset fork}
+    {participants : Std.TreeSet ValidatorIndex}
+    {proposerScore maximumSupport discount adversary : Gwei}
+    (within : balanceSource.RegistryWithinLimit)
+    (slotOk : store.getCurrentSlot config = .ok currentSlot)
+    (blockOk : store.block root = .ok block)
+    (parentOk : store.block block.parentRoot = .ok parentBlock)
+    (boostOk : computeProposerScore config balanceSource = .ok proposerScore)
+    (firstOk : addChecked parentBlock.slot 1 = .ok firstSlot)
+    (lastOk : subChecked currentSlot 1 = .ok lastSlot)
+    (maximumOk : store.computeCommitteeWeightBetweenSlots config head balanceSource firstSlot
+      lastSlot = .ok maximumSupport)
+    (discountOk : store.computeEmptySlotSupportDiscount config head balanceSource root =
+      .ok discount)
+    (adversaryOk : store.getAdversarialWeight config head balanceSource root = .ok adversary)
+    (rangeOk : store.computeAdversarialWeight config head balanceSource startSlot lastSlot =
+      .ok adversary)
+    (participantsOk : store.getCommitteesBetweenSlots config head startSlot lastSlot =
+      .ok participants)
+    (confirmed : store.isOneConfirmed config optimistic head balanceSource
+      (store.tallyVotes config balanceSource) root = .ok true)
+    (supportersIn : ∀ v ∈ store.supportersOf config balanceSource ⟨root, .pending⟩,
+      v ∈ participants)
+    (aligned : EffectiveBalancesAligned balanceSource)
+    (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
+    (dishonest : ∀ v ∈ store.equivocatingIndices, v ∉ J)
+    (byzantine : ByzantineStakeAtMost (fun v => balanceAt balanceSource v.toNat)
+      (store.countedMembers config balanceSource participants) J
+      config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat 100) :
+    maximumSupport.toNat + proposerScore.toNat <
+      discount.toNat + 2 * stake (fun v => balanceAt balanceSource v.toNat)
+        {v ∈ store.supportersOf config balanceSource ⟨root, .pending⟩ | v ∈ J} := by
+  refine honest_supporters_of_weighed within slotOk blockOk parentOk boostOk firstOk lastOk
+    maximumOk discountOk adversaryOk rangeOk confirmed ?_ ?_ aligned increment dishonest
+    byzantine ?_
+  · intro v member
+    refine mem_countedMembers.mpr ⟨supportersIn v member, ?_⟩
+    obtain ⟨balances, read, listed, -⟩ := mem_supportersOf member
+    rcases forkChoiceBalances_ok_cases read with ⟨early, rfl⟩ | ⟨pq, indices, ok, rfl⟩
+    · obtain ⟨val, held, -, active⟩ := mem_unslashedBalancesOf within listed
+      exact ⟨⟨val, held, fun _ => by simpa [isAttestingAtFork, early] using active⟩,
+        fun pq => (early pq).elim⟩
+    · obtain ⟨val, held, -, voter⟩ := mem_unslashedBalancesOf within listed
+      exact ⟨⟨val, held, fun early => (Nat.not_lt_of_le pq early).elim⟩,
+        fun _ => ⟨indices, ok, voter⟩⟩
+  · intro weight weightOk
+    apply stake_le_computeCommitteeWeightBetweenSlots_of_reads weightOk
+    intro v member
+    obtain ⟨inside, ⟨val, held, early⟩, voter⟩ := mem_countedMembers.mp member
+    refine ⟨fun _ ok => (Except.ok.inj (participantsOk.symm.trans ok)) ▸ inside,
+      val, held, early, fun pq indices read => ?_⟩
+    obtain ⟨_, ok, mem⟩ := voter pq
+    exact (Except.ok.inj (ok.symm.trans read)) ▸ mem
+  · intro found ok
+    obtain rfl := Except.ok.inj (participantsOk.symm.trans ok)
+    exact Finset.filter_subset _ _
 
 /-- Lemmas 4 and 3 for a confirmed block, with `W` the active members of the committees of a range.
 
