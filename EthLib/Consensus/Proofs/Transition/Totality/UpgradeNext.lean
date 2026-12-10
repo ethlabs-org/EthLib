@@ -161,7 +161,7 @@ theorem upgradeToPqMerged_exists_ok {pre : BeaconState preset .hegota}
         have hi : i < pre.validators.data.size := size ▸ ho
         -- PQ registration changes exit dates but keeps the merged effective balance.
         rw [upgradePqValidator_eq (each i hi ho)]
-        split <;> exact cap _ (Array.getElem_mem hi)) ring
+        split <;> exact cap pre.validators.data[i] (Array.getElem_mem hi)) ring
     have frame := upgradeAttestingSets_frame writtenOk
     have epoch : getCurrentEpoch written = getCurrentEpoch pre := by
       rw [frame]; simp only [getCurrentEpoch, slot]
