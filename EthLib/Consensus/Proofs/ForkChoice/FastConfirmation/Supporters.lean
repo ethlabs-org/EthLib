@@ -343,7 +343,7 @@ theorem not_isOneConfirmed_of_slot_eq_current
   --
   -- The support is the sum of the balances whose vote counts, and none counts.
   have zero : support.toNat = 0 := by
-    obtain ⟨balances, read⟩ := Store.forkChoiceBalances_ok_of_getAttestationScore supportOk
+    obtain ⟨balances, read⟩ := store.forkChoiceBalances_ok_of_getAttestationScore supportOk
     rw [store.getAttestationScore_toNat_eq_sum read supportOk]
     have uncounted : ∀ index, store.voteCountsFor ⟨root, .pending⟩ index = false := fun index =>
       Bool.eq_false_iff.mpr fun counts => UInt64.lt_irrefl _
