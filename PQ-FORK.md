@@ -3390,5 +3390,8 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
 - **New:** `size_slotCommitteeMembers_le_ceil`, `size_slotCommitteeMembers_le_of_attestingSet` and `size_slotCommitteeMembers_le_mainnet` (`Proofs/Transition/Totality/PtcWindow`). No existing statement changes.
 - From PQ the core and the orbit are shuffled together and cut by position, so the members of one slot's committees number at most `⌈(|core| + |orbit|) / SLOTS_PER_EPOCH⌉`, for any committee count.
 - On mainnet that is 256, from `CORE_SIZE + ORBIT_SIZE = 8192` over 32 slots.
-- **Premise:** the mainnet statement takes `|core| ≤ CORE_SIZE` and `|orbit| ≤ ORBIT_SIZE` as premises. The run invariants carry only the type bound `ATTESTING_SET_LIMIT`, and an update keeps a core of at most `max CORE_SIZE (core before)`. A run fact for those sizes is open.
+- **Premise:** the mainnet statement takes `|core| ≤ CORE_SIZE` and `|orbit| ≤ ORBIT_SIZE` as premises. They are a run fact: `AttestingSetsSized` and `Run.attestingSetsSized` (`Proofs/Transition/AttestingSetsSized`), proved by induction from the upgrade, and `size_slotCommitteeMembers_le_of_sized` gives 256 from them.
+  - The upgrade writes a core of at most `CORE_SIZE` entrants and an orbit of `min ORBIT_SIZE (pool size)`.
+  - An update keeps the core of the set before it, less the validators that left, and each entrant takes a free seat or replaces a member, so the new core is at most `max CORE_SIZE (core before)`. The orbit is redrawn at `ORBIT_SIZE` at most.
+  - Every other step keeps each set that it reads.
 - Form: #14, 7581124130.
