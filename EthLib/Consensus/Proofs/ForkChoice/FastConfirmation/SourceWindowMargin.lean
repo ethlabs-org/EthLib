@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.DutyWindows
 import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
 import EthLib.Consensus.Proofs.ForkChoice.HonestEquivocators
+import EthLib.Consensus.Proofs.ForkChoice.RingStore
 import EthLib.Consensus.Proofs.HonestAggregation
 import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
 
@@ -1274,6 +1275,193 @@ private theorem activeMembers_mono_of_window {store : Store preset fork} {head :
   obtain ⟨s, sLow, sHigh, rest⟩ := (Store.mem_getCommitteesBetweenSlots_iff readA v).mp inA
   exact Store.mem_activeMembers.mpr ⟨(Store.mem_getCommitteesBetweenSlots_iff readB v).mpr
     ⟨s, UInt64.le_trans low sLow, UInt64.le_trans sHigh high, rest⟩, active⟩
+
+/-- The orbits of two attesting sets and the core members of the second that the first lacks.
+
+This is the stake a later store can drop of the voters of a source whose sets are these. -/
+@[expose] public def orbitTurnover (source : BeaconState preset fork) (S T : AttestingSet preset) : ℕ :=
+  stake (fun v => balanceAt source v.toNat) S.orbit.data.toList.toFinset +
+    stake (fun v => balanceAt source v.toNat) T.orbit.data.toList.toFinset +
+    stake (fun v => balanceAt source v.toNat)
+      {v ∈ T.core.data.toList.toFinset | v ∉ S.core.data.toList}
+
+/-- A bound on `voterLoss` that reads only the source: from PQ, `orbitTurnover` of the sets of its
+epoch and the next, and 0 before PQ.
+
+It is 0 when a set read fails; `voterLoss_le_voterLossBound` shows that the reads succeed for a
+checkpoint state of a reachable store. A consumer charges `2 * voterLossBound source` to the
+caller's `shift` and recovers the uncharged surplus by `surplus_of_charged`. -/
+@[expose] public def voterLossBound (source : BeaconState preset fork) : ℕ :=
+  if pq : .pq ≤ fork then
+    match addChecked (getCurrentEpoch source) 1 with
+    | .ok next =>
+      match getAttestingSet source pq (getCurrentEpoch source), getAttestingSet source pq next with
+      | .ok S, .ok T => orbitTurnover source S T
+      | _, _ => 0
+    | .error _ => 0
+  else 0
+
+/-- **A charge on the shift gives the uncharged surplus.** A surplus with `2 · voterLoss` on its
+right, read at a shift that already holds `2 · B` with `voterLoss ≤ B`, implies the surplus with no
+charge at the shift without `2 · B`. -/
+public theorem surplus_of_charged {weight credit shift loss B : ℕ} (le : loss ≤ B)
+    (charged : weight + (shift + 2 * B) < credit + 2 * loss) : weight + shift < credit := by
+  omega
+
+/-- The stake of the source's voters of fork choice that one store counts and a later one does
+not.
+
+A store reads the voters of the source as the sets of its epoch and the next while it is on time,
+and as the core of its epoch once it is delayed (`getForkChoiceIndices`). So a later store counts
+no voter that an earlier one does not, and it drops voters only when the earlier store is on time
+and the later one delayed. Before PQ both read the unslashed active list, and none is dropped. -/
+@[expose] public def voterLoss (caller receiver : Store preset fork) (config : Config)
+    (source : BeaconState preset fork) : ℕ :=
+  stake (fun v => balanceAt source v.toNat)
+    {v ∈ (((caller.forkChoiceBalances config source).toOption.getD []).map (·.1)).toFinset |
+      v ∉ (((receiver.forkChoiceBalances config source).toOption.getD []).map (·.1)).toFinset}
+
+/-- Two stores that read the source's voters alike lose none between them. -/
+private theorem voterLoss_eq_zero_of_eq {caller receiver : Store preset fork}
+    {source : BeaconState preset fork}
+    (same : caller.forkChoiceBalances config source = receiver.forkChoiceBalances config source) :
+    voterLoss caller receiver config source = 0 := by
+  unfold voterLoss
+  rw [same, Finset.filter_not, Finset.filter_true_of_mem (fun _ member => member),
+    Finset.sdiff_self, stake_empty]
+
+/-- Before PQ no voter is lost: both stores read the unslashed active list. -/
+public theorem voterLoss_of_lt (before : fork < .pq) (caller receiver : Store preset fork)
+    (source : BeaconState preset fork) : voterLoss caller receiver config source = 0 :=
+  voterLoss_eq_zero_of_eq (by
+    rw [Store.forkChoiceBalances_of_lt _ before, Store.forkChoiceBalances_of_lt _ before])
+
+/-- From PQ two stores read the source's voters alike when both are on time or both are delayed.
+
+A store is delayed when the epoch after the source's is before its own. -/
+public theorem voterLoss_eq_zero_of_sameDelay {caller receiver : Store preset fork}
+    {source : BeaconState preset fork} {callerEpoch receiverEpoch next : Epoch}
+    (callerOk : caller.getCurrentStoreEpoch config = .ok callerEpoch)
+    (receiverOk : receiver.getCurrentStoreEpoch config = .ok receiverEpoch)
+    (nextOk : addChecked (getCurrentEpoch source) 1 = .ok next)
+    (same : next < callerEpoch ↔ next < receiverEpoch) :
+    voterLoss caller receiver config source = 0 := by
+  apply voterLoss_eq_zero_of_eq
+  by_cases pq : .pq ≤ fork
+  · by_cases delayed : next < callerEpoch
+    · simp only [Store.forkChoiceBalances, pq, ↓reduceDIte, Store.getForkChoiceIndices, nextOk,
+        callerOk, receiverOk, delayed, same.mp delayed, Except.mapError, bind, Except.bind,
+        ↓reduceIte]
+    · simp only [Store.forkChoiceBalances, pq, ↓reduceDIte, Store.getForkChoiceIndices, nextOk,
+        callerOk, receiverOk, delayed, mt same.mpr delayed, Except.mapError, bind, Except.bind,
+        ↓reduceIte]
+  · rw [Store.forkChoiceBalances_of_lt _ (Nat.lt_of_not_le pq),
+      Store.forkChoiceBalances_of_lt _ (Nat.lt_of_not_le pq)]
+
+/-- An index that names a held, unslashed validator of a list of voters is a voter of the state. -/
+private theorem mem_unslashedBalancesOf_some_of_found {state : BeaconState preset fork}
+    {indices : List ValidatorIndex} {v : ValidatorIndex} {validator : Validator}
+    (found : state.validators.data[v.toNat]? = some validator) (flag : validator.slashed = false)
+    (inIndices : v ∈ indices) :
+    v ∈ (unslashedBalancesOf state (some indices)).map (·.1) := by
+  have inside : v.toNat < state.validators.data.size := (Array.getElem?_eq_some_iff.mp found).1
+  simp only [List.mem_map, unslashedBalancesOf, List.mem_filterMap,
+    Option.ite_none_right_eq_some, Option.some.injEq, Prod.exists]
+  refine ⟨v, validator.effectiveBalance, ⟨validator, v.toNat,
+    List.mem_zipIdx_iff_getElem?.mpr (by simpa using found), ?_, ?_⟩, rfl⟩
+  · simp only [Option.map_some, Array.getD_eq_getD_getElem?, getElem?_markIndices, inside,
+      ↓reduceIte, Option.getD_some, flag, Bool.not_false, Bool.and_true, List.any_eq_true,
+      beq_iff_eq]
+    exact ⟨v, inIndices, rfl⟩
+  · simp [Nat.toUInt64_eq, UInt64.ofNat_toNat]
+
+/-- From PQ a later store loses at most two orbits and the core's turnover of the source's voters.
+
+The source holds the attesting sets of its epoch `S` and the next `T`. A lost voter is a voter of
+the earlier store, on time, so a member of `S` or `T`; and not one of the later store, delayed,
+so not in the core of `S`. So it is in the orbit of `S`, in the orbit of `T`, or a core member of
+`T` that the core of `S` lacks. -/
+public theorem voterLoss_le (pq : .pq ≤ fork) {caller receiver : Store preset fork}
+    {source : BeaconState preset fork} (within : source.RegistryWithinLimit)
+    {callerEpoch receiverEpoch next : Epoch}
+    (callerOk : caller.getCurrentStoreEpoch config = .ok callerEpoch)
+    (receiverOk : receiver.getCurrentStoreEpoch config = .ok receiverEpoch)
+    -- The later store is not earlier than the first.
+    (later : callerEpoch ≤ receiverEpoch)
+    (nextOk : addChecked (getCurrentEpoch source) 1 = .ok next)
+    {S T : AttestingSet preset}
+    (currentSet : getAttestingSet source pq (getCurrentEpoch source) = .ok S)
+    (nextSet : getAttestingSet source pq next = .ok T) :
+    voterLoss caller receiver config source ≤ orbitTurnover source S T := by
+  classical
+  unfold orbitTurnover
+  -- Unless the earlier store is on time and the later one delayed, none is lost.
+  by_cases same : next < callerEpoch ↔ next < receiverEpoch
+  · rw [voterLoss_eq_zero_of_sameDelay callerOk receiverOk nextOk same]
+    exact Nat.zero_le _
+  have onTime : ¬ next < callerEpoch := fun delayed =>
+    same ⟨fun _ => UInt64.lt_of_lt_of_le delayed later, fun _ => delayed⟩
+  have delayed : next < receiverEpoch := by
+    by_contra notDelayed
+    exact same ⟨fun h => absurd h onTime, fun h => absurd h notDelayed⟩
+  -- The earlier store reads the sets of the epoch and the next; the later one the core.
+  have callerRead : caller.forkChoiceBalances config source = .ok (unslashedBalancesOf source
+      (some (S.members ++ T.members).mergeSort.eraseDups)) := by
+    simp only [Store.forkChoiceBalances, pq, ↓reduceDIte, Store.getForkChoiceIndices, nextOk,
+      callerOk, onTime, getActiveValidatorIndicesChecked, currentSet, nextSet, Except.mapError,
+      bind, Except.bind, ↓reduceIte, pure, Except.pure]
+  have receiverRead : receiver.forkChoiceBalances config source =
+      .ok (unslashedBalancesOf source (some S.core.data.toList)) := by
+    simp only [Store.forkChoiceBalances, pq, ↓reduceDIte, Store.getForkChoiceIndices, nextOk,
+      receiverOk, delayed, currentSet, Except.mapError, bind, Except.bind, ↓reduceIte, pure,
+      Except.pure]
+  unfold voterLoss
+  rw [callerRead, receiverRead]
+  simp only [Except.toOption, Option.getD_some]
+  refine (stake_mono fun v member => ?_).trans
+    ((stake_union_le _ _).trans (Nat.add_le_add_right (stake_union_le _ _) _))
+  obtain ⟨voter, notReceiver⟩ := Finset.mem_filter.mp member
+  obtain ⟨validator, found, flag, inIndices⟩ :=
+    Store.mem_unslashedBalancesOf within (List.mem_toFinset.mp voter)
+  -- A core member of `S` would be a voter of the later store too.
+  have notCore : v ∉ S.core.data.toList := fun inCore => notReceiver
+    (List.mem_toFinset.mpr (mem_unslashedBalancesOf_some_of_found found flag inCore))
+  simp only [List.mem_eraseDups, List.mem_mergeSort, List.mem_append, AttestingSet.members]
+    at inIndices
+  simp only [Finset.mem_union, List.mem_toFinset, Finset.mem_filter]
+  rcases inIndices with (core | orbit) | (core | orbit)
+  · exact absurd core notCore
+  · exact .inl (.inl orbit)
+  · exact .inr ⟨core, notCore⟩
+  · exact .inl (.inr orbit)
+
+/-- **From PQ the reads succeed for a checkpoint state of a reachable store, so the bound holds.**
+
+The source holds the window of its epoch (`ringHolds_of_checkpointState`), so the sets of its epoch
+and the next read, and a later store loses at most `voterLossBound source`. -/
+public theorem voterLoss_le_voterLossBound (window : RingWindow preset)
+    {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
+    {store caller receiver : Store preset fork}
+    (reachable : Store.Reachable config anchorState anchorBlock store)
+    (anchor : RingHolds anchorState (getCurrentEpoch anchorState).toNat)
+    {checkpoint : Checkpoint} {source : BeaconState preset fork}
+    (sourceOk : store.checkpointState checkpoint = .ok source)
+    (within : source.RegistryWithinLimit) {callerEpoch receiverEpoch next : Epoch}
+    (callerOk : caller.getCurrentStoreEpoch config = .ok callerEpoch)
+    (receiverOk : receiver.getCurrentStoreEpoch config = .ok receiverEpoch)
+    (later : callerEpoch ≤ receiverEpoch)
+    (nextOk : addChecked (getCurrentEpoch source) 1 = .ok next) :
+    voterLoss caller receiver config source ≤ voterLossBound source := by
+  by_cases pq : .pq ≤ fork
+  · obtain ⟨S, currentSet⟩ :=
+      (reachable.ringHolds_of_checkpointState window anchor
+        (Store.checkpointState_ok_iff.mp sourceOk)).held_current pq
+    obtain ⟨T, nextSet⟩ :=
+      reachable.attestingSetHeld_next_of_checkpointState window anchor sourceOk nextOk pq
+    have bound := voterLoss_le pq within callerOk receiverOk later nextOk currentSet nextSet
+    simpa only [voterLossBound, pq, ↓reduceDIte, nextOk, currentSet, nextSet] using bound
+  · rw [voterLoss_of_lt (Nat.lt_of_not_le pq)]
+    exact Nat.zero_le _
 
 open Serialization.Ssz SszType
 
@@ -3057,7 +3245,11 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
               []).map (·.1)).toFinset
             then balanceAt source v.toNat else 0)
             {v ∈ ((e.world k).state w).parentVotersOf config source participants block parent |
-              v ∈ J}) ∨
+              v ∈ J} +
+          -- From PQ the receiver may count fewer of the source's voters than the caller does.
+          --
+          -- Their stake, at most two orbits and the core's turnover (`voterLoss_le`), is charged.
+          2 * voterLoss ((e.world n).state u) ((e.world k).state w) config source) ∨
       HonestCollision (e := e) time ∨ HistoricalDirectSafetyEvidence (e := e) pre time := by
   classical
   set callerStore := (e.world n).state u
@@ -3464,7 +3656,7 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
         forkChoiceVoter_of_counted validatorFound unslashedV activeV.1 activeV.2
       simp only [read, Except.toOption, Option.getD_some]
       exact listed]
-  exact surplus
+  omega
 
 /-- A caller's guarded margin for a block gives a receiver its own source surplus.
 
@@ -3614,7 +3806,8 @@ public theorem Execution.source_surplus_or_historical_evidence [DecidablePred (�
     (fun gloas => absurd gloas (Nat.not_le_of_lt preGloas)) (fun pq => (notPq pq).elim)
     (fun pq => (notPq pq).elim) (fun pq => (notPq pq).elim) (fun pq => (notPq pq).elim)
     (fun pq => (notPq pq).elim)
-  simp only [voters, Except.toOption, Option.getD_some] at result
+  simp only [voters, Except.toOption, Option.getD_some, voterLoss_of_lt before, Nat.mul_zero,
+    Nat.add_zero] at result
   exact result
 
 /-- A caller margin with the window reserve has an honest supporter of the root. -/

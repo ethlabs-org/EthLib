@@ -854,6 +854,13 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
     -- From PQ the near receivers' committee windows read, an open assumption on the run.
     (windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n,
       ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
+    -- From PQ each caller's window of an epoch reads and covers its active validators: an open
+    -- premise on the run (PQ-FORK), vacuous before PQ.
+    (callerWindows : CallerEpochWindowsRead (e := e) limit)
+    -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
+    (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) limit)
+    (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead source,
+      NearWindowCounts (e := e) parentRoot parent u n callerHead source limit)
     (admitted : BlocksAdmitted e 0 Δ limit)
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
     (long : 1 < preset.SLOTS_PER_EPOCH)
@@ -923,7 +930,7 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
   have sound : Invariant anchorState := (DirectSafety.run_justified_separated pre genesis).1
   have ctx : StepCtx (e := e) pre Δ anchor limit horizon anchorEpoch u events firstSlot :=
     { bls, anchorGenesis, sync, slots, positive, minLookahead, exitWindow, ring, room, weights,
-      supply, ringWindow, forkChoiceReads, windowsRead,
+      supply, ringWindow, forkChoiceReads, windowsRead, callerWindows, voterTotals, counts,
       admitted, half, long, window, maxAligned, incrementPositive, votes, fits, prompt,
       windows, fit, anchored, sound, anchorSlot, anchorBoundary, start,
       anchorEpochOk, increment, bounded, roots, unslashed, ceiling, scoreFits, parameters,
@@ -1089,6 +1096,13 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     -- From PQ the near receivers' committee windows read, an open assumption on the run.
     (windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n,
       ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
+    -- From PQ each caller's window of an epoch reads and covers its active validators: an open
+    -- premise on the run (PQ-FORK), vacuous before PQ.
+    (callerWindows : CallerEpochWindowsRead (e := e) limit)
+    -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
+    (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) limit)
+    (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead source,
+      NearWindowCounts (e := e) parentRoot parent u n callerHead source limit)
     (admitted : BlocksAdmitted e 0 Δ limit)
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
     (long : 1 < preset.SLOTS_PER_EPOCH)
@@ -1222,8 +1236,8 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
   induction i using Nat.strong_induction_on generalizing n fcr after with
   | _ i earlier =>
     rcases e.callInvariant_step pre bls anchorGenesis sync slots minLookahead exitWindow ring
-      room weights supply ringWindow forkChoiceReads windowsRead admitted half long maxAligned
-      votes fits prompt windows fit anchored
+      room weights supply ringWindow forkChoiceReads windowsRead callerWindows voterTotals counts
+      admitted half long maxAligned votes fits prompt windows fit anchored
       anchorSlot anchorBoundary start anchorEpochOk increment bounded roots unslashed ceiling
       scoreFits parameters genesis heldEarly enough terminal absent pinnedRun signedAll
       beforeAltair early band withdrawDelay caps activation forkWindow included stale reference
@@ -1275,6 +1289,13 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     -- From PQ the near receivers' committee windows read, an open assumption on the run.
     (windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n,
       ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
+    -- From PQ each caller's window of an epoch reads and covers its active validators: an open
+    -- premise on the run (PQ-FORK), vacuous before PQ.
+    (callerWindows : CallerEpochWindowsRead (e := e) limit)
+    -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
+    (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) limit)
+    (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead source,
+      NearWindowCounts (e := e) parentRoot parent u n callerHead source limit)
     (admitted : BlocksAdmitted e 0 Δ limit)
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
     (long : 1 < preset.SLOTS_PER_EPOCH)
@@ -1397,8 +1418,8 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
         ys.length n fcr last := ⟨by simp, by simpa using prefixOk, callOk⟩
     -- The cover of the last root is the first clause of the call invariant at the last call.
     rcases e.callInvariant_of_run pre bls anchorGenesis sync slots minLookahead exitWindow ring
-      room weights supply ringWindow forkChoiceReads windowsRead admitted half long maxAligned
-      votes fits prompt windows fit anchored
+      room weights supply ringWindow forkChoiceReads windowsRead callerWindows voterTotals counts
+      admitted half long maxAligned votes fits prompt windows fit anchored
       anchorSlot anchorBoundary start anchorEpochOk increment bounded roots unslashed ceiling
       scoreFits parameters genesis enough terminal absent pinned pinOrGuard anchorHeader
       anchorZero delay byzantine beforeAltair early band withdrawDelay caps activation forkWindow

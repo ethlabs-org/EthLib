@@ -1088,6 +1088,8 @@ theorem Execution.rootInFilteredTree_of_checked_or_evidence [DecidablePred (· �
     -- From PQ the preset's seed lookahead and ring window, and the reads of fork choice.
     (lookahead : .pq ≤ fork → preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (window : .pq ≤ fork → RingWindow preset)
+    -- From PQ the caller's committee window of each epoch reads its active validators (open).
+    (windowsRead : CallerEpochWindowsRead (e := e) time)
     (reads : .glamsterdam ≤ fork → CheckpointForkChoiceReads (e := e) time)
     {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ}
     (upToDate : UpToDate config checks sources (e.world n).time ((e.world n).view u)
@@ -1123,10 +1125,10 @@ theorem Execution.rootInFilteredTree_of_checked_or_evidence [DecidablePred (· �
       upgrade enough floor ceiling scoreFits fit.seeds caller n head.root room weights supply
       lookahead window reads (fun _ => fit) with rollover | collision | historical
   · rcases e.rootInFilteredTree_of_checked pre sync slots admitted fits prompt votes windows fit
-        ring anchorStore sound anchorSlot anchorBoundary anchored anchorOk inHorizon room roots
-        anchorParent pinned signed drift unslashed floor anchorGenesis params genesis upgrade
-        enough included caller upToDate atSlot headOk rollover inputs walk realized realizedHead
-        low high startCovers covers receiver atTime ready tree descends strict with
+        window windowsRead ring anchorStore sound anchorSlot anchorBoundary anchored anchorOk
+        inHorizon room roots anchorParent pinned signed drift unslashed floor anchorGenesis params
+        genesis upgrade enough included caller upToDate atSlot headOk rollover inputs walk realized
+        realizedHead low high startCovers covers receiver atTime ready tree descends strict with
       member | collision | held | cross
     · exact .inl member
     · exact .inr (.inl collision)
@@ -1190,6 +1192,8 @@ theorem Execution.honestTargetVotes_signed_of_checked_or_evidence {anchor : Stor
     -- From PQ the preset's seed lookahead and ring window, and the reads of fork choice.
     (lookahead : .pq ≤ fork → preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (window : .pq ≤ fork → RingWindow preset)
+    -- From PQ the caller's committee window of each epoch reads its active validators (open).
+    (windowsRead : CallerEpochWindowsRead (e := e) time)
     (reads : .glamsterdam ≤ fork → CheckpointForkChoiceReads (e := e) time) :
     (∃ (state : BeaconState preset fork) (total : Gwei) (voters : Finset ValidatorIndex),
       ((e.world n).state u).getPulledUpHeadState config head.root = .ok state ∧
@@ -1208,8 +1212,8 @@ theorem Execution.honestTargetVotes_signed_of_checked_or_evidence {anchor : Stor
       enough terminal ceiling scoreFits fit.seeds caller n head.root room weights supply
       lookahead window reads (fun _ => fit) with read | collision | historical
   · exact (e.honestTargetVotes_signed_of_checked slots retained registries fits prompt votes
-      windows fit nonzero anchored anchorSlot anchorAtBoundary sound start caller upToDate
-      atSlotStart
+      windows fit window windowsRead nonzero anchored anchorSlot anchorAtBoundary start caller
+      upToDate atSlotStart
       headOk justified count targetOk originEpochOk descends nextOk firstOk beginOk beginLe covers
       (read target nextEpoch first begin targetOk nextOk firstOk beginOk beginLe)).imp_right .inl
   · exact .inr (.inl collision)

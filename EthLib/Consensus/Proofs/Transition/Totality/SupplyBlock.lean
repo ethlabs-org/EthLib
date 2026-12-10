@@ -6,10 +6,12 @@ public import EthLib.Consensus.Transition.StateTransition
 import EthLib.Consensus.Proofs.Accessors
 import EthLib.Consensus.Proofs.Mutators
 import EthLib.Consensus.Proofs.Transition.ActiveKept
+import EthLib.Consensus.Proofs.Transition.ActiveTotal
 import EthLib.Consensus.Proofs.Transition.Block
 public import EthLib.Consensus.Proofs.Transition.BlockRewards
 import EthLib.Consensus.Proofs.Transition.BuilderRequests
 import EthLib.Consensus.Proofs.Transition.Committees
+import EthLib.Consensus.Proofs.Transition.EligibilityAppended
 import EthLib.Consensus.Proofs.Transition.FfgStake
 public import EthLib.Consensus.Proofs.Transition.Invariants
 public import EthLib.Consensus.Proofs.Transition.ParticipationFrames
@@ -118,13 +120,14 @@ def flagRewardWeight (preset : Preset) (perIncrement : Nat) (state : BeaconState
       flagSumOf base state.validators.data.size (state.currentEpochParticipation altair)
   else 0
 
-/-- From PQ, what the orbit of an epoch adds to the base reward of a position.
+/-- From PQ, what the orbit of an epoch adds to the base reward of a position: its uplift.
 
 An orbit attester's flags read its base reward times `C / K`, rounded down.
 
 `C` is the candidate count of the set and `K` the size of its orbit (`get_attester_base_reward`).
 
-The orbit adds that scaled reward on top of the base reward `base j` of the position.
+The orbit adds the uplift `base j * C / K - base j` on top of the base reward `base j`, so the
+two together are `max (base j) (base j * C / K)`. At `C ≤ K` the orbit adds nothing.
 
 It adds nothing before PQ, outside the orbit, and when the set cannot be read. -/
 def orbitBase (state : BeaconState preset fork) (epoch : Epoch) (base : Nat → Nat) (j : Nat) :
@@ -133,7 +136,7 @@ def orbitBase (state : BeaconState preset fork) (epoch : Epoch) (base : Nat → 
     match getAttestingSet state pq epoch with
     | .ok attestingSet =>
       if attestingSet.orbit.data.any (·.toNat == j) then
-        base j * attestingSet.orbitCandidateCount.toNat / attestingSet.orbit.data.size
+        base j * attestingSet.orbitCandidateCount.toNat / attestingSet.orbit.data.size - base j
       else 0
     | .error _ => 0
   else 0
@@ -163,7 +166,8 @@ def orbitFlagWeight (preset : Preset) (perIncrement : Nat) (state : BeaconState 
 
 It reads the base reward of one increment of the state.
 
-Each member of the orbit of each recent epoch counts its scaled base reward once per flag.
+Each member of the orbit of each recent epoch counts the uplift of its base reward once per
+flag: its base reward times `C / K`, less the base reward that the flags already count.
 
 The weights of the three flags add up to 54.
 
@@ -177,10 +181,42 @@ def orbitFlagBound (preset : Preset) (config : Config) (state : BeaconState pres
       | .ok attestingSet =>
         (attestingSet.orbit.data.toList.map fun i =>
           base i.toNat * attestingSet.orbitCandidateCount.toNat /
+            attestingSet.orbit.data.size - base i.toNat).sum * 54
+      | .error _ => 0
+    ofEpoch (getPreviousEpoch state) + ofEpoch (getCurrentEpoch state)
+  else 0
+
+/-- From PQ, the gross bound on the orbit's flags: each member counts its whole scaled base
+reward once per flag, as if the flags did not already count its base reward.
+
+It is at least `orbitFlagBound` (`orbitFlagBound_le_gross`). -/
+def orbitFlagBoundGross (preset : Preset) (config : Config) (state : BeaconState preset fork) :
+    Nat :=
+  if pq : .pq ≤ fork then
+    let base (j : Nat) : Nat := effectiveAt ⟨fork, state⟩ j /
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat * blockPerIncrement preset config state
+    let ofEpoch (epoch : Epoch) : Nat :=
+      match getAttestingSet state pq epoch with
+      | .ok attestingSet =>
+        (attestingSet.orbit.data.toList.map fun i =>
+          base i.toNat * attestingSet.orbitCandidateCount.toNat /
             attestingSet.orbit.data.size).sum * 54
       | .error _ => 0
     ofEpoch (getPreviousEpoch state) + ofEpoch (getCurrentEpoch state)
   else 0
+
+/-- The uplift bound on the orbit's flags is at most the gross one. -/
+theorem orbitFlagBound_le_gross (state : BeaconState preset fork) :
+    orbitFlagBound preset config state ≤ orbitFlagBoundGross preset config state := by
+  unfold orbitFlagBound orbitFlagBoundGross
+  by_cases pq : Fork.pq ≤ fork
+  · simp only [pq, ↓reduceDIte]
+    -- Each uplift is at most the scaled reward it subtracts from.
+    refine Nat.add_le_add ?_ ?_ <;> cases getAttestingSet state pq _ <;> simp only <;>
+      first
+        | exact Nat.le_refl _
+        | exact Nat.mul_le_mul_right 54 (sum_map_le_sum_map fun _ _ => Nat.sub_le _ _)
+  · simp only [pq, ↓reduceDIte, Nat.le_refl]
 
 /-- From Altair, a bound on the rewards that a block pays for its sync aggregate.
 
@@ -217,7 +253,8 @@ def blockRewardCap (preset : Preset) (config : Config) (state : BeaconState pres
   --
   -- The proposer share divides their sum by 448.
   --
-  -- From PQ an orbit attester reads its base reward times `C / K`, which `orbitFlagBound` adds.
+  -- From PQ an orbit attester reads its base reward times `C / K`; `orbitFlagBound` adds the
+  -- part above the base reward.
   (2 * (effectiveBalanceSum state / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
       blockPerIncrement preset config state * 54 + orbitFlagBound preset config state) / 448 +
     -- The sync aggregate adds its own bound.
@@ -1877,7 +1914,7 @@ private def orbitAt (first : BeaconState preset fork) (perIncrement : Nat) (epoc
     | .ok attestingSet =>
       (attestingSet.orbit.data.toList.map fun i =>
         baseAt first perIncrement i.toNat * attestingSet.orbitCandidateCount.toNat /
-          attestingSet.orbit.data.size).sum * 54
+          attestingSet.orbit.data.size - baseAt first perIncrement i.toNat).sum * 54
     | .error _ => 0
   else 0
 
@@ -1927,7 +1964,8 @@ private theorem flagSumOf_orbitBase_le (first : BeaconState preset fork) (perInc
       simp only
       refine Nat.mul_le_mul_right 54 (Nat.le_trans (Nat.le_of_eq ?_)
         (sum_range_any_le (fun j => baseAt first perIncrement j *
-          attestingSet.orbitCandidateCount.toNat / attestingSet.orbit.data.size) count
+          attestingSet.orbitCandidateCount.toNat / attestingSet.orbit.data.size -
+            baseAt first perIncrement j) count
           attestingSet.orbit.data.toList))
       refine congrArg List.sum (List.map_congr_left fun j _ => ?_)
       simp [orbitBase, pq, read, Array.any_toList]
@@ -2970,20 +3008,40 @@ theorem processBlock_flagRewardWeight_le {engine : ExecutionEngine preset fork}
 
 It keeps the slot, the activity in the current epoch and the earlier effective balances.
 
-From PQ the active indices are the members of the attesting set, which the block keeps.
-
-Each member must name a validator of the state before the block. -/
+From PQ the active indices are the members of the attesting set, which the block keeps, and the
+block keeps the size of the registry (`processBlock_validators_size`), so each member reads the
+same effective balance, or lies outside both registries. -/
 theorem processBlock_getTotalActiveBalance {engine : ExecutionEngine preset fork}
     {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
-    (inRange : AttestingSetsInRange state)
     (computed : processBlock config checks engine state block = .ok after) :
-    getTotalActiveBalance after = getTotalActiveBalance state :=
-  DirectSafety.total_active_congr_atFork
-    ((forkActiveKept_processBlock computed).mono (getCurrentEpoch_le_activityFixedEpoch state))
-    (by simp only [getCurrentEpoch, (frame_processBlock computed).slot])
-    (effectiveKept_processBlock computed)
-    (fun pq _ => (setsKept_processBlock computed).getAttestingSet_eq pq _) inRange
-    (inRange.of_kept (setsKept_processBlock computed) (stepKeeps_processBlock computed).1)
+    getTotalActiveBalance after = getTotalActiveBalance state := by
+  by_cases pq : Fork.pq ≤ fork
+  · have size := processBlock_validators_size pq computed
+    have kept := effectiveKept_processBlock computed
+    have epoch : getCurrentEpoch after = getCurrentEpoch state := by
+      simp only [getCurrentEpoch, (frame_processBlock computed).slot]
+    -- Each position reads the same effective balance in both registries.
+    have effective : ∀ p, balanceAt after p = balanceAt state p := by
+      intro p
+      by_cases inside : p < state.validators.data.size
+      · exact kept p inside
+      · simp [balanceAt, Array.getElem?_eq_none (Nat.le_of_not_lt inside),
+          Array.getElem?_eq_none (by omega : after.validators.data.size ≤ p)]
+    unfold getTotalActiveBalance getActiveValidatorIndicesChecked
+    simp only [pq, ↓reduceDIte, epoch, (setsKept_processBlock computed).getAttestingSet_eq pq]
+    cases getAttestingSet state pq (getCurrentEpoch state) with
+    | error => rfl
+    | ok attestingSet =>
+      simp only [bind, Except.bind, pure, Except.pure]
+      exact getTotalBalance_eq_of_size size effective
+  · -- Before PQ no attesting set is read.
+    have early := Nat.lt_of_not_le pq
+    exact DirectSafety.total_active_congr_atFork
+      ((forkActiveKept_processBlock computed).mono (getCurrentEpoch_le_activityFixedEpoch state))
+      (by simp only [getCurrentEpoch, (frame_processBlock computed).slot])
+      (effectiveKept_processBlock computed)
+      (fun pq _ => (setsKept_processBlock computed).getAttestingSet_eq pq _)
+      (AttestingSetsInRange.of_lt early state) (AttestingSetsInRange.of_lt early after)
 
 /-- A block keeps the base reward of one increment. -/
 theorem processBlock_blockPerIncrement {engine : ExecutionEngine preset fork}
@@ -3021,6 +3079,41 @@ theorem processBlock_participationKept {engine : ExecutionEngine preset fork}
       exact ParticipationKept.refl _
   exact ⟨first, attested, steady.2, kept, attestedOk, Nat.le_trans tail.1 frame.registryGrows,
     tail.2.2.trans synced.below tail.1⟩
+
+/-- From Gloas, a block keeps the flags of every position, with no bound by the registry.
+
+The registry of a block grows only by deposits of the block, and a block from Gloas has none.
+
+So the attestations only set flags, and the steps after them keep both lists. -/
+theorem processBlock_participationKept_of_gloas {engine : ExecutionEngine preset fork}
+    {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
+    (gloas : .glamsterdam ≤ fork)
+    (computed : processBlock config checks engine state block = .ok after) :
+    ∃ first attested, ParticipationKept state first ∧
+      block.body.attestations.data.toList.foldlM
+        (processAttestation config checks · state.latestBlockHeader.slot ·) first =
+          .ok attested ∧
+      ParticipationKept attested after := by
+  obtain ⟨input, last, started, operated, frame, synced⟩ := processBlock_operationsInput computed
+  have synced : ParticipationKept last after := by
+    split at synced
+    · obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
+      exact ⟨rfl, rfl⟩
+    · cases synced
+      exact ParticipationKept.refl _
+  unfold processOperations at operated
+  split at operated
+  · obtain ⟨run, rfl⟩ := processOperationsGloas_steps operated
+    rw [run.result_eq_changed] at synced
+    obtain ⟨-, kept, -⟩ :=
+      attestationsStart_same started run.proposerSlashedOk run.attesterSlashedOk
+    exact ⟨_, _, kept, run.attestedOk,
+      ((ParticipationKept.foldlM (fun _ _ _ ok => (fixed_voluntaryExit ok).flags)
+          run.exitedOk).trans
+        (ParticipationKept.foldlM (fun _ _ _ ok => (fixed_blsChange ok).flags)
+          run.changedOk)).trans synced⟩
+  · rename_i notGloas
+    exact absurd gloas notGloas
 
 /-- A withdrawal request keeps the balances. -/
 theorem processWithdrawalRequest_balances {s t : BeaconState preset fork}
@@ -3348,9 +3441,11 @@ theorem syncRewardCap_le {state : BeaconState preset fork} {budget : Nat}
 
 /-- From PQ, the orbit of an epoch with all three flags weighs at most this bound.
 
-The bound is its candidates times the largest base reward, times 54. -/
+The bound is its candidates times the largest base reward, times 54.
+
+`budget` bounds each effective balance: the sum of them, or an individual cap. -/
 private theorem orbitAt_le {state : BeaconState preset fork} {budget size : Nat}
-    (budgeted : effectiveBalanceSum state ≤ budget) (counted : AttestingSetsCounted state)
+    (ceiling : ∀ i, effectiveAt ⟨fork, state⟩ i ≤ budget) (counted : AttestingSetsCounted state)
     (sized : state.validators.data.size ≤ size) (epoch : Epoch) :
     orbitAt state (blockPerIncrement preset config state) epoch ≤
       size * (budget / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.largestPerIncrement) *
@@ -3371,17 +3466,12 @@ private theorem orbitAt_le {state : BeaconState preset fork} {budget size : Nat}
           baseAt state (blockPerIncrement preset config state) i.toNat ≤ top := by
         intro i
         unfold baseAt
-        refine Nat.mul_le_mul (Nat.div_le_div_right (Nat.le_trans ?_ budgeted))
-          (blockPerIncrement_le state)
-        rw [effectiveBalanceSum_eq_sum_range]
-        by_cases inside : i.toNat < state.validators.data.size
-        · refine List.le_sum_of_mem (List.mem_map.mpr ⟨i.toNat, List.mem_range.mpr inside, ?_⟩)
-          simp [effectiveAt]
-        · simp [effectiveAt, Array.getElem?_eq_none (Nat.le_of_not_lt inside)]
+        exact Nat.mul_le_mul (Nat.div_le_div_right (ceiling _)) (blockPerIncrement_le state)
       have terms := sum_map_le_sum_map (xs := attestingSet.orbit.data.toList)
-        (f := fun i => baseAt state (blockPerIncrement preset config state) i.toNat * count / width)
+        (f := fun i => baseAt state (blockPerIncrement preset config state) i.toNat * count / width -
+          baseAt state (blockPerIncrement preset config state) i.toNat)
         (g := fun _ => top * count / width)
-        fun i _ => Nat.div_le_div_right (Nat.mul_le_mul_right _ (each i))
+        fun i _ => (Nat.sub_le _ _).trans (Nat.div_le_div_right (Nat.mul_le_mul_right _ (each i)))
       have constant : ((attestingSet.orbit.data.toList.map fun _ => top * count / width).sum) =
           width * (top * count / width) := by
         simp [List.sum_replicate, width]
@@ -3392,6 +3482,35 @@ private theorem orbitAt_le {state : BeaconState preset fork} {budget size : Nat}
       omega
   · simp only [pq, ↓reduceDIte]
     exact Nat.zero_le _
+
+/-- Each effective balance is at most their sum. -/
+private theorem effectiveAt_le_sum (state : BeaconState preset fork) (i : Nat) :
+    effectiveAt ⟨fork, state⟩ i ≤ effectiveBalanceSum state := by
+  rw [effectiveBalanceSum_eq_sum_range]
+  by_cases inside : i < state.validators.data.size
+  · exact List.le_sum_of_mem (List.mem_map.mpr ⟨i, List.mem_range.mpr inside, rfl⟩)
+  · simp [effectiveAt, Array.getElem?_eq_none (Nat.le_of_not_lt inside)]
+
+/-- From PQ, the uplift bound on the orbit's flags is within `orbitWeightBound`, for any `c`
+that bounds each effective balance. -/
+private theorem orbitFlagBound_le_weight {state : BeaconState preset fork} {c size : Nat}
+    (ceiling : ∀ i, effectiveAt ⟨fork, state⟩ i ≤ c) (counted : AttestingSetsCounted state)
+    (sized : state.validators.data.size ≤ size) :
+    orbitFlagBound preset config state ≤ orbitWeightBound preset fork size c := by
+  rw [orbitFlagBound_eq]
+  unfold orbitWeightBound
+  by_cases pq : Fork.pq ≤ fork
+  · have previous := orbitAt_le (config := config) ceiling counted sized (getPreviousEpoch state)
+    have current := orbitAt_le (config := config) ceiling counted sized (getCurrentEpoch state)
+    simp only [pq, ↓reduceIte]
+    have shape : 2 * size * (c / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
+        preset.largestPerIncrement) * 54 =
+        size * (c / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.largestPerIncrement) * 54 +
+        size * (c / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.largestPerIncrement) * 54 := by
+      simp only [Nat.mul_assoc]
+      omega
+    omega
+  · simp [orbitAt, pq]
 
 /-- The cap on the rewards of a block is within the bounds on the flags and on the sync aggregate.
 
@@ -3415,26 +3534,41 @@ theorem blockRewardCap_le {state : BeaconState preset fork} {budget size : Nat}
     unfold flagWeightBound
     exact Nat.mul_le_mul_right 54 (Nat.mul_le_mul
       (Nat.mul_le_mul_left 2 (Nat.div_le_div_right sumLe)) (blockPerIncrement_le state))
-  have orbit : orbitFlagBound preset config state ≤ orbitWeightBound preset fork size budget := by
-    rw [orbitFlagBound_eq]
-    unfold orbitWeightBound
-    by_cases pq : Fork.pq ≤ fork
-    · have previous := orbitAt_le (config := config) sumLe counted sized (getPreviousEpoch state)
-      have current := orbitAt_le (config := config) sumLe counted sized (getCurrentEpoch state)
-      simp only [pq, ↓reduceIte]
-      have shape : 2 * size * (budget / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
-          preset.largestPerIncrement) * 54 =
-          size * (budget / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
-            preset.largestPerIncrement) * 54 +
-          size * (budget / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
-            preset.largestPerIncrement) * 54 := by
-        simp only [Nat.mul_assoc]
-        omega
-      omega
-    · simp [orbitAt, pq]
+  have orbit : orbitFlagBound preset config state ≤ orbitWeightBound preset fork size budget :=
+    orbitFlagBound_le_weight (fun i => (effectiveAt_le_sum state i).trans sumLe) counted sized
   unfold blockRewardCap
   exact Nat.add_le_add (Nat.div_le_div_right (Nat.add_le_add flags orbit))
     (syncRewardCap_le budgeted)
+
+/-- The run-facing form of `blockRewardCap_le`: the orbit's bound reads, for each index, the
+smaller of the whole budget and an individual cap on its effective balance.
+
+On a run each effective balance is at most `capMaxAt` of its fork, far below the budget, so this
+keeps the orbit's term near `2 * size * (cap / INC * largestPerIncrement) * 54`. -/
+theorem blockRewardCap_le_of_cap {state : BeaconState preset fork} {budget size cap : Nat}
+    (budgeted : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) ≤ budget)
+    (capped : ∀ validator ∈ state.validators.data, validator.effectiveBalance.toNat ≤ cap)
+    (counted : AttestingSetsCounted state) (sized : state.validators.data.size ≤ size) :
+    blockRewardCap preset config state ≤
+      (flagWeightBound preset budget + orbitWeightBound preset fork size (min budget cap)) / 448 +
+        syncRewardBound preset budget := by
+  have sumLe : effectiveBalanceSum state ≤ budget := le_trans (le_max_right _ _) budgeted
+  have flags : 2 * (effectiveBalanceSum state / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
+      blockPerIncrement preset config state * 54 ≤ flagWeightBound preset budget := by
+    unfold flagWeightBound
+    exact Nat.mul_le_mul_right 54 (Nat.mul_le_mul
+      (Nat.mul_le_mul_left 2 (Nat.div_le_div_right sumLe)) (blockPerIncrement_le state))
+  -- Each effective balance is at most the budget, and at most its own cap.
+  have ceiling : ∀ i, effectiveAt ⟨fork, state⟩ i ≤ min budget cap := by
+    intro i
+    refine le_min ((effectiveAt_le_sum state i).trans sumLe) ?_
+    by_cases inside : i < state.validators.data.size
+    · simpa [effectiveAt, Array.getElem?_eq_getElem inside] using
+        capped _ (Array.getElem_mem inside)
+    · simp [effectiveAt, Array.getElem?_eq_none (Nat.le_of_not_lt inside)]
+  unfold blockRewardCap
+  exact Nat.add_le_add (Nat.div_le_div_right (Nat.add_le_add flags
+    (orbitFlagBound_le_weight ceiling counted sized))) (syncRewardCap_le budgeted)
 
 /-- Before PQ, the cap on the rewards of a block is within the bounds on the flags and the sync.
 

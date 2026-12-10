@@ -25,6 +25,7 @@ import EthLib.Consensus.Proofs.Transition.WithdrawalAmounts
 import EthLib.Consensus.Proofs.Transition.Withdrawals
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaisedBlock
 import EthLib.Consensus.Proofs.Participation
+import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 
 /-!
 # The balances along a branch inside one epoch
@@ -60,27 +61,25 @@ variable {fork : Fork}
 
 Its registry grows and keeps activity and effective balances.
 
-It keeps the attester records and, from PQ, the reserve total. -/
+It keeps the attesting sets, whose members at the start are in its registry. -/
 private structure Within (a s : BeaconState preset fork) : Prop where
-  records : s.attesterRecords = a.attesterRecords
-  reserve : .pq ≤ fork → getTotalReserveBalance s = getTotalReserveBalance a
+  sets : SetsKept a s
+  inRange : AttestingSetsInRange a
   size : a.validators.data.size ≤ s.validators.data.size
   epoch : getCurrentEpoch s = getCurrentEpoch a
   active : ActiveKept (activityFixedEpoch a) a s
   effective : EffectiveKept a s
 
-/-- Every state is within its own epoch. -/
-private theorem Within.refl (a : BeaconState preset fork) : Within a a :=
-  ⟨rfl, fun _ => rfl, Nat.le_refl _, rfl, ActiveKept.refl _ _, EffectiveKept.refl _⟩
+/-- Every state whose attesting sets name positions of its registry is within its own epoch. -/
+private theorem Within.refl (a : BeaconState preset fork) (inRange : AttestingSetsInRange a) :
+    Within a a :=
+  ⟨SetsKept.refl a, inRange, Nat.le_refl _, rfl, ActiveKept.refl _ _, EffectiveKept.refl _⟩
 
-/-- A steady step that keeps the records and, from PQ, the reserve total stays within the epoch.
--/
+/-- A steady step that keeps the attesting sets stays within the epoch. -/
 private theorem Within.steady {a s t : BeaconState preset fork} (w : Within a s)
-    (kept : Steady s t) (records : t.attesterRecords = s.attesterRecords)
-    (reserve : .pq ≤ fork → getTotalReserveBalance t = getTotalReserveBalance s) :
-    Within a t where
-  records := records.trans w.records
-  reserve pq := (reserve pq).trans (w.reserve pq)
+    (kept : Steady s t) (sets : SetsKept s t) : Within a t where
+  sets := w.sets.trans sets
+  inRange := w.inRange
   size := Nat.le_trans w.size kept.keeps.1
   epoch := kept.epoch.trans w.epoch
   active := by
@@ -115,26 +114,27 @@ private theorem Within.activeBalanceTotal {a s : BeaconState preset fork} (w : W
     activeBalanceTotal s = activeBalanceTotal a :=
   activeBalanceTotal_eq w.epoch
     ((forkActiveKept_of_activeKept w.active).getActiveValidatorIndices_eq
-      (getCurrentEpoch_le_activityFixedEpoch a) (records := fun pq _ => congrFun w.records pq))
-    w.effective w.size
+      (getCurrentEpoch_le_activityFixedEpoch a)
+      (sets := fun pq _ => w.sets.getAttestingSet_eq pq _))
+    w.effective w.size w.inRange
 
-/-- A state within the epoch reads the total of the start, with its errors. -/
-private theorem Within.total {a s : BeaconState preset fork} (w : Within a s) :
-    getTotalActiveBalance s = getTotalActiveBalance a :=
-  DirectSafety.total_active_congr_atFork
-    (forkActiveKept_of_activeKept (w.active.mono (getCurrentEpoch_le_activityFixedEpoch a)))
-    w.epoch w.effective (fun pq _ => congrFun w.records pq)
+/-- Before PQ, a state within the epoch reads the total of the start, with its errors. -/
+private theorem Within.total {a s : BeaconState preset fork} (w : Within a s)
+    (early : fork < .pq) : getTotalActiveBalance s = getTotalActiveBalance a :=
+  DirectSafety.total_active_congr (w.active.mono (getCurrentEpoch_le_activityFixedEpoch a))
+    w.epoch w.effective early early
 
 /-- A state within the epoch reads the base reward total of the start, with its errors. -/
 private theorem Within.baseRewardTotal {a s : BeaconState preset fork} (w : Within a s) :
     getBaseRewardTotal config s = getBaseRewardTotal config a :=
-  getBaseRewardTotal_eq_of_totals w.total w.reserve
+  getBaseRewardTotal_congr_of_kept w.epoch (w.active.mono (getCurrentEpoch_le_activityFixedEpoch a))
+    w.effective w.size
 
-/-- A state within the epoch reads the participant reward of the start. -/
-private theorem Within.read {a s : BeaconState preset fork} (w : Within a s) :
-    SyncRewardRead s ↔ SyncRewardRead a := by
+/-- Before PQ, a state within the epoch reads the participant reward of the start. -/
+private theorem Within.read {a s : BeaconState preset fork} (w : Within a s)
+    (early : fork < .pq) : SyncRewardRead s ↔ SyncRewardRead a := by
   unfold SyncRewardRead
-  rw [syncParticipantReward_congr w.total]
+  rw [syncParticipantReward_congr (w.total early)]
 
 /-- A state within the epoch has the recent validators of the start. -/
 private theorem Within.recent {a s : BeaconState preset fork} (w : Within a s) (i : ℕ) :
@@ -147,26 +147,52 @@ private theorem Within.recent {a s : BeaconState preset fork} (w : Within a s) (
     UInt64.le_trans (getPreviousEpoch_le a) fixed
   rw [previous, w.epoch, w.active _ previousLe, w.active _ fixed]
 
-/-- The base rewards read at the start are read at every state within the epoch. -/
+/-- At the previous or the current epoch, activity within the epoch is activity at the start. -/
+private theorem Within.recentAt {a s : BeaconState preset fork} (w : Within a s) {target : Epoch}
+    (recent : target = getPreviousEpoch a ∨ target = getCurrentEpoch a) (i : ℕ) :
+    isActiveAt s target i = isActiveAt a target i := by
+  have fixed := getCurrentEpoch_le_activityFixedEpoch a
+  rcases recent with rfl | rfl
+  · exact w.active _ (UInt64.le_trans (getPreviousEpoch_le a) fixed) i
+  · exact w.active _ fixed i
+
+/-- A validator active at the previous or the current epoch is in the registry. -/
+private theorem lt_size_of_isActiveAt_target {a : BeaconState preset fork} {target : Epoch}
+    (recent : target = getPreviousEpoch a ∨ target = getCurrentEpoch a) {i : ℕ}
+    (isActive : isActiveAt a target i = true) : i < a.validators.data.size := by
+  rcases recent with rfl | rfl
+  · exact lt_size_of_isActiveAt_recent (.inl isActive)
+  · exact lt_size_of_isActiveAt_recent (.inr isActive)
+
+/-- The weights of the attester rewards read at the start bound those read at every state within
+the epoch. -/
 private theorem Within.reads {a s : BeaconState preset fork} (w : Within a s) {base : ℕ → ℕ}
     (reads : Reads a base) : Reads s base := by
-  intro index total reward recent totalOk rewardOk
-  rw [w.recent] at recent
-  have inside := lt_size_of_isActiveAt_recent recent
+  intro index total reward target recent isActive totalOk rewardOk
+  have previous : getPreviousEpoch s = getPreviousEpoch a := by
+    unfold getPreviousEpoch; rw [w.epoch]
+  rw [previous, w.epoch] at recent
+  rw [w.recentAt recent] at isActive
+  have inside := lt_size_of_isActiveAt_target recent isActive
   obtain ⟨config, totalOk⟩ := totalOk
   rw [w.baseRewardTotal] at totalOk
-  rw [← getBaseReward_congr inside (w.effective_map _ inside)] at rewardOk
-  exact reads index total reward recent ⟨config, totalOk⟩ rewardOk
+  rw [attesterRewardAt_congr w.sets (getBaseReward_congr inside (w.effective_map _ inside)).symm]
+    at rewardOk
+  exact reads index total reward target recent isActive ⟨config, totalOk⟩ rewardOk
 
-/-- The base rewards read at a state within the epoch are read at the start. -/
+/-- The weights of the attester rewards read at a state within the epoch bound those read at the
+start. -/
 private theorem Within.reads_back {a s : BeaconState preset fork} (w : Within a s)
     {base : ℕ → ℕ} (reads : Reads s base) : Reads a base := by
-  intro index total reward recent totalOk rewardOk
-  have inside := lt_size_of_isActiveAt_recent recent
+  intro index total reward target recent isActive totalOk rewardOk
+  have previous : getPreviousEpoch s = getPreviousEpoch a := by
+    unfold getPreviousEpoch; rw [w.epoch]
+  have inside := lt_size_of_isActiveAt_target recent isActive
   obtain ⟨config, totalOk⟩ := totalOk
-  refine reads index total reward ((w.recent _).mpr recent)
-    ⟨config, by rw [w.baseRewardTotal]; exact totalOk⟩ ?_
-  rw [← getBaseReward_congr inside (w.effective_map _ inside)]
+  refine reads index total reward target (by rw [previous, w.epoch]; exact recent)
+    (by rw [w.recentAt recent]; exact isActive) ⟨config, by rw [w.baseRewardTotal]; exact totalOk⟩
+    ?_
+  rw [attesterRewardAt_congr w.sets (getBaseReward_congr inside (w.effective_map _ inside)).symm]
   exact rewardOk
 
 /-- Whether the validator at an index is slashed, and false outside the registry. -/
@@ -307,9 +333,9 @@ private structure Tally (a s : BeaconState preset fork) (n : ℕ)
   late : .pq ≤ fork → shares = 0
 
 /-- Before any block, the tally is empty. -/
-private theorem Tally.start (a : BeaconState preset fork) (matched : BalancesMatch a) :
-    Tally a a 0 ∅ ∅ ∅ ∅ 0 0 0 ∅ 0 where
-  within := Within.refl a
+private theorem Tally.start (a : BeaconState preset fork) (matched : BalancesMatch a)
+    (inRange : AttestingSetsInRange a) : Tally a a 0 ∅ ∅ ∅ ∅ 0 0 0 ∅ 0 where
+  within := Within.refl a inRange
   matched := matched
   persist v validator found flag := by simp [slashedAt, found, flag]
   debCard := by simp
@@ -349,20 +375,22 @@ private theorem Tally.slot {a s cached : BeaconState preset fork} {next : Slot} 
   obtain ⟨_, rfl⟩ := processSlot_ok computed
   exact { tally with
     within := { tally.within with epoch := epoch.trans tally.within.epoch
-                                  active := tally.within.active
-                                  reserve := fun pq => by
-                                    rw [← tally.within.reserve pq]
-                                    exact getTotalReserveBalance_of_epoch pq rfl epoch rfl }
+                                  active := tally.within.active }
     lives := tally.lives.of_data_right rfl
     life := tally.life.trans (.of_data rfl)
     persists := tally.persists.trans (.of_data rfl) }
 
-/-- A block extends the tally by one block. -/
+/-- A block extends the tally by one block.
+
+From PQ the attesting sets of the state before it must be well formed. -/
 private theorem Tally.block {a s t : BeaconState preset fork} {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} {n : ℕ} {deb conv props sl : Finset ValidatorIndex}
     {pc : ValidatorIndex → ℕ} {credits shares : ℕ} {keys : Finset ValidatorIndex}
     {dep : ValidatorIndex → ℕ}
     (tally : Tally a s n deb conv props sl pc credits shares keys dep)
+    (lookahead : .pq ≤ fork →
+      preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (wellFormed : AttestingSetsWellFormed s)
     (computed : processBlock config checks engine s block = .ok t) :
     ∃ (deb' conv' props' sl' : Finset ValidatorIndex) (pc' : ValidatorIndex → ℕ)
       (credits' shares' : ℕ) (keys' : Finset ValidatorIndex) (dep' : ValidatorIndex → ℕ),
@@ -370,11 +398,10 @@ private theorem Tally.block {a s t : BeaconState preset fork} {engine : Executio
   obtain ⟨paid, cv, slashed, blockKeys, sync, other, slash, blockDep, proposer, credit, share,
     ledger, paidCard, convCard, credited, depositedB, keysCard, indexB, penalized, newly, rewards,
     earlyB, lateB, syncRead, potential, livesB, lifeB, eligibleB⟩ :=
-    block_balances tally.matched computed
+    block_balances lookahead wellFormed tally.matched computed
   have frame := frame_processBlock computed
   have steady : Steady s t := ⟨stepKeeps_processBlock computed, effectiveKept_processBlock computed⟩
-  have within := tally.within.steady steady (attesterRecords_processBlock computed)
-    (fun pq => getTotalReserveBalance_processBlock pq computed)
+  have within := tally.within.steady steady (setsKept_processBlock computed)
   have committee : ∀ during : .altair ≤ fork ∧ fork < .pq,
       t.currentSyncCommittee during = s.currentSyncCommittee during :=
     fun during => processBlock_currentSyncCommittee during computed
@@ -450,7 +477,7 @@ private theorem Tally.block {a s t : BeaconState preset fork} {engine : Executio
       propsCard := ?_
       idle := fun h => absurd h (Nat.succ_ne_zero n)
       propsPos := ?_
-      syncRead := fun during _ => tally.within.read.mp (syncRead during)
+      syncRead := fun during _ => (tally.within.read during.2).mp (syncRead during)
       lives := tally.lives.trans livesB tally.life (.of_frame frame)
       life := tally.life.trans lifeB
       persists := tally.persists.trans (.of_frame frame)
@@ -624,10 +651,15 @@ private theorem recentFlagSum_le (s : BeaconState preset fork) (altair : .altair
 
 end Epoch
 
-/-- The tally of a run inside one epoch, read at its last state. -/
+/-- The tally of a run inside one epoch, read at its last state.
+
+From PQ the attesting sets of the start must be well formed, which the run keeps. -/
 private theorem Run.tally {F : Fork} {a : BeaconState preset F} {y : ForkedBeaconState preset}
     (tail : Run config checks ⟨F, a⟩ y)
-    (same : getCurrentEpoch y.state = getCurrentEpoch a) (matched : BalancesMatch a) :
+    (same : getCurrentEpoch y.state = getCurrentEpoch a) (matched : BalancesMatch a)
+    (lookahead : .pq ≤ F →
+      preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (wellFormed : AttestingSetsWellFormed a) :
     ∃ b : BeaconState preset F, y = ⟨F, b⟩ ∧
       ∃ (deb conv props sl : Finset ValidatorIndex) (pc : ValidatorIndex → ℕ)
         (credits shares : ℕ) (keys : Finset ValidatorIndex) (dep : ValidatorIndex → ℕ),
@@ -637,12 +669,16 @@ private theorem Run.tally {F : Fork} {a : BeaconState preset F} {y : ForkedBeaco
         (credits shares : ℕ) (keys : Finset ValidatorIndex) (dep : ValidatorIndex → ℕ),
         Tally a s pre.blockCount deb conv props sl pc credits shares keys dep)
       ⟨a, rfl, _, _, _, _, _, _, _, _, _,
-        by simpa [Run.blockCount] using Tally.start a matched⟩
+        by simpa [Run.blockCount] using Tally.start a matched wellFormed.inRange⟩
       (fun engine signed due ok pre prior => by
         obtain ⟨_, eq, _, _, _, _, _, _, _, _, _, tally⟩ := prior
         cases eq
         obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-        exact ⟨_, rfl, tally.block blockRun.processedOk⟩)
+        -- The run keeps the attesting sets well formed up to the block.
+        refine ⟨_, rfl, tally.block lookahead ?_ blockRun.processedOk⟩
+        by_cases pq : Fork.pq ≤ F
+        · exact Run.attestingSetsWellFormed (lookahead pq) pre wellFormed
+        · exact .of_lt (Nat.lt_of_not_le pq) _)
       (fun pre ok last computed epoch prior => by
         have count : (pre.snoc (.slot ok)).blockCount = pre.blockCount := rfl
         generalize pre.snoc (.slot ok) = run at count ⊢
@@ -655,14 +691,30 @@ private theorem Run.tally {F : Fork} {a : BeaconState preset F} {y : ForkedBeaco
 
 /-- Inside one epoch, take each validator with an exit set.
 
-Its withdrawable epoch only rises, and moves only for a slashed validator. -/
+Its withdrawable epoch only rises, and moves only for a slashed validator.
+
+From PQ the attesting sets of the first state must be well formed, and
+`MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD`. -/
 theorem Run.withdrawableKept_of_same_epoch {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
-    (same : getCurrentEpoch y.state = getCurrentEpoch x.state) (matched : BalancesMatch x.state) :
+    (same : getCurrentEpoch y.state = getCurrentEpoch x.state) (matched : BalancesMatch x.state)
+    (lookahead : .pq ≤ x.fork →
+      preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (wellFormed : AttestingSetsWellFormed x.state) :
     WithdrawableKept x.state y.state := by
   obtain ⟨F, a⟩ := x
-  obtain ⟨b, rfl, _, _, _, _, _, _, _, _, _, tally⟩ := Run.tally tail same matched
+  obtain ⟨b, rfl, _, _, _, _, _, _, _, _, _, tally⟩ :=
+    Run.tally tail same matched lookahead wellFormed
   exact tally.lives.withdrawableKept
+
+/-- Before PQ, inside one epoch, the withdrawable epoch of each validator with an exit set only
+rises, and moves only for a slashed validator. -/
+theorem Run.withdrawableKept_of_same_epoch_of_lt {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y)
+    (same : getCurrentEpoch y.state = getCurrentEpoch x.state) (matched : BalancesMatch x.state)
+    (early : x.fork < .pq) : WithdrawableKept x.state y.state :=
+  tail.withdrawableKept_of_same_epoch same matched (fun pq => absurd pq (Nat.not_le_of_lt early))
+    (.of_lt early _)
 
 /-! ## The branch corrections -/
 
@@ -672,7 +724,7 @@ Read at the last state of the run:
 
 - Off the debited validators, a balance falls by at most its slashing and sync penalties.
 - Withdrawals and conversions debit validators, at most the payload limits in each block.
-- Off the debited validators, the largest effective balance stays.
+- Before PQ, off the debited validators, the largest effective balance stays.
 - A balance rises by at most the sync rewards of the blocks and its other credits.
 - The other credits go only to the proposers and the recipients of deposits.
 - From Electra, a block credits no deposit to a balance.
@@ -681,16 +733,25 @@ Read at the last state of the run:
 - The whistleblower rewards are those of the validators slashed at the last state.
 - The bound also holds with only the validators slashed within the run.
 - Those validators were slashable at the first state, whose exits must be ordered.
-- A validator whose largest effective balance changed was converted.
+- Before PQ, a validator whose largest effective balance changed was converted.
 - A converted balance ends within the activation balance above its later credits.
 - Effective balances stay.
 
-The base rewards read the base reward total, which from PQ adds the reserve. -/
+The proposer credit of attestations reads, for each recent validator, the larger of its attester
+rewards at the previous and the current epoch.
+
+Before PQ both are its base reward; from PQ each scales the base reward of an orbit member.
+
+From PQ the attesting sets of the first state must be well formed, and
+`MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD`. -/
 theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
     (same : getCurrentEpoch y.state = getCurrentEpoch x.state)
     -- The exits of the first state must be ordered.
-    (matched : BalancesMatch x.state) (exits : ExitsOrdered x.state) :
+    (matched : BalancesMatch x.state) (exits : ExitsOrdered x.state)
+    (lookahead : .pq ≤ x.fork →
+      preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (wellFormed : AttestingSetsWellFormed x.state) :
     let state := y.state
     let slots := preset.SLOTS_PER_EPOCH.toNat
     let p := parameters preset y.fork
@@ -702,7 +763,11 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
     let recent (i : ℕ) := before i || current i
     let slashed (i : ℕ) := ((validator i).map (·.slashed)).getD false
     let totalGwei := (getBaseRewardTotal config state).toOption.getD 0
-    let base (i : ℕ) := ((getBaseReward state totalGwei (UInt64.ofNat i)).toOption.getD 0).toNat
+    let base (i : ℕ) := max
+      ((attesterRewardAt state totalGwei (UInt64.ofNat i) (getPreviousEpoch state)).toOption.getD
+        0).toNat
+      ((attesterRewardAt state totalGwei (UInt64.ofNat i) (getCurrentEpoch state)).toOption.getD
+        0).toNat
     let seatReward := if .altair ≤ y.fork ∧ y.fork < .pq then
         ((syncParticipantReward state).toOption.getD 0).toNat
       else 0
@@ -757,10 +822,12 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
             getCurrentEpoch x.state < validator.withdrawableEpoch) ∧
         ∑ v ∈ creditedKeys, pc v ≤ (∑ i ∈ positions with recent i, base i) + syncProposer +
           (∑ v ∈ slashedNow, effective v.toNat) / p.WHISTLEBLOWER_REWARD_QUOTIENT.toNat) ∧
-      -- A validator whose largest effective balance changed was converted.
+      -- Before PQ, a validator whose largest effective balance changed was converted.
       --
       -- A converted balance ends within the activation balance above its later credits.
-      (∀ v validator later, x.state.validators.data[v.toNat]? = some validator →
+      --
+      -- A PQ re-switch raises the cap without a recorded conversion (r644, ring copy).
+      (y.fork < .pq → ∀ v validator later, x.state.validators.data[v.toNat]? = some validator →
         y.state.validators.data[v.toNat]? = some later →
         withdrawalMaxEffectiveBalance preset y.fork later ≠
           withdrawalMaxEffectiveBalance preset x.fork validator →
@@ -773,8 +840,9 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
           positions.filter (slashed ·) = ∅ then 0 else blocks) ∧
         depositKeys.card ≤ blockDeposits ∧
         (∀ v, v ∉ proposerKeys → pc v = 0) ∧ (∀ v, v ∉ depositKeys → deposit v = 0)) ∧
-      -- Off the debited validators, the largest effective balance stays.
-      (∀ v validator, v ∉ debitedKeys → x.state.validators.data[v.toNat]? = some validator →
+      -- Before PQ, off the debited validators, the largest effective balance stays.
+      (y.fork < .pq → ∀ v validator, v ∉ debitedKeys →
+        x.state.validators.data[v.toNat]? = some validator →
         ∃ later, y.state.validators.data[v.toNat]? = some later ∧
           withdrawalMaxEffectiveBalance preset y.fork later =
             withdrawalMaxEffectiveBalance preset x.fork validator) ∧
@@ -782,7 +850,7 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
       x.fork = y.fork ∧ EffectiveKept x.state y.state := by
   obtain ⟨F, a⟩ := x
   obtain ⟨b, rfl, deb, conv, props, sl, pc, credits, shares, keys, dep, tally⟩ :=
-    Run.tally tail same matched
+    Run.tally tail same matched lookahead wellFormed
   intro state slots p positions validator effective current before recent slashed totalGwei
     base seatReward seats sync syncProposer proposerCredit whistleblowerP slashBack
     blocks debited blockDeposits creditedP
@@ -795,7 +863,7 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
       syncProposerReward reward = .ok share ∧ share.toNat = reward.toNat *
         PROPOSER_WEIGHT.toNat / (WEIGHT_DENOMINATOR.toNat - PROPOSER_WEIGHT.toNat) := by
     intro altair positive
-    obtain ⟨reward, rewardOk⟩ := tally.within.read.mpr (tally.syncRead altair positive)
+    obtain ⟨reward, rewardOk⟩ := (tally.within.read altair.2).mpr (tally.syncRead altair positive)
     obtain ⟨total, -, totalOk, -, -, -⟩ := syncParticipantReward_ok rewardOk
     obtain ⟨share, shareOk, shareValue⟩ := syncProposerReward_of_participant rewardOk
     refine ⟨reward, total, share, rewardOk, ?_, totalOk, getTotalActiveBalance_toNat totalOk,
@@ -825,21 +893,27 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
     · rw [rewardEq ⟨altair, before⟩ positive]
       simp only [syncAt, dite_eq_left altair, sync, seats]
       rfl
-  -- The proposer credits of attestations are at most the base rewards of the recent validators.
+  -- The proposer credits of attestations are at most the attester rewards of the recent
+  -- validators.
   have creditsLe : credits ≤ ∑ i ∈ positions with recent i, base i := by
     by_cases altair : .altair ≤ F
     swap
     · rw [(tally.early altair).1]; exact Nat.zero_le _
     let weight (i : ℕ) := if recent i then base i else 0
     have readsB : Reads b weight := by
-      intro index tot reward recentB ⟨_, totOk⟩ rewardOk
+      intro index tot reward target recentT isActive ⟨_, totOk⟩ rewardOk
       have isRecent : recent index.toNat = true := by
-        simp only [recent, before, current, Bool.or_eq_true]; exact recentB
+        simp only [recent, before, current, Bool.or_eq_true]
+        rcases recentT with rfl | rfl
+        · exact .inl isActive
+        · exact .inr isActive
       -- The base reward total reads no configuration.
       have totalOk : getBaseRewardTotal config b = .ok tot := totOk
       rw [show weight index.toNat = base index.toNat from ite_eq_left isRecent]
-      simp only [base, totalGwei, state, totalOk, rewardOk, Except.toOption, Option.getD_some,
-        UInt64.ofNat_toNat]
+      rcases recentT with rfl | rfl <;>
+      · simp only [base, totalGwei, state, totalOk, rewardOk, Except.toOption, Option.getD_some,
+          UInt64.ofNat_toNat]
+        omega
     have support : ∀ i, a.validators.data.size ≤ i → weight i = 0 := by
       intro i outside
       by_cases isRecent : recent i = true
@@ -1002,20 +1076,24 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
       rw [far] at ordered
       exact UInt64.lt_of_lt_of_le below ordered
     · exact before
-  · intro v validator later found foundB differ
+  · intro early v validator later found foundB differ
+    have notPq : ¬Fork.pq ≤ F := Nat.not_le_of_lt early
     have member : v ∈ conv := by
       by_contra notConv
       obtain ⟨later', found', same⟩ := tally.kept v validator notConv found
       have : some later' = some later := found'.symm.trans foundB
       cases this
       apply differ
-      simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, same]
+      simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, same, notPq,
+        decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
     have := tally.converted v member
     rw [syncEq v] at this
     exact this
-  · intro v validator notIn found
+  · intro early v validator notIn found
+    have notPq : ¬Fork.pq ≤ F := Nat.not_le_of_lt early
     obtain ⟨later, foundB, same⟩ := tally.kept v validator (fun h => notIn (tally.convSub h)) found
-    exact ⟨later, foundB,
-      by simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, same]⟩
+    exact ⟨later, foundB, by
+      simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, same, notPq,
+        decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]⟩
 
 end EthLib.Consensus

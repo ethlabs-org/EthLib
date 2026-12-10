@@ -98,7 +98,8 @@ That bound is for each validator of the registry.
 
 So the weighted base reward is at most four ceilings per validator, which fits. -/
 private theorem syncParticipantReward_exists {budget scoreBound : Nat}
-    {state : BeaconState preset fork} (holds : WithinBudget budget scoreBound state)
+    {state : BeaconState preset fork} (before : fork < .pq)
+    (holds : WithinBudget budget scoreBound state)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
     (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
     (incrementLe : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ preset.largestEffectiveBalance)
@@ -107,7 +108,8 @@ private theorem syncParticipantReward_exists {budget scoreBound : Nat}
     (fits : budget + state.validators.data.size * (64 * preset.baseRewardCeiling) < 2 ^ 64) :
     ∃ reward, syncParticipantReward state = .ok reward := by
   obtain ⟨total, totalOk, low, bounded⟩ := getTotalActiveBalance_exists_ok holds.within
-    (by have := holds.effectiveBalanceSum_le; omega)
+    (by have := holds.effectiveBalanceSum_le; omega) (AttestingSetsInRange.of_lt before state)
+    (AttestingSetHeld.of_lt before state _)
   obtain ⟨per, perOk, perLe⟩ := getBaseRewardPerIncrement_le increment scaled low
   have positiveE : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
     Nat.pos_of_ne_zero fun zero => increment (UInt64.toNat_inj.mp (by simpa using zero))
@@ -426,7 +428,9 @@ The attestation steps run on the state before the operations, which keeps what t
 
 There they must pass, and leave a state with some property, such as flags of honest members.
 
-The budget must leave room for the rewards of the proposer, one for each attestation.
+Before PQ the budget must leave room for the rewards of the proposer, one for each attestation.
+
+From PQ the attestation steps must keep the budget themselves, raised by what they spend.
 
 From Gloas the block carries no deposit, and at most the largest number of attestations.
 
@@ -478,8 +482,8 @@ private theorem processBlock_honestBlock_of_attested [LawfulSszType (BeaconBlock
     (incrementLe : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ preset.largestEffectiveBalance)
     (holds : WithinBudget budget scoreBound state)
     (participation : ParticipationMatches state)
-    (room : budget + block.body.attestations.data.toList.length * (state.validators.data.size *
-      (64 * preset.baseRewardCeiling) / 448) +
+    (room : fork < .pq → budget + block.body.attestations.data.toList.length *
+      (state.validators.data.size * (64 * preset.baseRewardCeiling) / 448) +
         state.validators.data.size * (64 * preset.baseRewardCeiling) < 2 ^ 64)
     (depositRoom : fork < .pectra → ∀ before : fork < .hegota,
       budget + block.body.attestations.data.toList.length * (state.validators.data.size *
@@ -495,7 +499,10 @@ private theorem processBlock_honestBlock_of_attested [LawfulSszType (BeaconBlock
       getBeaconProposerIndex input = .ok block.proposerIndex →
       ∃ attested, block.body.attestations.data.toList.foldlM
         (processAttestation config .bls · state.latestBlockHeader.slot ·) input = .ok attested ∧
-        marks attested) :
+        marks attested ∧
+        -- From PQ the steps keep the budget, raised by what they spend.
+        (.pq ≤ fork → ∃ spent, WithinBudget (budget + spent) scoreBound attested ∧
+          ParticipationMatches attested)) :
     ∃ after attested, marks attested ∧ processBlock config .bls engine state block = .ok after ∧
       ∀ current position, TargetFlagAt (recentParticipation attested altair current) position →
         TargetFlagAt (recentParticipation after altair current) position := by
@@ -519,12 +526,22 @@ private theorem processBlock_honestBlock_of_attested [LawfulSszType (BeaconBlock
     rw [kept.previousParticipation, kept.currentParticipation, validatorsI]
     exact participation altair
   -- The attestation steps pass on the state before the operations.
-  obtain ⟨attested, attestedOk, marked⟩ := attests input kept proposerI
-  -- The attestation steps keep the budget, raised by one reward share for each attestation.
-  obtain ⟨-, holdsA, participationA⟩ := foldlM_processAttestation_withinBudget
-    (state := state) altair increment scaled (by omega) (spent := 0) validatorsI
-    (by simpa using holdsI) participationI (by simpa using room) attestedOk
-  rw [Nat.zero_add] at holdsA
+  obtain ⟨attested, attestedOk, marked, budgeted⟩ := attests input kept proposerI
+  -- The attestation steps keep the budget, raised by what they spend: before PQ one reward
+  -- share for each attestation.
+  obtain ⟨spentA, holdsA, participationA, spentA_eq⟩ : ∃ spent,
+      WithinBudget (budget + spent) scoreBound attested ∧ ParticipationMatches attested ∧
+      (fork < .pq → spent = block.body.attestations.data.toList.length *
+        (state.validators.data.size * (64 * preset.baseRewardCeiling) / 448)) := by
+    by_cases pq : .pq ≤ fork
+    · obtain ⟨spent, holdsA, participationA⟩ := budgeted pq
+      exact ⟨spent, holdsA, participationA, fun before => absurd pq (Nat.not_le_of_lt before)⟩
+    · have before : fork < .pq := Nat.lt_of_not_le pq
+      obtain ⟨-, holdsA, participationA⟩ := foldlM_processAttestation_withinBudget
+        (state := state) altair before increment scaled (spent := 0) validatorsI
+        (by simpa using holdsI) participationI (by simpa using room before) attestedOk
+      rw [Nat.zero_add] at holdsA
+      exact ⟨_, holdsA, participationA, fun _ => rfl⟩
   have matchedA : BalancesMatch attested := holdsA.matched
   obtain ⟨balances, previous, current, payments, shaped⟩ :=
     foldlM_processAttestation_shape altair attestedOk
@@ -590,6 +607,7 @@ private theorem processBlock_honestBlock_of_attested [LawfulSszType (BeaconBlock
         have := balanceSum_le_stakeSum matchedA
         have := holdsA.funded
         have := depositRoom preElectra before
+        have := spentA_eq (Nat.lt_trans preElectra (by decide))
         omega)
       matchedA participationA scoresA
     -- The other operations are empty, so the operations are the attestation and deposit steps.
@@ -655,13 +673,14 @@ private theorem processBlock_honestBlock_of_attested [LawfulSszType (BeaconBlock
       BlockLedger.syncParticipantReward_congr (a := state) (by
         unfold getTotalActiveBalance getActiveValidatorIndicesChecked getTotalBalance
           getCurrentEpoch
-        simp only [pq, ↓reduceIte]
+        simp only [pq, ↓reduceDIte]
         rw [validatorsA, slotA])]
     have slots : preset.SLOTS_PER_EPOCH ≠ 0 := fun zero => by
       have := roots.twoSlots
       rw [zero] at this
       simp at this
-    exact syncParticipantReward_exists holds increment scaled incrementLe slots
+    have := room during.2
+    exact syncParticipantReward_exists during.2 holds increment scaled incrementLe slots
       Uint64.ne_zero_of_neZero_toNat (by omega) (by omega)
   -- Each key of the sync committee stays the key of a validator, since the registry only grows.
   have keysD : ∀ pubkey ∈ (deposited.currentSyncCommittee during).value.pubkeys.toList,
@@ -866,7 +885,8 @@ theorem processBlock_honestBlock [LawfulSszType (BeaconBlockBody preset fork)]
   obtain ⟨after, attested, marked, processed, carried⟩ := processBlock_honestBlock_of_attested
     altair apart honestBlock ⟨proposer, found, pubkey, unslashed _ found⟩ fresh inTree
     votesRoom periodFits proven registryRoom pendingRoom scores sized executes withdraws syncKeys
-    roots slotRoom increment scaled incrementLe holds participation (by rw [lengths]; exact room)
+    roots slotRoom increment scaled incrementLe holds participation
+    (fun _ => by rw [lengths]; exact room)
     (fun preElectra before => by rw [lengths]; exact depositRoom preElectra before)
     (fun gloas => by
       have := counted gloas
@@ -956,12 +976,17 @@ theorem processBlock_honestBlock [LawfulSszType (BeaconBlockBody preset fork)]
           exact sum vote member committee)
         ⟨block.proposerIndex, proposerI, by rw [validatorsI]; exact proposerInside⟩ builtI
       refine ⟨attested, attestedOk, fun vote member rooted committee committeeOk index inside
-        honestIndex => ?_⟩
+        honestIndex => ?_, fun pq => ?_⟩
       have flag := flagged vote member
         (by simp only [getBlockRoot, getBlockRootAtSlot_congr slotI kept.blockRoots]; exact rooted)
         committee (by rw [committeesI vote member]; exact committeeOk) index inside honestIndex
       rw [currentI] at flag
       exact flag
+      -- From PQ there is no attestation, so the steps leave the input and spend nothing.
+      have none := (emptyPq pq).2
+      simp only [none, List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at attestedOk
+      subst attestedOk
+      exact ⟨0, by simpa using holdsI, participationI⟩
   -- The deposit steps accept the deposits, and keep the flags that the attestations set.
   exact ⟨after, processed, fun vote member rooted committee committeeOk index inside honestIndex =>
     carried _ _ (marked vote member rooted committee committeeOk index inside honestIndex)⟩
@@ -1117,7 +1142,7 @@ theorem processBlock_honestBlock_honestSlotAggregate [LawfulSszType (BeaconBlock
     altair apart honestBlock ⟨proposer, found, pubkey, unslashed _ found⟩ fresh inTree
     votesRoom periodFits proven registryRoom (fun _ before => pendingRoom before) scores
     sized executes withdraws syncKeys roots slotRoom increment scaled incrementLe holds
-    participation (by rw [lengths]; exact room)
+    participation (fun _ => by rw [lengths]; exact room)
     (fun preElectra => absurd electra (Nat.not_le_of_lt preElectra))
     (fun gloas => by
       have := counted gloas
@@ -1218,13 +1243,18 @@ theorem processBlock_honestBlock_honestSlotAggregate [LawfulSszType (BeaconBlock
           exact bounded gloas data member committees committeesOk)
         ⟨block.proposerIndex, proposerI, by rw [validatorsI]; exact proposerInside⟩ builtI
       refine ⟨attested, attestedOk, fun data member rooted committeeIndex committee below
-        committeeOk index inside honestIndex => ?_⟩
+        committeeOk index inside honestIndex => ?_, fun pq => ?_⟩
       have flag := flagged data member
         (by simp only [getBlockRoot, getBlockRootAtSlot_congr slotI kept.blockRoots]; exact rooted)
         committeeIndex committee (by rw [countI (noPq data member)]; exact below)
         (by rw [committeesI data member]; exact committeeOk) index inside honestIndex
       rw [currentI] at flag
       exact flag
+      -- From PQ there is no attestation, so the steps leave the input and spend nothing.
+      have none := (emptyPq pq).2
+      simp only [none, List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at attestedOk
+      subst attestedOk
+      exact ⟨0, by simpa using holdsI, participationI⟩
   exact ⟨after, processed, fun data member rooted committeeIndex committee below committeeOk index
     inside honestIndex => carried _ _
       (marked data member rooted committeeIndex committee below committeeOk index inside
@@ -1244,11 +1274,17 @@ Its signature cap is within the attesters of one slot.
 
 The other conditions are those of `processBlock_honestBlock_honestSlotAggregate` that bind at PQ.
 
+The attesting sets are well formed, those of the previous and the current epoch are held, and
+both meet `OrbitScaleFitAt` for `scale`, with `B * 2^26` fitting for `B = baseRewardCeiling`.
+Each attester then earns at most `B * max 1 scale`, and the budget must leave room for the
+shares of the actual signers `S` of the groups, `S * 64 * (B * max 1 scale) / 448`, plus the
+undivided `S * 64 * (B * max 1 scale)`.
+
 Each member of each group then holds the timely target flag of its target epoch.
 
 That needs the state to hold the target root for the first slot of the target epoch. -/
 theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody preset .pq)]
-    [NeZero preset.SYNC_COMMITTEE_SIZE.toNat] {budget scoreBound : Nat}
+    [NeZero preset.SYNC_COMMITTEE_SIZE.toNat] {budget scoreBound scale : Nat}
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     {state : BeaconState preset .pq} {proposerKey : Signatures.SecretKey}
     {block : BeaconBlock preset .pq} {engine : ExecutionEngine preset .pq}
@@ -1283,9 +1319,14 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
     {singles : List SingleAttestationPq}
     {groups : List (AttestationData × List SingleAttestationPq)}
     (collected : CollectedGroups config .bls state singles groups block.body.attestations.data)
-    (room : budget + groups.length * (state.validators.data.size *
-      (64 * preset.baseRewardCeiling) / 448) +
-        state.validators.data.size * (64 * preset.baseRewardCeiling) < 2 ^ 64)
+    (sets : AttestingSetsWellFormed state) (held : AttestingSetHeld state (getCurrentEpoch state))
+    (previousHeld : AttestingSetHeld state (getPreviousEpoch state))
+    (fitPrevious : OrbitScaleFitAt state (by decide) (getPreviousEpoch state) scale)
+    (fitCurrent : OrbitScaleFitAt state (by decide) (getCurrentEpoch state) scale)
+    (wide : preset.baseRewardCeiling * 2 ^ 26 < 2 ^ 64)
+    (room : budget + (groups.map (·.2.length)).sum *
+      (64 * (preset.baseRewardCeiling * max 1 scale)) / 448 +
+        (groups.map (·.2.length)).sum * (64 * (preset.baseRewardCeiling * max 1 scale)) < 2 ^ 64)
     (recent : ∀ g ∈ groups, g.1.target.epoch = getPreviousEpoch state ∨
       g.1.target.epoch = getCurrentEpoch state)
     (slotEpoch : ∀ g ∈ groups, g.1.target.epoch = computeEpochAtSlot preset g.1.slot)
@@ -1324,7 +1365,7 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
     (fun _ before => absurd before (by decide)) scores (fun _ => sized)
     (fun before => absurd before (by decide)) (fun _ => withdraws) (fun during => absurd during.2
       (by decide)) roots slotRoom increment scaled incrementLe holds participation
-    (by rw [lengths]; exact room) (fun before => absurd before (by decide))
+    (fun before => absurd before (by decide)) (fun before => absurd before (by decide))
     (fun _ => by
       rw [← Array.length_toList, lengths]
       exact collected.1)
@@ -1348,12 +1389,10 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
         · rename_i located
           exact (Array.getElem?_eq_some_iff.mp located).1
         · cases found
-      -- From PQ the active indices read the registry and the attester records, both kept.
-      have activeI : ∀ epoch,
-          getActiveValidatorIndices input epoch = getActiveValidatorIndices state epoch := by
-        intro epoch
-        simp only [getActiveValidatorIndices, getAttesterIndices, isAttestingValidator,
-          getAttesterRecord?, validatorsI, kept.records]
+      -- From PQ the active indices are the members of the attesting sets, which are kept.
+      have setsEq : ∀ (pq : Fork.pq ≤ Fork.pq) epoch,
+          getAttestingSet input pq epoch = getAttestingSet state pq epoch :=
+        kept.sets.getAttestingSet_eq
       -- The data of each group is of the previous or the current epoch.
       have bounds : ∀ g ∈ groups,
           getPreviousEpoch state ≤ computeEpochAtSlot preset g.1.slot ∧
@@ -1370,7 +1409,9 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
         fun g member =>
           { committees := fun slot index same =>
               kept.committees _ (bounds g member).1 (bounds g member).2 slot index same
-            count := by unfold getCommitteeCountPerSlot; rw [activeI]
+            count := by
+              simp only [getCommitteeCountPerSlotChecked, getActiveValidatorIndicesChecked,
+                setsEq, validatorsI]
             domain := fun _ => by
               simp only [getDomain, kept.forkVersions, kept.genesisValidatorsRoot, Option.getD_some]
             registrations := kept.registrations }
@@ -1385,11 +1426,33 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
       have participationI : ParticipationMatches input := fun altair => by
         rw [kept.previousParticipation, kept.currentParticipation, validatorsI]
         exact participation altair
-      obtain ⟨attested, attestedOk, flagged⟩ := foldlM_processAttestation_collected
+      -- The attesting sets are kept, so their facts carry over to the input state.
+      have inRangeI : AttestingSetsInRange input := fun pq epoch set read => by
+        rw [validatorsI]
+        exact sets.inRange pq epoch set (by rwa [setsEq] at read)
+      have setsActiveI : AttestingSetsActive input := fun pq epoch set read => by
+        rw [validatorsI]
+        exact sets.active pq epoch set (by rwa [setsEq] at read)
+      have heldI : AttestingSetHeld input (getCurrentEpoch input) := fun pq => by
+        rw [currentI, setsEq]
+        exact held pq
+      have previousHeldI : AttestingSetHeld input (getPreviousEpoch input) := fun pq => by
+        rw [previousI, setsEq]
+        exact previousHeld pq
+      have fitPreviousI : OrbitScaleFitAt input (by decide) (getPreviousEpoch input) scale :=
+        fun set read => by
+          rw [previousI, setsEq] at read
+          exact fitPrevious set read
+      have fitCurrentI : OrbitScaleFitAt input (by decide) (getCurrentEpoch input) scale :=
+        fun set read => by
+          rw [currentI, setsEq] at read
+          exact fitCurrent set read
+      obtain ⟨attested, attestedOk, budgetA, flagged⟩ := foldlM_processAttestation_collected
         (state := input) state.latestBlockHeader.slot roots gloasRoots
         (by rw [slotI]; exact slotRoom) increment scaled positions signatureBudget holdsI
+        inRangeI heldI setsActiveI previousHeldI fitPreviousI fitCurrentI wide
         participationI (paymentRoom_of_kept kept (fun _ => paymentRoom) (by decide)) pqRoomI
-        collectedI (by rw [validatorsI]; exact room)
+        collectedI room
         (fun g member => by rw [previousI, currentI]; exact recent g member) slotEpoch
         (fun g member => by rw [slotI]; exact past g member)
         (fun g member => by rw [slotI]; exact early g member)
@@ -1400,7 +1463,9 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
           rw [isAttestationSameSlot_congr kept.slot kept.blockRoots]
           exact indexed g member)
         ⟨block.proposerIndex, proposerI, by rw [validatorsI]; exact proposerInside⟩
-      refine ⟨attested, attestedOk, fun g member rooted m mIn => ?_⟩
+      obtain ⟨spent, -, holdsA, participationA⟩ := budgetA
+      refine ⟨attested, attestedOk, fun g member rooted m mIn => ?_,
+        fun _ => ⟨spent, holdsA, participationA⟩⟩
       have flag := flagged g member
         (by simp only [getBlockRoot, getBlockRootAtSlot_congr slotI kept.blockRoots]; exact rooted)
         m mIn
