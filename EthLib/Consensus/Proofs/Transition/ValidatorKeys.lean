@@ -43,7 +43,8 @@ theorem validators_getElem?_of_validatorKeys_prefix {post : Fork}
 
 The check reads only the keys of the signers, the fork versions and the genesis validators root.
 
-So it is enough that both registries are prefixes of the keys of a common state.
+Before PQ both registries must be prefixes of the keys of a common state.
+From PQ the registered XMSS keys must agree at the indices of the signers.
 
 The signers must be in the other registry.
 
@@ -60,14 +61,28 @@ theorem isValidIndexedAttestation_of_keys {post : Fork} {one other : BeaconState
     (genesisValidatorsRoot : other.genesisValidatorsRoot = one.genesisValidatorsRoot)
     -- The signers must be in the other registry.
     (inside : ∀ index ∈ indexed.attestingIndices.data.toList,
-      index.toNat < other.validators.data.size) :
+      index.toNat < other.validators.data.size)
+    -- From PQ the verifier reads the registered XMSS key of each signer instead.
+    (registered : ∀ (pq : .pq ≤ fork), ∀ index ∈ indexed.attestingIndices.data.toList,
+      getValidatorXmssPubkey other (Nat.le_trans (by decide) pq) index =
+        getValidatorXmssPubkey one (Nat.le_trans (by decide) pq) index) :
     isValidIndexedAttestation config checks other indexed = .ok true := by
+  have domain : getDomain config other DOMAIN_BEACON_ATTESTER (some indexed.data.target.epoch) =
+      getDomain config one DOMAIN_BEACON_ATTESTER (some indexed.data.target.epoch) := by
+    simp only [getDomain, Option.getD_some, forkVersions, genesisValidatorsRoot]
+  by_cases pq : .pq ≤ fork
+  · have key (i : Fin indexed.attestingIndices.data.toList.length) :
+        getValidatorXmssPubkey other (Nat.le_trans (by decide) pq) indexed.attestingIndices.data.toList[i] =
+        getValidatorXmssPubkey one (Nat.le_trans (by decide) pq) indexed.attestingIndices.data.toList[i] :=
+      registered pq _ (List.getElem_mem i.isLt)
+    simpa only [isValidIndexedAttestation, pq, ↓reduceDIte, domain, key] using valid
   -- Each signer has one key, read in either state.
   have keys : ∀ index ∈ indexed.attestingIndices.data.toList,
       (Validator.pubkey <$> liftAccessor (getValidator other index)) =
         (Validator.pubkey <$> liftAccessor (getValidator one index)) := by
     intro index member
-    obtain ⟨pubkeys, -, -, pubkeysOk, -⟩ := isValidIndexedAttestation_signature valid
+    obtain ⟨pubkeys, -, -, pubkeysOk, -⟩ :=
+      isValidIndexedAttestation_signature valid (Nat.lt_of_not_ge pq)
     simp only [bind_pure_comp, Array.mapM_eq_mapM_toList] at pubkeysOk
     obtain ⟨ys, mappedOk⟩ : ∃ ys, indexed.attestingIndices.data.toList.mapM
         (fun index => Validator.pubkey <$> liftAccessor (getValidator one index)) = .ok ys := by
@@ -91,11 +106,8 @@ theorem isValidIndexedAttestation_of_keys {post : Fork} {one other : BeaconState
     subst foundC'
     simp [getValidator, found, foundOther, liftAccessor, Except.mapError, Functor.map,
       Except.map, ← keyC, keyC']
-  have domain : getDomain config other DOMAIN_BEACON_ATTESTER (some indexed.data.target.epoch) =
-      getDomain config one DOMAIN_BEACON_ATTESTER (some indexed.data.target.epoch) := by
-    simp only [getDomain, Option.getD_some, forkVersions, genesisValidatorsRoot]
   unfold isValidIndexedAttestation at valid ⊢
-  simp only [bind_pure_comp, Array.mapM_eq_mapM_toList] at valid ⊢
+  simp only [pq, ↓reduceDIte, bind_pure_comp, Array.mapM_eq_mapM_toList] at valid ⊢
   -- The two reads of the keys agree on every signer, so the two maps agree.
   rw [mapM_congr keys, domain]
   exact valid

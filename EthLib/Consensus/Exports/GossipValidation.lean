@@ -167,7 +167,7 @@ def importGossipBlock {preset : Preset} {fork : Fork} (config : Config)
       ForkChoiceError.transition)
   let store := { store with blockStates := store.blockStates.insert root state }
   if gloas : .glamsterdam ≤ fork then
-    let noVotes := Vector.replicate preset.PTC_SIZE.toNat none
+    let noVotes := emptyPtcVotes preset fork
     let timeliness := (store.payloadTimelinessVote gloas).insert root noVotes
     let availability := (store.payloadDataAvailabilityVote gloas).insert root noVotes
     return ({ store with
@@ -203,7 +203,8 @@ def decodeGossipInput {preset : Preset} {fork : Fork} (topic : String) (input : 
   match topic with
   | "attester_slashing" => return .attesterSlashing (← decodeInput (AttesterSlashing preset fork)
     input.data)
-  | "proposer_slashing" => return .proposerSlashing (← decodeInput ProposerSlashing input.data)
+  | "proposer_slashing" => return .proposerSlashing (← decodeInput (ProposerSlashing fork)
+    input.data)
   | "voluntary_exit" => return .voluntaryExit (← decodeInput SignedVoluntaryExit input.data)
   | "bls_to_execution_change" =>
     let signed ← decodeInput SignedBLSToExecutionChange input.data
@@ -235,7 +236,7 @@ def decodeGossipInput {preset : Preset} {fork : Fork} (topic : String) (input : 
     if fulu : .fusaka ≤ fork then return .dataColumnSidecar fulu sidecar input.subnetId
     else rejectArgument none "column sidecars travel only from Fulu"
   | "proposer_preferences" =>
-    let signed ← decodeInput SignedProposerPreferences input.data
+    let signed ← decodeInput (SignedProposerPreferences fork) input.data
     if gloas : .glamsterdam ≤ fork then return .proposerPreferences gloas signed
     else rejectArgument none "the preferences of proposers travel only from Gloas"
   | "execution_payload" =>
@@ -243,7 +244,7 @@ def decodeGossipInput {preset : Preset} {fork : Fork} (topic : String) (input : 
     if gloas : .glamsterdam ≤ fork then return .executionPayloadEnvelope gloas signed
     else rejectArgument none "the envelopes of payloads travel only from Gloas"
   | "payload_attestation_message" =>
-    let message ← decodeInput PayloadAttestationMessage input.data
+    let message ← decodeInput (PayloadAttestationMessage fork) input.data
     if gloas : .glamsterdam ≤ fork then return .payloadAttestationMessage gloas message
     else rejectArgument none "the votes on payloads travel only from Gloas"
   | "execution_payload_bid" =>

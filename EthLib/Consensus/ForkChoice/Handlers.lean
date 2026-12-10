@@ -240,16 +240,16 @@ def recordVote (equivocating : List ValidatorIndex) (message : LatestMessage for
 /-- The positions of a validator in a payload committee, in committee order.
 
 A validator may hold several positions, since the committee may draw it more than once. -/
-def ptcPositions (committee : PayloadTimelinessCommittee preset)
-    (validator : ValidatorIndex) : List (Fin preset.PTC_SIZE.toNat) :=
+def ptcPositions (committee : PayloadTimelinessCommittee preset fork)
+    (validator : ValidatorIndex) : List (Fin (ptcSize preset fork).toNat) :=
   -- Each position whose member is the validator.
   (List.finRange _).filter (committee[·] = validator)
 
 /-- The votes of a payload committee on one payload, with a value at the given positions. -/
-def setPtcVotes {n : Nat} (votes : Vector (Option Bool) n) (positions : List (Fin n))
-    (value : Bool) : Vector (Option Bool) n :=
+def setPtcVotes {n : Nat} (votes : Array (Option Bool)) (positions : List (Fin n))
+    (value : Bool) : Array (Option Bool) :=
   -- The vote at each position becomes the value.
-  positions.foldl (fun votes position => votes.set position.val (some value) position.isLt) votes
+  positions.foldl (fun votes position => votes.setIfInBounds position.val (some value)) votes
 
 /-- The state of a dependent block at the first slot of a lookahead.
 
@@ -259,6 +259,22 @@ def lookaheadState (config : Config) (checks : SignatureChecks) (state : BeaconS
   -- A state before the first slot of the lookahead advances to it.
   if state.slot < start then (processSlots config checks state start).mapError .transition
   else pure state
+
+/-- From PQ: whether the leanXMSS signature of a vote of the payload committee verifies.
+
+It verifies over the vote's data under `DOMAIN_PTC_ATTESTER` at the epoch of its slot, under
+the XMSS key of the validator, as PQ `on_payload_attestation_message` at spec [71f90794f] checks.
+
+[71f90794f]: https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/fork-choice.md#modified-on_payload_attestation_message
+-/
+def isValidPtcMessageXmssSignature (config : Config) (checks : SignatureChecks)
+    (state : BeaconState preset fork) (pq : .pq ≤ fork) (message : PayloadAttestationMessage fork) :
+    Except ForkChoiceError Bool := do
+  let domain ← (getDomain config state DOMAIN_PTC_ATTESTER
+    (some (computeEpochAtSlot preset message.data.slot))).mapError .accessor
+  let signingRoot ← (computeSigningRoot message.data domain).mapError .ssz
+  let pubkey := getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) message.validatorIndex
+  return checks.xmssVerify pubkey signingRoot (message.xmssSignature pq)
 
 namespace Store
 
@@ -504,26 +520,38 @@ def onAttesterSlashing (checks : SignatureChecks) (slashing : AttesterSlashing p
 
 /-- Check a vote of the payload committee from the wire: it is for the current slot, and signed.
 
-The signature is checked as an indexed vote with the validator as its only signer. -/
+Before PQ the signature is checked as an indexed vote with the validator as its only signer.
+
+From PQ the leanXMSS signature verifies under the XMSS key of the validator. -/
 def validatePtcMessage (checks : SignatureChecks) (state : BeaconState preset fork)
-    (message : PayloadAttestationMessage) (bound : 0 < preset.PTC_SIZE.toNat) :
-    Except ForkChoiceError Unit := do
+    (message : PayloadAttestationMessage fork) : Except ForkChoiceError Unit := do
   -- The vote is for the current slot.
   let currentSlot ← store.getCurrentSlot config
   if message.data.slot ≠ currentSlot then
     throw (.ptcVoteNotCurrent message.data.slot currentSlot)
-  -- Its signature is valid as an indexed vote with the validator as its only signer.
-  let indexed : IndexedPayloadAttestation preset :=
-    ⟨⟨#[message.validatorIndex], by simpa using Nat.succ_le_of_lt bound⟩, message.data,
-      message.signature⟩
-  unless ← (isValidIndexedPayloadAttestation config checks state indexed).mapError .transition do
-    throw (.invalidPayloadAttestation message.validatorIndex message.data.slot)
+  if pq : .pq ≤ fork then
+    -- The XMSS key of the validator signed the vote, under `DOMAIN_PTC_ATTESTER` at its epoch.
+    unless ← EthLib.Consensus.isValidPtcMessageXmssSignature config checks state pq message do
+      throw (.invalidPayloadAttestation message.validatorIndex message.data.slot)
+  else
+    -- Its signature is valid as an indexed vote with the validator as its only signer.
+    --
+    -- That vote needs a committee of at least one position.
+    if bound : 0 < preset.PTC_SIZE.toNat then
+      let indexed : IndexedPayloadAttestation preset :=
+        ⟨⟨#[message.validatorIndex], by simpa using Nat.succ_le_of_lt bound⟩, message.data,
+          message.signature (Nat.lt_of_not_le pq)⟩
+      let valid ← (isValidIndexedPayloadAttestation config checks state indexed).mapError
+        .transition
+      unless valid do
+        throw (.invalidPayloadAttestation message.validatorIndex message.data.slot)
+    else throw (.invalidPayloadAttestation message.validatorIndex message.data.slot)
 
 /-- The store with both votes of a payload vote at the given positions, for its block.
 
 The store must hold votes for that block. -/
 def recordPtcVotes (gloas : .glamsterdam ≤ fork) (data : PayloadAttestationData)
-    (positions : List (Fin preset.PTC_SIZE.toNat)) :
+    (positions : List (Fin (ptcSize preset fork).toNat)) :
     Except ForkChoiceError (Store preset fork) := do
   -- The votes on the timeliness and the data availability of the payload of the block.
   --
@@ -545,9 +573,11 @@ def recordPtcVotes (gloas : .glamsterdam ≤ fork) (data : PayloadAttestationDat
 
 The store must hold the state after the block that the vote names.
 
-A vote from a block skips the checks of the wire, since the block checked it. -/
+A vote from a block skips the checks of the wire, since the block checked it.
+
+From PQ blocks carry no vote, so every vote takes the checks of the wire. -/
 def onPayloadAttestationMessage (checks : SignatureChecks) (gloas : .glamsterdam ≤ fork)
-    (message : PayloadAttestationMessage) (isFromBlock : Bool) :
+    (message : PayloadAttestationMessage fork) (isFromBlock : Bool) :
     Except ForkChoiceError (Store preset fork) := do
   -- A vote for another slot than that of the block it names changes nothing.
   let state ← store.blockState message.data.beaconBlockRoot
@@ -555,10 +585,10 @@ def onPayloadAttestationMessage (checks : SignatureChecks) (gloas : .glamsterdam
   -- The validator holds at least one position in the committee of that slot.
   let ptc ← (getPtc config state gloas message.data.slot).mapError .accessor
   let positions := ptcPositions ptc message.validatorIndex
-  let first ← positions.head?.elim (throw (.notInPtc message.validatorIndex)) pure
+  if positions.isEmpty then throw (.notInPtc message.validatorIndex)
   -- A vote from the wire is for the current slot, with a valid signature.
-  let () ← if isFromBlock then pure () else
-    store.validatePtcMessage config checks state message first.pos
+  let () ← if isFromBlock && decide (fork < .pq) then pure () else
+    store.validatePtcMessage config checks state message
   -- The vote sets both votes of the validator, at each of its positions.
   store.recordPtcVotes gloas message.data positions
 
@@ -570,14 +600,19 @@ The state is the one after the block, and nothing changes at slot 0. -/
 def notifyPtcMessages (checks : SignatureChecks) (gloas : .glamsterdam ≤ fork)
     (state : BeaconState preset fork) (attestations : List (PayloadAttestation preset)) :
     Except ForkChoiceError (Store preset fork) := do
+  -- From PQ blocks carry no payload attestation, and the handler is not specified.
+  if .pq ≤ fork then throw (.accessor (.forkNotYetSpecified fork))
   -- Nothing changes at slot 0.
   if state.slot = 0 then return store
   -- Each signer of each aggregate votes in turn, as a vote from a block, with no signature.
+  --
+  -- Before PQ the vote has no XMSS signature, so the zero one stands in for it.
   attestations.foldlM (init := store) fun store attestation => do
     let indexed ← (getIndexedPayloadAttestation config state gloas attestation).mapError .accessor
     indexed.attestingIndices.data.toList.foldlM (init := store) fun store index =>
       store.onPayloadAttestationMessage config checks gloas
-        ⟨index, attestation.data, Vector.replicate 96 0⟩ true
+        ⟨index, attestation.data, fun _ => Vector.replicate 96 0, fun _ => Vector.replicate _ 0⟩
+        true
 
 /-- The store with whether a block arrived in its own slot, before the attestations are due.
 
@@ -679,23 +714,28 @@ def validateOnBlock (checks : SignatureChecks) (sources : BlockSources preset fo
 
 The votes that the block carries name its parent.
 
+From PQ the block carries none.
+
 The state after the block finds their members.
 
 Before Gloas the store is unchanged. -/
 def recordBlockPtcVotes (checks : SignatureChecks) (signed : SignedBeaconBlock preset fork)
     (blockRoot : Root) (state : BeaconState preset fork) :
     Except ForkChoiceError (Store preset fork) :=
-  if gloas : .glamsterdam ≤ fork then
+  -- From PQ the votes of a block are not specified, so a PQ block is not added.
+  if .pq ≤ fork then throw (.accessor (.forkNotYetSpecified fork))
+  else if gloas : .glamsterdam ≤ fork then
     -- `PTC_SIZE` empty votes on the timeliness and on the data availability of the new block.
-    let noVotes := Vector.replicate preset.PTC_SIZE.toNat none
+    let noVotes := emptyPtcVotes preset fork
     let timelinessVotes := (store.payloadTimelinessVote gloas).insert blockRoot noVotes
     let availabilityVotes := (store.payloadDataAvailabilityVote gloas).insert blockRoot noVotes
     let store := { store with
       payloadTimelinessVote := fun _ => timelinessVotes
       payloadDataAvailabilityVote := fun _ => availabilityVotes }
     -- The votes of the committee that the block carries then go through their handler.
-    store.notifyPtcMessages config checks gloas state
-      (signed.message.body.payloadAttestations gloas).data.toList
+    --
+    -- From PQ the block carries none.
+    store.notifyPtcMessages config checks gloas state signed.message.body.payloadVotes.toList
   else pure store
 
 /-- The store with a new block, the state after it, and the updates that the block brings. -/

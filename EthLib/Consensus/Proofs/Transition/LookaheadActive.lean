@@ -2,9 +2,14 @@ module
 
 public import EthLib.Consensus.Proofs.Proposers
 public import EthLib.Consensus.Proofs.Transition.ActiveKept
+public import EthLib.Consensus.Proofs.Transition.ConsolidationMono
 public import EthLib.Consensus.Proofs.Transition.ForkBoundary
+public import EthLib.Consensus.Proofs.Transition.PqDeposits
 public import EthLib.Consensus.Proofs.Transition.SyncCommitteeProvenance
+import EthLib.Consensus.Proofs.Accessors
+import EthLib.Consensus.Proofs.Time
 import EthLib.Consensus.Proofs.Transition.ProposerLookahead
+import Batteries.Data.UInt
 
 /-!
 # Proofs: each proposer of the lookahead is active in its epoch along a run
@@ -114,10 +119,9 @@ private theorem LookaheadActive.advanceSlot
         (getCurrentEpoch state).toNat + 1 := by
       simp only [getCurrentEpoch_toNat]
       exact nextSlot_epoch_of_boundary run.next_toNat end_
-    have kept : ActiveKept (activityFixedEpoch state) state
-        run.result :=
-      (ActiveKept.of_validators rfl _).trans
-        ((activeKept_processEpoch epochedOk).trans (ActiveKept.of_validators rfl _))
+    -- The slot keeps the activity of each epoch up to the fixed epoch.
+    have kept : ActiveKept (activityFixedEpoch state) state run.result :=
+      activeKept_advanceSlot ok
     rw [show run.result.proposerLookahead fulu =
       looked.proposerLookahead fulu from congrFun lookEq fulu, spec k inside]
     split
@@ -154,14 +158,27 @@ private theorem LookaheadActive.upgradeNext {pre : ForkedBeaconState preset}
     (h : LookaheadActive pre.state) (ok : upgradeNext config checks pre = .ok post) :
     LookaheadActive post.val.state := by
   by_cases early : .fusaka ≤ pre.fork
-  · -- From Fulu, each entry and the validator it names are those of the state before.
+  · by_cases reached : post.val.fork = .pq
+    · -- The upgrade to PQ draws the lookahead from its own registry, which starts the invariant.
+      intro late k inside e he
+      obtain ⟨epoch, proposers, epochNat, computed, member⟩ :=
+        initializeProposerLookahead_drawn (upgradeNext_proposerLookahead_redraw ok reached late)
+          k inside
+      obtain rfl : e = epoch := UInt64.toNat_inj.mp (by rw [he, epochNat])
+      obtain ⟨validator, found, active⟩ := getBeaconProposerIndices_active computed _ member
+      exact isActiveAt_eq_true_iff.mpr ⟨validator, found, active⟩
+    -- From Fulu, each entry and the validator it names are those of the state before.
     intro late k inside e he
     have held := h early k inside e (by
       rw [he]
       simp only [getCurrentEpoch, (upgradeFrame_upgradeNext ok).slot])
-    rw [upgradeNext_proposerLookahead ok early]
+    rw [upgradeNext_proposerLookahead ok early reached]
     unfold isActiveAt at held ⊢
-    rw [upgradeNext_validators_of_electra (Nat.le_trans (by decide) early) ok]
+    have below : post.val.fork < .pq := by
+      generalize post.val.fork = fork at reached
+      revert reached
+      cases fork <;> decide
+    rw [upgradeNext_validators_of_electra (Nat.le_trans (by decide) early) ok below]
     exact held
   · -- Before Fulu, only the upgrade to Fulu reaches a fork with a lookahead.
     obtain ⟨fork, state⟩ := pre
@@ -186,10 +203,29 @@ private theorem LookaheadActive.chainStep
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
     exact processUpgrades_induction (config := config) (checks := checks)
       (forked := ⟨x.fork, advanced⟩) (property := fun u => LookaheadActive u.state)
-      (fun held stepOk => held.upgradeNext stepOk) (h.advanceSlot covers advancedOk) upgraded
+      (fun held stepOk => held.upgradeNext stepOk) (h.advanceSlot covers advancedOk)
+      upgraded
   | block engine signed validated ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
     exact h.processBlock covers blockRun.processedOk
+
+/-- From PQ, the inputs that keep the end of the consolidation queue below FAR along a run.
+
+A2 takes the same inputs (`NearExitKept.transport_of_split`).
+
+The PQ fork epoch is below FAR, and an epoch charge bounds each epoch's rise of the queue end.
+
+A split of a run from genesis to the last state at its first PQ state has a run ceiling below FAR.
+
+The ceiling is read from the last state before PQ. -/
+def PqRunCeiling (config : Config) (checks : SignatureChecks)
+    (g y : ForkedBeaconState preset) : Prop :=
+  config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH ∧
+    ∃ epochCharge, EpochCharged preset config checks epochCharge ∧
+      ∃ (x p : ForkedBeaconState preset) (_ : Run config checks g x)
+        (_ : Step config checks x p) (suffix : Run config checks p y),
+        x.fork < .pq ∧ .pq ≤ p.fork ∧
+          runCeiling epochCharge suffix.blocks x y < FAR_FUTURE_EPOCH.toNat
 
 /-- Along a run from genesis, each proposer of the lookahead is active in its epoch.
 
@@ -200,9 +236,10 @@ theorem Run.lookaheadActive {g x : ForkedBeaconState preset}
     LookaheadActive x.state := by
   induction run with
   | nil =>
+    -- Genesis is before Fulu, where the state has no lookahead.
     have before := genesis.before
     exact fun fulu => (Nat.not_le_of_lt before (Nat.le_trans (by decide) fulu)).elim
-  | snoc pre step ih => exact LookaheadActive.chainStep covers step.chainStep ih
+  | snoc _ step ih => exact ih.chainStep covers step.chainStep
 
 /-- Under the lookahead invariant, a successful proposer read returns an active validator.
 
@@ -229,8 +266,10 @@ theorem LookaheadActive.proposer_active {state : BeaconState preset fork}
         _ (by rw [Nat.div_eq_of_lt small]; rfl)
   · -- Before Fulu the proposer is sampled from the active indices, in a bounded registry.
     have early : fork < .glamsterdam := Nat.lt_trans (Nat.lt_of_not_le fulu) (by decide)
-    exact isActiveAt_eq_true_iff.mpr ((mem_getActiveValidatorIndices
+    obtain ⟨validator, found, active⟩ := (mem_getActiveValidatorIndices
       (state.validators.bound early)).mp (mem_getActiveValidatorIndices_of_getBeaconProposerIndex
-        fulu ok))
+        fulu ok)
+    rw [isAttestingAtFork_of_lt (Nat.lt_trans early (by decide))] at active
+    exact isActiveAt_eq_true_iff.mpr ⟨validator, found, active⟩
 
 end EthLib.Consensus

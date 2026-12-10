@@ -130,6 +130,8 @@ theorem measure_le_of_head_of_signers {config : Config} {checks : SignatureCheck
 
 The bound is that of the rewards before Altair, which is the larger one.
 
+It adds the reserve issuance, which is zero before PQ.
+
 It assumes the signers of the previous epoch hold at most the total active balance. -/
 theorem processEpoch_supply_le_of_signers {config : Config} {checks : SignatureChecks}
     -- The registry must be within its limit.
@@ -151,7 +153,8 @@ theorem processEpoch_supply_le_of_signers {config : Config} {checks : SignatureC
     (signers : SignersWithinActive state)
     (computed : processEpoch config checks state = .ok after) :
     balanceSum after + pendingDepositSum after ≤
-      balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget := by
+      balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget +
+        preset.reserveIssuanceAt config state := by
   obtain ⟨total, active, _, totalLe⟩ := getTotalActiveBalance_exists_ok within summed
   have totalBudget : total.toNat ≤ budget := by
     rcases totalLe with rfl | le <;> omega

@@ -164,11 +164,10 @@ def test_digest_of_a_scheduled_fork(exchange: str) -> None:
 
 @pytest.mark.parametrize("exchange", ["fusaka", "glamsterdam", "hegota"])
 def test_unscheduled_digest(exchange: str) -> None:
-    # Mainnet schedules neither Gloas (`glamsterdam`) nor Heze (`hegota`).
-    # So no epoch but the far future one has its digest, which uses the version of Heze.
+    # Mainnet leaves Gloas, Heze and PQ unscheduled. PQ supplies the far-future version.
     # No slot has that epoch, so no payload has that digest, whatever the fork of the exchange.
     digest = consensus.compute_fork_digest("mainnet", ROOT, FAR_FUTURE_EPOCH)
-    assert consensus.fork_of_digest("mainnet", ROOT, digest) == (FAR_FUTURE_EPOCH, "hegota")
+    assert consensus.fork_of_digest("mainnet", ROOT, digest) == (FAR_FUTURE_EPOCH, "pq")
     # A payload that fits the bounds of Heze, so only the digest is wrong.
     low, _ = consensus.reqresp_response_bounds("hegota", _id("beacon_blocks_by_range", 2))
     data = _success(digest, bytes(low))
@@ -180,15 +179,17 @@ def test_unscheduled_digest(exchange: str) -> None:
 
 def test_digest_of_the_last_scheduled_fork() -> None:
     # On a chain that schedules every fork, the far future epoch has the digest of the last one.
-    # The first epoch with that digest starts Heze, so the chunk decodes at Heze.
-    config = {"GLOAS_FORK_EPOCH": 500000, "HEZE_FORK_EPOCH": 600000}
+    config = {"GLOAS_FORK_EPOCH": 500000, "HEZE_FORK_EPOCH": 600000, "PQ_FORK_EPOCH": 700000}
+    heze = consensus.compute_fork_digest("mainnet", ROOT, 600000, config)
+    assert consensus.fork_of_digest("mainnet", ROOT, heze, config) == (600000, "hegota")
     digest = consensus.compute_fork_digest("mainnet", ROOT, FAR_FUTURE_EPOCH, config)
-    assert consensus.fork_of_digest("mainnet", ROOT, digest, config) == (600000, "hegota")
-    protocol = _id("beacon_blocks_by_range", 2)
+    assert consensus.fork_of_digest("mainnet", ROOT, digest, config) == (700000, "pq")
+    protocol = _id("data_column_sidecars_by_root", 1)
     low, _ = consensus.reqresp_response_bounds("hegota", protocol)
-    data = _success(digest, bytes(low))
-    decoded = consensus.reqresp_decode_chunk("hegota", protocol, ROOT, data, config=config)
-    assert decoded == ("hegota", ResponseChunk(0, digest, bytes(low)))
+    for context, fork in [(heze, "hegota"), (digest, "pq")]:
+        data = _success(context, bytes(low))
+        decoded = consensus.reqresp_decode_chunk("hegota", protocol, ROOT, data, config=config)
+        assert decoded == (fork, ResponseChunk(0, context, bytes(low)))
 
 
 def test_unknown_digest() -> None:

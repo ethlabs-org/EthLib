@@ -41,17 +41,20 @@ variable {preset : Preset} {fork : Fork}
 
 /-- The SSZ types of the fields that exist at a fork, in their order.
 
-Before Gloas the lists have the limits of the preset, and from Gloas they are progressive. -/
+The lists have the limits of the preset at every fork, and from Gloas they are progressive. -/
 def fieldDescs (preset : Preset) (fork : Fork) : List Desc :=
   [desc Hash32, desc ExecutionAddress, desc Bytes32, desc Bytes32,
     desc (Vector UInt8 preset.BYTES_PER_LOGS_BLOOM.toNat), desc Bytes32, desc UInt64,
     desc UInt64, desc UInt64, desc UInt64, desc (SszList UInt8 preset.MAX_EXTRA_DATA_BYTES.toNat),
     desc U256, desc Hash32,
-    if .glamsterdam ≤ fork then desc (ProgressiveList (ProgressiveList UInt8))
+    if .glamsterdam ≤ fork then
+      desc (LimitedProgressiveList (ProgressiveList UInt8)
+        preset.MAX_TRANSACTIONS_PER_PAYLOAD.toNat)
     else desc (SszList (SszList UInt8 preset.MAX_BYTES_PER_TRANSACTION.toNat)
       preset.MAX_TRANSACTIONS_PER_PAYLOAD.toNat)] ++
   (if .shapella ≤ fork then
-    [if .glamsterdam ≤ fork then desc (ProgressiveList Withdrawal)
+    [if .glamsterdam ≤ fork then
+        desc (LimitedProgressiveList Withdrawal preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat)
       else desc (SszList Withdrawal preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat)]
     else []) ++
   (if .dencun ≤ fork then [desc UInt64, desc UInt64] else []) ++
@@ -207,7 +210,7 @@ theorem desc_transactions_of_lt {preset : Preset} {fork : Fork} (before : fork <
     desc (Transactions preset fork) =
       desc (SszList (SszList UInt8 preset.MAX_BYTES_PER_TRANSACTION.toNat)
         preset.MAX_TRANSACTIONS_PER_PAYLOAD.toNat) := by
-  rw [desc_forkList before]
+  rw [desc_limitedForkList before]
   show Desc.list (desc (Transaction preset fork)) _ = Desc.list (desc (SszList UInt8 _)) _
   rw [desc_forkList_uint8 before]
 
@@ -215,7 +218,7 @@ theorem desc_transactions_of_lt {preset : Preset} {fork : Fork} (before : fork <
 theorem desc_withdrawals_of_lt {preset : Preset} {fork : Fork} (before : fork < .glamsterdam) :
     desc (Withdrawals preset fork) =
       desc (SszList Withdrawal preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat) :=
-  desc_forkList before
+  desc_limitedForkList before
 
 /-- Before Gloas, the transactions are sized, since the preset bounds their counts. -/
 theorem Transactions.sized_of_lt {preset : Preset} {fork : Fork} (before : fork < .glamsterdam)

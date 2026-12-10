@@ -20,6 +20,28 @@ open Base
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks} {fork : Fork}
 
+/-- Two states with the same slashed balances, historical roots and historical summaries. -/
+private def HistoryKept (s t : BeaconState preset fork) : Prop :=
+  t.slashings = s.slashings ∧ t.historicalRoots = s.historicalRoots ∧
+    t.historicalSummaries = s.historicalSummaries
+
+private theorem HistoryKept.trans {s m t : BeaconState preset fork} (one : HistoryKept s m)
+    (two : HistoryKept m t) : HistoryKept s t :=
+  ⟨two.1.trans one.1, two.2.1.trans one.2.1, two.2.2.trans one.2.2⟩
+
+private theorem historyKept_increaseBalance {s t : BeaconState preset fork} {i : ValidatorIndex}
+    {amount : Gwei} (ok : increaseBalance s i amount = .ok t) : HistoryKept s t := by
+  obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp ok
+  exact ⟨rfl, rfl, rfl⟩
+
+/-- The pending deposits keep the three fields, with the applicator of each fork. -/
+private theorem processPendingDepositsAtFork_history {electra : .pectra ≤ fork}
+    {s t : BeaconState preset fork}
+    (computed : processPendingDepositsAtFork config checks s electra = .ok t) :
+    HistoryKept s t :=
+  -- From PQ the stage applies the same `applyPendingDeposit` as before it.
+  processPendingDeposits_history computed
+
 /-- An epoch stage keeps three fields, unless it is the slashings reset or the history update.
 
 The fields are the slashed balances, the historical roots and the historical summaries. -/
@@ -42,9 +64,22 @@ theorem EpochStage.Edge.slashingsHistory {stage : EpochStage} {s t : BeaconState
   case rewards =>
     rw [processRewardsAndPenalties_frame edge]
     exact ⟨rfl, rfl, rfl⟩
+  case reserveRewards =>
+    split at edge
+    · exact processReserveRewards_rel HistoryKept (fun _ => ⟨rfl, rfl, rfl⟩)
+        (fun one two => one.trans two) historyKept_increaseBalance edge
+    · subst edge
+      exact ⟨rfl, rfl, rfl⟩
   case registry =>
     obtain ⟨slashings, -, -, -, roots, summaries, -⟩ := processRegistryUpdates_fields edge
     exact ⟨slashings, roots, summaries⟩
+  case seats =>
+    split at edge
+    · obtain ⟨_, _, prunedOk, seatedOk, exited⟩ := edge
+      obtain ⟨slashings, -, -, -, roots, summaries, -⟩ := seatPass_fields prunedOk seatedOk exited
+      exact ⟨slashings, roots, summaries⟩
+    · subst edge
+      exact ⟨rfl, rfl, rfl⟩
   case slashings =>
     rw [processSlashings_frame edge]
     exact ⟨rfl, rfl, rfl⟩
@@ -56,7 +91,13 @@ theorem EpochStage.Edge.slashingsHistory {stage : EpochStage} {s t : BeaconState
       exact ⟨rfl, rfl, rfl⟩
   case pendingDeposits =>
     split at edge
-    · exact processPendingDeposits_history edge
+    · exact processPendingDepositsAtFork_history edge
+    · subst edge
+      exact ⟨rfl, rfl, rfl⟩
+  case preregistrationExpiry =>
+    split at edge
+    · subst edge
+      exact ⟨rfl, rfl, rfl⟩
     · subst edge
       exact ⟨rfl, rfl, rfl⟩
   case pendingConsolidations =>

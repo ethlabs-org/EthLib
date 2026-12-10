@@ -197,8 +197,8 @@ theorem processBlock_supplyPotential_le {engine : ExecutionEngine preset fork}
         (slashedBalanceSum after - slashedBalanceSum state) /
           (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat +
         -- From Altair, the attestations pay at most the rise of the weight of the flags, over 448.
-        (flagRewardWeight preset (blockPerIncrement preset state) after -
-          flagRewardWeight preset (blockPerIncrement preset state) state) / 448 +
+        (flagRewardWeight preset (blockPerIncrement preset config state) after -
+          flagRewardWeight preset (blockPerIncrement preset config state) state) / 448 +
         -- The sync aggregate pays at most its own bound.
         syncRewardCap preset state := by
   obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput computed
@@ -212,8 +212,9 @@ theorem processBlock_supplyPotential_le {engine : ExecutionEngine preset fork}
     attestations_potential attestedOk (getCurrentEpoch state).toNat
   have supplied := attestations_supply_le computed started proposersOk slashingsOk attestedOk
   have votes : PotentialRise (getCurrentEpoch state).toNat
-      ((flagRewardWeight preset (blockPerIncrement preset state) after -
-        flagRewardWeight preset (blockPerIncrement preset state) state) / 448) first attested := by
+      ((flagRewardWeight preset (blockPerIncrement preset config state) after -
+        flagRewardWeight preset (blockPerIncrement preset config state) state) / 448) first
+        attested := by
     refine PotentialRiseOn.of_le slashings fun shape => ⟨shape.of_frame ?_ validators, ?_⟩
     · exact Frame.foldlM (fun _ _ _ ok => frame_processAttestation ok) attestedOk
     · have samePending : pendingDepositSum attested = pendingDepositSum first := by
@@ -223,8 +224,9 @@ theorem processBlock_supplyPotential_le {engine : ExecutionEngine preset fork}
   -- From Altair the sync aggregate pays at most its bound, read before the block.
   have sync : PotentialRise (getCurrentEpoch state).toNat (syncRewardCap preset state) last
       after := by
-    by_cases altair : .altair ≤ fork
-    · simp only [altair, ↓reduceDIte] at synced
+    -- From PQ there is no sync aggregate, as before Altair.
+    by_cases altair : .altair ≤ fork ∧ fork < .pq
+    · simp only [altair, and_self, ↓reduceDIte] at synced
       have same : syncRewardCap preset last = syncRewardCap preset state := by
         unfold syncRewardCap
         rw [syncStart_same computed altair synced]

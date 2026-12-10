@@ -28,9 +28,9 @@ open Base Cryptography.Bls Cryptography.Kzg Serialization.Ssz
 
 /-- From Deneb: the commitments to the blobs of a block.
 
-From Gloas the list has no limit in its type, as EIP-7688 specifies. -/
+From Gloas the list is progressive, as EIP-7688 specifies, and keeps its limit. -/
 abbrev BlobKZGCommitments (preset : Preset) (fork : Fork) :=
-  ForkList .glamsterdam fork KZGCommitment preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat
+  LimitedForkList .glamsterdam fork KZGCommitment preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat
 
 /-- The offer of a builder to give the payload of a slot for a value. -/
 structure ExecutionPayloadBid (preset : Preset) (fork : Fork) where
@@ -88,12 +88,14 @@ end ExecutionPayloadBid
 structure SignedExecutionPayloadBid (preset : Preset) (fork : Fork) where
   /-- The bid. -/
   message : ExecutionPayloadBid preset fork
-  /-- The signature of the bid by the builder. -/
-  signature : BLSSignature
+  /-- Before PQ: the BLS signature of the bid by the builder. -/
+  signature : Until .pq fork BLSSignature
+  /-- From PQ: the leanXMSS signature of the bid by the builder. -/
+  xmssSignature : Since .pq fork XMSSSignature
 
 instance {preset : Preset} {fork : Fork} : SszType (SignedExecutionPayloadBid preset fork) :=
-  .container ["message", "signature"] (fun s => (s.message, s.signature))
-    (fun (message, signature) => ⟨message, signature⟩)
+  .container ["message", "signature"] (fun s => (s.message, s.signature, s.xmssSignature))
+    (fun (message, signature, xmssSignature) => ⟨message, signature, xmssSignature⟩)
 
 /-- The payload of a beacon block, with its requests, as its builder reveals them. -/
 structure ExecutionPayloadEnvelope (preset : Preset) (fork : Fork) where
@@ -127,16 +129,24 @@ instance {preset : Preset} {fork : Fork} : SszType (ExecutionPayloadEnvelope pre
 
 end ExecutionPayloadEnvelope
 
-/-- An envelope with the signature of its builder. -/
+/-- An envelope with the signature of its builder.
+
+From PQ the signature is leanXMSS, as PQ `SignedExecutionPayloadEnvelope` at spec [71f90794f]
+specifies.
+
+[71f90794f]: https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/beacon-chain.md#signedexecutionpayloadenvelope
+-/
 structure SignedExecutionPayloadEnvelope (preset : Preset) (fork : Fork) where
   /-- The envelope. -/
   message : ExecutionPayloadEnvelope preset fork
-  /-- The signature of the envelope by the builder. -/
-  signature : BLSSignature
+  /-- Before PQ: the BLS signature of the envelope by the builder. -/
+  signature : Until .pq fork BLSSignature
+  /-- From PQ: the leanXMSS signature of the envelope by the builder. -/
+  xmssSignature : Since .pq fork XMSSSignature
 
 instance {preset : Preset} {fork : Fork} :
     SszType (SignedExecutionPayloadEnvelope preset fork) :=
-  .container ["message", "signature"] (fun s => (s.message, s.signature))
-    (fun (message, signature) => ⟨message, signature⟩)
+  .container ["message", "signature"] (fun s => (s.message, s.signature, s.xmssSignature))
+    (fun (message, signature, xmssSignature) => ⟨message, signature, xmssSignature⟩)
 
 end EthLib.Consensus

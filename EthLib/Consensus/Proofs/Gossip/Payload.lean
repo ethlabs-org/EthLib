@@ -25,42 +25,6 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
   {blockHashOf : BlockHashOf preset fork} {seen : Seen} {store : Store preset fork}
   {gloas : .glamsterdam ≤ fork}
 
-/-- The limits of the requests accept exactly when each count is within its limit. -/
-theorem checkExecutionRequestsLimits_eq_accept {requests : ExecutionRequests preset fork} :
-    checkExecutionRequestsLimits gloas requests = .accept ↔
-      requests.withdrawals.data.size ≤ preset.MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD.toNat ∧
-        requests.consolidations.data.size ≤ preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat ∧
-        (requests.builderDeposits gloas).data.size ≤
-          preset.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat ∧
-        (requests.builderExits gloas).data.size ≤
-          preset.MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD.toNat ∧
-        ∀ heze : .hegota ≤ fork,
-          (requests.validatorPqRegistrations heze).data.size ≤
-            preset.MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD.toNat ∧
-          (requests.builderPqRegistrations heze).data.size ≤
-            preset.MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD.toNat := by
-  unfold checkExecutionRequestsLimits
-  by_cases heze : Fork.hegota ≤ fork
-  · simp only [heze, ↓reduceDIte, andThen_eq_accept, rejectUnless_eq_accept, decide_eq_true_eq]
-    constructor
-    · rintro ⟨withdrawals, consolidations, deposits, exits, validators, builders⟩
-      exact ⟨withdrawals, consolidations, deposits, exits, fun _ => ⟨validators, builders⟩⟩
-    · rintro ⟨withdrawals, consolidations, deposits, exits, registrations⟩
-      exact ⟨withdrawals, consolidations, deposits, exits, registrations trivial⟩
-  · simp only [heze, ↓reduceDIte, andThen_eq_accept, rejectUnless_eq_accept, decide_eq_true_eq]
-    exact ⟨fun ⟨withdrawals, consolidations, deposits, exits, _⟩ =>
-        ⟨withdrawals, consolidations, deposits, exits, fun later => later.elim⟩,
-      fun ⟨withdrawals, consolidations, deposits, exits, _⟩ =>
-        ⟨withdrawals, consolidations, deposits, exits, trivial⟩⟩
-
-/-- The limits of the requests never ignore. -/
-theorem checkExecutionRequestsLimits_ne_ignore {requests : ExecutionRequests preset fork}
-    {reason : String} : checkExecutionRequestsLimits gloas requests ≠ .ignore reason := by
-  unfold checkExecutionRequestsLimits
-  by_cases heze : Fork.hegota ≤ fork <;>
-    simp only [heze, ↓reduceDIte, ne_eq, andThen_eq_ignore, rejectUnless_ne_ignore, false_or,
-      and_false, not_false_eq_true, reduceCtorEq]
-
 /-! ## Envelopes -/
 
 section Envelope
@@ -132,10 +96,6 @@ theorem validateExecutionPayloadEnvelope_eq
         (rejectUnless (requestsRoot ==
             (block.body.signedExecutionPayloadBid gloas).message.executionRequestsRoot)
           "envelope's execution requests root does not match the bid's").andThen fun _ =>
-        (checkExecutionRequestsLimits gloas signed.message.executionRequests).andThen fun _ =>
-        (rejectUnless
-            ((signed.message.payload.withdrawals (Nat.le_trans (by decide) gloas)).data.size ≤
-              preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat) "too many withdrawals").andThen fun _ =>
         (rejectUnless (signed.message.payload.transactions.data.size ≤ maxTransactions.toNat)
           "too many transactions").andThen fun _ =>
         (rejectUnless (signed.message.payload.parentHash == state.latestBlockHash gloas)
@@ -154,8 +114,6 @@ theorem validateExecutionPayloadEnvelope_eq
     signature, bind, Except.bind, pure, Except.pure, Except.mapError, ignoreUnless_andThenM,
     ignoreUnless_andThen, rejectUnless_andThenM, rejectUnless_andThen,
     apply_ite (Except.ok (ε := ForkChoiceError))]
-  cases checkExecutionRequestsLimits gloas signed.message.executionRequests <;>
-    simp [andThenM, andThen, pure, Except.pure, apply_ite (Except.ok (ε := ForkChoiceError))]
 
 /-- Once its inputs are computed, an envelope is ignored exactly in two cases.
 
@@ -182,7 +140,7 @@ theorem validateExecutionPayloadEnvelope_ignored
   rw [validateExecutionPayloadEnvelope_eq known held finalized rooted timed withdrawn bounded
     counted expected signature]
   simp only [Except.ok.injEq, andThen_eq_ignore, rejectUnless_ne_ignore,
-    checkExecutionRequestsLimits_ne_ignore, ignoreUnless_eq_ignore, ignoreUnless_eq_accept,
+    ignoreUnless_eq_ignore, ignoreUnless_eq_accept,
     and_false, or_false, exists_or, exists_and_left, exists_eq', and_true, Bool.not_eq_eq_eq_not,
     Bool.not_true, Bool.not_false, decide_eq_false_iff_not, decide_eq_true_eq, List.elem_eq_mem,
     UInt64.not_le]
@@ -219,9 +177,6 @@ theorem validateExecutionPayloadEnvelope_eq_accept
         signed.message.payload.blockHash =
           (block.body.signedExecutionPayloadBid gloas).message.blockHash ∧
         requestsRoot = (block.body.signedExecutionPayloadBid gloas).message.executionRequestsRoot ∧
-        checkExecutionRequestsLimits gloas signed.message.executionRequests = .accept ∧
-        (signed.message.payload.withdrawals (Nat.le_trans (by decide) gloas)).data.size ≤
-          preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat ∧
         signed.message.payload.transactions.data.size ≤ maxTransactions.toNat ∧
         signed.message.payload.parentHash = state.latestBlockHash gloas ∧
         signed.message.payload.timestamp = time ∧
@@ -260,9 +215,9 @@ end Envelope
 
 section PayloadAttestation
 
-variable {message : PayloadAttestationMessage} {currentTimeMs : UInt64} {current : Bool}
+variable {message : PayloadAttestationMessage fork} {currentTimeMs : UInt64} {current : Bool}
   {block : BeaconBlock preset fork} {blockState state : BeaconState preset fork}
-  {validator : Validator} {committee : PayloadTimelinessCommittee preset} {valid : Bool}
+  {validator : Validator} {committee : PayloadTimelinessCommittee preset fork} {valid : Bool}
 
 /-- From Gloas, a vote whose member has a valid vote at its slot already is ignored. -/
 theorem validatePayloadAttestationMessage_of_seen
@@ -275,7 +230,7 @@ theorem validatePayloadAttestationMessage_of_seen
 /-- A valid vote records its key, so a vote of the same member at the same slot is then ignored.
 -/
 theorem validatePayloadAttestationMessage_recordPayloadAttestationMessage
-    {other : PayloadAttestationMessage}
+    {other : PayloadAttestationMessage fork}
     (gloasSlot : config.GLOAS_FORK_EPOCH ≤ computeEpochAtSlot preset other.data.slot)
     (sameSlot : other.data.slot = message.data.slot)
     (sameValidator : other.validatorIndex = message.validatorIndex) :
@@ -295,8 +250,9 @@ theorem validatePayloadAttestationMessage_eq
     (head : store.headState config = .ok state)
     (found : state.validators.data[message.validatorIndex.toNat]? = some validator)
     (seated : getPtc config state gloas message.data.slot = .ok committee)
-    (signature : isValidSignatureAtSlot config checks state DOMAIN_PTC_ATTESTER message.data.slot
-      message.data validator.pubkey message.signature = .ok valid) :
+    (signature : isValidForkSignatureAtSlot config checks state DOMAIN_PTC_ATTESTER
+      message.data.slot message.data validator.pubkey message.validatorIndex message.signature
+      message.xmssSignature = .ok valid) :
     validatePayloadAttestationMessage config checks seen store gloas message currentTimeMs =
       .ok ((rejectUnless (config.GLOAS_FORK_EPOCH ≤ computeEpochAtSlot preset message.data.slot)
           "payload attestation's slot is pre-gloas").andThen fun _ =>
@@ -326,8 +282,9 @@ theorem validatePayloadAttestationMessage_ignored
     (head : store.headState config = .ok state)
     (found : state.validators.data[message.validatorIndex.toNat]? = some validator)
     (seated : getPtc config state gloas message.data.slot = .ok committee)
-    (signature : isValidSignatureAtSlot config checks state DOMAIN_PTC_ATTESTER message.data.slot
-      message.data validator.pubkey message.signature = .ok valid) :
+    (signature : isValidForkSignatureAtSlot config checks state DOMAIN_PTC_ATTESTER
+      message.data.slot message.data validator.pubkey message.validatorIndex message.signature
+      message.xmssSignature = .ok valid) :
     (∃ reason, validatePayloadAttestationMessage config checks seen store gloas message
         currentTimeMs = .ok (.ignore reason)) ↔
       config.GLOAS_FORK_EPOCH ≤ computeEpochAtSlot preset message.data.slot ∧
@@ -349,8 +306,9 @@ theorem validatePayloadAttestationMessage_eq_accept
     (head : store.headState config = .ok state)
     (found : state.validators.data[message.validatorIndex.toNat]? = some validator)
     (seated : getPtc config state gloas message.data.slot = .ok committee)
-    (signature : isValidSignatureAtSlot config checks state DOMAIN_PTC_ATTESTER message.data.slot
-      message.data validator.pubkey message.signature = .ok valid) :
+    (signature : isValidForkSignatureAtSlot config checks state DOMAIN_PTC_ATTESTER
+      message.data.slot message.data validator.pubkey message.validatorIndex message.signature
+      message.xmssSignature = .ok valid) :
     validatePayloadAttestationMessage config checks seen store gloas message currentTimeMs =
         .ok accept ↔
       config.GLOAS_FORK_EPOCH ≤ computeEpochAtSlot preset message.data.slot ∧

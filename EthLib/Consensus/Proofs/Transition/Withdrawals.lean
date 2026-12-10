@@ -51,6 +51,16 @@ theorem hasEth1WithdrawalCredential_executionCredentials (validator : Validator)
       { validator with withdrawalCredentials := executionCredentials address } = true := by
   simp [hasEth1WithdrawalCredential, executionCredentials_prefix]
 
+/-! ## The largest effective balance of the sweep -/
+
+/-- The largest effective balance of the sweep is the largest one of the fork.
+
+From PQ the sweep reads the cap of `getEffectiveBalanceCap` instead. -/
+theorem sweepMaxEffectiveBalance_eq (validator : Validator) :
+    sweepMaxEffectiveBalance preset fork validator =
+      withdrawalMaxEffectiveBalance preset fork validator :=
+  rfl
+
 /-! ## Changes of BLS credentials -/
 
 /-- The four values of a successful change of BLS credentials, each with the fact that gives it.
@@ -309,20 +319,24 @@ theorem getValidatorsSweepWithdrawals_loop_run {state : BeaconState preset fork}
     · rename_i room
       simp only [bind_ok_iff] at computed
       obtain ⟨_, _, _, _, computed⟩ := computed
+      -- From PQ the cap is read before the withdrawal, and before PQ it is the largest one.
       split at computed
-      · simp only [bind_ok_iff, liftAccessor_ok] at computed
-        obtain ⟨⟨appended, following⟩, appendedOk, _, _, rest⟩ := computed
-        exact getValidatorsSweepWithdrawals_loop_run visits _ _ _ _
-          (appendWithdrawal_run run room appendedOk) rest
-      · split at computed
+      all_goals simp only [bind_ok_iff, pure_bind] at computed
+      all_goals try obtain ⟨_, _, computed⟩ := computed
+      all_goals
+        split at computed
         · simp only [bind_ok_iff, liftAccessor_ok] at computed
           obtain ⟨⟨appended, following⟩, appendedOk, _, _, rest⟩ := computed
           exact getValidatorsSweepWithdrawals_loop_run visits _ _ _ _
             (appendWithdrawal_run run room appendedOk) rest
-        · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, exists_eq_left']
-            at computed
-          obtain ⟨_, _, rest⟩ := computed
-          exact getValidatorsSweepWithdrawals_loop_run visits _ _ _ _ run rest
+        · split at computed
+          · simp only [bind_ok_iff, liftAccessor_ok] at computed
+            obtain ⟨⟨appended, following⟩, appendedOk, _, _, rest⟩ := computed
+            exact getValidatorsSweepWithdrawals_loop_run visits _ _ _ _
+              (appendWithdrawal_run run room appendedOk) rest
+          · simp only [bind_ok_iff] at computed
+            obtain ⟨_, _, rest⟩ := computed
+            exact getValidatorsSweepWithdrawals_loop_run visits _ _ _ _ run rest
 
 /-- The limit of a loop that leaves one place in the payload. -/
 theorem room_of_subChecked {limit : UInt64}
@@ -631,6 +645,21 @@ theorem updateNextWithdrawalBuilderIndex_frame {state after : BeaconState preset
     obtain ⟨_, _, rfl⟩ := computed
     exact ⟨⟨rfl, rfl⟩, rfl⟩
 
+/-- Recording the withdrawals of the next payload succeeds only within their limit.
+
+The state then records exactly those withdrawals. -/
+theorem updatePayloadExpectedWithdrawals_ok {state recorded : BeaconState preset fork}
+    {gloas : .glamsterdam ≤ fork} {withdrawals : Array Withdrawal}
+    (computed : updatePayloadExpectedWithdrawals state gloas withdrawals = .ok recorded) :
+    ∃ fits : withdrawals.size ≤ preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat,
+      recorded = { state with payloadExpectedWithdrawals := fun _ => ⟨withdrawals, fits⟩ } := by
+  unfold updatePayloadExpectedWithdrawals at computed
+  split at computed
+  · rename_i fits
+    cases computed
+    exact ⟨fits, rfl⟩
+  · cases computed
+
 /-- Applying the expected withdrawals keeps the sizes.
 
 From Gloas the state then records exactly the withdrawals applied. -/
@@ -641,12 +670,25 @@ theorem applyExpectedWithdrawals_frame {state after : BeaconState preset fork}
       (after.payloadExpectedWithdrawals gloas).data = expected.withdrawals := by
   unfold applyExpectedWithdrawals at computed
   simp only [bind_ok_iff] at computed
-  obtain ⟨applied, appliedOk, indexed, indexedOk, swept, sweptOk, last⟩ := computed
+  obtain ⟨applied, appliedOk, indexed, indexedOk, recorded, recordedOk, swept, sweptOk, last⟩ :=
+    computed
   have one := sameSizes_applyWithdrawals appliedOk
   have two := updateNextWithdrawalIndex_frame indexedOk
   have four := updateNextWithdrawalValidatorIndex_frame last
-  have three : SameSizes indexed swept ∧ ∀ gloas : .glamsterdam ≤ fork,
-      (swept.payloadExpectedWithdrawals gloas).data = expected.withdrawals := by
+  -- From Gloas the state records the withdrawals, and drops the builder withdrawals read.
+  have record : SameSizes indexed recorded ∧ ∀ gloas : .glamsterdam ≤ fork,
+      (recorded.payloadExpectedWithdrawals gloas).data = expected.withdrawals := by
+    split at recordedOk
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at recordedOk
+      obtain ⟨_, written, rfl⟩ := recordedOk
+      obtain ⟨_, rfl⟩ := updatePayloadExpectedWithdrawals_ok written
+      exact ⟨⟨rfl, rfl⟩, fun _ => rfl⟩
+    · rename_i before
+      simp only [pure, Except.pure, Except.ok.injEq] at recordedOk
+      subst recordedOk
+      exact ⟨SameSizes.refl _, fun gloas => absurd gloas before⟩
+  have three : SameSizes recorded swept ∧ ∀ gloas : .glamsterdam ≤ fork,
+      swept.payloadExpectedWithdrawals gloas = recorded.payloadExpectedWithdrawals gloas := by
     split at sweptOk
     · have frame := updateNextWithdrawalBuilderIndex_frame sweptOk
       refine ⟨SameSizes.trans ?_ frame.1, fun _ => ?_⟩
@@ -658,9 +700,9 @@ theorem applyExpectedWithdrawals_frame {state after : BeaconState preset fork}
       subst sweptOk
       refine ⟨?_, fun gloas => absurd gloas before⟩
       split <;> exact ⟨rfl, rfl⟩
-  refine ⟨one.trans (two.1.trans (three.1.trans four.1)), fun gloas => ?_⟩
-  rw [four.2]
-  exact three.2 gloas
+  refine ⟨one.trans (two.1.trans (record.1.trans (three.1.trans four.1))), fun gloas => ?_⟩
+  rw [four.2, three.2 gloas]
+  exact record.2 gloas
 
 /-- From Gloas, a block whose parent has no payload changes nothing. -/
 theorem processWithdrawals_of_parentEmpty {state : BeaconState preset fork}
@@ -911,24 +953,28 @@ theorem getValidatorsSweepWithdrawals_loop_withdrawnFrom {state : BeaconState pr
     · simp only [bind_ok_iff] at computed
       obtain ⟨_, _, left, leftOk, computed⟩ := computed
       have leftOk := liftAccessor_ok.mp leftOk
+      -- From PQ the cap is read before the withdrawal, and before PQ it is the largest one.
       split at computed
-      · simp only [bind_ok_iff, liftAccessor_ok] at computed
-        obtain ⟨⟨appended, following⟩, appendedOk, _, _, rest⟩ := computed
-        exact getValidatorsSweepWithdrawals_loop_withdrawnFrom found visits _ _ _ _
-          (appendWithdrawal_withdrawnFrom found bounded leftOk (Nat.le_refl _) appendedOk) rest
-      · split at computed
-        · rename_i excess
-          simp only [isPartiallyWithdrawableValidator, Bool.and_eq_true, decide_eq_true_eq]
-            at excess
-          simp only [bind_ok_iff, liftAccessor_ok] at computed
+      all_goals simp only [bind_ok_iff, pure_bind] at computed
+      all_goals try obtain ⟨_, _, computed⟩ := computed
+      all_goals
+        split at computed
+        · simp only [bind_ok_iff, liftAccessor_ok] at computed
           obtain ⟨⟨appended, following⟩, appendedOk, _, _, rest⟩ := computed
           exact getValidatorsSweepWithdrawals_loop_withdrawnFrom found visits _ _ _ _
-            (appendWithdrawal_withdrawnFrom found bounded leftOk
-              (toNat_sub_le_self (UInt64.le_of_lt excess.2)) appendedOk) rest
-        · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, exists_eq_left']
-            at computed
-          obtain ⟨_, _, rest⟩ := computed
-          exact getValidatorsSweepWithdrawals_loop_withdrawnFrom found visits _ _ _ _ bounded rest
+            (appendWithdrawal_withdrawnFrom found bounded leftOk (Nat.le_refl _) appendedOk) rest
+        · split at computed
+          · rename_i excess
+            simp only [Bool.and_eq_true, decide_eq_true_eq] at excess
+            simp only [bind_ok_iff, liftAccessor_ok] at computed
+            obtain ⟨⟨appended, following⟩, appendedOk, _, _, rest⟩ := computed
+            exact getValidatorsSweepWithdrawals_loop_withdrawnFrom found visits _ _ _ _
+              (appendWithdrawal_withdrawnFrom found bounded leftOk
+                (toNat_sub_le_self (UInt64.le_of_lt excess.2)) appendedOk) rest
+          · simp only [bind_ok_iff] at computed
+            obtain ⟨_, _, rest⟩ := computed
+            exact getValidatorsSweepWithdrawals_loop_withdrawnFrom found visits _ _ _ _ bounded
+              rest
 
 /-- A withdrawal at the front adds its amount to the total of its validator only. -/
 theorem withdrawnFrom_cons (withdrawal : Withdrawal) (rest : List Withdrawal)
@@ -1029,7 +1075,8 @@ private theorem applyExpectedWithdrawals_after {state after : BeaconState preset
           expected.processedBuilderWithdrawalsCount.toNat := by
   unfold applyExpectedWithdrawals at computed
   simp only [bind_ok_iff] at computed
-  obtain ⟨applied, appliedOk, indexed, indexedOk, swept, sweptOk, last⟩ := computed
+  obtain ⟨applied, appliedOk, indexed, indexedOk, recorded, recordedOk, swept, sweptOk, last⟩ :=
+    computed
   refine ⟨applied, appliedOk, ?_⟩
   -- Recording the next withdrawal index changes none of the four fields.
   have one : indexed.balances = applied.balances ∧ indexed.builders = applied.builders ∧
@@ -1063,22 +1110,19 @@ private theorem applyExpectedWithdrawals_after {state after : BeaconState preset
           expected.processedBuilderWithdrawalsCount.toNat := by
     by_cases gloas : .glamsterdam ≤ fork
     · have electra : .pectra ≤ fork := Nat.le_trans (by decide) gloas
+      -- Recording the withdrawals of the next payload succeeds within their limit.
+      simp only [gloas, ↓reduceDIte, bind_ok_iff, pure, Except.pure, Except.ok.injEq]
+        at recordedOk
+      obtain ⟨_, written, rfl⟩ := recordedOk
+      obtain ⟨_, rfl⟩ := updatePayloadExpectedWithdrawals_ok written
       simp only [gloas, electra, ↓reduceDIte] at sweptOk
-      have queue : ((updatePendingPartialWithdrawals
-          (updateBuilderPendingWithdrawals
-            (updatePayloadExpectedWithdrawals indexed gloas expected.withdrawals) gloas
-            expected.processedBuilderWithdrawalsCount) electra
-          expected.processedPartialWithdrawalsCount).builderPendingWithdrawals gloas).data.toList =
-          (indexed.builderPendingWithdrawals gloas).data.toList.drop
-            expected.processedBuilderWithdrawalsCount.toNat := by
+      rcases moved gloas _ _ _ sweptOk with rfl | ⟨_, rfl⟩ <;>
+      · refine ⟨rfl, rfl, rfl, fun _ => ?_⟩
         simp only [updatePendingPartialWithdrawals, updateBuilderPendingWithdrawals,
-          updatePayloadExpectedWithdrawals, Array.toList_extract, List.extract_eq_take_drop]
+          Array.toList_extract, List.extract_eq_take_drop]
         exact List.take_of_length_le (by simp)
-      rcases moved gloas _ _ _ sweptOk with rfl | ⟨_, rfl⟩
-      · exact ⟨rfl, rfl, rfl, fun _ => queue⟩
-      · exact ⟨rfl, rfl, rfl, fun _ => queue⟩
-    · simp only [gloas, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at sweptOk
-      subst sweptOk
+    · simp only [gloas, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at recordedOk sweptOk
+      subst recordedOk sweptOk
       refine ⟨?_, ?_, ?_, fun h => absurd h gloas⟩
       all_goals (split <;> (try split) <;> rfl)
   unfold updateNextWithdrawalValidatorIndex at last

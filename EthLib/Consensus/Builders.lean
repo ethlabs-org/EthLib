@@ -148,7 +148,8 @@ abbrev removeBuilderPqRegistration (state : BeaconState preset fork)
     BeaconState preset fork :=
   { state with
     builderPqRegistrations := fun heze =>
-      ⟨(state.builderPqRegistrations heze).data.filter (·.builderPubkey != builderPubkey)⟩ }
+      if .pq ≤ fork then state.builderPqRegistrations heze
+      else ⟨(state.builderPqRegistrations heze).data.filter (·.builderPubkey != builderPubkey)⟩ }
 
 /-- The state in which a builder starts to exit.
 

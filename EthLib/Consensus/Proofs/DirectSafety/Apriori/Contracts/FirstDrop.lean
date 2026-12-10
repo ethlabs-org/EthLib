@@ -157,9 +157,9 @@ private theorem floor_slot_before_update {g x m y : ForkedBeaconState preset}
   subst second
   simp only [List.append_nil] at split
   subst first
-  have sites := step.balanceEvents_sites early holds caps.compounding replayed
+  have sites := step.balanceEvents_sites early holds caps replayed
   have slash := slot_delayed_slashing_nondebit pre ok caps early holds delay replayed
-    i v u initial middle unslashed short
+    i v u initial middle (shared.slashedActivated genesis caps delay) unslashed short
   obtain ⟨before, folded, nil, finish, debt, kept, used⟩ := FloorTrace.step_events step caps early
     holds replayed i u w middle final high
     (fun e member => (sites e member).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.trans endEpoch)
@@ -256,7 +256,8 @@ private theorem effective_loss_le_of_routed_floor
     (v : Validator) (found : x.state.validators.data[i]? = some v)
     (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH) (debt : Nat)
     (floor : ∀ p ∈ tail.balancePath,
-      min (effectiveAt x i) (actualBalanceAt x i) ≤ actualBalanceAt p i + debt) :
+      min (effectiveAt x i) (actualBalanceAt x i) ≤ actualBalanceAt p i + debt)
+    (early : y.fork < .pq) :
     effectiveAt x i ≤ effectiveAt y i + (effectiveAt x i - actualBalanceAt x i) + debt +
       (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1) := by
   let amount := min (effectiveAt x i) (actualBalanceAt x i) - debt
@@ -272,9 +273,10 @@ private theorem effective_loss_le_of_routed_floor
   have value : reference.toNat = rounded := by
     dsimp [reference]
     rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' small]
-  have capped := shared.effectiveBalance_capped genesis caps v
+  have xEarly : x.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
+  have capped := shared.effectiveBalance_capped_of_lt_pq genesis caps xEarly v
     (Array.mem_of_getElem? found)
-  have bound := tail.effectiveAt_ge_of_balanceFloor caps i v found activated reference
+  have bound := tail.effectiveAt_ge_of_balanceFloor_of_lt_pq caps i v found activated reference
     (by
       rw [value]
       dsimp [rounded]
@@ -292,7 +294,7 @@ private theorem effective_loss_le_of_routed_floor
     (UInt64.le_iff_toNat_le.mpr (by
       have cap := UInt64.le_iff_toNat_le.mp capped
       rw [value]
-      omega))
+      omega)) early
   have remainder := Nat.mod_lt amount increment
   rw [value] at bound
   dsimp [rounded, amount] at *
@@ -343,15 +345,25 @@ private theorem Stop.selected_local_replay
   · intro m rest v found
     exact stop.selected_prefix_exit_gt chosen rest v found
       (getCurrentEpoch_succ_lt_farFuture twoSlots stop.state.state)
-/-- The effective balance of a key reached from genesis is at most its largest. -/
-theorem effectiveAt_le_withdrawalMax (shared : Run config checks g x)
+/-- The effective balance of a key reached from genesis is at most its bound, at every fork.
+
+From PQ the bound of a compounding key is its cap or `MAX_EFFECTIVE_BALANCE_ELECTRA`, if larger. -/
+theorem effectiveAt_le_capBoundAt (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
     {i : Nat} {v : Validator}
     (initial : x.state.validators.data[i]? = some v) :
-    effectiveAt x i ≤ (withdrawalMaxEffectiveBalance preset x.fork v).toNat := by
-  have cap := shared.effectiveBalance_capped genesis caps v
+    effectiveAt x i ≤ (capBoundAt preset x.fork v).toNat := by
+  have cap := shared.effectiveBalance_le_capBoundAt genesis caps v
     (Array.mem_of_getElem? initial)
   simpa [effectiveAt, initial] using UInt64.le_iff_toNat_le.mp cap
+
+/-- Before PQ, the effective balance of a key reached from genesis is at most its largest. -/
+theorem effectiveAt_le_withdrawalMax_of_lt_pq (shared : Run config checks g x)
+    (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    {i : Nat} {v : Validator}
+    (initial : x.state.validators.data[i]? = some v) (early : x.fork < .pq) :
+    effectiveAt x i ≤ (withdrawalMaxEffectiveBalance preset x.fork v).toNat :=
+  capBoundAt_of_lt_pq early v ▸ effectiveAt_le_capBoundAt shared genesis caps initial
 
 /-- A step that crosses no epoch keeps the closed form and the bound on the effective balance. -/
 private theorem potential_stay (ρn ρd k d e u g cap EB Pm Pn : ℕ) (gcap : g ≤ cap)
@@ -763,8 +775,8 @@ private theorem FloorTrace.run_of_le_cap_with_potential
   | nil =>
     have empty : events = [] := Except.ok.inj replayed.symm
     subst events
-    have cap := shared.effectiveBalance_capped genesis caps
-      v (Array.mem_of_getElem? initial)
+    have cap := shared.effectiveBalance_capped_of_lt_pq genesis caps
+      (Nat.lt_trans early (by decide)) v (Array.mem_of_getElem? initial)
     have capped : max low (effectiveAt x i.toNat) ≤
         (withdrawalMaxEffectiveBalance preset x.fork v).toNat := by
       have atStart : effectiveAt x i.toNat = v.effectiveBalance.toNat := by
@@ -816,9 +828,12 @@ private theorem FloorTrace.run_of_le_cap_with_potential
     obtain ⟨before, trace, balance, debt, effective, u, middle, capped, flagged, earlier,
       priorHigh, priorNone, priorPot⟩ := ih middleEarly middleEpoch (route.imp_right (Nat.le_trans
           step.chainStep.fork_le)) priorGuards priorOk
-    obtain ⟨w, final, _⟩ := (Run.nil.snoc step).registryLifecycle.validators i.toNat u middle
+    -- The registry keeps the keys of `m` as a prefix, so the index is still there at `y`.
+    obtain ⟨w, final, _⟩ := validators_getElem?_of_validatorKeys_prefix
+      (validatorKeys_prefix_and_distinct_of_chainSteps (Run.nil.snoc step).chainSteps).1 middle
     obtain ⟨retained, window, quotient_le, noCrossing⟩ := guards pre step .nil rfl w final
-    obtain ⟨old, located, life⟩ := pre.registryLifecycle.validators i.toNat v initial
+    obtain ⟨old, located, life⟩ :=
+      (pre.registryLifecycle (Nat.lt_trans middleEarly (by decide))).validators i.toNat v initial
     have same := Option.some.inj (located.symm.trans middle)
     subst old
     have assigned : (u.activationEpoch ≠ FAR_FUTURE_EPOCH ∨ .pectra ≤ m.fork) ∨ n.fork ≤ m.fork :=
@@ -882,14 +897,19 @@ private theorem FloorTrace.run_of_le_cap_with_potential
         fulu.elim (fun f => .inr ⟨Nat.le_trans f (fork_le_of_chainSteps pre.chainSteps), early⟩)
           (fun fixed => .inl (Nat.le_trans fixed (fork_le_of_chainSteps pre.chainSteps)))
       have room : i.toNat < m.state.validators.data.size :=
-        Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp initial).1 pre.registryLifecycle.size_le
+        (Array.getElem?_eq_some_iff.mp middle).1
       have ebCap : effectiveAt m i.toNat ≤ (withdrawalMaxEffectiveBalance preset m.fork u).toNat :=
-        effectiveAt_le_withdrawalMax (shared.append pre) genesis caps middle
+        effectiveAt_le_withdrawalMax_of_lt_pq (shared.append pre) genesis caps middle
+          (Nat.lt_trans middleEarly (by decide))
       have capMono : (withdrawalMaxEffectiveBalance preset x.fork v).toNat ≤
           (withdrawalMaxEffectiveBalance preset m.fork u).toNat := by
         obtain ⟨z, located', mono⟩ := pre.validatorCap_mono caps
           i.toNat v initial
         obtain rfl := Option.some.inj (located'.symm.trans middle)
+        -- Before PQ the bound is the cap.
+        have mEarly : m.fork < .pq := Nat.lt_trans middleEarly (by decide)
+        rw [capBoundAt_of_lt_pq (Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre.chainSteps) mEarly),
+          capBoundAt_of_lt_pq mEarly] at mono
         exact UInt64.le_iff_toNat_le.mp mono
       let fresh : FloorAccount := ⟨actualBalanceAt m i.toNat, 0, effectiveAt m i.toNat, none⟩
       obtain ⟨last2, done2, balance2, debt2, -, -, used2, -, -, marks2, none2⟩ :=
@@ -1016,7 +1036,7 @@ private theorem FloorTrace.run_of_le_cap_with_potential
         have readN : n.state.balances.data[i.toNat]? = some n.state.balances.data[i.toNat] :=
           Array.getElem?_eq_getElem (by rw [matched]; exact insideN)
         have ebN : effectiveAt n i.toNat ≤ actualBalanceAt n i.toNat + preset.downwardBand := by
-          have := hyst.down i.toNat w _ final readN
+          have := (hyst (Nat.lt_trans middleEarly (by decide))).down i.toNat w _ final readN
           simpa [effectiveAt, actualBalanceAt, final, readN] using this
         have rate : ρd * (added.map (penaltyDebit i.toNat)).sum ≤ ρn * effectiveAt m i.toNat := by
           have p := pass pre step .nil rfl added addedOk
@@ -1249,7 +1269,8 @@ theorem FloorTrace.run_potential_floor_once
         obtain ⟨retained, short, quotient_le, noCrossing⟩ := guards pre step post split w found
         exact ⟨retained, ⟨fun _ => short, fun h => absurd h (by simp [unslashed])⟩,
           quotient_le, noCrossing⟩) replayed
-  obtain ⟨w, found, -⟩ := tail.registryLifecycle.validators i.toNat v initial
+  obtain ⟨w, found, -⟩ := validators_getElem?_of_validatorKeys_prefix
+    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps).1 initial
   obtain ⟨-, closed⟩ := (potential ρn ρd slack route bands unslashed start pass w found).1
     (clean w found)
   refine ⟨nonPassDebt i events, ?_, ?_⟩
@@ -1423,8 +1444,10 @@ theorem FloorTrace.run
           c.balance = actualBalanceAt p i.toNat ∧ c.debt ≤ last.debt ∧
           (if c.slashedHigh.isSome then 1 else 0) ≤ (if w.slashed then 1 else 0) :=
   FloorTrace.run_of_le_cap shared tail genesis caps delay early high endEpoch i v initial unslashed
-    activated low base quotient (low_le.trans (effectiveAt_le_withdrawalMax shared genesis caps
-      initial)) positive
+    activated low base quotient (low_le.trans (effectiveAt_le_withdrawalMax_of_lt_pq shared
+      genesis caps initial
+        (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
+          (by decide)))) positive
     guards replayed
 
 theorem unslashed_floor_run
@@ -1592,6 +1615,51 @@ theorem adjacent_decrease_step
         by simp only [Run.append, split], offset, found, next⟩
     · exact ⟨m, n, pre, step, Run.nil, j - pre.balancePath.length,
         rfl, by omega, latest.2.1, latest.2.2⟩
+/-- The upgrade to PQ keeps the effective balance at every registry position.
+
+It writes only the epochs of each validator. -/
+private theorem effectiveAt_upgradeToPq_of_ok {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) (i : Nat) :
+    effectiveAt ⟨.pq, post⟩ i = effectiveAt ⟨.hegota, pre⟩ i := by
+  have computed := upgradeToPq_validators ok
+  have sizes := (computeValidators_spec computed).1
+  by_cases inside : i < pre.validators.data.size
+  · have kept := (computeValidators_kept computed i inside (sizes ▸ inside)).2.2.1
+    simp [effectiveAt, Array.getElem?_eq_getElem inside,
+      Array.getElem?_eq_getElem (sizes ▸ inside : i < post.validators.data.size), kept]
+  · have outside : post.validators.data.size ≤ i := by omega
+    simp [effectiveAt, Array.getElem?_eq_none outside,
+      Array.getElem?_eq_none (Nat.le_of_not_lt inside)]
+
+/-- From Electra, one upgrade keeps the effective balance at every registry position. -/
+private theorem effectiveAt_upgradeNext_of_electra {s : ForkedBeaconState preset}
+    {t : {t : ForkedBeaconState preset // s.fork < t.fork}} (electra : .pectra ≤ s.fork)
+    (ok : upgradeNext config checks s = .ok t) (i : Nat) :
+    effectiveAt t.val i = effectiveAt s i := by
+  obtain ⟨fork, state⟩ := s
+  cases fork <;>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
+      throwThe, MonadExceptOf.throw, reduceCtorEq] at ok
+  all_goals first
+    | (dsimp only at electra; exact absurd electra (by decide))
+    | obtain ⟨_, upgraded, rfl⟩ := ok
+      first
+        | simp only [effectiveAt, (upgradeToFulu_spec upgraded).1]
+        | simp only [effectiveAt, (upgradeToGloas_spec upgraded).1]
+        | (obtain rfl := upgradeToHeze_ok_iff.mp upgraded; rfl)
+        | exact effectiveAt_upgradeToPq_of_ok upgraded i
+
+/-- From Electra, the upgrades of a slot keep the effective balance at every registry position. -/
+private theorem effectiveAt_processUpgrades_of_electra {s t : ForkedBeaconState preset}
+    (electra : .pectra ≤ s.fork) (ok : processUpgrades config checks s = .ok t) (i : Nat) :
+    effectiveAt t i = effectiveAt s i := by
+  fun_induction processUpgrades config checks s generalizing t with
+  | case1 s due ih =>
+    obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
+    exact (ih next (Nat.le_trans electra (Nat.le_of_lt next.property)) rest).trans
+      (effectiveAt_upgradeNext_of_electra electra nextOk i)
+  | case2 s notDue => cases ok; rfl
+
 theorem step_decrease_of_regime
     (step : Step config checks m n) (regime : .pectra ≤ m.fork ∨ n.fork < .pectra)
     (inside : i < m.state.validators.data.size)
@@ -1637,11 +1705,8 @@ theorem step_decrease_of_regime
       subst after
       have kept : effectiveAt n i = effectiveAt ⟨m.fork, advanced⟩ i := by
         rcases regime with electra | preElectra
-        · have target : .pectra ≤ n.fork := Nat.le_trans electra
-            (processUpgrades_fork_le (forked := ⟨m.fork, advanced⟩) upgraded)
-          have data := processUpgrades_retained_data (s := ⟨m.fork, advanced⟩)
-            electra upgraded target
-          simp only [effectiveAt, data]
+        · exact effectiveAt_processUpgrades_of_electra (s := ⟨m.fork, advanced⟩) electra
+            upgraded i
         · have data := upgrades_validators upgraded preElectra
           simp only [effectiveAt, data]
       omega
@@ -1693,18 +1758,19 @@ private theorem effectiveKept_epoch_replay_middle
     {fork : Fork} {s t middle : BeaconState preset fork}
     (ok : processEpoch config checks s = .ok t)
     (replayed : epochBalanceReplay (config := config) (checks := checks) s =
-      .ok (middle, events)) : EffectiveKept s middle := by
+      .ok (middle, events)) (early : fork < .pq) : EffectiveKept s middle := by
   obtain ⟨actual, updated, recorded, replay, _update, _validators, _balances, processed⟩ :=
     epochBalanceReplay_result_before s t ok
   have same := Except.ok.inj (replay.symm.trans replayed)
   have stateEq : actual = middle := congrArg Prod.fst same
   subst actual
-  exact effectiveKept_epochBeforePayments processed
+  exact effectiveKept_epochBeforePayments_of_lt processed early
 private theorem capped_epoch_replay_middle
     {fork : Fork} {s t middle : BeaconState preset fork}
     (ok : processEpoch config checks s = .ok t)
     (replayed : epochBalanceReplay (config := config) (checks := checks) s =
       .ok (middle, events))
+    (early : fork < .pq)
     (capped : ∀ v ∈ s.validators.data,
       v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork v) :
     ∀ v ∈ middle.validators.data,
@@ -1714,14 +1780,17 @@ private theorem capped_epoch_replay_middle
   have same := Except.ok.inj (replay.symm.trans replayed)
   have stateEq : actual = middle := congrArg Prod.fst same
   subst actual
-  exact capped_epochBeforePayments processed capped
+  -- Before PQ the bound is the cap.
+  have bounded := capped_epochBeforePayments processed fun v member =>
+    (capBoundAt_of_lt_pq early v).symm ▸ capped v member
+  exact fun v member => capBoundAt_of_lt_pq early v ▸ bounded v member
 private theorem slot_replay_middle_effective
     {fork : Fork} {s cached epoched middle : BeaconState preset fork}
     (cachedOk : processSlot s = .ok cached)
     (epochOk : processEpoch config checks cached = .ok epoched)
     (replayed : epochBalanceReplay (config := config) (checks := checks) cached =
-      .ok (middle, events)) : EffectiveKept s middle := by
-  have kept := effectiveKept_epoch_replay_middle epochOk replayed
+      .ok (middle, events)) (early : fork < .pq) : EffectiveKept s middle := by
+  have kept := effectiveKept_epoch_replay_middle epochOk replayed early
   have same : cached.validators = s.validators := by
     obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
     rfl
@@ -1738,18 +1807,18 @@ private theorem reachable_replay_middle_bounds
     (epochOk : processEpoch config checks cached = .ok epoched)
     (replayed : epochBalanceReplay (config := config) (checks := checks) cached =
       .ok (middle, events))
-    (inside : i < outer.state.validators.data.size)
+    (early : outer.fork < .pq) (inside : i < outer.state.validators.data.size)
     (found : middle.validators.data[i]? = some v) :
     v.effectiveBalance.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 ∧
       v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset outer.fork v := by
   have same : cached.validators = outer.state.validators := by
     obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
     rfl
-  have originalCaps := shared.effectiveBalance_capped genesis caps
-  have middleCaps := capped_epoch_replay_middle epochOk replayed
+  have originalCaps := shared.effectiveBalance_capped_of_lt_pq genesis caps early
+  have middleCaps := capped_epoch_replay_middle epochOk replayed early
     (by simpa only [same] using originalCaps)
   refine ⟨?_, middleCaps v (Array.mem_of_getElem? found)⟩
-  have kept := slot_replay_middle_effective cachedOk epochOk replayed i inside
+  have kept := slot_replay_middle_effective cachedOk epochOk replayed early i inside
   have original := reachable_effective_alignment shared genesis aligned
     outer.state.validators.data[i] (by simp)
   have originalRead := Array.getElem?_eq_getElem inside
@@ -1790,14 +1859,14 @@ private theorem effective_update_decrease_at
     (found : middle.validators.data[i]? = some v)
     (balance : middle.balances.data[i]? = some amount)
     (inside : i < s.validators.data.size)
-    (decreases : effectiveAt ⟨fork, updated⟩ i < effectiveAt ⟨fork, s⟩ i) :
+    (decreases : effectiveAt ⟨fork, updated⟩ i < effectiveAt ⟨fork, s⟩ i) (early : fork < .pq) :
     ∃ effective,
       updated.validators.data[i]? = some { v with effectiveBalance := effective } ∧
       updatedEffectiveBalance preset (withdrawalMaxEffectiveBalance preset fork v)
         amount v.effectiveBalance = .ok effective ∧
       effective < v.effectiveBalance ∧ v.effectiveBalance.toNat = effectiveAt ⟨fork, s⟩ i := by
   obtain ⟨effective, after, computed⟩ :=
-    processEffectiveBalanceUpdates_effectiveBalance_eq update found balance
+    processEffectiveBalanceUpdates_effectiveBalance_eq early update found balance
   have before := kept i inside
   simp only [effectiveAt, found, Option.map_some, Option.getD_some] at before
   have lower : effective.toNat < v.effectiveBalance.toNat := by
@@ -1808,7 +1877,7 @@ private theorem effective_update_decrease_witness
     (kept : EffectiveKept s middle)
     (update : processEffectiveBalanceUpdates middle = .ok updated)
     (inside : i < s.validators.data.size)
-    (decreases : effectiveAt ⟨fork, updated⟩ i < effectiveAt ⟨fork, s⟩ i) :
+    (decreases : effectiveAt ⟨fork, updated⟩ i < effectiveAt ⟨fork, s⟩ i) (early : fork < .pq) :
     ∃ v amount effective,
       middle.validators.data[i]? = some v ∧
       middle.balances.data[i]? = some amount ∧
@@ -1819,7 +1888,7 @@ private theorem effective_update_decrease_witness
   obtain ⟨v, amount, found, balance⟩ :=
     effective_update_decrease_reads kept update inside decreases
   obtain ⟨effective, after, scalar, lower, before⟩ :=
-    effective_update_decrease_at kept update found balance inside decreases
+    effective_update_decrease_at kept update found balance inside decreases early
   exact ⟨v, amount, effective, found, balance, after, scalar, lower, before⟩
 private theorem scalar_decrease_gap {largest amount old effective : Gwei}
     (aligned : old.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0)
@@ -1861,6 +1930,8 @@ theorem reachable_update_decrease_gap
     (replayed : epochBalanceReplay (config := config) (checks := checks) cached =
       .ok (middle, events))
     (update : processEffectiveBalanceUpdates middle = .ok updated)
+    -- Before PQ the stages before the payments keep the effective balances.
+    (early : outer.fork < .pq)
     (inside : i < outer.state.validators.data.size)
     (decreases : effectiveAt ⟨outer.fork, updated⟩ i < effectiveAt outer i) :
     ∃ v amount effective,
@@ -1871,11 +1942,11 @@ theorem reachable_update_decrease_gap
         amount v.effectiveBalance = .ok effective ∧
       effective < v.effectiveBalance ∧ v.effectiveBalance.toNat = effectiveAt outer i ∧
       preset.downwardBand < v.effectiveBalance.toNat - amount.toNat := by
-  have kept := slot_replay_middle_effective cachedOk epochOk replayed
+  have kept := slot_replay_middle_effective cachedOk epochOk replayed early
   obtain ⟨v, amount, effective, found, balance, after, scalar, lower, before⟩ :=
-    effective_update_decrease_witness kept update inside decreases
+    effective_update_decrease_witness kept update inside decreases early
   obtain ⟨whole, capped⟩ := reachable_replay_middle_bounds shared genesis caps aligned
-    cachedOk epochOk replayed inside found
+    cachedOk epochOk replayed early inside found
   exact ⟨v, amount, effective, found, balance, after, scalar, lower, before,
     scalar_decrease_gap whole capped scalar lower⟩
 theorem noEarlier_of_localized_decrease
@@ -1908,12 +1979,13 @@ theorem effective_loss_le_of_floor
     (v : Validator) (found : x.state.validators.data[i]? = some v)
     (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH) (debt : Nat)
     (floor : ∀ p ∈ tail.balancePath,
-      min (effectiveAt x i) (actualBalanceAt x i) ≤ actualBalanceAt p i + debt) :
+      min (effectiveAt x i) (actualBalanceAt x i) ≤ actualBalanceAt p i + debt)
+    (early : y.fork < .pq) :
     effectiveAt x i ≤ effectiveAt y i + (effectiveAt x i - actualBalanceAt x i) + debt +
       (if FirstDown tail i then preset.EFFECTIVE_BALANCE_INCREMENT.toNat else 0) := by
   by_cases drop : FirstDown tail i
   · have bound := effective_loss_le_of_routed_floor shared tail genesis caps increment
-      v found activated debt floor
+      v found activated debt floor early
     simp only [drop, ↓reduceIte]
     omega
   · have bound := effectiveAt_le_of_not_firstDown tail drop
@@ -1928,15 +2000,16 @@ theorem effective_loss_le_of_unslashed_traces
     (traces : ∀ p ∈ tail.balancePath, ∃ c,
       FloorTrace (min (effectiveAt x i) (actualBalanceAt x i)) base quotient
         ⟨actualBalanceAt x i, 0, effectiveAt x i, none⟩ c ∧
-      c.balance = actualBalanceAt p i ∧ c.debt ≤ debt ∧ c.slashedHigh = none) :
+      c.balance = actualBalanceAt p i ∧ c.debt ≤ debt ∧ c.slashedHigh = none)
+    (early : y.fork < .pq) :
     effectiveAt x i ≤ effectiveAt y i + (effectiveAt x i - actualBalanceAt x i) + debt +
       (if FirstDown tail i then preset.EFFECTIVE_BALANCE_INCREMENT.toNat else 0) :=
   effective_loss_le_of_floor shared tail genesis caps increment v found activated debt
-    fun p member => by
+    (fun p member => by
       obtain ⟨c, trace, balance, used, clean⟩ := traces p member
       have lower := FloorTrace.unslashed_balance_floor trace (by dsimp only; omega) clean
       rw [balance] at lower
-      omega
+      omega) early
 private theorem Stop.selected_effective_loss
     {tail : Run config checks x y} (stop : Stop tail i.toNat)
     (chosen : stop.charge = some c) (shared : Run config checks g x)
@@ -1991,14 +2064,15 @@ private theorem Stop.selected_effective_loss
     i v initial unslashed activated (min (effectiveAt x i.toNat) (actualBalanceAt x i.toNat))
     base quotient (Nat.min_le_left _ _) positive localGuards localReplay
   apply effective_loss_le_of_unslashed_traces shared stop.pre genesis caps increment
-    v initial activated _ base quotient
+    v initial activated _ base quotient _ (Nat.lt_trans early (by decide))
   simpa only [debt] using path
 theorem Stop.clean_read_of_endpoint
     {tail : Run config checks x y} (stop : Stop tail i)
     (v w : Validator) (initial : x.state.validators.data[i]? = some v)
     (final : y.state.validators.data[i]? = some w) (clean : w.slashed = false) :
     ∃ u, stop.state.state.validators.data[i]? = some u ∧ u.slashed = false := by
-  obtain ⟨u, found, _⟩ := stop.pre.registryLifecycle.validators i v initial
+  obtain ⟨u, found, _⟩ := validators_getElem?_of_validatorKeys_prefix
+    (validatorKeys_prefix_and_distinct_of_chainSteps stop.pre.chainSteps).1 initial
   refine ⟨u, found, ?_⟩
   cases flag : u.slashed with
   | false => rfl

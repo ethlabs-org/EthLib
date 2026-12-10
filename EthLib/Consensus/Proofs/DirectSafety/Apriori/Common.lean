@@ -152,7 +152,9 @@ private theorem cached_active_member {fork : Fork} {s : BeaconState preset fork}
   obtain ⟨i, active, found⟩ := member
   rw [← getActiveValidatorIndicesChecked_ok checked] at active
   obtain ⟨v, read, active⟩ := (mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mp active
-  exact ⟨i.toNat, v, read, by simpa [read] using found, active⟩
+  -- An attesting key is active.
+  exact ⟨i.toNat, v, read, by simpa [read] using found,
+    isActiveValidator_of_isAttestingAtFork read active⟩
 
 /-- Assigned exits before the selected cutoff cannot reappear in a call's recent support. -/
 private theorem selected_call_absence {g x y : ForkedBeaconState preset}
@@ -211,7 +213,10 @@ private theorem selected_call_absence {g x y : ForkedBeaconState preset}
     have farNat : (UInt64.ofNat (2 ^ 64 - 1)).toNat = 2 ^ 64 - 1 := by decide
     rw [farNat] at exited
     omega
-  obtain ⟨v, read, life⟩ := pre.registryLifecycle.validators i old found
+  -- Across the run an assigned exit is kept or lowered, at every fork.
+  --
+  -- An earlier exit only sharpens the clash with recent activity.
+  obtain ⟨v, read, life⟩ := pre.registryLifecycleTo.validators i old found
   obtain ⟨w, wRead, keySame⟩ := validators_getElem?_of_validatorKeys_prefix
     (validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps).1 found
   have equal : w = v := Option.some.inj (wRead.symm.trans read)
@@ -222,7 +227,7 @@ private theorem selected_call_absence {g x y : ForkedBeaconState preset}
     exact List.inj_on_of_nodup_map unique
       (by simpa using Array.mem_of_getElem? readZ)
       (by simpa using Array.mem_of_getElem? cachedRead) (keyZ.trans keyV.symm)
-  have exitSame := congrArg UInt64.toNat (life.exitEpoch assigned)
+  have exitLe := UInt64.le_iff_toNat_le.mp (life.exit_le assigned)
   have previous := getPreviousEpoch_toNat call.cached
   obtain ⟨recent, _⟩ := Finset.mem_filter.mp recent
   rcases Finset.mem_union.mp recent with active | active
@@ -639,7 +644,9 @@ theorem penaltyProducer_pre {g x y : ForkedBeaconState preset}
     (guarded_fork_regime (shared.append tail) genesis high endEpoch guard).2.resolve_left
       notElectra
   refine (List.sum_le_sum fun e _ => producer_le_cohort x
-    (run_justified_separated shared genesis).1.registryIndexable (floorPenaltyDebit · e)).trans ?_
+    (run_justified_separated shared genesis).1.registryIndexable
+    (x.state.attesterRecordsUnique_of_lt (Nat.lt_trans before (by decide)))
+    (floorPenaltyDebit · e)).trans ?_
   refine pre_run_penalties_upto shared tail high supported early ?_ (ix x y + 1) ?_ replayed
   · intro u head _ prior total read
     have within : (getCurrentEpoch u.state).toNat ≤ high + 1 := by omega
@@ -673,7 +680,13 @@ private theorem scheduled_effective_le_cap {g x y : ForkedBeaconState preset}
     effectiveAt y i ≤ (withdrawalMaxEffectiveBalance preset x.fork v).toNat := by
   obtain ⟨genesis, _, caps, _, early, endEpoch, guard⟩ := supported
   obtain ⟨w, read, credentials⟩ := tail.compounding_of_exit_assigned caps i v found assigned
-  have cap := (shared.append tail).effectiveBalance_capped genesis caps w
+  -- The branch ends before Gloas, so before PQ, where the bound of the run is the cap.
+  have yEarly : y.fork < .pq := Nat.lt_trans early (by decide)
+  have xEarly : x.fork < .pq :=
+    Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) yEarly
+  have yNotPq : ¬ Fork.pq ≤ y.fork := Nat.not_le_of_lt yEarly
+  have xNotPq : ¬ Fork.pq ≤ x.fork := Nat.not_le_of_lt xEarly
+  have cap := (shared.append tail).effectiveBalance_capped_of_lt_pq genesis caps yEarly w
       (Array.mem_of_getElem? read)
   have atEnd : effectiveAt y i = w.effectiveBalance.toNat := by simp [effectiveAt, read]
   -- Before Electra, the guard keeps the whole window before the fork.
@@ -685,8 +698,8 @@ private theorem scheduled_effective_le_cap {g x y : ForkedBeaconState preset}
     rcases regime with electra | before
     · have later : Fork.pectra ≤ y.fork :=
         Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)
-      simp only [withdrawalMaxEffectiveBalance, later, electra, ↓reduceIte,
-        getMaxEffectiveBalance]
+      simp only [withdrawalMaxEffectiveBalance, later, electra, yNotPq, xNotPq, decide_false,
+        Bool.false_and, Bool.false_eq_true, ↓reduceIte, getMaxEffectiveBalance]
       by_cases compound : hasCompoundingWithdrawalCredential w = true
       · simp only [compound, credentials compound, ↓reduceIte]
         exact UInt64.le_refl _
@@ -697,7 +710,8 @@ private theorem scheduled_effective_le_cap {g x y : ForkedBeaconState preset}
     · have xBefore := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) before
       have yNot : ¬ Fork.pectra ≤ y.fork := Nat.not_le_of_gt before
       have xNot : ¬ Fork.pectra ≤ x.fork := Nat.not_le_of_gt xBefore
-      simp only [withdrawalMaxEffectiveBalance, yNot, xNot, ↓reduceIte]
+      simp only [withdrawalMaxEffectiveBalance, yNot, xNot, yNotPq, xNotPq, decide_false,
+        Bool.false_and, Bool.false_eq_true, ↓reduceIte]
       exact UInt64.le_refl _
   rw [atEnd]
   exact (UInt64.le_iff_toNat_le.mp cap).trans (UInt64.le_iff_toNat_le.mp kept)
@@ -941,7 +955,7 @@ private theorem futureCover_queueConsolidation {x : ForkedBeaconState preset} {f
   obtain ⟨_, slot, _, _, _, _, atSource, others⟩ := queueConsolidation_facts found ok
   have epoch : getCurrentEpoch t = getCurrentEpoch s := by simp only [getCurrentEpoch, slot]
   refine futureCover_mono (u := ⟨fork, s⟩) ?_ (fun _ => Nat.le_refl _) future
-  intro k w read waiting clean notExited
+  intro k w read waiting current clean notExited
   by_cases same : k = sourceIndex.toNat
   · -- The source activated by the current epoch, so it is not waiting.
     subst same
@@ -950,7 +964,7 @@ private theorem futureCover_queueConsolidation {x : ForkedBeaconState preset} {f
     simp only [epoch] at waiting
     exact absurd active.1 (UInt64.not_le.mpr waiting)
   · have before : s.validators.data[k]? = some w := (others k same) ▸ read
-    refine ⟨w, before, epoch ▸ waiting, clean, notExited, rfl, ?_⟩
+    refine ⟨w, before, epoch ▸ waiting, epoch ▸ current, clean, notExited, rfl, ?_⟩
     simp [effectiveAt, read, before]
 
 /-- The reserved replay of one consolidation request of a block.
@@ -966,6 +980,8 @@ theorem reservedReplay_consolidationRequest {fork : Fork} {s t : BeaconState pre
     (life : RegistryLifecycle x.state s)
     (electra : .pectra ≤ fork)
     (ok : processConsolidationRequest config s electra request = .ok t)
+    -- From PQ the switch inside the request can raise a stored cap.
+    (early : fork < .pq)
     (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     -- An accepted source is active with no exit.
     --
@@ -1159,7 +1175,7 @@ theorem reservedReplay_consolidationRequest {fork : Fork} {s t : BeaconState pre
       omega
     refine ⟨queue ++ [tag], [called], owned, by simpa only [List.append_nil] using replay, last,
       RetiredActivated.lifecycle (registryLifecycle_processConsolidationRequest ok) retired,
-      endpointCover_processConsolidationRequest compounding ok cover,
+      endpointCover_processConsolidationRequest compounding ok early cover,
       futureCover_queueConsolidation found active queued future, trace, sites, fresh, .inr ?_⟩
     -- The queued request appends one pending consolidation.
     have grown := congrArg List.length (queueConsolidation_pendingConsolidations queued)
@@ -1571,7 +1587,7 @@ theorem TaggedPass.unique {fork : Fork} {next : Epoch} {s t t' : BeaconState pre
       cases found.symm.trans found'
       rw [slashed'] at unslashed
       cases unslashed
-    | paid found' _ due _ _ _ _ =>
+    | paid found' _ due _ _ _ _ _ =>
       cases found.symm.trans found'
       have lower := UInt64.lt_iff_toNat_lt.mp later
       have upper := UInt64.le_iff_toNat_le.mp due
@@ -1585,11 +1601,11 @@ theorem TaggedPass.unique {fork : Fork} {next : Epoch} {s t t' : BeaconState pre
     | slashed _ _ rest' =>
       obtain ⟨rfl, rfl, rfl, rfl⟩ := ih rest'
       exact ⟨rfl, rfl, rfl, rfl⟩
-    | paid found' unslashed' _ _ _ _ _ =>
+    | paid found' unslashed' _ _ _ _ _ _ =>
       cases found.symm.trans found'
       rw [slashed] at unslashed'
       cases unslashed'
-  | paid found unslashed due balance debited credited _ ih =>
+  | paid found unslashed due balance debited credited raised _ ih =>
     cases two with
     | waiting found' _ later' =>
       cases found.symm.trans found'
@@ -1600,11 +1616,12 @@ theorem TaggedPass.unique {fork : Fork} {next : Epoch} {s t t' : BeaconState pre
       cases found.symm.trans found'
       rw [slashed'] at unslashed
       cases unslashed
-    | paid found' _ _ balance' debited' credited' rest' =>
+    | paid found' _ _ balance' debited' credited' raised' rest' =>
       cases found.symm.trans found'
       cases balance.symm.trans balance'
       cases debited.symm.trans debited'
       cases credited.symm.trans credited'
+      cases raised.symm.trans raised'
       obtain ⟨rfl, rfl, rfl, rfl⟩ := ih rest'
       exact ⟨rfl, rfl, rfl, rfl⟩
 
@@ -1748,13 +1765,18 @@ No initial tag is fresh, so the assignment cut holds for any rounding.
 The initial ownership covers the endpoint and the future effective balances at `x`. -/
 theorem reservedFrame_initial {g x : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (high : Nat) (electraX : .pectra ≤ x.fork) (rounding : Nat → Nat) :
+    (high : Nat) (electraX : .pectra ≤ x.fork) (rounding : Nat → Nat)
+    -- From PQ each key active at `x` in the current or previous epoch attests then.
+    (atPq : .pq ≤ x.fork → ∀ (i : Nat) (v : Validator), x.state.validators.data[i]? = some v →
+      ∀ epoch, (epoch = getCurrentEpoch x.state ∨ epoch = getPreviousEpoch x.state) →
+      isActiveValidator v epoch = true →
+      isAttestingAtFork x.state (UInt64.ofNat i) v epoch = true) :
     ∃ owned : Ownership, OwnedInitial x high owned ∧
       ReservedFrame (config := config) (checks := checks) x high rounding x x
         (getCurrentEpoch x.state) (getCurrentEpoch x.state)
         (initialTags (x.state.pendingConsolidations electraX).data.toList) owned owned ∧
       EndpointCoverAll x x owned ∧ FutureEffectiveCover x x owned := by
-  obtain ⟨_, rfl, initial, reserve⟩ := initialOwnership_exists shared genesis high
+  obtain ⟨_, rfl, initial, reserve⟩ := initialOwnership_exists shared genesis high atPq
   have queueEq : pendingQueue x = (x.state.pendingConsolidations electraX).data.toList := by
     simp only [pendingQueue, electraX, ↓reduceDIte]
   have erasure : QueueErasure (initialTags (x.state.pendingConsolidations electraX).data.toList)
@@ -1769,7 +1791,8 @@ theorem reservedFrame_initial {g x : ForkedBeaconState preset}
     obtain ⟨_, _, rfl⟩ := member
     cases fresh
   refine ⟨_, initial, reservedFrame_refl ?_ assignment erasure,
-    initialOwnership_endpointCover shared genesis high, initialOwnership_futureCover x high⟩
+    initialOwnership_endpointCover shared genesis high
+      (fun pq i v found => atPq pq i v found _ (.inl rfl)), initialOwnership_futureCover x high⟩
   rw [initialTags_entries, ← queueEq]
   exact reserve
 

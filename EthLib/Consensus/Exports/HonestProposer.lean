@@ -101,8 +101,9 @@ def computeOnChainAggregateOf (args : String × String × List ByteArray) :
   let (name, fork, aggregates) := args
   let (preset, fork) ← transitionPresetAndFork name.toUTF8 fork.toUTF8
   let ⟨electra⟩ ← holds (.pectra ≤ fork) s!"no on-chain aggregate at {fork.name}"
+  let ⟨before⟩ ← holds (fork < .pq) s!"no on-chain aggregate at {fork.name}"
   let aggregates ← aggregates.mapM (decodeInput (Attestation preset fork))
-  let some attestation ← toResult none (computeOnChainAggregate electra aggregates)
+  let some attestation ← toResult none (computeOnChainAggregate ⟨electra, before⟩ aggregates)
     | return none
   some <$> toResult none ((SszType.serialize attestation).mapError fun e =>
     UnreadArgument.mk s!"attestation rejected: {reprStr e}")

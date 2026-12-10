@@ -355,33 +355,46 @@ private theorem getValidatorsSweepWithdrawals_loop_ok {prior : Array Withdrawal}
     obtain ⟨left, leftOk⟩ := getBalanceAfterWithdrawals_exists found (covered _ _ found)
     rw [liftAccessor_ok.mpr validatorOk, ok_bind, liftAccessor_ok.mpr leftOk, ok_bind]
     have wrapped := toNat_mod_toUInt64 (n := (index + 1).toNat) (by omega) validatorsFit
-    by_cases full : isFullyWithdrawableValidator fork validator left epoch = true
-    · rw [ite_eq_left full]
-      have appended := appendWithdrawal_eq (withdrawals := withdrawals) (next := next)
-        (index := index) (address := credentialAddress validator.withdrawalCredentials)
-        (amount := left) (by omega)
-      rw [liftAccessor_ok.mpr appended, ok_bind, addChecked_one_ok (by omega), ok_bind]
+    -- From PQ the cap is read from the registry, and before PQ it is the sweep maximum.
+    by_cases pq : .pq ≤ fork
+    rotate_left
+    rw [dite_eq_right pq, pure_bind]
+    generalize sweepMaxEffectiveBalance preset fork validator = cap
+    rotate_left
+    have capOk : liftAccessor (getEffectiveBalanceCap state pq index) =
+        .ok (effectiveBalanceCapOf state pq index validator) := by
+      simp [getEffectiveBalanceCap, read, liftAccessor, Except.mapError, pure, Except.pure]
+    rw [dite_eq_left pq, capOk, ok_bind]
+    generalize effectiveBalanceCapOf state pq index validator = cap
+    all_goals
+      by_cases full : isFullyWithdrawableValidator fork validator left epoch = true
+      · rw [ite_eq_left full]
+        have appended := appendWithdrawal_eq (withdrawals := withdrawals) (next := next)
+          (index := index) (address := credentialAddress validator.withdrawalCredentials)
+          (amount := left) (by omega)
+        rw [liftAccessor_ok.mpr appended, ok_bind, addChecked_one_ok (by omega), ok_bind]
+        exact getValidatorsSweepWithdrawals_loop_ok balancesMatch validatorsFit visits _ _ _ _
+          (.inr wrapped) (by simp; omega) (fun other balance otherFound =>
+            appendWithdrawal_withdrawnFrom otherFound (covered other balance otherFound) leftOk
+              (Nat.le_refl _) appended) (push_inside named inside)
+      rw [ite_eq_right full]
+      by_cases excess : (hasWithdrawalAddress fork validator &&
+          validator.effectiveBalance == cap && decide (cap < left)) = true
+      · rw [ite_eq_left excess]
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at excess
+        have appended := appendWithdrawal_eq (withdrawals := withdrawals) (next := next)
+          (index := index) (address := credentialAddress validator.withdrawalCredentials)
+          (amount := left - cap) (by omega)
+        rw [liftAccessor_ok.mpr appended, ok_bind, addChecked_one_ok (by omega), ok_bind]
+        exact getValidatorsSweepWithdrawals_loop_ok balancesMatch validatorsFit visits _ _ _ _
+          (.inr wrapped) (by simp; omega) (fun other balance otherFound =>
+            appendWithdrawal_withdrawnFrom otherFound (covered other balance otherFound) leftOk
+              (toNat_sub_le_self (UInt64.le_of_lt excess.2)) appended) (push_inside named inside)
+      rw [ite_eq_right excess]
+      simp only [pure, Except.pure]
+      rw [ok_bind, addChecked_one_ok (by omega), ok_bind]
       exact getValidatorsSweepWithdrawals_loop_ok balancesMatch validatorsFit visits _ _ _ _
-        (.inr wrapped) (by simp; omega) (fun other balance otherFound =>
-          appendWithdrawal_withdrawnFrom otherFound (covered other balance otherFound) leftOk
-            (Nat.le_refl _) appended) (push_inside named inside)
-    rw [ite_eq_right full]
-    by_cases excess : isPartiallyWithdrawableValidator preset fork validator left = true
-    · rw [ite_eq_left excess]
-      simp only [isPartiallyWithdrawableValidator, Bool.and_eq_true, decide_eq_true_eq] at excess
-      have appended := appendWithdrawal_eq (withdrawals := withdrawals) (next := next)
-        (index := index) (address := credentialAddress validator.withdrawalCredentials)
-        (amount := left - withdrawalMaxEffectiveBalance preset fork validator) (by omega)
-      rw [liftAccessor_ok.mpr appended, ok_bind, addChecked_one_ok (by omega), ok_bind]
-      exact getValidatorsSweepWithdrawals_loop_ok balancesMatch validatorsFit visits _ _ _ _
-        (.inr wrapped) (by simp; omega) (fun other balance otherFound =>
-          appendWithdrawal_withdrawnFrom otherFound (covered other balance otherFound) leftOk
-            (toNat_sub_le_self (UInt64.le_of_lt excess.2)) appended) (push_inside named inside)
-    rw [ite_eq_right excess]
-    simp only [pure, Except.pure]
-    rw [ok_bind, addChecked_one_ok (by omega), ok_bind]
-    exact getValidatorsSweepWithdrawals_loop_ok balancesMatch validatorsFit visits _ _ _ _
-      (.inr wrapped) room covered named
+        (.inr wrapped) room covered named
 
 /-- A check that holds passes. -/
 private theorem ensure_of {ε : Type} {condition : Prop} [Decidable condition] {error : ε}
@@ -951,15 +964,22 @@ private theorem applyExpectedWithdrawals_ok (fits : preset.WithdrawalsFit)
         obtain ⟨i, inside, rfl⟩ := Array.getElem_of_mem member
         have := getExpectedWithdrawals_index expectedOk i inside
         omega
+  -- The expected withdrawals fit the payload, so the state records them.
+  have recordFits : expected.withdrawals.size ≤ preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat := by
+    omega
+  let recorded : BeaconState preset fork := { indexed with
+    payloadExpectedWithdrawals := fun _ => ⟨expected.withdrawals, recordFits⟩ }
+  have recordedOk : updatePayloadExpectedWithdrawals indexed gloas expected.withdrawals =
+      .ok recorded := by
+    simp [updatePayloadExpectedWithdrawals, recordFits, recorded]
   unfold applyExpectedWithdrawals
   rw [appliedOk, ok_bind, indexedOk, ok_bind]
-  simp only [gloas, electra, ↓reduceDIte]
+  simp only [gloas, electra, ↓reduceDIte, recordedOk, ok_bind, pure, Except.pure]
   -- The sweep of builders moves on from a start inside their registry.
   obtain ⟨swept, sweptOk, sweptValidators, sweptStart⟩ :=
     updateNextWithdrawalBuilderIndex_exists (gloas := gloas)
       (state := updatePendingPartialWithdrawals (updateBuilderPendingWithdrawals
-        (updatePayloadExpectedWithdrawals indexed gloas expected.withdrawals) gloas
-        expected.processedBuilderWithdrawalsCount) electra
+        recorded gloas expected.processedBuilderWithdrawalsCount) electra
         expected.processedPartialWithdrawalsCount)
       (count := expected.processedBuildersSweepCount)
       (by
@@ -1099,17 +1119,34 @@ private theorem processParentExecutionPayload_fields {gloas : .glamsterdam ≤ f
       ∀ entry ∈ (after.builderPendingWithdrawals gloas).data.toList,
         entry ∈ (state.builderPendingWithdrawals gloas).data.toList ∨ 0 < entry.amount := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, one, two, three, four, five, -, -, rfl⟩
+    ⟨-, -, settled, _, _, _, _, _, _, _, _, settledOk, one, two, three, four, five, -, -, rfl⟩ |
+    ⟨-, pq, applied⟩
   · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ member => .inl member⟩
-  -- Each of the five lists of requests is empty, so each fold returns its start.
-  simp only [ExecutionRequests.isEmpty, Bool.and_eq_true, Array.isEmpty_iff] at empty
-  obtain ⟨⟨⟨⟨⟨deposits, withdrawals⟩, consolidations⟩, builderDeposits⟩, exits⟩, -⟩ := empty
-  simp only [deposits, withdrawals, consolidations, builderDeposits, exits, Array.toList_empty,
-    List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at one two three four five
-  subst one two three four five
-  have queue := settleParentPayment_queue settledOk
-  rw [settleParentPayment_eq settledOk] at queue ⊢
-  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, queue⟩
+  · -- Each of the five lists of requests is empty, so each fold returns its start.
+    simp only [ExecutionRequests.isEmpty, Bool.and_eq_true, Array.isEmpty_iff] at empty
+    obtain ⟨⟨⟨⟨⟨deposits, withdrawals⟩, consolidations⟩, builderDeposits⟩, exits⟩, -⟩ := empty
+    simp only [deposits, withdrawals, consolidations, builderDeposits, exits, Array.toList_empty,
+      List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at one two three four five
+    subst one two three four five
+    have queue := settleParentPayment_queue settledOk
+    rw [settleParentPayment_eq settledOk] at queue ⊢
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, queue⟩
+  · -- From PQ the preregistrations and the voluntary exits are empty too.
+    obtain ⟨settled, _, _, _, _, _, _, _, _, settledOk, one, two, three, four, five, six, seven,
+      -, rfl⟩ := applyParentExecutionPayload_ok_of_pq pq applied
+    have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
+    simp only [ExecutionRequests.isEmpty, ExecutionRequests.pqCount, heze, pq, ↓reduceDIte,
+      Bool.and_eq_true, Array.isEmpty_iff, beq_iff_eq, Nat.add_eq_zero_iff,
+      Array.size_eq_zero_iff] at empty
+    obtain ⟨⟨⟨⟨⟨deposits, withdrawals⟩, consolidations⟩, builderDeposits⟩, exits⟩,
+      ⟨-, -⟩, voluntary, preregistrations⟩ := empty
+    simp only [deposits, withdrawals, consolidations, builderDeposits, exits, voluntary,
+      preregistrations, Array.toList_empty, List.foldlM_nil, pure, Except.pure,
+      Except.ok.injEq] at one two three four five six seven
+    subst one two three four five six seven
+    have queue := settleParentPayment_queue settledOk
+    rw [settleParentPayment_eq settledOk] at queue ⊢
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, queue⟩
 
 /-- From Gloas, the conditions before a block hold after its parent payload and its header.
 
@@ -1184,8 +1221,9 @@ theorem isParentBlockFull_of_headed {gloas : .glamsterdam ≤ fork}
         (state.latestExecutionPayloadBid gloas).blockHash ∨
       isParentBlockFull state gloas = true := by
   obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headedOk
-  rcases processParentExecutionPayload_ok parentOk with ⟨-, -, rfl⟩ | ⟨same, -⟩
+  rcases processParentExecutionPayload_ok parentOk with ⟨-, -, rfl⟩ | ⟨same, -⟩ | ⟨same, -⟩
   · exact .inr full
+  · exact .inl same
   · exact .inl same
 
 /-- From Gloas, the withdrawals of a block pass after its parent payload and its header.

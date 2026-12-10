@@ -4,6 +4,7 @@ public import EthLib.Consensus.Accessors
 public import EthLib.Consensus.ForkSchedule
 public import EthLib.Consensus.ReqResp.Validity
 public import EthLib.Consensus.Transition.Basic
+public import EthLib.Consensus.Xmss
 
 /-!
 # `Consensus.ReqResp.Serving`
@@ -112,6 +113,10 @@ The state is the anchor state, which holds the key of the proposer.
 
 The genesis block has no proposer, so its signature is not checked.
 
+The fork of the block chooses the scheme: BLS before PQ, leanXMSS from PQ.
+
+The BLS key and, from Heze, the registered XMSS key are read from the anchor state.
+
 The result is what a response check reads from the block. -/
 def backfillBlock {blockFork : Base.Fork} (config : Config) (checks : SignatureChecks)
     (anchorState : BeaconState preset fork) (expected : Root) (childSlot : Slot)
@@ -128,7 +133,14 @@ def backfillBlock {blockFork : Base.Fork} (config : Config) (checks : SignatureC
   let domain ← (computeDomain config DOMAIN_BEACON_PROPOSER version
     anchorState.genesisValidatorsRoot).mapError .ssz
   let signingRoot ← (computeSigningRoot signed.message domain).mapError .ssz
-  unless checks.verify proposer.pubkey (packBytes signingRoot) signed.signature do
+  -- The signature is BLS before PQ, and leanXMSS from PQ.
+  let valid := if pq : .pq ≤ blockFork then
+    if heze : .hegota ≤ fork then
+      checks.xmssVerify (getValidatorXmssPubkey anchorState heze signed.message.proposerIndex)
+        signingRoot (signed.xmssSignature pq)
+    else false
+    else checks.verify proposer.pubkey (packBytes signingRoot) (signed.signature (Nat.lt_of_not_le pq))
+  unless valid do
     throw (.invalidSignature block.root)
   return block
 

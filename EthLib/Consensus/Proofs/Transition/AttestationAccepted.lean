@@ -176,15 +176,16 @@ theorem getBaseReward_exists_le {budget scoreBound : Nat} (altair : .altair ≤ 
     ((UInt64.le_iff_toNat_le.mp capped).trans
       (withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork _))
 
-/-- A valid indexed attestation names only validators of the registry.
+/-- Before PQ a valid indexed attestation names only validators of the registry.
 
 Its signature check reads the key of each of them. -/
 theorem isValidIndexedAttestation_lt_size {indexed : IndexedAttestation preset fork}
+    (before : fork < .pq)
     (valid : isValidIndexedAttestation config checks state indexed = .ok true) :
     ∀ index ∈ indexed.attestingIndices.data.toList,
       index.toNat < state.validators.data.size := by
   intro index member
-  obtain ⟨pubkeys, -, -, keysOk, -⟩ := isValidIndexedAttestation_signature valid
+  obtain ⟨pubkeys, -, -, keysOk, -⟩ := isValidIndexedAttestation_signature valid before
   rw [Array.mapM_eq_mapM_toList] at keysOk
   change (do
     let keys ← indexed.attestingIndices.data.toList.mapM
@@ -599,19 +600,16 @@ theorem processAttestation_paymentRoom {attestation : Attestation preset fork}
   intro gloas position inside
   have altair : .altair ≤ fork := Nat.le_trans (by decide) gloas
   rw [processAttestation_of_altair altair] at computed
-  obtain ⟨-, earned, indexed, total, attesters, updated, numerator, proposer, raised, -,
-    indexedOk, validOk, -, attestersOk, folded, -, raisedOk, final⟩ :=
+  obtain ⟨-, earned, -, total, attesters, updated, numerator, proposer, raised, -,
+    -, -, -, attestersOk, folded, -, raisedOk, final⟩ :=
     processAttestationAltair_eq_ok_iff.mp computed
   rw [dite_eq_left gloas] at final
   generalize (attestation.data.target.epoch == getCurrentEpoch state) = current
     at final folded raisedOk
-  obtain ⟨named, namedOk, indices⟩ := getAttestingIndices_of_getIndexedAttestation indexedOk
-  rw [attestersOk, Except.ok.injEq] at namedOk
-  subst namedOk
   -- The attesters are distinct validators of the registry, and no byte loses a flag.
   have registered : ∀ attester ∈ attesters, attester.toNat < state.validators.data.size :=
-    fun attester member =>
-      isValidIndexedAttestation_lt_size validOk attester (by rw [indices]; simpa using member)
+    fun _ member => lt_size_of_mem_getActiveValidatorIndices
+      (mem_getActiveValidatorIndices_of_getAttestingIndices attestersOk member)
   have distinct := getAttestingIndices_nodup attestersOk
   obtain ⟨-, kept⟩ := foldlM_addAttesterFlags_zero folded
   obtain ⟨raisedInside, -, raisedEq⟩ := increaseBalance_eq_ok_iff.mp raisedOk
@@ -738,6 +736,8 @@ theorem processAttestation_exists_ok {budget scoreBound : Nat}
     (participation : ParticipationMatches state)
     -- The budget plus 64 times the base reward ceiling for each validator must fit in 64 bits.
     (room : budget + state.validators.data.size * (64 * preset.baseRewardCeiling) < 2 ^ 64)
+    -- At PQ the reserve plus the floored active balance must fit the reward denominator.
+    (pqRoom : .pq ≤ fork → BaseRewardRoom state)
     -- The target is the current or the previous epoch of the state.
     (recent : attestation.data.target.epoch = getPreviousEpoch state ∨
       attestation.data.target.epoch = getCurrentEpoch state)
@@ -829,16 +829,20 @@ theorem processAttestation_exists_ok {budget scoreBound : Nat}
     getAttestingIndices_of_getIndexedAttestation indexedOk
   -- The attesters are distinct validators of the registry, so there are at most that many.
   have inside : ∀ attester ∈ attesters, attester.toNat < state.validators.data.size :=
-    fun attester member =>
-      isValidIndexedAttestation_lt_size validOk attester (by rw [indices]; simpa using member)
+    fun _ member => lt_size_of_mem_getActiveValidatorIndices
+      (mem_getActiveValidatorIndices_of_getAttestingIndices attestersOk member)
   have distinct := getAttestingIndices_nodup attestersOk
   have counted := Nat.mul_le_mul_right (64 * preset.baseRewardCeiling)
     (length_le_of_toNat_nodup distinct inside)
   obtain ⟨proposerIndex, proposerOk, proposerInside⟩ := proposer
-  -- The budget bounds the effective balances, so the total active balance is read.
   have budgetLt : budget < 2 ^ 64 := by omega
-  obtain ⟨total, totalOk, low, -⟩ := getTotalActiveBalance_exists_ok holds.within
-    (Nat.lt_of_le_of_lt holds.effectiveBalanceSum_le budgetLt)
+  have summed := Nat.lt_of_le_of_lt holds.effectiveBalanceSum_le budgetLt
+  obtain ⟨total, totalOk, low⟩ : ∃ total, getBaseRewardTotal config state = .ok total ∧
+      preset.EFFECTIVE_BALANCE_INCREMENT ≤ total := by
+    by_cases pq : .pq ≤ fork
+    · exact (getBaseRewardTotal_ok_iff_room pq holds.within summed).mpr (pqRoom pq)
+    · obtain ⟨total, ok, low, -⟩ := getTotalActiveBalance_exists_ok holds.within summed
+      exact ⟨total, (getBaseRewardTotal_of_lt_pq (Nat.lt_of_not_le pq)).trans ok, low⟩
   -- One validator makes the room bound the ceiling of a base reward.
   have ceilingLe : 64 * preset.baseRewardCeiling ≤
       state.validators.data.size * (64 * preset.baseRewardCeiling) :=

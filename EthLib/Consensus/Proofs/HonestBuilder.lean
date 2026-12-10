@@ -62,21 +62,24 @@ theorem getExecutionPayloadBid_eq_ok_iff {slot : Slot} {builderIndex : BuilderIn
 
 /-- A self-built bid is the bid of the reserved builder index, for the slot of the state.
 
-It has no value, and the signature at infinity. -/
+It has no value.
+Before PQ its signature is the point at infinity.
+From PQ its leanXMSS signature is the zero bytes. -/
 theorem getSelfBuiltExecutionPayloadBid_eq_ok_iff
     {signed : SignedExecutionPayloadBid preset fork} :
     getSelfBuiltExecutionPayloadBid state payload requests blobKzgCommitments feeRecipient =
         .ok signed ↔
       getExecutionPayloadBid state payload requests blobKzgCommitments state.slot feeRecipient
           BUILDER_INDEX_SELF_BUILD 0 = .ok signed.message ∧
-        signed.signature = Signatures.G2_POINT_AT_INFINITY := by
+        signed.signature = (fun _ => Signatures.G2_POINT_AT_INFINITY) ∧
+        signed.xmssSignature = (fun _ => Vector.replicate _ 0) := by
   unfold getSelfBuiltExecutionPayloadBid
   simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq]
   constructor
   · rintro ⟨_, built, rfl⟩
-    exact ⟨built, rfl⟩
+    exact ⟨built, rfl, rfl⟩
   · cases signed
-    rintro ⟨built, rfl⟩
+    rintro ⟨built, rfl, rfl⟩
     exact ⟨_, built, rfl⟩
 
 /-- A self-built bid passes the checks of the builder of a bid, on every state. -/
@@ -86,9 +89,10 @@ theorem checkBidBuilder_of_getSelfBuiltExecutionPayloadBid {config : Config}
     (built : getSelfBuiltExecutionPayloadBid state payload requests blobKzgCommitments
       feeRecipient = .ok signed) :
     checkBidBuilder config checks other gloas signed = .ok () := by
-  obtain ⟨made, signature⟩ := getSelfBuiltExecutionPayloadBid_eq_ok_iff.mp built
+  obtain ⟨made, signature, xmss⟩ := getSelfBuiltExecutionPayloadBid_eq_ok_iff.mp built
   obtain ⟨-, -, -, -, -, -, -, builder, -, value, -⟩ := getExecutionPayloadBid_eq_ok_iff.mp made
-  simp [checkBidBuilder, builder, value, signature, ensure]
+  simp [checkBidBuilder, SignedExecutionPayloadBid.signatureEmpty, builder, value, signature,
+    xmss, ensure]
 
 /-- An envelope is built exactly when it reveals the payload and the requests.
 
@@ -198,11 +202,14 @@ private theorem verify_of_signed {key : Signatures.SecretKey}
 
 /-- A bid signed with the key of its builder passes the check of its signature.
 
+The check reads this BLS signature before PQ only.
+
 The builder may sign from a state of any fork on the chain, such as the last state before Gloas.
 
 The checking state must give its current epoch the version that the schedule gives the bid. -/
 theorem verifyExecutionPayloadBidSignature_of_sign {config : Config}
-    (gloas : .glamsterdam ≤ fork) {signerFork : Base.Fork} {signer : BeaconState preset signerFork}
+    (gloas : .glamsterdam ≤ fork) (before : fork < .pq) {signerFork : Base.Fork}
+    {signer : BeaconState preset signerFork}
     {signed : SignedExecutionPayloadBid preset fork} {key : Signatures.SecretKey}
     {builder : Builder}
     (registered : getBuilder state gloas signed.message.builderIndex = .ok builder)
@@ -211,17 +218,21 @@ theorem verifyExecutionPayloadBidSignature_of_sign {config : Config}
     (scheduled : state.forkVersions.versionAt (getCurrentEpoch state) =
       config.computeForkVersion (computeEpochAtSlot preset signed.message.slot))
     (signedBy : getExecutionPayloadBidSignature config signer signed.message key =
-      .ok signed.signature) :
+      .ok (signed.signature before)) :
     verifyExecutionPayloadBidSignature config .bls state gloas signed = .ok true := by
   unfold getExecutionPayloadBidSignature at signedBy
+  simp only [show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt before, ↓reduceIte] at signedBy
   obtain ⟨root, rooted, verifies⟩ := verify_of_signed signedBy
   -- The bid is signed under the scheduled version, and checked under the version of the state.
   have checked := builderSigningRoot_bid chain scheduled (liftSsz_ok.mp rooted)
   unfold verifyExecutionPayloadBidSignature
   rw [show liftAccessor (getBuilder state gloas signed.message.builderIndex) = .ok builder by
     rw [registered]; rfl, checked]
+  -- Before PQ the check reads the BLS signature.
+  split
+  · exact absurd ‹_› (Nat.not_le_of_lt before)
   show Except.ok (Signatures.verify builder.pubkey (packBytes root)
-    signed.signature) = .ok true
+    (signed.signature _)) = .ok true
   rw [owned]
   exact congrArg Except.ok verifies
 
@@ -241,24 +252,27 @@ theorem envelopeSignerKey_builder (gloas : .glamsterdam ≤ fork) {index : Build
   simp only [envelopeSignerKey, notSelf, ↓reduceIte]
   cases liftAccessor (getBuilder state gloas index) <;> rfl
 
-/-- An envelope signed with the key of its signer passes the check of its signature.
+/-- Before PQ, an envelope signed with the key of its signer passes the check of its signature.
 
-The signer is the builder of the envelope, or the proposer of the latest block for a self-build. -/
+The signer is the builder of the envelope, or the proposer of the latest block for a self-build.
+
+From PQ the envelope carries a leanXMSS signature, which a BLS key does not make. -/
 theorem verifyExecutionPayloadEnvelopeSignature_of_sign {config : Config}
-    (gloas : .glamsterdam ≤ fork) {signed : SignedExecutionPayloadEnvelope preset fork}
-    {key : Signatures.SecretKey}
+    (gloas : .glamsterdam ≤ fork) (before : fork < .pq)
+    {signed : SignedExecutionPayloadEnvelope preset fork} {key : Signatures.SecretKey}
     (owned : envelopeSignerKey state gloas signed.message.builderIndex =
       .ok (Signatures.skToPk key))
     (signedBy : getExecutionPayloadEnvelopeSignature config state signed.message key =
-      .ok signed.signature) :
+      .ok (signed.signature before)) :
     verifyExecutionPayloadEnvelopeSignature config .bls state gloas signed = .ok true := by
   -- An envelope is signed and checked under the domain of the current epoch.
   unfold getExecutionPayloadEnvelopeSignature at signedBy
+  simp only [show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt before, ↓reduceIte] at signedBy
   obtain ⟨root, rooted, verifies⟩ := verify_of_signed signedBy
   unfold verifyExecutionPayloadEnvelopeSignature
-  rw [owned, show builderSigningRoot config state signed.message = .ok root from rooted]
-  show Except.ok (Signatures.verify (Signatures.skToPk key) (packBytes root)
-    signed.signature) = .ok true
+  have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
+  simp only [notPq, ↓reduceDIte, owned,
+    show builderSigningRoot config state signed.message = .ok root from rooted]
   exact congrArg Except.ok verifies
 
 end EthLib.Consensus

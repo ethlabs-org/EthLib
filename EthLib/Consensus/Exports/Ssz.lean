@@ -89,9 +89,9 @@ def containerOf (preset : Preset) (fork : Fork) (name : String) : Option BeaconC
   | "DepositMessage", _, _ => some ⟨DepositMessage⟩
   | "DepositData", _, _ => some ⟨DepositData⟩
   | "BeaconBlockHeader", _, _ => some ⟨BeaconBlockHeader⟩
-  | "SignedBeaconBlockHeader", _, _ => some ⟨SignedBeaconBlockHeader⟩
+  | "SignedBeaconBlockHeader", _, fork => some ⟨SignedBeaconBlockHeader fork⟩
   | "Eth1Block", _, _ => some ⟨Eth1Block⟩
-  | "ProposerSlashing", _, _ => some ⟨ProposerSlashing⟩
+  | "ProposerSlashing", _, fork => some ⟨ProposerSlashing fork⟩
   | "Deposit", _, _ => some ⟨Deposit⟩
   | "VoluntaryExit", _, _ => some ⟨VoluntaryExit⟩
   | "SignedVoluntaryExit", _, _ => some ⟨SignedVoluntaryExit⟩
@@ -188,7 +188,7 @@ def containerOf (preset : Preset) (fork : Fork) (name : String) : Option BeaconC
   | "PayloadAttestationData", _, fork =>
     if .glamsterdam ≤ fork then some ⟨PayloadAttestationData⟩ else none
   | "PayloadAttestationMessage", _, fork =>
-    if .glamsterdam ≤ fork then some ⟨PayloadAttestationMessage⟩ else none
+    if .glamsterdam ≤ fork then some ⟨PayloadAttestationMessage fork⟩ else none
   | "PayloadAttestation", preset, fork =>
     if .glamsterdam ≤ fork then some ⟨PayloadAttestation preset⟩ else none
   | "IndexedPayloadAttestation", preset, fork =>
@@ -206,7 +206,7 @@ def containerOf (preset : Preset) (fork : Fork) (name : String) : Option BeaconC
   | "ProposerPreferences", _, fork =>
     if .glamsterdam ≤ fork then some ⟨ProposerPreferences⟩ else none
   | "SignedProposerPreferences", _, fork =>
-    if .glamsterdam ≤ fork then some ⟨SignedProposerPreferences⟩ else none
+    if .glamsterdam ≤ fork then some ⟨SignedProposerPreferences fork⟩ else none
   -- From Bellatrix to Fulu the names also cover the containers of the Builder and Relay APIs.
   | "ValidatorRegistrationV1", _, fork =>
     if HasBuilderApi fork then some ⟨ValidatorRegistrationV1⟩ else none

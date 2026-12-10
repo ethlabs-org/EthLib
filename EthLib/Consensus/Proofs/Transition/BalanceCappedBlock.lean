@@ -17,7 +17,7 @@ The capped balance of a validator is the lesser of its balance and its largest e
 A block lowers a balance in a few ways:
 
 - A proposer or attester slashing charges the validator it slashes.
-- From Altair, the sync aggregate charges each member of the committee whose bit is not set.
+- From Altair until PQ, the sync aggregate charges each committee member whose bit is unset.
 - From Capella, a withdrawal lowers the balance that it names.
 - From Electra, a withdrawal request queues a partial withdrawal.
 - From Electra, a request to switch to compounding moves the balance above the activation balance.
@@ -75,6 +75,71 @@ theorem CappedNotLowered.of_balances (same : after.balances = state.balances) (i
     (cap : Gwei) : CappedNotLowered index cap state after := by
   intro earlier found
   exact ⟨earlier, by rw [same]; exact found, UInt64.le_refl _⟩
+
+/-- A step that lowers no balance capped at one value lowers none capped at a smaller value. -/
+private theorem CappedNotLowered.mono {index : Nat} {cap smaller : Gwei}
+    (kept : CappedNotLowered index cap state after) (le : smaller ≤ cap) :
+    CappedNotLowered index smaller state after := by
+  intro earlier found
+  obtain ⟨later, atLater, low⟩ := kept earlier found
+  refine ⟨later, atLater, UInt64.le_iff_toNat_le.mpr ?_⟩
+  have lowNat := UInt64.le_iff_toNat_le.mp low
+  have leNat := UInt64.le_iff_toNat_le.mp le
+  rw [UInt64.toNat_min, UInt64.toNat_min] at lowNat ⊢
+  omega
+
+/-- The lesser of the largest and the effective balance is at most the largest of the sweep. -/
+private theorem min_withdrawalMax_effective_le_sweepMax (validator : Validator) :
+    min (withdrawalMaxEffectiveBalance preset fork validator) validator.effectiveBalance ≤
+      sweepMaxEffectiveBalance preset fork validator := by
+  refine UInt64.le_iff_toNat_le.mpr ?_
+  rw [UInt64.toNat_min, sweepMaxEffectiveBalance_eq]
+  exact Nat.min_le_left _ _
+
+/-- The cap that a block keeps under the balance of a voter.
+
+Before PQ it is the cap of the sweep.
+
+From PQ it is the lesser of the largest and the effective balance.
+
+An exit leaves that under the cap of the sweep. -/
+private def voterCap (validator : Validator) : Gwei :=
+  if .pq ≤ fork then
+    min (withdrawalMaxEffectiveBalance preset fork validator) validator.effectiveBalance
+  else sweepMaxEffectiveBalance preset fork validator
+
+/-- The cap of a voter is at most the cap of the sweep. -/
+private theorem voterCap_le_sweepMax (validator : Validator) :
+    voterCap (preset := preset) (fork := fork) validator ≤
+      sweepMaxEffectiveBalance preset fork validator := by
+  unfold voterCap
+  split
+  · exact min_withdrawalMax_effective_le_sweepMax validator
+  · exact UInt64.le_refl _
+
+/-- From PQ the cap of a voter is at most the sweep's cap of a validator with its balances.
+
+These are the effective and the largest effective balance. -/
+private theorem voterCap_le_sweepMax_of_pq (pq : .pq ≤ fork) {validator now : Validator}
+    (effective : now.effectiveBalance = validator.effectiveBalance)
+    (largest : withdrawalMaxEffectiveBalance preset fork now =
+      withdrawalMaxEffectiveBalance preset fork validator) :
+    voterCap (preset := preset) (fork := fork) validator ≤
+      sweepMaxEffectiveBalance preset fork now := by
+  have bound := min_withdrawalMax_effective_le_sweepMax (preset := preset) (fork := fork) now
+  rw [effective, largest] at bound
+  unfold voterCap
+  simp only [pq, ↓reduceIte]
+  exact bound
+
+/-- The lesser of the largest and the effective balance is at most the cap of a voter. -/
+private theorem min_withdrawalMax_effective_le_voterCap (validator : Validator) :
+    min (withdrawalMaxEffectiveBalance preset fork validator) validator.effectiveBalance ≤
+      voterCap (preset := preset) (fork := fork) validator := by
+  unfold voterCap
+  split
+  · exact UInt64.le_refl _
+  · exact min_withdrawalMax_effective_le_sweepMax validator
 
 /-- No withdrawal or consolidation request among the execution requests comes from a key.
 
@@ -252,7 +317,7 @@ private theorem rise_slashValidator {slashedIndex : ValidatorIndex}
     (rise_increaseBalance run.lastOk index).trans cancelled
 
 /-- A proposer slashing of another validator keeps the balance of this one from falling. -/
-private theorem rise_processProposerSlashing {slashing : ProposerSlashing}
+private theorem rise_processProposerSlashing {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks state slashing = .ok after) {index : Nat}
     (other : slashing.signedHeader1.message.proposerIndex.toNat ≠ index) :
     Rise index state after := by
@@ -319,10 +384,15 @@ private theorem rise_applyDeposit {pubkey : Cryptography.Bls.BLSPubkey}
   · exact Rise.refl _ _
   · exact Rise.of_eq rfl rfl index
   · exact (rise_addValidatorToRegistry added inside).trans (Rise.of_eq rfl rfl index)
-  · rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  · rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
+      ⟨_, added, addedOk, same | ⟨_, _, -, same⟩⟩
     · exact Rise.refl _ _
     · exact rise_increaseBalance raised index
-    · exact rise_addValidatorToRegistry added inside
+    · rw [same]
+      exact rise_addValidatorToRegistry addedOk inside
+    -- A registration of the key writes only the registrations.
+    · rw [same]
+      exact (rise_addValidatorToRegistry addedOk inside).trans (Rise.of_eq rfl rfl index)
 
 /-- A deposit of a block keeps a balance of the registry from falling. -/
 private theorem rise_processDeposit {before : fork < .hegota} {deposit : Deposit}
@@ -359,7 +429,8 @@ private theorem rise_processBlsToExecutionChange {signed : SignedBLSToExecutionC
   refine ⟨rfl, ?_⟩
   simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance,
     hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential,
-    executionCredentials_prefix, bls, bls_ne_compounding, eth1_ne_compounding]
+    executionCredentials_prefix, bls, bls_ne_compounding, eth1_ne_compounding, Bool.and_false,
+    Bool.false_eq_true, ↓reduceIte]
 
 /-! ## Steps that keep the validator and its balance -/
 
@@ -497,7 +568,9 @@ private theorem still_switchToCompoundingValidator {electra : .pectra ≤ fork}
     {position : ValidatorIndex}
     (computed : switchToCompoundingValidator state electra position = .ok after) {index : Nat}
     (other : position.toNat ≠ index) : Still index state after := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps computed
+  rcases switchToCompoundingValidator_run_or_credentials computed with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr => exact still_setValidator rWrite other
   refine (still_setValidator run.switchedOk other).trans ?_
   obtain ⟨queue, queued⟩ := queueExcessActiveBalance_steps run.queuedOk
   rw [SwitchToCompoundingValidatorRun.result, queued]
@@ -531,13 +604,13 @@ private theorem still_processConsolidationRequest {electra : .pectra ≤ fork}
 private theorem still_processDepositRequest {electra : .pectra ≤ fork} {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) (index : Nat) :
     Still index state after := by
-  obtain ⟨-, -, -, start, pending, rfl⟩ := processDepositRequest_ok computed
+  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields computed
   exact Still.of_eq rfl rfl rfl index
 
 /-! ## The balance alone -/
 
 /-- A proposer slashing of another validator keeps the balance of this one from falling. -/
-theorem balanceRises_processProposerSlashing {slashing : ProposerSlashing}
+theorem balanceRises_processProposerSlashing {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks state slashing = .ok after) {index : Nat}
     (other : slashing.signedHeader1.message.proposerIndex.toNat ≠ index) :
     BalanceRises index state after :=
@@ -575,20 +648,127 @@ theorem balanceStays_processConsolidationRequest {electra : .pectra ≤ fork}
 
 /-! ## The steps of a block -/
 
-/-- From Gloas, the payload of the parent keeps the balance and validator of a voter.
+/-- What a voter keeps through the payload of the parent, at the validator now at its position.
 
-No withdrawal or consolidation request of it comes from the key of the voter. -/
-private theorem still_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
+It keeps its key, its effective and largest effective balances, and a sweep cap at least its cap.
+
+It also may not withdraw in the given epoch. -/
+private def Like (validator : Validator) (epoch : Epoch) (now : Validator) : Prop :=
+  now.pubkey = validator.pubkey ∧ now.effectiveBalance = validator.effectiveBalance ∧
+    withdrawalMaxEffectiveBalance preset fork now =
+      withdrawalMaxEffectiveBalance preset fork validator ∧
+    voterCap (preset := preset) (fork := fork) validator ≤
+      sweepMaxEffectiveBalance preset fork now ∧
+    epoch < now.withdrawableEpoch
+
+/-- From PQ an exit of a voter keeps what it keeps, when it may still not withdraw. -/
+private theorem Like.exit {validator now : Validator} {epoch exitEpoch withdrawableEpoch : Epoch}
+    (pq : .pq ≤ fork) (like : Like (preset := preset) (fork := fork) validator epoch now)
+    (late : epoch < withdrawableEpoch) :
+    Like (preset := preset) (fork := fork) validator epoch
+      { now with exitEpoch, withdrawableEpoch } :=
+  ⟨like.1, like.2.1, like.2.2.1, voterCap_le_sweepMax_of_pq pq like.2.1 like.2.2.1, late⟩
+
+/-- A step keeps the balance at a position, and keeps queued partial withdrawals from naming it.
+
+It also leaves a validator there that keeps what a voter keeps. -/
+private def Moved (index : Nat) (validator : Validator) (epoch : Epoch)
+    (state after : BeaconState preset fork) : Prop :=
+  after.balances.data[index]? = state.balances.data[index]? ∧
+    ((∀ electra : .pectra ≤ fork, ∀ pending ∈ (state.pendingPartialWithdrawals electra).data,
+        pending.validatorIndex.toNat ≠ index) →
+      ∀ electra : .pectra ≤ fork, ∀ pending ∈ (after.pendingPartialWithdrawals electra).data,
+        pending.validatorIndex.toNat ≠ index) ∧
+    ∃ now, after.validators.data[index]? = some now ∧
+      Like (preset := preset) (fork := fork) validator epoch now
+
+/-- A voter that may not withdraw in an epoch keeps what it keeps over no step. -/
+private theorem Moved.start {index : Nat} {validator : Validator}
+    (found : state.validators.data[index]? = some validator)
+    (unwithdrawable : getCurrentEpoch state < validator.withdrawableEpoch) :
+    Moved index validator (getCurrentEpoch state) state state :=
+  ⟨rfl, id, validator, found, rfl, rfl, rfl, voterCap_le_sweepMax validator, unwithdrawable⟩
+
+/-- A step that keeps the balance and the validator keeps what a voter keeps. -/
+private theorem Moved.still {index : Nat} {validator : Validator} {epoch : Epoch}
+    {first second third : BeaconState preset fork}
+    (held : Moved index validator epoch first second) (still : Still index second third) :
+    Moved index validator epoch first third := by
+  obtain ⟨balance, pending, now, atNow, like⟩ := held
+  exact ⟨still.1.trans balance, still.2.2 ∘ pending, now, still.2.1.trans atNow, like⟩
+
+/-- A write of a validator keeps what a voter keeps, when a write at its position keeps it. -/
+private theorem Moved.setValidator {index : Nat} {validator : Validator} {epoch : Epoch}
+    {first second third : BeaconState preset fork} {position : ValidatorIndex} {written : Validator}
+    (held : Moved index validator epoch first second)
+    (set : second.setValidator position written = .ok third)
+    (like : position.toNat = index →
+      Like (preset := preset) (fork := fork) validator epoch written) :
+    Moved index validator epoch first third := by
+  obtain ⟨inside, rfl⟩ := setValidator_ok set
+  obtain ⟨balance, pending, now, atNow, nowLike⟩ := held
+  refine ⟨balance, pending, ?_⟩
+  by_cases same : position.toNat = index
+  · subst same
+    exact ⟨written, by simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      inside], like rfl⟩
+  · exact ⟨now, by simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      Array.getElem?_set, same, ↓reduceIte]; exact atNow, nowLike⟩
+
+/-- From PQ an exit request by a PQ key keeps what a voter keeps, and the slot.
+
+When it exits the voter, the voter still may not withdraw in the epoch. -/
+private theorem moved_processVoluntaryExitRequest {pq : .pq ≤ fork}
+    {request : VoluntaryExitRequest} {index : Nat} {validator : Validator} {epoch : Epoch}
+    {first second third : BeaconState preset fork}
+    (held : Moved index validator epoch first second) (epochEq : getCurrentEpoch second = epoch)
+    (computed : processVoluntaryExitRequest config second pq request = .ok third) :
+    Moved index validator epoch first third ∧ third.slot = second.slot := by
+  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exit⟩
+  · exact ⟨held, rfl⟩
+  · obtain ⟨_, found, ⟨_, rfl⟩ | ⟨_, queued, exitEpoch, withdrawableEpoch, queue, summed, set⟩⟩ :=
+      initiateValidatorExit_ok exit
+    · exact ⟨held, rfl⟩
+    obtain ⟨_, _, queuedEq⟩ := exitQueue_eq queue
+    have late := exitQueue_lt_removed queue
+    have sum := (Uint64.addChecked_ok_iff.mp summed).2
+    have queuedHeld : Moved index validator epoch first queued := by
+      rw [queuedEq]
+      exact held
+    refine ⟨queuedHeld.setValidator set fun same => ?_, ?_⟩
+    · obtain ⟨-, -, now, atNow, like⟩ := held
+      have read := getValidator_eq_ok_iff.mp found
+      rw [same, atNow, Option.some.injEq] at read
+      subst read
+      refine like.exit pq (UInt64.lt_iff_toNat_lt.mpr ?_)
+      rw [epochEq] at late
+      omega
+    · obtain ⟨_, rfl⟩ := setValidator_ok set
+      subst queuedEq
+      rfl
+
+/-- From Gloas, the payload of the parent keeps the balance of a voter and what it keeps.
+
+No withdrawal or consolidation request of it comes from the key of the voter.
+
+From PQ an exit request by a PQ key may exit the voter, but its cap and balance stay. -/
+private theorem moved_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after)
     {index : Nat} {validator : Validator} (found : state.validators.data[index]? = some validator)
-    (unrequested : (body.parentExecutionRequests gloas).NoneFrom validator.pubkey) :
-    Still index state after := by
-  rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, settledState, _, _, _, _, _, _, _, _,
-      settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
-  · exact Still.refl _ _
+    (unrequested : (body.parentExecutionRequests gloas).NoneFrom validator.pubkey)
+    (unwithdrawable : getCurrentEpoch state < validator.withdrawableEpoch) :
+    Moved index validator (getCurrentEpoch state) state after := by
+  have start := Moved.start found unwithdrawable
+  rcases processParentExecutionPayload_cases computed with rfl | applied
+  · exact start
+  obtain ⟨settledState, requested, _, settledOk, ran, _, rfl⟩ :=
+    applyParentExecutionPayload_writes applied
+  suffices held : Moved index validator (getCurrentEpoch state) state requested from
+    held.still (Still.of_eq rfl rfl rfl index)
+  simp only [processParentRequests, bind_ok_iff, ← Array.foldlM_toList] at ran
+  obtain ⟨_, depositsOk, _, withdrawalsOk, _, consolidationsOk, _, buildersOk, exited, exitsOk,
+    last⟩ := ran
   have settled := settleParentPayment_eq settledOk
   have one : Still index state settledState := by
     rw [settled]
@@ -607,7 +787,46 @@ private theorem still_processParentExecutionPayload {gloas : .glamsterdam ≤ fo
   have six := Still.foldlM (fun _ _ _ _ _ ok => by
     obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
     exact Still.of_eq rfl rfl rfl index) five exitsOk
-  exact six.trans (Still.of_eq rfl rfl rfl index)
+  have moved := start.still six
+  split at last
+  · -- From PQ the preregistrations write only their list, and the exits come last.
+    have frame : BlockFrame state exited :=
+      (frame_settleParentPayment settledOk).trans <|
+      (foldlM_ok_rel BlockFrame BlockFrame.refl BlockFrame.trans
+        (fun _ _ _ ok => frame_processDepositRequest ok) depositsOk).trans <|
+      (foldlM_ok_rel BlockFrame BlockFrame.refl BlockFrame.trans
+        (fun _ _ _ ok => frame_processWithdrawalRequest ok) withdrawalsOk).trans <|
+      (foldlM_ok_rel BlockFrame BlockFrame.refl BlockFrame.trans
+        (fun _ _ _ ok => frame_processConsolidationRequest ok) consolidationsOk).trans <|
+      (foldlM_ok_rel BlockFrame BlockFrame.refl BlockFrame.trans
+        (fun _ _ _ ok => frame_processBuilderDepositRequest ok) buildersOk).trans
+      (foldlM_ok_rel BlockFrame BlockFrame.refl BlockFrame.trans
+        (fun _ _ _ ok => frame_processBuilderExitRequest ok) exitsOk)
+    have epoch : getCurrentEpoch exited = getCurrentEpoch state := by
+      simp only [getCurrentEpoch, frame.slot]
+    obtain ⟨_, pre, exits⟩ := bind_ok_iff.mp last
+    have preHeld := foldlM_ok_invariant_of_mem
+      (fun u => Moved index validator (getCurrentEpoch state) state u ∧
+        getCurrentEpoch u = getCurrentEpoch state)
+      (fun u _ v _ held ok => by
+        unfold processValidatorPreregistrationRequest at ok
+        dsimp only at ok
+        repeat' split at ok
+        all_goals first
+          | cases ok; exact held
+          | obtain ⟨_, _, eq⟩ := bind_ok_iff.mp ok
+            cases eq
+            exact ⟨held.1.still (Still.of_eq rfl rfl rfl index), held.2⟩)
+      ⟨moved, epoch⟩ pre
+    exact (foldlM_ok_invariant_of_mem
+      (fun u => Moved index validator (getCurrentEpoch state) state u ∧
+        getCurrentEpoch u = getCurrentEpoch state)
+      (fun u _ v _ held ok => by
+        obtain ⟨next, slot⟩ := moved_processVoluntaryExitRequest held.1 held.2 ok
+        exact ⟨next, by simp only [getCurrentEpoch, slot] at held ⊢; exact held.2⟩)
+      preHeld exits).1
+  · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
+    exact moved.still (Still.of_eq rfl rfl rfl index)
 
 /-- The execution part of a block keeps the capped balance of a validator that may not yet withdraw.
 
@@ -619,16 +838,21 @@ private theorem capped_processBlockExecution {body : BeaconBlockBody preset fork
     (unwithdrawable : getCurrentEpoch state < validator.withdrawableEpoch)
     (unqueued : ∀ electra : .pectra ≤ fork,
       ∀ pending ∈ (state.pendingPartialWithdrawals electra).data,
-        pending.validatorIndex.toNat ≠ index) :
-    CappedNotLowered index (withdrawalMaxEffectiveBalance preset fork validator) state after := by
+        pending.validatorIndex.toNat ≠ index)
+    -- The cap is at most the largest effective balance.
+    --
+    -- From PQ it is also at most the effective balance of an active validator without a seat.
+    {cap : Gwei} (below : cap ≤ sweepMaxEffectiveBalance preset fork validator)
+    (frozen : ∀ pq : .pq ≤ fork, isActiveValidator validator (getCurrentEpoch state) = true →
+      hasSeat state pq index.toUInt64 = false → cap ≤ validator.effectiveBalance) :
+    CappedNotLowered index cap state after := by
   have withdrawals {t : BeaconState preset fork} {capella : .shapella ≤ fork}
       {payload : Until .glamsterdam fork (ExecutionPayload preset fork)}
       (ok : processWithdrawals state capella payload = .ok t) :
-      CappedNotLowered index (withdrawalMaxEffectiveBalance preset fork validator) state t :=
-    -- The sweep takes only the part of a balance above the largest effective balance.
-    processWithdrawals_capped ok found unwithdrawable unqueued
-  exact processBlockExecution_of_writes
-    (CappedNotLowered index (withdrawalMaxEffectiveBalance preset fork validator))
+      CappedNotLowered index cap state t :=
+    -- The sweep takes only the part of a balance above the cap that it reads.
+    processWithdrawals_capped ok found unwithdrawable unqueued below frozen
+  exact processBlockExecution_of_writes (CappedNotLowered index cap)
     (CappedNotLowered.refl _ _ _) (fun one two => one.trans two) withdrawals
     (fun _ _ => CappedNotLowered.of_balances rfl _ _) computed
 
@@ -729,7 +953,7 @@ private theorem syncRewards_ge {reward proposerReward index : Nat} {chosen : Val
 /-- The sync aggregate keeps a balance from falling.
 
 Each member with the key of the validator must have its bit set. -/
-private theorem rise_processSyncAggregate {altair : .altair ≤ fork}
+private theorem rise_processSyncAggregate {altair : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks state altair aggregate = .ok after)
     {index : Nat} {validator : Validator} (found : state.validators.data[index]? = some validator)
@@ -751,22 +975,8 @@ private theorem rise_processSyncAggregate {altair : .altair ≤ fork}
   · obtain ⟨_, rfl⟩ := processSyncAggregate_eq computed
     exact ⟨old, atOld, rfl, rfl⟩
 
-/-- A successful block keeps the capped balance of a validator that does not act against it.
-
-That holds at every fork.
-
-The cap is the largest effective balance of the validator before the block.
-
-The conditions are these:
-
-- No proposer or attester slashing of the block names the validator.
-- From Altair, each member of the sync committee with its key has its bit set.
-- From Electra, no withdrawal or consolidation request that the block applies comes from its key.
-- The validator may not yet withdraw in the epoch of the state.
-- From Electra, no queued partial withdrawal names it.
-
-After the block it keeps its key, its effective balance and its largest effective balance. -/
-theorem cappedNotLowered_processBlock {block : BeaconBlock preset fork}
+/-- A successful block keeps the balance of such a validator capped by the sweep. -/
+private theorem cappedNotLowered_processBlock_sweep {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) {index : Nat}
     {validator : Validator} (found : state.validators.data[index]? = some validator)
     -- A proposer slashing charges the validator it slashes, so none names it.
@@ -775,10 +985,10 @@ theorem cappedNotLowered_processBlock {block : BeaconBlock preset fork}
     -- An attester slashing charges the validators it slashes, so none names it.
     (unattested : ∀ slashing ∈ block.body.attesterSlashings.data,
       ∀ slashed ∈ slashingIndices slashing, slashed.toNat ≠ index)
-    -- From Altair the sync aggregate charges each member of the committee whose bit is not set.
+    -- From Altair until PQ the sync aggregate charges each committee member whose bit is unset.
     --
     -- So each member of the sync committee with its key has its bit set.
-    (signed : ∀ altair : .altair ≤ fork,
+    (signed : ∀ altair : .altair ≤ fork ∧ fork < .pq,
       ∀ member ∈ ((state.currentSyncCommittee altair).value.pubkeys.toArray.zip
         (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray).toList,
         member.1 = validator.pubkey → member.2 = true)
@@ -802,39 +1012,53 @@ theorem cappedNotLowered_processBlock {block : BeaconBlock preset fork}
     (unqueued : ∀ electra : .pectra ≤ fork,
       ∀ pending ∈ (state.pendingPartialWithdrawals electra).data,
         pending.validatorIndex.toNat ≠ index) :
-    CappedNotLowered index (withdrawalMaxEffectiveBalance preset fork validator) state after ∧
+    CappedNotLowered index (voterCap (preset := preset) (fork := fork) validator) state after ∧
       ∃ now, after.validators.data[index]? = some now ∧ now.pubkey = validator.pubkey ∧
         now.effectiveBalance = validator.effectiveBalance ∧
         withdrawalMaxEffectiveBalance preset fork now =
           withdrawalMaxEffectiveBalance preset fork validator := by
   obtain ⟨_, last, started, operated, -, synced⟩ := processBlock_operationsInput computed
   obtain ⟨run, rfl⟩ := started.exists_run
-  -- From Gloas the payload of the parent runs first, and keeps the validator and its balance.
-  have paid : Still index state run.parented ∧ BlockFixed state run.parented := by
+  -- From Gloas the payload of the parent runs first, and keeps the balance and the voter's cap.
+  --
+  -- From PQ an exit request by a PQ key may exit the voter there.
+  have paid : Moved index validator (getCurrentEpoch state) state run.parented ∧
+      BlockFixed state run.parented := by
     by_cases gloas : .glamsterdam ≤ fork
     · have paidOk := run.parentedOk gloas
-      exact ⟨still_processParentExecutionPayload paidOk found (unrequestedParent gloas),
-        (down_processParentExecutionPayload (index := index) paidOk).2⟩
+      exact ⟨moved_processParentExecutionPayload paidOk found (unrequestedParent gloas)
+        unwithdrawable, (down_processParentExecutionPayload (index := index) paidOk).2⟩
     · rw [run.parentedBefore (Nat.lt_of_not_le gloas)]
-      exact ⟨Still.refl _ _, BlockFixed.refl _⟩
+      exact ⟨Moved.start found unwithdrawable, BlockFixed.refl _⟩
+  obtain ⟨balanceParented, pendingParented, voter, atParented, like⟩ := paid.1
   -- The header keeps everything that the withdrawals read of the validator.
   have header : Still index run.parented run.headed ∧ run.headed.slot = run.parented.slot ∧
       run.headed.currentSyncCommittee = run.parented.currentSyncCommittee := by
     obtain ⟨_, _, same⟩ := processBlockHeader_eq run.headedOk
     rw [same]
     exact ⟨Still.of_eq rfl rfl rfl index, rfl, rfl⟩
-  have early := paid.1.trans header.1
-  have atHeaded : run.headed.validators.data[index]? = some validator := early.2.1.trans found
+  have atHeaded : run.headed.validators.data[index]? = some voter := header.1.2.1.trans atParented
   have epoch : getCurrentEpoch run.headed = getCurrentEpoch state := by
     simp only [getCurrentEpoch, header.2.1, paid.2.1]
   -- From Bellatrix the execution part runs, with the withdrawals from Capella.
-  have execution : CappedNotLowered index (withdrawalMaxEffectiveBalance preset fork validator)
+  have execution : CappedNotLowered index (voterCap (preset := preset) (fork := fork) validator)
       run.headed run.executed ∧ run.executed.validators = run.headed.validators ∧
       run.executed.currentSyncCommittee = run.headed.currentSyncCommittee := by
     by_cases bellatrix : .bellatrix ≤ fork
     · have executionOk := run.executedOk bellatrix
+      -- From PQ the cap of the voter is at most its effective balance.
+      have frozen : ∀ pq : .pq ≤ fork,
+          voterCap (preset := preset) (fork := fork) validator ≤ voter.effectiveBalance := by
+        intro pq
+        unfold voterCap
+        simp only [pq, ↓reduceIte]
+        rw [like.2.1]
+        apply UInt64.le_iff_toNat_le.mpr
+        rw [UInt64.toNat_min]
+        exact Nat.min_le_right _ _
       exact ⟨capped_processBlockExecution executionOk atHeaded
-        (by rw [epoch]; exact unwithdrawable) (early.2.2 unqueued),
+        (by rw [epoch]; exact like.2.2.2.2) (header.1.2.2 (pendingParented unqueued))
+        like.2.2.2.1 (fun pq _ _ => frozen pq),
         processBlockExecution_validators executionOk,
         (down_processBlockExecution (index := index) executionOk).2.2.2.1⟩
     · rw [run.executedBefore (Nat.lt_of_not_le bellatrix)]
@@ -851,14 +1075,15 @@ theorem cappedNotLowered_processBlock {block : BeaconBlock preset fork}
         congrArg (·.currentSyncCommittee) rest⟩
     · rw [StateBeforeOperationsRun.result, run.votedSkipped (Nat.le_of_not_lt voting), revealedEq]
       exact ⟨rfl, rfl, rfl⟩
-  have atExecuted : run.executed.validators.data[index]? = some validator := by
+  have atExecuted : run.executed.validators.data[index]? = some voter := by
     rw [execution.2.1]
     exact atHeaded
-  have atInput : run.result.validators.data[index]? = some validator := by
+  have atInput : run.result.validators.data[index]? = some voter := by
     rw [late.2.1]
     exact atExecuted
-  have operations := rise_processOperations operated atInput unproposed unattested unrequested
-  -- From Altair the sync aggregate reads the committee of the state before the block.
+  have operations := rise_processOperations operated atInput unproposed unattested
+    (by rw [like.1]; exact unrequested)
+  -- From Altair until PQ the sync aggregate reads the committee of the state before the block.
   have sync : Rise index last after := by
     split at synced
     · rename_i altair
@@ -867,19 +1092,85 @@ theorem cappedNotLowered_processBlock {block : BeaconBlock preset fork}
         (fixed_processOperations operated).2.2.1.trans <| late.2.2.trans <|
           execution.2.2.trans <| header.2.2.trans paid.2.2.2.1
       refine rise_processSyncAggregate synced atNow ?_
-      rw [committee, key]
+      rw [committee, key, like.1]
       exact signed altair
     · cases synced
       exact Rise.refl _ _
   -- Every other step of a block raises a balance or keeps it.
   have whole : Rise index run.executed after :=
     (Rise.of_eq late.1 late.2.1 index).trans (operations.trans sync)
-  refine ⟨(early.rise.capped _).trans (execution.1.trans (whole.capped _)), ?_⟩
-  obtain ⟨now, atNow, key, cap⟩ := whole.2 validator atExecuted
+  -- The payload of the parent and the header keep the balance.
+  have early : CappedNotLowered index (voterCap (preset := preset) (fork := fork) validator)
+      state run.headed := fun earlier atEarlier =>
+    ⟨earlier, header.1.1.trans (balanceParented.trans atEarlier), UInt64.le_refl _⟩
+  refine ⟨early.trans (execution.1.trans (whole.capped _)), ?_⟩
+  obtain ⟨now, atNow, key, cap⟩ := whole.2 voter atExecuted
   have effective := effectiveKept_processBlock computed index
     (Array.getElem?_eq_some_iff.mp found).1
   simp only [effectiveAt, found, atNow, Option.map_some, Option.getD_some] at effective
-  exact ⟨now, atNow, key, UInt64.toNat_inj.mp effective, cap⟩
+  exact ⟨now, atNow, key.trans like.1, UInt64.toNat_inj.mp effective, cap.trans like.2.2.1⟩
+
+/-- A successful block keeps the capped balance of a validator that does not act against it.
+
+That holds at every fork.
+
+The cap is the lesser of the largest and the effective balance of the validator before the block.
+
+The conditions are these:
+
+- No proposer or attester slashing of the block names the validator.
+- From Altair until PQ, each member of the sync committee with its key has its bit set.
+- From Electra, no withdrawal or consolidation request that the block applies comes from its key.
+- The validator may not yet withdraw in the epoch of the state.
+- From Electra, no queued partial withdrawal names it.
+
+After the block it keeps its key, its effective balance and its largest effective balance. -/
+theorem cappedNotLowered_processBlock {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after) {index : Nat}
+    {validator : Validator} (found : state.validators.data[index]? = some validator)
+    -- A proposer slashing charges the validator it slashes, so none names it.
+    (unproposed : ∀ slashing ∈ block.body.proposerSlashings.data,
+      slashing.signedHeader1.message.proposerIndex.toNat ≠ index)
+    -- An attester slashing charges the validators it slashes, so none names it.
+    (unattested : ∀ slashing ∈ block.body.attesterSlashings.data,
+      ∀ slashed ∈ slashingIndices slashing, slashed.toNat ≠ index)
+    -- From Altair until PQ the sync aggregate charges each committee member whose bit is unset.
+    --
+    -- So each member of the sync committee with its key has its bit set.
+    (signed : ∀ altair : .altair ≤ fork ∧ fork < .pq,
+      ∀ member ∈ ((state.currentSyncCommittee altair).value.pubkeys.toArray.zip
+        (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray).toList,
+        member.1 = validator.pubkey → member.2 = true)
+    -- From Electra a withdrawal request queues a partial withdrawal.
+    --
+    -- From Electra a compounding switch request moves the balance above the activation balance.
+    --
+    -- So no withdrawal or consolidation request of the block comes from its key, until Gloas.
+    (unrequested : ∀ electra : .pectra ≤ fork ∧ fork < .glamsterdam,
+      (block.body.executionRequests electra).NoneFrom validator.pubkey)
+    -- From Gloas the block applies the requests of the parent payload, and none comes from its key.
+    (unrequestedParent : ∀ gloas : .glamsterdam ≤ fork,
+      (block.body.parentExecutionRequests gloas).NoneFrom validator.pubkey)
+    -- From Capella a withdrawal lowers the balance that it names.
+    --
+    -- The sweep keeps the capped balance, unless the validator may withdraw all of it.
+    --
+    -- So the validator may not yet withdraw in the epoch of the state.
+    (unwithdrawable : getCurrentEpoch state < validator.withdrawableEpoch)
+    -- A queued partial withdrawal can take more, so from Electra none names the validator.
+    (unqueued : ∀ electra : .pectra ≤ fork,
+      ∀ pending ∈ (state.pendingPartialWithdrawals electra).data,
+        pending.validatorIndex.toNat ≠ index) :
+    CappedNotLowered index
+        (min (withdrawalMaxEffectiveBalance preset fork validator) validator.effectiveBalance)
+        state after ∧
+      ∃ now, after.validators.data[index]? = some now ∧ now.pubkey = validator.pubkey ∧
+        now.effectiveBalance = validator.effectiveBalance ∧
+        withdrawalMaxEffectiveBalance preset fork now =
+          withdrawalMaxEffectiveBalance preset fork validator := by
+  obtain ⟨capped, kept⟩ := cappedNotLowered_processBlock_sweep computed found unproposed
+    unattested signed unrequested unrequestedParent unwithdrawable unqueued
+  exact ⟨capped.mono (min_withdrawalMax_effective_le_voterCap validator), kept⟩
 
 /-- One step between two epoch transitions, under which a validator keeps its capped balance.
 
@@ -888,7 +1179,7 @@ The validator is named by its position and by its key, given separately.
 - A slot step is one slot that does not end an epoch, so it runs no epoch transition.
 - A block step is a successful block that meets these conditions:
   - Its slashings name another validator.
-  - From Altair, each member of the current sync committee with the key has its bit set.
+  - From Altair until PQ, each member of the current sync committee with the key has its bit set.
   - From Electra, no withdrawal or consolidation request that it applies comes from the key.
   - The validator at the position may not yet withdraw in the epoch of the state before.
   - From Electra, no queued partial withdrawal of that state names the position. -/
@@ -910,8 +1201,8 @@ inductive VoterStep (config : Config) (checks : SignatureChecks) (index : Nat)
         slashing.signedHeader1.message.proposerIndex.toNat ≠ index)
       (unattested : ∀ slashing ∈ block.body.attesterSlashings.data,
         ∀ slashed ∈ slashingIndices slashing, slashed.toNat ≠ index)
-      -- From Altair each member of the current sync committee with the key has its bit set.
-      (signed : ∀ altair : .altair ≤ fork,
+      -- From Altair until PQ each current sync committee member with the key has its bit set.
+      (signed : ∀ altair : .altair ≤ fork ∧ fork < .pq,
         ∀ member ∈ ((state.currentSyncCommittee altair).value.pubkeys.toArray.zip
           (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray).toList,
           member.1 = key → member.2 = true)
@@ -942,7 +1233,7 @@ theorem VoterStep.of_plain {block : BeaconBlock preset fork}
     {key : Cryptography.Bls.BLSPubkey}
     (noProposerSlashing : block.body.proposerSlashings.data = #[])
     (noAttesterSlashing : block.body.attesterSlashings.data = #[])
-    (full : ∀ altair : .altair ≤ fork,
+    (full : ∀ altair : .altair ≤ fork ∧ fork < .pq,
       ∀ bit ∈ (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray, bit = true)
     (noRequest : ∀ electra : .pectra ≤ fork ∧ fork < .glamsterdam,
       (block.body.executionRequests electra).withdrawals.data = #[] ∧
@@ -972,13 +1263,61 @@ theorem VoterStep.of_plain {block : BeaconBlock preset fork}
     exact ⟨fun _ member => by simp [withdrawals] at member,
       fun _ member => by simp [consolidations] at member⟩
 
+/-- One step of a validator keeps its balance capped by the sweep, and its key and caps. -/
+private theorem VoterStep.kept {index : Nat} {key : Cryptography.Bls.BLSPubkey}
+    (step : VoterStep config checks index key state after) {validator : Validator}
+    (found : state.validators.data[index]? = some validator) (keyed : validator.pubkey = key) :
+    CappedNotLowered index (voterCap (preset := preset) (fork := fork) validator) state after ∧
+      ∃ now, after.validators.data[index]? = some now ∧ now.pubkey = validator.pubkey ∧
+        now.effectiveBalance = validator.effectiveBalance ∧
+        withdrawalMaxEffectiveBalance preset fork now =
+          withdrawalMaxEffectiveBalance preset fork validator := by
+  cases step with
+  | slot ok inside =>
+    obtain ⟨validators, balances, -⟩ := advanceSlot_quiet ok inside
+    exact ⟨.of_balances balances _ _, validator, by rw [validators]; exact found, rfl, rfl, rfl⟩
+  | block engine block ok unproposed unattested signed unrequested unrequestedParent
+      unwithdrawable unqueued =>
+    rw [← keyed] at signed unrequested unrequestedParent
+    exact cappedNotLowered_processBlock_sweep ok found unproposed unattested signed unrequested
+      unrequestedParent (unwithdrawable validator found) unqueued
+
+/-- A run of such steps keeps a cap read from the largest and the effective balance.
+
+The cap must be within the voter's cap of each validator. -/
+private theorem voterSteps_kept_by (cap : Gwei → Gwei → Gwei)
+    (within : ∀ validator : Validator,
+      cap (withdrawalMaxEffectiveBalance preset fork validator) validator.effectiveBalance ≤
+        voterCap (preset := preset) (fork := fork) validator)
+    {index : Nat} {key : Cryptography.Bls.BLSPubkey}
+    (steps : Relation.ReflTransGen (VoterStep config checks index key) state after)
+    {validator : Validator} (found : state.validators.data[index]? = some validator)
+    (keyed : validator.pubkey = key) :
+    ∃ now, after.validators.data[index]? = some now ∧ now.pubkey = key ∧
+      now.effectiveBalance = validator.effectiveBalance ∧
+      withdrawalMaxEffectiveBalance preset fork now =
+        withdrawalMaxEffectiveBalance preset fork validator ∧
+      CappedNotLowered index
+        (cap (withdrawalMaxEffectiveBalance preset fork validator) validator.effectiveBalance)
+        state after := by
+  induction steps with
+  | refl => exact ⟨validator, found, keyed, rfl, rfl, .refl _ _ _⟩
+  | tail _ step kept => ?_
+  obtain ⟨now, atNow, nowKey, nowBalance, nowCap, capped⟩ := kept
+  obtain ⟨blocked, later, atLater, laterKey, laterBalance, laterCap⟩ := step.kept atNow nowKey
+  -- The step keeps the voter's cap of the validator, so the smaller cap read before the steps.
+  have smaller := blocked.mono (within now)
+  rw [nowCap, nowBalance] at smaller
+  exact ⟨later, atLater, laterKey.trans nowKey, laterBalance.trans nowBalance,
+    laterCap.trans nowCap, capped.trans smaller⟩
+
 /-- A run of such steps keeps what the inactivity leak reads of the validator.
 
 The validator has the given key before the steps.
 
 After them it keeps its position, its key, its effective balance and its largest effective balance.
 
-The lesser of its balance and that largest effective balance does not fall. -/
+The least of its balance, its largest effective balance and its effective balance does not fall. -/
 theorem voterSteps_kept {index : Nat} {key : Cryptography.Bls.BLSPubkey}
     (steps : Relation.ReflTransGen (VoterStep config checks index key) state after)
     {validator : Validator} (found : state.validators.data[index]? = some validator)
@@ -987,24 +1326,33 @@ theorem voterSteps_kept {index : Nat} {key : Cryptography.Bls.BLSPubkey}
       now.effectiveBalance = validator.effectiveBalance ∧
       withdrawalMaxEffectiveBalance preset fork now =
         withdrawalMaxEffectiveBalance preset fork validator ∧
-      CappedNotLowered index (withdrawalMaxEffectiveBalance preset fork validator) state after := by
-  induction steps with
-  | refl => exact ⟨validator, found, keyed, rfl, rfl, .refl _ _ _⟩
-  | tail _ step kept => ?_
-  obtain ⟨now, atNow, nowKey, nowBalance, nowCap, capped⟩ := kept
-  cases step with
-  | slot ok inside =>
-    obtain ⟨validators, balances, -⟩ := advanceSlot_quiet ok inside
-    exact ⟨now, by rw [validators]; exact atNow, nowKey, nowBalance, nowCap,
-      capped.trans (.of_balances balances _ _)⟩
-  | block engine block ok unproposed unattested signed unrequested unrequestedParent
-      unwithdrawable unqueued =>
-    rw [← nowKey] at signed unrequested unrequestedParent
-    obtain ⟨blocked, later, atLater, laterKey, laterBalance, laterCap⟩ :=
-      cappedNotLowered_processBlock ok atNow unproposed unattested signed unrequested
-        unrequestedParent (unwithdrawable now atNow) unqueued
-    rw [nowCap] at blocked
-    exact ⟨later, atLater, laterKey.trans nowKey, laterBalance.trans nowBalance,
-      laterCap.trans nowCap, capped.trans blocked⟩
+      CappedNotLowered index
+        (min (withdrawalMaxEffectiveBalance preset fork validator) validator.effectiveBalance)
+        state after :=
+  voterSteps_kept_by (fun largest effective => min largest effective)
+    min_withdrawalMax_effective_le_voterCap steps found keyed
+
+/-- Before PQ, a run of such steps keeps the lesser of the balance and the largest effective
+balance of the validator from falling.
+
+It also keeps its position, its key, its effective balance and its largest effective balance. -/
+theorem voterSteps_kept_of_lt_pq (before : fork < .pq) {index : Nat}
+    {key : Cryptography.Bls.BLSPubkey}
+    (steps : Relation.ReflTransGen (VoterStep config checks index key) state after)
+    {validator : Validator} (found : state.validators.data[index]? = some validator)
+    (keyed : validator.pubkey = key) :
+    ∃ now, after.validators.data[index]? = some now ∧ now.pubkey = key ∧
+      now.effectiveBalance = validator.effectiveBalance ∧
+      withdrawalMaxEffectiveBalance preset fork now =
+        withdrawalMaxEffectiveBalance preset fork validator ∧
+      CappedNotLowered index (withdrawalMaxEffectiveBalance preset fork validator) state after :=
+  voterSteps_kept_by (fun largest _ => largest)
+    (fun validator => by
+      unfold voterCap
+      split
+      · rename_i pq
+        exact absurd (Nat.lt_of_lt_of_le before pq) (Nat.lt_irrefl _)
+      · exact UInt64.le_of_eq (sweepMaxEffectiveBalance_eq validator).symm)
+    steps found keyed
 
 end EthLib.Consensus

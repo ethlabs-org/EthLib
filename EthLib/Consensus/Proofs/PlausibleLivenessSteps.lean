@@ -12,6 +12,7 @@ import EthLib.Consensus.Proofs.Transition.Genesis
 import EthLib.Consensus.Proofs.Transition.Operations
 import EthLib.Consensus.Proofs.Transition.PayloadInputs
 import EthLib.Consensus.Proofs.Transition.RootLinks
+import EthLib.Consensus.Proofs.Transition.RunKept
 import EthLib.Consensus.Proofs.Transition.StateTransition
 
 /-!
@@ -177,13 +178,38 @@ theorem Run.mem_votes_of_append {first middle last : ForkedBeaconState preset}
 
 /-! ## Activity and slashing along a run -/
 
+/-- From PQ, a run stays on its fork and keeps what `RunKept` keeps.
+
+No upgrade is due from PQ, so each slot is a slot of the fork and each block a block of it. -/
+private theorem runKept_of_pq {fork : Base.Fork} {s : BeaconState preset fork}
+    (pq : .pq ≤ fork) :
+    ∀ {y : ForkedBeaconState preset}, Run config checks ⟨fork, s⟩ y →
+      ∃ t : BeaconState preset fork, y = ⟨fork, t⟩ ∧ RunKept s t
+  | _, .nil => ⟨s, rfl, .refl s⟩
+  | _, .snoc pre (.slot ok) => by
+    obtain ⟨t, rfl, kept⟩ := runKept_of_pq pq pre
+    obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
+    obtain rfl := processUpgrades_eq_of_pq (forked := ⟨fork, advanced⟩) pq upgraded
+    exact ⟨advanced, rfl, kept.trans (runKept_advanceSlot advancedOk)⟩
+  | _, .snoc pre (.block _ _ _ ok) => by
+    obtain ⟨t, same, kept⟩ := runKept_of_pq pq pre
+    cases same
+    obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+    exact ⟨_, rfl, kept.trans (runKept_processBlock blockRun.processedOk)⟩
+
 /-- Along a run from `x`, the epochs up to two after that of `x` keep their activity.
 
 So an honest validator active at `x` in each such epoch is active in the epoch of a later state.
 
-That epoch must be at most two after that of `x`, and the seed lookahead must reach two epochs. -/
+That epoch must be at most two after that of `x`, and the seed lookahead must reach two epochs.
+
+The run does not cross the upgrade to PQ.
+
+From PQ the active indices read the attester records, which `x` must hold. -/
 theorem active_of_run {x w : ForkedBeaconState preset} {honest : Finset ValidatorIndex}
     (lookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat) (run : Run config checks x w)
+    (noCrossing : w.fork < .pq ∨ .pq ≤ x.fork)
+    (records : ∀ pq : .pq ≤ x.fork, RecordsHeld x.state pq)
     (high : (getCurrentEpoch w.state).toNat ≤ (getCurrentEpoch x.state).toNat + 2)
     (active : ∀ i ∈ honest, ∀ epoch : Epoch,
       epoch.toNat ≤ (getCurrentEpoch x.state).toNat + 2 →
@@ -196,9 +222,19 @@ theorem active_of_run {x w : ForkedBeaconState preset} {honest : Finset Validato
     have := (getCurrentEpoch w.state).toNat_lt
     omega
   refine ⟨fixed, fun i member => ?_⟩
-  rw [(activeKept_of_chainSteps run.chainSteps).getActiveValidatorIndices_eq fixed]
-  exact active i member _ high
+  have listed := active i member _ high
     (UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps run.chainSteps))
+  rcases noCrossing with early | pq
+  · -- Before PQ the run keeps activity up to the fixed epoch of `x`.
+    have xEarly := Nat.lt_of_le_of_lt (fork_le_of_chainSteps run.chainSteps) early
+    rw [(activeKept_of_chainSteps_of_beforePq run.chainSteps early).getActiveValidatorIndices_eq
+      fixed xEarly early]
+    exact listed
+  · -- From PQ the run stays on the fork of `x` and keeps who attests, up to two epochs on.
+    obtain ⟨fork, s⟩ := x
+    obtain ⟨t, rfl, kept⟩ := runKept_of_pq pq run
+    rw [(kept.activeIndices fixed fun pq' => ⟨records pq', Nat.le_add_right _ _⟩).1]
+    exact listed
 
 /-- After an honest run, a validator active at its end and unslashed at its start is unslashed. -/
 theorem unslashed_of_honestRun {x w : ForkedBeaconState preset} {honest : Finset ValidatorIndex}
@@ -276,7 +312,9 @@ theorem exists_counted_quorum {g x z : ForkedBeaconState preset}
   have positive : 0 < preset.SLOTS_PER_EPOCH.toNat := by
     have := roots.twoSlots
     omega
-  obtain ⟨fixed, activeZ⟩ := active_of_run lookahead tail high active
+  obtain ⟨fixed, activeZ⟩ := active_of_run lookahead tail
+    (.inl (Nat.lt_trans beforeGloas (by decide)))
+    (fun pq => RecordsHeld.of_invariant (Run.invariant genesis.invariant shared) pq) high active
   have unslashedZ : ∀ i ∈ honest,
       (z.state.validators.data[i.toNat]?).map (·.slashed) = some false :=
     fun i member => unslashed_of_honestRun honestTail (activeZ i member) (unslashed i member)

@@ -1734,7 +1734,7 @@ theorem walk_holds [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset 
   have inside := forwardWith.supportersOf_mem_committees_of_near (balanceSource := source) anchorLe
     ctx.minLookahead (by have : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := ctx.exitWindow; omega)
     (by have := ctx.ring; omega) slotOk blockOk startLe lastOk descends (by omega)
-    participantsOk
+    participantsOk ctx.sound
   have noEquivocator : ∀ w ∈ J, ∀ v ∈ (e.start w).equivocatingIndices, v ∉ J := by
     intro w hw v member
     rw [ctx.start w hw, Store.getForkchoiceStore_equivocatingIndices ctx.anchored] at member
@@ -1995,18 +1995,15 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
     runReserve).resolve_right collision
   have within := source_within ctx nBound sourceOk parentOk onChain.1
   rcases Execution.receiverWindowExitsNear_of_sourceOnParentChain ctx.anchored ctx.start
-      ctx.anchorSlot ctx.positive ctx.exitWindow ctx.caller callerTime sourceOk within
-      parentOk firstOk onChain parentCovers
+      ctx.anchorSlot ctx.sound ctx.positive ctx.exitWindow ctx.caller callerTime sourceOk
+      within parentOk firstOk onChain parentCovers
     with exits | collision
   swap
   · exact .inr (.inl (collisionAt collision))
   -- The source reads of the member's later windows at time T, or a collision.
   rcases Execution.sourceWindowReadsAbove_of_sourceOnParentChain ctx.anchored ctx.start
-      ctx.anchorSlot ctx.positive ctx.exitWindow ctx.caller callerTime sourceOk within
-      parentOk onChain (fun w hw k c s le => ctx.ceiling w hw k c s (le.trans hT))
-      (fun gloas => e.honestRegistries_of_room ctx.slots gloas ctx.anchored ctx.start
-        (UInt64.le_of_eq ctx.anchorSlot) ctx.sound
-        (fun w hw k ep le => ctx.bounded w hw k ep (le.trans hT)) (ctx.room gloas))
+      ctx.anchorSlot ctx.sound ctx.positive ctx.exitWindow ctx.caller callerTime sourceOk
+      within parentOk onChain (fun w hw k c s le => ctx.ceiling w hw k c s (le.trans hT))
     with sourceReads | collision
   swap
   · exact .inr (.inl (collisionAt collision))
@@ -2022,7 +2019,7 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
     (parent_above baseHeld walked hm blockOk) historicalBelow
   have membership := Execution.votersInHeadWindow_of_newlyActive ctx.anchored ctx.start
     (UInt64.le_of_eq ctx.anchorSlot) ctx.positive ctx.minLookahead maxLookahead ctx.ring
-    (fun w hw k low high => newlyActive w hw k low (high.trans hT))
+    (fun w hw k low high => newlyActive w hw k low (high.trans hT)) ctx.sound
   -- The member is viable at each time up to `T`, since every member is covered up to it.
   have viableAt : ∀ T', (e.world n).time ≤ T' → T' ≤ T →
       HonestHeadsCover (e := e) m (e.world n).time T' →

@@ -184,6 +184,27 @@ theorem forkEpochsOrdered_mainnet : mainnet.ForkEpochsOrdered := by decide
 /-- The forks of the minimal configuration start in order. -/
 theorem forkEpochsOrdered_minimal : minimal.ForkEpochsOrdered := by decide
 
+/-- The forks start in order, Electra starts before PQ unless it never starts, and Altair does not
+start at genesis.
+
+So no slot upgrades a state both to Electra and to PQ, and a Phase 0 genesis state is on the
+schedule. -/
+def ForkEpochsSeparated (config : Config) : Prop :=
+  config.ForkEpochsOrdered ∧
+    (config.ELECTRA_FORK_EPOCH < config.PQ_FORK_EPOCH ∨
+      config.ELECTRA_FORK_EPOCH = FAR_FUTURE_EPOCH) ∧
+    0 < config.ALTAIR_FORK_EPOCH
+
+instance (config : Config) : Decidable config.ForkEpochsSeparated := by
+  unfold ForkEpochsSeparated
+  infer_instance
+
+/-- The forks of the mainnet configuration start in order, Electra before PQ, Altair after 0. -/
+theorem forkEpochsSeparated_mainnet : mainnet.ForkEpochsSeparated := by decide
+
+/-- The forks of the minimal configuration start in order, and Electra and Altair never start. -/
+theorem forkEpochsSeparated_minimal : minimal.ForkEpochsSeparated := by decide
+
 /-- When the forks start in order, a later consensus fork never starts earlier. -/
 theorem activationEpoch_le_of_le (ordered : config.ForkEpochsOrdered) {earlier later : Fork}
     {start finish : Epoch} (first : config.activationEpoch earlier = some start)

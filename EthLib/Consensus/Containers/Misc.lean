@@ -8,6 +8,7 @@ public import EthLib.Serialization.Ssz.Typed.Basic
 public import EthLib.Serialization.Ssz.Typed.Collections
 public import EthLib.Serialization.Ssz.Typed.Container
 public import EthLib.Serialization.Ssz.Typed.Rooted
+public import EthLib.Serialization.Ssz.Typed.Since
 
 /-!
 # `Consensus.Containers.Misc`
@@ -85,6 +86,31 @@ instance : SszType Validator :=
         activationEpoch, exitEpoch, withdrawableEpoch) =>
       ⟨pubkey, withdrawalCredentials, effectiveBalance, slashed, activationEligibilityEpoch,
         activationEpoch, exitEpoch, withdrawableEpoch⟩)
+
+/-- From PQ: when a validator attests, as PQ `AttesterRecord` at spec [488ade24c] defines it.
+
+A validator attests from its attester activation epoch until its attester exit epoch, while active.
+
+A record whose attester exit epoch is `FAR_FUTURE_EPOCH` holds a seat in the attesting set.
+
+A record with an earlier attester exit epoch hands its seat over at that epoch.
+
+[488ade24c]: https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/beacon-chain.md#attesterrecord
+-/
+structure AttesterRecord where
+  /-- The validator. -/
+  validatorIndex : ValidatorIndex
+  /-- The epoch at which it joins the attesting set. -/
+  attesterActivationEpoch : Epoch
+  /-- The epoch at which it leaves the attesting set. -/
+  attesterExitEpoch : Epoch
+  deriving DecidableEq, Repr, Inhabited
+
+instance : SszType AttesterRecord :=
+  .container ["validator_index", "attester_activation_epoch", "attester_exit_epoch"]
+    (fun r => (r.validatorIndex, r.attesterActivationEpoch, r.attesterExitEpoch))
+    (fun (validatorIndex, attesterActivationEpoch, attesterExitEpoch) =>
+      ⟨validatorIndex, attesterActivationEpoch, attesterExitEpoch⟩)
 
 /-- What an attestation votes for: a head block, and a source and target checkpoint. -/
 structure AttestationData where
@@ -208,17 +234,60 @@ instance : SszType BeaconBlockHeader :=
     (fun (slot, proposerIndex, parentRoot, stateRoot, bodyRoot) =>
       ⟨slot, proposerIndex, parentRoot, stateRoot, bodyRoot⟩)
 
-/-- A block header with the signature of its proposer. -/
-structure SignedBeaconBlockHeader where
+/-- PQ signatures contain 2,404 bytes, including the leaf index. -/
+def XMSS_SIGNATURE_SIZE : UInt64 := 2404
+
+abbrev XMSSSignature := Vector UInt8 XMSS_SIGNATURE_SIZE.toNat
+
+/-- PQ `XMSS_RESERVED_LEAVES`, at spec [71f90794f]: the leaves below it are reserved for the
+messages that system contracts verify, and no signature at one of them is accepted.
+
+[71f90794f]: https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/beacon-chain.md#constants
+-/
+def XMSS_RESERVED_LEAVES : UInt64 := 2 ^ 15
+
+/-- A block header with the signature of its proposer.
+
+The signature is BLS before PQ, and leanXMSS from PQ, as [EIP-8530][eip-8530] specifies.
+
+[eip-8530]: https://github.com/ethereum/EIPs/blob/94433ac718cc93de3a0cc1ce674c019ccd4d1d5f/EIPS/eip-8530.md#keys-and-signatures
+-/
+structure SignedBeaconBlockHeader (fork : Fork) where
   /-- The header. -/
   message : BeaconBlockHeader
-  /-- The signature of the header by its proposer. -/
-  signature : BLSSignature
-  deriving DecidableEq, Repr
+  /-- Before PQ: the BLS signature of the header by its proposer. -/
+  signature : Until .pq fork BLSSignature
+  /-- From PQ: the leanXMSS signature of the header by its proposer. -/
+  xmssSignature : Since .pq fork XMSSSignature
+  deriving DecidableEq
 
-instance : SszType SignedBeaconBlockHeader :=
-  .container ["message", "signature"] (fun s => (s.message, s.signature))
-    (fun (message, signature) => ⟨message, signature⟩)
+instance {fork : Fork} : SszType (SignedBeaconBlockHeader fork) :=
+  .container ["message", "signature"]
+    (fun s => (s.message, s.signature, s.xmssSignature))
+    (fun (message, signature, xmssSignature) => ⟨message, signature, xmssSignature⟩)
+
+/-- A signed header of one fork, read at another fork on the same side of PQ.
+
+The two forks have the same signature field, so the header keeps its signature. -/
+def SignedBeaconBlockHeader.congr {a b : Fork} (signed : SignedBeaconBlockHeader a)
+    (same : a < .pq ↔ b < .pq) : SignedBeaconBlockHeader b where
+  message := signed.message
+  signature := fun before => signed.signature (same.mpr before)
+  xmssSignature := signed.xmssSignature.congr
+    ⟨fun later => Nat.le_of_not_lt fun before => Nat.not_lt.mpr later (same.mpr before),
+      fun later => Nat.le_of_not_lt fun before => Nat.not_lt.mpr later (same.mp before)⟩
+
+/-- Reading a signed header at another fork keeps its header. -/
+@[simp] theorem SignedBeaconBlockHeader.congr_message {a b : Fork}
+    (signed : SignedBeaconBlockHeader a) (same : a < .pq ↔ b < .pq) :
+    (signed.congr same).message = signed.message :=
+  rfl
+
+/-- Reading a signed header at another fork keeps its BLS signature. -/
+@[simp] theorem SignedBeaconBlockHeader.congr_signature {a b : Fork}
+    (signed : SignedBeaconBlockHeader a) (same : a < .pq ↔ b < .pq) (before : b < .pq) :
+    (signed.congr same).signature before = signed.signature (same.mpr before) :=
+  rfl
 
 /-- The fields of an execution block that a proposer reads to vote on the deposit contract.
 

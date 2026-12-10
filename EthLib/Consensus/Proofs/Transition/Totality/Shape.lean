@@ -108,6 +108,73 @@ private theorem Sized.of_eq {s t : BeaconState preset fork} (sized : Sized s)
     (fun sized altair => by rw [validators, previous, current]; exact sized altair)
     (fun scored altair => by rw [validators, scores]; exact scored altair) consolidations
 
+/-- A step that keeps the sizes of the registry and of the balances keeps the facts.
+
+It must also keep both lists of flags, the scores and the queue of consolidations. -/
+private theorem Sized.of_sizes {s t : BeaconState preset fork} (sized : Sized s)
+    (size : t.validators.data.size = s.validators.data.size)
+    (balances : t.balances.data.size = s.balances.data.size)
+    (previous : t.previousEpochParticipation = s.previousEpochParticipation := by rfl)
+    (current : t.currentEpochParticipation = s.currentEpochParticipation := by rfl)
+    (scores : t.inactivityScores = s.inactivityScores := by rfl)
+    (consolidations : t.pendingConsolidations = s.pendingConsolidations := by rfl) :
+    Sized t := by
+  refine ⟨?_, fun altair => ?_, fun altair => ?_, fun electra c member => ?_⟩
+  · unfold BalancesMatch
+    rw [size, balances]
+    exact sized.balancesMatch
+  · rw [previous, current, size]
+    exact sized.participationMatches altair
+  · rw [scores, size]
+    exact sized.inactivityScoresMatch altair
+  · rw [consolidations] at member
+    rw [size]
+    exact sized.inside electra c member
+
+/-- A raised balance keeps the facts. -/
+private theorem Sized.of_increaseBalance {s t : BeaconState preset fork} {index : ValidatorIndex}
+    {delta : Gwei} (computed : increaseBalance s index delta = .ok t) (sized : Sized s) :
+    Sized t := by
+  obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp computed
+  exact sized.of_sizes rfl (by simp [BeaconState.putBalance])
+
+/-- A new validator adds one entry to each list, and keeps the queue of consolidations. -/
+private theorem Sized.of_addValidatorToRegistry {s t : BeaconState preset fork}
+    {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
+    (computed : addValidatorToRegistry s pubkey credentials amount = .ok t) (sized : Sized s) :
+    Sized t := by
+  have flags := addValidatorToRegistry_matches computed sized.participationMatches
+    sized.inactivityScoresMatch
+  have grows : s.validators.data.size ≤ t.validators.data.size := by
+    rw [addValidatorToRegistry_validators_eq_push computed, Array.size_push]
+    exact Nat.le_succ _
+  refine ⟨balancesMatch_addValidatorToRegistry computed sized.balancesMatch, flags.1, flags.2,
+    fun electra c member => ?_⟩
+  rw [addValidatorToRegistry_pendingConsolidations computed] at member
+  have held := sized.inside electra c member
+  exact ⟨Nat.lt_of_lt_of_le held.1 grows, Nat.lt_of_lt_of_le held.2 grows⟩
+
+/-- A pending deposit tops up a balance, adds a validator, or registers a key.
+
+Each of these keeps the facts other than the caps. -/
+private theorem Sized.of_applyPendingDeposit {d : PendingDeposit} {s t : BeaconState preset fork}
+    (run : applyPendingDeposit config checks s d = .ok t) (sized : Sized s) : Sized t :=
+  applyPendingDeposit_of (fun s t => Sized s → Sized t) (fun _ => id)
+    (fun one two held => two (one held)) (fun raised held => held.of_increaseBalance raised)
+    (fun added held => held.of_addValidatorToRegistry added)
+    -- The registration of the key writes only the list of registrations.
+    (fun _ _ _ _ held => held.of_eq) run sized
+
+/-- The pending deposits keep the facts other than the caps, at every fork. -/
+private theorem Sized.of_processPendingDepositsAtFork {electra : .pectra ≤ fork}
+    {s t : BeaconState preset fork}
+    (computed : processPendingDepositsAtFork config checks s electra = .ok t) (sized : Sized s) :
+    Sized t := by
+  unfold processPendingDepositsAtFork at computed
+  exact processPendingDeposits_of (fun s t => Sized s → Sized t) (fun _ => id)
+    (fun one two held => two (one held)) (fun step held => held.of_applyPendingDeposit step)
+    (fun _ _ _ held => held.of_eq) computed sized
+
 /-- One stage of the epoch keeps the facts other than the caps. -/
 private theorem Sized.of_action {stage : EpochStage} {s t : BeaconState preset fork}
     (computed : action config checks stage s = .ok t) (shaped : Sized s) : Sized t := by
@@ -159,37 +226,56 @@ private theorem Sized.of_action {stage : EpochStage} {s t : BeaconState preset f
       exact shaped.of_eq
     · subst edge
       exact shaped
+  -- From PQ the seat pass keeps the sizes, the balances, the flags, the scores and the queue.
+  case seats =>
+    split at edge
+    · obtain ⟨_, _, prunedOk, seatedOk, exitedOk⟩ := edge
+      have sizes := sameSizes_seatPass prunedOk seatedOk exitedOk
+      obtain ⟨-, -, consolidations⟩ := seatPass_kept prunedOk seatedOk exitedOk
+      obtain ⟨-, previous, current, scores, -⟩ := seatPass_fields prunedOk seatedOk exitedOk
+      exact shaped.of_sizes sizes.1 sizes.2 previous current scores consolidations
+    · subst edge
+      exact shaped
   -- A deposit appends one entry to each list.
   case pendingDeposits =>
     split at edge
-    · have frame := frame_processPendingDeposits edge
-      have flags := processPendingDeposits_matches edge shaped.participationMatches
-        shaped.inactivityScoresMatch
-      refine ⟨balancesMatch_processPendingDeposits edge shaped.balancesMatch, flags.1, flags.2, ?_⟩
-      intro electra consolidation member
-      rw [processPendingDeposits_pendingConsolidations edge] at member
-      have held := shaped.inside electra consolidation member
-      exact ⟨Nat.lt_of_lt_of_le held.1 frame.registryGrows,
-        Nat.lt_of_lt_of_le held.2 frame.registryGrows⟩
+    · exact shaped.of_processPendingDepositsAtFork edge
     · subst edge
       exact shaped
+  case reserveRewards =>
+    split at edge
+    · exact processReserveRewards_rel (fun s t => Sized s → Sized t) (fun _ => id)
+        (fun one two held => two (one held)) (fun step held => held.of_increaseBalance step)
+        edge shaped
+    · subst edge
+      exact shaped
+  case preregistrationExpiry =>
+    split at edge <;> subst edge <;> exact shaped.of_eq
   case pendingConsolidations =>
     split at edge
     · have matched := (mutatorEpochFrameLaws.toEpochStepLaws.epochEdge
         (stage := .pendingConsolidations) ⟨nofun, nofun, nofun, nofun⟩
           computed).toEpochFrame.toFrame.balancesMatch
           shaped.balancesMatch
-      obtain ⟨validators, previous, current, scores, -⟩ := processPendingConsolidations_fields edge
+      obtain ⟨registry, previous, current, scores, -⟩ := processPendingConsolidations_fields edge
       obtain ⟨_, -, -, queue⟩ := processPendingConsolidations_pass edge
+      -- From PQ the pass can raise an effective balance, but it keeps every other field.
+      have size : t.validators.data.size = s.validators.data.size := by
+        rcases Nat.lt_trichotomy t.validators.data.size s.validators.data.size with lt | eq | gt
+        · have := registry.2.2 t.validators.data.size
+          simp [Array.getElem?_eq_getElem lt] at this
+        · exact eq
+        · have := registry.2.2 s.validators.data.size
+          simp [Array.getElem?_eq_getElem gt] at this
       refine ⟨matched, ?_, ?_, ?_⟩
       · intro altair
-        rw [previous, current, validators]
+        rw [previous, current, size]
         exact shaped.participationMatches altair
       · intro altair
-        rw [scores, validators]
+        rw [scores, size]
         exact shaped.inactivityScoresMatch altair
       · intro electra' consolidation member
-        rw [validators]
+        rw [size]
         have listed : consolidation ∈ (t.pendingConsolidations electra').data.toList :=
           Array.mem_toList_iff.mpr member
         rw [queue] at listed
@@ -385,6 +471,33 @@ private theorem QueueKept.queueCompoundingExcess {s t : BeaconState preset fork}
   · cases computed
     exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
+/-- The upgrade to PQ keeps the size of the registry and carries four lists.
+
+These are both lists of flags, the scores and the queue of consolidations. -/
+private theorem upgradeToPq_lists {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok post) :
+    post.validators.data.size = pre.validators.data.size ∧
+      (post.previousEpochParticipation (by decide)).data =
+        (pre.previousEpochParticipation (by decide)).data ∧
+      (post.currentEpochParticipation (by decide)).data =
+        (pre.currentEpochParticipation (by decide)).data ∧
+      (post.inactivityScores (by decide)).data = (pre.inactivityScores (by decide)).data ∧
+      (post.pendingConsolidations (by decide)).data =
+        (pre.pendingConsolidations (by decide)).data := by
+  have size := (computeValidators_spec (upgradeToPq_validators computed)).1
+  unfold upgradeToPq at computed
+  rw [bind_ok_iff] at computed
+  obtain ⟨validators, -, computed⟩ := computed
+  dsimp only at computed
+  split at computed
+  · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure,
+      Except.ok.injEq] at computed
+    obtain ⟨_, -, _, -, _, -, rfl⟩ := computed
+    exact ⟨size, rfl, rfl, rfl, rfl⟩
+  · revert computed
+    cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
+      simp [liftSsz, Except.mapError, bind, Except.bind]
+
 /-- The upgrade to the next fork keeps the shape of the state.
 
 The caps of the preset are assumed in order.
@@ -463,6 +576,12 @@ theorem upgradeNext_shaped {pre : ForkedBeaconState preset}
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact shaped.of_carried capped matched (by decide) (by decide) rfl rfl rfl rfl
       (fun _ c member => ⟨by decide, member⟩)
+  case hegota =>
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    dsimp only at shaped capped matched ⊢
+    obtain ⟨size, previous, current, scores, consolidations⟩ := upgradeToPq_lists upgraded
+    exact shaped.of_carried capped matched (by decide) (by decide) size previous current scores
+      (fun _ c member => ⟨by decide, consolidations ▸ member⟩)
 
 /-- The upgrades due at a slot keep the shape of the state, under the same conditions. -/
 theorem processUpgrades_shaped {forked upgraded : ForkedBeaconState preset}

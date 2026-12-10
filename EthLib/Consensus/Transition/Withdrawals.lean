@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Credentials
 public import EthLib.Consensus.Transition.BuilderRequests
+public import EthLib.Consensus.Transition.PqDeposits
 
 /-!
 # `Consensus.Transition.Withdrawals`
@@ -19,6 +20,10 @@ A validator at its largest effective balance gets the part above it.
 From Electra, the queued partial withdrawals come first.
 
 From Electra too, the largest effective balance depends on the credentials.
+
+From PQ the cap of an active validator without a seat is its effective balance.
+
+So the sweep withdraws its balance above it.
 
 Before Gloas, the payload of the block must carry exactly the withdrawals that the state expects.
 
@@ -65,12 +70,18 @@ def isFullyWithdrawableValidator (fork : Base.Fork) (validator : Validator) (bal
   -- Its credentials name an address, it is withdrawable at the epoch, and its balance is positive.
   hasWithdrawalAddress fork validator && validator.withdrawableEpoch ≤ epoch && 0 < balance
 
+/-- The largest effective balance of a validator for the sweep at a fork, before PQ.
+
+From PQ the sweep reads the cap of `getEffectiveBalanceCap` instead. -/
+def sweepMaxEffectiveBalance (preset : Preset) (fork : Base.Fork) (validator : Validator) : Gwei :=
+  withdrawalMaxEffectiveBalance preset fork validator
+
 /-- From Capella: whether a validator may withdraw the excess of its balance.
 
 The excess is the part above its largest effective balance. -/
 def isPartiallyWithdrawableValidator (preset : Preset) (fork : Base.Fork) (validator : Validator)
     (balance : Gwei) : Bool :=
-  let largest := withdrawalMaxEffectiveBalance preset fork validator
+  let largest := sweepMaxEffectiveBalance preset fork validator
   -- Its credentials name an address and its effective balance is the largest one, `m`.
   --
   -- Its balance exceeds `m`.
@@ -281,14 +292,20 @@ def getValidatorsSweepWithdrawals (state : BeaconState preset fork) (capella : .
           liftAccessor (getBalanceAfterWithdrawals state index (prior ++ withdrawals))
         -- The address in the last 20 bytes of the credentials.
         let address := credentialAddress validator.withdrawalCredentials
+        -- From PQ the cap `m` is that of spec 03c95d358, read before the withdrawal.
+        let cap ← if pq : .pq ≤ fork then liftAccessor (getEffectiveBalanceCap state pq index)
+          else pure (sweepMaxEffectiveBalance preset fork validator)
         -- A fully withdrawable validator withdraws `b`.
         let (withdrawals, withdrawalIndex) ←
           if isFullyWithdrawableValidator fork validator balance epoch then
             liftAccessor (appendWithdrawal withdrawals withdrawalIndex index address balance)
-          -- A partially withdrawable one withdraws `b - m`, for its largest effective balance `m`.
-          else if isPartiallyWithdrawableValidator preset fork validator balance then
+          -- A partially withdrawable one withdraws `b - m`, for its cap `m`.
+          --
+          -- It has a withdrawal address, its effective balance is `m`, and `b` exceeds `m`.
+          else if hasWithdrawalAddress fork validator && validator.effectiveBalance == cap &&
+              cap < balance then
             liftAccessor (appendWithdrawal withdrawals withdrawalIndex index address
-              (balance - withdrawalMaxEffectiveBalance preset fork validator))
+              (balance - cap))
           else pure (withdrawals, withdrawalIndex)
         -- The current validator is `i`, and the next is `(i + 1) mod n`, for `n` validators.
         let next ← liftAccessor (liftArith (addChecked index 1))
@@ -410,13 +427,20 @@ def updatePendingPartialWithdrawals (state : BeaconState preset fork) (electra :
       omega⟩
   { state with pendingPartialWithdrawals := fun _ => rest }
 
-/-- From Gloas: the state that records the withdrawals that the next payload must carry. -/
+/-- From Gloas: the state that records the withdrawals that the next payload must carry.
+
+The list type has the limit `MAX_WITHDRAWALS_PER_PAYLOAD`, so more withdrawals are an SSZ error.
+
+Upstream commit 2465d6cdb gives `Withdrawals` that `LIMIT`; [43baf66f3] carries it.
+
+[43baf66f3]: https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/beacon-chain.md#modified-withdrawals -/
 def updatePayloadExpectedWithdrawals (state : BeaconState preset fork)
-    (gloas : .glamsterdam ≤ fork) (withdrawals : Array Withdrawal) : BeaconState preset fork :=
+    (_gloas : .glamsterdam ≤ fork) (withdrawals : Array Withdrawal) :
+    Except AccessorError (BeaconState preset fork) :=
   -- The next payload must carry exactly these withdrawals, as EIP-7732 specifies.
-  { state with
-    payloadExpectedWithdrawals := fun _ =>
-      ⟨withdrawals, fun before => absurd gloas (Nat.not_le_of_lt before)⟩ }
+  if fits : withdrawals.size ≤ preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat then
+    .ok { state with payloadExpectedWithdrawals := fun _ => ⟨withdrawals, fits⟩ }
+  else .error (.ssz (.overLimit preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat withdrawals.size))
 
 /-- From Gloas: the state without the queued builder withdrawals that were read. -/
 def updateBuilderPendingWithdrawals (state : BeaconState preset fork)
@@ -459,11 +483,11 @@ def applyExpectedWithdrawals (state : BeaconState preset fork) (capella : .shape
   -- From Gloas the state records the withdrawals for the next payload.
   --
   -- The queued builder withdrawals that were read then leave the queue.
-  let state := if gloas : .glamsterdam ≤ fork then
-      updateBuilderPendingWithdrawals
-        (updatePayloadExpectedWithdrawals state gloas expected.withdrawals) gloas
-        expected.processedBuilderWithdrawalsCount
-    else state
+  let state ← (if gloas : .glamsterdam ≤ fork then do
+      let recorded ← updatePayloadExpectedWithdrawals state gloas expected.withdrawals
+      pure (updateBuilderPendingWithdrawals recorded gloas
+        expected.processedBuilderWithdrawalsCount)
+    else pure state)
   -- From Electra, so do the queued partial withdrawals that were read.
   let state := if electra : .pectra ≤ fork then
       updatePendingPartialWithdrawals state electra expected.processedPartialWithdrawalsCount

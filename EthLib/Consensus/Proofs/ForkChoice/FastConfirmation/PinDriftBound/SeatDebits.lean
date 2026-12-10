@@ -112,18 +112,27 @@ private theorem NoSync.record {fork : Fork} {source : BalanceSource}
   · rw [new]
     exact notSync
 
-/-- The effective balance of a key at a state of a run from genesis is at most the largest cap. -/
+/-- Before PQ, the top cap of a fork is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
+theorem capMaxAt_le_electra {fork : Fork} (caps : CapOrder preset) (early : fork < .pq) :
+    (capMaxAt preset fork).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+  have after : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt early
+  have activation := UInt64.le_iff_toNat_le.mp caps.activation
+  have compounding := UInt64.le_iff_toNat_le.mp caps.compounding
+  unfold capMaxAt
+  split
+  · exact absurd ‹_› after
+  · split <;> omega
+
+/-- The effective balance of a key at a run state from genesis is at most its fork's top cap. -/
 theorem effectiveAt_le_capMax {g m : ForkedBeaconState preset}
     (run : Run config checks g m) (genesis : Genesis (config := config) (checks := checks) g)
     (caps : CapOrder preset) (v : ℕ) :
-    effectiveAt m v ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+    effectiveAt m v ≤ (capMaxAt preset m.fork).toNat := by
   cases found : m.state.validators.data[v]? with
   | none => simp [effectiveAt, found]
   | some w =>
-    exact (DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax run genesis caps
-      found).trans ((withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset m.fork w).trans
-        (max_le (UInt64.le_iff_toNat_le.mp (UInt64.le_trans caps.activation caps.compounding))
-          (max_le (UInt64.le_iff_toNat_le.mp caps.compounding) le_rfl)))
+    exact (DirectSafety.Apriori.Internal.effectiveAt_le_capBoundAt run genesis caps
+      found).trans (UInt64.le_iff_toNat_le.mp (capBoundAt_le_capMaxAt caps _ w))
 
 /-- The replay of a block from Altair ends with its one sync pass, after events of other sources.
 
@@ -138,10 +147,12 @@ theorem blockReplay_sync_split {fork : Fork} {a t : BeaconState preset fork}
       events = rest ++ [⟨.sync, ⟨fork, c⟩, ⟨fork, t⟩, credit, debit⟩] ∧
       (∀ i, (rest.map (PinDrift.Internal.syncDebit i)).sum = 0) ∧
       (∀ i, (rest.map (PinDrift.Internal.syncCredit i)).sum = 0) ∧
-      processSyncAggregate config checks c altair aggregate = .ok t := by
+      processSyncAggregate config checks c ⟨altair, Nat.lt_trans early (by decide)⟩ aggregate =
+        .ok t := by
+  have beforePq : fork < .pq := Nat.lt_trans early (by decide)
   have normalized := replay
   unfold blockBalanceReplay at normalized
-  simp only [altair, ↓reduceDIte] at normalized
+  simp only [altair, beforePq, and_self, ↓reduceDIte] at normalized
   simp only [← bind_assoc, DirectSafety.Apriori.Internal.except_dite_bind] at normalized
   simp only [bind_assoc] at normalized
   simp only [bind_ok_iff, ensure_ok_iff] at normalized
@@ -241,8 +252,8 @@ private theorem applySyncReward_moved_le {fork : Fork} {s t : BeaconState preset
 
 The proposer must not be in the second set. -/
 private theorem processSyncAggregate_moved_le {fork : Fork} {s t : BeaconState preset fork}
-    (altair : .altair ≤ fork) (aggregate : SyncAggregate preset)
-    (ok : processSyncAggregate config checks s altair aggregate = .ok t)
+    (during : .altair ≤ fork ∧ fork < .pq) (aggregate : SyncAggregate preset)
+    (ok : processSyncAggregate config checks s during aggregate = .ok t)
     {debited moving : Finset ℕ} (apartSets : Disjoint debited moving)
     (apart : ∀ p, getBeaconProposerIndex s = .ok p → p.toNat ∉ moving) :
     ∃ reward, syncParticipantReward s = .ok reward ∧
@@ -317,7 +328,7 @@ private theorem block_syncDebits_le {fork : Fork} {a t : BeaconState preset fork
   obtain ⟨c, rest, aggregate, credit, debit, rfl, silent, silentCredit, synced⟩ :=
     PinDrift.Internal.blockReplay_sync_split early altair replay
   obtain ⟨reward, proposer, rewardOk, proposerOk, -, debits, moves⟩ :=
-    sync_bounds_combined altair _ synced
+    sync_bounds_combined ⟨altair, Nat.lt_trans early (by decide)⟩ _ synced
   have bound := (DirectSafety.Apriori.Internal.keys_debits_le keys
     ⟨.sync, ⟨fork, c⟩, ⟨fork, t⟩, 0, 0⟩).trans debits
   have movesBound : ∑ i ∈ keys,
@@ -351,7 +362,8 @@ private theorem block_syncDebits_le {fork : Fork} {a t : BeaconState preset fork
     have same : getBeaconProposerIndex ({ c with balances } : BeaconState preset fork) =
         getBeaconProposerIndex c := by
       rfl
-    obtain ⟨reward', rewardOk', moves'⟩ := processSyncAggregate_moved_le altair _ synced
+    obtain ⟨reward', rewardOk', moves'⟩ :=
+      processSyncAggregate_moved_le ⟨altair, Nat.lt_trans early (by decide)⟩ _ synced
       apartSets fun p found => apart p (same.trans found)
     obtain rfl : reward' = reward := Except.ok.inj (rewardOk'.symm.trans rewardOk)
     unfold PinDrift.Internal.syncSeatMoves
@@ -374,7 +386,7 @@ private theorem replay_stage_noSync {fork : Fork} {k : EpochStage}
     NoSync p → NoSync q := by
   intro held
   simp only [EpochStage.prefixStages, List.mem_cons, List.not_mem_nil, or_false] at member
-  rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · simp only [epochReplayAction] at ok
     exact held.carry ok
   · simp only [epochReplayAction] at ok
@@ -385,6 +397,13 @@ private theorem replay_stage_noSync {fork : Fork} {k : EpochStage}
       exact held
   · simp only [epochReplayAction] at ok
     exact replayRewards_noSync held ok
+  -- From PQ the reserve rewards record one reserve event.
+  · simp only [epochReplayAction] at ok
+    split at ok
+    · exact held.record ok (by decide)
+    · simp only [pure, Except.pure, Except.ok.injEq] at ok
+      subst ok
+      exact held
   · simp only [epochReplayAction] at ok
     exact held.carry ok
   · simp only [epochReplayAction] at ok
@@ -395,6 +414,10 @@ private theorem replay_stage_noSync {fork : Fork} {k : EpochStage}
     · simp only [pure, Except.pure, Except.ok.injEq] at ok
       subst ok
       exact held
+  rotate_left 2
+  -- The seat pass is carried, so it records nothing.
+  · simp only [epochReplayAction] at ok
+    exact held.carry ok
   -- The pending deposits and the pending consolidations each append one event of their source.
   all_goals
     simp only [epochReplayAction] at ok

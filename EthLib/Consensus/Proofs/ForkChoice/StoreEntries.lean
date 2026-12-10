@@ -188,7 +188,7 @@ private theorem onAttesterSlashing_keeps {checks : SignatureChecks}
   exact Fixes.of_fields rfl rfl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
 
 private theorem recordPtcVotes_keeps {gloas : .glamsterdam ≤ fork}
-    {data : PayloadAttestationData} {positions : List (Fin preset.PTC_SIZE.toNat)}
+    {data : PayloadAttestationData} {positions : List (Fin (ptcSize preset fork).toNat)}
     {after : Store preset fork}
     (recorded : a.recordPtcVotes gloas data positions = .ok after) : Fixes a after := by
   unfold recordPtcVotes at recorded
@@ -199,7 +199,7 @@ private theorem recordPtcVotes_keeps {gloas : .glamsterdam ≤ fork}
       fun _ => rfl⟩
 
 private theorem onPayloadAttestationMessage_keeps {checks : SignatureChecks}
-    {gloas : .glamsterdam ≤ fork} {message : PayloadAttestationMessage} {isFromBlock : Bool}
+    {gloas : .glamsterdam ≤ fork} {message : PayloadAttestationMessage fork} {isFromBlock : Bool}
     {after : Store preset fork}
     (accepted : a.onPayloadAttestationMessage config checks gloas message isFromBlock =
       .ok after) : Fixes a after := by
@@ -211,12 +211,17 @@ private theorem onPayloadAttestationMessage_keeps {checks : SignatureChecks}
     subst accepted
     exact .refl _
   · simp only [bind_ok_iff] at accepted
-    obtain ⟨_, _, _, _, accepted⟩ := accepted
-    cases isFromBlock
-    · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok_iff] at accepted
-      obtain ⟨_, -, accepted⟩ := accepted
-      exact recordPtcVotes_keeps accepted
-    · exact recordPtcVotes_keeps (by simpa using accepted)
+    obtain ⟨_, _, accepted⟩ := accepted
+    -- A validator without a position fails, so the vote is recorded.
+    split at accepted
+    · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at accepted
+    · -- Both kinds of vote end with the same record of the votes.
+      split at accepted
+      · exact recordPtcVotes_keeps accepted
+      · -- A vote from the wire is validated first, which leaves the store unchanged.
+        simp only [bind_ok_iff] at accepted
+        obtain ⟨_, -, accepted⟩ := accepted
+        exact recordPtcVotes_keeps accepted
 
 private theorem notifyPtcMessages_keeps {checks : SignatureChecks}
     {gloas : .glamsterdam ≤ fork} {state : BeaconState preset fork}
@@ -224,6 +229,10 @@ private theorem notifyPtcMessages_keeps {checks : SignatureChecks}
     (notified : a.notifyPtcMessages config checks gloas state attestations = .ok after) :
     Fixes a after := by
   unfold notifyPtcMessages at notified
+  -- From PQ the handler fails, so an accepted notification is before PQ.
+  by_cases pq : .pq ≤ fork
+  · simp [pq, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at notified
+  simp only [pq, ↓reduceIte] at notified
   split at notified
   · simp only [pure, Except.pure, Except.ok.injEq] at notified
     subst notified
@@ -243,9 +252,12 @@ private theorem recordBlockPtcVotes_entries {checks : SignatureChecks}
       ((after.payloadTimelinessVote gloas)[blockRoot]?).isSome ∧
         ((after.payloadDataAvailabilityVote gloas)[blockRoot]?).isSome := by
   unfold recordBlockPtcVotes at recorded
+  -- From PQ the votes of a block are not specified, so a PQ block fails here.
+  by_cases pq : .pq ≤ fork
+  · simp [pq, throw, throwThe, MonadExceptOf.throw] at recorded
+  simp only [pq, ↓reduceIte] at recorded
   split at recorded
-  · dsimp only at recorded
-    have kept := notifyPtcMessages_keeps recorded
+  · have kept := notifyPtcMessages_keeps recorded
     refine ⟨Fixes.trans ?_ kept, fun g => ⟨(kept.1.2.2 g).2.1 _ isSome_insert_self,
       (kept.1.2.2 g).2.2 _ isSome_insert_self⟩⟩
     exact ⟨⟨fun _ h => h, fun _ h => h, fun g =>
@@ -610,7 +622,7 @@ theorem onAttesterSlashing_blockTimeliness {checks : SignatureChecks}
 
 /-- From Gloas, a vote of the payload committee keeps the timeliness of every block. -/
 theorem onPayloadAttestationMessage_blockTimeliness {checks : SignatureChecks}
-    {gloas : .glamsterdam ≤ fork} {message : PayloadAttestationMessage} {isFromBlock : Bool}
+    {gloas : .glamsterdam ≤ fork} {message : PayloadAttestationMessage fork} {isFromBlock : Bool}
     {after : Store preset fork}
     (accepted : store.onPayloadAttestationMessage config checks gloas message isFromBlock =
       .ok after) :

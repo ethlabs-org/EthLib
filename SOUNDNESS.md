@@ -93,8 +93,8 @@ The report itself also prints the number of rules at each fork.
 | dencun | 1432 | 14 |
 | pectra | 1456 | 14 |
 | fusaka | 1462 | 14 |
-| glamsterdam | 1577 | 16 |
-| hegota | 1558 | 16 |
+| glamsterdam | 1575 | 16 |
+| hegota | 1556 | 16 |
 <!-- end generated -->
 
 ### Merkle trees
@@ -4466,14 +4466,15 @@ The tally of the source still counts the votes of validators that have left the 
 The paper assumes a static set of validators, Assumption 1.
 `StaticPair` (`Consensus/Proofs/ForkChoice/StaticValidators.lean`) states the part of it that the proofs use.
 It relates a reference state to each state that a store holds.
-No effective balance is above that of the reference, and each honest validator is active and not slashed in both states, with one effective balance.
-A Byzantine validator that is active and not slashed in the state is so in the reference too.
+No effective balance is above that of the reference, and each honest validator counts in the active stake and is not slashed in both states, with one effective balance.
+A validator counts when it is active before PQ, and when it attests from PQ.
+A Byzantine validator that counts and is not slashed in the state does so in the reference too.
 `Models.Network.Execution.Static` asks it of every block state and checkpoint state of each honest store.
 No safety theorem takes it as a hypothesis yet.
 Under it the honest supporters of a node weigh the same in any two states that a store holds, such as those of the head and of the rule.
 The supporters of a node in such a state weigh at most its supporters in the reference.
 Both results need the registries of the states to stay within the limit of the preset.
-`StaticPair` does not cover the pulled-up state of the head, which the store does not hold, and it gives only an inclusion of the active Byzantine validators.
+`StaticPair` does not cover the pulled-up state of the head, which the store does not hold, and it gives only an inclusion of the unslashed Byzantine validators counted in the active stake.
 So the agreement of shufflings and the total active balance need more than it.
 The honest support of the target of the current epoch takes the total active balance less the weight of the committees so far as the weight still to vote.
 No theorem proves that, which rests on the shuffling of the head and its pulled-up state agreeing on the active validators of the epoch.
@@ -5437,6 +5438,7 @@ From Fulu that count is zero, as `expectedDepositCount_of_fusaka` shows, so the 
 So `stateTransition_of_computeNewStateRoot` shows that a block that carries the new state root passes the full transition, checks included, and that the state after it has that root.
 It assumes a signature that passes the block signature check.
 `computeOnChainAggregate_spec` shows that the on-chain aggregate joins the network aggregates sorted by their first committee, and `committeeBits_computeOnChainAggregate` that its committee bits mark exactly those committees.
+The on-chain aggregate joins BLS signatures, so these theorems hold from Electra up to PQ; from PQ the proposer collects single attestations with `computeBlockAttestations` instead.
 Its signature is never the point at infinity: at that point there is no aggregate, and the proposer includes none.
 `computeOnChainAggregate_eq_ok_none` shows that there is no aggregate only when the signatures, in that order, aggregate to that point.
 `getExecutionRequests_eq_ok_iff` shows that the requests read from a list are exactly the requests that give that list.
@@ -6167,6 +6169,7 @@ That attestation is built by the functions of the honest validator: each honest 
 From Electra the aggregate names its one committee in its committee bits.
 The aggregate assumes that the votes of the honest members reach the aggregator in time.
 `honestAttestation_exists_ok` shows that it is built when the committee has an honest member and fits the bits of an attestation.
+It is built only before PQ (`lt_pq_of_honestAttestation`): XMSS signatures do not aggregate, and from PQ an honest proposer collects single attestations with `computeBlockAttestations` instead.
 It also assumes that the signatures of the honest members on the data do not aggregate to the point at infinity, where the aggregator broadcasts nothing.
 With the BLS checks, the signature verifies when the secret keys of the honest members do not sum to zero, and the block accepts the attestation from Altair.
 Each honest member of the committee then holds the timely target flag, under the same condition on the target root.
@@ -6176,6 +6179,7 @@ If the secret keys summed to zero, the aggregate key would be the point at infin
 From Electra a block holds at most 8 attestations on mainnet, so it carries one attestation over several committees, as EIP-7549 allows.
 The honest aggregate of a slot joins the honest attestation of each committee of the slot that has an honest member, as an honest proposer joins network aggregates.
 `honestSlotAggregate_exists_ok` shows that it is built when the committees of the slot have values and one of them has an honest member.
+It is built only before PQ (`lt_pq_of_honestSlotAggregate`), and its signature is read as the BLS aggregate.
 It assumes that the signatures of the honest members of each committee, and those of all the honest members of the slot, do not aggregate to the point at infinity.
 `aggregate_of_groups_ne_infinity` shows that the joined signature is then not that point either, since it is the aggregate of all those signatures.
 The preset must allow a committee in a slot, and before Gloas the committees of the slot must fit the bits of an attestation together.
@@ -8176,6 +8180,8 @@ The answers that hand a validator its data are in `Consensus/BeaconApi/Validator
 `producePayloadAttestationData_block` shows that the payload attestation data names the block of its slot on the chain of the head, with the two flags given.
 `aggregateAttestation_matching` shows that an aggregate has the requested data root and slot, and that its block is not optimistic.
 `aggregateAttestation_construct_of_lt_electra` and `aggregateAttestation_construct_of_electra` show that an aggregate is the honest aggregate of the guide, over the messages with its data.
+These aggregate contracts hold before PQ only: the constructions join BLS signatures, and an aggregate from Electra comes with a witness that the fork is before PQ.
+From PQ the aggregate answer always refuses with code 404, because XMSS signatures do not aggregate.
 `aggregateAttestation_bits_of_lt_electra` shows that before Electra a bit of an aggregate is set exactly when that bit of an attestation with its data is.
 `aggregateAttestation_attesters_of_electra` shows that from Electra the attesters of an aggregate are those of the single attestations with its data and committee.
 `aggregateAttestation_committeeBits_of_electra` shows that from Electra its committee bits mark the requested committee alone.
@@ -8185,6 +8191,7 @@ The answers that hand a validator its data are in `Consensus/BeaconApi/Validator
 It refuses with code 404 exactly when no attestation has the requested data root, slot and committee index.
 It refuses with code 503 exactly when the block of the first match is optimistic, and never with code 400.
 `aggregateAttestation_error_iff_of_electra` states the same from Electra, for the single attestations.
+From PQ it gives code 404 alone, and codes 503 and 400 need a fork before PQ.
 From Electra it also refuses with code 400 exactly when the block of the first match is verified and the index is out of range.
 That is, the committee index is not below `MAX_COMMITTEES_PER_SLOT`.
 A lower index never gives code 400, even when the epoch has fewer committees.
@@ -8215,6 +8222,7 @@ It checks the codes of the aggregate before Electra only, so only the theorems s
 `aggregateAttestation_internal_iff_of_lt_electra` and `aggregateAttestation_internal_iff_of_electra` state when the aggregate answer refuses with code 500.
 It refuses so exactly when the block of the first match is verified and the construction of the aggregate fails.
 From Electra that refusal also needs a committee index below `MAX_COMMITTEES_PER_SLOT`, since an index not below it gets code 400 by `aggregateAttestation_error_iff_of_electra`.
+It also needs a fork before PQ, since from PQ the answer refuses with code 404 alone.
 `exists_constructAggregate_eq_error_iff` (`Consensus/Proofs/HonestAggregation.lean`) states when the construction fails before Electra.
 The construction fails exactly when the committee has no value, an attestation with the data has bits of another size, or their aggregate signature fails or is the point at infinity.
 `exists_constructAggregateOfSingleAttestations_eq_error_iff` states it for single attestations, with the faults of the committee and the signatures.
@@ -8234,7 +8242,7 @@ The theorem gives code 500 exactly when the block of the first match is verified
 The committee has no value, or an attestation with the data of that match has bits of another size.
 The third is that the signature of such an attestation does not decode.
 The fourth is that their signatures aggregate to the point at infinity, so that there is no aggregate to serve.
-`aggregateAttestation_internal_iff_faults_of_electra` gives the same from Electra with five faults, for an index below `MAX_COMMITTEES_PER_SLOT`.
+`aggregateAttestation_internal_iff_faults_of_electra` gives the same from Electra with five faults, for an index below `MAX_COMMITTEES_PER_SLOT` and a fork before PQ.
 It combines the same lemma with `aggregateAttestation_internal_iff_of_electra`, `exists_constructAggregateOfSingleAttestations_eq_error_iff` and `mem_filter_data_committee_of_find?_singleMatchesRequest`.
 The committee has no value, an attester is outside it, or before Gloas it is above the limit of an attestation.
 The fourth is that a single attestation of the committee with the data of the first match has a signature that does not decode.
@@ -8637,7 +8645,10 @@ The debug answers show the tree of the fork choice and its leaves (`Consensus/Be
 `chainHeads_head` shows that when some leaf below the justified block is viable, the block of the head is among the chain heads.
 `mem_chainHeads_iff` describes the list exactly: a root is listed exactly when one of its nodes is a leaf of the tree, and `chainHeads_nodup` that each root is listed once.
 `nodeView_ptcCounts` shows that the three counts of the payload committee in a view are those of its block, so every node of one block has the same counts.
-`ptcCounts_le` bounds each count by the size of the committee, and puts the votes for on time among the recorded votes; `ptcCounts_preGloas` gives zero before Gloas.
+`ptcCounts_le_size` bounds each count from Gloas by the length of the vote list that it reads, where a missing list reads as one empty vote per position of the committee at the fork.
+`ptcCounts_le` bounds each count by the size of the committee at the fork, and puts the votes for on time among the recorded votes, when each list stored for the block has at most that many entries.
+The store type does not bound those lengths, and no theorem shows that the handlers keep them.
+`ptcCounts_preGloas` gives zero before Gloas.
 `forkChoiceResponse_exists_ok` (`Consensus/Proofs/BeaconApi/DebugReachable.lean`) shows that before Gloas the fork choice answer never gets code 500 on a store that the handlers build with a forward clock.
 It takes the hypotheses of `getHead_exists` except the viable nodes.
 They are the state of the justified checkpoint, the bounds on its stake and on the boost, an epoch of at least one slot, and the two facts on the anchor block and the blocks of the store.
@@ -8923,7 +8934,7 @@ Points that remain open:
 - The execution block hash is zero before Bellatrix, where a block has no payload.
 - The fork choice answer fails with code 500 when the store lacks a state after a block, the justified checkpoint state, or another input of the weights of the head computation.
   Before Gloas, on a store that the handlers build, only the justified checkpoint state can be missing, under the bounds of the head computation (`forkChoiceResponse_exists_ok`).
-  From Gloas, `forkChoiceResponse_exists_ok_of_gloas` also assumes that the committee windows and the head reads fit, every weight of the weak-head test at most the cap, the registries of the held states within the limit, every active equivocator registered in the justified state, and an optimistic store with the blocks of the store.
+  From Gloas, `forkChoiceResponse_exists_ok_of_gloas` also assumes that the committee windows and the head reads fit, every weight of the weak-head test at most the cap, the registries of the held states within the limit, every active equivocator registered in the justified state, an anchor state that keeps the transition invariant, and an optimistic store with the blocks of the store.
   The heads answer fails only when the optimistic store cannot read the payload chain of a block; the exports build that store from the blocks of the store.
 - The store holds the blocks of one fork, so a store at the Gloas transition, with a full node for each block before Gloas, is out of reach.
 - The extra data "may differ between clients"; EthLib gives an empty object.
@@ -9252,11 +9263,13 @@ They can change with the balances until that epoch starts, so the agreement with
 The export gives the list at Fulu only, because the relay source has no part after Fulu.
 
 `Consensus/Proofs/Transition/ProposerLookahead.lean` proves the promise of EIP-7917 along a run of slots, blocks and upgrades, from Fulu.
-`Run.proposerLookahead_getElem?` takes a run from a state at Fulu or later.
+`Run.proposerLookahead_getElem?` takes a run from a state at Fulu or later that does not cross into PQ.
 It also takes a slot that the lookahead of that state covers, at or after the slot of the last state.
 The last state then names the same proposer at the position of that slot.
 `Run.getBeaconProposerIndex_of_proposerLookahead` adds that the state that the run reaches at that slot computes that proposer.
 The epoch step moves each kept entry back by one epoch, blocks keep the lookahead, and the upgrades to Gloas and to Heze copy it.
+The upgrade to PQ draws a new lookahead on the upgraded registry (`upgradeNext_proposerLookahead_redraw`).
+`Run.exists_redraw` splits a run that crosses into PQ at the state that this upgrade gives, and the two results apply to the rest of the run.
 
 The data API lists the payloads that a relay delivered to proposers and the bids from builders that it received and verified ([`proposer_payload_delivered.yaml`](https://github.com/flashbots/relay-specs/blob/a4e0a50d9d46bfe881fd74cc7e0db366371f4eed/apis/relay/data/proposer_payload_delivered.yaml), [`builder_blocks_received.yaml`](https://github.com/flashbots/relay-specs/blob/a4e0a50d9d46bfe881fd74cc7e0db366371f4eed/apis/relay/data/builder_blocks_received.yaml)).
 A delivered payload is a bid trace with `block_number` and `num_tx`, and a received bid adds `timestamp` and `timestamp_ms` ([`bids.yaml`](https://github.com/flashbots/relay-specs/blob/a4e0a50d9d46bfe881fd74cc7e0db366371f4eed/types/bids.yaml)).

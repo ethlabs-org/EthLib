@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Credentials
+public import EthLib.Consensus.Transition.PqDeposits
 public import EthLib.Consensus.Transition.BuilderRequests
 
 /-!
@@ -49,7 +50,7 @@ def canRequest (config : Config) (state : BeaconState preset fork) (validator : 
     Except TransitionError Bool := do
   -- The validator is active in the current epoch, and its exit epoch is `FAR_FUTURE_EPOCH`.
   let epoch := getCurrentEpoch state
-  if !isActiveValidator validator epoch || validator.exitEpoch != FAR_FUTURE_EPOCH then
+  if !isActiveValidatorAtFork fork validator epoch || validator.exitEpoch != FAR_FUTURE_EPOCH then
     return false
   -- It has been active for `SHARD_COMMITTEE_PERIOD` epochs at least.
   let eligible ←
@@ -113,15 +114,25 @@ def processWithdrawalRequest (config : Config) (state : BeaconState preset fork)
   -- Any other amount asks for a partial withdrawal.
   else requestPartialWithdrawal config state electra index validator request.amount owed
 
-/-- From Electra: whether a validator may switch to compounding credentials on a request. -/
+/-- From Electra: whether a validator may switch to compounding credentials on a request.
+
+From PQ a compounding validator may too, while its maximum is below `MAX_EFFECTIVE_BALANCE_PQ`.
+
+PQ `is_valid_switch_to_compounding_request` adds that at spec [b002504af] (commit 8a8cf639f).
+
+[b002504af]: https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#modified-is_valid_switch_to_compounding_request -/
 def isValidSwitchToCompoundingRequest (state : BeaconState preset fork)
     (request : ConsolidationRequest) (validator : Validator) : Bool :=
   -- The request comes from the address of its credentials, which have the prefix `0x01`.
   --
+  -- From PQ they may instead be compounding, with a maximum below `MAX_EFFECTIVE_BALANCE_PQ`.
+  --
   -- The validator is active, and its exit epoch is `FAR_FUTURE_EPOCH`.
   credentialAddress validator.withdrawalCredentials == request.sourceAddress &&
-    hasEth1WithdrawalCredential validator &&
-    isActiveValidator validator (getCurrentEpoch state) &&
+    (hasEth1WithdrawalCredential validator ||
+      .pq ≤ fork && hasCompoundingWithdrawalCredential validator &&
+        withdrawalMaxEffectiveBalance preset fork validator < preset.MAX_EFFECTIVE_BALANCE_PQ) &&
+    isActiveValidatorAtFork fork validator (getCurrentEpoch state) &&
     validator.exitEpoch == FAR_FUTURE_EPOCH
 
 /-- From Electra: the state in which a source validator exits to consolidate into a target. -/
@@ -184,7 +195,7 @@ def processConsolidationRequest (config : Config) (state : BeaconState preset fo
     unless hasCompoundingWithdrawalCredential target do return state
     -- Both are active in the current epoch, and the exit epoch of each is `FAR_FUTURE_EPOCH`.
     let epoch := getCurrentEpoch state
-    unless isActiveValidator source epoch && isActiveValidator target epoch do return state
+    unless isActiveValidatorAtFork fork source epoch && isActiveValidatorAtFork fork target epoch do return state
     unless source.exitEpoch == FAR_FUTURE_EPOCH && target.exitEpoch == FAR_FUTURE_EPOCH do
       return state
     -- The source has been active for `SHARD_COMMITTEE_PERIOD` epochs at least.
@@ -217,6 +228,10 @@ def passPendingConsolidations (nextEpoch : Epoch) (state : BeaconState preset fo
     let moved := min balance source.effectiveBalance
     let state ← liftAccessor (decreaseBalance state consolidation.sourceIndex moved)
     let state ← liftAccessor (increaseBalance state consolidation.targetIndex moved)
+    -- From PQ a target without a seat also gains effective balance, as spec 42111688b says.
+    let state ← if pq : .pq ≤ fork then
+        liftAccessor (increaseFrozenEffectiveBalance state pq consolidation.targetIndex moved)
+      else pure state
     let (state, read) ← passPendingConsolidations nextEpoch state rest
     return (state, read + 1)
 

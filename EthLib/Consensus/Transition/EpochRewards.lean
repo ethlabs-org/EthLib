@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Participation
+public import EthLib.Consensus.Reserve
 public import EthLib.Consensus.Transition.EpochJustification
 
 /-!
@@ -30,6 +31,8 @@ A validator that missed the source or the target pays its weight of the base rew
 
 A missed target also costs a penalty that grows with the inactivity score.
 
+From PQ a reserve validator also earns each flag's reward of an attester, less a share.
+
 A 64-bit overflow or underflow is an error, and so is a division by zero.
 -/
 
@@ -57,10 +60,10 @@ def isInInactivityLeak (state : BeaconState preset fork) : Except TransitionErro
   return preset.MIN_EPOCHS_TO_INACTIVITY_PENALTY < (← getFinalityDelay state)
 
 /-- Whether a validator earns rewards and penalties for the previous epoch. -/
-def isEligibleValidator (previousEpoch : Epoch) (validator : Validator) :
+def isEligibleValidator (fork : Base.Fork) (previousEpoch : Epoch) (validator : Validator) :
     Except TransitionError Bool :=
   -- A validator active in the previous epoch `p` is eligible.
-  if isActiveValidator validator previousEpoch then pure true
+  if isActiveValidatorAtFork fork validator previousEpoch then pure true
   -- So is a slashed one with `p + 1` below its withdrawable epoch.
   else if validator.slashed then do
     return (← liftAccessor (liftArith (addChecked previousEpoch 1))) < validator.withdrawableEpoch
@@ -71,9 +74,23 @@ def isEligibleValidator (previousEpoch : Epoch) (validator : Validator) :
 An eligible validator at a position of `2^64` or more has no validator index, an overflow. -/
 def getEligibleValidatorIndices (state : BeaconState preset fork) :
     Except TransitionError (List ValidatorIndex) :=
+  -- From PQ, the attesting set of the previous epoch, and the slashed validators not yet
+  -- withdrawable, as PQ `get_eligible_validator_indices` at spec 488ade24c reads them.
+  if .pq ≤ fork then
+    let previous := getPreviousEpoch state
+    let attesting :=
+      markIndices state.validators.data.size (getActiveValidatorIndices state previous)
+    state.validators.data.toList.zipIdx.filterMapM fun (validator, position) => do
+      let eligible ← if attesting.getD position false then pure true
+        else if validator.slashed then do
+          pure ((← liftAccessor (liftArith (addChecked previous 1))) < validator.withdrawableEpoch)
+        else pure false
+      if eligible then return some (← liftAccessor (liftArith (ofNatChecked position)))
+      else return none
+  else
   -- The positions of the eligible validators in the registry, in increasing order.
   state.validators.data.toList.zipIdx.filterMapM fun (validator, position) => do
-    if ← isEligibleValidator (getPreviousEpoch state) validator then
+    if ← isEligibleValidator fork (getPreviousEpoch state) validator then
       return some (← liftAccessor (liftArith (ofNatChecked position)))
     else return none
 
@@ -313,7 +330,7 @@ def addFlagDelta (state : BeaconState preset fork)
 /-- From Altair: the rewards and penalties of each validator for one participation flag.
 
 The flag is the one that the votes of the previous epoch set. -/
-def getFlagIndexDeltas (state : BeaconState preset fork) (altair : .altair ≤ fork)
+def getFlagIndexDeltas (config : Config) (state : BeaconState preset fork) (altair : .altair ≤ fork)
     (flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length) :
     Except TransitionError (Array Gwei × Array Gwei) := do
   let size := state.validators.data.size
@@ -322,11 +339,15 @@ def getFlagIndexDeltas (state : BeaconState preset fork) (altair : .altair ≤ f
     flagIndex.val.toUInt64 (getPreviousEpoch state))
   let participatingBalance ← liftAccessor (getTotalBalance state participating)
   let total ← liftAccessor (getTotalActiveBalance state)
+  -- From PQ the base reward reads the active and reserve balances together.
+  --
+  -- The share that set the flag stays over the active balance alone.
+  let baseTotal ← liftAccessor (getBaseRewardTotal config state)
   let increment := preset.EFFECTIVE_BALANCE_INCREMENT
   let zeros : Array Gwei := Array.replicate size 0
   -- Each eligible validator gets its reward or its penalty, with balances in whole increments.
   (← getEligibleValidatorIndices state).foldlM
-    (addFlagDelta state flagIndex (markIndices size participating) total
+    (addFlagDelta state flagIndex (markIndices size participating) baseTotal
       (participatingBalance / increment) (total / increment)) (zeros, zeros)
 
 /-- The sums of four lists of deltas, index by index, from left to right. -/
@@ -379,10 +400,56 @@ def processRewardsAndPenalties (config : Config) (state : BeaconState preset for
   -- From Altair the deltas of each flag, then those of inactivity, are applied in turn.
   else if altair : .altair ≤ fork then do
     let flagDeltas ← (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).mapM
-      (getFlagIndexDeltas state altair)
+      (getFlagIndexDeltas config state altair)
     let inactivityDeltas ← getInactivityPenaltyDeltas config state
     (flagDeltas ++ [inactivityDeltas]).foldlM applyAllDeltas state
   -- Before Altair the deltas of each kind of vote are summed, then applied once.
   else do applyAllDeltas state (← getAttestationDeltas config state (Nat.lt_of_not_le altair))
+
+/-- From PQ: the reward of a reserve validator, the sum over the flags of an attester's reward.
+
+Each flag's reward rounds down on its own, as `process_reserve_rewards` computes it. -/
+def reserveFlagReward (base : Gwei) (participatingIncrements : List Gwei)
+    (activeIncrements : Gwei) : Except TransitionError Gwei := liftAccessor (liftArith do
+  let denominator ← mulChecked activeIncrements WEIGHT_DENOMINATOR
+  -- `floor(b * w * P / (N * WEIGHT_DENOMINATOR))` for each flag weight `w` and its increments `P`.
+  (PARTICIPATION_FLAG_WEIGHTS.zip participatingIncrements).foldlM (init := 0)
+    fun reward (weight, increments) => do
+      addChecked reward (← divChecked (← mulChecked (← mulChecked base weight) increments)
+        denominator))
+
+/-- From PQ: the state after the rewards of the reserve, as PQ `process_reserve_rewards`.
+
+The genesis epoch and a leak pay nothing, and a slashed reserve validator is paid nothing.
+
+Each other reserve validator of the previous epoch earns its flag rewards, less
+`1 / RESERVE_REWARD_QUOTIENT` of them. -/
+def processReserveRewards (config : Config) (state : BeaconState preset fork)
+    (pq : .pq ≤ fork) : Except TransitionError (BeaconState preset fork) := do
+  -- The genesis epoch and a leak pay no reserve reward.
+  if getCurrentEpoch state = GENESIS_EPOCH then return state
+  if ← isInInactivityLeak state then return state
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  let previous := getPreviousEpoch state
+  let increment := preset.EFFECTIVE_BALANCE_INCREMENT
+  -- The flags count increments of the active balance only.
+  let activeIncrements := (← liftAccessor (getTotalActiveBalance state)) / increment
+  -- The base reward follows the curve over the active set and the reserve together.
+  let curveTotal ← liftAccessor (getBaseRewardTotal config state)
+  -- The whole increments of each flag's participating balance, at least one increment.
+  let participatingIncrements ← (List.range PARTICIPATION_FLAG_WEIGHTS.length).mapM
+    fun flagIndex => do
+      let participating ← liftAccessor (getUnslashedParticipatingIndices state altair
+        flagIndex.toUInt64 previous)
+      return (← liftAccessor (getTotalBalance state participating)) / increment
+  -- Each reserve validator of the previous epoch, by increasing index.
+  (← liftAccessor (getReserveValidatorIndices state previous)).foldlM
+    (init := state) fun state index => do
+      -- A slashed validator is paid nothing.
+      if (← liftAccessor (getValidator state index)).slashed then return state
+      let base ← liftAccessor (getBaseReward state curveTotal index)
+      let reward ← reserveFlagReward base participatingIncrements activeIncrements
+      let share ← liftAccessor (liftArith (divChecked reward config.RESERVE_REWARD_QUOTIENT))
+      liftAccessor (increaseBalance state index (reward - share))
 
 end EthLib.Consensus

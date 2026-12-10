@@ -9,6 +9,8 @@ import EthLib.Consensus.Proofs.Transition.EpochPending
 import EthLib.Consensus.Proofs.Transition.ForkBoundary
 import EthLib.Consensus.Proofs.Transition.Invariants
 import EthLib.Consensus.Proofs.Transition.Operations
+import EthLib.Consensus.Proofs.Transition.PqDeposits
+import EthLib.Consensus.Proofs.Transition.PqRegistrations
 import EthLib.Consensus.Proofs.Transition.ParentPayload
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.Requests
@@ -153,7 +155,7 @@ private theorem Kept.slash {i : ValidatorIndex} {whistleblower : Option Validato
   rw [run.result_writes]
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-private theorem Kept.proposerSlashing {slashing : ProposerSlashing}
+private theorem Kept.proposerSlashing {slashing : ProposerSlashing fork}
     (ok : processProposerSlashing config checks s slashing = .ok t) : Kept s t := by
   have slashed := slashValidator_of_processProposerSlashing ok
   exact Kept.slash slashed
@@ -200,7 +202,7 @@ private theorem Kept.withdrawalRequest {electra : .pectra ≤ fork} {request : W
 
 private theorem Kept.depositRequest {electra : .pectra ≤ fork} {request : DepositRequest}
     (ok : processDepositRequest s electra request = .ok t) : Kept s t := by
-  obtain ⟨-, -, -, _, _, rfl⟩ := processDepositRequest_ok ok
+  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields ok
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 private theorem Kept.excess {electra : .pectra ≤ fork} {index : ValidatorIndex}
@@ -210,7 +212,9 @@ private theorem Kept.excess {electra : .pectra ≤ fork} {index : ValidatorIndex
 
 private theorem Kept.compounding {electra : .pectra ≤ fork} {index : ValidatorIndex}
     (ok : switchToCompoundingValidator s electra index = .ok t) : Kept s t := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps ok
+  rcases switchToCompoundingValidator_run_or_credentials ok with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr => exact Kept.setValidator rWrite
   exact (Kept.setValidator run.switchedOk).trans (Kept.excess run.queuedOk)
 
 private theorem Kept.withdrawals {capella : .shapella ≤ fork}
@@ -260,10 +264,15 @@ private theorem listed_deposit {before : fork < .hegota} {deposit : Deposit}
   · exact start
   · have grown := listed_add added start
     exact grown
-  · rcases applyPendingDeposit_cases pending with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  · rcases applyPendingDeposit_cases pending with rfl | ⟨_, raised⟩ |
+      ⟨_, _, added, rfl | registered⟩
     · exact start
     · exact (Kept.increase raised).listed start
     · exact listed_add added start
+    -- From PQ the registration writes only the registrations.
+    · obtain ⟨_, _, _, rfl⟩ := registered
+      have grown := listed_add added start
+      exact grown
 
 /-- An attestation keeps the facts.
 
@@ -341,30 +350,81 @@ private theorem listed_executionRequests {body : BeaconBlockBody preset fork}
     (Kept.foldlM (fun _ _ _ => Kept.withdrawalRequest) withdrawals).listed <|
     (Kept.foldlM (fun _ _ _ => Kept.depositRequest) deposits).listed listed
 
+/-- From Gloas, the payload of the parent keeps a relation that each of its steps keeps.
+
+Each step other than a consolidation request keeps the registry size and the lists.
+
+From PQ the preregistrations and the voluntary exit requests of the payload run last. -/
+private theorem parentPayload_rel (R : BeaconState preset fork → BeaconState preset fork → Prop)
+    (refl : ∀ a, R a a) (trans : ∀ {a b c}, R a b → R b c → R a c)
+    (kept : ∀ {a b}, Kept a b → R a b)
+    (consolidation : ∀ {a b} {electra : .pectra ≤ fork} {request : ConsolidationRequest},
+      processConsolidationRequest config a electra request = .ok b → R a b)
+    {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
+    (ok : processParentExecutionPayload config checks s gloas body = .ok t) : R s t := by
+  have fold {α : Type} {step : BeaconState preset fork → α → Except TransitionError _}
+      (each : ∀ a x b, step a x = .ok b → R a b) {items : List α} {a b : BeaconState preset fork}
+      (computed : items.foldlM step a = .ok b) : R a b :=
+    foldlM_ok_rel R refl trans each computed
+  -- The requests from the payment of the builder to the builder exits, common to both forms.
+  have common {settled deposited withdrawn consolidated builderDeposited exited :
+      BeaconState preset fork} {requests : ExecutionRequests preset fork}
+      (settledOk : settleParentPayment s gloas = .ok settled)
+      (depositsOk : requests.deposits.data.toList.foldlM
+        (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited)
+      (withdrawalsOk : requests.withdrawals.data.toList.foldlM
+        (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
+        .ok withdrawn)
+      (consolidationsOk : requests.consolidations.data.toList.foldlM
+        (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
+        .ok consolidated)
+      (buildersOk : (requests.builderDeposits gloas).data.toList.foldlM
+        (processBuilderDepositRequest config checks · gloas ·) consolidated = .ok builderDeposited)
+      (exitsOk : (requests.builderExits gloas).data.toList.foldlM
+        (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited) :
+      R s exited := by
+    have first : Kept s settled := by
+      rw [settleParentPayment_eq settledOk]
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    exact trans (kept first) <|
+      trans (fold (fun _ _ _ ok => kept (Kept.depositRequest ok)) depositsOk) <|
+      trans (fold (fun _ _ _ ok => kept (Kept.withdrawalRequest ok)) withdrawalsOk) <|
+      trans (fold (fun _ _ _ ok => consolidation ok) consolidationsOk) <|
+      trans (fold (fun _ _ _ ok => kept (by
+        obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq ok
+        exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)) buildersOk) <|
+      fold (fun _ _ _ ok => kept (by
+        obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
+        exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)) exitsOk
+  rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
+    ⟨-, -, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, -, -, rfl⟩ | ⟨-, pq, applied⟩
+  · exact refl _
+  · exact trans (common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk)
+      (kept ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
+  · obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, preregisteredOk, requestedOk, -, rfl⟩ :=
+      applyParentExecutionPayload_ok_of_pq pq applied
+    refine trans (common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk) <|
+      trans (fold (fun _ _ _ ok => kept ?_) preregisteredOk) <|
+      trans (fold (fun _ _ _ ok => kept ?_) requestedOk)
+        (kept ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
+    · -- A preregistration writes only the list of preregistrations.
+      obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · -- An exit request keeps the state or starts an exit.
+      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exit⟩
+      · exact Kept.refl _
+      · exact Kept.exit exit
+
 /-- From Gloas, the payload of the parent keeps the facts. -/
 private theorem listed_parentPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks s gloas body = .ok t)
-    (listed : Listed s) : Listed t := by
-  rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
-  · exact listed
-  have settled : Kept s settled := by
-    rw [settleParentPayment_eq settledOk]
-    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  have requested := listed_foldlM (fun _ _ _ ok => listed_consolidationRequest ok)
-    consolidationsOk <|
-    (Kept.foldlM (fun _ _ _ => Kept.withdrawalRequest) withdrawalsOk).listed <|
-    (Kept.foldlM (fun _ _ _ => Kept.depositRequest) depositsOk).listed (settled.listed listed)
-  have builders := Kept.foldlM (fun _ _ _ ok => by
-    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq ok
-    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩) buildersOk
-  have exits := Kept.foldlM (fun _ _ _ ok => by
-    obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
-    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩) exitsOk
-  have tail : Kept _ _ := (builders.trans exits).trans ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  exact tail.listed requested
+    (listed : Listed s) : Listed t :=
+  parentPayload_rel (fun a b => Listed a → Listed b) (fun _ => id)
+    (fun one two held => two (one held)) (fun kept => kept.listed)
+    (fun ok => listed_consolidationRequest ok) ok listed
 
 /-- A block keeps the facts on the flags, the scores and the queue. -/
 private theorem processBlock_listed {block : BeaconBlock preset fork}
@@ -466,25 +526,9 @@ private theorem kept_executionRequests {body : BeaconBlockBody preset fork}
 /-- From Gloas, the payload of the parent keeps the history, the carry and the scores. -/
 private theorem kept_parentPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
-    (ok : processParentExecutionPayload config checks s gloas body = .ok t) : BlockKept s t := by
-  rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
-  · exact BlockKept.refl _
-  have settled : BlockKept s settled := by
-    rw [settleParentPayment_eq settledOk]
-    exact BlockKept.of_eq
-  have builders := BlockKept.foldlM (fun _ _ _ ok => by
-    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq ok
-    exact BlockKept.of_eq) buildersOk
-  have exits := BlockKept.foldlM (fun _ _ _ ok => by
-    obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
-    exact BlockKept.of_eq) exitsOk
-  exact (((((settled.trans (BlockKept.foldlM (fun _ _ _ ok => (Kept.depositRequest ok).kept)
-    depositsOk)).trans
-    (BlockKept.foldlM (fun _ _ _ ok => (Kept.withdrawalRequest ok).kept) withdrawalsOk)).trans
-    (BlockKept.foldlM (fun _ _ _ => kept_consolidationRequest) consolidationsOk)).trans
-    builders).trans exits).trans BlockKept.of_eq
+    (ok : processParentExecutionPayload config checks s gloas body = .ok t) : BlockKept s t :=
+  parentPayload_rel BlockKept BlockKept.refl (fun one two => one.trans two) Kept.kept
+    (fun ok => kept_consolidationRequest ok) ok
 
 /-- An attestation keeps the history, the carry and the scores.
 
@@ -536,10 +580,14 @@ private theorem kept_deposit {before : fork < .hegota} {deposit : Deposit}
   · exact start
   · exact start.trans BlockKept.of_eq
   · exact start.trans ((kept_addValidator added).trans BlockKept.of_eq)
-  · rcases applyPendingDeposit_cases pending with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  · rcases applyPendingDeposit_cases pending with rfl | ⟨_, raised⟩ |
+      ⟨_, _, added, rfl | registered⟩
     · exact start
     · exact start.trans (Kept.increase raised).kept
     · exact start.trans (kept_addValidator added)
+    -- From PQ the registration writes only the registrations.
+    · obtain ⟨_, _, _, rfl⟩ := registered
+      exact start.trans ((kept_addValidator added).trans BlockKept.of_eq)
 
 /-- A block keeps the history, the deposit carry and the inactivity scores at their positions.
 
@@ -584,18 +632,18 @@ end Steps
 
 /-- A block keeps the shape of the state.
 
-The activation balance must be at most the cap of compounding credentials.
+The preset caps must be in order (`CapOrder`).
 
 Then a switch to compounding credentials never lowers a cap. -/
 theorem processBlock_shaped {fork : Fork} {engine : ExecutionEngine preset fork}
     {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
-    (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+    (caps : CapOrder preset)
     (computed : processBlock config checks engine state block = .ok after)
     (shaped : Shaped state) : Shaped after := by
   have listed := processBlock_listed computed
     ⟨shaped.participationMatches, shaped.inactivityScoresMatch, shaped.inside⟩
   exact ⟨(frame_processBlock computed).balancesMatch shaped.balancesMatch, listed.1, listed.2.1,
-    processBlock_capped compounding computed shaped.capped, listed.2.2⟩
+    processBlock_capped caps computed shaped.capped, listed.2.2⟩
 
 /-- A run of slots across the forks keeps the shape, with the upgrades on the way. -/
 private theorem advanceSlotsAcross_shaped
@@ -632,7 +680,7 @@ theorem stateTransitionAcross_shaped {fork : Fork} {engine : ExecutionEngine pre
   simp only [processSlotsAcross, bind_ok_iff, ensure_ok_iff] at slotsOk
   obtain ⟨_, _, advancedOk⟩ := slotsOk
   obtain ⟨run, rfl⟩ := applySignedBlock_steps applied
-  exact processBlock_shaped caps.compounding run.processedOk
+  exact processBlock_shaped caps run.processedOk
     (advanceSlotsAcross_shaped caps advancedOk shaped)
 
 end EthLib.Consensus

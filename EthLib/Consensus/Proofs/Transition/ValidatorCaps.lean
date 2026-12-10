@@ -5,11 +5,13 @@ public import EthLib.Consensus.Proofs.Transition.ValidatorStep
 /-!
 # Validator effective-balance caps
 
-Each validator's effective balance is at most the cap of its withdrawal credentials.
+Each validator's effective balance is at most its bound, `capBoundAt`.
+
+Before PQ the bound is the cap of its withdrawal credentials.
+
+From PQ, with compounding credentials, it is the cap or `MAX_EFFECTIVE_BALANCE_ELECTRA`, if larger.
 
 Genesis gives it, and every step keeps it.
-
-An epoch and a slot keep it at every fork.
 -/
 
 @[expose] public section
@@ -34,129 +36,151 @@ theorem Run.compounding_of_exit_assigned {x y : ForkedBeaconState preset}
   obtain ⟨w, read, _⟩ := kept.monotone i v found
   exact ⟨w, read, (kept.frozen i v w found read assigned).2⟩
 
-/-- Each validator reached from genesis has an effective balance at most its cap.
+/-- Each validator reached from genesis has an effective balance at most its bound. -/
+theorem Run.effectiveBalance_le_capBoundAt {g x : ForkedBeaconState preset}
+    (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
+    (caps : CapOrder preset) :
+    ∀ v ∈ x.state.validators.data, v.effectiveBalance ≤ capBoundAt preset x.fork v :=
+  (CapStep.run run caps).1.capped
+    (fun v member => UInt64.le_trans (genesis.effectiveBalance_capped v member)
+      (withdrawalMaxEffectiveBalance_le_capBoundAt v))
 
-The preset caps are assumed in order.
+/-- Each validator reached from genesis has an effective balance at most the fork's largest cap.
 
-`MAX_EFFECTIVE_BALANCE` is at most `MIN_ACTIVATION_BALANCE`.
-
-`MIN_ACTIVATION_BALANCE` is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
--/
+The preset caps are assumed in order (`CapOrder`). -/
 theorem Run.effectiveBalance_capped {g x : ForkedBeaconState preset}
     (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
     (caps : CapOrder preset) :
+    ∀ v ∈ x.state.validators.data, v.effectiveBalance ≤ capMaxAt preset x.fork :=
+  fun v member => UInt64.le_trans (run.effectiveBalance_le_capBoundAt genesis caps v member)
+    (capBoundAt_le_capMaxAt caps x.fork v)
+
+/-- Before PQ, each validator reached from genesis has an effective balance at most its cap. -/
+theorem Run.effectiveBalance_capped_of_lt_pq {g x : ForkedBeaconState preset}
+    (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
+    (caps : CapOrder preset) (early : x.fork < .pq) :
     ∀ v ∈ x.state.validators.data,
       v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset x.fork v :=
-  (CapStep.run run caps).1.capped genesis.effectiveBalance_capped
+  fun v member => capBoundAt_of_lt_pq early v ▸
+    run.effectiveBalance_le_capBoundAt genesis caps v member
 
-/-- An existing validator's cap cannot decrease along a run. -/
+/-- An existing validator's bound cannot decrease along a run, across the PQ upgrade too. -/
 theorem Run.validatorCap_mono {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
     (caps : CapOrder preset)
     (i : Nat) (v : Validator)
     (found : x.state.validators.data[i]? = some v) :
     ∃ w, y.state.validators.data[i]? = some w ∧
-      withdrawalMaxEffectiveBalance preset x.fork v ≤
-        withdrawalMaxEffectiveBalance preset y.fork w :=
+      capBoundAt preset x.fork v ≤ capBoundAt preset y.fork w :=
   (CapStep.run run caps).1.monotone i v found
 
-/-- The cap at an existing index cannot decrease during an epoch. -/
+/-- From PQ, an existing validator's cap cannot decrease along a run.
+
+The cap of a compounding validator is its stored maximum, which only rises. -/
+theorem Run.withdrawalMax_mono_of_pq {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (caps : CapOrder preset) (start : .pq ≤ x.fork)
+    (i : Nat) (v : Validator)
+    (found : x.state.validators.data[i]? = some v) :
+    ∃ w, y.state.validators.data[i]? = some w ∧
+      withdrawalMaxEffectiveBalance preset x.fork v ≤
+        withdrawalMaxEffectiveBalance preset y.fork w :=
+  (CapStep.run run caps).1.stored start i v found
+
+/-- The bound at an existing index cannot decrease during an epoch. -/
 theorem processEpoch_validatorCap_mono {f : Fork} {s t : BeaconState preset f}
     (ok : processEpoch config checks s = .ok t)
     (i : Nat) (v : Validator) (found : s.validators.data[i]? = some v) :
     ∃ w, t.validators.data[i]? = some w ∧
-      withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f w :=
+      capBoundAt preset f v ≤ capBoundAt preset f w :=
   (CapStep.epoch ok).1.monotone i v found
 
-/-- The cap at an existing index cannot decrease in a proposer slashing. -/
+/-- The bound at an existing index cannot decrease in a proposer slashing. -/
 theorem processProposerSlashing_validatorCap_mono {f : Fork} {s t : BeaconState preset f}
-    {slashing : ProposerSlashing}
+    {slashing : ProposerSlashing f}
     (ok : processProposerSlashing config checks s slashing = .ok t)
     (i : Nat) (v : Validator) (found : s.validators.data[i]? = some v) :
     ∃ w, t.validators.data[i]? = some w ∧
-      withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f w :=
+      capBoundAt preset f v ≤ capBoundAt preset f w :=
   (CapStep.proposerSlashing ok).1.monotone i v found
 
-/-- The cap at an existing index cannot decrease in an attester slashing. -/
+/-- The bound at an existing index cannot decrease in an attester slashing. -/
 theorem processAttesterSlashing_validatorCap_mono {f : Fork} {s t : BeaconState preset f}
     {slashing : AttesterSlashing preset f}
     (ok : processAttesterSlashing config checks s slashing = .ok t)
     (i : Nat) (v : Validator) (found : s.validators.data[i]? = some v) :
     ∃ w, t.validators.data[i]? = some w ∧
-      withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f w :=
+      capBoundAt preset f v ≤ capBoundAt preset f w :=
   (CapStep.attesterSlashing ok).1.monotone i v found
 
-/-- The cap at an existing index cannot decrease in a deposit. -/
+/-- The bound at an existing index cannot decrease in a deposit. -/
 theorem processDeposit_validatorCap_mono {f : Fork} {s t : BeaconState preset f}
     {before : f < .hegota} {deposit : Deposit}
     (ok : processDeposit config checks before s deposit = .ok t)
     (i : Nat) (v : Validator) (found : s.validators.data[i]? = some v) :
     ∃ w, t.validators.data[i]? = some w ∧
-      withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f w :=
+      capBoundAt preset f v ≤ capBoundAt preset f w :=
   (CapStep.processDeposit ok).1.monotone i v found
 
-/-- The cap at an existing index cannot decrease in a voluntary exit. -/
+/-- The bound at an existing index cannot decrease in a voluntary exit. -/
 theorem processVoluntaryExit_validatorCap_mono {f : Fork} {s t : BeaconState preset f}
     {signed : SignedVoluntaryExit}
     (ok : processVoluntaryExit config checks s signed = .ok t)
     (i : Nat) (v : Validator) (found : s.validators.data[i]? = some v) :
     ∃ w, t.validators.data[i]? = some w ∧
-      withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f w :=
+      capBoundAt preset f v ≤ capBoundAt preset f w :=
   (CapStep.exit (processVoluntaryExit_initiates ok)).1.monotone i v found
 
-/-- The cap at an existing index cannot decrease in a change of BLS credentials. -/
+/-- The bound at an existing index cannot decrease in a change of BLS credentials. -/
 theorem processBlsToExecutionChange_validatorCap_mono {f : Fork} {s t : BeaconState preset f}
     {signed : SignedBLSToExecutionChange}
     (ok : processBlsToExecutionChange config checks s signed = .ok t)
     (i : Nat) (v : Validator) (found : s.validators.data[i]? = some v) :
     ∃ w, t.validators.data[i]? = some w ∧
-      withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f w :=
+      capBoundAt preset f v ≤ capBoundAt preset f w :=
   (CapStep.blsChange ok).1.monotone i v found
 
-/-- The cap at an existing index cannot decrease in a withdrawal request. -/
+/-- The bound at an existing index cannot decrease in a withdrawal request. -/
 theorem processWithdrawalRequest_validatorCap_mono {f : Fork} {s t : BeaconState preset f}
     {electra : .pectra ≤ f} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t)
     (i : Nat) (v : Validator) (found : s.validators.data[i]? = some v) :
     ∃ w, t.validators.data[i]? = some w ∧
-      withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f w :=
+      capBoundAt preset f v ≤ capBoundAt preset f w :=
   (CapStep.withdrawalRequest ok).1.monotone i v found
 
-/-- The cap at an existing index cannot decrease in a consolidation request.
+/-- The bound at an existing index cannot decrease in a consolidation request.
 
-This needs `MIN_ACTIVATION_BALANCE` to be at most `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
+The preset caps are assumed in order (`CapOrder`). -/
 theorem processConsolidationRequest_validatorCap_mono {f : Fork} {s t : BeaconState preset f}
     {electra : .pectra ≤ f} {request : ConsolidationRequest}
-    (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+    (caps : CapOrder preset)
     (ok : processConsolidationRequest config s electra request = .ok t)
     (i : Nat) (v : Validator) (found : s.validators.data[i]? = some v) :
     ∃ w, t.validators.data[i]? = some w ∧
-      withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f w :=
-  (CapStep.consolidationRequest compounding ok).1.monotone i v found
+      capBoundAt preset f v ≤ capBoundAt preset f w :=
+  (CapStep.consolidationRequest caps ok).1.monotone i v found
 
-/-- One epoch keeps each effective balance at most the largest one of its validator. -/
+/-- One epoch keeps each effective balance at most its bound. -/
 theorem processEpoch_capped {f : Fork} {s t : BeaconState preset f}
     (ok : processEpoch config checks s = .ok t) (capped : EffectiveBalancesCapped s) :
     EffectiveBalancesCapped t :=
   (CapStep.epoch ok).1.capped capped
 
-/-- One slot keeps each effective balance at most the largest one of its validator. -/
+/-- One slot keeps each effective balance at most its bound. -/
 theorem advanceSlot_capped {f : Fork} {s t : BeaconState preset f}
     (ok : advanceSlot config checks s = .ok t) (capped : EffectiveBalancesCapped s) :
     EffectiveBalancesCapped t :=
   (CapStep.slot ok).1.capped capped
 
-/-- A block keeps each effective balance at most the largest one of its validator, at every fork.
+/-- A block keeps each effective balance at most its bound, at every fork.
 
-The activation balance must be at most the cap of compounding credentials.
-
-Then a switch to compounding credentials never lowers a cap. -/
+The preset caps are assumed in order (`CapOrder`), so a switch to compounding keeps the bound. -/
 theorem processBlock_capped {f : Fork} {s t : BeaconState preset f}
     {engine : ExecutionEngine preset f} {block : BeaconBlock preset f}
-    (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+    (caps : CapOrder preset)
     (ok : processBlock config checks engine s block = .ok t) (capped : EffectiveBalancesCapped s) :
     EffectiveBalancesCapped t :=
-  (CapStep.block compounding ok).1.capped capped
+  (CapStep.block caps ok).1.capped capped
 
 /-- The upgrade to the next fork keeps each effective balance at most the cap of its validator.
 
@@ -170,27 +194,24 @@ theorem upgradeNext_capped {s : ForkedBeaconState preset}
     (caps : CapOrder preset)
     (ok : upgradeNext config checks s = .ok t) (capped : EffectiveBalancesCapped s.state) :
     EffectiveBalancesCapped t.val.state :=
-  (CapStep.upgrade caps ok).1.capped capped
+  CapStep.upgrade_capped caps ok capped
 
 /-- The epoch prefix before payments preserves effective-balance caps. -/
 theorem capped_epochBeforePayments
     {fork : Fork} {s t : BeaconState preset fork}
     (ok : epochBeforePayments config checks s = .ok t)
-    (capped : ∀ v ∈ s.validators.data,
-      v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork v) :
-    ∀ v ∈ t.validators.data,
-      v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork v := by
+    (capped : EffectiveBalancesCapped s) : EffectiveBalancesCapped t := by
   rw [epochBeforePayments_eq_run] at ok
   exact (CapStep.epochTrace (EpochTrace.run_ok_iff.mp ok)).capped capped
 
-/-- The cap at an existing index cannot decrease during a block. -/
+/-- The bound at an existing index cannot decrease during a block. -/
 theorem processBlock_validatorCap_mono {f : Fork} {s t : BeaconState preset f}
     {engine : ExecutionEngine preset f} {block : BeaconBlock preset f}
-    (order : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+    (caps : CapOrder preset)
     (ok : processBlock config checks engine s block = .ok t)
     (i : Nat) (v : Validator) (found : s.validators.data[i]? = some v) :
     ∃ w, t.validators.data[i]? = some w ∧
-      withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f w :=
-  (CapStep.block order ok).1.monotone i v found
+      capBoundAt preset f v ≤ capBoundAt preset f w :=
+  (CapStep.block caps ok).1.monotone i v found
 
 end EthLib.Consensus

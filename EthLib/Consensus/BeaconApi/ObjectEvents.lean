@@ -70,7 +70,7 @@ inductive ObjectEvent (preset : Preset) (fork : Fork) where
   /-- From Capella: a change of credentials that passed gossip. -/
   | blsToExecutionChange (capella : .shapella ≤ fork) (signed : SignedBLSToExecutionChange)
   /-- A proposer slashing that passed gossip. -/
-  | proposerSlashing (slashing : ProposerSlashing)
+  | proposerSlashing (slashing : ProposerSlashing fork)
   /-- An attester slashing that passed gossip. -/
   | attesterSlashing (slashing : AttesterSlashing preset fork)
   /-- From Altair: a sync contribution that passed gossip. -/
@@ -89,9 +89,10 @@ inductive ObjectEvent (preset : Preset) (fork : Fork) where
   | executionPayloadBid (gloas : .glamsterdam ≤ fork)
     (signed : SignedExecutionPayloadBid preset fork)
   /-- From Gloas: a payload vote that passed gossip. -/
-  | payloadAttestationMessage (gloas : .glamsterdam ≤ fork) (message : PayloadAttestationMessage)
+  | payloadAttestationMessage (gloas : .glamsterdam ≤ fork)
+    (message : PayloadAttestationMessage fork)
   /-- From Gloas: proposer preferences that passed gossip. -/
-  | proposerPreferences (gloas : .glamsterdam ≤ fork) (signed : SignedProposerPreferences)
+  | proposerPreferences (gloas : .glamsterdam ≤ fork) (signed : SignedProposerPreferences fork)
 
 namespace ObjectEvent
 

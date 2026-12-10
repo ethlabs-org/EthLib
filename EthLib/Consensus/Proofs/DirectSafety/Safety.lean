@@ -370,11 +370,13 @@ theorem QuorumCall.cached_frame {g y : ForkedBeaconState preset}
     funext indices
     unfold keysAt
     rw [validators]
+  -- Caching the slot writes neither the registry nor, from PQ, the attester records.
   have indices : getActiveValidatorIndices call.cached =
       getActiveValidatorIndices call.before.state := by
+    obtain ⟨_, cachedEq⟩ := processSlot_ok call.cachedOk
     funext epoch
-    unfold getActiveValidatorIndices
-    rw [validators]
+    rw [cachedEq]
+    rfl
   have active : activeKeys call.cached = activeKeys call.before.state := by
     unfold activeKeys
     rw [keys, indices, sameEpoch]
@@ -723,8 +725,8 @@ theorem checked_of_slashingEvidence {g a : ForkedBeaconState preset}
   | block engine signed due applied =>
     rcases evidence with ⟨slashing, included, v, found, rfl⟩ |
       ⟨slashing, included, i, named, v, found, rfl⟩
-    · obtain ⟨c, same, conflict⟩ := Run.headerCheck_of_proposerSlashing member included found
-      exact .inr ⟨c, same ▸ conflict⟩
+    · obtain ⟨c, _, conflict⟩ := Run.headerCheck_of_proposerSlashing member included found
+      exact .inr ⟨c, conflict⟩
     · obtain ⟨one, two, first, second, conflict⟩ :=
         Run.attestationChecks_of_attesterSlashing member included named found
       exact .inl ⟨one, two, by rw [first, second]; exact conflict⟩

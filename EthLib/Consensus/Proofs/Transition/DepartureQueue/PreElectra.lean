@@ -1,6 +1,9 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.DepartureQueue.Charges
+-- `departure_charge_exit_assigned` keeps a charged exit assigned at every fork, and
+-- `departure_charge_exit_of_beforePq` keeps its epoch before PQ.
+import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Charges
 import EthLib.Consensus.Proofs.Transition.BlockStep
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
@@ -60,7 +63,8 @@ theorem departureCharges_run_indices {x y : ForkedBeaconState preset}
     intro i earlier j latest
     obtain ⟨one, oneMember, rfl⟩ := List.mem_map.mp earlier
     obtain ⟨two, twoMember, rfl⟩ := List.mem_map.mp latest
-    obtain ⟨v, found, assigned, _⟩ := pre.departure_charge_exit one oneMember
+    -- The charged exit stays assigned at every fork, so the step charges it no more.
+    obtain ⟨v, found, assigned⟩ := departure_charge_exit_assigned pre one oneMember
     have single := (Run.nil.snoc step).departure_charge_ne_of_assigned
       one.index v found assigned two (by simpa [Run.departureCharges] using twoMember)
     exact Ne.symm single
@@ -69,10 +73,19 @@ theorem departureCharges_run_indices {x y : ForkedBeaconState preset}
 def activeCount {fork : Fork} (s : BeaconState preset fork) : Nat :=
   (getActiveValidatorIndices s (getCurrentEpoch s)).length
 
-/-- At most every validator of the registry is active. -/
-theorem activeCount_le_size {fork : Fork} (s : BeaconState preset fork) :
-    activeCount s ≤ s.validators.data.size :=
-  (List.length_filterMap_le _ _).trans (by simp)
+/-- At most every validator of the registry is active.
+
+From PQ the active indices come from the attester records, so the records must fit the registry.
+-/
+theorem activeCount_le_size {fork : Fork} (s : BeaconState preset fork)
+    (records : ∀ pq : .pq ≤ fork, (getAttesterIndices s pq).length ≤ s.validators.data.size) :
+    activeCount s ≤ s.validators.data.size := by
+  unfold activeCount getActiveValidatorIndices
+  split
+  · rename_i pq
+    rw [List.length_mergeSort]
+    exact (List.length_filter_le _ _).trans (records pq)
+  · exact (List.length_filterMap_le _ _).trans (by simp)
 
 /-- The validator-count churn is bounded by the churn of any bound on the active count. -/
 theorem validatorChurnLimit_le_of_active {fork : Fork} (s : BeaconState preset fork)
@@ -88,9 +101,10 @@ theorem validatorChurnLimit_le_of_active {fork : Fork} (s : BeaconState preset f
 /-- The validator-count churn is bounded by the registry size, not just active entries. -/
 theorem validatorChurnLimit_le_cohortCap {fork : Fork} (s : BeaconState preset fork)
     {limit : UInt64} (limitOk : getValidatorChurnLimit config s = .ok limit)
-    (bound : Nat) (bounded : s.validators.data.size ≤ bound) :
+    (bound : Nat) (bounded : s.validators.data.size ≤ bound)
+    (records : ∀ pq : .pq ≤ fork, (getAttesterIndices s pq).length ≤ s.validators.data.size) :
     limit.toNat ≤ cohortCap config bound :=
-  validatorChurnLimit_le_of_active s limitOk bound ((activeCount_le_size s).trans bounded)
+  validatorChurnLimit_le_of_active s limitOk bound ((activeCount_le_size s records).trans bounded)
 
 /-- A finite pre-Electra exit is assigned only while its count cohort has room. -/
 private theorem exitQueue_count_room {fork : Fork} {s queued : BeaconState preset fork}
@@ -170,12 +184,15 @@ private theorem CountCohortStep.fold {f : Fork} {s t : BeaconState preset f} {α
   foldlM_ok_invariant (CountCohortStep config bound s)
     (fun _ _ _ previous computed => previous.trans (kept _ _ _ computed)) (.refl s bound) ok
 
-/-- A step that keeps the slot and activity keeps the number of active validators. -/
+/-- Before PQ, a step that keeps the slot and activity keeps the number of active validators.
+
+From PQ the active indices also read the replacement marks, which `ActiveStep` does not keep. -/
 private theorem activeCount_eq_of_activeStep {f : Fork} {s t : BeaconState preset f}
-    (step : ActiveStep s t) : activeCount t = activeCount s := by
+    (early : f < .pq) (step : ActiveStep s t) : activeCount t = activeCount s := by
   have epoch : getCurrentEpoch t = getCurrentEpoch s := by simp only [getCurrentEpoch, step.1]
   unfold activeCount
-  rw [epoch, step.2.getActiveValidatorIndices_eq (getCurrentEpoch_le_activityFixedEpoch s)]
+  rw [epoch, step.2.getActiveValidatorIndices_eq (getCurrentEpoch_le_activityFixedEpoch s)
+    early early]
 
 /-- A step that keeps activity, and keeps the cohorts bounded when its input count is bounded.
 
@@ -189,17 +206,19 @@ private theorem CountedStep.refl {f : Fork} (s : BeaconState preset f) (bound : 
   ⟨ActiveStep.refl s, fun _ => .refl s bound⟩
 
 private theorem CountedStep.trans {f : Fork} {s t u : BeaconState preset f} {bound : Nat}
-    (one : CountedStep config bound s t) (two : CountedStep config bound t u) :
+    (early : f < .pq) (one : CountedStep config bound s t) (two : CountedStep config bound t u) :
     CountedStep config bound s u :=
   ⟨one.1.trans two.1, fun counted => (one.2 counted).trans
-    (two.2 (by rw [activeCount_eq_of_activeStep one.1]; exact counted))⟩
+    (two.2 (by rw [activeCount_eq_of_activeStep early one.1]; exact counted))⟩
 
 private theorem CountedStep.fold {f : Fork} {s t : BeaconState preset f} {α ε : Type}
     {action : BeaconState preset f → α → Except ε (BeaconState preset f)} {items : List α}
-    {bound : Nat} (kept : ∀ a item b, action a item = .ok b → CountedStep config bound a b)
+    {bound : Nat} (early : f < .pq)
+    (kept : ∀ a item b, action a item = .ok b → CountedStep config bound a b)
     (ok : items.foldlM action s = .ok t) : CountedStep config bound s t :=
   foldlM_ok_invariant (CountedStep config bound s)
-    (fun _ _ _ previous computed => previous.trans (kept _ _ _ computed)) (.refl s bound) ok
+    (fun _ _ _ previous computed => previous.trans early (kept _ _ _ computed)) (.refl s bound)
+    ok
 
 private theorem CountedStep.of_validators {f : Fork} {s t : BeaconState preset f} (bound : Nat)
     (same : t.validators = s.validators) (slot : t.slot = s.slot) :
@@ -345,13 +364,16 @@ private theorem CountCohortStep.add {f : Fork} {s t : BeaconState preset f}
     exact .inl (congrArg Validator.exitEpoch (Option.some.inj (after.symm.trans kept)))
 
 private theorem CountCohortStep.deposit {f : Fork} {s t : BeaconState preset f}
-    (bound : Nat) {deposit : PendingDeposit}
+    (early : f < .pectra) (bound : Nat) {deposit : PendingDeposit}
     (ok : applyPendingDeposit config checks s deposit = .ok t) :
     CountCohortStep config bound s t := by
-  rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
+    ⟨-, _, added, rfl | ⟨_, _, pq, -⟩⟩
   · exact .refl _ bound
   · exact .increase bound raised
   · exact .add bound added
+  -- A PQ registration cannot happen before Electra.
+  · exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))
 
 private theorem CountCohortStep.processDeposit {f : Fork} {s t : BeaconState preset f}
     (early : f < .pectra) (bound : Nat) {before : f < .hegota} {deposit : Deposit}
@@ -361,7 +383,7 @@ private theorem CountCohortStep.processDeposit {f : Fork} {s t : BeaconState pre
   have notElectra : ¬ .pectra ≤ f := Nat.not_le_of_lt early
   simp only [applyDeposit, notElectra, ↓reduceDIte] at credited
   exact (CountCohortStep.data bound (s := s)
-    (t := { s with eth1DepositIndex := fun _ => next })).trans (.deposit bound credited)
+    (t := { s with eth1DepositIndex := fun _ => next })).trans (.deposit early bound credited)
 
 private theorem CountedStep.registryEntry {f : Fork} {s t : BeaconState preset f}
     (early : f < .pectra) (bound : Nat) {index : Nat}
@@ -383,7 +405,8 @@ private theorem CountedStep.registryEntry {f : Fork} {s t : BeaconState preset f
   split at ok
   · simp only [bind_ok_iff, liftAccessor_ok] at ok
     obtain ⟨_, _, exited⟩ := ok
-    exact first.trans ⟨activeStep_initiateValidatorExit exited, .exit early bound exited⟩
+    exact first.trans (Nat.lt_trans early (by decide))
+      ⟨activeStep_initiateValidatorExit exited, .exit early bound exited⟩
   · cases ok; exact first
 
 private theorem CountCohortStep.activate {f : Fork} {s t : BeaconState preset f}
@@ -400,11 +423,12 @@ private theorem CountedStep.registry {f : Fork} {s t : BeaconState preset f}
     CountedStep config bound s t := by
   refine ⟨activeStep_processRegistryUpdates early ok, fun counted => ?_⟩
   obtain ⟨_, _, updated, _, activated⟩ := processRegistryUpdates_ok_of_lt_electra early ok
-  exact ((CountedStep.fold (fun _ _ _ => CountedStep.registryEntry early bound) updated).2
-    counted).trans (.fold (fun _ _ _ => CountCohortStep.activate bound) activated)
+  exact ((CountedStep.fold (Nat.lt_trans early (by decide))
+    (fun _ _ _ => CountedStep.registryEntry early bound) updated).2 counted).trans
+    (.fold (fun _ _ _ => CountCohortStep.activate bound) activated)
 
 private theorem CountCohortStep.proposerSlashing {f : Fork} {s t : BeaconState preset f}
-    (early : f < .pectra) (bound : Nat) {slashing : ProposerSlashing}
+    (early : f < .pectra) (bound : Nat) {slashing : ProposerSlashing f}
     (ok : processProposerSlashing config checks s slashing = .ok t)
     (counted : activeCount s ≤ bound) : CountCohortStep config bound s t := by
   have slashed := slashValidator_of_processProposerSlashing ok
@@ -415,7 +439,8 @@ private theorem CountCohortStep.attesterSlashing {f : Fork} {s t : BeaconState p
     (ok : processAttesterSlashing config checks s slashing = .ok t)
     (counted : activeCount s ≤ bound) : CountCohortStep config bound s t := by
   have folded := foldlM_slashIfSlashable_of_processAttesterSlashing ok
-  refine (foldlM_slashIfSlashable_rel (CountedStep config bound) (.refl · bound) .trans
+  refine (foldlM_slashIfSlashable_rel (CountedStep config bound) (.refl · bound)
+    (CountedStep.trans (Nat.lt_trans early (by decide)))
     (fun _ _ slashed => ⟨activeStep_slashValidator slashed, .slash early bound slashed⟩)
     folded).2 counted
 
@@ -432,7 +457,7 @@ private theorem CountedStep.epoch {f : Fork} {s t : BeaconState preset f}
     (early : f < .pectra) (bound : Nat) (ok : processEpoch config checks s = .ok t) :
     CountedStep config bound s t := by
   apply (processEpoch_trace ok).transport (CountedStep config bound)
-    (fun a => .refl a bound) (fun one two => one.trans two)
+    (fun a => .refl a bound) (fun one two => one.trans (Nat.lt_trans early (by decide)) two)
   intro k _ a b computed
   have edge := EpochStage.action_cases.mp computed
   cases k
@@ -446,7 +471,9 @@ private theorem CountedStep.epoch {f : Fork} {s t : BeaconState preset f}
   case effectiveBalances =>
     exact ⟨activeStep_processEffectiveBalanceUpdates edge, fun _ => .effective bound edge⟩
   all_goals
-    exact .of_validators bound (edge.validators_eq ⟨nofun, nofun, nofun⟩) (edge.slot_eq)
+    exact .of_validators bound (edge.validators_eq ⟨nofun, nofun, nofun,
+      fun pq => absurd (Nat.lt_trans early (by decide)) (Nat.not_lt_of_le pq)⟩
+      fun pq => absurd (Nat.lt_trans early (by decide)) (Nat.not_lt_of_le pq)) (edge.slot_eq)
 
 private theorem CountedStep.block {f : Fork} {s t : BeaconState preset f}
     (early : f < .pectra) (bound : Nat) {engine : ExecutionEngine preset f}
@@ -455,7 +482,7 @@ private theorem CountedStep.block {f : Fork} {s t : BeaconState preset f}
   let laws : BlockOperationLaws config checks (CountedStep (preset := preset) (f := f)
       config bound) := {
     refl := fun state => .refl state bound
-    trans := CountedStep.trans
+    trans := CountedStep.trans (Nat.lt_trans early (by decide))
     proposerSlashing := fun slashed => ⟨activeStep_processProposerSlashing slashed,
       CountCohortStep.proposerSlashing early bound slashed⟩
     attesterSlashing := fun slashed => ⟨activeStep_processAttesterSlashing slashed,
@@ -502,6 +529,7 @@ private theorem CountCohortStep.slot {f : Fork} {s t : BeaconState preset f}
     · obtain ⟨justified, justifiedOk, frame⟩ := processEpoch_frame advanced
       -- The epoch pass runs at the cached state, which has the registry and slot of `s`.
       have cachedCount : activeCount run.cached = activeCount s := activeCount_eq_of_activeStep
+        (Nat.lt_trans early (by decide))
         (ActiveStep.of_validators (congrArg (·.data) cachedSame) cachedSlot)
       exact ⟨(CountedStep.epoch early bound advanced).2 (cachedCount ▸ counted),
         frame.slot.trans (activeStep_processJustificationAndFinalization justifiedOk).1⟩
@@ -542,11 +570,14 @@ private theorem CountCohortStep.excess {f : Fork} {s t : BeaconState preset f}
 
 private theorem CountCohortStep.upgrade {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}} (bound : Nat)
-    (ok : upgradeNext config checks s = .ok t) (early : t.val.fork < .glamsterdam) :
+    (ok : upgradeNext config checks s = .ok t) (early : t.val.fork < .pq) :
     CountCohortStep config bound s.state t.val.state := by
   have epochs : (getCurrentEpoch s.state).toNat ≤ (getCurrentEpoch t.val.state).toNat := by
     simp only [getCurrentEpoch, (upgradeFrame_upgradeNext ok).slot]
     exact Nat.le_refl _
+  -- From Electra to before PQ, the upgrades keep the registry.
+  by_cases electra : .pectra ≤ s.fork
+  · exact .data bound (upgradeNext_validators_of_electra electra ok early) epochs
   obtain ⟨fork, state⟩ := s
   cases fork <;>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
@@ -565,15 +596,10 @@ private theorem CountCohortStep.upgrade {s : ForkedBeaconState preset}
       (fun _ _ _ computed => CountCohortStep.excess bound computed) compounded
     exact (CountCohortStep.data bound (h := .pectra) (s := state) (t := _) rfl).trans
       (one.trans two)
-  · obtain ⟨_, upgraded, rfl⟩ := ok
-    exact .data bound (upgradeToFulu_spec upgraded).1 epochs
-  · obtain ⟨_, _, rfl⟩ := ok
-    exact False.elim (Nat.lt_irrefl _ early)
-  · obtain ⟨_, _, rfl⟩ := ok
-    exact False.elim ((by decide : ¬ Fork.hegota < Fork.glamsterdam) early)
+  all_goals exact (electra (by dsimp only; decide)).elim
 
 private theorem CountCohortStep.upgrades {s t : ForkedBeaconState preset} (bound : Nat)
-    (ok : processUpgrades config checks s = .ok t) (early : t.fork < .glamsterdam) :
+    (ok : processUpgrades config checks s = .ok t) (early : t.fork < .pq) :
     CountCohortStep config bound s.state t.state := by
   fun_induction processUpgrades config checks s generalizing t with
   | case1 s due ih =>
@@ -584,7 +610,7 @@ private theorem CountCohortStep.upgrades {s t : ForkedBeaconState preset} (bound
 
 private theorem CountCohortStep.crossing {s t : ForkedBeaconState preset} (bound : Nat)
     (step : Step config checks s t) (early : s.fork < .pectra)
-    (targetEarly : t.fork < .glamsterdam) (counted : activeCount s.state ≤ bound) :
+    (targetEarly : t.fork < .pq) (counted : activeCount s.state ≤ bound) :
     CountCohortStep config bound s.state t.state := by
   cases step with
   | block engine signed due ok =>
@@ -632,7 +658,8 @@ private theorem departureCharges_epoch_ge_beforeElectra {x y : ForkedBeaconState
       cases Option.some.inj added
       simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at assigned
       rcases (CountCohortStep.crossing (activeCount x.state) step early
-        targetEarly (Nat.le_refl _)).future i old next found after with same | lower
+        (Nat.lt_trans targetEarly (by decide)) (Nat.le_refl _)).future i old next found after
+        with same | lower
       · exact False.elim (assigned.2 (same.trans assigned.1))
       · exact lower
     · cases added
@@ -655,10 +682,12 @@ private theorem pre_electra_charge_step_bounds {g x y : ForkedBeaconState preset
     · rename_i assigned
       cases Option.some.inj added
       have lower := departureCharges_epoch_ge_beforeElectra step early targetEarly _ member
-      have capped := shared.effectiveBalance_capped genesis caps
-        old (Array.mem_of_getElem? found)
+      have capped := shared.effectiveBalance_capped_of_lt_pq genesis caps
+        (Nat.lt_trans early (by decide)) old (Array.mem_of_getElem? found)
       have notElectra : ¬ .pectra ≤ x.fork := Nat.not_le_of_lt early
-      simp only [withdrawalMaxEffectiveBalance, notElectra, ↓reduceIte] at capped
+      have notPq : ¬ .pq ≤ x.fork := fun pq => notElectra (Nat.le_trans (by decide) pq)
+      simp only [withdrawalMaxEffectiveBalance, notPq, decide_false, Bool.false_and,
+        Bool.false_eq_true, notElectra, ↓reduceIte] at capped
       exact ⟨lower, UInt64.le_iff_toNat_le.mp capped⟩
     · cases added
 
@@ -682,9 +711,12 @@ private theorem pre_electra_charge_bounds {g x y : ForkedBeaconState preset}
 
 /-- The charges of a tail at a finite epoch, with the cohort of `x` there, fit in its cohort at `y`.
 
-A charge names a validator whose exit was unassigned, so it is not in the cohort of `x`. -/
+A charge names a validator whose exit was unassigned, so it is not in the cohort of `x`.
+
+The run ends before PQ, whose upgrade and reserve exits can move an assigned exit. -/
 private theorem charge_count_le_cohort {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (epoch : Nat) (finite : epoch ≠ FAR_FUTURE_EPOCH.toNat) :
+    (tail : Run config checks x y) (beforePq : y.fork < .pq) (epoch : Nat)
+    (finite : epoch ≠ FAR_FUTURE_EPOCH.toNat) :
     tail.departureCharges.countP (fun charge => charge.epoch == epoch) +
       x.state.validators.data.toList.countP (fun v => v.exitEpoch.toNat == epoch) ≤
       y.state.validators.data.toList.countP (fun v => v.exitEpoch.toNat == epoch) := by
@@ -726,11 +758,12 @@ private theorem charge_count_le_cohort {x y : ForkedBeaconState preset}
       rcases List.mem_append.mp inside with chosen | old
       · obtain ⟨charge, picked, rfl⟩ := List.mem_map.mp chosen
         obtain ⟨chargeMember, same⟩ := List.mem_filter.mp picked
-        obtain ⟨v, found, _, exit⟩ := tail.departure_charge_exit charge chargeMember
+        obtain ⟨v, found, _, exit⟩ :=
+          departure_charge_exit_of_beforePq tail beforePq charge chargeMember
         exact ⟨v, found, by simpa [exit] using same⟩
       · obtain ⟨v, found, exit⟩ := member old
         have assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH := fun far => finite (by rw [← exit, far])
-        obtain ⟨later, laterFound, kept⟩ := tail.registryLifecycle.validators i v found
+        obtain ⟨later, laterFound, kept⟩ := (tail.registryLifecycle beforePq).validators i v found
         exact ⟨later, laterFound, by rw [kept.exitEpoch assigned]; exact exit⟩
     obtain ⟨v, found, exit⟩ := located
     apply List.mem_map.mpr
@@ -788,7 +821,7 @@ private theorem charge_window_length_le (charges : List DepartureCharge) (start 
       exact Nat.zero_le _
 
 private theorem charges_le_window_of_cohorts {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (start high cap maxAmount : Nat)
+    (tail : Run config checks x y) (beforePq : y.fork < .pq) (start high cap maxAmount : Nat)
     (cohorts : ExitCohortsBounded
       (fun epoch => x.state.validators.data.toList.countP (·.exitEpoch == epoch)) cap y.state)
     (bounds : ∀ charge ∈ tail.departureCharges,
@@ -800,14 +833,14 @@ private theorem charges_le_window_of_cohorts {x y : ForkedBeaconState preset}
     by_cases empty : tail.departureCharges.countP (fun charge => charge.epoch == epoch) = 0
     · rw [empty]; exact Nat.zero_le _
     obtain ⟨charge, member, same⟩ := List.countP_pos_iff.mp (Nat.pos_of_ne_zero empty)
-    obtain ⟨v, found, finite, exit⟩ := tail.departure_charge_exit charge member
+    obtain ⟨v, found, finite, exit⟩ := departure_charge_exit_of_beforePq tail beforePq charge member
     have exit : v.exitEpoch.toNat = epoch := exit.trans (beq_iff_eq.mp same)
     have predicates : (fun w : Validator => w.exitEpoch.toNat == epoch) =
         (fun w => w.exitEpoch == v.exitEpoch) := by
       funext w
       apply Bool.eq_iff_iff.mpr
       simp only [beq_iff_eq, ← exit, UInt64.toNat_inj]
-    have joint := charge_count_le_cohort tail epoch
+    have joint := charge_count_le_cohort tail beforePq epoch
       (fun far => finite (UInt64.toNat_inj.mp (exit.trans far)))
     rw [predicates] at joint
     have capped := cohorts v.exitEpoch finite
@@ -850,7 +883,7 @@ theorem pre_electra_charges_le_window {g x y : ForkedBeaconState preset}
     ((tail.departureCharges.filter fun c => c.epoch ≤ high).map (·.amount)).sum ≤
       (high + 1 - (getCurrentEpoch x.state).toNat) *
         (max 1 (cohortCap config bound) * preset.MAX_EFFECTIVE_BALANCE.toNat) :=
-  charges_le_window_of_cohorts tail _ high _ _
+  charges_le_window_of_cohorts tail (Nat.lt_trans early (by decide)) _ high _ _
     ((CountCohortStep.run bound tail early counted).bounded _
       (fun _ _ => Nat.le_max_left _ _))
     (pre_electra_charge_bounds shared tail genesis caps early)
@@ -865,11 +898,12 @@ private theorem crossing_charges_le_window {g x middle y : ForkedBeaconState pre
     (((pre.snoc step).departureCharges.filter fun c => c.epoch ≤ high).map (·.amount)).sum ≤
       (high + 1 - (getCurrentEpoch x.state).toNat) *
         (max 1 (cohortCap config bound) * preset.MAX_EFFECTIVE_BALANCE.toNat) := by
-  have kept := CountCohortStep.crossing bound step early targetEarly
-    (counted step (.last _ _) early)
+  have kept := CountCohortStep.crossing bound step early
+    (Nat.lt_trans targetEarly (by decide)) (counted step (.last _ _) early)
   have before := CountCohortStep.run bound pre early
     fun later member => counted later (.earlier member _)
-  apply charges_le_window_of_cohorts (pre.snoc step) _ high _ _
+  apply charges_le_window_of_cohorts (pre.snoc step) (Nat.lt_trans targetEarly (by decide)) _
+    high _ _
     (kept.bounded _ (before.bounded _ (fun _ _ => Nat.le_max_left _ _)))
   intro charge member
   rcases List.mem_append.mp member with earlier | latest
@@ -878,5 +912,64 @@ private theorem crossing_charges_le_window {g x middle y : ForkedBeaconState pre
       early targetEarly charge latest
     exact ⟨(UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)).trans
       bounds.1, bounds.2⟩
+
+/-- A genesis state built from deposits has no assigned exit, so it starts the cohorts at zero.
+
+Each deposit and each activation at genesis is a count step from the empty registry. -/
+private theorem CountCohortStep.genesis {g : ForkedBeaconState preset} (bound : Nat)
+    (genesis : Genesis (config := config) (checks := checks) g) :
+    ExitCohortsBounded (fun _ => 0) (max 1 (cohortCap config bound)) g.state := by
+  obtain ⟨hash, time, deposits, phase0, ok⟩ := genesis
+  obtain ⟨_, _, deposited, activated, root, depositedOk, activatedOk, equal⟩ :=
+    initializeBeaconStateFromEth1_ok ok
+  have early : g.fork < .pectra := by rw [phase0]; decide
+  have one := CountCohortStep.fold (config := config) (bound := bound)
+    (fun a _ b computed => by
+      simp only [genesisDeposit, bind_ok_iff] at computed
+      obtain ⟨_, _, deposited⟩ := computed
+      exact (CountCohortStep.data bound (s := a)
+        (t := { a with eth1Data := fun _ => _ })).trans
+        (.processDeposit early bound deposited))
+    depositedOk
+  have two := CountCohortStep.fold (config := config) (bound := bound)
+    (fun _ _ _ computed => by
+      simp only [activateAtGenesis, bind_ok_iff, liftAccessor_ok] at computed
+      obtain ⟨validator, found, _, _, set⟩ := computed
+      exact .setExitUnchanged bound found set (by split <;> rfl))
+    activatedOk
+  rw [equal]
+  refine ((one.trans two).trans (CountCohortStep.data bound (s := activated)
+    (t := { activated with genesisValidatorsRoot := root }))).bounded _ ?_
+  -- The empty state before the deposits has no validator.
+  intro epoch _
+  simp [emptyGenesisState]
+
+/-- From genesis to the first Electra state, each finite exit epoch holds at most the larger of
+one and the count churn of `bound` validators.
+
+Each step starts before Electra with at most `bound` active validators.
+
+The run ends before PQ, so its last step may chain the upgrades through Heze, which keep the
+registry from Electra on. The PQ upgrade lowers exits, so it is excluded. -/
+theorem Run.exitCohorts_le_beforeElectra {g y : ForkedBeaconState preset}
+    (run : Run config checks g y) (genesis : Genesis (config := config) (checks := checks) g)
+    (bound : Nat) (early : y.fork < .pq)
+    (before : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
+      run.Contains step → u.fork < .pectra)
+    (counted : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
+      run.Contains step → activeCount u.state ≤ bound)
+    (epoch : Epoch) (finite : epoch ≠ FAR_FUTURE_EPOCH) :
+    y.state.validators.data.toList.countP (·.exitEpoch == epoch) ≤
+      max 1 (cohortCap config bound) := by
+  have kept : CountCohortStep config bound g.state y.state := by
+    induction run with
+    | nil => exact .refl _ bound
+    | snoc pre step ih =>
+      have middleEarly := before step (.last _ _)
+      exact (ih (Nat.lt_trans middleEarly (by decide))
+        (fun later member => before later (.earlier member _))
+        (fun later member => counted later (.earlier member _))).trans
+        (.crossing bound step middleEarly early (counted step (.last _ _)))
+  simpa using kept.bounded _ (CountCohortStep.genesis bound genesis) epoch finite
 
 end EthLib.Consensus.DirectSafety

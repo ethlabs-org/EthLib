@@ -5,6 +5,8 @@ public import EthLib.Consensus.Proofs.Constants
 public import EthLib.Consensus.Proofs.Containers.BuilderApi
 public import EthLib.Consensus.Proofs.Signing
 public import EthLib.Consensus.Transition.Block
+import EthLib.Consensus.Proofs.Accessors
+import EthLib.Consensus.Proofs.Containers.State
 
 /-!
 # Proofs: the Builder API
@@ -211,7 +213,10 @@ theorem BeaconBlockBody.blind_unblind {full : BeaconBlockBody preset fork}
     cases full
     congr
     all_goals funext h
-    all_goals exact absurd h (Nat.not_le_of_lt range.2)
+    all_goals first
+      | exact absurd h (Nat.not_le_of_lt range.2)
+      | exact absurd h.1 (Nat.not_le_of_lt range.2)
+      | exact absurd h (Nat.not_le_of_lt range.lt_pq)
 
 /-- From Bellatrix to Fulu, a blinded body fails on its header exactly when the payload's differs.
 -/
@@ -265,7 +270,8 @@ The block it gives blinds back to the blinded block. -/
 theorem SignedBlindedBeaconBlock.unblind_blind {signed : SignedBlindedBeaconBlock preset fork}
     {range : HasBuilderApi fork} {payload : ExecutionPayload preset fork}
     {full : SignedBeaconBlock preset fork} (made : signed.unblind range payload = .ok full) :
-    full.message.blind range = .ok signed.message ∧ full.signature = signed.signature ∧
+    full.message.blind range = .ok signed.message ∧
+      full.signature range.lt_pq = signed.signature ∧
       full.message.proposerIndex = signed.message.proposerIndex := by
   cases block : signed.message.unblind range payload with
   | error e => simp [SignedBlindedBeaconBlock.unblind, block, bind, Except.bind] at made
@@ -281,6 +287,14 @@ theorem SignedBlindedBeaconBlock.unblind_blind {signed : SignedBlindedBeaconBloc
         Except.ok.injEq] at block
       subst block
       rfl
+
+/-- A blinded block whose body is sized is sized, since its other fields are fixed. -/
+theorem BlindedBeaconBlock.sized_of_body {block : BlindedBeaconBlock preset fork}
+    (sized : SszType.Sized block.body) : SszType.Sized block := by
+  refine .container fun pair member => ?_
+  simp [SszType.desc, SszType.toValue, SszFields.descs, SszFields.toValues] at member
+  repeat' rcases member with rfl | member
+  all_goals first | exact .byteVector _ _ | exact .uint _ _ | exact sized
 
 variable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
 
@@ -320,6 +334,120 @@ theorem BeaconBlock.computeSigningRoot_blind {block : BeaconBlock preset fork}
     computeSigningRoot blinded domain = computeSigningRoot block domain := by
   simp [computeSigningRoot, BeaconBlock.hashTreeRoot_blind made]
 
+/-- From Bellatrix to Fulu, a check of the blinded signature gives its result on the full block.
+
+The block must name the proposer of the state.
+
+The blinded check reads every value that the full check reads, so no other check can fail. -/
+theorem verifyBlockSignature_unblind_of_ok {config : Config} {checks : SignatureChecks}
+    {state : BeaconState preset fork} {signed : SignedBlindedBeaconBlock preset fork}
+    {range : HasBuilderApi fork} {payload : ExecutionPayload preset fork}
+    {full : SignedBeaconBlock preset fork} (made : signed.unblind range payload = .ok full)
+    (proposer : getBeaconProposerIndex state = .ok signed.message.proposerIndex) {valid : Bool}
+    (checked : verifyBlindedBlockSignature config checks state signed = .ok valid) :
+    verifyBlockSignature config checks state full = .ok valid := by
+  obtain ⟨blinds, signature, index⟩ := SignedBlindedBeaconBlock.unblind_blind made
+  have early : ¬ Fork.pq ≤ fork := Nat.not_le.mpr range.lt_pq
+  -- The blinded check read the proposer's record, the domain and the signing root.
+  simp only [verifyBlindedBlockSignature, proposer, liftAccessor, liftSsz, bind, Except.bind,
+    Except.mapError] at checked
+  cases record : getValidator state signed.message.proposerIndex with
+  | error e => simp [record] at checked
+  | ok validator =>
+    cases domainOk : getDomain config state DOMAIN_BEACON_PROPOSER with
+    | error e => simp [record, domainOk] at checked
+    | ok domain =>
+      cases rootOk : computeSigningRoot signed.message domain with
+      | error e => simp [record, domainOk, rootOk] at checked
+      | ok root =>
+        simp only [record, domainOk, rootOk, pure, Except.pure, Except.ok.injEq] at checked
+        -- The full block has the signing root, the proposer and the signature of the blinded one.
+        rw [BeaconBlock.computeSigningRoot_blind blinds] at rootOk
+        simp [verifyBlockSignature, liftAccessor, liftSsz, early, domainOk, rootOk, index, record,
+          signature, checked, bind, Except.bind, Except.mapError, pure, Except.pure]
+
+-- Both named presets meet the two assumptions below, by instance search.
+example : NeZero Preset.mainnet.SYNC_COMMITTEE_SIZE.toNat := inferInstance
+
+example : NeZero Preset.mainnet.MAX_COMMITTEES_PER_SLOT.toNat := inferInstance
+
+example : NeZero Preset.minimal.SYNC_COMMITTEE_SIZE.toNat := inferInstance
+
+example : NeZero Preset.minimal.MAX_COMMITTEES_PER_SLOT.toNat := inferInstance
+
+variable [NeZero preset.SYNC_COMMITTEE_SIZE.toNat] [NeZero preset.MAX_COMMITTEES_PER_SLOT.toNat]
+
+/-- Before Gloas, a blinded body is sized, since the preset bounds every count in it. -/
+theorem BlindedBeaconBlockBody.sized_of_lt (before : fork < .glamsterdam)
+    (body : BlindedBeaconBlockBody preset fork) : SszType.Sized body := by
+  apply SszType.sized_of_countsBounded
+  have bound : ∀ x : UInt64, x.toNat < 2 ^ 256 :=
+    fun x => Nat.lt_of_lt_of_le (UInt64.toNat_lt x) (by decide)
+  have gloas : ¬Fork.glamsterdam ≤ fork := not_switch_of_lt before
+  have heze : ¬Fork.hegota ≤ fork := fun later => gloas (Nat.le_trans (by decide) later)
+  have beforeHeze : fork < .hegota := Nat.lt_of_not_le heze
+  have beforePq : fork < .pq := Nat.lt_trans before (by decide)
+  have noPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt beforePq
+  have product : ∀ x y : UInt64, x.toNat * y.toNat < 2 ^ 256 := fun x y =>
+    Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_lt_of_lt (UInt64.toNat_lt x) (UInt64.toNat_lt y))
+      (by decide)
+  have forkList : ∀ {α : Type} [SszType α] {n : Nat},
+      (SszType.desc (ForkList .glamsterdam fork α n)).countsBounded
+        = (decide (n < 2 ^ 256) && (SszType.desc α).countsBounded) := by
+    intro α _ n
+    rw [desc_forkList before]
+    rfl
+  have limitedForkList : ∀ {α : Type} [SszType α] {n : Nat},
+      (SszType.desc (LimitedForkList .glamsterdam fork α n)).countsBounded
+        = (decide (n < 2 ^ 256) && (SszType.desc α).countsBounded) := by
+    intro α _ n
+    rw [desc_limitedForkList before]
+    rfl
+  have limitedForkBitlist : ∀ {n : Nat},
+      (SszType.desc (LimitedForkBitlist .glamsterdam fork n)).countsBounded =
+        decide (n < 2 ^ 256) := by
+    intro n
+    simp only [SszType.desc, gloas, ite_false]
+    rfl
+  have attesters : maxAttesters preset fork < 2 ^ 256 := by
+    unfold maxAttesters
+    split
+    · exact product _ _
+    · exact bound _
+  have signature : (SszType.desc (AttestationSignature preset fork)).countsBounded = true := by
+    have chosen : ∀ (d : Decidable (Fork.pq ≤ fork)),
+        Desc.countsBounded (@SszType.desc _
+          (@instSszTypeIte _ d (XMSSSignatures preset) Cryptography.Bls.BLSSignature _ _)) =
+            true := by
+      intro d
+      cases d
+      · change (SszType.desc Cryptography.Bls.BLSSignature).countsBounded = true
+        decide
+      · exact (noPq ‹Fork.pq ≤ fork›).elim
+    exact chosen _
+  have attestation : (SszType.desc (Attestation preset fork)).countsBounded = true := by
+    unfold SszType.desc Attestation.instSszType SszType.forkContainer
+    by_cases electra : Fork.pectra ≤ fork <;>
+      simp [gloas, electra, SszType.container, SszFields.descs, Desc.countsBounded,
+        Desc.allCountsBounded, limitedForkBitlist, attesters, signature] <;> decide
+  have indexed : (SszType.desc (IndexedAttestation preset fork)).countsBounded = true := by
+    unfold SszType.desc instSszTypeIndexedAttestation SszType.forkContainer
+    simp [gloas, SszType.container, SszFields.descs, Desc.countsBounded,
+      Desc.allCountsBounded, limitedForkList, attesters, signature]
+    decide
+  have requests : (SszType.desc (ExecutionRequests preset fork)).countsBounded = true := by
+    unfold SszType.desc ExecutionRequests.instSszType SszType.forkContainer
+    simp [gloas, heze, noPq, SszType.container, SszFields.descs, Desc.countsBounded,
+      Desc.allCountsBounded, forkList, limitedForkList, bound]
+    decide
+  unfold SszType.desc BlindedBeaconBlockBody.instSszType
+  by_cases altair : Fork.altair ≤ fork <;> by_cases bellatrix : Fork.bellatrix ≤ fork <;>
+    by_cases capella : Fork.shapella ≤ fork <;> by_cases deneb : Fork.dencun ≤ fork <;>
+    by_cases electra : Fork.pectra ≤ fork <;>
+    simp [SszType.desc, SszType.container, SszFields.descs, Desc.countsBounded,
+      Desc.allCountsBounded, altair, bellatrix, capella, deneb, electra, gloas, before, beforeHeze,
+      beforePq, noPq, bound, attestation, indexed, requests, Desc.uint64, Desc.uint256]
+
 /-- From Bellatrix to Fulu, a signature verifies on a blinded block exactly as on its full block.
 
 The full block must name the proposer of the state, which the blinded check reads from the state.
@@ -332,9 +460,19 @@ theorem verifyBlindedBlockSignature_blind {config : Config} {checks : SignatureC
     (proposer : getBeaconProposerIndex state = .ok block.proposerIndex)
     (signature : Cryptography.Bls.BLSSignature) :
     verifyBlindedBlockSignature config checks state ⟨blinded, signature⟩ =
-      verifyBlockSignature config checks state ⟨block, signature⟩ := by
-  simp [verifyBlindedBlockSignature, verifyBlockSignature, proposer, liftAccessor,
-    BeaconBlock.computeSigningRoot_blind made, bind, Except.bind, Except.mapError]
+      verifyBlockSignature config checks state
+        ⟨block, fun _ => signature, fun later => absurd later (Nat.not_le.mpr range.lt_pq)⟩ := by
+  have early : ¬ Fork.pq ≤ fork := Nat.not_le.mpr range.lt_pq
+  -- The domain and the signing root exist, so both checks fail only on the proposer's record.
+  obtain ⟨domain, domainOk⟩ := getDomain_total config state DOMAIN_BEACON_PROPOSER none
+  -- The blinded block is sized before Gloas, and has the signing root of the full block.
+  obtain ⟨root, rootOk⟩ := computeSigningRoot_total blinded
+    (BlindedBeaconBlock.sized_of_body (BlindedBeaconBlockBody.sized_of_lt range.2 blinded.body))
+    domain
+  rw [BeaconBlock.computeSigningRoot_blind made] at rootOk
+  simp [verifyBlindedBlockSignature, verifyBlockSignature, proposer, liftAccessor, early,
+    BeaconBlock.computeSigningRoot_blind made, domainOk, rootOk, liftSsz, bind, Except.bind,
+    Except.mapError]
 
 /-- From Bellatrix to Fulu, the proposer's signature checks the same on the unblinded block.
 
@@ -350,11 +488,17 @@ theorem verifyBlockSignature_unblind {config : Config} {checks : SignatureChecks
       verifyBlindedBlockSignature config checks state signed := by
   obtain ⟨blinds, signature, index⟩ := SignedBlindedBeaconBlock.unblind_blind made
   have same := verifyBlindedBlockSignature_blind (config := config) (checks := checks) blinds
-    (index ▸ proposer) full.signature
-  cases full
+    (index ▸ proposer) (full.signature range.lt_pq)
+  -- Before PQ the full block is its message and its BLS signature.
+  have eta : full = ⟨full.message, fun _ => full.signature range.lt_pq,
+      fun later => absurd later (Nat.not_le.mpr range.lt_pq)⟩ := by
+    obtain ⟨message, bls, xmss⟩ := full
+    congr
+    funext later
+    exact absurd later (Nat.not_le.mpr range.lt_pq)
+  rw [eta, ← same]
   cases signed
   simp only at signature
-  subst signature
-  exact same.symm
+  rw [signature]
 
 end EthLib.Consensus

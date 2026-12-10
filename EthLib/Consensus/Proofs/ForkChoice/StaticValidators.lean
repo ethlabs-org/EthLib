@@ -31,24 +31,29 @@ variable {preset : Preset} {fork : Fork}
 
 This relation is the static-validator assumption of the paper, kept to what the proofs use.
 
-It takes the validator set of the paper as the active one. -/
+It takes the validator set of the paper as the one counted in the active stake.
+
+Before PQ these are the active validators, and from PQ the attesting set. -/
 structure StaticPair (J : Set ValidatorIndex) (ref state : BeaconState preset fork) : Prop where
   /-- No effective balance is above that of the reference. -/
   balance_le : ∀ i, balanceAt state i ≤ balanceAt ref i
-  /-- Each honest validator is active and not slashed in both states, with one effective balance. -/
+  /-- Each honest validator counts in the active stake and is not slashed in both states, with one
+  effective balance.
+
+  It counts when it is active before PQ, and when it attests from PQ. -/
   honest : ∀ v ∈ J, ∃ validator validator',
     state.validators.data[v.toNat]? = some validator ∧
     ref.validators.data[v.toNat]? = some validator' ∧
     validator.slashed = false ∧ validator'.slashed = false ∧
-    isActiveValidator validator (getCurrentEpoch state) = true ∧
-    isActiveValidator validator' (getCurrentEpoch ref) = true ∧
+    isAttestingAtFork state v validator (getCurrentEpoch state) = true ∧
+    isAttestingAtFork ref v validator' (getCurrentEpoch ref) = true ∧
     validator.effectiveBalance = validator'.effectiveBalance
-  /-- A Byzantine validator active and not slashed in the state is so in the reference too. -/
+  /-- A Byzantine validator that counts and is not slashed in the state does so in the reference. -/
   byzantine : ∀ v : ValidatorIndex, v ∉ J → ∀ validator,
     state.validators.data[v.toNat]? = some validator → validator.slashed = false →
-    isActiveValidator validator (getCurrentEpoch state) = true →
+    isAttestingAtFork state v validator (getCurrentEpoch state) = true →
     ∃ validator', ref.validators.data[v.toNat]? = some validator' ∧
-      validator'.slashed = false ∧ isActiveValidator validator' (getCurrentEpoch ref) = true
+      validator'.slashed = false ∧ isAttestingAtFork ref v validator' (getCurrentEpoch ref) = true
 
 /-- Every state that a store holds, for a block or a checkpoint, agrees with the reference.
 
@@ -61,10 +66,11 @@ def StaticStore (J : Set ValidatorIndex) (ref : BeaconState preset fork)
 
 variable {J : Set ValidatorIndex} {ref state : BeaconState preset fork}
 
-/-- A state agrees with itself when each honest validator is active and not slashed in it. -/
+/-- A state agrees with itself when each honest validator counts and is not slashed in it. -/
 theorem staticPair_self
     (honest : ∀ v ∈ J, ∃ validator, state.validators.data[v.toNat]? = some validator ∧
-      validator.slashed = false ∧ isActiveValidator validator (getCurrentEpoch state) = true) :
+      validator.slashed = false ∧
+        isAttestingAtFork state v validator (getCurrentEpoch state) = true) :
     StaticPair J state state := by
   refine ⟨fun _ => le_rfl, fun v hv => ?_, fun v _ validator found slashed active => ?_⟩
   · obtain ⟨validator, found, slashed, active⟩ := honest v hv
@@ -81,12 +87,13 @@ theorem stake_eq_of_staticPair (static : StaticPair J ref state) (S : Finset Val
 
 /-- A store built from an anchor agrees with the anchor state as reference.
 
-Each honest validator must be active and not slashed in the anchor state. -/
+Each honest validator must count in the active stake and not be slashed in the anchor state. -/
 theorem staticStore_getForkchoiceStore {config : Config} {anchorBlock : BeaconBlock preset fork}
     {store : Store preset fork}
     (made : getForkchoiceStore config state anchorBlock = .ok store)
     (honest : ∀ v ∈ J, ∃ validator, state.validators.data[v.toNat]? = some validator ∧
-      validator.slashed = false ∧ isActiveValidator validator (getCurrentEpoch state) = true) :
+      validator.slashed = false ∧
+        isAttestingAtFork state v validator (getCurrentEpoch state) = true) :
     StaticStore J state store := by
   -- A store built from an anchor holds only the anchor state, which agrees with itself.
   obtain ⟨r, -, -, states⟩ := getForkchoiceStore_maps made
@@ -108,13 +115,14 @@ namespace Store
 
 variable {store : Store preset fork} {first second : BeaconState preset fork}
 
-/-- A supporter is a validator of the registry that is active, not slashed and counted. -/
+/-- A supporter is a validator of the registry that counts in the active stake, is not slashed,
+and whose vote counts. -/
 private theorem mem_supportersOf_iff {state : BeaconState preset fork} {node : ForkChoiceNode}
     {v : ValidatorIndex} (within : state.RegistryWithinLimit) :
     v ∈ store.supportersOf state node ↔
       ∃ validator, state.validators.data[v.toNat]? = some validator ∧
-      isActiveValidator validator (getCurrentEpoch state) = true ∧ validator.slashed = false ∧
-      store.voteCountsFor node v = true := by
+      isAttestingAtFork state v validator (getCurrentEpoch state) = true ∧
+      validator.slashed = false ∧ store.voteCountsFor node v = true := by
   constructor
   · intro member
     have counts := voteCountsFor_of_mem_supportersOf member

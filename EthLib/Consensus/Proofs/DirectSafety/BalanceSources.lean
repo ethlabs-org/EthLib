@@ -6,6 +6,7 @@ public import EthLib.Consensus.Proofs.Transition.EpochPending
 public import EthLib.Consensus.Proofs.Transition.Requests
 public import Mathlib.Algebra.Order.BigOperators.Group.Finset
 public import Mathlib.Algebra.BigOperators.Group.Finset.Piecewise
+import EthLib.Consensus.Proofs.Transition.ActiveKept
 import Batteries.Data.UInt
 
 /-!
@@ -144,11 +145,11 @@ private theorem debits_triangle_growing {fork : Fork} (s u t : BeaconState prese
   omega
 
 /-- Rewards and ordinary penalties are kept separate from the inactivity pass. -/
-def rewardPasses {fork : Fork} (s : BeaconState preset fork) :
+def rewardPasses (config : Config) {fork : Fork} (s : BeaconState preset fork) :
     Except TransitionError (List (Array Gwei × Array Gwei)) := do
   if getCurrentEpoch s = GENESIS_EPOCH then return []
   if altair : .altair ≤ fork then
-    (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).mapM (getFlagIndexDeltas s altair)
+    (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).mapM (getFlagIndexDeltas config s altair)
   else
     let early := Nat.lt_of_not_le altair
     return [← getSourceDeltas s early, ← getTargetDeltas s early,
@@ -327,14 +328,15 @@ theorem sync_reward_bounds {fork : Fork} (s t : BeaconState preset fork)
     omega
 
 /-- Recompute the proposer credit from the newly set participation flags. -/
-def attestationCredit {fork : Fork} (s : BeaconState preset fork)
+def attestationCredit (config : Config) {fork : Fork} (s : BeaconState preset fork)
     (att : Attestation preset fork) (parent : Slot) : Except TransitionError Nat := do
   if altair : .altair ≤ fork then
     let earned ← liftAccessor
       (getAttestationParticipationFlagIndices s att.data (s.slot - att.data.slot) parent)
     let participation := if att.data.target.epoch == getCurrentEpoch s then
         s.currentEpochParticipation altair else s.previousEpochParticipation altair
-    let total ← liftAccessor (getTotalActiveBalance s)
+    -- From PQ the base rewards read the active and reserve balances together.
+    let total ← liftAccessor (getBaseRewardTotal config s)
     let attesters ← liftAccessor (getAttestingIndices s att)
     let (_, numerator) ← attesters.foldlM (addAttesterFlags s total earned) (participation, 0)
     let denominator :=
@@ -348,7 +350,7 @@ The reward is the checked numerator divided by the protocol denominator, at ever
 theorem attestation_proposer_bound {fork : Fork} (s t : BeaconState preset fork)
     (att : Attestation preset fork) (parent : Slot)
     (ok : processAttestation config checks s parent att = .ok t) :
-    ∃ credit, attestationCredit s att parent = .ok credit ∧
+    ∃ credit, attestationCredit config s att parent = .ok credit ∧
       balanceDebits s t = 0 ∧ balanceCredits s t ≤ credit := by
   by_cases altair : .altair ≤ fork
   · rw [processAttestation_of_altair altair] at ok
@@ -404,11 +406,14 @@ theorem deposit_credit_bound {fork : Fork} (s t : BeaconState preset fork)
         simp [old j (Finset.mem_range.mp hj)]
       rw [zero]
       simp [actualBalanceAt, balances]
-  rcases applyPendingDeposit_cases ok with rfl | ⟨_, added⟩ | ⟨_, ok⟩
+  rcases applyPendingDeposit_cases ok with rfl | ⟨_, added⟩ |
+    ⟨-, pushed, addOk, rfl | ⟨_, _, -, rfl⟩⟩
   · simp [balanceCredits, balanceDebits]
   · have bounds := credits_increase added
     exact ⟨bounds.2, bounds.1.le⟩
-  · exact append (addValidatorToRegistry_push ok «matches»).2
+  · exact append (addValidatorToRegistry_push addOk «matches»).2
+  -- A registration writes only the list of registrations.
+  · exact append (addValidatorToRegistry_push addOk «matches»).2
 
 /-- Deposits retained or postponed by the real pass are not charged in this interval. -/
 def consumedDeposits {fork : Fork} (s t : BeaconState preset fork) (electra : .pectra ≤ fork) :
@@ -416,18 +421,162 @@ def consumedDeposits {fork : Fork} (s t : BeaconState preset fork) (electra : .p
   ((s.pendingDeposits electra).data.toList.map fun d => d.amount.toNat).sum -
     ((t.pendingDeposits electra).data.toList.map fun d => d.amount.toNat).sum
 
-/-- The pending-deposit pass raises the balances at no more positions than it may read. -/
-theorem pending_deposit_rises {fork : Fork} (s t : BeaconState preset fork)
-    («matches» : BalancesMatch s)
-    (electra : .pectra ≤ fork)
-    (ok : processPendingDeposits config checks s electra = .ok t) :
+
+/-- A write that keeps the balances and the size of the registry. -/
+def BalancesFrame {fork : Fork} (s t : BeaconState preset fork) : Prop :=
+  t.balances = s.balances ∧ t.validators.data.size = s.validators.data.size
+
+theorem BalancesFrame.trans {fork : Fork} {s u t : BeaconState preset fork}
+    (one : BalancesFrame s u) (two : BalancesFrame u t) : BalancesFrame s t :=
+  ⟨two.1.trans one.1, two.2.trans one.2⟩
+
+private theorem balancesFrame_setValidatorAt {fork : Fork} {s t : BeaconState preset fork}
+    {i : Nat} {v : Validator} (set : s.setValidatorAt i v = .ok t) : BalancesFrame s t := by
+  obtain ⟨_, rfl⟩ := setValidatorAt_ok set
+  exact ⟨rfl, by simp [BeaconState.putValidator]⟩
+
+private theorem balancesFrame_setValidator {fork : Fork} {s t : BeaconState preset fork}
+    {i : ValidatorIndex} {v : Validator} (set : s.setValidator i v = .ok t) :
+    BalancesFrame s t :=
+  balancesFrame_setValidatorAt (by rwa [← setValidator_eq_setValidatorAt])
+
+/-- From PQ, a seat booking writes the churn of consolidations, a record and an activation epoch.
+
+So it keeps the balances and the size of the registry. -/
+private theorem balancesFrame_moveToAttestingSet {fork : Fork} {pq : .pq ≤ fork}
+    {s t : BeaconState preset fork} {index : ValidatorIndex} {balance : Gwei} {epoch : Epoch}
+    (ok : moveToAttestingSet config s pq index balance = .ok (t, epoch)) : BalancesFrame s t := by
+  unfold moveToAttestingSet at ok
+  obtain ⟨⟨churned, booked⟩, churnOk, rest⟩ := bind_ok_iff.mp ok
+  obtain ⟨run, same⟩ := computeConsolidationEpochAndUpdateChurn_steps churnOk
+  simp only [ConsolidationChurnRun.result, Prod.mk.injEq] at same
+  obtain ⟨rfl, rfl⟩ := same
+  obtain ⟨v, found, rest⟩ := bind_ok_iff.mp rest
+  split at rest
+  · obtain ⟨u, set, done⟩ := bind_ok_iff.mp rest
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at done
+    obtain ⟨rfl, rfl⟩ := done
+    have frame := balancesFrame_setValidator set
+    exact ⟨frame.1, frame.2⟩
+  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at rest
+    obtain ⟨rfl, rfl⟩ := rest
+    exact ⟨rfl, rfl⟩
+
+/-- From PQ, a replacement books a seat and dates a record, and keeps the balances. -/
+private theorem balancesFrame_replaceAttestingValidator {fork : Fork} {pq : .pq ≤ fork}
+    {s t : BeaconState preset fork} {replaced index : ValidatorIndex} {balance : Gwei}
+    (ok : replaceAttestingValidator config s pq replaced index balance = .ok t) :
+    BalancesFrame s t := by
+  unfold replaceAttestingValidator at ok
+  obtain ⟨⟨moved, _⟩, movedOk, rest⟩ := bind_ok_iff.mp ok
+  have first := balancesFrame_moveToAttestingSet movedOk
+  dsimp only at rest
+  split at rest
+  · split at rest
+    · simp only [pure, Except.pure, Except.ok.injEq] at rest
+      subst rest
+      exact first.trans ⟨rfl, rfl⟩
+    · cases rest
+  · cases rest
+
+/-- One pending deposit leaves the balances, raises one balance, or appends one, up to a frame.
+
+From PQ a new validator may then register, which writes no balance. -/
+private def DepositStep {fork : Fork} (s : BeaconState preset fork) (d : PendingDeposit)
+    (t : BeaconState preset fork) : Prop :=
+  BalancesFrame s t ∨
+    (∃ (index : ValidatorIndex) (u : BeaconState preset fork),
+      increaseBalance s index d.amount = .ok u ∧ BalancesFrame u t) ∨
+    ∃ u, addValidatorToRegistry s d.pubkey d.withdrawalCredentials d.amount = .ok u ∧
+      BalancesFrame u t
+
+private theorem depositStep_applyPendingDeposit {fork : Fork} {s t : BeaconState preset fork}
+    {d : PendingDeposit} (ok : applyPendingDeposit config checks s d = .ok t) :
+    DepositStep s d t := by
+  rcases applyPendingDeposit_cases ok with rfl | ⟨index, raised⟩ |
+    ⟨-, added, addedOk, rfl | ⟨_, _, -, rfl⟩⟩
+  · exact .inl ⟨rfl, rfl⟩
+  · exact .inr (.inl ⟨index, t, raised, rfl, rfl⟩)
+  · exact .inr (.inr ⟨t, addedOk, rfl, rfl⟩)
+  -- A registration writes only the list of registrations.
+  · exact .inr (.inr ⟨added, addedOk, rfl, rfl⟩)
+
+/-- A frame keeps every quantity read from the balances. -/
+private theorem BalancesFrame.reads {fork : Fork} {u t : BeaconState preset fork}
+    (frame : BalancesFrame u t) (s : BeaconState preset fork) :
+    (BalancesMatch u → BalancesMatch t) ∧ t.balances.data.size = u.balances.data.size ∧
+      (∀ i, actualBalanceAt ⟨fork, t⟩ i = actualBalanceAt ⟨fork, u⟩ i) ∧
+      balanceCredits s t = balanceCredits s u ∧ balanceDebits s t = balanceDebits s u := by
+  refine ⟨fun hm => ?_, by rw [frame.1], fun i => by simp [actualBalanceAt, frame.1],
+    by simp [balanceCredits, actualBalanceAt, frame.1],
+    by simp [balanceDebits, actualBalanceAt, frame.1]⟩
+  unfold BalancesMatch at hm ⊢
+  rw [frame.1, frame.2]
+  exact hm
+
+/-- One deposit step debits nothing, credits at most its amount, and raises one position. -/
+private theorem depositStep_bounds {fork : Fork} {s t : BeaconState preset fork}
+    {d : PendingDeposit} (hm : BalancesMatch s) (step : DepositStep s d t) :
+    BalancesMatch t ∧ balanceDebits s t = 0 ∧ balanceCredits s t ≤ d.amount.toNat ∧
+      s.balances.data.size ≤ t.balances.data.size ∧
+      ∃ j, ∀ i, i ≠ j → actualBalanceAt ⟨fork, t⟩ i ≤ actualBalanceAt ⟨fork, s⟩ i := by
+  rcases step with frame | ⟨index, u, raised, frame⟩ | ⟨u, added, frame⟩
+  · obtain ⟨matchT, size, read, credits, debits⟩ := frame.reads s
+    refine ⟨matchT hm, ?_, ?_, size.ge, 0, fun i _ => (read i).le⟩
+    · rw [debits]; simp [balanceDebits]
+    · rw [credits]; simp [balanceCredits]
+  · obtain ⟨matchT, size, read, credits, debits⟩ := frame.reads s
+    have bounds := credits_increase raised
+    have sizes := sameSizes_increaseBalance raised
+    refine ⟨matchT (by unfold BalancesMatch at hm ⊢; rw [sizes.1, sizes.2]; exact hm),
+      debits.trans bounds.2, (credits.trans bounds.1).le, by rw [size, sizes.2],
+      index.toNat, fun i apart => ?_⟩
+    have kept := actualBalanceAt_increaseBalance raised i
+    simp only [apart.symm, ↓reduceIte] at kept
+    rw [read i]
+    omega
+  · obtain ⟨matchT, size, read, credits, debits⟩ := frame.reads s
+    have pushed := addValidatorToRegistry_push added hm
+    have old (j : Nat) (hj : j < s.balances.data.size) :
+        actualBalanceAt ⟨fork, u⟩ j = actualBalanceAt ⟨fork, s⟩ j := by
+      simp [actualBalanceAt, pushed.2, Array.getElem?_push, hj, Nat.ne_of_lt hj]
+    have matchU : BalancesMatch u := by
+      unfold BalancesMatch at hm ⊢; rw [pushed.1, pushed.2, Array.size_push, Array.size_push, hm]
+    refine ⟨matchT matchU, ?_, ?_, ?_, s.balances.data.size, fun i apart => ?_⟩
+    · rw [debits]
+      apply Finset.sum_eq_zero
+      intro j hj
+      simp [old j (Finset.mem_range.mp hj)]
+    · rw [credits]
+      unfold balanceCredits
+      have usize : u.balances.data.size = s.balances.data.size + 1 := by simp [pushed.2]
+      rw [usize, Finset.sum_range_succ]
+      have zero : (∑ j ∈ Finset.range s.balances.data.size,
+          (actualBalanceAt ⟨fork, u⟩ j - actualBalanceAt ⟨fork, s⟩ j)) = 0 := by
+        apply Finset.sum_eq_zero
+        intro j hj
+        simp [old j (Finset.mem_range.mp hj)]
+      rw [zero]
+      simp [actualBalanceAt, pushed.2]
+    · rw [size, pushed.2, Array.size_push]; omega
+    · rw [read i]
+      simp [actualBalanceAt, pushed.2, Array.getElem?_push, apart]
+
+/-- A pass whose every deposit is a deposit step raises few balances, by at most what it uses. -/
+private theorem pending_deposit_rises_of {fork : Fork} (s t : BeaconState preset fork)
+    («matches» : BalancesMatch s) (electra : .pectra ≤ fork)
+    {applyOne : BeaconState preset fork → PendingDeposit →
+      Except TransitionError (BeaconState preset fork)}
+    (stepOk : ∀ {a b : BeaconState preset fork} {d : PendingDeposit},
+      applyOne a d = .ok b → DepositStep a d b)
+    (ok : processPendingDeposits config checks s electra applyOne = .ok t) :
     balanceDebits s t = 0 ∧ balanceCredits s t ≤ consumedDeposits s t electra ∧
       ((Finset.range t.balances.data.size).filter fun i =>
         actualBalanceAt ⟨fork, s⟩ i < actualBalanceAt ⟨fork, t⟩ i).card ≤
           preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat := by
   have fold (ds : List PendingDeposit) (s t : BeaconState preset fork)
       (hm : BalancesMatch s)
-      (ok : ds.foldlM (applyPendingDeposit config checks) s = .ok t) :
+      (ok : ds.foldlM applyOne s = .ok t) :
       balanceDebits s t = 0 ∧
         balanceCredits s t ≤ (ds.map fun d => d.amount.toNat).sum ∧
         s.balances.data.size ≤ t.balances.data.size ∧
@@ -440,30 +589,10 @@ theorem pending_deposit_rises {fork : Fork} (s t : BeaconState preset fork)
     | cons d ds ih =>
       simp only [List.foldlM_cons, bind_ok_iff] at ok
       obtain ⟨u, first, last⟩ := ok
-      have hu := (applyPendingDeposit_kept first).1 hm
-      have sizes : s.balances.data.size ≤ u.balances.data.size := by
-        rcases applyPendingDeposit_cases first with rfl | ⟨_, first⟩ | ⟨_, first⟩
-        · exact Nat.le_refl _
-        · exact (sameSizes_increaseBalance first).2.ge
-        · rw [(addValidatorToRegistry_push first hm).2, Array.size_push]
-          omega
-      -- One deposit leaves every balance but one where it was or lowers it.
-      have single : ∃ j, ∀ i, i ≠ j →
-          actualBalanceAt ⟨fork, u⟩ i ≤ actualBalanceAt ⟨fork, s⟩ i := by
-        rcases applyPendingDeposit_cases first with rfl | ⟨index, raised⟩ | ⟨_, added⟩
-        · exact ⟨0, fun _ _ => Nat.le_refl _⟩
-        · refine ⟨index.toNat, fun i apart => ?_⟩
-          have kept := actualBalanceAt_increaseBalance raised i
-          simp only [apart.symm, ↓reduceIte] at kept
-          omega
-        · refine ⟨s.balances.data.size, fun i apart => ?_⟩
-          have balances := (addValidatorToRegistry_push added hm).2
-          simp [actualBalanceAt, balances, Array.getElem?_push, apart]
-      have a := deposit_credit_bound s u hm d first
+      obtain ⟨hu, a1, a2, sizes, j, kept⟩ := depositStep_bounds hm (stepOk first)
       have b := ih u hu last
       have credits := credits_triangle_growing s u t b.2.2.1
       have debits := debits_triangle_growing s u t sizes
-      obtain ⟨j, kept⟩ := single
       have subset : ((Finset.range t.balances.data.size).filter fun i =>
           actualBalanceAt ⟨fork, s⟩ i < actualBalanceAt ⟨fork, t⟩ i) ⊆
           insert j ((Finset.range t.balances.data.size).filter fun i =>
@@ -495,6 +624,30 @@ theorem pending_deposit_rises {fork : Fork} (s t : BeaconState preset fork)
   rw [consumed]
   exact ⟨bounds.1, bounds.2.1, bounds.2.2.2.trans (run.appliedSublist.length_le.trans run.bounded)⟩
 
+/-- The pending-deposit pass raises the balances at no more positions than it may read. -/
+theorem pending_deposit_rises {fork : Fork} (s t : BeaconState preset fork)
+    («matches» : BalancesMatch s)
+    (electra : .pectra ≤ fork)
+    (ok : processPendingDeposits config checks s electra = .ok t) :
+    balanceDebits s t = 0 ∧ balanceCredits s t ≤ consumedDeposits s t electra ∧
+      ((Finset.range t.balances.data.size).filter fun i =>
+        actualBalanceAt ⟨fork, s⟩ i < actualBalanceAt ⟨fork, t⟩ i).card ≤
+          preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat :=
+  pending_deposit_rises_of s t «matches» electra depositStep_applyPendingDeposit ok
+
+/-- At every fork, the executed pending-deposit stage raises few balances.
+
+From b002504af every fork runs the same pass, whose registration writes no balance. -/
+theorem pending_deposit_rises_atFork {fork : Fork} (s t : BeaconState preset fork)
+    («matches» : BalancesMatch s)
+    (electra : .pectra ≤ fork)
+    (ok : processPendingDepositsAtFork config checks s electra = .ok t) :
+    balanceDebits s t = 0 ∧ balanceCredits s t ≤ consumedDeposits s t electra ∧
+      ((Finset.range t.balances.data.size).filter fun i =>
+        actualBalanceAt ⟨fork, s⟩ i < actualBalanceAt ⟨fork, t⟩ i).card ≤
+          preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat :=
+  pending_deposit_rises s t «matches» electra ok
+
 /-- This covers top-ups and withdrawn-key exceptions without charging an unprocessed queue. -/
 theorem pending_deposit_bound {fork : Fork} (s t : BeaconState preset fork)
     («matches» : BalancesMatch s)
@@ -503,6 +656,17 @@ theorem pending_deposit_bound {fork : Fork} (s t : BeaconState preset fork)
     balanceDebits s t = 0 ∧ balanceCredits s t ≤ consumedDeposits s t electra :=
   ⟨(pending_deposit_rises s t «matches» electra ok).1,
     (pending_deposit_rises s t «matches» electra ok).2.1⟩
+
+/-- At every fork, the executed pending-deposit stage debits nothing and credits what it uses.
+
+This covers top-ups and withdrawn-key exceptions without charging an unprocessed queue. -/
+theorem pending_deposit_bound_atFork {fork : Fork} (s t : BeaconState preset fork)
+    («matches» : BalancesMatch s)
+    (electra : .pectra ≤ fork)
+    (ok : processPendingDepositsAtFork config checks s electra = .ok t) :
+    balanceDebits s t = 0 ∧ balanceCredits s t ≤ consumedDeposits s t electra :=
+  ⟨(pending_deposit_rises_atFork s t «matches» electra ok).1,
+    (pending_deposit_rises_atFork s t «matches» electra ok).2.1⟩
 
 /-- The real pass removes a prefix; slashed entries are dropped without a transfer. -/
 def consumedConsolidations {fork : Fork} (s t : BeaconState preset fork)
@@ -513,74 +677,190 @@ def consumedConsolidations {fork : Fork} (s t : BeaconState preset fork)
         | none => 0
         | some v => if v.slashed then 0 else v.effectiveBalance.toNat).sum
 
+/-- From PQ the frozen raise keeps the slot and the balances.
+
+It writes at most the effective balance of its target, which is active in the current epoch. -/
+private theorem frozen_raise_active {fork : Fork} {pq : .pq ≤ fork} {index : ValidatorIndex}
+    {amount : Gwei} {state after : BeaconState preset fork}
+    (computed : increaseFrozenEffectiveBalance state pq index amount = .ok after) :
+    after.slot = state.slot ∧ after.balances = state.balances ∧
+      ∀ i : Nat, after.validators.data[i]? = state.validators.data[i]? ∨
+        ∃ (v : Validator) (effective : Gwei), state.validators.data[i]? = some v ∧
+          isActiveValidator v (getCurrentEpoch state) = true ∧
+          after.validators.data[i]? = some { v with effectiveBalance := effective } := by
+  unfold increaseFrozenEffectiveBalance at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  split at computed
+  · cases computed
+  rename_i v found
+  have present := getValidator_eq_ok_iff.mp found
+  split at computed
+  · cases computed
+    exact ⟨rfl, rfl, fun _ => .inl rfl⟩
+  rename_i reserve
+  split at computed
+  · cases computed
+    exact ⟨rfl, rfl, fun _ => .inl rfl⟩
+  split at computed
+  · cases computed
+  obtain ⟨inside, rfl⟩ := setValidator_ok computed
+  have active : isActiveValidator v (getCurrentEpoch state) = true := by
+    simp only [isReserveValidator, present, Bool.not_eq_true', Bool.and_eq_false_iff,
+      Bool.not_eq_false'] at reserve
+    by_contra inactive
+    simp only [Bool.not_eq_true] at inactive
+    exact absurd reserve (by simp [inactive])
+  refine ⟨rfl, rfl, fun i => ?_⟩
+  by_cases same : i = index.toNat
+  · subst same
+    exact .inr ⟨v, _, present, active, by
+      simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set]
+      exact Array.getElem?_set_self inside⟩
+  · left
+    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set]
+    exact Array.getElem?_set_ne inside (Ne.symm same)
+
+/-- Every active, unslashed validator cannot withdraw in the next epoch. -/
+def ActiveNotWithdrawable {fork : Fork} (s : BeaconState preset fork) : Prop :=
+  ∀ v ∈ s.validators.data, v.slashed = false →
+    isActiveValidator v (getCurrentEpoch s) = true → getCurrentEpoch s + 1 < v.withdrawableEpoch
+
 /-- The pass moves at most the effective balance of each consumed, unslashed source.
 
-Its credits and its debits are each at most that amount. -/
+Its credits and its debits are each at most that amount.
+
+From PQ every active, unslashed validator must not be able to withdraw in the next epoch.
+
+The frozen raise then reaches no source that the pass consumes. -/
 theorem consolidation_transfer_bound {fork : Fork} (s t : BeaconState preset fork)
-    (electra : .pectra ≤ fork) (ok : processPendingConsolidations s electra = .ok t) :
+    (electra : .pectra ≤ fork) (settled : .pq ≤ fork → ActiveNotWithdrawable s)
+    (ok : processPendingConsolidations s electra = .ok t) :
     balanceCredits s t ≤ consumedConsolidations s t electra ∧
     balanceDebits s t ≤ consumedConsolidations s t electra := by
-  let cost (s : BeaconState preset fork) (c : PendingConsolidation) : Nat :=
+  let cost (c : PendingConsolidation) : Nat :=
     match s.validators.data[c.sourceIndex.toNat]? with
     | none => 0
     | some v => if v.slashed then 0 else v.effectiveBalance.toNat
-  have pass (cs : List PendingConsolidation) (epoch : Epoch)
-      (s t : BeaconState preset fork) (read : Nat)
-      (ok : passPendingConsolidations epoch s cs = .ok (t, read)) :
-      read ≤ cs.length ∧ t.balances.data.size = s.balances.data.size ∧
-      balanceCredits s t ≤ ((cs.take read).map (cost s)).sum ∧
-      balanceDebits s t ≤ ((cs.take read).map (cost s)).sum := by
-    induction cs generalizing s read with
+  -- A validator either keeps its start value, or is a raised target that cannot withdraw yet.
+  let Frame (x : BeaconState preset fork) : Prop :=
+    ∀ i : Nat, x.validators.data[i]? = s.validators.data[i]? ∨
+      ∃ v w : Validator, s.validators.data[i]? = some v ∧ x.validators.data[i]? = some w ∧
+        w.slashed = v.slashed ∧ w.withdrawableEpoch = v.withdrawableEpoch ∧
+        (v.slashed = false → getCurrentEpoch s + 1 < v.withdrawableEpoch)
+  -- The cost of a source read at a framed state is its start cost, when the pass reaches it.
+  have slashedCost {x : BeaconState preset fork} (frame : Frame x) {c : PendingConsolidation}
+      {v : Validator} (found : x.validators.data[c.sourceIndex.toNat]? = some v)
+      (slashed : v.slashed = true) : cost c = 0 := by
+    rcases frame c.sourceIndex.toNat with same | ⟨u, w, start, now, flag, -⟩
+    · simp [cost, ← same, found, slashed]
+    · rw [found] at now
+      cases now
+      simp [cost, start, ← flag, slashed]
+  have movedCost {x : BeaconState preset fork} (frame : Frame x) {c : PendingConsolidation}
+      {v : Validator} (found : x.validators.data[c.sourceIndex.toNat]? = some v)
+      (unslashed : ¬ v.slashed = true)
+      (ready : ¬ getCurrentEpoch s + 1 < v.withdrawableEpoch) :
+      cost c = v.effectiveBalance.toNat := by
+    rcases frame c.sourceIndex.toNat with same | ⟨u, w, start, now, flag, epoch, later⟩
+    · simp [cost, ← same, found, unslashed]
+    · rw [found] at now
+      cases now
+      rw [epoch] at ready
+      exact absurd (later (by simpa [flag] using unslashed)) ready
+  have pass (cs : List PendingConsolidation) (x t : BeaconState preset fork) (read : Nat)
+      (slot : x.slot = s.slot) (frame : Frame x)
+      (ok : passPendingConsolidations (getCurrentEpoch s + 1) x cs = .ok (t, read)) :
+      read ≤ cs.length ∧ t.balances.data.size = x.balances.data.size ∧
+      balanceCredits x t ≤ ((cs.take read).map cost).sum ∧
+      balanceDebits x t ≤ ((cs.take read).map cost).sum := by
+    induction cs generalizing x read with
     | nil =>
       cases ok
       simp [balanceCredits, balanceDebits]
     | cons c cs ih =>
       simp only [passPendingConsolidations, bind_ok_iff, liftAccessor_ok] at ok
       obtain ⟨v, found, ok⟩ := ok
-      have found' : s.validators.data[c.sourceIndex.toNat]? = some v := by
-        unfold getValidator at found
-        split at found <;> cases found
-        assumption
+      have found' : x.validators.data[c.sourceIndex.toNat]? = some v :=
+        getValidator_eq_ok_iff.mp found
       split at ok
       · rename_i slashed
         simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
         obtain ⟨⟨u, n⟩, rest, rfl, rfl⟩ := ok
-        have later := ih s n rest
-        have head : cost s c = 0 := by simp [cost, found', slashed]
-        simp only [List.take_succ_cons, List.map_cons, List.sum_cons, head, Nat.zero_add]
+        have later := ih x n slot frame rest
+        simp only [List.take_succ_cons, List.map_cons, List.sum_cons,
+          slashedCost frame found' slashed, Nat.zero_add]
         exact ⟨Nat.succ_le_succ later.1, later.2⟩
       · rename_i notSlashed
         split at ok
         · cases ok
           simp [balanceCredits, balanceDebits]
-        · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure,
-            Except.ok.injEq, Prod.mk.injEq] at ok
-          obtain ⟨balance, readBalance, lowered, lower, raised, raise,
-            ⟨u, n⟩, rest, rfl, rfl⟩ := ok
-          have later := ih raised n rest
-          dsimp only at later
+        · rename_i ready
+          simp only [bind_ok_iff, liftAccessor_ok] at ok
+          obtain ⟨balance, readBalance, lowered, lower, raised, raise, ok⟩ := ok
           have kept := (increaseBalance_validators raise).trans (decreaseBalance_validators lower)
-          -- Transfers keep the registry, so every later cost uses the original effective balance.
-          have costs : cost raised = cost s := by simp only [cost, kept]
-          rw [costs] at later
+          have raisedSlot : raised.slot = s.slot := by
+            obtain ⟨_, setLower⟩ := decreaseBalance_ok lower
+            obtain ⟨_, setRaise⟩ := increaseBalance_ok raise
+            rw [setBalance_slot setRaise, setBalance_slot setLower, slot]
+          have raisedFrame : Frame raised := by
+            intro i
+            rw [kept]
+            exact frame i
+          -- The frozen raise, when it runs, keeps the slot, the balances and the frame.
+          obtain ⟨y, ySlot, yBalances, yFrame, ok⟩ : ∃ y : BeaconState preset fork,
+              y.slot = s.slot ∧ y.balances = raised.balances ∧ Frame y ∧
+              ∃ r, passPendingConsolidations (getCurrentEpoch s + 1) y cs = .ok r ∧
+                r.1 = t ∧ r.2 + 1 = read := by
+            split at ok
+            · rename_i pq
+              simp only [bind_ok_iff, liftAccessor_ok] at ok
+              obtain ⟨y, frozen, ok⟩ := ok
+              obtain ⟨ySlot, yBalances, written⟩ := frozen_raise_active frozen
+              obtain ⟨r, rest, done⟩ := ok
+              simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at done
+              refine ⟨y, ySlot.trans raisedSlot, yBalances, fun i => ?_, r, rest, done⟩
+              rcases written i with same | ⟨w, effective, before, active, after⟩
+              · rw [same]
+                exact raisedFrame i
+              · right
+                rcases raisedFrame i with start | ⟨u, w', start, now, flag, epoch, later⟩
+                · refine ⟨w, _, start ▸ before, after, rfl, rfl, fun unslashed => ?_⟩
+                  have epochEq : getCurrentEpoch raised = getCurrentEpoch s := by
+                    simp only [getCurrentEpoch, raisedSlot]
+                  rw [epochEq] at active
+                  exact settled pq w (Array.mem_of_getElem? (start ▸ before)) unslashed active
+                · rw [before] at now
+                  cases now
+                  exact ⟨u, _, start, after, flag, epoch, later⟩
+            · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
+              obtain ⟨y, same, r, rest, done⟩ := ok
+              subst same
+              exact ⟨raised, raisedSlot, rfl, raisedFrame, r, rest, done⟩
+          obtain ⟨⟨u, n⟩, rest, rfl, rfl⟩ := ok
+          have later := ih y n ySlot yFrame rest
+          dsimp only at later
+          have sameCredits : balanceCredits raised u = balanceCredits y u := by
+            simp only [balanceCredits, actualBalanceAt, yBalances]
+          have sameDebits : balanceDebits raised u = balanceDebits y u := by
+            simp only [balanceDebits, actualBalanceAt, yBalances]
+          have ySize : y.balances.data.size = raised.balances.data.size := by rw [yBalances]
           have lo := debits_decrease lower
           have up := credits_increase raise
           have size1 := (sameSizes_decreaseBalance lower).2
           have size2 := (sameSizes_increaseBalance raise).2
-          have firstCredits := credits_triangle s lowered raised size2
-          have firstDebits := debits_triangle s lowered raised size1.symm
-          have nextCredits := credits_triangle s raised u later.2.1
-          have nextDebits := debits_triangle s raised u (size2.trans size1).symm
+          have firstCredits := credits_triangle x lowered raised size2
+          have firstDebits := debits_triangle x lowered raised size1.symm
+          have nextCredits := credits_triangle x raised u (later.2.1.trans ySize)
+          have nextDebits := debits_triangle x raised u (size2.trans size1).symm
           have cap : (min balance v.effectiveBalance).toNat ≤ v.effectiveBalance.toNat := by
             rw [UInt64.toNat_min]
             exact Nat.min_le_right _ _
-          have head : cost s c = v.effectiveBalance.toNat := by
-            simp [cost, found', notSlashed]
+          have head := movedCost frame found' notSlashed ready
           simp only [List.take_succ_cons, List.map_cons, List.sum_cons, head]
           exact ⟨by simpa using Nat.succ_le_succ later.1,
-            later.2.1.trans (size2.trans size1), by omega, by omega⟩
+            later.2.1.trans (ySize.trans (size2.trans size1)), by omega, by omega⟩
   obtain ⟨⟨u, n⟩, processed, balances, queue⟩ := processPendingConsolidations_pass ok
-  have facts := pass _ _ s u n processed
+  have facts := pass _ s u n rfl (fun _ => .inl rfl) processed
   have count : (s.pendingConsolidations electra).data.size -
       (t.pendingConsolidations electra).data.size = n := by
     have lengths := congrArg List.length queue
@@ -593,6 +873,233 @@ theorem consolidation_transfer_bound {fork : Fork} (s t : BeaconState preset for
       using facts.2.2.1
   · simpa only [consumedConsolidations, count, balanceDebits, actualBalanceAt, balances]
       using facts.2.2.2
+
+/-! ## Validators that cannot withdraw yet, through the stages of an epoch
+
+From PQ the registry updates and the pending deposits keep `ActiveNotWithdrawable`.
+
+An ejected validator waits a positive withdrawal delay after an exit past the current epoch.
+
+Every other validator that these stages write is unchanged in its epochs, or is not active. -/
+
+/-- A validator that is active and unslashed in an epoch cannot withdraw in the next epoch. -/
+private abbrev Settled (epoch : Epoch) (v : Validator) : Prop :=
+  v.slashed = false → isActiveValidator v epoch = true → epoch + 1 < v.withdrawableEpoch
+
+/-- A step keeps the slot, and keeps `ActiveNotWithdrawable`. -/
+private def SettledKept {fork : Fork} (a b : BeaconState preset fork) : Prop :=
+  b.slot = a.slot ∧ (ActiveNotWithdrawable a → ActiveNotWithdrawable b)
+
+private theorem SettledKept.refl {fork : Fork} (a : BeaconState preset fork) : SettledKept a a :=
+  ⟨rfl, id⟩
+
+private theorem SettledKept.trans {fork : Fork} {a b c : BeaconState preset fork}
+    (one : SettledKept a b) (two : SettledKept b c) : SettledKept a c :=
+  ⟨two.1.trans one.1, two.2 ∘ one.2⟩
+
+/-- A step keeps the order when it keeps the slot and settles each validator that it leaves.
+
+It may assume that the validator at the same index before was settled. -/
+private theorem SettledKept.of_each {fork : Fork} {a b : BeaconState preset fork}
+    (slot : b.slot = a.slot)
+    (each : ∀ (i : Nat) (w : Validator), b.validators.data[i]? = some w →
+      (∀ v, a.validators.data[i]? = some v → Settled (getCurrentEpoch a) v) →
+      Settled (getCurrentEpoch a) w) :
+    SettledKept a b := by
+  refine ⟨slot, fun held w member => ?_⟩
+  have epoch : getCurrentEpoch b = getCurrentEpoch a := by simp only [getCurrentEpoch, slot]
+  obtain ⟨i, inside, read⟩ := Array.mem_iff_getElem.mp member
+  rw [epoch]
+  exact each i w (by simp [← read, inside]) fun v found => held v (Array.mem_of_getElem? found)
+
+private theorem SettledKept.of_validators {fork : Fork} {a b : BeaconState preset fork}
+    (validators : b.validators.data = a.validators.data) (slot : b.slot = a.slot) :
+    SettledKept a b :=
+  .of_each slot fun _ w read before => before w (validators ▸ read)
+
+/-- A state with the same registry and slot keeps `ActiveNotWithdrawable`. -/
+theorem ActiveNotWithdrawable.of_validators {fork : Fork} {a b : BeaconState preset fork}
+    (validators : b.validators = a.validators) (slot : b.slot = a.slot)
+    (held : ActiveNotWithdrawable a) : ActiveNotWithdrawable b :=
+  (SettledKept.of_validators (by rw [validators]) slot).2 held
+
+/-- A write of one validator keeps the order when the written validator is settled.
+
+It may assume that the validator it replaces was settled. -/
+private theorem SettledKept.put {fork : Fork} {a : BeaconState preset fork} {j : Nat}
+    (inside : j < a.validators.data.size) {w : Validator}
+    (settled : (∀ v, a.validators.data[j]? = some v → Settled (getCurrentEpoch a) v) →
+      Settled (getCurrentEpoch a) w) :
+    SettledKept a (a.putValidator j inside w) := by
+  refine .of_each rfl fun i x read before => ?_
+  by_cases same : i = j
+  · subst same
+    have : x = w := by
+      simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set, inside] using
+        read.symm
+    subst this
+    exact settled before
+  · refine before x ?_
+    simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      Array.getElem?_set, Ne.symm same] using read
+
+/-- A validator with no activation epoch is active in no epoch. -/
+private theorem settled_of_far {v : Validator} (far : v.activationEpoch = FAR_FUTURE_EPOCH)
+    (epoch : Epoch) : Settled epoch v := by
+  intro _ active
+  have high := v.exitEpoch.toNat_lt
+  have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  simp only [isActiveValidator, far, Bool.and_eq_true, decide_eq_true_eq,
+    UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt] at active
+  omega
+
+/-- A validator whose activation epoch is after an epoch is not active in it. -/
+private theorem settled_of_late {v : Validator} {epoch : Epoch}
+    (late : epoch.toNat < v.activationEpoch.toNat) : Settled epoch v := by
+  intro _ active
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq,
+    UInt64.le_iff_toNat_le] at active
+  omega
+
+/-- A validator that exits at an epoch is not active in it. -/
+private theorem settled_of_exit {v : Validator} {epoch : Epoch} (exit : v.exitEpoch = epoch) :
+    Settled epoch v := by
+  intro _ active
+  simp only [isActiveValidator, exit, Bool.and_eq_true, decide_eq_true_eq,
+    UInt64.lt_irrefl, and_false] at active
+
+/-- From PQ, a seat booking keeps the order: it books an activation after the current epoch. -/
+private theorem settledKept_seatBooked {fork : Fork} {a b : BeaconState preset fork}
+    (booked : SeatBooked ((getCurrentEpoch a).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) a b) :
+    SettledKept a b := by
+  refine .of_each booked.1 fun i w read before => ?_
+  have inside : i < a.validators.data.size := by
+    have := (Array.getElem?_eq_some_iff.mp read).1
+    have := booked.2.1
+    omega
+  obtain ⟨v, found, rest, activation⟩ :=
+    booked.2.2 i (a.validators.data[i]) (Array.getElem?_eq_getElem inside)
+  rw [read, Option.some.injEq] at found
+  subst found
+  rcases activation with same | ⟨-, late⟩
+  · rw [← same] at rest
+    have equal : w = a.validators.data[i] := by
+      cases w
+      exact rest
+    rw [equal]
+    exact before _ (Array.getElem?_eq_getElem inside)
+  · exact settled_of_late (by omega)
+
+/-- From PQ, joining the attesting set keeps the order. -/
+private theorem settledKept_moveToAttestingSet {fork : Fork} {pq : .pq ≤ fork}
+    {a b : BeaconState preset fork} {index : ValidatorIndex} {balance : Gwei} {epoch : Epoch}
+    (computed : moveToAttestingSet config a pq index balance = .ok (b, epoch)) :
+    SettledKept a b := by
+  obtain ⟨low, slot, size, each⟩ := moveToAttestingSet_activation computed
+  exact settledKept_seatBooked ⟨slot, size, fun i v read => by
+    obtain ⟨w, later, rest, activation⟩ := each i v read
+    exact ⟨w, later, rest, activation.imp_right fun ⟨far, eq⟩ => ⟨far, eq ▸ low⟩⟩⟩
+
+/-- An update of one registry entry keeps the order, from PQ.
+
+It queues a validator for activation, which keeps its epochs, or it ejects an active one.
+
+An ejected validator exits after the current epoch, and can withdraw a positive delay later. -/
+private theorem settledKept_updateRegistryEntryElectra {fork : Fork} (pq : .pq ≤ fork)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    {a b : BeaconState preset fork} {position : Nat}
+    (computed : updateRegistryEntryElectra config 0 a position = .ok b) : SettledKept a b := by
+  unfold updateRegistryEntryElectra at computed
+  simp only [bind_ok_iff, liftAccessor_ok] at computed
+  obtain ⟨v, found, computed⟩ := computed
+  have present := getValidatorAt_eq_ok_iff.mp found
+  split at computed
+  · simp only [bind_ok_iff, liftAccessor_ok] at computed
+    obtain ⟨_, _, set⟩ := computed
+    obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
+    exact .put inside fun before => before v present
+  split at computed
+  · simp only [bind_ok_iff, liftAccessor_ok] at computed
+    obtain ⟨index, indexOk, exitOk⟩ := computed
+    have slot := (activeStep_initiateValidatorExit exitOk).1
+    obtain ⟨read, readOk, ⟨-, rfl⟩ | ⟨-, queued, exitEpoch, withdrawableEpoch, queue, summed,
+      set⟩⟩ := initiateValidatorExit_ok exitOk
+    · exact .refl _
+    obtain ⟨inside, rfl⟩ := setValidator_ok set
+    have same := (exitQueue_validators_removed queue).1
+    have queuedSlot : queued.slot = a.slot := by
+      simpa [BeaconState.putValidator] using slot
+    have epoch : getCurrentEpoch queued = getCurrentEpoch a := by
+      simp only [getCurrentEpoch, queuedSlot]
+    refine ⟨slot, fun held => ?_⟩
+    have frame : SettledKept queued (queued.putValidator index.toNat inside
+        { read with exitEpoch, withdrawableEpoch }) := .put inside fun _ _ active => by
+      -- The exit comes after the current epoch, and the withdrawal a positive delay after it.
+      have sum := (addChecked_ok_iff.mp summed).2
+      have bound := withdrawableEpoch.toNat_lt
+      have exitBound := exitEpoch.toNat_lt
+      have one : (1 : UInt64).toNat = 1 := rfl
+      simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq,
+        UInt64.lt_iff_toNat_lt] at active
+      rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
+      simp only [UInt64.toNat_one]
+      omega
+    refine frame.2 fun w member unslashed active => ?_
+    rw [same] at member
+    rw [epoch]
+    exact held w member unslashed (epoch ▸ active)
+  split at computed
+  · rename_i chosen
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at chosen
+    exact absurd chosen.1 (Nat.not_lt_of_le pq)
+  · cases computed
+    exact .refl _
+
+/-- From PQ, the registry updates keep `ActiveNotWithdrawable` when the delay is positive.
+
+From b002504af they set eligibility and eject, with no activations; the seat pass runs later. -/
+theorem activeNotWithdrawable_processRegistryUpdates {fork : Fork} (pq : .pq ≤ fork)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    {a b : BeaconState preset fork} (computed : processRegistryUpdates config a = .ok b) :
+    b.slot = a.slot ∧ (ActiveNotWithdrawable a → ActiveNotWithdrawable b) := by
+  unfold processRegistryUpdates at computed
+  simp only [pq, ↓reduceIte] at computed
+  exact foldlM_ok_invariant (SettledKept a)
+    (fun _ _ _ held step => held.trans (settledKept_updateRegistryEntryElectra pq delay step))
+    (.refl _) computed
+
+/-- A pending deposit keeps the order.
+
+A credit keeps the validators, and a new validator is not yet active.
+
+A registration writes only the registrations. -/
+private theorem settledKept_applyPendingDeposit {fork : Fork} {deposit : PendingDeposit}
+    {a b : BeaconState preset fork}
+    (computed : applyPendingDeposit config checks a deposit = .ok b) : SettledKept a b :=
+  applyPendingDeposit_of SettledKept SettledKept.refl (fun one two => one.trans two)
+    (fun raise => .of_validators (by rw [increaseBalance_validators raise])
+      (by obtain ⟨_, set⟩ := increaseBalance_ok raise; exact setBalance_slot set))
+    (fun add => by
+      have pushed := addValidatorToRegistry_validators_eq_push add
+      -- The new validator has no activation epoch, so it is active in no epoch.
+      refine .of_each (activeStep_addValidatorToRegistry add).1 fun i w read before => ?_
+      rw [pushed, Array.getElem?_push] at read
+      split at read
+      · rw [Option.some.injEq] at read
+        subst read
+        exact settled_of_far rfl _
+      · exact before w read)
+    (fun _ _ _ _ => .of_validators rfl rfl) computed
+
+/-- From PQ, the pending deposits keep `ActiveNotWithdrawable`. -/
+theorem activeNotWithdrawable_processPendingDepositsAtFork {fork : Fork} (_pq : .pq ≤ fork)
+    {electra : .pectra ≤ fork} {a b : BeaconState preset fork}
+    (computed : processPendingDepositsAtFork config checks a electra = .ok b) :
+    b.slot = a.slot ∧ (ActiveNotWithdrawable a → ActiveNotWithdrawable b) := by
+  unfold processPendingDepositsAtFork at computed
+  exact processPendingDeposits_of SettledKept SettledKept.refl (fun one two => one.trans two)
+    (fun step => settledKept_applyPendingDeposit step)
+    (fun _ _ _ => .of_validators rfl rfl) computed
 
 /-- Withdrawals debit at most their amounts, and credit nothing.
 

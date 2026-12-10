@@ -389,7 +389,7 @@ open Cryptography.Kzg in
 
 It needs a fork before Gloas, where the sidecars carry the commitments. -/
 theorem getDataColumnSidecars_length_of_lt_glamsterdam {preset : Preset} {fork : Fork}
-    {header : Until .glamsterdam fork SignedBeaconBlockHeader}
+    {header : Until .glamsterdam fork (SignedBeaconBlockHeader fork)}
     {commitments : Until .glamsterdam fork (BlobKZGCommitments preset fork)}
     {branch : Until .glamsterdam fork
       (Vector Bytes32 preset.KZG_COMMITMENTS_INCLUSION_PROOF_DEPTH.toNat)}
@@ -417,7 +417,7 @@ Every entry carries the given header, commitments, branch, slot and root.
 
 It holds for any rows, at every preset and every fork. -/
 theorem getDataColumnSidecars_spec {preset : Preset} {fork : Fork}
-    {header : Until .glamsterdam fork SignedBeaconBlockHeader}
+    {header : Until .glamsterdam fork (SignedBeaconBlockHeader fork)}
     {commitments : Until .glamsterdam fork (BlobKZGCommitments preset fork)}
     {branch : Until .glamsterdam fork
       (Vector Bytes32 preset.KZG_COMMITMENTS_INCLUSION_PROOF_DEPTH.toNat)}
@@ -955,9 +955,15 @@ theorem verifyDataColumnSidecarKzgProofs_of_size_ne {preset : Preset} {fork : Fo
   rw [verifyCellKzgProofBatch_cells_mismatch setup (by simpa using unequal)]
   rfl
 
-/-- The column builder succeeds on full rows, with one row per commitment before Gloas. -/
+/-- The column builder succeeds on full rows, with one row per commitment before Gloas.
+
+From Gloas, with at least one column, there are at most `MAX_BLOB_COMMITMENTS_PER_BLOCK` rows.
+
+That is the limit of a column (gloas/p2p-interface.md:84–101).
+
+With no column no sidecar is built, so the bound is not needed. -/
 theorem getDataColumnSidecars_exists_ok {preset : Preset} {fork : Fork}
-    {header : Until .glamsterdam fork SignedBeaconBlockHeader}
+    {header : Until .glamsterdam fork (SignedBeaconBlockHeader fork)}
     {commitments : Until .glamsterdam fork (BlobKZGCommitments preset fork)}
     {branch : Until .glamsterdam fork
       (Vector Bytes32 preset.KZG_COMMITMENTS_INCLUSION_PROOF_DEPTH.toNat)}
@@ -968,9 +974,19 @@ theorem getDataColumnSidecars_exists_ok {preset : Preset} {fork : Fork}
       preset.NUMBER_OF_COLUMNS.toNat ≤ row.2.size)
     -- Before Gloas, there are as many rows as commitments.
     (counted : ∀ beforeGloas : fork < .glamsterdam,
-      rows.length = (commitments beforeGloas).data.size) :
+      rows.length = (commitments beforeGloas).data.size)
+    -- From Gloas, with at least one column, there are at most as many rows as a column holds.
+    (within : .glamsterdam ≤ fork → preset.NUMBER_OF_COLUMNS.toNat ≠ 0 →
+      rows.length ≤ preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat) :
     ∃ sidecars, getDataColumnSidecars preset header commitments branch root slot rows =
       .ok sidecars := by
+  -- With at least one column, the rows fit the limit of a column at every fork.
+  have rowsBound : preset.NUMBER_OF_COLUMNS.toNat ≠ 0 →
+      rows.length ≤ preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat := fun columns => by
+    by_cases before : fork < .glamsterdam
+    · rw [counted before]
+      exact (commitments before).bound
+    · exact within (Nat.le_of_not_gt before) columns
   cases built : getDataColumnSidecars preset header commitments branch root slot rows with
   | ok sidecars => exact ⟨sidecars, rfl⟩
   | error e =>
@@ -1006,29 +1022,27 @@ theorem getDataColumnSidecars_exists_ok {preset : Preset} {fork : Fork}
           rw [Array.getElem?_eq_none_iff] at missing
           have : preset.NUMBER_OF_COLUMNS.toNat ≤ ps.size := (full _ rowMember).2
           omega
-      -- Before Gloas the column has as many cells and proofs as commitments, within the limit.
-      have cellsBound : fork < .glamsterdam → cells.toArray.size ≤
-          preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat := fun before => by
-        rw [List.size_toArray, mapM_ok_length picked, counted before]
-        exact (commitments before).bound before
-      have proofsBound : fork < .glamsterdam → proofs.toArray.size ≤
-          preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat := fun before => by
-        rw [List.size_toArray, mapM_ok_length proved, counted before]
-        exact (commitments before).bound before
-      split at failed
-      · split at failed
-        · cases failed
-        · rename_i unbounded
-          exact unbounded (by first | exact fun _ => proofsBound before | exact fun b => b.elim)
-      · rename_i unbounded
-        exact unbounded (by first | exact fun _ => cellsBound before | exact fun b => b.elim)
+      -- The column has one cell and one proof per row, within the limit.
+      --
+      -- A column was built, so there is at least one.
+      have columns : preset.NUMBER_OF_COLUMNS.toNat ≠ 0 := by omega
+      have cellsBound : cells.toArray.size ≤ preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat := by
+        rw [List.size_toArray, mapM_ok_length picked]
+        exact rowsBound columns
+      have proofsBound : proofs.toArray.size ≤ preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat := by
+        rw [List.size_toArray, mapM_ok_length proved]
+        exact rowsBound columns
+      repeat' split at failed
+      all_goals cases failed
 
 /-- The column builder succeeds on the rows of blobs, under a preset of at most 128 columns.
 
-Before Gloas, there must also be one blob per commitment. -/
+Before Gloas, there must also be one blob per commitment.
+
+From Gloas, with at least one column, there are at most `MAX_BLOB_COMMITMENTS_PER_BLOCK` blobs. -/
 theorem getDataColumnSidecars_exists_ok_of_computed {preset : Preset} {fork : Fork}
     {setup : TrustedSetup}
-    {header : Until .glamsterdam fork SignedBeaconBlockHeader}
+    {header : Until .glamsterdam fork (SignedBeaconBlockHeader fork)}
     {commitments : Until .glamsterdam fork (BlobKZGCommitments preset fork)}
     {branch : Until .glamsterdam fork
       (Vector Bytes32 preset.KZG_COMMITMENTS_INCLUSION_PROOF_DEPTH.toNat)}
@@ -1040,11 +1054,15 @@ theorem getDataColumnSidecars_exists_ok_of_computed {preset : Preset} {fork : Fo
     (computed : blobs.mapM (computeCellsAndKzgProofs setup) = .ok rows)
     -- Before Gloas, there are as many blobs as commitments.
     (counted : ∀ beforeGloas : fork < .glamsterdam,
-      blobs.length = (commitments beforeGloas).data.size) :
+      blobs.length = (commitments beforeGloas).data.size)
+    -- From Gloas, with at least one column, there are at most as many blobs as a column holds.
+    (within : .glamsterdam ≤ fork → preset.NUMBER_OF_COLUMNS.toNat ≠ 0 →
+      blobs.length ≤ preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat) :
     ∃ sidecars, getDataColumnSidecars preset header commitments branch root slot rows =
       .ok sidecars := by
   refine getDataColumnSidecars_exists_ok (fun row member => ?_)
-    fun before => (mapM_ok_length computed).trans (counted before)
+    (fun before => (mapM_ok_length computed).trans (counted before))
+    (fun gloas columns => (mapM_ok_length computed).trans_le (within gloas columns))
   -- Each row is computed from a blob, so it has a cell and a proof for each of the 128 cells.
   obtain ⟨blob, -, rowOk⟩ := mapM_ok_mem computed row member
   obtain ⟨cellsSize, proofsSize⟩ := size_computeCellsAndKzgProofs rowOk
@@ -1058,7 +1076,7 @@ The commitments come from the same blobs, in order: carried before Gloas, in the
 theorem verifyDataColumnSidecarKzgProofs_of_getDataColumnSidecars {preset : Preset} {fork : Fork}
     {setup : TrustedSetup}
     {τ : Cryptography.Bls.Fr} (wellFormed : setup.WellFormed τ)
-    {header : Until .glamsterdam fork SignedBeaconBlockHeader}
+    {header : Until .glamsterdam fork (SignedBeaconBlockHeader fork)}
     {commitments : Until .glamsterdam fork (BlobKZGCommitments preset fork)}
     {branch : Until .glamsterdam fork
       (Vector Bytes32 preset.KZG_COMMITMENTS_INCLUSION_PROOF_DEPTH.toNat)}

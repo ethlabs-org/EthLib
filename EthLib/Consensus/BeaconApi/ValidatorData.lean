@@ -183,6 +183,8 @@ def aggregateAttestation (state : BeaconState preset fork)
     checkVerified optimistic first.data.beaconBlockRoot
     -- The source: the aggregate of all the attestations with the data of that match.
     (constructAggregate state before first.data attestations).mapError constructionError
+  -- From PQ: XMSS signatures do not aggregate, so no aggregate answers the request: code 404.
+  else if pq : .pq ≤ fork then .error (noMatch "attestation")
   -- From Electra: the single attestations.
   else do
     -- As above: the first match, else code 404; then code 503 when its node is optimistic.
@@ -191,8 +193,8 @@ def aggregateAttestation (state : BeaconState preset fork)
     -- From Gloas the check reads the node that the data votes for, full for an index of 1.
     checkNodeVerified optimistic (attestationNode fork first.data)
     -- The aggregate of the single attestations with that data and of the requested committee.
-    (constructAggregateOfSingleAttestations state first.data committeeIndex singles).mapError
-      constructionError
+    (constructAggregateOfSingleAttestations state (Nat.lt_of_not_le pq) first.data committeeIndex
+      singles).mapError constructionError
 
 /-! ## Sync committee contributions -/
 

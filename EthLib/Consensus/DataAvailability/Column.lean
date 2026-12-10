@@ -58,13 +58,13 @@ structure DataColumnSidecar (preset : Preset) (fork : Fork) where
   /-- The index of the column. -/
   index : ColumnIndex
   /-- The cell of each blob in the column, in the order of the blobs. -/
-  column : ForkList .glamsterdam fork Cell preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat
+  column : LimitedForkList .glamsterdam fork Cell preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat
   /-- Before Gloas: the commitments to all the blobs of the block. -/
   kzgCommitments : Until .glamsterdam fork (BlobKZGCommitments preset fork)
   /-- The proof of each cell of the column. -/
-  kzgProofs : ForkList .glamsterdam fork KZGProof preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat
+  kzgProofs : LimitedForkList .glamsterdam fork KZGProof preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat
   /-- Before Gloas: the header of the block, signed by its proposer. -/
-  signedBlockHeader : Until .glamsterdam fork SignedBeaconBlockHeader
+  signedBlockHeader : Until .glamsterdam fork (SignedBeaconBlockHeader fork)
   /-- Before Gloas: the branch from the commitments up to the body root, nearest node first. -/
   kzgCommitmentsInclusionProof :
     Until .glamsterdam fork (Vector Bytes32 preset.KZG_COMMITMENTS_INCLUSION_PROOF_DEPTH.toNat)
@@ -322,7 +322,7 @@ where
 
 /-- The column sidecars of a block, from the cells and the proofs of each of its blobs. -/
 def getDataColumnSidecars (preset : Preset) {fork : Fork}
-    (signedBlockHeader : Until .glamsterdam fork SignedBeaconBlockHeader)
+    (signedBlockHeader : Until .glamsterdam fork (SignedBeaconBlockHeader fork))
     (kzgCommitments : Until .glamsterdam fork (BlobKZGCommitments preset fork))
     (kzgCommitmentsInclusionProof :
       Until .glamsterdam fork (Vector Bytes32 preset.KZG_COMMITMENTS_INCLUSION_PROOF_DEPTH.toNat))
@@ -347,17 +347,17 @@ def getDataColumnSidecars (preset : Preset) {fork : Fork}
       match proofs[column]? with
       | some proof => pure proof
       | none => throw (.count preset.NUMBER_OF_COLUMNS.toNat proofs.size)
-    -- Before Gloas the column and its proofs are lists with a limit; from Gloas they have none.
+    -- The column and its proofs are lists with a limit at every fork.
     let limit := preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat
-    if cellsBound : fork < .glamsterdam → cells.toArray.size ≤ limit then
-      if proofsBound : fork < .glamsterdam → proofs.toArray.size ≤ limit then
+    if cellsBound : cells.toArray.size ≤ limit then
+      if proofsBound : proofs.toArray.size ≤ limit then
         -- Before Gloas the sidecar carries the signed header, the commitments and their branch.
         --
         -- From Gloas it carries the slot and the root of the block, as EIP-7732 specifies.
         return ⟨column.toUInt64, ⟨cells.toArray, cellsBound⟩, kzgCommitments,
           ⟨proofs.toArray, proofsBound⟩, signedBlockHeader, kzgCommitmentsInclusionProof,
           slot, beaconBlockRoot⟩
-    -- Before Gloas, more than `MAX_BLOB_COMMITMENTS_PER_BLOCK` cells or proofs is an error.
+    -- More than `MAX_BLOB_COMMITMENTS_PER_BLOCK` cells or proofs is an error.
     throw (.count limit (max cells.length proofs.length))
 
 /-- The branch from the list of blob commitments of a body up to its root, nearest node first. -/
@@ -410,14 +410,14 @@ From Gloas the bitlist is progressive, as [EIP-7688] specifies.
 
 [EIP-7688]: https://eips.ethereum.org/EIPS/eip-7688#specification -/
 abbrev CellsBitList (preset : Preset) (fork : Fork) :=
-  ForkBitlist .glamsterdam fork preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat
+  LimitedForkBitlist .glamsterdam fork preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat
 
 /-- At Fulu: what all the columns of a block share, to check their cells. -/
 structure PartialDataColumnHeader (preset : Preset) (fork : Fork) where
   /-- The commitments to all the blobs of the block. -/
   kzgCommitments : BlobKZGCommitments preset fork
   /-- The header of the block, signed by its proposer. -/
-  signedBlockHeader : SignedBeaconBlockHeader
+  signedBlockHeader : SignedBeaconBlockHeader fork
   /-- The branch from the commitments up to the body root, nearest node first. -/
   kzgCommitmentsInclusionProof : Vector Bytes32 preset.KZG_COMMITMENTS_INCLUSION_PROOF_DEPTH.toNat
   deriving DecidableEq
@@ -440,9 +440,9 @@ structure PartialDataColumnSidecar (preset : Preset) (fork : Fork) where
   /-- Bit `i` is set when the cell of blob `i` is present. -/
   cellsPresentBitmap : CellsBitList preset fork
   /-- The cells that are present, in the order of their blobs. -/
-  partialColumn : ForkList .glamsterdam fork Cell preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat
+  partialColumn : LimitedForkList .glamsterdam fork Cell preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat
   /-- The proof of each cell that is present. -/
-  kzgProofs : ForkList .glamsterdam fork KZGProof preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat
+  kzgProofs : LimitedForkList .glamsterdam fork KZGProof preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat
   /-- Before Gloas: the header of the block, or nothing. -/
   header : Until .glamsterdam fork (SszList (PartialDataColumnHeader preset fork) 1)
 

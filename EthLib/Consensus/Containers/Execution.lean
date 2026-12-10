@@ -55,11 +55,12 @@ abbrev Transaction (preset : Preset) (fork : Fork) :=
 
 /-- From Bellatrix: the transactions of an execution block, in their order. -/
 abbrev Transactions (preset : Preset) (fork : Fork) :=
-  ForkList .glamsterdam fork (Transaction preset fork) preset.MAX_TRANSACTIONS_PER_PAYLOAD.toNat
+  LimitedForkList .glamsterdam fork (Transaction preset fork)
+    preset.MAX_TRANSACTIONS_PER_PAYLOAD.toNat
 
 /-- From Capella: the withdrawals of an execution block, in their order. -/
 abbrev Withdrawals (preset : Preset) (fork : Fork) :=
-  ForkList .glamsterdam fork Withdrawal preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat
+  LimitedForkList .glamsterdam fork Withdrawal preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat
 
 /-- From Gloas: the block access list of an execution block, as opaque bytes.
 

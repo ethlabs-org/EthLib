@@ -564,7 +564,7 @@ theorem PotentialRise.of_epoch {epoch amount : Nat} {a b : BeaconState preset fo
 
 /-- A proposer slashing moves the share of its proposer to the slashed balances. -/
 theorem potentialRise_proposerSlashing {epoch : Nat} {a b : BeaconState preset fork}
-    {slashing : ProposerSlashing}
+    {slashing : ProposerSlashing fork}
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (ok : processProposerSlashing config checks a slashing = .ok b) :
     PotentialRise epoch 0 a b := by
@@ -653,11 +653,17 @@ theorem potentialRise_depositRequest {epoch : Nat} {s t : BeaconState preset for
     {electra : .pectra ≤ fork} {request : DepositRequest}
     (ok : processDepositRequest s electra request = .ok t) :
     PotentialRise epoch request.amount.toNat s t := by
-  obtain ⟨pushed, -, balances, start, pending, shape⟩ := processDepositRequest_ok ok
+  obtain ⟨regs, start, pending, shape⟩ := processDepositRequest_fields ok
   have validators : t.validators = s.validators := by rw [shape]
+  have balances : t.balances = s.balances := by rw [shape]
   have slashings : t.slashings = s.slashings := by rw [shape]
   refine PotentialRiseOn.of_le slashings fun held =>
-    ⟨held.of_frame (frame_processDepositRequest ok).toFrame validators, Nat.le_of_eq ?_⟩
+    ⟨held.of_frame (frame_processDepositRequest ok).toFrame validators, ?_⟩
+  -- From PQ a request whose preregistration does not match leaves the state unchanged.
+  rcases processDepositRequest_unchanged_or_push ok with same | pushed
+  · rw [same]
+    exact Nat.le_add_right _ _
+  refine Nat.le_of_eq ?_
   rw [supplyPotential_eq, supplyPotential_eq, pendingDepositSum_of_push electra pushed]
   have sameShares : potentialShareAt t epoch = potentialShareAt s epoch := by
     unfold potentialShareAt
@@ -683,6 +689,18 @@ theorem requestPartialWithdrawal_potential {s t : BeaconState preset fork}
     exact ⟨rfl, rfl⟩
   · cases ok
     exact ⟨rfl, rfl⟩
+
+/-- From PQ, an exit request keeps the state or starts an exit.
+
+Neither raises the potential. -/
+theorem potentialRise_voluntaryExitRequest {epoch : Nat} {s t : BeaconState preset fork}
+    {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (ok : processVoluntaryExitRequest config s pq request = .ok t) :
+    PotentialRise epoch 0 s t := by
+  rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
+  · exact PotentialRiseOn.refl epoch _
+  · exact potentialRise_exit delay exited
 
 /-- A withdrawal request starts an exit, queues a partial withdrawal, or does nothing. -/
 theorem withdrawalRequest_potential {s t : BeaconState preset fork}
@@ -748,7 +766,28 @@ theorem switchToCompounding_potential {s t : BeaconState preset fork} {electra :
     (small : validator.effectiveBalance.toNat ≤ preset.MIN_ACTIVATION_BALANCE.toNat)
     (ok : switchToCompoundingValidator s electra index = .ok t) (epoch : Nat) :
     t.slashings = s.slashings ∧ supplyPotential t epoch ≤ supplyPotential s epoch := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps ok
+  rcases switchToCompoundingValidator_run_or_credentials ok with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr =>
+    -- Only the credentials change, and no share reads them.
+    obtain ⟨inside, switched⟩ := setValidator_ok rWrite
+    have read := getValidator_eq_ok_iff.mp rRead
+    subst switched
+    refine ⟨rfl, Nat.le_of_eq ?_⟩
+    have shares : potentialShareAt
+        (s.putValidator index.toNat inside { rv with withdrawalCredentials := rc }) epoch =
+          potentialShareAt s epoch := by
+      funext j
+      unfold potentialShareAt
+      by_cases same : j = index.toNat
+      · subst same
+        simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set, read,
+          potentialShare]
+      · simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+          Array.getElem?_set_ne, Ne.symm same]
+    rw [supplyPotential_eq, supplyPotential_eq, shares]
+    simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      slashedBalanceSum, pendingDepositSum]
   obtain ⟨inside, stored⟩ :=
     Array.getElem?_eq_some_iff.mp (getValidator_eq_ok_iff.mp run.validatorOk)
   have same : run.validator = validator := by
@@ -851,6 +890,17 @@ theorem consolidationRequest_potential {epoch : Nat} {s t : BeaconState preset f
   · have valid := accepted.valid
     simp only [isValidSwitchToCompoundingRequest, Bool.and_eq_true, beq_iff_eq] at valid
     obtain ⟨⟨⟨-, eth1⟩, -⟩, far⟩ := valid
+    rw [Bool.or_eq_true] at eth1
+    rcases eth1 with eth1 | raise
+    swap
+    · -- Raising a compounding validator's stored maximum changes only its credentials.
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at raise
+      have read := getValidator_eq_ok_iff.mpr accepted.found
+      rw [switchToCompoundingValidator, read, ok_bind, ite_eq_left raise.1] at switched
+      obtain ⟨inside, rfl⟩ := setValidator_ok switched
+      refine ⟨rfl, supplyPotential_putValidator _ inside _ epoch fun balance => ?_⟩
+      rw [(Array.getElem?_eq_some_iff.mp accepted.found).2]
+      exact Nat.le_refl _
     have member := Array.mem_of_getElem? accepted.found
     -- A slashed validator has an exit, so this one is not slashed.
     have unslashed : validator.slashed = false := by
@@ -860,8 +910,9 @@ theorem consolidationRequest_potential {epoch : Nat} {s t : BeaconState preset f
     -- From Electra, credentials with an address cap the stake at the least balance to activate.
     have small : validator.effectiveBalance.toNat ≤ preset.MIN_ACTIVATION_BALANCE.toNat := by
       have bound := shape.capped validator member
-      simp only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte, getMaxEffectiveBalance,
-        not_compounding_of_eth1 eth1, Bool.false_eq_true] at bound
+      simp [capBoundAt_of_not_compounding (not_compounding_of_eth1 eth1),
+        withdrawalMaxEffectiveBalance, electra, getMaxEffectiveBalance,
+        not_compounding_of_eth1 eth1] at bound
       exact UInt64.le_iff_toNat_le.mp bound
     exact switchToCompounding_potential accepted.found unslashed far small switched epoch
   · exact queueConsolidation_potential accepted.sourceStays accepted.sourceAt queued epoch
@@ -876,7 +927,7 @@ theorem potentialRise_consolidationRequest {epoch : Nat} {s t : BeaconState pres
   obtain ⟨slashings, le⟩ := consolidationRequest_potential shape ok
   exact PotentialRiseOn.of_le (P := PotentialShape epoch) slashings
     (fun held => ⟨PotentialShape.of_capStep (frame_processConsolidationRequest ok).toFrame
-      (CapStep.consolidationRequest caps.compounding ok).1 delay held, le⟩) shape
+      (CapStep.consolidationRequest caps ok).1 delay held, le⟩) shape
 
 /-! ## The steps before the operations -/
 
@@ -916,33 +967,66 @@ theorem potentialRise_parentPayload {epoch : Nat} {s t : BeaconState preset fork
     (ok : processParentExecutionPayload config checks s gloas body = .ok t) :
     PotentialRise epoch (((body.parentExecutionRequests gloas).deposits.data.toList.map
       (·.amount.toNat)).sum) s t := by
+  -- The requests from the payment of the builder to the builder exits, common to both forms.
+  have common {settled deposited withdrawn consolidated builderDeposited exited :
+      BeaconState preset fork}
+      (settledOk : settleParentPayment s gloas = .ok settled)
+      (depositsOk : (body.parentExecutionRequests gloas).deposits.data.toList.foldlM
+        (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited)
+      (withdrawalsOk : (body.parentExecutionRequests gloas).withdrawals.data.toList.foldlM
+        (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
+        .ok withdrawn)
+      (consolidationsOk : (body.parentExecutionRequests gloas).consolidations.data.toList.foldlM
+        (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
+        .ok consolidated)
+      (buildersOk : ((body.parentExecutionRequests gloas).builderDeposits gloas).data.toList.foldlM
+        (processBuilderDepositRequest config checks · gloas ·) consolidated = .ok builderDeposited)
+      (exitsOk : ((body.parentExecutionRequests gloas).builderExits gloas).data.toList.foldlM
+        (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited) :
+      PotentialRise epoch (((body.parentExecutionRequests gloas).deposits.data.toList.map
+        (·.amount.toNat)).sum) s exited := by
+    have settle : PotentialRise epoch 0 s settled := by
+      rw [settleParentPayment_eq settledOk]
+      exact PotentialRise.of_same rfl rfl rfl rfl rfl
+    have deposits := PotentialRiseOn.foldlM
+      (amount := fun request : DepositRequest => request.amount.toNat)
+      (fun _ _ _ ok => potentialRise_depositRequest (epoch := epoch) ok) depositsOk
+    have withdrawals := PotentialRiseOn.foldlM_zero
+      (fun _ _ _ ok => potentialRise_withdrawalRequest (epoch := epoch) delay ok) withdrawalsOk
+    have consolidations := PotentialRiseOn.foldlM_zero
+      (fun _ _ _ ok => potentialRise_consolidationRequest (epoch := epoch) caps delay ok)
+      consolidationsOk
+    have builders := PotentialRiseOn.foldlM_zero (P := PotentialShape epoch) (epoch := epoch)
+      (fun _ _ _ ok => by
+        obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq ok
+        exact PotentialRise.of_same rfl rfl rfl rfl rfl) buildersOk
+    have exits := PotentialRiseOn.foldlM_zero (P := PotentialShape epoch) (epoch := epoch)
+      (fun _ _ _ ok => by
+        obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
+        exact PotentialRise.of_same rfl rfl rfl rfl rfl) exitsOk
+    exact ((settle.trans deposits).trans <| withdrawals.trans <| consolidations.trans <|
+      builders.trans exits).mono (by simp)
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, -, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, -, -, rfl⟩ | ⟨-, pq, applied⟩
   · exact (PotentialRiseOn.refl epoch _).mono (Nat.zero_le _)
-  have settle : PotentialRise epoch 0 s settled := by
-    rw [settleParentPayment_eq settledOk]
-    exact PotentialRise.of_same rfl rfl rfl rfl rfl
-  have deposits := PotentialRiseOn.foldlM
-    (amount := fun request : DepositRequest => request.amount.toNat)
-    (fun _ _ _ ok => potentialRise_depositRequest (epoch := epoch) ok) depositsOk
-  have withdrawals := PotentialRiseOn.foldlM_zero
-    (fun _ _ _ ok => potentialRise_withdrawalRequest (epoch := epoch) delay ok) withdrawalsOk
-  have consolidations := PotentialRiseOn.foldlM_zero
-    (fun _ _ _ ok => potentialRise_consolidationRequest (epoch := epoch) caps delay ok)
-    consolidationsOk
-  have builders := PotentialRiseOn.foldlM_zero (P := PotentialShape epoch) (epoch := epoch)
-    (fun _ _ _ ok => by
-      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq ok
-      exact PotentialRise.of_same rfl rfl rfl rfl rfl) buildersOk
-  have exits := PotentialRiseOn.foldlM_zero (P := PotentialShape epoch) (epoch := epoch)
-    (fun _ _ _ ok => by
-      obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
-      exact PotentialRise.of_same rfl rfl rfl rfl rfl) exitsOk
-  have whole := (settle.trans deposits).trans <| withdrawals.trans <| consolidations.trans <|
-    builders.trans exits
-  refine (whole.trans (PotentialRise.of_same (epoch := epoch) ?_ ?_ ?_ ?_ ?_)).mono (by simp)
-  all_goals rfl
+  · have whole := common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
+    refine (whole.trans (PotentialRise.of_same (epoch := epoch) ?_ ?_ ?_ ?_ ?_)).mono (by simp)
+    all_goals rfl
+  · obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, preregisteredOk, requestedOk, -, rfl⟩ :=
+      applyParentExecutionPayload_ok_of_pq pq applied
+    have whole := common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
+    -- From PQ a preregistration writes its own list, and an exit request raises nothing.
+    have preregistered := PotentialRiseOn.foldlM_zero (P := PotentialShape epoch) (epoch := epoch)
+      (fun _ _ _ ok => by
+        obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
+        exact PotentialRise.of_same rfl rfl rfl rfl rfl) preregisteredOk
+    have requested := PotentialRiseOn.foldlM_zero
+      (fun _ _ _ ok => potentialRise_voluntaryExitRequest (epoch := epoch) delay ok) requestedOk
+    refine (whole.trans (preregistered.trans (requested.trans
+      (PotentialRise.of_same (epoch := epoch) ?_ ?_ ?_ ?_ ?_)))).mono (by simp)
+    all_goals rfl
 
 /-- The header of a block does not move the potential. -/
 theorem potentialRise_header {epoch : Nat} {s t : BeaconState preset fork}
@@ -1049,7 +1133,7 @@ theorem applyDeposit_potential {s t : BeaconState preset fork}
     t.slashings = s.slashings ∧
       supplyPotential t epoch ≤ supplyPotential s epoch + amount.toNat := by
   rcases applyDeposit_cases ok with rfl | ⟨electra, middle, pending, added, pushed, rfl⟩ |
-    ⟨-, applied⟩
+    ⟨early, applied⟩
   · exact ⟨rfl, Nat.le_add_right _ _⟩
   · -- From Electra a new validator starts at zero, and the amount waits in the queue.
     have first : middle.slashings = s.slashings ∧
@@ -1075,7 +1159,8 @@ theorem applyDeposit_potential {s t : BeaconState preset fork}
     have := first.2
     omega
   · -- Before Electra the amount joins a balance, or a new validator.
-    rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ | ⟨-, addedOk⟩
+    rcases applyPendingDeposit_cases_of_lt_pq (Nat.lt_trans early (by decide)) applied with
+      rfl | ⟨_, raised⟩ | ⟨-, addedOk⟩
     · exact ⟨rfl, Nat.le_add_right _ _⟩
     · obtain ⟨-, slashings, -, bound⟩ := increaseBalance_potential raised epoch
       exact ⟨slashings, bound⟩
@@ -1102,7 +1187,7 @@ theorem potentialRise_deposit {epoch : Nat} {s t : BeaconState preset fork}
 /-- The sync aggregate raises the potential by at most its bound on the rewards.
 
 Each seat pays at most the participant reward to its member and a share to the proposer. -/
-theorem potentialRise_syncAggregate {epoch : Nat} {altair : .altair ≤ fork}
+theorem potentialRise_syncAggregate {epoch : Nat} {altair : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset} {last after : BeaconState preset fork}
     (computed : processSyncAggregate config checks last altair aggregate = .ok after) :
     PotentialRise epoch (syncRewardCap preset last) last after := by
@@ -1151,7 +1236,7 @@ theorem potentialRise_syncAggregate {epoch : Nat} {altair : .altair ≤ fork}
           SYNC_REWARD_WEIGHT.toNat / WEIGHT_DENOMINATOR.toNat / preset.SLOTS_PER_EPOCH.toNat /
             preset.SYNC_COMMITTEE_SIZE.toNat := by
       rw [rewardValue, Nat.mul_comm perIncrement.toNat]
-    simp only [syncRewardCap, altair, ↓reduceIte, totalOk, perIncrementOk]
+    simp only [syncRewardCap, altair.1, ↓reduceIte, totalOk, perIncrementOk]
     rw [proposerRewardOk.2, scaledOk.2, participant]
     rfl
   simp only [List.map_const', List.sum_replicate, cap]

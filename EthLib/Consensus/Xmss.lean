@@ -16,16 +16,6 @@ namespace EthLib.Consensus
 
 open Base Serialization.Ssz
 
-/-- PQ `XMSS_SIGNATURE_SIZE`, including the index of the leaf. -/
-def XMSS_SIGNATURE_SIZE : UInt64 := 2404
-
-abbrev XMSSPubkey := Bytes32
-abbrev XMSSSignature := Vector UInt8 XMSS_SIGNATURE_SIZE.toNat
-
-/-- The SSZ limit allows one signature for each position in all committees of a slot. -/
-abbrev XMSSSignatures (preset : Preset) := SszList UInt8
-  (preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat * XMSS_SIGNATURE_SIZE.toNat)
-
 /-- PQ `get_validator_xmss_pubkey`: the first half of the first matching registration, else zero. -/
 def getValidatorXmssPubkey (state : BeaconState preset fork) (heze : .hegota ≤ fork)
     (index : ValidatorIndex) : XMSSPubkey :=

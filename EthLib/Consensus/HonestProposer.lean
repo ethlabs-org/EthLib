@@ -259,8 +259,9 @@ It fails when the transition rejects the block, and when the state after it has 
 def computeNewStateRoot (config : Config) (checks : SignatureChecks)
     (engine : ExecutionEngine preset fork) (state : BeaconState preset fork)
     (block : BeaconBlock preset fork) : Except ProposerError Root := do
-  -- The block with an empty signature, 96 zero bytes.
-  let signed : SignedBeaconBlock preset fork := ⟨block, Vector.replicate 96 0⟩
+  -- The block with an empty signature, all zero bytes: BLS before PQ, leanXMSS from PQ.
+  let signed : SignedBeaconBlock preset fork :=
+    ⟨block, fun _ => Vector.replicate 96 0, fun _ => Vector.replicate _ 0⟩
   -- The state transition on it, without the checks of the result.
   let post ← (stateTransition config checks engine state signed false).mapError .transition
   -- The root of the state after it.
@@ -288,36 +289,83 @@ It fails on an aggregate without a committee bit, and on an empty list.
 
 Before Gloas it fails when the aggregation bits exceed the limit of an attestation.
 
-It also fails when a signature does not decode. -/
-def computeOnChainAggregate (electra : .pectra ≤ fork)
+It also fails when a signature does not decode.
+
+Only before PQ, since XMSS signatures do not aggregate. -/
+def computeOnChainAggregate (electra : .pectra ≤ fork ∧ fork < .pq)
     (networkAggregates : List (Attestation preset fork)) :
     Except ProposerError (Option (Attestation preset fork)) := do
   -- Each network aggregate covers one committee, the first one whose bit it sets.
-  let keyed ← networkAggregates.mapM (committeeOfAggregate electra)
+  let keyed ← networkAggregates.mapM (committeeOfAggregate electra.1)
   -- The aggregates sorted by that committee, in their order on a tie.
   let aggregates := keyed.mergeSort fun a b => a.1 ≤ b.1
   -- The data is that of the first aggregate.
   let some first := aggregates.head? | throw .noAggregates
   -- The aggregation bits are those of each aggregate in turn.
   let bits := (aggregates.map (·.2.aggregationBits.bits)).foldl (· ++ ·) #[]
-  -- Before Gloas they fit in the limit of an attestation.
-  if bound : fork < .glamsterdam → bits.size ≤ maxAttesters preset fork then
+  -- They fit in the limit of an attestation.
+  if bound : bits.size ≤ maxAttesters preset fork then
     -- The signature is the aggregate of their signatures.
     --
     -- At the point at infinity there is no attestation.
     let some signature ← (blsAggregateSignatures
-      (aggregates.map (·.2.signature)).toArray).mapError .bls | return none
+      (aggregates.map (·.2.signature.bls electra.2)).toArray).mapError .bls | return none
     -- The committees of the aggregates, in order.
     let committees := aggregates.map (·.1)
     return some {
       aggregationBits := ⟨bits, bound⟩
       data := first.2.data
-      signature
+      signature := .ofBls electra.2 signature
       -- Committee bit `i` is set when `i` is among them.
       committeeBits := fun _ =>
         ⟨Vector.ofFn fun index : Fin preset.MAX_COMMITTEES_PER_SLOT.toNat =>
           committees.contains index.val.toUInt64⟩ }
   else throw (.tooManyBits bits.size (maxAttesters preset fork))
+
+/-- PQ `compute_block_attestations`. The caller supplies includable singles in priority order.
+
+The signature limit here counts singles only; the block check also counts slashing evidence. -/
+def computeBlockAttestations (config : Config) (checks : SignatureChecks)
+    (state : BeaconState preset .pq) (singles : List SingleAttestationPq) :
+    Except ProposerError (Array (Attestation preset .pq)) := do
+  let mut groups : Array (Root × AttestationData × List SingleAttestationPq) := #[]
+  let mut count := 0
+  for s in singles do
+    if count == preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat then break
+    let epoch := computeEpochAtSlot preset s.data.slot
+    if s.committeeIndex ≥ getCommitteeCountPerSlot state epoch then continue
+    let committee ← (getBeaconCommittee state s.data.slot s.committeeIndex).mapError .accessor
+    if !committee.contains s.attesterIndex then continue
+    let domain ← (getDomain config state DOMAIN_BEACON_ATTESTER (some s.data.target.epoch)).mapError
+      .accessor
+    let root ← (computeSigningRoot s.data domain).mapError .ssz
+    if !checks.xmssVerify (getValidatorXmssPubkey state (by decide) s.attesterIndex)
+        root s.signature then continue
+    let dataRoot ← (SszType.hashTreeRoot s.data).mapError .ssz
+    if let some i := groups.findFinIdx? (fun g => g.1 == dataRoot) then
+      let (key, data, members) := groups[i]
+      if members.any (fun m => m.attesterIndex == s.attesterIndex) then continue
+      groups := groups.set i (key, data, s :: members)
+    else
+      if groups.size == preset.MAX_ATTESTATIONS_ELECTRA.toNat then continue
+      groups := groups.push (dataRoot, s.data, [s])
+    count := count + 1
+  groups.mapM fun (_, data, members) => do
+    let committees := sortedSet (members.map (·.committeeIndex))
+    let mut bits := #[]
+    for i in committees do
+      let committee ← (getBeaconCommittee state data.slot i).mapError .accessor
+      bits := bits ++ committee.map (fun v => members.any (fun m => m.attesterIndex == v))
+    let ordered := members.mergeSort fun a b => a.attesterIndex ≤ b.attesterIndex
+    let bytes := ordered.foldl (fun acc s => acc ++ s.signature.toArray) #[]
+    -- The bits fit the limit of an attestation, and the signatures fit theirs.
+    if fits : bits.size ≤ maxAttesters preset .pq then
+      if h : bytes.size ≤ preset.MAX_VALIDATORS_PER_COMMITTEE.toNat *
+          preset.MAX_COMMITTEES_PER_SLOT.toNat * XMSS_SIGNATURE_SIZE.toNat then
+        return ⟨⟨bits, fits⟩, data, (⟨bytes, h⟩ : XMSSSignatures preset),
+          fun _ => ⟨Vector.ofFn fun i => committees.contains i.val.toUInt64⟩⟩
+      else throw (.tooManyBits members.length (maxAttesters preset .pq))
+    else throw (.tooManyBits bits.size (maxAttesters preset .pq))
 
 /-! ## The sync aggregate -/
 
@@ -372,8 +420,10 @@ def requestTypes (fork : Fork) : List UInt8 :=
     (if .glamsterdam ≤ fork then [BUILDER_DEPOSIT_REQUEST_TYPE[0], BUILDER_EXIT_REQUEST_TYPE[0]]
     else []) ++
     -- From Heze the two types of PQ registrations follow.
-    if .hegota ≤ fork then
+    (if .hegota ≤ fork then
       [VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE[0], BUILDER_PQ_REGISTRATION_REQUEST_TYPE[0]]
+    else []) ++
+    if .pq ≤ fork then [VALIDATOR_PREREGISTRATION_REQUEST_TYPE[0], VOLUNTARY_EXIT_REQUEST_TYPE[0]]
     else []
 
 /-- From Electra: the requests with the list of one type decoded from its SSZ bytes.
@@ -404,6 +454,14 @@ def setRequestList (requests : ExecutionRequests preset fork) (type : UInt8) (da
       else if type = BUILDER_PQ_REGISTRATION_REQUEST_TYPE[0] then
         let registrations ← (SszType.deserialize _ data).mapError .ssz
         return { requests with builderPqRegistrations := fun _ => registrations }
+      else if pq : .pq ≤ fork then
+        if type = VALIDATOR_PREREGISTRATION_REQUEST_TYPE[0] then
+          let entries ← (SszType.deserialize _ data).mapError .ssz
+          return { requests with validatorPreregistrations := fun _ => entries }
+        else if type = VOLUNTARY_EXIT_REQUEST_TYPE[0] then
+          let exits ← (SszType.deserialize _ data).mapError .ssz
+          return { requests with voluntaryExits := fun _ => exits }
+        else return requests
       else return requests
     else return requests
   else return requests

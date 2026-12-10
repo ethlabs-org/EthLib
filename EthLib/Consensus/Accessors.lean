@@ -98,6 +98,13 @@ def isActiveValidator (validator : Validator) (epoch : Epoch) : Bool :=
   -- `activation ≤ e < exit`, for the epoch `e`.
   validator.activationEpoch ≤ epoch && epoch < validator.exitEpoch
 
+/-- Whether a validator is active in an epoch at a fork: the same at every fork.
+
+From PQ a validator leaves the attesting set through its attester record, not by losing activity.
+-/
+def isActiveValidatorAtFork (_fork : Base.Fork) (v : Validator) (epoch : Epoch) : Bool :=
+  isActiveValidator v epoch
+
 variable {preset : Preset} {fork : Base.Fork}
 
 /-- The epoch of the slot of a state. -/
@@ -109,16 +116,90 @@ def getCurrentEpoch (state : BeaconState preset fork) : Epoch :=
 def currentEpochStart (state : BeaconState preset fork) : Nat :=
   (getCurrentEpoch state).toNat * preset.SLOTS_PER_EPOCH.toNat
 
+/-! ## PQ attester records
+
+PQ spec [488ade24c] keeps one attester record for each validator that holds a seat in the
+attesting set or is handing one over.
+
+[488ade24c]: https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/beacon-chain.md#new-is_attesting_validator
+-/
+
+/-- PQ `get_attester_indices`: the validators that have an attester record, in record order. -/
+def getAttesterIndices (state : BeaconState preset fork) (pq : .pq ≤ fork) :
+    List ValidatorIndex :=
+  (state.attesterRecords pq).data.toList.map (·.validatorIndex)
+
+/-- PQ `get_attester_record`: the first attester record of a validator, if it has one.
+
+The specification reads it only for a validator that has a record. -/
+def getAttesterRecord? (state : BeaconState preset fork) (pq : .pq ≤ fork)
+    (index : ValidatorIndex) : Option AttesterRecord :=
+  (state.attesterRecords pq).data.find? (·.validatorIndex == index)
+
+/-- PQ `is_attesting_validator`: whether a validator is in the attesting set at an epoch.
+
+It is active, and the epoch is in the window of its first attester record.
+
+An index outside the registry, where the specification fails, is not attesting. -/
+def isAttestingValidator (state : BeaconState preset fork) (pq : .pq ≤ fork)
+    (index : ValidatorIndex) (epoch : Epoch) : Bool :=
+  match getAttesterRecord? state pq index, state.validators.data[index.toNat]? with
+  | some record, some validator =>
+    isActiveValidator validator epoch &&
+      record.attesterActivationEpoch ≤ epoch && epoch < record.attesterExitEpoch
+  | _, _ => false
+
+/-- PQ `has_seat`: whether a validator holds a seat in the attesting set.
+
+Its first record has no attester exit epoch, and the current epoch is before its exit epoch. -/
+def hasSeat (state : BeaconState preset fork) (pq : .pq ≤ fork) (index : ValidatorIndex) :
+    Bool :=
+  match getAttesterRecord? state pq index, state.validators.data[index.toNat]? with
+  | some record, some validator =>
+    record.attesterExitEpoch == FAR_FUTURE_EPOCH && getCurrentEpoch state < validator.exitEpoch
+  | _, _ => false
+
+/-- PQ `is_reserve_validator`: an active validator that is not in the attesting set at the epoch.
+
+An index outside the registry is not in the reserve. -/
+def isReserveValidator (state : BeaconState preset fork) (pq : .pq ≤ fork)
+    (index : ValidatorIndex) (epoch : Epoch) : Bool :=
+  match state.validators.data[index.toNat]? with
+  | some validator =>
+    isActiveValidator validator epoch && !isAttestingValidator state pq index epoch
+  | none => false
+
+/-- PQ `is_registered_validator`: whether a validator PQ registration names the validator. -/
+def isRegisteredValidator (state : BeaconState preset fork) (pq : .pq ≤ fork)
+    (index : ValidatorIndex) : Bool :=
+  (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.any
+    (·.validatorIndex == index)
+
+/-- Whether a validator counts in the active stake of a state at an epoch.
+
+Before PQ it is active; from PQ it is in the attesting set, as `is_attesting_validator` says. -/
+def isAttestingAtFork (state : BeaconState preset fork) (index : ValidatorIndex)
+    (validator : Validator) (epoch : Epoch) : Bool :=
+  if pq : .pq ≤ fork then isAttestingValidator state pq index epoch
+  else isActiveValidator validator epoch
+
 /-- The indices of the validators active in an epoch, in increasing order.
 
-An active position of `2^64` or more wraps modulo `2^64`, where the specification fails.
+From PQ they are the attesting set: the validators of the attester records that attest at the
+epoch, sorted, as PQ `get_active_validator_indices` at spec 488ade24c reads them.
+
+Before PQ, an active position of `2^64` or more wraps modulo `2^64`, where the specification fails.
 
 The transition guards each read with a checked form, or reads it only where the registry fits. -/
 def getActiveValidatorIndices (state : BeaconState preset fork) (epoch : Epoch) :
     List ValidatorIndex :=
+  if pq : .pq ≤ fork then
+    -- The validators of the records that attest at the epoch, in increasing order.
+    ((getAttesterIndices state pq).filter (isAttestingValidator state pq · epoch)).mergeSort
+  else
   -- The positions in the registry of the validators active in the epoch.
   state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
-    if isActiveValidator validator epoch then some index.toUInt64 else none
+    if isActiveValidatorAtFork fork validator epoch then some index.toUInt64 else none
 
 /-- An error of a 64-bit operation, as an error of an accessor. -/
 def liftArith {α : Type} (result : Except ArithError α) : Except AccessorError α :=
@@ -129,8 +210,10 @@ def liftArith {α : Type} (result : Except ArithError α) : Except AccessorError
 An inactive position is not converted, so it needs no bound. -/
 def getActiveValidatorIndicesChecked (state : BeaconState preset fork) (epoch : Epoch) :
     Except AccessorError (List ValidatorIndex) :=
+  -- From PQ the indices come from the records, so none is converted.
+  if .pq ≤ fork then .ok (getActiveValidatorIndices state epoch) else
   liftArith ((state.validators.data.toList.zipIdx.filterMap fun (validator, position) =>
-    if isActiveValidator validator epoch then some position else none).mapM ofNatChecked)
+    if isActiveValidatorAtFork fork validator epoch then some position else none).mapM ofNatChecked)
 
 /-- The marks of the validators at some indices: one flag per validator of the registry.
 
@@ -452,12 +535,17 @@ def drawAccepts (preset : Preset) (fork : Base.Fork) (random : Bytes32) (i : Nat
   --
   -- `r` is bytes `2j` and `2j + 1` of the hash, little-endian.
   --
-  -- The draw accepts when `MAX_EFFECTIVE_BALANCE_ELECTRA * r ≤ b * (2^16 - 1)`.
+  -- The draw accepts when `M * r ≤ b * (2^16 - 1)`.
+  --
+  -- `M` is `MAX_EFFECTIVE_BALANCE_ELECTRA`, and from PQ `MAX_EFFECTIVE_BALANCE_PQ`.
+  --
+  -- PQ `compute_balance_weighted_selection` raises it, at spec b002504af (commit 8a8cf639f).
   if .pectra ≤ fork then
     have small : i % 16 * 2 + 1 < 32 := by have := Nat.mod_lt i (show 16 > 0 by decide); omega
     let value := random[i % 16 * 2].toUInt64 + 256 * random[i % 16 * 2 + 1].toUInt64
-    return (← mulChecked preset.MAX_EFFECTIVE_BALANCE_ELECTRA value) ≤
-      (← mulChecked effectiveBalance (2 ^ 16 - 1))
+    let largest :=
+      if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_PQ else preset.MAX_EFFECTIVE_BALANCE_ELECTRA
+    return (← mulChecked largest value) ≤ (← mulChecked effectiveBalance (2 ^ 16 - 1))
   -- Before Electra, `r` is byte `i mod 32` of the hash.
   --
   -- The draw accepts when `MAX_EFFECTIVE_BALANCE * r ≤ b * (2^8 - 1)`.
@@ -646,18 +734,17 @@ def getAttestingIndices (state : BeaconState preset fork) (attestation : Attesta
 
 The indices keep their given order.
 
-Before Gloas a list of indices past its limit is an error, and from Gloas the list has no limit. -/
+A list of indices past its limit is an error, at every fork. -/
 def indexedAttestationOf (attestation : Attestation preset fork) (indices : List ValidatorIndex) :
     Except AccessorError (IndexedAttestation preset fork) := do
-  -- The indices, the data and the signature, with the indices within the limit before Gloas.
-  if fits : fork < .glamsterdam → indices.length ≤ maxAttesters preset fork then
-    return ⟨⟨indices.toArray, fun before => by simpa using fits before⟩, attestation.data,
-      attestation.signature⟩
+  -- The indices, the data and the signature, with the indices within the limit.
+  if fits : indices.length ≤ maxAttesters preset fork then
+    return ⟨⟨indices.toArray, by simpa using fits⟩, attestation.data, attestation.signature⟩
   else throw (.tooManyAttesters indices.length (maxAttesters preset fork))
 
 /-- An attestation with the sorted indices of its signers in place of its bits.
 
-Before Gloas the list of indices has a limit, and from Gloas it has none. -/
+The list of indices has a limit at every fork. -/
 def getIndexedAttestation (state : BeaconState preset fork)
     (attestation : Attestation preset fork) :
     Except AccessorError (IndexedAttestation preset fork) := do

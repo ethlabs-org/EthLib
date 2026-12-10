@@ -114,6 +114,12 @@ theorem recentPending_pendingFrame (frame : PendingFrame state after) (before : 
     (current : Bool) : recentPending after before current = recentPending state before current := by
   cases current <;> simp [recentPending, frame.previousPending, frame.currentPending]
 
+/-- Pending lists exist only before Altair, where committees read ordinary activity. -/
+private theorem PendingFrame.pendingForkActive (frame : PendingFrame state after)
+    (before : fork < .altair) : ForkActiveKept (getCurrentEpoch state) state after := by
+  have prePq : fork < .pq := Nat.lt_trans before (by decide)
+  exact frame.active.toForkActiveKept prePq prePq
+
 /-- Before Altair, a step of a block other than an attestation keeps the pending votes.
 
 There must be more than `MIN_SEED_LOOKAHEAD + 2` epochs of mixes. -/
@@ -130,7 +136,10 @@ theorem PendingVoted.of_pendingFrame {votes : Set (ValidatorIndex × Attestation
     unfold getPreviousEpoch
     rw [currentEq]
   obtain ⟨low, high⟩ := recent_bounds state current
-  have committees := CommitteesKept.of_activeKept apart (frame.active.mono low) frame.mixes low high
+  -- Before Altair the state has no attester records.
+  have committees := CommitteesKept.of_forkActiveAt apart (frame.pendingForkActive before _ low)
+    frame.mixes low high
+    (records := fun pq _ => absurd (Nat.lt_of_le_of_lt pq before) (by decide))
   rw [← epoch] at committees
   exact ⟨by rw [currentEq, previousEq]; exact epoch, slot,
     by rw [frame.currentJustified, frame.previousJustified]; exact source,
@@ -148,8 +157,9 @@ theorem PendingVoted.of_processAttestation {votes : Set (ValidatorIndex × Attes
   have frame := frame_processAttestation computed
   have registry := processAttestation_registry computed
   have beforeElectra : fork < .pectra := Nat.lt_trans before (by decide)
-  have committees : ∀ epoch, CommitteesKept epoch state after := CommitteesKept.of_eq
-    (congrArg (·.data) registry.1) (congrArg (·.elements) registry.2)
+  have committees : ∀ epoch, CommitteesKept epoch state after := fun epoch =>
+    CommitteesKept.of_eq (congrArg (·.data) registry.1) (congrArg (·.elements) registry.2) epoch
+      (records := fun pq _ => absurd (Nat.lt_of_le_of_lt pq before) (by decide))
   have currentEq : getCurrentEpoch after = getCurrentEpoch state := by
     simp only [getCurrentEpoch, frame.slot]
   have previousEq : getPreviousEpoch after = getPreviousEpoch state := by
@@ -225,7 +235,10 @@ theorem PendingVoted.of_processBlock {votes : Set (ValidatorIndex × Attestation
     (computed : processBlock config checks engine state block = .ok after) :
     PendingVoted (votes ∪ blockVotes state block) after := by
   obtain ⟨first, last, head, attested, tail⟩ := processBlock_pendingSplit before computed
-  have same := getAttestingIndices_eq_of_foldlM apart head.slot head.active head.mixes attested
+  have same := getAttestingIndices_eq_of_foldlM apart head.slot
+    (head.pendingForkActive before) head.mixes
+    (fun pq => absurd (Nat.lt_of_le_of_lt pq before) (by decide))
+    attested
   have middle := foldlM_processAttestation_votes PendingVoted (fun holds sub => holds.mono sub)
     (fun holds ok => holds.of_processAttestation before ok) (holds.of_pendingFrame apart head)
     attested
@@ -253,6 +266,7 @@ theorem PendingVoted.of_processSlot {votes : Set (ValidatorIndex × AttestationD
   obtain ⟨epoch, slot, source, voted⟩ := holds before current pending member
   have committees : CommitteesKept pending.data.target.epoch state after :=
     CommitteesKept.of_eq (by rw [afterEq]) (by rw [afterEq]) _
+      (records := fun _ _ => by rw [afterEq])
   refine ⟨by rw [currentEq, previousEq]; exact epoch, slot, ?_,
     votedAttesters_of committees slot voted⟩
   rw [frame.currentJustified, frame.previousJustified]
@@ -308,6 +322,7 @@ theorem PendingVoted.of_advanceSlot {votes : Set (ValidatorIndex × AttestationD
     PendingVoted votes after := by
   have committees := fun {epoch : Epoch} =>
     committeesKept_advanceSlot (epoch := epoch) apart computed
+      (fun pq => absurd (Nat.lt_of_le_of_lt pq before) (by decide))
   intro before' current pending member
   rcases recentPending_advanceSlot before computed with
     ⟨previousEq, justified, moved, emptied⟩ |

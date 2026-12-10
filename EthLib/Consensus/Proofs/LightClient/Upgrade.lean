@@ -190,13 +190,13 @@ private theorem gindexConcat_payloadHeaderBlockHash :
     EXECUTION_BLOCK_HASH_GINDEX_DENEB, EXECUTION_BLOCK_HASH_GINDEX, deneb, capella, bind,
     Except.bind, pure, Except.pure]
 
-/-- The Gloas header of a valid Electra header passes the header check too.
+/-- Before PQ, the Gloas header of a valid Electra header passes the header check too.
 
 The Electra header is not the empty one, and its slot comes before Gloas.
 
 The configuration activates Capella no later than Deneb. -/
 theorem LightClientHeader.isValidLightClientHeader_toGloas {config : Config} {post : Fork}
-    {gloas : .glamsterdam ≤ post} {header : LightClientHeader preset .pectra}
+    {gloas : .glamsterdam ≤ post} (before : post < .pq) {header : LightClientHeader preset .pectra}
     {upgraded : LightClientHeader preset post}
     (valid : isValidLightClientHeader config header = .ok true)
     (notEmpty : sameSszValue header (LightClientHeader.empty preset .pectra) = false)
@@ -212,7 +212,8 @@ theorem LightClientHeader.isValidLightClientHeader_toGloas {config : Config} {po
   unfold isValidLightClientHeader
   simp only [LightClientError.requireFork,
     show Fork.altair ≤ post from Nat.le_trans (by decide) gloas,
-    show Fork.altair ≤ Fork.pectra by decide, show ¬ Fork.glamsterdam ≤ Fork.pectra by decide,
+    show Fork.altair ≤ Fork.pectra by decide, show Fork.pectra < Fork.pq by decide, before,
+    show ¬ Fork.glamsterdam ≤ Fork.pectra by decide,
     show Fork.shapella ≤ Fork.pectra by decide, show Fork.dencun ≤ Fork.pectra by decide,
     ↓reduceIte, ↓reduceDIte, beacon, true_and] at valid ⊢
   -- The new header takes the Gloas branch of the check, at a slot before Gloas.
@@ -369,9 +370,12 @@ private theorem root_upgradeFields {config : Config}
   have beacon : (header.upgradeFields post before postBefore).beacon = header.beacon := rfl
   have altair : Fork.altair ≤ pre := Nat.le_trans (by decide) capella
   have postAltair : Fork.altair ≤ post := Nat.le_trans (by decide) postCapella
+  -- Before Gloas both forks are before PQ, so both have a light client.
+  have prePq : pre < .pq := Nat.lt_trans before (by decide)
+  have postPq : post < .pq := Nat.lt_trans postBefore (by decide)
   unfold getLcExecutionRoot
-  simp only [LightClientError.requireFork, altair, postAltair, beacon, early, postEarly, capella,
-    postCapella, ↓reduceIte, ↓reduceDIte, exec]
+  simp only [LightClientError.requireFork, altair, postAltair, prePq, postPq, and_self, beacon,
+    early, postEarly, capella, postCapella, ↓reduceIte, ↓reduceDIte, exec]
   rcases denebSlot with deneb | deneb
   · have postDeneb := keepsDeneb deneb
     simp only [deneb, postDeneb, true_and,
@@ -406,6 +410,9 @@ theorem LightClientHeader.isValidLightClientHeader_upgradeFields {config : Confi
   have beacon : (header.upgradeFields post before postBefore).beacon = header.beacon := rfl
   have early : ¬ Fork.glamsterdam ≤ pre := Nat.not_le_of_lt before
   have postEarly : ¬ Fork.glamsterdam ≤ post := Nat.not_le_of_lt postBefore
+  -- Before Gloas both forks are before PQ, so both have a light client.
+  have prePq : pre < .pq := Nat.lt_trans before (by decide)
+  have postPq : post < .pq := Nat.lt_trans postBefore (by decide)
   by_cases altair : Fork.altair ≤ pre
   swap
   · simp [isValidLightClientHeader, LightClientError.requireFork, altair, bind, Except.bind]
@@ -427,7 +434,8 @@ theorem LightClientHeader.isValidLightClientHeader_upgradeFields {config : Confi
     have root := root_upgradeFields (config := config) capella postCapella before postBefore
       (header := header) denebSlot keepsDeneb
     unfold isValidLightClientHeader at valid ⊢
-    simp only [LightClientError.requireFork, altair, postAltair, early, postEarly, ↓reduceIte,
+    simp only [LightClientError.requireFork, altair, postAltair, prePq, postPq, and_self, early,
+      postEarly, ↓reduceIte,
       ↓reduceDIte, beacon, capella, postCapella, exec, branch, same, root, bind, Except.bind]
         at valid ⊢
     by_cases pd : Fork.dencun ≤ pre
@@ -484,12 +492,13 @@ theorem LightClientHeader.isValidLightClientHeader_upgradeFields {config : Confi
       simp [LightClientHeader.upgradeFields, capella]
     have slot := capellaSlot.resolve_left capella
     unfold isValidLightClientHeader at valid ⊢
-    simp only [LightClientError.requireFork, altair, postAltair, early, postEarly, ↓reduceIte,
+    simp only [LightClientError.requireFork, altair, postAltair, prePq, postPq, and_self, early,
+      postEarly, ↓reduceIte,
       ↓reduceDIte, beacon, capella] at valid ⊢
     simp [exec, branch, slot, ExecutionPayloadHeader.empty, sameSszValue, pure, Except.pure, bind,
       Except.bind]
 
-/-- From Gloas, the upgrade of a valid header passes the header check too.
+/-- From Gloas to Heze, the upgrade of a valid header passes the header check too.
 
 The header is not the empty one, and its slot comes before Gloas.
 
@@ -497,7 +506,8 @@ The slot must not belong to a fork whose fields the header lacks, as for an upgr
 
 The configuration activates Capella no later than Deneb. -/
 theorem LightClientHeader.isValidLightClientHeader_upgrade {config : Config} {pre post : Fork}
-    {later : pre ≤ post} (gloas : .glamsterdam ≤ post) {header : LightClientHeader preset pre}
+    {later : pre ≤ post} (gloas : .glamsterdam ≤ post) (before : post < .pq)
+    {header : LightClientHeader preset pre}
     {upgraded : LightClientHeader preset post}
     (valid : isValidLightClientHeader config header = .ok true)
     (notEmpty : header.beacon ≠ (LightClientHeader.empty preset pre).beacon)
@@ -517,15 +527,16 @@ theorem LightClientHeader.isValidLightClientHeader_upgrade {config : Config} {pr
     have altair : Fork.altair ≤ pre := Nat.le_trans (by decide) preGloas
     have postAltair : Fork.altair ≤ post := Nat.le_trans (by decide) gloas
     unfold isValidLightClientHeader at valid ⊢
-    simp only [LightClientError.requireFork, altair, postAltair, preGloas, gloas, ↓reduceIte,
-      ↓reduceDIte, cast_toList] at valid ⊢
+    have preBefore : pre < .pq := Nat.lt_of_le_of_lt later before
+    simp only [LightClientError.requireFork, altair, postAltair, preGloas, gloas, before,
+      preBefore, and_self, ↓reduceIte, ↓reduceDIte, cast_toList] at valid ⊢
     exact valid
   · simp only [preGloas, gloas, ↓reduceDIte] at computed
     have preBefore : pre < .glamsterdam := Nat.lt_of_not_le preGloas
     have epoch := beforeGloas.resolve_left preGloas
     -- A header of an earlier fork reaches Gloas through its Electra form, so it stays valid.
-    refine LightClientHeader.isValidLightClientHeader_toGloas (header := header.upgradeFields
-      .pectra preBefore (by decide)) ?_ ?_ ordered epoch computed
+    refine LightClientHeader.isValidLightClientHeader_toGloas before (header :=
+      header.upgradeFields .pectra preBefore (by decide)) ?_ ?_ ordered epoch computed
     · exact LightClientHeader.isValidLightClientHeader_upgradeFields (by decide)
         (fun _ => by decide) (fun _ => by decide) preBefore (by decide) valid capellaSlot denebSlot
     · rw [Bool.eq_false_iff]

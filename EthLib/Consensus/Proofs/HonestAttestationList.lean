@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.HonestAttestations
 public import EthLib.Consensus.Proofs.HonestSlotAggregate
+public import EthLib.Consensus.Proofs.HonestBlockAttestationStep
 import EthLib.Base.Proofs.Forall2
 import EthLib.Consensus.Proofs.Transition.BlockRewards
 import EthLib.Consensus.Proofs.Transition.ParticipationFlagsKept
@@ -12,6 +13,8 @@ import EthLib.Consensus.Proofs.Transition.ParticipationFlagsKept
 From Altair, the attestation steps of a block accept a list of honest attestations.
 
 From Electra the same holds for a list of honest aggregates, each covering one slot.
+
+From PQ it holds for the groups that the honest collector emits, each read on the same state.
 -/
 
 @[expose] public section
@@ -173,24 +176,21 @@ private theorem processAttestation_raise {budget scoreBound : Nat} {checks : Sig
       reward.toNat ≤ state.validators.data.size * (64 * preset.baseRewardCeiling) / 448 := by
   rw [processAttestation_of_altair altair] at computed
   -- The proposer reward comes last but for the payments.
-  obtain ⟨-, earned, indexed, total, attesters, updated, numerator, proposer, raised, -, indexedOk,
-    validOk, totalOk, attestersOk, folded, -, raisedOk, written⟩ :=
+  obtain ⟨-, earned, -, total, attesters, updated, numerator, proposer, raised, -, -,
+    -, totalOk, attestersOk, folded, -, raisedOk, written⟩ :=
     processAttestationAltair_reads computed
-  obtain ⟨named, namedOk, indices⟩ := getAttestingIndices_of_getIndexedAttestation indexedOk
-  rw [attestersOk, Except.ok.injEq] at namedOk
-  subst namedOk
   -- The attesters are distinct validators of the registry, so there are at most that many.
   have inside : ∀ attester ∈ attesters, attester.toNat < state.validators.data.size :=
-    fun attester member =>
-      isValidIndexedAttestation_lt_size validOk attester (by rw [indices]; simpa using member)
+    fun _ member => lt_size_of_mem_getActiveValidatorIndices
+      (mem_getActiveValidatorIndices_of_getAttestingIndices attestersOk member)
   have counted := Nat.mul_le_mul_right (64 * preset.baseRewardCeiling)
     (length_le_of_toNat_nodup (getAttestingIndices_nodup attestersOk) inside)
-  -- The total active balance is the one that the budget bounds, so each base reward is small.
+  -- The successful base total includes at least the floored active balance.
   obtain ⟨other, otherOk, low, -⟩ := getTotalActiveBalance_exists_ok holds.within
     (Nat.lt_of_le_of_lt holds.effectiveBalanceSum_le (by omega))
-  rw [totalOk, Except.ok.injEq] at otherOk
-  subst otherOk
-  have baseOk := getBaseReward_exists_le altair holds increment scaled fits low
+  have baseLow := UInt64.le_iff_toNat_le.mpr
+    ((UInt64.le_iff_toNat_le.mp low).trans (le_getBaseRewardTotal otherOk totalOk))
+  have baseOk := getBaseReward_exists_le altair holds increment scaled fits baseLow
   obtain ⟨previousSize, currentSize⟩ := participation altair
   have sized : (if (attestation.data.target.epoch == getCurrentEpoch state) = true then
       state.currentEpochParticipation altair
@@ -431,6 +431,9 @@ theorem foldlM_processAttestation_honestAttestation {budget scoreBound : Nat}
         have read := head
         unfold honestAttestation at read
         split at read
+        · -- From PQ no message is aggregated, so the vote has no honest attestation.
+          cases read
+        split at read
         · obtain ⟨committee, found, -⟩ := bind_ok_iff.mp read
           exact ⟨committee, mapError_ok_iff.mp found⟩
         · rename_i electra
@@ -645,5 +648,85 @@ theorem foldlM_processAttestation_withinBudget {budget scoreBound : Nat}
       computed
     rw [show spent + 1 + rest.length = spent + (rest.length + 1) by omega] at kept
     exact kept
+
+/-- From PQ, the attestation steps accept the groups that the honest collector emits.
+
+The collector reads the state that the steps start from.
+
+The data of each group meets the checks of the attestation step on that state.
+
+The budget must leave room for the rewards of the proposer, one for each group.
+
+Each member of each group then holds the timely target flag, when the target root matches. -/
+theorem foldlM_processAttestation_collected {budget scoreBound : Nat}
+    {state : BeaconState preset .pq} (parentSlot : Slot) (roots : preset.RootsReachPreviousEpoch)
+    (gloasRoots : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat)
+    (slotRoom : state.slot.toNat + preset.SLOTS_PER_HISTORICAL_ROOT.toNat < 2 ^ 64)
+    (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
+    (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    (positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat)
+    (signatureBudget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
+      preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
+    (holds : WithinBudget budget scoreBound state)
+    (participation : ParticipationMatches state)
+    (paymentRoom : ∀ payment ∈ (state.builderPendingPayments (by decide)).elements.toList,
+      payment.weight.toNat + budget < 2 ^ 64)
+    (pqRoom : BaseRewardRoom state)
+    {singles : List SingleAttestationPq}
+    {groups : List (AttestationData × List SingleAttestationPq)}
+    {out : Array (Attestation preset .pq)}
+    (collected : CollectedGroups config .bls state singles groups out)
+    (room : budget + groups.length * (state.validators.data.size *
+      (64 * preset.baseRewardCeiling) / 448) +
+        state.validators.data.size * (64 * preset.baseRewardCeiling) < 2 ^ 64)
+    (recent : ∀ g ∈ groups, g.1.target.epoch = getPreviousEpoch state ∨
+      g.1.target.epoch = getCurrentEpoch state)
+    (slotEpoch : ∀ g ∈ groups, g.1.target.epoch = computeEpochAtSlot preset g.1.slot)
+    (past : ∀ g ∈ groups, g.1.slot.toNat < state.slot.toNat)
+    (early : ∀ g ∈ groups,
+      g.1.slot.toNat + preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat ≤ state.slot.toNat)
+    (source : ∀ g ∈ groups, g.1.source =
+      if g.1.target.epoch = getCurrentEpoch state then state.currentJustifiedCheckpoint
+      else state.previousJustifiedCheckpoint)
+    (indexed : ∀ g ∈ groups,
+      g.1.index < 2 ∧ (isAttestationSameSlot state g.1 = .ok true → g.1.index = 0))
+    (proposer : ∃ index, getBeaconProposerIndex state = .ok index ∧
+      index.toNat < state.validators.data.size) :
+    ∃ after, out.toList.foldlM (processAttestation config .bls · parentSlot ·) state =
+        .ok after ∧
+      ∀ g ∈ groups, getBlockRoot state g.1.target.epoch = .ok g.1.target.root →
+        ∀ m ∈ g.2, TargetFlagAt (recentParticipation after (by decide)
+          (g.1.target.epoch == getCurrentEpoch state)) m.attesterIndex.toNat := by
+  have positive : 0 < state.validators.data.size := by
+    obtain ⟨index, -, inside⟩ := proposer
+    omega
+  have twoSlots := roots.twoSlots
+  have reach := roots.reach
+  have fitsRoots := preset.SLOTS_PER_HISTORICAL_ROOT.toNat_lt
+  have few := collected.length_le
+  obtain ⟨after, folded, flagged⟩ := foldlM_processAttestation_of_accepted_from (by decide)
+    increment scaled positive (by omega) (by omega)
+    (fun (g : AttestationData × List SingleAttestationPq) index =>
+      getBlockRoot state g.1.target.epoch = .ok g.1.target.root ∧
+        ∃ m ∈ g.2, m.attesterIndex = index)
+    (fun g => g.1.target.epoch == getCurrentEpoch state)
+    (forall₂_imp_of_mem collected.2.2 fun g _ member group funds first shaped holds
+        participation paid room => by
+      -- The steps write only balances, flags and payments, which the collector does not read.
+      have kept : AttesterReadsKept config (computeEpochAtSlot preset g.1.slot) state first := by
+        obtain ⟨_, _, _, _, rfl⟩ := shaped
+        exact ⟨fun _ _ _ => rfl, rfl, fun _ => rfl, rfl⟩
+      obtain ⟨_, _, _, _, rfl⟩ := shaped
+      obtain ⟨middle, processed, -, flags⟩ := processAttestation_collectedGroup parentSlot group
+        kept positions signatureBudget (few g member) (indexed g member).1 roots gloasRoots
+        slotRoom increment scaled holds participation room pqRoom (recent g member)
+        (slotEpoch g member) (past g member) (early g member) (source g member)
+        (indexed g member).2 paid proposer
+      exact ⟨middle, processed, fun index ⟨rooted, m, mIn, same⟩ =>
+        same ▸ flags rooted m mIn⟩)
+    state 0 (Shaped.refl state) (by rwa [Nat.zero_mul, Nat.add_zero]) participation
+    (paymentRoom_of_weight holds fun _ => paymentRoom) (by rwa [Nat.zero_add])
+  exact ⟨after, folded, fun g member rooted m mIn =>
+    flagged g member m.attesterIndex ⟨rooted, m, mIn, rfl⟩⟩
 
 end EthLib.Consensus

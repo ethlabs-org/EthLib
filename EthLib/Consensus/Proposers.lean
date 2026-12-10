@@ -75,9 +75,37 @@ def proposerCandidates (state : BeaconState preset fork) (active : Array Validat
       | none => true
   else active
 
-/-- The proposers of the slots of an epoch. -/
+/-- From PQ: the candidates to propose in an epoch, in registry order.
+
+A candidate is active, registered and unslashed, so it is in the attesting set or the reserve.
+
+This is the candidate list of PQ `get_beacon_proposer_indices` at spec [488ade24c].
+
+A candidate position of `2^64` or more is an overflow.
+
+[488ade24c]: https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/beacon-chain.md#modified-get_beacon_proposer_indices
+-/
+def pqProposerCandidates (state : BeaconState preset fork) (pq : .pq ≤ fork) (epoch : Epoch) :
+    Except AccessorError (Array ValidatorIndex) := do
+  -- The indices that a validator PQ registration names.
+  let registered := (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.foldl
+    (fun (indices : Std.TreeSet Nat) r => indices.insert r.validatorIndex.toNat) {}
+  let candidates := state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
+    -- Active at the epoch, with a registered key, and not slashed.
+    if isActiveValidator validator epoch && registered.contains index && !validator.slashed
+    then some index else none
+  return (← liftArith (candidates.mapM ofNatChecked)).toArray
+
+/-- The proposers of the slots of an epoch.
+
+From PQ the candidates are the active validators with a registered key, not only the attesting set.
+-/
 def getBeaconProposerIndices (state : BeaconState preset fork) (epoch : Epoch) :
     Except AccessorError (Vector ValidatorIndex preset.SLOTS_PER_EPOCH.toNat) := do
+  if pq : .pq ≤ fork then
+    let candidates ← pqProposerCandidates state pq epoch
+    let seed ← getSeed state epoch DOMAIN_BEACON_PROPOSER
+    return ← computeProposerIndices state epoch seed candidates
   -- The candidates among the active validators of the epoch, and its seed for proposers.
   let active ← getActiveValidatorIndicesChecked state epoch
   let seed ← getSeed state epoch DOMAIN_BEACON_PROPOSER

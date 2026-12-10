@@ -86,7 +86,10 @@ private theorem slashed_effective_le_cap {g x w : ForkedBeaconState preset}
   obtain ⟨u, read, credentials⟩ := tail.compounding_of_exit_assigned caps i vx fx assigned
   rw [fw] at read
   cases read
-  have cap := (shared.append tail).effectiveBalance_capped genesis caps vw
+  have wEarly : w.fork < .pq := Nat.lt_trans early (by decide)
+  have wNotPq : ¬ Fork.pq ≤ w.fork := Nat.not_le_of_gt wEarly
+  have xNotPq : ¬ Fork.pq ≤ x.fork := Nat.not_le_of_gt (Nat.lt_trans xEarly (by decide))
+  have cap := (shared.append tail).effectiveBalance_capped_of_lt_pq genesis caps wEarly vw
       (Array.mem_of_getElem? fw)
   -- The cap at `w` is at most the cap at `x`, on either side of Electra.
   have kept : withdrawalMaxEffectiveBalance preset w.fork vw ≤
@@ -94,8 +97,8 @@ private theorem slashed_effective_le_cap {g x w : ForkedBeaconState preset}
     rcases regime with electra | before
     · have later : Fork.pectra ≤ w.fork :=
         Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)
-      simp only [withdrawalMaxEffectiveBalance, later, electra, ↓reduceIte,
-        getMaxEffectiveBalance]
+      simp only [withdrawalMaxEffectiveBalance, wNotPq, xNotPq, decide_false, Bool.false_and,
+        Bool.false_eq_true, later, electra, ↓reduceIte, getMaxEffectiveBalance]
       by_cases compound : hasCompoundingWithdrawalCredential vw = true
       · simp only [compound, credentials compound, ↓reduceIte]
         exact UInt64.le_refl _
@@ -106,14 +109,17 @@ private theorem slashed_effective_le_cap {g x w : ForkedBeaconState preset}
     · have xBefore := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) before
       have wNot : ¬ Fork.pectra ≤ w.fork := Nat.not_le_of_gt before
       have xNot : ¬ Fork.pectra ≤ x.fork := Nat.not_le_of_gt xBefore
-      simp only [withdrawalMaxEffectiveBalance, wNot, xNot, ↓reduceIte]
+      simp only [withdrawalMaxEffectiveBalance, wNotPq, xNotPq, decide_false, Bool.false_and,
+        Bool.false_eq_true, wNot, xNot, ↓reduceIte]
       exact UInt64.le_refl _
   exact (UInt64.le_iff_toNat_le.mp cap).trans (UInt64.le_iff_toNat_le.mp kept)
 
 /-- The caps of the slashed entries are their active stake and their room.
 
-Each position of the registry must fit 64 bits. -/
-private theorem slashedCaps_le {x : ForkedBeaconState preset}
+Each position of the registry must fit 64 bits, and the state is before PQ.
+
+From PQ an active reserve validator does not attest, so it is not an active index. -/
+private theorem slashedCaps_le {x : ForkedBeaconState preset} (before : x.fork < .pq)
     (indexable : x.state.RegistryIndexable) :
     ∑ n ∈ Finset.range x.state.validators.data.size,
       ((x.state.validators.data[n]?).map fun v =>
@@ -165,7 +171,7 @@ private theorem slashedCaps_le {x : ForkedBeaconState preset}
         have back := UInt64.toNat_ofNat_of_lt' fits
         refine Finset.mem_image.mpr ⟨UInt64.ofNat n, Finset.mem_filter.mpr ⟨?_, ?_⟩, back⟩
         · exact List.mem_toFinset.mpr ((mem_getActiveValidatorIndices_of_indexable indexable).mpr
-            ⟨v, by rw [back]; exact found, active⟩)
+            ⟨v, by rw [back]; exact found, by simpa [before] using active⟩)
         · simp [back, found, flag]
       · rw [Finset.sum_image fun i _ j _ same => UInt64.toNat_inj.mp same]
         refine Finset.sum_congr rfl fun i member => ?_
@@ -173,6 +179,7 @@ private theorem slashedCaps_le {x : ForkedBeaconState preset}
         obtain ⟨v, found, live⟩ :=
           (mem_getActiveValidatorIndices_of_indexable indexable).mp (List.mem_toFinset.mp active)
         have marked : v.slashed = true := by simpa [found] using flag
+        have live := isActiveValidator_of_isAttestingAtFork found live
         simp [held, balanceAt, found, marked, live]
 
 /-- The unslashed active indices weigh at most the recent keys of the state. -/
@@ -421,7 +428,9 @@ theorem activeStake_le_add_referenceGain {g x w : ForkedBeaconState preset}
       refine ⟨vx, fx, ?_⟩
       simp only [cap, balanceAt, fx, fw, marked, Option.map_some, Option.getD_some, ↓reduceIte]
       exact bound
-    refine le_trans ?_ (slashedCaps_le (run_justified_separated shared genesis).1.registryIndexable)
+    refine le_trans ?_ (slashedCaps_le
+      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) (Nat.lt_trans early (by decide)))
+      (run_justified_separated shared genesis).1.registryIndexable)
     refine Finset.sum_le_sum_of_injOn UInt64.toNat
       (fun i _ j _ same => UInt64.toNat_inj.mp same) ?_ ?_ (fun _ _ _ => Nat.zero_le _)
     · intro n image

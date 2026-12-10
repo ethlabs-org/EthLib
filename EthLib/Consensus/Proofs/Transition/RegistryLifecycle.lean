@@ -166,6 +166,45 @@ theorem decreaseBalance {index : ValidatorIndex} {delta : Gwei}
 
 end RegistryLifecycle
 
+/-- The registry of a later state, for the validators that have an assigned exit.
+
+It is at least as long.
+
+Each existing validator with an assigned exit remains at its index, with its epochs unchanged.
+
+It holds for every epoch stage at every fork.
+
+From PQ the seat pass and the admissions write the activation only of validators that have none. -/
+structure FiniteExitLifecycle {fork' : Base.Fork} (state : BeaconState preset fork)
+    (after : BeaconState preset fork') : Prop where
+  size_le : state.validators.data.size ≤ after.validators.data.size
+  validators : ∀ (index : Nat) (validator : Validator),
+    state.validators.data[index]? = some validator → validator.exitEpoch ≠ FAR_FUTURE_EPOCH →
+      ∃ later, after.validators.data[index]? = some later ∧ ValidatorLifecycle validator later
+
+namespace FiniteExitLifecycle
+
+theorem refl (state : BeaconState preset fork) : FiniteExitLifecycle state state :=
+  ⟨Nat.le_refl _, fun _ validator found _ => ⟨validator, found, .refl validator⟩⟩
+
+theorem trans {fork' fork'' : Base.Fork} {first : BeaconState preset fork}
+    {second : BeaconState preset fork'} {third : BeaconState preset fork''}
+    (one : FiniteExitLifecycle first second) (two : FiniteExitLifecycle second third) :
+    FiniteExitLifecycle first third where
+  size_le := Nat.le_trans one.size_le two.size_le
+  validators index validator found assigned := by
+    obtain ⟨middle, middleFound, oneStep⟩ := one.validators index validator found assigned
+    obtain ⟨later, laterFound, twoStep⟩ := two.validators index middle middleFound
+      (by rw [oneStep.exitEpoch assigned]; exact assigned)
+    exact ⟨later, laterFound, oneStep.trans twoStep⟩
+
+end FiniteExitLifecycle
+
+/-- A lifecycle of the whole registry is one of its validators with an assigned exit. -/
+theorem RegistryLifecycle.finiteExit {fork' : Base.Fork} {after : BeaconState preset fork'}
+    (life : RegistryLifecycle state after) : FiniteExitLifecycle state after :=
+  ⟨life.size_le, fun index validator found _ => life.validators index validator found⟩
+
 /-- Every epoch stage keeps the slot. -/
 theorem EpochStage.Edge.slot_eq {stage : EpochStage} {s t : BeaconState preset fork}
     (edge : EpochStage.Edge config checks stage s t) : t.slot = s.slot := by
@@ -188,19 +227,22 @@ theorem EpochStage.Edge.slot_eq {stage : EpochStage} {s t : BeaconState preset f
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact (frame_processPendingDeposits edge).slot
+    · exact (mutatorEpochFrameLaws.processPendingDepositsAtFork edge).toFrame.slot
     · cases edge; rfl
   all_goals simp at ordinary
 
-/-- An epoch stage keeps five fields, unless it is one of six stages.
+/-- An epoch stage keeps five fields, unless it is one of seven stages.
 
-Those are rewards, registry updates, slashings, the two pending stages and effective balances.
+Those are both reward stages, the registry, slashings, both pending stages and effective balances.
 
-The fields are the validators, balances, pending consolidations, deposit carry and slot. -/
+The fields are the validators, balances, pending consolidations, deposit carry and slot.
+
+From PQ the seat pass writes activation and exit epochs, so it is excluded too. -/
 theorem EpochStage.Edge.records {stage : EpochStage} {s t : BeaconState preset fork}
     (edge : EpochStage.Edge config checks stage s t)
-    (other : stage ≠ .rewards ∧ stage ≠ .registry ∧ stage ≠ .slashings ∧
-      stage ≠ .pendingDeposits ∧ stage ≠ .pendingConsolidations ∧ stage ≠ .effectiveBalances) :
+    (other : stage ≠ .rewards ∧ stage ≠ .reserveRewards ∧ stage ≠ .registry ∧
+      stage ≠ .slashings ∧ stage ≠ .pendingDeposits ∧ stage ≠ .pendingConsolidations ∧
+      stage ≠ .effectiveBalances) (seats : stage ≠ .seats := by decide) :
     t.validators = s.validators ∧ t.balances = s.balances ∧
       t.pendingConsolidations = s.pendingConsolidations ∧
       t.depositBalanceToConsume = s.depositBalanceToConsume ∧ t.slot = s.slot := by
@@ -277,29 +319,38 @@ theorem EpochStage.Edge.records {stage : EpochStage} {s t : BeaconState preset f
       obtain ⟨_, _, _, _, rfl⟩ := edge
       exact ⟨rfl, rfl, rfl, rfl, rfl⟩
     · exact edge ▸ ⟨rfl, rfl, rfl, rfl, rfl⟩
+  case preregistrationExpiry =>
+    split at edge
+    · subst edge
+      exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+    · exact edge ▸ ⟨rfl, rfl, rfl, rfl, rfl⟩
+  case seats => exact absurd rfl seats
   all_goals simp at other
 
-/-- A stage of a list that holds none of six stages is none of them.
+/-- A stage of a list that holds none of seven stages is none of them.
 
-They are rewards, registry updates, slashings, the two pending stages and effective balances. -/
+They are both reward stages, the registry, slashings, both pending stages and effective balances. -/
 theorem EpochStage.records_other_of_mem {stage : EpochStage} {stages : List EpochStage}
-    (outside : ∀ k ∈ stages, k ∉ [.rewards, .registry, .slashings, .pendingDeposits,
-      .pendingConsolidations, .effectiveBalances])
+    (outside : ∀ k ∈ stages, k ∉ [.rewards, .reserveRewards, .registry, .slashings,
+      .pendingDeposits, .pendingConsolidations, .effectiveBalances])
     (member : stage ∈ stages) :
-    stage ≠ .rewards ∧ stage ≠ .registry ∧ stage ≠ .slashings ∧ stage ≠ .pendingDeposits ∧
-      stage ≠ .pendingConsolidations ∧ stage ≠ .effectiveBalances := by
+    stage ≠ .rewards ∧ stage ≠ .reserveRewards ∧ stage ≠ .registry ∧ stage ≠ .slashings ∧
+      stage ≠ .pendingDeposits ∧ stage ≠ .pendingConsolidations ∧
+      stage ≠ .effectiveBalances := by
   have away := outside stage member
   simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at away
   exact away
 
-/-- A trace of stages other than six keeps five fields.
+/-- A trace of stages other than eight keeps five fields.
 
-The six are rewards, registry updates, slashings, the two pending stages and effective balances.
+Six of the eight are both reward stages, the registry, slashings and both pending stages.
+
+The other two are the seat pass and effective balances.
 
 The fields are the validators, balances, pending consolidations, deposit carry and slot. -/
 theorem EpochTrace.records {stages : List EpochStage} {s t : BeaconState preset fork}
-    (outside : ∀ k ∈ stages, k ∉ [.rewards, .registry, .slashings, .pendingDeposits,
-      .pendingConsolidations, .effectiveBalances])
+    (outside : ∀ k ∈ stages, k ∉ [.rewards, .reserveRewards, .registry, .slashings,
+      .pendingDeposits, .pendingConsolidations, .seats, .effectiveBalances])
     (trace : EpochTrace (EpochStage.action config checks) stages s t) :
     t.validators = s.validators ∧ t.balances = s.balances ∧
       t.pendingConsolidations = s.pendingConsolidations ∧
@@ -310,26 +361,140 @@ theorem EpochTrace.records {stages : List EpochStage} {s t : BeaconState preset 
     (fun _ => ⟨rfl, rfl, rfl, rfl, rfl⟩)
     (fun one two => ⟨two.1.trans one.1, two.2.1.trans one.2.1, two.2.2.1.trans one.2.2.1,
       two.2.2.2.1.trans one.2.2.2.1, two.2.2.2.2.trans one.2.2.2.2⟩)
-    fun _ member _ _ computed =>
-      (EpochStage.action_cases.mp computed).records (EpochStage.records_other_of_mem outside member)
+    fun stage member _ _ computed => by
+      have away := outside stage member
+      simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at away
+      obtain ⟨rewards, reserve, registry, slashings, deposits, consolidations, seats, balances⟩ :=
+        away
+      exact (EpochStage.action_cases.mp computed).records
+        ⟨rewards, reserve, registry, slashings, deposits, consolidations, balances⟩ seats
 
-/-- An epoch stage keeps the validators, unless it is one of three stages.
+/-- An epoch stage keeps the validators, unless it is one of three stages, or from PQ two more.
 
-Those are registry updates, pending deposits and effective-balance updates. -/
+The three are registry updates, pending deposits and effective-balance updates.
+
+The first PQ stage is the pending consolidations, which may raise the effective balance of a target.
+
+The target has no seat (spec 42111688b), so the stage keeps the registry only as `PassRegistry`.
+
+The second PQ stage is the seat pass, which writes activation and exit epochs. -/
 theorem EpochStage.Edge.validators_eq {stage : EpochStage} {s t : BeaconState preset fork}
     (edge : EpochStage.Edge config checks stage s t)
-    (other : stage ≠ .registry ∧ stage ≠ .pendingDeposits ∧ stage ≠ .effectiveBalances) :
+    (other : stage ≠ .registry ∧ stage ≠ .pendingDeposits ∧ stage ≠ .effectiveBalances ∧
+      (.pq ≤ fork → stage ≠ .pendingConsolidations))
+    (seats : .pq ≤ fork → stage ≠ .seats := by intro _; decide) :
     t.validators = s.validators := by
   cases stage
+  case seats =>
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    · rename_i pq
+      exact absurd rfl (seats pq)
+    · exact edge ▸ rfl
   case rewards => rw [processRewardsAndPenalties_frame edge]
   case slashings => rw [processSlashings_frame edge]
   case pendingConsolidations =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact (processPendingConsolidations_kept edge).1
+    · exact (processPendingConsolidations_kept edge).1.1
+        (Nat.lt_of_not_le fun pq => other.2.2.2 pq rfl)
+    · exact edge ▸ rfl
+  case reserveRewards =>
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    · exact processReserveRewards_rel (fun a b => b.validators = a.validators) (fun _ => rfl)
+        (fun one two => two.trans one) increaseBalance_validators edge
     · exact edge ▸ rfl
   case registry | pendingDeposits | effectiveBalances => simp at other
-  all_goals exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).1
+  all_goals exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩).1
+
+/-- A pass over pending consolidations keeps the lifecycle.
+
+From PQ it may raise the effective balance of a target, and it keeps every other field. -/
+theorem RegistryLifecycle.of_pass {consolidations : List PendingConsolidation}
+    {s t : BeaconState preset fork} (kept : PassRegistry consolidations s t) :
+    RegistryLifecycle s t :=
+  ⟨Nat.le_of_eq kept.size_eq.symm, fun _ _ found => by
+    obtain ⟨w, read, same⟩ := kept.lookup found
+    exact ⟨w, read, ⟨fun _ => congrArg (·.activationEpoch) same,
+      fun _ => congrArg (·.exitEpoch) same⟩⟩⟩
+
+/-- A step keeps the end of the exit queue and the balance left to consume in it. -/
+private def ExitQueueKept (s t : BeaconState preset fork) : Prop :=
+  t.earliestExitEpoch = s.earliestExitEpoch ∧ t.exitBalanceToConsume = s.exitBalanceToConsume
+
+private theorem ExitQueueKept.trans {s m t : BeaconState preset fork} (one : ExitQueueKept s m)
+    (two : ExitQueueKept m t) : ExitQueueKept s t :=
+  ⟨two.1.trans one.1, two.2.trans one.2⟩
+
+private theorem exitQueue_increaseBalance {index : ValidatorIndex} {delta : Gwei}
+    (ok : increaseBalance state index delta = .ok after) : ExitQueueKept state after := by
+  obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp ok
+  exact ⟨rfl, rfl⟩
+
+private theorem exitQueue_addValidatorToRegistry {pubkey : BLSPubkey} {credentials : Bytes32}
+    {amount : Gwei} (added : addValidatorToRegistry state pubkey credentials amount = .ok after) :
+    ExitQueueKept state after := by
+  unfold addValidatorToRegistry at added
+  split at added
+  · simp only [addValidatorToRegistryAltair, bind_ok_iff, liftAccessor_ok,
+      pure, Except.pure, Except.ok.injEq] at added
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := added
+    exact ⟨rfl, rfl⟩
+  · split at added <;> cases added
+    exact ⟨rfl, rfl⟩
+
+/-- A move into the attesting set books consolidation churn, never exit churn. -/
+private theorem exitQueue_moveToAttestingSet {pq : .pq ≤ fork} {index : ValidatorIndex}
+    {balance : Gwei} {epoch : Epoch}
+    (moved : moveToAttestingSet config state pq index balance = .ok (after, epoch)) :
+    ExitQueueKept state after := by
+  unfold moveToAttestingSet at moved
+  obtain ⟨⟨booked, e⟩, churned, rest⟩ := bind_ok_iff.mp moved
+  simp only [computeConsolidationEpochAndUpdateChurn, bind_ok_iff, liftArith, mapError_ok_iff,
+    pure, Except.pure, Except.ok.injEq] at churned
+  obtain ⟨_, _, _, _, ⟨_, _⟩, _, done⟩ := churned
+  cases done
+  dsimp only at rest
+  obtain ⟨v, _, rest⟩ := bind_ok_iff.mp rest
+  split at rest
+  · obtain ⟨t, set, done⟩ := bind_ok_iff.mp rest
+    cases done
+    obtain ⟨_, rfl⟩ := setValidator_ok set
+    exact ⟨rfl, rfl⟩
+  · cases rest
+    exact ⟨rfl, rfl⟩
+
+/-- A pending deposit keeps the exit queue: admission and registration assign no queued exit. -/
+private theorem exitQueue_applyPendingDeposit {d : PendingDeposit}
+    (run : applyPendingDeposit config checks state d = .ok after) : ExitQueueKept state after :=
+  applyPendingDeposit_of ExitQueueKept (fun _ => ⟨rfl, rfl⟩) (fun a b => a.trans b)
+    (fun h => exitQueue_increaseBalance h) (fun h => exitQueue_addValidatorToRegistry h)
+    (fun _ _ _ _ => ⟨rfl, rfl⟩) run
+
+/-- From PQ, the seat pass keeps the exit queue.
+
+Its exits are at the current epoch, written directly, with no exit churn. -/
+private theorem exitQueue_seatPass {pq : .pq ≤ fork} {pruned seated : BeaconState preset fork}
+    (prunedOk : pruneAttesterRecords state pq = .ok pruned)
+    (seatedOk : processSeatUpdates config pruned pq = .ok seated)
+    (exited : exitUnseatedEntrants config seated pq = .ok after) : ExitQueueKept state after := by
+  obtain ⟨records, rfl⟩ := pruneAttesterRecords_eq prunedOk
+  refine ExitQueueKept.trans (m := { state with attesterRecords := records }) ⟨rfl, rfl⟩ <|
+    (processSeatUpdates_of ExitQueueKept (fun _ => ⟨rfl, rfl⟩) (fun a b => a.trans b)
+      (fun h => exitQueue_moveToAttestingSet h) (fun h => ?_) seatedOk).trans
+      (exitUnseatedEntrants_of ExitQueueKept (fun _ => ⟨rfl, rfl⟩) (fun a b => a.trans b)
+        (fun _ _ _ _ set => ?_) exited)
+  · unfold replaceAttestingValidator at h
+    obtain ⟨⟨moved, _⟩, movedOk, rest⟩ := bind_ok_iff.mp h
+    have first := exitQueue_moveToAttestingSet movedOk
+    dsimp only at rest
+    repeat' split at rest
+    all_goals first
+      | (simp only [pure, Except.pure, Except.ok.injEq] at rest; subst rest; exact first)
+      | cases rest
+  · obtain ⟨_, rfl⟩ := setValidatorAt_ok set
+    exact ⟨rfl, rfl⟩
 
 /-- Every epoch stage other than the registry updates keeps the end of the exit queue.
 
@@ -359,24 +524,29 @@ theorem EpochStage.Edge.exitQueue {stage : EpochStage} {s t : BeaconState preset
         processParticipationRecordUpdates_eq (state := s) (Nat.lt_of_not_le early)
       obtain rfl := Except.ok.inj (computed.symm.trans edge)
       exact ⟨congrArg (·.earliestExitEpoch) restored, congrArg (·.exitBalanceToConsume) restored⟩
+  case reserveRewards =>
+    split at edge
+    · exact processReserveRewards_rel ExitQueueKept (fun _ => ⟨rfl, rfl⟩)
+        (fun one two => one.trans two) exitQueue_increaseBalance edge
+    · subst edge
+      exact ⟨rfl, rfl⟩
+  case preregistrationExpiry =>
+    split at edge
+    · subst edge
+      exact ⟨rfl, rfl⟩
+    · subst edge
+      exact ⟨rfl, rfl⟩
   case pendingDeposits =>
     split at edge
-    · refine processPendingDeposits_of (fun a b => b.earliestExitEpoch = a.earliestExitEpoch ∧
-        b.exitBalanceToConsume = a.exitBalanceToConsume) (fun _ => ⟨rfl, rfl⟩)
-        (fun one two => ⟨two.1.trans one.1, two.2.trans one.2⟩)
-        (fun step => ?_) (fun _ _ _ => ⟨rfl, rfl⟩) edge
-      rcases applyPendingDeposit_cases step with rfl | ⟨_, raised⟩ | ⟨_, added⟩
-      · exact ⟨rfl, rfl⟩
-      · obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
-        exact ⟨rfl, rfl⟩
-      · unfold addValidatorToRegistry at added
-        split at added
-        · simp only [addValidatorToRegistryAltair, bind_ok_iff, liftAccessor_ok,
-            pure, Except.pure, Except.ok.injEq] at added
-          obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := added
-          exact ⟨rfl, rfl⟩
-        · split at added <;> cases added
-          exact ⟨rfl, rfl⟩
+    · exact processPendingDeposits_of ExitQueueKept (fun _ => ⟨rfl, rfl⟩)
+        (fun one two => one.trans two) (fun step => exitQueue_applyPendingDeposit step)
+        (fun _ _ _ => ⟨rfl, rfl⟩) edge
+    · subst edge
+      exact ⟨rfl, rfl⟩
+  case seats =>
+    split at edge
+    · obtain ⟨_, _, prunedOk, seatedOk, exited⟩ := edge
+      exact exitQueue_seatPass prunedOk seatedOk exited
     · subst edge
       exact ⟨rfl, rfl⟩
   case pendingConsolidations =>
@@ -468,7 +638,7 @@ theorem registryLifecycle_processEth1Data {before : fork < .hegota}
   obtain ⟨_, _, rest⟩ := processEth1Data_eq computed
   exact .of_data (by rw [← rest])
 
-theorem registryLifecycle_processProposerSlashing {slashing : ProposerSlashing}
+theorem registryLifecycle_processProposerSlashing {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks state slashing = .ok after) :
     RegistryLifecycle state after := by
   have slashed := slashValidator_of_processProposerSlashing computed
@@ -521,11 +691,10 @@ private theorem registryLifecycle_addValidatorToRegistry {pubkey : BLSPubkey}
 
 theorem registryLifecycle_applyPendingDeposit {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
-    RegistryLifecycle state after := by
-  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨_, added⟩
-  · exact .refl _
-  · exact .increaseBalance raised
-  · exact registryLifecycle_addValidatorToRegistry added
+    RegistryLifecycle state after :=
+  applyPendingDeposit_of RegistryLifecycle .refl (fun one two => one.trans two)
+    (fun h => .increaseBalance h) (fun h => registryLifecycle_addValidatorToRegistry h)
+    (fun _ _ _ _ => .of_data rfl) computed
 
 private theorem registryLifecycle_applyDeposit {pubkey : BLSPubkey}
     {withdrawalCredentials : Bytes32} {amount : Gwei} {signature : BLSSignature}
@@ -557,7 +726,7 @@ theorem registryLifecycle_processDepositRequest {electra : .pectra ≤ fork}
     {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
     RegistryLifecycle state after := by
-  obtain ⟨-, -, -, _, _, rfl⟩ := processDepositRequest_ok computed
+  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields computed
   exact .of_data rfl
 
 private theorem registryLifecycle_computeExitEpochAndUpdateChurn {electra : .pectra ≤ fork}
@@ -591,14 +760,22 @@ private theorem registryLifecycle_requestPartialWithdrawal {electra : .pectra �
   · cases computed
     exact .refl _
 
-theorem registryLifecycle_processWithdrawalRequest {electra : .pectra ≤ fork}
-    {request : WithdrawalRequest}
+/-- A withdrawal request keeps the lifecycle, at every fork. -/
+theorem registryLifecycle_processWithdrawalRequest_atFork
+    {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config state electra request = .ok after) :
     RegistryLifecycle state after := by
-  rcases withdrawalRequest_cases computed with rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
+  rcases withdrawalRequest_cases computed with
+    rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
   · exact .refl _
   · exact registryLifecycle_initiateValidatorExit exited
   · exact registryLifecycle_requestPartialWithdrawal withdrawn
+
+theorem registryLifecycle_processWithdrawalRequest (_beforePq : fork < .pq)
+    {electra : .pectra ≤ fork} {request : WithdrawalRequest}
+    (computed : processWithdrawalRequest config state electra request = .ok after) :
+    RegistryLifecycle state after :=
+  registryLifecycle_processWithdrawalRequest_atFork computed
 
 private theorem registryLifecycle_queueExcessActiveBalance {electra : .pectra ≤ fork}
     {index : ValidatorIndex}
@@ -612,7 +789,9 @@ theorem registryLifecycle_switchToCompoundingValidator {electra : .pectra ≤ fo
     {index : ValidatorIndex}
     (computed : switchToCompoundingValidator state electra index = .ok after) :
     RegistryLifecycle state after := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps computed
+  rcases switchToCompoundingValidator_run_or_credentials computed with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr => exact RegistryLifecycle.setValidator rRead rWrite ⟨fun _ => rfl, fun _ => rfl⟩
   exact (RegistryLifecycle.setValidator run.validatorOk run.switchedOk
     ⟨fun _ => rfl, fun _ => rfl⟩).trans (registryLifecycle_queueExcessActiveBalance run.queuedOk)
 
@@ -642,17 +821,33 @@ theorem registryLifecycle_processConsolidationRequest {electra : .pectra ≤ for
 
 /-- From Gloas, successful parent payload processing preserves each existing validator's index.
 
+This holds at every fork.
+
 It also preserves any assigned activation and exit epochs of each existing validator.
 
-Only withdrawal and consolidation requests can change validator records. -/
-theorem registryLifecycle_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
-    {body : BeaconBlockBody preset fork}
+Only withdrawal, consolidation and, from PQ, voluntary exit requests can change validator records.
+
+An exit request only assigns an exit to a validator without one. -/
+theorem registryLifecycle_processParentExecutionPayload_atFork
+    {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     RegistryLifecycle state after :=
   processParentExecutionPayload_step_of RegistryLifecycle .refl (fun one two => one.trans two)
-    (fun _ same => .of_data (congrArg (·.data) same))
-    (fun ok => registryLifecycle_processWithdrawalRequest ok)
-    (fun ok => registryLifecycle_processConsolidationRequest ok) computed
+    (fun _ same => .of_data (by rw [same]))
+    (fun ok => registryLifecycle_processWithdrawalRequest_atFork ok)
+    (fun ok => registryLifecycle_processConsolidationRequest ok)
+    (fun ok => by
+      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
+      · exact .refl _
+      · exact registryLifecycle_initiateValidatorExit exited) computed
+
+theorem registryLifecycle_processParentExecutionPayload (beforePq : fork < .pq)
+    {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
+    (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
+    RegistryLifecycle state after :=
+  -- The premise stays, unused, so that named arguments of old readers still apply.
+  have _ := beforePq
+  registryLifecycle_processParentExecutionPayload_atFork computed
 
 theorem registryLifecycle_processExecutionRequests {body : BeaconBlockBody preset fork}
     {electra : .pectra ≤ fork ∧ fork < .glamsterdam}
@@ -660,7 +855,7 @@ theorem registryLifecycle_processExecutionRequests {body : BeaconBlockBody prese
     RegistryLifecycle state after :=
   processExecutionRequests_step_of RegistryLifecycle .refl (fun one two => one.trans two)
     (fun ok => registryLifecycle_processDepositRequest ok)
-    (fun ok => registryLifecycle_processWithdrawalRequest ok)
+    (fun ok => registryLifecycle_processWithdrawalRequest (Nat.lt_trans electra.2 (by decide)) ok)
     (fun ok => registryLifecycle_processConsolidationRequest ok) computed
 
 /-! ## Withdrawals -/
@@ -740,14 +935,15 @@ theorem registryLifecycle_processOperations {body : BeaconBlockBody preset fork}
     RegistryLifecycle state after :=
   registryLifecycleBlockLaws.processOperations computed
 
-theorem registryLifecycle_processBlock {block : BeaconBlock preset fork}
+theorem registryLifecycle_processBlock (beforePq : fork < .pq)
+    {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
     RegistryLifecycle state after :=
   registryLifecycleBlockLaws.processBlock
     (fun started => BlockInputLaws.walk
       { refl := .refl
         trans := fun one two => one.trans two
-        parentPayload := registryLifecycle_processParentExecutionPayload
+        parentPayload := registryLifecycle_processParentExecutionPayload beforePq
         header := registryLifecycle_processBlockHeader
         execution := fun ok => .of_data (congrArg (·.data) (processBlockExecution_validators ok))
         randao := registryLifecycle_processRandao
@@ -755,6 +951,101 @@ theorem registryLifecycle_processBlock {block : BeaconBlock preset fork}
     (fun ok => by
       obtain ⟨_, rfl⟩ := processSyncAggregate_eq ok
       exact .of_data rfl) computed
+
+/-! ## Blocks at every fork -/
+
+/-- The registry of a later state, for the validators with an assigned activation.
+
+It is at least as long.
+
+Each existing validator remains at its index.
+
+One with an assigned activation keeps its assigned epochs.
+
+It holds for every block at every fork. -/
+structure ActivatedLifecycle {fork' : Base.Fork} (state : BeaconState preset fork)
+    (after : BeaconState preset fork') : Prop where
+  size_le : state.validators.data.size ≤ after.validators.data.size
+  validators : ∀ (index : Nat) (validator : Validator),
+    state.validators.data[index]? = some validator →
+      ∃ later, after.validators.data[index]? = some later ∧
+        (validator.activationEpoch ≠ FAR_FUTURE_EPOCH → ValidatorLifecycle validator later)
+
+namespace ActivatedLifecycle
+
+theorem refl (state : BeaconState preset fork) : ActivatedLifecycle state state :=
+  ⟨Nat.le_refl _, fun _ validator found => ⟨validator, found, fun _ => .refl validator⟩⟩
+
+theorem trans {fork' fork'' : Base.Fork} {first : BeaconState preset fork}
+    {second : BeaconState preset fork'} {third : BeaconState preset fork''}
+    (one : ActivatedLifecycle first second) (two : ActivatedLifecycle second third) :
+    ActivatedLifecycle first third where
+  size_le := Nat.le_trans one.size_le two.size_le
+  validators index validator found := by
+    obtain ⟨middle, middleFound, oneStep⟩ := one.validators index validator found
+    obtain ⟨later, laterFound, twoStep⟩ := two.validators index middle middleFound
+    refine ⟨later, laterFound, fun assigned => ?_⟩
+    have kept := oneStep assigned
+    exact kept.trans (twoStep (by rw [kept.activationEpoch assigned]; exact assigned))
+
+end ActivatedLifecycle
+
+/-- A lifecycle of the whole registry is one of its validators with an assigned activation. -/
+theorem RegistryLifecycle.activated {fork' : Base.Fork} {after : BeaconState preset fork'}
+    (life : RegistryLifecycle state after) : ActivatedLifecycle state after :=
+  ⟨life.size_le, fun index validator found => by
+    obtain ⟨later, laterFound, kept⟩ := life.validators index validator found
+    exact ⟨later, laterFound, fun _ => kept⟩⟩
+
+theorem activatedLifecycle_processWithdrawalRequest {electra : .pectra ≤ fork}
+    {request : WithdrawalRequest}
+    (computed : processWithdrawalRequest config state electra request = .ok after) :
+    ActivatedLifecycle state after := by
+  rcases withdrawalRequest_cases computed with
+    rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
+  · exact .refl _
+  · exact (registryLifecycle_initiateValidatorExit exited).activated
+  · exact (registryLifecycle_requestPartialWithdrawal withdrawn).activated
+
+theorem activatedLifecycle_processVoluntaryExitRequest {pq : .pq ≤ fork}
+    {request : VoluntaryExitRequest}
+    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
+    ActivatedLifecycle state after := by
+  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
+  · exact .refl _
+  · exact (registryLifecycle_initiateValidatorExit exited).activated
+
+theorem activatedLifecycle_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
+    {body : BeaconBlockBody preset fork}
+    (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
+    ActivatedLifecycle state after :=
+  processParentExecutionPayload_step_of ActivatedLifecycle .refl (fun one two => one.trans two)
+    (fun _ same => (RegistryLifecycle.of_data (by rw [same])).activated)
+    (fun ok => activatedLifecycle_processWithdrawalRequest ok)
+    (fun ok => (registryLifecycle_processConsolidationRequest ok).activated)
+    (fun ok => activatedLifecycle_processVoluntaryExitRequest ok) computed
+
+/-- A block keeps each validator with an assigned activation, at every fork. -/
+theorem activatedLifecycle_processBlock {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after) :
+    ActivatedLifecycle state after := by
+  obtain ⟨_, _, -, -, -, first, middle, last⟩ :=
+    processBlock_parts_of ActivatedLifecycle RegistryLifecycle RegistryLifecycle
+      (fun started => BlockInputLaws.walk
+        { refl := .refl
+          trans := fun one two => one.trans two
+          parentPayload := activatedLifecycle_processParentExecutionPayload
+          header := fun ok => (registryLifecycle_processBlockHeader ok).activated
+          execution := fun ok =>
+            (RegistryLifecycle.of_data
+              (congrArg (·.data) (processBlockExecution_validators ok))).activated
+          randao := fun ok => (registryLifecycle_processRandao ok).activated
+          eth1 := fun ok => (registryLifecycle_processEth1Data ok).activated } started)
+      (fun ok => registryLifecycleBlockLaws.processOperations ok) .refl
+      (fun ok => by
+        obtain ⟨_, rfl⟩ := processSyncAggregate_eq ok
+        exact .of_data rfl) computed
+  exact first.trans (middle.trans last).activated
 
 /-! ## The steps of an epoch -/
 
@@ -945,29 +1236,37 @@ theorem foldActivateValidator_of_queue
     obtain ⟨v, found, far⟩ := eligible index member
     exact ⟨v, found, far, member, v, found, rfl⟩
 
-theorem registryLifecycle_processRegistryUpdates
+/-- From Electra, one entry of the registry pass keeps the lifecycle, at every fork.
+
+An activation it writes replaces an unassigned activation epoch. -/
+private theorem registryLifecycle_updateRegistryEntryElectra {activationEpoch : Epoch}
+    {index : Nat} (ok : updateRegistryEntryElectra config activationEpoch state index = .ok after) :
+    RegistryLifecycle state after := by
+  simp only [updateRegistryEntryElectra, bind_ok_iff, liftAccessor_ok] at ok
+  obtain ⟨validator, found, ok⟩ := ok
+  split at ok
+  · simp only [bind_ok_iff, liftAccessor_ok] at ok
+    obtain ⟨_, _, set⟩ := ok
+    exact .setValidatorAt found set ⟨fun _ => rfl, fun _ => rfl⟩
+  split at ok
+  · simp only [bind_ok_iff, liftAccessor_ok] at ok
+    obtain ⟨_, _, exited⟩ := ok
+    exact registryLifecycle_initiateValidatorExit exited
+  split at ok
+  · rename_i eligible
+    rw [liftAccessor_ok] at ok
+    have far := activationEpoch_of_isEligibleForActivation (Bool.and_eq_true_iff.mp eligible).2
+    exact .setValidatorAt found ok ⟨fun set => absurd far set, fun _ => rfl⟩
+  · simp only [pure, Except.pure, Except.ok.injEq] at ok
+    exact ok ▸ .refl _
+
+theorem registryLifecycle_processRegistryUpdates (beforePq : fork < .pq)
     (computed : processRegistryUpdates config state = .ok after) :
     RegistryLifecycle state after := by
   by_cases electra : .pectra ≤ fork
-  · refine processRegistryUpdates_invariant_of_electra electra (RegistryLifecycle state)
-      (fun _ _ state _ _ before ok => before.trans ?_) (.refl state) computed
-    simp only [updateRegistryEntryElectra, bind_ok_iff, liftAccessor_ok] at ok
-    obtain ⟨validator, found, ok⟩ := ok
-    split at ok
-    · simp only [bind_ok_iff, liftAccessor_ok] at ok
-      obtain ⟨_, _, set⟩ := ok
-      exact .setValidatorAt found set ⟨fun _ => rfl, fun _ => rfl⟩
-    split at ok
-    · simp only [bind_ok_iff, liftAccessor_ok] at ok
-      obtain ⟨_, _, exited⟩ := ok
-      exact registryLifecycle_initiateValidatorExit exited
-    split at ok
-    · rename_i eligible
-      rw [liftAccessor_ok] at ok
-      have far := activationEpoch_of_isEligibleForActivation eligible
-      exact .setValidatorAt found ok ⟨fun set => absurd far set, fun _ => rfl⟩
-    · simp only [pure, Except.pure, Except.ok.injEq] at ok
-      exact ok ▸ .refl _
+  · exact processRegistryUpdates_invariant_of_electra electra beforePq (RegistryLifecycle state)
+      (fun _ _ _ _ _ before ok => before.trans (registryLifecycle_updateRegistryEntryElectra ok))
+      (.refl state) computed
   obtain ⟨updated, _, updatedOk, _, activated⟩ :=
     processRegistryUpdates_ok_of_lt_electra (Nat.lt_of_not_le electra) computed
   -- Before Electra the registry is within its limit, far below `2^64`.
@@ -1006,29 +1305,143 @@ theorem registryLifecycle_processPendingDeposits {electra : .pectra ≤ fork}
   processPendingDeposits_of RegistryLifecycle .refl (fun one two => one.trans two)
     (fun ok => registryLifecycle_applyPendingDeposit ok) (fun _ _ _ => .of_data rfl) computed
 
-/-- Every epoch stage preserves assigned activation and exit epochs. -/
-theorem EpochStage.Edge.registryLifecycle {k : EpochStage}
+/-- Before PQ, every epoch stage preserves assigned activation and exit epochs. -/
+theorem EpochStage.Edge.registryLifecycle {k : EpochStage} (beforePq : fork < .pq)
     (edge : EpochStage.Edge config checks k state after) : RegistryLifecycle state after := by
   cases k
-  case registry => exact registryLifecycle_processRegistryUpdates edge
+  case registry => exact registryLifecycle_processRegistryUpdates beforePq edge
+  case pendingDeposits =>
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    · rw [processPendingDepositsAtFork_of_before _ _ _ _ beforePq] at edge
+      exact registryLifecycle_processPendingDeposits edge
+    · exact edge ▸ .refl _
+  case effectiveBalances => exact registryLifecycle_processEffectiveBalanceUpdates edge
+  all_goals exact .of_data (congrArg (·.data) (edge.validators_eq
+    ⟨nofun, nofun, nofun, fun pq => absurd beforePq (Nat.not_lt_of_le pq)⟩
+    fun pq => absurd beforePq (Nat.not_lt_of_le pq)))
+
+/-! ## The PQ registry updates and deposits
+
+From PQ an activation is written only from the far future, when a validator takes a seat, and an
+exit only from the far future, when an unseated entrant exits. So they keep the lifecycle. -/
+
+private theorem registryLifecycle_moveToAttestingSet {pq : .pq ≤ fork} {index : ValidatorIndex}
+    {balance : Gwei} {epoch : Epoch}
+    (computed : moveToAttestingSet config state pq index balance = .ok (after, epoch)) :
+    RegistryLifecycle state after := by
+  obtain ⟨-, -, size, each⟩ := moveToAttestingSet_activation computed
+  refine ⟨Nat.le_of_eq size.symm, fun i v read => ?_⟩
+  obtain ⟨w, later, rest, activation⟩ := each i v read
+  refine ⟨w, later, fun assigned => ?_, fun _ => by rw [← rest]⟩
+  rcases activation with same | ⟨far, -⟩
+  · exact same
+  · exact absurd far assigned
+
+private theorem registryLifecycle_exitUnseatedEntrants {pq : .pq ≤ fork}
+    (computed : exitUnseatedEntrants config state pq = .ok after) :
+    RegistryLifecycle state after :=
+  exitUnseatedEntrants_of RegistryLifecycle .refl (fun one two => one.trans two)
+    (fun found far _ _ set =>
+      .setValidatorAt found set ⟨fun _ => rfl, fun assigned => absurd far assigned⟩) computed
+
+private theorem registryLifecycle_processSeatUpdates {pq : .pq ≤ fork}
+    (computed : processSeatUpdates config state pq = .ok after) :
+    RegistryLifecycle state after := by
+  unfold processSeatUpdates at computed
+  obtain ⟨_, _, rest⟩ := bind_ok_iff.mp computed
+  split at rest
+  · cases rest
+    exact .refl _
+  obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
+  obtain ⟨_, seated, rest⟩ := bind_ok_iff.mp rest
+  refine (RegistryLifecycle.foldlM (fun s i t ok => ?_) seated).trans
+    (RegistryLifecycle.foldlM (fun s p t ok => ?_) rest)
+  · obtain ⟨_, _, ok⟩ := bind_ok_iff.mp ok
+    obtain ⟨⟨_, _⟩, moved, done⟩ := bind_ok_iff.mp ok
+    cases done
+    exact registryLifecycle_moveToAttestingSet moved
+  · obtain ⟨_, _⟩ := p
+    obtain ⟨_, _, ok⟩ := bind_ok_iff.mp ok
+    exact replaceAttestingValidator_of (fun a b => RegistryLifecycle a b) (fun a b => a.trans b)
+      (fun h => registryLifecycle_moveToAttestingSet h) (fun _ _ => .of_data rfl) ok
+
+/-- From PQ, the registry updates keep the assigned epochs of every existing registry entry.
+
+From PQ they set eligibility and eject, with no activations. -/
+theorem registryLifecycle_processRegistryUpdates_of_pq (pq : .pq ≤ fork)
+    (computed : processRegistryUpdates config state = .ok after) :
+    RegistryLifecycle state after :=
+  RegistryLifecycle.foldlM (fun _ _ _ ok => registryLifecycle_updateRegistryEntryElectra ok)
+    (processRegistryUpdates_ok_of_pq pq computed)
+
+/-- From PQ, the seat pass keeps the lifecycle.
+
+It writes activations and exits only from the far future. -/
+theorem registryLifecycle_seatPass {pq : .pq ≤ fork} {pruned seated : BeaconState preset fork}
+    (prunedOk : pruneAttesterRecords state pq = .ok pruned)
+    (seatedOk : processSeatUpdates config pruned pq = .ok seated)
+    (exited : exitUnseatedEntrants config seated pq = .ok after) :
+    RegistryLifecycle state after := by
+  obtain ⟨records, rfl⟩ := pruneAttesterRecords_eq prunedOk
+  exact (RegistryLifecycle.of_data (state := state)
+    (after := { state with attesterRecords := records }) rfl).trans <|
+    (registryLifecycle_processSeatUpdates seatedOk).trans
+      (registryLifecycle_exitUnseatedEntrants exited)
+
+/-- Every epoch stage keeps the lifecycle, at every fork.
+
+From PQ the seat pass and the admissions write activations only from the far future, and the
+unseated entrants get exits only from the far future. The pending consolidations keep every
+epoch. -/
+theorem EpochStage.Edge.registryLifecycle_atFork {k : EpochStage}
+    (edge : EpochStage.Edge config checks k state after) : RegistryLifecycle state after := by
+  by_cases beforePq : fork < .pq
+  · exact edge.registryLifecycle beforePq
+  have pq : .pq ≤ fork := Nat.le_of_not_lt beforePq
+  cases k
+  case registry => exact registryLifecycle_processRegistryUpdates_of_pq pq edge
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
     · exact registryLifecycle_processPendingDeposits edge
     · exact edge ▸ .refl _
+  case seats =>
+    simp only [EpochStage.Edge, pq, ↓reduceDIte] at edge
+    obtain ⟨_, _, prunedOk, seatedOk, exited⟩ := edge
+    exact registryLifecycle_seatPass prunedOk seatedOk exited
   case effectiveBalances => exact registryLifecycle_processEffectiveBalanceUpdates edge
-  all_goals exact .of_data (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun⟩))
+  case pendingConsolidations =>
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    · exact RegistryLifecycle.of_pass (processPendingConsolidations_kept edge).1
+    · subst edge
+      exact .refl _
+  all_goals
+    exact .of_data (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩))
 
-/-- The epoch step keeps the lifecycle, stage by stage of the epoch schedule. -/
-theorem registryLifecycle_processEpoch
+/-- Every epoch stage keeps the assigned epochs of each validator with an assigned exit. -/
+theorem EpochStage.Edge.finiteExitLifecycle {k : EpochStage}
+    (edge : EpochStage.Edge config checks k state after) : FiniteExitLifecycle state after :=
+  edge.registryLifecycle_atFork.finiteExit
+
+/-- The epoch step keeps the lifecycle at every fork, stage by stage of the epoch schedule. -/
+theorem registryLifecycle_processEpoch_atFork
     (computed : processEpoch config checks state = .ok after) : RegistryLifecycle state after := by
   apply (processEpoch_trace computed).transport RegistryLifecycle .refl (fun a b => a.trans b)
   intro k _ a b ok
-  exact (EpochStage.action_cases.mp ok).registryLifecycle
+  exact (EpochStage.action_cases.mp ok).registryLifecycle_atFork
+
+/-- Before PQ, the epoch step keeps the lifecycle, stage by stage of the epoch schedule. -/
+theorem registryLifecycle_processEpoch (beforePq : fork < .pq)
+    (computed : processEpoch config checks state = .ok after) : RegistryLifecycle state after := by
+  apply (processEpoch_trace computed).transport RegistryLifecycle .refl (fun a b => a.trans b)
+  intro k _ a b ok
+  exact (EpochStage.action_cases.mp ok).registryLifecycle beforePq
 
 /-! ## Slots, upgrades and chains -/
 
-theorem registryLifecycle_advanceSlot
+theorem registryLifecycle_advanceSlot (beforePq : fork < .pq)
     (computed : advanceSlot config checks state = .ok after) :
     RegistryLifecycle state after := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
@@ -1038,7 +1451,7 @@ theorem registryLifecycle_advanceSlot
     exact .of_data rfl
   have epochedKept : RegistryLifecycle run.cached run.epoched := by
     obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
-    · exact registryLifecycle_processEpoch epochedOk
+    · exact registryLifecycle_processEpoch beforePq epochedOk
     · rw [same]
       exact .refl _
   exact cachedKept.trans (epochedKept.trans (.of_data rfl))
@@ -1058,7 +1471,7 @@ private theorem registryLifecycle_queuePreActivation {state after : BeaconState 
 
 theorem registryLifecycle_upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (computed : upgradeNext config checks pre = .ok post) :
+    (computed : upgradeNext config checks pre = .ok post) (beforePq : post.val.fork < .pq) :
     RegistryLifecycle pre.state post.val.state := by
   obtain ⟨fork, state⟩ := pre
   cases fork <;>
@@ -1094,30 +1507,342 @@ theorem registryLifecycle_upgradeNext {pre : ForkedBeaconState preset}
   · obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact .of_data (upgradeHezeFields_lists _).1
+  · obtain ⟨_, _, rfl⟩ := computed
+    exact (Nat.lt_irrefl _ beforePq).elim
 
-/-- Every step of a chain keeps the lifecycle of the validators. -/
+/-- Every step of a chain that ends before PQ keeps the lifecycle of the validators. -/
 theorem RegistryLifecycle.chainStep {first last : ForkedBeaconState preset}
-    (step : ChainStep config checks first last) : RegistryLifecycle first.state last.state := by
+    (step : ChainStep config checks first last) (beforePq : last.fork < .pq) :
+    RegistryLifecycle first.state last.state := by
+  have firstBefore := Nat.lt_of_le_of_lt step.fork_le beforePq
   cases step with
   | slot ok =>
     obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
     have rest := processUpgrades_induction
-      (property := fun post => RegistryLifecycle advanced post.state)
-      (fun before ok => before.trans (registryLifecycle_upgradeNext ok)) (.refl advanced) upgrades
-    exact (registryLifecycle_advanceSlot slotOk).trans rest
+      (property := fun post => post.fork < .pq → RegistryLifecycle advanced post.state)
+      (fun {pre post} before ok late =>
+        (before (Nat.lt_trans post.2 late)).trans (registryLifecycle_upgradeNext ok late))
+      (fun _ => .refl advanced) upgrades beforePq
+    exact (registryLifecycle_advanceSlot firstBefore slotOk).trans rest
   | block engine signed validate ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-    exact registryLifecycle_processBlock blockRun.processedOk
+    exact registryLifecycle_processBlock beforePq blockRun.processedOk
 
-/-- A run preserves the assigned epochs of every existing registry entry. -/
+/-- A run that ends before PQ preserves the assigned epochs of every existing registry entry. -/
 theorem Run.registryLifecycle {first last : ForkedBeaconState preset}
-    (run : Run config checks first last) : RegistryLifecycle first.state last.state := by
+    (run : Run config checks first last) (beforePq : last.fork < .pq) :
+    RegistryLifecycle first.state last.state := by
   -- Each chain step preserves assigned epochs.
   --
   -- Composition gives the same result for a run.
   induction run with
   | nil => exact .refl _
-  | snoc pre step ih => exact ih.trans (RegistryLifecycle.chainStep step.chainStep)
+  | snoc pre step ih =>
+    have middle := Nat.lt_of_le_of_lt step.chainStep.fork_le beforePq
+    exact (ih middle).trans (RegistryLifecycle.chainStep step.chainStep beforePq)
+
+/-! ## Runs from PQ
+
+The upgrade to PQ moves activations and exits to its epoch. A run that starts at PQ never meets it,
+and each of its steps keeps the lifecycle. -/
+
+/-- From PQ, an exit request keeps the state or starts an ordinary exit. -/
+private theorem registryLifecycle_processVoluntaryExitRequest {pq : .pq ≤ fork}
+    {request : VoluntaryExitRequest}
+    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
+    RegistryLifecycle state after := by
+  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
+  · exact .refl _
+  · exact registryLifecycle_initiateValidatorExit exited
+
+/-- A block keeps the lifecycle, at every fork. -/
+theorem registryLifecycle_processBlock_atFork {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after) :
+    RegistryLifecycle state after :=
+  registryLifecycleBlockLaws.processBlock
+    (fun started => BlockInputLaws.walk
+      { refl := .refl
+        trans := fun one two => one.trans two
+        parentPayload := fun computed =>
+          processParentExecutionPayload_step_of RegistryLifecycle .refl
+            (fun one two => one.trans two) (fun _ same => .of_data (by rw [same]))
+            (fun ok => registryLifecycle_processWithdrawalRequest_atFork ok)
+            (fun ok => registryLifecycle_processConsolidationRequest ok)
+            (fun ok => registryLifecycle_processVoluntaryExitRequest ok) computed
+        header := registryLifecycle_processBlockHeader
+        execution := fun ok => .of_data (congrArg (·.data) (processBlockExecution_validators ok))
+        randao := registryLifecycle_processRandao
+        eth1 := registryLifecycle_processEth1Data } started)
+    (fun ok => by
+      obtain ⟨_, rfl⟩ := processSyncAggregate_eq ok
+      exact .of_data rfl) computed
+
+/-- A slot keeps the lifecycle, at every fork. -/
+theorem registryLifecycle_advanceSlot_atFork
+    (computed : advanceSlot config checks state = .ok after) :
+    RegistryLifecycle state after := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps computed
+  have cachedKept : RegistryLifecycle state run.cached := by
+    obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
+    rw [cachedEq]
+    exact .of_data rfl
+  have epochedKept : RegistryLifecycle run.cached run.epoched := by
+    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    · apply (processEpoch_trace epochedOk).transport RegistryLifecycle .refl
+        (fun a b => a.trans b)
+      intro k _ a b ok
+      exact (EpochStage.action_cases.mp ok).registryLifecycle_atFork
+    · rw [same]
+      exact .refl _
+  exact cachedKept.trans (epochedKept.trans (.of_data rfl))
+
+/-- From PQ, every step of a chain keeps the lifecycle of the validators. -/
+theorem RegistryLifecycle.chainStep_of_pq {first last : ForkedBeaconState preset}
+    (step : ChainStep config checks first last) (pq : .pq ≤ first.fork) :
+    RegistryLifecycle first.state last.state := by
+  cases step with
+  | slot ok =>
+    obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
+    obtain rfl := processUpgrades_eq_of_pq (forked := ⟨first.fork, advanced⟩) pq upgrades
+    exact registryLifecycle_advanceSlot_atFork slotOk
+  | block engine signed validate ok =>
+    obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+    exact registryLifecycle_processBlock_atFork blockRun.processedOk
+
+/-- A run that starts at PQ preserves the assigned epochs of every existing registry entry. -/
+theorem Run.registryLifecycle_of_pq {first last : ForkedBeaconState preset}
+    (run : Run config checks first last) (pq : .pq ≤ first.fork) :
+    RegistryLifecycle first.state last.state := by
+  induction run with
+  | nil => exact .refl _
+  | snoc pre step ih =>
+    have middle := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    exact ih.trans (RegistryLifecycle.chainStep_of_pq step.chainStep middle)
+
+/-! ## Runs across the upgrade to PQ
+
+The upgrade to PQ lowers an assigned activation or exit after its epoch to that epoch, as
+`upgradePqValidator_lowers_exit` and `upgradePqValidator_lowers_activation` show. Every other
+step keeps each assigned epoch. So across any run each assigned epoch is kept, or lowered to the PQ
+fork epoch from after it. -/
+
+/-- One validator, later in its life, where an assigned epoch after a bound may be lowered to it. -/
+structure ValidatorLifecycleTo (bound : Epoch) (validator later : Validator) : Prop where
+  activationEpoch : validator.activationEpoch ≠ FAR_FUTURE_EPOCH →
+    later.activationEpoch = validator.activationEpoch ∨
+      (bound < validator.activationEpoch ∧ later.activationEpoch = bound)
+  exitEpoch : validator.exitEpoch ≠ FAR_FUTURE_EPOCH →
+    later.exitEpoch = validator.exitEpoch ∨
+      (bound < validator.exitEpoch ∧ later.exitEpoch = bound)
+
+/-- An epoch that a lowering to a bound may have written: kept, or lowered from after the bound. -/
+private theorem lowered_trans {bound a b c : Epoch} (far : a ≠ FAR_FUTURE_EPOCH)
+    (one : b = a ∨ (bound < a ∧ b = bound))
+    (two : b ≠ FAR_FUTURE_EPOCH → c = b ∨ (bound < b ∧ c = bound)) :
+    c = a ∨ (bound < a ∧ c = bound) := by
+  rcases one with rfl | ⟨late, lowered⟩
+  · exact two far
+  · -- The bound is below an assigned epoch, so it is not the far future.
+    have notFar : bound ≠ FAR_FUTURE_EPOCH := fun same => by
+      have := UInt64.lt_iff_toNat_lt.mp late
+      have bounded := a.toNat_lt
+      rw [same] at this
+      change (2 ^ 64 - 1 : Nat) < a.toNat at this
+      omega
+    rcases two (lowered ▸ notFar) with kept | ⟨again, -⟩
+    · exact .inr ⟨late, kept.trans lowered⟩
+    · exact absurd (lowered ▸ again) (UInt64.lt_irrefl _)
+
+theorem ValidatorLifecycleTo.trans {bound : Epoch} {first second third : Validator}
+    (one : ValidatorLifecycleTo bound first second)
+    (two : ValidatorLifecycleTo bound second third) : ValidatorLifecycleTo bound first third where
+  activationEpoch set := lowered_trans set (one.activationEpoch set) two.activationEpoch
+  exitEpoch set := lowered_trans set (one.exitEpoch set) two.exitEpoch
+
+theorem ValidatorLifecycle.lifecycleTo {validator later : Validator}
+    (life : ValidatorLifecycle validator later) (bound : Epoch) :
+    ValidatorLifecycleTo bound validator later :=
+  ⟨fun set => .inl (life.activationEpoch set), fun set => .inl (life.exitEpoch set)⟩
+
+/-- An assigned activation never rises. -/
+theorem ValidatorLifecycleTo.activation_le {bound : Epoch} {validator later : Validator}
+    (life : ValidatorLifecycleTo bound validator later)
+    (assigned : validator.activationEpoch ≠ FAR_FUTURE_EPOCH) :
+    later.activationEpoch ≤ validator.activationEpoch := by
+  rcases life.activationEpoch assigned with same | ⟨late, lowered⟩
+  · exact same ▸ UInt64.le_refl _
+  · exact lowered ▸ UInt64.le_of_lt late
+
+/-- An assigned exit never rises. -/
+theorem ValidatorLifecycleTo.exit_le {bound : Epoch} {validator later : Validator}
+    (life : ValidatorLifecycleTo bound validator later)
+    (assigned : validator.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    later.exitEpoch ≤ validator.exitEpoch := by
+  rcases life.exitEpoch assigned with same | ⟨late, lowered⟩
+  · exact same ▸ UInt64.le_refl _
+  · exact lowered ▸ UInt64.le_of_lt late
+
+/-- An assigned activation at or below the bound is kept exactly. -/
+theorem ValidatorLifecycleTo.activation_of_le {bound : Epoch} {validator later : Validator}
+    (life : ValidatorLifecycleTo bound validator later)
+    (assigned : validator.activationEpoch ≠ FAR_FUTURE_EPOCH)
+    (low : validator.activationEpoch ≤ bound) :
+    later.activationEpoch = validator.activationEpoch :=
+  (life.activationEpoch assigned).resolve_right fun ⟨late, _⟩ =>
+    UInt64.not_le.mpr late low
+
+/-- An assigned exit at or below the bound is kept exactly. -/
+theorem ValidatorLifecycleTo.exit_of_le {bound : Epoch} {validator later : Validator}
+    (life : ValidatorLifecycleTo bound validator later)
+    (assigned : validator.exitEpoch ≠ FAR_FUTURE_EPOCH) (low : validator.exitEpoch ≤ bound) :
+    later.exitEpoch = validator.exitEpoch :=
+  (life.exitEpoch assigned).resolve_right fun ⟨late, _⟩ => UInt64.not_le.mpr late low
+
+/-- The registry of a later state, where an assigned epoch after a bound may be lowered to it.
+
+It is at least as long, and each existing validator remains at its index. -/
+structure RegistryLifecycleTo {fork' : Base.Fork} (bound : Epoch) (state : BeaconState preset fork)
+    (after : BeaconState preset fork') : Prop where
+  size_le : state.validators.data.size ≤ after.validators.data.size
+  validators : ∀ (index : Nat) (validator : Validator),
+    state.validators.data[index]? = some validator →
+      ∃ later, after.validators.data[index]? = some later ∧
+        ValidatorLifecycleTo bound validator later
+
+theorem RegistryLifecycleTo.trans {fork' fork'' : Base.Fork} {bound : Epoch}
+    {first : BeaconState preset fork} {second : BeaconState preset fork'}
+    {third : BeaconState preset fork''} (one : RegistryLifecycleTo bound first second)
+    (two : RegistryLifecycleTo bound second third) : RegistryLifecycleTo bound first third where
+  size_le := Nat.le_trans one.size_le two.size_le
+  validators index validator found := by
+    obtain ⟨middle, middleFound, oneStep⟩ := one.validators index validator found
+    obtain ⟨later, laterFound, twoStep⟩ := two.validators index middle middleFound
+    exact ⟨later, laterFound, oneStep.trans twoStep⟩
+
+theorem RegistryLifecycle.lifecycleTo {fork' : Base.Fork} {after : BeaconState preset fork'}
+    (life : RegistryLifecycle state after) (bound : Epoch) :
+    RegistryLifecycleTo bound state after :=
+  ⟨life.size_le, fun index validator found => by
+    obtain ⟨later, laterFound, step⟩ := life.validators index validator found
+    exact ⟨later, laterFound, step.lifecycleTo bound⟩⟩
+
+/-- The earlier of an epoch and a bound is the epoch, or the bound from after it. -/
+private theorem min_lowered (a bound : Epoch) :
+    min a bound = a ∨ (bound < a ∧ min a bound = bound) := by
+  rw [UInt64.min_def]
+  split
+  · exact .inl rfl
+  · rename_i high
+    exact .inr ⟨UInt64.not_le.mp high, rfl⟩
+
+/-- Control: the upgrade to PQ lowers an assigned exit after its epoch to that epoch, for an
+unregistered validator. -/
+theorem upgradePqValidator_lowers_exit {v w : Validator} {epoch finalized delay : Epoch}
+    (ok : upgradePqValidator epoch finalized delay false v = .ok w)
+    (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) (late : epoch < v.exitEpoch) :
+    w.exitEpoch = epoch ∧ w.exitEpoch ≠ v.exitEpoch := by
+  rw [upgradePqValidator_eq ok]
+  have notFar : (v.exitEpoch == FAR_FUTURE_EPOCH) = false := by simpa using assigned
+  simp only [Bool.false_eq_true, ↓reduceIte, notFar, Bool.and_false, Bool.false_and]
+  have low : min v.exitEpoch epoch = epoch := by
+    rw [UInt64.min_def]; split
+    · rename_i le; exact absurd le (UInt64.not_le.mpr late)
+    · rfl
+  exact ⟨low, fun same => by rw [low] at same; exact (UInt64.lt_irrefl _) (same ▸ late)⟩
+
+/-- Control: the upgrade to PQ lowers an assigned activation after its epoch to that epoch, for a
+registered validator with finalized eligibility. -/
+theorem upgradePqValidator_lowers_activation {v w : Validator} {epoch finalized delay : Epoch}
+    (ok : upgradePqValidator epoch finalized delay true v = .ok w)
+    (eligible : v.activationEligibilityEpoch ≤ finalized) (late : epoch < v.activationEpoch) :
+    w.activationEpoch = epoch ∧ w.activationEpoch ≠ v.activationEpoch := by
+  rw [upgradePqValidator_eq ok]
+  simp only [↓reduceIte, eligible]
+  have low : min v.activationEpoch epoch = epoch := by
+    rw [UInt64.min_def]; split
+    · rename_i le; exact absurd le (UInt64.not_le.mpr late)
+    · rfl
+  exact ⟨low, fun same => by rw [low] at same; exact (UInt64.lt_irrefl _) (same ▸ late)⟩
+
+/-- The upgrade of one validator to PQ lowers an assigned epoch after its epoch to it. -/
+theorem upgradePqValidator_lifecycleTo {v w : Validator} {epoch finalized delay : Epoch}
+    {registered : Bool} (ok : upgradePqValidator epoch finalized delay registered v = .ok w) :
+    ValidatorLifecycleTo epoch v w := by
+  rw [upgradePqValidator_eq ok]
+  split
+  · split
+    · exact ⟨fun _ => min_lowered _ _, fun _ => .inl rfl⟩
+    · exact ⟨fun _ => .inl rfl, fun _ => .inl rfl⟩
+  · split
+    · exact ⟨fun _ => .inl rfl, fun _ => .inl rfl⟩
+    · exact ⟨fun _ => .inl rfl, fun _ => min_lowered _ _⟩
+
+/-- The upgrade to PQ lowers an assigned epoch after the epoch of its Heze state to that epoch. -/
+theorem registryLifecycleTo_upgradeToPq {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    RegistryLifecycleTo (getCurrentEpoch pre) pre post := by
+  obtain ⟨size, roles⟩ := computeValidators_spec (upgradeToPq_validators ok)
+  refine ⟨Nat.le_of_eq size.symm, fun i v found => ?_⟩
+  have inside := (Array.getElem?_eq_some_iff.mp found).1
+  have outside : i < post.validators.data.size := size ▸ inside
+  refine ⟨post.validators.data[i], Array.getElem?_eq_getElem outside, ?_⟩
+  have read : pre.validators.data[i] = v := (Array.getElem?_eq_some_iff.mp found).2
+  exact read ▸ upgradePqValidator_lifecycleTo (roles i inside outside)
+
+/-- Every step of a chain keeps each assigned epoch, or lowers it to the PQ fork epoch from after
+it.
+
+Only the upgrade to PQ lowers one, and it is due at the PQ fork epoch. -/
+theorem RegistryLifecycleTo.chainStep {first last : ForkedBeaconState preset}
+    (step : ChainStep config checks first last) :
+    RegistryLifecycleTo config.PQ_FORK_EPOCH first.state last.state := by
+  cases step with
+  | slot ok =>
+    obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
+    have rest := processUpgrades_induction_due
+      (property := fun post => RegistryLifecycleTo config.PQ_FORK_EPOCH advanced post.state)
+      (fun {pre post} due before stepOk => by
+        by_cases late : .pq ≤ post.val.fork
+        · obtain ⟨heze, upgraded, rfl, reached, upgradeOk⟩ := upgradeNext_toPq stepOk late
+          have epoch := upgradeDue_pq_epoch due
+          rw [reached]
+          exact before.trans (epoch ▸ registryLifecycleTo_upgradeToPq upgradeOk)
+        · exact before.trans
+            ((registryLifecycle_upgradeNext stepOk (Nat.lt_of_not_le late)).lifecycleTo _))
+      ((RegistryLifecycle.refl advanced).lifecycleTo _) upgrades
+    exact (registryLifecycle_advanceSlot_atFork slotOk).lifecycleTo _ |>.trans rest
+  | block engine signed validate ok =>
+    obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+    exact (registryLifecycle_processBlock_atFork blockRun.processedOk).lifecycleTo _
+
+/-- Across any run, each assigned epoch is kept, or lowered to the PQ fork epoch from after it.
+
+So an assigned epoch at or below the PQ fork epoch is kept exactly.
+
+If `config.PQ_FORK_EPOCH = FAR_FUTURE_EPOCH`, every assigned activation and exit epoch is kept
+exactly. -/
+theorem Run.registryLifecycleTo {first last : ForkedBeaconState preset}
+    (run : Run config checks first last) :
+    RegistryLifecycleTo config.PQ_FORK_EPOCH first.state last.state := by
+  induction run with
+  | nil => exact (RegistryLifecycle.refl _).lifecycleTo _
+  | snoc pre step ih => exact ih.trans (RegistryLifecycleTo.chainStep step.chainStep)
+
+/-- A lifecycle up to a bound is the exact one for epochs at or below the bound. -/
+theorem ValidatorLifecycleTo.toLifecycle {bound : Epoch} {validator later : Validator}
+    (life : ValidatorLifecycleTo bound validator later)
+    (activationLow : validator.activationEpoch ≠ FAR_FUTURE_EPOCH →
+      validator.activationEpoch ≤ bound)
+    (exitLow : validator.exitEpoch ≠ FAR_FUTURE_EPOCH → validator.exitEpoch ≤ bound) :
+    ValidatorLifecycle validator later :=
+  ⟨fun set => life.activation_of_le set (activationLow set),
+    fun set => life.exit_of_le set (exitLow set)⟩
+
+/-- A run that ends before PQ meets no upgrade to PQ, so it keeps each assigned epoch exactly. -/
+theorem Run.registryLifecycleTo_of_lt {first last : ForkedBeaconState preset}
+    (run : Run config checks first last) (beforePq : last.fork < .pq) :
+    RegistryLifecycle first.state last.state :=
+  run.registryLifecycle beforePq
 
 /-! ## Admissions within one step -/
 
@@ -1195,10 +1920,13 @@ private theorem increaseBalance {i : ValidatorIndex} {amount : Gwei}
 private theorem applyPendingDeposit {deposit : PendingDeposit}
     (ok : Consensus.applyPendingDeposit config checks state deposit = .ok after) :
     UnassignedKept state after := by
-  rcases applyPendingDeposit_cases ok with rfl | ⟨_, ok⟩ | ⟨_, ok⟩
+  rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
+    ⟨-, _, added, rfl | ⟨_, _, -, rfl⟩⟩
   · exact refl _
-  · exact increaseBalance ok
-  · exact append (addValidatorToRegistry_validators_eq_push ok) ⟨rfl, rfl⟩
+  · exact increaseBalance raised
+  · exact append (addValidatorToRegistry_validators_eq_push added) ⟨rfl, rfl⟩
+  · exact (append (addValidatorToRegistry_validators_eq_push added) ⟨rfl, rfl⟩).trans
+      (of_data rfl)
 
 private theorem applyDeposit {pubkey : BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     {signature : BLSSignature}
@@ -1266,7 +1994,9 @@ private theorem queueExcessActiveBalance {electra : .pectra ≤ fork} {index : V
 private theorem switchToCompoundingValidator {electra : .pectra ≤ fork} {index : ValidatorIndex}
     (ok : Consensus.switchToCompoundingValidator state electra index = .ok after) :
     UnassignedKept state after := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps ok
+  rcases switchToCompoundingValidator_run_or_credentials ok with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr => exact setValidator rRead rWrite (fun h => h)
   exact (setValidator run.validatorOk run.switchedOk (fun h => h)).trans
     (queueExcessActiveBalance run.queuedOk)
 
@@ -1284,7 +2014,19 @@ private theorem requestPartialWithdrawal {electra : .pectra ≤ fork}
     exact (of_data (by rw [same])).trans of_data
   · cases ok; exact refl _
 
-private theorem processWithdrawalRequest {electra : .pectra ≤ fork} {request : WithdrawalRequest}
+/-- A validator that may make a request is active. -/
+private theorem isActiveValidator_of_canRequest {v : Validator}
+    (allowed : canRequest config state v = .ok true) :
+    isActiveValidator v (getCurrentEpoch state) = true := by
+  unfold canRequest at allowed
+  dsimp only at allowed
+  split at allowed
+  · cases allowed
+  · rename_i guard
+    cases h : isActiveValidator v (getCurrentEpoch state) <;> simp_all
+
+private theorem processWithdrawalRequest {electra : .pectra ≤ fork}
+    {request : WithdrawalRequest}
     (ok : Consensus.processWithdrawalRequest config state electra request = .ok after) :
     UnassignedKept state after := by
   rcases withdrawalRequest_cases ok with rfl | ⟨_, _, accepted, exited⟩ |
@@ -1314,20 +2056,22 @@ private theorem processConsolidationRequest {electra : .pectra ≤ fork}
   · exact refl _
   · exact switchToCompoundingValidator switched
   · exact queueConsolidation accepted.sourceAt
-      (fun pending => Bool.false_ne_true ((inactive pending _).symm.trans accepted.sourceActive))
+      (fun pending => Bool.false_ne_true ((inactive pending _).symm.trans
+        accepted.sourceActiveAtFork))
       queued
 
 private theorem processDepositRequest {electra : .pectra ≤ fork} {request : DepositRequest}
     (ok : Consensus.processDepositRequest state electra request = .ok after) :
     UnassignedKept state after :=
-  of_data (congrArg (·.data) (processDepositRequest_ok ok).2.1)
+  of_data (congrArg (·.data) (processDepositRequest_registry_balances ok).1)
 
 private theorem processExecutionRequests {body : BeaconBlockBody preset fork}
     {electra : .pectra ≤ fork ∧ fork < .glamsterdam}
     (ok : Consensus.processExecutionRequests config state body electra = .ok after) :
     UnassignedKept state after :=
   processExecutionRequests_step_of UnassignedKept refl (fun one two => one.trans two)
-    (fun ok => processDepositRequest ok) (fun ok => processWithdrawalRequest ok)
+    (fun ok => processDepositRequest ok)
+    (fun ok => processWithdrawalRequest ok)
     (fun ok => processConsolidationRequest ok) ok
 
 private theorem processPendingDeposits {electra : .pectra ≤ fork}
@@ -1346,17 +2090,82 @@ private theorem processEffectiveBalanceUpdates
   exact setValidatorAt found set id
 
 /-- Every epoch stage but the registry updates keeps the unassigned suffixes. -/
-private theorem edge {k : EpochStage} (edge : EpochStage.Edge config checks k state after)
+private theorem edge {k : EpochStage} (beforePq : fork < .pq)
+    (edge : EpochStage.Edge config checks k state after)
     (other : k ≠ .registry) : UnassignedKept state after := by
   cases k
   case registry => exact absurd rfl other
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact processPendingDeposits edge
+    · rw [processPendingDepositsAtFork_of_before _ _ _ _ beforePq] at edge
+      exact processPendingDeposits edge
     · exact edge ▸ refl _
   case effectiveBalances => exact processEffectiveBalanceUpdates edge
-  all_goals exact of_data (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun⟩))
+  all_goals exact of_data (congrArg (·.data) (edge.validators_eq
+    ⟨nofun, nofun, nofun, fun pq => absurd beforePq (Nat.not_lt_of_le pq)⟩
+    fun pq => absurd beforePq (Nat.not_lt_of_le pq)))
+
+/-- Queueing a validator that is not yet active keeps its activation and exit epochs. -/
+private theorem queuePreActivation {electra : .pectra ≤ fork} {index : ValidatorIndex}
+    (computed : Consensus.queuePreActivation state electra index = .ok after) :
+    UnassignedKept state after := by
+  simp only [Consensus.queuePreActivation, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
+    Except.ok.injEq] at computed
+  obtain ⟨validator, found, _, -, _, -, _, set₁, _, set₂, rfl⟩ := computed
+  obtain ⟨_, rfl⟩ := setBalance_ok set₁
+  exact trans (of_data rfl) ((setValidator (old := validator) (by exact found) set₂ id).trans
+    of_data)
+
+/-- An upgrade to a fork before PQ keeps the unassigned suffixes.
+
+The upgrade to Electra rewrites validators that are not yet active.
+
+It writes neither their activation nor their exit epochs.
+
+The upgrade to PQ exits each validator that is neither registered nor active. -/
+theorem upgradeNext {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (computed : Consensus.upgradeNext config checks pre = .ok post)
+    (beforePq : post.val.fork < .pq) :
+    UnassignedKept pre.state post.val.state := by
+  obtain ⟨fork, state⟩ := pre
+  cases fork <;>
+    simp only [Consensus.upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
+      throwThe, MonadExceptOf.throw, reduceCtorEq] at computed
+  · obtain ⟨_, upgraded, rfl⟩ := computed
+    exact of_data (upgradeToAltair_spec upgraded).1
+  · subst computed
+    exact of_data rfl
+  · subst computed
+    exact of_data rfl
+  · subst computed
+    exact of_data rfl
+  · obtain ⟨_, upgraded, rfl⟩ := computed
+    simp only [upgradeToElectra, bind_ok_iff] at upgraded
+    obtain ⟨_, -, _, -, _, -, _, -, _, queued, compounded⟩ := upgraded
+    have compoundedKept := foldlM_ok_invariant (UnassignedKept _)
+      (fun _ _ _ before ok => before.trans (by
+        unfold queueCompoundingExcess at ok
+        split at ok
+        · split at ok
+          · exact queueExcessActiveBalance (liftAccessor_ok.mp ok)
+          · cases ok
+            exact refl _
+        · cases ok
+          exact refl _)) (refl _) compounded
+    have queuedKept := foldlM_ok_invariant (UnassignedKept _)
+      (fun _ _ _ before ok => before.trans (queuePreActivation ok)) (refl _) queued
+    exact trans (of_data rfl) (queuedKept.trans compoundedKept)
+  · obtain ⟨_, upgraded, rfl⟩ := computed
+    exact of_data (upgradeToFulu_spec upgraded).1
+  · obtain ⟨_, upgraded, rfl⟩ := computed
+    exact of_data (upgradeToGloas_spec upgraded).1
+  · obtain ⟨_, upgraded, rfl⟩ := computed
+    obtain rfl := upgradeToHeze_ok_iff.mp upgraded
+    exact of_data (upgradeHezeFields_lists _).1
+  · obtain ⟨_, _, rfl⟩ := computed
+    exact (Nat.lt_irrefl _ beforePq).elim
 
 end UnassignedKept
 
@@ -1380,8 +2189,9 @@ private theorem newUnassigned_processOperations {body : BeaconBlockBody preset f
   rw [← before.1]
   exact unassignedFrom_size attested
 
-/-- A withdrawal request retains unassigned activation and exit epochs. -/
-theorem processWithdrawalRequest_epochs_unassigned {n : Nat} {electra : .pectra ≤ fork}
+/-- Before PQ, a withdrawal request retains unassigned activation and exit epochs. -/
+theorem processWithdrawalRequest_epochs_unassigned (_beforePq : fork < .pq) {n : Nat}
+    {electra : .pectra ≤ fork}
     {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config state electra request = .ok after)
     (pending : ∀ i v, n ≤ i → state.validators.data[i]? = some v →
@@ -1407,19 +2217,21 @@ The stages before the pending deposits keep the registry size, so the suffix is 
 The registry updates are among them, so a new validator gets no activation in the same epoch.
 
 The pending deposits append unassigned validators, and the later stages keep them so. -/
-private theorem newUnassigned_processEpoch
+private theorem newUnassigned_processEpoch (beforePq : fork < .pq)
     (computed : processEpoch config checks state = .ok after) :
     UnassignedFrom state.validators.data.size after := by
   obtain ⟨reset, deposited, head, depositedOk, rest⟩ := processEpoch_cut .pendingDeposits computed
   have keeps {k : EpochStage} {a b : BeaconState preset fork}
       (ok : EpochStage.action config checks k a = .ok b) (other : k ≠ .registry) :
       UnassignedKept a b :=
-    UnassignedKept.edge (EpochStage.action_cases.mp ok) other
+    UnassignedKept.edge beforePq (EpochStage.action_cases.mp ok) other
   have same {k : EpochStage} {a b : BeaconState preset fork}
       (ok : EpochStage.action config checks k a = .ok b)
       (other : k ≠ .registry ∧ k ≠ .pendingDeposits ∧ k ≠ .effectiveBalances) :
       b.validators.data.size = a.validators.data.size := by
-    rw [(EpochStage.action_cases.mp ok).validators_eq other]
+    rw [(EpochStage.action_cases.mp ok).validators_eq ⟨other.1, other.2.1, other.2.2,
+      fun pq => absurd beforePq (Nat.not_lt_of_le pq)⟩
+      fun pq => absurd beforePq (Nat.not_lt_of_le pq)]
   -- The stages before the pending deposits keep the size of the registry.
   have sizes : reset.validators.data.size = state.validators.data.size :=
     head.transport (fun a b : BeaconState preset fork =>
@@ -1438,7 +2250,7 @@ private theorem newUnassigned_processEpoch
   exact tail _ (keeps depositedOk nofun _ start)
 
 /-- A slot appends validators with no assigned epoch, through its epoch step if it has one. -/
-private theorem newUnassigned_advanceSlot
+private theorem newUnassigned_advanceSlot (beforePq : fork < .pq)
     (computed : advanceSlot config checks state = .ok after) :
     UnassignedFrom state.validators.data.size after := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
@@ -1447,7 +2259,7 @@ private theorem newUnassigned_advanceSlot
     exact cachedEq ▸ rfl
   have epochedFrom : UnassignedFrom state.validators.data.size run.epoched := by
     obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
-    · exact cachedSize ▸ newUnassigned_processEpoch epochedOk
+    · exact cachedSize ▸ newUnassigned_processEpoch beforePq epochedOk
     · rw [same]
       exact cachedSize ▸ unassignedFrom_size _
   exact UnassignedKept.of_data (same := rfl) _ epochedFrom
@@ -1488,18 +2300,56 @@ theorem Step.new_validators_unassigned {m n : ForkedBeaconState preset}
     ∀ (i : Nat) (w : Validator), m.state.validators.data.size ≤ i →
       n.state.validators.data[i]? = some w →
       w.activationEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch = FAR_FUTURE_EPOCH := by
+  have beforePq : n.fork < .pq := Nat.lt_trans early (by decide)
+  have mBefore := Nat.lt_of_le_of_lt step.chainStep.fork_le beforePq
   cases step with
   | slot ok =>
     obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
-    exact (processUpgrades_induction (forked := ⟨m.fork, advanced⟩)
-      (property := fun post => .pectra ≤ post.fork ∧
+    exact ((processUpgrades_induction (forked := ⟨m.fork, advanced⟩)
+      (property := fun post => post.fork < .pq → .pectra ≤ post.fork ∧
         UnassignedFrom m.state.validators.data.size post.state)
-      (fun {pre post} held next => ⟨Nat.le_trans held.1 (Nat.le_of_lt post.2),
-        UnassignedKept.of_data (upgradeNext_validators_of_electra held.1 next) _ held.2⟩)
-      ⟨electra, newUnassigned_advanceSlot slotOk⟩ upgrades).2
+      (fun {pre post} held next late =>
+        have earlier := held (Nat.lt_trans post.2 late)
+        ⟨Nat.le_trans earlier.1 (Nat.le_of_lt post.2),
+          UnassignedKept.of_data (upgradeNext_validators_of_electra earlier.1 next late) _
+            earlier.2⟩)
+      (fun _ => ⟨electra, newUnassigned_advanceSlot mBefore slotOk⟩) upgrades) beforePq).2
   | block engine signed due ok =>
     obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
     exact newUnassigned_processBlock early run.processedOk
+
+/-- Before PQ, a slot step leaves the validators it appends with no assigned epoch.
+
+It appends them in the pending deposits of its epoch step, after the registry updates.
+
+The later stages of the epoch step and the upgrades keep them unassigned.
+
+From PQ the pending deposits exit a new validator that is not registered.
+
+The upgrade to PQ exits a validator that is neither registered nor active. -/
+theorem advanceSlotAcross_new_validators_unassigned {m n : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks m = .ok n) (early : n.fork < .pq) :
+    ∀ (i : Nat) (w : Validator), m.state.validators.data.size ≤ i →
+      n.state.validators.data[i]? = some w →
+      w.activationEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch = FAR_FUTURE_EPOCH := by
+  have mBefore := Nat.lt_of_le_of_lt (Step.slot (config := config) (checks := checks) ok
+    ).chainStep.fork_le early
+  obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
+  exact (processUpgrades_induction (forked := ⟨m.fork, advanced⟩)
+    (property := fun post => post.fork < .pq →
+      UnassignedFrom m.state.validators.data.size post.state)
+    (fun {pre post} held next late =>
+      UnassignedKept.upgradeNext next late _ (held (Nat.lt_trans post.2 late)))
+    (fun _ => newUnassigned_advanceSlot mBefore slotOk) upgrades) early
+
+/-- Before Gloas, a block appends validators with no assigned epoch, in its operations only. -/
+theorem processBlock_new_validators_unassigned {block : BeaconBlock preset fork}
+    (early : fork < .glamsterdam)
+    (computed : processBlock config checks engine state block = .ok after) :
+    ∀ (i : Nat) (w : Validator), state.validators.data.size ≤ i →
+      after.validators.data[i]? = some w →
+      w.activationEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch = FAR_FUTURE_EPOCH :=
+  newUnassigned_processBlock early computed
 
 /-- Once the exit of a validator is set, its withdrawable epoch only rises.
 

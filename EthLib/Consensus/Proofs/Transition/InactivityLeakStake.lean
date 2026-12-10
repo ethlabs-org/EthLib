@@ -61,8 +61,10 @@ theorem twoThirds_of_effectiveBalance_le {voters : List ValidatorIndex} {absents
   have subset : (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ⊆
       voters.toFinset ∪ absentSet := by
     intro index listed
-    obtain ⟨validator, found, isActive⟩ :=
+    obtain ⟨validator, found, attesting⟩ :=
       (mem_getActiveValidatorIndices within).mp (List.mem_toFinset.mp listed)
+    -- An index that counts in the active stake is active, at every fork.
+    have isActive := isActiveValidator_of_isAttestingAtFork found attesting
     have lt : index.toNat < state.validators.data.size := (Array.getElem?_eq_some_iff.mp found).1
     have same : index.toNat.toUInt64 = index := by simp
     rw [Array.getElem?_eq_getElem lt, Option.some.injEq] at found

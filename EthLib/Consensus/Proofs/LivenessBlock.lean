@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.HonestBlock
+public import EthLib.Consensus.Proofs.HonestXmssSigner
 public import EthLib.Consensus.Proofs.LivenessContinuation
 
 /-!
@@ -59,9 +60,9 @@ structure ProposalConditions (config : Config) (honest : Finset ValidatorIndex)
   /-- Before Heze, the votes on the deposit contract leave room for one more. -/
   votesRoom : ∀ before : fork < .hegota, (state.eth1DataVotes before).data.size <
     preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat
-  /-- From Altair, each key of the current sync committee is in the registry. -/
-  syncKeys : ∀ altair : .altair ≤ fork,
-    ∀ pubkey ∈ (state.currentSyncCommittee altair).value.pubkeys.toList,
+  /-- From Altair to before PQ, each key of the current sync committee is in the registry. -/
+  syncKeys : ∀ during : .altair ≤ fork ∧ fork < .pq,
+    ∀ pubkey ∈ (state.currentSyncCommittee during).value.pubkeys.toList,
       ∃ validator ∈ state.validators.data.toList, validator.pubkey = pubkey
   /-- The slot plus the length of the buffer of roots fits in 64 bits. -/
   slotRoom : state.slot.toNat + preset.SLOTS_PER_HISTORICAL_ROOT.toNat < 2 ^ 64
@@ -246,36 +247,68 @@ private theorem committees_exists_ok {state : BeaconState preset fork} {slot : S
 
 /-- A block of an honest proposer whose steps pass is signed into an honest step of a run.
 
+Before PQ the proposer signs it with its BLS key.
+
+From PQ its leanXMSS signature is assumed to verify, as `HonestXmssBlockSignature` states.
+
 Each vote that it carries must be an honest vote, and it must gather the votes of the gap. -/
 private theorem exists_signed_of_processBlock [LawfulSszType (BeaconState preset fork)]
-    {gap : Nat} {state after : BeaconState preset fork} {honest : Finset ValidatorIndex}
+    {state after : BeaconState preset fork} {honest : Finset ValidatorIndex}
     {payloadVote : Slot → UInt64}
     {key : ValidatorIndex → Signatures.SecretKey} {block : BeaconBlock preset fork}
-    {engine : ExecutionEngine preset fork}
+    {engine : ExecutionEngine preset fork} {gathered : BeaconState preset fork → Prop}
     (honestProposer : block.proposerIndex ∈ honest)
     (honestBlock : HonestBlock config state (key block.proposerIndex) block)
-    (owned : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
+    (owned : fork < .pq → ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
       validator.pubkey = Signatures.skToPk (key block.proposerIndex))
+    -- From PQ the proposer holds the key that the state registers for it, at an unreserved leaf.
+    --
+    -- Its leanXMSS signature of the block, with any state root, is found.
+    (xmssSigns : ∀ pq : .pq ≤ fork, ∃ (xmssKey : Cryptography.Xmss.HonestSigner.SecretKey)
+      (leaf : Cryptography.Xmss.LeafIndex),
+      packBytes (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq)
+        block.proposerIndex) =
+          Cryptography.Xmss.encodePublicKey (Cryptography.Xmss.HonestSigner.keyGen xmssKey) ∧
+      XMSS_RESERVED_LEAVES.toNat ≤ leaf.toNat ∧
+      ∀ root, ∃ signature, honestSignerBlockSignature config state
+        { block with stateRoot := root } xmssKey leaf = some signature)
     (notDue : upgradeDue config ⟨fork, state⟩ = false)
     (processed : processBlock config .bls engine state block = .ok after)
     (sized : .glamsterdam ≤ fork → Sized after)
     (votes : ∀ vote ∈ blockVotes state block, HonestVote honest payloadVote state vote)
-    (gathers : GathersVotes honest gap state after) :
+    (gathers : gathered after) :
     ∃ (after : BeaconState preset fork) (engine : ExecutionEngine preset fork)
       (signed : SignedBeaconBlock preset fork) (due : upgradeDue config ⟨fork, state⟩ = false)
       (ok : applySignedBlock config .bls engine state signed true = .ok after),
       (Step.block engine signed due ok).Honest config honest payloadVote key ∧
-        GathersVotes honest gap state after := by
-  obtain ⟨root, signature, -, -, applied⟩ :=
-    applySignedBlock_of_processBlock honestBlock.slot owned processed sized
-  -- The block steps read no state root, so the signed block is honest too.
-  have signedHonest : HonestBlock config state (key block.proposerIndex)
+        gathered after := by
+  -- The block steps read no state root, so the block with any state root is honest too.
+  have signedHonest : ∀ root, HonestBlock config state (key block.proposerIndex)
       { block with stateRoot := root } := by
+    intro root
     cases honestBlock
     constructor <;> assumption
-  exact ⟨after, engine, _, notDue, applied, ⟨honestProposer, signedHonest, votes⟩, gathers⟩
+  by_cases pq : .pq ≤ fork
+  · -- From PQ the state after the block is sized, since PQ is past Gloas.
+    -- The honest signer's signature verifies, at the epoch of the state's slot.
+    obtain ⟨xmssKey, leaf, registered, unreserved, found⟩ := xmssSigns pq
+    obtain ⟨root, signature, -, -, applied⟩ :=
+      applySignedBlock_of_processBlock_pq pq processed (sized (Nat.le_trans (by decide) pq))
+        fun root _ => by
+          obtain ⟨signature, signed⟩ := found root
+          exact ⟨signature, honestXmssBlockSignature_of_honestSigner pq registered
+            unreserved (by rw [honestBlock.slot]; rfl) signed⟩
+    exact ⟨after, engine, _, notDue, applied, ⟨honestProposer, signedHonest root, votes⟩,
+      gathers⟩
+  · have beforePq : fork < .pq := Nat.lt_of_not_le pq
+    obtain ⟨root, signature, -, -, applied⟩ :=
+      applySignedBlock_of_processBlock beforePq honestBlock.slot (owned beforePq) processed sized
+    exact ⟨after, engine, _, notDue, applied, ⟨honestProposer, signedHonest root, votes⟩,
+      gathers⟩
 
-/-- From Altair, an honest proposer gathers the votes of the gap before its slot.
+/-- From Altair to before PQ, an honest proposer gathers the votes of the gap before its slot.
+
+From PQ no honest vote is aggregated, so it stays before PQ, though the block itself may be signed.
 
 The proposer of the slot of the state is honest, and the slot is after the latest block header.
 
@@ -310,7 +343,7 @@ It is a step of an honest continuation, and it gathers the votes of the gap. -/
 theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset fork)]
     [LawfulSszType (BeaconState preset fork)] [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
     {budget scoreBound gap : Nat}
-    (altair : .altair ≤ fork)
+    (altair : .altair ≤ fork) (beforePq : fork < .pq)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (periodFits :
       preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
@@ -529,8 +562,9 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
         List.ne_nil_of_mem (List.mem_flatMap.mpr ⟨members,
           mem_of_mapM_getBeaconCommittee listedOk (UInt64.lt_iff_toNat_lt.mp below)
             committeeOk, mem_honestSigners.mpr ⟨seated, honestIndex⟩⟩)
-      refine honestSlotAggregate_exists_ok electra committeesPositive (committees := committees)
-        (by rw [voteDataEq]; dsimp only; rw [sameEpoch]; exact listedOk) (fun _ => ?_)
+      refine honestSlotAggregate_exists_ok_of_slot_fits electra beforePq committeesPositive
+        (committees := committees)
+        (by rw [voteDataEq]; dsimp only; rw [sameEpoch]; exact listedOk) ?_
         ⟨members, mem_of_mapM_getBeaconCommittee listedOk (UInt64.lt_iff_toNat_lt.mp below)
           committeeOk, List.ne_nil_of_mem (mem_honestSigners.mpr ⟨seated, honestIndex⟩)⟩
         (fun committee committeeListed signer domain root domained rooted => ?_)
@@ -574,9 +608,10 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
         exact boundedSlot slot member committees listedOk)
       electra apart honestBlock'
       (by rw [proposerIs]; exact registered)
-      (by rw [proposerIs]; exact conditions.unslashed) fresh conditions.votesRoom periodFits proven
+      (by rw [proposerIs]; exact conditions.unslashed) fresh
+      (fun pq => absurd pq (Nat.not_le_of_lt beforePq)) conditions.votesRoom periodFits proven
       registryRoom (fun before => pendingRoom electra before) conditions.scores executes
-      (conditions.syncKeys _) roots conditions.slotRoom increment scaled incrementLe
+      conditions.syncKeys roots conditions.slotRoom increment scaled incrementLe
       conditions.holds conditions.participation (by omega)
       (fun data listed => by
         obtain ⟨slot, -, -, rfl⟩ := (datasMem data).mp listed
@@ -630,8 +665,10 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
           (conditions.slotKeys electra slot committees sameEpoch before within listedOk
             someSigner root (voteRoot slot member 0 0 domain root (fun _ => rfl) domained rooted)))
       (by rw [carried]; exact made)
-    refine exists_signed_of_processBlock (by rw [proposerIs]; exact honestProposer) honestBlock'
-      (registered _ (by rw [proposerIs]; exact Finset.mem_insert_self _ _)) notDue processed
+    refine exists_signed_of_processBlock (by rw [proposerIs]; exact honestProposer)
+      honestBlock'
+      (fun _ => registered _ (by rw [proposerIs]; exact Finset.mem_insert_self _ _))
+      (fun pq => absurd pq (Nat.not_le_of_lt beforePq)) notDue processed
       (fun gloas => afterSized gloas after processed) ?_ ?_
     · -- Each vote of the block is that of an honest member of a committee of the gap.
       rintro ⟨index, data⟩ ⟨attestation, listed, sameData, indices, indicesOk, attesting⟩
@@ -709,9 +746,9 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
       obtain ⟨slot, member, committeeIndex, members, below, committeeOk, someSigner, rfl⟩ :=
         (votesMem vote).mp listed
       obtain ⟨sameEpoch, before, within⟩ := (windowMem slot).mp member
-      refine honestAttestation_exists_ok (committee := members)
+      refine honestAttestation_exists_ok (committee := members) beforePq
         (fun _ => by rw [voteDataEq]; simp [electra]) (by rw [voteDataEq]; exact committeeOk)
-        (fun _ => ?_) (fun electra' => absurd electra' electra) someSigner
+        ?_ (fun electra' => absurd electra' electra) someSigner
         (fun domain root domained rooted =>
           conditions.committeeKeys slot committeeIndex members sameEpoch before within below
             committeeOk someSigner root
@@ -739,8 +776,9 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
       (counted := fun gloas => absurd gloas beforeGloas)
       (bounded := fun gloas => absurd gloas beforeGloas)
       altair apart honestBlock' (by rw [proposerIs]; exact registered)
-      (by rw [proposerIs]; exact conditions.unslashed) fresh conditions.votesRoom periodFits proven
-      registryRoom pendingRoom conditions.scores executes (conditions.syncKeys altair)
+      (by rw [proposerIs]; exact conditions.unslashed) fresh
+      (fun pq => absurd pq (Nat.not_le_of_lt beforePq)) conditions.votesRoom periodFits proven
+      registryRoom pendingRoom conditions.scores executes conditions.syncKeys
       roots
       conditions.slotRoom increment scaled incrementLe conditions.holds conditions.participation
       (by omega)
@@ -796,8 +834,10 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
             (voteRoot slot member committeeIndex committeeIndex domain root (fun _ => rfl)
               domained rooted)))
       (by rw [carried]; exact made)
-    refine exists_signed_of_processBlock (by rw [proposerIs]; exact honestProposer) honestBlock'
-      (registered _ (by rw [proposerIs]; exact Finset.mem_insert_self _ _)) notDue processed
+    refine exists_signed_of_processBlock (by rw [proposerIs]; exact honestProposer)
+      honestBlock'
+      (fun _ => registered _ (by rw [proposerIs]; exact Finset.mem_insert_self _ _))
+      (fun pq => absurd pq (Nat.not_le_of_lt beforePq)) notDue processed
       (fun gloas => absurd gloas beforeGloas) ?_ ?_
     · -- Each vote of the block is that of an honest member of a committee of the gap.
       rintro ⟨index, data⟩ ⟨attestation, listed, sameData, indices, indicesOk, attesting⟩
@@ -828,5 +868,553 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
         (by rw [voteDataEq]; exact committeeOk) member seated honestMember
       rw [voteDataEq] at flag
       simpa [recentParticipation] using flag
+
+
+/-! ## From PQ: the groups of the collector -/
+
+/-- From PQ, the data of the honest vote of a slot, which targets the current epoch.
+
+Its index is the payload vote of the slot, and its head the latest block at the slot or before.
+
+Its source is the current justified checkpoint, and its target the block at the epoch's start. -/
+def IsVoteData (payloadVote : Slot → UInt64) (state : BeaconState preset fork) (slot : Slot)
+    (data : AttestationData) : Prop :=
+  data.slot = slot ∧ data.index = payloadVote slot ∧
+    getBlockRootAtSlot state slot = .ok data.beaconBlockRoot ∧
+    data.source = state.currentJustifiedCheckpoint ∧ data.target.epoch = getCurrentEpoch state ∧
+    getBlockRoot state (getCurrentEpoch state) = .ok data.target.root
+
+/-- From PQ, the collector admits a single whose attester signed its data with the registered key.
+
+Its committee position is below the count of its slot, and that committee holds the attester.
+
+The data has a root, which the collector returns. -/
+private theorem collectCheck_of_xmssVerify {state : BeaconState preset .pq}
+    {s : SingleAttestationPq} {committee : Array ValidatorIndex} {domain : Domain} {root : Root}
+    {dataRoot : Root}
+    (below : s.committeeIndex <
+      getCommitteeCountPerSlot state (computeEpochAtSlot preset s.data.slot))
+    (committeeOk : getBeaconCommittee state s.data.slot s.committeeIndex = .ok committee)
+    (seat : s.attesterIndex ∈ committee)
+    (domainOk : getDomain config state DOMAIN_BEACON_ATTESTER (some s.data.target.epoch) =
+      .ok domain)
+    (rootOk : computeSigningRoot s.data domain = .ok root)
+    (verified : leanXmssVerify (getValidatorXmssPubkey state (by decide) s.attesterIndex) root
+      s.signature = true)
+    (rooted : hashTreeRoot s.data = .ok dataRoot) :
+    collectCheck config .bls state s = .ok (some dataRoot) := by
+  have notAbove : ¬s.committeeIndex ≥ getCommitteeCountPerSlot state
+      (computeEpochAtSlot preset s.data.slot) := UInt64.not_le.mpr below
+  have contains : (!committee.contains s.attesterIndex) = false := by simpa using seat
+  have passes : (!SignatureChecks.bls.xmssVerify
+      (getValidatorXmssPubkey state (by decide) s.attesterIndex) root s.signature) = false := by
+    show (!leanXmssVerify _ root s.signature) = false
+    rw [verified]
+    rfl
+  unfold collectCheck
+  simp only [notAbove, ↓reduceIte, committeeOk, Except.mapError, bind, Except.bind, contains,
+    Bool.false_eq_true, domainOk, rootOk, passes, rooted, pure, Except.pure]
+
+/-- From PQ, an honest proposer gathers the votes of a gap of at most 8 slots, up to the cap.
+
+The gap is at most `MAX_ATTESTATIONS_ELECTRA` slots, which `capacity` of the conditions states.
+
+The PQ validator guide says that a longer gap can exceed the caps (validator.md:345–347).
+
+The honest votes of one slot share one data, so each slot fills one attestation of the block.
+
+The block then carries at least `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` voters of the gap, or all.
+
+The conditions are those of `exists_honestBlock_gathersVotes`, with these for PQ:
+
+- The slot is a leaf of the VRF tree, and the base reward curve has room.
+- The attester records are unique, and the committees of an epoch fit in 64 bits.
+- The signature cap is within the attesters of one slot.
+- The proposer holds its registered leanXMSS key, and the honest signer finds its signature.
+- The leanXMSS signature of each honest voter of the gap on its vote verifies, an assumption.
+
+Then a block of the proposer passes the step of a run, with the signature and state-root checks.
+
+It is a step of an honest continuation, and it gathers the votes of the gap up to the cap.
+
+Or the honest vote data of two slots of the epoch before it differ but have one `hash_tree_root`.
+-/
+theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset .pq)]
+    [LawfulSszType (BeaconState preset .pq)] [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
+    {budget scoreBound gap : Nat}
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (periodFits :
+      preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
+    (roots : preset.RootsReachPreviousEpoch)
+    (gloasRoots : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat)
+    (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
+    (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    (incrementLe : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ preset.largestEffectiveBalance)
+    (inclusion : preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat ≤ 1)
+    (committeesPositive : 0 < preset.MAX_COMMITTEES_PER_SLOT)
+    (signatureBudget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
+      preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
+    {state : BeaconState preset .pq} {honest : Finset ValidatorIndex}
+    {payloadVote : Slot → UInt64}
+    {key : ValidatorIndex → Signatures.SecretKey} {proposer : ValidatorIndex}
+    (proposed : getBeaconProposerIndex state = .ok proposer) (honestProposer : proposer ∈ honest)
+    (fresh : state.latestBlockHeader.slot < state.slot)
+    (notDue : upgradeDue config ⟨.pq, state⟩ = false)
+    (conditions : ProposalConditions config honest payloadVote key
+        budget scoreBound gap state proposer)
+    (inTree : state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
+    (pqRoom : BaseRewardRoom state)
+    (unique : state.AttesterRecordsUnique)
+    (committeeRoom : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
+      preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
+    -- The proposer holds the key that the state registers for it, at an unreserved leaf.
+    --
+    -- Its leanXMSS signature of each honest block, with any state root, is found.
+    (xmssSigns : ∃ (xmssKey : Cryptography.Xmss.HonestSigner.SecretKey)
+      (leaf : Cryptography.Xmss.LeafIndex),
+      packBytes (getValidatorXmssPubkey state (by decide) proposer) =
+          Cryptography.Xmss.encodePublicKey (Cryptography.Xmss.HonestSigner.keyGen xmssKey) ∧
+      XMSS_RESERVED_LEAVES.toNat ≤ leaf.toNat ∧
+      ∀ block : BeaconBlock preset .pq, HonestBlock config state (key proposer) block →
+        ∀ root, ∃ signature, honestSignerBlockSignature config state
+          { block with stateRoot := root } xmssKey leaf = some signature)
+    -- Each honest voter of the gap signs the root of its vote with its registered key.
+    (xmssVotes : ∀ (slot : Slot) (index : CommitteeIndex) (members : Array ValidatorIndex)
+      (member : ValidatorIndex),
+      computeEpochAtSlot preset slot = getCurrentEpoch state → slot < state.slot →
+      state.slot.toNat ≤ slot.toNat + gap →
+      index < getCommitteeCountPerSlot state (getCurrentEpoch state) →
+      getBeaconCommittee state slot index = .ok members → member ∈ members → member ∈ honest →
+      ∀ root, IsVoteRoot config payloadVote state slot 0 root → ∃ signature,
+        leanXmssVerify (getValidatorXmssPubkey state (by decide) member) root signature = true) :
+    (∃ (after : BeaconState preset .pq) (engine : ExecutionEngine preset .pq)
+      (signed : SignedBeaconBlock preset .pq) (due : upgradeDue config ⟨.pq, state⟩ = false)
+      (ok : applySignedBlock config .bls engine state signed true = .ok after),
+      (Step.block engine signed due ok).Honest config honest payloadVote key ∧
+        GathersVotesPq honest gap state after) ∨
+      -- Or the honest data of two slots of the epoch collide under `hash_tree_root`.
+      ∃ (slot other : Slot) (data otherData : AttestationData) (root : Root),
+        computeEpochAtSlot preset slot = getCurrentEpoch state ∧ slot < state.slot ∧
+        computeEpochAtSlot preset other = getCurrentEpoch state ∧ other < state.slot ∧
+        IsVoteData payloadVote state slot data ∧ IsVoteData payloadVote state other otherData ∧
+        data ≠ otherData ∧ hashTreeRoot data = .ok root ∧ hashTreeRoot otherData = .ok root := by
+  classical
+  have positive : 0 < preset.SLOTS_PER_EPOCH.toNat := by
+    have := roots.twoSlots
+    omega
+  have reach := roots.reach
+  have positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat := committeesPositive
+  have epochNat : (getCurrentEpoch state).toNat =
+      state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat := by
+    rw [getCurrentEpoch, computeEpochAtSlot, UInt64.toNat_div]
+  obtain ⟨window, windowMem, windowLength⟩ := exists_window state gap positive
+  -- The gap holds at most the attestations of a block, one for each slot.
+  have gapFits : gap ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat := by
+    have capacity := conditions.capacity
+    simpa [parameters, show Fork.pectra ≤ Fork.pq from by decide] using capacity
+  -- A slot of the gap is in the epoch of the state and before it, so within one epoch of it.
+  have withinEpoch : ∀ slot ∈ window,
+      state.slot.toNat < slot.toNat + preset.SLOTS_PER_EPOCH.toNat := by
+    intro slot member
+    obtain ⟨sameEpoch, -, -⟩ := (windowMem slot).mp member
+    have slotEpochNat := congrArg UInt64.toNat sameEpoch
+    simp only [getCurrentEpoch, computeEpochAtSlot, UInt64.toNat_div] at slotEpochNat
+    have low := Nat.div_mul_le_self slot.toNat preset.SLOTS_PER_EPOCH.toNat
+    have high := Nat.lt_mul_div_succ state.slot.toNat positive
+    rw [slotEpochNat] at low
+    rw [Nat.mul_add, Nat.mul_one, Nat.mul_comm] at high
+    omega
+  -- A read of a root that has a value gives that value.
+  obtain ⟨rootOf, rootOfOk⟩ : ∃ rootOf : Except AccessorError Root → Root,
+      ∀ result root, result = .ok root → rootOf result = root :=
+    ⟨fun result => match result with
+      | .ok root => root
+      | .error _ => default, fun _ _ read => by subst read; rfl⟩
+  -- The head of each slot of the gap has a root.
+  have headOk : ∀ slot ∈ window,
+      getBlockRootAtSlot state slot = .ok (rootOf (getBlockRootAtSlot state slot)) := by
+    intro slot member
+    obtain ⟨-, before, -⟩ := (windowMem slot).mp member
+    have before' := UInt64.lt_iff_toNat_lt.mp before
+    have within := withinEpoch slot member
+    obtain ⟨root, read⟩ := getBlockRootAtSlot_exists (state := state) (slot := slot) before'
+      (by have := conditions.slotRoom; omega) (by omega) (by omega)
+    rw [read, rootOfOk _ _ rfl]
+  -- The first slot of the current epoch has a root, once the gap holds a slot.
+  have targetOk : ∀ slot ∈ window, getBlockRoot state (getCurrentEpoch state) =
+      .ok (rootOf (getBlockRoot state (getCurrentEpoch state))) := by
+    intro slot member
+    obtain ⟨sameEpoch, before, -⟩ := (windowMem slot).mp member
+    have before' := UInt64.lt_iff_toNat_lt.mp before
+    have slotEpochNat := congrArg UInt64.toNat sameEpoch
+    simp only [getCurrentEpoch, computeEpochAtSlot, UInt64.toNat_div] at slotEpochNat
+    have low := Nat.div_mul_le_self slot.toNat preset.SLOTS_PER_EPOCH.toNat
+    have high := Nat.lt_mul_div_succ state.slot.toNat positive
+    have startLe := Nat.div_mul_le_self state.slot.toNat preset.SLOTS_PER_EPOCH.toNat
+    rw [slotEpochNat] at low
+    obtain ⟨root, read⟩ := getBlockRoot_exists (state := state) (epoch := getCurrentEpoch state)
+      (by rw [epochNat]; omega) (by rw [epochNat]; have := conditions.slotRoom; omega)
+      (by rw [epochNat]; rw [Nat.mul_add, Nat.mul_one] at high; rw [Nat.mul_comm]; omega)
+    rw [read, rootOfOk _ _ rfl]
+  -- The data of the honest vote of a slot; from PQ its index is the payload vote of the slot.
+  obtain ⟨voteData, voteDataEq⟩ : ∃ voteData : Slot → AttestationData, ∀ slot, voteData slot =
+      { slot, index := payloadVote slot,
+        beaconBlockRoot := rootOf (getBlockRootAtSlot state slot),
+        source := state.currentJustifiedCheckpoint,
+        target :=
+          ⟨getCurrentEpoch state, rootOf (getBlockRoot state (getCurrentEpoch state))⟩ } :=
+    ⟨_, fun _ => rfl⟩
+  have voteDataIs : ∀ slot ∈ window, IsVoteData payloadVote state slot (voteData slot) := by
+    intro slot member
+    unfold IsVoteData
+    rw [voteDataEq]
+    exact ⟨rfl, rfl, headOk slot member, rfl, rfl, targetOk slot member⟩
+  -- The vote of a slot has a signing root under the attester domain, and a root of its own.
+  have rootOfVote : ∀ slot : Slot, ∃ (domain : Domain) (root : Root),
+      getDomain config state DOMAIN_BEACON_ATTESTER (some (voteData slot).target.epoch) =
+        .ok domain ∧ computeSigningRoot (voteData slot) domain = .ok root := by
+    intro slot
+    obtain ⟨domain, domained⟩ := getDomain_total config state DOMAIN_BEACON_ATTESTER
+      (some (voteData slot).target.epoch)
+    obtain ⟨root, rooted⟩ := computeSigningRoot_total (voteData slot)
+      (AlwaysSized.sized _) domain
+    exact ⟨domain, root, domained, rooted⟩
+  choose domainOf signingOf domainOk signingOk using rootOfVote
+  have dataRooted : ∀ slot : Slot, ∃ root, hashTreeRoot (voteData slot) = .ok root :=
+    fun slot => hashTreeRoot_total (AlwaysSized.sized _)
+  choose dataRoot dataRootOk using dataRooted
+  have voteRoot : ∀ slot ∈ window,
+      IsVoteRoot config payloadVote state slot 0 (signingOf slot) := by
+    intro slot member
+    refine ⟨voteData slot, domainOf slot, ?_, ?_, ?_, ?_, ?_, ?_, domainOk slot,
+      signingOk slot⟩
+    all_goals first
+      | (rw [voteDataEq]; done)
+      | (rw [voteDataEq]; simp [show Fork.glamsterdam ≤ Fork.pq from by decide]; done)
+      | (rw [voteDataEq]; exact headOk slot member)
+      | (rw [voteDataEq]; exact targetOk slot member)
+  -- Each voter of the gap has a seat in a committee of a slot of the gap, and a signature there.
+  have seated : ∀ v : ValidatorIndex, ∃ (slot : Slot) (index : CommitteeIndex)
+      (members : Array ValidatorIndex), v ∈ gapVoters honest gap state →
+      slot ∈ window ∧ index < getCommitteeCountPerSlot state (getCurrentEpoch state) ∧
+      getBeaconCommittee state slot index = .ok members ∧ v ∈ members := by
+    intro v
+    by_cases voter : v ∈ gapVoters honest gap state
+    · obtain ⟨-, slot, index, members, sameEpoch, before, within, below, committeeOk, seat⟩ :=
+        Finset.mem_filter.mp voter
+      exact ⟨slot, index, members, fun _ =>
+        ⟨(windowMem slot).mpr ⟨sameEpoch, before, within⟩, below, committeeOk, seat⟩⟩
+    · exact ⟨0, 0, #[], fun inside => absurd inside voter⟩
+  choose slotOf indexOf membersOf seatOf using seated
+  have honestOf : ∀ v ∈ gapVoters honest gap state, v ∈ honest :=
+    fun v voter => (Finset.mem_filter.mp voter).1
+  have signs : ∀ v : ValidatorIndex, ∃ signature : XMSSSignature,
+      v ∈ gapVoters honest gap state →
+      leanXmssVerify (getValidatorXmssPubkey state (by decide) v) (signingOf (slotOf v))
+        signature = true := by
+    intro v
+    by_cases voter : v ∈ gapVoters honest gap state
+    · obtain ⟨member, below, committeeOk, seat⟩ := seatOf v voter
+      obtain ⟨sameEpoch, before, within⟩ := (windowMem _).mp member
+      obtain ⟨signature, verified⟩ := xmssVotes _ _ _ v sameEpoch before within below
+        committeeOk seat (honestOf v voter) _ (voteRoot _ member)
+      exact ⟨signature, fun _ => verified⟩
+    · exact ⟨default, fun inside => absurd inside voter⟩
+  choose signatureOf signatureOk using signs
+  -- The single attestation of each voter of the gap, in the order of the set.
+  obtain ⟨single, singleEq⟩ : ∃ single : ValidatorIndex → SingleAttestationPq, ∀ v,
+      single v = ⟨indexOf v, v, voteData (slotOf v), signatureOf v⟩ := ⟨_, fun _ => rfl⟩
+  set voters := (gapVoters honest gap state).toList with votersEq
+  set singles := voters.map single with singlesEq
+  have votersMem : ∀ v, v ∈ voters ↔ v ∈ gapVoters honest gap state := fun v =>
+    Finset.mem_toList
+  -- The single of each voter is eligible, at the root of the data of its slot.
+  have eligible : ∀ v ∈ gapVoters honest gap state,
+      collectCheck config .bls state (single v) = .ok (some (dataRoot (slotOf v))) := by
+    intro v voter
+    obtain ⟨member, below, committeeOk, seat⟩ := seatOf v voter
+    have sameEpoch := ((windowMem _).mp member).1
+    rw [singleEq]
+    refine collectCheck_of_xmssVerify (committee := membersOf v) ?_ ?_ seat (domainOk _)
+      (signingOk _) (signatureOk v voter) (dataRootOk _)
+    · show indexOf v < getCommitteeCountPerSlot state
+        (computeEpochAtSlot preset (voteData (slotOf v)).slot)
+      rw [voteDataEq]
+      dsimp only
+      rw [sameEpoch]
+      exact below
+    · show getBeaconCommittee state (voteData (slotOf v)).slot (indexOf v) = .ok (membersOf v)
+      rw [voteDataEq]
+      exact committeeOk
+  have singleOf : ∀ s ∈ singles, ∃ v ∈ gapVoters honest gap state, s = single v := by
+    intro s listed
+    obtain ⟨v, vIn, rfl⟩ := List.mem_map.mp listed
+    exact ⟨v, (votersMem v).mp vIn, rfl⟩
+  -- Eligible singles with one root have one data, unless two honest data of the gap collide.
+  by_cases sameData : SameDataAtRoot config .bls state singles
+  swap
+  · right
+    simp only [SameDataAtRoot, not_forall] at sameData
+    obtain ⟨a, aIn, b, bIn, r, aOk, bOk, differ⟩ := sameData
+    obtain ⟨v, voter, rfl⟩ := singleOf a aIn
+    obtain ⟨w, other, rfl⟩ := singleOf b bIn
+    rw [eligible v voter, Except.ok.injEq, Option.some.injEq] at aOk
+    rw [eligible w other, Except.ok.injEq, Option.some.injEq] at bOk
+    obtain ⟨vMember, -⟩ := seatOf v voter
+    obtain ⟨wMember, -⟩ := seatOf w other
+    obtain ⟨vEpoch, vBefore, -⟩ := (windowMem _).mp vMember
+    obtain ⟨wEpoch, wBefore, -⟩ := (windowMem _).mp wMember
+    rw [singleEq, singleEq] at differ
+    exact ⟨_, _, _, _, r, vEpoch, vBefore, wEpoch, wBefore, voteDataIs _ vMember,
+      voteDataIs _ wMember, differ, aOk ▸ dataRootOk _, bOk ▸ dataRootOk _⟩
+  left
+  -- The first singles, up to the signature cap, fit both caps of the collector.
+  set cap := preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat with capEq
+  have split : singles = singles.take cap ++ singles.drop cap := (List.take_append_drop _ _).symm
+  have signaturesFit : (demandPairs config .bls state (singles.take cap)).length ≤ cap := by
+    unfold demandPairs
+    refine (List.dedup_sublist _).length_le.trans ?_
+    refine (List.length_filterMap_le _ _).trans ?_
+    rw [List.length_take]
+    exact Nat.min_le_left _ _
+  have groupsFit : ((demandPairs config .bls state (singles.take cap)).map (·.1)).dedup.length ≤
+      preset.MAX_ATTESTATIONS_ELECTRA.toNat := by
+    -- Each root of the demand is the data root of a slot of the gap.
+    have rootsIn : ∀ r ∈ (demandPairs config .bls state (singles.take cap)).map (·.1),
+        r ∈ window.map dataRoot := by
+      intro r listed
+      obtain ⟨p, pIn, rfl⟩ := List.mem_map.mp listed
+      obtain ⟨s, sIn, sOk, -⟩ := mem_demandPairs.mp pIn
+      obtain ⟨v, voter, rfl⟩ := singleOf s (List.mem_of_mem_take sIn)
+      rw [eligible v voter, Except.ok.injEq, Option.some.injEq] at sOk
+      exact List.mem_map.mpr ⟨slotOf v, (seatOf v voter).1, sOk⟩
+    rw [← List.card_toFinset]
+    refine ((Finset.card_le_card fun r rIn => List.mem_toFinset.mpr
+      (rootsIn r (List.mem_toFinset.mp rIn))).trans (List.toFinset_card_le _)).trans ?_
+    rw [List.length_map]
+    omega
+  -- The committees of each group fit the bits of an attestation.
+  --
+  -- Its members are singles of voters, so each names a committee of a slot of the gap.
+  --
+  -- The current epoch bounds that committee, and its index is below the count of the slot.
+  have committeesFit : ∀ (data : AttestationData) (members : List SingleAttestationPq),
+      (∀ m ∈ members, m ∈ singles.take cap ++ singles.drop cap ∧ m.data = data ∧
+        ∃ key, collectCheck config .bls state m = .ok (some key)) →
+      ∀ committees, List.Forall₂ (fun i c => getBeaconCommittee state data.slot i = .ok c)
+        (sortedSet (members.map (·.committeeIndex))) committees →
+      (committees.map Array.size).sum ≤ maxAttesters preset .pq := by
+    intro data members inMembers committees reads
+    -- Each index of the group is that of a voter, at the slot of the data.
+    have indexOfMember : ∀ i ∈ sortedSet (members.map (·.committeeIndex)), ∃ v ∈
+        gapVoters honest gap state, i = indexOf v ∧ data.slot = slotOf v := by
+      intro i iIn
+      obtain ⟨m, mIn, rfl⟩ := List.mem_map.mp (mem_sortedSet.mp iIn)
+      obtain ⟨mSingle, mData, -⟩ := inMembers m mIn
+      rw [List.take_append_drop] at mSingle
+      obtain ⟨v, voter, rfl⟩ := singleOf m mSingle
+      rw [singleEq] at mData ⊢
+      refine ⟨v, voter, rfl, ?_⟩
+      rw [← mData, voteDataEq]
+    -- Each committee read has at most the largest size of a committee.
+    have back : ∀ {l : List CommitteeIndex} {cs : List (Array ValidatorIndex)},
+        List.Forall₂ (fun i c => getBeaconCommittee state data.slot i = .ok c) l cs →
+        ∀ c ∈ cs, ∃ i ∈ l, getBeaconCommittee state data.slot i = .ok c := by
+      intro l cs rel
+      induction rel with
+      | nil => intro c cIn; cases cIn
+      | cons read _ ih =>
+        intro c cIn
+        rcases List.mem_cons.mp cIn with rfl | cIn
+        · exact ⟨_, List.mem_cons_self, read⟩
+        · obtain ⟨i, iIn, r⟩ := ih c cIn
+          exact ⟨i, List.mem_cons_of_mem _ iIn, r⟩
+    have sized : ∀ c ∈ committees, c.size ≤ preset.MAX_VALIDATORS_PER_COMMITTEE.toNat := by
+      intro c cIn
+      obtain ⟨i, iIn, read⟩ := back reads c cIn
+      obtain ⟨v, voter, rfl, slotEq⟩ := indexOfMember i iIn
+      obtain ⟨member, below, -, -⟩ := seatOf v voter
+      rw [slotEq] at read
+      exact conditions.committeeSizes (slotOf v) (indexOf v) c ((windowMem _).mp member).1
+        below read
+    -- The indices are distinct and below the count of committees, so at most that many.
+    have fewIndices : (sortedSet (members.map (·.committeeIndex))).length ≤
+        preset.MAX_COMMITTEES_PER_SLOT.toNat := by
+      have count := toNat_getCommitteeCountPerSlot_le state (getCurrentEpoch state)
+        committeesPositive
+      have nodup := (sortedSet_sorted (members.map (·.committeeIndex))).imp
+        (fun lt => UInt64.ne_of_lt lt)
+      have inRange : ∀ i ∈ (sortedSet (members.map (·.committeeIndex))).map UInt64.toNat,
+          i ∈ Finset.range (getCommitteeCountPerSlot state (getCurrentEpoch state)).toNat := by
+        intro i iIn
+        obtain ⟨j, jIn, rfl⟩ := List.mem_map.mp iIn
+        obtain ⟨v, voter, rfl, -⟩ := indexOfMember j jIn
+        exact Finset.mem_range.mpr (UInt64.lt_iff_toNat_lt.mp (seatOf v voter).2.1)
+      have injective : ((sortedSet (members.map (·.committeeIndex))).map UInt64.toNat).Nodup :=
+        (List.nodup_map_iff_inj_on nodup).mpr fun _ _ _ _ same => UInt64.toNat_inj.mp same
+      rw [← List.length_map (f := UInt64.toNat), ← List.toFinset_card_of_nodup injective]
+      exact (Finset.card_le_card fun i iIn => inRange i (List.mem_toFinset.mp iIn)).trans
+        ((Finset.card_range _).le.trans count)
+    have total := Base.sum_map_le (xs := committees) (f := Array.size)
+      (high := preset.MAX_VALIDATORS_PER_COMMITTEE.toNat) sized
+    rw [← reads.length_eq] at total
+    simp only [maxAttesters, show Fork.pectra ≤ Fork.pq by decide, ↓reduceIte]
+    exact total.trans (Nat.mul_comm _ _ ▸ Nat.mul_le_mul_left _ fewIndices)
+  rw [split] at sameData
+  obtain ⟨groups, collected, covered⟩ := computeBlockAttestations_covers
+    (Classical.choose_spec (computeBlockAttestations_ok (config := config) (checks := .bls)
+      (state := state) (singles := singles.take cap ++ singles.drop cap)
+      (fun s sIn => by
+        rw [← split] at sIn
+        obtain ⟨v, voter, rfl⟩ := singleOf s sIn
+        exact ⟨_, eligible v voter⟩)
+      sameData signatureBudget fun _ looped _ data members gIn =>
+        committeesFit data members fun m mIn =>
+          let facts := collected_group_members looped sameData gIn m mIn
+          ⟨facts.1, facts.2.1, _, facts.2.2⟩))
+    conditions.holds.within unique committeeRoom signaturesFit groupsFit sameData
+  set out := Classical.choose (computeBlockAttestations_ok (config := config) (checks := .bls)
+      (state := state) (singles := singles.take cap ++ singles.drop cap)
+      (fun s sIn => by
+        rw [← split] at sIn
+        obtain ⟨v, voter, rfl⟩ := singleOf s sIn
+        exact ⟨_, eligible v voter⟩)
+      sameData signatureBudget fun _ looped _ data members gIn =>
+        committeesFit data members fun m mIn =>
+          let facts := collected_group_members looped sameData gIn m mIn
+          ⟨facts.1, facts.2.1, _, facts.2.2⟩) with outEq
+  -- Each group holds the data of a slot of the gap.
+  have groupSlot : ∀ g ∈ groups, ∃ slot ∈ window, g.1 = voteData slot := by
+    intro g gIn
+    obtain ⟨a, -, group⟩ := exists_mem_of_forall₂ collected.2.2 gIn
+    obtain ⟨-, nonempty, -, members, -⟩ := group
+    obtain ⟨m, mIn⟩ := List.exists_mem_of_ne_nil _ nonempty
+    obtain ⟨mInput, mData, -⟩ := members m mIn
+    rw [← split] at mInput
+    obtain ⟨v, voter, rfl⟩ := singleOf m mInput
+    rw [singleEq] at mData
+    exact ⟨slotOf v, (seatOf v voter).1, mData.symm⟩
+  have groupsLength : groups.length = out.toList.length := collected.2.2.length_eq
+  have lengthFits : out.toList.length ≤ (parameters preset .pq).MAX_ATTESTATIONS.toNat := by
+    rw [← groupsLength]
+    simpa [parameters, show Fork.pectra ≤ Fork.pq from by decide] using collected.1
+  obtain ⟨engine, block, honestBlock, carried, -, -, -, -, -, bodySized, withdraws, afterSized⟩ :=
+    conditions.complete out.toList lengthFits
+  have proposerIs : block.proposerIndex = proposer :=
+    Except.ok.inj (honestBlock.proposer.symm.trans proposed)
+  have carriedArray : block.body.attestations.data = out := Array.toList_inj.mp carried
+  rw [← carriedArray] at collected
+  obtain ⟨validator, found, pubkey⟩ := conditions.registered proposer honestProposer
+  have room := conditions.room
+  have share := Nat.mul_le_mul_right
+    (state.validators.data.size * (64 * preset.baseRewardCeiling) / 448)
+    (show groups.length ≤ (parameters preset .pq).MAX_ATTESTATIONS.toNat by
+      rw [groupsLength]; exact lengthFits)
+  obtain ⟨after, processed, flagged⟩ := processBlock_honestBlock_collected apart honestBlock
+    ⟨validator, by rw [proposerIs]; exact found, pubkey, conditions.unslashed _ found⟩
+    fresh inTree periodFits conditions.scores (bodySized (by decide))
+    (withdraws (by decide)) roots gloasRoots conditions.slotRoom increment scaled incrementLe
+    conditions.holds conditions.participation (conditions.paymentRoom (by decide)) pqRoom
+    positions signatureBudget collected (by omega)
+    (fun g gIn => by
+      obtain ⟨slot, -, eq⟩ := groupSlot g gIn
+      rw [eq, voteDataEq]
+      exact .inr rfl)
+    (fun g gIn => by
+      obtain ⟨slot, member, eq⟩ := groupSlot g gIn
+      rw [eq, voteDataEq]
+      exact ((windowMem slot).mp member).1.symm)
+    (fun g gIn => by
+      obtain ⟨slot, member, eq⟩ := groupSlot g gIn
+      rw [eq, voteDataEq]
+      exact UInt64.lt_iff_toNat_lt.mp ((windowMem slot).mp member).2.1)
+    (fun g gIn => by
+      obtain ⟨slot, member, eq⟩ := groupSlot g gIn
+      rw [eq, voteDataEq]
+      have := UInt64.lt_iff_toNat_lt.mp ((windowMem slot).mp member).2.1
+      dsimp only
+      omega)
+    (fun g gIn => by
+      obtain ⟨slot, -, eq⟩ := groupSlot g gIn
+      rw [eq, voteDataEq]
+      simp)
+    (fun g gIn => by
+      obtain ⟨slot, member, eq⟩ := groupSlot g gIn
+      obtain ⟨sameEpoch, before, within⟩ := (windowMem slot).mp member
+      obtain ⟨small, sameSlot⟩ := conditions.payloadVotes (by decide) slot sameEpoch before within
+      rw [eq, voteDataEq]
+      exact ⟨small, sameSlot _ rfl (headOk slot member)⟩)
+  have honestBlock' : HonestBlock config state (key block.proposerIndex) block := by
+    rw [proposerIs]
+    exact honestBlock
+  refine exists_signed_of_processBlock (by rw [proposerIs]; exact honestProposer)
+    honestBlock' (fun before => absurd before (by decide))
+    (fun _ => by
+      obtain ⟨xmssKey, leaf, registeredKey, unreserved, found⟩ := xmssSigns
+      exact ⟨xmssKey, leaf, by rw [proposerIs]; exact registeredKey, unreserved,
+        found block honestBlock⟩)
+    notDue processed (fun gloas => afterSized gloas after processed) ?_ ?_
+  · -- Each vote of the block is that of an honest voter of the gap, on the data of its slot.
+    rintro ⟨index, data⟩ ⟨attestation, listed, sameVote, indices, indicesOk, attesting⟩
+    obtain ⟨g, gIn, group⟩ := exists_mem_of_forall₂ collected.2.2.flip
+      (Array.mem_toList_iff.mpr listed)
+    obtain ⟨slot, member, eq⟩ := groupSlot g gIn
+    obtain ⟨sameEpoch, before, within⟩ := (windowMem slot).mp member
+    have slotEpoch : g.1.target.epoch = computeEpochAtSlot preset g.1.slot := by
+      rw [eq, voteDataEq]
+      exact sameEpoch.symm
+    have payload : g.1.index < 2 := by
+      rw [eq, voteDataEq]
+      exact (conditions.payloadVotes (by decide) slot sameEpoch before within).1
+    obtain ⟨-, attestingOk, -⟩ := CollectedGroup.reads group conditions.holds.within positions
+      signatureBudget
+      (collected.length_le g gIn) slotEpoch payload
+    rw [attestingOk, Except.ok.injEq] at indicesOk
+    subst indicesOk
+    obtain ⟨m, mIn, rfl⟩ := List.mem_map.mp attesting
+    obtain ⟨mInput, mData, -⟩ := group.2.2.2.1 m (List.mem_mergeSort.mp mIn)
+    rw [← split] at mInput
+    obtain ⟨v, voter, rfl⟩ := singleOf m mInput
+    obtain ⟨vMember, below, committeeOk, seat⟩ := seatOf v voter
+    obtain ⟨vEpoch, -, -⟩ := (windowMem _).mp vMember
+    have dataIs : data = voteData (slotOf v) := by
+      dsimp only at sameVote
+      rw [sameVote, group.1, ← mData, singleEq]
+    rw [singleEq] at ⊢
+    dsimp only
+    rw [dataIs]
+    refine ⟨honestOf v voter, ?_, ?_, ?_, ?_, ?_, ⟨indexOf v, membersOf v, below, ?_, seat, ?_⟩⟩
+    all_goals rw [voteDataEq]
+    · exact vEpoch
+    · exact headOk _ vMember
+    · exact targetOk _ vMember
+    · exact committeeOk
+    · simp [show Fork.glamsterdam ≤ Fork.pq from by decide]
+  · -- The first voters of the gap, up to the cap, have the flag.
+    intro altair
+    set chosen := voters.take cap with chosenEq
+    have chosenNodup : chosen.Nodup :=
+      (List.take_sublist _ _).nodup (Finset.nodup_toList _)
+    have chosenCard : chosen.toFinset.card =
+        min cap (gapVoters honest gap state).card := by
+      rw [List.toFinset_card_of_nodup chosenNodup, List.length_take, Finset.length_toList]
+    rw [← chosenCard]
+    refine Finset.card_le_card fun v vIn => ?_
+    have vChosen := List.mem_toFinset.mp vIn
+    have voter := (votersMem v).mp (List.mem_of_mem_take vChosen)
+    refine Finset.mem_filter.mpr ⟨voter, ?_⟩
+    have inPrefix : single v ∈ singles.take cap := by
+      rw [singlesEq, ← List.map_take]
+      exact List.mem_map_of_mem vChosen
+    obtain ⟨g, gIn, gData, m, mIn, mIndex⟩ :=
+      covered (single v) inPrefix _ (eligible v voter)
+    obtain ⟨slot, member, eq⟩ := groupSlot g gIn
+    have flag := flagged g gIn (by rw [eq, voteDataEq]; exact targetOk slot member) m mIn
+    rw [mIndex, singleEq] at flag
+    have current : (g.1.target.epoch == getCurrentEpoch state) = true := by
+      rw [eq, voteDataEq]
+      simp
+    rw [current] at flag
+    simpa [recentParticipation] using flag
 
 end EthLib.Consensus

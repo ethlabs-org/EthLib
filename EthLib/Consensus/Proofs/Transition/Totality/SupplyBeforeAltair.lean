@@ -547,6 +547,15 @@ private theorem balanceSum_le_of_tail {config : Config} {checks : SignatureCheck
       balanceSum b ≤ balanceSum a := by
     rw [noDeposits, noDeposits] at raised
     exact raised
+  -- Before PQ the reserve rewards keep the state.
+  obtain ⟨start, reserved, empty, reservedOk, trace⟩ :=
+    trace.cut_after (last := .reserveRewards) (by decide)
+  cases empty
+  have reserve := action_cases.mp reservedOk
+  simp only [Edge] at reserve
+  split at reserve
+  · exact absurd (Nat.le_trans (by decide) ‹Fork.pq ≤ fork›) notAltair
+  subst reserve
   obtain ⟨ready, updated, head, updatedOk, last⟩ :=
     trace.cut_after (last := .effectiveBalances) (by decide)
   have first := head.transport (fun first second => balanceSum second ≤ balanceSum first)
@@ -574,15 +583,17 @@ private theorem processJustificationAndFinalization_rewardFields
 
 /-- Two states with the same registry and mixes have the same unslashed signers of any votes. -/
 private theorem getUnslashedAttestingIndices_congr {other : BeaconState preset fork}
-    (validators : other.validators = state.validators)
+    (before : fork < .altair) (validators : other.validators = state.validators)
     (mixes : other.randaoMixes = state.randaoMixes)
     (attestations : Array (PendingAttestation preset)) :
     getUnslashedAttestingIndices other attestations =
       getUnslashedAttestingIndices state attestations := by
   have committees : ∀ slot index,
       getBeaconCommittee other slot index = getBeaconCommittee state slot index :=
-    fun slot index => CommitteesKept.of_eq (congrArg (·.data) validators)
-      (congrArg (·.elements) mixes) _ slot index rfl
+    fun slot index => (CommitteesKept.of_eq (congrArg (·.data) validators)
+      (congrArg (·.elements) mixes) _
+      (records := fun pq _ => absurd (Nat.lt_of_le_of_lt pq before) (by decide)))
+      slot index rfl
   have pending : getPendingAttestingIndices other = getPendingAttestingIndices state :=
     funext fun attestation => by simp only [getPendingAttestingIndices, committees]
   simp only [getUnslashedAttestingIndices, unslashedAmong, pending, getValidator, validators]
@@ -634,7 +645,9 @@ theorem measure_le_of_head_of_lt_altair {config : Config} {checks : SignatureChe
   have pending : justified.pendingDeposits = state.pendingDeposits := by
     rw [processJustificationAndFinalization_eq justifiedEq]
   obtain ⟨activeSame, totalSame, -, previousSame⟩ :=
-    rewardReads_congr validators slot previousFlags currentFlags
+    rewardReads_congr validators
+      (fun pq => absurd (Nat.lt_of_lt_of_le before (by decide)) (Nat.not_lt_of_le pq)) slot
+      previousFlags currentFlags
   have matchingSame : getMatchingSourceAttestations justified before
       (getPreviousEpoch justified) = .ok attestations := by
     rw [previousSame, ← matching]
@@ -643,7 +656,7 @@ theorem measure_le_of_head_of_lt_altair {config : Config} {checks : SignatureChe
   have raised := processRewardsAndPenalties_measure_le_of_lt_altair raise before
     (by unfold BeaconState.RegistryWithinLimit; rw [validators]; exact within) increment
     rewardedEq (activeSame.trans active) matchingSame
-    ((getUnslashedAttestingIndices_congr validators mixes attestations).trans listed)
+    ((getUnslashedAttestingIndices_congr before validators mixes attestations).trans listed)
     ((totalSame attesters).trans weighed) kept
   rw [reads validators balances pending] at raised
   exact raised

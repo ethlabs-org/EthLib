@@ -222,14 +222,14 @@ theorem addFlagDelta_penalty {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length}
 This holds in a leak and outside one. -/
 theorem getFlagIndexDeltas_absent {altair : .altair ≤ fork}
     {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length} {rewards penalties : Array Gwei}
-    (computed : getFlagIndexDeltas state altair flagIndex = .ok (rewards, penalties))
+    (computed : getFlagIndexDeltas config state altair flagIndex = .ok (rewards, penalties))
     {participating : List ValidatorIndex}
     (flagged : getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
       (getPreviousEpoch state) = .ok participating)
     {index : Nat} (absent : ∀ participant ∈ participating, participant.toNat ≠ index) :
     rewards.getD index 0 = 0 := by
   simp only [getFlagIndexDeltas, bind_ok_iff, liftAccessor_ok, flagged] at computed
-  obtain ⟨_, found, _, _, _, _, _, _, folded⟩ := computed
+  obtain ⟨_, found, _, _, _, _, _, _, _, _, folded⟩ := computed
   cases found
   have unset : (markIndices state.validators.data.size participating).getD index false = false := by
     rw [Array.getD_eq_getD_getElem?, getElem?_markIndices]
@@ -243,7 +243,7 @@ theorem getFlagIndexDeltas_absent {altair : .altair ≤ fork}
 /-- From Altair, a validator that set a flag in the previous epoch pays no penalty for it. -/
 theorem getFlagIndexDeltas_present {altair : .altair ≤ fork}
     {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length} {rewards penalties : Array Gwei}
-    (computed : getFlagIndexDeltas state altair flagIndex = .ok (rewards, penalties))
+    (computed : getFlagIndexDeltas config state altair flagIndex = .ok (rewards, penalties))
     {participating : List ValidatorIndex}
     (flagged : getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
       (getPreviousEpoch state) = .ok participating)
@@ -251,7 +251,7 @@ theorem getFlagIndexDeltas_present {altair : .altair ≤ fork}
     (inside : index.toNat < state.validators.data.size) :
     penalties.getD index.toNat 0 = 0 := by
   simp only [getFlagIndexDeltas, bind_ok_iff, liftAccessor_ok, flagged] at computed
-  obtain ⟨_, found, _, _, _, _, _, _, folded⟩ := computed
+  obtain ⟨_, found, _, _, _, _, _, _, _, _, folded⟩ := computed
   cases found
   have set : (markIndices state.validators.data.size participating).getD index.toNat false =
       true := by
@@ -263,11 +263,11 @@ theorem getFlagIndexDeltas_present {altair : .altair ≤ fork}
 /-- From Altair, the head flag has no penalties. -/
 theorem getFlagIndexDeltas_head {altair : .altair ≤ fork}
     {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length} {rewards penalties : Array Gwei}
-    (computed : getFlagIndexDeltas state altair flagIndex = .ok (rewards, penalties))
+    (computed : getFlagIndexDeltas config state altair flagIndex = .ok (rewards, penalties))
     (head : flagIndex.val.toUInt64 = TIMELY_HEAD_FLAG_INDEX) (j : Nat) :
     penalties.getD j 0 = 0 := by
   simp only [getFlagIndexDeltas, bind_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨_, _, _, _, _, _, _, _, folded⟩ := computed
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, folded⟩ := computed
   exact foldlM_getD_zero Prod.snd (fun _ _ _ step => addFlagDelta_penalty step (.inr head))
     (replicate_getD_zero _ _) folded
 
@@ -348,48 +348,128 @@ private theorem foldlM_addFlagDelta_reward_of_not_mem
     rw [foldlM_addFlagDelta_reward_of_not_mem absent.2 computed]
     exact addFlagDelta_reward first (.inr fun same => absent.1 (UInt64.toNat_inj.mp same))
 
-/-- The eligible indices are the positions of the validators that pass the eligibility check. -/
+/-- Whether `getEligibleValidatorIndices` keeps the validator at a position of the registry.
+
+Before PQ, it keeps the validator when `isEligibleValidator` decides so for the previous epoch.
+
+From PQ, it keeps the validator when the validator attests in the previous epoch.
+
+It also keeps a slashed validator that is not yet withdrawable in the epoch that follows. -/
+def eligibleAtPosition (state : BeaconState preset fork) (validator : Validator)
+    (position : Nat) : Bool :=
+  if .pq ≤ fork then
+    (markIndices state.validators.data.size
+        (getActiveValidatorIndices state (getPreviousEpoch state))).getD position false ||
+      (validator.slashed &&
+        decide ((getPreviousEpoch state).toNat + 1 < validator.withdrawableEpoch.toNat))
+  else
+    match isEligibleValidator fork (getPreviousEpoch state) validator with
+    | .ok passes => passes
+    | .error _ => false
+
+/-- Before PQ, a position is eligible when `isEligibleValidator` decides so. -/
+theorem eligibleAtPosition_of_lt (before : fork < .pq) (state : BeaconState preset fork)
+    (validator : Validator) (position : Nat) :
+    eligibleAtPosition state validator position =
+      match isEligibleValidator fork (getPreviousEpoch state) validator with
+      | .ok passes => passes
+      | .error _ => false := by
+  unfold eligibleAtPosition
+  simp only [show ¬Fork.pq ≤ fork from Nat.not_le_of_lt before, ↓reduceIte]
+
+/-- Each step of the computation keeps a position exactly when it is eligible, and then the
+position fits 64 bits. -/
+private theorem getEligibleValidatorIndices_steps {eligible : List ValidatorIndex}
+    (computed : getEligibleValidatorIndices state = .ok eligible) :
+    ∃ step : Validator × Nat → Except TransitionError (Option ValidatorIndex),
+      state.validators.data.toList.zipIdx.filterMapM step = .ok eligible ∧
+      ∀ entry image, step entry = .ok image →
+        image = (if eligibleAtPosition state entry.1 entry.2 then some entry.2.toUInt64
+          else none) ∧ (eligibleAtPosition state entry.1 entry.2 = true → entry.2 < 2 ^ 64) := by
+  unfold getEligibleValidatorIndices at computed
+  -- A kept position converts, so it is below `2^64` and is its own index.
+  have keep {position : Nat} {image : Option ValidatorIndex}
+      (rest : (do return some (← liftAccessor (liftArith (ofNatChecked position))) :
+        Except TransitionError (Option ValidatorIndex)) = .ok image) :
+      image = some position.toUInt64 ∧ position < 2 ^ 64 := by
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+    obtain ⟨index, converted, rfl⟩ := rest
+    obtain ⟨small, same⟩ :=
+      ofNatChecked_ok_iff.mp (mapError_ok_iff.mp (liftAccessor_ok.mp converted))
+    exact ⟨by rw [← same, Nat.toUInt64_eq, UInt64.ofNat_toNat], small⟩
+  split at computed
+  · rename_i pq
+    refine ⟨_, computed, fun ⟨validator, position⟩ image step => ?_⟩
+    dsimp only at step ⊢
+    -- The previous epoch is at most `2^64 - 2`, so one past it does not overflow.
+    have previous := getPreviousEpoch_toNat state
+    have below := (getCurrentEpoch state).toNat_lt
+    have sum : (getPreviousEpoch state).toNat + (1 : UInt64).toNat < 2 ^ 64 := by
+      simp only [UInt64.toNat_one]; omega
+    simp only [eligibleAtPosition, pq, ↓reduceIte]
+    split at step
+    · rename_i marked
+      simp only [pure_bind, ↓reduceIte] at step
+      obtain ⟨rfl, small⟩ := keep step
+      simp [marked, small]
+    · rename_i unmarked
+      simp only [Bool.not_eq_true] at unmarked
+      split at step
+      · rename_i slashed
+        obtain ⟨next, added, step⟩ := bind_ok_iff.mp step
+        simp only [liftArith, addChecked_of_lt sum, liftAccessor, Except.mapError,
+          Except.ok.injEq] at added
+        subst added
+        have bound : getPreviousEpoch state + 1 < validator.withdrawableEpoch ↔
+            (getPreviousEpoch state).toNat + 1 < validator.withdrawableEpoch.toNat := by
+          rw [UInt64.lt_iff_toNat_lt, toNat_add_of_lt sum, UInt64.toNat_one]
+        simp only [pure_bind] at step
+        simp only [unmarked, slashed, Bool.false_or, Bool.true_and, ← bound]
+        split at step
+        · rename_i passes
+          obtain ⟨rfl, small⟩ := keep step
+          simp [passes, small]
+        · rename_i fails
+          simp only [pure, Except.pure, Except.ok.injEq] at step
+          simp [fails, ← step]
+      · rename_i unslashed
+        obtain ⟨_, chosen, step⟩ := bind_ok_iff.mp step
+        cases chosen
+        simp only [Bool.false_eq_true, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at step
+        simp [unmarked, unslashed, ← step]
+  · rename_i early
+    refine ⟨_, computed, fun ⟨validator, position⟩ image step => ?_⟩
+    dsimp only at step ⊢
+    rw [eligibleAtPosition_of_lt (Nat.lt_of_not_le early)]
+    obtain ⟨decided, tested, step⟩ := bind_ok_iff.mp step
+    rw [tested]
+    cases decided with
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at step ⊢
+      exact ⟨step.symm, False.elim⟩
+    | true =>
+      simp only [↓reduceIte] at step ⊢
+      obtain ⟨rfl, small⟩ := keep step
+      exact ⟨rfl, fun _ => small⟩
+
+/-- The eligible indices are the positions of the validators that are eligible. -/
 theorem getEligibleValidatorIndices_eq {eligible : List ValidatorIndex}
     (computed : getEligibleValidatorIndices state = .ok eligible) :
     eligible = state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
-      if (match isEligibleValidator (getPreviousEpoch state) validator with
-        | .ok passes => passes
-        | .error _ => false) then some index.toUInt64 else none := by
-  unfold getEligibleValidatorIndices at computed
-  refine eq_filterMap_of_filterMapM_ok (fun ⟨validator, position⟩ _ image step => ?_) computed
-  dsimp only at step ⊢
-  rw [bind_ok_iff] at step
-  obtain ⟨eligibility, tested, step⟩ := step
-  rw [tested]
-  cases eligibility with
-  | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at step ⊢
-    exact step
-  | true =>
-    simp only [↓reduceIte, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step ⊢
-    obtain ⟨index, converted, rfl⟩ := step
-    -- A position that converts is below `2^64`, so it is its own index.
-    obtain ⟨_, same⟩ := ofNatChecked_ok_iff.mp (mapError_ok_iff.mp (liftAccessor_ok.mp converted))
-    rw [← same, Nat.toUInt64_eq, UInt64.ofNat_toNat]
+      if eligibleAtPosition state validator index then some index.toUInt64 else none := by
+  obtain ⟨_, run, steps⟩ := getEligibleValidatorIndices_steps computed
+  exact eq_filterMap_of_filterMapM_ok (fun entry _ image step => (steps entry image step).1.symm)
+    run
 
 /-- A successful computation leaves each eligible position below `2^64`. -/
 theorem getEligibleValidatorIndices_fits {eligible : List ValidatorIndex}
     (computed : getEligibleValidatorIndices state = .ok eligible) :
     ∀ entry ∈ state.validators.data.toList.zipIdx,
-      (match isEligibleValidator (getPreviousEpoch state) entry.1 with
-        | .ok passes => passes
-        | .error _ => false) = true → entry.2 < 2 ^ 64 := by
-  rintro ⟨validator, position⟩ member eligible
-  unfold getEligibleValidatorIndices at computed
-  obtain ⟨_, step⟩ := filterMapM_ok_of_mem computed _ member
-  dsimp only at step eligible
-  rw [bind_ok_iff] at step
-  obtain ⟨decided, tested, step⟩ := step
-  rw [tested] at eligible
-  subst eligible
-  simp only [↓reduceIte, bind_ok_iff] at step
-  obtain ⟨index, converted, -⟩ := step
-  exact (ofNatChecked_ok_iff.mp (mapError_ok_iff.mp (liftAccessor_ok.mp converted))).1
+      eligibleAtPosition state entry.1 entry.2 = true → entry.2 < 2 ^ 64 := by
+  intro entry member passes
+  obtain ⟨_, run, steps⟩ := getEligibleValidatorIndices_steps computed
+  obtain ⟨image, step⟩ := filterMapM_ok_of_mem run entry member
+  exact (steps entry image step).2 passes
 
 /-- The eligible indices increase strictly. -/
 theorem getEligibleValidatorIndices_sorted {eligible : List ValidatorIndex}
@@ -397,10 +477,18 @@ theorem getEligibleValidatorIndices_sorted {eligible : List ValidatorIndex}
     eligible.Pairwise (· < ·) := by
   have fits := getEligibleValidatorIndices_fits computed
   rw [getEligibleValidatorIndices_eq computed]
-  exact validatorPositions_sorted_of_fits (fun validator =>
-    match isEligibleValidator (getPreviousEpoch state) validator with
-    | .ok passes => passes
-    | .error _ => false) fits
+  have base : state.validators.data.toList.zipIdx.Pairwise (fun a b => a.2 < b.2) := by
+    have := List.pairwise_lt_range' (s := 0) (n := state.validators.data.toList.length)
+    rw [← List.zipIdx_map_snd 0] at this
+    exact List.pairwise_map.mp this
+  refine List.Pairwise.filterMap _ ?_ (List.Pairwise.and_mem.mp base)
+  rintro ⟨v, i⟩ ⟨w, j⟩ ⟨mi, mj, lt⟩ a ha b hb
+  simp only [Option.ite_none_right_eq_some, Option.some.injEq] at ha hb
+  obtain ⟨vi, rfl⟩ := ha
+  obtain ⟨wj, rfl⟩ := hb
+  rw [UInt64.lt_iff_toNat_lt, Nat.toUInt64_eq, Nat.toUInt64_eq,
+    UInt64.toNat_ofNat_of_lt' (fits _ mi vi), UInt64.toNat_ofNat_of_lt' (fits _ mj wj)]
+  exact lt
 
 /-- The eligibility of a validator for an epoch is decided unless the computation overflows.
 
@@ -409,13 +497,14 @@ It computes one past the epoch only for a validator that is inactive and slashed
 The validator is eligible when it is active in the epoch.
 
 It is also eligible when it is slashed and not yet withdrawable in the epoch that follows. -/
-theorem isEligibleValidator_eq_ok_iff {epoch : Epoch} {validator : Validator} {decided : Bool} :
-    isEligibleValidator epoch validator = .ok decided ↔
-      (isActiveValidator validator epoch = true ∨ validator.slashed = false ∨
+private theorem isEligibleValidator_eq_ok_iff_atFork {epoch : Epoch} {validator : Validator}
+    {decided : Bool} :
+    isEligibleValidator fork epoch validator = .ok decided ↔
+      (isActiveValidatorAtFork fork validator epoch = true ∨ validator.slashed = false ∨
           epoch.toNat + 1 < 2 ^ 64) ∧
-        decided = (isActiveValidator validator epoch || (validator.slashed &&
+        decided = (isActiveValidatorAtFork fork validator epoch || (validator.slashed &&
           decide (epoch.toNat + 1 < validator.withdrawableEpoch.toNat))) := by
-  unfold isEligibleValidator
+  unfold isEligibleValidator isActiveValidatorAtFork
   by_cases active : isActiveValidator validator epoch = true
   · simp only [active, ↓reduceIte, pure, Except.pure, Except.ok.injEq, Bool.true_or, true_or,
       true_and]
@@ -436,18 +525,57 @@ theorem isEligibleValidator_eq_ok_iff {epoch : Epoch} {validator : Validator} {d
       Except.ok.injEq, Bool.false_or, Bool.false_and, or_true, true_or, true_and]
     exact eq_comm
 
+/-- An active validator has an epoch below its exit epoch, so one past that epoch fits 64 bits. -/
+private theorem succ_lt_of_isActiveValidator {epoch : Epoch} {validator : Validator}
+    (active : isActiveValidator validator epoch = true) : epoch.toNat + 1 < 2 ^ 64 := by
+  have below : epoch < validator.exitEpoch := by
+    simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
+    exact active.2
+  have := validator.exitEpoch.toNat_lt
+  have := UInt64.lt_iff_toNat_lt.mp below
+  omega
+
+/-- The eligibility of a validator for an epoch is decided unless the computation overflows.
+
+It computes one past the epoch only for a validator that is inactive and slashed.
+
+The validator is eligible when it is active at its fork in the epoch.
+
+It is also eligible when it is slashed and not yet withdrawable in the epoch that follows. -/
+theorem isEligibleValidator_eq_ok_iff {epoch : Epoch} {validator : Validator} {decided : Bool} :
+    isEligibleValidator fork epoch validator = .ok decided ↔
+      (isActiveValidator validator epoch = true ∨ validator.slashed = false ∨
+          epoch.toNat + 1 < 2 ^ 64) ∧
+        decided = (isActiveValidatorAtFork fork validator epoch || (validator.slashed &&
+          decide (epoch.toNat + 1 < validator.withdrawableEpoch.toNat))) := by
+  rw [isEligibleValidator_eq_ok_iff_atFork]
+  -- Either guard holds exactly when the slashing or the room for one more epoch does.
+  --
+  -- Activity at the fork implies plain activity, which leaves room for one more epoch.
+  have guard : (isActiveValidatorAtFork fork validator epoch = true ∨ validator.slashed = false ∨
+      epoch.toNat + 1 < 2 ^ 64) ↔ (isActiveValidator validator epoch = true ∨
+      validator.slashed = false ∨ epoch.toNat + 1 < 2 ^ 64) := by
+    constructor
+    · rintro (active | rest)
+      · exact .inl (active)
+      · exact .inr rest
+    · rintro (active | rest)
+      · exact .inr (.inr (succ_lt_of_isActiveValidator active))
+      · exact .inr rest
+  rw [guard]
+
 /-- The eligibility of a validator fails only for the epoch `2^64 - 1`.
 
 It fails there exactly when the validator is inactive and slashed.
 
 It then fails with an overflow. -/
-theorem isEligibleValidator_eq_error_iff {epoch : Epoch} {validator : Validator}
+private theorem isEligibleValidator_eq_error_iff_atFork {epoch : Epoch} {validator : Validator}
     {error : TransitionError} :
-    isEligibleValidator epoch validator = .error error ↔
-      isActiveValidator validator epoch = false ∧ validator.slashed = true ∧
+    isEligibleValidator fork epoch validator = .error error ↔
+      isActiveValidatorAtFork fork validator epoch = false ∧ validator.slashed = true ∧
         epoch.toNat = 2 ^ 64 - 1 ∧ error = .accessor (.arith .overflow) := by
   have below := epoch.toNat_lt
-  unfold isEligibleValidator
+  unfold isEligibleValidator isActiveValidatorAtFork
   by_cases active : isActiveValidator validator epoch = true
   · simp [active, pure, Except.pure]
   by_cases slashed : validator.slashed = true
@@ -462,6 +590,27 @@ theorem isEligibleValidator_eq_error_iff {epoch : Epoch} {validator : Validator}
         Except.bind, top, eq_comm]
   · simp [active, slashed, pure, Except.pure]
 
+/-- The eligibility of a validator fails only for the epoch `2^64 - 1`.
+
+It fails there exactly when the validator is inactive and slashed.
+
+It then fails with an overflow. -/
+theorem isEligibleValidator_eq_error_iff {epoch : Epoch} {validator : Validator}
+    {error : TransitionError} :
+    isEligibleValidator fork epoch validator = .error error ↔
+      isActiveValidator validator epoch = false ∧ validator.slashed = true ∧
+        epoch.toNat = 2 ^ 64 - 1 ∧ error = .accessor (.arith .overflow) := by
+  rw [isEligibleValidator_eq_error_iff_atFork]
+  -- At the epoch `2^64 - 1` no validator is active, plainly or at its fork.
+  constructor
+  · rintro ⟨-, slashed, top, rfl⟩
+    refine ⟨Bool.eq_false_iff.mpr fun active => ?_, slashed, top, rfl⟩
+    have := succ_lt_of_isActiveValidator active
+    omega
+  · rintro ⟨inactive, slashed, top, rfl⟩
+    refine ⟨Bool.eq_false_iff.mpr fun active => ?_, slashed, top, rfl⟩
+    simp [isActiveValidatorAtFork, inactive] at active
+
 /-- In the previous epoch of a state, the eligibility of a validator is decided without an error.
 
 The previous epoch is at most `2^64 - 2`, so one past it does not overflow.
@@ -470,53 +619,119 @@ The validator is eligible when it is active in that epoch.
 
 It is also eligible when it is slashed and not yet withdrawable in the epoch that follows. -/
 theorem isEligibleValidator_getPreviousEpoch (validator : Validator) :
-    isEligibleValidator (getPreviousEpoch state) validator =
-      .ok (isActiveValidator validator (getPreviousEpoch state) || (validator.slashed &&
+    isEligibleValidator fork (getPreviousEpoch state) validator =
+      .ok (isActiveValidatorAtFork fork validator (getPreviousEpoch state) || (validator.slashed &&
         decide ((getPreviousEpoch state).toNat + 1 < validator.withdrawableEpoch.toNat))) := by
   have previous := getPreviousEpoch_toNat state
   have below := (getCurrentEpoch state).toNat_lt
   exact isEligibleValidator_eq_ok_iff.mpr ⟨.inr (.inr (by omega)), rfl⟩
 
+/-- At a position of the registry, eligibility is attesting in the previous epoch, or a slashing
+not yet withdrawable in the epoch that follows. -/
+theorem eligibleAtPosition_eq {index : ValidatorIndex} {validator : Validator}
+    (found : state.validators.data[index.toNat]? = some validator) :
+    eligibleAtPosition state validator index.toNat =
+      (isAttestingAtFork state index validator (getPreviousEpoch state) || (validator.slashed &&
+        decide ((getPreviousEpoch state).toNat + 1 < validator.withdrawableEpoch.toNat))) := by
+  by_cases pq : Fork.pq ≤ fork
+  · have inside : index.toNat < state.validators.data.size :=
+      (Array.getElem?_eq_some_iff.mp found).1
+    -- The mark at the position is set exactly when the index is among the attesting ones.
+    have marked : (markIndices state.validators.data.size
+        (getActiveValidatorIndices state (getPreviousEpoch state))).getD index.toNat false =
+        isAttestingValidator state pq index (getPreviousEpoch state) := by
+      rw [Array.getD_eq_getD_getElem?, getElem?_markIndices]
+      simp only [inside, ↓reduceIte, Option.getD_some]
+      apply Bool.eq_iff_iff.mpr
+      rw [← mem_getActiveValidatorIndices_pq pq, List.any_eq_true]
+      constructor
+      · rintro ⟨other, member, same⟩
+        rwa [UInt64.toNat_inj.mp (beq_iff_eq.mp same)] at member
+      · exact fun member => ⟨index, member, beq_self_eq_true _⟩
+    simp only [eligibleAtPosition, pq, ↓reduceIte, marked, isAttestingAtFork, ↓reduceDIte]
+  · rw [eligibleAtPosition_of_lt (Nat.lt_of_not_le pq), isEligibleValidator_getPreviousEpoch,
+      isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)]
+    rfl
+
+/-- A validator eligible at its position is active in the previous epoch, or slashed and not yet
+withdrawable in the epoch that follows.
+
+From PQ an attesting validator is active, so this holds at every fork. -/
+theorem eligibleAtPosition_active_or_slashed {validator : Validator} {position : Nat}
+    (found : state.validators.data[position]? = some validator)
+    (eligible : eligibleAtPosition state validator position = true) :
+    isActiveValidator validator (getPreviousEpoch state) = true ∨
+      validator.slashed = true ∧
+        (getPreviousEpoch state).toNat + 1 < validator.withdrawableEpoch.toNat := by
+  by_cases pq : Fork.pq ≤ fork
+  · simp only [eligibleAtPosition, pq, ↓reduceIte, Bool.or_eq_true, Bool.and_eq_true,
+      decide_eq_true_eq] at eligible
+    rcases eligible with marked | slashed
+    · -- The mark names an index that attests, and its record reads this validator.
+      have inside : position < state.validators.data.size :=
+        (Array.getElem?_eq_some_iff.mp found).1
+      rw [Array.getD_eq_getD_getElem?, getElem?_markIndices] at marked
+      simp only [inside, ↓reduceIte, Option.getD_some, List.any_eq_true, beq_iff_eq] at marked
+      obtain ⟨index, member, same⟩ := marked
+      obtain ⟨_, held, _, read, active, -⟩ :=
+        (isAttestingValidator_eq_true_iff pq).mp ((mem_getActiveValidatorIndices_pq pq).mp member)
+      rw [same, found, Option.some.injEq] at read
+      subst read
+      exact .inl active
+    · exact .inr slashed
+  · have eligible' := eligible
+    rw [eligibleAtPosition_of_lt (Nat.lt_of_not_le pq), isEligibleValidator_getPreviousEpoch]
+      at eligible'
+    simpa [isActiveValidatorAtFork] using eligible'
+
 /-- Take the eligible indices of a state, computed without an error.
 
 A position is among them exactly when it holds an eligible validator.
 
-The validator is eligible when it is active in the previous epoch.
+The validator is eligible when it attests in the previous epoch: before PQ when it is active, from
+PQ when its record attests.
 
 It is also eligible when it is slashed and not yet withdrawable in the epoch that follows. -/
 theorem mem_getEligibleValidatorIndices_iff {eligible : List ValidatorIndex}
     (computed : getEligibleValidatorIndices state = .ok eligible) {index : ValidatorIndex} :
     index ∈ eligible ↔ ∃ validator, state.validators.data[index.toNat]? = some validator ∧
-      (isActiveValidator validator (getPreviousEpoch state) = true ∨ validator.slashed = true ∧
-        (getPreviousEpoch state).toNat + 1 < validator.withdrawableEpoch.toNat) := by
+      (isAttestingAtFork state index validator (getPreviousEpoch state) = true ∨
+        validator.slashed = true ∧
+          (getPreviousEpoch state).toNat + 1 < validator.withdrawableEpoch.toNat) := by
   have fits := getEligibleValidatorIndices_fits computed
   rw [getEligibleValidatorIndices_eq computed, List.mem_filterMap]
-  simp only [isEligibleValidator_getPreviousEpoch] at fits ⊢
   constructor
   · rintro ⟨⟨validator, position⟩, member, image⟩
     obtain ⟨passes, picked⟩ := Option.ite_none_right_eq_some.mp image
     have small := fits _ member passes
     obtain rfl := Option.some.inj picked
     rw [List.mem_zipIdx_iff_getElem?] at member
-    refine ⟨validator, ?_, ?_⟩
-    · rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' small]
-      simpa using member
-    · simpa using passes
+    have same : position.toUInt64.toNat = position := by
+      rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' small]
+    have found : state.validators.data[position.toUInt64.toNat]? = some validator := by
+      rw [same]; simpa using member
+    refine ⟨validator, found, ?_⟩
+    have passes' := passes
+    rw [← same, eligibleAtPosition_eq found] at passes'
+    simpa using passes'
   · rintro ⟨validator, found, passes⟩
     refine ⟨(validator, index.toNat), ?_, ?_⟩
     · rw [List.mem_zipIdx_iff_getElem?]
       simpa using found
-    · rcases passes with active | ⟨slashed, late⟩
+    · dsimp only
+      rw [eligibleAtPosition_eq found]
+      rcases passes with active | ⟨slashed, late⟩
       · simp [active]
       · simp [slashed, late]
 
-/-- Each validator active in the previous epoch is eligible for the rewards of that epoch. -/
-theorem mem_getEligibleValidatorIndices_of_active {eligible : List ValidatorIndex}
+/-- Each validator that attests in the previous epoch is eligible for the rewards of that epoch:
+before PQ when it is active, from PQ when its record attests. -/
+theorem mem_getEligibleValidatorIndices_of_attesting {eligible : List ValidatorIndex}
     (computed : getEligibleValidatorIndices state = .ok eligible) {index : ValidatorIndex}
     {validator : Validator} (found : state.validators.data[index.toNat]? = some validator)
-    (active : isActiveValidator validator (getPreviousEpoch state) = true) :
+    (attesting : isAttestingAtFork state index validator (getPreviousEpoch state) = true) :
     index ∈ eligible :=
-  (mem_getEligibleValidatorIndices_iff computed).mpr ⟨validator, found, .inl active⟩
+  (mem_getEligibleValidatorIndices_iff computed).mpr ⟨validator, found, .inl attesting⟩
 
 /-- From Altair, take a validator active and unslashed in the previous epoch that set a flag in it.
 
@@ -526,7 +741,7 @@ That needs each position of the registry to fit 64 bits. -/
 theorem getFlagIndexDeltas_reward {altair : .altair ≤ fork}
     {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length} {rewards penalties : Array Gwei}
     (indexable : state.RegistryIndexable)
-    (computed : getFlagIndexDeltas state altair flagIndex = .ok (rewards, penalties))
+    (computed : getFlagIndexDeltas config state altair flagIndex = .ok (rewards, penalties))
     {participating : List ValidatorIndex}
     (flagged : getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
       (getPreviousEpoch state) = .ok participating)
@@ -534,7 +749,9 @@ theorem getFlagIndexDeltas_reward {altair : .altair ≤ fork}
     (weighed : getTotalBalance state participating = .ok participatingBalance)
     (active : getTotalActiveBalance state = .ok total)
     {index : ValidatorIndex} (present : index ∈ participating) :
-    ∃ base leak, getBaseReward state total index = .ok base ∧
+    -- From PQ the base reward reads the active and reserve balances together.
+    ∃ baseTotal base leak, getBaseRewardTotal config state = .ok baseTotal ∧
+      getBaseReward state baseTotal index = .ok base ∧
       isInInactivityLeak state = .ok leak ∧
       -- Otherwise it earns the flag's weight in its base reward, scaled by the share that set it.
       --
@@ -544,7 +761,8 @@ theorem getFlagIndexDeltas_reward {altair : .altair ≤ fork}
           (participatingBalance.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) /
           (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * WEIGHT_DENOMINATOR.toNat) := by
   simp only [getFlagIndexDeltas, bind_ok_iff, liftAccessor_ok, flagged] at computed
-  obtain ⟨_, found, balance, balanced, sum, summed, eligible, listed, folded⟩ := computed
+  obtain ⟨_, found, balance, balanced, sum, summed, bt, btOk, eligible, listed, folded⟩ :=
+    computed
   cases found
   obtain rfl : balance = participatingBalance := Except.ok.inj (balanced.symm.trans weighed)
   obtain rfl : sum = total := Except.ok.inj (summed.symm.trans active)
@@ -555,7 +773,8 @@ theorem getFlagIndexDeltas_reward {altair : .altair ≤ fork}
   have inside : index.toNat < state.validators.data.size := (Array.getElem?_eq_some_iff.mp read).1
   have sorted := getEligibleValidatorIndices_sorted listed
   obtain ⟨first, last, rfl⟩ :=
-    List.append_of_mem (mem_getEligibleValidatorIndices_of_active listed read isActive)
+    List.append_of_mem (mem_getEligibleValidatorIndices_of_attesting listed read
+      isActive)
   rw [List.pairwise_append, List.pairwise_cons] at sorted
   have notFirst : index ∉ first :=
     fun mem => UInt64.lt_irrefl _ (sorted.2.2 index mem index List.mem_cons_self)
@@ -574,7 +793,7 @@ theorem getFlagIndexDeltas_reward {altair : .altair ≤ fork}
   -- The step reads the base reward of the validator and the leak.
   obtain ⟨base, based⟩ := addFlagDelta_base stepped
   obtain ⟨leak, leaking⟩ := addFlagDelta_leak stepped set
-  refine ⟨base, leak, based, leaking, ?_⟩
+  refine ⟨bt, base, leak, btOk, based, leaking, ?_⟩
   rw [kept, addFlagDelta_reward_of_set stepped set based leaking, zero, replicate_getD_zero,
     UInt64.toNat_zero, Nat.zero_add, UInt64.toNat_div, UInt64.toNat_div]
 
@@ -978,7 +1197,8 @@ theorem processRewardsAndPenalties_balances_of_altair {config : Config}
     (altair : .altair ≤ fork) (later : getCurrentEpoch state ≠ GENESIS_EPOCH)
     (computed : processRewardsAndPenalties config state = .ok after) :
     ∃ flagDeltas inactivityDeltas,
-      (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).mapM (getFlagIndexDeltas state altair) =
+      (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).mapM
+        (getFlagIndexDeltas config state altair) =
         .ok flagDeltas ∧
       getInactivityPenaltyDeltas config state = .ok inactivityDeltas ∧
       -- Each set of deltas adds a validator's reward to its balance, then subtracts its penalty.
@@ -1014,6 +1234,47 @@ private theorem sum_map_mul_le {n scale factor divisor : Nat} {f g : Nat → Nat
   rw [sum_map_mul_left]
   exact Nat.mul_le_mul_left _ (sum_map_div_le _ _ _)
 
+/-- The total that the base reward reads is at least the total active balance. -/
+theorem le_getBaseRewardTotal {config : Config} {total baseTotal : Gwei}
+    (active : getTotalActiveBalance state = .ok total)
+    (based : getBaseRewardTotal config state = .ok baseTotal) : total.toNat ≤ baseTotal.toNat := by
+  unfold getBaseRewardTotal at based
+  rw [bind_ok_iff] at based
+  obtain ⟨active', activeOk, based⟩ := based
+  obtain rfl : active' = total := Except.ok.inj (activeOk.symm.trans active)
+  split at based
+  · -- From PQ the reserve is added without overflow.
+    obtain ⟨reserve, -, sum⟩ := bind_ok_iff.mp based
+    obtain ⟨-, value⟩ := addChecked_ok_iff.mp (mapError_ok_iff.mp sum)
+    omega
+  · cases based
+    exact Nat.le_refl _
+
+/-- A larger total gives a base reward per increment, at most the one of the smaller total. -/
+theorem getBaseRewardPerIncrement_le_of_le {small large perIncrement : Gwei}
+    (le : small.toNat ≤ large.toNat)
+    (per : getBaseRewardPerIncrement preset small = .ok perIncrement) :
+    ∃ perLarge, getBaseRewardPerIncrement preset large = .ok perLarge ∧
+      perLarge.toNat ≤ perIncrement.toNat := by
+  unfold getBaseRewardPerIncrement liftArith at per ⊢
+  simp only [mapError_ok_iff, bind_ok_iff] at per ⊢
+  obtain ⟨product, productOk, quotient⟩ := per
+  obtain ⟨nonzero, value⟩ := divChecked_ok_iff.mp quotient
+  -- The square root grows with the total, so it stays nonzero.
+  have roots : (integerSquareroot small).toNat ≤ (integerSquareroot large).toNat := by
+    exact (le_integerSquareroot_iff large _).mp
+      (Nat.le_trans (integerSquareroot_spec small).1 le)
+  have positive : 0 < (integerSquareroot small).toNat :=
+    Nat.pos_of_ne_zero fun zero => nonzero (UInt64.toNat_inj.mp (by simpa using zero))
+  have nonzero' : integerSquareroot large ≠ 0 := fun zero => by
+    have := congrArg UInt64.toNat zero
+    simp only [UInt64.toNat_zero] at this
+    omega
+  refine ⟨product / integerSquareroot large, ⟨product, productOk, ?_⟩, ?_⟩
+  · exact divChecked_ok_iff.mpr ⟨nonzero', rfl⟩
+  · rw [UInt64.toNat_div, value]
+    exact Nat.div_le_div_left roots positive
+
 /-- From Altair, take the rewards of one flag over the registry.
 
 In all they are at most the weight of the flag in the base reward per increment.
@@ -1022,7 +1283,7 @@ That needs each position of the registry to fit 64 bits. -/
 theorem getFlagIndexDeltas_rewards_le {altair : .altair ≤ fork}
     {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length} {rewards penalties : Array Gwei}
     (indexable : state.RegistryIndexable)
-    (computed : getFlagIndexDeltas state altair flagIndex = .ok (rewards, penalties))
+    (computed : getFlagIndexDeltas config state altair flagIndex = .ok (rewards, penalties))
     {participating : List ValidatorIndex}
     (flagged : getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
       (getPreviousEpoch state) = .ok participating)
@@ -1054,9 +1315,12 @@ theorem getFlagIndexDeltas_rewards_le {altair : .altair ≤ fork}
     intro j _
     by_cases present : ∃ participant ∈ participating, participant.toNat = j
     · obtain ⟨participant, member, rfl⟩ := present
-      obtain ⟨base, leak, based, -, reward⟩ :=
+      obtain ⟨baseTotal, base, leak, baseTotalOk, based, -, reward⟩ :=
         getFlagIndexDeltas_reward indexable computed flagged weighed active member
-      obtain ⟨validator, found, value⟩ := getBaseReward_eq_mul_of_altair altair per based
+      -- The base reward reads a total at least the active one, so its rate is at most `per`.
+      obtain ⟨perBase, perBaseOk, perLe⟩ :=
+        getBaseRewardPerIncrement_le_of_le (le_getBaseRewardTotal active baseTotalOk) per
+      obtain ⟨validator, found, value⟩ := getBaseReward_eq_mul_of_altair altair perBaseOk based
       have mark :
           ((markIndices state.validators.data.size participating)[participant.toNat]?).getD false =
             true := by
@@ -1069,9 +1333,15 @@ theorem getFlagIndexDeltas_rewards_le {altair : .altair ≤ fork}
       rw [reward, height]
       split
       · simp
-      · refine Nat.le_trans (Nat.div_mul_le_self _ _) (Nat.le_of_eq ?_)
+      · refine Nat.le_trans (Nat.div_mul_le_self _ _) ?_
         rw [value]
-        ac_rfl
+        -- The rate at the base total is at most the rate at the active total.
+        have scaled := Nat.mul_le_mul_right
+          (PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat *
+            (participatingBalance.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat))
+          (Nat.mul_le_mul_left
+            (validator.effectiveBalance.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) perLe)
+        refine Nat.le_trans (Nat.le_of_eq ?_) (Nat.le_trans scaled (Nat.le_of_eq ?_)) <;> ac_rfl
     · have absent : ∀ participant ∈ participating, participant.toNat ≠ j :=
         fun participant member same => present ⟨participant, member, same⟩
       rw [getFlagIndexDeltas_absent computed flagged absent]
@@ -1346,5 +1616,41 @@ theorem processRewardsAndPenalties_balanceSum_le_of_participating_le {config : C
       total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * perIncrement.toNat * 54 / 64 :=
   processRewardsAndPenalties_measure_le_of_participating_le deltasRaise_balanceSum altair
     indexable computed active per weighed kept increment
+
+/-- From PQ, the rewards of the reserve keep any reflexive, transitive relation that each
+successful balance increase keeps.
+
+The genesis epoch and a leak return the state, a slashed reserve validator is skipped, and each
+other reserve validator gets one balance increase, in order. -/
+theorem processReserveRewards_rel {config : Config} {pq : .pq ≤ fork}
+    (R : BeaconState preset fork → BeaconState preset fork → Prop) (refl : ∀ s, R s s)
+    (trans : ∀ {a b c}, R a b → R b c → R a c)
+    (increase : ∀ {s t : BeaconState preset fork} {index : ValidatorIndex} {amount : Gwei},
+      increaseBalance s index amount = .ok t → R s t)
+    (computed : processReserveRewards config state pq = .ok after) : R state after := by
+  unfold processReserveRewards at computed
+  -- The genesis epoch returns the state.
+  split at computed
+  · simp only [pure, Except.pure, Except.ok.injEq] at computed
+    exact computed ▸ refl _
+  rw [bind_ok_iff] at computed
+  obtain ⟨leak, -, computed⟩ := computed
+  -- A leak returns the state.
+  split at computed
+  · simp only [pure, Except.pure, Except.ok.injEq] at computed
+    exact computed ▸ refl _
+  simp only [bind_ok_iff] at computed
+  obtain ⟨_, -, _, -, _, -, indices, -, fold⟩ := computed
+  -- Each step of the fold over the reserve keeps the state or increases one balance.
+  refine Base.foldlM_ok_invariant (fun s => R state s) ?_ (refl state) fold
+  intro s index t holds stepped
+  simp only [bind_ok_iff] at stepped
+  obtain ⟨validator, -, stepped⟩ := stepped
+  split at stepped
+  · simp only [pure, Except.pure, Except.ok.injEq] at stepped
+    exact stepped ▸ holds
+  simp only [bind_ok_iff] at stepped
+  obtain ⟨_, -, _, -, _, -, raised⟩ := stepped
+  exact trans holds (increase (liftAccessor_ok.mp raised))
 
 end EthLib.Consensus

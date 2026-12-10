@@ -30,11 +30,12 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 
 /-- A pass that starts within the churn available credits no more than that churn inside it. -/
 theorem passPendingDeposits_processed_le {stop : PendingDeposit → Bool} {nextEpoch : Epoch}
-    {available : Gwei} :
+    {available : Gwei} {applyOne : BeaconState preset fork → PendingDeposit →
+      Except TransitionError (BeaconState preset fork)} :
     ∀ {deposits : List PendingDeposit} {state : BeaconState preset fork} {processed : Gwei}
       {count : Nat} {postponed : Array PendingDeposit} {pass},
       passPendingDeposits config checks stop nextEpoch available state processed count postponed
-        deposits = .ok pass →
+        deposits applyOne = .ok pass →
       processed ≤ available → pass.1.processed ≤ available
   | [], _, _, _, _, _, computed, within => by
     simp only [passPendingDeposits, pure, Except.pure, Except.ok.injEq] at computed
@@ -83,10 +84,14 @@ theorem depositTargetStatus_applyPendingDeposit {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     depositTargetStatus after = depositTargetStatus state := by
   funext nextEpoch pubkey
-  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
+    ⟨_, _, added, same | ⟨_, _, -, same⟩⟩
   · rfl
   · simp only [depositTargetStatus, getValidator, increaseBalance_validators raised]
-  · have pushed := addValidatorToRegistry_validators_eq_push added
+  -- A registration writes only the registrations, so both added states read alike.
+  all_goals
+    subst same
+    have pushed := addValidatorToRegistry_validators_eq_push added
     -- The new validator has no exit before the far future, and no epoch passes the far future.
     have far : ¬FAR_FUTURE_EPOCH < nextEpoch := by
       rw [UInt64.lt_iff_toNat_lt]
@@ -94,7 +99,8 @@ theorem depositTargetStatus_applyPendingDeposit {deposit : PendingDeposit}
       have : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
       omega
     have small := addValidatorToRegistry_size_lt added
-    simp only [depositTargetStatus, getValidator, pushed, Array.findIdx?_push]
+    simp only [depositTargetStatus, getValidator, PqDepositIdentity.registerDepositIdentity,
+      pushed, Array.findIdx?_push]
     cases found : state.validators.data.findIdx? (·.pubkey == pubkey) with
     | some position =>
       -- The validator found before keeps its position, below the new one.
@@ -193,8 +199,8 @@ theorem depositTargetStatus_of_ok {state : BeaconState preset fork} {nextEpoch :
       | error _ => simp [liftArith, converted, Except.mapError, bind, Except.bind] at ok
       | ok _ => exact small (ofNatChecked_ok_iff.mp converted).1
 
-private theorem processPendingDeposits_pass_writes {electra : .pectra ≤ fork}
-    (computed : processPendingDeposits config checks state electra = .ok after) :
+theorem processPendingDeposits_pass_writes {electra : .pectra ≤ fork} {applyOne}
+    (computed : processPendingDeposits config checks state electra applyOne = .ok after) :
     ∃ nextEpoch churn available finalizedSlot pass pending carried,
       -- The pass reads the next epoch and the churn available.
       liftArith (addChecked (getCurrentEpoch state) 1) = .ok nextEpoch ∧
@@ -206,7 +212,7 @@ private theorem processPendingDeposits_pass_writes {electra : .pectra ≤ fork}
       liftArith (computeStartSlotAtEpoch preset state.finalizedCheckpoint.epoch) =
         .ok finalizedSlot ∧
       passPendingDeposits config checks (depositWaits state finalizedSlot) nextEpoch available
-          state 0 0 #[] (state.pendingDeposits electra).data.toList = .ok pass ∧
+          state 0 0 #[] (state.pendingDeposits electra).data.toList applyOne = .ok pass ∧
         after = { pass.1.state with
           pendingDeposits := fun _ => pending, depositBalanceToConsume := fun _ => carried } ∧
         -- The queue holds the deposits that the pass did not reach, then those it postponed.
@@ -560,37 +566,118 @@ theorem passPendingDeposits_applied {stop : PendingDeposit → Bool} {nextEpoch 
 
 /-- A reflexive, transitive relation holds across a pass over the pending deposits.
 
+It must hold across each deposit that the pass applies, which is one of the deposits of the pass.
+
+The deposits that the pass does not reach are deposits of the pass.
+
+Each deposit it postpones was already postponed, or is a deposit of the pass. -/
+theorem passPendingDeposits_of_mem
+    (R : BeaconState preset fork → BeaconState preset fork → Prop)
+    (refl : ∀ s, R s s)
+    (trans : ∀ {s m t}, R s m → R m t → R s t)
+    {applyOne : BeaconState preset fork → PendingDeposit →
+      Except TransitionError (BeaconState preset fork)}
+    {stop : PendingDeposit → Bool} {nextEpoch : Epoch} {available : Gwei} :
+    ∀ {deposits : List PendingDeposit} {state : BeaconState preset fork} {processed : Gwei}
+      {count : Nat} {postponed : Array PendingDeposit} {pass},
+      (∀ {s t} {d : PendingDeposit}, d ∈ deposits → applyOne s d = .ok t → R s t) →
+      passPendingDeposits config checks stop nextEpoch available state processed count
+        postponed deposits applyOne = .ok pass →
+      R state pass.1.state ∧ (∀ d ∈ pass.1.rest, d ∈ deposits) ∧
+        ∀ d ∈ pass.1.postponed, d ∈ postponed ∨ d ∈ deposits
+  | [], _, _, _, _, _, _, computed => by
+    cases computed
+    exact ⟨refl _, by simp, fun _ member => .inl member⟩
+  | d :: rest, state, processed, count, postponed, pass, admit, computed => by
+    -- The deposits after the first are deposits of the pass too.
+    have later : ∀ {s t} {e : PendingDeposit}, e ∈ rest → applyOne s e = .ok t → R s t :=
+      fun member ok => admit (List.mem_cons_of_mem _ member) ok
+    unfold passPendingDeposits at computed
+    simp only [bind, Except.bind, pure, Except.pure] at computed
+    repeat' (split at computed <;> try cases computed)
+    -- The pass stops at this deposit: it applies nothing and postpones nothing more.
+    all_goals first
+      | exact ⟨refl _, fun _ member => member, fun _ member => .inl member⟩
+      | obtain ⟨kept, left, moved⟩ := passPendingDeposits_of_mem R refl trans later ‹_›
+        first
+          -- The pass applies this deposit, then goes on with the rest.
+          | exact ⟨trans (admit (List.mem_cons.mpr (.inl rfl)) ‹_›) kept,
+              fun e member => List.mem_cons_of_mem _ (left e member),
+              fun e member => (moved e member).imp_right (List.mem_cons_of_mem _)⟩
+          -- The pass postpones this deposit, then goes on with the rest.
+          | exact ⟨kept, fun e member => List.mem_cons_of_mem _ (left e member),
+              fun e member => (moved e member).elim
+                (fun pushed => (Array.mem_push.mp pushed).elim .inl
+                  fun same => .inr (List.mem_cons.mpr (.inl same)))
+                fun inside => .inr (List.mem_cons_of_mem _ inside)⟩
+
+/-- A reflexive, transitive relation holds across a pass over the pending deposits.
+
 It must hold across each deposit that the pass applies. -/
 theorem passPendingDeposits_of
     (R : BeaconState preset fork → BeaconState preset fork → Prop)
     (refl : ∀ s, R s s)
     (trans : ∀ {s m t}, R s m → R m t → R s t)
+    {applyOne : BeaconState preset fork → PendingDeposit →
+      Except TransitionError (BeaconState preset fork)}
     (admit : ∀ {s t} {d : PendingDeposit},
-      applyPendingDeposit config checks s d = .ok t → R s t)
+      applyOne s d = .ok t → R s t)
     {stop : PendingDeposit → Bool} {nextEpoch : Epoch} {available : Gwei}
     {deposits : List PendingDeposit} {state : BeaconState preset fork} {processed : Gwei}
     {count : Nat} {postponed : Array PendingDeposit} {pass}
     (computed : passPendingDeposits config checks stop nextEpoch available state processed count
-      postponed deposits = .ok pass) : R state pass.1.state := by
-  obtain ⟨_, _, _, facts⟩ := passPendingDeposits_applied computed
-  exact foldlM_ok_invariant (R state) (fun _ _ _ prior ok => trans prior (admit ok)) (refl _)
-    facts.applies
+      postponed deposits applyOne = .ok pass) : R state pass.1.state :=
+  (passPendingDeposits_of_mem R refl trans (fun _ ok => admit ok) computed).1
+
+/-- The pending-deposit step is a pass in a relation, then a write of a queue and a carry.
+
+The relation must hold across each deposit applied, which is one of the queue at the start.
+
+Each deposit of the new queue is one of the queue at the start. -/
+theorem processPendingDeposits_of_mem
+    (R : BeaconState preset fork → BeaconState preset fork → Prop)
+    (refl : ∀ s, R s s)
+    (trans : ∀ {s m t}, R s m → R m t → R s t)
+    {applyOne : BeaconState preset fork → PendingDeposit →
+      Except TransitionError (BeaconState preset fork)}
+    {electra : .pectra ≤ fork}
+    (admit : ∀ {s t} {d : PendingDeposit}, d ∈ (state.pendingDeposits electra).data →
+      applyOne s d = .ok t → R s t)
+    (computed : processPendingDeposits config checks state electra applyOne = .ok after) :
+    ∃ (mid : BeaconState preset fork) (pending : PendingDeposits preset fork) (carried : Gwei),
+      R state mid ∧ (∀ d ∈ pending.data, d ∈ (state.pendingDeposits electra).data) ∧
+      after = { mid with pendingDeposits := fun _ => pending,
+                         depositBalanceToConsume := fun _ => carried } := by
+  obtain ⟨_, _, _, _, pass, pending, carried, _, _, _, _, passed, rfl, queue, _⟩ :=
+    processPendingDeposits_pass_writes computed
+  obtain ⟨kept, left, moved⟩ := passPendingDeposits_of_mem R refl trans
+    (fun member ok => admit (Array.mem_toList_iff.mp member) ok) passed
+  refine ⟨_, pending, carried, kept, fun d member => ?_, rfl⟩
+  -- The new queue is the part not reached, then the postponed deposits, all from the queue.
+  rw [queue, Array.mem_append] at member
+  rcases member with notReached | postponed
+  · exact Array.mem_toList_iff.mp (left d (by simpa using notReached))
+  · rcases moved d postponed with none | inside
+    · simp at none
+    · exact Array.mem_toList_iff.mp inside
 
 /-- The pending-deposit step preserves a relation through the pass and its final write. -/
 theorem processPendingDeposits_of
     (R : BeaconState preset fork → BeaconState preset fork → Prop)
     (refl : ∀ s, R s s)
     (trans : ∀ {s m t}, R s m → R m t → R s t)
+    {applyOne : BeaconState preset fork → PendingDeposit →
+      Except TransitionError (BeaconState preset fork)}
     (admit : ∀ {s t} {d : PendingDeposit},
-      applyPendingDeposit config checks s d = .ok t → R s t)
+      applyOne s d = .ok t → R s t)
     (finish : ∀ s pending carried,
       R s { s with pendingDeposits := pending, depositBalanceToConsume := carried })
     {electra : .pectra ≤ fork}
-    (computed : processPendingDeposits config checks state electra = .ok after) :
+    (computed : processPendingDeposits config checks state electra applyOne = .ok after) :
     R state after := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, passed, rfl, _, _⟩ :=
-    processPendingDeposits_pass_writes computed
-  exact trans (passPendingDeposits_of R refl trans admit passed) (finish _ _ _)
+  obtain ⟨_, _, _, kept, -, rfl⟩ :=
+    processPendingDeposits_of_mem R refl trans (fun _ ok => admit ok) computed
+  exact trans kept (finish _ _ _)
 
 /-- A pass over the pending deposits keeps one balance for each validator. -/
 theorem balancesMatch_passPendingDeposits {stop : PendingDeposit → Bool} {nextEpoch : Epoch}
@@ -612,9 +699,93 @@ theorem balancesMatch_processPendingDeposits {electra : .pectra ≤ fork}
     (fun _ holds => holds) (fun one two holds => two (one holds))
     (fun ok => (applyPendingDeposit_kept ok).1) (fun _ _ _ holds => holds) computed holds
 
+/-- A pass with any applicator reads a prefix of its deposits, applies some and postpones the rest.
+
+It reads at most what the limit per epoch still allows.
+
+Unlike `passPendingDeposits_applied`, it says nothing about the tests of the validators. -/
+theorem passPendingDeposits_run {stop : PendingDeposit → Bool} {nextEpoch : Epoch}
+    {available : Gwei} {applyOne : BeaconState preset fork → PendingDeposit →
+      Except TransitionError (BeaconState preset fork)} :
+    ∀ {deposits : List PendingDeposit} {state : BeaconState preset fork} {processed : Gwei}
+      {count : Nat} {postponed : Array PendingDeposit} {pass},
+      passPendingDeposits config checks stop nextEpoch available state processed count postponed
+        deposits applyOne = .ok pass →
+      ∃ read applied moved : List PendingDeposit,
+        deposits = read ++ pass.1.rest ∧ pass.1.postponed.toList = postponed.toList ++ moved ∧
+          read.length ≤ preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat - count ∧
+          applied.Sublist read ∧ moved.Sublist read ∧ (applied ++ moved).Perm read ∧
+          applied.foldlM applyOne state = .ok pass.1.state
+  | [], _, _, _, _, _, computed => by
+    simp only [passPendingDeposits, pure, Except.pure, Except.ok.injEq] at computed
+    subst computed
+    exact ⟨[], [], [], rfl, by simp, by simp, List.nil_sublist _, List.nil_sublist _,
+      List.Perm.refl _, rfl⟩
+  | deposit :: rest, state, processed, count, postponed, pass, computed => by
+    unfold passPendingDeposits at computed
+    simp only [bind, Except.bind, pure, Except.pure] at computed
+    split at computed
+    · cases computed
+      exact ⟨[], [], [], rfl, by simp, by simp, List.nil_sublist _, List.nil_sublist _,
+        List.Perm.refl _, rfl⟩
+    rename_i continues
+    simp only [Bool.or_eq_true, decide_eq_true_eq, not_or, Nat.not_le] at continues
+    -- A deposit that the pass applies, then the rest of the pass.
+    have applied {next : BeaconState preset fork} {processed' : Gwei} {inner}
+        (step : applyOne state deposit = .ok next)
+        (more : passPendingDeposits config checks stop nextEpoch available next processed'
+          (count + 1) postponed rest applyOne = .ok inner) :
+        ∃ read applied moved : List PendingDeposit,
+          deposit :: rest = read ++ inner.1.rest ∧
+            inner.1.postponed.toList = postponed.toList ++ moved ∧
+            read.length ≤ preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat - count ∧
+            applied.Sublist read ∧ moved.Sublist read ∧ (applied ++ moved).Perm read ∧
+            applied.foldlM applyOne state = .ok inner.1.state := by
+      obtain ⟨read, applied, moved, split, pushed, bounded, appliedSub, movedSub, perm, applies⟩ :=
+        passPendingDeposits_run more
+      refine ⟨deposit :: read, deposit :: applied, moved, congrArg (deposit :: ·) split, pushed,
+        by simp only [List.length_cons]; omega, appliedSub.cons_cons _, movedSub.cons _,
+        perm.cons deposit, ?_⟩
+      simp only [List.foldlM_cons, bind, Except.bind, step]
+      exact applies
+    split at computed
+    · cases computed
+    split at computed
+    · split at computed
+      · cases computed
+      split at computed
+      · cases computed
+      cases computed
+      exact applied ‹_› ‹_›
+    split at computed
+    · split at computed
+      · cases computed
+      cases computed
+      obtain ⟨read, applied, moved, split, pushed, bounded, appliedSub, movedSub, perm, applies⟩ :=
+        passPendingDeposits_run ‹_›
+      refine ⟨deposit :: read, applied, deposit :: moved, congrArg (deposit :: ·) split, ?_,
+        by simp only [List.length_cons]; omega, appliedSub.cons _, movedSub.cons_cons _, ?_,
+        applies⟩
+      · simpa using pushed
+      · exact List.perm_middle.trans (perm.cons deposit)
+    split at computed
+    · cases computed
+    split at computed
+    · cases computed
+      exact ⟨[], [], [], rfl, by simp, by simp, List.nil_sublist _, List.nil_sublist _,
+        List.Perm.refl _, rfl⟩
+    split at computed
+    · cases computed
+    split at computed
+    · cases computed
+    cases computed
+    exact applied ‹_› ‹_›
+
 /-- What the pending deposits of an epoch read, apply and postpone, with the facts on them. -/
 structure PendingDepositsRun (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset fork) (electra : .pectra ≤ fork) where
+    (state : BeaconState preset fork) (electra : .pectra ≤ fork)
+    (applyOne : BeaconState preset fork → PendingDeposit →
+      Except TransitionError (BeaconState preset fork) := applyPendingDeposit config checks) where
   /-- The prefix of the queue that the epoch reads. -/
   read : List PendingDeposit
   /-- The rest of the queue. -/
@@ -642,11 +813,13 @@ structure PendingDepositsRun (config : Config) (checks : SignatureChecks)
   /-- The applied and the postponed deposits together are the prefix, up to order. -/
   perm : (applied ++ postponed).Perm read
   /-- The applied deposits, in order, give the state after them. -/
-  applies : applied.foldlM (applyPendingDeposit config checks) state = .ok next
+  applies : applied.foldlM applyOne state = .ok next
 
 /-- The state after the applied deposits, with the new queue and the churn left over. -/
 abbrev PendingDepositsRun.result {state : BeaconState preset fork} {electra : .pectra ≤ fork}
-    (run : PendingDepositsRun config checks state electra) : BeaconState preset fork :=
+    {applyOne : BeaconState preset fork → PendingDeposit →
+      Except TransitionError (BeaconState preset fork)}
+    (run : PendingDepositsRun config checks state electra applyOne) : BeaconState preset fork :=
   { run.next with
     pendingDeposits := fun _ => run.pending
     depositBalanceToConsume := fun _ => run.carried }
@@ -657,14 +830,16 @@ They apply some of those in order, and move the others to the end of the queue i
 
 The state after is the state of those applied, with a new queue and a new churn left over. -/
 theorem processPendingDeposits_applied {electra : .pectra ≤ fork}
-    (computed : processPendingDeposits config checks state electra = .ok after) :
-    ∃ run : PendingDepositsRun config checks state electra, after = run.result := by
+    {applyOne : BeaconState preset fork → PendingDeposit →
+      Except TransitionError (BeaconState preset fork)}
+    (computed : processPendingDeposits config checks state electra applyOne = .ok after) :
+    ∃ run : PendingDepositsRun config checks state electra applyOne, after = run.result := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, passed, rfl, pending, _⟩ :=
     processPendingDeposits_pass_writes computed
-  obtain ⟨read, applied, postponed, facts⟩ := passPendingDeposits_applied passed
-  exact ⟨⟨read, _, applied, postponed, _, _, _, facts.split,
-    by simpa [pending] using facts.pushed, by simpa using facts.bounded, facts.appliedSublist,
-    facts.movedSublist, facts.perm, facts.applies⟩, rfl⟩
+  obtain ⟨read, applied, postponed, split, pushed, bounded, appliedSublist, postponedSublist,
+    perm, applies⟩ := passPendingDeposits_run passed
+  exact ⟨⟨read, _, applied, postponed, _, _, _, split, by simpa [pending] using pushed,
+    by simpa using bounded, appliedSublist, postponedSublist, perm, applies⟩, rfl⟩
 
 /-- A pending deposit pass retains every existing validator at its index. -/
 theorem processPendingDeposits_getElem? {fork : Fork} {s t : BeaconState preset fork}
@@ -676,12 +851,19 @@ theorem processPendingDeposits_getElem? {fork : Fork} {s t : BeaconState preset 
     (fun _ => id) (fun one two => two ∘ one) ?_ (fun _ _ _ => id) ok found
   -- A top-up keeps the registry, and a new validator goes after every existing index.
   intro _ _ _ step previous
-  rcases applyPendingDeposit_cases step with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  rcases applyPendingDeposit_cases step with rfl | ⟨_, raised⟩ |
+    ⟨_, _, added, same | ⟨_, _, -, same⟩⟩
   · exact previous
   · rw [increaseBalance_validators raised]
     exact previous
-  · have inside := (Array.getElem?_eq_some_iff.mp previous).1
-    rw [addValidatorToRegistry_validators_eq_push added, Array.getElem?_push]
+  all_goals
+    subst same
+    have inside := (Array.getElem?_eq_some_iff.mp previous).1
+    have pushed := addValidatorToRegistry_validators_eq_push added
+    change _ = _ at pushed
+    try simp only [PqDepositIdentity.registerDepositIdentity]
+    show (_ : BeaconState preset fork).validators.data[_]? = _
+    rw [pushed, Array.getElem?_push]
     simp only [Nat.ne_of_lt inside, ↓reduceIte]
     exact previous
 
@@ -703,11 +885,15 @@ theorem addValidatorToRegistry_pendingConsolidations {pubkey : Cryptography.Bls.
 theorem applyPendingDeposit_pendingConsolidations {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     after.pendingConsolidations = state.pendingConsolidations := by
-  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
+    ⟨_, _, added, same | ⟨_, _, -, same⟩⟩
   · rfl
   · obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
     rfl
-  · exact addValidatorToRegistry_pendingConsolidations added
+  all_goals
+    subst same
+    have kept := addValidatorToRegistry_pendingConsolidations added
+    exact kept
 
 /-- The pending deposits of an epoch keep the pending consolidations. -/
 theorem processPendingDeposits_pendingConsolidations {electra : .pectra ≤ fork}
@@ -741,11 +927,15 @@ theorem applyPendingDeposit_history {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     after.slashings = state.slashings ∧ after.historicalRoots = state.historicalRoots ∧
       after.historicalSummaries = state.historicalSummaries := by
-  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
+    ⟨_, _, added, same | ⟨_, _, -, same⟩⟩
   · exact ⟨rfl, rfl, rfl⟩
   · obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
     exact ⟨rfl, rfl, rfl⟩
-  · exact addValidatorToRegistry_history added
+  all_goals
+    subst same
+    have kept := addValidatorToRegistry_history added
+    exact kept
 
 /-- The pending deposits of an epoch keep the slashed balances and the historical roots.
 
@@ -890,18 +1080,32 @@ theorem processPendingDeposits_partition {electra : .pectra ≤ fork}
   rw [← List.append_assoc]
   exact run.perm.append_right run.rest
 
-/-- The pending deposits of an epoch never raise the balances plus the amounts in the queue. -/
-theorem processPendingDeposits_total_le {electra : .pectra ≤ fork}
-    (computed : processPendingDeposits config checks state electra = .ok after) :
+/-- If each deposit credits at most its amount, the balances plus the queue never rise. -/
+theorem processPendingDeposits_total_le_of {electra : .pectra ≤ fork}
+    {applyOne : BeaconState preset fork → PendingDeposit →
+      Except TransitionError (BeaconState preset fork)}
+    -- Each deposit that the applicator credits raises the balances by at most its amount.
+    (step : ∀ {s t : BeaconState preset fork} {deposit : PendingDeposit},
+      applyOne s deposit = .ok t → balanceSum t ≤ balanceSum s + deposit.amount.toNat)
+    (computed : processPendingDeposits config checks state electra applyOne = .ok after) :
     balanceSum after + pendingAmount (after.pendingDeposits electra).data.toList ≤
       balanceSum state + pendingAmount (state.pendingDeposits electra).data.toList := by
   obtain ⟨run, rfl⟩ := processPendingDeposits_applied computed
-  have raised := foldlM_applyPendingDeposit_le run.applies
+  have raised : balanceSum run.next ≤ balanceSum state + pendingAmount run.applied := by
+    unfold pendingAmount
+    exact foldlM_ok_le_add_sum balanceSum (·.amount.toNat) (fun _ _ _ ok => step ok) run.applies
   have amounts := (run.perm.map (·.amount.toNat)).sum_nat
   change balanceSum run.next + pendingAmount run.pending.data.toList ≤ _
   rw [run.split, run.pushed]
   simp only [pendingAmount, List.map_append, List.sum_append_nat] at amounts raised ⊢
   omega
+
+/-- The pending deposits of an epoch never raise the balances plus the amounts in the queue. -/
+theorem processPendingDeposits_total_le {electra : .pectra ≤ fork}
+    (computed : processPendingDeposits config checks state electra = .ok after) :
+    balanceSum after + pendingAmount (after.pendingDeposits electra).data.toList ≤
+      balanceSum state + pendingAmount (state.pendingDeposits electra).data.toList :=
+  processPendingDeposits_total_le_of balanceSum_applyPendingDeposit_le computed
 
 /-- A deposit waits when its slot is after `finalizedSlot`.
 

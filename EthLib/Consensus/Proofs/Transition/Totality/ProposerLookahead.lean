@@ -60,6 +60,16 @@ theorem computeSlotProposer_ok {state : BeaconState preset fork}
     exact ⟨_, rfl⟩
   · exact ⟨_, computeProposerIndex_of_computeBalanceWeightedSelection drawn⟩
 
+/-- The candidates that the draw of the proposers of an epoch reads.
+
+From PQ they are the unslashed validators that are active and registered.
+
+Before PQ they are the candidates among the active indices. -/
+def proposerDrawCandidates (state : BeaconState preset fork) (epoch : Epoch) :
+    Except AccessorError (Array ValidatorIndex) :=
+  if pq : .pq ≤ fork then pqProposerCandidates state pq epoch
+  else .ok (proposerCandidates state (getActiveValidatorIndices state epoch).toArray)
+
 /-- The draws of the proposers of an epoch end, at the seed of that epoch.
 
 In the random oracle model, with at least one candidate, a search ends with high probability.
@@ -73,11 +83,12 @@ def ProposersDrawEnd (state : BeaconState preset fork) (epoch : Epoch) : Prop :=
   -- A validator at the cap of the draw makes them end.
   ∀ seed, getSeed state epoch DOMAIN_BEACON_PROPOSER = .ok seed →
     ∀ slot, computeEpochAtSlot preset slot = epoch →
-      ∃ proposer, computeSlotProposer state
-        (proposerCandidates state (getActiveValidatorIndices state epoch).toArray)
-        (proposerSlotSeed seed slot) = .ok proposer
+      ∀ candidates, proposerDrawCandidates state epoch = .ok candidates →
+        ∃ proposer, computeSlotProposer state candidates (proposerSlotSeed seed slot) = .ok proposer
 
 /-- The draws of the proposers of an epoch end when an active validator is at the cap.
+
+It is active as at every fork: activated, and not yet exited.
 
 From Gloas that validator is not slashed, since a slashed one is no candidate.
 
@@ -88,14 +99,48 @@ theorem ProposersDrawEnd.of_atCap {state : BeaconState preset fork} {epoch : Epo
     (fits : DrawFits preset fork)
     (capped : ∀ validator ∈ state.validators.data,
       validator.effectiveBalance.toNat ≤ drawCap preset fork)
-    (full : ∃ validator ∈ state.validators.data, isActiveValidator validator epoch ∧
+    (full : ∃ validator ∈ state.validators.data, isActiveValidatorAtFork fork validator epoch ∧
       (.glamsterdam ≤ fork → validator.slashed = false) ∧
+      -- From PQ a registration names its position, since only registered validators propose.
+      (∀ pq : .pq ≤ fork,
+        ∃ r ∈ (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data,
+          state.validators.data[r.validatorIndex.toNat]? = some validator) ∧
       validator.effectiveBalance.toNat = drawCap preset fork)
     (few : state.validators.data.size ≤ 2 ^ 40) :
     ProposersDrawEnd state epoch := by
-  intro seed _ slot _
+  intro seed _ slot _ candidates candidatesOk
+  unfold proposerDrawCandidates at candidatesOk
+  split at candidatesOk
+  · -- From PQ the candidates are the unslashed validators that are active and registered.
+    rename_i pq
+    have known : ∀ index ∈ candidates, ∃ validator,
+        getValidator state index = .ok validator ∧
+          validator.effectiveBalance.toNat ≤ drawCap preset fork := by
+      intro index member
+      obtain ⟨validator, read, -⟩ := pqProposerCandidates_spec pq candidatesOk member
+      exact ⟨validator, by unfold getValidator; rw [read],
+        capped validator (Array.mem_of_getElem? read)⟩
+    have full : ∃ index ∈ candidates, ∃ validator,
+        getValidator state index = .ok validator ∧
+          validator.effectiveBalance.toNat = drawCap preset fork := by
+      obtain ⟨validator, -, active, unslashed, registered, atCap⟩ := full
+      obtain ⟨r, member, read⟩ := registered pq
+      refine ⟨r.validatorIndex, ?_, validator, by unfold getValidator; rw [read], atCap⟩
+      have listed := mem_pqProposerCandidates pq candidatesOk read active
+        (unslashed (Nat.le_trans (by decide) pq)) ⟨r, member, rfl⟩
+      simpa using listed
+    have size : candidates.size ≤ 2 ^ 40 := by
+      obtain ⟨read, readOk, le⟩ := pqProposerCandidates_ok (state := state) pq epoch (by omega)
+      obtain rfl := Except.ok.inj (readOk.symm.trans candidatesOk)
+      omega
+    exact computeSlotProposer_ok fits known full size
+  -- Before PQ the candidates are those among the active indices.
+  rename_i notPq
+  have before : fork < .pq := Nat.lt_of_not_le notPq
+  obtain rfl := Except.ok.inj candidatesOk
   have checked := getActiveValidatorIndicesChecked_of_size_le (state := state) (by omega) epoch
-  have lengthLe := length_getActiveValidatorIndices_le state epoch
+  have lengthLe := length_getActiveValidatorIndices_le state
+    (BeaconState.attesterRecordsUnique_of_lt before state) epoch
   -- Each candidate names a validator of the registry, at most at the cap of the draw.
   have known : ∀ index ∈ proposerCandidates state
       (getActiveValidatorIndices state epoch).toArray, ∃ validator,
@@ -110,7 +155,7 @@ theorem ProposersDrawEnd.of_atCap {state : BeaconState preset fork} {epoch : Epo
       (getActiveValidatorIndices state epoch).toArray, ∃ validator,
       getValidator state index = .ok validator ∧
         validator.effectiveBalance.toNat = drawCap preset fork := by
-    obtain ⟨validator, member, active, unslashed, atCap⟩ := full
+    obtain ⟨validator, member, active, unslashed, -, atCap⟩ := full
     obtain ⟨position, inside, rfl⟩ := Array.getElem_of_mem member
     have positionNat : (UInt64.ofNat position).toNat = position :=
       UInt64.toNat_ofNat_of_lt' (by
@@ -119,9 +164,10 @@ theorem ProposersDrawEnd.of_atCap {state : BeaconState preset fork} {epoch : Epo
     have read : state.validators.data[(UInt64.ofNat position).toNat]? =
         some state.validators.data[position] := by
       rw [positionNat, Array.getElem?_eq_getElem inside]
+    -- Before PQ the active-index test is ordinary activity.
     have listed : UInt64.ofNat position ∈ (getActiveValidatorIndices state epoch).toArray :=
-      List.mem_toArray.mpr
-        ((mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mpr ⟨_, read, active⟩)
+      List.mem_toArray.mpr ((mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mpr
+        ⟨_, read, by rw [isAttestingAtFork_of_lt before]; exact active⟩)
     refine ⟨UInt64.ofNat position, ?_, _, by unfold getValidator; rw [read], atCap⟩
     unfold proposerCandidates
     split
@@ -137,9 +183,10 @@ theorem ProposersDrawEnd.of_atCap {state : BeaconState preset fork} {epoch : Epo
     omega
   exact computeSlotProposer_ok fits known full few
 
-/-- The proposer search is the same at two forks on the same side of Electra. -/
+/-- The proposer search is the same at two forks on the same side of Electra and of PQ. -/
 private theorem proposerSearch_eq_of_electra_iff {fork' : Fork}
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (validators : Array Validator)
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork)
+    (validators : Array Validator)
     (indices : Array ValidatorIndex) (order : Nat → Nat) (seed : Bytes32) :
     ∀ left, ∀ {i : Nat}, left = 2 ^ 64 - i →
       proposerSearch preset fork' validators indices order seed i =
@@ -148,7 +195,7 @@ private theorem proposerSearch_eq_of_electra_iff {fork' : Fork}
   induction left using Nat.strongRecOn with
   | _ left ih =>
   intro i leftEq
-  conv_lhs => rw [proposerSearch, proposerDraw_eq_of_electra_iff electra]
+  conv_lhs => rw [proposerSearch, proposerDraw_eq_of_electra_iff electra pq]
   conv_rhs => rw [proposerSearch]
   by_cases next : i + 1 < 2 ^ 64
   · rw [ih _ (leftEq ▸ Nat.sub_lt_sub_left (by omega) (Nat.lt_succ_self i)) rfl]
@@ -156,17 +203,17 @@ private theorem proposerSearch_eq_of_electra_iff {fork' : Fork}
 
 /-- The proposer of a slot is the same on a state of another fork with the same validators.
 
-The two forks must be on the same side of Electra, and on the same side of Gloas. -/
+The two forks must be on the same side of Electra, of Gloas and of PQ. -/
 private theorem computeSlotProposer_eq_of_eq {fork' : Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'}
     (validators : other.validators.data = state.validators.data)
     (electra : .pectra ≤ fork' ↔ .pectra ≤ fork)
-    (gloas : .glamsterdam ≤ fork' ↔ .glamsterdam ≤ fork)
+    (gloas : .glamsterdam ≤ fork' ↔ .glamsterdam ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork)
     (indices : Array ValidatorIndex) (seed : Bytes32) :
     computeSlotProposer other indices seed = computeSlotProposer state indices seed := by
   unfold computeSlotProposer computeProposerIndex
-  simp only [gloas, computeBalanceWeightedSelection_eq_of_eq validators electra, validators,
-    proposerSearch_eq_of_electra_iff electra _ _ _ _ _ rfl]
+  simp only [gloas, computeBalanceWeightedSelection_eq_of_eq validators electra pq, validators,
+    proposerSearch_eq_of_electra_iff electra pq _ _ _ _ _ rfl]
 
 /-- The candidates to propose are the same on a state of another fork with the same validators.
 
@@ -180,19 +227,34 @@ private theorem proposerCandidates_eq_of_eq {fork' : Fork}
 
 /-- The draws of the proposers still end on a state with the same validators and mixes.
 
-The two forks must be on the same side of Electra, and on the same side of Gloas. -/
+The two forks must be on the same side of Electra, of Gloas and of PQ. -/
 theorem ProposersDrawEnd.of_eq {fork' : Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'} {epoch : Epoch}
     (validators : other.validators.data = state.validators.data)
     (mixes : other.randaoMixes.elements = state.randaoMixes.elements)
     (electra : .pectra ≤ fork' ↔ .pectra ≤ fork)
-    (gloas : .glamsterdam ≤ fork' ↔ .glamsterdam ≤ fork)
+    (gloas : .glamsterdam ≤ fork' ↔ .glamsterdam ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork)
+    -- From PQ the two states hold the same registrations.
+    (registrations : ∀ (late' : .pq ≤ fork') (late : .pq ≤ fork),
+      (other.validatorPqRegistrations (Nat.le_trans (by decide) late')).data =
+        (state.validatorPqRegistrations (Nat.le_trans (by decide) late)).data)
     (ends : ProposersDrawEnd state epoch) : ProposersDrawEnd other epoch := by
-  intro seed seedOk slot inEpoch
+  intro seed seedOk slot inEpoch candidates candidatesOk
   rw [getSeed_eq_of_eq mixes] at seedOk
-  rw [getActiveValidatorIndices_eq_of_eq validators, proposerCandidates_eq_of_eq validators gloas,
-    computeSlotProposer_eq_of_eq validators electra gloas]
-  exact ends seed seedOk slot inEpoch
+  rw [computeSlotProposer_eq_of_eq validators electra gloas pq]
+  refine ends seed seedOk slot inEpoch candidates ?_
+  rw [← candidatesOk]
+  unfold proposerDrawCandidates
+  by_cases late : .pq ≤ fork
+  · have late' := pq.mpr late
+    rw [dite_eq_left late, dite_eq_left late']
+    unfold pqProposerCandidates
+    rw [registrations late' late, validators]
+  · have early' : ¬.pq ≤ fork' := fun late' => late (pq.mp late')
+    -- Before PQ neither state holds attester records.
+    rw [dite_eq_right late, dite_eq_right early',
+      getActiveValidatorIndices_eq_of_eq validators pq (fun a _ => absurd a late),
+      proposerCandidates_eq_of_eq validators gloas]
 
 /-- The assumptions under which the proposers of an epoch can be drawn from a state.
 
@@ -207,15 +269,19 @@ structure ProposersDrawable (state : BeaconState preset fork) (epoch : Epoch) : 
 
 /-- The proposers of an epoch stay drawable on a state with the same validators and mixes.
 
-The two forks must be on the same side of Electra, and on the same side of Gloas. -/
+The two forks must be on the same side of Electra, of Gloas and of PQ. -/
 theorem ProposersDrawable.of_eq {fork' : Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'} {epoch : Epoch}
     (validators : other.validators.data = state.validators.data)
     (mixes : other.randaoMixes.elements = state.randaoMixes.elements)
     (electra : .pectra ≤ fork' ↔ .pectra ≤ fork)
-    (gloas : .glamsterdam ≤ fork' ↔ .glamsterdam ≤ fork)
+    (gloas : .glamsterdam ≤ fork' ↔ .glamsterdam ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork)
+    (registrations : ∀ (late' : .pq ≤ fork') (late : .pq ≤ fork),
+      (other.validatorPqRegistrations (Nat.le_trans (by decide) late')).data =
+        (state.validatorPqRegistrations (Nat.le_trans (by decide) late)).data)
     (drawable : ProposersDrawable state epoch) : ProposersDrawable other epoch :=
-  ⟨validators ▸ drawable.few, drawable.ends.of_eq validators mixes electra gloas⟩
+  ⟨validators ▸ drawable.few,
+    drawable.ends.of_eq validators mixes electra gloas pq registrations⟩
 
 /-- The proposers of an epoch are drawn under bounds, when the draws of the epoch end.
 
@@ -232,8 +298,16 @@ theorem getBeaconProposerIndices_ok {state : BeaconState preset fork} {epoch : E
     ∃ proposers, getBeaconProposerIndices state epoch = .ok proposers := by
   obtain ⟨seed, seedOk⟩ := getSeed_ok (state := state) (epoch := epoch) DOMAIN_BEACON_PROPOSER
     seedRoom lookahead
-  have checked := getActiveValidatorIndicesChecked_of_size_le (state := state)
-    (by have := drawable.few; omega) epoch
+  -- The candidates of the draw are read, at every fork.
+  obtain ⟨candidates, candidatesOk⟩ : ∃ candidates,
+      proposerDrawCandidates state epoch = .ok candidates := by
+    unfold proposerDrawCandidates
+    split
+    · next pq =>
+      obtain ⟨read, readOk, -⟩ := pqProposerCandidates_ok (state := state) pq epoch
+        (by have := drawable.few; omega)
+      exact ⟨read, readOk⟩
+    · exact ⟨_, rfl⟩
   have startOk : epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64 := by
     rcases Nat.eq_zero_or_pos preset.SLOTS_PER_EPOCH.toNat with zero | pos
     · rw [zero]; simp
@@ -242,24 +316,20 @@ theorem getBeaconProposerIndices_ok {state : BeaconState preset fork} {epoch : E
   obtain ⟨start, startEq⟩ : ∃ start, computeStartSlotAtEpoch preset epoch = .ok start :=
     ⟨_, Uint64.mulChecked_of_lt startOk⟩
   obtain ⟨-, startNat⟩ := computeStartSlotAtEpoch_ok_iff.mp startEq
-  have drawn : ∃ proposers, computeProposerIndices state epoch seed
-      (proposerCandidates state (getActiveValidatorIndices state epoch).toArray) =
+  have drawn : ∃ proposers, computeProposerIndices state epoch seed candidates =
         .ok proposers := by
     unfold computeProposerIndices
     simp only [liftArith, startEq, bind, Except.bind, Except.mapError]
     have : ∃ proposers, (Vector.range preset.SLOTS_PER_EPOCH.toNat).mapM
         (fun offset => (do
           let slot ← liftArith (Uint64.addChecked start offset.toUInt64)
-          computeSlotProposer state
-            (proposerCandidates state (getActiveValidatorIndices state epoch).toArray)
-            (proposerSlotSeed seed slot) :
+          computeSlotProposer state candidates (proposerSlotSeed seed slot) :
           Except AccessorError ValidatorIndex)) = .ok proposers := by
       have each : ∀ offset ∈ (Vector.range preset.SLOTS_PER_EPOCH.toNat).toList, ∃ y,
           (do
             let slot ← liftArith (Uint64.addChecked start offset.toUInt64)
-            computeSlotProposer state
-              (proposerCandidates state (getActiveValidatorIndices state epoch).toArray)
-              (proposerSlotSeed seed slot) : Except AccessorError ValidatorIndex) = .ok y := by
+            computeSlotProposer state candidates (proposerSlotSeed seed slot) :
+              Except AccessorError ValidatorIndex) = .ok y := by
         intro offset member
         have lt : offset < preset.SLOTS_PER_EPOCH.toNat := by simpa using member
         have small := preset.SLOTS_PER_EPOCH.toNat_lt
@@ -278,7 +348,7 @@ theorem getBeaconProposerIndices_ok {state : BeaconState preset fork} {epoch : E
           rw [computeEpochAtSlot, ← UInt64.toNat_inj, UInt64.toNat_div,
             Uint64.toNat_add_of_lt fitsSlot, startNat, offsetNat, Nat.add_comm,
             Nat.add_mul_div_right _ _ (by omega), Nat.div_eq_of_lt lt, Nat.zero_add]
-        obtain ⟨proposer, ok⟩ := drawable.ends seed seedOk _ inEpoch
+        obtain ⟨proposer, ok⟩ := drawable.ends seed seedOk _ inEpoch candidates candidatesOk
         exact ⟨proposer, by
           simp only [liftArith, Uint64.addChecked_of_lt fitsSlot, bind, Except.bind,
             Except.mapError]
@@ -288,8 +358,19 @@ theorem getBeaconProposerIndices_ok {state : BeaconState preset fork} {epoch : E
       simpa using outOk i (by simpa using hi)
     exact this
   obtain ⟨proposers, drawn⟩ := drawn
-  exact ⟨proposers, by
-    simp only [getBeaconProposerIndices, checked, seedOk, drawn, bind, Except.bind]⟩
+  refine ⟨proposers, ?_⟩
+  unfold proposerDrawCandidates at candidatesOk
+  unfold getBeaconProposerIndices
+  split
+  · next pq =>
+    rw [dite_eq_left pq] at candidatesOk
+    simp only [candidatesOk, seedOk, drawn, bind, Except.bind]
+  · next notPq =>
+    rw [dite_eq_right notPq] at candidatesOk
+    obtain rfl := Except.ok.inj candidatesOk
+    have checked := getActiveValidatorIndicesChecked_of_size_le (state := state)
+      (by have := drawable.few; omega) epoch
+    simp only [checked, seedOk, drawn, bind, Except.bind]
 
 /-- From Fulu, the move of the proposer lookahead succeeds under bounds on the state.
 

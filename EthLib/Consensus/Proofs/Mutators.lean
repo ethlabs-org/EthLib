@@ -1208,24 +1208,77 @@ abbrev SwitchToCompoundingValidatorRun.result {state : BeaconState preset fork}
     (run : SwitchToCompoundingValidatorRun state electra index) : BeaconState preset fork :=
   run.queued
 
-/-- From Electra: a successful switch to compounding credentials has a run.
+/-- From Electra: a successful switch to compounding credentials takes one of two paths.
 
-It reads the record, writes the new credentials and queues the excess balance. -/
-theorem switchToCompoundingValidator_steps {state after : BeaconState preset fork}
+A validator without compounding credentials, or any validator before PQ, takes the Electra path.
+
+It reads the record, writes the new credentials and queues the excess balance.
+
+From PQ a compounding validator changes only bytes 1 and 2 of its credentials.
+
+They store `MAX_EFFECTIVE_BALANCE_PQ`, as PQ `switch_to_compounding_validator` sets. -/
+theorem switchToCompoundingValidator_cases {state after : BeaconState preset fork}
     {electra : .pectra ≤ fork} {index : ValidatorIndex}
     (computed : switchToCompoundingValidator state electra index = .ok after) :
-    ∃ run : SwitchToCompoundingValidatorRun state electra index, after = run.result := by
+    (∃ run : SwitchToCompoundingValidatorRun state electra index, after = run.result ∧
+        ¬(.pq ≤ fork ∧ hasCompoundingWithdrawalCredential run.validator = true)) ∨
+      (.pq ≤ fork ∧ ∃ validator, getValidator state index = .ok validator ∧
+        hasCompoundingWithdrawalCredential validator = true ∧
+        state.setValidator index
+          (setMaxEffectiveBalance preset validator preset.MAX_EFFECTIVE_BALANCE_PQ) =
+            .ok after) := by
   simp only [switchToCompoundingValidator, bind_ok_iff] at computed
-  obtain ⟨validator, validatorOk, switched, switchedOk, queuedOk⟩ := computed
-  exact ⟨⟨validator, validatorOk, switched, switchedOk, after, queuedOk⟩, rfl⟩
+  obtain ⟨validator, validatorOk, rest⟩ := computed
+  split at rest
+  · rename_i raise
+    exact .inr ⟨raise.1, validator, validatorOk, raise.2, rest⟩
+  · rename_i electraPath
+    simp only [bind_ok_iff] at rest
+    obtain ⟨switched, switchedOk, queuedOk⟩ := rest
+    exact .inl ⟨⟨validator, validatorOk, switched, switchedOk, after, queuedOk⟩, rfl, electraPath⟩
+
+/-- From Electra: a successful switch takes the Electra run, or writes only credentials.
+
+The second case is the PQ raise of a compounding validator's stored maximum.
+
+It writes the validator back with new credentials.
+
+Every other field of the validator and the rest of the state stay. -/
+theorem switchToCompoundingValidator_run_or_credentials {state after : BeaconState preset fork}
+    {electra : .pectra ≤ fork} {index : ValidatorIndex}
+    (computed : switchToCompoundingValidator state electra index = .ok after) :
+    (∃ run : SwitchToCompoundingValidatorRun state electra index, after = run.result) ∨
+      ∃ validator credentials, getValidator state index = .ok validator ∧
+        state.setValidator index { validator with withdrawalCredentials := credentials } =
+          .ok after := by
+  rcases switchToCompoundingValidator_cases computed with ⟨run, rfl, -⟩ |
+    ⟨-, validator, found, -, written⟩
+  · exact .inl ⟨run, rfl⟩
+  · exact .inr ⟨validator, _, found, written⟩
+
+/-- From Electra: a successful switch of a validator that takes the Electra path has a run.
+
+It reads the record, writes the new credentials and queues the excess balance.
+
+Before PQ every validator takes that path, and from PQ every one without compounding credentials. -/
+theorem switchToCompoundingValidator_steps {state after : BeaconState preset fork}
+    {electra : .pectra ≤ fork} {index : ValidatorIndex}
+    (computed : switchToCompoundingValidator state electra index = .ok after)
+    (electraPath : ∀ validator, getValidator state index = .ok validator →
+      ¬(.pq ≤ fork ∧ hasCompoundingWithdrawalCredential validator = true)) :
+    ∃ run : SwitchToCompoundingValidatorRun state electra index, after = run.result := by
+  rcases switchToCompoundingValidator_cases computed with ⟨run, rfl, -⟩ | ⟨pq, v, found, comp, -⟩
+  · exact ⟨run, rfl⟩
+  · exact absurd ⟨pq, comp⟩ (electraPath v found)
 
 /-- From Electra: given a run, a switch to compounding credentials succeeds with its result. -/
 theorem switchToCompoundingValidator_eq_result {state : BeaconState preset fork}
     {electra : .pectra ≤ fork} {index : ValidatorIndex}
-    (run : SwitchToCompoundingValidatorRun state electra index) :
+    (run : SwitchToCompoundingValidatorRun state electra index)
+    (electraPath : ¬(.pq ≤ fork ∧ hasCompoundingWithdrawalCredential run.validator = true)) :
     switchToCompoundingValidator state electra index = .ok run.result := by
   simp only [switchToCompoundingValidator, run.validatorOk, run.switchedOk, run.queuedOk, bind,
-    Except.bind]
+    Except.bind, electraPath, ↓reduceIte]
 
 /-- A validator that switches to compounding credentials has compounding credentials.
 
@@ -1235,14 +1288,19 @@ theorem switchToCompoundingValidator_compounding {state after : BeaconState pres
     (computed : switchToCompoundingValidator state electra index = .ok after) :
     SameSizes state after ∧ ∃ validator, getValidator after index = .ok validator ∧
       hasCompoundingWithdrawalCredential validator = true := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps computed
-  refine ⟨(sameSizes_setValidator run.switchedOk).trans
-    (sameSizes_queueExcessActiveBalance run.queuedOk),
-    { run.validator with withdrawalCredentials :=
-      run.validator.withdrawalCredentials.set 0 COMPOUNDING_WITHDRAWAL_PREFIX[0] }, ?_, ?_⟩
-  · rw [getValidator_of_validators_eq (queueExcessActiveBalance_validators run.queuedOk)]
-    exact getValidator_setValidator_self run.switchedOk
-  · simp [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential]
+  rcases switchToCompoundingValidator_cases computed with
+    ⟨run, rfl, -⟩ | ⟨-, validator, found, comp, written⟩
+  · refine ⟨(sameSizes_setValidator run.switchedOk).trans
+      (sameSizes_queueExcessActiveBalance run.queuedOk),
+      { run.validator with withdrawalCredentials :=
+        run.validator.withdrawalCredentials.set 0 COMPOUNDING_WITHDRAWAL_PREFIX[0] }, ?_, ?_⟩
+    · rw [getValidator_of_validators_eq (queueExcessActiveBalance_validators run.queuedOk)]
+      exact getValidator_setValidator_self run.switchedOk
+    · simp [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential]
+  · -- Writing bytes 1 and 2 keeps byte 0, the compounding prefix.
+    refine ⟨sameSizes_setValidator written, _, getValidator_setValidator_self written, ?_⟩
+    simpa [setMaxEffectiveBalance, hasCompoundingWithdrawalCredential,
+      isCompoundingWithdrawalCredential, Vector.getElem_set] using comp
 
 /-! ## The balances of a slashing -/
 

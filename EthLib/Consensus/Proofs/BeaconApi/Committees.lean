@@ -328,12 +328,14 @@ theorem epochSyncCommittees_aggregates {state : BeaconState preset fork}
   simp only [syncAggregates, ← List.flatMap_def]
   exact slices
 
-/-- The period lookup selects the committee of the current period or the one of the next. -/
+/-- The period lookup selects the committee of the current period or the one of the next.
+
+It succeeds only before PQ, where the state holds sync committees. -/
 theorem syncCommitteeOf_ok {state : BeaconState preset fork} {altair : .altair ≤ fork}
     {epoch : Epoch} {committee : SyncCommittee preset}
     (committeeOk : syncCommitteeOf state altair epoch = .ok committee) :
-    committee = (state.currentSyncCommittee altair).value ∨
-      committee = (state.nextSyncCommittee altair).value := by
+    ∃ before : fork < .pq, committee = (state.currentSyncCommittee ⟨altair, before⟩).value ∨
+      committee = (state.nextSyncCommittee ⟨altair, before⟩).value := by
   unfold syncCommitteeOf at committeeOk
   split at committeeOk
   · rename_i found
@@ -341,10 +343,13 @@ theorem syncCommitteeOf_ok {state : BeaconState preset fork} {altair : .altair �
     unfold syncCommitteeOfPeriod at found
     dsimp only at found
     split at found
-    · exact .inl (Option.some.inj found).symm
-    split at found
-    · exact .inr (Option.some.inj found).symm
-    cases found
+    · rename_i before
+      split at found
+      · exact ⟨before, .inl (Option.some.inj found).symm⟩
+      split at found
+      · exact ⟨before, .inr (Option.some.inj found).symm⟩
+      cases found
+    · cases found
   · cases committeeOk
 
 /-- Every error of the period lookup has code 400. -/
@@ -378,14 +383,14 @@ theorem epochSyncCommittees_ok_of_keys {state : BeaconState preset fork}
 
 /-- Every error of the sync committees answer has code 400 when validators hold the keys.
 
-From Altair, a validator of the registry must hold each key of the current and the next committee.
+From Altair to PQ, a validator of the registry must hold each key of both committees.
 
 The lookup names the first validator that holds a key, so a key may appear twice in the registry. -/
 theorem syncCommitteesResponse_error_code_of_keys {state : BeaconState preset fork}
-    (held : ∀ altair : .altair ≤ fork,
-      (∀ key ∈ (state.currentSyncCommittee altair).value.pubkeys.toList,
+    (held : ∀ during : .altair ≤ fork ∧ fork < .pq,
+      (∀ key ∈ (state.currentSyncCommittee during).value.pubkeys.toList,
         ∃ validator ∈ state.validators.data, validator.pubkey = key) ∧
-      (∀ key ∈ (state.nextSyncCommittee altair).value.pubkeys.toList,
+      (∀ key ∈ (state.nextSyncCommittee during).value.pubkeys.toList,
         ∃ validator ∈ state.validators.data, validator.pubkey = key))
     {epoch : Option Epoch} {error : ErrorMessage}
     (failed : syncCommitteesResponse state epoch = .error error) : error.code = 400 := by
@@ -404,9 +409,9 @@ theorem syncCommitteesResponse_error_code_of_keys {state : BeaconState preset fo
       -- The selected committee is one of the two, so the answer has a value.
       have keys : ∀ key ∈ committee.pubkeys.toList,
           ∃ validator ∈ state.validators.data, validator.pubkey = key := by
-        rcases syncCommitteeOf_ok committeeOk with rfl | rfl
-        · exact (held altair).1
-        · exact (held altair).2
+        obtain ⟨before, rfl | rfl⟩ := syncCommitteeOf_ok committeeOk
+        · exact (held ⟨altair, before⟩).1
+        · exact (held ⟨altair, before⟩).2
       obtain ⟨answer, answerOk⟩ := epochSyncCommittees_ok_of_keys committeeOk keys
       rw [answerOk] at refused
       cases refused
@@ -457,7 +462,7 @@ private theorem ptcWindowPosition_error_of {config : Config} {state : BeaconStat
 
 /-- From Gloas, an answer is the committee that the window of the state holds for the slot. -/
 theorem statePtc_ok_iff {config : Config} {state : BeaconState preset fork}
-    (gloas : .glamsterdam ≤ fork) {slot : Option Slot} {answer : PtcResponse preset} :
+    (gloas : .glamsterdam ≤ fork) {slot : Option Slot} {answer : PtcResponse preset fork} :
     statePtc config state slot = .ok answer ↔
       answer.slot = slot.getD state.slot ∧
       getPtc config state gloas answer.slot = .ok answer.validators := by
@@ -533,13 +538,14 @@ theorem statePtc_error_code {config : Config} {state : BeaconState preset fork}
 /-! ## The PTC response -/
 
 -- The two field names differ, and the vector of members is lawful once the PTC is not empty.
-instance [NeZero preset.PTC_SIZE.toNat] : Serialization.Ssz.LawfulSszType (PtcResponse preset) :=
+instance [NeZero (ptcSize preset fork).toNat] :
+    Serialization.Ssz.LawfulSszType (PtcResponse preset fork) :=
   .container ⟨rfl, by simp, by decide⟩ (fun _ => rfl) (fun _ => rfl)
 
 /-- The PTC response in JSON refuses exactly when the answer does, with the same error.
 
 It needs a preset whose PTC is not empty. -/
-theorem ptcResponse_eq_error_iff [NeZero preset.PTC_SIZE.toNat] {config : Config}
+theorem ptcResponse_eq_error_iff [NeZero (ptcSize preset fork).toNat] {config : Config}
     {state : BeaconState preset fork} {slot : Option Slot} {error : ErrorMessage} :
     ptcResponse config state slot = .error error ↔ statePtc config state slot = .error error := by
   unfold ptcResponse
@@ -548,7 +554,7 @@ theorem ptcResponse_eq_error_iff [NeZero preset.PTC_SIZE.toNat] {config : Config
 /-- Every error of the PTC response in JSON has code 400.
 
 It needs a preset whose PTC is not empty. -/
-theorem ptcResponse_error_code [NeZero preset.PTC_SIZE.toNat] {config : Config}
+theorem ptcResponse_error_code [NeZero (ptcSize preset fork).toNat] {config : Config}
     {state : BeaconState preset fork} {slot : Option Slot} {error : ErrorMessage}
     (failed : ptcResponse config state slot = .error error) : error.code = 400 :=
   statePtc_error_code (ptcResponse_eq_error_iff.mp failed)
@@ -556,9 +562,9 @@ theorem ptcResponse_error_code [NeZero preset.PTC_SIZE.toNat] {config : Config}
 /-- The PTC answer in SSZ refuses exactly when the answer does, with the same error.
 
 It needs a preset whose PTC is not empty, and whose answer stays below `2^32` bytes. -/
-theorem ptcSsz_eq_error_iff [NeZero preset.PTC_SIZE.toNat]
+theorem ptcSsz_eq_error_iff [NeZero (ptcSize preset fork).toNat]
     -- The answer has 8 bytes for the slot and 8 bytes for each member.
-    (small : 8 + preset.PTC_SIZE.toNat * 8 < 2 ^ 32) {config : Config}
+    (small : 8 + (ptcSize preset fork).toNat * 8 < 2 ^ 32) {config : Config}
     {state : BeaconState preset fork} {slot : Option Slot} {error : ErrorMessage} :
     ptcSsz config state slot = .error error ↔ statePtc config state slot = .error error := by
   unfold ptcSsz
@@ -569,8 +575,8 @@ theorem ptcSsz_eq_error_iff [NeZero preset.PTC_SIZE.toNat]
 /-- Every error of the PTC answer in SSZ has code 400.
 
 It needs a preset whose PTC is not empty, and whose answer stays below `2^32` bytes. -/
-theorem ptcSsz_error_code [NeZero preset.PTC_SIZE.toNat]
-    (small : 8 + preset.PTC_SIZE.toNat * 8 < 2 ^ 32) {config : Config}
+theorem ptcSsz_error_code [NeZero (ptcSize preset fork).toNat]
+    (small : 8 + (ptcSize preset fork).toNat * 8 < 2 ^ 32) {config : Config}
     {state : BeaconState preset fork} {slot : Option Slot} {error : ErrorMessage}
     (failed : ptcSsz config state slot = .error error) : error.code = 400 :=
   statePtc_error_code ((ptcSsz_eq_error_iff small).mp failed)

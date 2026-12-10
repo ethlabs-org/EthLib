@@ -92,6 +92,10 @@ theorem createLightClientBootstrap_stateAtBlock {config : Config} {state : Beaco
   obtain ⟨_, -, _, -, _, atBlock, -⟩ := created
   exact Base.ensure_ok_iff.mp atBlock
 
+/-- From PQ a state has no sync committee, so a full node builds no light client data. -/
+theorem specifiedFork_pq : LightClientError.specifiedFork .pq = .error (.forkNotSpecified .pq) :=
+  rfl
+
 /-- An update has the slot of its block as its signature slot.
 
 Its aggregate has at least the minimum number of participants of the sync committee. -/

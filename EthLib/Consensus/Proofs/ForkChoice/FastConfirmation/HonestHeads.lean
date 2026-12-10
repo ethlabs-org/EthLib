@@ -866,7 +866,7 @@ theorem Execution.honestHeadsExist_or_evidence_of_gloas {Δ : ℕ} (sync : e.Syn
     (UInt64.le_of_eq anchorSlot) anchorBoundary fit.seeds history hw k (absent w hw k inTime)
     stateOk
   exact Store.getHead_exists_of_gloas gloas forward (UInt64.le_of_eq anchorSlot)
-    (absent w hw k inTime) fit scoreFits weights tree stateOk (within state stateOk) held
+    (absent w hw k inTime) fit scoreFits weights tree stateOk (within state stateOk) held sound
     (heads w hw k state inTime stateOk) (registered w hw k state inTime stateOk)
 
 /-- An up-to-date honest store up to `last` has a head, at every fork.
@@ -1131,7 +1131,8 @@ theorem Execution.honestTargetVotes_signed_of_checked_or_evidence {anchor : Stor
       enough terminal ceiling scoreFits fit.seeds caller n head.root room weights supply
       (fun _ => fit) with read | collision | historical
   · exact (e.honestTargetVotes_signed_of_checked slots retained registries fits prompt votes
-      windows fit nonzero anchored anchorSlot anchorAtBoundary start caller upToDate atSlotStart
+      windows fit nonzero anchored anchorSlot anchorAtBoundary sound start caller upToDate
+      atSlotStart
       headOk justified count targetOk originEpochOk descends nextOk firstOk beginOk beginLe covers
       (read target nextEpoch first begin targetOk nextOk firstOk beginOk beginLe)).imp_right .inl
   · exact .inr (.inl collision)

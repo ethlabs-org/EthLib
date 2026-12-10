@@ -42,37 +42,6 @@ The hash needs the trie roots of the execution layer, so the caller gives it. -/
 abbrev BlockHashOf (preset : Preset) (fork : Fork) :=
   ExecutionPayloadEnvelope preset fork → Option Hash32
 
-/-- From Gloas: the checks of the counts of the requests of a payload, each against its limit.
-
-The types of the lists bound none of them from Gloas, so gossip checks each count. -/
-def checkExecutionRequestsLimits (gloas : .glamsterdam ≤ fork)
-    (requests : ExecutionRequests preset fork) : ValidationResult :=
-  -- REJECT unless there are at most `MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD` withdrawal requests.
-  (rejectUnless (requests.withdrawals.data.size ≤ preset.MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD.toNat)
-    "too many withdrawal requests").andThen fun _ =>
-  -- REJECT unless there are at most `MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD` consolidations.
-  (rejectUnless (requests.consolidations.data.size ≤
-    preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat)
-    "too many consolidation requests").andThen fun _ =>
-  -- REJECT unless there are at most `MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD` builder deposits.
-  (rejectUnless ((requests.builderDeposits gloas).data.size ≤
-    preset.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat)
-    "too many builder deposit requests").andThen fun _ =>
-  -- REJECT unless there are at most `MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD` builder exits.
-  (rejectUnless ((requests.builderExits gloas).data.size ≤
-    preset.MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD.toNat)
-    "too many builder exit requests").andThen fun _ =>
-  if heze : .hegota ≤ fork then
-    -- From Heze, REJECT past the limit of validator PQ registration requests.
-    (rejectUnless ((requests.validatorPqRegistrations heze).data.size ≤
-      preset.MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD.toNat)
-      "too many validator PQ registration requests").andThen fun _ =>
-    -- REJECT past the limit of builder PQ registration requests.
-    rejectUnless ((requests.builderPqRegistrations heze).data.size ≤
-      preset.MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD.toNat)
-      "too many builder PQ registration requests"
-  else .accept
-
 /-- From Gloas: the highest gas limit that the payload of a block may have. -/
 def Store.getMaxPayloadGasLimit (store : Store preset fork) (gloas : .glamsterdam ≤ fork)
     (block : BeaconBlock preset fork) : Except ForkChoiceError UInt64 :=
@@ -142,13 +111,9 @@ def validateExecutionPayloadEnvelope (config : Config) (checks : SignatureChecks
   -- REJECT unless the root of the requests of the envelope is the one of the bid.
   let requestsRoot ← (SszType.hashTreeRoot envelope.executionRequests).mapError .ssz
   (rejectUnless (requestsRoot == bid.executionRequestsRoot)
-    "envelope's execution requests root does not match the bid's").andThenM fun _ =>
-  -- REJECT unless the counts of the requests are within their limits.
-  (checkExecutionRequestsLimits gloas envelope.executionRequests).andThenM fun _ =>
-  -- REJECT unless the payload holds at most `MAX_WITHDRAWALS_PER_PAYLOAD` withdrawals.
-  let withdrawals := payload.withdrawals (Nat.le_trans (by decide) gloas)
-  (rejectUnless (withdrawals.data.size ≤ preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat)
-    "too many withdrawals").andThenM fun _ => do
+    "envelope's execution requests root does not match the bid's").andThenM fun _ => do
+  -- The types of the request and withdrawal lists bound their counts, so gossip checks none.
+  --
   -- REJECT unless the payload has at most as many transactions as its highest gas limit allows.
   --
   -- A transaction uses at least `MIN_TRANSACTION_GAS`.
@@ -169,6 +134,7 @@ def validateExecutionPayloadEnvelope (config : Config) (checks : SignatureChecks
   (rejectUnless (!payload.hasEmptyTransaction) "payload contains an empty transaction").andThenM
     fun _ => do
   -- REJECT unless the withdrawals are those that the state expects, compared by their roots.
+  let withdrawals := payload.withdrawals (Nat.le_trans (by decide) gloas)
   let withdrawalsRoot ← (SszType.hashTreeRoot withdrawals).mapError .ssz
   let expectedRoot ← (SszType.hashTreeRoot (state.payloadExpectedWithdrawals gloas)).mapError .ssz
   (rejectUnless (withdrawalsRoot == expectedRoot)
@@ -199,8 +165,9 @@ def Seen.recordExecutionPayloadEnvelope (seen : Seen)
 
 /-- From Gloas: the checks of a vote of the payload timeliness committee, at a time in ms. -/
 def validatePayloadAttestationMessage (config : Config) (checks : SignatureChecks) (seen : Seen)
-    (store : Store preset fork) (gloas : .glamsterdam ≤ fork) (message : PayloadAttestationMessage)
-    (currentTimeMs : UInt64) : Except ForkChoiceError ValidationResult :=
+    (store : Store preset fork) (gloas : .glamsterdam ≤ fork)
+    (message : PayloadAttestationMessage fork) (currentTimeMs : UInt64) :
+    Except ForkChoiceError ValidationResult :=
   let data := message.data
   let index := message.validatorIndex
   -- REJECT unless the epoch of the slot of the vote is at least `GLOAS_FORK_EPOCH`.
@@ -233,13 +200,15 @@ def validatePayloadAttestationMessage (config : Config) (checks : SignatureCheck
   (rejectUnless (committee.toList.contains index)
     "validator is not in the payload timeliness committee").andThenM fun _ => do
   -- REJECT unless it signed the data, under `DOMAIN_PTC_ATTESTER` at the epoch of the slot.
-  let valid ← isValidSignatureAtSlot config checks state DOMAIN_PTC_ATTESTER data.slot data
-    validator.pubkey message.signature
+  --
+  -- From PQ the signature is leanXMSS, under the XMSS key of the validator.
+  let valid ← isValidForkSignatureAtSlot config checks state DOMAIN_PTC_ATTESTER data.slot data
+    validator.pubkey index message.signature message.xmssSignature
   return rejectUnless valid "invalid payload attestation signature"
 
 /-- The keys after a valid vote on a payload: its slot and its member. -/
-def Seen.recordPayloadAttestationMessage (seen : Seen) (message : PayloadAttestationMessage) :
-    Seen :=
+def Seen.recordPayloadAttestationMessage (seen : Seen)
+    (message : PayloadAttestationMessage fork) : Seen :=
   { seen with
     payloadAttestationValidators :=
       (message.data.slot, message.validatorIndex) :: seen.payloadAttestationValidators }

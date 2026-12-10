@@ -43,7 +43,7 @@ theorem BlindedBeaconBlockBody.names_nodup : (BlindedBeaconBlockBody.names fork)
   unfold BlindedBeaconBlockBody.names
   exact (((((((((List.Sublist.refl _).append (untilNames_sublist _)).append
     (List.Sublist.refl _)).append (untilNames_sublist _)).append (List.Sublist.refl _)).append
-    (sinceNames_sublist _)).append (duringNames_sublist _)).append (sinceNames_sublist _)).append
+    (duringNames_sublist _)).append (duringNames_sublist _)).append (sinceNames_sublist _)).append
     (duringNames_sublist _)).append (duringNames_sublist _)
 
 instance : LawfulSszType ValidatorRegistrationV1 :=
@@ -88,7 +88,7 @@ instance : LawfulSszType (BlindedBeaconBlockBody preset fork) :=
         by_cases heze : Fork.hegota ≤ fork <;>
         simp [BlindedBeaconBlockBody.names, sinceNames, untilNames, duringNames,
           SszFields.descs, altair, bellatrix, capella, deneb, electra, gloas, heze,
-          not_lt_of_switch, lt_of_not_switch],
+          not_lt_of_switch, lt_of_not_switch] <;> split <;> rfl,
      by simp [BlindedBeaconBlockBody.names],
      BlindedBeaconBlockBody.names_nodup⟩
     (fun _ => rfl) (fun _ => rfl)

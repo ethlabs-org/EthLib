@@ -193,12 +193,13 @@ That product is divided by the divisor, and the balance stops at zero.
 
 In every epoch of the traces the balance does not rise, so the validator never votes again.
 
-The largest effective balance stays fixed.
+Each update caps at the fixed largest effective balance, or at the effective balance it starts
+from.
 
 If the leak takes enough over at least one epoch, the effective balance is at most the threshold.
 
 The traces are assumptions, not derived from the state transition. -/
-theorem effectiveBalance_le_of_leak {balance settled effective : Nat → Gwei}
+theorem effectiveBalance_le_of_leak_of_caps {balance settled effective : Nat → Gwei}
     {score : Nat → Nat} {largest : Gwei} {bias divisor threshold epochs : Nat}
     -- The increment must be positive and at most the upward band, as on mainnet.
     (bands : preset.IncrementWithinUpwardBand)
@@ -237,8 +238,12 @@ theorem effectiveBalance_le_of_leak {balance settled effective : Nat → Gwei}
     -- It falls only once the balance is more than a quarter of an increment below it, on mainnet.
     --
     -- The largest effective balance stays fixed: one fork and one kind of credentials.
-    (updated : ∀ t < epochs,
-      updatedEffectiveBalance preset largest (settled t) (effective t) = .ok (effective (t + 1)))
+    --
+    -- Each update caps at the largest, or at the effective balance it starts from.
+    --
+    -- From PQ a frozen validator caps at its own effective balance.
+    (updated : ∀ t < epochs, ∃ cap, (cap = largest ∨ cap = effective t) ∧
+      updatedEffectiveBalance preset cap (settled t) (effective t) = .ok (effective (t + 1)))
     -- The balance may fall again before the next epoch, and it is assumed never to rise.
     --
     -- So no reward, deposit or consolidation reaches this validator during the traces.
@@ -257,11 +262,21 @@ theorem effectiveBalance_le_of_leak {balance settled effective : Nat → Gwei}
     | zero => intro _; exact startAbove
     | succ t ih =>
       intro h
-      have step := updatedEffectiveBalance_band bands (updated t (by omega))
+      obtain ⟨cap, which, upd⟩ := updated t (by omega)
+      have step := updatedEffectiveBalance_band bands upd
       have := between t (by omega)
       rcases step with s | s
       · left; omega
+      rcases which with rfl | rfl
       · right; exact s
+      -- A frozen cap keeps the effective balance, so the band carries over.
+      have kept : effective (t + 1) = effective t :=
+        UInt64.le_antisymm (updatedEffectiveBalance_le_of_band (.inr (UInt64.le_refl _)) upd) s
+      have := stays t (by omega)
+      rw [kept]
+      rcases ih (by omega) with b | b
+      · left; omega
+      · right; exact b
   have anti : ∀ t < epochs, (effective (t + 1)).toNat ≤ (effective t).toNat := by
     intro t h
     have := stays t h
@@ -270,7 +285,13 @@ theorem effectiveBalance_le_of_leak {balance settled effective : Nat → Gwei}
       rcases inv t (by omega) with b | b
       · left; omega
       · right; exact b
-    exact UInt64.le_iff_toNat_le.mp (updatedEffectiveBalance_le_of_band band (updated t h))
+    obtain ⟨cap, which, upd⟩ := updated t h
+    have capBand : (settled t).toNat ≤ (effective t).toNat + preset.upwardBand ∨
+        cap ≤ effective t := by
+      rcases which with rfl | rfl
+      · exact band
+      · exact .inr (UInt64.le_refl _)
+    exact UInt64.le_iff_toNat_le.mp (updatedEffectiveBalance_le_of_band capBand upd)
   by_cases fin : (effective epochs).toNat ≤ threshold
   · exact fin
   exfalso
@@ -290,7 +311,12 @@ theorem effectiveBalance_le_of_leak {balance settled effective : Nat → Gwei}
         apply UInt64.toNat_inj.mp
         rw [UInt64.toNat_mod]
         exact this
-      exact toNat _ (updatedEffectiveBalance_aligned largestAligned prev (updated t (by omega)))
+      obtain ⟨cap, which, upd⟩ := updated t (by omega)
+      have capAligned : cap % preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
+        rcases which with rfl | rfl
+        · exact largestAligned
+        · exact prev
+      exact toNat _ (updatedEffectiveBalance_aligned capAligned prev upd)
   generalize preset.EFFECTIVE_BALANCE_INCREMENT.toNat = inc at *
   have big : ∀ t ≤ epochs, threshold + inc ≤
       (effective t).toNat := by
@@ -355,9 +381,135 @@ theorem effectiveBalance_le_of_leak {balance settled effective : Nat → Gwei}
   | zero => exact absurd started (Nat.lt_irrefl 0)
   | succ n =>
     have := settledBound n (by omega)
-    have := updatedEffectiveBalance_le_add (updated n (by omega))
+    obtain ⟨cap, -, upd⟩ := updated n (by omega)
+    have := updatedEffectiveBalance_le_add upd
     have := big (n + 1) (Nat.le_refl _)
     omega
+
+/-- An absent validator in a leak: its effective balance falls to a threshold.
+
+Absent means eligible and without the timely target flag, while its effective balance is high.
+
+The traces count the epochs of the leak.
+
+While the effective balance is above the threshold, each epoch is a leak epoch.
+
+In it the score gains the bias, and the balance pays the effective balance times the new score.
+
+That product is divided by the divisor, and the balance stops at zero.
+
+In every epoch of the traces the balance does not rise, so the validator never votes again.
+
+The largest effective balance stays fixed.
+
+If the leak takes enough over at least one epoch, the effective balance is at most the threshold.
+
+The traces are assumptions, not derived from the state transition. -/
+theorem effectiveBalance_le_of_leak {balance settled effective : Nat → Gwei}
+    {score : Nat → Nat} {largest : Gwei} {bias divisor threshold epochs : Nat}
+    -- The increment must be positive and at most the upward band, as on mainnet.
+    (bands : preset.IncrementWithinUpwardBand)
+    -- The first effective balance, the largest and the threshold are whole numbers of increments.
+    --
+    -- So an effective balance above the threshold is at least the threshold plus an increment.
+    (startAligned : effective 0 % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
+    (largestAligned : largest % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
+    (thresholdAligned : threshold % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0)
+    -- The traces count the epochs of the leak.
+    (started : 0 < epochs)
+    -- At the start, the balance is within the upward band of the effective balance.
+    --
+    -- Otherwise the effective balance is at least the largest.
+    (startAbove : (balance 0).toNat ≤ (effective 0).toNat + preset.upwardBand ∨
+      largest ≤ effective 0)
+    -- In every epoch of the traces the balance does not rise, so the validator never votes again.
+    (stays : ∀ t < epochs, (settled t).toNat ≤ (balance t).toNat)
+    -- While the effective balance is above the threshold, each epoch is a leak epoch.
+    --
+    -- In it the score gains the bias.
+    --
+    -- Once the effective balance is at most the threshold, the validator may leave the leak.
+    --
+    -- The leak may also end then.
+    (scored : ∀ t < epochs, threshold < (effective t).toNat → score (t + 1) = score t + bias)
+    -- The balance pays the effective balance times the new score.
+    --
+    -- That product is divided by the divisor, and the balance stops at zero.
+    --
+    -- The penalty may be larger, and later steps of the epoch may lower the balance further.
+    (penalized : ∀ t < epochs, threshold < (effective t).toNat → (settled t).toNat ≤
+      (balance t).toNat - (effective t).toNat * (score t + bias) / divisor)
+    -- The effective balance then follows the balance at that point, with its hysteresis.
+    --
+    -- It falls only once the balance is more than a quarter of an increment below it, on mainnet.
+    --
+    -- The largest effective balance stays fixed: one fork and one kind of credentials.
+    (updated : ∀ t < epochs,
+      updatedEffectiveBalance preset largest (settled t) (effective t) = .ok (effective (t + 1)))
+    -- The balance may fall again before the next epoch, and it is assumed never to rise.
+    --
+    -- So no reward, deposit or consolidation reaches this validator during the traces.
+    (between : ∀ t < epochs, (balance (t + 1)).toNat ≤ (settled t).toNat)
+    -- Enough leaves less than the threshold plus an increment, less the downward band.
+    (enough : (balance 0).toNat -
+        leakLoss (threshold + preset.EFFECTIVE_BALANCE_INCREMENT.toNat) (score 0) bias divisor
+          epochs + preset.downwardBand <
+      threshold + preset.EFFECTIVE_BALANCE_INCREMENT.toNat) :
+    (effective epochs).toNat ≤ threshold :=
+  effectiveBalance_le_of_leak_of_caps bands startAligned largestAligned thresholdAligned started
+    startAbove stays scored penalized (fun t h => ⟨largest, .inl rfl, updated t h⟩) between enough
+
+/-- After explicit leak epochs, the effective balance of an absent validator is at most a threshold.
+
+It is at most the threshold in any epoch of the leak from that number on.
+
+That number depends on the start balance, the threshold, the score bias, the divisor and the preset.
+
+The hypotheses are those of the bound above, with each update capped at the largest or at
+its own starting effective balance.
+
+The bias and the divisor must be positive.
+
+The threshold plus an increment must exceed the downward band. -/
+theorem effectiveBalance_le_of_leakEpochs_of_caps {balance settled effective : Nat → Gwei}
+    {score : Nat → Nat} {largest : Gwei} {bias divisor threshold epochs : Nat}
+    -- The bias and the divisor must be positive.
+    (biasPos : 0 < bias) (divisorPos : 0 < divisor)
+    -- The threshold plus an increment must exceed the downward band.
+    (wide : preset.downwardBand < threshold + preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    (bands : preset.IncrementWithinUpwardBand)
+    (startAligned : effective 0 % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
+    (largestAligned : largest % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
+    (thresholdAligned : threshold % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0)
+    (startAbove : (balance 0).toNat ≤ (effective 0).toNat + preset.upwardBand ∨
+      largest ≤ effective 0)
+    (stays : ∀ t < epochs, (settled t).toNat ≤ (balance t).toNat)
+    (scored : ∀ t < epochs, threshold < (effective t).toNat → score (t + 1) = score t + bias)
+    (penalized : ∀ t < epochs, threshold < (effective t).toNat → (settled t).toNat ≤
+      (balance t).toNat - (effective t).toNat * (score t + bias) / divisor)
+    (updated : ∀ t < epochs, ∃ cap, (cap = largest ∨ cap = effective t) ∧
+      updatedEffectiveBalance preset cap (settled t) (effective t) = .ok (effective (t + 1)))
+    (between : ∀ t < epochs, (balance (t + 1)).toNat ≤ (settled t).toNat)
+    (long : leakEpochs (threshold + preset.EFFECTIVE_BALANCE_INCREMENT.toNat) bias divisor
+      ((balance 0).toNat + preset.downwardBand + 1 -
+        (threshold + preset.EFFECTIVE_BALANCE_INCREMENT.toNat)) ≤ epochs) :
+    (effective epochs).toNat ≤ threshold := by
+  -- An effective balance at most the ejection balance only starts the exit.
+  --
+  -- The exit starts at the next registry update.
+  --
+  -- The validator leaves the active set later, after the exit queue, and pays the leak until then.
+  have epochsPos : 0 < epochs :=
+    Nat.lt_of_lt_of_le (by unfold leakEpochs; exact Nat.succ_pos _) long
+  have incPos := bands.1
+  have floorPos : 0 < threshold + preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by omega
+  have taken := le_leakLoss_leakEpochs (score := score 0) floorPos biasPos divisorPos
+    (amount := (balance 0).toNat + preset.downwardBand + 1 -
+      (threshold + preset.EFFECTIVE_BALANCE_INCREMENT.toNat))
+  have mono := leakLoss_mono (threshold + preset.EFFECTIVE_BALANCE_INCREMENT.toNat) (score 0) bias
+    divisor long
+  exact effectiveBalance_le_of_leak_of_caps bands startAligned largestAligned thresholdAligned
+    epochsPos startAbove stays scored penalized updated between (by omega)
 
 /-- After explicit leak epochs, the effective balance of an absent validator is at most a threshold.
 
@@ -392,22 +544,9 @@ theorem effectiveBalance_le_of_leakEpochs {balance settled effective : Nat → G
     (long : leakEpochs (threshold + preset.EFFECTIVE_BALANCE_INCREMENT.toNat) bias divisor
       ((balance 0).toNat + preset.downwardBand + 1 -
         (threshold + preset.EFFECTIVE_BALANCE_INCREMENT.toNat)) ≤ epochs) :
-    (effective epochs).toNat ≤ threshold := by
-  -- An effective balance at most the ejection balance only starts the exit.
-  --
-  -- The exit starts at the next registry update.
-  --
-  -- The validator leaves the active set later, after the exit queue, and pays the leak until then.
-  have epochsPos : 0 < epochs :=
-    Nat.lt_of_lt_of_le (by unfold leakEpochs; exact Nat.succ_pos _) long
-  have incPos := bands.1
-  have floorPos : 0 < threshold + preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by omega
-  have taken := le_leakLoss_leakEpochs (score := score 0) floorPos biasPos divisorPos
-    (amount := (balance 0).toNat + preset.downwardBand + 1 -
-      (threshold + preset.EFFECTIVE_BALANCE_INCREMENT.toNat))
-  have mono := leakLoss_mono (threshold + preset.EFFECTIVE_BALANCE_INCREMENT.toNat) (score 0) bias
-    divisor long
-  exact effectiveBalance_le_of_leak bands startAligned largestAligned thresholdAligned epochsPos
-    startAbove stays scored penalized updated between (by omega)
+    (effective epochs).toNat ≤ threshold :=
+  effectiveBalance_le_of_leakEpochs_of_caps biasPos divisorPos wide bands startAligned
+    largestAligned thresholdAligned startAbove stays scored penalized
+    (fun t h => ⟨largest, .inl rfl, updated t h⟩) between long
 
 end EthLib.Consensus

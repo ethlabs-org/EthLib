@@ -42,24 +42,36 @@ instance : SszType PayloadAttestationData :=
     (fun (beaconBlockRoot, slot, payloadPresent, blobDataAvailable) =>
       ⟨beaconBlockRoot, slot, payloadPresent, blobDataAvailable⟩)
 
-/-- The vote of one member of the committee, with its signature. -/
-structure PayloadAttestationMessage where
+/-- The vote of one member of the committee, with its signature.
+
+From PQ the signature is leanXMSS, as PQ `PayloadAttestationMessage` at spec [71f90794f] specifies.
+
+[71f90794f]: https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/beacon-chain.md#payloadattestationmessage
+-/
+structure PayloadAttestationMessage (fork : Fork) where
   /-- The member. -/
   validatorIndex : ValidatorIndex
   /-- The vote. -/
   data : PayloadAttestationData
-  /-- The signature of the member on the vote. -/
-  signature : BLSSignature
-  deriving DecidableEq, Repr
+  /-- Before PQ: the BLS signature of the member on the vote. -/
+  signature : Until .pq fork BLSSignature
+  /-- From PQ: the leanXMSS signature of the member on the vote. -/
+  xmssSignature : Since .pq fork XMSSSignature
+  deriving DecidableEq
 
-instance : SszType PayloadAttestationMessage :=
+instance {fork : Fork} : SszType (PayloadAttestationMessage fork) :=
   .container ["validator_index", "data", "signature"]
-    (fun m => (m.validatorIndex, m.data, m.signature))
-    (fun (validatorIndex, data, signature) => ⟨validatorIndex, data, signature⟩)
+    (fun m => (m.validatorIndex, m.data, m.signature, m.xmssSignature))
+    (fun (validatorIndex, data, signature, xmssSignature) =>
+      ⟨validatorIndex, data, signature, xmssSignature⟩)
+
+/-- The size of one slot's payload committee at the fork. -/
+def ptcSize (preset : Preset) (fork : Fork) : UInt64 :=
+  if .pq ≤ fork then preset.PTC_SIZE_PQ else preset.PTC_SIZE
 
 /-- The payload timeliness committee of one slot, in committee order. -/
-abbrev PayloadTimelinessCommittee (preset : Preset) :=
-  Vector ValidatorIndex preset.PTC_SIZE.toNat
+abbrev PayloadTimelinessCommittee (preset : Preset) (fork : Fork) :=
+  Vector ValidatorIndex (ptcSize preset fork).toNat
 
 /-- The members of the committee that took part in a vote, at most the size of the committee. -/
 abbrev PayloadTimelinessCommitteeIndices (preset : Preset) :=
@@ -73,8 +85,8 @@ abbrev PayloadTimelinessCommitteeBits (preset : Preset) := Bitvector preset.PTC_
 The lookahead is the epochs whose committees the seed already fixes.
 
 The window keeps its Merkle tree, since every slot takes the root of the state. -/
-abbrev PayloadTimelinessCommitteeWindow (preset : Preset) :=
-  RootedVector (PayloadTimelinessCommittee preset)
+abbrev PayloadTimelinessCommitteeWindow (preset : Preset) (fork : Fork) :=
+  RootedVector (PayloadTimelinessCommittee preset fork)
     ((preset.MIN_SEED_LOOKAHEAD.toNat + 2) * preset.SLOTS_PER_EPOCH.toNat)
 
 /-- One bit for each recent slot, at the slot modulo the length, set when its block has a payload.
@@ -103,7 +115,8 @@ instance {preset : Preset} : SszType (PayloadAttestation preset) :=
     (fun (aggregationBits, data, signature) => ⟨aggregationBits, data, signature⟩)
 
 /-- The aggregated votes that a beacon block includes. -/
-abbrev PayloadAttestations (preset : Preset) := ProgressiveList (PayloadAttestation preset)
+abbrev PayloadAttestations (preset : Preset) :=
+  LimitedProgressiveList (PayloadAttestation preset) preset.MAX_PAYLOAD_ATTESTATIONS.toNat
 
 /-- An aggregated vote with the indices of the members that signed, in place of their bits. -/
 structure IndexedPayloadAttestation (preset : Preset) where

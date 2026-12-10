@@ -93,6 +93,8 @@ inductive ValidatorDutyError where
   | pendingPayloadStatus (slot headSlot : Slot)
   /-- The aggregate signature is the point at infinity, so the aggregate is not broadcast. -/
   | aggregateAtInfinity
+  /-- From PQ the message needs a leanXMSS signature, and EthLib has no XMSS signer. -/
+  | noXmssSigner
 
 /-- The code of an error at the C boundary, one for each constructor. -/
 def ValidatorDutyError.code : ValidatorDutyError → UInt32
@@ -110,6 +112,7 @@ def ValidatorDutyError.code : ValidatorDutyError → UInt32
   | .indexOutOfRange .. => 12
   | .pendingPayloadStatus .. => 13
   | .aggregateAtInfinity => 14
+  | .noXmssSigner => 15
 
 /-- The message of an error, with the values that its check compared. -/
 instance : ToString ValidatorDutyError where
@@ -136,6 +139,7 @@ instance : ToString ValidatorDutyError where
       s!"the head block at slot {headSlot}, not the slot {slot} of the vote, " ++
         "has a pending payload status"
     | .aggregateAtInfinity => "the aggregate signature is the point at infinity"
+    | .noXmssSigner => "no XMSS signer: from PQ the message needs a leanXMSS signature"
 
 /-! ## Assignments -/
 
@@ -268,10 +272,11 @@ def getUpcomingProposalSlots (state : BeaconState preset fork) (gloas : .glamste
   return (slots.filter fun (slot, proposer) => state.slot < slot ∧ proposer = validatorIndex).map
     (·.1)
 
-/-- From Altair: whether a validator serves on the sync committee of the period of an epoch.
+/-- From Altair to Heze: whether a validator serves on the sync committee of the period of an epoch.
 
 It fails for a period other than the current one or the next. -/
-def isAssignedToSyncCommittee (state : BeaconState preset fork) (altair : .altair ≤ fork)
+def isAssignedToSyncCommittee (state : BeaconState preset fork)
+    (altair : .altair ≤ fork ∧ fork < .pq)
     (epoch : Epoch) (validatorIndex : ValidatorIndex) : Except ValidatorDutyError Bool := do
   -- The period `p = floor(e / EPOCHS_PER_SYNC_COMMITTEE_PERIOD)` of the epoch `e`.
   let period := computeSyncCommitteePeriod preset epoch
@@ -348,17 +353,29 @@ def getEpochSignature (config : Config) (state : BeaconState preset fork)
   -- The signature of `e` under the RANDAO domain at `e`.
   signAtEpoch config state DOMAIN_RANDAO epoch epoch key
 
-/-- The signature of a block by its proposer, in the epoch of its slot. -/
+/-- Before PQ: the signature of a block by its proposer, in the epoch of its slot.
+
+From PQ the block carries a leanXMSS signature, which a BLS key does not make: `noXmssSigner`.
+
+`verifyBlockSignature` checks that signature. -/
 def getBlockSignature (config : Config) (state : BeaconState preset fork)
     (block : BeaconBlock preset fork) (key : Signatures.SecretKey) :
     Except ValidatorDutyError BLSSignature :=
+  -- From PQ a BLS key cannot sign the block.
+  if .pq ≤ fork then throw .noXmssSigner else
   -- The signature of the block under the proposer domain at the epoch of its slot.
   signAtEpoch config state DOMAIN_BEACON_PROPOSER (computeEpochAtSlot preset block.slot) block key
 
-/-- The signature of attestation data, in its target epoch. -/
+/-- Before PQ: the signature of attestation data, in its target epoch.
+
+From PQ the attestation carries a leanXMSS signature, which a BLS key does not make.
+
+So from PQ it fails with `noXmssSigner`; `isValidIndexedAttestation` checks that signature. -/
 def getAttestationSignature (config : Config) (state : BeaconState preset fork)
     (attestationData : AttestationData) (key : Signatures.SecretKey) :
     Except ValidatorDutyError BLSSignature :=
+  -- From PQ a BLS key cannot sign the data.
+  if .pq ≤ fork then throw .noXmssSigner else
   -- The signature of the data under the attester domain at its target epoch.
   signAtEpoch config state DOMAIN_BEACON_ATTESTER attestationData.target.epoch attestationData key
 
@@ -424,12 +441,20 @@ def getContributionAndProofSignature (config : Config) (state : BeaconState pres
   signAtEpoch config state DOMAIN_CONTRIBUTION_AND_PROOF
     (computeEpochAtSlot preset contributionAndProof.contribution.slot) contributionAndProof key
 
-/-- From Gloas: the signature of the data of a payload attestation message, at its slot's epoch.
+/-- From Gloas to PQ: the BLS signature of the data of a payload attestation message, at its
+slot's epoch.
 
-The message names its validator, but the signature covers only the data. -/
+The message names its validator, but the signature covers only the data.
+
+From PQ the message carries a leanXMSS signature, which a BLS key does not make.
+
+So from PQ it fails with `noXmssSigner`; `isValidIndexedPayloadAttestation` checks that signature.
+-/
 def getPayloadAttestationMessageSignature (config : Config) (state : BeaconState preset fork)
-    (message : PayloadAttestationMessage) (key : Signatures.SecretKey) :
+    (message : PayloadAttestationMessage fork) (key : Signatures.SecretKey) :
     Except ValidatorDutyError BLSSignature :=
+  -- From PQ a BLS key cannot sign the data.
+  if .pq ≤ fork then throw .noXmssSigner else
   -- The signature of the data alone under the PTC attester domain at the epoch of its slot.
   signAtEpoch config state DOMAIN_PTC_ATTESTER (computeEpochAtSlot preset message.data.slot)
     message.data key
@@ -449,17 +474,23 @@ def getProposerPreferencesSignature (config : Config) (state : BeaconState prese
 
 /-- From Gloas: the signed preferences of a proposer for a slot, on the chain of a head.
 
-The dependent root is the block that fixes the proposers of the epoch of the slot, on that chain. -/
+The dependent root is the block that fixes the proposers of the epoch of the slot, on that chain.
+
+The signature is BLS. From PQ the preferences need a leanXMSS signature, which a BLS key does not
+make, so the duty fails with `noXmssSigner`. -/
 def getSignedProposerPreferences (config : Config) (store : Store preset fork)
     (state : BeaconState preset fork) (headRoot : Root) (proposalSlot : Slot)
     (validatorIndex : ValidatorIndex) (feeRecipient : ExecutionAddress) (targetGasLimit : UInt64)
-    (key : Signatures.SecretKey) : Except ValidatorDutyError SignedProposerPreferences := do
+    (key : Signatures.SecretKey) : Except ValidatorDutyError (SignedProposerPreferences fork) := do
+  -- From PQ a BLS key cannot sign the preferences.
+  if pq : .pq ≤ fork then throw .noXmssSigner else
   -- The dependent root of the epoch of the proposal slot, on the chain of the head.
   let dependentRoot ← (store.getShufflingDependentRoot headRoot
     (computeEpochAtSlot preset proposalSlot)).mapError .forkChoice
   -- The preferences of the validator for the slot, with that root.
   let message := { dependentRoot, proposalSlot, validatorIndex, feeRecipient, targetGasLimit }
   -- The preferences with their signature.
-  return { message, signature := ← getProposerPreferencesSignature config state message key }
+  let signature ← getProposerPreferencesSignature config state message key
+  return ⟨message, fun _ => signature, fun pq' => absurd pq' pq⟩
 
 end EthLib.Consensus

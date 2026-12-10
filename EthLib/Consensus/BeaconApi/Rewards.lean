@@ -175,7 +175,7 @@ def attestationRewards (config : Config) (state : BeaconState preset fork)
   if altair : .altair ≤ fork then
     -- From Altair: the deltas of the three flags, in the order the transition applies them.
     let flags ← (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).mapM
-      (getFlagIndexDeltas state altair)
+      (getFlagIndexDeltas config state altair)
     -- Each part is the reward minus the penalty of its flag.
     let flag (flagIndex : UInt64) (position : Nat) :=
       netDelta (flags.getD flagIndex.toNat (#[], #[])) position
@@ -225,7 +225,7 @@ def attestingBalance (state : BeaconState preset fork)
 /-- From Altair: the reward of one flag for an eligible validator that set it.
 
 It is what the transition gives a validator that set it, at the participation of the epoch. -/
-def idealFlagReward (state : BeaconState preset fork) (altair : .altair ≤ fork)
+def idealFlagReward (config : Config) (state : BeaconState preset fork) (altair : .altair ≤ fork)
     (flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length) (index : ValidatorIndex) :
     Except TransitionError Gwei := do
   let size := state.validators.data.size
@@ -234,12 +234,14 @@ def idealFlagReward (state : BeaconState preset fork) (altair : .altair ≤ fork
     flagIndex.val.toUInt64 (getPreviousEpoch state))
   let participatingBalance ← liftAccessor (getTotalBalance state participating)
   let total ← liftAccessor (getTotalActiveBalance state)
+  -- From PQ the base reward reads the active and reserve balances together, as the transition.
+  let baseTotal ← liftAccessor (getBaseRewardTotal config state)
   let increment := preset.EFFECTIVE_BALANCE_INCREMENT
   let zeros : Array Gwei := Array.replicate size 0
   -- The delta that the transition gives the validator as one that set the flag.
   --
   -- The balances are counted in increments, as the transition counts them.
-  let (rewards, _) ← addFlagDelta state flagIndex (Array.replicate size true) total
+  let (rewards, _) ← addFlagDelta state flagIndex (Array.replicate size true) baseTotal
     (participatingBalance / increment) (total / increment) (zeros, zeros) index
   -- Its reward; a validator that set the flag pays no penalty for it.
   return rewards.getD index.toNat 0
@@ -269,7 +271,8 @@ def idealInactivityPenalty (state : BeaconState preset fork) (index : ValidatorI
 /-- The rewards of an eligible validator of some effective balance that voted right and in time.
 
 Its votes match the source, the target and the head, so it pays no penalty for them. -/
-def idealRewardsOf (state : BeaconState preset fork) (balance : Gwei) (index : ValidatorIndex) :
+def idealRewardsOf (config : Config) (state : BeaconState preset fork) (balance : Gwei)
+    (index : ValidatorIndex) :
     Except TransitionError IdealAttestationRewards := do
   -- From Altair: the reward of each flag, which it set.
   --
@@ -277,7 +280,7 @@ def idealRewardsOf (state : BeaconState preset fork) (balance : Gwei) (index : V
   if altair : .altair ≤ fork then
     let flag (flagIndex : UInt64) (inside : flagIndex.toNat < PARTICIPATION_FLAG_WEIGHTS.length) :
         Except TransitionError Int := do
-      return ((← idealFlagReward state altair ⟨flagIndex.toNat, inside⟩ index).toNat : Int)
+      return ((← idealFlagReward config state altair ⟨flagIndex.toNat, inside⟩ index).toNat : Int)
     return { effectiveBalance := balance, head := ← flag TIMELY_HEAD_FLAG_INDEX (by decide),
              target := ← flag TIMELY_TARGET_FLAG_INDEX (by decide),
              source := ← flag TIMELY_SOURCE_FLAG_INDEX (by decide), inclusionDelay := none,
@@ -301,10 +304,10 @@ def idealRewardsOf (state : BeaconState preset fork) (balance : Gwei) (index : V
              inactivity := -((← idealInactivityPenalty state index).toNat : Int) }
 
 /-- The ideal rewards of each effective balance of the eligible validators, in increasing order. -/
-def idealAttestationRewards (state : BeaconState preset fork) :
+def idealAttestationRewards (config : Config) (state : BeaconState preset fork) :
     Except TransitionError (List IdealAttestationRewards) := do
   -- Each balance is read at the first eligible validator that has it.
-  (← idealBalances state).mapM fun (balance, index) => idealRewardsOf state balance index
+  (← idealBalances state).mapM fun (balance, index) => idealRewardsOf config state balance index
 
 /-! ## Response -/
 
@@ -336,7 +339,7 @@ def attestationRewardsResponse (config : Config) (state : BeaconState preset for
   let fault (_ : TransitionError) := internalError "no attestation rewards"
   -- The parts are read after the steps of the epoch transition that come before the rewards.
   let state ← (stateBeforeRewards config state).mapError fault
-  let ideal ← (idealAttestationRewards state).mapError fault
+  let ideal ← (idealAttestationRewards config state).mapError fault
   let total ← (attestationRewards config state ids).mapError fault
   -- The response types give each signed amount 64 bits.
   --
@@ -368,8 +371,8 @@ def SyncCommitteeReward.fits (entry : SyncCommitteeReward) : Bool :=
 def SyncCommitteeReward.toJson (entry : SyncCommitteeReward) : Json :=
   .mkObj [("validator_index", uintJson entry.validatorIndex), ("reward", intJson entry.reward)]
 
-/-- From Altair: the seats of the sync committee, in committee order. -/
-def syncRewardSeats (state : BeaconState preset fork) (altair : .altair ≤ fork)
+/-- From Altair to Heze: the seats of the sync committee, in committee order. -/
+def syncRewardSeats (state : BeaconState preset fork) (altair : .altair ≤ fork ∧ fork < .pq)
     (aggregate : SyncAggregate preset) :
     Except TransitionError (List (ValidatorIndex × Bool)) := do
   -- The first validator that holds the key of each seat of the current committee.
@@ -389,10 +392,10 @@ def seatsReward (reward : Gwei) (seats : List (ValidatorIndex × Bool)) (index :
     Int :=
   ((seats.filter (·.1 == index)).map fun seat => seatReward reward seat.2).sum
 
-/-- From Altair: what each named member of the sync committee earned or paid in a block.
+/-- From Altair to Heze: what each named member of the sync committee earned or paid in a block.
 
 The state is the one that the sync aggregate step of the block reads. -/
-def syncCommitteeRewards (state : BeaconState preset fork) (altair : .altair ≤ fork)
+def syncCommitteeRewards (state : BeaconState preset fork) (altair : .altair ≤ fork ∧ fork < .pq)
     (aggregate : SyncAggregate preset) (ids : List ValidatorId) :
     Except TransitionError (List SyncCommitteeReward) := do
   let seats ← syncRewardSeats state altair aggregate
@@ -412,7 +415,7 @@ def syncCommitteeRewards (state : BeaconState preset fork) (altair : .altair ≤
   return named.map fun index =>
     { validatorIndex := index, reward := seatsReward reward seats index }
 
-/-- The error of a block that has no sync aggregate, before Altair, with code 400. -/
+/-- The error of a block with no sync rewards, before Altair or from PQ, with code 400. -/
 def invalidSyncRewardsRequest : ErrorMessage :=
   { code := 400, message := "Invalid request to retrieve sync committee rewards info" }
 
@@ -424,7 +427,7 @@ The rewards do not check the signature of the aggregate, which the block passed.
 def syncCommitteeRewardsResponse (state : BeaconState preset fork)
     (aggregate : SyncAggregate preset) (ids : List ValidatorId) :
     Except ErrorMessage ApiEnvelope := do
-  if altair : .altair ≤ fork then
+  if altair : .altair ≤ fork ∧ fork < .pq then
     -- A failure of the rewards computation gives code 500.
     let entries ← (syncCommitteeRewards state altair aggregate ids).mapError
       fun _ => internalError "no sync committee rewards"
@@ -434,6 +437,8 @@ def syncCommitteeRewardsResponse (state : BeaconState preset fork)
     ensure (entries.all (·.fits)) rewardOutOfRange
     return { data := .arr (entries.map (·.toJson)).toArray }
   -- A state before Altair, whose block has no sync aggregate: code 400 with the source's example.
+  --
+  -- From PQ the state holds no sync committee, and the block transition skips the sync aggregate.
   --
   -- EthLib's choice, since the source does not say what such a block gives.
   else throw invalidSyncRewardsRequest
@@ -494,7 +499,9 @@ def blockRewards (config : Config) (checks : SignatureChecks)
   -- The step itself never runs here.
   --
   -- Before Altair the other operations never run either, and this part is zero.
-  let syncAggregate ← if altair : .altair ≤ fork then do
+  --
+  -- From PQ the block transition skips the sync aggregate, and this part is zero.
+  let syncAggregate ← if altair : .altair ≤ fork ∧ fork < .pq then do
       let operated ← processOperations config checks start body parentSlot
       let share ← syncProposerReward (← syncParticipantReward operated)
       let signed := (body.syncAggregate altair).syncCommitteeBits.bits.toArray.countP id

@@ -154,11 +154,11 @@ theorem syncParticipantReward_mul_lt {reward : Gwei}
   simp only [UInt64.size] at wide
   omega
 
-/-- The sync aggregate step, from Altair, at each balance.
+/-- The sync aggregate step, from Altair and before PQ, at each balance.
 
 No addition overflows. -/
 theorem processSyncAggregate_balance {config : Config} {checks : SignatureChecks}
-    {altair : .altair ≤ fork} {aggregate : SyncAggregate preset}
+    {altair : .altair ≤ fork ∧ fork < .pq} {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks state altair aggregate = .ok after) :
     ∃ (reward proposerReward : Gwei) (members : Array ValidatorIndex) (chosen : ValidatorIndex),
       -- The participant reward is the total base reward of a slot, weighted.
@@ -513,7 +513,8 @@ theorem processAttestationAltair_balance {config : Config} {checks : SignatureCh
       .ok after) :
     ∃ earned total attesters proposer, getAttestationParticipationFlagIndices state
         attestation.data (state.slot - attestation.data.slot) parentSlot = .ok earned ∧
-      getTotalActiveBalance state = .ok total ∧
+      -- From PQ the total that the base reward reads holds the reserve as well.
+      getBaseRewardTotal config state = .ok total ∧
       -- From Electra the attesters may come from several committees, as [EIP-7549] specifies.
       --
       -- [EIP-7549]: https://eips.ethereum.org/EIPS/eip-7549#consensus-layer

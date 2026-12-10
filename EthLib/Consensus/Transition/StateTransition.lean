@@ -81,6 +81,13 @@ def processSlot (state : BeaconState preset fork) :
   -- From Gloas the payload of slot `s + 1` is marked as not yet available.
   processNextPayloadAvailability state
 
+/-- Run the pending deposit queue.
+
+From PQ the spec restates only `apply_pending_deposit`, so one applicator serves every fork. -/
+def processPendingDepositsAtFork (config : Config) (checks : SignatureChecks)
+    (state : BeaconState preset fork) (electra : .pectra ≤ fork) :=
+  processPendingDeposits config checks state electra
+
 /-- From Electra: the state after the pending deposits, then the pending consolidations.
 
 The two queues are those of [EIP-7251].
@@ -91,7 +98,8 @@ def processPendingBalances (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) : Except TransitionError (BeaconState preset fork) :=
   -- From Electra the two queues of EIP-7251 apply: the pending deposits, then the consolidations.
   if electra : .pectra ≤ fork then do
-    processPendingConsolidations (← processPendingDeposits config checks state electra) electra
+    let deposited ← processPendingDepositsAtFork config checks state electra
+    processPendingConsolidations deposited electra
   -- Before Electra neither queue exists, and the state stays the same.
   else pure state
 
@@ -113,6 +121,8 @@ def processEpochAltair (config : Config) (checks : SignatureChecks)
   -- Then the inactivity scores, then the rewards and penalties of the participation flags.
   let state ← processInactivityUpdates config state altair
   let state ← processRewardsAndPenalties config state
+  -- From PQ, the rewards of the reserve.
+  let state ← if pq : .pq ≤ fork then processReserveRewards config state pq else pure state
   -- Then the registry updates and the slashings.
   let state ← processRegistryUpdates config state
   let state ← processSlashings state
@@ -120,6 +130,16 @@ def processEpochAltair (config : Config) (checks : SignatureChecks)
   let state ← (if before : fork < .hegota then processEth1DataReset before state else pure state)
   -- From Electra, the pending deposits and the pending consolidations.
   let state ← processPendingBalances config checks state
+  -- From PQ the seat pass follows, as spec b002504af :1776-1781 orders it.
+  --
+  -- The records that no longer attest go first, then the seats go to the top seat candidates.
+  --
+  -- Then the unseated entrants exit.
+  let state ← if pq : .pq ≤ fork then do
+      let state ← liftAccessor (pruneAttesterRecords state pq)
+      let state ← liftAccessor (processSeatUpdates config state pq)
+      liftAccessor (exitUnseatedEntrants config state pq)
+    else pure state
   -- From Gloas, the builder payments settle, as EIP-7732 specifies.
   let state ← (if gloas : .glamsterdam ≤ fork then
       liftAccessor (processBuilderPendingPayments state gloas)
@@ -133,13 +153,15 @@ def processEpochAltair (config : Config) (checks : SignatureChecks)
     else processHistoricalRootsUpdate state (Nat.lt_of_not_le capella)
   -- Then the rotation of the participation flags and the update of the sync committees.
   let state := processParticipationFlagUpdates state altair
-  let state ← processSyncCommitteeUpdates state altair
+  let state ← if before : fork < .pq then processSyncCommitteeUpdates state ⟨altair, before⟩
+    else pure state
   -- From Fulu, the lookahead of proposers moves on, as EIP-7917 specifies.
   let state ← (if fulu : .fusaka ≤ fork then liftAccessor (processProposerLookahead state fulu)
     else pure state)
-  -- From Gloas, the window of payload committees moves on, as EIP-7732 specifies; it comes last.
-  if gloas : .glamsterdam ≤ fork then liftAccessor (processPtcWindow state gloas)
-  else pure state
+  -- From Gloas, the window of payload committees moves on, as EIP-7732 specifies.
+  let state ← if gloas : .glamsterdam ≤ fork then liftAccessor (processPtcWindow state gloas)
+    else pure state
+  return if pq : .pq ≤ fork then processPreregistrationExpiry state pq else state
 
 /-- The state after the epoch transition.
 
@@ -268,7 +290,10 @@ def processBlockAltair (config : Config) (checks : SignatureChecks)
   -- Then the operations.
   let state ← processOperations config checks state block.body parentSlot
   -- The sync aggregate comes last.
-  processSyncAggregate config checks state altair (block.body.syncAggregate altair)
+  if before : fork < .pq then
+    processSyncAggregate config checks state ⟨altair, before⟩
+      (block.body.syncAggregate ⟨altair, before⟩)
+  else return state
 
 /-- The state after a block.
 

@@ -71,19 +71,19 @@ theorem prEvent_queryProposerDraw_of_before_pectra (preset : Preset) (fork : Bas
 
 /-- From Electra, a fresh draw input accepts with probability `(⌊e * (2^16 - 1) / M⌋ + 1) / 2^16`.
 
-It needs `0 < M`, `e ≤ M` and `M * (2^16 - 1) < 2^64`, where `M` is the largest effective balance.
+It needs `0 < M`, `e ≤ M` and `M * (2^16 - 1) < 2^64`, where `M` is `drawMax` of the fork.
 
 Other inputs may already have answers in the shared cache. -/
 theorem prEvent_queryProposerDraw_of_pectra (preset : Preset) (fork : Base.Fork)
     (electra : .pectra ≤ fork) (seed : Bytes32) (i : Nat) (e : Gwei)
     (cache : (ByteArray →ₒ Bytes32).QueryCache)
     (fresh : cache (drawInput seed (i / drawsPerHash fork)) = none)
-    (positive : 0 < preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
-    (balance : e.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
-    (fits : preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat * (2 ^ 16 - 1) < 2 ^ 64) :
+    (positive : 0 < (drawMax preset fork).toNat)
+    (balance : e.toNat ≤ (drawMax preset fork).toNat)
+    (fits : (drawMax preset fork).toNat * (2 ^ 16 - 1) < 2 ^ 64) :
     Pr{let z ← (simulateQ (ByteArray →ₒ Bytes32).randomOracle
       (queryProposerDraw preset fork seed i e)).run cache}[z.1 = .ok true] =
-      ((e.toNat * (2 ^ 16 - 1) / preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + 1 : Nat) : ℝ≥0∞) /
+      ((e.toNat * (2 ^ 16 - 1) / (drawMax preset fork).toNat + 1 : Nat) : ℝ≥0∞) /
         2 ^ 16 := by
   rw [run_queryProposerDraw_of_fresh preset fork seed i e cache fresh, prEvent_map]
   exact prEvent_drawAccepts_uniform_of_pectra preset fork electra i e positive balance fits
@@ -339,7 +339,7 @@ theorem prEvent_queryDraws_of_before_pectra (preset : Preset) (fork : Base.Fork)
 
 /-- From Electra, the first `n` draws of one seed have independent outcomes.
 
-Here `e_i` is the balance of draw `i` and `M` the largest effective balance. -/
+Here `e_i` is the balance of draw `i` and `M` is `drawMax` of the fork. -/
 theorem prEvent_queryDraws_of_pectra (preset : Preset) (fork : Base.Fork)
     (electra : .pectra ≤ fork) (seed : Bytes32) (balance : Nat → Gwei) (n : Nat)
     -- It needs at most `2^64` draws.
@@ -347,11 +347,11 @@ theorem prEvent_queryDraws_of_pectra (preset : Preset) (fork : Base.Fork)
     -- It needs no draw input of the seed in the shared cache.
     (fresh : ∀ i < n, cache (drawInput seed (i / drawsPerHash fork)) = none)
     -- It needs `0 < M`.
-    (positive : 0 < preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+    (positive : 0 < (drawMax preset fork).toNat)
     -- It needs each `e_i ≤ M`.
-    (balances : ∀ i < n, (balance i).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+    (balances : ∀ i < n, (balance i).toNat ≤ (drawMax preset fork).toNat)
     -- It needs `M * (2^16 - 1) < 2^64`.
-    (fits : preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat * (2 ^ 16 - 1) < 2 ^ 64)
+    (fits : (drawMax preset fork).toNat * (2 ^ 16 - 1) < 2 ^ 64)
     (outcome : Nat → Bool) :
     Pr{let z ← (simulateQ (ByteArray →ₒ Bytes32).randomOracle
       (queryDraws preset fork seed balance n)).run' cache}[
@@ -362,7 +362,7 @@ theorem prEvent_queryDraws_of_pectra (preset : Preset) (fork : Base.Fork)
         --
         -- That chance holds whatever earlier draws gave.
         let chance : ℝ≥0∞ := ((balance i).toNat * (2 ^ 16 - 1) /
-          preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + 1 : Nat) / 2 ^ 16
+          (drawMax preset fork).toNat + 1 : Nat) / 2 ^ 16
         if outcome i then chance else 1 - chance :=
   prEvent_queryDraws_of_chance preset fork seed balance n cache bounded fresh _
     (fun i small random => ⟨_, drawAccepts_eq_of_pectra preset fork electra random i _ fits

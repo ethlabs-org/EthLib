@@ -229,11 +229,12 @@ theorem blobKzgCommitmentGindex_depth (named : preset = .mainnet ∨ preset = .m
 
 Its other fields are those of the block. -/
 theorem signedHeader_eq_ok_iff {signed : SignedBeaconBlock preset fork}
-    {header : SignedBeaconBlockHeader} :
+    {header : SignedBeaconBlockHeader fork} :
     signed.signedHeader = .ok header ↔
       SszType.hashTreeRoot signed.message.body = .ok header.message.bodyRoot ∧
         header = ⟨⟨signed.message.slot, signed.message.proposerIndex, signed.message.parentRoot,
-          signed.message.stateRoot, header.message.bodyRoot⟩, signed.signature⟩ := by
+          signed.message.stateRoot, header.message.bodyRoot⟩, signed.signature,
+          signed.xmssSignature⟩ := by
   unfold SignedBeaconBlock.signedHeader
   cases rooted : SszType.hashTreeRoot signed.message.body with
   | error e => simp [bind, Except.bind]
@@ -260,7 +261,7 @@ private theorem inclusion_branch (deneb : .dencun ≤ fork ∧ fork < .glamsterd
         true := by
   have inside : index < preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat :=
     Nat.lt_of_lt_of_le (List.getElem?_eq_some_iff.mp (by simpa using chosen)).1
-      ((body.blobKzgCommitments deneb).bound deneb.2)
+      ((body.blobKzgCommitments deneb).bound)
   obtain ⟨position, fields, desc, count, field⟩ := body_desc (preset := preset) deneb
   obtain ⟨values, valued, commitments⟩ := body_values deneb body
   obtain ⟨leaf, rooted⟩ := SszType.hashTreeRoot_total (SszType.AlwaysSized.sized commitment)
@@ -272,7 +273,7 @@ private theorem inclusion_branch (deneb : .dencun ≤ fork ∧ fork < .glamsterd
     -- The preset bounds the count of commitments below 2^256.
     have count : ((body.blobKzgCommitments deneb).data.toList.map SszType.toValue).length
         < 2 ^ 256 := by
-      simpa using Nat.lt_of_le_of_lt ((body.blobKzgCommitments deneb).bound deneb.2)
+      simpa using Nat.lt_of_le_of_lt ((body.blobKzgCommitments deneb).bound)
         (Nat.lt_of_lt_of_le (UInt64.toNat_lt _) (by decide))
     exact PathSelects.listElement fits count rfl (by simp [SszType.toValue, chosen])
       (PathSelects.root (SszType.hashTreeRoot_ok_iff.mp rooted))
@@ -347,7 +348,7 @@ theorem blobKzgCommitmentInclusionProof_ok (named : preset = .mainnet ∨ preset
     ∃ branch, blobKzgCommitmentInclusionProof body index = .ok branch := by
   have inside : index < preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat :=
     Nat.lt_of_lt_of_le (List.getElem?_eq_some_iff.mp (by simpa using chosen)).1
-      ((body.blobKzgCommitments deneb).bound deneb.2)
+      ((body.blobKzgCommitments deneb).bound)
   obtain ⟨gindex, _, _, nodes, located, _, _, proved, valid⟩ := inclusion_branch deneb chosen
   obtain ⟨other, located', depth⟩ := blobKzgCommitmentGindex_depth named deneb inside
   rw [located] at located'
@@ -391,7 +392,7 @@ theorem getBlobSidecars_verify (deneb : .dencun ≤ fork ∧ fork < .glamsterdam
   subst headed
   have small : index < 2 ^ 64 :=
     Nat.lt_trans (List.getElem?_eq_some_iff.mp (by simpa using chosen)).1
-      (Nat.lt_of_le_of_lt ((signed.message.body.blobKzgCommitments deneb).bound deneb.2)
+      (Nat.lt_of_le_of_lt ((signed.message.body.blobKzgCommitments deneb).bound)
         (UInt64.toNat_lt _))
   have positive : 1 ≤ gindex := getGeneralizedIndex_positive _ _ _ named
   have below : getSubtreeIndex gindex = .ok (gindex % 2 ^ Nat.log2 gindex) := by
@@ -415,7 +416,8 @@ theorem getBlobSidecars_ok (named : preset = .mainnet ∨ preset = .minimal)
   obtain ⟨root, rooted⟩ :=
     SszType.hashTreeRoot_total (BeaconBlockBody.sized_of_lt deneb.2 signed.message.body)
   have headed : signed.signedHeader = .ok ⟨⟨signed.message.slot, signed.message.proposerIndex,
-      signed.message.parentRoot, signed.message.stateRoot, root⟩, signed.signature⟩ := by
+      signed.message.parentRoot, signed.message.stateRoot, root⟩, signed.signature,
+      signed.xmssSignature⟩ := by
     simp [SignedBeaconBlock.signedHeader, rooted, bind, Except.bind, pure, Except.pure]
   have mapped : ∀ {f : Blob × Nat → Except Err (BlobSidecar preset)},
       (∀ x ∈ blobs.zipIdx, ∃ y, f x = .ok y) →
@@ -511,7 +513,7 @@ theorem verifyBlobSidecarInclusionProof_body (deneb : .dencun ≤ fork ∧ fork 
     SszType.hashTreeRoot_total (SszType.AlwaysSized.sized sidecar.kzgCommitment)
   have inside : sidecar.index.toNat < preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat :=
     Nat.lt_of_lt_of_le (List.getElem?_eq_some_iff.mp (by simpa using chosen)).1
-      ((body.blobKzgCommitments deneb).bound deneb.2)
+      ((body.blobKzgCommitments deneb).bound)
   have deep : 2 ≤ gindex := by
     have explicit := located
     rw [blobKzgCommitmentGindex_eq deneb inside] at explicit

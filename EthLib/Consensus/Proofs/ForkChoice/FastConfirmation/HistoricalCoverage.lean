@@ -725,7 +725,10 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
               .ok participants :=
         fun _ _ currentOk before => Store.getCommitteesBetweenSlots_exists fit
           (Store.blockState_ok_iff.mpr headStateFound)
-          ((registries w receiver k highK).1 _ headState headStateFound) currentOk before
+          ((registries w receiver k highK).1 _ headState headStateFound)
+          (fun pq => ((e.reachable (fun a ha => (start a ha) ▸ Store.Reachable.anchor anchored) k
+            w receiver).recordsHeld_of_blockState sound headStateFound pq).1.1 pq)
+          currentOk before
       -- The ceiling and the parameter bound give the receiver's proposer score.
       obtain ⟨score, scoreOk⟩ := computeProposerScore_exists scoreFits positive
         ((registries w receiver k highK).2 state stateOk)
@@ -966,7 +969,7 @@ public theorem Execution.honestHeadsCover_of_historical_anchor [DecidablePred (�
     maxLookahead ring
     admitted half votes fits prompt windows
     (Execution.votersInHeadWindow_of_newlyActive anchored start (UInt64.le_of_eq anchorSlot)
-      fit.positive minLookahead maxLookahead ring newVoters)
+      fit.positive minLookahead maxLookahead ring newVoters sound)
     anchored sound anchorSlot anchorBoundary
     start caller callerUpToDate headNode slotOk beginOk timeEq blockOk parentOk sourceOk boostOk
     firstOk lastOk beforeOk maximumOk parentParticipantsOk registry aligned increment supportOk
@@ -1117,7 +1120,7 @@ public theorem Execution.honestHeadsCover_of_signed_justification [DecidablePred
     maxLookahead ring
     admitted half votes fits prompt windows
     (Execution.votersInHeadWindow_of_newlyActive anchored start (UInt64.le_of_eq anchorSlot)
-      positive minLookahead maxLookahead ring newVoters)
+      positive minLookahead maxLookahead ring newVoters sound)
     anchored sound anchorSlot anchorBoundary
     start caller callerUpToDate headNode slotOk beginOk timeEq blockOk parentOk sourceOk boostOk
     firstOk lastOk beforeOk maximumOk parentParticipantsOk registry aligned increment supportOk
@@ -1435,8 +1438,8 @@ private theorem viableAt_or_alternative_of_checked_call [DecidablePred (· ∈ J
       rootState.currentJustifiedCheckpoint.epoch.toNat + 2 := by omega
   -- The root is held from the call on, from the honest vote behind the margin.
   have vote := e.honest_vote_of_caller_margin slots minLookahead maxLookahead ring
-    anchored anchorSlot start caller slotOk blockOk parentOk firstOk lastOk maximumOk registry
-    aligned increment supportOk discountOk adversaryOk marginLt callerTime reserve reference
+    anchored anchorSlot sound start caller slotOk blockOk parentOk firstOk lastOk
+    maximumOk registry aligned increment supportOk discountOk adversaryOk marginLt callerTime reserve reference
     referenceTime referenceUpToDate referenceSlotOk finishOk headDescends historicalBelow
     callerEpochOk historicalEpochOk near absent
   rcases e.rootHeld_of_honest_vote pre sync slots fits admitted prompt
@@ -1616,7 +1619,7 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
       maxLookahead ring
       admitted half votes fits prompt windows
       (Execution.votersInHeadWindow_of_newlyActive anchored start (UInt64.le_of_eq anchorSlot)
-        fit.positive minLookahead maxLookahead ring newVoters)
+        fit.positive minLookahead maxLookahead ring newVoters sound)
       anchored sound anchorSlot anchorBoundary start caller callerUpToDate ⟨_, headOk, rfl⟩ slotOk
       beginOk timeEq blockOk parentOk sourceOk boostOk firstOk lastOk beforeOk maximumOk
       parentParticipantsOk registry aligned increment supportOk discountOk adversaryOk marginLt

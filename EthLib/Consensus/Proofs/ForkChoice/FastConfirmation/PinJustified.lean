@@ -137,7 +137,14 @@ private theorem voterStake_le_deepReserve {pulled anc fin : BeaconState preset f
         (mem_getActiveValidatorIndices_of_indexable indexable).mp
           (List.mem_toFinset.mp (active hv))
       exact Finset.mem_filter.mpr ⟨Finset.mem_range.mpr (Array.getElem?_eq_some_iff.mp found).1,
-        isActiveAt_eq_true_iff.mpr ⟨w, found, enabled⟩⟩
+        isActiveAt_eq_true_iff.mpr ⟨w, found, by
+          -- An attesting validator is active, at every fork.
+          by_cases pq : Fork.pq ≤ fork
+          · simp only [isAttestingAtFork, pq, ↓reduceDIte] at enabled
+            obtain ⟨_, u, -, foundU, activeU, -⟩ := (isAttestingValidator_eq_true_iff pq).mp enabled
+            rw [found, Option.some.injEq] at foundU
+            exact foundU ▸ activeU
+          · rwa [isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)] at enabled⟩⟩
   have charge (s : PinTerms preset) :
       3 * (∑ i ∈ s.positions with s.current i = true, s.fall i) ≤ s.total := by
     unfold PinTerms.total

@@ -294,6 +294,129 @@ instance : LawfulSszType (ForkBitlist switch fork limit) where
 
 end Bitlist
 
+section Limited
+
+variable {limit : Nat}
+
+/-- Before the switch, a limited fork-chosen list has the SSZ type of a list with the limit. -/
+theorem desc_limitedForkList {α : Type} [SszType α] (before : fork < switch) :
+    desc (LimitedForkList switch fork α limit) = desc (SszList α limit) := by
+  simp [desc, not_switch_of_lt before]
+
+instance {α : Type} [SszType α] [LawfulSszType α] :
+    LawfulSszType (LimitedForkList switch fork α limit) where
+  wellFormed := by
+    simp only [desc]
+    split <;> exact LawfulSszType.wellFormed (α := α)
+  fits l := by
+    simp only [desc, toValue]
+    split
+    · exact .progressiveList (by simpa [withinBound] using l.bound)
+        (forall_fits_map l.data.toList)
+    · exact .list (by simpa using l.bound) (forall_fits_map l.data.toList)
+  ofValue_toValue l := by
+    simp only [toValue, ofValue, ofElements_map, bind, Except.bind, Array.toArray_toList]
+    rw [dite_eq_left_of_eq_true (eq_true l.bound)]
+    rfl
+  toValue_of_ofValue {value l} made := by
+    cases value <;> simp only [ofValue] at made <;> try cases made
+    rename_i elements
+    cases read : ofElements (α := α) elements with
+    | error fault => simp [read, bind, Except.bind] at made
+    | ok items =>
+      simp only [read, bind, Except.bind] at made
+      split at made
+      · simp only [pure, Except.pure, Except.ok.injEq] at made
+        subst made
+        simp [toValue, ← map_toValue_of_ofElements read]
+      · cases made
+  ofValue_ne_error {value fault} fits made := by
+    simp only [desc] at fits
+    split at fits
+    · cases fits with
+      | progressiveList within each =>
+        obtain ⟨items, read, size⟩ := ofElements_ok each
+        simp only [withinBound, decide_eq_true_eq] at within
+        simp [ofValue, read, size, within, bind, Except.bind, pure, Except.pure] at made
+    · cases fits with
+      | list within each =>
+        obtain ⟨items, read, size⟩ := ofElements_ok each
+        simp [ofValue, read, bind, Except.bind, pure, Except.pure, size, within] at made
+  encode_eq l := by
+    by_cases fixed : (desc α).isFixed
+    · simp only [encode, fixed, ite_true, encodeFixedElements_eq fixed, desc, toValue]
+      split
+      · simp [Ssz.serialize, serializeSequence, boundCheck, l.bound, bind, Except.bind]
+      · simp [Ssz.serialize, serializeSequence, l.bound]
+    · simp only [encode, fixed, Bool.false_eq_true, ite_false]
+      rfl
+
+instance : LawfulSszType (LimitedForkBitlist switch fork limit) where
+  wellFormed := by
+    simp only [desc]
+    split <;> rfl
+  fits b := by
+    simp only [desc, toValue]
+    split
+    · exact .progressiveBitList (by simpa [withinBound] using b.bound)
+    · exact .bitList b.bound
+  ofValue_toValue b := by
+    simp only [toValue, ofValue]
+    rw [dite_eq_left_of_eq_true (eq_true b.bound)]
+  toValue_of_ofValue {value b} made := by
+    cases value <;> simp only [ofValue] at made <;> try cases made
+    split at made
+    · simp only [Except.ok.injEq] at made
+      subst made
+      rfl
+    · cases made
+  ofValue_ne_error {value fault} fits made := by
+    simp only [desc] at fits
+    split at fits
+    · cases fits with
+      | progressiveBitList within =>
+        simp only [withinBound, decide_eq_true_eq] at within
+        simp [ofValue, within] at made
+    · cases fits with
+      | bitList within => simp [ofValue, within] at made
+
+/-- A limited list with the same elements has the same bytes after the switch as before it. -/
+theorem serialize_limitedForkList_across {α : Type} [SszType α] {earlier later : Fork}
+    (after : switch ≤ later) (before : earlier < switch) {a : LimitedForkList switch later α limit}
+    {b : LimitedForkList switch earlier α limit} (same : a.data = b.data) :
+    SszType.serialize a = SszType.serialize b := by
+  simp only [SszType.serialize, SszType.encode, after, not_switch_of_lt before, ite_true,
+    ite_false, same]
+  simp [Serialization.Ssz.serialize, boundCheck, a.bound, ← same]
+  rfl
+
+/-- The empty bytes decode to the empty limited list, before and after the switch. -/
+theorem deserialize_limitedForkList_empty {α : Type} [SszType α] :
+    SszType.deserialize (LimitedForkList switch fork α limit) ByteArray.empty =
+      .ok ⟨#[], Nat.zero_le _⟩ := by
+  unfold SszType.deserialize SszType.decode
+  show (do SszType.ofValue (← Ssz.deserialize _ .empty)) = _
+  split <;>
+  · rw [Ssz.deserialize]
+    simp [listSlices_empty, deserializeEach_nil, bind, Except.bind, pure, Except.pure,
+      SszType.ofValue, SszType.ofElements, SszType.ofElementsOnto]
+
+/-- The empty limited list has empty SSZ bytes. -/
+theorem serialize_limitedForkList_empty {α : Type} [SszType α] [LawfulSszType α] :
+    SszType.serialize (⟨#[], Nat.zero_le _⟩ : LimitedForkList switch fork α limit) =
+      .ok .empty :=
+  SszType.serialize_deserialize deserialize_limitedForkList_empty
+
+/-- A limited list with SSZ bytes is empty exactly when its bytes are. -/
+theorem limitedForkList_size_eq_zero_iff {α : Type} [SszType α] [LawfulSszType α]
+    {list : LimitedForkList switch fork α limit} {data : ByteArray}
+    (wrote : SszType.serialize list = .ok data) : list.data.size = 0 ↔ data.size = 0 := by
+  rw [SszType.size_eq_zero_iff_of_deserialize_empty deserialize_limitedForkList_empty wrote]
+  cases list
+  simp [Array.size_eq_zero_iff]
+
+end Limited
+
 /-- A fork-chosen container is lawful when its kind at the fork is.
 
 The layout matters only from the switch on. -/

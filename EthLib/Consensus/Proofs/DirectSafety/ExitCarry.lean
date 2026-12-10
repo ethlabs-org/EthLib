@@ -151,17 +151,21 @@ private theorem DepartureQueueTrace.cut_le {earliest epoch : Epoch} {available l
         · rw [ite_eq_right opened] at whole
           omega
 
-/-- Every charge of a run from a state reached from genesis is at most the Electra cap. -/
+/-- Before PQ, every charge of a run from a state reached from genesis is at most the Electra cap.
+
+From PQ a compounding validator can hold `MAX_EFFECTIVE_BALANCE_PQ`. -/
 private theorem charge_amount_le {g w x : ForkedBeaconState preset}
     (shared : Run config checks g w) (suffix : Run config checks w x)
-    (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset) :
+    (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    (early : x.fork < .pq) :
     ∀ c ∈ suffix.departureCharges, c.amount ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
   induction suffix with
   | nil => simp [Run.departureCharges]
   | @snoc middle last pre step ih =>
     intro charge member
+    have middleEarly : middle.fork < .pq := Nat.lt_of_le_of_lt step.chainStep.fork_le early
     rcases List.mem_append.mp member with earlier | latest
-    · exact ih charge earlier
+    · exact ih middleEarly charge earlier
     · obtain ⟨⟨old, i⟩, present, added⟩ := List.mem_filterMap.mp latest
       dsimp only at added
       split at added
@@ -170,16 +174,18 @@ private theorem charge_amount_le {g w x : ForkedBeaconState preset}
         · cases Option.some.inj added
           have found : middle.state.validators.data[i]? = some old := by
             simpa only [Array.getElem?_toList] using List.mem_zipIdx_iff_getElem?.mp present
-          -- The charge is an effective balance of a state reached from genesis.
-          have capped := UInt64.le_iff_toNat_le.mp ((shared.append pre).effectiveBalance_capped
-            genesis caps old (Array.mem_of_getElem? found))
-          have largest := withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset
-            middle.fork old
+          -- The charge is an effective balance of a state reached from genesis, before PQ.
+          have capped := UInt64.le_iff_toNat_le.mp
+            ((shared.append pre).effectiveBalance_capped_of_lt_pq genesis caps middleEarly old
+              (Array.mem_of_getElem? found))
+          have cap := UInt64.le_iff_toNat_le.mp
+            (withdrawalMaxEffectiveBalance_le_capMaxAt caps middle.fork old)
           have activation := UInt64.le_iff_toNat_le.mp caps.activation
           have compounding := UInt64.le_iff_toNat_le.mp caps.compounding
-          unfold Preset.largestEffectiveBalance at largest
+          have notPq : ¬ Fork.pq ≤ middle.fork := Nat.not_le_of_lt middleEarly
+          simp only [capMaxAt, notPq, ↓reduceIte] at cap
           dsimp only
-          omega
+          split at cap <;> omega
         · cases added
 
 /-- An exit after the epoch of `x` that is scheduled at `x` has a charge in the run from `w`.
@@ -193,12 +199,20 @@ private theorem scheduled_charge {w x : ForkedBeaconState preset}
     (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH)
     (late : (getCurrentEpoch x.state).toNat < v.exitEpoch.toNat) :
     ∃ c ∈ suffix.departureCharges, c.index = i ∧ c.epoch = v.exitEpoch.toNat := by
+  -- Before PQ no exit is outside the queue.
+  have xEarly : x.fork < .pq := Nat.lt_trans early (by decide)
+  have queued {c : DepartureCharge} {u : Validator}
+      (epoch : c.epoch = u.exitEpoch.toNat ∨ .pq ≤ x.fork ∧ PqUnqueuedExit config u) :
+      c.epoch = u.exitEpoch.toNat :=
+    epoch.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt xEarly)
   cases initial : w.state.validators.data[i]? with
   | some old =>
     by_cases unset : old.exitEpoch = FAR_FUTURE_EPOCH
-    · exact suffix.departure_charge_of_assigned i old v initial found unset assigned
+    · obtain ⟨c, member, index, epoch⟩ :=
+        suffix.departure_charge_of_assigned i old v initial found unset assigned
+      exact ⟨c, member, index, queued epoch⟩
     · -- An exit assigned at `w` is kept, so it falls at or before the epoch of `x`.
-      obtain ⟨later, laterFound, kept⟩ := suffix.registryLifecycle.validators i old initial
+      obtain ⟨later, laterFound, kept⟩ := (suffix.registryLifecycle xEarly).validators i old initial
       have same : later = v := Option.some.inj (laterFound.symm.trans found)
       have exit := kept.exitEpoch unset
       have bound := settled i old initial unset
@@ -220,7 +234,7 @@ private theorem scheduled_charge {w x : ForkedBeaconState preset}
       (Nat.le_of_not_lt absent) read).2
     obtain ⟨c, member, index, epoch⟩ :=
       post.departure_charge_of_assigned i _ v read found pending assigned
-    refine ⟨c, ?_, index, epoch⟩
+    refine ⟨c, ?_, index, queued epoch⟩
     rw [Run.departureCharges_append]
     exact List.mem_append_right _ member
 
@@ -365,7 +379,8 @@ theorem exitCarryExcess_le_of_settled {g w x : ForkedBeaconState preset}
     exact consolidationRates step contained (forks siteElectra) rate (same rate computed)
   obtain ⟨exits, consolidations, -, matched, exitTrace, consolidationTrace, exitCalls,
     consolidationCalls, -⟩ :=
-    run_indexedTrace_sites_cap suffix electra xElectra consolidationCap exitCap
+    run_indexedTrace_sites_cap suffix electra xElectra (Nat.lt_trans early (by decide))
+      consolidationCap exitCap
       (fun {u _} _ contained =>
         let ⟨_, _, _, uEarly, _⟩ := Apriori.Internal.Run.contains_step_facts contained early
         BeaconState.RegistryWithinLimit.indexable (u.state.validators.bound uEarly))
@@ -393,7 +408,8 @@ theorem exitCarryExcess_le_of_settled {g w x : ForkedBeaconState preset}
       obtain ⟨inRun, window⟩ := List.mem_filter.mp member
       simp only [decide_eq_true_eq] at window
       obtain ⟨called, present, index, epoch, amount⟩ := matched charge inRun
-      have capped := charge_amount_le shared suffix genesis caps charge inRun
+      have capped := charge_amount_le shared suffix genesis caps
+        (Nat.lt_trans early (by decide)) charge inRun
       refine ⟨called, List.mem_filter.mpr ⟨present, ?_⟩, index, epoch, amount⟩
       simp only [decide_eq_true_eq]
       omega) (high + 1)

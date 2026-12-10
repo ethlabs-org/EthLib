@@ -38,8 +38,8 @@ variable {preset : Preset} {fork : Base.Fork}
 /-- The products of the draw fit in 64 bits for the mainnet and minimal presets, at every fork. -/
 theorem drawFits_presets (fork : Base.Fork) :
     DrawFits Preset.mainnet fork ∧ DrawFits Preset.minimal fork := by
-  unfold DrawFits
-  constructor <;> split <;> decide
+  unfold DrawFits drawMax
+  constructor <;> split <;> (try split) <;> decide
 
 /-- The seed lookahead is shorter than the history of mixes for the mainnet and minimal presets. -/
 theorem seedLookahead_lt_presets :
@@ -212,18 +212,19 @@ theorem computeBalanceWeightedSelection_ok {state : BeaconState preset fork}
 
 /-- A draw reads the same bytes and compares the same products at two forks.
 
-The two forks must be on the same side of Electra. -/
+The two forks must be on the same side of Electra and of PQ. -/
 theorem proposerDraw_eq_of_electra_iff {fork' : Base.Fork}
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) :
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork) :
     proposerDraw preset fork' = proposerDraw preset fork := by
   funext seed i balance
-  simp only [proposerDraw, drawHash, drawsPerHash, drawAccepts, electra]
+  simp only [proposerDraw, drawHash, drawsPerHash, drawAccepts, electra, pq]
 
 /-- The search of a balance-weighted selection is the same at two forks.
 
-The two forks must be on the same side of Electra. -/
+The two forks must be on the same side of Electra and of PQ. -/
 private theorem balanceWeightedSearch_eq_of_electra_iff {fork' : Base.Fork}
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (indices : Array ValidatorIndex)
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork)
+    (indices : Array ValidatorIndex)
     (balances : Array Gwei) (order : Nat → Nat) (seed : Bytes32) (size : Nat) :
     ∀ left, ∀ {selected : Array ValidatorIndex} {bound : selected.size ≤ size} {i : Nat}
       (random' : { random // random = drawHash fork' seed i })
@@ -237,7 +238,7 @@ private theorem balanceWeightedSearch_eq_of_electra_iff {fork' : Base.Fork}
     simp only [drawHash, drawsPerHash, electra]
   have accepts : drawAccepts preset fork' = drawAccepts preset fork := by
     funext random i balance
-    simp only [drawAccepts, electra]
+    simp only [drawAccepts, electra, pq]
   intro left
   induction left using Nat.strongRecOn with
   | _ left ih =>
@@ -263,12 +264,12 @@ private theorem balanceWeightedSearch_eq_of_electra_iff {fork' : Base.Fork}
 
 /-- A balance-weighted selection is the same on two states with the same validators.
 
-The two forks must be on the same side of Electra. -/
+The two forks must be on the same side of Electra and of PQ. -/
 theorem computeBalanceWeightedSelection_eq_of_eq {fork' : Base.Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'}
     (validators : other.validators.data = state.validators.data)
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (indices : Array ValidatorIndex)
-    (seed : Bytes32) (size : UInt64) (shuffleIndices : Bool) :
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork)
+    (indices : Array ValidatorIndex) (seed : Bytes32) (size : UInt64) (shuffleIndices : Bool) :
     computeBalanceWeightedSelection other indices seed size shuffleIndices =
       computeBalanceWeightedSelection state indices seed size shuffleIndices := by
   have search : ∀ (balances : Array Gwei) (order : Nat → Nat),
@@ -276,7 +277,7 @@ theorem computeBalanceWeightedSelection_eq_of_eq {fork' : Base.Fork}
           (Nat.zero_le _) 0 ⟨drawHash fork' seed 0, rfl⟩ =
         balanceWeightedSearch preset fork indices balances order seed size.toNat #[]
           (Nat.zero_le _) 0 ⟨drawHash fork seed 0, rfl⟩ := fun balances order =>
-    balanceWeightedSearch_eq_of_electra_iff electra indices balances order seed _ _ _ _ rfl
+    balanceWeightedSearch_eq_of_electra_iff electra pq indices balances order seed _ _ _ _ rfl
   unfold computeBalanceWeightedSelection
   simp only [getValidator, validators, search]
 
@@ -288,12 +289,29 @@ theorem getSeed_eq_of_eq {fork' : Base.Fork}
     getSeed other epoch domain = getSeed state epoch domain := by
   simp only [getSeed, getRandaoMix, mixes]
 
-/-- Two states with the same validators have the same active validators in each epoch. -/
+/-- Two states with the same validators have the same active validators in each epoch.
+
+The two forks must be on the same side of PQ.
+
+From PQ the active validators are the attesting set, so the attester records must agree too.
+Before PQ that premise is empty, and a fork below PQ discharges it by default. -/
 theorem getActiveValidatorIndices_eq_of_eq {fork' : Base.Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'}
-    (validators : other.validators.data = state.validators.data) (epoch : Epoch) :
+    (validators : other.validators.data = state.validators.data)
+    (pq : .pq ≤ fork' ↔ .pq ≤ fork)
+    (records : ∀ (late : .pq ≤ fork) (late' : .pq ≤ fork'),
+      (other.attesterRecords late').data = (state.attesterRecords late).data := by
+      intro late; exact absurd late (by decide))
+    (epoch : Epoch) :
     getActiveValidatorIndices other epoch = getActiveValidatorIndices state epoch := by
-  simp only [getActiveValidatorIndices, validators]
+  by_cases late : .pq ≤ fork
+  · have late' := pq.mpr late
+    simp only [getActiveValidatorIndices, late, late', ↓reduceDIte, getAttesterIndices,
+      isAttestingValidator, getAttesterRecord?, records late late', validators]
+  · have early' : ¬ .pq ≤ fork' := fun late' => late (pq.mp late')
+    unfold getActiveValidatorIndices
+    rw [dite_eq_right late, dite_eq_right early', validators]
+    rfl
 
 /-! ## The draw of a sync committee ends -/
 
@@ -322,14 +340,16 @@ theorem SyncDrawEnds.of_atCap {state : BeaconState preset fork} {epoch : Epoch}
     (fits : DrawFits preset fork)
     (capped : ∀ validator ∈ state.validators.data,
       validator.effectiveBalance.toNat ≤ drawCap preset fork)
-    (full : ∃ validator ∈ state.validators.data, isActiveValidator validator epoch ∧
+    (unique : state.AttesterRecordsUnique)
+    (full : ∃ index validator, state.validators.data[index.toNat]? = some validator ∧
+      isAttestingAtFork state index validator epoch = true ∧
       validator.effectiveBalance.toNat = drawCap preset fork)
     (few : state.validators.data.size ≤ 2 ^ 40)
     (room : preset.SYNC_COMMITTEE_SIZE.toNat * state.validators.data.size < 2 ^ 64) :
     SyncDrawEnds state epoch := by
   intro seed _
   have checked := getActiveValidatorIndicesChecked_of_size_le (state := state) (by omega) epoch
-  have lengthLe := length_getActiveValidatorIndices_le state epoch
+  have lengthLe := length_getActiveValidatorIndices_le state unique epoch
   exact computeBalanceWeightedSelection_ok (state := state)
     (indices := (getActiveValidatorIndices state epoch).toArray)
     (seed := seed) (size := preset.SYNC_COMMITTEE_SIZE) (shuffleIndices := true) fits
@@ -339,15 +359,9 @@ theorem SyncDrawEnds.of_atCap {state : BeaconState preset fork} {epoch : Epoch}
       exact ⟨validator, by unfold getValidator; rw [read],
         capped validator (Array.mem_of_getElem? read)⟩)
     (by
-      obtain ⟨validator, member, active, atCap⟩ := full
-      obtain ⟨position, inside, rfl⟩ := Array.getElem_of_mem member
-      have positionNat : (UInt64.ofNat position).toNat = position :=
-        UInt64.toNat_ofNat_of_lt' (by have : UInt64.size = 2 ^ 64 := rfl; omega)
-      have read : state.validators.data[(UInt64.ofNat position).toNat]? =
-          some state.validators.data[position] := by
-        rw [positionNat, Array.getElem?_eq_getElem inside]
-      exact ⟨UInt64.ofNat position, List.mem_toArray.mpr
-        ((mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mpr ⟨_, read, active⟩),
+      obtain ⟨index, validator, read, attesting, atCap⟩ := full
+      exact ⟨index, List.mem_toArray.mpr
+        ((mem_iff_of_getActiveValidatorIndicesChecked_ok checked).mpr ⟨_, read, attesting⟩),
         _, by unfold getValidator; rw [read], atCap⟩)
     (by simp only [List.size_toArray]; omega)
     (by
@@ -356,17 +370,21 @@ theorem SyncDrawEnds.of_atCap {state : BeaconState preset fork} {epoch : Epoch}
 
 /-- The draw of a sync committee still ends on a state with the same validators and mixes.
 
-The two forks must be on the same side of Electra. -/
+The two forks must be on the same side of Electra, and on the same side of PQ. -/
 theorem SyncDrawEnds.of_eq {fork' : Base.Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'} {epoch : Epoch}
     (validators : other.validators.data = state.validators.data)
     (mixes : other.randaoMixes.elements = state.randaoMixes.elements)
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (ends : SyncDrawEnds state epoch) :
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork)
+    (ends : SyncDrawEnds state epoch)
+    (records : ∀ (late : .pq ≤ fork) (late' : .pq ≤ fork'),
+      (other.attesterRecords late').data = (state.attesterRecords late).data := by
+      intro late; exact absurd late (by decide)) :
     SyncDrawEnds other epoch := by
   intro seed seedOk
   rw [getSeed_eq_of_eq mixes] at seedOk
-  rw [getActiveValidatorIndices_eq_of_eq validators,
-    computeBalanceWeightedSelection_eq_of_eq validators electra]
+  rw [getActiveValidatorIndices_eq_of_eq validators pq records,
+    computeBalanceWeightedSelection_eq_of_eq validators electra pq]
   exact ends seed seedOk
 
 /-- The indices of the next sync committee are drawn under the bounds of the update.
@@ -476,10 +494,11 @@ structure SyncDrawable (state : BeaconState preset fork) : Prop where
   /-- The draw for the next epoch ends. -/
   ends : SyncDrawEnds state (getCurrentEpoch state + 1)
 
-/-- From Altair, the sync committee update succeeds under bounds on the state.
+/-- From Altair and before PQ, the sync committee update succeeds under bounds on the state.
 
 The state must allow the draw only when the next epoch starts a period, the only time it draws. -/
-theorem processSyncCommitteeUpdates_ok (altair : .altair ≤ fork) {state : BeaconState preset fork}
+theorem processSyncCommitteeUpdates_ok (altair : .altair ≤ fork ∧ fork < .pq)
+    {state : BeaconState preset fork}
     -- The epoch after the current one, plus the length of the history of mixes, stays below `2^64`.
     --
     -- That room is asked at every epoch, though only a draw reads the history.
@@ -491,7 +510,7 @@ theorem processSyncCommitteeUpdates_ok (altair : .altair ≤ fork) {state : Beac
     (members : preset.SYNC_COMMITTEE_SIZE ≠ 0)
     (drawable : (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
       SyncDrawable state) :
-    ∃ after, processSyncCommitteeUpdates state altair = .ok after := by
+    ∃ after, processSyncCommitteeUpdates state during = .ok after := by
   have sumFits : (getCurrentEpoch state).toNat + (1 : UInt64).toNat < 2 ^ 64 := by
     change _ + 1 < _
     omega
@@ -504,7 +523,7 @@ theorem processSyncCommitteeUpdates_ok (altair : .altair ≤ fork) {state : Beac
     -- The committee is drawn from a state that differs only in its current committee.
     obtain ⟨committee, drawn⟩ := getNextSyncCommittee_ok
       (state := { state with currentSyncCommittee := fun _ => state.nextSyncCommittee altair })
-      epochRoom lookahead keys few (ends.of_eq rfl rfl Iff.rfl) members
+      epochRoom lookahead keys few (ends.of_eq rfl rfl Iff.rfl Iff.rfl fun _ _ => rfl) members
     simp only [drawn]
     exact ⟨_, rfl⟩
   · exact ⟨_, rfl⟩

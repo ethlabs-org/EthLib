@@ -37,17 +37,6 @@ variable {preset : Preset} {fork : Fork}
 
 /-! ## Signatures -/
 
-/-- Whether the proposer key signed a block header, in the epoch of its slot. -/
-def isValidHeaderSignature (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset fork) (pubkey : BLSPubkey) (signed : SignedBeaconBlockHeader) :
-    Except ForkChoiceError Bool := do
-  -- The domain of `DOMAIN_BEACON_PROPOSER` at the epoch of the slot of the header.
-  let domain ← (getDomain config state DOMAIN_BEACON_PROPOSER
-    (some (computeEpochAtSlot preset signed.message.slot))).mapError .accessor
-  -- The key signed the signing root of the header under that domain.
-  let signingRoot ← (computeSigningRoot signed.message domain).mapError .ssz
-  return checks.verify pubkey (packBytes signingRoot) signed.signature
-
 /-- Whether the validator key signed a voluntary exit, under the domain of exits. -/
 def isValidVoluntaryExitSignature (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (pubkey : BLSPubkey) (signed : SignedVoluntaryExit) :
@@ -98,12 +87,29 @@ def isSlashableIndex (state : BeaconState preset fork) (index : ValidatorIndex) 
   -- An index that names no validator is not slashable.
   | none => false
 
-/-- The checks of an attester slashing on its topic. -/
+/-- PQ: whether the two attestations of a slashing carry at most the signatures a block carries.
+
+Each attesting index has its own XMSS signature, so the count is the sum of the two index lists.
+
+This is the new REJECT of PQ `validate_attester_slashing_gossip` at spec [7375a227c].
+
+[7375a227c]: https://github.com/ethlabs-org/consensus-specs/blob/7375a227c76fa2525539797b29e61cf09c8181b7/specs/_features/pq/p2p-interface.md#modified-attester_slashing
+-/
+def attesterSlashingSignaturesFit (slashing : AttesterSlashing preset fork) : Bool :=
+  slashing.attestation1.attestingIndices.data.size + slashing.attestation2.attestingIndices.data.size
+    ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+
+/-- The checks of an attester slashing on its topic.
+
+From PQ the first check rejects a slashing with more signatures than a block can carry. -/
 def validateAttesterSlashing (config : Config) (checks : SignatureChecks) (seen : Seen)
     (store : Store preset fork) (slashing : AttesterSlashing preset fork) :
     Except ForkChoiceError ValidationResult :=
   -- The validators that both attestations name.
   let slashable := slashableIndices slashing
+  -- From PQ, REJECT when both attestations together carry more signatures than a block can.
+  (rejectUnless (!decide (.pq ≤ fork) || attesterSlashingSignaturesFit slashing)
+    "too many attester slashing signatures").andThenM fun _ =>
   -- IGNORE unless one of them is not yet among the validators of valid attester slashings.
   (ignoreUnless (slashable.any (!seen.attesterSlashingIndices.contains ·))
     "all attester slashing indices already seen").andThenM fun _ =>
@@ -140,7 +146,7 @@ def Seen.recordAttesterSlashing (seen : Seen) (slashing : AttesterSlashing prese
 
 /-- The checks of a proposer slashing on its topic. -/
 def validateProposerSlashing (config : Config) (checks : SignatureChecks) (seen : Seen)
-    (store : Store preset fork) (slashing : ProposerSlashing) :
+    (store : Store preset fork) (slashing : ProposerSlashing fork) :
     Except ForkChoiceError ValidationResult :=
   let header1 := slashing.signedHeader1.message
   let header2 := slashing.signedHeader2.message
@@ -165,14 +171,16 @@ def validateProposerSlashing (config : Config) (checks : SignatureChecks) (seen 
   (rejectUnless (isSlashableValidator proposer (getCurrentEpoch state))
     "proposer is not slashable").andThenM fun _ => do
   -- REJECT unless the proposer signed the first header.
-  let valid1 ← isValidHeaderSignature config checks state proposer.pubkey slashing.signedHeader1
+  let valid1 ← isValidHeaderSignature config checks state proposer.pubkey index
+    slashing.signedHeader1
   (rejectUnless valid1 "invalid proposer slashing signature").andThenM fun _ => do
   -- REJECT unless the proposer signed the second header.
-  let valid2 ← isValidHeaderSignature config checks state proposer.pubkey slashing.signedHeader2
+  let valid2 ← isValidHeaderSignature config checks state proposer.pubkey index
+    slashing.signedHeader2
   return rejectUnless valid2 "invalid proposer slashing signature"
 
 /-- The keys after a valid proposer slashing: its proposer. -/
-def Seen.recordProposerSlashing (seen : Seen) (slashing : ProposerSlashing) : Seen :=
+def Seen.recordProposerSlashing (seen : Seen) (slashing : ProposerSlashing fork) : Seen :=
   -- The proposer joins the keys.
   { seen with
     proposerSlashingIndices :=
@@ -206,7 +214,7 @@ def validateVoluntaryExit (config : Config) (checks : SignatureChecks) (seen : S
   (ignoreUnless (validator.exitEpoch == FAR_FUTURE_EPOCH)
     "validator has already initiated exit").andThenM fun _ =>
   -- REJECT unless the validator is active at `e`.
-  (rejectUnless (isActiveValidator validator epoch) "validator is not active").andThenM fun _ => do
+  (rejectUnless (isActiveValidatorAtFork fork validator epoch) "validator is not active").andThenM fun _ => do
   -- REJECT unless `e` is at least its activation epoch plus `SHARD_COMMITTEE_PERIOD`.
   let eligible ←
     (addChecked validator.activationEpoch config.SHARD_COMMITTEE_PERIOD).mapError .arith

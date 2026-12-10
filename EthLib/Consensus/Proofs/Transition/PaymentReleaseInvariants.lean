@@ -41,6 +41,17 @@ theorem ValuedBidAtLatestBlock.upgradeToHeze {pre : BeaconState preset .glamster
   obtain rfl := upgradeToHeze_ok_iff.mp computed
   exact holds
 
+/-- The upgrade to PQ keeps a latest bid with a value at the slot of the latest block. -/
+theorem ValuedBidAtLatestBlock.upgradeToPq {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (holds : ValuedBidAtLatestBlock pre (by decide))
+    (computed : upgradeToPq config pre = .ok post) :
+    ValuedBidAtLatestBlock post (by decide) := by
+  -- The upgrade keeps the header and the bid, up to the bound of its commitments.
+  obtain ⟨-, header, -, -, -, bid⟩ := upgradeToPq_builderFields computed
+  unfold ValuedBidAtLatestBlock at *
+  rw [header, bid]
+  exact holds
+
 /-- From Gloas, one slot keeps a latest bid with a value at the slot of the latest block. -/
 theorem ValuedBidAtLatestBlock.advanceSlot {gloas : .glamsterdam ≤ fork}
     (holds : ValuedBidAtLatestBlock state gloas)
@@ -101,16 +112,31 @@ private theorem paymentAt_processParentExecutionPayload {gloas : .glamsterdam �
     paymentAt after gloas position = paymentAt state gloas position ∨
       paymentAt after gloas position = .empty := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, exited, _, _, _, settledOk, depositsOk, withdrawalsOk,
-      consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, -, settled, _, _, _, _, exited, _, _, _, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩ | ⟨-, pq, applied⟩
   · exact .inl rfl
-  -- The requests keep the payments, and the payment of the parent empties at most one.
-  have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
-  have kept := (builderRequests_paymentFields buildersOk exitsOk).2.1.trans frame.payments
-  change paymentAt exited gloas position = _ ∨ paymentAt exited gloas position = _
-  rw [show paymentAt exited gloas position = paymentAt settled gloas position by
-    simp only [paymentAt, kept]]
-  exact paymentAt_settleParentPayment settledOk position
+  · -- The requests keep the payments, and the payment of the parent empties at most one.
+    have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
+    have kept := (builderRequests_paymentFields buildersOk exitsOk).2.1.trans frame.payments
+    change paymentAt exited gloas position = _ ∨ paymentAt exited gloas position = _
+    rw [show paymentAt exited gloas position = paymentAt settled gloas position by
+      simp only [paymentAt, kept]]
+    exact paymentAt_settleParentPayment settledOk position
+  · -- From PQ the preregistrations and the voluntary exits keep the payments too.
+    obtain ⟨settled, _, _, _, _, exited, preregistered, requested, _, settledOk, depositsOk,
+      withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk, requestedOk, -,
+      rfl⟩ := applyParentExecutionPayload_ok_of_pq pq applied
+    have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
+    have kept := (builderRequests_paymentFields buildersOk exitsOk).2.1.trans frame.payments
+    have pqFrame := (BuilderFrame.foldlM
+      (fun _ _ _ ok => builderFrame_processValidatorPreregistrationRequest ok)
+      preregisteredOk).trans
+      (BuilderFrame.foldlM (fun _ _ _ ok => builderFrame_processVoluntaryExitRequest ok)
+        requestedOk)
+    change paymentAt requested gloas position = _ ∨ paymentAt requested gloas position = _
+    rw [show paymentAt requested gloas position = paymentAt settled gloas position by
+      simp only [paymentAt, pqFrame.payments, kept]]
+    exact paymentAt_settleParentPayment settledOk position
 
 /-- Weighing a payment adds weight only to a payment with an amount, and keeps each amount. -/
 private theorem WeightedPaymentsFunded.recordPaymentWeight {gloas : .glamsterdam ≤ fork}
@@ -156,6 +182,17 @@ theorem WeightedPaymentsFunded.upgradeToHeze {pre : BeaconState preset .glamster
     (computed : upgradeToHeze config pre = .ok post) :
     WeightedPaymentsFunded post (by decide) := by
   obtain rfl := upgradeToHeze_ok_iff.mp computed
+  exact holds
+
+/-- The upgrade to PQ keeps an amount for each payment with weight. -/
+theorem WeightedPaymentsFunded.upgradeToPq {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (holds : WeightedPaymentsFunded pre (by decide))
+    (computed : upgradeToPq config pre = .ok post) :
+    WeightedPaymentsFunded post (by decide) := by
+  -- The upgrade keeps the pending payments.
+  obtain ⟨-, -, -, payments, -, -⟩ := upgradeToPq_builderFields computed
+  unfold WeightedPaymentsFunded paymentAt at *
+  rw [payments]
   exact holds
 
 /-- From Gloas, one slot keeps an amount for each payment with weight.
@@ -229,6 +266,17 @@ theorem GenesisFirstHalfEmpty.upgradeToHeze {pre : BeaconState preset .glamsterd
     (computed : upgradeToHeze config pre = .ok post) :
     GenesisFirstHalfEmpty post (by decide) := by
   obtain rfl := upgradeToHeze_ok_iff.mp computed
+  exact holds
+
+/-- The upgrade to PQ keeps the first half of the genesis window empty. -/
+theorem GenesisFirstHalfEmpty.upgradeToPq {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (holds : GenesisFirstHalfEmpty pre (by decide))
+    (computed : upgradeToPq config pre = .ok post) :
+    GenesisFirstHalfEmpty post (by decide) := by
+  -- The upgrade keeps the slot, so the epoch, and the pending payments.
+  obtain ⟨slot, -, -, payments, -, -⟩ := upgradeToPq_builderFields computed
+  unfold GenesisFirstHalfEmpty paymentAt at *
+  simp only [getCurrentEpoch, slot, payments]
   exact holds
 
 /-- From Gloas, one slot keeps the first half of the genesis window empty.

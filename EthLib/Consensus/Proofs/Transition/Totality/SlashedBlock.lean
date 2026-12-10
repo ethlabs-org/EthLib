@@ -13,6 +13,8 @@ import EthLib.Consensus.Proofs.Transition.EpochPending
 import EthLib.Consensus.Proofs.Transition.Invariants
 import EthLib.Consensus.Proofs.Transition.Operations
 import EthLib.Consensus.Proofs.Transition.ParentPayload
+import EthLib.Consensus.Proofs.Transition.PqDeposits
+import EthLib.Consensus.Proofs.Transition.PqRegistrations
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.Withdrawals
@@ -107,10 +109,19 @@ private theorem same_withdrawalRequest {s t : BeaconState preset fork}
   · exact slashings_initiateValidatorExit exited
   · exact same_partialWithdrawal withdrawn
 
+/-- From PQ, an exit request keeps the state or starts an exit. -/
+private theorem same_voluntaryExitRequest {s t : BeaconState preset fork} {pq : .pq ≤ fork}
+    {request : VoluntaryExitRequest}
+    (ok : processVoluntaryExitRequest config s pq request = .ok t) :
+    t.slashings = s.slashings := by
+  rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
+  · rfl
+  · exact slashings_initiateValidatorExit exited
+
 private theorem same_depositRequest {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : DepositRequest}
     (ok : processDepositRequest s electra request = .ok t) : t.slashings = s.slashings := by
-  obtain ⟨-, -, -, _, _, rfl⟩ := processDepositRequest_ok ok
+  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields ok
   rfl
 
 private theorem same_excess {s t : BeaconState preset fork}
@@ -122,7 +133,9 @@ private theorem same_excess {s t : BeaconState preset fork}
 private theorem same_compounding {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {index : ValidatorIndex}
     (ok : switchToCompoundingValidator s electra index = .ok t) : t.slashings = s.slashings := by
-  obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps ok
+  rcases switchToCompoundingValidator_run_or_credentials ok with
+      ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
+  case inr => exact same_setValidator rWrite
   exact (same_excess run.queuedOk).trans (same_setValidator run.switchedOk)
 
 private theorem same_queueConsolidation {s t : BeaconState preset fork} {electra : .pectra ≤ fork}
@@ -173,22 +186,51 @@ private theorem same_parentPayload {s t : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks s gloas body = .ok t) :
     t.slashings = s.slashings := by
+  -- The requests from the payment of the builder to the builder exits, common to both forms.
+  have common {settled deposited withdrawn consolidated builderDeposited exited :
+      BeaconState preset fork} {requests : ExecutionRequests preset fork}
+      (settledOk : settleParentPayment s gloas = .ok settled)
+      (depositsOk : requests.deposits.data.toList.foldlM
+        (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited)
+      (withdrawalsOk : requests.withdrawals.data.toList.foldlM
+        (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
+        .ok withdrawn)
+      (consolidationsOk : requests.consolidations.data.toList.foldlM
+        (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
+        .ok consolidated)
+      (buildersOk : (requests.builderDeposits gloas).data.toList.foldlM
+        (processBuilderDepositRequest config checks · gloas ·) consolidated = .ok builderDeposited)
+      (exitsOk : (requests.builderExits gloas).data.toList.foldlM
+        (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited) :
+      exited.slashings = s.slashings := by
+    have settledSame : settled.slashings = s.slashings := by
+      rw [settleParentPayment_eq settledOk]
+    have builders := same_foldlM (fun _ _ _ ok => by
+      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq ok
+      rfl) buildersOk
+    have exits := same_foldlM (fun _ _ _ ok => by
+      obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
+      rfl) exitsOk
+    exact exits.trans <| builders.trans <|
+      (same_foldlM (fun _ _ _ => same_consolidationRequest) consolidationsOk).trans <|
+      (same_foldlM (fun _ _ _ => same_withdrawalRequest) withdrawalsOk).trans <|
+      (same_foldlM (fun _ _ _ => same_depositRequest) depositsOk).trans settledSame
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, -, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, -, -, rfl⟩ | ⟨-, pq, applied⟩
   · rfl
-  have settledSame : settled.slashings = s.slashings := by
-    rw [settleParentPayment_eq settledOk]
-  have builders := same_foldlM (fun _ _ _ ok => by
-    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq ok
-    rfl) buildersOk
-  have exits := same_foldlM (fun _ _ _ ok => by
-    obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
-    rfl) exitsOk
-  exact exits.trans <| builders.trans <|
-    (same_foldlM (fun _ _ _ => same_consolidationRequest) consolidationsOk).trans <|
-    (same_foldlM (fun _ _ _ => same_withdrawalRequest) withdrawalsOk).trans <|
-    (same_foldlM (fun _ _ _ => same_depositRequest) depositsOk).trans settledSame
+  · have same := common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
+    exact same
+  · obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, preregisteredOk, requestedOk, -, rfl⟩ :=
+      applyParentExecutionPayload_ok_of_pq pq applied
+    -- From PQ the preregistrations write their own list, then the exit requests run.
+    have preregistered := same_foldlM (fun _ _ _ ok => by
+      obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
+      rfl) preregisteredOk
+    have same := common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
+    have requested := same_foldlM (fun _ _ _ => same_voluntaryExitRequest) requestedOk
+    exact requested.trans (preregistered.trans same)
 
 private theorem same_add {s t : BeaconState preset fork} {key : Cryptography.Bls.BLSPubkey}
     {credentials : Bytes32} {amount : Gwei}
@@ -212,11 +254,14 @@ private theorem same_deposit {s t : BeaconState preset fork} {before : fork < .h
   · rfl
   · have kept := same_add added
     exact kept
-  · rcases applyPendingDeposit_cases pending with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  · rcases applyPendingDeposit_cases pending with rfl | ⟨_, raised⟩ |
+      ⟨_, _, added, rfl | ⟨_, _, -, rfl⟩⟩
     · rfl
     · have kept := same_increase raised
       exact kept
-    · have kept := same_add added
+    -- A registration writes only the registrations.
+    all_goals
+      have kept := same_add added
       exact kept
 
 private theorem same_attestation {s t : BeaconState preset fork}
@@ -460,7 +505,7 @@ private theorem Lowers.slash {count : Nat} {a b : BeaconState preset fork} {i : 
   exact potential_slash found fresh ok
 
 private theorem Lowers.proposerSlashing {count : Nat} {a b : BeaconState preset fork}
-    {slashing : ProposerSlashing}
+    {slashing : ProposerSlashing fork}
     (ok : processProposerSlashing config checks a slashing = .ok b) : Lowers count a b := by
   obtain ⟨run, -⟩ := processProposerSlashing_steps ok
   exact Lowers.slash run.proposerOk run.slashable (slashValidator_of_processProposerSlashing ok)
@@ -586,9 +631,9 @@ def blockSlashingCount (body : BeaconBlockBody preset fork) : Nat :=
 
 section Counted
 
-/-- Each effective balance is at most the largest cap. -/
+/-- Each effective balance is at most the largest one read at the fork. -/
 private def Bounded (state : BeaconState preset fork) : Prop :=
-  ∀ j, effectiveAt ⟨fork, state⟩ j ≤ preset.largestEffectiveBalance
+  ∀ j, effectiveAt ⟨fork, state⟩ j ≤ preset.largestEffectiveBalanceAt fork
 
 private theorem Bounded.of_capped {state : BeaconState preset fork}
     (capped : EffectiveBalancesCapped state) : Bounded state := by
@@ -600,7 +645,7 @@ private theorem Bounded.of_capped {state : BeaconState preset fork}
     simp only [Option.map_some, Option.getD_some]
     have within := capped validator (Array.mem_of_getElem? read)
     exact (UInt64.le_iff_toNat_le.mp within).trans
-      (withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork validator)
+      (capBoundAt_le_largestEffectiveBalanceAt preset fork validator)
 
 /-- A step that keeps the earlier effective balances and adds no validator keeps the bound. -/
 private theorem Bounded.of_kept {a b : BeaconState preset fork} (bounded : Bounded a)
@@ -632,19 +677,21 @@ private theorem foldlM_counted {α β ε : Type} {step : β → α → Except ε
 private theorem Bounded.slash {a b : BeaconState preset fork} {i : ValidatorIndex}
     {whistleblower : Option ValidatorIndex} (ok : slashValidator config a i whistleblower = .ok b)
     (bounded : Bounded a) :
-    Bounded b ∧ slashedBalanceSum b ≤ slashedBalanceSum a + 1 * preset.largestEffectiveBalance :=
+    Bounded b ∧
+      slashedBalanceSum b ≤ slashedBalanceSum a + 1 * preset.largestEffectiveBalanceAt fork :=
   ⟨bounded.of_kept (effectiveKept_slash ok) (Nat.le_of_eq (sameSizes_slashValidator ok).1),
     (slashedBalanceSum_slash ok).trans
       (Nat.add_le_add_left ((bounded _).trans (Nat.le_of_eq (Nat.one_mul _).symm)) _)⟩
 
 private theorem Bounded.proposerSlashing {a b : BeaconState preset fork}
-    {slashing : ProposerSlashing}
+    {slashing : ProposerSlashing fork}
     (ok : processProposerSlashing config checks a slashing = .ok b) (bounded : Bounded a) :
-    Bounded b ∧ slashedBalanceSum b ≤ slashedBalanceSum a + 1 * preset.largestEffectiveBalance := by
+    Bounded b ∧
+      slashedBalanceSum b ≤ slashedBalanceSum a + 1 * preset.largestEffectiveBalanceAt fork := by
   have slashed := slashValidator_of_processProposerSlashing ok
   exact Bounded.slash slashed bounded
 
-/-- An attester slashing raises the slashed balances by at most the largest cap per signer.
+/-- An attester slashing raises the slashed balances by at most the fork's largest cap per signer.
 
 The signers are those of its first attestation.
 
@@ -653,10 +700,10 @@ private theorem Bounded.attesterSlashing {a b : BeaconState preset fork}
     {slashing : AttesterSlashing preset fork}
     (ok : processAttesterSlashing config checks a slashing = .ok b) (bounded : Bounded a) :
     Bounded b ∧ slashedBalanceSum b ≤ slashedBalanceSum a +
-      slashing.attestation1.attestingIndices.data.size * preset.largestEffectiveBalance := by
+      slashing.attestation1.attestingIndices.data.size * preset.largestEffectiveBalanceAt fork := by
   have folded := foldlM_slashIfSlashable_of_processAttesterSlashing ok
   have counted := foldlM_counted (fun step : BeaconState preset fork × Bool => Bounded step.1)
-    (fun step => slashedBalanceSum step.1) (fun _ => 1) preset.largestEffectiveBalance
+    (fun step => slashedBalanceSum step.1) (fun _ => 1) (preset.largestEffectiveBalanceAt fork)
     (fun step _ _ ok before => by
       obtain ⟨middle, slashedAny⟩ := step
       obtain ⟨run, rfl⟩ := slashIfSlashable_steps ok
@@ -670,7 +717,7 @@ private theorem Bounded.attesterSlashing {a b : BeaconState preset fork}
 
 /-- The proposer slashings of a body, then a list of attester slashings, keep the bound.
 
-They raise the slashed balances by at most the largest cap for each name that they count. -/
+They raise the slashed balances by at most the fork's largest cap for each name that they count. -/
 private theorem counted_slashings {body : BeaconBlockBody preset fork}
     {attesters : List (AttesterSlashing preset fork)} {a proposed b : BeaconState preset fork}
     (proposersOk : body.proposerSlashings.data.toList.foldlM
@@ -680,13 +727,13 @@ private theorem counted_slashings {body : BeaconBlockBody preset fork}
     Bounded b ∧ slashedBalanceSum b ≤ slashedBalanceSum a +
       (body.proposerSlashings.data.size + (attesters.map fun slashing =>
         slashing.attestation1.attestingIndices.data.size).sum) *
-        preset.largestEffectiveBalance := by
+        preset.largestEffectiveBalanceAt fork := by
   obtain ⟨boundedProposed, proposed⟩ := foldlM_counted Bounded slashedBalanceSum
-    (fun _ => 1) preset.largestEffectiveBalance
+    (fun _ => 1) (preset.largestEffectiveBalanceAt fork)
     (fun _ _ _ ok => Bounded.proposerSlashing ok) proposersOk bounded
   obtain ⟨boundedAttested, attested⟩ := foldlM_counted Bounded slashedBalanceSum
     (fun slashing => slashing.attestation1.attestingIndices.data.size)
-    preset.largestEffectiveBalance
+    (preset.largestEffectiveBalanceAt fork)
     (fun _ _ _ ok => Bounded.attesterSlashing ok) attestersOk boundedProposed
   simp only [List.map_const', List.sum_replicate, Nat.nsmul_eq_mul, Nat.mul_one,
     Array.length_toList] at proposed
@@ -696,7 +743,7 @@ private theorem counted_slashings {body : BeaconBlockBody preset fork}
 
 end Counted
 
-/-- A block raises the slashed balances by at most the largest cap per validator its slashings name.
+/-- A block raises the slashed balances by at most the fork's largest cap per name it slashes.
 
 The effective balances before it must be within their caps. -/
 theorem processBlock_slashedBalanceSum_le_count {engine : ExecutionEngine preset fork}
@@ -704,7 +751,8 @@ theorem processBlock_slashedBalanceSum_le_count {engine : ExecutionEngine preset
     (capped : EffectiveBalancesCapped state)
     (computed : processBlock config checks engine state block = .ok after) :
     slashedBalanceSum after ≤
-      slashedBalanceSum state + blockSlashingCount block.body * preset.largestEffectiveBalance := by
+      slashedBalanceSum state +
+        blockSlashingCount block.body * preset.largestEffectiveBalanceAt fork := by
   obtain ⟨_, _, _, head, sized, proposersOk, slashingsOk, later⟩ := processBlock_slashings computed
   have bounded := (Bounded.of_capped capped).of_kept head.2.1 (Nat.le_of_eq sized)
   have attested := (counted_slashings proposersOk slashingsOk bounded).2
@@ -727,7 +775,7 @@ theorem slashingTurn_slashed_le {engine : ExecutionEngine preset fork}
     --
     -- Each effective balance from before the block is kept.
     turn.validators.data.size = state.validators.data.size ∧ EffectiveKept state turn ∧
-      -- The slashed balances are at most those before the block plus one largest cap per name.
+      -- The slashed balances are at most those before the block plus one fork cap per name.
       --
       -- The names are those of the slashings before the turn.
       slashedBalanceSum turn ≤ slashedBalanceSum state +
@@ -736,7 +784,7 @@ theorem slashingTurn_slashed_le {engine : ExecutionEngine preset fork}
           -- An attester slashing counts each index of its first attestation, with repeats.
           ((block.body.attesterSlashings.data.toList.take j).map fun slashing =>
             slashing.attestation1.attestingIndices.data.size).sum) *
-          preset.largestEffectiveBalance := by
+          preset.largestEffectiveBalanceAt fork := by
   obtain ⟨input, proposed, started, proposersOk, attestersOk⟩ := turned
   rw [← Array.foldlM_toList] at proposersOk
   obtain ⟨head, sized⟩ := Kept.operationsInput started
