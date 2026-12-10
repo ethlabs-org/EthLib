@@ -8,11 +8,12 @@ These cases pin rules of the PQ specification that its released vectors do not c
 `general/pq/xmss/verify/` pins the reserved leaves of `xmss_verify`.
 A leaf below `XMSS_RESERVED_LEAVES` = 2^15 = 32,768 signs only the messages of system contracts, so no signature at such a leaf is accepted.
 
-- `verify_leaf_0` and `verify_leaf_32767` hold valid signatures at reserved leaves, and the output is `false`.
+- `verify_leaf_32256` and `verify_leaf_32767` hold valid signatures at reserved leaves, and the output is `false`.
 - `verify_leaf_32768` holds a valid signature at the first leaf that is not reserved, and the output is `true`.
 - `verify_leaf_32768_wrong_message` holds the same signature over another message, and the output is `false`, so at that leaf the signature still decides.
 
-Each `data.yaml` has an `input` with a 32-byte `pubkey`, a 32-byte `message` and a 2404-byte `signature`, in hex, and the boolean `output` of `xmss_verify`.
+Each `data.yaml` holds a 36-byte `pubkey`, a 36-byte `message` and a 1894-byte `signature` in hex.
+It also holds the boolean `output` of `xmss_verify`.
 The leaf of a signature is its first four bytes, little-endian.
 
 `minimal/pq/epoch_processing/pending_consolidations/handing_over_target/` pins the gate of `increase_frozen_effective_balance`.
@@ -59,7 +60,8 @@ The consolidation case builds the state of `test_consolidation_into_handing_over
 
 - Repository: [`ethlabs-org/consensus-specs`](https://github.com/ethlabs-org/consensus-specs)
 - Branch: `pq-fast/gloas-min`
-- Commit: `51e7fd76f50406779d2254cd7d900b37867af47f`
+- Commit: `32f1f010f73fde5ac5cfa3e983828cf42fb2fc35`
+- leanXMSS: `py-lean-pq` `0.23.0b3`, a beta that uses pruned keys in these tests.
 
 In a checkout of that commit, link the generator in as a test package, build the specification and run the tests.
 Below, `$ETHLIB` is the root of an EthLib checkout and `$OUT` an empty directory.
