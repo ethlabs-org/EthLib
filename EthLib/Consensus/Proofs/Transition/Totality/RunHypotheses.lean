@@ -388,7 +388,7 @@ theorem EpochDraws.drawsEnd {state : BeaconState preset fork} (fits : DrawFits p
     obtain ⟨validator, member, active, unslashed, atCap⟩ :=
       draws.proposers ⟨fulu, Nat.lt_of_not_le pq⟩ synced ran
     exact ProposersDrawEnd.of_atCap fits capped
-      ⟨validator, member, active, unslashed, fun late => absurd late pq, atCap⟩ few
+      ⟨validator, member, active, unslashed, atCap⟩ few
   ptc gloas moved ran capped few room := by
     by_cases pq : .pq ≤ fork
     · exact draws.ptcPq pq moved ran
@@ -421,7 +421,7 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
         -- Before PQ, activity at the fork is plain activity.
         exact ⟨validator, member,
           (by rw [isActiveValidatorAtFork_before_pq (by decide)]; exact active),
-          fun gloas => absurd gloas (by decide), fun pq => absurd pq (by decide), atCap⟩)
+          fun gloas => absurd gloas (by decide), atCap⟩)
       few
   | fusaka =>
     exact fun offset le capped few room =>
@@ -633,8 +633,7 @@ theorem runHypotheses_of_quiet {state : BeaconState preset .phase0} {count : Nat
       fun during => absurd during.1 (by decide : ¬ Fork.fusaka ≤ .phase0),
       fun pq => absurd pq (by decide : ¬ Fork.pq ≤ .phase0),
       fun during => absurd during.1 (by decide : ¬ Fork.glamsterdam ≤ .phase0),
-      fun pq => absurd pq (by decide : ¬ Fork.pq ≤ .phase0),
-      fun gloas => absurd gloas (by decide : ¬ Fork.glamsterdam ≤ .phase0)⟩, ?_⟩
+      fun pq => absurd pq (by decide : ¬ Fork.pq ≤ .phase0)⟩, ?_⟩
     intro advanced advancedOk upgrading passes due
     have slot : advanced.slot.toNat = ended.slot.toNat + 1 := advanceSlot_slot advancedOk
     have notDue : upgradeDue config (⟨.phase0, advanced⟩ : ForkedBeaconState preset) = false :=
