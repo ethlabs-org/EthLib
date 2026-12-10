@@ -30,7 +30,7 @@ theorem Run.retired_validator {x y : ForkedBeaconState preset}
     (after : y.state.validators.data[i]? = some w) (exited : v.exitEpoch ≤ getCurrentEpoch x.state)
     (clean : v.slashed = false) (withdrawn : v.withdrawableEpoch ≤ getCurrentEpoch x.state) :
     w.slashed = false ∧ w.exitEpoch = v.exitEpoch ∧ w.withdrawableEpoch = v.withdrawableEpoch :=
-  (CapStep.run run caps (fun _ => caps.slots) registered).1.retired delay i v w before after
+  (CapStep.run run caps registered).1.retired delay i v w before after
     exited clean withdrawn
 
 /-- A block keeps the exit and withdrawal epochs of an unslashed retired validator. -/

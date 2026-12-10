@@ -175,7 +175,7 @@ theorem run_slashed_exit_assigned {g x : ForkedBeaconState preset}
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (i : Nat) (w : Validator) (found : x.state.validators.data[i]? = some w)
     (slashed : w.slashed = true) : w.exitEpoch ≠ FAR_FUTURE_EPOCH := by
-  have kept := (CapStep.run_of_genesis run genesis caps (fun _ => caps.slots)).1
+  have kept := (CapStep.run_of_genesis run genesis caps).1
   obtain ⟨_, _, _, _, initialized⟩ := genesis
   have clean := initializeBeaconStateFromEth1_unslashed initialized
   by_cases inside : i < g.state.validators.data.size
@@ -525,7 +525,7 @@ private theorem Step.slashedActivated {a b : ForkedBeaconState preset}
     (eligible : ∀ heze : .hegota ≤ a.fork, a.fork < .pq →
       RegisteredValidatorsEligible a.state heze) :
     SlashedActivated b.state := by
-  have capped := (CapStep.run (Run.nil.snoc step) caps (fun _ => caps.slots) fun _ => eligible).1
+  have capped := (CapStep.run (Run.nil.snoc step) caps fun _ => eligible).1
   intro i w after slashed
   cases flag : (slashedFlagAt a.state i).getD false with
   | false =>
@@ -599,7 +599,7 @@ theorem Run.newly_slashed_initial_exited_unwithdrawable {x y : ForkedBeaconState
     getCurrentEpoch x.state < v.withdrawableEpoch := by
   apply UInt64.not_le.mp
   intro withdrawn
-  have flag := ((CapStep.run run caps (fun _ => caps.slots) registered).1.retired delay
+  have flag := ((CapStep.run run caps registered).1.retired delay
     i v w before after exited unslashed withdrawn).1
   simp [slashed] at flag
 
@@ -621,7 +621,7 @@ theorem Run.newly_slashed_withdrawableEpoch_of_caps {x y : ForkedBeaconState pre
     w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
       (getCurrentEpoch x.state).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat ≤
         w.withdrawableEpoch.toNat :=
-  ((CapStep.run run caps (fun _ => caps.slots) registered).1.withdrawal i v w before after).2
+  ((CapStep.run run caps registered).1.withdrawal i v w before after).2
     delay unslashed slashed
 
 /-- `Run.newly_slashed_withdrawableEpoch_of_caps`, with the registrations from `start`.
@@ -706,7 +706,7 @@ theorem Run.slashed_withdrawableEpoch_mono_epoch_of_assigned
     obtain ⟨_, rfl⟩ := processSlot_ok cached
     exact CapStep.data
   have span :=
-    ((CapStep.run run caps (fun _ => caps.slots) registered).1.trans cacheStep).trans
+    ((CapStep.run run caps registered).1.trans cacheStep).trans
       (CapStep.epochTrace trace)
   obtain ⟨flag, exit, same⟩ := (span.withdrawal i v w before after).1 slashed assigned
   exact ⟨flag, exit, by rw [same]; exact UInt64.le_refl _⟩
@@ -749,7 +749,7 @@ theorem Run.slashed_withdrawable_eq_of_assigned {x y : ForkedBeaconState preset}
     (slashed : v.slashed = true) (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     w.slashed = true ∧ w.withdrawableEpoch = v.withdrawableEpoch := by
   obtain ⟨flag, -, same⟩ :=
-    ((CapStep.run run caps (fun _ => caps.slots) registered).1.withdrawal i v w
+    ((CapStep.run run caps registered).1.withdrawal i v w
       before after).1 slashed assigned
   exact ⟨flag, same⟩
 
