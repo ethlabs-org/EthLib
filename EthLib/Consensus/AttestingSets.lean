@@ -21,7 +21,7 @@ The effective balance that enters stays within the entry budget.
 
 The budget is `get_core_entry_churn_limit` per epoch, plus what the leaving core validators held.
 
-During an inactivity leak no validator enters.
+During an inactivity leak no validator enters unless the retained core is empty.
 
 The orbit is `ORBIT_SIZE` of the other candidates, drawn uniformly.
 
@@ -180,8 +180,8 @@ def updateCore (config : Config) (state : BeaconState preset fork) (pq : .pq ≤
   let left := (previous.data.toList.filter (!core.contains ·)).eraseDups
   let departed ← left.foldlM (fun sum index => do
     liftArith (addChecked sum (← effectiveBalanceAt state index))) 0
-  -- No entrants while finality is stalled.
-  if ← inInactivityLeak state then
+  -- Ring PQ `update_core` at `bc90a2e25` lets entrants refill an empty core during a leak.
+  if (← inInactivityLeak state) && !core.isEmpty then
     let kept ← liftArith (addChecked (state.coreEntryBalance pq) departed)
     -- Since spec 56c37e91b the leak banks at most one seat's worth.
     let kept := min kept preset.MAX_EFFECTIVE_BALANCE_PQ

@@ -211,6 +211,8 @@ def pqAttestingSetUpdate (root : System.FilePath) : IO Tally := do
   let mut tally : Tally := {}
   let dir := root / "tests/consensus/pq/minimal/pq/epoch_processing/attesting_set_update"
   for case in ← caseDirs dir do
+    -- The spec's compressed cases run in `pqReftests`.
+    if case.fileName == some "pyspec_tests" then continue
     let pre ← IO.FS.readBinFile (case / "pre.ssz")
     let post ← IO.FS.readBinFile (case / "post.ssz")
     let yaml ← IO.FS.readFile (case / "config.yaml")
@@ -281,15 +283,15 @@ def snappyFile (path : System.FilePath) : IO (Option ByteArray) := do
   if !(← path.pathExists) then return none
   return (Networking.Snappy.decompress (← IO.FS.readBinFile path)).toOption
 
-/-- A configuration with the values that a reference test's `config.yaml` overrides.
-
-The PQ ring cases override the attesting set sizes and two delays. -/
+/-- A configuration with the values that a reference test's `config.yaml` overrides. -/
 def pqReftestConfig (base : Consensus.Config) (yaml : String) : Consensus.Config :=
   let get (key : String) (old : UInt64) : UInt64 :=
     ((field yaml key).bind String.toNat?).map (·.toUInt64) |>.getD old
   { base with
     CORE_SIZE := get "CORE_SIZE" base.CORE_SIZE
     ORBIT_SIZE := get "ORBIT_SIZE" base.ORBIT_SIZE
+    CONSOLIDATION_CHURN_LIMIT_QUOTIENT :=
+      get "CONSOLIDATION_CHURN_LIMIT_QUOTIENT" base.CONSOLIDATION_CHURN_LIMIT_QUOTIENT
     MIN_VALIDATOR_WITHDRAWABILITY_DELAY :=
       get "MIN_VALIDATOR_WITHDRAWABILITY_DELAY" base.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
     SHARD_COMMITTEE_PERIOD := get "SHARD_COMMITTEE_PERIOD" base.SHARD_COMMITTEE_PERIOD }
@@ -323,7 +325,7 @@ def pqReftestStep (runner handler : String) (case : System.FilePath) (yaml : Str
     return (Consensus.Exports.runEpochStep config handler state).toOption.bind encode
   | _ => return none
 
-/-- The reference tests of pq-fast/gloas-min-ring-v2 d1489dc92 that the existing steps run.
+/-- The reference tests of pq-fast/gloas-min-ring at `bc90a2e25`.
 
 Each case holds the state before a step, its input and, when the step succeeds, the state after.
 

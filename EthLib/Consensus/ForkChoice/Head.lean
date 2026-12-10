@@ -223,6 +223,9 @@ The next epoch is computed first, and its overflow is an error.
 def getForkChoiceIndices (state : BeaconState preset fork) (pq : .pq ≤ fork) :
     Except ForkChoiceError (List ValidatorIndex) := do
   let epoch := getCurrentEpoch state
+  -- Ring PQ `get_fork_choice_indices` at `bc90a2e25` ignores orbits until justification catches up.
+  if store.justifiedCheckpoint.epoch < config.PQ_FORK_EPOCH then
+    return (← (getAttestingSet state pq epoch).mapError .accessor).core.data.toList
   -- `Epoch(epoch + 1)` is a `uint64`, so the successor is checked once, before the comparison.
   let nextEpoch ← (addChecked epoch 1).mapError .arith
   if nextEpoch < (← store.getCurrentStoreEpoch config) then

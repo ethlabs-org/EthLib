@@ -3514,3 +3514,17 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
   - Every other step keeps each set that it reads.
 - `AttestingSetUpdateTotal` and `AttestingSetsSized` elaborate. The import root `EthLib.Consensus.Proofs` is **unbuilt on pq-ring 9fd41f501**: LeakFloor, StakeMovement, MarginFall, ConfirmedCalls, HonestProposalHead and SeatDebits block it.
 - Form: #14, 7581124130.
+
+## The ring counts core stake for justification
+
+Ring spec `bc90a2e25` counts only the core of each target's epoch toward justification.
+It compares both votes with the current epoch's core balance, floored at one effective balance increment.
+Weak subjectivity and the fast confirmation rule's estimate of justification also use core stake.
+Committees and rewards still include the orbit.
+
+A core that empties during a leak can take entrants within its budget.
+Before justification reaches PQ, fork choice counts only the core of the justified state.
+PQ puts attestations on subnet zero and leaves the wire width of `Attnets` unchanged.
+
+The [r991 form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7586125824) covers these rules.
+The existing theorem statements are unchanged on this mirror checkpoint.

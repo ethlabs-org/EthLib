@@ -55,13 +55,13 @@ imports = ["eth_consensus_specs"]
 
 [generators."pq pyspec, EthLib scenarios"]
 computes = "the PQ Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest on test functions that EthLib wrote, with XMSS in py-lean-pq"
-version = "ethlabs-org/consensus-specs pq-fast/gloas-min-ring-v2 f90eeb4c2, py-lean-pq 0.23.0b3, with the libraries of its uv.lock"
+version = "ethlabs-org/consensus-specs pq-fast/gloas-min-ring bc90a2e25, py-lean-pq 0.23.0b3, with the libraries of its uv.lock"
 source = "tests/consensus/pq/README.md"
 imports = ["eth_consensus_specs"]
 
 [generators."pq pyspec reftests"]
 computes = "the PQ Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest with --reftests on its own PQ tests, with XMSS in py-lean-pq"
-version = "ethlabs-org/consensus-specs pq-fast/gloas-min-ring-v2 f90eeb4c2, py-lean-pq 0.23.0b3, with the libraries of its uv.lock"
+version = "ethlabs-org/consensus-specs pq-fast/gloas-min-ring bc90a2e25, py-lean-pq 0.23.0b3, with the libraries of its uv.lock"
 source = "tests/consensus/pq/README.md"
 
 [generators."pyspec v1.7.0-alpha.12"]
@@ -320,7 +320,7 @@ cases = ["minimal/**"]
 generator = "pyspec v1.7.0-beta.5, EthLib scenarios"
 
 [[directories."tests/consensus/pq"]]
-cases = ["general/**", "minimal/pq/epoch_processing/attesting_set_update/**", "minimal/pq/operations/withdrawals/builder_*/**", "minimal/pq/signatures/**"]
+cases = ["general/**", "minimal/pq/epoch_processing/attesting_set_update/*/*.ssz", "minimal/pq/epoch_processing/attesting_set_update/*/config.yaml", "minimal/pq/operations/withdrawals/builder_*/**", "minimal/pq/signatures/**"]
 generator = "pq pyspec, EthLib scenarios"
 
 [[directories."tests/consensus/pq"]]

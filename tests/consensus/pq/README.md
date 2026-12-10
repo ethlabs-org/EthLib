@@ -51,7 +51,7 @@ Each case holds the PQ `BeaconState` of the minimal preset in `pre.ssz`, the sig
   The cases signed at the reserved leaf 0, or with the key of validator 1, give `false`.
   The fork version comes from the schedule of the tests, which puts every fork at epoch 0.
 
-`minimal/pq/<runner>/<handler>/pyspec_tests/` holds seven reference tests in `ssz_snappy` encoding.
+`minimal/pq/<runner>/<handler>/pyspec_tests/` holds ten reference tests in `ssz_snappy` encoding.
 The family `pq-reftests` runs them.
 Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.ssz_snappy`; `config.yaml` gives the configuration of the test.
 
@@ -59,6 +59,8 @@ Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.s
   The request leaves the state unchanged when the validator already compounds.
 - `operations`: `withdrawals/merged_target_swept_to_stored_cap`, `proposer_slashing/slash_proposer_outside_attesting_set` and `invalid_proposer_outside_attesting_set_unsigned_header`.
 - `epoch_processing`: `proposer_lookahead/proposers_exclude_slashed`.
+- `epoch_processing`: `attesting_set_update/leak_refills_emptied_core` exercises budgeted entry when a leak leaves the core empty.
+- `epoch_processing`: `justification_and_finalization/orbit_target_votes_do_not_justify` and `core_justifies_without_orbit` distinguish core from full attesting set stake.
 - `fork`: `fork/fork_restarts_exit_queue_carries_consolidation_queue` and `fork_post_upgrade_consolidation_not_swept_while_queued`, which pin the consolidation queue that the upgrade carries.
 
 The fork-choice tests of `fork_choice/test_upgrade.py` and the two unit tests of `unittests/test_fork_choice_upgrade.py` cross the upgrade or are unit tests, so they are not kept here.
@@ -72,8 +74,8 @@ The first leak test gives two cases, the update during the leak and the one afte
 The withdrawal cases follow `test_builder_withdrawable_with_queue_longer_than_a_payload_is_not_overpaid` in `test/pq/unittests/test_exited_builder_withdrawals.py`, one case per call.
 
 - Repository: [`ethlabs-org/consensus-specs`](https://github.com/ethlabs-org/consensus-specs)
-- Branch: `pq-fast/gloas-min-ring-v2`
-- Commit: `f90eeb4c2df145e83f3a1eba5ed2a069cece2c55`
+- Branch: `pq-fast/gloas-min-ring`
+- Commit: `bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590`
 - leanXMSS: `py-lean-pq` `0.23.0b3`, a beta that uses pruned keys in these tests.
 
 In a checkout of that commit, link the generator in as a test package, build the specification and run the tests.
@@ -93,7 +95,7 @@ The reference tests come from the same checkout, with `make build` done:
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal --fork=pq \
-  --reftests --reftests-output="$REF" -k "<the seven case names>" \
+  --reftests --reftests-output="$REF" -k "<the ten case names>" \
   tests/core/pyspec/eth_consensus_specs/test/pq
 ```
 

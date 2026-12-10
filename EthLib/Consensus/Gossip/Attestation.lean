@@ -350,10 +350,8 @@ def validateSingleAttestationPq (config : Config) (checks : SignatureChecks) (se
   -- REJECT unless the committee index is below the committee count per slot of the target epoch.
   let committees ← (getCommitteeCountPerSlotChecked state data.target.epoch).mapError .accessor
   (rejectUnless (index < committees) "committee index out of range").andThenM fun _ => do
-  -- REJECT unless the subnet of the topic is that of the committee at the slot of the vote.
-  let subnet ← (computeSubnetForAttestation preset config committees data.slot index).mapError
-    SubnetError.toForkChoice
-  (rejectUnless (subnet == subnetId) "attestation is for wrong subnet").andThenM fun _ => do
+  -- Ring PQ `compute_subnet_for_attestation` at `bc90a2e25` always gives subnet zero.
+  (rejectUnless (subnetId == 0) "attestation is for wrong subnet").andThenM fun _ => do
   -- REJECT unless the attester is a member of the committee.
   let committee ← (getBeaconCommittee state data.slot index).mapError .accessor
   (rejectUnless (committee.contains attestation.attesterIndex)

@@ -2,7 +2,9 @@ module
 
 public import EthLib.Base.Fork
 public import EthLib.Consensus.Config
+public import EthLib.Consensus.ForkSchedule
 public import EthLib.Consensus.Shuffle
+public import EthLib.Consensus.Time
 public import EthLib.Networking.Enr.Consensus
 public import EthLib.Networking.Gossip.Subnet
 
@@ -146,7 +148,7 @@ A fork before Altair has the topics of Phase 0.
 def Config.gossipTopics (config : Config) (fork : Fork) : List GossipTopic :=
   -- Phase 0 has the block and aggregate topics, and `ATTESTATION_SUBNET_COUNT` attestation subnets.
   [.beaconBlock, .beaconAggregateAndProof] ++
-  subnetTopics config.ATTESTATION_SUBNET_COUNT .beaconAttestation ++
+  subnetTopics (if .pq ≤ fork then 1 else config.ATTESTATION_SUBNET_COUNT) .beaconAttestation ++
   -- Phase 0 also has the exit topic and the two slashing topics.
   [.voluntaryExit, .proposerSlashing, .attesterSlashing] ++
   -- Altair adds the contribution topic and `SYNC_COMMITTEE_SUBNET_COUNT` sync committee subnets.
@@ -178,6 +180,8 @@ A product or a sum of 2^64 or more is an error, as in 64-bit arithmetic.
 def computeSubnetForAttestation (preset : Preset) (config : Config)
     (committeesPerSlot : UInt64) (slot : Slot) (committeeIndex : CommitteeIndex) :
     Except (SubnetError ShuffleError) SubnetID := do
+  -- Ring PQ `compute_subnet_for_attestation` at `bc90a2e25` has one subnet.
+  if .pq ≤ config.forkAtEpoch (computeEpochAtSlot preset slot) then return 0
   -- A zero count of attestation subnets is an error.
   if config.ATTESTATION_SUBNET_COUNT = 0 then throw .zeroSubnetCount
   -- Let `k` be the committees per slot, `s` the slot and `c` the committee index.
@@ -220,6 +224,8 @@ The swap-or-not shuffle of the preset permutes the prefix of the node ID.
 def computeSubscribedSubnets (preset : Preset) (config : Config)
     (nodeId : Networking.Gossip.NodeID) (epoch : Epoch) :
     Except (SubnetError ShuffleError) (List SubnetID) :=
+  -- Ring PQ `compute_subscribed_subnets` at `bc90a2e25` puts every node on subnet zero.
+  if .pq ≤ config.forkAtEpoch epoch then .ok [0] else
   -- The rule of the network layer, with the shuffle of the preset as its permutation.
   Networking.Gossip.computeSubscribedSubnets config.toSubnetParameters
     (computeShuffledIndex preset)
