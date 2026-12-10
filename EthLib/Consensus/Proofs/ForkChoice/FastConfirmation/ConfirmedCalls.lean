@@ -1436,8 +1436,8 @@ theorem walk_inputs [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset
     {i n : ℕ} {fcr after : FastConfirmationStore}
     (calls : CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) i n fcr after)
     (nBound : (e.world n).time ≤ limit)
-    -- WIP guard (r850): the honest target count is proved before PQ only, for now.
-    (early : fork < .pq)
+    -- From PQ the honest target count asks for the ring window of the preset.
+    (window : .pq ≤ fork → RingWindow preset)
     {head : ForkChoiceNode} {slot : Slot} {start : Root} {source : BeaconState preset fork}
     {chain later : List Root}
     (headOk : ((e.world n).state u).getHead config = .ok head)
@@ -1475,9 +1475,19 @@ theorem walk_inputs [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset
     have maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := by
       have : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := ctx.exitWindow
       omega
+    -- From PQ the ring window fixes the minimum lookahead at one epoch, below the maximum.
+    have lookahead : .pq ≤ fork →
+        preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := fun pq => by
+      have three : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := ctx.exitWindow
+      rw [(window pq).1, UInt64.toNat_one]
+      omega
     exact Execution.honestTargetVotes_of_byzantineStakeAtMost ctx.anchored ctx.start
       (UInt64.le_of_eq ctx.anchorSlot) ctx.sound ctx.maxAligned ctx.slots
-      early ctx.minLookahead maxLookahead (by have := ctx.ring; omega) ctx.stale ctx.increment
+      (fun pq => ⟨ctx.bls, window pq,
+        AttestingSetsWellFormed.of_run_of_lt (lookahead pq) pre
+          (by rw [ctx.genesis.phase0]; decide), lookahead pq⟩)
+      ctx.minLookahead maxLookahead (by have := ctx.ring; omega) (fun _ => ctx.stale)
+      ctx.increment
       ctx.caller
       nBound ⟨head, headOk, rfl⟩ bounds
   · -- The start's checked target is covered up to `limit + 1`, so up to the next instant.

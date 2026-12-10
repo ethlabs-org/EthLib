@@ -197,9 +197,11 @@ private theorem scaleOrbit_one {values out : Array Gwei} {index : ValidatorIndex
         return values.set index.toNat scaled inside
       else (throw (.accessor (.indexOutOfRange index)) :
         Except TransitionError (Array Gwei))) = .ok out) :
-    out.size = values.size ∧ (out.getD index.toNat 0).toNat ≤ (2^64-1) / K ∧ ∀ j, (out.getD j 0).toNat =
-      if index.toNat = j then (values.getD j 0).toNat * C.toNat / K
-      else (values.getD j 0).toNat := by
+    out.size = values.size ∧ (out.getD index.toNat 0).toNat ≤ (2^64-1) / K ∧
+      (C.toNat = K → (out.getD index.toNat 0).toNat ≤ (values.getD index.toNat 0).toNat) ∧
+      ∀ j, (out.getD j 0).toNat =
+        if index.toNat = j then (values.getD j 0).toNat * C.toNat / K
+        else (values.getD j 0).toNat := by
   split at ok
   · rename_i inside
     simp only [bind_ok_iff, liftAccessor, liftArith, mapError_ok_iff, pure,
@@ -209,10 +211,20 @@ private theorem scaleOrbit_one {values out : Array Gwei} {index : ValidatorIndex
     obtain ⟨-, productEq⟩ := mulChecked_ok_iff.mp multiplied
     obtain ⟨-, sizeEq⟩ := ofNatChecked_ok_iff.mp sized
     obtain ⟨-, scaledEq⟩ := divChecked_ok_iff.mp divided
-    refine ⟨Array.size_set .., ?_, fun j => ?_⟩
+    refine ⟨Array.size_set .., ?_, ?_, fun j => ?_⟩
     · simp only [Array.getD_eq_getD_getElem?, Array.getElem?_set_self, Option.getD_some]
       rw [scaledEq, sizeEq]
       exact Nat.div_le_div_right (by have := product.toNat_lt; omega)
+    · -- With `C = K` the scaling `y * C / K` returns `y`, since `K` is not zero.
+      intro same
+      have positive : 0 < K := by
+        have := (divChecked_ok_iff.mp divided).1
+        rw [← sizeEq]
+        exact Nat.pos_of_ne_zero fun zero => this (UInt64.toNat_inj.mp (by simpa using zero))
+      simp only [Array.getD_eq_getD_getElem?, Array.getElem?_set_self, Option.getD_some, inside,
+        getElem?_pos]
+      rw [scaledEq, productEq, sizeEq, same, Nat.mul_div_cancel _ positive]
+      exact Nat.le_refl _
     by_cases same : index.toNat = j
     · subst same
       simp [Array.getD_eq_getD_getElem?, inside, scaledEq, productEq, sizeEq]
@@ -246,8 +258,8 @@ theorem scaleOrbitDeltas_getD {pq : .pq ≤ fork} {deltas scaled : Array Gwei ×
     obtain ⟨rewards, rewardsOk, penalties, penaltiesOk, first⟩ := first
     simp only [pure, Except.pure, Except.ok.injEq] at first
     subst first
-    obtain ⟨-, -, rewardsAt⟩ := scaleOrbit_one rewardsOk
-    obtain ⟨-, -, penaltiesAt⟩ := scaleOrbit_one penaltiesOk
+    obtain ⟨-, -, -, rewardsAt⟩ := scaleOrbit_one rewardsOk
+    obtain ⟨-, -, -, penaltiesAt⟩ := scaleOrbit_one penaltiesOk
     obtain ⟨one, two⟩ := ih folded
     rw [one, two, rewardsAt j, penaltiesAt j, List.countP_cons]
     by_cases same : index.toNat = j
@@ -255,13 +267,23 @@ theorem scaleOrbitDeltas_getD {pq : .pq ≤ fork} {deltas scaled : Array Gwei ×
         and_self]
     · simp [same]
 
-/-- A successful scaling either retains the input component or divides a checked UInt64
-product by the orbit size. Repeated positions do not weaken the bound. -/
-theorem scaleOrbitDeltas_le {pq : .pq ≤ fork} {set : AttestingSet preset}
+/-- A successful scaling either retains the input component or divides a checked UInt64 product.
+
+The divisor is the orbit size.
+
+Repeated positions do not weaken the bound.
+
+The bound holds when it covers the largest such quotient.
+
+It also holds when the candidate count equals the orbit size.
+
+Each step `y * C / K` then returns `y`. -/
+theorem scaleOrbitDeltas_le_of_cap {pq : .pq ≤ fork} {set : AttestingSet preset}
     (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
     {raw scaled : Array Gwei × Array Gwei} (ok : scaleOrbitDeltas state pq raw = .ok scaled)
     (j limit : Nat) (r : (raw.1.getD j 0).toNat ≤ limit) (p : (raw.2.getD j 0).toNat ≤ limit)
-    (cap : (2^64-1) / set.orbit.data.size ≤ limit) :
+    (cap : (2^64-1) / set.orbit.data.size ≤ limit ∨
+      set.orbitCandidateCount.toNat = set.orbit.data.size) :
     (scaled.1.getD j 0).toNat ≤ limit ∧ (scaled.2.getD j 0).toNat ≤ limit := by
   unfold scaleOrbitDeltas at ok
   simp only [read, liftAccessor, Except.mapError, ok_bind] at ok
@@ -272,14 +294,33 @@ theorem scaleOrbitDeltas_le {pq : .pq ≤ fork} {set : AttestingSet preset}
   | cons i rest ih =>
     simp only [List.foldlM_cons, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
     obtain ⟨_, ⟨_, rok, _, pok, rfl⟩, tail⟩ := ok
-    obtain ⟨-, rb, re⟩ := scaleOrbit_one rok
-    obtain ⟨-, pb, pe⟩ := scaleOrbit_one pok
+    obtain ⟨-, rb, rs, re⟩ := scaleOrbit_one rok
+    obtain ⟨-, pb, ps, pe⟩ := scaleOrbit_one pok
     apply ih <;> try exact tail
     all_goals by_cases eq : i.toNat = j
-    · exact eq ▸ Nat.le_trans rb cap
+    · subst eq
+      rcases cap with cap | same
+      · exact Nat.le_trans rb cap
+      · exact Nat.le_trans (rs same) r
     · simpa only [re j, eq, ↓reduceIte] using r
-    · exact eq ▸ Nat.le_trans pb cap
+    · subst eq
+      rcases cap with cap | same
+      · exact Nat.le_trans pb cap
+      · exact Nat.le_trans (ps same) p
     · simpa only [pe j, eq, ↓reduceIte] using p
+
+/-- A successful scaling either retains the input component or divides a checked UInt64 product.
+
+The divisor is the orbit size.
+
+Repeated positions do not weaken the bound. -/
+theorem scaleOrbitDeltas_le {pq : .pq ≤ fork} {set : AttestingSet preset}
+    (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
+    {raw scaled : Array Gwei × Array Gwei} (ok : scaleOrbitDeltas state pq raw = .ok scaled)
+    (j limit : Nat) (r : (raw.1.getD j 0).toNat ≤ limit) (p : (raw.2.getD j 0).toNat ≤ limit)
+    (cap : (2^64-1) / set.orbit.data.size ≤ limit) :
+    (scaled.1.getD j 0).toNat ≤ limit ∧ (scaled.2.getD j 0).toNat ≤ limit :=
+  scaleOrbitDeltas_le_of_cap read ok j limit r p (Or.inl cap)
 
 /-- One epoch of a leak from Altair: the update of the scores, then the rewards and penalties.
 

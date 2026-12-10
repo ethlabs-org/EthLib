@@ -109,7 +109,7 @@ theorem measure_le_of_head_of_signers {config : Config} {checks : SignatureCheck
         (Or.inl rfl) sized
     choose participatingBalance weighed _ using fun flagIndex =>
       getTotalBalance_exists_ok (inside flagIndex) summed
-    have raised := measure_le_of_head raise reads altair early within increment perIncrement active
+    have raised := measure_le_of_head_of_lt raise reads altair early within increment perIncrement active
       (fun flagIndex => ⟨indices flagIndex, listed flagIndex, weighed flagIndex⟩)
       (fun flagIndex => altairSigned altair flagIndex _ _ (listed flagIndex) (weighed flagIndex))
       trace
@@ -168,7 +168,7 @@ theorem processEpoch_supply_le_of_signers {config : Config} {checks : SignatureC
         (Or.inl rfl) sized
     choose participatingBalance weighed _ using fun flagIndex =>
       getTotalBalance_exists_ok (inside flagIndex) summed
-    have raised := processEpoch_supply_le altair early within increment perIncrement active
+    have raised := processEpoch_supply_le_of_lt altair early within increment perIncrement active
       (fun flagIndex => ⟨indices flagIndex, listed flagIndex, weighed flagIndex⟩)
       (fun flagIndex => altairSigned altair flagIndex _ _ (listed flagIndex) (weighed flagIndex))
       computed
