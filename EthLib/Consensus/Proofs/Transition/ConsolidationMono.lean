@@ -1016,9 +1016,9 @@ A block charges at most `blockChargeCapped`, 512 epochs on mainnet.
 
 The epoch side is `epochConsolidationChargeCapped`, 1,576,960 epochs on mainnet.
 
-An epoch of 32 blocks then charges the queue at most 4,214,784 epochs.
+An epoch of 32 blocks then charges the queue at most 1,593,344 epochs.
 
-From a low anchor, `FAR_FUTURE_EPOCH` is then about `4.4e12` epochs away, about `5e7` years.
+From a low anchor, `FAR_FUTURE_EPOCH` is then about `1.2e13` epochs away, about `1.4e8` years.
 
 Every state that a run from genesis reaches has capped effective balances. -/
 
