@@ -358,6 +358,21 @@ Retired or changed by the port of the base reward total and the handover (r614, 
 - **Proof:** a private pin joins the run invariant: from PQ an assigned exit before the activation is at most the current epoch, and is the PQ fork epoch or an exit before entry. The deposit's exit-at-once arm sets it, the queue and the PQ activation keep it, slashing only raises the withdrawable epoch, and the upgrade pins a lowered exit at the fork epoch and keeps an earlier one through the pre-PQ order.
 - **Narrowing:** the two one-stage `EpochStage.Edge` lemmas take `fork < .pq`. From PQ one stage alone does not bound such an exit; only the pin of a run does. Their readers (`Apriori/Reserved/Epoch`, `ValidatorStep`) are before PQ.
 
+## The consolidation merge can move an effective balance at the PQ upgrade
+
+- **Declarations:** in `Proofs/Transition/EffectiveKept`: `balanceDrift_upgrades_upper`, `balanceDrift_upgrades_active`, `Run.ReserveOn`, `Run.OutsideAll`, `Run.effectiveAt_ge_of_balanceFloor`, `Run.effectiveAt_ge_min_capAt` and `effective_loss_from_floor`. New in `Proofs/Transition/UpgradeMergeFacts`: `MergeKeeps`, `upgradeToPq_effectiveBalance_cases` and `upgradeToPq_effectiveBalance_of_mergeKeeps`.
+- **Why:** the merge clears an activated source's effective balance and recounts a target's from its merged balance. A compounding key holder with 32 ETH of effective balance that takes a 32 ETH source ends at 64 ETH, and the source at 0. Amendment 2 to form #13/7569306819 (#13/7571348484), ruled in r820.
+- **`balanceDrift_upgrades_upper`, option (b):** `effectiveAt t i ≤ effectiveAt s i` becomes `effectiveAt t i ≤ max (effectiveAt s i) (actualBalanceAt t i)`, the shape of `balanceDrift_slot_upper`. Before PQ the old bound holds; the merge fact `upgradeToPq_effectiveBalance_cases` gives the rest: each effective balance is kept, 0, or at most the merged balance.
+- **`balanceDrift_upgrades_active`, option (a):** the exact conclusion stays, with the premise `unmerged`: at an upgrade to PQ, the merge of the Heze state does not write position `i` (`MergeKeeps`). The separating case is an activated source, whose effective balance becomes 0.
+- **Readers, per r820:**
+  - Inside EffectiveKept every reader needs the lower side, so all take (a). The three run inductions (`Run.effectiveAt_ge_of_balanceFloor`, `effectiveAt_eq_of_balanceBand_outside`, `balanceDrift_escape_run`) discharge it from `¬ tail.ReserveOn i`.
+  - `Run.ReserveOn tail i` no longer means `False`: it says the run merges `i` at an upgrade to PQ. The statements that end in `∨ tail.ReserveOn i` keep their text; their exception is now the merge. `Run.OutsideAll` adds `¬ tail.ReserveOn i`. A run that ends before PQ refutes `ReserveOn` (`Run.outsideAll_of_lt`), so every `_of_lt` form keeps its statement.
+  - `Run.effectiveAt_ge_of_balanceFloor`, `Run.effectiveAt_ge_min_capAt` and `effective_loss_from_floor` take `unmerged : ¬ tail.ReserveOn i`. Their `_of_lt_pq` forms discharge it. No reader outside the file.
+  - `EffectiveRise` `rise_edge` reads only the upper side: (b).
+  - `Apriori/Ceiling` `FloorTrace.slot_transport` needs the lower side and has `endEarly : y.fork < .pq`, which discharges (a).
+  - `EffectiveFall` `crossing_fall` needs the lower side and has no fact that rules out a merge, so it states (a)'s premise.
+- `OutsideReserve.or_reserve` retires in favour of `OutsideReserve.of_invariant`, and `balanceDrift_slot_upper` loses its reserve disjunct (a strengthening), as r820 accepts.
+
 ## The upgrade band through the consolidation merge needs three conditions
 
 - **Declaration:** `Hysteresis.upgrade` (`Proofs/Transition/Upgrade`). Its conclusion `HysteresisUnraised after.state` is unchanged.
