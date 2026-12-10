@@ -598,6 +598,16 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   - `BlockStep` gains `orbit`, a bound on the orbit's flag charge, and `BlockStep.Covers.rewards` and `.cap` each add it. `ChainReaches` takes the chain's orbit bound as a parameter, and the chain theorems take `orbit ≤ step.orbit`. The pre-PQ mainnet wrappers fix it at 0, so they no longer need `beforePqChain`; they keep `EpochsBeforePq`.
   - `ChainHolds` and `RunHolds` carry `sets : AttestingSetsWellFormed` and `orbitSizes : OrbitSizes config state`. The `setsCounted` projection reads the registry bound from `orbitSizes`; the draw size is `min(ORBIT_SIZE, candidate count)`. Slots and blocks preserve both facts, and the PQ upgrade establishes them.
   - `RingWindow` becomes a structure with a third field, `seedRoom : MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD`, which the sets need. The first two fields keep the projections `.1` and `.2`, so its readers are unchanged. `RingWindow.mainnet`/`.minimal` prove it by `decide`.
+  - **Broken property at `6a1619b43`: a flag share of one does not bound ordinary epoch issuance by current active stake.**
+    The denominator counts the previous attesting set, but the base reward uses the current active registry stake.
+    Two 32 ETH signers, one of whom exits at the boundary, give a share of 64/64 with only 32 ETH on the base reward curve.
+    In the [executed reward-step fixture](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7593859676), 4,350 previous core signers of 8,192 ETH exit and a 32 ETH signer remains.
+    With no orbit and all flags set, the balances rise by 11,155,596,014,387 Gwei, exceeding the proposed ordinary and orbit allowances together by 246,300,010,291 Gwei.
+    This is a reward step on constructed inputs, not a run from genesis.
+    The proposed 1,895-epoch window requires both the PQ floor and a separate bound on how much the previous signers can outweigh current active stake.
+    The absolute 13 ETH floor at cached PQ epoch ends bounds the checked numerator; active stake on mainnet is about 34 million ETH.
+    A positive orbit candidate count already implies at least 16 ETH under the candidate floor, so only a zero count needs the absolute term.
+    Carrying core sizing in `ChainHolds` could reduce the absolute floor to 2 ETH; a numerical law for loss of active stake could remove it.
   - **Mainnet chains with PQ blocks: 2078 epochs under the scenario assumption `TotalActiveFloor` (r979–r981, r987).** At a PQ epoch end `processSlotsAcross_exists_ok_of_chain_pqMainnet` takes `PqEpochsOpen`, whose reward bound uses the square root of the total with zero slack.
     - The measured balance of each rewarded flag is at most the current attesting balance, which is at most the active registry stake used by the base reward curve (`le_getBaseRewardTotal`).
       `ParticipatingWithin` ranges over the three weighted flags: bit 3 can be set independently in a participation byte, but the rewards loop never reads it.
