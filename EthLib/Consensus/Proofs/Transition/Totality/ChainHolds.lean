@@ -805,20 +805,22 @@ The slack is the budget before Electra, and zero from Electra.
 The supply must be within the budget, which covers what the upgrade to Electra queues. -/
 private theorem processUpgrades_sharedPotential_le {forked after : ForkedBeaconState preset}
     {budget : Nat} (caps : CapOrder preset) (shaped : Shaped forked.state)
+    (registered : RegisteredUnslashed forked)
     (budgeted : balanceSum forked.state + pendingDepositSum forked.state ≤ budget)
     (computed : processUpgrades config checks forked = .ok after) (epoch : Nat) :
     sharedPotential after.state epoch + (if after.fork < .pectra then budget else 0) ≤
       sharedPotential forked.state epoch + (if forked.fork < .pectra then budget else 0) := by
   refine (processUpgrades_induction
-    (property := fun state => Shaped state.state ∧
+    (property := fun state => Shaped state.state ∧ RegisteredUnslashed state ∧
       balanceSum state.state + pendingDepositSum state.state ≤ budget ∧
       sharedPotential state.state epoch + (if state.fork < .pectra then budget else 0) ≤
         sharedPotential forked.state epoch + (if forked.fork < .pectra then budget else 0))
-    (fun {pre post} ⟨held, supplied, bound⟩ stepOk => ?_) ⟨shaped, budgeted, Nat.le_refl _⟩
-    computed).2.2
+    (fun {pre post} ⟨held, unslashed, supplied, bound⟩ stepOk => ?_)
+    ⟨shaped, registered, budgeted, Nat.le_refl _⟩ computed).2.2.2
   obtain ⟨supplyLe, slashedEq⟩ := upgradeNext_supply_le stepOk
-  refine ⟨upgradeNext_shaped caps stepOk held, supplyLe.trans supplied, Nat.le_trans ?_ bound⟩
-  have rise := upgradeNext_supplyPotential_le caps held stepOk epoch
+  refine ⟨upgradeNext_shaped caps stepOk held, upgradeNext_registeredUnslashed stepOk,
+    supplyLe.trans supplied, Nat.le_trans ?_ bound⟩
+  have rise := upgradeNext_supplyPotential_le caps held unslashed stepOk epoch
   rw [supplyPotential_eq_shared, supplyPotential_eq_shared, slashedEq] at rise
   have forward := post.property
   by_cases dencun : pre.fork = .dencun
@@ -1102,8 +1104,8 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
     (computed : advanceSlot config checks state = .ok advanced) :
     ChainHolds config start step budget startEpoch blocks advanced ∧
       (advanced.slot.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 →
-        ∃ whistled raised, FreshCharge start step budget startEpoch blocks advanced whistled
-          raised) := by
+        (∃ whistled raised, FreshCharge start step budget startEpoch blocks advanced whistled
+          raised) ∧ EffectiveWithinBalances advanced) := by
   have stateEpoch := getCurrentEpoch_toNat state
   have advancedEpoch := getCurrentEpoch_toNat advanced
   have slot := advanceSlot_slot computed
@@ -1180,6 +1182,11 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
       cachedHolds.invariant cachedHolds.shaped cachedHolds.resolved (by omega)
       (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
       (signers boundaryNat slotRun.cached slotRun.cachedOk) reserveOpen room epochedOk
+    -- After the epoch, each effective balance is within the multiple of its balance.
+    have effectiveWithin : EffectiveWithinBalances slotRun.result := by
+      have epoched : EffectiveWithinBalances slotRun.epoched :=
+        EffectiveWithinBalances.of_processEpoch cachedHolds.invariant run.aligned epochedOk
+      exact epoched
     have elapsed : (getCurrentEpoch slotRun.result).toNat - startEpoch =
         (getCurrentEpoch state).toNat - startEpoch + 1 := by
       omega
@@ -1251,7 +1258,7 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
         omega
     refine ⟨⟨started, invariant, shaped, wellFormed, resolved, early, voted, counted, ?_,
       ⟨whistled, raised, fresh.charge⟩, exiting, queued, flagged, registrations, holds.regime⟩,
-      fun _ => ⟨whistled, raised, fresh⟩⟩
+      fun _ => ⟨⟨whistled, raised, fresh⟩, effectiveWithin⟩⟩
     rw [elapsed]
     exact (epochBounded.withSlot slotRun.next).afterChain_mono (Nat.le_succ _)
   · -- Without the epoch step, the state after the slot is the cached state at the next slot.
@@ -1359,6 +1366,14 @@ theorem advanceSlotsAcross_fork_lt_pq : ∀ (count : Nat) {forked next : ForkedB
     rw [reachedSlot, Nat.add_right_comm, Nat.add_assoc]
     exact before
 
+/-- A state with each effective balance within the multiple of its balance satisfies `MergeRatio`.
+-/
+private theorem mergeRatio_of_within {f : Fork} {s : BeaconState preset f}
+    (within : EffectiveWithinBalances s) (matched : BalancesMatch s) : MergeRatio ⟨f, s⟩ := by
+  intro pre same _
+  cases same
+  exact ⟨within, matched⟩
+
 /-- The upgrades due at a slot keep the facts of a chain, while the epoch is within the chain.
 
 At the first slot of an epoch, the stronger bound on the supply must hold.
@@ -1372,8 +1387,8 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
     (counted : (getCurrentEpoch forked.state).toNat ≤ startEpoch + epochs)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
     (fresh : forked.state.slot.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 →
-      ∃ whistled raised, FreshCharge start step budget startEpoch blocks forked.state whistled
-        raised)
+      (∃ whistled raised, FreshCharge start step budget startEpoch blocks forked.state whistled
+        raised) ∧ EffectiveWithinBalances forked.state)
     -- An upgrade to PQ needs a positive unregistered delay, at least the withdrawal delay.
     (delays : .pq ≤ after.fork → config.UpgradeDelayFits)
     -- At the first slot of an epoch, no validator has signed in it yet.
@@ -1398,7 +1413,8 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
       at computed
     subst computed
     exact holds
-  obtain ⟨whistled, raised, charge⟩ := fresh first
+  obtain ⟨⟨whistled, raised, charge⟩, effectiveWithin⟩ := fresh first
+  have ratio : MergeRatio forked := mergeRatio_of_within effectiveWithin holds.shaped.balancesMatch
   have slotEq := processUpgrades_slot computed
   have epochEq : getCurrentEpoch after.state = getCurrentEpoch forked.state := by
     unfold getCurrentEpoch
@@ -1413,7 +1429,8 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
   have issuanceLe := Nat.mul_le_mul_right (preset.epochIssuanceBeforeAltair budget)
     (by omega : (getCurrentEpoch forked.state).toNat - startEpoch ≤ epochs)
   have potentialLe := processUpgrades_sharedPotential_le (budget := budget) run.caps holds.shaped
-    (by omega) computed (getCurrentEpoch forked.state).toNat
+    (.of_eligible holds.registrations holds.exiting) (by omega) computed
+    (getCurrentEpoch forked.state).toNat
   obtain ⟨supplyLe, slashedEq⟩ := processUpgrades_supply_le computed
   have supplyBefore := charge.supply
   have potentialBefore := charge.potential
@@ -1429,7 +1446,8 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
     holds.wellFormed.of_processUpgrades computed, holds.resolved.of_processUpgrades computed,
     holds.early.of_processUpgrades computed, holds.voted.of_processUpgrades computed,
     by rw [slotEq]; exact holds.counted, ?_, ⟨whistled, raised, fresh.charge⟩,
-    (Internal.CapStep.processUpgrades run.caps computed).slashed_exit_assigned run.withdrawable
+    (Internal.CapStep.processUpgrades run.caps (fun _ => holds.registrations)
+      computed).slashed_exit_assigned run.withdrawable
       holds.exiting,
     holds.queued.processUpgrades (fun before _ heze => holds.registrations heze before)
       (fun _ pq => ⟨(delays pq).delay, Nat.lt_of_lt_of_le run.withdrawable (delays pq).delay⟩)
@@ -1443,7 +1461,8 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
   · rw [epochEq]
     exact holds.started
   · rw [epochEq]
-    exact bounded.of_processUpgrades budgeted firstLe computed
+    exact bounded.of_processUpgrades (fun _ => run.effective_le_budget (by omega))
+      (fun zero => by have := run.slots; simp [zero] at this) firstLe ratio computed
 
 /-- One slot of a chain keeps its facts, with the upgrades on the way.
 
@@ -1610,8 +1629,8 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
         (fun pq => consolidationRoom_of_bounded pq cachedBounded
           (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
           (conditions.consolidationFits_at blocks _))
-  have advancedHolds :=
-    (ChainHolds.of_advanceSlot conditions fits holds within signers reserveFree advancedOk).1
+  obtain ⟨advancedHolds, fresh⟩ :=
+    ChainHolds.of_advanceSlot conditions fits holds within signers reserveFree advancedOk
   have advancedEpoch : (getCurrentEpoch advanced).toNat ≤ startEpoch + epochs := by
     rw [getCurrentEpoch_toNat, advanceSlot_slot advancedOk]
     exact within
@@ -1629,11 +1648,13 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
           ((getCurrentEpoch advanced).toNat - startEpoch) upgrading.state ∧
         Shaped upgrading.state ∧ PendingResolved upgrading.state ∧
         PendingVoted Set.univ upgrading.state ∧
-        ∀ heze : .hegota ≤ upgrading.fork, upgrading.fork < .pq →
-          RegisteredValidatorsEligible upgrading.state heze)
+        (∀ heze : .hegota ≤ upgrading.fork, upgrading.fork < .pq →
+          RegisteredValidatorsEligible upgrading.state heze) ∧
+        (advanced.slot.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 → MergeRatio upgrading))
     ⟨.refl _, rfl, advancedBounded, advancedHolds.shaped, advancedHolds.resolved,
-      advancedHolds.voted, advancedHolds.registrations⟩
-    (fun reached ⟨passes, slotEq, bounded, shaped, resolved, voted, registrations⟩ due => by
+      advancedHolds.voted, advancedHolds.registrations, fun first =>
+        mergeRatio_of_within (fresh first).2 advancedHolds.shaped.balancesMatch⟩
+    (fun reached ⟨passes, slotEq, bounded, shaped, resolved, voted, registrations, ratio⟩ due => by
       have epochEq : getCurrentEpoch reached.state = getCurrentEpoch advanced := by
         unfold getCurrentEpoch
         rw [slotEq]
@@ -1656,15 +1677,27 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
             (show Fork.hegota < Fork.pq by decide))
       obtain ⟨next, nextOk⟩ := upgradeNext_exists_ok (config := config) (checks := checks)
         (fun _ => advancedRun.configPositive.churn) pqOk ready
+      -- An upgrade is due only at the first slot of an epoch.
+      have first : advanced.slot.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 := by
+        by_contra inside
+        rw [upgradeDue_of_not_first (by
+          rw [slotEq]
+          intro zero
+          apply inside
+          rw [← UInt64.toNat_mod, zero]
+          rfl)] at due
+        exact Bool.false_ne_true due
       have altair := (upgradeNext_altair nextOk).1
       refine ⟨next, nextOk, passes.snoc due nextOk,
         (upgradeFrame_upgradeNext nextOk).slot.trans slotEq,
-        bounded.of_upgradeNext (bounded.effective_le advancedRun (by omega))
+        bounded.of_upgradeNext (fun _ => advancedRun.effective_le_budget (by omega))
+          (fun zero => by have := advancedRun.slots; simp [zero] at this)
           (by rw [epochEq]; exact advancedRun.first_le_ceilingAt fits advancedHolds.started)
-          nextOk,
+          (ratio first) nextOk,
         upgradeNext_shaped advancedRun.caps nextOk shaped,
         PendingResolved.of_altair altair _, PendingVoted.of_altair altair _,
-        fun late before => upgradeNext_registeredEligible nextOk late before⟩)
+        fun late before => upgradeNext_registeredEligible nextOk late before,
+        fun _ => upgradeNext_mergeRatio nextOk⟩)
   exact ⟨after, by simp only [advanceSlotAcross, advancedOk, bind, Except.bind]; exact afterOk⟩
 
 end EthLib.Consensus
