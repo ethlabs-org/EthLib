@@ -3389,11 +3389,7 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     (ringWindow : .pq ≤ fork → RingWindow preset)
     -- From PQ the honest justified states' voters and their total read: an open premise (r886).
     (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) time)
-    -- From PQ the caller reads its committee windows: the parameters fit, the anchor state holds
-    -- the ring window of its epoch and well formed sets (`getCommitteesBetweenSlots_exists_of_pq`).
-    (pqWindows : .pq ≤ fork → config.CommitteeWindowsFit preset ∧
-      preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat ∧
-      RingHolds anchorState (getCurrentEpoch anchorState).toNat ∧ AttestingSetsWellFormed anchorState)
+    (pqWindows : .pq ≤ fork → config.CommitteeWindowsFit preset)
     -- From PQ each behind shuffling source of the caller's windows advances to its epoch's start:
     -- an open premise, whose route is the run-level epoch totality (r943, r955).
     (callerAdvances : .pq ≤ fork →
@@ -3554,13 +3550,16 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
   have callerReadExists : .pq ≤ fork → ∀ {a b : Slot}, first ≤ a → b ≤ receiverLast →
       ∃ A, callerStore.getCommitteesBetweenSlots config callerHead.root a b = .ok A := by
     intro pq a b aLow bHigh
-    obtain ⟨fit, lookahead, anchorRing, anchorSets⟩ := pqWindows pq
+    -- The run starts before PQ and preserves the ring and its well-formed sets.
+    have early : g.fork < .pq := by rw [genesis.phase0]; decide
     obtain ⟨headBlock, headKnown, -⟩ := Store.slot_le_of_isAncestor parentFound callerDescends
     have anchorLe : anchorBlock.slot ≤ a := UInt64.le_trans
       ((reached u caller n).anchorSlot_le (UInt64.le_of_eq anchorSlot) parentFound)
       (UInt64.le_trans (UInt64.le_iff_toNat_le.mpr (by omega)) aLow)
     exact (reached u caller n).getCommitteesBetweenSlots_exists_of_pq pq (ringWindow pq)
-      lookahead fit anchorSlot anchorRing anchorSets
+      (ringWindow pq).seedRoom (pqWindows pq) anchorSlot
+      (pre.ringHolds (ringWindow pq).lookahead (ringWindow pq).three (.of_lt early _ _))
+      (pre.attestingSetsWellFormed (ringWindow pq).seedRoom (.of_lt early _))
       ((reached u caller n).parentsBelow (UInt64.le_of_eq anchorSlot) callerAbsent)
       (honestRegistries_of_gated registries u caller n callerTime).1 headKnown anchorLe currentOk
       (UInt64.lt_of_le_of_lt bHigh finishLt) fun slot low high =>
