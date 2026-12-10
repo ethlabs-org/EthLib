@@ -6,6 +6,7 @@ public import EthLib.Consensus.Proofs.Transition.Genesis
 public import EthLib.Consensus.Proofs.Transition.PqUnqueuedExit
 public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.EpochPending
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 import EthLib.Consensus.Proofs.Churn
 import EthLib.Consensus.Proofs.Time
 import Batteries.Data.UInt
@@ -538,7 +539,8 @@ private theorem applyPendingDeposit {deposit : PendingDeposit}
     (ok : Consensus.applyPendingDeposit config checks state deposit = .ok after) :
     Kept config state after := by
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
-    ⟨-, _, added, rfl | ⟨_, _, -, rfl⟩⟩
+    ⟨-, mid, added, rfl | ⟨_, _, -, rfl⟩ |
+      ⟨index, validator, withdrawable, pq, atEnd, read, sum, set⟩⟩
   · exact refl _
   · exact increaseBalance raised
   · exact append (addValidatorToRegistry_validators_eq_push added) rfl rfl
@@ -546,6 +548,31 @@ private theorem applyPendingDeposit {deposit : PendingDeposit}
   · -- From PQ, registering the new key writes only the PQ registrations.
     exact (append (addValidatorToRegistry_validators_eq_push added) rfl rfl
       (addValidator_keeps added).2 (addValidator_keeps added).1).trans of_data
+  · -- From PQ a validator that may not enter exits at once (spec e181c0d1e). It was just added
+    -- with no activation, so the PQ exception covers its exit.
+    have pushed := addValidatorToRegistry_validators_eq_push added
+    have first := append (config := config) pushed rfl rfl
+      (addValidator_keeps added).2 (addValidator_keeps added).1
+    have unassigned : validator.activationEpoch = FAR_FUTURE_EPOCH := by
+      have found := getValidator_eq_ok_iff.mp read
+      rw [pushed, atEnd, Array.getElem?_push_size, Option.some.injEq] at found
+      rw [← found]
+      rfl
+    have unq : Unq config fork { validator with
+        exitEpoch := getCurrentEpoch mid, withdrawableEpoch := withdrawable } :=
+      ⟨pq, .inl unassigned⟩
+    refine first.trans (setValidator read set (fun _ => .inr unq) (fun _ => .inr unq)
+      (fun _ => .inr unq) (fun _ assigned => absurd unassigned assigned) (fun _ => ⟨?_, ?_⟩)
+      (fun _ _ => .inr unq))
+    · -- A far exit leaves no room for a delay, so the withdrawable epoch is far too.
+      intro far
+      have total := (Uint64.addChecked_ok_iff.mp sum)
+      have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+      have exitNat := congrArg UInt64.toNat far
+      apply UInt64.toNat_inj.mp
+      dsimp only at exitNat ⊢
+      omega
+    · exact fun _ _ => .inr unq
 
 private theorem applyDeposit {pubkey : BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     {signature : BLSSignature}
@@ -816,8 +843,11 @@ private theorem updateRegistryEntryElectra {epoch : Epoch} {index : Nat}
     exact activationLe_of_active ordinary
   split at ok
   · rename_i eligible
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at eligible
-    obtain ⟨early, eligible⟩ := eligible
+    by_cases early : fork < .pq
+    swap
+    · -- OPEN (#13/7569543887): from PQ on the ring the pass also activates a validator whose
+      -- exit was set at once, after that exit. The ruling decides the PQ exception.
+      sorry
     have none : ∀ {w : Validator}, ¬ Unq config fork w := noUnq early
     have far := activationEpoch_of_isEligibleForActivation eligible
     refine setValidatorAt found (liftAccessor_ok.mp ok) (fun w => .inl ?_)
@@ -867,260 +897,12 @@ private theorem foldActivateValidator (early : fork < .pq) :
     exact ⟨w, (getValidator_setValidator_of_ne set distinct).trans read, pending,
       UInt64.le_trans lower kept.fin⟩
 
-/-- From PQ, a validator joins the attesting set at a booked consolidation epoch.
-
-An entrant, with no activation yet, is activated at that epoch.
-
-It has no exit and an eligibility no later than the finalized epoch. -/
-private theorem moveToAttestingSet {index : ValidatorIndex} {amount : Gwei} {epoch : Epoch}
-    (pq : .pq ≤ fork)
-    (entrant : ∀ v, getValidator state index = .ok v → v.activationEpoch = FAR_FUTURE_EPOCH →
-      v.exitEpoch = FAR_FUTURE_EPOCH ∧
-        v.activationEligibilityEpoch ≤ state.finalizedCheckpoint.epoch)
-    (ok : Consensus.moveToAttestingSet config state pq index amount = .ok (after, epoch)) :
-    Kept config state after := by
-  unfold Consensus.moveToAttestingSet at ok
-  obtain ⟨⟨churned, booked⟩, churnedOk, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨run, out⟩ := computeConsolidationEpochAndUpdateChurn_steps churnedOk
-  cases out
-  dsimp only at ok
-  obtain ⟨v, found, ok⟩ := bind_ok_iff.mp ok
-  have first : Kept config state { run.result.1 with attesterRecords := fun _ =>
-      ⟨(run.result.1.attesterRecords pq).data.push ⟨index, run.result.2, FAR_FUTURE_EPOCH⟩⟩ } :=
-    of_data
-  split at ok
-  · rename_i unassigned
-    simp only [beq_iff_eq] at unassigned
-    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
-    obtain ⟨t, set, rfl, -⟩ := ok
-    obtain ⟨exitFar, eligible⟩ := entrant v found unassigned
-    refine first.trans (setValidator (old := v) found set (fun _ => .inl ?_)
-      (fun _ => .inl fun assigned => absurd exitFar assigned)
-      (fun _ => .inl fun assigned => absurd exitFar assigned) (fun _ _ => eligible)
-      (fun held => ⟨held.1, fun _ assigned => absurd exitFar assigned⟩)
-      (fun _ _ => .inl fun assigned => absurd exitFar assigned))
-    rw [exitFar]
-    exact far_max _
-  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
-    obtain ⟨rfl, -⟩ := ok
-    exact first
-
-/-- From PQ, a validator joins the attesting set in place of another, which keeps its record. -/
-private theorem replaceAttestingValidator {replaced index : ValidatorIndex} {amount : Gwei}
-    (pq : .pq ≤ fork)
-    (entrant : ∀ v, getValidator state index = .ok v → v.activationEpoch = FAR_FUTURE_EPOCH →
-      v.exitEpoch = FAR_FUTURE_EPOCH ∧
-        v.activationEligibilityEpoch ≤ state.finalizedCheckpoint.epoch)
-    (ok : Consensus.replaceAttestingValidator config state pq replaced index amount =
-      .ok after) :
-    Kept config state after := by
-  unfold Consensus.replaceAttestingValidator at ok
-  obtain ⟨⟨moved, epoch⟩, movedOk, ok⟩ := bind_ok_iff.mp ok
-  have first := moveToAttestingSet pq entrant movedOk
-  dsimp only at ok
-  split at ok
-  · split at ok
-    · simp only [pure, Except.pure, Except.ok.injEq] at ok
-      subst ok
-      exact first.trans of_data
-    · simp only [throw, throwThe, MonadExceptOf.throw, reduceCtorEq] at ok
-  · simp only [throw, throwThe, MonadExceptOf.throw, reduceCtorEq] at ok
-
-/-- A seat write leaves each validator with no activation as it found it.
-
-It had no activation before, with the same exit and eligibility. -/
-private def Unbooked (s t : BeaconState preset fork) : Prop :=
-  ∀ (i : Nat) (v : Validator), t.validators.data[i]? = some v →
-    v.activationEpoch = FAR_FUTURE_EPOCH →
-      ∃ u, s.validators.data[i]? = some u ∧ u.activationEpoch = FAR_FUTURE_EPOCH ∧
-        u.exitEpoch = v.exitEpoch ∧ u.activationEligibilityEpoch = v.activationEligibilityEpoch
-
-private theorem Unbooked.trans {s m t : BeaconState preset fork} (one : Unbooked s m)
-    (two : Unbooked m t) : Unbooked s t := fun i v read far => by
-  obtain ⟨w, mid, wFar, wExit, wElig⟩ := two i v read far
-  obtain ⟨u, first, uFar, uExit, uElig⟩ := one i w mid wFar
-  exact ⟨u, first, uFar, uExit.trans wExit, uElig.trans wElig⟩
-
-/-- A seat booking changes no validator but its activation, from `FAR_FUTURE_EPOCH`. -/
-private theorem unbooked_moveToAttestingSet {pq : .pq ≤ fork} {index : ValidatorIndex}
-    {amount : Gwei} {epoch : Epoch}
-    (ok : Consensus.moveToAttestingSet config state pq index amount = .ok (after, epoch)) :
-    Unbooked state after := fun i v read far => by
-  obtain ⟨-, -, size, each⟩ := moveToAttestingSet_activation ok
-  have inside : i < state.validators.data.size :=
-    size ▸ (Array.getElem?_eq_some_iff.mp read).1
-  obtain ⟨w, later, back, change⟩ := each i _ (Array.getElem?_eq_getElem inside)
-  rw [read] at later
-  cases later
-  refine ⟨_, Array.getElem?_eq_getElem inside, ?_, by rw [← back], by rw [← back]⟩
-  rcases change with same | ⟨was, -⟩
-  · exact same ▸ far
-  · exact was
-
-/-- A replacement changes validators only as the booking of the entering validator does. -/
-private theorem unbooked_replaceAttestingValidator {pq : .pq ≤ fork}
-    {replaced index : ValidatorIndex} {amount : Gwei}
-    (ok : Consensus.replaceAttestingValidator config state pq replaced index amount = .ok after) :
-    Unbooked state after := by
-  unfold Consensus.replaceAttestingValidator at ok
-  obtain ⟨⟨moved, _⟩, movedOk, ok⟩ := bind_ok_iff.mp ok
-  have first := unbooked_moveToAttestingSet movedOk
-  dsimp only at ok
-  split at ok
-  · split at ok
-    · simp only [pure, Except.pure, Except.ok.injEq] at ok
-      subst ok
-      exact first
-    · simp only [throw, throwThe, MonadExceptOf.throw, reduceCtorEq] at ok
-  · simp only [throw, throwThe, MonadExceptOf.throw, reduceCtorEq] at ok
-
-/-- An active validator has an activation epoch. -/
-private theorem activation_ne_far_of_active {v : Validator} {e : Epoch}
-    (active : isActiveValidator v e = true) : v.activationEpoch ≠ FAR_FUTURE_EPOCH := by
-  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
-  intro far
-  have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-  have le := UInt64.le_iff_toNat_le.mp active.1
-  have lt := UInt64.lt_iff_toNat_lt.mp active.2
-  rw [far, farNat] at le
-  have := v.exitEpoch.toNat_lt
-  omega
-
-/-- A validator with a seat has an attester record. -/
-private theorem mem_attesterIndices_of_hasSeat {pq : .pq ≤ fork} {index : ValidatorIndex}
-    (seat : hasSeat state pq index = true) : index ∈ getAttesterIndices state pq := by
-  unfold hasSeat at seat
-  split at seat
-  · rename_i record _ found _
-    unfold getAttesterRecord? at found
-    have member := Array.mem_of_find?_eq_some found
-    have named := Array.find?_some found
-    simp only [beq_iff_eq] at named
-    exact List.mem_map.mpr ⟨record, Array.mem_toList_iff.mpr member, named⟩
-  · cases seat
-
-/-- From PQ, a newcomer of the seat updates with no activation has no exit.
-
-Its eligibility is finalized.
-
-A seat candidate with no activation holds no seat, as a newcomer does not.
-
-It is no refill candidate either, since that is active, so it is eligible for activation. -/
-private theorem newcomer_entrant {pq : .pq ≤ fork} {mid : BeaconState preset fork}
-    {index : ValidatorIndex}
-    (candidate : isSeatCandidate state pq index = true)
-    (newcomer : (getSeatHolders state pq).contains index = false)
-    (kept : Kept config state mid) (unbooked : Unbooked state mid) :
-    ∀ v, getValidator mid index = .ok v → v.activationEpoch = FAR_FUTURE_EPOCH →
-      v.exitEpoch = FAR_FUTURE_EPOCH ∧
-        v.activationEligibilityEpoch ≤ mid.finalizedCheckpoint.epoch := by
-  intro v found far
-  obtain ⟨u, read, uFar, uExit, uElig⟩ := unbooked _ v (getValidator_eq_ok_iff.mp found) far
-  unfold isSeatCandidate at candidate
-  rw [read] at candidate
-  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at candidate
-  obtain ⟨⟨exitFar, -⟩, (seat | refill) | ⟨-, eligible⟩⟩ := candidate
-  · exfalso
-    have held : index ∈ getSeatHolders state pq :=
-      List.mem_filter.mpr ⟨mem_attesterIndices_of_hasSeat seat, seat⟩
-    rw [List.contains_iff_mem.mpr held] at newcomer
-    cases newcomer
-  · exfalso
-    unfold isRefillCandidate at refill
-    rw [read] at refill
-    simp only [Bool.and_eq_true] at refill
-    exact activation_ne_far_of_active refill.2 uFar
-  · simp only [isEligibleForActivation, Bool.and_eq_true, decide_eq_true_eq] at eligible
-    exact ⟨uExit ▸ exitFar, uElig ▸ UInt64.le_trans eligible.1 kept.fin⟩
-
-/-- From PQ, the seats go to newcomers that the earlier steps keep eligible. -/
-private theorem processSeatUpdates (pq : .pq ≤ fork)
-    (ok : Consensus.processSeatUpdates config state pq = .ok after) :
-    Kept config state after := by
-  unfold Consensus.processSeatUpdates at ok
-  obtain ⟨_, _, ok⟩ := bind_ok_iff.mp ok
-  split at ok
-  · cases ok
-    exact refl _
-  obtain ⟨_, _, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨seated, seatedOk, replacedOk⟩ := bind_ok_iff.mp ok
-  -- Each newcomer is a seat candidate without a seat.
-  have newcomer {index : ValidatorIndex}
-      (member : index ∈ (getTopSeatCandidates config state pq).filter
-        (!(getSeatHolders state pq).contains ·)) :
-      isSeatCandidate state pq index = true ∧ (getSeatHolders state pq).contains index = false := by
-    obtain ⟨top, outside⟩ := List.mem_filter.mp member
-    simp only [Bool.not_eq_eq_eq_not, Bool.not_true] at outside
-    refine ⟨?_, outside⟩
-    unfold getTopSeatCandidates at top
-    exact (List.mem_filter.mp (List.mem_mergeSort.mp (List.mem_of_mem_take top))).2
-  let P := fun mid : BeaconState preset fork => Kept config state mid ∧ Unbooked state mid
-  have unbookedRefl : Unbooked state state :=
-    fun _ v read far => ⟨v, read, far, rfl, rfl⟩
-  have first : P seated := by
-    refine foldlM_ok_invariant_of_mem P (fun mid index next member held step => ?_)
-      ⟨refl _, unbookedRefl⟩ seatedOk
-    obtain ⟨_, _, step⟩ := bind_ok_iff.mp step
-    obtain ⟨⟨moved, _⟩, movedOk, step⟩ := bind_ok_iff.mp step
-    cases step
-    obtain ⟨candidate, outside⟩ := newcomer (List.mem_of_mem_take member)
-    exact ⟨held.1.trans (moveToAttestingSet pq (newcomer_entrant candidate outside held.1 held.2)
-      movedOk), held.2.trans (unbooked_moveToAttestingSet movedOk)⟩
-  refine (foldlM_ok_invariant_of_mem P (fun mid entry next member held step => ?_) first
-    replacedOk).1
-  obtain ⟨index, replaced⟩ := entry
-  obtain ⟨_, _, step⟩ := bind_ok_iff.mp step
-  obtain ⟨candidate, outside⟩ :=
-    newcomer (List.mem_of_mem_drop (List.of_mem_zip member).1)
-  exact ⟨held.1.trans (replaceAttestingValidator pq
-    (newcomer_entrant candidate outside held.1 held.2) step),
-    held.2.trans (unbooked_replaceAttestingValidator step)⟩
-
-/-- From PQ, an unseated entrant exits at once with no activation, an exit outside the queue. -/
-private theorem exitUnseatedEntrants (pq : .pq ≤ fork)
-    (ok : Consensus.exitUnseatedEntrants config state pq = .ok after) :
-    Kept config state after :=
-  exitUnseatedEntrants_of (Kept config) refl (fun one two => one.trans two)
-    (fun {_ _ _ v w} found _ never sum set => by
-      have sumNat := (Uint64.addChecked_ok_iff.mp sum).2
-      have unq : Unq config fork
-          { v with exitEpoch := getCurrentEpoch state, withdrawableEpoch := w } :=
-        ⟨pq, .inl never⟩
-      refine setValidatorAt found set (fun _ => .inr unq) (fun _ => .inr unq)
-        (fun _ => .inr unq) (fun _ assigned => absurd never assigned) ?_
-        (fun _ _ => .inr unq)
-      refine fun _ => ⟨fun far => ?_, fun _ _ => .inr unq⟩
-      -- An exit at the largest epoch leaves no room for a delay, so the withdrawable is it too.
-      have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-      have := w.toNat_lt
-      have epochFar : (getCurrentEpoch state).toNat = 2 ^ 64 - 1 := by
-        rw [← farNat]; exact congrArg UInt64.toNat far
-      show w = FAR_FUTURE_EPOCH
-      exact UInt64.toNat_inj.mp (by rw [farNat]; omega)) ok
-
-/-- From PQ, the seat pass keeps the properties.
-
-The records that no longer attest go first, then the seat updates, and the unseated entrants
-exit. -/
-private theorem seatPass (pq : .pq ≤ fork) {pruned seated : BeaconState preset fork}
-    (prunedOk : pruneAttesterRecords state pq = .ok pruned)
-    (seatedOk : Consensus.processSeatUpdates config pruned pq = .ok seated)
-    (exited : Consensus.exitUnseatedEntrants config seated pq = .ok after) :
-    Kept config state after := by
-  have prune : Kept config state pruned := by
-    obtain ⟨_, rfl⟩ := pruneAttesterRecords_eq prunedOk
-    exact of_data
-  exact prune.trans ((processSeatUpdates pq seatedOk).trans (exitUnseatedEntrants pq exited))
-
 /-- The registry updates keep the properties.
 
-From PQ they are one pass with no activation. -/
+From Electra, the ring included, they are one pass that queues, ejects and activates. -/
 private theorem processRegistryUpdates
     (ok : Consensus.processRegistryUpdates config state = .ok after) :
     Kept config state after := by
-  by_cases pq : .pq ≤ fork
-  · exact foldlM (fun _ _ _ ok => updateRegistryEntryElectra ok)
-      (processRegistryUpdates_ok_of_pq pq ok)
   by_cases electra : .pectra ≤ fork
   · exact processRegistryUpdates_invariant_of_electra electra
       (Kept config state) (fun _ _ _ _ _ before ok => before.trans (updateRegistryEntryElectra ok))
@@ -1196,103 +978,61 @@ private theorem foldQueuePreActivation {electra : .pectra ≤ fork} :
     obtain ⟨v, read, same⟩ := queuePreActivation_activation first found
     exact same ▸ waiting other (List.mem_cons_of_mem _ member) v read
 
-/-- An upgrade to PQ that lowers no withdrawable epoch computed its late epoch without overflow.
--/
-private theorem upgradePq_fit {epoch finalized delay : Epoch} {v w : Validator}
-    (ok : upgradePqValidator epoch finalized delay false v = .ok w)
-    (plain : (isActiveValidator v epoch && v.exitEpoch == FAR_FUTURE_EPOCH &&
-      hasExecutionWithdrawalCredential v) = false)
+/-- An unregistered upgrade to PQ that caps an unslashed withdrawable epoch computed the cap
+without overflow. -/
+private theorem upgradePq_fit {epoch delay : Epoch} {v w : Validator}
+    (ok : upgradePqValidator epoch delay false v = .ok w)
     (unslashed : v.slashed = false) : epoch.toNat + delay.toNat < 2 ^ 64 := by
   refine Classical.byContradiction fun fit => ?_
   have fit : ¬ epoch.toNat + delay.toNat < 18446744073709551616 := fit
-  simp [upgradePqValidator, plain, unslashed, liftAccessor, liftArith, addChecked, fit,
+  simp [upgradePqValidator, unslashed, liftAccessor, liftArith, addChecked, fit,
     Except.mapError, bind, Except.bind] at ok
 
 /-- The upgrade to PQ keeps each property of one validator, up to the exits it lowers.
 
-A registered validator it activates was eligible by the finalized epoch.
-
-It activates no later than before. -/
-private theorem upgradePqOne {epoch finalized : Epoch} {registered : Bool} {v w : Validator}
+A registered validator is unchanged, and no validator is activated at the upgrade on the ring. -/
+private theorem upgradePqOne {epoch : Epoch} {registered : Bool} {v w : Validator}
     (due : epoch = config.PQ_FORK_EPOCH)
-    (ok : upgradePqValidator epoch finalized config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
+    (ok : upgradePqValidator epoch config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
       registered v = .ok w) :
     (Ord config .hegota v → Ord config .pq w) ∧
     (config.UpgradeDelayFits → Delayed config v ∨ Unq config .hegota v →
       Delayed config w ∨ Unq config .pq w) ∧
     (Gap preset v ∨ Unq config .hegota v → Gap preset w ∨ Unq config .pq w) ∧
-    (Elig finalized v →
-      Elig finalized w) ∧
+    (∀ bound, Elig bound v → Elig bound w) ∧
     (Upper config .hegota v → Upper config .pq w) ∧
     (Reached epoch v ∨ Unq config .hegota v → Reached epoch w ∨ Unq config .pq w) := by
   have early : Fork.hegota < .pq := by decide
   have pq : Fork.pq ≤ .pq := Nat.le_refl _
   have eq := upgradePqValidator_eq ok
   have off {u : Validator} : ¬ Unq config .hegota u := noUnq early
-  -- A validator that the upgrade leaves keeps each property.
-  have same (kept : w = v) :
-      (Ord config .hegota v → Ord config .pq w) ∧
-      (config.UpgradeDelayFits → Delayed config v ∨ Unq config .hegota v →
-        Delayed config w ∨ Unq config .pq w) ∧
-      (Gap preset v ∨ Unq config .hegota v → Gap preset w ∨ Unq config .pq w) ∧
-      (Elig finalized v →
-        Elig finalized w) ∧
-      (Upper config .hegota v → Upper config .pq w) ∧
-      (Reached epoch v ∨ Unq config .hegota v → Reached epoch w ∨ Unq config .pq w) := by
-    subst kept
-    exact ⟨fun h => .inl (h.resolve_right off), fun _ h => .inl (h.resolve_right off),
-      fun h => .inl (h.resolve_right off),
-      id,
-      fun ⟨a, b⟩ => ⟨a, fun u e => .inl ((b u e).resolve_right off)⟩,
-      fun h => .inl (h.resolve_right off)⟩
   cases registered
   case true =>
     simp only [↓reduceIte] at eq
-    split at eq
-    · -- A registered validator eligible by the finalized epoch activates by the fork epoch.
-      rename_i eligible
-      subst eq
-      have minNat : (min v.activationEpoch epoch).toNat =
-          min v.activationEpoch.toNat epoch.toNat := UInt64.toNat_min _ _
-      refine ⟨fun h => .inl ?_, fun _ h => .inl (h.resolve_right off), fun h => .inl ?_,
-        fun _ _ => eligible,
-        fun ⟨a, b⟩ => ⟨a, fun u e => .inl ((b u e).resolve_right off)⟩,
-        fun _ => .inl fun _ => ?_⟩
-      · have old := UInt64.le_iff_toNat_le.mp (h.resolve_right off)
-        show min v.activationEpoch epoch ≤ v.exitEpoch
-        rw [UInt64.le_iff_toNat_le, minNat]
-        omega
-      · intro assigned
-        have old := (h.resolve_right off) assigned
-        show (min v.activationEpoch epoch).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
-          v.exitEpoch.toNat
-        rw [minNat]
-        omega
-      · show min v.activationEpoch epoch ≤ epoch
-        rw [UInt64.le_iff_toNat_le, minNat]
-        omega
-    · exact same eq
+    subst eq
+    exact ⟨fun h => .inl (h.resolve_right off), fun _ h => .inl (h.resolve_right off),
+      fun h => .inl (h.resolve_right off), fun _ => id,
+      fun ⟨a, b⟩ => ⟨a, fun u e => .inl ((b u e).resolve_right off)⟩,
+      fun h => .inl (h.resolve_right off)⟩
   simp only [Bool.false_eq_true, ↓reduceIte] at eq
-  split at eq
-  · exact same eq
-  rename_i special
   subst eq
   -- The exit becomes the earlier of the old exit and the fork epoch.
   have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
   have minNat : (min v.exitEpoch epoch).toNat = min v.exitEpoch.toNat epoch.toNat :=
     UInt64.toNat_min _ _
   have wdLe : ∀ unslashed : v.slashed = false,
-      (min (epoch + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY) v.withdrawableEpoch).toNat
-        = min (epoch.toNat + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-          v.withdrawableEpoch.toNat := fun unslashed => by
-    have fit := upgradePq_fit ok (by simpa using special) unslashed
+      (min v.withdrawableEpoch (epoch + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY)).toNat
+        = min v.withdrawableEpoch.toNat
+          (epoch.toNat + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :=
+    fun unslashed => by
+    have fit := upgradePq_fit ok unslashed
     rw [UInt64.toNat_min, UInt64.toNat_add, Nat.mod_eq_of_lt fit]
   by_cases lowered : min v.exitEpoch epoch = epoch
   · -- The upgrade lowered the exit to the fork epoch: an exit outside the queue.
     have unq {u : Validator} (exit : u.exitEpoch = min v.exitEpoch epoch) :
         Unq config .pq u := ⟨pq, .inr (exit.trans (lowered.trans due))⟩
     refine ⟨fun _ => .inr (unq rfl), fun _ _ => .inr (unq rfl), fun _ => .inr (unq rfl),
-      id,
+      fun _ => id,
       fun ⟨first, _⟩ => ⟨fun exited => ?_, fun _ _ => .inr (unq rfl)⟩,
       fun _ => .inr (unq rfl)⟩
     have exitedNat := congrArg UInt64.toNat exited
@@ -1318,7 +1058,7 @@ private theorem upgradePqOne {epoch finalized : Epoch} {registered : Bool} {v w 
     have off {u : Validator} : ¬ Unq config .hegota u := noUnq early
     refine ⟨fun h => .inl (h.resolve_right off), fun fits h => .inl fun assigned => ?_,
       fun h => .inl (h.resolve_right off),
-      id,
+      fun _ => id,
       fun ⟨first, second⟩ => ⟨fun exited => ?_, fun unslashed assigned => ?_⟩,
       fun h => .inl (h.resolve_right off)⟩
     · have old := (h.resolve_right off) assigned
@@ -1349,32 +1089,108 @@ private theorem upgradePqOne {epoch finalized : Epoch} {registered : Bool} {v w 
       · exact old
       · rw [wdLe unslashed]; omega
 
-/-- The upgrade to PQ at its fork epoch keeps the properties, up to the exits it lowers. -/
+private theorem mergeKept_eq {e : Epoch} {v m : Validator}
+    (keep : MergeKeep (preset := preset) e v m)
+    (exits : m.exitEpoch = v.exitEpoch ∧ m.withdrawableEpoch = v.withdrawableEpoch) :
+    m = ⟨v.pubkey, m.withdrawalCredentials, m.effectiveBalance, v.slashed,
+      v.activationEligibilityEpoch, v.activationEpoch, v.exitEpoch, v.withdrawableEpoch⟩ := by
+  obtain ⟨key, slashed, activation, eligibility, -, -, -⟩ := keep
+  obtain ⟨exit, withdrawable⟩ := exits
+  cases m
+  cases v
+  simp only at key slashed activation eligibility exit withdrawable
+  subst key slashed activation eligibility exit withdrawable
+  rfl
+
+/-- The upgrade to PQ at its fork epoch keeps the properties, up to the exits it lowers.
+
+It first merges each consolidation entry.
+
+A merged position keeps its epochs, or is a source that exits and is withdrawable at once.
+
+Such a source then exits at the PQ fork epoch, an exit PQ assigned outside the queue. -/
 private theorem upgradePq {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
     (due : getCurrentEpoch pre = config.PQ_FORK_EPOCH)
     (frame : UpgradeFrame config pre post) (ok : upgradeToPq config pre = .ok post) :
     Kept config pre post := by
-  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators ok)
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
+  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators ok merge)
+  obtain ⟨mergedSize, -, positions⟩ := mergeConsolidationRegistrations_positions merge
+  have mergedEpoch := mergeConsolidationRegistrations_epoch merge
+  have mergedFinalized : merged.finalizedCheckpoint = pre.finalizedCheckpoint := by
+    obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
+    rfl
   have epochEq : getCurrentEpoch post = getCurrentEpoch pre := by
     simp only [getCurrentEpoch, frame.slot]
-  have pull : ∀ w ∈ post.validators.data, ∃ v ∈ pre.validators.data,
-      ∃ registered, upgradePqValidator (getCurrentEpoch pre) pre.finalizedCheckpoint.epoch
-        config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY registered v = .ok w := by
+  -- Each validator after the upgrade comes from one of `pre`, through the merge.
+  have pull : ∀ w ∈ post.validators.data, ∃ v ∈ pre.validators.data, ∃ m,
+      MergeKeep (preset := preset) (getCurrentEpoch pre) v m ∧
+      ∃ registered, upgradePqValidator (getCurrentEpoch pre)
+        config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY registered m = .ok w := by
     intro w member
     obtain ⟨i, inside, rfl⟩ := Array.mem_iff_getElem.mp member
-    exact ⟨_, Array.getElem_mem (size ▸ inside), _, each i (size ▸ inside) inside⟩
+    have insideMerged : i < merged.validators.data.size := size ▸ inside
+    have insidePre : i < pre.validators.data.size := mergedSize ▸ insideMerged
+    obtain ⟨m, found, keep⟩ := positions i _ (Array.getElem?_eq_getElem insidePre)
+    have read : merged.validators.data[i] = m :=
+      Option.some.inj ((Array.getElem?_eq_getElem insideMerged).symm.trans found)
+    have role := each i insideMerged inside
+    rw [mergedEpoch, read] at role
+    exact ⟨_, Array.getElem_mem insidePre, m, keep, _, role⟩
+  -- A merge source exits at the upgrade epoch, the PQ fork epoch, outside the queue.
+  have sourceUnq : ∀ {m w : Validator} {registered : Bool},
+      m.exitEpoch = getCurrentEpoch pre →
+      upgradePqValidator (getCurrentEpoch pre)
+        config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY registered m = .ok w →
+      Unq config .pq w := by
+    intro m w registered exit one
+    refine ⟨Nat.le_refl _, .inr ?_⟩
+    rcases upgradePqValidator_exit one with same | lowered
+    · rw [same, exit, due]
+    · rw [lowered, exit, Std.min_self, due]
+  -- A merge source is withdrawable when it exits, so it meets the upper bound of Heze.
+  have sourceUpper : ∀ {m : Validator}, m.exitEpoch = getCurrentEpoch pre →
+      m.withdrawableEpoch = getCurrentEpoch pre → Upper config .hegota m := by
+    intro m exit withdrawable
+    refine ⟨fun far => by rw [withdrawable, ← exit, far], fun _ _ => .inl ?_⟩
+    rw [withdrawable, exit]
+    exact Nat.le_add_right _ _
   refine ⟨fun h w member => ?_, fun fits h w member => ?_, fun h w member => ?_,
     by rw [frame.finalized]; exact UInt64.le_refl _,
     fun _ _ => by rw [epochEq, due]; exact UInt64.le_refl _,
     fun _ h w member => ?_, fun h w member => ?_, fun g h w member => ?_⟩ <;>
-    obtain ⟨v, old, _, one⟩ := pull w member
-  · exact (upgradePqOne (preset := preset) due one).1 (h v old)
-  · exact (upgradePqOne (preset := preset) due one).2.1
+    obtain ⟨v, old, m, keep, _, one⟩ := pull w member <;>
+    rcases keep.2.2.2.2.2.1 with kept | ⟨exit, withdrawable⟩
+  · rw [mergeKept_eq keep kept] at one
+    exact (upgradePqOne (preset := preset) due one).1 (h v old)
+  · exact .inr (sourceUnq exit one)
+  · rw [mergeKept_eq keep kept] at one
+    exact (upgradePqOne (preset := preset) due one).2.1
       (fits (by decide) (Nat.le_refl _)) (h v old)
-  · exact (upgradePqOne (preset := preset) due one).2.2.1 (h v old)
-  · rw [frame.finalized]; exact (upgradePqOne (preset := preset) due one).2.2.2.1 (h v old)
-  · exact (upgradePqOne (preset := preset) due one).2.2.2.2.1 (h v old)
-  · rw [epochEq]; exact (upgradePqOne (preset := preset) due one).2.2.2.2.2 (h v old)
+  · exact .inr (sourceUnq exit one)
+  · rw [mergeKept_eq keep kept] at one
+    exact (upgradePqOne (preset := preset) due one).2.2.1 (h v old)
+  · exact .inr (sourceUnq exit one)
+  -- The eligibility reads the activation epochs, which the merge keeps.
+  · rw [frame.finalized]
+    refine (upgradePqOne (preset := preset) due one).2.2.2.1 _ ?_
+    obtain ⟨-, -, activation, eligibility, -⟩ := keep
+    intro assigned
+    rw [eligibility]
+    exact h v old (activation ▸ assigned)
+  · rw [frame.finalized]
+    refine (upgradePqOne (preset := preset) due one).2.2.2.1 _ ?_
+    obtain ⟨-, -, activation, eligibility, -⟩ := keep
+    intro assigned
+    rw [eligibility]
+    exact h v old (activation ▸ assigned)
+  · rw [mergeKept_eq keep kept] at one
+    exact (upgradePqOne (preset := preset) due one).2.2.2.2.1 (h v old)
+  · exact (upgradePqOne (preset := preset) due one).2.2.2.2.1 (sourceUpper exit withdrawable)
+  · rw [epochEq]
+    rw [mergeKept_eq keep kept] at one
+    exact (upgradePqOne (preset := preset) due one).2.2.2.2.2 (h v old)
+  · exact .inr (sourceUnq exit one)
 
 private theorem upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
@@ -1437,17 +1253,7 @@ private theorem processEffectiveBalanceUpdates
   obtain ⟨_, found, _, _, _, _, set⟩ := ok
   exact setValidatorAt found set id id id (fun held => held)
 
-/-- From PQ the frozen raise writes one effective balance, which no property reads. -/
-private theorem increaseFrozenEffectiveBalance {pq : .pq ≤ fork} {index : ValidatorIndex}
-    {amount : Gwei}
-    (ok : Consensus.increaseFrozenEffectiveBalance state pq index amount = .ok after) :
-    Kept config state after := by
-  rcases increaseFrozenEffectiveBalance_cases ok with rfl | ⟨_, _, found, set⟩
-  · exact refl _
-  rw [setValidator_eq_setValidatorAt] at set
-  exact setValidatorAt (getValidatorAt_eq_ok_iff.mpr found) set id id id (fun held => held)
-
-/-- The pending consolidations move balances, and from PQ raise effective balances. -/
+/-- The pending consolidations move balances only. -/
 private theorem processPendingConsolidations {electra : .pectra ≤ fork}
     (ok : Consensus.processPendingConsolidations state electra = .ok after) :
     Kept config state after := by
@@ -1455,8 +1261,7 @@ private theorem processPendingConsolidations {electra : .pectra ≤ fork}
   simp only [bind, Except.bind, pure, Except.pure] at ok
   repeat' (split at ok <;> try cases ok)
   refine trans (passPendingConsolidations_of (Kept config) refl (fun one two => one.trans two)
-    (fun _ => True) (fun _ _ _ lowered raised => ?_)
-    (fun _ _ frozen => increaseFrozenEffectiveBalance frozen) (fun _ _ => trivial) ‹_›).2 of_data
+    (fun _ => True) (fun _ _ _ lowered raised => ?_) (fun _ _ => trivial) ‹_›).2 of_data
   obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
   obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
   exact of_data
@@ -1473,13 +1278,6 @@ private theorem edge {stage : EpochStage} (later : stage ≠ .justification)
     simp only [EpochStage.Edge] at edge
     split at edge
     · exact processPendingDeposits edge
-    · exact edge ▸ refl _
-  case seats =>
-    simp only [EpochStage.Edge] at edge
-    split at edge
-    · rename_i pq
-      obtain ⟨_, _, prunedOk, seatedOk, exited⟩ := edge
-      exact seatPass pq prunedOk seatedOk exited
     · exact edge ▸ refl _
   case effectiveBalances => exact processEffectiveBalanceUpdates edge
   case justification => exact absurd rfl later
@@ -1533,8 +1331,7 @@ private theorem advanceSlot (valid : Invariant state)
   obtain ⟨second, kept⟩ : Kept config run.cached run.epoched ∧ run.epoched.slot = state.slot := by
     obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
     · obtain ⟨_, justifiedOk, later⟩ := processEpoch_frame epochedOk
-      refine ⟨processEpoch (frame.invariant valid fun pq =>
-        (valid.records pq).of_processSlot run.cachedOk) epochedOk, ?_⟩
+      refine ⟨processEpoch (frame.invariant valid) epochedOk, ?_⟩
       rw [later.toFrame.slot, processJustificationAndFinalization_slot justifiedOk, frame.slot]
     · rw [same]
       exact ⟨refl _, frame.slot⟩
@@ -1705,7 +1502,8 @@ theorem _root_.EthLib.Consensus.EpochStage.Edge.exit_withdrawable_delay {k : Epo
 /-- Before PQ, a pending deposit keeps the order.
 
 It credits a balance or adds a validator with no activation and no exit. -/
-theorem applyPendingDeposit {deposit : PendingDeposit} (holds : ActivationExitOrder state)
+theorem applyPendingDeposit {deposit : PendingDeposit} (before : fork < .pq)
+    (holds : ActivationExitOrder state)
     (ok : Consensus.applyPendingDeposit config checks state deposit = .ok after) :
     ActivationExitOrder after := by
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, ok⟩ | ⟨-, added, ok, registered⟩
@@ -1713,9 +1511,13 @@ theorem applyPendingDeposit {deposit : PendingDeposit} (holds : ActivationExitOr
   · intro v member
     exact holds v (by rwa [increaseBalance_validators ok] at member)
   · intro v member
-    -- From PQ, registering the new key keeps the registry.
+    -- Before PQ the deposit only adds the validator: registering a key and exiting at once are
+    -- PQ steps.
     have same : after.validators = added.validators := by
-      rcases registered with rfl | ⟨_, _, -, rfl⟩ <;> rfl
+      rcases registered with rfl | ⟨_, _, pq, -⟩ | ⟨_, _, _, pq, -⟩
+      · rfl
+      · exact absurd pq (Nat.not_le_of_lt before)
+      · exact absurd pq (Nat.not_le_of_lt before)
     rw [same, addValidatorToRegistry_validators_eq_push ok] at member
     rcases Array.mem_push.mp member with member | rfl
     · exact holds v member
