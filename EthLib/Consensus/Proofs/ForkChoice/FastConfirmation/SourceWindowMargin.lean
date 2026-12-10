@@ -754,7 +754,7 @@ private theorem first_le_last_of_margin {checks : SignatureChecks}
     rw [UInt64.lt_iff_toNat_lt] at empty
     omega
   have zeroSupport : support.toNat = 0 := by
-    obtain ⟨balances, read⟩ := Store.forkChoiceBalances_ok_of_getAttestationScore supportOk
+    obtain ⟨balances, read⟩ := store.forkChoiceBalances_ok_of_getAttestationScore supportOk
     rw [store.getAttestationScore_toNat_eq_sum read supportOk]
     apply List.sum_eq_zero
     intro weight member
@@ -1341,9 +1341,9 @@ public theorem voterLoss_of_lt (before : fork < .pq) (caller receiver : Store pr
     (source : BeaconState preset fork) : voterLoss caller receiver config source = 0 :=
   voterLoss_eq_zero
 
-/-- From PQ two stores read the source's voters alike when both are on time or both are delayed.
+/-- Same-source voter loss is zero for every pair of store delays.
 
-A store is delayed when the epoch after the source's is before its own. -/
+The equal-delay hypotheses preserve the statement for callers that compare store epochs. -/
 public theorem voterLoss_eq_zero_of_sameDelay {caller receiver : Store preset fork}
     {source : BeaconState preset fork} {callerEpoch receiverEpoch next : Epoch}
     (callerOk : caller.getCurrentStoreEpoch config = .ok callerEpoch)
@@ -1353,12 +1353,7 @@ public theorem voterLoss_eq_zero_of_sameDelay {caller receiver : Store preset fo
     voterLoss caller receiver config source = 0 := by
   exact voterLoss_eq_zero
 
-/-- From PQ a later store loses at most two orbits and the core's turnover of the source's voters.
-
-The source holds the attesting sets of its epoch `S` and the next `T`. A lost voter is a voter of
-the earlier store, on time, so a member of `S` or `T`; and not one of the later store, delayed,
-so not in the core of `S`. So it is in the orbit of `S`, in the orbit of `T`, or a core member of
-`T` that the core of `S` lacks. -/
+/-- The orbit turnover bound holds because both stores count the same source voters. -/
 public theorem voterLoss_le (pq : .pq ≤ fork) {caller receiver : Store preset fork}
     {source : BeaconState preset fork} (within : source.RegistryWithinLimit)
     {callerEpoch receiverEpoch next : Epoch}
@@ -1402,11 +1397,9 @@ public theorem voterLoss_le_voterLossBound (window : RingWindow preset)
   · rw [voterLoss_of_lt (Nat.lt_of_not_le pq)]
     exact Nat.zero_le _
 
-/-- The stake of the voters of the source in a member set that one store counts and a later one
-does not.
+/-- Same-source voter loss restricted to the committees of a window.
 
-This is `voterLoss` restricted to the members of a window's committees, the only voters whose loss
-the source surplus pays for (r927). It is 0 for an empty window. -/
+Both stores read the same balance list, so no validator contributes to the loss in any window. -/
 @[expose] public def voterLossIn (caller receiver : Store preset fork) (config : Config)
     (source : BeaconState preset fork) (window : Std.TreeSet ValidatorIndex) : ℕ :=
   stake (fun v => balanceAt source v.toNat)
@@ -1429,7 +1422,7 @@ public theorem voterLossIn_of_lt (before : fork < .pq) (caller receiver : Store 
   Nat.eq_zero_of_le_zero ((voterLossIn_le_voterLoss caller receiver source window).trans
     (voterLoss_of_lt before caller receiver source).le)
 
-/-- From PQ no voter is lost unless the earlier store is on time and the later one delayed. -/
+/-- The equal-delay compatibility case of zero same-source loss in every window. -/
 public theorem voterLossIn_eq_zero_of_sameDelay {caller receiver : Store preset fork}
     {source : BeaconState preset fork} {callerEpoch receiverEpoch next : Epoch}
     (callerOk : caller.getCurrentStoreEpoch config = .ok callerEpoch)

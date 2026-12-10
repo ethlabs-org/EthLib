@@ -211,12 +211,9 @@ private theorem cursorKept_processBuilderDepositRequest {electra : .pectra ≤ f
     {request : BuilderDepositRequest}
     (ok : processBuilderDepositRequest config checks s gloas request = .ok t) :
     CursorKept electra s t := by
-  unfold processBuilderDepositRequest addBuilderToRegistry at ok
-  simp only [bind, Except.bind, pure, Except.pure] at ok
-  repeat' split at ok
-  all_goals first
-    | (cases ok; done)
-    | (cases ok; rfl)
+  -- A builder deposit changes only the registry of builders.
+  obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+  rfl
 
 private theorem cursorKept_processBuilderExitRequest {electra : .pectra ≤ fork}
     {gloas : .glamsterdam ≤ fork} {s t : BeaconState preset fork} {request : BuilderExitRequest}
