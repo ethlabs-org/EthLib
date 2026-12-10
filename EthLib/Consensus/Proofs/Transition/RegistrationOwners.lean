@@ -160,14 +160,13 @@ private theorem owners_withdrawalRequest {electra : .pectra ≤ fork} {request :
   · cases rest
     exact held
 
-private theorem owners_consolidationRequest {electra : .pectra ≤ fork} (before : fork < .pq)
+private theorem owners_consolidationRequest {electra : .pectra ≤ fork} (_before : fork < .pq)
     {request : ConsolidationRequest}
     (ok : processConsolidationRequest config state electra request = .ok after)
     (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
   rcases consolidationRequest_cases ok with rfl | ⟨_, _, _, switch⟩ | ⟨_, _, _, _, _, queue⟩
   · exact held
   · obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps switch
-      fun _ _ path => absurd path.1 (Nat.not_le_of_lt before)
     obtain ⟨_, written⟩ := queueExcessActiveBalance_writes run.queuedOk
     change OwnersDistinct run.queued heze
     rw [written]

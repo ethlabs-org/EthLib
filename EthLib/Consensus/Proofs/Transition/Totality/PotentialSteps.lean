@@ -890,26 +890,6 @@ theorem consolidationRequest_potential {epoch : Nat} {s t : BeaconState preset f
   · have valid := accepted.valid
     simp only [isValidSwitchToCompoundingRequest, Bool.and_eq_true, beq_iff_eq] at valid
     obtain ⟨⟨⟨-, eth1⟩, -⟩, far⟩ := valid
-    rw [Bool.or_eq_true] at eth1
-    rcases eth1 with eth1 | raise
-    swap
-    · -- Raising a compounding validator's stored maximum changes only its credentials.
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at raise
-      have read := getValidator_eq_ok_iff.mpr accepted.found
-      rw [switchToCompoundingValidator, read, ok_bind, ite_eq_left raise.1] at switched
-      -- The checks on the increment fail only where the switch fails (9431c0dc2).
-      have written : s.setValidator index
-          (setMaxEffectiveBalance preset validator preset.MAX_EFFECTIVE_BALANCE_PQ) = .ok t := by
-        revert switched
-        repeat' split
-        all_goals
-          intro rest
-          simp only [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at rest ⊢
-          first | exact rest | cases rest
-      obtain ⟨inside, rfl⟩ := setValidator_ok written
-      refine ⟨rfl, supplyPotential_putValidator _ inside _ epoch fun balance => ?_⟩
-      rw [(Array.getElem?_eq_some_iff.mp accepted.found).2]
-      exact Nat.le_refl _
     have member := Array.mem_of_getElem? accepted.found
     -- A slashed validator has an exit, so this one is not slashed.
     have unslashed : validator.slashed = false := by
