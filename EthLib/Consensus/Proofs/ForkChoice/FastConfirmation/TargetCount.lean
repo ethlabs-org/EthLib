@@ -496,7 +496,8 @@ private theorem Execution.mem_window_of_target_or_stale {anchor : Store preset f
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 1 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    {limit : ℕ} (stale : StaleHeadVotersInWindow (e := e) limit)
+    -- Before PQ, heads whose block is at least two epochs back get the stale-head premise.
+    {limit : ℕ} (stale : fork < .pq → StaleHeadVotersInWindow (e := e) limit)
     {w : ValidatorIndex} (honest : w ∈ J) {k : ℕ} (bounded : (e.world k).time ≤ limit)
     {head : ForkChoiceNode} {slot first lastSlot : Slot}
     {participants : Std.TreeSet ValidatorIndex} {v : ValidatorIndex}
@@ -549,7 +550,7 @@ private theorem Execution.mem_window_of_target_or_stale {anchor : Store preset f
     rw [rootIsHead, headFound, Option.some.injEq] at found
     subst found
     exact near
-  · exact stale w honest k bounded head headBlock slot first lastSlot participants v attestation
+  · exact stale early w honest k bounded head headBlock slot first lastSlot participants v attestation
       headOk headFound slotOk firstOk below (by omega) lastOk windowOk targetOk origin
 
 /-- Honest validators hold the count that the rule makes for the target, with a margin.
@@ -575,8 +576,8 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 1 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    -- Heads whose block is at least two epochs before the current epoch get this premise.
-    {limit : ℕ} (stale : StaleHeadVotersInWindow (e := e) limit)
+    -- Before PQ, heads whose block is at least two epochs back get the stale-head premise.
+    {limit : ℕ} (stale : fork < .pq → StaleHeadVotersInWindow (e := e) limit)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
     {margin : ℕ} {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ} (bounded : (e.world n).time ≤ limit)
     {head : Root}
