@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.Bound
 public import EthLib.Consensus.Proofs.Transition.ValidatorStep
 public import EthLib.Consensus.Proofs.Transition.EpochDecomposition
 public import EthLib.Consensus.Proofs.Transition.SetsKeptBlock
+public import EthLib.Consensus.Proofs.Transition.SetsKeptEpoch
 import EthLib.Consensus.Proofs.Transition.AttestingSetsCounted
 
 /-!
@@ -217,5 +218,119 @@ theorem upgradeToPq_coreEntryWithin {pre : BeaconState preset .hegota}
   simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at restarted
   obtain ⟨_, -, _, -, _, -, rfl⟩ := restarted
   exact held
+
+
+/-! ## The stages before the update keep the budget -/
+
+/-- A step keeps the core entry budget. -/
+def CoreKept (state after : BeaconState preset fork) : Prop :=
+  after.coreEntryBalance = state.coreEntryBalance
+
+/-- Starting an exit keeps the budget. -/
+private theorem coreKept_initiateValidatorExit {state after : BeaconState preset fork}
+    {index : ValidatorIndex} (computed : initiateValidatorExit config state index = .ok after) :
+    CoreKept state after := by
+  obtain ⟨validator, -, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, -, set⟩⟩ :=
+    initiateValidatorExit_ok computed
+  · rfl
+  · obtain ⟨_, rfl⟩ := setValidator_ok set
+    unfold exitQueue at queue
+    split at queue
+    · obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps queue
+      rfl
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at queue
+      obtain ⟨_, _, rfl, _⟩ := queue
+      rfl
+
+/-- `CoreKept` meets the core laws of the epoch steps, with the frame writes of deposits. -/
+theorem coreKeptFrameCoreLaws : EpochFrameCoreLaws (@CoreKept preset fork) where
+  refl _ := rfl
+  trans one two := two.trans one
+  setValidatorAt set _ _ _ _ _ := by
+    obtain ⟨_, rfl⟩ := setValidatorAt_ok set
+    rfl
+  increaseBalance computed := by
+    obtain ⟨_, set⟩ := increaseBalance_ok computed
+    obtain ⟨_, rfl⟩ := setBalance_ok set
+    rfl
+  decreaseBalance computed := by
+    obtain ⟨_, set⟩ := decreaseBalance_ok computed
+    obtain ⟨_, rfl⟩ := setBalance_ok set
+    rfl
+  initiateValidatorExit computed := coreKept_initiateValidatorExit computed
+  bookConsolidation _ _ _ _ _ _ _ _ _ := rfl
+  eth1DataVotes _ _ := rfl
+  inactivityScores _ _ := rfl
+  slashings _ _ := rfl
+  historicalRoots _ _ := rfl
+  historicalSummaries _ _ := rfl
+  participationRecords _ := rfl
+  pendingConsolidations _ _ := rfl
+  syncCommittees _ _ _ := rfl
+  ptcWindow _ _ := rfl
+  addValidatorToRegistry added _ := by
+    unfold addValidatorToRegistry at added
+    split at added
+    · simp only [addValidatorToRegistryAltair, bind_ok_iff, liftAccessor_ok,
+        pure, Except.pure, Except.ok.injEq] at added
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := added
+      rfl
+    · split at added <;> cases added
+      rfl
+  registerDepositIdentity _ _ _ _ _ _ _ := rfl
+  pendingDeposits _ _ _ := rfl
+
+/-- Every epoch stage other than the attesting set update keeps the budget. -/
+theorem coreKept_epochStage {stage : EpochStage} (other : stage ≠ .attestingSetUpdate)
+    {state after : BeaconState preset fork}
+    (computed : EpochStage.action config checks stage state = .ok after) :
+    CoreKept state after := by
+  have laws := coreKeptFrameCoreLaws (preset := preset) (fork := fork)
+  have edge := EpochStage.action_cases.mp computed
+  cases stage <;> simp only [EpochStage.Edge] at edge
+  case attestingSetUpdate => exact absurd rfl other
+  case justification =>
+    rcases processJustificationAndFinalization_ok edge with rfl | ⟨_, _, _, weighed⟩
+    · rfl
+    · simp only [weighJustificationAndFinalization, bind_ok_iff, liftAccessor_ok,
+        pure, Except.pure, Except.ok.injEq] at weighed
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := weighed
+      rfl
+  case randaoReset =>
+    obtain ⟨_, _, _, _, _, _, rfl⟩ := processRandaoMixesReset_eq edge
+    rfl
+  all_goals first
+    | exact laws.processRewardsAndPenalties edge
+    | exact laws.processRegistryUpdates edge
+    | exact laws.processSlashings edge
+    | exact laws.processEffectiveBalanceUpdates edge
+    | exact laws.processSlashingsReset edge
+    | (split at edge
+       · first
+         | exact laws.processInactivityUpdates edge
+         | exact laws.processEth1DataReset edge
+         | exact laws.processPendingConsolidations edge
+         | exact laws.processHistoricalSummariesUpdate edge
+         | exact laws.processSyncCommitteeUpdates edge
+         | exact laws.processPtcWindow edge
+         | exact laws.processPendingDepositsAtFork edge
+         | (rw [processBuilderPendingPayments_eq edge]; rfl)
+         | (simp only [Consensus.processProposerLookahead, bind_ok_iff, pure, Except.pure,
+              Except.ok.injEq] at edge
+            obtain ⟨_, _, _, _, rfl⟩ := edge
+            rfl)
+         | (subst edge; rfl)
+       · first
+         | exact laws.processHistoricalRootsUpdate edge
+         | exact laws.processParticipationRecordUpdates edge
+         | (subst edge; rfl))
+
+/-- A trace of epoch stages without the update keeps the budget. -/
+theorem coreKept_epochTrace {stages : List EpochStage}
+    (without : .attestingSetUpdate ∉ stages) {state after : BeaconState preset fork}
+    (trace : EpochTrace (EpochStage.action config checks) stages state after) :
+    CoreKept state after :=
+  trace.transport CoreKept (fun _ => rfl) (fun one two => coreKeptFrameCoreLaws.trans one two)
+    fun _ member _ _ ok => coreKept_epochStage (fun same => without (same ▸ member)) ok
 
 end EthLib.Consensus

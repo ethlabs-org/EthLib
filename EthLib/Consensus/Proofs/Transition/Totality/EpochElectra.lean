@@ -15,6 +15,7 @@ import EthLib.Consensus.Proofs.Transition.Totality.PqDepositPostconditions
 import EthLib.Consensus.Proofs.Transition.Totality.RegistryPq
 import EthLib.Consensus.Proofs.Transition.AttestingSetUpdateTotal
 import EthLib.Consensus.Proofs.Transition.SetsKeptEpoch
+public import EthLib.Consensus.Proofs.Transition.CoreEntryBound
 
 /-!
 # Proofs: the epoch transition succeeds from Electra
@@ -48,7 +49,9 @@ abbrev readyStages : List EpochStage := prefixStages ++ middleStages ++ [.partic
 - At the state after the scores, the orbit fits its issuance bound and its scaling, and the base
   reward has room (`supply_le_of_head`, `processRewardsAndPenalties_total`). The one scenario
   assumption inside is `PrevSetStakeWithin` (r589).
-- Before the attesting-set update, the entry budget fits 64 bits.
+- The core entry budget is at most the largest PQ effective balance, as on a run
+  (`CoreEntryWithin`). Before the attesting-set update, that balance, one consolidation churn and
+  the effective balances fit 64 bits.
 - After that update, the draws of the payload committees of the epoch it writes end. -/
 structure PqEpochInputs (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (pq : .pq ≤ fork) (cap budget scale count bound : Nat) :
@@ -64,10 +67,11 @@ structure PqEpochInputs (config : Config) (checks : SignatureChecks)
       BaseRewardRoom scored
   rewardsFit : 9 * (preset.baseRewardCeiling cap * 26) < 2 ^ 38 * 64 ∧
     preset.rewardsCeilingPq budget scale cap < 2 ^ 64
-  setRoom : ∀ moved,
+  coreEntry : (state.coreEntryBalance pq).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
+  movedRoom : ∀ moved,
     run (action config checks) (readyStages ++ [.syncCommittees, .proposerLookahead]) state =
         .ok moved →
-      (moved.coreEntryBalance pq).toNat + consolidationChurnCeiling config moved +
+      preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + consolidationChurnCeiling config moved +
         effectiveBalanceSum moved < 2 ^ 64
   ptcEnd : ∀ updated,
     run (action config checks)
@@ -1082,7 +1086,16 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
         unfold BeaconState.RegistryWithinLimit registryLoad at *
         rw [validatorsMovedU]
         omega
-      have room := inputs.setRoom moved (run_ok_iff.mpr movedTrace)
+      -- No stage before the update writes the core entry budget, which a run keeps within the
+      -- largest PQ effective balance.
+      have room : (moved.coreEntryBalance pq).toNat + consolidationChurnCeiling config moved +
+          effectiveBalanceSum moved < 2 ^ 64 := by
+        have kept : CoreKept state moved := coreKept_epochTrace (by decide) movedTrace
+        have bound := inputs.movedRoom moved (run_ok_iff.mpr movedTrace)
+        have entry := inputs.coreEntry
+        unfold CoreKept at kept
+        rw [kept]
+        omega
       obtain ⟨total, totalOk, -, -⟩ := getTotalActiveBalance_exists_ok withinMoved (by omega)
         inRangeMoved ringMoved'.held_current
       have gloas : Fork.glamsterdam ≤ fork := Nat.le_trans (by decide) pq

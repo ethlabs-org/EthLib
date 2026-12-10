@@ -195,7 +195,8 @@ theorem RunHolds.advanceSlotAcross_exists_ok
     ∃ next, advanceSlotAcross config checks forked = .ok next := by
   exact ChainHolds.advanceSlotAcross_exists_ok (conditions.toChain consolidation) fits
     (holds.toChainHolds (holds.budgeted conditions within)) sized within
-    (holds.signers signers) early draws upgradeDraws pqOk limit
+    (holds.signers signers) (fun boundary _ _ pq => absurd pq (Nat.not_le_of_lt (early boundary)))
+    draws upgradeDraws pqOk limit
 
 /-- One slot of a bounded run keeps the facts of the run, with the upgrades on the way.
 

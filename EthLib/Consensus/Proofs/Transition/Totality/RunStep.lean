@@ -148,6 +148,14 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
   at the least balance to activate fit in 64 bits. -/
   headroomRoom : start.ceilingAt preset budget epochs + start.exitStep preset budget +
     2 ^ 63 / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1 < 2 ^ 64
+  /-- From PQ, the core entry budget, one consolidation churn and the effective balances at the
+  budget fit in 64 bits. The attesting-set update adds the three. -/
+  pqSetRoom : preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + consolidationChurnBound preset config budget +
+    budget < 2 ^ 64
+  /-- The core and the orbit fit in an attesting set. -/
+  setFits : AttestingSetFits preset config
+  /-- The core has a seat. -/
+  coreSize : config.CORE_SIZE ≠ 0
 
 /-! ## The facts that the conditions and the bounds give on a state of the run -/
 
@@ -950,6 +958,9 @@ theorem runConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40)
     withdrawable := by decide
     slots := by decide
     ring := RingWindow.mainnet
+    pqSetRoom := by decide
+    setFits := attestingSetFits_mainnet
+    coreSize := by decide
     effectiveStart := by dsimp only [RunStart.mainnet]; decide
     supplyRatio := by
       simp only [Preset.epochIssuanceBeforeAltair, root, RunStart.mainnet]
