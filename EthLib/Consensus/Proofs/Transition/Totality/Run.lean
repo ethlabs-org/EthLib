@@ -58,10 +58,14 @@ structure RunHolds (config : Config) (start : RunStart) (budget startEpoch : Nat
   registrations : ∀ heze : .hegota ≤ fork, fork < .pq → RegisteredValidatorsEligible state heze
   /-- From PQ the attesting sets are well formed. -/
   sets : AttestingSetsWellFormed state
-  /-- From PQ the candidate count of each set is at most the registry. -/
-  setsCounted : AttestingSetsCounted state
+  /-- Each pool fits the registry and each orbit draws as many members as fit. -/
+  orbitSizes : OrbitSizes config state
   /-- From PQ the ring holds exactly the sets of the window around the current epoch. -/
   ring : RingHolds state (getCurrentEpoch state).toNat
+
+/-- Each stored candidate count fits the registry. -/
+theorem RunHolds.setsCounted (holds : RunHolds config start budget startEpoch state) :
+    AttestingSetsCounted state := fun pq e set ok => (holds.orbitSizes pq e set ok).1
 
 /-- A state that keeps the facts of a run keeps those of a chain whose blocks raise no bound. -/
 theorem RunHolds.toChainHolds {start : RunStart} {budget startEpoch : Nat} {fork : Fork}
@@ -71,7 +75,7 @@ theorem RunHolds.toChainHolds {start : RunStart} {budget startEpoch : Nat} {fork
     ChainHolds config start BlockStep.zero budget startEpoch 0 state := by
   refine ⟨holds.started, holds.invariant, holds.shaped, holds.wellFormed, holds.resolved,
     holds.early, holds.voted, Nat.zero_le _, ?_, ⟨0, 0, ?_⟩, holds.exiting, holds.queued,
-    holds.flagged, holds.registrations, holds.sets, holds.setsCounted,
+    holds.flagged, holds.registrations, holds.sets, holds.orbitSizes,
     holds.ring⟩
   · rw [RunStart.afterChain_zero]
     exact holds.bounded
@@ -106,7 +110,7 @@ private theorem RunHolds.of_chainHolds {start : RunStart} {budget startEpoch blo
   rw [RunStart.afterChain_zero] at bounded
   exact ⟨holds.started, holds.invariant, holds.shaped, holds.wellFormed, holds.resolved,
     holds.early, holds.voted, bounded, quietCurrent, quiet, holds.exiting, holds.queued,
-    holds.flagged, holds.registrations, holds.sets, holds.setsCounted,
+    holds.flagged, holds.registrations, holds.sets, holds.orbitSizes,
     holds.ring⟩
 
 /-- At the end of each epoch of a run, the signers hold at most the active balance.
@@ -499,7 +503,7 @@ theorem runHolds_emptyGenesisState {fork : Fork} (before : fork < .altair) (star
       flagged := fun altair => (notAltair altair).elim
       registrations := fun heze => (notAltair (Nat.le_trans (by decide) heze)).elim
       sets := .of_lt (Nat.lt_trans before (by decide)) _
-      setsCounted := .of_lt (Nat.lt_trans before (by decide)) _
+      orbitSizes := fun late => (Nat.not_le_of_lt (Nat.lt_trans before (by decide)) late).elim
       ring := .of_lt (Nat.lt_trans before (by decide)) _ _ }
   · exact ⟨rfl, fun altair => (notAltair altair).elim, fun altair => (notAltair altair).elim,
       fun _ member => by simp [emptyGenesisState] at member,
