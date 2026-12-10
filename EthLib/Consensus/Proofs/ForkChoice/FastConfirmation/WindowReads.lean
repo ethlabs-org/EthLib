@@ -102,7 +102,6 @@ def ShufflingSourcesAdvance (store : Store preset fork) (config : Config) (head 
 The head must be known, and a behind source must advance. The anchor block is at its state's slot,
 and the anchor state holds the ring window of its epoch and well formed sets. -/
 theorem Reachable.getSlotCommittee_exists_of_pq (pq : .pq ≤ fork) (window : RingWindow preset)
-    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (fit : config.CommitteeWindowsFit preset)
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
     (reachable : Store.Reachable config anchorState anchorBlock store)
@@ -140,7 +139,7 @@ theorem Reachable.getSlotCommittee_exists_of_pq (pq : .pq ≤ fork) (window : Ri
   obtain ⟨source, sourceFound, -, -⟩ := reachable.blockStatesFromParents ancestorFound
   have sourceSlot := reachable.blockState_slot_eq anchorSlot ancestorFound sourceFound
   have ring := reachable.ringHolds_of_blockState window anchorRing sourceFound
-  have sets := reachable.attestingSetsWellFormed_of_blockState lookahead anchorSets sourceFound
+  have sets := reachable.attestingSetsWellFormed_of_blockState window.seedRoom anchorSets sourceFound
   have epochLe : (getCurrentEpoch source).toNat ≤ (computeEpochAtSlot preset slot).toNat := by
     rw [getCurrentEpoch_toNat, sourceSlot]
     exact epoch_le_of_slot_le _ _ (UInt64.le_iff_toNat_le.mp ancestorLe)
@@ -159,7 +158,7 @@ theorem Reachable.getSlotCommittee_exists_of_pq (pq : .pq ≤ fork) (window : Ri
     have ringShuffled := RingHolds.of_processSlots window processed ring
     exact getSlotCommittee_exists_of_source pq fit
       ⟨ancestor, source, ancestorOk, stateOk, .inr ⟨behind, _, startOk, processed⟩⟩
-      (shuffledEpoch ▸ ringShuffled.held_current) (sets.of_processSlots lookahead processed)
+      (shuffledEpoch ▸ ringShuffled.held_current) (sets.of_processSlots window.seedRoom processed)
       within seedRoom
   -- A source in the epoch holds its set as the set of its own epoch.
   · have same : getCurrentEpoch source = computeEpochAtSlot preset slot :=
@@ -175,7 +174,6 @@ slot**, from the anchor's slot on, once each behind source advances.
 The current slot may be another store's: it only bounds the epochs of the window. -/
 theorem Reachable.getCommitteesBetweenSlots_exists_of_pq (pq : .pq ≤ fork)
     (window : RingWindow preset)
-    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (fit : config.CommitteeWindowsFit preset)
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
     (reachable : Store.Reachable config anchorState anchorBlock store)
@@ -196,7 +194,7 @@ theorem Reachable.getCommitteesBetweenSlots_exists_of_pq (pq : .pq ≤ fork)
   refine getCommitteesBetweenSlots_ok_of_slots (Uint64.addChecked_of_lt (by
     have := current.toNat_lt
     simp only [UInt64.toNat_one]
-    omega)) fun slot low high => reachable.getSlotCommittee_exists_of_pq pq window lookahead fit
+    omega)) fun slot low high => reachable.getSlotCommittee_exists_of_pq pq window fit
       anchorSlot anchorRing anchorSets lower registries headKnown (UInt64.le_trans anchorLe low)
       ?_ (advance slot low high)
   -- The epoch of the slot is at most that of the current slot, so its seed fits.
