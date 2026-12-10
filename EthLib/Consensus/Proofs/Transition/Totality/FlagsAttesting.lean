@@ -6,6 +6,8 @@ public import EthLib.Consensus.Proofs.Transition.AttestingKept
 import EthLib.Consensus.Proofs.Transition.EligibilityAppended
 public import EthLib.Consensus.Proofs.Transition.Totality.Quiet
 public import EthLib.Consensus.Proofs.Transition.Chain
+-- The upgrade proof reads the private frame `upgradeToPq_kept`.
+import all EthLib.Consensus.Proofs.Transition.ForkBoundary
 
 /-!
 # Proofs: from PQ, participation flags are set only at attesting validators, along a chain
@@ -87,18 +89,9 @@ private theorem upgradeToPq_flagsFork {pre : BeaconState preset .hegota}
       (post.currentEpochParticipation (by decide)).data =
         (pre.currentEpochParticipation (by decide)).data ∧
       post.forkVersions.epoch = getCurrentEpoch pre ∧ post.slot = pre.slot := by
-  unfold upgradeToPq at ok
-  rw [bind_ok_iff] at ok
-  obtain ⟨validators, -, ok⟩ := ok
-  rw [bind_ok_iff] at ok
-  obtain ⟨records, -, ok⟩ := ok
-  dsimp only at ok
-  split at ok
-  · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure,
-      Except.ok.injEq] at ok
-    obtain ⟨_, -, _, -, rfl⟩ := ok
-    exact ⟨rfl, rfl, rfl, rfl⟩
-  · simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+  -- The merge and the restart keep both lists, the fork versions and the slot.
+  obtain ⟨slot, -, -, -, -, -, -, versions, previous, current, -⟩ := upgradeToPq_kept ok
+  exact ⟨previous, current, by rw [versions], slot⟩
 
 /-- The upgrade to PQ keeps the flags attesting.
 
