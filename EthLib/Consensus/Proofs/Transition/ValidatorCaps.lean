@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.ValidatorStep
+import all EthLib.Consensus.Proofs.Transition.ValidatorStep
 
 /-!
 # Validator effective-balance caps
@@ -22,6 +23,106 @@ open Base Internal
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
+/-- Along a step, the bound at each existing index does not fall, an assigned exit stays assigned,
+and a validator with an assigned exit gains no compounding credentials.
+
+Unlike `CapStep`, it holds along every run, from any start: the PQ upgrade keeps it without the
+start's registrations. -/
+private def CapsRise {f h : Fork} (s : BeaconState preset f) (t : BeaconState preset h) : Prop :=
+  ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
+    ∃ w, t.validators.data[i]? = some w ∧ capBoundAt preset f v ≤ capBoundAt preset h w ∧
+      (v.exitEpoch ≠ FAR_FUTURE_EPOCH → w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+        (hasCompoundingWithdrawalCredential w = true →
+          hasCompoundingWithdrawalCredential v = true))
+
+private theorem CapsRise.refl {f : Fork} (s : BeaconState preset f) : CapsRise s s :=
+  fun _ v found => ⟨v, found, UInt64.le_refl _, fun assigned => ⟨assigned, id⟩⟩
+
+private theorem CapsRise.trans {f h k : Fork} {s : BeaconState preset f}
+    {t : BeaconState preset h} {u : BeaconState preset k}
+    (one : CapsRise s t) (two : CapsRise t u) : CapsRise s u := by
+  intro i v found
+  obtain ⟨w, read, le, kept⟩ := one i v found
+  obtain ⟨z, readZ, le', kept'⟩ := two i w read
+  refine ⟨z, readZ, UInt64.le_trans le le', fun assigned => ?_⟩
+  obtain ⟨assignedW, compW⟩ := kept assigned
+  obtain ⟨assignedZ, compZ⟩ := kept' assignedW
+  exact ⟨assignedZ, compW ∘ compZ⟩
+
+private theorem CapsRise.of_capStep {f h : Fork} {s : BeaconState preset f}
+    {t : BeaconState preset h} (step : CapStep config s t) : CapsRise s t := by
+  intro i v found
+  obtain ⟨w, read, le⟩ := step.monotone i v found
+  exact ⟨w, read, le, fun assigned =>
+    ⟨step.unqueued i v w found read assigned, (step.frozen i v w found read assigned).2⟩⟩
+
+/-- The upgrade to PQ keeps `CapsRise` without the registrations of the Heze state.
+
+A merged source may take the upgrade epoch as its exit, which is not `FAR` since an epoch is more
+than one slot. -/
+private theorem CapsRise.upgradeToPq {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (caps : CapOrder preset)
+    (ok : upgradeToPq config pre = .ok post) : CapsRise pre post := by
+  obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
+  have keeps := mergeCap_merge (Q := False) (fun impossible => impossible.elim) mergedOk
+  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
+  have mergedEpoch := mergeConsolidationRegistrations_epoch mergedOk
+  have live := currentEpoch_ne_far caps.slots pre
+  intro i v found
+  obtain ⟨m, read, keep⟩ := keeps.2 i v found
+  obtain ⟨inMerged, readEq⟩ := Array.getElem?_eq_some_iff.mp read
+  have inPost : i < post.validators.data.size := size ▸ inMerged
+  have stepped := spec i inMerged inPost
+  rw [readEq, mergedEpoch] at stepped
+  obtain ⟨_, credentials, effective, _, lower, _⟩ := upgradePqValidator_epochs stepped
+  refine ⟨_, Array.getElem?_eq_getElem inPost,
+    (mergeCap_capBound caps keep credentials effective).1, fun assigned => ⟨?_, ?_⟩⟩
+  · -- The merge keeps the exit or sets the upgrade epoch, and the upgrade only lowers it.
+    have mExit : m.exitEpoch ≠ FAR_FUTURE_EPOCH := by
+      rcases keep.2.2.1 with ⟨same, -⟩ | ⟨-, atEpoch, -⟩
+      · rw [same]; exact assigned
+      · rw [atEpoch]; exact live
+    intro far
+    rw [far] at lower
+    exact mExit (UInt64.le_antisymm (by
+      have bound := m.exitEpoch.toNat_lt
+      apply UInt64.le_iff_toNat_le.mpr
+      change _ ≤ 18446744073709551615
+      omega) lower)
+  · intro compound
+    rw [← keep.2.1]
+    simpa only [hasCompoundingWithdrawalCredential, credentials] using compound
+
+/-- An upgrade keeps `CapsRise`. -/
+private theorem CapsRise.upgradeNext {s : ForkedBeaconState preset}
+    {t : {t : ForkedBeaconState preset // s.fork < t.fork}} (caps : CapOrder preset)
+    (due : upgradeDue config s = true) (ok : upgradeNext config checks s = .ok t) :
+    CapsRise s.state t.val.state := by
+  by_cases pq : Fork.pq ≤ t.val.fork
+  · obtain ⟨state, upgraded, rfl, reached, upgradedOk⟩ := upgradeNext_toPq ok pq
+    rw [reached]
+    exact CapsRise.upgradeToPq caps upgradedOk
+  · have notPq (same : t.val.fork = .pq) : False := pq (by rw [same]; decide)
+    exact CapsRise.of_capStep (CapStep.upgrade caps (fun same => (notPq same).elim)
+      (fun same => (notPq same).elim) ok (fun same => (notPq same).elim)).1
+
+/-- Every run keeps `CapsRise`, from any start. -/
+private theorem Run.capsRise {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    (caps : CapOrder preset) : CapsRise x.state y.state := by
+  induction run with
+  | nil => exact CapsRise.refl _
+  | snoc _ step ih =>
+    cases step with
+    | slot ok =>
+      obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
+      exact processUpgrades_induction_due
+        (property := fun post => CapsRise _ post.state) (forked := ⟨_, advanced⟩)
+        (fun due held next => held.trans (CapsRise.upgradeNext caps due next))
+        (ih.trans (CapsRise.of_capStep (CapStep.slot slotOk).1)) upgrades
+    | block engine signed _ ok =>
+      obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+      exact ih.trans (CapsRise.of_capStep (CapStep.block caps blockRun.processedOk).1)
+
 /-- A validator with an assigned exit never gains compounding credentials along a run. -/
 theorem Run.compounding_of_exit_assigned {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
@@ -32,16 +133,15 @@ theorem Run.compounding_of_exit_assigned {x y : ForkedBeaconState preset}
     ∃ w, y.state.validators.data[i]? = some w ∧
       (hasCompoundingWithdrawalCredential w = true →
         hasCompoundingWithdrawalCredential v = true) := by
-  have kept := (CapStep.run run caps).1
-  obtain ⟨w, read, _⟩ := kept.monotone i v found
-  exact ⟨w, read, (kept.frozen i v w found read assigned).2⟩
+  obtain ⟨w, read, -, kept⟩ := run.capsRise caps i v found
+  exact ⟨w, read, (kept assigned).2⟩
 
 /-- Each validator reached from genesis has an effective balance at most its bound. -/
 theorem Run.effectiveBalance_le_capBoundAt {g x : ForkedBeaconState preset}
     (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
     (caps : CapOrder preset) :
     ∀ v ∈ x.state.validators.data, v.effectiveBalance ≤ capBoundAt preset x.fork v :=
-  (CapStep.run run caps).1.capped
+  (CapStep.run_of_genesis run genesis caps (fun _ => caps.slots)).1.capped
     (fun v member => UInt64.le_trans (genesis.effectiveBalance_capped v member)
       (withdrawalMaxEffectiveBalance_le_capBoundAt v))
 
@@ -71,8 +171,9 @@ theorem Run.validatorCap_mono {x y : ForkedBeaconState preset}
     (i : Nat) (v : Validator)
     (found : x.state.validators.data[i]? = some v) :
     ∃ w, y.state.validators.data[i]? = some w ∧
-      capBoundAt preset x.fork v ≤ capBoundAt preset y.fork w :=
-  (CapStep.run run caps).1.monotone i v found
+      capBoundAt preset x.fork v ≤ capBoundAt preset y.fork w := by
+  obtain ⟨w, read, le, -⟩ := run.capsRise caps i v found
+  exact ⟨w, read, le⟩
 
 /-- The bound at an existing index cannot decrease during an epoch. -/
 theorem processEpoch_validatorCap_mono {f : Fork} {s t : BeaconState preset f}
