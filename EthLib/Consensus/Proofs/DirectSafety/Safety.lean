@@ -614,7 +614,8 @@ theorem accountable_safety_justified {g x a b : ForkedBeaconState preset}
 
 /-- Two justified fields of the views at one epoch are equal, or they bound the accountable stake.
 
-Three times the accountable stake plus twice the drift then covers the unslashed FFG voter stake at `x`.
+Three times the accountable stake plus twice the drift then covers
+the unslashed FFG voter stake at `x`.
 
 Otherwise SHA-256 collides in a header root of the runs, or a header or state has root zero. -/
 theorem accountable_justified_unique_terminal {g x a b : ForkedBeaconState preset}

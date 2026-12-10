@@ -73,7 +73,10 @@ theorem source_safety {g x a b : ForkedBeaconState preset}
   refine ⟨eventsA, eventsB, replayedA, replayedB, ?_⟩
   rcases accountable_safety shared left right parameters genesis enoughA enoughB ordered
     conflict with bound | hashes
-  · exact .inl (bound.trans (Nat.add_le_add_left
+  · -- Before PQ the reference voters are the unslashed active keys.
+    rw [refKeys_of_lt x.state (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps)
+      (Nat.lt_trans earlyA (by decide)))] at bound
+    exact .inl (bound.trans (Nat.add_le_add_left
       (Nat.mul_le_mul_left 2 (max_le_max driftA driftB)) _))
   · exact .inr hashes
 

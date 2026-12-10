@@ -3699,15 +3699,17 @@ See [the width form](https://github.com/ethlabs-org/workbench/issues/14#issuecom
 ## Direct accountable safety bounds core stake at PQ
 
 At ring spec `613c2731b` a quorum counts the core of its target epoch, so direct accountable safety at PQ bounds the unslashed core stake at `x`, not the active stake.
-Its conclusion is the spec's: a third of the core stake is slashable, less core churn including refills ([r1015](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7590801502)).
+The Lean bound subtracts the observed drift of the two tails (`derivedDrift`), measured on those sets.
+The target conclusion of [r1015](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7590801502), a third of the core stake slashable less core churn including refills, waits for the a priori bound `AccountableDriftBoundPq`.
 The [r1009 form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7590544782) and its [addendum](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7590713749) give the changes, and r1008 gives the FFG readers that it reads.
 
 - `refKeys` is the unslashed keys of `justificationVoters` at the current epoch, and `recentRefKeys` adds the previous epoch's. At PQ these are the current core and the current and previous cores. `refKeys_of_lt` and `recentRefKeys_of_lt` give `unslashedKeys` and `recentKeys` before PQ.
 - `quorum_voters_recent` and `view_voters_recent` conclude `⊆ recentRefKeys`.
 - `accountableKeys`, `AccountableOrHashEvidence`, `stateDriftOn` and the reference subset of `accountable_safety_at_calls_reference` read `refKeys` and `recentRefKeys`. The weights are still effective balances.
-- `ReducedIdentity` requires `c ⊆ refKeys x` and `c ∩ recentRefKeys y = ∅`. It has no fork guard.
+- `ReducedIdentity` requires `c ⊆ refKeys x` and `c ∩ recentRefKeys y = ∅`, and `reducedDrift` measures `refKeys x \ c`. Neither has a fork guard.
+- `ReducedTransferProducer` bounds the stake of `refKeys x \ c`. It has no fork guard.
 
-A bound on the active stake is false at PQ.
-Take a core {A} of 32 ETH and an orbit {B} of 2048 ETH, where A double-votes.
+An arithmetic counterexample, not a checked trace, shows that a bound on the active stake fails at PQ.
+Take a core {A} of 32 ETH and an orbit {B} of 2048 ETH, where A double-votes and the core is stable.
 The active-stake form of `AccountableOrHashEvidence` then states 2080 ≤ 96.
 A window that crosses the upgrade stays true, because its drift charges the keys that leave the reference set.

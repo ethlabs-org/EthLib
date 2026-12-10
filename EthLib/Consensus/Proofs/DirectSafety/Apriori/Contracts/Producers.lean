@@ -701,7 +701,7 @@ def ReducedTransferProducer : Prop := ∀ {g x a b : ForkedBeaconState preset}
     a.state.finalizedCheckpoint.epoch.toNat ≤ two.targetEpoch ∧
     two.targetEpoch ≤ b.state.finalizedCheckpoint.epoch.toNat ∧
     let c := exitedBefore x (min one.targetEpoch two.targetEpoch)
-    Models.stake (effectiveWeight x.state) (unslashedKeys x.state \ c) ≤
+    Models.stake (effectiveWeight x.state) (refKeys x.state \ c) ≤
       3 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right \ c) +
         reducedDrift x one.state c + reducedDrift x two.state c) ∨
     HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects)
