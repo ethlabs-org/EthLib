@@ -359,11 +359,11 @@ private theorem getFlagIndexDeltas_reward_of_eligible {altair : .altair ≤ fork
       getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
         (getPreviousEpoch state) = .ok participating ∧
       getTotalBalance state participating = .ok participatingBalance ∧
-      getTotalActiveBalance state = .ok total ∧ getBaseRewardTotal config state = .ok baseTotal ∧
+      flagRewardBalance state = .ok total ∧ getBaseRewardTotal config state = .ok baseTotal ∧
       (index ∈ participating → ∃ base leak, getBaseReward state baseTotal index = .ok base ∧
         isInInactivityLeak state = .ok leak ∧
         (rewards.getD index.toNat 0).toNat = if leak then 0 else
-          base.toNat * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat *
+          base.toNat * (participationFlagWeight fork flagIndex).toNat *
             (participatingBalance / preset.EFFECTIVE_BALANCE_INCREMENT).toNat /
             ((total / preset.EFFECTIVE_BALANCE_INCREMENT).toNat * WEIGHT_DENOMINATOR.toNat)) := by
   simp only [getFlagIndexDeltas, bind_ok_iff, liftAccessor_ok] at computed
@@ -398,10 +398,10 @@ private theorem idealFlagReward_eq {altair : .altair ≤ fork}
       getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
         (getPreviousEpoch state) = .ok participating ∧
       getTotalBalance state participating = .ok participatingBalance ∧
-      getTotalActiveBalance state = .ok total ∧ getBaseRewardTotal config state = .ok baseTotal ∧
+      flagRewardBalance state = .ok total ∧ getBaseRewardTotal config state = .ok baseTotal ∧
       getBaseReward state baseTotal index = .ok base ∧ isInInactivityLeak state = .ok leak ∧
       reward.toNat = if leak then 0 else
-          base.toNat * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat *
+          base.toNat * (participationFlagWeight fork flagIndex).toNat *
             (participatingBalance / preset.EFFECTIVE_BALANCE_INCREMENT).toNat /
             ((total / preset.EFFECTIVE_BALANCE_INCREMENT).toNat * WEIGHT_DENOMINATOR.toNat) := by
   simp only [idealFlagReward, bind_ok_iff, liftAccessor_ok, pure, Except.pure,

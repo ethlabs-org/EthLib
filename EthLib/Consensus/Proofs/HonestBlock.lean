@@ -161,7 +161,9 @@ private theorem syncParticipantReward_exists {budget scoreBound : Nat}
     rw [UInt64.toNat_mul, Nat.mod_eq_of_lt baseFits, UInt64.toNat_div,
       show SYNC_REWARD_WEIGHT.toNat = 2 from rfl]
     omega
-  simp only [syncParticipantReward, bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff]
+  have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
+  simp only [syncParticipantReward, ite_eq_right notPq, bind_ok_iff, liftAccessor_ok, liftArith,
+    mapError_ok_iff]
   exact ⟨_, total, totalOk, per, perOk, _,
     Uint64.divChecked_ok_iff.mpr ⟨increment, UInt64.toNat_div _ _⟩, _,
     Uint64.mulChecked_of_lt baseFits, _, Uint64.mulChecked_of_lt weightedFits, _,

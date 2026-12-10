@@ -123,7 +123,8 @@ theorem getTotalActiveBalance_toNat_of_lt_pq {fork : Fork} {state : BeaconState 
 
 It is the value of each successful read of that reward, and says nothing about success. -/
 def syncRewardAt {fork : Fork} (state : BeaconState preset fork) : ℕ :=
-  preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat /
+  if Fork.pq ≤ fork then 0 else
+    preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat /
       (activeBalanceTotal state).sqrt *
       (activeBalanceTotal state / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
     SYNC_REWARD_WEIGHT.toNat / WEIGHT_DENOMINATOR.toNat / preset.SLOTS_PER_EPOCH.toNat /
@@ -133,10 +134,14 @@ def syncRewardAt {fork : Fork} (state : BeaconState preset fork) : ℕ :=
 theorem syncParticipantReward_toNat {fork : Fork} {state : BeaconState preset fork}
     {reward : Gwei} (computed : syncParticipantReward state = .ok reward) :
     reward.toNat = syncRewardAt state := by
+  by_cases pq : Fork.pq ≤ fork
+  · have zero : reward = 0 := by
+      simpa [syncParticipantReward, pq] using computed.symm
+    simp [syncRewardAt, pq, zero]
   obtain ⟨total, perIncrement, totalOk, perOk, perValue, rewardValue⟩ :=
-    syncParticipantReward_ok computed
+    syncParticipantReward_ok (Nat.lt_of_not_le pq) computed
   rw [rewardValue, perValue, getTotalActiveBalance_toNat totalOk]
-  rfl
+  simp only [syncRewardAt, ite_eq_right pq]
 
 /-- The seats of a validator in the current sync committee: the members that hold its key.
 

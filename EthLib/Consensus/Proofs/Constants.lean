@@ -79,4 +79,12 @@ theorem reward_weights_sum_eq_WEIGHT_DENOMINATOR :
       SYNC_REWARD_WEIGHT.toNat + PROPOSER_WEIGHT.toNat = WEIGHT_DENOMINATOR.toNat := by
   decide
 
+/-- PQ moves the two sync reward units into the flags, keeping the total at 64. -/
+theorem reward_weights_at_fork_sum_eq_WEIGHT_DENOMINATOR (fork : Base.Fork) :
+    ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map fun flag =>
+        (participationFlagWeight fork flag).toNat).sum +
+      (if Base.Fork.pq ≤ fork then 0 else SYNC_REWARD_WEIGHT.toNat) +
+      PROPOSER_WEIGHT.toNat = WEIGHT_DENOMINATOR.toNat := by
+  cases fork <;> decide
+
 end EthLib.Consensus
