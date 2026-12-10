@@ -3,15 +3,14 @@
 **Spec pin:** WIP mirror of pq-fast/gloas-min-ring [41b45ffff](https://github.com/ethlabs-org/consensus-specs/tree/41b45ffffa9efe0e78d2e41a3bf4794c7d0dccee/specs/_features/pq), thirty-two commits on fa80959a1, which is one commit on pq-fast/gloas-min `b002504af`.
 The executable library follows 41b45ffff; entries below that name attester records, seats, the reserve, the freeze or the handover describe `b002504af`, and the [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists what changed and which proofs it breaks.
 
-## PQ fast confirmation's near-window margin is weakened by the orbit redraw
+## Orbit redraw can charge the source's entire orbit stake
 
-**Up to 25% of the attesting stake W in the worst case (16,777,216 ETH at the PQ caps), and 0.13% of W with 32 ETH orbit members** (r830, r832, r834; numbers [#13/7572488305](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7572488305)).
-The near exit bound of `ReceiverExits` charges the source stake that a window epoch omits.
-From PQ the orbit is redrawn every epoch, so a source attester can leave a later set with no exit (`redraw_drops`, `review/pq-ring-receiver-exits`, an arbitrary state, not a reached run).
-So the bound is `omitted ≤ exitReserveWithin + nonExitOmitted`. `exitReserveWithin` counts assigned exits only, at every fork. `nonExitOmitted` is bounded by the source's actual orbit stake plus the core terms (opening credit, core entry churn and departed core balance per update, effective-balance drift, slashed or ineligible voters).
-Readers take "the source's orbit stake ≤ x" as an explicit, checkable hypothesis on the source state. The 25% worst case is a corollary at `ORBIT_SIZE × MAX_EFFECTIVE_BALANCE_PQ`.
-With MarginDrift's charge of three times the term, the worst case is about 75% of W, which leaves the 25% Byzantine margin with no content. The core terms are below 0.02% of W.
-Whether the ring caps the orbit, adds a near-window reserve, or accepts this is with fradamt (pq-cl, r834).
+**Orbit redraw can charge the source's entire orbit stake, up to 16,777,216 ETH on mainnet. Its fraction of attesting stake and its effect on confirmation depend on the source and the observed margin** (r830, r832, r836).
+For scale, pq-cl's realistic range is about 0.2–0.7% of attesting stake at 100k–310k validators, and 8.2% in the combined bad case.
+The near exit bound of `ReceiverExits` charges the source stake that a window epoch omits. From PQ the orbit is redrawn every epoch, so a source attester can leave a later set with no exit (`redraw_drops`, `review/pq-ring-receiver-exits`, an arbitrary state, not a reached run).
+So the bound is `omitted ≤ exitReserveWithin + nonExitOmitted`. `exitReserveWithin` counts assigned exits only, at every fork. `nonExitOmitted` is bounded by the source's actual orbit effective balance plus core terms proved on their own (r832): the opening credit, the core entry churn and departed core balance of each update, effective-balance drift, voters slashed or no longer eligible before the draw, and turnover at c+1. The core displacement of one update is at most its budget (`admitEntrants_displaced_le`).
+Readers check "the source's orbit stake ≤ x" once, at the source; the 16,777,216 ETH figure is that check at `ORBIT_SIZE × MAX_EFFECTIVE_BALANCE_PQ`.
+Whether the ring caps the orbit, adds a near-window reserve, or accepts this is with fradamt (pq-cl).
 **Open (WIP, 1eaac75ef):** the near exit bound and the window reads still take an interim `fork < .pq`. The reads lose it with the filter-path head (r832 (3)), and the near bound with `nonExitOmitted`.
 
 ## WIP mirror of the core and orbit ring
