@@ -1244,14 +1244,12 @@ These revisions are not a single passing build.
 
 ### Upgrade, lookahead and registration
 
-- **The upstream `pq` branch lags the validator PQ registration rule.**
-  The [ring Heze spec (`5e16bff56`)](https://github.com/ethlabs-org/consensus-specs/blob/5e16bff56/specs/heze/beacon-chain.md#new-process_validator_pq_registration_request) accepts both execution credential prefixes, `0x01` and `0x02`.
-  As settled in pq-cl (`f7568d5`), this matches consensus-specs master after [#5975 (`bfc0d92d6`)](https://github.com/ethereum/consensus-specs/commit/bfc0d92d6).
+- **[consensus-specs#5975](https://github.com/ethereum/consensus-specs/pull/5975) closes the lag on validator PQ registration.**
+  `pq-orbit` includes the change as `bfc0d92d6`.
+  Heze accepts both execution credential prefixes, `0x01` and `0x02`, for validator PQ registration.
   `processValidatorPqRegistrationRequest` follows that rule through `hasExecutionWithdrawalCredential`.
-  Upstream consensus-specs `pq` last merged master at [`2465d6cdb`](https://github.com/ethereum/consensus-specs/commit/2465d6cdb), the parent of `bfc0d92d6`.
-  Its [`901d0903e`](https://github.com/ethereum/consensus-specs/commit/901d0903e) changes only `pq/fork.md` and leaves the older credential check in the Heze spec.
-  Upstream EthLib [`b1e2ef8f7`](https://github.com/ethereum/EthLib/commit/b1e2ef8f7) ([#5566](https://github.com/ethereum/EthLib/issues/5566)) follows that stale text and requires `0x02`.
-  The EIP-8483 edit to include `0x01` is drafted and has yet to be posted.
+  At PQ, the ring's `apply_pending_deposit` rejects only `0x00` (BLS) when it checks a new validator's withdrawal prefix.
+  It accepts `0x01`, `0x02` and any other non-BLS prefix at that check.
   Our counterparts to `processValidatorPqRegistrationRequest_cases`, `ValidatorPqRegistrationFrom`, `ValidatorPqRefreshReady`, `_handoff` and `_registrations_ok` follow the `0x01`-accepting rule.
 - `upgradeNext_validators_of_electra`: full validator-array equality after every successful upgrade starting at Electra or later is valid only outside Heze to PQ.
   For example, the upgrade at epoch 10 lowers the assigned exit 14 of an unregistered validator to 10 (control `upgrade_lowers_assigned_exit`, `review/pq-departure-queue/Controls.lean:35`).
