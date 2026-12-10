@@ -3544,6 +3544,9 @@ Subscriptions produce one zero per subscription index, so two indices give `[0, 
 `computeSubscribedSubnets_ok` give subnet zero at PQ and the configured bound before PQ.
 `gossipTopics_gloas` describes the topic list only before PQ.
 
+`validateSingleAttestationPq_eq`, `_eq_accept` and `_ignored` no longer assume a successful subnet calculation.
+The PQ validator compares the message's topic with subnet zero directly.
+
 ## The orbit v2 control reads the 144-bit wire
 
 `OrbitV2Control` uses 36-byte preregistered keys and 72-byte validator registration data.
