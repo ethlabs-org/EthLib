@@ -1625,11 +1625,13 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
       computeProposerScore config source = .ok sourceScore ∧
       sourceMaximum.toNat + sourceScore.toNat + shift <
       2 * Models.stake (fun v =>
-        if v ∈ ((unslashedActiveBalances source).map (·.1)).toFinset
+        if v ∈ (((((e.world n).state u).forkChoiceBalances config source).toOption.getD []).map
+          (·.1)).toFinset
         then balanceAt source v.toNat else 0)
-        {v ∈ ((e.world n).state u).supportersOf source ⟨root, .pending⟩ | v ∈ J} +
+        {v ∈ ((e.world n).state u).supportersOf config source ⟨root, .pending⟩ | v ∈ J} +
       Models.stake (fun v =>
-        if v ∈ ((unslashedActiveBalances source).map (·.1)).toFinset
+        if v ∈ (((((e.world n).state u).forkChoiceBalances config source).toOption.getD []).map
+          (·.1)).toFinset
         then balanceAt source v.toNat else 0)
         {v ∈ ((e.world n).state u).parentVotersOf config source participants block parent | v ∈ J}))
     (scoreOk : computeProposerScore config state = .ok (score : Gwei))
@@ -1667,7 +1669,7 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
   have transported := drift u honest n head state score sourceScore current epoch first finish
     maximum sourceMaximum later time upToDate headRead parentFound descends slotRead epochRead
     horizon ordered read firstOk lastOk stateRead scoreOk sourceScoreOk maximumOk sourceMaximumOk
-    {v ∈ store.supportersOf source ⟨root, .pending⟩ | v ∈ J}
+    {v ∈ store.supportersOf config source ⟨root, .pending⟩ | v ∈ J}
     {v ∈ store.parentVotersOf config source participants block parent | v ∈ J}
     (fun _ member => (Finset.mem_filter.mp member).2)
     (fun _ member => (Finset.mem_filter.mp member).2)
@@ -1676,24 +1678,31 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
     by_cases gloas : .glamsterdam ≤ fork
     · exact registries gloas u honest n time state stateRead
     · exact BeaconState.registryWithinLimit_of_lt (Nat.lt_of_not_le gloas) state
-  have supportTransport := guarded_supporters_le (J := J) (store := store)
+  have supportTransport := guarded_supporters_le (config := config) (J := J) (store := store)
     (state := state) (source := source) (node := ⟨root, .pending⟩)
-  have parentTransport := guarded_parentVoters_le (J := J) (store := store)
+  have parentTransport := guarded_parentVoters_le (config := config) (J := J) (store := store)
     (source := source) (participants := participants) (block := block) (parent := parent) within
-  have windowBound := Store.stake_le_computeCommitteeWeightBetweenSlots window maximumOk
-    (fun _ member => Store.mem_activeMembers.mp member)
+  have windowBound := Store.stake_le_computeCommitteeWeightBetweenSlots_of_reads maximumOk
+    (W := store.countedMembers config state members) fun v member => by
+      obtain ⟨inside, ⟨validator, atIndex, active⟩, voter⟩ := Store.mem_countedMembers.mp member
+      refine ⟨fun read readOk => ?_, validator, atIndex, active, fun pq indices indicesOk => ?_⟩
+      · rw [window, Except.ok.injEq] at readOk
+        exact readOk ▸ inside
+      · obtain ⟨indices', read', member'⟩ := voter pq
+        rw [indicesOk, Except.ok.injEq] at read'
+        exact read' ▸ member'
   have margin : Models.stake (fun v => balanceAt state v.toNat)
-        (Store.activeMembers state members) + score.toNat <
+        (store.countedMembers config state members) + score.toNat <
       2 * Models.stake (fun v =>
-        if v ∈ ((unslashedActiveList state).map (·.1)).toFinset
+        if v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map (·.1)).toFinset
         then balanceAt state v.toNat else 0)
         {v ∈ store.supportersOf config state ⟨root, .pending⟩ | v ∈ J} +
       Models.stake (fun v =>
-        if v ∈ ((unslashedActiveList state).map (·.1)).toFinset
+        if v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map (·.1)).toFinset
         then balanceAt state v.toNat else 0)
         {v ∈ store.parentVotersOf config state participants block parent | v ∈ J} := by
     dsimp only at transported
-    dsimp only [store] at transported supportTransport parentTransport ⊢
+    dsimp only [store] at transported supportTransport parentTransport windowBound ⊢
     omega
   have lower := reached.reachable.parentsBelow anchorSlot (absent u honest n time)
   have shortBefore := reached.previousBlockSlot_le_previousCurrentSlot anchorSlot
@@ -1773,7 +1782,7 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
       cases nodes with
       | nil => cases viable
       | cons _ _ => rfl
-    have walk : store.getHeadFrom config store.justifiedTally nodes
+    have walk : store.getHeadFrom config (store.justifiedTally config) nodes
         ⟨store.justifiedCheckpoint.root, .pending⟩ = .ok head := by
       simpa [Store.getHead, tree, nonempty, bind, Except.bind] using headRead
     have parentBelowHead : (Store.nodeTree lower).Ancestor start head.toModel :=
@@ -1794,13 +1803,14 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
   rw [← pendingHead] at descends
   -- The visited parent makes the head known.
   obtain ⟨headBlock, headKnown, _⟩ := Store.slot_le_of_isAncestor parentFound descends
-  have supportBound := honest_supporters_le_weight (J := J) lower within found nodes
+  have supportBound := honest_supporters_le_weight (config := config) (J := J) lower within found
+    nodes
   have boostedBound := Models.ForkChoice.weight_withBoost
-    (V := Store.voters state) (w := balanceAt state) (G := Store.view lower nodes)
+    (V := store.forkVoters config state) (w := balanceAt state) (G := Store.view lower nodes)
     store.boostedRoot (store.boostScore config) (some root)
   have guarded (voters : Finset ValidatorIndex) :
       Models.stake (fun v =>
-        if v ∈ ((unslashedActiveList state).map (·.1)).toFinset
+        if v ∈ (((store.forkChoiceBalances config state).toOption.getD []).map (·.1)).toFinset
         then balanceAt state v.toNat else 0) voters ≤
       Models.stake (fun v => balanceAt state v.toNat) voters := by
     apply Finset.sum_le_sum
@@ -1813,7 +1823,7 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
   have parentGuard := guarded
     {v ∈ store.parentVotersOf config state participants block parent | v ∈ J}
   have modelMargin : Models.stake (fun v => balanceAt state v.toNat)
-        (Store.activeMembers state members) + store.boostScore config <
+        (store.countedMembers config state members) + store.boostScore config <
       2 * Models.ForkChoice.weight (store.forkVoters config state).insertNone
         (Models.ForkChoice.boostStake (balanceAt state) (store.boostScore config))
         ((Store.view lower nodes).withBoost store.boostedRoot) (some root) +
@@ -1839,10 +1849,12 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
         (Models.ForkChoice.mem_children.mpr ⟨inView, child⟩) above
         (ghostEq ▸ visited)
       intro sibling member distinct
-      exact sibling_weight_lt_of_window_margin membership honest later time reached
+      -- Before Gloas the voters of fork choice are the model's voters.
+      have lt := sibling_weight_lt_of_window_margin membership honest later time reached
         lower within nodes store.boostedRoot
         (store.boostScore config) headRead found parentFound descends slotRead
         epochRead horizon firstOk lastOk window shortWindow shortBefore member distinct modelMargin
+      rwa [Store.forkVoters_of_lt (Nat.lt_trans before (by decide))] at lt
   have answer := Store.isAncestor_of_blockTree_ancestor (lower := lower) headKnown
     found result
   obtain ⟨headRoot, status⟩ := head
