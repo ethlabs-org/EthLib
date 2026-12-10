@@ -279,6 +279,32 @@ public def _root_.EthLib.Consensus.Store.VoterTotalRead (store : Store preset fo
   ∀ pq : .pq ≤ fork, ∃ voters total, store.getForkChoiceIndices config state pq = .ok voters ∧
     getTotalBalance state voters = .ok total
 
+/-- From PQ a window weight reads in a balance source: the window's committees, the source's
+fork-choice voters, and the total of the window's members among them.
+
+This is exactly what the PQ committee weight reads. A reversed window weighs nothing before any
+read, so it asks nothing of one. `VoterTotalRead` gives it
+(`Store.VoterTotalRead.windowTotalRead`). -/
+@[expose] public def _root_.EthLib.Consensus.Store.WindowTotalRead (store : Store preset fork)
+    (config : Config) (head : Root) (state : BeaconState preset fork) (first last : Slot) :
+    Prop :=
+  ∀ pq : .pq ≤ fork, first ≤ last → ∀ participants,
+    store.getCommitteesBetweenSlots config head first last = .ok participants →
+    ∃ voters total, store.getForkChoiceIndices config state pq = .ok voters ∧
+      getTotalBalance state (participants.toList.filter (voters.contains ·)) = .ok total
+
+/-- The voters' total reads the total of every window's members among them. -/
+public theorem _root_.EthLib.Consensus.Store.VoterTotalRead.windowTotalRead
+    {store : Store preset fork} {state : BeaconState preset fork}
+    (voters : store.VoterTotalRead config state) (head : Root) (first last : Slot) :
+    store.WindowTotalRead config head state first last := by
+  intro pq _ participants _
+  obtain ⟨indices, all, indicesOk, allOk⟩ := voters pq
+  obtain ⟨result, resultOk⟩ := getTotalBalance_exists_of_subset
+    (indices := participants.toList.filter (indices.contains ·)) allOk
+    (fun v member => by simpa using (List.mem_filter.mp member).2)
+  exact ⟨indices, result, indicesOk, resultOk⟩
+
 /-- The maximum succeeds when its arithmetic, committee, registry and total reads succeed. -/
 private theorem maximum_exists_of_total {store : Store preset fork} {head : Root}
     {state : BeaconState preset fork} {first last : Slot}
@@ -290,18 +316,16 @@ private theorem maximum_exists_of_total {store : Store preset fork} {head : Root
     (totalRead : fork < .pq → ∃ total, getTotalActiveBalance state = .ok total)
     -- Before PQ each member read must name a validator.
     (inside : fork < .pq → ∀ v ∈ participants, ∃ validator, validatorAt state v = .ok validator)
-    -- From PQ the voters of the balance source and their total read.
-    (voters : store.VoterTotalRead config state) :
+    -- From PQ the window's read in the balance source.
+    (voters : store.WindowTotalRead config head state first last) :
     ∃ maximum, store.computeCommitteeWeightBetweenSlots config head state first last =
       .ok maximum := by
   by_cases empty : last < first
   · exact ⟨0, Store.computeCommitteeWeightBetweenSlots_of_gt empty⟩
   by_cases pq : Fork.pq ≤ fork
-  · -- From PQ the window's members among the voters weigh a part of the voters' total.
-    obtain ⟨indices, all, indicesOk, allOk⟩ := voters pq
-    obtain ⟨result, resultOk⟩ := getTotalBalance_exists_of_subset
-      (indices := participants.toList.filter (indices.contains ·)) allOk
-      (fun v member => by simpa using (List.mem_filter.mp member).2)
+  · -- From PQ the window's members among the voters weigh their read total.
+    obtain ⟨indices, result, indicesOk, resultOk⟩ :=
+      voters pq (UInt64.not_lt.mp empty) participants windowOk
     exact ⟨result, by
       simp only [Store.computeCommitteeWeightBetweenSlots, Store.computeCommitteeWeightAndMembers,
         empty, ↓reduceIte, pq, ↓reduceDIte, windowOk, indicesOk, resultOk, Except.mapError, bind,
@@ -343,7 +367,47 @@ private theorem coverage_exists_of_maximum {store : Store preset fork} {head : R
 Before PQ the other source's total active balance must succeed. When the window covers no whole
 epoch, each member must name a validator in the other source.
 
-From PQ the other source's fork-choice voters and their total must read instead. -/
+From PQ the window's read in the other source must succeed instead (`WindowTotalRead`). -/
+public theorem Store.computeCommitteeWeightBetweenSlots_exists_of_read_with
+    {store : Store preset fork} {head : Root} {state other : BeaconState preset fork}
+    {first last : Slot} {maximum : Gwei}
+    (read : store.computeCommitteeWeightBetweenSlots config head state first last = .ok maximum)
+    (totalOk : fork < .pq → ∃ total, getTotalActiveBalance other = .ok total)
+    (inside : fork < .pq → isFullValidatorSetCovered preset first last = .ok false →
+      ∀ participants, store.getCommitteesBetweenSlots config head first last = .ok participants →
+      ∀ v ∈ participants, ∃ validator, validatorAt other v = .ok validator)
+    (window : store.WindowTotalRead config head other first last) :
+    ∃ result, store.computeCommitteeWeightBetweenSlots config head other first last =
+      .ok result := by
+  by_cases empty : last < first
+  · exact ⟨0, Store.computeCommitteeWeightBetweenSlots_of_gt empty⟩
+  simp only [Store.computeCommitteeWeightBetweenSlots, bind_ok_iff] at read
+  obtain ⟨result, read, -⟩ := read
+  by_cases pq : Fork.pq ≤ fork
+  · -- From PQ the read gives the window, and the other source reads its weight.
+    simp only [Store.computeCommitteeWeightAndMembers, empty, ↓reduceIte, pq, ↓reduceDIte,
+      bind_ok_iff] at read
+    obtain ⟨participants, windowOk, -⟩ := read
+    exact maximum_exists_of_total (fun before => absurd pq (Nat.not_le_of_lt before)) windowOk
+      (fun before => absurd pq (Nat.not_le_of_lt before))
+      (fun before => absurd pq (Nat.not_le_of_lt before)) window
+  have before := Nat.lt_of_not_le pq
+  obtain ⟨total, totalOk⟩ := totalOk before
+  simp only [Store.computeCommitteeWeightAndMembers, empty, ↓reduceIte, pq, ↓reduceDIte,
+    bind_ok_iff] at read
+  obtain ⟨covered, coverage, rest⟩ := read
+  cases covered
+  · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok_iff] at rest
+    obtain ⟨participants, windowOk, -⟩ := rest
+    exact maximum_exists_of_total (fun _ => ⟨false, coverage⟩) windowOk (fun _ => ⟨total, totalOk⟩)
+      (fun _ v member => inside before coverage participants windowOk v member) window
+  · exact ⟨total, by
+      rw [Store.computeCommitteeWeightBetweenSlots_of_covered before coverage, totalOk]; rfl⟩
+
+/-- A window weight read with one balance source also succeeds with another, from the other
+source's total active balance, its members before PQ, and its voters' total from PQ.
+
+The voters' total is sufficient from PQ, not needed: `_with` asks only for the window's read. -/
 public theorem Store.computeCommitteeWeightBetweenSlots_exists_of_read
     {store : Store preset fork} {head : Root} {state other : BeaconState preset fork}
     {first last : Slot} {maximum total : Gwei}
@@ -354,29 +418,9 @@ public theorem Store.computeCommitteeWeightBetweenSlots_exists_of_read
       ∀ v ∈ participants, ∃ validator, validatorAt other v = .ok validator)
     (voters : store.VoterTotalRead config other) :
     ∃ result, store.computeCommitteeWeightBetweenSlots config head other first last =
-      .ok result := by
-  by_cases empty : last < first
-  · exact ⟨0, Store.computeCommitteeWeightBetweenSlots_of_gt empty⟩
-  simp only [Store.computeCommitteeWeightBetweenSlots, bind_ok_iff] at read
-  obtain ⟨result, read, -⟩ := read
-  by_cases pq : Fork.pq ≤ fork
-  · -- From PQ the read gives the window, and the other source's voters weigh it.
-    simp only [Store.computeCommitteeWeightAndMembers, empty, ↓reduceIte, pq, ↓reduceDIte,
-      bind_ok_iff] at read
-    obtain ⟨participants, windowOk, -⟩ := read
-    exact maximum_exists_of_total (fun before => absurd pq (Nat.not_le_of_lt before)) windowOk
-      (fun _ => ⟨total, totalOk⟩) (fun before => absurd pq (Nat.not_le_of_lt before)) voters
-  have before := Nat.lt_of_not_le pq
-  simp only [Store.computeCommitteeWeightAndMembers, empty, ↓reduceIte, pq, ↓reduceDIte,
-    bind_ok_iff] at read
-  obtain ⟨covered, coverage, rest⟩ := read
-  cases covered
-  · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok_iff] at rest
-    obtain ⟨participants, windowOk, -⟩ := rest
-    exact maximum_exists_of_total (fun _ => ⟨false, coverage⟩) windowOk (fun _ => ⟨total, totalOk⟩)
-      (fun _ v member => inside coverage participants windowOk v member) voters
-  · exact ⟨total, by
-      rw [Store.computeCommitteeWeightBetweenSlots_of_covered before coverage, totalOk]; rfl⟩
+      .ok result :=
+  Store.computeCommitteeWeightBetweenSlots_exists_of_read_with read (fun _ => ⟨total, totalOk⟩)
+    (fun _ => inside) (voters.windowTotalRead head first last)
 
 /-- Before PQ every member of a successful slot committee is active at that slot in the head state.
 
@@ -1023,11 +1067,11 @@ public theorem _root_.EthLib.Consensus.Store.mem_getCommitteesBetweenSlots_of_ac
 /-- From PQ, each voter active in an honest head's state at the epoch before a far vote's target is
 in the head's window after the parent.
 
-The target is two epochs after the parent. It is an open assumption on the run: from PQ the window
-reads the shuffling source of each slot, which agrees with the head's checkpoint state at that epoch
-(`committeesKept_of_slotShufflingSource`), but no lemma holds that checkpoint state in the store
-with the head state's set of that epoch. -/
-public def ActiveVotersInHeadWindow (parentRoot : Root) (first last : Nat) : Prop :=
+The target is two epochs after the parent. From PQ the window reads the shuffling source of each
+slot. With the real signature checks each source keeps the head state's committees of that epoch,
+so `activeVotersInHeadWindow_of_bls` proves this. For other checks it stays a named premise: the
+store's slot processing and the rule's can then differ. -/
+@[expose] public def ActiveVotersInHeadWindow (parentRoot : Root) (first last : Nat) : Prop :=
   ∀ w ∈ J, ∀ k, first ≤ (e.world k).time → (e.world k).time ≤ last →
     ∀ parent members v attestation (head : ForkChoiceNode) (headState : BeaconState preset fork)
       (previous : Epoch),
@@ -1148,15 +1192,20 @@ public theorem Execution.activeVotersInHeadWindow_of_bls {anchor : Store preset 
     (anchorStore : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchored : ∀ w ∈ J, e.start w = anchor)
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
-    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
-    (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
+    -- From PQ the preset's epochs are nonempty, its seed lookahead is at least one epoch, its ring
+    -- of mixes is longer than the minimum lookahead plus two epochs, and it has the ring window.
+    (positive : .pq ≤ fork → 0 < preset.SLOTS_PER_EPOCH.toNat)
+    (maxLookahead : .pq ≤ fork → 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (ring : .pq ≤ fork →
+      preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (ringWindow : .pq ≤ fork → RingWindow preset) :
     ActiveVotersInHeadWindow (e := e) parentRoot first last := by
   subst bls
   intro w honest k after time parent members v attestation head headState previous inWindow
     headRead headOk far previousNat active pq
+  have positive := positive pq
+  have maxLookahead := maxLookahead pq
+  have ring := ring pq
   obtain ⟨head', current, first, finish, epoch, headRead', parentFound, descends, slotRead,
     epochRead, horizon, firstOk, lastOk, window, origin, -, -, -⟩ := id inWindow
   obtain rfl : head' = head := Except.ok.inj (headRead'.symm.trans headRead)
@@ -2680,7 +2729,7 @@ their total read in that store.
 
 It is an open assumption on the run: the voters read by `balancesOk` (HeadTotality), and their
 total by the held sets in the registry and a cap on the effective balances (PQ-FORK). -/
-public def CheckpointVoterTotalsRead (time : ℕ) : Prop :=
+@[expose] public def CheckpointVoterTotalsRead (time : ℕ) : Prop :=
   ∀ w ∈ J, ∀ k (state : BeaconState preset fork), (e.world k).time ≤ time →
     ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state →
     ((e.world k).state w).VoterTotalRead config state
@@ -2691,7 +2740,81 @@ The receiver's own finalized checkpoint must be on the chain of its own justifie
 
 From Gloas, honest registries must stay within the limit through `time`.
 
-From PQ the window ends near the receiver's finalized checkpoint. -/
+From PQ the receiver's window must read in its justified state (`WindowTotalRead`), exactly what
+the weight reads. `receiver_fullMaximum_of_head_window` derives it from `CheckpointVoterTotalsRead`.
+-/
+public theorem receiver_fullMaximum_of_head_window_of_read {anchor : Store preset fork}
+    (anchorStore : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    (anchored : ∀ w ∈ J, e.start w = anchor)
+    (sound : Invariant anchorState) (anchorSlot : anchorBlock.slot = anchorState.slot)
+    (boundary : isStartSlotAtEpoch preset anchorBlock.slot = .ok true)
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) {time : Nat}
+    (ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) time)
+    (registries : .glamsterdam ≤ fork → HonestRegistriesWithinLimit (e := e) time)
+    (absent : AnchorParentAbsent (e := e) time)
+    {u w : ValidatorIndex} (caller : u ∈ J) (receiver : w ∈ J) {n k : Nat}
+    (callerTime : (e.world n).time ≤ time) (inTime : (e.world k).time ≤ time)
+    (finalizedRead : ((e.world k).state w).getCheckpointBlock
+      ((e.world k).state w).justifiedCheckpoint.root
+      ((e.world k).state w).finalizedCheckpoint.epoch =
+        .ok ((e.world k).state w).finalizedCheckpoint.root)
+    {head : ForkChoiceNode} {state source : BeaconState preset fork} {callerHead : Root}
+    {parent : BeaconBlock preset fork} {parentRoot : Root}
+    {current first last finish : Slot}
+    {window : Std.TreeSet ValidatorIndex} {maximum : Gwei}
+    (parentOk : ((e.world n).state u).block parentRoot = .ok parent)
+    (parentSafe : ((e.world k).state w).isAncestor head ⟨parentRoot, .pending⟩ = .ok true)
+    (firstOk : addChecked parent.slot 1 = .ok first)
+    (headOk : ((e.world k).state w).getHead config = .ok head)
+    (cached : ((e.world k).state w).checkpointState
+      ((e.world k).state w).justifiedCheckpoint = .ok state)
+    (lastOk : subChecked current 1 = .ok finish)
+    (windowOk : ((e.world k).state w).getCommitteesBetweenSlots config head.root first finish =
+      .ok window)
+    (nonempty : first ≤ last)
+    (read : ((e.world n).state u).computeCommitteeWeightBetweenSlots config callerHead source
+      first last = .ok maximum)
+    -- From PQ the receiver's window reads in its justified state: an open premise.
+    (windowTotal : ((e.world k).state w).WindowTotalRead config head.root state first finish) :
+    (∃ result, ((e.world k).state w).computeCommitteeWeightBetweenSlots config head.root state
+      first finish = .ok result) ∨
+    HonestCollision (e := e) time := by
+  have forward v (honest : v ∈ J) m := e.forwardReachableWith
+    (fun a ha => (anchored a ha) ▸ Store.ForwardReachableWith.anchor anchorStore) m v honest
+  rcases parent_read_or_collision (forward u caller n).reachable
+      (forward w receiver k).reachable (Store.block_ok_iff.mp parentOk) parentSafe with
+    parentFound | collision
+  swap
+  · obtain ⟨leftBlock, rightBlock, found, _, _, _⟩ := collision
+    exact .inr ⟨u, caller, w, receiver, n, k, callerTime, inTime, parentRoot,
+      (parentRoot, leftBlock, rightBlock), found⟩
+  left
+  have afterOk := addChecked_one_of_subChecked lastOk
+  have stakeBound := ceiling w receiver k _ state inTime cached
+  obtain ⟨heldWithin, within⟩ := honestRegistries_of_gated registries w receiver k inTime
+  -- Only the range arithmetic is reused; the balance state and committee read are the receiver's.
+  --
+  -- From PQ the receiver's window reads in its justified state, by the open premise.
+  refine maximum_exists_of_total
+    (fun before => coverage_exists_of_maximum before nonempty read afterOk) windowOk
+    (fun before => getTotalActiveBalance_exists (within state cached)
+      (AttestingSetsInRange.of_lt before state) (AttestingSetHeld.of_lt before state _)
+      (by change _ ≤ _ at stakeBound; omega))
+    (fun before v member => ?_) windowTotal
+  -- Before PQ the window is read in the registry of the finalized checkpoint.
+  exact registry_of_head_window before anchorStore anchored sound anchorSlot boundary
+    (UInt64.lt_iff_toNat_lt.mpr positive) receiver heldWithin finalizedRead parentFound
+    (absent w receiver k inTime) firstOk headOk cached windowOk
+    v member
+
+/-- A nonempty caller range supplies arithmetic for the receiver's full-window maximum.
+
+The receiver's own finalized checkpoint must be on the chain of its own justified checkpoint.
+
+From Gloas, honest registries must stay within the limit through `time`.
+
+From PQ the honest justified states' voters and their total read, which is sufficient for the
+window's read (`receiver_fullMaximum_of_head_window_of_read`). -/
 public theorem receiver_fullMaximum_of_head_window {anchor : Store preset fork}
     (anchorStore : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchored : ∀ w ∈ J, e.start w = anchor)
@@ -2727,34 +2850,12 @@ public theorem receiver_fullMaximum_of_head_window {anchor : Store preset fork}
     (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) time) :
     (∃ result, ((e.world k).state w).computeCommitteeWeightBetweenSlots config head.root state
       first finish = .ok result) ∨
-    HonestCollision (e := e) time := by
-  have forward v (honest : v ∈ J) m := e.forwardReachableWith
-    (fun a ha => (anchored a ha) ▸ Store.ForwardReachableWith.anchor anchorStore) m v honest
-  rcases parent_read_or_collision (forward u caller n).reachable
-      (forward w receiver k).reachable (Store.block_ok_iff.mp parentOk) parentSafe with
-    parentFound | collision
-  swap
-  · obtain ⟨leftBlock, rightBlock, found, _, _, _⟩ := collision
-    exact .inr ⟨u, caller, w, receiver, n, k, callerTime, inTime, parentRoot,
-      (parentRoot, leftBlock, rightBlock), found⟩
-  left
-  have afterOk := addChecked_one_of_subChecked lastOk
-  have stakeBound := ceiling w receiver k _ state inTime cached
-  obtain ⟨heldWithin, within⟩ := honestRegistries_of_gated registries w receiver k inTime
-  -- Only the range arithmetic is reused; the balance state and committee read are the receiver's.
-  --
-  -- From PQ the receiver's justified voters and their total read, by the open premise.
-  refine maximum_exists_of_total
-    (fun before => coverage_exists_of_maximum before nonempty read afterOk) windowOk
-    (fun before => getTotalActiveBalance_exists (within state cached)
-      (AttestingSetsInRange.of_lt before state) (AttestingSetHeld.of_lt before state _)
-      (by change _ ≤ _ at stakeBound; omega))
-    (fun before v member => ?_) (fun pq => voterTotals pq w receiver k state inTime cached pq)
-  -- Before PQ the window is read in the registry of the finalized checkpoint.
-  exact registry_of_head_window before anchorStore anchored sound anchorSlot boundary
-    (UInt64.lt_iff_toNat_lt.mpr positive) receiver heldWithin finalizedRead parentFound
-    (absent w receiver k inTime) firstOk headOk cached windowOk
-    v member
+    HonestCollision (e := e) time :=
+  receiver_fullMaximum_of_head_window_of_read anchorStore anchored sound anchorSlot boundary
+    positive ceiling registries absent caller receiver callerTime inTime finalizedRead parentOk
+    parentSafe
+    firstOk headOk cached lastOk windowOk nonempty read fun pq =>
+      (voterTotals pq w receiver k state inTime cached).windowTotalRead head.root first finish pq
 
 /-- Before PQ, a nonempty caller range supplies arithmetic for the receiver's full-window maximum.
 
@@ -2796,9 +2897,9 @@ public theorem receiver_fullMaximum_of_head_window_of_beforePq {anchor : Store p
     HonestCollision (e := e) time := by
   -- The general form needs no bound at any fork; `beforePq` stays for named callers.
   have _ := beforePq
-  exact receiver_fullMaximum_of_head_window anchorStore anchored sound anchorSlot boundary positive
-    ceiling registries absent caller receiver callerTime inTime finalizedRead parentOk parentSafe
-    firstOk headOk cached lastOk windowOk nonempty read
+  exact receiver_fullMaximum_of_head_window_of_read anchorStore anchored sound anchorSlot boundary
+    positive ceiling registries absent caller receiver callerTime inTime finalizedRead parentOk
+    parentSafe firstOk headOk cached lastOk windowOk nonempty read
     (fun pq => absurd pq (Nat.not_le_of_lt beforePq))
 
 end Models.Network

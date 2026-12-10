@@ -2056,7 +2056,8 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
     (UInt64.le_of_eq ctx.anchorSlot) ctx.positive ctx.minLookahead maxLookahead ctx.ring
     (fun w hw k low high => newlyActive w hw k low (high.trans hT)) ctx.ringWindow
     (Execution.activeVotersInHeadWindow_of_bls ctx.bls ctx.anchored ctx.start
-      (UInt64.le_of_eq ctx.anchorSlot) ctx.positive maxLookahead ctx.ring ctx.ringWindow)
+      (UInt64.le_of_eq ctx.anchorSlot) (fun _ => ctx.positive) (fun _ => maxLookahead)
+      (fun _ => by have := ctx.ring; omega) ctx.ringWindow)
   -- The member is viable at each time up to `T`, since every member is covered up to it.
   have viableAt : ∀ T', (e.world n).time ≤ T' → T' ≤ T →
       HonestHeadsCover (e := e) m (e.world n).time T' →
