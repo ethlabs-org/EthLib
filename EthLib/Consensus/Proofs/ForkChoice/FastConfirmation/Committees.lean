@@ -81,7 +81,7 @@ theorem Store.ForwardReachableWith.supportersOf_mem_committees_of_near
     (participantsOk : store.getCommitteesBetweenSlots config head startSlot lastSlot = .ok participants)
     -- From PQ the ring of attesting sets holds three epochs, written one epoch ahead.
     (window : .pq ≤ fork → RingWindow preset) :
-    ∀ v ∈ store.supportersOf config balanceSource ⟨root, .pending⟩, v ∈ participants := by
+    ∀ v ∈ store.supportersOf balanceSource ⟨root, .pending⟩, v ∈ participants := by
   intro v supporter
   have found : store.blocks[root]? = some block := Store.block_ok_iff.mp blockOk
   -- The vote of the supporter comes from an attestation of a slot of the range.
@@ -173,7 +173,7 @@ theorem Store.ForwardReachableWith.supportersOf_mem_committees {checks : Signatu
     (participantsOk : store.getCommitteesBetweenSlots config head startSlot lastSlot = .ok participants)
     -- From PQ the ring of attesting sets holds three epochs, written one epoch ahead.
     (window : .pq ≤ fork → RingWindow preset) :
-    ∀ v ∈ store.supportersOf config balanceSource ⟨root, .pending⟩, v ∈ participants :=
+    ∀ v ∈ store.supportersOf balanceSource ⟨root, .pending⟩, v ∈ participants :=
   reached.supportersOf_mem_committees_of_near anchorSlot minLookahead maxLookahead ring slotOk
     blockOk startLe lastOk descends
     -- A range without a whole epoch ends at most one epoch after its start.
@@ -229,7 +229,7 @@ theorem Store.ForwardReachableWith.lt_two_mul_honest_supportersOf_of_partialRang
     -- The head descends from the block.
     (descends : store.isAncestor ⟨head, .pending⟩ ⟨root, .pending⟩ = .ok true)
     (confirmed : store.isOneConfirmed config optimistic head balanceSource
-      (store.tallyVotes config balanceSource) root = .ok true)
+      (store.tallyVotes balanceSource) root = .ok true)
     -- Assume that each effective balance of the source is a whole number of increments.
     (aligned : EffectiveBalancesAligned balanceSource)
     -- An increment must be a whole number of 100 Gwei, as 10^9 Gwei in the presets is.
@@ -244,17 +244,15 @@ theorem Store.ForwardReachableWith.lt_two_mul_honest_supportersOf_of_partialRang
       config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat 100)
     -- From PQ the ring of attesting sets holds three epochs, written one epoch ahead.
     (window : .pq ≤ fork → RingWindow preset)
-    -- From PQ the voters of fork choice must attest in the epoch of the source (r684).
-    (votersAttest : store.ForkChoiceVotersAttest config balanceSource)
-    -- From PQ the voters of fork choice must cover those that attest there (r684).
-    (cover : store.ForkChoiceVotersCover config balanceSource) :
+    -- At PQ the current core covers the active members of these committees.
+    (cover : Store.ForkChoiceVotersCover balanceSource (Store.activeMembers balanceSource participants)) :
     -- A validator weighs its effective balance in the source of balances, and is active there.
     --
     -- The supporters are the validators that the tally of that source counts for the block.
     maximumSupport.toNat + proposerScore.toNat <
       discount.toNat + 2 * stake (fun v => balanceAt balanceSource v.toNat)
-        {v ∈ store.supportersOf config balanceSource ⟨root, .pending⟩ | v ∈ J} :=
-  Store.lt_two_mul_honest_supportersOf_of_isOneConfirmed within votersAttest cover slotOk blockOk parentOk boostOk
+        {v ∈ store.supportersOf balanceSource ⟨root, .pending⟩ | v ∈ J} :=
+  Store.lt_two_mul_honest_supportersOf_of_isOneConfirmed within cover slotOk blockOk parentOk boostOk
     firstOk lastOk maximumOk discountOk adversaryOk rangeOk participantsOk confirmed
     (reached.supportersOf_mem_committees anchorSlot minLookahead maxLookahead ring slotOk
       blockOk startLe lastOk descends partialRange participantsOk window)

@@ -320,7 +320,7 @@ theorem addFlagDelta_reward_of_set {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.l
     (based : getBaseReward state total index = .ok base)
     (leaking : isInInactivityLeak state = .ok leak) :
     (next.1.getD index.toNat 0).toNat = (deltas.1.getD index.toNat 0).toNat + if leak then 0 else
-      base.toNat * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat * participatingIncrements.toNat /
+      base.toNat * (participationFlagWeight fork flagIndex).toNat * participatingIncrements.toNat /
         (activeIncrements.toNat * WEIGHT_DENOMINATOR.toNat) := by
   obtain ⟨rewards, penalties⟩ := deltas
   simp only [addFlagDelta, bind_ok_iff, liftAccessor_ok, based, set, leaking, Except.ok.injEq,
@@ -756,7 +756,7 @@ theorem getFlagIndexDeltas_reward {altair : .altair ≤ fork}
       (getPreviousEpoch state) = .ok participating)
     {participatingBalance total : Gwei}
     (weighed : getTotalBalance state participating = .ok participatingBalance)
-    (active : getTotalActiveBalance state = .ok total)
+    (active : flagRewardBalance state = .ok total)
     {index : ValidatorIndex} (present : index ∈ participating) :
     -- From PQ the base reward total is the total active stake.
     ∃ baseTotal base leak, getBaseRewardTotal config state = .ok baseTotal ∧
@@ -766,7 +766,7 @@ theorem getFlagIndexDeltas_reward {altair : .altair ≤ fork}
       --
       -- The share is the balance that set the flag over the active balance, in whole increments.
       (rewards.getD index.toNat 0).toNat = if leak then 0 else
-        base.toNat * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat *
+        base.toNat * (participationFlagWeight fork flagIndex).toNat *
           (participatingBalance.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) /
           (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * WEIGHT_DENOMINATOR.toNat) := by
   simp only [getFlagIndexDeltas, bind_ok_iff, liftAccessor_ok, flagged] at computed
@@ -1381,27 +1381,31 @@ theorem getBaseRewardPerIncrement_le_of_le {small large perIncrement : Gwei}
 
 In all they are at most the weight of the flag in the base reward per increment.
 
-That needs each position of the registry to fit 64 bits, and from PQ each member of an attesting
-set to be active at its epoch. -/
+The rate uses the base reward total, which can differ from the flag denominator at PQ.
+
+Each registry position must fit in 64 bits. -/
 theorem getFlagIndexDeltas_rewards_le {altair : .altair ≤ fork}
     {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length} {rewards penalties : Array Gwei}
-    (indexable : state.RegistryIndexable) (activeSets : AttestingSetsActive state)
+    (indexable : state.RegistryIndexable)
     (computed : getFlagIndexDeltas config state altair flagIndex = .ok (rewards, penalties))
     {participating : List ValidatorIndex}
     (flagged : getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
       (getPreviousEpoch state) = .ok participating)
-    {participatingBalance total perIncrement : Gwei}
+    {participatingBalance total baseBalance perIncrement : Gwei}
     (weighed : getTotalBalance state participating = .ok participatingBalance)
-    (active : getTotalActiveBalance state = .ok total)
-    (per : getBaseRewardPerIncrement preset total = .ok perIncrement) :
+    (active : flagRewardBalance state = .ok total)
+    (baseRead : getBaseRewardTotal config state = .ok baseBalance)
+    (per : getBaseRewardPerIncrement preset baseBalance = .ok perIncrement) :
     -- Both sides are multiplied by 64 per active increment, so with none the bound says nothing.
     ((List.range state.validators.data.size).map fun index =>
         (rewards.getD index 0).toNat).sum *
         (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * WEIGHT_DENOMINATOR.toNat) ≤
       -- The weight counts once for each increment that set the flag in the previous epoch.
       --
-      -- It is scaled by those increments over the active ones, a ratio that can exceed one.
-      PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat * perIncrement.toNat *
+      -- It is scaled by those increments over the flag denominator's increments.
+      --
+      -- Before PQ this ratio can exceed one.
+      (participationFlagWeight fork flagIndex).toNat * perIncrement.toNat *
         (participatingBalance.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) ^ 2 := by
   obtain ⟨named, small, balance⟩ := getTotalBalance_ok_iff.mp weighed
   -- The effective balance of each validator that set the flag, and zero elsewhere.
@@ -1412,7 +1416,7 @@ theorem getFlagIndexDeltas_rewards_le {altair : .altair ≤ fork}
   have pointwise : ∀ j ∈ List.range state.validators.data.size,
       (rewards.getD j 0).toNat *
           (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * WEIGHT_DENOMINATOR.toNat) ≤
-        PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat * perIncrement.toNat *
+        (participationFlagWeight fork flagIndex).toNat * perIncrement.toNat *
           (participatingBalance.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
           (marked j / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) := by
     intro j _
@@ -1420,11 +1424,8 @@ theorem getFlagIndexDeltas_rewards_le {altair : .altair ≤ fork}
     · obtain ⟨participant, member, rfl⟩ := present
       obtain ⟨baseTotal, base, leak, baseTotalOk, based, -, reward⟩ :=
         getFlagIndexDeltas_reward indexable computed flagged weighed active member
-      -- The base reward reads a total at least the active one, so its rate is at most `per`.
-      obtain ⟨perBase, perBaseOk, perLe⟩ :=
-        getBaseRewardPerIncrement_le_of_le (le_getBaseRewardTotal activeSets active baseTotalOk)
-          per
-      obtain ⟨validator, found, value⟩ := getBaseReward_eq_mul_of_altair altair perBaseOk based
+      obtain rfl : baseTotal = baseBalance := Except.ok.inj (baseTotalOk.symm.trans baseRead)
+      obtain ⟨validator, found, value⟩ := getBaseReward_eq_mul_of_altair altair per based
       have mark :
           ((markIndices state.validators.data.size participating)[participant.toNat]?).getD false =
             true := by
@@ -1439,13 +1440,7 @@ theorem getFlagIndexDeltas_rewards_le {altair : .altair ≤ fork}
       · simp
       · refine Nat.le_trans (Nat.div_mul_le_self _ _) ?_
         rw [value]
-        -- The rate at the base total is at most the rate at the active total.
-        have scaled := Nat.mul_le_mul_right
-          (PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat *
-            (participatingBalance.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat))
-          (Nat.mul_le_mul_left
-            (validator.effectiveBalance.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) perLe)
-        refine Nat.le_trans (Nat.le_of_eq ?_) (Nat.le_trans scaled (Nat.le_of_eq ?_)) <;> ac_rfl
+        exact Nat.le_of_eq (by ac_rfl)
     · have absent : ∀ participant ∈ participating, participant.toNat ≠ j :=
         fun participant member same => present ⟨participant, member, same⟩
       rw [getFlagIndexDeltas_absent computed flagged absent]
@@ -1591,8 +1586,11 @@ theorem processRewardsAndPenalties_measure_le {config : Config}
     refine sum_map_le_sum_map_of_mapM_ok ?_ flagged
     rintro flagIndex ⟨rewards, penalties⟩ step
     obtain ⟨indices, listed, weighs⟩ := weighed flagIndex
-    exact getFlagIndexDeltas_rewards_le indexable (fun pq => absurd pq (Nat.not_le_of_lt before))
-      step listed weighs active per
+    have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
+    simpa [participationFlagWeight, notPq] using
+      getFlagIndexDeltas_rewards_le indexable step listed weighs
+        (by simpa [flagRewardBalance, notPq] using active)
+        (getBaseRewardTotal_of_lt_pq before ▸ active) per
   have scaled := Nat.mul_le_mul_right
     (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * WEIGHT_DENOMINATOR.toNat) raised
   rw [Nat.add_mul, ← sum_map_mul_right _ _ flagDeltas] at scaled

@@ -277,7 +277,7 @@ theorem getNodeChildren_ok_of_known {root : Root} {status : PayloadStatus}
 /-- The tally of the justified state, when the store holds that state. -/
 theorem justifiedTally_of_state {state : BeaconState preset fork}
     (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state) :
-    store.justifiedTally config = .ok (store.tallyVotes config state) := by
+    store.justifiedTally = .ok (store.tallyVotes state) := by
   simp [justifiedTally, justifiedState, bind, Except.bind, pure, Except.pure]
 
 /-- Before Gloas and without a boost, the weight of a node is its votes in the given tally. -/
@@ -802,7 +802,7 @@ theorem getAttestationScore_ok_of_getHead (before : fork < .glamsterdam)
     (viable : (⟨root, .pending⟩ : ForkChoiceNode) ∈ nodes)
     (parentAbove : store.isAncestor head ⟨block.parentRoot, .pending⟩ = .ok true)
     (headOk : store.getHead config = .ok head) :
-    ∃ score, store.getAttestationScore config ⟨root, .pending⟩ state = .ok score := by
+    ∃ score, store.getAttestationScore ⟨root, .pending⟩ state = .ok score := by
   have notGloas : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt before
   simp only [getHead, notGloas, false_and, ↓reduceIte, tree, bind, Except.bind] at headOk
   have parentPath : store.getAncestor head parent.slot = .ok ⟨block.parentRoot, .pending⟩ := by
@@ -824,7 +824,7 @@ theorem getAttestationScore_ok_of_getHead (before : fork < .glamsterdam)
   have weightOk := (weighNode_ok_iff.mp weightOk).2.1
   simp only [getWeight, notGloas, ↓reduceIte, justifiedTally_of_state stateOk,
     bind, Except.bind, pure, Except.pure, Bool.false_eq_true] at weightOk
-  cases scoreOk : store.scoreFromTally (store.tallyVotes config state) ⟨root, .pending⟩ with
+  cases scoreOk : store.scoreFromTally (store.tallyVotes state) ⟨root, .pending⟩ with
   | error error => simp [scoreOk] at weightOk
   | ok score => exact ⟨score, scoreOk⟩
 
@@ -878,9 +878,9 @@ theorem checkpointState_justified_of_getHead
     Except.bind] at found
   -- The first step of the walk weighs the children of the justified block among the nodes.
   rw [getHeadFrom] at found
-  obtain ⟨result, chosen⟩ : ∃ result, store.heaviestChild config (store.justifiedTally config) nodes
+  obtain ⟨result, chosen⟩ : ∃ result, store.heaviestChild config store.justifiedTally nodes
       ⟨store.justifiedCheckpoint.root, .pending⟩ = .ok result := by
-    cases step : store.heaviestChild config (store.justifiedTally config) nodes
+    cases step : store.heaviestChild config store.justifiedTally nodes
         ⟨store.justifiedCheckpoint.root, .pending⟩ with
     | error e => simp [step, bind, Except.bind] at found
     | ok result => exact ⟨result, rfl⟩

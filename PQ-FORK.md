@@ -1,9 +1,38 @@
 # Minimal PQ fork
 
-**Spec pin:** `pq-orbit` at [0067c1d0b](https://github.com/ethlabs-org/consensus-specs/tree/0067c1d0b230c8ff7331807c8918615a0167fd30/specs/_features/pq).
+**Spec pin:** `pq-orbit` at [6a1619b43](https://github.com/ethlabs-org/consensus-specs/tree/6a1619b433320f25002455f1b5e4faad15f01ecb/specs/_features/pq).
 The [store crossing](#fork-choice-rules-across-the-upgrade) is separate from the specification of a store of one fork.
 Entries about seats, the reserve, the freeze or the handover describe `b002504af`.
 The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
+
+## PQ flag rewards use the previous attesting set
+
+Spec `cf229747e` moves the two sync reward units to the source and target flags at PQ.
+Source, target and head weigh 15, 27 and 14 out of 64.
+The proposer still weighs 8, and sync rewards weigh 0.
+Earlier forks keep the Altair weights.
+The proposer inclusion denominator stays 448.
+
+Spec `6a1619b43` divides previous-epoch flag participation by the total stake of that epoch's core and orbit.
+A lighter current orbit cannot raise the previous epoch's reward share above one.
+This changes the flag share, not the all-active-stake input to the base reward.
+The Beacon API uses the same denominator for ideal flag rewards.
+The PQ wrapper bounds and retirement of the signers scenario are separate R4c2 work.
+
+[Ruling r1024](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7593611080)
+sets the public proof forms for the port of executable mirror `e30a7c017`.
+
+- `newFlagsNumerator` takes the fork so it prices flags as the transition does.
+- `syncParticipantReward_ok` requires a pre-PQ fork for the old exact formula.
+  The uniform bound stays below `2^58` because the PQ reward is zero.
+- `reward_weights_sum_eq_WEIGHT_DENOMINATOR` keeps the Altair identity.
+  `reward_weights_at_fork_sum_eq_WEIGHT_DENOMINATOR` covers the fork-aware identity.
+- `getFlagIndexDeltas_reward` and `getFlagIndexDeltas_getD` read `flagRewardBalance` for the flag share.
+  Their reward and penalty formulas use `participationFlagWeight` at the state's fork.
+- `getFlagIndexDeltas_rewards_le` reads the base reward rate from `getBaseRewardTotal` separately.
+  At PQ the current all-active stake can be lower than the previous attesting stake.
+- `addFlagDelta_reward_of_set`, `addFlagDelta_getD_self`, `penaltyEntries_le` and
+  `processRewardsAndPenalties_of_leak` use the state's fork to weigh flags.
 
 ## Fork choice counts the current core at PQ
 
@@ -12,6 +41,24 @@ Spec `b9cc5af44` removes the store and epoch-gap check from `get_fork_choice_ind
 The tally, fast confirmation and equivocator weights exclude the orbit.
 Proposer boost and reorg thresholds use the unslashed current core.
 Committees, rewards and the payload timeliness committee still use the full attesting set.
+
+The score and head proof interfaces call the same tally without a config argument.
+`forkChoiceBalances_of_lt` and the balance reads in the score proofs no longer take a store.
+`Store.supportersOf` keeps the store for its votes and drops the config argument.
+A supporter attests in the current epoch without a separate `ForkChoiceVotersAttest` premise.
+A successful PQ voter read returns only the current core, which belongs to the current attesting set.
+The supporter activity theorem still needs `AttestingSetsActive`.
+`Store.forkVoters` reads the state alone, and the GHOST weight proofs use the same tally.
+`Store.VoteCounted` becomes the state-only `VoteCounted`, which reads the current core at PQ.
+`StaticPair` drops the store and config, and `StaticStore` and `Execution.Static` drop the config.
+The static-pair stake theorems use these relations and the state-only voter read for supporters.
+`Reachable.getHead_eq_ghost_withBoost_of_gloas` counts the state-only fork-choice voters.
+`Store.stakeAgainstNode` uses those voters without taking a config argument.
+The honest proposal head theorems use this same score without the config argument.
+The honest-duty anchor proof reads the justified tally without a config argument.
+The Debug API preserves the same node roots when it reads the justified tally.
+`computeProposerScore_exists_of_pq` and its unslashed form assume a successful current-core read.
+They bound the core stake in place of the next epoch's attesting stake.
 
 Spec `5c920fa96` ranks the upgrade epoch's candidates once per set computation using the upgrade epoch's seed.
 The next epoch keeps the members of that core who remain candidates and draws its orbit from its own other candidates.
@@ -61,13 +108,20 @@ At PQ, [`process_justification_and_finalization`](https://github.com/ethlabs-org
 The denominator is the current core balance.
 A nonempty orbit can separate this from the balance of the whole current attesting set: one 32 ETH core member and one 32 ETH orbit member give 32 ETH and 64 ETH respectively.
 
-Under `b9cc5af44`, fork choice does not distinguish the `J < F` window from later epochs.
+Spec `b9cc5af44` supersedes the `J < F` split: at PQ, fork choice reads only the current core of the balance source.
 An orbit-only committee member with 32 ETH adds 32 ETH to the active committee stake and zero to its fork-choice weight.
 PQ fast confirmation assumes a Byzantine fraction of core stake among past participants, whether or not justification has reached the fork (r1014).
+At the first slot of the epoch the past set is empty.
+The remaining budget counts unslashed honest members of the current core outside that past set.
 A bound on the full set does not suffice: 32 ETH of Byzantine core and 96 ETH of honest orbit give a 25% Byzantine share of the full set and a 100% share of the core.
 This example separates the premises; it is not a counterexample to fast confirmation.
 The core-share form applies on both sides of `J < F` in TargetCount and ConfirmedCalls.
-The fork-choice voter cover now needs the current core regardless of whether justification has caught up.
+The committee weight bound needs the current core to cover only the validators whose stake is claimed.
+`Store.ForkChoiceVotersCover state W` uses `getForkChoiceIndices state pq`; neither read takes a store or config.
+`Sets` and `Committees` take `W = Store.activeMembers state participants` for the committees read by the rule.
+`SiblingCap` takes the UInt64 image of the union of the two children's supporters; `N` supplies its own voter membership.
+`Store.countedMembers state participants` is the same for any two stores with that balance source and those participants.
+`store.equivocatorsOf state participants` and `store.parentVotersOf state participants block parentBlock` still read the store's evidence, without a config argument.
 
 At `613c2731b`, r999 and r1008 give the following readings of the FFG theorems.
 The two-thirds and one-third indicators compare support to current core balance at PQ and total active balance before PQ (r1011c).
@@ -554,17 +608,20 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   The gap is closed by spec d1489dc92 (r963): a PQ re-switch request makes no change.
   Readers to adapt: `EffectiveRise` (:1214, :1215, :1581), `QuorumDriftBound` (:197, :200) and `RegistryKept` (:390).
 - `Totality.Supply` covers the orbit scaling from PQ (r659, forms [#13/7571410859](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7571410859) and [#13/7571512148](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7571512148)).
-  `measure_le_of_head`, `supply_le_of_head` and `processEpoch_supply_le` add `count * (bound * 54 / 64)` to epoch issuance from PQ (integer division).
+  Before PQ, `measure_le_of_head`, `supply_le_of_head` and `processEpoch_supply_le` use `epochIssuance` with flag weights totaling 54 and no orbit charge.
+  From PQ they use `pqEpochIssuance` with weights totaling 56 and add `count * (bound * 56 / 64)` (integer division).
   `OrbitHeadFit` requires well-formed sets, at most `count` non-core candidates and base rewards at most `bound`.
-  The measured participating balance is at most the active balance for each flag (`kept`), so the raw reward is at most its flag weight times the base reward divided by 64.
+  At PQ each flag's signers belong to the previous attesting set, so their share of its stake is at most one.
+  The zero-slack hypothesis (`kept`) separately bounds each flag's participating stake by current active balance for issuance.
   The successful participation read supplies the previous set; neither held field nor `PrevSetStakeWithin` is a supply premise.
   This argument does not change the separate rewards totality theorem, which lacks `kept`.
-  The `_root` supply theorems charge `orbitIssuanceRoot preset scale budget = scale * preset.epochIssuance (max INC budget)` ([r972 form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7581779159)).
+  The `_root` supply theorems charge `orbitIssuanceRoot preset scale budget = scale * preset.pqEpochIssuance (max INC budget)` from PQ (r1032).
   Each orbit index occurs only once and lies in the registry, so its raw flag rewards sum to at most the registry sum.
   `OrbitHeadFitRoot` takes well-formed sets, `C ≤ scale * K` for the previous set read, and a budget bounding the effective-balance sum. A successful rewards pass needs neither `budget < 2^64` nor the other two scaling-fit inequalities for this supply bound.
-  At a mainnet budget of 2^57 Gwei, the root bound is `scale * 20,499,753,456` Gwei per epoch.
-  At scale 516 this is 10,577,872,783,296 Gwei; **scale ≤ 68,137** fits 6500 epochs plus the budget below 2^63.
-  For comparison, at `count = 2^20` the count form gives 1.47·10^16 Gwei at the one-increment floor (`bound = 16,579,846,144`) or 2.52·10^12 Gwei at the 33.7M ETH floor (`bound = 2,850,816`).
+  At a mainnet budget of 2^57 Gwei and zero slack, the root bound is `scale * 21,259,003,584` Gwei per epoch, or 10,969,645,849,344 Gwei at scale 516.
+  **65,704 is the largest scale** for which the budget plus 6,500 epochs of that bound stays below 2^63 Gwei: it leaves 46,634,138,535,936 Gwei; 65,705 exceeds the limit by 91,549,384,760,064 Gwei.
+  The historical [54-weight root bound](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7581779159) used 20,499,753,456 Gwei per scale and a maximum scale of 68,137.
+  For comparison, at `count = 2^20` the PQ count form gives about 1.52·10^16 Gwei at the one-increment floor (`bound = 16,579,846,144`) or 2.62·10^12 Gwei at the 33.7M ETH floor (`bound = 2,850,816`).
 - `Totality.SupplyBlock` covers the orbit scaling of the proposer's attestation reward (form [#13/7572252588](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7572252588), r829).
   From PQ a new flag pays the proposer `attesterRewardAt`, which is `⌊b·C⌋/K` for an orbit attester, so the flag potential weighs each position at its base reward plus `orbitBase`, the orbit's uplift `base * C / K - base` at the epoch of the flags: together `max base (base * C / K)` (r914 §3, 9762; block forms reviewed r969). At `C ≤ K` the orbit adds nothing, so an unscaled flag is charged once.
   `processBlock_supply_le` and `attestations_supply_le` read `(W after + O after − (W state + O state)) / 448`, with `O = orbitFlagWeight`, zero before PQ (class c); `processBlock_supply_le_of_lt` keeps the old statement.
@@ -575,13 +632,33 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   - `BlockStep` gains `orbit`, a bound on the orbit's flag charge, and `BlockStep.Covers.rewards` and `.cap` each add it. `ChainReaches` takes the chain's orbit bound as a parameter, and the chain theorems take `orbit ≤ step.orbit`. The pre-PQ mainnet wrappers fix it at 0, so they no longer need `beforePqChain`; they keep `EpochsBeforePq`.
   - `ChainHolds` and `RunHolds` carry `sets : AttestingSetsWellFormed` and `orbitSizes : OrbitSizes config state`. The `setsCounted` projection reads the registry bound from `orbitSizes`; the draw size is `min(ORBIT_SIZE, candidate count)`. Slots and blocks preserve both facts, and the PQ upgrade establishes them.
   - `RingWindow` becomes a structure with a third field, `seedRoom : MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD`, which the sets need. The first two fields keep the projections `.1` and `.2`, so its readers are unchanged. `RingWindow.mainnet`/`.minimal` prove it by `decide`.
-  - **Mainnet chains with PQ blocks: 2078 epochs under the scenario assumption `TotalActiveFloor` (r979–r981, r987).** At a PQ epoch end `processSlotsAcross_exists_ok_of_chain_pqMainnet` takes `PqEpochsOpen`, whose reward bound uses the square root of the total with zero slack.
-    - The measured balance of each rewarded flag is at most the current attesting balance, which is at most the active registry stake used by the base reward curve (`le_getBaseRewardTotal`).
+  - **Broken property at `6a1619b43`: a flag share of one does not bound ordinary epoch issuance by current active stake.**
+    The denominator counts the previous attesting set, but the base reward uses the current active registry stake.
+    Two 32 ETH signers, one of whom exits at the boundary, give a share of 64/64 with only 32 ETH on the base reward curve.
+    In the [executed reward-step fixture](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7593859676), 4,350 previous core signers of 8,192 ETH exit and a 32 ETH signer remains.
+    With no orbit and all flags set, the balances rise by 11,155,596,014,387 Gwei, exceeding the proposed ordinary and orbit allowances together by 246,300,010,291 Gwei.
+    This is a reward step on constructed inputs, not a run from genesis.
+    The conditional mainnet arithmetic gives 1,894 epochs (60,640 blocks); the end-to-end wrapper is not yet proved on this mirror.
+    The three public reward totality forms take `PqFlagNumeratorFits` only from PQ; `of_mainnet_floor` derives it from the cap, registry budget and 13 ETH floor.
+    `processRewardsAndPenalties_total_of_root` needs `ParticipatingWithin` only before PQ; the 19,456 ETH allowance at PQ bounds issuance, not reward execution.
+    `processRewardsAndPenalties_total_of_room` retains the 54-weight ceiling before PQ and uses the 56-weight ceiling from PQ.
+    At each cached PQ epoch end, `PreviousActiveWithin` assumes the previous signers for each flag outweigh the current active registry by at most 19,456 ETH (r1025a).
+    This allows one epoch of booking capacity plus one 8,192 ETH validator for each queue: `(2048 + 8192) + (1024 + 8192)` ETH.
+    It is a scenario term because booking and exit can observe different balances and the wrapper has no queue invariant.
+    At the 13 ETH floor the extra ordinary issuance is at most 9,555,894,656 Gwei, compared with 5,907,328 Gwei at 34 million ETH.
+    The ordinary charge of 30,814,898,240 Gwei exceeds the existing charge by 6,518,894,144 Gwei per epoch.
+    Including that excess alongside the orbit allowance leaves 13,466,601,837,056 Gwei at 1,894 epochs; 1,895 misses by 597,213,061,184 Gwei.
+    The scaled-orbit root also counts the excess before scaling: the per-scale ceiling is 30,814,898,240 Gwei.
+    The absolute 13 ETH floor at cached PQ epoch ends bounds the checked numerator; active stake on mainnet is about 34 million ETH.
+    A positive orbit candidate count already implies at least 16 ETH under the candidate floor, so only a zero count needs the absolute term.
+    Carrying core sizing in `ChainHolds` could reduce the absolute floor to 2 ETH; a numerical law for loss of active stake could remove it.
+  - **Historical before `6a1619b43`: 2,078 epochs under the old weights, candidate floor and zero-slack signer premise (r979–r981, r987).** The figures below describe that version only.
+    - The wrapper assumed that each rewarded flag weighed at most the current attesting balance; `le_getBaseRewardTotal` bounded that balance by the active registry stake used by the base reward curve.
       `ParticipatingWithin` ranges over the three weighted flags: bit 3 can be set independently in a participation byte, but the rewards loop never reads it.
     - At the 8192 ETH cap and a budget of 2^57 Gwei, the largest flag numerator is at most `8192 * 26 * 64 * (379625062 + 2) = 5174854504415232 < 2^64`.
       This discharges the numerical flag fit, not the measured participation or the other epoch-end assumptions.
     - Its blocks charge the orbit within `orbitFloorBound` at the 8192 ETH cap, 1,343,471,846,031,360 Gwei of weight (`orbitFloorBound_mainnet`, recomputed by 9762), which `PqBlockCharge.of_floor` gives under the floor. The step's `epochOrbit`, 10,496 ETH, budgets the epoch orbit's count bound under the same floor, `8192 · 1,518,500,260 · 54 / 64` ≈ 1.05·10^13 Gwei; its rewards, 3,005 ETH, cover the block weight over 448.
-    - **The proved count is 2078 epochs** (`chainConditions_pqMainnet`, `blockStep_covers_pqMainnet`). 9762's margins: 2078 epochs leave 12,981,960,380,416 Gwei; 2079 would overrun by 575,335,623,680. The pre-PQ 6500-epoch wrapper stays.
+    - The old `chainConditions_pqMainnet` and `blockStep_covers_pqMainnet` gave 2,078 epochs with 12,981,960,380,416 Gwei left; 2,079 would have overrun by 575,335,623,680 Gwei.
     - **`TotalActiveFloor` is a scenario assumption, not a run fact.** It asks `C · EJECTION_BALANCE ≤ getBaseRewardTotal` for the sets of the previous and current epoch, where `C` is a set's orbit candidate count. The epoch charge needs this floor at each PQ epoch end of the advance, on the cached state before scoring; a block-state floor does not imply it there. At a budget of `2^57` Gwei the count bound is 10,495,873,797,120 Gwei, leaving 126,202,880 Gwei below 10,496 ETH (r995b).
       - Why it is not a run fact: the candidates are the active, unslashed validators (`getAttestingCandidates`), and nothing in the transition keeps their effective balances, on average, at or above the ejection balance. An ejected validator stays an active candidate until its exit epoch. One candidate below 16 ETH does not by itself falsify the floor, which is an aggregate. No checked execution exhibits a violation, and long exit queues are a scenario in which it can fail, not a condition equivalent to failing.
       - The bound reads `count · per ≤ (√T + 3) · INC · F / E` (`count_mul_perIncrement_le`), which is 1,518,500,260 at `T ≤ 2^57`; the floor gives only that. The integer floors make `C · per` non-monotone in `C`. For example, `C = 8,963,271` gives `per = 169` and `C · per = 1,514,792,799`, above `9,007,199 · 168 = 1,513,209,432`.
@@ -2416,8 +2493,8 @@ These include `advanceSlot_registeredEligible`, whose epoch runs the registry st
 From PQ, `exitUnseatedEntrants` also exits registered entrants that win no seat, and keeps their registrations.
 `ChainHolds` and `RunHolds` gain the field `registrations : ∀ heze, fork < .pq → RegisteredValidatorsEligible state heze`, which the Heze to PQ upgrade reads.
 `registryLifecycle_processParentExecutionPayload_atFork` keeps the registry lifecycle at every fork: a PQ voluntary exit request only runs `initiateValidatorExit`, which leaves an assigned exit unchanged; the old name keeps `fork < .pq`.
-At PQ, a pending deposit with an XMSS key creates a validator without a BLS signature check.
-So `DepositsWitnessed.keys` concludes a valid BLS deposit signature or, at PQ, an XMSS key.
+At PQ, a fresh deposit with non-BLS withdrawal credentials creates a validator without a signature check (`2f7a0fe35`).
+`DepositsWitnessed.keys` retains the signed-deposit alternative for keys inherited from before PQ.
 `Run.depositsWitnessed_of_before` recovers the old keys clause before PQ; its `.queued` clause comes from `Run.depositsWitnessed` itself.
 The invalid-BLS successful-insertion kernel control that [#2/7507948904](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507948904) requires is `review/pq-unit3-f-controls/XmssDepositControl.lean` on `work/caspar/pq-unit3-f-controls` at `d5e3e857a`, by T-bdd057f0 ([#13/7544242085](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544242085)); 9762 accepted it ([#13/7544275844](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544275844)).
 Both changes need operation-level controls before they land.
@@ -3633,8 +3710,10 @@ The [r991 form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-
 
 Ring spec `2f7a0fe35` applies a pending deposit for a fresh validator without a signature check.
 It still exits a new validator that does not register an XMSS key.
+`DepositsWitnessed.keys` therefore records a non-BLS withdrawal prefix as the PQ alternative to a valid signature; it requires no XMSS key on that path.
 A new BLS-named builder also receives the deposit without a signature check and starts its exit.
 This applies whether the builder takes a fresh slot or reuses one.
+`BuilderDebtSettled` covers this immediate exit (`06c2a0676`): a fresh slot had no builder, a reusable slot had zero balance, and registration preserves both pending queues.
 
 `processBuilderDepositRequest_of_invalid` takes `fork < .pq`.
 The conclusion fails from PQ because an invalid signature no longer prevents a new builder deposit.
@@ -3714,3 +3793,23 @@ See the [r1006 form](https://github.com/ethlabs-org/workbench/issues/14#issuecom
 `OrbitV2Control` uses 36-byte preregistered keys and 72-byte validator registration data.
 It still shows the two different late registrations at eligibility epoch 13 with finality at epoch 10.
 See [the width form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7587430272).
+
+## Direct accountable safety bounds core stake at PQ
+
+At ring spec `613c2731b` a quorum counts the core of its target epoch, so direct accountable safety at PQ bounds the unslashed core stake at `x`, not the active stake.
+The Lean bound subtracts the observed drift of the two tails (`derivedDrift`), measured on those sets.
+The target conclusion of [r1015](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7590801502), a third of the core stake slashable less core churn including refills, waits for the a priori bound `AccountableDriftBoundPq`.
+The [r1009 form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7590544782) and its [addendum](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7590713749) give the changes, and r1008 gives the FFG readers that it reads.
+
+- `refKeys` is the unslashed keys of `justificationVoters` at the current epoch, and `recentRefKeys` adds the previous epoch's. At PQ these are the current core and the current and previous cores. `refKeys_of_lt` and `recentRefKeys_of_lt` give `unslashedKeys` and `recentKeys` before PQ.
+- `quorum_voters_recent` and `view_voters_recent` conclude `⊆ recentRefKeys`.
+- `accountableKeys`, `AccountableOrHashEvidence`, `stateDriftOn` and the reference subset of `accountable_safety_at_calls_reference` read `refKeys` and `recentRefKeys`. The weights are still effective balances.
+- `ReducedIdentity` requires `c ⊆ refKeys x` and `c ∩ recentRefKeys y = ∅`, and `reducedDrift` measures `refKeys x \ c`. Neither has a fork guard.
+- `ReducedTransferProducer` bounds the stake of `refKeys x \ c`. It has no fork guard ([r1020](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7592687718) item 2).
+- `signedConflictKeys` filters `refKeys x`, and `accountable_safety_signed` and `accountable_safety_signed_third` bound `stake (refKeys x)`. They have no fork guard. The `_of_beforePq` variants keep `unslashedKeys` through `refKeys_of_lt` (r1020 item 3).
+- `StakeMovement.stake_le_add_referenceLoss` takes its honest validators among the current FFG voters (`justificationVoters`) at `x` and at `w`, in place of the active validators. It has no fork guard ([r1020](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7592687718) item 1). From PQ an orbit-only honest validator can lose balance with the core unchanged, so a bound over the active validators fails against the core `referenceLoss` ([form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7591544194)). Its reader `quorum_of_stakeMargin` is before Gloas, where the voters are the active validators. The private `MarginFall.fall_le_loss_add_boundary` takes `fork < .pq`, which its caller has.
+
+An arithmetic counterexample, not a checked trace, shows that a bound on the active stake fails at PQ.
+Take a core {A} of 32 ETH and an orbit {B} of 2048 ETH, where A double-votes and the core is stable.
+The active-stake form of `AccountableOrHashEvidence` then states 2080 ≤ 96.
+A window that crosses the upgrade stays true, because its drift charges the keys that leave the reference set.

@@ -67,6 +67,10 @@ directories = ["tests/consensus/pq"]
 commit = "0067c1d0b230c8ff7331807c8918615a0167fd30"
 directories = ["tests/consensus/pq"]
 
+[repositories."ethlabs-org/consensus-specs (PQ orbit reward reference tests)"]
+commit = "6a1619b433320f25002455f1b5e4faad15f01ecb"
+directories = ["tests/consensus/pq"]
+
 [repositories."ethereum/beacon-APIs"]
 commit = "2178c8426a92d514d179a8c5ef7e00e948da3a50"
 directories = ["tests/consensus/beacon_api"]

@@ -384,28 +384,21 @@ theorem Store.ForwardReachableWith.pubkeysDistinct_of_blockState {config : Confi
     pre held
   exact (pre.append tail).pubkeysDistinct genesis
 
-/-- With distinct keys, the stake of the active keys is the stake of the active indices.
-
-Each active index names a validator, and no two validators share a key.
-
-So each active key weighs the effective balance of the one validator that has it.
-
-An active index outside the registry has no key and weighs nothing, so it changes neither side. -/
-theorem stake_justificationKeys_eq {fork : Fork} {state : BeaconState preset fork}
+/-- An index outside the registry has no key and contributes no balance. -/
+private theorem stake_keysAt_eq {fork : Fork} {state : BeaconState preset fork}
+    (indices : List ValidatorIndex)
     (unique : PubkeysDistinct state) :
-    Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.justificationKeys state) =
-      Models.stake (fun index => balanceAt state index.toNat)
-        (justificationVoters state (getCurrentEpoch state)).toFinset := by
+    Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.keysAt state indices) =
+      Models.stake (fun index => balanceAt state index.toNat) indices.toFinset := by
   classical
-  -- The active indices inside the registry.
-  let inBounds := (justificationVoters state (getCurrentEpoch state)).filter
+  let inBounds := indices.filter
     fun i => decide (i.toNat < state.validators.data.size)
   have inside : ∀ i ∈ inBounds, i.toNat < state.validators.data.size := fun i member => by
     simpa [inBounds] using (List.mem_filter.mp member).2
   -- An index outside the registry has no key, so the indices inside it have the same keys.
-  have sameKeys : DirectSafety.justificationKeys state = DirectSafety.keysAt state inBounds := by
+  have sameKeys : DirectSafety.keysAt state indices = DirectSafety.keysAt state inBounds := by
     ext key
-    simp only [DirectSafety.justificationKeys, DirectSafety.keysAt, List.mem_toFinset,
+    simp only [DirectSafety.keysAt, List.mem_toFinset,
       List.mem_filterMap, inBounds, List.mem_filter]
     constructor
     · rintro ⟨i, active, found⟩
@@ -428,6 +421,22 @@ theorem stake_justificationKeys_eq {fork : Fork} {state : BeaconState preset for
     have outside : ¬ i.toNat < state.validators.data.size := fun lt =>
       notInside active (by simpa using lt)
     simp [Array.getElem?_eq_none (Nat.le_of_not_lt outside)]
+
+/-- With distinct validator keys, the active keys and active indices carry the same stake. -/
+theorem stake_activeKeys_eq {fork : Fork} {state : BeaconState preset fork}
+    (unique : PubkeysDistinct state) :
+    Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.activeKeys state) =
+      Models.stake (fun index => balanceAt state index.toNat)
+        (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset :=
+  stake_keysAt_eq _ unique
+
+/-- The justification keys carry the stake of the current core at PQ and the active set before PQ. -/
+theorem stake_justificationKeys_eq {fork : Fork} {state : BeaconState preset fork}
+    (unique : PubkeysDistinct state) :
+    Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.justificationKeys state) =
+      Models.stake (fun index => balanceAt state index.toNat)
+        (justificationVoters state (getCurrentEpoch state)).toFinset :=
+  stake_keysAt_eq _ unique
 
 /-- The active indices of a state counted at an epoch boundary carry enough stake. -/
 theorem Store.ForwardReachableWith.countedRun_enoughStake {config : Config}

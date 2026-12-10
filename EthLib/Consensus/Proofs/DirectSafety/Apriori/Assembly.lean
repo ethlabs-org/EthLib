@@ -785,6 +785,9 @@ private theorem stateDrift_scheduledReserve_le {x y : ForkedBeaconState preset}
   -- The last two are the gain budget and the nonreference maximum.
   have xEarly : x.fork < .glamsterdam :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
+  -- Before PQ the reference voters are the unslashed active keys.
+  have xPq : x.fork < .pq := Nat.lt_trans xEarly (by decide)
+  have yPq : y.fork < .pq := Nat.lt_trans early (by decide)
   have kept := (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps).1
   have life := tail.registryLifecycle (Nat.lt_trans early (by decide))
   let U := unslashedKeys x.state
@@ -837,6 +840,7 @@ private theorem stateDrift_scheduledReserve_le {x y : ForkedBeaconState preset}
   have loss : referenceLoss x y = (∑ i ∈ sched.scheduled, sched.loss i) +
       ∑ i ∈ cuts.cohort, (effectiveAt x i - if i ∈ cuts.supported then effectiveAt y i else 0) := by
     unfold referenceLoss
+    rw [refKeys_of_lt x.state xPq, recentRefKeys_of_lt y.state yPq]
     rw [Finset.sum_filter, unslashed_sum_indices uniqueX xEarly,
       ← Finset.sum_filter_add_sum_filter_not I p, scheduledSplit]
     congr 1
@@ -890,6 +894,7 @@ private theorem stateDrift_scheduledReserve_le {x y : ForkedBeaconState preset}
       Models.stake (effectiveWeight y.state) (recentKeys y.state ∩ previousOnly x) +
         gainWithoutPreviousOnly x y := by
     unfold referenceGain gainWithoutPreviousOnly Models.stake
+    rw [refKeys_of_lt x.state xPq, recentRefKeys_of_lt y.state yPq]
     rw [← Finset.sum_inter_add_sum_sdiff (recentKeys y.state) (previousOnly x)]
     exact Nat.add_le_add_right (Finset.sum_le_sum fun _ _ => Nat.sub_le _ _) _
   -- The boundary: previous-only keys, new nonreference keys and the unslashed keys of `x`.
@@ -899,6 +904,7 @@ private theorem stateDrift_scheduledReserve_le {x y : ForkedBeaconState preset}
       ∑ k ∈ unslashedKeys x.state,
         (if k ∈ recentKeys y.state \ activeKeys y.state then effectiveWeight y.state k else 0) := by
     unfold boundaryStake Models.stake
+    rw [boundaryKeys_of_lt y.state yPq]
     rw [← Finset.sum_inter_add_sum_sdiff (recentKeys y.state \ activeKeys y.state) (previousOnly x),
       ← Finset.sum_inter_add_sum_sdiff ((recentKeys y.state \ activeKeys y.state) \ previousOnly x)
         (unslashedKeys x.state)]

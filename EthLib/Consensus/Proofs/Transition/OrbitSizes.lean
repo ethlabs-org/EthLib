@@ -100,7 +100,7 @@ private theorem upgrade_sizes {p q : BeaconState preset .pq}
   cases eq
   apply old.write written (computeUpgradeAttestingSet_spec drawn).1
   simp only [computeUpgradeAttestingSet, bind_ok_iff] at drawn
-  obtain ⟨_, listed, _, -, drawn⟩ := drawn
+  obtain ⟨_, _, _, _, _, listed, drawn⟩ := drawn
   exact size_of_draw listed drawn
 
 theorem upgradeToPq_sizes {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}

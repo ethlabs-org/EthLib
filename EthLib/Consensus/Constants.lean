@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Base.Fork
 public import EthLib.Base.Hash32
 public import EthLib.Base.U256
 public import EthLib.Cryptography.Kzg.VersionedHash
@@ -129,6 +130,11 @@ def WEIGHT_DENOMINATOR : UInt64 := 64
 /-- From Altair: the reward weight of each participation flag, in the order of the flag indices. -/
 def PARTICIPATION_FLAG_WEIGHTS : List UInt64 :=
   [TIMELY_SOURCE_WEIGHT, TIMELY_TARGET_WEIGHT, TIMELY_HEAD_WEIGHT]
+
+/-- PQ gives the former sync weight to the source and target flags (`cf229747e`). -/
+def participationFlagWeight (fork : Base.Fork)
+    (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) : UInt64 :=
+  if .pq ≤ fork then ([15, 27, 14] : List UInt64)[flag] else PARTICIPATION_FLAG_WEIGHTS[flag]
 
 /-- From Altair: the domain type of a sync committee signature. -/
 def DOMAIN_SYNC_COMMITTEE : DomainType := #v[0x07, 0x00, 0x00, 0x00]

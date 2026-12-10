@@ -40,7 +40,7 @@ theorem VotesHaveOrigins.exists_attestation_of_mem_supportersOf
     (holds : store.VotesHaveOrigins config) {state : BeaconState preset fork}
     {node : ForkChoiceNode} {block : BeaconBlock preset fork} {v : ValidatorIndex}
     (found : store.blocks[node.root]? = some block)
-    (supporter : v ∈ store.supportersOf config state node) :
+    (supporter : v ∈ store.supportersOf state node) :
     ∃ attestation, store.latestMessages[v]? = some (LatestMessage.ofAttestation attestation) ∧
       store.VoteOrigin config v attestation ∧ block.slot ≤ attestation.data.slot :=
   -- A supporter of a block votes for a node that descends from it.
@@ -62,7 +62,7 @@ theorem VotesHaveOrigins.slot_mem_range_of_mem_supportersOf (holds : store.Votes
     (slotOk : store.getCurrentSlot config = .ok currentSlot)
     -- It ends at the last slot before the current one.
     (lastOk : subChecked currentSlot 1 = .ok lastSlot)
-    (supporter : v ∈ store.supportersOf config state ⟨root, .pending⟩) :
+    (supporter : v ∈ store.supportersOf state ⟨root, .pending⟩) :
     ∃ attestation, store.latestMessages[v]? = some (LatestMessage.ofAttestation attestation) ∧
       store.VoteOrigin config v attestation ∧
       startSlot ≤ attestation.data.slot ∧ attestation.data.slot ≤ lastSlot := by
@@ -113,8 +113,8 @@ private theorem image_unslashedBalancesOf {state : BeaconState preset fork}
 /-- The tally indices are the registry positions of the voters of fork choice. -/
 private theorem tally_indices {state : BeaconState preset fork}
     {balances : List (ValidatorIndex × Gwei)} (within : state.RegistryWithinLimit)
-    (read : store.forkChoiceBalances config state = .ok balances) :
-    ((balances.map (·.1)).toFinset).image UInt64.toNat = store.forkVoters config state := by
+    (read : Store.forkChoiceBalances state = .ok balances) :
+    ((balances.map (·.1)).toFinset).image UInt64.toNat = Store.forkVoters state := by
   rcases forkChoiceBalances_ok_cases read with ⟨notPq, rfl⟩ | ⟨pq, indices, indicesOk, rfl⟩
   · rw [image_unslashedBalancesOf within]
     simp only [forkVoters, notPq, ↓reduceDIte]
@@ -124,9 +124,9 @@ private theorem tally_indices {state : BeaconState preset fork}
 /-- Reindexing the tally preserves the stake of every selected set of validators. -/
 private theorem tally_stake {state : BeaconState preset fork}
     {balances : List (ValidatorIndex × Gwei)} (within : state.RegistryWithinLimit)
-    (read : store.forkChoiceBalances config state = .ok balances)
+    (read : Store.forkChoiceBalances state = .ok balances)
     (P : ValidatorIndex → Prop) [DecidablePred P] :
-    Models.stake (balanceAt state) {i ∈ store.forkVoters config state | P i.toUInt64} =
+    Models.stake (balanceAt state) {i ∈ Store.forkVoters state | P i.toUInt64} =
       Models.stake (fun v => balanceAt state v.toNat)
         {v ∈ (balances.map (·.1)).toFinset | P v} := by
   rw [← tally_indices within read]
@@ -181,15 +181,15 @@ The registry of the state must stay within the limit of the preset. -/
 private theorem stake_le_weight_of_gloas (lower : store.ParentsBelow) (gloas : .glamsterdam ≤ fork)
     {state : BeaconState preset fork} (within : state.RegistryWithinLimit)
     {balances : List (ValidatorIndex × Gwei)}
-    (read : store.forkChoiceBalances config state = .ok balances)
+    (read : Store.forkChoiceBalances state = .ok balances)
     {nodes : List ForkChoiceNode} {target : ForkChoiceNode} {block : BeaconBlock preset fork}
     (found : store.blocks[target.root]? = some block)
     (P : ValidatorIndex → Prop) [DecidablePred P]
     (supported : ∀ v ∈ (balances.map (·.1)).toFinset, P v →
-      v ∈ store.supportersOf config state target) :
+      v ∈ store.supportersOf state target) :
     Models.stake (fun v => balanceAt state v.toNat)
         {v ∈ (balances.map (·.1)).toFinset | P v} ≤
-      Models.ForkChoice.weight (store.forkVoters config state) (balanceAt state)
+      Models.ForkChoice.weight (Store.forkVoters state) (balanceAt state)
         (nodeView lower nodes) target.toModel := by
   classical
   rw [← tally_stake within read P]
@@ -203,7 +203,7 @@ private theorem stake_le_weight_of_gloas (lower : store.ParentsBelow) (gloas : .
   obtain ⟨message, supportedNode, latest, honest, supportedOk, descends⟩ :=
     store.exists_of_voteCountsFor
       (store.voteCountsFor_of_mem_supportersOf (supported v active passes))
-  have voterIn : v.toNat ∈ store.forkVoters config state := by
+  have voterIn : v.toNat ∈ Store.forkVoters state := by
     rw [← tally_indices within read]
     exact Finset.mem_image.mpr ⟨v, active, rfl⟩
   refine Finset.mem_filter.mpr ⟨voterIn, supportedNode.toModel, ?_,
@@ -234,9 +234,9 @@ theorem isAncestor_getHead_of_duty_support
     (parentAbove : store.isAncestor head ⟨block.parentRoot, .pending⟩ = .ok true)
     -- The voters of fork choice in the justified state, with their effective balances.
     {balances : List (ValidatorIndex × Gwei)}
-    (read : store.forkChoiceBalances config state = .ok balances)
+    (read : Store.forkChoiceBalances state = .ok balances)
     (supported : ∀ v ∈ (balances.map (·.1)).toFinset,
-      v ∈ J → duty v → v ∈ store.supportersOf config state ⟨root, .pending⟩)
+      v ∈ J → duty v → v ∈ store.supportersOf state ⟨root, .pending⟩)
     (majority : Models.stake (fun v => balanceAt state v.toNat)
         (balances.map (·.1)).toFinset + store.boostScore config <
       2 * Models.stake (fun v => balanceAt state v.toNat)
@@ -284,9 +284,9 @@ theorem isAncestor_getHead_of_duty_support
       fun ⟨_, empty⟩ => List.ne_nil_of_mem viable (List.isEmpty_iff.mp empty)
     have headFrom := headOk
     simp only [getHead, tree, notEmpty, ↓reduceIte, bind, Except.bind] at headFrom
-    have majority' : Models.stake (balanceAt state) (store.forkVoters config state) +
+    have majority' : Models.stake (balanceAt state) (Store.forkVoters state) +
         store.boostScoreOfGloas config gloas <
-      2 * Models.ForkChoice.weight (store.forkVoters config state) (balanceAt state)
+      2 * Models.ForkChoice.weight (Store.forkVoters state) (balanceAt state)
         (nodeView lower nodes) (⟨root, .pending⟩ : ForkChoiceNode).toModel := by
       rw [total]
       omega
@@ -320,8 +320,7 @@ theorem isAncestor_getHead_of_duty_support
   apply isAncestor_getHead_of_majority_withBoost lower before stateOk tree viable scoreOk
     ?_ headOk
   -- Before Gloas, so before PQ, the voters of fork choice are the validators that count.
-  rw [← forkVoters_of_lt (store := store) (config := config) (Nat.lt_trans before (by decide)),
-    total]
+  rw [← forkVoters_of_lt (Nat.lt_trans before (by decide)) state, total]
   omega
 
 /-- In a forward store, a held block at the current slot is not one-confirmed.
@@ -334,7 +333,7 @@ theorem not_isOneConfirmed_of_slot_eq_current
     {source : BeaconState preset fork}
     (slotOk : store.getCurrentSlot config = .ok current)
     (found : store.blocks[root]? = some block) (atCurrent : block.slot = current) :
-    store.isOneConfirmed config optimistic head source (store.tallyVotes config source) root ≠
+    store.isOneConfirmed config optimistic head source (store.tallyVotes source) root ≠
       .ok true := by
   intro confirmed
   obtain ⟨support, threshold, supportOk, thresholdOk, -⟩ :=

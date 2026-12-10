@@ -106,7 +106,7 @@ theorem Execution.justifiedSigned_at [DecidablePred (· ∈ J)] {anchor : Store 
     (p : ValidatorIndex → Prop) [DecidablePred p]
     -- The set misses the count when the quorum voters outside it hold less than two thirds.
     --
-    -- Those two thirds are of the total active balance.
+    -- Those two thirds are of the current core balance at PQ and the total active balance before PQ.
     --
     -- That bound must hold for each state that the store counts in.
     (fewCounted : ∀ (root : Root) (base state : BeaconState preset fork) (total : Gwei),
