@@ -14,6 +14,7 @@ import EthLib.Consensus.Proofs.Transition.Totality.PendingDeposits
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
 import EthLib.Consensus.Proofs.DirectSafety.Provenance
 import EthLib.Consensus.Proofs.Transition.UpgradePq
+import EthLib.Consensus.Proofs.Transition.ChainRoots
 import Batteries.Data.UInt
 
 /-!
@@ -3758,6 +3759,33 @@ theorem coverage_run {x y : ForkedBeaconState preset} (run : Run config checks x
     ∀ debit i, coveragePath debit i run.balancePath ≤
       (events.map fun e => coverageDelta debit e.before e.after i).sum :=
   coverage_run_any_fork run high endEpoch replayed
+
+/-! ## The rise of a key along a run, from its credits
+
+At every fork a key's effective balance rises along a run by at most its excess balance at the
+start plus the credits that the run's balance events record for it. -/
+
+/-- Along a run from a reached state, a key's effective balance rises by at most its excess
+balance at the start plus its replayed credits.
+
+A key new in the run starts from nothing, and its admission is funded by its own credits. -/
+theorem _root_.EthLib.Consensus.Run.effective_rise_le_events {g x y : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (shared : Run config checks g x)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (run : Run config checks x y) (high : ℕ)
+    (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)}
+    (replayed : run.balanceEvents high = .ok events) (i : ℕ) :
+    effectiveAt y i - effectiveAt x i ≤ (actualBalanceAt x i - effectiveAt x i) +
+      (events.map fun e => coverageDelta false e.before e.after i).sum := by
+  have covered := coverage_run_any_fork run high endEpoch replayed false i
+  simp only [coveragePath, Bool.false_eq_true, ↓reduceIte] at covered
+  by_cases present : i < x.state.validators.data.size
+  · have gain := effective_gain_from_balance run (shared.invariant genesis.invariant) i present
+    omega
+  · have join := joining_growth_from_admission shared run genesis delay i (by omega)
+    omega
+
 
 /-- The largest fall of a balance below its start, over the prefixes of a list of events.
 
