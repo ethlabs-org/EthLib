@@ -60,11 +60,12 @@ def activeRise (before after : BeaconState preset fork) : ℕ :=
   ∑ i ∈ Finset.range after.validators.data.size,
     (attestingBalanceAt after i - attestingBalanceAt before i)
 
+set_option linter.unusedVariables false in
 /-- The balance that the margin weighs at a validator in a store: its effective balance when the
 store reads it as a voter of fork choice in the state, and zero otherwise or when the read fails.
 
 Before PQ the voters are the unslashed active validators. -/
-def voterBalanceAt (store : Store preset fork) (state : BeaconState preset fork)
+def voterBalanceAt {config : Config} (_store : Store preset fork) (state : BeaconState preset fork)
     (v : ValidatorIndex) : ℕ :=
   if v ∈ (((Store.forkChoiceBalances state).toOption.getD []).map (·.1)).toFinset then
     balanceAt state v.toNat
@@ -125,11 +126,12 @@ private theorem sum_attestingBalanceAt_le (before after : BeaconState preset for
     by_contra out
     exact ne (sub_attestingBalanceAt_of_le before after (by omega))
 
+set_option linter.unusedVariables false in
 /-- The balance that a store's window weight counts at a position of a state.
 
 Before PQ it is the balance of a validator active in the state's epoch. From PQ it is the balance
 of a voter of fork choice that the store reads in the state, and zero when that read fails. -/
-def windowBalanceAt (store : Store preset fork) (state : BeaconState preset fork) (i : ℕ) : ℕ :=
+def windowBalanceAt {config : Config} (_store : Store preset fork) (state : BeaconState preset fork) (i : ℕ) : ℕ :=
   if pq : .pq ≤ fork then
     if ((getForkChoiceIndices state pq).toOption.getD []).any (·.toNat == i) then
       balanceAt state i
@@ -1142,7 +1144,7 @@ private theorem mem_unslashedBalancesOf_of_mem {state : BeaconState preset fork}
 /-- From PQ, an unslashed voter that a store counts in the source and not in a later state of a
 run is omitted there from the sets of the state's epoch and the next. Or the store is more than
 one epoch past both states, and it is omitted from the state's core. -/
-private theorem omitted_of_dropped (pq : .pq ≤ fork) {store : Store preset fork}
+private theorem omitted_of_dropped (pq : .pq ≤ fork)
     {source state : BeaconState preset fork} (kept : RunKept source state)
     {balances : List (ValidatorIndex × Gwei)}
     (stateRead : Store.forkChoiceBalances state = .ok balances)
@@ -1311,9 +1313,10 @@ def staleCharge (source : BeaconState preset fork) : ℕ :=
   orbitStakeAt source (getCurrentEpoch source) +
     orbitStakeAt source (getCurrentEpoch source + 1) + coreEntryNext source
 
+set_option linter.unusedVariables false in
 /-- From PQ, whether a store reads a position as a voter of fork choice in a state: raw
 `getForkChoiceIndices`, as the window weight reads it. -/
-def readsVoterAt (pq : .pq ≤ fork) (store : Store preset fork) (state : BeaconState preset fork)
+def readsVoterAt {config : Config} (pq : .pq ≤ fork) (_store : Store preset fork) (state : BeaconState preset fork)
     (i : ℕ) : Bool :=
   ((getForkChoiceIndices state pq).toOption.getD []).any (·.toNat == i)
 
@@ -1466,7 +1469,7 @@ private theorem sum_uncounted_le_staleCharge (pq : .pq ≤ fork) {store : Store 
 theorem runStaleWithin_of_staleCharge {source : BeaconState preset fork} :
     RunStaleWithin (config := config) (checks := checks) (J := J) source (staleCharge source) := by
   intro pq store state W _ _ _ _ ⟨indices, sourceOk⟩
-  refine (Finset.sum_le_sum fun i _ => ?_).trans (sum_uncounted_le_staleCharge pq sourceOk W)
+  refine (Finset.sum_le_sum fun i _ => ?_).trans (sum_uncounted_le_staleCharge (config := config) (store := store) pq sourceOk W)
   split
   · rename_i chosen
     simp [chosen.2.1, chosen.2.2]
