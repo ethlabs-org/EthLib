@@ -320,8 +320,7 @@ theorem isAncestor_getHead_of_duty_support
   apply isAncestor_getHead_of_majority_withBoost lower before stateOk tree viable scoreOk
     ?_ headOk
   -- Before Gloas, so before PQ, the voters of fork choice are the validators that count.
-  rw [← forkVoters_of_lt (store := store) (config := config) (Nat.lt_trans before (by decide)),
-    total]
+  rw [← forkVoters_of_lt (Nat.lt_trans before (by decide)) state, total]
   omega
 
 /-- In a forward store, a held block at the current slot is not one-confirmed.
