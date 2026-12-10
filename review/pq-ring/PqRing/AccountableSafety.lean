@@ -620,6 +620,23 @@ theorem keyOf_eq_of_lt_size {x s : BeaconState preset .pq} (segment : KChain x s
       omega
     simp [later]
 
+/-- The quorum bound of two certificates, from the certificates alone.
+
+Three times the common signers' weight bounds the first core's weight, less the unshared stake.
+
+That stake counts twice where only the first core holds it, and once where only the second does.
+-/
+theorem quorum_bound {s₁ s₂ : RingState preset} {e₁ e₂ : Epoch} {w : ValidatorIndex → ℕ}
+    (f₁ : Finalization s₁ e₁ w) (f₂ : Finalization s₂ e₂ w) :
+    (∑ i ∈ f₁.stake, w i) ≤ 3 * (∑ i ∈ f₁.signers ∩ f₂.signers, w i) +
+      2 * (∑ i ∈ f₁.stake \ f₂.stake, w i) + (∑ i ∈ f₂.stake \ f₁.stake, w i) := by
+  have overlap := quorum_overlap w f₁.counted f₂.counted f₁.super f₂.super
+  have split₁ := Finset.sum_inter_add_sum_sdiff f₁.stake f₂.stake w
+  have split₂ := Finset.sum_inter_add_sum_sdiff f₂.stake f₁.stake w
+  rw [Finset.inter_comm f₂.stake f₁.stake] at split₂
+  simp only [Finalization.stake] at split₁ split₂ overlap ⊢
+  omega
+
 /-- A3: the conditional quorum lemma for two vote certificates over cores.
 
 `conflict` assumes that every overlapping pair of votes is slashable.
@@ -659,12 +676,7 @@ theorem accountable_safety {x : BeaconState preset .pq} {s₁ s₂ : RingState p
     have some := KChain.registered_of_active branch₁ exited found active late
     rw [one] at some
     exact ⟨one.trans two.symm, one, some, conflict i member⟩
-  · have overlap := quorum_overlap w f₁.counted f₂.counted f₁.super f₂.super
-    have split₁ := Finset.sum_inter_add_sum_sdiff f₁.stake f₂.stake w
-    have split₂ := Finset.sum_inter_add_sum_sdiff f₂.stake f₁.stake w
-    rw [Finset.inter_comm f₂.stake f₁.stake] at split₂
-    simp only [Finalization.stake] at split₁ split₂ overlap ⊢
-    omega
+  · exact quorum_bound f₁ f₂
 
 /-- A sum over a union is at most the sum of the two sums. -/
 private theorem sum_union_le (w : ValidatorIndex → ℕ) (a b : Finset ValidatorIndex) :
@@ -688,21 +700,17 @@ The displaced members weigh at most what entered, which A2′ bounds by one budg
 
 The displaced members count twice and the entrants once, so three times A2′'s bound covers both.
 -/
-theorem accountable_safety_next {rc : RingConfig} {x : BeaconState preset .pq}
-    {s s₂ out : RingState preset} {epoch prev F : Epoch} {candidates final : List ValidatorIndex}
+theorem accountable_safety_next {rc : RingConfig}
+    {s s₂ out : RingState preset} {epoch prev : Epoch} {candidates final : List ValidatorIndex}
     (f₁ : Finalization s prev (weight s)) (f₂ : Finalization s₂ epoch (weight s))
     (nodup : candidates.Nodup) (pred : arith (subChecked epoch 1) = .ok prev)
     (update : updateCore config rc s epoch candidates = .ok (out, final))
-    (written : f₂.set.core = final)
-    (branch₁ : KChain x s.beacon) (branch₂ : KChain x s₂.beacon)
-    (exited : Exited F x) (late : F.toNat ≤ prev.toNat)
-    (inX : ∀ i ∈ f₁.signers ∩ f₂.signers, i.toNat < x.validators.data.size)
-    (conflict : ∀ i ∈ f₁.signers ∩ f₂.signers, SlashablePair (f₁.vote i) (f₂.vote i)) :
+    (written : f₂.set.core = final) :
     (∑ i ∈ f₁.stake, weight s i) ≤ 3 * (∑ i ∈ f₁.signers ∩ f₂.signers, weight s i) +
       5 * leftWeight s f₁.set.core candidates +
       3 * (s.coreEntryBalance.toNat + entryChurn config s) := by
   obtain ⟨added, displaced⟩ := core_turnover nodup pred f₁.read update
-  have bound := (accountable_safety f₁ f₂ branch₁ branch₂ exited late inX conflict).2
+  have bound := quorum_bound f₁ f₂
   simp only [Finalization.stake] at bound ⊢
   rw [written] at bound
   -- The old members the new core lacks left the candidates, or were displaced.
@@ -726,21 +734,17 @@ theorem accountable_safety_next {rc : RingConfig} {x : BeaconState preset .pq}
 /-- `accountable_safety_next` on the protocol path, where `updateCore` reads the candidates.
 
 They are `getAttestingCandidates`, at a state whose registry positions fit 64 bits. -/
-theorem accountable_safety_next_of_indexable {rc : RingConfig} {x : BeaconState preset .pq}
-    {s s₂ out : RingState preset} {epoch prev F : Epoch} {final : List ValidatorIndex}
+theorem accountable_safety_next_of_indexable {rc : RingConfig}
+    {s s₂ out : RingState preset} {epoch prev : Epoch} {final : List ValidatorIndex}
     (f₁ : Finalization s prev (weight s)) (f₂ : Finalization s₂ epoch (weight s))
     (indexable : s.beacon.RegistryIndexable) (pred : arith (subChecked epoch 1) = .ok prev)
     (update : updateCore config rc s epoch (getAttestingCandidates s epoch) = .ok (out, final))
-    (written : f₂.set.core = final)
-    (branch₁ : KChain x s.beacon) (branch₂ : KChain x s₂.beacon)
-    (exited : Exited F x) (late : F.toNat ≤ prev.toNat)
-    (inX : ∀ i ∈ f₁.signers ∩ f₂.signers, i.toNat < x.validators.data.size)
-    (conflict : ∀ i ∈ f₁.signers ∩ f₂.signers, SlashablePair (f₁.vote i) (f₂.vote i)) :
+    (written : f₂.set.core = final) :
     (∑ i ∈ f₁.stake, weight s i) ≤ 3 * (∑ i ∈ f₁.signers ∩ f₂.signers, weight s i) +
       5 * leftWeight s f₁.set.core (getAttestingCandidates s epoch) +
       3 * (s.coreEntryBalance.toNat + entryChurn config s) :=
   accountable_safety_next f₁ f₂ (OrbitNodup.getAttestingCandidates_nodup indexable) pred update
-    written branch₁ branch₂ exited late inX conflict
+    written
 
 /-! ## A4: Byzantine stake as a premise -/
 
@@ -749,19 +753,16 @@ theorem accountable_safety_next_of_indexable {rc : RingConfig} {x : BeaconState 
 Every validator outside the Byzantine set never signs a slashable pair.
 
 The Byzantine set ranges over every index, the orbit included. -/
-theorem no_conflict_of_byzantine {x : BeaconState preset .pq} {s₁ s₂ : RingState preset}
-    {e₁ e₂ F : Epoch} {w : ValidatorIndex → ℕ} (byzantine : Finset ValidatorIndex)
+theorem no_conflict_of_byzantine {s₁ s₂ : RingState preset}
+    {e₁ e₂ : Epoch} {w : ValidatorIndex → ℕ} (byzantine : Finset ValidatorIndex)
     (f₁ : Finalization s₁ e₁ w) (f₂ : Finalization s₂ e₂ w)
-    (branch₁ : KChain x s₁.beacon) (branch₂ : KChain x s₂.beacon)
-    (exited : Exited F x) (late : F.toNat ≤ e₁.toNat)
-    (inX : ∀ i ∈ f₁.signers ∩ f₂.signers, i.toNat < x.validators.data.size)
     (honest : ∀ i ∈ f₁.signers ∩ f₂.signers, SlashablePair (f₁.vote i) (f₂.vote i) →
       i ∈ byzantine)
     (bounded : 3 * (∑ i ∈ byzantine, w i) + 2 * (∑ i ∈ f₁.stake \ f₂.stake, w i) +
       (∑ i ∈ f₂.stake \ f₁.stake, w i) < (∑ i ∈ f₁.stake, w i)) :
     ¬ ∀ i ∈ f₁.signers ∩ f₂.signers, SlashablePair (f₁.vote i) (f₂.vote i) := by
   intro conflict
-  have bound := (accountable_safety f₁ f₂ branch₁ branch₂ exited late inX conflict).2
+  have bound := quorum_bound f₁ f₂
   have within : (∑ i ∈ f₁.signers ∩ f₂.signers, w i) ≤ (∑ i ∈ byzantine, w i) :=
     Finset.sum_le_sum_of_subset fun i member => honest i member (conflict i member)
   omega

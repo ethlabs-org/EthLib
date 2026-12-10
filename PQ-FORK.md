@@ -2164,12 +2164,12 @@ Cross-family review pending (a5f9).
   - Before: one `updateCore` adds at most `core_entry_balance + rate/2`, with `rate` the consolidation churn.
   - After: it adds at most `core_entry_balance + get_core_entry_churn_limit + leftWeight`, and displaces at most what it adds.
   - `leftWeight` is the weight of the old core members that are no longer candidates, exited or slashed.
-    Their seats refill outside the churn limits, funded by that weight (613c2731b `update_core`), so the old bound fails whenever a member of a full core leaves.
+    Their seats refill outside the churn limits, funded by that weight (613c2731b `update_core`), so the old bound can fail when a member of a full core leaves.
   - The proof is ported onto `admitEntrants` inside the module; `PqRing.Entry` is not read.
 - **`accountable_safety_next`.** The turnover across one update is `5 · leftWeight + 3 · (core_entry_balance + entry churn)`, replacing the two orbit terms, twice the non-candidates and three budgets.
   On mainnet, at the largest attesting set (8,192 seats of 8,192 ETH, 67.1M ETH), the entry churn is 1,024 / 2 = 512 ETH and the carried entry balance is at most 8,192 ETH.
   The budget term is then at most 3 · 8,704 = 26,112 ETH per update.
-  `leftWeight` has no per-update cap, even with no slashing: the exit churn, 2,048 ETH per epoch there, is the rate at which the queue books exits, not a cap on what leaves at one exit epoch.
+  `leftWeight` has no per-update cap from the exit booking rate, even with no slashing, though it is at most the previous core's stake: the exit churn, 2,048 ETH per epoch there, is the rate at which the queue books exits, not a cap on what leaves at one exit epoch.
   A single unslashed 8,192 ETH exit takes four epochs of that credit and still leaves at one exit epoch.
   For example, with `leftWeight` = 2,048 ETH, `5 · leftWeight` is 10,240 ETH, and the slack is 36,352 ETH, under 0.08% of the largest core stake (6,144 · 8,192 ETH, 50.3M ETH).
   A slashed member's weight is not bounded by churn either, but that validator is slashable already.
