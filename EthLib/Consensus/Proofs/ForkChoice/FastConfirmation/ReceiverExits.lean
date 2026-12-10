@@ -30,19 +30,25 @@ variable {preset : Preset} {fork : Fork}
 
 /-- Active stake of the source state already scheduled to leave within `epochs` epochs.
 
-It counts each voter active at the current epoch `c` whose exit is assigned (not
-`FAR_FUTURE_EPOCH`) with `c < exit ≤ c + epochs`, weighted by its effective balance. From PQ a
-voter is a member of the attesting set of `c` (r832).
+It counts each voter active at the current epoch `c` whose exit is assigned, not far.
 
-Take a validator active at the source, and a run from the source that keeps the source's active
-indices, as a run of covered blocks does before PQ.
-An exit that the run places for it lands at least `MAX_SEED_LOOKAHEAD + 1` epochs after the
-source's epoch.
+The exit must satisfy `c < exit ≤ c + epochs`, and each voter counts its effective balance.
+
+From PQ a voter is a member of the attesting set of `c` (r832).
+
+Take a validator active at the source, and a run from the source that keeps its active indices.
+
+A run of covered blocks does that before PQ.
+
+An exit that the run places lands at least `MAX_SEED_LOOKAHEAD + 1` epochs after the source's.
+
 So within `epochs ≤ MAX_SEED_LOOKAHEAD` epochs no other active validator exits.
 
-**It bounds the scheduled exits only, a smaller quantity than all voter departures.** From PQ a
-voter can also leave a later attesting set with no exit, when the orbit is redrawn (control
-`review/pq-ring-receiver-exits`, form #13/7570172559, r830, r832). -/
+**It bounds the scheduled exits only, a smaller quantity than all voter departures.**
+
+From PQ a voter can also leave a later attesting set with no exit, when the orbit is redrawn.
+
+The control `review/pq-ring-receiver-exits` shows it (form #13/7570172559, r830, r832). -/
 def exitReserveWithin (source : BeaconState preset fork) (epochs : ℕ) : ℕ :=
   stake (fun v => balanceAt source v.toNat)
     {v ∈ activeVoters source | (source.validators.data[v.toNat]?).any fun validator =>
@@ -56,9 +62,12 @@ from Gloas, for a source at `fork`.
 It holds the churn of the window and one overshoot per queue. An overshoot is one departure, of at
 most the largest effective balance at the fork, `capMaxAt`: `MAX_EFFECTIVE_BALANCE_ELECTRA`
 before PQ, and `MAX_EFFECTIVE_BALANCE_PQ` from PQ.
-From Electra, `Run.exitReserveWithin_le` bounds the reserve by it plus further terms: the exits
-assigned before Electra, a rise `R` per validator of the window, and from PQ one restart of the
-exit queue at the upgrade. -/
+
+From Electra, `Run.exitReserveWithin_le` bounds the reserve by it plus further terms.
+
+They are the exits assigned before Electra, and a rise `R` per validator of the window.
+
+From PQ they also hold one restart of the exit queue at the upgrade. -/
 def exitReserveBoundWithin (config : Config) (p : Preset) (fork : Fork) (total : Gwei)
     (epochs : ℕ) : ℕ :=
   -- Each epoch adds the exit churn and the consolidation churn of that balance.
@@ -437,8 +446,7 @@ theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain
     omega
   exact ⟨low, high, (run.activeIndices fixed fun pq => absurd pq (Nat.not_le_of_lt before)).1⟩
 
-/-- The source reads of a call's later windows, before PQ, from the call's source on the parent's
-chain.
+/-- Before PQ, a call's later windows read its source, which is on the parent's chain.
 
 The alternative is a block collision between two honest stores by the horizon. -/
 theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain
