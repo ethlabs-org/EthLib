@@ -473,6 +473,87 @@ theorem mem_windowVoters_of_getForkChoiceIndices {config : Config} {store : Stor
     · exact Finset.mem_union_left _ (List.mem_toFinset.mpr now)
     · exact Finset.mem_union_right _ (List.mem_toFinset.mpr later)
 
+/-- **From PQ a window omits at most `nonExitOmitted` of its counted members past a whole epoch.**
+
+Each whole epoch of the window needs a reference state that a run reaches from the source.
+
+The reference is at that epoch, from `c + 1` to `c + 3`, and each slot of the epoch reads its
+committees in a source that agrees with it.
+
+The prefix's committees then hold the reference's set of the epoch.
+
+A counted member that the prefix lacks is a window voter outside that set, which
+`Run.windowOmittedAt_le_nonExitOmitted` bounds.
+
+The pre-PQ clause holds vacuously. -/
+private theorem windowExitBoundWith_of_pq {config : Config} {checks : SignatureChecks}
+    (store : Store preset fork) (source : BeaconState preset fork) (head : Root) (first last : Slot)
+    (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+    (three : preset.ATTESTING_SET_EPOCHS = 3) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    (nextHeld : ∃ next, getAttestingSet source pq (getCurrentEpoch source + 1) = .ok next)
+    (room : (getCurrentEpoch source).toNat + 3 < 2 ^ 64)
+    {opening churn departed fall : ℕ}
+    (openings : RunCoreOpeningWithin config checks source opening)
+    (churns : RunCoreChurnWithin config checks source churn)
+    (departs : RunCoreDepartedWithin config checks source departed)
+    (falls : RunUpdateFallWithin config checks source fall)
+    (near : ∀ epoch : Epoch, first.toNat ≤ epoch.toNat * preset.SLOTS_PER_EPOCH.toNat →
+      (epoch.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat ≤ last.toNat + 1 →
+      ∃ reference : BeaconState preset fork,
+        Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, reference⟩) ∧
+        getCurrentEpoch reference = epoch ∧
+        (getCurrentEpoch source).toNat + 1 ≤ epoch.toNat ∧
+        epoch.toNat ≤ (getCurrentEpoch source).toNat + 3 ∧
+        ∀ (slot : Slot) (shuffled : BeaconState preset fork),
+          computeEpochAtSlot preset slot = epoch →
+          store.SlotShufflingSource config head slot shuffled →
+          getCommitteeCountPerSlot shuffled epoch = getCommitteeCountPerSlot reference epoch ∧
+            ∀ index, getBeaconCommittee shuffled slot index =
+              getBeaconCommittee reference slot index) :
+    WindowExitBoundWith (config := config) store source head first last
+      (nonExitOmitted source opening churn departed fall) := by
+  refine ⟨fun before => absurd pq (Nat.not_le_of_lt before), fun _ => ?_⟩
+  intro finish window members firstLe finishLe windowOk membersOk covered
+  simp only [isFullValidatorSetCovered, bind_ok_iff, mapError_ok_iff, pure, Except.pure,
+    Except.ok.injEq, decide_eq_true_eq] at covered
+  obtain ⟨afterFirst, afterFirstOk, lastOfFirst, lastOfFirstOk, afterEnd, afterEndOk, lt⟩ :=
+    covered
+  have afterFirstNat := (addChecked_ok_iff.mp afterFirstOk).2
+  have lastOfFirstNat := subChecked_ok_iff.mp lastOfFirstOk
+  have afterEndNat := (addChecked_ok_iff.mp afterEndOk).2
+  simp only [UInt64.toNat_one] at lastOfFirstNat afterEndNat
+  have finishLe' := UInt64.le_iff_toNat_le.mp finishLe
+  -- The whole epoch is the epoch of the prefix's slot `first + P - 1`.
+  let epoch := computeEpochAtSlot preset lastOfFirst
+  have epochNat : epoch.toNat = lastOfFirst.toNat / preset.SLOTS_PER_EPOCH.toNat := by
+    simp only [epoch, computeEpochAtSlot, UInt64.toNat_div]
+  have low : first.toNat ≤ epoch.toNat * preset.SLOTS_PER_EPOCH.toNat := by
+    have split := Nat.div_add_mod lastOfFirst.toNat preset.SLOTS_PER_EPOCH.toNat
+    have small := Nat.mod_lt lastOfFirst.toNat positive
+    rw [epochNat, Nat.mul_comm]
+    omega
+  have high : (epoch.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat ≤ finish.toNat + 1 := by
+    have below := UInt64.lt_iff_toNat_lt.mp lt
+    simp only [computeEpochAtSlot, UInt64.toNat_div] at below
+    rw [afterEndNat] at below
+    rw [epochNat]
+    exact (Nat.le_div_iff_mul_le positive).mp below
+  obtain ⟨reference, ⟨run⟩, atReference, lowEpoch, highEpoch, agree⟩ :=
+    near epoch low (by omega)
+  refine Nat.le_trans (stake_mono (w := fun v : ValidatorIndex => balanceAt source v.toNat)
+    (T := {v ∈ windowVoters source | v ∉ getActiveValidatorIndices reference epoch}) ?_)
+    (Run.windowOmittedAt_le_nonExitOmitted lookahead three pq run nextHeld atReference lowEpoch
+      highEpoch room openings churns departs falls)
+  -- A counted member that the prefix lacks is a window voter outside the reference's set.
+  intro v member
+  rw [Finset.mem_sdiff, Store.mem_countedMembers, Store.mem_countedMembers] at member
+  obtain ⟨⟨-, held, voter⟩, notCounted⟩ := member
+  obtain ⟨indices, read, inside⟩ := voter pq
+  refine Finset.mem_filter.mpr ⟨mem_windowVoters_of_getForkChoiceIndices pq read inside,
+    fun active => notCounted ⟨?_, held, voter⟩⟩
+  exact Store.mem_getCommitteesBetweenSlots_of_attesting pq positive membersOk low high
+    (fun slot shuffled _ _ inEpoch sourceOk => agree slot shuffled inEpoch sourceOk) active
+
 /-- The balance source of a call is a checkpoint on the parent's chain, recent for the parent.
 
 The checkpoint block is the parent's ancestor at the start of the checkpoint's epoch.
