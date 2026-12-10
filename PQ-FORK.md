@@ -10,7 +10,7 @@ This summary repeats, in short, what the entries below record; each item links t
 ### What unit 3 proves at PQ
 
 - The FFG chain theorems on the justifying sets hold through the upgrade, on a run from the Phase 0 genesis: `slackJustifiedCheckpoints_justifyingSet_on`, `slackFinalized_justifyingSet_on` and `slackFinalized_justifyingSet_on_of_subset` ([entry](#the-ffg-chain-theorems-read-the-justifying-sets)).
-- The near exit reserve bound `Run.exitReserveWithin_le` holds from Electra at every fork, PQ included ([entry](#the-near-exit-reserve-bound-holds-from-electra-with-one-fork-schedule-cut)).
+- The near exit reserve bound `Run.exitReserveWithin_le` holds from Electra at every fork, PQ included, with one more exit churn and overshoot from PQ for the exit queue restart ([entry](#the-near-exit-reserve-bound-holds-from-electra-with-one-fork-schedule-cut)).
 - A run is total through the Heze to PQ upgrade: `upgradeNext_exists_ok` takes the upgrade's success, `pqOk`, which the run discharges from its own facts and the merged draws ([entry](#run-bounds-across-pq)).
 - An honest block applies at PQ under the XMSS signer premise: `applySignedBlock_of_processBlock_pq`, and the PQ arm of `exists_signed_of_processBlock` ([entry](#the-honest-proposers-xmss-block-signature-verifies-an-assumption)).
 - `active_of_run` holds at PQ on a run that does not cross the upgrade ([entry](#activity-along-a-run-is-lifted-to-pq)).
@@ -813,7 +813,11 @@ From PQ the overshoot of each queue is `capMaxAt preset fork`, read at the sourc
 Spec [d296c473b](https://github.com/ethlabs-org/consensus-specs/blob/d296c473bcb44b6fff8602c6c92525db9d1bf926/specs/heze/beacon-chain.md) lets a compounding validator store a maximum of up to `MAX_EFFECTIVE_BALANCE_PQ`, 8192 ETH, so one charge can reach it.
 So `exitReserveBoundWithin` takes the fork, and its overshoot is `2 * capMaxAt`.
 Before PQ `capMaxAt` is `MAX_EFFECTIVE_BALANCE_ELECTRA`, and the bound is unchanged.
-On mainnet, over three epochs at a total of 16384 × 2048 ETH, `exitReserveBoundWithin_mainnet_pq` gives 20992 ETH, and `exitReserveBoundWithin_mainnet` at `.glamsterdam` still gives 8704 ETH.
+The PQ upgrade restarts the exit queue (`upgradeToPq_departureQueues`), so a run that reaches PQ has two exit traces (`Run.departureCallTraces_seats`).
+Exits still queued from before the upgrade can fall in the same window as exits of the restarted queue, so from PQ `exitReserveBoundWithin` adds one more exit churn per epoch and one more overshoot (r930).
+`Run.exitReserveWithin_le` keeps its statement; only the value of the definition grows from PQ.
+On mainnet, over three epochs at a total of 16384 × 2048 ETH, `exitReserveBoundWithin_mainnet_pq` goes from 20,992 ETH to 32,256 ETH: three more epochs of 1,024 ETH of exit churn and one more overshoot of 8,192 ETH.
+`exitReserveBoundWithin_mainnet` at `.glamsterdam` still gives 8704 ETH.
 `charge_amount_le` bounds a charge by `capMaxAt` of the run's last fork.
 
 `rises` is an open law, not a premise that a run discharges, and it fails on a reachable shape.
