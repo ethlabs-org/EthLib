@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.EpochBounds
 public import EthLib.Consensus.Proofs.Transition.Totality.EpochExits
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoadChain
 public import EthLib.Consensus.Proofs.Transition.Totality.Signers
+import EthLib.Consensus.Proofs.Transition.ActiveTotal
 import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 
 /-!
@@ -197,14 +198,16 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     -- The signers of the previous epoch must hold at most the total active balance.
     --
     -- No theorem derives that condition, which a run takes as an assumption.
-    (signers : SignersWithinActive state)
-    -- From PQ the epoch must raise the supply by at most the issuance of its effective balances.
     --
-    -- Before PQ the signers give it. From PQ it stays open until the orbit arm of the supply
-    -- bound (r659) reaches the run.
+    -- Only the supply step before PQ reads it.
+    (signers : fork < .pq → SignersWithinActive state)
+    -- Open assumption, the PQ run supply bound: from PQ the epoch raises the supply by at most
+    -- the issuance of the budget.
+    --
+    -- Before PQ the signers prove it. From PQ no proof covers it yet: the orbit rewards can add
+    -- to the issuance, and r659's bound closes it only with an orbit-aware budget.
     (pqSupply : .pq ≤ fork → balanceSum after + pendingDepositSum after ≤
-      balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair
-        (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state)))
+      balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget)
     -- The current epoch plus one plus the seed lookahead must be at most the exit ceiling.
     (first : (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
       start.ceilingAt preset budget elapsed)
@@ -219,8 +222,9 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     -- The bound on the carried exit churn plus three exit churns must be below `2^64`.
     (churnRoom : max start.exitChurn (exitChurnBound preset config budget) +
       3 * exitChurnBound preset config budget < 2 ^ 64)
-    -- From PQ the registry updates read the exit churn from the current attesting set.
-    (inRange : AttestingSetsInRange state) (held : AttestingSetHeld state (getCurrentEpoch state))
+    -- From PQ the registry updates read the exit churn from the current attesting set, whose
+    -- members a run keeps in the registry.
+    (inRange : AttestingSetsInRange state)
     (computed : processEpoch config checks state = .ok after) :
     RunBounded config start budget (elapsed + 1) after := by
   have loadLe := processEpoch_registryLoad_le computed
@@ -229,9 +233,8 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
       balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget := by
     by_cases before : fork < .pq
     · exact processEpoch_supply_le_of_signers within before increment perIncrement summed budgeted
-        sized resolved signers computed
-    · exact (pqSupply (Nat.le_of_not_lt before)).trans
-        (Nat.add_le_add_left (preset.epochIssuanceBeforeAltair_mono budgeted) _)
+        sized resolved (signers before) computed
+    · exact pqSupply (Nat.le_of_not_lt before)
   have rootsLe := processEpoch_historicalRoots_size_le computed
   have slashedLe := processEpoch_slashedBalanceSum_le computed
   -- The weight of the registry load is at least one, so the registry size is within the bound.
@@ -275,7 +278,7 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
         increment minimum maximum (ceiling := start.ceilingAt preset budget elapsed + 1)
         (by omega)
         ⟨holds.queue electra, fun validator member set => (holds.exits validator member set).trans
-          (Nat.le_succ _)⟩ (by omega) (by omega) inRange held
+          (Nat.le_succ _)⟩ (by omega) (by omega) inRange (.of_processEpoch computed)
       -- The queue may sit one past the ceiling, which the slack of one epoch in the step absorbs.
       have narrowed := bounded.mono (high := start.ceilingAt preset budget (elapsed + 1))
         (by omega)
