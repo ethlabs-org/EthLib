@@ -367,22 +367,13 @@ theorem funding_slot_of {x y : ForkedBeaconState preset}
 
 /-- One slot conserves funding up to epoch churn and recorded source credits.
 
-The churn is at most the deposit cap, whose flag must be set from Gloas on.
-
-From PQ, at the last slot of an epoch, the previous epoch's flags each need a bound.
-
-The signers of each flag must hold at most the active balance of the cached state.
-
-From PQ no active, unslashed validator may withdraw in the next epoch. -/
+The churn is at most the deposit cap, whose flag must be set from Gloas on. -/
 theorem funding_slot {x y : ForkedBeaconState preset}
     (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
     (indexable : x.state.RegistryIndexable)
     (delay : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (matched : BalancesMatch x.state) (ordered : ExitsOrdered x.state)
     (pending : PendingConsolidationInvariant config x.state)
-    (signers : .pq ≤ x.fork → (x.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
-      ∀ cached, processSlot x.state = .ok cached → SignersWithinActive cached)
-    (settled : .pq ≤ x.fork → ActiveNotWithdrawable x.state)
     (ok : advanceSlotAcross config checks x = .ok y)
     (events : List (BalanceEvent preset))
     (replayed : (Step.slot ok).balanceEvents = .ok events) :
@@ -400,8 +391,6 @@ theorem funding_slot {x y : ForkedBeaconState preset}
     (by rw [cachedEq]; exact indexable) delay
     ((frame_processSlot cachedOk).balancesMatch matched)
     ((frame_processSlot cachedOk).exitsOrdered ordered)
-    (by rw [cachedEq]; exact pending)
-    (fun pq => signers pq boundary _ cachedOk)
-    (fun pq => by rw [cachedEq]; exact settled pq) epochOk added replay
+    (by rw [cachedEq]; exact pending) epochOk added replay
 
 end EthLib.Consensus.DirectSafety
