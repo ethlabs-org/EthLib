@@ -93,7 +93,8 @@ def AssignmentWindowAgreement (last : Nat) : Prop :=
     (∀ headState, ((e.world k).state w).blockState head.root = .ok headState →
       (getCurrentEpoch headState).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
         (computeEpochAtSlot preset first).toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) →
-    ((e.world k).state w).getCommitteesBetweenSlots head.root first finish = .ok participants →
+    ((e.world k).state w).getCommitteesBetweenSlots config head.root first finish =
+      .ok participants →
     ∀ v ∈ J, v ∈ participants ↔ ∃ slot committeeIndex, first ≤ slot ∧ slot ≤ finish ∧
       assignment.committee v slot = some committeeIndex
 
@@ -113,11 +114,11 @@ def SourceWindowReadsAbove (parentRoot : Root) (parent : BeaconBlock preset fork
     ((e.world k).state w).getCurrentSlot config = .ok current →
     addChecked parent.slot 1 = .ok first → subChecked current 1 = .ok finish →
     ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state →
-    ((e.world k).state w).computeCommitteeWeightBetweenSlots head.root state first finish =
+    ((e.world k).state w).computeCommitteeWeightBetweenSlots config head.root state first finish =
       .ok maximum →
     ∃ sourceMaximum,
-      ((e.world k).state w).computeCommitteeWeightBetweenSlots head.root source first finish =
-        .ok sourceMaximum
+      ((e.world k).state w).computeCommitteeWeightBetweenSlots config head.root source first
+        finish = .ok sourceMaximum
 
 /-- The source reads above a parent up to a horizon hold up to any earlier horizon. -/
 theorem SourceWindowReadsAbove.of_le {parentRoot : Root} {parent : BeaconBlock preset fork}
@@ -151,7 +152,7 @@ def VoteInHeadWindow (config : Config) (store : Store preset fork) (parentRoot :
     store.getCurrentStoreEpoch config = .ok epoch ∧
     epoch.toNat ≤ (computeEpochAtSlot preset parent.slot).toNat + 2 ∧
     addChecked parent.slot 1 = .ok first ∧ subChecked current 1 = .ok finish ∧
-    store.getCommitteesBetweenSlots head.root first finish = .ok members ∧
+    store.getCommitteesBetweenSlots config head.root first finish = .ok members ∧
     store.VoteOrigin config v attestation ∧
     store.isAncestor ⟨attestation.data.beaconBlockRoot, .pending⟩ ⟨parentRoot, .pending⟩ =
       .ok true ∧
@@ -219,9 +220,9 @@ def WindowMarginDriftNear (parentRoot : Root) (parent : BeaconBlock preset fork)
     ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state →
     computeProposerScore config state = .ok score →
     computeProposerScore config source = .ok sourceScore →
-    ((e.world k).state w).computeCommitteeWeightBetweenSlots head.root state first finish =
+    ((e.world k).state w).computeCommitteeWeightBetweenSlots config head.root state first finish =
       .ok maximum →
-    ((e.world k).state w).computeCommitteeWeightBetweenSlots head.root source first finish =
+    ((e.world k).state w).computeCommitteeWeightBetweenSlots config head.root source first finish =
       .ok sourceMaximum →
     ∀ p q : Finset ValidatorIndex, (∀ v ∈ p, v ∈ J) → (∀ v ∈ q, v ∈ J) →
     let sourceWeight := fun v => if v ∈ ((unslashedActiveBalances source).map (·.1)).toFinset
@@ -374,7 +375,7 @@ On minimal at the near exit reserve, it fails at full churn of exits, even with 
 def SourceWindowReserveWith (store : Store preset fork) (head : Root)
     (source : BeaconState preset fork) (first last : Slot) (reserve : ℕ) : Prop :=
   ∀ low high participants, first ≤ low → low ≤ high → high ≤ last →
-    store.getCommitteesBetweenSlots head low high = .ok participants →
+    store.getCommitteesBetweenSlots config head low high = .ok participants →
     -- Each window's Byzantine stake plus half the reserve is within its threshold share.
     --
     -- That share is of the window's active stake.
@@ -402,7 +403,7 @@ def WindowExitBoundWith (store : Store preset fork) (source : BeaconState preset
     computeStartSlotAtEpoch preset epoch = .ok epochStart →
     addChecked epochStart preset.SLOTS_PER_EPOCH = .ok next →
     subChecked next 1 = .ok epochEnd → first ≤ epochStart → epochEnd ≤ last →
-    store.getCommitteesBetweenSlots head epochStart epochEnd = .ok epochMembers →
+    store.getCommitteesBetweenSlots config head epochStart epochEnd = .ok epochMembers →
     stake (fun v => balanceAt source v.toNat)
       {v ∈ activeVoters source | v ∉ epochMembers} ≤ reserve
 
