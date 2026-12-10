@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.DirectSafety.Safety
 public import EthLib.Consensus.Proofs.ForkChoice.CheckpointBlocks
 public import EthLib.Consensus.Proofs.ForkChoice.Network
+import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 
 /-!
 # Proofs: the ancestry of the checkpoints of a store
@@ -384,18 +385,41 @@ theorem Store.ForwardReachableWith.pubkeysDistinct_of_blockState {config : Confi
     pre held
   exact (pre.append tail).pubkeysDistinct genesis
 
+/-- A held block state, reached from genesis, keeps the members of its attesting sets in range. -/
+theorem Store.ForwardReachableWith.attestingSetsInRange_of_blockState {config : Config}
+    {checks : SignatureChecks} {anchorState : BeaconState preset fork}
+    {anchorBlock : BeaconBlock preset fork} {store : Store preset fork}
+    {g : ForkedBeaconState preset}
+    (forward : Store.ForwardReachableWith config checks anchorState anchorBlock store)
+    (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
+    (unknownParent : store.blocks[anchorBlock.parentRoot]? = none)
+    (early : ∀ next ∈ config.nextFork fork, ∀ ⦃root : Root⦄ ⦃state : BeaconState preset fork⦄,
+      store.blockStates[root]? = some state →
+      state.slot.toNat < next.2.toNat * preset.SLOTS_PER_EPOCH.toNat)
+    (pre : Run config checks g ⟨fork, anchorState⟩) (genesis : Genesis config checks g)
+    {root : Root} {state : BeaconState preset fork}
+    (held : store.blockStates[root]? = some state) :
+    AttestingSetsInRange state := by
+  have reachable := forward.reachable
+  obtain ⟨tail, -⟩ := reachable.exists_run_of_blockState
+    (reachable.linked_of_unknown anchorSlot unknownParent) forward.blockStatesFromParents early
+    pre held
+  -- Genesis is before PQ, so its sets are in range, and each step keeps them.
+  exact (pre.append tail).attestingSetsInRange
+    (.of_lt (by rw [genesis.phase0]; decide) _)
+
 /-- With distinct keys, the stake of the active keys is the stake of the active indices.
 
 Each active index names a validator, and no two validators share a key.
 
 So each active key weighs the effective balance of the one validator that has it. -/
 theorem stake_activeKeys_eq {fork : Fork} {state : BeaconState preset fork}
-    (unique : PubkeysDistinct state) :
+    (unique : PubkeysDistinct state) (inRange : AttestingSetsInRange state) :
     Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.activeKeys state) =
       Models.stake (fun index => balanceAt state index.toNat)
         (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset :=
   DirectSafety.keys_weight state _ unique fun _ member =>
-    lt_size_of_mem_getActiveValidatorIndices member
+    lt_size_of_mem_getActiveValidatorIndices inRange member
 
 /-- The active indices of a state counted at an epoch boundary carry enough stake. -/
 theorem Store.ForwardReachableWith.countedRun_enoughStake {config : Config}
@@ -506,7 +530,13 @@ theorem Store.ForwardReachableWith.countedRun_enoughStake {config : Config}
   --
   -- With distinct keys, the stake of the active keys is that of the active indices.
   have unique := call.pubkeysDistinct genesis
-  rwa [stake_activeKeys_eq unique] at floor
+  -- The sets of the run's states are in range, and caching the slot keeps them.
+  have inRange : AttestingSetsInRange counted := by
+    obtain ⟨pre', -⟩ := (pre.append tail).contains_split (.slot across) call.member
+    have before := pre'.attestingSetsInRange (.of_lt (by rw [genesis.phase0]; decide) _)
+    obtain ⟨_, cachedEq⟩ := processSlot_ok countedOk
+    exact before.of_kept (by rw [cachedEq]; exact .of_eq) (by rw [cachedEq])
+  rwa [stake_activeKeys_eq unique inRange] at floor
 
 /-- After the anchor epoch, a store checkpoint is a field of a terminal view of a held state.
 
