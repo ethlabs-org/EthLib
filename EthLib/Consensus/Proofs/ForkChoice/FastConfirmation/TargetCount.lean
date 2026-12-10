@@ -188,13 +188,14 @@ private theorem computeHonestFfgSupportForCurrentTarget_eq
         simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at pairEq <;>
         obtain ⟨rfl, rfl⟩ := pairEq
       all_goals
-        simp only [bind_ok_iff, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at adversaryOk
+        simp only [bind_ok_iff, mapError_ok_iff, Except.ok.injEq] at adversaryOk
         obtain ⟨equiv, equivOk, cap, capOk, rfl⟩ := adversaryOk
         have nd := participants.distinct_toList.imp Std.ReflCmp.ne_of_cmp_ne_eq
         have w := sumEffective_eq_stake (nd.filter _) weightOk
         have eq := sumEffective_eq_stake ((nd.filter _).filter _) equivOk
         simp [pq, ffgPastMembers, justificationVoters, sameEpoch, read, List.toFinset_filter,
           toNat_saturatingSub, (mulChecked_ok_iff.mp capOk).2, UInt64.toNat_div, w, eq]
+        simp only [Finset.filter_filter, and_comm]
     · simp only [pq, ↓reduceDIte, mapError_ok_iff, bind_ok_iff, pure, Except.pure,
         Except.ok.injEq, Prod.mk.injEq] at pairOk
       obtain ⟨last, lastOk, _, weightOk, rfl, rfl⟩ := pairOk
