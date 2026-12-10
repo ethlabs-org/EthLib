@@ -859,8 +859,8 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
     (callerWindows : CallerEpochWindowsRead (e := e) limit)
     -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
     (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) limit)
-    (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead source,
-      NearWindowCounts (e := e) parentRoot parent u n callerHead source limit)
+    (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead,
+      NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
     (admitted : BlocksAdmitted e 0 Δ limit)
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
     (long : 1 < preset.SLOTS_PER_EPOCH)
@@ -1101,8 +1101,8 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     (callerWindows : CallerEpochWindowsRead (e := e) limit)
     -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
     (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) limit)
-    (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead source,
-      NearWindowCounts (e := e) parentRoot parent u n callerHead source limit)
+    (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead,
+      NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
     (admitted : BlocksAdmitted e 0 Δ limit)
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
     (long : 1 < preset.SLOTS_PER_EPOCH)
@@ -1294,8 +1294,8 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     (callerWindows : CallerEpochWindowsRead (e := e) limit)
     -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
     (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) limit)
-    (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead source,
-      NearWindowCounts (e := e) parentRoot parent u n callerHead source limit)
+    (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead,
+      NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
     (admitted : BlocksAdmitted e 0 Δ limit)
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
     (long : 1 < preset.SLOTS_PER_EPOCH)

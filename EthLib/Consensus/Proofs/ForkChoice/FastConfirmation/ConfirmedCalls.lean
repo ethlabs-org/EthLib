@@ -1373,8 +1373,8 @@ structure StepCtx {g : ForkedBeaconState preset}
   callerWindows : CallerEpochWindowsRead (e := e) limit
   -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
   voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) limit
-  counts : .pq ≤ fork → ∀ parentRoot parent n callerHead source,
-    NearWindowCounts (e := e) parentRoot parent u n callerHead source limit
+  counts : .pq ≤ fork → ∀ parentRoot parent n callerHead,
+    NearWindowCounts (e := e) parentRoot parent u n callerHead limit
   admitted : BlocksAdmitted e 0 Δ limit
   half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100
   maxAligned : MaxEffectiveBalancesAligned preset
@@ -2109,7 +2109,7 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
       (nextReads := fun gloas => checkpointNextReads_of_reads ((ctx.forkChoiceReads gloas).mono hT))
       (windowsRead := fun gloas => (ctx.windowsRead gloas _ _ _).mono hT)
       (voterTotals := fun pq w hw j st hj => ctx.voterTotals pq w hw j st (hj.trans hT))
-      (counts := fun pq => (ctx.counts pq _ _ _ _ _).mono hT)
+      (counts := fun pq => (ctx.counts pq _ _ _ _).mono hT)
       (lossBound := fun pq => (lossBound pq).mono hT)
       ctx.sync ctx.slots
       ctx.minLookahead maxLookahead ctx.ring
