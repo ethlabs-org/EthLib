@@ -755,6 +755,271 @@ public theorem headState_of_descends {store : Store preset fork}
   obtain ⟨headState, headStored, _, _⟩ := reached.reachable.blockStatesFromParents headKnown
   exact ⟨headState, Store.blockState_ok_iff.mpr headStored⟩
 
+/-- The start of the epoch of a slot is at or before the slot. -/
+private theorem start_le_of_startOk {slot start : Slot}
+    (startOk : computeStartSlotAtEpoch preset (computeEpochAtSlot preset slot) = .ok start) :
+    start ≤ slot := by
+  rw [UInt64.le_iff_toNat_le, (computeStartSlotAtEpoch_ok_iff.mp startOk).2, computeEpochAtSlot,
+    UInt64.toNat_div]
+  exact Nat.div_mul_le_self _ _
+
+/-- A state at the start of the epoch of a slot is in that epoch. -/
+private theorem getCurrentEpoch_eq_of_startOk {slot start : Slot}
+    {state : BeaconState preset fork}
+    (startOk : computeStartSlotAtEpoch preset (computeEpochAtSlot preset slot) = .ok start)
+    (atStart : state.slot = start) :
+    (getCurrentEpoch state).toNat = (computeEpochAtSlot preset slot).toNat := by
+  obtain ⟨-, value⟩ := computeStartSlotAtEpoch_ok_iff.mp startOk
+  rw [getCurrentEpoch_toNat, atStart, value]
+  rcases Nat.eq_zero_or_pos preset.SLOTS_PER_EPOCH.toNat with zero | positive
+  · rw [computeEpochAtSlot, UInt64.toNat_div, zero, Nat.div_zero, Nat.div_zero]
+  · exact Nat.mul_div_cancel _ positive
+
+/-- A state at or after the start of the epoch of a slot is in that epoch or a later one. -/
+private theorem le_epoch_of_startOk_le {slot start : Slot} {state : BeaconState preset fork}
+    (startOk : computeStartSlotAtEpoch preset (computeEpochAtSlot preset slot) = .ok start)
+    (le : start ≤ state.slot) :
+    (computeEpochAtSlot preset slot).toNat ≤ (getCurrentEpoch state).toNat := by
+  rw [UInt64.le_iff_toNat_le, (computeStartSlotAtEpoch_ok_iff.mp startOk).2] at le
+  rw [getCurrentEpoch_toNat]
+  rcases Nat.eq_zero_or_pos preset.SLOTS_PER_EPOCH.toNat with zero | positive
+  · rw [computeEpochAtSlot, UInt64.toNat_div, zero, Nat.div_zero]
+    exact Nat.zero_le _
+  · exact (Nat.le_div_iff_mul_le positive).mpr le
+
+/-- The shuffling source of a slot and a head state agree on the committees of the slot's epoch,
+and on their count per slot, when the head state is at most one epoch from that epoch.
+
+From PQ the rule reads the committees of a slot in its shuffling source. A source that is not behind
+runs to the head state. A source that is behind is the state of the head's ancestor processed to
+the start of the epoch: either the head state itself, processed forward, or the head's checkpoint
+block state, which the store processes the same way on its way to the head.
+
+The store must run the real signature checks (`SignatureChecks.bls`), which the rule runs: the two
+slot processings of the checkpoint block state then return the same state. -/
+public theorem _root_.EthLib.Consensus.Store.ForwardReachableWith.headCommittees_of_shufflingSource
+    {store : Store preset fork} {anchorState : BeaconState preset fork}
+    {anchorBlock : BeaconBlock preset fork}
+    (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
+    (reached : Store.ForwardReachableWith config .bls anchorState anchorBlock store)
+    (window : RingWindow preset) (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    {head : Root} {slot : Slot} {headState shuffled : BeaconState preset fork}
+    (headOk : store.blockState head = .ok headState)
+    -- The head state is at most one epoch on either side of the slot's epoch.
+    (headLow : (computeEpochAtSlot preset slot).toNat ≤ (getCurrentEpoch headState).toNat + 1)
+    (headHigh : (getCurrentEpoch headState).toNat ≤ (computeEpochAtSlot preset slot).toNat + 1)
+    (sourceOk : store.SlotShufflingSource config head slot shuffled) :
+    CommitteesKept (computeEpochAtSlot preset slot) headState shuffled ∧
+      getCommitteeCountPerSlot shuffled (computeEpochAtSlot preset slot) =
+        getCommitteeCountPerSlot headState (computeEpochAtSlot preset slot) := by
+  have reachable := reached.reachable
+  have minLookahead : preset.MIN_SEED_LOOKAHEAD.toNat = 1 := by rw [window.1]; rfl
+  -- A run from a state at or after the epoch, or one epoch before it, keeps the committees.
+  have keep : ∀ {a b : BeaconState preset fork}, RunKept a b →
+      (computeEpochAtSlot preset slot).toNat ≤ (getCurrentEpoch a).toNat + 1 →
+      (getCurrentEpoch b).toNat ≤ (computeEpochAtSlot preset slot).toNat + 1 →
+      CommitteesKept (computeEpochAtSlot preset slot) a b ∧
+        getCommitteeCountPerSlot b (computeEpochAtSlot preset slot) =
+          getCommitteeCountPerSlot a (computeEpochAtSlot preset slot) :=
+    fun run high ends => run.committees_count (by omega)
+      (le_activityFixedEpoch maxLookahead high) (by omega)
+      fun _ => RingApart.of_window window.1 window.2 high ends
+  -- The other direction of a kept pair.
+  have flip : ∀ {a b : BeaconState preset fork},
+      CommitteesKept (computeEpochAtSlot preset slot) a b ∧
+        getCommitteeCountPerSlot b (computeEpochAtSlot preset slot) =
+          getCommitteeCountPerSlot a (computeEpochAtSlot preset slot) →
+      CommitteesKept (computeEpochAtSlot preset slot) b a ∧
+        getCommitteeCountPerSlot a (computeEpochAtSlot preset slot) =
+          getCommitteeCountPerSlot b (computeEpochAtSlot preset slot) :=
+    fun ⟨kept, count⟩ => ⟨fun s i inside => (kept s i inside).symm, count.symm⟩
+  have headFound := Store.blockState_ok_iff.mp headOk
+  obtain ⟨ancestor, source, ancestorOk, stateOk, cases⟩ := sourceOk
+  have sourceFound := Store.blockState_ok_iff.mp stateOk
+  rcases cases with ⟨notBehind, same⟩ | ⟨behind, start, startOk, processed⟩
+  · -- The source is in the epoch or later, and runs to the head state.
+    subst shuffled
+    have sourceGe := UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp notBehind)
+    have run := reachable.runKept_of_getAncestor anchorSlot ancestorOk headFound sourceFound
+    exact flip (keep run (by omega) headHigh)
+  · -- The source is behind, and is processed to the start of the epoch.
+    have shuffledEpoch := getCurrentEpoch_eq_of_startOk startOk (processSlots_slot processed).2
+    have sourceBelow : source.slot < start := UInt64.not_le.mp fun le =>
+      absurd (le_epoch_of_startOk_le startOk le)
+        (Nat.not_le_of_lt (UInt64.lt_iff_toNat_lt.mp behind))
+    obtain ⟨block, found, -⟩ := Store.getAncestor_le ancestorOk
+    obtain ⟨headBlock, headBlockFound⟩ := reachable.known_of_blockState headFound
+    by_cases low : headBlock.slot ≤ slot
+    · -- The head is its own ancestor at the slot, and its state is processed forward.
+      rw [Store.getAncestor_of_le headBlockFound low, Except.ok.injEq] at ancestorOk
+      subst ancestorOk
+      rw [headFound, Option.some.injEq] at sourceFound
+      subst sourceFound
+      exact keep (runKept_processSlots processed) headLow (by omega)
+    · -- The ancestor is the head's checkpoint block, and its processed state runs to the head.
+      have sourceBlockLe := reachable.slot_le_of_blockState anchorSlot found sourceFound
+      have startLe := start_le_of_startOk startOk
+      have checkpoint : store.getCheckpointBlock head (computeEpochAtSlot preset slot) =
+          .ok ancestor.root := by
+        simp only [Store.getCheckpointBlock, bind_ok_iff, mapError_ok_iff, pure, Except.pure,
+          Except.ok.injEq]
+        refine ⟨start, startOk, ancestor, ?_, rfl⟩
+        rw [Store.getAncestor_trans startLe ancestorOk]
+        exact Store.getAncestor_of_le found
+          (UInt64.le_of_lt (UInt64.lt_of_le_of_lt sourceBlockLe sourceBelow))
+      obtain ⟨boundary, prefixOk, run⟩ := reached.relation_of_checkpointPrefix RunKept
+        RunKept.refl (fun one two => one.trans two) (fun ok => runKept_stateTransition ok)
+        (fun slots bound ok => runKept_of_processSlots_of_stateTransition slots bound ok)
+        anchorSlot (checkpoint := ⟨computeEpochAtSlot preset slot, ancestor.root⟩) checkpoint
+        headBlockFound startOk
+        (UInt64.le_trans startLe (UInt64.le_of_lt (UInt64.not_le.mp low))) sourceFound headFound
+      simp only [lookaheadState, sourceBelow, ↓reduceIte, processed, Except.mapError,
+        Except.ok.injEq] at prefixOk
+      subst prefixOk
+      exact flip (keep run (by omega) headHigh)
+
+/-- From PQ a range that holds every slot of an epoch holds each validator active in that epoch in
+a state whose committees of the epoch every slot's shuffling source keeps.
+
+Every committee of the last slot of the epoch has a value, so the checked products of the epoch
+fit, and its committees hold all its active validators. -/
+public theorem _root_.EthLib.Consensus.Store.mem_getCommitteesBetweenSlots_of_active_of_sources
+    {store : Store preset fork}
+    {head : Root} {startSlot endSlot : Slot} {participants : Std.TreeSet ValidatorIndex}
+    {state : BeaconState preset fork} {epoch : Epoch} {validator : ValidatorIndex}
+    (pq : .pq ≤ fork) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    (computed : store.getCommitteesBetweenSlots config head startSlot endSlot = .ok participants)
+    (low : startSlot.toNat ≤ epoch.toNat * preset.SLOTS_PER_EPOCH.toNat)
+    (high : (epoch.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat ≤ endSlot.toNat + 1)
+    -- Each slot's shuffling source keeps the state's committees of the epoch and their count.
+    (kept : ∀ slot shuffled, computeEpochAtSlot preset slot = epoch →
+      store.SlotShufflingSource config head slot shuffled →
+      CommitteesKept epoch state shuffled ∧
+        getCommitteeCountPerSlot shuffled epoch = getCommitteeCountPerSlot state epoch)
+    (active : validator ∈ getActiveValidatorIndices state epoch) :
+    validator ∈ participants := by
+  have endLt := endSlot.toNat_lt
+  have epochOf : ∀ slot : Slot, (computeEpochAtSlot preset slot).toNat =
+      slot.toNat / preset.SLOTS_PER_EPOCH.toNat := fun slot => by
+    simp only [computeEpochAtSlot, UInt64.toNat_div]
+  -- The last slot of the epoch is in the range.
+  let lastSlot : Slot := UInt64.ofNat (epoch.toNat * preset.SLOTS_PER_EPOCH.toNat +
+    (preset.SLOTS_PER_EPOCH.toNat - 1))
+  have lastNat : lastSlot.toNat = epoch.toNat * preset.SLOTS_PER_EPOCH.toNat +
+      (preset.SLOTS_PER_EPOCH.toNat - 1) := by
+    simp only [lastSlot, UInt64.toNat_ofNat']
+    apply Nat.mod_eq_of_lt
+    rw [Nat.succ_mul] at high
+    omega
+  have lastEpoch : computeEpochAtSlot preset lastSlot = epoch := by
+    apply UInt64.toNat_inj.mp
+    rw [epochOf, lastNat, Nat.mul_comm, Nat.mul_add_div positive,
+      Nat.div_eq_of_lt (by omega), Nat.add_zero]
+  have lastPlace : (lastSlot % preset.SLOTS_PER_EPOCH).toNat =
+      preset.SLOTS_PER_EPOCH.toNat - 1 := by
+    rw [UInt64.toNat_mod, lastNat, Nat.mul_comm, Nat.mul_add_mod, Nat.mod_eq_of_lt (by omega)]
+  have lastLow : startSlot ≤ lastSlot := UInt64.le_iff_toNat_le.mpr (by rw [lastNat]; omega)
+  have lastHigh : lastSlot ≤ endSlot := by
+    rw [UInt64.le_iff_toNat_le, lastNat]
+    rw [Nat.succ_mul] at high
+    omega
+  -- The rule read every committee of that slot in its shuffling source, the last one included.
+  obtain ⟨members, membersOk⟩ :=
+    Store.getSlotCommittee_ok_of_getCommitteesBetweenSlots computed lastLow lastHigh
+  obtain ⟨source, sourceOk, -⟩ := Store.exists_slotShufflingSource_of_getSlotCommittee pq membersOk
+  obtain ⟨keptLast, countLast⟩ := kept lastSlot source lastEpoch sourceOk
+  have read : store.getSlotCommittee config head lastSlot = (do
+      let count ← (getCommitteeCountPerSlotChecked source
+        (computeEpochAtSlot preset lastSlot)).mapError .accessor
+      (List.range count.toNat).foldlM (init := ∅) fun participants index => do
+        let committee ← (getBeaconCommittee source lastSlot index.toUInt64).mapError .accessor
+        return committee.foldl (·.insert ·) participants) := by
+    obtain ⟨ancestor, source', ancestorOk, stateOk, cases⟩ := sourceOk
+    rcases cases with ⟨notBehind, rfl⟩ | ⟨behind, start, startOk, processed⟩
+    · simp only [Store.getSlotCommittee, pq, ↓reduceIte, ancestorOk, stateOk, notBehind, bind,
+        Except.bind, pure, Except.pure]
+    · simp only [Store.getSlotCommittee, pq, ↓reduceIte, ancestorOk, stateOk, behind, startOk,
+        processed, Except.mapError, bind, Except.bind, pure, Except.pure]
+  rw [read, lastEpoch] at membersOk
+  obtain ⟨count, countOk, membersOk⟩ := bind_ok_iff.mp membersOk
+  obtain rfl := getCommitteeCountPerSlotChecked_ok (mapError_ok_iff.mp countOk)
+  have perPos := UInt64.le_iff_toNat_le.mp (one_le_getCommitteeCountPerSlot state epoch)
+  obtain ⟨committee, committeeOk⟩ := foldlM_forall_of_ok
+    (P := fun index : Nat => ∃ committee, getBeaconCommittee source lastSlot
+      index.toUInt64 = .ok committee)
+    (fun _ _ _ stepOk => by
+      obtain ⟨committee, committeeOk, -⟩ := bind_ok_iff.mp stepOk
+      exact ⟨committee, mapError_ok_iff.mp committeeOk⟩)
+    _ _ _ membersOk
+    ((getCommitteeCountPerSlot state epoch).toNat - 1)
+    (List.mem_range.mpr (by rw [countLast]; simp only [UInt64.toNat_one] at perPos; omega))
+  rw [keptLast lastSlot _ lastEpoch] at committeeOk
+  -- Its checked cut gives the bound on the active validators times the committees.
+  obtain ⟨active', shuffled, shuffleOk⟩ := attesterShuffle_ok_of_getBeaconCommittee committeeOk
+  have indicesFit := getActiveValidatorIndicesChecked_of_attesterShuffle shuffleOk
+  obtain ⟨seed, position, count, seedOk, positionEq, countEq, cut⟩ :=
+    getBeaconCommittee_ok committeeOk
+  rw [lastEpoch] at indicesFit seedOk positionEq countEq cut
+  simp only [computeCommittee, bind_ok_iff] at cut
+  obtain ⟨permuted, permutedOk, sliced⟩ := cut
+  have bound := fits_of_shuffledCommittee sliced
+  simp only [List.size_toArray] at bound
+  have countLt := (getCommitteeCountPerSlot state epoch).toNat_lt
+  rw [positionEq, lastPlace, Nat.toUInt64_eq, UInt64.toNat_ofNat',
+    Nat.mod_eq_of_lt (by omega)] at bound
+  -- The last position plus one is the count of committees of the epoch.
+  have fits : (getActiveValidatorIndices state epoch).length *
+      ((getCommitteeCountPerSlot state epoch).toNat * preset.SLOTS_PER_EPOCH.toNat) <
+        2 ^ 64 := by
+    simp only [UInt64.toNat_one] at perPos
+    obtain ⟨s, hs⟩ : ∃ s, preset.SLOTS_PER_EPOCH.toNat = s + 1 :=
+      ⟨_, (Nat.succ_pred_eq_of_pos positive).symm⟩
+    obtain ⟨c, hc⟩ : ∃ c, (getCommitteeCountPerSlot state epoch).toNat = c + 1 :=
+      ⟨_, (Nat.succ_pred_eq_of_pos perPos).symm⟩
+    rw [hs, hc, Nat.add_sub_cancel, Nat.add_sub_cancel] at bound
+    rw [hs, hc]
+    have same : s * (c + 1) + c + 1 = (c + 1) * (s + 1) := by
+      rw [Nat.mul_comm s, Nat.mul_succ]
+      omega
+    rw [← same]
+    exact bound
+  -- So the active validators number below `2^64`, and the shuffle bounds them by `2^40`.
+  have lengthLt : (getActiveValidatorIndices state epoch).length < 2 ^ 64 := by
+    simp only [UInt64.toNat_one] at perPos
+    have countPos : 1 ≤ (getCommitteeCountPerSlot state epoch).toNat *
+        preset.SLOTS_PER_EPOCH.toNat := Nat.mul_pos perPos positive
+    exact Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_right _ countPos) fits
+  have small := (computeShuffledPermutation_ok permutedOk).1
+  simp only [List.size_toArray, UInt64.toNat_ofNat', Nat.mod_eq_of_lt lengthLt] at small
+  have slotsFit : (epoch.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64 := by omega
+  -- The committees of the epoch hold the validator, at a slot of the epoch.
+  obtain ⟨slot, index, found, slotEpoch, below, foundOk, member⟩ :=
+    exists_mem_getBeaconCommittee indicesFit seedOk (by
+      intro zero
+      rw [zero] at positive
+      simp at positive) slotsFit small fits active
+  have slotNat := congrArg UInt64.toNat slotEpoch
+  rw [epochOf] at slotNat
+  have slotLow : epoch.toNat * preset.SLOTS_PER_EPOCH.toNat ≤ slot.toNat := by
+    rw [← slotNat]
+    exact Nat.div_mul_le_self _ _
+  have slotHigh : slot.toNat < (epoch.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat := by
+    rw [← slotNat]
+    exact Nat.lt_mul_of_div_lt (Nat.lt_succ_self _) positive
+  have slotLe : startSlot ≤ slot := UInt64.le_iff_toNat_le.mpr (by omega)
+  have slotGe : slot ≤ endSlot := UInt64.le_iff_toNat_le.mpr (by omega)
+  -- The rule reads that slot in its own shuffling source, which keeps the committee.
+  obtain ⟨slotMembers, slotMembersOk⟩ :=
+    Store.getSlotCommittee_ok_of_getCommitteesBetweenSlots computed slotLe slotGe
+  obtain ⟨slotSource, slotSourceOk, -⟩ :=
+    Store.exists_slotShufflingSource_of_getSlotCommittee pq slotMembersOk
+  obtain ⟨keptSlot, countSlot⟩ := kept slot slotSource slotEpoch slotSourceOk
+  refine Store.mem_getCommitteesBetweenSlots_of_pq pq computed slotLe slotGe slotSourceOk
+    (by rw [slotEpoch, countSlot]; exact below) ?_ member
+  rw [keptSlot slot index slotEpoch]
+  exact foundOk
+
 /-- From PQ, each voter active in an honest head's state at the epoch before a far vote's target is
 in the head's window after the parent.
 
@@ -869,6 +1134,90 @@ public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store prese
   · obtain ⟨pq, joined, absent⟩ := fresh
     exact newVoters w honest k after time parent members v attestation targetState inWindow
       far stored (.inr ⟨pq, previous, previousNat, joined, absent⟩)
+
+/-- With the real signature checks, voters active in an honest head's state at the epoch before a
+far vote's target are in the head's window after the parent.
+
+The window holds the whole epoch before the target. From PQ each slot of it reads its shuffling
+source, which keeps the head state's committees of that epoch
+(`headCommittees_of_shufflingSource`): the head is at most one epoch from it on either side.
+The checks must be `.bls`, which the rule runs, so that the store's slot processing and the rule's
+agree. -/
+public theorem Execution.activeVotersInHeadWindow_of_bls {anchor : Store preset fork}
+    {parentRoot : Root} {first last : Nat} (bls : checks = .bls)
+    (anchorStore : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    (anchored : ∀ w ∈ J, e.start w = anchor)
+    (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
+    (ringWindow : .pq ≤ fork → RingWindow preset) :
+    ActiveVotersInHeadWindow (e := e) parentRoot first last := by
+  subst bls
+  intro w honest k after time parent members v attestation head headState previous inWindow
+    headRead headOk far previousNat active pq
+  obtain ⟨head', current, first, finish, epoch, headRead', parentFound, descends, slotRead,
+    epochRead, horizon, firstOk, lastOk, window, origin, -, -, -⟩ := id inWindow
+  obtain rfl : head' = head := Except.ok.inj (headRead'.symm.trans headRead)
+  have reached := e.forwardReachableWith
+    (fun w member => (anchored w member) ▸ Store.ForwardReachableWith.anchor anchorStore) k w
+    honest
+  have headFound := Store.blockState_ok_iff.mp headOk
+  -- The target is the current epoch, two epochs after the parent's.
+  obtain ⟨slot, slotOk, past⟩ := origin.past
+  rw [slotRead, Except.ok.injEq] at slotOk
+  subst slot
+  have epochEq : computeEpochAtSlot preset current = epoch := by
+    simpa [Store.getCurrentStoreEpoch, slotRead, bind, Except.bind, pure, Except.pure]
+      using epochRead
+  have targetNat : attestation.data.target.epoch.toNat =
+      attestation.data.slot.toNat / preset.SLOTS_PER_EPOCH.toNat := by
+    rw [origin.targetEpoch, computeEpochAtSlot, UInt64.toNat_div]
+  have currentNat : epoch.toNat = current.toNat / preset.SLOTS_PER_EPOCH.toNat := by
+    rw [← epochEq, computeEpochAtSlot, UInt64.toNat_div]
+  have parentNat : (computeEpochAtSlot preset parent.slot).toNat =
+      parent.slot.toNat / preset.SLOTS_PER_EPOCH.toNat := by
+    rw [computeEpochAtSlot, UInt64.toNat_div]
+  have targetLe : attestation.data.target.epoch.toNat ≤ epoch.toNat := by
+    rw [targetNat, currentNat]
+    exact Nat.div_le_div_right (UInt64.le_of_lt past |> UInt64.le_iff_toNat_le.mp)
+  -- The head state is at most at the target and at least at the parent's epoch.
+  have headHigh : (getCurrentEpoch headState).toNat ≤ previous.toNat + 1 := by
+    have headLe := reached.forwardReachable.slot_le_of_blockState_of_getCurrentSlot headFound
+      slotRead
+    have headEpoch : (getCurrentEpoch headState).toNat ≤ epoch.toNat := by
+      rw [currentNat, getCurrentEpoch_toNat]
+      exact Nat.div_le_div_right (UInt64.le_iff_toNat_le.mp headLe)
+    omega
+  have headLow : previous.toNat ≤ (getCurrentEpoch headState).toNat + 1 := by
+    obtain ⟨headBlock, headKnown, parentLe⟩ := Store.slot_le_of_isAncestor parentFound descends
+    have stateLe := reached.reachable.slot_le_of_blockState anchorSlot headKnown headFound
+    have : (computeEpochAtSlot preset parent.slot).toNat ≤ (getCurrentEpoch headState).toNat := by
+      rw [parentNat, getCurrentEpoch_toNat]
+      exact Nat.div_le_div_right
+        (UInt64.le_iff_toNat_le.mp (UInt64.le_trans parentLe stateLe))
+    omega
+  -- The window holds the whole epoch before the target.
+  have firstNat := (addChecked_ok_iff.mp firstOk).2
+  have finishNat := (subChecked_ok_iff.mp lastOk)
+  simp only [UInt64.toNat_one] at firstNat finishNat
+  have parentLt : parent.slot.toNat < previous.toNat * preset.SLOTS_PER_EPOCH.toNat := by
+    have := Nat.lt_div_mul_add (a := parent.slot.toNat) positive
+    rw [← parentNat] at this
+    have same : previous.toNat = (computeEpochAtSlot preset parent.slot).toNat + 1 := by omega
+    rw [same, Nat.succ_mul]
+    exact this
+  have currentLe : attestation.data.target.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat ≤
+      current.toNat := by
+    have := Nat.div_mul_le_self current.toNat preset.SLOTS_PER_EPOCH.toNat
+    rw [← currentNat] at this
+    exact Nat.le_trans (Nat.mul_le_mul_right _ targetLe) this
+  refine Store.mem_getCommitteesBetweenSlots_of_active_of_sources pq positive window (by omega)
+    (by rw [previousNat]; omega) (fun slot shuffled slotEpoch sourceOk => ?_) active
+  subst slotEpoch
+  exact reached.headCommittees_of_shufflingSource anchorSlot (ringWindow pq) maxLookahead
+    (by omega) headOk headLow headHigh sourceOk
 
 /-- Every child supporter lies in the actual window, through the window-membership premise. -/
 private theorem mem_window_of_mem_supporters {voterSet : Finset ℕ} {since last n : Nat} {u :
