@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.LivenessContinuation
 public import EthLib.Consensus.Proofs.Transition.EpochJustification
 public import EthLib.Consensus.Proofs.Transition.FfgFreshVotes
 import EthLib.Consensus.Proofs.ForkChoice.RealizedJustification
+import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 import EthLib.Consensus.Proofs.Transition.SlashedFlags
 
 /-!
@@ -254,9 +255,9 @@ The two committees have slots of one epoch and indices below the committees of a
 
 The active validators times the committees of the epoch fit in 64 bits.
 
-From PQ the attester records of the state are unique, so no index is active twice. -/
+From PQ the attesting sets of the state repeat no member, so no index is active twice. -/
 private theorem eq_of_mem_committees {fork : Fork} {state : BeaconState preset fork}
-    (unique : state.AttesterRecordsUnique)
+    (nodup : AttestingSetsNodup state)
     {firstSlot secondSlot : Slot} {firstIndex secondIndex : CommitteeIndex}
     (sameEpoch : computeEpochAtSlot preset firstSlot = computeEpochAtSlot preset secondSlot)
     (firstLt : firstIndex < getCommitteeCountPerSlot state (computeEpochAtSlot preset firstSlot))
@@ -281,7 +282,7 @@ private theorem eq_of_mem_committees {fork : Fork} {state : BeaconState preset f
     obtain ⟨active, shuffled, shuffleOk⟩ := attesterShuffle_ok_of_getBeaconCommittee first
     simp only [attesterShuffle, bind_ok_iff] at shuffleOk
     obtain ⟨_, -, indices, checked, -⟩ := shuffleOk
-    have sorted := sorted_of_getActiveValidatorIndicesChecked_ok unique checked
+    have sorted := sorted_of_getActiveValidatorIndicesChecked_ok nodup checked
     rw [getActiveValidatorIndicesChecked_ok checked] at sorted
     simpa [List.Nodup] using sorted.imp UInt64.ne_of_lt
   obtain ⟨firstSeed, firstPosition, firstCount, firstSeedOk, firstPositionEq, firstCountEq,
@@ -445,7 +446,7 @@ private theorem vote_eq_of_chainSteps {honest : Finset ValidatorIndex} {payloadV
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     {fork₁ fork₂ : Fork} {s₁ : BeaconState preset fork₁} {s₂ : BeaconState preset fork₂}
     (steps : Relation.ReflTransGen (ChainStep config checks) ⟨fork₁, s₁⟩ ⟨fork₂, s₂⟩)
-    (unique : s₁.AttesterRecordsUnique)
+    (nodup : AttestingSetsNodup s₁)
     (room : (getActiveValidatorIndices s₁ (getCurrentEpoch s₁)).length *
       ((getCommitteeCountPerSlot s₁ (getCurrentEpoch s₁)).toNat *
         preset.SLOTS_PER_EPOCH.toNat) < 2 ^ 64)
@@ -468,7 +469,7 @@ private theorem vote_eq_of_chainSteps {honest : Finset ValidatorIndex} {payloadV
   rw [epochs, count] at below₂
   rw [← slot₁] at below₁ room
   rw [← slot₂] at below₂
-  obtain ⟨sameSlot, sameIndex⟩ := eq_of_mem_committees unique (slot₁.trans slot₂.symm) below₁ below₂
+  obtain ⟨sameSlot, sameIndex⟩ := eq_of_mem_committees nodup (slot₁.trans slot₂.symm) below₁ below₂
     room committee₁ committee₂ in₁ in₂
   -- The vote reads the target, the source and the head that the epoch fixes.
   --
@@ -499,11 +500,16 @@ The ring of RANDAO mixes spans more than the seed lookahead plus two epochs.
 
 Before each step of the run, the active validators times the committees fit in 64 bits.
 
-The run starts from a state that keeps the invariant of the state transition. -/
+The run starts from a state with well-formed attesting sets. -/
 theorem Run.Honest.vote_eq {x y : ForkedBeaconState preset} {honest : Finset ValidatorIndex}
     {payloadVote : Slot → UInt64}
     {key : ValidatorIndex → Signatures.SecretKey} {run : Run config checks x y}
-    (honestRun : run.Honest config honest payloadVote key) (holds : Invariant x.state)
+    (honestRun : run.Honest config honest payloadVote key)
+    -- The run keeps its attesting sets well formed: from PQ they repeat no member.
+    --
+    -- It needs the seed-lookahead fit (`Preset.seedLookahead_mainnet`, `_minimal`).
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (sets : AttestingSetsWellFormed x.state)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (shuffleRoom : ∀ (before after : ForkedBeaconState preset)
       (step : Step config checks before after), run.Contains step →
@@ -517,11 +523,11 @@ theorem Run.Honest.vote_eq {x y : ForkedBeaconState preset} {honest : Finset Val
   obtain ⟨fork₂, s₂, _, two, second, vote₂⟩ := honestRun.honestVote member2
   have room₁ := shuffleRoom _ _ one first
   have room₂ := shuffleRoom _ _ two second
-  -- Each vote reads a state of the run, whose attester records are unique.
+  -- Each vote reads a state of the run, whose attesting sets repeat no member.
   obtain ⟨pre₁, -, -⟩ := run.contains_split one first
   obtain ⟨pre₂, -, -⟩ := run.contains_split two second
-  have unique₁ := Run.attesterRecordsUnique holds pre₁
-  have unique₂ := Run.attesterRecordsUnique holds pre₂
+  have unique₁ := (pre₁.attestingSetsWellFormed lookahead sets).nodup
+  have unique₂ := (pre₂.attestingSetsWellFormed lookahead sets).nodup
   rcases Run.steps_ordered first second with forward | backward
   · exact vote_eq_of_chainSteps (s₁ := s₁) (s₂ := s₂) apart forward unique₁ room₁ vote₁ vote₂ same
   · -- The second vote comes first: its step leads on to the state of the first vote.
