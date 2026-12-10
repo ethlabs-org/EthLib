@@ -514,7 +514,7 @@ theorem runHolds_emptyGenesisState {fork : Fork} (before : fork < .altair) (star
     fun capella => (never (by decide) capella).elim,
     fun electra => (notElectra electra).elim, fun electra => (notElectra electra).elim,
     fun electra => (notElectra electra).elim, fun electra => (notElectra electra).elim,
-    ?_⟩
+    ?_, .of_lt (Nat.lt_trans before (by decide)) _⟩
   all_goals simp [balanceSum, pendingDepositSum, effectiveBalanceSum, registryLoad,
     slashedBalanceSum, emptyGenesisState, notElectra]
 

@@ -473,7 +473,8 @@ private theorem RunBounded.of_processBlock {fork : Fork} {engine : ExecutionEngi
   refine ⟨?_, effectiveField, loadField, ?_, fun validator member set =>
     (exitsLe validator member set).trans reachedLe,
     fun electra => ((queuesLe electra).1.trans reachedLe).trans (Nat.le_succ _),
-    fun electra => (queuesLe electra).2.trans reachedLe, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    fun electra => (queuesLe electra).2.trans reachedLe, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    holds.coreEntry.of_processBlock computed⟩
   · exact supplied effectiveAfterLe
   · -- A block keeps each inactivity score or sets it to zero.
     intro altair score member

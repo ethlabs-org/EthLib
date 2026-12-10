@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.EpochBounds
 public import EthLib.Consensus.Proofs.Transition.Totality.EpochExits
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoadChain
 public import EthLib.Consensus.Proofs.Transition.Totality.Signers
+public import EthLib.Consensus.Proofs.Transition.CoreEntryBound
 import EthLib.Consensus.Proofs.Transition.ActiveTotal
 import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 
@@ -144,6 +145,8 @@ structure RunBounded (config : Config) (start : RunStart) (budget elapsed : Nat)
     (state.pendingConsolidations electra).data.size ≤ preset.PENDING_CONSOLIDATIONS_LIMIT.toNat
   /-- The sum of the slashed balances does not grow. -/
   slashed : slashedBalanceSum state ≤ start.slashed
+  /-- From PQ the core entry budget is at most the largest PQ effective balance. -/
+  coreEntry : CoreEntryWithin state
 
 /-- The consolidation churn a run carries fits the budget, when its start and the least churn do.
 
@@ -167,7 +170,7 @@ theorem RunBounded.of_processSlot {config : Config} {start : RunStart} {budget e
   obtain ⟨_, rfl⟩ := processSlot_ok computed
   exact ⟨holds.supply, holds.effective, holds.load, holds.scores, holds.exits, holds.queue,
     holds.consolidations, holds.roots, holds.summaries, holds.depositChurn, holds.exitChurn,
-    holds.consolidationChurn, holds.consolidationQueue, holds.slashed⟩
+    holds.consolidationChurn, holds.consolidationQueue, holds.slashed, holds.coreEntry⟩
 
 /-- A new slot number keeps the bounds of a run, since none of them reads the slot. -/
 theorem RunBounded.withSlot {config : Config} {start : RunStart} {budget elapsed : Nat}
@@ -175,7 +178,7 @@ theorem RunBounded.withSlot {config : Config} {start : RunStart} {budget elapsed
     RunBounded config start budget elapsed { state with slot := slot } := by
   exact ⟨holds.supply, holds.effective, holds.load, holds.scores, holds.exits, holds.queue,
     holds.consolidations, holds.roots, holds.summaries, holds.depositChurn, holds.exitChurn,
-    holds.consolidationChurn, holds.consolidationQueue, holds.slashed⟩
+    holds.consolidationChurn, holds.consolidationQueue, holds.slashed, holds.coreEntry⟩
 
 /-- One epoch keeps the bounds of a run, one epoch further on.
 
@@ -225,6 +228,9 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     -- From PQ the registry updates read the exit churn from the current attesting set, whose
     -- members a run keeps in the registry.
     (inRange : AttestingSetsInRange state)
+    -- The caps of the preset are in order and each effective balance is within its cap, so the
+    -- attesting-set update keeps the core entry budget within the largest PQ effective balance.
+    (caps : CapOrder preset) (capped : EffectiveBalancesCapped state)
     (computed : processEpoch config checks state = .ok after) :
     RunBounded config start budget (elapsed + 1) after := by
   have loadLe := processEpoch_registryLoad_le computed
@@ -293,7 +299,8 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     fun electra => by
       rw [congrFun (processEpoch_consolidation_eq computed).2 electra]
       exact holds.consolidationChurn electra,
-    QueueCapped.processEpoch holds.consolidationQueue computed, slashedLe.trans holds.slashed⟩
+    QueueCapped.processEpoch holds.consolidationQueue computed, slashedLe.trans holds.slashed,
+    .of_processEpoch caps computed capped⟩
   · exact supplyAfter
   · -- The effective balances follow the balances, which the bound on the supply covers.
     exact .inr (effectiveLe.trans (Nat.mul_le_mul_right _

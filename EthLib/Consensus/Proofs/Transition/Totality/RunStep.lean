@@ -615,7 +615,8 @@ theorem RunBounded.of_processEpoch_of_run {start : RunStart}
     (conditions.fit .phase0 (by decide)).perIncrement (by omega)
     (max_le ((le_max_left _ _).trans conditions.effectiveStart) summedLe)
     shaped.participationMatches resolved signers pqSupply first conditions.minimum
-    conditions.maximum (by omega) conditions.churnRoom inRange computed
+    conditions.maximum (by omega) conditions.churnRoom inRange conditions.caps shaped.capped
+    computed
 
 /-- Before Altair, the flags of each pending attestation of the previous epoch are computed.
 
