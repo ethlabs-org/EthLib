@@ -20,6 +20,21 @@ It uses `quorumReserve`; no producer yet proves the hypothesis from a run.
 Raising the cap alone gives 37,748,736 ETH of raw headroom in this example, before the minimum with the credit bound.
 [Ruling r1053](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7599926865) leaves the reserve unchanged pending a bound on funded gains over the confirmation window.
 
+[Ruling r1056](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7600087424) adopts none of the [illustrative caller caps](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7600065837).
+At a budget of `2^57` Gwei they price `n` epochs at `R(n) = 40,960 + 5,080,214.667584768 * n` ETH.
+The largest charge is 32 blocks at 76,029 ETH each per epoch, using a supply-overflow allowance as an assumed credit cap.
+The table gives the largest whole `n` affordable from the vote margin `(3*p - 2) * C0`, where `p` is participation and `C0` is opening core stake.
+
+| Opening core (6,144 seats) | `C0` (ETH) | 80% | 90% |
+| --- | ---: | ---: | ---: |
+| A: 2,048 ETH per seat | 12,582,912 | 0 | 1 |
+| B: uniform 32 ETH, 34 million ETH active | 196,608 | 0 | 0 |
+| Ceiling only: all 34 million active ETH in the core | 34,000,000 | 2 | 4 |
+
+Case B holds about 0.578% of active stake.
+The entry churn limit bounds a flow, so it does not determine the opening core stake.
+The table neither proves a confirmation window nor extends the target-epoch condition.
+
 ## The ring Python baseline has 26 failures
 
 [Ruling r1047](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7598291652)
