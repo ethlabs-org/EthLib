@@ -207,8 +207,8 @@ theorem Execution.lt_two_mul_honest_supportersOf_of_isOneConfirmed
       lastSlot =
       .ok participants)
     (confirmed : ((e.world n).state u).isOneConfirmed config (optimistic n) head balanceSource
-      (((e.world n).state u).tallyVotes balanceSource) root = .ok true)
-    (supportersIn : ∀ v ∈ ((e.world n).state u).supportersOf balanceSource ⟨root, .pending⟩,
+      (((e.world n).state u).tallyVotes config balanceSource) root = .ok true)
+    (supportersIn : ∀ v ∈ ((e.world n).state u).supportersOf config balanceSource ⟨root, .pending⟩,
       v ∈ participants)
     (aligned : EffectiveBalancesAligned balanceSource)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
@@ -217,7 +217,7 @@ theorem Execution.lt_two_mul_honest_supportersOf_of_isOneConfirmed
       config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat 100) :
     maximumSupport.toNat + proposerScore.toNat <
       discount.toNat + 2 * stake (fun v => balanceAt balanceSource v.toNat)
-        {v ∈ ((e.world n).state u).supportersOf balanceSource ⟨root, .pending⟩ | v ∈ J} :=
+        {v ∈ ((e.world n).state u).supportersOf config balanceSource ⟨root, .pending⟩ | v ∈ J} :=
   Store.lt_two_mul_honest_supportersOf_of_isOneConfirmed within slotOk blockOk parentOk boostOk
     firstOk lastOk maximumOk discountOk adversaryOk rangeOk participantsOk confirmed supportersIn
     -- The store-level form of Lemmas 4 and 3 assumes that no known equivocator is honest.
@@ -1799,10 +1799,10 @@ theorem walk_holds [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset 
   have discountLe := UInt64.le_iff_toNat_le.mp
     (Store.computeEmptySlotSupportDiscount_le blockOk parentOk firstOk lastOk maximumOk
       discountOk (blocksLe _ _ blockFound))
-  obtain ⟨v, supporter, honest⟩ : ∃ v ∈ ((e.world n).state u).supportersOf source
+  obtain ⟨v, supporter, honest⟩ : ∃ v ∈ ((e.world n).state u).supportersOf config source
       ⟨after.confirmedRoot, .pending⟩, v ∈ J := by
     by_contra absent
-    have empty : {v ∈ ((e.world n).state u).supportersOf source
+    have empty : {v ∈ ((e.world n).state u).supportersOf config source
         ⟨after.confirmedRoot, .pending⟩ | v ∈ J} = ∅ := by
       apply Finset.eq_empty_iff_forall_notMem.mpr
       intro v member
