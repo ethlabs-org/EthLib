@@ -1436,8 +1436,11 @@ theorem walk_inputs [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset
     {i n : ℕ} {fcr after : FastConfirmationStore}
     (calls : CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) i n fcr after)
     (nBound : (e.world n).time ≤ limit)
-    -- WIP guard (r850): the honest target count is proved before PQ only, for now.
-    (early : fork < .pq)
+    -- From PQ the honest target count asks for the real signature checks, the ring window, well
+    -- formed attesting sets at the anchor, and one more epoch of seed lookahead than the minimum.
+    (pqInputs : .pq ≤ fork → checks = .bls ∧ RingWindow preset ∧
+      AttestingSetsWellFormed anchorState ∧
+      preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {head : ForkChoiceNode} {slot : Slot} {start : Root} {source : BeaconState preset fork}
     {chain later : List Root}
     (headOk : ((e.world n).state u).getHead config = .ok head)
@@ -1477,7 +1480,7 @@ theorem walk_inputs [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset
       omega
     exact Execution.honestTargetVotes_of_byzantineStakeAtMost ctx.anchored ctx.start
       (UInt64.le_of_eq ctx.anchorSlot) ctx.sound ctx.maxAligned ctx.slots
-      early ctx.minLookahead maxLookahead (by have := ctx.ring; omega) ctx.stale ctx.increment
+      pqInputs ctx.minLookahead maxLookahead (by have := ctx.ring; omega) ctx.stale ctx.increment
       ctx.caller
       nBound ⟨head, headOk, rfl⟩ bounds
   · -- The start's checked target is covered up to `limit + 1`, so up to the next instant.
