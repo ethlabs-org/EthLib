@@ -2139,6 +2139,50 @@ The replacement for the FAR-activation suffix is recorded under "Fast confirmati
 - `processEpoch_trace`, `processEpoch_cut`, `processEpoch_eq_run` and `action_cases` keep their statements.
 - Ruled at r475 ([#13/7551487155](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7551487155)), in the form [#13/7551433038](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7551433038).
 
+## Ring: accountable safety counts the core only
+
+`PqRing.AccountableSafety` restates its vote certificate over the core of a ring epoch (r1008, r1019, r1019a; spec [613c2731b]).
+The spec now justifies with the core's target votes against the core's stake, and orbit votes no longer count.
+Cross-family review pending (a5f9).
+
+- **Certificate (`Finalization`).**
+  - Before: `counted : signers ⊆ (set.core ++ set.orbit).toFinset` and `supermajority : 2 · Σ_{core ++ orbit} w ≤ 3 · Σ_signers w`.
+  - After: `counted : signers ⊆ set.core.toFinset` and `supermajority : 2 · max (Σ_core w) EFFECTIVE_BALANCE_INCREMENT ≤ 3 · Σ_signers w`, the floor of `get_total_core_balance`.
+  - A signer is an attesting candidate at the state: active at the epoch and not slashed (`get_attesting_candidates`).
+  - Counterexample to the old form (R4c2, r1008, arithmetic): core {A} at 32 ETH, orbit {B} at 64 ETH.
+    A alone justifies under the spec (3·32 ≥ 2·32) and fails the full-set test (3·32 < 2·96).
+    B alone met the old test but the spec justifies nothing (3·1 < 2·32); the new certificate excludes B, since every signer is a core member.
+- **A3 and A4.** `accountable_safety` and `no_conflict_of_byzantine` bound the first core's weight by three times the common signers' weight, plus twice the weight only the first core holds and once the weight only the second holds.
+  So a third of the core stake is slashable, less core turnover.
+- **Keys (r1019a).** `checkpoint₁/₂`, a finalized checkpoint at most the epoch of `X`, become `inX : ∀ i ∈ common, i < |validators of X|`, and `RegChain` becomes `KChain`.
+  The certificate no longer derives "the common signers existed at `X`" from a finalized checkpoint, so the caller supplies it.
+  The ring model has no finality step, and its candidates carry no eligibility stamp, since `get_attesting_candidates` reads activity only.
+  Key equality follows from `KStep.fresh`: a registration appended after `X` names a newer index.
+  The key's existence is K0 (`KChain.registered_of_active`), from `Exited F` at `X` and `F ≤ e₁`.
+  The checkpoint form would need an eligibility stamp in `KStep` and the monotone finalized epoch; it is an optional Keys row, open and unowned.
+- **A2′ (`core_turnover`).** The core's turnover reads core-specific churn.
+  - Before: one `updateCore` adds at most `core_entry_balance + rate/2`, with `rate` the consolidation churn.
+  - After: it adds at most `core_entry_balance + get_core_entry_churn_limit + leftWeight`, and displaces at most what it adds.
+  - `leftWeight` is the weight of the old core members that are no longer candidates, exited or slashed.
+    Their seats refill outside the churn limits, funded by that weight (613c2731b `update_core`), so the old bound can fail when a member of a full core leaves.
+  - The proof is ported onto `admitEntrants` inside the module; `PqRing.Entry` is not read.
+- **`accountable_safety_next`.** The turnover across one update is `5 · leftWeight + 3 · (core_entry_balance + entry churn)`, replacing the two orbit terms, twice the non-candidates and three budgets.
+  On mainnet, at the largest attesting set (8,192 seats of 8,192 ETH, 67.1M ETH), the entry churn is 1,024 / 2 = 512 ETH and the carried entry balance is at most 8,192 ETH.
+  The budget term is then at most 3 · 8,704 = 26,112 ETH per update.
+  `leftWeight` has no per-update cap from the exit booking rate, even with no slashing, though it is at most the previous core's stake: the exit churn, 2,048 ETH per epoch there, is the rate at which the queue books exits, not a cap on what leaves at one exit epoch.
+  A single unslashed 8,192 ETH exit takes four epochs of that credit and still leaves at one exit epoch.
+  For example, with `leftWeight` = 2,048 ETH, `5 · leftWeight` is 10,240 ETH, and the slack is 36,352 ETH, under 0.08% of the largest core stake (6,144 · 8,192 ETH, 50.3M ETH).
+  A slashed member's weight is not bounded by churn either, but that validator is slashable already.
+  These figures are arithmetic, not checked bounds.
+- **Candidates repeat no index on the protocol path.** `core_turnover` and `accountable_safety_next` take `candidates.Nodup` for any list.
+  `core_turnover_of_indexable` and `accountable_safety_next_of_indexable` take `RegistryIndexable` in its place, for the `getAttestingCandidates` list that `processAttestingSetUpdate` passes, through `getAttestingCandidates_nodup` (OrbitNodup).
+  Without it a registry position wraps past `2^64` and two positions can name one index.
+- **Across the upgrade.** The first PQ core is the upgrade's core filtered by the candidates (pq-orbit 0067c1d0b); the upgrade has no entry budget, so A2′ does not read the step from the fork epoch.
+- **Unchanged.** A1 `quorum_overlap`, `double_vote`, the slashable-pair premise and the open bridge to FFG finality (r627, with 8a4e's r634 wording).
+  The file reads only the PQ ring state, so there is no pre-PQ arm.
+
+[613c2731b]: https://github.com/ethlabs-org/consensus-specs/blob/613c2731b1b628b2378683d36da1854f73db39fd/specs/_features/pq/beacon-chain.md
+
 ## The PQ registry totality splits at the seat stage
 
 - Since the seat pass is its own epoch stage (`.seats`, after the pending consolidations), the PQ registry updates are the Electra pass alone ([b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#L1772-L1782), pq/beacon-chain.md:1772–1782).
