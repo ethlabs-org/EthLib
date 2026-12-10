@@ -315,7 +315,7 @@ theorem slashing_credits_le_limits (events : List (BalanceEvent preset))
 
 It reads the balance of the index, which it keeps. -/
 private theorem effective_update_at {f : Fork} {s t : BeaconState preset f}
-    (early : f < .pq) (ok : processEffectiveBalanceUpdates s = .ok t) {i : ℕ}
+    (_early : f < .pq) (ok : processEffectiveBalanceUpdates s = .ok t) {i : ℕ}
     (inside : i < s.validators.data.size) :
     ∃ (v : Validator) (balance new : Gwei), s.validators.data[i]? = some v ∧
       s.balances.data[i]? = some balance ∧
@@ -686,7 +686,7 @@ private theorem replayRewards_credit_le {f : Fork} (altair : .altair ≤ f) (ear
     exact .inl rfl
   obtain ⟨source, target, head, inactivity, first, second, third, sourceOk, targetOk, headOk,
     inactivityOk, firstOk, secondOk, thirdOk, last⟩ :=
-    DirectSafety.Apriori.Internal.replayRewards_passes altair genesis replayed
+    DirectSafety.Apriori.Internal.replayRewards_passes altair early genesis replayed
   obtain ⟨-, -, total, -, -, -, active, -, -⟩ := getFlagIndexDeltas_getD indexable sourceOk
   have wd : WEIGHT_DENOMINATOR.toNat = 64 := by decide
   have flagBound (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) {deltas : Array Gwei × Array Gwei}
@@ -870,8 +870,8 @@ theorem epochRewards_le {m n : ForkedBeaconState preset}
       swap
       · have matched := known.resolve_left inside
         have passBalances : pass.balances = m.state.balances := by
-          have first := justified.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
-          have second := scored.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
+          have first := justified.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
+          have second := scored.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
           obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
           exact second.2.1.trans first.2.1
         rw [replayRewards_absent rewardedOk (by
@@ -889,7 +889,7 @@ theorem epochRewards_le {m n : ForkedBeaconState preset}
       have notPq : ¬ Fork.pq ≤ m.fork := Nat.not_le_of_lt (Nat.lt_trans mEarly (by decide))
       have totalEq : getTotalActiveBalance pass = getTotalActiveBalance m.state := by
         simp only [getTotalActiveBalance, getActiveValidatorIndicesChecked, getCurrentEpoch,
-          slotEq, validatorsEq, getTotalBalance, notPq, ↓reduceIte]
+          slotEq, validatorsEq, getTotalBalance, notPq]
         rfl
       have prevEpoch : getPreviousEpoch pass = getPreviousEpoch m.state := by
         simp only [getPreviousEpoch, getCurrentEpoch, slotEq]
@@ -1713,10 +1713,6 @@ private theorem epochReplay_quiet {f : Fork} {s : BeaconState preset f} (early :
       (fun penalty prior ok => quiet_record prior
         (fun eq => by rcases penalty with rfl | rfl <;> cases eq) ok) held step
   case slashings => exact quiet_record held (fun eq => by cases eq) step
-  case reserveRewards =>
-    split at step
-    · exact absurd ‹_› (Nat.not_le_of_lt early)
-    · cases step; exact held
   case pendingDeposits =>
     split at step
     · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
@@ -1926,11 +1922,9 @@ private theorem pass_credits_le_targets {f : Fork} (next : Epoch) (T : Finset �
         obtain ⟨rfl, rfl⟩ := computed
         refine ⟨rfl, rfl, ?_⟩
         simp [creditedAt, actualBalanceAt]
-      · -- Before PQ no frozen raise follows the transfer.
-        have late : ¬ Fork.pq ≤ f := Nat.not_le_of_lt early
-        simp only [slashed, waits, late, Bool.false_eq_true, ↓reduceIte, ↓reduceDIte, bind_ok_iff,
+      · simp only [slashed, waits, Bool.false_eq_true, ↓reduceIte, bind_ok_iff,
           mapError_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
-        obtain ⟨balance, -, lowered, loweredOk, raised, raisedOk, _, rfl, ⟨state', read'⟩,
+        obtain ⟨balance, -, lowered, loweredOk, raised, raisedOk, ⟨state', read'⟩,
           passed, rfl, rfl⟩ := computed
         obtain ⟨validators, sizes, credits⟩ := pass_credits_le_targets next T early rest passed
         have sameValidators := (increaseBalance_validators raisedOk).trans
@@ -2037,11 +2031,15 @@ private def capBound (x : ForkedBeaconState preset) (high : ℕ) (c : PendingCon
 
 /-- A key that cannot switch to compounding credentials has a cap that does not rise. -/
 private theorem withdrawalMax_le {f g : Fork} (hf : .pectra ≤ f) (hg : .pectra ≤ g)
+    (ef : f < .pq) (eg : g < .pq)
     (caps : CapOrder preset) {v w : Validator}
     (frozen : hasCompoundingWithdrawalCredential w = true →
       hasCompoundingWithdrawalCredential v = true) :
     withdrawalMaxEffectiveBalance preset f w ≤ withdrawalMaxEffectiveBalance preset g v := by
-  simp only [withdrawalMaxEffectiveBalance, hf, hg, ↓reduceIte, getMaxEffectiveBalance]
+  have nf : ¬ Fork.pq ≤ f := Nat.not_le_of_lt ef
+  have ng : ¬ Fork.pq ≤ g := Nat.not_le_of_lt eg
+  simp only [withdrawalMaxEffectiveBalance, hf, hg, nf, ng, decide_false, Bool.false_and,
+    Bool.false_eq_true, ↓reduceIte, getMaxEffectiveBalance]
   by_cases hw : hasCompoundingWithdrawalCredential w = true
   · simp [hw, frozen hw]
   · by_cases hv : hasCompoundingWithdrawalCredential v = true
@@ -2101,9 +2099,13 @@ private theorem old_entry_bound {x : ForkedBeaconState preset} {high : ℕ} {f :
     have dueX : v.slashed = false ∧ v.withdrawableEpoch.toNat ≤ high + 1 :=
       ⟨slashedX, by have := facts.next; omega⟩
     simp only [dueX, and_self, ↓reduceIte]
-    have capped : w.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset f w :=
-      facts.cap.capped facts.cappedX w (Array.mem_of_getElem? foundP)
-    have bounded := withdrawalMax_le facts.electraP facts.electraX facts.caps
+    have capped : w.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset f w := by
+      have bound := facts.cap.capped (fun v member => by
+        rw [capBoundAt_of_lt_pq facts.earlyX]; exact facts.cappedX v member) w
+        (Array.mem_of_getElem? foundP)
+      rwa [capBoundAt_of_lt_pq facts.early] at bound
+    have bounded := withdrawalMax_le facts.electraP facts.electraX facts.early facts.earlyX
+      facts.caps
       ((facts.cap.frozen _ v w foundX foundP assignedX).2)
     exact UInt64.le_iff_toNat_le.mp (UInt64.le_trans capped bounded)
   · exact Nat.zero_le _
@@ -2321,9 +2323,9 @@ private theorem slot_step_targets {g x m last : ForkedBeaconState preset}
   obtain ⟨boundary, epochOk⟩ | ⟨boundary, same⟩ := epochIfLast_cases run.epochedOk
   · obtain ⟨middle, updated, recorded, recordOk, updatedOk, -, balances, cutOk⟩ :=
       epochBalanceReplay_result_before run.cached run.epoched epochOk
-    obtain ⟨reset, deposited, ⟨stages, rewardEvents, limit, rewardReplay, reserveEvents,
-      reserveReplay, _⟩, depositedOk, consolidatedOk, recordedEq⟩ :=
-      funding_epoch_site (Nat.lt_trans beforeFork (by decide)) cutOk recordOk
+    obtain ⟨reset, deposited, epoch, depositedOk, consolidatedOk, recordedEq⟩ :=
+      funding_epoch_site cutOk recordOk
+    have stages := epoch.toEpochPrefix
     have trace7 := stages.depositTrace depositedOk
     simp only [EpochStage.Edge, mFork, ↓reduceDIte] at consolidatedOk
     simp only [mFork, ↓reduceDIte] at recordedEq
@@ -2332,13 +2334,15 @@ private theorem slot_step_targets {g x m last : ForkedBeaconState preset}
       Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre.chainSteps) beforeFork
     have lifeXM : RegistryLifecycle x.state m.state :=
       pre.registryLifecycle (Nat.lt_trans beforeFork (by decide))
-    have capXM := (Internal.CapStep.run pre caps).1
+    have capXM := (Internal.CapStep.run pre caps fun pq =>
+      absurd pq (Nat.not_le_of_lt (Nat.lt_trans beforeFork (by decide)))).1
     have orderedM : OrderedAt config m.state :=
       (shared.append pre).pendingConsolidationsOrdered genesis delay
         fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans beforeFork (by decide)))
     have orderedX := shared.pendingConsolidationsOrdered genesis delay
       fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans xEarly (by decide)))
-    have cappedX := shared.effectiveBalance_capped genesis caps
+    have cappedX := shared.effectiveBalance_capped_of_lt_pq genesis caps
+      (Nat.lt_trans xEarly (by decide))
     -- The cached state is the state of the step, up to its roots.
     have lifeMC : RegistryLifecycle m.state run.cached := .of_data (by rw [cachedEq])
     have slotMC : run.cached.slot = m.state.slot := by rw [cachedEq]
@@ -2410,19 +2414,13 @@ private theorem slot_step_targets {g x m last : ForkedBeaconState preset}
     · have eventsEq : events = recorded ++ crossings :=
         Except.ok.inj (replayed.symm.trans (Step.balanceEvents_epoch_slot ok run.cachedOk nextOk
           boundary recordOk slotOk crossingOk))
-      have rewardsNo := rewards_noConsolidations (pre := (stages.scored, [])) (by simp) rewardReplay
-      have f1 : rewardEvents.filter (fun e => decide (e.source = .consolidations)) = [] :=
+      have rewardsNo := rewards_noConsolidations (pre := (epoch.scored, [])) (by simp) epoch.replay
+      have f1 : epoch.recorded.filter (fun e => decide (e.source = .consolidations)) = [] :=
         List.filter_eq_nil_iff.mpr fun e member => by simpa using rewardsNo e member
       have f2 : crossings.filter (fun e => decide (e.source = .consolidations)) = [] :=
         List.filter_eq_nil_iff.mpr fun e member => by
           simp [upgradeBalanceReplay_crossing crossingOk e member]
-      -- Before PQ the reserve rewards record nothing.
-      have reserveEq : reserveEvents = rewardEvents := by
-        simp only [epochReplayAction,
-          show ¬ Fork.pq ≤ m.fork from Nat.not_le_of_lt (Nat.lt_trans beforeFork (by decide)),
-          ↓reduceDIte, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at reserveReplay
-        exact reserveReplay.2.symm
-      rw [eventsEq, recordedEq, reserveEq]
+      rw [eventsEq, recordedEq]
       simp only [List.append_assoc, List.filter_append, f1, f2]
       simpa [List.filter_cons, creditedAt, PinDrift.Internal.keyCredit, actualBalanceAt] using
         credits T
@@ -2812,12 +2810,12 @@ private theorem ExitFarFrom.of_set {n position : ℕ} {f : Fork} {s t : BeaconSt
     exact holds position old large (getValidatorAt_eq_ok_iff.mp found)
   · exact holds i w large got
 
-/-- A pending deposit appends a validator with no exit epoch. -/
+/-- Before PQ a pending deposit appends a validator with no exit epoch. -/
 private theorem ExitFarFrom.of_apply {n : ℕ} {f : Fork} {s t : BeaconState preset f}
-    {deposit : PendingDeposit}
+    {deposit : PendingDeposit} (before : f < .pq)
     (ok : Consensus.applyPendingDeposit config checks s deposit = .ok t) (holds : ExitFarFrom n s) :
     ExitFarFrom n t := by
-  rcases applyPendingDeposit_cases ok with rfl | ⟨index, raised⟩ | ⟨_, added⟩
+  rcases applyPendingDeposit_cases_of_lt_pq before ok with rfl | ⟨index, raised⟩ | ⟨_, added⟩
   · exact holds
   · exact holds.of_data (congrArg (·.data) (increaseBalance_validators raised))
   · intro i v large found
@@ -2827,15 +2825,16 @@ private theorem ExitFarFrom.of_apply {n : ℕ} {f : Fork} {s t : BeaconState pre
       rfl
     · exact holds i v large found
 
-/-- Applying the pending deposits assigns no exit from position `n` on. -/
+/-- Before PQ applying the pending deposits assigns no exit from position `n` on. -/
 private theorem ExitFarFrom.of_deposits {n : ℕ} {f : Fork} {s t : BeaconState preset f}
-    {electra : .pectra ≤ f} (ok : Consensus.processPendingDeposits config checks s electra = .ok t)
+    {electra : .pectra ≤ f} (before : f < .pq)
+    (ok : Consensus.processPendingDeposits config checks s electra = .ok t)
     (holds : ExitFarFrom n s) : ExitFarFrom n t := by
   obtain ⟨run, rfl⟩ := processPendingDeposits_applied ok
   have kept : ExitFarFrom n run.next :=
     foldlM_ok_invariant (g := Consensus.applyPendingDeposit config checks)
       (fun u : BeaconState preset f => ExitFarFrom n u)
-      (fun _ _ _ before step => ExitFarFrom.of_apply step before) holds run.applies
+      (fun _ _ _ held step => ExitFarFrom.of_apply before step held) holds run.applies
   exact kept
 
 /-- The effective-balance updates write only effective balances. -/
@@ -2859,13 +2858,13 @@ theorem ExitFarFrom.of_epoch {n : ℕ} {f : Fork} {s t : BeaconState preset f}
     (small : s.validators.data.size ≤ n) : ExitFarFrom n t := by
   obtain ⟨run⟩ := EpochTrace.through_payments (processEpoch_trace ok)
   match run with
-  | { justified, justifiedOk, scored, scoredOk, rewarded, rewardedOk, reserved, reservedOk,
+  | { justified, justifiedOk, scored, scoredOk, rewarded, rewardedOk,
       registered, registeredOk, slashed, slashedOk, reset, resetOk, deposited, depositedOk,
       consolidated,
       consolidatedOk, paid, paidOk, settled, settledOk := between, updated, updatedOk,
       laterOk := rest, .. } => ?_
   have keeps {k : EpochStage} {a b : BeaconState preset f}
-      (other : k ≠ .rewards ∧ k ≠ .reserveRewards ∧ k ≠ .registry ∧ k ≠ .slashings ∧
+      (other : k ≠ .rewards ∧ k ≠ .registry ∧ k ≠ .slashings ∧
         k ≠ .pendingDeposits ∧ k ≠ .pendingConsolidations ∧ k ≠ .effectiveBalances)
       (computed : EpochStage.action config checks k a = .ok b) : b.validators = a.validators :=
     (EpochStage.action_cases.mp computed).records other |>.1
@@ -2873,27 +2872,19 @@ theorem ExitFarFrom.of_epoch {n : ℕ} {f : Fork} {s t : BeaconState preset f}
   have size : reset.validators.data.size = s.validators.data.size := by
     have one : justified.validators.data.size = s.validators.data.size :=
       congrArg (·.data.size) (keeps (k := .justification)
-        ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
+        ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
         justifiedOk)
     have two : scored.validators.data.size = justified.validators.data.size :=
       congrArg (·.data.size) (keeps (k := .inactivity)
-        ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
+        ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
         scoredOk)
     have three := (processRewardsAndPenalties_sameSizes
       (EpochStage.action_cases.mp rewardedOk)).1
-    -- Before PQ the reserve rewards keep the state.
-    have reserve : reserved = rewarded := by
-      have edge : if h : Fork.pq ≤ f then processReserveRewards config rewarded h = .ok reserved
-          else rewarded = reserved := EpochStage.action_cases.mp reservedOk
-      split at edge
-      · exact absurd ‹_› (Nat.not_le_of_lt before)
-      · exact edge.symm
-    subst reserve
     have four := (sameSizes_processRegistryUpdates (EpochStage.action_cases.mp registeredOk)).1
     have five := (sameSizes_processSlashings (EpochStage.action_cases.mp slashedOk)).1
     have six : reset.validators.data.size = slashed.validators.data.size :=
       congrArg (·.data.size) (keeps (k := .eth1Reset)
-        ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
+        ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
         resetOk)
     omega
   have atReset : ExitFarFrom n reset := .of_size (by omega)
@@ -2902,7 +2893,7 @@ theorem ExitFarFrom.of_epoch {n : ℕ} {f : Fork} {s t : BeaconState preset f}
     have edge := EpochStage.action_cases.mp depositedOk
     simp only [EpochStage.Edge, electra, ↓reduceDIte,
       processPendingDepositsAtFork_of_before _ _ _ _ before] at edge
-    exact atReset.of_deposits edge
+    exact atReset.of_deposits before edge
   have atConsolidated : ExitFarFrom n consolidated :=
     atDeposited.of_data (congrArg (·.data)
       ((EpochStage.action_cases.mp consolidatedOk).validators_eq
@@ -3524,6 +3515,24 @@ private structure Ctx (config : Config) (checks : SignatureChecks) {preset : Pre
     1591 * (preset.MAX_EFFECTIVE_BALANCE.toNat + preset.downwardBand)
   room : 600 * (high + 2 - (getCurrentEpoch x.state).toNat) ≤ stakeFloorAt config x high 0
   bands : preset.IncrementWithinUpwardBand
+  -- The window ends before Gloas, so its start is before Gloas too.
+  beforeGloas : x.fork < .glamsterdam
+
+/-- Before Gloas, each current member of a state is a present validator, active at its epoch. -/
+private theorem activeMembers_present {x : ForkedBeaconState preset}
+    (early : x.fork < .glamsterdam) :
+    ∀ i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state), ∀ v,
+      x.state.validators.data[i.toNat]? = some v →
+        isActiveValidator v (getCurrentEpoch x.state) := by
+  have before : x.fork < .pq := Nat.lt_trans early (by decide)
+  intro i member v found
+  obtain ⟨w, read, listed⟩ := (mem_getActiveValidatorIndices_of_indexable
+    (BeaconState.RegistryWithinLimit.indexable (x.state.validators.bound early))
+    (AttestingSetsInRange.of_lt before x.state)).mp member
+  rw [read] at found
+  cases found
+  exact isActiveValidator_of_isAttestingAtFork
+    (fun pq => absurd pq (Nat.not_le_of_lt before)) read listed
 
 /-- Along the window, the floor stays within three halves of its start.
 
@@ -3539,7 +3548,7 @@ private theorem Ctx.ratio {g x : ForkedBeaconState preset} {high : ℕ}
   have ratio := PinDrift.Internal.ratio_of_guard c.electra c.guard
   have first : stakeFloorAt config x high 0 ≤ stakeCeilingAt config x high 0 :=
     (floor_initial_le_reference x high).trans
-      ((funding_active_le x (run_justified_separated c.shared c.genesis).1.registryIndexable
+      ((funding_active_le x (activeMembers_present c.beforeGloas)
         (c.shared.pubkeysDistinct c.genesis)).trans
         (funded_le_ceiling_initial c.electra))
   have anti : stakeFloorAt config x high (high + 1 - (getCurrentEpoch x.state).toNat) ≤
@@ -3589,7 +3598,7 @@ The cap lies above `MAX_EFFECTIVE_BALANCE` and above the key's effective balance
 
 The charge covers the minimum stake plus the downward band after division by the quotient. -/
 private theorem Ctx.step_facts {g x m : ForkedBeaconState preset} {high : ℕ}
-    (c : Ctx config checks g x high) (hm : Run config checks x m)
+    (c : Ctx config checks g x high) (hm : Run config checks x m) (mEarly : m.fork < .glamsterdam)
     {i : ℕ} {val : Validator} (found : m.state.validators.data[i]? = some val) :
     0 < (EthLib.Consensus.parameters preset .fusaka).MIN_SLASHING_PENALTY_QUOTIENT.toNat ∧
       preset.MAX_EFFECTIVE_BALANCE.toNat ≤
@@ -3607,8 +3616,8 @@ private theorem Ctx.step_facts {g x m : ForkedBeaconState preset} {high : ℕ}
   refine ⟨positiveQ,
     UInt64.le_iff_toNat_le.mp (Internal.minimum_cap c.caps val),
     ?_, le_smul_ceilDiv (β := Nat) positiveQ⟩
-  have := Run.effectiveBalance_capped (c.shared.append hm) c.genesis c.caps val
-      (Array.mem_of_getElem? found)
+  have := Run.effectiveBalance_capped_of_lt_pq (c.shared.append hm) c.genesis c.caps
+      (Nat.lt_trans mEarly (by decide)) val (Array.mem_of_getElem? found)
   have e : effectiveAt m i = val.effectiveBalance.toNat := by simp [effectiveAt, found]
   rw [e]
   exact UInt64.le_iff_toNat_le.mp this
@@ -3667,7 +3676,7 @@ private theorem Ctx.cross {g x m n z : ForkedBeaconState preset} {high : ℕ}
   have electraM : .pectra ≤ m.fork := Nat.le_trans c.electra hxm
   have shared' := c.shared.append hm
   have xm := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps hm.chainSteps)
-  obtain ⟨positiveQ, capLe, capEB, hB⟩ := c.step_facts hm found
+  obtain ⟨positiveQ, capLe, capEB, hB⟩ := c.step_facts hm mEarly found
   obtain ⟨z', pre', post', -, hz', ineq⟩ := PinDrift.Internal.epochFloor shared' c.genesis c.caps
     c.delay
     positiveQ (pre.snoc (Step.slot ok)) electraM early
@@ -3820,7 +3829,7 @@ private theorem Ctx.inside {g x m n : ForkedBeaconState preset} {high : ℕ}
   have mEarly : m.fork < .glamsterdam := Nat.lt_of_le_of_lt mn early
   have electraM : .pectra ≤ m.fork := Nat.le_trans c.electra hxm
   have shared' := c.shared.append hm
-  obtain ⟨positiveQ, capLe, capEB, hB⟩ := c.step_facts hm found
+  obtain ⟨positiveQ, capLe, capEB, hB⟩ := c.step_facts hm mEarly found
   obtain ⟨z', pre', post', -, -, ineq⟩ := PinDrift.Internal.epochFloor shared' c.genesis c.caps
     c.delay
     positiveQ seg electraM early (Or.inl same) i val found
@@ -4115,7 +4124,10 @@ private theorem Ctx.inv_step {g x z y q p' m : ForkedBeaconState preset} {high :
   obtain ⟨vr, br⟩ := mid_data (s := ⟨q.fork, next⟩) eQ upgraded (Nat.lt_trans pEarly (by decide))
   have eN : .pectra ≤ p'.fork := Nat.le_trans eQ (Step.slot ok).chainStep.fork_le
   exact (hysteresis_of_advanceSlot c.bands advanced first qEarly).of_data vr br (fun v => by
-    simp only [withdrawalMaxEffectiveBalance, eN, eQ, ite_true])
+    have nP : ¬ Fork.pq ≤ p'.fork := Nat.not_le_of_lt (Nat.lt_trans pEarly (by decide))
+    have nQ : ¬ Fork.pq ≤ q.fork := Nat.not_le_of_lt qEarly
+    simp only [withdrawalMaxEffectiveBalance, eN, eQ, nP, nQ, decide_false, Bool.false_and,
+      Bool.false_eq_true, ite_true, ite_false])
 
 /-- The potential claim holds at the start of the epoch of every state of the climb.
 
@@ -4624,7 +4636,8 @@ theorem Run.new_key_effective_floor {g x y : ForkedBeaconState preset}
       delay := delay, vector := facts.vector, big := big, factor :=
         (PinDrift.Internal.PinPresetFacts.reward facts),
       quotientTwo := facts.quotient .fusaka, margin := facts.margin .fusaka, room := room,
-      bands := bands }
+      bands := bands,
+      beforeGloas := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early }
   -- the last epoch starts with a slot step
   obtain ⟨zz, n, pre0, ok, rest0, splitPost, hzz, hn⟩ :=
     Run.cross_split post ((getCurrentEpoch y.state).toNat - 1) (by omega) (by omega)
