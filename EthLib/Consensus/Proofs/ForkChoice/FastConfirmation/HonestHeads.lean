@@ -10,6 +10,7 @@ import EthLib.Consensus.Proofs.ForkChoice.StoreEntries
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalReads
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.SourceWindowMargin
 import Batteries.Data.UInt
+import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
 
 /-!
 # Proofs: up-to-date honest stores have a head
@@ -326,6 +327,12 @@ private theorem Execution.justifiedState_or_evidence {Δ : ℕ} (sync : e.Synchr
     exact .inl fun w honest k inTime => absurd inTime (Nat.not_le.mpr (some w honest k))
   obtain ⟨u, uHonest, n₀, n₀Time⟩ := some
   have sound : Invariant anchorState := (DirectSafety.run_justified_separated pre genesis).1
+  -- From PQ the anchor, reached from genesis, is in the upgrade epoch or later.
+  have upgraded : .pq ≤ fork →
+      config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot := by
+    intro pq
+    rw [anchorSlot]
+    exact pre.pqForkEpoch_le genesis pq
   rcases e.finalizedFamily_or_historical_evidence anchored start sound anchorSlot anchorBoundary
       slots bounded roots absent parameters genesis pre heldEarly enough terminal uHonest
       n₀Time with chain | evidence
@@ -453,7 +460,11 @@ private theorem Execution.justifiedState_or_evidence {Δ : ℕ} (sync : e.Synchr
     · exact absurd collision noCollision
   rcases vote.accepted_at_next_slot_of_payloadVote anchored start hv hw committees dataSlot
       nextOk arrivalSlot arrivalBound nBound votedKnown notFuture payload
-      receiverRead with
+      receiverRead (vote.upgraded_of_slot dataSlot fun pq => UInt64.le_trans (upgraded pq) (by
+        simpa only [computeEpochAtSlot, UInt64.le_iff_toNat_le, UInt64.toNat_div] using
+          Nat.div_le_div_right (UInt64.le_iff_toNat_le.mp (UInt64.le_trans
+            ((forward v hv n).reachable.anchorSlot_le (UInt64.le_of_eq anchorSlot) headKnown)
+            (dataSlot ▸ notFuture))))) with
     ⟨⟨after, accepted⟩, reads⟩ | collision
   swap
   · exact absurd collision noCollision
