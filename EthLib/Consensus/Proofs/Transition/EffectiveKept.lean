@@ -1568,6 +1568,18 @@ private theorem balanceDrift_upgrade_upper {s : ForkedBeaconState preset}
   · obtain ⟨_, upgraded, rfl⟩ := ok
     exact absurd early (Nat.lt_irrefl _)
 
+/-- Before PQ, the upgrades of a slot never raise an effective balance. -/
+theorem balanceDrift_upgrades_upper_of_lt_pq {s t : ForkedBeaconState preset}
+    (ok : processUpgrades config checks s = .ok t) (early : t.fork < .pq) (i : Nat) :
+    effectiveAt t i ≤ effectiveAt s i := by
+  fun_induction processUpgrades config checks s generalizing t with
+  | case1 s due ih =>
+    obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
+    have nextEarly : next.val.fork < .pq :=
+      Nat.lt_of_le_of_lt (processUpgrades_fork_le rest) early
+    exact (ih next rest early).trans (balanceDrift_upgrade_upper nextOk nextEarly i)
+  | case2 s notDue => cases ok; exact Nat.le_refl _
+
 /-- The upgrades of a slot leave an effective balance at most its old value or its new balance.
 
 At the upgrade to PQ the merge can raise a target's effective balance to its merged balance (r820).
