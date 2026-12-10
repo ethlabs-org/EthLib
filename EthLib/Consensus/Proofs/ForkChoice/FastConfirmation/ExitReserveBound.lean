@@ -363,12 +363,14 @@ theorem charge_amount_le {checks : SignatureChecks} {g y : ForkedBeaconState pre
 
 /-! ## The validators of the reserve -/
 
-/-- The active validators of the source whose exit ends within `epochs` epochs: the set whose
-stake is `exitReserveWithin`. -/
+/-- The voters of the source with an assigned exit after the current epoch and within `epochs`
+epochs: the set whose stake is `exitReserveWithin`. -/
 def exitWindow {fork : Fork} (source : BeaconState preset fork) (epochs : ℕ) :
     Finset ValidatorIndex :=
   {v ∈ activeVoters source | (source.validators.data[v.toNat]?).any fun validator =>
-    validator.exitEpoch.toNat ≤ (getCurrentEpoch source).toNat + epochs}
+    validator.exitEpoch != FAR_FUTURE_EPOCH &&
+      decide ((getCurrentEpoch source).toNat < validator.exitEpoch.toNat) &&
+      decide (validator.exitEpoch.toNat ≤ (getCurrentEpoch source).toNat + epochs)}
 
 /-- The number of validators in the near exit reserve of the source. -/
 def exitCountWithin {fork : Fork} (source : BeaconState preset fork) (epochs : ℕ) : ℕ :=
@@ -410,7 +412,8 @@ theorem mem_exitWindow {fork : Fork} {source : BeaconState preset fork} {epochs 
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq,
     UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le] at current
   refine ⟨validator, found, current.1, current.2, by simp [balanceAt, found], ?_⟩
-  simpa only [found, Option.any_some, decide_eq_true_eq] using due
+  simp only [found, Option.any_some, Bool.and_eq_true, decide_eq_true_eq] at due
+  exact due.2
 
 /-! ## The bound -/
 
