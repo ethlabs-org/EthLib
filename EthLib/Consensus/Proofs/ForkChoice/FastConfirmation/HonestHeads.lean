@@ -310,7 +310,9 @@ private theorem Execution.justifiedState_or_evidence {Δ : ℕ} (sync : e.Synchr
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
     (heldEarly : HeldStatesBeforeUpgrade (e := e) last)
     (enough : HeldRunStakeFloor (e := e) pre horizon last)
-    (terminal : HeldTerminalStakeFloor (e := e) horizon last) :
+    (terminal : HeldTerminalStakeFloor (e := e) horizon last)
+    -- From PQ the anchor block is in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot) :
     (∀ w ∈ J, ∀ k, (e.world k).time ≤ last →
       UpToDate config checks sources (e.world k).time ((e.world k).view w)
         ((e.world k).state w) →
@@ -453,7 +455,11 @@ private theorem Execution.justifiedState_or_evidence {Δ : ℕ} (sync : e.Synchr
     · exact absurd collision noCollision
   rcases vote.accepted_at_next_slot_of_payloadVote anchored start hv hw committees dataSlot
       nextOk arrivalSlot arrivalBound nBound votedKnown notFuture payload
-      receiverRead with
+      receiverRead (vote.upgraded_of_slot dataSlot fun pq => UInt64.le_trans (upgraded pq) (by
+        simpa only [computeEpochAtSlot, UInt64.le_iff_toNat_le, UInt64.toNat_div] using
+          Nat.div_le_div_right (UInt64.le_iff_toNat_le.mp (UInt64.le_trans
+            ((forward v hv n).reachable.anchorSlot_le (UInt64.le_of_eq anchorSlot) headKnown)
+            (dataSlot ▸ notFuture))))) with
     ⟨⟨after, accepted⟩, reads⟩ | collision
   swap
   · exact absurd collision noCollision
@@ -546,7 +552,9 @@ theorem Execution.honestHeadsExist_or_evidence {Δ : ℕ} (sync : e.Synchronous 
   -- The store holds the state of its justified checkpoint, through an honest vote for it.
   rcases e.justifiedState_or_evidence sync slots admitted fits prompt votes anchored start
       anchorSlot anchorBoundary signed roots absent bounded parameters genesis pre heldEarly
-      enough terminal with states | alternative
+      enough terminal
+      (fun pq => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt preGloas)) with
+    states | alternative
   · left
     have sound : Invariant anchorState := (DirectSafety.run_justified_separated pre genesis).1
     have history : 2 ≤ preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat := by
@@ -835,7 +843,10 @@ theorem Execution.honestHeadsExist_or_evidence_of_gloas {Δ : ℕ} (sync : e.Syn
     -- The bound is `2 * 10^17` Gwei.
     --
     -- Those weights are stakes of sets of its validators that are active or known to equivocate.
-    (heads : CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) last) (first : ℕ) :
+    (heads : CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) last)
+    -- From PQ the anchor block is in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot)
+    (first : ℕ) :
     HonestHeadsExist (e := e) first last ∨
     HonestCollision (e := e) last ∨
     HistoricalDirectSafetyEvidence (e := e) pre last := by
@@ -844,7 +855,7 @@ theorem Execution.honestHeadsExist_or_evidence_of_gloas {Δ : ℕ} (sync : e.Syn
   -- The store holds the state of its justified checkpoint, through an honest vote for it.
   rcases e.justifiedState_or_evidence sync slots admitted fits prompt votes anchored start
       anchorSlot anchorBoundary signed roots absent bounded parameters genesis pre heldEarly
-      enough terminal with states | alternative
+      enough terminal upgraded with states | alternative
   swap
   · exact .inr alternative
   -- The justified state registers the equivocators that the head reads count.
@@ -904,14 +915,18 @@ theorem Execution.honestHeadsExist_or_evidence_of_gated {Δ : ℕ} (sync : e.Syn
     (weights : .glamsterdam ≤ fork → config.HeadWeightsFit preset (2 * 10 ^ 17))
     -- From Gloas the claim also rests on a bound on each weight of the weak-head test.
     (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) last)
-    (fit : .glamsterdam ≤ fork → config.CommitteeWindowsFit preset) (first : ℕ) :
+    (fit : .glamsterdam ≤ fork → config.CommitteeWindowsFit preset)
+    -- From PQ the anchor block is in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot)
+    (first : ℕ) :
     HonestHeadsExist (e := e) first last ∨
     HonestCollision (e := e) last ∨
     HistoricalDirectSafetyEvidence (e := e) pre last := by
   by_cases gloas : .glamsterdam ≤ fork
   · exact e.honestHeadsExist_or_evidence_of_gloas sync gloas admitted fits prompt votes anchored
       start anchorSlot anchorBoundary signed roots absent bounded parameters genesis pre heldEarly
-      enough terminal scoreFits (fit gloas) (weights gloas) (room gloas) (supply gloas) first
+      enough terminal scoreFits (fit gloas) (weights gloas) (room gloas) (supply gloas)
+      upgraded first
   · exact e.honestHeadsExist_or_evidence sync slots (Nat.lt_of_not_le gloas) admitted fits prompt
       votes anchored start anchorSlot anchorBoundary signed roots absent bounded parameters genesis
       pre heldEarly enough terminal ceiling scoreFits seeds first
@@ -947,7 +962,9 @@ theorem Execution.callRolloverRead_or_evidence {Δ : ℕ} (sync : e.Synchronous 
     (weights : .glamsterdam ≤ fork → config.HeadWeightsFit preset (2 * 10 ^ 17))
     -- From Gloas the claim also needs the bound on each weight of the weak-head test.
     (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) last)
-    (fit : .glamsterdam ≤ fork → config.CommitteeWindowsFit preset) :
+    (fit : .glamsterdam ≤ fork → config.CommitteeWindowsFit preset)
+    -- From PQ the anchor block is in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot) :
     -- The steps of a checked call that read the caller's head take this read.
     --
     -- With it, an accepted current-target test has its honest signers up to these alternatives.
@@ -960,7 +977,8 @@ theorem Execution.callRolloverRead_or_evidence {Δ : ℕ} (sync : e.Synchronous 
     HistoricalDirectSafetyEvidence (e := e) pre last := by
   rcases e.honestHeadsExist_or_evidence_of_gated sync slots admitted fits prompt votes anchored
       start anchorSlot anchorBoundary signed roots absent bounded parameters genesis pre heldEarly
-      enough terminal ceiling scoreFits seeds room weights supply fit 0 with heads | alternative
+      enough terminal ceiling scoreFits seeds room weights supply fit upgraded 0 with
+    heads | alternative
   swap
   · exact .inr alternative
   -- At each rollover the caller is up to date, so it has a head.
@@ -1016,6 +1034,8 @@ theorem Execution.rootInFilteredTree_of_checked_or_evidence [DecidablePred (· �
     -- From Gloas it also rests on the head-weight bundle and on each weak-head weight.
     (weights : .glamsterdam ≤ fork → config.HeadWeightsFit preset (2 * 10 ^ 17))
     (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) time)
+    -- From PQ the anchor block is in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot)
     {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ}
     (upToDate : UpToDate config checks sources (e.world n).time ((e.world n).view u)
       ((e.world n).state u))
@@ -1048,7 +1068,7 @@ theorem Execution.rootInFilteredTree_of_checked_or_evidence [DecidablePred (· �
   rcases e.callRolloverRead_or_evidence sync slots admitted fits prompt votes anchorStore anchored
       anchorSlot anchorBoundary (anchorOk ▸ signed) roots anchorParent inHorizon params genesis pre
       upgrade enough floor ceiling scoreFits fit.seeds caller n head.root room weights supply
-      (fun _ => fit) with rollover | collision | historical
+      (fun _ => fit) upgraded with rollover | collision | historical
   · rcases e.rootInFilteredTree_of_checked pre sync slots admitted fits prompt votes windows fit
         ring anchorStore sound anchorSlot anchorBoundary anchored anchorOk inHorizon room roots
         anchorParent pinned signed drift unslashed floor anchorGenesis params genesis upgrade
@@ -1113,7 +1133,9 @@ theorem Execution.honestTargetVotes_signed_of_checked_or_evidence {anchor : Stor
     -- From Gloas the anchor's registry room also bounds the registries of held block states.
     (room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon)
     (weights : .glamsterdam ≤ fork → config.HeadWeightsFit preset (2 * 10 ^ 17))
-    (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) time) :
+    (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) time)
+    -- From PQ the anchor block is in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot) :
     (∃ (state : BeaconState preset fork) (total : Gwei) (voters : Finset ValidatorIndex),
       ((e.world n).state u).getPulledUpHeadState config head.root = .ok state ∧
       getTotalActiveBalance state = .ok total ∧
@@ -1129,7 +1151,7 @@ theorem Execution.honestTargetVotes_signed_of_checked_or_evidence {anchor : Stor
   rcases e.callRolloverRead_or_evidence sync slots admitted fits prompt votes anchored start
       anchorSlot anchorAtBoundary signed nonzero absent bounded parameters genesis pre heldEarly
       enough terminal ceiling scoreFits fit.seeds caller n head.root room weights supply
-      (fun _ => fit) with read | collision | historical
+      (fun _ => fit) upgraded with read | collision | historical
   · exact (e.honestTargetVotes_signed_of_checked slots retained registries fits prompt votes
       windows fit nonzero anchored anchorSlot anchorAtBoundary sound start caller upToDate
       atSlotStart

@@ -1342,6 +1342,8 @@ structure StepCtx {g : ForkedBeaconState preset}
   room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon
   weights : .glamsterdam ≤ fork → config.HeadWeightsFit preset (2 * 10 ^ 17)
   supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) limit
+  -- From PQ the anchor block is in the upgrade epoch or later (spec 11946ee99).
+  upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot
   admitted : BlocksAdmitted e 0 Δ limit
   half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100
   maxAligned : MaxEffectiveBalancesAligned preset
@@ -2055,7 +2057,7 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
       receiverNear ordered (targetEpoch ▸ boundLe)).resolve_right collision
   -- The member's step at time T.
   rcases Execution.honestHeadsCover_of_viableAt
-      (room := ctx.room) ctx.sync ctx.slots
+      (room := ctx.room) (upgraded := ctx.upgraded) ctx.sync ctx.slots
       ctx.minLookahead maxLookahead ctx.ring
       (fun v hv w hw n k le => ctx.admitted v hv w hw n k (le.trans hT)) ctx.half
       (fun v hv s c d a b early le => ctx.votes v hv s c d a b early (le.trans hT)) ctx.fits
@@ -2164,7 +2166,7 @@ theorem walkMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store 
       ctx.anchorGenesis ctx.parameters ctx.genesis ctx.heldEarly ctx.enough ctx.included
       ctx.ceiling ctx.scoreFits ctx.weights ctx.supply ctx.caller upToDate slotOk beginOk timeEq
       headOk inputs walked recent realizedHead startCovers holds T low high covers
-      ctx.room).resolve_right
+      ctx.room ctx.upgraded).resolve_right
       (not_or.mpr ⟨collision, not_or.mpr ⟨historical, not_or.mpr ⟨heldEvidence, cross⟩⟩⟩)
   -- The start's recent historical root, from the call invariant at the start.
   obtain ⟨epoch, -, -, startEpoch, epochOk, -, -, startEpochOk, recentStart, -⟩ := checked

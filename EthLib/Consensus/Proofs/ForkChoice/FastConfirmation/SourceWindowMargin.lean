@@ -1127,7 +1127,9 @@ private theorem latest_rank_of_signed {Δ : ℕ} (sync : e.Synchronous Δ)
               .ok ((e.world k').state w).finalizedCheckpoint.root) ∨
       ((e.world k).state w).isAncestor
         ⟨((e.world k').state w).finalizedCheckpoint.root, .pending⟩
-        ⟨root, .pending⟩ = .ok true) :
+        ⟨root, .pending⟩ = .ok true)
+    -- From PQ the anchor block is in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot) :
     ((∃ latest, ((e.world k).state w).latestMessages[v]? = some latest ∧
       (LatestMessage.ofAttestation (fork := fork) attestation).rank ≤ latest.rank) ∨
       -- Otherwise the receiver's justified block descends from the root.
@@ -1166,8 +1168,10 @@ private theorem latest_rank_of_signed {Δ : ℕ} (sync : e.Synchronous Δ)
       nextTimeOk (atTime ▸ boundaryLe)
   obtain ⟨due, dueOk⟩ := fits.1
   have dueLt := fits.due_lt_slot nextOk slotTimeOk nextTimeOk dueOk
-  obtain ⟨dataSlot, dataEpoch, head, headBlock, headOk, headKnown, dataRoot, -⟩ :=
+  obtain ⟨dataSlot, dataEpoch, head, headBlock, headOk, headKnown, dataRoot, notFuture⟩ :=
     vote.data_head anchored (UInt64.le_of_eq anchorSlot) start honest deadlineOk dueOk dueLt
+  -- The vote's head descends from the anchor, so the vote's slot is no earlier than the anchor.
+  have above := (reached v honest n).anchorSlot_le (UInt64.le_of_eq anchorSlot) headKnown
   -- The duty vote and the signature share the target epoch, so they carry one data.
   obtain ⟨dutySent, dutySigned⟩ := vote.signed_sent anchored start honest
   have sameData := Execution.data_eq_of_signed_of_target_epoch slots dutySent sent dutySigned
@@ -1208,7 +1212,10 @@ private theorem latest_rank_of_signed {Δ : ℕ} (sync : e.Synchronous Δ)
       anchorBoundary start chain nonzero honest receiver vote committees
       (dataSlot ▸ nextOk) (dataSlot ▸ (sameData ▸ slotTimeOk)) nextTimeOk deadlineOk started
       boundaryLe atTime upToDate known supports
-      (fun k' le _ current => (rootFinal k' le current).imp_left (Or.imp_right headFits)) with
+      (fun k' le _ current => (rootFinal k' le current).imp_left (Or.imp_right headFits))
+      (fun pq => UInt64.le_trans (upgraded pq) (by
+        simpa only [computeEpochAtSlot, UInt64.le_iff_toNat_le, UInt64.toNat_div] using
+          Nat.div_le_div_right (UInt64.le_iff_toNat_le.mp (UInt64.le_trans above notFuture)))) with
     (⟨message, latest, rank⟩ | ⟨covered, k', le, -, current, unfit⟩) | collision
   · -- The latest message of an attestation reads only its data.
     have sameMessage : LatestMessage.ofAttestation (fork := fork) duty =
@@ -1278,7 +1285,9 @@ private theorem receiver_origins_fresh {Δ : ℕ} (sync : e.Synchronous Δ)
       (computeEpochAtSlot preset attestation.data.slot).toNat)
     {received : LatestMessage fork}
     -- The receiver's vote outranks the caller's latest vote.
-    (greater : (LatestMessage.ofAttestation (fork := fork) attestation).rank < received.rank) :
+    (greater : (LatestMessage.ofAttestation (fork := fork) attestation).rank < received.rank)
+    -- From PQ the anchor block is in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot) :
     (∀ (later : Attestation preset fork) (laterIn : Message preset fork)
       (laterTime : UInt64), received = LatestMessage.ofAttestation later →
       laterIn ∈ (e.world k).view w →
@@ -1413,7 +1422,8 @@ private theorem receiver_origins_fresh {Δ : ℕ} (sync : e.Synchronous Δ)
       (fun a ha i bounded => nonzero a ha i (bounded.trans upToTime))
       honest caller honest (e.view_subset_sent k w laterSeen) laterSigned laterNextOk
       laterNextTimeOk (by omega) rfl callerUpToDate historicalFound signerBefore.le
-      signerHistorical signerDescends (fun k' le _ => .inl (.inl (fitsHistorical k' le))) with
+      signerHistorical signerDescends (fun k' le _ => .inl (.inl (fitsHistorical k' le)))
+      upgraded with
     (⟨again, againOk, againRank⟩ | ⟨-, k', le, -, unfit⟩) | ⟨a, ha, b, hb, i, j, hi, hj, r, ev, s⟩
   · rw [latest, Option.some.injEq] at againOk
     subst againOk
@@ -1531,7 +1541,9 @@ private theorem caller_supporter_reaches {Δ : ℕ} (sync : e.Synchronous Δ)
     (known : ((e.world k).state w).blocks[root]? = some block)
     (finality : ReceiverFinalityCovers (e := e) w k root block)
     {source : BeaconState preset fork}
-    (supporter : v ∈ ((e.world n).state u).supportersOf source ⟨root, .pending⟩) :
+    (supporter : v ∈ ((e.world n).state u).supportersOf source ⟨root, .pending⟩)
+    -- From PQ the anchor block is in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot) :
     (v ∈ ((e.world k).state w).supportersOf source ⟨root, .pending⟩ ∨
       ((e.world k).state w).isAncestor
         ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩
@@ -1565,7 +1577,7 @@ private theorem caller_supporter_reaches {Δ : ℕ} (sync : e.Synchronous Δ)
       anchorBoundary start chain nonzero honest receiver caller
       (e.view_subset_sent n u seen) signed nextOk nextTimeOk (by omega) atTime upToDate known
       callerTime found voteDescends
-      (fun k' le current => (finality k' le current).imp_left .inl) with
+      (fun k' le current => (finality k' le current).imp_left .inl) upgraded with
     (⟨received, receivedOk, rank⟩ | ⟨covered, -⟩) | collision
   -- The receiver records the supporter's vote, and its later votes after the call support the root.
   --
@@ -1642,7 +1654,7 @@ private theorem caller_supporter_reaches {Δ : ℕ} (sync : e.Synchronous Δ)
       anchorSlot anchorBoundary start chain nonzero absent caller honest callerTime
       callerUpToDate beginOk timeEq headOk historicalFound headHistorical callerEpochOk near
       epochStartOk epochStartTimeOk historyCovers latest origin.targetEpoch voteAbove greater
-      (w := w) (k := k) with allFresh | collision
+      upgraded (w := w) (k := k) with allFresh | collision
   swap
   · exact .inr collision
   rcases Execution.mem_supportersOf_of_latest_signed anchored start honest receiver
@@ -1743,7 +1755,9 @@ private theorem caller_parent_voter_reaches {Δ : ℕ} (sync : e.Synchronous Δ)
     (participantsOk : ((e.world k).state w).getCommitteesBetweenSlots receiverHead.root first
       beforeBlock = .ok participants)
     {source : BeaconState preset fork}
-    (voter : v ∈ ((e.world n).state u).parentVotersOf source parentParticipants block parent) :
+    (voter : v ∈ ((e.world n).state u).parentVotersOf source parentParticipants block parent)
+    -- From PQ the anchor block is in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot) :
     (v ∈ ((e.world k).state w).supportersOf source ⟨root, .pending⟩ ∨
       v ∈ ((e.world k).state w).parentVotersOf source participants block parent ∨
       ((e.world k).state w).isAncestor
@@ -1855,7 +1869,7 @@ private theorem caller_parent_voter_reaches {Δ : ℕ} (sync : e.Synchronous Δ)
       parentKnown callerTime parentFound
       (by rw [votedRoot]; exact Store.isAncestor_self parentFound)
       (fun k' le current => (parentCases k' le current).imp_right fun covers =>
-        Store.isAncestor_trans known parentKnown covers rootParent) with
+        Store.isAncestor_trans known parentKnown covers rootParent) upgraded with
     (⟨received, receivedOk, rank⟩ | ⟨-, k', le, current, unfit⟩) | collision
   rotate_left
   · -- The checkpoint descends from the root, and the justified block from the checkpoint.
@@ -1957,7 +1971,7 @@ private theorem caller_parent_voter_reaches {Δ : ℕ} (sync : e.Synchronous Δ)
       anchorSlot anchorBoundary start chain nonzero absent caller honest callerTime
       callerUpToDate beginOk timeEq headOk historicalFound headHistorical callerEpochOk near
       epochStartOk epochStartTimeOk historyCovers latest origin.targetEpoch voteAbove greater
-      (w := w) (k := k) with allFresh | collision
+      upgraded (w := w) (k := k) with allFresh | collision
   swap
   · exact .inr collision
   rcases Execution.mem_supportersOf_of_latest_signed anchored start honest receiver
@@ -2051,7 +2065,9 @@ private theorem receiver_window_member_reaches {Δ : ℕ} (sync : e.Synchronous 
       .ok window)
     {source : BeaconState preset fork}
     (active : v ∈ ((unslashedActiveList source).map (·.1)).toFinset)
-    (member : v ∈ window) :
+    (member : v ∈ window)
+    -- From PQ the window starts in the upgrade epoch or later (spec 11946ee99).
+    (windowUpgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset slot) :
     (v ∈ ((e.world k).state w).supportersOf source ⟨root, .pending⟩ ∨
       ((e.world k).state w).isAncestor
         ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩
@@ -2083,7 +2099,9 @@ private theorem receiver_window_member_reaches {Δ : ℕ} (sync : e.Synchronous 
     upToDate known (fun k' le _ current => finality k' le current) honest active
     ⟨dutySlot, committee, low, UInt64.lt_iff_toNat_lt.mpr (by
       have := UInt64.le_iff_toNat_le.mp high
-      omega), assigned⟩
+      omega), assigned, fun pq => UInt64.le_trans (windowUpgraded pq) (by
+        simpa only [computeEpochAtSlot, UInt64.le_iff_toNat_le, UInt64.toNat_div] using
+          Nat.div_le_div_right (UInt64.le_iff_toNat_le.mp low))⟩
 
 /-- The caller's head and the receiver's head read the same committees near the parent.
 
@@ -2496,7 +2514,9 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
       exitAllowance)
     (absent : AnchorParentAbsent (e := e) time)
     -- From Gloas, honest registries must stay within the limit through `time`.
-    (registries : .glamsterdam ≤ fork → HonestRegistriesWithinLimit (e := e) time) :
+    (registries : .glamsterdam ≤ fork → HonestRegistriesWithinLimit (e := e) time)
+    -- From PQ the anchor block is in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot) :
     ((e.world k).state w).isAncestor
         ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩ ⟨root, .pending⟩ = .ok true ∨
       (∃ receiverMaximum sourceMaximum sourceScore,
@@ -2718,7 +2738,7 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
       receiver honest callerTime callerUpToDate slotOk beginOk timeEq headOk found parentFound
       callerHeadDescends historicalFound historicalBelow callerEpochOk historicalNear
       epochStartOk epochStartTimeOk historyCovers rootCovers atTime upToDate known finality
-      supporter), honest⟩
+      supporter upgraded), honest⟩
   -- Honest caller parent voters support the root or vote for the parent at the receiver.
   have parentReach :
       {v ∈ callerStore.parentVotersOf source parentParticipants block parent | v ∈ J} ⊆
@@ -2732,7 +2752,7 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
         callerHeadDescends historicalFound historicalBelow callerEpochOk historicalNear
         epochStartOk epochStartTimeOk historyCovers rootCovers atTime upToDate known finality
         receiverHeadOk receiverParent currentOk receiverEpochOk receiverNear receiverLastOk
-        firstOk beforeOk parentParticipantsOk participantsOk voter with
+        firstOk beforeOk parentParticipantsOk participantsOk voter upgraded with
       (supporter | parentVoter | justified) | collision
     · exact Finset.mem_union_left _ (Finset.mem_filter.mpr ⟨supporter, honest⟩)
     · exact Finset.mem_union_right _ (Finset.mem_filter.mpr ⟨parentVoter, honest⟩)
@@ -2802,11 +2822,19 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
       have := epoch_le_of_slot_le (preset := preset) parent.slot slot
         (UInt64.le_iff_toNat_le.mp parentSlotLe)
       omega
+    -- The window starts at the caller's slot, after the parent and so after the anchor.
+    have windowUpgraded : .pq ≤ fork →
+        config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset slot := fun pq =>
+      UInt64.le_trans (upgraded pq) (by
+        simpa only [computeEpochAtSlot, UInt64.le_iff_toNat_le, UInt64.toNat_div] using
+          Nat.div_le_div_right (UInt64.le_iff_toNat_le.mp (UInt64.le_trans
+            ((reached u caller n).anchorSlot_le (UInt64.le_of_eq anchorSlot) parentFound)
+            parentSlotLe)))
     exact Finset.mem_filter.mpr ⟨main (receiver_window_member_reaches sync slots
       admitted votes fits prompt windows anchored anchorSlot anchorBoundary start family roots
       receiver honest beginOk timeEq rootCovers atTime upToDate genesisEq known finality
       receiverHeadOk currentOk (UInt64.lt_of_le_of_lt finishLe finishLt) receiverRing xReceiver
-      active (Store.mem_activeMembers.mp inXm).1), honest⟩
+      active (Store.mem_activeMembers.mp inXm).1 windowUpgraded), honest⟩
   -- The caller's surplus moves to the receiver's sets.
   have surplus := source_surplus_of_sets (J := J) (w := fun v => balanceAt source v.toNat) half
     (by rw [← supportEq]; exact margin) supIn equivocatorsIn apart equivocatorsDishonest cover
@@ -2958,6 +2986,7 @@ public theorem Execution.source_surplus_or_historical_evidence [DecidablePred (�
     atTime upToDate known finality receiverHeadOk receiverParent stateOk currentOk receiverEpochOk
     receiverNear receiverLastOk windowOk participantsOk exit absent
     (fun gloas => absurd gloas (Nat.not_le_of_lt preGloas))
+    (fun pq => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt preGloas))
 
 /-- A caller margin with the window reserve has an honest supporter of the root. -/
 public theorem Execution.honest_vote_of_caller_margin [DecidablePred (· ∈ J)]

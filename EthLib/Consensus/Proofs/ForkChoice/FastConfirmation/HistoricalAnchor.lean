@@ -137,7 +137,9 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
         ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩ ⟨root, .pending⟩ = .ok true ∨
       ((⟨root, .pending⟩ : ForkChoiceNode) ∈ nodes ∧
         ((e.world k).state w).justifiedCheckpoint.epoch ≤ bound))
-    (registries : .glamsterdam ≤ fork → HonestRegistriesWithinLimit (e := e) time) :
+    (registries : .glamsterdam ≤ fork → HonestRegistriesWithinLimit (e := e) time)
+    -- From PQ the anchor block is in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot) :
     (((e.world k).state w).isAncestor receiverHead ⟨root, .pending⟩ = .ok true ∨
       HonestCollision (e := e) time) ∨ HistoricalDirectSafetyEvidence (e := e) pre time := by
   have sourceResult := e.source_surplus_or_historical_evidence_with sync slots positive
@@ -149,7 +151,7 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
     rootCovers headDescends historicalBelow callerEpochOk historicalEpochOk near epochStartOk
     epochStartTimeOk historyCovers receiver atTime upToDate known finality receiverHeadOk
     receiverParent stateOk currentOk receiverEpochOk receiverNear receiverLastOk windowOk
-    participantsOk exit absent registries
+    participantsOk exit absent registries upgraded
   have applyHead (headRoute) := ancestor_head_of_window_margin anchored start membership
     receiver (by rw [atTime]) (UInt64.le_of_eq anchorSlot) absent receiverHeadOk stateOk
     tree known caller callerTime (by rw [atTime]; exact callerTime) drift reads upToDate
@@ -298,5 +300,6 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor [DecidablePred 
     receiverParent stateOk currentOk receiverEpochOk receiverNear receiverLastOk windowOk scoreOk
     participantsOk exit absent tree route
     (fun gloas => absurd gloas (Nat.not_le_of_lt preGloas))
+    (fun pq => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt preGloas))
 
 end EthLib.Consensus.Models.Network

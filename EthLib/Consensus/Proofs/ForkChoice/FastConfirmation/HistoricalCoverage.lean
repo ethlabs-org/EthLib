@@ -482,7 +482,9 @@ public theorem Execution.rootViableAt_of_checked_or_evidence [DecidablePred (· 
     (holds : HonestHoldsFrom (e := e) root (e.world n).time time)
     (T : ℕ) (low : (e.world n).time ≤ T) (high : T ≤ time)
     (covers : HonestHeadsCover (e := e) root (e.world n).time T)
-    (room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon) :
+    (room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon)
+    -- From PQ the anchor block is in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot) :
     RootViableAt (e := e) root T (computeEpochAtSlot preset slot) ∨
       HonestCollision (e := e) time ∨
       HistoricalDirectSafetyEvidence (e := e) pre time ∨
@@ -492,7 +494,7 @@ public theorem Execution.rootViableAt_of_checked_or_evidence [DecidablePred (· 
   rcases e.callRolloverRead_or_evidence sync slots admitted fits prompt votes anchored start
       anchorSlot anchorBoundary (anchorEpochOk ▸ signedAll) roots absent bounded parameters genesis
       pre heldEarly enough terminal ceiling scoreFits fit.seeds caller n head.root room weights
-      supply (fun _ => fit) with rollover | collision | historical
+      supply (fun _ => fit) upgraded with rollover | collision | historical
   · rcases e.rootViableAt_of_checked pre sync slots admitted fits prompt votes windows fit ring
         incrementPositive anchored sound anchorSlot anchorBoundary start anchorEpochOk bounded
         roots absent pinned signedAll quorumDrift unslashed terminal anchorGenesis parameters
@@ -606,7 +608,9 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
     (late : LateDutyMajority (e := e) (computeEpochAtSlot preset parent.slot)
       (e.world n).time time)
     -- From Gloas, the anchor's registry must leave room up to the horizon.
-    (room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon) :
+    (room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon)
+    -- From PQ the anchor block is in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot) :
     HonestHeadsCover (e := e) root (e.world n).time (time + 1) ∨
       HonestCollision (e := e) time ∨
       HistoricalDirectSafetyEvidence (e := e) pre time := by
@@ -797,13 +801,32 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
           (exits w receiver k receiverHead current receiverLast receiverEpoch lowK highK upToDate
             receiverHeadOk currentOk receiverLastOk receiverEpochOk nearParent)
           (fun a ha i hi => absent a ha i (by omega)) tree routeBound
-          (fun gloas => fun a ha i hi => registries a ha i (by omega))
+          (fun gloas => fun a ha i hi => registries a ha i (by omega)) upgraded
         exact step
       · -- Duty-epoch step at time `T`, with the late majority's complete epoch after the call.
         obtain ⟨epoch, epochBegin, epochNext, beginTime, endTime, beginOk', nextOk, beginTimeOk,
           endTimeOk, fresh, complete, majority⟩ :=
           late w receiver k receiverEpoch state lowK highK upToDate receiverEpochOk (by omega)
             stateOk
+        -- The late epoch starts after the call, whose slot holds the root above the anchor.
+        have lateUpgraded : .pq ≤ fork →
+            config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset epochBegin := by
+          intro pq
+          have anchorLe := UInt64.le_iff_toNat_le.mp (UInt64.le_trans
+            (callerForward.reachable.anchorSlot_le (UInt64.le_of_eq anchorSlot) callerHeld)
+            notFuture)
+          obtain ⟨callTime, callTimeOk, callTimeEq, -⟩ :=
+            exists_timeAtSlotMs_of_le (UInt64.le_refl slot) beginOk
+          obtain ⟨lateTime, lateTimeOk, lateTimeEq, -⟩ :=
+            exists_timeAtSlotMs_of_le (UInt64.le_refl epochBegin) beginTimeOk
+          rw [beginOk, Except.ok.injEq] at callTimeOk
+          rw [beginTimeOk, Except.ok.injEq] at lateTimeOk
+          subst callTimeOk lateTimeOk
+          have slotLe : slot.toNat ≤ epochBegin.toNat :=
+            Nat.le_of_mul_le_mul_right (by omega) (UInt64.lt_iff_toNat_lt.mp slots)
+          exact UInt64.le_trans (upgraded pq) (by
+            simpa only [computeEpochAtSlot, UInt64.le_iff_toNat_le, UInt64.toNat_div] using
+              Nat.div_le_div_right (Nat.le_trans anchorLe slotLe))
         have step := e.isAncestor_getHead_of_duty_epoch_or_accountable sync slots
           (first := (e.world n).time) (time := T)
           (fun v hv w hw i j hj => admitted v hv w hw i j (by omega))
@@ -821,7 +844,7 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
           receiver atTime upToDate known stateOk tree route
           ⟨epoch, epochBegin, epochNext, beginTime, endTime, beginOk', nextOk, beginTimeOk,
             endTimeOk, fresh, atTime ▸ complete,
-            votes.votesInSlots fits endTimeOk (by omega), majority⟩
+            votes.votesInSlots fits endTimeOk (by omega), lateUpgraded, majority⟩
           receiverHeadOk
         exact step)
   rcases result with cover | alternative
@@ -965,7 +988,9 @@ public theorem Execution.honestHeadsCover_of_historical_anchor [DecidablePred (�
   --
   -- Both steps read finality only within one store, so no finality across stores is assumed.
   Execution.honestHeadsCover_of_viableAt
-    (room := fun gloas => absurd gloas (Nat.not_le_of_lt preGloas)) sync slots minLookahead
+    (room := fun gloas => absurd gloas (Nat.not_le_of_lt preGloas))
+    (upgraded := fun pq => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt preGloas))
+    sync slots minLookahead
     maxLookahead ring
     admitted half votes fits prompt windows
     (Execution.votersInHeadWindow_of_newlyActive anchored start (UInt64.le_of_eq anchorSlot)
@@ -1116,7 +1141,9 @@ public theorem Execution.honestHeadsCover_of_signed_justification [DecidablePred
       Except.ok.injEq] at read
     exact read
   exact Execution.honestHeadsCover_of_viableAt
-    (room := fun gloas => absurd gloas (Nat.not_le_of_lt preGloas)) sync slots minLookahead
+    (room := fun gloas => absurd gloas (Nat.not_le_of_lt preGloas))
+    (upgraded := fun pq => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt preGloas))
+    sync slots minLookahead
     maxLookahead ring
     admitted half votes fits prompt windows
     (Execution.votersInHeadWindow_of_newlyActive anchored start (UInt64.le_of_eq anchorSlot)
@@ -1384,7 +1411,9 @@ private theorem viableAt_or_alternative_of_checked_call [DecidablePred (· ∈ J
     (scoreFits : config.ProposerScoreFits preset (2 * 10 ^ 17))
     (room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon)
     (weights : .glamsterdam ≤ fork → config.HeadWeightsFit preset (2 * 10 ^ 17))
-    (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) time) :
+    (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) time)
+    -- From PQ the anchor block is in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot) :
     ((∀ T, (e.world n).time ≤ T → T ≤ time →
       HonestHeadsCover (e := e) root (e.world n).time T →
         RootViableAt (e := e) root T (computeEpochAtSlot preset slot)) ∧
@@ -1409,7 +1438,7 @@ private theorem viableAt_or_alternative_of_checked_call [DecidablePred (· ∈ J
   rcases e.honestHeadsExist_or_evidence_of_gated sync slots admitted fits prompt votes
       anchored start anchorSlot anchorBoundary signed roots absent bounded parameters genesis pre
       heldEarly enough terminal ceiling scoreFits fit.seeds room weights supply (fun _ => fit)
-      (e.world n).time with
+      upgraded (e.world n).time with
     exist | collision | evidence
   rotate_left
   · exact .inr (.inl collision)
@@ -1464,7 +1493,7 @@ private theorem viableAt_or_alternative_of_checked_call [DecidablePred (· ∈ J
       bounded roots absent pinned signedAll quorumDrift unslashed terminal anchorGenesis
       parameters genesis heldEarly enough included ceiling scoreFits weights supply caller
       callerUpToDate slotOk beginOk timeEq headOk inputs walked realized realizedHead startCovers
-      holds T low high covers room).resolve_right
+      holds T low high covers room upgraded).resolve_right
     (not_or.mpr ⟨collide, not_or.mpr ⟨historical, not_or.mpr ⟨heldEvidence, crossJustified⟩⟩⟩)
 
 /-- Every up-to-date honest head descends from a checked call's confirmed root, up to `time`.
@@ -1594,7 +1623,9 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
     -- From Gloas, the head-weight bundle must fit.
     (weights : .glamsterdam ≤ fork → config.HeadWeightsFit preset (2 * 10 ^ 17))
     -- From Gloas, each honest justified state must bound weak-head weights by `2 * 10^17` Gwei.
-    (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) time) :
+    (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) time)
+    -- From PQ the anchor block is in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot) :
     HonestHeadsCover (e := e) root (e.world n).time (time + 1) ∨
       HonestCollision (e := e) time ∨
       HistoricalDirectSafetyEvidence (e := e) pre time ∨
@@ -1602,6 +1633,7 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
         HeldStateFinalityEvidence (e := e) pre time := by
   subst headEq
   rcases viableAt_or_alternative_of_checked_call (room := room) (weights := weights)
+      (upgraded := upgraded)
       (supply := supply) sync slots minLookahead maxLookahead ring admitted votes fits prompt
       windows fit anchored sound anchorSlot anchorBoundary start
       caller callerUpToDate slotOk beginOk timeEq blockOk parentOk firstOk lastOk maximumOk
@@ -1615,7 +1647,7 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
   swap
   · exact .inr alternatives
   rcases Execution.honestHeadsCover_of_viableAt
-    (room := room) sync slots minLookahead
+    (room := room) (upgraded := upgraded) sync slots minLookahead
       maxLookahead ring
       admitted half votes fits prompt windows
       (Execution.votersInHeadWindow_of_newlyActive anchored start (UInt64.le_of_eq anchorSlot)
@@ -1760,13 +1792,16 @@ public theorem Execution.rootViable_of_checked_call [DecidablePred (· ∈ J)] {
     -- From Gloas, the head-weight bundle must fit.
     (weights : .glamsterdam ≤ fork → config.HeadWeightsFit preset (2 * 10 ^ 17))
     -- From Gloas, each honest justified state must bound weak-head weights by `2 * 10^17` Gwei.
-    (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) time) :
+    (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) time)
+    -- From PQ the anchor block is in the upgrade epoch or later (spec 11946ee99).
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot) :
     RootViable (e := e) root (e.world n).time time ∨
       HonestCollision (e := e) time ∨
       HistoricalDirectSafetyEvidence (e := e) pre time ∨
       CrossStoreJustifiedEvidence (e := e) pre time ∨
         HeldStateFinalityEvidence (e := e) pre time := by
   rcases e.honestHeadsCover_of_checked_call (room := room) (weights := weights) (supply := supply)
+      (upgraded := upgraded)
       sync slots minLookahead maxLookahead ring admitted half votes fits prompt windows newVoters
       anchored sound anchorSlot
       anchorBoundary start caller callerUpToDate slotOk beginOk timeEq blockOk parentOk
@@ -1783,6 +1818,7 @@ public theorem Execution.rootViable_of_checked_call [DecidablePred (· ∈ J)] {
   · exact .inr alternatives
   subst headEq
   rcases viableAt_or_alternative_of_checked_call (room := room) (weights := weights)
+      (upgraded := upgraded)
       (supply := supply) sync slots minLookahead maxLookahead ring admitted votes fits prompt
       windows fit anchored sound anchorSlot anchorBoundary start
       caller callerUpToDate slotOk beginOk timeEq blockOk parentOk firstOk lastOk maximumOk
