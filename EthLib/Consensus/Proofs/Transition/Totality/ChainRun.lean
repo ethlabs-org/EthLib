@@ -46,25 +46,29 @@ Each block stays within the limits, and the transition accepts it from the state
 
 At the end of each epoch before PQ and before each block, the signers hold at most the active
 balance. From PQ each such epoch keeps the supply and the potential within the issuance of the
-budget, an open assumption (`PqEpochSupplyOpen`). -/
+budget, an open assumption (`PqEpochSupplyOpen`).
+
+From PQ each block's orbit charge is within `orbit` (`PqBlockCharge`). -/
 inductive ChainReaches (config : Config) (checks : SignatureChecks) (limits : BlockLimits)
-    (budget : Nat) (forked : ForkedBeaconState preset) :
+    (budget orbit : Nat) (forked : ForkedBeaconState preset) :
     Nat → ChainSpend → ForkedBeaconState preset → Prop where
   /-- A chain with no block reaches the state it starts from, and spends nothing. -/
-  | start : ChainReaches config checks limits budget forked 0 0 forked
+  | start : ChainReaches config checks limits budget orbit forked 0 0 forked
   /-- A chain extends by one block that the transition accepts, and adds what it spends. -/
   | block {count : Nat} {spent : ChainSpend} {reached : ForkedBeaconState preset} {fork : Fork}
       {engine : ExecutionEngine preset fork} {signed : SignedBeaconBlock preset fork}
       {validateResult : Bool} {after : BeaconState preset fork}
-      (prior : ChainReaches config checks limits budget forked count spent reached)
+      (prior : ChainReaches config checks limits budget orbit forked count spent reached)
       (bounded : BlockBounded limits signed.message.body)
       (signers : SignersAtEnds config checks reached
         (signed.message.slot.toNat - reached.state.slot.toNat))
       (pqOpen : PqEpochSupplyOpen config checks budget reached
         (signed.message.slot.toNat - reached.state.slot.toNat))
+      -- From PQ the orbit's charge before and after the block is within the orbit bound.
+      (orbitCharge : PqBlockCharge config checks orbit reached signed after)
       (computed :
         stateTransitionAcross config checks engine reached signed validateResult = .ok after) :
-      ChainReaches config checks limits budget forked (count + 1) (spent + blockSpend signed.message.body)
+      ChainReaches config checks limits budget orbit forked (count + 1) (spent + blockSpend signed.message.body)
         ⟨fork, after⟩
 
 /-- A chain of blocks keeps the facts of a chain, with its blocks counted.
@@ -87,12 +91,11 @@ theorem ChainHolds.of_chainReaches {start : RunStart} {step : BlockStep} {limits
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
     (delays : config.UpgradeDelayFits)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
-    (reaches : ChainReaches config checks limits budget forked count spent reached)
+    (reaches : ChainReaches config checks limits budget orbit forked count spent reached)
     (spentLe : spent ≤ step.allowance)
     (within : reached.state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
-    -- A chain that reaches PQ pays the orbit's uplift, which the orbit bound of the step covers.
-    (orbitFits : .pq ≤ reached.fork → orbitWeightBound preset .pq
-      (start.chainTop preset step epochs).load preset.largestEffectiveBalance ≤ step.orbit) :
+    -- The orbit bound of the chain's blocks is within that of the step.
+    (orbitLe : orbit ≤ step.orbit) :
     ChainHolds config (start.spend spent) (step.spend spent) budget startEpoch
       (blocks + count) reached.state := by
   induction reaches with
@@ -100,12 +103,8 @@ theorem ChainHolds.of_chainReaches {start : RunStart} {step : BlockStep} {limits
     rw [RunStart.spend_zero, BlockStep.spend_zero]
     exact holds
   | @block count prior reached fork engine signed validateResult after _ bounded signers
-      pqOpen computed priorHolds =>
+      pqOpen orbitCharge computed priorHolds =>
     obtain ⟨later, afterSlot⟩ := stateTransitionAcross_slot computed
-    -- The slots before the block do not move the fork back.
-    have forkLe : reached.fork ≤ fork := by
-      obtain ⟨_, _, advancedOk, -, -⟩ := stateTransitionAcross_advanced computed
-      exact fork_le_of_chainSteps (advanceSlotsAcross_chainSteps advancedOk)
     have blockWithin :
         signed.message.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs := by
       rw [← afterSlot]
@@ -119,9 +118,9 @@ theorem ChainHolds.of_chainReaches {start : RunStart} {step : BlockStep} {limits
       omega
     have next := ChainHolds.of_stateTransitionAcross (conditions.spend priorLe) fits
       (covers.spend priorLe) inclusion withdrawable activationIncrement delays
-      (priorHolds priorLe ((Nat.div_le_div_right later.le).trans blockWithin)
-        fun pq => orbitFits (Nat.le_trans pq forkLe))
-      (by rw [RunStart.chainTop_spend start preset step epochs priorLe]; exact orbitFits)
+      (priorHolds priorLe ((Nat.div_le_div_right later.le).trans blockWithin))
+      (fun pq => ⟨fun advanced ok => ((orbitCharge pq).1 advanced ok).trans orbitLe,
+        ((orbitCharge pq).2).trans orbitLe⟩)
       bounded blockLe blockWithin signers pqOpen computed
     rw [RunStart.spend_spend, BlockStep.spend_spend] at next
     rw [← Nat.add_assoc]
@@ -253,7 +252,7 @@ theorem processSlotsAcross_exists_ok_of_chain
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
     (delays : config.UpgradeDelayFits)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
-    (reaches : ChainReaches config checks limits budget forked count spent reached)
+    (reaches : ChainReaches config checks limits budget orbit forked count spent reached)
     -- The blocks of the chain spend at most the allowance.
     (spentLe : spent ≤ step.allowance)
     (later : reached.state.slot < slot)
@@ -272,9 +271,8 @@ theorem processSlotsAcross_exists_ok_of_chain
     -- and the step after the chain's spend.
     (pqEpochs : PqEpochsOpen config checks (start.spend spent) (step.spend spent) budget epochs
       reached (slot.toNat - reached.state.slot.toNat))
-    -- A chain that reaches PQ pays the orbit's uplift, which the orbit bound of the step covers.
-    (orbitFits : .pq ≤ reached.fork → orbitWeightBound preset .pq
-      (start.chainTop preset step epochs).load preset.largestEffectiveBalance ≤ step.orbit) :
+    -- The orbit bound of the chain's blocks is within that of the step.
+    (orbitLe : orbit ≤ step.orbit) :
     ∃ after, processSlotsAcross config checks reached slot = .ok after ∧
       ChainHolds config (start.spend spent) (step.spend spent) budget startEpoch
         (blocks + count) after.state := by
@@ -283,7 +281,7 @@ theorem processSlotsAcross_exists_ok_of_chain
     (Nat.div_le_div_right (UInt64.lt_iff_toNat_lt.mp later).le).trans within
   exact ChainHolds.processSlotsAcross_exists_ok (conditions.spend spentLe) fits delays
     (ChainHolds.of_chainReaches conditions fits covers inclusion withdrawable activationIncrement
-      delays holds reaches spentLe reachedWithin orbitFits) later within signers draws sized limit
+      delays holds reaches spentLe reachedWithin orbitLe) later within signers draws sized limit
       pqOk pqEpochs
 
 /-! ## Mainnet -/
@@ -381,7 +379,8 @@ def BlockStep.mainnet : BlockStep :=
     --
     -- The attestations of one block pay at most 70,315 ETH at the budget.
     rewards := 6 * 10 ^ 9, departures := 42 * 10 ^ 15, cap := 70315 * 10 ^ 9,
-    -- The mainnet chain is before PQ, so it pays no orbit (PQ-FORK, r955).
+    -- Its blocks pay no orbit: the chain's orbit bound is 0 (`ChainReaches … 0`), so a PQ block
+    -- of this chain has no orbit charge. `BlockStep.pqMainnet` covers PQ chains.
     orbit := 0,
     -- The top of the potential over 6500 epochs is about 368 million ETH.
     --
@@ -562,7 +561,7 @@ theorem processSlotsAcross_exists_ok_of_chain_mainnet {startEpoch blocks count :
     (early : startEpoch ≤ 2 ^ 40)
     (holds : ChainHolds Config.mainnet (RunStart.mainnet startEpoch) BlockStep.mainnet (2 ^ 57)
       startEpoch blocks forked.state)
-    (reaches : ChainReaches Config.mainnet checks BlockLimits.mainnet (2 ^ 57) forked count spent
+    (reaches : ChainReaches Config.mainnet checks BlockLimits.mainnet (2 ^ 57) 0 forked count spent
       reached)
     -- The blocks of the chain spend at most the mainnet allowance.
     (spentLe : spent ≤ BlockStep.mainnet.allowance)
@@ -574,9 +573,7 @@ theorem processSlotsAcross_exists_ok_of_chain_mainnet {startEpoch blocks count :
     (sized : StatesSized Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat))
     (limit : EpochLimitBeforeAltair reached (slot.toNat - reached.state.slot.toNat))
     (beforePq : EpochsBeforePq Config.mainnet checks reached
-      (slot.toNat - reached.state.slot.toNat))
-    -- The chain ends before PQ: the mainnet step pays no orbit (PQ-FORK, r955).
-    (beforePqChain : reached.fork < .pq) :
+      (slot.toNat - reached.state.slot.toNat)) :
     ∃ after, processSlotsAcross Config.mainnet checks reached slot = .ok after ∧
       ChainHolds Config.mainnet
         ((RunStart.mainnet startEpoch).spend spent)
@@ -587,7 +584,7 @@ theorem processSlotsAcross_exists_ok_of_chain_mainnet {startEpoch blocks count :
     within signers draws sized limit (PqUpgradesOk.mainnet checks reached _)
     (fun steps below after afterOk boundary _ _ pq =>
       absurd pq (Nat.not_le_of_lt (beforePq steps below after afterOk boundary)))
-    fun pq => absurd pq (Nat.not_le_of_lt beforePqChain)
+    (Nat.le_refl _)
 
 /-- A state that keeps the facts of a run keeps those of a chain with any step, before any block.
 
@@ -626,7 +623,7 @@ The advance ends at most 6500 epochs past the epoch of the witness.
 It takes the hypotheses of the general theorem: signers, draws, sizes and the epoch limit. -/
 theorem processSlotsAcross_exists_ok_of_chain_altairWitnessState {count : Nat}
     {spent : ChainSpend} {reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
-    (reaches : ChainReaches Config.mainnet checks BlockLimits.mainnet (2 ^ 57)
+    (reaches : ChainReaches Config.mainnet checks BlockLimits.mainnet (2 ^ 57) 0
       ⟨.altair, altairWitnessState⟩ count spent reached)
     (spentLe : spent ≤ BlockStep.mainnet.allowance)
     (later : reached.state.slot < slot)
@@ -636,16 +633,14 @@ theorem processSlotsAcross_exists_ok_of_chain_altairWitnessState {count : Nat}
     (sized : StatesSized Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat))
     (limit : EpochLimitBeforeAltair reached (slot.toNat - reached.state.slot.toNat))
     (beforePq : EpochsBeforePq Config.mainnet checks reached
-      (slot.toNat - reached.state.slot.toNat))
-    -- The chain ends before PQ: the mainnet step pays no orbit (PQ-FORK, r955).
-    (beforePqChain : reached.fork < .pq) :
+      (slot.toNat - reached.state.slot.toNat)) :
     ∃ after, processSlotsAcross Config.mainnet checks reached slot = .ok after ∧
       ChainHolds Config.mainnet ((RunStart.mainnet 74240).spend
         spent) (BlockStep.mainnet.spend spent) (2 ^ 57) 74240 count after.state := by
   have result := processSlotsAcross_exists_ok_of_chain_mainnet (by decide)
     (runHolds_altairWitnessState.toChainHolds_step (step := BlockStep.mainnet)
       altairWitness_effective) reaches spentLe
-    later within signers draws sized limit beforePq beforePqChain
+    later within signers draws sized limit beforePq
   rwa [Nat.zero_add] at result
 
 end EthLib.Consensus
