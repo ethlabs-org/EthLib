@@ -229,11 +229,11 @@ def WindowMarginDriftNear (parentRoot : Root) (parent : BeaconBlock preset fork)
     ∀ p q : Finset ValidatorIndex, (∀ v ∈ p, v ∈ J) → (∀ v ∈ q, v ∈ J) →
     -- The weights count the voters of fork choice that the receiver reads in each state.
     let sourceWeight := fun v =>
-      if v ∈ (((((e.world k).state w).forkChoiceBalances config source).toOption.getD []).map
+      if v ∈ (((Store.forkChoiceBalances source).toOption.getD []).map
         (·.1)).toFinset
       then balanceAt source v.toNat else 0
     let receiverWeight := fun v =>
-      if v ∈ (((((e.world k).state w).forkChoiceBalances config state).toOption.getD []).map
+      if v ∈ (((Store.forkChoiceBalances state).toOption.getD []).map
         (·.1)).toFinset
       then balanceAt state v.toNat else 0
     2 * stake sourceWeight p + stake sourceWeight q + maximum.toNat + score.toNat ≤
@@ -390,9 +390,9 @@ def SourceWindowReserveWith (store : Store preset fork) (head : Root)
     --
     -- Stakes are the source state's balances.
     100 * stake (fun v => balanceAt source v.toNat)
-        {v ∈ store.countedMembers config source participants | v ∉ J} +
+        {v ∈ Store.countedMembers source participants | v ∉ J} +
       50 * reserve ≤ config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat *
-        stake (fun v => balanceAt source v.toNat) (store.countedMembers config source participants)
+        stake (fun v => balanceAt source v.toNat) (Store.countedMembers source participants)
 
 /-- Each nonempty window of the head between the two slots has little Byzantine stake.
 
@@ -426,7 +426,7 @@ def WindowExitBoundWith (store : Store preset fork) (source : BeaconState preset
     store.getCommitteesBetweenSlots config head first finish = .ok members →
     isFullValidatorSetCovered preset first finish = .ok true →
     stake (fun v => balanceAt source v.toNat)
-      (store.countedMembers config source window \ store.countedMembers config source members) ≤
+      (Store.countedMembers source window \ Store.countedMembers source members) ≤
       reserve)
 
 /-- Each full epoch in the window omits at most the exit reserve of active source stake. -/
@@ -645,7 +645,7 @@ The stakes are the balances of the voters that the store counts in the state.
 Before PQ they are its unslashed active validators, from PQ those of `get_fork_choice_indices`. -/
 def LateMargin (preset : Preset) (config : Config) (genesisTimeMs : UInt64)
     (assignment : Assignment preset) (J : Set ValidatorIndex) [DecidablePred (· ∈ J)]
-    (first time : ℕ) (store : Store preset fork) (state : BeaconState preset fork) (boost : ℕ) :
+    (first time : ℕ) (_store : Store preset fork) (state : BeaconState preset fork) (boost : ℕ) :
     Prop :=
   ∃ (epoch : Epoch) (begin next : Slot) (beginTime endTime : UInt64),
     computeStartSlotAtEpoch preset epoch = .ok begin ∧
@@ -653,7 +653,7 @@ def LateMargin (preset : Preset) (config : Config) (genesisTimeMs : UInt64)
     computeTimeAtSlotMs config genesisTimeMs begin = .ok beginTime ∧
     computeTimeAtSlotMs config genesisTimeMs next = .ok endTime ∧
     first ≤ beginTime.toNat ∧ endTime.toNat ≤ time ∧
-    ∃ balances, store.forkChoiceBalances config state = .ok balances ∧
+    ∃ balances, Store.forkChoiceBalances state = .ok balances ∧
       stake (fun v => balanceAt state v.toNat) (balances.map (·.1)).toFinset + boost <
         2 * stake (fun v => balanceAt state v.toNat)
           {v ∈ (balances.map (·.1)).toFinset | v ∈ J ∧

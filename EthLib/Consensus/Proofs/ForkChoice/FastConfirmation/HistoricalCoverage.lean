@@ -495,7 +495,7 @@ public theorem Execution.rootViableAt_of_checked_or_evidence [DecidablePred (· 
     (T : ℕ) (low : (e.world n).time ≤ T) (high : T ≤ time)
     (covers : HonestHeadsCover (e := e) root (e.world n).time T)
     (room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon)
-    -- From PQ the preset's seed lookahead, and the reads of fork choice in honest justified states.
+    -- From PQ the preset's seed lookahead keeps attesting sets well formed.
     (lookahead : .pq ≤ fork → preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat) :
     RootViableAt (e := e) root T (computeEpochAtSlot preset slot) ∨
       HonestCollision (e := e) time ∨
@@ -1633,7 +1633,7 @@ private theorem viableAt_or_alternative_of_checked_call [DecidablePred (· ∈ J
     (room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon)
     (weights : .glamsterdam ≤ fork → config.HeadWeightsFit preset (2 * 10 ^ 17))
     (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) time)
-    -- From PQ the preset's seed lookahead, and the reads of fork choice in honest justified states.
+    -- From PQ the preset's seed lookahead keeps attesting sets well formed.
     (lookahead : .pq ≤ fork → preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     -- From PQ each caller's window of an epoch reads and covers its active validators: an open
     -- premise (PQ-FORK).
@@ -1857,7 +1857,7 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
     (weights : .glamsterdam ≤ fork → config.HeadWeightsFit preset (2 * 10 ^ 17))
     -- From Gloas, each honest justified state must bound weak-head weights by `2 * 10^17` Gwei.
     (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) time)
-    -- From PQ the preset's seed lookahead, and the reads of fork choice in honest justified states.
+    -- From PQ the preset's seed lookahead keeps attesting sets well formed.
     (lookahead : .pq ≤ fork → preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     -- From PQ each caller's window of an epoch reads and covers its active validators: an open
     -- premise (PQ-FORK).
@@ -2055,7 +2055,7 @@ public theorem Execution.rootViable_of_checked_call [DecidablePred (· ∈ J)] {
     (weights : .glamsterdam ≤ fork → config.HeadWeightsFit preset (2 * 10 ^ 17))
     -- From Gloas, each honest justified state must bound weak-head weights by `2 * 10^17` Gwei.
     (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) time)
-    -- From PQ the preset's seed lookahead, and the reads of fork choice in honest justified states.
+    -- From PQ the preset's seed lookahead keeps attesting sets well formed.
     (lookahead : .pq ≤ fork → preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     -- From PQ each caller's window of an epoch reads and covers its active validators: an open
     -- premise (PQ-FORK).
