@@ -322,6 +322,30 @@ theorem prEvent_multi_le_mul_guess {Y Z : Type}
   simpa only [Function.update_self] using hy
 
 omit [DecidableEq M] [CommRing F] in
+/-- The same bound, when each one-key run has the law of the guess rather than its term. -/
+theorem prEvent_multi_le_mul_guess_of_evalDistEq {Y Z : Type}
+    (multiRunAt : (Fin n → F) → ProbComp Y) (oneRunAt : F → ProbComp Z)
+    (proj : Fin n → Y → Z)
+    (hguess : ∀ a, oneRunAt a =ᵈ ($ᵗ (Fin n) >>= fun i => $ᵗ (Fin n → F) >>= fun b =>
+      proj i <$> multiRunAt (Function.update b i a)))
+    (multiWin : (Fin n → F) → Y → Prop) (oneWin : F → Z → Prop)
+    (hwin : ∀ k y, multiWin k y → ∃ i, oneWin (k i) (proj i y)) :
+    prEvent ($ᵗ (Fin n → F) >>= fun k => (multiWin k) <$> multiRunAt k) ≤
+      n * prEvent ($ᵗ F >>= fun a => (oneWin a) <$> oneRunAt a) := by
+  -- Replace each one-key run by the guess, whose law it has.
+  have same : ($ᵗ F >>= fun a => (oneWin a) <$> oneRunAt a) =ᵈ
+      ($ᵗ F >>= fun a => (oneWin a) <$> ($ᵗ (Fin n) >>= fun i => $ᵗ (Fin n → F) >>= fun b =>
+        proj i <$> multiRunAt (Function.update b i a))) :=
+    EvalDistEq.bind_right _ fun a => by
+      simp only [map_eq_bind_pure_comp]
+      exact EvalDistEq.bind_left (hguess a) _
+  refine (prEvent_multi_le_mul_guess multiRunAt
+    (fun a => $ᵗ (Fin n) >>= fun i => $ᵗ (Fin n → F) >>= fun b =>
+      proj i <$> multiRunAt (Function.update b i a))
+    proj (fun _ => rfl) multiWin oneWin hwin).trans_eq ?_
+  rw [prEvent_def, prEvent_def, evalDistEq_iff_evalDist_eq.mp same]
+
+omit [DecidableEq M] [CommRing F] in
 /-- A property of every projected `n`-key run holds on every run of the guessed one-key game. -/
 theorem forall_mem_support_of_guess {Y Z : Type}
     (multiRunAt : (Fin n → F) → ProbComp Y) (oneRunAt : F → ProbComp Z)
