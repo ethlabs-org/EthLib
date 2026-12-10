@@ -401,4 +401,309 @@ theorem Run.boundarySet_le {config : Config} {checks : SignatureChecks}
   have := bounded ((getCurrentEpoch y).toNat - 2)
   omega
 
+/-- The entrants of a window state, every epoch.
+
+Take a state `y` that a run from the source reaches by `high + 1`.
+
+`y` reads a core for its epoch.
+
+Its members outside the source's cores of `c` and `c + 1` entered in the window.
+
+Their weights fit the window's entry budget.
+
+At `y` each weighs at most its weight plus its rise cap. -/
+theorem Run.coreEntered_at {config : Config} {checks : SignatureChecks}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    (run : Run config checks ⟨fork, x⟩ ⟨fork, y⟩) {now next : AttestingSet preset}
+    (nowOk : getAttestingSet x pq (getCurrentEpoch x) = .ok now)
+    (nextOk : getAttestingSet x pq (getCurrentEpoch x + 1) = .ok next)
+    {high opening churn : ℕ} {departed : ℕ → ℕ} {riseOf : ValidatorIndex → ℕ}
+    (opened : (x.coreEntryBalance pq).toNat ≤ opening)
+    (churns : RunCoreChurnUpTo config checks x high churn)
+    (departs : RunCoreDepartedUpTo config checks x high departed)
+    (rises : RunKeyRiseUpTo config checks x high riseOf)
+    (within : (getCurrentEpoch y).toNat ≤ high + 1) :
+    ∃ (current : AttestingSet preset) (ω : ValidatorIndex → ℕ),
+      getAttestingSet y pq (getCurrentEpoch y) = .ok current ∧
+      ∑ v ∈ current.core.data.toList.toFinset.filter
+          (fun v => v ∉ next.core.data.toList ∧ v ∉ now.core.data.toList), ω v ≤
+        opening + (high + 1 - (getCurrentEpoch x).toNat) * churn +
+          ∑ i ∈ Finset.range (high + 1 - (getCurrentEpoch x).toNat),
+            departed ((getCurrentEpoch x).toNat + i) ∧
+      ∀ v ∈ current.core.data.toList, v ∉ next.core.data.toList →
+        effectiveBalanceNat y v ≤ ω v + riseOf v := by
+  have low := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps run.chainSteps)
+  dsimp only at low
+  have fits := (getCurrentEpoch y).toNat_lt
+  have kept (e : Epoch) (other : ∀ E, (getCurrentEpoch x).toNat ≤ E →
+      E + 1 ≤ (getCurrentEpoch y).toNat → e.toNat % 3 ≠ (E + 2) % 3) :=
+    Run.getAttestingSet_kept lookahead three run pq pq (hi := (getCurrentEpoch y).toNat) (e := e)
+      other le_rfl
+  rcases Nat.lt_or_ge (getCurrentEpoch y).toNat ((getCurrentEpoch x).toNat + 1) with atC | later
+  · -- At `c` the core is the source's, so no member is new.
+    have eq : getCurrentEpoch y = getCurrentEpoch x := UInt64.toNat_inj.mp (by omega)
+    have read := kept (getCurrentEpoch y) (fun _ _ _ => by omega)
+    dsimp only at read
+    refine ⟨now, effectiveBalanceNat y, read.trans (by rw [eq, nowOk]), ?_, fun v _ _ => by omega⟩
+    have empty : now.core.data.toList.toFinset.filter
+        (fun v => v ∉ next.core.data.toList ∧ v ∉ now.core.data.toList) = ∅ :=
+      Finset.filter_false_of_mem fun v member out => out.2 (List.mem_toFinset.mp member)
+    rw [empty]
+    simp
+  rcases Nat.lt_or_ge (getCurrentEpoch y).toNat ((getCurrentEpoch x).toNat + 2) with
+    atNext | late
+  · -- At `c + 1` the core is the source's of `c + 1`.
+    have sum : (getCurrentEpoch x + 1).toNat = (getCurrentEpoch x).toNat + 1 := by
+      rw [UInt64.toNat_add, UInt64.toNat_one]
+      exact Nat.mod_eq_of_lt (by omega)
+    have eq : getCurrentEpoch y = getCurrentEpoch x + 1 := UInt64.toNat_inj.mp (by omega)
+    have read := kept (getCurrentEpoch y) (fun _ _ _ => by omega)
+    dsimp only at read
+    refine ⟨next, effectiveBalanceNat y, read.trans (by rw [eq, nextOk]), ?_,
+      fun v member out => absurd member out⟩
+    have empty : next.core.data.toList.toFinset.filter
+        (fun v => v ∉ next.core.data.toList ∧ v ∉ now.core.data.toList) = ∅ :=
+      Finset.filter_false_of_mem fun v member out => out.1 (List.mem_toFinset.mp member)
+    rw [empty]
+    simp
+  -- From `c + 2` the entrant sum of a state at `t - 1` bounds them.
+  obtain ⟨result, current, -, ⟨reach⟩, ⟨rest⟩, resultEpoch, resultOk, currentOk, -⟩ :=
+    Run.sets_late lookahead three pq run late
+  obtain ⟨state, same, ω, bound, risen⟩ := Run.coreEntered_carry_le lookahead pq reach churns
+    departs rises (B := next.core.data.toList.toFinset)
+    (fun set ok v member => by
+      rw [nextOk] at ok
+      obtain rfl := Except.ok.inj ok
+      exact List.mem_toFinset.mpr member)
+    (by dsimp only; omega)
+  cases same
+  have step := bound current resultOk
+  refine ⟨current, ω, currentOk, ?_, fun v member out =>
+    risen y ⟨rest⟩ within current resultOk v member (fun inside => out
+      (List.mem_toFinset.mp inside)) ?_⟩
+  · have sub : ∑ v ∈ current.core.data.toList.toFinset.filter
+        (fun v => v ∉ next.core.data.toList ∧ v ∉ now.core.data.toList), ω v ≤
+        ∑ v ∈ current.core.data.toList.toFinset.filter (· ∉ next.core.data.toList.toFinset),
+          ω v :=
+      Finset.sum_le_sum_of_subset fun v member => by
+        simp only [Finset.mem_filter, List.mem_toFinset] at member ⊢
+        exact ⟨member.1, member.2.1⟩
+    have count : (getCurrentEpoch result).toNat - (getCurrentEpoch x).toNat ≤
+        high + 1 - (getCurrentEpoch x).toNat := by omega
+    have churned := Nat.mul_le_mul_right churn count
+    have summed : ∑ i ∈ Finset.range ((getCurrentEpoch result).toNat - (getCurrentEpoch x).toNat),
+          departed ((getCurrentEpoch x).toNat + i) ≤
+        ∑ i ∈ Finset.range (high + 1 - (getCurrentEpoch x).toNat),
+          departed ((getCurrentEpoch x).toNat + i) :=
+      Finset.sum_le_sum_of_subset fun i member =>
+        Finset.mem_range.mpr ((Finset.mem_range.mp member).trans_le count)
+    omega
+  · simp only [CoreKeyAt, pq, ↓reduceDIte]
+    exact .inl ⟨current, currentOk, member⟩
+
+/-- A member of a core that a state reads for its epoch or the one before is one of its core keys.
+-/
+theorem coreKeyAt_of_mem (pq : .pq ≤ fork) {y : BeaconState preset fork}
+    {current previous : AttestingSet preset}
+    (currentOk : getAttestingSet y pq (getCurrentEpoch y) = .ok current)
+    (previousOk : getAttestingSet y pq (getPreviousEpoch y) = .ok previous) {v : ValidatorIndex}
+    (member : v ∈ current.core.data.toList ++ previous.core.data.toList) : CoreKeyAt y v := by
+  simp only [CoreKeyAt, pq, ↓reduceDIte]
+  rcases List.mem_append.mp member with inCurrent | inPrevious
+  · exact .inl ⟨current, currentOk, inCurrent⟩
+  · exact .inr ⟨previous, previousOk, inPrevious⟩
+
+/-- **The reference gain of a window state from PQ (r1015 §4c, step 2).**
+
+Take a state `y` that a run from the source `x` reaches by `high + 1`.
+
+The keys of `x` must be distinct, and its sets inside its registry.
+
+`x` reads its cores of `c - 1`, `c` and `c + 1`.
+
+The gain is at most the in-turnover at `c + 1`, the window's entry budget and the boundary bound.
+
+It also charges the rise mass twice. -/
+theorem Run.referenceGain_le_pq {config : Config} {checks : SignatureChecks}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    (run : Run config checks ⟨fork, x⟩ ⟨fork, y⟩) (uniqueX : PubkeysDistinct x)
+    (inRange : AttestingSetsInRange x) {before now next : AttestingSet preset}
+    (beforeOk : getAttestingSet x pq (getPreviousEpoch x) = .ok before)
+    (nowOk : getAttestingSet x pq (getCurrentEpoch x) = .ok now)
+    (nextOk : getAttestingSet x pq (getCurrentEpoch x + 1) = .ok next)
+    {high opening churn dmax rise : ℕ} {departed : ℕ → ℕ} {riseOf : ValidatorIndex → ℕ}
+    (opened : (x.coreEntryBalance pq).toNat ≤ opening)
+    (openings : RunCoreOpeningUpTo config checks x high opening)
+    (churns : RunCoreChurnUpTo config checks x high churn)
+    (departs : RunCoreDepartedUpTo config checks x high departed)
+    (bounded : ∀ e, departed e ≤ dmax)
+    (rises : RunKeyRiseUpTo config checks x high riseOf)
+    (mass : KeyMassOn (fun v => ∃ y', ReachedUpTo config checks x y' high ∧ CoreKeyAt y' v)
+      riseOf rise)
+    (within : (getCurrentEpoch y).toNat ≤ high + 1) :
+    DirectSafety.referenceGain ⟨fork, x⟩ ⟨fork, y⟩ ≤
+      coreInTurnoverNext x + opening + (high + 1 - (getCurrentEpoch x).toNat) * churn +
+        ∑ i ∈ Finset.range (high + 1 - (getCurrentEpoch x).toNat),
+          departed ((getCurrentEpoch x).toNat + i) +
+        (coreTurnoverNext x + coreBoundaryAt x + opening + churn + 2 * dmax) + 2 * rise := by
+  classical
+  have low := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps run.chainSteps)
+  dsimp only at low
+  obtain ⟨current, ω, currentOk, entered, risen⟩ := Run.coreEntered_at lookahead three pq run
+    nowOk nextOk opened churns departs rises within
+  obtain ⟨current', previous, currentOk', previousOk, boundary⟩ := Run.boundarySet_le lookahead
+    three pq run beforeOk nowOk nextOk openings churns departs bounded rises within
+  rw [currentOk] at currentOk'
+  obtain rfl := Except.ok.inj currentOk'
+  obtain ⟨kept, distinct⟩ := validatorKeys_prefix_and_distinct_of_chainSteps run.chainSteps
+  have rangeY := run.attestingSetsInRange inRange
+  have gain := DirectSafety.referenceGain_le_core pq uniqueX (distinct uniqueX) kept
+    run.slashedPersistence nowOk currentOk previousOk
+    (fun i member => inRange pq _ now nowOk i (mem_members_of_core member))
+    (fun i member => by
+      rcases List.mem_append.mp member with one | two
+      · exact rangeY pq _ current currentOk i (mem_members_of_core one)
+      · exact rangeY pq _ previous previousOk i (mem_members_of_core two))
+  dsimp only at gain
+  have reached (v : ValidatorIndex) (member : v ∈ current.core.data.toList ++
+      previous.core.data.toList) : ∃ y', ReachedUpTo config checks x y' high ∧ CoreKeyAt y' v :=
+    ⟨y, ⟨⟨run⟩, within⟩, coreKeyAt_of_mem pq currentOk previousOk member⟩
+  set Y := (current.core.data.toList ++ previous.core.data.toList).toFinset with hY
+  set Q := current.core.data.toList.toFinset.filter
+    (fun v => v ∉ next.core.data.toList ∧ v ∉ now.core.data.toList) with hQ
+  set T := current.core.data.toList.toFinset.filter
+    (fun v => v ∈ next.core.data.toList ∧ v ∉ now.core.data.toList) with hT
+  set P := previous.core.data.toList.toFinset.filter (· ∉ current.core.data.toList) with hP
+  set S := Y.filter (· ∈ now.core.data.toList) with hS
+  -- The new members of `y`'s recent cores are entrants, in-turnover or boundary.
+  have covered : Y.filter (· ∉ now.core.data.toList) ⊆ Q ∪ T ∪ P := by
+    intro v member
+    simp only [Y, Q, T, P, Finset.mem_union, Finset.mem_filter, List.mem_toFinset,
+      List.mem_append] at member ⊢
+    tauto
+  have split := (stake_mono (w := effectiveBalanceNat y) covered).trans
+    ((stake_union_le _ _).trans (Nat.add_le_add_right (stake_union_le Q T) _))
+  have entrants : stake (effectiveBalanceNat y) Q ≤ ∑ v ∈ Q, ω v + ∑ v ∈ Q, riseOf v := by
+    unfold stake
+    rw [← Finset.sum_add_distrib]
+    exact Finset.sum_le_sum fun v member => by
+      simp only [Q, Finset.mem_filter, List.mem_toFinset] at member
+      exact risen v member.1 member.2.1
+  have inTurnover : stake (effectiveBalanceNat y) T ≤ coreInTurnoverNext x + ∑ v ∈ T, riseOf v := by
+    have raised := rises.stake_source_le run within (S := T) fun v member => by
+      simp only [T, Finset.mem_filter, List.mem_toFinset] at member
+      exact coreKeyAt_of_mem pq currentOk previousOk (List.mem_append_left _ member.1)
+    have atX : coreInTurnoverNext x = stake (fun v => balanceAt x v.toNat)
+        {v ∈ next.core.data.toList.toFinset | v ∉ now.core.data.toList} := by
+      simp only [coreInTurnoverNext, pq, ↓reduceDIte, nowOk, nextOk]
+    have sub : stake (fun v => balanceAt x v.toNat) T ≤ coreInTurnoverNext x := by
+      rw [atX]
+      exact stake_mono fun v member => by
+        simp only [T, Finset.mem_filter, List.mem_toFinset] at member ⊢
+        exact member.2
+    omega
+  have keptRise : ∑ v ∈ S, (effectiveBalanceNat y v - effectiveBalanceNat x v) ≤
+      ∑ v ∈ S, riseOf v :=
+    Finset.sum_le_sum fun v member => rises.1 x y ⟨⟨.nil⟩, by omega⟩ ⟨run⟩ within v
+      (coreKeyAt_of_mem pq currentOk previousOk
+        (List.mem_toFinset.mp (Finset.mem_filter.mp member).1))
+  -- The entrants, the in-turnover and the kept keys are disjoint core keys of `y`.
+  have disjointQT : Disjoint Q T := Finset.disjoint_left.mpr fun v one two =>
+    (Finset.mem_filter.mp one).2.1 (Finset.mem_filter.mp two).2.1
+  have disjointS : Disjoint (Q ∪ T) S := Finset.disjoint_left.mpr fun v one two => by
+    have inNow := (Finset.mem_filter.mp two).2
+    rcases Finset.mem_union.mp one with q | t
+    · exact (Finset.mem_filter.mp q).2.2 inNow
+    · exact (Finset.mem_filter.mp t).2.2 inNow
+  have first := mass (Q ∪ T ∪ S) fun v member => by
+    apply reached
+    simp only [Q, T, S, Y, Finset.mem_union, Finset.mem_filter, List.mem_toFinset,
+      List.mem_append] at member ⊢
+    tauto
+  rw [Finset.sum_union disjointS, Finset.sum_union disjointQT] at first
+  have second := mass P fun v member => by
+    apply reached
+    simp only [P, Finset.mem_filter, List.mem_toFinset] at member
+    exact List.mem_append_right _ member.1
+  have qSub : ∑ v ∈ Q, ω v ≤ ∑ v ∈ current.core.data.toList.toFinset.filter
+      (fun v => v ∉ next.core.data.toList ∧ v ∉ now.core.data.toList), ω v := le_rfl
+  omega
+
+/-- **The PQ drift budget of a window (r1015 §4c, form #14/7603357187).**
+
+It reads the source `x` at epoch `c` and the window's reserves up to `high`.
+
+With `E = high + 1 - c` and `D` the departed shares of the window's `E` epochs:
+- the loss is the core turnover at `c + 1`, the opening, `E` churns, twice `D` and the fall;
+- the gain is the in-turnover at `c + 1`, the opening, `E` churns, `D` and `B`, with two rises;
+- the boundary is `B` and the rise.
+
+The boundary bound `B` sums its three cases: the turnover, `x`'s own boundary and one update.
+
+The drift weighs loss, gain and boundary two, one and two. -/
+def driftPq (x : BeaconState preset fork) (high opening churn dmax fall rise : ℕ)
+    (departed : ℕ → ℕ) : ℕ :=
+  let E := high + 1 - (getCurrentEpoch x).toNat
+  let D := ∑ i ∈ Finset.range E, departed ((getCurrentEpoch x).toNat + i)
+  let B := coreTurnoverNext x + coreBoundaryAt x + opening + churn + 2 * dmax
+  2 * (coreTurnoverNext x + opening + E * churn + 2 * D + fall) +
+    (coreInTurnoverNext x + opening + E * churn + D + B + 2 * rise) + 2 * (B + rise)
+
+/-- **The drift of a window state from PQ is at most `driftPq` (r1015 §4c, step 2).**
+
+Take a state `y` that a run from `x` reaches by `high + 1`, from PQ.
+
+The seed lookahead is one epoch, and the ring holds three sets.
+
+The keys of `x` are distinct, and its sets lie in its registry.
+
+`x` reads its cores of `c - 1`, `c` and `c + 1`.
+
+The reserves bound the openings, churns, departed shares, falls and rises of the window.
+
+The falls and rises are caps per key with masses `fall` and `rise`. -/
+theorem Run.stateDrift_le_driftPq {config : Config} {checks : SignatureChecks}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    (run : Run config checks ⟨fork, x⟩ ⟨fork, y⟩) (uniqueX : PubkeysDistinct x)
+    (inRange : AttestingSetsInRange x) {before now next : AttestingSet preset}
+    (beforeOk : getAttestingSet x pq (getPreviousEpoch x) = .ok before)
+    (nowOk : getAttestingSet x pq (getCurrentEpoch x) = .ok now)
+    (nextOk : getAttestingSet x pq (getCurrentEpoch x + 1) = .ok next)
+    {high opening churn dmax fall rise : ℕ} {departed : ℕ → ℕ}
+    {fallOf riseOf : ValidatorIndex → ℕ}
+    (opened : (x.coreEntryBalance pq).toNat ≤ opening)
+    (openings : RunCoreOpeningUpTo config checks x high opening)
+    (churns : RunCoreChurnUpTo config checks x high churn)
+    (departs : RunCoreDepartedUpTo config checks x high departed)
+    (bounded : ∀ e, departed e ≤ dmax)
+    (fallsIn : RunKeyFallUpTo config checks x high fallOf)
+    (falls : RunKeyFallReachedUpTo config checks x high fallOf)
+    (fallMass : KeyMassOn (· ∈ sourceCore x) fallOf fall)
+    (rises : RunKeyRiseUpTo config checks x high riseOf)
+    (riseMass : KeyMassOn (fun v => ∃ y', ReachedUpTo config checks x y' high ∧ CoreKeyAt y' v)
+      riseOf rise)
+    (within : (getCurrentEpoch y).toNat ≤ high + 1) :
+    DirectSafety.stateDrift ⟨fork, x⟩ ⟨fork, y⟩ ≤
+      driftPq x high opening churn dmax fall rise departed := by
+  have loss := Run.referenceLoss_le_pq lookahead three pq run uniqueX inRange nowOk nextOk opened
+    churns departs fallsIn falls fallMass within
+  have gain := Run.referenceGain_le_pq lookahead three pq run uniqueX inRange beforeOk nowOk
+    nextOk opened openings churns departs bounded rises riseMass within
+  obtain ⟨current, previous, currentOk, previousOk, boundary⟩ := Run.boundarySet_le lookahead
+    three pq run beforeOk nowOk nextOk openings churns departs bounded rises within
+  obtain ⟨-, distinct⟩ := validatorKeys_prefix_and_distinct_of_chainSteps run.chainSteps
+  have rangeY := run.attestingSetsInRange inRange
+  have stakeY := DirectSafety.boundaryStake_le_core pq (distinct uniqueX) currentOk previousOk
+    fun i member => rangeY pq _ previous previousOk i (mem_members_of_core member)
+  have boundaryRise := riseMass
+    (previous.core.data.toList.toFinset.filter (· ∉ current.core.data.toList))
+    fun v member => ⟨y, ⟨⟨run⟩, within⟩, coreKeyAt_of_mem pq currentOk previousOk
+      (List.mem_append_right _ (List.mem_toFinset.mp (Finset.mem_filter.mp member).1))⟩
+  unfold DirectSafety.stateDrift driftPq
+  dsimp only at stakeY ⊢
+  omega
+
 end EthLib.Consensus.Models.Network
