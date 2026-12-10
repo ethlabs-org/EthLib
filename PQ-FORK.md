@@ -3737,6 +3737,9 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
 - At the 8,192 ETH cap, a departure costs 1,998,463,598 Gwei before PQ and 2,072,480,768 Gwei from PQ.
   At a top load of 21,004,288, the PQ chain allowance is 43,530,982,925,533,184 Gwei.
   The pre-PQ chain keeps its 42 million ETH allowance, as in the [r1036c mixed-run bounds](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7596110909).
+- **Slashing reader:** `Includable.processAttesterSlashing_single_slashed_or_accepted_at`
+  takes `BlockStep.Covers` at `x.fork`, the fork of the block that carries the slashing.
+  It keeps its `x.fork < .pq` premise.
 - **Reason:** at the old load, 37,781,504 departures at 2 ETH need 75.5 million ETH. Then the supply at the top of the chain is 1.14 x 10^17 Gwei, above the 0.75 x 2^57 = 1.08 x 10^17 that the hysteresis ratio allows at a budget of `2^57`. Halving the allowance load gives 80.1 x 10^15 Gwei, 74% of that room.
 - **Narrowing:** a mainnet chain may raise the load by at most `2^23` (8.4 million validators and pending deposits), where it could by `2^24`. Its deposits stay at most a million ETH, so this is eight times what the deposits can add.
 - Form: #14, 7580544515 and its amendment.
