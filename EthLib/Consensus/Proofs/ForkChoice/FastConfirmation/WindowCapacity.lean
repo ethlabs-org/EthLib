@@ -2,6 +2,8 @@ module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Basic
 public import EthLib.Consensus.Proofs.Transition.Totality.PtcWindow
+public import EthLib.Consensus.Proofs.Transition.AttestingSetsSized
+public import EthLib.Consensus.Proofs.ForkChoice.CheckpointAncestry
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 
 /-!
@@ -168,5 +170,67 @@ theorem Store.card_getCommitteesBetweenSlots_le {head : Root} {first finish : Sl
     _ ≤ (finish.toNat + 1 - first.toNat) * k :=
         Nat.mul_le_mul_right _ (Finset.card_image_le.trans (by simp))
     _ = k * (finish.toNat + 1 - first.toNat) := Nat.mul_comm _ _
+
+/-- A state whose sets keep their sizes reads at most a slot's share of `CORE_SIZE + ORBIT_SIZE`
+for the committees of a slot. -/
+theorem size_slotCommitteeMembers_le_share {state : BeaconState preset fork} {slot : Slot}
+    {arr : Array ValidatorIndex} (pq : .pq ≤ fork) (sized : AttestingSetsSized config state)
+    (found : slotCommitteeMembers state slot = .ok arr) :
+    arr.size ≤ (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat +
+      (preset.SLOTS_PER_EPOCH.toNat - 1)) / preset.SLOTS_PER_EPOCH.toNat := by
+  cases read : getAttestingSet state pq (computeEpochAtSlot preset slot) with
+  | ok set =>
+    obtain ⟨core, orbit⟩ := sized pq _ set read
+    exact (size_slotCommitteeMembers_le_of_attestingSet pq read found).trans
+      (Nat.div_le_div_right (by omega))
+  | error _ =>
+    -- No set is read, so there are no active indices to cut.
+    have bound := size_slotCommitteeMembers_le_ceil found
+    simp only [getActiveValidatorIndices, pq, ↓reduceDIte, read, List.length_nil,
+      Nat.zero_add] at bound
+    exact bound.trans (Nat.div_le_div_right (by omega))
+
+/-- From PQ, a store whose held block states keep their sets within the sizes reads at most a
+slot's share of `CORE_SIZE + ORBIT_SIZE` for a slot: 256 on mainnet. Each slot's shuffling source is
+a held block state, or one processed forward (`AttestingSetsSized.of_processSlots`). -/
+theorem Store.card_getSlotCommittee_le_of_sized {head : Root} {slot : Slot}
+    {members : Std.TreeSet ValidatorIndex} (pq : .pq ≤ fork)
+    (heldSized : ∀ ⦃root : Root⦄ ⦃state : BeaconState preset fork⦄,
+      store.blockStates[root]? = some state → AttestingSetsSized config state)
+    (computed : store.getSlotCommittee config head slot = .ok members) :
+    members.toList.toFinset.card ≤ (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat +
+      (preset.SLOTS_PER_EPOCH.toNat - 1)) / preset.SLOTS_PER_EPOCH.toNat := by
+  obtain ⟨shuffled, arr, ⟨ancestor, base, -, baseOk, cases⟩, arrOk, sub⟩ :=
+    Store.getSlotCommittee_subset_slotCommitteeMembers pq computed
+  have baseSized := heldSized (Store.blockState_ok_iff.mp baseOk)
+  have sized : AttestingSetsSized config shuffled := by
+    rcases cases with ⟨-, rfl⟩ | ⟨-, start, -, processed⟩
+    · exact baseSized
+    · exact baseSized.of_processSlots processed
+  refine le_trans ?_ (size_slotCommitteeMembers_le_share pq sized arrOk)
+  calc members.toList.toFinset.card ≤ arr.toList.toFinset.card :=
+        Finset.card_le_card fun v member => List.mem_toFinset.mpr (Array.mem_toList_iff.mpr
+          (sub v (Std.TreeSet.mem_toList.mp (List.mem_toFinset.mp member))))
+    _ ≤ arr.toList.length := List.toFinset_card_le _
+    _ = arr.size := Array.length_toList
+
+/-- On mainnet that share is 256. -/
+theorem mainnet_slotShare : (Config.mainnet.CORE_SIZE.toNat + Config.mainnet.ORBIT_SIZE.toNat +
+    (Preset.mainnet.SLOTS_PER_EPOCH.toNat - 1)) / Preset.mainnet.SLOTS_PER_EPOCH.toNat = 256 := by
+  decide
+
+/-- The held block states of a reachable store keep their sets within the sizes when the anchor
+does: each follows from the anchor by a run (`Run.attestingSetsSized`). -/
+theorem Store.Reachable.attestingSetsSized_of_blockState {checks : SignatureChecks}
+    {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
+    (reachable : Store.Reachable config anchorState anchorBlock store)
+    (imported : store.BlockStatesFromParents config (· = checks) anchorState anchorBlock)
+    (early : ∀ next ∈ config.nextFork fork, ∀ ⦃root : Root⦄ ⦃state : BeaconState preset fork⦄,
+      store.blockStates[root]? = some state →
+      state.slot.toNat < next.2.toNat * preset.SLOTS_PER_EPOCH.toNat)
+    (anchorSized : AttestingSetsSized config anchorState)
+    ⦃root : Root⦄ ⦃state : BeaconState preset fork⦄ (held : store.blockStates[root]? = some state) :
+    AttestingSetsSized config state :=
+  (reachable.nonempty_run_of_blockState imported early held).some.attestingSetsSized anchorSized
 
 end EthLib.Consensus
