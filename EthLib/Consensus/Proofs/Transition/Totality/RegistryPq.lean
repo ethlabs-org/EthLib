@@ -217,10 +217,10 @@ theorem AttestingSetsActive.of_processRegistryUpdates {config : Config}
           simp only [getCurrentEpoch, one.2.2.1]
         exact two.2.2.2 i u epoch read still (by rw [epochs]; exact before)⟩)
     (fun _ _ _ ok => updateRegistryEntryElectra_keepsActive pq ok) pass
-  obtain ⟨sets, forks, slot, stays⟩ := kept
+  obtain ⟨sets, -, slot, stays⟩ := kept
   have same : ∀ epoch, getAttestingSet after pq epoch = getAttestingSet state pq epoch := by
     intro epoch
-    simp only [getAttestingSet, sets, forks]
+    simp only [getAttestingSet, sets]
   intro pq' epoch attestingSet read index member validator located
   have read' : getAttestingSet state pq epoch = .ok attestingSet := by
     rw [← same]; exact read

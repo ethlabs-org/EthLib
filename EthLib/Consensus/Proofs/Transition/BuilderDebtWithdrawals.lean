@@ -257,6 +257,46 @@ private theorem getBuildersSweepWithdrawals_withdrawnFrom_le {gloas : .glamsterd
 
 /-! ## What the expected withdrawals take from a builder -/
 
+/-- The loop of the queued builder withdrawals stops before the end of the queue only at the
+limit of the payload. -/
+private theorem getBuilderWithdrawals_loop_short {prior : Array Withdrawal} {limit : UInt64} :
+    ∀ (queue : List BuilderPendingWithdrawal) (withdrawals : Array Withdrawal)
+      (next : WithdrawalIndex) (processed : Nat)
+      {result : Array Withdrawal × WithdrawalIndex × Nat},
+    getBuilderWithdrawals.loop prior limit queue withdrawals next processed = .ok result →
+    result.2.2 < processed + queue.length → limit.toNat ≤ prior.size + result.1.size
+  | [], _, _, _, _, computed, short => by
+    simp only [getBuilderWithdrawals.loop, pure, Except.pure, Except.ok.injEq] at computed
+    subst computed
+    simp at short
+  | _ :: rest, withdrawals, _, processed, _, computed, short => by
+    simp only [getBuilderWithdrawals.loop] at computed
+    split at computed
+    · simp only [pure, Except.pure, Except.ok.injEq] at computed
+      subst computed
+      assumption
+    · simp only [bind_ok_iff, liftAccessor_ok] at computed
+      obtain ⟨_, _, rest'⟩ := computed
+      exact getBuilderWithdrawals_loop_short rest _ _ _ rest' (by simp at short; omega)
+
+/-- The loop of the sweep of builders adds nothing once the withdrawals reach the limit. -/
+private theorem getBuildersSweepWithdrawals_loop_full {gloas : .glamsterdam ≤ fork}
+    {prior : Array Withdrawal} {epoch : Epoch} {count : Nat} {limit : UInt64} :
+    ∀ (visits : Nat) (withdrawals : Array Withdrawal) (next : WithdrawalIndex)
+      (index : BuilderIndex) (processed : Nat) {result : Array Withdrawal × WithdrawalIndex × Nat},
+    limit.toNat ≤ prior.size + withdrawals.size →
+    getBuildersSweepWithdrawals.loop state gloas prior epoch count limit visits withdrawals next
+      index processed = .ok result → result.1 = withdrawals
+  | 0, _, _, _, _, _, _, computed => by
+    simp only [getBuildersSweepWithdrawals.loop, pure, Except.pure, Except.ok.injEq] at computed
+    subst computed
+    rfl
+  | _ + 1, _, _, _, _, _, full, computed => by
+    simp only [getBuildersSweepWithdrawals.loop, full, ↓reduceIte, pure, Except.pure,
+      Except.ok.injEq] at computed
+    subst computed
+    rfl
+
 /-- From Gloas, what the expected withdrawals take from a builder of the registry.
 
 Before the sweep of builders, they take what it owes in the queued withdrawals that are read.
@@ -277,7 +317,10 @@ private theorem getExpectedWithdrawals_builder (gloas : .glamsterdam ≤ fork)
         owedBy index ((state.builderPendingWithdrawals gloas).data.toList.take
           expected.processedBuilderWithdrawalsCount.toNat) ∧
       withdrawnFrom expected.withdrawals (convertBuilderIndexToValidatorIndex index) =
-        withdrawnFrom (before ++ swept) (convertBuilderIndexToValidatorIndex index) := by
+        withdrawnFrom (before ++ swept) (convertBuilderIndexToValidatorIndex index) ∧
+      -- The sweep of builders runs only once every queued builder withdrawal is read.
+      (expected.processedBuilderWithdrawalsCount.toNat <
+        (state.builderPendingWithdrawals gloas).data.toList.length → swept = #[]) := by
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) gloas
   obtain ⟨builders, partials, swept, sweep, _, index2, index3, _, builderCount, _, sweptCount, _,
     whole, counted, buildersOk, -, partialsOk, -, sweptOk, -, sweepOk⟩ :=
@@ -285,7 +328,7 @@ private theorem getExpectedWithdrawals_builder (gloas : .glamsterdam ≤ fork)
   replace buildersOk := buildersOk gloas
   replace partialsOk := partialsOk electra
   replace sweptOk := sweptOk gloas
-  refine ⟨builders ++ partials, swept, index2, index3, sweptCount, sweptOk, ?_, ?_⟩
+  refine ⟨builders ++ partials, swept, index2, index3, sweptCount, sweptOk, ?_, ?_, ?_⟩
   · -- The queued builder withdrawals come first.
     --
     -- They pay what the builder owes in those that are read.
@@ -323,6 +366,20 @@ private theorem getExpectedWithdrawals_builder (gloas : .glamsterdam ≤ fork)
         ne_convertBuilderIndexToValidatorIndex_of_lt
           (by have := registry withdrawal listed; omega) index
     rw [whole, withdrawnFrom_append, none, Nat.add_zero]
+  · -- The queued builder withdrawals stop early only at the limit, where the sweep adds nothing.
+    intro short
+    rw [counted] at short
+    unfold getBuilderWithdrawals at buildersOk
+    simp only [bind_ok_iff, ensure_ok_iff] at buildersOk
+    obtain ⟨limit, limitOk, _, _, loopOk⟩ := buildersOk
+    have full := getBuilderWithdrawals_loop_short _ _ _ _ loopOk (by simpa using short)
+    unfold getBuildersSweepWithdrawals at sweptOk
+    simp only [bind_ok_iff, ensure_ok_iff] at sweptOk
+    obtain ⟨limit', limitOk', _, _, sweepLoop⟩ := sweptOk
+    rw [limitOk, Except.ok.injEq] at limitOk'
+    subst limitOk'
+    exact getBuildersSweepWithdrawals_loop_full _ _ _ _ _
+      (by simp only [Array.size_append, Array.size_empty] at full ⊢; omega) sweepLoop
 
 /-! ## What the step keeps -/
 
@@ -413,7 +470,19 @@ theorem BuilderDebtSettled.processWithdrawals {gloas : .glamsterdam ≤ fork}
     unfold pendingBuilderTotal
     rw [payments, queue]
     omega
-  refine ⟨fun index => ?_, fun index builder found exited => ?_, fun position later => ?_⟩
+  refine ⟨fun index => ?_, fun index builder found exited => ?_, fun position later => ?_,
+    fun early index builder found exited => ?_⟩
+  rotate_left 3
+  · -- Before PQ, a builder that has started exiting owed nothing, and the step adds nothing.
+    have epoch := epochs index.toNat
+    rw [found] at epoch
+    cases read : (state.builders gloas).data[index.toNat]? with
+    | none => rw [read] at epoch; cases epoch
+    | some old =>
+      rw [read, Option.map_some, Option.map_some, Option.some.injEq] at epoch
+      have := holds.exitedClearBeforePq early index old read (epoch ▸ exited)
+      have := total index
+      omega
   · have before := total index
     cases read : (state.builders gloas).data[index.toNat]? with
     | none =>
@@ -439,7 +508,7 @@ theorem BuilderDebtSettled.processWithdrawals {gloas : .glamsterdam ≤ fork}
       by_cases far : builder.withdrawableEpoch = FAR_FUTURE_EPOCH
       · -- A builder that has not started to exit withdraws only what it owes.
         have found : getBuilder state gloas index = .ok builder := by simp [getBuilder, read]
-        obtain ⟨prior, swept, _, _, _, sweptOk, owed, whole⟩ :=
+        obtain ⟨prior, swept, _, _, _, sweptOk, owed, whole, -⟩ :=
           getExpectedWithdrawals_builder gloas holds validatorsFit buildersFit expectedOk member
         -- A builder that has not started to exit is then not yet withdrawable.
         have none := getBuildersSweepWithdrawals_withdrawnFrom_zero sweptOk buildersFit found far
@@ -448,9 +517,24 @@ theorem BuilderDebtSettled.processWithdrawals {gloas : .glamsterdam ≤ fork}
         have covered := holds.covered index
         simp only [builderBalance, read] at covered
         omega
-      · -- A builder that has started to exit owes nothing.
-        have := holds.exitedClear index builder read far
-        omega
+      · -- A builder that has started to exit owes nothing in pending payments.
+        have clear := holds.exitedClear index builder read far
+        obtain ⟨prior, swept, _, _, _, -, owed, whole, short⟩ :=
+          getExpectedWithdrawals_builder gloas holds validatorsFit buildersFit expectedOk member
+        have covered := holds.covered index
+        simp only [builderBalance, read] at covered
+        have before := total index
+        by_cases unread : expected.processedBuilderWithdrawalsCount.toNat <
+            (state.builderPendingWithdrawals gloas).data.toList.length
+        · -- The queue is not read to its end, so the sweep pays nothing.
+          rw [whole, short unread, Array.append_empty, owed]
+          omega
+        · -- The whole queue is read, so the builder owes only its pending payments, which are none.
+          rw [List.take_of_length_le (Nat.le_of_not_lt unread)] at before
+          have parts : pendingBuilderTotal state gloas index =
+              owedBy index (state.builderPendingWithdrawals gloas).data.toList +
+                paymentsOwed state gloas index := rfl
+          omega
   · -- The exit epoch of each builder is kept.
     have epoch := epochs index.toNat
     rw [found] at epoch
@@ -459,8 +543,8 @@ theorem BuilderDebtSettled.processWithdrawals {gloas : .glamsterdam ≤ fork}
     | some old =>
       rw [read, Option.map_some, Option.map_some, Option.some.injEq] at epoch
       have := holds.exitedClear index old read (epoch ▸ exited)
-      have := total index
-      omega
+      simp only [paymentsOwed, payments]
+      exact this
   · rw [slot] at later
     simpa only [paymentAt, payments] using holds.laterEmpty position later
 
@@ -493,7 +577,7 @@ theorem BuilderDebtSettled.withdrawnFrom_le {gloas : .glamsterdam ≤ fork}
   have found : getBuilder state gloas index = .ok builder := by simp [getBuilder, read]
   have balance : builderBalance state gloas index = builder.balance.toNat := by
     simp [builderBalance, read]
-  obtain ⟨before, swept, _, _, _, sweptOk, prior, total⟩ :=
+  obtain ⟨before, swept, _, _, _, sweptOk, prior, total, -⟩ :=
     getExpectedWithdrawals_builder gloas holds validatorsFit buildersFit expectedOk member
   rw [total, balance]
   refine getBuildersSweepWithdrawals_withdrawnFrom_le sweptOk buildersFit found ?_

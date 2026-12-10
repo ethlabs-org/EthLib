@@ -26,7 +26,6 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 theorem Run.compounding_of_exit_assigned {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
     (caps : CapOrder preset)
-    (slots : .pq ≤ y.fork → preset.SLOTS_PER_EPOCH ≠ 1)
     (registered : .pq ≤ y.fork → ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
       RegisteredValidatorsEligible x.state heze)
     (i : Nat) (v : Validator)
@@ -35,16 +34,16 @@ theorem Run.compounding_of_exit_assigned {x y : ForkedBeaconState preset}
     ∃ w, y.state.validators.data[i]? = some w ∧
       (hasCompoundingWithdrawalCredential w = true →
         hasCompoundingWithdrawalCredential v = true) := by
-  have kept := (CapStep.run run caps slots registered).1
+  have kept := (CapStep.run run caps registered).1
   obtain ⟨w, read, _⟩ := kept.monotone i v found
   exact ⟨w, read, (kept.frozen i v w found read assigned).2⟩
 
 /-- Each validator reached from genesis has an effective balance at most its bound. -/
 theorem Run.effectiveBalance_le_capBoundAt {g x : ForkedBeaconState preset}
     (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset) (slots : .pq ≤ x.fork → preset.SLOTS_PER_EPOCH ≠ 1) :
+    (caps : CapOrder preset) :
     ∀ v ∈ x.state.validators.data, v.effectiveBalance ≤ capBoundAt preset x.fork v :=
-  (CapStep.run_of_genesis run genesis caps slots).1.capped
+  (CapStep.run_kept run caps).1
     (fun v member => UInt64.le_trans (genesis.effectiveBalance_capped v member)
       (withdrawalMaxEffectiveBalance_le_capBoundAt v))
 
@@ -53,9 +52,9 @@ theorem Run.effectiveBalance_le_capBoundAt {g x : ForkedBeaconState preset}
 The preset caps are assumed in order (`CapOrder`). -/
 theorem Run.effectiveBalance_capped {g x : ForkedBeaconState preset}
     (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset) (slots : .pq ≤ x.fork → preset.SLOTS_PER_EPOCH ≠ 1) :
+    (caps : CapOrder preset) :
     ∀ v ∈ x.state.validators.data, v.effectiveBalance ≤ capMaxAt preset x.fork :=
-  fun v member => UInt64.le_trans (run.effectiveBalance_le_capBoundAt genesis caps slots v member)
+  fun v member => UInt64.le_trans (run.effectiveBalance_le_capBoundAt genesis caps v member)
     (capBoundAt_le_capMaxAt caps x.fork v)
 
 /-- Before PQ, each validator reached from genesis has an effective balance at most its cap. -/
@@ -65,21 +64,17 @@ theorem Run.effectiveBalance_capped_of_lt_pq {g x : ForkedBeaconState preset}
     ∀ v ∈ x.state.validators.data,
       v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset x.fork v :=
   fun v member => capBoundAt_of_lt_pq early v ▸
-    run.effectiveBalance_le_capBoundAt genesis caps
-      (fun pq => absurd pq (Nat.not_le_of_lt early)) v member
+    run.effectiveBalance_le_capBoundAt genesis caps v member
 
 /-- An existing validator's bound cannot decrease along a run, across the PQ upgrade too. -/
 theorem Run.validatorCap_mono {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
     (caps : CapOrder preset)
-    (slots : .pq ≤ y.fork → preset.SLOTS_PER_EPOCH ≠ 1)
-    (registered : .pq ≤ y.fork → ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
-      RegisteredValidatorsEligible x.state heze)
     (i : Nat) (v : Validator)
     (found : x.state.validators.data[i]? = some v) :
     ∃ w, y.state.validators.data[i]? = some w ∧
       capBoundAt preset x.fork v ≤ capBoundAt preset y.fork w :=
-  (CapStep.run run caps slots registered).1.monotone i v found
+  (CapStep.run_kept run caps).2 i v found
 
 /-- The bound at an existing index cannot decrease during an epoch. -/
 theorem processEpoch_validatorCap_mono {f : Fork} {s t : BeaconState preset f}
