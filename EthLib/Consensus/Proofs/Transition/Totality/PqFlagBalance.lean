@@ -11,12 +11,14 @@ namespace EthLib.Consensus
 
 open Base Models
 
-/-- At a cached PQ epoch end, each flag's previous signers can exceed current active stake by
-`slack` Gwei (r1025a). This is a scenario assumption, not an exit-queue invariant. -/
+/-- At a cached PQ epoch end, previous signers can outweigh current active stake by `slack` Gwei.
+
+This applies per flag and is a scenario assumption (r1025a). -/
 def PreviousActiveWithin (config : Config) (state : BeaconState preset fork) (slack : Nat) : Prop :=
   ∀ (altair : .altair ≤ fork) (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) {indices p t},
     getUnslashedParticipatingIndices state altair flag.val.toUInt64 (getPreviousEpoch state) =
-      .ok indices → getTotalBalance state indices = .ok p → getBaseRewardTotal config state = .ok t →
+      .ok indices → getTotalBalance state indices = .ok p →
+      getBaseRewardTotal config state = .ok t →
       p.toNat ≤ t.toNat + slack
 
 /-- PQ `get_flag_index_deltas` (6a1619b43) divides by the stake of the previous attesting set.
@@ -24,7 +26,8 @@ def PreviousActiveWithin (config : Config) (state : BeaconState preset fork) (sl
 Every signer is in that set, and both totals apply the same one-increment floor. -/
 theorem participating_le_flagRewardBalance {state : BeaconState preset fork} (pq : .pq ≤ fork)
     {altair : .altair ≤ fork} {flag : UInt64} {indices : List ValidatorIndex} {p d : Gwei}
-    (listed : getUnslashedParticipatingIndices state altair flag (getPreviousEpoch state) = .ok indices)
+    (listed :
+      getUnslashedParticipatingIndices state altair flag (getPreviousEpoch state) = .ok indices)
     (weighed : getTotalBalance state indices = .ok p) (denom : flagRewardBalance state = .ok d) :
     p ≤ d := by
   simp only [flagRewardBalance, ite_eq_left pq, bind_ok_iff] at denom
@@ -52,6 +55,7 @@ theorem flagNumerator_le_pqEpochEnd_mainnet {total increments weight participant
 /-- Bound the participating increments times the current rate before applying weights or scale.
 
 `current` bounds the active increments at that rate by the square-root envelope.
+
 Only the excess increments use the rate at the 13 ETH floor. -/
 theorem previousBase_le_pqEpochEnd_mainnet {p t per : Nat}
     (previous : p ≤ t + 19456 * 10 ^ 9) (current : t / 10 ^ 9 * per ≤ 24296004096)
@@ -64,6 +68,7 @@ theorem previousBase_le_pqEpochEnd_mainnet {p t per : Nat}
 /-- Budget the ordinary and scaled-orbit flag sum with the previous signers' excess included.
 
 Each of the three flags satisfies the same bound on its base reward sum.
+
 Rounding individual rewards down cannot increase the sum. -/
 theorem scaledOrbitRoot_le_pqEpochEnd_mainnet {source target head scale : Nat}
     (hs : source ≤ 35217026560) (ht : target ≤ 35217026560) (hh : head ≤ 35217026560) :

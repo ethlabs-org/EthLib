@@ -17,6 +17,7 @@ From PQ, `processRewardsAndPenalties` scales the flag deltas of the previous orb
 Here `C = orbitCandidateCount` and `K = len(orbit)`.
 
 PQ `get_flag_index_deltas` (6a1619b43) gives both reward and penalty at most `b * w / 64`.
+
 Only before PQ does the reward bound need a comparison with the current active set.
 
 `OrbitScaleFit` names what the scaling then needs: `K ≤ C`, `C < 2^26` and `C ≤ scale * K`.
@@ -141,14 +142,17 @@ theorem getFlagIndexDeltas_le_of_measured {config : Config} {state : BeaconState
     {flag : Fin PARTICIPATION_FLAG_WEIGHTS.length} {rewards penalties : Array Gwei}
     (computed : getFlagIndexDeltas config state altair flag = .ok (rewards, penalties))
     (j : Nat) (inside : j < state.validators.data.size) :
-    (rewards.getD j 0).toNat * WEIGHT_DENOMINATOR.toNat ≤ bound * (participationFlagWeight fork flag).toNat ∧
-    (penalties.getD j 0).toNat * WEIGHT_DENOMINATOR.toNat ≤ bound * (participationFlagWeight fork flag).toNat := by
+    (rewards.getD j 0).toNat * WEIGHT_DENOMINATOR.toNat ≤
+        bound * (participationFlagWeight fork flag).toNat ∧
+      (penalties.getD j 0).toNat * WEIGHT_DENOMINATOR.toNat ≤
+        bound * (participationFlagWeight fork flag).toNat := by
   obtain ⟨indices, p, n, _, listed, weighed, active, based, entries⟩ :=
     getFlagIndexDeltas_getD within.indexable computed
   have share : p ≤ n := by
     by_cases pq : .pq ≤ fork
     · exact participating_le_flagRewardBalance pq listed weighed active
-    · exact measured (Nat.lt_of_not_le pq) flag listed weighed (by simpa [flagRewardBalance, pq] using active)
+    · exact measured (Nat.lt_of_not_le pq) flag listed weighed
+        (by simpa [flagRewardBalance, pq] using active)
   obtain ⟨eligible, _, no, yes⟩ := entries j inside
   cases eligible
   · obtain ⟨hr, hp⟩ := no rfl
