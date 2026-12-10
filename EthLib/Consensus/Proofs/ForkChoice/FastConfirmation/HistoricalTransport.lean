@@ -26,7 +26,7 @@ namespace EthLib.Consensus
 
 open Base Uint64 Models
 
-variable {preset : Preset} {fork : Fork}
+variable {preset : Preset} {fork : Fork} {config : Config}
 
 /-- A successful checked predecessor has the original slot as its checked successor. -/
 private theorem addChecked_one_of_subChecked {a b : Slot}
@@ -40,7 +40,7 @@ private theorem addChecked_one_of_subChecked {a b : Slot}
 
 /-- Each model voter is a registry index that is active, and attests from PQ. -/
 private theorem activeAtFork_of_mem_voters {state : BeaconState preset fork} {i : ℕ}
-    (member : i ∈ Store.voters state) :
+    (within : state.RegistryWithinLimit) (member : i ∈ Store.voters state) :
     i < state.validators.data.size ∧ ∃ validator,
       state.validators.data[i]? = some validator ∧
         isAttestingAtFork state i.toUInt64 validator (getCurrentEpoch state) = true := by
@@ -52,7 +52,8 @@ private theorem activeAtFork_of_mem_voters {state : BeaconState preset fork} {i 
   | some validator =>
     simp only [atIndex, Bool.and_eq_true] at countsOk
     obtain ⟨attesting, -⟩ := countsOk
-    exact ⟨lt, validator, rfl, attesting⟩
+    have small : i < 2 ^ 64 := Nat.lt_of_lt_of_le lt within.indexable
+    exact ⟨lt, validator, rfl, listActiveAt_eq lt small ▸ attesting⟩
 
 /-- A validator that the committee weight keeps is among the active indices of the epoch.
 
@@ -61,18 +62,20 @@ private theorem mem_getActiveValidatorIndices_of_attestsIn {state : BeaconState 
     {index : ValidatorIndex} {epoch : Epoch} (kept : attestsIn state index epoch = .ok true) :
     index ∈ getActiveValidatorIndices state epoch := by
   by_cases pq : Fork.pq ≤ fork
-  · rw [mem_getActiveValidatorIndices_pq pq]
-    cases record : getAttesterRecord? state pq index with
-    | none => simp [attestsIn, pq, record, pure, Except.pure] at kept
-    | some _ =>
-      cases found : validatorAt state index with
-      | error _ => simp [attestsIn, pq, record, found, bind, Except.bind] at kept
-      | ok _ =>
-        simpa [attestsIn, pq, record, found, bind, Except.bind, pure, Except.pure] using kept
+  · -- From PQ the test reads the checked active indices, and finds the index there.
+    cases indicesOk : getActiveValidatorIndicesChecked state epoch with
+    | error _ =>
+      simp [attestsIn, pq, isAttestingValidator, indicesOk, Except.mapError, bind,
+        Except.bind] at kept
+    | ok indices =>
+      simp only [attestsIn, pq, ↓reduceIte, isAttestingValidator, indicesOk, Except.mapError,
+        bind, Except.bind, pure, Except.pure, Except.ok.injEq, List.contains_iff_mem] at kept
+      rw [← getActiveValidatorIndicesChecked_ok indicesOk]
+      exact kept
   · cases found : validatorAt state index with
     | error _ => simp [attestsIn, pq, found, bind, Except.bind] at kept
     | ok validator =>
-      simp only [attestsIn, pq, ↓reduceDIte, found, bind, Except.bind, pure, Except.pure,
+      simp only [attestsIn, pq, ↓reduceIte, found, bind, Except.bind, pure, Except.pure,
         Except.ok.injEq] at kept
       exact mem_getActiveValidatorIndices_of_attesting (validatorAt_ok_iff.mp found)
         (by rw [isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)]; simpa using kept)
@@ -81,28 +84,25 @@ private theorem mem_getActiveValidatorIndices_of_attestsIn {state : BeaconState 
 private theorem committeeWeightOf_exists {state : BeaconState preset fork}
     {participants : Std.TreeSet ValidatorIndex} {total : Gwei}
     (read : getTotalActiveBalance state = .ok total)
-    -- Each member read must name a validator.
+    -- Before PQ each member read must name a validator.
     --
-    -- From PQ only a member with an attester record is read.
-    (inside : ∀ v ∈ participants, (∀ pq : .pq ≤ fork, (getAttesterRecord? state pq v).isSome) →
-      ∃ validator, validatorAt state v = .ok validator) :
+    -- From PQ the test reads the active indices, which the total read.
+    (inside : fork < .pq → ∀ v ∈ participants, ∃ validator, validatorAt state v = .ok validator) :
     ∃ result, committeeWeightOf state participants = .ok result := by
   obtain ⟨active, filtered⟩ := filterM_exists_ok
     (test := fun index => attestsIn state index (getCurrentEpoch state))
     (list := participants.toList) (fun v member => by
       have inParticipants := Std.TreeSet.mem_toList.mp member
-      unfold attestsIn
-      split
-      · rename_i pq
-        -- A member without a record is not read; one with a record names a validator.
-        cases record : getAttesterRecord? state pq v with
-        | none => exact ⟨false, rfl⟩
-        | some _ =>
-          obtain ⟨validator, found⟩ := inside v inParticipants fun _ => by simp [record]
-          exact ⟨_, by simp only [found, bind, Except.bind, pure, Except.pure]; rfl⟩
-      · rename_i early
-        obtain ⟨validator, found⟩ := inside v inParticipants fun pq => absurd pq early
-        exact ⟨_, by simp only [found, bind, Except.bind, pure, Except.pure]; rfl⟩)
+      by_cases pq : Fork.pq ≤ fork
+      · cases indicesOk : getActiveValidatorIndicesChecked state (getCurrentEpoch state) with
+        | error _ =>
+          simp [getTotalActiveBalance, indicesOk, bind, Except.bind] at read
+        | ok indices =>
+          exact ⟨_, by simp only [attestsIn, pq, ↓reduceIte, isAttestingValidator, indicesOk,
+            Except.mapError, bind, Except.bind, pure, Except.pure]; rfl⟩
+      · obtain ⟨validator, found⟩ := inside (Nat.lt_of_not_le pq) v inParticipants
+        exact ⟨_, by simp only [attestsIn, pq, ↓reduceIte, found, bind, Except.bind, pure,
+          Except.pure]; rfl⟩)
   obtain ⟨result, resultOk⟩ := getTotalBalance_exists_of_subset
     (indices := active) (getTotalActiveBalance_ok read) (fun v member =>
       mem_getActiveValidatorIndices_of_attestsIn (passes_of_mem_filterM_ok filtered member))
@@ -269,42 +269,63 @@ private theorem registry_of_checkpointPrefix {config : Config} {checks : Signatu
   intro epoch position active
   exact active_registry_of_pendingTail tail receiverRun.grows active
 
+/-- From PQ the fork-choice voters of a balance source read in a store, and so does their total.
+
+From PQ the committee weight counts the window's members among those voters. -/
+public def _root_.EthLib.Consensus.Store.VoterTotalRead (store : Store preset fork) (config : Config)
+    (state : BeaconState preset fork) : Prop :=
+  ∀ pq : .pq ≤ fork, ∃ voters total, store.getForkChoiceIndices config state pq = .ok voters ∧
+    getTotalBalance state voters = .ok total
+
 /-- The maximum succeeds when its arithmetic, committee, registry and total reads succeed. -/
 private theorem maximum_exists_of_total {store : Store preset fork} {head : Root}
     {state : BeaconState preset fork} {first last : Slot}
-    {participants : Std.TreeSet ValidatorIndex} {total : Gwei} {covered : Bool}
-    (coverage : isFullValidatorSetCovered preset first last = .ok covered)
-    (windowOk : store.getCommitteesBetweenSlots head first last = .ok participants)
+    {participants : Std.TreeSet ValidatorIndex} {total : Gwei}
+    -- Before PQ the range's coverage of a whole epoch reads.
+    (coverage : fork < .pq → ∃ covered, isFullValidatorSetCovered preset first last = .ok covered)
+    (windowOk : store.getCommitteesBetweenSlots config head first last = .ok participants)
     (totalOk : getTotalActiveBalance state = .ok total)
-    -- Each member read must name a validator.
-    --
-    -- From PQ only a member with an attester record is read.
-    (inside : ∀ v ∈ participants, (∀ pq : .pq ≤ fork, (getAttesterRecord? state pq v).isSome) →
-      ∃ validator, validatorAt state v = .ok validator) :
-    ∃ maximum, store.computeCommitteeWeightBetweenSlots head state first last = .ok maximum := by
+    -- Before PQ each member read must name a validator.
+    (inside : fork < .pq → ∀ v ∈ participants, ∃ validator, validatorAt state v = .ok validator)
+    -- From PQ the voters of the balance source and their total read.
+    (voters : store.VoterTotalRead config state) :
+    ∃ maximum, store.computeCommitteeWeightBetweenSlots config head state first last =
+      .ok maximum := by
   by_cases empty : last < first
   · exact ⟨0, Store.computeCommitteeWeightBetweenSlots_of_gt empty⟩
+  by_cases pq : Fork.pq ≤ fork
+  · -- From PQ the window's members among the voters weigh a part of the voters' total.
+    obtain ⟨indices, all, indicesOk, allOk⟩ := voters pq
+    obtain ⟨result, resultOk⟩ := getTotalBalance_exists_of_subset
+      (indices := participants.toList.filter (indices.contains ·)) allOk
+      (fun v member => by simpa using (List.mem_filter.mp member).2)
+    exact ⟨result, by
+      simp only [Store.computeCommitteeWeightBetweenSlots, Store.computeCommitteeWeightAndMembers,
+        empty, ↓reduceIte, pq, ↓reduceDIte, windowOk, indicesOk, resultOk, Except.mapError, bind,
+        Except.bind, pure, Except.pure]⟩
+  obtain ⟨covered, coverageOk⟩ := coverage (Nat.lt_of_not_le pq)
   cases covered
   · obtain ⟨result, resultOk⟩ := committeeWeightOf_exists totalOk inside
     exact ⟨result, by
       simp only [Store.computeCommitteeWeightBetweenSlots, Store.computeCommitteeWeightAndMembers,
-        empty, ↓reduceIte, coverage, bind, Except.bind, Bool.false_eq_true, windowOk,
-        resultOk, pure, Except.pure]⟩
+        empty, ↓reduceIte, pq, ↓reduceDIte, coverageOk, bind, Except.bind, Bool.false_eq_true,
+        windowOk, resultOk, pure, Except.pure]⟩
   · exact ⟨total, by
-      rw [Store.computeCommitteeWeightBetweenSlots_of_covered coverage]
+      rw [Store.computeCommitteeWeightBetweenSlots_of_covered (Nat.lt_of_not_le pq) coverageOk]
       rw [totalOk]; rfl⟩
 
 /-- A nonempty maximum supplies first-slot arithmetic for another range with the same start. -/
 private theorem coverage_exists_of_maximum {store : Store preset fork} {head : Root}
     {state : BeaconState preset fork} {first last otherLast afterOther : Slot} {maximum : Gwei}
-    (nonempty : first ≤ last)
-    (read : store.computeCommitteeWeightBetweenSlots head state first last = .ok maximum)
+    (before : fork < .pq) (nonempty : first ≤ last)
+    (read : store.computeCommitteeWeightBetweenSlots config head state first last = .ok maximum)
     (afterOk : addChecked otherLast 1 = .ok afterOther) :
     ∃ covered, isFullValidatorSetCovered preset first otherLast = .ok covered := by
   have notEmpty : ¬last < first := UInt64.not_lt.mpr nonempty
   simp only [Store.computeCommitteeWeightBetweenSlots, bind_ok_iff] at read
   obtain ⟨result, read, -⟩ := read
-  simp only [Store.computeCommitteeWeightAndMembers, notEmpty, ↓reduceIte,
+  have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
+  simp only [Store.computeCommitteeWeightAndMembers, notEmpty, ↓reduceIte, notPq, ↓reduceDIte,
     bind_ok_iff] at read
   obtain ⟨covered, coverage, -⟩ := read
   simp only [isFullValidatorSetCovered, bind_ok_iff, mapError_ok_iff] at coverage
@@ -315,39 +336,57 @@ private theorem coverage_exists_of_maximum {store : Store preset fork} {head : R
 
 /-- A window weight read with one balance source also succeeds with another.
 
-The other source's total active balance must succeed.
+Before PQ the other source's total active balance must succeed. When the window covers no whole
+epoch, each member must name a validator in the other source.
 
-When the window covers no whole epoch, each member must have a record in the other source. -/
+From PQ the other source's fork-choice voters and their total must read instead. -/
 public theorem Store.computeCommitteeWeightBetweenSlots_exists_of_read
     {store : Store preset fork} {head : Root} {state other : BeaconState preset fork}
     {first last : Slot} {maximum total : Gwei}
-    (read : store.computeCommitteeWeightBetweenSlots head state first last = .ok maximum)
+    (read : store.computeCommitteeWeightBetweenSlots config head state first last = .ok maximum)
     (totalOk : getTotalActiveBalance other = .ok total)
     (inside : isFullValidatorSetCovered preset first last = .ok false →
-      ∀ participants, store.getCommitteesBetweenSlots head first last = .ok participants →
-      ∀ v ∈ participants, ∃ validator, validatorAt other v = .ok validator) :
-    ∃ result, store.computeCommitteeWeightBetweenSlots head other first last = .ok result := by
+      ∀ participants, store.getCommitteesBetweenSlots config head first last = .ok participants →
+      ∀ v ∈ participants, ∃ validator, validatorAt other v = .ok validator)
+    (voters : store.VoterTotalRead config other) :
+    ∃ result, store.computeCommitteeWeightBetweenSlots config head other first last =
+      .ok result := by
   by_cases empty : last < first
   · exact ⟨0, Store.computeCommitteeWeightBetweenSlots_of_gt empty⟩
   simp only [Store.computeCommitteeWeightBetweenSlots, bind_ok_iff] at read
   obtain ⟨result, read, -⟩ := read
-  simp only [Store.computeCommitteeWeightAndMembers, empty, ↓reduceIte, bind_ok_iff] at read
+  by_cases pq : Fork.pq ≤ fork
+  · -- From PQ the read gives the window, and the other source's voters weigh it.
+    simp only [Store.computeCommitteeWeightAndMembers, empty, ↓reduceIte, pq, ↓reduceDIte,
+      bind_ok_iff] at read
+    obtain ⟨participants, windowOk, -⟩ := read
+    exact maximum_exists_of_total (fun before => absurd pq (Nat.not_le_of_lt before)) windowOk
+      totalOk (fun before => absurd pq (Nat.not_le_of_lt before)) voters
+  have before := Nat.lt_of_not_le pq
+  simp only [Store.computeCommitteeWeightAndMembers, empty, ↓reduceIte, pq, ↓reduceDIte,
+    bind_ok_iff] at read
   obtain ⟨covered, coverage, rest⟩ := read
   cases covered
   · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok_iff] at rest
     obtain ⟨participants, windowOk, -⟩ := rest
-    exact maximum_exists_of_total coverage windowOk totalOk
-      fun v member _ => inside coverage participants windowOk v member
+    exact maximum_exists_of_total (fun _ => ⟨false, coverage⟩) windowOk totalOk
+      (fun _ v member => inside coverage participants windowOk v member) voters
   · exact ⟨total, by
-      rw [Store.computeCommitteeWeightBetweenSlots_of_covered coverage, totalOk]; rfl⟩
+      rw [Store.computeCommitteeWeightBetweenSlots_of_covered before coverage, totalOk]; rfl⟩
 
-/-- Every member of a successful slot committee is active at that slot in the head state. -/
+/-- Before PQ every member of a successful slot committee is active at that slot in the head state.
+
+From PQ the committees come from the slot's shuffling source instead. -/
 private theorem active_of_slotCommittee {store : Store preset fork} {head : Root} {slot : Slot}
     {state : BeaconState preset fork} {members : Std.TreeSet ValidatorIndex}
-    (within : state.RegistryWithinLimit) (held : store.blockState head = .ok state)
-    (read : store.getSlotCommittee head slot = .ok members) :
+    (before : fork < .pq) (within : state.RegistryWithinLimit)
+    (held : store.blockState head = .ok state)
+    (read : store.getSlotCommittee config head slot = .ok members) :
     ∀ v ∈ members, isActiveAt state (computeEpochAtSlot preset slot) v.toNat = true := by
-  simp only [Store.getSlotCommittee, held, bind, Except.bind] at read
+  have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
+  simp only [Store.getSlotCommittee, notPq, ↓reduceIte, held, bind, Except.bind] at read
+  split at read
+  · cases read
   apply foldlM_ok_invariant
     (fun set => ∀ v ∈ set, isActiveAt state (computeEpochAtSlot preset slot) v.toNat = true)
     (fun set index next old step => ?_) (by simp) read
@@ -362,11 +401,12 @@ private theorem active_of_slotCommittee {store : Store preset fork} {head : Root
     exact isActiveAt_eq_true_iff.mpr
       ⟨validator, found, isActiveValidator_of_isAttestingAtFork found active⟩
 
-/-- A window member is active in the held head state at the epoch of one of the window's slots. -/
+/-- Before PQ a window member is active in the held head state at the epoch of one of the window's
+slots. -/
 public theorem active_at_slot_of_committeeWindow {store : Store preset fork} {head : Root}
     {first last : Slot} {state : BeaconState preset fork} {members : Std.TreeSet ValidatorIndex}
-    (within : state.RegistryWithinLimit) (held : store.blockState head = .ok state)
-    (read : store.getCommitteesBetweenSlots head first last = .ok members) :
+    (before : fork < .pq) (within : state.RegistryWithinLimit) (held : store.blockState head = .ok state)
+    (read : store.getCommitteesBetweenSlots config head first last = .ok members) :
     ∀ v ∈ members, ∃ slot, first ≤ slot ∧ slot ≤ last ∧
       isActiveAt state (computeEpochAtSlot preset slot) v.toNat = true := by
   simp only [Store.getCommitteesBetweenSlots, bind_ok_iff, mapError_ok_iff] at read
@@ -376,16 +416,16 @@ public theorem active_at_slot_of_committeeWindow {store : Store preset fork} {he
     empty | ⟨offset, range, set, read, inside⟩
   · simp at empty
   · obtain ⟨low, high⟩ := (exists_offset_eq_iff afterOk).mp ⟨offset, range, rfl⟩
-    exact ⟨_, low, high, active_of_slotCommittee within held read v inside⟩
+    exact ⟨_, low, high, active_of_slotCommittee before within held read v inside⟩
 
-/-- A window member is active at a queried epoch of the held head state. -/
+/-- Before PQ a window member is active at a queried epoch of the held head state. -/
 private theorem active_of_committeeWindow {store : Store preset fork} {head : Root}
     {first last : Slot} {state : BeaconState preset fork} {members : Std.TreeSet ValidatorIndex}
-    (within : state.RegistryWithinLimit) (held : store.blockState head = .ok state)
-    (read : store.getCommitteesBetweenSlots head first last = .ok members) :
+    (before : fork < .pq) (within : state.RegistryWithinLimit) (held : store.blockState head = .ok state)
+    (read : store.getCommitteesBetweenSlots config head first last = .ok members) :
     ∀ v ∈ members, ∃ epoch, isActiveAt state epoch v.toNat = true := by
   intro v member
-  obtain ⟨_, -, -, active⟩ := active_at_slot_of_committeeWindow within held read v member
+  obtain ⟨_, -, -, active⟩ := active_at_slot_of_committeeWindow before within held read v member
   exact ⟨_, active⟩
 
 /-- Lookahead preserves unslashedness without a committee, chain or honest-set premise. -/
@@ -423,7 +463,7 @@ public theorem Store.ForwardReachableWith.previousBlockSlot_le_previousCurrentSl
 
 namespace Models.Network
 
-variable {config : Config} {checks : SignatureChecks} {sources : BlockSources preset fork}
+variable {checks : SignatureChecks} {sources : BlockSources preset fork}
   {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
   {assignment : Assignment preset} {genesisTimeMs : UInt64} {J : Set ValidatorIndex}
   {e : Execution (honestForkChoice config checks sources anchorState anchorBlock assignment
@@ -448,16 +488,16 @@ private theorem mem_window_of_near_vote {store : Store preset fork} {v : Validat
     (epochRead : store.getCurrentStoreEpoch config = .ok epoch)
     (horizon : epoch.toNat ≤ (computeEpochAtSlot preset parent.slot).toNat + 2)
     (firstOk : addChecked parent.slot 1 = .ok first)
-    (window : store.getCommitteesBetweenSlots head.root first finish = .ok members)
+    (window : store.getCommitteesBetweenSlots config head.root first finish = .ok members)
     (origin : store.VoteOrigin config v attestation)
     (voteDescends : store.isAncestor ⟨attestation.data.beaconBlockRoot, .pending⟩
       ⟨parentRoot, .pending⟩ = .ok true)
     (low : first ≤ attestation.data.slot) (high : attestation.data.slot ≤ finish)
     (near : attestation.data.target.epoch.toNat ≤
       (computeEpochAtSlot preset parent.slot).toNat + 1)
-    -- The anchor state keeps the invariant, so from PQ its attester records are unique and
-    -- follow activation.
-    (sound : Invariant anchorState) :
+    -- Interim: from PQ the window reads the slots' shuffling sources, and no lemma yet agrees
+    -- them with the vote's committees across two chains.
+    (before : fork < .pq) :
     v ∈ members := by
   have headLe := reached.forwardReachable.slot_le_of_blockState_of_getCurrentSlot
     (Store.blockState_ok_iff.mp headFound) slotRead
@@ -481,11 +521,8 @@ private theorem mem_window_of_near_vote {store : Store preset fork} {v : Validat
     maxLookahead (by omega) parentFound descends origin
     (voted := ⟨attestation.data.beaconBlockRoot, .pending⟩) rfl voteDescends
     (origin.targetEpoch ▸ near) stored (Store.blockState_ok_iff.mp headFound) (by omega)
-    -- From PQ a state keeps the records from two epochs before its own.
-    --
-    -- The head is at most two epochs past the parent, and the vote is not before the parent.
-    (fun _ => by omega) sound
-  exact Store.mem_getCommitteesBetweenSlots window low high headFound (count ▸ below)
+    (fun pq => absurd pq (Nat.not_le_of_lt before))
+  exact Store.mem_getCommitteesBetweenSlots before window low high headFound (count ▸ below)
     ((kept _ _ rfl).trans committeeOk) member
 
 /-- The head of a store with an ancestor that it descends from has a stored state. -/
@@ -512,9 +549,9 @@ public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store prese
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (newVoters : NewlyActiveVotersInHeadWindow (e := e) parentRoot first last)
-    -- The anchor state keeps the invariant, so from PQ its attester records are unique and
-    -- follow activation.
-    (sound : Invariant anchorState) :
+    -- Interim: from PQ the window reads the slots' shuffling sources, and no lemma yet agrees
+    -- them with the votes' committees across two chains (PQ-FORK).
+    (before : fork < .pq) :
     VotersInHeadWindow (e := e) parentRoot first last := by
   intro w honest k after time parent members v attestation inWindow
   obtain ⟨head, current, first, finish, epoch, headRead, parentFound, descends, slotRead,
@@ -527,7 +564,7 @@ public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store prese
       (computeEpochAtSlot preset parent.slot).toNat + 1
   · exact mem_window_of_near_vote reached anchorSlot minLookahead maxLookahead ring headFound
       parentFound descends slotRead epochRead horizon firstOk window origin voteDescends low high
-      near sound
+      near before
   -- The target is the current epoch, two epochs after the ancestor.
   obtain ⟨slot, slotOk, past⟩ := origin.past
   rw [slotRead, Except.ok.injEq] at slotOk
@@ -565,7 +602,7 @@ public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store prese
     omega
   rcases reached.active_or_newlyActive_of_voteOrigin anchorSlot maxLookahead parentFound descends
       origin voteDescends (by omega) previousNat stored (Store.blockState_ok_iff.mp headFound)
-      (fun _ => headRecent) sound
+      (fun pq => absurd pq (Nat.not_le_of_lt before))
     with active | fresh | fresh
   · -- The window holds the whole epoch before the target.
     have firstNat := (addChecked_ok_iff.mp firstOk).2
@@ -582,12 +619,12 @@ public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store prese
       have := Nat.div_mul_le_self current.toNat preset.SLOTS_PER_EPOCH.toNat
       rw [← currentNat] at this
       exact Nat.le_trans (Nat.mul_le_mul_right _ targetLe) this
-    exact Store.mem_getCommitteesBetweenSlots_of_active positive window headFound
+    exact Store.mem_getCommitteesBetweenSlots_of_active before positive window headFound
       (by omega) (by rw [previousNat]; omega) active
   · exact newVoters w honest k after time parent members v attestation targetState inWindow
       far stored (.inl fresh)
-  · exact newVoters w honest k after time parent members v attestation targetState inWindow
-      far stored (.inr fresh)
+  · obtain ⟨pq, -⟩ := fresh
+    exact absurd pq (Nat.not_le_of_lt before)
 
 /-- Every child supporter lies in the actual window, through the window-membership premise. -/
 private theorem mem_window_of_mem_supporters {since last n : Nat} {u : ValidatorIndex}
@@ -608,7 +645,7 @@ private theorem mem_window_of_mem_supporters {since last n : Nat} {u : Validator
     (horizon : epoch.toNat ≤ (computeEpochAtSlot preset parent.slot).toNat + 2)
     (firstOk : addChecked parent.slot 1 = .ok first)
     (lastOk : subChecked current 1 = .ok finish)
-    (window : ((e.world n).state u).getCommitteesBetweenSlots head.root first finish =
+    (window : ((e.world n).state u).getCommitteesBetweenSlots config head.root first finish =
       .ok members)
     (child : (Store.blockTree lower).IsChild c (some parentRoot))
     (supporter : i ∈ Models.ForkChoice.supporters (Store.voters state)
@@ -649,7 +686,7 @@ private theorem mem_window_of_mem_nodeSupporters {since last n : Nat} {u : Valid
     (horizon : epoch.toNat ≤ (computeEpochAtSlot preset parent.slot).toNat + 2)
     (firstOk : addChecked parent.slot 1 = .ok first)
     (lastOk : subChecked current 1 = .ok finish)
-    (window : ((e.world n).state u).getCommitteesBetweenSlots head.root first finish =
+    (window : ((e.world n).state u).getCommitteesBetweenSlots config head.root first finish =
       .ok members)
     (below : (Store.nodeTree lower).Ancestor (some parentRoot, none) c)
     (strict : c ≠ (some parentRoot, none))
@@ -1021,7 +1058,7 @@ private theorem sibling_bound_of_window_margin [DecidablePred (· ∈ J)]
   -- Members of the window: competitors below the parent, and parent voters.
   have activeOf : ∀ i ∈ Store.voters state, i.toUInt64 ∈ members → i.toUInt64 ∈ W := by
     intro i voter member
-    obtain ⟨small, validator, atIndex, active⟩ := activeAtFork_of_mem_voters voter
+    obtain ⟨small, validator, atIndex, active⟩ := activeAtFork_of_mem_voters within voter
     have back := toNat_toUInt64_of_lt within small
     exact Store.mem_activeMembers.mpr ⟨member, validator, by simpa only [back] using atIndex,
       active⟩
@@ -1160,9 +1197,9 @@ private theorem sibling_weight_lt_of_window_margin [DecidablePred (· ∈ J)]
     (horizon : epoch.toNat ≤ (computeEpochAtSlot preset parent.slot).toNat + 2)
     (firstOk : addChecked parent.slot 1 = .ok first)
     (lastOk : subChecked current 1 = .ok finish)
-    (window : ((e.world n).state u).getCommitteesBetweenSlots head.root first finish =
+    (window : ((e.world n).state u).getCommitteesBetweenSlots config head.root first finish =
       .ok members)
-    (shortWindow : ((e.world n).state u).getCommitteesBetweenSlots head.root first shortLast =
+    (shortWindow : ((e.world n).state u).getCommitteesBetweenSlots config head.root first shortLast =
       .ok participants)
     (shortBefore : shortLast ≤ finish)
     (siblingChild : sibling ∈ children (Store.view lower nodes) (some block.parentRoot))
@@ -1190,7 +1227,7 @@ private theorem sibling_weight_lt_of_window_margin [DecidablePred (· ∈ J)]
         lower headRead parentFound descends slotRead epochRead horizon firstOk lastOk window
         isChild supporter
       obtain ⟨below, validator, atIndex, active⟩ :=
-        activeAtFork_of_mem_voters (Finset.mem_of_mem_filter _ supporter)
+        activeAtFork_of_mem_voters within (Finset.mem_of_mem_filter _ supporter)
       have back := toNat_toUInt64_of_lt within below
       exact Store.mem_activeMembers.mpr ⟨member, validator, by simpa only [back] using atIndex,
         active⟩)
@@ -1331,9 +1368,9 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
     (horizon : epoch.toNat ≤ (computeEpochAtSlot preset parent.slot).toNat + 2)
     (firstOk : addChecked parent.slot 1 = .ok first)
     (lastOk : subChecked current 1 = .ok finish)
-    (window : ((e.world n).state u).getCommitteesBetweenSlots head.root first finish =
+    (window : ((e.world n).state u).getCommitteesBetweenSlots config head.root first finish =
       .ok members)
-    (shortWindow : ((e.world n).state u).getCommitteesBetweenSlots head.root first shortLast =
+    (shortWindow : ((e.world n).state u).getCommitteesBetweenSlots config head.root first shortLast =
       .ok participants)
     (shortLastOk : subChecked block.slot 1 = .ok shortLast)
     (route : (((e.world n).state u).isAncestor
@@ -1343,9 +1380,9 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
           ⟨block.parentRoot, .pending⟩ = .ok true ∧
         ((e.world n).state u).justifiedCheckpoint.epoch ≤ bound ∧
         ∃ maximum sourceMaximum sourceScore,
-      ((e.world n).state u).computeCommitteeWeightBetweenSlots head.root state first finish =
+      ((e.world n).state u).computeCommitteeWeightBetweenSlots config head.root state first finish =
         .ok maximum ∧
-      ((e.world n).state u).computeCommitteeWeightBetweenSlots head.root source first finish =
+      ((e.world n).state u).computeCommitteeWeightBetweenSlots config head.root source first finish =
         .ok sourceMaximum ∧
       computeProposerScore config source = .ok sourceScore ∧
       sourceMaximum.toNat + sourceScore.toNat + shift <
@@ -1766,7 +1803,7 @@ private theorem registry_of_justified_window {anchor : Store preset fork}
     (same : head.root = ((e.world n).state u).justifiedCheckpoint.root)
     (cached : ((e.world n).state u).checkpointState
       ((e.world n).state u).justifiedCheckpoint = .ok state)
-    (window : ((e.world n).state u).getCommitteesBetweenSlots head.root first finish =
+    (window : ((e.world n).state u).getCommitteesBetweenSlots config head.root first finish =
       .ok members) :
     ∀ v ∈ members, ∃ validator, validatorAt state v = .ok validator := by
   obtain ⟨base, start, baseFound, _, advanced⟩ :=
@@ -1798,7 +1835,7 @@ private theorem registry_of_genesis_window {anchor : Store preset fork}
     (headStateFound : ((e.world n).state u).blockStates[head.root]? = some headState)
     (cached : ((e.world n).state u).checkpointState
       ((e.world n).state u).justifiedCheckpoint = .ok state)
-    (window : ((e.world n).state u).getCommitteesBetweenSlots head.root first last =
+    (window : ((e.world n).state u).getCommitteesBetweenSlots config head.root first last =
       .ok members) :
     ∀ v ∈ members, ∃ validator, validatorAt state v = .ok validator := by
   have reached := e.forwardReachableWith
@@ -1855,7 +1892,7 @@ private theorem registry_of_nongenesis_window {anchor : Store preset fork}
     (parentNext : addChecked parent.slot 1 = .ok first)
     (cached : ((e.world n).state u).checkpointState
       ((e.world n).state u).justifiedCheckpoint = .ok state)
-    (window : ((e.world n).state u).getCommitteesBetweenSlots head.root first last =
+    (window : ((e.world n).state u).getCommitteesBetweenSlots config head.root first last =
       .ok members) :
     ∀ v ∈ members, ∃ validator, validatorAt state v = .ok validator := by
   have reached := e.forwardReachableWith
@@ -1940,7 +1977,7 @@ private theorem registry_of_head_window {anchor : Store preset fork}
     (headRead : ((e.world n).state u).getHead config = .ok head)
     (cached : ((e.world n).state u).checkpointState
       ((e.world n).state u).justifiedCheckpoint = .ok state)
-    (window : ((e.world n).state u).getCommitteesBetweenSlots head.root first last =
+    (window : ((e.world n).state u).getCommitteesBetweenSlots config head.root first last =
       .ok members) :
     ∀ v ∈ members, ∃ validator, validatorAt state v = .ok validator := by
   by_cases same : head.root = ((e.world n).state u).justifiedCheckpoint.root
@@ -2039,12 +2076,12 @@ public theorem receiver_fullMaximum_of_head_window {anchor : Store preset fork}
     (cached : ((e.world k).state w).checkpointState
       ((e.world k).state w).justifiedCheckpoint = .ok state)
     (lastOk : subChecked current 1 = .ok finish)
-    (windowOk : ((e.world k).state w).getCommitteesBetweenSlots head.root first finish =
+    (windowOk : ((e.world k).state w).getCommitteesBetweenSlots config head.root first finish =
       .ok window)
     (nonempty : first ≤ last)
-    (read : ((e.world n).state u).computeCommitteeWeightBetweenSlots callerHead source
+    (read : ((e.world n).state u).computeCommitteeWeightBetweenSlots config callerHead source
       first last = .ok maximum) :
-    (∃ result, ((e.world k).state w).computeCommitteeWeightBetweenSlots head.root state
+    (∃ result, ((e.world k).state w).computeCommitteeWeightBetweenSlots config head.root state
       first finish = .ok result) ∨
     HonestCollision (e := e) time := by
   have forward v (honest : v ∈ J) m := e.forwardReachableWith
@@ -2113,12 +2150,12 @@ public theorem receiver_fullMaximum_of_head_window_of_beforePq {anchor : Store p
     (cached : ((e.world k).state w).checkpointState
       ((e.world k).state w).justifiedCheckpoint = .ok state)
     (lastOk : subChecked current 1 = .ok finish)
-    (windowOk : ((e.world k).state w).getCommitteesBetweenSlots head.root first finish =
+    (windowOk : ((e.world k).state w).getCommitteesBetweenSlots config head.root first finish =
       .ok window)
     (nonempty : first ≤ last)
-    (read : ((e.world n).state u).computeCommitteeWeightBetweenSlots callerHead source
+    (read : ((e.world n).state u).computeCommitteeWeightBetweenSlots config callerHead source
       first last = .ok maximum) :
-    (∃ result, ((e.world k).state w).computeCommitteeWeightBetweenSlots head.root state
+    (∃ result, ((e.world k).state w).computeCommitteeWeightBetweenSlots config head.root state
       first finish = .ok result) ∨
     HonestCollision (e := e) time := by
   -- The general form needs no bound at any fork; `beforePq` stays for named callers.
