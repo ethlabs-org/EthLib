@@ -176,7 +176,7 @@ private theorem pending_key_claim (h : Setting config checks g split fin pulled 
     intro fork
     exact (Nat.not_le_of_lt before (Nat.le_trans (by decide) fork)).elim
   have finPartials : Internal.AssignedPartials fin :=
-    (Internal.CapStep.run toFin h.caps).2.1 h.early genesisPartials
+    (Internal.CapStep.run_of_genesis toFin h.genesis h.caps).2.1 h.early genesisPartials
   have noEntry : ((((fin.pendingPartialWithdrawals electra).data.toList.filter
       fun entry => decide (entry.validatorIndex = v)).filter
         (fun entry => entry.withdrawableEpoch.toNat ≤ (getCurrentEpoch pulled).toNat + 1)).map
@@ -922,7 +922,8 @@ theorem proposer_rewards_le (h : Setting config checks g split fin pulled anc co
           Nat.dvd_of_mod_eq_zero (((toFin.append (fromFin.append toPulled)).invariant
             h.genesis.invariant).effective_aligned h.aligned j)
       obtain ⟨w, found, active⟩ := (mem_getActiveValidatorIndices
-        (pulled.validators.bound h.early)).mp (List.mem_toFinset.mp member)
+        (pulled.validators.bound h.early) (AttestingSetsInRange.of_lt h.beforePq _)).mp
+            (List.mem_toFinset.mp member)
       simp only [isAttestingAtFork_of_lt h.beforePq, isActiveValidator, Bool.and_eq_true,
         decide_eq_true_eq] at active
       have exit := UInt64.lt_iff_toNat_lt.mp active.2
@@ -1416,17 +1417,18 @@ theorem credited_classes_le (h : Setting config checks g split fin pulled anc co
     simp only [Finset.mem_union] at hv
     rcases hv with (h4 | h6) | h5
     · obtain ⟨w, found, -⟩ :=
-        Internal.active_of_activeVoters h.countedIndexable (Finset.mem_filter.mp h4).1
+        Internal.active_of_activeVoters h.countedIndexable h.beforePq (Finset.mem_filter.mp h4).1
       exact (Array.getElem?_eq_some_iff.mp found).1
     · obtain ⟨w, found, -⟩ :=
-        Internal.active_of_activeVoters h.countedIndexable (Finset.mem_filter.mp h6).1
+        Internal.active_of_activeVoters h.countedIndexable h.beforePq (Finset.mem_filter.mp h6).1
       exact (Array.getElem?_eq_some_iff.mp found).1
     · have listed := (Finset.mem_filter.mp h5).1
       simp only [countedQuorum, quorumVoters, Finset.mem_filter, List.mem_toFinset,
         List.mem_append] at listed
       rcases listed.1 with now | before
-      · exact lt_size_of_mem_getActiveValidatorIndices now
-      · exact lt_size_of_mem_getActiveValidatorIndices before
+      · exact lt_size_of_mem_getActiveValidatorIndices (AttestingSetsInRange.of_lt h.beforePq _) now
+      · exact lt_size_of_mem_getActiveValidatorIndices (AttestingSetsInRange.of_lt h.beforePq _)
+          before
   have flagIn : ∀ v : ValidatorIndex, slashedFlagAt counted v.toNat = some true →
       v.toNat < counted.validators.data.size := by
     intro v flag
@@ -1598,7 +1600,8 @@ private theorem deposits_union_le (h : Setting config checks g split fin pulled 
       rcases Finset.mem_union.mp member with m | m
       · exact (Finset.mem_filter.mp m).1
       · exact (Finset.mem_filter.mp m).1
-    obtain ⟨w, found, active⟩ := Internal.active_of_activeVoters h.countedIndexable countedActive
+    obtain ⟨w, found, active⟩ := Internal.active_of_activeVoters h.countedIndexable h.beforePq
+        countedActive
     simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
     exact ⟨w, found, active.2⟩
   · have flag : slashedFlagAt counted v.toNat = some true := by
@@ -1988,7 +1991,10 @@ private theorem key_idle_walk (h : Setting config checks g split fin pulled anc 
         intro active
         obtain ⟨w, found, isActive⟩ :=
           (mem_getActiveValidatorIndices_of_indexable
-            (Run.invariant (Genesis.invariant h.genesis) shared).registryIndexable).mp active
+            (Run.invariant (Genesis.invariant h.genesis) shared).registryIndexable
+            (AttestingSetsInRange.of_lt (Nat.lt_trans
+              (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le lastEarly) (by decide)) _)).mp
+            active
         rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' small] at found
         simp only [isAttestingAtFork_of_lt (Nat.lt_trans
           (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le lastEarly) (by decide))] at isActive
@@ -2004,26 +2010,28 @@ private theorem key_idle_walk (h : Setting config checks g split fin pulled anc 
 
 /-- A voter that is active at a state has its activation assigned and reached. -/
 theorem activated_of_activeVoters {s : BeaconState preset fork}
-    (indexable : s.RegistryIndexable) {v : ValidatorIndex} (member : v ∈ activeVoters s) :
+    (indexable : s.RegistryIndexable) (early : fork < .pq) {v : ValidatorIndex}
+    (member : v ∈ activeVoters s) :
     ∃ w, s.validators.data[v.toNat]? = some w ∧ w.activationEpoch ≠ FAR_FUTURE_EPOCH ∧
       w.activationEpoch ≤ getCurrentEpoch s := by
-  obtain ⟨w, found, active⟩ := Internal.active_of_activeVoters indexable member
+  obtain ⟨w, found, active⟩ := Internal.active_of_activeVoters indexable early member
   exact ⟨w, found, Consensus.Internal.assigned_of_active active, activationLe_of_active active⟩
 
 /-- A voter of the quorum has its activation assigned and reached.
 
 The quorum holds the keys that are active at the current or the previous epoch. -/
 theorem activated_of_quorum {s : BeaconState preset fork} (indexable : s.RegistryIndexable)
-    {v : ValidatorIndex} (member : v ∈ countedQuorum s) :
+    (early : fork < .pq) {v : ValidatorIndex} (member : v ∈ countedQuorum s) :
     ∃ w, s.validators.data[v.toNat]? = some w ∧ w.activationEpoch ≠ FAR_FUTURE_EPOCH ∧
       w.activationEpoch ≤ getCurrentEpoch s := by
+  have sets := AttestingSetsWellFormed.of_lt early s
   have listed := (Finset.mem_filter.mp (member : v ∈ quorumVoters s)).1
   rw [List.mem_toFinset, List.mem_append] at listed
   rcases listed with now | before
-  · exact Internal.activated_of_activeVoters indexable (by simpa [activeVoters] using now)
+  · exact Internal.activated_of_activeVoters indexable early (by simpa [activeVoters] using now)
   · obtain ⟨w, found, attesting⟩ :=
-      (mem_getActiveValidatorIndices_of_indexable indexable).mp before
-    have active := isActiveValidator_of_isAttestingAtFork found attesting
+      (mem_getActiveValidatorIndices_of_indexable indexable sets.inRange).mp before
+    have active := isActiveValidator_of_isAttestingAtFork sets.active found attesting
     exact ⟨w, found, Consensus.Internal.assigned_of_active active,
       UInt64.le_trans (activationLe_of_active active) (getPreviousEpoch_le s)⟩
 
@@ -2742,12 +2750,15 @@ theorem voter_late (h : Setting config checks g split fin pulled anc counted V)
       (isActiveValidator uC (getCurrentEpoch counted) = true ∨
         isActiveValidator uC (getPreviousEpoch counted) = true) := by
     rcases listed with now | before
-    · obtain ⟨u, foundU, act⟩ := (mem_getActiveValidatorIndices within).mp now
+    · obtain ⟨u, foundU, act⟩ := (mem_getActiveValidatorIndices within (AttestingSetsInRange.of_lt
+        h.beforePq _)).mp now
       exact ⟨u, foundU, .inl (by simpa [h.beforePq] using act)⟩
-    · obtain ⟨u, foundU, act⟩ := (mem_getActiveValidatorIndices within).mp before
+    · obtain ⟨u, foundU, act⟩ := (mem_getActiveValidatorIndices within (AttestingSetsInRange.of_lt
+        h.beforePq _)).mp before
       exact ⟨u, foundU, .inr (by simpa [h.beforePq] using act)⟩
   -- the voter's exit at R is not before the finalized epoch, so it is late for the whole run
   have short := Internal.window_short h
+  obtain ⟨toFin⟩ := h.toFin
   by_cases exitedFin : wP.exitEpoch.toNat < (getCurrentEpoch fin).toNat
   · exfalso
     obtain ⟨uF', foundF', sameExit⟩ := Internal.exit_kept_of_le_fin h foundP (Nat.le_of_lt
@@ -2760,7 +2771,8 @@ theorem voter_late (h : Setting config checks g split fin pulled anc counted V)
     have previous := getPreviousEpoch_toNat counted
     have idle : ∀ e : Epoch, uF'.exitEpoch ≤ e → isActiveValidator uC e = false :=
       fun e reached => by
-        have inactive := Internal.inactive_from_exit (fromFin.append tailC) foundF' assigned reached
+        have inactive := Internal.inactive_from_exit (fromFin.append tailC)
+          (toFin.registeredEligible h.genesis) foundF' assigned reached
         cases act : isActiveValidator uC e
         · rfl
         · exact absurd (inactive.symm.trans (isActiveAt_eq_true_iff.mpr ⟨uC, foundC, act⟩))
@@ -2796,7 +2808,7 @@ theorem voter_unslashed (h : Setting config checks g split fin pulled anc counte
     (split.validators.data[v.toNat]?.map (·.slashed)).getD false = false := by
   obtain ⟨tailC⟩ := h.toCounted
   have unslashedC := (Finset.mem_filter.mp (voter : v ∈ quorumVoters counted)).2
-  obtain ⟨uC, foundC, -, -⟩ := Internal.activated_of_quorum h.countedIndexable voter
+  obtain ⟨uC, foundC, -, -⟩ := Internal.activated_of_quorum h.countedIndexable h.beforePq voter
   have cleanC : uC.slashed = false := by simpa [foundC] using unslashedC
   cases foundS : split.validators.data[v.toNat]? with
   | none => rfl
@@ -3103,7 +3115,7 @@ theorem slash_floor_across (h : Setting config checks g split fin pulled anc cou
         exact wide (pre.append before) toM u foundU)
     rw [ite_eq_right startSlashed] at floor1
     have floor2 := slashedTail (pre.append (pre'.snoc step)) post ok2 valN foundN slashedN
-    have capMono := Internal.cap_le_cap_of_run h.caps (pre'.snoc step) v.toNat
+    have capMono := Internal.cap_le_cap_of_run h.caps h.beforePq (pre'.snoc step) v.toNat
     rw [atZ] at capMono
     rw [evEq]
     simp only [List.map_append, List.sum_append] at floor1 floor2 ⊢
@@ -3451,8 +3463,10 @@ theorem slashR_le (config : Config)
 
 The run keeps an assigned exit epoch, and the epoch of its end is not before that of its start. -/
 theorem inactive_of_exited (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {x y : ForkedBeaconState preset} (tail : Run config checks x y) {i : ℕ} {v : Validator}
-    (found : x.state.validators.data[i]? = some v)
+    {x y : ForkedBeaconState preset} (tail : Run config checks x y)
+    (registered : ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
+      RegisteredValidatorsEligible x.state heze)
+    {i : ℕ} {v : Validator} (found : x.state.validators.data[i]? = some v)
     (exited : v.exitEpoch.toNat ≤ (getCurrentEpoch x.state).toNat) :
     isActiveAt y.state (getCurrentEpoch y.state) i = false := by
   have assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH := by
@@ -3463,7 +3477,7 @@ theorem inactive_of_exited (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     simp only [UInt64.size] at bound
     exact getCurrentEpoch_ne_farFuture twoSlots x.state (UInt64.toNat_inj.mp (by omega))
   have forward := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
-  exact Internal.inactive_from_exit tail found assigned
+  exact Internal.inactive_from_exit tail registered found assigned
     (UInt64.le_iff_toNat_le.mpr (Nat.le_trans exited forward))
 
 /-- No block of a run from the finalized state has as proposer a key that exited by that state.
@@ -3479,7 +3493,8 @@ theorem exited_not_proposer (h : Setting config checks g split fin pulled anc co
   intro proposer same
   obtain ⟨toFin⟩ := h.toFin
   obtain ⟨w0, foundFin, kept⟩ := Internal.exit_kept_of_le_fin h foundPulled exited
-  have inactive := Internal.inactive_of_exited h.twoSlots run foundFin (by rw [kept]; exact exited)
+  have inactive := Internal.inactive_of_exited h.twoSlots run (toFin.registeredEligible h.genesis)
+      foundFin (by rw [kept]; exact exited)
   have look := Run.lookaheadActive h.facts.covers h.genesis (toFin.append run)
   have active := look.proposer_active proposer
   rw [same, inactive] at active

@@ -1059,7 +1059,7 @@ theorem inducedR_le (config : Config) (pulled anc fin : BeaconState preset fork)
 
 /-- A key's cap does not fall along a run. -/
 theorem cap_le_cap_of_run (caps : CapOrder preset) {z y : ForkedBeaconState preset}
-    (post : Run config checks z y) (i : ℕ) :
+    (early : y.fork < .pq) (post : Run config checks z y) (i : ℕ) :
     PinTerms.capAt z i ≤ PinTerms.capAt y i := by
   unfold PinTerms.capAt
   cases found : z.state.validators.data[i]? with
@@ -1067,6 +1067,9 @@ theorem cap_le_cap_of_run (caps : CapOrder preset) {z y : ForkedBeaconState pres
   | some w =>
     obtain ⟨w', found', mono⟩ := post.validatorCap_mono caps i
       w found
+    -- Before PQ the bound is the cap.
+    rw [capBoundAt_of_lt_pq (Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) early),
+      capBoundAt_of_lt_pq early] at mono
     simp only [found', Option.map_some, Option.getD_some]
     exact UInt64.le_iff_toNat_le.mp mono
 
@@ -1076,12 +1079,12 @@ The cap is the one at that state. -/
 theorem effective_le_cap_at {g z : ForkedBeaconState preset}
     (shared : Run config checks g z)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
-    (i : ℕ) : effectiveAt z i ≤ PinTerms.capAt z i := by
+    (early : z.fork < .pq) (i : ℕ) : effectiveAt z i ≤ PinTerms.capAt z i := by
   cases found : z.state.validators.data[i]? with
   | none => simp [effectiveAt, found]
   | some w =>
     have capped := DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax shared genesis caps
-      found
+      early found
     simpa [PinTerms.capAt, found] using capped
 
 /-- Before Electra, an effective balance reached from genesis is at most `MAX_EFFECTIVE_BALANCE`.
@@ -1092,7 +1095,8 @@ theorem effective_le_max_pre {g z : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
     (before : z.fork < .pectra) (i : ℕ) :
     effectiveAt z i ≤ preset.MAX_EFFECTIVE_BALANCE.toNat := by
-  have capped := Internal.effective_le_cap_at shared genesis caps i
+  have capped := Internal.effective_le_cap_at shared genesis caps
+    (Nat.lt_trans before (by decide)) i
   have notElectra : ¬ Fork.pectra ≤ z.fork := Nat.not_le_of_lt before
   have notPq : ¬ Fork.pq ≤ z.fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
   cases found : z.state.validators.data[i]? with
@@ -1121,8 +1125,9 @@ theorem effective_le_cap_pulled (h : Setting config checks g split fin pulled an
     effectiveAt (⟨fork, z⟩ : ForkedBeaconState preset) i ≤
       PinTerms.capAt (⟨fork, pulled⟩ : ForkedBeaconState preset) i := by
   obtain ⟨shared⟩ := h.toFin
-  exact Nat.le_trans (Internal.effective_le_cap_at (shared.append toZ) h.genesis h.caps i)
-    (Internal.cap_le_cap_of_run h.caps post i)
+  exact Nat.le_trans (Internal.effective_le_cap_at (shared.append toZ) h.genesis h.caps h.beforePq
+      i)
+    (Internal.cap_le_cap_of_run h.caps h.beforePq post i)
 
 /-- Each state of the balance path of a run on the way to R has an effective balance within R's cap.
 
@@ -1292,7 +1297,7 @@ theorem effective_ceiling_flip (h : Setting config checks g split fin pulled anc
         PinTerms.capAt z i = preset.MIN_ACTIVATION_BALANCE.toNat :=
     fun r within atEnd z member => by
       obtain ⟨zs, rfl, ⟨r1⟩, ⟨r2⟩⟩ := Internal.balancePath_state r member
-      have hi := Internal.cap_le_cap_of_run h.caps r2 i
+      have hi := Internal.cap_le_cap_of_run h.caps h.beforePq r2 i
       rcases kind zs (Nat.lt_of_lt_of_le within (registryGrows_of_chainSteps r1.chainSteps)) with
         low | high
       · exact low
@@ -1306,7 +1311,7 @@ theorem effective_ceiling_flip (h : Setting config checks g split fin pulled anc
         PinTerms.capAt z i = preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
     fun r within atStart z member => by
       obtain ⟨zs, rfl, ⟨r1⟩, ⟨-⟩⟩ := Internal.balancePath_state r member
-      have lo := Internal.cap_le_cap_of_run h.caps r1 i
+      have lo := Internal.cap_le_cap_of_run h.caps h.beforePq r1 i
       rcases kind zs (Nat.lt_of_lt_of_le within (registryGrows_of_chainSteps r1.chainSteps)) with
         low | high
       · omega
@@ -1376,12 +1381,12 @@ theorem effective_ceiling_flip (h : Setting config checks g split fin pulled anc
 
 /-- The cap along the balance path of a run is at most the cap at its end. -/
 theorem capCeil_path {c e : ForkedBeaconState preset} (tail : Run config checks c e)
-    (caps : CapOrder preset) (back : e.fork ≤ c.fork) (i : ℕ) :
+    (caps : CapOrder preset) (early : e.fork < .pq) (back : e.fork ≤ c.fork) (i : ℕ) :
     ∀ z ∈ tail.balancePath, PinTerms.capAt z i ≤ PinTerms.capAt e i := by
   intro z member
   obtain ⟨-, r2, -⟩ := Internal.balancePath_endpoint tail (Run.nil : Run config checks e e) back
     member
-  exact Internal.cap_le_cap_of_run caps r2 i
+  exact Internal.cap_le_cap_of_run caps early r2 i
 
 /-- The effective balance of a key is at most its cap at each state of a run from a state `c`.
 
@@ -1393,7 +1398,7 @@ private theorem effective_le_cap_run (h : Setting config checks g split fin pull
     ∀ z ∈ (fromC.append r).balancePath, effectiveAt z i ≤ PinTerms.capAt z i := fun z member => by
   obtain ⟨shared⟩ := h.toFin
   obtain ⟨zs, rfl, ⟨r1⟩, -⟩ := Internal.balancePath_state (fromC.append r) member
-  exact Internal.effective_le_cap_at (shared.append (toC.append r1)) h.genesis h.caps i
+  exact Internal.effective_le_cap_at (shared.append (toC.append r1)) h.genesis h.caps h.beforePq i
 
 /-- A key's effective balance at a state of C's run is that at `c`, or within the ceiling.
 
@@ -1424,7 +1429,7 @@ theorem key_stay_to (h : Setting config checks g split fin pulled anc counted V)
     inside Bc
     (PinTerms.capAt (⟨fork, e⟩ : ForkedBeaconState preset) i)
     (effective_le_cap_run h toC fromC tailC i)
-    (Internal.capCeil_path (fromC.append tailC) h.caps (Nat.le_refl _) i) balanceC
+    (Internal.capCeil_path (fromC.append tailC) h.caps h.beforePq (Nat.le_refl _) i) balanceC
   by_cases flat : (getCurrentEpoch e).toNat ≤ (getCurrentEpoch c).toNat
   · exact .inl ⟨flat, c2 flat⟩
   · exact .inr ⟨by omega, c3 (by omega), c1⟩
@@ -1585,11 +1590,11 @@ theorem c_ceiling (h : Setting config checks g split fin pulled anc counted V)
     exact Nat.le_min.mpr ⟨by omega, by omega⟩
   have sizeC : i < e.validators.data.size :=
     Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps tailC.chainSteps)
-  have capSC := Internal.cap_le_cap_of_run h.caps tailC i
+  have capSC := Internal.cap_le_cap_of_run h.caps h.beforePq tailC i
   have capSP : PinTerms.capAt (⟨fork, split⟩ : ForkedBeaconState preset) i ≤ capI :=
-    hcap0 ▸ Internal.cap_le_cap_of_run h.caps toPulled i
-  have capCeil := Internal.capCeil_path tailC h.caps (Nat.le_refl _) i
-  have effS := Internal.effective_le_cap_at (shared.append fromFin) h.genesis h.caps i
+    hcap0 ▸ Internal.cap_le_cap_of_run h.caps h.beforePq toPulled i
+  have capCeil := Internal.capCeil_path tailC h.caps h.beforePq (Nat.le_refl _) i
+  have effS := Internal.effective_le_cap_at (shared.append fromFin) h.genesis h.caps h.beforePq i
   have minMax := UInt64.le_iff_toNat_le.mp h.caps.compounding
   obtain ⟨kindS, aMin, -⟩ := Internal.capAt_kind h i inside
   obtain ⟨kindC, -, -⟩ := Internal.capAt_kind h i sizeC
@@ -1629,7 +1634,7 @@ theorem c_ceiling (h : Setting config checks g split fin pulled anc counted V)
     have capsPre : ∀ z ∈ pre.balancePath, PinTerms.capAt z i ≤
         preset.MIN_ACTIVATION_BALANCE.toNat := fun z member => by
       obtain ⟨zs, rfl, -, ⟨r2⟩⟩ := Internal.balancePath_state pre member
-      exact Nat.le_trans (Internal.cap_le_cap_of_run h.caps r2 i) flatM
+      exact Nat.le_trans (Internal.cap_le_cap_of_run h.caps h.beforePq r2 i) flatM
     have epochM : (getCurrentEpoch ms).toNat ≤ highC + 1 := by
       have := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps
         ((Run.nil.snoc step).append post).chainSteps)
@@ -1945,11 +1950,11 @@ theorem prefix_envelope (h : Setting config checks g split fin pulled anc counte
     (PinTerms.capAt (⟨fork, pulled⟩ : ForkedBeaconState preset) v.toNat)
     (fun z' member' => by
       obtain ⟨zs', s1, s2, rfl, -⟩ := atPath z' member'
-      exact Internal.effective_le_cap_at (shared.append (toC.append s1)) h.genesis h.caps
+      exact Internal.effective_le_cap_at (shared.append (toC.append s1)) h.genesis h.caps h.beforePq
         v.toNat)
     (fun z' member' => by
       obtain ⟨zs', s1, s2, rfl, -⟩ := atPath z' member'
-      exact Internal.cap_le_cap_of_run h.caps s2 v.toNat)
+      exact Internal.cap_le_cap_of_run h.caps h.beforePq s2 v.toNat)
     (fun z' member' => by
       obtain ⟨zs', s1, s2, rfl, cut⟩ := atPath z' member'
       exact ceiling s1 s2 cut)
@@ -1965,16 +1970,16 @@ theorem prefix_envelope (h : Setting config checks g split fin pulled anc counte
     · refine Or.inr (Nat.le_min.mpr ⟨?_, ?_⟩)
       · have atC := ceiling (Run.nil : Run config checks ⟨fork, c⟩ ⟨fork, c⟩) rest
           (Run.nil_append _)
-        have capped := Internal.effective_le_cap_at (shared.append toC) h.genesis h.caps
+        have capped := Internal.effective_le_cap_at (shared.append toC) h.genesis h.caps h.beforePq
           v.toNat
         have aligned := ((shared.append toC).invariant h.genesis.invariant).effective_aligned
             h.aligned v.toNat
         have rounded := rounded_mono preset.EFFECTIVE_BALANCE_INCREMENT.toNat
           (show effectiveAt (⟨fork, c⟩ : ForkedBeaconState preset) v.toNat ≤ B by omega)
         omega
-      · have capped := Internal.effective_le_cap_at (shared.append toC) h.genesis h.caps
+      · have capped := Internal.effective_le_cap_at (shared.append toC) h.genesis h.caps h.beforePq
           v.toNat
-        have rise := Internal.cap_le_cap_of_run h.caps rest v.toNat
+        have rise := Internal.cap_le_cap_of_run h.caps h.beforePq rest v.toNat
         omega
   -- the envelope `ebUp` and the rounding
   obtain ⟨t, ht⟩ :
@@ -1995,7 +2000,7 @@ theorem prefix_envelope (h : Setting config checks g split fin pulled anc counte
 
 /-- A cap at a state of the Electra forks is at most the top cap of its fork. -/
 theorem capAt_le_capMax {z : ForkedBeaconState preset} (caps : CapOrder preset)
-    (electra : .pectra ≤ z.fork) (i : ℕ) :
+    (_electra : .pectra ≤ z.fork) (i : ℕ) :
     PinTerms.capAt z i ≤ (capMaxAt preset z.fork).toNat := by
   cases found : z.state.validators.data[i]? with
   | none => simp [PinTerms.capAt, found]
@@ -2005,12 +2010,17 @@ theorem capAt_le_capMax {z : ForkedBeaconState preset} (caps : CapOrder preset)
 
 /-- A key with an assigned exit epoch is inactive at every epoch from the exit on, along a run.
 
-The run never raises an assigned exit epoch. -/
+The run never raises an assigned exit epoch.
+
+It reads the registrations of the start, so the run may end at any fork. -/
 theorem inactive_from_exit {x y : ForkedBeaconState preset} (tail : Run config checks x y)
-    {i : ℕ} {v : Validator} (found : x.state.validators.data[i]? = some v)
+    (registered : ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
+      RegisteredValidatorsEligible x.state heze) {i : ℕ} {v : Validator}
+    (found : x.state.validators.data[i]? = some v)
     (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) {e : Epoch} (reached : v.exitEpoch ≤ e) :
     isActiveAt y.state e i = false := by
-  obtain ⟨later, foundLater, kept⟩ := tail.registryLifecycleTo.validators i v found
+  obtain ⟨later, foundLater, kept⟩ :=
+    (tail.registryLifecycleTo registered).validators i v found
   have inactive : isActiveValidator later e = false := by
     unfold isActiveValidator
     simp
@@ -2073,9 +2083,11 @@ theorem exited_ceiling (h : Setting config checks g split fin pulled anc counted
     simp only at epochs
     have zBefore : zf < .pq := Nat.lt_trans
       (Nat.lt_of_le_of_lt (fork_le_of_chainSteps r2.chainSteps) h.early) (by decide)
-    have inactive := Internal.inactive_from_exit r1 found notFar (e := getPreviousEpoch zs)
+    have inactive := Internal.inactive_from_exit r1 (shared.registeredEligible h.genesis) found
+        notFar (e := getPreviousEpoch zs)
       (UInt64.le_iff_toNat_le.mpr (by omega))
-    obtain ⟨v, foundV, isActive⟩ := (mem_getActiveValidatorIndices within).mp active
+    obtain ⟨v, foundV, isActive⟩ := (mem_getActiveValidatorIndices within
+        (AttestingSetsInRange.of_lt zBefore _)).mp active
     simp only [isAttestingAtFork_of_lt zBefore] at isActive
     rw [index] at foundV
     have := isActiveAt_eq_true_iff.mpr ⟨v, foundV, isActive⟩
@@ -2757,7 +2769,7 @@ theorem existing_low_explicit
   have capped : effectiveAt (⟨fork, fin⟩ : ForkedBeaconState preset) v.toNat ≤
       (withdrawalMaxEffectiveBalance preset fork val).toNat :=
     DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax shared h.genesis h.caps
-      initial
+      h.beforePq initial
   have toCounted := UInt64.le_iff_toNat_le.mp h.later
   have nearC := h.near
   have arith := low_arith preset.EFFECTIVE_BALANCE_INCREMENT.toNat preset.downwardBand ρn ρd
@@ -3128,7 +3140,7 @@ theorem lowEB_slashed (h : Setting config checks g split fin pulled anc counted 
   have capped : effectiveAt (⟨fork, fin⟩ : ForkedBeaconState preset) i.toNat ≤
       (withdrawalMaxEffectiveBalance preset fork val).toNat :=
     DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax shared h.genesis h.caps
-      initial
+      h.beforePq initial
   have finEq : balanceAt fin i.toNat =
       effectiveAt (⟨fork, fin⟩ : ForkedBeaconState preset) i.toNat := rfl
   have base0Eq := Internal.base0_of_found config pulled anc fin initial
@@ -3281,7 +3293,7 @@ private theorem floorC_stay (h : Setting config checks g split fin pulled anc co
   have cappedFin : effectiveAt (⟨fork, fin⟩ : ForkedBeaconState preset) i.toNat ≤
       (withdrawalMaxEffectiveBalance preset fork val).toNat :=
     DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax toFin h.genesis h.caps
-      initial
+      h.beforePq initial
   rw [hfin]
   refine (Internal.Run.effective_floor_pair rp (forkEnd rest) h.electra i.toNat inside 0 0 0 0 0
     0).2.1 alignedFin ?_ ?_
@@ -3355,7 +3367,7 @@ private theorem floorC_stay (h : Setting config checks g split fin pulled anc co
     have cappedW : effectiveAt (⟨fork, wS⟩ : ForkedBeaconState preset) i.toNat ≤
         (withdrawalMaxEffectiveBalance preset fork valW).toNat :=
       DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax (toFin.append pre) h.genesis
-        h.caps initialW
+        h.caps h.beforePq initialW
     have preEpoch := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
     have restEpoch := UInt64.le_iff_toNat_le.mp
       (currentEpoch_le_of_chainSteps (after.append rest).chainSteps)
@@ -3384,6 +3396,10 @@ private theorem floorC_stay (h : Setting config checks g split fin pulled anc co
       exact ⟨r1, r2, whole⟩
     obtain ⟨w, found, mono⟩ := r1.validatorCap_mono h.caps
       i.toNat val initial
+    -- Before PQ the bound is the cap.
+    have pEarly : p.fork < .pq :=
+      Nat.lt_of_le_of_lt (fork_le_of_chainSteps r2.chainSteps) h.beforePq
+    rw [capBoundAt_of_lt_pq h.beforePq, capBoundAt_of_lt_pq pEarly] at mono
     have := UInt64.le_iff_toNat_le.mp mono
     simp only [PinTerms.capAt, found, Option.map_some, Option.getD_some]
     exact cappedFin.trans this
@@ -3621,7 +3637,7 @@ private theorem V_active (h : Setting config checks g split fin pulled anc count
   have laterNat := UInt64.le_iff_toNat_le.mp h.later
   have delay := (Internal.Setting.delay h)
   obtain ⟨wC, foundC, isActive⟩ :=
-    Internal.active_of_activeVoters h.countedIndexable (s := counted) act
+    Internal.active_of_activeVoters h.countedIndexable h.beforePq (s := counted) act
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at isActive
   have exitAfter := UInt64.lt_iff_toNat_lt.mp isActive.2
   have clean : ∀ w, counted.validators.data[v.toNat]? = some w → w.slashed = false := by
@@ -3672,7 +3688,7 @@ private theorem V_left (h : Setting config checks g split fin pulled anc counted
   obtain ⟨toPulled⟩ := h.toPulled
   -- The key's activation is at most R's epoch.
   obtain ⟨w, foundW, activeWb⟩ :=
-    Internal.active_of_activeVoters h.pulledIndexable (h.voting v member).1
+    Internal.active_of_activeVoters h.pulledIndexable h.beforePq (h.voting v member).1
   have activeW := activeWb
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le,
     UInt64.lt_iff_toNat_lt] at activeW
