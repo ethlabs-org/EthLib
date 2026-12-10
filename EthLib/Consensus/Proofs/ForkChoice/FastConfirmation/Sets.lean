@@ -200,7 +200,7 @@ theorem stake_equivocatorsOf {balanceSource : BeaconState preset fork}
       · rintro ⟨⟨inside, validator, found, attesting⟩, equivocating⟩
         exact mem_filterM_ok_of_test activeOk
           (List.mem_filter.mpr ⟨Std.TreeSet.mem_toList.mpr inside, by simpa using equivocating⟩)
-          (attestsIn_of_attesting before found attesting)
+          (attestsIn_of_attesting found attesting)
   rw [← members, stake, List.sum_toFinset _ distinct]
   exact (toNat_eq_of_sumGwei summed fun _ _ _ valueOk =>
     toNat_eq_balanceAt_of_effectiveBalance valueOk).symm
