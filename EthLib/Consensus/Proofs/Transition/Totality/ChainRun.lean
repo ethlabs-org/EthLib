@@ -994,6 +994,88 @@ theorem ChainHolds.movedRoom_pqMainnet {fork : Fork} {state moved : BeaconState 
     decide
   omega
 
+private theorem chainRewardTotal_le {fork : Fork} {state : BeaconState Preset.mainnet fork}
+    {startEpoch blocks : Nat} {spent : ChainSpend} (early : startEpoch ≤ 2 ^ 40)
+    (spentLe : spent ≤ BlockStep.pqMainnet.allowance)
+    (holds : ChainHolds Config.mainnet ((RunStart.mainnet startEpoch).spend spent)
+      (BlockStep.pqMainnet.spend spent) (2 ^ 57) startEpoch blocks state)
+    (within : (getCurrentEpoch state).toNat ≤ startEpoch + 2078) {total : Gwei}
+    (read : getBaseRewardTotal Config.mainnet state = .ok total) : total.toNat ≤ 2 ^ 57 := by
+  have size := holds.bounded.size_le
+  change state.validators.data.size ≤ 4194304 + 2 * spent.load at size
+  have load := spentLe.2
+  change spent.load ≤ 8388608 at load
+  have registry : state.RegistryWithinLimit := by
+    change state.validators.data.size ≤ 1099511627776
+    omega
+  exact getBaseRewardTotal_le_budget registry (holds.bounded.effective_le
+    (holds.run ((chainConditions_pqMainnet early).spend spentLe) within) (by omega)) (by decide) read
+
+/-- At a cached PQ epoch end the only scenario inputs are law R's signer bound and the stake floor. -/
+private theorem epochOpen_of_scenario {fork : Fork} {state : BeaconState Preset.mainnet fork}
+    {startEpoch blocks : Nat} {spent : ChainSpend} (early : startEpoch ≤ 2 ^ 40)
+    (spentLe : spent ≤ BlockStep.pqMainnet.allowance)
+    (holds : ChainHolds Config.mainnet ((RunStart.mainnet startEpoch).spend spent)
+      (BlockStep.pqMainnet.spend spent) (2 ^ 57) startEpoch blocks state)
+    (within : (getCurrentEpoch state).toNat ≤ startEpoch + 2078) (pq : .pq ≤ fork)
+    (signers : SignersWithinActive state) (floor : TotalActiveFloor Config.mainnet state) :
+    PqEpochOpenAt Config.mainnet checks ((RunStart.mainnet startEpoch).spend spent)
+      (BlockStep.pqMainnet.spend spent) (2 ^ 57) 2078 state pq := by
+  obtain ⟨prev, total, per, prevOk, totalOk, perOk, head⟩ :=
+    holds.scoredHead_pqMainnet (checks := checks) early spentLe within pq
+  have countFit := epochOrbitFits_of_floor_pqMainnet pq floor prevOk totalOk perOk
+    (chainRewardTotal_le early spentLe holds within totalOk)
+  have inputs : PqEpochSupplyInputs Config.mainnet checks (2 ^ 57)
+      (BlockStep.pqMainnet.spend spent).epochOrbit state pq 10256 prev.orbitCandidateCount.toNat
+      (8192 * per.toNat) := ⟨signers, fun scored trace => ⟨(head scored trace).1,
+        fun set ok => ((head scored trace).2.1 set ok).2.2⟩,
+      (min_le_left _ _).trans (countFit.trans (by decide : 10495873797120 ≤ 10496000000000))⟩
+  have room : 10256 ≤ Preset.mainnet.budgetIncrements (2 ^ 57) := by decide
+  have horizon := horizon_half_pqChainMainnet fork startEpoch spent
+  exact ⟨_, _, _, ⟨signers, rewardsFitRoot_pqChainMainnet fork startEpoch spent, horizon.1,
+    horizon.2, orbitRoom_pqChainMainnet _ _ _ spentLe room, head, inputs.fits,
+    scaledRewardsFit_pqChainMainnet fork room, fun _ => holds.movedRoom_pqMainnet early spentLe
+      within pq inputs⟩⟩
+
+/-- At each crossed epoch end the cached state satisfies law R's signer bound.
+Only a PQ end needs the stake floor. Both are open scenario hypotheses. -/
+def ScenarioEnds (checks : SignatureChecks) (f : ForkedBeaconState Preset.mainnet) (n : Nat) : Prop :=
+  ∀ steps < n, ∀ reached, advanceSlotsAcross Config.mainnet checks steps f = .ok reached →
+    (reached.state.slot.toNat + 1) % Preset.mainnet.SLOTS_PER_EPOCH.toNat = 0 →
+    ∀ cached, processSlot reached.state = .ok cached → SignersWithinActive cached ∧
+      (.pq ≤ reached.fork → TotalActiveFloor Config.mainnet cached)
+
+private theorem ScenarioEnds.signers {f n} (ends : ScenarioEnds checks f n) :
+    SignersAtEnds Config.mainnet checks f n :=
+  fun i lt r ok boundary c rd _ => (ends i lt r ok boundary c rd).1
+
+private theorem ScenarioEnds.epochs {f n} {startEpoch blocks : Nat} {spent : ChainSpend}
+    (ends : ScenarioEnds checks f n) (early : startEpoch ≤ 2 ^ 40)
+    (spentLe : spent ≤ BlockStep.pqMainnet.allowance)
+    (holds : ChainHolds Config.mainnet ((RunStart.mainnet startEpoch).spend spent)
+      (BlockStep.pqMainnet.spend spent) (2 ^ 57) startEpoch blocks f.state)
+    (within : (f.state.slot.toNat + n) / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + 2078) :
+    PqEpochsOpen Config.mainnet checks ((RunStart.mainnet startEpoch).spend spent)
+      (BlockStep.pqMainnet.spend spent) (2 ^ 57) 2078 f n := by
+  intro i
+  induction i using Nat.strongRecOn with
+  | _ i ih =>
+    intro lt r ok boundary c rd pq
+    have prefixWithin := (Nat.div_le_div_right (Nat.add_le_add_left lt.le f.state.slot.toNat)).trans within
+    -- Only strictly earlier ends pay for the prefix that reaches this end.
+    have prior := ChainHolds.of_advanceSlotsAcross ((chainConditions_pqMainnet early).spend spentLe)
+      (Nat.le_refl _) i holds prefixWithin
+      (fun j hj => ends.signers j (hj.trans lt))
+      (fun j hj s so b cached co late =>
+        (ih j hj (hj.trans lt) s so b cached co late).supplyOpen)
+      (fun _ => Config.upgradeDelayFits_mainnet) ok
+    have cachedWithin : (getCurrentEpoch c).toNat ≤ startEpoch + 2078 := by
+      rw [getCurrentEpoch_toNat, processSlot_slot rd, advanceSlotsAcross_slot i ok]
+      exact prefixWithin
+    have scenario := ends i lt r ok boundary c rd
+    exact epochOpen_of_scenario early spentLe (prior.of_processSlot (by decide) rd) cachedWithin pq
+      scenario.1 (scenario.2 pq)
+
 /-- On mainnet, after a chain of blocks that may be at PQ, the advance succeeds, over 2078 epochs.
 
 The chain's blocks charge the orbit within `orbitFloorBound` at the 8192 ETH cap, which
@@ -1030,6 +1112,113 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnet {startEpoch blocks count
     Config.upgradeDelayFits_mainnet holds reaches spentLe later
     within signers draws sized limit (PqUpgradesOk.mainnet checks reached _) pqEpochs
     (by rw [orbitFloorBound_mainnet]; exact Nat.le_refl _) (Nat.le_refl _)
+
+/-- A scenario chain records successful bounded blocks and their actual spending.
+Only law R's signer bound and the PQ stake floor are additional scenario hypotheses.
+Both remain open. No floor is required before PQ. -/
+inductive ScenarioChain (checks : SignatureChecks) (f : ForkedBeaconState Preset.mainnet) :
+    Nat → ChainSpend → ForkedBeaconState Preset.mainnet → Prop where
+  | start : ScenarioChain checks f 0 0 f
+  | block {count spent r fork} {engine : ExecutionEngine Preset.mainnet fork}
+      {signed : SignedBeaconBlock Preset.mainnet fork} {validateResult after}
+      (prior : ScenarioChain checks f count spent r) (bounded : BlockBounded BlockLimits.mainnet signed.message.body)
+      (ends : ScenarioEnds checks r (signed.message.slot.toNat - r.state.slot.toNat))
+      (floor : .pq ≤ fork → ∀ advanced, advanceSlotsAcross Config.mainnet checks
+        (signed.message.slot.toNat - r.state.slot.toNat) r = .ok ⟨fork, advanced⟩ →
+        TotalActiveFloor Config.mainnet advanced)
+      (afterFloor : .pq ≤ fork → TotalActiveFloor Config.mainnet after)
+      (computed : stateTransitionAcross Config.mainnet checks engine r signed validateResult = .ok after) :
+      ScenarioChain checks f (count + 1) (spent + blockSpend signed.message.body) ⟨fork, after⟩
+
+private theorem scenarioCap {fork} {s : BeaconState Preset.mainnet fork} (shaped : Shaped s) (i : Nat) :
+    effectiveAt ⟨fork, s⟩ i ≤ Preset.mainnet.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
+  by_cases inside : i < s.validators.data.size
+  · simp only [effectiveAt, Array.getElem?_eq_getElem inside, Option.map_some, Option.getD_some]
+    exact (UInt64.le_iff_toNat_le.mp (shaped.capped _ (Array.getElem_mem inside))).trans
+      ((UInt64.le_iff_toNat_le.mp (capBoundAt_le_capMaxAt .mainnet fork _)).trans
+        (capMaxAt_le_pq .mainnet fork))
+  · simp [effectiveAt, Array.getElem?_eq_none (by omega : s.validators.data.size ≤ i)]
+
+private abbrev MainnetReaches := ChainReaches (preset := Preset.mainnet) Config.mainnet checks
+  BlockLimits.mainnet (2 ^ 57) (orbitFloorBound Preset.mainnet Config.mainnet
+    Preset.mainnet.MAX_EFFECTIVE_BALANCE_PQ.toNat (2 ^ 57)) (10496 * 10 ^ 9)
+
+private theorem holds_of_mainnetReaches {startEpoch blocks count spent} {f r : ForkedBeaconState Preset.mainnet}
+    (early : startEpoch ≤ 2 ^ 40) (holds : ChainHolds Config.mainnet (RunStart.mainnet startEpoch)
+      BlockStep.pqMainnet (2 ^ 57) startEpoch blocks f.state)
+    (reaches : MainnetReaches (checks := checks) f count spent r)
+    (spentLe : spent ≤ BlockStep.pqMainnet.allowance)
+    (within : r.state.slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + 2078) :
+    ChainHolds Config.mainnet ((RunStart.mainnet startEpoch).spend spent) (BlockStep.pqMainnet.spend spent)
+      (2 ^ 57) startEpoch (blocks + count) r.state :=
+  ChainHolds.of_chainReaches (chainConditions_pqMainnet early) (Nat.le_refl _)
+    (blockStep_covers_pqMainnet startEpoch) (by decide) (by decide) (by decide)
+    Config.upgradeDelayFits_mainnet holds reaches spentLe within
+    (by rw [orbitFloorBound_mainnet]; exact Nat.le_refl _) (Nat.le_refl _)
+
+private theorem ScenarioChain.reaches {startEpoch blocks count spent} {f r : ForkedBeaconState Preset.mainnet}
+    (chain : ScenarioChain checks f count spent r) (early : startEpoch ≤ 2 ^ 40)
+    (holds : ChainHolds Config.mainnet (RunStart.mainnet startEpoch) BlockStep.pqMainnet (2 ^ 57)
+      startEpoch blocks f.state) (spentLe : spent ≤ BlockStep.pqMainnet.allowance)
+    (within : r.state.slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + 2078) :
+    MainnetReaches (checks := checks) f count spent r := by
+  induction chain with
+  | start => exact .start
+  | @block count prior r fork engine signed validateResult after _ bounded ends floor afterFloor computed ih =>
+    obtain ⟨advanced, later, advancedOk, advancedSlot, blockOk⟩ := stateTransitionAcross_advanced computed
+    have blockWithin : signed.message.slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + 2078 := by
+      rw [← (stateTransitionAcross_slot computed).2]; exact within
+    have beforeWithin := (Nat.div_le_div_right later.le).trans blockWithin
+    obtain ⟨dep, load⟩ := spentLe
+    simp only [ChainSpend.add_deposits, ChainSpend.add_load] at dep load
+    have priorLe : prior ≤ BlockStep.pqMainnet.allowance := ⟨by omega, by omega⟩
+    have priorChain := ih priorLe beforeWithin
+    have before := holds_of_mainnetReaches early holds priorChain priorLe beforeWithin
+    have advanceWithin : (r.state.slot.toNat + (signed.message.slot.toNat - r.state.slot.toNat)) /
+        Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + 2078 := by
+      rwa [Nat.add_sub_cancel' later.le]
+    have epochs := ends.epochs early priorLe before advanceWithin
+    have supply : PqEpochSupplyOpen Config.mainnet checks (2 ^ 57) (10496 * 10 ^ 9) r
+        (signed.message.slot.toNat - r.state.slot.toNat) :=
+      fun i lt s ok b c rd pq => (epochs i lt s ok b c rd pq).supplyOpen
+    have advancedHolds := ChainHolds.of_advanceSlotsAcross ((chainConditions_pqMainnet early).spend priorLe)
+      (Nat.le_refl _) _ before advanceWithin ends.signers supply (fun _ => Config.upgradeDelayFits_mainnet) advancedOk
+    have advancedWithin : (getCurrentEpoch advanced).toNat ≤ startEpoch + 2078 := by
+      rwa [getCurrentEpoch_toNat, advancedSlot]
+    have afterShape := stateTransitionAcross_shaped (chainConditions_pqMainnet early).run.caps computed before.shaped
+    refine .block priorChain bounded ends.signers supply (PqBlockCharge.of_floor (by decide) ?_ ?_) computed
+    · intro pq s ok
+      have eq := Except.ok.inj (advancedOk.symm.trans ok)
+      cases eq
+      exact ⟨scenarioCap advancedHolds.shaped, floor pq _ advancedOk,
+        fun _ => chainRewardTotal_le early priorLe advancedHolds advancedWithin⟩
+    · intro pq
+      refine ⟨scenarioCap afterShape, afterFloor pq, fun total rd => ?_⟩
+      -- A block preserves the total before its own charge has been justified.
+      rw [processBlock_baseRewardTotal blockOk] at rd
+      exact chainRewardTotal_le early priorLe advancedHolds advancedWithin rd
+
+/-- Mainnet slot advancement under the signer and floor hypotheses of `ScenarioChain`.
+The allowance pays for 2078 epochs, including at most 10,496 ETH per epoch for the orbit. -/
+theorem processSlotsAcross_exists_ok_of_scenario_pqMainnet {startEpoch blocks count spent}
+    {f r : ForkedBeaconState Preset.mainnet} {slot : Slot} (early : startEpoch ≤ 2 ^ 40)
+    (holds : ChainHolds Config.mainnet (RunStart.mainnet startEpoch) BlockStep.pqMainnet (2 ^ 57)
+      startEpoch blocks f.state) (chain : ScenarioChain checks f count spent r)
+    (spentLe : spent ≤ BlockStep.pqMainnet.allowance) (later : r.state.slot < slot)
+    (within : slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + 2078)
+    (ends : ScenarioEnds checks r (slot.toNat - r.state.slot.toNat))
+    (draws : DrawsEnd Config.mainnet checks r (slot.toNat - r.state.slot.toNat))
+    (sized : StatesSized Config.mainnet checks r (slot.toNat - r.state.slot.toNat))
+    (limit : EpochLimitBeforeAltair r (slot.toNat - r.state.slot.toNat)) :
+    ∃ after, processSlotsAcross Config.mainnet checks r slot = .ok after ∧
+      ChainHolds Config.mainnet ((RunStart.mainnet startEpoch).spend spent) (BlockStep.pqMainnet.spend spent)
+        (2 ^ 57) startEpoch (blocks + count) after.state := by
+  have lt := UInt64.lt_iff_toNat_lt.mp later
+  have beforeWithin := (Nat.div_le_div_right lt.le).trans within
+  have reaches := chain.reaches early holds spentLe beforeWithin
+  exact processSlotsAcross_exists_ok_of_chain_pqMainnet early holds reaches spentLe later within
+    ends.signers draws sized limit (ends.epochs early spentLe
+      (holds_of_mainnetReaches early holds reaches spentLe beforeWithin) (by rwa [Nat.add_sub_cancel' lt.le]))
 
 /-- A state that keeps the facts of a run keeps those of a chain with any step, before any block.
 

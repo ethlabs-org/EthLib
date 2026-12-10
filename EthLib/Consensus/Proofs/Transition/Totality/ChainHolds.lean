@@ -693,7 +693,7 @@ private theorem PendingResolved.of_processSlot {fork : Fork}
   exact ok
 
 /-- The caching of a slot keeps the facts of a chain. -/
-private theorem ChainHolds.of_processSlot {start : RunStart} {step : BlockStep}
+theorem ChainHolds.of_processSlot {start : RunStart} {step : BlockStep}
     {budget startEpoch blocks : Nat} {fork : Fork} {state cached : BeaconState preset fork}
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (holds : ChainHolds config start step budget startEpoch blocks state)
