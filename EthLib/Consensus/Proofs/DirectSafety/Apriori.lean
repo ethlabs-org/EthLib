@@ -146,6 +146,9 @@ theorem AccountableOrHashEvidence.apriori {g x a b : ForkedBeaconState preset}
         earlyA startEpoch guard
       have driftB := derivedDrift_le_drift shared right genesis parameters caps aligned twoSlots
         earlyB startEpoch guard
+      -- Before PQ the reference voters are the unslashed active keys.
+      rw [refKeys_of_lt x.state (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps)
+        (Nat.lt_trans earlyA (by decide)))] at bound
       exact .inl (bound.trans
         (Nat.add_le_add_left (Nat.mul_le_mul_left 2 (max_le driftA driftB)) _))
     · exact .inr hashes

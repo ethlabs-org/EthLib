@@ -1428,6 +1428,8 @@ theorem joining_before_electra_split {g x y : ForkedBeaconState preset}
     rw [oldWeight, newWeight]
     simpa [effectiveAt, found, current] using bound
   unfold boundaryStake Models.stake
+  -- Before PQ the boundary voters are the recent keys that are not active.
+  rw [boundaryKeys_of_lt x.state (Nat.lt_trans xEarly (by decide))]
   exact (Finset.sum_le_sum pointwise).trans
     (Finset.sum_le_sum_of_subset_of_nonneg
       (by
