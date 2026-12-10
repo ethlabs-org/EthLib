@@ -147,7 +147,7 @@ theorem SlackStepHypotheses.of_activeSetAt
       exact UInt64.le_refl _
   have activeEq : activeSetAt last.state epoch.toNat =
       (justificationVoters forked.state epoch).toFinset := by
-    simp only [justificationVoters, Nat.not_le_of_lt forkedEarly, ↓reduceDIte]
+    simp only [justificationVoters, (show ¬ .pq ≤ forked.fork from Nat.not_le_of_lt forkedEarly), ↓reduceDIte]
     rw [activeSetAt_toNat, kept.getActiveValidatorIndices_eq below forkedEarly beforePq]
   refine ⟨activeEq, ⟨forked, after, reach, step, moved, boundary, rest, current, root, rootOk,
     rfl, rfl⟩, ?_⟩
@@ -168,7 +168,7 @@ theorem SlackStepHypotheses.of_activeSetAt
     omega
   rw [next, activeSetAt_toNat _ (getCurrentEpoch forked.state),
     kept.getActiveValidatorIndices_eq (UInt64.le_refl _) forkedEarly beforePq]
-  simp only [justificationVoters, Nat.not_le_of_lt forkedEarly, ↓reduceDIte]
+  simp only [justificationVoters, (show ¬ .pq ≤ forked.fork from Nat.not_le_of_lt forkedEarly), ↓reduceDIte]
   exact Finset.inter_subset_right
 
 /-- The active sets, the balances and the votes of a run meet the hypotheses of each of its steps.
@@ -410,7 +410,7 @@ theorem JustifyingSetsAgree.of_beforePq {first last : ForkedBeaconState preset}
       · simp only [Bool.false_eq_true, ↓reduceIte, UInt64.le_iff_toNat_le, previous]
         omega
       · exact UInt64.le_refl _
-    simp only [justificationVoters, Nat.not_le_of_lt forkedEarly, ↓reduceDIte]
+    simp only [justificationVoters, (show ¬ .pq ≤ forked.fork from Nat.not_le_of_lt forkedEarly), ↓reduceDIte]
     rw [activeSetAt_toNat, kept.getActiveValidatorIndices_eq below forkedEarly beforePq]
   intro c one current₁ two current₂ first' second'
   rw [reads c one current₁ first', reads c two current₂ second']
@@ -615,7 +615,7 @@ private theorem justifyingAtOn_agree_of_pq {block : Root → β}
   have above : (getCurrentEpoch t).toNat ≤ e₂.toNat + 1 := by
     rw [e₂Eq]; cases current₂ <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega
   have kept : justificationVoters t e₁ = justificationVoters s e₁ := by
-    simp only [justificationVoters, Nat.le_refl, ↓reduceDIte]
+    simp only [justificationVoters, (show Fork.pq ≤ .pq by decide), ↓reduceDIte]
     by_cases eq : getCurrentEpoch t = getCurrentEpoch s
     · rw [(run.sameEpoch eq).1.getAttestingSet_eq (by decide) e₁]
     have lt := UInt64.lt_iff_toNat_lt.mp (UInt64.lt_of_le_of_ne run.later (Ne.symm eq))
@@ -713,7 +713,7 @@ private theorem justifyingAtOn_agree_of_beforePq {block : Root → β}
     refine UInt64.le_trans (UInt64.le_iff_toNat_le.mpr ?_)
       (getCurrentEpoch_le_activityFixedEpoch _)
     cases current₁ <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega
-  simp only [justificationVoters, Nat.not_le_of_lt oneEarly, Nat.not_le_of_lt early, ↓reduceDIte]
+  simp only [justificationVoters, (show ¬ .pq ≤ one.fork from Nat.not_le_of_lt oneEarly), (show ¬ .pq ≤ two.fork from Nat.not_le_of_lt early), ↓reduceDIte]
   rw [← same, kept.getActiveValidatorIndices_eq below oneEarly early]
 
 omit [Preorder β] in
