@@ -3,6 +3,17 @@
 **Spec pin:** WIP mirror of pq-fast/gloas-min-ring [41b45ffff](https://github.com/ethlabs-org/consensus-specs/tree/41b45ffffa9efe0e78d2e41a3bf4794c7d0dccee/specs/_features/pq), thirty-two commits on fa80959a1, which is one commit on pq-fast/gloas-min `b002504af`.
 The executable library follows 41b45ffff; entries below that name attester records, seats, the reserve, the freeze or the handover describe `b002504af`, and the [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists what changed and which proofs it breaks.
 
+## PQ fast confirmation's near-window margin is weakened by the orbit redraw
+
+**Up to 25% of the attesting stake W in the worst case (16,777,216 ETH at the PQ caps), and 0.13% of W with 32 ETH orbit members** (r830, r832, r834; numbers [#13/7572488305](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7572488305)).
+The near exit bound of `ReceiverExits` charges the source stake that a window epoch omits.
+From PQ the orbit is redrawn every epoch, so a source attester can leave a later set with no exit (`redraw_drops`, `review/pq-ring-receiver-exits`, an arbitrary state, not a reached run).
+So the bound is `omitted ≤ exitReserveWithin + nonExitOmitted`. `exitReserveWithin` counts assigned exits only, at every fork. `nonExitOmitted` is bounded by the source's actual orbit stake plus the core terms (opening credit, core entry churn and departed core balance per update, effective-balance drift, slashed or ineligible voters).
+Readers take "the source's orbit stake ≤ x" as an explicit, checkable hypothesis on the source state. The 25% worst case is a corollary at `ORBIT_SIZE × MAX_EFFECTIVE_BALANCE_PQ`.
+With MarginDrift's charge of three times the term, the worst case is about 75% of W, which leaves the 25% Byzantine margin with no content. The core terms are below 0.02% of W.
+Whether the ring caps the orbit, adds a near-window reserve, or accepts this is with fradamt (pq-cl, r834).
+**Open (WIP, 1eaac75ef):** the near exit bound and the window reads still take an interim `fork < .pq`. The reads lose it with the filter-path head (r832 (3)), and the near bound with `nonExitOmitted`.
+
 ## WIP mirror of the core and orbit ring
 
 fa80959a1 replaces the top-N attester records with an attesting set per epoch: a core of `CORE_SIZE = 6144` and an orbit of `ORBIT_SIZE = 2048`, drawn uniformly from the other candidates.
