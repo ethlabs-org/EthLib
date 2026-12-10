@@ -2,6 +2,7 @@ module
 
 public import EthLib.Cryptography.Proofs.Bls.Security.PopBound
 public import EthLib.Cryptography.Proofs.Bls.Security.MultiKey
+import EthLib.Base.Proofs.MapM
 
 /-!
 # Proofs: BLS aggregates with proofs of possession against several honest keys
@@ -270,76 +271,13 @@ private theorem run_impl_guess (g₁ : G₁) (g₂ : G₂) (adversary : MultiAdv
   rw [hpk, map_toState_run]
   rfl
 
-/-! ## The key hash read as a map -/
-
-/-- The key hash table read as a map from keys to scalars, with its count of calls.
-
-The map forgets the order in which the keys were first hashed. -/
-private def keyView (st : Security.State F G₁) : (G₁ → Option F) × ℕ :=
-  (fun y => (lookup y st.table).map Prod.snd, st.calls)
-
-/-- The key hash on the map: a new key gets a fresh scalar, and a repeated one its scalar. -/
-private def viewHash (g₂ : G₂) (x : G₁) : StateT ((G₁ → Option F) × ℕ) ProbComp G₂ := fun v =>
-  match v.1 x with
-  | some t => pure (t • g₂, (v.1, v.2 + 1))
-  | none => (fun t => (t • g₂, (Function.update v.1 x (some t), v.2 + 1))) <$> ($ᵗ F)
-
-omit [DecidableEq M] [AddCommGroup G₁] [Module F G₁] in
-/-- A key hash, read as a map, is the key hash on the map. -/
-private theorem map_keyView_hash (g₂ : G₂) (x : G₁) (st : Security.State F G₁) :
-    Prod.map id keyView <$> hash g₂ x st = viewHash g₂ x (keyView st) := by
-  cases h : lookup x st.table with
-  | some e =>
-    obtain ⟨k, t⟩ := e
-    have hv : (keyView st).1 x = some t := by simp [keyView, h]
-    rw [hash_of_lookup_some h, map_pure]
-    simp only [viewHash, hv]
-    rfl
-  | none =>
-    have hv : (keyView st).1 x = none := by simp [keyView, h]
-    rw [hash_of_lookup_none h, Functor.map_map]
-    simp only [viewHash, hv]
-    refine congrArg (· <$> _) (funext fun t => ?_)
-    change (t • g₂, keyView { st with table := st.table ++ [(x, t)], calls := st.calls + 1 }) =
-      (t • g₂, (Function.update (keyView st).1 x (some t), (keyView st).2 + 1))
-    refine congrArg (t • g₂, ·) (Prod.ext (funext fun y => ?_) rfl)
-    by_cases hy : y = x
-    · subst hy
-      simp [keyView, lookup_append_of_none h]
-    · simp [keyView, Function.update_of_ne hy, lookup_append_of_ne t hy]
-
-omit [DecidableEq M] [AddCommGroup G₁] [Module F G₁] in
-/-- Two key hashes on the map give the same law in either order. -/
-private theorem viewHash_comm (g₂ : G₂) (x y : G₁) (v : (G₁ → Option F) × ℕ) :
-    (do let p ← viewHash g₂ x v; let q ← viewHash g₂ y p.2; pure ((p.1, q.1), q.2)) =ᵈ
-      (do let q ← viewHash g₂ y v; let p ← viewHash g₂ x q.2; pure ((p.1, q.1), p.2)) := by
-  obtain ⟨m, c⟩ := v
-  by_cases hxy : x = y
-  · subst hxy
-    cases hx : m x <;> simp [viewHash, hx]
-  have hyx : y ≠ x := Ne.symm hxy
-  cases hx : m x <;> cases hy : m y
-  · -- Two new keys draw two independent scalars, in either order.
-    calc _ = ($ᵗ F >>= fun t => $ᵗ F >>= fun u => (pure ((t • g₂, u • g₂),
-            (Function.update (Function.update m x (some t)) y (some u), c + 1 + 1)) :
-              ProbComp (_ × (G₁ → Option F) × ℕ))) := by
-          simp [viewHash, hx, hy, Function.update_of_ne hyx]
-      _ =ᵈ ($ᵗ F >>= fun u => $ᵗ F >>= fun t => (pure ((t • g₂, u • g₂),
-            (Function.update (Function.update m x (some t)) y (some u), c + 1 + 1)) :
-              ProbComp (_ × (G₁ → Option F) × ℕ))) :=
-          EvalDistEq.bind_bind_swap _ _ _
-      _ = _ := by
-          simp [viewHash, hx, hy, Function.update_of_ne hxy, Function.update_comm hxy]
-  all_goals
-    simp [viewHash, hx, hy, Function.update_of_ne hxy, Function.update_of_ne hyx]
-
 /-- The state of the game, with the key hash table read as a map. -/
 private abbrev ViewState (n : ℕ) (F G₁ M : Type) :=
   Security.MultiState n F M × ((G₁ → Option F) × ℕ)
 
 /-- The state of the game, read with the key hash table as a map. -/
 private def MultiState.view (st : MultiState n F G₁ M) : ViewState n F G₁ M :=
-  (st.msg, keyView st.key)
+  (st.msg, State.view st.key)
 
 /-- The oracles of the game under the secret keys `a`, with the key hash on the map. -/
 private def viewImpl (g₂ : G₂) (a : Fin n → F) :
@@ -348,7 +286,7 @@ private def viewImpl (g₂ : G₂) (a : Fin n → F) :
   | .inr (.inl (.inl m)) => fun s => (fun z => (z.1, (z.2, s.2))) <$> multiHash g₂ m s.1
   | .inr (.inl (.inr request)) => fun s =>
     (fun z => (z.1, (z.2, s.2))) <$> multiSign g₂ a request s.1
-  | .inr (.inr x) => fun s => (fun z => (z.1, (s.1, z.2))) <$> viewHash g₂ x s.2
+  | .inr (.inr x) => fun s => (fun z => (z.1, (s.1, z.2))) <$> State.viewHash g₂ x s.2
 
 omit [AddCommGroup G₁] [Module F G₁] [NeZero n] in
 /-- Each oracle of the game, read with the key hash table as a map, is the oracle on the map. -/
@@ -363,18 +301,18 @@ private theorem map_view_multiImpl (g₂ : G₂) (a : Fin n → F) (q : (MultiSp
     rfl
   · change Prod.map id MultiState.view <$>
         ((fun z => (z.1, { st with msg := z.2 })) <$> multiHash g₂ m st.msg) =
-      (fun z => (z.1, (z.2, keyView st.key))) <$> multiHash g₂ m st.msg
+      (fun z => (z.1, (z.2, State.view st.key))) <$> multiHash g₂ m st.msg
     rw [Functor.map_map]
     rfl
   · change Prod.map id MultiState.view <$>
         ((fun z => (z.1, { st with msg := z.2 })) <$> multiSign g₂ a request st.msg) =
-      (fun z => (z.1, (z.2, keyView st.key))) <$> multiSign g₂ a request st.msg
+      (fun z => (z.1, (z.2, State.view st.key))) <$> multiSign g₂ a request st.msg
     rw [Functor.map_map]
     rfl
   · change Prod.map id MultiState.view <$>
         ((fun z => (z.1, { st with key := z.2 })) <$> hash g₂ x st.key) =
-      (fun z => (z.1, (st.msg, z.2))) <$> viewHash g₂ x (keyView st.key)
-    rw [← map_keyView_hash, Functor.map_map, Functor.map_map]
+      (fun z => (z.1, (st.msg, z.2))) <$> State.viewHash g₂ x (State.view st.key)
+    rw [← State.map_view_hash, Functor.map_map, Functor.map_map]
     rfl
 
 omit [AddCommGroup G₁] [Module F G₁] [NeZero n] in
@@ -384,15 +322,6 @@ private theorem map_view_run (g₂ : G₂) (a : Fin n → F) {α : Type}
     Prod.map id MultiState.view <$> (simulateQ (multiImpl g₂ a) oa).run st =
       (simulateQ (viewImpl g₂ a) oa).run st.view :=
   OracleComp.map_run_simulateQ_eq_of_query_map_eq _ _ _ (map_view_multiImpl g₂ a) oa st
-
-/-- Continuations whose runs have the same law after each answer give runs with the same law. -/
-private theorem run_simulateQ_bind_evalDistEq {ι σ α β : Type} {spec : OracleSpec ι}
-    (so : QueryImpl spec (StateT σ ProbComp)) (mx : OracleComp spec α)
-    {f g : α → OracleComp spec β}
-    (h : ∀ x s, (simulateQ so (f x)).run s =ᵈ (simulateQ so (g x)).run s) (s : σ) :
-    (simulateQ so (mx >>= f)).run s =ᵈ (simulateQ so (mx >>= g)).run s := by
-  rw [simulateQ_bind, simulateQ_bind, StateT.run_bind, StateT.run_bind]
-  exact EvalDistEq.bind_right _ fun p => h p.1 p.2
 
 omit [AddCommGroup G₁] [Module F G₁] [NeZero n] in
 /-- Two key hashes on the map, then any continuation, give the same law in either order. -/
@@ -408,11 +337,11 @@ private theorem run_viewImpl_query_comm (g₂ : G₂) (a : Fin n → F) (x y : G
       k p q)).run s := by
   have hq : ∀ (z : G₁) (s : ViewState n F G₁ M),
       (simulateQ (viewImpl g₂ a) (query (spec := MultiSpec n M G₁ G₂) (.inr (.inr z)))).run s =
-        (fun w => (w.1, (s.1, w.2))) <$> viewHash g₂ z s.2 := fun z s => by
+        (fun w => (w.1, (s.1, w.2))) <$> State.viewHash g₂ z s.2 := fun z s => by
     simp only [simulateQ_HasQuery_query]
     rfl
   simp only [simulateQ_bind, StateT.run_bind, hq, bind_map_left]
-  have e := EvalDistEq.bind_left (viewHash_comm g₂ x y s.2)
+  have e := EvalDistEq.bind_left (State.viewHash_comm g₂ x y s.2)
     fun r => (simulateQ (viewImpl g₂ a) (k r.1.1 r.1.2)).run (s.1, r.2)
   simpa only [bind_assoc, pure_bind] using e
 
@@ -474,8 +403,8 @@ private theorem setup_evalDistEq (g₁ : G₁) (g₂ : G₂) (i : Fin n) (b : Fi
     rw [simulateQ_bind, StateT.run_bind]
     simp only [simulateQ_HasQuery_query]
     change ((fun z => (z.1, (Security.MultiState.init, z.2))) <$>
-      viewHash g₂ (a • g₁) ((fun _ => none, 0) : (G₁ → Option F) × ℕ)) >>= _ = _
-    simp only [viewHash, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind]
+      State.viewHash g₂ (a • g₁) ((fun _ => none, 0) : (G₁ → Option F) × ℕ)) >>= _ = _
+    simp only [State.viewHash, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind]
   rw [← h1]
   -- Split the keys at `i`; every other key proves in the guess as it does in the game.
   obtain ⟨pre, post, hL⟩ := List.append_of_mem (List.mem_finRange i)
@@ -490,13 +419,9 @@ private theorem setup_evalDistEq (g₁ : G₁) (g₂ : G₂) (i : Fin n) (b : Fi
       l.mapM fun j => (fun z : G₂ => Function.update b i a j • z) <$>
         query (spec := MultiSpec n M G₁ G₂) (.inr (.inr (Function.update b i a j • g₁))) := by
     intro l hl proof
-    induction l with
-    | nil => rfl
-    | cons j rest ih =>
-      have hj := hl j (by simp)
-      simp only [List.mapM_cons, hj, ↓reduceIte, Function.update_of_ne hj,
-        ih fun j' h' => hl j' (by simp [h'])]
-      rw [Function.update_of_ne hj]
+    refine Base.mapM_congr fun j hj => ?_
+    simp only [hl j hj, ↓reduceIte]
+    rw [Function.update_of_ne (hl j hj)]
   simp only [guessProofs, honestProofs, hL, List.mapM_append, List.mapM_cons,
     ↓reduceIte, Function.update_self, hstep pre hpre, hstep post hpost, bind_map_left, map_bind,
     bind_assoc, pure_bind]
@@ -504,17 +429,6 @@ private theorem setup_evalDistEq (g₁ : G₁) (g₂ : G₂) (i : Fin n) (b : Fi
   -- The hash of `a • g1` moves past the keys before `i`.
   exact (run_viewImpl_mapM_query_comm g₂ (Function.update b i a) (a • g₁)
     (Function.update b i a) (fun j => Function.update b i a j • g₁) pre _ _).symm
-
-omit [DecidableEq M] [CommRing F] [SampleableType F] [AddCommGroup G₁] [Module F G₁] in
-/-- The key table with the honest key alone, read as a map. -/
-private theorem keyView_withKey (pk : G₁) (t : F) :
-    keyView (⟨[(pk, t)], [], 1⟩ : Security.State F G₁) =
-      (Function.update (fun _ => none) pk (some t), 1) := by
-  refine Prod.ext (funext fun y => ?_) rfl
-  by_cases hy : y = pk
-  · subst hy
-    simp [keyView, lookup]
-  · simp [keyView, lookup, Function.update_of_ne hy, Ne.symm hy]
 
 /-! ## The bound against `n` keys -/
 
@@ -561,7 +475,7 @@ private theorem guessRunAt_evalDistEq (scheme : Scheme G₁ G₂)
     refine bind_congr fun i => ?_
     rw [map_bind]
     refine bind_congr fun b => ?_
-    rw [Functor.map_map, ← keyView_withKey]
+    rw [Functor.map_map, ← State.view_singleton]
     change (viewShow i ∘ Prod.map id MultiState.view) <$> _ = _
     rw [comp_map, map_view_run]
     rfl

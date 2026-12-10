@@ -1,7 +1,6 @@
 module
 
 public import EthLib.Cryptography.Proofs.Bls.Security.Reduction
-import VCVio.OracleComp.SimSemantics.StateT.StateSeparating
 
 /-!
 # Proofs: BLS forgeries against several honest keys
@@ -229,28 +228,6 @@ private theorem map_toState_run (g₂ : G₂) (a : F) (i : Fin n) (b : Fin n →
   rw [← QueryImpl.simulateQ_compose]
   exact OracleComp.map_run_simulateQ_eq_of_query_map_eq _ _ _
     (map_toState_multiImpl g₂ a i b) oa st
-
-/-- Simulating the computations of a list in turn simulates each of them in turn. -/
-theorem simulateQ_mapM {ι : Type} {spec : OracleSpec ι} {r : Type → Type} [Monad r]
-    [LawfulMonad r] (so : QueryImpl spec r) {α β : Type} (f : α → OracleComp spec β)
-    (l : List α) : simulateQ so (l.mapM f) = l.mapM fun x => simulateQ so (f x) := by
-  induction l with
-  | nil => simp [simulateQ_pure]
-  | cons x rest ih => simp [List.mapM_cons, simulateQ_bind, ih]
-
-/-- Coins lifted into a game whose oracles pass coins through leave the state alone. -/
-theorem run_simulateQ_liftM_of_coins {ι σ α : Type} {spec : OracleSpec ι}
-    (so : QueryImpl (unifSpec + spec) (StateT σ ProbComp))
-    (hso : ∀ k s, (so (.inl k)).run s =
-      (·, s) <$> (query (spec := unifSpec) k : ProbComp (Fin (k + 1))))
-    (p : ProbComp α) (st : σ) :
-    (simulateQ so (liftM p : OracleComp (unifSpec + spec) α)).run st = (·, st) <$> p := by
-  rw [← OracleComp.liftComp_eq_liftM]
-  refine QueryImpl.Stateful.simulateQ_liftComp_run_of_query _ (fun t s => ?_) p st
-  rw [liftComp_query]
-  change (simulateQ so (liftM ((unifSpec + spec).query (.inl t)))).run s = _
-  rw [simulateQ_spec_query]
-  exact hso t s
 
 omit [DecidableEq M] in
 /-- The run of the guess: draw the guess and the other keys, then run the game against `n` keys. -/
