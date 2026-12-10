@@ -181,10 +181,11 @@ def NewlyActiveVotersInHeadWindow (parentRoot : Root) (first last : Nat) : Prop 
     -- The voter is activated at the target in the target state.
     ((∃ voter : Validator, targetState.validators.data[v.toNat]? = some voter ∧
         voter.activationEpoch = attestation.data.target.epoch) ∨
-      -- Or, from PQ, it joined the attesting set at the target.
-      ∃ _ : .pq ≤ fork,
-        v ∈ getActiveValidatorIndices targetState attestation.data.target.epoch ∧
-          v ∉ getActiveValidatorIndices targetState (attestation.data.target.epoch - 1)) →
+      -- Or, from PQ, it joined the attesting set at the target in the target state.
+      ∃ (_ : .pq ≤ fork) (previous : Epoch),
+        previous.toNat + 1 = attestation.data.target.epoch.toNat ∧
+          v ∈ getActiveValidatorIndices targetState attestation.data.target.epoch ∧
+          v ∉ getActiveValidatorIndices targetState previous) →
     v ∈ members
 
 /-- Honest stores do not hold the parent of the anchor before the deadline. -/
@@ -227,10 +228,10 @@ def WindowMarginDriftNear (parentRoot : Root) (parent : BeaconBlock preset fork)
       .ok sourceMaximum →
     ∀ p q : Finset ValidatorIndex, (∀ v ∈ p, v ∈ J) → (∀ v ∈ q, v ∈ J) →
     let sourceWeight := fun v =>
-      if v ∈ (((unslashedActiveBalances source).toOption.getD []).map (·.1)).toFinset
+      if v ∈ ((unslashedActiveList source).map (·.1)).toFinset
       then balanceAt source v.toNat else 0
     let receiverWeight := fun v =>
-      if v ∈ (((unslashedActiveBalances state).toOption.getD []).map (·.1)).toFinset
+      if v ∈ ((unslashedActiveList state).map (·.1)).toFinset
       then balanceAt state v.toNat else 0
     2 * stake sourceWeight p + stake sourceWeight q + maximum.toNat + score.toNat ≤
       2 * stake receiverWeight p + stake receiverWeight q + sourceMaximum.toNat +
