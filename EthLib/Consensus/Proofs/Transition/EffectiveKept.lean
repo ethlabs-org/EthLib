@@ -1611,34 +1611,45 @@ private theorem Run.fork_of_same_epoch {x y : ForkedBeaconState preset}
     (fun _ _ _ _ _ prior => prior) (fun _ _ lastEq _ _ prior => by subst lastEq; exact prior)
     tail same
 
-/-- Within one epoch, every state has the attester records of the first one.
+/-- Within one epoch, every state reads the attesting sets of the first one.
 
 Only an epoch transition writes them. -/
-theorem Run.attesterRecords_of_same_epoch {x y : ForkedBeaconState preset}
+theorem Run.setsKept_of_same_epoch {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
     (same : getCurrentEpoch y.state = getCurrentEpoch x.state) :
-    ∀ (pq : .pq ≤ x.fork) (pq' : .pq ≤ y.fork),
-      y.state.attesterRecords pq' = x.state.attesterRecords pq := by
-  refine Run.induction_of_same_epoch (fun z _ => ∀ (pq : .pq ≤ x.fork) (pq' : .pq ≤ z.fork),
-      z.state.attesterRecords pq' = x.state.attesterRecords pq)
-    (fun _ _ => rfl) ?_ ?_ tail same
-  · intro _ s t _ _ _ ok _ prior pq pq'
+    ∀ (pq : .pq ≤ x.fork) (pq' : .pq ≤ y.fork) (epoch : Epoch),
+      getAttestingSet y.state pq' epoch = getAttestingSet x.state pq epoch := by
+  refine Run.induction_of_same_epoch (fun z _ => ∀ (pq : .pq ≤ x.fork) (pq' : .pq ≤ z.fork)
+      (epoch : Epoch), getAttestingSet z.state pq' epoch = getAttestingSet x.state pq epoch)
+    (fun _ _ _ => rfl) ?_ ?_ tail same
+  · intro _ s t _ _ _ ok _ prior pq pq' epoch
     obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
-    rw [attesterRecords_processBlock run.processedOk]
-    exact prior pq pq'
-  · intro _ _ _ _ _ _ lastEq cachedOk _ prior pq pq'
+    rw [getAttestingSet_processBlock pq' run.processedOk]
+    exact prior pq pq' epoch
+  · intro _ _ _ _ _ _ lastEq cachedOk _ prior pq pq' epoch
     subst lastEq
     obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
-    exact prior pq pq'
+    exact prior pq pq' epoch
 
 /-- Within one epoch, every state reads the same total active balance, errors included, at every
-fork. -/
+fork.
+
+From PQ the first state's attesting sets must name its validators, since the registry may grow. -/
 theorem Run.totalActive_of_same_epoch {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
-    (same : getCurrentEpoch y.state = getCurrentEpoch x.state) :
-    getTotalActiveBalance y.state = getTotalActiveBalance x.state :=
-  DirectSafety.total_active_congr_atFork (tail.forkActiveKept_of_same_epoch same) same
-    (tail.effectiveKept_of_same_epoch same) (tail.attesterRecords_of_same_epoch same)
+    (same : getCurrentEpoch y.state = getCurrentEpoch x.state)
+    (inRange : AttestingSetsInRange x.state) :
+    getTotalActiveBalance y.state = getTotalActiveBalance x.state := by
+  have sets := tail.setsKept_of_same_epoch same
+  have grows := registryGrows_of_chainSteps tail.chainSteps
+  -- The second state reads the same sets, so each member still names a validator.
+  have inRangeAfter : AttestingSetsInRange y.state := by
+    intro pq' epoch attestingSet read index member
+    have pq : .pq ≤ x.fork := by rw [← tail.fork_of_same_epoch same]; exact pq'
+    rw [sets pq pq' epoch] at read
+    exact Nat.lt_of_lt_of_le (inRange pq epoch attestingSet read index member) grows
+  exact DirectSafety.total_active_congr_atFork (tail.forkActiveKept_of_same_epoch same) same
+    (tail.effectiveKept_of_same_epoch same) (fun pq pq' => sets pq pq' _) inRange inRangeAfter
     (by rw [tail.fork_of_same_epoch same])
 
 /-- Within one epoch, an existing index cannot gain effective balance. -/
