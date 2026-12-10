@@ -167,6 +167,8 @@ private theorem windowExitBoundWith_of_sameIndices {config : Config} (store : St
         getActiveValidatorIndices headState epoch = getActiveValidatorIndices source epoch) :
     WindowExitBoundWith (config := config) store source head first last
       (exitReserveNear source) := by
+  -- Before PQ only the per-epoch clause has content.
+  refine ⟨fun _ => ?_, fun pq => absurd pq (Nat.not_le_of_lt before)⟩
   intro epoch epochStart next epochEnd members startOk nextOk endOk firstLe lastLe membersOk
   obtain ⟨low, high, same⟩ :=
     near epoch epochStart next epochEnd startOk nextOk endOk firstLe lastLe
