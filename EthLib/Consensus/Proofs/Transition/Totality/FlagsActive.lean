@@ -31,7 +31,7 @@ The upgrade to PQ keeps both flag arrays, and `upgradePqValidator` can still cap
 
 It caps the exit at the upgrade epoch.
 
-It caps every unregistered validator but one active with no exit and with execution credentials.
+It caps every unregistered validator.
 
 So the upgrade keeps the flags only at active validators from a fresh start.
 
@@ -234,9 +234,11 @@ private theorem isActiveAt_of_getBeaconCommittee {slot : Slot} {index : Committe
 
 /-- Setting the flags of attesters changes only the positions of the attesters. -/
 private theorem foldlM_addAttesterFlags_positions {total : Gwei} {earned : List UInt64}
+    {target : Epoch}
     {attesters : List ValidatorIndex} {participation updated : EpochParticipation preset fork}
     {numerator numerator' : Gwei}
-    (computed : attesters.foldlM (addAttesterFlags state total earned) (participation, numerator) =
+    (computed : attesters.foldlM (addAttesterFlags state total earned target)
+      (participation, numerator) =
       .ok (updated, numerator')) (j : Nat) (flags : ParticipationFlags)
     (found : updated.data[j]? = some flags) :
     participation.data[j]? = some flags ∨ ∃ attester ∈ attesters, attester.toNat = j := by
@@ -702,17 +704,28 @@ private theorem upgradeToPq_participation {pre : BeaconState preset .hegota}
         (pre.previousEpochParticipation (by decide)).data ∧
       (post.currentEpochParticipation (by decide)).data =
         (pre.currentEpochParticipation (by decide)).data := by
-  unfold upgradeToPq at ok
-  rw [bind_ok_iff] at ok
-  obtain ⟨validators, -, ok⟩ := ok
-  rw [bind_ok_iff] at ok
-  obtain ⟨records, -, ok⟩ := ok
-  dsimp only at ok
-  split at ok
-  · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨_, -, _, -, rfl⟩ := ok
-    exact ⟨rfl, rfl⟩
-  · simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+  obtain ⟨merged, mid, merge, upgraded, restarted⟩ := upgradeToPq_merged ok
+  -- The merge writes neither list, nor do the upgrade's set writes or the queue restart.
+  obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
+  obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  unfold upgradeToPqMerged at upgraded
+  obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
+  obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
+  obtain ⟨withdrawals, -, upgraded⟩ := bind_ok_iff.mp upgraded
+  dsimp only at upgraded
+  split at upgraded
+  case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at upgraded
+  simp only [pure, Except.pure, bind, Except.bind] at upgraded
+  split at upgraded
+  · cases upgraded
+  rename_i sets setsOk
+  split at upgraded
+  · cases upgraded
+  simp only [Except.ok.injEq] at upgraded
+  subst upgraded
+  rw [liftAccessor, mapError_ok_iff] at setsOk
+  rw [upgradeAttestingSets_frame setsOk]
+  exact ⟨rfl, rfl⟩
 
 /-! ## The upgrade to PQ -/
 
@@ -720,29 +733,19 @@ private theorem upgradeToPq_participation {pre : BeaconState preset .hegota}
 
 It only lowers an activation epoch to the upgrade epoch, or caps an exit epoch at it. -/
 private theorem isActiveValidator_upgradePqValidator {v w : Validator}
-    {epoch finalized delay e : Epoch} {registered : Bool}
-    (ok : upgradePqValidator epoch finalized delay registered v = .ok w) (before : e < epoch)
+    {epoch delay e : Epoch} {registered : Bool}
+    (ok : upgradePqValidator epoch delay registered v = .ok w) (before : e < epoch)
     (active : isActiveValidator v e = true) : isActiveValidator w e = true := by
   rw [upgradePqValidator_eq ok]
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
   split
-  · split
-    · simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq]
-      refine ⟨?_, active.2⟩
-      rw [UInt64.min_def]
-      split
-      · exact active.1
-      · rename_i later
-        exact absurd (UInt64.le_of_lt (UInt64.lt_of_le_of_lt active.1 before)) later
-    · simp [isActiveValidator, active.1, active.2]
-  · split
-    · simp [isActiveValidator, active.1, active.2]
-    · simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq]
-      refine ⟨active.1, ?_⟩
-      rw [UInt64.min_def]
-      split
-      · exact active.2
-      · exact before
+  · simp [isActiveValidator, active.1, active.2]
+  · simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq]
+    refine ⟨active.1, ?_⟩
+    rw [UInt64.min_def]
+    split
+    · exact active.2
+    · exact before
 
 /-- At the upgrade to PQ, each set previous flag sits at a validator active at the previous epoch.
 
@@ -756,21 +759,40 @@ theorem FlagsActive.previous_of_upgradeToPq {pre : BeaconState preset .hegota}
     (found : (post.previousEpochParticipation (by decide)).data[j]? = some flags) :
     isActiveValidator validator (getPreviousEpoch post) = true := by
   have lists := upgradeToPq_participation computed
-  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators computed)
-  have slot := (upgradeToPq_builderFields computed).1
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged computed
+  obtain ⟨-, -, keeps⟩ := mergeConsolidationRegistrations_positions merge
+  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators computed merge)
+  have slot := (upgradeToPq_builderFields computed merge).1
   have previousEq : getPreviousEpoch post = getPreviousEpoch pre := by
     simp only [getPreviousEpoch, getCurrentEpoch, slot]
   have insideNew := (Array.getElem?_eq_some_iff.mp present).1
-  have inside : j < pre.validators.data.size := by rw [← size]; exact insideNew
+  have insideMerged : j < merged.validators.data.size := by rw [← size]; exact insideNew
+  have inside : j < pre.validators.data.size := by
+    rw [← (mergeConsolidationRegistrations_positions merge).1]; exact insideMerged
   have old := Array.getElem?_eq_getElem inside
   rw [show (post.previousEpochParticipation (by decide)).data = _ from lists.1] at found
   have active := (holds (by decide) j flags _ old nonzero).1 found
+  -- The epoch before the upgrade is below it.
+  have below : getPreviousEpoch pre < getCurrentEpoch pre := by
+    apply UInt64.lt_iff_toNat_lt.mpr
+    rw [getPreviousEpoch_toNat]
+    omega
+  -- The merge keeps the activation, and an exit it writes is the upgrade epoch.
+  obtain ⟨m, mRead, keep⟩ := keeps j _ old
+  have mActive : isActiveValidator m (getPreviousEpoch pre) = true := by
+    obtain ⟨-, -, activation, -, -, exits, -⟩ := keep
+    simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active ⊢
+    rw [activation]
+    rcases exits with ⟨exit, -⟩ | ⟨exit, -⟩
+    · exact ⟨active.1, exit ▸ active.2⟩
+    · exact ⟨active.1, exit ▸ below⟩
+  have stepped := spec j insideMerged insideNew
+  rw [show merged.validators.data[j] = m from
+    Option.some.inj ((Array.getElem?_eq_getElem insideMerged).symm.trans mRead),
+    mergeConsolidationRegistrations_epoch merge] at stepped
   obtain ⟨_, rfl⟩ := Array.getElem?_eq_some_iff.mp present
   rw [previousEq]
-  refine isActiveValidator_upgradePqValidator (spec j inside insideNew) ?_ active
-  apply UInt64.lt_iff_toNat_lt.mpr
-  rw [getPreviousEpoch_toNat]
-  omega
+  exact isActiveValidator_upgradePqValidator stepped below mActive
 
 /-- The upgrade to PQ keeps the flags set only at active validators.
 
@@ -800,17 +822,17 @@ example : isActiveValidator (controlValidator (Vector.replicate 32 0)) 0 = true 
 example : isActiveValidator (controlValidator (Vector.replicate 32 0)) 10 = true := by decide
 
 -- Control for unset current flags: an upgrade at epoch 10 makes it inactive at epoch 10.
-example : (match upgradePqValidator 10 0 256 false (controlValidator (Vector.replicate 32 0)) with
+example : (match upgradePqValidator 10 256 false (controlValidator (Vector.replicate 32 0)) with
     | .ok w => isActiveValidator w 10
     | .error _ => true) = false := by decide
 
 -- Control for an epoch after genesis: an upgrade at epoch 0 makes it inactive at epoch 0.
-example : (match upgradePqValidator 0 0 256 false (controlValidator (Vector.replicate 32 0)) with
+example : (match upgradePqValidator 0 256 false (controlValidator (Vector.replicate 32 0)) with
     | .ok w => isActiveValidator w 0
     | .error _ => true) = false := by decide
 
--- With execution credentials the validator stays active at epoch 10, so it separates neither part.
-example : (match upgradePqValidator 10 0 256 false
+-- A registered validator stays active at epoch 10, so it separates neither part.
+example : (match upgradePqValidator 10 256 true
       (controlValidator ((Vector.replicate 32 0).set 0 1)) with
     | .ok w => isActiveValidator w 10
     | .error _ => false) = true := by decide
