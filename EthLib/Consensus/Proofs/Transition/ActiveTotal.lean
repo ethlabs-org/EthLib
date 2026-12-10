@@ -9,6 +9,7 @@ import EthLib.Consensus.Proofs.Transition.PendingDepositActivity
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.Totality.PqDepositCreditFrame
+import EthLib.Consensus.Proofs.Transition.EpochUpdates
 
 /-!
 # Proofs: from PQ, the stages before the effective-balance updates keep the total active balance
@@ -21,8 +22,9 @@ comes later (`setsKept_epochStage`). Each such stage keeps the slot and the effe
 every validator already in the registry, and the registry only grows: the pending deposits append
 validators, and the pending consolidations move balances only (ring mirror, spec 0272625d3).
 
-So the total is kept when every member of the current set is in the registry at the start. Without
-that, the start's total fails at a member past the registry, which a pending deposit may then add.
+So the total is kept. Before the pending deposits the registry keeps its size, so both totals fail
+or succeed alike. A trace that reaches the deposits passed the slashings, whose checked read of the
+total succeeded, so every member of the current set is in the registry before any deposit.
 -/
 
 @[expose] public section
@@ -144,6 +146,62 @@ private theorem Kept.of_validators {s t : BeaconState preset fork} (slot : t.slo
     (sets : SetsKept s t) (validators : t.validators = s.validators) : Kept s t :=
   ⟨slot, sets, .of_eq validators, fun p => by simp only [isActiveAt, validators]⟩
 
+/-- From PQ, the pending consolidations move balances only. -/
+private theorem pendingConsolidations_validators {electra : .pectra ≤ fork}
+    {s t : BeaconState preset fork} (edge : processPendingConsolidations s electra = .ok t) :
+    t.validators = s.validators := by
+  let R (a b : BeaconState preset fork) : Prop := b.validators = a.validators
+  have pass : ∀ {next : Epoch} {list : List PendingConsolidation} {a : BeaconState preset fork}
+      {result}, passPendingConsolidations next a list = .ok result → R a result.1 :=
+    fun ok => (passPendingConsolidations_of R (fun _ => rfl) (fun one two => two.trans one)
+      (fun _ => True)
+      (fun _ _ _ lowered raised => by
+        obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
+        obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
+        rfl)
+      (fun _ _ => trivial) ok).2
+  unfold processPendingConsolidations at edge
+  simp only [bind, Except.bind, pure, Except.pure] at edge
+  repeat' (split at edge <;> try cases edge)
+  exact pass ‹_›
+
+/-- From PQ, every epoch stage before the effective-balance updates but the pending deposits keeps
+the size of the registry. -/
+private theorem edge_size (pq : .pq ≤ fork) {stage : EpochStage} {s t : BeaconState preset fork}
+    (edge : EpochStage.Edge config checks stage s t)
+    (member : stage ∈ EpochStage.stagesBefore .effectiveBalances)
+    (deposits : stage ≠ .pendingDeposits) :
+    t.validators.data.size = s.validators.data.size := by
+  have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
+  have notUpdates : stage ≠ .effectiveBalances := by
+    rintro rfl
+    exact absurd member (by decide)
+  by_cases registry : stage = .registry
+  · subst registry
+    exact (sameSizes_processRegistryUpdates (show processRegistryUpdates config s = .ok t from
+      edge)).1
+  by_cases consolidations : stage = .pendingConsolidations
+  · subst consolidations
+    simp only [EpochStage.Edge, electra, ↓reduceDIte] at edge
+    rw [pendingConsolidations_validators edge]
+  rw [edge.validators_eq ⟨registry, deposits, notUpdates, fun _ => consolidations⟩]
+
+/-- The total balance of any indices is the same in two states with registries of one size and the
+same effective balance at each position. -/
+private theorem getTotalBalance_eq_of_size {s t : BeaconState preset fork}
+    {indices : List ValidatorIndex}
+    (size : t.validators.data.size = s.validators.data.size)
+    (effective : ∀ p, balanceAt t p = balanceAt s p) :
+    getTotalBalance t indices = getTotalBalance s indices := by
+  classical
+  have sum : stake (fun i => balanceAt t i.toNat) indices.toFinset =
+      stake (fun i => balanceAt s i.toNat) indices.toFinset :=
+    Finset.sum_congr rfl fun i _ => effective i.toNat
+  have marked : sumMarked t.validators.data (markIndices s.validators.data.size indices) =
+      stake (fun i => balanceAt t i.toNat) indices.toFinset :=
+    size ▸ sumMarked_markIndices_eq_stake t indices
+  simp only [getTotalBalance, size, marked, sumMarked_markIndices_eq_stake s, sum]
+
 /-- From PQ, every epoch stage before the effective-balance updates keeps what `Kept` keeps. -/
 private theorem edge_kept (pq : .pq ≤ fork) {stage : EpochStage} {s t : BeaconState preset fork}
     (edge : EpochStage.Edge config checks stage s t)
@@ -196,23 +254,7 @@ private theorem edge_kept (pq : .pq ≤ fork) {stage : EpochStage} {s t : Beacon
   by_cases consolidations : stage = .pendingConsolidations
   · subst consolidations
     simp only [EpochStage.Edge, electra, ↓reduceDIte] at edge
-    -- The pass moves balances only.
-    let R (a b : BeaconState preset fork) : Prop := b.validators = a.validators
-    have pass : ∀ {next : Epoch} {list : List PendingConsolidation} {a : BeaconState preset fork}
-        {result}, passPendingConsolidations next a list = .ok result → R a result.1 :=
-      fun ok => (passPendingConsolidations_of R (fun _ => rfl) (fun one two => two.trans one)
-        (fun _ => True)
-        (fun _ _ _ lowered raised => by
-          obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
-          obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
-          rfl)
-        (fun _ _ => trivial) ok).2
-    have validators : t.validators = s.validators := by
-      unfold processPendingConsolidations at edge
-      simp only [bind, Except.bind, pure, Except.pure] at edge
-      repeat' (split at edge <;> try cases edge)
-      exact pass ‹_›
-    exact .of_validators slot sets validators
+    exact .of_validators slot sets (pendingConsolidations_validators edge)
   -- Every other stage keeps the validators.
   exact .of_validators slot sets
     (edge.validators_eq ⟨registry, deposits, notUpdates, fun _ => consolidations⟩)
@@ -232,28 +274,109 @@ theorem EpochTrace.attesting_eq_of_pq {pq : .pq ≤ fork} {stages : List EpochSt
       edge_kept pq (EpochStage.action_cases.mp computed) (before.subset member)
   exact ⟨slot, fun i => isAttestingValidator_eq_of_setsKept pq sets i _, active⟩
 
-/-- From PQ, the epoch stages before the effective-balance updates keep the total active balance,
-when every member of an attesting set is in the registry. -/
+/-- A state that keeps each validator, with a registry of the same size, keeps the effective
+balance at every position. -/
+private theorem EffectiveKept.balanceAt_eq_of_size {s t : BeaconState preset fork}
+    (kept : EffectiveKept s t) (size : t.validators.data.size = s.validators.data.size) (p : Nat) :
+    balanceAt t p = balanceAt s p := by
+  by_cases inside : p < s.validators.data.size
+  · exact kept.balanceAt_eq inside
+  · have outside : t.validators.data.size ≤ p := by omega
+    simp only [balanceAt, Array.getElem?_eq_none outside,
+      Array.getElem?_eq_none (Nat.le_of_not_lt inside), Option.map_none, Option.getD_none]
+
+/-- A successful total of the current epoch names only validators of the registry. -/
+private theorem inRange_of_getTotalActiveBalance (pq : .pq ≤ fork) {s : BeaconState preset fork}
+    {total : Gwei} (read : getTotalActiveBalance s = .ok total) :
+    ∀ attestingSet, getAttestingSet s pq (getCurrentEpoch s) = .ok attestingSet →
+      ∀ i ∈ attestingSet.members, i.toNat < s.validators.data.size := by
+  intro attestingSet setOk
+  unfold getTotalActiveBalance getActiveValidatorIndicesChecked at read
+  simp only [pq, dite_true, setOk, bind, Except.bind, pure, Except.pure] at read
+  exact (getTotalBalance_ok_iff_stake.mp read).1
+
+/-- From PQ, the epoch stages before the effective-balance updates keep the total active balance.
+
+Without the pending deposits the registry keeps its size. With them, the trace passed the
+slashings, whose read of the total puts every member of the current set in the registry. -/
 theorem EpochTrace.totalActive_eq_of_pq {pq : .pq ≤ fork} {stages : List EpochStage}
-    {s t : BeaconState preset fork} (inRange : AttestingSetsInRange s)
+    {s t : BeaconState preset fork}
     (before : stages <+: EpochStage.stagesBefore .effectiveBalances)
     (trace : EpochTrace (EpochStage.action config checks) stages s t) :
     getTotalActiveBalance t = getTotalActiveBalance s := by
   obtain ⟨slot, sets, effective, -⟩ := trace.transport Kept Kept.refl
     (fun one two => one.trans two) fun k member _ _ computed =>
       edge_kept pq (EpochStage.action_cases.mp computed) (before.subset member)
-  refine getTotalActiveBalance_eq_of_attesting pq slot (sets.getAttestingSet_eq pq _)
-    (inRange pq _) effective.grows fun set read i member => ?_
-  exact effective.balanceAt_eq (inRange pq _ set read i member)
+  have totalEq : getAttestingSet t pq (getCurrentEpoch s) =
+      getAttestingSet s pq (getCurrentEpoch s) := sets.getAttestingSet_eq pq _
+  by_cases deposits : EpochStage.pendingDeposits ∈ stages
+  · -- The trace starts with the five stages through the slashings.
+    have taken := List.prefix_iff_eq_take.mp before
+    have long : 5 ≤ stages.length := by
+      by_contra short
+      rw [taken] at deposits
+      exact absurd (List.take_subset_take_left _ (Nat.le_of_lt (Nat.lt_of_not_le short)) deposits)
+        (by decide)
+    have head : stages.take 5 = [.justification, .inactivity, .rewards, .registry, .slashings] := by
+      rw [taken, List.take_take, Nat.min_eq_left long]
+      decide
+    rw [← List.take_append_drop 5 stages, head] at trace
+    -- The slashings read the total of a state with the registry and the sets of the start.
+    have uncons : ∀ {k : EpochStage} {ks : List EpochStage} {a b : BeaconState preset fork},
+        EpochTrace (EpochStage.action config checks) (k :: ks) a b →
+          ∃ u, EpochStage.action config checks k a = .ok u ∧
+            EpochTrace (EpochStage.action config checks) ks u b := by
+      intro k ks a b trace
+      cases trace with
+      | cons e rest => exact ⟨_, e, rest⟩
+    obtain ⟨m₁, e₁, trace⟩ := uncons trace
+    obtain ⟨m₂, e₂, trace⟩ := uncons trace
+    obtain ⟨m₃, e₃, trace⟩ := uncons trace
+    obtain ⟨m₄, e₄, trace⟩ := uncons trace
+    obtain ⟨m₅, e₅, -⟩ := uncons trace
+    have step : ∀ {k : EpochStage} {a b : BeaconState preset fork}, k ≠ .pendingDeposits →
+        k ∈ EpochStage.stagesBefore .effectiveBalances →
+        EpochStage.action config checks k a = .ok b →
+        Kept a b ∧ b.validators.data.size = a.validators.data.size := fun other member computed =>
+      ⟨edge_kept pq (EpochStage.action_cases.mp computed) member,
+        edge_size pq (EpochStage.action_cases.mp computed) member other⟩
+    obtain ⟨k₁, z₁⟩ := step (by decide) (by decide) e₁
+    obtain ⟨k₂, z₂⟩ := step (by decide) (by decide) e₂
+    obtain ⟨k₃, z₃⟩ := step (by decide) (by decide) e₃
+    obtain ⟨k₄, z₄⟩ := step (by decide) (by decide) e₄
+    obtain ⟨mSlot, mSets, -, -⟩ := ((k₁.trans k₂).trans k₃).trans k₄
+    have slashed : processSlashings m₄ = .ok m₅ := EpochStage.action_cases.mp e₅
+    simp only [processSlashings, bind_ok_iff] at slashed
+    obtain ⟨total, totalOk, -⟩ := slashed
+    have mEpoch : getCurrentEpoch m₄ = getCurrentEpoch s := by
+      simp only [getCurrentEpoch, mSlot]
+    have inside := inRange_of_getTotalActiveBalance pq (liftAccessor_ok.mp totalOk)
+    rw [mEpoch, mSets.getAttestingSet_eq pq _, z₄, z₃, z₂, z₁] at inside
+    refine getTotalActiveBalance_eq_of_attesting pq slot totalEq inside effective.grows
+      fun set read i member => effective.balanceAt_eq (inside set read i member)
+  · -- Without the deposits the registry keeps its size.
+    have size : t.validators.data.size = s.validators.data.size :=
+      trace.transport (fun a b : BeaconState preset fork =>
+          b.validators.data.size = a.validators.data.size) (fun _ => rfl)
+        (fun one two => two.trans one) fun k member _ _ computed =>
+          edge_size pq (EpochStage.action_cases.mp computed) (before.subset member)
+            fun same => deposits (same ▸ member)
+    have epoch : getCurrentEpoch t = getCurrentEpoch s := by simp only [getCurrentEpoch, slot]
+    unfold getTotalActiveBalance getActiveValidatorIndicesChecked
+    simp only [pq, dite_true, epoch, totalEq]
+    cases getAttestingSet s pq (getCurrentEpoch s) with
+    | error => simp only [bind, Except.bind]
+    | ok attestingSet =>
+      simp only [bind, Except.bind, pure, Except.pure]
+      exact getTotalBalance_eq_of_size size (effective.balanceAt_eq_of_size size)
 
-/-- From PQ, an epoch reaches its effective-balance updates with the total of its start, when
-every member of an attesting set is in the registry. -/
+/-- From PQ, an epoch reaches its effective-balance updates with the total of its start. -/
 theorem processEpoch_totalActive_before_updates {pq : .pq ≤ fork} {s t : BeaconState preset fork}
-    (inRange : AttestingSetsInRange s) (computed : processEpoch config checks s = .ok t) :
+    (computed : processEpoch config checks s = .ok t) :
     ∃ before, EpochTrace (EpochStage.action config checks)
         (EpochStage.stagesBefore .effectiveBalances) s before ∧
       getTotalActiveBalance before = getTotalActiveBalance s := by
   obtain ⟨before, -, head, -, -⟩ := processEpoch_cut .effectiveBalances computed
-  exact ⟨before, head, head.totalActive_eq_of_pq (pq := pq) inRange (List.prefix_refl _)⟩
+  exact ⟨before, head, head.totalActive_eq_of_pq (pq := pq) (List.prefix_refl _)⟩
 
 end EthLib.Consensus
