@@ -645,7 +645,7 @@ The stakes are the balances of the voters that the store counts in the state.
 Before PQ they are its unslashed active validators, from PQ those of `get_fork_choice_indices`. -/
 def LateMargin (preset : Preset) (config : Config) (genesisTimeMs : UInt64)
     (assignment : Assignment preset) (J : Set ValidatorIndex) [DecidablePred (· ∈ J)]
-    (first time : ℕ) (store : Store preset fork) (state : BeaconState preset fork) (boost : ℕ) :
+    (first time : ℕ) (_store : Store preset fork) (state : BeaconState preset fork) (boost : ℕ) :
     Prop :=
   ∃ (epoch : Epoch) (begin next : Slot) (beginTime endTime : UInt64),
     computeStartSlotAtEpoch preset epoch = .ok begin ∧
