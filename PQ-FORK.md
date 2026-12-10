@@ -1802,11 +1802,13 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
   Both arms once excused an activation of `FAR`, for the reserve exit that unit 3 removed; no PQ step builds that case.
   On the ring `CapStep.unqueued` keeps only that an assigned exit stays assigned (r784); see the ring's ValidatorStep entry.
   The `withdrawal` and `frozen` proofs do not need its old PQ conjuncts.
-  `Run.validatorCap_mono` keeps its statement here; `CapStep.run` takes the ring's `slots` and `registered` premises (r668, r673).
+  `Run.validatorCap_mono` keeps its statement here; `CapStep.run` takes the ring's guarded `registered` premise on its start (r673); r807 removed `slots`.
 - `SlashedActivated state` states that every slashed validator has an exit and an activation other than `FAR`.
   `Run.newly_slashed_withdrawableEpoch`, `Run.slashed_withdrawableEpoch_mono_epoch` and `Run.slashed_withdrawable_eq` take `start : SlashedActivated x.state ∧ ∀ heze, x.fork < .pq → RegisteredValidatorsEligible x.state heze`.
   Since `CapStep.withdrawal` has no PQ exception, each has a primary form without `start`, on a run from any state (workbench#13 r413).
   They are `Run.newly_slashed_withdrawableEpoch_of_caps`, `Run.slashed_withdrawableEpoch_mono_epoch_of_assigned` and `Run.slashed_withdrawable_eq_of_assigned`.
+  On the ring each primary form takes the guarded `registered : .pq ≤ y.fork → ∀ heze : .hegota ≤ x.fork, x.fork < .pq → RegisteredValidatorsEligible x.state heze` (r821): through the PQ merge a registered source with an exit would have its epochs set to the upgrade epoch.
+  The forms with `start` read it from `start`.
   The latter two take the premise that the queried validator has an assigned exit.
   The forms with `start` stay as corollaries, so their callers keep their arguments; `start` supplies the exit there.
   `Run.slashedActivated_of` carries `start` along a run, and `Run.slashedActivated` proves `SlashedActivated` from genesis.
@@ -2267,6 +2269,9 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   Kernel-checked control: a preset with one slot per epoch, a configuration with no delay, slot `2^64 - 1`, and one unslashed entrant with eligibility and withdrawable epoch 0; the step succeeds and writes that withdrawable epoch.
   With the mainnet delay the same state fails, as the withdrawable epoch overflows.
 - **Callers:** the PQ seat updates in `ValidatorStep` pass the guard only at PQ; `Apriori/Penalties` passes it from its guard or before Gloas, `Apriori/Ceiling` before Gloas, and the PinDriftBound callers from `Setting.delay`.
+- **On the ring, two kinds of statement (r821):**
+  - The retired-equality statements, `CapStep.retired` along `CapStep.run` and `Run.retired_validator`, keep both epochs exactly. Across the PQ merge they also take the guarded `registered` premise on their start: the merge sets a registered source's exit and withdrawable epochs to the upgrade epoch.
+  - The flag-only reader `Run.newly_slashed_initial_exited_unwithdrawable` takes no registration premise. It reads `CapStep.run_retired_unslashed`, which carries "unslashed, and both epochs at most the current epoch" along any run: the merge keeps the slashing flag, and the upgrade epoch is the current one.
 
 ## The capped sweep reads the PQ cap
 
