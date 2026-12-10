@@ -500,16 +500,13 @@ The ring of RANDAO mixes spans more than the seed lookahead plus two epochs.
 
 Before each step of the run, the active validators times the committees fit in 64 bits.
 
-The run starts from a state with well-formed attesting sets. -/
+The run starts from a state whose attesting sets repeat no member. -/
 theorem Run.Honest.vote_eq {x y : ForkedBeaconState preset} {honest : Finset ValidatorIndex}
     {payloadVote : Slot → UInt64}
     {key : ValidatorIndex → Signatures.SecretKey} {run : Run config checks x y}
     (honestRun : run.Honest config honest payloadVote key)
-    -- The run keeps its attesting sets well formed: from PQ they repeat no member.
-    --
-    -- It needs the seed-lookahead fit (`Preset.seedLookahead_mainnet`, `_minimal`).
-    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (sets : AttestingSetsWellFormed x.state)
+    -- From PQ the start's attesting sets repeat no member; before PQ it holds by `.of_lt`.
+    (nodup : AttestingSetsNodup x.state)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (shuffleRoom : ∀ (before after : ForkedBeaconState preset)
       (step : Step config checks before after), run.Contains step →
@@ -526,8 +523,8 @@ theorem Run.Honest.vote_eq {x y : ForkedBeaconState preset} {honest : Finset Val
   -- Each vote reads a state of the run, whose attesting sets repeat no member.
   obtain ⟨pre₁, -, -⟩ := run.contains_split one first
   obtain ⟨pre₂, -, -⟩ := run.contains_split two second
-  have unique₁ := (pre₁.attestingSetsWellFormed lookahead sets).nodup
-  have unique₂ := (pre₂.attestingSetsWellFormed lookahead sets).nodup
+  have unique₁ := pre₁.attestingSetsNodup nodup
+  have unique₂ := pre₂.attestingSetsNodup nodup
   rcases Run.steps_ordered first second with forward | backward
   · exact vote_eq_of_chainSteps (s₁ := s₁) (s₂ := s₂) apart forward unique₁ room₁ vote₁ vote₂ same
   · -- The second vote comes first: its step leads on to the state of the first vote.

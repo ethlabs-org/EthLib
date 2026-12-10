@@ -293,4 +293,94 @@ theorem Run.attestingSetsInRange {first last : ForkedBeaconState preset}
   | nil => exact start
   | snoc _ step held => exact step.attestingSetsInRange held
 
+/-! ## No repeated member
+
+A run keeps its attesting sets without repeated members, without the lookahead bound. -/
+
+/-- A step that keeps every set read keeps the sets without repeats. -/
+theorem AttestingSetsNodup.of_kept {state after : BeaconState preset fork}
+    (sets : SetsKept state after) (nodup : AttestingSetsNodup state) :
+    AttestingSetsNodup after := by
+  intro pq epoch attestingSet readOk
+  rw [sets.getAttestingSet_eq] at readOk
+  exact nodup pq epoch attestingSet readOk
+
+/-- From PQ, an epoch keeps the attesting sets without repeats. -/
+theorem AttestingSetsNodup.of_processEpoch (pq : .pq ≤ fork)
+    {state after : BeaconState preset fork}
+    (computed : processEpoch config checks state = .ok after)
+    (nodup : AttestingSetsNodup state) : AttestingSetsNodup after := by
+  obtain ⟨before, next, head, updated, tail⟩ := processEpoch_cut .attestingSetUpdate computed
+  have headSets : SetsKept state before :=
+    head.transport SetsKept SetsKept.refl (fun one two => one.trans two)
+      fun k member _ _ ok => setsKept_epochStage (fun same => by
+        subst same; exact absurd member (by decide)) ok
+  have edge := EpochStage.action_cases.mp updated
+  simp only [EpochStage.Edge, pq, ↓reduceDIte] at edge
+  have tailSets : SetsKept next after :=
+    tail.transport SetsKept SetsKept.refl (fun one two => one.trans two)
+      fun k member _ _ ok => setsKept_epochStage (fun same => by
+        subst same; exact absurd member (by decide)) ok
+  exact (AttestingSetsNodup.of_processAttestingSetUpdate edge (nodup.of_kept headSets)).of_kept
+    tailSets
+
+/-- From PQ, a slot keeps the attesting sets without repeats. -/
+theorem AttestingSetsNodup.of_advanceSlot (pq : .pq ≤ fork)
+    {state after : BeaconState preset fork}
+    (computed : advanceSlot config checks state = .ok after)
+    (nodup : AttestingSetsNodup state) : AttestingSetsNodup after := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps computed
+  obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
+  have cached : AttestingSetsNodup run.cached := nodup.of_kept (by rw [cachedEq]; exact .of_eq)
+  have epoched : AttestingSetsNodup run.epoched := by
+    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    · exact cached.of_processEpoch pq epochedOk
+    · exact same ▸ cached
+  exact epoched.of_kept (state := run.epoched) (after := run.result) .of_eq
+
+/-- One step of a run keeps the attesting sets without repeats.
+
+Before PQ no set is read, and the upgrade to PQ writes well formed sets. -/
+theorem Step.attestingSetsNodup {x y : ForkedBeaconState preset}
+    (step : Step config checks x y) (nodup : AttestingSetsNodup x.state) :
+    AttestingSetsNodup y.state := by
+  by_cases late : Fork.pq ≤ y.fork
+  case neg => exact (AttestingSetsWellFormed.of_lt (Nat.lt_of_not_le late) _).nodup
+  by_cases early : Fork.pq ≤ x.fork
+  · cases step with
+    | slot computed =>
+      obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
+      obtain rfl := processUpgrades_eq_of_pq (forked := ⟨x.fork, advanced⟩) early upgraded
+      exact nodup.of_advanceSlot early advancedOk
+    | block engine signed due computed =>
+      obtain ⟨blockRun, same⟩ := applySignedBlock_steps computed
+      have sets : SetsKept _ _ := setsKept_processBlock blockRun.processedOk
+      rw [show blockRun.processed = _ from same.symm] at sets
+      exact nodup.of_kept sets
+  · cases step with
+    | slot computed =>
+      obtain ⟨advanced, -, upgraded⟩ := bind_ok_iff.mp computed
+      have reached := processUpgrades_induction
+        (property := fun u : ForkedBeaconState preset =>
+          u.fork < .pq ∨ AttestingSetsWellFormed u.state)
+        (fun {pre post} _ stepOk => by
+          by_cases crossed : Fork.pq ≤ post.val.fork
+          · obtain ⟨_, upgraded, -, reached, ok⟩ := upgradeNext_toPq stepOk crossed
+            rw [reached]
+            exact .inr (upgradeToPq_attestingSetsWellFormed ok)
+          · exact .inl (Nat.lt_of_not_le crossed))
+        (forked := ⟨x.fork, advanced⟩) (.inl (Nat.lt_of_not_le early)) upgraded
+      rcases reached with before | wellFormed
+      · exact absurd late (Nat.not_le_of_lt before)
+      · exact wellFormed.nodup
+    | block => exact absurd late early
+
+/-- A run keeps its attesting sets without repeated members. -/
+theorem Run.attestingSetsNodup {first last : ForkedBeaconState preset}
+    (run : Run config checks first last) (start : AttestingSetsNodup first.state) :
+    AttestingSetsNodup last.state := by
+  induction run with
+  | nil => exact start
+  | snoc _ step held => exact step.attestingSetsNodup held
+
 end EthLib.Consensus
