@@ -1,0 +1,206 @@
+import PqRing.Model
+import EthLib.Base.Proofs.MapM
+import EthLib.Base.Proofs.Uint64
+import EthLib.Consensus.Proofs.ShufflePermutation
+
+/-!
+# The orbit has no duplicates (M5, L8)
+
+Row "Orbit has no duplicates" of `statements.md`, against `PqRing.Model`.
+
+- The orbit draws distinct positions of one shuffle of the pool, so it repeats no index when the
+  pool repeats none (`computeOrbit_nodup`).
+- The pool is the candidates outside the core, and the candidates are registry positions in
+  increasing order, so they repeat none (`getAttestingCandidates_nodup`). No registration
+  premise is needed (r683): the old discharge through `RegistrationsAppend` is gone.
+- The model converts a position with `Nat.toUInt64`, which wraps at `2^64`, where the spec's
+  Python integers do not. So the candidate lemma takes `validators.data.size ≤ 2^64`, which the
+  registry limit (`2^40`) gives on every state a run reaches. EthLib's `getAttestingCandidates`
+  converts with `ofNatChecked` and needs no premise.
+-/
+
+namespace EthLib.Consensus.Ring.OrbitNodup
+
+open Base
+
+variable {preset : Preset}
+
+theorem setAt_withSet_self (s : RingState preset) (e : Epoch) (set : AttestingSet) :
+    (s.withSet e set).setAt e = set := by
+  simp [RingState.setAt, RingState.withSet]
+
+/-- A shuffled position of a draw is the shuffle of its index, below the count. -/
+private theorem shuffled_position {k : Nat} {count position : UInt64} {seed : Bytes32}
+    (ok : computeShuffledIndex preset k.toUInt64 count seed = .ok position) :
+    k.toUInt64 < count ∧ position.toNat =
+      Shuffle.shuffledIndex preset.SHUFFLE_ROUND_COUNT.toNat seed count.toNat
+        k.toUInt64.toNat := by
+  unfold computeShuffledIndex at ok
+  split at ok
+  · rename_i lt
+    split at ok
+    · rename_i fits
+      simp only [Except.ok.injEq] at ok
+      subst ok
+      refine ⟨lt, ?_⟩
+      have bound := Shuffle.shuffledIndex_lt (rounds := preset.SHUFFLE_ROUND_COUNT.toNat)
+        (seed := seed) (UInt64.lt_iff_toNat_lt.mp lt)
+      exact UInt64.toNat_ofNat_of_lt' (by change _ < 2 ^ 64; omega)
+    · cases ok
+  · cases ok
+
+/-- M5's core: when the pool has no duplicates, neither has the orbit, since the draws are
+distinct positions of one shuffle. -/
+theorem computeOrbit_nodup {rc : RingConfig} {s : RingState preset} {e : Epoch}
+    {pool orbit : List ValidatorIndex} (ok : computeOrbit rc s e pool = .ok orbit)
+    (distinct : pool.Nodup) : orbit.Nodup := by
+  unfold computeOrbit at ok
+  simp only [bind, Except.bind] at ok
+  split at ok
+  · cases ok
+  rename_i seed _
+  split at ok
+  · cases ok
+  rename_i count countOk
+  split at ok
+  · cases ok
+  rename_i drawn drawnOk
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
+  subst ok
+  have counted := (Uint64.ofNatChecked_ok_iff.mp (Base.mapError_ok_iff.mp countOk)).2
+  have lengthEq := Base.mapM_ok_length drawnOk
+  rw [List.length_range] at lengthEq
+  refine (List.mergeSort_perm drawn _).nodup_iff.mpr ?_
+  -- Draw `k` reads the pool at the shuffle of `k`.
+  have draw : ∀ k (hk : k < drawn.length), ∃ position : UInt64,
+      k.toUInt64 < count ∧ position.toNat =
+        Shuffle.shuffledIndex preset.SHUFFLE_ROUND_COUNT.toNat seed count.toNat
+          k.toUInt64.toNat ∧ pool[position.toNat]? = some drawn[k] := by
+    intro k hk
+    have made := Base.mapM_ok_getElem drawnOk k (by rw [List.length_range]; omega)
+    simp only [List.getElem_range] at made
+    split at made
+    · cases made
+    rename_i position positionOk
+    have shuffled :=
+      shuffled_position (Base.mapError_ok_iff.mp (Base.mapError_ok_iff.mp positionOk))
+    split at made
+    · rename_i index found
+      simp only [pure, Except.pure, Except.ok.injEq] at made
+      exact ⟨position, shuffled.1, shuffled.2, made ▸ found⟩
+    · cases made
+  rw [List.nodup_iff_eq_of_getElem_eq]
+  intro i j hi hj same
+  obtain ⟨pi, ltI, posI, readI⟩ := draw i hi
+  obtain ⟨pj, ltJ, posJ, readJ⟩ := draw j hj
+  have iLt := UInt64.lt_iff_toNat_lt.mp ltI
+  have jLt := UInt64.lt_iff_toNat_lt.mp ltJ
+  -- The two draws read one pool entry, so one position, since the pool has no duplicates.
+  have insideI := (List.getElem?_eq_some_iff.mp readI).1
+  have insideJ := (List.getElem?_eq_some_iff.mp readJ).1
+  have samePosition : pi.toNat = pj.toNat := by
+    apply distinct.eq_of_getElem_eq insideI insideJ
+    rw [(List.getElem?_eq_some_iff.mp readI).2, (List.getElem?_eq_some_iff.mp readJ).2, same]
+  rw [posI, posJ] at samePosition
+  have := Shuffle.shuffledIndex_injective iLt jLt samePosition
+  have iSmall : i < 2 ^ 64 := by have := count.toNat_lt; omega
+  have jSmall : j < 2 ^ 64 := by have := count.toNat_lt; omega
+  rwa [Nat.toUInt64_eq, Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' iSmall,
+    UInt64.toNat_ofNat_of_lt' jSmall] at this
+
+/-- Positions from `n` selected and converted once repeat none, when they all fit 64 bits, and
+each is at least `n`. -/
+private theorem filterMap_zipIdx_nodup {α : Type} (p : α → Bool) :
+    ∀ (l : List α) (n : ℕ), n + l.length ≤ 2 ^ 64 →
+      ((l.zipIdx n).filterMap fun x => if p x.1 then some x.2.toUInt64 else none).Nodup ∧
+      ∀ y ∈ (l.zipIdx n).filterMap (fun x => if p x.1 then some x.2.toUInt64 else none),
+        n ≤ y.toNat
+  | [], _, _ => by simp
+  | a :: l, n, fits => by
+    simp only [List.length_cons] at fits
+    obtain ⟨nodup, low⟩ := filterMap_zipIdx_nodup p l (n + 1) (by omega)
+    have lt : n < 2 ^ 64 := by omega
+    have small : n.toUInt64.toNat = n := by
+      simp [Nat.toUInt64_eq, Nat.mod_eq_of_lt lt]
+    simp only [List.zipIdx_cons, List.filterMap_cons]
+    by_cases chosen : p a = true
+    · simp only [chosen, ↓reduceIte]
+      refine ⟨List.nodup_cons.mpr ⟨fun mem => ?_, nodup⟩, fun y mem => ?_⟩
+      · have := low _ mem
+        omega
+      · rcases List.mem_cons.mp mem with rfl | mem
+        · omega
+        · have := low y mem
+          omega
+    · simp only [chosen, Bool.false_eq_true, ↓reduceIte]
+      exact ⟨nodup, fun y mem => by have := low y mem; omega⟩
+
+/-- The candidates repeat no index, when every registry position fits 64 bits. -/
+theorem getAttestingCandidates_nodup {s : RingState preset} {e : Epoch}
+    (fits : s.beacon.validators.data.size ≤ 2 ^ 64) : (getAttestingCandidates s e).Nodup :=
+  (filterMap_zipIdx_nodup (fun v => isActiveValidator v e && !v.slashed)
+    s.beacon.validators.data.toList 0 (by simpa using fits)).1
+
+/-- What `computeAttestingSet` returns: the given core, and an orbit drawn from the candidates
+outside it. -/
+theorem computeAttestingSet_orbit {rc : RingConfig} {s : RingState preset} {e : Epoch}
+    {core candidates : List ValidatorIndex} {set : AttestingSet}
+    (ok : computeAttestingSet rc s e core candidates = .ok set) :
+    computeOrbit rc s e (candidates.filter (!core.contains ·)) = .ok set.orbit := by
+  unfold computeAttestingSet at ok
+  simp only [bind, Except.bind] at ok
+  split at ok
+  · cases ok
+  rename_i orbit orbitOk
+  split at ok
+  · cases ok
+  split at ok
+  · cases ok
+  split at ok
+  · cases ok
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
+  subst ok
+  exact orbitOk
+
+theorem processAttestingSetUpdate_orbit_nodup {config : Config} {rc : RingConfig}
+    {s s' : RingState preset} (ok : processAttestingSetUpdate config rc s = .ok s')
+    (fits : s.beacon.validators.data.size ≤ 2 ^ 64) :
+    (s'.setAt (getCurrentEpoch s.beacon + preset.MIN_SEED_LOOKAHEAD + 1)).orbit.Nodup := by
+  unfold processAttestingSetUpdate at ok
+  simp only [bind, Except.bind] at ok
+  split at ok
+  · cases ok
+  rename_i epoch epochOk
+  split at ok
+  · cases ok
+  rename_i pair pairOk
+  obtain ⟨s1, core⟩ := pair
+  split at ok
+  · cases ok
+  rename_i set setOk
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
+  subst ok
+  -- The written epoch is the sum, which does not overflow.
+  have epochEq : epoch = getCurrentEpoch s.beacon + preset.MIN_SEED_LOOKAHEAD + 1 := by
+    have inner := Base.mapError_ok_iff.mp epochOk
+    split at inner
+    · cases inner
+    rename_i middle middleOk
+    have first := Uint64.addChecked_ok_iff.mp middleOk
+    have second := Uint64.addChecked_ok_iff.mp inner
+    apply UInt64.toNat_inj.mp
+    rw [second.2, UInt64.toNat_add, UInt64.toNat_add, first.2, UInt64.toNat_one]
+    rw [UInt64.toNat_one] at second
+    omega
+  subst epochEq
+  rw [setAt_withSet_self]
+  exact computeOrbit_nodup (computeAttestingSet_orbit setOk)
+    ((getAttestingCandidates_nodup fits).filter _)
+
+/-- M5 at the upgrade. -/
+theorem computeUpgradeAttestingSet_orbit_nodup {rc : RingConfig} {s : RingState preset}
+    {e : Epoch} {set : AttestingSet} (ok : computeUpgradeAttestingSet rc s e = .ok set)
+    (fits : s.beacon.validators.data.size ≤ 2 ^ 64) : set.orbit.Nodup :=
+  computeOrbit_nodup (computeAttestingSet_orbit ok) ((getAttestingCandidates_nodup fits).filter _)
+
+end EthLib.Consensus.Ring.OrbitNodup
