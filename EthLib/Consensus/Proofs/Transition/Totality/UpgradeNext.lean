@@ -181,8 +181,8 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
 
 /-- The upgrade to PQ succeeds without a premise on the restart, for capped effective balances.
 
-The restart needs room for the first exit epoch after the upgrade epoch, nonzero churn quotients
-and a total active balance (`restartDepartureQueues_exists_ok`). With every effective balance of
+The restart needs room for the first exit epoch after the upgrade epoch, a nonzero exit churn
+quotient and a total active balance (`restartDepartureQueues_exists_ok`). With every effective balance of
 `pre` at most `MAX_EFFECTIVE_BALANCE_PQ`, the merge keeps that bound
 (`mergeConsolidationRegistrations_keeps`) and the upgrade keeps each effective balance, so the total
 is at most `MAX_ACTIVE_VALIDATORS` records of that bound. On mainnet that product is `2^14`
@@ -215,8 +215,7 @@ theorem upgradeToPq_exists_ok_of_capped {pre : BeaconState preset .hegota}
     (totalRoom : config.MAX_ACTIVE_VALIDATORS.toNat * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat <
       2 ^ 64)
     (exitRoom : (getCurrentEpoch pre).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat < 2 ^ 64)
-    (exitQuotient : config.CHURN_LIMIT_QUOTIENT_GLOAS ≠ 0)
-    (consolidationQuotient : config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT ≠ 0) :
+    (exitQuotient : config.CHURN_LIMIT_QUOTIENT_GLOAS ≠ 0) :
     ∃ post, upgradeToPq config pre = .ok post := by
   refine upgradeToPq_exists_ok slots increment stored matched room inRegistry supply delayRoom ptc
     seedRoom lookahead slotRoom drawable fun m mid mergeOk upgraded => ?_
@@ -226,7 +225,6 @@ theorem upgradeToPq_exists_ok_of_capped {pre : BeaconState preset .hegota}
       (mergeConsolidationRegistrations_frame mergeOk).1]
   obtain ⟨midSize, each⟩ := computeValidators_spec (upgradeToPqMerged_validators upgraded)
   apply restartDepartureQueues_exists_ok (by rw [epoch]; exact exitRoom) exitQuotient
-    consolidationQuotient
   apply getTotalActiveBalance_exists_of_records (cap := preset.MAX_EFFECTIVE_BALANCE_PQ.toNat)
   -- Each validator after the upgrade keeps the effective balance of the merged one.
   · intro w member

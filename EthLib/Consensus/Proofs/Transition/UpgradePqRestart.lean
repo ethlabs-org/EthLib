@@ -25,14 +25,13 @@ open Base Models
 
 variable {preset : Preset} {config : Config}
 
-/-- The restart of the departure queues succeeds under three conditions.
+/-- The restart of the exit queue succeeds under three conditions.
 
-They are room for the first exit epoch after the current one, nonzero churn quotients, and a total
-active balance. -/
+They are room for the first exit epoch after the current one, a nonzero exit churn quotient, and a
+total active balance. -/
 theorem restartDepartureQueues_exists_ok {mid : BeaconState preset .pq}
     (epochRoom : (getCurrentEpoch mid).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat < 2 ^ 64)
     (exitQuotient : config.CHURN_LIMIT_QUOTIENT_GLOAS ≠ 0)
-    (consolidationQuotient : config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT ≠ 0)
     (total : ∃ t, getTotalActiveBalance mid = .ok t) :
     ∃ post, restartDepartureQueues config mid = .ok post := by
   obtain ⟨t, totalOk⟩ := total
@@ -41,18 +40,11 @@ theorem restartDepartureQueues_exists_ok {mid : BeaconState preset .pq}
     computeActivationExitEpoch_ok_iff.mpr ⟨epochRoom, UInt64.toNat_ofNat_of_lt' epochRoom⟩
   have exitOk : getExitChurnLimit config mid = .ok _ :=
     getExitChurnLimit_ok_iff.mpr ⟨t, totalOk, exitQuotient, rfl⟩
-  have consolidationOk : getConsolidationChurnLimit config mid =
-      .ok (roundToIncrement preset (t / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)) := by
-    unfold getConsolidationChurnLimit
-    simp only [show Fork.glamsterdam ≤ Fork.pq from by decide, ↓reduceIte]
-    simp [totalOk, liftArith, Uint64.divChecked, consolidationQuotient, Except.mapError, bind,
-      Except.bind, pure, Except.pure]
   unfold restartDepartureQueues
   simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq]
-  -- The churn limits read neither queue, so they are those of `mid`.
+  -- The exit churn limit reads neither queue, so it is that of `mid`.
   exact ⟨_, _, mapError_ok_iff.mpr (mapError_ok_iff.mpr first),
-    _, mapError_ok_iff.mpr ((churnLimits_queues config mid _ _ _ _).1.trans exitOk),
-    _, mapError_ok_iff.mpr ((churnLimits_queues config mid _ _ _ _).2.trans consolidationOk), rfl⟩
+    _, mapError_ok_iff.mpr ((churnLimits_queues config mid _ _ _ _).1.trans exitOk), rfl⟩
 
 /-- On a PQ state, the total active balance exists when the records times a bound fit 64 bits.
 

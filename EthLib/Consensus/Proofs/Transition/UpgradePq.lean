@@ -120,6 +120,24 @@ theorem upgradeToPqMerged_balances {config : Config} {pre : BeaconState preset .
     cases computeAttesterRecords config.MAX_ACTIVE_VALIDATORS pre <;>
       simp [liftSsz, Except.mapError, bind, Except.bind]
 
+/-- A successful upgrade of a merged Heze state carries the consolidation queue (spec c3bc14806). -/
+theorem upgradeToPqMerged_consolidationQueue {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
+    post.consolidationBalanceToConsume (by decide) = pre.consolidationBalanceToConsume (by decide) ∧
+      post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) := by
+  unfold upgradeToPqMerged at ok
+  rw [bind_ok_iff] at ok
+  obtain ⟨validators, -, ok⟩ := ok
+  dsimp only at ok
+  split at ok
+  · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure,
+      Except.ok.injEq] at ok
+    obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
+    exact ⟨rfl, rfl⟩
+  · simp only [bind_ok_iff] at ok
+    obtain ⟨_, -, _, committees, -⟩ := ok
+    simp [liftSsz, Except.mapError] at committees
+
 /-- A successful upgrade of a merged Heze state keeps the builders, their payments and withdrawals, and the slots.
 
 It keeps the latest bid but for its blob commitments, whose list it carries to the PQ type. -/
@@ -429,8 +447,8 @@ theorem restartDepartureQueues_frame {config : Config} {mid post : BeaconState p
       earliestConsolidationEpoch := earliestConsolidation } := by
   unfold restartDepartureQueues at ok
   simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
-  obtain ⟨_, -, _, -, _, -, rfl⟩ := ok
-  exact ⟨_, _, _, _, rfl⟩
+  obtain ⟨_, -, _, -, rfl⟩ := ok
+  exact ⟨_, _, mid.consolidationBalanceToConsume, mid.earliestConsolidationEpoch, rfl⟩
 
 /-- The lookahead of proposers does not read the departure queues. -/
 theorem initializeProposerLookahead_queues {fork : Base.Fork} (s : BeaconState preset fork)
@@ -623,27 +641,36 @@ theorem churnLimits_queues {fork : Base.Fork} (config : Config) (s : BeaconState
       getConsolidationChurnLimit config t = getConsolidationChurnLimit config s :=
   ⟨rfl, rfl⟩
 
-/-- The upgrade to PQ restarts the departure queues (spec b002504af, fork.md :341–347 and
-:384–385): both earliest epochs are the first epoch an exit can take after the upgrade epoch, and
-the balances to consume are the churn limits of the PQ state. -/
+/-- The upgrade to PQ restarts the exit queue and carries the consolidation queue.
+
+So does `upgrade_to_pq` at spec c3bc14806 (fork.md).
+
+The earliest exit epoch is the first epoch an exit can take after the upgrade epoch.
+
+The exit balance to consume is the exit churn limit of the PQ state.
+
+The consolidation queue is that of the merged Heze state. -/
 theorem upgradeToPq_departureQueues {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    ∃ first, computeActivationExitEpoch preset (getCurrentEpoch pre) = .ok first ∧
+    ∃ first merged, computeActivationExitEpoch preset (getCurrentEpoch pre) = .ok first ∧
       post.earliestExitEpoch (by decide) = first ∧
-      post.earliestConsolidationEpoch (by decide) = first ∧
       getExitChurnLimit config post = .ok (post.exitBalanceToConsume (by decide)) ∧
-      getConsolidationChurnLimit config post = .ok (post.consolidationBalanceToConsume (by decide)) := by
+      mergeConsolidationRegistrations pre = .ok merged ∧
+      post.consolidationBalanceToConsume (by decide) =
+        merged.consolidationBalanceToConsume (by decide) ∧
+      post.earliestConsolidationEpoch (by decide) =
+        merged.earliestConsolidationEpoch (by decide) := by
   obtain ⟨merged, mid, merge, upgraded, restarted⟩ := upgradeToPq_merged ok
   have slot : mid.slot = pre.slot :=
     (upgradeToPqMerged_builderFields upgraded).1.trans (mergeConsolidationRegistrations_frame merge).1
+  have carried := upgradeToPqMerged_consolidationQueue upgraded
   unfold restartDepartureQueues at restarted
   simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at restarted
-  obtain ⟨first, computed, exit, exitOk, consolidation, consolidationOk, rfl⟩ := restarted
-  refine ⟨first, ?_, rfl, rfl, ?_, ?_⟩
+  obtain ⟨first, computed, exit, exitOk, rfl⟩ := restarted
+  refine ⟨first, merged, ?_, rfl, ?_, merge, carried.1, carried.2⟩
   · simpa [liftAccessor, liftArith, mapError_ok_iff, getCurrentEpoch, slot] using computed
-  -- The churn limits read neither queue (`churnLimits_queues`), so they are those of `post`.
+  -- The churn limit reads neither queue (`churnLimits_queues`), so it is that of `post`.
   · exact mapError_ok_iff.mp exitOk
-  · exact mapError_ok_iff.mp consolidationOk
 
 /-- A fold whose every step returns its state unchanged returns its start. -/
 private theorem foldlM_ok_self {α β ε : Type} {g : β → α → Except ε β} {b : β} :
