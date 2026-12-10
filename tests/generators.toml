@@ -53,15 +53,15 @@ version = "consensus-specs v1.7.0-beta.5 (36888ee8), with the libraries of its u
 source = "tests/consensus/large_amounts/README.md"
 imports = ["eth_consensus_specs"]
 
-[generators."pq pyspec 11946ee99, EthLib scenarios"]
+[generators."pq pyspec c3bc14806, EthLib scenarios"]
 computes = "the PQ Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest on test functions that EthLib wrote, with XMSS in py-lean-pq"
-version = "ethlabs-org/consensus-specs pq-fast/gloas-min 11946ee99, py-lean-pq 0.19.0, with the libraries of its uv.lock"
+version = "ethlabs-org/consensus-specs pq-fast/gloas-min c3bc14806, py-lean-pq 0.19.0, with the libraries of its uv.lock"
 source = "tests/consensus/pq/README.md"
 imports = ["eth_consensus_specs"]
 
-[generators."pq pyspec 11946ee99 reftests"]
+[generators."pq pyspec c3bc14806 reftests"]
 computes = "the PQ Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest with --reftests on its own PQ tests, with XMSS in py-lean-pq"
-version = "ethlabs-org/consensus-specs pq-fast/gloas-min 11946ee99, py-lean-pq 0.19.0, with the libraries of its uv.lock"
+version = "ethlabs-org/consensus-specs pq-fast/gloas-min c3bc14806, py-lean-pq 0.19.0, with the libraries of its uv.lock"
 source = "tests/consensus/pq/README.md"
 
 [generators."pyspec v1.7.0-alpha.12"]
@@ -321,11 +321,11 @@ generator = "pyspec v1.7.0-beta.5, EthLib scenarios"
 
 [[directories."tests/consensus/pq"]]
 cases = ["general/**", "minimal/pq/epoch_processing/pending_consolidations/**", "minimal/pq/signatures/**"]
-generator = "pq pyspec 11946ee99, EthLib scenarios"
+generator = "pq pyspec c3bc14806, EthLib scenarios"
 
 [[directories."tests/consensus/pq"]]
 cases = ["minimal/pq/operations/**", "minimal/pq/epoch_processing/proposer_lookahead/**", "minimal/pq/epoch_processing/seat_updates/**", "minimal/pq/sanity/**", "minimal/pq/fork/**"]
-generator = "pq pyspec 11946ee99 reftests"
+generator = "pq pyspec c3bc14806 reftests"
 
 [[directories."tests/consensus/light_client"]]
 cases = ["**"]

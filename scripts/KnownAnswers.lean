@@ -239,32 +239,39 @@ def snappyFile (path : System.FilePath) : IO (Option ByteArray) := do
   if !(← path.pathExists) then return none
   return (Networking.Snappy.decompress (← IO.FS.readBinFile path)).toOption
 
-/-- The configuration of a reference test of pq-fast/gloas-min at 11946ee99.
+/-- A configuration with the values that a reference test's `config.yaml` overrides.
 
-Every fork is at epoch 0, as in the tests, and `config.yaml` may lower `MAX_ACTIVE_VALIDATORS`. -/
-def pqReftestConfig (yaml : String) : Consensus.Config :=
-  match (field yaml "MAX_ACTIVE_VALIDATORS").bind String.toNat? with
-  | some n => { pqTestConfig with MAX_ACTIVE_VALIDATORS := n.toUInt64 }
-  | none => pqTestConfig
+The PQ cases override the number of seats, two delays and the consolidation churn quotient. -/
+def pqReftestConfig (base : Consensus.Config) (yaml : String) : Consensus.Config :=
+  let get (key : String) (old : UInt64) : UInt64 :=
+    ((field yaml key).bind String.toNat?).map (·.toUInt64) |>.getD old
+  { base with
+    MAX_ACTIVE_VALIDATORS := get "MAX_ACTIVE_VALIDATORS" base.MAX_ACTIVE_VALIDATORS
+    MIN_VALIDATOR_WITHDRAWABILITY_DELAY :=
+      get "MIN_VALIDATOR_WITHDRAWABILITY_DELAY" base.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+    SHARD_COMMITTEE_PERIOD := get "SHARD_COMMITTEE_PERIOD" base.SHARD_COMMITTEE_PERIOD
+    CONSOLIDATION_CHURN_LIMIT_QUOTIENT :=
+      get "CONSOLIDATION_CHURN_LIMIT_QUOTIENT" base.CONSOLIDATION_CHURN_LIMIT_QUOTIENT }
 
 /-- The state after one reference test step of a handler, or none when the step fails.
 
 The runner names the kind of step: a block operation, an epoch step, slots or the upgrade. -/
 def pqReftestStep (runner handler : String) (case : System.FilePath) (yaml : String) :
     IO (Option ByteArray) := do
-  let config := pqReftestConfig yaml
   let some pre ← snappyFile (case / "pre.ssz_snappy") | return none
   let encode {fork : Base.Fork} (state : Consensus.BeaconState Consensus.Preset.minimal fork) :
       Option ByteArray := (Serialization.Ssz.SszType.serialize state).toOption
   match runner with
   | "fork" =>
-    -- The upgrade to PQ takes a Heze state, with the configuration of the tests that wrote it.
+    -- The fork tests schedule no fork, and the upgrade takes the Heze state as it is.
+    let config := pqReftestConfig Consensus.Config.minimal yaml
     let some state := (Serialization.Ssz.SszType.deserialize
       (Consensus.BeaconState Consensus.Preset.minimal .hegota) pre).toOption | return none
-    match Consensus.upgradeNext Consensus.Config.minimal .bls ⟨.hegota, state⟩ with
+    match Consensus.upgradeNext config .bls ⟨.hegota, state⟩ with
     | .ok post => return if h : post.val.fork = .pq then encode (h ▸ post.val.state) else none
     | .error _ => return none
   | _ =>
+  let config := pqReftestConfig pqTestConfig yaml
   let some state := pqState pre | return none
   match runner with
   | "operations" =>
@@ -290,13 +297,15 @@ def pqReftestStep (runner handler : String) (case : System.FilePath) (yaml : Str
 Each is run and printed, and a disagreement is expected; PQ-FORK.md names the rule and its owner.
 - `late_registration_key_in_pending_deposit`: PQ late registration (spec cde985536).
 - `proposers_exclude_slashed_unregistered_and_unfinalized`: a finalized proposer eligibility.
-- `fork_slashed_validator_not_registered_late_withdrawable`: the queue restart at the upgrade. -/
+- The three fork tests: the upgrade restarts the exit queue. -/
 def pqReftestGaps : List String :=
   ["late_registration_key_in_pending_deposit",
     "proposers_exclude_slashed_unregistered_and_unfinalized",
-    "fork_slashed_validator_not_registered_late_withdrawable"]
+    "fork_slashed_validator_not_registered_late_withdrawable",
+    "fork_restarts_exit_queue_and_carries_consolidation_queue",
+    "fork_post_upgrade_consolidation_not_swept_while_queued"]
 
-/-- The reference tests of pq-fast/gloas-min at 11946ee99 that the existing steps run.
+/-- The reference tests of pq-fast/gloas-min at c3bc14806 that the existing steps run.
 
 Each case holds the state before a step, its input and, when the step succeeds, the state after.
 

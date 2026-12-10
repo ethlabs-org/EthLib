@@ -34,7 +34,7 @@ HEZE_PRESET: dict[str, JsonValue] = {
 }
 
 
-# From configs/{name}.yaml of pq-fast/gloas-min at 11946ee99.
+# From configs/{name}.yaml of pq-fast/gloas-min at c3bc14806.
 def pq_config(name: str) -> dict[str, JsonValue]:
     return {
         "PQ_FORK_VERSION": {"mainnet": "0xef000000", "minimal": "0xef000001"}[name],
