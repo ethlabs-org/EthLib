@@ -186,10 +186,17 @@ def test_digest_of_the_last_scheduled_fork() -> None:
     assert consensus.fork_of_digest("mainnet", ROOT, digest, config) == (700000, "pq")
     protocol = _id("data_column_sidecars_by_root", 1)
     low, _ = consensus.reqresp_response_bounds("hegota", protocol)
-    for context, fork in [(heze, "hegota"), (digest, "pq")]:
-        data = _success(context, bytes(low))
-        decoded = consensus.reqresp_decode_chunk("hegota", protocol, ROOT, data, config=config)
-        assert decoded == (fork, ResponseChunk(0, context, bytes(low)))
+    payload = bytes(low)
+    decoded = consensus.reqresp_decode_chunk(
+        "hegota", protocol, ROOT, _success(heze, payload), config=config
+    )
+    assert decoded == ("hegota", ResponseChunk(0, heze, payload))
+    # The digest identifies PQ, but the chunk decoder has no PQ wire types yet.
+    with raises(ConsensusError, "message types are not specified for pq") as info:
+        consensus.reqresp_decode_chunk(
+            "hegota", protocol, ROOT, _success(digest, payload), config=config
+        )
+    assert info.value.code == 307
 
 
 def test_unknown_digest() -> None:

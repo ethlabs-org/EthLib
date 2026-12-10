@@ -19,6 +19,30 @@ from .test_data_column import replacements
 
 FILES = Path(__file__).resolve().parents[4] / "tests" / "consensus" / "gossip"
 
+# These Gloas vectors build types with wider lists than the PQ spec's Gloas wire types.
+# EthLib rejects their bytes before gossip can report the field-specific reason.
+SSZ_OVER_LIMIT = {
+    "gossip_beacon_block__reject_contains_deposits": (0, 1),
+    "gossip_beacon_block__reject_too_many_parent_builder_exit_requests": (16, 17),
+    "gossip_beacon_block__reject_too_many_payload_attestations": (4, 5),
+    "gossip_execution_payload_envelope__reject_too_many_builder_deposit_requests": (64, 65),
+    "gossip_execution_payload_envelope__reject_too_many_builder_exit_requests": (16, 17),
+    "gossip_execution_payload_envelope__reject_too_many_consolidation_requests": (2, 3),
+    "gossip_execution_payload_envelope__reject_too_many_withdrawal_requests": (16, 17),
+    "gossip_execution_payload_envelope__reject_too_many_withdrawals": (4, 5),
+}
+
+
+def ssz_rejection(preset: str, fork: str, case: Path) -> str | None:
+    """The decoder's exact error for a vendored Gloas case that exceeds a wire limit."""
+    if preset == "minimal" and fork == "gloas" and case.is_relative_to(FILES):
+        bounds = SSZ_OVER_LIMIT.get(case.name)
+        if bounds is not None:
+            limit, size = bounds
+            return f"input rejected: EthLib.Serialization.Ssz.Err.overLimit {limit} {size}"
+    return None
+
+
 # The topics that EthLib validates, with the first fork of their cases.
 TOPICS = {
     "attester_slashing": "phase0",
@@ -324,12 +348,17 @@ def run_case(preset: str, fork: str, case: Path) -> None:
             )
             for message in meta["messages"]
         ]
+    args = case_store(preset, fork, case, meta)
+    if (rejection := ssz_rejection(preset, fork, case)) is not None:
+        assert len(messages) == 1 and meta["messages"][0]["expected"] == "reject"
+        with raises(consensus.ForkChoiceError, rejection) as info:
+            consensus.gossip_validation(
+                preset, FORKS[fork], topic=meta["topic"], messages=messages, **args
+            )
+        assert info.value.code == 0
+        return
     outcomes = consensus.gossip_validation(
-        name=preset,
-        fork=FORKS[fork],
-        topic=meta["topic"],
-        messages=messages,
-        **case_store(preset, fork, case, meta),
+        preset, FORKS[fork], topic=meta["topic"], messages=messages, **args
     )
     expected = [(message["expected"], message.get("reason")) for message in meta["messages"]]
     assert outcomes == expected

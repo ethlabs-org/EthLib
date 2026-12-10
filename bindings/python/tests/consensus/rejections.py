@@ -239,6 +239,8 @@ FORK_CHOICE: dict[int, tuple[str, Kind]] = {
     # The source never fails there: it returns 0 when the discount reaches its bound.
     # That bound is in phase0/fast-confirmation.md line 599.
     53: ("supportDiscountAboveMaximum", None),
+    # PQ fork choice on_attestation asserts that the target is at or after the upgrade.
+    54: ("targetBeforeUpgrade", AssertionError),
 }
 
 # The table of each error type whose constructors a message names.
