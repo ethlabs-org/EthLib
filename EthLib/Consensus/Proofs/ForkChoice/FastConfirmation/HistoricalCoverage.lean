@@ -1248,6 +1248,8 @@ public theorem Execution.honestHeadsCover_of_byzantine_bound [DecidablePred (· 
     (ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) time)
     (scoreFits : config.ProposerScoreFits preset (2 * 10 ^ 17))
     (parameters : DirectSafety.Parameters preset) {g : ForkedBeaconState preset}
+    -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
+    (ringWindow : .pq ≤ fork → RingWindow preset)
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
     (heldEarly : HeldStatesBeforeUpgrade (e := e) time)
     (enough : HeldRunStakeFloor (e := e) pre horizon time)
@@ -1307,7 +1309,7 @@ public theorem Execution.honestHeadsCover_of_byzantine_bound [DecidablePred (· 
     historicalEpochOk near epochStartOk epochStartTimeOk historyCovers absent parentCovers fit
     consistent leaf
     (Execution.justifiedHonestlySigned anchored start anchorSlot anchorHeader anchorZero slots
-        parameters delay genesis pre roots absent heldEarly bounded enough terminal afterAnchor
+        parameters ringWindow delay genesis pre roots absent heldEarly bounded enough terminal afterAnchor
         byzantine)
     reads exits late
 
@@ -1369,6 +1371,8 @@ private theorem viableAt_or_alternative_of_checked_call [DecidablePred (· ∈ J
     (roots : HeldBlockStateRootsNonzero (e := e) time)
     (unslashed : HonestCountedStatesUnslashed (e := e) time)
     (parameters : DirectSafety.Parameters preset) {g : ForkedBeaconState preset}
+    -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
+    (ringWindow : .pq ≤ fork → RingWindow preset)
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
     (heldEarly : HeldStatesBeforeUpgrade (e := e) time)
     (enough : HeldRunStakeFloor (e := e) pre horizon time)
@@ -1426,7 +1430,7 @@ private theorem viableAt_or_alternative_of_checked_call [DecidablePred (· ∈ J
     rw [← anchorEpochOk, anchorJustified]
     exact UInt64.le_refl _
   have signedAll := Execution.justifiedHonestlySigned anchored start anchorSlot anchorHeader
-    anchorZero slots parameters delay genesis pre roots absent heldEarly bounded enough terminal
+    anchorZero slots parameters ringWindow delay genesis pre roots absent heldEarly bounded enough terminal
     afterAnchor byzantine
   -- Every honest store has a head, unless stores collide or historical evidence holds.
   have signed : JustifiedHonestlySigned (e := e) anchor.justifiedCheckpoint.epoch 0 time :=
@@ -1563,6 +1567,8 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
     (ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) time)
     (scoreFits : config.ProposerScoreFits preset (2 * 10 ^ 17))
     (parameters : DirectSafety.Parameters preset) {g : ForkedBeaconState preset}
+    -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
+    (ringWindow : .pq ≤ fork → RingWindow preset)
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
     (heldEarly : HeldStatesBeforeUpgrade (e := e) time)
     (enough : HeldRunStakeFloor (e := e) pre horizon time)
@@ -1626,7 +1632,7 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
       CrossStoreJustifiedEvidence (e := e) pre time ∨
         HeldStateFinalityEvidence (e := e) pre time := by
   subst headEq
-  rcases viableAt_or_alternative_of_checked_call (room := room) (weights := weights)
+  rcases viableAt_or_alternative_of_checked_call (window := ringWindow) (room := room) (weights := weights)
       (supply := supply) sync slots minLookahead maxLookahead ring admitted votes fits prompt
       windows fit anchored sound anchorSlot anchorBoundary start
       caller callerUpToDate slotOk beginOk timeEq blockOk parentOk firstOk lastOk maximumOk
@@ -1729,6 +1735,8 @@ public theorem Execution.rootViable_of_checked_call [DecidablePred (· ∈ J)] {
     (ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) time)
     (scoreFits : config.ProposerScoreFits preset (2 * 10 ^ 17))
     (parameters : DirectSafety.Parameters preset) {g : ForkedBeaconState preset}
+    -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
+    (ringWindow : .pq ≤ fork → RingWindow preset)
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
     (heldEarly : HeldStatesBeforeUpgrade (e := e) time)
     (enough : HeldRunStakeFloor (e := e) pre horizon time)
@@ -1791,7 +1799,7 @@ public theorem Execution.rootViable_of_checked_call [DecidablePred (· ∈ J)] {
       HistoricalDirectSafetyEvidence (e := e) pre time ∨
       CrossStoreJustifiedEvidence (e := e) pre time ∨
         HeldStateFinalityEvidence (e := e) pre time := by
-  rcases e.honestHeadsCover_of_checked_call (room := room) (weights := weights) (supply := supply)
+  rcases e.honestHeadsCover_of_checked_call (window := ringWindow) (room := room) (weights := weights) (supply := supply)
       sync slots minLookahead maxLookahead ring admitted half votes fits prompt windows newVoters
       anchored sound anchorSlot
       anchorBoundary start caller callerUpToDate slotOk beginOk timeEq blockOk parentOk
@@ -1807,7 +1815,7 @@ public theorem Execution.rootViable_of_checked_call [DecidablePred (· ∈ J)] {
   swap
   · exact .inr alternatives
   subst headEq
-  rcases viableAt_or_alternative_of_checked_call (room := room) (weights := weights)
+  rcases viableAt_or_alternative_of_checked_call (window := ringWindow) (room := room) (weights := weights)
       (supply := supply) sync slots minLookahead maxLookahead ring admitted votes fits prompt
       windows fit anchored sound anchorSlot anchorBoundary start
       caller callerUpToDate slotOk beginOk timeEq blockOk parentOk firstOk lastOk maximumOk
