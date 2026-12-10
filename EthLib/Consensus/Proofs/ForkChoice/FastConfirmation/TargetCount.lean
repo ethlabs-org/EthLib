@@ -114,7 +114,7 @@ private theorem getCurrentTargetScore_eq_stake
       obtain ⟨_, activeOk, -⟩ := totalOk
       have sorted := sorted_of_getActiveValidatorIndicesChecked_ok unique activeOk
       rw [getActiveValidatorIndicesChecked_ok activeOk] at sorted
-      simpa [justificationVoters, pq] using sorted.imp UInt64.ne_of_lt
+      simpa [justificationVoters, pq, List.Nodup] using sorted.imp UInt64.ne_of_lt
   have keptDistinct := (sublist_of_filterM_ok countedOk).nodup distinct
   refine ⟨counted, countedOk, keptDistinct, ?_⟩
   rw [stake, Finset.sum_filter, List.sum_toFinset _ keptDistinct, summed]
@@ -148,6 +148,7 @@ private theorem computeHonestFfgSupportForCurrentTarget_eq
     {head : Root} {state : BeaconState preset fork} {slot : Slot} {support : Gwei}
     (stateOk : store.getPulledUpHeadState config head = .ok state)
     (slotOk : store.getCurrentSlot config = .ok slot)
+    (sameEpoch : getCurrentEpoch state = computeEpochAtSlot preset slot)
     {first : Slot} {participants : Std.TreeSet ValidatorIndex}
     (startOk : computeStartSlotAtEpoch preset (computeEpochAtSlot preset slot) = .ok first)
     (window : Models.Network.pastFfgParticipants store config head first slot = .ok participants)
@@ -179,17 +180,21 @@ private theorem computeHonestFfgSupportForCurrentTarget_eq
   have sumNat := (addChecked_ok_iff.mp sumOk).2
   refine ⟨t, weight, score, adversary, tOk, scoreOk, ?_, ?_⟩
   · by_cases pq : .pq ≤ fork
-    · simp only [Models.Network.pastFfgParticipants, pq, ↓reduceIte] at window
-      simp only [pq, ↓reduceDIte, window, bind_ok_iff, pure, Except.pure, Except.ok.injEq,
-        Prod.mk.injEq, mapError_ok_iff] at pairOk
-      obtain ⟨set, read, _, rfl, _, weightOk, rfl, rfl⟩ := pairOk
-      simp only [bind_ok_iff, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at adversaryOk
-      obtain ⟨equiv, equivOk, cap, capOk, rfl⟩ := adversaryOk
-      have nd := participants.distinct_toList.imp Std.ReflCmp.ne_of_cmp_ne_eq
-      have w := sumEffective_eq_stake (nd.filter _) weightOk
-      have eq := sumEffective_eq_stake ((nd.filter _).filter _) equivOk
-      simp [pq, ffgPastMembers, justificationVoters, read, List.toFinset_filter,
-        toNat_saturatingSub, (mulChecked_ok_iff.mp capOk).2, UInt64.toNat_div, w, eq]
+    · by_cases started : first < slot <;>
+        simp only [Models.Network.pastFfgParticipants, pq, started, ↓reduceIte] at window <;>
+        simp only [pq, ↓reduceDIte, started, ↓reduceIte, bind_ok_iff, mapError_ok_iff] at pairOk <;>
+        obtain ⟨set, read, voters, votersOk, _, weightOk, pairEq⟩ := pairOk <;>
+        have votersEq := Except.ok.inj (votersOk.symm.trans window) <;> subst voters <;>
+        simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at pairEq <;>
+        obtain ⟨rfl, rfl⟩ := pairEq
+      all_goals
+        simp only [bind_ok_iff, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at adversaryOk
+        obtain ⟨equiv, equivOk, cap, capOk, rfl⟩ := adversaryOk
+        have nd := participants.distinct_toList.imp Std.ReflCmp.ne_of_cmp_ne_eq
+        have w := sumEffective_eq_stake (nd.filter _) weightOk
+        have eq := sumEffective_eq_stake ((nd.filter _).filter _) equivOk
+        simp [pq, ffgPastMembers, justificationVoters, sameEpoch, read, List.toFinset_filter,
+          toNat_saturatingSub, (mulChecked_ok_iff.mp capOk).2, UInt64.toNat_div, w, eq]
     · simp only [pq, ↓reduceDIte, mapError_ok_iff, bind_ok_iff, pure, Except.pure,
         Except.ok.injEq, Prod.mk.injEq] at pairOk
       obtain ⟨last, lastOk, _, weightOk, rfl, rfl⟩ := pairOk
@@ -281,8 +286,7 @@ def TargetCountBounds [DecidablePred (· ∈ J)] (margin : ℕ) (u : ValidatorIn
     --
     -- This is Assumption 2 of the paper.
     --
-    -- The second bound reads the unslashed active balances. Its readers get a successful read from
-    -- `unslashedActiveBalances_ok_of_getTotalActiveBalance`, so the bound is never used vacuously.
+    -- A successful target score supplies the unslashed voter list for the second bound.
     --
     -- Limitation: runs whose adversary holds more than the threshold share so far are not covered.
     ByzantineStakeAtMost (fun v => balanceAt state v.toNat)
@@ -644,8 +648,11 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
   intro state support target slot epochStart participants stateOk supportOk targetOk
     slotOk startOk windowOk
   obtain ⟨node, headRead, rfl⟩ := headOk
+  have forward := e.forwardReachableWith
+    (fun w honest => (start w honest) ▸ Store.ForwardReachableWith.anchor anchored) n u caller
+  have sameEpoch := forward.getCurrentEpoch_getPulledUpHeadState slotOk stateOk
   obtain ⟨total, soFar, score, adversary, totalOk, scoreOk, past, supportEq⟩ :=
-    Store.computeHonestFfgSupportForCurrentTarget_eq stateOk slotOk startOk windowOk supportOk
+    Store.computeHonestFfgSupportForCurrentTarget_eq stateOk slotOk sameEpoch startOk windowOk supportOk
   obtain ⟨byzantine, remaining⟩ := bounds state total soFar slot epochStart participants
     stateOk totalOk slotOk startOk windowOk (by
       by_cases pq : .pq ≤ fork <;> simp only [pq, ↓reduceIte] at past ⊢
@@ -714,15 +721,16 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
     apply Execution.mem_window_of_target_or_stale anchored start anchorSlot
       (fun pq => ⟨(pqInputs pq).1, (pqInputs pq).2.1⟩) minLookahead maxLookahead ring stale
       caller bounded headRead slotOk startOk (lastSlot := slot - 1) _ _ currentTarget origin
-    · obtain ⟨_, current, lt⟩ := origin.past
-      rw [slotOk, Except.ok.injEq] at current
-      subst_vars
+    · obtain ⟨s, current, lt⟩ := origin.past
+      have sEq := Except.ok.inj (current.symm.trans slotOk)
+      subst s
       simp [subChecked, show (1 : Slot) ≤ slot by exact UInt64.le_iff_toNat_le.mpr (by
         have := UInt64.lt_iff_toNat_lt.mp lt; simp; omega)]
     · by_cases pq : .pq ≤ fork
       · have early : epochStart < slot := by
           obtain ⟨s, current, lt⟩ := origin.past
-          obtain rfl := Except.ok.inj (current.symm.trans slotOk)
+          have sEq := Except.ok.inj (current.symm.trans slotOk)
+          subst s
           have epochRead : ((e.world n).state u).getCurrentStoreEpoch config = .ok (computeEpochAtSlot preset slot) := by
             simp [Store.getCurrentStoreEpoch, slotOk, bind, Except.bind, pure, Except.pure]
           have voteEpoch := origin.targetEpoch.symm.trans (Store.epoch_eq_of_getCurrentTarget epochRead currentTarget)
