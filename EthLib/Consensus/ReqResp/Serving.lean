@@ -137,7 +137,7 @@ def backfillBlock {blockFork : Base.Fork} (config : Config) (checks : SignatureC
   let valid := if pq : .pq ≤ blockFork then
     if heze : .hegota ≤ fork then
       checks.xmssVerify (getValidatorXmssPubkey anchorState heze signed.message.proposerIndex)
-        signingRoot (signed.xmssSignature pq)
+        (pqSigningMessage signingRoot) (signed.xmssSignature pq)
     else false
     else checks.verify proposer.pubkey (packBytes signingRoot) (signed.signature (Nat.lt_of_not_le pq))
   unless valid do

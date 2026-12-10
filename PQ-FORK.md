@@ -1744,12 +1744,22 @@ The integrator accepts the [HonestBlock form](https://github.com/ethlabs-org/wor
 
 ### The honest proposer's XMSS block signature verifies: an assumption
 
+At ring spec `f90eeb4c2`, PQ checks a 36-byte key and a 1,894-byte signature.
+`pqSigningMessage` appends four zero bytes to the SSZ root.
+The BLS checks still read the unpadded root.
+The PQ verifier recovers a leaf in a single height-32 tree.
+The proof readers that name `xmssVerify` now pass the padded message.
+`XmssVoteSoundOn` still authenticates the underlying SSZ root in the shared signature model.
+The proposer and liveness signer witnesses now use a full-range single-tree seed and public key.
+The [r985 form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7583312376)
+records the wire and signer statement changes.
+
 Model B of the honest XMSS block signer ([model](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7541193759), [ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7541219457), [correction](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7541401371), [forms](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7541456985)).
 This is an assumption, not a proof, like the honest XMSS votes above.
 
 - **Premise:** `HonestXmssBlockSignature config state pq block signature`, in `Proofs/HonestValidator`.
   The proposer domain of the current epoch and the signing root of the block exist.
-  `leanXmssVerify` accepts the signature under `getValidatorXmssPubkey state _ block.proposerIndex` on that root.
+  `leanXmssVerify` accepts the padded root under the proposer's registered key.
 - **Use:** `verifyBlockSignature_of_honestXmss` turns it into the PQ check of `verifyBlockSignature`.
   `applySignedBlock_of_processBlock_pq` takes it, guarded by `.pq ≤ fork`.
   The PQ arm of `exists_signed_of_processBlock` instead takes the conditions of the honest-signer model `honestSignerBlockSignature` ([form](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544153488)): the registered key is the encoding of the signer's key, the leaf is unreserved, and the signer finds a signature.
@@ -1770,15 +1780,15 @@ This is an assumption, not a proof, like the honest XMSS votes above.
 - **Leaf:** `leanXmssVerify` rejects leaves below `XMSS_RESERVED_LEAVES`.
   The guide's protection rules (validator.md, *Protection best practices*) require every message the beacon chain verifies to use a leaf at or above it, so the honest signer's leaf passes that test.
 - **Cryptography:** that `xmss_sign` at an unreserved leaf yields a signature that leanXMSS verifies under the matching public key is assumed by the premise itself.
-  Model A ([r403](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544245513)) proves it for a proofs-side model of the honest signer, `Xmss.HonestSigner.sign` in `Proofs/Models/XmssHonestSigner`, with `HonestSigner.verify_sign`.
+  The proofs-side model discharges this premise with `SingleTree.verify_sign`.
   `honestXmssBlockSignature_of_honestSigner` in `Proofs/HonestXmssSigner` discharges the premise for a block that `honestSignerBlockSignature` signs.
   That theorem still takes the registered key, the unreserved leaf and the block's epoch as premises, and the model gives nothing when a randomizer search finds no codeword.
 - **Not translated: the PQ `get_block_signature`.**
-  Key derivation from `privkey: Bytes32` is not modelled, so the specification layer has no PQ `get_block_signature` ([validator.md:515–527](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#signature)).
-  The proofs-side `honestSignerBlockSignature` models it given an already-derived key, the public parameter and the seed of the honest-signer model, and a 32-bit leaf index in place of `leaf_index: Uint64`.
-  It matches the guide only for a key that the spec's derivation would produce, and nothing is claimed about key derivation.
+  The specification layer has no PQ `get_block_signature`.
+  `honestSignerBlockSignature` takes a seed and derives the full-range key in the proof model.
+  It uses a 32-bit leaf index in place of `leaf_index : Uint64`.
   An adapter from the spec's `Uint64` leaf index must reject an index at or above `2^32`, not wrap it, since a wrapped index would sign at another leaf.
-  The signer is a model for the same reason: the Xmss module's source fixes neither the key form nor the derivation, so `sign` is not in the specification layer.
+  The model does not cover key pruning or retention of spent-leaf state.
 - **Not claimed:** leaf reuse.
   The guide forbids it, but consensus never checks it, so verification does not depend on it.
 - **Scope:** only the block-signature cuts move.

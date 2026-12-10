@@ -279,7 +279,7 @@ theorem backfillBlock_ok {blockFork : Base.Fork} {config : Config} {checks : Sig
         computeSigningRoot signed.message domain = .ok signingRoot ∧
         if pq : .pq ≤ blockFork then ∃ heze : .hegota ≤ fork,
           checks.xmssVerify (getValidatorXmssPubkey anchorState heze signed.message.proposerIndex)
-            signingRoot (signed.xmssSignature pq) = true
+            (pqSigningMessage signingRoot) (signed.xmssSignature pq) = true
         else checks.verify proposer.pubkey (packBytes signingRoot)
           (signed.signature (Nat.lt_of_not_le pq)) = true) := by
   unfold backfillBlock at computed

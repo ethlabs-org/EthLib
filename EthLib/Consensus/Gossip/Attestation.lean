@@ -363,7 +363,7 @@ def validateSingleAttestationPq (config : Config) (checks : SignatureChecks) (se
   let signingRoot ← signingRootAtEpoch config state DOMAIN_BEACON_ATTESTER data.target.epoch data
   let valid := checks.xmssVerify
     (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) attestation.attesterIndex)
-    signingRoot attestation.signature
+    (pqSigningMessage signingRoot) attestation.signature
   (rejectUnless valid "invalid attestation signature").andThenM fun _ =>
   -- The checks of the target and of the finalized checkpoint, then of the payload.
   voteOutcome store statuses data

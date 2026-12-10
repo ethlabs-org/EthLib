@@ -114,7 +114,7 @@ def HonestXmssBlockSignature (config : Config) (state : BeaconState preset fork)
     computeSigningRoot block domain = .ok root ∧
     -- The real verifier accepts the signature under the key that the state registers.
     leanXmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq)
-      block.proposerIndex) root signature = true
+      block.proposerIndex) (pqSigningMessage root) signature = true
 
 /-- From PQ, a block whose leanXMSS signature is the honest proposer's passes the signature check.
 -/

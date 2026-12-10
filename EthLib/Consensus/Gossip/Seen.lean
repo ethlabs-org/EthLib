@@ -222,7 +222,8 @@ def isValidForkSignatureAtEpoch {α : Type} [Serialization.Ssz.SszType α] (conf
   -- The signature is BLS before PQ, and leanXMSS from PQ.
   let signingRoot ← signingRootAtEpoch config state domainType epoch object
   return if pq : .pq ≤ fork then checks.xmssVerify
-    (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) index) signingRoot (xmssSignature pq)
+    (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) index)
+    (pqSigningMessage signingRoot) (xmssSignature pq)
     else checks.verify pubkey (packBytes signingRoot) (signature (Nat.lt_of_not_le pq))
 
 /-- Whether a signer signed an object under a domain type, at the epoch of a slot. -/

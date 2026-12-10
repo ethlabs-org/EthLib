@@ -139,8 +139,9 @@ def sha256 (root : System.FilePath) : IO Tally := do
 
 /-- The PQ `xmss_verify` vectors: each case gives a key, a message, a signature and the verdict.
 
-They pin the reserved leaves of spec 71f90794f: a valid signature at a leaf below
-`XMSS_RESERVED_LEAVES` is rejected, and at that leaf the signature still decides.
+A valid signature below `XMSS_RESERVED_LEAVES` is rejected.
+
+At or above that boundary, the verifier checks the signature.
 
 `tests/consensus/pq/README.md` describes the files and how they were written.
 -/
@@ -154,8 +155,8 @@ def pqXmssVerify (root : System.FilePath) : IO Tally := do
       let some signature := (field yaml "signature").bind hexBytes | return false
       let some output := field yaml "output" | return false
       -- Inputs of other lengths cannot reach the verifier, so the case fails.
-      if hk : pubkey.size = 32 then
-        if hm : message.size = 32 then
+      if hk : pubkey.size = 36 then
+        if hm : message.size = 36 then
           if hs : signature.size = Consensus.XMSS_SIGNATURE_SIZE.toNat then
             let verdict := Consensus.leanXmssVerify ⟨pubkey.data, hk⟩ ⟨message.data, hm⟩
               ⟨signature.data, hs⟩

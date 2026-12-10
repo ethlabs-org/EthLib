@@ -505,7 +505,7 @@ theorem validateSingleAttestationPq_eq
       attestation.data = .ok signingRoot)
     (signature : checks.xmssVerify
       (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) attestation.attesterIndex)
-      signingRoot attestation.signature = valid)
+      (pqSigningMessage signingRoot) attestation.signature = valid)
     (ancestryOf : voteOutcome store statuses attestation.data = .ok ancestry) :
     validateSingleAttestationPq config checks seen store statuses pq attestation currentTimeMs
         subnetId =
@@ -572,7 +572,7 @@ theorem validateSingleAttestationPq_eq_accept
       attestation.data = .ok signingRoot)
     (signature : checks.xmssVerify
       (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) attestation.attesterIndex)
-      signingRoot attestation.signature = valid)
+      (pqSigningMessage signingRoot) attestation.signature = valid)
     (ancestryOf : voteOutcome store statuses attestation.data = .ok ancestry) :
     validateSingleAttestationPq config checks seen store statuses pq attestation currentTimeMs
         subnetId =
@@ -621,7 +621,7 @@ theorem validateSingleAttestationPq_ignored
       attestation.data = .ok signingRoot)
     (signature : checks.xmssVerify
       (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) attestation.attesterIndex)
-      signingRoot attestation.signature = valid)
+      (pqSigningMessage signingRoot) attestation.signature = valid)
     (ancestryOf : voteOutcome store statuses attestation.data = .ok ancestry) :
     (∃ reason, validateSingleAttestationPq config checks seen store statuses pq attestation
         currentTimeMs subnetId = .ok (.ignore reason)) ↔

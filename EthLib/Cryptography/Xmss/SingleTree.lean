@@ -114,6 +114,15 @@ def digest (bytes : ByteArray) : Digest :=
 def verify (key : PublicKey) (message : Message) (sig : Signature) : Bool :=
   (verifyWith (m := Id) digest key message sig).run
 
+/-- Write the root followed by the public parameter. -/
+def encodePublicKey (key : PublicKey) : ByteArray :=
+  packBytes key.root ++ packBytes key.publicParam
+
+/-- Write the leaf index, randomizer, chain values and path in their wire order. -/
+def encodeSignature (sig : Signature) : ByteArray :=
+  packBytes (toLE 4 sig.leafIndex.toNat) ++ packBytes sig.randomizer
+    ++ packBytes sig.chainValues.flatten ++ packBytes sig.path.flatten
+
 /-- Read the root and public parameter of a key after checking the whole length. -/
 def decodePublicKey (bytes : ByteArray) : Option PublicKey :=
   if h : bytes.size = 36 then
