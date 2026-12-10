@@ -406,6 +406,15 @@ theorem Step.ringHolds
       · exact held
     | block => exact absurd late early
 
+/-- The ring window of a preset: `MIN_SEED_LOOKAHEAD = 1` and three attesting-set slots. From PQ
+a run then keeps the set of an epoch while it ends at most one epoch after it (`RingApart`). -/
+def RingWindow (preset : Preset) : Prop :=
+  preset.MIN_SEED_LOOKAHEAD = 1 ∧ preset.ATTESTING_SET_EPOCHS = 3
+
+theorem RingWindow.mainnet : RingWindow Preset.mainnet := ⟨rfl, rfl⟩
+
+theorem RingWindow.minimal : RingWindow Preset.minimal := ⟨rfl, rfl⟩
+
 /-- Each state of a run holds the window of its current epoch.
 
 It needs `MIN_SEED_LOOKAHEAD = 1` and `ATTESTING_SET_EPOCHS = 3`, as in both presets.

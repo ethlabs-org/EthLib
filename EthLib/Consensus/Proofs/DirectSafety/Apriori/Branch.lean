@@ -661,7 +661,7 @@ theorem _root_.EthLib.Consensus.Run.withdrawnConsolidationCredit_eq_zero
       x.fork ≤ e.before.fork := by
   -- Every event of the run is within its own limits.
   obtain ⟨recorded, recordedOk, bounded⟩ :=
-    Run.balanceEvents_bounded shared tail genesis early high
+    Run.balanceEvents_bounded shared tail genesis high
   rw [ok] at recordedOk
   cases recordedOk
   have key : ∀ {z : ForkedBeaconState preset} (part : Run config checks x z),
