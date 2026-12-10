@@ -428,7 +428,7 @@ theorem getWeight_exists (before : fork < .glamsterdam)
     (forward.reachable.parentsBelow anchorSlot unknown) found
     (fun _ _ f orphan => forward.reachable.orphans_le anchorSlot f orphan found)
     (start := ⟨_, .pending⟩) boostFound
-  obtain ⟨proposer, proposerOk⟩ := computeProposerScore_exists fits positive
+  obtain ⟨proposer, proposerOk⟩ := computeProposerScore_exists (Nat.lt_trans before (by decide)) fits positive
     (BeaconState.registryWithinLimit_of_lt before state) bounded
   have proposerLe := computeProposerScore_le proposerOk
   have getOk : store.getProposerScore config = .ok proposer := by
