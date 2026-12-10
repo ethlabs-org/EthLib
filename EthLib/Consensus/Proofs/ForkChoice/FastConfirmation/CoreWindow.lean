@@ -6,6 +6,7 @@ public import EthLib.Consensus.Proofs.Transition.Trace
 public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 public import EthLib.Consensus.Proofs.Transition.RingHolds
 import EthLib.Consensus.Proofs.Transition.ActiveKept
+public import EthLib.Consensus.Proofs.Transition.EpochDecomposition
 
 /-!
 # Proofs: the core terms of the near window, read over the runs from a source
@@ -401,5 +402,91 @@ theorem Run.stake_exitedBy_le {config : Config} {checks : SignatureChecks}
   simp only [read, Option.any_some, Bool.and_eq_true, bne_iff_ne, ne_eq, assigned,
     not_false_eq_true, decide_eq_true_eq, true_and]
   omega
+
+/-! ## The non-exit omissions of the near window
+
+From PQ a source voter that a set of the window `c .. c + 3` omits left without an exit in one of
+these ways (r832, r836):
+- the set of `c + 1`, which the source holds, omits it: `turnoverNext`;
+- it was in the orbit of `c` or `c + 1`, and a later draw dropped it: `orbitStakeAt`;
+- the update at the end of `c` or `c + 1` removed it from the core. The entry loop paid for that
+  out of its budget: the opening `core_entry_balance`, the core entry churn and the core stake
+  that left the candidates (`updateCore_removed_left`). What it keeps, the next update starts
+  from;
+- it was slashed.
+
+The terms that only a later state can read enter as run reserves: the churn and the departed core
+stake at each update, the slashed source stake, and the effective-balance fall that carries an
+update's weights back to the source's. -/
+
+/-- The opening `core_entry_balance` of a state: 0 before PQ. -/
+def coreEntryBalanceNat (state : BeaconState preset fork) : ℕ :=
+  if pq : .pq ≤ fork then (state.coreEntryBalance pq).toNat else 0
+
+/-- A state at which `update_core` runs for a run from the source, within the window: the input of
+the attesting-set update of an epoch that a slot ends, from a state that a run from the source
+reaches by epoch `c + 1`. The updates at the end of `c` and of `c + 1` write the sets of `c + 2`
+and `c + 3`. -/
+def UpdateInputWithin (config : Config) (checks : SignatureChecks)
+    (source update : BeaconState preset fork) : Prop :=
+  ∃ (state : BeaconState preset fork) (slotRun : AdvanceSlotRun config checks state) (next : _),
+    Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩) ∧
+    (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 1 ∧
+    processEpoch config checks slotRun.cached = .ok slotRun.epoched ∧
+    EpochTrace (EpochStage.action config checks)
+      (EpochStage.stagesBefore .attestingSetUpdate) slotRun.cached update ∧
+    EpochStage.action config checks .attestingSetUpdate update = .ok next
+
+/-- An assumption on the runs from a source: each update of the window has a core entry churn of
+at most `churn`. -/
+def RunCoreChurnWithin (config : Config) (checks : SignatureChecks)
+    (source : BeaconState preset fork) (churn : ℕ) : Prop :=
+  ∀ update, UpdateInputWithin config checks source update →
+    ∀ limit, getCoreEntryChurnLimit config update = .ok limit → limit.toNat ≤ churn
+
+/-- An assumption on the runs from a source: at each update of the window, the core stake that
+left the candidates weighs at most `departed`, at the update's effective balances.
+
+The update at epoch `E` reads the core of `E + 1` and the candidates of `E + 2`. -/
+def RunCoreDepartedWithin (config : Config) (checks : SignatureChecks)
+    (source : BeaconState preset fork) (departed : ℕ) : Prop :=
+  ∀ update, UpdateInputWithin config checks source update →
+    ∀ (pq : .pq ≤ fork) (previous : AttestingSet preset),
+      getAttestingSet update pq (getCurrentEpoch update + 1) = .ok previous →
+      stake (effectiveBalanceNat update)
+          (previous.core.data.toList.toFinset.filter
+            (leftCandidates update (getCurrentEpoch update + 2) · = true)) ≤ departed
+
+/-- An assumption on the runs from a source: the source voters that a state reached within four
+epochs shows slashed weigh at most `slashed`, at the source's effective balances. -/
+def RunSlashedWithin (config : Config) (checks : SignatureChecks)
+    (source : BeaconState preset fork) (slashed : ℕ) : Prop :=
+  ∀ state : BeaconState preset fork,
+    Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩) →
+    (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4 →
+    stake (fun v => balanceAt source v.toNat)
+      ((sourceVoters source).filter (slashedIn state · = true)) ≤ slashed
+
+/-- The source's non-exit omissions over the near window `c .. c + 3`, with the run reserves
+`churn` (`RunCoreChurnWithin`), `departed` (`RunCoreDepartedWithin`), `slashed`
+(`RunSlashedWithin`) and `fall` (`RunEffectiveFallWithin`): the term of
+`omitted ≤ exitReserveWithin + nonExitOmitted` (r832, r836).
+
+Two updates fall in the window, so the churn, the departed stake and the fall count twice.
+
+It is 0 before PQ, where every omission is an exit, so readers keep their pre-PQ text through
+`nonExitOmitted_of_lt`. -/
+def nonExitOmitted (source : BeaconState preset fork) (churn departed slashed fall : ℕ) : ℕ :=
+  if .pq ≤ fork then
+    turnoverNext source + orbitStakeAt source (getCurrentEpoch source) +
+      orbitStakeAt source (getCurrentEpoch source + 1) + coreEntryBalanceNat source +
+      2 * (churn + departed + fall) + slashed
+  else 0
+
+/-- Before PQ there is no non-exit omission. -/
+theorem nonExitOmitted_of_lt (before : fork < .pq) (source : BeaconState preset fork)
+    (churn departed slashed fall : ℕ) : nonExitOmitted source churn departed slashed fall = 0 := by
+  have late : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
+  simp only [nonExitOmitted, late, ↓reduceIte]
 
 end EthLib.Consensus.Models.Network
