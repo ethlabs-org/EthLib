@@ -835,13 +835,13 @@ theorem computeAdversarialWeight_of_gt {config : Config} {head : Root}
     {balanceSource : BeaconState preset fork} {startSlot endSlot : Slot}
     (empty : endSlot < startSlot)
     (voters : ∀ pq : .pq ≤ fork,
-      ∃ indices, store.getForkChoiceIndices config balanceSource pq = .ok indices) :
+      ∃ indices, getForkChoiceIndices balanceSource pq = .ok indices) :
     store.computeAdversarialWeight config head balanceSource startSlot endSlot = .ok 0 := by
   have noMember : (∅ : Std.TreeSet ValidatorIndex).toList = [] := rfl
   have noShare : Uint64.mulChecked (0 / 100) config.CONFIRMATION_BYZANTINE_THRESHOLD = .ok 0 := by
     rw [Uint64.mulChecked_ok_iff]
     simp
-  have noScore : store.getEquivocationScoreOf config balanceSource ∅ = .ok 0 := by
+  have noScore : store.getEquivocationScoreOf balanceSource ∅ = .ok 0 := by
     unfold getEquivocationScoreOf
     rw [noMember]
     by_cases pq : Fork.pq ≤ fork

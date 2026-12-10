@@ -251,8 +251,8 @@ theorem getAttestationScore_eq_weight_of_gloas {node : ForkChoiceNode}
     {block : BeaconBlock preset fork} {state : BeaconState preset fork} {score : Gwei}
     (gloas : .glamsterdam ≤ fork) (found : store.blocks[node.root]? = some block)
     (nodes : List ForkChoiceNode)
-    (computed : store.getAttestationScore config node state = .ok score) :
-    score.toNat = weight (store.forkVoters config state) (balanceAt state)
+    (computed : store.getAttestationScore node state = .ok score) :
+    score.toNat = weight (forkVoters state) (balanceAt state)
       (nodeView lower nodes) node.toModel := by
   refine getAttestationScore_eq_weight_of_reads (vote := store.latestNode) _ (fun _ => rfl)
     ⟨fun index none => ?_, fun index equivocating => ?_,
@@ -276,11 +276,11 @@ theorem getWeight_eq_weight_of_gloas {node : ForkChoiceNode} {block : BeaconBloc
     {weightValue : Gwei} (gloas : .glamsterdam ≤ fork)
     (noBoost : store.shouldApplyProposerBoost config gloas = .ok false)
     (decision : store.isPreviousSlotPayloadDecision config node = .ok false)
-    (tallied : tally = .ok (store.tallyVotes config state))
+    (tallied : tally = .ok (store.tallyVotes state))
     (found : store.blocks[node.root]? = some block) (nodes : List ForkChoiceNode)
     (computed : store.getWeight config tally node = .ok weightValue) :
     weightValue.toNat =
-      weight (store.forkVoters config state) (balanceAt state)
+      weight (forkVoters state) (balanceAt state)
         (nodeView lower nodes) node.toModel := by
   rw [getWeight_of_not_boost gloas decision noBoost, tallied] at computed
   exact getAttestationScore_eq_weight_of_gloas gloas found nodes computed
@@ -325,11 +325,11 @@ theorem getWeight_eq_weight_withBoost_of_gloas {node : ForkChoiceNode}
     -- The node must not be a payload decision of the previous slot.
     (decision : store.isPreviousSlotPayloadDecision config node = .ok false)
     -- The weights read a tally of the votes of the given state.
-    (tallied : tally = .ok (store.tallyVotes config state))
+    (tallied : tally = .ok (store.tallyVotes state))
     (found : store.blocks[node.root]? = some block) (nodes : List ForkChoiceNode)
     (computed : store.getWeight config tally node = .ok weightValue) :
     weightValue.toNat =
-      weight (store.forkVoters config state).insertNone
+      weight (forkVoters state).insertNone
         -- The stake of the boost vote is the score of the boost.
         (boostStake (balanceAt state) (store.boostScoreOfGloas config gloas))
         -- The boost is a vote for the pending node of the boosted block.
@@ -337,7 +337,7 @@ theorem getWeight_eq_weight_withBoost_of_gloas {node : ForkChoiceNode}
   rw [weight_withBoost]
   cases boost : store.shouldApplyProposerBoost config gloas with
   | error e =>
-    cases votes : store.scoreFromTally (store.tallyVotes config state) node <;>
+    cases votes : store.scoreFromTally (store.tallyVotes state) node <;>
       simp [getWeight, gloas, decision, tallied, votes, boost, bind, Except.bind] at computed
   | ok applies =>
   cases applies with
@@ -346,7 +346,7 @@ theorem getWeight_eq_weight_withBoost_of_gloas {node : ForkChoiceNode}
       nodes computed]
     simp [boostedNode, boost]
   | true =>
-  cases votes : store.scoreFromTally (store.tallyVotes config state) node with
+  cases votes : store.scoreFromTally (store.tallyVotes state) node with
   | error e =>
     simp [getWeight, gloas, decision, tallied, votes, bind, Except.bind] at computed
   | ok votesValue =>
@@ -555,12 +555,12 @@ The weights read a tally of the votes of the given state. -/
 theorem getHeadFrom_eq_ghost_of_gloas {nodes : List ForkChoiceNode} (gloas : .glamsterdam ≤ fork)
     (noBoost : store.shouldApplyProposerBoost config gloas = .ok false)
     (noDecision : ∀ n ∈ nodes, store.isPreviousSlotPayloadDecision config n = .ok false)
-    (tallied : tally = .ok (store.tallyVotes config state))
+    (tallied : tally = .ok (store.tallyVotes state))
     (tree : store.getFilteredNodeTree config = .ok nodes) :
     ∀ {start head : ForkChoiceNode},
       (nodeTree lower).Ancestor (some store.justifiedCheckpoint.root, none) start.toModel →
       store.getHeadFrom config tally nodes start = .ok head →
-      ghost (store.forkVoters config state) (balanceAt state)
+      ghost (forkVoters state) (balanceAt state)
         (nodeView lower nodes) nodeOrder start.toModel =
         head.toModel :=
   getHeadFrom_eq_ghost_of_gloas_of_weights gloas noDecision tree rfl fun inNodes computed =>
@@ -574,13 +574,13 @@ theorem getHeadFrom_eq_ghost_withBoost_of_gloas {nodes : List ForkChoiceNode}
     -- No viable node may be a payload decision of the previous slot.
     (noDecision : ∀ n ∈ nodes, store.isPreviousSlotPayloadDecision config n = .ok false)
     -- The weights read a tally of the votes of the given state.
-    (tallied : tally = .ok (store.tallyVotes config state))
+    (tallied : tally = .ok (store.tallyVotes state))
     (tree : store.getFilteredNodeTree config = .ok nodes) :
     ∀ {start head : ForkChoiceNode},
       -- The walk starts from a node in the subtree of the pending node of the justified block.
       (nodeTree lower).Ancestor (some store.justifiedCheckpoint.root, none) start.toModel →
       store.getHeadFrom config tally nodes start = .ok head →
-      ghost (store.forkVoters config state).insertNone
+      ghost (forkVoters state).insertNone
         -- The stake of the boost vote is the score of the boost.
         (boostStake (balanceAt state) (store.boostScoreOfGloas config gloas))
         -- The boost is a vote for the pending node of the boosted block.
@@ -616,7 +616,7 @@ theorem getHead_eq_ghost_of_gloas {nodes : List ForkChoiceNode} {head : ForkChoi
     -- The model runs over the view of the viable nodes.
     --
     -- A tie goes to the greater root, as bytes, then to the greater status number.
-    ghost (store.forkVoters config state) (balanceAt state) (nodeView lower nodes) nodeOrder
+    ghost (forkVoters state) (balanceAt state) (nodeView lower nodes) nodeOrder
       -- The model starts at the pending node of the justified block.
       (some store.justifiedCheckpoint.root, none) = head.toModel := by
   have notEmpty : ¬ (.glamsterdam ≤ fork ∧ nodes.isEmpty = true) :=
@@ -644,7 +644,7 @@ theorem getHead_eq_ghost_withBoost_of_gloas {nodes : List ForkChoiceNode} {head 
     -- The voters are the validators active and not slashed in the justified state.
     --
     -- The boost is one more vote.
-    ghost (store.forkVoters config state).insertNone
+    ghost (forkVoters state).insertNone
       -- The stakes are their effective balances, and an equivocator has no vote.
       --
       -- The stake of the boost is its score.
@@ -816,7 +816,7 @@ theorem getHead_eq_ghost_full_of_gloas {nodes : List ForkChoiceNode} {head : For
       -- The view of the viable blocks reads each vote as a block.
       --
       -- That block is the block of the node that the store gives the vote.
-      some head.root = ghost (store.forkVoters config state) (balanceAt state)
+      some head.root = ghost (forkVoters state) (balanceAt state)
         (blockView lower nodes) rootValue
         (some store.justifiedCheckpoint.root) :=
   ghost_full_of_gloas fullParents tree someViable fullViable rfl rfl
@@ -849,7 +849,7 @@ theorem getHead_eq_ghost_full_withBoost_of_gloas {nodes : List ForkChoiceNode}
     (found : store.getHead config = .ok head) :
     head.payloadStatus = .full ∧
       -- When the boost applies, it is one more vote.
-      some head.root = ghost (store.forkVoters config state).insertNone
+      some head.root = ghost (forkVoters state).insertNone
         -- The stake of the boost is its score.
         (boostStake (balanceAt state) (store.boostScoreOfGloas config gloas))
         -- The view of the viable blocks reads each vote as a block.
@@ -1081,7 +1081,7 @@ theorem getHead_eq_ghost_full_of_verified {nodes : List ForkChoiceNode} {head : 
     (tree : store.getFilteredNodeTree config = .ok nodes)
     (found : store.getHead config = .ok head) :
     head.payloadStatus = .full ∧
-      some head.root = ghost (store.forkVoters config state) (balanceAt state)
+      some head.root = ghost (forkVoters state) (balanceAt state)
         (blockView lower nodes) rootValue
         (some store.justifiedCheckpoint.root) := by
   have someViable := List.ne_nil_of_mem (justified_mem_getFilteredNodeTree viable tree)
@@ -1118,7 +1118,7 @@ theorem getHead_eq_ghost_full_withBoost_of_verified {nodes : List ForkChoiceNode
     (found : store.getHead config = .ok head) :
     head.payloadStatus = .full ∧
       -- When the boost applies, it is one more vote, for the boosted block.
-      some head.root = ghost (store.forkVoters config state).insertNone
+      some head.root = ghost (forkVoters state).insertNone
         -- The stake of the boost is its score.
         (boostStake (balanceAt state) (store.boostScoreOfGloas config gloas))
         ((blockView lower nodes).withBoost ((store.boostedNode config gloas).map Prod.fst))
@@ -1323,22 +1323,22 @@ theorem isAncestor_getHeadFrom_of_sibling_bound (lower : store.ParentsBelow)
       (nodeTree lower).Ancestor c.toModel target.toModel → d.toModel ≠ c.toModel →
       -- Rivals that are payload decisions of the previous slot are exempt from that comparison.
       (store.isPreviousSlotPayloadDecision config d = .ok false →
-        weight (store.forkVoters config state).insertNone
+        weight (forkVoters state).insertNone
             (boostStake (balanceAt state) (store.boostScoreOfGloas config gloas))
             ((nodeView lower nodes).withBoost (store.boostedNode config gloas)) d.toModel <
-          weight (store.forkVoters config state).insertNone
+          weight (forkVoters state).insertNone
             (boostStake (balanceAt state) (store.boostScoreOfGloas config gloas))
             ((nodeView lower nodes).withBoost (store.boostedNode config gloas)) c.toModel) ∧
       -- The child toward the target has positive weight when any distinct viable rival exists.
       --
       -- That rival may be a payload decision of the previous slot or not.
-      0 < weight (store.forkVoters config state).insertNone
+      0 < weight (forkVoters state).insertNone
           (boostStake (balanceAt state) (store.boostScoreOfGloas config gloas))
           ((nodeView lower nodes).withBoost (store.boostedNode config gloas)) c.toModel)
     {head : ForkChoiceNode}
-    (walk : store.getHeadFrom config (store.justifiedTally config) nodes start = .ok head) :
+    (walk : store.getHeadFrom config store.justifiedTally nodes start = .ok head) :
     store.isAncestor head target = .ok true := by
-  have tallied := justifiedTally_of_state (config := config) stateOk
+  have tallied := justifiedTally_of_state stateOk
   refine isAncestor_getHeadFrom_of_beats lower gloas tree targetIn below onPath ?_ walk
   intro p pIn c cIn d dIn fromStart cChild dChild toward other x y cOk dOk
   obtain ⟨beats, positive⟩ := sibling p pIn c cIn d dIn fromStart cChild dChild toward other
@@ -1370,33 +1370,33 @@ open Models.ForkChoice in
 Below each node, a child toward the target has positive weight and outweighs every other child. -/
 theorem siblingBound_of_majority (lower : store.ParentsBelow) (gloas : .glamsterdam ≤ fork)
     {nodes : List ForkChoiceNode} {target : ForkChoiceNode}
-    (majority : Models.stake (balanceAt state) (store.forkVoters config state) +
+    (majority : Models.stake (balanceAt state) (forkVoters state) +
         store.boostScoreOfGloas config gloas <
-      2 * weight (store.forkVoters config state) (balanceAt state)
+      2 * weight (forkVoters state) (balanceAt state)
         (nodeView lower nodes) target.toModel)
     {p c d : ForkChoiceNode} (cChild : (nodeTree lower).IsChild c.toModel p.toModel)
     (dChild : (nodeTree lower).IsChild d.toModel p.toModel)
     (toward : (nodeTree lower).Ancestor c.toModel target.toModel) (other : d.toModel ≠ c.toModel) :
-    weight (store.forkVoters config state).insertNone
+    weight (forkVoters state).insertNone
         (boostStake (balanceAt state) (store.boostScoreOfGloas config gloas))
         ((nodeView lower nodes).withBoost (store.boostedNode config gloas)) d.toModel <
-      weight (store.forkVoters config state).insertNone
+      weight (forkVoters state).insertNone
         (boostStake (balanceAt state) (store.boostScoreOfGloas config gloas))
         ((nodeView lower nodes).withBoost (store.boostedNode config gloas)) c.toModel ∧
-    0 < weight (store.forkVoters config state).insertNone
+    0 < weight (forkVoters state).insertNone
         (boostStake (balanceAt state) (store.boostScoreOfGloas config gloas))
         ((nodeView lower nodes).withBoost (store.boostedNode config gloas)) c.toModel := by
   -- The child toward the target weighs at least the target's votes.
-  have targetWeight := weight_mono (V := store.forkVoters config state) (w := balanceAt state)
+  have targetWeight := weight_mono (V := forkVoters state) (w := balanceAt state)
     (G := nodeView lower nodes) toward
-  have cLower := weight_withBoost (V := store.forkVoters config state) (w := balanceAt state)
+  have cLower := weight_withBoost (V := forkVoters state) (w := balanceAt state)
     (G := nodeView lower nodes) (store.boostedNode config gloas)
     (store.boostScoreOfGloas config gloas) c.toModel
   -- Two children share at most the stake of the voters and the boost.
-  have sum := weight_withBoost_add_le (V := store.forkVoters config state) (w := balanceAt state)
+  have sum := weight_withBoost_add_le (V := forkVoters state) (w := balanceAt state)
     (G := nodeView lower nodes) dChild cChild other (store.boostedNode config gloas)
     (store.boostScoreOfGloas config gloas)
-  have total := weight_add_le (V := store.forkVoters config state) (w := balanceAt state)
+  have total := weight_add_le (V := forkVoters state) (w := balanceAt state)
     (G := nodeView lower nodes) dChild cChild other
   constructor <;> split_ifs at cLower <;> omega
 
@@ -1419,9 +1419,9 @@ theorem isAncestor_getHead_of_majority_withBoost_of_gloas {nodes : List ForkChoi
     (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
     (tree : store.getFilteredNodeTree config = .ok nodes) (viable : node ∈ nodes)
     -- The votes of the node are counted at that node.
-    (votes : store.getAttestationScore config node state = .ok score)
+    (votes : store.getAttestationScore node state = .ok score)
     -- The stake of a validator is its effective balance.
-    (majority : Models.stake (balanceAt state) (store.forkVoters config state) +
+    (majority : Models.stake (balanceAt state) (forkVoters state) +
       -- When the boost does not apply, its score is 0.
       store.boostScoreOfGloas config gloas < 2 * score.toNat)
     (found : store.getHead config = .ok head) :
@@ -1463,9 +1463,9 @@ theorem ancestor_getHead_of_majority_withBoost_of_gloas {nodes : List ForkChoice
     (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
     (tree : store.getFilteredNodeTree config = .ok nodes) (viable : node ∈ nodes)
     -- The votes of the node are counted at that node.
-    (votes : store.getAttestationScore config node state = .ok score)
+    (votes : store.getAttestationScore node state = .ok score)
     -- The stake of a validator is its effective balance.
-    (majority : Models.stake (balanceAt state) (store.forkVoters config state) +
+    (majority : Models.stake (balanceAt state) (forkVoters state) +
       -- When the boost does not apply, its score is 0.
       store.boostScoreOfGloas config gloas < 2 * score.toNat)
     (found : store.getHead config = .ok head) :
@@ -1512,9 +1512,9 @@ theorem ancestor_getHead_of_majority_of_gloas {nodes : List ForkChoiceNode}
     (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
     (tree : store.getFilteredNodeTree config = .ok nodes) (viable : node ∈ nodes)
     -- The votes of the node are counted at that node.
-    (votes : store.getAttestationScore config node state = .ok score)
+    (votes : store.getAttestationScore node state = .ok score)
     -- The stake of a validator is its effective balance.
-    (majority : Models.stake (balanceAt state) (store.forkVoters config state) < 2 * score.toNat)
+    (majority : Models.stake (balanceAt state) (forkVoters state) < 2 * score.toNat)
     (found : store.getHead config = .ok head) :
     (nodeTree lower).Ancestor node.toModel head.toModel :=
   ancestor_getHead_of_majority_withBoost_of_gloas lower gloas noDecision justifiedState tree viable
@@ -1536,9 +1536,9 @@ theorem isAncestor_getHead_of_majority_of_gloas {nodes : List ForkChoiceNode}
     (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
     (tree : store.getFilteredNodeTree config = .ok nodes) (viable : node ∈ nodes)
     -- The votes of the node are counted at that node.
-    (votes : store.getAttestationScore config node state = .ok score)
+    (votes : store.getAttestationScore node state = .ok score)
     -- The stake of a validator is its effective balance.
-    (majority : Models.stake (balanceAt state) (store.forkVoters config state) < 2 * score.toNat)
+    (majority : Models.stake (balanceAt state) (forkVoters state) < 2 * score.toNat)
     (found : store.getHead config = .ok head) :
     store.isAncestor head node = .ok true :=
   isAncestor_getHead_of_majority_withBoost_of_gloas lower gloas noDecision justifiedState tree

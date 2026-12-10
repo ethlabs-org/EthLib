@@ -251,7 +251,7 @@ def nodeView (config : Config) (store : Store preset fork)
 def nodeViews (config : Config) (store : Store preset fork)
     (optimistic : OptimisticStore preset fork) : Except ForkChoiceError (List ForkChoiceNodeView) :=
   -- The weights read the votes of the justified state, tallied once and shared by every node.
-  (treeNodes store).mapM (nodeView config store optimistic (store.justifiedTally config))
+  (treeNodes store).mapM (nodeView config store optimistic store.justifiedTally)
 
 /-- The leaves of the tree by the roots of their blocks, each once, in the order of roots. -/
 def chainHeads (store : Store preset fork) (optimistic : OptimisticStore preset fork) :

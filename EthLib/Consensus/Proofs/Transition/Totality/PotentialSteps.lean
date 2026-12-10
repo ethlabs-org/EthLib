@@ -1167,7 +1167,7 @@ theorem potentialRise_syncAggregate {epoch : Nat} {altair : .altair ≤ fork ∧
   rw [Uint64.mulChecked_ok_iff] at scaledOk
   rw [Uint64.divChecked_ok_iff] at proposerRewardOk
   obtain ⟨total, perIncrement, totalOk, perIncrementOk, -, rewardValue⟩ :=
-    syncParticipantReward_ok run.rewardOk
+    syncParticipantReward_ok altair.2 run.rewardOk
   have folded := run.nextOk
   rw [← Array.foldlM_toList] at folded
   -- Each member pays at most the reward to itself and the share to the proposer.

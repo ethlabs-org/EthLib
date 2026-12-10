@@ -211,20 +211,21 @@ theorem computeUpgradeAttestingSet_spec {post : BeaconState preset .pq} {epoch :
           isActiveValidator validator epoch = true) ∧
       attestingSet.members.Nodup := by
   unfold computeUpgradeAttestingSet at computed
-  obtain ⟨candidates, candidatesOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨upgradeCandidates, upgradeCandidatesOk, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨entrants, entrantsOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨candidates, candidatesOk, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨candidatesNodup, active⟩ := getAttestingCandidates_spec candidatesOk
-  have perm := List.mergeSort_perm (entrants.take config.CORE_SIZE.toNat)
-    (fun a b => decide (a ≤ b))
-  have inside : ∀ index ∈ (entrants.take config.CORE_SIZE.toNat).mergeSort, index ∈ candidates :=
-    fun index member =>
-      mem_of_getCoreEntrants entrantsOk index (List.mem_of_mem_take (perm.mem_iff.mp member))
+  obtain ⟨upgradeNodup, -⟩ := getAttestingCandidates_spec upgradeCandidatesOk
+  let core := (entrants.take config.CORE_SIZE.toNat).filter (candidates.contains ·)
+  have perm := List.mergeSort_perm core (fun a b => decide (a ≤ b))
+  have inside : ∀ index ∈ core.mergeSort, index ∈ candidates := fun index member =>
+    List.contains_iff_mem.mp (List.mem_filter.mp (perm.mem_iff.mp member)).2
   obtain ⟨writtenEpoch, writtenInside, writtenNodup⟩ := computeAttestingSet_spec computed inside
   refine ⟨writtenEpoch, fun index member => ?_, writtenNodup ?_ candidatesNodup⟩
   · obtain ⟨validator, found, isActive, -⟩ := active index (writtenInside index member)
     exact ⟨validator, found, isActive⟩
-  · exact perm.nodup_iff.mpr
-      ((getCoreEntrants_nodup entrantsOk candidatesNodup).sublist (List.take_sublist _ _))
+  · exact perm.nodup_iff.mpr (((getCoreEntrants_nodup entrantsOk upgradeNodup).sublist
+      (List.take_sublist _ _)).sublist (List.filter_sublist ..))
 
 /-- The upgrade's writes of the attesting sets give well formed sets.
 

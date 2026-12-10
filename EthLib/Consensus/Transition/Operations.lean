@@ -115,7 +115,7 @@ def addFlagReward (state : BeaconState preset fork) (total : Gwei) (earned : Lis
     let reward ← liftAccessor <|
       if pq : .pq ≤ fork then getAttesterBaseReward state pq total index target
       else getBaseReward state total index
-    let weighted ← liftAccessor (liftArith (mulChecked reward PARTICIPATION_FLAG_WEIGHTS[flag]))
+    let weighted ← liftAccessor (liftArith (mulChecked reward (participationFlagWeight fork flag)))
     return (addFlag flags flagIndex, ← liftAccessor (liftArith (addChecked numerator weighted)))
   else return (flags, numerator)
 

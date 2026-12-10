@@ -59,9 +59,9 @@ def getBaseRewardTotal (_config : Config) (state : BeaconState preset fork) :
     Except AccessorError Gwei :=
   if .pq ≤ fork then getTotalActiveStake state else getTotalActiveBalance state
 
-/-- PQ `get_core_entry_churn_limit`, at spec b46f3d41e: half the consolidation churn.
+/-- PQ `get_core_entry_churn_limit` at spec `0067c1d0b`: half the consolidation churn.
 
-It is the effective balance that may enter the core per epoch by displacement.
+It budgets the effective balance that can displace the core's last-ranked validators each epoch.
 
 The entry budget of `update_core` adds what the leaving core validators held. -/
 def getCoreEntryChurnLimit (config : Config) (state : BeaconState preset fork) :
@@ -174,7 +174,7 @@ It returns the core of an epoch, sorted, and the state with `core_entry_balance`
 
 The core is the previous core, less the validators that are no longer candidates.
 
-The entrants that fill its free seats or outrank its lowest-balance validators join it.
+The entrants that fill its free seats or outrank its last-ranked validators join it (`5c920fa96`).
 
 They stay within the entry budget.
 
