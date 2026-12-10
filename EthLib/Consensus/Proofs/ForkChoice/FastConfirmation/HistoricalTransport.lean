@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalStatements
 import EthLib.Consensus.Proofs.ForkChoice.HonestEquivocators
+public import EthLib.Consensus.Proofs.ForkChoice.HeadTotality
 import EthLib.Consensus.Proofs.ForkChoice.BlockAgreement
 import EthLib.Consensus.Proofs.ForkChoice.CheckpointBlocks
 import EthLib.Consensus.Proofs.ForkChoice.CheckpointAncestry
@@ -396,10 +397,12 @@ private theorem active_of_slotCommittee {store : Store preset fork} {head : Root
   intro v member
   rcases mem_array_foldl_insert.mp member with previous | seated
   · exact old v previous
-  · obtain ⟨validator, found, active⟩ := (mem_getActiveValidatorIndices within).mp
+  · obtain ⟨validator, found, active⟩ :=
+      (mem_getActiveValidatorIndices within (AttestingSetsInRange.of_lt before state)).mp
       (mem_getActiveValidatorIndices_of_getBeaconCommittee (mapError_ok_iff.mp computed) seated)
     exact isActiveAt_eq_true_iff.mpr
-      ⟨validator, found, isActiveValidator_of_isAttestingAtFork found active⟩
+      ⟨validator, found, isActiveValidator_of_isAttestingAtFork
+        (AttestingSetsWellFormed.of_lt before state).active found active⟩
 
 /-- Before PQ a window member is active in the held head state at the epoch of one of the window's
 slots. -/
@@ -460,6 +463,37 @@ public theorem Store.ForwardReachableWith.previousBlockSlot_le_previousCurrentSl
   have := UInt64.le_iff_toNat_le.mp blockLe
   have := UInt64.le_iff_toNat_le.mp stateLe
   exact UInt64.le_iff_toNat_le.mpr (by omega)
+
+/-- A supporter of a held node counts among the model voters of the state that counts it.
+
+It is in the registry and not slashed. Before PQ it is active; from PQ the supporters of held nodes
+must be active in the state's epoch (`Store.SupportersActive`). -/
+private theorem mem_voters_of_held_supporter {store : Store preset fork}
+    {state : BeaconState preset fork} {node : ForkChoiceNode} {block : BeaconBlock preset fork}
+    {v : ValidatorIndex} (within : state.RegistryWithinLimit)
+    (supporters : store.SupportersActive config state)
+    (found : store.blocks[node.root]? = some block)
+    (member : v ∈ store.supportersOf config state node) :
+    v.toNat ∈ Store.voters state := by
+  obtain ⟨balances, read, listed, -⟩ := Store.mem_supportersOf member
+  have attesting : ∃ validator, state.validators.data[v.toNat]? = some validator ∧
+      validator.slashed = false ∧
+      isAttestingAtFork state v validator (getCurrentEpoch state) = true := by
+    rcases Store.forkChoiceBalances_ok_cases read with ⟨notPq, rfl⟩ | ⟨pq, indices, -, rfl⟩
+    · obtain ⟨validator, atIndex, clean, active⟩ := Store.mem_unslashedBalancesOf within listed
+      exact ⟨validator, atIndex, clean, by simpa [isAttestingAtFork, notPq] using active⟩
+    · obtain ⟨validator, atIndex, clean, -⟩ := Store.mem_unslashedBalancesOf within listed
+      have active := supporters pq node block found v member
+      exact ⟨validator, atIndex, clean, by simpa [isAttestingAtFork, pq] using active⟩
+  obtain ⟨validator, atIndex, clean, active⟩ := attesting
+  have inside := (Array.getElem?_eq_some_iff.mp atIndex).1
+  have small : v.toNat < 2 ^ 64 := v.toNat_lt
+  have back : v.toNat.toUInt64 = v := UInt64.ofNat_toNat
+  simp only [Store.voters, Finset.mem_filter, Finset.mem_range]
+  refine ⟨inside, ?_⟩
+  simp only [Store.counts, atIndex, clean, Bool.not_false, Bool.and_true]
+  rw [listActiveAt_eq inside small, back]
+  exact active
 
 namespace Models.Network
 
@@ -765,13 +799,13 @@ open Models.ForkChoice in
 private theorem honest_supporters_le_weight [DecidablePred (· ∈ J)]
     {store : Store preset fork} {state : BeaconState preset fork} {root : Root}
     {block : BeaconBlock preset fork} (lower : store.ParentsBelow)
-    (within : state.RegistryWithinLimit)
+    (within : state.RegistryWithinLimit) (supportersActive : store.SupportersActive config state)
     (found : store.blocks[root]? = some block) (nodes : List ForkChoiceNode) :
     stake (fun v => balanceAt state v.toNat)
-        {v ∈ store.supportersOf state ⟨root, .pending⟩ | v ∈ J} ≤
+        {v ∈ store.supportersOf config state ⟨root, .pending⟩ | v ∈ J} ≤
       weight (Store.voters state) (balanceAt state) (Store.view lower nodes) (some root) := by
   classical
-  let S := {v ∈ store.supportersOf state ⟨root, .pending⟩ | v ∈ J}
+  let S := {v ∈ store.supportersOf config state ⟨root, .pending⟩ | v ∈ J}
   have inside : S.image UInt64.toNat ⊆
       supporters (Store.voters state) (Store.view lower nodes) (some root) := by
     intro i member
@@ -782,16 +816,7 @@ private theorem honest_supporters_le_weight [DecidablePred (· ∈ J)]
       store.exists_of_voteCountsFor counts
     have pendingDescends := (Store.isAncestor_getSupportedNode supportedOk root) ▸ descends
     have ancestry := (Store.isAncestor_iff (lower := lower) found rfl pendingDescends).mp rfl
-    simp only [Store.supportersOf, List.mem_toFinset, List.mem_map, List.mem_filter] at supporter
-    obtain ⟨⟨index, balance⟩, ⟨entry, _⟩, same⟩ := supporter
-    simp only at same
-    subst index
-    obtain ⟨validator, found, active, unslashed⟩ :=
-      (mem_unslashedActiveBalances_iff within).mp (List.mem_map.mpr ⟨_, entry, rfl⟩)
-    have voter : v.toNat ∈ Store.voters state := by
-      simp only [Store.voters, Finset.mem_filter, Finset.mem_range]
-      exact ⟨(Array.getElem?_eq_some_iff.mp found).1, by
-        simp [Store.counts, found, active, unslashed]⟩
+    have voter := mem_voters_of_held_supporter within supportersActive found supporter
     refine Finset.mem_filter.mpr ⟨voter, ?_⟩
     refine ⟨some message.root, ?_, ancestry⟩
     change store.latestVote v.toNat.toUInt64 = some (some message.root)
@@ -954,18 +979,18 @@ private theorem sibling_bound_of_window_margin [DecidablePred (· ∈ J)]
     (margin : stake (fun v => balanceAt state v.toNat) (Store.activeMembers state members) +
         score <
       2 * stake (fun v =>
-        if v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset
+        if v ∈ ((unslashedActiveList state).map (·.1)).toFinset
         then balanceAt state v.toNat else 0)
-        {v ∈ store.supportersOf state ⟨root, .pending⟩ | v ∈ J} +
+        {v ∈ store.supportersOf config state ⟨root, .pending⟩ | v ∈ J} +
       stake (fun v =>
-        if v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset
+        if v ∈ ((unslashedActiveList state).map (·.1)).toFinset
         then balanceAt state v.toNat else 0)
-        {v ∈ store.parentVotersOf state participants block parent | v ∈ J}) :
+        {v ∈ store.parentVotersOf config state participants block parent | v ∈ J}) :
     -- The margin also gives the block's honest supporters positive stake.
     0 < stake (fun v =>
-        if v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset
+        if v ∈ ((unslashedActiveList state).map (·.1)).toFinset
         then balanceAt state v.toNat else 0)
-        {v ∈ store.supportersOf state ⟨root, .pending⟩ | v ∈ J} ∧
+        {v ∈ store.supportersOf config state ⟨root, .pending⟩ | v ∈ J} ∧
     -- The path runs from the parent's pending node to the block's pending node.
     --
     -- It passes the node of the status that the block builds on.
@@ -989,10 +1014,10 @@ private theorem sibling_bound_of_window_margin [DecidablePred (· ∈ J)]
   let wb := fun x => weight (Store.voters state).insertNone (boostStake (balanceAt state) boost)
     (G.withBoost (store.boostedNode config gloas)) x
   set guard := fun v : ValidatorIndex =>
-    if v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset then balanceAt state v.toNat else 0
+    if v ∈ ((unslashedActiveList state).map (·.1)).toFinset then balanceAt state v.toNat else 0
     with hguard
-  set S := {v ∈ store.supportersOf state ⟨root, .pending⟩ | v ∈ J} with hS
-  set V := {v ∈ store.parentVotersOf state participants block parent | v ∈ J} with hV
+  set S := {v ∈ store.supportersOf config state ⟨root, .pending⟩ | v ∈ J} with hS
+  set V := {v ∈ store.parentVotersOf config state participants block parent | v ∈ J} with hV
   set W := Store.activeMembers state members with hW
   -- The three nodes of the path.
   set start : Option Root × Status := (some block.parentRoot, none)
@@ -1208,7 +1233,7 @@ private theorem sibling_weight_lt_of_window_margin [DecidablePred (· ∈ J)]
       score < 2 * weight (Store.voters state).insertNone (boostStake (balanceAt state) score)
         ((Store.view lower nodes).withBoost boosted) (some root) +
       stake (fun v => balanceAt state v.toNat)
-        {v ∈ ((e.world n).state u).parentVotersOf state participants block parent | v ∈ J}) :
+        {v ∈ ((e.world n).state u).parentVotersOf config state participants block parent | v ∈ J}) :
     weight (Store.voters state).insertNone (boostStake (balanceAt state) score)
         ((Store.view lower nodes).withBoost boosted) sibling <
       weight (Store.voters state).insertNone (boostStake (balanceAt state) score)
@@ -1231,7 +1256,7 @@ private theorem sibling_weight_lt_of_window_margin [DecidablePred (· ∈ J)]
       have back := toNat_toUInt64_of_lt within below
       exact Store.mem_activeMembers.mpr ⟨member, validator, by simpa only [back] using atIndex,
         active⟩)
-    (N := {v ∈ ((e.world n).state u).parentVotersOf state participants block parent | v ∈ J})
+    (N := {v ∈ ((e.world n).state u).parentVotersOf config state participants block parent | v ∈ J})
     (fun v member => by
       obtain ⟨inShort, validator, _⟩ := Store.mem_parentVotersOf.mp
         (Finset.mem_filter.mp member).1
@@ -1272,16 +1297,16 @@ public theorem parent_read_or_collision {caller receiver : Store preset fork}
 
 private theorem guarded_stake_le {state : BeaconState preset fork}
     {left right : Finset ValidatorIndex}
-    (inside : ∀ v ∈ left, v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset →
+    (inside : ∀ v ∈ left, v ∈ ((unslashedActiveList state).map (·.1)).toFinset →
       v ∈ right) :
-    stake (fun v => if v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset
+    stake (fun v => if v ∈ ((unslashedActiveList state).map (·.1)).toFinset
       then balanceAt state v.toNat else 0) left ≤
-    stake (fun v => if v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset
+    stake (fun v => if v ∈ ((unslashedActiveList state).map (·.1)).toFinset
       then balanceAt state v.toNat else 0) right := by
   classical
   apply Finset.sum_le_sum_of_ne_zero
   intro v member nonzero
-  have active : v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset := by
+  have active : v ∈ ((unslashedActiveList state).map (·.1)).toFinset := by
     by_contra absent
     simp [absent] at nonzero
   exact inside v member active
@@ -1289,10 +1314,10 @@ private theorem guarded_stake_le {state : BeaconState preset fork}
 private theorem guarded_supporters_le [DecidablePred (· ∈ J)]
     {store : Store preset fork} {state source : BeaconState preset fork}
     {node : ForkChoiceNode} :
-    stake (fun v => if v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset
+    stake (fun v => if v ∈ ((unslashedActiveList state).map (·.1)).toFinset
       then balanceAt state v.toNat else 0) {v ∈ store.supportersOf source node | v ∈ J} ≤
-    stake (fun v => if v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset
-      then balanceAt state v.toNat else 0) {v ∈ store.supportersOf state node | v ∈ J} := by
+    stake (fun v => if v ∈ ((unslashedActiveList state).map (·.1)).toFinset
+      then balanceAt state v.toNat else 0) {v ∈ store.supportersOf config state node | v ∈ J} := by
   classical
   apply guarded_stake_le
   intro v member active
@@ -1308,12 +1333,12 @@ private theorem guarded_parentVoters_le [DecidablePred (· ∈ J)]
     {store : Store preset fork} {state source : BeaconState preset fork}
     {participants : Std.TreeSet ValidatorIndex} {block parent : BeaconBlock preset fork}
     (within : state.RegistryWithinLimit) :
-    stake (fun v => if v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset
+    stake (fun v => if v ∈ ((unslashedActiveList state).map (·.1)).toFinset
       then balanceAt state v.toNat else 0)
-      {v ∈ store.parentVotersOf source participants block parent | v ∈ J} ≤
-    stake (fun v => if v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset
+      {v ∈ store.parentVotersOf config source participants block parent | v ∈ J} ≤
+    stake (fun v => if v ∈ ((unslashedActiveList state).map (·.1)).toFinset
       then balanceAt state v.toNat else 0)
-      {v ∈ store.parentVotersOf state participants block parent | v ∈ J} := by
+      {v ∈ store.parentVotersOf config state participants block parent | v ∈ J} := by
   classical
   apply guarded_stake_le
   intro v member active
@@ -1393,7 +1418,7 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
       Models.stake (fun v =>
         if v ∈ ((unslashedActiveBalances source).map (·.1)).toFinset
         then balanceAt source v.toNat else 0)
-        {v ∈ ((e.world n).state u).parentVotersOf source participants block parent | v ∈ J}))
+        {v ∈ ((e.world n).state u).parentVotersOf config source participants block parent | v ∈ J}))
     (scoreOk : computeProposerScore config state = .ok (score : Gwei))
     (registries : .glamsterdam ≤ fork → ∀ w ∈ J, ∀ k, (e.world k).time ≤ last →
       ∀ state : BeaconState preset fork, ((e.world k).state w).checkpointState
@@ -1430,7 +1455,7 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
     maximum sourceMaximum later time upToDate headRead parentFound descends slotRead epochRead
     horizon ordered read firstOk lastOk stateRead scoreOk sourceScoreOk maximumOk sourceMaximumOk
     {v ∈ store.supportersOf source ⟨root, .pending⟩ | v ∈ J}
-    {v ∈ store.parentVotersOf source participants block parent | v ∈ J}
+    {v ∈ store.parentVotersOf config source participants block parent | v ∈ J}
     (fun _ member => (Finset.mem_filter.mp member).2)
     (fun _ member => (Finset.mem_filter.mp member).2)
   -- The justified state's registry is within the limit: by its type before Gloas.
@@ -1447,13 +1472,13 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
   have margin : Models.stake (fun v => balanceAt state v.toNat)
         (Store.activeMembers state members) + score.toNat <
       2 * Models.stake (fun v =>
-        if v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset
+        if v ∈ ((unslashedActiveList state).map (·.1)).toFinset
         then balanceAt state v.toNat else 0)
-        {v ∈ store.supportersOf state ⟨root, .pending⟩ | v ∈ J} +
+        {v ∈ store.supportersOf config state ⟨root, .pending⟩ | v ∈ J} +
       Models.stake (fun v =>
-        if v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset
+        if v ∈ ((unslashedActiveList state).map (·.1)).toFinset
         then balanceAt state v.toNat else 0)
-        {v ∈ store.parentVotersOf state participants block parent | v ∈ J} := by
+        {v ∈ store.parentVotersOf config state participants block parent | v ∈ J} := by
     dsimp only at transported
     dsimp only [store] at transported supportTransport parentTransport ⊢
     omega
@@ -1562,7 +1587,7 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
     store.boostedRoot (store.boostScore config) (some root)
   have guarded (voters : Finset ValidatorIndex) :
       Models.stake (fun v =>
-        if v ∈ ((unslashedActiveBalances state).map (·.1)).toFinset
+        if v ∈ ((unslashedActiveList state).map (·.1)).toFinset
         then balanceAt state v.toNat else 0) voters ≤
       Models.stake (fun v => balanceAt state v.toNat) voters := by
     apply Finset.sum_le_sum
@@ -1571,16 +1596,16 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
     · exact Nat.le_refl _
     · exact Nat.zero_le _
   have supportGuard := guarded
-    {v ∈ store.supportersOf state ⟨root, .pending⟩ | v ∈ J}
+    {v ∈ store.supportersOf config state ⟨root, .pending⟩ | v ∈ J}
   have parentGuard := guarded
-    {v ∈ store.parentVotersOf state participants block parent | v ∈ J}
+    {v ∈ store.parentVotersOf config state participants block parent | v ∈ J}
   have modelMargin : Models.stake (fun v => balanceAt state v.toNat)
         (Store.activeMembers state members) + store.boostScore config <
       2 * Models.ForkChoice.weight (Store.voters state).insertNone
         (Models.ForkChoice.boostStake (balanceAt state) (store.boostScore config))
         ((Store.view lower nodes).withBoost store.boostedRoot) (some root) +
       Models.stake (fun v => balanceAt state v.toNat)
-        {v ∈ store.parentVotersOf state participants block parent | v ∈ J} := by
+        {v ∈ store.parentVotersOf config state participants block parent | v ∈ J} := by
     dsimp only [store] at margin boostBound boostedBound supportGuard parentGuard ⊢
     omega
   have ghostEq := Store.getHead_eq_ghost_withBoost lower before stateRead tree headRead
