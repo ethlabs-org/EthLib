@@ -655,8 +655,14 @@ Retired or changed by the port of the base reward total and the handover (r614, 
     Under [r1036a](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7595936862), pre-PQ blocks keep the 70,315 ETH cap; a PQ block uses 76,029 ETH.
     `RunStart.afterChain` reserves the cap of one block, not the sum of all block caps.
     With the legacy step's other terms unchanged, reserving the larger cap once leaves 27,817,394,030,267,904 Gwei under the supply-ratio ceiling; the all-pre-PQ reserve leaves 27,823,108,030,267,904 Gwei.
-    If the conclusion instead accumulates the 5,714 ETH difference for each PQ block, the same room covers at most 4,869 such blocks, with 1,642,030,267,904 Gwei left; 4,870 misses by 4,071,969,732,096 Gwei.
-    These are arithmetic checks of the cap charge, not a proof of the mixed-fork wrapper.
+    [r1036b](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7596014006) keeps this single reserve: `afterBlocks` charges `step.supply` per block, while `ChainCharge.supply` charges epoch rewards, issuance, departures and whistleblower rewards without a block cap.
+
+    [r1036c](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7596110909) also prices ordinary attestation rewards and departures by fork, even for an empty orbit.
+    An all-pre-PQ run keeps the old conclusion: 6 ETH of rewards per epoch and a 42 million ETH departure allowance for the chain.
+    A PQ epoch charges 6,074,254,013 Gwei for ordinary rewards: its weight of 2,721,265,797,544 divided by 448, rounded up.
+    At the maximum registry load of 21,004,288, the PQ departure allowance is 43,530,982,925,533,184 Gwei for the chain, not for each epoch.
+    With both PQ charges and one transient block reserve, the mixed-run calculation leaves 26,285,928,305,142,194 Gwei under the supply-ratio ceiling at 6,500 epochs.
+    These figures check the arithmetic; the mixed-run wrapper still needs its Lean proof.
 
     The three public reward totality forms take `PqFlagNumeratorFits` only from PQ; `of_mainnet_floor` derives it from the cap, registry budget and 13 ETH floor.
     `processRewardsAndPenalties_total_of_root` needs `ParticipatingWithin` only before PQ; the 19,456 ETH allowance at PQ bounds issuance, not reward execution.
