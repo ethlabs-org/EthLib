@@ -195,8 +195,8 @@ inductive Reachable (config : Config) (anchorState : BeaconState preset fork)
     getForkchoiceStore config anchorState anchorBlock = .ok store →
       Reachable config anchorState anchorBlock store
   /-- The store after a tick. -/
-  | tick {store after : Store preset fork} {timeMs : UInt64} :
-    Reachable config anchorState anchorBlock store → store.onTick config timeMs = .ok after →
+  | tick {store after : Store preset fork} {timeMs : UInt64} {checks : SignatureChecks} :
+    Reachable config anchorState anchorBlock store → store.onTick config timeMs checks = .ok after →
       Reachable config anchorState anchorBlock after
   /-- The store after a signed block. -/
   | block {store after : Store preset fork} {checks : SignatureChecks}

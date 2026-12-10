@@ -5393,7 +5393,7 @@ epoch is not `FAR_FUTURE_EPOCH` (r807). -/
 private theorem currentEpoch_ne_far {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH := by
-  obtain ⟨_, computed, -⟩ := upgradeToPq_departureQueues ok
+  obtain ⟨_, _, computed, -⟩ := upgradeToPq_departureQueues ok
   have fits := (computeActivationExitEpoch_ok_iff.mp computed).1
   intro same
   have value := congrArg UInt64.toNat same

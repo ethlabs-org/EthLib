@@ -1,0 +1,6 @@
+preset: minimal
+fork: pq
+runner: fork
+handler: fork
+suite: pyspec_tests
+case: fork_post_upgrade_consolidation_not_swept_while_queued
