@@ -913,8 +913,11 @@ private theorem toNat_mem_nodeSupporters {store : Store preset fork}
   refine Finset.mem_filter.mpr ⟨?_, supported.toModel, ?_,
     (Store.isAncestor_iff_of_gloas (lower := lower) gloas targetFound descends).mp rfl⟩
   · simp only [Store.voters, Finset.mem_filter, Finset.mem_range]
-    exact ⟨(Array.getElem?_eq_some_iff.mp atIndex).1, by
-      simp [Store.counts, atIndex, same, active, unslashed]⟩
+    have inside := (Array.getElem?_eq_some_iff.mp atIndex).1
+    refine ⟨inside, ?_⟩
+    simp only [Store.counts, atIndex, unslashed, Bool.not_false, Bool.and_true]
+    rw [listActiveAt_eq inside v.toNat_lt, same]
+    exact active
   · show store.latestNode v.toNat.toUInt64 = _
     rw [same]
     have notIn : v ∉ store.equivocatingIndices := by simpa using clean
