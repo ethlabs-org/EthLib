@@ -20,7 +20,8 @@ Ring lanes state their properties against these names in their own files under
   state, and nothing here reads them.
 - The ring's `get_active_validator_indices` is `getActiveValidatorIndices` below. The consolidation
   churn and the total active balance are re-read through it (`getTotalActiveBalance`,
-  `getConsolidationChurnLimit`), with the Gloas rule of `EthLib.Consensus.getConsolidationChurnLimit`.
+  `getConsolidationChurnLimit`), with the Gloas rule of
+  `EthLib.Consensus.getConsolidationChurnLimit`.
 - `ORBIT_SIZE` and `DOMAIN_ORBIT` have no value in the sketch, so they are fields of `RingConfig`.
 - Python sets are lists without duplicates: `set(a) & set(b)` is `(a.filter (b.contains ·)).dedup`,
   `set.add` is `List.insert`, `set.remove` is `List.erase`.
@@ -121,6 +122,7 @@ def RingState.withSet (s : RingState preset) (epoch : Epoch) (set : AttestingSet
   { s with attestingSets := s.attestingSets.set position.val set position.isLt }
 
 /-- The registered validators, in registration order:
+
 `[registration.validator_index for registration in state.validator_pq_registrations]`. -/
 def registeredIndices (s : RingState preset) : List ValidatorIndex :=
   (s.beacon.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)
@@ -137,6 +139,7 @@ def exitEpochOf (s : RingState preset) (index : ValidatorIndex) : Epoch :=
 
 /-- PROVISIONAL, fix (a): `get_attesting_set`, the set of `epoch`. Before the fork it is
 `AttestingSet(epoch=epoch)`; otherwise the ring slot must hold the set of `epoch`.
+
 `getActiveValidatorIndices` and the orbit scaling read the ring only through it. -/
 def getAttestingSet (s : RingState preset) (epoch : Epoch) : Except RingError AttestingSet := do
   if epoch < s.beacon.forkVersions.epoch then return .empty epoch
@@ -172,7 +175,8 @@ def getTotalActiveBalance (s : RingState preset) : Except RingError Gwei := do
 def getConsolidationChurnLimit (config : Config) (s : RingState preset) :
     Except RingError Gwei := do
   let total ← getTotalActiveBalance s
-  return roundToIncrement preset (← arith (divChecked total config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT))
+  return roundToIncrement preset
+    (← arith (divChecked total config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT))
 
 /-! ## Candidates (sketch :128–146) -/
 
@@ -220,6 +224,7 @@ def getSmallestCoreValidatorIndex (s : RingState preset) (core : List ValidatorI
   | first :: rest => return rest.foldl (fun best i => if ranksBelow s i best then i else best) first
 
 /-- `can_enter_core`: a free seat, or more effective balance than the smallest core validator.
+
 The core validator wins a tie. -/
 def canEnterCore (config : Config) (s : RingState preset) (core : List ValidatorIndex)
     (index : ValidatorIndex) : Except RingError Bool := do
@@ -259,6 +264,7 @@ def admitEntrants (config : Config) (s : RingState preset) :
 
 /-- `compute_core`: the previous core less those no longer candidates, with entrants that
 outrank its smallest validators, as the entry budget allows. It writes `core_entry_balance`:
+
 the kept budget when an entrant waits, 0 otherwise. The core is sorted. -/
 def computeCore (config : Config) (s : RingState preset) (epoch : Epoch)
     (candidates : List ValidatorIndex) :
@@ -291,7 +297,8 @@ def computeOrbit (rc : RingConfig) (s : RingState preset) (epoch : Epoch)
 /-- `process_attesting_set_update`: fix the attesting set of the epoch after next. -/
 def processAttestingSetUpdate (config : Config) (rc : RingConfig) (s : RingState preset) :
     Except RingError (RingState preset) := do
-  let epoch ← arith (do addChecked (← addChecked (getCurrentEpoch s.beacon) preset.MIN_SEED_LOOKAHEAD) 1)
+  let epoch ← arith (do
+    addChecked (← addChecked (getCurrentEpoch s.beacon) preset.MIN_SEED_LOOKAHEAD) 1)
   let candidates := (registeredIndices s).filter (isAttestingCandidate s · epoch)
   let (s, core) ← computeCore config s epoch candidates
   let pool := candidates.filter (!core.contains ·)
@@ -308,6 +315,7 @@ def RingState.previousSet (s : RingState preset) : Except RingError AttestingSet
 
 /-- The scaling loop of `process_rewards_and_penalties` for one flag: each orbit validator's
 reward and penalty times `orbit_candidate_count`, floor-divided by `len(orbit)`.
+
 Inactivity penalties are not scaled. -/
 def scaleOrbitDeltas (set : AttestingSet) (rewards penalties : List Gwei) :
     Except RingError (List Gwei × List Gwei) :=

@@ -513,7 +513,8 @@ private theorem keysKept_stateTransition {state after : BeaconState preset fork}
 private theorem attestersRegistered_processSlots {checks' : SignatureChecks}
     {state after : BeaconState preset fork} {slot : Slot}
     (held : AttestersRegistered state)
-    (computed : processSlots config checks' state slot = .ok after) : AttestersRegistered after := by
+    (computed : processSlots config checks' state slot = .ok after) :
+    AttestersRegistered after := by
   by_cases pq : .pq ≤ fork
   swap
   · exact .of_lt (Nat.lt_of_not_le pq)

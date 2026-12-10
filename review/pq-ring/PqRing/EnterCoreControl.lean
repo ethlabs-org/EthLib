@@ -5,6 +5,7 @@ import PqRing.Model
 
 Kernel-checked control for `enterCore` and the loop of `compute_core` (`admitEntrants`), against
 pq-cl orbit-structure.md at a28d10b, :184–191 and :213–222. It guards the fix in b2679e563:
+
 before it, the full-core branch of `enterCore` returned the shortened core without the entrant.
 
 One constructed PQ state on the minimal preset, not a run from genesis. The configuration is

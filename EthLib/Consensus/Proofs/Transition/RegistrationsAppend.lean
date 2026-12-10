@@ -71,8 +71,7 @@ theorem of_eq {s t : BeaconState preset fork}
     RegistrationsAppend s t :=
   ⟨size, fun pq => ⟨[], by rw [same pq, List.append_nil], by simp⟩⟩
 
-/-- From PQ, a validator registered in the earlier state has the same XMSS key in the later
-state.
+/-- From PQ, a validator registered in the earlier state has the same XMSS key in the later state.
 
 A validator without a registration may register late, so its key can change from zero. -/
 theorem xmssPubkey_eq {s t : BeaconState preset fork} (kept : RegistrationsAppend s t)

@@ -1386,6 +1386,7 @@ theorem activeKept_processBlock {block : BeaconBlock preset fork}
   (stepKeeps_processBlock computed).2.2
 
 /-- Activity kept up to an epoch is membership in the active indices up to it, at every fork:
+
 the active-index test is the ordinary activity test. -/
 theorem forkActiveKept_of_activeKept {bound : Epoch} (kept : ActiveKept bound state after) :
     ForkActiveKept bound state after := by
@@ -1590,7 +1591,8 @@ theorem getAttestingIndices_attestationsStart
       proposed slashings).trans (attesterRecords_operationsInput started)
   getAttestingIndices_eq_of_foldlM apart head.frame.slot
     (forkActiveKept_of_activeKept
-      (head.step.2.2.mono (getCurrentEpoch_le_activityFixedEpoch _))) head.mixes (congrFun records) attested
+      (head.step.2.2.mono (getCurrentEpoch_le_activityFixedEpoch _))) head.mixes
+      (congrFun records) attested
     attestation member
 
 /-- The steps of a block before its attestations keep the slot and activity at each fork.
