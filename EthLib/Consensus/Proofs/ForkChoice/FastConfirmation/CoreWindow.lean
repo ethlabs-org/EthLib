@@ -442,13 +442,14 @@ departed core stake and the effective-balance fall from the source. -/
 
 /-- A state at which `update_core` runs for a run from the source, within the window: the input of
 the attesting-set update of an epoch that a slot ends, from a state that a run from the source
-reaches by epoch `c + 1`. The updates at the end of `c` and of `c + 1` write the sets of `c + 2`
-and `c + 3`. -/
+reaches by epoch `c + 2`. The updates at the end of `c`, `c + 1` and `c + 2` write the sets of
+`c + 2`, `c + 3` and `c + 4`; the window `c .. c + 3` reads the first two, and `c .. c + 4` all
+three. -/
 def UpdateInputWithin (config : Config) (checks : SignatureChecks)
     (source update : BeaconState preset fork) : Prop :=
   ∃ (state : BeaconState preset fork) (slotRun : AdvanceSlotRun config checks state) (next : _),
     Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩) ∧
-    (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 1 ∧
+    (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 2 ∧
     processEpoch config checks slotRun.cached = .ok slotRun.epoched ∧
     EpochTrace (EpochStage.action config checks)
       (EpochStage.stagesBefore .attestingSetUpdate) slotRun.cached update ∧
@@ -833,7 +834,7 @@ private theorem Run.windowUpdate {config : Config} {checks : SignatureChecks}
     (pq : .pq ≤ fork) {source first : BeaconState preset fork} {last : ForkedBeaconState preset}
     (reachFirst : Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, first⟩))
     (run : Run config checks ⟨fork, first⟩ last)
-    (startNat : (getCurrentEpoch first).toNat ≤ (getCurrentEpoch source).toNat + 1)
+    (startNat : (getCurrentEpoch first).toNat ≤ (getCurrentEpoch source).toNat + 2)
     (past : (getCurrentEpoch first).toNat < (getCurrentEpoch last.state).toNat)
     {opening churn departed fall : ℕ}
     (openings : RunCoreOpeningWithin config checks source opening)
@@ -1326,5 +1327,337 @@ theorem Run.coreOmitted_le {config : Config} {checks : SignatureChecks}
       have := union (S.filter (· ∉ written.core.data.toList))
         (S'.filter (· ∉ final.core.data.toList))
       omega
+
+/-! ## The window to `c + 4`
+
+`justifiedRun_of_sourceOnParentChain` reaches states up to `c + 4`, so lane E's reserves read the
+window to there (#14). The update at the end of `c + 2` writes the set of `c + 4`, a third update
+within the same budgets. -/
+
+/-- One more update of the chain: a state `r` reached from the source that holds `W` for the epoch
+after its own, and a set `removed` that holds every voter of `V` in the source's core of `c + 1`
+that `W`'s core omits. The update at `r`'s epoch writes `W'`, and the new `removed` grows by at
+most one budget. -/
+private theorem Run.chainNext {config : Config} {checks : SignatureChecks}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    (pq : .pq ≤ fork) {source r state : BeaconState preset fork}
+    (reach : Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, r⟩))
+    (rest : Run config checks ⟨fork, r⟩ ⟨fork, state⟩)
+    (rEpoch : (getCurrentEpoch r).toNat ≤ (getCurrentEpoch source).toNat + 2)
+    (past : (getCurrentEpoch r).toNat + 1 < (getCurrentEpoch state).toNat)
+    {next W : AttestingSet preset}
+    (held : getAttestingSet r pq (getCurrentEpoch r + 1) = .ok W)
+    {V removed : Finset ValidatorIndex} (window : V ⊆ windowVoters source)
+    (charged : ∀ v ∈ V, v ∈ next.core.data.toList → v ∉ W.core.data.toList → v ∈ removed)
+    {opening churn departed fall : ℕ}
+    (openings : RunCoreOpeningWithin config checks source opening)
+    (churns : RunCoreChurnWithin config checks source churn)
+    (departs : RunCoreDepartedWithin config checks source departed)
+    (falls : RunUpdateFallWithin config checks source fall) :
+    ∃ (r' : BeaconState preset fork) (W' : AttestingSet preset) (removed' : Finset ValidatorIndex),
+      Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, r'⟩) ∧
+      Nonempty (Run config checks ⟨fork, r'⟩ ⟨fork, state⟩) ∧
+      (getCurrentEpoch r').toNat = (getCurrentEpoch r).toNat + 1 ∧
+      getAttestingSet r' pq (getCurrentEpoch r' + 1) = .ok W' ∧
+      (∀ v ∈ V, v ∈ next.core.data.toList → v ∉ W'.core.data.toList → v ∈ removed') ∧
+      stake (fun v => balanceAt source v.toNat) removed' ≤
+        stake (fun v => balanceAt source v.toNat) removed +
+          (opening + churn + 2 * departed + fall) := by
+  obtain ⟨result, previous, written, previousOk, writtenOk, resultEpoch, fits, reachResult,
+    ⟨rest'⟩, bound⟩ := Run.windowUpdate lookahead three pq reach rest rEpoch (by dsimp only; omega)
+      openings churns departs falls
+  rw [held] at previousOk
+  obtain rfl : W = previous := Except.ok.inj previousOk
+  have nextEq : getCurrentEpoch result + 1 = getCurrentEpoch r + 2 :=
+    UInt64.toNat_inj.mp (by
+      rw [UInt64.toNat_add, UInt64.toNat_one, UInt64.toNat_add,
+        show (2 : UInt64).toNat = 2 from rfl, Nat.mod_eq_of_lt (by omega),
+        Nat.mod_eq_of_lt (by omega)]
+      omega)
+  let S := V.filter (· ∈ W.core.data.toList)
+  have more := bound S ((Finset.filter_subset _ _).trans window)
+    fun v member => (Finset.mem_filter.mp member).2
+  refine ⟨result, written, removed ∪ S.filter (· ∉ written.core.data.toList), reachResult,
+    ⟨rest'⟩, resultEpoch, by rw [nextEq]; exact writtenOk, fun v inV core gone => ?_, ?_⟩
+  · by_cases stays : v ∈ W.core.data.toList
+    · exact Finset.mem_union_right _
+        (Finset.mem_filter.mpr ⟨Finset.mem_filter.mpr ⟨inV, stays⟩, gone⟩)
+    · exact Finset.mem_union_left _ (charged v inV core stays)
+  · have := stake_union_le (w := fun v : ValidatorIndex => balanceAt source v.toNat) removed
+      (S.filter (· ∉ written.core.data.toList))
+    omega
+
+/-- A state reached from the source at an epoch `e` from `c + 1` to `c + 4` holds a set at `e` whose
+core omits, among the voters `V` in the source's core of `c + 1`, only voters of a set `removed`
+of at most `e - c - 1` budgets. -/
+private theorem Run.chainTo {config : Config} {checks : SignatureChecks}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    (pq : .pq ≤ fork) {source state : BeaconState preset fork}
+    (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩) {next : AttestingSet preset}
+    (nextOk : getAttestingSet source pq (getCurrentEpoch source + 1) = .ok next)
+    (low : (getCurrentEpoch source).toNat + 1 ≤ (getCurrentEpoch state).toNat)
+    (high : (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4)
+    (room : (getCurrentEpoch source).toNat + 4 < 2 ^ 64)
+    {V : Finset ValidatorIndex} (window : V ⊆ windowVoters source)
+    {opening churn departed fall : ℕ}
+    (openings : RunCoreOpeningWithin config checks source opening)
+    (churns : RunCoreChurnWithin config checks source churn)
+    (departs : RunCoreDepartedWithin config checks source departed)
+    (falls : RunUpdateFallWithin config checks source fall) :
+    ∃ (final : AttestingSet preset) (removed : Finset ValidatorIndex),
+      getAttestingSet state pq (getCurrentEpoch state) = .ok final ∧
+      (∀ v ∈ V, v ∈ next.core.data.toList → v ∉ final.core.data.toList → v ∈ removed) ∧
+      stake (fun v => balanceAt source v.toNat) removed ≤
+        ((getCurrentEpoch state).toNat - (getCurrentEpoch source).toNat - 1) *
+          (opening + churn + 2 * departed + fall) := by
+  -- The last state of the chain at the epoch before the state's holds the state's set.
+  have finish : ∀ {r : BeaconState preset fork} {W : AttestingSet preset},
+      Run config checks ⟨fork, r⟩ ⟨fork, state⟩ →
+      (getCurrentEpoch r).toNat + 1 = (getCurrentEpoch state).toNat →
+      getAttestingSet r pq (getCurrentEpoch r + 1) = .ok W →
+      getAttestingSet state pq (getCurrentEpoch state) = .ok W := by
+    intro r W tail atNext held
+    have eq : getCurrentEpoch state = getCurrentEpoch r + 1 :=
+      UInt64.toNat_inj.mp (by rw [UInt64.toNat_add, UInt64.toNat_one,
+        Nat.mod_eq_of_lt (by omega)]; omega)
+    have kept := Run.getAttestingSet_kept lookahead three tail pq pq
+      (hi := (getCurrentEpoch state).toNat) (e := getCurrentEpoch state)
+      (fun _ lo _ => by dsimp only at lo; omega) le_rfl
+    dsimp only at kept
+    rw [kept, eq]
+    exact held
+  have empty : ∀ v ∈ V, v ∈ next.core.data.toList → v ∉ next.core.data.toList →
+      v ∈ (∅ : Finset ValidatorIndex) := fun _ _ core gone => absurd core gone
+  have c1 : (getCurrentEpoch source + 1).toNat = (getCurrentEpoch source).toNat + 1 := by
+    rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
+  rcases Nat.lt_or_ge (getCurrentEpoch state).toNat ((getCurrentEpoch source).toNat + 2) with
+    one | more
+  · exact ⟨next, ∅, finish run (by omega) nextOk, empty, by simp [stake]⟩
+  obtain ⟨r1, W1, removed1, reach1, ⟨rest1⟩, epoch1, held1, charged1, bound1⟩ :=
+    Run.chainNext lookahead three pq ⟨.nil⟩ run (by omega) (by omega) nextOk window empty
+      openings churns departs falls
+  have zero : stake (fun v : ValidatorIndex => balanceAt source v.toNat) ∅ = 0 := by simp [stake]
+  rcases Nat.lt_or_ge (getCurrentEpoch state).toNat ((getCurrentEpoch source).toNat + 3) with
+    two | more
+  · refine ⟨W1, removed1, finish rest1 (by omega) held1, charged1, ?_⟩
+    have : (getCurrentEpoch state).toNat - (getCurrentEpoch source).toNat - 1 = 1 := by omega
+    rw [this]
+    omega
+  obtain ⟨r2, W2, removed2, reach2, ⟨rest2⟩, epoch2, held2, charged2, bound2⟩ :=
+    Run.chainNext lookahead three pq reach1 rest1 (by omega) (by omega) held1 window charged1
+      openings churns departs falls
+  rcases Nat.lt_or_ge (getCurrentEpoch state).toNat ((getCurrentEpoch source).toNat + 4) with
+    three' | four
+  · refine ⟨W2, removed2, finish rest2 (by omega) held2, charged2, ?_⟩
+    have : (getCurrentEpoch state).toNat - (getCurrentEpoch source).toNat - 1 = 2 := by omega
+    rw [this]
+    omega
+  obtain ⟨r3, W3, removed3, -, ⟨rest3⟩, epoch3, held3, charged3, bound3⟩ :=
+    Run.chainNext lookahead three pq reach2 rest2 (by omega) (by omega) held2 window charged2
+      openings churns departs falls
+  refine ⟨W3, removed3, finish rest3 (by omega) held3, charged3, ?_⟩
+  have : (getCurrentEpoch state).toNat - (getCurrentEpoch source).toNat - 1 = 3 := by omega
+  rw [this]
+  omega
+
+/-- The source's non-exit omissions over the window `c .. c + 4`: `nonExitOmitted` with the
+budgets of three updates, those at the end of `c`, `c + 1` and `c + 2`. 0 before PQ. -/
+def nonExitOmittedFour (source : BeaconState preset fork) (opening churn departed fall : ℕ) :
+    ℕ :=
+  if .pq ≤ fork then
+    turnoverNext source + orbitStakeAt source (getCurrentEpoch source) +
+      orbitStakeAt source (getCurrentEpoch source + 1) +
+      3 * (opening + churn + 2 * departed + fall)
+  else 0
+
+/-- Before PQ there is no non-exit omission. -/
+theorem nonExitOmittedFour_of_lt (before : fork < .pq) (source : BeaconState preset fork)
+    (opening churn departed fall : ℕ) :
+    nonExitOmittedFour source opening churn departed fall = 0 := by
+  have late : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
+  simp only [nonExitOmittedFour, late, ↓reduceIte]
+
+/-- At `c` a reached state holds the source's sets of `c` and `c + 1`. -/
+private theorem Run.sets_at_start {config : Config} {checks : SignatureChecks}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    (pq : .pq ≤ fork) {source state : BeaconState preset fork}
+    (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩)
+    (same : getCurrentEpoch state = getCurrentEpoch source) (e : Epoch) :
+    getAttestingSet state pq e = getAttestingSet source pq e :=
+  Run.getAttestingSet_kept lookahead three run pq pq (hi := (getCurrentEpoch state).toNat)
+    (fun _ lo hi => by dsimp only at lo; rw [same] at hi; omega) le_rfl
+
+/-- **The near window bound to `c + 4` from PQ** (lane E, #14): `Run.omitted_le_nonExitOmitted`
+over one more epoch and one more update. -/
+theorem Run.omitted_le_nonExitOmittedFour {config : Config} {checks : SignatureChecks}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    (pq : .pq ≤ fork) {source state : BeaconState preset fork}
+    (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩)
+    (nextHeld : ∃ next, getAttestingSet source pq (getCurrentEpoch source + 1) = .ok next)
+    {e : Epoch} (atState : getCurrentEpoch state = e)
+    (low : (getCurrentEpoch source).toNat ≤ e.toNat)
+    (high : e.toNat ≤ (getCurrentEpoch source).toNat + 4)
+    -- The window's epochs fit 64 bits.
+    (room : (getCurrentEpoch source).toNat + 4 < 2 ^ 64)
+    {opening churn departed fall : ℕ}
+    (openings : RunCoreOpeningWithin config checks source opening)
+    (churns : RunCoreChurnWithin config checks source churn)
+    (departs : RunCoreDepartedWithin config checks source departed)
+    (falls : RunUpdateFallWithin config checks source fall) :
+    stake (fun v => balanceAt source v.toNat)
+        {v ∈ sourceVoters source | v ∉ getActiveValidatorIndices state e} ≤
+      nonExitOmittedFour source opening churn departed fall := by
+  obtain ⟨next, nextOk⟩ := nextHeld
+  have total : nonExitOmittedFour source opening churn departed fall =
+      turnoverNext source + orbitStakeAt source (getCurrentEpoch source) +
+        orbitStakeAt source (getCurrentEpoch source + 1) +
+        3 * (opening + churn + 2 * departed + fall) := by
+    simp only [nonExitOmittedFour, pq, ↓reduceIte]
+  rw [total]
+  subst atState
+  rcases Nat.lt_or_ge (getCurrentEpoch state).toNat ((getCurrentEpoch source).toNat + 1) with
+    same | onward
+  · -- At `c` nothing is omitted.
+    have eq : getCurrentEpoch state = getCurrentEpoch source := UInt64.toNat_inj.mp (by omega)
+    rw [getActiveValidatorIndices_eq_of_sets pq (Run.sets_at_start lookahead three pq run eq _),
+      eq]
+    have empty : {v ∈ sourceVoters source |
+        v ∉ getActiveValidatorIndices source (getCurrentEpoch source)} = ∅ :=
+      Finset.filter_false_of_mem fun v member gone => gone (List.mem_toFinset.mp member)
+    rw [empty]
+    simp [stake]
+  · obtain ⟨final, removed, finalOk, charged, bound⟩ := Run.chainTo lookahead three pq run nextOk
+      onward high room (V := sourceVoters source) Finset.subset_union_left
+      openings churns departs falls
+    have omitted := stake_omitted_le_of_core pq nextOk (sourceVoters source)
+      Finset.subset_union_left (getActiveValidatorIndices state (getCurrentEpoch state)) removed
+      fun v voter core gone => charged v voter core fun stays =>
+        gone ((mem_getActiveValidatorIndices_of_held pq finalOk).mpr (.inl stays))
+    have three' : ((getCurrentEpoch state).toNat - (getCurrentEpoch source).toNat - 1) *
+        (opening + churn + 2 * departed + fall) ≤ 3 * (opening + churn + 2 * departed + fall) :=
+      Nat.mul_le_mul_right _ (by omega)
+    omega
+
+/-- **The near window bound to `c + 4` over the voters of a fresh source** (lane E, #14):
+`Run.windowOmitted_le_nonExitOmitted` over one more epoch and one more update. -/
+theorem Run.windowOmitted_le_nonExitOmittedFour {config : Config} {checks : SignatureChecks}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    (pq : .pq ≤ fork) {source state : BeaconState preset fork}
+    (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩)
+    (nextHeld : ∃ next, getAttestingSet source pq (getCurrentEpoch source + 1) = .ok next)
+    {e : Epoch} (atState : getCurrentEpoch state = e)
+    (low : (getCurrentEpoch source).toNat ≤ e.toNat)
+    (high : e.toNat ≤ (getCurrentEpoch source).toNat + 4)
+    -- The window's epochs fit 64 bits.
+    (room : (getCurrentEpoch source).toNat + 4 < 2 ^ 64)
+    {opening churn departed fall : ℕ}
+    (openings : RunCoreOpeningWithin config checks source opening)
+    (churns : RunCoreChurnWithin config checks source churn)
+    (departs : RunCoreDepartedWithin config checks source departed)
+    (falls : RunUpdateFallWithin config checks source fall) :
+    stake (fun v => balanceAt source v.toNat)
+        {v ∈ windowVoters source | v ∉ getActiveValidatorIndices state e ∧
+          v ∉ getActiveValidatorIndices state (e + 1)} ≤
+      nonExitOmittedFour source opening churn departed fall := by
+  obtain ⟨next, nextOk⟩ := nextHeld
+  have total : nonExitOmittedFour source opening churn departed fall =
+      turnoverNext source + orbitStakeAt source (getCurrentEpoch source) +
+        orbitStakeAt source (getCurrentEpoch source + 1) +
+        3 * (opening + churn + 2 * departed + fall) := by
+    simp only [nonExitOmittedFour, pq, ↓reduceIte]
+  rw [total]
+  subst atState
+  rcases Nat.lt_or_ge (getCurrentEpoch state).toNat ((getCurrentEpoch source).toNat + 1) with
+    same | onward
+  · -- At `c` the state holds the source's sets of `c` and `c + 1`, so nothing is omitted.
+    have eq : getCurrentEpoch state = getCurrentEpoch source := UInt64.toNat_inj.mp (by omega)
+    rw [getActiveValidatorIndices_eq_of_sets pq (Run.sets_at_start lookahead three pq run eq _),
+      getActiveValidatorIndices_eq_of_sets pq (Run.sets_at_start lookahead three pq run eq _), eq]
+    have empty : {v ∈ windowVoters source |
+        v ∉ getActiveValidatorIndices source (getCurrentEpoch source) ∧
+          v ∉ getActiveValidatorIndices source (getCurrentEpoch source + 1)} = ∅ := by
+      apply Finset.filter_false_of_mem
+      intro v member gone
+      rcases Finset.mem_union.mp member with now | later
+      · exact gone.1 (List.mem_toFinset.mp now)
+      · exact gone.2 (List.mem_toFinset.mp later)
+    rw [empty]
+    simp [stake]
+  · -- From `c + 1` on, omission from the epoch's set alone is bounded.
+    refine Nat.le_trans (stake_mono (w := fun v : ValidatorIndex => balanceAt source v.toNat)
+      (T := {v ∈ windowVoters source | v ∉ getActiveValidatorIndices state (getCurrentEpoch state)})
+      fun v member => by
+        obtain ⟨inW, gone, -⟩ := Finset.mem_filter.mp member
+        exact Finset.mem_filter.mpr ⟨inW, gone⟩) ?_
+    obtain ⟨final, removed, finalOk, charged, bound⟩ := Run.chainTo lookahead three pq run nextOk
+      onward high room (V := windowVoters source) subset_rfl openings churns departs falls
+    have omitted := stake_omitted_le_of_core pq nextOk (windowVoters source) subset_rfl
+      (getActiveValidatorIndices state (getCurrentEpoch state)) removed
+      fun v voter core gone => charged v voter core fun stays =>
+        gone ((mem_getActiveValidatorIndices_of_held pq finalOk).mpr (.inl stays))
+    have three' : ((getCurrentEpoch state).toNat - (getCurrentEpoch source).toNat - 1) *
+        (opening + churn + 2 * departed + fall) ≤ 3 * (opening + churn + 2 * departed + fall) :=
+      Nat.mul_le_mul_right _ (by omega)
+    omega
+
+/-- **The near window bound to `c + 4`, core to core** (lane E, #14): `Run.coreOmitted_le` over one
+more epoch and one more update. -/
+theorem Run.coreOmitted_le_four {config : Config} {checks : SignatureChecks}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    (pq : .pq ≤ fork) {source state : BeaconState preset fork}
+    (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩)
+    {now next final : AttestingSet preset}
+    (nowOk : getAttestingSet source pq (getCurrentEpoch source) = .ok now)
+    (nextOk : getAttestingSet source pq (getCurrentEpoch source + 1) = .ok next)
+    (finalOk : getAttestingSet state pq (getCurrentEpoch state) = .ok final)
+    (low : (getCurrentEpoch source).toNat ≤ (getCurrentEpoch state).toNat)
+    (high : (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4)
+    -- The window's epochs fit 64 bits.
+    (room : (getCurrentEpoch source).toNat + 4 < 2 ^ 64)
+    {opening churn departed fall : ℕ}
+    (openings : RunCoreOpeningWithin config checks source opening)
+    (churns : RunCoreChurnWithin config checks source churn)
+    (departs : RunCoreDepartedWithin config checks source departed)
+    (falls : RunUpdateFallWithin config checks source fall) :
+    stake (fun v => balanceAt source v.toNat)
+        {v ∈ now.core.data.toList.toFinset | v ∉ final.core.data.toList} ≤
+      coreTurnoverNext source + 3 * (opening + churn + 2 * departed + fall) := by
+  have turnover : coreTurnoverNext source = stake (fun v => balanceAt source v.toNat)
+      {v ∈ now.core.data.toList.toFinset | v ∉ next.core.data.toList} := by
+    simp only [coreTurnoverNext, pq, ↓reduceDIte, nowOk, nextOk]
+  rw [turnover]
+  set K := now.core.data.toList.toFinset
+  have voters : K ⊆ windowVoters source := fun v member =>
+    Finset.mem_union_left _ (List.mem_toFinset.mpr
+      ((mem_getActiveValidatorIndices_of_held pq nowOk).mpr (.inl (List.mem_toFinset.mp member))))
+  rcases Nat.lt_or_ge (getCurrentEpoch state).toNat ((getCurrentEpoch source).toNat + 1) with
+    same | onward
+  · -- At `c` the core is the source's.
+    have eq : getCurrentEpoch state = getCurrentEpoch source := UInt64.toNat_inj.mp (by omega)
+    have kept := Run.sets_at_start lookahead three pq run eq (getCurrentEpoch state)
+    rw [finalOk, eq, nowOk] at kept
+    obtain rfl : final = now := Except.ok.inj kept
+    have empty : {v ∈ K | v ∉ final.core.data.toList} = ∅ :=
+      Finset.filter_false_of_mem fun v member gone => gone (List.mem_toFinset.mp member)
+    rw [empty]
+    simp [stake]
+  · obtain ⟨final', removed, finalOk', charged, bound⟩ := Run.chainTo lookahead three pq run
+      nextOk onward high room voters openings churns departs falls
+    rw [finalOk] at finalOk'
+    obtain rfl : final = final' := Except.ok.inj finalOk'
+    have covered : {v ∈ K | v ∉ final.core.data.toList} ⊆
+        {v ∈ K | v ∉ next.core.data.toList} ∪ removed := by
+      intro v member
+      obtain ⟨inK, gone⟩ := Finset.mem_filter.mp member
+      by_cases core : v ∈ next.core.data.toList
+      · exact Finset.mem_union_right _ (charged v inK core gone)
+      · exact Finset.mem_union_left _ (Finset.mem_filter.mpr ⟨inK, core⟩)
+    have mono := stake_mono (w := fun v : ValidatorIndex => balanceAt source v.toNat) covered
+    have := stake_union_le (w := fun v : ValidatorIndex => balanceAt source v.toNat)
+      {v ∈ K | v ∉ next.core.data.toList} removed
+    have three' : ((getCurrentEpoch state).toNat - (getCurrentEpoch source).toNat - 1) *
+        (opening + churn + 2 * departed + fall) ≤ 3 * (opening + churn + 2 * departed + fall) :=
+      Nat.mul_le_mul_right _ (by omega)
+    omega
 
 end EthLib.Consensus.Models.Network
