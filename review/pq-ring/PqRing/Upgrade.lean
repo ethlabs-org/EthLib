@@ -227,14 +227,17 @@ theorem computeValidators_ring_spec {config : Config} {pre : BeaconState preset 
         refine ⟨fun h => ?_, fun _ => rfl, rfl, rfl⟩
         rw [off] at h; cases h
 
-/-- The ring's upgrade sets keep the beacon state. -/
+/-- The ring's upgrade sets keep the beacon state: they write only the ring, the empty set of the
+epoch before the upgrade and the sets of the upgrade epoch and the next. -/
 theorem upgradeAttestingSets_beacon {rc : RingConfig} {post : BeaconState preset .pq}
     {r : RingState preset} (ok : upgradeAttestingSets rc post = .ok r) : r.beacon = post := by
   unfold upgradeAttestingSets at ok
   simp only [bind, Except.bind] at ok
   split at ok
   · cases ok
-  refine foldlM_invariant (P := fun s : RingState preset => s.beacon = post) ?_ rfl ok
+  -- Writing the empty set of the epoch before keeps the beacon state (48c8fb1c7).
+  refine foldlM_invariant (P := fun s : RingState preset => s.beacon = post) ?_
+    (by split <;> rfl) ok
   intro s e s' kept step
   simp only [pure, Except.pure] at step
   split at step

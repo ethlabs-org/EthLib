@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.Transition.OrbitScale
 public import EthLib.Consensus.Proofs.Transition.RewardDeltas
 public import EthLib.Consensus.Proofs.Participation
+public import EthLib.Consensus.Proofs.Transition.EpochRewards
 import EthLib.Base.Proofs.MapM
 import Mathlib.Algebra.BigOperators.Group.Finset.Piecewise
 import Mathlib.Tactic.Ring
@@ -322,5 +323,176 @@ theorem scaledAt_getD_le {state : BeaconState preset fork} {pq : .pq ≤ fork} {
       _ = set.orbit.data.size * (9 * bw * scale) := by ring
       _ ≤ _ := Nat.le_add_right _ _
   · exact Nat.le_trans bounded (Nat.le_max_left _ _)
+
+
+/-! ## The measure from PQ (r659) -/
+
+/-- Over the registry, the scaled rewards are at most the raw ones plus the orbit's scaled ones. -/
+theorem sum_scaledAt_le (set : AttestingSet preset) {deltas : Array Gwei} {n : Nat}
+    (nodup : set.orbit.data.toList.Nodup) (inside : ∀ i ∈ set.orbit.data, i.toNat < n) :
+    ((List.range n).map fun j => ((set.scaledAt deltas).getD j 0).toNat).sum ≤
+      ((List.range n).map fun j => (deltas.getD j 0).toNat).sum +
+        (set.orbit.data.toList.map fun i => ((set.scaledAt deltas).getD i.toNat 0).toNat).sum := by
+  classical
+  let O := set.orbit.data.toList.map (·.toNat)
+  have positions : O.Nodup := nodup.map_on fun a _ b _ same => UInt64.toNat_inj.mp same
+  let s : Nat → Nat := fun j => ((set.scaledAt deltas).getD j 0).toNat
+  have point : ∀ j ∈ List.range n, s j ≤ (deltas.getD j 0).toNat + if j ∈ O then s j else 0 := by
+    intro j _
+    by_cases member : j ∈ O
+    · simp [member]
+    · simp only [member, ↓reduceIte, Nat.add_zero, s, AttestingSet.scaledAt,
+        Array.getD_eq_getD_getElem?, Array.getElem?_mapIdx]
+      cases deltas[j]? with
+      | none => simp
+      | some d =>
+        simp only [Option.map_some, Option.getD_some]
+        rw [ite_eq_right member]
+  have split := sum_map_le_sum_map point
+  rw [List.sum_map_add] at split
+  refine split.trans (Nat.add_le_add_left (Nat.le_of_eq ?_) _)
+  have asFinset : ((List.range n).map fun j => if j ∈ O then s j else 0).sum =
+      ∑ j ∈ Finset.range n, if j ∈ O.toFinset then s j else 0 := by
+    rw [Finset.sum_eq_multiset_sum, Finset.range_val, Multiset.range, Multiset.map_coe,
+      Multiset.sum_coe]
+    simp only [List.mem_toFinset]
+  have within : O.toFinset ⊆ Finset.range n := fun j member => by
+    obtain ⟨i, listed, rfl⟩ := List.mem_map.mp (List.mem_toFinset.mp member)
+    exact Finset.mem_range.mpr (inside i (Array.mem_toList_iff.mp listed))
+  rw [asFinset, Finset.sum_ite_mem, Finset.inter_eq_right.mpr within,
+    List.sum_toFinset s positions, List.map_map]
+  rfl
+
+/-- Deltas applied in turn raise a measure by at most all their rewards. -/
+private theorem DeltasRaise.applyAll_le {fork : Base.Fork} {measure : BeaconState preset fork → Nat}
+    (raise : DeltasRaise measure) :
+    ∀ {deltas : List (Array Gwei × Array Gwei)} {state after : BeaconState preset fork},
+      deltas.foldlM applyAllDeltas state = .ok after →
+        measure after ≤ measure state + (deltas.map fun delta =>
+          ((List.range state.validators.data.size).map fun index =>
+            (delta.1.getD index 0).toNat).sum).sum
+  | [], state, after, computed => by
+    simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at computed
+    subst computed
+    simp
+  | delta :: rest, state, after, computed => by
+    simp only [List.foldlM_cons, bind_ok_iff] at computed
+    obtain ⟨next, step, folded⟩ := computed
+    have first : measure next ≤ measure state +
+        ((List.range state.validators.data.size).map fun index =>
+          (delta.1.getD index 0).toNat).sum :=
+      raise.foldlM_applyDeltas_le step
+    have others := DeltasRaise.applyAll_le raise folded
+    rw [(sameSizes_applyAllDeltas step).1] at others
+    simp only [List.map_cons, List.sum_cons]
+    omega
+
+/-- From PQ, the rewards raise a measure by at most the raw bounds plus `C * r` per flag.
+
+The raw bounds are those of `getFlagIndexDeltas_rewards_le`, times 64 per active increment.
+
+The orbit's scaled rewards of a flag add at most `C * r`, for raw rewards at most `r`.
+-/
+theorem processRewardsAndPenalties_measure_le_pq {config : Config} {fork : Base.Fork}
+    {state after : BeaconState preset fork}
+    {measure : BeaconState preset fork → Nat} (raise : DeltasRaise measure)
+    (altair : .altair ≤ fork) (pq : .pq ≤ fork) (indexable : state.RegistryIndexable)
+    (wellFormed : AttestingSetsWellFormed state) {scale : Nat} (fit : OrbitScaleFit state pq scale)
+    {set : AttestingSet preset}
+    (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
+    (computed : processRewardsAndPenalties config state = .ok after)
+    {total perIncrement : Gwei} (active : getTotalActiveBalance state = .ok total)
+    (per : getBaseRewardPerIncrement preset total = .ok perIncrement)
+    {participatingBalance : Fin PARTICIPATION_FLAG_WEIGHTS.length → Gwei}
+    (weighed : ∀ flagIndex, ∃ indices,
+      getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
+          (getPreviousEpoch state) = .ok indices ∧
+        getTotalBalance state indices = .ok (participatingBalance flagIndex))
+    -- Each raw delta of a flag is at most `r` and fits the scaling.
+    {r : Fin PARTICIPATION_FLAG_WEIGHTS.length → Nat}
+    (bounded : ∀ flagIndex (d : Array Gwei × Array Gwei),
+      getFlagIndexDeltas config state altair flagIndex = .ok d →
+      ∀ j < state.validators.data.size, (d.1.getD j 0).toNat ≤ r flagIndex ∧
+        (d.1.getD j 0).toNat * 64 < 2 ^ 38 * 64 ∧ (d.2.getD j 0).toNat * 64 < 2 ^ 38 * 64) :
+    measure after *
+        (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * WEIGHT_DENOMINATOR.toNat) ≤
+      measure state *
+          (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * WEIGHT_DENOMINATOR.toNat) +
+        ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map fun flagIndex =>
+          PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat * perIncrement.toNat *
+            ((participatingBalance flagIndex).toNat /
+              preset.EFFECTIVE_BALANCE_INCREMENT.toNat) ^ 2 +
+          total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * WEIGHT_DENOMINATOR.toNat *
+            (set.orbitCandidateCount.toNat * r flagIndex)).sum := by
+  set D := total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * WEIGHT_DENOMINATOR.toNat
+  by_cases genesis : getCurrentEpoch state = GENESIS_EPOCH
+  · rw [processRewardsAndPenalties_genesis config genesis] at computed
+    cases computed
+    exact Nat.le_add_right _ _
+  obtain ⟨raw, flagDeltas, ⟨inactivityRewards, inactivityPenalties⟩, flagged, scaledOk, -,
+    penalized, applied⟩ := processRewardsAndPenalties_altair_steps altair genesis computed
+  obtain ⟨nodup, inside⟩ := wellFormed.orbit pq read
+  obtain ⟨size, count, -⟩ := fit set read
+  let g : Array Gwei × Array Gwei → Array Gwei × Array Gwei :=
+    fun d => (set.scaledAt d.1, set.scaledAt d.2)
+  -- The applied deltas are the raw ones, scaled.
+  have rawScaled : raw.mapM (scaleOrbitDeltas state pq) = .ok (raw.map g) :=
+    mapM_eq_ok_map fun d member => by
+      obtain ⟨flagIndex, -, step⟩ := mapM_ok_mem flagged d member
+      obtain ⟨rewards, penalties⟩ := d
+      have sizes := getFlagIndexDeltas_sizes step
+      exact scaleOrbitDeltas_flag_ok pq wellFormed fit read sizes
+        fun j lt => ⟨(bounded flagIndex _ step j lt).2.1, (bounded flagIndex _ step j lt).2.2⟩
+  obtain rfl : flagDeltas = raw.map g := Except.ok.inj ((scaledOk pq).symm.trans rawScaled)
+  have raised := DeltasRaise.applyAll_le raise applied
+  simp only [List.map_append, List.map_cons, List.map_nil, List.sum_append, List.sum_cons,
+    List.sum_nil, getInactivityPenaltyDeltas_rewards penalized, UInt64.toNat_zero, List.map_const',
+    List.sum_replicate_nat, Nat.mul_zero, Nat.add_zero, List.map_map] at raised
+  have flags := sum_map_le_sum_map_of_mapM_ok
+    (value := fun d : Array Gwei × Array Gwei =>
+      ((List.range state.validators.data.size).map fun index =>
+        ((g d).1.getD index 0).toNat).sum * D)
+    (bound := fun flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length =>
+      PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat * perIncrement.toNat *
+        ((participatingBalance flagIndex).toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) ^ 2 +
+      D * (set.orbitCandidateCount.toNat * r flagIndex))
+    (fun flagIndex d step => by
+      obtain ⟨indices, listed, weighs⟩ := weighed flagIndex
+      obtain ⟨rewards, penalties⟩ := d
+      have rawBound := getFlagIndexDeltas_rewards_le indexable wellFormed.active step listed
+        weighs active per
+      have sizes := getFlagIndexDeltas_sizes step
+      have split := sum_scaledAt_le set (deltas := rewards) nodup inside
+      have orbitSum := scaleOrbitDeltas_issuance_le (rewards := rewards) (r := r flagIndex)
+        (fun i member => sizes.1 ▸ inside i member) size
+        (fun i member => by
+          have lt := inside i member
+          have := (bounded flagIndex _ step i.toNat lt).2.1
+          simp only [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem (sizes.1 ▸ lt),
+            Option.getD_some] at this
+          simp only [getElem!_def, Array.getElem?_eq_getElem (sizes.1 ▸ lt)]
+          exact fit_of_lt (by omega) count)
+        (fun i member => by
+          have lt := inside i member
+          have := (bounded flagIndex _ step i.toNat lt).1
+          simp only [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem (sizes.1 ▸ lt),
+            Option.getD_some] at this
+          simp only [getElem!_def, Array.getElem?_eq_getElem (sizes.1 ▸ lt)]
+          exact this)
+      have orbitSum' : (set.orbit.data.toList.map fun i =>
+          ((set.scaledAt rewards).getD i.toNat 0).toNat).sum ≤
+          set.orbitCandidateCount.toNat * r flagIndex := by
+        refine Nat.le_trans (Nat.le_of_eq (congrArg List.sum (List.map_congr_left
+          fun i _ => ?_))) orbitSum
+        simp only [Array.getD_eq_getD_getElem?, getElem!_def]
+        cases (set.scaledAt rewards)[i.toNat]? <;> rfl
+      have := Nat.mul_le_mul_right D (split.trans (Nat.add_le_add_left orbitSum' _))
+      rw [Nat.add_mul] at this
+      calc _ ≤ _ := this
+        _ ≤ _ := Nat.add_le_add rawBound (Nat.le_of_eq (Nat.mul_comm _ _)))
+    flagged
+  have scaledRaise := Nat.mul_le_mul_right D raised
+  rw [Nat.add_mul, ← sum_map_mul_right _ _ raw] at scaledRaise
+  exact Nat.le_trans scaledRaise (Nat.add_le_add_left flags _)
 
 end EthLib.Consensus
