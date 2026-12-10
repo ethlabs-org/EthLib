@@ -402,4 +402,30 @@ theorem setsKept_processAttesterSlashing {slashing : AttesterSlashing preset for
     SetsKept state after :=
   (setsSame_processAttesterSlashing computed).setsKept
 
+/-- A deposit keeps every attesting-set read. -/
+theorem setsKept_processDeposit {before : fork < .hegota} {deposit : Deposit}
+    (computed : processDeposit config checks before state deposit = .ok after) :
+    SetsKept state after :=
+  (setsSame_processDeposit computed).setsKept
+
+/-- A voluntary exit keeps every attesting-set read. -/
+theorem setsKept_processVoluntaryExit {signed : SignedVoluntaryExit}
+    (computed : processVoluntaryExit config checks state signed = .ok after) :
+    SetsKept state after :=
+  (setsSame_processVoluntaryExit computed).setsKept
+
+/-- A change of withdrawal credentials keeps every attesting-set read. -/
+theorem setsKept_processBlsToExecutionChange {signed : SignedBLSToExecutionChange}
+    (computed : processBlsToExecutionChange config checks state signed = .ok after) :
+    SetsKept state after :=
+  (setsSame_processBlsToExecutionChange computed).setsKept
+
+/-- From Electra and before Gloas, the execution requests of a block keep every attesting-set read.
+-/
+theorem setsKept_processExecutionRequests {body : BeaconBlockBody preset fork}
+    {electra : .pectra ≤ fork ∧ fork < .glamsterdam}
+    (computed : processExecutionRequests config state body electra = .ok after) :
+    SetsKept state after :=
+  (setsSame_processExecutionRequests computed).setsKept
+
 end EthLib.Consensus
