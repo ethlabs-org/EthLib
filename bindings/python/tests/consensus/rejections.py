@@ -13,6 +13,7 @@ import re
 # Each table maps a constructor of an EthLib error to the exception of the source at that step.
 # None means that the source never fails at that step.
 # Line numbers are those of consensus-specs at the pin of `tests/sources.toml`.
+# A PQ entry names the function of the `pq-orbit` branch of ethlabs-org/consensus-specs instead.
 # An entry without a comment is an assert of the rule.
 # The SSZ library of the source raises a `ValueError` for an integer out of range or a full list.
 
@@ -76,6 +77,11 @@ ACCESSOR: dict[str, Kind] = {
     "invalidPubkeys": AssertionError,
     "wrongSource": AssertionError,
     "sameSlotIndexNotZero": AssertionError,
+    # The set held at the position is for another epoch (pq/beacon-chain.md, `get_attesting_set`).
+    "attestingSetNotHeld": AssertionError,
+    # A `max` of an empty core raises (pq/beacon-chain.md, `get_lowest_balance_core_validator`).
+    # The helper of the source does not catch that `ValueError`, so the source writes no such case.
+    "emptyCore": ValueError,
 }
 
 TRANSITION: dict[str, Kind] = {
@@ -239,6 +245,8 @@ FORK_CHOICE: dict[int, tuple[str, Kind]] = {
     # The source never fails there: it returns 0 when the discount reaches its bound.
     # That bound is in phase0/fast-confirmation.md line 599.
     53: ("supportDiscountAboveMaximum", None),
+    # A target before the upgrade epoch (pq/fork-choice.md, `validate_on_attestation`).
+    54: ("targetBeforeUpgrade", AssertionError),
 }
 
 # The table of each error type whose constructors a message names.

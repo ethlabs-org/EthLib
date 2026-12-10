@@ -7,9 +7,11 @@ import pytest
 from ruamel.yaml import YAML
 
 import archives
+import yaml_values
 from ethlib import consensus
 from ethlib.networking import snappy
 from ethlib.serialization import ssz
+from json_values import as_int
 from raising import raises
 
 from . import rejections
@@ -17,6 +19,7 @@ from .containers import FORKS
 from .test_data_column import replacements
 
 FILES = Path(__file__).resolve().parents[4] / "tests" / "consensus" / "operations"
+PRESETS = Path(__file__).resolve().parents[4] / "tests" / "consensus" / "parameters" / "presets"
 
 # The file of the operation of each handler, and the forks whose rule EthLib holds.
 # Electra changes attestations and exits, Deneb the signature of exits, and Gloas attestations.
@@ -79,6 +82,22 @@ def runs(fork: str, handler: str) -> bool:
     return handler in HANDLERS and fork in HANDLERS[handler][1]
 
 
+def fit_attesting_indices(preset: str, slashing: bytes) -> bytes:
+    """The attester slashing with at most the number of indices that Gloas allows in each vote."""
+    # The limit is `MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT` (gloas/beacon-chain.md).
+    values = yaml_values.load(PRESETS / preset / "phase0.yaml")
+    committee = as_int(values, "MAX_VALIDATORS_PER_COMMITTEE")
+    limit = committee * as_int(values, "MAX_COMMITTEES_PER_SLOT")
+    # A slashing holds the offsets of its two attestations, then the attestations.
+    start, end = int.from_bytes(slashing[:4], "little"), int.from_bytes(slashing[4:8], "little")
+    # An attestation holds the offset of its indices, its data and its signature in 228 bytes.
+    # The indices follow, 8 bytes each, so cutting the bytes cuts the indices.
+    first, second = (
+        attestation[: 228 + 8 * limit] for attestation in (slashing[start:end], slashing[end:])
+    )
+    return (8).to_bytes(4, "little") + (8 + len(first)).to_bytes(4, "little") + first + second
+
+
 def run_case(preset: str, fork: str, handler: str, case: Path) -> None:
     """Run one case: the state after the operation, or a rejection when the case has no post."""
     pre = snappy.decompress((case / "pre.ssz_snappy").read_bytes())
@@ -86,6 +105,10 @@ def run_case(preset: str, fork: str, handler: str, case: Path) -> None:
         operation = b""
     else:
         operation = snappy.decompress((case / f"{HANDLERS[handler][0]}.ssz_snappy").read_bytes())
+    # A pinned Gloas case has one index above the limit, and SSZ rejects it before any check.
+    # Keeping the indices within the limit reaches the check of the indexed attestation.
+    if handler == "attester_slashing" and fork == "gloas":
+        operation = fit_attesting_indices(preset, operation)
     meta_file = case / "meta.yaml"
     meta = (YAML(typ="safe").load(meta_file.read_text()) if meta_file.exists() else None) or {}
     # Setting 2 marks placeholder signatures, which the case must not check.
@@ -370,6 +393,10 @@ def test_attester_slashing_of_one_vote():
 )
 def test_invalid_indexed_attestation_names_its_position(fork, name):
     pre, slashing = vector(fork, "attester_slashing", name)
+    # The case has 8193 indices, one above the limit of Gloas, and SSZ rejects it before the check.
+    # The case signs all 8193 indices, so without the last one the signature fails to verify.
+    # The first attestation is then invalid, as the rule requires a valid aggregate signature.
+    slashing = fit_attesting_indices("minimal", slashing)
     with raises(consensus.TransitionError, f"{REJECTED}invalidIndexedAttestation 1") as info:
         consensus.process_operation("minimal", FORKS[fork], "attester_slashing", pre, slashing)
     assert info.value.code == 16
