@@ -132,6 +132,8 @@ At 33.7 million ETH in the attesting set, exit churn contributes 1,028 ETH at we
 Committees supporter membership at PQ: open, needs ancestor-shuffle agreement (owner R4).
 Beacon API rewards at PQ (owner R4): unscaled flags stay below 2^58 in magnitude. A scaled component is at most floor((2^64−1)/K), where K is the previous orbit size. K ≥ 64 preserves the raw bound; K ≥ 2 fits Int64. Full participants pay no inactivity penalty and earn ideal flags outside the orbit or when its candidate count equals K. **Open:** signed range for a reachable singleton orbit. `ApiOrbitControl.singleton_orbit_range_error` gets `rewardOutOfRange` with K = 1: a stored count of 2^44 turns a 568204 Gwei target penalty into 9995950479181348864 Gwei. Its three validators cannot justify that count.
 
+`weight_add_weight_add_stake_le_withBoost` and `weight_add_weight_le_withBoost` are WIP before PQ (owner R4). Their PQ range bound needs the vote window derived from runs; the discount needs R2's ancestor-shuffle committee lemma.
+
 Gaps (a) and (b) are **open, owner R5** (r693).
 
 - (d) **Closed by b46f3d41e (r712).** At 7d9ddc33e a seat freed by an exit or a slashing admitted, at no charge, an entrant of up to `MAX_EFFECTIVE_BALANCE_PQ`, which the weak subjectivity period does not count. Since b46f3d41e every entrant is charged to the entry budget, which gains the effective balance that left; `admitEntrants_budget` and `updateCore_budget` give the per-update trace and budget; the window bound is R4's (r716). The safety theorem still assumes its window drift bound.
