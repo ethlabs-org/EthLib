@@ -3363,7 +3363,7 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
 
 ## The Apriori ledger reads the attesting sets in range and Heze eligibility
 
-- **Status: unbuilt on pq-ring 19700f1aa.** `Apriori.Contracts.Ledger` stops at IntervalBounds :2114/:2165 (L6's ruled sites); its focused build stubbed those two sites, so it does not count as elaborated (r940). Cross-family review pending (r890).
+- **Status (r940), at pq-ring f0435968e:** `Apriori.Contracts.Ledger` elaborates, unstubbed `--wfail` green (job 57; the file is identical on pq-ring f0435968e). Its readers `Contracts/Cohorts` elaborate on apriori-ledger 46cb92c0c with lane D's a87213d59; on bare pq-ring f0435968e, Cohorts is red at those call sites until that head merges. Cross-family review pending (r890).
 - **Breaking change** (commit d6e7a0c1a, which has no footer): five public theorems in `Apriori/Contracts/Ledger` gain a premise. They are `initial_active_sum_le`, `initial_active_slack_le`, `initial_unslashed_debit_le`, `initial_active_exit_cutoff` and `Stop.inactive_charge_cutoff`. These are true PQ forms, not cuts (L5, #14/7580480545).
 - `initial_active_sum_le`, `initial_active_slack_le` and `initial_unslashed_debit_le` take `inRange : AttestingSetsInRange x.state` after `indexable` (form #14/7579682738): from PQ `mem_getActiveValidatorIndices_of_indexable` needs it.
 - `initial_active_exit_cutoff` and `Stop.inactive_charge_cutoff` take `registered : ∀ heze, x.fork < .pq → RegisteredValidatorsEligible x.state heze`: `Run.registryLifecycleTo` needs it, since the merge can raise an exited source's exit at PQ. A reader on a run from genesis passes `registeredEligible genesis`.
