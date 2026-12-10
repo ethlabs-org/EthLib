@@ -1304,7 +1304,7 @@ theorem applyPendingDeposit_new_arms {deposit : PendingDeposit}
           fork < .pq) ∨
         .hegota ≤ fork ∧ deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0]) ∨
       ¬(.hegota ≤ fork ∧ deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0]) ∧
-        (isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
+        (fork < .pq ∧ isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
             deposit.amount deposit.signature = .ok true ∨
           .pq ≤ fork ∧ deposit.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0]) ∧
         ∃ added, addValidatorToRegistry state deposit.pubkey deposit.withdrawalCredentials
@@ -1337,7 +1337,8 @@ theorem applyPendingDeposit_new_arms {deposit : PendingDeposit}
   obtain ⟨verdict, accepted, computed⟩ := bind_ok_iff.mp computed
   split at computed
   · rename_i valid
-    exact .inr ⟨bls, .inl (by rw [accepted, valid]), after, computed, .inl rfl⟩
+    exact .inr ⟨bls, .inl ⟨Nat.lt_of_not_le pq, by rw [accepted, valid]⟩, after, computed,
+      .inl rfl⟩
   · rename_i invalid
     cases computed
     simp only [Bool.not_eq_true] at invalid
@@ -1596,7 +1597,7 @@ theorem applyPendingDeposit_new_cases {deposit : PendingDeposit}
     (new : state.validators.data.findIdx? (·.pubkey == deposit.pubkey) = none)
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     after = state ∨
-      (isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
+      (fork < .pq ∧ isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
           deposit.amount deposit.signature = .ok true ∨
         .pq ≤ fork ∧ deposit.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0]) ∧
         ∃ added, addValidatorToRegistry state deposit.pubkey deposit.withdrawalCredentials
@@ -1629,7 +1630,7 @@ theorem applyPendingDeposit_new_cases_of_lt_pq {deposit : PendingDeposit} (befor
           deposit.amount = .ok after := by
   have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
   rcases applyPendingDeposit_new_cases new computed with rfl |
-    ⟨valid | ⟨pq, -⟩, added, addedOk, rfl | ⟨-, -, pq, -⟩ | ⟨-, -, -, pq, -⟩⟩
+    ⟨⟨-, valid⟩ | ⟨pq, -⟩, added, addedOk, rfl | ⟨-, -, pq, -⟩ | ⟨-, -, -, pq, -⟩⟩
   · exact .inl rfl
   · exact .inr ⟨valid, addedOk⟩
   · exact absurd pq notPq
@@ -1655,7 +1656,7 @@ theorem applyPendingDeposit_cases {deposit : PendingDeposit}
     --
     -- From PQ it registers when it may enter, or exits at once.
     ((deposit.pubkey ∉ validatorKeys state ∧
-        (isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
+        (fork < .pq ∧ isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
             deposit.amount deposit.signature = .ok true ∨
           .pq ≤ fork ∧ deposit.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0])) ∧
       ∃ added, addValidatorToRegistry state deposit.pubkey deposit.withdrawalCredentials
@@ -1697,7 +1698,7 @@ theorem applyPendingDeposit_cases_of_lt_pq {deposit : PendingDeposit} (before : 
         .ok after) := by
   have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
   rcases applyPendingDeposit_cases computed with same | raised |
-    ⟨⟨unknown, valid | ⟨pq, -⟩⟩, added, addedOk, rfl | ⟨-, -, pq, -⟩ | ⟨-, -, -, pq, -⟩⟩
+    ⟨⟨unknown, ⟨-, valid⟩ | ⟨pq, -⟩⟩, added, addedOk, rfl | ⟨-, -, pq, -⟩ | ⟨-, -, -, pq, -⟩⟩
   · exact .inl same
   · exact .inr (.inl raised)
   · exact .inr (.inr ⟨⟨unknown, valid⟩, addedOk⟩)
