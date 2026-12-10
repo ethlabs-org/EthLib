@@ -1791,6 +1791,7 @@ This is an assumption, not a proof, like the honest XMSS votes above.
 - **Key:** the verifier reads the key of the proposer's first registration in `validator_pq_registrations`.
   An honest validator registers its own XMSS public key (EIP-8483, proof of possession at leaf 0).
   The PQ upgrade copies the Heze registrations unchanged (`upgradeToPq`, `validatorPqRegistrations := pre…`), so a key registered before the upgrade is the key that the state the upgrade produces reads.
+  The `HezeKeyControl` review fixture ranks both cores at upgrade epoch 10 with balances of 8192 and 32 ETH; the same validator carries different keys on its two branches.
   With no matching registration the lookup returns zero.
   The premise requires verification under the returned key; interpreting it as an honest signature assumes the first match contains the proposer's own key.
 - **Leaf:** `leanXmssVerify` rejects leaves below `XMSS_RESERVED_LEAVES`.

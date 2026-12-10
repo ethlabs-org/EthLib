@@ -35,7 +35,7 @@ slashing (53bf6bfad); fa80959a1's `has_finalized_registration` would also pass, 
 The upgrade is EthLib's `upgradeToPq` at the ring mirror. Its success is proved from
 `upgradeToPq_exists_ok` (`Totality.UpgradeNext`), which computes the attesting sets of epochs 10
 and 11 from `AttestingSetFits` on the minimal preset; `upgradeAttestingSets_ok` applies it to the
-common state. The sets read only the registry and the mixes (`computeUpgradeAttestingSet_eq`),
+common state. At the same upgrade epoch the sets read only the registry and the mixes (`computeUpgradeAttestingSet_eq`),
 which the kernel evaluates on the common state. The departure queues restart because the merged
 upgrade holds the set of its epoch (`ringHolds_of_upgradeToPqMerged`, `restart_ok`).
 
@@ -200,7 +200,7 @@ theorem mergeB : mergeConsolidationRegistrations (hezeWith keyB) = .ok (hezeWith
 /-- The upgrade's attesting set of an epoch, read on the common state. -/
 def hezeUpgradeSet (e : Epoch) : Except AccessorError (AttestingSet Preset.minimal) := do
   let candidates ← getAttestingCandidates heze e
-  let core := (← getCoreEntrants heze [] candidates).take config.CORE_SIZE.toNat
+  let core := (← getCoreEntrants heze (getCurrentEpoch heze) [] candidates).take config.CORE_SIZE.toNat
   computeAttestingSet config heze e core.mergeSort candidates
 
 /-- Both validators are candidates at epochs 10 and 11. -/
@@ -209,20 +209,9 @@ theorem heze_candidates (e : Epoch) (member : e ∈ [(10 : Epoch), 11]) :
   simp only [List.mem_cons, List.not_mem_nil, or_false] at member
   rcases member with rfl | rfl <;> rfl
 
-/-- Both validators enter the core, the larger first, the lower index first on a tie. -/
-theorem heze_entrants : getCoreEntrants heze [] [0, 1] = .ok [0, 1] := by
-  have listed : ([0, 1] : List ValidatorIndex).filterMapM (m := Except AccessorError)
-      (fun index => do
-        if ([] : List ValidatorIndex).contains index then return none
-        let validator ← getValidator heze index
-        return if validator.exitEpoch == FAR_FUTURE_EPOCH then
-          some (validator.effectiveBalance, index) else none) =
-      .ok [(8192000000000, 0), (32000000000, 1)] := rfl
-  unfold getCoreEntrants
-  rw [listed]
-  simp only [bind, Except.bind, pure, Except.pure]
-  rw [List.mergeSort_of_pairwise (by decide)]
-  rfl
+/-- The 8192 ETH validator outranks the 32 ETH validator at the upgrade epoch. -/
+theorem heze_entrants : getCoreEntrants heze (getCurrentEpoch heze) [] [0, 1] = .ok [0, 1] := by
+  decide +kernel
 
 /-- The upgrade's attesting sets of epochs 10 and 11 are computed on the common state. -/
 theorem hezeUpgradeSet_ok (e : Epoch) (member : e ∈ [(10 : Epoch), 11]) :
@@ -239,22 +228,23 @@ theorem hezeUpgradeSet_ok (e : Epoch) (member : e ∈ [(10 : Epoch), 11]) :
   · exact exists_ok_of_isOk (by decide +kernel)
   · exact exists_ok_of_isOk (by decide +kernel)
 
-/-! ## The upgrade's sets read only the registry and the mixes -/
+/-! ## At the upgrade epoch the sets read only the registry and the mixes -/
 
 /-- The upgrade's set of an epoch, on a PQ state with the registry and the mixes of the common
 state, is the one read on the common state. -/
 theorem computeUpgradeAttestingSet_eq {post : BeaconState Preset.minimal .pq} (e : Epoch)
+    (epoch : getCurrentEpoch post = getCurrentEpoch heze)
     (validators : post.validators.data = heze.validators.data)
     (mixes : post.randaoMixes.elements = heze.randaoMixes.elements) :
     computeUpgradeAttestingSet config post e = hezeUpgradeSet e := by
   have candidates : getAttestingCandidates post e = getAttestingCandidates heze e := by
     unfold getAttestingCandidates
     rw [validators]
-  have entrants : ∀ core candidates,
-      getCoreEntrants post core candidates = getCoreEntrants heze core candidates := by
+  have entrants : ∀ core candidates, getCoreEntrants post (getCurrentEpoch post) core candidates =
+      getCoreEntrants heze (getCurrentEpoch heze) core candidates := by
     intro core candidates
-    unfold getCoreEntrants getValidator
-    rw [validators]
+    unfold getCoreEntrants getValidator coreRank getSeed getRandaoMix
+    rw [epoch, validators, mixes]
   have computed : ∀ core candidates, computeAttestingSet config post e core candidates =
       computeAttestingSet config heze e core candidates := by
     intro core candidates
@@ -273,7 +263,7 @@ theorem upgradeAttestingSets_ok {post : BeaconState Preset.minimal .pq}
     rw [slot]
     rfl
   exact upgradeAttestingSets_exists_ok (by rw [epoch]; decide) (by decide)
-    (by rw [validators]; decide) (by decide +kernel) (by decide)
+    (by rw [validators]; decide) (by decide +kernel) (by rw [validators]; decide +kernel) (by decide)
 
 /-! ## The upgrade from `hezeWith key` -/
 
@@ -385,7 +375,9 @@ theorem upgrade_ok {key : Vector UInt8 72}
     rfl
   have capped : ∀ v ∈ heze.validators.data,
       v.effectiveBalance.toNat ≤ drawCap Preset.minimal .pq := by decide +kernel
-  refine upgradeToPq_exists_ok (by decide) (by decide) (by decide)
+  refine upgradeToPq_exists_ok (show ∀ v ∈ heze.validators.data,
+      v.effectiveBalance ≤ Preset.minimal.MAX_EFFECTIVE_BALANCE_PQ by decide +kernel)
+    (by decide) (by decide) (by decide)
     (show heze.balances.data.size = heze.validators.data.size from rfl) (show heze.validators.data.size ≤ 2 ^ 64 by decide)
     inRegistry (show 2 * balanceSum heze < 2 ^ 64 by decide +kernel)
     (by rw [epoch]; decide) (by decide) (by rw [epoch]; decide) (by decide) (by rw [epoch]; decide)
