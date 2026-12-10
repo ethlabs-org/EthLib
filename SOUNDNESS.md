@@ -4619,7 +4619,8 @@ A window that holds a whole epoch weighs the source's total active balance, whic
 Before PQ, `CheckpointStakeCeiling.of_depositBudget` in `FastConfirmation/StakeCeiling.lean` gives the ceiling at `2 * 10 ^ 17` Gwei when each honest checkpoint state up to the time is `ReachedWithinDepositBudget` at a budget of at most `2 * 10 ^ 17` Gwei.
 Such a state ends a run before PQ, within the epochs of a chain, from a state where `ChainHolds` holds with no block yet, at a consensus fork and at the slot of its latest block header.
 The blocks of the run stay within the limits and spend at most the allowance (`Run.DepositBudget`), and the signers hold at most the active balance at each epoch end (`Run.SignersAtEnds`).
-The deposit budget is assumed, and it is false in some reachable executions: the specification does not cap the deposits that blocks bring in, so a run may bring in more than the allowance.
+The deposit budget is assumed, and it is false in some reachable executions: the specification does not cap the Gwei of the deposits that blocks bring in.
+For example, on mainnet 101 blocks that each carry 16 deposits of 625 ETH stay within the block limits (`10^13` Gwei each) but bring in `1.01·10^15` Gwei, more than the allowance of `10^15`, within four epochs.
 No theorem bounds the active stake before PQ without it.
 The caller also supplies the run for each checkpoint state and its start: no theorem builds a run from the checkpoint state of a store, nor `ChainHolds` at a deposit genesis.
 On mainnet, `chainConditions_mainnet` gives a budget of `2^57` Gwei, at most `2 * 10 ^ 17`, for one run of at most 6500 epochs, with an allowance of `10^15` Gwei of deposits and `2^23` of load.

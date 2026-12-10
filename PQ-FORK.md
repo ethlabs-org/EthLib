@@ -192,7 +192,8 @@ The pre-PQ source read still takes `CheckpointStakeCeiling` from the call contex
 `CheckpointStakeCeiling.of_depositBudget` (`ForkChoice/FastConfirmation/StakeCeiling.lean`) gives it when each honest checkpoint state up to the time is `ReachedWithinDepositBudget` at a budget of at most `2 * 10 ^ 17` Gwei; the mainnet budget of `chainConditions_mainnet` is `2^57`.
 `ReachedWithinDepositBudget` (`Transition/Totality/DepositBudget.lean`) asks for one run before PQ that ends at the state within the epochs of a chain (6500 on mainnet, from an epoch up to `2^40`), with no chaining of runs.
 Its blocks stay within the limits and spend at most the allowance (`Run.DepositBudget`; `10^15` Gwei of deposits and `2^23` of load on mainnet), and the signers hold at most the active balance at each epoch end (`Run.SignersAtEnds`, the pre-PQ condition).
-The deposit budget is assumed, and it is false in some reachable executions: a run may bring in more deposits than the allowance.
+The deposit budget is assumed, and it is false in some reachable executions, since the specification does not cap the Gwei of the deposits.
+For example, on mainnet 101 blocks that each carry 16 deposits of 625 ETH stay within the block limits (`10^13` Gwei each) but bring in `1.01·10^15` Gwei, more than the allowance of `10^15`, within four epochs.
 **OPEN (r984, owner Caspar side):** two premises stay the caller's.
 (a) No theorem builds `ReachedWithinDepositBudget` for the honest checkpoint states of a store: no lemma gives a run to a store's checkpoint state (`ForkChoice/StoreRuns.lean` covers runs within one fork).
 (b) The run starts where `ChainHolds … 0` holds, at a consensus fork and at the slot of its latest block header; no theorem builds `ChainHolds` at a deposit genesis.
