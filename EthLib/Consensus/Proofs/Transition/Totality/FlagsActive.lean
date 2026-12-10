@@ -721,31 +721,20 @@ private theorem upgradeToPq_participation {pre : BeaconState preset .hegota}
 
 /-- The upgrade to PQ keeps a validator active at each epoch before the upgrade epoch.
 
-It only lowers an activation epoch to the upgrade epoch, or caps an exit epoch at it. -/
+It keeps a registered validator, and only caps the exit epoch of another at the upgrade epoch. -/
 private theorem isActiveValidator_upgradePqValidator {v w : Validator}
-    {epoch finalized delay e : Epoch} {registered : Bool}
-    (ok : upgradePqValidator epoch finalized delay registered v = .ok w) (before : e < epoch)
+    {epoch delay e : Epoch} {registered : Bool}
+    (ok : upgradePqValidator epoch delay registered v = .ok w) (before : e < epoch)
     (active : isActiveValidator v e = true) : isActiveValidator w e = true := by
   rw [upgradePqValidator_eq ok]
-  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
   split
-  · split
-    · simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq]
-      refine ⟨?_, active.2⟩
-      rw [UInt64.min_def]
-      split
-      · exact active.1
-      · rename_i later
-        exact absurd (UInt64.le_of_lt (UInt64.lt_of_le_of_lt active.1 before)) later
-    · simp [isActiveValidator, active.1, active.2]
-  · split
-    · simp [isActiveValidator, active.1, active.2]
-    · simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq]
-      refine ⟨active.1, ?_⟩
-      rw [UInt64.min_def]
-      split
-      · exact active.2
-      · exact before
+  · exact active
+  · simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active ⊢
+    refine ⟨active.1, ?_⟩
+    rw [UInt64.min_def]
+    split
+    · exact active.2
+    · exact before
 
 /-- At the upgrade to PQ, each set previous flag sits at a validator active at the previous epoch.
 
@@ -759,21 +748,40 @@ theorem FlagsActive.previous_of_upgradeToPq {pre : BeaconState preset .hegota}
     (found : (post.previousEpochParticipation (by decide)).data[j]? = some flags) :
     isActiveValidator validator (getPreviousEpoch post) = true := by
   have lists := upgradeToPq_participation computed
-  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators computed)
-  have slot := (upgradeToPq_builderFields computed).1
+  -- The validators are those of the merged state, which keeps each activation epoch.
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged computed
+  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators computed merge)
+  have slot := (upgradeToPq_builderFields computed merge).1
+  have positions := mergeConsolidationRegistrations_positions merge
   have previousEq : getPreviousEpoch post = getPreviousEpoch pre := by
     simp only [getPreviousEpoch, getCurrentEpoch, slot]
+  have earlier : getPreviousEpoch pre < getCurrentEpoch pre := by
+    apply UInt64.lt_iff_toNat_lt.mpr
+    rw [getPreviousEpoch_toNat]
+    omega
   have insideNew := (Array.getElem?_eq_some_iff.mp present).1
-  have inside : j < pre.validators.data.size := by rw [← size]; exact insideNew
+  have insideMerged : j < merged.validators.data.size := by rw [← size]; exact insideNew
+  have inside : j < pre.validators.data.size := by rw [← positions.1]; exact insideMerged
   have old := Array.getElem?_eq_getElem inside
   rw [show (post.previousEpochParticipation (by decide)).data = _ from lists.1] at found
   have active := (holds (by decide) j flags _ old nonzero).1 found
+  -- The merge keeps the activation epoch, and an exit it writes is at the upgrade epoch.
+  obtain ⟨w, read, -, -, activation, -, -, exits, -⟩ := positions.2.2 j _ old
+  obtain rfl := Option.some.inj ((Array.getElem?_eq_getElem insideMerged).symm.trans read)
+  have activeMerged :
+      isActiveValidator merged.validators.data[j] (getPreviousEpoch pre) = true := by
+    simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active ⊢
+    refine ⟨activation ▸ active.1, ?_⟩
+    rcases exits with ⟨exit, -⟩ | ⟨exit, -⟩
+    · rw [exit]
+      exact active.2
+    · rw [exit]
+      exact earlier
   obtain ⟨_, rfl⟩ := Array.getElem?_eq_some_iff.mp present
   rw [previousEq]
-  refine isActiveValidator_upgradePqValidator (spec j inside insideNew) ?_ active
-  apply UInt64.lt_iff_toNat_lt.mpr
-  rw [getPreviousEpoch_toNat]
-  omega
+  refine isActiveValidator_upgradePqValidator (spec j insideMerged insideNew) ?_ activeMerged
+  rw [mergeConsolidationRegistrations_epoch merge]
+  exact earlier
 
 /-- The upgrade to PQ keeps the flags set only at active validators.
 
