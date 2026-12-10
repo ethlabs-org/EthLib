@@ -389,6 +389,8 @@ private theorem exists_blockPhase {fork : Fork}
     {key : ValidatorIndex → Signatures.SecretKey}
     {proposals : Set Slot} {gap : Nat}
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- From PQ the members of the first state's attesting sets are positions of its registry.
+    (inRange : AttestingSetsInRange start)
     (altair : .altair ≤ fork)
     (propose : ∀ {fork' : Fork} (w : BeaconState preset fork')
       (run : Run config checks ⟨fork, start⟩ ⟨fork', w⟩),
@@ -432,7 +434,7 @@ private theorem exists_blockPhase {fork : Fork}
     rcases Nat.lt_or_ge proposal.toNat u.slot.toNat with earlier | atLeast
     · -- An earlier proposal set the flag, and the block keeps it.
       have active := mem_getActiveValidatorIndices_of_getBeaconCommittee committee mem
-      have position := Nat.lt_of_lt_of_le (lt_size_of_mem_getActiveValidatorIndices active)
+      have position := Nat.lt_of_lt_of_le (lt_size_of_mem_getActiveValidatorIndices inRange active)
         runKept.grows
       exact TargetFlagAt.of_processBlock processed altair true position
         (flags slot epoch ⟨proposal, member, after', earlier, within⟩ index members inside
@@ -501,6 +503,8 @@ private theorem exists_epochWalk {fork : Fork}
     {proposals : Set Slot} {gap : Nat}
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- From PQ the members of the first state's attesting sets are positions of its registry.
+    (inRange : AttestingSetsInRange start)
     (altair : .altair ≤ fork)
     (slots : ∀ (w : ForkedBeaconState preset) (run : Run config checks ⟨fork, start⟩ w),
       run.Honest config honest payloadVote key → run.BlocksAt proposals →
@@ -539,7 +543,7 @@ private theorem exists_epochWalk {fork : Fork}
   | zero =>
     intro u run honestRun blocksRun kept fresh left
     obtain ⟨v, walked, honestWalked, blocksWalked, slotEq, behind, keptV⟩ :=
-      exists_blockPhase apart altair propose run honestRun blocksRun kept fresh
+      exists_blockPhase apart inRange altair propose run honestRun blocksRun kept fresh
     rw [← slotEq] at keptV left
     -- No slot is left after this one, so it is the last slot of the epoch.
     have epochNat := congrArg UInt64.toNat keptV.1
@@ -555,7 +559,7 @@ private theorem exists_epochWalk {fork : Fork}
   | succ n ih =>
     intro u run honestRun blocksRun kept fresh left
     obtain ⟨v, walked, honestWalked, blocksWalked, slotEq, behind, keptV⟩ :=
-      exists_blockPhase apart altair propose run honestRun blocksRun kept fresh
+      exists_blockPhase apart inRange altair propose run honestRun blocksRun kept fresh
     rw [← slotEq] at keptV left
     by_cases last : (v.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0
     · exact ⟨v, walked, honestWalked, blocksWalked, keptV.1, last, behind, keptV.2.2.1,
@@ -638,6 +642,9 @@ theorem exists_epochContinuation {s : ForkedBeaconState preset}
     {proposals : Set Slot} {gap : Nat}
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- From PQ the members of the attesting sets are positions of the registry. A run from a
+    -- genesis state gives it (`Run.attestingSetsInRange`), and before PQ it holds by `.of_lt`.
+    (inRange : AttestingSetsInRange s.state)
     (altair : .altair ≤ s.fork)
     (first : s.state.slot.toNat % preset.SLOTS_PER_EPOCH.toNat = 0)
     (fresh : s.state.latestBlockHeader.slot < s.state.slot)
@@ -686,7 +693,7 @@ theorem exists_epochContinuation {s : ForkedBeaconState preset}
     have := UInt64.lt_iff_toNat_lt.mp after
     omega
   obtain ⟨v, walked, honestWalked, blocksWalked, same, last, behind, justified, bits, gathered⟩ :=
-    exists_epochWalk positive apart altair slots covered propose _ start
+    exists_epochWalk positive apart inRange altair slots covered propose _ start
       .nil Run.Honest.nil Run.BlocksAt.nil initial fresh rfl
   exact ⟨⟨fork, v⟩, walked, honestWalked, blocksWalked, rfl, same, last, behind, justified, bits,
     gathered⟩
