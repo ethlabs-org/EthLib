@@ -624,10 +624,11 @@ private theorem start_rates (h : Setting config checks g split fin pulled anc co
     exact ⟨Internal.rate_of_guard h toM within (Or.inl rfl) pqOk total perIncrement totalOk per,
       Internal.rate_of_guard h toM within (Or.inr rfl) pqOk total perIncrement totalOk per,
       (total_band_of_setting h toM h.early within totalOk pulledOk).2⟩
-  · have current := activeStake_eq_of_same_epoch back same (getCurrentEpoch m)
-      (UInt64.le_refl _)
+  · have inRange : AttestingSetsInRange m := .of_lt (Nat.lt_trans h.early (by decide)) _
+    have current := activeStake_eq_of_same_epoch back same (getCurrentEpoch m)
+      (UInt64.le_refl _) inRange
     have previous := activeStake_eq_of_same_epoch back same (getPreviousEpoch m)
-      (getPreviousEpoch_le _)
+      (getPreviousEpoch_le _) inRange
     have previousSame : getPreviousEpoch fin = getPreviousEpoch m := by
       simp only [getPreviousEpoch, same]
     obtain ⟨-, -, value⟩ := getTotalBalance_ok_iff_stake.mp (getTotalActiveBalance_ok totalOk)
@@ -685,7 +686,7 @@ private theorem propN_epoch_le (h : Setting config checks g split fin pulled anc
     Nat.le_trans (UInt64.le_iff_toNat_le.mp
       (currentEpoch_le_of_chainSteps (inner.append rest).chainSteps)) h.near
   obtain ⟨events, replayed, bounded⟩ :=
-    Run.balanceEvents_bounded toM inner h.genesis uEarly highC
+    Run.balanceEvents_bounded toM inner h.genesis highC
   have scan : ∑ v ∈ S, (Internal.creditScan (fun s => decide (s = .rewards)) (fun _ => false)
     v.toNat highC
       inner) ≤ sourceCredits .rewards events := by

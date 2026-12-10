@@ -661,7 +661,7 @@ theorem _root_.EthLib.Consensus.Run.withdrawnConsolidationCredit_eq_zero
       x.fork ≤ e.before.fork := by
   -- Every event of the run is within its own limits.
   obtain ⟨recorded, recordedOk, bounded⟩ :=
-    Run.balanceEvents_bounded shared tail genesis early high
+    Run.balanceEvents_bounded shared tail genesis high
   rw [ok] at recordedOk
   cases recordedOk
   have key : ∀ {z : ForkedBeaconState preset} (part : Run config checks x z),
@@ -1284,9 +1284,13 @@ private theorem participating_le_reference {f h : Fork} {u : BeaconState preset 
     --
     -- Its effective balance has not changed since the earlier state `u`.
     (active : ForkActiveKept (getPreviousEpoch pass) u pass)
-    -- The two states read their active indices alike: the same PQ test and attester records.
+    -- The two states read their active indices alike: the same PQ test and attesting set.
     (sameTest : Fork.pq ≤ h ↔ Fork.pq ≤ f)
-    (records : ∀ (pq : .pq ≤ f) (pq' : .pq ≤ h), pass.attesterRecords pq' = u.attesterRecords pq)
+    (sets : ∀ (pq : .pq ≤ f) (pq' : .pq ≤ h),
+      getAttestingSet pass pq' (getPreviousEpoch pass) =
+        getAttestingSet u pq (getPreviousEpoch pass))
+    -- From PQ each member of `u`'s sets names one of its validators.
+    (inRange : AttestingSetsInRange u)
     (effective : ∀ i, i < u.validators.data.size →
       effectiveAt ⟨h, pass⟩ i = effectiveAt ⟨f, u⟩ i)
     {flag : UInt64} {participating : List ValidatorIndex} {balance : Gwei}
@@ -1299,7 +1303,7 @@ private theorem participating_le_reference {f h : Fork} {u : BeaconState preset 
   obtain ⟨-, -, total⟩ := getTotalBalance_ok_iff_stake.mp weighed
   rw [total]
   refine max_le_max_left _ ?_
-  have same := active.getActiveValidatorIndices_eq (UInt64.le_refl _) sameTest records
+  have same := active.getActiveValidatorIndices_eq (UInt64.le_refl _) sameTest sets
   -- Each participant is active at `u`, so it is inside the registry of `u`.
   have among (i : ValidatorIndex) (member : i ∈ participating.toFinset) :
       i ∈ (getActiveValidatorIndices u (getPreviousEpoch pass)).toFinset := by
@@ -1311,7 +1315,7 @@ private theorem participating_le_reference {f h : Fork} {u : BeaconState preset 
       = ∑ i ∈ participating.toFinset, effectiveAt ⟨f, u⟩ i.toNat := by
         refine Finset.sum_congr rfl fun i member => ?_
         exact effective i.toNat
-          (lt_size_of_mem_getActiveValidatorIndices (List.mem_toFinset.mp (among i member)))
+          (lt_size_of_mem_getActiveValidatorIndices inRange (List.mem_toFinset.mp (among i member)))
     _ ≤ _ := Finset.sum_le_sum_of_subset among
 
 /-- The effective balances of the active validators of a state sum to at most its funded stake.
@@ -1482,6 +1486,8 @@ theorem participating_le_previous {r s : ForkedBeaconState preset}
     (cachedOk : processSlot s.state = .ok cached)
     (justified : EpochStage.Edge config checks .justification cached just)
     (scored : EpochStage.Edge config checks .inactivity just pass) (altair : .altair ≤ s.fork)
+    -- From PQ each member of the start's sets names one of its validators.
+    (inRange : AttestingSetsInRange r.state)
     {flag : UInt64} {participating : List ValidatorIndex} {balance : Gwei}
     (flagged : getUnslashedParticipatingIndices pass altair flag (getPreviousEpoch pass) =
       .ok participating)
@@ -1496,19 +1502,20 @@ theorem participating_le_previous {r s : ForkedBeaconState preset}
     rw [getPreviousEpoch_toNat, getPreviousEpoch_toNat, passEpoch]
   have kept : ForkActiveKept (getPreviousEpoch pass) r.state pass :=
     activeKept.mono (passEpoch ▸ getPreviousEpoch_le pass)
-  -- The run stays in one epoch, so it keeps the fork and the attester records.
+  -- The run stays in one epoch, so it keeps the fork and the attesting sets.
   have sameFork : s.fork = r.fork := Run.induction_of_same_epoch (fun z _ => z.fork = r.fork) rfl
     (fun _ _ _ _ _ prior => prior) (fun _ _ lastEq _ _ prior => by subst lastEq; exact prior)
     inner same
-  have runRecords := Run.attesterRecords_of_same_epoch inner same
-  have cachedRecords : cached.attesterRecords = s.state.attesterRecords := by
+  have cachedSets : SetsKept s.state cached := by
     obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
-    rfl
-  have stageRecords : pass.attesterRecords = cached.attesterRecords :=
-    (scored.attesterRecords ⟨nofun, nofun, nofun, nofun⟩).1.trans
-      (justified.attesterRecords ⟨nofun, nofun, nofun, nofun⟩).1
+    exact .of_eq
+  have stageSets : SetsKept cached pass :=
+    (setsKept_epochStage (by decide) (EpochStage.action_cases.mpr justified)).trans
+      (setsKept_epochStage (by decide) (EpochStage.action_cases.mpr scored))
   have bound := participating_le_reference altair kept (by rw [sameFork])
-    (fun pq pq' => by rw [stageRecords, cachedRecords]; exact runRecords pq pq') effectiveKept
+    (fun pq pq' => by
+      rw [(cachedSets.trans stageSets).getAttestingSet_eq pq']
+      exact inner.setsKept_of_same_epoch same pq pq' _) inRange effectiveKept
     flagged weighed
   rw [previous] at bound
   exact bound

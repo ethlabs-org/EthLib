@@ -295,6 +295,35 @@ private theorem inRange_of_getTotalActiveBalance (pq : .pq ≤ fork) {s : Beacon
   simp only [pq, dite_true, setOk, bind, Except.bind, pure, Except.pure] at read
   exact (getTotalBalance_ok_iff_stake.mp read).1
 
+/-- From PQ, a successful total of the current epoch reads a held attesting set. -/
+private theorem held_of_getTotalActiveBalance (pq : .pq ≤ fork) {s : BeaconState preset fork}
+    {total : Gwei} (read : getTotalActiveBalance s = .ok total) :
+    ∃ attestingSet, getAttestingSet s pq (getCurrentEpoch s) = .ok attestingSet := by
+  unfold getTotalActiveBalance getActiveValidatorIndicesChecked at read
+  cases setOk : getAttestingSet s pq (getCurrentEpoch s) with
+  | error _ => simp [pq, setOk, bind, Except.bind] at read
+  | ok attestingSet => exact ⟨attestingSet, rfl⟩
+
+/-- A successful epoch holds the attesting set of its current epoch.
+
+The slashings read the total active balance, which reads that set, and the stages before them keep
+the slot and the sets. -/
+theorem AttestingSetHeld.of_processEpoch {state after : BeaconState preset fork}
+    (computed : processEpoch config checks state = .ok after) :
+    AttestingSetHeld state (getCurrentEpoch state) := by
+  intro pq
+  obtain ⟨m, next, head, slashedOk, -⟩ := processEpoch_cut .slashings computed
+  obtain ⟨slot, sets, -, -⟩ := head.transport Kept Kept.refl (fun one two => one.trans two)
+    fun k member _ _ ok => edge_kept pq (EpochStage.action_cases.mp ok)
+      (by revert member; generalize k = k; cases k <;> decide)
+  have slashed : processSlashings m = .ok next := EpochStage.action_cases.mp slashedOk
+  simp only [processSlashings, bind_ok_iff] at slashed
+  obtain ⟨total, totalOk, -⟩ := slashed
+  obtain ⟨attestingSet, read⟩ := held_of_getTotalActiveBalance pq (liftAccessor_ok.mp totalOk)
+  have epoch : getCurrentEpoch m = getCurrentEpoch state := by simp only [getCurrentEpoch, slot]
+  rw [epoch, sets.getAttestingSet_eq pq _] at read
+  exact ⟨attestingSet, read⟩
+
 /-- From PQ, the epoch stages before the effective-balance updates keep the total active balance.
 
 Without the pending deposits the registry keeps its size. With them, the trace passed the

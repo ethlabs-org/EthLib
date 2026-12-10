@@ -1196,7 +1196,7 @@ private theorem cut_whistle (h : Setting config checks g split fin pulled anc co
         balanceAt split v.toNat / (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat := by
   classical
   obtain ⟨toPulled⟩ := h.toPulled
-  obtain ⟨events, replayed, bounded⟩ := Run.balanceEvents_bounded toB pre h.genesis h.early high
+  obtain ⟨events, replayed, bounded⟩ := Run.balanceEvents_bounded toB pre h.genesis high
   have scan := Internal.creditScan_sum_le keys id (fun s => decide (s = .slashings)) (fun _ =>
     false) high
     BalanceEvent.credits pre replayed fun e _ _ => by
@@ -1731,6 +1731,7 @@ private theorem syncF_run_le (h : Setting config checks g split fin pulled anc c
           subst wFork
           have sums := DirectSafety.Apriori.Internal.activeStake_eq_of_same_epoch back
             sameEp (getCurrentEpoch ws) (UInt64.le_refl _)
+            (.of_lt (Nat.lt_trans h.early (by decide)) _)
           have okW := getTotalActiveBalance_ok read
           obtain ⟨-, ltW, valW⟩ := getTotalBalance_ok_iff_stake.mp okW
           rw [← sameEp] at ltW valW
@@ -1743,13 +1744,15 @@ private theorem syncF_run_le (h : Setting config checks g split fin pulled anc c
           have checked : getActiveValidatorIndicesChecked fin (getCurrentEpoch fin) =
               .ok (getActiveValidatorIndices fin (getCurrentEpoch fin)) := by
             rw [getActiveValidatorIndicesChecked_eq_ok_iff]
-            refine .inr fun position inside _ => ?_
+            refine .inr ⟨fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans h.early (by decide))),
+              fun position inside _ => ?_⟩
             exact inside.trans (BeaconState.validators_size_lt_of_lt_glamsterdam h.early fin)
           have okFin : getTotalActiveBalance fin = .ok T := by
             unfold getTotalActiveBalance
             rw [checked]
             exact getTotalBalance_ok_iff_stake.mpr
-              ⟨fun i m => lt_size_of_mem_getActiveValidatorIndices m, sameStake ▸ ltW,
+              ⟨fun i m => lt_size_of_mem_getActiveValidatorIndices
+                (.of_lt (Nat.lt_trans h.early (by decide)) _) m, sameStake ▸ ltW,
                 by rw [valW, sameStake]⟩
           exact (total_band_of_setting h (Run.nil : Run config checks ⟨fork, fin⟩ ⟨fork, fin⟩)
             h.early (by dsimp only; omega) okFin pulledOk).2

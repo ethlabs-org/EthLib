@@ -251,7 +251,7 @@ private theorem segment_penalties_core {g x m n : ForkedBeaconState preset}
   have mn := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps mid.chainSteps)
   -- Every event is within its limits, so the sync debits of the cohort are sync debit limits.
   obtain ⟨found, foundOk, bounded⟩ :=
-    Run.balanceEvents_bounded (shared.append toM) mid genesis early high
+    Run.balanceEvents_bounded (shared.append toM) mid genesis high
   obtain rfl := Except.ok.inj (foundOk.symm.trans replayed)
   have debits := cohort_debits_le (penaltyCohort x) bounded
   obtain ⟨-, -, -, -, -, -, divisor, -, -, -, -, positiveFloor, -, -⟩ := id guard
@@ -319,16 +319,19 @@ private theorem segment_penalties_core {g x m n : ForkedBeaconState preset}
   have sameFork : u.fork = m.fork := Run.induction_of_same_epoch (fun z _ => z.fork = m.fork) rfl
     (fun _ _ _ _ _ prior => prior) (fun _ _ lastEq _ _ prior => by subst lastEq; exact prior)
     inner uEpoch
-  have cachedRecords : cached.attesterRecords = u.state.attesterRecords := by
+  have cachedSets : SetsKept u.state cached := by
     obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
-    rfl
-  have stageRecords : pass.attesterRecords = cached.attesterRecords :=
-    (scored.attesterRecords ⟨nofun, nofun, nofun, nofun⟩).1.trans
-      (justified.attesterRecords ⟨nofun, nofun, nofun, nofun⟩).1
+    exact .of_eq
+  have stageSets : SetsKept cached pass :=
+    (setsKept_epochStage (by decide) (EpochStage.action_cases.mpr justified)).trans
+      (setsKept_epochStage (by decide) (EpochStage.action_cases.mpr scored))
+  -- Before Gloas no attesting set is read, so every member is in range.
+  have uBefore : u.fork < .pq := Nat.lt_trans uEarly (by decide)
   have totalSame := total_active_congr_atFork activeKept passEpoch effectiveKept
     (fun pq pq' => by
-      rw [stageRecords, cachedRecords]; exact inner.attesterRecords_of_same_epoch uEpoch pq pq')
-    (by rw [sameFork])
+      rw [(cachedSets.trans stageSets).getAttestingSet_eq pq']
+      exact inner.setsKept_of_same_epoch uEpoch pq pq' _)
+    (.of_lt (Nat.lt_trans mEarly (by decide)) _) (.of_lt uBefore _) (by rw [sameFork])
   have sizes : x.state.validators.data.size ≤ pass.validators.data.size := by
     rw [registry.1]
     exact registryGrows_of_chainSteps (toM.append inner).chainSteps
@@ -405,7 +408,9 @@ private theorem segment_penalties_le {g x m n : ForkedBeaconState preset}
         caps aligned electra headEarly twoSlots high within guard ok)
       (fun head headEarly before total ok => floor head headEarly (by omega) total ok)
   have ceilingM := activeStake_same_epoch inner
-    (Nat.le_trans electra (fork_le_of_chainSteps pre.chainSteps)) sameM current previous
+    (Nat.le_trans electra (fork_le_of_chainSteps pre.chainSteps)) sameM
+    (.of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps inner.chainSteps) mEarly)
+      (by decide)) _) current previous
   rw [← sameM] at ceilingM
   have mono := ceilingAt_mono (config := config) electra high
   apply segment_penalties_core shared genesis (Nat.le_trans (by decide) electra) (.inl electra)

@@ -13,7 +13,9 @@ The PQ upgrade restarts the exit queue at `first = compute_activation_exit_epoch
 trace from that queue continues with a call that starts at the restarted queue
 (`no_trace_across_restart`).
 
-This is stated on arbitrary states that satisfy the hypotheses, not on a run from genesis.
+This is a conditional obstruction, not a run counterexample: it holds for any Heze state with a
+successful upgrade and a backlog, and does not show that a run from genesis reaches such a state.
+It is why `Run.departureCallTraces_seats` cuts the exit trace at the run's upgrade to PQ.
 -/
 
 namespace EthLib.Consensus.DirectSafety

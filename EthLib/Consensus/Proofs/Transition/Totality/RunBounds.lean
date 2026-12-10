@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.EpochBounds
 public import EthLib.Consensus.Proofs.Transition.Totality.EpochExits
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoadChain
 public import EthLib.Consensus.Proofs.Transition.Totality.Signers
+import EthLib.Consensus.Proofs.Transition.ActiveTotal
 import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 
 /-!
@@ -197,24 +198,16 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     -- The signers of the previous epoch must hold at most the total active balance.
     --
     -- No theorem derives that condition, which a run takes as an assumption.
-    (signers : SignersWithinActive state)
-    -- From PQ the run does not yet charge the reserve issuance, so it must be zero there.
     --
-    -- Before PQ it is zero.
-    (reserveFree : .pq ≤ fork → preset.reserveIssuanceAt config state = 0)
-    -- From PQ each effective balance is at most its cap, so each seat booking is at most the
-    -- credential cap.
-    (capped : .pq ≤ fork → EffectiveBalancesCapped state)
-    -- From PQ the refill and the deposits book consolidation churn, at most the charge of an
-    -- epoch for the budget.
+    -- Only the supply step before PQ reads it.
+    (signers : fork < .pq → SignersWithinActive state)
+    -- Open assumption, the PQ run supply bound: from PQ the epoch raises the supply by at most
+    -- the issuance of the budget.
     --
-    -- So the consolidation cursor plus that charge must be at most the next exit ceiling.
-    --
-    -- The run charge of the consolidation queue gives it. Before PQ the queue end stays.
-    (consolidationRoom : ∀ pq : .pq ≤ fork,
-      consolidationCursor (Nat.le_trans (by decide) pq) state +
-          epochConsolidationChargeAt preset config budget ≤
-        start.ceilingAt preset budget (elapsed + 1))
+    -- Before PQ the signers prove it. From PQ no proof covers it yet: the orbit rewards can add
+    -- to the issuance, and r659's bound closes it only with an orbit-aware budget.
+    (pqSupply : .pq ≤ fork → balanceSum after + pendingDepositSum after ≤
+      balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget)
     -- The current epoch plus one plus the seed lookahead must be at most the exit ceiling.
     (first : (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
       start.ceilingAt preset budget elapsed)
@@ -229,17 +222,19 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     -- The bound on the carried exit churn plus three exit churns must be below `2^64`.
     (churnRoom : max start.exitChurn (exitChurnBound preset config budget) +
       3 * exitChurnBound preset config budget < 2 ^ 64)
+    -- From PQ the registry updates read the exit churn from the current attesting set, whose
+    -- members a run keeps in the registry.
+    (inRange : AttestingSetsInRange state)
     (computed : processEpoch config checks state = .ok after) :
     RunBounded config start budget (elapsed + 1) after := by
   have loadLe := processEpoch_registryLoad_le computed
   have effectiveLe := processEpoch_effectiveBalanceSum_le invariant aligned computed
-  have supplyLe := processEpoch_supply_le_of_signers within increment perIncrement summed budgeted
-    sized resolved signers computed
-  have reserveZero : preset.reserveIssuanceAt config state = 0 := by
+  have supplyLe : balanceSum after + pendingDepositSum after ≤
+      balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget := by
     by_cases before : fork < .pq
-    · exact reserveIssuanceAt_of_lt_pq before
-    · exact reserveFree (Nat.le_of_not_lt before)
-  rw [reserveZero, Nat.add_zero] at supplyLe
+    · exact processEpoch_supply_le_of_signers within before increment perIncrement summed budgeted
+        sized resolved (signers before) computed
+    · exact pqSupply (Nat.le_of_not_lt before)
   have rootsLe := processEpoch_historicalRoots_size_le computed
   have slashedLe := processEpoch_slashedBalanceSum_le computed
   -- The weight of the registry load is at least one, so the registry size is within the bound.
@@ -283,7 +278,7 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
         increment minimum maximum (ceiling := start.ceilingAt preset budget elapsed + 1)
         (by omega)
         ⟨holds.queue electra, fun validator member set => (holds.exits validator member set).trans
-          (Nat.le_succ _)⟩ (by omega) (by omega)
+          (Nat.le_succ _)⟩ (by omega) (by omega) inRange (.of_processEpoch computed)
       -- The queue may sit one past the ceiling, which the slack of one epoch in the step absorbs.
       have narrowed := bounded.mono (high := start.ceilingAt preset budget (elapsed + 1))
         (by omega)
@@ -295,9 +290,9 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
         (widened validator member set).trans (by omega)⟩
   refine ⟨?_, ?_, ?_, ?_, exits.2, fun electra => (exits.1 electra).1.1, fun electra => ?_, ?_,
     ?_, ?_, fun electra => (exits.1 electra).2,
-    fun electra => (processEpoch_consolidationBalanceToConsume_le electra invariant.records
-      computed).trans (max_le (holds.consolidationChurn electra)
-        ((consolidationChurnCeiling_le_bound budgetLe).trans (le_max_right _ _))),
+    fun electra => by
+      rw [congrFun (processEpoch_consolidation_eq computed).2 electra]
+      exact holds.consolidationChurn electra,
     QueueCapped.processEpoch holds.consolidationQueue computed, slashedLe.trans holds.slashed⟩
   · exact supplyAfter
   · -- The effective balances follow the balances, which the bound on the supply covers.
@@ -308,17 +303,10 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     have := processEpoch_scoreBound altair (holds.scores altair) computed score member
     rw [Nat.mul_add, Nat.mul_one]
     omega
-  · by_cases pq : .pq ≤ fork
-    · -- From PQ the epoch moves the queue end by at most the charge of an epoch.
-      have charged := (processEpoch_consolidation_chargedAt electra budgetLe invariant.records
-        capped computed).2
-      have room := consolidationRoom pq
-      unfold consolidationCursor at room
-      omega
-    · -- Before PQ no step of an epoch moves the end of the consolidation queue.
-      rw [processEpoch_earliestConsolidationEpoch (Nat.lt_of_not_le pq) computed, ceilingStep]
-      have := holds.consolidations electra
-      omega
+  · -- No step of an epoch moves the end of the consolidation queue.
+    rw [congrFun (processEpoch_consolidation_eq computed).1 electra, ceilingStep]
+    have := holds.consolidations electra
+    omega
   · have := holds.roots
     omega
   · intro capella
