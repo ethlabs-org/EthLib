@@ -67,6 +67,10 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
   withdrawable : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
   /-- An epoch has at least six slots, which the payload committees need from Gloas. -/
   slots : 6 ≤ preset.SLOTS_PER_EPOCH.toNat
+  /-- From PQ the ring holds the sets of a window of three epochs around the current one.
+
+  That needs a seed lookahead of one epoch and three sets, as in both presets. -/
+  ring : preset.MIN_SEED_LOOKAHEAD = 1 ∧ preset.ATTESTING_SET_EPOCHS = 3
   /-- The budget covers one increment and the effective balances at the start. -/
   effectiveStart :
     max preset.EFFECTIVE_BALANCE_INCREMENT.toNat start.effective ≤ budget
@@ -812,6 +816,7 @@ theorem runConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40)
     maximum := by decide
     withdrawable := by decide
     slots := by decide
+    ring := ⟨rfl, rfl⟩
     effectiveStart := by dsimp only [RunStart.mainnet]; decide
     supplyRatio := by
       simp only [Preset.epochIssuanceBeforeAltair, root, RunStart.mainnet]
