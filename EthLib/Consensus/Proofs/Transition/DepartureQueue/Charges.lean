@@ -96,7 +96,7 @@ private theorem exitsAssigned_upgradeToPq {pre : BeaconState preset .hegota}
   obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
   have mergedEpoch := mergeConsolidationRegistrations_epoch mergedOk
   have live : getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH := by
-    obtain ⟨_, first, -⟩ := upgradeToPq_departureQueues ok
+    obtain ⟨_, _, first, -⟩ := upgradeToPq_departureQueues ok
     have fits := (computeActivationExitEpoch_ok_iff.mp first).1
     intro far
     rw [far] at fits

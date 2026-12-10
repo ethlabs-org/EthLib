@@ -50,7 +50,7 @@ theorem no_trace_across_restart {config : Config} {pre : BeaconState preset .heg
     ¬ DepartureQueueTrace (pre.earliestExitEpoch (by decide)) (pre.exitBalanceToConsume (by decide))
       calls epoch left := by
   intro trace
-  obtain ⟨first', firstOk', postEarliest, -⟩ := upgradeToPq_departureQueues ok
+  obtain ⟨first', _, firstOk', postEarliest, -⟩ := upgradeToPq_departureQueues ok
   rw [firstOk] at firstOk'
   cases firstOk'
   have := earliest_le_of_trace trace call member
