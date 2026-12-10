@@ -48,8 +48,6 @@ abbrev readyStages : List EpochStage := prefixStages ++ middleStages ++ [.partic
 - At the state after the scores, the orbit fits its issuance bound and its scaling, and the base
   reward has room (`supply_le_of_head`, `processRewardsAndPenalties_total`). The one scenario
   assumption inside is `PrevSetStakeWithin` (r589).
-- After the pending consolidations, the effective balances sum below `2^63`: a consolidation
-  rewrites a target's effective balance, and a chain moves one balance more than once.
 - Before the attesting-set update, the entry budget fits 64 bits.
 - After that update, the draws of the payload committees of the epoch it writes end. -/
 structure PqEpochInputs (config : Config) (checks : SignatureChecks)
@@ -66,9 +64,6 @@ structure PqEpochInputs (config : Config) (checks : SignatureChecks)
       BaseRewardRoom scored
   rewardsFit : 9 * (preset.baseRewardCeiling cap * 26) < 2 ^ 38 * 64 ∧
     preset.rewardsCeilingPq budget scale cap < 2 ^ 64
-  effRoom : ∀ consolidated,
-    run (action config checks) prefixStages state = .ok consolidated →
-      effectiveBalanceSum consolidated < 2 ^ 63
   setRoom : ∀ moved,
     run (action config checks) (readyStages ++ [.syncCommittees, .proposerLookahead]) state =
         .ok moved →
@@ -83,6 +78,62 @@ structure PqEpochInputs (config : Config) (checks : SignatureChecks)
       updated.validators.data.size ≤ 2 ^ 40 →
       (ptcSize preset fork).toNat * updated.validators.data.size < 2 ^ 64 →
       PtcDrawsEnd updated (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)
+
+/-- The pending consolidations move balances only: the pass keeps the registry at every fork. -/
+private theorem passPendingConsolidations_validators {nextEpoch : Epoch} :
+    ∀ {consolidations : List PendingConsolidation} {state after : BeaconState preset fork}
+      {read : Nat}, passPendingConsolidations nextEpoch state consolidations = .ok (after, read) →
+      after.validators = state.validators
+  | [], state, after, read, computed => by
+    simp only [passPendingConsolidations, pure, Except.pure, Except.ok.injEq,
+      Prod.mk.injEq] at computed
+    rw [computed.1]
+  | c :: rest, state, after, read, computed => by
+    simp only [passPendingConsolidations, bind, Except.bind] at computed
+    split at computed
+    · cases computed
+    rename_i source _
+    split at computed
+    · split at computed
+      · cases computed
+      rename_i pair passed
+      obtain ⟨after', read'⟩ := pair
+      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+      rw [← computed.1]
+      exact passPendingConsolidations_validators passed
+    split at computed
+    · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+      rw [computed.1]
+    split at computed
+    · cases computed
+    split at computed
+    · cases computed
+    rename_i lowered loweredOk
+    split at computed
+    · cases computed
+    rename_i raised raisedOk
+    split at computed
+    · cases computed
+    rename_i pair passed
+    obtain ⟨after', read'⟩ := pair
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+    rw [← computed.1, passPendingConsolidations_validators passed,
+      increaseBalance_validators (liftAccessor_ok.mp raisedOk),
+      decreaseBalance_validators (liftAccessor_ok.mp loweredOk)]
+
+/-- The pending consolidations keep the registry at every fork. -/
+private theorem processPendingConsolidations_validators {state after : BeaconState preset fork}
+    {electra : .pectra ≤ fork} (computed : processPendingConsolidations state electra = .ok after) :
+    after.validators = state.validators := by
+  simp only [processPendingConsolidations, bind, Except.bind, pure, Except.pure] at computed
+  split at computed
+  · cases computed
+  split at computed
+  · cases computed
+  rename_i pair passed
+  obtain ⟨passedState, read⟩ := pair
+  cases computed
+  exact (passPendingConsolidations_validators passed :)
 
 /-- A trace of stages other than the attesting-set update keeps the members of the sets in the
 registry, the sets without repeats, and the window of a ring. -/
@@ -790,11 +841,6 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
   have currentEpoch8 : getCurrentEpoch consolidated = getCurrentEpoch state := by
     simp only [getCurrentEpoch, frame8.slot, frame7.slot]
     exact currentEpoch6
-  have prefixTrace : EpochTrace (action config checks) prefixStages state consolidated :=
-    .cons (action_cases.mpr justifiedOk)
-      (.cons (action_cases.mpr (by simp only [Edge, altair, ↓reduceDIte]; exact inactiveOk))
-      (.cons (action_cases.mpr rewardedOk) (.cons registeredAction (.cons slashedAction
-      (.cons resetOk (.cons depositedAction (.cons consolidatedAction .nil)))))))
   -- From Gloas the payments to builders change only their own queues.
   obtain ⟨paid, paidAction, validators9, balances9, slot9, summaries9⟩ : ∃ paid,
       action config checks .payments consolidated = .ok paid ∧
@@ -805,13 +851,13 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     · -- The quorum reads the total active balance of the state the pass reaches.
       obtain ⟨paidTotal, paidTotalOk⟩ : ∃ paidTotal,
           getTotalActiveBalance consolidated = .ok paidTotal := by
-        -- Before PQ the pass keeps the sum of the effective balances; from PQ it has room.
+        -- The pass moves balances only, so it keeps the sum of the effective balances.
         have summed : effectiveBalanceSum consolidated < 2 ^ 64 := by
-          by_cases pq : .pq ≤ fork
-          · have := (pqInputs pq).effRoom consolidated (run_ok_iff.mpr prefixTrace)
-            omega
-          · rw [effectiveSupply8.1.1 (Nat.lt_of_not_le pq)]
-            omega
+          have same : effectiveBalanceSum consolidated = effectiveBalanceSum deposited := by
+            unfold effectiveBalanceSum
+            rw [processPendingConsolidations_validators consolidatedOk]
+          rw [same]
+          omega
         obtain ⟨paidTotal, paidTotalOk, -, -⟩ := getTotalActiveBalance_exists_ok
           (by
             unfold registryLoad at loaded7
@@ -846,13 +892,8 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     (by
       rw [validators9]
       intro validator member
-      by_cases pq : .pq ≤ fork
-      · -- From PQ each effective balance is within the sum, which has room.
-        have := (pqInputs pq).effRoom consolidated (run_ok_iff.mpr prefixTrace)
-        have := effectiveBalance_le_effectiveBalanceSum member
-        omega
-      · rw [fields8.1.1 (Nat.lt_of_not_le pq)] at member
-        exact effective7 validator member)
+      rw [processPendingConsolidations_validators consolidatedOk] at member
+      exact effective7 validator member)
   have frame10 := processEffectiveBalanceUpdates_frame updatedOk
   -- Each effective balance stays or moves to at most its largest one, so to the cap of the draws.
   have capped10 : ∀ validator ∈ updated.validators.data,

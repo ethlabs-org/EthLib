@@ -98,11 +98,15 @@ structure EpochDraws (config : Config) (checks : SignatureChecks)
         ∀ members, slotCommitteeMembers moved slot = .ok members →
           ∃ index ∈ members, ∃ validator, getValidator moved index = .ok validator ∧
             validator.effectiveBalance.toNat = drawCap preset fork
-  /-- From PQ, the draws of the payload committees of that epoch end, a premise as above. -/
-  ptcPq : .pq ≤ fork → ∀ moved,
-    run (action config checks) (readyStages ++ [.syncCommittees, .proposerLookahead]) state =
-        .ok moved →
-      PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)
+  /-- From PQ, the draws of the payload committees of that epoch end, a premise as above.
+
+  From PQ the window draws after the attesting-set update, which writes the set of that epoch, so
+  the draws read the state after it. -/
+  ptcPq : .pq ≤ fork → ∀ updated,
+    run (action config checks)
+        (readyStages ++ [.syncCommittees, .proposerLookahead, .attestingSetUpdate]) state =
+      .ok updated →
+      PtcDrawsEnd updated (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)
 
 /-- The draws of the upgrade from the fork of a state stop at a validator at the cap.
 
@@ -223,8 +227,8 @@ structure EpochDrawsEnd (config : Config) (checks : SignatureChecks)
         validator.effectiveBalance.toNat ≤ drawCap preset fork) →
       synced.validators.data.size ≤ 2 ^ 40 →
       ProposersDrawEnd synced (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)
-  /-- From Gloas, the draws of the payload committees of that epoch end. -/
-  ptc : .glamsterdam ≤ fork → ∀ moved,
+  /-- From Gloas before PQ, the draws of the payload committees of that epoch end. -/
+  ptc : .glamsterdam ≤ fork ∧ fork < .pq → ∀ moved,
     run (action config checks) (readyStages ++ [.syncCommittees, .proposerLookahead]) state =
         .ok moved →
       -- No effective balance is above the cap of the draw.
@@ -237,6 +241,18 @@ structure EpochDrawsEnd (config : Config) (checks : SignatureChecks)
       moved.validators.data.size ≤ 2 ^ 40 →
       (ptcSize preset fork).toNat * moved.validators.data.size < 2 ^ 64 →
       PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)
+  /-- From PQ, the draws of the payload committees of that epoch end on the state after the
+  attesting-set update, which holds the set of that epoch. -/
+  ptcPq : .pq ≤ fork → ∀ updated,
+    run (action config checks)
+        (readyStages ++ [.syncCommittees, .proposerLookahead, .attestingSetUpdate]) state =
+      .ok updated →
+      -- No effective balance is above the cap of the draw, and the registry fits the shuffle.
+      (∀ validator ∈ updated.validators.data,
+        validator.effectiveBalance.toNat ≤ drawCap preset fork) →
+      updated.validators.data.size ≤ 2 ^ 40 →
+      (ptcSize preset fork).toNat * updated.validators.data.size < 2 ^ 64 →
+      PtcDrawsEnd updated (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)
 
 /-- The draws of the upgrade from the fork of a state end, under the bounds that it reads.
 
@@ -389,12 +405,11 @@ theorem EpochDraws.drawsEnd {state : BeaconState preset fork} (fits : DrawFits p
       draws.proposers ⟨fulu, Nat.lt_of_not_le pq⟩ synced ran
     exact ProposersDrawEnd.of_atCap fits capped
       ⟨validator, member, active, unslashed, atCap⟩ few
-  ptc gloas moved ran capped few room := by
-    by_cases pq : .pq ≤ fork
-    · exact draws.ptcPq pq moved ran
-    exact PtcDrawsEnd.of_atCap fits capped (draws.ptc ⟨gloas, Nat.lt_of_not_le pq⟩ moved ran)
-      few room (AttestingSetsWellFormed.of_lt (Nat.lt_of_not_le pq) moved).nodup
-      (AttestingSetsWellFormed.of_lt (Nat.lt_of_not_le pq) moved).inRange
+  ptc during moved ran capped few room :=
+    PtcDrawsEnd.of_atCap fits capped (draws.ptc during moved ran) few room
+      (AttestingSetsWellFormed.of_lt during.2 moved).nodup
+      (AttestingSetsWellFormed.of_lt during.2 moved).inRange
+  ptcPq pq updated ran _ _ _ := draws.ptcPq pq updated ran
 
 /-- The draws of an upgrade end when each meets a validator at the cap of its fork.
 
