@@ -12,6 +12,7 @@ import EthLib.Consensus.Proofs.ForkChoice.StoreRuns
 import EthLib.Consensus.Proofs.ForkChoice.CheckpointAncestry
 import EthLib.Consensus.Proofs.ForkChoice.AttestingSetsHold
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
+import EthLib.Consensus.Proofs.Transition.AttestingSetsSized
 
 /-!
 # The exits that a near receiver's window can see
@@ -1108,6 +1109,31 @@ theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain
   exact ⟨_, validatorAt_ok_iff.mpr (Array.getElem?_eq_getElem inside)⟩
 
 
+
+/-- From PQ an honest checkpoint state follows by a run from the start of the anchor's run.
+
+It runs to the anchor, to its checkpoint block's state, then by its lookahead.
+
+PQ is the last fork, so no upgrade interrupts the run. -/
+private theorem Execution.run_of_checkpointState {anchor : Store preset fork}
+    (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    (start : ∀ w ∈ J, e.start w = anchor) {g : ForkedBeaconState preset}
+    (pre : Run config checks g ⟨fork, anchorState⟩) (pq : .pq ≤ fork) {u : ValidatorIndex}
+    (caller : u ∈ J) {n : ℕ} {checkpoint : Checkpoint} {source : BeaconState preset fork}
+    (sourceOk : ((e.world n).state u).checkpointState checkpoint = .ok source) :
+    Nonempty (Run config checks g ⟨fork, source⟩) := by
+  have last : config.nextFork fork = none := by
+    cases fork <;> first | rfl | exact absurd pq (by decide)
+  obtain ⟨base, slot, baseFound, -, sourceComputed⟩ :=
+    e.checkpointStates_fixedChecks anchored start caller (Store.checkpointState_ok_iff.mp sourceOk)
+  have forward := e.forwardReachableWith
+    (fun a ha => (start a ha) ▸ Store.ForwardReachableWith.anchor anchored) n u caller
+  obtain ⟨toBase⟩ := forward.reachable.nonempty_run_of_blockState forward.blockStatesFromParents
+    (fun next member => by simp [last] at member) baseFound
+  obtain ⟨toSource⟩ := (RunsTo.ofReach (checks := checks) (reach_of_lookahead sourceComputed)).2
+    (by simp [last])
+  exact ⟨(pre.append toBase).append toSource⟩
+
 /-- On mainnet four full attesting sets at the PQ cap fit 64 bits. -/
 theorem windowVoterStakeFits_mainnet :
     4 * Preset.mainnet.ATTESTING_SET_LIMIT.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_PQ.toNat <
@@ -1153,22 +1179,11 @@ theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain_of_pq
     SourceWindowReadsAbove (e := e) parentRoot parent n time source ∨
       HonestCollision (e := e) time := by
   left
-  -- PQ is the last fork, so the store's states follow from the anchor state by runs.
-  have last : config.nextFork fork = none := by
-    cases fork <;> first | rfl | exact absurd pq (by decide)
   have genesisBefore : g.fork < .pq := by
     rw [genesis.phase0]
     decide
   -- The source follows from genesis: to the anchor, to its block's state, then by its lookahead.
-  obtain ⟨base, slot, baseFound, -, sourceComputed⟩ :=
-    e.checkpointStates_fixedChecks anchored start caller (Store.checkpointState_ok_iff.mp sourceOk)
-  have forward := e.forwardReachableWith
-    (fun a ha => (start a ha) ▸ Store.ForwardReachableWith.anchor anchored) n u caller
-  obtain ⟨toBase⟩ := forward.reachable.nonempty_run_of_blockState forward.blockStatesFromParents
-    (fun next member => by simp [last] at member) baseFound
-  obtain ⟨toSource⟩ := (RunsTo.ofReach (checks := checks) (reach_of_lookahead sourceComputed)).2
-    (by simp [last])
-  have full := (pre.append toBase).append toSource
+  obtain ⟨full⟩ := e.run_of_checkpointState anchored start pre pq caller sourceOk
   have ring : RingHolds source (getCurrentEpoch source).toNat :=
     full.ringHolds window.1 window.2 (.of_lt genesisBefore _ _)
   have sets : AttestingSetsWellFormed source :=
@@ -1241,5 +1256,69 @@ theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain_of_pq
   have valueFits : value < 2 ^ 64 := max_lt preset.EFFECTIVE_BALANCE_INCREMENT.toNat_lt bounded
   exact ⟨voters, value.toUInt64, votersOk, getTotalBalance_ok_iff_stake.mpr
     ⟨fun v member => inside v (inWindow v member), bounded, UInt64.toNat_ofNat_of_lt' valueFits⟩⟩
+
+/-- On mainnet a full core and a full orbit at the PQ cap weigh at most `2 * 10 ^ 17`. -/
+theorem setStakeFits_mainnet :
+    (Config.mainnet.CORE_SIZE.toNat + Config.mainnet.ORBIT_SIZE.toNat) *
+      Preset.mainnet.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ 2 * 10 ^ 17 := by
+  decide
+
+/-- **From PQ the FC chain's stake ceiling holds on every honest checkpoint state.**
+
+The active validators of the state's epoch are its attesting set's core and orbit.
+
+Every state reached from genesis keeps them within `CORE_SIZE` and `ORBIT_SIZE`.
+
+That is `Run.attestingSetsSized`, and each validator stays within `MAX_EFFECTIVE_BALANCE_PQ`.
+
+On mainnet that is about `6.7 * 10 ^ 16`, below the cap of `2 * 10 ^ 17` (`setStakeFits_mainnet`).
+-/
+theorem Execution.checkpointStakeCeiling_of_pq {anchor : Store preset fork}
+    (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    (start : ∀ w ∈ J, e.start w = anchor)
+    -- The anchor state follows from genesis by a run.
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    (pre : Run config checks g ⟨fork, anchorState⟩)
+    (pq : .pq ≤ fork) (caps : CapOrder preset) {cap : ℕ}
+    -- A full core and a full orbit at the PQ cap fit the cap, as on mainnet.
+    (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
+      preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ cap) (time : ℕ) :
+    CheckpointStakeCeiling (e := e) cap time := by
+  have genesisBefore : g.fork < .pq := by
+    rw [genesis.phase0]
+    decide
+  intro w receiver k checkpoint state _ stateOk
+  obtain ⟨full⟩ := e.run_of_checkpointState anchored start pre pq receiver stateOk
+  have sized := full.attestingSetsSized_of_lt genesisBefore
+  -- Each validator of the state has at most the PQ cap.
+  have capped : ∀ index, balanceAt state index ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
+    intro index
+    unfold balanceAt
+    cases found : state.validators.data[index]? with
+    | none => simp
+    | some validator =>
+      have bound := UInt64.le_iff_toNat_le.mp
+        (full.effectiveBalance_capped genesis caps validator (Array.mem_of_getElem? found))
+      simpa [capMaxAt, pq] using bound
+  unfold ActiveStakeAtMost
+  -- The active validators are the set's members, at most a full core and a full orbit.
+  have count : (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset.card ≤
+      config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat := by
+    refine (List.toFinset_card_le _).trans ?_
+    unfold getActiveValidatorIndices
+    simp only [pq, ↓reduceDIte]
+    split
+    · rename_i attestingSet read
+      obtain ⟨core, orbit⟩ := sized pq _ attestingSet read
+      rw [AttestingSet.members, (List.mergeSort_perm _ _).length_eq, List.length_append,
+        Array.length_toList, Array.length_toList]
+      omega
+    · simp
+  have sum : stake (fun v => balanceAt state v.toNat)
+      (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ≤
+      (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset.card *
+        preset.MAX_EFFECTIVE_BALANCE_PQ.toNat :=
+    (Finset.sum_le_sum fun v _ => capped v.toNat).trans_eq (Finset.sum_const_nat fun _ _ => rfl)
+  exact sum.trans ((Nat.mul_le_mul_right _ count).trans fits)
 
 end EthLib.Consensus.Models.Network

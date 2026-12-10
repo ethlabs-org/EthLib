@@ -21,13 +21,11 @@ MarginDrift's fall counts honest unslashed stake only, so a slashed non-honest v
 Readers check "the source's orbit stake ≤ x" once, at the source; the 16,777,216 ETH figure is that check at `ORBIT_SIZE × MAX_EFFECTIVE_BALANCE_PQ`.
 Whether the ring caps the orbit, adds a near-window reserve, or accepts this is with fradamt (pq-cl).
 The near exit bound and the window reads have PQ forms beside their pre-PQ theorems, which keep their statements (ReceiverExits). `receiverWindowExitsNear_of_sourceOnParentChain_of_pq` (23b269930) bounds the near window's tail by `nonExitOmitted`. `sourceWindowReadsAbove_of_sourceOnParentChain_of_pq` (2feb0923d, r984) reads the source-balanced window weight with no stake ceiling: its voters are at most `4 × ATTESTING_SET_LIMIT` window voters, each within `MAX_EFFECTIVE_BALANCE_PQ`.
-**OPEN (r984, owner Caspar side): the FC chain's `ceiling`, `CheckpointStakeCeiling (2 * 10 ^ 17)`, is a free premise at every fork; no structural bound discharges it.**
-Before PQ the active voters are bounded only by the registry: `VALIDATOR_REGISTRY_LIMIT × MAX_EFFECTIVE_BALANCE_ELECTRA` = 2^40 × 2.048·10^12 ≈ 2.25·10^24, above both the cap and 2^64.
+**The FC chain's `ceiling`, `CheckpointStakeCeiling (2 * 10 ^ 17)`, is discharged from PQ and OPEN before PQ (r984, owner Caspar side).**
+From PQ, `Execution.checkpointStakeCeiling_of_pq` (ReceiverExits) proves it on every honest checkpoint state: the active validators are a core and an orbit within `CORE_SIZE` and `ORBIT_SIZE` (M6's `Run.attestingSetsSized`), each within `MAX_EFFECTIVE_BALANCE_PQ`. On mainnet that is `8192 × 8.192·10^12` ≈ 6.7·10^16 (`setStakeFits_mainnet`). Cross-family review pending (r890).
+Before PQ it stays a free premise: the active voters are bounded only by the registry, `VALIDATOR_REGISTRY_LIMIT × MAX_EFFECTIVE_BALANCE_ELECTRA` = 2^40 × 2.048·10^12 ≈ 2.25·10^24, above both the cap and 2^64.
 The supply bound `supply < 2^57` (`RunBounded`) covers only runs of empty slots, since deposits in blocks raise the supply.
-The pre-PQ route is a supply bound on the honest block runs: `ChainHolds` charges each block's deposits against a budget (`blockSpend`), so a run assumption that the deposits fit a `2^57` budget would give `effectiveBalanceSum ≤ 2^57 < 2 · 10^17` through `RunBounded.effective_le`.
-From PQ the attesting-set type limit gives only `2 × 2^14 × 8.192·10^12` ≈ 2.7·10^17, above the cap.
-The PQ route is a run invariant that each core has at most `CORE_SIZE` validators and each orbit at most `ORBIT_SIZE`; one update keeps the core bound (`admitEntrants_exists_ok`). It gives `8192 × 8.192·10^12` ≈ 6.7·10^16 on mainnet.
-Neither route is coded.
+The pre-PQ route, not coded, is a supply bound on the honest block runs: `ChainHolds` charges each block's deposits against a budget (`blockSpend`), so a run assumption that the deposits fit a `2^57` budget would give `effectiveBalanceSum ≤ 2^57 < 2 · 10^17` through `RunBounded.effective_le`.
 
 ## WIP mirror of the core and orbit ring
 
