@@ -137,14 +137,16 @@ private theorem Store.ForwardReachableWith.runs_of_voteOrigin {checks : Signatur
     exact .inr ⟨above, reached.runKept_of_checkpointState anchorSlot checkpoint headBlockFound
       startOk (UInt64.le_trans (UInt64.le_of_lt above) headAbove) targetFound headFound⟩
 
-/-- The ring window of a preset: `MIN_SEED_LOOKAHEAD = 1` and three attesting-set slots. From PQ
-a run then keeps the set of an epoch while it ends at most one epoch after it (`RingApart`). -/
+/-- The ring window of a preset: `MIN_SEED_LOOKAHEAD = 1`, three attesting-set slots, and the
+lookahead plus one within `MAX_SEED_LOOKAHEAD`. From PQ a run then keeps the set of an epoch while
+it ends at most one epoch after it (`RingApart`), and keeps its attesting sets well formed. -/
 def RingWindow (preset : Preset) : Prop :=
-  preset.MIN_SEED_LOOKAHEAD = 1 ∧ preset.ATTESTING_SET_EPOCHS = 3
+  preset.MIN_SEED_LOOKAHEAD = 1 ∧ preset.ATTESTING_SET_EPOCHS = 3 ∧
+    preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat
 
-theorem RingWindow.mainnet : RingWindow Preset.mainnet := ⟨rfl, rfl⟩
+theorem RingWindow.mainnet : RingWindow Preset.mainnet := ⟨rfl, rfl, by decide⟩
 
-theorem RingWindow.minimal : RingWindow Preset.minimal := ⟨rfl, rfl⟩
+theorem RingWindow.minimal : RingWindow Preset.minimal := ⟨rfl, rfl, by decide⟩
 
 /-- A preset with the ring window turns a bound on the head's epoch, asked only from PQ, into the
 `headRecent` premise of the readers below. -/
@@ -152,7 +154,7 @@ theorem RingWindow.headRecent (window : RingWindow preset) {head bound : Nat}
     (recent : .pq ≤ fork → head ≤ bound + 1) :
     .pq ≤ fork → preset.MIN_SEED_LOOKAHEAD = 1 ∧ preset.ATTESTING_SET_EPOCHS = 3 ∧
       head ≤ bound + 1 :=
-  fun pq => ⟨window.1, window.2, recent pq⟩
+  fun pq => ⟨window.1, window.2.1, recent pq⟩
 
 /-- The target state of a vote and the state of the head agree on the committees of its epoch.
 

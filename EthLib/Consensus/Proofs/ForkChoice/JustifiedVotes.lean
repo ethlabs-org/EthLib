@@ -650,12 +650,11 @@ theorem Execution.exists_sent_of_votesBelow {anchor : Store preset fork}
     (target : ((e.world k).state w).getCheckpointBlock root vote.2.target.epoch =
       .ok vote.2.target.root)
     (slotOk : ((e.world k).state w).getCurrentSlot config = .ok slot)
-    -- From PQ the ring holds three epochs and is written `MIN_SEED_LOOKAHEAD + 1` ahead, inside
-    -- the largest lookahead.
-    (ring : .pq ≤ fork → preset.MIN_SEED_LOOKAHEAD = 1 ∧ preset.ATTESTING_SET_EPOCHS = 3 ∧
-      preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    -- The attesting sets of the anchor state are well formed.
-    (setsHold : AttestingSetsWellFormed anchorState) :
+    -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
+    (window : .pq ≤ fork → RingWindow preset)
+    -- From PQ the attesting sets of the anchor state are well formed, as on any state that a run
+    -- reaches from before PQ (`AttestingSetsWellFormed.of_run_of_lt`).
+    (setsHold : .pq ≤ fork → AttestingSetsWellFormed anchorState) :
     ∃ m ∈ (e.world k).sent, vote ∈ statements config checks anchorState anchorBlock m ∧
       -- The slot of the vote is before the store's current slot, by the inclusion delay.
       vote.2.slot < slot := by
@@ -746,8 +745,9 @@ theorem Execution.exists_sent_of_votesBelow {anchor : Store preset fork}
   -- The target state's attesting sets name validators of its registry, as the anchor's do.
   have boundarySets : AttestingSetsInRange boundary := by
     by_cases pq : .pq ≤ fork
-    · have lookahead := (ring pq).2.2
-      have base := reachable.attestingSetsWellFormed_of_blockState lookahead setsHold baseFound
+    · have lookahead := (window pq).2.2
+      have base := reachable.attestingSetsWellFormed_of_blockState lookahead (setsHold pq)
+        baseFound
       unfold lookaheadState at boundaryOk
       split at boundaryOk
       · exact (base.of_processSlots lookahead (mapError_ok_iff.mp boundaryOk)).inRange
@@ -759,7 +759,7 @@ theorem Execution.exists_sent_of_votesBelow {anchor : Store preset fork}
   -- ends at most one epoch after it.
   have attesters := run.getAttestingIndices_eq (attestation := attestation) (by omega)
     (UInt64.le_iff_toNat_le.mpr (by rw [activityFixedEpoch_toNat]; omega)) (by omega)
-    (fun pq => RingApart.of_window (ring pq).1 (ring pq).2.1 (by omega) (by omega))
+    (fun pq => RingApart.of_window (window pq).1 (window pq).2.1 (by omega) (by omega))
   have boundaryIndexed : getIndexedAttestation boundary attestation = .ok indexed := by
     rw [← indexedOk]
     simp only [getIndexedAttestation, ← attesters]
