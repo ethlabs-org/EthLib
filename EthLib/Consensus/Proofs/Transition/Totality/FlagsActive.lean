@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.FlagWeight
 public import EthLib.Consensus.Proofs.Transition.Totality.PendingBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.Quiet
 public import EthLib.Consensus.Proofs.Transition.AttestingKept
+public import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 
 /-!
 # Proofs: participation flags are set only at active validators, along a chain
@@ -29,9 +30,9 @@ That bounds the weight of the flags by the active balances of the two epochs.
 
 The upgrade to PQ keeps both flag arrays, and `upgradePqValidator` can still cap an exit.
 
-It caps the exit at the upgrade epoch.
+It caps the exit of every unregistered validator at the upgrade epoch.
 
-It caps every unregistered validator but one active with no exit and with execution credentials.
+The merge of the consolidation entries before it sets an exit only at the upgrade epoch too.
 
 So the upgrade keeps the flags only at active validators from a fresh start.
 
@@ -215,28 +216,61 @@ private theorem flagsFrameLaws : EpochFrameLaws (@FlagsFrame preset fork) where
 
 /-! ## Attestations -/
 
-/-- Each member of a committee is active at the epoch of its slot, at its own position. -/
+/-- From PQ, every member of the attesting set of an epoch is active at it, at its position. -/
+private def SetsActiveAt (state : BeaconState preset fork) (epoch : Epoch) : Prop :=
+  ∀ (pq : .pq ≤ fork) (attestingSet : AttestingSet preset),
+    getAttestingSet state pq epoch = .ok attestingSet →
+      ∀ index ∈ attestingSet.members, isActiveAt state epoch index.toNat = true
+
+/-- Attesting sets in range and active are active at every epoch, at their positions. -/
+private theorem SetsActiveAt.of_active (inRange : AttestingSetsInRange state)
+    (active : AttestingSetsActive state) (epoch : Epoch) : SetsActiveAt state epoch :=
+  fun pq attestingSet read index member => by
+    have inside := inRange pq epoch attestingSet read index member
+    exact isActiveAt_eq_true_iff.mpr ⟨_, Array.getElem?_eq_getElem inside,
+      active pq epoch attestingSet read index member _ (Array.getElem?_eq_getElem inside)⟩
+
+/-- Two states with the same set reads and the same activity at an epoch agree on it. -/
+private theorem SetsActiveAt.of_kept {epoch : Epoch} (holds : SetsActiveAt state epoch)
+    (sets : SetsKept state after)
+    (active : ∀ j, isActiveAt after epoch j = isActiveAt state epoch j) :
+    SetsActiveAt after epoch := fun pq attestingSet read index member => by
+  rw [sets.getAttestingSet_eq] at read
+  rw [active]
+  exact holds pq attestingSet read index member
+
+/-- Each member of a committee is active at the epoch of its slot, at its own position.
+
+From PQ the committee is cut from the attesting set of that epoch, whose members must be active. -/
 private theorem isActiveAt_of_getBeaconCommittee {slot : Slot} {index : CommitteeIndex}
     {committee : Array ValidatorIndex}
+    (setsActive : SetsActiveAt state (computeEpochAtSlot preset slot))
     (computed : getBeaconCommittee state slot index = .ok committee)
     {member : ValidatorIndex} (mem : member ∈ committee) :
     isActiveAt state (computeEpochAtSlot preset slot) member.toNat = true := by
-  obtain ⟨_, _, shuffleOk⟩ := attesterShuffle_ok_of_getBeaconCommittee computed
-  simp only [attesterShuffle, bind_ok_iff] at shuffleOk
-  obtain ⟨_, _, indices, indicesOk, _⟩ := shuffleOk
   have listed := mem_getActiveValidatorIndices_of_getBeaconCommittee computed mem
-  rw [← getActiveValidatorIndicesChecked_ok indicesOk] at listed
-  -- From PQ the active indices also leave out replaced signers, which are still active.
-  obtain ⟨validator, present, active⟩ :=
-    (mem_iff_of_getActiveValidatorIndicesChecked_ok indicesOk).mp listed
-  exact isActiveAt_eq_true_iff.mpr
-    ⟨validator, present, isActiveValidator_of_isAttestingAtFork present active⟩
+  by_cases pq : Fork.pq ≤ fork
+  · obtain ⟨attestingSet, read, inSet⟩ := (mem_getActiveValidatorIndices_pq pq).mp listed
+    exact setsActive pq attestingSet read member inSet
+  · have before := Nat.lt_of_not_le pq
+    obtain ⟨_, _, shuffleOk⟩ := attesterShuffle_ok_of_getBeaconCommittee computed
+    simp only [attesterShuffle, bind_ok_iff] at shuffleOk
+    obtain ⟨_, _, indices, indicesOk, _⟩ := shuffleOk
+    rw [← getActiveValidatorIndicesChecked_ok indicesOk] at listed
+    obtain ⟨validator, present, active⟩ :=
+      (mem_iff_of_getActiveValidatorIndicesChecked_ok (AttestingSetsInRange.of_lt before state)
+        indicesOk).mp listed
+    exact isActiveAt_eq_true_iff.mpr ⟨validator, present,
+      isActiveValidator_of_isAttestingAtFork (fun pq => absurd pq (Nat.not_le_of_lt before))
+        present active⟩
 
 /-- Setting the flags of attesters changes only the positions of the attesters. -/
 private theorem foldlM_addAttesterFlags_positions {total : Gwei} {earned : List UInt64}
-    {attesters : List ValidatorIndex} {participation updated : EpochParticipation preset fork}
+    {target : Epoch} {attesters : List ValidatorIndex}
+    {participation updated : EpochParticipation preset fork}
     {numerator numerator' : Gwei}
-    (computed : attesters.foldlM (addAttesterFlags state total earned) (participation, numerator) =
+    (computed : attesters.foldlM (addAttesterFlags state total earned target)
+      (participation, numerator) =
       .ok (updated, numerator')) (j : Nat) (flags : ParticipationFlags)
     (found : updated.data[j]? = some flags) :
     participation.data[j]? = some flags ∨ ∃ attester ∈ attesters, attester.toNat = j := by
@@ -259,15 +293,18 @@ private theorem foldlM_addAttesterFlags_positions {total : Gwei} {earned : List 
     · exact holds position value present
   · cases ok
 
-/-- Each signer of an attestation is active at the epoch of its slot, at its own position. -/
+/-- Each signer of an attestation is active at the epoch of its slot, at its own position.
+
+From PQ each member of an attesting set must be a registry position, active at the set's epoch. -/
 theorem isActiveAt_of_getAttestingIndices {attestation : Attestation preset fork}
-    {attesters : List ValidatorIndex}
+    {attesters : List ValidatorIndex} (inRange : AttestingSetsInRange state)
+    (active : AttestingSetsActive state)
     (computed : getAttestingIndices state attestation = .ok attesters)
     {attester : ValidatorIndex} (mem : attester ∈ attesters) :
     isActiveAt state (computeEpochAtSlot preset attestation.data.slot) attester.toNat = true := by
   obtain ⟨_, _, -, committeeOk, inCommittee⟩ :=
     exists_mem_getBeaconCommittee_of_getAttestingIndices computed mem
-  exact isActiveAt_of_getBeaconCommittee committeeOk inCommittee
+  exact isActiveAt_of_getBeaconCommittee (.of_active inRange active _) committeeOk inCommittee
 
 /-- A step that keeps the registry and the slot, and sets flags only at active positions. -/
 private def VoteStep (state after : BeaconState preset fork) : Prop :=
@@ -307,6 +344,7 @@ private theorem VoteStep.trans {first second third : BeaconState preset fork}
 /-- An attestation sets flags only at its signers, who are active at its target epoch. -/
 private theorem voteStep_processAttestation {attestation : Attestation preset fork}
     {parentSlot : Slot}
+    (setsActive : ∀ epoch ≤ getCurrentEpoch state, SetsActiveAt state epoch)
     (computed : processAttestation config checks state parentSlot attestation = .ok after) :
     VoteStep state after := by
   refine ⟨(processAttestation_registry computed).1, (frame_processAttestation computed).slot,
@@ -322,8 +360,15 @@ private theorem voteStep_processAttestation {attestation : Attestation preset fo
   obtain ⟨_, rfl⟩ := setBalance_ok set
   have active : ∀ attester ∈ attesters,
       isActiveAt state attestation.data.target.epoch attester.toNat = true := fun _ mem => by
-    rw [slotEpoch]
-    exact isActiveAt_of_getAttestingIndices attestersOk mem
+    -- The target is the previous or the current epoch, the epoch of the slot.
+    have atMost : attestation.data.target.epoch ≤ getCurrentEpoch state := by
+      rcases recent with same | same <;> rw [same]
+      · exact getPreviousEpoch_le state
+      · exact UInt64.le_refl _
+    rw [slotEpoch] at atMost ⊢
+    obtain ⟨_, _, -, committeeOk, inCommittee⟩ :=
+      exists_mem_getBeaconCommittee_of_getAttestingIndices attestersOk mem
+    exact isActiveAt_of_getBeaconCommittee (setsActive _ atMost) committeeOk inCommittee
   have positions := foldlM_addAttesterFlags_positions fold j value
   rw [kept.1, kept.2]
   simp only [BeaconState.putBalance]
@@ -502,9 +547,12 @@ theorem FlagsActive.of_advanceSlot (holds : FlagsActive state)
 
 /-- A block keeps the flags set only at active validators.
 
-Its attestations set flags only at members of a committee of the previous or the current epoch. -/
+Its attestations set flags only at members of a committee of the previous or the current epoch.
+
+From PQ each member of an attesting set must be a registry position, active at the set's epoch. -/
 theorem FlagsActive.of_processBlock {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} (holds : FlagsActive state)
+    (inRange : AttestingSetsInRange state) (active : AttestingSetsActive state)
     (computed : processBlock config checks engine state block = .ok after) : FlagsActive after := by
   obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput computed
   obtain ⟨proposersDone, slashingsDone, attested, proposersOk, slashingsOk, attestedOk, rest⟩ :=
@@ -525,10 +573,34 @@ theorem FlagsActive.of_processBlock {engine : ExecutionEngine preset fork}
         (fun _ _ _ ok => activeStep_processProposerSlashing ok) proposersOk).trans <|
       foldlM_ok_rel ActiveStep ActiveStep.refl ActiveStep.trans
         (fun _ _ _ ok => activeStep_processAttesterSlashing ok) slashingsOk
-  -- The attestations set flags only at active positions.
+  -- The steps before the attestations keep every set read.
+  have headSets : SetsKept state slashingsDone :=
+    (setsKept_operationsInput started).trans <|
+      (foldlM_ok_invariant (SetsKept input)
+        (fun _ _ _ before ok => before.trans (setsKept_processProposerSlashing ok))
+        (SetsKept.refl _) proposersOk).trans <|
+      foldlM_ok_invariant (SetsKept proposersDone)
+        (fun _ _ _ before ok => before.trans (setsKept_processAttesterSlashing ok))
+        (SetsKept.refl _) slashingsOk
+  have headCurrent' : getCurrentEpoch slashingsDone = getCurrentEpoch state := by
+    simp only [getCurrentEpoch, headActive.1]
+  -- So the members of the sets of each epoch up to the current one are active there.
+  have headSetsActive : ∀ epoch ≤ getCurrentEpoch slashingsDone,
+      SetsActiveAt slashingsDone epoch := fun epoch atMost =>
+    (SetsActiveAt.of_active inRange active epoch).of_kept headSets fun j =>
+      headActive.2 epoch (UInt64.le_trans (headCurrent' ▸ atMost)
+        (getCurrentEpoch_le_activityFixedEpoch state)) j
+  -- The attestations set flags only at active positions, and keep the sets and the registry.
   have votes : VoteStep slashingsDone attested :=
-    foldlM_ok_rel VoteStep VoteStep.refl VoteStep.trans
-      (fun _ _ _ ok => voteStep_processAttestation ok) attestedOk
+    (foldlM_ok_invariant (fun t => VoteStep slashingsDone t ∧ SetsKept slashingsDone t)
+      (fun t _ _ ⟨step, kept⟩ ok => by
+        have current : getCurrentEpoch t = getCurrentEpoch slashingsDone := by
+          simp only [getCurrentEpoch, step.2.1]
+        refine ⟨step.trans (voteStep_processAttestation (fun epoch atMost =>
+          (headSetsActive epoch (current ▸ atMost)).of_kept kept fun j => by
+            simp only [isActiveAt, step.1]) ok),
+          kept.trans (setsKept_processAttestation ok)⟩)
+      ⟨VoteStep.refl _, SetsKept.refl _⟩ attestedOk).1
   -- After them: a frame of the flags.
   have tailFrame : FlagsFrame attested after := rest.trans <| by
     split at synced
@@ -607,12 +679,14 @@ private theorem FlagsActive.of_upgrade {post : Fork} {other : BeaconState preset
 /-- Each signer of a pending attestation is active at the epoch of its slot, at its position. -/
 private theorem isActiveAt_of_getPendingAttestingIndices {attestation : PendingAttestation preset}
     {attesters : List ValidatorIndex}
+    (setsActive : SetsActiveAt state (computeEpochAtSlot preset attestation.data.slot))
     (computed : getPendingAttestingIndices state attestation = .ok attesters)
     {attester : ValidatorIndex} (mem : attester ∈ attesters) :
     isActiveAt state (computeEpochAtSlot preset attestation.data.slot) attester.toNat = true := by
   simp only [getPendingAttestingIndices, bind_ok_iff] at computed
   obtain ⟨_, committeeOk, listedOk⟩ := computed
-  exact isActiveAt_of_getBeaconCommittee committeeOk (mem_of_committeeAttesters listedOk mem)
+  exact isActiveAt_of_getBeaconCommittee setsActive committeeOk
+    (mem_of_committeeAttesters listedOk mem)
 
 /-- A translated attestation sets flags of the previous epoch only at its signers. -/
 private theorem translateAttestation_positions {altair : .altair ≤ fork}
@@ -672,7 +746,8 @@ private theorem flagsActive_upgradeToAltair {pre : BeaconState preset .phase0}
       refine ⟨validatorsEq, slotEq, fun j flags nonzero found => ?_⟩
       rcases positions j flags found with old | ⟨attesters, attestersOk, attester, chosen, rfl⟩
       · exact flagged j flags nonzero old
-      · have active := isActiveAt_of_getPendingAttestingIndices attestersOk chosen
+      · have active := isActiveAt_of_getPendingAttestingIndices
+          (fun pq => absurd pq (by decide)) attestersOk chosen
         rw [(epochs attestation (Array.mem_toList_iff.mp mem)).1] at active
         simpa only [isActiveAt, validatorsEq] using active)
     ⟨rfl, rfl, fun j flags nonzero found => by
@@ -695,54 +770,69 @@ private theorem flagsActive_upgradeToAltair {pre : BeaconState preset .phase0}
     · exact absurd (Option.some.inj found).symm nonzero
     · cases found
 
-/-- The upgrade to PQ carries both lists of flags. -/
+/-- The upgrade to PQ carries both lists of flags.
+
+The merge of the consolidation entries writes neither list, nor does the restart of the queues. -/
 private theorem upgradeToPq_participation {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     (post.previousEpochParticipation (by decide)).data =
         (pre.previousEpochParticipation (by decide)).data ∧
       (post.currentEpochParticipation (by decide)).data =
         (pre.currentEpochParticipation (by decide)).data := by
-  unfold upgradeToPq at ok
-  rw [bind_ok_iff] at ok
-  obtain ⟨validators, -, ok⟩ := ok
-  rw [bind_ok_iff] at ok
-  obtain ⟨records, -, ok⟩ := ok
-  dsimp only at ok
-  split at ok
-  · simp only [bind_ok_iff, liftAccessor, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨_, -, _, -, rfl⟩ := ok
-    exact ⟨rfl, rfl⟩
-  · simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+  obtain ⟨merged, mid, mergedOk, upgraded, restarted⟩ := upgradeToPq_merged ok
+  obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape mergedOk
+  unfold upgradeToPqMerged at upgraded
+  obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
+  obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
+  obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
+  dsimp only at upgraded
+  split at upgraded
+  case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at upgraded
+  simp only [pure, Except.pure, bind, Except.bind] at upgraded
+  split at upgraded
+  · cases upgraded
+  rename_i sets setsOk
+  split at upgraded
+  · cases upgraded
+  simp only [Except.ok.injEq] at upgraded
+  subst upgraded
+  rw [liftAccessor, mapError_ok_iff] at setsOk
+  have frame := upgradeAttestingSets_frame setsOk
+  constructor <;> rw [frame] <;> rfl
 
 /-! ## The upgrade to PQ -/
 
 /-- The upgrade to PQ keeps a validator active at each epoch before the upgrade epoch.
 
-It only lowers an activation epoch to the upgrade epoch, or caps an exit epoch at it. -/
+It keeps the activation epoch, and caps an exit epoch at the upgrade epoch. -/
 private theorem isActiveValidator_upgradePqValidator {v w : Validator}
-    {epoch finalized delay e : Epoch} {registered : Bool}
-    (ok : upgradePqValidator epoch finalized delay registered v = .ok w) (before : e < epoch)
+    {epoch delay e : Epoch} {registered : Bool}
+    (ok : upgradePqValidator epoch delay registered v = .ok w) (before : e < epoch)
     (active : isActiveValidator v e = true) : isActiveValidator w e = true := by
   rw [upgradePqValidator_eq ok]
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
   split
-  · split
-    · simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq]
-      refine ⟨?_, active.2⟩
-      rw [UInt64.min_def]
-      split
-      · exact active.1
-      · rename_i later
-        exact absurd (UInt64.le_of_lt (UInt64.lt_of_le_of_lt active.1 before)) later
-    · simp [isActiveValidator, active.1, active.2]
-  · split
-    · simp [isActiveValidator, active.1, active.2]
-    · simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq]
-      refine ⟨active.1, ?_⟩
-      rw [UInt64.min_def]
-      split
-      · exact active.2
-      · exact before
+  · simp [isActiveValidator, active.1, active.2]
+  · simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq]
+    refine ⟨active.1, ?_⟩
+    rw [UInt64.min_def]
+    split
+    · exact active.2
+    · exact before
+
+/-- The merge of the consolidation entries keeps a validator active before the current epoch.
+
+It keeps the activation epoch, and an exit it sets is at the current epoch. -/
+private theorem isActiveValidator_mergeKeep {v w : Validator} {e epoch : Epoch}
+    (keep : MergeKeep (preset := preset) epoch v w) (before : e < epoch)
+    (active : isActiveValidator v e = true) : isActiveValidator w e = true := by
+  obtain ⟨-, -, activation, -, -, exits, -⟩ := keep
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active ⊢
+  rw [activation]
+  rcases exits with ⟨same, -⟩ | ⟨capped, -⟩
+  · exact ⟨active.1, same ▸ active.2⟩
+  · exact ⟨active.1, capped ▸ before⟩
 
 /-- At the upgrade to PQ, each set previous flag sits at a validator active at the previous epoch.
 
@@ -756,21 +846,32 @@ theorem FlagsActive.previous_of_upgradeToPq {pre : BeaconState preset .hegota}
     (found : (post.previousEpochParticipation (by decide)).data[j]? = some flags) :
     isActiveValidator validator (getPreviousEpoch post) = true := by
   have lists := upgradeToPq_participation computed
-  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators computed)
-  have slot := (upgradeToPq_builderFields computed).1
+  obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged computed
+  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators computed mergedOk)
+  obtain ⟨mergedSize, -, positions⟩ := mergeConsolidationRegistrations_positions mergedOk
+  have mergedEpoch := mergeConsolidationRegistrations_epoch mergedOk
+  have slot := (upgradeToPq_builderFields computed mergedOk).1
   have previousEq : getPreviousEpoch post = getPreviousEpoch pre := by
     simp only [getPreviousEpoch, getCurrentEpoch, slot]
+  -- The previous epoch comes before the upgrade epoch, which is after genesis.
+  have earlier : getPreviousEpoch pre < getCurrentEpoch pre := by
+    apply UInt64.lt_iff_toNat_lt.mpr
+    rw [getPreviousEpoch_toNat]
+    omega
   have insideNew := (Array.getElem?_eq_some_iff.mp present).1
-  have inside : j < pre.validators.data.size := by rw [← size]; exact insideNew
+  have insideMerged : j < merged.validators.data.size := by rw [← size]; exact insideNew
+  have inside : j < pre.validators.data.size := by rw [← mergedSize]; exact insideMerged
   have old := Array.getElem?_eq_getElem inside
   rw [show (post.previousEpochParticipation (by decide)).data = _ from lists.1] at found
   have active := (holds (by decide) j flags _ old nonzero).1 found
+  -- The merge keeps the validator active at the previous epoch.
+  obtain ⟨w, wFound, keep⟩ := positions j _ old
+  have mergedActive := isActiveValidator_mergeKeep keep earlier active
+  obtain ⟨_, rfl⟩ := Array.getElem?_eq_some_iff.mp wFound
   obtain ⟨_, rfl⟩ := Array.getElem?_eq_some_iff.mp present
   rw [previousEq]
-  refine isActiveValidator_upgradePqValidator (spec j inside insideNew) ?_ active
-  apply UInt64.lt_iff_toNat_lt.mpr
-  rw [getPreviousEpoch_toNat]
-  omega
+  exact isActiveValidator_upgradePqValidator (spec j insideMerged insideNew)
+    (mergedEpoch ▸ earlier) mergedActive
 
 /-- The upgrade to PQ keeps the flags set only at active validators.
 
@@ -800,20 +901,14 @@ example : isActiveValidator (controlValidator (Vector.replicate 32 0)) 0 = true 
 example : isActiveValidator (controlValidator (Vector.replicate 32 0)) 10 = true := by decide
 
 -- Control for unset current flags: an upgrade at epoch 10 makes it inactive at epoch 10.
-example : (match upgradePqValidator 10 0 256 false (controlValidator (Vector.replicate 32 0)) with
+example : (match upgradePqValidator 10 256 false (controlValidator (Vector.replicate 32 0)) with
     | .ok w => isActiveValidator w 10
     | .error _ => true) = false := by decide
 
 -- Control for an epoch after genesis: an upgrade at epoch 0 makes it inactive at epoch 0.
-example : (match upgradePqValidator 0 0 256 false (controlValidator (Vector.replicate 32 0)) with
+example : (match upgradePqValidator 0 256 false (controlValidator (Vector.replicate 32 0)) with
     | .ok w => isActiveValidator w 0
     | .error _ => true) = false := by decide
-
--- With execution credentials the validator stays active at epoch 10, so it separates neither part.
-example : (match upgradePqValidator 10 0 256 false
-      (controlValidator ((Vector.replicate 32 0).set 0 1)) with
-    | .ok w => isActiveValidator w 10
-    | .error _ => false) = true := by decide
 
 /-- An upgrade keeps the flags set only at active validators.
 
@@ -999,10 +1094,13 @@ The pending attestations of the state before must be well formed.
 
 At the slot that crosses to PQ, the epoch transition has just unset the current flags.
 
-The fork epoch is after genesis, since the slot is the first of its epoch and is not genesis. -/
+The fork epoch is after genesis, since the slot is the first of its epoch and is not genesis.
+
+From PQ each member of an attesting set must be a registry position, active at the set's epoch. -/
 theorem ChainStep.flagsActive {forked after : ForkedBeaconState preset}
     (step : ChainStep config checks forked after) (holds : FlagsActive forked.state)
-    (wellFormed : PendingWellFormed forked.state) : FlagsActive after.state := by
+    (wellFormed : PendingWellFormed forked.state) (inRange : AttestingSetsInRange forked.state)
+    (active : AttestingSetsActive forked.state) : FlagsActive after.state := by
   cases step with
   | slot computed =>
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
@@ -1030,7 +1128,7 @@ theorem ChainStep.flagsActive {forked after : ForkedBeaconState preset}
       omega
   | block _ _ _ computed =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps computed
-    exact holds.of_processBlock blockRun.processedOk
+    exact holds.of_processBlock inRange active blockRun.processedOk
 
 /-- A run of steps of a chain keeps the pending attestations well formed.
 
@@ -1051,19 +1149,70 @@ theorem pendingWellFormed_of_chainSteps
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps computed
       exact held.of_processBlock delay blockRun.processedOk
 
+/-- One step of a chain keeps the attesting sets well formed.
+
+Before PQ no set is read, and the upgrade to PQ writes well formed sets.
+
+From PQ each slot and block keeps them. -/
+private theorem ChainStep.attestingSetsWellFormed
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {x y : ForkedBeaconState preset} (step : ChainStep config checks x y)
+    (held : AttestingSetsWellFormed x.state) : AttestingSetsWellFormed y.state := by
+  by_cases late : Fork.pq ≤ y.fork
+  case neg => exact .of_lt (Nat.lt_of_not_le late) _
+  by_cases early : Fork.pq ≤ x.fork
+  · cases step with
+    | slot computed =>
+      -- From PQ no upgrade is due, so the step is one slot.
+      obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
+      obtain rfl := processUpgrades_eq_of_pq (forked := ⟨x.fork, advanced⟩) early upgraded
+      exact held.of_advanceSlot lookahead early advancedOk
+    | block engine signed validateResult computed =>
+      -- A block keeps every set read, the registry, the epoch order and activity.
+      have chain : ChainStep config checks _ _ := .block engine signed validateResult computed
+      obtain ⟨blockRun, same⟩ := applySignedBlock_steps computed
+      have kept : SetsKept _ _ := setsKept_processBlock blockRun.processedOk
+      rw [show blockRun.processed = _ from same.symm] at kept
+      exact held.of_kept lookahead kept chain.registryGrows chain.currentEpoch_le
+        (chain.activeKept_of_pq early)
+  · cases step with
+    | slot computed =>
+      -- The upgrades of the slot cross into PQ through `upgradeToPq`.
+      obtain ⟨advanced, -, upgraded⟩ := bind_ok_iff.mp computed
+      have reached := processUpgrades_induction
+        (property := fun u : ForkedBeaconState preset =>
+          u.fork < .pq ∨ AttestingSetsWellFormed u.state)
+        (fun {pre post} _ stepOk => by
+          by_cases crossed : Fork.pq ≤ post.val.fork
+          · obtain ⟨_, upgraded, -, reached, ok⟩ := upgradeNext_toPq stepOk crossed
+            rw [reached]
+            exact .inr (upgradeToPq_attestingSetsWellFormed ok)
+          · exact .inl (Nat.lt_of_not_le crossed))
+        (forked := ⟨x.fork, advanced⟩) (.inl (Nat.lt_of_not_le early)) upgraded
+      rcases reached with before | wellFormed
+      · exact absurd late (Nat.not_le_of_lt before)
+      · exact wellFormed
+    | block => exact absurd late early
+
 /-- A run of steps of a chain keeps the flags set only at active validators, at every fork.
 
-The pending attestations at its start must be well formed.
+The pending attestations and the attesting sets at its start must be well formed.
 
-The least inclusion delay must be positive; it is one slot on mainnet and minimal. -/
+The least inclusion delay must be positive; it is one slot on mainnet and minimal.
+
+It needs `MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD`, as on mainnet and minimal. -/
 theorem flagsActive_of_chainSteps (delay : 0 < preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {first last : ForkedBeaconState preset}
     (steps : Relation.ReflTransGen (ChainStep config checks) first last)
-    (holds : FlagsActive first.state) (wellFormed : PendingWellFormed first.state) :
-    FlagsActive last.state := by
-  induction steps with
-  | refl => exact holds
-  | tail before step held =>
-    exact step.flagsActive held (pendingWellFormed_of_chainSteps delay before wellFormed)
+    (holds : FlagsActive first.state) (wellFormed : PendingWellFormed first.state)
+    (sets : AttestingSetsWellFormed first.state) : FlagsActive last.state := by
+  have both : FlagsActive last.state ∧ AttestingSetsWellFormed last.state := by
+    induction steps with
+    | refl => exact ⟨holds, sets⟩
+    | tail before step held =>
+      exact ⟨step.flagsActive held.1 (pendingWellFormed_of_chainSteps delay before wellFormed)
+        held.2.inRange held.2.active, step.attestingSetsWellFormed lookahead held.2⟩
+  exact both.1
 
 end EthLib.Consensus
