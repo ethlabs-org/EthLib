@@ -473,7 +473,8 @@ private theorem RunBounded.of_processBlock {fork : Fork} {engine : ExecutionEngi
   refine ⟨?_, effectiveField, loadField, ?_, fun validator member set =>
     (exitsLe validator member set).trans reachedLe,
     fun electra => ((queuesLe electra).1.trans reachedLe).trans (Nat.le_succ _),
-    fun electra => (queuesLe electra).2.trans reachedLe, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    fun electra => (queuesLe electra).2.trans reachedLe, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    holds.coreEntry.of_processBlock computed⟩
   · exact supplied effectiveAfterLe
   · -- A block keeps each inactivity score or sets it to zero.
     intro altair score member
@@ -510,15 +511,37 @@ private theorem RunBounded.of_processBlock {fork : Fork} {engine : ExecutionEngi
     exact QueueCapped.processBlock holds.consolidationQueue withdrawable computed
   · exact slashedAfter
 
-/-- The orbit's bound grows with the registry and the cap, and is largest from PQ. -/
-private theorem orbitWeightBound_le {fork : Fork} {size load c d : Nat} (sized : size ≤ load)
-    (le : c ≤ d) : orbitWeightBound preset fork size c ≤ orbitWeightBound preset .pq load d := by
-  unfold orbitWeightBound
-  simp only [show Fork.pq ≤ Fork.pq by decide, ↓reduceIte]
-  split
-  · exact Nat.mul_le_mul_right 54 (Nat.mul_le_mul (Nat.mul_le_mul_left 2 sized)
-      (Nat.mul_le_mul_right _ (Nat.div_le_div_right le)))
-  · exact Nat.zero_le _
+/-- From PQ, the orbit charge of a block, at the state before it (after its slots) and at the
+state after it, is within a bound: the orbit's flag charge of each state (`orbitFlagBound`), which
+is at most the candidate count times the largest base reward (`orbitFlagBound_le_floor`).
+
+The block cap reads the state before the block, and the weight after the block reads the state
+after it. Before PQ no orbit is read. -/
+def PqBlockCharge (config : Config) (checks : SignatureChecks) (orbit : Nat) {fork : Fork}
+    (forked : ForkedBeaconState preset) (signed : SignedBeaconBlock preset fork)
+    (after : BeaconState preset fork) : Prop :=
+  .pq ≤ fork →
+    (∀ advanced, advanceSlotsAcross config checks
+        (signed.message.slot.toNat - forked.state.slot.toNat) forked = .ok ⟨fork, advanced⟩ →
+      orbitFlagBound preset config advanced ≤ orbit) ∧
+    orbitFlagBound preset config after ≤ orbit
+
+/-- The cap on the rewards of a block, with the orbit's charge of its state. -/
+private theorem blockRewardCap_le_charge {fork : Fork} {state : BeaconState preset fork}
+    {budget : Nat}
+    (budgeted : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) ≤ budget) :
+    blockRewardCap preset config state ≤
+      (flagWeightBound preset budget + orbitFlagBound preset config state) / 448 +
+        syncRewardBound preset budget := by
+  have sumLe : effectiveBalanceSum state ≤ budget := le_trans (le_max_right _ _) budgeted
+  have flags : 2 * (effectiveBalanceSum state / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
+      blockPerIncrement preset config state * 54 ≤ flagWeightBound preset budget := by
+    unfold flagWeightBound
+    exact Nat.mul_le_mul_right 54 (Nat.mul_le_mul
+      (Nat.mul_le_mul_left 2 (Nat.div_le_div_right sumLe)) (blockPerIncrement_le state))
+  unfold blockRewardCap
+  exact Nat.add_le_add (Nat.div_le_div_right (Nat.add_le_add_right flags _))
+    (syncRewardCap_le budgeted)
 
 /-- A block keeps what the slashings of a chain charged, with one more block and its spend.
 
@@ -544,12 +567,8 @@ private theorem ChainCharge.of_processBlock {fork : Fork} {engine : ExecutionEng
     -- The state has its shape, the caps of the preset are in order, and slashed validators exit.
     (shaped : Shaped state) (caps : CapOrder preset) (exiting : SlashedExitAssigned state)
     (withdrawable : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    -- The registry is within the load at the top of the chain, and the counts of the sets within it.
-    (sized : state.validators.data.size ≤ (start.chainTop preset step epochs).load)
-    (counted : AttestingSetsCounted state)
-    -- From PQ the orbit bound of the step covers the orbit's uplift at that load.
-    (orbitFits : .pq ≤ fork → orbitWeightBound preset .pq (start.chainTop preset step epochs).load
-      preset.largestEffectiveBalance ≤ step.orbit)
+    -- From PQ the orbit bound of the step covers the orbit's charge after the block.
+    (orbitAfterLe : .pq ≤ fork → orbitFlagBound preset config after ≤ step.orbit)
     (charge : ChainCharge config start step budget startEpoch blocks state whistled raised)
     -- After the block, flags are set only at active validators, and effective balances capped.
     (flagsAfter : FlagsActive after) (cappedAfter : EffectiveBalancesCapped after)
@@ -583,29 +602,12 @@ private theorem ChainCharge.of_processBlock {fork : Fork} {engine : ExecutionEng
   -- After it, the flags weigh at most the rewards of active validators and the shares leaving.
   have weightAfter := flagRewardWeight_le_departing (config := config) flagsAfter cappedAfter
     (max_le ((le_max_left _ _).trans budgeted) budgetedAfter)
-  -- The orbit's part is within its bound: each effective balance is within the largest cap.
-  --
-  -- A PQ block keeps the registry, so it stays within the load.
-  have ceiling : ∀ i, effectiveAt ⟨fork, after⟩ i ≤ preset.largestEffectiveBalance := by
-    intro i
-    by_cases inside : i < after.validators.data.size
-    · simpa [effectiveAt, Array.getElem?_eq_getElem inside] using
-        (UInt64.le_iff_toNat_le.mp (cappedAfter _ (Array.getElem_mem inside))).trans
-          (capBoundAt_le_largestEffectiveBalance preset fork _)
-    · simp [effectiveAt, Array.getElem?_eq_none (Nat.le_of_not_lt inside)]
-  have countedAfter : AttestingSetsCounted after :=
-    counted.of_kept (setsKept_processBlock computed) (frame_processBlock computed).registryGrows
+  -- The orbit's part is within the orbit's charge after the block, which the step covers.
   have orbitAfter : orbitFlagWeight preset (blockPerIncrement preset config after) after ≤
       step.orbit := by
-    refine (orbitFlagWeight_le_weight (config := config) ceiling countedAfter
-      (Nat.le_refl _)).trans ?_
-    unfold orbitWeightBound
     by_cases pq : Fork.pq ≤ fork
-    · refine Nat.le_trans ?_ (orbitFits pq)
-      simp only [pq, ↓reduceIte]
-      rw [processBlock_validators_size pq computed]
-      exact Nat.mul_le_mul_right 54 (Nat.mul_le_mul_right _ (Nat.mul_le_mul_left 2 sized))
-    · simp only [pq, ↓reduceIte]
+    · exact (orbitFlagWeight_le_bound after).trans (orbitAfterLe pq)
+    · rw [orbitFlagWeight_of_lt_pq (Nat.lt_of_not_le pq)]
       exact Nat.zero_le _
   rw [perIncrement, epochEq, departing] at weightAfter
   rw [perIncrement] at orbitAfter
@@ -770,8 +772,7 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
     (delays : config.UpgradeDelayFits)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
     -- A PQ block pays the orbit's uplift, which the orbit bound of the step must cover.
-    (orbitFits : .pq ≤ fork → orbitWeightBound preset .pq (start.chainTop preset step epochs).load
-      preset.largestEffectiveBalance ≤ step.orbit)
+    (orbitCharge : PqBlockCharge config checks step.orbit forked signed after)
     (bounded : BlockBounded limits signed.message.body)
     (spentLe : blockSpend signed.message.body ≤ step.allowance)
     (within : signed.message.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
@@ -851,15 +852,10 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
   have flagsAfter := advancedHolds.flagged.of_processBlock blockOk advancedHolds.sets.inRange
     advancedHolds.sets.active
   -- The registry is within the load at the top of the chain.
-  have sizedTop : advanced.validators.data.size ≤ (start.chainTop preset step epochs).load := by
-    have sizeLoad := advancedHolds.bounded.size_le
-    simp only [RunStart.chainTop, RunStart.spend, RunStart.afterChain, RunStart.afterBlocks]
-      at sizeLoad ⊢
-    omega
   have chargeOf := fun budgetedAfter =>
     ChainCharge.of_processBlock covers budgeted budgetedAfter
-    advancedHolds.shaped conditions.run.caps advancedHolds.exiting withdrawable sizedTop
-    advancedHolds.setsCounted orbitFits charge flagsAfter shaped.capped blockOk
+    advancedHolds.shaped conditions.run.caps advancedHolds.exiting withdrawable
+    (fun pq => (orbitCharge pq).2) charge flagsAfter shaped.capped blockOk
   -- The supply with what the block can pay fits in the budget, with the rewards of one more epoch.
   obtain ⟨depositsLe, loadLe⟩ := spentLe
   have reserved : blockSpend signed.message.body ≤ step.allowance + step.reserve :=
@@ -869,20 +865,14 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
   have raisedRun := conditions.atSpend raised
     (by omega : (getCurrentEpoch advanced).toNat - startEpoch ≤ epochs + 1) reserved
   have capBudget := capRun.supply_le_budget
-  -- Each effective balance is within the largest cap, so the orbit's part reads that cap.
-  have rewardLe := blockRewardCap_le_of_cap (config := config) budgeted
-    (cap := preset.largestEffectiveBalance)
-    (fun validator member => (UInt64.le_iff_toNat_le.mp (advancedHolds.shaped.capped _ member)).trans
-      (capBoundAt_le_largestEffectiveBalance preset fork _))
-    advancedHolds.setsCounted sizedTop
-  have orbitLe : orbitWeightBound preset fork (start.chainTop preset step epochs).load
-      (min budget preset.largestEffectiveBalance) ≤ step.orbit := by
+  -- The cap of the block reads the orbit's charge of the state before it, which the step covers.
+  have rewardLe := blockRewardCap_le_charge (config := config) budgeted
+  have orbitLe : orbitFlagBound preset config advanced ≤ step.orbit := by
     by_cases pq : Fork.pq ≤ fork
-    · exact (orbitWeightBound_le (Nat.le_refl _) (Nat.min_le_right _ _)).trans (orbitFits pq)
-    · simp only [orbitWeightBound, pq, ↓reduceIte]
+    · exact (orbitCharge pq).1 advanced advancedOk
+    · simp only [orbitFlagBound, pq, ↓reduceDIte]
       exact Nat.zero_le _
-  have flagsShare : (flagWeightBound preset budget + orbitWeightBound preset fork
-      (start.chainTop preset step epochs).load (min budget preset.largestEffectiveBalance)) / 448 ≤
+  have flagsShare : (flagWeightBound preset budget + orbitFlagBound preset config advanced) / 448 ≤
       step.cap :=
     Nat.div_le_of_le_mul (by have := covers.cap; omega)
   have coversSupply := covers.supply

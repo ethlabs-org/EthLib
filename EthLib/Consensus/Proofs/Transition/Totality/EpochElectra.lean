@@ -15,6 +15,7 @@ import EthLib.Consensus.Proofs.Transition.Totality.PqDepositPostconditions
 import EthLib.Consensus.Proofs.Transition.Totality.RegistryPq
 import EthLib.Consensus.Proofs.Transition.AttestingSetUpdateTotal
 import EthLib.Consensus.Proofs.Transition.SetsKeptEpoch
+public import EthLib.Consensus.Proofs.Transition.CoreEntryBound
 
 /-!
 # Proofs: the epoch transition succeeds from Electra
@@ -48,7 +49,9 @@ abbrev readyStages : List EpochStage := prefixStages ++ middleStages ++ [.partic
 - At the state after the scores, the orbit fits its issuance bound and its scaling, and the base
   reward has room (`supply_le_of_head`, `processRewardsAndPenalties_total`). The one scenario
   assumption inside is `PrevSetStakeWithin` (r589).
-- Before the attesting-set update, the entry budget fits 64 bits.
+- The core entry budget is at most the largest PQ effective balance, as on a run
+  (`CoreEntryWithin`). Before the attesting-set update, that balance, one consolidation churn and
+  the effective balances fit 64 bits.
 - After that update, the draws of the payload committees of the epoch it writes end. -/
 structure PqEpochInputs (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (pq : .pq ≤ fork) (cap budget scale count bound : Nat) :
@@ -62,12 +65,13 @@ structure PqEpochInputs (config : Config) (checks : SignatureChecks)
   head : ∀ scored, EpochTrace (action config checks) [.justification, .inactivity] state scored →
     OrbitHeadFit config scored pq count bound ∧ OrbitScaleFit scored pq scale ∧
       BaseRewardRoom scored
-  rewardsFit : 9 * (preset.baseRewardCeiling cap * 26) < 2 ^ 38 * 64 ∧
+  rewardsFit : preset.baseRewardCeiling cap * 26 < 2 ^ 38 * 64 ∧
     preset.rewardsCeilingPq budget scale cap < 2 ^ 64
-  setRoom : ∀ moved,
+  coreEntry : (state.coreEntryBalance pq).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
+  movedRoom : ∀ moved,
     run (action config checks) (readyStages ++ [.syncCommittees, .proposerLookahead]) state =
         .ok moved →
-      (moved.coreEntryBalance pq).toNat + consolidationChurnCeiling config moved +
+      preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + consolidationChurnCeiling config moved +
         effectiveBalanceSum moved < 2 ^ 64
   ptcEnd : ∀ updated,
     run (action config checks)
@@ -416,7 +420,8 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     (kept : ∀ flagIndex, participatingBalance flagIndex ≤ total)
     -- The balances plus the pending deposits plus the issuance bound are below `2^63`.
     (supply : balanceSum state + pendingDepositSum state + preset.epochIssuance total.toNat +
-      (if .pq ≤ fork then orbitIssuance count bound else 0) < 2 ^ 63)
+      (if .pq ≤ fork then min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget)
+        else 0) < 2 ^ 63)
     -- The checkpoints are in order, and the current justified epoch is at most the previous epoch.
     (ordered : CheckpointsOrdered state) (settled : JustifiedSettled state)
     -- An epoch bounds the first activation epoch.
@@ -559,13 +564,30 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     .cons (action_cases.mpr justifiedOk)
       (.cons (action_cases.mpr (by simp only [Edge, altair, ↓reduceDIte]; exact inactiveOk)) .nil)
   have headFit := fun pq => (pqInputs pq).head inactive scoredTrace
+  -- The scores keep the ring, so the sets of the current and the previous epoch are held.
+  have sets2 := sets_of_action (config := config) (checks := checks) (stage := .inactivity)
+    altair (by decide)
+    (action_cases.mpr (by simp only [Edge, altair, ↓reduceDIte]; exact inactiveOk)) sets1.1 sets1.2
+  have currentEpoch2 : getCurrentEpoch inactive = getCurrentEpoch state := by
+    rw [frame2]
+    exact currentEpoch1
+  have ring2 := ring_at sets2.2 currentEpoch2
   obtain ⟨wellFormed2, held2, previousHeld2⟩ : AttestingSetsWellFormed inactive ∧
       AttestingSetHeld inactive (getCurrentEpoch inactive) ∧
       AttestingSetHeld inactive (getPreviousEpoch inactive) := by
     by_cases pq : .pq ≤ fork
-    · exact ⟨(headFit pq).1.wellFormed, (headFit pq).1.held, (headFit pq).1.previousHeld⟩
+    · exact ⟨(headFit pq).1.wellFormed, ring2.held_current, ring2.held_previous⟩
     · have early := Nat.lt_of_not_le pq
       exact ⟨.of_lt early _, .of_lt early _ _, .of_lt early _ _⟩
+  -- The scores keep every read of the rewards, so no flag's measured balance exceeds the total.
+  have measured : MeasuredParticipationLeActive inactive altair := by
+    obtain ⟨activeSame, totalSame, indicesSame, previousSame⟩ := rewardReads_congr
+      (other := inactive) (state := state) (by rw [frame2, frame1])
+      (fun _ => ⟨by rw [frame2, frame1], by rw [frame2, frame1]⟩) (by rw [frame2, frame1])
+      (by rw [frame2, frame1]) (by rw [frame2, frame1])
+    refine .of_reads (activeSame.trans active) (fun flag => ?_) kept
+    obtain ⟨indices, listed, weighs⟩ := weighed flag
+    exact ⟨indices, by rw [indicesSame, previousSame]; exact listed, by rw [totalSame]; exact weighs⟩
   -- The rewards and penalties change only the balances.
   obtain ⟨rewarded, rewardedOk, -⟩ := processRewardsAndPenalties_total altair
     positive configPositive fit (by rw [frame2, frame1]; exact within)
@@ -575,11 +597,8 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     (by rw [frame2, frame1]; exact funded) scored2 (by rw [frame2]; exact finalized1)
     (fun altair => by rw [scoresSize2, frame2, frame1]; exact scoresMatch altair)
     (by rw [frame2, frame1]; exact sized) (fun pq => (headFit pq).2.2) scale
-    (fun pq => ⟨(headFit pq).1.ratio, (headFit pq).2.1⟩) (fun pq => (pqInputs pq).rewardsFit)
+    (fun _ => ⟨measured, (headFit _).2.1⟩) (fun pq => (pqInputs pq).rewardsFit)
   have frame3 := processRewardsAndPenalties_frame rewardedOk
-  have sets2 := sets_of_action (config := config) (checks := checks) (stage := .inactivity)
-    altair (by decide)
-    (action_cases.mpr (by simp only [Edge, altair, ↓reduceDIte]; exact inactiveOk)) sets1.1 sets1.2
   have sets3 := sets_of_action (config := config) (checks := checks) (stage := .rewards)
     altair (by decide) (action_cases.mpr rewardedOk) sets2.1 sets2.2
   have matched3 : BalancesMatch rewarded :=
@@ -590,11 +609,44 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     .cons (action_cases.mpr justifiedOk)
       (.cons (action_cases.mpr (by simp only [Edge, altair, ↓reduceDIte]; exact inactiveOk))
       (.cons (action_cases.mpr rewardedOk) .nil))
-  -- From PQ the orbit adds at most its issuance bound (`supply_le_of_head`, r659).
-  have supply3 := supply_le_of_head altair within
+  -- From PQ the orbit adds at most the smaller of its two issuance bounds: the count form
+  -- (`supply_le_of_head`, r659) and the root form (`supply_le_of_head_root`, r955, r977).
+  have supplyCount := supply_le_of_head altair within
     (Nat.pos_of_ne_zero fun zero => positive.increment (UInt64.toNat_inj.mp zero))
     fit.perIncrement active weighed kept count bound
     (fun pq scored trace => ((pqInputs pq).head scored trace).1) head
+  -- The state after the scores is the one `headFit` reads, so it meets the root form's fit.
+  have rootFit : ∀ pq : .pq ≤ fork, ∀ scored, EpochTrace (action config checks)
+      [.justification, .inactivity] state scored → OrbitHeadFitRoot scored pq scale budget := by
+    intro pq scored trace
+    have same : scored = inactive := by
+      cases trace with
+      | cons first rest =>
+        rename_i mid
+        have m : mid = justified :=
+          Except.ok.inj ((action_cases.mp first).symm.trans justifiedOk)
+        subst m
+        cases rest with
+        | cons second tail =>
+          cases tail
+          have e2 := action_cases.mp second
+          simp only [Edge, altair, ↓reduceDIte] at e2
+          exact Except.ok.inj (e2.symm.trans inactiveOk)
+    subst same
+    exact ⟨(headFit pq).1.wellFormed, fun set read => ((headFit pq).2.1 set read).2.2,
+      by unfold effectiveBalanceSum; rw [frame2, frame1]; exact summed⟩
+  have supplyRoot := supply_le_of_head_root altair within
+    (Nat.pos_of_ne_zero fun zero => positive.increment (UInt64.toNat_inj.mp zero))
+    fit.perIncrement active weighed kept scale budget rootFit head
+  have supply3 : balanceSum rewarded + pendingDepositSum rewarded ≤
+      balanceSum state + pendingDepositSum state + preset.epochIssuance total.toNat +
+        (if .pq ≤ fork then min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget)
+          else 0) := by
+    by_cases pq : .pq ≤ fork
+    · simp only [pq, ↓reduceIte] at supplyCount supplyRoot ⊢
+      omega
+    · simp only [pq, ↓reduceIte] at supplyCount ⊢
+      omega
   have frame3R : rewarded = { inactive with balances := rewarded.balances } := frame3
   have matchedR : BalancesMatch rewarded := matched3
   have validators3 : rewarded.validators = state.validators := by
@@ -1082,7 +1134,16 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
         unfold BeaconState.RegistryWithinLimit registryLoad at *
         rw [validatorsMovedU]
         omega
-      have room := inputs.setRoom moved (run_ok_iff.mpr movedTrace)
+      -- No stage before the update writes the core entry budget, which a run keeps within the
+      -- largest PQ effective balance.
+      have room : (moved.coreEntryBalance pq).toNat + consolidationChurnCeiling config moved +
+          effectiveBalanceSum moved < 2 ^ 64 := by
+        have kept : CoreKept state moved := coreKept_epochTrace (by decide) movedTrace
+        have bound := inputs.movedRoom moved (run_ok_iff.mpr movedTrace)
+        have entry := inputs.coreEntry
+        unfold CoreKept at kept
+        rw [kept]
+        omega
       obtain ⟨total, totalOk, -, -⟩ := getTotalActiveBalance_exists_ok withinMoved (by omega)
         inRangeMoved ringMoved'.held_current
       have gloas : Fork.glamsterdam ≤ fork := Nat.le_trans (by decide) pq
@@ -1337,7 +1398,7 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
         PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)) :
     ∃ after, processEpoch config checks state = .ok after := by
   apply processEpoch_total_core electra 0 0 0 (fun pq => absurd pq (Nat.not_le_of_lt beforePq))
-    (supply := by simp only [orbitIssuance, Nat.zero_mul, ite_self, Nat.add_zero]; exact supply)
+    (supply := by simp only [orbitIssuance, Nat.zero_mul, Nat.zero_min, ite_self, Nat.add_zero]; exact supply)
     (active := active) (weighed := weighed) (keys := fun _ => keys)
     (syncEnds := fun _ => syncEnds beforePq) (members := fun _ => members)
     (syncRoom := fun _ => syncRoom) (ptcEnd := fun gloas => ptcEnd gloas.1)
@@ -1411,7 +1472,7 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
     (kept : ∀ flagIndex, participatingBalance flagIndex ≤ total)
     -- The balances plus the pending deposits plus the issuance bound are below `2^63`.
     (supply : balanceSum state + pendingDepositSum state + preset.epochIssuance total.toNat +
-      orbitIssuance count bound < 2 ^ 63)
+      min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) < 2 ^ 63)
     -- The checkpoints are in order, and the current justified epoch is at most the previous epoch.
     (ordered : CheckpointsOrdered state) (settled : JustifiedSettled state)
     -- An epoch bounds the first activation epoch.

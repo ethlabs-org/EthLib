@@ -248,7 +248,7 @@ theorem RunBounded.raise {fork : Fork} {state : BeaconState preset fork}
   refine ⟨?_, ?_, holds.load, holds.scores, holds.exits, holds.queue, holds.consolidations,
     holds.roots, holds.summaries, holds.depositChurn, holds.exitChurn, holds.consolidationChurn,
     holds.consolidationQueue,
-    holds.slashed.trans slashedLe⟩
+    holds.slashed.trans slashedLe, holds.coreEntry⟩
   · have := holds.supply
     dsimp only
     omega
@@ -714,18 +714,15 @@ private theorem ChainHolds.of_processSlot {start : RunStart} {step : BlockStep}
     ⟨whistled, raised, charge.quotient, charge.slashed, charge.supply, charge.potential⟩,
     holds.exiting, holds.queued, holds.flagged, holds.registrations, sets.1, sets.2, ring⟩
 
-/-- A state of a chain within its epochs meets the conditions of a run at its blocks. -/
-theorem ChainHolds.run {start : RunStart} {step : BlockStep}
+/-- A state of a chain within its epochs counts at most the blocks of those epochs. -/
+theorem ChainHolds.blocks_le {start : RunStart} {step : BlockStep}
     {budget epochs lastEpoch startEpoch blocks : Nat} {fork : Fork}
     {state : BeaconState preset fork}
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
     (holds : ChainHolds config start step budget startEpoch blocks state)
     (counted : (getCurrentEpoch state).toNat ≤ startEpoch + epochs) :
-    RunConditions preset config
-      (start.afterChain step blocks ((getCurrentEpoch state).toNat - startEpoch)) budget epochs
-      lastEpoch := by
+    blocks ≤ preset.chainBlocks epochs := by
   have blocksLe := holds.counted
-  refine conditions.at ?_ (by omega)
   have positive : 0 < preset.SLOTS_PER_EPOCH.toNat := by
     have := conditions.run.slots
     omega
@@ -738,6 +735,18 @@ theorem ChainHolds.run {start : RunStart} {step : BlockStep}
     rw [Nat.add_assoc, Nat.add_mul]
   rw [Nat.succ_eq_add_one, split] at below
   omega
+
+/-- A state of a chain within its epochs meets the conditions of a run at its blocks. -/
+theorem ChainHolds.run {start : RunStart} {step : BlockStep}
+    {budget epochs lastEpoch startEpoch blocks : Nat} {fork : Fork}
+    {state : BeaconState preset fork}
+    (conditions : ChainConditions preset config start step budget epochs lastEpoch)
+    (holds : ChainHolds config start step budget startEpoch blocks state)
+    (counted : (getCurrentEpoch state).toNat ≤ startEpoch + epochs) :
+    RunConditions preset config
+      (start.afterChain step blocks ((getCurrentEpoch state).toNat - startEpoch)) budget epochs
+      lastEpoch :=
+  conditions.at (holds.blocks_le conditions counted) (by omega)
 
 /-- An epoch of the run, plus one and the longest lookahead, is at most the exit ceiling there. -/
 theorem RunConditions.first_le_ceilingAt {start : RunStart}
@@ -1543,6 +1552,93 @@ def PqEpochSupplyOpen (config : Config) (checks : SignatureChecks) (budget : Nat
     ∀ cached, processSlot reached.state = .ok cached → .pq ≤ reached.fork →
       PqEpochSupplyOpenAt config checks budget cached
 
+/-- From PQ, the inputs of the epoch of a chain that no proof covers yet, at the state that ends
+the epoch, for some orbit scale, candidate count and base-reward bound.
+
+The chain proves the other inputs of `PqRunInputs` itself (`PqRunInputs.of_chain`). PQ-FORK lists
+each open field with its route. -/
+structure PqEpochOpen (config : Config) (checks : SignatureChecks) (start : RunStart)
+    (step : BlockStep) (budget epochs : Nat) {fork : Fork} (state : BeaconState preset fork)
+    (pq : .pq ≤ fork) (scale count bound : Nat) : Prop where
+  /-- The signers of the previous epoch hold at most the active balance. -/
+  signers : SignersWithinActive state
+  /-- The rewards fit at the PQ cap. -/
+  fit : RewardsFit preset config (capMaxAt preset fork).toNat budget start.scores
+  /-- The chain's epochs are within the horizon at the PQ cap. -/
+  horizon : epochs ≤ preset.horizon config start.scores (capMaxAt preset fork).toNat
+  /-- The rewards ceiling at the PQ cap fits 63 bits. -/
+  half : preset.rewardsCeiling budget (capMaxAt preset fork).toNat < 2 ^ 63
+  /-- The supply at the top of the chain, with one epoch and the orbit's issuance, fits 63 bits. -/
+  orbitRoom : (start.chainTop preset step epochs).supply +
+    epochs * preset.epochIssuanceBeforeAltair budget + preset.epochIssuance budget +
+    min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) < 2 ^ 63
+  /-- At the state after the scores, the orbit fits its issuance bound and its scaling. -/
+  head : ∀ scored, EpochTrace (EpochStage.action config checks) [.justification, .inactivity]
+      state scored →
+    OrbitHeadFit config scored pq count bound ∧ OrbitScaleFit scored pq scale ∧
+      BaseRewardRoom scored
+  /-- The scaled rewards fit at the PQ cap. -/
+  rewardsFit : preset.baseRewardCeiling (capMaxAt preset fork).toNat * 26 < 2 ^ 38 * 64 ∧
+    preset.rewardsCeilingPq budget scale (capMaxAt preset fork).toNat < 2 ^ 64
+  /-- Before the attesting-set update, the largest PQ effective balance, one consolidation churn
+  and the effective balances fit 64 bits. -/
+  movedRoom : ∀ moved,
+    EpochTrace.run (EpochStage.action config checks)
+        (readyStages ++ [.syncCommittees, .proposerLookahead]) state = .ok moved →
+      preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + consolidationChurnCeiling config moved +
+        effectiveBalanceSum moved < 2 ^ 64
+
+/-- From PQ, the open inputs of the epoch of a chain, for some scale, count and bound. -/
+def PqEpochOpenAt (config : Config) (checks : SignatureChecks) (start : RunStart)
+    (step : BlockStep) (budget epochs : Nat) {fork : Fork} (state : BeaconState preset fork)
+    (pq : .pq ≤ fork) : Prop :=
+  ∃ scale count bound, PqEpochOpen config checks start step budget epochs state pq scale count bound
+
+/-- From PQ, at the end of each epoch that a run of slots reaches, the open inputs of the epoch
+and the open PQ run supply bound hold. Before PQ nothing is assumed. -/
+def PqEpochsOpen (config : Config) (checks : SignatureChecks) (start : RunStart)
+    (step : BlockStep) (budget epochs : Nat) (forked : ForkedBeaconState preset) (n : Nat) :
+    Prop :=
+  ∀ steps < n, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
+    (reached.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+    ∀ cached, processSlot reached.state = .ok cached → ∀ pq : .pq ≤ reached.fork,
+      PqEpochOpenAt config checks start step budget epochs cached pq ∧
+        PqEpochSupplyOpenAt config checks budget cached
+
+/-- The PQ inputs of the run at a state of a chain: the chain proves all but the open ones.
+
+The facts of the sets come from the chain. The window, the core entry budget and the draws of the
+payload committees come from the run (`PqRunInputs.epochInputs`). -/
+theorem PqRunInputs.of_chain {start : RunStart} {step : BlockStep}
+    {budget epochs lastEpoch startEpoch blocks elapsed scale count bound : Nat} {fork : Fork}
+    {state : BeaconState preset fork} {pq : .pq ≤ fork}
+    (conditions : ChainConditions preset config start step budget epochs lastEpoch)
+    (holds : ChainHolds config start step budget startEpoch blocks state)
+    (counted : blocks ≤ preset.chainBlocks epochs) (le : elapsed ≤ epochs)
+    (opened : PqEpochOpen config checks start step budget epochs state pq scale count bound) :
+    PqRunInputs config checks (start.afterChain step blocks elapsed) budget epochs elapsed state pq
+      scale count bound := by
+  have run := conditions.run
+  -- The supply after the blocks and epochs so far is at most the supply at the top of the chain.
+  have supplyLe : (start.afterChain step blocks elapsed).supply ≤
+      (start.chainTop preset step epochs).supply := by
+    have blocksLe := Nat.mul_le_mul_right step.supply counted
+    have epochsLe := Nat.mul_le_mul_right step.rewards (show elapsed + 1 ≤ epochs + 1 + 1 by omega)
+    simp only [RunStart.chainTop, RunStart.spend, RunStart.afterChain, RunStart.afterBlocks]
+    omega
+  have room := opened.orbitRoom
+  exact
+    { fit := opened.fit
+      horizon := opened.horizon
+      half := opened.half
+      orbitRoom := by omega
+      inRange := holds.sets.inRange
+      nodup := holds.sets.nodup
+      ring := holds.ring
+      head := opened.head
+      rewardsFit := opened.rewardsFit
+      movedRoom := opened.movedRoom }
+
 /-- Each epoch that a run of slots ends before PQ.
 
 It makes the theorems that take it cover only runs that end before PQ.
@@ -1675,8 +1771,11 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
     (signers : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot forked.state = .ok cached → forked.fork < .pq →
         SignersWithinActive cached)
-    -- An epoch it ends is before PQ: the cut of PQ-FORK.
-    (early : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 → forked.fork < .pq)
+    -- From PQ, an epoch it ends meets its open inputs and the open PQ run supply bound.
+    (pqEpoch : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+      ∀ cached, processSlot forked.state = .ok cached → ∀ pq : .pq ≤ forked.fork,
+        PqEpochOpenAt config checks start step budget epochs cached pq ∧
+          PqEpochSupplyOpenAt config checks budget cached)
     -- At the end of an epoch, the draws of the epoch transition end.
     (draws : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot forked.state = .ok cached → EpochDrawsEnd config checks cached)
@@ -1724,16 +1823,28 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
           (getCurrentEpoch forked.state).toNat + 1 := by
         rw [stateEpoch]
         exact Nat.succ_div_of_dvd (Nat.dvd_of_mod_eq_zero boundary)
-      exact processEpoch_exists_ok_of_run run cachedBounded cachedHolds.invariant
-        cachedHolds.shaped cachedHolds.wellFormed cachedHolds.resolved
-        (by omega) (by omega) (by rwa [processSlot_slot cachedOk])
-        (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
-        (signers boundary cached cachedOk (early boundary))
-        (draws boundary cached cachedOk) (fun before => cachedEpoch ▸ limit before) 0 0 0
-        (fun pq => absurd pq (Nat.not_le_of_lt (early boundary)))
-  -- Each epoch that the slot ends is before PQ, so the PQ assumption is never read.
+      have blocksLe := cachedHolds.blocks_le conditions (by rw [cachedEpoch]; omega)
+      by_cases pq : .pq ≤ forked.fork
+      · -- From PQ the chain proves all inputs of the epoch but the open ones.
+        obtain ⟨⟨scale, count, bound, opened⟩, -⟩ := pqEpoch boundary cached cachedOk pq
+        exact processEpoch_exists_ok_of_run run cachedBounded cachedHolds.invariant
+          cachedHolds.shaped cachedHolds.wellFormed cachedHolds.resolved
+          (by omega) (by omega) (by rwa [processSlot_slot cachedOk])
+          (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
+          opened.signers (draws boundary cached cachedOk) (fun before => cachedEpoch ▸ limit before)
+          scale count bound
+          (fun _ => by
+            rw [← cachedEpoch]
+            exact PqRunInputs.of_chain conditions cachedHolds blocksLe (by omega) opened)
+      · exact processEpoch_exists_ok_of_run run cachedBounded cachedHolds.invariant
+          cachedHolds.shaped cachedHolds.wellFormed cachedHolds.resolved
+          (by omega) (by omega) (by rwa [processSlot_slot cachedOk])
+          (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
+          (signers boundary cached cachedOk (Nat.lt_of_not_le pq))
+          (draws boundary cached cachedOk) (fun before => cachedEpoch ▸ limit before) 0 0 0
+          (fun pq' => absurd pq' pq)
   obtain ⟨advancedHolds, fresh⟩ := ChainHolds.of_advanceSlot conditions fits holds within signers
-    (fun boundary _ _ pq => absurd pq (Nat.not_le_of_lt (early boundary))) advancedOk
+    (fun boundary cached cachedOk pq => (pqEpoch boundary cached cachedOk pq).2) advancedOk
   have advancedEpoch : (getCurrentEpoch advanced).toNat ≤ startEpoch + epochs := by
     rw [getCurrentEpoch_toNat, advanceSlot_slot advancedOk]
     exact within

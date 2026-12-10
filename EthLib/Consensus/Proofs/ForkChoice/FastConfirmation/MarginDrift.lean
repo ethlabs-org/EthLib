@@ -1122,34 +1122,6 @@ theorem runDriftReserve_of_balances (early : fork < .pq) {source : BeaconState p
 
 /-! ## The fall of the voters from PQ -/
 
-/-- From PQ a store reads the voters of a state from the core of its set when the state is more
-than one epoch behind the store, and from its sets of its epoch and the next otherwise. -/
-private theorem getForkChoiceIndices_cases {store : Store preset fork} (pq : .pq ≤ fork)
-    {s : BeaconState preset fork} {indices : List ValidatorIndex}
-    (read : store.getForkChoiceIndices config s pq = .ok indices) :
-    ∃ next storeEpoch, addChecked (getCurrentEpoch s) 1 = .ok next ∧
-      store.getCurrentStoreEpoch config = .ok storeEpoch ∧
-      ((next < storeEpoch ∧ ∃ set, getAttestingSet s pq (getCurrentEpoch s) = .ok set ∧
-          indices = set.core.data.toList) ∨
-        (¬ next < storeEpoch ∧ ∀ v, v ∈ indices ↔
-          (v ∈ getActiveValidatorIndices s (getCurrentEpoch s) ∨
-            v ∈ getActiveValidatorIndices s next))) := by
-  unfold EthLib.Consensus.Store.getForkChoiceIndices at read
-  simp only [bind_ok_iff, mapError_ok_iff] at read
-  obtain ⟨next, nextOk, storeEpoch, storeEpochOk, rest⟩ := read
-  refine ⟨next, storeEpoch, nextOk, storeEpochOk, ?_⟩
-  split at rest
-  · rename_i stale
-    simp only [bind_ok_iff, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
-    obtain ⟨set, setOk, rfl⟩ := rest
-    exact .inl ⟨stale, set, setOk, rfl⟩
-  · rename_i fresh
-    simp only [bind_ok_iff, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
-    obtain ⟨current, currentOk, later, laterOk, rfl⟩ := rest
-    refine .inr ⟨fresh, fun v => ?_⟩
-    rw [List.mem_eraseDups, (List.mergeSort_perm _ _).mem_iff, List.mem_append,
-      getActiveValidatorIndicesChecked_ok currentOk, getActiveValidatorIndicesChecked_ok laterOk]
-
 /-- A member of a voter list whose validator is in the registry and unslashed is counted. -/
 private theorem mem_unslashedBalancesOf_of_mem {state : BeaconState preset fork}
     {indices : List ValidatorIndex} {v : ValidatorIndex} {validator : Validator}

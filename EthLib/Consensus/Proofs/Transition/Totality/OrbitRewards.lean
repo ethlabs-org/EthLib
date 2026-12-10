@@ -211,6 +211,66 @@ theorem getFlagIndexDeltas_le_of_within {config : Config} (pq : .pq ≤ fork)
   getFlagIndexDeltas_le_of_within_at pq positive within wellFormed held previousHeld ratio computed
     j inside (baseLe (by rw [toNat_toUInt64_of_lt within inside]; exact inside))
 
+/-- Each measured flag of the previous epoch weighs at most the current active set. -/
+def MeasuredParticipationLeActive (state : BeaconState preset fork) (altair : .altair ≤ fork) : Prop :=
+  ∀ (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) {indices : List ValidatorIndex} {p n : Gwei},
+    getUnslashedParticipatingIndices state altair flag.val.toUInt64 (getPreviousEpoch state) = .ok indices →
+    getTotalBalance state indices = .ok p → getTotalActiveBalance state = .ok n → p ≤ n
+
+/-- The measured balances of the epoch head witness the bound on successful reads. -/
+theorem MeasuredParticipationLeActive.of_reads {state : BeaconState preset fork} {altair : .altair ≤ fork}
+    {n : Gwei} (active : getTotalActiveBalance state = .ok n)
+    {p : Fin PARTICIPATION_FLAG_WEIGHTS.length → Gwei}
+    (weighed : ∀ flag, ∃ indices,
+      getUnslashedParticipatingIndices state altair flag.val.toUInt64 (getPreviousEpoch state) = .ok indices ∧
+      getTotalBalance state indices = .ok (p flag)) (kept : ∀ flag, p flag ≤ n) :
+    MeasuredParticipationLeActive state altair := by
+  intro flag indices balance total listed amount totalOk
+  obtain ⟨_, same, weighs⟩ := weighed flag
+  cases Except.ok.inj (same.symm.trans listed)
+  cases Except.ok.inj (weighs.symm.trans amount)
+  cases Except.ok.inj (active.symm.trans totalOk)
+  exact kept flag
+
+/-- Altair `get_flag_index_deltas`: a share of at most one cannot raise a weighted base reward. -/
+theorem getFlagIndexDeltas_le_of_measured {config : Config} {state : BeaconState preset fork}
+    {altair : .altair ≤ fork} (within : state.RegistryWithinLimit)
+    (measured : MeasuredParticipationLeActive state altair) {bound : Nat}
+    (baseLe : ∀ {baseTotal base : Gwei} {index : ValidatorIndex},
+      index.toNat < state.validators.data.size → getBaseRewardTotal config state = .ok baseTotal →
+      getBaseReward state baseTotal index = .ok base → base.toNat ≤ bound)
+    {flag : Fin PARTICIPATION_FLAG_WEIGHTS.length} {rewards penalties : Array Gwei}
+    (computed : getFlagIndexDeltas config state altair flag = .ok (rewards, penalties))
+    (j : Nat) (inside : j < state.validators.data.size) :
+    (rewards.getD j 0).toNat * WEIGHT_DENOMINATOR.toNat ≤ bound * PARTICIPATION_FLAG_WEIGHTS[flag].toNat ∧
+    (penalties.getD j 0).toNat * WEIGHT_DENOMINATOR.toNat ≤ bound * PARTICIPATION_FLAG_WEIGHTS[flag].toNat := by
+  obtain ⟨indices, p, n, _, listed, weighed, active, based, entries⟩ :=
+    getFlagIndexDeltas_getD within.indexable computed
+  obtain ⟨eligible, _, no, yes⟩ := entries j inside
+  cases eligible
+  · obtain ⟨hr, hp⟩ := no rfl
+    simp [hr, hp]
+  obtain ⟨base, baseOk, present, absent⟩ := yes rfl
+  have weighted := Nat.mul_le_mul_right PARTICIPATION_FLAG_WEIGHTS[flag].toNat
+    (baseLe (by rwa [toNat_toUInt64_of_lt within inside]) based baseOk)
+  by_cases mem : j.toUInt64 ∈ indices
+  · obtain ⟨_, _, hr, hp⟩ := present mem
+    rw [hr, hp]
+    refine ⟨?_, by simp⟩
+    split
+    · simp
+    · rw [← Nat.div_div_eq_div_mul]
+      refine (Nat.div_mul_le_self _ _).trans (Nat.div_le_of_le_mul ?_)
+      rw [Nat.mul_comm (n.toNat / _)]
+      exact Nat.mul_le_mul weighted (Nat.div_le_div_right (UInt64.le_iff_toNat_le.mp
+        (measured flag listed weighed active)))
+  · obtain ⟨hr, hp⟩ := absent mem
+    rw [hr, hp]
+    refine ⟨by simp, ?_⟩
+    split
+    · simp
+    · exact (Nat.div_mul_le_self _ _).trans weighted
+
 /-! ## The scaling of one flag -/
 
 /-- One step of the flag deltas keeps the number of rewards and of penalties. -/
@@ -337,19 +397,19 @@ theorem scaleOrbitDeltas_flag_ok {state : BeaconState preset fork} (pq : .pq ≤
     Array.getElem?_eq_getElem (sizes.2 ▸ lt)]
   exact ⟨fit_of_lt (by omega) count, fit_of_lt (by omega) count⟩
 
-/-- A scaled entry times 64 is at most the raw bound off the orbit, or `9 * bw * scale` on it.
+/-- A scaled entry times 64 is at most the raw bound off the orbit, or `bw * scale` on it.
 
-The raw entry times 64 must be at most both `9 * bw` and that bound. -/
+The raw entry times 64 must be at most both `bw` and that bound. -/
 theorem scaledAt_getD_le {state : BeaconState preset fork} {pq : .pq ≤ fork} {scale : Nat}
     (fit : OrbitScaleFit state pq scale) {set : AttestingSet preset}
     (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
     {deltas : Array Gwei} {j bw low : Nat} (lt : j < deltas.size)
-    (ratio : (deltas.getD j 0).toNat * 64 ≤ 9 * bw)
+    (raw : (deltas.getD j 0).toNat * 64 ≤ bw)
     (bounded : (deltas.getD j 0).toNat * 64 ≤ low) (small : (deltas.getD j 0).toNat < 2 ^ 38) :
-    ((set.scaledAt deltas).getD j 0).toNat * 64 ≤ max low (9 * bw * scale) := by
+    ((set.scaledAt deltas).getD j 0).toNat * 64 ≤ max low (bw * scale) := by
   obtain ⟨size, count, scaled⟩ := fit set read
   simp only [AttestingSet.scaledAt, Array.getD_eq_getD_getElem?, Array.getElem?_mapIdx,
-    Array.getElem?_eq_getElem lt, Option.map_some, Option.getD_some] at ratio bounded small ⊢
+    Array.getElem?_eq_getElem lt, Option.map_some, Option.getD_some] at raw bounded small ⊢
   split
   · rename_i member
     have positive : 0 < set.orbit.data.size := by
@@ -357,9 +417,9 @@ theorem scaledAt_getD_le {state : BeaconState preset fork} {pq : .pq ≤ fork} {
       exact Array.size_pos_of_mem (Array.mem_toList_iff.mp inOrbit)
     rw [AttestingSet.toNat_scaled (fit_of_lt small count)]
     refine Nat.le_trans ?_ (Nat.le_max_right _ _)
-    -- `d * C / K * 64 ≤ d * 64 * C / K ≤ 9 * bw * C / K ≤ 9 * bw * scale`.
+    -- `d * C / K * 64 ≤ d * 64 * C / K ≤ bw * C / K ≤ bw * scale`.
     have step : deltas[j].toNat * set.orbitCandidateCount.toNat / set.orbit.data.size * 64 ≤
-        9 * bw * set.orbitCandidateCount.toNat / set.orbit.data.size := by
+        bw * set.orbitCandidateCount.toNat / set.orbit.data.size := by
       rw [Nat.le_div_iff_mul_le positive]
       have := Nat.div_mul_le_self (deltas[j].toNat * set.orbitCandidateCount.toNat)
         set.orbit.data.size
@@ -367,11 +427,11 @@ theorem scaledAt_getD_le {state : BeaconState preset fork} {pq : .pq ≤ fork} {
               set.orbit.data.size * 64 := by ring
         _ ≤ deltas[j].toNat * set.orbitCandidateCount.toNat * 64 := Nat.mul_le_mul_right _ this
         _ = deltas[j].toNat * 64 * set.orbitCandidateCount.toNat := by ring
-        _ ≤ 9 * bw * set.orbitCandidateCount.toNat := Nat.mul_le_mul_right _ ratio
+        _ ≤ bw * set.orbitCandidateCount.toNat := Nat.mul_le_mul_right _ raw
     refine step.trans ((Nat.div_le_iff_le_mul_add_pred positive).mpr ?_)
-    calc 9 * bw * set.orbitCandidateCount.toNat ≤ 9 * bw * (scale * set.orbit.data.size) :=
+    calc bw * set.orbitCandidateCount.toNat ≤ bw * (scale * set.orbit.data.size) :=
           Nat.mul_le_mul_left _ scaled
-      _ = set.orbit.data.size * (9 * bw * scale) := by ring
+      _ = set.orbit.data.size * (bw * scale) := by ring
       _ ≤ _ := Nat.le_add_right _ _
   · exact Nat.le_trans bounded (Nat.le_max_left _ _)
 
@@ -563,7 +623,7 @@ theorem processRewardsAndPenalties_measure_le_pq_scaled {config : Config} {fork 
           (getPreviousEpoch state) = .ok indices ∧
         getTotalBalance state indices = .ok (participatingBalance flagIndex))
     -- The candidates are at most `scale` per orbit seat.
-    {scale : Nat} (scaleFit : OrbitScaleFitAt state pq (getPreviousEpoch state) scale)
+    {scale : Nat} (scaleFit : set.orbitCandidateCount.toNat ≤ scale * set.orbit.data.size)
     -- The raw rewards of a flag at the orbit sum to at most `o`.
     {o : Fin PARTICIPATION_FLAG_WEIGHTS.length → Nat}
     (orbitBounded : ∀ flagIndex (d : Array Gwei × Array Gwei),
@@ -623,7 +683,7 @@ theorem processRewardsAndPenalties_measure_le_pq_scaled {config : Config} {fork 
       have split := sum_scaledAt_le set (deltas := rewards) nodup inside
       have orbitSum := scaleOrbitDeltas_sum_le_scale (rewards := rewards) (scale := scale)
         (fun i member => sizes.1 ▸ inside i member)
-        (fun i member => (conv i member).2.2.1) (scaleFit set read).2.2
+        (fun i member => (conv i member).2.2.1) scaleFit
       have raw : (set.orbit.data.toList.map fun i => (rewards[i.toNat]!).toNat).sum ≤
           o flagIndex := by
         refine Nat.le_trans (Nat.le_of_eq (congrArg List.sum (List.map_congr_left

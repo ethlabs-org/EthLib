@@ -396,17 +396,15 @@ private theorem supply_le_of_tail {config : Config} {checks : SignatureChecks}
 
 /-- From PQ, a bound on the orbit's scaled flag rewards of one epoch (r659).
 
-Per flag the orbit adds at most `C * ⌊9 * b * w / 64⌋`, for `C ≤ count` and base rewards `≤ bound`.
+Per flag the orbit adds at most `C * ⌊b * w / 64⌋`, for `C ≤ count` and base rewards `≤ bound`.
 
 The weights add up to 54. -/
 def orbitIssuance (count bound : Nat) : Nat :=
-  count * (9 * bound * 54 / 64)
+  count * (bound * 54 / 64)
 
 /-- From PQ, what the orbit's issuance bound needs on the state that the rewards read (r659).
 
-`wellFormed`, `held` and `previousHeld` are run invariants (L7); the orbit's Nodup rests on L8's M5.
-
-`ratio`, `PrevSetStakeWithin` of r589, is the only scenario assumption; it gives the factor 9.
+The rewards pass reads the previous set and bounds participating stake by the active balance.
 
 `counted` follows from the registry bound and `baseLe` from the cap law and a floor on the total.
 -/
@@ -414,11 +412,6 @@ structure OrbitHeadFit (config : Config) (s : BeaconState preset fork) (pq : .pq
     (count bound : Nat) : Prop where
   /-- The attesting sets are well formed. -/
   wellFormed : AttestingSetsWellFormed s
-  /-- The sets of the current and the previous epoch are held. -/
-  held : AttestingSetHeld s (getCurrentEpoch s)
-  previousHeld : AttestingSetHeld s (getPreviousEpoch s)
-  /-- The stake ratio of the attesting sets. -/
-  ratio : PrevSetStakeWithin s pq
   /-- The previous set's candidates are at most `count`. -/
   counted : ∀ set : AttestingSet preset,
     getAttestingSet s pq (getPreviousEpoch s) = .ok set → set.orbitCandidateCount.toNat ≤ count
@@ -433,16 +426,16 @@ private theorem sum_weights_54 :
       PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat).sum = 54 := by
   decide
 
-/-- The flags' bounds `⌊9 * b * w / 64⌋` add up to at most `⌊9 * b * 54 / 64⌋`. -/
+/-- The flags' bounds `⌊b * w / 64⌋` add up to at most `⌊b * 54 / 64⌋`. -/
 private theorem sum_orbit_flag_le (bound : Nat) :
     ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map fun flagIndex =>
-      9 * (bound * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat) / 64).sum ≤
-      9 * bound * 54 / 64 := by
+      (bound * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat) / 64).sum ≤
+      bound * 54 / 64 := by
   have weights : ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map fun flagIndex =>
       PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat) = [14, 26, 14] := by decide
   have shape : ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map fun flagIndex =>
-      9 * (bound * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat) / 64) =
-      ([14, 26, 14].map fun w => 9 * (bound * w) / 64) := by
+      (bound * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat) / 64) =
+      ([14, 26, 14].map fun w => (bound * w) / 64) := by
     rw [← weights, List.map_map]
     rfl
   rw [shape]
@@ -561,6 +554,15 @@ theorem measure_le_of_head_of_lt {config : Config} {checks : SignatureChecks}
       ((field _ fun _ => rfl).trans kept1.2)
   omega
 
+private theorem previousSet_of_weighed (pq : .pq ≤ fork) {altair : .altair ≤ fork}
+    {flag : UInt64} {indices : List ValidatorIndex}
+    (listed : getUnslashedParticipatingIndices state altair flag (getPreviousEpoch state) = .ok indices) :
+    ∃ set, getAttestingSet state pq (getPreviousEpoch state) = .ok set := by
+  cases h : getAttestingSet state pq (getPreviousEpoch state) with
+  | ok set => exact ⟨set, rfl⟩
+  | error _ => simp [getUnslashedParticipatingIndices, getActiveValidatorIndicesChecked, pq, h,
+      bind, Except.bind] at listed
+
 /-- From PQ, the head of the epoch raises a measure by at most the issuance and the orbit (r659).
 -/
 private theorem measure_le_of_head_pq {config : Config} {checks : SignatureChecks}
@@ -626,21 +628,18 @@ private theorem measure_le_of_head_pq {config : Config} {checks : SignatureCheck
     unfold BeaconState.RegistryWithinLimit
     rw [validatorsS]
     exact within
-  have positive : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0 := fun zero => by
-    rw [zero] at increment
-    simp at increment
-  obtain ⟨set, read⟩ := fitS.previousHeld pq
-  -- Each raw flag reward is at most `⌊9 * b * w / 64⌋`, under the stake ratio.
+  have weighedS (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) := weighed flag
+  simp_rw [← totalSame, ← previousSame, ← indicesSame] at weighedS
+  obtain ⟨set, read⟩ := previousSet_of_weighed pq (weighedS ⟨0, by decide⟩).choose_spec.1
+  -- The flag's participating increments do not exceed the active increments.
   have bounded : ∀ flagIndex (d : Array Gwei × Array Gwei),
       getFlagIndexDeltas config scored altair flagIndex = .ok d →
       ∀ j < scored.validators.data.size,
-        (d.1.getD j 0).toNat ≤ 9 * (bound * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat) / 64 := by
+        (d.1.getD j 0).toNat ≤ (bound * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat) / 64 := by
     rintro flagIndex ⟨rewards, penalties⟩ computed j lt
-    have deltas := getFlagIndexDeltas_le_of_within pq positive withinS fitS.wellFormed fitS.held
-      fitS.previousHeld fitS.ratio fitS.baseLe computed j lt
-    have denominator : WEIGHT_DENOMINATOR.toNat = 64 := by decide
-    rw [denominator] at deltas
-    exact (Nat.le_div_iff_mul_le (by decide)).mpr deltas.1
+    have measured := MeasuredParticipationLeActive.of_reads (activeSame.trans active) weighedS kept
+    exact (Nat.le_div_iff_mul_le (by decide : 0 < 64)).mpr
+      (getFlagIndexDeltas_le_of_measured withinS measured fitS.baseLe computed j lt).1
   have rise := processRewardsAndPenalties_measure_le_pq raise altair pq withinS.indexable
     fitS.wellFormed read rewardedEq (activeSame.trans active) per
     (fun flagIndex => by
@@ -667,11 +666,11 @@ private theorem measure_le_of_head_pq {config : Config} {checks : SignatureCheck
       Nat.div_le_div_right (UInt64.le_iff_toNat_le.mp (kept flagIndex))
     rw [Nat.pow_two, Nat.mul_assoc]
     exact Nat.mul_le_mul_left _ (Nat.mul_le_mul_left _ (Nat.mul_le_mul share share))
-  -- The orbit adds at most `count * ⌊9 * b * 54 / 64⌋`, times 64 per active increment.
+  -- The orbit adds at most `count * ⌊b * 54 / 64⌋`, times 64 per active increment.
   have orbitSum : ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map fun flagIndex =>
       total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * 64 *
         (set.orbitCandidateCount.toNat *
-          (9 * (bound * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat) / 64))).sum ≤
+          ((bound * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat) / 64))).sum ≤
       total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * 64 * orbitIssuance count bound := by
     rw [sum_map_mul_left, sum_map_mul_left]
     exact Nat.mul_le_mul_left _ (Nat.mul_le_mul (fitS.counted set read) (sum_orbit_flag_le bound))
@@ -702,35 +701,24 @@ private theorem measure_le_of_head_pq {config : Config} {checks : SignatureCheck
 of the total (r955).
 
 Let `r = isqrt total`, with the total at most the budget or one increment.
-
-Each orbit member's raw flag reward is at most `9 * b_j * w / 64`, under the stake ratio.
-
-Its base reward `b_j` is its whole increments times `INC * BRF / r`.
-
-The previous orbit's effective balances sum to at most five times the current set's stake, which
-is at most the total, and `total <= r * (r + 2)`.
-
-So the raw orbit rewards of a flag sum to at most `9 * (5 * BRF * (r + 2) * w) / 64`.
-
+The raw orbit sum is at most the whole registry sum because the indices are distinct.
 The scaling multiplies them by at most `scale`, and the weights add up to 54. -/
 def orbitIssuanceRoot (preset : Preset) (scale budget : Nat) : Nat :=
-  scale * (9 * (5 * preset.BASE_REWARD_FACTOR.toNat *
-    ((max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget).sqrt + 2)) * 54 / 64)
+  scale * preset.epochIssuance (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget)
 
-/-- On mainnet at a budget of 2^57 Gwei, the root bound is `scale * 2430 * 379625064` Gwei per
-epoch, about `9.22 * 10^11` per unit of scale. -/
+/-- Mainnet issuance at a budget of 2^57 Gwei, per unit of orbit scale. -/
 theorem orbitIssuanceRoot_mainnet (scale : Nat) :
-    orbitIssuanceRoot Preset.mainnet scale (2 ^ 57) = scale * 922488905520 := by
+    orbitIssuanceRoot Preset.mainnet scale (2 ^ 57) = scale * 20499753456 := by
   have root : (max Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat (2 ^ 57)).sqrt = 379625062 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   have factor : Preset.mainnet.BASE_REWARD_FACTOR.toNat = 64 := by decide
-  rw [orbitIssuanceRoot, root, factor]
+  rw [orbitIssuanceRoot, Preset.epochIssuance, root, factor]
 
-/-- On mainnet, with `C / K` at most 1514, 6500 epochs of the root bound fit with the budget below
+/-- On mainnet, with `C / K` at most 68137, 6500 epochs of the root bound fit with the budget below
 2^63.
 
-Today's ratio is about 516 (r924), which gives about `4.76 * 10^14` Gwei per epoch. -/
-theorem orbitIssuanceRoot_mainnet_epochs {scale : Nat} (small : scale ≤ 1514) :
+Today's ratio is about 516 (r924), which gives about `1.06 * 10^13` Gwei per epoch. -/
+theorem orbitIssuanceRoot_mainnet_epochs {scale : Nat} (small : scale ≤ 68137) :
     2 ^ 57 + 6500 * orbitIssuanceRoot Preset.mainnet scale (2 ^ 57) < 2 ^ 63 := by
   rw [orbitIssuanceRoot_mainnet]
   omega
@@ -738,145 +726,18 @@ theorem orbitIssuanceRoot_mainnet_epochs {scale : Nat} (small : scale ≤ 1514) 
 /-- From PQ, what the root form of the orbit's issuance bound needs on the state that the rewards
 read (r955).
 
-`ratio` is the scenario assumption of `OrbitHeadFit`, and `scaleFit` bounds `C / K` by `scale`.
+`scaleFit` bounds the orbit candidate count by `scale` times its seat count.
 
 The budget bounds the sum of the effective balances, so it bounds the total. -/
 structure OrbitHeadFitRoot (s : BeaconState preset fork) (pq : .pq ≤ fork) (scale budget : Nat) :
     Prop where
   /-- The attesting sets are well formed. -/
   wellFormed : AttestingSetsWellFormed s
-  /-- The sets of the current and the previous epoch are held. -/
-  held : AttestingSetHeld s (getCurrentEpoch s)
-  previousHeld : AttestingSetHeld s (getPreviousEpoch s)
-  /-- The stake ratio of the attesting sets. -/
-  ratio : PrevSetStakeWithin s pq
   /-- The previous set's candidates are at most `scale` per orbit seat. -/
-  scaleFit : OrbitScaleFit s pq scale
-  /-- The effective balances sum to at most the budget, which fits 64 bits. -/
+  scaleFit : ∀ set, getAttestingSet s pq (getPreviousEpoch s) = .ok set →
+    set.orbitCandidateCount.toNat ≤ scale * set.orbit.data.size
+  /-- The effective balances sum to at most the budget. -/
   summed : effectiveBalanceSum s ≤ budget
-  budgetLt : budget < 2 ^ 64
-
-/-- From PQ, the raw rewards of a flag at the previous orbit sum to at most
-`9 * (5 * BRF * (isqrt (max INC budget) + 2) * w) / 64`. -/
-private theorem orbitRewards_le_root {config : Config} (pq : .pq ≤ fork)
-    {altair : .altair ≤ fork} {s : BeaconState preset fork}
-    (positive : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0) (within : s.RegistryWithinLimit)
-    {scale budget : Nat} (fit : OrbitHeadFitRoot s pq scale budget) {set : AttestingSet preset}
-    (read : getAttestingSet s pq (getPreviousEpoch s) = .ok set)
-    {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length} {d : Array Gwei × Array Gwei}
-    (computed : getFlagIndexDeltas config s altair flagIndex = .ok d) :
-    (set.orbit.data.toList.map fun i => (d.1.getD i.toNat 0).toNat).sum ≤
-      9 * (5 * preset.BASE_REWARD_FACTOR.toNat *
-        ((max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget).sqrt + 2) *
-          PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat) / 64 := by
-  obtain ⟨rewards, penalties⟩ := d
-  have incPos : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
-    Nat.pos_of_ne_zero fun zero => positive (UInt64.toNat_inj.mp (by simpa using zero))
-  obtain ⟨participating, participatingBalance, total, baseTotal, -, -, totalOk, baseTotalOk,
-    -⟩ := getFlagIndexDeltas_getD within.indexable computed
-  set inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-  set factor := preset.BASE_REWARD_FACTOR.toNat
-  set w := PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat
-  -- The base reward reads a total of at least one increment and at most the budget.
-  have totalLe := le_getBaseRewardTotal fit.wellFormed.active totalOk baseTotalOk
-  have lowTotal := UInt64.le_iff_toNat_le.mp (le_getTotalBalance (getTotalActiveBalance_ok totalOk))
-  have high := getBaseRewardTotal_le_budget within fit.summed fit.budgetLt baseTotalOk
-  set B := baseTotal.toNat
-  have below : B < (B.sqrt + 1) * (B.sqrt + 1) := Nat.lt_succ_sqrt B
-  set r := B.sqrt
-  have rootPos : 0 < r := Nat.sqrt_pos.mpr (by omega)
-  have rootHigh : r ≤ (max inc budget).sqrt := Nat.sqrt_le_sqrt high
-  have square : (r + 1) * (r + 1) = r * (r + 2) + 1 := by
-    simp only [Nat.add_mul, Nat.mul_add, Nat.mul_one, Nat.one_mul]
-    omega
-  set p := inc * factor / r
-  have perRoot : p * r ≤ inc * factor := Nat.div_mul_le_self _ _
-  obtain ⟨nodup, inside⟩ := fit.wellFormed.orbit pq read
-  -- Each orbit member's raw reward times `64 * inc` is at most `9 * w * p` times its balance.
-  have each : ∀ i ∈ set.orbit.data.toList, (rewards.getD i.toNat 0).toNat * 64 * inc ≤
-      9 * w * p * (effectiveBalanceOf s i).toNat := by
-    intro i member
-    have lt := inside i (Array.mem_toList_iff.mp member)
-    have found := Array.getElem?_eq_getElem lt
-    have bounds := getFlagIndexDeltas_le_of_within_at pq positive within fit.wellFormed fit.held
-      fit.previousHeld fit.ratio computed i.toNat lt
-      (bound := s.validators.data[i.toNat].effectiveBalance.toNat / inc * p)
-      fun {baseTotal' base} baseTotalOk' based => by
-        obtain rfl : baseTotal' = baseTotal := Except.ok.inj (baseTotalOk'.symm.trans baseTotalOk)
-        exact toNat_getBaseReward_le altair based
-          (by rw [toNat_toUInt64_of_lt within lt]; exact found)
-    have denominator : WEIGHT_DENOMINATOR.toNat = 64 := by decide
-    rw [denominator] at bounds
-    have balance : (effectiveBalanceOf s i).toNat = s.validators.data[i.toNat].effectiveBalance.toNat := by
-      simp only [effectiveBalanceOf, found, Option.map_some, Option.getD_some]
-    rw [balance]
-    set e := s.validators.data[i.toNat].effectiveBalance.toNat
-    have whole : e / inc * p * inc ≤ e * p := by
-      rw [Nat.mul_right_comm]
-      exact Nat.mul_le_mul_right _ (Nat.div_mul_le_self _ _)
-    calc (rewards.getD i.toNat 0).toNat * 64 * inc ≤ 9 * (e / inc * p * w) * inc :=
-          Nat.mul_le_mul_right _ bounds.1
-      _ = 9 * w * (e / inc * p * inc) := by ring
-      _ ≤ 9 * w * (e * p) := Nat.mul_le_mul_left _ whole
-      _ = 9 * w * p * e := by ring
-  have summedEach := EthLib.Base.sum_map_le_sum_map each
-  rw [EthLib.Base.sum_map_mul_right, EthLib.Base.sum_map_mul_right,
-    EthLib.Base.sum_map_mul_left] at summedEach
-  -- The previous orbit's balances are at most five times the current set's stake.
-  obtain ⟨current, currentOk⟩ := fit.held pq
-  have orbitStake : (set.orbit.data.toList.map fun i => (effectiveBalanceOf s i).toNat).sum ≤
-      set.stake s := by
-    unfold AttestingSet.stake
-    rw [List.map_append, List.sum_append]
-    exact Nat.le_add_left _ _
-  have ratio := fit.ratio set current read currentOk
-  -- The current set's stake is the active balance, which is at most the total.
-  have members : getActiveValidatorIndices s (getCurrentEpoch s) = current.members := by
-    simp only [getActiveValidatorIndices, pq, ↓reduceDIte, currentOk]
-  have stakeLe : current.stake s ≤ B := by
-    rw [AttestingSet.stake_eq_sumMarked s (fit.wellFormed.nodup pq _ current currentOk)
-      (fit.wellFormed.inRange pq _ current currentOk)]
-    have activeOk := getTotalActiveBalance_ok totalOk
-    rw [members] at activeOk
-    obtain ⟨-, fits, value⟩ := getTotalBalance_ok_iff.mp activeOk
-    have : total.toNat ≥ sumMarked s.validators.data
-        (markIndices s.validators.data.size current.members) := by
-      rw [value, UInt64.max_def]
-      split
-      · rw [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt fits]
-      · rename_i h
-        rw [UInt64.le_iff_toNat_le, Nat.toUInt64_eq, UInt64.toNat_ofNat',
-          Nat.mod_eq_of_lt fits] at h
-        omega
-    omega
-  -- So the raw orbit rewards of the flag, times `64 * inc * r`, are at most
-  -- `45 * w * inc * factor * total`.
-  set S := (set.orbit.data.toList.map fun i => (rewards.getD i.toNat 0).toNat).sum
-  have scaled : S * 64 * inc * r ≤ 9 * w * (inc * factor) * (5 * B) := by
-    calc S * 64 * inc * r ≤ 9 * w * p * (5 * B) * r :=
-          Nat.mul_le_mul_right _ (summedEach.trans (Nat.mul_le_mul_left _ (by omega)))
-      _ = 9 * w * (p * r) * (5 * B) := by ring
-      _ ≤ 9 * w * (inc * factor) * (5 * B) :=
-          Nat.mul_le_mul_right _ (Nat.mul_le_mul_left _ perRoot)
-  -- Cancel `inc`, then use `total <= r * (r + 2)` and cancel `r`.
-  have cancelled : S * 64 * r ≤ 9 * w * factor * 5 * (r * (r + 2)) := by
-    have rearranged : S * 64 * r * inc ≤ 9 * w * factor * 5 * (r * (r + 2)) * inc := by
-      calc S * 64 * r * inc = S * 64 * inc * r := Nat.mul_right_comm _ _ _
-        _ ≤ 9 * w * (inc * factor) * (5 * B) := scaled
-        _ = 9 * w * factor * 5 * B * inc := by ring
-        _ ≤ 9 * w * factor * 5 * (r * (r + 2)) * inc :=
-            Nat.mul_le_mul_right _ (Nat.mul_le_mul_left _ (by omega))
-    exact Nat.le_of_mul_le_mul_right rearranged incPos
-  have perOne : S * 64 ≤ 9 * w * factor * 5 * (r + 2) := by
-    have : S * 64 * r ≤ 9 * w * factor * 5 * (r + 2) * r := by
-      calc S * 64 * r ≤ _ := cancelled
-        _ = 9 * w * factor * 5 * (r + 2) * r := by ring
-    exact Nat.le_of_mul_le_mul_right this rootPos
-  have widened : 9 * w * factor * 5 * (r + 2) ≤
-      9 * (5 * factor * ((max inc budget).sqrt + 2) * w) := by
-    calc 9 * w * factor * 5 * (r + 2) = 9 * (5 * factor * (r + 2) * w) := by ring
-      _ ≤ _ := Nat.mul_le_mul_left _ (Nat.mul_le_mul_right _ (Nat.mul_le_mul_left _ (by omega)))
-  exact (Nat.le_div_iff_mul_le (by decide)).mpr (perOne.trans widened)
 
 /-- From PQ, the head of the epoch raises a measure by at most the issuance and the root form of
 the orbit's bound (r955). -/
@@ -943,20 +804,48 @@ private theorem measure_le_of_head_pq_root {config : Config} {checks : Signature
     unfold BeaconState.RegistryWithinLimit
     rw [validatorsS]
     exact within
-  have positive : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0 := fun zero => by
-    rw [zero] at increment
-    simp at increment
-  obtain ⟨set, read⟩ := fitS.previousHeld pq
+  have weighedS (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) := weighed flag
+  simp_rw [← totalSame, ← previousSame, ← indicesSame] at weighedS
+  obtain ⟨set, read⟩ := previousSet_of_weighed pq (weighedS ⟨0, by decide⟩).choose_spec.1
+  have act := activeSame.trans active
+  obtain ⟨low, high⟩ := getTotalActiveBalance_bounds act
+  have upper := high.trans (max_le_max_left _ fitS.summed)
+  set N := total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+  have pos : 0 < N := Nat.div_pos low increment
+  set B := preset.BASE_REWARD_FACTOR.toNat * ((max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget).sqrt + 2)
+  have rate : N * perIncrement.toNat ≤ B := by
+    rw [perValue]
+    exact (div_mul_div_sqrt_le (increment.trans_le low) _).trans
+      (Nat.mul_le_mul_left _ (Nat.add_le_add_right (Nat.sqrt_le_sqrt upper) _))
   have rise := processRewardsAndPenalties_measure_le_pq_scaled raise altair pq withinS.indexable
-    fitS.wellFormed read rewardedEq (activeSame.trans active) per
-    (fun flagIndex => by
-      obtain ⟨indices, listed, weighs⟩ := weighed flagIndex
-      exact ⟨indices, by rw [indicesSame, previousSame]; exact listed,
-        by rw [totalSame]; exact weighs⟩)
-    fitS.scaleFit (o := fun flagIndex => 9 * (5 * preset.BASE_REWARD_FACTOR.toNat *
-      ((max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget).sqrt + 2) *
-        PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat) / 64)
-    fun _ _ computed => orbitRewards_le_root pq positive withinS fitS read computed
+    fitS.wellFormed read rewardedEq act per weighedS (fitS.scaleFit set read)
+    (o := fun flag => B * PARTICIPATION_FLAG_WEIGHTS[flag].toNat / 64) (by
+      rintro flag ⟨rewards, penalties⟩ computed
+      obtain ⟨indices, listed, weighs⟩ := weighedS flag
+      have all := getFlagIndexDeltas_rewards_le withinS.indexable fitS.wellFormed.active computed
+        listed weighs act per
+      obtain ⟨distinct, inside⟩ := fitS.wellFormed.orbit pq read
+      let O := set.orbit.data.toList.map (·.toNat)
+      have unique : O.Nodup := distinct.map_on fun _ _ _ _ h => UInt64.toNat_inj.mp h
+      have subset : O ⊆ List.range scored.validators.data.size := by
+        intro j m
+        obtain ⟨i, hi, rfl⟩ := List.mem_map.mp m
+        exact List.mem_range.mpr (inside i (Array.mem_toList_iff.mp hi))
+      obtain ⟨l, perm, sub⟩ := unique.subperm subset
+      let f := fun j : Nat => (rewards.getD j 0).toNat
+      have part : (O.map f).sum ≤ ((List.range scored.validators.data.size).map f).sum := by
+        rw [← (perm.map f).sum_eq]; exact (sub.map f).sum_le_sum fun _ _ => Nat.zero_le _
+      have share : (participatingBalance flag).toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ N :=
+        Nat.div_le_div_right (UInt64.le_iff_toNat_le.mp (kept flag))
+      set w := PARTICIPATION_FLAG_WEIGHTS[flag].toNat
+      have scaled : (O.map f).sum * 64 * N ≤ B * w * N := by
+        calc _ = (O.map f).sum * (N * WEIGHT_DENOMINATOR.toNat) := by change _ = _ * (N * 64); ring
+             _ ≤ _ := (Nat.mul_le_mul_right _ part).trans all
+             _ ≤ w * perIncrement.toNat * (N * N) := Nat.mul_le_mul_left _ (by rw [Nat.pow_two]; exact Nat.mul_le_mul share share)
+             _ = N * perIncrement.toNat * w * N := by ring
+             _ ≤ _ := Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ rate)
+      have bound := (Nat.le_div_iff_mul_le (by decide : 0 < 64)).mpr (Nat.le_of_mul_le_mul_right scaled pos)
+      simpa only [O, List.map_map, Function.comp_def, f] using bound)
   have denominator : WEIGHT_DENOMINATOR.toNat = 64 := by decide
   rw [denominator, List.sum_map_add] at rise
   have incrementsPositive : 0 < total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
@@ -976,13 +865,10 @@ private theorem measure_le_of_head_pq_root {config : Config} {checks : Signature
       Nat.div_le_div_right (UInt64.le_iff_toNat_le.mp (kept flagIndex))
     rw [Nat.pow_two, Nat.mul_assoc]
     exact Nat.mul_le_mul_left _ (Nat.mul_le_mul_left _ (Nat.mul_le_mul share share))
-  -- The orbit adds at most `scale * ⌊9 * (5 * BRF * (r + 2)) * 54 / 64⌋`, times 64 per active
-  -- increment.
+  -- The raw orbit is a subset of the registry; only its entries scale.
   have orbitSum : ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map fun flagIndex =>
       total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * 64 *
-        (scale * (9 * (5 * preset.BASE_REWARD_FACTOR.toNat *
-          ((max preset.EFFECTIVE_BALANCE_INCREMENT.toNat budget).sqrt + 2) *
-            PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat) / 64))).sum ≤
+        (scale * (B * PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat / 64))).sum ≤
       total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * 64 *
         orbitIssuanceRoot preset scale budget := by
     rw [sum_map_mul_left, sum_map_mul_left]
