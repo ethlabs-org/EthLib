@@ -3430,7 +3430,7 @@ private theorem coverage_parent {fork : Fork} {start : BeaconState preset fork}
 
 /-- From Gloas, the events of a block replay run in order, from the state before the block.
 
-From PQ the block holds no sync aggregate, so it records no sync event (r1021/r1024). -/
+From PQ the block holds no sync aggregate, so it records no sync event. -/
 private theorem coverage_block_gloas {fork : Fork} {s : BeaconState preset fork}
     (gloas : .glamsterdam ≤ fork) (engine : ExecutionEngine preset fork)
     (block : BeaconBlock preset fork) {post : BalanceReplay preset fork}
@@ -3642,14 +3642,6 @@ private theorem step_balanceChain_any {x y : ForkedBeaconState preset}
         balanceChain_append (balanceChain_append cachedChain (coverage_epoch recordOk))
           (balanceChain_same balances)
 
-private theorem step_balanceChain {x y : ForkedBeaconState preset}
-    (step : Step config checks x y) (_early : y.fork < .glamsterdam)
-    {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
-    ∃ p first second, (step.balancePath = [x, y] ∧ p = x ∨ step.balancePath = [x, p, y]) ∧
-      events = first ++ second ∧ BalanceChain x p first ∧ BalanceChain p y second ∧
-      (step.balancePath = [x, p, y] → ∀ e ∈ second, e.source = .crossing) :=
-  step_balanceChain_any step replayed
-
 /-- A chain of events, in terms of its ends and of each pair of consecutive events. -/
 private theorem BalanceChain.plain :
     ∀ {x y : ForkedBeaconState preset} {events : List (BalanceEvent preset)},
@@ -3668,7 +3660,7 @@ private theorem BalanceChain.plain :
 
 /-- The events of a step in order, around the state at which effective balances update. -/
 theorem _root_.EthLib.Consensus.Step.balanceChain {x y : ForkedBeaconState preset}
-    (step : Step config checks x y) (early : y.fork < .glamsterdam)
+    (step : Step config checks x y) (_early : y.fork < .glamsterdam)
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
     -- The events of a block run from its start to its end.
     --
@@ -3686,7 +3678,7 @@ theorem _root_.EthLib.Consensus.Step.balanceChain {x y : ForkedBeaconState prese
       (∀ e ∈ second.getLast?, ∀ i, actualBalanceAt e.after i = actualBalanceAt y i) ∧
       second.IsChain (fun e e' => ∀ i, actualBalanceAt e.after i = actualBalanceAt e'.before i) ∧
       (step.balancePath = [x, p, y] → ∀ e ∈ second, e.source = .crossing) :=
-  let ⟨p, first, second, path, split, one, two, crossings⟩ := step_balanceChain step early replayed
+  let ⟨p, first, second, path, split, one, two, crossings⟩ := step_balanceChain_any step replayed
   ⟨p, first, second, path, split, one.plain.1, one.plain.2.1, one.plain.2.2.1,
     one.plain.2.2.2, two.plain.1, two.plain.2.1, two.plain.2.2.1, two.plain.2.2.2, crossings⟩
 
@@ -3706,14 +3698,6 @@ private theorem coverage_step_any {x y : ForkedBeaconState preset}
   · have both := Nat.add_le_add (one.coverage debit i) (two.coverage debit i)
     cases debit <;> simpa [coveragePath, pathCredits, pathDebits, coverageDelta] using both
 
-/-- The events of a replay cover the balance changes from its start. -/
-private theorem coverage_step {x y : ForkedBeaconState preset} (step : Step config checks x y)
-    (_early : y.fork < .glamsterdam) {events : List (BalanceEvent preset)}
-    (replayed : step.balanceEvents = .ok events) :
-    ∀ debit i, coveragePath debit i step.balancePath ≤
-      (events.map fun e => coverageDelta debit e.before e.after i).sum :=
-  coverage_step_any step replayed
-
 private theorem coverage_path_append (debit : Bool) (i : Nat)
     (a b : List (ForkedBeaconState preset)) (x : ForkedBeaconState preset) :
     coveragePath debit i (a ++ x :: b) =
@@ -3726,42 +3710,6 @@ private theorem coverage_path_append (debit : Bool) (i : Nat)
       cases rest with
       | nil => simp [pathCredits, pathDebits]
       | cons second rest => simpa [pathCredits, pathDebits, Nat.add_assoc] using ih
-
-theorem coverage_run {x y : ForkedBeaconState preset} (run : Run config checks x y)
-    (early : y.fork < .glamsterdam) (high : Nat)
-    (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
-    {events : List (BalanceEvent preset)} (replayed : run.balanceEvents high = .ok events) :
-    ∀ debit i, coveragePath debit i run.balancePath ≤
-      (events.map fun e => coverageDelta debit e.before e.after i).sum := by
-  induction run generalizing events with
-  | nil =>
-    cases replayed
-    intro debit i
-    cases debit <;> simp [coveragePath, Run.balancePath, pathCredits, pathDebits]
-  | @snoc middle last pre step ih =>
-    have selected := (UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le).trans endEpoch
-    simp only [Run.balanceEvents, bind_ok_iff] at replayed
-    obtain ⟨prior, priorOk, rest⟩ := replayed
-    simp only [selected, ↓reduceIte, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
-    obtain ⟨added, addedOk, rfl⟩ := rest
-    have priorCover := ih (Nat.lt_of_le_of_lt step.chainStep.fork_le early) selected priorOk
-    have addedCover := coverage_step step early addedOk
-    obtain ⟨initialPath, prefixEq⟩ := Run.balancePath_last pre
-    have stepStarts : ∃ rest, step.balancePath = middle :: rest :=
-      List.head?_eq_some_iff.mp (Step.balancePath_ends step).1
-    obtain ⟨suffix, suffixEq⟩ := stepStarts
-    intro debit i
-    have splitPath : coveragePath debit i (pre.snoc step).balancePath =
-        coveragePath debit i pre.balancePath + coveragePath debit i step.balancePath := by
-      rw [Run.balancePath, suffixEq, coverage_path_append]
-      congr 1
-      rw [prefixEq]
-      rw [List.append_assoc]
-      change coveragePath debit i (initialPath ++ middle :: [middle]) = _
-      rw [coverage_path_append]
-      cases debit <;> simp [coveragePath, pathCredits, pathDebits]
-    rw [splitPath, List.map_append, List.sum_append]
-    exact Nat.add_le_add (priorCover debit i) (addedCover debit i)
 
 /-- The events of a run cover, per validator, each credit and each debit along its path.
 
@@ -3802,6 +3750,14 @@ theorem coverage_run_any_fork {x y : ForkedBeaconState preset} (run : Run config
       cases debit <;> simp [coveragePath, pathCredits, pathDebits]
     rw [splitPath, List.map_append, List.sum_append]
     exact Nat.add_le_add (priorCover debit i) (addedCover debit i)
+
+theorem coverage_run {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    (_early : y.fork < .glamsterdam) (high : Nat)
+    (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)} (replayed : run.balanceEvents high = .ok events) :
+    ∀ debit i, coveragePath debit i run.balancePath ≤
+      (events.map fun e => coverageDelta debit e.before e.after i).sum :=
+  coverage_run_any_fork run high endEpoch replayed
 
 /-- The largest fall of a balance below its start, over the prefixes of a list of events.
 
@@ -3900,7 +3856,7 @@ private theorem run_balanceChain_prefixes {x y : ForkedBeaconState preset}
     obtain ⟨added, addedOk, rfl⟩ := rest
     obtain ⟨whole, prefixes⟩ := ih (Nat.lt_of_le_of_lt step.chainStep.fork_le early) selected
       priorOk
-    obtain ⟨p, first, second, path, rfl, one, two, _⟩ := step_balanceChain step early addedOk
+    obtain ⟨p, first, second, path, rfl, one, two, _⟩ := step_balanceChain_any step addedOk
     have toMid := balanceChain_append whole one
     refine ⟨by simpa only [List.append_assoc] using balanceChain_append toMid two, ?_⟩
     intro q member
