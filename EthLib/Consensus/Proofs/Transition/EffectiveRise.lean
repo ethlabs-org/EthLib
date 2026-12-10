@@ -1368,8 +1368,8 @@ theorem effectiveRise_le
     intro i inside
     have insideJ : i < justified.validators.data.size := by
       rw [Jvalidators]; exact Nat.lt_of_lt_of_le inside growsZ
-    have bound := (processRewardsAndPenalties_balance_le_of_inactivityUpdates altair
-      withinJ scoredOk rewardedOk i insideJ (base := base i)
+    have bound := (processRewardsAndPenalties_balance_le_of_inactivityUpdates_of_lt_pq altair
+      earlyF withinJ scoredOk rewardedOk i insideJ (base := base i)
       (baseRead i inside)).1
     dsimp only at bound
     rw [totalJ, numJ, balJ] at bound
