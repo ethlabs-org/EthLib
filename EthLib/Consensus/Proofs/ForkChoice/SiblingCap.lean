@@ -148,6 +148,20 @@ private theorem stake_le_of_active_of_reads {head : Root} {state : BeaconState p
     intro v member
     exact ⟨reads (fun _ => whole) v member, counted v member⟩
 
+/-- A range without a whole epoch, from the slot after a parent to the slot before now, puts the
+current slot at most one epoch after the parent.
+
+So a range without a whole epoch gives the epoch bound that the sibling caps take from PQ. -/
+theorem near_of_partialRange {parentSlot currentSlot firstSlot lastSlot : Slot}
+    (firstOk : addChecked parentSlot 1 = .ok firstSlot) (lastOk : subChecked currentSlot 1 = .ok lastSlot)
+    (partialRange : .pq ≤ fork → isFullValidatorSetCovered preset firstSlot lastSlot = .ok false) :
+    .pq ≤ fork → (computeEpochAtSlot preset currentSlot).toNat ≤
+      (computeEpochAtSlot preset parentSlot).toNat + 1 := fun pq =>
+  epochAtSlot_le_of_not_isFullValidatorSetCovered_of_addChecked firstOk (partialRange pq) (by
+    obtain ⟨-, value⟩ := subChecked_ok_iff.mp lastOk
+    simp only [UInt64.toNat_one] at value
+    omega)
+
 /-- A vote in the subtree of a child of a known parent is from a slot after the parent, before now.
 
 Those are the slots from the one after the parent to the one before the current slot. -/
@@ -207,8 +221,9 @@ private theorem mem_committees_of_voteOrigin {checks : SignatureChecks}
     (firstOk : addChecked parentBlock.slot 1 = .ok firstSlot)
     -- It ends before the current slot.
     (lastOk : subChecked currentSlot 1 = .ok lastSlot)
-    -- It holds no whole epoch.
-    (partialRange : isFullValidatorSetCovered preset firstSlot lastSlot = .ok false)
+    -- The current slot is at most one epoch after that block.
+    (currentNear : (computeEpochAtSlot preset currentSlot).toNat ≤
+      (computeEpochAtSlot preset parentBlock.slot).toNat + 1)
     -- The rule reads its committees in the state of the head.
     (participantsOk : store.getCommitteesBetweenSlots config head firstSlot lastSlot = .ok participants)
     (origin : store.VoteOrigin config v attestation)
@@ -236,10 +251,9 @@ private theorem mem_committees_of_voteOrigin {checks : SignatureChecks}
   have one : (1 : UInt64).toNat = 1 := rfl
   rw [one] at lastLe lastValue firstOk'
   rw [UInt64.le_iff_toNat_le] at low high headLe
-  have voteNear := epochAtSlot_le_of_not_isFullValidatorSetCovered_of_addChecked firstOk
-    partialRange (slot := attestation.data.slot) (by omega)
-  have currentNear := epochAtSlot_le_of_not_isFullValidatorSetCovered_of_addChecked firstOk
-    partialRange (slot := currentSlot) (by omega)
+  -- The vote is before the current slot, so at most one epoch after the parent too.
+  have voteNear := (epoch_le_of_slot_le (preset := preset) attestation.data.slot currentSlot
+    (by omega)).trans currentNear
   have parentVote : (computeEpochAtSlot preset parentBlock.slot).toNat ≤
       (computeEpochAtSlot preset attestation.data.slot).toNat := by
     simp only [computeEpochAtSlot, UInt64.toNat_div]
@@ -552,11 +566,13 @@ theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost
     --
     -- The model counts a supporter when it attests, and the store when it is such a voter.
     (cover : store.ForkChoiceVotersCover config state)
-    -- From PQ the range must hold no whole epoch.
+    -- From PQ the current slot must be at most one epoch after the parent.
     --
     -- The store then reads the committees of every slot, with no shortcut for a whole epoch, and a
     -- vote on another branch is drawn from a shuffle the two branches share only near the parent.
-    (partialRange : .pq ≤ fork → isFullValidatorSetCovered preset firstSlot lastSlot = .ok false) :
+    -- `near_of_partialRange` gives it from a range without a whole epoch.
+    (near : .pq ≤ fork → (computeEpochAtSlot preset currentSlot).toNat ≤
+      (computeEpochAtSlot preset parentBlock.slot).toNat + 1) :
     weight (voters state).insertNone (boostStake (balanceAt state) score)
         ((view lower nodes).withBoost boosted) (some root) +
       weight (voters state).insertNone (boostStake (balanceAt state) score)
@@ -614,15 +630,21 @@ theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost
   --
   -- That holds for a sibling off the chain of the head too.
   --
-  -- The range holds no whole epoch: from PQ by assumption, before PQ since the count read it.
-  have notWhole : isFullValidatorSetCovered preset firstSlot lastSlot = .ok false := by
+  -- The current slot is at most one epoch after the parent: from PQ by assumption, before PQ since
+  -- the count read a range without a whole epoch.
+  have currentNear : (computeEpochAtSlot preset currentSlot).toNat ≤
+      (computeEpochAtSlot preset parentBlock.slot).toNat + 1 := by
     by_cases pq : .pq ≤ fork
-    · exact partialRange pq
+    · exact near pq
     · have before : fork < .pq := Nat.lt_of_not_le pq
-      exact isFullValidatorSetCovered_eq_false before maximumOk (UInt64.le_trans low high)
-        (whole before)
+      exact epochAtSlot_le_of_not_isFullValidatorSetCovered_of_addChecked firstOk
+        (isFullValidatorSetCovered_eq_false before maximumOk (UInt64.le_trans low high)
+          (whole before)) (by
+          obtain ⟨-, value⟩ := subChecked_ok_iff.mp lastOk
+          simp only [UInt64.toNat_one] at value
+          omega)
   exact mem_committees_of_voteOrigin lower anchorSlot reached minLookahead maxLookahead
-    ring parentFound childFound childParent descends slotOk firstOk lastOk notWhole
+    ring parentFound childFound childParent descends slotOk firstOk lastOk currentNear
     participantsOk origin above window
 
 /-- Two children of a block and the rule's discount weigh at most its count, plus a boost score.
@@ -677,8 +699,9 @@ theorem Store.ForwardReachableWith.weight_add_weight_le_withBoost
     (window : .pq ≤ fork → RingWindow preset)
     -- From PQ the voters of fork choice must cover those that attest in the state (r684).
     (cover : store.ForkChoiceVotersCover config state)
-    -- From PQ the range of the count must hold no whole epoch.
-    (partialRange : .pq ≤ fork → isFullValidatorSetCovered preset firstSlot lastSlot = .ok false) :
+    -- From PQ the current slot must be at most one epoch after the parent.
+    (near : .pq ≤ fork → (computeEpochAtSlot preset currentSlot).toNat ≤
+      (computeEpochAtSlot preset parentBlock.slot).toNat + 1) :
     weight (voters state).insertNone (boostStake (balanceAt state) score)
         ((view lower nodes).withBoost boosted) (some root) +
       weight (voters state).insertNone (boostStake (balanceAt state) score)
@@ -708,7 +731,7 @@ theorem Store.ForwardReachableWith.weight_add_weight_le_withBoost
     have bound := reached.weight_add_weight_add_stake_le_withBoost lower anchorSlot
       minLookahead maxLookahead ring within nodes boosted score found parentFound siblingChild
       distinct descends slotOk firstOk lastOk maximumOk (N := ∅) (by simp) (by simp)
-      window cover partialRange
+      window cover near
     rw [zero, stake_empty] at *
     simpa using bound
   -- From PQ the count read the voters of fork choice.
@@ -752,7 +775,7 @@ theorem Store.ForwardReachableWith.weight_add_weight_le_withBoost
       ⟨Store.not_mem_supporters_of_mem_parentVotersOf
         (Store.blockTree_isChild_iff.mpr ⟨block, found, rfl⟩) member,
       Store.not_mem_supporters_of_mem_parentVotersOf (mem_children.mp siblingChild).2 member⟩)
-    window cover partialRange
+    window cover near
   omega
 
 end EthLib.Consensus

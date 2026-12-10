@@ -237,11 +237,16 @@ private theorem committees_exists_ok {state : BeaconState preset fork} {slot : S
   have countFits : (getCommitteeCountPerSlot state (computeEpochAtSlot preset slot)).toNat *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64 :=
     Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_left _ nonempty) room
+  have activeFits : active.size *
+      ((getCommitteeCountPerSlot state (computeEpochAtSlot preset slot)).toNat *
+        preset.SLOTS_PER_EPOCH.toNat) < 2 ^ 64 := by
+    rw [activeEq.2, List.size_toArray]
+    exact room
   refine mapM_exists_ok fun position listed => ?_
   have below := Uint64.toUInt64_lt_of_lt (List.mem_range.mp listed)
-  simp only [getBeaconCommittee, shuffleOk, bind, Except.bind]
-  exact beaconCommitteeOf_ok_of_lt positive countFits
-    (by simpa only [activeEq, List.size_toArray] using room) below
+  simp only [getBeaconCommittee, shuffleOk, bind, Except.bind,
+    getCommitteeCountPerSlotChecked_of_getBeaconCommittee committeeOk]
+  exact beaconCommitteeOf_ok_of_lt positive countFits activeFits below
 
 /-! ## The signed block -/
 
@@ -912,8 +917,9 @@ private theorem collectCheck_of_xmssVerify {state : BeaconState preset .pq}
     rw [verified]
     rfl
   unfold collectCheck
-  simp only [notAbove, ↓reduceIte, committeeOk, Except.mapError, bind, Except.bind, contains,
-    Bool.false_eq_true, domainOk, rootOk, passes, rooted, pure, Except.pure]
+  simp only [getCommitteeCountPerSlotChecked_of_getBeaconCommittee committeeOk, notAbove,
+    ↓reduceIte, committeeOk, Except.mapError, bind, Except.bind, contains, Bool.false_eq_true,
+    domainOk, rootOk, passes, rooted, pure, Except.pure]
 
 /-- From PQ, an honest proposer gathers the votes of a gap of at most 8 slots, up to the cap.
 
@@ -928,7 +934,10 @@ The block then carries at least `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` voters of
 The conditions are those of `exists_honestBlock_gathersVotes`, with these for PQ:
 
 - The slot is a leaf of the VRF tree, and the base reward curve has room.
-- The attester records are unique, and the committees of an epoch fit in 64 bits.
+- The attesting sets are well formed, and the committees of an epoch fit in 64 bits.
+- The recent attesting sets are held and meet `OrbitScaleFitAt` for `scale`, `B * 2^26` fits for
+  `B = baseRewardCeiling`, and the budget has room for the rewards of a block of the most
+  signatures, at `B * max 1 scale` for each.
 - The signature cap is within the attesters of one slot.
 - The proposer holds its registered leanXMSS key, and the honest signer finds its signature.
 - The leanXMSS signature of each honest voter of the gap on its vote verifies, an assumption.
@@ -941,7 +950,7 @@ Or the honest vote data of two slots of the epoch before it differ but have one 
 -/
 theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset .pq)]
     [LawfulSszType (BeaconState preset .pq)] [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
-    {budget scoreBound gap : Nat}
+    {budget scoreBound gap scale : Nat}
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (periodFits :
       preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
@@ -964,7 +973,15 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
         budget scoreBound gap state proposer)
     (inTree : state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
     (pqRoom : BaseRewardRoom state)
-    (unique : state.AttesterRecordsUnique)
+    (sets : AttestingSetsWellFormed state) (held : AttestingSetHeld state (getCurrentEpoch state))
+    (previousHeld : AttestingSetHeld state (getPreviousEpoch state))
+    (fitPrevious : OrbitScaleFitAt state (by decide) (getPreviousEpoch state) scale)
+    (fitCurrent : OrbitScaleFitAt state (by decide) (getCurrentEpoch state) scale)
+    (wide : preset.baseRewardCeiling * 2 ^ 26 < 2 ^ 64)
+    (signerRoom : budget + preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
+      (64 * (preset.baseRewardCeiling * max 1 scale)) / 448 +
+        preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
+          (64 * (preset.baseRewardCeiling * max 1 scale)) < 2 ^ 64)
     (committeeRoom : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     -- The proposer holds the key that the state registers for it, at an unreserved leaf.
@@ -1272,7 +1289,7 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
         committeesFit data members fun m mIn =>
           let facts := collected_group_members looped sameData gIn m mIn
           ⟨facts.1, facts.2.1, _, facts.2.2⟩))
-    conditions.holds.within unique committeeRoom signaturesFit groupsFit sameData
+    conditions.holds.within sets.nodup sets.inRange committeeRoom signaturesFit groupsFit sameData
   set out := Classical.choose (computeBlockAttestations_ok (config := config) (checks := .bls)
       (state := state) (singles := singles.take cap ++ singles.drop cap)
       (fun s sIn => by
@@ -1305,17 +1322,17 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
   have carriedArray : block.body.attestations.data = out := Array.toList_inj.mp carried
   rw [← carriedArray] at collected
   obtain ⟨validator, found, pubkey⟩ := conditions.registered proposer honestProposer
-  have room := conditions.room
-  have share := Nat.mul_le_mul_right
-    (state.validators.data.size * (64 * preset.baseRewardCeiling) / 448)
-    (show groups.length ≤ (parameters preset .pq).MAX_ATTESTATIONS.toNat by
-      rw [groupsLength]; exact lengthFits)
+  -- The groups hold at most the signature cap of members.
+  have signers := Nat.mul_le_mul_right (64 * (preset.baseRewardCeiling * max 1 scale))
+    collected.2.1
+  have shares := Nat.div_le_div_right (c := 448) signers
   obtain ⟨after, processed, flagged⟩ := processBlock_honestBlock_collected apart honestBlock
     ⟨validator, by rw [proposerIs]; exact found, pubkey, conditions.unslashed _ found⟩
     fresh inTree periodFits conditions.scores (bodySized (by decide))
     (withdraws (by decide)) roots gloasRoots conditions.slotRoom increment scaled incrementLe
     conditions.holds conditions.participation (conditions.paymentRoom (by decide)) pqRoom
-    positions signatureBudget collected (by omega)
+    positions signatureBudget collected sets held previousHeld fitPrevious fitCurrent wide
+    (Nat.lt_of_le_of_lt (Nat.add_le_add (Nat.add_le_add_left shares _) signers) signerRoom)
     (fun g gIn => by
       obtain ⟨slot, -, eq⟩ := groupSlot g gIn
       rw [eq, voteDataEq]
