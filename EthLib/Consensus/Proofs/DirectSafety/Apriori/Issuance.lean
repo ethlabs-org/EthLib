@@ -1144,7 +1144,7 @@ debits of S <= (W_source + W_target) * BASE_REWARD_FACTOR * E / (WEIGHT_DENOMINA
 The last term charges only the uplift `x * C / K - x` of an orbit key's flag penalty `x`, which
 the first term already counts once. It is zero when `C ≤ K`.
 -/
-theorem passPenalties_le_pq (altair : .altair ≤ fork) (pq : .pq ≤ fork)
+private theorem passPenalties_le_pq_of_altair (altair : .altair ≤ fork) (pq : .pq ≤ fork)
     (indexable : state.RegistryIndexable) (wellFormed : AttestingSetsWellFormed state)
     {set : AttestingSet preset}
     (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
@@ -1303,7 +1303,7 @@ credits * (T / INC * 64) <= 54 * perInc * (P / INC)^2
                             + (T / INC * 64) * (C - K) * (r_0 + r_1 + r_2)
 ```
 -/
-theorem replayRewards_credits_le_pq (altair : .altair ≤ fork) (pq : .pq ≤ fork)
+private theorem replayRewards_credits_le_pq_of_altair (altair : .altair ≤ fork) (pq : .pq ≤ fork)
     (indexable : state.RegistryIndexable) (wellFormed : AttestingSetsWellFormed state)
     {set : AttestingSet preset}
     (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
@@ -1315,11 +1315,11 @@ theorem replayRewards_credits_le_pq (altair : .altair ≤ fork) (pq : .pq ≤ fo
       getUnslashedParticipatingIndices state altair flag (getPreviousEpoch state) =
         .ok participating →
       getTotalBalance state participating = .ok balance → balance.toNat ≤ P)
-    -- Each raw reward of a flag is at most `r` of that flag.
+    -- Each raw reward of a flag to a member of the previous orbit is at most `r` of that flag.
     {r : Fin PARTICIPATION_FLAG_WEIGHTS.length → Nat}
     (bounded : ∀ flag (d : Array Gwei × Array Gwei),
       getFlagIndexDeltas config state altair flag = .ok d →
-      ∀ j < state.validators.data.size, (d.1.getD j 0).toNat ≤ r flag) :
+      ∀ i ∈ set.orbit.data, (d.1.getD i.toNat 0).toNat ≤ r flag) :
     (events.map (·.creditLimit)).sum *
         (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * 64) ≤
       54 * perIncrement.toNat * (P / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) ^ 2 +
@@ -1385,8 +1385,8 @@ theorem replayRewards_credits_le_pq (altair : .altair ≤ fork) (pq : .pq ≤ fo
       (fun i => (rewards.getD i 0).toNat * (C - K) / K) (c := r index * (C - K) / K)
       (fun i member => by
         obtain ⟨o, listed, rfl⟩ := List.mem_map.mp member
-        exact Nat.div_le_div_right (Nat.mul_le_mul_right _ (bounded index _ computed _
-          (inside o (Array.mem_toList_iff.mp listed)))))
+        exact Nat.div_le_div_right (Nat.mul_le_mul_right _
+          (bounded index _ computed o (Array.mem_toList_iff.mp listed))))
     have lengthIs : O.length = K := by simp [O, K]
     rw [lengthIs] at uplifts
     have total' : K * (r index * (C - K) / K) ≤ (C - K) * r index := by
@@ -1406,6 +1406,99 @@ theorem replayRewards_credits_le_pq (altair : .altair ≤ fork) (pq : .pq ≤ fo
   rw [← weights]
   simp only [Nat.add_mul, Nat.mul_add] at one two three ⊢
   omega
+
+
+/-- From PQ, the penalty debits of one rewards pass over a set `S` of keys, with the orbit's
+uplift: `passPenalties_le_pq_of_altair` with Altair read from PQ. -/
+theorem passPenalties_le_pq (pq : .pq ≤ fork)
+    (indexable : state.RegistryIndexable) (wellFormed : AttestingSetsWellFormed state)
+    {set : AttestingSet preset}
+    (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
+    {rewarded : BalanceReplay preset fork}
+    (replayed : replayRewards (config := config) (state, []) = .ok rewarded)
+    (active : getBaseRewardTotal config state = .ok total) (S : Finset Nat)
+    (inside : ∀ j ∈ S, j < state.validators.data.size) {maxScore : Nat}
+    (capped : ∀ j ∈ S, ∀ score : UInt64,
+      (state.inactivityScores (Nat.le_trans (by decide) pq)).data[j]? = some score →
+        score.toNat ≤ maxScore) :
+    ∑ j ∈ S, (rewarded.2.map (penaltyDebit j)).sum ≤
+      (TIMELY_SOURCE_WEIGHT.toNat + TIMELY_TARGET_WEIGHT.toNat) *
+          preset.BASE_REWARD_FACTOR.toNat * (∑ j ∈ S, eligibleWeight state j) /
+          (WEIGHT_DENOMINATOR.toNat * total.toNat.sqrt) +
+        (∑ j ∈ S, eligibleWeight state j) * maxScore /
+          (config.INACTIVITY_SCORE_BIAS.toNat *
+            (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat) +
+        (set.orbitCandidateCount.toNat - set.orbit.data.size) *
+          ((TIMELY_SOURCE_WEIGHT.toNat + TIMELY_TARGET_WEIGHT.toNat) *
+            preset.BASE_REWARD_FACTOR.toNat *
+            (∑ j ∈ S, if j ∈ set.orbit.data.toList.map (·.toNat) then
+              eligibleWeight state j else 0) /
+            (WEIGHT_DENOMINATOR.toNat * total.toNat.sqrt)) / set.orbit.data.size :=
+  passPenalties_le_pq_of_altair (Nat.le_trans (by decide) pq) pq indexable wellFormed read
+    replayed active S inside capped
+
+/-- From PQ, the credits of the rewards pass with the orbit's uplift (r659 route).
+
+`r` bounds only the raw rewards of the previous orbit's members, the entries the pass scales.
+
+```text
+credits * (T / INC * 64) <= 54 * perInc * (P / INC)^2
+                            + (T / INC * 64) * (C - K) * (r_0 + r_1 + r_2)
+```
+-/
+theorem replayRewards_credits_le_pq (pq : .pq ≤ fork)
+    (indexable : state.RegistryIndexable) (wellFormed : AttestingSetsWellFormed state)
+    {set : AttestingSet preset}
+    (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
+    {events : List (BalanceEvent preset)}
+    (replayed : replayRewards (config := config) (state, []) = .ok (after, events))
+    (active : getTotalActiveBalance state = .ok total) {perIncrement : Gwei}
+    (per : getBaseRewardPerIncrement preset total = .ok perIncrement) (P : Nat)
+    (participating : ∀ flag participating (balance : Gwei),
+      getUnslashedParticipatingIndices state (Nat.le_trans (by decide) pq) flag
+          (getPreviousEpoch state) = .ok participating →
+      getTotalBalance state participating = .ok balance → balance.toNat ≤ P)
+    -- Each raw reward of a flag to a member of the previous orbit is at most `r` of that flag.
+    {r : Fin PARTICIPATION_FLAG_WEIGHTS.length → Nat}
+    (bounded : ∀ flag (d : Array Gwei × Array Gwei),
+      getFlagIndexDeltas config state (Nat.le_trans (by decide) pq) flag = .ok d →
+      ∀ i ∈ set.orbit.data, (d.1.getD i.toNat 0).toNat ≤ r flag) :
+    (events.map (·.creditLimit)).sum *
+        (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * 64) ≤
+      54 * perIncrement.toNat * (P / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) ^ 2 +
+        total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * 64 *
+          ((set.orbitCandidateCount.toNat - set.orbit.data.size) *
+            (r ⟨0, by decide⟩ + r ⟨1, by decide⟩ + r ⟨2, by decide⟩)) :=
+  replayRewards_credits_le_pq_of_altair (Nat.le_trans (by decide) pq) pq indexable wellFormed
+    read replayed active per P participating bounded
+
+/-- `replayRewards_credits_le_pq` with `r` bounding the raw rewards of the whole registry. -/
+theorem replayRewards_credits_le_pq_of_registry (pq : .pq ≤ fork)
+    (indexable : state.RegistryIndexable) (wellFormed : AttestingSetsWellFormed state)
+    {set : AttestingSet preset}
+    (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
+    {events : List (BalanceEvent preset)}
+    (replayed : replayRewards (config := config) (state, []) = .ok (after, events))
+    (active : getTotalActiveBalance state = .ok total) {perIncrement : Gwei}
+    (per : getBaseRewardPerIncrement preset total = .ok perIncrement) (P : Nat)
+    (participating : ∀ flag participating (balance : Gwei),
+      getUnslashedParticipatingIndices state (Nat.le_trans (by decide) pq) flag
+          (getPreviousEpoch state) = .ok participating →
+      getTotalBalance state participating = .ok balance → balance.toNat ≤ P)
+    {r : Fin PARTICIPATION_FLAG_WEIGHTS.length → Nat}
+    (bounded : ∀ flag (d : Array Gwei × Array Gwei),
+      getFlagIndexDeltas config state (Nat.le_trans (by decide) pq) flag = .ok d →
+      ∀ j < state.validators.data.size, (d.1.getD j 0).toNat ≤ r flag) :
+    (events.map (·.creditLimit)).sum *
+        (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * 64) ≤
+      54 * perIncrement.toNat * (P / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) ^ 2 +
+        total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * 64 *
+          ((set.orbitCandidateCount.toNat - set.orbit.data.size) *
+            (r ⟨0, by decide⟩ + r ⟨1, by decide⟩ + r ⟨2, by decide⟩)) :=
+  -- Each member of the orbit is a position of the registry.
+  replayRewards_credits_le_pq pq indexable wellFormed read replayed active per P participating
+    fun flag d computed i member =>
+      bounded flag d computed i.toNat ((wellFormed.orbit pq read).2 i member)
 
 end
 
