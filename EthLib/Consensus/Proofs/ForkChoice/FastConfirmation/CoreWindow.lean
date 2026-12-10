@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.CoreDisplacement
 public import EthLib.Consensus.Proofs.Transition.FfgStake
 public import EthLib.Consensus.Proofs.Transition.Trace
+public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 
 /-!
 # Proofs: the core terms of the near window, read over the runs from a source
@@ -94,5 +95,45 @@ theorem omitted_le_turnoverNext {source later : BeaconState preset fork}
       turnoverNext source := by
   rw [same]
   exact Nat.le_refl _
+
+/-- From PQ a run keeps each registered source validator registered, with its assigned activation
+and exit epochs (r832 (c)).
+
+So a validator activated by the source's epoch is still activated by every later epoch, as
+`stake_leftCandidates_le` asks at each update. -/
+theorem Run.sourceValidator_kept {config : Config} {checks : SignatureChecks}
+    {source state : BeaconState preset fork} (pq : .pq ≤ fork)
+    (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩) {v : ValidatorIndex}
+    {validator : Validator} (read : source.validators.data[v.toNat]? = some validator)
+    (assigned : validator.activationEpoch ≠ FAR_FUTURE_EPOCH) :
+    ∃ later, state.validators.data[v.toNat]? = some later ∧
+      later.activationEpoch = validator.activationEpoch ∧
+      (validator.exitEpoch ≠ FAR_FUTURE_EPOCH → later.exitEpoch = validator.exitEpoch) := by
+  obtain ⟨later, found, step⟩ := (run.registryLifecycle_of_pq pq).validators _ _ read
+  exact ⟨later, found, step.activationEpoch assigned, step.exitEpoch⟩
+
+/-- From PQ, a set of source validators each registered and activated by the source's epoch stays
+registered and activated by any later epoch along a run (r832 (c)). -/
+theorem Run.activated_of_source {config : Config} {checks : SignatureChecks}
+    {source state : BeaconState preset fork} (pq : .pq ≤ fork)
+    (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩) {S : Finset ValidatorIndex}
+    (activated : ∀ v ∈ S, ∃ validator, source.validators.data[v.toNat]? = some validator ∧
+      validator.activationEpoch ≤ getCurrentEpoch source)
+    (notFar : getCurrentEpoch source ≠ FAR_FUTURE_EPOCH) {epoch : Epoch}
+    (later : getCurrentEpoch source ≤ epoch) :
+    ∀ v ∈ S, ∃ validator, state.validators.data[v.toNat]? = some validator ∧
+      validator.activationEpoch ≤ epoch := by
+  intro v member
+  obtain ⟨validator, read, early⟩ := activated v member
+  -- An activation by the source's epoch, before the far future, is assigned.
+  have assigned : validator.activationEpoch ≠ FAR_FUTURE_EPOCH := by
+    intro far
+    rw [far] at early
+    have := UInt64.le_iff_toNat_le.mp early
+    have top : (getCurrentEpoch source).toNat ≤ FAR_FUTURE_EPOCH.toNat :=
+      Nat.le_of_lt_succ (UInt64.toNat_lt _)
+    exact notFar (UInt64.toNat_inj.mp (Nat.le_antisymm top this))
+  obtain ⟨kept, found, same, -⟩ := Run.sourceValidator_kept pq run read assigned
+  exact ⟨kept, found, same ▸ UInt64.le_trans early later⟩
 
 end EthLib.Consensus.Models.Network
