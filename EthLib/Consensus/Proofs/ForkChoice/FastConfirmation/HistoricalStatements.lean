@@ -93,7 +93,8 @@ def AssignmentWindowAgreement (last : Nat) : Prop :=
     (∀ headState, ((e.world k).state w).blockState head.root = .ok headState →
       (getCurrentEpoch headState).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
         (computeEpochAtSlot preset first).toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) →
-    ((e.world k).state w).getCommitteesBetweenSlots config head.root first finish = .ok participants →
+    ((e.world k).state w).getCommitteesBetweenSlots config head.root first finish =
+      .ok participants →
     ∀ v ∈ J, v ∈ participants ↔ ∃ slot committeeIndex, first ≤ slot ∧ slot ≤ finish ∧
       assignment.committee v slot = some committeeIndex
 
@@ -116,7 +117,8 @@ def SourceWindowReadsAbove (parentRoot : Root) (parent : BeaconBlock preset fork
     ((e.world k).state w).computeCommitteeWeightBetweenSlots config head.root state first finish =
       .ok maximum →
     ∃ sourceMaximum,
-      ((e.world k).state w).computeCommitteeWeightBetweenSlots config head.root source first finish =
+      ((e.world k).state w).computeCommitteeWeightBetweenSlots config head.root source first
+        finish =
         .ok sourceMaximum
 
 /-- The source reads above a parent up to a horizon hold up to any earlier horizon. -/
@@ -224,9 +226,11 @@ def WindowMarginDriftNear (parentRoot : Root) (parent : BeaconBlock preset fork)
     ((e.world k).state w).computeCommitteeWeightBetweenSlots config head.root source first finish =
       .ok sourceMaximum →
     ∀ p q : Finset ValidatorIndex, (∀ v ∈ p, v ∈ J) → (∀ v ∈ q, v ∈ J) →
-    let sourceWeight := fun v => if v ∈ (((unslashedActiveBalances source).toOption.getD []).map (·.1)).toFinset
+    let sourceWeight := fun v =>
+      if v ∈ (((unslashedActiveBalances source).toOption.getD []).map (·.1)).toFinset
       then balanceAt source v.toNat else 0
-    let receiverWeight := fun v => if v ∈ (((unslashedActiveBalances state).toOption.getD []).map (·.1)).toFinset
+    let receiverWeight := fun v =>
+      if v ∈ (((unslashedActiveBalances state).toOption.getD []).map (·.1)).toFinset
       then balanceAt state v.toNat else 0
     2 * stake sourceWeight p + stake sourceWeight q + maximum.toNat + score.toNat ≤
       2 * stake receiverWeight p + stake receiverWeight q + sourceMaximum.toNat +
@@ -617,8 +621,9 @@ open Classical in
 
 The epoch starts at the first time or later and ends by the given time.
 
-The stakes are the balances of the voters that the store counts in the state: before PQ its unslashed
-active validators, from PQ those of `get_fork_choice_indices` (`forkChoiceBalances`). -/
+The stakes are the balances of the voters that the store counts in the state.
+
+Before PQ they are its unslashed active validators, from PQ those of `get_fork_choice_indices`. -/
 def LateMargin (preset : Preset) (config : Config) (genesisTimeMs : UInt64)
     (assignment : Assignment preset) (J : Set ValidatorIndex) [DecidablePred (· ∈ J)]
     (first time : ℕ) (store : Store preset fork) (state : BeaconState preset fork) (boost : ℕ) :

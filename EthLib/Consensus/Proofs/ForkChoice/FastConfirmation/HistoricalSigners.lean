@@ -184,7 +184,8 @@ theorem Execution.justifiedSigned_at [DecidablePred (· ∈ J)] {anchor : Store 
   obtain ⟨anchorPending, anchorFlags⟩ :=
     DirectSafety.inherited_participation pre Run.nil parameters genesis
   obtain ⟨baseFlags, basePending, baseEarly⟩ := reached.held_participation
-    (UInt64.le_of_eq anchorSlot) positive rootsWindow apart anchorFlags anchorPending anchorEarly held
+    (UInt64.le_of_eq anchorSlot) positive rootsWindow apart anchorFlags anchorPending anchorEarly
+    held
   -- The counting state is the held state, or one cached slot of a state on its way to a child.
   have shapeCopy := shape
   obtain ⟨state, path, cached, sameSlot⟩ : ∃ state,
