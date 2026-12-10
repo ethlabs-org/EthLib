@@ -2194,8 +2194,7 @@ private theorem intervalLoss_sites_block_gloas {fork : Fork} {s : BeaconState pr
 private theorem intervalLoss_sites_upgradeNext {s : ForkedBeaconState preset}
     {t : { t : ForkedBeaconState preset // s.fork < t.fork }}
     (due : upgradeDue config s = true) (ok : upgradeNext config checks s = .ok t)
-    -- An upgrade to PQ reads the Heze registrations: each names a validator with credentials and
-    -- no exit.
+    -- At PQ each Heze registration names a validator with credentials and no exit.
     (registered : .pq ≤ t.val.fork → ∀ heze : .hegota ≤ s.fork, s.fork < .pq →
       RegisteredValidatorsEligible s.state heze) :
     intervalLoss_SiteStep (config := config) s t.val := by
@@ -2218,8 +2217,7 @@ private theorem intervalLoss_sites_upgradeNext {s : ForkedBeaconState preset}
 
 private theorem intervalLoss_sites_upgrades {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t)
-    -- When the upgrades reach PQ, each Heze registration names a validator with credentials and
-    -- no exit.
+    -- If the upgrades reach PQ, each Heze registration names an exit-free credentialed validator.
     (registered : .pq ≤ t.fork → ∀ heze : .hegota ≤ s.fork, s.fork < .pq →
       RegisteredValidatorsEligible s.state heze) :
     ∃ events, upgradeBalanceReplay (config := config) (checks := checks) s = .ok events ∧
@@ -2393,8 +2391,7 @@ private theorem intervalLoss_EventBetween.lifecycleTo {x y : ForkedBeaconState p
 
 private theorem intervalLoss_step_sites {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (holds : Invariant x.state)
-    -- When the step reaches PQ, each Heze registration names a validator with credentials and no
-    -- exit.
+    -- If the step reaches PQ, each Heze registration names an exit-free credentialed validator.
     (registered : .pq ≤ y.fork → ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
       RegisteredValidatorsEligible x.state heze)
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
@@ -3584,8 +3581,7 @@ private theorem intervalLoss_execution_balance {fork : Fork} {s t : BeaconState 
 
 /-- At every fork, only reward, sync, slashing, deposit and consolidation events have credit.
 
-From PQ the reserve rewards and the crossing of the upgrade to PQ, which merges consolidations,
-also have credit. -/
+From PQ the reserve rewards and the merge crossing of the upgrade to PQ also have credit. -/
 theorem _root_.EthLib.Consensus.Step.balanceEvents_credit_sources_any_fork
     {x y : ForkedBeaconState preset} (step : Step config checks x y) (holds : Invariant x.state)
     (registered : .pq ≤ y.fork → ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
@@ -3874,7 +3870,8 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_sites {x y : ForkedBeaconStat
     · simpa [newly] using bound
   · obtain ⟨block, s, atStart, ⟨-, header⟩ | ⟨gloas, -⟩, paid⟩ :=
       step.balanceEvents_withdrawals_any_fork holds
-        (fun _ heze _ => absurd (Nat.lt_of_le_of_lt heze before) (by decide)) replayed e member source
+        (fun _ heze _ => absurd (Nat.lt_of_le_of_lt heze before) (by decide)) replayed e member
+        source
     · refine ⟨block, s, atStart, header, ?_⟩
       rcases paid with ⟨-, same⟩ | ⟨capella, expected, found, paid⟩
       · exact .inl same
