@@ -2603,8 +2603,9 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 - **Reason:** from PQ the active indices read the attester records, so their membership is attesting and their order needs unique records.
   A reserve validator is active by its epochs but does not attest, so it is in the carrier but not in the indices.
   This is read from the definitions; there is no kernel-checked control.
-- **Callers:** every caller is before Gloas and passes `absurd` for `atPq`.
-  These are `Contracts/Cohorts` `source_resource_budgets`, `Penalties` `anchor_floor_core`, `Producers:430` and `:494`, and `SlotReplay:962`.
+- **Callers:** not every caller is before Gloas.
+  `Contracts/Cohorts` `source_resource_budgets`, `Penalties` `anchor_floor_core`, `Producers:430` and `:494`, and `SlotReplay:962` are before Gloas and pass `absurd` for `atPq`.
+  `NewCohortCuts.slack_penalty_bounds` (`Contracts/Cohorts` :1648, :1662) forwards its own `atPq`, so it can be at PQ. There the Ledger theorems also need `inRange` (see "The Apriori ledger reads the attesting sets in range and Heze eligibility").
   The callers of `producer_le_cohort` are `Common:641` and `Penalties:713`, which pass `records` before PQ by `attesterRecordsUnique_of_lt`, and `Penalties:1700`, which forwards it.
 
 ## Retained funding needs a pending activation to exit later
@@ -3246,5 +3247,6 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
 ## The Apriori ledger reads the attesting sets in range and Heze eligibility
 
 - **Status: unbuilt on pq-ring 19700f1aa.** `Apriori.Contracts.Ledger` stops at IntervalBounds :2114/:2165 (L6's ruled sites); its focused build stubbed those two sites, so it does not count as elaborated (r940). Cross-family review pending (r890).
+- **Breaking change** (commit d6e7a0c1a, which has no footer): five public theorems in `Apriori/Contracts/Ledger` gain a premise. They are `initial_active_sum_le`, `initial_active_slack_le`, `initial_unslashed_debit_le`, `initial_active_exit_cutoff` and `Stop.inactive_charge_cutoff`. These are true PQ forms, not cuts (L5, #14/7580480545).
 - `initial_active_sum_le`, `initial_active_slack_le` and `initial_unslashed_debit_le` take `inRange : AttestingSetsInRange x.state` after `indexable` (form #14/7579682738): from PQ `mem_getActiveValidatorIndices_of_indexable` needs it.
 - `initial_active_exit_cutoff` and `Stop.inactive_charge_cutoff` take `registered : ∀ heze, x.fork < .pq → RegisteredValidatorsEligible x.state heze`: `Run.registryLifecycleTo` needs it, since the merge can raise an exited source's exit at PQ. A reader on a run from genesis passes `registeredEligible genesis`.
