@@ -17,6 +17,8 @@ import EthLib.Consensus.Proofs.Transition.PqDeposits
 import EthLib.Consensus.Proofs.Transition.PqSeatWrites
 import EthLib.Consensus.Proofs.Transition.EpochPending
 import EthLib.Consensus.Proofs.Transition.ActiveTotal
+import EthLib.Consensus.Proofs.Transition.RegistrationOwners
+public import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 public import EthLib.Consensus.Proofs.Transition.Invariants
 import Batteries.Data.UInt
 
@@ -921,7 +923,10 @@ theorem hysteresisUnraised_of_run_slot {g middle last : ForkedBeaconState preset
   exact Hysteresis.upgrade (forked := ⟨middle.fork, advanced⟩)
     (hysteresis_of_advanceSlot bands advancedOk (kept ▸ first) early)
     (caps.maxEffective_eq activation)
-    caps.compounding
+    caps.compounding caps.pq bands
+    -- Each validator holds at most one registration at Heze (r668).
+    (fun heze => advanceSlot_ownersDistinct early advancedOk
+      (run.validatorPqOwnersDistinct genesis heze early))
     (fun v member => capBoundAt_of_lt_pq early v ▸
       advanceSlot_capped advancedOk (run.effectiveBalance_le_capBoundAt genesis caps) v member)
     upgraded
@@ -1905,23 +1910,124 @@ private theorem _root_.EthLib.Consensus.Run.OutsideAll.last {x m n : ForkedBeaco
     (all : (pre.snoc step).OutsideAll i) : OutsideReserve m.state i :=
   all m pre (Run.nil.snoc step) rfl
 
-/-- The upgrade to PQ keeps the effective balance at every registry position. -/
-private theorem effectiveAt_upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) (i : Nat) :
-    effectiveAt ⟨.pq, post⟩ i = effectiveAt ⟨.hegota, pre⟩ i := by
-  have computed := upgradeToPq_validators ok
-  have sizes := (computeValidators_spec computed).1
-  by_cases inside : i < pre.validators.data.size
-  · have kept := (computeValidators_kept computed i inside (sizes ▸ inside)).2.2.1
-    simp [effectiveAt, Array.getElem?_eq_getElem inside,
-      Array.getElem?_eq_getElem (sizes ▸ inside : i < post.validators.data.size), kept]
-  · have outside : post.validators.data.size ≤ i := by omega
-    simp [effectiveAt, Array.getElem?_eq_none outside,
-      Array.getElem?_eq_none (Nat.le_of_not_lt inside)]
+/-- The states that the upgrades due at a slot pass through, from a given state.
 
+The given state is one of them, and so is the result of each due upgrade from one of them. -/
+inductive UpgradesReach (config : Config) (checks : SignatureChecks) :
+    ForkedBeaconState preset → ForkedBeaconState preset → Prop
+  | refl (forked : ForkedBeaconState preset) : UpgradesReach config checks forked forked
+  | step {forked reached : ForkedBeaconState preset}
+      {next : {post : ForkedBeaconState preset // forked.fork < post.fork}}
+      (due : upgradeDue config forked = true)
+      (computed : upgradeNext config checks forked = .ok next)
+      (rest : UpgradesReach config checks next.val reached) :
+      UpgradesReach config checks forked reached
+
+/-- The merge at a Heze state that the upgrades reach, with PQ due, changes `i`'s effective balance.
+
+The state is the one the upgrades actually pass through, from the slot's own output. -/
+def UpgradesMerge (config : Config) (checks : SignatureChecks) (forked : ForkedBeaconState preset)
+    (i : Nat) : Prop :=
+  ∃ heze : BeaconState preset .hegota, UpgradesReach config checks forked ⟨.hegota, heze⟩ ∧
+    upgradeDue config ⟨.hegota, heze⟩ = true ∧ ¬ MergeKeepsAt heze i
+
+/-- A slot step of the run upgrades to PQ through a merge that changes `i`'s effective balance.
+
+It is the exception the merge leaves for readers of a lower bound (r820, r829), apart from the reserve.
+-/
+def _root_.EthLib.Consensus.Run.MergeOn {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (i : Nat) : Prop :=
+  ∃ (m n : ForkedBeaconState preset) (head : Run config checks x m)
+    (ok : advanceSlotAcross config checks m = .ok n) (rest : Run config checks n y),
+    (head.snoc (.slot ok)).append rest = tail ∧
+      ∃ advanced, advanceSlot config checks m.state = .ok advanced ∧
+        UpgradesMerge config checks ⟨m.fork, advanced⟩ i
+
+/-- Upgrades that reach a Heze state with the upgrade to PQ due end at PQ. -/
+theorem processUpgrades_reach {forked after : ForkedBeaconState preset}
+    (computed : processUpgrades config checks forked = .ok after)
+    {heze : BeaconState preset .hegota}
+    (reach : UpgradesReach config checks forked ⟨.hegota, heze⟩)
+    (due : upgradeDue config ⟨.hegota, heze⟩ = true) : Fork.pq ≤ after.fork := by
+  generalize target : (⟨.hegota, heze⟩ : ForkedBeaconState preset) = reached at reach
+  induction reach generalizing after with
+  | refl forked =>
+    subst target
+    rw [processUpgrades] at computed
+    simp only [due, ↓reduceIte] at computed
+    obtain ⟨next, -, rest⟩ := bind_ok_iff.mp computed
+    have later : Fork.hegota < next.val.fork := next.property
+    have pq : Fork.pq ≤ next.val.fork := by
+      revert later
+      generalize next.val.fork = f
+      cases f <;> decide
+    exact Nat.le_trans pq (processUpgrades_fork_le rest)
+  | step stepDue stepOk _ ih =>
+    rw [processUpgrades] at computed
+    simp only [stepDue, ↓reduceIte] at computed
+    obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp computed
+    rw [stepOk] at nextOk
+    cases nextOk
+    exact ih rest target
+
+/-- A run that ends before PQ merges no validator. -/
+theorem _root_.EthLib.Consensus.Run.not_mergeOn_of_lt {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (early : y.fork < .pq) (i : Nat) : ¬ tail.MergeOn i := by
+  rintro ⟨m, n, -, ok, rest, -, advanced, advancedOk, heze, reach, due, -⟩
+  obtain ⟨next, nextAdvanced, upgraded⟩ := bind_ok_iff.mp ok
+  rw [advancedOk] at nextAdvanced
+  cases nextAdvanced
+  -- The upgrade to PQ is due at the Heze state, so the slot ends at PQ.
+  have pqDue : Fork.pq ≤ n.fork := processUpgrades_reach upgraded reach due
+  exact Nat.lt_irrefl _ (Nat.lt_of_le_of_lt (Nat.le_trans pqDue
+    (fork_le_of_chainSteps rest.chainSteps)) early)
+
+/-- The upgrades of a slot never lower the fork. -/
+private theorem UpgradesReach.fork_le {forked reached : ForkedBeaconState preset}
+    (reach : UpgradesReach config checks forked reached) : forked.fork ≤ reached.fork := by
+  induction reach with
+  | refl => exact Nat.le_refl _
+  | @step _ _ next _ _ _ ih => exact Nat.le_trans (Nat.le_of_lt next.property) ih
+
+/-- A run that starts at PQ merges no validator. -/
+theorem _root_.EthLib.Consensus.Run.not_mergeOn_of_pq_start {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (start : .pq ≤ x.fork) (i : Nat) : ¬ tail.MergeOn i := by
+  rintro ⟨m, n, head, ok, rest, split, advanced, advancedOk, heze, reach, due, merged⟩
+  have reached := UpgradesReach.fork_le reach
+  have late : Fork.pq ≤ Fork.hegota :=
+    Nat.le_trans (Nat.le_trans start (fork_le_of_chainSteps head.chainSteps)) reached
+  exact absurd late (by decide)
+
+/-- A run that does not merge validator `i` has a prefix that does not either. -/
+private theorem _root_.EthLib.Consensus.Run.not_mergeOn_pre {x m n : ForkedBeaconState preset}
+    {pre : Run config checks x m} {step : Step config checks m n} {i : Nat}
+    (none : ¬ (pre.snoc step).MergeOn i) : ¬ pre.MergeOn i := by
+  rintro ⟨a, b, head, ok, rest, split, merged⟩
+  exact none ⟨a, b, head, ok, rest.snoc step, by rw [← split]; rfl, merged⟩
+
+/-- A run that does not merge validator `i` keeps its effective balance at its last slot's merge. -/
+private theorem _root_.EthLib.Consensus.Run.not_mergeOn_last {x m n : ForkedBeaconState preset}
+    {pre : Run config checks x m} {ok : advanceSlotAcross config checks m = .ok n} {i : Nat}
+    (none : ¬ (pre.snoc (.slot ok)).MergeOn i) {advanced : BeaconState preset m.fork}
+    (advancedOk : advanceSlot config checks m.state = .ok advanced)
+    (heze : BeaconState preset .hegota)
+    (reach : UpgradesReach config checks ⟨m.fork, advanced⟩ ⟨.hegota, heze⟩)
+    (due : upgradeDue config ⟨.hegota, heze⟩ = true) : MergeKeepsAt heze i :=
+  Classical.byContradiction fun merged =>
+    none ⟨m, n, pre, ok, .nil, rfl, advanced, advancedOk, heze, reach, due, merged⟩
+
+
+/-- The upgrade to PQ keeps an effective balance, clears it, or sets it at most the balance. -/
+private theorem effectiveAt_upgradeToPq_cases {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) (i : Nat) :
+    effectiveAt ⟨.pq, post⟩ i = effectiveAt ⟨.hegota, pre⟩ i ∨ effectiveAt ⟨.pq, post⟩ i = 0 ∨
+      effectiveAt ⟨.pq, post⟩ i ≤ actualBalanceAt ⟨.pq, post⟩ i :=
+  upgradeToPq_effectiveBalance_cases ok i
+
+/-- Before PQ, an upgrade never raises an effective balance. -/
 private theorem balanceDrift_upgrade_upper {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
-    (ok : upgradeNext config checks s = .ok t) (i : Nat) :
+    (ok : upgradeNext config checks s = .ok t) (early : t.val.fork < .pq) (i : Nat) :
     effectiveAt t.val i ≤ effectiveAt s i := by
   have reset {f : Fork} {a b : BeaconState preset f} {electra : .pectra ≤ f}
       {index : ValidatorIndex} (ok : queuePreActivation a electra index = .ok b) :
@@ -1970,16 +2076,41 @@ private theorem balanceDrift_upgrade_upper {s : ForkedBeaconState preset}
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact Nat.le_refl _
   · obtain ⟨_, upgraded, rfl⟩ := ok
-    exact Nat.le_of_eq (effectiveAt_upgradeToPq upgraded i)
+    exact absurd early (Nat.lt_irrefl _)
 
-theorem balanceDrift_upgrades_upper {s t : ForkedBeaconState preset}
-    (ok : processUpgrades config checks s = .ok t) (i : Nat) :
+/-- Before PQ, the upgrades of a slot never raise an effective balance. -/
+theorem balanceDrift_upgrades_upper_of_lt_pq {s t : ForkedBeaconState preset}
+    (ok : processUpgrades config checks s = .ok t) (early : t.fork < .pq) (i : Nat) :
     effectiveAt t i ≤ effectiveAt s i := by
   fun_induction processUpgrades config checks s generalizing t with
   | case1 s due ih =>
     obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
-    exact (ih next rest).trans (balanceDrift_upgrade_upper nextOk i)
+    have nextEarly : next.val.fork < .pq :=
+      Nat.lt_of_le_of_lt (processUpgrades_fork_le rest) early
+    exact (ih next rest early).trans (balanceDrift_upgrade_upper nextOk nextEarly i)
   | case2 s notDue => cases ok; exact Nat.le_refl _
+
+/-- The upgrades of a slot leave an effective balance at most its old value or its new balance.
+
+At the upgrade to PQ the merge can raise a target's effective balance to its merged balance (r820).
+-/
+theorem balanceDrift_upgrades_upper {s t : ForkedBeaconState preset}
+    (ok : processUpgrades config checks s = .ok t) (i : Nat) :
+    effectiveAt t i ≤ max (effectiveAt s i) (actualBalanceAt t i) := by
+  fun_induction processUpgrades config checks s generalizing t with
+  | case1 s due ih =>
+    obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
+    by_cases early : next.val.fork < .pq
+    · have later := ih next rest
+      have step := balanceDrift_upgrade_upper nextOk early i
+      omega
+    · -- The upgrade to PQ is the last one.
+      rw [processUpgrades_eq_of_pq (Nat.le_of_not_lt early) rest]
+      obtain ⟨state, upgraded, rfl, reached, upgradedOk⟩ :=
+        upgradeNext_toPq nextOk (Nat.le_of_not_lt early)
+      rw [reached]
+      rcases effectiveAt_upgradeToPq_cases upgradedOk i with kept | cleared | bounded <;> omega
+  | case2 s notDue => cases ok; exact Nat.le_max_left _ _
 
 /-- A slot inside one epoch only caches the slot.
 
@@ -2287,7 +2418,7 @@ private theorem balanceDrift_preActivation_excludes {f : Fork} {s : BeaconState 
 
 private theorem balanceDrift_upgrade_active {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
-    (ok : upgradeNext config checks s = .ok t)
+    (ok : upgradeNext config checks s = .ok t) (early : t.val.fork < .pq)
     (i : Nat) (v : Validator) (found : s.state.validators.data[i]? = some v)
     (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH) :
     effectiveAt t.val i = effectiveAt s i := by
@@ -2349,12 +2480,21 @@ private theorem balanceDrift_upgrade_active {s : ForkedBeaconState preset}
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     rfl
   · obtain ⟨_, upgraded, rfl⟩ := ok
-    exact effectiveAt_upgradeToPq upgraded i
+    exact absurd early (Nat.lt_irrefl _)
 
+/-- The upgrades of a slot keep an activated validator's effective balance unless merged.
+
+The merge at the upgrade to PQ clears an activated source's effective balance (r820).
+
+The premise reads only the Heze state that the upgrades from `s` actually reach (r829). -/
 theorem balanceDrift_upgrades_active {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t)
     (i : Nat) (v : Validator) (found : s.state.validators.data[i]? = some v)
-    (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH) :
+    (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH)
+    -- At a Heze state that the upgrades reach with PQ due, the merge keeps the effective balance.
+    (unmerged : ∀ heze : BeaconState preset .hegota,
+      UpgradesReach config checks s ⟨.hegota, heze⟩ → upgradeDue config ⟨.hegota, heze⟩ = true →
+        MergeKeepsAt heze i) :
     effectiveAt t i = effectiveAt s i := by
   fun_induction processUpgrades config checks s generalizing t v with
   | case1 s due ih =>
@@ -2363,10 +2503,15 @@ theorem balanceDrift_upgrades_active {s t : ForkedBeaconState preset}
     by_cases early : next.val.fork < .pq
     · obtain ⟨w, located, lifecycle⟩ :=
         (registryLifecycle_upgradeNext nextOk early).validators i v found
-      exact (ih next rest w located (by rwa [lifecycle.activationEpoch activated])).trans
-        (balanceDrift_upgrade_active nextOk i v found activated)
+      exact (ih next rest w located (by rwa [lifecycle.activationEpoch activated])
+          (fun heze reach hezeDue => unmerged heze (.step due nextOk reach) hezeDue)).trans
+        (balanceDrift_upgrade_active nextOk early i v found activated)
     · rw [processUpgrades_eq_of_pq (Nat.le_of_not_lt early) rest]
-      exact balanceDrift_upgrade_active nextOk i v found activated
+      obtain ⟨state, upgraded, rfl, reached, upgradedOk⟩ :=
+        upgradeNext_toPq nextOk (Nat.le_of_not_lt early)
+      rw [reached]
+      exact upgradeToPq_effectiveBalance_of_mergeKeepsAt upgradedOk
+        (unmerged state (.refl _) due)
   | case2 s notDue => cases ok; rfl
 
 /-- Before PQ, each state of the balance path of a run has a cap at least the cap at its start. -/
@@ -2435,7 +2580,9 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_balanceFloor
     -- The balance is at least the reference at every state of the balance path of the run.
     (floor : ∀ p ∈ tail.balancePath, reference.toNat ≤ actualBalanceAt p i)
     -- The reference is at most the effective balance at `x`.
-    (previous : reference.toNat ≤ effectiveAt x i) :
+    (previous : reference.toNat ≤ effectiveAt x i)
+    -- The run does not merge the validator at an upgrade to PQ.
+    (unmerged : ¬ tail.MergeOn i) :
     reference.toNat ≤ effectiveAt y i ∨
       ∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i := by
   -- A level at most the reference, which is the reference or a cap on the path, stays below.
@@ -2455,7 +2602,8 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_balanceFloor
         subst read
         rwa [lifecycle.activationEpoch activated]
       obtain ⟨m, atMiddle, below, origin⟩ :=
-        ih fun p member => floor p (List.mem_append_left _ member)
+        ih (fun p member => floor p (List.mem_append_left _ member))
+          (Run.not_mergeOn_pre unmerged)
       have earlier : (reference.toNat ≤ m ∨ ∃ p ∈ pre.balancePath, capAt p i ≤ m) →
           reference.toNat ≤ m ∨ ∃ p ∈ (pre.snoc step).balancePath, capAt p i ≤ m :=
         fun held => held.imp_right fun ⟨p, member, low⟩ => ⟨p, List.mem_append_left _ member, low⟩
@@ -2480,6 +2628,7 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_balanceFloor
               (registryLifecycle_advanceSlot early advanced).validators i w located
             exact balanceDrift_upgrades_active upgraded i a read
               (by rw [life.activationEpoch (assigned early)]; exact assigned early)
+              (fun heze reach due => Run.not_mergeOn_last unmerged advanced heze reach due)
           · rw [processUpgrades_eq_of_pq (forked := ⟨middle.fork, next⟩) (Nat.le_of_not_lt early)
               upgraded]
         refine ⟨min m (capAt ⟨middle.fork, next⟩ i), by rw [kept]; exact bound,
@@ -2501,7 +2650,9 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_min_capAt
     (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH) (reference : Gwei)
     (aligned : reference.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0)
     (floor : ∀ p ∈ tail.balancePath, reference.toNat ≤ actualBalanceAt p i)
-    (previous : reference.toNat ≤ effectiveAt x i) :
+    (previous : reference.toNat ≤ effectiveAt x i)
+    -- The run does not merge the validator at an upgrade to PQ.
+    (unmerged : ¬ tail.MergeOn i) :
     (tail.balancePath.map (capAt · i)).foldr min reference.toNat ≤ effectiveAt y i := by
   -- The fold is at most its start and at most each element.
   have start : ∀ l : List Nat, l.foldr min reference.toNat ≤ reference.toNat := by
@@ -2519,7 +2670,7 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_min_capAt
       · exact Nat.min_le_left _ _
       · exact (Nat.min_le_right _ _).trans (ih a rest)
   rcases tail.effectiveAt_ge_of_balanceFloor i v found activated reference aligned floor previous
-    with reached | ⟨p, member, low⟩
+      unmerged with reached | ⟨p, member, low⟩
   · exact (start _).trans reached
   · exact (element _ _ (List.mem_map.mpr ⟨p, member, rfl⟩)).trans low
 
@@ -2538,7 +2689,7 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_balanceFloor_of_lt_pq
     (early : y.fork < .pq) :
     reference.toNat ≤ effectiveAt y i := by
   rcases tail.effectiveAt_ge_of_balanceFloor i v found activated reference aligned floor previous
-    with reached | ⟨p, member, low⟩
+      (tail.not_mergeOn_of_lt early i) with reached | ⟨p, member, low⟩
   · exact reached
   · exact (UInt64.le_iff_toNat_le.mp cap).trans
       ((tail.capAt_balancePath_of_lt_pq caps early found p member).trans low)
@@ -2558,7 +2709,7 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_balanceFloor_of_pq_start
     (start : .pq ≤ x.fork) :
     reference.toNat ≤ effectiveAt y i := by
   rcases tail.effectiveAt_ge_of_balanceFloor i v found activated reference aligned floor previous
-    with reached | ⟨p, member, low⟩
+      (tail.not_mergeOn_of_pq_start start i) with reached | ⟨p, member, low⟩
   · exact reached
   · exact (UInt64.le_iff_toNat_le.mp cap).trans
       ((tail.capAt_balancePath_of_pq_start caps start found p member).trans low)
@@ -2576,7 +2727,9 @@ theorem effective_loss_from_floor {x y : ForkedBeaconState preset}
     (i : Nat) (v : Validator) (found : x.state.validators.data[i]? = some v)
     (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH) (drop : Nat)
     -- Where an update of effective balances reads it, the balance is at least `x`'s less the drop.
-    (floor : ∀ p ∈ tail.balancePath, actualBalanceAt x i ≤ actualBalanceAt p i + drop) :
+    (floor : ∀ p ∈ tail.balancePath, actualBalanceAt x i ≤ actualBalanceAt p i + drop)
+    -- The run does not merge the validator at an upgrade to PQ.
+    (unmerged : ¬ tail.MergeOn i) :
     effectiveAt x i - effectiveAt y i ≤
         (effectiveAt x i + drop - actualBalanceAt x i) +
           (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1) ∨
@@ -2602,7 +2755,7 @@ theorem effective_loss_from_floor {x y : ForkedBeaconState preset}
       (fun p member => by
         have below := floor p member
         rw [value]; dsimp [rounded, amount]; omega)
-      (by rw [value]; omega)
+      (by rw [value]; omega) unmerged
     rcases bound with bound | capped
     · left
       have remainder := Nat.mod_lt amount increment
@@ -2627,7 +2780,8 @@ theorem effective_loss_from_floor_of_lt_pq {g x y : ForkedBeaconState preset}
     effectiveAt x i - effectiveAt y i ≤
       (effectiveAt x i + drop - actualBalanceAt x i) +
         (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1) := by
-  rcases effective_loss_from_floor tail increment i v found activated drop floor with
+  rcases effective_loss_from_floor tail increment i v found activated drop floor
+      (tail.not_mergeOn_of_lt early i) with
     bound | ⟨p, member, low⟩
   · exact bound
   -- Before PQ every cap on the path is at least the cap at `x`, which bounds the effective balance.
@@ -2698,7 +2852,7 @@ private theorem effectiveAt_eq_of_balanceBand_outside
     {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
     (i : Nat) (v : Validator) (found : x.state.validators.data[i]? = some v)
-    (outside : tail.OutsideAll i)
+    (outside : tail.OutsideAll i) (unmerged : ¬ tail.MergeOn i)
     -- The validator at `x` has an activation epoch.
     (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH)
     -- At every state of the balance path, the balance lies within the bands around `x`'s value.
@@ -2719,7 +2873,8 @@ private theorem effectiveAt_eq_of_balanceBand_outside
       rw [located, Option.some.injEq] at read
       subst read
       rwa [lifecycle.activationEpoch activated]
-    have prior := ih outside.pre fun p member => band p (List.mem_append_left _ member)
+    have prior := ih outside.pre (Run.not_mergeOn_pre unmerged)
+      fun p member => band p (List.mem_append_left _ member)
     have later (p : ForkedBeaconState preset) (member : p ∈ step.balancePath) :=
       band p (List.mem_append_right _ member)
     cases step with
@@ -2741,6 +2896,7 @@ private theorem effectiveAt_eq_of_balanceBand_outside
             (registryLifecycle_advanceSlot early advanced).validators i w located
           exact balanceDrift_upgrades_active upgraded i a read
             (by rw [life.activationEpoch (assigned early)]; exact assigned early)
+            (fun heze reach due => Run.not_mergeOn_last unmerged advanced heze reach due)
         · rw [processUpgrades_eq_of_pq (forked := ⟨middle.fork, next⟩) (Nat.le_of_not_lt early)
             upgraded]
       rw [kept]
@@ -2765,11 +2921,13 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_eq_of_balanceBand
     (band : ∀ p ∈ tail.balancePath,
       effectiveAt x i ≤ actualBalanceAt p i + preset.downwardBand ∧
         actualBalanceAt p i ≤ effectiveAt x i + preset.upwardBand) :
-    effectiveAt y i = effectiveAt x i ∨ tail.ReserveOn i := by
+    effectiveAt y i = effectiveAt x i ∨ tail.ReserveOn i ∨ tail.MergeOn i := by
   by_cases reserve : tail.ReserveOn i
-  · exact .inr reserve
+  · exact .inr (.inl reserve)
+  by_cases merged : tail.MergeOn i
+  · exact .inr (.inr merged)
   · exact .inl (effectiveAt_eq_of_balanceBand_outside tail i v found
-      (tail.outsideAll_of_not holds reserve) activated band)
+      (tail.outsideAll_of_not holds reserve) merged activated band)
 
 /-- Before PQ, an effective balance stays at its value at `x` while its balance stays in bands. -/
 theorem _root_.EthLib.Consensus.Run.effectiveAt_eq_of_balanceBand_of_lt
@@ -2782,8 +2940,8 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_eq_of_balanceBand_of_lt
         actualBalanceAt p i ≤ effectiveAt x i + preset.upwardBand)
     (early : y.fork < .pq) :
     effectiveAt y i = effectiveAt x i :=
-  effectiveAt_eq_of_balanceBand_outside tail i v found (tail.outsideAll_of_lt early i) activated
-    band
+  effectiveAt_eq_of_balanceBand_outside tail i v found (tail.outsideAll_of_lt early i)
+    (tail.not_mergeOn_of_lt early i) activated band
 
 /-- The validator at position `i` of a state has a cap above a reference. -/
 private abbrev CapAbove (reference : Nat) (p : ForkedBeaconState preset) (i : Nat) : Prop :=
@@ -2900,7 +3058,7 @@ private theorem balanceDrift_escape_slot {f : Fork} {s t : BeaconState preset f}
 private theorem balanceDrift_escape_run {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
     (i : Nat) (v : Validator) (found : x.state.validators.data[i]? = some v)
-    (outside : tail.OutsideAll i)
+    (outside : tail.OutsideAll i) (unmerged : ¬ tail.MergeOn i)
     (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH)
     (aligned : effectiveAt x i % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0)
     (capped : ∀ p ∈ tail.balancePath, effectiveAt x i ≤ capAt p i)
@@ -2924,7 +3082,8 @@ private theorem balanceDrift_escape_run {x y : ForkedBeaconState preset}
       rw [located, Option.some.injEq] at read
       subst read
       rwa [lifecycle.activationEpoch activated]
-    have prior := ih outside.pre (fun p member => capped p (List.mem_append_left _ member))
+    have prior := ih outside.pre (Run.not_mergeOn_pre unmerged)
+      (fun p member => capped p (List.mem_append_left _ member))
       (fun p member => low p (List.mem_append_left _ member))
       fun p q sub => escape p q (sub.trans (List.sublist_append_left _ _))
     cases step with
@@ -2959,6 +3118,7 @@ private theorem balanceDrift_escape_run {x y : ForkedBeaconState preset}
             (registryLifecycle_advanceSlot early advanced).validators i w located
           exact balanceDrift_upgrades_active upgraded i a read
             (by rw [life.activationEpoch (assigned early)]; exact assigned early)
+            (fun heze reach due => Run.not_mergeOn_last unmerged advanced heze reach due)
         · rw [processUpgrades_eq_of_pq (forked := ⟨middle.fork, next⟩) (Nat.le_of_not_lt early)
             upgraded]
       rw [kept]
@@ -3003,15 +3163,17 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_noEscape
       (∃ w, p.state.validators.data[i]? = some w ∧
         effectiveAt x i < (withdrawalMaxEffectiveBalance preset p.fork w).toNat) →
       effectiveAt x i ≤ actualBalanceAt q i) :
-    effectiveAt x i ≤ effectiveAt y i ∨ tail.ReserveOn i ∨
+    effectiveAt x i ≤ effectiveAt y i ∨ tail.ReserveOn i ∨ tail.MergeOn i ∨
       ∃ p ∈ tail.balancePath, capAt p i < effectiveAt x i := by
   by_cases reserve : tail.ReserveOn i
   · exact .inr (.inl reserve)
+  by_cases merged : tail.MergeOn i
+  · exact .inr (.inr (.inl merged))
   by_cases capped : ∀ p ∈ tail.balancePath, effectiveAt x i ≤ capAt p i
   · exact .inl (balanceDrift_escape_run tail i v found (tail.outsideAll_of_not holds reserve)
-      activated aligned capped low escape).1
+      merged activated aligned capped low escape).1
   · push Not at capped
-    exact .inr (.inr capped)
+    exact .inr (.inr (.inr capped))
 
 /-- Before PQ, an effective balance keeps at least its value at `x` unless it falls. -/
 theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_noEscape_of_lt
@@ -3029,7 +3191,8 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_noEscape_of_lt
       effectiveAt x i ≤ actualBalanceAt q i)
     (early : y.fork < .pq) :
     effectiveAt x i ≤ effectiveAt y i :=
-  (balanceDrift_escape_run tail i v found (tail.outsideAll_of_lt early i) activated aligned
+  (balanceDrift_escape_run tail i v found (tail.outsideAll_of_lt early i)
+    (tail.not_mergeOn_of_lt early i) activated aligned
     (fun p member => cap.trans (tail.capAt_balancePath_of_lt_pq caps early found p member))
     low escape).1
 
