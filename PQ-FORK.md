@@ -208,7 +208,7 @@ Included target votes at PQ (owner R4): from Gloas a block keeps each target fla
 
 **Reserve frame across the PQ re-switch: closed by spec d1489dc92 (r963).**
 A switch request from a compounding validator no longer raises its cap with no new tokens held.
-`Reserved.endpointCover_switch`, `endpointCover_processConsolidationRequest`, `Common.reservedReplay_consolidationRequest`, `SlotReplay.reserveCut_switch` and `reservedReplay_switchToCompounding` still take `early : fork < .pq` until their owner lifts the guard.
+`Reserved.endpointCover_switch`, `endpointCover_processConsolidationRequest`, `Common.reservedReplay_consolidationRequest`, `SlotReplay.reserveCut_switch` and `reservedReplay_switchToCompounding` no longer take `early : fork < .pq`, and `switchToCompoundingValidator_lookup` no longer has option (a)'s PQ disjunct; all of them elaborate.
 The `coverCap` route is no longer needed.
 
 Gaps (a) and (b) are **open, owner R5** (r693).
