@@ -56,9 +56,9 @@ from Gloas, for a source at `fork`.
 It holds the churn of the window and one overshoot per queue. An overshoot is one departure, of at
 most the largest effective balance at the fork, `capMaxAt`: `MAX_EFFECTIVE_BALANCE_ELECTRA`
 before PQ, and `MAX_EFFECTIVE_BALANCE_PQ` from PQ.
-From Electra, `Run.exitReserveWithin_le` bounds the reserve by it plus two further terms: the
-exits assigned before Electra, and a rise `R` per validator of the window. From PQ the handovers
-fall in the consolidation churn. -/
+From Electra, `Run.exitReserveWithin_le` bounds the reserve by it plus further terms: the exits
+assigned before Electra, a rise `R` per validator of the window, and from PQ one restart of the
+exit queue at the upgrade. -/
 def exitReserveBoundWithin (config : Config) (p : Preset) (fork : Fork) (total : Gwei)
     (epochs : ℕ) : ℕ :=
   -- Each epoch adds the exit churn and the consolidation churn of that balance.

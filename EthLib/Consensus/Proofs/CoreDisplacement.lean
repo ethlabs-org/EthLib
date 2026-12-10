@@ -139,9 +139,13 @@ private theorem mem_kept {previous candidates : List ValidatorIndex} {v : Valida
 
 /-- One `update_core` removes from the previous core at most what left the candidates, plus its
 entry budget: the opening credit `core_entry_balance`, the core entry churn and the balance that
-left (r832).
+left (r832). The balance it keeps for the next update counts against that budget too, so the
+budgets of successive updates add up.
 
-During a leak nothing enters, so only the validators that left the candidates leave the core. -/
+The churn is any bound on the churn limit that the update reads.
+
+During a leak nothing enters, so only the validators that left the candidates leave the core, and
+the kept balance gains at most what left. -/
 theorem updateCore_removed {state after : BeaconState preset fork} {pq : .pq ≤ fork}
     {epoch previousEpoch : Epoch} {previousSet : AttestingSet preset}
     {candidates core : List ValidatorIndex}
@@ -149,10 +153,11 @@ theorem updateCore_removed {state after : BeaconState preset fork} {pq : .pq ≤
     (previousEpochOk : liftArith (Uint64.subChecked epoch 1) = .ok previousEpoch)
     (previousOk : getAttestingSet state pq previousEpoch = .ok previousSet)
     (S : Finset ValidatorIndex) (inside : ∀ v ∈ S, v ∈ previousSet.core.data.toList)
-    {churn : Gwei} (churnOk : getCoreEntryChurnLimit config state = .ok churn) :
-    stake (effectiveBalanceNat state) (S.filter (· ∉ core)) ≤
+    {churn : ℕ} (churnLe : ∀ limit, getCoreEntryChurnLimit config state = .ok limit →
+      limit.toNat ≤ churn) :
+    stake (effectiveBalanceNat state) (S.filter (· ∉ core)) + (after.coreEntryBalance pq).toNat ≤
       stake (effectiveBalanceNat state) (S.filter (· ∉ candidates)) +
-        ((state.coreEntryBalance pq).toNat + churn.toNat +
+        ((state.coreEntryBalance pq).toNat + churn +
           stake (effectiveBalanceNat state)
             (previousSet.core.data.toList.toFinset.filter (· ∉ candidates))) := by
   obtain ⟨previousEpoch', previousSet', left, previousEpochOk', previousOk', names, valued,
@@ -178,7 +183,30 @@ theorem updateCore_removed {state after : BeaconState preset fork} {pq : .pq ≤
     unfold stake
     rw [← Finset.sum_union_inter]
     exact Nat.le_add_right _ _
-  rcases cases with ⟨-, rfl, -⟩ | ⟨-, churn', budget, entrants, admitted, churnOk', budgetEq,
+  -- The balance that left is the stake of the previous core outside the candidates.
+  have leftEq : coreBalanceSum left ≤ stake (effectiveBalanceNat state)
+      (previousSet'.core.data.toList.toFinset.filter (· ∉ candidates)) := by
+    unfold coreBalanceSum stake
+    have values : left.map (·.2.toNat) = (left.map (·.1)).map (effectiveBalanceNat state) := by
+      rw [List.map_map]
+      apply List.map_congr_left
+      intro p member
+      simp [effectiveBalanceNat, valued p member]
+    rw [values, names]
+    have nodup := nodup_eraseDups (previousSet'.core.data.toList.filter
+      (!kept.contains ·))
+    rw [← List.sum_toFinset _ nodup]
+    apply Finset.sum_le_sum_of_subset
+    intro v member
+    obtain ⟨inPrevious, notKept⟩ := List.mem_filter.mp
+      (List.mem_eraseDups.mp (List.mem_toFinset.mp member))
+    refine Finset.mem_filter.mpr ⟨List.mem_toFinset.mpr inPrevious, fun candidate => ?_⟩
+    have stays := mem_kept inPrevious candidate
+    simp only [Bool.not_eq_true'] at notKept
+    have found : kept.contains v = true := List.elem_iff.mpr stays
+    rw [found] at notKept
+    cases notKept
+  rcases cases with ⟨-, rfl, leakEq⟩ | ⟨-, churn', budget, entrants, admitted, churnOk', budgetEq,
       -, admittedOk, rfl⟩
   · -- During a leak the core is the kept core, and only those that left the candidates go.
     have sub : S.filter (· ∉ kept.mergeSort) ⊆ S.filter (· ∉ candidates) := by
@@ -186,33 +214,13 @@ theorem updateCore_removed {state after : BeaconState preset fork} {pq : .pq ≤
       obtain ⟨inS, gone⟩ := Finset.mem_filter.mp member
       refine Finset.mem_filter.mpr ⟨inS, fun candidate => gone ?_⟩
       exact (List.mergeSort_perm _ _).mem_iff.mpr (mem_kept (inside v inS) candidate)
-    exact Nat.le_trans (Finset.sum_le_sum_of_subset sub) (Nat.le_add_right _ _)
-  · obtain rfl : churn' = churn := Except.ok.inj (churnOk'.symm.trans churnOk)
+    -- The budget gains at most what left.
+    have removed := Finset.sum_le_sum_of_subset (f := effectiveBalanceNat state) sub
+    unfold stake at leftEq ⊢
+    omega
+  · have churnBound := churnLe churn' churnOk'
     have displaced := admitEntrants_displaced_le admittedOk (S.filter (· ∈ kept))
       fun v member => (Finset.mem_filter.mp member).2
-    -- The balance that left is the stake of the previous core outside the candidates.
-    have leftEq : coreBalanceSum left ≤ stake (effectiveBalanceNat state)
-        (previousSet'.core.data.toList.toFinset.filter (· ∉ candidates)) := by
-      unfold coreBalanceSum stake
-      have values : left.map (·.2.toNat) = (left.map (·.1)).map (effectiveBalanceNat state) := by
-        rw [List.map_map]
-        apply List.map_congr_left
-        intro p member
-        simp [effectiveBalanceNat, valued p member]
-      rw [values, names]
-      have nodup := nodup_eraseDups (previousSet'.core.data.toList.filter
-        (!kept.contains ·))
-      rw [← List.sum_toFinset _ nodup]
-      apply Finset.sum_le_sum_of_subset
-      intro v member
-      obtain ⟨inPrevious, notKept⟩ := List.mem_filter.mp
-        (List.mem_eraseDups.mp (List.mem_toFinset.mp member))
-      refine Finset.mem_filter.mpr ⟨List.mem_toFinset.mpr inPrevious, fun candidate => ?_⟩
-      have stays := mem_kept inPrevious candidate
-      simp only [Bool.not_eq_true'] at notKept
-      have found : kept.contains v = true := List.elem_iff.mpr stays
-      rw [found] at notKept
-      cases notKept
     have step : stake (effectiveBalanceNat state) (S.filter (· ∉ admitted.mergeSort)) ≤
         stake (effectiveBalanceNat state) (S.filter (· ∉ candidates)) +
           stake (effectiveBalanceNat state) ((S.filter (· ∈ kept)).filter (· ∉ admitted)) :=
@@ -244,7 +252,7 @@ def leftCandidates (state : BeaconState preset fork) (epoch : Epoch) (index : Va
   | none => true
 
 /-- What leaves the core in one `update_core` is a validator that left the candidates, or it is
-paid for by the entry budget of the update (r832). -/
+paid for by the entry budget of the update, less the balance it keeps (r832). -/
 theorem updateCore_removed_left {state after : BeaconState preset fork} {pq : .pq ≤ fork}
     {epoch previousEpoch : Epoch} {previousSet : AttestingSet preset}
     {candidates core : List ValidatorIndex}
@@ -253,10 +261,11 @@ theorem updateCore_removed_left {state after : BeaconState preset fork} {pq : .p
     (previousEpochOk : liftArith (Uint64.subChecked epoch 1) = .ok previousEpoch)
     (previousOk : getAttestingSet state pq previousEpoch = .ok previousSet)
     (S : Finset ValidatorIndex) (inside : ∀ v ∈ S, v ∈ previousSet.core.data.toList)
-    {churn : Gwei} (churnOk : getCoreEntryChurnLimit config state = .ok churn) :
-    stake (effectiveBalanceNat state) (S.filter (· ∉ core)) ≤
+    {churn : ℕ} (churnLe : ∀ limit, getCoreEntryChurnLimit config state = .ok limit →
+      limit.toNat ≤ churn) :
+    stake (effectiveBalanceNat state) (S.filter (· ∉ core)) + (after.coreEntryBalance pq).toNat ≤
       stake (effectiveBalanceNat state) (S.filter (leftCandidates state epoch · = true)) +
-        ((state.coreEntryBalance pq).toNat + churn.toNat +
+        ((state.coreEntryBalance pq).toNat + churn +
           stake (effectiveBalanceNat state)
             (previousSet.core.data.toList.toFinset.filter
               (leftCandidates state epoch · = true))) := by
@@ -278,7 +287,7 @@ theorem updateCore_removed_left {state after : BeaconState preset fork} {pq : .p
     intro v member
     obtain ⟨inT, outside⟩ := Finset.mem_filter.mp member
     exact Finset.mem_filter.mpr ⟨inT, left v outside⟩
-  have removed := updateCore_removed computed previousEpochOk previousOk S inside churnOk
+  have removed := updateCore_removed computed previousEpochOk previousOk S inside churnLe
   have := widen S
   have := widen previousSet.core.data.toList.toFinset
   omega
