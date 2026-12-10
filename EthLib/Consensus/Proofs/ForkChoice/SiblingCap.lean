@@ -92,8 +92,9 @@ end Store
 
 That holds when the store computes the weight of the committees of the range. -/
 private theorem isFullValidatorSetCovered_eq_false {head : Root} {state : BeaconState preset fork}
+    (before : fork < .pq)
     {startSlot endSlot : Slot} {weight : Gwei}
-    (weightOk : store.computeCommitteeWeightBetweenSlots head state startSlot endSlot = .ok weight)
+    (weightOk : store.computeCommitteeWeightBetweenSlots config head state startSlot endSlot = .ok weight)
     (notEmpty : startSlot ≤ endSlot)
     (whole : ¬ isFullValidatorSetCovered preset startSlot endSlot = .ok true) :
     isFullValidatorSetCovered preset startSlot endSlot = .ok false := by
@@ -101,7 +102,7 @@ private theorem isFullValidatorSetCovered_eq_false {head : Root} {state : Beacon
   simp only [Store.computeCommitteeWeightBetweenSlots, bind_ok_iff, pure, Except.pure,
     Except.ok.injEq] at weightOk
   obtain ⟨⟨_, members⟩, weightOk, rfl⟩ := weightOk
-  simp only [Store.computeCommitteeWeightAndMembers, notGt, ↓reduceIte, bind_ok_iff] at weightOk
+  simp only [Store.computeCommitteeWeightAndMembers, show ¬ .pq ≤ fork from Nat.not_le_of_lt before, ↓reduceDIte, notGt, ↓reduceIte, bind_ok_iff] at weightOk
   obtain ⟨covered, coveredOk, -⟩ := weightOk
   cases covered
   · exact coveredOk
@@ -114,25 +115,28 @@ active there, from PQ it attests.
 
 When the range holds no whole epoch, each must be in every set of members read for the range. -/
 private theorem stake_le_of_active_of_reads {head : Root} {state : BeaconState preset fork}
+    (before : fork < .pq)
     {startSlot endSlot : Slot} {weight : Gwei} {W : Finset ValidatorIndex}
-    (weightOk : store.computeCommitteeWeightBetweenSlots head state startSlot endSlot = .ok weight)
+    (weightOk : store.computeCommitteeWeightBetweenSlots config head state startSlot endSlot = .ok weight)
     (active : ∀ v ∈ W, ∃ validator, state.validators.data[v.toNat]? = some validator ∧
       isAttestingAtFork state v validator (getCurrentEpoch state) = true)
     (reads : ¬ isFullValidatorSetCovered preset startSlot endSlot = .ok true → ∀ v ∈ W,
-      ∀ participants, store.getCommitteesBetweenSlots head startSlot endSlot = .ok participants →
+      ∀ participants, store.getCommitteesBetweenSlots config head startSlot endSlot = .ok participants →
         v ∈ participants) :
     stake (fun v => balanceAt state v.toNat) W ≤ weight.toNat := by
   by_cases whole : isFullValidatorSetCovered preset startSlot endSlot = .ok true
   -- A range with a whole epoch counts every active validator.
   · refine (stake_mono fun v member => List.mem_toFinset.mpr ?_).trans
-      (Store.stake_le_computeCommitteeWeightBetweenSlots_of_covered whole weightOk)
+      (Store.stake_le_computeCommitteeWeightBetweenSlots_of_covered before whole weightOk)
     obtain ⟨validator, atIndex, attesting⟩ := active v member
     exact mem_getActiveValidatorIndices_of_attesting atIndex attesting
   -- A range without a whole epoch counts the members of its committees.
   --
   -- The store reads those committees in the state of the head.
-  · exact Store.stake_le_computeCommitteeWeightBetweenSlots_of_reads weightOk
-      fun v member => ⟨reads whole v member, active v member⟩
+  · apply Store.stake_le_computeCommitteeWeightBetweenSlots_of_reads weightOk
+    intro v member
+    obtain ⟨validator, found, active⟩ := active v member
+    exact ⟨reads whole v member, validator, found, fun _ => active, fun pq => absurd pq (Nat.not_le_of_lt before)⟩
 
 /-- A vote in the subtree of a child of a known parent is from a slot after the parent, before now.
 
@@ -196,12 +200,13 @@ private theorem mem_committees_of_voteOrigin {checks : SignatureChecks}
     -- It holds no whole epoch.
     (partialRange : isFullValidatorSetCovered preset firstSlot lastSlot = .ok false)
     -- The rule reads its committees in the state of the head.
-    (participantsOk : store.getCommitteesBetweenSlots head firstSlot lastSlot = .ok participants)
+    (participantsOk : store.getCommitteesBetweenSlots config head firstSlot lastSlot = .ok participants)
     (origin : store.VoteOrigin config v attestation)
     (above : (Store.blockTree lower).Ancestor (some child)
       (some attestation.data.beaconBlockRoot))
-    -- From PQ the attester records of the anchor state must be unique and follow activation.
-    (sound : Invariant anchorState) :
+    -- Before PQ the committee reader uses the head shuffle.
+    (window : .pq ≤ fork → RingWindow preset)
+    (before : fork < .pq) :
     v ∈ participants := by
   obtain ⟨low, high⟩ := Store.slot_mem_range_of_voteOrigin lower parentFound childFound childParent
     slotOk firstOk lastOk origin above
@@ -241,9 +246,9 @@ private theorem mem_committees_of_voteOrigin {checks : SignatureChecks}
   obtain ⟨kept, count⟩ := reached.committeesKept_of_voteOrigin anchorSlot minLookahead
     maxLookahead (by omega) parentFound descends origin
     (voted := ⟨attestation.data.beaconBlockRoot, .pending⟩) rfl voteDescends voteNear targetFound
-    headFound (by omega) (fun _ => by omega) sound
+    headFound (by omega) (fun pq => (window pq).headRecent (fun _ => by omega) pq)
   rw [← UInt64.le_iff_toNat_le] at low high
-  exact Store.mem_getCommitteesBetweenSlots participantsOk low high
+  exact Store.mem_getCommitteesBetweenSlots before participantsOk low high
     (Store.blockState_ok_iff.mpr headFound) (count ▸ below)
     ((kept _ _ rfl).trans committeeOk) member
 
@@ -306,7 +311,7 @@ theorem Store.not_mem_supporters_of_mem_parentVotersOf {lower : store.ParentsBel
     {block parentBlock : BeaconBlock preset fork} {participants : Std.TreeSet ValidatorIndex}
     {v : ValidatorIndex}
     (isChild : (Store.blockTree lower).IsChild c (some block.parentRoot))
-    (member : v ∈ store.parentVotersOf state participants block parentBlock) :
+    (member : v ∈ store.parentVotersOf config state participants block parentBlock) :
     v.toNat ∉ supporters (Store.voters state) (Store.view lower nodes) c := by
   obtain ⟨-, -, honest, message, supported, latest, supportedOk, isParent⟩ :=
     Store.mem_parentVotersOf.mp member
@@ -319,6 +324,7 @@ theorem Store.not_mem_supporters_of_mem_parentVotersOf {lower : store.ParentsBel
 
 Before PQ it is active there, and from PQ it attests. -/
 theorem Store.attesting_of_mem_voters {state : BeaconState preset fork} {i : ℕ}
+    (indexable : state.RegistryIndexable)
     (member : i ∈ Store.voters state) :
     i < state.validators.data.size ∧ ∃ validator,
       state.validators.data[i]? = some validator ∧
@@ -330,7 +336,7 @@ theorem Store.attesting_of_mem_voters {state : BeaconState preset fork} {i : ℕ
   | none => simp [atIndex] at countsOk
   | some validator =>
     simp only [atIndex, Bool.and_eq_true] at countsOk
-    exact ⟨lt, validator, rfl, countsOk.1⟩
+    exact ⟨lt, validator, rfl, (listActiveAt_eq lt (Nat.lt_of_lt_of_le lt indexable)).symm ▸ countsOk.1⟩
 
 /-- Two siblings and a set supporting neither weigh at most a finite window, plus one boost.
 
@@ -377,7 +383,7 @@ theorem Store.weight_add_weight_add_stake_le_stake_withBoost_of_isChild {β : Ty
     intro i member
     have member : i ∈ Store.voters state := by
       rcases Finset.mem_union.mp member with h | h <;> exact Finset.mem_of_mem_filter _ h
-    exact toNat_toUInt64_of_lt within (Store.attesting_of_mem_voters member).1
+    exact toNat_toUInt64_of_lt within (Store.attesting_of_mem_voters within.indexable member).1
   -- A latest vote cannot lie in the subtrees of two distinct children.
   --
   -- So the supporters of the two siblings are disjoint.
@@ -486,7 +492,7 @@ theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost
     (slotOk : store.getCurrentSlot config = .ok currentSlot)
     (firstOk : addChecked parentBlock.slot 1 = .ok firstSlot)
     (lastOk : subChecked currentSlot 1 = .ok lastSlot)
-    (maximumOk : store.computeCommitteeWeightBetweenSlots head state firstSlot lastSlot =
+    (maximumOk : store.computeCommitteeWeightBetweenSlots config head state firstSlot lastSlot =
       .ok maximumSupport)
     {N : Finset ValidatorIndex}
     -- Each validator of the set must count in that range.
@@ -495,14 +501,14 @@ theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost
     --
     -- Before PQ it counts when it is active there, and from PQ when it attests.
     (inside : ∀ v ∈ N, (∀ participants,
-      store.getCommitteesBetweenSlots head firstSlot lastSlot = .ok participants →
+      store.getCommitteesBetweenSlots config head firstSlot lastSlot = .ok participants →
         v ∈ participants) ∧ ∃ validator,
       state.validators.data[v.toNat]? = some validator ∧
         isAttestingAtFork state v validator (getCurrentEpoch state) = true)
     (neither : ∀ v ∈ N, v.toNat ∉ supporters (voters state) (view lower nodes) (some root) ∧
       v.toNat ∉ supporters (voters state) (view lower nodes) sibling)
-    -- From PQ the attester records of the anchor state must be unique and follow activation.
-    (sound : Invariant anchorState) :
+    -- Before PQ the committee reader uses the head shuffle.
+    (before : fork < .pq) :
     weight (voters state).insertNone (boostStake (balanceAt state) score)
         ((view lower nodes).withBoost boosted) (some root) +
       weight (voters state).insertNone (boostStake (balanceAt state) score)
@@ -528,11 +534,11 @@ theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost
       state.validators.data[i]? = some validator ∧
         isAttestingAtFork state i.toUInt64 validator (getCurrentEpoch state) = true := by
     intro i member
-    apply Store.attesting_of_mem_voters
+    apply Store.attesting_of_mem_voters within.indexable
     rcases Finset.mem_union.mp member with h | h <;> exact Finset.mem_of_mem_filter _ h
   have back : ∀ i ∈ S ∪ S', i.toUInt64.toNat = i := fun i member =>
     toNat_toUInt64_of_lt within (voter i member).1
-  refine stake_le_of_active_of_reads maximumOk (fun v member => ?_) (fun whole v member => ?_)
+  refine stake_le_of_active_of_reads before maximumOk (fun v member => ?_) (fun whole v member => ?_)
   · rcases Finset.mem_union.mp member with image | hN
     · obtain ⟨i, hi, rfl⟩ := Finset.mem_image.mp image
       rw [back i hi]
@@ -558,8 +564,8 @@ theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost
   -- That holds for a sibling off the chain of the head too.
   exact mem_committees_of_voteOrigin lower anchorSlot reached minLookahead maxLookahead
     ring parentFound childFound childParent descends slotOk firstOk lastOk
-    (isFullValidatorSetCovered_eq_false maximumOk (UInt64.le_trans low high) whole)
-    participantsOk origin above sound
+    (isFullValidatorSetCovered_eq_false before maximumOk (UInt64.le_trans low high) whole)
+    participantsOk origin above (fun pq => absurd pq (Nat.not_le_of_lt before)) before
 
 /-- Two children of a block and the rule's discount weigh at most its count, plus a boost score.
 
@@ -606,11 +612,11 @@ theorem Store.ForwardReachableWith.weight_add_weight_le_withBoost
     (slotOk : store.getCurrentSlot config = .ok currentSlot)
     (firstOk : addChecked parentBlock.slot 1 = .ok firstSlot)
     (lastOk : subChecked currentSlot 1 = .ok lastSlot)
-    (maximumOk : store.computeCommitteeWeightBetweenSlots head state firstSlot lastSlot =
+    (maximumOk : store.computeCommitteeWeightBetweenSlots config head state firstSlot lastSlot =
       .ok maximumSupport)
     (discountOk : store.computeEmptySlotSupportDiscount config head state root = .ok discount)
-    -- From PQ the attester records of the anchor state must be unique and follow activation.
-    (sound : Invariant anchorState) :
+    -- Before PQ the committee reader uses the head shuffle.
+    (before : fork < .pq) :
     weight (voters state).insertNone (boostStake (balanceAt state) score)
         ((view lower nodes).withBoost boosted) (some root) +
       weight (voters state).insertNone (boostStake (balanceAt state) score)
@@ -618,7 +624,7 @@ theorem Store.ForwardReachableWith.weight_add_weight_le_withBoost
     maximumSupport.toNat + score := by
   obtain ⟨shortLast, participants, adversary, shortOk, participantsOk, -, discountValue, -⟩ :=
     Store.exists_stake_parentVotersOf_of_computeEmptySlotSupportDiscount
-      (Store.block_ok_iff.mpr found) (Store.block_ok_iff.mpr parentFound) firstOk discountOk
+      (Store.block_ok_iff.mpr found) (Store.block_ok_iff.mpr parentFound) firstOk (fun pq => absurd pq (Nat.not_le_of_lt before)) discountOk
   -- The block is at or before the current slot, so the range of the discount ends in the count.
   obtain ⟨blockState, blockStateFound, -, -⟩ := reached.reachable.blockStatesFromParents found
   have blockLe := Store.Reachable.slot_le_of_blockState anchorSlot reached.reachable found
@@ -636,17 +642,17 @@ theorem Store.ForwardReachableWith.weight_add_weight_le_withBoost
     -- The votes for the parent from the empty slots before the block support neither child.
     --
     -- So they come off the count, and they bound the discount of the rule.
-    (N := store.parentVotersOf state participants block parentBlock)
+    (N := store.parentVotersOf config state participants block parentBlock)
     (fun v member => by
-      obtain ⟨inShort, ⟨validator, atIndex, -, isActive⟩, -⟩ := Store.mem_parentVotersOf.mp member
+      obtain ⟨inShort, ⟨validator, atIndex, -, isActive, -⟩, -⟩ := Store.mem_parentVotersOf.mp member
       exact ⟨fun read readOk =>
         Store.mem_getCommitteesBetweenSlots_of_le participantsOk readOk shortLe inShort,
-        validator, atIndex, isActive⟩)
+        validator, atIndex, isActive before⟩)
     (fun v member =>
       ⟨Store.not_mem_supporters_of_mem_parentVotersOf
         (Store.blockTree_isChild_iff.mpr ⟨block, found, rfl⟩) member,
       Store.not_mem_supporters_of_mem_parentVotersOf (mem_children.mp siblingChild).2 member⟩)
-    sound
+    before
   omega
 
 end EthLib.Consensus
