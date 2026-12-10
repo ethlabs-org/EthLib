@@ -46,6 +46,9 @@ The score and head proof interfaces call the same tally without a config argumen
 `forkChoiceBalances_of_lt` and the balance reads in the score proofs no longer take a store.
 `Store.supportersOf` keeps the store for its votes and drops the config argument.
 `Store.ForkChoiceVotersAttest` still states the attesting premise and now reads voters from the state alone.
+`Store.forkVoters` reads the state alone, and the GHOST weight proofs use the same tally.
+`computeProposerScore_exists_of_pq` and its unslashed form assume a successful current-core read.
+They bound the core stake in place of the next epoch's attesting stake.
 
 Spec `5c920fa96` ranks the upgrade epoch's candidates once per set computation using the upgrade epoch's seed.
 The next epoch keeps the members of that core who remain candidates and draws its orbit from its own other candidates.
