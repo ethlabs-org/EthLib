@@ -3332,3 +3332,12 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
   - `refill` holds the first `min MAX_ACTIVE_VALIDATORS size` bookings;
   - `deposits` holds the rest, at most `MAX_PENDING_DEPOSITS_PER_EPOCH` of them, since the seat input has at most that many new validators.
 - Form: #13/7556148946, accepted at r557.
+
+## The mainnet block step reads the 8192 ETH cap
+
+- **Declarations:** `BlockStep.mainnet` and `blockStep_covers_mainnet` (`Totality/ChainRun`).
+- **Before:** the step assumed `Preset.mainnet.largestEffectiveBalance = 2048 ETH`. A departing validator cost 0.5 ETH, the departure bound was 19 million ETH, and the chain's allowance raised the load by `2^24`.
+- **After:** from PQ the largest cap is `MAX_EFFECTIVE_BALANCE_PQ`, 8192 ETH. A departure costs 1,998,463,598 Gwei, and the departure bound is 42 million ETH. The allowance raises the load by `2^23`, so the load at the top of the chain is 21,004,288. The whistle and slashed bounds keep their values.
+- **Reason:** at the old load, 37,781,504 departures at 2 ETH need 75.5 million ETH. Then the supply at the top of the chain is 1.14 x 10^17 Gwei, above the 0.75 x 2^57 = 1.08 x 10^17 that the hysteresis ratio allows at a budget of `2^57`. Halving the allowance load gives 80.1 x 10^15 Gwei, 74% of that room.
+- **Narrowing:** a mainnet chain may raise the load by at most `2^23` (8.4 million validators and pending deposits), where it could by `2^24`. Its deposits stay at most a million ETH, so this is eight times what the deposits can add.
+- Form: #14, 7580544515 and its amendment.
