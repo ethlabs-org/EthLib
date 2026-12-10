@@ -1934,7 +1934,9 @@ The named `RunKept` build passed on `eb76dc26f`; the bridge and these caller mig
 `active_of_run` keeps its two-epoch bound before PQ and excludes runs that cross the upgrade.
 From PQ it requires `RingApart x.state w.state (getCurrentEpoch w.state)`: no epoch transition on the run overwrites the slot read at its end.
 On mainnet the ring has three slots and the seed lookahead is one.
-Crossing from the epoch of `x` writes the slot for `x + 2`, so the PQ conclusion covers `x` and `x + 1`, while the pre-PQ conclusion also covers `x + 2`.
+At PQ the proof covers `x` and `x + 1`.
+The transition out of epoch `x` writes the slot for `x + 2`, so `high` alone does not imply `RingApart`.
+Activity at `x + 2` remains unproved at PQ: rewriting the record need not change its members, and no execution has shown the activity conclusion false.
 The reader `exists_counted_quorum` ends before Gloas and needs no ring premise.
 
 ### Honest BLS aggregates before PQ
