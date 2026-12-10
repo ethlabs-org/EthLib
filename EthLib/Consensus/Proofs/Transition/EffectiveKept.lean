@@ -1418,19 +1418,136 @@ private theorem _root_.EthLib.Consensus.Run.OutsideAll.last {x m n : ForkedBeaco
     (all : (pre.snoc step).OutsideAll i) : OutsideReserve m.state i :=
   all m pre (Run.nil.snoc step) rfl
 
-/-- The upgrade to PQ keeps the effective balance at every registry position. -/
-private theorem effectiveAt_upgradeToPq {pre : BeaconState preset .hegota}
+/-- A write of one validator keeps the effective balance at every other position. -/
+private theorem effectiveAt_putValidator {s : BeaconState preset .hegota} {k : Nat}
+    (inside : k < s.validators.data.size) (w : Validator) (i : Nat) :
+    effectiveAt ⟨.hegota, s.putValidator k inside w⟩ i =
+      if k = i then w.effectiveBalance.toNat else effectiveAt ⟨.hegota, s⟩ i := by
+  by_cases same : k = i
+  · subst same
+    simp [effectiveAt, BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      Array.getElem?_set_self inside]
+  · simp [effectiveAt, BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      Array.getElem?_set_ne inside same, same]
+
+/-- The merge of consolidation entries keeps an effective balance, clears it, or sets it at most
+the merged balance.
+
+A source exits with no effective balance. A target takes its merged balance in whole increments,
+up to `MAX_EFFECTIVE_BALANCE_PQ`, and the merge moves no balance after that. -/
+private theorem effectiveAt_mergeConsolidationRegistrations
+    {pre merged : BeaconState preset .hegota}
+    (ok : mergeConsolidationRegistrations pre = .ok merged) (i : Nat) :
+    effectiveAt ⟨.hegota, merged⟩ i = effectiveAt ⟨.hegota, pre⟩ i ∨
+      effectiveAt ⟨.hegota, merged⟩ i = 0 ∨
+      effectiveAt ⟨.hegota, merged⟩ i ≤ actualBalanceAt ⟨.hegota, merged⟩ i := by
+  unfold mergeConsolidationRegistrations at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨epoch, -, ok⟩ := ok
+  obtain ⟨⟨first, targetOf⟩, firstFold, ok⟩ := ok
+  obtain ⟨second, secondFold, ok⟩ := ok
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
+  subst ok
+  -- The entries keep each effective balance, or clear that of a source.
+  have one : effectiveAt ⟨.hegota, first⟩ i = effectiveAt ⟨.hegota, pre⟩ i ∨
+      effectiveAt ⟨.hegota, first⟩ i = 0 := by
+    refine foldlM_ok_invariant
+      (fun (bt : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) =>
+        effectiveAt ⟨.hegota, bt.1⟩ i = effectiveAt ⟨.hegota, pre⟩ i ∨
+          effectiveAt ⟨.hegota, bt.1⟩ i = 0) ?_ (b := (pre, [])) (.inl rfl) firstFold
+    intro ⟨b, t⟩ registration ⟨b', t'⟩ held step
+    unfold mergeConsolidationEntry at step
+    dsimp only at held step ⊢
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals first
+      | exact held
+      | obtain ⟨inside, rfl⟩ := setValidator_ok ‹BeaconState.setValidator _ _ _ = .ok _›
+        obtain ⟨_, rfl⟩ := setBalance_ok ‹BeaconState.setBalance _ _ _ = .ok _›
+        obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp ‹increaseBalance _ _ _ = .ok _›
+        rw [effectiveAt_putValidator]
+        split
+        · exact .inr rfl
+        · simpa [effectiveAt, BeaconState.putBalance] using held
+  -- Each target takes at most its balance, and the targets move no balance.
+  have two : second.balances = first.balances ∧
+      (effectiveAt ⟨.hegota, second⟩ i = effectiveAt ⟨.hegota, first⟩ i ∨
+        effectiveAt ⟨.hegota, second⟩ i ≤ actualBalanceAt ⟨.hegota, second⟩ i) := by
+    refine foldlM_ok_invariant (fun b => b.balances = first.balances ∧
+        (effectiveAt ⟨.hegota, b⟩ i = effectiveAt ⟨.hegota, first⟩ i ∨
+          effectiveAt ⟨.hegota, b⟩ i ≤ actualBalanceAt ⟨.hegota, b⟩ i)) ?_
+      ⟨rfl, .inl rfl⟩ secondFold
+    intro b target b' ⟨balances, held⟩ step
+    unfold setTargetEffectiveBalance at step
+    simp only [bind_ok_iff] at step
+    obtain ⟨balance, found, validator, -, step⟩ := step
+    have read := getBalance_eq_ok_iff.mp found
+    -- The effective balance written is at most the balance.
+    have le : (min (balance - balance % preset.EFFECTIVE_BALANCE_INCREMENT)
+        preset.MAX_EFFECTIVE_BALANCE_PQ).toNat ≤ balance.toNat := by
+      have small : balance % preset.EFFECTIVE_BALANCE_INCREMENT ≤ balance := by
+        rw [UInt64.le_iff_toNat_le, UInt64.toNat_mod]
+        exact Nat.mod_le _ _
+      have below := UInt64.le_iff_toNat_le.mp (Std.min_le_left
+        (a := balance - balance % preset.EFFECTIVE_BALANCE_INCREMENT)
+        (b := preset.MAX_EFFECTIVE_BALANCE_PQ))
+      rw [UInt64.toNat_sub_of_le _ _ small] at below
+      omega
+    have write : ∀ w : Validator, w.effectiveBalance.toNat ≤ balance.toNat →
+        b.setValidator target w = .ok b' →
+        b'.balances = first.balances ∧
+          (effectiveAt ⟨.hegota, b'⟩ i = effectiveAt ⟨.hegota, first⟩ i ∨
+            effectiveAt ⟨.hegota, b'⟩ i ≤ actualBalanceAt ⟨.hegota, b'⟩ i) := by
+      intro w bounded set
+      obtain ⟨inside, rfl⟩ := setValidator_ok set
+      refine ⟨balances, ?_⟩
+      have same : actualBalanceAt ⟨.hegota, b.putValidator target.toNat inside w⟩ i =
+          actualBalanceAt ⟨.hegota, b⟩ i := rfl
+      rw [effectiveAt_putValidator, same]
+      split
+      · rename_i hit
+        subst hit
+        exact .inr (by simpa [actualBalanceAt, read] using bounded)
+      · exact held
+    split at step
+    · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at step
+    split at step
+    · split at step
+      · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at step
+      · exact write _ le step
+    · exact write _ le step
+  rcases two with ⟨balances, same | bounded⟩
+  · rcases one with kept | cleared
+    · exact .inl (by rw [← kept, ← same]; rfl)
+    · exact .inr (.inl (by rw [← cleared, ← same]; rfl))
+  · exact .inr (.inr bounded)
+
+/-- The upgrade to PQ keeps the effective balance at a registry position, clears it, or sets it at
+most the merged balance there.
+
+The merge of consolidation entries clears a source and rewrites a target. -/
+private theorem effectiveAt_upgradeToPq_cases {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) (i : Nat) :
-    effectiveAt ⟨.pq, post⟩ i = effectiveAt ⟨.hegota, pre⟩ i := by
-  have computed := upgradeToPq_validators ok
+    effectiveAt ⟨.pq, post⟩ i = effectiveAt ⟨.hegota, pre⟩ i ∨ effectiveAt ⟨.pq, post⟩ i = 0 ∨
+      effectiveAt ⟨.pq, post⟩ i ≤ actualBalanceAt ⟨.pq, post⟩ i := by
+  obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged ok
+  have computed := upgradeToPq_validators ok mergeOk
   have sizes := (computeValidators_spec computed).1
-  by_cases inside : i < pre.validators.data.size
-  · have kept := (computeValidators_kept computed i inside (sizes ▸ inside)).2.2.1
-    simp [effectiveAt, Array.getElem?_eq_getElem inside,
-      Array.getElem?_eq_getElem (sizes ▸ inside : i < post.validators.data.size), kept]
-  · have outside : post.validators.data.size ≤ i := by omega
-    simp [effectiveAt, Array.getElem?_eq_none outside,
-      Array.getElem?_eq_none (Nat.le_of_not_lt inside)]
+  -- The upgrade carries the effective balances and the balances of the merged state.
+  have effective : effectiveAt ⟨.pq, post⟩ i = effectiveAt ⟨.hegota, merged⟩ i := by
+    by_cases inside : i < merged.validators.data.size
+    · have kept := (computeValidators_kept computed i inside (sizes ▸ inside)).2.2.1
+      simp [effectiveAt, Array.getElem?_eq_getElem inside,
+        Array.getElem?_eq_getElem (sizes ▸ inside : i < post.validators.data.size), kept]
+    · have outside : post.validators.data.size ≤ i := by omega
+      simp [effectiveAt, Array.getElem?_eq_none outside,
+        Array.getElem?_eq_none (Nat.le_of_not_lt inside)]
+  have balance : actualBalanceAt ⟨.pq, post⟩ i = actualBalanceAt ⟨.hegota, merged⟩ i := by
+    simp [actualBalanceAt, upgradeToPq_balances ok mergeOk]
+  rw [effective, balance]
+  exact effectiveAt_mergeConsolidationRegistrations mergeOk i
 
 private theorem balanceDrift_upgrade_upper {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
