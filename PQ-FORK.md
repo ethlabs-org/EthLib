@@ -1960,32 +1960,22 @@ The earlier form took `fork < .pq` on the start of the run; it was true, only na
 Dropping `fork < .pq` while keeping `activeCount` would make the bound false: in the kernel-checked control `WindowPqControl` (branch `work/caspar/pq-unit3-window-assignments-control`, 401532a34, a constructed state and not a run from genesis), two reserves at epoch 10 with no attester record are window assignments on the empty run, while the old right side is 0 and the new one is 2.
 Before PQ the two counts agree by `activeCount_eq_activePositionCount`, so the only reader, `Ceiling.windowAssignments_le_budget`, keeps its statement.
 
-### Departure queues with the seat bookings at PQ
+### Departure queues across the PQ upgrade
 
-`Run.departureCallTraces_seats` traces both departure queues of a run from Electra at every fork.
+`Run.departureCallTraces_seats` traces both departure queues of a run from Electra at every fork (R3, route (C), r837).
 It is an addition: `Run.departureCallTraces_ofStepRates` keeps `y.fork < .pq` and its statement.
 
-- **Seat bookings:** From PQ, `moveToAttestingSet` books each new seat in the consolidation queue.
-  A handover ends the replaced holder's first attester record at that booking's epoch.
-  `Run.handoverCharges` reads each handover from the states, as `Run.departureCharges` reads an exit.
-  Each handover is matched to its booking, which is at least the holder's effective balance.
-  The booking is at most the larger of the entrant's effective balance at a step input and its cap.
 - **Unqueued exits:** A departure is matched to a call, or its exit is at most the current epoch at the end.
-  The upgrade, the unseated entrants and the created-exited deposits write such exits.
-- **Records premise:** Each step from PQ takes `RecordsWellFormed` at its input.
-  The trace reads its `unique` and `activated` fields; `Run.handover_charge_of_finite` reads only `unique`.
-  The reasons below come from reading the code of the prune and of `replaceAttestingValidator`, not from a built state.
-  They motivate the record conditions; they do not show that each field of the bundle is needed.
-  - The prune alone cannot uncover a finite exit behind a first record with exit `FAR_FUTURE_EPOCH`.
-    It drops such a record only when the validator itself has exited, and then it drops every record of that validator.
-  - Without unique records, the prune can drop an expired finite first record and uncover a different finite exit.
-    It can also uncover an active record, which then counts toward the churn that the bookings read.
-  - A replacement reads the entrant's first record after the booking appends one.
-    Without `activated`, an entrant could already hold a record, and the replaced exit would not be the booked epoch.
-  - **Discharge:** On a run from genesis, `Run.recordsWellFormed` gives the premise at each PQ step input.
-    It also needs that input's `earliestConsolidationEpoch ≠ FAR_FUTURE_EPOCH`, a condition on the caller, not on the trace.
-- **Endpoint records:** `Run.handover_charge_of_finite` charges a handover for each finite first-record exit at a PQ endpoint of a run from before PQ.
-- **Callers:** none yet; F2's PQ receiver bound reads both.
+  The upgrade and the created-exited deposits write such exits.
+- **Exit queue, broken by the spec:** the PQ upgrade restarts the exit queue at `compute_activation_exit_epoch` of the upgrade epoch with the exit churn of the PQ state (`upgradeToPq_departureQueues`), so no single exit trace spans it.
+  The private `upgradeToPq_queues`, which carried the exit queue through the upgrade, is retired.
+  A run that stays on one side of the upgrade has one exit trace from `x` to `y`.
+  A run that crosses it names the Heze state `pre` that one of its slots upgrades to the PQ state `post` (`Run.PqUpgrade`, through the slot's `UpgradeLinks`).
+  The exit calls before the upgrade, those of the crossing slot's epoch included, trace the exit queue from `x` to `pre`; the calls after it trace the restarted queue from `post` to `y`.
+  `PqRing.ExitRestartControl` shows the cut is needed, as a conditional obstruction on states, not a run: with a backlog past the restart epoch, no trace from the Heze exit queue reaches a call at the restarted queue.
+- **Consolidation queue:** one trace from `x` to `y`. The merge keeps both queue fields (private `mergeConsolidationRegistrations_consolidationQueue`), and the upgrade carries the merged ones.
+- **Retired:** the seat bookings (`Run.handoverCharges` and the handover clause), the `RecordsWellFormed` premise, and the `caps : CapOrder` argument, which only the seat pass read. The PQ epoch case comes from `epoch_departures`, with no consolidation call.
+- **Callers:** `ExitReserveBound` (L2) reads the old form; see the open PQ bound above.
 
 ### Epoch totality at PQ
 
