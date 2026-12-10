@@ -331,6 +331,26 @@ Retired or changed by the port of the base reward total and the handover (r614, 
 - `Transition.ValidatorCaps` follows be6c6ae4d's `CapStep.run` (R3, r800). `CapOrder` gains `slots : SLOTS_PER_EPOCH ≠ 1`, proved for mainnet and minimal by `decide`: an epoch of one slot lets a run reach epoch `FAR`, where the PQ upgrade rewrites a merged source's epochs (400a67b96). With it, `Run.effectiveBalance_le_capBoundAt` and `Run.effectiveBalance_capped` read `CapStep.run_of_genesis`, and `Run.compounding_of_exit_assigned` and `Run.validatorCap_mono` keep their statements on a run from any start: they read only the cap bound, an assigned exit and the credentials, which the PQ upgrade keeps without the start's registrations (`CapsRise`, private). No other statement changes.
 - `Transition.ReachedExitKept` takes the same premise through the ring's merge and restart (L2's main-line dee774720, form [#13/7563699706](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7563699706), ported unchanged): the merge raises a reached exit of an already-exited consolidation source to the upgrade epoch on an arbitrary Heze state.
   `upgradeToPq_reachedExitsKept` adds `RegisteredValidatorsEligible pre`. `upgradeNext_reachedExitsKept`, `ChainStep.reachedExitsKept` and `Run.reachedExitsKept` add the r668 guarded premise on their start, and the new `Run.reachedExitsKept_of_genesis run shared genesis` discharges it. No reader outside the file.
+- `Transition.ValidatorStep` follows the ring: the seat, freeze and reserve steps retire, the deposit's exit-at-once arm is a cap step, and the PQ upgrade reads each validator through the merge.
+  - `CapStep.unqueued` keeps only "an assigned exit stays assigned" (r784). It drops its two PQ conjuncts: a `PqUnqueuedExit` stays one, and an assigned exit with an activation of `FAR` keeps that activation. No reader outside the file used them.
+    Lane E's constructed activation refutes the second for an arbitrary one-step frame: it writes an activation to a validator with an assigned exit.
+    The revised order predicate of ActivationExitOrder is not preserved on an arbitrary row either (r784): take activation `FAR`, eligibility already finalized, and an assigned exit later than the computed activation and not `PQ_FORK_EPOCH`. Activation keeps the exit assigned, but none of the predicate's three disjuncts survives. The honest exit-at-once row does preserve it.
+    The stronger reachability facts stay on `Run`.
+  - `CapStep.upgrade`, `CapStep.processUpgrades` and `CapStep.run` take one premise when they reach PQ (r668, r673, r807): `registered`, the anchor's `RegisteredValidatorsEligible` when it is at Heze.
+    `CapStep.upgrade` guards it by `t.val.fork = .pq`, the other two by `.pq ≤ t.fork`.
+    `registered` rules out a stale, already-retired source whose epochs the merge overwrites (9762's case in r668).
+    The upgrade epoch is never `FAR`: a successful upgrade computes `computeActivationExitEpoch` of it (`upgradeToPq_departureQueues`), so `epoch + 1 + MAX_SEED_LOOKAHEAD < 2^64` (r807). No `SLOTS_PER_EPOCH` premise is needed.
+    Their conclusions are unchanged.
+  - `CapStep.run_of_genesis` needs no premise: a genesis anchor is Phase 0, so `registered` is vacuous. `CapStep.run_of_lt_pq` needs none either, for a run that ends before PQ.
+  - Open: a run from an arbitrary checkpoint anchor at Heze needs `registered` at that anchor, which the state alone does not give.
+
+## An exit before entry is a named PQ exception
+
+- **Declarations:** `PqUnqueuedExit` and the new `ExitBeforeEntry` (`Proofs/Transition/PqUnqueuedExit`); `EpochStage.Edge.activationExitOrder` and `EpochStage.Edge.exit_withdrawable_delay` (`Proofs/Transition/ActivationExitOrder`).
+- **Why:** from PQ a new validator that may not enter exits at once on deposit (spec e181c0d1e), and the registry pass may still queue and activate it after that exit. Control: `review/pq-ring-activation-exit-order/ExitAtOnceControl.lean` (queued at epoch 10, activated at 25). Ruling r779 option 1, form #13/7570426813, accepted in r784. A spec fix that lets such a validator skip the queue (option 3, fradamt) removes the case.
+- **Change:** `PqUnqueuedExit` gains a third disjunct, `ExitBeforeEntry`: the exit comes before the activation and the eligibility; unless slashed the withdrawable epoch is exactly `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` after the exit, and at least that if slashed. The `Run.*` order, gap, delay and reached laws keep their text; their exception is wider by this case.
+- **Proof:** a private pin joins the run invariant: from PQ an assigned exit before the activation is at most the current epoch, and is the PQ fork epoch or an exit before entry. The deposit's exit-at-once arm sets it, the queue and the PQ activation keep it, slashing only raises the withdrawable epoch, and the upgrade pins a lowered exit at the fork epoch and keeps an earlier one through the pre-PQ order.
+- **Narrowing:** the two one-stage `EpochStage.Edge` lemmas take `fork < .pq`. From PQ one stage alone does not bound such an exit; only the pin of a run does. Their readers (`Apriori/Reserved/Epoch`, `ValidatorStep`) are before PQ.
 
 ## The upgrade band through the consolidation merge needs three conditions
 
@@ -1774,9 +1794,9 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
   `CapStep.withdrawal` has no PQ exception (workbench#13 r409).
   A slashed validator with an assigned exit keeps its withdrawable epoch, and a newly slashed one gets the slashings-vector bound, at every fork.
   Both arms once excused an activation of `FAR`, for the reserve exit that unit 3 removed; no PQ step builds that case.
-  `CapStep.unqueued` keeps its conjuncts on `PqUnqueuedExit` and on an activation of `FAR`.
-  The `withdrawal` and `frozen` proofs no longer need them to propagate an exception; `trans` still composes them to prove `unqueued` itself.
-  `CapStep.run` and `Run.validatorCap_mono` keep their statements.
+  On the ring `CapStep.unqueued` keeps only that an assigned exit stays assigned (r784); see the ring's ValidatorStep entry.
+  The `withdrawal` and `frozen` proofs do not need its old PQ conjuncts.
+  `Run.validatorCap_mono` keeps its statement here; `CapStep.run` takes the ring's `slots` and `registered` premises (r668, r673).
 - `SlashedActivated state` states that every slashed validator has an exit and an activation other than `FAR`.
   `Run.newly_slashed_withdrawableEpoch`, `Run.slashed_withdrawableEpoch_mono_epoch` and `Run.slashed_withdrawable_eq` take `start : SlashedActivated x.state ∧ ∀ heze, x.fork < .pq → RegisteredValidatorsEligible x.state heze`.
   Since `CapStep.withdrawal` has no PQ exception, each has a primary form without `start`, on a run from any state (workbench#13 r413).
