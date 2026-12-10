@@ -141,6 +141,11 @@ Beacon API rewards at PQ (owner R4): unscaled flags stay below 2^58 in magnitude
   - `replayRewards_penalty_scalar_cases` should hold at every fork: scaling maps a zero penalty to zero, so it is to be proved without `before`.
   R4c writes the PQ forms on a branch off lane D's f76d29e45. Cross-family review pending (r890).
 
+**OPEN PQ coverage gap (lane D), Apriori readers.** These take a pre-PQ premise in lane D's head. Every caller reads a branch that ends before Gloas, so each premise is discharged from `_ < .glamsterdam`. Cross-family review pending (r890).
+  - False as stated at PQ: `Contracts.FirstDrop.effectiveAt_le_withdrawalMax` (`early : x.fork < .pq`). From PQ a stored cap can sit below the effective balance (`capBoundAt`). `upgradeBalanceReplay_electra_nil` (Assembly) also needs `processUpgrades … = .ok v` and `v.fork < .pq`: the Hegota upgrade records the merge crossing.
+  - Undecided at PQ: `Contracts.Producers.ceiling_unit_of_guard`, `floor_le_ceiling` and `epoch_penalty_envelope`, and PinDriftBound `first_floor_of_guard` and `processPendingDeposits_exited_balance` (`before`). From PQ the active indices are attesting-set members, and `funding_active_le` needs them active (`AttestingSetsActive`). The deposit queue registers or exits PQ keys at once.
+  - `Contracts.FirstDrop.step_decrease_of_regime` (`early : n.fork < .pq`) is false at PQ because the merge moves effective balances. `retained_local_replay` gains Ownership's `eligible`, and `Producers.total_same_epoch` reads `AttestingSetsInRange` in place of an unused `RegistryIndexable`.
+
 Gaps (a) and (b) are **open, owner R5** (r693).
 
 - (d) **Closed by b46f3d41e (r712).** At 7d9ddc33e a seat freed by an exit or a slashing admitted, at no charge, an entrant of up to `MAX_EFFECTIVE_BALANCE_PQ`, which the weak subjectivity period does not count. Since b46f3d41e every entrant is charged to the entry budget, which gains the effective balance that left; `admitEntrants_budget` and `updateCore_budget` give the per-update trace and budget; the window bound is R4's (r716). The safety theorem still assumes its window drift bound.
