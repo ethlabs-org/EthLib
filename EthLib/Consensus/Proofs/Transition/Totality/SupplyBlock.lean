@@ -3608,16 +3608,20 @@ theorem orbitFlagWeight_le_weight {state : BeaconState preset fork} {c size : Na
   exact (orbitFlagWeight_le_bound state).trans
     (orbitFlagBound_le_weight (config := config) ceiling counted sized)
 
-/-- From PQ, the orbit candidates of each set the state reads stand on at least the ejection
-balance each, against the base-reward total: `C · EJECTION_BALANCE ≤ total`.
+/-- From PQ, the orbit candidates of the sets of the previous and the current epoch stand on at
+least the ejection balance each, against the base-reward total: `C · EJECTION_BALANCE ≤ total`.
+
+These are the two reads of the orbit's flag charge (`orbitFlagBound`).
 
 This is a scenario assumption, not a run fact. An ejected validator stays an active, unslashed
 candidate until its exit epoch, and in a long exit queue its effective balance keeps falling below
 the ejection balance (PQ-FORK, r980/r981). -/
 def TotalActiveFloor (config : Config) (state : BeaconState preset fork) : Prop :=
-  ∀ (pq : .pq ≤ fork) (epoch : Epoch) (attestingSet : AttestingSet preset) (total : Gwei),
-    getAttestingSet state pq epoch = .ok attestingSet → getBaseRewardTotal config state = .ok total →
-      attestingSet.orbitCandidateCount.toNat * config.EJECTION_BALANCE.toNat ≤ total.toNat
+  ∀ (pq : .pq ≤ fork) (epoch : Epoch), epoch = getPreviousEpoch state ∨ epoch = getCurrentEpoch state →
+    ∀ (attestingSet : AttestingSet preset) (total : Gwei),
+      getAttestingSet state pq epoch = .ok attestingSet →
+      getBaseRewardTotal config state = .ok total →
+        attestingSet.orbitCandidateCount.toNat * config.EJECTION_BALANCE.toNat ≤ total.toNat
 
 /-- From PQ, a bound on the weight of the orbit's flags under the floor: each epoch's orbit adds at
 most its candidate count times the largest base reward, and the floor bounds that product by the
@@ -3666,8 +3670,9 @@ theorem orbitFlagBound_le_floor {state : BeaconState preset fork} {c budget : Na
   set cap := (budget.sqrt + 3) * key / config.EJECTION_BALANCE.toNat
   -- The orbit of an epoch adds at most its candidate count times the largest base reward, times
   -- 54, and the floor bounds the count times the base reward of one increment by `cap`.
-  have each : ∀ epoch, orbitAt state per epoch ≤ 54 * (c / inc) * cap := by
-    intro epoch
+  have each : ∀ epoch, (epoch = getPreviousEpoch state ∨ epoch = getCurrentEpoch state) →
+      orbitAt state per epoch ≤ 54 * (c / inc) * cap := by
+    intro epoch recent
     unfold orbitAt
     by_cases pq : Fork.pq ≤ fork
     · simp only [pq, ↓reduceDIte]
@@ -3703,7 +3708,8 @@ theorem orbitFlagBound_le_floor {state : BeaconState preset fork} {c budget : Na
           case h_2 => simp
           rename_i perIncrement perOk
           · rw [toNat_getBaseRewardPerIncrement perOk]
-            refine (count_mul_perIncrement_le ejection (floor pq epoch attestingSet total read totalOk)).trans
+            refine (count_mul_perIncrement_le ejection
+                (floor pq epoch recent attestingSet total read totalOk)).trans
                 (Nat.div_le_div_right (Nat.mul_le_mul_right _ (Nat.add_le_add_right
                   (Nat.sqrt_le_sqrt (totalLe total totalOk)) 3)))
         have rearranged : c / inc * per * count = c / inc * (count * per) := by
@@ -3718,8 +3724,8 @@ theorem orbitFlagBound_le_floor {state : BeaconState preset fork} {c budget : Na
           _ = 54 * (c / inc) * cap := by rw [Nat.mul_comm _ 54, ← Nat.mul_assoc]
     · simp only [pq, ↓reduceDIte]
       exact Nat.zero_le _
-  have previous := each (getPreviousEpoch state)
-  have current := each (getCurrentEpoch state)
+  have previous := each (getPreviousEpoch state) (.inl rfl)
+  have current := each (getCurrentEpoch state) (.inr rfl)
   rw [orbitFlagBound_eq]
   unfold orbitFloorBound
   have shape : 2 * 54 * (c / inc) * cap = 54 * (c / inc) * cap + 54 * (c / inc) * cap := by

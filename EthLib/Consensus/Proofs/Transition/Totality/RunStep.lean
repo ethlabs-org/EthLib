@@ -362,7 +362,8 @@ structure PqRunInputs (config : Config) (checks : SignatureChecks) (start : RunS
   horizon : epochs ≤ preset.horizon config start.scores (capMaxAt preset fork).toNat
   half : preset.rewardsCeiling budget (capMaxAt preset fork).toNat < 2 ^ 63
   orbitRoom : start.supply + epochs * preset.epochIssuanceBeforeAltair budget +
-    preset.epochIssuance budget + orbitIssuance count bound < 2 ^ 63
+    preset.epochIssuance budget +
+      min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) < 2 ^ 63
   inRange : AttestingSetsInRange state
   nodup : AttestingSetsNodup state
   ring : RingHolds state (getCurrentEpoch state).toNat
@@ -548,7 +549,8 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
       · -- From PQ the supply room counts the orbit's issuance bound.
         have inputs := pqRun pq
         have supplyPq : balanceSum state + pendingDepositSum state +
-            preset.epochIssuance total.toNat + orbitIssuance count bound <
+            preset.epochIssuance total.toNat +
+              min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) <
             2 ^ 63 := by
           have := holds.supply_le_of_le le
           have := preset.epochIssuance_mono totalBudget
