@@ -7,6 +7,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.RootViability
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HonestHeads
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalTransport
 import EthLib.Consensus.Proofs.HonestAggregation
+import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
 
 /-!
 # Honest heads over time from a historical anchor
@@ -804,6 +805,30 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
           endTimeOk, fresh, complete, majority⟩ :=
           late w receiver k receiverEpoch state lowK highK upToDate receiverEpochOk (by omega)
             stateOk
+        -- The late epoch starts after the call, whose slot holds the root above the anchor.
+        --
+        -- From PQ the anchor, reached from genesis, is in the upgrade epoch or later.
+        have lateUpgraded : .pq ≤ fork →
+            config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset epochBegin := by
+          intro pq
+          have upgraded : config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot := by
+            rw [anchorSlot]
+            exact pre.pqForkEpoch_le genesis pq
+          have anchorLe := UInt64.le_iff_toNat_le.mp (UInt64.le_trans
+            (callerForward.reachable.anchorSlot_le (UInt64.le_of_eq anchorSlot) callerHeld)
+            notFuture)
+          obtain ⟨callTime, callTimeOk, callTimeEq, -⟩ :=
+            exists_timeAtSlotMs_of_le (UInt64.le_refl slot) beginOk
+          obtain ⟨lateTime, lateTimeOk, lateTimeEq, -⟩ :=
+            exists_timeAtSlotMs_of_le (UInt64.le_refl epochBegin) beginTimeOk
+          rw [beginOk, Except.ok.injEq] at callTimeOk
+          rw [beginTimeOk, Except.ok.injEq] at lateTimeOk
+          subst callTimeOk lateTimeOk
+          have slotLe : slot.toNat ≤ epochBegin.toNat :=
+            Nat.le_of_mul_le_mul_right (by omega) (UInt64.lt_iff_toNat_lt.mp slots)
+          exact UInt64.le_trans upgraded (by
+            simpa only [computeEpochAtSlot, UInt64.le_iff_toNat_le, UInt64.toNat_div] using
+              Nat.div_le_div_right (Nat.le_trans anchorLe slotLe))
         have step := e.isAncestor_getHead_of_duty_epoch_or_accountable sync slots
           (first := (e.world n).time) (time := T)
           (fun v hv w hw i j hj => admitted v hv w hw i j (by omega))
@@ -821,7 +846,7 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
           receiver atTime upToDate known stateOk tree route
           ⟨epoch, epochBegin, epochNext, beginTime, endTime, beginOk', nextOk, beginTimeOk,
             endTimeOk, fresh, atTime ▸ complete,
-            votes.votesInSlots fits endTimeOk (by omega), majority⟩
+            votes.votesInSlots fits endTimeOk (by omega), lateUpgraded, majority⟩
           receiverHeadOk
         exact step)
   rcases result with cover | alternative
