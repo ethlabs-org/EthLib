@@ -3063,14 +3063,20 @@ theorem processBlock_getTotalActiveBalance {engine : ExecutionEngine preset fork
       (fun pq _ => (setsKept_processBlock computed).getAttestingSet_eq pq _)
       (AttestingSetsInRange.of_lt early state) (AttestingSetsInRange.of_lt early after)
 
+/-- A block keeps the reward curve, including the all-active stake read at PQ. -/
+theorem processBlock_baseRewardTotal {engine : ExecutionEngine preset fork}
+    {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after) :
+    getBaseRewardTotal config after = getBaseRewardTotal config state := by
+  have active := stepKeeps_processBlock computed
+  exact baseTotal_congr active.2.1 active.2.2 (effectiveKept_processBlock computed)
+
 /-- A block keeps the base reward of one increment. -/
 theorem processBlock_blockPerIncrement {engine : ExecutionEngine preset fork}
     {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
     blockPerIncrement preset config after = blockPerIncrement preset config state := by
-  have active := stepKeeps_processBlock computed
-  simp only [blockPerIncrement,
-    baseTotal_congr active.2.1 active.2.2 (effectiveKept_processBlock computed)]
+  simp only [blockPerIncrement, processBlock_baseRewardTotal computed]
 
 /-- A block keeps the participation flags, except through its attestations.
 
