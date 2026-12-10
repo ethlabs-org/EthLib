@@ -645,7 +645,7 @@ theorem penaltyProducer_pre {g x y : ForkedBeaconState preset}
       notElectra
   refine (List.sum_le_sum fun e _ => producer_le_cohort x
     (run_justified_separated shared genesis).1.registryIndexable
-    (x.state.attesterRecordsUnique_of_lt (Nat.lt_trans before (by decide)))
+    (AttestingSetsWellFormed.of_lt (Nat.lt_trans before (by decide)) x.state).nodup
     (floorPenaltyDebit · e)).trans ?_
   refine pre_run_penalties_upto shared tail high supported early ?_ (ix x y + 1) ?_ replayed
   · intro u head _ prior total read
