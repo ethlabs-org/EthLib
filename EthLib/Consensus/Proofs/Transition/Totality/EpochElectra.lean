@@ -590,24 +590,18 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     exact ⟨indices, by rw [indicesSame, previousSame]; exact listed, by rw [totalSame]; exact weighs⟩
   -- The rewards and penalties change only the balances.
   have perFits := fit.elim (fun f => f.perIncrement) (fun f => f.perIncrement)
-  obtain ⟨rewarded, rewardedOk⟩ : ∃ after, processRewardsAndPenalties config inactive = .ok after := by
-    rcases fit with plain | root
-    all_goals
-      first
-      | apply Exists.imp (fun _ => And.left) (processRewardsAndPenalties_total altair positive
-          configPositive plain _ _ wellFormed2 held2 previousHeld2 _ _ _ scored2 _ _ _
-          (fun pq => (headFit pq).2.2) scale (fun pq => ⟨measured, (headFit pq).2.1⟩)
-          (fun pq => (pqInputs pq).rewardsFit))
-      | apply Exists.imp (fun _ => And.left) (processRewardsAndPenalties_total_of_root altair
-          positive configPositive root _ _ wellFormed2 held2 previousHeld2 _ _ _ scored2 _ _ _
-          (fun pq => (headFit pq).2.2) scale (fun pq => ⟨measured, (headFit pq).2.1⟩)
-          (fun pq => (pqInputs pq).rewardsFit)
-          (.of_measured measured wellFormed2.active (activeSame.trans active)))
-    all_goals first
-      | rw [frame2, frame1]; assumption
-      | unfold effectiveBalanceSum; rw [frame2, frame1]; exact summed
-      | rw [frame2]; exact finalized1
-      | intro a; rw [scoresSize2, frame2, frame1]; exact scoresMatch a
+  have rewards := fit.elim
+    (fun plain => processRewardsAndPenalties_total (state := inactive) altair positive configPositive plain)
+    (fun root => processRewardsAndPenalties_total_of_root altair positive configPositive root
+      (participatingWithin := .of_measured measured wellFormed2.active (activeSame.trans active)))
+  obtain ⟨rewarded, rewardedOk, -⟩ := rewards (by rw [frame2, frame1]; exact within)
+    (by rw [frame2, frame1]; exact matched) wellFormed2 held2 previousHeld2
+    (by rw [frame2, frame1]; exact largest)
+    (by unfold effectiveBalanceSum; rw [frame2, frame1]; exact summed)
+    (by rw [frame2, frame1]; exact funded) scored2 (by rw [frame2]; exact finalized1)
+    (fun a => by rw [scoresSize2, frame2, frame1]; exact scoresMatch a)
+    (by rw [frame2, frame1]; exact sized) (fun pq => (headFit pq).2.2) scale
+    (fun pq => ⟨measured, (headFit pq).2.1⟩) (fun pq => (pqInputs pq).rewardsFit)
   have frame3 := processRewardsAndPenalties_frame rewardedOk
   have sets3 := sets_of_action (config := config) (checks := checks) (stage := .rewards)
     altair (by decide) (action_cases.mpr rewardedOk) sets2.1 sets2.2
