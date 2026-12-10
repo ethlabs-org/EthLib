@@ -210,12 +210,8 @@ private theorem marksKept_processBuilderDepositRequest {gloas : .glamsterdam ≤
     {request : BuilderDepositRequest}
     (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
     MarksKept state after := by
-  unfold processBuilderDepositRequest addBuilderToRegistry at computed
-  simp only [bind, Except.bind, pure, Except.pure] at computed
-  repeat' split at computed
-  all_goals first
-    | (cases computed; done)
-    | (cases computed; exact MarksKept.of_data)
+  obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq computed
+  exact MarksKept.of_data
 
 private theorem marksKept_processBuilderExitRequest {gloas : .glamsterdam ≤ fork}
     {request : BuilderExitRequest}

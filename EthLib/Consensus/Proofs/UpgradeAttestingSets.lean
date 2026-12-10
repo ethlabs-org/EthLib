@@ -161,9 +161,9 @@ theorem AttestingSetsTagged.of_processAttestingSetUpdate {state after : BeaconSt
 /-! ## The sets of the upgrade -/
 
 /-- The entrants of a core repeat no index when the candidates repeat none. -/
-theorem getCoreEntrants_nodup {state : BeaconState preset fork}
+theorem getCoreEntrants_nodup {state : BeaconState preset fork} {epoch : Epoch}
     {core candidates entrants : List ValidatorIndex}
-    (computed : getCoreEntrants state core candidates = .ok entrants)
+    (computed : getCoreEntrants state epoch core candidates = .ok entrants)
     (nodup : candidates.Nodup) : entrants.Nodup := by
   unfold getCoreEntrants at computed
   obtain ⟨ranked, rankedOk, computed⟩ := bind_ok_iff.mp computed
@@ -186,11 +186,16 @@ theorem getCoreEntrants_nodup {state : BeaconState preset fork}
     · intro step; cases step
     intro step
     obtain ⟨validator, -, step⟩ := bind_ok_iff.mp step
-    simp only [pure, Except.pure, Except.ok.injEq] at step
     split at step
     · cases step
-      rfl
-    · cases step
+    obtain ⟨_, rankOk, step⟩ := bind_ok_iff.mp step
+    cases step
+    -- Ring `get_core_rank` at a8b0e5ed6 keeps the candidate index in its third field.
+    unfold coreRank at rankOk
+    obtain ⟨_, -, rankOk⟩ := bind_ok_iff.mp rankOk
+    obtain ⟨_, -, rankOk⟩ := bind_ok_iff.mp rankOk
+    cases rankOk
+    rfl
 
 /-- An attesting set of the upgrade is of its epoch, and holds candidates of that epoch.
 
