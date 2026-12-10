@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreWindow
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalStatements
 public import EthLib.Consensus.Proofs.Transition.Committees
 public import EthLib.Consensus.Proofs.Transition.Totality.Bound
@@ -422,6 +423,55 @@ private theorem attesting_at_slot_of_committeeWindow {config : Config}
   · simp at empty
   · obtain ⟨low, high⟩ := (exists_offset_eq_iff afterOk).mp ⟨offset, range, rfl⟩
     exact ⟨_, low, high, attesting_of_slotCommittee before held read v inside⟩
+
+/-- From PQ a store reads the voters of a state from the core of its set when the state is more
+than one epoch behind the store, and from its sets of its epoch and the next otherwise. -/
+theorem getForkChoiceIndices_cases {config : Config} {store : Store preset fork} (pq : .pq ≤ fork)
+    {s : BeaconState preset fork} {indices : List ValidatorIndex}
+    (read : store.getForkChoiceIndices config s pq = .ok indices) :
+    ∃ next storeEpoch, addChecked (getCurrentEpoch s) 1 = .ok next ∧
+      store.getCurrentStoreEpoch config = .ok storeEpoch ∧
+      ((next < storeEpoch ∧ ∃ set, getAttestingSet s pq (getCurrentEpoch s) = .ok set ∧
+          indices = set.core.data.toList) ∨
+        (¬ next < storeEpoch ∧ ∀ v, v ∈ indices ↔
+          (v ∈ getActiveValidatorIndices s (getCurrentEpoch s) ∨
+            v ∈ getActiveValidatorIndices s next))) := by
+  unfold EthLib.Consensus.Store.getForkChoiceIndices at read
+  simp only [bind_ok_iff, mapError_ok_iff] at read
+  obtain ⟨next, nextOk, storeEpoch, storeEpochOk, rest⟩ := read
+  refine ⟨next, storeEpoch, nextOk, storeEpochOk, ?_⟩
+  split at rest
+  · rename_i stale
+    simp only [bind_ok_iff, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+    obtain ⟨set, setOk, rfl⟩ := rest
+    exact .inl ⟨stale, set, setOk, rfl⟩
+  · rename_i fresh
+    simp only [bind_ok_iff, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+    obtain ⟨current, currentOk, later, laterOk, rfl⟩ := rest
+    refine .inr ⟨fresh, fun v => ?_⟩
+    rw [List.mem_eraseDups, (List.mergeSort_perm _ _).mem_iff, List.mem_append,
+      getActiveValidatorIndicesChecked_ok currentOk, getActiveValidatorIndicesChecked_ok laterOk]
+
+/-- From PQ every voter that a store reads in a source is one of its window voters.
+
+A stale source reads its core of `c`, and a fresh one its sets of `c` and `c + 1`. -/
+theorem mem_windowVoters_of_getForkChoiceIndices {config : Config} {store : Store preset fork}
+    (pq : .pq ≤ fork) {source : BeaconState preset fork} {indices : List ValidatorIndex}
+    (read : store.getForkChoiceIndices config source pq = .ok indices) {v : ValidatorIndex}
+    (member : v ∈ indices) : v ∈ windowVoters source := by
+  obtain ⟨next, storeEpoch, nextOk, -, read'⟩ := getForkChoiceIndices_cases pq read
+  have nextEq : next = getCurrentEpoch source + 1 := by
+    obtain ⟨fits, sum⟩ := addChecked_ok_iff.mp nextOk
+    simp only [UInt64.toNat_one] at fits sum
+    exact UInt64.toNat_inj.mp (by
+      rw [sum, UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt fits])
+  subst nextEq
+  rcases read' with ⟨-, set, setOk, rfl⟩ | ⟨-, mem⟩
+  · exact Finset.mem_union_left _
+      (List.mem_toFinset.mpr ((mem_getActiveValidatorIndices_of_held pq setOk).mpr (.inl member)))
+  · rcases (mem v).mp member with now | later
+    · exact Finset.mem_union_left _ (List.mem_toFinset.mpr now)
+    · exact Finset.mem_union_right _ (List.mem_toFinset.mpr later)
 
 /-- The balance source of a call is a checkpoint on the parent's chain, recent for the parent.
 
