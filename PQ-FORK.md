@@ -525,7 +525,15 @@ These transition laws change statement at PQ (R3, r728–r731, `work/fradamt/pq-
   **Fork flag weights ([r1042](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7596874395), EpochElectra reviewed CLEAN at `3c28fde89`):** `PqEpochInputs.rewardsFit` reads weight 27, and `numerator` gives `PqFlagNumeratorFits` at the state after the scores.
   `PqRunInputs.epochInputs` carries the cached bound across justification and the inactivity updates because neither changes the flag or balance reads.
   On mainnet `PqFlagNumeratorFits.of_mainnet_floor` bounds the numerator by 17,892,589,705,217,998,848 at a floor of 13 ETH, a budget of `2^57` Gwei and a cap of 8,192 ETH.
-  From PQ the supply room of `processEpoch_total_of_pq` charges `pqEpochIssuance`, as `supply_le_of_head` does; before PQ the core keeps `epochIssuance`.
+  Before PQ the core keeps `epochIssuance`.
+  **Signer slack (r1045, form [#14/7597324197](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7597324197), accepted in r1045a [#14/7597359820](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7597359820)):** `processEpoch_total_of_pq` no longer takes `kept`, the bound of each flag's previous signers by the active total, which the run cannot supply (r1022a).
+  It takes `ParticipatingWithin config state _ slack` instead: those signers outweigh the reward curve (`getBaseRewardTotal`) by at most `slack`, which the run caches at 19,456 ETH (r1025a).
+  Its `supply` room reads that curve: `pqSlackIssuance curve slack` plus the smaller of `orbitIssuance count bound` and `orbitIssuanceRootSlack scale budget slack curve`.
+  Both add the slack's increments, rounded up, at the curve's rate, so the count term is `(BRF · (√curve + 2) + ⌈slack⌉ · per(curve)) · 56/64`; at zero slack they are `pqEpochIssuance curve` and `orbitIssuanceRoot`.
+  On mainnet, at the 2^57 budget, the 13 ETH floor and a slack of 19,456 ETH, the root term is `scale · 30,814,898,240` Gwei, as `scaledOrbitRoot_le_pqEpochEnd_mainnet` has it.
+  `supply_le_of_head_slack` and `supply_le_of_head_root_slack` (`Totality/Supply`) prove the two bounds; the existing `supply_le_of_head` and `_root` keep their statements, and their private cores now take the priced bound of each flag.
+  `processEpoch_total_of_electra` keeps its statement.
+  `PqRunInputs.epochInputs` (RunStep) and the `ChainHolds` accounting move to the slack forms (R4c2).
   **The run (item 4, r937, r987):** `processEpoch_exists_ok_of_run` takes `scale count bound` and `PqRunInputs` when `.pq ≤ fork`.
   Its `fit` field reads `RewardsFitRoot` with zero slack; `rewardsFitRoot_pqChainMainnet` proves it for the mainnet chain start.
   The run still takes the horizon and ceiling at the fork cap, the supply room with the orbit charge, and the epoch inputs it cannot supply (the sets, `head`, `rewardsFit`, `movedRoom`).
