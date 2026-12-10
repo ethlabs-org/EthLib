@@ -103,6 +103,20 @@ theorem ForkedPaymentFacts.processUpgrades (positive : preset.PaymentQuorumPosit
     paymentFacts_upgradeToGloas (fun held upgraded => held.upgradeToHeze upgraded)
     (fun held upgraded => held.upgradeToPq positive upgraded) holds computed
 
+/-- On the mainnet preset, the upgrades due at a slot keep the facts on the payments. -/
+theorem ForkedPaymentFacts.processUpgrades_mainnet
+    {forked after : ForkedBeaconState Preset.mainnet} (holds : ForkedPaymentFacts forked)
+    (computed : Consensus.processUpgrades config checks forked = .ok after) :
+    ForkedPaymentFacts after :=
+  holds.processUpgrades paymentQuorumPositive_presets.1 computed
+
+/-- On the minimal preset, the upgrades due at a slot keep the facts on the payments. -/
+theorem ForkedPaymentFacts.processUpgrades_minimal
+    {forked after : ForkedBeaconState Preset.minimal} (holds : ForkedPaymentFacts forked)
+    (computed : Consensus.processUpgrades config checks forked = .ok after) :
+    ForkedPaymentFacts after :=
+  holds.processUpgrades paymentQuorumPositive_presets.2 computed
+
 /-- With a positive quorum, one slot keeps the facts on the payments, with its upgrades. -/
 theorem ForkedPaymentFacts.advanceSlotAcross (positive : preset.PaymentQuorumPositive)
     {forked after : ForkedBeaconState preset} (holds : ForkedPaymentFacts forked)

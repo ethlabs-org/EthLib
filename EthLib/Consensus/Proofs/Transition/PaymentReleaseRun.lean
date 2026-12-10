@@ -134,6 +134,22 @@ theorem PaymentFacts.upgradeToPq (positive : preset.PaymentQuorumPositive)
         exact UInt64.pos_iff_ne_zero.mpr zero
       · cases ok⟩
 
+/-- On the mainnet preset, the upgrade to PQ keeps the facts on the payments. -/
+theorem PaymentFacts.upgradeToPq_mainnet
+    {pre : BeaconState Preset.mainnet .hegota} {post : BeaconState Preset.mainnet .pq}
+    (holds : PaymentFacts pre (by decide))
+    (computed : Consensus.upgradeToPq config pre = .ok post) :
+    PaymentFacts post (by decide) :=
+  holds.upgradeToPq paymentQuorumPositive_presets.1 computed
+
+/-- On the minimal preset, the upgrade to PQ keeps the facts on the payments. -/
+theorem PaymentFacts.upgradeToPq_minimal
+    {pre : BeaconState Preset.minimal .hegota} {post : BeaconState Preset.minimal .pq}
+    (holds : PaymentFacts pre (by decide))
+    (computed : Consensus.upgradeToPq config pre = .ok post) :
+    PaymentFacts post (by decide) :=
+  holds.upgradeToPq paymentQuorumPositive_presets.2 computed
+
 /-- From Gloas, with a positive quorum, one slot keeps the facts on the payments. -/
 theorem PaymentFacts.advanceSlot (positive : preset.PaymentQuorumPositive)
     {gloas : .glamsterdam ≤ fork} (holds : PaymentFacts state gloas)
