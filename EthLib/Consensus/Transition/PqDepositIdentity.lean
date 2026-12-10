@@ -49,16 +49,10 @@ def isRegisteredXmssPubkey (state : BeaconState preset fork) (heze : .hegota ≤
 
 /-- Whether a deposit to a key that no validator has creates a validator.
 
-An XMSS deposit is not verified, and any other deposit needs its BLS deposit signature. -/
-def createsValidator (config : Config) (checks : SignatureChecks) (deposit : PendingDeposit) :
-    Except TransitionError Bool := do
-  -- BLS withdrawal credentials create no validator.
-  if deposit.withdrawalCredentials[0] == BLS_WITHDRAWAL_PREFIX[0] then return false
-  -- An XMSS deposit carries no signature, so it creates a validator.
-  if isXmssDeposit deposit then return true
-  -- Any other key needs a valid deposit signature, its proof of possession.
-  isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
-    deposit.amount deposit.signature
+Ring PQ `apply_pending_deposit` at `06c2a0676` checks credentials and not the signature. -/
+def createsValidator (_config : Config) (_checks : SignatureChecks) (deposit : PendingDeposit) :
+    Except TransitionError Bool :=
+  .ok (deposit.withdrawalCredentials[0] != BLS_WITHDRAWAL_PREFIX[0])
 
 /-- Whether the new validator of a deposit is registered: it names an XMSS public key that no
 registration holds, whatever its balance, as PQ `apply_pending_deposit` at spec 0272625d3 says

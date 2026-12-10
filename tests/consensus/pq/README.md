@@ -51,7 +51,7 @@ Each case holds the PQ `BeaconState` of the minimal preset in `pre.ssz`, the sig
   The cases signed at the reserved leaf 0, or with the key of validator 1, give `false`.
   The fork version comes from the schedule of the tests, which puts every fork at epoch 0.
 
-`minimal/pq/<runner>/<handler>/pyspec_tests/` holds ten reference tests in `ssz_snappy` encoding.
+`minimal/pq/<runner>/<handler>/pyspec_tests/` holds reference tests in `ssz_snappy` encoding.
 The family `pq-reftests` runs them.
 Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.ssz_snappy`; `config.yaml` gives the configuration of the test.
 
@@ -62,6 +62,8 @@ Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.s
 - `epoch_processing`: `attesting_set_update/leak_refills_emptied_core` exercises budgeted entry when a leak leaves the core empty.
 - `epoch_processing`: `justification_and_finalization/orbit_target_votes_do_not_justify` and `core_justifies_without_orbit` distinguish core from full attesting set stake.
 - `fork`: `fork/fork_restarts_exit_queue_carries_consolidation_queue` and `fork_post_upgrade_consolidation_not_swept_while_queued`, which pin the consolidation queue that the upgrade carries.
+- `operations`: the empty-registry and reused-slot builder deposit cases pin the immediate exit.
+- `epoch_processing`: the pending deposit top-up case pins the balance of an existing validator.
 
 The fork-choice tests of `fork_choice/test_upgrade.py` and the two unit tests of `unittests/test_fork_choice_upgrade.py` cross the upgrade or are unit tests, so they are not kept here.
 
@@ -91,11 +93,13 @@ PQ_VECTORS_OUT="$OUT" PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovide
 
 Then copy the `general` and `minimal` directories of `$OUT` here; two runs give the same bytes.
 
-The reference tests come from the same checkout, with `make build` done:
+The reference tests use the command below, with `make build` done at their recorded commit.
+The builder and pending deposit cases use `06c2a06766dfbeb8e28bc5bbcb201c2906a32e56`.
+The other cases use the commit above.
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal --fork=pq \
-  --reftests --reftests-output="$REF" -k "<the ten case names>" \
+  --reftests --reftests-output="$REF" -k "<the case names>" \
   tests/core/pyspec/eth_consensus_specs/test/pq
 ```
 

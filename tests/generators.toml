@@ -61,7 +61,7 @@ imports = ["eth_consensus_specs"]
 
 [generators."pq pyspec reftests"]
 computes = "the PQ Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest with --reftests on its own PQ tests, with XMSS in py-lean-pq"
-version = "ethlabs-org/consensus-specs pq-fast/gloas-min-ring bc90a2e25, py-lean-pq 0.23.0b3, with the libraries of its uv.lock"
+version = "ethlabs-org/consensus-specs pq-fast/gloas-min-ring at the case's pin in the README, py-lean-pq 0.23.0b3, with the libraries of its uv.lock"
 source = "tests/consensus/pq/README.md"
 
 [generators."pyspec v1.7.0-alpha.12"]

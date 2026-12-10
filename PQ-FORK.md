@@ -3529,3 +3529,15 @@ PQ puts attestations on subnet zero and leaves the wire width of `Attnets` uncha
 
 The [r991 form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7586125824) covers these rules.
 The existing theorem statements are unchanged on this mirror checkpoint.
+
+## PQ deposits do not verify a BLS signature
+
+Ring spec `2f7a0fe35` applies a pending deposit for a fresh validator without a signature check.
+It still exits a new validator that does not register an XMSS key.
+A new BLS-named builder also receives the deposit without a signature check and starts its exit.
+This applies whether the builder takes a fresh slot or reuses one.
+
+`processBuilderDepositRequest_of_invalid` takes `fork < .pq`.
+The conclusion fails from PQ because an invalid signature no longer prevents a new builder deposit.
+The sum, registry frame and size theorems keep their statements.
+The [statement form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7586890842) records the change.

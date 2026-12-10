@@ -8,7 +8,11 @@ public import EthLib.Consensus.Transition.Basic
 
 From Gloas: the deposits and exits of builders that the execution layer requests.
 
-A deposit to a key that no builder has registers a new builder, if its signature is valid.
+A deposit to a key that no builder has registers a new builder.
+
+Before PQ it checks the signature.
+
+From PQ the new builder starts its exit at once.
 
 A deposit to a known key adds to the balance of that builder, with no signature check.
 
@@ -123,6 +127,12 @@ def processBuilderDepositRequest (config : Config) (checks : SignatureChecks)
   if isBuilderWithdrawalCredential request.withdrawalCredentials = false then return state
   match findBuilderByPubkey state gloas request.pubkey with
   | none =>
+    -- Ring PQ `process_builder_deposit_request` at `06c2a0676` omits the signature check.
+    if .pq ≤ fork then do
+      let index ← liftAccessor (liftArith (ofNatChecked (getIndexForNewBuilder state gloas)))
+      let added ← addBuilderToRegistry state gloas request.pubkey PAYLOAD_BUILDER_VERSION
+        (credentialAddress request.withdrawalCredentials) request.amount state.slot
+      return ← liftAccessor (initiateBuilderExit config added gloas index)
     -- A new key registers a payload builder if the signature is valid, and else changes nothing.
     --
     -- The signature is under the builder deposit domain.
