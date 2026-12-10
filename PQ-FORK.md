@@ -110,6 +110,11 @@ A bound on the full set does not suffice: 32 ETH of Byzantine core and 96 ETH of
 This example separates the premises; it is not a counterexample to fast confirmation.
 The core-share form applies on both sides of `J < F` in TargetCount and ConfirmedCalls.
 The committee weight bound needs the current core to cover only the validators whose stake is claimed.
+`Store.ForkChoiceVotersCover state W` uses `getForkChoiceIndices state pq`; neither read takes a store or config.
+`Sets` and `Committees` take `W = Store.activeMembers state participants` for the committees read by the rule.
+`SiblingCap` takes the UInt64 image of the union of the two children's supporters; `N` supplies its own voter membership.
+`Store.countedMembers state participants` is the same for any two stores with that balance source and those participants.
+`store.equivocatorsOf state participants` and `store.parentVotersOf state participants block parentBlock` still read the store's evidence, without a config argument.
 
 At `613c2731b`, r999 and r1008 give the following readings of the FFG theorems.
 The two-thirds and one-third indicators compare support to current core balance at PQ and total active balance before PQ (r1011c).

@@ -604,7 +604,7 @@ theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost
     toNat_toUInt64_of_lt within (voter i member).1
   refine stake_le_of_active_of_reads maximumOk (fun v member => ?_) (fun whole v member => ?_)
   · rcases Finset.mem_union.mp member with image | hN
-    -- A supporter attests in the state, so from PQ it is a voter of fork choice there.
+    -- At PQ the cover puts each supporter in the current core.
     · obtain ⟨i, hi, rfl⟩ := Finset.mem_image.mp image
       rw [back i hi]
       obtain ⟨validator, found, attesting⟩ := (voter i hi).2
