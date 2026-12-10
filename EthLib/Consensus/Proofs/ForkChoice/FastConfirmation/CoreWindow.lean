@@ -138,6 +138,34 @@ theorem Run.activated_of_source {config : Config} {checks : SignatureChecks}
   obtain ⟨kept, found, same, -⟩ := Run.sourceValidator_kept pq run read assigned
   exact ⟨kept, found, same ▸ UInt64.le_trans early later⟩
 
+/-- The source's stake of the orbit of an epoch's attesting set, at the source's effective
+balances: 0 before PQ, and 0 when the source does not hold that set.
+
+Group 1's fall side reads `orbitStakeAt source c + orbitStakeAt source (c + 1)` for the redrawn
+voters, and lane E's stale-source rise side reads `orbitStakeAt source c` (r832, r836,
+#14/7574656044). -/
+def orbitStakeAt (source : BeaconState preset fork) (epoch : Epoch) : ℕ :=
+  if pq : .pq ≤ fork then
+    match getAttestingSet source pq epoch with
+    | .ok attestingSet =>
+      stake (fun v => balanceAt source v.toNat) attestingSet.orbit.data.toList.toFinset
+    | .error _ => 0
+  else 0
+
+/-- Before PQ there is no orbit. -/
+theorem orbitStakeAt_of_lt (before : fork < .pq) (source : BeaconState preset fork)
+    (epoch : Epoch) : orbitStakeAt source epoch = 0 := by
+  have late : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
+  simp only [orbitStakeAt, late, ↓reduceDIte]
+
+/-- From PQ, a held set's orbit weighs `orbitStakeAt`. -/
+theorem orbitStakeAt_eq (pq : .pq ≤ fork) {source : BeaconState preset fork} {epoch : Epoch}
+    {attestingSet : AttestingSet preset}
+    (held : getAttestingSet source pq epoch = .ok attestingSet) :
+    orbitStakeAt source epoch =
+      stake (fun v => balanceAt source v.toNat) attestingSet.orbit.data.toList.toFinset := by
+  simp only [orbitStakeAt, pq, ↓reduceDIte, held]
+
 /-! ## The sets that a run keeps
 
 The update at epoch `E` writes the set of `E + 2` over one slot of the ring of three. Every set of
