@@ -1334,7 +1334,7 @@ private theorem late_current_receiver_source {anchor : Store preset fork} {Δ ti
     (params : DirectSafety.Parameters preset)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (anchorStore : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
-    (sound : Invariant anchorState) (anchorRange : AttestingSetsInRange anchorState)
+    (sound : Invariant anchorState)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
     (anchorBoundary : isStartSlotAtEpoch preset anchorBlock.slot = .ok true)
     (anchored : ∀ w ∈ J, e.start w = anchor)
@@ -1680,7 +1680,7 @@ private theorem late_current_receiver_source {anchor : Store preset fork} {Δ ti
     have reserveLe := quorumReserve_le_pinReserve config pulled anc fin
     exact ⟨by omega, clean⟩
   have sourceLower := fun tip source above read =>
-    includedVotes_votingSource_ge reachedK sound anchorRange anchorSlot positive window (by omega)
+    includedVotes_votingSource_ge reachedK sound anchorSlot positive window (by omega)
         seedHeld
       seedStored
       (by rw [targetEpoch]; exact callEpochs.1) (by rw [targetEpoch]; exact callEpochs.2)
@@ -1722,7 +1722,7 @@ private theorem receiver_source_above_root {anchor : Store preset fork} {Δ time
     (params : DirectSafety.Parameters preset)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (anchorStore : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
-    (sound : Invariant anchorState) (anchorRange : AttestingSetsInRange anchorState)
+    (sound : Invariant anchorState)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
     (anchorBoundary : isStartSlotAtEpoch preset anchorBlock.slot = .ok true)
     (anchored : ∀ w ∈ J, e.start w = anchor)
@@ -1809,7 +1809,7 @@ private theorem receiver_source_above_root {anchor : Store preset fork} {Δ time
       isLate
   · exact late_current_receiver_source slots positive registries fits prompt votes windows fit
       ringWindow windowsRead params
-      ring anchorStore sound anchorRange anchorSlot anchorBoundary anchored anchorOk inHorizon
+      ring anchorStore sound anchorSlot anchorBoundary anchored anchorOk inHorizon
       roots agree
       selected pinned signed drift unslashed anchorGenesis included caller upToDate atSlot
       headOk rollover inputs walk low high startCovers covers receiver atTime ready tree descends
@@ -1974,7 +1974,7 @@ private theorem root_mem_filtered_of_reads {anchor : Store preset fork} {Δ time
     (params : DirectSafety.Parameters preset)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (anchorStore : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
-    (sound : Invariant anchorState) (anchorRange : AttestingSetsInRange anchorState)
+    (sound : Invariant anchorState)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
     (anchorBoundary : isStartSlotAtEpoch preset anchorBlock.slot = .ok true)
     (anchored : ∀ w ∈ J, e.start w = anchor)
@@ -2028,7 +2028,7 @@ private theorem root_mem_filtered_of_reads {anchor : Store preset fork} {Δ time
     (strict : root ≠ ((e.world k).state w).justifiedCheckpoint.root) :
     (⟨root, .pending⟩ : ForkChoiceNode) ∈ nodes := by
   have src := receiver_source_above_root sync slots positive registries admitted fits prompt votes
-      windows fit ringWindow windowsRead params ring anchorStore sound anchorRange anchorSlot
+      windows fit ringWindow windowsRead params ring anchorStore sound anchorSlot
       anchorBoundary anchored
       anchorOk
       inHorizon roots anchorParent agree selected pinned signed drift unslashed anchorGenesis
@@ -2135,9 +2135,6 @@ theorem Execution.rootInFilteredTree_of_checked [DecidablePred (· ∈ J)]
       HeldStateFinalityEvidence (e := e) pre time ∨
         CrossStoreJustifiedEvidence (e := e) pre time := by
   have positive := fit.positive
-  -- The run from genesis starts before PQ, and keeps the members of the attesting sets in range.
-  have anchorRange : AttestingSetsInRange anchorState :=
-    pre.attestingSetsInRange (AttestingSetsInRange.of_lt (by rw [genesis.phase0]; decide) _)
   have registries : .glamsterdam ≤ fork → HonestRegistriesWithinLimit (e := e) time :=
     fun gloas => e.honestRegistries_of_room slots gloas anchorStore anchored
       (UInt64.le_of_eq anchorSlot) sound inHorizon (room gloas)
@@ -2152,7 +2149,7 @@ theorem Execution.rootInFilteredTree_of_checked [DecidablePred (· ∈ J)]
       anchorBoundary slots inHorizon roots anchorParent params genesis upgrade enough floor with
     heldReads | evidence
   · exact .inl (root_mem_filtered_of_reads sync slots positive registries admitted fits prompt votes
-      windows fit ringWindow windowsRead params ring anchorStore sound anchorRange anchorSlot
+      windows fit ringWindow windowsRead params ring anchorStore sound anchorSlot
       anchorBoundary anchored
       anchorOk
       inHorizon roots anchorParent agree selected pinned signed drift unslashed anchorGenesis
