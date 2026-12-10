@@ -196,13 +196,18 @@ theorem Ledger.zero_right {fork : Fork} {s u t : BeaconState preset fork}
 
 /-- Two states agree on the total when they agree on the active indices and the effective balances.
 
-The active indices are those of the current epoch: from PQ the attesting set. -/
+The active indices are those of the current epoch: from PQ the attesting set.
+
+From PQ its members must be positions of the earlier registry.
+
+Before PQ that holds by `.of_lt`. -/
 theorem activeBalanceTotal_eq {fork : Fork} {a s : BeaconState preset fork}
     (epoch : getCurrentEpoch s = getCurrentEpoch a)
     (indices : getActiveValidatorIndices s (getCurrentEpoch a) =
       getActiveValidatorIndices a (getCurrentEpoch a))
     (kept : EffectiveKept a s)
-    (size : a.validators.data.size ≤ s.validators.data.size) :
+    (size : a.validators.data.size ≤ s.validators.data.size)
+    (inRange : AttestingSetsInRange a) :
     activeBalanceTotal s = activeBalanceTotal a := by
   unfold activeBalanceTotal
   rw [epoch, indices, sumMarked_eq_sum, sumMarked_eq_sum]
@@ -210,7 +215,7 @@ theorem activeBalanceTotal_eq {fork : Fork} {a s : BeaconState preset fork}
   -- Each index names a position of the earlier registry.
   have below := fun (index : ValidatorIndex)
       (member : index ∈ getActiveValidatorIndices a (getCurrentEpoch a)) =>
-    lt_size_of_mem_getActiveValidatorIndices member
+    lt_size_of_mem_getActiveValidatorIndices inRange member
   obtain ⟨extra, grown⟩ := Nat.exists_eq_add_of_le size
   rw [grown, List.range_add, List.map_append, List.sum_append]
   -- The positions past the earlier registry are not marked.
@@ -239,6 +244,17 @@ theorem activeBalanceTotal_eq {fork : Fork} {a s : BeaconState preset fork}
   split
   · exact kept j inside
   · rfl
+
+/-- Before PQ, two states agree on the total when they agree on the active indices and the
+effective balances. -/
+theorem activeBalanceTotal_eq_of_lt {fork : Fork} {a s : BeaconState preset fork}
+    (before : fork < .pq) (epoch : getCurrentEpoch s = getCurrentEpoch a)
+    (indices : getActiveValidatorIndices s (getCurrentEpoch a) =
+      getActiveValidatorIndices a (getCurrentEpoch a))
+    (kept : EffectiveKept a s)
+    (size : a.validators.data.size ≤ s.validators.data.size) :
+    activeBalanceTotal s = activeBalanceTotal a :=
+  activeBalanceTotal_eq epoch indices kept size (.of_lt before a)
 
 /-- A successful read of the participant reward of the sync committee at a state. -/
 def SyncRewardRead {fork : Fork} (a : BeaconState preset fork) : Prop :=
