@@ -249,8 +249,9 @@ theorem quorumDrift_le_quorumReserve
     simp only [total', totalGwei', pulledOk, Except.toOption, Option.getD_some]
   have rise : ∑ i ∈ positions with upcoming i = true, (effectiveAt ⟨fork, state⟩ i - effective i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand + debited * creditMax +
-        transfers + depositGain) :=
-    effectiveRise_le genesis history (edge.append tailP) (edge.append tailS) caps withdrawDelay
+        transfers + depositGain) := by
+    have bound := effectiveRise_le genesis history (edge.append tailP) (edge.append tailS) caps
+      withdrawDelay
       bands maxLookahead hysteresis within altair early callEpoch next
       (n := nP) debitedKeys
       (debitedCard.trans (Nat.mul_le_mul_left _ blocksLe))
@@ -261,6 +262,9 @@ theorem quorumDrift_le_quorumReserve
         simp only [altair, early, and_self, syncSeats, ↓reduceDIte] at gain ⊢
         exact gain)
       capsKept
+    -- Before PQ the branch merges nothing.
+    simpa only [(edge.append tailS).mergeGain_eq_zero early, Finset.sum_const_zero,
+      Nat.add_zero] using bound
   have split : ∑ i ∈ positions with upcoming i = true, effectiveAt ⟨fork, state⟩ i ≤
       ∑ i ∈ positions with upcoming i = true, effective i +
         ∑ i ∈ positions with upcoming i = true, (effectiveAt ⟨fork, state⟩ i - effective i) := by

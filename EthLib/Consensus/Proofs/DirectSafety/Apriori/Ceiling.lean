@@ -2060,8 +2060,8 @@ private theorem FloorTrace.slot_transport {g x y : ForkedBeaconState preset}
     · -- The slot ends before PQ, so no merge runs.
       exact balanceDrift_upgrades_active upgrades i u found
         (by rwa [life.activationEpoch activated])
-        fun _ post _ (reached : y = ⟨.pq, post⟩) _ => by
-          subst reached; exact absurd endEarly (by decide)
+        fun _ reach due => absurd (processUpgrades_reach upgrades reach due)
+          (Nat.not_le_of_lt endEarly)
     · simp only [effectiveAt, processUpgrades_validators_of_electra (s := ⟨x.fork, advanced⟩)
         electra upgrades endEarly]
     · rw [processUpgrades_eq_of_fork_le upgrades fixed]

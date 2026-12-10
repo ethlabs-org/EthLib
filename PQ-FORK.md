@@ -362,6 +362,13 @@ Retired or changed by the port of the base reward total and the handover (r614, 
 - **Proof:** a private pin joins the run invariant: from PQ an assigned exit before the activation is at most the current epoch, and is the PQ fork epoch or an exit before entry. The deposit's exit-at-once arm sets it, the queue and the PQ activation keep it, slashing only raises the withdrawable epoch, and the upgrade pins a lowered exit at the fork epoch and keeps an earlier one through the pre-PQ order.
 - **Narrowing:** the two one-stage `EpochStage.Edge` lemmas take `fork < .pq`. From PQ one stage alone does not bound such an exit; only the pin of a run does. Their readers (`Apriori/Reserved/Epoch`, `ValidatorStep`) are before PQ.
 
+## The per-validator fall and rise estimates break at the crossing for a merged validator
+
+- **Declarations:** `effectiveFall_le` (`Proofs/Transition/EffectiveFall`) and `effectiveRise_le` (`Proofs/Transition/EffectiveRise`); new `Step.mergeLoss`, `Run.mergeLoss` (EffectiveFall), `Step.mergeGain`, `Run.mergeGain` (EffectiveRise), with `_append` and `_eq_zero` lemmas.
+- **Before:** each validator falls by at most its computed fall, and the upcoming validators rise by at most the sum of crossings, bands and transfers.
+- **After:** the per-voter fall adds `tailS.mergeLoss v`, and the summed rise adds `∑ tailS.mergeGain i` (r829 (ii), (iii)). Each term sums, over the slot steps of the branch whose upgrades cross into PQ, what the upgrades remove or add at that position, read from the step's actual `advanceSlot` output. It is 0 on a branch that ends before PQ (`_eq_zero`), so the one reader, `QuorumDriftBound`, keeps its statement.
+- **Reason:** the merge sets a consolidation source's effective balance to 0 and recounts a target from the combined balance. The separator is a source and a target, each with 32 ETH actual and effective balance: the source ends at 0 with a fall gap of 0, and the target ends at 64 with no upward band crossed before the merge (r829, source-level, not an executed genesis run).
+
 ## The consolidation merge can move an effective balance at the PQ upgrade
 
 - **Declarations:** in `Proofs/Transition/EffectiveKept`: `balanceDrift_upgrades_upper`, `balanceDrift_upgrades_active`, `UpgradesReach`, `UpgradesMerge`, `Run.ReserveOn`, `Run.not_reserveOn_of_lt`, `Run.outsideAll_of_invariant`, the floor family (`Run.effectiveAt_ge_of_balanceFloor`, `Run.effectiveAt_ge_min_capAt`, `effective_loss_from_floor`), and the gain and admission results (`effective_gain_from_balance`, `joining_growth_from_admission`, `Run.effective_origin`). In `Proofs/Transition/UpgradeMergeFacts`: `MergeKeepsAt`, `upgradeToPq_effectiveBalance_cases` and `upgradeToPq_effectiveBalance_of_mergeKeepsAt`.
