@@ -490,7 +490,8 @@ For a head with a block in the current epoch, or a block at most one epoch back,
 private theorem Execution.mem_window_of_target_or_stale {anchor : Store preset fork}
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
-    -- From PQ the store runs the real signature checks, and the preset has the ring window.
+    -- From PQ the store runs the real signature checks (`SignatureChecks.bls`), and the preset has
+    -- the ring window.
     (pqInputs : .pq ≤ fork → checks = .bls ∧ RingWindow preset)
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)

@@ -1436,8 +1436,9 @@ theorem walk_inputs [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset
     {i n : ℕ} {fcr after : FastConfirmationStore}
     (calls : CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) i n fcr after)
     (nBound : (e.world n).time ≤ limit)
-    -- From PQ the honest target count asks for the real signature checks, the ring window, well
-    -- formed attesting sets at the anchor, and one more epoch of seed lookahead than the minimum.
+    -- From PQ the honest target count asks for the real signature checks (`SignatureChecks.bls`),
+    -- the ring window, well formed attesting sets at the anchor, and one more epoch of seed
+    -- lookahead than the minimum.
     (pqInputs : .pq ≤ fork → checks = .bls ∧ RingWindow preset ∧
       AttestingSetsWellFormed anchorState ∧
       preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
