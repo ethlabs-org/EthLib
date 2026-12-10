@@ -1,17 +1,27 @@
 """Write the PQ ring known answers of tests/consensus/pq from the executable specification.
 
-The cases pin the core entry of `update_core` at pq-fast/gloas-min-ring b46f3d41e: a freed core
-seat is charged to the entry budget, which gains the effective balance that left.
+The attesting set cases pin the core entry of `update_core` at pq-fast/gloas-min-ring 41b45ffff: a
+freed core seat is charged to the entry budget, which gains the effective balance that left, and a
+leak banks at most `MAX_EFFECTIVE_BALANCE_PQ` of it.
 
-Each case holds the PQ state before and after `process_attesting_set_update`, in plain SSZ, and the
-configuration values the case overrides, in `config.yaml`. Each test asserts the claim of the
-spec test it follows, so a run that writes a case has also checked it.
+Each holds the PQ state before and after `process_attesting_set_update`, in plain SSZ, and the
+configuration values the case overrides, in `config.yaml`.
+
+The withdrawal cases pin `process_withdrawals` for an exited builder with a long queue: each holds
+the PQ state before and after one call.
+
+Each test asserts the claim of the spec test it follows, so a run that writes a case has also
+checked it.
 """
 
 import os
 from pathlib import Path
 
-from eth_consensus_specs.test.context import spec_configured_state_test, with_phases
+from eth_consensus_specs.test.context import (
+    spec_configured_state_test,
+    spec_state_test,
+    with_phases,
+)
 from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.epoch_processing import (
     run_epoch_processing_from,
@@ -72,6 +82,20 @@ def _target_epoch(spec, state):
 def _set_effective_balance(state, index, eth):
     state.validators[index].effective_balance = eth * ETH
     state.balances[index] = eth * ETH
+
+
+def _set_max_balance(spec, state, index):
+    """Give the validator compounding credentials that cap its effective balance at
+    `MAX_EFFECTIVE_BALANCE_PQ`, and that balance, as `set_max_balance` of the spec test does."""
+    max_eth = spec.MAX_EFFECTIVE_BALANCE_PQ // ETH
+    validator = state.validators[index]
+    validator.withdrawal_credentials = (
+        spec.COMPOUNDING_WITHDRAWAL_PREFIX
+        + int(max_eth).to_bytes(2, "little")
+        + b"\x00" * 9
+        + validator.withdrawal_credentials[12:]
+    )
+    _set_effective_balance(state, index, max_eth)
 
 
 @with_phases([PQ])
@@ -148,3 +172,110 @@ def test_larger_entrant_waits_for_excess_over_freed_seat(spec, state):
     assert outside[1] not in core
     assert len(core) == CAP - 1
     assert state.core_entry_balance == 32 * ETH
+
+
+@with_phases([PQ])
+@spec_configured_state_test(CONFIG)
+def test_leak_banks_at_most_max_effective_balance(spec, state):
+    """test_leak_banks_at_most_max_effective_balance (spec 56c37e91b), as three cases.
+
+    `..._leak`: two core validators of `MAX_EFFECTIVE_BALANCE_PQ` leave during a leak, and the
+    budget banks one `MAX_EFFECTIVE_BALANCE_PQ`.
+    `..._after_leak`: once finality resumes, the banked balance refills one seat.
+    `..._later`: a later departure funds the other.
+    """
+    first, second, later = 0, 1, 2
+    for index in (first, second, later):
+        _set_max_balance(spec, state, index)
+    for _ in range(spec.MIN_EPOCHS_TO_INACTIVITY_PENALTY + 2):
+        next_epoch(spec, state)
+    assert spec.is_in_inactivity_leak(state)
+    outside = _outside_core(spec, state)
+    for index in outside[:2]:
+        _set_max_balance(spec, state, index)
+
+    # Both leave during the leak.
+    for index in (first, second):
+        state.validators[index].exit_epoch = spec.get_current_epoch(state)
+    epoch = _target_epoch(spec, state)
+    _update(spec, state, "leak_banks_at_most_max_effective_balance_leak")
+    assert spec.is_in_inactivity_leak(state)
+    assert len(get_core(spec, state, epoch)) == CAP - 2
+    assert state.core_entry_balance == spec.MAX_EFFECTIVE_BALANCE_PQ
+
+    # Finality resumes: the banked balance refills one seat.
+    state.finalized_checkpoint.epoch = spec.get_previous_epoch(state)
+    epoch = _target_epoch(spec, state)
+    _update(spec, state, "leak_banks_at_most_max_effective_balance_after_leak")
+    assert not spec.is_in_inactivity_leak(state)
+    core = get_core(spec, state, epoch)
+    assert outside[0] in core
+    assert outside[1] not in core
+    assert len(core) == CAP - 1
+    assert state.core_entry_balance == 0
+
+    # A later departure funds the other.
+    for index in (later, outside[1]):
+        _set_max_balance(spec, state, index)
+    state.finalized_checkpoint.epoch = spec.get_previous_epoch(state)
+    epoch = _target_epoch(spec, state)
+    state.validators[later].exit_epoch = epoch
+    _update(spec, state, "leak_banks_at_most_max_effective_balance_later")
+    core = get_core(spec, state, epoch)
+    assert later not in core
+    assert outside[1] in core
+    assert len(core) == CAP - 1
+
+
+WITHDRAWALS = OUT / "minimal/pq/operations/withdrawals"
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_builder_withdrawable_with_queue_longer_than_a_payload_is_not_overpaid(spec, state):
+    """test_builder_withdrawable_with_queue_longer_than_a_payload_is_not_overpaid (spec
+    41b45ffff), one case per `process_withdrawals` call, named `..._step_<k>`.
+
+    A builder withdrawable at once has more pending withdrawals than one payload carries, and is
+    paid exactly its balance.
+    """
+    builder_index = 0
+    builder = state.builders[builder_index]
+    balance = int(builder.balance)
+    queued = int(spec.MAX_WITHDRAWALS_PER_PAYLOAD) + 2
+    amount = balance // (2 * queued)
+    assert amount > 0
+    builder.withdrawable_epoch = spec.get_current_epoch(state)
+    for _ in range(queued):
+        state.builder_pending_withdrawals.append(
+            spec.BuilderPendingWithdrawal(
+                fee_recipient=spec.ExecutionAddress(b"\x42" * 20),
+                amount=amount,
+                builder_index=builder_index,
+            )
+        )
+    validator_index = spec.convert_builder_index_to_validator_index(builder_index)
+
+    paid = 0
+    for step in range(2 * queued):
+        state.latest_block_hash = state.latest_execution_payload_bid.block_hash
+        pre = state.copy()
+        spec.process_withdrawals(state)
+        directory = WITHDRAWALS / f"builder_withdrawable_with_long_queue_step_{step}"
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "pre.ssz").write_bytes(pre.encode_bytes())
+        (directory / "post.ssz").write_bytes(state.encode_bytes())
+        paid += sum(
+            int(withdrawal.amount)
+            for withdrawal in state.payload_expected_withdrawals
+            if withdrawal.validator_index == validator_index
+        )
+        if (
+            len(state.builder_pending_withdrawals) == 0
+            and state.builders[builder_index].balance == 0
+        ):
+            break
+
+    assert len(state.builder_pending_withdrawals) == 0
+    assert state.builders[builder_index].balance == 0
+    assert paid == balance

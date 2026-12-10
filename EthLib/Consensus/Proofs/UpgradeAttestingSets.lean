@@ -42,10 +42,6 @@ theorem getAttestingSet_of_writeCircular {state : BeaconState preset fork} {late
     by
   unfold getAttestingSet at readOk ⊢
   dsimp only at readOk ⊢
-  by_cases early : read < state.forkVersions.epoch
-  · simp only [early, ↓reduceIte] at readOk ⊢
-    exact .inr readOk
-  simp only [early, ↓reduceIte] at readOk ⊢
   by_cases same : epoch % preset.ATTESTING_SET_EPOCHS = read % preset.ATTESTING_SET_EPOCHS
   · -- The slot of the written epoch holds the written set, whose epoch must be the read.
     rw [show readCircular ring read = .ok written by
@@ -114,10 +110,6 @@ theorem AttestingSetsWellFormed.of_replicate {state : BeaconState preset fork}
     intro late read attestingSet readOk
     unfold getAttestingSet at readOk
     rw [empty late] at readOk
-    split at readOk
-    · simp only [pure, Except.pure, Except.ok.injEq] at readOk
-      subst readOk
-      simp [AttestingSet.members, AttestingSet.empty]
     unfold readCircular at readOk
     dsimp only at readOk
     by_cases nonzero : preset.ATTESTING_SET_EPOCHS = 0
@@ -237,7 +229,28 @@ theorem upgradeAttestingSets_attestingSetsWellFormed {p q : BeaconState preset .
     (empty : ∀ late : Fork.pq ≤ Fork.pq, p.attestingSets late = Vector.replicate _ default) :
     AttestingSetsWellFormed q := by
   unfold upgradeAttestingSets at ok
+  obtain ⟨middle, middleOk, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨next, nextOk, folded⟩ := bind_ok_iff.mp ok
+  -- The empty set of the epoch before the upgrade (spec 48c8fb1c7) keeps the sets well formed.
+  have start : AttestingSetsWellFormed middle ∧ getCurrentEpoch middle = getCurrentEpoch p := by
+    unfold writeUpgradePreviousSet at middleOk
+    dsimp only at middleOk
+    split at middleOk
+    · rename_i positive
+      obtain ⟨ring, ringOk, middleOk⟩ := bind_ok_iff.mp middleOk
+      simp only [pure, Except.pure, Except.ok.injEq] at middleOk
+      subst middleOk
+      refine ⟨(AttestingSetsWellFormed.of_replicate empty).of_writeCircular ringOk rfl
+        (by simp [AttestingSet.members, AttestingSet.empty])
+        (by simp [AttestingSet.members, AttestingSet.empty]) ?_, rfl⟩
+      -- The epoch before is below the current one, inside the window.
+      have one : (1 : UInt64) ≤ getCurrentEpoch p := by
+        have := UInt64.lt_iff_toNat_lt.mp positive
+        exact UInt64.le_iff_toNat_le.mpr (by simp [GENESIS_EPOCH] at this ⊢; omega)
+      rw [UInt64.toNat_sub_of_le _ _ one]
+      omega
+    · cases middleOk
+      exact ⟨AttestingSetsWellFormed.of_replicate empty, rfl⟩
   -- The two epochs written are the current one and the next, inside the window.
   have nextEq := (addChecked_ok_iff.mp (mapError_ok_iff.mp nextOk)).2
   have inside : ∀ epoch ∈ [getCurrentEpoch p, next],
@@ -249,7 +262,7 @@ theorem upgradeAttestingSets_attestingSetsWellFormed {p q : BeaconState preset .
   have held : AttestingSetsWellFormed q ∧ getCurrentEpoch q = getCurrentEpoch p := by
     refine foldlM_ok_invariant_of_mem (fun s : BeaconState preset .pq =>
         AttestingSetsWellFormed s ∧ getCurrentEpoch s = getCurrentEpoch p)
-      ?_ (⟨AttestingSetsWellFormed.of_replicate empty, rfl⟩ : _ ∧ _) folded
+      ?_ start folded
     intro s nextEpoch t member ⟨wellFormed, current⟩ step
     obtain ⟨attestingSet, setOk, step⟩ := bind_ok_iff.mp step
     obtain ⟨ring, ringOk, step⟩ := bind_ok_iff.mp step
