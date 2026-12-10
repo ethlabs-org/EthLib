@@ -562,7 +562,6 @@ private theorem guardedReplay_consolidationRequest {x : ForkedBeaconState preset
       (fun _ switch e before after notTransfer => reservedReplay_switchToCompounding electra
         switch frame retired cover future compounding e before after notTransfer
         (Nat.lt_trans early (by decide)))
-      (Nat.lt_trans early (by decide))
   obtain ⟨_, _, _, _, assignmentT, _, erasureT, _, reserveT⟩ := frameT
   refine ⟨queue', calls', owned', replay, reserveT, assignmentT, erasureT, retiredT, coverT,
     futureT, processConsolidationRequest_slashed_exit_assigned ok slashed, ?_,
