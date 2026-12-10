@@ -149,9 +149,12 @@ private theorem upgradeBalanceReplay_credits {s t : ForkedBeaconState preset}
         · simp only [pure, Except.pure, Except.ok.injEq] at replayed
           subst replayed
           exact kept
-      · simp only [pure, Except.pure, Except.ok.injEq] at replayed
-        subst replayed
-        exact kept
+      · -- From Heze the merge leads with a crossing, which credits no reward or sync.
+        split at replayed
+        · cases replayed
+          simpa [sourceCredits] using kept
+        · cases replayed
+          exact kept
   | case2 s due =>
     rw [upgradeBalanceReplay] at replayed
     simp only [due, Bool.false_eq_true, ↓reduceIte, pure, Except.pure,
