@@ -8,8 +8,9 @@ The executable library follows 8044f5612, except the store crossing of 11946ee99
 **Orbit redraw can charge the source's entire orbit stake, up to 16,777,216 ETH on mainnet. Its fraction of attesting stake and its effect on confirmation depend on the source and the observed margin** (r830, r832, r836).
 For scale, pq-cl's realistic range is about 0.2–0.7% of attesting stake at 100k–310k validators, and 8.2% in the combined bad case.
 The near exit bound of `ReceiverExits` charges the source stake that a window epoch omits. From PQ the orbit is redrawn every epoch, so a source attester can leave a later set with no exit (`redraw_drops`, `review/pq-ring-receiver-exits`, an arbitrary state, not a reached run).
-The source-read proofs and `ExitReserveBound` elaborate at r984. `ConfirmedCallStep` is **unbuilt on pq-ring e2060a418** behind `ConfirmedCalls:2063` and `PinDriftBound.Setting:781`.
-The `EthLib.Consensus.Proofs` import root is **unbuilt on pq-ring e2060a418** behind those two modules plus `LeakBudget`, `PlausibleLivenessSteps` and `HonestProposalHead`.
+The source-read proofs and `ExitReserveBound` elaborate at r984. `ConfirmedCalls` and `ReceiverExits` elaborate at r987j.
+`ConfirmedCallStep` is **unbuilt on pq-ring ed90bb356** behind `PinDriftBound.Setting:781`.
+The `EthLib.Consensus.Proofs` import root is **unbuilt on pq-ring ed90bb356** behind `PinDriftBound.Setting`, `ExitCarry` and `HonestProposalHead`.
 `Run.omitted_le_nonExitOmitted` (CoreWindow) proves `omitted ≤ nonExitOmitted` for a state that a run from the source reaches at an epoch of `c .. c + 3`, so `omitted ≤ exitReserveWithin + nonExitOmitted` holds too.
 `nonExitOmitted` counts every omission, exits included: an exiting core voter leaves the candidates, and the departed stake pays for it.
 It is `turnoverNext + orbitStakeAt c + orbitStakeAt (c + 1) + 2 · (opening + churn + 2 · departed + fall)`, and 0 before PQ.
