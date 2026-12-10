@@ -346,8 +346,9 @@ Take a state that a run from the source reaches by `high + 1`.
 
 `K` is a set of window voters, each in every core that the source reads for `c + 1`.
 
-For the core that the state reads for its next epoch, the voters of `K` outside it weigh at the
-source at most a bound.
+Take the core that the state reads for its next epoch.
+
+The voters of `K` outside it weigh at the source at most a bound.
 
 The bound is the source's entry budget, the churns, twice the departed shares and their fall caps.
 

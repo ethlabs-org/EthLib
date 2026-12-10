@@ -253,13 +253,11 @@ variable {preset : Preset} {fork : Fork}
 
 A state that a run from the source reaches by `high + 1` holds a core for its next epoch.
 
-Its members outside a set `B` entered at the window's updates, since `B` holds the source's core
-of `c + 1`.
+`B` holds the source's core of `c + 1`, so the members outside `B` entered at the updates.
 
 Each entrant has a weight `ω`, its effective balance at the update that admitted it.
 
-Their weights and the budget the state keeps fit the source's budget, the churns and the departed
-shares.
+Their weights and the budget kept fit the source's budget, the churns and the departed shares.
 
 At any later state reached by `high + 1`, an entrant weighs at most its weight plus its rise cap.
 -/
@@ -296,7 +294,8 @@ theorem Run.coreEntered_carry_le {config : Config} {checks : SignatureChecks}
     refine ⟨source, rfl, fun _ => 0, fun set ok => ?_,
       fun later _ _ set ok v member out => absurd (base set ok v member) out⟩
     have empty : set.core.data.toList.toFinset.filter (· ∉ B) = ∅ :=
-      Finset.filter_false_of_mem fun v member out => out (base set ok v (List.mem_toFinset.mp member))
+      Finset.filter_false_of_mem fun v member out =>
+        out (base set ok v (List.mem_toFinset.mp member))
     simp [empty]
   | @snoc middle last pre step ih =>
     have up := UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le
