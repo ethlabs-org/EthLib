@@ -9,6 +9,9 @@ import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.SourceWindowMargin
 import all EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalTransport
 import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
 import EthLib.Consensus.Proofs.ForkChoice.StoreRuns
+import EthLib.Consensus.Proofs.ForkChoice.CheckpointAncestry
+import EthLib.Consensus.Proofs.ForkChoice.AttestingSetsHold
+import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 
 /-!
 # The exits that a near receiver's window can see
@@ -588,6 +591,43 @@ private theorem windowExitBoundWith_of_pq {config : Config} {checks : SignatureC
   exact Store.mem_getCommitteesBetweenSlots_of_attesting pq positive membersOk low high
     (fun slot shuffled _ _ inEpoch sourceOk => agree slot shuffled inEpoch sourceOk) active
 
+/-- From PQ a state lists at most twice the attesting-set limit as active at an epoch. -/
+private theorem length_getActiveValidatorIndices_le (pq : .pq ≤ fork)
+    (state : BeaconState preset fork) (epoch : Epoch) :
+    (getActiveValidatorIndices state epoch).length ≤ 2 * preset.ATTESTING_SET_LIMIT.toNat := by
+  unfold getActiveValidatorIndices
+  simp only [pq, ↓reduceDIte]
+  split
+  · rename_i attestingSet _
+    rw [AttestingSet.members, (List.mergeSort_perm _ _).length_eq, List.length_append,
+      Array.length_toList, Array.length_toList]
+    have := attestingSet.core.bound
+    have := attestingSet.orbit.bound
+    omega
+  · simp
+
+/-- From PQ a store reads the voters of a state that holds the window of its epoch.
+
+The epoch's successor must fit 64 bits, and the store must read its current slot. -/
+private theorem getForkChoiceIndices_exists_of_ring {config : Config} {store : Store preset fork}
+    (pq : .pq ≤ fork) {source : BeaconState preset fork}
+    (ring : RingHolds source (getCurrentEpoch source).toNat)
+    (room : (getCurrentEpoch source).toNat + 1 < 2 ^ 64) {current : Slot}
+    (currentOk : store.getCurrentSlot config = .ok current) :
+    ∃ voters, store.getForkChoiceIndices config source pq = .ok voters := by
+  have nextOk : addChecked (getCurrentEpoch source) 1 = .ok (getCurrentEpoch source + 1) :=
+    addChecked_ok_iff.mpr ⟨by simpa using room, by
+      rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt room]⟩
+  have nextNat : (getCurrentEpoch source + 1).toNat = (getCurrentEpoch source).toNat + 1 := by
+    rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt room]
+  obtain ⟨now, nowOk⟩ := (ring pq (getCurrentEpoch source)).mpr ⟨by omega, by omega⟩
+  obtain ⟨next, nextSetOk⟩ := (ring pq (getCurrentEpoch source + 1)).mpr
+    ⟨by omega, by omega⟩
+  unfold Store.getForkChoiceIndices
+  simp only [Store.getCurrentStoreEpoch, currentOk, nextOk, getActiveValidatorIndicesChecked, pq,
+    ↓reduceDIte, nowOk, nextSetOk, Except.mapError, bind, Except.bind, pure, Except.pure]
+  split <;> exact ⟨_, rfl⟩
+
 /-- The balance source of a call is a checkpoint on the parent's chain, recent for the parent.
 
 The checkpoint block is the parent's ancestor at the start of the checkpoint's epoch.
@@ -1066,5 +1106,140 @@ theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain
   have inside :=
     lt_size_of_mem_getActiveValidatorIndices (AttestingSetsInRange.of_lt before source) active
   exact ⟨_, validatorAt_ok_iff.mpr (Array.getElem?_eq_getElem inside)⟩
+
+
+/-- On mainnet four full attesting sets at the PQ cap fit 64 bits. -/
+theorem windowVoterStakeFits_mainnet :
+    4 * Preset.mainnet.ATTESTING_SET_LIMIT.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_PQ.toNat <
+      2 ^ 64 := by
+  decide
+
+/-- On minimal four full attesting sets at the PQ cap fit 64 bits. -/
+theorem windowVoterStakeFits_minimal :
+    4 * Preset.minimal.ATTESTING_SET_LIMIT.toNat * Preset.minimal.MAX_EFFECTIVE_BALANCE_PQ.toNat <
+      2 ^ 64 := by
+  decide
+
+/-- **From PQ, a call's later windows read its source.**
+
+From PQ the weight of a window reads the source only for its voters and their total.
+
+The committees are the receiver's own read, and the voters read in the source's sets.
+
+The source holds the window of its epoch, so the voters read in a fresh or a stale receiver.
+
+They are window voters of the source, so they number at most four set limits.
+
+Their effective balances are within the PQ cap, so their total fits 64 bits.
+
+The source need not be on the parent's chain, and no stake ceiling is assumed. -/
+theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain_of_pq
+    {anchor : Store preset fork}
+    (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    (start : ∀ w ∈ J, e.start w = anchor)
+    -- The anchor state follows from genesis by a run.
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    (pre : Run config checks g ⟨fork, anchorState⟩)
+    (pq : .pq ≤ fork) (window : RingWindow preset) (caps : CapOrder preset)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- An epoch has at least two slots, so each epoch's successor fits 64 bits.
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- Four full sets at the PQ cap fit 64 bits, as on mainnet and minimal.
+    (fits : 4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat <
+      2 ^ 64)
+    {time : ℕ} {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ} {checkpoint : Checkpoint}
+    {source : BeaconState preset fork} {parentRoot : Root} {parent : BeaconBlock preset fork}
+    (sourceOk : ((e.world n).state u).checkpointState checkpoint = .ok source) :
+    SourceWindowReadsAbove (e := e) parentRoot parent n time source ∨
+      HonestCollision (e := e) time := by
+  left
+  -- PQ is the last fork, so the store's states follow from the anchor state by runs.
+  have last : config.nextFork fork = none := by
+    cases fork <;> first | rfl | exact absurd pq (by decide)
+  have genesisBefore : g.fork < .pq := by
+    rw [genesis.phase0]
+    decide
+  -- The source follows from genesis: to the anchor, to its block's state, then by its lookahead.
+  obtain ⟨base, slot, baseFound, -, sourceComputed⟩ :=
+    e.checkpointStates_fixedChecks anchored start caller (Store.checkpointState_ok_iff.mp sourceOk)
+  have forward := e.forwardReachableWith
+    (fun a ha => (start a ha) ▸ Store.ForwardReachableWith.anchor anchored) n u caller
+  obtain ⟨toBase⟩ := forward.reachable.nonempty_run_of_blockState forward.blockStatesFromParents
+    (fun next member => by simp [last] at member) baseFound
+  obtain ⟨toSource⟩ := (RunsTo.ofReach (checks := checks) (reach_of_lookahead sourceComputed)).2
+    (by simp [last])
+  have full := (pre.append toBase).append toSource
+  have ring : RingHolds source (getCurrentEpoch source).toNat :=
+    full.ringHolds window.1 window.2 (.of_lt genesisBefore _ _)
+  have sets : AttestingSetsWellFormed source :=
+    AttestingSetsWellFormed.of_run_of_lt lookahead full genesisBefore
+  -- Each validator of the source has at most the PQ cap.
+  have capped : ∀ index, balanceAt source index ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
+    intro index
+    unfold balanceAt
+    cases found : source.validators.data[index]? with
+    | none => simp
+    | some validator =>
+      have bound := UInt64.le_iff_toNat_le.mp
+        (full.effectiveBalance_capped genesis caps validator (Array.mem_of_getElem? found))
+      simpa [capMaxAt, pq] using bound
+  have room : (getCurrentEpoch source).toNat + 1 < 2 ^ 64 := by
+    rw [getCurrentEpoch_toNat]
+    have := source.slot.toNat_lt
+    have := Nat.div_le_div_left twoSlots (by omega : 0 < 2) (a := source.slot.toNat)
+    omega
+  intro w receiver k head state current first finish maximum lowK highK headOk descends currentOk
+    firstOk finishOk stateOk read
+  refine Store.computeCommitteeWeightBetweenSlots_exists_of_read_with read
+    (fun before => absurd pq (Nat.not_le_of_lt before))
+    (fun before => absurd pq (Nat.not_le_of_lt before)) ?_
+  intro _ _ participants _
+  obtain ⟨voters, votersOk⟩ := getForkChoiceIndices_exists_of_ring pq ring room currentOk
+  -- The counted members are window voters of the source.
+  have inWindow : ∀ v ∈ participants.toList.filter (voters.contains ·), v ∈ windowVoters source :=
+    fun v member => mem_windowVoters_of_getForkChoiceIndices pq votersOk
+      (List.elem_iff.mp (List.mem_filter.mp member).2)
+  -- A window voter is a member of the source's set of `c` or `c + 1`, so in the registry.
+  have nextNat : (getCurrentEpoch source + 1).toNat = (getCurrentEpoch source).toNat + 1 := by
+    rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt room]
+  have inside : ∀ v ∈ windowVoters source, v.toNat < source.validators.data.size := by
+    intro v member
+    rcases Finset.mem_union.mp member with now | later
+    · obtain ⟨set, setOk⟩ := (ring pq (getCurrentEpoch source)).mpr ⟨by omega, by omega⟩
+      have listed := List.mem_toFinset.mp now
+      simp only [getActiveValidatorIndices, pq, ↓reduceDIte, setOk] at listed
+      exact sets.inRange pq _ set setOk v listed
+    · obtain ⟨set, setOk⟩ := (ring pq (getCurrentEpoch source + 1)).mpr ⟨by omega, by omega⟩
+      have listed := List.mem_toFinset.mp later
+      simp only [getActiveValidatorIndices, pq, ↓reduceDIte, setOk] at listed
+      exact sets.inRange pq _ set setOk v listed
+  -- The window voters number at most four set limits, each at most the PQ cap.
+  have small : stake (fun v => balanceAt source v.toNat) (windowVoters source) < 2 ^ 64 := by
+    have count : (windowVoters source).card ≤ 4 * preset.ATTESTING_SET_LIMIT.toNat := by
+      simp only [windowVoters, sourceVoters]
+      refine (Finset.card_union_le _ _).trans ?_
+      have := (List.toFinset_card_le
+        (getActiveValidatorIndices source (getCurrentEpoch source))).trans
+        (length_getActiveValidatorIndices_le pq source _)
+      have := (List.toFinset_card_le
+        (getActiveValidatorIndices source (getCurrentEpoch source + 1))).trans
+        (length_getActiveValidatorIndices_le pq source _)
+      omega
+    have sum : stake (fun v => balanceAt source v.toNat) (windowVoters source) ≤
+        (windowVoters source).card * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
+      unfold stake
+      exact (Finset.sum_le_sum fun v _ => capped v.toNat).trans_eq
+        (Finset.sum_const_nat fun _ _ => rfl)
+    have := Nat.mul_le_mul_right preset.MAX_EFFECTIVE_BALANCE_PQ.toNat count
+    omega
+  have bounded : stake (fun v => balanceAt source v.toNat)
+      (participants.toList.filter (voters.contains ·)).toFinset < 2 ^ 64 :=
+    lt_of_le_of_lt (stake_mono fun v member => inWindow v (List.mem_toFinset.mp member)) small
+  let value := max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+    (stake (fun v => balanceAt source v.toNat)
+      (participants.toList.filter (voters.contains ·)).toFinset)
+  have valueFits : value < 2 ^ 64 := max_lt preset.EFFECTIVE_BALANCE_INCREMENT.toNat_lt bounded
+  exact ⟨voters, value.toUInt64, votersOk, getTotalBalance_ok_iff_stake.mpr
+    ⟨fun v member => inside v (inWindow v member), bounded, UInt64.toNat_ofNat_of_lt' valueFits⟩⟩
 
 end EthLib.Consensus.Models.Network
