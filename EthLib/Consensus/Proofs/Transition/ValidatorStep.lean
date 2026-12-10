@@ -6241,7 +6241,8 @@ private theorem preKeyCharge_epoch {f : Fork} {s t : BeaconState preset f}
     have scheduleStep := epoch_schedule_step edge first
     refine ⟨scheduleStep.1, edge.slot_eq.trans slot,
       activationExitOrder_of_lt_pq (config := config) (Nat.lt_trans early (by decide))
-        (edge.activationExitOrder fun v member => .inl (activationOrder v member)),
+        (edge.activationExitOrder (Nat.lt_trans early (by decide))
+          fun v member => .inl (activationOrder v member)),
       ?_, scheduleStep.2 valid checkpoint, ?_⟩
     · by_cases justification : k = .justification
       · subst k
