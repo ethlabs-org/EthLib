@@ -374,7 +374,7 @@ theorem advanceSlots_keepsVotes {config : Config} {checks : SignatureChecks}
       ((getCurrentEpoch state).toNat ≤ epoch.toNat + 1 → getBlockRoot state epoch = .ok root →
         getBlockRoot after epoch = .ok root) ∧
       (∀ (altair : .altair ≤ fork) (current : Bool) (position : ℕ),
-        position < state.validators.data.size →
+        (.glamsterdam ≤ fork ∨ position < state.validators.data.size) →
         TargetFlagAt (recentParticipation state altair current) position →
         TargetFlagAt (recentParticipation after altair current) position) ∧
       (∀ (before : fork < .altair) (current : Bool), ∀ pending ∈ recentPending state before current,
@@ -419,8 +419,8 @@ theorem advanceSlots_keepsVotes {config : Config} {checks : SignatureChecks}
       rw [Nat.add_mul, Nat.one_mul] at this
       omega
     · intro altair current position within flagged
-      exact flags altair current position (Nat.lt_of_lt_of_le within step.grows)
-        (by rw [flagsEq]; exact flagged)
+      exact flags altair current position (within.imp_right fun w =>
+        Nat.lt_of_lt_of_le w step.grows) (by rw [flagsEq]; exact flagged)
     · intro before current pending member
       exact pendings before current pending (by rw [pendingEq]; exact member)
 
@@ -472,15 +472,17 @@ theorem processBlock_keepsVotes
       ((getCurrentEpoch state).toNat ≤ epoch.toNat + 1 → getBlockRoot state epoch = .ok root →
         getBlockRoot after epoch = .ok root) ∧
       (∀ (altair : .altair ≤ fork) (current : Bool) (position : ℕ),
-        position < state.validators.data.size →
+        (.glamsterdam ≤ fork ∨ position < state.validators.data.size) →
         TargetFlagAt (recentParticipation state altair current) position →
         TargetFlagAt (recentParticipation after altair current) position) ∧
       (∀ (before : fork < .altair) (current : Bool), ∀ pending ∈ recentPending state before current,
         pending ∈ recentPending after before current) := by
   have slotEq := processBlock_slot computed
   refine ⟨runKept_processBlock computed, by simp only [getCurrentEpoch, slotEq], ?_,
-    fun altair current _ inside flagged =>
-      TargetFlagAt.of_processBlock computed altair current inside flagged,
+    fun altair current _ inside flagged => by
+      rcases inside with gloas | inside
+      · exact TargetFlagAt.of_processBlock_of_gloas gloas computed altair current flagged
+      · exact TargetFlagAt.of_processBlock computed altair current inside flagged,
     fun before current _ member =>
       processBlock_keepsPending before computed current member⟩
   intro _ read
@@ -493,7 +495,8 @@ theorem keptVotes_trans {first state after : BeaconState preset fork}
     (near : (getCurrentEpoch first).toNat ≤ epoch.toNat + 1)
     (kept : RunKept first state ∧ getCurrentEpoch state = getCurrentEpoch first ∧
       getBlockRoot state epoch = .ok root ∧
-      (∀ (altair : .altair ≤ fork) (position : ℕ), position < first.validators.data.size →
+      (∀ (altair : .altair ≤ fork) (position : ℕ),
+        (.glamsterdam ≤ fork ∨ position < first.validators.data.size) →
         TargetFlagAt (recentParticipation first altair recent) position →
         TargetFlagAt (recentParticipation state altair recent) position) ∧
       (∀ (before : fork < .altair), ∀ pending ∈ recentPending first before recent,
@@ -502,14 +505,15 @@ theorem keptVotes_trans {first state after : BeaconState preset fork}
       ((getCurrentEpoch state).toNat ≤ epoch.toNat + 1 → getBlockRoot state epoch = .ok root →
         getBlockRoot after epoch = .ok root) ∧
       (∀ (altair : .altair ≤ fork) (current : Bool) (position : ℕ),
-        position < state.validators.data.size →
+        (.glamsterdam ≤ fork ∨ position < state.validators.data.size) →
         TargetFlagAt (recentParticipation state altair current) position →
         TargetFlagAt (recentParticipation after altair current) position) ∧
       (∀ (before : fork < .altair) (current : Bool), ∀ pending ∈ recentPending state before current,
         pending ∈ recentPending after before current)) :
     RunKept first after ∧ getCurrentEpoch after = getCurrentEpoch first ∧
       getBlockRoot after epoch = .ok root ∧
-      (∀ (altair : .altair ≤ fork) (position : ℕ), position < first.validators.data.size →
+      (∀ (altair : .altair ≤ fork) (position : ℕ),
+        (.glamsterdam ≤ fork ∨ position < first.validators.data.size) →
         TargetFlagAt (recentParticipation first altair recent) position →
         TargetFlagAt (recentParticipation after altair recent) position) ∧
       (∀ (before : fork < .altair), ∀ pending ∈ recentPending first before recent,
@@ -518,7 +522,8 @@ theorem keptVotes_trans {first state after : BeaconState preset fork}
   obtain ⟨run', epochEq', roots, flags', pendings'⟩ := step
   exact ⟨run.trans run', epochEq'.trans epochEq, roots (epochEq ▸ near) read,
     fun altair position inside flagged => flags' altair recent position
-      (Nat.lt_of_lt_of_le inside run.grows) (flags altair position inside flagged),
+      (inside.imp_right fun w => Nat.lt_of_lt_of_le w run.grows)
+      (flags altair position inside flagged),
     fun before pending member => pendings' before recent pending (pendings before pending member)⟩
 
 /-! ## Pending attestations after an epoch read their own epoch -/

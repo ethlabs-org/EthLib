@@ -3080,6 +3080,40 @@ theorem processBlock_participationKept {engine : ExecutionEngine preset fork}
   exact ⟨first, attested, steady.2, kept, attestedOk, Nat.le_trans tail.1 frame.registryGrows,
     tail.2.2.trans synced.below tail.1⟩
 
+/-- From Gloas, a block keeps the flags of every position, with no bound by the registry.
+
+The registry of a block grows only by deposits of the block, and a block from Gloas has none.
+
+So the attestations only set flags, and the steps after them keep both lists. -/
+theorem processBlock_participationKept_of_gloas {engine : ExecutionEngine preset fork}
+    {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
+    (gloas : .glamsterdam ≤ fork)
+    (computed : processBlock config checks engine state block = .ok after) :
+    ∃ first attested, ParticipationKept state first ∧
+      block.body.attestations.data.toList.foldlM
+        (processAttestation config checks · state.latestBlockHeader.slot ·) first =
+          .ok attested ∧
+      ParticipationKept attested after := by
+  obtain ⟨input, last, started, operated, frame, synced⟩ := processBlock_operationsInput computed
+  have synced : ParticipationKept last after := by
+    split at synced
+    · obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
+      exact ⟨rfl, rfl⟩
+    · cases synced
+      exact ParticipationKept.refl _
+  unfold processOperations at operated
+  split at operated
+  · obtain ⟨run, rfl⟩ := processOperationsGloas_steps operated
+    rw [run.result_eq_changed] at synced
+    obtain ⟨-, kept, -⟩ :=
+      attestationsStart_same started run.proposerSlashedOk run.attesterSlashedOk
+    exact ⟨_, _, kept, run.attestedOk,
+      ((ParticipationKept.foldlM (fun _ _ _ ok => (fixed_voluntaryExit ok).flags) run.exitedOk).trans
+        (ParticipationKept.foldlM (fun _ _ _ ok => (fixed_blsChange ok).flags)
+          run.changedOk)).trans synced⟩
+  · rename_i notGloas
+    exact absurd gloas notGloas
+
 /-- A withdrawal request keeps the balances. -/
 theorem processWithdrawalRequest_balances {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : WithdrawalRequest}
