@@ -157,9 +157,7 @@ theorem Run.effectiveBalanceSum_le_of_depositBudget {start : RunStart} {step : B
     (fits : startEpoch + epochs ≤ lastEpoch)
     (covers : ∀ fork, fork ≤ y.fork → step.Covers preset limits start budget epochs fork)
     (inclusion : 0 < preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat)
-    (withdrawable : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
-    (delays : config.UpgradeDelayFits)
     (consensus : x.fork.consensus = x.fork)
     (fresh : x.state.latestBlockHeader.slot = x.state.slot)
     (holds : ChainHolds config start step budget startEpoch 0 x.state)
@@ -172,16 +170,19 @@ theorem Run.effectiveBalanceSum_le_of_depositBudget {start : RunStart} {step : B
     run.chainReaches (budget := budget) consensus fresh early budgeted.1 signers
   have uLe : u.fork ≤ y.fork := fork_le_of_chainSteps (advanceSlotsAcross_chainSteps adv)
   have slotY := advanceSlotsAcross_slot k adv
+  -- The run never reaches PQ, so it asks nothing of the delays of the upgrade to PQ.
+  have notPq : ¬.pq ≤ y.fork := Nat.not_le_of_lt early
   have holdsU := ChainHolds.of_chainReaches conditions fits
-    (fun f le => covers f (Nat.le_trans le uLe)) inclusion withdrawable activationIncrement
-    delays holds reach budgeted.2 ((Nat.div_le_div_right (by omega)).trans within)
+    (fun f le => covers f (Nat.le_trans le uLe)) inclusion conditions.run.withdrawable
+    activationIncrement (fun pq => absurd (Nat.le_trans pq uLe) notPq) holds reach budgeted.2
+    ((Nat.div_le_div_right (by omega)).trans within)
     (Nat.zero_le _) (Nat.zero_le _)
   have spent := conditions.spend budgeted.2
   have holdsY := ChainHolds.of_advanceSlotsAcross spent fits k holdsU
     (by rw [← slotY]; exact within) sig
     (fun steps below r rOk _ _ _ pq => absurd pq (Nat.not_le_of_lt
       (fork_lt_pq_of_prefix below.le rOk adv early)))
-    (fun _ => delays) adv
+    (fun pq => absurd pq notPq) adv
   have counted : (getCurrentEpoch y.state).toNat ≤ startEpoch + epochs := by
     rw [getCurrentEpoch_toNat]
     exact within
@@ -210,14 +211,12 @@ def ReachedWithinDepositBudget (config : Config) (budget : Nat) {fork : Fork}
 theorem ReachedWithinDepositBudget.effective_le {budget : Nat} {fork : Fork}
     {state : BeaconState preset fork}
     (inclusion : 0 < preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat)
-    (withdrawable : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
-    (delays : config.UpgradeDelayFits)
     (reached : ReachedWithinDepositBudget config budget state) :
     effectiveBalanceSum state ≤ budget := by
   obtain ⟨checks, start, step, limits, epochs, lastEpoch, startEpoch, x, run, conditions, fits,
     covers, consensus, fresh, holds, early, within, budgeted, signers⟩ := reached
-  exact run.effectiveBalanceSum_le_of_depositBudget conditions fits covers inclusion withdrawable
-    activationIncrement delays consensus fresh holds early within budgeted signers
+  exact run.effectiveBalanceSum_le_of_depositBudget conditions fits covers inclusion
+    activationIncrement consensus fresh holds early within budgeted signers
 
 end EthLib.Consensus

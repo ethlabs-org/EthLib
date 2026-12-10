@@ -46,16 +46,15 @@ theorem CheckpointStakeCeiling.of_effective {cap last : Nat}
 The budget of the chain must be at most `2 * 10 ^ 17` Gwei. -/
 theorem CheckpointStakeCeiling.of_depositBudget {last budget : Nat}
     (inclusion : 0 < preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat)
-    (withdrawable : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
-    (delays : config.UpgradeDelayFits) (budgetLe : budget ≤ 2 * 10 ^ 17)
+    (budgetLe : budget ≤ 2 * 10 ^ 17)
     (reached : ∀ w ∈ J, ∀ k checkpoint (state : BeaconState preset fork),
       (e.world k).time ≤ last →
       ((e.world k).state w).checkpointState checkpoint = .ok state →
       ReachedWithinDepositBudget config budget state) :
     CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) last :=
   CheckpointStakeCeiling.of_effective fun w hw k checkpoint state time ok =>
-    ((reached w hw k checkpoint state time ok).effective_le inclusion withdrawable
-      activationIncrement delays).trans budgetLe
+    ((reached w hw k checkpoint state time ok).effective_le inclusion
+      activationIncrement).trans budgetLe
 
 end EthLib.Consensus.Models.Network
