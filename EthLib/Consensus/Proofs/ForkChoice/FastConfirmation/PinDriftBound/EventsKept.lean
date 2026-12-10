@@ -112,10 +112,13 @@ private theorem replayRewards_grew {f : Fork} {p q : BalanceReplay preset f}
   · simp only [bind_ok_iff] at ok
     obtain ⟨ordinary, _, inactivity, _, ok⟩ := ok
     split at ok
-    · obtain ⟨middle, middleOk, lastOk⟩ := bind_ok_iff.mp ok
-      have first : Grew p middle := foldlM_ok_rel Grew Grew.refl Grew.trans
-        (fun _ _ _ ok => replayDeltas_grew (by decide) ok) middleOk
-      exact first.trans (replayDeltas_grew (by decide) lastOk)
+    · -- From PQ the flag deltas are scaled first, which changes no balance.
+      split at ok <;>
+      · obtain ⟨_, _, ok⟩ := bind_ok_iff.mp ok
+        obtain ⟨middle, middleOk, lastOk⟩ := bind_ok_iff.mp ok
+        have first : Grew p middle := foldlM_ok_rel Grew Grew.refl Grew.trans
+          (fun _ _ _ ok => replayDeltas_grew (by decide) ok) middleOk
+        exact first.trans (replayDeltas_grew (by decide) lastOk)
     · obtain ⟨_, _, ok⟩ := bind_ok_iff.mp ok
       obtain ⟨one, oneOk, ok⟩ := bind_ok_iff.mp ok
       obtain ⟨two, twoOk, lastOk⟩ := bind_ok_iff.mp ok
@@ -125,9 +128,9 @@ private theorem replayRewards_grew {f : Fork} {p q : BalanceReplay preset f}
         (replayDeltas_grew (by decide) lastOk)
 
 /-- Each stage of an epoch before the pending deposits keeps the registry. -/
-private theorem replay_stage {f : Fork} {k : EpochStage} (beforePq : f < .pq)
-    (member : k ∈ [EpochStage.justification, .inactivity, .rewards, .reserveRewards, .registry,
-      .slashings, .eth1Reset]) {p q : BalanceReplay preset f}
+private theorem replay_stage {f : Fork} {k : EpochStage}
+    (member : k ∈ [EpochStage.justification, .inactivity, .rewards, .registry, .slashings,
+      .eth1Reset]) {p q : BalanceReplay preset f}
     (ok : epochReplayAction (config := config) (checks := checks) k p = .ok q) : Grew p q := by
   have sizeOf : ∀ {k' : EpochStage} (e : EpochStage.Edge config checks k' p.1 q.1),
       (k' ≠ .registry ∧ k' ≠ .pendingDeposits ∧ k' ≠ .effectiveBalances ∧
@@ -138,7 +141,7 @@ private theorem replay_stage {f : Fork} {k : EpochStage} (beforePq : f < .pq)
       (size : q.1.validators.data.size = p.1.validators.data.size) : Grew p q :=
     ⟨edge.registryKept, edge.slot_eq, size, fun e member => .inl (same ▸ member)⟩
   simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-  rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases member with rfl | rfl | rfl | rfl | rfl | rfl
   · simp only [epochReplayAction] at ok
     obtain ⟨action, same⟩ := PinDrift.Internal.carryBalance_cases ok
     exact ofEdge action same
@@ -155,11 +158,6 @@ private theorem replay_stage {f : Fork} {k : EpochStage} (beforePq : f < .pq)
       exact Grew.refl _
   · simp only [epochReplayAction] at ok
     exact replayRewards_grew ok
-  · -- Before PQ the reserve rewards change nothing.
-    simp only [epochReplayAction, show ¬Fork.pq ≤ f from Nat.not_le_of_lt beforePq, ↓reduceDIte,
-      pure, Except.pure, Except.ok.injEq] at ok
-    subst ok
-    exact Grew.refl _
   · simp only [epochReplayAction] at ok
     obtain ⟨action, same⟩ := PinDrift.Internal.carryBalance_cases ok
     exact ofEdge action same (sameSizes_processRegistryUpdates (config := config)
@@ -231,7 +229,7 @@ theorem Step.deposit_input {u w : ForkedBeaconState preset}
     Step.balanceEvents_slot ok early replayed
   have noCrossings : crossings = [] :=
     DirectSafety.Apriori.Internal.upgradeBalanceReplay_electra_nil
-      (u := ⟨u.fork, advanced⟩) electraU crossingOk
+      (u := ⟨u.fork, advanced⟩) electraU upgrades (Nat.lt_trans early (by decide)) crossingOk
   rcases branch with ⟨_, eventsEq⟩ | ⟨middle, updated, recorded, recordOk, updatedOk,
       validatorsEq, _, eventsEq, next, nextNat, nextSlot, nextMod, -⟩
   · rw [eventsEq, noCrossings] at member
@@ -242,13 +240,13 @@ theorem Step.deposit_input {u w : ForkedBeaconState preset}
     exact RegistryKept.of_data rfl
   have cachedSlot : cached.slot = u.state.slot := (frame_processSlot cachedOk).slot
   have trace := epochBalanceReplay_trace recordOk
-  change EpochTrace _ ([EpochStage.justification, .inactivity, .rewards, .reserveRewards,
-    .registry, .slashings, .eth1Reset] ++ [.pendingDeposits, .pendingConsolidations]) _ _ at trace
+  change EpochTrace _ ([EpochStage.justification, .inactivity, .rewards, .registry,
+    .slashings, .eth1Reset] ++ [.pendingDeposits, .pendingConsolidations]) _ _ at trace
   obtain ⟨six, head, rest⟩ := EpochTrace.append_iff.mp trace
   have beforePq : u.fork < .pq :=
     Nat.lt_trans (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early) (by decide)
   have grew : Grew (cached, []) six := head.transport (fun p q => Grew p q) Grew.refl Grew.trans
-    (fun _ member _ _ computed => replay_stage beforePq member computed)
+    (fun _ member _ _ computed => replay_stage member computed)
   cases rest with
   | cons first rest =>
     cases rest with
