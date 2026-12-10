@@ -31,12 +31,13 @@ inductive ForwardReachable (config : Config) (anchorState : BeaconState preset f
     getForkchoiceStore config anchorState anchorBlock = .ok store →
       ForwardReachable config anchorState anchorBlock store
   /-- The store after a tick to a time no earlier than its own. -/
-  | tick {store after : Store preset fork} {timeMs : UInt64} :
+  | tick {store after : Store preset fork} {timeMs : UInt64} {checks : SignatureChecks} :
     -- A tick of the fork choice sets the time of the store, even to an earlier time.
     --
     -- The clock of an honest node only moves forward, so its ticks never go back.
     ForwardReachable config anchorState anchorBlock store → store.timeMs ≤ timeMs →
-      store.onTick config timeMs = .ok after → ForwardReachable config anchorState anchorBlock after
+      store.onTick config timeMs checks = .ok after →
+      ForwardReachable config anchorState anchorBlock after
   /-- The store after a signed block. -/
   | block {store after : Store preset fork} {checks : SignatureChecks}
       {sources : BlockSources preset fork} {signed : SignedBeaconBlock preset fork} :
@@ -86,7 +87,7 @@ inductive ForwardReachableWith (config : Config) (checks : SignatureChecks)
   | tick {store after : Store preset fork} {timeMs : UInt64} :
     -- No tick sets its time back, as for a store with a forward clock.
     ForwardReachableWith config checks anchorState anchorBlock store → store.timeMs ≤ timeMs →
-      store.onTick config timeMs = .ok after →
+      store.onTick config timeMs checks = .ok after →
       ForwardReachableWith config checks anchorState anchorBlock after
   /-- The store after a signed block. -/
   | block {store after : Store preset fork} {sources : BlockSources preset fork}
@@ -157,8 +158,8 @@ theorem ForwardReachableWith.reachable {checks : SignatureChecks}
   reached.forwardReachable.reachable
 
 /-- A tick to a time no earlier than that of the store does not lower its current slot. -/
-theorem getCurrentSlot_le_of_onTick {timeMs : UInt64} {slot later : Slot}
-    (forward : store.timeMs ≤ timeMs) (ticked : store.onTick config timeMs = .ok after)
+theorem getCurrentSlot_le_of_onTick {timeMs : UInt64} {checks : SignatureChecks} {slot later : Slot}
+    (forward : store.timeMs ≤ timeMs) (ticked : store.onTick config timeMs checks = .ok after)
     (current : store.getCurrentSlot config = .ok slot)
     (next : after.getCurrentSlot config = .ok later) : slot ≤ later := by
   rw [getCurrentSlot_onTick ticked] at next
@@ -168,8 +169,9 @@ theorem getCurrentSlot_le_of_onTick {timeMs : UInt64} {slot later : Slot}
 /-- A tick to a time no earlier than that of the store keeps the current slot defined.
 
 It does not lower that slot. -/
-theorem exists_getCurrentSlot_onTick_ge {timeMs : UInt64} {current : Slot}
-    (forward : store.timeMs ≤ timeMs) (ticked : store.onTick config timeMs = .ok after)
+theorem exists_getCurrentSlot_onTick_ge {timeMs : UInt64} {checks : SignatureChecks}
+    {current : Slot}
+    (forward : store.timeMs ≤ timeMs) (ticked : store.onTick config timeMs checks = .ok after)
     (slotOk : store.getCurrentSlot config = .ok current) :
     ∃ later, after.getCurrentSlot config = .ok later ∧ current ≤ later := by
   obtain ⟨tickSlot, _, tickOk, -⟩ := onTick_ok ticked

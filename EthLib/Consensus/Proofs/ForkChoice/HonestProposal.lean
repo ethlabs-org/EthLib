@@ -57,10 +57,10 @@ theorem addBlock_proposerBoostRoot_of_ne_zero {checks : SignatureChecks}
     after.proposerBoostRoot = store.proposerBoostRoot := by
   unfold addBlock at added
   simp only [bind_ok_iff] at added
-  obtain ⟨_, _, _, _, voted, vote, recorded, record, _, boost, added⟩ := added
+  obtain ⟨_, _, _, _, voted, vote, recorded, record, _, boost, moved, move, added⟩ := added
   obtain ⟨_, _, rfl⟩ := recordBlockPtcVotes_onlyPtcVotes vote
   have kept := recordBlockTimeliness_boost record
-  rw [computePulledUpTip_boost added, updateCheckpoints_boost,
+  rw [computePulledUpTip_boost added, (updateCheckpointsPq_kept move).2.1,
     updateProposerBoostRoot_of_ne_zero (kept ▸ boosted) boost, kept]
 
 /-- A block keeps a boost that another block already holds. -/
@@ -150,10 +150,11 @@ theorem addBlock_proposerBoostRoot {checks : SignatureChecks} {sources : BlockSo
     after.proposerBoostRoot = blockRoot := by
   unfold addBlock at added
   simp only [bind_ok_iff] at added
-  obtain ⟨_, _, read, readOk, voted, vote, recorded, record, boosted, boost, added⟩ := added
+  obtain ⟨_, _, read, readOk, voted, vote, recorded, record, boosted, boost, moved, move,
+    added⟩ := added
   rw [headOk, Except.ok.injEq] at readOk
   subst readOk
-  rw [computePulledUpTip_boost added, updateCheckpoints_boost]
+  rw [computePulledUpTip_boost added, (updateCheckpointsPq_kept move).2.1]
   obtain ⟨_, _, rfl⟩ := recordBlockPtcVotes_onlyPtcVotes vote
   -- The record finds the block timely, and keeps the boost, the blocks and the clock.
   obtain ⟨block, now, elapsed, limit, found, nowOk, elapsedOk, limitOk, timely⟩ :=
@@ -786,12 +787,13 @@ private theorem computeEpochAtSlot_one {preset : Preset} (epochs : 1 < preset.SL
 /-- A store in slot zero ticks to the start of slot one by setting its clock and dropping the boost.
 
 Slot one must not start an epoch. -/
-private theorem onTick_slotOne {store : Store preset fork} {timeMs : UInt64}
+private theorem onTick_slotOne {checks : SignatureChecks} {store : Store preset fork}
+    {timeMs : UInt64}
     (current : store.getCurrentSlot config = .ok 0)
     (startOk : computeTimeAtSlotMs config store.genesisTimeMs 1 = .ok timeMs)
     (slotted : computeSlotAtTimeMs config store.genesisTimeMs timeMs = .ok 1)
     (epochs : 1 < preset.SLOTS_PER_EPOCH) :
-    store.onTick config timeMs =
+    store.onTick config timeMs checks =
       .ok { store with timeMs, proposerBoostRoot := Vector.replicate 32 0 } := by
   have zero : computeSlotAtTimeMs config store.genesisTimeMs store.timeMs = .ok 0 := by
     unfold Store.getCurrentSlot at current
@@ -802,11 +804,11 @@ private theorem onTick_slotOne {store : Store preset fork} {timeMs : UInt64}
     simp [computeSlotsSinceEpochStart, computeEpochAtSlot_one epochs, computeStartSlotAtEpoch,
       Uint64.mulChecked, bind, Except.bind, pure, Except.pure]
   -- The first tick enters slot one, which drops the boost and starts no epoch.
-  have first : store.onTickPerSlot config timeMs =
+  have first : store.onTickPerSlot config timeMs checks =
       .ok { store with timeMs, proposerBoostRoot := Vector.replicate 32 0 } := by
     simp [Store.onTickPerSlot, Store.getCurrentSlot, zero, slotted, since, bind, Except.bind,
       pure, Except.pure, Except.mapError]
-  have caught : Store.catchUp config store 1 =
+  have caught : Store.catchUp config store 1 checks =
       .ok { store with timeMs, proposerBoostRoot := Vector.replicate 32 0 } := by
     rw [Store.catchUp.eq_1]
     simp [Store.getCurrentSlot, zero, Uint64.addChecked, startOk, first, Store.slotsBefore,
@@ -815,7 +817,7 @@ private theorem onTick_slotOne {store : Store preset fork} {timeMs : UInt64}
     simp [Store.getCurrentSlot, slotted, bind, Except.bind, Except.mapError, pure, Except.pure]
   -- The second tick stays in slot one, so it changes nothing.
   have again : ({ store with timeMs, proposerBoostRoot := Vector.replicate 32 0 } :
-      Store preset fork).onTickPerSlot config timeMs =
+      Store preset fork).onTickPerSlot config timeMs checks =
       .ok { store with timeMs, proposerBoostRoot := Vector.replicate 32 0 } := by
     simp [Store.onTickPerSlot, Store.getCurrentSlot, slotted, since, bind, Except.bind, pure,
       Except.pure, Except.mapError]
@@ -994,7 +996,7 @@ private theorem exists_takes_execution {anchorState : BeaconState preset fork}
       ticked = { store with timeMs := start.toUInt64
                             proposerBoostRoot := Vector.replicate 32 0 } :=
     ⟨_, rfl⟩
-  have onTicked : store.onTick config start.toUInt64 = .ok ticked :=
+  have onTicked : store.onTick config start.toUInt64 .acceptAll = .ok ticked :=
     tickedDef ▸ onTick_slotOne startSlot startOk slotted epochs
   have tickedBlocks : ticked.blocks =
       (∅ : Std.TreeMap Root (BeaconBlock preset fork)).insert parentRoot anchorBlock := by
@@ -1100,7 +1102,7 @@ private theorem exists_takes_execution {anchorState : BeaconState preset fork}
       slotted, startOk, dueOk, Store.updateProposerBoostRoot, Store.getCurrentStoreEpoch,
       computeEpochAtSlot_one epochs, Store.getShufflingDependentRoot, dependent,
       anchorWalk, blockWalk, notMem, Store.computePulledUpTip, Store.blockState,
-      bind, Except.bind, pure, Except.pure, Except.mapError]
+      Store.updateCheckpointsPq, bind, Except.bind, pure, Except.pure, Except.mapError]
     -- Whether or not the block takes the boost, the store then has a pulled-up tip.
     have slotted' : computeSlotAtTimeMs config store.genesisTimeMs (UInt64.ofNat start) = .ok 1 :=
       slotted
@@ -1133,7 +1135,7 @@ private theorem exists_takes_execution {anchorState : BeaconState preset fork}
   obtain ⟨caught, caughtDef⟩ : ∃ caught : Store preset fork,
       caught = { taken with timeMs := L.toUInt64 } :=
     ⟨_, rfl⟩
-  have caughtOk : taken.onTick config L.toUInt64 = .ok caught :=
+  have caughtOk : taken.onTick config L.toUInt64 .acceptAll = .ok caught :=
     caughtDef ▸ onTick_sameSlot takenSlot (by rw [takenClock.2, tickedGenesis]; exact slottedL)
   have caughtSlot : caught.getCurrentSlot config = .ok 1 := by
     rw [caughtDef]
