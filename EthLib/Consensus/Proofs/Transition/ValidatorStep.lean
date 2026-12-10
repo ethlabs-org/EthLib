@@ -7321,8 +7321,7 @@ private theorem RetiredClean.run {s t : ForkedBeaconState preset}
       exact (RetiredClean.of (CapStep.advanceSlot slotOk) fun pq =>
           delay (Nat.le_trans pq reaches)).trans (RetiredClean.upgrades caps delay upgrades)
 
-/-- Along any run from any start, an unslashed validator that has exited and is withdrawable
-stays unslashed.
+/-- Along any run, an unslashed validator that has exited and is withdrawable stays unslashed.
 
 Its two epochs stay at most the current epoch.
 
