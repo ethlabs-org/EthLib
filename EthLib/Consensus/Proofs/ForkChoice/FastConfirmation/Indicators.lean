@@ -425,6 +425,37 @@ theorem ForkChoiceVotersCover.of_lt {config : Config} {store : Store preset fork
     ForkChoiceVotersCover config store state :=
   fun pq => absurd pq (Nat.not_le_of_lt before)
 
+/-- From PQ the premise holds for a state in the current epoch of the store: its voters are then the
+attesting sets of its epoch and the next. The members of its sets must be positions of the registry.
+-/
+theorem ForkChoiceVotersCover.of_onTime {config : Config} {store : Store preset fork}
+    {state : BeaconState preset fork} (inRange : AttestingSetsInRange state)
+    (onTime : store.getCurrentStoreEpoch config = .ok (getCurrentEpoch state)) :
+    ForkChoiceVotersCover config store state := by
+  intro pq indices computed v validator found attesting
+  cases next : addChecked (getCurrentEpoch state) 1 with
+  | error e =>
+    simp [Store.getForkChoiceIndices, next, Except.mapError, bind, Except.bind] at computed
+  | ok nextEpoch =>
+  simp only [Store.getForkChoiceIndices, next, onTime, Except.mapError, bind, Except.bind]
+    at computed
+  -- The state is not delayed, so the voters are the sets of its epoch and the next.
+  have notLate : ¬ nextEpoch < getCurrentEpoch state := by
+    rw [UInt64.lt_iff_toNat_lt, (addChecked_ok_iff.mp next).2]
+    omega
+  simp only [notLate, ↓reduceIte] at computed
+  cases checked : getActiveValidatorIndicesChecked state (getCurrentEpoch state) with
+  | error e => simp [checked] at computed
+  | ok current =>
+  cases checkedNext : getActiveValidatorIndicesChecked state nextEpoch with
+  | error e => simp [checked, checkedNext] at computed
+  | ok following =>
+  simp only [checked, checkedNext, pure, Except.pure, Except.ok.injEq] at computed
+  subst computed
+  rw [List.mem_eraseDups, List.mem_mergeSort, List.mem_append]
+  exact .inl ((mem_iff_of_getActiveValidatorIndicesChecked_ok inRange checked).mpr
+    ⟨validator, found, attesting⟩)
+
 /-- A range with a whole epoch weighs at least the total stake of the active validators.
 
 A validator weighs its effective balance in the source of balances.

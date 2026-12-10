@@ -448,6 +448,44 @@ theorem mem_getSlotCommittee_of_pq {head : Root} {slot : Slot}
   · rw [back, committeeOk]
     rfl
 
+/-- From PQ a successful read of the committees of a slot has a shuffling source, and each member
+it reads is in a committee of the slot in that source. -/
+theorem exists_slotShufflingSource_of_getSlotCommittee {head : Root} {slot : Slot}
+    {members : Std.TreeSet ValidatorIndex} (pq : .pq ≤ fork)
+    (computed : store.getSlotCommittee config head slot = .ok members) :
+    ∃ shuffled, store.SlotShufflingSource config head slot shuffled ∧
+      ∀ v ∈ members, ∃ index committee,
+        getBeaconCommittee shuffled slot index = .ok committee ∧ v ∈ committee := by
+  unfold getSlotCommittee at computed
+  simp only [pq, ↓reduceIte, bind_ok_iff] at computed
+  obtain ⟨ancestor, ancestorOk, source, stateOk, branch⟩ := computed
+  -- The members of the fold over the committees of the slot in a state.
+  have fold : ∀ shuffled : BeaconState preset fork, ∀ count : UInt64,
+      List.foldlM (fun (participants : Std.TreeSet ValidatorIndex) (index : Nat) => do
+          let committee ← (getBeaconCommittee shuffled slot index.toUInt64).mapError
+            ForkChoiceError.accessor
+          pure (Array.foldl (fun x1 x2 => x1.insert x2) participants committee))
+        ∅ (List.range count.toNat) = (.ok members : Except ForkChoiceError _) →
+      ∀ v ∈ members, ∃ index committee,
+        getBeaconCommittee shuffled slot index = .ok committee ∧ v ∈ committee := by
+    intro shuffled count folded v member
+    rcases (mem_foldlM_add_iff (fun _ _ => mem_array_foldl_insert) folded).mp member with
+      empty | ⟨index, -, committee, read, inCommittee⟩
+    · simp at empty
+    · exact ⟨index.toUInt64, committee, mapError_ok_iff.mp read, inCommittee⟩
+  split at branch
+  · rename_i behind
+    simp only [bind_ok_iff] at branch
+    obtain ⟨start, startOk, shuffled, processed, count, -, folded⟩ := branch
+    exact ⟨shuffled, ⟨ancestor, source, ancestorOk, stateOk,
+      .inr ⟨behind, start, mapError_ok_iff.mp startOk, mapError_ok_iff.mp processed⟩⟩,
+      fold shuffled count folded⟩
+  · rename_i notBehind
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at branch
+    obtain ⟨shuffled, rfl, count, -, folded⟩ := branch
+    exact ⟨source, ⟨ancestor, source, ancestorOk, stateOk, .inl ⟨notBehind, rfl⟩⟩,
+      fold source count folded⟩
+
 /-- A successful read of a range reads every slot inside it. -/
 theorem getSlotCommittee_ok_of_getCommitteesBetweenSlots {head : Root} {first last : Slot}
     {members : Std.TreeSet ValidatorIndex}
