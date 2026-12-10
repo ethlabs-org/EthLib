@@ -404,30 +404,41 @@ private theorem BalancesAligned.of_action {config : Config} {checks : SignatureC
     ⟨justification, payments, rotation, deposits⟩ computed
     ).toEpochFrame.toFrame
 
-/-- After one epoch, the effective balances sum to at most a fixed factor of the balances.
+/-- After the effective-balance stage, the effective balances sum to at most a fixed factor of the balances.
 
 The factor is the hysteresis quotient divided by that quotient less the downward multiplier.
 
 It says something only when the downward multiplier is below the quotient.
 
 On mainnet it is 4/3. -/
-theorem processEpoch_effectiveBalanceSum_le {config : Config} {checks : SignatureChecks}
+theorem effectiveBalanceSum_le_of_stages {config : Config} {checks : SignatureChecks}
+    {before : BeaconState preset fork}
     -- The state must satisfy the state invariant.
     --
     -- The largest effective balances must be whole increments.
+    (holds : Invariant state) (maxAligned : MaxEffectiveBalancesAligned preset)
+    (head : EpochTrace (action config checks) (stagesBefore .effectiveBalances) state before)
+    (updatedOk : action config checks .effectiveBalances before = .ok after) :
+    effectiveBalanceSum after *
+        (preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat) ≤
+      balanceSum after * preset.HYSTERESIS_QUOTIENT.toNat := by
+  have prior := head.transport BalancesAligned (fun _ => BalancesAligned.refl _)
+    (fun one two => one.trans two) fun _ member _ _ ok =>
+      .of_action (ne_of_mem_of_not_mem member (by decide)) ok
+  exact processEffectiveBalanceUpdates_effectiveBalanceSum_le
+    (prior.1 holds.balancesMatch) (prior.2 maxAligned (holds.aligned maxAligned))
+    (action_cases.mp updatedOk)
+
+/-- No stage after the effective-balance update changes the registry or balances. -/
+theorem processEpoch_effectiveBalanceSum_le {config : Config} {checks : SignatureChecks}
     (holds : Invariant state) (maxAligned : MaxEffectiveBalancesAligned preset)
     (computed : processEpoch config checks state = .ok after) :
     effectiveBalanceSum after *
         (preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat) ≤
       balanceSum after * preset.HYSTERESIS_QUOTIENT.toNat := by
   obtain ⟨before, updated, head, updatedOk, tail⟩ := processEpoch_cut .effectiveBalances computed
-  have prior := head.transport BalancesAligned (fun _ => BalancesAligned.refl _)
-    (fun one two => one.trans two) fun _ member _ _ ok =>
-      .of_action (ne_of_mem_of_not_mem member (by decide)) ok
   have kept := EpochTrace.records (by decide) tail
-  have bound := processEffectiveBalanceUpdates_effectiveBalanceSum_le
-    (prior.1 holds.balancesMatch) (prior.2 maxAligned (holds.aligned maxAligned))
-    (action_cases.mp updatedOk)
+  have bound := effectiveBalanceSum_le_of_stages holds maxAligned head updatedOk
   unfold effectiveBalanceSum balanceSum at bound ⊢
   rw [kept.1, kept.2.1]
   exact bound
