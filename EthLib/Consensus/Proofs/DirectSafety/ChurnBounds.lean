@@ -61,21 +61,23 @@ Before PQ that test is activity.
 
 From PQ it reads the attester records, so it leaves out an active validator that does not attest.
 
-Each position of the registry must fit 64 bits. -/
+Each position of the registry must fit 64 bits, and from PQ each member of an attesting set must
+be a position of the registry. -/
 theorem mem_keysAt_epoch_of_indexable {fork : Fork} {state : BeaconState preset fork}
-    (indexable : state.RegistryIndexable) (epoch : Epoch) (key : Cryptography.Bls.BLSPubkey) :
+    (indexable : state.RegistryIndexable) (inRange : AttestingSetsInRange state) (epoch : Epoch)
+    (key : Cryptography.Bls.BLSPubkey) :
     key ∈ keysAt state (getActiveValidatorIndices state epoch) ↔
       ∃ (i : Nat) (v : Validator), state.validators.data[i]? = some v ∧ v.pubkey = key ∧
         isAttestingAtFork state i.toUInt64 v epoch = true := by
   simp only [keysAt, List.mem_toFinset, List.mem_filterMap]
   constructor
   · rintro ⟨index, active, read⟩
-    obtain ⟨v, found, active⟩ := (mem_getActiveValidatorIndices_of_indexable indexable).mp active
+    obtain ⟨v, found, active⟩ := (mem_getActiveValidatorIndices_of_indexable indexable inRange).mp active
     exact ⟨index.toNat, v, found, by simpa [found] using read, by simpa using active⟩
   · rintro ⟨i, v, found, same, active⟩
     have inside := (Array.getElem?_eq_some_iff.mp found).1
     have numeric := toNat_toUInt64_of_indexable indexable inside
-    refine ⟨i.toUInt64, (mem_getActiveValidatorIndices_of_indexable indexable).mpr
+    refine ⟨i.toUInt64, (mem_getActiveValidatorIndices_of_indexable indexable inRange).mpr
       ⟨v, by simpa [numeric] using found, active⟩, ?_⟩
     simp [numeric, found, same]
 
@@ -88,7 +90,8 @@ theorem mem_keysAt_epoch {fork : Fork} {state : BeaconState preset fork}
   -- Before PQ the test of the fork is ordinary activity.
   simpa only [isAttestingAtFork_of_lt (Nat.lt_trans early (by decide))] using
     mem_keysAt_epoch_of_indexable
-    (BeaconState.RegistryWithinLimit.indexable (state.validators.bound early)) epoch key
+    (BeaconState.RegistryWithinLimit.indexable (state.validators.bound early))
+    (AttestingSetsInRange.of_lt (Nat.lt_trans early (by decide)) state) epoch key
 
 /-- Distinct registry keys identify the boundary support with this epoch's exiting cohort.
 
