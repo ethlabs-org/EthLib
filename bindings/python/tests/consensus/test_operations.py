@@ -120,6 +120,8 @@ def run_case(preset: str, fork: str, handler: str, case: Path) -> None:
         and fork == "gloas"
         and max(index_counts(operation)) > attesting_indices_limit(preset)
     ):
+        # Only a case that the source rejects can exceed the limit.
+        assert not (case / "post.ssz_snappy").exists()
         with raises(consensus.TransitionError, over_limit(preset, operation)):
             consensus.process_operation(
                 preset, FORKS[fork], handler, pre, operation, True, None, True
@@ -420,6 +422,21 @@ def test_invalid_second_attestation_names_position_two():
     # Without the indices that follow, the second attestation names no validator.
     forged = slashing[: end + 228]
     message = f"{REJECTED}invalidIndexedAttestation 2"
+    with raises(consensus.TransitionError, message) as info:
+        consensus.process_operation("minimal", "phase0", "attester_slashing", pre, forged, False)
+    assert info.value.code == 16
+
+
+def test_invalid_first_attestation_names_position_one():
+    pre, slashing = vector("phase0", "attester_slashing", "basic_double")
+    start, end = int.from_bytes(slashing[:4], "little"), int.from_bytes(slashing[4:8], "little")
+    # An attestation holds the offset of its indices, its data and its signature in 228 bytes.
+    # Without the indices that follow, the first attestation names no validator.
+    first = slashing[start : start + 228]
+    # The second attestation stays whole, and its offset follows the shorter first one.
+    forged = (8).to_bytes(4, "little") + (8 + len(first)).to_bytes(4, "little") + first
+    forged += slashing[end:]
+    message = f"{REJECTED}invalidIndexedAttestation 1"
     with raises(consensus.TransitionError, message) as info:
         consensus.process_operation("minimal", "phase0", "attester_slashing", pre, forged, False)
     assert info.value.code == 16
