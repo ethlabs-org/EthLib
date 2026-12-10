@@ -80,6 +80,10 @@ theorem EpochCall.pubkeysDistinct {g a : ForkedBeaconState preset}
   obtain ⟨pre, _, _, _, validators, _⟩ := call.selected_prefix
   simpa [PubkeysDistinct, validatorKeys, validators] using pre.pubkeysDistinct genesis
 
+/-- Keys whose balance funds the FFG denominator: current core at PQ, current active set before PQ. -/
+noncomputable def justificationKeys {fork : Fork} (state : BeaconState preset fork) :=
+  keysAt state (justificationVoters state (getCurrentEpoch state))
+
 /-- The test of justification succeeds at a state for the attesting indices.
 
 It states only that the pure test succeeds, with the balance reads and checked arithmetic.
@@ -88,11 +92,12 @@ It does not say that the test ran, or where. -/
 def JustificationPasses {fork : Fork} (state : BeaconState preset fork)
     (indices : List ValidatorIndex) : Prop :=
   ∃ total part threshold weighted : Gwei,
-    getTotalActiveBalance state = .ok total ∧ getTotalBalance state indices = .ok part ∧
+    (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) =
+      .ok total ∧ getTotalBalance state indices = .ok part ∧
     Uint64.mulChecked total 2 = .ok threshold ∧ Uint64.mulChecked part 3 = .ok weighted ∧
     threshold ≤ weighted
 
-/-- A test that passes gives the counted keys two thirds of the active stake.
+/-- A test that passes gives the counted keys two thirds of the FFG denominator.
 
 The keys of the registry are distinct, and the active stake is above one and a half increments.
 
@@ -101,14 +106,14 @@ private theorem JustificationPasses.stake_le {fork : Fork} {state : BeaconState 
     {indices : List ValidatorIndex} (passes : JustificationPasses state indices)
     (unique : PubkeysDistinct state)
     (floor : 3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
-      2 * Models.stake (effectiveWeight state) (activeKeys state)) :
-    2 * Models.stake (effectiveWeight state) (activeKeys state) ≤
+      2 * Models.stake (effectiveWeight state) (justificationKeys state)) :
+    2 * Models.stake (effectiveWeight state) (justificationKeys state) ≤
       3 * Models.stake (effectiveWeight state) (keysAt state indices) := by
   obtain ⟨_, _, _, _, totalOk, partOk, thresholdOk, weightedOk, passes⟩ := passes
-  have active := getTotalActiveBalance_ok totalOk
+  have active := justificationBalance_ok totalOk
   have activeWeight := keys_weight state _ unique (getTotalBalance_ok_iff_stake.mp active).1
   have partWeight := keys_weight state _ unique (getTotalBalance_ok_iff_stake.mp partOk).1
-  simp only [activeKeys, activeWeight] at floor ⊢
+  simp only [justificationKeys, activeWeight] at floor ⊢
   simp only [partWeight]
   exact (justificationTest_iff_stake active partOk thresholdOk weightedOk floor).mp passes
 
@@ -123,7 +128,7 @@ structure QuorumCall {g a : ForkedBeaconState preset} (run : Run config checks g
     if current then getCurrentEpoch cached else getPreviousEpoch cached
   targetRoot : getBlockRoot cached target.epoch = .ok target.root
   indices : List ValidatorIndex
-  counted : targetIndices cached target.epoch = .ok indices
+  counted : justificationTargetIndices cached target.epoch = .ok indices
   passes : JustificationPasses cached indices
 
 /-- The justified checkpoint that the counted votes name as their source. -/
@@ -162,7 +167,7 @@ def EnoughStake {g a : ForkedBeaconState preset} (run : Run config checks g a)
     (high : Nat) : Prop :=
   ∀ call : EpochCall run, (getCurrentEpoch call.cached).toNat ≤ high + 1 →
     3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
-      2 * Models.stake (effectiveWeight call.cached) (activeKeys call.cached)
+      2 * Models.stake (effectiveWeight call.cached) (justificationKeys call.cached)
 
 /-- A chain of quorum calls of the run that justifies `checkpoint` from genesis.
 
@@ -268,7 +273,7 @@ theorem quorum_count {g a : ForkedBeaconState preset} (run : Run config checks g
     {high : Nat} (enough : EnoughStake run high) (call : QuorumCall run)
     -- The target is at most `high`.
     (within : call.target.epoch.toNat ≤ high) :
-    2 * Models.stake (effectiveWeight call.cached) (activeKeys call.cached) ≤
+    2 * Models.stake (effectiveWeight call.cached) (justificationKeys call.cached) ≤
       3 * Models.stake (effectiveWeight call.cached) call.voters :=
   call.passes.stake_le (call.toEpochCall.pubkeysDistinct genesis) (enough call.toEpochCall
     (call.currentEpoch_le.trans (Nat.add_le_add_right within 1)))
@@ -296,7 +301,7 @@ private theorem counted_accepted {g a : ForkedBeaconState preset} (run : Run con
     (targetEpoch : target.epoch =
       if current then getCurrentEpoch state else getPreviousEpoch state)
     (targetRoot : getBlockRoot state target.epoch = .ok target.root)
-    {indices : List ValidatorIndex} (counted : targetIndices state target.epoch = .ok indices)
+    {indices : List ValidatorIndex} (counted : justificationTargetIndices state target.epoch = .ok indices)
     (accept : ∀ (index : ValidatorIndex) (data : AttestationData) (validator : Validator),
       state.validators.data[index.toNat]? = some validator → (index, data) ∈ run.votes →
         run.Accepted validator.pubkey data) :
@@ -309,8 +314,9 @@ private theorem counted_accepted {g a : ForkedBeaconState preset} (run : Run con
   obtain ⟨index, inside, found⟩ := member
   obtain ⟨validator, validatorFound, keyEq⟩ := Option.map_eq_some_iff.mp found
   have voted : ∃ vote, LinkVote state current index.toNat vote ∧ vote ∈ run.votes := by
-    rw [targetEpoch] at counted
-    rcases targetIndices_ok counted with ⟨altair, counted⟩ | ⟨before, _, matching, indicesOk⟩
+    obtain ⟨_, participants, inside, -⟩ := justificationTargetIndices_member counted inside
+    rw [targetEpoch] at participants
+    rcases targetIndices_ok participants with ⟨altair, counted⟩ | ⟨before, _, matching, indicesOk⟩
     · exact (backed.2.attester altair late current counted inside).2
     · obtain ⟨_, data, link, cast⟩ := backed.1.attester before
         (fun first => False.elim (late first)) current matching indicesOk inside
@@ -361,7 +367,7 @@ private structure PassingTest {fork : Fork} (state : BeaconState preset fork) wh
     if current then getCurrentEpoch state else getPreviousEpoch state
   targetRoot : getBlockRoot state target.epoch = .ok target.root
   indices : List ValidatorIndex
-  counted : targetIndices state target.epoch = .ok indices
+  counted : justificationTargetIndices state target.epoch = .ok indices
   passes : JustificationPasses state indices
 
 /-- The justified checkpoint that the counted votes name as their source. -/
@@ -390,9 +396,9 @@ private structure StepReads {fork : Fork} (state after : BeaconState preset fork
   total : Gwei
   previousBalance : Gwei
   currentBalance : Gwei
-  previousOk : targetIndices state (getPreviousEpoch state) = .ok previous
-  currentOk : targetIndices state (getCurrentEpoch state) = .ok current
-  totalOk : getTotalActiveBalance state = .ok total
+  previousOk : justificationTargetIndices state (getPreviousEpoch state) = .ok previous
+  currentOk : justificationTargetIndices state (getCurrentEpoch state) = .ok current
+  totalOk : (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total
   previousBalanceOk : getTotalBalance state previous = .ok previousBalance
   currentBalanceOk : getTotalBalance state current = .ok currentBalance
   weighed : weighJustificationAndFinalization state total previousBalance currentBalance =
@@ -1002,7 +1008,7 @@ def TerminalView.enough {a : ForkedBeaconState preset} (view : TerminalView a) (
   | .pulled _ _ => (getCurrentEpoch a.state).toNat ≤ high + 1 →
       GENESIS_EPOCH + 1 < getCurrentEpoch a.state →
       3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
-        2 * Models.stake (effectiveWeight a.state) (activeKeys a.state)
+        2 * Models.stake (effectiveWeight a.state) (justificationKeys a.state)
 
 /-- A test of justification that passed in the step of the view, at the last state. -/
 structure TerminalQuorum {a : ForkedBeaconState preset} (view : TerminalView a) where
@@ -1016,7 +1022,7 @@ structure TerminalQuorum {a : ForkedBeaconState preset} (view : TerminalView a) 
     if current then getCurrentEpoch a.state else getPreviousEpoch a.state
   targetRoot : getBlockRoot a.state target.epoch = .ok target.root
   indices : List ValidatorIndex
-  counted : targetIndices a.state target.epoch = .ok indices
+  counted : justificationTargetIndices a.state target.epoch = .ok indices
   passes : JustificationPasses a.state indices
 
 /-- The justified checkpoint that the counted votes name as their source. -/
@@ -1446,7 +1452,7 @@ theorem view_quorum_count {g a : ForkedBeaconState preset} (run : Run config che
     {high : Nat} (enough : EnoughStake run high) {view : TerminalView a}
     (terminal : view.enough high) (call : ViewQuorum run view)
     (within : call.target.epoch.toNat ≤ high) :
-    2 * Models.stake (effectiveWeight call.state.state) (activeKeys call.state.state) ≤
+    2 * Models.stake (effectiveWeight call.state.state) (justificationKeys call.state.state) ≤
       3 * Models.stake (effectiveWeight call.state.state) call.voters := by
   cases call with
   | inl c => exact quorum_count run genesis enough c within

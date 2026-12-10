@@ -48,10 +48,30 @@ At PQ, [`process_justification_and_finalization`](https://github.com/ethlabs-org
 The denominator is the current core balance.
 A nonempty orbit can separate this from the balance of the whole current attesting set: one 32 ETH core member and one 32 ETH orbit member give 32 ETH and 64 ETH respectively.
 
+At that same spec revision, r999 and r1008 give the following readings of the FFG theorems.
+Accountable safety at PQ concerns one third of the core stake less churn.
+Orbit votes cannot justify a checkpoint.
+Before PQ, each of these sets is still the active set.
+
+- `justificationTargetIndices_member` keeps the underlying target vote and its epoch's core membership.
+- `justificationBalance_ok` measures both targets against the current epoch's voters.
+- `mem_signers_of_linkVote` puts a signed link vote in the target epoch's voter set.
+- `stake_le_of_justificationTest`, `linkWithChurn_of_test` and `linkWithChurn_of_weigh` charge the stake that left the target voter set by the current epoch.
+- `processJustificationAndFinalization_weighed` and `processJustificationAndFinalization_linkWithChurn` use that charge when a checkpoint is justified.
+- `counted_quorumVoter` and `processJustificationAndFinalization_exists_voter` use the unslashed voters of the two recent cores.
+- `weighJustificationAndFinalization_of_honest` and `processJustificationAndFinalization_justifiesCurrent` require two thirds of current core stake among counted votes.
+- `processJustificationAndFinalization_finalizesTwoEpochs` requires that quorum in each epoch's own core.
+- `processJustificationAndFinalization_justifies` and `advanceSlot_justifies` require each included voter to belong to the target epoch's core at PQ, even when that epoch is the previous one.
+- `EnoughStake` and the terminal floor use `justificationKeys`, the keys of the current core at PQ and the current active set before PQ.
+- `quorum_count` and `view_quorum_count` compare the counted keys against that same denominator. The order of realized justified checkpoints does not depend on which voters justify them.
+
 At PQ, [`compute_weak_subjectivity_period`](https://github.com/ethlabs-org/consensus-specs/blob/613c2731b/specs/_features/pq/weak-subjectivity.md#modified-compute_weak_subjectivity_period) uses the current core balance in the numerator (r999).
 The exit and consolidation churn limits still read the whole attesting set.
 Core stake cannot exceed that set's stake, so the mainnet upper bound of 1658 epochs from Gloas still applies.
 Both proofs keep the pre-PQ reads.
+`wsBalance_le_active` compares both reads with the same increment floor.
+`accountable_safety_of_weakSubjectivityPeriod` keeps its stake bound under its stated set-change premise: the smaller numerator permits no more churn.
+`source_safety_of_weakSubjectivityPeriod` applies before Gloas, so its numerator remains the active balance.
 
 The FFG proofs compare two justifying reads of checkpoint epoch `e`. Within one epoch no ring update intervenes. If the reads straddle a transition, the second boundary step starts at `e + 1`. Its successful inactivity update reads the checked previous attesting set even when no validator is eligible. A colliding write would have replaced the tag `e` with a later epoch and made this read fail. Agreement therefore needs no ring-size or lookahead premise. The separate agreement premise at the epoch before the PQ upgrade is unchanged.
 

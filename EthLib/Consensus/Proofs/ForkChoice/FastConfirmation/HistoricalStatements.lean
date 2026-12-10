@@ -595,11 +595,11 @@ def ByzantineCountedStake (epoch : Epoch) (first last : Nat) : Prop :=
     --
     -- Their epoch is after the given one.
     CountedState ((e.world k).state w) config state → epoch < getCurrentEpoch state →
-    -- The total is the active balance of the state's epoch, at least one increment.
-    getTotalActiveBalance state = .ok total →
+    -- Both tests weigh against current core balance at PQ and current active balance before PQ.
+    (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total →
     -- The Byzantine stake is that of the quorum voters outside the honest set.
     --
-    -- The quorum voters are the unslashed validators active in the state's epoch or the one before.
+    -- Quorum voters are unslashed and eligible in the current or previous epoch.
     3 * stake (fun v => balanceAt state v.toNat) {v ∈ quorumVoters state | v ∉ J} <
       2 * total.toNat
 
@@ -710,7 +710,7 @@ def HeldTerminalStakeFloor (horizon : Epoch) (last : Nat) : Prop :=
     (getCurrentEpoch state).toNat ≤ horizon.toNat + 1 →
     GENESIS_EPOCH + 1 < getCurrentEpoch state →
     3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
-      2 * stake (DirectSafety.effectiveWeight state) (DirectSafety.activeKeys state)
+      2 * stake (DirectSafety.effectiveWeight state) (DirectSafety.justificationKeys state)
 
 /-- An honest store has two runs from the anchor to held states that give direct-safety evidence.
 

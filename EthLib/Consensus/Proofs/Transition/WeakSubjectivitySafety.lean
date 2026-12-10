@@ -143,11 +143,24 @@ theorem accountable_safety_of_weakSubjectivityPeriod {config : Config}
   refine ⟨l, r, lo₁, hi₁, lo₂, hi₂, hl, hr, ?_⟩
   obtain ⟨total, totalOk, periodOk⟩ :=
     balanceChurnPeriod_of_computeWeakSubjectivityPeriod_eq_ok electra periodOk churnOk
-  -- With at least one increment of stake, the total active balance is that stake.
-  obtain ⟨-, -, totalEq⟩ := getTotalBalance_ok_iff_stake.mp (getTotalActiveBalance_ok totalOk)
-  rw [Nat.max_eq_right large] at totalEq
-  rw [← totalEq] at bound ⊢
-  exact safetyMargin_of_balanceChurnPeriod_eq_ok periodOk bound
+  -- The churn reads the whole trusted set, even when the period reads only its core.
+  have activeRead : ∃ active, getTotalActiveBalance state = .ok active := by
+    split at churnOk
+    · obtain ⟨exit, _, _, exitOk, _⟩ := gloasWeightedChurn_eq_ok_iff.mp churnOk
+      obtain ⟨active, activeOk, _⟩ := getExitChurnLimit_ok_iff.mp exitOk
+      exact ⟨active, activeOk⟩
+    · obtain ⟨active, activeOk, _⟩ := getBalanceChurnLimit_ok_iff.mp churnOk
+      exact ⟨active, activeOk⟩
+  obtain ⟨active, activeOk⟩ := activeRead
+  have le := wsBalance_le_active totalOk activeOk
+  obtain ⟨-, -, activeEq⟩ := getTotalBalance_ok_iff_stake.mp (getTotalActiveBalance_ok activeOk)
+  rw [Nat.max_eq_right large] at activeEq
+  rw [← activeEq] at bound ⊢
+  -- A smaller period balance permits less churn and keeps the same slashable fraction.
+  have spent := churn_le_of_balanceChurnPeriod_eq_ok periodOk
+  rw [show SAFETY_DECAY.toNat = 10 from rfl] at spent ⊢
+  rw [Nat.mul_left_comm (period.toNat - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)] at bound
+  omega
 
 open scoped Classical in
 /-- From Electra: churn windows for activations and exits keep a slashable fraction of the stake.

@@ -391,21 +391,21 @@ Each active index names a validator, and no two validators share a key.
 So each active key weighs the effective balance of the one validator that has it.
 
 An active index outside the registry has no key and weighs nothing, so it changes neither side. -/
-theorem stake_activeKeys_eq {fork : Fork} {state : BeaconState preset fork}
+theorem stake_justificationKeys_eq {fork : Fork} {state : BeaconState preset fork}
     (unique : PubkeysDistinct state) :
-    Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.activeKeys state) =
+    Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.justificationKeys state) =
       Models.stake (fun index => balanceAt state index.toNat)
-        (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset := by
+        (justificationVoters state (getCurrentEpoch state)).toFinset := by
   classical
   -- The active indices inside the registry.
-  let inBounds := (getActiveValidatorIndices state (getCurrentEpoch state)).filter
+  let inBounds := (justificationVoters state (getCurrentEpoch state)).filter
     fun i => decide (i.toNat < state.validators.data.size)
   have inside : ∀ i ∈ inBounds, i.toNat < state.validators.data.size := fun i member => by
     simpa [inBounds] using (List.mem_filter.mp member).2
   -- An index outside the registry has no key, so the indices inside it have the same keys.
-  have sameKeys : DirectSafety.activeKeys state = DirectSafety.keysAt state inBounds := by
+  have sameKeys : DirectSafety.justificationKeys state = DirectSafety.keysAt state inBounds := by
     ext key
-    simp only [DirectSafety.activeKeys, DirectSafety.keysAt, List.mem_toFinset,
+    simp only [DirectSafety.justificationKeys, DirectSafety.keysAt, List.mem_toFinset,
       List.mem_filterMap, inBounds, List.mem_filter]
     constructor
     · rintro ⟨i, active, found⟩
@@ -461,7 +461,7 @@ theorem Store.ForwardReachableWith.countedRun_enoughStake {config : Config}
     (upper : (getCurrentEpoch counted).toNat ≤ high + 1) :
     3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
       2 * Models.stake (fun index => balanceAt counted index.toNat)
-        (getActiveValidatorIndices counted (getCurrentEpoch counted)).toFinset := by
+        (justificationVoters counted (getCurrentEpoch counted)).toFinset := by
   have reachable := forward.reachable
   have linked := reachable.linked_of_unknown anchorSlot unknownParent
   have imported := forward.blockStatesFromParents
@@ -532,13 +532,13 @@ theorem Store.ForwardReachableWith.countedRun_enoughStake {config : Config}
       member := (pre.contains_append tail _).mpr (.inr member),
       boundary, cached := counted, weighed, cachedOk := countedOk, weighedOk, later }
   have floor : 3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
-      2 * Models.stake (DirectSafety.effectiveWeight counted) (DirectSafety.activeKeys counted) :=
+      2 * Models.stake (DirectSafety.effectiveWeight counted) (DirectSafety.justificationKeys counted) :=
     enough childRoot _ childHeld tail call upper
   -- The keys of a run from a genesis built from deposits are distinct.
   --
   -- With distinct keys, the stake of the active keys is that of the active indices.
   have unique := call.pubkeysDistinct genesis
-  rwa [stake_activeKeys_eq unique] at floor
+  rwa [stake_justificationKeys_eq unique] at floor
 
 /-- After the anchor epoch, a store checkpoint is a field of a terminal view of a held state.
 
@@ -564,7 +564,7 @@ private theorem Store.Reachable.terminalView_of_after {config : Config}
       (getCurrentEpoch state).toNat ≤ high + 1 →
       GENESIS_EPOCH + 1 < getCurrentEpoch state →
       3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
-        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.activeKeys state))
+        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.justificationKeys state))
     (field : BeaconState preset fork → Checkpoint) (checkpoint : Checkpoint)
     (after : getCurrentEpoch anchorState < checkpoint.epoch)
     (selected : (field = (·.currentJustifiedCheckpoint) ∧
@@ -644,7 +644,7 @@ private theorem Store.Reachable.finalized_ancestor_or_accountable_of_view {confi
       (getCurrentEpoch state).toNat ≤ j.epoch.toNat + 1 →
       GENESIS_EPOCH + 1 < getCurrentEpoch state →
       3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
-        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.activeKeys state)) :
+        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.justificationKeys state)) :
     (store.isAncestor ⟨j.root, .pending⟩ ⟨earlier.finalizedCheckpoint.root, .pending⟩ = .ok true ∧
       store.getCheckpointBlock j.root earlier.finalizedCheckpoint.epoch =
         .ok earlier.finalizedCheckpoint.root) ∨
@@ -766,7 +766,7 @@ private theorem Store.Reachable.finalized_ancestor_or_accountable_between {confi
       (getCurrentEpoch state).toNat ≤ j.epoch.toNat + 1 →
       GENESIS_EPOCH + 1 < getCurrentEpoch state →
       3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
-        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.activeKeys state)) :
+        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.justificationKeys state)) :
     earlier.finalizedCheckpoint.epoch ≤ getCurrentEpoch anchorState ∨
     (store.isAncestor ⟨j.root, .pending⟩
         ⟨earlier.finalizedCheckpoint.root, .pending⟩ = .ok true ∧
@@ -842,7 +842,7 @@ theorem Store.Reachable.finalized_ancestor_or_accountable {config : Config}
       (getCurrentEpoch state).toNat ≤ store.justifiedCheckpoint.epoch.toNat + 1 →
       GENESIS_EPOCH + 1 < getCurrentEpoch state →
       3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
-        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.activeKeys state)) :
+        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.justificationKeys state)) :
     -- The first alternative puts the finalized epoch at or before the epoch of the anchor state.
     store.finalizedCheckpoint.epoch ≤ getCurrentEpoch anchorState ∨
     -- The second alternative puts the finalized checkpoint on the justified chain.
@@ -981,7 +981,7 @@ private theorem Store.Reachable.held_finalized_read_or_accountable {config : Con
       (getCurrentEpoch state).toNat ≤ st.currentJustifiedCheckpoint.epoch.toNat + 1 →
       GENESIS_EPOCH + 1 < getCurrentEpoch state →
       3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
-        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.activeKeys state)) :
+        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.justificationKeys state)) :
     store.getCheckpointBlock st.currentJustifiedCheckpoint.root
         earlier.finalizedCheckpoint.epoch = .ok earlier.finalizedCheckpoint.root ∨
     ∃ (stateA stateB : BeaconState preset fork)
@@ -1079,7 +1079,7 @@ theorem Store.Reachable.finalized_prefix_or_accountable {config : Config}
       (getCurrentEpoch state).toNat ≤ j.epoch.toNat + 1 →
       GENESIS_EPOCH + 1 < getCurrentEpoch state →
       3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
-        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.activeKeys state)) :
+        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.justificationKeys state)) :
     store.getCheckpointBlock j.root
       earlier.finalizedCheckpoint.epoch = .ok earlier.finalizedCheckpoint.root ∨
     ∃ (stateA stateB : BeaconState preset fork)
@@ -1161,7 +1161,7 @@ theorem Store.Reachable.justified_eq_or_accountable {config : Config}
       (getCurrentEpoch state).toNat ≤ first.epoch.toNat + 1 →
       GENESIS_EPOCH + 1 < getCurrentEpoch state →
       3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
-        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.activeKeys state)) :
+        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.justificationKeys state)) :
     first = second ∨
     ∃ (stateA stateB : BeaconState preset fork)
       (left : Run config checks ⟨fork, anchorState⟩ ⟨fork, stateA⟩)
@@ -1292,7 +1292,7 @@ private theorem Execution.held_floors {ν κ : Type*} [DecidableEq ν]
       (getCurrentEpoch state).toNat ≤ horizon.toNat + 1 →
       GENESIS_EPOCH + 1 < getCurrentEpoch state →
       3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
-        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.activeKeys state))
+        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.justificationKeys state))
     {a b : ν} (honestA : a ∈ J) (honestB : b ∈ J) {i j : ℕ}
     (timeA : (e.world i).time ≤ time) (timeB : (e.world j).time ≤ time)
     (le : high ≤ horizon) :
@@ -1307,7 +1307,7 @@ private theorem Execution.held_floors {ν κ : Type*} [DecidableEq ν]
       (getCurrentEpoch state).toNat ≤ high.toNat + 1 →
       GENESIS_EPOCH + 1 < getCurrentEpoch state →
       3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
-        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.activeKeys state)) := by
+        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.justificationKeys state)) := by
   have below := UInt64.le_iff_toNat_le.mp le
   constructor
   · intro root state held tail call before
@@ -1355,7 +1355,7 @@ theorem Execution.finalized_read_or_accountable {ν κ : Type*} [DecidableEq ν]
       (getCurrentEpoch state).toNat ≤ horizon.toNat + 1 →
       GENESIS_EPOCH + 1 < getCurrentEpoch state →
       3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
-        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.activeKeys state))
+        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.justificationKeys state))
     {a b : ν} (honestA : a ∈ J) (honestB : b ∈ J) {i j : ℕ}
     -- Both nodes are at events by the time.
     (timeA : (e.world i).time ≤ time) (timeB : (e.world j).time ≤ time)
@@ -1447,7 +1447,7 @@ theorem Execution.finalized_prefix_or_accountable {ν κ : Type*} [DecidableEq �
       (getCurrentEpoch state).toNat ≤ horizon.toNat + 1 →
       GENESIS_EPOCH + 1 < getCurrentEpoch state →
       3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
-        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.activeKeys state)) :
+        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.justificationKeys state)) :
     (∀ w ∈ J, ∀ i k, i ≤ k → (e.world k).time ≤ time →
       ((e.world k).state w).getCheckpointBlock ((e.world k).state w).justifiedCheckpoint.root
         ((e.world i).state w).finalizedCheckpoint.epoch =
@@ -1531,7 +1531,7 @@ theorem Execution.justified_eq_or_accountable {ν κ : Type*} [DecidableEq ν]
       (getCurrentEpoch state).toNat ≤ horizon.toNat + 1 →
       GENESIS_EPOCH + 1 < getCurrentEpoch state →
       3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
-        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.activeKeys state))
+        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.justificationKeys state))
     {a b : ν} (honestA : a ∈ J) (honestB : b ∈ J) {i j : ℕ}
     (timeA : (e.world i).time ≤ time) (timeB : (e.world j).time ≤ time)
     {first second : Checkpoint}
@@ -1605,7 +1605,7 @@ theorem Execution.held_finalized_read_or_accountable {ν κ : Type*} [DecidableE
       (getCurrentEpoch state).toNat ≤ horizon.toNat + 1 →
       GENESIS_EPOCH + 1 < getCurrentEpoch state →
       3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
-        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.activeKeys state))
+        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.justificationKeys state))
     {a b : ν} (honestA : a ∈ J) (honestB : b ∈ J) {i j : ℕ}
     -- Both nodes are at events by the time.
     (timeA : (e.world i).time ≤ time) (timeB : (e.world j).time ≤ time)

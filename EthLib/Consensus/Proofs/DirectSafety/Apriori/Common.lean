@@ -194,16 +194,20 @@ private theorem selected_call_absence {g x y : ForkedBeaconState preset}
     · have previous := getPreviousEpoch_toNat call.cached
       omega
     · exact lower
-  have previousRead : ∃ indices,
-      getActiveValidatorIndicesChecked call.cached (getPreviousEpoch call.cached) =
-          .ok indices := by
+  -- The target read checks the active list before PQ's core filter, for both epochs.
+  have activeRead (now : Bool) : ∃ indices, getActiveValidatorIndicesChecked call.cached
+      (if now then getCurrentEpoch call.cached else getPreviousEpoch call.cached) = .ok indices := by
     by_cases early : call.before.fork < .altair
     · exact ⟨_, getActiveValidatorIndicesChecked_of_within
         (call.cached.validators.bound (Nat.lt_trans early (by decide)))
         (AttestingSetHeld.of_lt (Nat.lt_trans early (by decide)) _ _)⟩
     · rcases processJustificationAndFinalization_reads call.weighedOk with small | reads
       · exact False.elim ((Nat.not_le_of_gt call.later) small.1)
-      · obtain ⟨_, previous, _, _, _, _, counted, _⟩ := reads
+      · obtain ⟨_, previous, current, _, _, _, previousOk, currentOk, _⟩ := reads
+        have selected : justificationTargetIndices call.cached
+            (if now then getCurrentEpoch call.cached else getPreviousEpoch call.cached) =
+            .ok (if now then current else previous) := by cases now <;> assumption
+        obtain ⟨_, counted, _⟩ := bind_ok_iff.mp selected
         rcases targetIndices_ok counted with ⟨altair, counted⟩ | ⟨before, _⟩
         · unfold getUnslashedParticipatingIndices at counted
           dsimp only at counted
@@ -213,8 +217,7 @@ private theorem selected_call_absence {g x y : ForkedBeaconState preset}
             exact ⟨indices, checked⟩
           · contradiction
         · exact False.elim (early before)
-  obtain ⟨total, _, _, _, totalOk, _⟩ := call.passes
-  obtain ⟨currentIndices, currentRead, _⟩ := bind_ok_iff.mp totalOk
+  obtain ⟨_, currentRead⟩ := activeRead true
   apply Finset.eq_empty_iff_forall_notMem.mpr
   intro key both
   obtain ⟨common, recent⟩ := Finset.mem_inter.mp both
@@ -253,7 +256,7 @@ private theorem selected_call_absence {g x y : ForkedBeaconState preset}
     simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq,
       UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt] at active
     omega
-  · obtain ⟨indices, checked⟩ := previousRead
+  · obtain ⟨indices, checked⟩ := activeRead false
     obtain ⟨j, z, readZ, keyZ, active⟩ := cached_active_member inRange sets checked active
     have same := identify readZ keyZ
     rw [same] at active
