@@ -725,6 +725,51 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
       low effectiveOk
     omega
 
+/-- The effective balance that position `i` loses at a slot whose upgrades cross into PQ: the
+read after the slot's own transition, less the read after the upgrades (r829 (iii)).
+
+The PQ upgrade merges consolidation registrations, so an active source can end at 0. It reads
+the slot's actual `advanceSlot` output, and is 0 at every other step. -/
+noncomputable def Step.mergeLoss {u w : ForkedBeaconState preset}
+    (step : Step config checks u w) (i : ℕ) : ℕ :=
+  match step with
+  | .slot _ =>
+    if u.fork < .pq ∧ .pq ≤ w.fork then
+      match advanceSlot config checks u.state with
+      | .ok a => effectiveAt ⟨u.fork, a⟩ i - effectiveAt w i
+      | .error _ => 0
+    else 0
+  | .block _ _ _ _ => 0
+
+/-- The merge losses of position `i` over the steps of a run. -/
+noncomputable def Run.mergeLoss {x y : ForkedBeaconState preset} :
+    Run config checks x y → ℕ → ℕ
+  | .nil, _ => 0
+  | .snoc pre step, i => pre.mergeLoss i + step.mergeLoss i
+
+theorem Run.mergeLoss_append {x m y : ForkedBeaconState preset} (pre : Run config checks x m)
+    (tail : Run config checks m y) (i : ℕ) :
+    (pre.append tail).mergeLoss i = pre.mergeLoss i + tail.mergeLoss i := by
+  induction tail with
+  | nil => rfl
+  | snoc _ step ih =>
+    change (_ : Run config checks _ _).mergeLoss i + step.mergeLoss i = _
+    rw [ih, Run.mergeLoss, Nat.add_assoc]
+
+/-- A run that ends before PQ crosses no merge. -/
+theorem Run.mergeLoss_eq_zero {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    (early : y.fork < .pq) (i : ℕ) : run.mergeLoss i = 0 := by
+  induction run with
+  | nil => rfl
+  | snoc pre step ih =>
+    have zero := ih (Nat.lt_of_le_of_lt step.chainStep.fork_le early)
+    cases step with
+    | slot ok =>
+      simp only [Run.mergeLoss, Step.mergeLoss, zero, Nat.zero_add]
+      rw [ite_eq_right_iff]
+      exact fun crossed => absurd crossed.2 (Nat.not_le_of_lt early)
+    | block engine signed due ok => simp [Run.mergeLoss, Step.mergeLoss, zero]
+
 /-- Take a validator active in an epoch and not slashed, in a bounded registry.
 
 A slot that ends that epoch lowers its effective balance by at most one fall.
@@ -747,6 +792,7 @@ private theorem crossing_fall {z z' : ForkedBeaconState preset}
       EpochStage.Edge config checks .inactivity justified scored ∧
       processRewardsAndPenalties config scored = .ok rewarded ∧
       old.effectiveBalance.toNat ≤ effectiveAt z' i +
+        (Step.slot ok : Step config checks z z').mergeLoss i +
         fallGap preset.EFFECTIVE_BALANCE_INCREMENT.toNat preset.downwardBand
           old.effectiveBalance.toNat (actualBalanceAt ⟨z.fork, rewarded⟩ i) +
         (old.effectiveBalance.toNat - (withdrawalMaxEffectiveBalance preset z.fork old).toNat) := by
@@ -788,13 +834,22 @@ private theorem crossing_fall {z z' : ForkedBeaconState preset}
     rw [found, Option.some.injEq] at read'
     subst old'
     exact Internal.assigned_of_active isActive
-  -- Before PQ the slot keeps the activation; from PQ no upgrade follows.
-  have upgradedSame : effectiveAt z' i = effectiveAt ⟨z.fork, advanced⟩ i := by
+  -- Before PQ the slot keeps the activation, and the upgrades keep the effective balance unless
+  -- they cross into PQ, where the merge's loss is charged; from PQ no upgrade follows.
+  have upgradedLe : effectiveAt ⟨z.fork, advanced⟩ i ≤
+      effectiveAt z' i + (Step.slot ok : Step config checks z z').mergeLoss i := by
     by_cases early : z.fork < .pq
-    · obtain ⟨a, aRead, life⟩ :=
+    · by_cases crossed : Fork.pq ≤ z'.fork
+      · simp only [Step.mergeLoss, early, crossed, and_self, ↓reduceIte, advancedOk]
+        omega
+      obtain ⟨a, aRead, life⟩ :=
         (registryLifecycle_advanceSlot early advancedOk).validators i old found
-      exact balanceDrift_upgrades_active upgraded i a aRead
+      rw [balanceDrift_upgrades_active upgraded i a aRead
         (by rw [life.activationEpoch activated]; exact activated)
+        fun _ post _ (reached : z' = ⟨.pq, post⟩) _ => by
+          subst reached; exact absurd (Nat.le_refl _) crossed]
+      exact Nat.le_add_right _ _
+    refine Nat.le_trans (Nat.le_of_eq ?_) (Nat.le_add_right _ _)
     · unfold processUpgrades at upgraded
       split at upgraded
       · obtain ⟨later, _, _⟩ := bind_ok_iff.mp upgraded
@@ -802,8 +857,10 @@ private theorem crossing_fall {z z' : ForkedBeaconState preset}
         exact absurd (Nat.lt_of_lt_of_le later.property top) early
       · cases upgraded
         rfl
-  rw [upgradedSame, advancedEq]
-  exact fall
+  rw [advancedEq] at upgradedLe
+  -- The slot's result is its epoch transition's output, read by `fall`.
+  have epoched : effectiveAt ⟨z.fork, run.result⟩ i = effectiveAt ⟨z.fork, run.epoched⟩ i := rfl
+  omega
 
 /-! ## The floor of a balance under the withdrawals of a block -/
 
@@ -2870,8 +2927,10 @@ theorem effectiveFall_le
         ((y.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false →
         -- Take a voter whose balance on the branch of `P` rose by at most its sync rewards.
         --
-        -- That voter falls by at most the computed fall.
-        effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + clip v.toNat +
+        -- That voter falls by at most the computed fall, plus what a PQ merge on the branch of
+        -- `y` takes from it (r829 (iii)).
+        effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + tailS.mergeLoss v.toNat +
+          clip v.toNat +
           -- Take a voter credited more on that branch.
           --
           -- It falls by at most one increment, two downward bands, its sync amount and a term.
@@ -2886,7 +2945,16 @@ theorem effectiveFall_le
   -- The branch of `y` leaves the epoch at one slot.
   have nextT : (getCurrentEpoch y.state).toNat = (getCurrentEpoch T.state).toNat + 1 := by
     rw [boundaryEpoch]; exact next
-  obtain ⟨z, z', toZ, edge, fromZ', zEpoch, z'Epoch⟩ := Run.split_next tailS nextT
+  obtain ⟨z, z', toZ, edge, fromZ', split, zEpochN, z'EpochN⟩ :=
+    tailS.cross_split (getCurrentEpoch T.state).toNat (Nat.le_refl _) (by omega)
+  have zEpoch : getCurrentEpoch z.state = getCurrentEpoch T.state := UInt64.toNat_inj.mp zEpochN
+  have z'Epoch : getCurrentEpoch z'.state = getCurrentEpoch y.state :=
+    UInt64.toNat_inj.mp (z'EpochN.trans nextT.symm)
+  -- The slot that leaves the epoch is one step of the branch, so its merge loss is charged.
+  have edgeLoss : ∀ i, (Step.slot edge : Step config checks z z').mergeLoss i ≤
+      tailS.mergeLoss i := fun i => by
+    rw [split, Run.mergeLoss_append, Run.mergeLoss]
+    omega
   -- The forks inside the epoch.
   have RT : T.fork = R.fork := Run.fork_eq_of_same_epoch boundary boundaryEpoch
   have PT : P.fork = T.fork :=
@@ -3150,6 +3218,7 @@ theorem effectiveFall_le
       fallZ⟩ := crossing_fall edge withinZ nextZ bands holdsZ invZ.balancesMatch delayPos
         foundZ activeZ (clearZ valZ foundZ)
     rw [effZ] at fallZ
+    have edgeV := edgeLoss v.toNat
     -- The effective balance stays through the next epoch.
     have insideZ' : v.toNat < z'.state.validators.data.size :=
       Nat.lt_of_lt_of_le insideZ
@@ -3322,7 +3391,18 @@ theorem effectiveFall_le
     have syncPEq : syncP v.toNat = n * sync v.toNat := rfl
     have actualEq : actual v.toNat = actualBalanceAt P v.toNat := rfl
     have creditV := creditBound v
-    rw [fallEq, syncPEq, actualEq, penaltyEq, yEff]
+    rw [fallEq, syncPEq, actualEq, penaltyEq]
+    -- Read the voter's effective balance at `y` together with the merge loss.
+    have fallY : EB ≤ (effectiveAt y v.toNat + tailS.mergeLoss v.toNat) +
+        fallGap preset.EFFECTIVE_BALANCE_INCREMENT.toNat preset.downwardBand EB
+          (actualBalanceAt ⟨z.fork, rewarded⟩ v.toNat) := by
+      rw [yEff]; omega
+    have regroup : ∀ a b l c d : ℕ, a - (b + l) ≤ c + d → a - b ≤ c + l + d := by
+      intro a b l c d h; omega
+    apply regroup
+    clear fallZ
+    generalize effectiveAt y v.toNat + tailS.mergeLoss v.toNat = afterY at fallY ⊢
+    have fallZ := fallY
     rw [effV]
     have tzProduct := Nat.mul_le_mul_right (sync v.toNat) blocksTZ
     have rtProduct : boundary.blockCount * sync v.toNat + m * sync v.toNat ≤ n * sync v.toNat := by
