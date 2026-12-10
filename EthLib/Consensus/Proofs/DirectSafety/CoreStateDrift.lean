@@ -391,8 +391,9 @@ The seed lookahead is one epoch, and the ring holds three sets.
 
 The members of `y`'s previous core outside its current core left at the update at `t - 2`.
 
-At `y`'s weights they weigh at most that update's opening, churn, twice its departed share and
-their rise caps. -/
+At `y`'s weights they weigh at most the update's opening, churn and twice its departed share.
+
+Each also pays its rise cap. -/
 theorem Run.boundary_le {config : Config} {checks : SignatureChecks}
     (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
     (pq : .pq ≤ fork) {source y : BeaconState preset fork}
