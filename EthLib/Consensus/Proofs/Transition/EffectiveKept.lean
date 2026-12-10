@@ -1393,7 +1393,7 @@ def _root_.EthLib.Consensus.Run.ReserveOn {x y : ForkedBeaconState preset}
     (step : Step config checks m n) (rest : Run config checks n y),
     (head.snoc step).append rest = tail ∧ m.fork < .pq ∧
       ∃ (pre : BeaconState preset .hegota) (post : BeaconState preset .pq),
-        n = ⟨.pq, post⟩ ∧ upgradeToPq config pre = .ok post ∧ ¬ MergeKeeps pre i
+        n = ⟨.pq, post⟩ ∧ upgradeToPq config pre = .ok post ∧ ¬ MergeKeepsAt pre i
 
 /-- Every state of the run keeps validator `i` outside the reserve, and the run does not merge it.
 -/
@@ -1429,7 +1429,7 @@ private theorem _root_.EthLib.Consensus.Run.not_reserveOn_last {x m n : ForkedBe
     (none : ¬ (pre.snoc step).ReserveOn i) (early : m.fork < .pq)
     (heze : BeaconState preset .hegota) (post : BeaconState preset .pq)
     (reached : n = ⟨.pq, post⟩) (upgraded : upgradeToPq config heze = .ok post) :
-    MergeKeeps heze i :=
+    MergeKeepsAt heze i :=
   Classical.byContradiction fun merged =>
     none ⟨m, n, pre, step, .nil, rfl, early, heze, post, reached, upgraded, merged⟩
 
@@ -1459,7 +1459,7 @@ private theorem _root_.EthLib.Consensus.Run.OutsideAll.unmerged {x m n : ForkedB
     (all : (pre.snoc step).OutsideAll i) (early : m.fork < .pq)
     (heze : BeaconState preset .hegota) (post : BeaconState preset .pq)
     (reached : n = ⟨.pq, post⟩) (upgraded : upgradeToPq config heze = .ok post) :
-    MergeKeeps heze i :=
+    MergeKeepsAt heze i :=
   Run.not_reserveOn_last all.2 early heze post reached upgraded
 
 /-- The upgrade to PQ keeps an effective balance, clears it, or sets it at most the balance. -/
@@ -1934,7 +1934,7 @@ theorem balanceDrift_upgrades_active {s t : ForkedBeaconState preset}
     (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH)
     -- At an upgrade to PQ, the merge of the Heze state does not write position `i`.
     (unmerged : ∀ (pre : BeaconState preset .hegota) (post : BeaconState preset .pq),
-      s.fork < .pq → t = ⟨.pq, post⟩ → upgradeToPq config pre = .ok post → MergeKeeps pre i) :
+      s.fork < .pq → t = ⟨.pq, post⟩ → upgradeToPq config pre = .ok post → MergeKeepsAt pre i) :
     effectiveAt t i = effectiveAt s i := by
   fun_induction processUpgrades config checks s generalizing t v with
   | case1 s due ih =>
