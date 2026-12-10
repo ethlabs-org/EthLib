@@ -2865,6 +2865,18 @@ theorem processBlock_supply_le {engine : ExecutionEngine preset fork}
   unfold supply quotient at bound
   omega
 
+/-- A block does not lower the weight of the flags with the orbit's, at the base reward of the
+state before it. -/
+theorem processBlock_weights_le {engine : ExecutionEngine preset fork}
+    {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after) :
+    flagRewardWeight preset (blockPerIncrement preset config state) state +
+        orbitFlagWeight preset (blockPerIncrement preset config state) state ≤
+      flagRewardWeight preset (blockPerIncrement preset config state) after +
+        orbitFlagWeight preset (blockPerIncrement preset config state) after := by
+  obtain ⟨low, high, lowLe, rises, highLe, -, -⟩ := processBlock_rise computed
+  omega
+
 /-- The weight of the orbit's flags is zero before PQ. -/
 theorem orbitFlagWeight_of_lt_pq (early : fork < .pq) (perIncrement : Nat)
     (state : BeaconState preset fork) : orbitFlagWeight preset perIncrement state = 0 := by
@@ -3534,6 +3546,26 @@ theorem blockRewardCap_le_of_cap {state : BeaconState preset fork} {budget size 
   unfold blockRewardCap
   exact Nat.add_le_add (Nat.div_le_div_right (Nat.add_le_add flags
     (orbitFlagBound_le_weight ceiling counted sized))) (syncRewardCap_le budgeted)
+
+/-- From PQ, the weight of the orbit's flags is within `orbitWeightBound`.
+
+It reads the base reward of one increment of the state.
+
+`c` bounds each effective balance, the counts of the sets are within the registry, and the
+registry has at most `size` validators. -/
+theorem orbitFlagWeight_le_weight {state : BeaconState preset fork} {c size : Nat}
+    (ceiling : ∀ i, effectiveAt ⟨fork, state⟩ i ≤ c) (counted : AttestingSetsCounted state)
+    (sized : state.validators.data.size ≤ size) :
+    orbitFlagWeight preset (blockPerIncrement preset config state) state ≤
+      orbitWeightBound preset fork size c := by
+  refine Nat.le_trans ?_ (orbitFlagBound_le_weight (config := config) ceiling counted sized)
+  rw [orbitFlagBound_eq]
+  unfold orbitFlagWeight
+  by_cases pq : Fork.pq ≤ fork
+  · simp only [pq, ↓reduceDIte]
+    exact Nat.add_le_add (flagSumOf_orbitBase_le _ _ _ _ _) (flagSumOf_orbitBase_le _ _ _ _ _)
+  · simp only [pq, ↓reduceDIte]
+    exact Nat.zero_le _
 
 /-- Before PQ, the cap on the rewards of a block is within the bounds on the flags and the sync.
 

@@ -521,7 +521,8 @@ structure ChainCharge (config : Config) (start : RunStart) (step : BlockStep)
     448 * ((start.afterBlocks step blocks).supply + ((getCurrentEpoch state).toNat - startEpoch) *
       (step.rewards + preset.epochIssuanceBeforeAltair budget) + whistled +
         preset.departureReward * departedSince state startEpoch) +
-    min (flagRewardWeight preset (blockPerIncrement preset config state) state)
+    min (flagRewardWeight preset (blockPerIncrement preset config state) state +
+        orbitFlagWeight preset (blockPerIncrement preset config state) state)
       (448 * (step.rewards +
         preset.departureReward * departingAt state (getCurrentEpoch state).toNat))
   /-- Times 448, the potential without the slashed balances, plus their rise, is within a bound.
@@ -535,7 +536,8 @@ structure ChainCharge (config : Config) (start : RunStart) (step : BlockStep)
       ((getCurrentEpoch state).toNat - startEpoch) *
         (step.rewards + preset.epochIssuanceBeforeAltair budget) + whistled +
           preset.departureReward * departedSince state startEpoch) +
-    min (flagRewardWeight preset (blockPerIncrement preset config state) state)
+    min (flagRewardWeight preset (blockPerIncrement preset config state) state +
+        orbitFlagWeight preset (blockPerIncrement preset config state) state)
       (448 * (step.rewards +
         preset.departureReward * departingAt state (getCurrentEpoch state).toNat))
 
@@ -591,8 +593,11 @@ structure ChainHolds (config : Config) (start : RunStart) (step : BlockStep)
   /-- From Heze and before PQ, each registered validator has execution credentials and no exit.
   -/
   registrations : ∀ heze : .hegota ≤ fork, fork < .pq → RegisteredValidatorsEligible state heze
-  /-- From PQ, each member of the attesting sets is in the registry. -/
-  inRange : AttestingSetsInRange state
+  /-- From PQ the attesting sets are well formed: no repeats, members in the registry and active at
+  the epoch of their set, and each set with a member near the current epoch. -/
+  sets : AttestingSetsWellFormed state
+  /-- From PQ the candidate count of each set is at most the registry. -/
+  setsCounted : AttestingSetsCounted state
   /-- From PQ the ring holds exactly the sets of the window around the current epoch. -/
   ring : RingHolds state (getCurrentEpoch state).toNat
 
@@ -640,7 +645,8 @@ theorem ChainCharge.le_top {start : RunStart} {step : BlockStep}
   have quotient := charge.quotient
   -- The capped weight is at most the rewards of one epoch and the shares leaving now, times 448.
   have capped := Nat.min_le_right
-    (flagRewardWeight preset (blockPerIncrement preset config state) state)
+    (flagRewardWeight preset (blockPerIncrement preset config state) state +
+      orbitFlagWeight preset (blockPerIncrement preset config state) state)
     (448 * (step.rewards +
       preset.departureReward * departingAt state (getCurrentEpoch state).toNat))
   rw [Nat.mul_add] at departed
@@ -672,6 +678,7 @@ private theorem PendingResolved.of_processSlot {fork : Fork}
 /-- The caching of a slot keeps the facts of a chain. -/
 private theorem ChainHolds.of_processSlot {start : RunStart} {step : BlockStep}
     {budget startEpoch blocks : Nat} {fork : Fork} {state cached : BeaconState preset fork}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (holds : ChainHolds config start step budget startEpoch blocks state)
     (computed : processSlot state = .ok cached) :
     ChainHolds config start step budget startEpoch blocks cached := by
@@ -687,14 +694,21 @@ private theorem ChainHolds.of_processSlot {start : RunStart} {step : BlockStep}
     obtain ⟨_, cachedEq⟩ := processSlot_ok computed
     refine RingHolds.window_eq ?_ (holds.ring.of_setsKept (by rw [cachedEq]; exact .of_eq))
     rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat, processSlot_slot computed]
+  -- Caching the slot writes roots, the header and the availability bits.
+  have sets : AttestingSetsWellFormed cached ∧ AttestingSetsCounted cached := by
+    obtain ⟨_, cachedEq⟩ := processSlot_ok computed
+    exact ⟨holds.sets.of_kept lookahead (by rw [cachedEq]; exact .of_eq)
+        (by rw [cachedEq])
+        (UInt64.le_of_eq (by simp only [getCurrentEpoch, cachedEq]))
+        (ActiveKept.of_validators (by rw [cachedEq]) _),
+      holds.setsCounted.of_kept (by rw [cachedEq]; exact .of_eq) (by rw [cachedEq])⟩
   obtain ⟨_, rfl⟩ := processSlot_ok computed
   have shaped := holds.shaped
   exact ⟨holds.started, invariant, ⟨shaped.balancesMatch, shaped.participationMatches,
     shaped.inactivityScoresMatch, shaped.capped, shaped.inside⟩, holds.wellFormed, resolved,
     early, voted, blocksLe, bounded,
     ⟨whistled, raised, charge.quotient, charge.slashed, charge.supply, charge.potential⟩,
-    holds.exiting, holds.queued, holds.flagged, holds.registrations,
-    AttestingSetsInRange.of_kept .of_eq (Nat.le_refl _) holds.inRange, ring⟩
+    holds.exiting, holds.queued, holds.flagged, holds.registrations, sets.1, sets.2, ring⟩
 
 /-- A state of a chain within its epochs meets the conditions of a run at its blocks. -/
 theorem ChainHolds.run {start : RunStart} {step : BlockStep}
@@ -1086,6 +1100,20 @@ def PqEpochSupplyOpenAt (config : Config) (checks : SignatureChecks) (budget : N
       sharedPotential state ((getCurrentEpoch state).toNat + 1) +
         preset.epochIssuanceBeforeAltair budget
 
+/-- Two states with one registry, one set ring, the same flags and the same epoch have the same
+weight of the orbit's flags, at any base reward per increment. -/
+private theorem orbitFlagWeight_congr {fork : Fork} {a b : BeaconState preset fork}
+    (validators : b.validators = a.validators) (sets : b.attestingSets = a.attestingSets)
+    (previous : b.previousEpochParticipation = a.previousEpochParticipation)
+    (current : b.currentEpochParticipation = a.currentEpochParticipation)
+    (epoch : getCurrentEpoch b = getCurrentEpoch a) (perIncrement : Nat) :
+    orbitFlagWeight preset perIncrement b = orbitFlagWeight preset perIncrement a := by
+  have previousEpoch : getPreviousEpoch b = getPreviousEpoch a := by
+    unfold getPreviousEpoch
+    rw [epoch]
+  unfold orbitFlagWeight orbitBase getAttestingSet
+  simp only [validators, sets, previous, current, epoch, previousEpoch]
+
 /-- One slot keeps the facts of a chain, before the upgrades of the slot it reaches.
 
 When the slot it reaches starts an epoch, a stronger bound on the supply holds there, and each
@@ -1149,9 +1177,13 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
   have registrations : ∀ heze : .hegota ≤ fork, fork < .pq →
       RegisteredValidatorsEligible advanced heze := fun heze before =>
     advanceSlot_registeredEligible before computed (holds.registrations heze before)
-  have inRange : AttestingSetsInRange advanced := by
+  have sets : AttestingSetsWellFormed advanced := by
     by_cases pq : .pq ≤ fork
-    · exact AttestingSetsInRange.of_advanceSlot pq computed holds.inRange
+    · exact holds.sets.of_advanceSlot run.ring.seedRoom pq computed
+    · exact .of_lt (Nat.lt_of_not_le pq) _
+  have setsCounted : AttestingSetsCounted advanced := by
+    by_cases pq : .pq ≤ fork
+    · exact holds.setsCounted.of_advanceSlot pq computed
     · exact .of_lt (Nat.lt_of_not_le pq) _
   have ring : RingHolds advanced (getCurrentEpoch advanced).toNat := by
     by_cases pq : .pq ≤ fork
@@ -1160,7 +1192,7 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
   have fixedLe := UInt64.le_iff_toNat_le.mp (getCurrentEpoch_le_activityFixedEpoch state)
   obtain ⟨slotRun, advancedEq⟩ := advanceSlot_steps computed
   have sum := slotRun.next_toNat
-  have cachedHolds := holds.of_processSlot slotRun.cachedOk
+  have cachedHolds := holds.of_processSlot run.ring.seedRoom slotRun.cachedOk
   have cachedBounded := bounded.of_processSlot slotRun.cachedOk
   have cachedEpoch : (getCurrentEpoch slotRun.cached).toNat = (getCurrentEpoch state).toNat := by
     rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat, processSlot_slot slotRun.cachedOk]
@@ -1186,7 +1218,7 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
     have epochBounded := RunBounded.of_processEpoch_of_run run cachedBounded
       cachedHolds.invariant cachedHolds.shaped cachedHolds.resolved (by omega)
       (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
-      cachedSigners (fun pq => (opened pq).1 _ epochedOk) cachedHolds.inRange epochedOk
+      cachedSigners (fun pq => (opened pq).1 _ epochedOk) cachedHolds.sets.inRange epochedOk
     -- After the epoch, each effective balance is within the multiple of its balance.
     have effectiveWithin : EffectiveWithinBalances slotRun.result := by
       have epoched : EffectiveWithinBalances slotRun.epoched :=
@@ -1224,7 +1256,8 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
     -- Before the epoch, the capped weight is at most the rewards of one epoch.
     obtain ⟨whistled, raised, charge⟩ := cachedHolds.charged
     have capped := Nat.min_le_right
-      (flagRewardWeight preset (blockPerIncrement preset config slotRun.cached) slotRun.cached)
+      (flagRewardWeight preset (blockPerIncrement preset config slotRun.cached) slotRun.cached +
+        orbitFlagWeight preset (blockPerIncrement preset config slotRun.cached) slotRun.cached)
       (448 * (step.rewards +
         preset.departureReward * departingAt slotRun.cached (getCurrentEpoch slotRun.cached).toNat))
     -- The validators that leave at the epoch it ends join those that left before.
@@ -1265,8 +1298,8 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
         rw [elapsed, advancedIs]
         omega
     refine ⟨⟨started, invariant, shaped, wellFormed, resolved, early, voted, counted, ?_,
-      ⟨whistled, raised, fresh.charge⟩, exiting, queued, flagged, registrations, inRange,
-      ring⟩, fun _ => ⟨⟨whistled, raised, fresh⟩, effectiveWithin⟩⟩
+      ⟨whistled, raised, fresh.charge⟩, exiting, queued, flagged, registrations, sets,
+      setsCounted, ring⟩, fun _ => ⟨⟨whistled, raised, fresh⟩, effectiveWithin⟩⟩
     rw [elapsed]
     exact (epochBounded.withSlot slotRun.next).afterChain_mono (Nat.le_succ _)
   · -- Without the epoch step, the state after the slot is the cached state at the next slot.
@@ -1285,12 +1318,18 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
       apply inside
       rw [← UInt64.toNat_inj, UInt64.toNat_mod, sum]
       simpa using zero
-    obtain ⟨-, epochSame, -, -, -, perIncrement, weight⟩ := advanceSlot_flagsKept computed insideNat
+    obtain ⟨validatorsSame, epochSame, previousSame, currentSame, -, perIncrement, weight⟩ :=
+      advanceSlot_flagsKept computed insideNat
+    -- It keeps the sets, so the orbit's flags weigh the same.
+    have orbitWeight := orbitFlagWeight_congr validatorsSame
+      (SetsKept.of_eq (state := state) (after := writes.apply state)).2 previousSame currentSame
+      epochSame
     -- Inside an epoch the slot keeps the registry, so who left the active set stays.
     have kept : ActiveKept (activityFixedEpoch state) state
         { writes.apply state with slot := slotRun.next } := ActiveKept.of_validators rfl _
     refine ⟨⟨started, invariant, shaped, wellFormed, resolved, early, voted, counted, ?_,
-      ⟨whistled, raised, ?_⟩, exiting, queued, flagged, registrations, inRange, ring⟩,
+      ⟨whistled, raised, ?_⟩, exiting, queued, flagged, registrations, sets, setsCounted,
+      ring⟩,
       fun zero => absurd (by rw [← sum]; exact zero) insideNat⟩
     · rw [elapsed]
       exact cachedBounded.withSlot slotRun.next
@@ -1303,9 +1342,9 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
       have departing := departingAt_of_activeKept kept (epoch := (getCurrentEpoch state).toNat)
         fixedLe
       refine ⟨charge.quotient, charge.slashed, ?_, ?_⟩
-      · rw [elapsed, perIncrement, weight, departed, epochEq, departing]
+      · rw [elapsed, perIncrement, weight, orbitWeight, departed, epochEq, departing]
         exact charge.supply
-      · rw [epochEq, perIncrement, weight, departed, departing]
+      · rw [epochEq, perIncrement, weight, orbitWeight, departed, departing]
         exact charge.potential
 
 /-- A state with each effective balance within the multiple of its balance satisfies `MergeRatio`.
@@ -1316,21 +1355,24 @@ private theorem mergeRatio_of_within {f : Fork} {s : BeaconState preset f}
   cases same
   exact ⟨within, matched⟩
 
-/-- The upgrades due at a slot keep each member of the attesting sets in the registry.
+/-- The upgrades due at a slot keep the attesting sets well formed, with their counts within the
+registry.
 
-Before PQ no set is read, and the upgrade to PQ writes well formed sets. -/
-private theorem AttestingSetsInRange.of_processUpgrades {forked after : ForkedBeaconState preset}
-    (inRange : AttestingSetsInRange forked.state)
+Before PQ no set is read, and the upgrade to PQ writes well formed sets within the registry. -/
+private theorem AttestingSetsWellFormed.of_processUpgrades
+    {forked after : ForkedBeaconState preset}
+    (sets : AttestingSetsWellFormed forked.state ∧ AttestingSetsCounted forked.state)
     (computed : processUpgrades config checks forked = .ok after) :
-    AttestingSetsInRange after.state :=
-  processUpgrades_induction (property := fun z => AttestingSetsInRange z.state)
+    AttestingSetsWellFormed after.state ∧ AttestingSetsCounted after.state :=
+  processUpgrades_induction
+    (property := fun z => AttestingSetsWellFormed z.state ∧ AttestingSetsCounted z.state)
     (fun {_ post} _ stepOk => by
       by_cases crossed : Fork.pq ≤ post.val.fork
       · obtain ⟨_, _, -, reached, ok⟩ := upgradeNext_toPq stepOk crossed
         rw [reached]
-        exact (upgradeToPq_attestingSetsWellFormed ok).inRange
-      · exact .of_lt (Nat.lt_of_not_le crossed) _)
-    inRange computed
+        exact ⟨upgradeToPq_attestingSetsWellFormed ok, upgradeToPq_attestingSetsCounted ok⟩
+      · exact ⟨.of_lt (Nat.lt_of_not_le crossed) _, .of_lt (Nat.lt_of_not_le crossed) _⟩)
+    sets computed
 
 /-- The upgrades due at a slot keep the window of the ring at the current epoch.
 
@@ -1432,7 +1474,8 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
         RegisteredValidatorsEligible z.state heze)
       (fun _ stepOk late before => upgradeNext_registeredEligible stepOk late before)
       holds.registrations computed,
-    AttestingSetsInRange.of_processUpgrades holds.inRange computed,
+    (AttestingSetsWellFormed.of_processUpgrades ⟨holds.sets, holds.setsCounted⟩ computed).1,
+    (AttestingSetsWellFormed.of_processUpgrades ⟨holds.sets, holds.setsCounted⟩ computed).2,
     RingHolds.of_processUpgrades run.ring.2 holds.ring computed⟩
   · rw [epochEq]
     exact holds.started
@@ -1653,7 +1696,7 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
     else sized (Nat.le_of_not_lt before)
   obtain ⟨advanced, advancedOk⟩ := advanceSlot_exists_ok (config := config) (checks := checks)
     slotFits stateSized fun boundary cached cachedOk => by
-      have cachedHolds := holds.of_processSlot cachedOk
+      have cachedHolds := holds.of_processSlot run.ring.seedRoom cachedOk
       have cachedEpoch : (getCurrentEpoch cached).toNat = (getCurrentEpoch forked.state).toNat := by
         rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat, processSlot_slot cachedOk]
       have cachedBounded := bounded.of_processSlot cachedOk
