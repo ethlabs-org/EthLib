@@ -135,6 +135,12 @@ Beacon API rewards at PQ (owner R4): unscaled flags stay below 2^58 in magnitude
 
 `weight_add_weight_add_stake_le_withBoost` and `weight_add_weight_le_withBoost` are WIP before PQ (owner R4). Their PQ range bound needs the vote window derived from runs; the discount needs R2's ancestor-shuffle committee lemma.
 
+**OPEN PQ coverage gap (r904, owner R4c):** `DirectSafety.Apriori.Issuance`. `replayRewards_passes`, `replayRewards_credit_sum`, `replayRewards_credits_le`, `passPenalties_le` and `replayRewards_penalty_scalar_cases` take `before : fork < .pq` in lane D's head, so that the pre-Gloas Apriori callers (Ceiling, Penalties, Producers, PinDriftBound Band and Keys) keep building; this is a gap, not an accepted cut. From PQ `replayRewards` replays `scaleOrbitDeltas` of each flag's deltas, `delta * orbitCandidateCount / |orbit|`, above 1 whenever the candidates outnumber the orbit seats. The four cases:
+  - `replayRewards_passes` and `replayRewards_credit_sum` are false as stated at PQ: they equate the replay with the unscaled `getFlagIndexDeltas`. Their PQ forms state the passes over `scaleOrbitDeltas`.
+  - `replayRewards_credits_le` and `passPenalties_le` are undecided: the scaling raises the orbit's credits and debits, and whether the right-hand sides still cover them is open. Route: a PQ form with the orbit factor, as lane E's rewards bound (r879, `max 1 scale` and the one-hit fit `C ≤ s·K`).
+  - `replayRewards_penalty_scalar_cases` should hold at every fork: scaling maps a zero penalty to zero, so it is to be proved without `before`.
+  R4c writes the PQ forms on a branch off lane D's f76d29e45. Cross-family review pending (r890).
+
 Gaps (a) and (b) are **open, owner R5** (r693).
 
 - (d) **Closed by b46f3d41e (r712).** At 7d9ddc33e a seat freed by an exit or a slashing admitted, at no charge, an entrant of up to `MAX_EFFECTIVE_BALANCE_PQ`, which the weak subjectivity period does not count. Since b46f3d41e every entrant is charged to the entry budget, which gains the effective balance that left; `admitEntrants_budget` and `updateCore_budget` give the per-update trace and budget; the window bound is R4's (r716). The safety theorem still assumes its window drift bound.
