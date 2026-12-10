@@ -304,9 +304,9 @@ theorem scaleOrbitDeltas_flag_ok {state : BeaconState preset fork} (pq : .pq ≤
     scaleOrbitDeltas state pq (rewards, penalties) =
       .ok (set.scaledAt rewards, set.scaledAt penalties) := by
   obtain ⟨nodup, inside⟩ := wellFormed.orbit pq read
-  obtain ⟨size, count, -⟩ := fit set read
+  obtain ⟨-, count, -⟩ := fit set read
   refine scaleOrbitDeltas_ok state pq set rewards penalties read nodup
-    (fun i member => ⟨sizes.1 ▸ inside i member, sizes.2 ▸ inside i member⟩) size
+    (fun i member => ⟨sizes.1 ▸ inside i member, sizes.2 ▸ inside i member⟩)
     fun i member => ?_
   have lt := inside i member
   obtain ⟨r, p⟩ := small i.toNat lt
