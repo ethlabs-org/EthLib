@@ -110,18 +110,10 @@ theorem applyPendingDeposit_exists_ok (config : Config) (checks : SignatureCheck
   · split
     · exact ⟨_, rfl⟩
     split
-    · -- From PQ a new key reads its deposit check, then adds its validator at the end.
+    · -- PQ `apply_pending_deposit` at 2f7a0fe35 checks only the withdrawal prefix here.
       rename_i pq
-      obtain ⟨valid, validOk⟩ := isValidDepositSignature_exists_ok config checks deposit.pubkey
-        deposit.withdrawalCredentials deposit.amount deposit.signature
       obtain ⟨created, createdOk⟩ : ∃ created,
-          PqDepositIdentity.createsValidator config checks deposit = .ok created := by
-        unfold PqDepositIdentity.createsValidator
-        split
-        · exact ⟨_, rfl⟩
-        split
-        · exact ⟨_, rfl⟩
-        · exact ⟨_, validOk⟩
+          PqDepositIdentity.createsValidator config checks deposit = .ok created := ⟨_, rfl⟩
       have index : liftAccessor (getIndexForNewValidator state) =
           .ok state.validators.data.size.toUInt64 := by
         simp [getIndexForNewValidator, ofNatChecked_of_lt small, liftArith, liftAccessor,
