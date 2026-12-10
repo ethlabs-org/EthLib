@@ -151,6 +151,21 @@ theorem windowRise_of_lt (before : fork < .pq) (store : Store preset fork)
   have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
   simp only [windowRise, activeRise, windowBalanceAt, notPq, ↓reduceDIte]
 
+/-- The window stake that a later state gains over an earlier one in a store, at some positions.
+
+A window weight sums over its members' positions only (r932). -/
+def windowRiseOn (store : Store preset fork) (before after : BeaconState preset fork)
+    (W : Finset ℕ) : ℕ :=
+  ∑ i ∈ W, (windowBalanceAt (config := config) store after i -
+    windowBalanceAt (config := config) store before i)
+
+/-- The positions a store's window weight sums over: from PQ, those of the members of some
+window's committees, deduplicated. Before PQ any set. -/
+def WindowSet (store : Store preset fork) (W : Finset ℕ) : Prop :=
+  ∀ _ : .pq ≤ fork, ∃ (head : Root) (first finish : Slot) (participants : _),
+    store.getCommitteesBetweenSlots config head first finish = .ok participants ∧
+      W = participants.toList.toFinset.image (·.toNat)
+
 /-- The window balance is zero at a position outside the registry. -/
 private theorem windowBalanceAt_of_le (store : Store preset fork) (state : BeaconState preset fork)
     {i : ℕ} (out : state.validators.data.size ≤ i) :
@@ -175,6 +190,16 @@ private theorem sum_windowBalanceAt_le (store : Store preset fork)
     exact Finset.sum_le_sum fun i _ => by omega
   refine step.trans (Nat.add_le_add_left ?_ _)
   exact Finset.sum_le_sum_of_ne_zero fun i _ ne => by
+    simp only [Finset.mem_range]
+    by_contra out
+    exact ne (by rw [windowBalanceAt_of_le store after (by omega), Nat.zero_sub])
+
+/-- The rise at some positions is at most the rise over the registry. -/
+theorem windowRiseOn_le_windowRise (store : Store preset fork)
+    (before after : BeaconState preset fork) (W : Finset ℕ) :
+    windowRiseOn (config := config) store before after W ≤
+      windowRise (config := config) store before after :=
+  Finset.sum_le_sum_of_ne_zero fun i _ ne => by
     simp only [Finset.mem_range]
     by_contra out
     exact ne (by rw [windowBalanceAt_of_le store after (by omega), Nat.zero_sub])
@@ -378,6 +403,37 @@ theorem computeCommitteeWeightBetweenSlots_le_add_windowRise {head : Root}
     (Finset.image (·.toNat) participants'.toList.toFinset)
   omega
 
+/-- A nonempty window weighs at most its weight from another source of balances plus the window
+rise at the positions it sums: from PQ its members' (r932). -/
+theorem computeCommitteeWeightBetweenSlots_le_add_windowRiseOn {head : Root}
+    {before after : BeaconState preset fork} {first finish : Slot} {weight beforeWeight : Gwei}
+    (empty : ¬ finish < first)
+    (afterOk : store.computeCommitteeWeightBetweenSlots config head after first finish =
+      .ok weight)
+    (beforeOk : store.computeCommitteeWeightBetweenSlots config head before first finish =
+      .ok beforeWeight) :
+    ∃ W, WindowSet (config := config) store W ∧
+      weight.toNat ≤ beforeWeight.toNat + windowRiseOn (config := config) store before after W := by
+  by_cases pq : Fork.pq ≤ fork
+  · obtain ⟨participants, found, afterEq⟩ := weight_of_pq pq empty afterOk
+    obtain ⟨participants', found', beforeEq⟩ := weight_of_pq pq empty beforeOk
+    obtain rfl : participants' = participants := Except.ok.inj (found'.symm.trans found)
+    refine ⟨_, fun _ => ⟨head, first, finish, participants', found', rfl⟩, ?_⟩
+    rw [afterEq, beforeEq]
+    have rise : ∑ i ∈ Finset.image (·.toNat) participants'.toList.toFinset,
+        windowBalanceAt (config := config) store after i ≤
+        ∑ i ∈ Finset.image (·.toNat) participants'.toList.toFinset,
+          windowBalanceAt (config := config) store before i +
+          windowRiseOn (config := config) store before after
+            (Finset.image (·.toNat) participants'.toList.toFinset) := by
+      unfold windowRiseOn
+      rw [← Finset.sum_add_distrib]
+      exact Finset.sum_le_sum fun i _ => by omega
+    omega
+  have early : fork < .pq := Nat.lt_of_not_le pq
+  refine ⟨Finset.range after.validators.data.size, fun late => absurd late pq, ?_⟩
+  exact computeCommitteeWeightBetweenSlots_le_add_windowRise afterOk beforeOk
+
 end Store
 
 /-- An assumption on the runs from a source: a reserve covers their drift over four epochs.
@@ -408,11 +464,12 @@ def RunDriftReserve (source : BeaconState preset fork) (shift : ℕ) : Prop :=
     3 * stake (fun v => voterBalanceAt (config := config) store source v -
         voterBalanceAt (config := config) store state v) p +
       (score.toNat - sourceScore.toNat) ≤ shift ∧
+    ∀ W, WindowSet (config := config) store W →
     ((∀ pq : .pq ≤ fork, ∃ indices, store.getForkChoiceIndices config source pq = .ok indices) →
       3 * stake (fun v => voterBalanceAt (config := config) store source v -
           voterBalanceAt (config := config) store state v) p +
-        windowRise (config := config) store source state + (score.toNat - sourceScore.toNat) ≤
-          shift)
+        windowRiseOn (config := config) store source state W +
+          (score.toNat - sourceScore.toNat) ≤ shift)
 
 /-- A set's stake falls by at most the fall over any larger set. -/
 private theorem stake_le_add_fall (before after : ValidatorIndex → ℕ)
@@ -504,9 +561,9 @@ theorem Execution.windowMarginDriftNear_of_runDriftReserve {anchor : Store prese
     have sourceRead : ∀ pq : .pq ≤ fork, ∃ indices,
         ((e.world k).state w).getForkChoiceIndices config source pq = .ok indices :=
       fun pq => Store.getForkChoiceIndices_ok_of_weight pq empty sourceMaximumOk
-    have := reserved.2 sourceRead
-    have rise := Store.computeCommitteeWeightBetweenSlots_le_add_windowRise maximumOk
-      sourceMaximumOk
+    obtain ⟨W, windowSet, rise⟩ :=
+      Store.computeCommitteeWeightBetweenSlots_le_add_windowRiseOn empty maximumOk sourceMaximumOk
+    have := reserved.2 W windowSet sourceRead
     omega
   -- Each honest set's voter stake falls by at most the fall of the two sets together.
   have fallP := stake_le_add_fall (voterBalanceAt (config := config) ((e.world k).state w) source)
@@ -542,15 +599,17 @@ def RunFallWithin (source : BeaconState preset fork) (fall : ℕ) : Prop :=
 
 /-- An assumption on the runs from a source: the window stake rises by at most `rise`.
 
-It asks of the same states as the drift reserve, position by position, in every store that reads
-the source's voters of fork choice from PQ. A nonempty window gives that read (r917). -/
+It asks of the same states as the drift reserve, position by position over the positions of a
+window's members, in every store that reads the source's voters of fork choice from PQ. A
+nonempty window gives that read (r917), and its members (r932). -/
 def RunRiseWithin (source : BeaconState preset fork) (rise : ℕ) : Prop :=
   ∀ (store : Store preset fork) (state : BeaconState preset fork),
     Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩) →
     (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4 →
     (∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false) →
+    ∀ W, WindowSet (config := config) store W →
     (∀ pq : .pq ≤ fork, ∃ indices, store.getForkChoiceIndices config source pq = .ok indices) →
-    windowRise (config := config) store source state ≤ rise
+    windowRiseOn (config := config) store source state W ≤ rise
 
 /-- The rise of the proposer score that a rise of its stake allows.
 
@@ -734,8 +793,8 @@ theorem runDriftReserve_of_within {source : BeaconState preset fork} {fall rise 
   intro store state score sourceScore read run gap clean scoreOk sourceScoreOk p honest
   have fallLe := falls store state read run gap clean p honest
   have scoreLe := score_sub_le scoreOk sourceScoreOk (scoreRises state run gap clean)
-  refine ⟨by omega, fun sourceRead => ?_⟩
-  have riseLe := rises store state run gap clean sourceRead
+  refine ⟨by omega, fun W windowSet sourceRead => ?_⟩
+  have riseLe := rises store state run gap clean W windowSet sourceRead
   omega
 
 /-- Before PQ the score's stake rises by at most a bound on the active rise.
@@ -1031,7 +1090,8 @@ theorem runRiseWithin_of_balanceRise (early : fork < .pq) {source : BeaconState 
     (rises : RunBalanceRiseWithin (config := config) (checks := checks) (J := J) source rise) :
     RunRiseWithin (config := config) (checks := checks) (J := J) source
       (activationReserveWithin source 4 + rise) := by
-  intro store state run gap clean _
+  intro store state run gap clean W _ _
+  refine (windowRiseOn_le_windowRise store source state W).trans ?_
   rw [windowRise_of_lt early]
   exact activeRise_le_of_balanceRise early lookahead rises run gap clean
 
@@ -1313,32 +1373,47 @@ def readsVoterAt (pq : .pq ≤ fork) (store : Store preset fork) (state : Beacon
     (i : ℕ) : Bool :=
   ((store.getForkChoiceIndices config state pq).toOption.getD []).any (·.toNat == i)
 
-/-- An assumption on the runs from a source: from PQ, the positions that a store reads as voters in
-a reached state outside the source union weigh at most `arrive` there.
+/-- An assumption on the runs from a source: from PQ, a window's member positions that a store reads
+as voters in a reached state outside the source union weigh at most `arrive` there.
 
 It asks of the same states as the drift reserve, in every store. -/
 def RunArrivalsWithin (source : BeaconState preset fork) (arrive : ℕ) : Prop :=
-  ∀ (pq : .pq ≤ fork) (store : Store preset fork) (state : BeaconState preset fork),
+  ∀ (pq : .pq ≤ fork) (store : Store preset fork) (state : BeaconState preset fork) W,
+    WindowSet (config := config) store W →
     Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩) →
     (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4 →
     (∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false) →
-    ∑ i ∈ Finset.range state.validators.data.size,
-      (if readsVoterAt (config := config) pq store state i = true ∧
-          i ∉ (windowVoters source).image (·.toNat)
-        then balanceAt state i else 0) ≤ arrive
+    ∑ i ∈ W, (if readsVoterAt (config := config) pq store state i = true ∧
+        i ∉ (windowVoters source).image (·.toNat) then balanceAt state i else 0) ≤ arrive
 
-/-- An assumption on the runs from a source: from PQ, the positions that a store reads as voters in
-a reached state rise by at most `rise` over their source balance, each on its own.
-
-It asks of the same states as the drift reserve, in every store. -/
+/-- An assumption on the runs from a source: from PQ, a window's member positions in the source
+union that a store reads as voters in a reached state rise by at most `rise` over their source
+balance, each on its own. Arrivals pay in `RunArrivalsWithin` instead, so no rise counts twice. -/
 def RunVoterRiseWithin (source : BeaconState preset fork) (rise : ℕ) : Prop :=
-  ∀ (pq : .pq ≤ fork) (store : Store preset fork) (state : BeaconState preset fork),
+  ∀ (pq : .pq ≤ fork) (store : Store preset fork) (state : BeaconState preset fork) W,
+    WindowSet (config := config) store W →
     Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩) →
     (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4 →
     (∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false) →
-    ∑ i ∈ Finset.range state.validators.data.size,
-      (if readsVoterAt (config := config) pq store state i = true
-        then balanceAt state i - balanceAt source i else 0) ≤ rise
+    ∑ i ∈ W, (if readsVoterAt (config := config) pq store state i = true ∧
+        i ∈ (windowVoters source).image (·.toNat)
+      then balanceAt state i - balanceAt source i else 0) ≤ rise
+
+/-- An assumption on the runs from a source: from PQ, the source stake of a window's member
+positions that a store reads as voters in a reached state, in the source union, and not in the
+source weighs at most `stale` (r932). A fresh read of the source counts the whole union, so this is
+zero there, and so it is when a stale core is unchanged. `staleCharge` is one sufficient bound
+(`runStaleWithin_of_staleCharge`). -/
+def RunStaleWithin (source : BeaconState preset fork) (stale : ℕ) : Prop :=
+  ∀ (pq : .pq ≤ fork) (store : Store preset fork) (state : BeaconState preset fork) W,
+    WindowSet (config := config) store W →
+    Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩) →
+    (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4 →
+    (∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false) →
+    (∃ indices, store.getForkChoiceIndices config source pq = .ok indices) →
+    ∑ i ∈ W, (if readsVoterAt (config := config) pq store state i = true ∧
+        readsVoterAt (config := config) pq store source i = false ∧
+        i ∈ (windowVoters source).image (·.toNat) then balanceAt source i else 0) ≤ stale
 
 /-- From PQ, the window balance is the balance of a position the store reads, else zero. -/
 private theorem windowBalanceAt_pq (pq : .pq ≤ fork) (store : Store preset fork)
@@ -1457,26 +1532,38 @@ private theorem sum_uncounted_le_staleCharge (pq : .pq ≤ fork) {store : Store 
       unfold staleCharge
       omega
 
-/-- **The window rise from PQ.** In a store that reads the source, a position the store counts in a
-reached state and not in the source either arrives from outside the source union, and pays its
-later weight, or was left out by a stale read of the source, and pays its source balance from the
-stale charge and its rise. A position counted in both pays its rise. -/
+/-- The stale charge is a sufficient bound on the stale reserve, at any positions. -/
+theorem runStaleWithin_of_staleCharge {source : BeaconState preset fork} :
+    RunStaleWithin (config := config) (checks := checks) (J := J) source (staleCharge source) := by
+  intro pq store state W _ _ _ _ ⟨indices, sourceOk⟩
+  refine (Finset.sum_le_sum fun i _ => ?_).trans (sum_uncounted_le_staleCharge pq sourceOk W)
+  split
+  · rename_i chosen
+    simp [chosen.2.1, chosen.2.2]
+  · exact Nat.zero_le _
+
+/-- **The window rise from PQ (r917, r932).** In a store that reads the source, a window's member
+position that the store counts in a reached state either lies outside the source union, and pays
+its later weight as an arrival, or lies in it and pays its rise; if the source's read left it out,
+a stale read of the core, it also pays its source balance from the stale reserve. -/
 theorem runRiseWithin_of_pq (pq : .pq ≤ fork) {source : BeaconState preset fork}
-    {arrive rise : ℕ}
+    {arrive stale rise : ℕ}
     (arrivals : RunArrivalsWithin (config := config) (checks := checks) (J := J) source arrive)
+    (stales : RunStaleWithin (config := config) (checks := checks) (J := J) source stale)
     (rises : RunVoterRiseWithin (config := config) (checks := checks) (J := J) source rise) :
     RunRiseWithin (config := config) (checks := checks) (J := J) source
-      (arrive + staleCharge source + rise) := by
-  intro store state run gap clean sourceRead
-  obtain ⟨indices, sourceOk⟩ := sourceRead pq
-  have pointwise : ∀ i ∈ Finset.range state.validators.data.size,
+      (arrive + stale + rise) := by
+  intro store state run gap clean W windowSet sourceRead
+  have pointwise : ∀ i ∈ W,
       windowBalanceAt (config := config) store state i -
           windowBalanceAt (config := config) store source i ≤
         (if readsVoterAt (config := config) pq store state i = true ∧
             i ∉ (windowVoters source).image (·.toNat) then balanceAt state i else 0) +
-          (if readsVoterAt (config := config) pq store source i = false ∧
+          (if readsVoterAt (config := config) pq store state i = true ∧
+            readsVoterAt (config := config) pq store source i = false ∧
             i ∈ (windowVoters source).image (·.toNat) then balanceAt source i else 0) +
-          (if readsVoterAt (config := config) pq store state i = true
+          (if readsVoterAt (config := config) pq store state i = true ∧
+            i ∈ (windowVoters source).image (·.toNat)
             then balanceAt state i - balanceAt source i else 0) := by
     intro i _
     rw [windowBalanceAt_pq pq, windowBalanceAt_pq pq]
@@ -1484,22 +1571,21 @@ theorem runRiseWithin_of_pq (pq : .pq ≤ fork) {source : BeaconState preset for
       cases readsVoterAt (config := config) pq store source i <;>
       by_cases c : i ∈ (windowVoters source).image (·.toNat) <;> simp [c]
     omega
-  have split : windowRise (config := config) store source state ≤
-      ∑ i ∈ Finset.range state.validators.data.size,
-          (if readsVoterAt (config := config) pq store state i = true ∧
+  have split : windowRiseOn (config := config) store source state W ≤
+      ∑ i ∈ W, (if readsVoterAt (config := config) pq store state i = true ∧
             i ∉ (windowVoters source).image (·.toNat) then balanceAt state i else 0) +
-        ∑ i ∈ Finset.range state.validators.data.size,
-          (if readsVoterAt (config := config) pq store source i = false ∧
+        ∑ i ∈ W, (if readsVoterAt (config := config) pq store state i = true ∧
+            readsVoterAt (config := config) pq store source i = false ∧
             i ∈ (windowVoters source).image (·.toNat) then balanceAt source i else 0) +
-        ∑ i ∈ Finset.range state.validators.data.size,
-          (if readsVoterAt (config := config) pq store state i = true
+        ∑ i ∈ W, (if readsVoterAt (config := config) pq store state i = true ∧
+            i ∈ (windowVoters source).image (·.toNat)
             then balanceAt state i - balanceAt source i else 0) := by
-    unfold windowRise
+    unfold windowRiseOn
     rw [← Finset.sum_add_distrib, ← Finset.sum_add_distrib]
     exact Finset.sum_le_sum pointwise
-  have arrived := arrivals pq store state run gap clean
-  have rose := rises pq store state run gap clean
-  have stale := sum_uncounted_le_staleCharge pq sourceOk (Finset.range state.validators.data.size)
+  have arrived := arrivals pq store state W windowSet run gap clean
+  have staled := stales pq store state W windowSet run gap clean (sourceRead pq)
+  have rose := rises pq store state W windowSet run gap clean
   omega
 
 /-- **The drift reserve from PQ.** The honest fall (`runFallWithin_of_pq`), the window rise
@@ -1510,7 +1596,7 @@ theorem runDriftReserve_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_L
     (sourceWithin : source.RegistryWithinLimit)
     (nextHeld : ∃ next, getAttestingSet source pq (getCurrentEpoch source + 1) = .ok next)
     (room : (getCurrentEpoch source).toNat + 4 < 2 ^ 64)
-    {opening churn departed updateFall fall arrive rise scoreRise : ℕ}
+    {opening churn departed updateFall fall arrive stale rise scoreRise : ℕ}
     (openings : RunCoreOpeningWithin config checks source opening)
     (churns : RunCoreChurnWithin config checks source churn)
     (departs : RunCoreDepartedWithin config checks source departed)
@@ -1518,16 +1604,17 @@ theorem runDriftReserve_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_L
     (falls : RunHonestBalanceFallWithin (config := config) (checks := checks) (J := J) source
       fall)
     (arrivals : RunArrivalsWithin (config := config) (checks := checks) (J := J) source arrive)
+    (stales : RunStaleWithin (config := config) (checks := checks) (J := J) source stale)
     (rises : RunVoterRiseWithin (config := config) (checks := checks) (J := J) source rise)
     (scoreRises : RunScoreRiseWithin (config := config) (checks := checks) (J := J) source
       scoreRise) :
     RunDriftReserve (config := config) (checks := checks) (J := J) source
       (3 * (nonExitOmittedFour source opening churn departed updateFall +
           (coreTurnoverNext source + 3 * (opening + churn + 2 * departed + updateFall)) + fall) +
-        (arrive + staleCharge source + rise) + scoreRiseBound preset config scoreRise) :=
+        (arrive + stale + rise) + scoreRiseBound preset config scoreRise) :=
   runDriftReserve_of_within
     (runFallWithin_of_pq pq lookahead three sourceWithin nextHeld room openings churns departs
       updateFalls falls)
-    (runRiseWithin_of_pq pq arrivals rises) scoreRises
+    (runRiseWithin_of_pq pq arrivals stales rises) scoreRises
 
 end EthLib.Consensus.Models.Network
