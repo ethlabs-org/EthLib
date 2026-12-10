@@ -1484,7 +1484,7 @@ private theorem reservedReplay_epochPrefixDeposits_owned {fork : Fork}
     have := resetDelayedPre i v found assigned
     omega
   obtain ⟨last, finalFrame, finalCover, finalFuture⟩ :=
-    reservedReplay_processPendingDeposits_frame (callPosition := callPosition) electra
+    reservedReplay_processPendingDeposits_frame (callPosition := callPosition) electra beforePq
       resetMatched resetOrdered resetExits resetFinite resetDelay
       ((startLife.trans resetLife).size_le) deposits resetFrame slashedCounters
   have finalCounters := last.counters slashedCounters
