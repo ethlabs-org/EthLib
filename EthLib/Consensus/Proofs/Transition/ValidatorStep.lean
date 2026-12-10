@@ -1517,10 +1517,10 @@ structure CapStep (config : Config) {f h : Fork} (s : BeaconState preset f)
   forks : f ≤ h
   proposers : h < .glamsterdam → AssignedProposers s → AssignedProposers t
   targets : h < .glamsterdam → AssignedTargets s → AssignedTargets t
-  -- From PQ an epoch of one slot can put the upgrade at a FAR epoch, where a merged source's
-  -- exit write is not distinguished from no exit (r673).
+  -- Across the PQ upgrade, an epoch of one slot can put the upgrade at a FAR epoch, where a
+  -- merged source's exit write is not distinguished from no exit (r673).
   retired : (.pq ≤ h → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) →
-    (.pq ≤ h → preset.SLOTS_PER_EPOCH ≠ 1) →
+    (f < .pq → .pq ≤ h → preset.SLOTS_PER_EPOCH ≠ 1) →
     ∀ (i : Nat) (v w : Validator), s.validators.data[i]? = some v →
     t.validators.data[i]? = some w → v.exitEpoch ≤ getCurrentEpoch s →
     v.slashed = false → v.withdrawableEpoch ≤ getCurrentEpoch s →
@@ -1587,11 +1587,13 @@ theorem CapStep.trans {f h k : Fork} {s : BeaconState preset f}
     obtain ⟨w, middle, _⟩ := one.monotone i v before
     obtain ⟨flag', exit, withdrawal⟩ :=
       one.retired (fun pq => delay (Nat.le_trans pq two.forks))
-        (fun pq => slots (Nat.le_trans pq two.forks)) i v w before middle assigned flag
+        (fun early pq => slots early (Nat.le_trans pq two.forks)) i v w before middle assigned flag
         withdrawn
-    obtain ⟨flag'', exit', withdrawal'⟩ := two.retired delay slots i w z middle after
-      (exit ▸ UInt64.le_trans assigned one.forward) flag'
-      (withdrawal ▸ UInt64.le_trans withdrawn one.forward)
+    obtain ⟨flag'', exit', withdrawal'⟩ :=
+      two.retired delay (fun early pq => slots (Nat.lt_of_le_of_lt one.forks early) pq) i w z
+        middle after
+        (exit ▸ UInt64.le_trans assigned one.forward) flag'
+        (withdrawal ▸ UInt64.le_trans withdrawn one.forward)
     exact ⟨flag'', exit'.trans exit, withdrawal'.trans withdrawal⟩
   withdrawal i v z before after := by
     obtain ⟨w, middle, _⟩ := one.monotone i v before
@@ -5507,7 +5509,7 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
     obtain ⟨m, w', read, keep, _, stepped⟩ := each i v before
     obtain rfl := Option.some.inj (read.symm.trans after)
     obtain ⟨exitSame, withdrawSame⟩ := kept keep
-      (below (currentEpoch_ne_far (slotsOk (by decide)) pre) retiredExit)
+      (below (currentEpoch_ne_far (slotsOk (by decide) (by decide)) pre) retiredExit)
     obtain ⟨slashed, _, _, _, _, _, retired⟩ := upgradePqValidator_epochs stepped
     have mRetired := retired (exitSame ▸ retiredExit) (withdrawSame ▸ withdrawn)
     exact ⟨slashed.trans (keep.1.trans flag), mRetired.1.trans exitSame,
