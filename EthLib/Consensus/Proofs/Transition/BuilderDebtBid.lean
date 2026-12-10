@@ -469,21 +469,55 @@ private theorem BuilderDebtSettled.processBuilderDepositRequest {gloas : .glamst
   · simp only [pure, Except.pure, Except.ok.injEq] at computed
     exact computed ▸ holds
   split at computed
-  · simp only [bind_ok_iff] at computed
-    obtain ⟨_, _, computed⟩ := computed
-    split at computed
-    · simp only [addBuilderToRegistry, bind_ok_iff] at computed
-      obtain ⟨_, _, computed⟩ := computed
-      split at computed
+  · have register {added} (ok : addBuilderToRegistry state gloas request.pubkey
+          PAYLOAD_BUILDER_VERSION (credentialAddress request.withdrawalCredentials)
+          request.amount state.slot = .ok added) : BuilderDebtSettled added gloas ∧
+        added.builderPendingPayments = state.builderPendingPayments ∧
+        added.builderPendingWithdrawals = state.builderPendingWithdrawals := by
+      simp only [addBuilderToRegistry, bind_ok_iff] at ok
+      obtain ⟨_, _, ok⟩ := ok
+      split at ok
       · rename_i inside
-        cases computed
+        cases ok
         have reusable := isReusableBuilder_of_getIndexForNewBuilder_lt inside
         simp only [isReusableBuilder, Bool.and_eq_true, beq_iff_eq] at reusable
-        exact holds.putBuilder (by simp [reusable.2]) fun far => absurd rfl far
-      · cases computed
-        exact holds.pushBuilder
-    · simp only [pure, Except.pure, Except.ok.injEq] at computed
-      exact computed ▸ holds
+        exact ⟨holds.putBuilder (by simp [reusable.2]) (fun far => absurd rfl far), rfl, rfl⟩
+      · cases ok
+        exact ⟨holds.pushBuilder, rfl, rfl⟩
+    split at computed
+    · rename_i pq
+      obtain ⟨index, checked, rest⟩ := bind_ok_iff.mp computed
+      obtain ⟨added, addedOk, exited⟩ := bind_ok_iff.mp rest
+      obtain ⟨settled, payments, withdrawals⟩ := register addedOk
+      rw [liftAccessor_ok, liftArith, mapError_ok_iff] at checked
+      have position := (Uint64.ofNatChecked_ok_iff.mp checked).2
+      -- A reused slot had zero balance; an appended slot had no builder at all.
+      have covered := holds.covered index
+      have zero : pendingBuilderTotal added gloas index = 0 := by
+        simpa only [pendingBuilderTotal, payments, withdrawals] using (show
+            pendingBuilderTotal state gloas index = 0 by
+          by_cases inside : getIndexForNewBuilder state gloas < (state.builders gloas).data.size
+          · have reuse := isReusableBuilder_of_getIndexForNewBuilder_lt inside
+            simp only [isReusableBuilder, Bool.and_eq_true, beq_iff_eq] at reuse
+            simpa [builderBalance, position, Array.getElem?_eq_getElem inside, reuse.2] using covered
+          · simpa [builderBalance, position, Array.getElem?_eq_none (Nat.le_of_not_lt inside)] using covered)
+      -- Ring PQ `process_builder_deposit_request` at 06c2a0676 immediately exits that slot.
+      obtain ⟨_, _, writer⟩ := initiateBuilderExit_eq_ok_iff.mp (liftAccessor_ok.mp exited)
+      simp only [removeBuilderPqRegistration, pq, ↓reduceIte] at writer
+      subst after
+      refine BuilderDebtSettled.of_builders (state := added) rfl rfl rfl
+        (by simp [BeaconState.putBuilder]) (fun other => ?_) settled
+      by_cases same : index = other
+      · exact .inl (same ▸ zero)
+      · refine .inr fun old new before now => ?_
+        have ne : index.toNat ≠ other.toNat := fun eq => same (UInt64.toNat_inj.mp eq)
+        simp only [builders_putBuilder, ne, ↓reduceIte, before] at now
+        cases now
+        exact ⟨Nat.le_refl _, id⟩
+    · obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
+      split at computed
+      · exact (register computed).1
+      · exact (Except.ok.inj computed) ▸ holds
   · obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
     dsimp only at computed
     split at computed
