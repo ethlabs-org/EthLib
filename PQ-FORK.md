@@ -3862,12 +3862,19 @@ See [the width form](https://github.com/ethlabs-org/workbench/issues/14#issuecom
 
 At ring spec `613c2731b` a quorum counts the core of its target epoch, so direct accountable safety at PQ bounds the unslashed core stake at `x`, not the active stake.
 The Lean bound subtracts the observed drift of the two tails (`derivedDrift`), measured on those sets.
-The target conclusion of [r1015](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7590801502), a third of the core stake slashable less core churn including refills, is `accountable_safety_pq` ([CoreSafety](EthLib/Consensus/Proofs/DirectSafety/CoreSafety.lean)).
-It replaces the observed drift by `driftPq`, read at `x` and from the window's reserves (`CoreWindowReserves`), in the shape of the [§4c form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7603357187).
-The reserves are premises, and nothing in the library produces them.
-They bound the entry budget of each update input, the core entry churn and the departed core stake of each update, with a largest share `dmax`.
+The target conclusion of [r1015](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7590801502), a third of the core stake slashable less core churn including refills, holds as `accountable_safety_pq` ([CoreSafety](EthLib/Consensus/Proofs/DirectSafety/CoreSafety.lean)) when `x` is at PQ, `x` is by one epoch past the later finalized epoch, and the window's reserves (`CoreWindowReserves`) hold.
+It replaces the observed drift by `driftPq`, read at `x` and from those reserves, in the shape of the [§4c form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7603357187).
+The tails stay at PQ, since no fork follows PQ.
+The reserves are premises.
+They bound the entry budget of each update input, the core entry churn and the departed core stake of each update, with a largest share `dmax` over the window's epochs.
 They also cap the fall and the rise of each key, with total masses `fall` and `rise`.
-Slashings are not churn-bounded, so `departed` stays a premise.
+Two reserves have no producer:
+
+- `departed` (`RunCoreDepartedUpTo`, `dmax`): a slashed core member leaves the candidates at once, and slashings are not churn-bounded, so no churn law bounds it.
+- `rise` (`RunKeyRiseUpTo` with its mass): lane D's producer from the PQ credit bound, its stage 2, is open.
+
+The entry budget, the churn and the fall are not produced in the library either, but each is a bound of the transition, not of outside events.
+For the entry budget, `CoreEntryWithin` gives at most `MAX_EFFECTIVE_BALANCE_PQ` on runs whose effective balances stay within their caps.
 Take one mainnet day (225 epochs) and a full core with no departures, falls or rises.
 Then `driftPq` is 396,288 ETH plus the turnovers that `x` reads, 0.79% of the core.
 With r1025a's worst-case booking and lane D's rise rows it is about 5.28M ETH, 10.5% of the core.
