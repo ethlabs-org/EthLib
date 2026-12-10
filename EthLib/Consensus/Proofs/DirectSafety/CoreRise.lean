@@ -1,8 +1,6 @@
 module
 
 public import EthLib.Consensus.Proofs.DirectSafety.CoreDrift
-public import EthLib.Consensus.Proofs.DirectSafety.IntervalFunding
-import EthLib.Consensus.Proofs.Transition.ChainRoots
 
 /-!
 # Proofs: the effective-balance rise of the source's voters up to a horizon
@@ -65,7 +63,8 @@ weights of a later reached state, while their bounds hold at the weights of the 
 or removes the voter.
 
 So the charge is each key's rise from that update, or from a reached state, to a later reached
-state. A cap per key sums once over a window, as `RunKeyFallUpTo` does for the fall. -/
+state. Every key it charges at a reached state lies in a core that the state reads, so the cap
+reads only those keys, and their caps sum once over a window. -/
 
 /-- A state that a run from the source reaches by the epoch `high + 1`. -/
 def ReachedUpTo (config : Config) (checks : SignatureChecks)
@@ -95,22 +94,32 @@ theorem UpdateInputBeforeUpTo.input {config : Config} {checks : SignatureChecks}
   let ⟨state, slotRun, next, run, epoch, epoched, trace, action, _⟩ := input
   ⟨state, slotRun, next, run, epoch, epoched, trace, action⟩
 
-/-- An assumption on the runs from a source: no key gains more than its `riseOf`.
+/-- A key of a core that `y` reads, for its current or for its previous epoch.
 
-It reads every key, not only window voters. The rise runs from an update input by `high`, or
-from a reached state, to a state reached later by the epoch `high + 1`. -/
+Before PQ no state has a core, so no key is one. -/
+def CoreKeyAt (y : BeaconState preset fork) (v : ValidatorIndex) : Prop :=
+  if pq : .pq ≤ fork then
+    (∃ s, getAttestingSet y pq (getCurrentEpoch y) = .ok s ∧ v ∈ s.core.data.toList) ∨
+      (∃ s, getAttestingSet y pq (getPreviousEpoch y) = .ok s ∧ v ∈ s.core.data.toList)
+  else False
+
+/-- An assumption on the runs from a source: no core key gains more than its `riseOf`.
+
+It caps each key of a core that the later state reads. The rise runs from an update input by
+`high`, or from a reached state, to a state reached later by the epoch `high + 1`. -/
 def RunKeyRiseUpTo (config : Config) (checks : SignatureChecks)
     (source : BeaconState preset fork) (high : ℕ) (riseOf : ValidatorIndex → ℕ) : Prop :=
   (∀ start later, ReachedUpTo config checks source start high →
     Nonempty (Run config checks ⟨fork, start⟩ ⟨fork, later⟩) →
     (getCurrentEpoch later).toNat ≤ high + 1 →
-    ∀ v, effectiveBalanceNat later v - effectiveBalanceNat start v ≤ riseOf v) ∧
+    ∀ v, CoreKeyAt later v → effectiveBalanceNat later v - effectiveBalanceNat start v ≤ riseOf v) ∧
   (∀ update later, UpdateInputBeforeUpTo config checks source update later high →
-    ∀ v, effectiveBalanceNat later v - effectiveBalanceNat update v ≤ riseOf v)
+    ∀ v, CoreKeyAt later v → effectiveBalanceNat later v - effectiveBalanceNat update v ≤ riseOf v)
 
-/-- A cap per key of total mass `m`: every set of keys sums to at most `m`. -/
-def KeyMass (f : ValidatorIndex → ℕ) (m : ℕ) : Prop :=
-  ∀ T : Finset ValidatorIndex, ∑ v ∈ T, f v ≤ m
+/-- A cap per key of total mass `m` on the keys that satisfy `P`: every set of such keys sums
+to at most `m`. -/
+def KeyMassOn (P : ValidatorIndex → Prop) (f : ValidatorIndex → ℕ) (m : ℕ) : Prop :=
+  ∀ T : Finset ValidatorIndex, (∀ v ∈ T, P v) → ∑ v ∈ T, f v ≤ m
 
 /-- A set weighs at most its weight before plus the caps of its keys. -/
 private theorem stake_le_add_caps {w w' f : ValidatorIndex → ℕ} {S : Finset ValidatorIndex}
@@ -119,54 +128,28 @@ private theorem stake_le_add_caps {w w' f : ValidatorIndex → ℕ} {S : Finset 
   rw [← Finset.sum_add_distrib]
   exact Finset.sum_le_sum fun v member => by have := cap v member; omega
 
-/-- Any set weighs at a later reached state at most its weight at a reached state plus its caps.
--/
+/-- A set of core keys of a later reached state weighs there at most its weight at a reached
+state plus its caps. -/
 theorem RunKeyRiseUpTo.stake_le {config : Config} {checks : SignatureChecks}
     {source start later : BeaconState preset fork} {high : ℕ} {riseOf : ValidatorIndex → ℕ}
     (rises : RunKeyRiseUpTo config checks source high riseOf)
     (reached : ReachedUpTo config checks source start high)
     (run : Nonempty (Run config checks ⟨fork, start⟩ ⟨fork, later⟩))
-    (within : (getCurrentEpoch later).toNat ≤ high + 1) (S : Finset ValidatorIndex) :
+    (within : (getCurrentEpoch later).toNat ≤ high + 1) {S : Finset ValidatorIndex}
+    (cored : ∀ v ∈ S, CoreKeyAt later v) :
     stake (effectiveBalanceNat later) S ≤
       stake (effectiveBalanceNat start) S + ∑ v ∈ S, riseOf v :=
-  stake_le_add_caps fun v _ => rises.1 start later reached run within v
+  stake_le_add_caps fun v member => rises.1 start later reached run within v (cored v member)
 
-/-- Any set weighs at a later reached state at most its weight at an update input plus its caps.
--/
+/-- A set of core keys of a later reached state weighs there at most its weight at an update
+input plus its caps. -/
 theorem RunKeyRiseUpTo.stake_le_update {config : Config} {checks : SignatureChecks}
     {source update later : BeaconState preset fork} {high : ℕ} {riseOf : ValidatorIndex → ℕ}
     (rises : RunKeyRiseUpTo config checks source high riseOf)
     (input : UpdateInputBeforeUpTo config checks source update later high)
-    (S : Finset ValidatorIndex) :
+    {S : Finset ValidatorIndex} (cored : ∀ v ∈ S, CoreKeyAt later v) :
     stake (effectiveBalanceNat later) S ≤
       stake (effectiveBalanceNat update) S + ∑ v ∈ S, riseOf v :=
-  stake_le_add_caps fun v _ => rises.2 update later input v
-
-/-! ## The rise of a key along a run, from its credits
-
-At every fork a key's effective balance rises along a run by at most its excess balance at the
-start plus the credits that the run's balance events record for it. -/
-
-/-- Along a run from a reached state, a key's effective balance rises by at most its excess
-balance at the start plus its replayed credits.
-
-A key new in the run starts from nothing, and its admission is funded by its own credits. -/
-theorem _root_.EthLib.Consensus.Run.effective_rise_le_events {config : Config}
-    {checks : SignatureChecks} {g x y : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) (shared : Run config checks g x)
-    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (run : Run config checks x y) (high : ℕ)
-    (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
-    {events : List (DirectSafety.BalanceEvent preset)}
-    (replayed : run.balanceEvents high = .ok events) (i : ℕ) :
-    effectiveAt y i - effectiveAt x i ≤ (actualBalanceAt x i - effectiveAt x i) +
-      (events.map fun e => DirectSafety.coverageDelta false e.before e.after i).sum := by
-  have covered := DirectSafety.coverage_run_any_fork run high endEpoch replayed false i
-  simp only [DirectSafety.coveragePath, Bool.false_eq_true, ↓reduceIte] at covered
-  by_cases present : i < x.state.validators.data.size
-  · have gain := effective_gain_from_balance run (shared.invariant genesis.invariant) i present
-    omega
-  · have join := joining_growth_from_admission shared run genesis delay i (by omega)
-    omega
+  stake_le_add_caps fun v member => rises.2 update later input v (cored v member)
 
 end EthLib.Consensus.Models.Network
