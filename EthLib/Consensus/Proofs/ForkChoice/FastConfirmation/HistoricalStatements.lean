@@ -385,34 +385,49 @@ def SourceWindowReserveWith (store : Store preset fork) (head : Root)
     store.getCommitteesBetweenSlots config head low high = .ok participants →
     -- Each window's Byzantine stake plus half the reserve is within its threshold share.
     --
-    -- That share is of the window's active stake.
+    -- That share is of the window's counted stake: the members that the store counts in the
+    -- source, active there before PQ and voters of fork choice there from PQ (r925).
     --
-    -- Stakes are the source state's balances of the window's members active at the source.
+    -- Stakes are the source state's balances.
     100 * stake (fun v => balanceAt source v.toNat)
-        {v ∈ Store.activeMembers source participants | v ∉ J} +
+        {v ∈ store.countedMembers config source participants | v ∉ J} +
       50 * reserve ≤ config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat *
-        stake (fun v => balanceAt source v.toNat) (Store.activeMembers source participants)
+        stake (fun v => balanceAt source v.toNat) (store.countedMembers config source participants)
 
 /-- Each nonempty window of the head between the two slots has little Byzantine stake.
 
-Its Byzantine stake plus half the exit reserve is within the threshold share of its active stake.
+Its Byzantine stake plus half the exit reserve is within the threshold share of its counted stake.
 
-Stakes are the source state's balances of the window's members active at the source. -/
+Stakes are the source state's balances of the window's members that the store counts there. -/
 def SourceWindowReserve (store : Store preset fork) (head : Root)
     (source : BeaconState preset fork) (first last : Slot) : Prop :=
   SourceWindowReserveWith (J := J) (config := config) store head source first last
     (exitReserve config source)
 
-/-- Each full epoch in the window omits at most the reserve of active source stake. -/
+/-- A window omits at most the reserve of the source's counted stake.
+
+Before PQ each full epoch in the window omits at most the reserve of active source stake: a covered
+window weighs the total active balance.
+
+From PQ no window takes that shortcut, and a window weighs the members it counts. Then the counted
+members of the window beyond a prefix that holds a whole epoch weigh at most the reserve. This is an
+open premise from PQ (r928), which ReceiverExits discharges. -/
 def WindowExitBoundWith (store : Store preset fork) (source : BeaconState preset fork)
     (head : Root) (first last : Slot) (reserve : ℕ) : Prop :=
-  ∀ epoch epochStart next epochEnd epochMembers,
+  (fork < .pq → ∀ epoch epochStart next epochEnd epochMembers,
     computeStartSlotAtEpoch preset epoch = .ok epochStart →
     addChecked epochStart preset.SLOTS_PER_EPOCH = .ok next →
     subChecked next 1 = .ok epochEnd → first ≤ epochStart → epochEnd ≤ last →
     store.getCommitteesBetweenSlots config head epochStart epochEnd = .ok epochMembers →
     stake (fun v => balanceAt source v.toNat)
-      {v ∈ activeVoters source | v ∉ epochMembers} ≤ reserve
+      {v ∈ activeVoters source | v ∉ epochMembers} ≤ reserve) ∧
+  (.pq ≤ fork → ∀ finish window members, first ≤ finish → finish ≤ last →
+    store.getCommitteesBetweenSlots config head first last = .ok window →
+    store.getCommitteesBetweenSlots config head first finish = .ok members →
+    isFullValidatorSetCovered preset first finish = .ok true →
+    stake (fun v => balanceAt source v.toNat)
+      (store.countedMembers config source window \ store.countedMembers config source members) ≤
+      reserve)
 
 /-- Each full epoch in the window omits at most the exit reserve of active source stake. -/
 def WindowExitBound (store : Store preset fork) (source : BeaconState preset fork)
