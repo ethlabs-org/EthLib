@@ -10,9 +10,12 @@ import EthLib.Consensus.Proofs.Transition.BalanceCappedWithdrawals
 import EthLib.Consensus.Proofs.Transition.PartialWithdrawalQueue
 import EthLib.Consensus.Proofs.Transition.BlockStep
 import EthLib.Consensus.Proofs.Transition.ActiveKept
+import all EthLib.Consensus.Proofs.Transition.SetsKeptBlock
 import EthLib.Consensus.Proofs.Transition.WithdrawalAmounts
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Batteries.Data.UInt
+import EthLib.Consensus.Proofs.Models.Stake
+import EthLib.Consensus.Proofs.Transition.FfgStake
 
 /-!
 # Departure call sites
@@ -518,7 +521,7 @@ private theorem registry_entry_site_frame {fork : Fork} {s t : BeaconState prese
   · rename_i eligible
     simp only [isEligibleForActivation, Bool.and_eq_true, beq_iff_eq] at eligible
     exact activeStep_setValidatorAt found (fun _ le => isActiveValidator_eq_of_activation
-      (.inl eligible.2.2) (activityFixedEpoch_lt_of_toNat_lt later) le) (liftAccessor_ok.mp ok)
+      (.inl eligible.2) (activityFixedEpoch_lt_of_toNat_lt later) le) (liftAccessor_ok.mp ok)
   · cases ok
     exact .refl _
 
@@ -553,7 +556,7 @@ private theorem registry_fold_exit_sites {fork : Fork} {s t : BeaconState preset
       exact registryLifecycle_initiateValidatorExit exited
     split at computed
     · rename_i eligible
-      have far := activationEpoch_of_isEligibleForActivation (Bool.and_eq_true _ _ ▸ eligible).2
+      have far := activationEpoch_of_isEligibleForActivation eligible
       exact .setValidatorAt found (liftAccessor_ok.mp computed)
         ⟨fun set => absurd far set, fun _ => rfl⟩
     · cases computed
@@ -673,8 +676,7 @@ private theorem epoch_registry_cut {fork : Fork} {s t : BeaconState preset fork}
     have edge := EpochStage.action_cases.mp computed
     have other : k ≠ .registry := by rintro rfl; simp at member
     exact ⟨edge.slot_eq, edge.validators_eq ⟨other, by rintro rfl; simp at member,
-      by rintro rfl; simp at member, fun _ => by rintro rfl; simp at member⟩
-      fun _ => by rintro rfl; simp at member,
+      by rintro rfl; simp at member, fun _ => by rintro rfl; simp at member⟩,
       epochStage_departureQueues electra early edge other⟩
   -- The stages after it keep both queues and assign no exit.
   have tailKept : departureQueues electra t = departureQueues electra registered ∧
@@ -2570,13 +2572,22 @@ theorem consolidationSite_epoch_total {x y : ForkedBeaconState preset}
               (Nat.lt_trans middleEarly (by decide))
             exact second.trans first
 
-/-- Each consolidation site of a list of requests keeps the attester records of its input. -/
-private theorem consolidationRequestsSites_records {fork : Fork}
+/-- A request step keeps what the total active balance reads besides the registry entries: the fork
+epoch and the attesting sets, and it appends no validator. -/
+private abbrev SiteFrame {fork : Fork} (s u : BeaconState preset fork) : Prop :=
+  SetsKept s u ∧ u.validators.data.size = s.validators.data.size
+
+private theorem SiteFrame.trans {fork : Fork} {s t u : BeaconState preset fork}
+    (one : SiteFrame s t) (two : SiteFrame t u) : SiteFrame s u :=
+  ⟨one.1.trans two.1, two.2.trans one.2⟩
+
+/-- Each consolidation site of a list of requests keeps the frame of its input. -/
+private theorem consolidationRequestsSites_frame {fork : Fork}
     {electra : .pectra ≤ fork} {s t : BeaconState preset fork}
     {sites : List (ForkedBeaconState preset)} {requests : List ConsolidationRequest}
     (ok : consolidationRequestsSites config electra s requests = .ok (t, sites))
     (site : ForkedBeaconState preset) (member : site ∈ sites) :
-    ∃ u : BeaconState preset fork, site = ⟨fork, u⟩ ∧ u.attesterRecords = s.attesterRecords := by
+    ∃ u : BeaconState preset fork, site = ⟨fork, u⟩ ∧ SiteFrame s u := by
   induction requests generalizing s sites with
   | nil => cases ok; simp at member
   | cons request rest ih =>
@@ -2584,20 +2595,25 @@ private theorem consolidationRequestsSites_records {fork : Fork}
       Except.ok.injEq, Prod.mk.injEq] at ok
     obtain ⟨next, stepped, ⟨last, later⟩, replayed, rfl, rfl⟩ := ok
     rcases List.mem_append.mp member with first | tail
-    · exact ⟨s, consolidationRequestSites_input site first, rfl⟩
+    · exact ⟨s, consolidationRequestSites_input site first, ⟨SetsKept.refl s, rfl⟩⟩
     · obtain ⟨u, same, kept⟩ := ih replayed tail
-      exact ⟨u, same, kept.trans (attesterRecords_processConsolidationRequest stepped)⟩
+      -- A consolidation request keeps the sets and writes registry entries in place.
+      exact ⟨u, same, SiteFrame.trans
+        ⟨(setsSame_processConsolidationRequest stepped).setsKept,
+          (sameSizes_processConsolidationRequest stepped).1⟩ kept⟩
 
-/-- From Gloas each consolidation site of a block keeps the attester records of the block's input.
+/-- From Gloas each consolidation site of a block keeps the frame of the block's input.
 
-The sites lie in the parent payload, whose requests write no record. -/
-private theorem blockConsolidationSites_records {fork : Fork}
+The parent payment, the deposit requests, the withdrawal requests and the consolidation requests
+before a site each keep the attesting sets, and none of them appends a validator: a deposit request
+only queues a pending deposit. -/
+private theorem blockConsolidationSites_frame {fork : Fork}
     {engine : ExecutionEngine preset fork} {s : BeaconState preset fork}
     {block : BeaconBlock preset fork} {sites : List (ForkedBeaconState preset)}
     (gloas : .glamsterdam ≤ fork)
     (ok : blockConsolidationSites config checks engine s block = .ok sites)
     (site : ForkedBeaconState preset) (member : site ∈ sites) :
-    ∃ u : BeaconState preset fork, site = ⟨fork, u⟩ ∧ u.attesterRecords = s.attesterRecords := by
+    ∃ u : BeaconState preset fork, site = ⟨fork, u⟩ ∧ SiteFrame s u := by
   unfold blockConsolidationSites at ok
   split at ok
   · rename_i electra
@@ -2610,18 +2626,61 @@ private theorem blockConsolidationSites_records {fork : Fork}
   simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
   obtain ⟨settled, settledOk, deposited, depositedOk, withdrawn, withdrawnOk, ⟨last, recorded⟩,
     replayed, rfl⟩ := ok
-  have one : settled.attesterRecords = s.attesterRecords := by
+  have one : SiteFrame s settled := by
     rw [settleParentPayment_eq settledOk]
-  have two : deposited.attesterRecords = settled.attesterRecords :=
-    foldlM_ok_rel (fun a b : BeaconState preset fork => b.attesterRecords = a.attesterRecords)
-      (fun _ => rfl) (fun one two => two.trans one)
-      (fun _ _ _ h => attesterRecords_processDepositRequest h) depositedOk
-  have three : withdrawn.attesterRecords = deposited.attesterRecords :=
-    foldlM_ok_rel (fun a b : BeaconState preset fork => b.attesterRecords = a.attesterRecords)
-      (fun _ => rfl) (fun one two => two.trans one)
-      (fun _ _ _ h => attesterRecords_processWithdrawalRequest h) withdrawnOk
-  obtain ⟨u, same, kept⟩ := consolidationRequestsSites_records replayed site member
-  exact ⟨u, same, kept.trans (three.trans (two.trans one))⟩
+    exact ⟨⟨rfl, rfl⟩, rfl⟩
+  have two : SiteFrame settled deposited :=
+    foldlM_ok_rel (fun a b : BeaconState preset fork => SiteFrame a b)
+      (fun a => ⟨SetsKept.refl a, rfl⟩) (fun one two => one.trans two)
+      (fun _ _ _ h => ⟨(setsSame_processDepositRequest h).setsKept,
+        by rw [(processDepositRequest_registry_balances h).1]⟩) depositedOk
+  have three : SiteFrame deposited withdrawn :=
+    foldlM_ok_rel (fun a b : BeaconState preset fork => SiteFrame a b)
+      (fun a => ⟨SetsKept.refl a, rfl⟩) (fun one two => one.trans two)
+      (fun _ _ _ h => ⟨(setsSame_processWithdrawalRequest h).setsKept,
+        (sameSizes_processWithdrawalRequest h).1⟩) withdrawnOk
+  obtain ⟨u, same, kept⟩ := consolidationRequestsSites_frame replayed site member
+  exact ⟨u, same, one.trans (two.trans (three.trans kept))⟩
+
+/-- Two states of one fork with the same checked active indices, the same registry size and the
+same effective balances have the same total active balance.
+
+Unlike `total_active_congr_atFork` it needs no range of the attesting sets: with one registry size,
+an index out of range fails both reads alike. -/
+private theorem total_active_congr_sameSize {fork : Fork} {s t : BeaconState preset fork}
+    (checked : getActiveValidatorIndicesChecked t (getCurrentEpoch t) =
+      getActiveValidatorIndicesChecked s (getCurrentEpoch s))
+    (size : t.validators.data.size = s.validators.data.size)
+    (effective : ∀ i, i < s.validators.data.size →
+      effectiveAt ⟨fork, t⟩ i = effectiveAt ⟨fork, s⟩ i) :
+    getTotalActiveBalance t = getTotalActiveBalance s := by
+  classical
+  unfold getTotalActiveBalance
+  rw [checked]
+  cases found : getActiveValidatorIndicesChecked s (getCurrentEpoch s) with
+  | error e => rfl
+  | ok indices =>
+    simp only [bind, Except.bind]
+    cases outside : indices.find? (s.validators.data.size ≤ ·.toNat) with
+    | some index =>
+      have outsideT : indices.find? (t.validators.data.size ≤ ·.toNat) = some index := by
+        rw [size]; exact outside
+      simp only [getTotalBalance, outside, outsideT]
+      rfl
+    | none =>
+      have outsideT : indices.find? (t.validators.data.size ≤ ·.toNat) = none := by
+        rw [size]; exact outside
+      have inside (i : ValidatorIndex) (member : i ∈ indices) :
+          i.toNat < s.validators.data.size := by
+        have := List.find?_eq_none.mp outside i member
+        simp only [decide_eq_true_eq] at this
+        omega
+      have sum : EthLib.Consensus.Models.stake (fun i => balanceAt t i.toNat) indices.toFinset =
+          EthLib.Consensus.Models.stake (fun i => balanceAt s i.toNat) indices.toFinset := by
+        apply Finset.sum_congr rfl
+        intro i member
+        exact effective i.toNat (inside i (List.mem_toFinset.mp member))
+      simp only [getTotalBalance, outside, outsideT, sumMarked_markIndices_eq_stake, sum]
 
 /-- A consolidation site reads the consolidation churn of the input state of a step of the run.
 
@@ -2629,7 +2688,8 @@ It holds at every fork.
 
 From Gloas the churn still reads only the total active balance.
 
-From PQ the active indices read the attester records, which the requests before a site keep. -/
+From PQ the active indices read the attesting set of the epoch, which the requests before a site
+keep, and from Gloas those requests append no validator. -/
 theorem consolidationSite_rate_beforePq {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
     (site : ForkedBeaconState preset) (member : site ∈ tail.consolidationSites) :
@@ -2654,14 +2714,12 @@ theorem consolidationSite_rate_beforePq {x y : ForkedBeaconState preset}
           obtain ⟨u, rfl, kept⟩ := blockConsolidationSites_prefix replay site current
           have epoch : getCurrentEpoch u = getCurrentEpoch before := by
             simp only [getCurrentEpoch, kept.active.1]
-          -- From PQ the sites keep the attester records of the block's input.
-          have records : ∀ (pq : .pq ≤ fork) (pq' : .pq ≤ fork),
-              u.attesterRecords pq' = before.attesterRecords pq := by
-            intro pq _
-            obtain ⟨v, same, keptRecords⟩ :=
-              blockConsolidationSites_records (Nat.le_trans (by decide) pq) replay _ current
+          -- From PQ the sites keep the attesting sets of the block's input and its registry size.
+          have frame : .glamsterdam ≤ fork → SiteFrame before u := by
+            intro gloas
+            obtain ⟨v, same, framed⟩ := blockConsolidationSites_frame gloas replay _ current
             obtain rfl : v = u := by cases same; rfl
-            rw [keptRecords]
+            exact framed
           -- The active-index test is ordinary activity at every fork.
           have forkActive : ForkActiveKept (getCurrentEpoch before) before u := by
             intro e le position
@@ -2669,7 +2727,17 @@ theorem consolidationSite_rate_beforePq {x y : ForkedBeaconState preset}
               position
             simp only [isActiveAt] at same
             simpa only [isActiveAtFork, isActiveValidatorAtFork] using same
-          have total := total_active_congr_atFork forkActive epoch kept.effective records
+          have total : getTotalActiveBalance u = getTotalActiveBalance before := by
+            by_cases pq : Fork.pq ≤ fork
+            · obtain ⟨sets, size⟩ := frame (Nat.le_trans (by decide) pq)
+              have checked := forkActive.getActiveValidatorIndicesChecked_eq (UInt64.le_refl _)
+                (sets := fun pq _ => sets.getAttestingSet_eq pq _)
+              rw [← epoch] at checked
+              exact total_active_congr_sameSize (by rw [epoch] at checked ⊢; exact checked)
+                size kept.effective
+            · exact total_active_congr_atFork forkActive epoch kept.effective
+                (fun early => absurd early pq) (.of_lt (Nat.lt_of_not_le pq) before)
+                (.of_lt (Nat.lt_of_not_le pq) u)
           refine ⟨_, _, _, .last pre (.block engine signed due applied), id, ?_⟩
           intro rate computed
           -- The churn reads only the fork and the total active balance, at Gloas too.
