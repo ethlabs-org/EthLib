@@ -5720,9 +5720,9 @@ theorem derivedDrift_le_sources {g x y : ForkedBeaconState preset}
       aligned early high within events replayed
     unfold stateDrift sourceDrift
     omega
-  -- Every prefix ends before Gloas, so its replay succeeds.
-  have total {u : ForkedBeaconState preset} (pre : Run config checks x u)
-      (post : Run config checks u y) : ∃ found, pre.balanceEvents high = .ok found := by
+  -- Every prefix has a replay.
+  have total {u : ForkedBeaconState preset} (pre : Run config checks x u) :
+      ∃ found, pre.balanceEvents high = .ok found := by
     obtain ⟨found, ok, -⟩ := shared.balanceEvents_bounded pre genesis high
     exact ⟨found, ok⟩
   have read {u : ForkedBeaconState preset} (pre : Run config checks x u)
@@ -5732,15 +5732,15 @@ theorem derivedDrift_le_sources {g x y : ForkedBeaconState preset}
   have bounded := derivedDrift_le_of_prefixes high startEpoch
     (fun pre => sourceDrift (config := config) x high (boundaryWindow high pre)
       ((pre.balanceEvents high).toOption.getD []))
-    (fun pre step post => by
-      obtain ⟨after, afterOk⟩ := total (pre.snoc step) post
+    (fun pre step _ => by
+      obtain ⟨after, afterOk⟩ := total (pre.snoc step)
       obtain ⟨prior, priorOk, initial⟩ := pre.balanceEvents_prefix
         (Run.nil.snoc step) high after afterOk
       simp only [read pre priorOk, read (pre.snoc step) afterOk]
       exact sourceDrift_le_of_prefix (config := config) x high initial
         (by simp only [boundaryWindow]; split <;> omega))
     (fun {u} pre post within => by
-      obtain ⟨found, ok⟩ := total pre post
+      obtain ⟨found, ok⟩ := total pre
       simp only [read pre ok]
       have current := atState pre
         (Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) early) within found ok
