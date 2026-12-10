@@ -1053,7 +1053,7 @@ private theorem Step.appended_exits {m n : ForkedBeaconState preset}
             · right
               rw [lowered, UInt64.toNat_min]
               exact Nat.min_le_right _ _
-            · exact .inr (by rw [same, source]; exact Nat.le_refl _)
+            · exact .inr (by rw [same, source])
             · right
               rw [lowered, UInt64.toNat_min]
               exact Nat.min_le_right _ _)
@@ -1543,10 +1543,10 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
         have postCarry : (post.exitBalanceToConsume (by decide)).toNat ≤
             exitCapAt config preset T :=
           exitChurnLimit_le_exitCapAt order
-            (totals (preRun.snoc step) postRun same.symm (by decide)) churn
+            (totals (preRun.snoc step) postRun same.symm (show Fork.pectra ≤ .pq by decide)) churn
         refine ⟨queueSum exits beforeTrace _ exitRatesBefore exitCarryLe _
           (Finset.filter_subset _ _) (fun v member => (Finset.mem_filter.mp member).2), ?_⟩
-        rw [if_pos crossed]
+        simp only [crossed, ↓reduceIte]
         have part := queueSum after afterTrace _ exitRatesAfter postCarry
           ((B.filter fun v => ¬ call v ∈ exits).filter fun v => call v ∈ after)
           (fun v member => (Finset.mem_filter.mp (Finset.mem_filter.mp member).1).1)
@@ -1558,7 +1558,7 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
     unfold exitReserveBoundWithin
     simp only [exitCapAt, consolidationCapAt] at beforePart afterPart consolidationPart
     rw [Nat.mul_add]
-    split <;> rename_i pq <;> simp only [pq, if_true, if_false] at afterPart <;> omega
+    by_cases pq : Fork.pq ≤ fork <;> simp only [pq, ↓reduceIte] at afterPart ⊢ <;> omega
   rw [Nat.mul_add]
   omega
 
