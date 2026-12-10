@@ -48,7 +48,17 @@ At PQ, [`process_justification_and_finalization`](https://github.com/ethlabs-org
 The denominator is the current core balance.
 A nonempty orbit can separate this from the balance of the whole current attesting set: one 32 ETH core member and one 32 ETH orbit member give 32 ETH and 64 ETH respectively.
 
-At that same spec revision, r999 and r1008 give the following readings of the FFG theorems.
+When the justified epoch `J` precedes the fork epoch `F`, [`get_fork_choice_indices`](https://github.com/ethlabs-org/consensus-specs/blob/77470ef41/specs/_features/pq/fork-choice.md#new-get_fork_choice_indices) returns only the current core, even for an on-time state.
+An orbit-only committee member with 32 ETH adds 32 ETH to the active committee stake and zero to its fork-choice weight in that window.
+PQ fast confirmation assumes a Byzantine fraction of core stake among past participants, whether or not justification has reached the fork (r1014).
+A bound on the full set does not suffice: 32 ETH of Byzantine core and 96 ETH of honest orbit give a 25% Byzantine share of the full set and a 100% share of the core.
+This example separates the premises; it is not a counterexample to fast confirmation.
+The core-share form closes the `J < F` gap in the assumptions of TargetCount and ConfirmedCalls.
+Only full fork-choice coverage requires justification to have caught up.
+
+At `613c2731b`, r999 and r1008 give the following readings of the FFG theorems.
+The two-thirds and one-third indicators compare support to current core balance at PQ and total active balance before PQ (r1011c).
+The one-third indicator still accepts an unrealized justified target without a balance read.
 Accountable safety at PQ concerns one third of the core stake less churn.
 Orbit-only votes contribute no target stake.
 The balance floor still supplies one increment when the counted target stake is zero.
@@ -62,6 +72,9 @@ Before PQ, each of these sets is still the active set.
 - `counted_quorumVoter` and `processJustificationAndFinalization_exists_voter` use the unslashed voters of the two recent cores.
 - `weighJustificationAndFinalization_of_honest` and `processJustificationAndFinalization_justifiesCurrent` require two thirds of current core stake among counted votes.
 - `processJustificationAndFinalization_finalizesTwoEpochs` requires that quorum in each epoch's own core.
+- `processJustificationAndFinalization_justifies` and `advanceSlot_justifies` require each included voter to belong to the target epoch's core at PQ, even when that epoch is the previous one.
+- `EnoughStake` and the terminal floor use `justificationKeys`, the keys of the current core at PQ and the current active set before PQ.
+- `quorum_count` and `view_quorum_count` compare the counted keys against that same denominator. The order of realized justified checkpoints does not depend on which voters justify them.
 
 The slack-link readers use the same voter sets (r1008c, spec `613c2731b`).
 With a 32 ETH core and a 64 ETH orbit, the core alone passes its 64 ETH doubled threshold, but misses the 192 ETH doubled whole-set threshold.
