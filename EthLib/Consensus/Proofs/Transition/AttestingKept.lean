@@ -36,20 +36,18 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks} {fork : 
 /-- The exact reads after the update. Let `w = current + MIN_SEED_LOOKAHEAD + 1` be the update
 epoch and `N = ATTESTING_SET_EPOCHS`.
 
-- Before the fork epoch, or outside the slot of `w`, the read is unchanged: before the fork it
-  bypasses the ring.
-- From the fork epoch on, in the slot of `w`: `w` reads the set written, of epoch `w`; any other
-  epoch fails with `attestingSetNotHeld e w`. -/
+- Outside the slot of `w`, the read is unchanged.
+- In the slot of `w`, `w` reads the set written, of epoch `w`, and any other epoch fails with
+  `attestingSetNotHeld e w`. Since 48c8fb1c7 `getAttestingSet` has no pre-fork branch, so this
+  holds before the fork epoch too. -/
 theorem processAttestingSetUpdate_getAttestingSet_exact {pq : .pq ≤ fork}
     (computed : processAttestingSetUpdate config state pq = .ok after) :
     ∃ (w : Epoch) (written : AttestingSet preset),
       w.toNat = (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 ∧
       written.epoch = w ∧ ∀ e : Epoch,
-        ((e < state.forkVersions.epoch ∨ e % preset.ATTESTING_SET_EPOCHS ≠
-            w % preset.ATTESTING_SET_EPOCHS) →
+        (e % preset.ATTESTING_SET_EPOCHS ≠ w % preset.ATTESTING_SET_EPOCHS →
           getAttestingSet after pq e = getAttestingSet state pq e) ∧
-        (¬ e < state.forkVersions.epoch →
-          e % preset.ATTESTING_SET_EPOCHS = w % preset.ATTESTING_SET_EPOCHS →
+        (e % preset.ATTESTING_SET_EPOCHS = w % preset.ATTESTING_SET_EPOCHS →
           getAttestingSet after pq e =
             if e = w then .ok written else .error (.attestingSetNotHeld e w)) := by
   unfold processAttestingSetUpdate at computed
@@ -69,12 +67,10 @@ theorem processAttestingSetUpdate_getAttestingSet_exact {pq : .pq ≤ fork}
     have := (addChecked_ok_iff.mp second).2
     simp only [UInt64.toNat_one] at *
     omega
-  refine ⟨epoch, written, epochNat, writtenEpoch, fun e => ⟨fun outside => ?_, fun late same => ?_⟩⟩
+  refine ⟨epoch, written, epochNat, writtenEpoch, fun e => ⟨fun slot => ?_, fun same => ?_⟩⟩
   · unfold getAttestingSet
     dsimp only
-    rcases outside with early | slot
-    · simp [early]
-    · rw [readCircular_writeCircular_of_ne ringOk (Ne.symm slot)]
+    rw [readCircular_writeCircular_of_ne ringOk (Ne.symm slot)]
   · unfold getAttestingSet
     dsimp only
     rw [show readCircular ring e = .ok written by
@@ -84,7 +80,7 @@ theorem processAttestingSetUpdate_getAttestingSet_exact {pq : .pq ≤ fork}
       · rfl
       · simp only [Except.ok.injEq]
         congr 2]
-    simp only [late, ↓reduceIte, writtenEpoch, bind, Except.bind]
+    simp only [writtenEpoch, bind, Except.bind]
     by_cases eq : e = epoch
     · subst eq; simp [pure, Except.pure]
     · have ne : (epoch == e) = false := by simpa using Ne.symm eq
@@ -153,18 +149,16 @@ theorem processEpoch_getAttestingSet (pq : .pq ≤ fork)
     (by rw [epoch]; exact other), headSets.getAttestingSet_eq]
 
 /-- From PQ, the exact reads after the epoch transition, with `w = c + MIN_SEED_LOOKAHEAD + 1`:
-unchanged before the fork epoch or outside the slot of `w`; in that slot from the fork on, the
-set written at `w` and `attestingSetNotHeld e w` at every other epoch. -/
+unchanged outside the slot of `w`; in that slot, the set written at `w` and
+`attestingSetNotHeld e w` at every other epoch. -/
 theorem processEpoch_getAttestingSet_exact (pq : .pq ≤ fork)
     (computed : processEpoch config checks state = .ok after) :
     ∃ (w : Epoch) (written : AttestingSet preset),
       w.toNat = (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 ∧
       written.epoch = w ∧ ∀ e : Epoch,
-        ((e < state.forkVersions.epoch ∨ e % preset.ATTESTING_SET_EPOCHS ≠
-            w % preset.ATTESTING_SET_EPOCHS) →
+        (e % preset.ATTESTING_SET_EPOCHS ≠ w % preset.ATTESTING_SET_EPOCHS →
           getAttestingSet after pq e = getAttestingSet state pq e) ∧
-        (¬ e < state.forkVersions.epoch →
-          e % preset.ATTESTING_SET_EPOCHS = w % preset.ATTESTING_SET_EPOCHS →
+        (e % preset.ATTESTING_SET_EPOCHS = w % preset.ATTESTING_SET_EPOCHS →
           getAttestingSet after pq e =
             if e = w then .ok written else .error (.attestingSetNotHeld e w)) := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
@@ -183,11 +177,10 @@ theorem processEpoch_getAttestingSet_exact (pq : .pq ≤ fork)
   have edge := EpochStage.action_cases.mp updated
   simp only [EpochStage.Edge, pq, ↓reduceDIte] at edge
   obtain ⟨w, written, wNat, wEpoch, reads⟩ := processAttestingSetUpdate_getAttestingSet_exact edge
-  refine ⟨w, written, by rw [wNat, epoch], wEpoch, fun e => ⟨fun outside => ?_, fun late same => ?_⟩⟩
-  · rw [tailSets.getAttestingSet_eq, (reads e).1 (by rw [headSets.1]; exact outside),
-      headSets.getAttestingSet_eq]
+  refine ⟨w, written, by rw [wNat, epoch], wEpoch, fun e => ⟨fun outside => ?_, fun same => ?_⟩⟩
+  · rw [tailSets.getAttestingSet_eq, (reads e).1 outside, headSets.getAttestingSet_eq]
   · rw [tailSets.getAttestingSet_eq]
-    exact (reads e).2 (by rw [headSets.1]; exact late) same
+    exact (reads e).2 same
 
 /-- From PQ, the epoch transition keeps who attests at an epoch outside the slot of its update
 epoch. With `MIN_SEED_LOOKAHEAD = 1` and three slots, those are the epochs `c` and `c + 1`. -/
