@@ -1097,8 +1097,9 @@ theorem Run.omitted_le_nonExitOmitted {config : Config} {checks : SignatureCheck
 
 /-- **The near window bound from `c + 1`, over the voters of a fresh source** (lane E, #14).
 
-From `c + 1` to `c + 3`, the voters of `c` and `c + 1` that a reached state omits from its set of
-`e` weigh at most `nonExitOmitted`.
+The voters are those of `c` and `c + 1`, and the state's epoch `e` is from `c + 1` to `c + 3`.
+
+Those that the state omits from its set of `e` weigh at most `nonExitOmitted`.
 
 That set alone is the reference of a full epoch of a PQ committee window. -/
 theorem Run.windowOmittedAt_le_nonExitOmitted {config : Config} {checks : SignatureChecks}
