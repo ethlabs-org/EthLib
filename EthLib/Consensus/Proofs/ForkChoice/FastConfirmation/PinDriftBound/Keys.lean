@@ -2332,7 +2332,8 @@ private theorem slot_step_targets {g x m last : ForkedBeaconState preset}
       Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre.chainSteps) beforeFork
     have lifeXM : RegistryLifecycle x.state m.state :=
       pre.registryLifecycle (Nat.lt_trans beforeFork (by decide))
-    have capXM := (Internal.CapStep.run pre caps).1
+    have capXM :=
+      (Internal.CapStep.run_of_lt_pq pre caps (Nat.lt_trans beforeFork (by decide))).1
     have orderedM : OrderedAt config m.state :=
       (shared.append pre).pendingConsolidationsOrdered genesis delay
         fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans beforeFork (by decide)))
