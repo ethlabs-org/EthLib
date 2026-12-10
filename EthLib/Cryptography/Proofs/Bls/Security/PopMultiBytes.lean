@@ -49,8 +49,8 @@ noncomputable def multiEncodingImpl (n : ℕ) :
         OracleComp (MultiGroupSpec n) G2Sub))
       (liftM ($ᵗ Scalar : ProbComp Scalar)) x
 
-/-- Run a forger with any output on the encoded honest keys and proofs, through the encoded
-oracles. -/
+/-- Run a forger with any output on the encoded honest keys and proofs, through encoded oracles.
+-/
 noncomputable def multiEncodedMain {α : Type}
     (main : (Fin n → ByteArray) → (Fin n → ByteArray) →
       OracleComp (MultiSpec n ByteArray ByteArray ByteArray) α)
@@ -62,8 +62,9 @@ noncomputable def multiEncodedMain {α : Type}
 
 The output is read as an aggregate forgery by `read`.
 
-The game hashes the honest keys for their proofs, runs the forger, then verification hashes the
-message and each decoded key. -/
+The game hashes the honest keys for their proofs, then runs the forger.
+
+Verification then hashes the message and each decoded key. -/
 noncomputable def multiByteRunAt {α : Type}
     (main : (Fin n → ByteArray) → (Fin n → ByteArray) →
       OracleComp (MultiSpec n ByteArray ByteArray ByteArray) α)

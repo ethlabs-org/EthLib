@@ -647,7 +647,7 @@ The key-call count leaves those other bytes out, since verification never hashes
 The forger wins when some honest key is among its keys and never signed the message.
 The reduction guesses that key, draws the other secret keys itself, and makes their proofs and signatures from the hash (`Pop.multiForgeAdvantage_le`).
 The game hashes the honest keys for their proofs in index order, and the one-key game hashes its key first.
-The order does not change the law of the output, the signed messages or the counts of hash calls, which are all that the bound reads.
+The order does not change the law of what the bound reads: the output, the signed messages and the counts of hash calls.
 `Pop.multiByteForgeAdvantage_le_coCdhAdvantage` (`Proofs/Bls/Security/PopMultiBytes.lean`) carries it to EthLib's bytes.
 One sync committee member is honest; the forger chooses the configuration, the store, the update and the clock, and gives a proof of possession for each signer.
 It wins if `validateLightClientUpdate` accepts the update with the honest member's bit set, with the oracle's hash of the signing root, and the honest member never signed that root.
@@ -6227,7 +6227,8 @@ Its forger gets the honest keys with their proofs and may ask any of them to sig
 It wins when the light client accepts an update with some honest member's bit set, on a root that member never signed.
 The bound is `n` times the bound for one member, for the forger that guesses the member.
 Here `n` counts honest keys, not seats: a key that holds several seats counts once.
-The guess draws the member uniformly, which needs `NeZero n`; with no honest member no forgery wins, so that premise only lets the bound name the guess.
+The guess draws the member uniformly, which needs `NeZero n`.
+With no honest member no forgery wins, so that premise only lets the bound name the guess.
 The key count `qK` includes the `n` hashes of the honest proofs and one hash per signer at verification.
 No theorem shows that the factor `n` is needed.
 Updates signed by corrupted members alone are still accepted, so the safety of headers also needs an honest supermajority of the committee.

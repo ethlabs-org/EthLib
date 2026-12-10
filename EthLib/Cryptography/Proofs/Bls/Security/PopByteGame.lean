@@ -41,8 +41,7 @@ abbrev ByteAdversary := Adversary ByteArray ByteArray ByteArray
 
 /-- The key hash on bytes, through the key hash `keyQuery` on multiples of `g1`.
 
-Other key bytes get a uniform multiple of `g2`, drawn with `draw` on the first call and kept in a
-cache. -/
+Other key bytes get a uniform multiple of `g2`, drawn by `draw` and cached on the first call. -/
 noncomputable def encodedKeyHash {ι : Type} {S : OracleSpec ι}
     (keyQuery : G1Sub → OracleComp S G2Sub) (draw : OracleComp S Scalar) (x : ByteArray) :
     StateT (List (ByteArray × Scalar)) (OracleComp S) ByteArray := fun cache =>

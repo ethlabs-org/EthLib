@@ -7,17 +7,13 @@ import EthLib.Base.Proofs.MapM
 /-!
 # Proofs: BLS aggregates with proofs of possession against several honest keys
 
-Against `n` honest keys, each with its proof, a forger must leave out of its aggregate one key.
+Against `n` honest keys with proofs, a forger wins at most `n` times as often as against one key.
 
-The game draws the keys, hashes them in order for their proofs, and signs under any of them.
-
-Each key is the key of the proof-of-possession scheme of the BLS draft, §3.3.
+Each key is that of the proof-of-possession scheme of the BLS draft, §3.3.
 
 <https://datatracker.ietf.org/doc/html/draft-irtf-cfrg-bls-signature-04#section-3.3>
 
 The draft has no game; the order of the honest key hashes is a choice of this model.
-
-A forger against `n` keys wins at most `n` times as often as a forger against one key.
 -/
 
 @[expose] public section
@@ -383,8 +379,9 @@ private theorem run_viewImpl_mapM_query_comm (g₂ : G₂) (a : Fin n → F) (x 
 omit [NeZero n] in
 /-- After the game's hash of key `i`, the guess's setup has the law of the game's setup.
 
-The guess proves key `i` with the hash of its key, drawn first, and the game hashes the keys in
-order. -/
+The guess proves key `i` with the hash of its key, drawn first.
+
+The game hashes the keys in order. -/
 private theorem setup_evalDistEq (g₁ : G₁) (g₂ : G₂) (i : Fin n) (b : Fin n → F) (a : F)
     {β : Type} (K : (Fin n → G₂) → OracleComp (MultiSpec n M G₁ G₂) β) :
     ($ᵗ F >>= fun t => (simulateQ (viewImpl g₂ (Function.update b i a))
@@ -548,10 +545,7 @@ theorem hashCallBound_guess (scheme : Scheme G₁ G₂) (adversary : MultiAdvers
 
 /-- **Unforgeability of BLS aggregates with proofs of possession against `n` honest keys.**
 
-Let every run of the game make at most `q >= 1` message hash calls and `qK` key hash calls.
-
-Let the scheme be sound, every element of `G1` a multiple of `g1`, and `qK` at most the
-characteristic of `F`.
+Assume the hypotheses of the one-key bound, with at most `q >= 1` and `qK` hash calls.
 
 Then the advantage is at most `n` times the one-key bound of the guess. -/
 theorem multiForgeAdvantage_le_coCdhAdvantage {F : Type} [Field F] [SampleableType F]

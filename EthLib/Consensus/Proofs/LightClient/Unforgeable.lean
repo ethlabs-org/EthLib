@@ -244,8 +244,9 @@ variable {n : ℕ}
 
 /-- Whether a forgery wins against some honest member `j`, given the hashes of verification.
 
-The light client accepts the update, the encoding of `j`'s key is among the signers, and `j` never
-signed the signing root. -/
+The light client accepts the update, and the encoding of `j`'s key is among the signers.
+
+The member `j` never signed the signing root. -/
 def multiWins (a : Fin n → Scalar) (st : Pop.MultiState n Scalar G1Sub ByteArray)
     (f : Forgery preset fork) (h : G2Sub) (hs : List G2Sub) : Prop :=
   ∃ j, wins (a j • g1) (st.signedBy j) f h hs = true
@@ -274,8 +275,7 @@ def MultiAdversary.toAggregate (adversary : MultiAdversary preset fork n) :
 
 This holds in the random oracle model, when every signer carries a proof of possession.
 
-The advantage is at most `n` times the bound for one member, for the forger that guesses the
-member. -/
+The advantage is at most `n` times the bound for one member, for the guessing forger. -/
 theorem multiForgeAdvantage_le [NeZero n] (adversary : MultiAdversary preset fork n) {q qK : ℕ}
     (hq0 : 0 < q) (hchar : qK ≤ Fr.modulus) (hq : MultiHashCallBound adversary q qK) :
     multiForgeAdvantage adversary ≤
