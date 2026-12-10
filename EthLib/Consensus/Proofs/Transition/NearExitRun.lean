@@ -23,8 +23,8 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 /-- Every epoch moves the end of the consolidation queue on by at most the epoch charge. -/
 theorem epochCharged_epochConsolidationCharge :
     EpochCharged preset config checks (epochConsolidationCharge preset config) :=
-  EpochCharged.of_bound fun electra _ _ kept computed =>
-    processEpoch_consolidation_charged electra kept computed
+  EpochCharged.of_bound fun electra _ _ computed =>
+    processEpoch_consolidation_charged electra computed
 
 /-- A2 under Q at the end of a run from genesis, split at its first PQ state.
 
