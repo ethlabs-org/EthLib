@@ -466,6 +466,7 @@ theorem NewCohortCuts.debit_budget_of_penaltyProducer
     simpa only [same] using initial
   have bounds := cohort.slack_penalty_bounds
     (run_justified_separated shared supported.1).1.registryIndexable
+    (shared.attestingSetsInRange (.of_lt (by rw [supported.1.phase0]; decide) _))
     (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt
       (fork_le_of_chainSteps tail.chainSteps) supported.2.2.2.2.1) (by decide))))
     parts events (fun i _ => included i)
@@ -532,6 +533,7 @@ private theorem NewCohortCuts.allocation_of_replay
     simpa only [same] using initial
   have bounds := cohort.slack_penalty_bounds
     (run_justified_separated shared supported.1).1.registryIndexable
+    (shared.attestingSetsInRange (.of_lt (by rw [supported.1.phase0]; decide) _))
     (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt
       (fork_le_of_chainSteps tail.chainSteps) supported.2.2.2.2.1) (by decide))))
     parts events (fun i _ => included i)

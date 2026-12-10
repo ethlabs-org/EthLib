@@ -240,8 +240,9 @@ private theorem NewCohortCuts.loss_boundary_pre {g x y : ForkedBeaconState prese
       obtain ⟨c, chosen, amount⟩ := cohort.actualCharge i member
       obtain ⟨_, v, w, initial, final, active, _, _, inactive⟩ :=
         cohort.charged_cohort unique early member
-      exact ⟨c, chosen, amount, ((ledger.stops i).inactive_charge_cutoff chosen
-        ⟨v, initial, active⟩ (by simpa only [final, Option.any_some] using inactive)
+      exact ⟨c, chosen, amount, ((ledger.stops i).inactive_charge_cutoff
+        (shared.registeredEligible supported.1) chosen ⟨v, initial, active⟩
+          (by simpa only [final, Option.any_some] using inactive)
           (.inl (Nat.lt_trans early (by decide)))).trans endpoint⟩) _ partials
   have debits := cohort.debit_budget_of_penaltyProducer (penaltyProducer_pre before) shared tail
     supported ledger twoSlots replayed parts reads
@@ -449,7 +450,7 @@ theorem newCohortAllocation_electra {g x y : ForkedBeaconState preset}
   obtain ⟨genesis, parameters, caps, aligned, early, endpoint, guard⟩ := supported
   have uniqueY := (shared.append tail).pubkeysDistinct genesis
   obtain ⟨cohort⟩ := NewCohortCuts.exists tail ledger.toLedgerCuts high uniqueY early twoSlots
-    endpoint
+    endpoint (shared.registeredEligible genesis)
   have unit := ceiling_unit_of_guard shared genesis aligned electra
     (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
       (by decide)) guard
@@ -1159,7 +1160,7 @@ private theorem commonLedger_pre {g x y : ForkedBeaconState preset}
   obtain ⟨ledger, -⟩ := (LedgerCuts.ofStops tail fun i => Classical.choice
     (Stop.exists tail i)).roundLedger_pre shared supported before twoSlots
   obtain ⟨cuts⟩ := NewCohortCuts.exists tail ledger.toLedgerCuts high uniqueY early twoSlots
-    endEpoch
+    endEpoch (shared.registeredEligible genesis)
   obtain ⟨events, replayed⟩ := tail.balanceEvents_ok early high
   have funded : gainWithoutPreviousOnly x y ≤ gainBudget (config := config) x high := by
     obtain ⟨genesis, _, caps, aligned, _, within, guard⟩ := id supported

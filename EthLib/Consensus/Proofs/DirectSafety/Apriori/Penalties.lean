@@ -1936,7 +1936,7 @@ private theorem anchor_floor_core {g x r : ForkedBeaconState preset} {high : Nat
     fun i member => (facts i member).1).trans (List.sum_le_sum fun e _ =>
       Finset.sum_le_sum_of_subset_of_nonneg (fun i member => inCohort i member)
         fun _ _ _ => Nat.zero_le _) |>.trans penalty
-  have slack := initial_active_slack_le R xIndexable (fun i member => by
+  have slack := initial_active_slack_le R xIndexable (.of_lt xPq _) (fun i member => by
     obtain ⟨v, found, active, _⟩ := cohort i (inCohort i member)
     exact ⟨v, found, active⟩) (absurd · (Nat.not_le_of_lt xPq))
   have slashing := slashing R flag (Finset.filter_subset _ _)
