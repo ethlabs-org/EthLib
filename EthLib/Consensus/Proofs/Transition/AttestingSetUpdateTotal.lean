@@ -94,6 +94,28 @@ theorem getLowestBalanceCoreValidator_exists_ok {fork : Fork} {state : BeaconSta
     refine ⟨_, rfl, named _ ?_⟩
     exact lowest_fold_mem rest first
 
+/-- The lowest-balance core validator that is read is a member of the core. -/
+theorem getLowestBalanceCoreValidator_mem {fork : Fork} {state : BeaconState preset fork}
+    {core : List ValidatorIndex} {lowest : ValidatorIndex}
+    (computed : getLowestBalanceCoreValidator state core = .ok lowest) : lowest ∈ core := by
+  unfold getLowestBalanceCoreValidator at computed
+  obtain ⟨ranked, rankedOk, computed⟩ := bind_ok_iff.mp computed
+  -- Each ranked pair names a validator of the core.
+  have named : ∀ p ∈ ranked, p.2 ∈ core := fun p member => by
+    obtain ⟨index, indexMember, ok⟩ := mapM_ok_mem rankedOk p member
+    simp only [bind, Except.bind] at ok
+    split at ok
+    · cases ok
+    · simp only [pure, Except.pure, Except.ok.injEq] at ok
+      rw [← ok]
+      exact indexMember
+  cases ranked with
+  | nil => cases computed
+  | cons first rest =>
+    simp only [pure, Except.pure, Except.ok.injEq] at computed
+    subst computed
+    exact named _ (lowest_fold_mem rest first)
+
 /-- The entry loop succeeds when the core and the entrants are in the registry, and a full core
 has a validator.
 

@@ -244,17 +244,6 @@ private theorem epochReplay_event_slot {fork : Fork} {s : BeaconState preset for
     · exact (frame_increaseBalance (liftAccessor_ok.mp ok)).slot
     · exact (frame_decreaseBalance (liftAccessor_ok.mp ok)).slot
   case registry => exact carry (fun _ _ ok => edge .registry ok) held step
-  -- From PQ the reserve rewards record their issuance, at the slot of the state.
-  case reserveRewards =>
-    split at step
-    · rename_i pq
-      have keeps (a b : BeaconState preset fork)
-          (ok : processReserveRewards config a pq = .ok b) : b.slot = a.slot := by
-        apply edge .reserveRewards
-        simpa only [EpochStage.Edge, pq, ↓reduceDIte] using ok
-      exact record keeps held step
-    · cases step
-      exact held
   case slashings =>
     exact record (fun _ _ ok => edge .slashings ok) held step
   case eth1Reset =>
@@ -411,6 +400,11 @@ private theorem step_floor {g x m n : ForkedBeaconState preset}
     (step_recent shared pre genesis caps step early regime replayed i v found active e member).mp
       recent
   obtain ⟨u, atM, capLe⟩ := pre.validatorCap_mono caps i v found
+  -- Before PQ the bound is the cap.
+  have mEarly : m.fork < .pq :=
+    Nat.lt_trans (Nat.lt_of_le_of_lt step.chainStep.fork_le early) (by decide)
+  rw [capBoundAt_of_lt_pq (Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre.chainSteps) mEarly),
+    capBoundAt_of_lt_pq mEarly] at capLe
   obtain rfl : u = u' := Option.some.inj (atM.symm.trans atM')
   obtain ⟨z, atN, -⟩ := (RegistryLifecycle.chainStep step.chainStep
     (Nat.lt_trans early (by decide))).validators i u atM
@@ -543,7 +537,9 @@ theorem referenceDrop_le_floor {g x y : ForkedBeaconState preset}
   have lowCap : min (effectiveAt x i) (actualBalanceAt x i) ≤
       (withdrawalMaxEffectiveBalance preset x.fork v).toNat :=
     (Nat.min_le_left _ _).trans
-      (Apriori.Internal.effectiveAt_le_withdrawalMax shared genesis caps found)
+      (Apriori.Internal.effectiveAt_le_withdrawalMax shared genesis caps
+        (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
+          (by decide)) found)
   obtain ⟨linked, order, -, floors⟩ := run_walk shared genesis caps twoSlots delay high i v found
     active _ lowCap tail early regime endEpoch replayed
   simpa using walk i _ events (actualBalanceAt x i) (actualBalanceAt y i) 0

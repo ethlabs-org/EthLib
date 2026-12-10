@@ -1723,7 +1723,7 @@ private theorem epochReplay_quiet {f : Fork} {s : BeaconState preset f} (early :
       · exact held e old sourceEq
       · obtain rfl := List.mem_singleton.mp new
         intro i v found exited withdrawable
-        exact PinDrift.Internal.processPendingDeposits_exited_balance early depositedOk found
+        exact PinDrift.Internal.processPendingDeposits_exited_balance depositedOk found
           exited withdrawable
     · cases step; exact held
   case pendingConsolidations =>

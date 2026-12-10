@@ -3582,6 +3582,18 @@ theorem blockRewardCap_le_of_cap {state : BeaconState preset fork} {budget size 
   exact Nat.add_le_add (Nat.div_le_div_right (Nat.add_le_add flags
     (orbitFlagBound_le_weight ceiling counted sized))) (syncRewardCap_le budgeted)
 
+/-- From PQ, the weight of the orbit's flags is within the state's bound on them. -/
+theorem orbitFlagWeight_le_bound (state : BeaconState preset fork) :
+    orbitFlagWeight preset (blockPerIncrement preset config state) state ≤
+      orbitFlagBound preset config state := by
+  rw [orbitFlagBound_eq]
+  unfold orbitFlagWeight
+  by_cases pq : Fork.pq ≤ fork
+  · simp only [pq, ↓reduceDIte]
+    exact Nat.add_le_add (flagSumOf_orbitBase_le _ _ _ _ _) (flagSumOf_orbitBase_le _ _ _ _ _)
+  · simp only [pq, ↓reduceDIte]
+    exact Nat.zero_le _
+
 /-- From PQ, the weight of the orbit's flags is within `orbitWeightBound`.
 
 It reads the base reward of one increment of the state.
@@ -3593,14 +3605,136 @@ theorem orbitFlagWeight_le_weight {state : BeaconState preset fork} {c size : Na
     (sized : state.validators.data.size ≤ size) :
     orbitFlagWeight preset (blockPerIncrement preset config state) state ≤
       orbitWeightBound preset fork size c := by
-  refine Nat.le_trans ?_ (orbitFlagBound_le_weight (config := config) ceiling counted sized)
+  exact (orbitFlagWeight_le_bound state).trans
+    (orbitFlagBound_le_weight (config := config) ceiling counted sized)
+
+/-- From PQ, the orbit candidates of each set the state reads stand on at least the ejection
+balance each, against the base-reward total: `C · EJECTION_BALANCE ≤ total`.
+
+This is a scenario assumption, not a run fact. An ejected validator stays an active, unslashed
+candidate until its exit epoch, and in a long exit queue its effective balance keeps falling below
+the ejection balance (PQ-FORK, r980/r981). -/
+def TotalActiveFloor (config : Config) (state : BeaconState preset fork) : Prop :=
+  ∀ (pq : .pq ≤ fork) (epoch : Epoch) (attestingSet : AttestingSet preset) (total : Gwei),
+    getAttestingSet state pq epoch = .ok attestingSet → getBaseRewardTotal config state = .ok total →
+      attestingSet.orbitCandidateCount.toNat * config.EJECTION_BALANCE.toNat ≤ total.toNat
+
+/-- From PQ, a bound on the weight of the orbit's flags under the floor: each epoch's orbit adds at
+most its candidate count times the largest base reward, and the floor bounds that product by the
+square root of the total.
+
+`c` bounds each effective balance, and the total is at most the budget. -/
+def orbitFloorBound (preset : Preset) (config : Config) (c budget : Nat) : Nat :=
+  2 * 54 * (c / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
+    ((budget.sqrt + 3) *
+      (preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat) /
+      config.EJECTION_BALANCE.toNat)
+
+/-- A count times the base reward of one increment is at most `(√T + 3) · INC · F / E`, when the
+count times `E` is at most the total `T` that the base reward reads. -/
+theorem count_mul_perIncrement_le {count total ejection key : Nat} (positive : 0 < ejection)
+    (floor : count * ejection ≤ total) :
+    count * (key / total.sqrt) ≤ (total.sqrt + 3) * key / ejection := by
+  rcases Nat.eq_zero_or_pos total.sqrt with root | root
+  · simp [root]
+  set r := total.sqrt
+  -- The total is below `(r + 1)^2`, so at most `r * (r + 3)`.
+  have below : total < (r + 1) * (r + 1) := by
+    have := Nat.lt_succ_sqrt' total
+    simpa [Nat.pow_two] using this
+  have within : total ≤ r * (r + 3) := by
+    simp only [Nat.add_mul, Nat.mul_add, Nat.mul_one, Nat.one_mul] at below ⊢
+    omega
+  apply (Nat.le_div_iff_mul_le positive).mpr
+  calc count * (key / r) * ejection = count * ejection * (key / r) := Nat.mul_right_comm _ _ _
+    _ ≤ total * (key / r) := Nat.mul_le_mul_right _ floor
+    _ ≤ r * (r + 3) * (key / r) := Nat.mul_le_mul_right _ within
+    _ = (r + 3) * (r * (key / r)) := by rw [Nat.mul_comm r, Nat.mul_assoc]
+    _ ≤ (r + 3) * key := Nat.mul_le_mul_left _ (Nat.mul_div_le key r)
+
+/-- From PQ, the bound on the orbit's flags is within `orbitFloorBound` under `TotalActiveFloor`.
+
+`c` bounds each effective balance, and the base-reward total is at most the budget. -/
+theorem orbitFlagBound_le_floor {state : BeaconState preset fork} {c budget : Nat}
+    (ejection : 0 < config.EJECTION_BALANCE.toNat)
+    (ceiling : ∀ i, effectiveAt ⟨fork, state⟩ i ≤ c) (floor : TotalActiveFloor config state)
+    (totalLe : ∀ total, getBaseRewardTotal config state = .ok total → total.toNat ≤ budget) :
+    orbitFlagBound preset config state ≤ orbitFloorBound preset config c budget := by
+  set per := blockPerIncrement preset config state
+  set key := preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat
+  set inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+  set cap := (budget.sqrt + 3) * key / config.EJECTION_BALANCE.toNat
+  -- The orbit of an epoch adds at most its candidate count times the largest base reward, times
+  -- 54, and the floor bounds the count times the base reward of one increment by `cap`.
+  have each : ∀ epoch, orbitAt state per epoch ≤ 54 * (c / inc) * cap := by
+    intro epoch
+    unfold orbitAt
+    by_cases pq : Fork.pq ≤ fork
+    · simp only [pq, ↓reduceDIte]
+      cases read : getAttestingSet state pq epoch with
+      | error => simp
+      | ok attestingSet =>
+        simp only
+        set count := attestingSet.orbitCandidateCount.toNat
+        set width := attestingSet.orbit.data.size
+        -- Each member's base reward is at most the largest one.
+        have baseLe : ∀ i : ValidatorIndex, baseAt state per i.toNat ≤ c / inc * per := by
+          intro i
+          unfold baseAt
+          exact Nat.mul_le_mul_right _ (Nat.div_le_div_right (ceiling _))
+        have terms := sum_map_le_sum_map (xs := attestingSet.orbit.data.toList)
+          (f := fun i => baseAt state per i.toNat * count / width - baseAt state per i.toNat)
+          (g := fun _ => c / inc * per * count / width)
+          fun i _ => (Nat.sub_le _ _).trans (Nat.div_le_div_right (Nat.mul_le_mul_right _ (baseLe i)))
+        have constant : ((attestingSet.orbit.data.toList.map
+            fun _ => c / inc * per * count / width).sum) = width * (c / inc * per * count / width) := by
+          simp [List.sum_replicate, width]
+        have scaled : width * (c / inc * per * count / width) ≤ c / inc * per * count :=
+          Nat.mul_div_le _ _
+        -- The floor bounds the count times the base reward of one increment.
+        have product : count * per ≤ cap := by
+          unfold per blockPerIncrement
+          have altair : Fork.altair ≤ fork := Nat.le_trans (by decide) pq
+          simp only [altair, ↓reduceIte]
+          split
+          case h_2 => simp
+          rename_i total totalOk
+          split
+          case h_2 => simp
+          rename_i perIncrement perOk
+          · rw [toNat_getBaseRewardPerIncrement perOk]
+            refine (count_mul_perIncrement_le ejection (floor pq epoch attestingSet total read totalOk)).trans
+                (Nat.div_le_div_right (Nat.mul_le_mul_right _ (Nat.add_le_add_right
+                  (Nat.sqrt_le_sqrt (totalLe total totalOk)) 3)))
+        have rearranged : c / inc * per * count = c / inc * (count * per) := by
+          rw [Nat.mul_assoc, Nat.mul_comm per]
+        have capped : c / inc * per * count ≤ c / inc * cap := by
+          rw [rearranged]
+          exact Nat.mul_le_mul_left _ product
+        have : (attestingSet.orbit.data.toList.map fun i =>
+            baseAt state per i.toNat * count / width - baseAt state per i.toNat).sum ≤
+            c / inc * cap := by omega
+        calc _ ≤ c / inc * cap * 54 := Nat.mul_le_mul_right 54 this
+          _ = 54 * (c / inc) * cap := by rw [Nat.mul_comm _ 54, ← Nat.mul_assoc]
+    · simp only [pq, ↓reduceDIte]
+      exact Nat.zero_le _
+  have previous := each (getPreviousEpoch state)
+  have current := each (getCurrentEpoch state)
   rw [orbitFlagBound_eq]
-  unfold orbitFlagWeight
-  by_cases pq : Fork.pq ≤ fork
-  · simp only [pq, ↓reduceDIte]
-    exact Nat.add_le_add (flagSumOf_orbitBase_le _ _ _ _ _) (flagSumOf_orbitBase_le _ _ _ _ _)
-  · simp only [pq, ↓reduceDIte]
-    exact Nat.zero_le _
+  unfold orbitFloorBound
+  have shape : 2 * 54 * (c / inc) * cap = 54 * (c / inc) * cap + 54 * (c / inc) * cap := by
+    rw [show 2 * 54 = 54 + 54 from rfl, Nat.add_mul, Nat.add_mul]
+  exact (Nat.add_le_add previous current).trans shape.ge
+
+/-- On mainnet, at the 8192 ETH cap and a budget of `2^57` Gwei, the floor bound is about
+`1.34 · 10^15` Gwei of weight. -/
+theorem orbitFloorBound_mainnet :
+    orbitFloorBound Preset.mainnet Config.mainnet Preset.mainnet.MAX_EFFECTIVE_BALANCE_PQ.toNat
+      (2 ^ 57) = 1343471846031360 := by
+  have root : (2 ^ 57 : Nat).sqrt = 379625062 := (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+  unfold orbitFloorBound
+  rw [root]
+  decide
 
 /-- Before PQ, the cap on the rewards of a block is within the bounds on the flags and the sync.
 

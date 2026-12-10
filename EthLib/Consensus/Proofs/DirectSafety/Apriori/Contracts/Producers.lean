@@ -96,19 +96,18 @@ theorem funded_le_ceiling_initial {x : ForkedBeaconState preset} {high : Nat}
 private theorem reference_le_ceiling_initial
     (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g) (electra : .pectra ≤ x.fork)
-    (before : x.fork < .pq) :
+    -- Before PQ it holds by `AttestingSetsWellFormed.of_lt`.
+    (sets : AttestingSetsWellFormed x.state) :
     referenceStake x ≤ stakeCeilingAt config x high 0 := by
-  -- Before PQ no attesting set is read: the current members are the active validators.
-  have inRange := AttestingSetsInRange.of_lt before x.state
+  -- Each current member is a registry position, and active at the current epoch.
   have indexable := (run_justified_separated shared genesis).1.registryIndexable
   refine (funding_active_le x (fun i member v found => ?_)
     (shared.pubkeysDistinct genesis)).trans (funded_le_ceiling_initial electra)
   obtain ⟨w, read, listed⟩ :=
-    (mem_getActiveValidatorIndices_of_indexable indexable inRange).mp member
+    (mem_getActiveValidatorIndices_of_indexable indexable sets.inRange).mp member
   rw [read] at found
   cases found
-  exact isActiveValidator_of_isAttestingAtFork
-    (fun pq => absurd pq (Nat.not_le_of_lt before)) read listed
+  exact isActiveValidator_of_isAttestingAtFork sets.active read listed
 theorem floor_le_initial (x : ForkedBeaconState preset) (high t : Nat) :
     stakeFloorAt config x high t ≤ stakeFloorAt config x high 0 := by
   induction t with
@@ -121,7 +120,20 @@ theorem floor_le_ceiling
     (before : x.fork < .pq) (t : Nat) :
     stakeFloorAt config x high t ≤ stakeCeilingAt config x high t :=
   (floor_le_initial x high t).trans ((floor_initial_le_reference x high).trans
-    ((reference_le_ceiling_initial shared genesis electra before).trans
+    ((reference_le_ceiling_initial shared genesis electra (.of_lt before _)).trans
+      (ceilingAt_mono electra high (Nat.zero_le t))))
+/-- `floor_le_ceiling` at every fork, when the seed lookahead keeps the attesting sets well formed.
+
+PQ form, pending review (#14/7576764870). -/
+theorem floor_le_ceiling_of_lookahead
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (shared : Run config checks g x)
+    (genesis : Genesis (config := config) (checks := checks) g) (electra : .pectra ≤ x.fork)
+    (t : Nat) :
+    stakeFloorAt config x high t ≤ stakeCeilingAt config x high t :=
+  (floor_le_initial x high t).trans ((floor_initial_le_reference x high).trans
+    ((reference_le_ceiling_initial shared genesis electra
+      (shared.attestingSetsWellFormed lookahead (.of_lt (by rw [genesis.phase0]; decide) _))).trans
       (ceilingAt_mono electra high (Nat.zero_le t))))
 theorem total_same_epoch {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (_electra : .pectra ≤ x.fork)
@@ -173,7 +185,21 @@ theorem ceiling_unit_of_guard
     (before : x.fork < .pq) (guard : aprioriGuardAt config x high) :
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAt config x high 0 :=
   (increment_le_reference shared genesis aligned guard).trans
-    (reference_le_ceiling_initial shared genesis electra before)
+    (reference_le_ceiling_initial shared genesis electra (.of_lt before _))
+/-- `ceiling_unit_of_guard` at every fork, when the seed lookahead keeps the attesting sets well
+formed.
+
+PQ form, pending review (#14/7576764870). -/
+theorem ceiling_unit_of_guard_of_lookahead
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (shared : Run config checks g x)
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (aligned : MaxEffectiveBalancesAligned preset) (electra : .pectra ≤ x.fork)
+    (guard : aprioriGuardAt config x high) :
+    preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAt config x high 0 :=
+  (increment_le_reference shared genesis aligned guard).trans
+    (reference_le_ceiling_initial shared genesis electra
+      (shared.attestingSetsWellFormed lookahead (.of_lt (by rw [genesis.phase0]; decide) _)))
 def retainedFundingPotential {fork : Fork} (x : ForkedBeaconState preset)
     (s : BeaconState preset fork) (queue : List PendingConsolidation) (cutoff : Epoch) : Nat :=
   ∑ i ∈ Finset.range s.validators.data.size,
@@ -440,6 +466,7 @@ theorem NewCohortCuts.debit_budget_of_penaltyProducer
     simpa only [same] using initial
   have bounds := cohort.slack_penalty_bounds
     (run_justified_separated shared supported.1).1.registryIndexable
+    (shared.attestingSetsInRange (.of_lt (by rw [supported.1.phase0]; decide) _))
     (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt
       (fork_le_of_chainSteps tail.chainSteps) supported.2.2.2.2.1) (by decide))))
     parts events (fun i _ => included i)
@@ -506,6 +533,7 @@ private theorem NewCohortCuts.allocation_of_replay
     simpa only [same] using initial
   have bounds := cohort.slack_penalty_bounds
     (run_justified_separated shared supported.1).1.registryIndexable
+    (shared.attestingSetsInRange (.of_lt (by rw [supported.1.phase0]; decide) _))
     (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt
       (fork_le_of_chainSteps tail.chainSteps) supported.2.2.2.2.1) (by decide))))
     parts events (fun i _ => included i)
