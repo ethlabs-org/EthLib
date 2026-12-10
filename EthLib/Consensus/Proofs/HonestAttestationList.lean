@@ -131,6 +131,12 @@ private theorem Shaped.held {other : BeaconState preset fork} (shaped : Shaped s
   obtain ⟨_, _, _, _, rfl⟩ := shaped
   exact held
 
+/-- A shaped state keeps the attesting sets of the first, so their members stay active. -/
+private theorem Shaped.active {other : BeaconState preset fork} (shaped : Shaped state other)
+    (activeSets : AttestingSetsActive state) : AttestingSetsActive other := by
+  obtain ⟨_, _, _, _, rfl⟩ := shaped
+  exact activeSets
+
 /-- Writing flags of the size of the registry and raising one balance keeps the sizes of flags. -/
 private theorem participationMatches_raise {after : BeaconState preset fork} {current : Bool}
     {updated : EpochParticipation preset fork} {proposer : ValidatorIndex} {reward : Gwei}
@@ -179,6 +185,7 @@ private theorem processAttestation_raise {budget scoreBound : Nat} {checks : Sig
     (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
     (holds : WithinBudget budget scoreBound state)
     (inRange : AttestingSetsInRange state) (held : AttestingSetHeld state (getCurrentEpoch state))
+    (activeSets : AttestingSetsActive state)
     (participation : ParticipationMatches state)
     (fits : preset.baseRewardCeiling < 2 ^ 64)
     (room : budget + state.validators.data.size * (64 * preset.baseRewardCeiling) < 2 ^ 64)
@@ -203,7 +210,7 @@ private theorem processAttestation_raise {budget scoreBound : Nat} {checks : Sig
   obtain ⟨other, otherOk, low, -⟩ := getTotalActiveBalance_exists_ok holds.within
     (Nat.lt_of_le_of_lt holds.effectiveBalanceSum_le (by omega)) inRange held
   have baseLow := UInt64.le_iff_toNat_le.mpr
-    ((UInt64.le_iff_toNat_le.mp low).trans (le_getBaseRewardTotal otherOk totalOk))
+    ((UInt64.le_iff_toNat_le.mp low).trans (le_getBaseRewardTotal activeSets otherOk totalOk))
   have baseOk := getBaseReward_exists_le altair holds increment scaled fits baseLow
   obtain ⟨previousSize, currentSize⟩ := participation altair
   have sized : (if (attestation.data.target.epoch == getCurrentEpoch state) = true then
@@ -239,6 +246,7 @@ private theorem processAttestation_budgetStep {budget scoreBound spent rest : Na
     (holds : WithinBudget (budget + spent * (state.validators.data.size *
       (64 * preset.baseRewardCeiling) / 448)) scoreBound first)
     (inRange : AttestingSetsInRange first) (held : AttestingSetHeld first (getCurrentEpoch first))
+    (activeSets : AttestingSetsActive first)
     (participation : ParticipationMatches first)
     (room : budget + (spent + (rest + 1)) * (state.validators.data.size *
       (64 * preset.baseRewardCeiling) / 448) +
@@ -257,7 +265,7 @@ private theorem processAttestation_budgetStep {budget scoreBound spent rest : Na
     Nat.mul_le_mul_right _ (by omega)
   -- The step writes flags and pays the proposer one share at most, then writes only payments.
   obtain ⟨written, updated, payee, reward, raised, raisedOk, final, sized, rewardLe⟩ :=
-    processAttestation_raise altair increment scaled holds inRange held participation
+    processAttestation_raise altair increment scaled holds inRange held activeSets participation
       (by omega) (by rw [validators]; omega) processed
   rw [validators] at rewardLe
   have shareStep : (spent + 1) *
@@ -296,6 +304,7 @@ private theorem foldlM_processAttestation_of_accepted_from {budget scoreBound : 
     (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
     (positive : 0 < state.validators.data.size)
     (inRange : AttestingSetsInRange state) (held : AttestingSetHeld state (getCurrentEpoch state))
+    (activeSets : AttestingSetsActive state)
     (slots : 0 < preset.SLOTS_PER_EPOCH.toNat)
     (slotsFit : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64) {parentSlot : Slot} {ι : Type}
     (marked : ι → ValidatorIndex → Prop) (isCurrent : ι → Bool)
@@ -332,7 +341,8 @@ private theorem foldlM_processAttestation_of_accepted_from {budget scoreBound : 
     -- The step spends one share of the budget, and the rest of the list runs on its state.
     obtain ⟨-, raisedHolds, raisedParticipation, raisedShape, -⟩ :=
       processAttestation_budgetStep altair increment scaled positive shaped.validators
-        holds (shaped.inRange inRange) (shaped.held held) participation room processed
+        holds (shaped.inRange inRange) (shaped.held held) (shaped.active activeSets) participation
+        room processed
     obtain ⟨after, folded, rest⟩ := ih middle (spent + 1) (raisedShape shaped) raisedHolds
       raisedParticipation
       (processAttestation_paymentRoom slots slotsFit processed paid (shaped.inRange inRange))
@@ -371,6 +381,10 @@ theorem foldlM_processAttestation_honestAttestation {budget scoreBound : Nat}
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
     (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
     (holds : WithinBudget budget scoreBound state)
+    -- From PQ the members of the attesting sets are positions of the registry, and active at
+    -- the epoch of their set; the set of the current epoch is held.
+    (inRange : AttestingSetsInRange state) (held : AttestingSetHeld state (getCurrentEpoch state))
+    (activeSets : AttestingSetsActive state)
     (participation : ParticipationMatches state)
     (paymentRoom : ∀ gloas : .glamsterdam ≤ fork,
       ∀ payment ∈ (state.builderPendingPayments gloas).elements.toList,
@@ -430,7 +444,7 @@ theorem foldlM_processAttestation_honestAttestation {budget scoreBound : Nat}
   --
   -- Each attestation passes on every state like the first, which has spent no budget.
   obtain ⟨after, folded, flagged⟩ := foldlM_processAttestation_of_accepted_from altair
-    increment scaled positive inRange held (by omega) (by omega)
+    increment scaled positive inRange held activeSets (by omega) (by omega)
     (fun (vote : AttestationData × CommitteeIndex) index =>
       getBlockRoot state vote.1.target.epoch = .ok vote.1.target.root ∧
       ∃ committee, getBeaconCommittee state vote.1.slot vote.2 = .ok committee ∧
@@ -520,6 +534,10 @@ theorem foldlM_processAttestation_honestSlotAggregate {budget scoreBound : Nat}
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
     (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
     (holds : WithinBudget budget scoreBound state)
+    -- From PQ the members of the attesting sets are positions of the registry, and active at
+    -- the epoch of their set; the set of the current epoch is held.
+    (inRange : AttestingSetsInRange state) (held : AttestingSetHeld state (getCurrentEpoch state))
+    (activeSets : AttestingSetsActive state)
     (participation : ParticipationMatches state)
     (paymentRoom : ∀ gloas : .glamsterdam ≤ fork,
       ∀ payment ∈ (state.builderPendingPayments gloas).elements.toList,
@@ -581,7 +599,7 @@ theorem foldlM_processAttestation_honestSlotAggregate {budget scoreBound : Nat}
   have fitsRoots := preset.SLOTS_PER_HISTORICAL_ROOT.toNat_lt
   -- Each aggregate passes on every state like the first, which has spent no budget.
   obtain ⟨after, folded, flagged⟩ := foldlM_processAttestation_of_accepted_from altair
-    increment scaled positive inRange held (by omega) (by omega)
+    increment scaled positive inRange held activeSets (by omega) (by omega)
     (fun (data : AttestationData) index =>
       getBlockRoot state data.target.epoch = .ok data.target.root ∧
       ∃ committeeIndex committee,
@@ -641,7 +659,7 @@ theorem foldlM_processAttestation_withinBudget {budget scoreBound : Nat}
       WithinBudget (budget + spent * (state.validators.data.size *
         (64 * preset.baseRewardCeiling) / 448)) scoreBound first →
       AttestingSetsInRange first → AttestingSetHeld first (getCurrentEpoch first) →
-      ParticipationMatches first →
+      AttestingSetsActive first → ParticipationMatches first →
       budget + (spent + attestations.length) * (state.validators.data.size *
         (64 * preset.baseRewardCeiling) / 448) +
           state.validators.data.size * (64 * preset.baseRewardCeiling) < 2 ^ 64 →
@@ -649,22 +667,22 @@ theorem foldlM_processAttestation_withinBudget {budget scoreBound : Nat}
       after.validators = state.validators ∧
         WithinBudget (budget + (spent + attestations.length) * (state.validators.data.size *
           (64 * preset.baseRewardCeiling) / 448)) scoreBound after ∧ ParticipationMatches after
-  | [], after, spent, first, validators, holds, _, _, participation, _, computed => by
+  | [], after, spent, first, validators, holds, _, _, _, participation, _, computed => by
     simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at computed
     subst computed
     simpa using ⟨validators, holds, participation⟩
-  | attestation :: rest, after, spent, first, validators, holds, inRange, held, participation,
-      room, computed => by
+  | attestation :: rest, after, spent, first, validators, holds, inRange, held, activeSets,
+      participation, room, computed => by
     rw [List.foldlM_cons, bind_ok_iff] at computed
     obtain ⟨middle, processed, computed⟩ := computed
     rw [List.length_cons] at room
     -- The step spends one share of the budget, and the rest of the list runs on its state.
     obtain ⟨middleValidators, raisedHolds, raisedParticipation, -, step⟩ :=
       processAttestation_budgetStep altair increment scaled positive validators holds inRange held
-        participation room processed
+        activeSets participation room processed
     have kept := foldlM_processAttestation_withinBudget altair increment scaled
       positive (spent := spent + 1) middleValidators raisedHolds (step.inRange inRange)
-      (step.held held) raisedParticipation
+      (step.held held) (step.active activeSets) raisedParticipation
       (by rw [show spent + 1 + rest.length = spent + (rest.length + 1) by omega]; exact room)
       computed
     rw [show spent + 1 + rest.length = spent + (rest.length + 1) by omega] at kept
@@ -689,6 +707,10 @@ theorem foldlM_processAttestation_collected {budget scoreBound : Nat}
     (signatureBudget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
       preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
     (holds : WithinBudget budget scoreBound state)
+    -- From PQ the members of the attesting sets are positions of the registry, and active at
+    -- the epoch of their set; the set of the current epoch is held.
+    (inRange : AttestingSetsInRange state) (held : AttestingSetHeld state (getCurrentEpoch state))
+    (activeSets : AttestingSetsActive state)
     (participation : ParticipationMatches state)
     (paymentRoom : ∀ payment ∈ (state.builderPendingPayments (by decide)).elements.toList,
       payment.weight.toNat + budget < 2 ^ 64)
@@ -726,7 +748,7 @@ theorem foldlM_processAttestation_collected {budget scoreBound : Nat}
   have fitsRoots := preset.SLOTS_PER_HISTORICAL_ROOT.toNat_lt
   have few := collected.length_le
   obtain ⟨after, folded, flagged⟩ := foldlM_processAttestation_of_accepted_from (by decide)
-    increment scaled positive inRange held (by omega) (by omega)
+    increment scaled positive inRange held activeSets (by omega) (by omega)
     (fun (g : AttestationData × List SingleAttestationPq) index =>
       getBlockRoot state g.1.target.epoch = .ok g.1.target.root ∧
         ∃ m ∈ g.2, m.attesterIndex = index)
