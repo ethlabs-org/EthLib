@@ -1002,7 +1002,7 @@ private theorem ReserveRaised.of_same {f : Fork} {c b : BeaconState preset f}
 
 /-- A raised effective balance is the old one. -/
 theorem ReserveRaised.eq_of_lt {f : Fork} {c b : BeaconState preset f}
-    (raised : ReserveRaised c b) (early : f < .pq) (i : Nat) :
+    (raised : ReserveRaised c b) (_early : f < .pq) (i : Nat) :
     effectiveAt ⟨f, b⟩ i = effectiveAt ⟨f, c⟩ i :=
   (raised.2 i).2
 
@@ -1155,20 +1155,16 @@ theorem balanceDrift_epoch_cut {f : Fork} {s t : BeaconState preset f}
   obtain ⟨before, after, middle, updated, tail⟩ :=
     EpochTrace.cut_after (first := .pendingConsolidations) (last := .effectiveBalances)
       (by decide) rest
-  -- Between the two run the seat pass, which keeps each effective balance and each cap, and the
-  -- builder payments, which keep the validators.
-  have same : SeatPassKept next before := by
-    refine EpochTrace.transport (R := SeatPassKept) SeatPassKept.refl
-      (fun one two => one.trans two) (fun k member a b computed => ?_) middle
+  -- Between the two run the builder payments, which keep the validators.
+  have same : before.validators = next.validators := by
+    refine EpochTrace.transport (R := fun a b : BeaconState preset f => b.validators = a.validators)
+      (fun _ => rfl) (fun one two => two.trans one) (fun k member a b computed => ?_) middle
     have edge := EpochStage.action_cases.mp computed
     cases k
-    case seats => exact seatPassKept_seats edge
-    case payments =>
-      have kept := edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun, nofun⟩
-      exact ⟨by rw [kept.1], kept.2.1, fun i v read => ⟨v, by rw [kept.1]; exact read, rfl, rfl⟩⟩
+    case payments => exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).1
     all_goals exact absurd member (by decide)
   have raised :=
-    (reserveRaised_pendingConsolidations (EpochStage.action_cases.mp step)).of_seatPassKept same
+    (reserveRaised_pendingConsolidations (EpochStage.action_cases.mp step)).of_validators same
   have last := balanceDrift_late tail
   have updated := EpochStage.action_cases.mp updated
   have kept := effectiveKept_beforeConsolidations (List.prefix_refl _) head
@@ -1211,52 +1207,15 @@ theorem balanceDrift_epoch_of_lt {f : Fork} {s t : BeaconState preset f}
   exact ⟨before, after, fun i inside => (raised.eq_of_lt early i).trans (kept i inside), updated,
     validators, balances⟩
 
-/-- From PQ, the state satisfies the invariant, and the validator at a position is not reserve.
+/-- From PQ, the state satisfies the invariant.
 
-Before PQ this always holds. -/
-abbrev OutsideReserve {f : Fork} (s : BeaconState preset f) (i : Nat) : Prop :=
-  ∀ pq : .pq ≤ f, Invariant s ∧ isReserveValidator s pq i.toUInt64 (getCurrentEpoch s) = false
+The ring has no reserve, so no validator is excluded. Before PQ this always holds. -/
+abbrev OutsideReserve {f : Fork} (s : BeaconState preset f) (_i : Nat) : Prop :=
+  ∀ _ : .pq ≤ f, Invariant s
 
 theorem OutsideReserve.of_lt {f : Fork} {s : BeaconState preset f} {i : Nat}
     (early : f < .pq) : OutsideReserve s i :=
   fun pq => absurd pq (Nat.not_le_of_lt early)
-
-/-- From PQ, a reserve validator at the pending consolidations is reserve at the epoch start.
-
-The stages before keep who attests and who is active at the current epoch. -/
-private theorem reserve_of_head {f : Fork} {pq : .pq ≤ f} {s c : BeaconState preset f}
-    (holds : Invariant s)
-    (head : EpochTrace (EpochStage.action config checks)
-      (EpochStage.stagesBefore .pendingConsolidations) s c)
-    (i : ValidatorIndex) (reserve : isReserveValidator c pq i (getCurrentEpoch c) = true) :
-    isReserveValidator s pq i (getCurrentEpoch s) = true := by
-  unfold isReserveValidator at reserve ⊢
-  cases atC : c.validators.data[i.toNat]? with
-  | none => simp [atC] at reserve
-  | some v =>
-    simp only [atC, Bool.and_eq_true, Bool.not_eq_true'] at reserve
-    have slot : c.slot = s.slot := EpochTrace.transport
-      (R := fun a b : BeaconState preset f => b.slot = a.slot) (fun _ => rfl)
-      (fun one two => two.trans one)
-      (fun _ _ _ _ computed => (EpochStage.action_cases.mp computed).slot_eq) head
-    have epoch : getCurrentEpoch c = getCurrentEpoch s := by simp only [getCurrentEpoch, slot]
-    rw [epoch] at reserve
-    -- An active validator exits after the epoch, so the epoch is before the far future.
-    have live : getCurrentEpoch s < FAR_FUTURE_EPOCH := by
-      have exits := reserve.1
-      simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at exits
-      refine UInt64.lt_of_lt_of_le exits.2 (UInt64.le_iff_toNat_le.mpr ?_)
-      have := v.exitEpoch.toNat_lt_size
-      simp only [UInt64.size] at this
-      change _ ≤ 2 ^ 64 - 1
-      omega
-    obtain ⟨-, attesting, active⟩ := EpochTrace.attesting_eq_of_pq (holds.records pq)
-      holds.registryIndexable live ⟨[.pendingConsolidations, .seats, .payments], rfl⟩ head
-    have activeS : isActiveAt s (getCurrentEpoch s) i.toNat = true := by
-      rw [← active]
-      simp [isActiveAt, atC, reserve.1]
-    obtain ⟨u, read, activeU⟩ := isActiveAt_eq_true_iff.mp activeS
-    simp only [read, activeU, Bool.true_and, Bool.not_eq_true', ← attesting, reserve.2]
 
 /-- An epoch keeps the effective balance of a validator outside the reserve until its update.
 
@@ -1267,27 +1226,16 @@ theorem balanceDrift_epoch_outside {f : Fork} {s t : BeaconState preset f}
     ∃ before after, effectiveAt ⟨f, before⟩ i = effectiveAt ⟨f, s⟩ i ∧
       processEffectiveBalanceUpdates before = .ok after ∧
       t.validators = after.validators ∧ t.balances = before.balances := by
-  obtain ⟨c, before, after, head, kept, -, raised, updated, validators, balances, -, -⟩ :=
+  obtain ⟨c, before, after, -, kept, -, raised, updated, validators, balances, -, -⟩ :=
     balanceDrift_epoch_cut ok
-  have quiet : ∀ pq, isReserveValidator c pq i.toUInt64 (getCurrentEpoch c) = false := by
-    intro pq
-    cases reserve : isReserveValidator c pq i.toUInt64 (getCurrentEpoch c)
-    · rfl
-    · have := reserve_of_head (outside pq).1 head _ reserve
-      rw [(outside pq).2] at this
-      cases this
-  exact ⟨before, after, ((raised.2 i).2 quiet).trans (kept i inside), updated, validators,
-    balances⟩
+  exact ⟨before, after, (raised.2 i).2.trans (kept i inside), updated, validators, balances⟩
 
 /-- The caching of a slot keeps a validator outside the reserve. -/
 private theorem OutsideReserve.processSlot {f : Fork} {s c : BeaconState preset f} {i : Nat}
     (cached : processSlot s = .ok c) (outside : OutsideReserve s i) : OutsideReserve c i := by
   intro pq
-  obtain ⟨holds, quiet⟩ := outside pq
-  refine ⟨(frame_processSlot cached).invariant holds fun pq =>
-    (holds.records pq).of_processSlot cached, ?_⟩
-  obtain ⟨w, rfl⟩ := processSlot_ok cached
-  exact quiet
+  have holds := outside pq
+  exact (frame_processSlot cached).invariant holds
 
 /-- The cap of the validator at position `i` of a state, at the state's fork, or 0 without one.
 
@@ -1409,31 +1357,19 @@ private theorem balanceDrift_slot_upper_outside {f : Fork} {s t : BeaconState pr
   · rw [kept]; exact Nat.le_max_left _ _
   · exact funded.trans (Nat.le_max_right _ _)
 
-/-- In a state with the invariant, a validator is outside the reserve or in it. -/
-theorem OutsideReserve.or_reserve {f : Fork} {s : BeaconState preset f} (holds : Invariant s)
-    (i : Nat) :
-    OutsideReserve s i ∨
-      ∃ pq : .pq ≤ f, isReserveValidator s pq i.toUInt64 (getCurrentEpoch s) = true := by
-  by_cases reserve :
-      ∃ pq : .pq ≤ f, isReserveValidator s pq i.toUInt64 (getCurrentEpoch s) = true
-  · exact .inr reserve
-  · refine .inl fun pq => ⟨holds, ?_⟩
-    cases quiet : isReserveValidator s pq i.toUInt64 (getCurrentEpoch s)
-    · rfl
-    · exact absurd ⟨pq, quiet⟩ reserve
+/-- In a state with the invariant, every validator is outside the reserve; the ring has none. -/
+theorem OutsideReserve.of_invariant {f : Fork} {s : BeaconState preset f} (holds : Invariant s)
+    (i : Nat) : OutsideReserve s i :=
+  fun _ => holds
 
 /-- A slot leaves an existing effective balance at most its old value or its new balance.
 
-From PQ the validator may instead be in the reserve at the start of the slot.
-
-There the pending consolidations can raise it. -/
+From PQ the state must satisfy the invariant. -/
 theorem balanceDrift_slot_upper {f : Fork} {s t : BeaconState preset f}
     (ok : advanceSlot config checks s = .ok t) (holds : Invariant s)
     (i : Nat) (inside : i < s.validators.data.size) :
-    effectiveAt ⟨f, t⟩ i ≤ max (effectiveAt ⟨f, s⟩ i) (actualBalanceAt ⟨f, t⟩ i) ∨
-      ∃ pq : .pq ≤ f, isReserveValidator s pq i.toUInt64 (getCurrentEpoch s) = true :=
-  (OutsideReserve.or_reserve holds i).imp
-    (balanceDrift_slot_upper_outside ok i inside) id
+    effectiveAt ⟨f, t⟩ i ≤ max (effectiveAt ⟨f, s⟩ i) (actualBalanceAt ⟨f, t⟩ i) :=
+  balanceDrift_slot_upper_outside ok i inside (.of_invariant holds i)
 
 /-- Before PQ, a slot leaves an effective balance at most its old value or its new balance. -/
 theorem balanceDrift_slot_upper_of_lt {f : Fork} {s t : BeaconState preset f}
@@ -1442,12 +1378,12 @@ theorem balanceDrift_slot_upper_of_lt {f : Fork} {s t : BeaconState preset f}
     effectiveAt ⟨f, t⟩ i ≤ max (effectiveAt ⟨f, s⟩ i) (actualBalanceAt ⟨f, t⟩ i) :=
   balanceDrift_slot_upper_outside ok i inside (.of_lt early)
 
-/-- From PQ, validator `i` is in the reserve at some state of the run, at that state's epoch. -/
+/-- Validator `i` is in the reserve at some state of the run.
+
+The ring has no reserve, so this never holds. -/
 def _root_.EthLib.Consensus.Run.ReserveOn {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (i : Nat) : Prop :=
-  ∃ (m : ForkedBeaconState preset) (pre : Run config checks x m) (post : Run config checks m y)
-    (pq : .pq ≤ m.fork), pre.append post = tail ∧
-      isReserveValidator m.state pq i.toUInt64 (getCurrentEpoch m.state) = true
+    (_tail : Run config checks x y) (_i : Nat) : Prop :=
+  False
 
 /-- Every state of the run keeps validator `i` outside the reserve, as `OutsideReserve` says. -/
 abbrev _root_.EthLib.Consensus.Run.OutsideAll {x y : ForkedBeaconState preset}
@@ -1463,12 +1399,8 @@ theorem _root_.EthLib.Consensus.Run.outsideAll_of_lt {x y : ForkedBeaconState pr
 /-- From the invariant, a run that never has validator `i` in the reserve keeps it outside. -/
 theorem _root_.EthLib.Consensus.Run.outsideAll_of_not {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (holds : Invariant x.state) {i : Nat}
-    (none : ¬ tail.ReserveOn i) : tail.OutsideAll i := by
-  intro m pre post split pq
-  refine ⟨(pre.invariant holds), ?_⟩
-  cases reserve : isReserveValidator m.state pq i.toUInt64 (getCurrentEpoch m.state)
-  · rfl
-  · exact absurd ⟨m, pre, post, pq, split, reserve⟩ none
+    (_none : ¬ tail.ReserveOn i) : tail.OutsideAll i :=
+  fun _ pre _ _ _ => pre.invariant holds
 
 private theorem _root_.EthLib.Consensus.Run.OutsideAll.pre {x m n : ForkedBeaconState preset}
     {pre : Run config checks x m} {step : Step config checks m n} {i : Nat}
