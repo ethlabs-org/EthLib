@@ -187,7 +187,18 @@ The FFG proofs compare two justifying reads of checkpoint epoch `e`. Within one 
 
 Across successful updates, gross admitted stake plus closing credit is at most opening credit plus fresh entry churn in healthy updates plus the effective balance of departures. At [56c37e91b](https://github.com/ethlabs-org/consensus-specs/blob/56c37e91b/specs/_features/pq/beacon-chain.md#new-update_core), a leak banks at most `MAX_EFFECTIVE_BALANCE_PQ`. The upgrade starts with zero credit, and a healthy update keeps zero or less than the balance of a waiting candidate. With protocol-bounded candidate balances, the opening credit of every such window is therefore at most `MAX_EFFECTIVE_BALANCE_PQ`, including during and immediately after a leak.
 
-Equality is possible: two 8,192 ETH departures in a leak bank 8,192 ETH. With 257 ETH of fresh churn and no further departure, the first healthy update can admit 8,449 ETH and leave zero credit. The control supplies candidates and changes finality and the stored attesting set between two `updateCore` calls; it does not execute two full epoch transitions.
+The `EntryCreditControl` fixture keeps validator 4 in the core through a leak.
+At ring spec `30c8fc45e`, `update_core` can refill during a leak only if the core is empty.
+The two 8,192 ETH departures bank 8,192 ETH of credit.
+After recovery the 514 ETH retained validator is the whole attesting set.
+The fixture's consolidation quotient is one, so half of consolidation churn gives 257 ETH.
+With no further departures, the healthy update admits 8,449 ETH and leaves zero credit.
+The control supplies candidates, finality and the stored set for two `updateCore` calls.
+It does not execute full epoch transitions.
+
+**Statement that changes.** `EntryCredit.capped_equality` records the retained core `[4]`
+and the final core `[2, 3, 4]`.
+The credit, admitted balance, fresh churn, and zero closing credit are unchanged.
 
 At 33.7 million ETH of active stake, weighted churn is 1,884,333,333,333 Gwei per epoch: 1,028 ETH of exit churn, one third of 256 ETH of activation churn (rounded down in Gwei), 514 ETH of consolidation churn and 257 ETH of fresh core entry churn.
 The weak subjectivity numerator counts only core stake ([r999](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7587550175); see the core-only justification rule at [613c2731b](https://github.com/ethlabs-org/consensus-specs/commit/613c2731b)).
