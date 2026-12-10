@@ -1641,7 +1641,7 @@ private theorem late_current_receiver_source {anchor : Store preset fork} {Δ ti
     have reserveLe := quorumReserve_le_pinReserve config pulled anc fin
     exact ⟨by omega, clean⟩
   have sourceLower := fun tip source above read =>
-    includedVotes_votingSource_ge reachedK sound anchorSlot positive window (by omega)
+    includedVotes_votingSource_ge reachedK sound anchorRange anchorSlot positive window (by omega)
         seedHeld
       seedStored
       (by rw [targetEpoch]; exact callEpochs.1) (by rw [targetEpoch]; exact callEpochs.2)
