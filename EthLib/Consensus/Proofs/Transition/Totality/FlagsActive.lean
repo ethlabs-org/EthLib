@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.FlagWeight
 public import EthLib.Consensus.Proofs.Transition.Totality.PendingBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.Quiet
 public import EthLib.Consensus.Proofs.Transition.AttestingKept
+public import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 
 /-!
 # Proofs: participation flags are set only at active validators, along a chain
@@ -1162,25 +1163,70 @@ theorem pendingWellFormed_of_chainSteps
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps computed
       exact held.of_processBlock delay blockRun.processedOk
 
+/-- One step of a chain keeps the attesting sets well formed.
+
+Before PQ no set is read, and the upgrade to PQ writes well formed sets.
+
+From PQ each slot and block keeps them. -/
+private theorem ChainStep.attestingSetsWellFormed
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {x y : ForkedBeaconState preset} (step : ChainStep config checks x y)
+    (held : AttestingSetsWellFormed x.state) : AttestingSetsWellFormed y.state := by
+  by_cases late : Fork.pq ≤ y.fork
+  case neg => exact .of_lt (Nat.lt_of_not_le late) _
+  by_cases early : Fork.pq ≤ x.fork
+  · cases step with
+    | slot computed =>
+      -- From PQ no upgrade is due, so the step is one slot.
+      obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
+      obtain rfl := processUpgrades_eq_of_pq (forked := ⟨x.fork, advanced⟩) early upgraded
+      exact held.of_advanceSlot lookahead early advancedOk
+    | block engine signed validateResult computed =>
+      -- A block keeps every set read, the registry, the epoch order and activity.
+      have chain : ChainStep config checks _ _ := .block engine signed validateResult computed
+      obtain ⟨blockRun, same⟩ := applySignedBlock_steps computed
+      have kept : SetsKept _ _ := setsKept_processBlock blockRun.processedOk
+      rw [show blockRun.processed = _ from same.symm] at kept
+      exact held.of_kept lookahead kept chain.registryGrows chain.currentEpoch_le
+        (chain.activeKept_of_pq early)
+  · cases step with
+    | slot computed =>
+      -- The upgrades of the slot cross into PQ through `upgradeToPq`.
+      obtain ⟨advanced, -, upgraded⟩ := bind_ok_iff.mp computed
+      have reached := processUpgrades_induction
+        (property := fun u : ForkedBeaconState preset =>
+          u.fork < .pq ∨ AttestingSetsWellFormed u.state)
+        (fun {pre post} _ stepOk => by
+          by_cases crossed : Fork.pq ≤ post.val.fork
+          · obtain ⟨_, upgraded, -, reached, ok⟩ := upgradeNext_toPq stepOk crossed
+            rw [reached]
+            exact .inr (upgradeToPq_attestingSetsWellFormed ok)
+          · exact .inl (Nat.lt_of_not_le crossed))
+        (forked := ⟨x.fork, advanced⟩) (.inl (Nat.lt_of_not_le early)) upgraded
+      rcases reached with before | wellFormed
+      · exact absurd late (Nat.not_le_of_lt before)
+      · exact wellFormed
+    | block => exact absurd late early
+
 /-- A run of steps of a chain keeps the flags set only at active validators, at every fork.
 
-The pending attestations at its start must be well formed.
+The pending attestations and the attesting sets at its start must be well formed.
 
-From PQ, the members of the attesting sets of every state of the run must be in the registry and
-active at their epochs. Before PQ that holds by `.of_lt`.
+The least inclusion delay must be positive; it is one slot on mainnet and minimal.
 
-The least inclusion delay must be positive; it is one slot on mainnet and minimal. -/
+It needs `MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD`, as on mainnet and minimal. -/
 theorem flagsActive_of_chainSteps (delay : 0 < preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {first last : ForkedBeaconState preset}
     (steps : Relation.ReflTransGen (ChainStep config checks) first last)
     (holds : FlagsActive first.state) (wellFormed : PendingWellFormed first.state)
-    (sets : ∀ s, Relation.ReflTransGen (ChainStep config checks) first s →
-      AttestingSetsInRange s.state ∧ AttestingSetsActive s.state) :
-    FlagsActive last.state := by
-  induction steps with
-  | refl => exact holds
-  | tail before step held =>
-    exact step.flagsActive held (pendingWellFormed_of_chainSteps delay before wellFormed)
-      (sets _ before).1 (sets _ before).2
+    (sets : AttestingSetsWellFormed first.state) : FlagsActive last.state := by
+  have both : FlagsActive last.state ∧ AttestingSetsWellFormed last.state := by
+    induction steps with
+    | refl => exact ⟨holds, sets⟩
+    | tail before step held =>
+      exact ⟨step.flagsActive held.1 (pendingWellFormed_of_chainSteps delay before wellFormed)
+        held.2.inRange held.2.active, step.attestingSetsWellFormed lookahead held.2⟩
+  exact both.1
 
 end EthLib.Consensus
