@@ -48,6 +48,17 @@ noncomputable def referenceGain (x y : ForkedBeaconState preset) : Nat :=
 noncomputable def boundaryStake (y : ForkedBeaconState preset) : Nat :=
   Models.stake (effectiveWeight y.state) (recentRefKeys y.state \ refKeys y.state)
 
+/-- Before PQ the boundary voters are the recent keys that are not active.
+
+Recent keys are unslashed, so leaving the unslashed active keys is leaving the active keys. -/
+theorem boundaryKeys_of_lt {fork : Fork} (s : BeaconState preset fork) (before : fork < .pq) :
+    recentRefKeys s \ refKeys s = recentKeys s \ activeKeys s := by
+  classical
+  rw [recentRefKeys_of_lt s before, refKeys_of_lt s before]
+  ext key
+  simp only [recentKeys, unslashedKeys, Finset.mem_sdiff, Finset.mem_filter]
+  tauto
+
 /-- The combined transfer assigns coefficients two, one and two to loss, gain and boundary stake.
 
 In the bound, twice the drift divided by three weighs loss and gain at four thirds and two thirds.

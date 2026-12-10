@@ -2762,7 +2762,8 @@ theorem _root_.EthLib.Consensus.Run.departure_charge_site {x y : ForkedBeaconSta
 An index whose validator is slashed at the reference or at the later state contributes nothing. -/
 private theorem intervalLoss_reference_indices {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x)
-    (genesis : Genesis (config := config) (checks := checks) g) (before : x.fork < .pq) :
+    (genesis : Genesis (config := config) (checks := checks) g) (before : x.fork < .pq)
+    (late : y.fork < .pq) :
     referenceLoss x y =
       ((getActiveValidatorIndices x.state (getCurrentEpoch x.state)).map fun i =>
         match x.state.validators.data[i.toNat]? with
@@ -2781,7 +2782,10 @@ private theorem intervalLoss_reference_indices {g x y : ForkedBeaconState preset
   have distinct : (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).Nodup := by
     simpa [List.Nodup] using
       (getActiveValidatorIndices_sorted_of_indexable indexable sets.nodup _).imp UInt64.ne_of_lt
-  unfold referenceLoss unslashedKeys
+  unfold referenceLoss
+  -- Before PQ the reference voters are the unslashed active keys.
+  rw [refKeys_of_lt x.state before, recentRefKeys_of_lt y.state late]
+  unfold unslashedKeys
   rw [Finset.filter_filter, Finset.sum_filter, activeKeys,
     keys_sum x.state _ unique (fun i member => by
       obtain ⟨v, found, _⟩ :=
@@ -2834,6 +2838,7 @@ private theorem intervalLoss_recent_supported (y : ForkedBeaconState preset)
 private theorem intervalLoss_sum_bound {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g) (before : x.fork < .pq)
+    (late : y.fork < .pq)
     (events : List (BalanceEvent preset)) (departure : ValidatorIndex → Nat)
     (pointwise : ∀ i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state),
       ∀ v, x.state.validators.data[i.toNat]? = some v →
@@ -2846,7 +2851,7 @@ private theorem intervalLoss_sum_bound {g x y : ForkedBeaconState preset}
     referenceLoss x y ≤
       ((getActiveValidatorIndices x.state (getCurrentEpoch x.state)).map departure).sum +
         lossCorrection x events := by
-  rw [intervalLoss_reference_indices shared genesis before]
+  rw [intervalLoss_reference_indices shared genesis before late]
   unfold lossCorrection
   rw [← List.sum_map_add]
   apply List.sum_le_sum
@@ -2978,6 +2983,7 @@ private theorem intervalLoss_scheduled_sum (x : ForkedBeaconState preset)
 private theorem intervalLoss_sum_departures {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y)
     (genesis : Genesis (config := config) (checks := checks) g) (before : x.fork < .pq)
+    (late : y.fork < .pq)
     (high : Nat) (events : List (BalanceEvent preset))
     (pointwise : ∀ i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state),
       ∀ v, x.state.validators.data[i.toNat]? = some v →
@@ -3003,7 +3009,7 @@ private theorem intervalLoss_sum_departures {g x y : ForkedBeaconState preset}
     | some c => if c.epoch ≤ high + 1 then c.amount else 0
     | none => 0
   have indexable := (shared.invariant genesis.invariant).registryIndexable
-  have bounded := intervalLoss_sum_bound shared genesis before events
+  have bounded := intervalLoss_sum_bound shared genesis before late events
     (fun i => inherited i + charged i) (fun i member v found unslashed => by
       simpa [inherited, found, charged] using pointwise i member v found unslashed)
   rw [List.sum_map_add] at bounded
@@ -4156,7 +4162,7 @@ private theorem intervalLoss_departure_bound {g x y : ForkedBeaconState preset}
       lossCorrection x events := by
   apply intervalLoss_sum_departures shared tail genesis
     (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps)
-      (Nat.lt_trans early (by decide))) high events
+      (Nat.lt_trans early (by decide))) (Nat.lt_trans early (by decide)) high events
   intro i member v found unslashed
   obtain ⟨w, located, key⟩ := validators_getElem?_of_validatorKeys_prefix
       (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps).1 found
@@ -4520,6 +4526,10 @@ private theorem intervalGain_reference_sum {g x y : ForkedBeaconState preset}
     unfold recentKeys
     exact Finset.filter_subset _ _
   unfold referenceGain
+  -- Before PQ the reference voters are the unslashed active keys.
+  rw [refKeys_of_lt x.state (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps)
+      (Nat.lt_trans early (by decide))), recentRefKeys_of_lt y.state (Nat.lt_trans early
+      (by decide))]
   rw [Finset.sum_congr rfl (fun k member => by rw [support k member])]
   refine (Finset.sum_le_sum_of_subset_of_nonneg subset (fun _ _ _ => Nat.zero_le _)).trans
     (Nat.le_of_eq ?_)
@@ -5230,7 +5240,7 @@ It is an inequality over the unslashed recent keys.
 
 A recent key is unslashed now, so by forward persistence it was unslashed at the reference. -/
 private theorem intervalGain_reference_partition {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) :
+    (tail : Run config checks x y) (late : y.fork < .pq) :
     referenceGain x y ≤ gaining x y +
       Models.stake (effectiveWeight y.state) (recentKeys y.state \ activeKeys x.state) := by
   classical
@@ -5245,7 +5255,10 @@ private theorem intervalGain_reference_partition {x y : ForkedBeaconState preset
     apply Finset.disjoint_left.mpr
     intro k first last
     exact (Finset.mem_sdiff.mp last).2 (Finset.mem_inter.mp first).2
+  -- Before PQ the reference voters are the unslashed active keys.
+  have before : x.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) late
   unfold referenceGain
+  rw [refKeys_of_lt x.state before, recentRefKeys_of_lt y.state late]
   conv_lhs => rw [partition, Finset.sum_union disjoint]
   apply Nat.add_le_add
   · unfold gaining
@@ -5607,7 +5620,7 @@ private theorem intervalGain_pre_electra_of_split {g x y : ForkedBeaconState pre
     (newRecent_stake_le_countChurn shared tail genesis twoSlots caps early high endEpoch)
     (joining_before_electra_split shared tail genesis twoSlots caps early).2
   have carry := intervalGain_boundary_scheduled_carry shared genesis caps aligned before
-  refine (intervalGain_reference_partition tail).trans ?_
+  refine (intervalGain_reference_partition tail (Nat.lt_trans early (by decide))).trans ?_
   unfold activationWindow
   simp only [before, ↓reduceIte]
   split <;> omega
