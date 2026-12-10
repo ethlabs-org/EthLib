@@ -7204,6 +7204,144 @@ theorem CapStep.processUpgrades {s t : ForkedBeaconState preset} (caps : CapOrde
     (ok : processUpgrades config checks s = .ok t) : CapStep config s.state t.state :=
   (CapStep.upgrades caps registered ok).1.toCapStep
 
+/-- An unslashed validator that has exited and is withdrawable keeps both, up to the epochs. -/
+private def RetiredClean {f h : Fork} (s : BeaconState preset f) (t : BeaconState preset h) :
+    Prop :=
+  (∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
+    ∃ w, t.validators.data[i]? = some w) ∧
+  ∀ (i : Nat) (v w : Validator), s.validators.data[i]? = some v →
+    t.validators.data[i]? = some w → v.exitEpoch ≤ getCurrentEpoch s → v.slashed = false →
+    v.withdrawableEpoch ≤ getCurrentEpoch s →
+    w.slashed = false ∧ w.exitEpoch ≤ getCurrentEpoch t ∧ w.withdrawableEpoch ≤ getCurrentEpoch t
+
+private theorem RetiredClean.of {f h : Fork} {s : BeaconState preset f}
+    {t : BeaconState preset h} (step : CapStep config s t)
+    (delay : .pq ≤ h → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
+    RetiredClean s t := by
+  refine ⟨fun i v found => ?_, fun i v w before after exited clean withdrawn => ?_⟩
+  · obtain ⟨w, read, -⟩ := step.monotone i v found
+    exact ⟨w, read⟩
+  · obtain ⟨flag, exit, withdrawal⟩ :=
+      step.retired delay i v w before after exited clean withdrawn
+    exact ⟨flag, exit ▸ UInt64.le_trans exited step.forward,
+      withdrawal ▸ UInt64.le_trans withdrawn step.forward⟩
+
+private theorem RetiredClean.trans {f h k : Fork} {s : BeaconState preset f}
+    {t : BeaconState preset h} {u : BeaconState preset k}
+    (one : RetiredClean s t) (two : RetiredClean t u) : RetiredClean s u := by
+  refine ⟨fun i v found => ?_, fun i v z before after exited clean withdrawn => ?_⟩
+  · obtain ⟨w, read⟩ := one.1 i v found
+    exact two.1 i w read
+  · obtain ⟨w, middle⟩ := one.1 i v before
+    obtain ⟨flag, exit, withdrawal⟩ := one.2 i v w before middle exited clean withdrawn
+    exact two.2 i w z middle after exit flag withdrawal
+
+/-- The PQ upgrade keeps it with no premise.
+
+The merge keeps the slashing flag.
+
+A source's two epochs become the upgrade epoch, the current one. -/
+private theorem RetiredClean.upgradeToPq {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    (slot : post.slot = pre.slot) : RetiredClean pre post := by
+  obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
+  have keeps := mergeCap_merge (Q := False) False.elim mergedOk
+  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
+  have mergedEpoch := mergeConsolidationRegistrations_epoch mergedOk
+  have epochEq : getCurrentEpoch post = getCurrentEpoch pre := by
+    rw [getCurrentEpoch, getCurrentEpoch, slot]
+  refine ⟨fun i v found => ?_, fun i v w before after exited clean withdrawn => ?_⟩
+  · obtain ⟨m, read, -⟩ := keeps.2 i v found
+    have inside : i < post.validators.data.size := size ▸ (Array.getElem?_eq_some_iff.mp read).1
+    exact ⟨_, Array.getElem?_eq_getElem inside⟩
+  · obtain ⟨m, read, keep⟩ := keeps.2 i v before
+    obtain ⟨inMerged, readEq⟩ := Array.getElem?_eq_some_iff.mp read
+    have inside : i < post.validators.data.size := size ▸ inMerged
+    have stepped := spec i inMerged inside
+    rw [readEq, mergedEpoch] at stepped
+    rw [Array.getElem?_eq_getElem inside, Option.some.injEq] at after
+    rw [after] at stepped
+    obtain ⟨slashed, _, _, _, _, _, retired⟩ := upgradePqValidator_epochs stepped
+    -- Through the merge the two epochs stay, or become the current epoch.
+    have bounds : m.exitEpoch ≤ getCurrentEpoch pre ∧
+        m.withdrawableEpoch ≤ getCurrentEpoch pre := by
+      rcases keep.2.2.1 with ⟨exit, withdrawal⟩ | ⟨-, exit, withdrawal⟩
+      · exact ⟨exit ▸ exited, withdrawal ▸ withdrawn⟩
+      · exact ⟨exit ▸ UInt64.le_refl _, withdrawal ▸ UInt64.le_refl _⟩
+    obtain ⟨exit, withdrawal⟩ := retired bounds.1 bounds.2
+    rw [epochEq]
+    exact ⟨slashed.trans (keep.1.trans clean), exit ▸ bounds.1, withdrawal ▸ bounds.2⟩
+
+private theorem RetiredClean.upgrade {s : ForkedBeaconState preset}
+    {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
+    (caps : CapOrder preset) (ok : upgradeNext config checks s = .ok t)
+    (delay : .pq ≤ t.val.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
+    RetiredClean s.state t.val.state := by
+  have frame := upgradeFrame_upgradeNext ok
+  by_cases pq : t.val.fork = .pq
+  · obtain ⟨fork, state⟩ := s
+    cases fork <;>
+      simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
+        throwThe, MonadExceptOf.throw, reduceCtorEq] at ok
+    all_goals obtain ⟨_, upgraded, rfl⟩ := ok
+    all_goals try (simp at pq; done)
+    exact RetiredClean.upgradeToPq upgraded frame.slot
+  · exact .of (CapStep.upgrade caps (fun reached => absurd reached pq) ok
+      (fun reached => absurd reached pq)).1 delay
+
+private theorem RetiredClean.upgrades {s t : ForkedBeaconState preset} (caps : CapOrder preset)
+    (delay : .pq ≤ t.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (ok : processUpgrades config checks s = .ok t) : RetiredClean s.state t.state := by
+  fun_induction processUpgrades config checks s generalizing t with
+  | case1 s due ih =>
+    obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
+    have reaches : next.val.fork ≤ t.fork := processUpgrades_fork_le (forked := next.val) rest
+    exact (RetiredClean.upgrade caps nextOk fun pq => delay (Nat.le_trans pq reaches)).trans
+      (ih next delay rest)
+  | case2 s notDue =>
+    cases ok
+    exact .of (CapStep.refl (config := config) _) delay
+
+private theorem RetiredClean.run {s t : ForkedBeaconState preset}
+    (run : Run config checks s t) (caps : CapOrder preset)
+    (delay : .pq ≤ t.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
+    RetiredClean s.state t.state := by
+  induction run with
+  | nil => exact .of (CapStep.refl (config := config) _) delay
+  | snoc pre step ih =>
+    have later := step.chainStep.fork_le
+    refine (ih fun pq => delay (Nat.le_trans pq later)).trans ?_
+    cases step with
+    | block engine signed due ok =>
+      obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+      exact .of (CapStep.processBlock caps blockRun.processedOk) delay
+    | slot ok =>
+      obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
+      have reaches := processUpgrades_fork_le (forked := ⟨_, advanced⟩) upgrades
+      exact (RetiredClean.of (CapStep.advanceSlot slotOk) fun pq =>
+          delay (Nat.le_trans pq reaches)).trans (RetiredClean.upgrades caps delay upgrades)
+
+/-- Along any run from any start, an unslashed validator that has exited and is withdrawable
+stays unslashed.
+
+Its two epochs stay at most the current epoch.
+
+The PQ merge keeps the flag and sets a merged source's two epochs to the upgrade epoch.
+
+So this needs no registration premise (r821).
+
+From PQ the withdrawal delay must be positive. -/
+theorem CapStep.run_retired_unslashed {s t : ForkedBeaconState preset}
+    (run : Run config checks s t) (caps : CapOrder preset)
+    (delay : .pq ≤ t.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (i : Nat) (v w : Validator) (before : s.state.validators.data[i]? = some v)
+    (after : t.state.validators.data[i]? = some w)
+    (exited : v.exitEpoch ≤ getCurrentEpoch s.state) (clean : v.slashed = false)
+    (withdrawn : v.withdrawableEpoch ≤ getCurrentEpoch s.state) :
+    w.slashed = false ∧ w.exitEpoch ≤ getCurrentEpoch t.state ∧
+      w.withdrawableEpoch ≤ getCurrentEpoch t.state :=
+  (RetiredClean.run run caps delay).2 i v w before after exited clean withdrawn
+
 end Internal
 
 end EthLib.Consensus

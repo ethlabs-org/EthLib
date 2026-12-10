@@ -54,7 +54,8 @@ theorem Run.heze_compounding_balance_le {g : ForkedBeaconState preset}
     (compound : hasCompoundingWithdrawalCredential v = true) :
     v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
   -- Genesis caps each balance, so it is within its bound; before PQ the bound is the cap.
-  have bound := (Internal.CapStep.run run caps).1.capped
+  have bound :=
+    (Internal.CapStep.run_of_lt_pq run caps (show Fork.hegota < .pq by decide)).1.capped
     (fun u member => UInt64.le_trans (genesis.effectiveBalance_capped u member)
       (withdrawalMaxEffectiveBalance_le_capBoundAt u)) v mem
   rw [capBoundAt_of_lt_pq (show Fork.hegota < .pq by decide)] at bound
@@ -74,7 +75,8 @@ theorem Run.registeredValidator_afterSlot {g : ForkedBeaconState preset}
       v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
   obtain ⟨v, found, stays, compound⟩ := advanceSlot_registeredEligible (by decide) slot
     (run.registeredEligible genesis (Nat.le_refl _) (show Fork.hegota < .pq by decide)) r mem
-  have kept := (Internal.CapStep.run run caps).1.trans (Internal.CapStep.slot slot).1
+  have kept := (Internal.CapStep.run_of_lt_pq run caps (show Fork.hegota < .pq by decide)).1.trans
+    (Internal.CapStep.slot slot).1
   have bound := kept.capped
     (fun u member => UInt64.le_trans (genesis.effectiveBalance_capped u member)
       (withdrawalMaxEffectiveBalance_le_capBoundAt u)) v (Array.mem_of_getElem? found)
