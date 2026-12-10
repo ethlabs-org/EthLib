@@ -238,7 +238,10 @@ private theorem funding_block_deposit {fork : Fork} {s t : BeaconState preset fo
     exact funding_registration (fundingSources s ++ extra) siteMatched added
   have notElectra : ¬ .pectra ≤ fork := Nat.not_le_of_lt early
   simp only [notElectra, ↓reduceIte]
-  rcases applyPendingDeposit_cases applied with rfl | ⟨index, raised⟩ | ⟨_, added⟩
+  -- Before Electra no PQ arm applies: a new key registers its validator and nothing else.
+  have before : fork < .pq := Nat.lt_of_lt_of_le early (by decide)
+  rcases applyPendingDeposit_cases_of_lt_pq before applied with rfl | ⟨index, raised⟩ |
+    ⟨-, added⟩
   · exact Nat.le_add_right _ _
   · have registry := increaseBalance_validators raised
     exact funding_block_kept (.increaseBalance raised) (congrArg (·.data.size) registry)
