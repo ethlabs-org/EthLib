@@ -204,6 +204,19 @@ theorem writeUpgradeAttestingSet_exists_ok {post : BeaconState preset .pq} {epoc
   simp only [setOk, writeCircular, ring, ↓reduceDIte, bind, Except.bind, pure, Except.pure]
   exact ⟨_, rfl⟩
 
+/-- The upgrade's write of the empty set of the epoch before it (spec 48c8fb1c7) succeeds, and
+keeps the slot and the registry. -/
+theorem writeUpgradePreviousSet_exists_ok {post : BeaconState preset .pq}
+    (ring : preset.ATTESTING_SET_EPOCHS ≠ 0) :
+    ∃ mid, writeUpgradePreviousSet post = .ok mid ∧ mid.slot = post.slot ∧
+      mid.validators = post.validators := by
+  unfold writeUpgradePreviousSet
+  dsimp only
+  split
+  · simp only [writeCircular_of_ne_zero _ _ _ ring, bind, Except.bind, pure, Except.pure]
+    exact ⟨_, rfl, rfl, rfl⟩
+  · exact ⟨_, rfl, rfl, rfl⟩
+
 /-- The upgrade writes the attesting sets of its epoch and the next.
 
 The seed of the next epoch needs room for that epoch plus the history of mixes. -/
@@ -216,18 +229,20 @@ theorem upgradeAttestingSets_exists_ok {post : BeaconState preset .pq}
     ∃ written, upgradeAttestingSets config post = .ok written := by
   have nextFits : (getCurrentEpoch post).toNat + (1 : UInt64).toNat < 2 ^ 64 := by
     simp only [UInt64.toNat_one]; omega
+  obtain ⟨mid, midOk, -, midValidators⟩ := writeUpgradePreviousSet_exists_ok (post := post) ring
   obtain ⟨first, firstOk⟩ := writeUpgradeAttestingSet_exists_ok (config := config)
-    (post := post) (epoch := getCurrentEpoch post) (by omega) lookahead few fits ring
+    (post := mid) (epoch := getCurrentEpoch post) (by omega) lookahead
+    (by rw [midValidators]; exact few) fits ring
   have frame := writeUpgradeAttestingSet_frame firstOk
   have next : (getCurrentEpoch post + 1).toNat = (getCurrentEpoch post).toNat + 1 := by
     have := Uint64.toNat_add_of_lt nextFits
     simpa using this
   obtain ⟨second, secondOk⟩ := writeUpgradeAttestingSet_exists_ok (config := config)
     (post := first) (epoch := getCurrentEpoch post + 1) (by rw [next]; exact nextRoom) lookahead
-    (by rw [frame]; exact few) fits ring
+    (by rw [frame, midValidators]; exact few) fits ring
   refine ⟨second, ?_⟩
   unfold upgradeAttestingSets
-  simp only [liftArith, Uint64.addChecked_of_lt nextFits, Except.mapError, bind, Except.bind,
-    List.foldlM_cons, firstOk, secondOk, List.foldlM_nil, pure, Except.pure]
+  simp only [midOk, liftArith, Uint64.addChecked_of_lt nextFits, Except.mapError, bind,
+    Except.bind, List.foldlM_cons, firstOk, secondOk, List.foldlM_nil, pure, Except.pure]
 
 end EthLib.Consensus
