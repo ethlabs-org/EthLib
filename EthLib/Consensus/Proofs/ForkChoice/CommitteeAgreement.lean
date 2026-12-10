@@ -249,148 +249,6 @@ theorem Store.ForwardReachableWith.committeesKept_of_voteOrigin {checks : Signat
   · exact run.committees_count (by omega) (le_activityFixedEpoch maxLookahead (by omega))
       headInRing fun pq => apart pq (by omega) (headRecent pq).2.2
 
-/-- The shuffling source of a slot agrees with the checkpoint state of the slot's epoch on the
-committees of that epoch, and on their count per slot.
-
-From PQ the fast confirmation rule reads the committees of a slot in its shuffling source: the
-state of the head's ancestor at the slot, processed to the start of the epoch when it is older.
-The checkpoint must be the head's checkpoint at that epoch.
-
-When the ancestor is at or after the start, the checkpoint state runs to its state within the epoch,
-which keeps the ring slot of the epoch (`RingApart`). Otherwise the ancestor is the checkpoint
-block, and the source is the checkpoint state itself.
-
-Both replays use `.bls`, so successful runs from the same state to the same slot return the same
-state. With different checks, pending-deposit processing can differ. -/
-theorem Store.ForwardReachableWith.committeesKept_of_slotShufflingSource
-    -- The anchor block is not after its state.
-    (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
-    -- The store runs every handler with the real signature checks, which the rule runs.
-    (reached : Store.ForwardReachableWith config .bls anchorState anchorBlock store)
-    (window : RingWindow preset)
-    (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    -- The ring of mixes is longer than the minimum lookahead plus one epoch.
-    (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 1 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    {head : Root} {slot : Slot} {checkpoint : Checkpoint}
-    {checkpointState shuffled : BeaconState preset fork}
-    -- The checkpoint is the head's checkpoint at the epoch of the slot.
-    (target : store.getCheckpointBlock head checkpoint.epoch = .ok checkpoint.root)
-    (inEpoch : computeEpochAtSlot preset slot = checkpoint.epoch)
-    (checkpointFound : store.checkpointStates[checkpoint]? = some checkpointState)
-    (sourceOk : store.SlotShufflingSource config head slot shuffled) :
-    CommitteesKept checkpoint.epoch checkpointState shuffled ∧
-      getCommitteeCountPerSlot shuffled checkpoint.epoch =
-        getCommitteeCountPerSlot checkpointState checkpoint.epoch := by
-  have reachable := reached.reachable
-  obtain ⟨ancestor, source, ancestorOk, stateOk, cases⟩ := sourceOk
-  have sourceFound := Store.blockState_ok_iff.mp stateOk
-  simp only [Store.getCheckpointBlock, bind_ok_iff, mapError_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at target
-  obtain ⟨start, startOk, node, walk, rooted⟩ := target
-  rw [inEpoch] at cases
-  -- Epochs against the start of the epoch, which is at or before the slot.
-  obtain ⟨-, startValue⟩ := computeStartSlotAtEpoch_ok_iff.mp startOk
-  have epochValue : checkpoint.epoch.toNat = slot.toNat / preset.SLOTS_PER_EPOCH.toNat := by
-    rw [← inEpoch, computeEpochAtSlot, UInt64.toNat_div]
-  have startLe : start ≤ slot := by
-    rw [UInt64.le_iff_toNat_le, startValue, epochValue]
-    exact Nat.div_mul_le_self _ _
-  have epochGe : ∀ s : BeaconState preset fork, start ≤ s.slot →
-      checkpoint.epoch.toNat ≤ (getCurrentEpoch s).toNat := by
-    intro s le
-    rw [UInt64.le_iff_toNat_le, startValue] at le
-    rw [getCurrentEpoch_toNat]
-    rcases Nat.eq_zero_or_pos preset.SLOTS_PER_EPOCH.toNat with zero | positive
-    · rw [epochValue, zero, Nat.div_zero]
-      exact Nat.zero_le _
-    · exact (Nat.le_div_iff_mul_le positive).mpr le
-  have epochLt : ∀ s : BeaconState preset fork, s.slot < start →
-      (getCurrentEpoch s).toNat < checkpoint.epoch.toNat := by
-    intro s lt
-    rw [UInt64.lt_iff_toNat_lt, startValue] at lt
-    rw [getCurrentEpoch_toNat]
-    rcases Nat.eq_zero_or_pos preset.SLOTS_PER_EPOCH.toNat with zero | positive
-    · rw [zero, Nat.mul_zero] at lt
-      exact absurd lt (Nat.not_lt_zero _)
-    · exact (Nat.div_lt_iff_lt_mul positive).mpr lt
-  -- The head's ancestor at the start is the ancestor's own ancestor there.
-  rw [Store.getAncestor_trans startLe ancestorOk] at walk
-  obtain ⟨block, found, blockLe⟩ := Store.getAncestor_le ancestorOk
-  -- The checkpoint state is at or after the epoch of the checkpoint.
-  have checkpointGe := reached.epoch_le_of_checkpointState checkpointFound inEpoch.symm
-  rw [inEpoch] at checkpointGe
-  by_cases low : start ≤ block.slot
-  · obtain ⟨kept, keptFound, isAnchor, notAnchor⟩ := reachable.blockStatesFromParents found
-    rw [sourceFound, Option.some.injEq] at keptFound
-    subst kept
-    -- The source is at or after the start, so it is not behind and is read as it is.
-    have sourceGe := epochGe source (UInt64.le_trans low (reachable.slot_le_of_blockState
-      anchorSlot found sourceFound))
-    obtain ⟨-, same⟩ | ⟨behind, -⟩ := cases
-    swap
-    · exact absurd behind (by rw [UInt64.lt_iff_toNat_lt]; omega)
-    subst shuffled
-    by_cases anchor : block = anchorBlock
-    · -- The anchor block is the first block, so it is the checkpoint block, with its own state.
-      subst anchor
-      obtain ⟨targetBlock, targetFound, targetLe⟩ := Store.getAncestor_le walk
-      have atStart : block.slot ≤ start :=
-        UInt64.le_trans (reachable.anchorSlot_le anchorSlot targetFound) targetLe
-      rw [Store.getAncestor_of_le found atStart, Except.ok.injEq] at walk
-      subst walk
-      obtain ⟨base, start', baseFound, startOk', fromBlock⟩ :=
-        reached.checkpointStatesFromBlocks checkpointFound
-      rw [startOk, Except.ok.injEq] at startOk'
-      subst startOk'
-      rw [← rooted, sourceFound, Option.some.injEq] at baseFound
-      subst baseFound
-      rcases fromBlock with ⟨-, rfl⟩ | ⟨below, -⟩
-      · exact ⟨CommitteesKept.refl _ _, rfl⟩
-      · rw [isAnchor rfl] at below
-        exact absurd (UInt64.le_trans low anchorSlot) (UInt64.not_le.mpr below)
-    -- Otherwise the source is at the slot of the block, inside the epoch.
-    obtain ⟨_, _, _, _, -, message, -, transition⟩ := notAnchor anchor
-    have sourceAt : source.slot = block.slot := by
-      rw [(stateTransition_slot transition).2, message]
-    have sourceLe : (getCurrentEpoch source).toNat ≤ checkpoint.epoch.toNat := by
-      rw [getCurrentEpoch_toNat, epochValue, sourceAt]
-      exact Nat.div_le_div_right (UInt64.le_iff_toNat_le.mp blockLe)
-    -- The ancestor's checkpoint at the epoch is the head's, so the checkpoint state runs to it.
-    obtain ⟨other, otherWalk, otherRooted⟩ := Store.getAncestor_ok_of_status .pending walk
-    have checkpointOf : store.getCheckpointBlock ancestor.root checkpoint.epoch =
-        .ok checkpoint.root := by
-      simp only [Store.getCheckpointBlock, bind_ok_iff, mapError_ok_iff, pure, Except.pure,
-        Except.ok.injEq]
-      exact ⟨start, startOk, other, otherWalk, otherRooted.trans rooted⟩
-    have run := reached.runKept_of_checkpointState anchorSlot checkpointOf found startOk low
-      checkpointFound sourceFound
-    exact run.committees_count (by omega) (le_activityFixedEpoch maxLookahead (by omega))
-      (by omega) fun _ => RingApart.of_window window.1 window.2 (by omega) (by omega)
-  · -- The ancestor is before the start, so it is the checkpoint block.
-    have below := UInt64.not_le.mp low
-    rw [Store.getAncestor_of_le found (UInt64.le_of_lt below), Except.ok.injEq] at walk
-    subst walk
-    obtain ⟨base, start', baseFound, startOk', fromBlock⟩ :=
-      reached.checkpointStatesFromBlocks checkpointFound
-    rw [startOk, Except.ok.injEq] at startOk'
-    subst startOk'
-    rw [← rooted, sourceFound, Option.some.injEq] at baseFound
-    subst baseFound
-    rcases fromBlock with ⟨baseLe, rfl⟩ | ⟨baseBelow, checks', same, slotsOk⟩
-    · -- The source is at or after the start: it is the checkpoint state, read as it is.
-      obtain ⟨-, rfl⟩ | ⟨behind, -⟩ := cases
-      · exact ⟨CommitteesKept.refl _ _, rfl⟩
-      · exact absurd (epochGe _ baseLe) (by rw [UInt64.lt_iff_toNat_lt] at behind; omega)
-    · -- The source is before the start: both process its slots to the start with one setting.
-      subst same
-      obtain ⟨notBehind, -⟩ | ⟨-, start'', startOk'', processed⟩ := cases
-      · exact absurd (epochLt _ baseBelow) (by rw [UInt64.lt_iff_toNat_lt] at notBehind; omega)
-      · rw [startOk, Except.ok.injEq] at startOk''
-        subst startOk''
-        rw [slotsOk, Except.ok.injEq] at processed
-        subst processed
-        exact ⟨CommitteesKept.refl _ _, rfl⟩
-
 /-- The shuffling source of a slot agrees with the lookahead of the slot's checkpoint block.
 
 The lookahead is the checkpoint block's state, processed to the start of the slot's epoch.
@@ -552,6 +410,48 @@ theorem Store.ForwardReachableWith.committeesKept_of_slotShufflingSource_of_look
         rw [slotsOk, Except.ok.injEq] at processed
         subst processed
         exact ⟨CommitteesKept.refl _ _, rfl⟩
+
+/-- The shuffling source of a slot agrees with the cached checkpoint state of the slot's epoch.
+
+It agrees on the committees of that epoch, and on their count per slot.
+
+From PQ the fast confirmation rule reads the committees of a slot in its shuffling source.
+
+That is the state of the head's ancestor at the slot, processed to the epoch's start when older.
+
+The checkpoint must be the head's checkpoint at that epoch.
+
+A cached checkpoint state is the lookahead of its block's state, run with `.bls`.
+
+So this follows from `committeesKept_of_slotShufflingSource_of_lookahead`. -/
+theorem Store.ForwardReachableWith.committeesKept_of_slotShufflingSource
+    -- The anchor block is not after its state.
+    (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
+    -- The store runs every handler with the real signature checks, which the rule runs.
+    (reached : Store.ForwardReachableWith config .bls anchorState anchorBlock store)
+    (window : RingWindow preset)
+    (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- The ring of mixes is longer than the minimum lookahead plus one epoch.
+    (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 1 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    {head : Root} {slot : Slot} {checkpoint : Checkpoint}
+    {checkpointState shuffled : BeaconState preset fork}
+    -- The checkpoint is the head's checkpoint at the epoch of the slot.
+    (target : store.getCheckpointBlock head checkpoint.epoch = .ok checkpoint.root)
+    (inEpoch : computeEpochAtSlot preset slot = checkpoint.epoch)
+    (checkpointFound : store.checkpointStates[checkpoint]? = some checkpointState)
+    (sourceOk : store.SlotShufflingSource config head slot shuffled) :
+    CommitteesKept checkpoint.epoch checkpointState shuffled ∧
+      getCommitteeCountPerSlot shuffled checkpoint.epoch =
+        getCommitteeCountPerSlot checkpointState checkpoint.epoch := by
+  -- The cached checkpoint state is the lookahead of its block's state, run with `.bls`.
+  obtain ⟨base, start, baseFound, startOk, fromBlock⟩ :=
+    reached.checkpointStatesFromBlocks checkpointFound
+  have cached : lookaheadState config .bls base start = .ok checkpointState := by
+    rcases fromBlock with ⟨le, rfl⟩ | ⟨below, checks', rfl, slotsOk⟩
+    · simp [lookaheadState, UInt64.not_lt.mpr le, pure, Except.pure]
+    · simp [lookaheadState, below, slotsOk, Except.mapError]
+  exact reached.committeesKept_of_slotShufflingSource_of_lookahead anchorSlot window maxLookahead
+    ring target inEpoch baseFound startOk cached sourceOk
 
 /-- The start of the epoch of a slot is at or before the slot. -/
 private theorem start_le_of_computeStartSlotAtEpoch {slot start : Slot}
