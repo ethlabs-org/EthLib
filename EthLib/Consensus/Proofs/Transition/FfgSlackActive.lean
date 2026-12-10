@@ -146,7 +146,8 @@ theorem SlackStepHypotheses.of_activeSetAt
     · rw [same]
       exact UInt64.le_refl _
   have activeEq : activeSetAt last.state epoch.toNat =
-      (getActiveValidatorIndices forked.state epoch).toFinset := by
+      (justificationVoters forked.state epoch).toFinset := by
+    simp only [justificationVoters, (show ¬ .pq ≤ forked.fork from Nat.not_le_of_lt forkedEarly), ↓reduceDIte]
     rw [activeSetAt_toNat, kept.getActiveValidatorIndices_eq below forkedEarly beforePq]
   refine ⟨activeEq, ⟨forked, after, reach, step, moved, boundary, rest, current, root, rootOk,
     rfl, rfl⟩, ?_⟩
@@ -167,6 +168,7 @@ theorem SlackStepHypotheses.of_activeSetAt
     omega
   rw [next, activeSetAt_toNat _ (getCurrentEpoch forked.state),
     kept.getActiveValidatorIndices_eq (UInt64.le_refl _) forkedEarly beforePq]
+  simp only [justificationVoters, (show ¬ .pq ≤ forked.fork from Nat.not_le_of_lt forkedEarly), ↓reduceDIte]
   exact Finset.inter_subset_right
 
 /-- The active sets, the balances and the votes of a run meet the hypotheses of each of its steps.
@@ -203,7 +205,7 @@ theorem SlackStepBounds.of_toChainRoot {first last : ForkedBeaconState preset}
       (forked.state.slot + 1) % preset.SLOTS_PER_EPOCH = 0 →
       3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
         2 * stake (fun index => balanceAt forked.state index.toNat)
-          (getActiveValidatorIndices forked.state (getCurrentEpoch forked.state)).toFinset)
+          (justificationVoters forked.state (getCurrentEpoch forked.state)).toFinset)
     (forked after : ForkedBeaconState preset)
     (reach : Relation.ReflTransGen (ChainStep config checks) first forked)
     (step : ChainStep config checks forked after)
@@ -298,7 +300,7 @@ theorem slackJustifiedCheckpoints_chainRoot_of_chainSteps
       (forked.state.slot + 1) % preset.SLOTS_PER_EPOCH = 0 →
       3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
         2 * stake (fun index => balanceAt forked.state index.toNat)
-          (getActiveValidatorIndices forked.state (getCurrentEpoch forked.state)).toFinset) :
+          (justificationVoters forked.state (getCurrentEpoch forked.state)).toFinset) :
     SlackJustifiedCheckpoints (fun c => activeSetAt last.state c.epoch)
       (fun c => activeSetAt last.state (c.epoch + 1))
       (justifyingBalances config checks (toChainRoot config checks ⟨fork, state⟩)
@@ -354,7 +356,7 @@ noncomputable def justifyingSet (config : Config) (checks : SignatureChecks) (bl
     Finset ValidatorIndex :=
   allValidatorIndices.filter fun index => ∃ forked current,
     JustifyingAt config checks block first last c forked current ∧
-      index ∈ getActiveValidatorIndices forked.state
+      index ∈ justificationVoters forked.state
         (if current then getCurrentEpoch forked.state else getPreviousEpoch forked.state)
 
 open Classical in
@@ -365,7 +367,7 @@ noncomputable def justifyingNextSet (config : Config) (checks : SignatureChecks)
     Finset ValidatorIndex :=
   allValidatorIndices.filter fun index => ∀ forked current,
     JustifyingAt config checks block first last c forked current →
-      index ∈ getActiveValidatorIndices forked.state
+      index ∈ justificationVoters forked.state
         ((if current then getCurrentEpoch forked.state else getPreviousEpoch forked.state) + 1)
 
 /-- The justifying steps of one checkpoint read one set at its epoch.
@@ -378,9 +380,9 @@ def JustifyingSetsAgree (config : Config) (checks : SignatureChecks) (block : Ro
   ∀ c one current₁ two current₂,
     JustifyingAt config checks block first last c one current₁ →
     JustifyingAt config checks block first last c two current₂ →
-    (getActiveValidatorIndices one.state
+    (justificationVoters one.state
         (if current₁ then getCurrentEpoch one.state else getPreviousEpoch one.state)).toFinset =
-      (getActiveValidatorIndices two.state
+      (justificationVoters two.state
         (if current₂ then getCurrentEpoch two.state else getPreviousEpoch two.state)).toFinset
 
 omit [Preorder β] in
@@ -390,7 +392,7 @@ theorem JustifyingSetsAgree.of_beforePq {first last : ForkedBeaconState preset}
   -- Each justifying step reads the set of the last state at the epoch of the checkpoint.
   have reads : ∀ c forked current,
       JustifyingAt config checks block first last c forked current →
-      (getActiveValidatorIndices forked.state (if current then getCurrentEpoch forked.state
+      (justificationVoters forked.state (if current then getCurrentEpoch forked.state
           else getPreviousEpoch forked.state)).toFinset = activeSetAt last.state c.epoch := by
     rintro c forked current ⟨after, root, -, step, -, -, rest, -, rfl⟩
     have afterEarly : after.fork < .pq :=
@@ -408,6 +410,7 @@ theorem JustifyingSetsAgree.of_beforePq {first last : ForkedBeaconState preset}
       · simp only [Bool.false_eq_true, ↓reduceIte, UInt64.le_iff_toNat_le, previous]
         omega
       · exact UInt64.le_refl _
+    simp only [justificationVoters, (show ¬ .pq ≤ forked.fork from Nat.not_le_of_lt forkedEarly), ↓reduceDIte]
     rw [activeSetAt_toNat, kept.getActiveValidatorIndices_eq below forkedEarly beforePq]
   intro c one current₁ two current₂ first' second'
   rw [reads c one current₁ first', reads c two current₂ second']
@@ -442,9 +445,9 @@ def JustifyingSetsAgreeOn (block : Root → β) {first last : ForkedBeaconState 
     (tail : Run config checks first last) : Prop :=
   ∀ c one current₁ two current₂,
     JustifyingAtOn block tail c one current₁ → JustifyingAtOn block tail c two current₂ →
-    (getActiveValidatorIndices one.state
+    (justificationVoters one.state
         (if current₁ then getCurrentEpoch one.state else getPreviousEpoch one.state)).toFinset =
-      (getActiveValidatorIndices two.state
+      (justificationVoters two.state
         (if current₂ then getCurrentEpoch two.state else getPreviousEpoch two.state)).toFinset
 
 omit [Preorder β] in
@@ -582,9 +585,9 @@ private theorem justifyingAtOn_agree_of_pq {block : Root → β}
     (atOne : JustifyingAtOn block tail c one current₁)
     (atTwo : JustifyingAtOn block tail c two current₂)
     (ordered : Relation.ReflTransGen (ChainStep config checks) one two) :
-    (getActiveValidatorIndices one.state
+    (justificationVoters one.state
         (if current₁ then getCurrentEpoch one.state else getPreviousEpoch one.state)).toFinset =
-      (getActiveValidatorIndices two.state
+      (justificationVoters two.state
         (if current₂ then getCurrentEpoch two.state else getPreviousEpoch two.state)).toFinset := by
   obtain ⟨_, _, rootOne, -, -, -, -, sameOne⟩ := atOne
   obtain ⟨_, stepTwo, rootTwo, -, moves, ends, -, sameTwo⟩ := atTwo
@@ -611,18 +614,16 @@ private theorem justifyingAtOn_agree_of_pq {block : Root → β}
     rw [e₁Eq]; cases current₁ <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega
   have above : (getCurrentEpoch t).toNat ≤ e₂.toNat + 1 := by
     rw [e₂Eq]; cases current₂ <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega
-  have fixed : e₁ ≤ activityFixedEpoch s :=
-    UInt64.le_trans (UInt64.le_iff_toNat_le.mpr below) (getCurrentEpoch_le_activityFixedEpoch s)
-  have kept : getActiveValidatorIndices t e₁ = getActiveValidatorIndices s e₁ := by
+  have kept : justificationVoters t e₁ = justificationVoters s e₁ := by
+    simp only [justificationVoters, (show Fork.pq ≤ .pq by decide), ↓reduceDIte]
     by_cases eq : getCurrentEpoch t = getCurrentEpoch s
-    · exact (run.activeIndices_of_sameEpoch eq fixed).1
+    · rw [(run.sameEpoch eq).1.getAttestingSet_eq (by decide) e₁]
     have lt := UInt64.lt_iff_toNat_lt.mp (UInt64.lt_of_le_of_ne run.later (Ne.symm eq))
     have prev : getPreviousEpoch t = e₁ := UInt64.toNat_inj.mp (by omega)
     have later : getCurrentEpoch t ≠ GENESIS_EPOCH := by intro h; rw [h] at lt; change _ < 0 at lt; omega
     obtain ⟨set, read⟩ := previousHeld_of_boundary stepTwo moves ends later
     rw [prev] at read
-    exact (getActiveValidatorIndices_eq_of_getAttestingSet (by decide) (read.trans
-      (read_before_chain ordered (UInt64.le_iff_toNat_le.mpr below) read).symm)).1
+    rw [read, read_before_chain ordered (UInt64.le_iff_toNat_le.mpr below) read]
   rw [← same, kept]
 
 omit [Preorder β] in
@@ -660,9 +661,9 @@ def JustifyingSetsAgreeOnAt (block : Root → β) {first last : ForkedBeaconStat
     (tail : Run config checks first last) (e : ℕ) : Prop :=
   ∀ c one current₁ two current₂, c.epoch = e →
     JustifyingAtOn block tail c one current₁ → JustifyingAtOn block tail c two current₂ →
-    (getActiveValidatorIndices one.state
+    (justificationVoters one.state
         (if current₁ then getCurrentEpoch one.state else getPreviousEpoch one.state)).toFinset =
-      (getActiveValidatorIndices two.state
+      (justificationVoters two.state
         (if current₂ then getCurrentEpoch two.state else getPreviousEpoch two.state)).toFinset
 
 omit [Preorder β] in
@@ -694,9 +695,9 @@ private theorem justifyingAtOn_agree_of_beforePq {block : Root → β}
     (atTwo : JustifyingAtOn block tail c two current₂)
     (ordered : Relation.ReflTransGen (ChainStep config checks) one two)
     (early : two.fork < .pq) :
-    (getActiveValidatorIndices one.state
+    (justificationVoters one.state
         (if current₁ then getCurrentEpoch one.state else getPreviousEpoch one.state)).toFinset =
-      (getActiveValidatorIndices two.state
+      (justificationVoters two.state
         (if current₂ then getCurrentEpoch two.state else getPreviousEpoch two.state)).toFinset := by
   have boundsOne := atOne.epoch_bounds
   obtain ⟨_, _, _, -, -, -, -, sameOne⟩ := atOne
@@ -712,6 +713,7 @@ private theorem justifyingAtOn_agree_of_beforePq {block : Root → β}
     refine UInt64.le_trans (UInt64.le_iff_toNat_le.mpr ?_)
       (getCurrentEpoch_le_activityFixedEpoch _)
     cases current₁ <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega
+  simp only [justificationVoters, (show ¬ .pq ≤ one.fork from Nat.not_le_of_lt oneEarly), (show ¬ .pq ≤ two.fork from Nat.not_le_of_lt early), ↓reduceDIte]
   rw [← same, kept.getActiveValidatorIndices_eq below oneEarly early]
 
 omit [Preorder β] in
@@ -745,9 +747,9 @@ theorem JustifyingSetsAgreeOnAt.of_ne_upgrade {block : Root → β}
   have key : ∀ c one current₁ two current₂, c.epoch = e →
       JustifyingAtOn block tail c one current₁ → JustifyingAtOn block tail c two current₂ →
       Relation.ReflTransGen (ChainStep config checks) one two →
-      (getActiveValidatorIndices one.state
+      (justificationVoters one.state
           (if current₁ then getCurrentEpoch one.state else getPreviousEpoch one.state)).toFinset =
-        (getActiveValidatorIndices two.state
+        (justificationVoters two.state
           (if current₂ then getCurrentEpoch two.state
             else getPreviousEpoch two.state)).toFinset := by
     intro c one current₁ two current₂ epoch atOne atTwo ordered
@@ -795,7 +797,7 @@ theorem SlackStepHypotheses.of_justifyingSet
       current := ⟨after, root, reach, step, moved, boundary, rest, rootOk, rfl⟩
   -- The validator set of the checkpoint is the set that this step reads.
   have setEq : justifyingSet config checks block first last ⟨block root, epoch.toNat⟩ =
-      (getActiveValidatorIndices forked.state epoch).toFinset := by
+      (justificationVoters forked.state epoch).toFinset := by
     ext index
     simp only [justifyingSet, Finset.mem_filter, mem_allValidatorIndices, true_and,
       List.mem_toFinset]
@@ -888,7 +890,7 @@ noncomputable def justifyingSetOn (block : Root → β) {first last : ForkedBeac
     Finset ValidatorIndex :=
   allValidatorIndices.filter fun index => ∃ forked current,
     JustifyingAtOn block tail c forked current ∧
-      index ∈ getActiveValidatorIndices forked.state
+      index ∈ justificationVoters forked.state
         (if current then getCurrentEpoch forked.state else getPreviousEpoch forked.state)
 
 open Classical in
@@ -900,7 +902,7 @@ noncomputable def justifyingNextSetOn (block : Root → β) {first last : Forked
     Finset ValidatorIndex :=
   allValidatorIndices.filter fun index => ∀ forked current,
     JustifyingAtOn block tail c forked current →
-      index ∈ getActiveValidatorIndices forked.state
+      index ∈ justificationVoters forked.state
         ((if current then getCurrentEpoch forked.state else getPreviousEpoch forked.state) + 1)
 
 /-- A run whose every step meets its hypotheses is a chain of slack steps. -/
@@ -941,7 +943,7 @@ theorem SlackStepHypotheses.of_justifyingSetOn {block : Root → β}
     ⟨after, step, root, contained, moved, boundary, rootOk, rfl⟩
   -- The validator set of the checkpoint is the set that this step reads.
   have setEq : justifyingSetOn block tail ⟨block root, epoch.toNat⟩ =
-      (getActiveValidatorIndices forked.state epoch).toFinset := by
+      (justificationVoters forked.state epoch).toFinset := by
     ext index
     simp only [justifyingSetOn, Finset.mem_filter, mem_allValidatorIndices, true_and,
       List.mem_toFinset]

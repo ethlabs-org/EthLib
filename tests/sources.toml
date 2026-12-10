@@ -55,6 +55,14 @@ directories = ["tests/consensus/pq"]
 commit = "a8b0e5ed63eca81e03eada2e77130bee3a79f6e1"
 directories = ["tests/consensus/pq"]
 
+[repositories."ethlabs-org/consensus-specs (PQ ring wire layout tests)"]
+commit = "a8195ff421d1863dfcca8119d5cde6001b366ace"
+directories = ["tests/consensus/pq"]
+
+[repositories."ethlabs-org/consensus-specs (PQ ring envelope signature tests)"]
+commit = "5e16bff5669d2a7f5118782ff291d9a867cdb801"
+directories = ["tests/consensus/pq"]
+
 [repositories."ethereum/beacon-APIs"]
 commit = "2178c8426a92d514d179a8c5ef7e00e948da3a50"
 directories = ["tests/consensus/beacon_api"]

@@ -146,7 +146,8 @@ The first step ends an epoch, and the second step ends the next one.
 
 Between them the current justified checkpoint and the bits of justification stay as they are.
 
-In each step, honest validators with two thirds of the active stake count for the target.
+Each step needs honest target votes from two thirds of its own epoch's voter stake.
+That stake is the current core at PQ and the current active set before PQ.
 
 Justification must run in the first step, after the first two epochs.
 

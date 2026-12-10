@@ -48,9 +48,20 @@ At PQ, [`process_justification_and_finalization`](https://github.com/ethlabs-org
 The denominator is the current core balance.
 A nonempty orbit can separate this from the balance of the whole current attesting set: one 32 ETH core member and one 32 ETH orbit member give 32 ETH and 64 ETH respectively.
 
-At that same spec revision, r999 and r1008 give the following readings of the FFG theorems.
+When the justified epoch `J` precedes the fork epoch `F`, [`get_fork_choice_indices`](https://github.com/ethlabs-org/consensus-specs/blob/77470ef41/specs/_features/pq/fork-choice.md#new-get_fork_choice_indices) returns only the current core, even for an on-time state.
+An orbit-only committee member with 32 ETH adds 32 ETH to the active committee stake and zero to its fork-choice weight in that window.
+PQ fast confirmation assumes a Byzantine fraction of core stake among past participants, whether or not justification has reached the fork (r1014).
+A bound on the full set does not suffice: 32 ETH of Byzantine core and 96 ETH of honest orbit give a 25% Byzantine share of the full set and a 100% share of the core.
+This example separates the premises; it is not a counterexample to fast confirmation.
+The core-share form closes the `J < F` gap in the assumptions of TargetCount and ConfirmedCalls.
+Only full fork-choice coverage requires justification to have caught up.
+
+At `613c2731b`, r999 and r1008 give the following readings of the FFG theorems.
+The two-thirds and one-third indicators compare support to current core balance at PQ and total active balance before PQ (r1011c).
+The one-third indicator still accepts an unrealized justified target without a balance read.
 Accountable safety at PQ concerns one third of the core stake less churn.
-Orbit votes cannot justify a checkpoint.
+Orbit-only votes contribute no target stake.
+The balance floor still supplies one increment when the counted target stake is zero.
 Before PQ, each of these sets is still the active set.
 
 - `justificationTargetIndices_member` keeps the underlying target vote and its epoch's core membership.
@@ -64,6 +75,21 @@ Before PQ, each of these sets is still the active set.
 - `processJustificationAndFinalization_justifies` and `advanceSlot_justifies` require each included voter to belong to the target epoch's core at PQ, even when that epoch is the previous one.
 - `EnoughStake` and the terminal floor use `justificationKeys`, the keys of the current core at PQ and the current active set before PQ.
 - `quorum_count` and `view_quorum_count` compare the counted keys against that same denominator. The order of realized justified checkpoints does not depend on which voters justify them.
+
+The slack-link readers use the same voter sets (r1008c, spec `613c2731b`).
+With a 32 ETH core and a 64 ETH orbit, the core alone passes its 64 ETH doubled threshold, but misses the 192 ETH doubled whole-set threshold.
+The orbit alone has two thirds of the whole stake, yet its counted target balance is only the 1 ETH floor.
+
+- `TargetSetsMatch` and `LinkWithChurn.slackLink` match the target set to its own core and measure missing voters against the current core.
+- `processJustificationAndFinalization_slackJustifiedCheckpoints` and `advanceSlot_slackJustifiedCheckpoints` compare the current core stake with the increment floor.
+- `processJustificationAndFinalization_slackBits` and `advanceSlot_slackBits` carry that comparison into finality.
+- `SlackStepBounds`, `SlackStepBounds.of_toChainRoot`, `slackJustifiedCheckpoints_chainRoot_of_chainSteps` and `slackFinalized_chainRoot_of_chainSteps` state the size test on voters eligible at the step's fork.
+- `SlackStepHypotheses.of_activeSetAt` and `JustifyingSetsAgree.of_beforePq` keep using the active set on runs that end before PQ.
+- `justifyingAtOn_agree_of_pq` compares the cores from the same ring read; `justifyingAtOn_agree_of_beforePq` compares active sets.
+- `JustifyingSetsAgreeOnAt.of_ne_upgrade` combines those cases away from the upgrade boundary.
+- `SlackStepHypotheses.of_justifyingSet` and `SlackStepHypotheses.of_justifyingSetOn` require each member of the second set to be a voter at target epoch + 1 at every relevant justifying read.
+  For a current target, the target voters already belong to the current voter set.
+  For a previous target, target epoch + 1 is the current epoch.
 
 At PQ, [`compute_weak_subjectivity_period`](https://github.com/ethlabs-org/consensus-specs/blob/613c2731b/specs/_features/pq/weak-subjectivity.md#modified-compute_weak_subjectivity_period) uses the current core balance in the numerator (r999).
 The exit and consolidation churn limits still read the whole attesting set.
@@ -81,7 +107,14 @@ Across successful updates, gross admitted stake plus closing credit is at most o
 
 Equality is possible: two 8,192 ETH departures in a leak bank 8,192 ETH. With 257 ETH of fresh churn and no further departure, the first healthy update can admit 8,449 ETH and leave zero credit. The control supplies candidates and changes finality and the stored attesting set between two `updateCore` calls; it does not execute two full epoch transitions.
 
-At 33.7 million ETH in the attesting set, exit churn contributes 1,028 ETH at weight 1, activation contributes one third of 256 ETH (rounded down in Gwei), consolidation contributes 514 ETH and fresh core entry contributes 257 ETH. The formula returns **1,150 epochs (5.11 days)**. The cap gives the same opening allowance for all such windows. The formula and the accounting bound do not establish safety for arbitrary finalized views.
+At 33.7 million ETH of active stake, weighted churn is 1,884,333,333,333 Gwei per epoch: 1,028 ETH of exit churn, one third of 256 ETH of activation churn (rounded down in Gwei), 514 ETH of consolidation churn and 257 ETH of fresh core entry churn.
+The weak subjectivity numerator counts only core stake ([r999](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7587550175); see the core-only justification rule at [613c2731b](https://github.com/ethlabs-org/consensus-specs/commit/613c2731b)).
+The period is **1,150 epochs** if the whole 33.7 million ETH sits in the core, leaving the orbit empty.
+With 16,777,216 ETH in the orbit, the core holds 16,922,784 ETH and the same churn gives **705 epochs**.
+Neither calculation establishes safety for arbitrary finalized views.
+
+Core ranking reads the epoch seed and subtracts each ranked validator's effective balance from `MAX_EFFECTIVE_BALANCE_PQ` with checked arithmetic (`get_core_rank`, a8b0e5ed6).
+A registry index alone guarantees neither read succeeds.
 
 ### What the library mirrors
 
@@ -930,6 +963,15 @@ These revisions are not a single passing build.
 
 ### Upgrade, lookahead and registration
 
+- **The upstream `pq` branch lags the validator PQ registration rule.**
+  The [ring Heze spec (`5e16bff56`)](https://github.com/ethlabs-org/consensus-specs/blob/5e16bff56/specs/heze/beacon-chain.md#new-process_validator_pq_registration_request) accepts both execution credential prefixes, `0x01` and `0x02`.
+  As settled in pq-cl (`f7568d5`), this matches consensus-specs master after [#5975 (`bfc0d92d6`)](https://github.com/ethereum/consensus-specs/commit/bfc0d92d6).
+  `processValidatorPqRegistrationRequest` follows that rule through `hasExecutionWithdrawalCredential`.
+  Upstream consensus-specs `pq` last merged master at [`2465d6cdb`](https://github.com/ethereum/consensus-specs/commit/2465d6cdb), the parent of `bfc0d92d6`.
+  Its [`901d0903e`](https://github.com/ethereum/consensus-specs/commit/901d0903e) changes only `pq/fork.md` and leaves the older credential check in the Heze spec.
+  Upstream EthLib [`b1e2ef8f7`](https://github.com/ethereum/EthLib/commit/b1e2ef8f7) ([#5566](https://github.com/ethereum/EthLib/issues/5566)) follows that stale text and requires `0x02`.
+  The EIP-8483 edit to include `0x01` is drafted and has yet to be posted.
+  Our counterparts to `processValidatorPqRegistrationRequest_cases`, `ValidatorPqRegistrationFrom`, `ValidatorPqRefreshReady`, `_handoff` and `_registrations_ok` follow the `0x01`-accepting rule.
 - `upgradeNext_validators_of_electra`: full validator-array equality after every successful upgrade starting at Electra or later is valid only outside Heze to PQ.
   For example, the upgrade at epoch 10 lowers the assigned exit 14 of an unregistered validator to 10 (control `upgrade_lowers_assigned_exit`, `review/pq-departure-queue/Controls.lean:35`).
   The checked PQ replacements are `computeValidators_spec`, `upgradePqValidator_eq` and `computeValidators_kept`: length and indices survive, the four roles determine the epochs, and pubkey, credentials, effective balance and slashing flag are unchanged.
@@ -1813,6 +1855,7 @@ This is an assumption, not a proof, like the honest XMSS votes above.
 - **Key:** the verifier reads the key of the proposer's first registration in `validator_pq_registrations`.
   An honest validator registers its own XMSS public key (EIP-8483, proof of possession at leaf 0).
   The PQ upgrade copies the Heze registrations unchanged (`upgradeToPq`, `validatorPqRegistrations := pre…`), so a key registered before the upgrade is the key that the state the upgrade produces reads.
+  The `HezeKeyControl` review fixture ranks both cores at upgrade epoch 10 with balances of 8192 and 32 ETH; the same validator carries different keys on its two branches.
   With no matching registration the lookup returns zero.
   The premise requires verification under the returned key; interpreting it as an honest signature assumes the first match contains the proposer's own key.
 - **Leaf:** `leanXmssVerify` rejects leaves below `XMSS_RESERVED_LEAVES`.
@@ -3639,6 +3682,13 @@ Subscriptions produce one zero per subscription index, so two indices give `[0, 
 
 `validateSingleAttestationPq_eq`, `_eq_accept` and `_ignored` no longer assume a successful subnet calculation.
 The PQ validator compares the message's topic with subnet zero directly.
+
+### PQ checks attester slashing ranges before signatures
+
+Ring spec `eff870613` checks both index ranges and finds a slashable validator before validating either indexed attestation.
+`validateAttesterSlashing_eq` gives that order at PQ and keeps the pre-PQ order.
+Its `_eq_accept` and `_ignored` readers keep their statements.
+See the [r1006 form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7589327603).
 
 ## The orbit v2 control reads the 144-bit wire
 

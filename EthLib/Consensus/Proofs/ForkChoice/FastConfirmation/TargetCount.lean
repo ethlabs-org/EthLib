@@ -39,7 +39,7 @@ private theorem getCurrentTargetScore_eq_sum
     (targetOk : store.getCurrentTarget config head = .ok target)
     (scoreOk : store.getCurrentTargetScore config head = .ok score) :
     ∃ counted : List ValidatorIndex,
-      (getActiveValidatorIndices state (getCurrentEpoch state)).filterM
+      (justificationVoters state (getCurrentEpoch state)).filterM
         (fun index => return !(← validatorAt state index).slashed) =
           (Except.ok counted : Except ForkChoiceError (List ValidatorIndex)) ∧
       score.toNat = (counted.map fun index =>
@@ -55,7 +55,13 @@ private theorem getCurrentTargetScore_eq_sum
   cases Except.ok.inj tOk
   cases Except.ok.inj sOk
   -- The checked read returns the plain active indices.
-  rw [getActiveValidatorIndicesChecked_ok (mapError_ok_iff.mp activeOk)] at countedOk
+  have listed : active = justificationVoters state (getCurrentEpoch state) := by
+    by_cases pq : .pq ≤ fork
+    · cases read : getAttestingSet state pq (getCurrentEpoch state) <;>
+        simp_all [justificationVoters, Except.mapError, Functor.map, Except.map]
+    · simp only [pq, ↓reduceDIte, mapError_ok_iff] at activeOk
+      simpa [justificationVoters, pq] using getActiveValidatorIndicesChecked_ok activeOk
+  rw [listed] at countedOk
   refine ⟨counted, countedOk, toNat_eq_of_sumGwei summed ?_⟩
   intro index member computed valueOk
   cases latest : store.latestMessages[index]? with
@@ -82,12 +88,12 @@ private theorem getCurrentTargetScore_eq_stake
     {head : Root} {state : BeaconState preset fork} {target : Checkpoint} {score total : Gwei}
     (stateOk : store.getPulledUpHeadState config head = .ok state)
     (targetOk : store.getCurrentTarget config head = .ok target)
-    (totalOk : getTotalActiveBalance state = .ok total)
+    (totalOk : (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total)
     (scoreOk : store.getCurrentTargetScore config head = .ok score)
     -- From PQ no attesting set of the state repeats a member.
     (unique : AttestingSetsNodup state) :
     ∃ counted : List ValidatorIndex,
-      (getActiveValidatorIndices state (getCurrentEpoch state)).filterM
+      (justificationVoters state (getCurrentEpoch state)).filterM
         (fun index => return !(← validatorAt state index).slashed) =
           (Except.ok counted : Except ForkChoiceError (List ValidatorIndex)) ∧
       counted.Nodup ∧
@@ -98,13 +104,17 @@ private theorem getCurrentTargetScore_eq_stake
             (store.getCheckpointForBlock message.root
               (getLatestMessageEpoch preset message)).toOption = some target)) = true) := by
   obtain ⟨counted, countedOk, summed⟩ := getCurrentTargetScore_eq_sum stateOk targetOk scoreOk
-  simp only [getTotalActiveBalance, bind_ok_iff] at totalOk
-  obtain ⟨active, activeOk, _⟩ := totalOk
-  -- The active indices are sorted, so without duplicates, and a filter keeps that.
-  have distinct : (getActiveValidatorIndices state (getCurrentEpoch state)).Nodup := by
-    have sorted := sorted_of_getActiveValidatorIndicesChecked_ok unique activeOk
-    rw [getActiveValidatorIndicesChecked_ok activeOk] at sorted
-    exact sorted.imp UInt64.ne_of_lt
+  have distinct : (justificationVoters state (getCurrentEpoch state)).Nodup := by
+    by_cases pq : .pq ≤ fork
+    · simp only [pq, ↓reduceDIte, getTotalCoreBalance, bind_ok_iff] at totalOk
+      obtain ⟨set, read, -⟩ := totalOk
+      have all := (List.mergeSort_perm _ _).nodup_iff.mp (unique pq _ set read)
+      simpa [justificationVoters, pq, read] using (List.nodup_append.mp all).1
+    · simp only [pq, ↓reduceDIte, getTotalActiveBalance, bind_ok_iff] at totalOk
+      obtain ⟨_, activeOk, -⟩ := totalOk
+      have sorted := sorted_of_getActiveValidatorIndicesChecked_ok unique activeOk
+      rw [getActiveValidatorIndicesChecked_ok activeOk] at sorted
+      simpa [justificationVoters, pq, List.Nodup] using sorted.imp UInt64.ne_of_lt
   have keptDistinct := (sublist_of_filterM_ok countedOk).nodup distinct
   refine ⟨counted, countedOk, keptDistinct, ?_⟩
   rw [stake, Finset.sum_filter, List.sum_toFinset _ keptDistinct, summed]
@@ -116,6 +126,20 @@ private theorem getCurrentTargetScore_eq_stake
   | some message =>
     by_cases equiv : index ∈ store.equivocatingIndices <;> simp [equiv]
 
+/-- PQ counts only the current core members of the committees before the current slot. -/
+def ffgPastMembers (state : BeaconState preset fork) (participants : Std.TreeSet ValidatorIndex) :
+    Finset ValidatorIndex :=
+  if .pq ≤ fork then participants.toList.toFinset.filter (· ∈ justificationVoters state (getCurrentEpoch state))
+  else activeMembers state participants
+
+/-- Both balance sums in the PQ discount count each member exactly once. -/
+private theorem sumEffective_eq_stake {state : BeaconState preset fork} {indices : List ValidatorIndex}
+    {weight : Gwei} (unique : indices.Nodup)
+    (read : sumGwei indices (fun i => return (← validatorAt state i).effectiveBalance) = .ok weight) :
+    weight.toNat = stake (fun i => balanceAt state i.toNat) indices.toFinset := by
+  rw [stake, List.sum_toFinset _ unique]
+  exact toNat_eq_of_sumGwei read fun _ _ _ ok => toNat_eq_balanceAt_of_effectiveBalance ok
+
 /-- A successful target-support count is the discounted score plus the remaining honest share.
 
 The count reads the total balance, and the weight of the committees so far, as it does so.
@@ -124,32 +148,60 @@ private theorem computeHonestFfgSupportForCurrentTarget_eq
     {head : Root} {state : BeaconState preset fork} {slot : Slot} {support : Gwei}
     (stateOk : store.getPulledUpHeadState config head = .ok state)
     (slotOk : store.getCurrentSlot config = .ok slot)
+    (sameEpoch : getCurrentEpoch state = computeEpochAtSlot preset slot)
+    {first : Slot} {participants : Std.TreeSet ValidatorIndex}
+    (startOk : computeStartSlotAtEpoch preset (computeEpochAtSlot preset slot) = .ok first)
+    (window : Models.Network.pastFfgParticipants store config head first slot = .ok participants)
     (supportOk : store.computeHonestFfgSupportForCurrentTarget config head = .ok support) :
-    ∃ total soFar epochStart lastSlot score adversary,
-      getTotalActiveBalance state = .ok total ∧
-      computeStartSlotAtEpoch preset (computeEpochAtSlot preset slot) = .ok epochStart ∧
-      subChecked slot 1 = .ok lastSlot ∧
-      store.computeCommitteeWeightBetweenSlots config head state epochStart lastSlot = .ok soFar ∧
+    ∃ total soFar score adversary,
+      (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total ∧
       store.getCurrentTargetScore config head = .ok score ∧
-      store.computeAdversarialWeight config head state epochStart lastSlot = .ok adversary ∧
+      (if .pq ≤ fork then
+        soFar.toNat = stake (fun v => balanceAt state v.toNat) (ffgPastMembers state participants) ∧
+        adversary.toNat = soFar.toNat / 100 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat -
+          stake (fun v => balanceAt state v.toNat) ((ffgPastMembers state participants).filter (· ∈ store.equivocatingIndices))
+      else ∃ last, subChecked slot 1 = .ok last ∧
+        store.computeCommitteeWeightBetweenSlots config head state first last = .ok soFar ∧
+        store.computeAdversarialWeight config head state first last = .ok adversary) ∧
       support.toNat = score.toNat - adversary.toNat +
         (total.toNat - soFar.toNat) / 100 *
           (100 - config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat) := by
   simp only [computeHonestFfgSupportForCurrentTarget, slotOk, stateOk,
     mapError_ok_iff, bind_ok_iff] at supportOk
-  obtain ⟨s, sOk, st, stOk, t, tOk, score, scoreOk, first, firstOk, last, lastOk',
-    weight, weightOk, remaining, remainingOk, share, shareOk, future, futureOk,
+  obtain ⟨s, sOk, st, stOk, t, tOk, score, scoreOk, epochStart, firstOk, ⟨weight, ad⟩,
+    pairOk, remaining, remainingOk, share, shareOk, future, futureOk,
     adversary, adversaryOk, sumOk⟩ := supportOk
   cases Except.ok.inj sOk
   cases Except.ok.inj stOk
+  obtain rfl := Except.ok.inj (startOk.symm.trans firstOk)
   have remainingNat := (subChecked_ok_iff.mp remainingOk).2
   have shareNat := (subChecked_ok_iff.mp shareOk).2
   have futureNat := (mulChecked_ok_iff.mp futureOk).2
   have sumNat := (addChecked_ok_iff.mp sumOk).2
-  refine ⟨t, weight, first, last, score, adversary, tOk, firstOk, lastOk', weightOk, scoreOk,
-    adversaryOk, ?_⟩
-  simpa only [toNat_saturatingSub, futureNat, UInt64.toNat_div, remainingNat, shareNat,
-    UInt64.toNat_ofNat] using sumNat
+  refine ⟨t, weight, score, adversary, tOk, scoreOk, ?_, ?_⟩
+  · by_cases pq : .pq ≤ fork
+    · by_cases started : first < slot <;>
+        simp only [Models.Network.pastFfgParticipants, pq, started, ↓reduceIte] at window <;>
+        simp only [pq, ↓reduceDIte, started, ↓reduceIte, bind_ok_iff, mapError_ok_iff] at pairOk <;>
+        obtain ⟨set, read, voters, votersOk, _, weightOk, pairEq⟩ := pairOk <;>
+        have votersEq := Except.ok.inj (votersOk.symm.trans window) <;> subst voters <;>
+        simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at pairEq <;>
+        obtain ⟨rfl, rfl⟩ := pairEq
+      all_goals
+        simp only [bind_ok_iff, mapError_ok_iff, Except.ok.injEq] at adversaryOk
+        obtain ⟨equiv, equivOk, cap, capOk, rfl⟩ := adversaryOk
+        have nd := participants.distinct_toList.imp Std.ReflCmp.ne_of_cmp_ne_eq
+        have w := sumEffective_eq_stake (nd.filter _) weightOk
+        have eq := sumEffective_eq_stake ((nd.filter _).filter _) equivOk
+        simp [pq, ffgPastMembers, justificationVoters, sameEpoch, read, List.toFinset_filter,
+          toNat_saturatingSub, (mulChecked_ok_iff.mp capOk).2, UInt64.toNat_div, w, eq]
+        simp only [Finset.filter_filter, and_comm]
+    · simp only [pq, ↓reduceDIte, mapError_ok_iff, bind_ok_iff, pure, Except.pure,
+        Except.ok.injEq, Prod.mk.injEq] at pairOk
+      obtain ⟨last, lastOk, _, weightOk, rfl, rfl⟩ := pairOk
+      exact by simpa [pq] using (show ∃ last, _ from ⟨last, lastOk, weightOk, adversaryOk⟩)
+  · simpa only [toNat_saturatingSub, futureNat, UInt64.toNat_div, remainingNat, shareNat,
+      UInt64.toNat_ofNat] using sumNat
 
 end Store
 
@@ -217,40 +269,42 @@ It buys the honest target count of a call.
 -/
 def TargetCountBounds [DecidablePred (· ∈ J)] (margin : ℕ) (u : ValidatorIndex) (n : ℕ)
     (head : Root) : Prop :=
-  ∀ (state : BeaconState preset fork) (total soFar : Gwei) (slot epochStart lastSlot : Slot)
+  ∀ (state : BeaconState preset fork) (total soFar : Gwei) (slot epochStart : Slot)
     (participants : Std.TreeSet ValidatorIndex),
     -- The state is the pulled-up state of the head.
     ((e.world n).state u).getPulledUpHeadState config head = .ok state →
-    getTotalActiveBalance state = .ok total →
+    (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total →
     ((e.world n).state u).getCurrentSlot config = .ok slot →
     computeStartSlotAtEpoch preset (computeEpochAtSlot preset slot) = .ok epochStart →
-    subChecked slot 1 = .ok lastSlot →
-    ((e.world n).state u).computeCommitteeWeightBetweenSlots config head state epochStart lastSlot =
-      .ok soFar →
-    ((e.world n).state u).getCommitteesBetweenSlots config head epochStart lastSlot = .ok participants →
+    pastFfgParticipants ((e.world n).state u) config head epochStart slot = .ok participants →
+    (if .pq ≤ fork then soFar.toNat = stake (fun v => balanceAt state v.toNat)
+        (Store.ffgPastMembers state participants)
+      else ∃ last, subChecked slot 1 = .ok last ∧
+        ((e.world n).state u).computeCommitteeWeightBetweenSlots config head state epochStart last = .ok soFar) →
     -- The Byzantine validators hold at most the threshold share of the stake of the active members.
     --
     -- Those members are in the committees of the epoch so far.
     --
     -- This is Assumption 2 of the paper.
     --
-    -- The second bound reads the unslashed active balances. Its readers get a successful read from
-    -- `unslashedActiveBalances_ok_of_getTotalActiveBalance`, so the bound is never used vacuously.
+    -- A successful target score supplies the unslashed voter list for the second bound.
     --
     -- Limitation: runs whose adversary holds more than the threshold share so far are not covered.
     ByzantineStakeAtMost (fun v => balanceAt state v.toNat)
-      (Store.activeMembers state participants) J
+      (Store.ffgPastMembers state participants) J
       config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat 100 ∧
     -- The honest validators of the slots still to come hold what the rule counts for them.
     --
     -- They hold a third of the margin on top of it.
     --
     -- Limitation: runs where they hold less than the rule counts are not covered.
-    ∀ balances, unslashedActiveBalances state = .ok balances →
+    ∀ counted, (justificationVoters state (getCurrentEpoch state)).filterM
+        (fun i => return !(← validatorAt state i).slashed) =
+          (Except.ok counted : Except ForkChoiceError (List ValidatorIndex)) →
       3 * ((total.toNat - soFar.toNat) / 100 *
           (100 - config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat)) + margin ≤
         3 * stake (fun v => balanceAt state v.toNat)
-          {v ∈ (balances.map (·.1)).toFinset | v ∉ participants ∧ v ∈ J}
+          {v ∈ counted.toFinset | v ∉ participants ∧ v ∈ J}
 
 /-- A latest vote's checkpoint target has been signed by the event that holds the vote.
 
@@ -592,16 +646,20 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
     (bounds : TargetCountBounds (e := e) margin u n head) :
     HonestTargetVotes e margin u n head := by
   classical
-  intro state support target slot epochStart lastSlot participants stateOk supportOk targetOk
-    slotOk startOk lastOk participantsOk
+  intro state support target slot epochStart participants stateOk supportOk targetOk
+    slotOk startOk windowOk
   obtain ⟨node, headRead, rfl⟩ := headOk
-  obtain ⟨total, soFar, epochStart', lastSlot', score, adversary, totalOk, startOk', lastOk',
-    soFarOk, scoreOk, adversaryOk, supportEq⟩ :=
-    Store.computeHonestFfgSupportForCurrentTarget_eq stateOk slotOk supportOk
-  obtain rfl := Except.ok.inj (startOk'.symm.trans startOk)
-  obtain rfl := Except.ok.inj (lastOk'.symm.trans lastOk)
-  obtain ⟨byzantine, remaining⟩ := bounds state total soFar slot epochStart' lastSlot'
-    participants stateOk totalOk slotOk startOk lastOk soFarOk participantsOk
+  have forward := e.forwardReachableWith
+    (fun w honest => (start w honest) ▸ Store.ForwardReachableWith.anchor anchored) n u caller
+  have sameEpoch := forward.getCurrentEpoch_getPulledUpHeadState slotOk stateOk
+  obtain ⟨total, soFar, score, adversary, totalOk, scoreOk, past, supportEq⟩ :=
+    Store.computeHonestFfgSupportForCurrentTarget_eq stateOk slotOk sameEpoch startOk windowOk supportOk
+  obtain ⟨byzantine, remaining⟩ := bounds state total soFar slot epochStart participants
+    stateOk totalOk slotOk startOk windowOk (by
+      by_cases pq : .pq ≤ fork <;> simp only [pq, ↓reduceIte] at past ⊢
+      · exact past.1
+      · obtain ⟨last, lastOk, weightOk, -⟩ := past
+        exact ⟨last, lastOk, weightOk⟩)
   have pulled := (e.reachable (fun w honest => (start w honest) ▸ Store.Reachable.anchor anchored)
     n u caller).getPulledUpHeadState_invariant sound stateOk
   have aligned := pulled.aligned maxAligned
@@ -613,40 +671,6 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
         n u caller).attestingSetsWellFormed_of_getPulledUpHeadState lookahead anchorSets stateOk
     · exact AttestingSetsWellFormed.of_lt (Nat.lt_of_not_le pq) state
   have unique : AttestingSetsNodup state := sets.nodup
-  -- The pulled-up state is in the current epoch of the store.
-  have reached := e.forwardReachableWith
-    (fun w member => (start w member) ▸ Store.ForwardReachableWith.anchor anchored) n u caller
-  have stateEpoch := reached.getCurrentEpoch_getPulledUpHeadState slotOk stateOk
-  -- From PQ each member of the committees the rule reads attests in the pulled-up state.
-  have participantsAttest : .pq ≤ fork → ∀ v ∈ participants, ∀ validator,
-      state.validators.data[v.toNat]? = some validator →
-        isAttestingAtFork state v validator (getCurrentEpoch state) = true := by
-    intro pq v inside validator _
-    obtain ⟨real, window, -, -⟩ := pqInputs pq
-    subst real
-    obtain ⟨s, low, high, members, membersOk, member⟩ :=
-      (Store.mem_getCommitteesBetweenSlots_iff participantsOk v).mp inside
-    obtain ⟨shuffled, sourceOk, committees⟩ :=
-      Store.exists_slotShufflingSource_of_getSlotCommittee pq membersOk
-    obtain ⟨index, committee, committeeOk, inCommittee⟩ := committees v member
-    -- The slot is in the current epoch.
-    have sEpoch : computeEpochAtSlot preset s = computeEpochAtSlot preset slot := by
-      have startNat := (computeStartSlotAtEpoch_ok_iff.mp startOk).2
-      have lastNat := (subChecked_ok_iff.mp lastOk).2
-      rw [UInt64.le_iff_toNat_le] at low high
-      simp only [UInt64.toNat_one] at lastNat
-      apply UInt64.toNat_inj.mp
-      apply Nat.le_antisymm (epoch_le_of_slot_le _ _ (by omega))
-      simp only [computeEpochAtSlot, UInt64.toNat_div] at startNat ⊢
-      rcases Nat.eq_zero_or_pos preset.SLOTS_PER_EPOCH.toNat with zero | positive
-      · rw [zero, Nat.div_zero]
-        exact Nat.zero_le _
-      · exact (Nat.le_div_iff_mul_le positive).mpr (by omega)
-    have active := mem_getActiveValidatorIndices_of_getBeaconCommittee committeeOk inCommittee
-    rw [← reached.activeIndices_of_slotShufflingSource anchorSlot window
-      maxLookahead slotOk sEpoch stateOk sourceOk, sEpoch, ← stateEpoch] at active
-    simp only [isAttestingAtFork, pq, dite_true, List.contains_iff_mem]
-    exact active
   have dishonest : ∀ v ∈ ((e.world n).state u).equivocatingIndices, v ∉ J :=
     e.equivocatingIndices_honest slots (fun w honest v member => by
       rw [start w honest, Store.getForkchoiceStore_equivocatingIndices anchored] at member
@@ -659,25 +683,14 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
     | some message => decide (index ∉ ((e.world n).state u).equivocatingIndices ∧
         (((e.world n).state u).getCheckpointForBlock message.root
           (getLatestMessageEpoch preset message)).toOption = some target)) = true
-  let outside := {v ∈ ((unslashedActiveList state).map (·.1)).toFinset |
+  let outside := {v ∈ counted.toFinset |
     v ∉ participants ∧ v ∈ J}
-  have remaining := remaining _ (unslashedActiveBalances_ok_of_getTotalActiveBalance totalOk)
+  have remaining := remaining counted countedOk
   let honest := scored.filter (· ∈ J)
-  have totalRead := totalOk
-  simp only [getTotalActiveBalance, bind_ok_iff] at totalRead
-  obtain ⟨active, activeOk, _⟩ := totalRead
-  have activeEq := getActiveValidatorIndicesChecked_ok activeOk
   have countedActive : ∀ v ∈ counted,
-      v ∈ (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset := by
+      v ∈ (justificationVoters state (getCurrentEpoch state)).toFinset := by
     intro v member
     exact List.mem_toFinset.mpr (mem_of_filterM_ok countedOk member)
-  have countedFound : ∀ v ∈ counted, ∃ validator,
-      state.validators.data[v.toNat]? = some validator ∧
-      isAttestingAtFork state v validator (getCurrentEpoch state) = true := by
-    intro v member
-    apply (mem_iff_of_getActiveValidatorIndicesChecked_ok sets.inRange activeOk).mp
-    rw [activeEq]
-    exact mem_of_filterM_ok countedOk member
   have scoredMessage : ∀ v ∈ scored, ∃ message,
       ((e.world n).state u).latestMessages[v]? = some message ∧
       v ∉ ((e.world n).state u).equivocatingIndices ∧
@@ -697,7 +710,7 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
         have eq : checkpoint = target := by simpa [read, Except.toOption] using test.2
         exact congrArg Except.ok eq
   -- Each scored voter is in the committees that the rule reads, since it voted for the target.
-  have scoredIn : scored ⊆ Store.activeMembers state participants := by
+  have inWindow : ∀ v ∈ scored, v ∈ participants := by
     intro v member
     obtain ⟨message, latest, _, checkpointOk⟩ := scoredMessage v member
     obtain ⟨attestation, targetEq, origin, _⟩ :=
@@ -706,92 +719,107 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
         .ok attestation.data.target := by
       rw [targetEq]
       exact targetOk
-    exact Store.mem_activeMembers.mpr
-      ⟨Execution.mem_window_of_target_or_stale anchored start anchorSlot
-        (fun pq => ⟨(pqInputs pq).1, (pqInputs pq).2.1⟩) minLookahead
-        maxLookahead ring stale caller bounded headRead slotOk startOk lastOk participantsOk
-        currentTarget origin,
-        countedFound v (List.mem_toFinset.mp (Finset.mem_filter.mp member).1)⟩
+    apply Execution.mem_window_of_target_or_stale anchored start anchorSlot
+      (fun pq => ⟨(pqInputs pq).1, (pqInputs pq).2.1⟩) minLookahead maxLookahead ring stale
+      caller bounded headRead slotOk startOk (lastSlot := slot - 1) _ _ currentTarget origin
+    · obtain ⟨s, current, lt⟩ := origin.past
+      have sEq := Except.ok.inj (current.symm.trans slotOk)
+      subst s
+      simp [subChecked, show (1 : Slot) ≤ slot by exact UInt64.le_iff_toNat_le.mpr (by
+        have := UInt64.lt_iff_toNat_lt.mp lt; simp; omega)]
+    · by_cases pq : .pq ≤ fork
+      · have early : epochStart < slot := by
+          obtain ⟨s, current, lt⟩ := origin.past
+          have sEq := Except.ok.inj (current.symm.trans slotOk)
+          subst s
+          have epochRead : ((e.world n).state u).getCurrentStoreEpoch config = .ok (computeEpochAtSlot preset slot) := by
+            simp [Store.getCurrentStoreEpoch, slotOk, bind, Except.bind, pure, Except.pure]
+          have voteEpoch := origin.targetEpoch.symm.trans (Store.epoch_eq_of_getCurrentTarget epochRead currentTarget)
+          have le := Nat.div_mul_le_self attestation.data.slot.toNat preset.SLOTS_PER_EPOCH.toNat
+          change (computeEpochAtSlot preset attestation.data.slot).toNat * _ ≤ _ at le
+          rw [voteEpoch, ← (computeStartSlotAtEpoch_ok_iff.mp startOk).2] at le
+          exact UInt64.lt_of_le_of_lt (UInt64.le_iff_toNat_le.mpr le) lt
+        simpa [pastFfgParticipants, pq, early] using windowOk
+      · simp only [pq, ↓reduceIte] at past
+        obtain ⟨last, lastOk, -⟩ := past
+        simp only [subChecked] at lastOk
+        split at lastOk <;> simp_all [pastFfgParticipants, subChecked, Except.mapError, bind, Except.bind]
+  let members := Store.ffgPastMembers state participants
+  have scoredIn : scored ⊆ members := by
+    intro v m
+    have c := List.mem_toFinset.mp (Finset.mem_filter.mp m).1
+    by_cases pq : .pq ≤ fork
+    · simpa [members, Store.ffgPastMembers, pq] using And.intro (inWindow v m) (List.mem_toFinset.mp (countedActive v c))
+    · simp only [pq, ↓reduceDIte, getTotalActiveBalance, bind_ok_iff] at totalOk
+      obtain ⟨_, activeOk, -⟩ := totalOk
+      simp only [members, Store.ffgPastMembers, pq, ↓reduceIte]
+      refine Store.mem_activeMembers.mpr ⟨inWindow v m, ?_⟩
+      apply (mem_iff_of_getActiveValidatorIndicesChecked_ok sets.inRange activeOk).mp
+      rw [getActiveValidatorIndicesChecked_ok activeOk]
+      simpa [justificationVoters, pq] using List.mem_toFinset.mp (countedActive v c)
   -- The Byzantine cap covers counted Byzantine voters and the disjoint known equivocators.
-  obtain ⟨weight, equivocation, weightOk, equivocationOk⟩ :=
-    Store.computeAdversarialWeight_eq_ok adversaryOk
-  obtain ⟨readMembers, readMembersOk, equivocationEq⟩ :=
-    Store.exists_stake_equivocatorsOf_of_getEquivocationScore equivocationOk
-  have readMembersEq := Except.ok.inj
-    (readMembersOk.symm.trans participantsOk)
-  subst readMembers
-  have cap := Store.threshold_mul_stake_le_of_computeAdversarialWeight weightOk equivocationOk
-    adversaryOk (Store.stake_le_computeCommitteeWeightBetweenSlots
-      (Store.ForkChoiceVotersCover.of_onTime sets.inRange (by
-        rw [stateEpoch]
-        simp [Store.getCurrentStoreEpoch, slotOk, bind, Except.bind, pure, Except.pure]))
-      participantsOk weightOk
-      fun _ member => Store.mem_activeMembers.mp member)
-      (fun _ _ => Nat.mod_eq_zero_of_dvd
-        (dvd_balanceAt_of_aligned aligned (Nat.dvd_of_mod_eq_zero increment) _))
-  have badIn : scored.filter (· ∉ J) ∪ ((e.world n).state u).equivocatorsOf config state participants ⊆
-      (Store.activeMembers state participants).filter (· ∉ J) := by
+  let equivs := members.filter (· ∈ ((e.world n).state u).equivocatingIndices)
+  let w := fun v : ValidatorIndex => balanceAt state v.toNat
+  have cap : config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat * stake w members ≤
+      100 * (adversary.toNat + stake w equivs) := by
+    by_cases pq : .pq ≤ fork
+    · simp only [pq, ↓reduceIte] at past
+      obtain ⟨weightEq, discount⟩ := past
+      change adversary.toNat = soFar.toNat / 100 * _ - stake w equivs at discount
+      change soFar.toNat = stake w members at weightEq
+      have whole : 100 ∣ stake w members := Finset.dvd_sum fun v _ =>
+        dvd_balanceAt_of_aligned aligned (Nat.dvd_of_mod_eq_zero increment) _
+      have split := Nat.div_mul_cancel whole
+      rw [weightEq] at discount
+      have upper : stake w members / 100 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤
+          adversary.toNat + stake w equivs := by omega
+      calc _ = config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat * (stake w members / 100 * 100) := by rw [split]
+           _ = 100 * (stake w members / 100 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat) := by ac_rfl
+           _ ≤ _ := Nat.mul_le_mul_left 100 upper
+    · simp only [pq, ↓reduceIte] at past
+      obtain ⟨last, lastOk, weightOk, adversaryOk⟩ := past
+      have participantsOk := windowOk
+      simp only [pastFfgParticipants, pq, ↓reduceIte, lastOk, Except.mapError, bind, Except.bind] at participantsOk
+      obtain ⟨_, equiv, _, eqOk⟩ := Store.computeAdversarialWeight_eq_ok adversaryOk
+      obtain ⟨ps, psOk, eq⟩ := Store.exists_stake_equivocatorsOf_of_getEquivocationScore eqOk
+      obtain rfl := Except.ok.inj (psOk.symm.trans participantsOk)
+      have cover := Store.threshold_mul_stake_le_of_computeAdversarialWeight weightOk eqOk adversaryOk
+        (Store.stake_le_computeCommitteeWeightBetweenSlots
+          (Store.ForkChoiceVotersCover.of_lt (Nat.lt_of_not_le pq) state) participantsOk weightOk
+          fun _ m => Store.mem_activeMembers.mp m)
+        (fun _ _ => Nat.mod_eq_zero_of_dvd (dvd_balanceAt_of_aligned aligned (Nat.dvd_of_mod_eq_zero increment) _))
+      rw [← eq] at cover
+      simpa [w, equivs, members, Store.ffgPastMembers, Store.equivocatorsOf, Store.countedMembers, pq] using cover
+  have badIn : scored.filter (· ∉ J) ∪ equivs ⊆ members.filter (· ∉ J) := by
     intro v member
     rcases Finset.mem_union.mp member with member | member
     · exact Finset.mem_filter.mpr ⟨scoredIn (Finset.mem_filter.mp member).1,
         (Finset.mem_filter.mp member).2⟩
-    · -- A counted equivocator is a member of the committees; from PQ those attest in the state.
-      have parts := Finset.mem_filter.mp member
-      refine Finset.mem_filter.mpr ⟨?_, dishonest v parts.2⟩
-      by_cases pq : .pq ≤ fork
-      · obtain ⟨inside, ⟨validator, found, -⟩, -⟩ := Store.mem_countedMembers.mp parts.1
-        exact Store.mem_activeMembers.mpr
-          ⟨inside, validator, found, participantsAttest pq v inside validator found⟩
-      · exact Store.countedMembers_subset_activeMembers
-          (Store.ForkChoiceVotersAttest.of_lt (Nat.lt_of_not_le pq) state) parts.1
-  have apart : Disjoint (scored.filter (· ∉ J))
-      (((e.world n).state u).equivocatorsOf config state participants) := by
+    · exact Finset.mem_filter.mpr ⟨(Finset.mem_filter.mp member).1, dishonest v (Finset.mem_filter.mp member).2⟩
+  have apart : Disjoint (scored.filter (· ∉ J)) equivs := by
     apply Finset.disjoint_left.mpr
     intro v member equiv
     exact (scoredMessage v (Finset.mem_filter.mp member).1).choose_spec.2.1
       (Finset.mem_filter.mp equiv).2
   have badBound := stake_mono (w := fun v => balanceAt state v.toNat) badIn
-  rw [stake, Finset.sum_union apart, ← stake, ← stake, equivocationEq] at badBound
+  rw [stake, Finset.sum_union apart, ← stake, ← stake] at badBound
   have badLe : stake (fun v => balanceAt state v.toNat) (scored.filter (· ∉ J)) ≤
       adversary.toNat := by
     have byzantineBound := byzantine.2
+    change 100 * stake w (members.filter (· ∉ J)) ≤ _ * stake w members at byzantineBound
+    change stake w (scored.filter (· ∉ J)) + stake w equivs ≤ stake w (members.filter (· ∉ J)) at badBound
+    change stake w (scored.filter (· ∉ J)) ≤ _
     nlinarith
   have splitStake : stake (fun v => balanceAt state v.toNat) honest +
       stake (fun v => balanceAt state v.toNat) (scored.filter (· ∉ J)) =
       stake (fun v => balanceAt state v.toNat) scored :=
     Finset.sum_filter_add_sum_filter_not scored (· ∈ J) _
-  have outsideActive : ∀ v ∈ outside,
-      v ∈ (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset := by
-    intro v member
-    -- An unslashed active index names an active validator at its own position.
-    have listed := List.mem_toFinset.mp (Finset.mem_filter.mp member).1
-    simp only [List.mem_map, unslashedActiveList, List.mem_filterMap,
-      Option.ite_none_right_eq_some, Option.some.injEq, Prod.exists] at listed
-    obtain ⟨_, _, ⟨validator, position, inZip, flags, same⟩, rfl⟩ := listed
-    cases same
-    simp only [Bool.and_eq_true] at flags
-    apply List.mem_toFinset.mpr
-    -- From PQ it attests, which is membership; before PQ it is active at its position.
-    by_cases pq : .pq ≤ fork
-    · have found := List.mem_zipIdx_iff_getElem?.mp inZip
-      have inside : position < state.validators.data.size := by
-        simpa using (List.getElem?_eq_some_iff.mp found).1
-      simp only [listActiveAt, pq, ↓reduceIte, Array.getD_eq_getD_getElem?, getElem?_markIndices,
-        inside, Option.getD_some, List.any_eq_true, beq_iff_eq] at flags
-      obtain ⟨index, listedIndex, named⟩ := flags.1
-      have same : index = position.toUInt64 := by
-        rw [← named, Nat.toUInt64_eq, UInt64.ofNat_toNat]
-      exact same ▸ listedIndex
-    simp only [listActiveAt, pq, ↓reduceIte] at flags
-    simp only [getActiveValidatorIndices, pq, ↓reduceDIte, List.mem_filterMap,
-      Option.ite_none_right_eq_some, Option.some.injEq, Prod.exists]
-    exact ⟨validator, position, inZip, flags.1, rfl⟩
   -- A scored voter is in the committees, so no honest scored voter is outside them.
   have disjoint : Disjoint honest outside := by
     apply Finset.disjoint_left.mpr
     intro v member other
     exact (Finset.mem_filter.mp other).2.1
-      (Store.mem_activeMembers.mp (scoredIn (Finset.mem_filter.mp member).1)).1
+      (inWindow v (Finset.mem_filter.mp member).1)
   refine ⟨honest ∪ outside, ?_, ?_⟩
   · intro v member
     rcases Finset.mem_union.mp member with member | member
@@ -801,7 +829,7 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
         Execution.exists_attestation_of_latestMessages anchored start caller latest checkpointOk
       exact ⟨honestMem, countedActive v
         (List.mem_toFinset.mp (Finset.mem_filter.mp scoredMem).1), Or.inl signs⟩
-    · exact ⟨(Finset.mem_filter.mp member).2.2, outsideActive v member,
+    · exact ⟨(Finset.mem_filter.mp member).2.2, countedActive v (List.mem_toFinset.mp (Finset.mem_filter.mp member).1),
         Or.inr (Finset.mem_filter.mp member).2.1⟩
   · have unionStake : stake (fun v => balanceAt state v.toNat) (honest ∪ outside) =
         stake (fun v => balanceAt state v.toNat) honest +

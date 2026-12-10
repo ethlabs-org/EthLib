@@ -759,15 +759,41 @@ theorem forkChoiceBalances_exists_of_lt (before : fork < .pq) (state : BeaconSta
     (AttestingSetHeld.of_lt before state _)]
   rfl
 
-/-- From PQ a read of the voters of fork choice checks the epoch after the state's. -/
-private theorem nextEpoch_of_forkChoiceBalances {state : BeaconState preset fork} (pq : .pq ≤ fork)
+/-- The justified state's epoch has a successor even when `get_fork_choice_indices`
+returns the core before checking that successor (ring PQ `bc90a2e25`). -/
+private theorem nextEpoch_of_forkChoiceBalances {anchorState state : BeaconState preset fork}
+    {anchorBlock : BeaconBlock preset fork}
+    (forward : ForwardReachable config anchorState anchorBlock store)
+    (anchorSlot : anchorBlock.slot ≤ anchorState.slot) (slots : 1 < config.SLOT_DURATION_MS)
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    (stateOk : store.checkpointState store.justifiedCheckpoint = .ok state) (pq : .pq ≤ fork)
     {balances : List (ValidatorIndex × Gwei)}
     (balancesOk : store.forkChoiceBalances config state = .ok balances) :
     ∃ e, addChecked (getCurrentEpoch state) 1 = .ok e := by
+  by_cases early : store.justifiedCheckpoint.epoch < config.PQ_FORK_EPOCH
+  · obtain ⟨base, start, baseFound, boundary, origin⟩ :=
+      forward.reachable.checkpointStatesFromBlocks (checkpointState_ok_iff.mp stateOk)
+    rcases origin with ⟨_, rfl⟩ | ⟨_, _, _, processed⟩
+    · -- The clock bounds the slot of an unadvanced block state.
+      obtain ⟨current, currentOk, _, statesLe⟩ :=
+        forward.slots_le_current (UInt64.lt_trans (by decide) slots) anchorSlot
+      have le := UInt64.le_iff_toNat_le.mp (statesLe _ _ baseFound)
+      have bound := computeSlotAtTimeMs_le (mapError_ok_iff.mp currentOk)
+      have long := UInt64.lt_iff_toNat_lt.mp slots
+      have half : (2 ^ 64 - 1) / config.SLOT_DURATION_MS.toNat ≤ (2 ^ 64 - 1) / 2 :=
+        Nat.div_le_div_left (by simp at long; omega) (by omega)
+      exact addChecked_getCurrentEpoch_one_total _ (by omega)
+    · -- An advanced state stops at the boundary of the strictly pre-fork epoch.
+      have epoch : getCurrentEpoch state = store.justifiedCheckpoint.epoch := by
+        rw [getCurrentEpoch, (processSlots_slot processed).2]
+        exact computeEpochAtSlot_computeStartSlotAtEpoch (UInt64.lt_iff_toNat_lt.mpr positive) boundary
+      have lt := UInt64.lt_iff_toNat_lt.mp early
+      have limit := config.PQ_FORK_EPOCH.toNat_lt
+      exact ⟨_, addChecked_of_lt (by rw [epoch]; simp only [UInt64.toNat_one]; omega)⟩
   rcases forkChoiceBalances_ok_cases balancesOk with ⟨notPq, -⟩ | ⟨_, indices, indicesOk, -⟩
   · exact absurd pq notPq
   cases nextOk : addChecked (getCurrentEpoch state) 1 with
-  | error e => simp [getForkChoiceIndices, nextOk, Except.mapError, bind, Except.bind] at indicesOk
+  | error e => simp [getForkChoiceIndices, early, nextOk, Except.mapError, bind, Except.bind] at indicesOk
   | ok e => exact ⟨e, rfl⟩
 
 /-- The weak-head test of a held block can be computed. -/
@@ -833,7 +859,8 @@ private theorem isHeadWeak_exists {anchorState : BeaconState preset fork}
       { config with PROPOSER_SCORE_BOOST := config.REORG_HEAD_WEIGHT_THRESHOLD } state =
         .ok threshold := by
     by_cases pq : Fork.pq ≤ fork
-    · obtain ⟨e, eOk⟩ := nextEpoch_of_forkChoiceBalances pq balancesOk
+    · obtain ⟨e, eOk⟩ := nextEpoch_of_forkChoiceBalances forward anchorSlot weights.slots
+        fit.positive stateOk pq balancesOk
       have eHeld := forward.reachable.attestingSetHeld_next_of_checkpointState (window pq) anchor
         stateOk eOk
       have eBound := nextStake pq e eOk
@@ -1052,7 +1079,8 @@ theorem getWeight_exists_of_gloas {anchorState : BeaconState preset fork}
     nextStake heads registered
   obtain ⟨proposer, proposerOk⟩ : ∃ proposer, computeProposerScore config state = .ok proposer := by
     by_cases pq : Fork.pq ≤ fork
-    · obtain ⟨e, eOk⟩ := nextEpoch_of_forkChoiceBalances pq balancesOk
+    · obtain ⟨e, eOk⟩ := nextEpoch_of_forkChoiceBalances forward anchorSlot weights.slots
+        fit.positive stateOk pq balancesOk
       have eHeld := forward.reachable.attestingSetHeld_next_of_checkpointState (window pq) anchor
         stateOk eOk
       have eBound := nextStake pq e eOk

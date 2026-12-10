@@ -1284,7 +1284,7 @@ theorem Execution.mem_supportersOf_of_duty_epoch_or_accountable {Δ : ℕ} (sync
       (getCurrentEpoch state).toNat ≤ horizon.toNat + 1 →
       GENESIS_EPOCH + 1 < getCurrentEpoch state →
       3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
-        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.activeKeys state))
+        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.justificationKeys state))
     (anchorParent : ∀ w ∈ J, ∀ k, (e.world k).time ≤ time →
       ((e.world k).state w).blocks[anchorBlock.parentRoot]? = none)
     (inHorizon : ∀ w ∈ J, ∀ k epoch, (e.world k).time ≤ time →
@@ -1402,7 +1402,7 @@ theorem Execution.isAncestor_getHead_of_duty_epoch_or_accountable {Δ : ℕ} (sy
       (getCurrentEpoch state).toNat ≤ horizon.toNat + 1 →
       GENESIS_EPOCH + 1 < getCurrentEpoch state →
       3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
-        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.activeKeys state))
+        2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.justificationKeys state))
     (inHorizon : ∀ w ∈ J, ∀ k epoch, (e.world k).time ≤ time →
       ((e.world k).state w).getCurrentStoreEpoch config = .ok epoch → epoch ≤ horizon)
     -- From Gloas, the anchor's registry must leave room for pending deposits.

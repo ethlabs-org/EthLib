@@ -309,13 +309,9 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
       (if pq : .pq ≤ fork then getTotalCoreBalance W pq else getTotalActiveBalance W) = .ok total →
       getBlockRoot W (if decide (computeEpochAtSlot preset seedBlock.slot = target.epoch)
         then getCurrentEpoch W else getPreviousEpoch W) = .ok target.root ∧
-      (∀ pq : .pq ≤ fork, ∀ set, getAttestingSet W pq
-        (if decide (computeEpochAtSlot preset seedBlock.slot = target.epoch)
-          then getCurrentEpoch W else getPreviousEpoch W) = .ok set →
-        ∀ v ∈ voters, v ∈ set.core.data) ∧
       2 * total.toNat ≤ 3 * stake (fun v => balanceAt W v.toNat) voters ∧
       ∀ v ∈ voters,
-        v ∈ getActiveValidatorIndices W
+        v ∈ justificationVoters W
           (if decide (computeEpochAtSlot preset seedBlock.slot = target.epoch)
             then getCurrentEpoch W else getPreviousEpoch W) ∧
         UnslashedAt W v ∧
@@ -347,8 +343,14 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
     have epochWNat : (getCurrentEpoch W).toNat ≤ target.epoch.toNat + 1 := by
       rw [epochSeed]
       omega
-    refine ⟨by rw [list]; exact readW, by rw [list]; exact core, enough,
-      fun v member => ⟨by rw [list]; exact activeW v member, clean v member, ?_⟩⟩
+    refine ⟨by rw [list]; exact readW, enough,
+      fun v member => ⟨?_, clean v member, ?_⟩⟩
+    · rw [list]
+      by_cases pq : .pq ≤ fork
+      · cases read : getAttestingSet W pq target.epoch with
+        | error _ => simpa [getActiveValidatorIndices, justificationVoters, pq, read] using activeW v member
+        | ok set => simpa [justificationVoters, pq, read] using core pq set read v member
+      · simpa [justificationVoters, pq] using activeW v member
     rcases seedVotes with ⟨altair, flags⟩ | ⟨before, pendings⟩
     · -- From Gloas the flag needs no position in the registry. Before it, an active index is one.
       have inside : .glamsterdam ≤ fork ∨ v.toNat < seedState.validators.data.size := by
@@ -408,12 +410,12 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
     have counted : GENESIS_EPOCH + 1 < getCurrentEpoch state :=
       UInt64.lt_of_lt_of_le targetLate (by rw [epochSeed]; exact seedLower)
     obtain ⟨total, totalOk⟩ := advanceSlot_total_of_last advanced lastSlot counted
-    obtain ⟨rootOk, core, enough, votedW⟩ := weighAt parent parentState state total stored aboveSeed
+    obtain ⟨rootOk, enough, votedW⟩ := weighAt parent parentState state total stored aboveSeed
       ⟨parent, parentState, stored, shape.imp_right fun ⟨slot, le, ok⟩ =>
         ⟨checks, slot, child, childBlock, childHeld, childParent, le, ok⟩⟩
       (shape.imp_right fun ⟨slot, _, ok⟩ => ⟨slot, ok⟩) epochP kept totalOk
     have result := advanceSlot_justifies positive window advanced lastSlot counted _ rootOk
-      totalOk core enough votedW
+      totalOk enough votedW
     rwa [listEpoch state epochSeed] at result
   -- The tip keeps the seed's votes, or has justified the target.
   have voting := sourceOk
@@ -457,10 +459,10 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
       have counted : GENESIS_EPOCH + 1 < getCurrentEpoch tipState :=
         UInt64.lt_of_lt_of_le targetLate (by rw [tipEpochState]; exact seedLower)
       obtain ⟨total, totalOk⟩ := processJustificationAndFinalization_totalActiveBalance run counted
-      obtain ⟨rootOk, core, enough, votedW⟩ := weighAt tip tipState tipState total tipStored
+      obtain ⟨rootOk, enough, votedW⟩ := weighAt tip tipState tipState total tipStored
         tipAbove ⟨tip, tipState, tipStored, .inl rfl⟩ (.inl rfl) kept.2.1 kept totalOk
       have result := processJustificationAndFinalization_justifies run counted _ rootOk
-        totalOk core enough votedW
+        totalOk enough votedW
       rw [listEpoch tipState tipEpochState] at result
       rw [same]
       exact result
