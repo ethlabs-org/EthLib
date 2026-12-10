@@ -75,8 +75,12 @@ def activeCount {fork : Fork} (s : BeaconState preset fork) : Nat :=
 
 /-- At most every validator of the registry is active.
 
-From PQ the active indices are the members of the attesting set of the epoch, so they must fit the
-registry. -/
+From PQ the active indices are the members of the attesting set of the epoch, so `fits` asks that
+they fit the registry. It is sufficient, not necessary: a reader that needs only `activeCount s` at
+most some bound should use `validatorChurnLimit_le_of_active` with that bound directly. A PQ caller
+discharges `fits` from `length_getActiveValidatorIndices_le` with `AttestingSetsNodup` and
+`AttestingSetsInRange`. Without `Nodup` it can fail: a set holding index 0 twice over a registry of
+one validator counts two active validators. -/
 theorem activeCount_le_size {fork : Fork} (s : BeaconState preset fork)
     (fits : ∀ _ : .pq ≤ fork, activeCount s ≤ s.validators.data.size) :
     activeCount s ≤ s.validators.data.size := by

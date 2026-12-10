@@ -2573,7 +2573,8 @@ theorem consolidationSite_epoch_total {x y : ForkedBeaconState preset}
             exact second.trans first
 
 /-- A request step keeps what the total active balance reads besides the registry entries: the fork
-epoch and the attesting sets, and it appends no validator. -/
+epoch and the attesting sets, and it appends no validator. It covers every prefix of a block up to a
+consolidation site, not the steps after it. -/
 private abbrev SiteFrame {fork : Fork} (s u : BeaconState preset fork) : Prop :=
   SetsKept s u ∧ u.validators.data.size = s.validators.data.size
 
@@ -2602,11 +2603,14 @@ private theorem consolidationRequestsSites_frame {fork : Fork}
         ⟨(setsSame_processConsolidationRequest stepped).setsKept,
           (sameSizes_processConsolidationRequest stepped).1⟩ kept⟩
 
-/-- From Gloas each consolidation site of a block keeps the frame of the block's input.
+/-- From Gloas every prefix of a block up to a consolidation site keeps the frame of the block's
+input.
 
-The parent payment, the deposit requests, the withdrawal requests and the consolidation requests
-before a site each keep the attesting sets, and none of them appends a validator: a deposit request
-only queues a pending deposit. -/
+That prefix is the parent payment, the deposit requests, the withdrawal requests and the
+consolidation requests before the site. Each keeps the attesting sets, and none appends a validator:
+a deposit request only queues a pending deposit. The builder requests and the Heze and PQ requests
+of the parent payload come after the consolidation requests (`applyParentExecutionPayload`), so no
+site reads them. -/
 private theorem blockConsolidationSites_frame {fork : Fork}
     {engine : ExecutionEngine preset fork} {s : BeaconState preset fork}
     {block : BeaconBlock preset fork} {sites : List (ForkedBeaconState preset)}
@@ -2688,8 +2692,8 @@ It holds at every fork.
 
 From Gloas the churn still reads only the total active balance.
 
-From PQ the active indices read the attesting set of the epoch, which the requests before a site
-keep, and from Gloas those requests append no validator. -/
+From PQ the active indices read the attesting set of the epoch. Every prefix of the block up to a
+site keeps it, and from Gloas appends no validator. -/
 theorem consolidationSite_rate_beforePq {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
     (site : ForkedBeaconState preset) (member : site ∈ tail.consolidationSites) :
