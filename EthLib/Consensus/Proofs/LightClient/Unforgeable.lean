@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.LightClient.Authenticate
 public import EthLib.Cryptography.Proofs.Bls.Security.PopByteGame
+public import EthLib.Cryptography.Proofs.Bls.Security.PopMultiBytes
 
 /-!
 # Proofs: a light client rarely accepts a forged signature, when every signer proves possession
@@ -254,7 +255,7 @@ def multiWins (a : Fin n → Scalar) (st : Pop.MultiState n Scalar G1Sub ByteArr
 The game draws the `n` honest secret scalars uniformly and independently. -/
 noncomputable def multiForgeAdvantage (adversary : MultiAdversary preset fork n) : ℝ≥0∞ :=
   Pr{let a ← $ᵗ (Fin n → Scalar)
-    let z ← Pop.multiByteRunAt adversary.main Forgery.toAggregate a}[
+     let z ← Pop.multiByteRunAt adversary.main Forgery.toAggregate a}[
     multiWins a z.2 z.1.1 z.1.2.1 z.1.2.2]
 
 /-- Every run makes at most `q` message hash calls and `qK` key hash calls.

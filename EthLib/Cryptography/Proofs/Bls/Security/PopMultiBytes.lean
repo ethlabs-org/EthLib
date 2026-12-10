@@ -108,10 +108,10 @@ private theorem multiRunAt_toGroup (adversary : MultiByteAdversary n) (a : Fin n
     multiRunAt blsScheme adversary.toGroup a =
       (fun z => (((decodeKeys z.1.1.1, z.1.1.2.1, (decodeSignature z.1.1.2.2).getD 0),
         z.1.2.1, z.1.2.2), z.2)) <$> multiByteRunAt adversary.main id a := by
-  rw [show blsScheme.g₁ = g1 from rfl, show blsScheme.g₂ = g2 from rfl]
   simp only [multiRunAt, multiByteRunAt, multiRun, MultiByteAdversary.toGroup, id,
-    simulateQ_bind, simulateQ_map, simulateQ_pure, StateT.run_bind, StateT.run_map,
-    StateT.run_pure, map_bind, bind_map_left, map_pure]
+    simulateQ_bind, simulateQ_pure, StateT.run_bind, StateT.run_pure, map_bind, bind_map_left,
+    map_pure]
+  rfl
 
 /-- A byte forger wins at most as often as its decoded group forger. -/
 theorem multiByteForgeAdvantage_le (adversary : MultiByteAdversary n) :
@@ -130,7 +130,6 @@ theorem multiByteHashCallBound_iff (adversary : MultiByteAdversary n) (q qK : �
       MultiHashCallBound Scalar blsScheme adversary.toGroup q qK := by
   refine forall_congr' fun a => ?_
   rw [multiRunAt_toGroup, support_map, Set.forall_mem_image]
-  rfl
 
 /-! ## Forgers with any output -/
 
@@ -170,9 +169,7 @@ theorem multiByteHashCallBound_read_iff (q qK : ℕ) :
     MultiByteHashCallBound ⟨fun pks proofs => read <$> main pks proofs⟩ q qK ↔
       ∀ a, ∀ z ∈ support (multiByteRunAt main read a), z.2.msg.calls ≤ q ∧ z.2.key.calls ≤ qK := by
   refine forall_congr' fun a => ?_
-  rw [MultiByteHashCallBound]
   rw [← map_multiByteRunAt_read, support_map, Set.forall_mem_image]
-  rfl
 
 end Read
 
