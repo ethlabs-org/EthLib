@@ -261,7 +261,7 @@ Each entrant has a weight `ω`, its effective balance at the update that admitte
 
 Their weights and the budget kept fit the source's budget, the churns and the departed shares.
 
-At any later state reached by `high + 1`, an entrant weighs at most its weight plus its rise cap.
+An entrant in a core of a later state by `high + 1` weighs there at most its weight plus its cap.
 -/
 theorem Run.coreEntered_carry_le {config : Config} {checks : SignatureChecks}
     (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (pq : .pq ≤ fork)
@@ -289,12 +289,12 @@ theorem Run.coreEntered_carry_le {config : Config} {checks : SignatureChecks}
           Nonempty (Run config checks ⟨fork, state⟩ ⟨fork, later⟩) →
           (getCurrentEpoch later).toNat ≤ high + 1 →
           ∀ set, getAttestingSet state pq (getCurrentEpoch state + 1) = .ok set →
-            ∀ v ∈ set.core.data.toList, v ∉ B →
+            ∀ v ∈ set.core.data.toList, v ∉ B → CoreKeyAt later v →
               effectiveBalanceNat later v ≤ ω v + riseOf v) := by
   induction run with
   | nil =>
     refine ⟨source, rfl, fun _ => 0, fun set ok => ?_,
-      fun later _ _ set ok v member out => absurd (base set ok v member) out⟩
+      fun later _ _ set ok v member out _ => absurd (base set ok v member) out⟩
     have empty : set.core.data.toList.toFinset.filter (· ∉ B) = ∅ :=
       Finset.filter_false_of_mem fun v member out =>
         out (base set ok v (List.mem_toFinset.mp member))
@@ -365,14 +365,14 @@ theorem Run.coreEntered_carry_le {config : Config} {checks : SignatureChecks}
         omega
       · rw [tailSets, nNext, writtenOk] at ok
         obtain rfl := Except.ok.inj ok
-        intro v member out
+        intro v member out cored
         by_cases inPrevious : v ∈ previous.core.data.toList
         · simp only [ω', inPrevious, ↓reduceIte]
           exact risen later ⟨(Run.nil.snoc step).append rest⟩ bounded previous previousOk v
-            inPrevious out
+            inPrevious out cored
         · simp only [ω', inPrevious, ↓reduceIte]
           have cap := rises.2 update later
-            ⟨m, slotRun, after, ⟨pre⟩, by omega, epochOk, head, updated, ⟨rest⟩, bounded⟩ v
+            ⟨m, slotRun, after, ⟨pre⟩, by omega, epochOk, head, updated, ⟨rest⟩, bounded⟩ v cored
           omega
 
 end EthLib.Consensus.Models.Network
