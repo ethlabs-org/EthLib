@@ -399,14 +399,7 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
       ⟨parent, parentState, stored, shape.imp_right fun ⟨slot, le, ok⟩ =>
         ⟨checks, slot, child, childBlock, childHeld, childParent, le, ok⟩⟩
       (shape.imp_right fun ⟨slot, _, ok⟩ => ⟨slot, ok⟩) epochP kept totalOk
-    -- The block state of the parent has its sets in range, and so has each later slot.
-    have stateRange : AttestingSetsInRange state := by
-      have parentRange := reachable.attestingSetsInRange_of_blockState anchorRange stored
-      rcases shape with rfl | ⟨slot, -, ok⟩
-      · exact parentRange
-      · exact parentRange.of_processSlots ok
-    have result := advanceSlot_justifies positive window advanced stateRange lastSlot counted _
-      rootOk
+    have result := advanceSlot_justifies positive window advanced lastSlot counted _ rootOk
       totalOk enough votedW
     rwa [listEpoch state epochSeed] at result
   -- The tip keeps the seed's votes, or has justified the target.
@@ -453,8 +446,7 @@ theorem includedVotes_votingSource_ge {config : Config} {checks : SignatureCheck
       obtain ⟨total, totalOk⟩ := processJustificationAndFinalization_totalActiveBalance run counted
       obtain ⟨rootOk, enough, votedW⟩ := weighAt tip tipState tipState total tipStored
         tipAbove ⟨tip, tipState, tipStored, .inl rfl⟩ (.inl rfl) kept.2.1 kept totalOk
-      have result := processJustificationAndFinalization_justifies run
-        (reachable.attestingSetsInRange_of_blockState anchorRange tipStored) counted _ rootOk
+      have result := processJustificationAndFinalization_justifies run counted _ rootOk
         totalOk enough votedW
       rw [listEpoch tipState tipEpochState] at result
       rw [same]
