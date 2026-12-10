@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.Chain
+import EthLib.Consensus.Proofs.Transition.Slot
 public import EthLib.Consensus.Proofs.Transition.Totality.AltairWitness
 public import EthLib.Consensus.Proofs.Transition.Totality.ChainBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.RunHypotheses
@@ -1128,7 +1129,6 @@ inductive ScenarioChain (checks : SignatureChecks) (f : ForkedBeaconState Preset
       (floor : .pq ≤ fork → ∀ advanced, advanceSlotsAcross Config.mainnet checks
         (signed.message.slot.toNat - r.state.slot.toNat) r = .ok ⟨fork, advanced⟩ →
         TotalActiveFloor Config.mainnet advanced)
-      (afterFloor : .pq ≤ fork → TotalActiveFloor Config.mainnet after)
       (ok : stateTransitionAcross Config.mainnet checks engine r signed validateResult =
         .ok after) :
       ScenarioChain checks f (count + 1) (spent + blockSpend signed.message.body) ⟨fork, after⟩
@@ -1153,7 +1153,7 @@ private theorem ScenarioChain.holds {startEpoch blocks count spent}
       (BlockStep.pqMainnet.spend spent) (2 ^ 57) startEpoch (blocks + count) r.state := by
   induction chain with
   | start => simpa only [RunStart.spend_zero, BlockStep.spend_zero, Nat.add_zero] using holds
-  | @block count prior r fork engine signed validateResult after _ bounded ends floor aft ok ih =>
+  | @block count prior r fork engine signed validateResult after _ bounded ends floor ok ih =>
     obtain ⟨advanced, later, advancedOk, advancedSlot, blockOk⟩ := stateTransitionAcross_advanced ok
     have blockWithin : signed.message.slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤
         startEpoch + 1894 := by rwa [← (stateTransitionAcross_slot ok).2]
@@ -1185,8 +1185,14 @@ private theorem ScenarioChain.holds {startEpoch blocks count spent}
         cases Except.ok.inj (advancedOk.symm.trans read)
         exact ⟨scenarioCap advancedHolds.shaped, floor pq _ advancedOk, budget⟩
       · intro pq
-        exact ⟨scenarioCap (stateTransitionAcross_shaped .mainnet ok before.shaped), aft pq,
+        refine ⟨scenarioCap (stateTransitionAcross_shaped .mainnet ok before.shaped), ?_,
           fun t read => budget t ((processBlock_baseRewardTotal blockOk) ▸ read)⟩
+        -- A block keeps the epoch, both attesting sets and the reward curve.
+        intro late epoch which set total read based
+        rw [(setsKept_processBlock blockOk).getAttestingSet_eq late] at read
+        rw [processBlock_baseRewardTotal blockOk] at based
+        apply floor pq advanced advancedOk late epoch ?_ set total read based
+        simpa only [getPreviousEpoch, getCurrentEpoch, processBlock_slot blockOk] using which
     rw [orbitFloorBound_mainnet] at charge
     have blockLe : blockSpend signed.message.body ≤
         (BlockStep.pqMainnet.spend prior).allowance := by
