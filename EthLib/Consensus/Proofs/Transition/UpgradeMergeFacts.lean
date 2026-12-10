@@ -594,6 +594,83 @@ theorem mergeConsolidationRegistrations_exits {pre merged : BeaconState preset .
       · exact ⟨w, by simpa [BeaconState.putValidator, Array.getElem?_set, same] using wFound, rel⟩
   exact two.of_validators rfl
 
+/-- The merge keeps the exit epoch of a validator that no consolidation entry names.
+
+Only a consolidation source exits in the merge, and a target keeps its exit. -/
+theorem mergeConsolidationRegistrations_exit_of_keyOnly {pre merged : BeaconState preset .hegota}
+    (ok : mergeConsolidationRegistrations pre = .ok merged) {i : Nat}
+    (keyOnly : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
+      r.validatorIndex.toNat = i → isPqConsolidation r.pqData = false) :
+    ∀ v, pre.validators.data[i]? = some v →
+      ∃ w, merged.validators.data[i]? = some w ∧ w.exitEpoch = v.exitEpoch := by
+  unfold mergeConsolidationRegistrations at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨epoch, -, ok⟩ := ok
+  obtain ⟨⟨first, targetOf⟩, firstFold, ok⟩ := ok
+  obtain ⟨second, secondFold, ok⟩ := ok
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
+  subst ok
+  let Kept (b : BeaconState preset .hegota) : Prop := ∀ v, pre.validators.data[i]? = some v →
+    ∃ w, b.validators.data[i]? = some w ∧ w.exitEpoch = v.exitEpoch
+  have one : Kept first := by
+    refine foldlM_ok_invariant_of_mem
+      (fun (bt : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) =>
+        Kept bt.1) ?_ (b := (pre, [])) (fun v found => ⟨v, found, rfl⟩) firstFold
+    intro ⟨b, t⟩ registration ⟨b', t'⟩ member held step
+    by_cases same : registration.validatorIndex.toNat = i
+    · -- The registration of `i` holds a key, so the step changes nothing.
+      have key := keyOnly registration (Array.mem_toList_iff.mp member) same
+      simp only [mergeConsolidationEntry, key, Bool.not_false, ↓reduceIte, pure, Except.pure,
+        Except.ok.injEq, Prod.mk.injEq] at step
+      obtain ⟨rfl, -⟩ := step
+      exact held
+    unfold mergeConsolidationEntry at step
+    dsimp only at held step ⊢
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals try
+      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at step
+      obtain ⟨rfl, -⟩ := step
+    all_goals first
+      | exact held
+      | skip
+    all_goals
+      rename_i sv _ _ _ _ _ inc _ zero set
+      obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+      obtain ⟨_, rfl⟩ := setBalance_ok zero
+      obtain ⟨inside, rfl⟩ := setValidator_ok set
+      intro v read
+      obtain ⟨w, wFound, rel⟩ := held v read
+      exact ⟨w, by simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set,
+        same] using wFound, rel⟩
+  have two : Kept second := by
+    refine foldlM_ok_invariant (fun b => Kept b) ?_ one secondFold
+    intro b target b' held step
+    unfold setTargetEffectiveBalance at step
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals first
+      | (simp [throw, throwThe, MonadExceptOf.throw] at step; done)
+      | skip
+    all_goals
+      obtain ⟨inside, rfl⟩ := setValidator_ok step
+      have tFound := getValidator_eq_ok_iff.mp ‹getValidator b target = .ok _›
+      intro v read
+      obtain ⟨w, wFound, rel⟩ := held v read
+      by_cases same : target.toNat = i
+      · subst same
+        obtain rfl := Option.some.inj (wFound.symm.trans tFound)
+        refine ⟨_, Array.getElem?_eq_getElem (by simpa [BeaconState.putValidator] using inside), ?_⟩
+        -- The target keeps its exit epoch.
+        simp [BeaconState.putValidator, setMaxEffectiveBalance, rel]
+      · exact ⟨w, by simpa [BeaconState.putValidator, Array.getElem?_set, same] using wFound, rel⟩
+  intro v read
+  exact two v read
+
 /-- What the first fold of the merge keeps, with each target a key holder of the start. -/
 private def TargetsRegistered (start : BeaconState preset .hegota)
     (bt : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) : Prop :=
