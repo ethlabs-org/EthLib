@@ -8,6 +8,14 @@ The executable library follows 41b45ffff; entries below that name attester recor
 fa80959a1 replaces the top-N attester records with an attesting set per epoch: a core of `CORE_SIZE = 6144` and an orbit of `ORBIT_SIZE = 2048`, drawn uniformly from the other candidates.
 The library mirrors it line for line; the proofs are not yet ported.
 
+### Core entry credit and the weak subjectivity window
+
+Across successful updates, gross admitted stake plus closing credit is at most opening credit plus fresh entry churn in healthy updates plus the effective balance of departures. At [56c37e91b](https://github.com/ethlabs-org/consensus-specs/blob/56c37e91b/specs/_features/pq/beacon-chain.md#new-update_core), a leak banks at most `MAX_EFFECTIVE_BALANCE_PQ`. The upgrade starts with zero credit, and a healthy update keeps zero or less than the balance of a waiting candidate. With protocol-bounded candidate balances, the opening credit of every such window is therefore at most `MAX_EFFECTIVE_BALANCE_PQ`, including during and immediately after a leak.
+
+Equality is possible: two 8,192 ETH departures in a leak bank 8,192 ETH. With 257 ETH of fresh churn and no further departure, the first healthy update can admit 8,449 ETH and leave zero credit. The control supplies candidates and changes finality and the stored attesting set between two `updateCore` calls; it does not execute two full epoch transitions.
+
+At 33.7 million ETH in the attesting set, exit churn contributes 1,028 ETH at weight 1, activation contributes one third of 256 ETH (rounded down in Gwei), consolidation contributes 514 ETH and fresh core entry contributes 257 ETH. The formula returns **1,150 epochs (5.11 days)**. The cap gives the same opening allowance for all such windows. The formula and the accounting bound do not establish safety for arbitrary finalized views.
+
 ### What the library mirrors
 
 - State: `attestingSets`, a vector of `ATTESTING_SET_EPOCHS = 3` (a preset value; 4 before 512002a6f) `AttestingSet`s indexed by epoch, each with its `epoch`, and `coreEntryBalance`. The PQ state has 51 places.
