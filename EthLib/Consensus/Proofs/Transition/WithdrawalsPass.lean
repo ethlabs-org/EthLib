@@ -1129,7 +1129,7 @@ private theorem processParentExecutionPayload_fields {gloas : .glamsterdam ≤ f
       Bool.and_eq_true, Array.isEmpty_iff, beq_iff_eq, Nat.add_eq_zero_iff,
       Array.size_eq_zero_iff] at empty
     obtain ⟨⟨⟨⟨⟨deposits, withdrawals⟩, consolidations⟩, builderDeposits⟩, exits⟩,
-      ⟨-, -⟩, voluntary, preregistrations, builderPreregistrations⟩ := empty
+      ⟨-, -⟩, ⟨voluntary, preregistrations⟩, builderPreregistrations⟩ := empty
     simp only [deposits, withdrawals, consolidations, builderDeposits, exits, voluntary,
       preregistrations, builderPreregistrations, Array.toList_empty, List.foldlM_nil, pure,
       Except.pure, Except.ok.injEq] at one two three four five six seven eight
