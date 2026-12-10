@@ -1360,8 +1360,6 @@ structure StepCtx {g : ForkedBeaconState preset}
   -- From PQ the near receivers' committee windows read, an open assumption on the run.
   windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n,
     ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit
-  -- From PQ voters active before a far target are in the head's window, an open assumption.
-  activeVoters : ∀ parentRoot first, ActiveVotersInHeadWindow (e := e) parentRoot first limit
   admitted : BlocksAdmitted e 0 Δ limit
   half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100
   maxAligned : MaxEffectiveBalancesAligned preset
@@ -2053,7 +2051,8 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
   have membership := Execution.votersInHeadWindow_of_newlyActive ctx.anchored ctx.start
     (UInt64.le_of_eq ctx.anchorSlot) ctx.positive ctx.minLookahead maxLookahead ctx.ring
     (fun w hw k low high => newlyActive w hw k low (high.trans hT)) ctx.ringWindow
-    ((ctx.activeVoters _ _).mono hT)
+    (Execution.activeVotersInHeadWindow_of_bls ctx.bls ctx.anchored ctx.start
+      (UInt64.le_of_eq ctx.anchorSlot) ctx.positive maxLookahead ctx.ring ctx.ringWindow)
   -- The member is viable at each time up to `T`, since every member is covered up to it.
   have viableAt : ∀ T', (e.world n).time ≤ T' → T' ≤ T →
       HonestHeadsCover (e := e) m (e.world n).time T' →

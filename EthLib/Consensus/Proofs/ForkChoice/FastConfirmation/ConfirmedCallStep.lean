@@ -924,7 +924,6 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
   have ctx : StepCtx (e := e) pre Δ anchor limit horizon anchorEpoch u events firstSlot :=
     { bls, anchorGenesis, sync, slots, positive, minLookahead, exitWindow, ring, room, weights,
       supply, ringWindow, forkChoiceReads, windowsRead,
-      activeVoters := fun _ _ => activeVoters_of_beforePq early,
       admitted, half, long, window, maxAligned, incrementPositive, votes, fits, prompt,
       windows, fit, anchored, sound, anchorSlot, anchorBoundary, start,
       anchorEpochOk, increment, bounded, roots, unslashed, ceiling, scoreFits, parameters,
