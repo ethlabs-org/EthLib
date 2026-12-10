@@ -3868,10 +3868,10 @@ The core threshold holds because 48 < 3 * 24, but the active threshold would req
 This arithmetic example shows why the old threshold cannot follow from a PQ count.
 See [r1039](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7596256531).
 
-## PQ fast confirmation holds under the same bounded-turnover assumptions as PQ direct safety
+## PQ root viability is conditional on bounded core drift
 
-This is the conditional contract required by [r1040a](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7596574874); the reserve proof remains open.
-See [CoreDrift](EthLib/Consensus/Proofs/DirectSafety/CoreDrift.lean) for the three run assumptions.
+The caller supplies `QuorumDriftWithin` for the current core totals and the same target voters at both endpoints.
+[CoreDrift](EthLib/Consensus/Proofs/DirectSafety/CoreDrift.lean) prices removals under three run assumptions; retained balance gains remain unbounded by those assumptions.
 `TargetIncluded` uses two thirds of the current core at PQ and requires target-core signers.
 With active stake 96, core stake 48 and signed stake 32, the core threshold holds at equality while the active threshold fails.
 Before PQ the inclusion condition is unchanged.
@@ -3882,6 +3882,8 @@ At the mainnet seat cap the opening is at most 8,192 ETH and churn is at most 51
 The 19,456 ETH departure allowance per update is an explicit, unproved `RunCoreDepartedUpTo` assumption: (2,048 + 8,192) for exits plus (1,024 + 8,192) for consolidations.
 Thus one update allows up to 47,616 ETH plus fall for removed stake, ignoring the nonnegative closing budget.
 That number does not bound the increase in effective balance of validators that stay in the core.
+If one retained nonvoter gains `x` and all other balances and the core stay fixed, removals and forward fall are zero, but the drift inequality needs `2*x` of reserve.
+This separates the two inequalities; it does not establish a reachable violation of `pinReserve` or a mainnet margin.
 
 For specified endpoint states and voters the minimum reserve in the drift inequality is `max(0, 2*C_W + 3*V_pulled - 2*C_pulled - 3*V_W)` in signed arithmetic.
 With active totals 96 and 96, core totals 48 and 80, and unchanged signed stake 32, it is 64.
