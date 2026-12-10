@@ -3871,6 +3871,13 @@ They also cap the fall and the rise of each key, with total masses `fall` and `r
 Two reserves have no producer:
 
 - `departed` (`RunCoreDepartedUpTo`, `dmax`): a slashed core member leaves the candidates at once, and slashings are not churn-bounded, so no churn law bounds it.
+  The departed stake of an update is the core members whose exit takes effect, plus the newly slashed core members (`leftCandidates`, [CoreDisplacement](EthLib/Consensus/Proofs/CoreDisplacement.lean)).
+  The block limits give no usable producer at PQ.
+  One attester slashing per block can name up to 2,048 · 64 = 131,072 indices, against a core of 6,144, so one block can slash the whole core.
+  Proposer slashings reach 16 · 32 · 8,192 = 4,194,304 ETH per epoch.
+  Charging slashed departures to the accountable stake does not help either.
+  The reference loss already skips keys slashed at `y`, but the budget that they free still funds entrants and displacements: these are the refills that r1015 subtracts.
+  The exit part has r1025a's scenario term of 19,456 ETH per epoch, which an exit-queue invariant on runs would discharge.
 - `rise` (`RunKeyRiseUpTo` with its mass): lane D's producer from the PQ credit bound, its stage 2, is open.
 
 The entry budget, the churn and the fall are not produced in the library either, but each is a bound of the transition, not of outside events.
