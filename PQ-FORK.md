@@ -3544,3 +3544,18 @@ This applies whether the builder takes a fresh slot or reuses one.
 The conclusion fails from PQ because an invalid signature no longer prevents a new builder deposit.
 The sum, registry frame and size theorems keep their statements.
 The [statement form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7586890842) records the change.
+
+## The ring breaks core entry ties with the epoch seed
+
+Ring spec `a8b0e5ed6` ranks higher balances first.
+It breaks ties by the first eight bytes of SHA-256 over the orbit seed and validator index.
+Both the index and the eight hash bytes use little-endian order.
+It breaks any remaining tie by the validator index.
+
+An equal-balance entrant can take an occupied seat if it outranks the holder.
+The budget still pays the full balance of that entrant.
+The upgrade uses its own epoch to rank both cores and each set's epoch to draw its orbit.
+
+The functions `getCoreEntrants`, `getLowestBalanceCoreValidator`, `canEnterCore`, `enterCore`
+and `admitEntrants` now take the epoch.
+The [rank form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7586626495) records these changes.

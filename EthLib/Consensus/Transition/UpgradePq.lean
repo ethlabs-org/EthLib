@@ -110,7 +110,8 @@ candidates as the core, with no entry budget, and an orbit drawn from the others
 def computeUpgradeAttestingSet (config : Config) (post : BeaconState preset .pq) (epoch : Epoch) :
     Except AccessorError (AttestingSet preset) := do
   let candidates ← getAttestingCandidates post epoch
-  let core := (← getCoreEntrants post [] candidates).take config.CORE_SIZE.toNat
+  -- The ring upgrade at a8b0e5ed6 ranks both cores with the upgrade epoch's seed.
+  let core := (← getCoreEntrants post (getCurrentEpoch post) [] candidates).take config.CORE_SIZE.toNat
   computeAttestingSet config post epoch core.mergeSort candidates
 
 /-- The state with the attesting set of one epoch written by the upgrade. -/

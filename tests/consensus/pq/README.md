@@ -64,6 +64,8 @@ Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.s
 - `fork`: `fork/fork_restarts_exit_queue_carries_consolidation_queue` and `fork_post_upgrade_consolidation_not_swept_while_queued`, which pin the consolidation queue that the upgrade carries.
 - `operations`: the empty-registry and reused-slot builder deposit cases pin the immediate exit.
 - `epoch_processing`: the pending deposit top-up case pins the balance of an existing validator.
+- `epoch_processing`: `tie_rotates_by_seed_within_budget` and `tie_without_budget_keeps_core` pin entry at equal balance.
+- `fork`: `fork_rank_cut_with_ties` pins both upgrade cores to the seed of the upgrade epoch.
 
 The fork-choice tests of `fork_choice/test_upgrade.py` and the two unit tests of `unittests/test_fork_choice_upgrade.py` cross the upgrade or are unit tests, so they are not kept here.
 
@@ -95,6 +97,7 @@ Then copy the `general` and `minimal` directories of `$OUT` here; two runs give 
 
 The reference tests use the command below, with `make build` done at their recorded commit.
 The builder and pending deposit cases use `06c2a06766dfbeb8e28bc5bbcb201c2906a32e56`.
+The two tie cases and the three fork cases use `a8b0e5ed63eca81e03eada2e77130bee3a79f6e1`.
 The other cases use the commit above.
 
 ```bash
