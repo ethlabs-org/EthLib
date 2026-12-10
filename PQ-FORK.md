@@ -20,6 +20,7 @@ It uses `quorumReserve`; no producer yet proves the hypothesis from a run.
 Raising the cap alone gives 37,748,736 ETH of raw headroom in this example, before the minimum with the credit bound.
 [Ruling r1056a](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7600369224) keeps the reserve and the caller hypothesis unchanged.
 
+**Historical illustration (r1056).**
 [Ruling r1056](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7600087424) adopts none of the [illustrative caller caps](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7600065837).
 At a budget of `2^57` Gwei they price `n` epochs at `R(n) = 40,960 + 5,080,214.667584768 * n` ETH.
 The largest charge is 32 blocks at 76,029 ETH each per epoch, using a supply-overflow allowance as an assumed credit cap.
@@ -35,10 +36,13 @@ Case B holds about 0.578% of active stake.
 The entry churn limit bounds a flow, so it does not determine the opening core stake.
 The table neither proves a confirmation window nor extends the target-epoch condition.
 
+**Reward-law scenario (r1056a).**
 The [reward-law calculation](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7600352222) charges newly set participation flags and newly slashed stake once per block.
-Under the illustrative assumptions, the tighter bound is about 41,415.15 ETH per block.
+Under the illustrative assumptions, the conditional bound is 41,415.145297657 ETH per block.
+The reserve for `n` epochs is `R(n) = 40,960 + 2,864,927.966634816 * n` ETH.
 At 80% and 90% participation, case A then affords 1 and 3 whole epochs respectively; case B affords 0 at either level.
-Even with zero block credits, the remaining charges are about 214,358.67 ETH per epoch before the opening charge, above case B's 90% margin of 137,625.6 ETH.
+Even with zero block credits, the remaining charges are 214,358.667584768 ETH per epoch before the opening charge, above case B's 90% margin of 137,625.6 ETH.
+These scenario calculations are not a Lean mainnet corollary; `QuorumDriftWithin` remains an open caller hypothesis.
 
 ## The ring Python baseline has 26 failures
 
