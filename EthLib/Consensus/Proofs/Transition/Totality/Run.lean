@@ -178,15 +178,17 @@ theorem RunHolds.advanceSlotAcross_exists_ok
     -- At the end of an epoch, the draws of the epoch transition end.
     (draws : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot forked.state = .ok cached → EpochDrawsEnd config checks cached)
-    -- The draws of the upgrades due at the next slot end.
+    -- The draws of the upgrades due at the next slot end, except the upgrade to PQ.
     (upgradeDraws : ∀ advanced, advanceSlot config checks forked.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨forked.fork, advanced⟩ upgrading →
-        upgradeDue config upgrading = true → UpgradeDrawsEnd upgrading)
-    -- The upgrade to PQ, when due, meets the conditions of its totality.
+        upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
+          UpgradeDrawsEnd upgrading)
+    -- Open premise: the upgrade to PQ, when due, succeeds.
     (pqTotal : ∀ advanced, advanceSlot config checks forked.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨forked.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true →
-        ∀ pre : BeaconState preset .hegota, upgrading = ⟨.hegota, pre⟩ → PqUpgradeTotal config pre)
+        ∀ pre : BeaconState preset .hegota, upgrading = ⟨.hegota, pre⟩ →
+          ∃ post, upgradeToPq config pre = .ok post)
     -- Before Altair, the epoch is within the limit before Altair.
     (limit : forked.fork < .altair →
       (getCurrentEpoch forked.state).toNat ≤ preset.epochLimitBeforeAltair) :
@@ -326,14 +328,14 @@ private theorem advanceSlotsAcross_run
         ∀ upgrading, UpgradesPass config checks ⟨f.fork, advanced⟩ upgrading →
           upgradeDue config upgrading = true →
           ∀ pre : BeaconState preset .hegota, upgrading = ⟨.hegota, pre⟩ →
-            PqUpgradeTotal config pre) ∧
+            ∃ post, upgradeToPq config pre = .ok post) ∧
       ((f.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 → f.fork < .pq))
     (fun {forked} holds stepWithin ahead stepLimit => by
       obtain ⟨stepSigners, stepDraws, stepUpgradeDraws, stepSized, stepTotal, stepEarly⟩ :=
         ahead
       obtain ⟨next, nextOk⟩ := RunHolds.advanceSlotAcross_exists_ok conditions fits holds
-        stepSized stepWithin stepSigners stepEarly consolidation stepDraws stepUpgradeDraws
-        stepTotal stepLimit
+        stepSized stepWithin stepSigners stepEarly consolidation stepDraws
+        (fun a ao u p d _ => stepUpgradeDraws a ao u p d) stepTotal stepLimit
       exact ⟨next, nextOk, RunHolds.of_advanceSlotAcross conditions fits holds stepWithin
         stepSigners stepEarly delays consolidation nextOk⟩)
     count holds within (fun steps below reached reachedOk =>

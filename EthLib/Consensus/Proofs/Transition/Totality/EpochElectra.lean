@@ -395,7 +395,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     .cons (action_cases.mpr justifiedOk)
       (.cons (action_cases.mpr (by simp only [Edge, altair, ↓reduceDIte]; exact inactiveOk))
       (.cons (action_cases.mpr rewardedOk) .nil))
-  have supply3 := supply_le_of_head altair before within
+  have supply3 := supply_le_of_head_of_lt altair before within
     (Nat.pos_of_ne_zero fun zero => positive.increment (UInt64.toNat_inj.mp zero))
     fit.perIncrement active weighed kept head
   have frame3R : rewarded = { inactive with balances := rewarded.balances } := frame3
