@@ -868,7 +868,9 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
     -- From PQ the preset's ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
     (ringWindow : .pq ≤ fork → RingWindow preset)
     -- From PQ the near receivers' committee windows read, an open assumption on the run.
-    (windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n,
+    --
+    -- It is asked only for a parent at or after the slot of the anchor block.
+    (windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot →
       ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
     -- From PQ each caller's window of an epoch reads and covers its active validators: an open
     -- premise on the run (PQ-FORK), vacuous before PQ.
@@ -876,7 +878,8 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
     -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
     (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) limit)
     {u : ValidatorIndex}
-    (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead,
+    -- The counts are asked only for a parent at or after the slot of the anchor block.
+    (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
       NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
     (admitted : BlocksAdmitted e 0 Δ limit)
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
@@ -913,7 +916,9 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
     (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
-    (included : TargetIncluded (e := e) limit) (stale : StaleHeadVotersInWindow (e := e) limit)
+    (included : TargetIncluded (e := e) limit)
+    -- Before PQ only: from PQ the honest target count does not read the stale-head premise.
+    (stale : fork < .pq → StaleHeadVotersInWindow (e := e) limit)
     (reference : ∃ x ∈ J, ∃ m, ∃ referenceSlot finish : Slot, limit ≤ (e.world m).time ∧
       UpToDate config checks sources (e.world m).time ((e.world m).view x)
         ((e.world m).state x) ∧
@@ -1124,7 +1129,9 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     -- From PQ the preset's ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
     (ringWindow : .pq ≤ fork → RingWindow preset)
     -- From PQ the near receivers' committee windows read, an open assumption on the run.
-    (windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n,
+    --
+    -- It is asked only for a parent at or after the slot of the anchor block.
+    (windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot →
       ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
     -- From PQ each caller's window of an epoch reads and covers its active validators: an open
     -- premise on the run (PQ-FORK), vacuous before PQ.
@@ -1132,7 +1139,8 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
     (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) limit)
     {u : ValidatorIndex}
-    (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead,
+    -- The counts are asked only for a parent at or after the slot of the anchor block.
+    (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
       NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
     (admitted : BlocksAdmitted e 0 Δ limit)
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
@@ -1201,7 +1209,9 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
     (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
-    (included : TargetIncluded (e := e) limit) (stale : StaleHeadVotersInWindow (e := e) limit)
+    (included : TargetIncluded (e := e) limit)
+    -- Before PQ only: from PQ the honest target count does not read the stale-head premise.
+    (stale : fork < .pq → StaleHeadVotersInWindow (e := e) limit)
     -- An honest store is up to date at or after the limit, and its slot has a checked predecessor.
     (reference : ∃ x ∈ J, ∃ m, ∃ referenceSlot finish : Slot, limit ≤ (e.world m).time ∧
       UpToDate config checks sources (e.world m).time ((e.world m).view x)
@@ -1335,7 +1345,9 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     -- From PQ the preset's ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
     (ringWindow : .pq ≤ fork → RingWindow preset)
     -- From PQ the near receivers' committee windows read, an open assumption on the run.
-    (windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n,
+    --
+    -- It is asked only for a parent at or after the slot of the anchor block.
+    (windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot →
       ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
     -- From PQ each caller's window of an epoch reads and covers its active validators: an open
     -- premise on the run (PQ-FORK), vacuous before PQ.
@@ -1343,7 +1355,8 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
     (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) limit)
     {u : ValidatorIndex}
-    (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead,
+    -- The counts are asked only for a parent at or after the slot of the anchor block.
+    (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
       NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
     (admitted : BlocksAdmitted e 0 Δ limit)
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
@@ -1412,7 +1425,9 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
     (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
-    (included : TargetIncluded (e := e) limit) (stale : StaleHeadVotersInWindow (e := e) limit)
+    (included : TargetIncluded (e := e) limit)
+    -- Before PQ only: from PQ the honest target count does not read the stale-head premise.
+    (stale : fork < .pq → StaleHeadVotersInWindow (e := e) limit)
     (reference : ∃ x ∈ J, ∃ m, ∃ referenceSlot finish : Slot, limit ≤ (e.world m).time ∧
       UpToDate config checks sources (e.world m).time ((e.world m).view x)
         ((e.world m).state x) ∧
@@ -1632,13 +1647,18 @@ theorem Execution.confirmedRoot_covers_of_lt_pq [DecidablePred (· ∈ J)] {Δ :
         HeldStateFinalityEvidence (e := e) pre limit :=
   -- Before PQ the two premises from PQ say nothing, and the run derives no legacy key.
   (e.confirmedRoot_covers pre bls anchorGenesis sync slots minLookahead exitWindow ring
-    room weights supply ringWindow windowsRead callerWindows voterTotals counts
+    room weights supply ringWindow
+    -- The windows and the counts are given for every parent, those from the anchor on among them.
+    (fun gloas parentRoot parent n _ => windowsRead gloas parentRoot parent n) callerWindows
+    voterTotals
+    (fun pq parentRoot parent n callerHead _ => counts pq parentRoot parent n callerHead)
     admitted half long maxAligned votes fits prompt windows fit anchored
     anchorSlot anchorBoundary start anchorEpochOk increment bounded roots unslashed ceiling
     scoreFits parameters genesis enough terminal absent pinned pinOrGuard anchorHeader
     anchorZero delay byzantine beforeAltair (fun pq => absurd pq (Nat.not_le_of_lt early))
     (fun pq => absurd pq (Nat.not_le_of_lt early)) band withdrawDelay caps activation forkWindow
-    included stale reference caller confirmationEpoch anchorEpochBefore upToDate atSlots folded
+    included (fun _ => stale) reference caller confirmationEpoch anchorEpochBefore upToDate atSlots
+    folded
     obligations lastEvent slotOk nextOk followingOk followingLe).resolve_right
     (NoLegacyKeyCollision.of_lt_pq pre early)
 

@@ -178,7 +178,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads [DecidablePred (· ∈ J)]
       anchorHeader anchorZero delay byzantine drift
       (fun pq => absurd (Nat.le_trans (by decide) pq) early)
       (fun pq => absurd (Nat.le_trans (by decide) pq) early)
-      band withdrawDelay caps activation forkWindow included stale reference
+      band withdrawDelay caps activation forkWindow included (fun _ => stale) reference
       caller confirmationEpoch anchorEpochBefore upToDate atSlots obligations calls
       bound).resolve_right
         (NoLegacyKeyCollision.of_lt_pq pre (Nat.lt_trans before (by decide))) with
@@ -271,9 +271,11 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     --
     -- From PQ the total is the balance of the core.
     (byzantine : ByzantineCountedStake (e := e) anchor.justifiedCheckpoint.epoch 0 limit)
-    (included : TargetIncluded (e := e) limit) (stale : StaleHeadVotersInWindow (e := e) limit)
+    (included : TargetIncluded (e := e) limit)
     -- An assumption on the run: each near honest receiver reads its committee window.
-    (windowsRead : ∀ parentRoot parent n,
+    --
+    -- It is asked only for a parent at or after the slot of the anchor block.
+    (windowsRead : ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot →
       ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
     -- An assumption on the run: each caller's window of an epoch reads.
     --
@@ -288,7 +290,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
       (S m x).getCurrentSlot config = .ok ref ∧ subChecked ref 1 = .ok finish)
     {u : ValidatorIndex} (caller : u ∈ J)
     -- An assumption on the run: the caller's shuffling sources advance through each near window.
-    (counts : ∀ parentRoot parent n callerHead,
+    --
+    -- It is asked only for a parent at or after the slot of the anchor block.
+    (counts : ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
       NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
     {events : List ℕ} {firstSlot : Slot}
     -- An assumption on the run: the first slot's epoch is at least two.
@@ -338,7 +342,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
       scoreFits parameters genesis enough terminal absent (fun _ => pinned)
       (fun _ gloas => absurd pq (Nat.not_le_of_lt (Nat.lt_trans gloas (by decide))))
       anchorHeader anchorZero delay byzantine (fun _ => drift) (fun _ => drift) (fun _ => pqFits)
-      band withdrawDelay caps activation forkWindow included stale reference
+      band withdrawDelay caps activation forkWindow included
+      -- From PQ the stale-head premise is not read.
+      (fun early => absurd pq (Nat.not_le_of_lt early)) reference
       caller confirmationEpoch anchorEpochBefore upToDate atSlots obligations calls bound with
       (holds | bad) | collision
   · -- The first clause of the call invariant covers the heads, whose ancestry reads their roots.
@@ -438,9 +444,11 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     --
     -- From PQ the total is the balance of the core.
     (byzantine : ByzantineCountedStake (e := e) anchor.justifiedCheckpoint.epoch 0 limit)
-    (included : TargetIncluded (e := e) limit) (stale : StaleHeadVotersInWindow (e := e) limit)
+    (included : TargetIncluded (e := e) limit)
     -- An assumption on the run: each near honest receiver reads its committee window.
-    (windowsRead : ∀ parentRoot parent n,
+    --
+    -- It is asked only for a parent at or after the slot of the anchor block.
+    (windowsRead : ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot →
       ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
     -- An assumption on the run: each caller's window of an epoch reads.
     --
@@ -455,7 +463,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
       (S m x).getCurrentSlot Config.mainnet = .ok ref ∧ subChecked ref 1 = .ok finish)
     {u : ValidatorIndex} (caller : u ∈ J)
     -- An assumption on the run: the caller's shuffling sources advance through each near window.
-    (counts : ∀ parentRoot parent n callerHead,
+    --
+    -- It is asked only for a parent at or after the slot of the anchor block.
+    (counts : ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
       NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
     {events : List ℕ} {firstSlot : Slot}
     -- An assumption on the run: the first slot's epoch is at least two.
@@ -495,7 +505,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     windows fit minLookahead exitWindow ring long parameters half maxAligned increment band delay
     withdrawDelay caps activation RingWindow.mainnet windowVoterStakeFits_mainnet
     Config.headWeightsFit_mainnet forkWindow room bounded roots absent unslashed ceiling supply
-    scoreFits enough terminal pinned byzantine included stale windowsRead callerWindows voterTotals
+    scoreFits enough terminal pinned byzantine included windowsRead callerWindows voterTotals
     reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
     slotOk nextOk followingOk
 end
@@ -588,9 +598,11 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     --
     -- From PQ the total is the balance of the core.
     (byzantine : ByzantineCountedStake (e := e) anchor.justifiedCheckpoint.epoch 0 limit)
-    (included : TargetIncluded (e := e) limit) (stale : StaleHeadVotersInWindow (e := e) limit)
+    (included : TargetIncluded (e := e) limit)
     -- An assumption on the run: each near honest receiver reads its committee window.
-    (windowsRead : ∀ parentRoot parent n,
+    --
+    -- It is asked only for a parent at or after the slot of the anchor block.
+    (windowsRead : ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot →
       ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
     -- An assumption on the run: each caller's window of an epoch reads.
     --
@@ -605,7 +617,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
       (S m x).getCurrentSlot Config.minimal = .ok ref ∧ subChecked ref 1 = .ok finish)
     {u : ValidatorIndex} (caller : u ∈ J)
     -- An assumption on the run: the caller's shuffling sources advance through each near window.
-    (counts : ∀ parentRoot parent n callerHead,
+    --
+    -- It is asked only for a parent at or after the slot of the anchor block.
+    (counts : ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
       NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
     {events : List ℕ} {firstSlot : Slot}
     -- An assumption on the run: the first slot's epoch is at least two.
@@ -645,7 +659,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     windows fit minLookahead exitWindow ring long parameters half maxAligned increment band delay
     withdrawDelay caps activation RingWindow.minimal windowVoterStakeFits_minimal
     Config.headWeightsFit_minimal forkWindow room bounded roots absent unslashed ceiling supply
-    scoreFits enough terminal pinned byzantine included stale windowsRead callerWindows voterTotals
+    scoreFits enough terminal pinned byzantine included windowsRead callerWindows voterTotals
     reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
     slotOk nextOk followingOk
 end

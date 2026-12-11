@@ -106,12 +106,45 @@ The build checks this at both readers:
   A caller of `confirmedRoot_covers` before PQ renames its call.
   The library has no such caller.
 
-`FastConfirmation/ConfirmedCalls.lean` does not change: `StepCtx.pqFits` and the ring window of `walk_inputs` already had their PQ forms.
+Removing `early` changes nothing in `FastConfirmation/ConfirmedCalls.lean`: `StepCtx.pqFits` and the ring window of `walk_inputs` already had their PQ forms.
+`SOUNDNESS.md` describes the new premises and the new alternative of both theorems where it described the old ones ("Fast confirmation rule", the paragraphs on `Execution.confirmedRoot_covers` and `Execution.callInvariant_of_run`).
 
-**`SOUNDNESS.md` is not updated.**
-Its lines 4887, 5125, 5128 and 5138 still describe these theorems as they were before PQ: the quorum drift bound assumed only before Altair, and no collision alternative.
-What they say holds before PQ, and is stale for `callInvariant_of_run` and `confirmedRoot_covers` from PQ.
-The update is left to the integrator.
+### Two premises of the call invariant are weakened
+
+The cross-family review of this entry found two premises stronger than the proof needs.
+Both changes weaken a premise of `Execution.callInvariant_of_run` and `Execution.confirmedRoot_covers`, and of the fields of `StepCtx` (`FastConfirmation/ConfirmedCalls.lean`) that carry them.
+
+```text
+windowsRead
+old: .glamsterdam ≤ fork → ∀ parentRoot parent n,
+       ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit
+new: .glamsterdam ≤ fork → ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot →
+       ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit
+
+counts
+old: .pq ≤ fork → ∀ parentRoot parent n callerHead,
+       NearWindowCounts (e := e) parentRoot parent u n callerHead limit
+new: .pq ≤ fork → ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
+       NearWindowCounts (e := e) parentRoot parent u n callerHead limit
+
+stale
+old: StaleHeadVotersInWindow (e := e) limit
+new: fork < .pq → StaleHeadVotersInWindow (e := e) limit
+```
+
+- **`windowsRead` and `counts` are asked only for a parent at or after the slot of the anchor block.**
+  Both definitions take the window from `parent.slot + 1` and bind `parentRoot` and `parent` independently.
+  So the old premises also spoke of parents before the anchor.
+  Take a PQ anchor at an epoch boundary and a `parent` at slot `anchorBlock.slot - 2`: the old premise demands a committee at slot `anchorBlock.slot - 1`, before the history of the anchor.
+  That is a premise stronger than the proof needs, not a reachable failure.
+  The one reader, `segmentMembers_cover`, applies both to a parent that the caller's store holds, and a held block is at or after the anchor block (`Store.Reachable.anchorSlot_le`).
+  The premises still leave `parentRoot` and `parent` unrelated, as the two definitions do.
+- **`stale` is asked only before PQ.**
+  Its one reader, `Execution.honestTargetVotes_of_byzantineStakeAtMost`, takes `fork < .pq → StaleHeadVotersInWindow …`, and `walk_inputs` passed it `fun _ => ctx.stale`.
+  From PQ the premise was asked and never read.
+
+The PQ headline and its two corollaries take `windowsRead` and `counts` in the new form, without the fork gate, and take no `stale`.
+Before PQ no statement changes: `Execution.confirmedWalk_end_on_honest_heads` and `Execution.confirmedRoot_covers_of_lt_pq` keep theirs, and pass their unrestricted premises to the weaker ones.
 
 ### The premises of the PQ headline
 
@@ -124,8 +157,8 @@ The premises that were gated on a fork are stated without the gate.
 | `drift : QuorumDriftWithin (e := e) horizon limit` | the stake of each call's voters drifts by at most the call's reserve | [open](#open-quorumdriftwithin-has-no-producer-from-pq) | L11 |
 | `pinned : JustifiedPinned (e := e) anchor.justifiedCheckpoint.epoch 0 0 limit` | an honest set of each call's voters pins the justified checkpoints of the call's epoch | [open](#open-justifiedpinned-has-no-producer-from-pq) | L8 |
 | `callerWindows : CallerEpochWindowsRead (e := e) limit` | each caller's window of an epoch reads and covers the epoch's active validators | open | L2 |
-| `windowsRead : ∀ parentRoot parent n, ReceiverCommitteeWindowsRead …` | each near honest receiver reads its committee window after a parent | open | L3 |
-| `counts : ∀ parentRoot parent n callerHead, NearWindowCounts …` | the caller's shuffling sources advance through each near receiver's window | open | L4 |
+| `windowsRead : ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot → ReceiverCommitteeWindowsRead …` | each near honest receiver reads its committee window after a parent at or after the anchor block's slot | open | L3 |
+| `counts : ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot → NearWindowCounts …` | the caller's shuffling sources advance through each near receiver's window, for the same parents | open | L4 |
 | `voterTotals : CheckpointVoterTotalsRead (e := e) limit` | each honest store reads the fork-choice voters of its justified state, and their total | open | L5 |
 | `supply : CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) limit` | honest justified states bound each weight of the weak-head test | open | L6 |
 | `ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) limit` | honest checkpoint states hold at most `2 * 10 ^ 17` Gwei of active stake | open: `CheckpointStakeCeiling.of_depositBudget` holds before PQ only | L7 |
@@ -139,9 +172,10 @@ The premises that were gated on a fork are stated without the gate.
 
 The run premises that the theorem before Gloas also takes stay premises:
 - `ByzantineCountedStake`, the safety assumption itself, whose total is the balance of the core from PQ;
-- `TargetIncluded`, `StaleHeadVotersInWindow`, `HeldRunStakeFloor` and `HeldTerminalStakeFloor`;
+- `TargetIncluded`, `HeldRunStakeFloor` and `HeldTerminalStakeFloor`;
 - each call's `CallObligations`.
 
+`StaleHeadVotersInWindow` is not among them: [it is read only before PQ](#two-premises-of-the-call-invariant-are-weakened).
 The conclusion is `(the conclusion before Gloas) ∨ LegacyKeyCollision pre.legacyKeys`, for the reason above.
 
 `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet` and `…_pq_minimal` fix the preset and the configuration and drop `ringWindow`, `pqFits` and `weights`.
@@ -1281,7 +1315,7 @@ These transition laws change statement at PQ (R3, r728–r731, `work/fradamt/pq-
     With `OrbitScaleFitAt` for both recent epochs, the `_of_fit` corollaries instead use `max 1 scale * preset.creditBound .pq budget leavers`.
     At a mainnet budget of `2^57` Gwei and zero leaver stake, the base credit bound is 5,857,072,447 Gwei before PQ and 6,074,001,057 Gwei at PQ.
   - `RingWindow preset` (`ForkChoice.CommitteeAgreement`, r840/r843) is `MIN_SEED_LOOKAHEAD = 1 ∧ ATTESTING_SET_EPOCHS = 3`, with `RingWindow.mainnet` and `.minimal`. `Execution.exists_sent_of_votesBelow` takes it, and a PQ-guarded `AttestingSetsInRange anchorState`, in place of `sound`. `HistoricalSigners.justifiedSigned_at` and `justifiedHonestlySigned` take `window : .pq ≤ fork → RingWindow preset`. ConfirmedCallStep and PinJustified discharge it by contradiction, since they run before PQ. HistoricalCoverage is generic over the fork, so it threads the guard as `ringWindow` through `honestHeadsCover_of_byzantine_bound`, `honestHeadsCover_of_checked_call` and `rootViable_of_checked_call`. None of these three has a caller outside the file.
-  - `FastConfirmation.TargetCount` (r840–r853): `TargetCountBounds` names the read of the unslashed active balances, now an `Except`: `∀ balances, unslashedActiveBalances state = .ok balances → …`, same meaning. Every reader takes its balances from `unslashedActiveBalances_ok_of_getTotalActiveBalance`, so none relies on a failed read. `getCurrentTargetScore_eq_stake` takes `AttestingSetsNodup` in place of `AttesterRecordsUnique`. **Closed (r863–r877):** `honestTargetVotes_of_byzantineStakeAtMost` replaces the interim `early : fork < .pq` guard with `pqInputs : .pq ≤ fork → checks = .bls ∧ RingWindow preset ∧ AttestingSetsWellFormed anchorState ∧ MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD`, whose `checks` conjunct is the real signature checks (`SignatureChecks.bls`), and asks `StaleHeadVotersInWindow` only before PQ (`stale : fork < .pq → …`). `walk_inputs` takes only `.pq ≤ fork → RingWindow preset`: `StepCtx.bls` gives the checks, the ring window with `exitWindow` gives the lookahead, and `AttestingSetsWellFormed.of_run_of_lt` on the run from genesis gives the anchor's sets. ConfirmedCallStep runs before PQ and discharges the window by contradiction. The PQ cases the guard supplied are now proved:
+  - `FastConfirmation.TargetCount` (r840–r853): `TargetCountBounds` names the read of the unslashed active balances, now an `Except`: `∀ balances, unslashedActiveBalances state = .ok balances → …`, same meaning. Every reader takes its balances from `unslashedActiveBalances_ok_of_getTotalActiveBalance`, so none relies on a failed read. `getCurrentTargetScore_eq_stake` takes `AttestingSetsNodup` in place of `AttesterRecordsUnique`. **Closed (r863–r877):** `honestTargetVotes_of_byzantineStakeAtMost` replaces the interim `early : fork < .pq` guard with `pqInputs : .pq ≤ fork → checks = .bls ∧ RingWindow preset ∧ AttestingSetsWellFormed anchorState ∧ MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD`, whose `checks` conjunct is the real signature checks (`SignatureChecks.bls`), and asks `StaleHeadVotersInWindow` only before PQ (`stale : fork < .pq → …`). `walk_inputs` takes only `.pq ≤ fork → RingWindow preset`: `StepCtx.bls` gives the checks, the ring window with `exitWindow` gives the lookahead, and `AttestingSetsWellFormed.of_run_of_lt` on the run from genesis gives the anchor's sets. `callInvariant_step` (ConfirmedCallStep) holds at every fork and passes the ring window of the step context, `ctx.ringWindow`. The PQ cases the guard supplied are now proved:
     - the committees the rule reads: `mem_window_of_target_pq` reads the vote's slot in its shuffling source (lane D's `SlotShufflingSource`, `mem_getCommitteesBetweenSlots_of_pq` and the new `exists_slotShufflingSource_of_getSlotCommittee`), which keeps the target state's committees (`committeesKept_of_slotShufflingSource`). From PQ this holds for every head, so `StaleHeadVotersInWindow` is asked only before PQ;
     - nodup and in-range of the pulled-up head state's sets: from `attestingSetsWellFormed_of_getPulledUpHeadState` on the anchor premise;
     - `ForkChoiceVotersCover`: the pulled-up state is in the store's current epoch (`getCurrentEpoch_getPulledUpHeadState`), so `ForkChoiceVotersCover.of_onTime` gives it;
