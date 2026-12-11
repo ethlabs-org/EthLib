@@ -48,26 +48,39 @@ theorem authenticatePayload_ok {staticKey : Key} {bytes : ByteArray} {remote : R
       · simp [throw, throwThe, MonadExceptOf.throw] at h
     · simp [throw, throwThe, MonadExceptOf.throw] at h
 
+/-- Completion succeeds exactly when the stored remote has the handshake's remote static key.
+
+The handshake must also split into its transport ciphers, and completion returns both. -/
+theorem complete_eq_ok_iff {s : Libp2pState} {remote : Remote} {send receive : CipherState} :
+    complete s = .ok (remote, send, receive) ↔
+      s.remote = some remote ∧ s.handshake.remoteStatic = some remote.staticKey ∧
+        transport s.handshake = .ok (send, receive) := by
+  constructor
+  · intro h
+    unfold complete at h
+    cases ht : transport s.handshake with
+    | error e => simp [ht, bind, Except.bind] at h
+    | ok p =>
+      obtain ⟨a, b⟩ := p
+      cases hr : s.remote with
+      | none => simp [ht, hr, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
+      | some r =>
+        by_cases hk : s.handshake.remoteStatic = some r.staticKey
+        · simp [ht, hr, hk, bind, Except.bind, pure, Except.pure] at h
+          obtain ⟨rfl, rfl, rfl⟩ := h
+          exact ⟨rfl, hk, rfl⟩
+        · simp [ht, hr, hk, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
+  · rintro ⟨hr, hk, ht⟩
+    simp [complete, ht, hr, hk, bind, Except.bind, pure, Except.pure]
+
 /-- Completion returns the stored remote and the transport ciphers of the same state.
 
 The remote has the remote static key of that state's handshake. -/
 theorem complete_ok {s : Libp2pState} {remote : Remote} {send receive : CipherState}
     (h : complete s = .ok (remote, send, receive)) :
     s.remote = some remote ∧ s.handshake.remoteStatic = some remote.staticKey ∧
-      transport s.handshake = .ok (send, receive) := by
-  unfold complete at h
-  cases ht : transport s.handshake with
-  | error e => simp [ht, bind, Except.bind] at h
-  | ok p =>
-    obtain ⟨a, b⟩ := p
-    cases hr : s.remote with
-    | none => simp [ht, hr, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
-    | some r =>
-      by_cases hk : s.handshake.remoteStatic = some r.staticKey
-      · simp [ht, hr, hk, bind, Except.bind, pure, Except.pure] at h
-        obtain ⟨rfl, rfl, rfl⟩ := h
-        exact ⟨rfl, hk, rfl⟩
-      · simp [ht, hr, hk, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
+      transport s.handshake = .ok (send, receive) :=
+  complete_eq_ok_iff.mp h
 
 /-- Reading message 2 or 3 accepts only a payload signed over the static key the message carries.
 

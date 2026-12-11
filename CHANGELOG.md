@@ -9,6 +9,13 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `libp2p_transport_initiator` and `libp2p_transport_responder` (new, `Networking/Proofs/Noise/Libp2pHandshake.lean`) lift the Noise XX transport keys to the libp2p suite (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  After a peer's own three libp2p steps, completion succeeds and returns the authenticated remote, with the transport ciphers of the chaining key that mixes `ee`, `es` and `se`.
+  The remote static key in `es` and `se` is the static key of that remote, and the remote's identity key signed it.
+  The theorems take no premise on the other peer; secrecy stays open.
+  `complete_eq_ok_iff` (new, `Networking/Proofs/Noise/Identity.lean`) states when completion succeeds, and `complete_ok` now follows from it with its statement unchanged.
+  No existing statement changes.
+
 - In Lean, `transport_writeMessage_readMessage_writeMessage` and `transport_readMessage_writeMessage_readMessage` (new, `Networking/Proofs/Noise/Handshake.lean`) show that each peer's Noise XX transport succeeds after message 3 (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   Its keys are the two HKDF outputs of the chaining key that mixes `ee`, `es` and `se`, where the remote ephemeral key is the first 32 bytes of the other peer's first message.
   They read `remoteEphemeral_readMessage` and `transport_eq_ok_iff` (new, `Networking/Proofs/Noise.lean`).

@@ -1403,8 +1403,11 @@ The initiator sends with the first and the responder with the second.
 `transport_writeMessage_readMessage_writeMessage` and `transport_readMessage_writeMessage_readMessage` compose these with the chaining-key theorems above.
 After message 3, each peer's transport succeeds, with keys the HKDF outputs of the chaining key that mixes `ee`, `es` and `se`.
 In them `re` is the first 32 bytes of the other peer's first message.
-Each theorem takes the other peer's messages as any bytes that reading accepts, so it holds against a deviating peer too; only `handshake_complete` assumes both peers honest.
-No theorem lifts these keys to `libp2p_complete`.
+Each theorem takes the other peer's messages as any bytes that reading accepts, so it holds against a deviating peer too; only `handshake_complete` and `libp2p_complete` assume both peers honest.
+`libp2p_transport_initiator` and `libp2p_transport_responder` (`Networking/Proofs/Noise/Libp2pHandshake.lean`) lift these keys to the libp2p suite, with no premise on the other peer.
+After a peer's own three libp2p steps, `complete` succeeds and returns the remote that the read of message 2 or 3 authenticated, with the transport ciphers above.
+The remote static key that `es` and `se` mix is the static key of that remote, and the remote's identity key signed it.
+They bind the transport keys to an identity key, and say nothing of secrecy.
 Only the libp2p read verifies an identity, and completion checks that the stored remote has the remote static key of the handshake.
 The raw transport split of an XX state checks neither.
 The Python tests compare the raw XX handshake with a published test vector.
