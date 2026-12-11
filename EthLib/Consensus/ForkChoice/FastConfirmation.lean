@@ -475,7 +475,7 @@ def isConfirmedChainSafe (optimistic : OptimisticStore preset fork) (fcr : FastC
   -- The source of balances is the state of the observed justified checkpoint of the previous epoch.
   --
   -- Its votes are tallied once, for every block of the chain.
-  let source := store.checkpointState fcr.previousEpochObservedJustifiedCheckpoint
+  let source := store.getCheckpointState config fcr.previousEpochObservedJustifiedCheckpoint
   let tally := source.map store.tallyVotes
   -- Each block of the chain is safe for LMD-GHOST.
   chainRoots.allM fun root => do
@@ -615,7 +615,7 @@ def findLatestConfirmedDescendant (optimistic : OptimisticStore preset fork)
   -- The source of balances is the state of the observed justified checkpoint of the current epoch.
   --
   -- Its votes are tallied once, for both walks.
-  let source := store.checkpointState fcr.currentEpochObservedJustifiedCheckpoint
+  let source := store.getCheckpointState config fcr.currentEpochObservedJustifiedCheckpoint
   let tally := source.map store.tallyVotes
   let mut confirmedRoot := latestConfirmedRoot
   -- The blocks of the previous epoch.

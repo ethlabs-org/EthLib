@@ -167,7 +167,7 @@ theorem validateProposerSlashing_recordProposerSlashing :
 /-- The outcome of a proposer slashing is its chain of checks, in order.
 
 This holds once the head state and both signatures are computed. -/
-theorem validateProposerSlashing_eq (head : store.headState config = .ok state)
+theorem validateProposerSlashing_eq (head : store.getHeadState config = .ok state)
     (found : state.validators.data[slashing.signedHeader1.message.proposerIndex.toNat]? =
       some proposer)
     (signature1 : isValidHeaderSignature config checks state proposer.pubkey
@@ -195,7 +195,7 @@ theorem validateProposerSlashing_eq (head : store.headState config = .ok state)
     apply_ite (Except.ok (ε := ForkChoiceError))]
 
 /-- Once its inputs are computed, a proposer slashing is valid exactly when every check passes. -/
-theorem validateProposerSlashing_eq_accept (head : store.headState config = .ok state)
+theorem validateProposerSlashing_eq_accept (head : store.getHeadState config = .ok state)
     (found : state.validators.data[slashing.signedHeader1.message.proposerIndex.toNat]? =
       some proposer)
     (signature1 : isValidHeaderSignature config checks state proposer.pubkey
@@ -218,7 +218,7 @@ theorem validateProposerSlashing_eq_accept (head : store.headState config = .ok 
 /-- A proposer slashing is ignored only as a duplicate.
 
 Once its inputs are computed, it is ignored exactly when its proposer has a valid slashing. -/
-theorem validateProposerSlashing_ignored (head : store.headState config = .ok state)
+theorem validateProposerSlashing_ignored (head : store.getHeadState config = .ok state)
     (found : state.validators.data[slashing.signedHeader1.message.proposerIndex.toNat]? =
       some proposer)
     (signature1 : isValidHeaderSignature config checks state proposer.pubkey
@@ -322,7 +322,7 @@ theorem indexedAttestationStructure_ne_ignore {pq : Fork.pq ≤ fork} {number : 
 From PQ the chain starts with the signature count and has the structure checks of both attestations.
 
 This holds once the head state and the validity of both attestations are computed. -/
-theorem validateAttesterSlashing_eq (head : store.headState config = .ok state)
+theorem validateAttesterSlashing_eq (head : store.getHeadState config = .ok state)
     (attestation1 : isValidIndexedAttestation config checks state slashing.attestation1 =
       .ok valid1)
     (attestation2 : isValidIndexedAttestation config checks state slashing.attestation2 =
@@ -373,7 +373,7 @@ theorem validateAttesterSlashing_eq (head : store.headState config = .ok state)
 Once its inputs are computed, it is ignored exactly when each validator that both name is seen.
 
 From PQ it must also carry no more signatures than a block can, or it is rejected first. -/
-theorem validateAttesterSlashing_ignored (head : store.headState config = .ok state)
+theorem validateAttesterSlashing_ignored (head : store.getHeadState config = .ok state)
     (attestation1 : isValidIndexedAttestation config checks state slashing.attestation1 =
       .ok valid1)
     (attestation2 : isValidIndexedAttestation config checks state slashing.attestation2 =
@@ -405,7 +405,7 @@ theorem validateAttesterSlashing_ignored (head : store.headState config = .ok st
     all_goals simp_all [seenKeys_contains_eq_false, Decidable.imp_iff_not_or]
 
 /-- Once its inputs are computed, an attester slashing is valid exactly when each check passes. -/
-theorem validateAttesterSlashing_eq_accept (head : store.headState config = .ok state)
+theorem validateAttesterSlashing_eq_accept (head : store.getHeadState config = .ok state)
     (attestation1 : isValidIndexedAttestation config checks state slashing.attestation1 =
       .ok valid1)
     (attestation2 : isValidIndexedAttestation config checks state slashing.attestation2 =
