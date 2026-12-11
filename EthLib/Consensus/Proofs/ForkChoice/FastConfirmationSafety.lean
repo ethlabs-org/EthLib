@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ConfirmedCallStep
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustifiedPq
 
 /-!
 # Proofs: the root of each call of the fast confirmation rule lies on later honest heads
@@ -196,9 +197,15 @@ It covers heads from the start of the call's following slot through the inclusiv
 
 The alternatives are a collision of two honest stores and four kinds of accountable-safety evidence.
 
-A further alternative is two keys of the run that derive one legacy key at the upgrade to PQ.
+Further alternatives are core stake slashed near a state that an honest store reads.
 
-It assumes the quorum drift bound and the pinned justification, which no theorem derives from PQ.
+They also include two keys of the run that derive one legacy key at the upgrade to PQ.
+
+It assumes the quorum drift bound, which no theorem derives from PQ.
+
+The pin of each call's justification follows within depth 4 from three more assumptions.
+
+They are the core laws of each branch since the split, and the balance drift of the pin.
 -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)]
     {Δ limit : ℕ} {horizon : Epoch} {anchor : Store preset fork} {g : ForkedBeaconState preset}
@@ -263,10 +270,15 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     (scoreFits : config.ProposerScoreFits preset (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- An assumption on the run: the justification of each call's epoch is pinned.
+    -- Assumptions on runs: each branch's core updates since the split, and its departures.
+    --
+    -- They are leaves L8(i) and L8(iii) of the proof plan, and no theorem derives them yet.
+    (ledger : PinCoreLedgerLaw (fork := fork) config .bls g)
+    (exits : PinExitEnvelopeLaw (fork := fork) config .bls g)
+    -- An assumption on the run: the pin's sets keep their stake from the split to each branch.
     --
     -- No theorem derives it from PQ.
-    (pinned : JustifiedPinned (e := e) anchor.justifiedCheckpoint.epoch 0 0 limit)
+    (balance : PinBalanceDriftWithin (e := e) g limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -324,6 +336,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
       CrossStoreDirectSafetyEvidence (e := e) pre limit ∨
       CrossStoreJustifiedEvidence (e := e) pre limit ∨
         HeldStateFinalityEvidence (e := e) pre limit) ∨
+    -- Otherwise core stake was slashed near a state that an honest store reads.
+    PinCoreSlashed (e := e) g limit ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys := by
   -- A receiver after the limit is not asked about, so a late following slot is vacuous.
@@ -333,6 +347,25 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
   -- Otherwise the following slot starts by the limit, and the call is no later than that slot.
   have bound : T n ≤ limit :=
     (callTime_le_following atSlots calls.1 slotOk nextOk followingOk).trans (Nat.le_of_not_lt late)
+  -- Without a collision of legacy keys, honest finalized checkpoints are on justified chains.
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr (.inr collision)
+  have heldEarly := e.heldStatesBeforeUpgrade_of_bounded anchored initial anchorSlot slots
+    fit.positive forkWindow bounded
+  rcases (e.crossStoreFinality_or_evidence anchored initial anchorSlot anchorBoundary slots bounded
+      roots absent parameters genesis pre heldEarly enough terminal).resolve_right collision with
+    finality | evidence
+  swap
+  · exact .inl (.inr (.inr (.inr (.inl evidence))))
+  -- The pin follows from the core laws and the balance drift, unless core stake was slashed.
+  rcases justifiedPinned_of_pq_setting (margin := 0) (first := 0) rfl pq ringWindow anchored
+      initial anchorSlot rfl anchorHeader anchorZero parameters delay long genesis pre roots absent
+      bounded enough terminal unslashed
+      (fun a ha b hb i j ti tj => finality a ha b hb i j ti tj _ (.inl rfl)) forkWindow ledger
+      exits balance with (pinned | slashedCore) | collision
+  rotate_left
+  · exact .inr (.inl slashedCore)
+  · exact .inr (.inr collision)
   -- From PQ each gated premise applies, and no fork is from Electra up to Gloas.
   rcases e.callInvariant_of_run pre rfl anchorGenesis sync slots minLookahead exitWindow ring
       (fun _ => room) (fun _ => weights) (fun _ => supply) (fun _ => ringWindow)
@@ -353,7 +386,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     exact holds.1 slot next following slotOk nextOk followingOk (T k) low
       (Nat.lt_succ_of_le high) w member k hd rfl ready headOk
   · exact .inl (.inr bad)
-  · exact .inr collision
+  · exact .inr (.inr collision)
 end
 
 section
@@ -436,10 +469,15 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     (scoreFits : Config.mainnet.ProposerScoreFits Preset.mainnet (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- An assumption on the run: the justification of each call's epoch is pinned.
+    -- Assumptions on runs: each branch's core updates since the split, and its departures.
+    --
+    -- They are leaves L8(i) and L8(iii) of the proof plan, and no theorem derives them yet.
+    (ledger : PinCoreLedgerLaw (fork := fork) Config.mainnet .bls g)
+    (exits : PinExitEnvelopeLaw (fork := fork) Config.mainnet .bls g)
+    -- An assumption on the run: the pin's sets keep their stake from the split to each branch.
     --
     -- No theorem derives it from PQ.
-    (pinned : JustifiedPinned (e := e) anchor.justifiedCheckpoint.epoch 0 0 limit)
+    (balance : PinBalanceDriftWithin (e := e) g limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -498,6 +536,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
       CrossStoreDirectSafetyEvidence (e := e) pre limit ∨
       CrossStoreJustifiedEvidence (e := e) pre limit ∨
         HeldStateFinalityEvidence (e := e) pre limit) ∨
+    -- Otherwise core stake was slashed near a state that an honest store reads.
+    PinCoreSlashed (e := e) g limit ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
   Execution.confirmedWalk_end_on_honest_heads_pq pq drift pre genesis anchorGenesis anchored
@@ -505,7 +545,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     windows fit minLookahead exitWindow ring long parameters half maxAligned increment band delay
     withdrawDelay caps activation RingWindow.mainnet windowVoterStakeFits_mainnet
     Config.headWeightsFit_mainnet forkWindow room bounded roots absent unslashed ceiling supply
-    scoreFits enough terminal pinned byzantine included windowsRead callerWindows voterTotals
+    scoreFits enough terminal ledger exits balance byzantine included windowsRead callerWindows
+    voterTotals
     reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
     slotOk nextOk followingOk
 end
@@ -590,10 +631,15 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     (scoreFits : Config.minimal.ProposerScoreFits Preset.minimal (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- An assumption on the run: the justification of each call's epoch is pinned.
+    -- Assumptions on runs: each branch's core updates since the split, and its departures.
+    --
+    -- They are leaves L8(i) and L8(iii) of the proof plan, and no theorem derives them yet.
+    (ledger : PinCoreLedgerLaw (fork := fork) Config.minimal .bls g)
+    (exits : PinExitEnvelopeLaw (fork := fork) Config.minimal .bls g)
+    -- An assumption on the run: the pin's sets keep their stake from the split to each branch.
     --
     -- No theorem derives it from PQ.
-    (pinned : JustifiedPinned (e := e) anchor.justifiedCheckpoint.epoch 0 0 limit)
+    (balance : PinBalanceDriftWithin (e := e) g limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -652,6 +698,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
       CrossStoreDirectSafetyEvidence (e := e) pre limit ∨
       CrossStoreJustifiedEvidence (e := e) pre limit ∨
         HeldStateFinalityEvidence (e := e) pre limit) ∨
+    -- Otherwise core stake was slashed near a state that an honest store reads.
+    PinCoreSlashed (e := e) g limit ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
   Execution.confirmedWalk_end_on_honest_heads_pq pq drift pre genesis anchorGenesis anchored
@@ -659,7 +707,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     windows fit minLookahead exitWindow ring long parameters half maxAligned increment band delay
     withdrawDelay caps activation RingWindow.minimal windowVoterStakeFits_minimal
     Config.headWeightsFit_minimal forkWindow room bounded roots absent unslashed ceiling supply
-    scoreFits enough terminal pinned byzantine included windowsRead callerWindows voterTotals
+    scoreFits enough terminal ledger exits balance byzantine included windowsRead callerWindows
+    voterTotals
     reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
     slotOk nextOk followingOk
 end
