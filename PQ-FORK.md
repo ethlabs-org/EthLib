@@ -191,12 +191,7 @@ A deposit whose key is the BLS key of a validator (the first one, as `validator_
 - `Run.departureCallTraces_seats`: in the case that crosses the upgrade, the conjuncts `computeActivationExitEpoch preset (getCurrentEpoch pre) = .ok post.earliestExitEpoch` and `getExitChurnLimit config post = .ok post.exitBalanceToConsume` become `post.earliestExitEpoch = pre.earliestExitEpoch` and `post.exitBalanceToConsume = pre.exitBalanceToConsume`.
   `Run.exitReserveWithin_le` keeps its statement.
   Its calls after the cut now start from the churn that the calls before it leave, which `DepartureQueueTrace.left_le` (now public) bounds by the exit cap.
-  The bound stays sound, but its PQ term, `capMaxAt preset fork + epochs * exitCapAt T`, is now all slack.
-  The exit calls before and after the cut trace one queue from the first Electra state, so the part before the cut already bounds all of them by `capMaxAt + epochs * exitCapAt T`.
-  Dropping the term needs the two traces joined into one; that restatement is not proved here.
-  On mainnet the term is 8,192 ETH (`MAX_EFFECTIVE_BALANCE_PQ`) plus the exit churn of each epoch, `exitCapAt T = max(128 ETH, T / 2^15)` rounded down to 1 ETH.
-  At `T` = 34,000,000 ETH the churn is 1,037 ETH an epoch, so the slack is 8,192 + 1,037 · `epochs` ETH, about `epochs` + 7.9 epochs of exit churn.
-  Against the base value `exitReserveBoundWithin` (1,037 + 518 ETH an epoch plus 2 · 8,192 ETH), it adds 9,229 ETH (51%) at 1 epoch, 11,303 ETH (54%) at 3 epochs and 16,488 ETH (57%) at 8 epochs, before the `R` terms.
+  Its PQ term is now all slack; [the next entry](#the-near-exit-reserve-bound-drops-its-pq-term) removes it.
 - Premises dropped: `restart` from `upgradeToPq_exists_ok` and `upgradeToPq_exists_ok_of_lookahead`, the restart conjunct from `PqUpgradeTotal`, the restart clause and the `config` argument from `PqUpgradeObligations`, and `ended` from `PqUpgradeObligations.of_run`.
 - Removed with the restart: `restartDepartureQueues_frame`, `restartDepartureQueues_exists_ok_of_merged` and the ring control `HezeKeyControl.restart_ok`.
   `PqRing.ExitRestartControl` (`no_trace_across_restart`, `earliest_le_of_trace`) is deleted: once the queue carries, the trace from the Heze exit queue continues into PQ, so its obstruction no longer holds.
@@ -210,6 +205,37 @@ A deposit whose key is the BLS key of a validator (the first one, as `validator_
   `upgradeToPq_pendingDeposit_topUp` reads it through the whole upgrade: the merge keeps the pending deposits and the keys, and `applyPendingDeposit` on the deposit after the upgrade is `increaseBalance` at `position` by the amount (Operations.lean, the known-key branch).
 - `pqRegisteredIndices_named` (`PendingConsolidations.lean`, formerly private) is public, the converse of `pqRegisteredIndices_contains`: an index the upgrade registers is named by a registration of `upgradeValidatorRegistrations pre`.
   Before, the private form named a registration of `pre.validatorPqRegistrations`, which drops the filter of `get_validator_pq_registrations`.
+
+### The near exit reserve bound drops its PQ term
+
+**Status: cross-family (GPT) review pending.** This entry cannot land until that review is clean.
+
+`Run.exitReserveWithin_le_tight` and `Run.exitReserveWithin_le_of_runBounded_tight` (`FastConfirmation/ExitReserveBound.lean`) state the near exit reserve bound without the PQ term.
+`Run.exitReserveWithin_le` and `Run.exitReserveWithin_le_of_runBounded` keep their statements and are now corollaries of them, so no caller changes.
+
+```text
+exitReserveWithin source epochs ≤
+  exitReserveBoundWithin config preset fork T epochs +
+  epochs * max 1 (cohortCap config source.validators.data.size) * MAX_EFFECTIVE_BALANCE +
+  R * exitCountWithin source epochs
+```
+
+The old bound added `if .pq ≤ fork then capMaxAt preset fork + epochs * exitCapAt config preset T else 0` to the right-hand side.
+The upgrade carries `earliest_exit_epoch` and `exit_balance_to_consume` (consensus-specs pq-orbit `3d396fa7a`, `fork.md`), so the exit calls before and after the cut are one queue.
+The proof joins the two traces of `Run.departureCallTraces_seats` with `DepartureQueueTrace.append`, at the carried state, into one trace from the first Electra state.
+That trace costs one overshoot and one churn per epoch, which `exitReserveBoundWithin` already holds.
+Neither the premises nor `Run.departureCallTraces_seats` change.
+
+On mainnet, `exitCapAt T = max(128 ETH, T / 2^15)` rounded down to 1 ETH, and `MAX_EFFECTIVE_BALANCE_PQ` is 8,192 ETH.
+At `T` = 34,000,000 ETH the exit churn is 1,037 ETH an epoch and the consolidation churn is 518 ETH, so `exitReserveBoundWithin` is 1,555 · `epochs` + 16,384 ETH.
+The removed term is 8,192 + 1,037 · `epochs` ETH.
+The removed term is 51% of `exitReserveBoundWithin` at 1 epoch, 54% at 3 epochs and 57% at 8 epochs, before the cohort and `R` terms:
+
+| `epochs` | new `exitReserveBoundWithin` | removed term | old `exitReserveBoundWithin` + term |
+| --- | --- | --- | --- |
+| 1 | 17,939 ETH | 9,229 ETH | 27,168 ETH |
+| 3 | 21,049 ETH | 11,303 ETH | 32,352 ETH |
+| 8 | 28,824 ETH | 16,488 ETH | 45,312 ETH |
 
 ### Public theorems that still take `keys`, `PqUncrossed`, `early` or `upgraded`
 
