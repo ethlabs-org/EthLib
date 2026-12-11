@@ -9,6 +9,11 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `Run.exitReserveWithin_le_tight` and `Run.exitReserveWithin_le_of_runBounded_tight` (`Consensus/Proofs/ForkChoice/FastConfirmation/ExitReserveBound.lean`) bound the near exit reserve without the PQ term `capMaxAt + epochs * exitCapAt T`.
+  The upgrade to PQ carries the exit queue, so the exit calls before and after it form one queue trace.
+  `Run.exitReserveWithin_le` and `Run.exitReserveWithin_le_of_runBounded` keep their statements and follow from the tight forms.
+  At `T` = 34,000,000 ETH on mainnet the removed term is 8,192 + 1,037 · `epochs` ETH.
+
 - In Lean, `verifyBackfilledExecutionPayloadEnvelope` and `verifyBackfilledExecutionPayloadEnvelopeSignature` (`Consensus/ReqResp/Serving.lean`) check a backfilled envelope as in consensus-specs #5771.
   `verifyBackfilledExecutionPayloadEnvelope_ok_iff` states the canonical-child commitment, the match with the block and its bid, and the block hash check of the execution layer.
   The signature check applies only when the signer is known: `..._of_unknown`, `..._of_signer_error`, `..._ok_iff_of_not_pq`, and, for the PQ override, `..._of_before_pq` and `..._ok_iff_of_pq`.
