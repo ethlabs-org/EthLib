@@ -20,7 +20,7 @@ namespace EthLib.Consensus
 open Base
 
 variable {preset : Preset} {fork : Fork} {config : Config}
-  {state after : BeaconState preset fork} {heze : .hegota ≤ fork}
+  {state after : BeaconState preset fork} {heze : .hegota ≤ fork ∧ fork < .pq}
 
 /-- From genesis, a validator with no assigned exit cannot withdraw and has not been slashed. -/
 theorem Run.unassignedExit {g x : ForkedBeaconState preset} {checks : SignatureChecks}

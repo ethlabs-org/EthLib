@@ -2241,6 +2241,9 @@ Not yet released.
   A validator preregistration is blocked by a pending deposit of the derived key, and neither preregistration reads the Heze registrations.
   `LegacyRequests` proves that a withdrawal or consolidation request with a legacy key changes nothing.
   `PQ-FORK.md` lists each statement that changes.
+- The PQ state no longer holds `validator_pq_registrations` and `builder_pq_registrations` (ring `pq-orbit` `3d396fa7a`): positions 46 and 47 stay empty, so the PQ state root changes.
+  In Lean the two fields are `During .hegota .pq`, and the Heze-only registration rules and predicates take `.hegota ≤ fork ∧ fork < .pq`.
+  `RegistrationsAppend`, ring U4.1 `upgradeToPqRing_registrations` and U4.6 `upgradeToPqRing_distinct` are removed; `PQ-FORK.md` lists each statement that changes.
 - In Lean, `verifyExecutionPayloadEnvelope` (`Consensus/Transition/Payload.lean`) reports the first failing check in the order of consensus-specs #5771.
   The signature is checked after the timestamp and the withdrawals, and the fields run through `executionPayloadEnvelopeMatchesBlock`.
   `verifyExecutionPayloadEnvelope_ok_iff` keeps its statement, so the same envelopes pass; only the error of a rejected envelope can differ.

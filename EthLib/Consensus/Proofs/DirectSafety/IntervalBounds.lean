@@ -2114,8 +2114,8 @@ private theorem intervalLoss_sites_upgradeNext {s : ForkedBeaconState preset}
     {t : { t : ForkedBeaconState preset // s.fork < t.fork }}
     (due : upgradeDue config s = true) (ok : upgradeNext config checks s = .ok t)
     -- At PQ each Heze registration names a validator with credentials and no exit.
-    (registered : .pq ≤ t.val.fork → ∀ heze : .hegota ≤ s.fork, s.fork < .pq →
-      RegisteredValidatorsEligible s.state heze) :
+    (registered : .pq ≤ t.val.fork → ∀ (heze : .hegota ≤ s.fork) (before : s.fork < .pq),
+      RegisteredValidatorsEligible s.state ⟨heze, before⟩) :
     intervalLoss_SiteStep (config := config) s t.val := by
   have frame := upgradeFrame_upgradeNext ok
   -- Only the upgrade to PQ lowers an assigned epoch, and it is due at the PQ fork epoch.
@@ -2137,8 +2137,8 @@ private theorem intervalLoss_sites_upgradeNext {s : ForkedBeaconState preset}
 private theorem intervalLoss_sites_upgrades {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t)
     -- If the upgrades reach PQ, each Heze registration names an exit-free credentialed validator.
-    (registered : .pq ≤ t.fork → ∀ heze : .hegota ≤ s.fork, s.fork < .pq →
-      RegisteredValidatorsEligible s.state heze) :
+    (registered : .pq ≤ t.fork → ∀ (heze : .hegota ≤ s.fork) (before : s.fork < .pq),
+      RegisteredValidatorsEligible s.state ⟨heze, before⟩) :
     ∃ events, upgradeBalanceReplay (config := config) (checks := checks) s = .ok events ∧
       intervalLoss_SiteStep (config := config) s t ∧
       (∀ e ∈ events, intervalLoss_SiteStep (config := config) s e.before ∧
@@ -2311,8 +2311,8 @@ private theorem intervalLoss_EventBetween.lifecycleTo {x y : ForkedBeaconState p
 private theorem intervalLoss_step_sites {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (holds : Invariant x.state)
     -- If the step reaches PQ, each Heze registration names an exit-free credentialed validator.
-    (registered : .pq ≤ y.fork → ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
-      RegisteredValidatorsEligible x.state heze)
+    (registered : .pq ≤ y.fork → ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+      RegisteredValidatorsEligible x.state ⟨heze, before⟩)
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
     (∀ e ∈ events, intervalLoss_EventBetween (config := config) (checks := checks) x y e) ∧
     ∀ i : Nat, (events.countP fun e =>
@@ -3510,8 +3510,8 @@ private theorem intervalLoss_execution_balance {fork : Fork} {s t : BeaconState 
 From PQ the reserve rewards and the merge crossing of the upgrade to PQ also have credit. -/
 theorem _root_.EthLib.Consensus.Step.balanceEvents_credit_sources_any_fork
     {x y : ForkedBeaconState preset} (step : Step config checks x y) (holds : Invariant x.state)
-    (registered : .pq ≤ y.fork → ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
-      RegisteredValidatorsEligible x.state heze)
+    (registered : .pq ≤ y.fork → ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+      RegisteredValidatorsEligible x.state ⟨heze, before⟩)
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
     ∀ e ∈ events, x.fork ≤ e.before.fork ∧
       (0 < e.creditLimit → e.source = .rewards ∨ e.source = .sync ∨
@@ -3593,8 +3593,8 @@ The event pays the expected withdrawals, or keeps the balances before Capella or
 From Gloas it pays each index that names no builder. -/
 theorem _root_.EthLib.Consensus.Step.balanceEvents_withdrawals_any_fork
     {x y : ForkedBeaconState preset} (step : Step config checks x y) (holds : Invariant x.state)
-    (registered : .pq ≤ y.fork → ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
-      RegisteredValidatorsEligible x.state heze)
+    (registered : .pq ≤ y.fork → ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+      RegisteredValidatorsEligible x.state ⟨heze, before⟩)
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
     ∀ e ∈ events, e.source = .withdrawals → ∃ (block : BeaconBlock preset x.fork)
       (s : BeaconState preset x.fork), e.before = ⟨x.fork, s⟩ ∧

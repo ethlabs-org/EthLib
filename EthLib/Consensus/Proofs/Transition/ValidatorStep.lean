@@ -5539,8 +5539,8 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
 private theorem CapStepR.upgrade {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (caps : CapOrder preset)
-    (registered : t.val.fork = .pq → ∀ heze : .hegota ≤ s.fork, s.fork < .pq →
-      RegisteredValidatorsEligible s.state heze)
+    (registered : t.val.fork = .pq → ∀ (heze : .hegota ≤ s.fork) (before : s.fork < .pq),
+      RegisteredValidatorsEligible s.state ⟨heze, before⟩)
     (ok : upgradeNext config checks s = .ok t)
     (due : t.val.fork = .pq → getCurrentEpoch s.state = config.PQ_FORK_EPOCH) :
     CapStepR config s.state t.val.state ∧
@@ -5775,7 +5775,8 @@ private theorem upgradeDue_pq_epoch {s : ForkedBeaconState preset}
 /-- From Heze until PQ, every registration names a validator with execution credentials and no
 exit. -/
 private def RegAt (x : ForkedBeaconState preset) : Prop :=
-  ∀ heze : .hegota ≤ x.fork, x.fork < .pq → RegisteredValidatorsEligible x.state heze
+  ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq), RegisteredValidatorsEligible x.state ⟨heze,
+    before⟩
 
 /-- Before Heze there is no registration. -/
 private theorem RegAt.of_early {x : ForkedBeaconState preset} (early : x.fork < .hegota) :
@@ -6690,8 +6691,8 @@ theorem CapStep.slot {f : Fork} {s t : BeaconState preset f}
 theorem CapStep.upgrade {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (caps : CapOrder preset)
-    (registered : t.val.fork = .pq → ∀ heze : .hegota ≤ s.fork, s.fork < .pq →
-      RegisteredValidatorsEligible s.state heze)
+    (registered : t.val.fork = .pq → ∀ (heze : .hegota ≤ s.fork) (before : s.fork < .pq),
+      RegisteredValidatorsEligible s.state ⟨heze, before⟩)
     (ok : upgradeNext config checks s = .ok t)
     (due : t.val.fork = .pq → getCurrentEpoch s.state = config.PQ_FORK_EPOCH) :
     CapStep config s.state t.val.state ∧
@@ -6740,8 +6741,8 @@ validator that can still merge. -/
 theorem CapStep.run {s t : ForkedBeaconState preset}
     (run : Run config checks s t)
     (caps : CapOrder preset)
-    (registered : .pq ≤ t.fork → ∀ heze : .hegota ≤ s.fork, s.fork < .pq →
-      RegisteredValidatorsEligible s.state heze) :
+    (registered : .pq ≤ t.fork → ∀ (heze : .hegota ≤ s.fork) (before : s.fork < .pq),
+      RegisteredValidatorsEligible s.state ⟨heze, before⟩) :
     CapStep config s.state t.state ∧
       (t.fork < .glamsterdam → AssignedPartials s.state → AssignedPartials t.state) ∧
       (Invariant s.state → Invariant t.state) ∧
@@ -6843,8 +6844,8 @@ theorem CapStep.advanceSlot {f : Fork} {s t : BeaconState preset f}
 
 /-- The upgrades due at a slot are a cap step. -/
 theorem CapStep.processUpgrades {s t : ForkedBeaconState preset} (caps : CapOrder preset)
-    (registered : .pq ≤ t.fork → ∀ heze : .hegota ≤ s.fork, s.fork < .pq →
-      RegisteredValidatorsEligible s.state heze)
+    (registered : .pq ≤ t.fork → ∀ (heze : .hegota ≤ s.fork) (before : s.fork < .pq),
+      RegisteredValidatorsEligible s.state ⟨heze, before⟩)
     (ok : processUpgrades config checks s = .ok t) : CapStep config s.state t.state :=
   (CapStep.upgrades caps registered ok).1.toCapStep
 

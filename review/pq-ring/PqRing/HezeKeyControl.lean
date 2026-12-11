@@ -399,7 +399,7 @@ theorem upgrade_ok {key : Vector UInt8 72}
         decide +kernel,
       exists_ok_of_isOk (show (getBuilderPaymentQuorumThreshold heze).isOk = true by
         decide +kernel), ?_⟩
-    · intro delay out outOk post validators mixes _ offset within
+    · intro delay out outOk post validators mixes offset within
       have registry : post.validators.data = registryWith key :=
         validators.trans (computeValidators_eq registered₀ registered₁ data outOk)
       have few : post.validators.data.size ≤ 2 ^ 40 := by
@@ -442,7 +442,7 @@ theorem candidate_after_upgrade {key : Vector UInt8 72}
     {post : BeaconState Preset.minimal .pq} (ok : upgradeToPq config (hezeWith key) = .ok post) :
     keyOf post 1 = some key ∧ post.finalizedCheckpoint = heze.finalizedCheckpoint ∧
       ∀ e ∈ [(10 : Epoch), 11], getAttestingCandidates post e = .ok [0, 1] := by
-  obtain ⟨-, finalized⟩ := upgradeToPq_carries ok
+  have finalized := upgradeToPq_carries ok
   obtain ⟨m, mid, mergeOk, upgraded, midPost⟩ := upgradeToPq_merged ok
   rw [merged, Except.ok.injEq] at mergeOk
   subst mergeOk

@@ -55,7 +55,7 @@ Commit 5efe1da49 adds consolidation PQ data, as [b002504af] specifies.
 
 [b002504af]: https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/heze/beacon-chain.md#new-process_validator_pq_registration_request -/
 def processValidatorPqRegistrationRequest (state : BeaconState preset fork)
-    (heze : .hegota ≤ fork) (request : ValidatorPQRegistrationRequest) :
+    (heze : .hegota ≤ fork ∧ fork < .pq) (request : ValidatorPQRegistrationRequest) :
     Except TransitionError (BeaconState preset fork) := do
   -- The key is that of a validator.
   let some position := findValidatorByPubkey state request.validatorPubkey | return state
@@ -93,9 +93,9 @@ The builder must not have started to exit.
 The request comes from the execution address of the builder, and its data is not yet registered.
 -/
 def processBuilderPqRegistrationRequest (state : BeaconState preset fork)
-    (heze : .hegota ≤ fork) (request : BuilderPQRegistrationRequest) :
+    (heze : .hegota ≤ fork ∧ fork < .pq) (request : BuilderPQRegistrationRequest) :
     Except TransitionError (BeaconState preset fork) := do
-  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) heze
+  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) heze.1
   -- The key is that of a builder.
   let some position := findBuilderByPubkey state gloas request.builderPubkey | return state
   -- The position fits a builder index, as for the other requests of builders.

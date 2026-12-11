@@ -222,7 +222,8 @@ theorem upgradeNext_pubkeysDistinct_of_pq {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (ok : upgradeNext config checks pre = .ok post) (late : .pq ≤ post.val.fork)
     (distinct : PubkeysDistinct pre.state)
-    (registrations : ∀ heze : .hegota ≤ pre.fork, PqKeysDistinct pre.state heze) :
+    (registrations : ∀ heze : .hegota ≤ pre.fork ∧ pre.fork < .pq,
+      PqKeysDistinct pre.state heze) :
     PubkeysDistinct post.val.state ∨ LegacyKeyCollision (validatorKeys pre.state) := by
   obtain ⟨fork, state⟩ := pre
   cases fork <;>
@@ -230,7 +231,8 @@ theorem upgradeNext_pubkeysDistinct_of_pq {pre : ForkedBeaconState preset}
       throwThe, MonadExceptOf.throw, reduceCtorEq] at ok <;>
     obtain ⟨_, upgraded, rfl⟩ := ok
   case hegota =>
-    exact upgradeToPq_pubkeysDistinct upgraded distinct (registrations (Nat.le_refl _))
+    exact upgradeToPq_pubkeysDistinct upgraded distinct (registrations ⟨Nat.le_refl _, show
+      Fork.hegota < Fork.pq by decide⟩)
   all_goals exact absurd late (by dsimp; decide)
 
 /-- The BLS keys from which the upgrade to PQ of a step derives XMSS keys.
@@ -298,7 +300,7 @@ theorem Run.pubkeysDistinct_or_legacyKeyCollision {g a : ForkedBeaconState prese
       obtain ⟨-, -, result⟩ := processUpgrades_induction (forked := ⟨middle.fork, advanced⟩)
         (property := fun s => middle.fork ≤ s.fork ∧
           (s.fork < .pq → validatorKeys s.state = validatorKeys advanced ∧
-            ∀ heze : .hegota ≤ s.fork, PqKeysDistinct s.state heze) ∧
+            ∀ heze : .hegota ≤ s.fork ∧ s.fork < .pq, PqKeysDistinct s.state heze) ∧
           (PubkeysDistinct s.state ∨
             (LegacyKeyCollision (validatorKeys advanced) ∧ middle.fork < .pq ∧ .pq ≤ s.fork)))
         (fun {s t} ⟨forward, kept, held⟩ stepOk => by
@@ -308,7 +310,7 @@ theorem Run.pubkeysDistinct_or_legacyKeyCollision {g a : ForkedBeaconState prese
           refine ⟨Nat.le_trans forward (Nat.le_of_lt t.property), fun early => ?_, ?_⟩
           · refine ⟨(validatorKeys_eq_of_prefix_size (frame.pubkeysPrefix early)
               (upgradeNext_validators_size_eq stepOk)).trans keys, fun heze => ?_⟩
-            exact upgradeNext_pqKeysDistinct stepOk heze early
+            exact upgradeNext_pqKeysDistinct stepOk heze.1 early
           · rcases held with sDistinct | ⟨-, -, sLate⟩
             · by_cases early : t.val.fork < .pq
               · exact .inl (frame.pubkeysDistinct early sDistinct)
@@ -319,7 +321,7 @@ theorem Run.pubkeysDistinct_or_legacyKeyCollision {g a : ForkedBeaconState prese
                     Nat.le_of_not_lt early⟩
             · exact absurd sLate (Nat.not_le_of_lt start))
         ⟨Nat.le_refl _, fun early => ⟨rfl, fun heze =>
-          advanceSlot_pqKeysDistinct early advancedOk (registrations heze early)⟩,
+          advanceSlot_pqKeysDistinct early advancedOk (registrations heze.1 early)⟩,
           .inl (advancedDistinct distinct)⟩ upgraded
       rcases result with lastDistinct | ⟨collision, early, late⟩
       · exact .inl lastDistinct

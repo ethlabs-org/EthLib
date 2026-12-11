@@ -449,8 +449,8 @@ def RegisteredUnslashed (forked : ForkedBeaconState preset) : Prop :=
 
 /-- A registered validator with no exit is unslashed, since each slashed validator has an exit. -/
 theorem RegisteredUnslashed.of_eligible {forked : ForkedBeaconState preset}
-    (registrations : ∀ heze : .hegota ≤ forked.fork, forked.fork < .pq →
-      RegisteredValidatorsEligible forked.state heze)
+    (registrations : ∀ (heze : .hegota ≤ forked.fork) (before : forked.fork < .pq),
+      RegisteredValidatorsEligible forked.state ⟨heze, before⟩)
     (exiting : SlashedExitAssigned forked.state) : RegisteredUnslashed forked := by
   intro pre same r member _ v found
   subst same

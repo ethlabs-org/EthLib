@@ -122,8 +122,8 @@ structure NewCohortAllocation {x y : ForkedBeaconState preset}
         roundingBudget (config := config) x high
 theorem NewCohortCuts.exists {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
-    (registered : ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
-      RegisteredValidatorsEligible x.state heze)
+    (registered : ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+      RegisteredValidatorsEligible x.state ⟨heze, before⟩)
     (ledger : LedgerCuts tail) (high : Nat)
     (unique : PubkeysDistinct y.state) (early : y.fork < .glamsterdam)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)

@@ -826,7 +826,7 @@ theorem hysteresisUnraised_of_run_slot {g middle last : ForkedBeaconState preset
     caps.compounding caps.pq bands
     -- Each validator holds at most one registration at Heze (r668).
     (fun heze => advanceSlot_ownersDistinct early advancedOk
-      (run.validatorPqOwnersDistinct genesis heze early))
+      (run.validatorPqOwnersDistinct genesis heze.1 early))
     (fun v member => capBoundAt_of_lt_pq early v ▸
       advanceSlot_capped advancedOk (run.effectiveBalance_le_capBoundAt genesis caps) v member)
     upgraded

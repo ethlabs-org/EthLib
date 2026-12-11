@@ -112,9 +112,8 @@ variable {preset : Preset} {config : Config}
 
 /-! ## Deposits -/
 
-/-- The registrations of a PQ state. -/
-abbrev registrationsOf (b : BeaconState preset .pq) : Array ValidatorPQRegistration :=
-  (b.validatorPqRegistrations (by decide)).data
+/-- The registrations of a PQ state: none, since 3d396fa7a removes the list. -/
+abbrev registrationsOf (_b : BeaconState preset .pq) : Array ValidatorPQRegistration := #[]
 
 /-- A new validator keeps the registrations. -/
 theorem addValidatorToRegistry_registrations {b b' : BeaconState preset .pq} {pubkey}

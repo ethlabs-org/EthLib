@@ -168,6 +168,27 @@ A PQ record holds the request form of its XMSS key in its 48-byte key (`Validato
   - `ConsolidationAccepted` gains the field `current`: from PQ neither key of the request is legacy. `processConsolidationRequest_eq_queueConsolidation` reads it, and `eq_or_queueConsolidation_of_processConsolidationRequest` supplies it.
 - **The request form holds along a run** (`RegistryKeysAt.lean`, `RunKeysAt.lean`): `RegistryKeysAt state` says that each validator and each builder holds the request form of its XMSS key (`Validator.KeysAt`, `Builder.KeysAt`), and the new theorems `upgradeToPqMerged_registryKeysAt`, `upgradeToPq_registryKeysAt`, `upgradeNext_registryKeysAt_of_pq`, `advanceSlot_registryKeysAt`, `processBlock_registryKeysAt`, `Step.forkedKeysAt`, `Run.forkedKeysAt`, `Genesis.forkedKeysAt`, `Run.registryKeysAt`, `Run.validators_keysAt` and `Run.builders_keysAt` show that the upgrade to PQ establishes it and each slot and block keeps it; `Run.findValidatorByPubkey_legacy` and `Run.pubkey_beq_of_keysAt` discharge the `KeysAt` premise of the `LegacyRequests` lookup lemmas on the states of a run; the two request lemmas need no premise since the legacy guards.
 
+### The PQ state holds no registration lists (cut 3c)
+
+**Status: cross-family (GPT) review pending.** This entry cannot land until that review is clean.
+
+At `3d396fa7a` the PQ `BeaconState` removes `validator_pq_registrations` and `builder_pq_registrations` (`beacon-chain.md:706–709`), and `ACTIVE_FIELDS` leaves positions 46 and 47 empty (`:659`, gaps `8, 9, 10, 22, 23, 28, 46, 47, 50`).
+EthLib's two fields become `During .hegota .pq`, `names` uses `duringNames`, and the PQ `activeFields` leaves 46 and 47 empty, so the PQ state root changes.
+PQ still carries the two request lists in `ExecutionRequests` (`:639–640`) and ignores them.
+
+- `processValidatorPqRegistrationRequest`, `processBuilderPqRegistrationRequest` and `processParentPqRegistrations` take `heze : .hegota ≤ fork ∧ fork < .pq`, the proof that reads the lists.
+- Every predicate and lemma that reads a list takes that proof in place of `.hegota ≤ fork`: `validatorPqKeys`, `PqRegistrationsDistinct`, `RegisteredValidatorsEligible`, `OwnersDistinct`, `PqKeysDistinct`, `regsNaming`, `mergeSources`, the request and removal lemmas of `PqRegistrations`, and their callers.
+  Run statements of the form `∀ heze : .hegota ≤ x.fork, x.fork < .pq → P x.state heze` become `∀ heze before, P x.state ⟨heze, before⟩`, with the same content.
+  They are `Run.registeredEligible`, `Run.validatorPqOwnersDistinct`, `Run.validatorPqKeysDistinct`, `ChainStep.registeredEligible`, `RegistryLifecycleTo.chainStep`, `Run.registryLifecycleTo`, `ChainStep.reachedExitsKept`, `Run.reachedExitsKept`, `upgradeNext_reachedExitsKept`, `Run.retired_validator`, `Run.slashedActivated_of`, the `Run.newly_slashed_withdrawableEpoch*`, `Run.slashed_withdrawableEpoch_mono_epoch*` and `Run.slashed_withdrawable_eq*` theorems, `RegisteredUnslashed.of_eligible`, `UpgradeReady.of_run`, `CapStep.processUpgrades`, `CapStep.run`, `CapStep.upgrade`, the field `ChainHolds.registrations`, and their private helpers.
+  `upgradeNext_registeredEligible`, `upgradeNext_ownersDistinct` and `upgradeNext_pqKeysDistinct` conclude for `⟨late, before⟩`; `Hysteresis.upgrade` and `upgradeNext_pubkeysDistinct_of_pq` take their premise for the pair.
+- The premise "the upgraded state keeps the registrations" goes from `upgradeToPqMerged_exists_ok`, `upgradeToPq_exists_ok`, `upgradeToPq_exists_ok_of_lookahead`, `PqUpgradeTotal`, `UpgradeReady`, `UpgradeDraws`, `UpgradeDrawsEnd`, `PqUpgradeDrawsEnd`, `PqUpgradeObligations` and `mergedDraws`: a PQ state has no list to keep.
+- Removed, because they state facts about the lists from PQ:
+  - `RegistrationsAppend` and its module, which said that from PQ the registrations only grow, with `registrationsAppend_advanceSlot`, `registrationsAppend_processBlock`, `registrationsAppend_processEpoch` and the `validatorPqRegistrations_*` frame lemmas there;
+  - ring U4.1 `upgradeToPqRing_registrations` and U4.6 `upgradeToPqRing_distinct`;
+  - the registration conjunct of `upgradeToPqMerged_carries`, `upgradeToPqRing_cases` and `upgradeToPq_carries`.
+- The ring's `regsOf` and `registrationsOf` of a PQ state are empty, so the ring facts that read them hold with no registration.
+- `OrbitV2Control` moves out of the built ring to `review/pq-ring-orbit-v2/`: it registers PQ data in a PQ state, which no longer has the list. It predates cut 3c and is not built.
+
 ### More statements that change with the key model
 
 - `UpgradeFrame.pubkeysPrefix` and `UpgradeFrame.pubkeysDistinct` take `post < .pq`.

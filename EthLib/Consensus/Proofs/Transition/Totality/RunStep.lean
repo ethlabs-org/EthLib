@@ -767,8 +767,8 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
     -- Before Altair, the slot of the state must not be zero.
     (started : forked.fork < .altair → forked.state.slot ≠ 0)
     -- At Heze, each registration names a validator of the registry that does not exit.
-    (registered : ∀ heze : .hegota ≤ forked.fork, forked.fork < .pq →
-      RegisteredValidatorsEligible forked.state heze) :
+    (registered : ∀ (heze : .hegota ≤ forked.fork) (before : forked.fork < .pq),
+      RegisteredValidatorsEligible forked.state ⟨heze, before⟩) :
     UpgradeReady forked := by
   have summedLe := holds.effective_le conditions counted
   have budgetLt := conditions.budget_lt
@@ -860,10 +860,10 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
           loadRoom.2.2⟩, by omega⟩
   | glamsterdam => exact draws
   | hegota =>
-    -- The upgrade to PQ reads the registrations, the room and the draws on the upgraded state.
+    -- The upgrade to PQ reads the room and the draws on the upgraded state.
     obtain ⟨live, drawn⟩ := draws
     refine ⟨fun r member => ?_, conditions.ptcPq, by omega, conditions.lookahead, by omega,
-      fun delay out outOk post validators mixes registrations offset within => ?_⟩
+      fun delay out outOk post validators mixes offset within => ?_⟩
     · obtain ⟨v, found, -⟩ := (registered (by decide) (by decide)).eligible r member
       exact (Array.getElem?_eq_some_iff.mp found).1
     have size := (computeValidators_spec outOk).1
@@ -886,7 +886,7 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
       omega
     have few : out.size ≤ 2 ^ 40 := by rw [size]; exact sizeLe.trans load.2.2
     exact ⟨validators ▸ few, drawn delay out outOk offset within (live offset within) capped few
-      post validators mixes registrations⟩
+      post validators mixes⟩
   | _ => simp [upgradeDue, Config.nextFork] at due
 
 /-- The obligations of the upgrade to PQ that no run fact gives, the open part of r741.
@@ -905,8 +905,6 @@ def PqUpgradeObligations (pre : BeaconState preset .hegota) : Prop :=
     ∀ delay out, computeValidators delay m = .ok out →
       ∀ post : BeaconState preset .pq, post.validators.data = out →
         post.randaoMixes.elements = m.randaoMixes.elements →
-        (post.validatorPqRegistrations (by decide)).data =
-          (m.validatorPqRegistrations (by decide)).data →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
           ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64))
 

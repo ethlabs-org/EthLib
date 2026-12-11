@@ -209,10 +209,10 @@ structure BeaconState (preset : Preset) (fork : Fork) where
   payloadExpectedWithdrawals : Since .glamsterdam fork (Withdrawals preset fork)
   /-- From Gloas: the payload committees of the previous, current and lookahead epochs. -/
   ptcWindow : Since .glamsterdam fork (PayloadTimelinessCommitteeWindow preset fork)
-  /-- From Heze: the PQ data that validators registered. -/
-  validatorPqRegistrations : Since .hegota fork ValidatorPQRegistrations
-  /-- From Heze: the PQ data that builders registered. -/
-  builderPqRegistrations : Since .hegota fork BuilderPQRegistrations
+  /-- In Heze: the PQ data that validators registered. PQ removes it (EIP-8530). -/
+  validatorPqRegistrations : During .hegota .pq fork ValidatorPQRegistrations
+  /-- In Heze: the PQ data that builders registered. PQ removes it (EIP-8530). -/
+  builderPqRegistrations : During .hegota .pq fork BuilderPQRegistrations
   /-- From PQ: bindings waiting for a matching validator deposit. -/
   validatorPreregistrations : Since .pq fork (ProgressiveList ValidatorPreregistration)
   /-- From PQ: bindings waiting for a matching builder deposit. -/
@@ -251,7 +251,7 @@ def names (fork : Fork) : List String :=
     ["builders", "next_withdrawal_builder_index", "execution_payload_availability",
       "builder_pending_payments", "builder_pending_withdrawals", "latest_execution_payload_bid",
       "payload_expected_withdrawals", "ptc_window"] ++
-  sinceNames .hegota fork ["validator_pq_registrations", "builder_pq_registrations"] ++
+  duringNames .hegota .pq fork ["validator_pq_registrations", "builder_pq_registrations"] ++
   sinceNames .pq fork
     ["validator_preregistrations", "builder_preregistrations", "attesting_sets",
       "core_entry_balance"]
@@ -262,6 +262,8 @@ From Heze the places of the four removed fields stay empty, and two places for P
 
 From PQ the places of the two sync committees stay empty.
 
+So do those of the two PQ registration lists, 46 and 47 (3d396fa7a beacon-chain.md:659).
+
 Ring spec `b98ed259c` places builder preregistrations at 49 and leaves 50 free.
 
 The attesting sets and core entry balance follow at 51 and 52.
@@ -269,7 +271,8 @@ The attesting sets and core entry balance follow at 51 and 52.
 def activeFields (fork : Fork) : List Bool :=
   if .pq ≤ fork then
     List.replicate 8 true ++ List.replicate 3 false ++ List.replicate 11 true ++ [false, false] ++
-      List.replicate 4 true ++ [false] ++ List.replicate 21 true ++ [false, true, true]
+      List.replicate 4 true ++ [false] ++ List.replicate 17 true ++ [false, false, true, true] ++
+      [false, true, true]
   else if .hegota ≤ fork then
     List.replicate 8 true ++ List.replicate 3 false ++ List.replicate 17 true ++ [false] ++
       List.replicate 19 true

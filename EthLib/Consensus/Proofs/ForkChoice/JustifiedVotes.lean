@@ -10,7 +10,6 @@ public import EthLib.Consensus.Proofs.Transition.TargetSlots
 public import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
 public import EthLib.Consensus.Proofs.ForkChoice.AttestingSetsHold
 public import EthLib.Consensus.Proofs.ForkChoice.VoteDelivery
-public import EthLib.Consensus.Proofs.Transition.RegistrationsAppend
 
 /-!
 # Proofs: the votes behind a store's justified checkpoint

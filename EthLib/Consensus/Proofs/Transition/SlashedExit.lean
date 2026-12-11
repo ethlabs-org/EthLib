@@ -260,16 +260,18 @@ The PQ upgrade reads the eligibility, since it unactivates a registered validato
 sign. -/
 private theorem Step.assignedKept {a b : ForkedBeaconState preset}
     (step : Step config checks a b)
-    (eligible : ∀ heze : .hegota ≤ a.fork, a.fork < .pq →
-      RegisteredValidatorsEligible a.state heze) :
+    (eligible : ∀ (heze : .hegota ≤ a.fork) (before : a.fork < .pq),
+      RegisteredValidatorsEligible a.state ⟨heze, before⟩) :
     AssignedKept a.state b.state ∧
-      ∀ heze : .hegota ≤ b.fork, b.fork < .pq → RegisteredValidatorsEligible b.state heze := by
+      ∀ (heze : .hegota ≤ b.fork) (before : b.fork < .pq), RegisteredValidatorsEligible b.state
+        ⟨heze, before⟩ := by
   cases step with
   | slot ok =>
     obtain ⟨advanced, slot, upgrades⟩ := bind_ok_iff.mp ok
     exact processUpgrades_induction (forked := ⟨_, advanced⟩) (property := fun z =>
         AssignedKept a.state z.state ∧
-          ∀ h : .hegota ≤ z.fork, z.fork < .pq → RegisteredValidatorsEligible z.state h)
+          ∀ (h : .hegota ≤ z.fork) (before : z.fork < .pq), RegisteredValidatorsEligible z.state
+            ⟨h, before⟩)
       (fun {pre post} prior step => by
         refine ⟨?_, fun h early => upgradeNext_registeredEligible step h early⟩
         by_cases pq : .pq ≤ post.val.fork
@@ -523,8 +525,8 @@ private theorem Step.slashedActivated {a b : ForkedBeaconState preset}
     (step : Step config checks a b) (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (held : SlashedActivated a.state)
-    (eligible : ∀ heze : .hegota ≤ a.fork, a.fork < .pq →
-      RegisteredValidatorsEligible a.state heze) :
+    (eligible : ∀ (heze : .hegota ≤ a.fork) (before : a.fork < .pq),
+      RegisteredValidatorsEligible a.state ⟨heze, before⟩) :
     SlashedActivated b.state := by
   have capped := (CapStep.run (Run.nil.snoc step) caps fun _ => eligible).1
   intro i w after slashed
@@ -556,10 +558,11 @@ The end then has eligible registrations before PQ too. -/
 theorem Run.slashedActivated_of {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (start : SlashedActivated x.state ∧ ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
-      RegisteredValidatorsEligible x.state heze) :
+    (start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+      RegisteredValidatorsEligible x.state ⟨heze, before⟩) :
     SlashedActivated y.state ∧
-      ∀ heze : .hegota ≤ y.fork, y.fork < .pq → RegisteredValidatorsEligible y.state heze := by
+      ∀ (heze : .hegota ≤ y.fork) (before : y.fork < .pq), RegisteredValidatorsEligible y.state
+        ⟨heze, before⟩ := by
   induction run with
   | nil => exact start
   | snoc pre step ih =>
@@ -612,8 +615,8 @@ theorem Run.newly_slashed_withdrawableEpoch_of_caps {x y : ForkedBeaconState pre
     (run : Run config checks x y)
     (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (registered : .pq ≤ y.fork → ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
-      RegisteredValidatorsEligible x.state heze)
+    (registered : .pq ≤ y.fork → ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+      RegisteredValidatorsEligible x.state ⟨heze, before⟩)
     (i : Nat) (v w : Validator)
     (before : x.state.validators.data[i]? = some v)
     (after : y.state.validators.data[i]? = some w)
@@ -631,8 +634,8 @@ theorem Run.newly_slashed_withdrawableEpoch {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
     (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (start : SlashedActivated x.state ∧ ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
-      RegisteredValidatorsEligible x.state heze)
+    (start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+      RegisteredValidatorsEligible x.state ⟨heze, before⟩)
     (i : Nat) (v w : Validator)
     (before : x.state.validators.data[i]? = some v)
     (after : y.state.validators.data[i]? = some w)
@@ -692,8 +695,8 @@ theorem Run.slashed_withdrawableEpoch_mono_epoch_of_assigned
     {stages : List EpochStage}
     (run : Run config checks x outer)
     (caps : CapOrder preset)
-    (registered : .pq ≤ outer.fork → ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
-      RegisteredValidatorsEligible x.state heze)
+    (registered : .pq ≤ outer.fork → ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+      RegisteredValidatorsEligible x.state ⟨heze, before⟩)
     (cached : processSlot outer.state = .ok s)
     (trace : EpochTrace (EpochStage.action config checks) stages s t)
     (i : Nat) (v w : Validator)
@@ -719,8 +722,8 @@ theorem Run.slashed_withdrawableEpoch_mono_epoch
     {stages : List EpochStage}
     (run : Run config checks x outer)
     (caps : CapOrder preset)
-    (start : SlashedActivated x.state ∧ ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
-      RegisteredValidatorsEligible x.state heze)
+    (start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+      RegisteredValidatorsEligible x.state ⟨heze, before⟩)
     (cached : processSlot outer.state = .ok s)
     (trace : EpochTrace (EpochStage.action config checks) stages s t)
     (i : Nat) (v w : Validator)
@@ -741,8 +744,8 @@ It holds on a run from any state, at every fork. -/
 theorem Run.slashed_withdrawable_eq_of_assigned {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
     (caps : CapOrder preset)
-    (registered : .pq ≤ y.fork → ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
-      RegisteredValidatorsEligible x.state heze)
+    (registered : .pq ≤ y.fork → ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+      RegisteredValidatorsEligible x.state ⟨heze, before⟩)
     (i : Nat) (v w : Validator)
     (before : x.state.validators.data[i]? = some v)
     (after : y.state.validators.data[i]? = some w)
@@ -759,8 +762,8 @@ Kept for compatibility. -/
 theorem Run.slashed_withdrawable_eq {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
     (caps : CapOrder preset)
-    (start : SlashedActivated x.state ∧ ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
-      RegisteredValidatorsEligible x.state heze)
+    (start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+      RegisteredValidatorsEligible x.state ⟨heze, before⟩)
     (i : Nat) (v w : Validator)
     (before : x.state.validators.data[i]? = some v)
     (after : y.state.validators.data[i]? = some w)

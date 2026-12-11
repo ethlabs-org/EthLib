@@ -79,8 +79,6 @@ def PqUpgradeDrawsEnd (pre : BeaconState preset .hegota) : Prop :=
         out.size ≤ 2 ^ 40 →
         ∀ post : BeaconState preset .pq, post.validators.data = out →
           post.randaoMixes.elements = m.randaoMixes.elements →
-          (post.validatorPqRegistrations (by decide)).data =
-            (m.validatorPqRegistrations (by decide)).data →
           ProposersDrawEnd post (getCurrentEpoch m + offset.toUInt64)
 
 /-- The facts of the preset that the upgrade to PQ reads on a run.
@@ -379,11 +377,9 @@ theorem mergedDraws {pre m : BeaconState preset .hegota}
     ∀ delay out, computeValidators delay m = .ok out →
       ∀ post : BeaconState preset .pq, post.validators.data = out →
         post.randaoMixes.elements = m.randaoMixes.elements →
-        (post.validatorPqRegistrations (by decide)).data =
-          (m.validatorPqRegistrations (by decide)).data →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
           ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64) := by
-  intro delay out outOk post validators mixes registrations offset within
+  intro delay out outOk post validators mixes offset within
   have epoch := mergeConsolidationRegistrations_epoch merge
   obtain ⟨live, drawn⟩ := draws m merge
   obtain ⟨mergedSize, -, mergedCapped⟩ := mergeConsolidationRegistrations_keeps merge
@@ -412,7 +408,7 @@ theorem mergedDraws {pre m : BeaconState preset .hegota}
       (by decide : Fork.pq ≤ Fork.pq)]
     exact this
   have ends := drawn delay out outOk offset within (live offset within) capped few post
-    validators mixes registrations
+    validators mixes
   rw [epoch] at ends
   exact ⟨validators ▸ few, ends⟩
 

@@ -124,8 +124,6 @@ theorem upgradeToPqMerged_exists_ok {pre : BeaconState preset .hegota}
     (drawable : ∀ delay out, computeValidators delay pre = .ok out →
       ∀ post : BeaconState preset .pq, post.validators.data = out →
         post.randaoMixes.elements = pre.randaoMixes.elements →
-        (post.validatorPqRegistrations (by decide)).data =
-          (pre.validatorPqRegistrations (by decide)).data →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
           ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)) :
     ∃ post, upgradeToPqMerged config pre = .ok post := by
@@ -138,22 +136,20 @@ theorem upgradeToPqMerged_exists_ok {pre : BeaconState preset .hegota}
     Except.pure]
   -- The sets, then the lookahead, are computed on the upgraded state.
   --
-  -- That state keeps the slot, the mixes and the registrations, and writing the sets keeps them.
+  -- That state keeps the slot and the mixes, and writing the sets keeps them.
   have drawn : ∀ post : BeaconState preset .pq, post.slot = pre.slot →
       post.validators.data = out → post.randaoMixes.elements = pre.randaoMixes.elements →
-      (post.validatorPqRegistrations (by decide)).data =
-        (pre.validatorPqRegistrations (by decide)).data →
       ∃ next, (do
         let post ← liftAccessor (upgradeAttestingSets config post)
         let l ← liftAccessor (initializeProposerLookahead post)
         return { post with proposerLookahead := fun _ => l } :
         Except TransitionError (BeaconState preset .pq)) = .ok next := by
-    intro post slot validators mixes registrations
+    intro post slot validators mixes
     have epochPost : getCurrentEpoch post = getCurrentEpoch pre := by
       simp only [getCurrentEpoch, slot]
     obtain ⟨written, writtenOk⟩ := upgradeAttestingSets_exists_ok (config := config) (post := post)
       (by rw [epochPost]; exact nextRoom) lookahead
-      (drawable _ out outOk post validators mixes registrations 0 (Nat.zero_le _)).few fits (by
+      (drawable _ out outOk post validators mixes 0 (Nat.zero_le _)).few fits (by
         rw [validators]
         intro v member
         obtain ⟨i, ho, rfl⟩ := Array.mem_iff_getElem.mp member
@@ -170,10 +166,10 @@ theorem upgradeToPqMerged_exists_ok {pre : BeaconState preset .hegota}
       (by rw [epoch]; exact seedRoom) lookahead (by rw [epoch]; exact slotRoom)
       (by
         rw [epoch]
-        refine drawable _ out outOk written ?_ ?_ ?_ <;> rw [frame] <;> assumption)
+        refine drawable _ out outOk written ?_ ?_ <;> rw [frame] <;> assumption)
     refine ⟨{ written with proposerLookahead := fun _ => l }, ?_⟩
     simp only [liftAccessor, Except.mapError, writtenOk, ok, bind, Except.bind, pure, Except.pure]
-  exact drawn _ rfl rfl rfl rfl
+  exact drawn _ rfl rfl rfl
 
 /-- The upgrade to PQ succeeds where the specification does.
 
@@ -210,8 +206,6 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
       ∀ delay out, computeValidators delay m = .ok out →
         ∀ post : BeaconState preset .pq, post.validators.data = out →
           post.randaoMixes.elements = m.randaoMixes.elements →
-          (post.validatorPqRegistrations (by decide)).data =
-            (m.validatorPqRegistrations (by decide)).data →
           ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
             ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)) :
     ∃ post, upgradeToPq config pre = .ok post := by
@@ -270,8 +264,6 @@ theorem upgradeToPq_exists_ok_of_lookahead {pre : BeaconState preset .hegota}
       ∀ delay out, computeValidators delay m = .ok out →
         ∀ post : BeaconState preset .pq, post.validators.data = out →
           post.randaoMixes.elements = m.randaoMixes.elements →
-          (post.validatorPqRegistrations (by decide)).data =
-            (m.validatorPqRegistrations (by decide)).data →
           ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
             ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)) :
     ∃ post, upgradeToPq config pre = .ok post :=
@@ -298,8 +290,6 @@ def PqUpgradeTotal (config : Config) (pre : BeaconState preset .hegota) : Prop :
       ∀ delay out, computeValidators delay m = .ok out →
         ∀ post : BeaconState preset .pq, post.validators.data = out →
           post.randaoMixes.elements = m.randaoMixes.elements →
-          (post.validatorPqRegistrations (by decide)).data =
-            (m.validatorPqRegistrations (by decide)).data →
           ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
             ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64))
 
@@ -414,8 +404,6 @@ def UpgradeReady (forked : ForkedBeaconState preset) : Prop :=
       ∀ delay out, computeValidators delay pre = .ok out →
         ∀ post : BeaconState preset .pq, post.validators.data = out →
           post.randaoMixes.elements = pre.randaoMixes.elements →
-          (post.validatorPqRegistrations (by decide)).data =
-            (pre.validatorPqRegistrations (by decide)).data →
           ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
             ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)
   | _ => False

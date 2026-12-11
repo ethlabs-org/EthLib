@@ -1215,7 +1215,7 @@ theorem blockBalanceReplay_result {fork : Fork} (s t : BeaconState preset fork)
 
 /-- The positions that the consolidation entries of a Heze state name as their sources. -/
 def mergeSources (s : ForkedBeaconState preset) : Finset Nat :=
-  if heze : .hegota ≤ s.fork then
+  if heze : .hegota ≤ s.fork ∧ s.fork < .pq then
     (((s.state.validatorPqRegistrations heze).data.toList.filter
       (isPqConsolidation ·.pqData)).map (·.validatorIndex.toNat)).toFinset
   else ∅
@@ -2582,8 +2582,9 @@ private theorem mergeConsolidationRegistrations_drop {pre merged : BeaconState p
     -- The source's consolidation entry names it.
     obtain ⟨-, -, -, r, rIn, named⟩ := getConsolidationTargets_mem targets _ member
     have sourced : source.toNat ∈ mergeSources ⟨.hegota, pre⟩ := by
-      simp only [mergeSources, show Fork.hegota ≤ Fork.hegota from Nat.le_refl _, ↓reduceDIte,
-        List.mem_toFinset, List.mem_map]
+      rw [mergeSources, dite_eq_left (show Fork.hegota ≤ Fork.hegota ∧ Fork.hegota < Fork.pq from
+        ⟨Nat.le_refl _, by decide⟩)]
+      simp only [List.mem_toFinset, List.mem_map]
       exact ⟨r, rIn, by rw [named]⟩
     exact held.source_step sourced balance inc zero set
   -- The effective balances of the targets write no balance.

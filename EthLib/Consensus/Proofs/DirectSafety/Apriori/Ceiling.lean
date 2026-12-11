@@ -1030,8 +1030,8 @@ The epoch prefix starts after slot processing, and may hold any stages. -/
 private theorem newly_slashed_epoch_prefix {x m : ForkedBeaconState preset}
     (pre : Run config checks x m) (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (start : SlashedActivated x.state ∧ ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
-      RegisteredValidatorsEligible x.state heze)
+    (start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+      RegisteredValidatorsEligible x.state ⟨heze, before⟩)
     {s t : BeaconState preset m.fork} {stages : List EpochStage}
     (cached : processSlot m.state = .ok s)
     (trace : EpochTrace (EpochStage.action config checks) stages s t)
@@ -1121,8 +1121,8 @@ private theorem epoch_delayed_slashing_nondebit {x m n : ForkedBeaconState prese
   -- Before Heze no registered validator needs to be eligible.
   have xEarly : x.fork < .glamsterdam := Nat.lt_of_le_of_lt
     ((fork_le_of_chainSteps pre.chainSteps).trans step.chainStep.fork_le) early
-  have startPair : SlashedActivated x.state ∧ ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
-      RegisteredValidatorsEligible x.state heze :=
+  have startPair : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+      RegisteredValidatorsEligible x.state ⟨heze, before⟩ :=
     ⟨activated, fun heze => absurd heze (Nat.not_le_of_lt (Nat.lt_trans xEarly (by decide)))⟩
   have same : cached.validators = m.state.validators := by
     obtain ⟨_, rfl⟩ := processSlot_ok cachedOk

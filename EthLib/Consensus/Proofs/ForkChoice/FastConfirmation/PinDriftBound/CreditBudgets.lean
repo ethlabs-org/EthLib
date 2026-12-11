@@ -2708,8 +2708,8 @@ private theorem withdrawable_of_clean_run (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) (i : ℕ)
     {c : BeaconState preset fork} (inside : i < c.validators.data.size)
     (clean : ∀ u, c.validators.data[i]? = some u → u.slashed = false)
-    (start : SlashedActivated c ∧ ∀ heze : .hegota ≤ fork, fork < .pq →
-      RegisteredValidatorsEligible c heze)
+    (start : SlashedActivated c ∧ ∀ (heze : .hegota ≤ fork) (before : fork < .pq),
+      RegisteredValidatorsEligible c ⟨heze, before⟩)
     {a : ForkedBeaconState preset} (run : Run config checks ⟨fork, c⟩ a)
     (u : Validator)
     (foundU : a.state.validators.data[i]? = some u) (flag : u.slashed = true) :
@@ -3485,8 +3485,8 @@ theorem slashR_le (config : Config)
 The run keeps an assigned exit epoch, and the epoch of its end is not before that of its start. -/
 theorem inactive_of_exited (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     {x y : ForkedBeaconState preset} (tail : Run config checks x y)
-    (registered : ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
-      RegisteredValidatorsEligible x.state heze)
+    (registered : ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+      RegisteredValidatorsEligible x.state ⟨heze, before⟩)
     {i : ℕ} {v : Validator} (found : x.state.validators.data[i]? = some v)
     (exited : v.exitEpoch.toNat ≤ (getCurrentEpoch x.state).toNat) :
     isActiveAt y.state (getCurrentEpoch y.state) i = false := by
