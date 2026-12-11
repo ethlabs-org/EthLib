@@ -753,12 +753,12 @@ theorem Execution.observedRestart_covers_or_evidence
       start, slots, positive, long, window, roots, absent, caller, anchorBefore, atSlots⟩
   -- Justified checkpoints agree, and finality reads across stores, unless evidence holds.
   exact observedRestart_core pre ctx sync admitted fits bounded signedAll
-    (e.selectedCheckpointsAgree_or_evidence (keys := keys) anchored start anchorSlot roots absent
+    ((e.selectedCheckpointsAgree_or_evidence anchored start anchorSlot roots absent
         parameters
-      genesis pre heldEarly enough terminal)
-    (e.crossStoreFinality_or_evidence (keys := keys) anchored start anchorSlot anchorBoundary slots
+      genesis pre heldEarly enough terminal).resolve_right keys)
+    ((e.crossStoreFinality_or_evidence anchored start anchorSlot anchorBoundary slots
         bounded roots
-      absent parameters genesis pre heldEarly enough terminal) calls nBound slotOk replaces
+      absent parameters genesis pre heldEarly enough terminal).resolve_right keys) calls nBound slotOk replaces
 
 /-- At a call that replaces its base, the observed justified checkpoint covers honest heads.
 
@@ -955,15 +955,15 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
   suffices goal : CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n
       after.confirmedRoot ∨ Bad (e := e) pre limit from goal
   -- Honest justified checkpoints agree, or the cross-store justified evidence holds.
-  rcases e.selectedCheckpointsAgree_or_evidence (keys := keys) anchored start anchorSlot roots
+  rcases (e.selectedCheckpointsAgree_or_evidence anchored start anchorSlot roots
       absent parameters
-      genesis pre heldEarly enough terminal with agree | evidence
+      genesis pre heldEarly enough terminal).resolve_right keys with agree | evidence
   swap
   · exact .inr (.inr (.inr (.inr (.inl evidence))))
   -- Each store's finalized checkpoint is on the chain of each justified one, or evidence holds.
-  rcases e.crossStoreFinality_or_evidence (keys := keys) anchored start anchorSlot anchorBoundary
+  rcases (e.crossStoreFinality_or_evidence anchored start anchorSlot anchorBoundary
       slots bounded
-      roots absent parameters genesis pre heldEarly enough terminal with finality | evidence
+      roots absent parameters genesis pre heldEarly enough terminal).resolve_right keys with finality | evidence
   swap
   · exact .inr (.inr (.inr (.inl evidence)))
   -- Honest stores agree on blocks, or two collide.
@@ -1033,17 +1033,17 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
   · exact .inr bad
   have inputs := walk_inputs ctx calls nBound (fun pq => absurd pq (Nat.not_le_of_lt early)) headOk
     slotOk selects checked sourceOk walked confirmedAll obligations startInv
-  rcases walk_holds ctx keys calls nBound headOk slotOk selects checked sourceOk walked
-      confirmedAll obligations with holds | bad
+  rcases (walk_holds ctx calls nBound headOk slotOk selects checked sourceOk walked
+      confirmedAll obligations).resolve_right keys with holds | bad
   swap
   · exact .inr bad
   have onChainAll := sourceOnParentChain_of_walk anchored sound anchorSlot anchorBoundary start
     slots positive long window roots absent caller anchorEpochBefore atSlots calls nBound
     headOk slotOk selects checked walked
   -- Each walked member is covered from the call to the horizon, from the coverage of its parent.
-  rcases walkMembers_cover (keys := keys) ctx good forkWindow calls nBound headOk slotOk selects
+  rcases (walkMembers_cover ctx good forkWindow calls nBound headOk slotOk selects
       checked sourceOk
-      walked confirmedAll obligations startInv startCovers inputs holds onChainAll with covers | bad
+      walked confirmedAll obligations startInv startCovers inputs holds onChainAll).resolve_right keys with covers | bad
   swap
   · exact .inr bad
   exact .inl (walk_invariant ctx calls headOk slotOk checked walked confirmedAll startInv inputs
@@ -1218,10 +1218,10 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     obtain ⟨_, -, -, -, anchorJustified, -⟩ := getForkchoiceStore_anchor anchored
     rw [← anchorEpochOk, anchorJustified]
     exact UInt64.le_refl _
-  have signedAll := Execution.justifiedHonestlySigned anchored start anchorSlot anchorHeader
-    anchorZero slots parameters ringWindow delay genesis pre (.of_lt_pq pre early) roots absent
+  have signedAll := (Execution.justifiedHonestlySigned anchored start anchorSlot anchorHeader
+    anchorZero slots parameters ringWindow delay genesis pre roots absent
     heldEarly bounded enough terminal
-    afterAnchor byzantine
+    afterAnchor byzantine).resolve_right (NoLegacyKeyCollision.of_lt_pq pre early)
   by_cases bad : Bad (e := e) pre limit
   · exact .inr bad
   -- From Electra up to Gloas, the voters of each call pin its justification.
@@ -1230,9 +1230,10 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     · rcases pinOrGuard window.1 window.2 with held | ⟨guarded, facts⟩
       · exact held
       -- Without evidence, each honest finalized checkpoint is on each honest justified chain.
-      have finality := (e.crossStoreFinality_or_evidence (keys := .of_lt_pq pre early) anchored
+      have finality := ((e.crossStoreFinality_or_evidence anchored
           start anchorSlot anchorBoundary
         slots bounded roots absent parameters genesis pre heldEarly enough terminal).resolve_right
+        (NoLegacyKeyCollision.of_lt_pq pre early)).resolve_right
         fun evidence => bad (.inr (.inr (.inl evidence)))
       exact justifiedPinned_of_setting bls anchored start anchorSlot anchorEpochOk anchorHeader
         anchorZero parameters delay genesis pre roots absent bounded enough terminal unslashed

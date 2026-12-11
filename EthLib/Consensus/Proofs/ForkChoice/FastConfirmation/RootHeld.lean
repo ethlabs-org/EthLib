@@ -31,12 +31,11 @@ Every up-to-date honest store holds the root from the call up to `time`.
 
 Otherwise two honest stores collide, or a held state's justification conflicts with a finality.
 
-It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
 
-Such a pair would be a collision of SHAKE256. -/
+That would be a collision of SHAKE256. -/
 theorem Execution.rootHeld_of_honest_vote {Δ : ℕ} {anchor : Store preset fork} {time : ℕ}
     {horizon : Epoch} {g : ForkedBeaconState preset} (pre : Run config checks g ⟨fork, anchorState⟩)
-    (keys : NoLegacyKeyCollision pre)
     (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
     (fits : DelayFits fork config genesisTimeMs Δ)
     (admitted : BlocksAdmitted e 0 Δ time) (prompt : Prompt e time)
@@ -62,15 +61,20 @@ theorem Execution.rootHeld_of_honest_vote {Δ : ℕ} {anchor : Store preset fork
       (v, data) ∈ statements config checks anchorState anchorBlock m ∧ data.slot < slot ∧
       ((e.world n).state u).isAncestor ⟨data.beaconBlockRoot, .pending⟩ ⟨root, .pending⟩ =
         .ok true) :
-    HonestHoldsFrom (e := e) root (e.world n).time time ∨ HonestCollision (e := e) time ∨
-      HeldStateFinalityEvidence (e := e) pre time := by
+    (HonestHoldsFrom (e := e) root (e.world n).time time ∨ HonestCollision (e := e) time ∨
+      HeldStateFinalityEvidence (e := e) pre time) ∨
+    LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr collision
+  have keys : NoLegacyKeyCollision pre := collision
+  refine .inl ?_
   have positive : 0 < preset.SLOTS_PER_EPOCH.toNat := params.slots
   have window : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat := by
     have := params.roots
     omega
   -- Every held state reads every honest finality at or below its justification.
-  rcases Execution.heldFinality_or_evidence pre keys anchorStore anchored sound anchorSlot
-      anchorBoundary slots inHorizon roots anchorParent params genesis upgrade enough floor with
+  rcases (Execution.heldFinality_or_evidence pre anchorStore anchored sound anchorSlot
+      anchorBoundary slots inHorizon roots anchorParent params genesis upgrade enough floor).resolve_right keys with
     reads | evidence
   swap
   · exact .inr (.inr evidence)

@@ -338,9 +338,9 @@ private theorem Execution.justifiedState_or_evidence {Δ : ℕ} (sync : e.Synchr
     intro pq
     rw [anchorSlot]
     exact pre.pqForkEpoch_le genesis pq
-  rcases e.finalizedFamily_or_historical_evidence anchored start sound anchorSlot anchorBoundary
-      slots bounded roots absent parameters genesis pre keys heldEarly enough terminal uHonest
-      n₀Time with chain | evidence
+  rcases (e.finalizedFamily_or_historical_evidence anchored start sound anchorSlot anchorBoundary
+      slots bounded roots absent parameters genesis pre heldEarly enough terminal uHonest
+      n₀Time).resolve_right keys with chain | evidence
   swap
   · exact .inr (.inr evidence)
   rcases e.blocksAgree_or_collision last with agree | collision
@@ -764,9 +764,9 @@ private theorem Execution.activeEquivocatorsRegistered_or_evidence {anchor : Sto
   obtain ⟨u, uHonest, n₀, n₀Time⟩ := some
   have sound : Invariant anchorState := (DirectSafety.run_justified_separated pre genesis).1
   -- Each justified checkpoint reads every earlier finalized checkpoint of its store.
-  rcases e.finalizedFamily_or_historical_evidence anchored start sound anchorSlot anchorBoundary
-      slots bounded roots absent parameters genesis pre keys heldEarly enough terminal uHonest
-      n₀Time with chain | evidence
+  rcases (e.finalizedFamily_or_historical_evidence anchored start sound anchorSlot anchorBoundary
+      slots bounded roots absent parameters genesis pre heldEarly enough terminal uHonest
+      n₀Time).resolve_right keys with chain | evidence
   swap
   · exact .inr evidence
   left
@@ -831,9 +831,9 @@ The evidence is relative to the anchor.
 
 The claim holds from every start time.
 
-It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
 
-Such a pair would be a collision of SHAKE256. -/
+That would be a collision of SHAKE256. -/
 theorem Execution.honestHeadsExist_or_evidence_of_gloas {Δ : ℕ} (sync : e.Synchronous Δ)
     (gloas : .glamsterdam ≤ fork) {last : ℕ} (admitted : BlocksAdmitted e 0 Δ last)
     (fits : DelayFits fork config genesisTimeMs Δ) (prompt : Prompt e last)
@@ -846,7 +846,6 @@ theorem Execution.honestHeadsExist_or_evidence_of_gloas {Δ : ℕ} (sync : e.Syn
     {horizon : Epoch} (bounded : HonestStoreEpochsBounded (e := e) horizon last)
     (parameters : DirectSafety.Parameters preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
-    (keys : NoLegacyKeyCollision pre)
     (heldEarly : HeldStatesBeforeUpgrade (e := e) last)
     (enough : HeldRunStakeFloor (e := e) pre horizon last)
     (terminal : HeldTerminalStakeFloor (e := e) horizon last)
@@ -869,9 +868,14 @@ theorem Execution.honestHeadsExist_or_evidence_of_gloas {Δ : ℕ} (sync : e.Syn
     (lookahead : .pq ≤ fork → preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (window : .pq ≤ fork → RingWindow preset)
     (first : ℕ) :
-    HonestHeadsExist (e := e) first last ∨
+    (HonestHeadsExist (e := e) first last ∨
     HonestCollision (e := e) last ∨
-    HistoricalDirectSafetyEvidence (e := e) pre last := by
+    HistoricalDirectSafetyEvidence (e := e) pre last) ∨
+    LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr collision
+  have keys : NoLegacyKeyCollision pre := collision
+  refine .inl ?_
   have slots : 0 < config.SLOT_DURATION_MS := UInt64.lt_trans (by decide) weights.slots
   have sound : Invariant anchorState := (DirectSafety.run_justified_separated pre genesis).1
   -- The run starts at genesis, before PQ, so the anchor's attesting sets are well formed.
@@ -927,9 +931,9 @@ The evidence is relative to the anchor.
 
 The claim holds from every start time.
 
-It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
 
-Such a pair would be a collision of SHAKE256. -/
+That would be a collision of SHAKE256. -/
 theorem Execution.honestHeadsExist_or_evidence_of_gated {Δ : ℕ} (sync : e.Synchronous Δ)
     (slots : 0 < config.SLOT_DURATION_MS) {last : ℕ} (admitted : BlocksAdmitted e 0 Δ last)
     (fits : DelayFits fork config genesisTimeMs Δ) (prompt : Prompt e last)
@@ -942,7 +946,6 @@ theorem Execution.honestHeadsExist_or_evidence_of_gated {Δ : ℕ} (sync : e.Syn
     {horizon : Epoch} (bounded : HonestStoreEpochsBounded (e := e) horizon last)
     (parameters : DirectSafety.Parameters preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
-    (keys : NoLegacyKeyCollision pre)
     (heldEarly : HeldStatesBeforeUpgrade (e := e) last)
     (enough : HeldRunStakeFloor (e := e) pre horizon last)
     (terminal : HeldTerminalStakeFloor (e := e) horizon last)
@@ -963,15 +966,20 @@ theorem Execution.honestHeadsExist_or_evidence_of_gated {Δ : ℕ} (sync : e.Syn
     (lookahead : .pq ≤ fork → preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (window : .pq ≤ fork → RingWindow preset)
     (fit : .glamsterdam ≤ fork → config.CommitteeWindowsFit preset) (first : ℕ) :
-    HonestHeadsExist (e := e) first last ∨
+    (HonestHeadsExist (e := e) first last ∨
     HonestCollision (e := e) last ∨
-    HistoricalDirectSafetyEvidence (e := e) pre last := by
+    HistoricalDirectSafetyEvidence (e := e) pre last) ∨
+    LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr collision
+  have keys : NoLegacyKeyCollision pre := collision
+  refine .inl ?_
   by_cases gloas : .glamsterdam ≤ fork
-  · exact e.honestHeadsExist_or_evidence_of_gloas sync gloas admitted fits prompt votes anchored
-      start anchorSlot anchorBoundary signed roots absent bounded parameters genesis pre keys
+  · exact (e.honestHeadsExist_or_evidence_of_gloas sync gloas admitted fits prompt votes anchored
+      start anchorSlot anchorBoundary signed roots absent bounded parameters genesis pre
       heldEarly enough terminal scoreFits (fit gloas) (weights gloas) (room gloas) (supply gloas)
           lookahead
-      window first
+      window first).resolve_right keys
   · exact e.honestHeadsExist_or_evidence sync slots (Nat.lt_of_not_le gloas) admitted fits prompt
       votes anchored start anchorSlot anchorBoundary signed roots absent bounded parameters genesis
       pre heldEarly enough terminal ceiling scoreFits seeds first
@@ -982,9 +990,9 @@ Otherwise two honest stores collide by `last`, or direct-safety evidence holds.
 
 The evidence is relative to the anchor.
 
-It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
 
-Such a pair would be a collision of SHAKE256. -/
+That would be a collision of SHAKE256. -/
 theorem Execution.callRolloverRead_or_evidence {Δ : ℕ} (sync : e.Synchronous Δ)
     (slots : 0 < config.SLOT_DURATION_MS) {last : ℕ} (admitted : BlocksAdmitted e 0 Δ last)
     (fits : DelayFits fork config genesisTimeMs Δ) (prompt : Prompt e last)
@@ -997,7 +1005,6 @@ theorem Execution.callRolloverRead_or_evidence {Δ : ℕ} (sync : e.Synchronous 
     {horizon : Epoch} (bounded : HonestStoreEpochsBounded (e := e) horizon last)
     (parameters : DirectSafety.Parameters preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
-    (keys : NoLegacyKeyCollision pre)
     (heldEarly : HeldStatesBeforeUpgrade (e := e) last)
     (enough : HeldRunStakeFloor (e := e) pre horizon last)
     (terminal : HeldTerminalStakeFloor (e := e) horizon last)
@@ -1023,13 +1030,18 @@ theorem Execution.callRolloverRead_or_evidence {Δ : ℕ} (sync : e.Synchronous 
     -- A confirmed root stays in the filtered tree up to these alternatives and the step's evidence.
     --
     -- That evidence is held-state finality evidence or cross-store justified evidence.
-    CallRolloverRead (e := e) u n head last ∨
+    (CallRolloverRead (e := e) u n head last ∨
     HonestCollision (e := e) last ∨
-    HistoricalDirectSafetyEvidence (e := e) pre last := by
-  rcases e.honestHeadsExist_or_evidence_of_gated sync slots admitted fits prompt votes anchored
-      start anchorSlot anchorBoundary signed roots absent bounded parameters genesis pre keys
+    HistoricalDirectSafetyEvidence (e := e) pre last) ∨
+    LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr collision
+  have keys : NoLegacyKeyCollision pre := collision
+  refine .inl ?_
+  rcases (e.honestHeadsExist_or_evidence_of_gated sync slots admitted fits prompt votes anchored
+      start anchorSlot anchorBoundary signed roots absent bounded parameters genesis pre
       heldEarly enough terminal ceiling scoreFits seeds room weights supply lookahead window
-      fit 0 with heads | alternative
+      fit 0).resolve_right keys with heads | alternative
   swap
   · exact .inr alternative
   -- At each rollover the caller is up to date, so it has a head.
@@ -1129,17 +1141,17 @@ theorem Execution.rootInFilteredTree_of_checked_or_evidence [DecidablePred (· �
   have keys : NoLegacyKeyCollision pre := collision
   refine .inl ?_
   have sound := (DirectSafety.run_justified_separated pre genesis).1
-  rcases e.callRolloverRead_or_evidence (keys := keys) sync slots admitted fits prompt votes
+  rcases (e.callRolloverRead_or_evidence sync slots admitted fits prompt votes
       anchorStore anchored
       anchorSlot anchorBoundary (anchorOk ▸ signed) roots anchorParent inHorizon params genesis pre
       upgrade enough floor ceiling scoreFits fit.seeds caller n head.root room weights supply
-      lookahead window (fun _ => fit) with rollover | collision | historical
-  · rcases e.rootInFilteredTree_of_checked pre keys sync slots admitted fits prompt votes windows
+      lookahead window (fun _ => fit)).resolve_right keys with rollover | collision | historical
+  · rcases (e.rootInFilteredTree_of_checked pre sync slots admitted fits prompt votes windows
       fit
         window windowsRead ring anchorStore sound anchorSlot anchorBoundary anchored anchorOk
         inHorizon room roots anchorParent pinned signed drift unslashed floor anchorGenesis params
         genesis upgrade enough included caller upToDate atSlot headOk rollover inputs walk realized
-        realizedHead low high startCovers covers receiver atTime ready tree descends strict with
+        realizedHead low high startCovers covers receiver atTime ready tree descends strict).resolve_right keys with
       member | collision | held | cross
     · exact .inl member
     · exact .inr (.inl collision)
@@ -1230,11 +1242,11 @@ theorem Execution.honestTargetVotes_signed_of_checked_or_evidence {anchor : Stor
       HeldRegistriesWithinLimit ((e.world k).state w) := fun h w hw k hk =>
     (e.honestRegistries_of_room slots h anchored start (UInt64.le_of_eq anchorSlot) sound
       bounded (room h) w hw k hk).1
-  rcases e.callRolloverRead_or_evidence (keys := keys) sync slots admitted fits prompt votes
+  rcases (e.callRolloverRead_or_evidence sync slots admitted fits prompt votes
       anchored start
       anchorSlot anchorAtBoundary signed nonzero absent bounded parameters genesis pre heldEarly
       enough terminal ceiling scoreFits fit.seeds caller n head.root room weights supply
-      lookahead window (fun _ => fit) with read | collision | historical
+      lookahead window (fun _ => fit)).resolve_right keys with read | collision | historical
   · exact (e.honestTargetVotes_signed_of_checked slots retained registries fits prompt votes
       windows fit window windowsRead nonzero anchored anchorSlot anchorAtBoundary start caller
       upToDate atSlotStart

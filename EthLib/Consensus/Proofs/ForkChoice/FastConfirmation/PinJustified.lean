@@ -251,10 +251,10 @@ theorem justifiedPinned_of_setting [DecidablePred (· ∈ J)] {anchor : Store pr
   obtain ⟨-, -, -, ancReads⟩ :=
     Store.Reachable.finalizedState_of_blockState reachedA.reachable sound anchorSlot parameters
       nonzeroA ancOk
-  have signed := Execution.justifiedSigned_at (epoch := getCurrentEpoch anchorState) anchored
+  have signed := (Execution.justifiedSigned_at (epoch := getCurrentEpoch anchorState) anchored
     start anchorSlot anchorHeader anchorZero slots parameters
     (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans preGloas (by decide)))) delay genesis
-    pre (NoLegacyKeyCollision.of_lt_pq pre (Nat.lt_trans preGloas (by decide))) roots absent
+    pre roots absent
     heldEarly bounded enough terminal (UInt64.le_refl _) receiver high slotOk later
     (· ∈ voters)
     fun root base state totalC held shape rootRead _ justifiedLe' near inside totalOkC => by
@@ -302,7 +302,7 @@ theorem justifiedPinned_of_setting [DecidablePred (· ∈ J)] {anchor : Store pr
       (fun v => balanceAt state v.toNat)
     unfold Models.stake at pin quorum ⊢
     beta_reduce at pin quorum ⊢
-    omega
+    omega).resolve_right (NoLegacyKeyCollision.of_lt_pq pre (Nat.lt_trans preGloas (by decide)))
   obtain ⟨v, voter, i, before, m, sent, data, member, target', slotLt⟩ := signed
   exact ⟨v, voter, i, before, m, sent, data, member, target', slotLt⟩
 
@@ -470,12 +470,11 @@ theorem Execution.justified_eq_currentTarget_of_noConflictingCheckpoint_of_setti
     anchorSlot rfl header zero params delay genesis pre roots absent storeBound enough
     terminal unslashed finality guarded preGloas electra forkWindow bands caps exitWindow
     maxAligned long facts
-  exact Execution.justified_eq_currentTarget_of_noConflictingCheckpoint anchored start anchorSlot
+  exact (Execution.justified_eq_currentTarget_of_noConflictingCheckpoint anchored start anchorSlot
     anchorBoundary slots fits windows params roots absent genesis pre storeBound enough terminal
     caller receiver headOk check targetOk reserved afterAnchor callOk callBeginOk atCall
     originEpochOk descends nextOk firstOk beginOk covers callBound byTime ready sameEpoch
-    (.of_lt_pq pre (Nat.lt_trans preGloas (by decide))) early pins
-
+    early pins).resolve_right (NoLegacyKeyCollision.of_lt_pq pre (Nat.lt_trans preGloas (by decide)))
 end
 
 end PinReader

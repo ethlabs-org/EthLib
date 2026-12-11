@@ -1677,15 +1677,14 @@ Every up-to-date honest store holds it from the call to `limit`, or evidence app
 
 It needs the call's realized guard, and the source window's reserve over the adversary.
 
-It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
 
-Such a pair would be a collision of SHAKE256. -/
+That would be a collision of SHAKE256. -/
 theorem walk_holds [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset fork}
     {limit : ℕ} {horizon anchorEpoch : Epoch} {g : ForkedBeaconState preset}
     {pre : Run config checks g ⟨fork, anchorState⟩} {u : ValidatorIndex} {events : List ℕ}
     {firstSlot : Slot}
     (ctx : StepCtx (e := e) pre Δ anchor limit horizon anchorEpoch u events firstSlot)
-    (keys : NoLegacyKeyCollision pre)
     {i n : ℕ} {fcr after : FastConfirmationStore}
     (calls : CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) i n fcr after)
     (nBound : (e.world n).time ≤ limit)
@@ -1705,8 +1704,13 @@ theorem walk_holds [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset 
       ((e.world n).state u).isOneConfirmed config (optimistic n) head.root source
         (((e.world n).state u).tallyVotes source) member = .ok true)
     (obligations : CallObligations (e := e) 0 limit u optimistic n fcr after) :
-    HonestHoldsFrom (e := e) after.confirmedRoot (e.world n).time limit ∨
-      Bad (e := e) pre limit := by
+    (HonestHoldsFrom (e := e) after.confirmedRoot (e.world n).time limit ∨
+      Bad (e := e) pre limit) ∨
+    LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr collision
+  have keys : NoLegacyKeyCollision pre := collision
+  refine .inl ?_
   have rootMem : after.confirmedRoot ∈ chain ++ [after.confirmedRoot] := by simp
   have rootWalked : after.confirmedRoot ∈ chain ++ after.confirmedRoot :: later := by simp
   have current := ctx.upToDate n (List.mem_of_getElem? calls.1)
@@ -1855,11 +1859,11 @@ theorem walk_holds [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset 
     subst readSlot
     exact ⟨v, honest, n, le_rfl, sentMessage, e.view_subset_sent n u inView, attestation.data,
       signed, past, voteDescends⟩
-  rcases Execution.rootHeld_of_honest_vote pre keys ctx.sync ctx.slots ctx.fits
+  rcases (Execution.rootHeld_of_honest_vote pre ctx.sync ctx.slots ctx.fits
       ctx.admitted ctx.prompt ctx.anchored ctx.sound ctx.anchorSlot
       ctx.anchorBoundary ctx.start ctx.bounded ctx.roots ctx.absent ctx.parameters ctx.genesis
       ctx.heldEarly ctx.enough ctx.terminal ctx.caller beginOk timeEq nBound blockFound
-      stateFound recency vote with
+      stateFound recency vote).resolve_right keys with
     holds | collision | evidence
   · exact .inl holds
   · exact .inr (.inl collision)
@@ -1963,15 +1967,14 @@ Otherwise one of the five evidence alternatives holds.
 
 An induction on time and along the segment covers the members one by one.
 
-It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
 
-Such a pair would be a collision of SHAKE256. -/
+That would be a collision of SHAKE256. -/
 theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset fork}
     {limit : ℕ} {horizon anchorEpoch : Epoch} {g : ForkedBeaconState preset}
     {pre : Run config checks g ⟨fork, anchorState⟩} {u : ValidatorIndex} {events : List ℕ}
     {firstSlot : Slot}
     (ctx : StepCtx (e := e) pre Δ anchor limit horizon anchorEpoch u events firstSlot)
-    (keys : NoLegacyKeyCollision pre)
     (good : Good (e := e) horizon limit)
     (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
     {i n : ℕ} {fcr after : FastConfirmationStore}
@@ -2024,8 +2027,13 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
     (viable : ∀ T, (e.world n).time ≤ T → T ≤ limit →
       (∀ member ∈ members, HonestHeadsCover (e := e) member (e.world n).time T) →
       ∀ member ∈ members, RootViableAt (e := e) member T epoch) :
-    (∀ member ∈ members, HonestHeadsCover (e := e) member (e.world n).time (limit + 1)) ∨
-      Bad (e := e) pre limit := by
+    ((∀ member ∈ members, HonestHeadsCover (e := e) member (e.world n).time (limit + 1)) ∨
+      Bad (e := e) pre limit) ∨
+    LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr collision
+  have keys : NoLegacyKeyCollision pre := collision
+  refine .inl ?_
   have upToDate := ctx.upToDate n (List.mem_of_getElem? calls.1)
   obtain ⟨slot', begin, slotOk', -, beginOk, timeEq⟩ := ctx.atSlots i n calls.1
   obtain rfl : slot = slot' := Except.ok.inj (slotOk.symm.trans slotOk')
@@ -2168,7 +2176,7 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
       receiverUpToDate receiverHeadOk receiverParent receiverDescends receiverEpochOk
       receiverNear ordered (targetEpoch ▸ boundLe)).resolve_right collision
   -- The member's step at time T.
-  rcases Execution.honestHeadsCover_of_viableAt (keys := keys)
+  rcases (Execution.honestHeadsCover_of_viableAt
       (room := ctx.room) (ringWindow := ctx.ringWindow)
       (windowsRead := fun gloas => (ctx.windowsRead gloas _ _ _).mono hT)
       (voterTotals := fun pq w hw j st hj => ctx.voterTotals pq w hw j st (hj.trans hT))
@@ -2202,7 +2210,7 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
       historyCovers
       (fun a ha i le => ctx.absent a ha i (le.trans hT)) parentCovers
       ctx.fit viableAt reads exits (fun w hw k ep st lo hi => late w hw k ep st lo (hi.trans hT))
-    with covered | collision | historicalEvidence
+   ).resolve_right keys with covered | collision | historicalEvidence
   · exact .inl covered
   · exact .inr (.inl (collisionAt collision))
   · obtain ⟨w, hw, i, k, ik, hk, rest⟩ := historicalEvidence
@@ -2218,15 +2226,14 @@ The walk is a one-confirmed segment above the start, which covers honest heads f
 
 The call invariant at the start gives the segment's historical block.
 
-It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
 
-Such a pair would be a collision of SHAKE256. -/
+That would be a collision of SHAKE256. -/
 theorem walkMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset fork}
     {limit : ℕ} {horizon anchorEpoch : Epoch} {g : ForkedBeaconState preset}
     {pre : Run config checks g ⟨fork, anchorState⟩} {u : ValidatorIndex} {events : List ℕ}
     {firstSlot : Slot}
     (ctx : StepCtx (e := e) pre Δ anchor limit horizon anchorEpoch u events firstSlot)
-    (keys : NoLegacyKeyCollision pre)
     (good : Good (e := e) horizon limit)
     (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
     {i n : ℕ} {fcr after : FastConfirmationStore}
@@ -2259,8 +2266,13 @@ theorem walkMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store 
       ((e.world n).state u).block block.parentRoot = .ok parent →
       SourceOnParentChain ((e.world n).state u) after.currentEpochObservedJustifiedCheckpoint
         block.parentRoot parent) :
-    (∀ m ∈ chain ++ [after.confirmedRoot],
-      HonestHeadsCover (e := e) m (e.world n).time (limit + 1)) ∨ Bad (e := e) pre limit := by
+    ((∀ m ∈ chain ++ [after.confirmedRoot],
+      HonestHeadsCover (e := e) m (e.world n).time (limit + 1)) ∨ Bad (e := e) pre limit) ∨
+    LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr collision
+  have keys : NoLegacyKeyCollision pre := collision
+  refine .inl ?_
   have upToDate := ctx.upToDate n (List.mem_of_getElem? calls.1)
   obtain ⟨slot', begin, slotOk', -, beginOk, timeEq⟩ := ctx.atSlots i n calls.1
   obtain rfl : slot = slot' := Except.ok.inj (slotOk.symm.trans slotOk')
@@ -2281,7 +2293,7 @@ theorem walkMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store 
       HonestHeadsCover (e := e) after.confirmedRoot (e.world n).time T →
       RootViableAt (e := e) after.confirmedRoot T (computeEpochAtSlot preset slot) :=
     fun T low high covers =>
-    (e.rootViableAt_of_checked_or_evidence (keys := keys) pre ctx.sync ctx.slots ctx.admitted
+    ((e.rootViableAt_of_checked_or_evidence pre ctx.sync ctx.slots ctx.admitted
         ctx.fits
       ctx.prompt ctx.votes ctx.windows ctx.fit ctx.ringWindow ctx.callerWindows ctx.ring
       ctx.incrementPositive ctx.anchored
@@ -2291,6 +2303,7 @@ theorem walkMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store 
       ctx.ceiling ctx.scoreFits ctx.weights ctx.supply ctx.caller upToDate slotOk beginOk timeEq
       headOk inputs walked recent realizedHead startCovers holds T low high covers
       ctx.room (fun pq => (ctx.ringWindow pq).seedLookahead ctx.exitWindow)).resolve_right
+      keys).resolve_right
       (not_or.mpr ⟨collision, not_or.mpr ⟨historical, not_or.mpr ⟨heldEvidence, cross⟩⟩⟩)
   -- The start's recent historical root, from the call invariant at the start.
   obtain ⟨epoch, -, -, startEpoch, epochOk, -, -, startEpochOk, recentStart, -⟩ := checked
@@ -2302,11 +2315,11 @@ theorem walkMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store 
       .ok ((chain ++ [after.confirmedRoot]) ++ later) := by
     simpa using walked
   -- The walk is a one-confirmed segment above the start.
-  refine segmentMembers_cover (keys := keys) ctx good forkWindow calls nBound headOk slotOk
+  refine (segmentMembers_cover ctx good forkWindow calls nBound headOk slotOk
       sourceOk walkedAll
     confirmedAll memberObligations onChainAll startBelow epochOk historicalEpochOk near
     epochStartOk epochStartTimeOk (honestHeadsCover_mono historyCovers le_rfl (by omega))
-    startCovers ?_
+    startCovers ?_).resolve_right keys
   -- Each member is viable wherever the root is.
   intro T low high coversAll m hm w hw k nodes hd atTime ready receiverHead tree
   obtain ⟨block, blockFound⟩ : ∃ block, ((e.world n).state u).blocks[m]? = some block := by
