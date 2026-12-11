@@ -130,7 +130,8 @@ theorem multiByteHashCallBound_iff (adversary : MultiByteAdversary n) (q qK : �
     MultiByteHashCallBound adversary q qK ↔
       MultiHashCallBound Scalar blsScheme adversary.toGroup q qK := by
   exact forall_congr' fun a =>
-    (forall_mem_support_iff_of_map_eq (multiRunAt_toGroup adversary a).symm _).symm
+    (forall_mem_support_iff_of_map_eq (multiRunAt_toGroup adversary a).symm
+      fun w => w.2.msg.calls ≤ q ∧ w.2.key.calls ≤ qK).symm
 
 /-! ## Forgers with any output -/
 
