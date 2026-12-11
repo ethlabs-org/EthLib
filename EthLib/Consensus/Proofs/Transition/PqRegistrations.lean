@@ -347,6 +347,58 @@ theorem processBuilderPqRegistrationRequest_pubkeys_nodup {heze : .hegota ≤ fo
          distinct ?_
        assumption)
 
+/-- Swap-remove either keeps every entry, none of which matches, or drops one matching entry and
+reorders the rest. -/
+private theorem swapRemoveRegistration_cases {α : Type} (entries : Array α) (p : α → Bool) :
+    (swapRemoveRegistration entries p = entries ∧ ∀ x ∈ entries, p x = false) ∨
+      ∃ x, p x = true ∧ ((swapRemoveRegistration entries p).toList ++ [x]).Perm entries.toList := by
+  unfold swapRemoveRegistration
+  split
+  · rename_i none
+    rw [Array.findFinIdx?_eq_none_iff] at none
+    exact .inl ⟨rfl, fun x mem => by simpa using none x mem⟩
+  · rename_i i hit
+    refine .inr ⟨entries[i], (Array.findFinIdx?_eq_some_iff.mp hit).1, ?_⟩
+    have last : entries.size - 1 < entries.size := by have := i.isLt; omega
+    have perm := Array.perm_iff_toList_perm.mp (Array.swap_perm i.isLt last)
+    refine List.Perm.trans ?_ perm
+    have nonempty : (entries.swap i.val (entries.size - 1) i.isLt last).toList ≠ [] := by
+      rw [ne_eq, ← List.length_eq_zero_iff, Array.length_toList, Array.size_swap]
+      have := i.isLt
+      omega
+    have tail : (entries.swap i.val (entries.size - 1) i.isLt last).toList.getLast nonempty =
+        entries[i] := by
+      rw [List.getLast_eq_getElem]
+      simp
+    rw [Array.toList_pop, ← tail, List.dropLast_append_getLast]
+
+/-- Swap-remove keeps distinct keys distinct. -/
+theorem swapRemoveRegistration_nodup {α β : Type} {entries : Array α} {p : α → Bool}
+    {keys : α → β} (distinct : (entries.toList.map keys).Nodup) :
+    ((swapRemoveRegistration entries p).toList.map keys).Nodup := by
+  obtain ⟨same, _⟩ | ⟨x, _, perm⟩ := swapRemoveRegistration_cases entries p
+  · rwa [same]
+  have whole := (perm.map keys).nodup_iff.mpr distinct
+  rw [List.map_append] at whole
+  exact (List.nodup_append.mp whole).1
+
+/-- When the keys are distinct, swap-remove by a key keeps only entries with other keys. -/
+theorem mem_swapRemoveRegistration {α β : Type} [BEq β] [LawfulBEq β] {entries : Array α}
+    {keys : α → β} {key : β} (distinct : (entries.toList.map keys).Nodup) {r : α}
+    (member : r ∈ swapRemoveRegistration entries (keys · == key)) :
+    r ∈ entries ∧ keys r ≠ key := by
+  obtain ⟨same, none⟩ | ⟨x, hit, perm⟩ := swapRemoveRegistration_cases entries (keys · == key)
+  · rw [same] at member
+    exact ⟨member, by simpa using none r member⟩
+  have inside : r ∈ entries := by
+    rw [← Array.mem_toList_iff, ← perm.mem_iff]
+    exact List.mem_append_left _ (Array.mem_toList_iff.mpr member)
+  refine ⟨inside, fun equal => ?_⟩
+  have whole := (perm.map keys).nodup_iff.mpr distinct
+  rw [List.map_append] at whole
+  exact (List.nodup_append.mp whole).2.2 _ (List.mem_map_of_mem (Array.mem_toList_iff.mpr member))
+    _ (List.mem_singleton_self _) (by rw [equal]; exact (beq_iff_eq.mp hit).symm)
+
 /-- Removing the registration of a validator keeps the keys and the owners distinct. -/
 theorem removeValidatorPqRegistration_nodup {heze : .hegota ≤ fork} {index : ValidatorIndex}
     {β : Type} {keys : ValidatorPQRegistration → β}
@@ -355,8 +407,8 @@ theorem removeValidatorPqRegistration_nodup {heze : .hegota ≤ fork} {index : V
       keys).Nodup := by
   by_cases pq : .pq ≤ fork
   · simpa [removeValidatorPqRegistration, pq] using distinct
-  simp only [ite_eq_right pq, Array.toList_filter]
-  exact distinct.sublist (List.filter_sublist.map keys)
+  simp only [ite_eq_right pq]
+  exact swapRemoveRegistration_nodup distinct
 
 /-- Removing the registration of a builder key keeps the data and the owners distinct. -/
 theorem removeBuilderPqRegistration_nodup {heze : .hegota ≤ fork}
@@ -366,8 +418,8 @@ theorem removeBuilderPqRegistration_nodup {heze : .hegota ≤ fork}
       keys).Nodup := by
   by_cases pq : .pq ≤ fork
   · simpa [removeBuilderPqRegistration, pq] using distinct
-  simp only [ite_eq_right pq, Array.toList_filter]
-  exact distinct.sublist (List.filter_sublist.map keys)
+  simp only [ite_eq_right pq]
+  exact swapRemoveRegistration_nodup distinct
 
 /-- The registrations from Heze hold distinct keys and distinct owners.
 
@@ -402,11 +454,29 @@ theorem processParentPqRegistrations_distinct {requests : ExecutionRequests pres
       processBuilderPqRegistrationRequest_pubkeys_nodup step pubkeys⟩) builders
   exact second (first distinct)
 
-/-- Each registration names a validator with execution credentials and no assigned exit. -/
+/-- Each registration names a validator with execution credentials and no assigned exit, and no
+two registrations name the same validator.
+
+An exit removes only the first registration of its validator, so a second registration would
+survive the exit. -/
 def RegisteredValidatorsEligible (state : BeaconState preset fork) (heze : .hegota ≤ fork) : Prop :=
-  ∀ r ∈ (state.validatorPqRegistrations heze).data, ∃ v,
+  (∀ r ∈ (state.validatorPqRegistrations heze).data, ∃ v,
     state.validators.data[r.validatorIndex.toNat]? = some v ∧
-    v.exitEpoch = FAR_FUTURE_EPOCH ∧ hasExecutionWithdrawalCredential v = true
+    v.exitEpoch = FAR_FUTURE_EPOCH ∧ hasExecutionWithdrawalCredential v = true) ∧
+  ((state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup
+
+/-- Each registration names a validator with execution credentials and no assigned exit. -/
+theorem RegisteredValidatorsEligible.eligible (held : RegisteredValidatorsEligible state heze) :
+    ∀ r ∈ (state.validatorPqRegistrations heze).data, ∃ v,
+      state.validators.data[r.validatorIndex.toNat]? = some v ∧
+      v.exitEpoch = FAR_FUTURE_EPOCH ∧ hasExecutionWithdrawalCredential v = true :=
+  held.1
+
+/-- No two registrations name the same validator. -/
+theorem RegisteredValidatorsEligible.ownersDistinct
+    (held : RegisteredValidatorsEligible state heze) :
+    ((state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup :=
+  held.2
 
 private theorem registeredAt {pos : Fin state.validators.data.size} {idx : UInt64}
     (checked : liftAccessor (liftArith (Uint64.ofNatChecked pos.val)) = .ok idx)
@@ -423,17 +493,19 @@ theorem processValidatorPqRegistrationRequest_eligible {heze : .hegota ≤ fork}
     {request : ValidatorPQRegistrationRequest}
     (computed : processValidatorPqRegistrationRequest state heze request = .ok after)
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
+  refine And.intro ?_
+    (processValidatorPqRegistrationRequest_indices_nodup computed held.ownersDistinct)
   unfold processValidatorPqRegistrationRequest at computed
   simp only [bind, Except.bind, pure, Except.pure] at computed
   repeat' split at computed
   all_goals cases computed
-  all_goals try exact held
+  all_goals try exact held.eligible
   all_goals
     intro r member
     dsimp only at member ⊢
     first | obtain old | rfl := Array.mem_or_eq_of_mem_set member
           | obtain old | rfl := Array.mem_push.mp member
-    · exact held _ old
+    · exact held.eligible _ old
     · apply registeredAt <;> with_reducible assumption
 
 /-- A payload can replace several registrations before processing its builder registrations. -/
@@ -461,14 +533,17 @@ theorem initiateValidatorExit_registeredEligible {heze : .hegota ≤ fork} {inde
   · exact held
   obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
   obtain ⟨inside, rfl⟩ := setValidator_ok set
-  intro r member
+  refine And.intro (fun r member => ?_)
+    (removeValidatorPqRegistration_nodup (state := state) (index := index) held.ownersDistinct)
   change r ∈ (if .pq ≤ fork then state.validatorPqRegistrations heze else
-    ⟨(state.validatorPqRegistrations heze).data.filter (·.validatorIndex != index)⟩).data at member
+    ⟨swapRemoveRegistration (state.validatorPqRegistrations heze).data
+      (·.validatorIndex == index)⟩).data at member
   rw [ite_eq_right (show ¬ .pq ≤ fork from Nat.not_le_of_lt before)] at member
-  obtain ⟨old, other⟩ := Array.mem_filter.mp member
-  obtain ⟨v, found, stays, compound⟩ := held r old
+  -- The validator has at most one registration, and the exit removed it.
+  obtain ⟨old, other⟩ := mem_swapRemoveRegistration held.ownersDistinct member
+  obtain ⟨v, found, stays, compound⟩ := held.eligible r old
   refine ⟨v, getValidator_eq_ok_iff.mp ?_, stays, compound⟩
-  rw [getValidator_putValidator_of_ne inside (by simpa using other)]
+  rw [getValidator_putValidator_of_ne inside other]
   exact getValidator_eq_ok_iff.mpr found
 
 /-- From PQ, a preregistration request writes only the preregistrations. -/

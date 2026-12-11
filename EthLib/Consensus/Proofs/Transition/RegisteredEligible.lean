@@ -12,7 +12,8 @@ import EthLib.Consensus.Proofs.Transition.Withdrawals
 /-!
 # Registered validators are eligible, from Heze until PQ
 
-From genesis through Heze, every registered validator has execution credentials and no exit.
+From genesis through Heze, every registered validator has execution credentials and no exit, and
+holds only one registration.
 
 PQ keeps a registration when its validator exits, so the property stops at PQ.
 -/
@@ -31,8 +32,8 @@ theorem upgradeToHeze_registeredEligible {pre : BeaconState preset .glamsterdam}
     {post : BeaconState preset .hegota} (ok : upgradeToHeze config pre = .ok post) :
     RegisteredValidatorsEligible post (by decide) := by
   obtain rfl := upgradeToHeze_ok_iff.mp ok
-  intro r member
-  exact (Array.not_mem_empty r member).elim
+  exact And.intro (fun r member => (Array.not_mem_empty r member).elim)
+    (by simp [upgradeHezeFields])
 
 /-- Before PQ, queueing a consolidation removes the source and keeps every other registration. -/
 theorem queueConsolidation_registeredEligible {electra : .pectra ≤ fork}
@@ -42,19 +43,25 @@ theorem queueConsolidation_registeredEligible {electra : .pectra ≤ fork}
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
   obtain ⟨run, rfl⟩ := queueConsolidation_steps ok
   obtain ⟨inside, written⟩ := setValidator_ok run.writtenOk
-  intro r member
+  have distinct : ((run.written.validatorPqRegistrations heze).data.toList.map
+      (·.validatorIndex)).Nodup := by
+    rw [written]
+    exact held.ownersDistinct
+  refine And.intro (fun r member => ?_)
+    (removeValidatorPqRegistration_nodup (index := sourceIndex) distinct)
   change r ∈ (if .pq ≤ fork then run.written.validatorPqRegistrations heze else
-    ⟨(run.written.validatorPqRegistrations heze).data.filter
-      (·.validatorIndex != sourceIndex)⟩).data at member
+    ⟨swapRemoveRegistration (run.written.validatorPqRegistrations heze).data
+      (·.validatorIndex == sourceIndex)⟩).data at member
   rw [ite_eq_right (show ¬ .pq ≤ fork from Nat.not_le_of_lt before)] at member
-  obtain ⟨old, other⟩ := Array.mem_filter.mp member
+  -- The source has at most one registration, and the consolidation removed it.
+  obtain ⟨old, other⟩ := mem_swapRemoveRegistration distinct member
   change r ∈ (run.written.validatorPqRegistrations heze).data at old
   rw [written] at old
-  obtain ⟨v, found, stays, compound⟩ := held r old
+  obtain ⟨v, found, stays, compound⟩ := held.eligible r old
   refine ⟨v, ?_, stays, compound⟩
   change run.written.validators.data[r.validatorIndex.toNat]? = some v
   apply getValidator_eq_ok_iff.mp
-  rw [getValidator_setValidator_of_ne run.writtenOk (by simpa using other)]
+  rw [getValidator_setValidator_of_ne run.writtenOk other]
   exact getValidator_eq_ok_iff.mpr found
 
 private theorem eligible_setValidatorAt {i : Nat} {v w : Validator}
@@ -63,8 +70,8 @@ private theorem eligible_setValidatorAt {i : Nat} {v w : Validator}
       w.exitEpoch = FAR_FUTURE_EPOCH ∧ hasExecutionWithdrawalCredential w = true)
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
   obtain ⟨inside, rfl⟩ := setValidatorAt_ok write
-  intro r member
-  obtain ⟨old, found, stays, compound⟩ := held r member
+  refine And.intro (fun r member => ?_) held.ownersDistinct
+  obtain ⟨old, found, stays, compound⟩ := held.eligible r member
   by_cases same : i = r.validatorIndex.toNat
   · subst i
     obtain rfl := Option.some.inj ((getValidatorAt_eq_ok_iff.mp read).symm.trans found)
@@ -280,8 +287,8 @@ private theorem eligible_pendingDeposit {checks : SignatureChecks} {d : PendingD
   simp only [addValidatorToRegistry, altair, ↓reduceDIte, addValidatorToRegistryAltair,
     liftAccessor_ok, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at added
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := added
-  intro r mem
-  obtain ⟨v, found, stays, compound⟩ := held r mem
+  refine And.intro (fun r mem => ?_) held.ownersDistinct
+  obtain ⟨v, found, stays, compound⟩ := held.eligible r mem
   refine ⟨v, ?_, stays, compound⟩
   have inside := (Array.getElem?_eq_some_iff.mp found).1
   rw [pushed, Array.getElem?_push, ite_eq_right (Nat.ne_of_lt inside)]

@@ -864,7 +864,7 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
     obtain ⟨live, drawn⟩ := draws
     refine ⟨fun r member => ?_, conditions.ptcPq, by omega, conditions.lookahead, by omega,
       fun delay out outOk post validators mixes registrations offset within => ?_⟩
-    · obtain ⟨v, found, -⟩ := registered (by decide) (by decide) r member
+    · obtain ⟨v, found, -⟩ := (registered (by decide) (by decide)).eligible r member
       exact (Array.getElem?_eq_some_iff.mp found).1
     have size := (computeValidators_spec outOk).1
     -- The upgrade keeps each effective balance, so the cap of the draw carries.
@@ -961,7 +961,7 @@ theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .
   exact upgradeToPq_exists_ok_of_lookahead cap (by rw [conditions.ring.1]; decide) slots
     conditions.positive.increment stored shaped.balancesMatch (by omega)
     (fun r member => by
-      obtain ⟨v, found, -⟩ := registered r member
+      obtain ⟨v, found, -⟩ := registered.eligible r member
       exact (Array.getElem?_eq_some_iff.mp found).1)
     (by omega) (by omega) conditions.ptcPq (by omega) conditions.lookahead (by omega) fits
     (by rw [conditions.ring.2]; decide) obligations.1 obligations.2

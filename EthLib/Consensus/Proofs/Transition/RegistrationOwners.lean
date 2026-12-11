@@ -63,15 +63,8 @@ theorem queueConsolidation_ownersDistinct {electra : .pectra ≤ fork}
     (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
   obtain ⟨run, rfl⟩ := queueConsolidation_steps ok
   obtain ⟨_, written⟩ := setValidator_ok run.writtenOk
-  unfold OwnersDistinct
-  change ((if .pq ≤ fork then run.written.validatorPqRegistrations heze else
-    ⟨(run.written.validatorPqRegistrations heze).data.filter
-      (·.validatorIndex != sourceIndex)⟩).data.toList.map (·.validatorIndex)).Nodup
   have base : OwnersDistinct run.written heze := by rw [written]; exact held
-  split
-  · exact base
-  · simp only [Array.toList_filter]
-    exact base.sublist (List.filter_sublist.map _)
+  exact removeValidatorPqRegistration_nodup (index := sourceIndex) base
 
 /-- A setter of one validator keeps the registrations. -/
 private theorem owners_setValidatorAt {i : Nat} {w : Validator}
