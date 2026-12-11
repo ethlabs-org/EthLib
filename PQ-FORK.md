@@ -148,13 +148,14 @@ A PQ record holds the request form of its XMSS key in its 48-byte key (`Validato
   Before, EthLib found it through `validatorPqRegistrations`, so a validator that a deposit created at PQ could never exit by request.
 - **Consolidations** (`initiate_validator_consolidation`, `:1797`) do not touch registrations from PQ.
   `queueConsolidation` already calls `removeValidatorPqRegistration`, which changes nothing from PQ, so no code changes.
-- **Withdrawal and consolidation requests** (`:2862`, `:2971`) keep the Electra code, which compares the whole 48-byte key.
-  `LegacyRequests` proves that it agrees with the pin on a registry in request form:
-  - `findValidatorByPubkey_legacy`: a legacy key names no validator;
-  - `Validator.pubkey_beq_of_keysAt`: a key that is not legacy compares as its last 36 bytes;
-  - `processWithdrawalRequest_legacy`: a request with a legacy key returns the state;
-  - `processConsolidationRequest_legacy`: a successful request with a legacy source or target key returns the state.
-    EthLib still computes the consolidation churn before the lookup, so where that computation fails, EthLib fails where the pin returns; it fails only on a zero quotient or a total active balance that overflows.
+- **Withdrawal and consolidation requests** (`:2862`, `:2971`) return at once on a legacy key, as the pin's first lines do (`:2864–2865`, `:2976–2979`).
+  The guards come before the switch check and the consolidation churn, so EthLib no longer fails where the pin returns.
+  Past the guards, EthLib keeps the Electra lookup, which compares the whole 48-byte key.
+  `LegacyRequests` proves that it agrees with the pin's `pubkey[12:]` lookup on a registry in request form:
+  - `processWithdrawalRequest_legacy` and `processConsolidationRequest_legacy`: a request with a legacy key returns `.ok state`, with no premise on the registry;
+  - `findValidatorByPubkey_legacy`: a legacy key names no validator in request form;
+  - `Validator.pubkey_beq_of_keysAt`: a key that is not legacy compares as its last 36 bytes.
+  `ConsolidationAccepted` gains the field `current`: from PQ neither key is legacy.
 - Statements that change:
   - `builderBalanceSum_processBuilderDepositRequest_pq` takes `useBuilderPreregistration state request = some checked`.
   - `processBuilderDepositRequest_of_binding_mismatch` drops its prefix and key premises and reads the preregistration of `computeDepositPubkey request.pubkey.bytes`.
@@ -163,6 +164,8 @@ A PQ record holds the request form of its XMSS key in its 48-byte key (`Validato
   - `applyBuilderDepositRequest` loses its `xmss` and `key` arguments; `isBuilderXmssPubkey` and `consumeBuilderDepositBinding` are removed.
   - `depositRecordPubkey` moves to `DepositPubkey`, unchanged; `builderExitRecordPubkey` and the `LegacyRequests` theorems are new.
   - `processVoluntaryExitRequest_cases`, `processValidatorPreregistrationRequest_eq` and `processBuilderPreregistrationRequest_eq` keep their statements.
+  - `processVoluntaryExitRequest_exits` is new: an exit request keeps the state or exits a validator that `canRequest` admits.
+  - `ConsolidationAccepted` gains the field `current`: from PQ neither key of the request is legacy. `processConsolidationRequest_eq_queueConsolidation` reads it, and `eq_or_queueConsolidation_of_processConsolidationRequest` supplies it.
 
 ### More statements that change with the key model
 

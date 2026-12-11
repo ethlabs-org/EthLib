@@ -3,23 +3,21 @@ module
 public import EthLib.Consensus.Proofs.Transition.ValidatorKeysPq
 
 /-!
-# Proofs: from PQ, a withdrawal or consolidation request with a legacy key changes nothing
+# Proofs: from PQ, the request rules read a key as the pin does
 
 At consensus-specs 3d396fa7a, `process_withdrawal_request` returns at once on a legacy key.
 
-So does `process_consolidation_request` (`beacon-chain.md:2862–2865`, `:2971–2979`).
+So does `process_consolidation_request` (`beacon-chain.md:2864–2865`, `:2976–2979`).
 
-Otherwise they look a validator up by the last 36 bytes of the key.
+EthLib checks the same guards first, so a request with a legacy key changes nothing.
 
-EthLib keeps the Electra rules, which compare the whole 48-byte key.
+Otherwise the pin looks a validator up by the last 36 bytes of the key.
+
+EthLib keeps the Electra lookup, which compares the whole 48-byte key.
 
 From PQ each validator holds the request form of its XMSS key there (`Validator.KeysAt`).
 
-A legacy key is not in request form, so it matches no validator.
-
-A key that is not legacy is the request form of its last 36 bytes.
-
-So the two lookups agree, and a request with a legacy key changes nothing.
+A key that is not legacy is the request form of its last 36 bytes, so the two lookups agree.
 -/
 
 @[expose] public section
@@ -89,44 +87,23 @@ theorem Validator.pubkey_beq_of_keysAt {validator : Validator} (pq : .pq ≤ for
   exact Bool.eq_iff_iff.mpr ⟨fun same => beq_iff_eq.mpr (requestPubkey_injective (beq_iff_eq.mp
     same)), fun same => beq_iff_eq.mpr (congrArg requestPubkey (beq_iff_eq.mp same))⟩
 
-/-- From PQ, a withdrawal request with a legacy key changes nothing (beacon-chain.md:2862–2865).
-
-The registry holds the request form of each XMSS key. -/
+/-- From PQ, a withdrawal request with a legacy key changes nothing (beacon-chain.md:2864–2865). -/
 theorem processWithdrawalRequest_legacy {electra : .pectra ≤ fork} {request : WithdrawalRequest}
-    (pq : .pq ≤ fork) (keys : ∀ validator ∈ state.validators.data, validator.KeysAt fork)
-    (legacy : isLegacyPubkey request.validatorPubkey.bytes = true) :
+    (pq : .pq ≤ fork) (legacy : isLegacyPubkey request.validatorPubkey.bytes = true) :
     processWithdrawalRequest config state electra request = .ok state := by
-  unfold processWithdrawalRequest
-  simp only [findValidatorByPubkey_legacy pq keys legacy]
-  split <;> rfl
+  simp [processWithdrawalRequest, pq, legacy, pure, Except.pure]
 
-/-- From PQ, a consolidation request with a legacy key changes nothing (beacon-chain.md:2971–2979).
+/-- From PQ, a consolidation request with a legacy source or target key changes nothing.
 
-The registry holds the request form of each XMSS key.
-
-The rule may still fail while it computes the consolidation churn, before it looks the keys up. -/
+The rule checks this before anything else (beacon-chain.md:2976–2979). -/
 theorem processConsolidationRequest_legacy {electra : .pectra ≤ fork}
     {request : ConsolidationRequest} (pq : .pq ≤ fork)
-    (keys : ∀ validator ∈ state.validators.data, validator.KeysAt fork)
     (legacy : isLegacyPubkey request.sourcePubkey.bytes = true ∨
-      isLegacyPubkey request.targetPubkey.bytes = true)
-    (computed : processConsolidationRequest config state electra request = .ok after) :
-    after = state := by
-  unfold processConsolidationRequest at computed
-  split at computed
-  -- One key for source and target: it is legacy, so it names no validator.
-  · rename_i same
-    have source : isLegacyPubkey request.sourcePubkey.bytes = true := by
-      rcases legacy with legacy | legacy
-      · exact legacy
-      · rwa [beq_iff_eq.mp same]
-    simp only [findValidatorByPubkey_legacy pq keys source] at computed
-    exact (Except.ok.inj computed).symm
-  · simp only [bind, Except.bind, pure, Except.pure] at computed
-    rcases legacy with legacy | legacy <;>
-      simp only [findValidatorByPubkey_legacy pq keys legacy] at computed
-    all_goals
-      repeat' split at computed
-      all_goals first | exact (Except.ok.inj computed).symm | cases computed
+      isLegacyPubkey request.targetPubkey.bytes = true) :
+    processConsolidationRequest config state electra request = .ok state := by
+  have either : (isLegacyPubkey request.sourcePubkey.bytes ||
+      isLegacyPubkey request.targetPubkey.bytes) = true := by
+    rcases legacy with legacy | legacy <;> simp [legacy]
+  simp [processConsolidationRequest, pq, either, pure, Except.pure]
 
 end EthLib.Consensus
