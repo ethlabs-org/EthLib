@@ -129,8 +129,8 @@ theorem multiByteForgeAdvantage_le (adversary : MultiByteAdversary n) :
 theorem multiByteHashCallBound_iff (adversary : MultiByteAdversary n) (q qK : ℕ) :
     MultiByteHashCallBound adversary q qK ↔
       MultiHashCallBound Scalar blsScheme adversary.toGroup q qK := by
-  refine forall_congr' fun a => ?_
-  rw [multiRunAt_toGroup, support_map, Set.forall_mem_image]
+  exact forall_congr' fun a =>
+    (forall_mem_support_iff_of_map_eq (multiRunAt_toGroup adversary a).symm _).symm
 
 /-! ## Forgers with any output -/
 
@@ -158,19 +158,15 @@ theorem prEvent_multiByteRunAt_le
     Pr{let a ← $ᵗ (Fin n → Scalar); let z ← multiByteRunAt main read a}[
         W a z.2 z.1.1 z.1.2.1 z.1.2.2] ≤
       multiByteForgeAdvantage ⟨fun pks proofs => read <$> main pks proofs⟩ := by
-  let : MeasurableSpace (Fin n → Scalar) := ⊤
   unfold multiByteForgeAdvantage
-  rw [prEvent_bind_of_discrete, prEvent_bind_of_discrete]
-  refine MeasureTheory.lintegral_mono fun a => ?_
-  rw [← map_multiByteRunAt_read, Functor.map_map]
-  exact prEvent_mono _ _ _ fun z hw => hW hw
+  exact prEvent_bind_le_of_map_eq _ (map_multiByteRunAt_read main read) fun _ _ hw => hW hw
 
 /-- The runs of the forger that reads its output end in the states of the runs of `main`. -/
 theorem multiByteHashCallBound_read_iff (q qK : ℕ) :
     MultiByteHashCallBound ⟨fun pks proofs => read <$> main pks proofs⟩ q qK ↔
       ∀ a, ∀ z ∈ support (multiByteRunAt main read a), z.2.msg.calls ≤ q ∧ z.2.key.calls ≤ qK := by
-  refine forall_congr' fun a => ?_
-  rw [← map_multiByteRunAt_read, support_map, Set.forall_mem_image]
+  exact forall_congr' fun a =>
+    forall_mem_support_iff_of_map_eq (map_multiByteRunAt_read main read a) _
 
 end Read
 

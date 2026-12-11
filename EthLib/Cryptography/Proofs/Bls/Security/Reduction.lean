@@ -520,6 +520,25 @@ theorem run_simulateQ_bind_evalDistEq {ι σ α β : Type} {spec : OracleSpec ι
   rw [simulateQ_bind, simulateQ_bind, StateT.run_bind, StateT.run_bind]
   exact EvalDistEq.bind_right _ fun p => h p.1 p.2
 
+/-- Runs related by a map of outputs: an event that implies another on the mapped output is rarer.
+
+The runs `A k` and `B k` follow a common draw `k`, and `f` maps each output of `A k` to `B k`. -/
+theorem prEvent_bind_le_of_map_eq {K X Y : Type} (draw : ProbComp K) {A : K → ProbComp X}
+    {B : K → ProbComp Y} {f : X → Y} (hf : ∀ k, f <$> A k = B k) {W : K → X → Prop}
+    {V : K → Y → Prop} (hW : ∀ k x, W k x → V k (f x)) :
+    prEvent (draw >>= fun k => W k <$> A k) ≤ prEvent (draw >>= fun k => V k <$> B k) := by
+  let : MeasurableSpace K := ⊤
+  rw [prEvent_bind_of_discrete, prEvent_bind_of_discrete]
+  refine MeasureTheory.lintegral_mono fun k => ?_
+  rw [← hf k, Functor.map_map]
+  exact prEvent_mono _ _ _ fun x hx => hW k x hx
+
+/-- A property holds on every output of the mapped run exactly when it holds mapped on the run. -/
+theorem forall_mem_support_iff_of_map_eq {X Y : Type} {A : ProbComp X} {B : ProbComp Y}
+    {f : X → Y} (hf : f <$> A = B) (P : Y → Prop) :
+    (∀ y ∈ support B, P y) ↔ ∀ x ∈ support A, P (f x) := by
+  rw [← hf, support_map, Set.forall_mem_image]
+
 /-! ## Hash tables read as maps -/
 
 /-- The hash table read as a map from inputs to scalars, with its count of calls.

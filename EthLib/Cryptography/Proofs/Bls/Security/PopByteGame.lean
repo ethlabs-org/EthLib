@@ -275,13 +275,8 @@ theorem prEvent_runAt_le (W : G1Sub → List ByteArray → α → G2Sub → List
           runAt main read a)}[z.1 = true] ≤
       byteForgeAdvantage ⟨fun pk proof => read <$> main pk proof⟩ := by
   unfold byteForgeAdvantage byteExperiment byteExperimentAt
-  rw [prEvent_bind_eq_lintegral_of_discrete, prEvent_bind_eq_lintegral_of_discrete]
-  apply MeasureTheory.lintegral_mono
-  intro a
-  dsimp only
-  rw [← map_runAt_read]
-  simp only [Functor.map_map]
-  exact prEvent_mono _ _ _ fun z hw => hW hw
+  simp only [map_bind, Functor.map_map]
+  exact prEvent_bind_le_of_map_eq _ (map_runAt_read main read) fun _ _ hw => hW hw
 
 /-- A game on the run ends in the same states as the byte game of the forger that reads. -/
 theorem snd_map_runAt (W : G1Sub → List ByteArray → α → G2Sub → List G2Sub → Bool) :

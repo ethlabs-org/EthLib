@@ -6490,6 +6490,16 @@ The guess draws the member uniformly, which needs `NeZero n`.
 With no honest member no forgery wins, so that premise only lets the bound name the guess.
 The key count `qK` includes the `n` hashes of the honest proofs and one hash per signer at verification.
 No theorem shows that the factor `n` is needed.
+The `n` honest keys are fixed from the start, and the game has no corruption oracle, so a member cannot become corrupted during the run.
+No theorem covers a member corrupted during the run.
+The bound is small if co-CDH is hard and the solver built from the guessing forger is efficient, which no theorem bounds, as for one member.
+The guess adds a uniform index, `n` uniform scalars and `n` key hashes for the other honest proofs, all efficient.
+The one-member premises carry over: at most `q >= 1` message and `qK` key hash calls with `qK` at most `r`.
+The premise that every signer carries a proof of possession asks for the proof of the BLS draft, §3.3.2.
+That proof is the secret key times the hash of the key under a key tag of its own.
+The specification's deposit check, which it calls a proof of possession, gives something else.
+For a new key, `apply_deposit` of Phase 0 accepts a signature under the message hash on the signing root of the deposit message, which holds the key.
+So every registered key passed that check, but none carries the draft's proof, and neither theorem takes the deposit check in its place.
 Updates signed by corrupted members alone are still accepted, so the safety of headers also needs an honest supermajority of the committee.
 The reduction loses a factor `q`, the number of all message hash calls, and no theorem bounds its running time.
 A deposit signature cannot simply count as a proof of possession here: it is a signature under the message hash, and Ristenpart and Yilek ([ePrint 2007/264](https://eprint.iacr.org/2007/264)) show that such proofs fail when the honest key signs chosen messages.
