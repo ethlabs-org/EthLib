@@ -55,6 +55,10 @@ directories = ["tests/consensus/pq"]
 commit = "4f23e3e64ac8de2f2222257263b59bb4205b8315"
 directories = ["tests/consensus/pq"]
 
+[repositories."ethlabs-org/consensus-specs (PQ block attestations within the slashings budget)"]
+commit = "fcf6be6872e91266d3b3d73228f8ffb652668c17"
+directories = ["tests/consensus/pq"]
+
 [repositories."ethereum/beacon-APIs"]
 commit = "2178c8426a92d514d179a8c5ef7e00e948da3a50"
 directories = ["tests/consensus/beacon_api"]

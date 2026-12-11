@@ -6,6 +6,7 @@ import EthLib.Cryptography.Hash.Sha256
 import EthLib.Cryptography.Kzg.Polynomials
 import EthLib.Cryptography.Kzg.TrustedSetup
 import EthLib.Consensus.ForkChoice.Handlers
+import EthLib.Consensus.HonestProposer
 import EthLib.Consensus.Gossip.ProposerPreferences
 import EthLib.Consensus.Transition.Basic
 import EthLib.Consensus.Transition.Payload
@@ -367,6 +368,72 @@ def pqReftests (root : System.FilePath) : IO Tally := do
         tally := tally.add case.toString (after == expected)
   return tally
 
+/-- One call of the honest block attestation collector, at a preset and with signature checks.
+
+The singles are a list of fixed-size containers, so their encodings follow each other.
+
+The call agrees when it gives the bytes of the expected attestations. -/
+def blockAttestationsAgree (preset : Consensus.Preset) (checks : Consensus.SignatureChecks)
+    (pre singles slashings expected : ByteArray) : Bool := Id.run do
+  let .ok (state : Consensus.BeaconState preset .pq) :=
+    Serialization.Ssz.SszType.deserialize _ pre | return false
+  let .ok (singles : Serialization.Ssz.ProgressiveList Consensus.SingleAttestationPq) :=
+    Serialization.Ssz.SszType.deserialize _ singles | return false
+  let .ok (slashings :
+      Serialization.Ssz.ProgressiveList (Consensus.AttesterSlashing preset .pq)) :=
+    Serialization.Ssz.SszType.deserialize _ slashings | return false
+  match Consensus.computeBlockAttestations pqTestConfig checks state singles.data.toList
+      slashings.data.toList with
+  | .error _ => return false
+  | .ok attestations =>
+    let out : Serialization.Ssz.ProgressiveList (Consensus.Attestation preset .pq) :=
+      ⟨attestations⟩
+    match Serialization.Ssz.SszType.serialize out with
+    | .ok bytes => return bytes == expected
+    | .error _ => return false
+
+/-- The honest block attestation collector, on the calls of the unit tests of pq-orbit fcf6be687.
+
+Each case holds the state, the single attestations and the attester slashings of the block.
+
+It also holds the attestations that `compute_block_attestations` returns for them.
+
+`data.yaml` gives the two limits of the call, and whether the test lowered them.
+
+A case with lowered limits runs at the minimal preset with those two values.
+
+A case of a test without signature checks runs with checks that accept every signature. -/
+def pqBlockAttestations (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  let dir := root / "tests/consensus/pq/minimal/pq/validator/block_attestations"
+  for case in ← caseDirs dir do
+    let yaml ← IO.FS.readFile (case / "data.yaml")
+    let pre ← snappyFile (case / "pre.ssz_snappy")
+    let singles ← snappyFile (case / "single_attestations.ssz_snappy")
+    let slashings ← snappyFile (case / "attester_slashings.ssz_snappy")
+    let expected ← snappyFile (case / "attestations.ssz_snappy")
+    let ok := Id.run do
+      let some pre := pre | return false
+      let some singles := singles | return false
+      let some slashings := slashings | return false
+      let some expected := expected | return false
+      let some signatures :=
+        (field yaml "max_attestation_signatures_per_block").bind (·.toNat?) | return false
+      let some attestations := (field yaml "max_attestations_pq").bind (·.toNat?) | return false
+      let some lowered := field yaml "limits_lowered" | return false
+      let some xmss := field yaml "xmss_active" | return false
+      -- The limits of the minimal preset, unless the test lowered them for this call.
+      let preset : Consensus.Preset := if lowered == "true" then
+        { Consensus.Preset.minimal with
+          MAX_ATTESTATION_SIGNATURES_PER_BLOCK := signatures.toUInt64
+          MAX_ATTESTATIONS_PQ := attestations.toUInt64 }
+        else Consensus.Preset.minimal
+      let checks := if xmss == "true" then Consensus.SignatureChecks.bls
+        else Consensus.SignatureChecks.acceptAll
+      return blockAttestationsAgree preset checks pre singles slashings expected
+    tally := tally.add case.toString ok
+  return tally
+
 /-- The leanXMSS check of the `proposer_preferences` gossip topic.
 
 The signing root reads the fork version of the proposal epoch from the schedule, so the cases run
@@ -446,4 +513,5 @@ public def main (args : List String) : IO UInt32 := do
   let i ← KnownAnswers.report "pq-withdrawals" (KnownAnswers.pqWithdrawals root)
   let j ← KnownAnswers.report "pq-reftests" (KnownAnswers.pqReftests root)
   let k ← KnownAnswers.report "pq-merge" (KnownAnswers.pqMerge root)
-  return if a && b && c && d && e && f && g && h && i && j && k then 0 else 1
+  let l ← KnownAnswers.report "pq-block-attestations" (KnownAnswers.pqBlockAttestations root)
+  return if a && b && c && d && e && f && g && h && i && j && k && l then 0 else 1

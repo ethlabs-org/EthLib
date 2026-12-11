@@ -57,7 +57,7 @@ imports = ["eth_consensus_specs"]
 computes = "the PQ Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest on test functions that EthLib wrote, with XMSS in py-lean-pq"
 version = "ethlabs-org/consensus-specs pq-fast/gloas-min-ring bc90a2e25, py-lean-pq 0.23.0b3, with the libraries of its uv.lock"
 source = "tests/consensus/pq/README.md"
-imports = ["eth_consensus_specs"]
+imports = ["eth_consensus_specs", "pytest", "snappy"]
 
 [generators."pq pyspec reftests"]
 computes = "the PQ Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest with --reftests on its own PQ tests, with XMSS in py-lean-pq"
@@ -320,7 +320,7 @@ cases = ["minimal/**"]
 generator = "pyspec v1.7.0-beta.5, EthLib scenarios"
 
 [[directories."tests/consensus/pq"]]
-cases = ["general/**", "minimal/pq/epoch_processing/attesting_set_update/*/*.ssz", "minimal/pq/epoch_processing/attesting_set_update/*/config.yaml", "minimal/pq/fork/merge_consolidation_registrations/**", "minimal/pq/operations/withdrawals/builder_*/**", "minimal/pq/signatures/**"]
+cases = ["general/**", "minimal/pq/epoch_processing/attesting_set_update/*/*.ssz", "minimal/pq/epoch_processing/attesting_set_update/*/config.yaml", "minimal/pq/fork/merge_consolidation_registrations/**", "minimal/pq/operations/withdrawals/builder_*/**", "minimal/pq/signatures/**", "minimal/pq/validator/**"]
 generator = "pq pyspec, EthLib scenarios"
 
 [[directories."tests/consensus/pq"]]

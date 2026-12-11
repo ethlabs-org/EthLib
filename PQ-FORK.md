@@ -3789,6 +3789,9 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   `slashingSignatureCount_le_of_computeBlockAttestations`: a successful run has `c ≤ cap`.
 - **Readers:** `exists_honestBlock_gathersVotesPq` (`LivenessBlock`) keeps its statement; its proof passes no slashing, so `slashingsFit` is `0 ≤ cap` there.
   `processAttestation_collectedGroup` and `CollectedGroup.reads` keep `few : members.length ≤ cap`, which the budget still gives.
+- **Control:** the known answers `minimal/pq/validator/block_attestations` are the calls of the specification's own unit tests at `fcf6be687`, run by `lake exe known-answers` as `pq-block-attestations`.
+  In `leave_room_for_attester_slashing_0`, 1,024 includable single attestations and one slashing of 2 signatures give attestations of 126 signatures on the minimal preset, not 128.
+  A collector that ignores the slashings disagrees on that case and on no other.
 - **Review:** the cross-family review is pending.
 
 ## The column builder bounds its rows from Gloas
