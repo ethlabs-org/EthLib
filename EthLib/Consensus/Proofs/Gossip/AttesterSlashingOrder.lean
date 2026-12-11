@@ -77,8 +77,9 @@ def validateAttesterSlashingCheapFirst (config : Config) (checks : SignatureChec
   -- REJECT unless the two data are slashable together: a double vote or a surround vote.
   (rejectUnless (isSlashableAttestationData slashing.attestation1.data
     slashing.attestation2.data) "attestation data is not slashable").andThenM fun _ => do
-  -- The checks that follow read the state after the head, which PQ `get_head_state` at spec
-  -- a5e2fd145 reads through the lazy checkpoint read.
+  -- The checks that follow read the state after the head, through PQ `get_head_state`.
+  --
+  -- At spec a5e2fd145 that function reads through the lazy checkpoint read.
   let state ← store.getHeadState config
   -- REJECT unless every index of each attestation names a validator of that state.
   (rejectUnless (indicesInRange state slashing.attestation1)

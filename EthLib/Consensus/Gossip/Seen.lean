@@ -178,11 +178,13 @@ def headState : Except ForkChoiceError (BeaconState preset fork) := do
   -- The state that the store holds for the root of the head.
   store.blockState (← store.getHead config).root
 
-/-- From PQ: the head state that the block and slashing gossip checks start from, as
-`get_head_state` at spec [a5e2fd145] reads it.
+/-- From PQ, the head state that the block and slashing gossip checks start from.
 
-Before the first PQ block is the head, the head state is read at the upgrade epoch through
-`getCheckpointState`.
+It is `get_head_state` at spec [a5e2fd145].
+
+Before the first PQ block is the head, the head state is read at the upgrade epoch.
+
+That read goes through `getCheckpointState`.
 
 The PQ signatures and fork domains then verify against an upgraded state.
 

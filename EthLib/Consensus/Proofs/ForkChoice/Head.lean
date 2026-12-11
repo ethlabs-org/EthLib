@@ -279,14 +279,14 @@ theorem getCheckpointState_of_lt_pq {checkpoint : Checkpoint} (before : fork < .
     store.getCheckpointState config checkpoint = store.checkpointState checkpoint := by
   have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
   unfold getCheckpointState
-  exact if_neg fun both => notPq both.1
+  exact ite_eq_right fun both => notPq both.1
 
 /-- From PQ a checkpoint at or after the upgrade epoch reads as the plain one. -/
 theorem getCheckpointState_of_ge {checkpoint : Checkpoint}
     (ge : ¬ checkpoint.epoch < config.PQ_FORK_EPOCH) :
     store.getCheckpointState config checkpoint = store.checkpointState checkpoint := by
   unfold getCheckpointState
-  exact if_neg fun both => ge both.2
+  exact ite_eq_right fun both => ge both.2
 
 /-- The tally of the justified state, when the lazy read holds that state. -/
 theorem justifiedTally_of_state {state : BeaconState preset fork}

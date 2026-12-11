@@ -156,7 +156,7 @@ def CallObligations [DecidablePred (· ∈ J)] (margin limit : ℕ) (u : Validat
     ((e.world n).state u).getCurrentSlot config = .ok slot →
     ((e.world n).state u).SelectsStart config (optimistic n) after fcr.confirmedRoot head.root slot
       start →
-    ((e.world n).state u).getCheckpointState config after.currentEpochObservedJustifiedCheckpoint =
+    ((e.world n).state u).checkpointState after.currentEpochObservedJustifiedCheckpoint =
       .ok source →
     ((e.world n).state u).getAncestorRoots head.root start =
       .ok (chain ++ after.confirmedRoot :: later) →
@@ -700,6 +700,33 @@ theorem call_observed_origin (ctx : CallsCtx (e := e) anchor u events firstSlot 
         simp only [epochNat] at this ⊢
         rw [slotEq, succ]
         exact this
+
+/-- A call reads the state of its observed checkpoint lazily as the caller holds it.
+
+This needs, from PQ, the anchor state at the upgrade epoch or later.
+
+The observed checkpoint is the anchor's or a caller's unrealized justified one, never older. -/
+theorem call_observed_getCheckpointState
+    (ctx : CallsCtx (e := e) anchor u events firstSlot limit)
+    {i n : ℕ} {fcr after : FastConfirmationStore}
+    (calls : CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) i n fcr after)
+    (anchorUpgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ getCurrentEpoch anchorState) :
+    ((e.world n).state u).getCheckpointState config after.currentEpochObservedJustifiedCheckpoint =
+      ((e.world n).state u).checkpointState after.currentEpochObservedJustifiedCheckpoint := by
+  by_cases pq : Fork.pq ≤ fork
+  swap
+  · exact Store.getCheckpointState_of_lt_pq (Nat.lt_of_not_le pq)
+  have atLeast :
+      getCurrentEpoch anchorState ≤ after.currentEpochObservedJustifiedCheckpoint.epoch := by
+    rcases call_observed_origin ctx calls with
+      anchorCase | ⟨-, m, -, -, -, -, -, -, -, -, -, -, same⟩
+    · obtain ⟨anchorRoot, -, -, -, -, finalizedEq, -, -⟩ := getForkchoiceStore_anchor ctx.anchored
+      rw [anchorCase, finalizedEq]
+      exact UInt64.le_refl _
+    · rw [same]
+      exact (ctx.forward m).reachable.unrealizedJustified_epoch_ge_anchor
+  exact Store.getCheckpointState_of_ge fun lt =>
+    absurd (UInt64.le_trans (anchorUpgraded pq) atLeast) (UInt64.not_le.mpr lt)
 
 /-- An up-to-date honest receiver's justified epoch is at least a call's observed epoch.
 

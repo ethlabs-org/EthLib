@@ -317,7 +317,10 @@ theorem isAncestor_getHead_of_duty_support
     intro v member
     obtain ⟨inside, honest, dutied⟩ := Finset.mem_filter.mp member
     exact supported v inside honest dutied
-  apply isAncestor_getHead_of_majority_withBoost lower before stateOk tree viable scoreOk
+  -- Before PQ the lazy read of the justified state is the held one.
+  have held := (Store.getCheckpointState_of_lt_pq (Nat.lt_trans before (by decide))).symm.trans
+    stateOk
+  apply isAncestor_getHead_of_majority_withBoost lower before held tree viable scoreOk
     ?_ headOk
   -- Before Gloas, so before PQ, the voters of fork choice are the validators that count.
   rw [← forkVoters_of_lt (Nat.lt_trans before (by decide)) state, total]

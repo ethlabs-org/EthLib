@@ -382,8 +382,9 @@ theorem validateBeaconBlock_reject_of_onBlock_of_lt_gloas (before : fork < .glam
   --
   -- It may then hold other validators or fork versions.
   --
-  -- Before Gloas the fork is before PQ, so the lazy head read is the plain one, and the state
-  -- it gives is one the store keeps.
+  -- Before Gloas the fork is before PQ, so the lazy head read is the plain one.
+  --
+  -- The state it gives is one the store keeps.
   rcases head : store.getHeadState config with _ | state
   · simp only [head] at rejected
     repeat' split at rejected

@@ -663,12 +663,34 @@ private theorem Store.Reachable.tracked
     obtain ⟨_, rfl⟩ := Store.onExecutionPayloadEnvelope_changes accepted
     exact ih.of_eq rfl rfl rfl rfl rfl rfl
 
-
 /-- A reachable store's justified checkpoint is at the anchor state's epoch or later. -/
 theorem Store.Reachable.justified_epoch_ge_anchor
     (reachable : Store.Reachable config anchorState anchorBlock store) :
     getCurrentEpoch anchorState ≤ store.justifiedCheckpoint.epoch := by
   exact reachable.tracked.justified.epoch_le
+
+/-- A reachable store's unrealized justified checkpoint is at the anchor state's epoch or later. -/
+theorem Store.Reachable.unrealizedJustified_epoch_ge_anchor
+    (reachable : Store.Reachable config anchorState anchorBlock store) :
+    getCurrentEpoch anchorState ≤ store.unrealizedJustifiedCheckpoint.epoch := by
+  exact reachable.tracked.unrealizedJustified.epoch_le
+
+/-- A reachable store reads its justified state lazily as it holds it, from an upgraded anchor.
+
+From PQ the anchor state must be at the upgrade epoch or later.
+
+A state reached from genesis is, by `Run.pqForkEpoch_le`. -/
+theorem Store.Reachable.getCheckpointState_justified
+    (reachable : Store.Reachable config anchorState anchorBlock store)
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ getCurrentEpoch anchorState) :
+    store.getCheckpointState config store.justifiedCheckpoint =
+      store.checkpointState store.justifiedCheckpoint := by
+  by_cases pq : Fork.pq ≤ fork
+  · -- The justified checkpoint is no earlier than the anchor, which is no earlier than the upgrade.
+    exact Store.getCheckpointState_of_ge fun lt => absurd
+      (UInt64.le_trans (upgraded pq) reachable.justified_epoch_ge_anchor) (UInt64.not_le.mpr lt)
+  · exact Store.getCheckpointState_of_lt_pq (Nat.lt_of_not_le pq)
+
 /-- In a reachable store, each unrealized justification comes from the state of its own block.
 
 It is the current justified checkpoint of that state after justification.
@@ -939,8 +961,7 @@ theorem Store.ForwardReachable.registriesWithinLimit_of_room {config : Config}
     (inHorizon : epoch ≤ horizon) (room : AnchorRegistryRoom preset anchorState horizon) :
     HeldRegistriesWithinLimit store ∧
     ∀ state : BeaconState preset fork,
-      store.checkpointState store.justifiedCheckpoint = .ok state →
-        state.RegistryWithinLimit := by
+      store.checkpointState store.justifiedCheckpoint = .ok state → state.RegistryWithinLimit := by
   -- The store's clock reads a slot, so slots have a positive duration.
   have slots : 0 < config.SLOT_DURATION_MS := by
     unfold Store.getCurrentStoreEpoch at epochOk

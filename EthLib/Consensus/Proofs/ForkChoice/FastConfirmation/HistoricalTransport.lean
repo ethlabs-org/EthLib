@@ -2003,6 +2003,10 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
     (honest : u ∈ J) (time : (e.world n).time ≤ last)
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     (absent : AnchorParentAbsent (e := e) last)
+    -- From PQ the anchor state is at the upgrade epoch or later.
+    --
+    -- Then the justified state reads lazily as the store holds it.
+    (anchorUpgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ getCurrentEpoch anchorState)
     {head : ForkChoiceNode} {state : BeaconState preset fork}
     {current first finish shortLast : Slot} {epoch : Epoch}
     {members participants : Std.TreeSet ValidatorIndex} {nodes : List ForkChoiceNode}
@@ -2128,6 +2132,10 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
     dsimp only [store] at transported supportTransport parentTransport windowBound ⊢
     omega
   have lower := reached.reachable.parentsBelow anchorSlot (absent u honest n time)
+  -- The rule reads the justified state lazily, which gives the held state.
+  have lazyRead : ((e.world n).state u).getCheckpointState config
+      ((e.world n).state u).justifiedCheckpoint = .ok state :=
+    (reached.reachable.getCheckpointState_justified anchorUpgraded).trans stateRead
   have shortBefore := reached.previousBlockSlot_le_previousCurrentSlot anchorSlot
     found slotRead shortLastOk lastOk
   have boostBound : store.boostScore config ≤ score.toNat := by
@@ -2135,7 +2143,7 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
     simp only [Store.boostScore]
     split
     · exact Nat.zero_le _
-    · simp [Store.getProposerScore, stateRead, scoreOk, bind, Except.bind]
+    · simp [Store.getProposerScore, lazyRead, scoreOk, bind, Except.bind]
   by_cases gloas : .glamsterdam ≤ fork
   · -- From Gloas the head's walk passes the parent's pending node, where the path bound applies.
     have headDescends : store.isAncestor ⟨head.root, .pending⟩ ⟨block.parentRoot, .pending⟩ =
@@ -2213,7 +2221,7 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
     have cut := Store.getHeadFrom_of_visited (middle := ⟨block.parentRoot, .pending⟩) lower gloas
       parentBelowHead walk justifiedAbove
     exact Store.isAncestor_getHeadFrom_of_sibling_bound (start := ⟨block.parentRoot, .pending⟩)
-      lower gloas tree stateRead viable
+      lower gloas tree lazyRead viable
       justifiedAbove onPath noDecision
       (fun _ _ _ _ _ _ low isChild siblingIsChild path distinct =>
         ⟨fun _ => (bound _ _ _ low isChild siblingIsChild path distinct).1,
@@ -2482,9 +2490,7 @@ private theorem registry_of_justified_window {anchor : Store preset fork}
     ∀ v ∈ members, ∃ validator, validatorAt state v = .ok validator := by
   obtain ⟨base, start, baseFound, _, advanced⟩ :=
     e.checkpointStates_fixedChecks anchorStore anchored honest
-      (Store.checkpointState_ok_iff.mp (by
-        rw [← Store.getCheckpointState_of_lt_pq before]
-        exact cached))
+      (Store.checkpointState_ok_iff.mp cached)
   have held : ((e.world n).state u).blockState head.root = .ok base :=
     Store.blockState_ok_iff.mpr (same ▸ baseFound)
   intro v member
@@ -2524,9 +2530,7 @@ private theorem registry_of_genesis_window {anchor : Store preset fork}
   obtain ⟨epochEq, hashed⟩ := reached.reachable.finalized_eq_anchor_of_epoch_le atAnchor
   obtain ⟨base, target, baseFound, _, advanced⟩ :=
     e.checkpointStates_fixedChecks anchorStore anchored honest
-      (Store.checkpointState_ok_iff.mp (by
-        rw [← Store.getCheckpointState_of_lt_pq before]
-        exact cached))
+      (Store.checkpointState_ok_iff.mp cached)
   obtain ⟨block, found⟩ := reached.reachable.known_of_blockState baseFound
   have startOk : computeStartSlotAtEpoch preset
       ((e.world n).state u).finalizedCheckpoint.epoch = .ok 0 := by
@@ -2587,9 +2591,7 @@ private theorem registry_of_nongenesis_window {anchor : Store preset fork}
   obtain ⟨headBlock, headFound⟩ := reached.reachable.known_of_blockState headStateFound
   obtain ⟨base, target, baseFound, targetOk, advanced⟩ :=
     e.checkpointStates_fixedChecks anchorStore anchored honest
-      (Store.checkpointState_ok_iff.mp (by
-        rw [← Store.getCheckpointState_of_lt_pq before]
-        exact cached))
+      (Store.checkpointState_ok_iff.mp cached)
   obtain ⟨block, found⟩ := reached.reachable.known_of_blockState baseFound
   have ordered := reached.reachable.finalized_le_justified anchorInvariant
   obtain ⟨start, boundaryBlock, startOk, boundaryFound, _, _⟩ :=
@@ -2671,9 +2673,7 @@ private theorem registry_of_head_window {anchor : Store preset fork}
     (fun w member => (anchored w member) ▸ Store.ForwardReachableWith.anchor anchorStore)
     n u honest
   obtain ⟨base, _, baseFound, _, _⟩ := e.checkpointStates_fixedChecks anchorStore anchored honest
-    (Store.checkpointState_ok_iff.mp (by
-      rw [← Store.getCheckpointState_of_lt_pq before]
-      exact cached))
+    (Store.checkpointState_ok_iff.mp cached)
   obtain ⟨justified, justifiedFound⟩ := reached.reachable.known_of_blockState baseFound
   obtain ⟨headBlock, headFound, _⟩ := Store.slot_le_of_isAncestor justifiedFound
     (Store.isAncestor_getHead headRead)
@@ -2695,24 +2695,11 @@ public theorem Execution.notSlashed_checkpointState {anchor : Store preset fork}
       ((e.world n).state u).blockStates[root]? = some base →
       ∀ v ∈ J, (slashedFlagAt base v.toNat).getD false = false)
     {checkpoint : Checkpoint} {state : BeaconState preset fork}
-    (read : ((e.world n).state u).getCheckpointState config checkpoint = .ok state)
-    -- From PQ a checkpoint before the upgrade reads at the upgrade epoch.
-    --
-    -- No held state of the run bounds the slashed flags of the state that read gives.
-    (preAnchor : .pq ≤ fork → checkpoint.epoch < config.PQ_FORK_EPOCH →
-      ∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false) :
+    (read : ((e.world n).state u).checkpointState checkpoint = .ok state) :
     ∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false := by
-  by_cases remap : Fork.pq ≤ fork ∧ checkpoint.epoch < config.PQ_FORK_EPOCH
-  · exact preAnchor remap.1 remap.2
-  have plain : ((e.world n).state u).checkpointState checkpoint = .ok state := by
-    by_cases pq : Fork.pq ≤ fork
-    · rw [← Store.getCheckpointState_of_ge (fun lt => remap ⟨pq, lt⟩)]
-      exact read
-    · rw [← Store.getCheckpointState_of_lt_pq (Nat.lt_of_not_le pq)]
-      exact read
   obtain ⟨base, slot, stored, _, advanced⟩ :=
     e.checkpointStates_fixedChecks anchorStore anchored honest
-      (Store.checkpointState_ok_iff.mp plain)
+      (Store.checkpointState_ok_iff.mp read)
   intro v member
   exact (notSlashed_lookahead advanced v).mpr (flags checkpoint.root base stored v member)
 
@@ -2751,8 +2738,7 @@ It is an open assumption on the run: the voters read by `balancesOk` (HeadTotali
 total by the held sets in the registry and a cap on the effective balances (PQ-FORK). -/
 @[expose] public def CheckpointVoterTotalsRead (time : ℕ) : Prop :=
   ∀ w ∈ J, ∀ k (state : BeaconState preset fork), (e.world k).time ≤ time →
-    ((e.world k).state w).getCheckpointState config
-      ((e.world k).state w).justifiedCheckpoint = .ok state →
+    ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state →
     ((e.world k).state w).VoterTotalRead config state
 
 /-- A nonempty caller range supplies arithmetic for the receiver's full-window maximum.

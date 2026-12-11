@@ -314,8 +314,10 @@ def updateUnrealizedCheckpoints (justified finalized : Checkpoint) : Store prese
   if store.unrealizedFinalizedCheckpoint.epoch < finalized.epoch then
     { store with unrealizedFinalizedCheckpoint := finalized } else store
 
-/-- The store with the checkpoints that a block would reach at the end of its epoch. -/
-def computePulledUpTip (blockRoot : Root) (checks : SignatureChecks := .bls) :
+/-- The store with the checkpoints that a block would reach at the end of its epoch.
+
+It reads no signature: `_checks` keeps the signature of its callers, which pass their checks. -/
+def computePulledUpTip (blockRoot : Root) (_checks : SignatureChecks := .bls) :
     Except ForkChoiceError (Store preset fork) := do
   -- The state after the block runs the justification and finalization of an epoch.
   let state ← store.blockState blockRoot
@@ -339,8 +341,10 @@ A store of one fork holds no state of an earlier fork.
 
 A new slot drops the proposer boost.
 
-A new epoch makes the unrealized checkpoints those of the store, as `on_tick_per_slot` does. -/
-def onTickPerSlot (timeMs : UInt64) (checks : SignatureChecks := .bls) :
+A new epoch makes the unrealized checkpoints those of the store, as `on_tick_per_slot` does.
+
+It reads no signature: `_checks` keeps the signature of its callers, which pass their checks. -/
+def onTickPerSlot (timeMs : UInt64) (_checks : SignatureChecks := .bls) :
     Except ForkChoiceError (Store preset fork) := do
   -- The slot before the tick is read, then the time of the store moves.
   let previousSlot ← store.getCurrentSlot config

@@ -358,7 +358,10 @@ theorem getHead_eq_of_proposal (before : fork < .glamsterdam) {anchor : Store pr
     head = ⟨root, .pending⟩ := by
   obtain ⟨lower, boosted, leaf⟩ := boosted_leaf_of_proposal anchored anchorSlot start honest
     receiver proposal rooted nonzero dueOk duePositive inSlot early held headed later stays unknown
-  exact Store.getHead_eq_of_boost (lower := lower) before justifiedState tree viable boosted
+  -- Before PQ the lazy read of the justified state is the held one.
+  have held := (Store.getCheckpointState_of_lt_pq (Nat.lt_trans before (by decide))).symm.trans
+    justifiedState
+  exact Store.getHead_eq_of_boost (lower := lower) before held tree viable boosted
     nonzero proposerScore (light _) leaf found
 
 /-- From Gloas, a timely honest block heads an honest store that holds it before the deadline.

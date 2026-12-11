@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.VoteDelivery
 public import EthLib.Consensus.Proofs.ForkChoice.CheckpointAncestry
 import EthLib.Consensus.Proofs.ForkChoice.HonestVotes
 import EthLib.Consensus.Proofs.ForkChoice.CheckpointBlocks
+import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
 public import EthLib.Consensus.Proofs.ForkChoice.BlockRuns
 import EthLib.Consensus.Proofs.ForkChoice.HeadTotality
 import EthLib.Consensus.Proofs.ForkChoice.HonestEquivocators
@@ -693,6 +694,7 @@ private theorem justified_registry_within_limit {anchor : Store preset fork} {ti
       current_epoch_in_horizon anchored start slots anchorSlot inHorizon honest before
     exact (forward.registriesWithinLimit_of_room gloas sound (UInt64.le_of_eq anchorSlot) epochOk
       inside (room gloas)).2 state stateOk
+  · exact BeaconState.registryWithinLimit_of_lt (Nat.lt_of_not_le gloas) state
 
 /-- Restrict finalized-prefix compatibility to ordered events of one honest validator. -/
 private theorem finalized_prefix_of_chain {anchor : Store preset fork} {time : ℕ} {horizon : Epoch}
@@ -1020,6 +1022,10 @@ private theorem Execution.isAncestor_getHead_of_duty_epoch_core {Δ : ℕ} (sync
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
     (anchorBoundary : isStartSlotAtEpoch preset anchorBlock.slot = .ok true)
+    -- From PQ the anchor state is at the upgrade epoch or later.
+    --
+    -- Then the justified state reads lazily as the store holds it.
+    (anchorUpgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ getCurrentEpoch anchorState)
     (start : ∀ w ∈ J, e.start w = anchor) (started : e.startTime ≤ first)
     -- Finalized-prefix compatibility is assumed.
     (chain : ∀ w ∈ J, ∀ i k, i ≤ k → (e.world k).time ≤ time →
@@ -1119,7 +1125,8 @@ private theorem Execution.isAncestor_getHead_of_duty_epoch_core {Δ : ℕ} (sync
   apply Store.isAncestor_getHead_of_duty_support
     (fun v => ∃ slot committeeIndex, begin ≤ slot ∧ slot < next ∧
       assignment.committee v slot = some committeeIndex)
-    within lower stateOk tree (coverage.resolve_left covered) known ?_
+    within lower ((reached.getCheckpointState_justified anchorUpgraded).trans stateOk) tree
+    (coverage.resolve_left covered) known ?_
     (Store.block_ok_iff.mp parentOk) parentAbove read supported majority headOk
   -- A duty voter with stake supports the block, so its counted vote dates the block.
   intro _
@@ -1151,6 +1158,10 @@ theorem Execution.isAncestor_getHead_of_duty_epoch {Δ : ℕ} (sync : e.Synchron
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (sound : Invariant anchorState) (anchorSlot : anchorBlock.slot = anchorState.slot)
     (anchorBoundary : isStartSlotAtEpoch preset anchorBlock.slot = .ok true)
+    -- From PQ the anchor state is at the upgrade epoch or later.
+    --
+    -- Then the justified state reads lazily as the store holds it.
+    (anchorUpgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ getCurrentEpoch anchorState)
     (start : ∀ w ∈ J, e.start w = anchor) (started : e.startTime ≤ first)
     {horizon : Epoch}
     -- Finalized-prefix compatibility is assumed.
@@ -1225,7 +1236,7 @@ theorem Execution.isAncestor_getHead_of_duty_epoch {Δ : ℕ} (sync : e.Synchron
         ((e.world m).state v) [root] = some collision := by
   classical
   exact e.isAncestor_getHead_of_duty_epoch_core sync slots admitted fits prompt
-    anchored anchorSlot anchorBoundary start started
+    anchored anchorSlot anchorBoundary anchorUpgraded start started
     (finalized_prefix_of_chain anchored sound start slots anchorSlot chain inHorizon)
     nonzero anchorParent safe parentSafe receiver atTime upToDate known stateOk
     (justified_registry_within_limit anchored start sound slots anchorSlot inHorizon room receiver
@@ -1505,7 +1516,8 @@ theorem Execution.isAncestor_getHead_of_duty_epoch_or_accountable {Δ : ℕ} (sy
       anchorBoundary anchorNonzero anchorParent bounded early enough heldEnough with
     chain | evidence | collision
   · exact .inl (e.isAncestor_getHead_of_duty_epoch_core sync slots admitted fits prompt
-      anchored anchorSlot anchorBoundary start started chain nonzero anchorParent safe parentSafe
+      anchored anchorSlot anchorBoundary (pre.pqForkEpoch_le genesis) start started chain nonzero
+      anchorParent safe parentSafe
       receiver atTime upToDate known stateOk
       (justified_registry_within_limit anchored start sound slots anchorSlot inHorizon room
         receiver (by omega) stateOk)

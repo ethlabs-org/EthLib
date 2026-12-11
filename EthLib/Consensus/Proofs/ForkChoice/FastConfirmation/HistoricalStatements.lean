@@ -317,8 +317,7 @@ def ActiveStakeAtMost (cap : Nat) (state : BeaconState preset fork) : Prop :=
 /-- Every honest checkpoint state read before the deadline has active stake at most the cap. -/
 def CheckpointStakeCeiling (cap last : Nat) : Prop :=
   ∀ w ∈ J, ∀ k checkpoint state, (e.world k).time ≤ last →
-    ((e.world k).state w).checkpointState checkpoint = .ok state →
-    ActiveStakeAtMost cap state
+    ((e.world k).state w).checkpointState checkpoint = .ok state → ActiveStakeAtMost cap state
 
 /-! ## From Gloas: honest registries stay within the limit -/
 
@@ -364,9 +363,8 @@ theorem Execution.honestRegistries_of_room (slots : 0 < config.SLOT_DURATION_MS)
   have epochOk : ((e.world k).state w).getCurrentStoreEpoch config =
       .ok (computeEpochAtSlot preset current) := by
     simp [Store.getCurrentStoreEpoch, currentOk, bind, Except.bind, pure, Except.pure]
-  have inHorizon : computeEpochAtSlot preset current ≤ horizon :=
-    bounded w member k _ time epochOk
-  exact forward.registriesWithinLimit_of_room gloas sound anchorSlot epochOk inHorizon room
+  exact forward.registriesWithinLimit_of_room gloas sound anchorSlot epochOk
+    (bounded w member k _ time epochOk) room
 
 variable [DecidablePred (· ∈ J)]
 
