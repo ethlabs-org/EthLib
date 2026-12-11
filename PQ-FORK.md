@@ -2621,6 +2621,28 @@ The replacement for the FAR-activation suffix is recorded under "Fast confirmati
 - `processEpoch_trace`, `processEpoch_cut`, `processEpoch_eq_run` and `action_cases` keep their statements.
 - Ruled at r475 ([#13/7551487155](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7551487155)), in the form [#13/7551433038](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7551433038).
 
+## Ring: K0 reads a ghost legacy set
+
+`PqRing.Keys` restates K0 over a ghost set of legacy validators (r1097, r1105; #14/7608496611 option (b)).
+Cross-family review pending.
+
+- **Why.** The key-model lane moved `keyOf` to the record keys (r1095, r1096), so every validator of the registry has a key.
+  The old K0 quantified over the validators without one, so it said nothing.
+  The spec exits every validator that did not register at the upgrade, and gives it a key derived from its BLS key ([pq/fork.md introduction at 1747ff569](https://github.com/ethlabs-org/consensus-specs/blob/1747ff569/specs/_features/pq/fork.md#introduction)), and from PQ it exits the validator of a legacy deposit at once (beacon-chain.md `apply_pending_deposit`).
+  The record holds the derived key in place of the BLS key, so the state does not tell those validators apart, and the steps carry them as a ghost set.
+- **K0, before:** `Exited F s := ∀ i v, s.validators[i]? = some v → keyOf s i = none → v.exitEpoch ≤ cur ∧ (v.activationEpoch = FAR ∨ v.exitEpoch < v.activationEpoch ∨ v.exitEpoch ≤ F)`.
+  `registered_of_active` and `KChain.registered_of_active`: under `Exited F`, a validator active at `e ≥ F` has a key.
+- **K0, after:** `LegacyExited L F s := ∀ i, L i → i < |s.validators| ∧ ∀ v, s.validators[i]? = some v → v.exitEpoch ≤ cur ∧ (v.activationEpoch = FAR ∨ v.exitEpoch < v.activationEpoch ∨ v.exitEpoch ≤ F)`.
+  `legacy_not_active` and `KChain.legacy_not_active (segment : KChain r s L₀ L) (exited : LegacyExited L₀ F r) (legacy : L i) (found) (active : isActiveValidator v e) (late : F ≤ e) : False`: every legacy validator has exited.
+  A legacy index is in the registry, so a later deposit never lands on one.
+- **Stamped steps (public statement change).** `KStep before after` becomes `KStep before after L L'` and `KChain x s` becomes `KChain x s L L'`.
+  `KStep` drops `exited : ∀ F, Exited F before → Exited F after` and gains `legacyGrows : L ⊆ L'`, `legacyFresh : L' i → ¬ L i → |before.validators| ≤ i` and `exited : ∀ F, LegacyExited L F before → LegacyExited L' F after`.
+  `KStep.refl`, `.trans`, `KChain.keeps`, `.append` and `.registrationsKept` take the sets; `KStep.of_frame` and `.of_processRegistryUpdates` keep the set (`L' = L`).
+  `KStep.of_addValidatorPq` keeps it too on this preview, which still models the ff6b25d3e deposit; with the deposit's port to 1747ff569 in cut 3c it becomes `L' = L ∪ {n | is_legacy_pubkey deposit.pubkey}`.
+  New: `EpochsMoved.exited`, an exit or an activation keeps the K0 clause of one validator.
+- **Still to do.** The base at the upgrade, `upgradeToPqRing_exited` and `upgrade_legacy_not_active` with `L₀` the indices the merged Heze state does not register, moves to `PqRing.Upgrade` once it builds on the key-model head; no caller premise is expected there.
+  The readers of `KChain` in `PqRing.Upgrade` and `PqRing.AccountableSafety` take the sets then; A3's key conjunct reads K0 as "a common signer is not legacy", and that statement change comes to #14 first.
+
 ## Ring: accountable safety counts the core only
 
 `PqRing.AccountableSafety` restates its vote certificate over the core of a ring epoch (r1008, r1019, r1019a; spec [613c2731b]).

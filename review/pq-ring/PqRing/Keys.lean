@@ -17,10 +17,18 @@ registers its new validator unless its key is registered already, and every new 
 unregistered is exited at once (EIP-8530). Late registration is removed (:1928), so is the
 finality gate, and no PQ step removes a registration (:1411, :1440).
 
-The statements, over `KChain r s`, a PQ segment of stamped steps from the upgrade output `r`:
-- **K0** `KChain.registered_of_active`: a validator active at an epoch `e ≥ F`, the upgrade epoch,
-  is registered. The invariant is `Exited F`: an unregistered validator has exited by the current
-  epoch, and either was never activated, activates only after its exit, or exited by `F`.
+The statements, over `KChain r s L₀ L`, a PQ segment of stamped steps from the upgrade output `r`:
+- **K0** `KChain.legacy_not_active`: no legacy validator is active from the upgrade epoch `F` on.
+
+  That is r1097 and r1105; the legacy set `L` holds the validators with keys derived from BLS keys.
+
+  The record does not tell them apart, so `L` is a ghost set that the steps carry.
+
+  It starts as `L₀`, the validators the upgrade does not register; a legacy deposit adds one.
+
+  The invariant is `LegacyExited L F`: every validator of `L` has exited by the current epoch.
+
+  It also was never activated, activates only after its exit, or exited by `F`.
 - **K2** `addValidatorPq_new` and `KChain.depositKey_kept`: a validator created at PQ either holds
   the key its deposit registered, in the one registration that names its index, or is
   unregistered and exited; later steps keep both. It needs only that no registration names the
@@ -31,10 +39,14 @@ The statements, over `KChain r s`, a PQ segment of stamped steps from the upgrad
 - **Proposers are covered by composition, not by a ring corollary proved here.** A drawn proposer
   is in the draw's candidate list (EthLib `mem_of_computeProposerIndices`, Proofs/Proposers.lean:
   36–48). The ring's `getBeaconProposerIndices` lists only validators active at the epoch and not
-  slashed (Model.lean:692–698). K0 on the stamped segment then makes a proposer drawn for an epoch
-  from `F` on registered. This gives neither a full-run nor a cross-branch result.
-- **K1** for the upgrade cohort is in `PqRing.Upgrade`, with the base of `Exited` and `InRange`
-  and the headlines from the upgrade (`upgrade_registered_of_active`, `upgrade_depositKey`).
+  slashed (Model.lean:692–698).
+
+  K0 on the stamped segment then puts a proposer drawn for an epoch from `F` outside the legacy set.
+
+  This gives neither a full-run nor a cross-branch result.
+- **K1** for the upgrade cohort is in `PqRing.Upgrade`, with the base of `LegacyExited` and
+  `InRange` and the headlines from the upgrade (`upgrade_registered_of_active`,
+  `upgrade_depositKey`).
 
 `KStep` is an abstract stamped step: the fields are the laws a PQ step keeps. `KChain` is a
 sequence of them, not a lift over EthLib's `Run`, which has no ring steps. Its instances are
@@ -71,14 +83,24 @@ def eligibilityOf (state : BeaconState preset .pq) (index : ValidatorIndex) : Ep
 def isRegistered (state : BeaconState preset .pq) (index : ValidatorIndex) : Bool :=
   ((regsOf state).map (·.validatorIndex)).contains index
 
-/-- The K0 invariant: every unregistered validator has exited by the current epoch, and was never
-activated, activates only after its exit, or exited by `F`. -/
-def Exited (F : Epoch) (state : BeaconState preset .pq) : Prop :=
-  ∀ (i : ValidatorIndex) (v : Validator), state.validators.data[i.toNat]? = some v →
-    keyOf state i = none →
-    v.exitEpoch.toNat ≤ (getCurrentEpoch state).toNat ∧
-      (v.activationEpoch = FAR_FUTURE_EPOCH ∨ v.exitEpoch.toNat < v.activationEpoch.toNat ∨
-        v.exitEpoch.toNat ≤ F.toNat)
+/-- The K0 invariant over a ghost set `L` of legacy validators (r1097, r1105).
+
+A legacy validator holds keys derived from its BLS key.
+
+Every index of `L` is in the registry, and its validator has exited by the current epoch.
+
+It also was never activated, activates only after its exit, or exited by `F`.
+
+The record holds the derived key in place of the BLS key.
+
+So the state does not tell a legacy validator from a registered one, and the steps carry `L`. -/
+def LegacyExited (L : ValidatorIndex → Prop) (F : Epoch) (state : BeaconState preset .pq) :
+    Prop :=
+  ∀ i : ValidatorIndex, L i → i.toNat < state.validators.data.size ∧
+    ∀ v : Validator, state.validators.data[i.toNat]? = some v →
+      v.exitEpoch.toNat ≤ (getCurrentEpoch state).toNat ∧
+        (v.activationEpoch = FAR_FUTURE_EPOCH ∨ v.exitEpoch.toNat < v.activationEpoch.toNat ∨
+          v.exitEpoch.toNat ≤ F.toNat)
 
 /-- `keyOf` finds a key exactly for a validator of the registry. -/
 theorem keyOf_isSome_iff {s : BeaconState preset .pq} {i : ValidatorIndex} :
@@ -93,84 +115,100 @@ theorem keyOf_isSome_iff {s : BeaconState preset .pq} {i : ValidatorIndex} :
     rw [Array.getElem?_eq_getElem inside]
     rfl
 
-/-- **K0 at one state.** Under `Exited F`, a validator active at an epoch `e ≥ F` is
-registered. -/
-theorem registered_of_active {F e : Epoch} {s : BeaconState preset .pq} (exited : Exited F s)
-    {i : ValidatorIndex} {v : Validator} (found : s.validators.data[i.toNat]? = some v)
-    (active : isActiveValidator v e = true) (late : F.toNat ≤ e.toNat) : (keyOf s i).isSome := by
-  cases absent : keyOf s i with
-  | some k => rfl
-  | none =>
-    exfalso
-    obtain ⟨-, never | after | early⟩ := exited i v found absent
-    all_goals
-      unfold isActiveValidator at active
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at active
-      obtain ⟨activated, before⟩ := active
-      have a := UInt64.le_iff_toNat_le.mp activated
-      have b := UInt64.lt_iff_toNat_lt.mp before
-    · have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-      rw [never, far] at a
-      have := v.exitEpoch.toNat_lt
-      omega
-    · omega
-    · omega
+/-- **K0 at one state.** Under `LegacyExited L F`, no validator of `L` is active from `F` on. -/
+theorem legacy_not_active {L : ValidatorIndex → Prop} {F e : Epoch} {s : BeaconState preset .pq}
+    (exited : LegacyExited L F s) {i : ValidatorIndex} (legacy : L i) {v : Validator}
+    (found : s.validators.data[i.toNat]? = some v) (active : isActiveValidator v e = true)
+    (late : F.toNat ≤ e.toNat) : False := by
+  obtain ⟨-, never | after | early⟩ := (exited i legacy).2 v found
+  all_goals
+    unfold isActiveValidator at active
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at active
+    obtain ⟨activated, before⟩ := active
+    have a := UInt64.le_iff_toNat_le.mp activated
+    have b := UInt64.lt_iff_toNat_lt.mp before
+  · have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+    rw [never, far] at a
+    have := v.exitEpoch.toNat_lt
+    omega
+  · omega
+  · omega
 
 /-! ## Stamped steps -/
 
-/-- One PQ step: the key of every validator of `before` is unchanged, the registry does not shrink,
-the clock does not go back, and `Exited` is kept.
+/-- One PQ step: the key of every validator of `before` is unchanged.
+
+The registry does not shrink, and the clock does not go back.
+
+The legacy set `L` grows to `L'` by new indices only, and `LegacyExited` carries over.
 
 From the upgrade on, no PQ step writes the key fields of an existing validator. -/
-structure KStep (before after : BeaconState preset .pq) : Prop where
+structure KStep (before after : BeaconState preset .pq) (L L' : ValidatorIndex → Prop) :
+    Prop where
   clock : (getCurrentEpoch before).toNat ≤ (getCurrentEpoch after).toNat
   kept : ∀ i : ValidatorIndex, i.toNat < before.validators.data.size → keyOf after i = keyOf before i
   grows : before.validators.data.size ≤ after.validators.data.size
-  exited : ∀ F, Exited F before → Exited F after
+  legacyGrows : ∀ i, L i → L' i
+  legacyFresh : ∀ i, L' i → ¬ L i → before.validators.data.size ≤ i.toNat
+  exited : ∀ F, LegacyExited L F before → LegacyExited L' F after
 
 /-- The state itself. -/
-theorem KStep.refl (s : BeaconState preset .pq) : KStep s s where
+theorem KStep.refl (s : BeaconState preset .pq) (L : ValidatorIndex → Prop) : KStep s s L L where
   clock := Nat.le_refl _
   kept _ _ := rfl
   grows := Nat.le_refl _
+  legacyGrows _ := id
+  legacyFresh _ legacy fresh := absurd legacy fresh
   exited _ := id
 
 /-- Stamped steps compose. -/
-theorem KStep.trans {a b c : BeaconState preset .pq} (ab : KStep a b) (bc : KStep b c) :
-    KStep a c where
+theorem KStep.trans {a b c : BeaconState preset .pq} {L₁ L₂ L₃ : ValidatorIndex → Prop}
+    (ab : KStep a b L₁ L₂) (bc : KStep b c L₂ L₃) : KStep a c L₁ L₃ where
   clock := Nat.le_trans ab.clock bc.clock
   kept i inside := (bc.kept i (Nat.lt_of_lt_of_le inside ab.grows)).trans (ab.kept i inside)
   grows := Nat.le_trans ab.grows bc.grows
+  legacyGrows i legacy := bc.legacyGrows i (ab.legacyGrows i legacy)
+  legacyFresh i legacy fresh := by
+    by_cases middle : L₂ i
+    · exact ab.legacyFresh i middle fresh
+    · exact Nat.le_trans ab.grows (bc.legacyFresh i legacy middle)
   exited F ex := bc.exited F (ab.exited F ex)
 
-/-- The PQ segment of a branch: a sequence of stamped steps. -/
-inductive KChain : BeaconState preset .pq → BeaconState preset .pq → Prop
-  | refl (s : BeaconState preset .pq) : KChain s s
-  | step {a b c : BeaconState preset .pq} : KStep a b → KChain b c → KChain a c
+/-- The PQ segment of a branch: a sequence of stamped steps, with the legacy set at its ends. -/
+inductive KChain : BeaconState preset .pq → BeaconState preset .pq → (ValidatorIndex → Prop) →
+    (ValidatorIndex → Prop) → Prop
+  | refl (s : BeaconState preset .pq) (L : ValidatorIndex → Prop) : KChain s s L L
+  | step {a b c : BeaconState preset .pq} {L₁ L₂ L₃ : ValidatorIndex → Prop} :
+      KStep a b L₁ L₂ → KChain b c L₂ L₃ → KChain a c L₁ L₃
 
 /-- A chain of stamped steps is one stamped step. -/
-theorem KChain.keeps {x s : BeaconState preset .pq} : KChain x s → KStep x s
-  | .refl s => .refl s
+theorem KChain.keeps {x s : BeaconState preset .pq} {L L' : ValidatorIndex → Prop} :
+    KChain x s L L' → KStep x s L L'
+  | .refl s L => .refl s L
   | .step ab bc => ab.trans bc.keeps
 
 /-- A chain glued after another. -/
-theorem KChain.append {a b c : BeaconState preset .pq} : KChain a b → KChain b c → KChain a c
-  | .refl _, bc => bc
+theorem KChain.append {a b c : BeaconState preset .pq} {L₁ L₂ L₃ : ValidatorIndex → Prop} :
+    KChain a b L₁ L₂ → KChain b c L₂ L₃ → KChain a c L₁ L₃
+  | .refl _ _, bc => bc
   | .step ab rest, bc => .step ab (rest.append bc)
 
 /-- **RegistrationsKept at PQ.** A registration at the start of a segment is unchanged at its
 end, exit initiation included. -/
-theorem KChain.registrationsKept {x s : BeaconState preset .pq} {i : ValidatorIndex}
-    (segment : KChain x s) (registered : (keyOf x i).isSome) : keyOf s i = keyOf x i :=
+theorem KChain.registrationsKept {x s : BeaconState preset .pq} {L L' : ValidatorIndex → Prop}
+    {i : ValidatorIndex} (segment : KChain x s L L') (registered : (keyOf x i).isSome) :
+    keyOf s i = keyOf x i :=
   segment.keeps.kept i (keyOf_isSome_iff.mp registered)
 
-/-- **K0.** On a PQ segment from `r` with `Exited F r`, every validator active at
-an epoch `e ≥ F` is registered. -/
-theorem KChain.registered_of_active {F e : Epoch} {r s : BeaconState preset .pq}
-    (segment : KChain r s) (exited : Exited F r) {i : ValidatorIndex}
-    {v : Validator} (found : s.validators.data[i.toNat]? = some v)
-    (active : isActiveValidator v e = true) (late : F.toNat ≤ e.toNat) : (keyOf s i).isSome :=
-  Ring.registered_of_active (segment.keeps.exited F exited) found active late
+/-- **K0.** On a PQ segment from `r` with `LegacyExited L₀ F r`, every legacy validator has exited.
+
+No validator of the legacy set at the end of the segment is active from `F` on. -/
+theorem KChain.legacy_not_active {F e : Epoch} {r s : BeaconState preset .pq}
+    {L₀ L : ValidatorIndex → Prop} (segment : KChain r s L₀ L) (exited : LegacyExited L₀ F r)
+    {i : ValidatorIndex} (legacy : L i) {v : Validator}
+    (found : s.validators.data[i.toNat]? = some v) (active : isActiveValidator v e = true)
+    (late : F.toNat ≤ e.toNat) : False :=
+  Ring.legacy_not_active (segment.keeps.exited F exited) legacy found active late
 
 /-! ## Steps that change epochs only as an exit or an activation does -/
 
@@ -216,15 +254,52 @@ theorem currentEpoch_lt_far (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     ne (UInt64.toNat_inj.mp (h.trans far.symm))
   omega
 
+/-- An exit or an activation keeps the K0 clause of one validator. -/
+theorem EpochsMoved.exited {cur cur' : Nat} {F : Epoch} {v w : Validator}
+    (moved : EpochsMoved cur v w) (clock : cur ≤ cur')
+    (held : v.exitEpoch.toNat ≤ cur ∧
+      (v.activationEpoch = FAR_FUTURE_EPOCH ∨ v.exitEpoch.toNat < v.activationEpoch.toNat ∨
+        v.exitEpoch.toNat ≤ F.toNat)) :
+    w.exitEpoch.toNat ≤ cur' ∧
+      (w.activationEpoch = FAR_FUTURE_EPOCH ∨ w.exitEpoch.toNat < w.activationEpoch.toNat ∨
+        w.exitEpoch.toNat ≤ F.toNat) := by
+  obtain ⟨act, exit, -, -⟩ := moved
+  obtain ⟨exitLe, clause⟩ := held
+  have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  have wExit := w.exitEpoch.toNat_lt
+  have wAct := w.activationEpoch.toNat_lt
+  have vAct := v.activationEpoch.toNat_lt
+  have fLt := F.toNat_lt
+  rcases exit with same | vFar
+  · -- The exit stays.
+    rw [same]
+    refine ⟨Nat.le_trans exitLe clock, ?_⟩
+    rcases act with sameAct | ⟨_, later⟩
+    · rw [sameAct]; exact clause
+    · exact .inr (.inl (Nat.lt_of_le_of_lt exitLe later))
+  · -- The exit was `FAR_FUTURE_EPOCH`, so the current epoch is too, and nothing moves later.
+    rw [vFar, far] at exitLe
+    rw [vFar, far] at clause
+    refine ⟨by omega, ?_⟩
+    rcases act with sameAct | ⟨_, later⟩
+    · rw [sameAct]
+      rcases clause with never | after | early
+      · exact .inl never
+      · omega
+      · exact .inr (.inr (by omega))
+    · omega
+
 /-- **A step that keeps the size of the registry, and moves epochs only as an exit or an
-activation does, keeping every key, is a stamped step.** -/
-theorem KStep.of_frame {before after : BeaconState preset .pq}
+activation does, keeping every key, is a stamped step.**
+
+It keeps the legacy set. -/
+theorem KStep.of_frame {before after : BeaconState preset .pq} {L : ValidatorIndex → Prop}
     (clock : (getCurrentEpoch before).toNat ≤ (getCurrentEpoch after).toNat)
     (size : after.validators.data.size = before.validators.data.size)
     (moved : ∀ (j : Nat) (w : Validator), after.validators.data[j]? = some w →
       ∃ v, before.validators.data[j]? = some v ∧
         EpochsMoved (getCurrentEpoch before).toNat v w) :
-    KStep before after where
+    KStep before after L L where
   clock := clock
   kept i inside := by
     have inAfter : i.toNat < after.validators.data.size := size ▸ inside
@@ -233,11 +308,13 @@ theorem KStep.of_frame {before after : BeaconState preset .pq}
     rw [Array.getElem?_eq_getElem inAfter, found]
     simp [key, root]
   grows := Nat.le_of_eq size.symm
-  exited F ex i w found absent := by
-    -- A validator of the registry has a key, so `absent` names no validator.
-    unfold keyOf at absent
-    rw [found] at absent
-    cases absent
+  legacyGrows _ := id
+  legacyFresh _ legacy fresh := absurd legacy fresh
+  exited F ex i legacy := by
+    obtain ⟨inside, each⟩ := ex i legacy
+    refine ⟨size ▸ inside, fun w found => ?_⟩
+    obtain ⟨v, foundBefore, move⟩ := moved _ w found
+    exact move.exited clock (each v foundBefore)
 
 /-! ## The ring's `process_registry_updates` -/
 
@@ -379,8 +456,9 @@ theorem processRegistryUpdates_frame {config : Config} {s t : RingState preset}
       · cases step; exact frame
 
 /-- **The ring's `processRegistryUpdates` is a stamped step.** -/
-theorem KStep.of_processRegistryUpdates {config : Config} {s t : RingState preset} (ok : processRegistryUpdates config s = .ok t) :
-    KStep s.beacon t.beacon := by
+theorem KStep.of_processRegistryUpdates {config : Config} {s t : RingState preset}
+    {L : ValidatorIndex → Prop} (ok : processRegistryUpdates config s = .ok t) :
+    KStep s.beacon t.beacon L L := by
   obtain ⟨-, size, slot, -, moved⟩ := processRegistryUpdates_frame ok
   have clock : getCurrentEpoch t.beacon = getCurrentEpoch s.beacon := by
     unfold getCurrentEpoch; rw [slot]
@@ -544,20 +622,32 @@ theorem addValidatorPq_summary {config : Config} {s t : BeaconState preset .pq}
       cases found
       rfl
 
-/-- **The new validator of a deposit is a stamped step.** -/
+/-- **The new validator of a deposit is a stamped step.** It keeps the legacy set.
+
+This is the ff6b25d3e deposit, which this preview still models.
+
+From 1747ff569 the validator of a legacy deposit exits at once and joins the legacy set.
+
+That step comes with the deposit's port to 1747ff569 (r1105). -/
 theorem KStep.of_addValidatorPq {config : Config} {s t : BeaconState preset .pq}
-    {deposit : PendingDeposit} (ok : addValidatorPq config s deposit = .ok t) : KStep s t := by
+    {L : ValidatorIndex → Prop} {deposit : PendingDeposit}
+    (ok : addValidatorPq config s deposit = .ok t) : KStep s t L L := by
   obtain ⟨-, -, size, clock, -, old, -⟩ := addValidatorPq_summary ok
-  refine ⟨Nat.le_of_eq (by rw [clock]), fun i inside => ?_, by omega, ?_⟩
+  refine ⟨Nat.le_of_eq (by rw [clock]), fun i inside => ?_, by omega, fun _ => id,
+    fun _ legacy fresh => absurd legacy fresh, ?_⟩
   · unfold keyOf
     rw [old _ inside]
-  · intro F ex i v read absent
-    -- A validator of the registry has a key, so `absent` names no validator.
-    unfold keyOf at absent
-    rw [read] at absent
-    cases absent
+  · -- A legacy index is in the old registry, whose validators the deposit keeps.
+    intro F ex i legacy
+    obtain ⟨inside, each⟩ := ex i legacy
+    refine ⟨by omega, fun v read => ?_⟩
+    rw [old _ inside] at read
+    rw [clock]
+    exact each v read
 
-#print axioms KChain.registered_of_active
+#print axioms KChain.legacy_not_active
+#print axioms KStep.trans
+#print axioms EpochsMoved.exited
 #print axioms KChain.registrationsKept
 #print axioms KStep.of_frame
 #print axioms KStep.of_processRegistryUpdates
