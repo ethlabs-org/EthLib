@@ -9,6 +9,9 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `Run.sharedNextCore_eq` proves that two PQ branches read the same attesting set for the epoch after their split.
+  Its corollary `Run.sharedNextCore_difference` gives zero stake in the difference of those cores.
+
 - In Lean, `updateHysteresisAt_of_advanceSlot` drops `fork < .pq`: an epoch-boundary slot establishes the update bands at every fork.
 - In Lean, `hysteresis_of_advanceSlot` drops `fork < .pq`: the update bands imply full hysteresis at every fork.
 - In Lean, `updateHysteresisAt_of_processSlots` drops `fork < .pq`: the last slot establishes the update bands at every fork.
@@ -20,6 +23,11 @@ Not yet released.
 - In Lean, `Run.coreLedger` and `Run.coreLedger_of_genesis` (`Consensus/Proofs/ForkChoice/FastConfirmation/CoreChain.lean`) bound the core admissions of a run from PQ at any depth `d`.
   The stake admitted over the run's `d` updates, and the stake displaced, are each at most the opening `core_entry_balance`, `d` churn bounds and the slashed and unslashed core stake that left; each displaced candidate weighs at most an entrant of its update, and every held core of the last state lies in the source's held cores or the admitted sets.
   `processAttestingSetUpdate_ledger` and `updateCore_ledger` give the same for one update; `UpdateInputOn` is the update input of a run without a window bound.
+
+- In Lean, `HeldHeadAdvanceInputs.advance` (`Consensus/Proofs/ForkChoice/FastConfirmation/HeldHeadAdvance.lean`) shows that from PQ a block state that an honest store holds advances to the start of each later epoch up to the horizon, within the registry limit.
+  `HeldHeadAdvanceInputs.shufflingSourcesAdvance` gives the `ShufflingSourcesAdvance` that the PQ committee reads need when no block ran an epoch.
+  The inputs include `HeldCandidatesFloor` (`FastConfirmation/HistoricalStatements.lean`), a new liveness premise: at each epoch end reached from a held state before the horizon, at least `SLOTS_PER_EPOCH` candidates for the epoch that the transition draws.
+  `Transition/Totality/CandidateDraws.lean` splits the draw premise `DrawsEnd` into that floor and a remainder, the draws ending once their lists have entries, and `pqProposerCandidates_nonempty_of_processEpoch` shows that a PQ epoch transition fails without a candidate.
 
 - In Lean, `runCoreOpeningWithin_of_run`, `runCoreChurnWithin_of_run` and `runCoreDepartedWithin_of_run` (`Consensus/Proofs/ForkChoice/FastConfirmation/CoreReserves.lean`) produce three of the PQ run reserves of `MemberObligations` for a source that a run from genesis reaches.
   The bounds are `MAX_EFFECTIVE_BALANCE_PQ` for the opening `core_entry_balance`, `coreEntryChurnCap` for the core entry churn from PQ, and `CORE_SIZE * MAX_EFFECTIVE_BALANCE_PQ` for the departed core stake.
@@ -2245,6 +2253,17 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, `Run.withdrawableKept_of_same_epoch` (`Consensus/Proofs/Transition/BranchLedger.lean`) drops its PQ premises `lookahead : .pq ≤ x.fork → MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD` and `wellFormed : AttestingSetsWellFormed x.state` (integrator recheck of the BranchLedger review; pq-orbit swarm #150, PQ-FORK `Transition.BranchLedger`).
+  A block keeps every validator later without reading the attesting sets, and a slot inside one epoch changes no validator, so the withdrawn-kept projection of the credit tally needs neither premise. The tally `Run.tally` and `Run.balanceCorrections_of_same_epoch` keep both premises.
+  `livesStep_processBlock`, formerly private to `RegistryKept.lean`, is public in `BranchLedger.lean` and carries the block's registry lifecycle and slashed keys next to its later registries.
+- In Lean, `quorumReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumReserve.lean`) changes from PQ, and is unchanged before.
+  Its headroom reads `MAX_EFFECTIVE_BALANCE_PQ`.
+  Its gain adds `coreJoining`, the core(E+1) balance less the core(E) balance at the call's state.
+  Its flag credit reads the fork's weights (`participationFlagWeight`, 56 of 64 from PQ) and drops the participation ratio, which is at most one from PQ.
+  `orbitScaleAt` scales the base reward in the credits and penalties of the previous epoch's orbit members that sit in core(E) or core(E+1).
+  `proposerCredit` becomes `(∑ i ∈ positions with recent i, base i * attesterScaleAt state i) + syncProposer`, where `attesterScaleAt` scales the orbit members of E−1 and E, and `maskBudget` reads the new `proposerCredit`.
+  `QuorumDriftWithin`, and `CallObligations` through `pinReserve`, read the new reserve from PQ; PQ-FORK "The PQ quorum reserve reads the PQ cap, the next core and the orbit scale" gives the reasons and the mainnet values.
+  `QuorumDriftWithin` still has no producer from PQ.
 - In Lean, `setPtcVotes` (`Consensus/ForkChoice/Handlers.lean`) takes both vote arrays and returns `Except ForkChoiceError` with both of them, and `recordPtcVotes` and `onPayloadAttestationMessage` pass its error on.
   It writes the timeliness and then the availability at each position, so the first failing write is the first that the order of the source meets.
   A position past the end of an array, which the function skipped before, fails with the new `ForkChoiceError.ptcPositionOutOfRange position size`, code 55.
