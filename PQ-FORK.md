@@ -728,8 +728,9 @@ The illustration does not construct an accepted, reachable sequence of such bloc
 
 **Status: cross-family (GPT) review pending.** This entry cannot land until that review is clean.
 
-The mirror follows ring `pq-orbit` at [`4f23e3e64`](https://github.com/ethlabs-org/consensus-specs/tree/4f23e3e64/specs/_features/pq) for the attesting-set code.
-The commits it follows: [`8dc82d0e2`](https://github.com/ethlabs-org/consensus-specs/commit/8dc82d0e2) and `79afbba74` write `update_core` as a ranked cut and an entry walk; [`a92addfb4`](https://github.com/ethlabs-org/consensus-specs/commit/a92addfb4) renames it `compute_core_indices_and_update_churn`, has it read its candidates, renames `compute_orbit` to `compute_orbit_indices` and removes `compute_attesting_set`; [`98f9ffe58`](https://github.com/ethlabs-org/consensus-specs/commit/98f9ffe58) ranks the upgrade core once in `initialize_attesting_sets`; [`1ed9f6d20`](https://github.com/ethlabs-org/consensus-specs/commit/1ed9f6d20) writes `sort_by_core_rank` in place; [`6a19d9df1`](https://github.com/ethlabs-org/consensus-specs/commit/6a19d9df1) stores the core in rank order.
+The mirror follows ring `pq-orbit` at [`fcf6be687`](https://github.com/ethlabs-org/consensus-specs/tree/fcf6be687/specs/_features/pq) for the attesting-set code.
+The commits it follows: [`8dc82d0e2`](https://github.com/ethlabs-org/consensus-specs/commit/8dc82d0e2) and `79afbba74` write `update_core` as a ranked cut and an entry walk; [`a92addfb4`](https://github.com/ethlabs-org/consensus-specs/commit/a92addfb4) renames it `compute_core_indices_and_update_churn`, has it read its candidates, renames `compute_orbit` to `compute_orbit_indices` and removes `compute_attesting_set`; [`98f9ffe58`](https://github.com/ethlabs-org/consensus-specs/commit/98f9ffe58) ranks the upgrade core once in `initialize_attesting_sets`; [`1ed9f6d20`](https://github.com/ethlabs-org/consensus-specs/commit/1ed9f6d20) writes `sort_by_core_rank` in place; [`6a19d9df1`](https://github.com/ethlabs-org/consensus-specs/commit/6a19d9df1) stores the core in rank order; [`fcf6be687`](https://github.com/ethlabs-org/consensus-specs/commit/fcf6be687) stores the upgrade core for both upgrade epochs without filtering it by candidates, and tests core membership through a set.
+The other commits after `4f23e3e64` change notes, tests or the block attestation budget (`d26e203ce`), which this lane does not port.
 
 ### What the library mirrors
 
@@ -744,8 +745,8 @@ The commits it follows: [`8dc82d0e2`](https://github.com/ethlabs-org/consensus-s
 - `computeOrbitIndices` is `compute_orbit_indices`. The orbit stays sorted by index.
 - `computeAttestingSet` is no longer a spec function: it builds the `AttestingSet` that `process_attesting_set_update` and `initialize_attesting_sets` build in place, with the same code at both.
 - `processAttestingSetUpdate` computes the core, then reads the candidates again for the orbit, as the spec does. `processAttestingSetUpdate_eq` restates it with one read, since the core update writes only `core_entry_balance`.
-- `upgradeAttestingSets` is `initialize_attesting_sets`: `computeUpgradeCore` ranks the upgrade epoch's non-exiting candidates once, and both epochs keep that core, filtered to their candidates, in the upgrade epoch's rank order.
-  `computeUpgradeAttestingSet` and `writeUpgradeAttestingSet` keep the per-epoch form of `1a11b371e`, which ranked the upgrade core again for each epoch.
+- `upgradeAttestingSets` is `initialize_attesting_sets`: `computeUpgradeCore` ranks the upgrade epoch's non-exiting candidates once, and both epochs store that core as it is, in the upgrade epoch's rank order (`computeUpgradeAttestingSetWith`).
+  `computeUpgradeAttestingSet` and `writeUpgradeAttestingSet` keep the per-epoch form of `1a11b371e`, which ranked the upgrade core again for each epoch and filtered it by the epoch's candidates.
 - `updateCore`, `admitEntrants`, `enterCore`, `canEnterCore` and `getCoreEntrants` stay as the entry loop of the earlier spec, the reference that the equivalence below compares with. The transition no longer calls them. The loop sums the departed balance once per index.
 
 ### The new update is the entry loop for a core within `CORE_SIZE`
@@ -780,7 +781,7 @@ The update keeps it: `computeCoreIndicesFrom_bounds` gives `core.length ≤ max 
 `Run.attestingSetsSized_of_lt` (existing statement) then gives it at the end of every run that starts before PQ, and `AttestingSetsSized.of_stagesBefore` up to the input of an update.
 The new `Run.attestingSetsNodup_of_lt` gives `AttestingSetsNodup` the same way, with no premise on the seed lookahead, and `AttestingSetsNodup.of_stagesBefore` up to the input of an update.
 
-### The upgrade's attesting sets are unchanged by `98f9ffe58`
+### The upgrade's attesting sets are unchanged by `98f9ffe58` and `fcf6be687`
 
 `upgradeAttestingSets_eq` (`Proofs/UpgradeAttestingSets.lean`), when `(getCurrentEpoch post).toNat + 1 < 2 ^ 64`:
 
@@ -792,6 +793,20 @@ upgradeAttestingSets config post = (do
 ```
 
 The right side ranks the upgrade core again for each epoch, as before `98f9ffe58`; each write changes only the ring, which the ranking does not read.
+The right side also filters the core by each epoch's candidates, as before `fcf6be687`.
+That filter keeps every member, which the library proves rather than assumes (`computeUpgradeAttestingSet_eq`):
+
+```text
+theorem computeUpgradeAttestingSet_eq
+    (core : computeUpgradeCore config post = .ok upgradeCore)
+    (late : getCurrentEpoch post ≤ epoch) :
+    computeUpgradeAttestingSet config post epoch =
+      computeUpgradeAttestingSetWith config post upgradeCore epoch
+```
+
+A member of the upgrade core is a candidate of the upgrade epoch, so active then and unslashed, and its exit epoch is `FAR_FUTURE_EPOCH`.
+So it is a candidate of every later epoch before `FAR_FUTURE_EPOCH` (`computeUpgradeCore_mem_candidates`).
+At `FAR_FUTURE_EPOCH` both sides fail at the same read of the orbit seed, since a seed exists only for an earlier epoch (`getSeed_lt_farFuture`).
 `upgradeAttestingSets_next` gives the premise from any successful upgrade, so every existing upgrade theorem keeps its statement.
 
 ### No consumer requires index order
@@ -807,7 +822,7 @@ No public statement of the library describes the stored core as sorted by index,
 ### `PqRing/Model.lean` is a stale model
 
 The R1 review model `review/pq-ring/PqRing/Model.lean` still models the entry loop, a core sorted by index and the deduplicated departed sum.
-It no longer describes the ring at `4f23e3e64`, and it is not ported (r1186). Its theorems hold of that model only.
+It no longer describes the ring at `4f23e3e64` or later, and it is not ported (r1186). Its theorems hold of that model only.
 
 ### Statements that change
 
@@ -818,6 +833,8 @@ It no longer describes the ring at `4f23e3e64`, and it is not ported (r1186). It
 - `processAttestingSetUpdate_removed` (`CoreWindow`) takes `sized : AttestingSetsSized config update` and `nodup : AttestingSetsNodup update`: the removal bound fails for a larger core, which the update cuts without charging the budget, and needs the equivalence, which needs `stored`.
 - These take `sized : AttestingSetsSized config source` and `nodup : AttestingSetsNodup source`: `UpdateInputWithin.removed_le`, `Run.omitted_le_nonExitOmitted`, `Run.windowOmittedAt_le_nonExitOmitted`, `Run.windowOmitted_le_nonExitOmitted`, `Run.coreOmitted_le`, `Run.omitted_le_nonExitOmittedFour`, `Run.windowOmitted_le_nonExitOmittedFour`, `Run.coreOmitted_le_four` (`CoreWindow`), `runFallWithin_of_pq`, `runDriftReserve_of_pq` (`MarginDrift`) and `UpdateInputUpTo.removed_carry_le` (`CoreDrift`).
 - `Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq` takes `sourceSized` and `sourceNodup`. Its caller in `ConfirmedCalls` discharges both from the run from genesis (the new `Execution.run_to_checkpointState`, then `Run.attestingSetsSized_of_lt` and `Run.attestingSetsNodup_of_lt`), so the fast-confirmation theorems above it keep their statements, and no headline gains a premise.
+- `writeUpgradeAttestingSet_eq` and `foldlM_writeUpgradeAttestingSet_eq` (`Proofs/UpgradeAttestingSets.lean`) take `getCurrentEpoch p ≤ epoch` for each epoch written, since the per-epoch form filters the core and the upgrade at `fcf6be687` does not. `writeUpgradeAttestingSet_eq` takes the epoch implicitly. `upgradeAttestingSets_eq` discharges both and keeps its statement.
+- `mem_getAttestingCandidates` moves from `Proofs/CoreDisplacement.lean` to `Proofs/AttestingSetUpdate.lean`, with the same statement.
 - The review control `review/pq-ring/PqRing/HezeKeyControl.lean` re-reads the upgrade set: `hezeUpgradeSet` now ranks the upgrade core once and keeps its order; `heze_entrants` becomes `heze_ranked` and `heze_core`.
 
 ## WIP mirror of the core and orbit ring

@@ -148,7 +148,7 @@ def processRegistryUpdates (config : Config) (state : BeaconState preset fork) :
 
 /-! ## PQ attesting set update -/
 
-/-- PQ `process_attesting_set_update`, at spec [4f23e3e64].
+/-- PQ `process_attesting_set_update`, at spec [fcf6be687].
 
 It fixes the attesting set of the epoch after next.
 
@@ -160,7 +160,9 @@ Its orbit is drawn from the candidates outside that core, read again after that 
 
 `processAttestingSetUpdate_eq` reads them once, before the core.
 
-[4f23e3e64]: https://github.com/ethlabs-org/consensus-specs/blob/4f23e3e64/specs/_features/pq/beacon-chain.md#new-process_attesting_set_update
+Spec [fcf6be687] tests membership of the core through a set, with the same result.
+
+[fcf6be687]: https://github.com/ethlabs-org/consensus-specs/blob/fcf6be687/specs/_features/pq/beacon-chain.md#new-process_attesting_set_update
 -/
 def processAttestingSetUpdate (config : Config) (state : BeaconState preset fork)
     (pq : .pq ≤ fork) : Except AccessorError (BeaconState preset fork) := do

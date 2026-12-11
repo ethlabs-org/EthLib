@@ -298,7 +298,7 @@ theorem computeUpgradeAttestingSet_eq {post : BeaconState Preset.minimal .pq} (e
     intro core candidates
     unfold computeAttestingSet computeOrbitIndices getSeed getRandaoMix
     rw [mixes]
-  unfold computeUpgradeAttestingSet computeUpgradeAttestingSetWith computeUpgradeCore
+  unfold computeUpgradeAttestingSet computeUpgradeCore
     hezeUpgradeSet hezeCore hezeEligible
   simp only [candidates, read, sorted, computed]
   simp only [epoch, bind_assoc, pure_bind]

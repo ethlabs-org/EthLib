@@ -12,6 +12,7 @@ Not yet released.
 - In Lean, `computeCoreIndicesFrom_eq_updateCore` (`Consensus/Proofs/CoreUpdateEquivalence.lean`) shows that the core update of ring `pq-orbit` `4f23e3e64` keeps the same `core_entry_balance` and a core with the same members as the earlier entry loop `updateCore`, when the previous core has at most `CORE_SIZE` members, the stored sets repeat none and `CORE_SIZE` is not 0.
   `Run.attestingSetsNodup_of_lt` shows that the sets repeat no member on every run from before PQ.
   `upgradeAttestingSets_eq` shows that the upgrade, which ranks its core once, writes the sets of the earlier per-epoch ranking, and `computeUpgradeCore_spec` that the upgrade core has at most `CORE_SIZE` validators.
+  `computeUpgradeAttestingSet_eq` (`Consensus/Proofs/UpgradeAttestingSets.lean`) shows that the filter of the upgrade core by the epoch's candidates, which `fcf6be687` drops, kept every member from the upgrade epoch on; `computeUpgradeCore_mem_candidates` and `getSeed_lt_farFuture` are new.
 
 - In Lean, `Run.exitReserveWithin_le_tight` and `Run.exitReserveWithin_le_of_runBounded_tight` (`Consensus/Proofs/ForkChoice/FastConfirmation/ExitReserveBound.lean`) bound the near exit reserve without the PQ term `capMaxAt + epochs * exitCapAt T`.
   The upgrade to PQ carries the exit queue, so the exit calls before and after it form one queue trace.
@@ -2211,7 +2212,8 @@ Not yet released.
 
 
 ### Changes that break callers
-- In Lean, from PQ the attesting-set update follows ring `pq-orbit` `4f23e3e64` (cross-family review pending, PQ-FORK "The core update ranks and cuts").
+- In Lean, from PQ the attesting-set update follows ring `pq-orbit` `fcf6be687` (cross-family review pending, PQ-FORK "The core update ranks and cuts").
+  `computeUpgradeAttestingSetWith` stores the upgrade core unfiltered; `writeUpgradeAttestingSet_eq` and `foldlM_writeUpgradeAttestingSet_eq` take `getCurrentEpoch p ≤ epoch`; `mem_getAttestingCandidates` moves to `Consensus/Proofs/AttestingSetUpdate.lean`.
   `processAttestingSetUpdate` calls `computeCoreIndicesAndUpdateChurn` (`compute_core_indices_and_update_churn`, a ranked cut and an entry walk) and `computeOrbitIndices` (renamed from `computeOrbit`); `upgradeAttestingSets` ranks the upgrade core once (`computeUpgradeCore`).
   The stored core is in core rank order, best first; the orbit stays sorted by index. This changes the state root.
   `computeOrbit_spec` and `computeOrbit_exists_ok` are renamed `computeOrbitIndices_spec` and `computeOrbitIndices_exists_ok`.
