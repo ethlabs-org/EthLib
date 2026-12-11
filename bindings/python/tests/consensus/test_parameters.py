@@ -53,10 +53,10 @@ def pq_config(name: str) -> dict[str, JsonValue]:
     }
 
 
-# From presets/{name}/pq.yaml of the PQ spec at 87aab6a30.
+# From presets/{name}/pq.yaml of the PQ spec at bda788d40, except PTC_SIZE_PQ on mainnet.
 def pq_preset(name: str) -> dict[str, JsonValue]:
     return {
-        # PTC_SIZE_PQ is 32 on mainnet from the PQ spec at 50b6e6f2f.
+        # PTC_SIZE_PQ is 32 on mainnet in the PQ spec at 50b6e6f2f.
         "PTC_SIZE_PQ": {"mainnet": "32", "minimal": "8"}[name],
         "ATTESTING_SET_EPOCHS": "3",
         "ATTESTING_SET_LIMIT": "16384",
