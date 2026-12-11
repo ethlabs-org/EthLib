@@ -31,10 +31,12 @@ The statements, on `upgradeToPqRing config rc pre = .ok r`:
   `HezeKeyControl` shows one such case.
 - U4.6 `upgradeToPqRing_distinct`: from Heze's `PqRegistrationsDistinct`, every registration after
   the upgrade holds a key, and the keys and the owners are distinct (PQ-FORK.md:1664).
-- The base of K0: `upgradeToPqRing_exited`, `Exited F r.beacon` at the upgrade epoch `F`.
+- The base of K0: `upgradeLegacy`, the legacy set `L₀`, and `upgradeLegacy_complete`.
+
+  Then `upgradeToPqRing_exited`, `LegacyExited L₀ F r.beacon` at the upgrade epoch `F`.
 - K1 `cohortKey_kept`: on a PQ segment from `r`, a validator registered at the upgrade keeps its
   Heze key.
-- The K0 and K2 headlines from the upgrade: `upgrade_registered_of_active` and
+- The K0 and K2 headlines from the upgrade: `upgrade_legacy_not_active` and
   `upgrade_depositKey`, a created validator keeps the key of its record.
 -/
 
@@ -383,7 +385,8 @@ theorem carried_keys_agree_ring {config : Config} {rc : RingConfig}
     {pre₁ pre₂ : BeaconState preset .hegota} {r₁ r₂ : RingState preset}
     {w₁ w₂ : BeaconState preset .pq} {i : ValidatorIndex}
     (ok₁ : upgradeToPqRing config rc pre₁ = .ok r₁) (ok₂ : upgradeToPqRing config rc pre₂ = .ok r₂)
-    (segment₁ : KChain r₁.beacon w₁) (segment₂ : KChain r₂.beacon w₂)
+    {L₁ L₁' L₂ L₂' : ValidatorIndex → Prop}
+    (segment₁ : KChain r₁.beacon w₁ L₁ L₁') (segment₂ : KChain r₂.beacon w₂ L₂ L₂')
     (carried₁ : (keyOf r₁.beacon i).isSome) (carried₂ : (keyOf r₂.beacon i).isSome) :
     keyOf w₁ i = keyOf w₂ i ↔ hezeKeyOf pre₁ i = hezeKeyOf pre₂ i := by
   rw [segment₁.registrationsKept carried₁, segment₂.registrationsKept carried₂,
@@ -447,35 +450,61 @@ theorem upgradeLegacy_computeValidators {config : Config} {merged : BeaconState 
     exit unregistered, act, elig⟩
   rw [keys, upgradePqData_eq_none unregistered]
 
-/-- **The base of K0.** At the upgrade epoch `F`, every validator the upgrade does not register
-has exited by `F`. -/
+/-- `L₀` is complete: an index of the merged registry outside `L₀` is registered. -/
+theorem upgradeLegacy_complete {merged : BeaconState preset .hegota} {i : ValidatorIndex}
+    (inside : i.toNat < merged.validators.data.size) (notLegacy : ¬ upgradeLegacy merged i) :
+    (pqRegisteredIndices merged).contains i.toNat = true := by
+  cases named : (pqRegisteredIndices merged).contains i.toNat with
+  | true => rfl
+  | false => exact absurd ⟨inside, named⟩ notLegacy
+
+/-- **The base of K0.** At the upgrade epoch `F`, every validator of `L₀` has exited by `F`. -/
 theorem upgradeToPqRing_exited {config : Config} {rc : RingConfig}
-    {pre : BeaconState preset .hegota} {r : RingState preset}
-    (_ok : upgradeToPqRing config rc pre = .ok r) : Exited (getCurrentEpoch pre) r.beacon := by
-  -- With the key in the record every validator of the registry holds one, so no validator is
-  -- read as unregistered here; b306 restates this base (`upgrade_legacy_not_active`).
-  intro i w found absent
-  have present := keyOf_isSome_iff.mpr (Array.getElem?_eq_some_iff.mp found).1
-  rw [absent] at present
-  cases present
+    {pre merged : BeaconState preset .hegota} {r : RingState preset}
+    (ok : upgradeToPqRing config rc pre = .ok r)
+    (merge : mergeConsolidationRegistrations pre = .ok merged) :
+    LegacyExited (upgradeLegacy merged) (getCurrentEpoch pre) r.beacon := by
+  obtain ⟨merged', mergedOk, validators, -, -, -⟩ := upgradeToPqRing_cases ok
+  rw [merge] at mergedOk
+  cases mergedOk
+  have epoch := upgradeToPqRing_epoch ok
+  have mergedEpoch : getCurrentEpoch merged = getCurrentEpoch pre := by
+    unfold getCurrentEpoch; rw [(mergeConsolidationRegistrations_spec merge).2.2.1]
+  intro i legacy
+  obtain ⟨v, w, -, found, -, exit, -, -⟩ := upgradeLegacy_computeValidators validators legacy
+  refine ⟨(Array.getElem?_eq_some_iff.mp found).1, fun w' read => ?_⟩
+  rw [found] at read
+  cases read
+  rw [epoch, exit, mergedEpoch]
+  have le : (min v.exitEpoch (getCurrentEpoch pre)).toNat ≤ (getCurrentEpoch pre).toNat := by
+    rw [UInt64.toNat_min]; exact Nat.min_le_right _ _
+  exact ⟨le, .inr (.inr le)⟩
 
 /-- **K1.** On a PQ segment from the upgrade, a validator registered at the upgrade keeps its
 Heze key. -/
 theorem cohortKey_kept {config : Config} {rc : RingConfig} {pre : BeaconState preset .hegota}
     {r : RingState preset} {s : BeaconState preset .pq} {i : ValidatorIndex}
-    (ok : upgradeToPqRing config rc pre = .ok r) (segment : KChain r.beacon s)
-    (registered : (keyOf r.beacon i).isSome) : keyOf s i = hezeKeyOf pre i := by
+    {L L' : ValidatorIndex → Prop} (ok : upgradeToPqRing config rc pre = .ok r)
+    (segment : KChain r.beacon s L L') (registered : (keyOf r.beacon i).isSome) :
+    keyOf s i = hezeKeyOf pre i := by
   rw [segment.registrationsKept registered, upgradeToPqRing_keyOf ok]
 
-/-- **K0 from the upgrade.** On a PQ segment from the upgrade, a validator active at an epoch at or
-after the upgrade epoch is registered. -/
-theorem upgrade_registered_of_active {config : Config} {rc : RingConfig}
-    {pre : BeaconState preset .hegota} {r : RingState preset} {s : BeaconState preset .pq}
-    (ok : upgradeToPqRing config rc pre = .ok r) (segment : KChain r.beacon s) {i : ValidatorIndex}
+/-- **K0 from the upgrade.** No legacy validator is active from the upgrade epoch on.
+
+That holds on a PQ segment from the upgrade, from `L₀ = upgradeLegacy merged`.
+
+`L₀` is the merged Heze state's, and each step fixes the set after it (`legacyNext`).
+
+So no caller chooses the legacy set. -/
+theorem upgrade_legacy_not_active {config : Config} {rc : RingConfig}
+    {pre merged : BeaconState preset .hegota} {r : RingState preset} {s : BeaconState preset .pq}
+    {L : ValidatorIndex → Prop} (ok : upgradeToPqRing config rc pre = .ok r)
+    (merge : mergeConsolidationRegistrations pre = .ok merged)
+    (segment : KChain r.beacon s (upgradeLegacy merged) L) {i : ValidatorIndex} (legacy : L i)
     {v : Validator} {e : Epoch} (found : s.validators.data[i.toNat]? = some v)
     (active : isActiveValidator v e = true) (late : (getCurrentEpoch pre).toNat ≤ e.toNat) :
-    (keyOf s i).isSome :=
-  segment.registered_of_active (upgradeToPqRing_exited ok) found active late
+    False :=
+  segment.legacy_not_active (upgradeToPqRing_exited ok merge) legacy found active late
 
 /-- **K2 from the upgrade** (headline, r724). On a PQ segment from the upgrade, the validator a
 deposit creates at the new index `n = |s₀.validators|` keeps, for the rest of the segment, the key
@@ -485,8 +514,9 @@ Every index of the registry has a record key, so no premise on the registrations
 theorem upgrade_depositKey {config : Config} {rc : RingConfig}
     {pre : BeaconState preset .hegota} {r : RingState preset}
     {s₀ t s : BeaconState preset .pq} {deposit : PendingDeposit}
-    (_ok : upgradeToPqRing config rc pre = .ok r) (_before : KChain r.beacon s₀)
-    (created : addValidatorPq config s₀ deposit = .ok t) (after : KChain t s) :
+    {L₁ L₁' L₂ L₂' : ValidatorIndex → Prop}
+    (_ok : upgradeToPqRing config rc pre = .ok r) (_before : KChain r.beacon s₀ L₁ L₁')
+    (created : addValidatorPq config s₀ deposit = .ok t) (after : KChain t s L₂ L₂') :
     ∃ index : ValidatorIndex, index.toNat = s₀.validators.data.size ∧
       ∃ w, t.validators.data[index.toNat]? = some w ∧
         keyOf s index = some (w.xmssPubkey ++ w.vrfRoot) := by
@@ -522,7 +552,8 @@ theorem upgradeToPq_carries {config : Config} {pre : BeaconState preset .hegota}
 #print axioms upgradeToPqRing_distinct
 #print axioms upgradeToPqRing_exited
 #print axioms cohortKey_kept
-#print axioms upgrade_registered_of_active
+#print axioms upgradeLegacy_complete
+#print axioms upgrade_legacy_not_active
 #print axioms upgrade_depositKey
 
 end EthLib.Consensus.Ring

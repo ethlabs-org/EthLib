@@ -13,13 +13,11 @@ Ring lane R2, rows K0–K2 (#13 r640, a5f9's scoping, r667's separator).
 
 Spec: consensus-specs `pq-fast/gloas-min-ring` at 1747ff569, `specs/_features/pq/`.
 
-There the record holds the key; the deposit below is the ff6b25d3e branch until its port (r1105).
+There the record holds the key, and no PQ step writes the key fields of an existing validator.
 
-At ff6b25d3e a registration is written at PQ only by the new-validator branch of
-`apply_pending_deposit` (beacon-chain.md:1777–1797, `addValidatorPq` below): an XMSS deposit
-registers its new validator unless its key is registered already, and every new validator left
-unregistered is exited at once (EIP-8530). Late registration is removed (:1928), so is the
-finality gate, and no PQ step removes a registration (:1411, :1440).
+The new-validator branch of `apply_pending_deposit` is `addValidatorPq` (beacon-chain.md:2142–2177).
+
+It writes the keys its deposit names, and exits the validator at once for a legacy key.
 
 The statements, over `KChain r s L₀ L`, a PQ segment of stamped steps from the upgrade output `r`:
 - **K0** `KChain.legacy_not_active`: no legacy validator is active from the upgrade epoch `F` on.
@@ -205,24 +203,32 @@ theorem legacyNext_of_size {before after : BeaconState preset .pq} {L : Validato
 
 Each step fixes the legacy set after it by the exact law `legacyNext`.
 
-So the set at the end is determined by the set at the start and the states. -/
+Each step also adds at most one validator, so `legacyNext` sees every validator it creates (r1113).
+
+So the set at the end is determined by the set at the start and the states.
+
+The size bound is on the step of a chain, not a field of `KStep`.
+
+A `KStep` also stands for a whole segment (`KStep.trans`, `KChain.keeps`). -/
 inductive KChain : BeaconState preset .pq → BeaconState preset .pq → (ValidatorIndex → Prop) →
     (ValidatorIndex → Prop) → Prop
   | refl (s : BeaconState preset .pq) (L : ValidatorIndex → Prop) : KChain s s L L
   | step {a b c : BeaconState preset .pq} {L₁ L₃ : ValidatorIndex → Prop} :
-      KStep a b L₁ (legacyNext a b L₁) → KChain b c (legacyNext a b L₁) L₃ → KChain a c L₁ L₃
+      KStep a b L₁ (legacyNext a b L₁) →
+      b.validators.data.size ≤ a.validators.data.size + 1 →
+      KChain b c (legacyNext a b L₁) L₃ → KChain a c L₁ L₃
 
 /-- A chain of stamped steps is one stamped step. -/
 theorem KChain.keeps {x s : BeaconState preset .pq} {L L' : ValidatorIndex → Prop} :
     KChain x s L L' → KStep x s L L'
   | .refl s L => .refl s L
-  | .step ab bc => ab.trans bc.keeps
+  | .step ab _ bc => ab.trans bc.keeps
 
 /-- A chain glued after another. -/
 theorem KChain.append {a b c : BeaconState preset .pq} {L₁ L₂ L₃ : ValidatorIndex → Prop} :
     KChain a b L₁ L₂ → KChain b c L₂ L₃ → KChain a c L₁ L₃
   | .refl _ _, bc => bc
-  | .step ab rest, bc => .step ab (rest.append bc)
+  | .step ab single rest, bc => .step ab single (rest.append bc)
 
 /-- **RegistrationsKept at PQ.** A registration at the start of a segment is unchanged at its
 end, exit initiation included. -/
@@ -230,6 +236,23 @@ theorem KChain.registrationsKept {x s : BeaconState preset .pq} {L L' : Validato
     {i : ValidatorIndex} (segment : KChain x s L L') (registered : (keyOf x i).isSome) :
     keyOf s i = keyOf x i :=
   segment.keeps.kept i (keyOf_isSome_iff.mp registered)
+
+/-- On a chain from `x`, an index of the registry of `x` is legacy at the end iff at the start.
+
+Each step adds only the index past its registry. -/
+theorem KChain.legacy_lt_size_iff {x s : BeaconState preset .pq} {L₀ L : ValidatorIndex → Prop}
+    (segment : KChain x s L₀ L) {i : ValidatorIndex} (inside : i.toNat < x.validators.data.size) :
+    L i ↔ L₀ i := by
+  induction segment with
+  | refl => exact Iff.rfl
+  | step ab _ _ ih =>
+    rw [ih (Nat.lt_of_lt_of_le inside ab.grows)]
+    unfold legacyNext
+    constructor
+    · rintro (legacy | ⟨at_n, -⟩)
+      · exact legacy
+      · omega
+    · exact .inl
 
 /-- **K0.** On a PQ segment from `r` with `LegacyExited L₀ F r`, every legacy validator has exited.
 
@@ -656,17 +679,14 @@ theorem addValidatorPq_summary {config : Config} {s t : BeaconState preset .pq}
 
 /-- **The new validator of a deposit is a stamped step.**
 
-The legacy set gains the new validator exactly when the deposit exits it at once.
+The legacy set gains the new validator exactly when the deposit exits it at once (`legacyNext`).
 
-This is the ff6b25d3e deposit, which exits the validator it leaves unregistered.
-
-From 1747ff569 the deposit exits its new validator exactly when its key is legacy.
-
-That equivalence comes with the deposit's port to 1747ff569 (r1105). -/
+`addValidatorPq_legacyCreated` says that this is a legacy deposit. -/
 theorem KStep.of_addValidatorPq {config : Config} {s t : BeaconState preset .pq}
     {L : ValidatorIndex → Prop} {deposit : PendingDeposit}
     (ok : addValidatorPq config s deposit = .ok t) : KStep s t L (legacyNext s t L) := by
-  obtain ⟨index, indexAt, size, clock, -, old, w, found, never, -⟩ := addValidatorPq_summary ok
+  obtain ⟨index, indexAt, size, clock, -, old, w, found, -, -, never, -, -⟩ :=
+    addValidatorPq_summary ok
   refine ⟨Nat.le_of_eq (by rw [clock]), fun i inside => ?_, by omega, ?_⟩
   · unfold keyOf
     rw [old _ inside]
@@ -688,6 +708,37 @@ theorem KStep.of_addValidatorPq {config : Config} {s t : BeaconState preset .pq}
       rw [clock, exitNow]
       exact ⟨Nat.le_refl _, .inl never⟩
 
+/-- A deposit adds one validator. -/
+theorem addValidatorPq_size {config : Config} {s t : BeaconState preset .pq}
+    {deposit : PendingDeposit} (ok : addValidatorPq config s deposit = .ok t) :
+    t.validators.data.size = s.validators.data.size + 1 :=
+  let ⟨_, _, size, _⟩ := addValidatorPq_summary ok
+  size
+
+/-- **The exact law at a deposit (r1111).** A deposit creates a legacy validator iff its key is.
+
+Its key field names a BLS key (`is_legacy_pubkey`); the preset has two slots an epoch. -/
+theorem addValidatorPq_legacyCreated (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {config : Config} {s t : BeaconState preset .pq} {deposit : PendingDeposit}
+    (ok : addValidatorPq config s deposit = .ok t) :
+    LegacyCreated s t ↔ depositIsLegacy deposit = true := by
+  obtain ⟨index, indexAt, size, -, -, -, w, found, -, -, -, exitLegacy, exitFresh⟩ :=
+    addValidatorPq_summary ok
+  rw [indexAt] at found
+  constructor
+  · rintro ⟨-, v, read, exitNow⟩
+    rw [found] at read
+    cases read
+    cases legacy : depositIsLegacy deposit
+    · -- A deposit of a new key leaves its validator unexited, past the current epoch.
+      have far := currentEpoch_lt_far twoSlots s
+      rw [exitFresh legacy] at exitNow
+      rw [← exitNow] at far
+      omega
+    · rfl
+  · intro legacy
+    exact ⟨by omega, w, found, exitLegacy legacy⟩
+
 #print axioms KChain.legacy_not_active
 #print axioms KStep.trans
 #print axioms EpochsMoved.exited
@@ -696,5 +747,7 @@ theorem KStep.of_addValidatorPq {config : Config} {s t : BeaconState preset .pq}
 #print axioms KStep.of_frame
 #print axioms KStep.of_processRegistryUpdates
 #print axioms KStep.of_addValidatorPq
+#print axioms addValidatorPq_legacyCreated
+#print axioms KChain.legacy_lt_size_iff
 
 end EthLib.Consensus.Ring
