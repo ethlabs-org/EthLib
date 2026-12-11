@@ -200,6 +200,32 @@ No PQ analogue exists.
 It would be a pin setting with the core as the counted set, and it first needs the producers of the core's opening, churn and departed bounds on runs (leaf L9).
 This is leaf L8 of the plan, and it is optional: the headline can keep the premise.
 
+### Held states keep the facts of a chain when the anchor does and the runs meet the PQ inputs
+
+Leaf L13 of the plan bridges a run to `ChainReaches`, so that a state an honest store holds keeps `ChainHolds`.
+`Run.chainReaches` (`Transition/Totality/DepositBudget.lean`) reads a run as a chain of blocks before PQ only.
+`Run.chainReaches_of_inputs` (`Consensus/Proofs/ForkChoice/HeldChainHolds.lean`) does so at every fork.
+From PQ, each block of `ChainReaches` needs two inputs that a run alone does not give, so the run supplies them:
+- `Run.PqSupplyOpenAtEnds`: each slot that ends an epoch from PQ meets `PqEpochSupplyOpenAt`, the open inputs of the PQ supply bound;
+- `Run.PqBlocksCharged`: from PQ, the orbit's charge before and after each block is within the step's orbit bound, as `PqBlockCharge` asks (`Step.PqCharged` for one step).
+
+`Run.chainHolds_of_inputs` then carries `ChainHolds` from the start of a run to its end, at every fork and preset.
+`Store.Reachable.chainHolds_of_blockState` applies it to each state that a reachable store holds, through the run from the anchor state, and `…_pqMainnet` fixes the mainnet PQ chain: 1894 epochs from the anchor's epoch at a budget of `2^57` Gwei.
+These are proofs, kernel-checked at every preset; no counterexample was found.
+
+The bridge starts at the anchor state, not at genesis, for two reasons.
+- No theorem gives `ChainHolds` at a `Genesis` state built from deposits; `runHolds_emptyGenesisState` covers the empty state only.
+- `chainConditions_pqMainnet` covers 1894 epochs from the chain's first epoch, so `ChainHolds` counted from genesis has no usable `ChainConditions` at a PQ anchor far from genesis.
+
+So `ChainHolds` at every held state reduces to four inputs: `ChainHolds` at the anchor state, the deposit budget of the store's runs (`Run.DepositBudget`, as before PQ), and the two PQ inputs above.
+The signers' bound before PQ (`Run.SignersAtEnds`) holds on every run from a PQ state (`Run.signersAtEnds_of_pq`), so the mainnet PQ form does not take it.
+`PqEpochSupplyOpenAt` is open already ([the PQ run supply bound is open](#the-pq-run-supply-bound-is-open)); `PqEpochsOpen` implies it at the step's epoch orbit term.
+The orbit charge has no producer from the run; `PqBlockCharge.of_floor` gives it under `TotalActiveFloor`.
+
+L12 (task #168 in ethlabs-org/pq-orbit-swarm) is to carry `ChainHolds` as a field of a structure premise on the PQ headline.
+That premise is not on `work/fradamt/pq-ring` yet, so the field is not dropped here.
+Once it lands, the field can be replaced by these four inputs through `Store.Reachable.chainHolds_of_blockState`.
+
 ### The PQ headline takes no premise on the upgrade epoch
 
 The plan allowed a premise `upgraded : config.PQ_FORK_EPOCH ≤ anchor.justifiedCheckpoint.epoch`, to be included only if the proof reads it.

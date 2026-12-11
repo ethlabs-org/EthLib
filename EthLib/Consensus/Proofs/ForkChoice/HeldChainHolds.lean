@@ -1,0 +1,293 @@
+module
+
+public import EthLib.Consensus.Proofs.ForkChoice.CheckpointAncestry
+public import EthLib.Consensus.Proofs.Transition.Totality.DepositBudget
+
+/-!
+# Proofs: the states that a store holds keep the facts of a chain, from PQ too
+
+A run is a chain of blocks, then a run of slots, at every fork.
+
+`Run.chainReaches` reads it so before PQ only.
+
+From PQ each block and each epoch end needs two more inputs.
+
+They are the open inputs of the PQ supply bound, and the orbit's charge of each block.
+
+With them, a run from a state that keeps the facts of a chain ends in a state that keeps them.
+
+Each state that a reachable store holds is the end of a run from the anchor state.
+
+So it keeps the facts of a chain when the anchor state does and its runs meet the inputs.
+-/
+
+@[expose] public section
+
+namespace EthLib.Consensus
+
+open Base
+
+variable {preset : Preset} {config : Config} {checks : SignatureChecks}
+
+/-! ## The inputs of a run from PQ -/
+
+/-- At the end of an epoch from PQ, the open inputs of the PQ supply bound hold. -/
+def PqSupplyOpenAtEnd (config : Config) (checks : SignatureChecks) (budget extra : Nat)
+    (forked : ForkedBeaconState preset) : Prop :=
+  (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+    ∀ cached, processSlot forked.state = .ok cached → .pq ≤ forked.fork →
+      PqEpochSupplyOpenAt config checks budget extra cached
+
+/-- Each slot of the run that ends an epoch from PQ meets the open inputs of the PQ supply bound.
+-/
+def Run.PqSupplyOpenAtEnds (budget extra : Nat) {x : ForkedBeaconState preset} :
+    {y : ForkedBeaconState preset} → Run config checks x y → Prop
+  | _, .nil => True
+  | _, @Run.snoc _ _ _ _ m _ run (.slot _) =>
+    run.PqSupplyOpenAtEnds budget extra ∧ PqSupplyOpenAtEnd config checks budget extra m
+  | _, .snoc run (.block ..) => run.PqSupplyOpenAtEnds budget extra
+
+/-- From PQ, the orbit's charge before and after a block step is within `orbit`.
+
+A slot step asks nothing. -/
+def Step.PqCharged (orbit : Nat) {m l : ForkedBeaconState preset} (step : Step config checks m l) :
+    Prop :=
+  match step with
+  | .slot _ => True
+  | .block .. => .pq ≤ l.fork →
+    orbitFlagBound preset config m.state ≤ orbit ∧ orbitFlagBound preset config l.state ≤ orbit
+
+/-- From PQ, the orbit's charge before and after each block of the run is within `orbit`. -/
+def Run.PqBlocksCharged (orbit : Nat) {x : ForkedBeaconState preset} :
+    {y : ForkedBeaconState preset} → Run config checks x y → Prop
+  | _, .nil => True
+  | _, .snoc run step => run.PqBlocksCharged orbit ∧ step.PqCharged orbit
+
+/-- A run from a state at PQ or later asks nothing of the signers: each of its states is from PQ.
+-/
+theorem Run.signersAtEnds_of_pq {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork) :
+    ∀ {y : ForkedBeaconState preset} (run : Run config checks x y), run.SignersAtEnds
+  | _, .nil => trivial
+  | _, .snoc run (.slot _) =>
+    ⟨Run.signersAtEnds_of_pq pq run, fun _ _ _ before => absurd
+      (Nat.le_trans pq (fork_le_of_chainSteps run.chainSteps)) (Nat.not_le_of_lt before)⟩
+  | _, .snoc run (.block ..) => Run.signersAtEnds_of_pq pq run
+
+/-! ## A run as a chain of blocks, at every fork -/
+
+/-- A run is a chain of blocks, then a run of slots, at every fork.
+
+The run starts at a consensus fork, at the slot of its latest block header.
+
+Each block body is within the limits.
+
+Before PQ, the signers hold at most the active balance at epoch ends.
+
+From PQ, each epoch end meets the open inputs of the supply bound.
+
+From PQ, each block's orbit charge is within `orbit`. -/
+theorem Run.chainReaches_of_inputs {limits : BlockLimits} {budget orbit epochOrbit : Nat}
+    {x : ForkedBeaconState preset}
+    (consensus : x.fork.consensus = x.fork)
+    (fresh : x.state.latestBlockHeader.slot = x.state.slot) :
+    ∀ {y : ForkedBeaconState preset} (run : Run config checks x y),
+      run.BlocksBounded limits → run.SignersAtEnds → run.PqSupplyOpenAtEnds budget epochOrbit →
+      run.PqBlocksCharged orbit →
+      ∃ count u k, ChainReaches config checks limits budget orbit epochOrbit x count
+          run.blockSpent u ∧
+        u.state.latestBlockHeader.slot = u.state.slot ∧
+        advanceSlotsAcross config checks k u = .ok y ∧
+        EthLib.Consensus.SignersAtEnds config checks u k ∧
+        PqEpochSupplyOpen config checks budget epochOrbit u k := by
+  intro y run
+  induction run with
+  | nil =>
+    intro _ _ _ _
+    exact ⟨0, x, 0, .start, fresh, rfl, fun _ below => absurd below (Nat.not_lt_zero _),
+      fun _ below => absurd below (Nat.not_lt_zero _)⟩
+  | @snoc m _ run step ih =>
+    intro bounded signers opened charged
+    cases step with
+    | slot ok =>
+      obtain ⟨count, u, k, reach, header, adv, sig, sup⟩ :=
+        ih bounded signers.1 opened.1 charged.1
+      refine ⟨count, u, k + 1, reach, header, advanceSlotsAcross_succ_of_ok k adv ok, ?_, ?_⟩
+      · intro steps below r rOk
+        rcases Nat.lt_succ_iff_lt_or_eq.mp below with lt | rfl
+        · exact sig steps lt r rOk
+        · obtain rfl := Except.ok.inj (adv.symm.trans rOk)
+          exact signers.2
+      · intro steps below r rOk
+        rcases Nat.lt_succ_iff_lt_or_eq.mp below with lt | rfl
+        · exact sup steps lt r rOk
+        · obtain rfl := Except.ok.inj (adv.symm.trans rOk)
+          exact opened.2
+    | @block fork before after engine signed due okBlock =>
+      obtain ⟨count, u, k, reach, header, adv, sig, sup⟩ :=
+        ih bounded.1 signers opened charged.1
+      obtain ⟨blockRun, afterEq⟩ := applySignedBlock_steps okBlock
+      obtain ⟨atSlot, newer, -⟩ := processBlock_parentRoot blockRun.processedOk
+      cases k with
+      | zero =>
+        -- A block right after the last block, with no slot between them, is not newer.
+        simp only [advanceSlotsAcross, pure, Except.pure, Except.ok.injEq] at adv
+        subst adv
+        rw [header, ← atSlot] at newer
+        exact absurd newer (UInt64.lt_irrefl _)
+      | succ k =>
+        have slotEq := advanceSlotsAcross_slot (k + 1) adv
+        have consensusBefore := run.consensus consensus
+        have diff : signed.message.slot.toNat - u.state.slot.toNat = k + 1 := by
+          rw [atSlot]
+          simp only at slotEq
+          omega
+        have lt : u.state.slot < signed.message.slot := by
+          rw [UInt64.lt_iff_toNat_lt]
+          omega
+        -- The slots before the block and the block are one transition from the chain state.
+        have computed :
+            stateTransitionAcross config checks engine u signed true = .ok after := by
+          simp only [stateTransitionAcross, processSlotsAcross, ensure, lt, diff, adv,
+            bind, Except.bind, ↓reduceIte]
+          simp only at consensusBefore
+          simp only [consensusBefore, and_self, ↓reduceDIte]
+          exact okBlock
+        -- The slots before the block reach the state that the block step starts from.
+        have charge : PqBlockCharge config checks orbit u signed after := fun pq =>
+          ⟨fun advanced advancedOk => by
+            rw [diff, adv, Except.ok.injEq, ForkedBeaconState.mk.injEq] at advancedOk
+            obtain rfl := eq_of_heq advancedOk.2
+            exact (charged.2 pq).1, (charged.2 pq).2⟩
+        refine ⟨count + 1, ⟨_, after⟩, 0, ?_, headerSlot_of_applySignedBlock okBlock, rfl,
+          fun _ below => absurd below (Nat.not_lt_zero _),
+          fun _ below => absurd below (Nat.not_lt_zero _)⟩
+        exact ChainReaches.block reach bounded.2 (by rw [diff]; exact sig) (by rw [diff]; exact sup)
+          charge computed
+
+/-! ## The facts of a chain along a run -/
+
+/-- A run from a state that keeps the facts of a chain ends in a state that keeps them.
+
+This holds at every fork.
+
+Its blocks are within the deposit budget, and it ends within the epochs of the chain.
+
+Before PQ the signers hold at most the active balance at epoch ends.
+
+From PQ each epoch end meets the open inputs of the supply bound at the step's epoch orbit term.
+
+From PQ each block's orbit charge is within the step's orbit bound. -/
+theorem Run.chainHolds_of_inputs {start : RunStart} {step : BlockStep} {limits : BlockLimits}
+    {budget epochs lastEpoch startEpoch blocks : Nat} {x y : ForkedBeaconState preset}
+    (conditions : ChainConditions preset config start step budget epochs lastEpoch)
+    (fits : startEpoch + epochs ≤ lastEpoch)
+    (covers : ∀ fork, fork ≤ y.fork → step.Covers preset limits start budget epochs fork)
+    (inclusion : 0 < preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat)
+    (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
+    -- Only a run that reaches PQ needs the delays of the upgrade to PQ to fit.
+    (delays : .pq ≤ y.fork → config.UpgradeDelayFits)
+    (consensus : x.fork.consensus = x.fork)
+    (fresh : x.state.latestBlockHeader.slot = x.state.slot)
+    (holds : ChainHolds config start step budget startEpoch blocks x.state)
+    (run : Run config checks x y)
+    (within : y.state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
+    (budgeted : run.DepositBudget limits step.allowance) (signers : run.SignersAtEnds)
+    (opened : run.PqSupplyOpenAtEnds budget step.epochOrbit)
+    (charged : run.PqBlocksCharged step.orbit) :
+    ∃ count, ChainHolds config (start.spend run.blockSpent) (step.spend run.blockSpent) budget
+      startEpoch (blocks + count) y.state := by
+  obtain ⟨count, u, k, reach, -, adv, sig, sup⟩ :=
+    run.chainReaches_of_inputs (budget := budget) consensus fresh budgeted.1 signers opened charged
+  have uLe : u.fork ≤ y.fork := fork_le_of_chainSteps (advanceSlotsAcross_chainSteps adv)
+  have slotY := advanceSlotsAcross_slot k adv
+  have holdsU := ChainHolds.of_chainReaches conditions fits
+    (fun f le => covers f (Nat.le_trans le uLe)) inclusion conditions.run.withdrawable
+    activationIncrement (fun pq => delays (Nat.le_trans pq uLe)) holds reach budgeted.2
+    ((Nat.div_le_div_right (by omega)).trans within) (Nat.le_refl _) (Nat.le_refl _)
+  exact ⟨count, ChainHolds.of_advanceSlotsAcross (conditions.spend budgeted.2) fits k holdsU
+    (by rw [← slotY]; exact within) sig sup delays adv⟩
+
+/-! ## The states that a store holds -/
+
+/-- A state that a reachable store holds keeps the facts of a chain, at every fork.
+
+The anchor state keeps them, is at a consensus fork, and is at the slot of its latest block header.
+
+Every run from the anchor state to the held state meets the inputs of `Run.chainHolds_of_inputs`.
+
+The held state is within the epochs of the chain.
+
+The chain then spends at most the allowance, and its start and step are spent by that much. -/
+theorem Store.Reachable.chainHolds_of_blockState {fork : Fork}
+    {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
+    {store : Store preset fork}
+    (reachable : Store.Reachable config anchorState anchorBlock store)
+    -- Every block of the store was imported with the signature checks of the runs.
+    (imported : store.BlockStatesFromParents config (· = checks) anchorState anchorBlock)
+    -- No upgrade is due at any held slot, so the in-fork transition of the store is a run of steps.
+    (early : ∀ next ∈ config.nextFork fork, ∀ ⦃root : Root⦄ ⦃state : BeaconState preset fork⦄,
+      store.blockStates[root]? = some state →
+      state.slot.toNat < next.2.toNat * preset.SLOTS_PER_EPOCH.toNat)
+    {start : RunStart} {step : BlockStep} {limits : BlockLimits}
+    {budget epochs lastEpoch startEpoch blocks : Nat}
+    (conditions : ChainConditions preset config start step budget epochs lastEpoch)
+    (fits : startEpoch + epochs ≤ lastEpoch)
+    (covers : ∀ f, f ≤ fork → step.Covers preset limits start budget epochs f)
+    (inclusion : 0 < preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat)
+    (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
+    (delays : .pq ≤ fork → config.UpgradeDelayFits)
+    (consensus : fork.consensus = fork)
+    (fresh : anchorState.latestBlockHeader.slot = anchorState.slot)
+    (holds : ChainHolds config start step budget startEpoch blocks anchorState)
+    {root : Root} {state : BeaconState preset fork}
+    (held : store.blockStates[root]? = some state)
+    (within : state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
+    -- An assumption on the store's chain: every run from the anchor state meets the inputs.
+    (inputs : ∀ run : Run config checks ⟨fork, anchorState⟩ ⟨fork, state⟩,
+      run.DepositBudget limits step.allowance ∧ run.SignersAtEnds ∧
+        run.PqSupplyOpenAtEnds budget step.epochOrbit ∧ run.PqBlocksCharged step.orbit) :
+    ∃ spent count, spent ≤ step.allowance ∧
+      ChainHolds config (start.spend spent) (step.spend spent) budget startEpoch (blocks + count)
+        state := by
+  obtain ⟨run⟩ := reachable.nonempty_run_of_blockState imported early held
+  obtain ⟨budgeted, signers, opened, charged⟩ := inputs run
+  obtain ⟨count, chain⟩ := run.chainHolds_of_inputs conditions fits covers inclusion
+    activationIncrement delays consensus fresh holds within budgeted signers opened charged
+  exact ⟨run.blockSpent, count, budgeted.2, chain⟩
+
+/-- On mainnet, a state that a reachable PQ store holds keeps the facts of a PQ chain.
+
+The chain starts at an epoch up to `2^40` and lasts 1894 epochs.
+
+From PQ the runs ask nothing of the signers, so the inputs leave them out.
+
+The other premises are those of `Store.Reachable.chainHolds_of_blockState`. -/
+theorem Store.Reachable.chainHolds_of_blockState_pqMainnet {fork : Fork} (pq : .pq ≤ fork)
+    {anchorState : BeaconState Preset.mainnet fork}
+    {anchorBlock : BeaconBlock Preset.mainnet fork} {store : Store Preset.mainnet fork}
+    (reachable : Store.Reachable Config.mainnet anchorState anchorBlock store)
+    (imported : store.BlockStatesFromParents Config.mainnet (· = checks) anchorState anchorBlock)
+    (early : ∀ next ∈ Config.mainnet.nextFork fork, ∀ ⦃root : Root⦄
+      ⦃state : BeaconState Preset.mainnet fork⦄, store.blockStates[root]? = some state →
+      state.slot.toNat < next.2.toNat * Preset.mainnet.SLOTS_PER_EPOCH.toNat)
+    {startEpoch blocks : Nat} (earlyEpoch : startEpoch ≤ 2 ^ 40)
+    (consensus : fork.consensus = fork)
+    (fresh : anchorState.latestBlockHeader.slot = anchorState.slot)
+    (holds : ChainHolds Config.mainnet (RunStart.mainnet startEpoch) BlockStep.pqMainnet (2 ^ 57)
+      startEpoch blocks anchorState)
+    {root : Root} {state : BeaconState Preset.mainnet fork}
+    (held : store.blockStates[root]? = some state)
+    (within : state.slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + 1894)
+    (inputs : ∀ run : Run Config.mainnet checks ⟨fork, anchorState⟩ ⟨fork, state⟩,
+      run.DepositBudget BlockLimits.mainnet BlockStep.pqMainnet.allowance ∧
+        run.PqSupplyOpenAtEnds (2 ^ 57) BlockStep.pqMainnet.epochOrbit ∧
+        run.PqBlocksCharged BlockStep.pqMainnet.orbit) :
+    ∃ spent count, spent ≤ BlockStep.pqMainnet.allowance ∧
+      ChainHolds Config.mainnet ((RunStart.mainnet startEpoch).spend spent)
+        (BlockStep.pqMainnet.spend spent) (2 ^ 57) startEpoch (blocks + count) state :=
+  reachable.chainHolds_of_blockState imported early (chainConditions_pqMainnet earlyEpoch)
+    (Nat.le_refl _) (fun f _ => blockStep_covers_pqMainnet startEpoch f) (by decide) (by decide)
+    (fun _ => Config.upgradeDelayFits_mainnet) consensus fresh holds held within fun run =>
+      ⟨(inputs run).1, Run.signersAtEnds_of_pq pq run, (inputs run).2⟩
+
+end EthLib.Consensus
