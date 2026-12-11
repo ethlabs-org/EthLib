@@ -231,8 +231,11 @@ def computeSubscribedSubnets (preset : Preset) (config : Config)
     (nodeId : Networking.Gossip.NodeID) (epoch : Epoch) :
     Except (SubnetError ShuffleError) (List SubnetID) :=
   -- Ring PQ `compute_subscribed_subnet` at `bc90a2e25` maps each subscription index to zero.
+  --
+  -- PQ spec `2536cc1d6` subscribes to `SUBNETS_PER_NODE_PQ` subnets, one index each.
   let params := config.toSubnetParameters
-  let params := if .pq ≤ config.forkAtEpoch epoch then { params with ATTESTATION_SUBNET_COUNT := 1 }
+  let params := if .pq ≤ config.forkAtEpoch epoch then
+      { params with ATTESTATION_SUBNET_COUNT := 1, SUBNETS_PER_NODE := config.SUBNETS_PER_NODE_PQ }
     else params
   -- The rule of the network layer, with the shuffle of the preset as its permutation.
   Networking.Gossip.computeSubscribedSubnets params

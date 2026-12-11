@@ -104,6 +104,10 @@ structure Config extends Networking.Gossip.SubnetParameters where
   CORE_SIZE : UInt64
   /-- From PQ: the size of the orbit of the attesting set. -/
   ORBIT_SIZE : UInt64
+  /-- From PQ: the number of long-lived attestation subnets that a node subscribes to.
+
+  It replaces `SUBNETS_PER_NODE`. -/
+  SUBNETS_PER_NODE_PQ : UInt64
   /-- The length of a slot, in milliseconds. -/
   SLOT_DURATION_MS : UInt64
   /-- The expected time between two blocks of the deposit chain, in seconds. -/
@@ -270,6 +274,7 @@ def mainnet : Config where
   UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY := 2 ^ 14
   CORE_SIZE := 6144
   ORBIT_SIZE := 2 ^ 11
+  SUBNETS_PER_NODE_PQ := 1
   SLOT_DURATION_MS := 12000
   SECONDS_PER_ETH1_BLOCK := 14
   MIN_VALIDATOR_WITHDRAWABILITY_DELAY := 2 ^ 8

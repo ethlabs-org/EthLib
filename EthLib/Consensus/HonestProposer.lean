@@ -348,7 +348,7 @@ def computeBlockAttestations (config : Config) (checks : SignatureChecks)
       if members.any (fun m => m.attesterIndex == s.attesterIndex) then continue
       groups := groups.set i (key, data, s :: members)
     else
-      if groups.size == preset.MAX_ATTESTATIONS_ELECTRA.toNat then continue
+      if groups.size == preset.MAX_ATTESTATIONS_PQ.toNat then continue
       groups := groups.push (dataRoot, s.data, [s])
     count := count + 1
   groups.mapM fun (_, data, members) => do
