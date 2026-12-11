@@ -2246,6 +2246,9 @@ Not yet released.
   `getProposerScore`, `justifiedTally`, `isHeadWeak`, `isParentStrong`, `validateOnAttesterSlashing` and the two balance sources of the fast confirmation walk read it, and `validateOnAttesterSlashing` now validates a slashing in the state of the justified checkpoint instead of the state of its block.
   `blockStateAtEpoch`, `computeCheckpointState` and `storeTargetCheckpointState` move to `Consensus/ForkChoice/Head.lean` with their names unchanged.
   A caller of the removed theorems `updateCheckpointsPq_eq`, `updateCheckpointsPq_frame`, `updateCheckpointsPq_step`, `updateCheckpointsPq_kept` and `updateCheckpointsPq_sameCheckpoints` proves against `updateCheckpoints` and the simp lemmas `updateCheckpoints_blocks`, `updateCheckpoints_blockStates`, `updateCheckpoints_timeMs` and `updateCheckpoints_genesisTimeMs`, which the removed forms followed from.
+- In Lean, the block, attester-slashing and proposer-slashing gossip validators read `Store.getHeadState` (`Consensus/Gossip/Seen.lean`), new, in place of the plain head state (spec `a5e2fd145`, cross-family review pending, PQ-FORK "The checkpoint read is lazy across the upgrade").
+  From PQ a head state from before the upgrade reads at the upgrade epoch through `getCheckpointState`, so the PQ signatures and fork domains verify against an upgraded state.
+  The other gossip topics keep `Store.headState`.
 - In Lean, `quorumReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumReserve.lean`) changes from PQ, and is unchanged before.
   Its headroom reads `MAX_EFFECTIVE_BALANCE_PQ`.
   Its gain adds `coreJoining`, the core(E+1) balance less the core(E) balance at the call's state.

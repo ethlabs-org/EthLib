@@ -966,6 +966,11 @@ In a PQ-anchored store every block is a PQ block, so the remap matters only at a
 EthLib's single-fork store cannot hold the Heze states that pre-upgrade blocks keep under the lazy rule, so `get_slot_committee` for slots before the upgrade, which now reads real Heze committees, is outside the model.
 Fast confirmation across the upgrade, under the lazy checkpoint read with J < F, can see core drift: late F−1 registrations, exits, consolidations and balance changes miss J, and consolidations at F move weight between indices in different F−1 Heze slots. Covering it needs a store spanning both forks, which is outside EthLib's single-fork store. P4 at `f7dcb5cba` found no wrong confirmation.
 
+Spec `a5e2fd145` adds `get_head_state` and reads it in the block, attester-slashing and proposer-slashing gossip validations, so PQ signatures and fork domains verify against an upgraded state while the head block is still from before the upgrade.
+`Store.getHeadState` (`Gossip/Seen.lean`) mirrors it: the state of the head block, which from PQ a head state from before the upgrade reads at the upgrade epoch through `getCheckpointState`.
+The two block-gossip validators (`Gossip/Block.lean`) and the two slashing validators (`Gossip/Operations.lean`) read it; the other gossip topics keep the plain head state, as the spec does.
+The same single-fork scope note applies: a pre-`PQ_FORK_EPOCH` head state reads at the upgrade epoch through the remap, which is outside the model when the head is the pre-upgrade anchor of a PQ store.
+
 ## Fork choice counts the current core at PQ
 
 Spec `b9cc5af44` removes the store and epoch-gap check from `get_fork_choice_indices`.

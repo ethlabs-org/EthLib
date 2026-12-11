@@ -162,8 +162,9 @@ def validateGloasBeaconBlock (config : Config) (checks : SignatureChecks) (seen 
   match store.blockStates[block.parentRoot]? with
   | none => return .reject "block's parent is invalid"
   | some parentState => do
-  -- REJECT unless the proposer index names a validator of the state after the head.
-  let state ← store.headState config
+  -- REJECT unless the proposer index names a validator of the state after the head, which
+  -- PQ `get_head_state` at spec a5e2fd145 reads through the lazy checkpoint read.
+  let state ← store.getHeadState config
   match state.validators.data[block.proposerIndex.toNat]? with
   | none => return .reject "proposer index out of range"
   | some proposer => do
@@ -244,8 +245,9 @@ def validateBeaconBlock (config : Config) (checks : SignatureChecks) (seen : See
   -- From Capella, IGNORE when the payload of the parent is invalid.
   (ignoreUnless (!(decide (.shapella ≤ fork)) || status != PAYLOAD_STATUS_INVALIDATED)
     "block's parent is valid and its payload is invalid").andThenM fun _ => do
-  -- REJECT unless the proposer index names a validator of the state after the head.
-  let state ← store.headState config
+  -- REJECT unless the proposer index names a validator of the state after the head, which
+  -- PQ `get_head_state` at spec a5e2fd145 reads through the lazy checkpoint read.
+  let state ← store.getHeadState config
   match state.validators.data[block.proposerIndex.toNat]? with
   | none => return .reject "proposer index out of range"
   | some proposer => do
