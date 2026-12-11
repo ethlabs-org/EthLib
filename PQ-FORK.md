@@ -582,6 +582,19 @@ The next epoch keeps the members of that core who remain candidates and draws it
 A validator that first activates in the next epoch cannot enter that core by ranking alone.
 Spec `0067c1d0b` clarifies the displacement docstring and tests the upgrade rule with a larger entrant.
 
+### Fast confirmation takes phase0's honest support
+
+Spec `c9f305954` (pq-orbit `1a11b371e`) gives `compute_honest_ffg_support_for_current_target` the body of phase0, against the core balance, and removes `get_core_participants_till_now`.
+`Store.computeHonestFfgSupportForCurrentTarget` follows at every fork.
+The weight so far is `computeCommitteeWeightBetweenSlots` from the epoch start to `t - 1`, and the adversarial weight is `computeAdversarialWeight` of the same slots.
+At PQ both read the current core members of those committees and the equivocators among them, as the old body did.
+So the support and the two tests change their answers in two cases only.
+A window whose core members hold less than `EFFECTIVE_BALANCE_INCREMENT` now weighs that increment, through the floor of `get_total_balance`, where the old weight was 0.
+At `current_slot = 0` the last slot `t - 1` now fails, where the old body read an empty window.
+`TargetCountBounds` changes its statement: it reads the weight so far from `computeCommitteeWeightBetweenSlots` at every fork, in place of the stake of `Store.ffgPastMembers` at PQ (r1156, r1164).
+Its conclusions still read `Store.ffgPastMembers`.
+`Execution.honestTargetVotes_of_byzantineStakeAtMost` keeps its statement, since a larger weight only lowers the support.
+
 ## Orbit redraw can charge the source's entire orbit stake
 
 **Orbit redraw can charge the source's entire orbit stake, up to 16,777,216 ETH on mainnet. Its fraction of attesting stake and its effect on confirmation depend on the source and the observed margin** (r830, r832, r836).
