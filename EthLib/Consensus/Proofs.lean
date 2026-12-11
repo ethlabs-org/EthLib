@@ -6,7 +6,6 @@ public import EthLib.Consensus.Proofs.CoreDisplacement
 public import EthLib.Consensus.Proofs.UpgradeAttestingSets
 public import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 public import EthLib.Consensus.Proofs.Transition.AttestingSetsCounted
-public import EthLib.Consensus.Proofs.Transition.OrbitScaleRun
 public import EthLib.Consensus.Proofs.Transition.RingHolds
 public import EthLib.Consensus.Proofs.Types
 public import EthLib.Consensus.Proofs.Accessors.Draw
@@ -420,6 +419,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.Horizon
 public import EthLib.Consensus.Proofs.Transition.Totality.Inactivity
 public import EthLib.Consensus.Proofs.Transition.Totality.Justification
 public import EthLib.Consensus.Proofs.Transition.Totality.OrbitRewards
+public import EthLib.Consensus.Proofs.Transition.Totality.OrbitScaleRun
 public import EthLib.Consensus.Proofs.Transition.Totality.Pending
 public import EthLib.Consensus.Proofs.Transition.Totality.PendingBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.PendingDeposits

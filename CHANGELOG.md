@@ -2198,6 +2198,8 @@ Not yet released.
   Most of these proofs take the result to be the state after the block step, which the new step changes.
   No existing statement changes.
 
+- In Lean, `Run.orbitScaleFitAt_of_lt` and `Run.orbitScaleFitAt_recent_of_genesis` (`Consensus/Proofs/Transition/Totality/OrbitScaleRun.lean`) derive the orbit scaling fit `OrbitScaleFitAt` on runs from before PQ, for a registry below `2^26` and within `scale * ORBIT_SIZE`, and `baseRewardCeiling_mul_lt_mainnet` states `baseRewardCeiling * 2^26 < 2^64` on mainnet; no existing statement changes.
+
 
 ### Changes that break callers
 - In Lean, `Preset` has a new required field `MAX_ATTESTATIONS_PQ` and `Config` a new required field `SUBNETS_PER_NODE_PQ`.
