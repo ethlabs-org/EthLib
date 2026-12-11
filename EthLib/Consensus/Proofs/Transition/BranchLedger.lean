@@ -771,6 +771,8 @@ private theorem Run.tally {F : Fork} {a : BeaconState preset F} {y : ForkedBeaco
         exact ⟨_, rfl, _, _, _, _, _, _, _, _, _, tally.slot computed epoch⟩)
       tail same
 
+-- `matched` keeps its name so that existing readers keep their arguments, named ones included.
+set_option linter.unusedVariables false in
 /-- Inside one epoch, take each validator with an exit set.
 
 Its withdrawable epoch only rises, and moves only for a slashed validator.
@@ -781,7 +783,7 @@ A slot inside the epoch changes no validator, so the theorem takes no premise fr
 theorem Run.withdrawableKept_of_same_epoch {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
     (same : getCurrentEpoch y.state = getCurrentEpoch x.state)
-    (_matched : BalancesMatch x.state) :
+    (matched : BalancesMatch x.state) :
     WithdrawableKept x.state y.state := by
   obtain ⟨F, a⟩ := x
   have lives := Run.induction_of_same_epoch
@@ -802,12 +804,14 @@ theorem Run.withdrawableKept_of_same_epoch {x y : ForkedBeaconState preset}
   obtain ⟨_, rfl, livesAB, -⟩ := lives
   exact livesAB.withdrawableKept
 
+-- `early` keeps its name so that existing readers keep their arguments, named ones included.
+set_option linter.unusedVariables false in
 /-- Before PQ, inside one epoch, the withdrawable epoch of each validator with an exit set only
 rises, and moves only for a slashed validator. -/
 theorem Run.withdrawableKept_of_same_epoch_of_lt {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
     (same : getCurrentEpoch y.state = getCurrentEpoch x.state) (matched : BalancesMatch x.state)
-    (_early : x.fork < .pq) : WithdrawableKept x.state y.state :=
+    (early : x.fork < .pq) : WithdrawableKept x.state y.state :=
   tail.withdrawableKept_of_same_epoch same matched
 
 /-! ## The branch corrections -/
