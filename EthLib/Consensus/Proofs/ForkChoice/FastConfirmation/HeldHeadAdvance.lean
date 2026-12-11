@@ -9,21 +9,24 @@ import EthLib.Consensus.Proofs.Transition.ForkBoundary
 /-!
 # Proofs: from PQ, held honest states advance through the epochs that no block ran
 
-From PQ a store reads the committees of a slot from its shuffling source: the head's ancestor at the
-slot, with its slots processed to the start of the slot's epoch (`Store.getSlotCommittee`). When no
-block of the head's chain ran that epoch, the read runs the epoch transitions from a held state
-itself. Before PQ the read takes the shuffling from the head state under the seed lookahead, and
-runs no epoch transition.
+`HeldHeadAdvanceInputs` names what the chain law reads for such an advance.
 
-`HeldHeadAdvanceInputs` names what the chain law `ChainHolds.processSlotsAcross_exists_ok` reads for
-such an advance, and `HeldHeadAdvanceInputs.advance` proves the advance from it. Its fields:
-- `floor`: the candidate floor `HeldCandidatesFloor`, a liveness assumption on the registry;
-- `draws`: the draws ending once their lists are not empty, which depends on the hashes only;
-- `conditions` and `chain`: the chain bounds, and a chain witness for each held state;
-- `sized` and `epochsOpen`: the remaining open inputs of the chain law.
-The other inputs of the chain law are derived: from PQ, `SignersAtEnds` and
-`EpochLimitBeforeAltair` say nothing, and before the next fork no upgrade to PQ is due.
+`HeldHeadAdvanceInputs.advance` proves the advance from it.
 -/
+
+-- From PQ a store reads a slot's committees from its shuffling source (`Store.getSlotCommittee`).
+--
+-- That source is the head's ancestor at the slot, processed to the start of the slot's epoch.
+--
+-- When no block of the head's chain ran that epoch, the read runs the epoch transitions itself.
+--
+-- Before PQ the read takes the shuffling from the head state and runs no epoch transition.
+--
+-- From PQ, `SignersAtEnds` and `EpochLimitBeforeAltair` say nothing.
+--
+-- Before the next fork no upgrade to PQ is due.
+--
+-- So the advance derives those three inputs of the chain law.
 
 @[expose] public section
 
@@ -91,8 +94,9 @@ def HeldHonestState (last : Nat) (state : BeaconState preset fork) : Prop :=
 
 /-- A witness that a state is a state of a chain, what the chain law reads of it.
 
-What the blocks of the chain spent moves from the step's allowance into the start. The chain's
-epochs reach the horizon, and its last epoch bounds them. -/
+What the blocks of the chain spent moves from the step's allowance into the start.
+
+The chain's epochs reach the horizon, and its last epoch bounds them. -/
 def ChainWitness (config : Config) (start : RunStart) (step : BlockStep)
     (budget epochs lastEpoch : Nat) (horizon : Epoch) (state : BeaconState preset fork)
     (spent : ChainSpend) (startEpoch blocks : Nat) : Prop :=
@@ -102,8 +106,9 @@ def ChainWitness (config : Config) (start : RunStart) (step : BlockStep)
 
 /-- **From PQ, what an advance of a held honest state through the epochs up to the horizon reads.**
 
-Each field is an input of the chain law `ChainHolds.processSlotsAcross_exists_ok`, or of the split
-of its draw premise (`DrawsEnd.of_candidates`). PQ-FORK states how each is discharged. -/
+Each field is an input of `ChainHolds.processSlotsAcross_exists_ok` or of `DrawsEnd.of_candidates`.
+
+PQ-FORK states how each is discharged. -/
 structure HeldHeadAdvanceInputs (start : RunStart) (step : BlockStep)
     (budget epochs lastEpoch : Nat) (horizon : Epoch) (limit : Nat) : Prop where
   /-- The state type has a lawful SSZ projection at every fork, as on mainnet and minimal. -/
@@ -134,8 +139,7 @@ structure HeldHeadAdvanceInputs (start : RunStart) (step : BlockStep)
   sized : ∀ state, HeldHonestState (e := e) limit state → ∀ count,
     (state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤ horizon.toNat →
       StatesSized config .bls ⟨fork, state⟩ count
-  /-- From a held honest state of a chain, each epoch end up to the horizon meets its open
-  inputs. -/
+  /-- From a held state of a chain, each epoch end within the horizon meets its open inputs. -/
   epochsOpen : ∀ state spent startEpoch blocks, HeldHonestState (e := e) limit state →
     ChainWitness config start step budget epochs lastEpoch horizon state spent startEpoch blocks →
     ∀ count, (state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤ horizon.toNat →
@@ -150,7 +154,8 @@ theorem HeldHeadAdvanceInputs.advance {start : RunStart} {step : BlockStep}
     (inputs : HeldHeadAdvanceInputs (e := e) start step budget epochs lastEpoch horizon limit)
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
-    (pq : .pq ≤ fork) {state : BeaconState preset fork} (held : HeldHonestState (e := e) limit state)
+    (pq : .pq ≤ fork) {state : BeaconState preset fork}
+    (held : HeldHonestState (e := e) limit state)
     {epoch : Epoch} {startSlot : Slot} (behind : getCurrentEpoch state < epoch)
     (within : epoch ≤ horizon) (startOk : computeStartSlotAtEpoch preset epoch = .ok startSlot) :
     ∃ shuffled, processSlots config .bls state startSlot = .ok shuffled ∧
@@ -267,6 +272,7 @@ theorem HeldHeadAdvanceInputs.advance {start : RunStart} {step : BlockStep}
 /-- **From PQ, each shuffling source of an honest store's window advances to its epoch.**
 
 The store is held at a time up to the limit, and the window ends in an epoch up to the horizon.
+
 This is the receiver read's `ShufflingSourcesAdvance`, and the caller's for `NearWindowCounts`. -/
 theorem HeldHeadAdvanceInputs.shufflingSourcesAdvance {start : RunStart} {step : BlockStep}
     {budget epochs lastEpoch : Nat} {horizon : Epoch} {limit : Nat}

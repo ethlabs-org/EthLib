@@ -308,7 +308,7 @@ When L3 (pq-orbit-swarm #160) is on `work/fradamt/pq-ring`, the headline and its
 |---|---|---|
 | `floor : HeldCandidatesFloor` | the candidate floor above | open: a liveness assumption on the registry |
 | `draws` | `DrawsEndOfCandidates` from each held state up to the horizon | open: depends on the hashes only, as `DrawsEnd` |
-| `chain` | each held state has a `ChainWitness`: `ChainHolds` at a spend within the allowance, with epochs reaching the horizon | by the Run → `ChainReaches` bridge, pq-orbit-swarm #184 |
+| `chain` | each held state has a `ChainWitness`: `ChainHolds` at a spend within the allowance, with epochs reaching the horizon | by the Run → `ChainReaches` bridge, pq-orbit-swarm #184, which replaces it with three fields: `PqBlocksCharged` (open; `PqBlockCharge.of_floor` discharges it under `TotalActiveFloor`), `ChainHolds` at the anchor, and `DepositBudget` |
 | `conditions : ChainConditions` | the bounds of the chain | `chainConditions_pqMainnet` on mainnet; no producer on minimal |
 | `sized` | `StatesSized` from each held state up to the horizon | open: no theorem gives `SszType.Sized` for a reached PQ state, and `AttestingSetsSized` bounds only the core and orbit |
 | `epochsOpen` | `PqEpochsOpen` from each held state of a chain up to the horizon | open, unchanged and not widened (see [the PQ run supply bound](#the-pq-run-supply-bound-is-open)) |

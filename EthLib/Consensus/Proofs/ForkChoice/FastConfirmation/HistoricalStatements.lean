@@ -712,15 +712,18 @@ def HeldTerminalStakeFloor (horizon : Epoch) (last : Nat) : Prop :=
     3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
       2 * stake (DirectSafety.effectiveWeight state) (DirectSafety.justificationKeys state)
 
-/-- From PQ, each epoch end that processing slots reaches from a held honest state has at least
-`SLOTS_PER_EPOCH` candidates for the epoch that its transition draws.
+/-- From PQ, each epoch end reached from a held honest state has `SLOTS_PER_EPOCH` candidates.
 
-That epoch is one past the seed lookahead. Its epoch end is at most one epoch past the horizon.
+The epoch ends are those that processing slots reaches, up to one epoch past the horizon.
 
-An assumption on the registry, of the liveness kind: the chain halts when its candidates leave.
-With no candidate the proposer draw throws (`pqProposerCandidates_nonempty_of_processEpoch`). With
-fewer than `SLOTS_PER_EPOCH`, some slot of that epoch has an empty committee, and its payload
-timeliness draw throws. -/
+The candidates are those of the epoch that the transition at that end draws.
+
+A liveness assumption on the registry: the chain halts when its candidates leave. -/
+-- With no candidate the proposer draw throws (`pqProposerCandidates_nonempty_of_processEpoch`).
+--
+-- With fewer than `SLOTS_PER_EPOCH`, some slot of the drawn epoch has an empty committee.
+--
+-- Its payload timeliness draw then throws.
 def HeldCandidatesFloor (horizon : Epoch) (last : Nat) : Prop :=
   ∀ w ∈ J, ∀ k, (e.world k).time ≤ last → ∀ (root : Root) (state : BeaconState preset fork),
     ((e.world k).state w).blockStates[root]? = some state →

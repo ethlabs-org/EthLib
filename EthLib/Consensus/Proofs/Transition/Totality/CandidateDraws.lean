@@ -9,24 +9,28 @@ import EthLib.Consensus.Proofs.AttestingSetUpdate
 /-!
 # Proofs: from PQ, the epoch draws need `SLOTS_PER_EPOCH` candidates
 
-From PQ the epoch transition draws, for the epoch `e + MIN_SEED_LOOKAHEAD + 1`, the proposers of each
-slot from the candidates `pqProposerCandidates`, and the payload timeliness committee of each slot
-from that slot's beacon committees. Those committees are cut from the attesting set that the same
-transition writes, and every member of that set is a candidate.
+The draw premise `EpochDrawsEnd` splits into the count of candidates (`CandidatesFill`).
 
-A draw from an empty list throws `noCandidates`. So with no candidate the proposer draw fails, and
-with fewer than `SLOTS_PER_EPOCH` candidates some slot has an empty committee and its payload draw
-fails. With at least `SLOTS_PER_EPOCH` candidates neither list is empty, and whether a draw ends
-depends only on the hashes, which a run assumes (`DrawsEnd`).
+The rest is the draws ending once their lists are not empty (`EpochDrawsEndOfCandidates`).
 
-This file splits the draw premise of an epoch accordingly:
-- `CandidatesFill`, the count of candidates, a fact about the registry;
-- `EpochDrawsEndOfCandidates`, the draws ending once their lists are not empty, about the hashes.
-
-`EpochDrawsEnd.of_candidates` gives the existing premise `EpochDrawsEnd` from the two, and
-`processEpoch_error_of_no_candidates` shows that the count is needed: without a candidate the
-epoch transition fails.
+A PQ epoch transition fails without a candidate (`pqProposerCandidates_nonempty_of_processEpoch`).
 -/
+
+-- From PQ the epoch transition draws for the epoch `e + MIN_SEED_LOOKAHEAD + 1`.
+--
+-- It draws the proposer of each slot from `pqProposerCandidates`.
+--
+-- It draws the payload timeliness committee of each slot from that slot's beacon committees.
+--
+-- Those are cut from the attesting set that the same transition writes.
+--
+-- That set holds only candidates.
+--
+-- A draw from an empty list throws `noCandidates`.
+--
+-- So the proposer draw needs a candidate, and the payload draws need `SLOTS_PER_EPOCH`.
+--
+-- With that many, whether a draw ends depends on the hashes only, which a run assumes (`DrawsEnd`).
 
 @[expose] public section
 
@@ -56,8 +60,9 @@ private theorem filterMap_zipIdx_eq_filter_range' {α : Type} (p : α → Bool)
       List.filter_cons, rest, hf, head]
     cases p a <;> rfl
 
-/-- From PQ, whether a registry position holds a candidate of an epoch: an unslashed validator
-that is active in it. A position past the end of the registry holds none. -/
+/-- From PQ, whether a registry position holds an unslashed validator active in an epoch.
+
+A position past the end of the registry holds none. -/
 def isCandidateAt (state : BeaconState preset fork) (epoch : Epoch) (position : Nat) : Bool :=
   isActiveAt state epoch position && !(slashedFlagAt state position).getD false
 
@@ -76,8 +81,9 @@ private theorem candidatePositions_eq (state : BeaconState preset fork) (epoch :
       simp [isCandidateAt, isActiveAt, slashedFlagAt, Array.getElem?_eq_getElem inside]
   simpa using this
 
-/-- Two registries with the same candidate positions, the second at least as long, have the same
-candidates. -/
+/-- Registries with the same candidate positions have the same candidates.
+
+The second must be at least as long. -/
 theorem pqProposerCandidates_eq_of_positions {s t : BeaconState preset fork} (pq : .pq ≤ fork)
     {epoch : Epoch} (grows : s.validators.data.size ≤ t.validators.data.size)
     (same : ∀ position, isCandidateAt t epoch position = isCandidateAt s epoch position) :
@@ -95,8 +101,9 @@ theorem pqProposerCandidates_eq_of_positions {s t : BeaconState preset fork} (pq
     rw [longer, List.range_add, List.filter_append, tail, List.append_nil]
   simp only [pqProposerCandidates, candidatePositions_eq, positions]
 
-/-- From Altair, a trace of epoch stages keeps the candidate positions of each epoch up to the
-current epoch plus `MAX_SEED_LOOKAHEAD`. -/
+/-- From Altair, a trace of epoch stages keeps the candidate positions of early epochs.
+
+Those epochs are at most the current epoch plus `MAX_SEED_LOOKAHEAD`. -/
 theorem EpochTrace.isCandidateAt_eq (altair : .altair ≤ fork) {stages : List EpochStage}
     {s t : BeaconState preset fork}
     (trace : EpochTrace (EpochStage.action config checks) stages s t) {epoch : Epoch}
@@ -105,8 +112,9 @@ theorem EpochTrace.isCandidateAt_eq (altair : .altair ≤ fork) {stages : List E
   unfold isCandidateAt
   rw [activeKept_epochTrace altair trace epoch low position, trace.slashedFlagAt_eq position]
 
-/-- From PQ, a trace of epoch stages keeps the candidates of each epoch up to the current epoch
-plus `MAX_SEED_LOOKAHEAD`. -/
+/-- From PQ, a trace of epoch stages keeps the candidates of early epochs.
+
+Those epochs are at most the current epoch plus `MAX_SEED_LOOKAHEAD`. -/
 theorem EpochTrace.pqProposerCandidates_eq (pq : .pq ≤ fork) {stages : List EpochStage}
     {s t : BeaconState preset fork}
     (trace : EpochTrace (EpochStage.action config checks) stages s t) {epoch : Epoch}
@@ -116,8 +124,9 @@ theorem EpochTrace.pqProposerCandidates_eq (pq : .pq ≤ fork) {stages : List Ep
   pqProposerCandidates_eq_of_positions pq (stepKeeps_epochTrace altair trace).1
     (trace.isCandidateAt_eq altair low)
 
-/-- The epoch of the draws, one past the seed lookahead, is at most the fixed epoch of a state when
-the longest lookahead is longer than the shortest. -/
+/-- The epoch of the draws, one past the seed lookahead, is at most the fixed epoch of a state.
+
+The longest lookahead must be longer than the shortest. -/
 theorem drawEpoch_le_activityFixedEpoch
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.MAX_SEED_LOOKAHEAD.toNat)
     (state : BeaconState preset fork) :
@@ -165,16 +174,14 @@ theorem computeSlotProposer_error_of_empty (gloas : .glamsterdam ≤ fork)
 theorem epochStages_eq_around_lookahead :
     EpochStage.epochStages = (readyStages ++ [.syncCommittees]) ++
       (.proposerLookahead :: [.attestingSetUpdate, .ptcWindow, .preregistrationExpiry]) := by
-  simp only [EpochStage.epochStages, readyStages, EpochStage.tailStages, List.append_assoc, List.cons_append,
-    List.nil_append]
+  simp only [EpochStage.epochStages, readyStages, EpochStage.tailStages, List.append_assoc,
+    List.cons_append, List.nil_append]
 
 /-- **From PQ, an epoch transition that succeeds had a candidate for the epoch that it draws.**
 
-That epoch is one past the seed lookahead. The longest lookahead must be longer than the shortest,
-as on mainnet and minimal, and an epoch must have a slot.
+That epoch is one past the seed lookahead.
 
-So a PQ state with no unslashed validator active in that epoch fails its epoch transition: the
-proposer draw throws `noCandidates`, as upstream `compute_proposer_index` asserts a nonempty list. -/
+So without a candidate the transition fails, as upstream `compute_proposer_index` asserts. -/
 theorem pqProposerCandidates_nonempty_of_processEpoch (pq : .pq ≤ fork)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.MAX_SEED_LOOKAHEAD.toNat)
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) {state after : BeaconState preset fork}
@@ -244,11 +251,13 @@ def PtcDrawsEndOfMembers (state : BeaconState preset fork) (epoch : Epoch) : Pro
           (Cryptography.Hash.Sha256.hash32 ⟨seed.toArray ++ (ByteOrder.toLE 8 slot.toNat).toArray⟩)
           (ptcSize preset fork) false = .ok committee
 
-/-- The draws of an epoch transition end once their lists are not empty: the part of
-`EpochDrawsEnd` that depends on the hashes only.
+/-- The draws of an epoch transition end once their lists are not empty.
 
-Before PQ it is `EpochDrawsEnd` itself. From PQ it keeps the key check and asks the proposer and
-payload timeliness draws only for lists that are not empty. -/
+It is the part of `EpochDrawsEnd` that depends on the hashes only.
+
+Before PQ it is `EpochDrawsEnd` itself.
+
+From PQ it keeps the key check, and asks the draws only for lists that are not empty. -/
 structure EpochDrawsEndOfCandidates (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) : Prop where
   /-- Before PQ, the draws end, as `EpochDrawsEnd` states. -/
@@ -259,8 +268,7 @@ structure EpochDrawsEndOfCandidates (config : Config) (checks : SignatureChecks)
     ∀ ready, EpochTrace.run (EpochStage.action config checks) readyStages state = .ok ready →
       ∀ validator ∈ ready.validators.data,
         ∃ point, Cryptography.Bls.G1.keyValidatePoint validator.pubkey.bytes = .ok point
-  /-- From PQ, the proposer draws one epoch past the seed lookahead end once they have a
-  candidate. -/
+  /-- From PQ, the proposer draws one past the seed lookahead end once they have a candidate. -/
   proposers : .pq ≤ fork → ∀ synced,
     EpochTrace.run (EpochStage.action config checks) (readyStages ++ [.syncCommittees]) state =
         .ok synced →
@@ -268,8 +276,9 @@ structure EpochDrawsEndOfCandidates (config : Config) (checks : SignatureChecks)
         validator.effectiveBalance.toNat ≤ drawCap preset fork) →
       synced.validators.data.size ≤ 2 ^ 40 →
       ProposersDrawEndOfCandidates synced (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)
-  /-- From PQ, the payload timeliness draws of that epoch end once their slot has a member, on the
-  state after the attesting-set update. -/
+  /-- From PQ, the payload timeliness draws of that epoch end once their slot has a member.
+
+  They read the state after the attesting-set update. -/
   ptc : .pq ≤ fork → ∀ updated,
     EpochTrace.run (EpochStage.action config checks)
         (readyStages ++ [.syncCommittees, .proposerLookahead, .attestingSetUpdate]) state =
@@ -303,8 +312,7 @@ theorem computeOrbitIndices_length {state : BeaconState preset fork} {epoch : Ep
   obtain ⟨length, -⟩ := mapM_eq_ok_iff.mp drawnOk
   rw [List.length_mergeSort, length, List.length_range]
 
-/-- A list without repeats keeps all but at most the length of another list when it drops that
-list's members. -/
+/-- Dropping the members of another list from a list without repeats drops at most its length. -/
 private theorem length_le_add_filter_not_mem (core : List ValidatorIndex)
     {candidates : List ValidatorIndex} (distinct : candidates.Nodup) :
     candidates.length ≤ core.length + (candidates.filter (!core.contains ·)).length := by
@@ -316,8 +324,9 @@ private theorem length_le_add_filter_not_mem (core : List ValidatorIndex)
 
 /-- **The attesting-set update writes a set that is read at its epoch.**
 
-The epoch is one past the seed lookahead. The set has at least as many members as the orbit size or
-the candidates of the epoch, whichever is fewer. -/
+The epoch is one past the seed lookahead.
+
+The set has at least the fewer of the orbit size and the candidates of the epoch as members. -/
 theorem processAttestingSetUpdate_written {state after : BeaconState preset fork}
     {pq : .pq ≤ fork} (computed : processAttestingSetUpdate config state pq = .ok after) :
     ∃ candidates written,
@@ -363,8 +372,9 @@ theorem processAttestingSetUpdate_written {state after : BeaconState preset fork
     have := length_le_add_filter_not_mem core candidatesNodup
     omega
 
-/-- A committee count, times the slots of an epoch, is at most the size of the set it cuts when that
-set fills the slots. -/
+/-- A committee count, times the slots of an epoch, is at most the size of the set it cuts.
+
+The set must fill the slots of an epoch. -/
 theorem committeeCountOf_mul_le {count : UInt64}
     (fill : preset.SLOTS_PER_EPOCH.toNat ≤ count.toNat) :
     (committeeCountOf preset count).toNat * preset.SLOTS_PER_EPOCH.toNat ≤ count.toNat := by
@@ -403,8 +413,7 @@ theorem shuffledCommittee_size {indices : Array ValidatorIndex} {shuffled : Arra
       simp
   · cases computed
 
-/-- The members of a slot's committees are not empty when the set they are cut from fills the
-slots of its epoch. -/
+/-- The members of a slot's committees are not empty when their set fills the slots. -/
 theorem slotCommitteeMembersOf_ne_empty (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     {slot : Slot} {count : UInt64} {active : Array ValidatorIndex} {shuffled : Array UInt64}
     (sized : count.toNat = active.size) (fill : preset.SLOTS_PER_EPOCH.toNat ≤ active.size)
@@ -463,8 +472,7 @@ theorem slotCommitteeMembersOf_ne_empty (positive : 0 < preset.SLOTS_PER_EPOCH.t
     (by simp) computed
   omega
 
-/-- From PQ, the members of a slot's committees are not empty when the attesting set of its epoch
-fills the slots of an epoch. -/
+/-- From PQ, a slot's committee members are not empty when its epoch's set fills the slots. -/
 theorem slotCommitteeMembers_ne_empty (pq : .pq ≤ fork)
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) {state : BeaconState preset fork} {slot : Slot}
     {set : AttestingSet preset}
@@ -500,11 +508,15 @@ theorem slotCommitteeMembers_ne_empty (pq : .pq ≤ fork)
   exact slotCommitteeMembersOf_ne_empty positive (by simpa using sized) (by simpa using fill)
     computed
 
-/-- **From PQ, the draws of an epoch end when its candidates fill the slots and the draws with
-lists that are not empty end.**
+/-- **From PQ, the draws of an epoch end when its candidates fill the slots.**
 
-The longest seed lookahead must be longer than the shortest, an epoch must have a slot, and the
-orbit must be at least as large as an epoch's slots. Mainnet and minimal meet all three. -/
+The draws with lists that are not empty must end.
+
+The longest seed lookahead must be longer than the shortest, and an epoch must have a slot.
+
+The orbit must be at least as large as an epoch's slots.
+
+Mainnet and minimal meet all three. -/
 theorem EpochDrawsEnd.of_candidates
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.MAX_SEED_LOOKAHEAD.toNat)
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
@@ -589,8 +601,7 @@ def DrawsEndOfCandidates (config : Config) (checks : SignatureChecks)
       ∀ upgrading, UpgradesPass config checks ⟨reached.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true → upgrading.fork ≠ .hegota → UpgradeDrawsEnd upgrading
 
-/-- At each epoch end that a run of slots reaches, the candidates of the epoch it draws fill the
-slots. -/
+/-- At each epoch end of a run of slots, the candidates of the epoch it draws fill the slots. -/
 def CandidatesFillAtEnds (config : Config) (checks : SignatureChecks)
     (forked : ForkedBeaconState preset) (count : Nat) : Prop :=
   ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
@@ -598,8 +609,9 @@ def CandidatesFillAtEnds (config : Config) (checks : SignatureChecks)
       CandidatesFill reached.state
         (getCurrentEpoch reached.state + preset.MIN_SEED_LOOKAHEAD + 1)
 
-/-- **The draws of a run of slots end when the candidates fill the slots at each epoch end and the
-draws with lists that are not empty end.** -/
+/-- **The draws of a run of slots end when the candidates fill the slots at each epoch end.**
+
+The draws with lists that are not empty must end. -/
 theorem DrawsEnd.of_candidates
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.MAX_SEED_LOOKAHEAD.toNat)
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
