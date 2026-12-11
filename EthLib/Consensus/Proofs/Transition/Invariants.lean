@@ -3121,6 +3121,14 @@ theorem processJustificationAndFinalization_keeps
     exact ⟨by rw [← rest], by rw [← rest], by rw [← rest], by rw [← rest], by rw [← rest],
       by rw [← rest], by rw [← rest], by rw [← rest], by rw [← rest], by rw [← rest]⟩
 
+/-- Justification and finalization keep the buffer of state roots. -/
+theorem processJustificationAndFinalization_stateRoots
+    (computed : processJustificationAndFinalization state = .ok after) :
+    after.stateRoots = state.stateRoots := by
+  obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok computed
+  · rfl
+  · rw [← weighJustificationAndFinalization_frame weighed]
+
 /-- The current justified epoch is at most the previous epoch. -/
 def JustifiedSettled (state : BeaconState preset fork) : Prop :=
   state.currentJustifiedCheckpoint.epoch ≤ getPreviousEpoch state

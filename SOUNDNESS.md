@@ -6685,7 +6685,12 @@ Those are the validators that already exit at that epoch at `x`, the cap `MAX_PE
 No churn bounds the first part: with `x` the state of the weight it holds the whole slack, so the bound says something only for an `x` from before those exits were queued.
 The `_of_run` theorems and `slack_le_of_mem_justifyingBalances` take the state of the weight before Gloas, at least two slots per epoch, a seed lookahead of at least one epoch, the cap `cap` on the consolidation churn at each site of the run and the bound `big` on each charge.
 The caller supplies the run from `x`: the weights come from any chain of steps, whose blocks need not be validated, while a run takes validated blocks with no upgrade due.
-No theorem gives a run to the state of a weight, even when the chain comes from a run, since `Run.chainSteps` goes only one way; a caller with only the chain cannot yet discharge this premise.
+`Run.of_chainSteps` (`Consensus/Proofs/Transition/ChainRunStates.lean`) gives a run from `x` to each state of a chain from `x` to the last state, from a run from `x` to the last state.
+It assumes `ChainRootsDistinct`: no two states of the chains from `x` to the last state share a hash tree root.
+That is a modelling assumption, collision freedom of SHA-256 on those states, and no theorem derives it, since SHA-256 has collisions.
+Without it a chain may pass through states that no run visits, since the blocks of a chain need not be validated and may take any execution engine.
+The proof reads the assumption only through the root of the state before each slot, which a slot step writes into the buffer of state roots; a block keeps that buffer and the slot, and follows a slot step or `x`.
+A caller with only the chain still cannot discharge the premise: it needs the run to the last state.
 `stake_sdiff_getActiveValidatorIndices_le_of_run` gives that bound for any epoch and the next one, when the next one is not the far future; `churnTerm_le` follows from it.
 `slack_le_of_mem_justifyingBalances_of_rates`, `stake_sdiff_activeSetAt_le_of_rates` and `stake_sdiff_getActiveValidatorIndices_le_of_rates` (same files) give the same bounds for a run from Electra that ends at any fork, Gloas included, with a cap `exitCap` on the exit churn in place of `MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT`; `Run.departureAllowance` takes that cap.
 They take that the exit churn at the start of each step of the run is at most `exitCap`.
@@ -6708,7 +6713,7 @@ It takes the premises of that theorem on the preset: its parameters, its cap ord
 It also takes them on the window: at most `2^40` keys from Gloas on, the state of the weight by epoch `high + 1` and the guard `forkGuardAt` of the window at `x`.
 Last, it requires the epoch of the checkpoint to be at least the current epoch of `x`.
 It also returns that epoch as the current or the previous epoch of the state of the weight, so a caller can meet the window premise from the epochs of the checkpoints.
-The run to the state of the weight is a premise for the same reason as above: no theorem gives it from the chain.
+The run to the state of the weight is a premise for the same reason as above; `Run.of_chainSteps` gives it under the same assumption.
 `change_le_stateDrift` (same file) is the step: the joins, twice the leaves and the change of weights, in Gwei of effective balances, are at most `stateDrift` from `x` to the state of the weight, plus the two terms.
 The reference weights are zero outside the reference set, so the joins weigh zero, and the weight of a validator that joins counts as a gain.
 `stateDrift` charges, by public key, each loss of weight of an unslashed reference validator twice, each gain or join once, and twice the boundary stake, the unslashed validators active at the previous epoch of the state of the weight and not at its current one.
@@ -6741,9 +6746,11 @@ The caller supplies three bounds, each for every such state of the window.
 `slashed` bounds the two terms of the validators slashed at the state of the weight, which no theorem bounds.
 The theorem takes the two checkpoints from the current epoch of `x` to `high`, and the premises of both bounds for the state of each weight.
 It assumes a run from `x` to each state of the chain at the last slot of an epoch from the lower checkpoint epoch to one past the higher one.
-No theorem gives that run from the chain, even for a chain that comes from a run, since `Run.chainSteps` goes one way.
-No run from `x` can reach such a state that comes before `x` on the chain, since slots never fall and a slot takes at most one block, though no theorem states it.
+No theorem gives that run from the chain alone, since `Run.chainSteps` goes one way.
+No run from `x` can reach such a state that comes before `x` on the chain, since slots never fall along a chain (`slot_le_of_chainSteps`) and a slot takes at most one block, though no theorem states that conclusion.
 The assumption can hold when `x` is the state at the last slot of the epoch before the lower one, since every such state then comes after `x`.
+`accountable_safety_slack_of_run` (same file) takes a chain that starts at `x`, a run from `x` to its last state and `ChainRootsDistinct`, and discharges that premise by `Run.of_chainSteps`.
+It assumes the bounds on the churns, the charges and the rise of each run from `x` to a weight state, since it does not fix one.
 For a checkpoint of the previous epoch of the state of the weight, its slack holds the boundary stake, which the drift already charges twice, so the bound counts that stake twice more.
 
 `accountable_safety_dynamic` (`AccountableSafety.lean`) is Gasper Theorem 8.3.

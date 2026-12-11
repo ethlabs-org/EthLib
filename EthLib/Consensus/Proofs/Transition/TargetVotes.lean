@@ -221,6 +221,18 @@ theorem processBlock_blockRoots {beaconBlock : BeaconBlock preset fork}
     (fun _ _ _ ok => (voteFrame_processAttestation ok).blockRoots) attested
   rw [tail.blockRoots, last.blockRoots, middle, first.blockRoots, head.blockRoots]
 
+/-- A block keeps the buffer of state roots. -/
+theorem processBlock_stateRoots {beaconBlock : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state beaconBlock = .ok after) :
+    after.stateRoots = state.stateRoots := by
+  obtain ⟨_, _, head, operated, tail⟩ := processBlock_split computed
+  obtain ⟨_, _, first, attested, last⟩ := processOperations_split operated
+  have middle := foldlM_ok_rel
+    (fun state after : BeaconState preset fork => after.stateRoots = state.stateRoots)
+    (fun _ => rfl) (fun one two => two.trans one)
+    (fun _ _ _ ok => (voteFrame_processAttestation ok).stateRoots) attested
+  rw [tail.stateRoots, last.stateRoots, middle, first.stateRoots, head.stateRoots]
+
 /-- An attestation casts the same votes in two states with the same registry and mixes. -/
 theorem attestationVotes_eq_of_eq {other : BeaconState preset fork}
     (validators : other.validators.data = state.validators.data)

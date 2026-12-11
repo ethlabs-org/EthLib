@@ -9,6 +9,11 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `Run.of_chainSteps` (new, `Consensus/Proofs/Transition/ChainRunStates.lean`) gives a run from `x` to each state of a chain from `x` to the last state of a run from `x`, when no two states of those chains share a hash tree root (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  That assumption, `ChainRootsDistinct` (new, same file), is a modelling assumption: collision freedom of SHA-256 on those states.
+  `accountable_safety_slack_of_run` (new, `Consensus/Proofs/DirectSafety/FfgAccountableSafety.lean`) uses it to drop the premise of a run to each weight state from FFG accountable safety along a chain that starts at `x`.
+  `processSlot_stateRoots`, `processJustificationAndFinalization_stateRoots`, `processBlock_stateRoots`, `processUpgrades_stateRoots`, `advanceSlotAcross_stateRoots`, `ChainStep.slot_or_header`, `slot_le_of_chainSteps` and `Run.exists_last_slot` (new) follow the buffer of state roots and the slot through each step.
+
 - In Lean, `accountable_safety_slack_of_runs` (new, `Consensus/Proofs/DirectSafety/FfgAccountableSafety.lean`) gives Casper FFG accountable safety along a chain at every fork: two conflicting finalized checkpoints of the slack refinement have slashable validators of at least a third of the unslashed active stake of a state `x`, less two thirds of a bound, under the effective balances of `x` (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   The bound is the a priori drift of the window and the queues at `x`, plus three bounds that the caller supplies: for the exits already set at `x`, for the rise of the charged balances, and for the two terms of slashed validators.
   `exists_state_of_mem_justifyingBalances` (new, `Consensus/Proofs/Transition/FfgSlackActive.lean`) opens a weight of a checkpoint as a state on the chain and an epoch, and the slack and change bounds along a chain now follow from it with their statements unchanged.
@@ -2870,6 +2875,10 @@ Not yet released.
   No statement that stays changes.
 
 ### Changes that break callers
+
+- In Lean, `EpochFrame` and `BlockFrame` (`Consensus/Proofs/Transition/Invariants.lean`), `VoteFrame` (`Consensus/Proofs/Transition/TargetVotes.lean`) and `UpgradeFrame` (`Consensus/Proofs/Transition/Upgrade.lean`) gain a field `stateRoots`, after `blockRoots`, that keeps the buffer of state roots (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  `UpgradeFrame.of_carried` takes an argument `stateRoots` after `blockRoots`.
+  An anonymous constructor adds the field, usually `rfl`.
 
 - In Lean, `DirectSafety.aggregateCalls` (`Consensus/Proofs/DirectSafety/Signatures.lean`) now holds the calls that `DirectSafety.indexedCall` (new, same file) gives for its accepted checks, so the reads of a call are written once (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   `DirectSafety.indexedCall_eq_some_iff` (new, same file) gives the old form: the reads of the keys, the domain and the signing root succeed, and the call holds them with the signature.
