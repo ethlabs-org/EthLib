@@ -30,9 +30,9 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 Each weight of a checkpoint with an epoch in `[lo, hi]` is the effective balances of such a state.
 
-No run from a state reaches such a state before it on the chain.
+No run from a state reaches such a state before it on the chain, since a chain has no cycle.
 
-Slots never fall, and a slot takes at most one block, though no theorem states it. -/
+Slots never fall, and a slot takes at most one block. -/
 def WindowState (config : Config) (checks : SignatureChecks) (first last : ForkedBeaconState preset)
     (lo hi : Nat) (forked : ForkedBeaconState preset) : Prop :=
   Relation.ReflTransGen (ChainStep config checks) first forked ∧

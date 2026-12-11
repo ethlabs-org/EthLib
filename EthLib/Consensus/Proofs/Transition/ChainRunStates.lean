@@ -81,6 +81,41 @@ theorem slot_le_of_chainSteps {u w : ForkedBeaconState preset}
     · rw [slot]
       exact before
 
+/-- Each step of a chain raises the slot, or keeps it and spends the block of that slot.
+
+So twice the slot, plus one once the slot has its block, rises at each step. -/
+private theorem ChainStep.rank_lt {u w : ForkedBeaconState preset}
+    (step : ChainStep config checks u w) :
+    2 * u.state.slot.toNat + (if u.state.latestBlockHeader.slot < u.state.slot then 0 else 1) <
+      2 * w.state.slot.toNat +
+        (if w.state.latestBlockHeader.slot < w.state.slot then 0 else 1) := by
+  rcases step.slot_or_header with ok | ⟨slot, -, fresh, spent⟩
+  · have := (advanceSlotAcross_stateRoots ok).1
+    split <;> split <;> omega
+  · rw [spent, slot]
+    simp only [fresh, ↓reduceIte, UInt64.lt_irrefl]
+    omega
+
+/-- Two states that each reach the other along a chain are the same state.
+
+So a chain has no cycle. -/
+theorem eq_of_chainSteps_of_chainSteps {u w : ForkedBeaconState preset}
+    (forward : Relation.ReflTransGen (ChainStep config checks) u w)
+    (back : Relation.ReflTransGen (ChainStep config checks) w u) : u = w := by
+  rcases Relation.reflTransGen_iff_eq_or_transGen.mp forward with same | steps
+  · exact same.symm
+  have rises : ∀ {a b : ForkedBeaconState preset},
+      Relation.TransGen (ChainStep config checks) a b →
+      2 * a.state.slot.toNat +
+          (if a.state.latestBlockHeader.slot < a.state.slot then 0 else 1) <
+        2 * b.state.slot.toNat +
+          (if b.state.latestBlockHeader.slot < b.state.slot then 0 else 1) := by
+    intro a b chain
+    induction chain with
+    | single step => exact step.rank_lt
+    | tail _ step before => exact Nat.lt_trans before step.rank_lt
+  exact absurd (rises (steps.trans_left back)) (Nat.lt_irrefl _)
+
 /-- A run to a state later than its first reaches it by a last slot step and then blocks.
 
 The blocks keep the slot and the state roots that the slot step left. -/

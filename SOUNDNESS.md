@@ -6747,7 +6747,7 @@ The caller supplies three bounds, each for every such state of the window.
 The theorem takes the two checkpoints from the current epoch of `x` to `high`, and the premises of both bounds for the state of each weight.
 It assumes a run from `x` to each state of the chain at the last slot of an epoch from the lower checkpoint epoch to one past the higher one.
 No theorem gives that run from the chain alone, since `Run.chainSteps` goes one way.
-No run from `x` can reach such a state that comes before `x` on the chain, since slots never fall along a chain (`slot_le_of_chainSteps`) and a slot takes at most one block, though no theorem states that conclusion.
+No run from `x` can reach such a state that comes before `x` on the chain, since a chain has no cycle (`eq_of_chainSteps_of_chainSteps`, `Consensus/Proofs/Transition/ChainRunStates.lean`): slots never fall along a chain (`slot_le_of_chainSteps`), and a slot takes at most one block.
 The assumption can hold when `x` is the state at the last slot of the epoch before the lower one, since every such state then comes after `x`.
 `accountable_safety_slack_of_run` (same file) takes a chain that starts at `x`, a run from `x` to its last state and `ChainRootsDistinct`, and discharges that premise by `Run.of_chainSteps`.
 It assumes the bounds on the churns, the charges and the rise of each run from `x` to a weight state, since it does not fix one.
