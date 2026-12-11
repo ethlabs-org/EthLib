@@ -1293,7 +1293,21 @@ The corresponding client and server step lemmas establish these conditions when 
 
 `clientStep_peerId` and `serverStep_peerId` prove that every returned completion reports the peer ID of certificate authentication; the client result also equals its expected ID.
 Completion checks the saved chain again, so these identity theorems hold even for caller-constructed states.
-That is certificate validation only: a caller-built state in a Finished phase can complete without any CertificateVerify check, so proof of key possession rests on the steps of a state reached from initialization, which no theorem yet covers.
+That is certificate validation only: a caller-built state in a Finished phase can complete without any CertificateVerify check.
+`Reachable` (`Networking/Proofs/Quic/Tls/Handshake.lean`) names the states that a start, then accepted steps of one endpoint with one configuration, produce.
+`Reachable.certificateVerify_verified` (same file) proves that on such a state that waits for the peer's Finished or is complete, the signature of the peer's CertificateVerify verified under the key of the peer's authenticated certificate.
+The signed content is that of the peer's role, RFC 9846 §4.5.2.
+It hashes the transcript of a reachable state that waited for that message and held the same chain.
+The transcript of the state extends that transcript, then the message.
+`Reachable.certificate_received` (same file) proves that the transcript of such a waiting state ends with a Certificate message whose entries carry that chain.
+`clientStep_completion_certificateVerify` and `serverStep_completion_certificateVerify` give that signature for each completion that a step returns on a reachable state, under the key of the certificate whose peer ID the completion reports.
+`clientStep_completion_finished` and `serverStep_completion_finished` prove, for every state, that a step completes only in the phase that waits for the peer's Finished.
+The step's input is a Finished message that passes its check on the state before the step.
+So a completion on a reachable state comes after a verified signature under the key of the peer's certificate.
+Reading it as proof that the peer holds that key assumes that P-256 ECDSA signatures cannot be forged and that SHA-256 is collision resistant.
+Against replay, it also assumes that the random of the verifying endpoint is fresh in each handshake, while the model takes it from the configuration.
+These are computational assumptions, and no theorem here states them.
+No theorem proves handshake unforgeability or secrecy: that both endpoints saw one transcript, or that the traffic secrets stay secret.
 `completion_secrets_eq_of_inputs` proves that two completions with equal ECDHE secrets and equal hello and server-Finished transcript boundaries report equal schedule secrets.
 That is only the fact that the schedule is a function of those inputs; it does not prove that received key shares yield equal ECDHE secrets or that the peers saw one transcript.
 
@@ -4314,13 +4328,14 @@ It holds the digest now, then the version and the epoch of the next fork.
 From Fulu, the next fork is the next epoch at which the digest can change, as the [Fulu networking text](https://github.com/ethereum/consensus-specs/blob/aa16bb4c156184e9548a997d53efaf2a228a6304/specs/fulu/p2p-interface.md#L865-L954) asks.
 So it counts the epochs of the blob schedule.
 `nextForkDigest` gives the `nfd` value, the digest at that epoch, or four zero bytes when no fork is planned.
-`consensusPairs` writes all the entries as pairs for a new record.
+`consensusPairs` writes all the entries as pairs for a new record, with as many attestation subnets as its configuration has.
 `mayDisconnect` says when a node may leave a peer for its fork entries.
 
 `computeForkDigest_of_lt_nextForkEpoch` (`Consensus/Proofs/Enr.lean`) states that the digest is the same at every epoch from the current one up to the next fork epoch.
 A next digest epoch that is the first epoch of no consensus fork is a BPO epoch.
 `nextForkVersion_of_nextDigestEpoch` states that before such an epoch, the next version is the current one.
-`readConsensusEntries_consensusPairs` states that a node reading a record built from these pairs, at the writer's fork, gets back the values written.
+`readConsensusEntries_consensusPairs` states that a node reading a record built from these pairs, at the writer's fork and with the count of attestation subnets of the writer's configuration, gets back the values written.
+It assumes a configuration with at least one attestation subnet, which the SSZ laws of a bit vector need.
 `lookup_cgc_of_consensusPairs` and `lookup_nfd_of_consensusPairs` state that once Fulu has an epoch, such a record holds `cgc` and `nfd` at every epoch, as the Fulu text requires.
 `mayDisconnect_of_lt` states that with the same digest, a node never disconnects before the earlier of the two next fork epochs.
 `mayDisconnect_of_le` states that it may from then on, when the entries differ.
@@ -6837,8 +6852,29 @@ So an FFG offence that a block of the window includes as an attester slashing pu
 The bound of `accountable_safety_of_change_slack` then charges its stake as change, in addition to or instead of accountable stake.
 No theorem bounds the two terms.
 A slashed validator leaves through the exit churn, which the departure queues bound from Electra to before Gloas, as above; what is missing is a bound on the weight of slashed validators that are still active, which the drift does not read.
-No theorem outside its module uses the bound yet: none combines it with the slack bound above into `accountable_safety_of_change_slack`.
-For a checkpoint of the previous epoch of the state of the weight, its slack holds the boundary stake, which the drift already charges twice, so such a combination would count that stake twice more.
+
+`accountable_safety_slack_of_runs` (`Consensus/Proofs/DirectSafety/FfgAccountableSafety.lean`) puts both bounds into `accountable_safety_of_change_slack` along a chain, for a state `x` from Electra, Gloas included.
+Two finalized checkpoints of the refinement whose blocks conflict give two slack-justified checkpoints between them, with slashable validators of both sets.
+The unslashed active stake at `x` is at most three times the stake of those slashable validators that are unslashed at `x`, plus twice a bound `b`, all under the effective balances of `x`.
+It covers one chain: the sets and weights of every checkpoint come from the chain from `first` to `last`, so each slack-justified checkpoint other than genesis names a root that the chain records.
+Under the ancestry of roots, two such checkpoints conflict only when roots collide, though no theorem states it; a theorem for two chains, as `accountable_safety` (`Consensus/Proofs/DirectSafety/Safety.lean`) gives for direct safety, is open.
+The bound `b` is the a priori drift `forkDrift` of the window, plus `slashed`, plus twice the queue terms, `inherited` and `rise`.
+The queue term of each queue is the larger of its cap plus `big` and its churn left at `x`.
+`exists_state_of_mem_justifyingBalances` (`Consensus/Proofs/Transition/FfgSlackActive.lean`) opens each weight of a checkpoint once, as the state on the chain and the epoch that both bounds read.
+`change_le_forkDrift_of_chainSteps` (`Consensus/Proofs/DirectSafety/FfgWeightChange.lean`) is the change bound for that state.
+That state is at the last slot of an epoch, and its next step on the chain is a slot.
+The caller supplies three bounds, each for every such state of the window.
+`inherited` bounds the exits already set at `x` for the next epoch, which no theorem bounds from `x`.
+`rise` bounds the rise of the balances that the run charges there; `Run.departureRise_le` bounds it for each run, but not uniformly from `x`.
+`slashed` bounds the two terms of the validators slashed at the state of the weight, which no theorem bounds.
+The theorem takes the two checkpoints from the current epoch of `x` to `high`, and the premises of both bounds for the state of each weight.
+It assumes a run from `x` to each state of the chain at the last slot of an epoch, followed by a slot step, from the lower checkpoint epoch to one past the higher one.
+No theorem gives that run from the chain, even for a chain that comes from a run, since `Run.chainSteps` goes one way.
+No run from `x` can reach such a state that comes before `x` on the chain: slots never fall along a run (`Run.slot_le`, `Consensus/Proofs/DirectSafety/Hashes.lean`), and the step after such a state moves the slot.
+No theorem derives that fact.
+The assumption can hold when `x` is a state of the chain whose epoch is at most the lower one, since every such state is then `x` or comes after it.
+Each block step of the chain after `x` must also be validated with no upgrade due, as a step of a run requires.
+For a checkpoint of the previous epoch of the state of the weight, its slack holds the boundary stake, which the drift already charges twice, so the bound counts that stake twice more.
 
 `accountable_safety_dynamic` (`AccountableSafety.lean`) is Gasper Theorem 8.3.
 It takes two finalized checkpoints whose blocks conflict.
@@ -7397,7 +7433,13 @@ When each of their signers keeps its key at the slashing state, the aggregates t
 The validator is slashable at the epoch of the state, and the preset allows at least one attester; mainnet allows at least 2048.
 Then `processAttesterSlashing` returns what slashing the validator returns, so it accepts the slashing exactly when the state can slash the validator (`processAttesterSlashing_eq_slashValidator_of_single`, `Consensus/Proofs/Transition/AttesterSlashingAccepted.lean`).
 This is about the operation; it does not show that a whole block with it is valid.
-The fork windows cannot hold when a state of the chain reads neither version at that epoch, for example when the two versions are more than one fork apart; no theorem states this.
+Consider a state of a chain from the genesis state of deposits.
+`versionAt_of_genesis_chainSteps` (`Consensus/Proofs/Transition/ForkVersions.lean`) shows that it reads, at each epoch, the version of its fork or that of the consensus fork before it.
+`Run.versionAt_of_genesis` (`DirectSafety/Signatures.lean`) states the same for each state of a run from a genesis of deposits.
+So when the version of a signature is neither of those two, the state reads it at no epoch (`versionAt_ne_of_genesis_chainSteps`, for a chain).
+`processAttesterSlashing_single_eq_slashValidator_run` assumes that its state reads the version of each signature at the target epoch of its data.
+When the runs start at a genesis of deposits, no target epoch meets that hypothesis for such a version.
+These theorems compare versions, not forks, and none assumes that two forks of the config have different versions.
 The case of any attester slashing, with any number of validators, is in `Consensus/Proofs/Transition/AttesterSlashingAccepted.lean` too.
 `processAttesterSlashing_slashable_of_ok` shows that any accepted attester slashing names a validator in both attestations.
 That validator was slashable at the epoch of the state before the slashing.
@@ -11014,14 +11056,30 @@ By `keyValidatePoint_of_isValidDepositMessageSignature`, a signature that either
 A new builder may take the position of a builder whose withdrawable epoch is at most the current epoch and whose balance is zero, and then that position holds the new key.
 Every other step keeps the key at each position of the builder registry.
 Top-ups, exits and withdrawals write only other fields of a builder, and the upgrade to Heze carries the registry.
-The proof reads no other check of those two steps.
-It does not read the builder credential prefix, or the lookup `findBuilderByPubkey`: a key that names no builder needs only the signature, and a known key stays as it is.
+For validity the proof needs no other check of those two steps.
+It does not need the builder credential prefix, or the lookup `findBuilderByPubkey`: a key that names no builder needs only the signature, and a known key stays as it is.
 It does not read which position `addBuilderToRegistry` picks (`getIndexForNewBuilder`, `isReusableBuilder`), or the 64-bit overflow checks of the index, the balance and the withdrawable epoch of a top-up.
 It does not read the amount; neither step checks a minimum.
 In the upgrade it does not read whether the key names a validator or a pending deposit kept so far.
 No theorem proves the converse: that a builder registry whose keys pass validation comes from such a run.
-No theorem outside `Consensus/Proofs/Transition/BuilderKeys.lean` uses `BuilderKeysValid`: the run theorems still read only `KeysValid`.
-It states key validation only: it does not state that builder keys are distinct, or that they differ from validator keys.
+
+`BuilderKeysDistinct` (same file) states that no two builders of the registry share a key.
+`Run.builderKeysDistinct` (same file) proves it at the end of a run with any signature checks whose start has distinct builder keys.
+A start before Gloas has no builder registry, so it meets that premise (`BuilderKeysDistinct.of_lt`).
+Both steps that add a builder look the key up first, and add it only when `findBuilderByPubkey` finds no builder.
+`findBuilderByPubkey_eq_none_iff` (`Consensus/Proofs/Transition/BuilderRequests.lean`) shows that the lookup finds none exactly when no position of the registry holds the key.
+So the new key differs from every key of the registry, whether it takes a reused position or comes at the end.
+A reused position drops the key it held, so the keys are distinct within each state but not tied to positions.
+Along a run, a position may hold several keys in turn.
+A dropped key may return at another position, through a new deposit whose signature the check accepts.
+This proof does not read the signature check, so it holds with every setting of the checks.
+Both results come from one induction over the run, `Run.builderKeysHold`, for any law of the list of keys that the empty list meets and a new key keeps (`BuilderKeyLaw`).
+A new key is one that the list lacks, with a deposit signature that the check accepts.
+No theorem outside `Consensus/Proofs/Transition/BuilderKeys.lean` uses `BuilderKeysValid` or `BuilderKeysDistinct`: the run theorems still read only `KeysValid`.
+A builder key may equal the key of a validator, and no theorem relates the keys of the two registries.
+After the fork to Gloas, [EIP-8282](https://eips.ethereum.org/EIPS/eip-8282#motivation) keys the two registries independently.
+EIP-8282 keeps the onboarding of EIP-7732 at the fork, which never converts the key of an existing or pending validator.
+Unlike EIP-7732, EthLib also keys the two registries independently at the fork, as the paragraph on `onboardDeposit` above records.
 
 From Gloas, builder payment settlement succeeds when an epoch has at least six slots.
 The registry must also be within its limit, and the sum of effective balances below `2^64`.
