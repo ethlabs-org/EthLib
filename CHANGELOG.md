@@ -2218,6 +2218,8 @@ Not yet released.
   Most of these proofs take the result to be the state after the block step, which the new step changes.
   No existing statement changes.
 
+- In Lean, `Run.orbitScaleFitAt_of_lt` and `Run.orbitScaleFitAt_recent_of_genesis` (`Consensus/Proofs/Transition/Totality/OrbitScaleRun.lean`) derive the orbit scaling fit `OrbitScaleFitAt` on runs from before PQ, for a registry below `2^26` and within `scale * ORBIT_SIZE`, and `baseRewardCeiling_mul_lt_mainnet` states `baseRewardCeiling * 2^26 < 2^64` on mainnet; no existing statement changes.
+
 
 ### Changes that break callers
 - In Lean, `Execution.callInvariant_of_run` and `Execution.confirmedRoot_covers` (`Consensus/Proofs/ForkChoice/FastConfirmation/ConfirmedCallStep.lean`) drop `early : fork < .pq` and hold at every fork (cross-family review pending, PQ-FORK "The call invariant no longer stops before PQ").
