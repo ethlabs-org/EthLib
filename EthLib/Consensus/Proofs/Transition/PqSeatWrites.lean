@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Consensus.Proofs.Transition.ReplaceAttestingValidator
 public import EthLib.Consensus.Transition.EpochUpdates
 public import EthLib.Consensus.Transition.PqDeposits
 import EthLib.Consensus.Proofs.Mutators
@@ -191,7 +192,7 @@ private theorem seatBooked_replaceAttestingValidator {pq : .pq ≤ fork}
     {s t : BeaconState preset fork} {replaced index : ValidatorIndex} {effectiveBalance : Gwei}
     (computed : replaceAttestingValidator config s pq replaced index effectiveBalance = .ok t) :
     SeatBooked ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) s t := by
-  unfold replaceAttestingValidator at computed
+  rw [replaceAttestingValidator_eq] at computed
   obtain ⟨⟨moved, _⟩, movedOk, rest⟩ := bind_ok_iff.mp computed
   have first := seatBooked_moveToAttestingSet movedOk
   dsimp only at rest

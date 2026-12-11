@@ -733,7 +733,7 @@ private theorem queueKept_replaceAttestingValidator {config : Config} {pq : .pq 
     (computed : replaceAttestingValidator config s pq replaced index balance = .ok t) :
     t.earliestExitEpoch = s.earliestExitEpoch ∧
       t.exitBalanceToConsume = s.exitBalanceToConsume := by
-  unfold replaceAttestingValidator at computed
+  rw [replaceAttestingValidator_eq] at computed
   obtain ⟨⟨moved, _⟩, movedOk, rest⟩ := bind_ok_iff.mp computed
   have first := queueKept_moveToAttestingSet movedOk
   dsimp only at rest
@@ -1251,7 +1251,7 @@ private theorem replaceAttestingValidator_consolidationCursor {config : Config}
         booking.1 = amount.toNat) ∧
       consolidationCursor electra after ≤ consolidationCursor electra state + bookingCost bookings
     := by
-  unfold replaceAttestingValidator at run
+  rw [replaceAttestingValidator_eq] at run
   obtain ⟨⟨moved, _⟩, movedOk, rest⟩ := bind_ok_iff.mp run
   obtain ⟨slot, cursor⟩ :=
     moveToAttestingSet_consolidationCursor (electra := electra) movedOk limitOk (by omega)
@@ -1637,7 +1637,7 @@ private theorem processSeatUpdates_cursorCarry {config : Config} {pq : .pq ≤ f
         -- A booking succeeds only before the far future.
         have far : getCurrentEpoch s < FAR_FUTURE_EPOCH := by
           have peek := step
-          unfold replaceAttestingValidator at peek
+          rw [replaceAttestingValidator_eq] at peek
           obtain ⟨⟨_, b⟩, moved, -⟩ := bind_ok_iff.mp peek
           obtain ⟨low, -⟩ := moveToAttestingSet_activation moved
           rw [epochU] at low
@@ -1668,7 +1668,7 @@ private theorem processSeatUpdates_cursorCarry {config : Config} {pq : .pq ≤ f
         obtain ⟨slotR, agreeR⟩ := AttestingKept.agree_replaceAttestingValidator
           (by rw [epochU]; exact fixed) entrant holder step
         -- The replacement books the newcomer, then dates a record.
-        unfold replaceAttestingValidator at step
+        rw [replaceAttestingValidator_eq] at step
         obtain ⟨⟨m, b⟩, moved, rest⟩ := bind_ok_iff.mp step
         obtain ⟨heldM, slotM, cursor, carry⟩ := book held moved
         have finish : u'.slot = m.slot ∧

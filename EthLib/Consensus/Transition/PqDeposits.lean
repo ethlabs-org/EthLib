@@ -64,10 +64,10 @@ def replaceAttestingValidator (config : Config) (state : BeaconState preset fork
   let some entering := getAttesterRecord? state pq index | throw (.indexOutOfRange index)
   -- The first record of the replaced validator leaves at that epoch.
   let records := (state.attesterRecords pq).data
-  let some position := records.findIdx? (·.validatorIndex == replaced)
+  let some position := records.findFinIdx? (·.validatorIndex == replaced)
     | throw (.indexOutOfRange replaced)
-  let records := records.modify position fun record =>
-    { record with attesterExitEpoch := entering.attesterActivationEpoch }
+  let records := records.set position.val
+    { records[position] with attesterExitEpoch := entering.attesterActivationEpoch } position.isLt
   return { state with attesterRecords := fun _ => ⟨records⟩ }
 
 /-- PQ `increase_frozen_effective_balance`, at spec [dd4341ea7]: the state in which the effective

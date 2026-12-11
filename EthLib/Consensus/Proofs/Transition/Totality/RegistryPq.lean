@@ -295,7 +295,7 @@ private theorem replaceAttestingValidator_step {config : Config} {s : BeaconStat
       rw [eq]; exact Array.find?_some (p := fun x : AttesterRecord => x.validatorIndex == replaced)
         found⟩
   obtain ⟨position, located⟩ := Option.isSome_iff_exists.mp exists_
-  unfold replaceAttestingValidator
+  rw [replaceAttestingValidator_eq]
   simp only [movedOk, entering, located, bind, Except.bind, pure, Except.pure]
   have listed : List.findIdx? (·.validatorIndex == replaced)
       (moved.attesterRecords pq).data.toList = some position := by

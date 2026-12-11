@@ -742,7 +742,7 @@ private theorem sharedPotential_seatPass {epoch : Nat} {s pruned seated t : Beac
     processSeatUpdates_of (SeatLow epoch) refl trans
       (fun moved => seatLow_moveToAttestingSet moved)
       (fun replace => by
-        unfold replaceAttestingValidator at replace
+        rw [replaceAttestingValidator_eq] at replace
         obtain ⟨⟨moved, _⟩, moveOk, replace⟩ := bind_ok_iff.mp replace
         have first := seatLow_moveToAttestingSet (epoch := epoch) moveOk
         dsimp only at replace

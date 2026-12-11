@@ -233,7 +233,7 @@ private theorem voterFrame_replaceAttestingValidator {pq : .pq ≤ fork}
     {replaced at' : ValidatorIndex} {amount : Gwei}
     (run : replaceAttestingValidator config state pq replaced at' amount = .ok after)
     (index : Nat) : VoterFrame index state after := by
-  unfold replaceAttestingValidator at run
+  rw [replaceAttestingValidator_eq] at run
   obtain ⟨⟨moved, _⟩, movedOk, run⟩ := bind_ok_iff.mp run
   refine (voterFrame_moveToAttestingSet movedOk index).trans ?_
   dsimp only at run

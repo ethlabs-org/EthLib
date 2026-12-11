@@ -467,7 +467,7 @@ private theorem balancesFrame_replaceAttestingValidator {fork : Fork} {pq : .pq 
     {s t : BeaconState preset fork} {replaced index : ValidatorIndex} {balance : Gwei}
     (ok : replaceAttestingValidator config s pq replaced index balance = .ok t) :
     BalancesFrame s t := by
-  unfold replaceAttestingValidator at ok
+  rw [replaceAttestingValidator_eq] at ok
   obtain ⟨⟨moved, _⟩, movedOk, rest⟩ := bind_ok_iff.mp ok
   have first := balancesFrame_moveToAttestingSet movedOk
   dsimp only at rest

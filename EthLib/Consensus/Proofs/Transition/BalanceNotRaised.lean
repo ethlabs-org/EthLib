@@ -291,7 +291,7 @@ private theorem kept_replaceAttestingValidator {config : Config} {pq : .pq ≤ f
     {replaced index : ValidatorIndex} {effectiveBalance : Gwei}
     (computed : replaceAttestingValidator config state pq replaced index effectiveBalance =
       .ok after) : Kept state after := by
-  unfold replaceAttestingValidator at computed
+  rw [replaceAttestingValidator_eq] at computed
   obtain ⟨⟨moved, _⟩, movedOk, computed⟩ := bind_ok_iff.mp computed
   refine (kept_moveToAttestingSet movedOk).trans ?_
   dsimp only at computed

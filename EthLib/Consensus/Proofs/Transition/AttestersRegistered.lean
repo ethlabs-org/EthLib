@@ -124,7 +124,7 @@ private theorem replace_mem {pq : .pq ≤ fork} {s t : BeaconState preset fork}
     (ok : replaceAttestingValidator config s pq replaced index balance = .ok t) :
     ∀ r ∈ records t pq,
       (∃ q ∈ records s pq, q.validatorIndex = r.validatorIndex) ∨ r.validatorIndex = index := by
-  unfold replaceAttestingValidator at ok
+  rw [replaceAttestingValidator_eq] at ok
   obtain ⟨⟨m, b⟩, moved, rest⟩ := bind_ok_iff.mp ok
   have appended := (moveToAttestingSet_records moved).1
   dsimp only at rest

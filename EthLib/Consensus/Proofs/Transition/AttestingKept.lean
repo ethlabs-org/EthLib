@@ -276,7 +276,7 @@ theorem agree_replaceAttestingValidator {s t : BeaconState preset fork} {pq : .p
         epoch < (records s pq)[k].attesterExitEpoch)
     (replace : replaceAttestingValidator config s pq replaced index balance = .ok t) :
     t.slot = s.slot ∧ Agree epoch (records s pq) (records t pq) := by
-  unfold replaceAttestingValidator at replace
+  rw [replaceAttestingValidator_eq] at replace
   obtain ⟨⟨m, b⟩, moved, rest⟩ := bind_ok_iff.mp replace
   obtain ⟨appended, -, -, first, slot⟩ := moveToAttestingSet_records moved
   have late : epoch < b := lt_of_booking fixed first

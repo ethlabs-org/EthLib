@@ -248,7 +248,7 @@ private theorem pendingTail_replaceAttestingValidator {config : Config} {pq : .p
     (gate : ∀ v, getValidator state index = .ok v → v.activationEpoch = FAR_FUTURE_EPOCH →
       v.activationEligibilityEpoch ≤ epoch)
     (tail : PendingTail count epoch state) : PendingTail count epoch after := by
-  unfold replaceAttestingValidator at run
+  rw [replaceAttestingValidator_eq] at run
   obtain ⟨⟨moved, _⟩, movedOk, run⟩ := bind_ok_iff.mp run
   have movedTail := pendingTail_moveToAttestingSet movedOk gate tail
   dsimp only at run
@@ -299,7 +299,7 @@ private theorem unbooked_replaceAttestingValidator {config : Config} {pq : .pq �
     {state after : BeaconState preset fork} {replaced index : ValidatorIndex} {amount : Gwei}
     (run : replaceAttestingValidator config state pq replaced index amount = .ok after) :
     Unbooked state after := by
-  unfold replaceAttestingValidator at run
+  rw [replaceAttestingValidator_eq] at run
   obtain ⟨⟨moved, _⟩, movedOk, run⟩ := bind_ok_iff.mp run
   have first := unbooked_moveToAttestingSet movedOk
   dsimp only at run

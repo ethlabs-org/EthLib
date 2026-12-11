@@ -3010,7 +3010,7 @@ private theorem replaceAttestingValidator {f : Fork} {s t : BeaconState preset f
     (unexited : ∀ v, getValidator s index = .ok v → v.exitEpoch = FAR_FUTURE_EPOCH)
     (ok : Consensus.replaceAttestingValidator config s pq replaced index amount = .ok t) :
     EpochsOnly s t := by
-  unfold Consensus.replaceAttestingValidator at ok
+  rw [Consensus.replaceAttestingValidator_eq] at ok
   obtain ⟨⟨moved, _⟩, movedOk, rest⟩ := bind_ok_iff.mp ok
   have first := moveToAttestingSet unexited movedOk
   dsimp only at rest

@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Consensus.Proofs.Transition.ReplaceAttestingValidator
 public import EthLib.Consensus.Transition.EpochUpdates
 public import EthLib.Consensus.Transition.PqDeposits
 public import EthLib.Consensus.Transition.UpgradePq
@@ -466,7 +467,7 @@ theorem replaceAttestingValidator_records {config : Config} {s t : BeaconState p
       s.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≤ b ∧
       (getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ b.toNat ∧
       t.slot = s.slot := by
-  unfold replaceAttestingValidator at replace
+  rw [replaceAttestingValidator_eq] at replace
   obtain ⟨⟨m, b⟩, moved, rest⟩ := bind_ok_iff.mp replace
   obtain ⟨appended, earliest, queued, first, slot⟩ := moveToAttestingSet_records moved
   -- The entrant's first record is the appended one, since it had none before.
@@ -729,7 +730,7 @@ theorem replaceAttestingValidator_follow {config : Config} {s t : BeaconState pr
   obtain ⟨b, k, hk, found, written, tEarliest, -⟩ :=
     replaceAttestingValidator_records fresh holds replace
   have replace' := replace
-  unfold replaceAttestingValidator at replace'
+  rw [replaceAttestingValidator_eq] at replace'
   obtain ⟨⟨m, b'⟩, moved, rest⟩ := bind_ok_iff.mp replace'
   obtain ⟨mUnique, mHeld, kept, size⟩ := moveToAttestingSet_follow unique held fresh moved
   have shape : ∃ recs, t = { m with attesterRecords := recs } := by

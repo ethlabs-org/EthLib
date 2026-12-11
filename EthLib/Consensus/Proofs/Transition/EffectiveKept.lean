@@ -1116,7 +1116,7 @@ private theorem admissionWrite_replaceAttestingValidator {f : Fork} {s t : Beaco
     {pq : .pq ≤ f} {replaced index : ValidatorIndex} {amount : Gwei}
     (run : replaceAttestingValidator config s pq replaced index amount = .ok t) :
     AdmissionWrite s t := by
-  unfold replaceAttestingValidator at run
+  rw [replaceAttestingValidator_eq] at run
   obtain ⟨⟨moved, _⟩, move, rest⟩ := bind_ok_iff.mp run
   have first := admissionWrite_moveToAttestingSet move
   simp only [pure, Except.pure] at rest

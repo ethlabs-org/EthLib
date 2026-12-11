@@ -1186,7 +1186,7 @@ theorem replaceAttestingValidator {pq : .pq ≤ fork} {replaced index : Validato
     (computed :
       Consensus.replaceAttestingValidator config state pq replaced index balance = .ok after) :
     R state after := by
-  unfold Consensus.replaceAttestingValidator at computed
+  rw [Consensus.replaceAttestingValidator_eq] at computed
   obtain ⟨⟨moved, _⟩, moveOk, rest⟩ := bind_ok_iff.mp computed
   refine laws.trans (laws.moveToAttestingSet moveOk) ?_
   dsimp only at rest

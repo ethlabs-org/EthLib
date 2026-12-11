@@ -384,7 +384,7 @@ private theorem farWrites_replaceAttestingValidator {f : Fork} {s t : BeaconStat
     (far : ∀ v, s.validators.data[index.toNat]? = some v → v.exitEpoch = FAR_FUTURE_EPOCH)
     (replace : replaceAttestingValidator config s pq replaced index balance = .ok t) :
     FarWrites s t := by
-  unfold replaceAttestingValidator at replace
+  rw [replaceAttestingValidator_eq] at replace
   obtain ⟨⟨m, _⟩, moved, rest⟩ := bind_ok_iff.mp replace
   refine (farWrites_moveToAttestingSet far moved).trans ?_
   simp only at rest

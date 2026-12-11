@@ -326,7 +326,7 @@ theorem replaceAttestingValidator_of {pq : .pq ≤ fork}
     {replaced index : ValidatorIndex} {balance : Gwei}
     (computed : replaceAttestingValidator config state pq replaced index balance = .ok after) :
     R state after := by
-  unfold replaceAttestingValidator at computed
+  rw [replaceAttestingValidator_eq] at computed
   obtain ⟨⟨moved, _⟩, moveOk, rest⟩ := bind_ok_iff.mp computed
   refine trans (move moveOk) ?_
   dsimp only at rest

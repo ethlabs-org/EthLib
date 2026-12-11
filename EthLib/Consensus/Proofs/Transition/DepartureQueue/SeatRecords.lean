@@ -206,7 +206,7 @@ private theorem replaceAttestingValidator_shape {s t : BeaconState preset fork}
       (∀ r, (f r).validatorIndex = r.validatorIndex) ∧
       (getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ b.toNat ∧
       t.slot = s.slot := by
-  unfold replaceAttestingValidator at replace
+  rw [replaceAttestingValidator_eq] at replace
   obtain ⟨⟨m, b⟩, moved, rest⟩ := bind_ok_iff.mp replace
   obtain ⟨appended, -, -, first, slot⟩ := moveToAttestingSet_records moved
   simp only at rest

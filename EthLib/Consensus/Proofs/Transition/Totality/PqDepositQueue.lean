@@ -109,7 +109,7 @@ theorem replaceAttestingValidator_total {config : Config} {state : BeaconState p
     apply Option.isSome_iff_exists.mp
     rw [Array.find?_isSome]
     exact ⟨_, by rw [records]; exact Array.mem_push_self, by simp⟩
-  unfold replaceAttestingValidator
+  rw [replaceAttestingValidator_eq]
   simp only [movedOk, found, located, bind, Except.bind, pure, Except.pure]
   refine ⟨_, rfl, ?_⟩
   change (max (moved.earliestConsolidationEpoch electra) first).toNat + remaining < 2 ^ 64

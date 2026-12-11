@@ -487,7 +487,7 @@ private theorem exitQueue_seatPass {pq : .pq ≤ fork} {pruned seated : BeaconSt
       (fun h => exitQueue_moveToAttestingSet h) (fun h => ?_) seatedOk).trans
       (exitUnseatedEntrants_of ExitQueueKept (fun _ => ⟨rfl, rfl⟩) (fun a b => a.trans b)
         (fun _ _ _ _ set => ?_) exited)
-  · unfold replaceAttestingValidator at h
+  · rw [replaceAttestingValidator_eq] at h
     obtain ⟨⟨moved, _⟩, movedOk, rest⟩ := bind_ok_iff.mp h
     have first := exitQueue_moveToAttestingSet movedOk
     dsimp only at rest

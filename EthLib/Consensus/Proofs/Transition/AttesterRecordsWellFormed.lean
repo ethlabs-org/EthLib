@@ -432,7 +432,7 @@ theorem replaceAttestingValidator_move {config : Config} {s t : BeaconState pres
     (replace : replaceAttestingValidator config s pq replaced index balance = .ok t) :
     ∃ m b recs, moveToAttestingSet config s pq index balance = .ok (m, b) ∧
       t = { m with attesterRecords := recs } := by
-  unfold replaceAttestingValidator at replace
+  rw [replaceAttestingValidator_eq] at replace
   obtain ⟨⟨m, b⟩, moved, rest⟩ := bind_ok_iff.mp replace
   simp only at rest
   split at rest

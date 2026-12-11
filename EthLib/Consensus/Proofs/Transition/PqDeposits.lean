@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Consensus.Proofs.Transition.ReplaceAttestingValidator
 public import EthLib.Consensus.Transition.PqDeposits
 public import EthLib.Consensus.Transition.EpochUpdates
 public import EthLib.Consensus.Proofs.Churn
@@ -102,7 +103,7 @@ theorem replaceAttestingValidator_writes {pq : .pq ≤ fork} {replaced index : V
       .ok after) :
     SeatKept state after ∧
       (after.attesterRecords pq).data.size = (state.attesterRecords pq).data.size + 1 := by
-  unfold replaceAttestingValidator at computed
+  rw [replaceAttestingValidator_eq] at computed
   simp only [bind_ok_iff] at computed
   obtain ⟨⟨moved, _⟩, movedOk, computed⟩ := computed
   obtain ⟨kept, records⟩ := moveToAttestingSet_writes movedOk

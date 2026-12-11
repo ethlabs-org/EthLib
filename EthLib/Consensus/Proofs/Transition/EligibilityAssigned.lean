@@ -455,7 +455,7 @@ private theorem seatWritten_processSeatUpdates {pq : .pq ≤ fork} {u t : Beacon
     have filtered := List.mem_filter.mp (List.mem_of_mem_drop (List.of_mem_zip inZip).1)
     exact ⟨filtered.1, by simpa using filtered.2⟩
   obtain ⟨_, _, step⟩ := bind_ok_iff.mp step
-  unfold replaceAttestingValidator at step
+  rw [replaceAttestingValidator_eq] at step
   obtain ⟨⟨moved, _⟩, movedOk, rest⟩ := bind_ok_iff.mp step
   have first := seatWritten_moveToAttestingSet (candidate_of_top member.1) member.2 movedOk
   dsimp only at rest

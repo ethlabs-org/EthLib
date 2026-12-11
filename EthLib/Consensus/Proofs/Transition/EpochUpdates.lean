@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Consensus.Proofs.Transition.ReplaceAttestingValidator
 public import EthLib.Consensus.Proofs.Containers.Misc
 public import EthLib.Consensus.Proofs.Transition.EpochRewards
 public import EthLib.Consensus.Transition.EpochParticipation
@@ -724,7 +725,7 @@ private theorem sameSizes_replaceAttestingValidator {config : Config} {pq : .pq 
     {replaced index : ValidatorIndex} {effectiveBalance : Gwei}
     (computed : replaceAttestingValidator config state pq replaced index effectiveBalance =
       .ok after) : SameSizes state after := by
-  unfold replaceAttestingValidator at computed
+  rw [replaceAttestingValidator_eq] at computed
   obtain ⟨⟨moved, _⟩, movedOk, rest⟩ := bind_ok_iff.mp computed
   have first := sameSizes_moveToAttestingSet movedOk
   dsimp only at rest

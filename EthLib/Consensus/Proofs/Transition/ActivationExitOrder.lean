@@ -945,7 +945,7 @@ private theorem replaceAttestingValidator {replaced index : ValidatorIndex} {amo
     (ok : Consensus.replaceAttestingValidator config state pq replaced index amount =
       .ok after) :
     Kept config state after := by
-  unfold Consensus.replaceAttestingValidator at ok
+  rw [Consensus.replaceAttestingValidator_eq] at ok
   obtain ⟨⟨moved, epoch⟩, movedOk, ok⟩ := bind_ok_iff.mp ok
   have first := moveToAttestingSet pq entrant movedOk
   dsimp only at ok
@@ -993,7 +993,7 @@ private theorem unbooked_replaceAttestingValidator {pq : .pq ≤ fork}
     {replaced index : ValidatorIndex} {amount : Gwei}
     (ok : Consensus.replaceAttestingValidator config state pq replaced index amount = .ok after) :
     Unbooked state after := by
-  unfold Consensus.replaceAttestingValidator at ok
+  rw [Consensus.replaceAttestingValidator_eq] at ok
   obtain ⟨⟨moved, _⟩, movedOk, ok⟩ := bind_ok_iff.mp ok
   have first := unbooked_moveToAttestingSet movedOk
   dsimp only at ok

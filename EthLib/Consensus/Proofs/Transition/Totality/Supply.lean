@@ -356,7 +356,7 @@ private theorem supplyKept_seats {config : Config} {s t : BeaconState preset for
     processSeatUpdates_of SupplyKept refl trans
       (fun run => supplyKept_moveToAttestingSet run)
       (fun replace => by
-        unfold replaceAttestingValidator at replace
+        rw [replaceAttestingValidator_eq] at replace
         obtain ⟨⟨moved, _⟩, moveOk, replace⟩ := bind_ok_iff.mp replace
         have first := supplyKept_moveToAttestingSet moveOk
         dsimp only at replace
