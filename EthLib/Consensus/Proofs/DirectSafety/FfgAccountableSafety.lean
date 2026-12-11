@@ -282,17 +282,17 @@ theorem accountable_safety_slack_of_run {β : Type*} [Preorder β] {block : Root
             inherited + rise)) :=
   accountable_safety_slack_of_runs h₁ h₂ hc shared genesis electra parameters caps aligned
     twoSlots maxLookahead guard from_x to_high
-    (fun _ window => (run.of_chainSteps distinct window.1 window.2.1).choose) room
+    (fun _ window => (run.exists_prefix_of_chainSteps distinct window.1 window.2.1).choose) room
     exitCap cap big
     (fun forked window => exitRates forked window _
-      (run.of_chainSteps distinct window.1 window.2.1).choose_spec)
+      (run.exists_prefix_of_chainSteps distinct window.1 window.2.1).choose_spec)
     (fun forked window => rates forked window _
-      (run.of_chainSteps distinct window.1 window.2.1).choose_spec)
+      (run.exists_prefix_of_chainSteps distinct window.1 window.2.1).choose_spec)
     (fun forked window => bounded forked window _
-      (run.of_chainSteps distinct window.1 window.2.1).choose_spec)
+      (run.exists_prefix_of_chainSteps distinct window.1 window.2.1).choose_spec)
     inherited inheritedExits rise
     (fun forked window => rises forked window _
-      (run.of_chainSteps distinct window.1 window.2.1).choose_spec)
+      (run.exists_prefix_of_chainSteps distinct window.1 window.2.1).choose_spec)
     slashed slashedTerms
 
 end EthLib.Consensus.DirectSafety

@@ -178,7 +178,8 @@ A slot step records the root of the state before it, so the chain agrees with th
 A block follows a slot step or the first state, since a slot takes at most one block.
 
 The run to that state is a prefix of the run. -/
-theorem Run.of_chainSteps {x last : ForkedBeaconState preset} (run : Run config checks x last)
+theorem Run.exists_prefix_of_chainSteps {x last : ForkedBeaconState preset}
+    (run : Run config checks x last)
     -- Assume no two states of the chains from `x` to `last` share a root.
     (distinct : ChainRootsDistinct config checks x last)
     {forked : ForkedBeaconState preset}
@@ -216,7 +217,7 @@ theorem Run.of_chainSteps {x last : ForkedBeaconState preset} (run : Run config 
           Relation.ReflTransGen (ChainStep config checks) y last := by
       intro y y' first ok toW
       exact ⟨first.chainSteps, .head (.slot ok) (toW.trans rest)⟩
-    rcases step.slot_or_header with ok | ⟨slot, roots, fresh, -⟩
+    rcases step.slot_or_header with ok | ⟨slot, roots, -⟩
     · -- A slot step from `u` records its root at the slot of `u`.
       obtain ⟨moved, root, hashed, read⟩ := advanceSlotAcross_stateRoots ok
       obtain ⟨y, y', first, -, firstPre, -, yOk, toW, slotEq, rootsEq⟩ :=

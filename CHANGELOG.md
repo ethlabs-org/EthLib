@@ -9,7 +9,7 @@ Not yet released.
 
 ### Proof additions
 
-- In Lean, `Run.of_chainSteps` (new, `Consensus/Proofs/Transition/ChainRunStates.lean`) gives, for each state of a chain from `x` to the last state of a run from `x`, a prefix of that run that ends there, when no two states of those chains share a hash tree root (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+- In Lean, `Run.exists_prefix_of_chainSteps` (new, `Consensus/Proofs/Transition/ChainRunStates.lean`) gives, for each state of a chain from `x` to the last state of a run from `x`, a prefix of that run that ends there, when no two states of those chains share a hash tree root (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   That assumption, `ChainRootsDistinct` (new, same file), is a modelling assumption: collision freedom of SHA-256 on those states.
   `accountable_safety_slack_of_run` (new, `Consensus/Proofs/DirectSafety/FfgAccountableSafety.lean`) uses it to drop the premise of a run to each weight state from FFG accountable safety along a chain that starts at `x`.
   `processSlot_stateRoots`, `processJustificationAndFinalization_stateRoots`, `processBlock_stateRoots`, `processUpgrades_stateRoots`, `advanceSlotAcross_stateRoots`, `ChainStep.slot_or_header`, `slot_le_of_chainSteps` and `Run.exists_last_slot` (new) follow the buffer of state roots and the slot through each step.
