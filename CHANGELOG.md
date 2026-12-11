@@ -13,6 +13,8 @@ Not yet released.
   It reads each header call as the aggregate call of its one key, among `DirectSafety.TwoRuns.signedCalls` (new, same file).
   It assumes a bound `B` on the blocks of the shared, left and right runs of the forger's output.
   Its key count takes each key every time a call lists it.
+  Applying it to Ethereum relies on the deposit game's two assumptions in SOUNDNESS.md, A4.
+  An honest key signs only its own deposits and only Ethereum signing roots, and the hash to `G2` of a deposit signing root stands for the oracle.
   `DirectSafety.exists_winsOn_signedCalls_of_not_bls` (new, same file) shows that a failure of either assumption with EthLib's checks is a winning call at concrete hashes.
   `byteFastAggregateVerify_singleton` (new, `Cryptography/Proofs/Bls/Security/PopRefinement.lean`) shows that the byte fast aggregate check of one key is the byte check under that key.
   `DirectSafety.TwoRunsAggregateForgery.byteVerify_depositOf` (new, `Consensus/Proofs/DirectSafety/SignedAggregateForgery.lean`) is the deposit check of one key, which the aggregate case now reads.

@@ -11123,8 +11123,16 @@ The two theorems of Casper FFG share one bullet, as do the signature theorems of
   The bound covers no single check of the runs and no aggregate of sync committees or payload attestations.
   The signed form of direct safety reads none of those aggregates, and of the single checks only those of slashed headers.
   The header calls have their own bound, `DirectSafety.twoRunsFailProbability_le_coCdhAdvantage`, in a game without a deposit oracle.
-  `DirectSafety.twoRunsSignedAnyFailProbability_le_coCdhAdvantage_of_blockCount_le` (`Consensus/Proofs/DirectSafety/SignedCallsForgeryStep.lean`) bounds both in one deposit game, for one forger.
-  It reads each header call as the aggregate call of its one key.
+  No theorem proves the converse: that every win of `withCalls` is a winning aggregate call of the runs.
+  The bound with a named call loses `log2 n + log2 q` bits against the co-Diffie-Hellman solver, and the runs-only bound loses `log2 n + log2 (q + H + 1)`.
+  Applying that game to Ethereum still relies on two things outside the theorem.
+  First, it assumes an honest key signs a deposit message only for its own key, and signs nothing but signing roots of Ethereum domain types.
+  That assumption covers both deposit domains: the deposit messages of validators, and of the builders that the Gloas upgrade takes from the queue, are signed under `DOMAIN_DEPOSIT`, while a builder deposit request after the upgrade is signed under `DOMAIN_BUILDER_DEPOSIT`.
+  Second, applying the bound treats the hash to `G2` of a deposit signing root as the oracle on its tagged pair, an idealisation that no theorem justifies.
+  Reading any such probability as the absence of forgery in one pair of runs also stays informal, since the runs use the concrete hash and the bound the random oracle.
+  The aggregate bound covers no single check.
+  One deposit game can still cover the checks of slashed headers, since a header call is the aggregate call of its one key.
+  `DirectSafety.twoRunsSignedAnyFailProbability_le_coCdhAdvantage_of_blockCount_le` (`Consensus/Proofs/DirectSafety/SignedCallsForgeryStep.lean`) bounds both kinds of call in that game, for one forger.
   `byteFastAggregateVerify_singleton` (`Cryptography/Proofs/Bls/Security/PopRefinement.lean`) shows that the byte fast aggregate check of one key is the byte check under that key.
   The event is that some aggregate call or some header call of the runs wins at the oracle's hashes.
   The listed calls replay the blocks of the shared, left and right runs, which the theorem assumes hold at most `B` blocks in all.
@@ -11135,16 +11143,14 @@ The two theorems of Casper FFG share one bullet, as do the signature theorems of
   It holds for EthLib's checks, with the hash to `G2` of the message in place of the oracle's message hash.
   The deposit hash point of each key takes the place of the oracle's deposit hash.
   The key of a header call has its accepted deposit by `DirectSafety.verifyCalls_deposited`, as an aggregate key has by `DirectSafety.aggregateCalls_deposited`.
-  What stays open for the aggregate bound stays open for this one.
-  That is the idealisation of the hash to `G2`, the classical win test and deposit choice, and the bound `B` on the forger's blocks.
+  Applying this bound to Ethereum relies on the same two assumptions as the aggregate bound.
+  An honest key signs a deposit message only for its own key, and signs nothing but signing roots of Ethereum domain types.
+  Those types include the proposer domain under which a header is signed.
+  The hash to `G2` of a deposit signing root is treated as the oracle on its tagged pair.
+  Its solver is the aggregate bound's solver for the list of these calls.
+  It makes `H` more message and at most `2 * K` more deposit hash calls than the forger, and decides the win classically.
+  No theorem bounds the running time of that solver, nor the blocks of the forger's runs.
   It covers no single check other than those of slashed headers, and no aggregate of sync committees or payload attestations.
-  No theorem proves the converse: that every win of `withCalls` is a winning aggregate call of the runs.
-  The bound with a named call loses `log2 n + log2 q` bits against the co-Diffie-Hellman solver, and the runs-only bound loses `log2 n + log2 (q + H + 1)`.
-  Applying that game to Ethereum still relies on two things outside the theorem.
-  First, it assumes an honest key signs a deposit message only for its own key, and signs nothing but signing roots of Ethereum domain types.
-  That assumption covers both deposit domains: the deposit messages of validators, and of the builders that the Gloas upgrade takes from the queue, are signed under `DOMAIN_DEPOSIT`, while a builder deposit request after the upgrade is signed under `DOMAIN_BUILDER_DEPOSIT`.
-  Second, applying the bound treats the hash to `G2` of a deposit signing root as the oracle on its tagged pair, an idealisation that no theorem justifies.
-  Reading any such probability as the absence of forgery in one pair of runs also stays informal, since the runs use the concrete hash and the bound the random oracle.
 - ECDSA: the bijection in the middle of the conversion `x_R mod n` is a uniform permutation, which the adversary evaluates in both directions.
   In ECDSA that bijection is the identity on integers below `2^256`, so the model idealises the conversion, as §4 of [Fersch, Kiltz and Poettering](https://doi.org/10.1145/2976749.2978413) does.
   The model draws the deterministic nonces of RFC 6979 as a random function of the message, so each message has one signature.

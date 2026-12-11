@@ -21,8 +21,6 @@ namespace EthLib.Consensus.DirectSafety
 open OracleComp OracleSpec ENNReal Base
 open EthLib.Cryptography.Bls EthLib.Cryptography.Bls.Security
 
-open scoped Classical
-
 variable {preset : Preset} {n : ℕ}
 
 /-- A header call as the aggregate call of its one key. -/
@@ -102,8 +100,16 @@ theorem exists_winsOn_signedCalls_of_not_bls (f : TwoRunsAggregateForgery preset
 /-- **A signed call of two runs with at most `B` blocks rarely wins at the oracle's hashes.**
 
 The list has at most two calls for each slashing and one for each attestation that a block holds.
--/
+
+Applying it to Ethereum assumes an honest key signs only its own deposits and only signing roots.
+
+It also treats the hash to `G2` of a deposit signing root as the oracle on its tagged pair. -/
 theorem twoRunsSignedAnyFailProbability_le_coCdhAdvantage_of_blockCount_le [NeZero n]
+    -- The game draws honest scalars uniformly, zero included.
+    --
+    -- Its honest signer signs deposit pairs only for its own key.
+    --
+    -- Its deposit oracle hashes tagged pairs of key bytes and extra data, not signing roots.
     (adversary : TwoRunsAggregateOnlyAdversary preset n)
     {q qD B : ℕ} (hq : TwoRunsAggregateOnlyHashCallBound adversary q qD)
     -- Assume that the shared, left and right runs of each forger output have at most `B` blocks.
