@@ -139,7 +139,7 @@ def validateAttesterSlashing (config : Config) (checks : SignatureChecks) (seen 
     slashing.attestation2.data) "attestation data is not slashable").andThenM fun _ => do
   -- The checks that follow read the state after the head.
   --
-  -- PQ `get_head_state` at spec a5e2fd145 reads it through the lazy checkpoint read.
+  -- At PQ spec a5e2fd145 the head state read goes through the lazy checkpoint read.
   let state ← store.getHeadState config
   -- REJECT unless every index of the first attestation names a validator of that state.
   (rejectUnless (indicesInRange state slashing.attestation1)
@@ -202,7 +202,7 @@ def validateProposerSlashing (config : Config) (checks : SignatureChecks) (seen 
   (rejectUnless (header1 != header2) "headers are not different").andThenM fun _ => do
   -- The checks that follow read the state after the head.
   --
-  -- PQ `get_head_state` at spec a5e2fd145 reads it through the lazy checkpoint read.
+  -- At PQ spec a5e2fd145 the head state read goes through the lazy checkpoint read.
   let state ← store.getHeadState config
   -- REJECT unless the proposer index names a validator of that state.
   match state.validators.data[index.toNat]? with
