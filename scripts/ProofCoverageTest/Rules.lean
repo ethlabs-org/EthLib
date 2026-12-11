@@ -15,6 +15,25 @@ open EthLib.Base
 /-- No fork binder, so every beacon fork. -/
 def eligible (n : Nat) : Bool := n == 0
 
+/-- No fork binder, so every beacon fork. A conditional on a fork is its only theorem. -/
+def gated (n : Nat) : Nat := n
+
+/-- A value that holds a fork, so that a bound on its fork is no bound on a fork variable. -/
+structure Tagged where
+  fork : Fork
+
+/-- No fork binder, so every beacon fork. Its only theorem bounds the fork of a value. -/
+def tagged (n : Nat) : Nat := n
+
+/-- No fork binder. Its only theorem has a disequality on the fork of a value, so it is unread. -/
+def shielded (n : Nat) : Nat := n
+
+/-- No fork binder. Its only theorem also has a fork variable, so it is unread too. -/
+def shieldedMixed (n : Nat) : Nat := n
+
+/-- From PQ on, the last column. -/
+def late (fork : Fork) (_pq : .pq ≤ fork) : Nat := 0
+
 /-- From Altair on. -/
 def sync (fork : Fork) (_altair : .altair ≤ fork) (n : Nat) : Nat := n
 
