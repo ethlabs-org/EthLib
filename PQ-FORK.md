@@ -623,6 +623,90 @@ The illustration does not construct an accepted, reachable sequence of such bloc
 (a) No theorem builds `ReachedWithinDepositBudget` for the honest checkpoint states of a store, so the ceiling is not derived for arbitrary pre-PQ checkpoint reads: the missing bridge is a run to the checkpoint state, and `ForkChoice/StoreRuns.lean` gives only the outgoing lookahead runs.
 (b) The run starts where `ChainHolds … 0` holds, at a consensus fork and at the slot of its latest block header; no theorem builds `ChainHolds` at a deposit genesis.
 
+## The core update ranks and cuts, and the core is stored in rank order
+
+**Status: cross-family (GPT) review pending.** This entry cannot land until that review is clean.
+
+The mirror follows ring `pq-orbit` at [`4f23e3e64`](https://github.com/ethlabs-org/consensus-specs/tree/4f23e3e64/specs/_features/pq) for the attesting-set code.
+The commits it follows: [`8dc82d0e2`](https://github.com/ethlabs-org/consensus-specs/commit/8dc82d0e2) and `79afbba74` write `update_core` as a ranked cut and an entry walk; [`a92addfb4`](https://github.com/ethlabs-org/consensus-specs/commit/a92addfb4) renames it `compute_core_indices_and_update_churn`, has it read its candidates, renames `compute_orbit` to `compute_orbit_indices` and removes `compute_attesting_set`; [`98f9ffe58`](https://github.com/ethlabs-org/consensus-specs/commit/98f9ffe58) ranks the upgrade core once in `initialize_attesting_sets`; [`1ed9f6d20`](https://github.com/ethlabs-org/consensus-specs/commit/1ed9f6d20) writes `sort_by_core_rank` in place; [`6a19d9df1`](https://github.com/ethlabs-org/consensus-specs/commit/6a19d9df1) stores the core in rank order.
+
+### What the library mirrors
+
+- `computeCoreIndicesAndUpdateChurn` is `compute_core_indices_and_update_churn`; `computeCoreIndicesFrom` is its body after the read of the candidates.
+  The target is the top `CORE_SIZE` by rank of the core and the candidates that are not exiting.
+  Its validators outside the core enter in rank order while the budget lasts (`fundCoreEntrants`), and the budget is kept only while an entrant waits.
+  The core it returns is the top `CORE_SIZE` of the core and the entrants admitted, in rank order, best first.
+  During a leak a nonempty core admits no one and keeps the previous core's order.
+- `sortByCoreRank` is the `sorted(..., key=get_core_rank)` that the spec writes in place since `1ed9f6d20`.
+- `computeOrbitIndices` is `compute_orbit_indices`. The orbit stays sorted by index.
+- `computeAttestingSet` is no longer a spec function: it builds the `AttestingSet` that `process_attesting_set_update` and `initialize_attesting_sets` build in place, with the same code at both.
+- `processAttestingSetUpdate` computes the core, then reads the candidates again for the orbit, as the spec does. `processAttestingSetUpdate_eq` restates it with one read, since the core update writes only `core_entry_balance`.
+- `upgradeAttestingSets` is `initialize_attesting_sets`: `computeUpgradeCore` ranks the upgrade epoch's non-exiting candidates once, and both epochs keep that core, filtered to their candidates, in rank order.
+  `computeUpgradeAttestingSet` and `writeUpgradeAttestingSet` keep the per-epoch form of `1a11b371e`, which ranked the upgrade core again for each epoch.
+- One choice: the spec sums `departed` over the list `previous_core`; the mirror sums over that list without repeats, as the previous mirror did. A stored core repeats no index (`AttestingSetsNodup`), so the two agree on every reachable state. The leak branch keeps the spec's list `[index for index in previous_core if index in core]` as written.
+- `updateCore`, `admitEntrants`, `enterCore`, `canEnterCore` and `getCoreEntrants` stay as the entry loop of the earlier spec, the reference that the equivalence below compares with. The transition no longer calls them.
+
+### The new update is the entry loop for a core within `CORE_SIZE`
+
+`computeCoreIndicesFrom_eq_updateCore` (`Proofs/CoreUpdateEquivalence.lean`):
+
+```text
+theorem computeCoreIndicesFrom_eq_updateCore (distinct : candidates.Nodup)
+    (seats : 0 < config.CORE_SIZE.toNat)
+    (small : ∀ previousEpoch previous, liftArith (subChecked epoch 1) = .ok previousEpoch →
+      getAttestingSet state pq previousEpoch = .ok previous →
+        previous.core.data.size ≤ config.CORE_SIZE.toNat)
+    (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core)) :
+    ∃ loopCore, updateCore config state pq epoch candidates = .ok (after, loopCore) ∧
+      ∀ index, index ∈ loopCore ↔ index ∈ core
+```
+
+The state, so `core_entry_balance`, is equal; the cores have the same members, in rank order for the new update and in index order for the loop.
+The proof reads each core as the top `CORE_SIZE` of a set (`topSeats`): the walk's entrants are a prefix of the loop's, and after each admission the loop's core is the top of the core and the entrants admitted.
+`seats` is needed: with `CORE_SIZE = 0` and an entrant, the loop raises `emptyCore` where the walk admits no one. `computeCoreIndicesFrom_no_seats` covers that case where it is used.
+A previous core of more than `CORE_SIZE` is cut by the new update and kept by the loop; the next invariant shows that no run from before PQ reaches one.
+
+### The core never exceeds `CORE_SIZE` on a run from before PQ
+
+`AttestingSetsSized config state` says that each set `getAttestingSet` returns has a core of at most `CORE_SIZE` and an orbit of at most `ORBIT_SIZE`.
+It starts at the upgrade's core: `computeUpgradeCore_spec` gives `upgradeCore.length ≤ CORE_SIZE`, and `upgradeToPq_sized` gives the property after `upgrade_to_pq`.
+The update keeps it: `computeCoreIndicesFrom_bounds` gives `core.length ≤ max CORE_SIZE (size of the core before)`.
+`Run.attestingSetsSized_of_lt` (existing statement) then gives it at the end of every run that starts before PQ, and `AttestingSetsSized.of_stagesBefore` up to the input of an update.
+
+### The upgrade's attesting sets are unchanged by `98f9ffe58`
+
+`upgradeAttestingSets_eq` (`Proofs/UpgradeAttestingSets.lean`), when `(getCurrentEpoch post).toNat + 1 < 2 ^ 64`:
+
+```text
+upgradeAttestingSets config post = (do
+  let epoch := getCurrentEpoch post
+  let post ← writeUpgradePreviousSet post
+  [epoch, ← liftArith (addChecked epoch 1)].foldlM (writeUpgradeAttestingSet config) post)
+```
+
+The right side ranks the upgrade core again for each epoch, as before `98f9ffe58`; each write changes only the ring, which the ranking does not read.
+`upgradeAttestingSets_next` gives the premise from any successful upgrade, so every existing upgrade theorem keeps its statement.
+
+### Every reader uses the core as a set or re-sorts it
+
+Since `6a19d9df1` the stored core is in rank order. The readers of the core in the library:
+`AttestingSet.members` merge-sorts the core and the orbit, and committees, proposers and sync committees read `members`;
+`getForkChoiceIndices` feeds `unslashedBalancesOf`, which marks the registry and walks it in index order;
+`getTotalCoreBalance`, `getCurrentTargetScore` and the FFG support sum over the core or filter by it;
+justification tests membership with `contains`.
+No public statement of the library describes the stored core as sorted by index, so no such statement changes.
+The R1 review model `review/pq-ring/PqRing/Model.lean` still models the loop and a sorted core; it is a separate model, unchanged.
+
+### Statements that change
+
+- `computeOrbit_spec` and `computeOrbit_exists_ok` are `computeOrbitIndices_spec` and `computeOrbitIndices_exists_ok`, for the renamed function.
+- `processAttestingSetUpdate_spec`: before, the written set repeated no member unconditionally; now `AttestingSetsNodup state → written.members.Nodup`, since during a leak the core is the previous core filtered as a list. `AttestingSetsNodup.of_processAttestingSetUpdate` keeps its statement.
+- `processAttestingSetUpdate_exists_ok` drops its premise `coreSize : config.CORE_SIZE ≠ 0`, which the walk does not need.
+- `processAttestingSetUpdate_removed` (`CoreWindow`) takes `sized : AttestingSetsSized config update`: the removal bound fails for a larger core, which the update cuts without charging the budget.
+- These take `sized : AttestingSetsSized config source`: `UpdateInputWithin.removed_le`, `Run.omitted_le_nonExitOmitted`, `Run.windowOmittedAt_le_nonExitOmitted`, `Run.windowOmitted_le_nonExitOmitted`, `Run.coreOmitted_le`, `Run.omitted_le_nonExitOmittedFour`, `Run.windowOmitted_le_nonExitOmittedFour`, `Run.coreOmitted_le_four` (`CoreWindow`), `runFallWithin_of_pq`, `runDriftReserve_of_pq` (`MarginDrift`) and `UpdateInputUpTo.removed_carry_le` (`CoreDrift`).
+- `Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq` takes `sourceSized : AttestingSetsSized config source`. Its caller in `ConfirmedCalls` discharges it with the new `Execution.attestingSetsSized_of_checkpointState`, from the run from genesis, so the fast-confirmation theorems above it keep their statements.
+- The review control `review/pq-ring/PqRing/HezeKeyControl.lean` re-reads the upgrade set: `hezeUpgradeSet` now ranks the upgrade core once and keeps its order; `heze_entrants` becomes `heze_ranked` and `heze_core`.
+
 ## WIP mirror of the core and orbit ring
 
 fa80959a1 replaces the top-N attester records with an attesting set per epoch: a core of `CORE_SIZE = 6144` and an orbit of `ORBIT_SIZE = 2048`, drawn uniformly from the other candidates.

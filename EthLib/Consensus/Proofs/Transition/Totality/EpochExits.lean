@@ -222,11 +222,11 @@ private theorem processAttestingSetUpdate_queue {config : Config} {pq : .pq ≤ 
     {s t : BeaconState preset fork} (computed : processAttestingSetUpdate config s pq = .ok t) :
     t.earliestConsolidationEpoch = s.earliestConsolidationEpoch ∧
       t.consolidationBalanceToConsume = s.consolidationBalanceToConsume := by
-  unfold processAttestingSetUpdate at computed
+  rw [processAttestingSetUpdate_eq] at computed
   obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨⟨_, core⟩, coreOk, computed⟩ := bind_ok_iff.mp computed
-  obtain ⟨⟨_, rfl⟩, -, -⟩ := updateCore_spec coreOk
+  obtain ⟨⟨_, rfl⟩, -, -⟩ := computeCoreIndicesFrom_spec coreOk
   obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
   cases computed

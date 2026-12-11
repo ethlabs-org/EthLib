@@ -110,7 +110,7 @@ theorem AttestingSetsCounted.of_replicate {state : BeaconState preset fork}
 theorem AttestingSetsCounted.of_processAttestingSetUpdate {state after : BeaconState preset fork}
     {pq : .pq ≤ fork} (computed : processAttestingSetUpdate config state pq = .ok after)
     (counted : AttestingSetsCounted state) : AttestingSetsCounted after := by
-  unfold processAttestingSetUpdate at computed
+  rw [processAttestingSetUpdate_eq] at computed
   obtain ⟨epoch, -, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨candidates, candidatesOk, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨⟨middle, core⟩, coreOk, computed⟩ := bind_ok_iff.mp computed
@@ -118,7 +118,7 @@ theorem AttestingSetsCounted.of_processAttestingSetUpdate {state after : BeaconS
   obtain ⟨ring, ringOk, computed⟩ := bind_ok_iff.mp computed
   simp only [pure, Except.pure, Except.ok.injEq] at computed
   subst computed
-  obtain ⟨⟨kept, rfl⟩, -, coreInside⟩ := updateCore_spec coreOk
+  obtain ⟨⟨kept, rfl⟩, -, coreInside⟩ := computeCoreIndicesFrom_spec coreOk
   obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk coreInside
   have count := Nat.le_trans (computeAttestingSet_count_le writtenOk)
     (getAttestingCandidates_length_le candidatesOk)
@@ -168,7 +168,7 @@ theorem upgradeAttestingSets_attestingSetsCounted {p q : BeaconState preset .pq}
     (ok : upgradeAttestingSets config p = .ok q)
     (empty : ∀ late : Fork.pq ≤ Fork.pq, p.attestingSets late = Vector.replicate _ default) :
     AttestingSetsCounted q := by
-  unfold upgradeAttestingSets at ok
+  rw [upgradeAttestingSets_eq (upgradeAttestingSets_next ok)] at ok
   obtain ⟨middle, middleOk, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨next, -, folded⟩ := bind_ok_iff.mp ok
   -- The empty set of the epoch before the upgrade counts no candidate.
@@ -193,8 +193,8 @@ theorem upgradeAttestingSets_attestingSetsCounted {p q : BeaconState preset .pq}
   obtain ⟨setEpoch, -, -⟩ := computeUpgradeAttestingSet_spec setOk
   -- The set counts at most the candidates of the upgraded state.
   have count : attestingSet.orbitCandidateCount.toNat ≤ s.validators.data.size := by
-    simp only [computeUpgradeAttestingSet, bind_ok_iff] at setOk
-    obtain ⟨_, _, _, _, _, candidatesOk, setOk⟩ := setOk
+    simp only [computeUpgradeAttestingSet, computeUpgradeAttestingSetWith, bind_ok_iff] at setOk
+    obtain ⟨_, _, _, candidatesOk, setOk⟩ := setOk
     exact Nat.le_trans (computeAttestingSet_count_le setOk)
       (getAttestingCandidates_length_le candidatesOk)
   exact counted.of_writeCircular ringOk setEpoch count

@@ -66,6 +66,14 @@ def RunUpdateFallUpTo (config : Config) (checks : SignatureChecks)
   ∀ update, UpdateInputUpTo config checks source update high →
     balanceDrift source update (windowVoters source) ≤ fall
 
+/-- An update input of a run from a source with sized sets reads sized sets. -/
+theorem UpdateInputUpTo.sized {config : Config} {checks : SignatureChecks}
+    {source update : BeaconState preset fork} {high : ℕ}
+    (input : UpdateInputUpTo config checks source update high)
+    (sized : AttestingSetsSized config source) : AttestingSetsSized config update := by
+  obtain ⟨_, slotRun, _, ⟨run⟩, -, -, head, -⟩ := input
+  exact (run.attestingSetsSized sized).of_stagesBefore slotRun head
+
 /-- One update up to the horizon removes from the source's voters at most what its budget allows.
 
 The bound keeps the entry budget it opens with and the one it leaves.
@@ -78,7 +86,8 @@ theorem UpdateInputUpTo.removed_carry_le {config : Config} {checks : SignatureCh
     {churn fall : ℕ} {departed : ℕ → ℕ}
     (churns : RunCoreChurnUpTo config checks source high churn)
     (departs : RunCoreDepartedUpTo config checks source high departed)
-    (falls : RunUpdateFallUpTo config checks source high fall) :
+    (falls : RunUpdateFallUpTo config checks source high fall)
+    (sized : AttestingSetsSized config source) :
     ∃ (after : BeaconState preset fork) (previous written : AttestingSet preset),
       EpochStage.action config checks .attestingSetUpdate update = .ok after ∧
       getAttestingSet update pq (getCurrentEpoch update + 1) = .ok previous ∧
@@ -96,6 +105,7 @@ theorem UpdateInputUpTo.removed_carry_le {config : Config} {checks : SignatureCh
   simp only [EpochStage.Edge, pq, ↓reduceDIte] at edge
   obtain ⟨previousEpoch, epoch, previous, written, previousNat, epochNat, previousOk, writtenOk,
     -, removed⟩ := processAttestingSetUpdate_removed lookahead edge (churns update input)
+      (input.sized sized)
   have fits : (getCurrentEpoch update).toNat + 2 < 2 ^ 64 := by
     have := epoch.toNat_lt
     omega

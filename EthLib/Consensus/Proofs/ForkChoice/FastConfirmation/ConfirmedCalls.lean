@@ -2109,7 +2109,9 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
       exact (Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq
         ctx.anchored ctx.start ctx.anchorSlot pq ctx.bls ctx.positive window
         (by have := ctx.ring; omega) anchorRing ctx.caller callerTime sourceOk
-        parentOk firstOk onChain parentCovers room o c d f).resolve_right noCollision
+        parentOk firstOk onChain parentCovers room o c d f
+        (Execution.attestingSetsSized_of_checkpointState ctx.anchored ctx.start pre
+          (by rw [ctx.genesis.phase0]; decide) pq ctx.caller sourceOk)).resolve_right noCollision
     · have before : fork < .pq := Nat.lt_of_not_le pq
       rw [ite_eq_right pq]
       exact (Execution.receiverWindowExitsNear_of_sourceOnParentChain ctx.anchored ctx.start
