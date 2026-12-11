@@ -106,7 +106,7 @@ It also needs `MIN_ACTIVATION_BALANCE` ≤ effective balance at a successful reg
 
 namespace EthLib.Consensus.Ring
 
-open Base Uint64 PqDepositIdentity
+open Base Uint64
 
 variable {preset : Preset} {config : Config}
 

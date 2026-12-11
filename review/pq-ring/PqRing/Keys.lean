@@ -3,7 +3,6 @@ import EthLib.Consensus.Proofs.Mutators
 import EthLib.Consensus.Proofs.Time
 import EthLib.Consensus.Proofs.Accessors
 import EthLib.Consensus.Proofs.Transition.Operations
-import EthLib.Consensus.Transition.PqDepositIdentity
 import EthLib.Consensus.DepositPubkey
 
 /-!

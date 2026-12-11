@@ -5,7 +5,7 @@ public import EthLib.Consensus.PayloadTimeliness
 public import EthLib.Consensus.AttestingSets
 public import EthLib.Consensus.Transition.Block
 public import EthLib.Consensus.Transition.BuilderRequests
-public import EthLib.Consensus.Transition.PqDepositIdentity
+public import EthLib.Consensus.DepositPubkey
 public import EthLib.Consensus.Transition.Requests
 public import EthLib.Consensus.Transition.Withdrawals
 public import EthLib.Serialization.Ssz.Merkle.Branch

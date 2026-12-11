@@ -102,7 +102,7 @@ def processValidatorPqRegistrationRequestPq (state : BeaconState preset .pq)
   if registrations.any (pqKey ·.pqData == pubkey) then return state
   if (getValidatorPreregistration state pubkey).isSome then return state
   let depositPubkey : Cryptography.Bls.BLSPubkey :=
-    ⟨PqDepositIdentity.XMSS_DEPOSIT_PREFIX ++ pubkey⟩
+    ⟨XMSS_DEPOSIT_PREFIX ++ pubkey⟩
   if state.validators.data.any (·.pubkey == depositPubkey) then return state
   if (state.pendingDeposits (by decide)).data.any (·.pubkey == depositPubkey) then return state
   -- `validator.activation_eligibility_epoch = current_epoch + 1`

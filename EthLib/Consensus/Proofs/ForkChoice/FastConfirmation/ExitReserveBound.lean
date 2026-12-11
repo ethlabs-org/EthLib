@@ -1048,7 +1048,7 @@ From PQ every exit of the window also goes through a queue.
 
 The upgrade to PQ carries the exit queue (`earliest_exit_epoch` and `exit_balance_to_consume`).
 
-So the exit calls before and after it join into one `DepartureQueueTrace` from Electra on.
+So the exit calls before and after it form one `DepartureQueueTrace` from the first Electra state.
 
 That trace costs one overshoot and one churn per epoch of the window.
 

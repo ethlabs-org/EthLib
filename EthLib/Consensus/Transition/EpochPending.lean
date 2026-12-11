@@ -1,7 +1,6 @@
 module
 
 public import EthLib.Consensus.Transition.Operations
-public import EthLib.Consensus.Transition.PqDepositIdentity
 
 /-!
 # `Consensus.Transition.EpochPending`
