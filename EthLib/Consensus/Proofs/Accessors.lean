@@ -13,6 +13,8 @@ import Batteries.Data.UInt
 
 It proves what the accessors of the beacon state return, from active indices to circular buffers.
 
+It also gives the size of a beacon committee, and bounds it by the count of active validators.
+
 Before Gloas the type of the registry keeps it within the limit of the preset.
 
 From Gloas the registry is a progressive list.
@@ -1704,7 +1706,7 @@ theorem size_of_getBeaconCommittee {state : BeaconState preset fork}
 
 /-- A beacon committee that has a value has at most `bound` members, for few active validators.
 
-Few means that the validators active in its epoch are at most its committees times the bound. -/
+Few means that at most the committees of its epoch times the bound are active in that epoch. -/
 theorem size_le_of_getBeaconCommittee {state : BeaconState preset fork} {slot : Slot}
     {index : CommitteeIndex} {committee : Array ValidatorIndex} {bound : Nat}
     (computed : getBeaconCommittee state slot index = .ok committee)
