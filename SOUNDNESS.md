@@ -1537,6 +1537,15 @@ Under that condition, the number reader reads the characters of the number rule 
 Each character that may follow a value in the model meets it: whitespace, a comma, or a closing bracket or brace.
 The proof of `Base.Json.exists_read_eq_some_of_jsonText` supplies one, or the end of the text, at each place where the model puts a value.
 
+### The JSON printer against RFC 8259
+
+`Base.Json.jsonText_toText` (`Base/Proofs/Json/Document.lean`) proves that the model of RFC 8259 §§2 to 7 derives the printed text of every document.
+It derives that text with the value of the document, `Base.Json.toValue`.
+No premise asks that the names of an object be distinct.
+`Base.Json.read_toText` then proves that the value reader, `Base.Json.read`, reads the printed text of every document as that value, a repeated name included.
+The document reader `Base.Json.ofText` refuses a repeated name.
+The section on the Keymanager API says what `Base.Json.ofText_toText` proves of the document read back.
+
 ### ERC-2335 keystores
 
 The keystore proofs show that a short intermediate key, a mismatched checksum, or a key derivation beyond the caller's limits prevents decryption (`Proofs/Keystore.lean`).
@@ -3288,18 +3297,24 @@ Compressed data is rejected when its Snappy header declares more, before it is d
 ### The eth session
 
 `receiveEth` and `sendEth` (`Execution/Network/Session.lean`) follow an eth session with one peer, message by message, and `EthSession.run` follows a list of sent and received messages.
-They follow [Basic Operation](https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/caps/eth.md#basic-operation), [Protocol Messages](https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/caps/eth.md#protocol-messages) and [Transactions (0x02)](https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/caps/eth.md#transactions-0x02) in `caps/eth.md`.
+They follow [Basic Operation](https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/caps/eth.md#basic-operation), [Protocol Messages](https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/caps/eth.md#protocol-messages) and [Transactions (0x02)](https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/caps/eth.md#transactions-0x02) in `caps/eth.md`, with the rule of [Transaction Exchange](https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/caps/eth.md#transaction-exchange) on what the peer knows.
 Before the peer's Status, only a Status that passes `checkStatus` is accepted, and until both Status messages have passed, this node sends nothing but Status.
 The session keeps the requests that this node sent and that no response has answered yet, and a response must answer one of them.
 It keeps the hashes of the transactions sent, in Transactions or PooledTransactions, and received, and refuses a Transactions message that would send a transaction twice, or back to the peer that sent it.
+It also keeps the hashes that the peer announced in NewPooledTransactionHashes, and refuses a Transactions message that holds one of them.
+[Transaction Exchange](https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/caps/eth.md#transaction-exchange) says that a node "should never send a transaction back to a peer that it can determine already knows of it", and an announcement shows that the peer knows it.
+That rule is a should, and EthLib makes it a rule for Transactions, so no Transactions message of a run holds a transaction that the peer announced before it (`run_no_resend`).
+The source adds that a node usually remembers the hashes "recently relayed by the peer".
+The session keeps every announced hash until it ends, so it may refuse a Transactions message that a client which forgets old hashes would send.
+A Transactions message that holds one new transaction and one that the peer announced is refused whole, as one that holds a resend is.
 It also refuses an empty Transactions message, which "Transactions (0x02)" forbids.
 It refuses a Transactions message that holds a blob transaction, since the [Networking section of EIP-4844](https://eips.ethereum.org/EIPS/eip-4844#networking) says that nodes must not automatically broadcast one, and only announce it.
 On the proof-of-stake networks that the session assumes, NewBlockHashes and NewBlock are discarded.
 `snapAllowed` says whether the shared capabilities meet the requirement of snap, since [Relation to eth](https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/caps/snap.md#relation-to-eth) makes snap "a dependent satellite of eth".
 
-`receiveEth_beforeStatus`, `receiveEth_status_iff`, `receiveEth_response`, `receiveEth_unsolicited`, `receiveEth_discard`, `receiveEth_secondStatus`, `receiveEth_sentTxs` and `receiveEth_receivedTxs` (`Execution/Proofs/Network/Session.lean`) state the receiving steps.
-`sendEth_beforeStatus`, `sendEth_beforeOwnStatus`, `sendEth_pending` and `sendEth_blob` state the sending steps.
-`run_sentTxs` and `run_no_resend` state that along any run of a session, a Transactions message sends no transaction that went out before, and none that the peer sent before it.
+`receiveEth_beforeStatus`, `receiveEth_status_iff`, `receiveEth_response`, `receiveEth_unsolicited`, `receiveEth_discard`, `receiveEth_secondStatus`, `receiveEth_sentTxs`, `receiveEth_receivedTxs` and `receiveEth_announcedTxs` (`Execution/Proofs/Network/Session.lean`) state the receiving steps.
+`sendEth_beforeStatus`, `sendEth_beforeOwnStatus`, `sendEth_pending`, `sendEth_blob`, `sendEth_announced`, `sendEth_transactions_of_fresh`, `sendEth_pooledTransactions` and `sendEth_newPooledTransactionHashes` state the sending steps.
+`run_sentTxs`, `run_announcedTxs` and `run_no_resend` state that along any run of a session, a Transactions message sends no transaction that went out before, and none that the peer sent or announced before it.
 `run_no_blob` states that along any run, a Transactions message holds no blob transaction.
 `mayBroadcastWire_of_encodeTransaction` (`Execution/Proofs/Network/Pool.lean`) states that the check on the wire agrees with `mayBroadcastWhole` on a decoded transaction.
 `snapAllowed_iff` states that the requirement holds exactly when a capability named eth is shared.
@@ -3324,8 +3339,13 @@ A peer that keeps sending NewBlock or NewBlockHashes "should be disconnected", w
 A peer that sends a transaction twice, or back to this node, breaks the rule of "Transactions (0x02)", but the source fixes no reaction, so the session accepts the message.
 A peer that sends a blob transaction in Transactions breaks the rule of EIP-4844, but neither EIP-4844 nor `caps/eth.md` fixes a reaction, so the session accepts the message.
 
-The session also leaves out "A node should never send a transaction back to a peer that it can determine already knows of it" ([Transaction Exchange](https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/caps/eth.md#transaction-exchange)), which also covers announcements.
+[NewPooledTransactionHashes (0x08)](https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/caps/eth.md#newpooledtransactionhashes-0x08) asks a node to announce only the hashes that the peer could reasonably be considered not to know, "but it is better to return more transactions than to have a nonce gap in the pool".
+Transaction Exchange also asks both ends to announce all the hashes of their pools when a connection starts, which may name hashes that the peer has just announced.
+So once both Status messages have passed, the session never refuses a NewPooledTransactionHashes message that this node sends (`sendEth_newPooledTransactionHashes`).
+The source fixes no set of hashes to leave out of an announcement, so which hashes to announce is a choice of each client, and EthLib states none.
+The session does not record the hashes that this node announces, so a Transactions message may later carry the transaction of one of them.
 A PooledTransactions answer is never refused for a resend in an active session, and the session counts its transactions as sent, since "must not resend the same transaction" names no message.
+It is not refused for a transaction that the peer announced either, since PooledTransactions answers a request of the peer, which the session does not check (`sendEth_pooledTransactions`).
 The session does not track the requests of the peer, so it does not check what a sent response answers, and two answers may carry one transaction.
 The session accepts a message from the peer before this node has sent its own Status, though the peer must wait for it; the source fixes no reaction.
 It reads every message, sent or received, as one of the negotiated version, which the decoder of that version ensures.
@@ -6472,8 +6492,34 @@ The module models a slasher that records only the votes whose source is in a win
 `surroundsRecorded_recent` shows that the window loses no recorded vote that a new vote in the window surrounds.
 `surroundedByRecorded_recent_iff` and `doubleVoteRecorded_recent_iff` show that it finds only the recorded votes in the window that surround a new vote or are double votes with it.
 So a vote whose source is before the window is missed in both cases.
-No theorem covers the storage of a slasher, or the rule that drops a new vote whose source is before the window.
-Spans kept as unsigned distances from their epoch cannot hold a target before that epoch, which only a vote whose source is after its target has; the rule here still reports such a vote.
+
+`Spans` (`Consensus/Proofs/Slasher.lean`) stores the two spans of one validator as vectors over a window of epochs, after the [min-max surround design](https://github.com/protolambda/eth2-surround/blob/58c6a9dacc49e243a42e6c698553a4b824f593d9/README.md#min-max-surround) of eth2-surround.
+No source fixes how a slasher stores its votes, so the spans sit with the theorems and the specification keeps only the list rule.
+It keeps each span as the unsigned distance from its epoch to the target, in 64 bits, without the 16-bit values and compression that the design suggests.
+The window has a fixed first epoch; the model does not move it forward, and it does not stop an update early where the stored value is already better.
+The design assumes that each vote has its source before its target.
+Recording skips a vote whose source is before the window or after its target, and keeps a vote whose source is its target, as a vote of epoch 0 has.
+As in the design, the greatest target of a vote is kept only at the epochs strictly between its source and its target.
+`minTarget_recordAll` shows that at each epoch of the window the stored least target is `minSpan` of the kept votes.
+The kept votes are those whose source is not before the first epoch of the window and at most their target; a source past the end of the window is kept.
+`maxTarget_recordAll` shows that the stored greatest target is `maxSpan` of the kept votes whose target is after the epoch.
+`surrounds_recordAll` follows for every new vote from the window, and `surroundedBy_recordAll` for such a vote whose source is at most its target.
+The stored checks report it exactly when `surroundsRecorded` and `surroundedByRecorded` do on the kept votes.
+A recorded vote around such a new vote has its target after the new target, so after the new source, and the greatest span keeps it.
+So the stored checks cover only a new vote whose source lies in the window.
+`surrounds_eq_false_of_outside` and `surroundedBy_eq_false_of_outside` show that they report nothing for a new vote whose source is before the window or at or after its end.
+The list rule on the kept votes may still report such a vote, on both sides of the window.
+Take a window from epoch 0 of eight epochs, a recorded vote with source 3 and target 30, and a new vote with source 9 and target 20.
+The recorded vote surrounds the new one, but the source 9 lies past the window, so the stored check misses it.
+Take instead a window from epoch 2 of eight epochs, a recorded vote with source 3 and target 5, and a new vote with source 1 and target 6.
+The new vote surrounds the recorded one, but its source 1 lies before the window, so the stored check misses it.
+`record_eq_self` shows that recording skips a vote whose source is before the window or after its target.
+The list rule on all recorded votes still pairs a skipped vote with a new vote, and the slashing check of the beacon chain accepts such a pair.
+Take a window from epoch 0 of eight epochs, a recorded vote with source 7 and target 4, and a new vote with source 5 and target 6.
+The least span at epoch 5 of all recorded votes is 4, below 6, so the list rule reports the new vote, but the spans never recorded the old one.
+`surrounds_eq_false_of_lt` and `surroundedBy_eq_false_of_lt` show that the stored checks report nothing for a new vote whose source is after its target.
+On the kept votes, only the greatest span of the list rule may still report such a vote.
+The spans cover the surround checks only: the storage of votes by target epoch, which finds double votes and fetches the slashable vote, is outside this model.
 
 ### Optimistic sync
 
@@ -7384,7 +7430,11 @@ From Gloas the conditions at every fork assume the bound of `2^40` keys at each 
 The bounds on the preset are those of `DirectSafety.Parameters` (`Consensus/Proofs/DirectSafety/Execution.lean`) and of `Preset.ContinuationCommitteesFit` (`Consensus/Proofs/PlausibleLiveness.lean`), which adds three: the epoch of the latest slot plus the history of mixes, and `2^40` keys times a bound on the committees of an epoch, fit in 64 bits, and the registry limit is at most `2^40`.
 `Preset.continuationCommitteesFit_mainnet` and `Preset.continuationCommitteesFit_minimal` (same file) show that the mainnet and minimal presets meet them.
 `plausible_liveness_beacon_of_steps` and `plausible_liveness_beacon_fork_of_steps` (same file) take the conditions without those two, as `ContinuationSteps` and `ForkContinuationSteps`.
-The other conditions are not derived from bounds at `x`: no theorem yet gives the slot steps from the totality lemmas of `Transition/Totality/` along an honest run, and the proposal conditions are expected to hold on bounded states.
+The other conditions are not derived from bounds at `x`.
+The slot step of each state stays an assumption.
+`advanceSlotAcross_exists_ok_of_run` (`Consensus/Proofs/Transition/Totality/ChainRun.lean`) reduces it, for any run, to the hypotheses of the totality lemmas on that run, which the paragraph on `ChainHolds.of_run` lists.
+No theorem shows those hypotheses along an honest run, and no theorem of plausible liveness reads `advanceSlotAcross_exists_ok_of_run`.
+The proposal conditions are expected to hold on bounded states.
 With two slots or more in an epoch, the last slot of each tested epoch must have an honest proposer.
 Satisfiability was checked by argument, not by a Lean witness, since a concrete beacon state would be a kernel known-answer computation.
 At a genesis state itself the theorem does not apply, since its epoch is not past the first: the specification skips the justification test at the end of epoch 1.
@@ -11439,6 +11489,22 @@ Blocks carry attestations, so the chain takes `SignersAtEnds` in place of `Signe
 The signers then hold at most the active balance at the end of every epoch, not only the first two.
 The theorem also assumes a positive inclusion delay, a positive withdrawal delay, and an increment at most the activation balance; mainnet meets all three.
 `processSlotsAcross_exists_ok_of_chain_altairWitnessState` instantiates the mainnet corollary at the Altair witness, so its hypotheses can hold together.
+
+`ChainHolds.of_run` (`Proofs/Transition/Totality/ChainRun.lean`) carries the facts of a chain along a `Run` (`Proofs/Transition/Trace.lean`), a sequence of slot steps and block steps, which the liveness theorems read.
+A `Run` is not the run of empty slots of `RunHolds` above.
+A block step of a `Run` applies its block to a state already at the slot of the block, and a `Run` may start with one, so `ChainReaches` does not describe it.
+`ChainHolds.of_processBlock` (`Proofs/Transition/Totality/ChainBlock.lean`) keeps the facts across such a block, and `ChainHolds.of_stateTransitionAcross` reads it after the slots that lead to the block.
+`ChainHolds.of_run` takes the hypotheses of the chain, read on the steps of the `Run`, and each stays an assumption: every block within the limits (`Run.BlocksBounded`), what the blocks spend within the allowance (`Run.spent`), and the signers within the active balance at each slot step that ends an epoch (`Run.SignersAtEnds`).
+An honest proposer need not keep the first two, since its block carries every deposit that the state expects, of any amount.
+An honest run need not keep the third either: a validator that signed in the previous epoch and exits at the epoch boundary is no longer active.
+It also takes the facts of the chain at the first state, the conditions of the chain (`ChainConditions`), a chain that ends by the last epoch of the conditions, a step that covers the limits, a positive inclusion delay, a positive withdrawal delay, an increment at most the activation balance, and the last slot of the `Run` within the epochs of the chain.
+The count of blocks needs one more hypothesis: if the first state is after its latest block header, one more block than those counted so far fits the slots since the first epoch of the chain.
+It holds when no block is counted, since the facts of a chain put the first state at or after the first slot of the chain.
+`Run.blockCount_add_le` (`Proofs/Transition/Trace.lean`) then gives each later block a slot of its own: the header check puts a block after the latest block header, and the block moves that header to its slot.
+`advanceSlotAcross_exists_ok_of_run` (`Proofs/Transition/Totality/ChainRun.lean`) gives the slot step from the last state of such a `Run`, with the upgrades due.
+It adds the hypotheses of one slot step at that state: the epoch of the next slot within the epochs of the chain, the signers and the draws of the epoch transition if that slot ends an epoch, the draws of the upgrades due, a sized state from Gloas, and the epoch limit before Altair.
+It also takes the beacon state as a lawful SSZ type and nonzero lengths of the vectors of roots, slashings and mixes, as `ChainHolds.advanceSlotAcross_exists_ok` does.
+No theorem shows these hypotheses for an honest `Run` of plausible liveness, and no mainnet corollary instantiates `ChainHolds.of_run`.
 
 The root of a voluntary exit request (`voluntaryExitDomain_of_requestSigningRoot`) holds for the fork info of the state under one hypothesis (`exitForkVersion_ofState`).
 The fork epoch of the state must be at least `DENEB_FORK_EPOCH` exactly when the state is from Deneb on, since the signer can tell a fork info from Deneb only by that epoch.

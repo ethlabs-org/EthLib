@@ -17,6 +17,55 @@ Not yet released.
   `eq_of_chainSteps_of_chainSteps` (new, `Consensus/Proofs/Transition/ChainRunStates.lean`) shows that a chain has no cycle, so no run from a state reaches a state before it on the chain.
   `ChainStep.slot_of_block` (new, same file) shows that a slot takes at most one block.
 
+- In Lean, `Slasher.Spans` (new, `Consensus/Proofs/Slasher.lean`) stores the least and greatest target of the recorded votes of one validator at each epoch of a fixed window, as unsigned 64-bit distances, after the min-max surround design of eth2-surround (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  It skips a vote whose source is before the window or after its target.
+  It sits with the theorems, since no source fixes how a slasher stores its votes; the specification keeps only the list checks.
+  `Slasher.Spans.minTarget_recordAll` (new, same file) shows that, at each epoch of the window, the stored least target is the least span of the kept votes.
+  `Slasher.Spans.maxTarget_recordAll` (new, same file) shows that the stored greatest target is the greatest span of the kept votes whose target is after the epoch.
+  `Slasher.Spans.surrounds_recordAll` (new, same file) shows that the stored check of the least span agrees with the list check on the kept votes, for a new vote whose source is in the window.
+  `Slasher.Spans.surroundedBy_recordAll` (new, same file) shows the same for the greatest span, for such a vote whose source is at most its target.
+  `Slasher.Spans.surrounds_eq_false_of_outside` and `Slasher.Spans.surroundedBy_eq_false_of_outside` (new, same file) show that the stored checks report nothing for a new vote whose source is outside the window, while the list checks may still report it.
+  `Slasher.Spans.surrounds_eq_false_of_lt` and `Slasher.Spans.surroundedBy_eq_false_of_lt` (new, same file) show the same for a new vote whose source is after its target.
+  `Slasher.Spans.record_eq_self` (new, same file) shows that recording skips a vote whose source is before the window or after its target.
+  A recorded vote whose source is after its target is skipped, so the stored checks miss a surround vote with it, which the list checks on all recorded votes report.
+  Double votes are not covered.
+
+- In Lean, `Base.Json.exists_jsonText_toText` (new, `Base/Proofs/Json/Document.lean`) shows that the printed text of a document is a text of the model of RFC 8259, for every document (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+
+- In Lean, `Base.Json.jsonText_toText` (new, `Base/Proofs/Json/Document.lean`) shows that the model of RFC 8259 derives the printed text of every document, with the value of the document (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  `Base.Json.toValue` (new, same file) is that value: the value that the reader builds from the printed text.
+  `Base.Json.toValueItems` and `Base.Json.toValueMembers` (new, same file) give it for the items of an array and the members of an object.
+  `Base.Json.read_toText` (new, same file) shows that the value reader, `Base.Json.read`, reads the printed text of every document as that value.
+  `Base.Json.toValue_arr` (new, same file) states the value of an array.
+  No premise asks that the names of an object be distinct.
+  The proof of `Base.Json.ofText_toText`, that a printed document reads back, now reads `Base.Json.read_toText`.
+  The proofs of `Base/Proofs/Json/Document.lean` on the readers of a value, an array, an object, a string and a number go away.
+  `Base.Models.Rfc8259.Ws.nil` and `Base.Models.Rfc8259.Structural.single` (new, `Base/Proofs/Models/Rfc8259.lean`) show that the empty list is whitespace, and that a character with no whitespace around it is a structural text of that character in the model.
+  They replace the private `ws_nil` of `Base/Proofs/Json/Rfc8259.lean`.
+  `Base/Proofs/Json/Document.lean` no longer imports `Base/Proofs/Json/Escape.lean` and `Base/Proofs/Json/Number.lean` directly, and now imports the model, `Base/Proofs/Models/Rfc8259.lean`, and `Base/Proofs/Json/Rfc8259.lean` publicly.
+  No existing statement changes.
+
+- In Lean, `ChainHolds.of_run` (new, `Consensus/Proofs/Transition/Totality/ChainRun.lean`) shows that a run of slot steps and block steps keeps the facts of a chain, with its blocks counted and what they spend moved from the allowance into the start (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  It takes the conditions of the chain, a chain that ends by the last epoch of the conditions, a step that covers the limits, a positive inclusion delay, a positive withdrawal delay and an increment at most the activation balance.
+  It takes the facts at the first state and, if that state is after its latest block header, that one more block than those counted fits the slots since the first epoch of the chain.
+  `Run.BlocksBounded` (new, same file) states that each block of a run is within the limits.
+  `Run.spent` (new, same file) is what the blocks of a run spend.
+  `Run.SignersAtEnds` (new, same file) states that the signers hold at most the active balance at each slot step of a run that ends an epoch.
+  `ChainHolds.of_run` takes `Run.BlocksBounded`, `Run.spent` within the allowance, `Run.SignersAtEnds`, and the last slot of the run within the epochs of the chain.
+  `Step.BlockBounded`, `Step.spent` and `Step.SignersAtEnd` (new, same file) state those three definitions for one step.
+  `advanceSlotAcross_exists_ok_of_run` (new, same file) gives the slot step from the last state of such a run, under the hypotheses of `ChainHolds.advanceSlotAcross_exists_ok` at that state.
+  `ChainHolds.of_processBlock` (new, `Consensus/Proofs/Transition/Totality/ChainBlock.lean`) keeps the facts across a block within the limits, on a state at the slot of the block.
+  It takes the conditions of the chain that `ChainHolds.of_stateTransitionAcross` takes, with the slot of the state within its epochs.
+  It also takes that one more block fits the slots since the first epoch, and that the block spends within the allowance.
+  `ChainHolds.of_stateTransitionAcross` keeps its statement, and its proof now reads `ChainHolds.of_processBlock` after the slots that lead to the block.
+  `startSlot_le_of_started` (new, same file) puts a state at or after the first epoch of a chain at or after the first slot of that epoch.
+  `processBlock_pending` (new, `Consensus/Proofs/Transition/Totality/PendingBlock.lean`) keeps the facts on the pending attestations across such a block, under the hypotheses of `stateTransitionAcross_pending`, whose proof now reads it.
+  `Run.blockCount_add_le` (`Consensus/Proofs/Transition/Trace.lean`) bounds the blocks of a run by the slots that it crosses, counting the slot of a state after its latest block header as free at both ends.
+  It was the private `Run.blockCount_le`, which allowed one more slot at the first state even when that slot was not free.
+  The new bound adds that slot only when it is free.
+  The proof of `Run.blocks_le_slots` reads `Run.blockCount_add_le`.
+  No public statement changes.
+
 - In Lean, `transactionMessage_eq` (new, `Execution/Proofs/Transactions/Unfold.lean`) states the first message of a transaction as one record (part of [#3635](https://github.com/ethereum/EthLib/issues/3635)).
   Only the data and the code are conditional: the target and the code address are the recipient on both sides.
   Fifteen places in 8 files unfolded the message and split on the recipient.
@@ -94,8 +143,6 @@ Not yet released.
   `Base.Json.exists_number_eq_some_of_number` (new, same file) shows that the number reader, which is greedy, reads the characters of the number rule of the model and stops after them, when the text ends there or no digit, decimal point or exponent letter comes next.
   `Base.Json.EndsNumber` (new, same file) states that condition.
   `Base.Json.Value.toModel_injective` (new, same file) shows that two values of the reader that are one value of the model are equal, with `Base.Json.toModelItems_injective` and `Base.Json.toModelMembers_injective` (new, same file) for lists of items and of members.
-  The proof that a printed document reads back (`Base/Proofs/Json/Document.lean`) now reads its numbers through `Base.Json.exists_number_eq_some_of_number`, in place of a second proof on the number reader.
-  Its statements are unchanged.
   `Base.Json.exists_string_eq_some_of_chars` (`Base/Proofs/Json/Escape.lean`) is public.
   It was the private `string_of_chars`, and its statement is unchanged.
   `Base.Json.decimal_eq_ofDigitChars` (`Base/Proofs/Json/Rfc8259.lean`) is public.
@@ -3300,6 +3347,45 @@ Not yet released.
 - In Lean, `EpochFrame` and `BlockFrame` (`Consensus/Proofs/Transition/Invariants.lean`), `VoteFrame` (`Consensus/Proofs/Transition/TargetVotes.lean`) and `UpgradeFrame` (`Consensus/Proofs/Transition/Upgrade.lean`) gain a field `stateRoots`, after `blockRoots`, that keeps the buffer of state roots (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   `UpgradeFrame.of_carried` takes an argument `stateRoots` after `blockRoots`.
   An anonymous constructor adds the field, usually `rfl`.
+
+- A response for payload envelopes by range holds at most `MAX_REQUEST_PAYLOADS` envelopes, the limit of its list, as well as at most the count and the request limit of blocks ([#6072](https://github.com/ethereum/EthLib/pull/6072)).
+  From Deneb both limits are 128 in the mainnet and minimal configurations, so the binding answers as before unless its configuration lowers `MAX_REQUEST_PAYLOADS` below the other limits.
+  In Lean, the check also takes a fork before Deneb, where the mainnet request limit is 1024, and there it now rejects a response longer than `MAX_REQUEST_PAYLOADS`.
+  In Lean, `isValidExecutionPayloadEnvelopesByRangeResponse` (`Consensus/ReqResp/Validity.lean`) checks the new bound, and `isValidExecutionPayloadEnvelopesByRangeResponse_iff` (`Consensus/Proofs/ReqResp/Validity.lean`) states it as its third condition.
+  In Python, `reqresp_is_valid_response` takes a new last parameter `config`, a dictionary that replaces values of the named configuration, as `reqresp_decode_chunk` does.
+  It defaults to `None`, so existing Python calls do not change.
+  The C export `eth_consensus_reqresp_response_valid` takes those replacements after the name.
+
+  Migration: in a proof that projects the conditions of `isValidExecutionPayloadEnvelopesByRangeResponse_iff`, each condition after the second moves one place, so the slot range is `.2.2.2.1` instead of `.2.2.1`.
+  A direct caller of the C export passes `None`, or a dictionary of replacements, after the name.
+
+- In Lean, the specification reads list prefixes and suffixes with the core functions `List.isPrefixOf?` and `List.isSuffixOf?`, so each reader has one implementation ([#6071](https://github.com/ethereum/EthLib/pull/6071)).
+  The core functions take the prefix or the suffix first, as the removed readers did, and test elements with `BEq`.
+  Each element type at the call sites is `Char`, whose `BEq` is its decidable equality, so every parser returns the same results.
+  All the names below are new since 0.3.0.
+  - `Base.dropPrefix?` and `Base.dropSuffix?` are removed: write `List.isPrefixOf?` and `List.isSuffixOf?`.
+  - `Base.dropPrefix?_append`, `Base.dropSuffix?_append` and `Base.dropPrefix?_eq` become `Base.isPrefixOf?_append`, `Base.isSuffixOf?_append` and `Base.isPrefixOf?_eq_ite` (`Base/Proofs/List.lean`).
+    They state the core functions: the first for a reflexive `BEq`, the second for any `BEq`, and the third for a lawful `BEq`.
+  - `Base.eq_append_of_dropPrefix?` and `Base.eq_append_of_dropSuffix?` are removed, since Batteries proves them.
+    Write `(List.append_eq_of_isPrefixOf?_eq_some h).symm` and `(List.append_eq_of_isSuffixOf?_eq_some h).symm`.
+  - `DnsDisc.dropPrefix_root_branch`, `dropPrefix_root_url`, `dropPrefix_branch_url`, `dropPrefix_root_enr`, `dropPrefix_branch_enr`, `dropPrefix_url_enr` and `Root.dropPrefix_toText` become `DnsDisc.isPrefixOf?_root_branch`, `isPrefixOf?_root_url`, `isPrefixOf?_branch_url`, `isPrefixOf?_root_enr`, `isPrefixOf?_branch_enr`, `isPrefixOf?_url_enr` and `Root.isPrefixOf?_toText`, and state `List.isPrefixOf?`.
+  - `Base.replaceKey`, `Base.lookup_replaceKey_self` and `Base.lookup_replaceKey_of_ne` are removed: no specification function used them.
+
+- In Lean and Python, the eth session keeps the hashes that the peer announces in NewPooledTransactionHashes, and this node no longer sends their transactions in Transactions ([#6073](https://github.com/ethereum/EthLib/pull/6073)).
+  Transaction Exchange of `caps/eth.md` says that a node should never send a transaction back to a peer that it can determine already knows of it.
+  The session turns that recommendation into a rule for Transactions.
+  The session keeps every announced hash for the whole session, though the source says that a node usually remembers only recent ones.
+  `EthSession` (`Execution/Network/Session.lean`) has the new field `announcedTxs`, so its constructor changes, and `EthSession.init` starts it empty.
+  `receiveEth` appends to it the hashes of an announcement, and `sendEth` refuses a Transactions message that holds one of them.
+  `EthSession.knownTxs` (new, same file) gives the hashes that the peer knows, as far as the session can tell.
+  Once both Status messages have passed, a NewPooledTransactionHashes or PooledTransactions message that this node sends is still never refused.
+  `Message.announcedHashes` and `EthEvent.announcedHashes` (new, same file) give the hashes that a message or an event announces.
+  `run_no_resend` (`Execution/Proofs/Network/Session.lean`) also states that a Transactions message holds no hash that the peer announced before it: its conclusion has two more conjuncts at its end.
+  `receiveEth_announcedTxs`, `run_announcedTxs`, `sendEth_announced`, `sendEth_transactions_of_fresh`, `sendEth_pooledTransactions` and `sendEth_newPooledTransactionHashes` are new, in the same file.
+  `sendEth_transactions_of_fresh` shows that a Transactions message of new transactions, none twice and none a blob transaction, is sent once both Status messages have passed.
+  In Python, `session` of `ethlib.execution.network` refuses such a Transactions message.
+
+  Migration: give `announcedTxs` wherever an `EthSession` is built, such as `[]` for a new session, and take six components instead of four from each hash in the conclusion of `run_no_resend`.
 
 - In Lean, the string theorems of the JSON reader state their characters with `Base.Models.Rfc8259.Chars` (new, `Base/Proofs/Models/Rfc8259.lean`), the string rule of the model of RFC 8259, so the grammar of §7 is written once (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   `Base.Json.string_eq_some_iff` (`Base/Proofs/Json/Escape.lean`) reads it in place of `Base.Json.Unescapes`, which is removed and had the same cases.
